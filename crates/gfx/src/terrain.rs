@@ -369,6 +369,8 @@ pub struct Terrain {
     pub stats: TerrainStats,
     /// 下一帧先把整个世界清空（退出世界、换世界）。
     clear: bool,
+    /// 下一帧先删掉全部网格，光照留着（换资源包）。
+    clear_meshes: bool,
 }
 
 fn spirv(bytes: &[u8]) -> Vec<u32> {
@@ -381,18 +383,19 @@ macro_rules! shader {
     };
 }
 
-impl Terrain {
-    pub fn new(gpu: &Gpu, assets: &TerrainAssets) -> Result<Self, vk::Result> {
+/// 跟着方块外观走的那几样：换资源包时整个换掉。
+struct Surfaces {
+    materials: Buffer,
+    quads: Buffer,
+    textures: crate::textures::TextureArray,
+    big: crate::textures::TextureArray,
+    fluid_layers: Vec<u32>,
+}
+
+impl Surfaces {
+    /// `staging` 至少有 STAGING_PER_FRAME × 2 字节，而且显卡没在用。
+    fn new(gpu: &Gpu, staging: &Buffer, assets: &TerrainAssets) -> Result<Self, vk::Result> {
         use vk::BufferUsageFlags as U;
-        let faces = Buffer::new(gpu, FACE_CAPACITY as u64 * 8, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let metas = Buffer::new(gpu, MAX_SLOTS as u64 * META_BYTES, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let draws = Buffer::new(gpu, MAX_DRAWS as u64 * 2 * LISTS as u64 * 20, U::STORAGE_BUFFER | U::INDIRECT_BUFFER, Location::Device)?;
-        let counters = Buffer::new(gpu, COUNTERS as u64 * 4, U::STORAGE_BUFFER | U::INDIRECT_BUFFER | U::TRANSFER_DST | U::TRANSFER_SRC, Location::Device)?;
-        let visible = Buffer::new(gpu, MAX_SLOTS as u64 * 4, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let index = Buffer::new(gpu, MAX_QUADS_PER_DRAW as u64 * 6 * 4, U::INDEX_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let staging = Buffer::new(gpu, STAGING_PER_FRAME * 2, U::TRANSFER_SRC, Location::Upload)?;
-        let readback = Buffer::new(gpu, COUNTERS as u64 * 4 * 2, U::TRANSFER_DST, Location::Readback)?;
-        let uniforms = Buffer::new(gpu, UNIFORM_STRIDE * 2, U::UNIFORM_BUFFER, Location::Upload)?;
         let mat_bytes: Vec<u8> = assets
             .materials
             .iter()
@@ -407,11 +410,42 @@ impl Terrain {
                 b
             })
             .collect();
-        let materials = Buffer::new(gpu, (mat_bytes.len() as u64).max(32), U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let quad_bytes = (assets.quads.len() as u64).max(96);
-        let quads = Buffer::new(gpu, quad_bytes, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
-        let textures = crate::textures::TextureArray::new(gpu, 16, 5, &assets.layers)?;
-        let big = crate::textures::TextureArray::new(gpu, 64, 1, &assets.big)?;
+        // 表可能比暂存缓冲大（原版加模组的模型），按暂存缓冲的大小分块传；immediate 等传完才返回，暂存缓冲可以接着用
+        let filled = |bytes: &[u8], least: u64| -> Result<Buffer, vk::Result> {
+            let buffer = Buffer::new(gpu, (bytes.len() as u64).max(least), U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
+            for (k, chunk) in bytes.chunks((STAGING_PER_FRAME * 2) as usize).enumerate() {
+                staging.write(0, chunk);
+                let dst_offset = k as u64 * STAGING_PER_FRAME * 2;
+                immediate(gpu, |cmd| unsafe {
+                    gpu.device.cmd_copy_buffer(cmd, staging.handle, buffer.handle, &[vk::BufferCopy { src_offset: 0, dst_offset, size: chunk.len() as u64 }]);
+                })?;
+            }
+            Ok(buffer)
+        };
+        Ok(Self {
+            materials: filled(&mat_bytes, 32)?,
+            quads: filled(&assets.quads, 96)?,
+            textures: crate::textures::TextureArray::new(gpu, 16, 5, &assets.layers)?,
+            big: crate::textures::TextureArray::new(gpu, 64, 1, &assets.big)?,
+            // 高两位是标志，有的话不是层号
+            fluid_layers: assets.materials.iter().take(255).map(|m| if m.flags >> 30 == 0 { m.flags } else { u32::MAX }).collect(),
+        })
+    }
+}
+
+impl Terrain {
+    pub fn new(gpu: &Gpu, assets: &TerrainAssets) -> Result<Self, vk::Result> {
+        use vk::BufferUsageFlags as U;
+        let faces = Buffer::new(gpu, FACE_CAPACITY as u64 * 8, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let metas = Buffer::new(gpu, MAX_SLOTS as u64 * META_BYTES, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let draws = Buffer::new(gpu, MAX_DRAWS as u64 * 2 * LISTS as u64 * 20, U::STORAGE_BUFFER | U::INDIRECT_BUFFER, Location::Device)?;
+        let counters = Buffer::new(gpu, COUNTERS as u64 * 4, U::STORAGE_BUFFER | U::INDIRECT_BUFFER | U::TRANSFER_DST | U::TRANSFER_SRC, Location::Device)?;
+        let visible = Buffer::new(gpu, MAX_SLOTS as u64 * 4, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let index = Buffer::new(gpu, MAX_QUADS_PER_DRAW as u64 * 6 * 4, U::INDEX_BUFFER | U::TRANSFER_DST, Location::Device)?;
+        let staging = Buffer::new(gpu, STAGING_PER_FRAME * 2, U::TRANSFER_SRC, Location::Upload)?;
+        let readback = Buffer::new(gpu, COUNTERS as u64 * 4 * 2, U::TRANSFER_DST, Location::Readback)?;
+        let uniforms = Buffer::new(gpu, UNIFORM_STRIDE * 2, U::UNIFORM_BUFFER, Location::Upload)?;
+        let Surfaces { materials, quads, textures, big, fluid_layers } = Surfaces::new(gpu, &staging, assets)?;
         let glass_faces = Buffer::new(gpu, MAX_GLASS * 8 * 2, U::STORAGE_BUFFER, Location::Upload)?;
         let glass_metas = Buffer::new(gpu, MAX_GLASS_DRAWS * META_BYTES * 2, U::STORAGE_BUFFER, Location::Upload)?;
         let climate = Buffer::new(gpu, CLIMATE_BYTES, U::STORAGE_BUFFER | U::TRANSFER_DST, Location::Device)?;
@@ -436,19 +470,6 @@ impl Terrain {
             gpu.device.cmd_fill_buffer(cmd, metas.handle, 0, vk::WHOLE_SIZE, 0);
             gpu.device.cmd_fill_buffer(cmd, cover.handle, 0, vk::WHOLE_SIZE, 0);
         })?;
-        staging.write(0, &mat_bytes);
-        immediate(gpu, |cmd| unsafe {
-            gpu.device.cmd_copy_buffer(cmd, staging.handle, materials.handle, &[vk::BufferCopy { src_offset: 0, dst_offset: 0, size: mat_bytes.len() as u64 }]);
-        })?;
-
-        // 四边形表可能比暂存缓冲大（原版加模组的模型），按暂存缓冲的大小分块传；immediate 等传完才返回，暂存缓冲可以接着用
-        for (k, chunk) in assets.quads.chunks((STAGING_PER_FRAME * 2) as usize).enumerate() {
-            staging.write(0, chunk);
-            let dst_offset = k as u64 * STAGING_PER_FRAME * 2;
-            immediate(gpu, |cmd| unsafe {
-                gpu.device.cmd_copy_buffer(cmd, staging.handle, quads.handle, &[vk::BufferCopy { src_offset: 0, dst_offset, size: chunk.len() as u64 }]);
-            })?;
-        }
 
         unsafe {
             let dev = &gpu.device;
@@ -621,13 +642,55 @@ impl Terrain {
                 hiz_first,
                 hiz_reduce,
                 size: None,
-                // 高两位是标志，有的话不是层号
-                fluid_layers: assets.materials.iter().take(255).map(|m| if m.flags >> 30 == 0 { m.flags } else { u32::MAX }).collect(),
+                fluid_layers,
                 extra_depth_usage: vk::ImageUsageFlags::empty(),
                 stats: TerrainStats::default(),
                 clear: false,
+                clear_meshes: false,
             })
         }
+    }
+
+    /// 换资源包：换掉贴图、材质、四边形，删掉全部网格（里面记的是旧编号），光照留着。调用前 GPU 必须空闲。
+    pub fn set_assets(&mut self, gpu: &Gpu, assets: &TerrainAssets) -> Result<(), vk::Result> {
+        let new = Surfaces::new(gpu, &self.staging, assets)?;
+        let old = Surfaces {
+            materials: std::mem::replace(&mut self.materials, new.materials),
+            quads: std::mem::replace(&mut self.quads, new.quads),
+            textures: std::mem::replace(&mut self.textures, new.textures),
+            big: std::mem::replace(&mut self.big, new.big),
+            fluid_layers: std::mem::replace(&mut self.fluid_layers, new.fluid_layers),
+        };
+        old.materials.destroy(gpu);
+        old.quads.destroy(gpu);
+        old.textures.destroy(gpu);
+        old.big.destroy(gpu);
+        use vk::DescriptorType as T;
+        let sb = |buf: &Buffer| [vk::DescriptorBufferInfo { buffer: buf.handle, offset: 0, range: vk::WHOLE_SIZE }];
+        let im = |view: vk::ImageView| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+        let (mt, qd, bi) = (sb(&self.materials), sb(&self.quads), im(self.big.views[0]));
+        let [t1, t2, t3, t4] = self.textures.views.map(im);
+        let si = [vk::DescriptorImageInfo { sampler: self.textures.sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
+        for set in self.sets.into_iter().chain(self.glass_sets) {
+            let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
+            unsafe {
+                gpu.device.update_descriptor_sets(
+                    &[
+                        w(7, T::STORAGE_BUFFER).buffer_info(&mt),
+                        w(8, T::SAMPLED_IMAGE).image_info(&t1),
+                        w(18, T::SAMPLED_IMAGE).image_info(&t2),
+                        w(23, T::SAMPLED_IMAGE).image_info(&t3),
+                        w(24, T::SAMPLED_IMAGE).image_info(&t4),
+                        w(9, T::SAMPLER).image_info(&si),
+                        w(12, T::STORAGE_BUFFER).buffer_info(&qd),
+                        w(13, T::SAMPLED_IMAGE).image_info(&bi),
+                    ],
+                    &[],
+                );
+            }
+        }
+        self.clear_meshes = true;
+        Ok(())
     }
 
     /// 窗口尺寸变化后重建深度图和 Hi-Z（调用前 GPU 必须空闲）。
@@ -774,7 +837,8 @@ impl Terrain {
             }
         }
         let later = self.frame_no + 3;
-        if std::mem::take(&mut self.clear) {
+        let everything = std::mem::take(&mut self.clear);
+        if std::mem::take(&mut self.clear_meshes) || everything {
             for (_, s) in self.slots.drain() {
                 self.deferred.push_back((later, Deferred::Faces(s.face_off, s.face_count)));
                 self.deferred.push_back((later, Deferred::Slot(s.index)));
@@ -787,7 +851,9 @@ impl Terrain {
             }
             unsafe {
                 dev.cmd_fill_buffer(cmd, self.metas.handle, 0, vk::WHOLE_SIZE, 0);
-                dev.cmd_fill_buffer(cmd, self.light.owner.handle, 0, vk::WHOLE_SIZE, crate::lightvol::NO_OWNER);
+                if everything {
+                    dev.cmd_fill_buffer(cmd, self.light.owner.handle, 0, vk::WHOLE_SIZE, crate::lightvol::NO_OWNER);
+                }
                 let b = [vk::MemoryBarrier2::default()
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
