@@ -114,7 +114,7 @@ fn only_modlist_depends_on_real_earth() {
         assert!(all.contains_key(name), "前提：应读到 {name} 的 Cargo.toml，读到的有 {:?}", all.keys());
     }
     assert!(all["client"].contains("world") && all["client"].contains("windows-sys"), "前提：client 的依赖应认得出来：{:?}", all["client"]);
-    assert!(modlist::ALL.iter().any(|m| m.id == "real_earth"), "前提：默认的模组名单里应有 real_earth");
+    assert!(modlist::ALL.iter().any(|m| m.id == "real_earth"), "前提：游戏的模组列表里应有 real_earth");
 
     let with = |dep: &str| all.iter().filter(|(_, d)| d.contains(dep)).map(|(n, _)| n.as_str()).collect::<Vec<_>>();
     assert_eq!(with("real_earth"), ["modlist"], "依赖里写了 real_earth 的 crate");
