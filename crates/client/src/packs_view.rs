@@ -1,7 +1,7 @@
 //! 资源包的截图视图（openspec 变更 texture-packs-out，任务 5.1）。都不读写玩家的设置、存档和 `run\resourcepacks\`。
 //!
 //! - `--ui-test packs:screen`：走真实输入点进选择界面，选上第一个包，鼠标停在它上面截一张。
-//! - `--ui-test packs:swap`：对着一面泥土墙，选上把泥土换成纯红的包、点完成，换好后截一张（`<out>` 旁边的 `…-1.png`），
+//! - `--ui-test packs:swap`：对着一面泥土墙和一头定住的牛，选上把泥土和牛换成纯红的包、点完成，换好后截一张（`<out>` 旁边的 `…-1.png`），
 //!   再取消、换回来截一张（`<out>`）；断言第一次墙是红的，第二次和没换过时（`…-0.png`）一样。
 //! - `--ui-test texpacks[:back|:gui]`：把 `RMC_RESOURCE_PACKS` 指的文件夹里的包全选上（编号靠前的在上面），摆一片花草、矿物。
 //!
@@ -73,6 +73,10 @@ fn make(dir: &Path) -> Result<(), String> {
         for p in [root.join("pack.png"), blocks.join("dirt.png")] {
             assets::write_png(&p, 16, 16, &px).map_err(|e| e.to_string())?;
         }
+        // 牛（没装 betteranimalmodels 时才画这张）
+        let cow = root.join("assets/minecraft/textures/entity/cow");
+        std::fs::create_dir_all(&cow).map_err(|e| e.to_string())?;
+        assets::write_png(&cow.join("cow_temperate.png"), 64, 64, &color.repeat(64 * 64)).map_err(|e| e.to_string())?;
         Ok(())
     };
     pack("红泥土", r#"{"pack":{"description":[{"text":"泥土换成","color":"gray"},{"text":"纯红色","color":"red"},"，测试用"],"min_format":97,"max_format":97}}"#, [255, 0, 0, 255])?;
@@ -125,6 +129,12 @@ fn mean(s: &gfx::Shot, [x0, y0, x1, y1]: [usize; 4]) -> [f32; 3] {
 fn middle(s: &gfx::Shot) -> [f32; 3] {
     let (w, h) = (s.width as usize, s.height as usize);
     mean(s, [w * 40 / 100, h * 40 / 100, w * 46 / 100, h * 46 / 100])
+}
+
+/// 左下那头牛的身子。
+fn cow(s: &gfx::Shot) -> [f32; 3] {
+    let (w, h) = (s.width as usize, s.height as usize);
+    mean(s, [w * 21 / 100, h * 60 / 100, w * 23 / 100, h * 63 / 100])
 }
 
 /// 快捷栏第 `slot` 格的图标中间一块。
@@ -240,6 +250,9 @@ impl App {
                 let game = &mut self.camera.game;
                 (game.player.y_rot, game.player.x_rot) = (0.0, 0.0);
                 game.inv.items[game.inv.selected] = crate::inventory::Stack::named("dirt", 1);
+                // 画面左下一头定住的牛
+                game.mobs.freeze = true;
+                game.mobs.spawn(sim::mob::Kind::Cow, feet.as_dvec3() + glam::DVec3::new(2.3, 0.0, 3.0), false, false);
                 Ok(true)
             }
             ("screen", 1..=3) => into(self, p.step - 1),
@@ -296,13 +309,14 @@ impl App {
                 }
                 let scale = self.gui.as_ref().map_or(1, |g| g.scale as usize);
                 let slot = self.camera.game.inv.selected;
-                for (what, [a, b, c]) in [("墙", [a, b, c].map(middle)), ("图标", [a, b, c].map(|s| icon(s, scale, slot)))] {
+                let looks = [("墙", [a, b, c].map(middle)), ("牛", [a, b, c].map(cow)), ("图标", [a, b, c].map(|s| icon(s, scale, slot)))];
+                for (what, [a, b, c]) in looks {
                     println!("资源包视图：{what}的颜色 换之前 {a:.0?}，换上红的 {b:.0?}，换回来 {c:.0?}");
                     if is_red(a) || !is_red(b) {
-                        return Err(format!("泥土的{what}应该换上以后才是红的"));
+                        return Err(format!("{what}应该换上以后才是红的"));
                     }
                     if a.iter().zip(c).any(|(a, c)| (a - c).abs() > 4.0) {
-                        return Err(format!("换回来以后，泥土的{what}和没换过时不一样"));
+                        return Err(format!("换回来以后，{what}和没换过时不一样"));
                     }
                 }
                 println!("资源包视图：第二次换包 {:.0} 毫秒", self.swap.took);

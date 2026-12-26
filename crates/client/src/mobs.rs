@@ -283,8 +283,29 @@ impl Herd {
         Self::load(modapi::client::entity::EntityRenderContent::of(&h))
     }
 
+    /// 牛猪羊鸡狼狐猫照原版画（没装 `betteranimalmodels`）。
+    pub fn vanilla() -> bool {
+        !world::old::on("betteranimalmodels")
+    }
+
     /// 读内置模型和图集；`content` 有模组登记的层和渲染器时接在后面（没有时和原来一样）。
     pub fn load(content: Option<&modapi::client::entity::EntityRenderContent>) -> (Self, MobModels) {
+        let jar = Self::vanilla().then(crate::paths::jar).flatten();
+        Self::load_from(content, jar.and_then(|p| assets::Jar::open(&p).ok()).as_mut())
+    }
+
+    /// 同 [`Self::load`]，原版动物的贴图从 `jar`（带着它选的资源包）读。
+    pub fn load_from(content: Option<&modapi::client::entity::EntityRenderContent>, jar: Option<&mut assets::Jar>) -> (Self, MobModels) {
+        // 原版的登记在前，模组给同一种动物登记了渲染器时用模组的
+        let merged = Self::vanilla().then(|| {
+            let mut all = crate::vanilla_mobs::content();
+            if let Some(c) = content {
+                all.layers.extend(c.layers.iter().cloned());
+                all.renderers.extend(c.renderers.iter().cloned());
+            }
+            all
+        });
+        let content = merged.as_ref().or(content);
         let mut r = Reader(include_bytes!("../data/mobs.bin"));
         let mut skins = HashMap::new();
         let mut hen: (&'static [u8], [u32; 4]) = (&[], [0; 4]);
@@ -334,7 +355,7 @@ impl Herd {
         // 注册了类型却一个渲染器都没登记的，也要走一遍（给没有渲染器的类型写警告）
         let empty = modapi::client::entity::EntityRenderContent::default();
         let modded = (content.is_some() || Kind::all().any(|k| !k.is_builtin()))
-            .then(|| crate::modmobs::ModMobs::load(content.unwrap_or(&empty), &mut models.vertices, &mut models.skins).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
+            .then(|| crate::modmobs::ModMobs::load(content.unwrap_or(&empty), &mut models.vertices, &mut models.skins, jar).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
         (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)), modded }, models)
     }
 
@@ -371,8 +392,8 @@ impl Herd {
                 }
             }
             let (s, b) = light(pos.x.floor() as i32, (pos.y + m.height() * 0.5).floor() as i32, pos.z.floor() as i32);
-            if !m.kind.is_builtin() {
-                // 模组生物走自己的模型和渲染器（mod-entities design.md D10）
+            if !m.kind.is_builtin() || self.modded.as_ref().is_some_and(|mm| mm.has_renderer(m.kind)) {
+                // 模组生物和照原版画的动物走自己的模型和渲染器（mod-entities design.md D10）
                 if let Some(mm) = &mut self.modded {
                     let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
                     total += mm.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
@@ -510,16 +531,16 @@ struct Look {
     extra: [Option<(&'static str, [f32; 3], bool)>; 2],
 }
 
-fn rgb(c: u32) -> [f32; 3] {
+pub(crate) fn rgb(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0)
 }
 
 /// DyeColor.textureDiffuseColor。
-const DYE: [u32; 16] = [
+pub(crate) const DYE: [u32; 16] = [
     0xF9FFFE, 0xF9801D, 0xC74EBD, 0x3AB3DA, 0xFED83D, 0x80C71F, 0xF38BAA, 0x474F52, 0x9D9D97, 0x169C9C, 0x8932B8, 0x3C44AA, 0x835432, 0x5E7C16, 0xB02E26, 0x1D1D21,
 ];
 
-const CATS: [&str; 11] = ["tabby", "black", "red", "siamese", "british_shorthair", "calico", "persian", "ragdoll", "white", "jellie", "all_black"];
+pub(crate) const CATS: [&str; 11] = ["tabby", "black", "red", "siamese", "british_shorthair", "calico", "persian", "ragdoll", "white", "jellie", "all_black"];
 const FERAL: [&str; 6] = ["black", "snowy", "timber", "arctic", "brown", "red"];
 
 fn look(m: &Mob, night: bool) -> Look {

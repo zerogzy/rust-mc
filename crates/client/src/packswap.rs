@@ -93,6 +93,8 @@ pub struct Looks {
     pub baked: assets::bake::Baked,
     pub kinds: particles::Kinds,
     pub crosshair: Option<assets::Rgba>,
+    /// 动物的模型和贴图。只有换包时、动物照原版画时才有；启动时另外加载。
+    pub mobs: Option<(crate::mobs::Herd, gfx::MobModels)>,
 }
 
 impl Looks {
@@ -122,7 +124,7 @@ impl Looks {
         let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
-        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok() })
+        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), mobs: None })
     }
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。
@@ -185,7 +187,12 @@ impl Swap {
         self.job = Some(std::thread::spawn(move || {
             let path = jar.ok_or("找不到原版客户端 jar")?;
             let mut jar = assets::Jar::open(&path).map_err(|e| e.0)?.with_packs(chosen);
-            Looks::bake(&mut jar).map_err(|e| e.0)
+            let mut looks = Looks::bake(&mut jar).map_err(|e| e.0)?;
+            if crate::mobs::Herd::vanilla() {
+                let hooks = crate::hooks::shared();
+                looks.mobs = Some(crate::mobs::Herd::load_from(modapi::client::entity::EntityRenderContent::of(&hooks), Some(&mut jar)));
+            }
+            Ok(looks)
         }));
     }
 
@@ -250,10 +257,16 @@ impl App {
     }
 
     /// 全部换上。
-    fn put_on(&mut self, l: Looks) {
+    fn put_on(&mut self, mut l: Looks) {
         let t = Instant::now();
         let Some(r) = self.renderer.as_mut() else { return };
         self.packs.suspend(r);
+        if let Some((herd, models)) = l.mobs.take() {
+            match r.set_mobs(&models) {
+                Ok(()) => self.herd = Some(herd),
+                Err(e) => eprintln!("新的动物贴图传不上显卡，照旧：{e}"),
+            }
+        }
         packs::set_active((*self.swap.chosen).clone());
         let (terrain, animations) = l.install(false);
         self.animations = animations;

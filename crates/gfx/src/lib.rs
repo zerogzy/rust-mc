@@ -305,6 +305,15 @@ impl Renderer {
         Ok(())
     }
 
+    /// 换资源包：换掉动物的模型和贴图。光影包先要关掉（它引用着旧的缓冲）。
+    pub fn set_mobs(&mut self, m: &MobModels) -> Result<(), vk::Result> {
+        debug_assert!(self.pack.is_none(), "换动物贴图前先关光影包");
+        unsafe { self.gpu.device.device_wait_idle()? };
+        let new = mobs::MobRenderer::new(&self.gpu, m)?;
+        std::mem::replace(&mut self.mobs, new).destroy(&self.gpu);
+        Ok(())
+    }
+
     /// 退出世界：清掉显卡里的全部地形和光照。
     pub fn clear_world(&mut self) {
         self.terrain.clear_world();

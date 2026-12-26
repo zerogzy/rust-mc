@@ -8,7 +8,7 @@
 
 ## 2. 照原版画
 
-- [ ] 2.1 接口加外加的层、整只的摆放、整个缩放；七种动物的原版模型和渲染器；`betteranimalmodels` 进老模组列表；换资源包时换动物贴图。测试：`client` 的 `scenario_vanilla_animal_models`（`jar_` 开头的加进本机清单），`modapi`、`gfx`、`modlist`、`client` 全跑。
+- [x] 2.1 接口加外加的层、整只的摆放、整个缩放；七种动物的原版模型和渲染器；`betteranimalmodels` 进老模组列表；换资源包时换动物贴图。测试：`client` 的 `scenario_vanilla_animal_models`（`jar_` 开头的加进本机清单），`modapi`、`gfx`、`modlist`、`client` 全跑。
 
 ## 3. 收尾
 

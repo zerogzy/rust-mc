@@ -2,6 +2,8 @@
 //!
 //! - `--ui-test entities:show`：一排按住不动的企鹅——成体站着、幼体站着、成体走到一半、幼体走到一半、成体头扭向一边、
 //!   成体正在倒下。配 `--out` 时第 60 刻截图（和别的测试视图一样）。
+//! - `--ui-test entities:animals`：牛猪羊鸡狼狐猫的成体、幼体各一排，前面一排是染色、剪毛吃草的羊，坐着、睡着、躺着的狼狐猫
+//!   （openspec 变更 vanilla-animal-models）。不带 `--mods` 时是原版的模型。
 //! - `--ui-test entities-play:<tab|egg|tempt|hit>`：走玩家真实的输入（`Act::Use`、`Act::Attack`），做完打印结果、截一张图。
 //!   `tab` 打开创造物品栏的刷怪蛋页、鼠标停在企鹅蛋上；`egg` 创造模式拿蛋对着地面右键放一只；`tempt` 生存模式拿鳕鱼，
 //!   两只企鹅跟过来，各喂一条，等小企鹅出生；`hit` 生存模式拿铁剑打一下看它逃，再打死，看它倒下、地上没有掉落物。
@@ -68,6 +70,44 @@ impl App {
             (m.walk, m.stride, m.stride_o, m.death) = (walk, stride, stride, death);
         }
         aim(c, DVec3::new(0.0, 64.0, 1.0), DVec3::new(0.0, 64.4, 5.0));
+        c.game.player.set_mode(GameMode::Creative);
+        c.game.player.flying = true;
+    }
+
+    /// `entities:animals`：高处搭一块石头台子，后排是七种动物的成体，中排是幼体，前排是特别的样子。
+    pub(crate) fn entities_animals(&mut self) {
+        use sim::mob::flag::{LIE, SHEARED, SIT, SLEEP, TAME};
+        let stone = world::blocks::reg().default_of("stone").expect("原版的方块都有");
+        let at = self.camera.game.player.pos.floor().with_y(200.0);
+        let floor: Vec<_> = (-9..=9).flat_map(|x| (-2..=9).map(move |z| ((at.as_ivec3() + glam::IVec3::new(x, -1, z)).to_array(), stone))).collect();
+        self.streamer.set_blocks(&floor);
+        let c = &mut self.camera;
+        c.game.mobs = sim::mob::Mobs::new(5);
+        c.game.mobs.set_hooks(crate::hooks::shared());
+        c.game.mobs.freeze = true;
+        // (种类, 幼体, 哪一排, 标记, 颜色, 低头吃草)；颜色 14 是红，11 是蓝
+        let mut list: Vec<(Kind, bool, f64, u32, u8, u8)> = Vec::new();
+        for (z, baby) in [(8.0, false), (5.5, true)] {
+            list.extend(crate::vanilla_mobs::KINDS.map(|k| (k, baby, z, 0, 0, 0)));
+        }
+        list.extend([
+            (Kind::Sheep, false, 3.0, 0, 14, 0),
+            (Kind::Sheep, false, 3.0, SHEARED, 11, 20),
+            (Kind::Wolf, false, 3.0, TAME | SIT, 14, 0),
+            (Kind::Fox, false, 3.0, SIT, 0, 0),
+            (Kind::Fox, false, 3.0, SLEEP, 0, 0),
+            (Kind::Cat, false, 3.0, TAME | SIT, 11, 0),
+            (Kind::Cat, false, 3.0, TAME | LIE, 14, 0),
+        ]);
+        for (i, (k, baby, z, flags, color, eat)) in list.into_iter().enumerate() {
+            let id = c.game.mobs.spawn(k, at + DVec3::new(4.8 - (i % 7) as f64 * 1.6, 0.0, z), baby, false);
+            let n = c.game.mobs.find(id).expect("刚放的");
+            let m = &mut c.game.mobs.list[n];
+            (m.on_ground, m.color, m.eat) = (true, color, eat);
+            m.flags |= flags;
+            (m.yaw, m.yaw_o, m.head, m.head_o) = (150.0, 150.0, 150.0, 150.0);
+        }
+        aim(c, at + DVec3::new(0.0, 1.5, -1.5), at + DVec3::new(0.0, 0.4, 5.0));
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
     }

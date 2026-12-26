@@ -252,6 +252,7 @@ mod home;
 mod clips;
 mod mobs;
 mod modmobs;
+mod vanilla_mobs;
 mod entities_view;
 mod ambient;
 mod weather;
@@ -1409,6 +1410,7 @@ impl App {
                 m if m.starts_with("windows-play:") => self.windows_play_start(&m["windows-play:".len()..]),
                 // 模组生物（mod-entities 10.3，见 entities_view.rs）：entities:show、entities-play:<tab|egg|tempt|hit>
                 "entities:show" => self.entities_show(),
+                "entities:animals" => self.entities_animals(),
                 m if m.starts_with("entities-play:") => self.entities_play_start(&m["entities-play:".len()..]),
                 // 吃东西试玩（mod-item-blockentity 3.4）
                 "item-be-play:eat" => self.eat_play_start(),

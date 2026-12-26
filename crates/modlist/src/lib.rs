@@ -8,7 +8,7 @@ pub mod old;
 
 /// 前面两行是还写在引擎里的（[`old`]）。
 pub static ALL: &[&ModDef] = &[
-    &old::BETTERANIMALSPLUS, &old::FARMERS_DISLIKES, &old::CURIOS, &old::JEI, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
+    &old::BETTERANIMALMODELS, &old::BETTERANIMALSPLUS,&old::FARMERS_DISLIKES, &old::CURIOS, &old::JEI, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
     &old::BUTCHERCRAFT, &old::SOPHISTICATEDBACKPACKS, &old::WARBORNRENEWED, &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
     &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
 ];
