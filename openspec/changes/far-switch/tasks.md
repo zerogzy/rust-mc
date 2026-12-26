@@ -1,0 +1,21 @@
+## 1. 提速
+
+- [ ] 1.1 `world`：`bench_worldgen … far`，量改前的数字，记进 `bench.md`
+- [ ] 1.2 `levelgen`：`surface_points` 只算地面附近一段（D3），分块大小由基准定
+- [ ] 1.3 测试「只算一段不改结果」（读 jar，登记进本机清单），`cargo test -p levelgen -p world`
+- [ ] 1.4 变异检查：上界调小（1.6 → 0.3）、去掉往下再算；量改后的数字，提交
+
+## 2. 开关
+
+- [ ] 2.1 `client`：`far_view`、`levels()`、渲染距离默认 12、设置页（D1）
+- [ ] 2.2 雾（D2）：`env[10].z` 和两个着色器
+- [ ] 2.3 要远景的视图和 `bench.ps1` 显式打开（D4）
+- [ ] 2.4 场景测试：「远景默认关」三条、「雾的距离」两条（client），「关掉再打开」（world）
+- [ ] 2.5 变异检查：`levels()` 不看开关、雾不看有没有远景；`cargo test -p client -p world`，提交
+
+## 3. 收尾
+
+- [ ] 3.1 release 截图：默认设置（没有远景，远处是原版的雾）、开着远景、`terrain:forest`、一个光影包开关远景各一张，自己看图
+- [ ] 3.2 原版世界和真实地球各量一次填满的时间；自查写 `review.md`、`bench.md`、`summary.md`；`计划.md` 里远景默认值、雾那两句跟着改
+- [ ] 3.3 全量测试：合最新 main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半同一提交通过
+- [ ] 3.4 归档，合回 main，推送，删分支；留言板写一行
