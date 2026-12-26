@@ -89,6 +89,9 @@ pub(crate) enum Ty {
     Enchantment,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
     Recipe,
+    /// 进度的 id，执行时才查；它的一条条件（后面整行）。
+    Advancement,
+    Criterion,
     Kind,
     Effect,
     Particle,
@@ -620,7 +623,8 @@ impl Ty {
                 }
                 Arg::Str(id)
             }
-            Ty::Recipe => Arg::Str(read_id(r)?),
+            Ty::Recipe | Ty::Advancement => Arg::Str(read_id(r)?),
+            Ty::Criterion => Arg::Str(r.rest()),
             Ty::Kind => {
                 let id = read_id(r)?;
                 let kind = EType::parse(&id).map_err(|()| r.error("argument.resource.not_found", &[&id, "minecraft:entity_type"]))?;

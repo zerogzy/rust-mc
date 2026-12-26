@@ -51,6 +51,20 @@ pub fn nodes() -> Vec<Node> {
 
 // ---------------- 物品 ----------------
 
+/// 放进玩家的物品栏，放不下的掉在脚下。
+pub(in crate::commands) fn hand_over(c: &mut Ctx, stack: crate::item::Stack) {
+    let rest = c.host.give(stack);
+    let pos = c.host.player().pos;
+    let lv = c.host.level_mut();
+    match stack.with(rest) {
+        None => {
+            let pitch = ((lv.float() - lv.float()) * 0.7 + 1.0) * 2.0;
+            lv.sound_at(pos, "entity.item.pickup", 0.2, pitch);
+        }
+        Some(stack) => lv.events.push(Event::Throw { pos: pos + DVec3::Y * 0.5, vel: DVec3::ZERO, stack }),
+    }
+}
+
 fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let item = a.item("item")?;
@@ -66,18 +80,7 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     while left > 0 {
         let n = left.min(max);
         left -= n;
-        let stack = item.stack(n as u8);
-        let rest = c.host.give(stack);
-        let pos = c.host.player().pos;
-        let lv = c.host.level_mut();
-        match stack.with(rest) {
-            None => {
-                let pitch = ((lv.float() - lv.float()) * 0.7 + 1.0) * 2.0;
-                lv.sound_at(pos, "entity.item.pickup", 0.2, pitch);
-            }
-            // 放不下的掉在脚下
-            Some(stack) => lv.events.push(Event::Throw { pos: pos + DVec3::Y * 0.5, vel: DVec3::ZERO, stack }),
-        }
+        hand_over(c, item.stack(n as u8));
     }
     let mut tally = Tally::default();
     tally.add(Who::Entity(EntityId::Player), 1);

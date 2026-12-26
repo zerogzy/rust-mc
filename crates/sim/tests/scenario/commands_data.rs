@@ -218,7 +218,7 @@ fn summon_with_tags() {
 #[test]
 fn missing_content_is_listed() {
     let g = CommandGame::new();
-    for line in ["summon zombie ~ ~ ~", "give @s enchanted_book", "advancement grant @s everything"] {
+    for line in ["summon zombie ~ ~ ~", "give @s enchanted_book", "setblock ~ ~ ~ grindstone", "worldborder get"] {
         let m = missing(&g, line);
         assert!(!m.is_empty(), "{line} 没有列出缺的东西");
         assert!(m.iter().all(|s| !s.trim().is_empty()), "{line} 列出的是空字：{m:?}");
@@ -251,12 +251,13 @@ fn missing_content_when_executed() {
     // 组件原样带上：叫 x。
     assert_eq!(got, [Stack { title: title_id("x"), ..stack("stone", 2) }]);
 
-    let line = "advancement grant @s everything";
-    let what = missing(&g, line);
-    assert!(!what.is_empty(), "{line} 没有列出缺的东西");
-    let e = error(&mut g, line);
-    let text = e.message.render(&|key, args| format!("{key} {}", args.join(" ")));
-    assert!(what.iter().any(|w| text.contains(w.as_str())), "说明 {text:?} 里没有缺的东西 {what:?}");
+    for line in ["summon zombie ~ ~ ~", "worldborder get"] {
+        let what = missing(&g, line);
+        assert!(!what.is_empty(), "{line} 没有列出缺的东西");
+        let e = error(&mut g, line);
+        let text = e.message.render(&|key, args| format!("{key} {}", args.join(" ")));
+        assert!(what.iter().any(|w| text.contains(w.as_str())), "说明 {text:?} 里没有缺的东西 {what:?}");
+    }
 }
 
 /// 能力 commands-core / 引擎没有的内容 / 原版也没有

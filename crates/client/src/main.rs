@@ -1759,6 +1759,10 @@ impl App {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
             }
+            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            for s in g.toasts.update() {
+                self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
+            }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -5027,6 +5031,9 @@ impl App {
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
+                if self.in_world && !self.hide_gui {
+                    g.draw_toasts(&mut cv);
+                }
                 if self.swap.busy() {
                     // 原版是盖住全屏的载入画面；这里在后台装，只写一行
                     let t = "正在换资源包……";
@@ -5415,6 +5422,7 @@ impl App {
             g.chat.clear();
             g.titles = Default::default();
             g.sidebar = Default::default();
+            g.toasts.clear();
             self.camera.game.cmd.words = g.words();
         }
         self.flicker.1 = i64::MIN;

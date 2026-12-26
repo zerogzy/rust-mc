@@ -4,6 +4,7 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod advancements;
 mod block_behavior;
 mod block_entity;
 mod chat_commands;

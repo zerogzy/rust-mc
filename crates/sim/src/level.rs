@@ -499,6 +499,8 @@ pub struct Level {
     /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
     pub(crate) loot_wanted: Vec<IVec3>,
     pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
+    /// 玩家做了什么，等命令引擎拿去看进度的条件（advancements design.md D1）。
+    pub notes: crate::commands::Notes,
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
@@ -651,6 +653,7 @@ impl Level {
             cut: Vec::new(),
             loot_wanted: Vec::new(),
             loot_spill: Vec::new(),
+            notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
             loose: Vec::new(),

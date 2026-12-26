@@ -1,5 +1,6 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
+mod advancement;
 mod chat;
 mod compute;
 pub(super) mod data;
@@ -26,6 +27,7 @@ mod time;
 mod world;
 
 pub(super) use loot::{spilled, unpack as unpack_loot};
+pub(super) use player::hand_over;
 pub use terrain::poi_tags;
 
 use super::args::Ty;
@@ -41,7 +43,6 @@ type Res<T> = Result<T, CommandError>;
 pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
-        ("advancement", Gamemasters),
         ("attribute", Gamemasters),
         ("ban", Admins),
         ("ban-ip", Admins),
@@ -97,7 +98,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(world::nodes());
     all.extend(structure::nodes());
     all.push(terrain::fillbiome_node());
-    all.extend([item::node(), loot::node(), enchant::node(), recipe::node()]);
+    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node()]);
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {

@@ -4,6 +4,7 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod advancement_triggers;
 mod game_authority;
 mod game_mods;
 mod game_tick;

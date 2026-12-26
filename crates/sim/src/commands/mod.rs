@@ -4,6 +4,7 @@
 //! - [`Commands`]：引擎自己的状态（记分板、标签、存储、排期、函数库）和入口；
 //! - [`Host`]：引擎要用的世界、玩家、生物、物品栏、聊天栏，client 和测试各实现一份。
 
+mod advancement;
 mod args;
 mod block_nbt;
 mod clock;
@@ -36,6 +37,7 @@ mod trace;
 mod tree;
 mod usage;
 
+pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
 pub use cmd::poi_tags;
 pub use component::Line;
 pub(crate) use component::color as text_color;
@@ -279,6 +281,9 @@ pub struct Commands {
     clocks: clock::Clocks,
     /// 队伍或成员变过，生物要看的那张表该换了。
     teams_changed: bool,
+    /// 玩家的进度，和上一刻的玩家（advancements）。
+    progress: advancement::Progress,
+    watch: advancement::Watch,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -298,9 +303,21 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
 /// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
 /// （`RecipeCraftingHolder.setRecipeUsed`）。不是原版配方做的不管（commands-items design.md D11）。
 pub fn may_craft(known: &BTreeSet<String>, item: &str, grid: &[Slot]) -> bool {
-    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
-    let by = loot::crafted_by(item, &grid);
+    let by = crafted_by(item, grid);
     by.is_empty() || by.iter().any(|id| known.contains(id))
+}
+
+/// 用这些材料做出这种物品的原版配方（完整 id）。
+fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
+    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
+    loot::crafted_by(item, &grid)
+}
+
+/// 玩家从合成格里拿走了 `out`，`grid` 是扣掉之前的材料（`RecipeCraftingHolder.awardUsedRecipes`）。
+pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
+    if let Some(id) = crafted_by(out, grid).into_iter().next() {
+        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().copied().flatten().collect(), ..Done::default() });
+    }
 }
 
 /// 没写命名空间的补上 `minecraft:`。
@@ -374,6 +391,7 @@ impl Commands {
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+        self.relisten();
     }
 
     /// 把战利品表、谓词、修饰器、附魔全部读一遍（官方 jar 的平时用到才读）：有几份，和写得不对的。对照测试用。
@@ -407,6 +425,8 @@ impl Commands {
                 return Outcome { error: Some(e), results: Vec::new(), feedback };
             }
         };
+        // 执行之前做的事先算（advancements design.md D1）
+        self.settle(host);
         let source = Source::player(host, level).with(|s| s.callbacks.push(source::Callback::Top));
         let mut c = exec::Ctx::new(self, host);
         c.run_command(parsed, source);
@@ -450,6 +470,7 @@ impl Commands {
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
     pub fn tick(&mut self, host: &mut dyn Host) {
         self.track(host);
+        self.notice(host);
         self.sweep(host);
         self.roll_chests(host);
         self.profile_tick(host);
@@ -581,6 +602,9 @@ impl Commands {
         if !self.recipes.is_empty() {
             v["recipes"] = json!(*self.recipes);
         }
+        if let Some(p) = self.save_progress() {
+            v["advancements"] = p;
+        }
         if self.clocks != Default::default() {
             v["clocks"] = json!(self.clocks);
         }
@@ -607,6 +631,7 @@ impl Commands {
         self.teams_changed = true;
         self.clocks = part(v, "clocks");
         self.recipes = Arc::new(part(v, "recipes"));
+        self.restore_progress(v.get("advancements"));
         self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
