@@ -4,7 +4,7 @@ use gfx::EntityVertex;
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use sim::level::Level;
 use sim::mob::farm::Pail;
-use sim::mob::{Kind, Mob, Mobs, Tie, flag, leash};
+use sim::mob::{Kind, Mob, Tie, flag, leash};
 use sim::player::Player;
 use sim::things::{CHEST, Frame, HEAD, Stand};
 use world::visual::{COMPASS, FRAMES, visuals};
@@ -224,7 +224,7 @@ pub struct Scene<'a> {
     pub forward: Vec3,
     pub pt: f32,
     pub lv: &'a Level,
-    pub mobs: &'a Mobs,
+    pub entities: &'a crate::replica::entity::Entities,
     pub player: &'a Player,
     pub first_person: bool,
     /// 相机的朝向（字对着镜头）、准星指着哪只动物、两只手里拿着什么。
@@ -279,11 +279,11 @@ impl Scene<'_> {
                 self.stand(out, s, l(s.pos + DVec3::Y));
             }
         }
-        for p in self.mobs.pails.iter().filter(|p| self.sees(p.pos, FAR)) {
+        for p in self.entities.pails().iter().filter(|p| self.sees(p.pos, FAR)) {
             self.pail(out, p, l(p.pos + DVec3::Y * 0.3));
         }
         let mut posts = Vec::new();
-        for m in &self.mobs.list {
+        for m in self.entities.mobs() {
             if !self.sees(m.pos, FAR) {
                 continue;
             }
@@ -312,7 +312,7 @@ impl Scene<'_> {
                     }
                     leash::knot(k) + DVec3::Y * 0.2
                 }
-                Tie::Mob(id) => match self.mobs.get(id) {
+                Tie::Mob(id) => match self.entities.mob(id) {
                     Some(o) => o.at(self.pt as f64) + o.collar(o.yaw),
                     None => continue,
                 },
