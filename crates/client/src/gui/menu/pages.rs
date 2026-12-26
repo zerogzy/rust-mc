@@ -3,6 +3,9 @@
 use super::*;
 use account::Status;
 
+use super::servers::{ROW, row_left, valid};
+use crate::multiplayer::Link;
+
 use crate::options::{CAPE, KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
 
 /// 往页面上摆控件。
@@ -134,6 +137,8 @@ impl Menu {
     /// 摆好当前页面的所有控件（每次处理输入、每帧画之前都重摆一次，所以改了什么马上就对）。
     pub(super) fn layout(&mut self, g: &mut Gui, o: &Options) {
         let (w, h) = g.size;
+        let server_tip = self.server_tip(g, w);
+        self.follow_link(g, o);
         let page = self.page();
         // 确认 / 提示页的正文（折行要量字宽，先算好）
         let (body_title, body) = match page {
@@ -142,6 +147,15 @@ impl Menu {
                 (g.tr("selectWorld.deleteQuestion"), format(&g.tr("selectWorld.deleteWarning"), &[name]))
             }
             Page::Message | Page::Confirm => self.message.clone(),
+            Page::DeleteServer => {
+                let servers = g.multiplayer.as_ref().map_or(&[][..], |mp| mp.list.servers());
+                let name = self.server.and_then(|i| servers.get(i)).map_or("", |s| s.name.as_str());
+                (g.tr("selectServer.deleteQuestion"), format(&g.tr("selectServer.deleteWarning"), &[name]))
+            }
+            Page::Disconnected => match g.multiplayer.as_ref().map(|mp| &mp.link) {
+                Some(Link::Failed(f)) => (g.tr(f.title), crate::multiplayer::text(&f.reason, &|k| g.tr(k))),
+                _ => Default::default(),
+            },
             Page::DiscardRules => (g.tr("editGamerule.inGame.discardChanges.title"), g.tr("editGamerule.inGame.discardChanges.message")),
             _ => Default::default(),
         };
@@ -184,7 +198,7 @@ impl Menu {
             Page::Title => {
                 let y = (h / 4.0).floor() + 48.0;
                 b.button(Do::Open(Page::Worlds), "menu.singleplayer", cx - 100.0, y, 200.0);
-                b.button(Do::None, "menu.multiplayer", cx - 100.0, y + 24.0, 200.0).active = false;
+                b.button(Do::Open(Page::Servers), "menu.multiplayer", cx - 100.0, y + 24.0, 200.0).active = g_ref.multiplayer.is_some();
                 b.button(Do::None, "options.online.title", cx - 100.0, y + 48.0, 200.0).active = false;
                 let iy = y + 72.0;
                 // NeoForge TitleScreen 的补丁：最前面加“模组”，四个一行（图标是 NeoForge 自己的，这里写字）
@@ -530,6 +544,78 @@ impl Menu {
                 }
                 b.end_list(y);
             }
+            Page::Servers => {
+                b.text(tr("multiplayer.title"), cx, 12.0, WHITE, Align::Center);
+                let servers = g_ref.multiplayer.as_ref().map_or(&[][..], |mp| mp.list.servers());
+                let any = self.server.is_some_and(|i| i < servers.len());
+                let y = h - 52.0;
+                b.button(Do::JoinServer, "selectServer.select", cx - 154.0, y, 100.0).active = any;
+                b.button(Do::Open(Page::Direct), "selectServer.direct", cx - 50.0, y, 100.0);
+                b.button(Do::Open(Page::AddServer), "selectServer.add", cx + 54.0, y, 100.0);
+                b.button(Do::Open(Page::EditServer), "selectServer.edit", cx - 154.0, y + 24.0, 74.0).active = any;
+                b.button(Do::Open(Page::DeleteServer), "selectServer.delete", cx - 76.0, y + 24.0, 74.0).active = any;
+                b.button(Do::RefreshServers, "selectServer.refresh", cx + 2.0, y + 24.0, 74.0);
+                b.button(Do::Back, "gui.back", cx + 80.0, y + 24.0, 74.0);
+                b.begin_list(33.0, 60.0, ROW, 18.0);
+                let mut y = 35.0;
+                for (i, s) in servers.iter().enumerate() {
+                    let tip = server_tip.as_ref().filter(|t| t.0 == i).map(|t| t.1.clone());
+                    b.add(Do::Server(i), Kind::Server(i), s.name.clone(), row_left(w), y, ROW, 36.0).tip = tip;
+                    y += 36.0;
+                }
+                b.end_list(y);
+            }
+            Page::Direct => {
+                b.text(tr("selectServer.direct"), cx, 20.0, WHITE, Align::Center);
+                b.text(tr("manageServer.enterIp"), cx - 99.0, 100.0, GRAY, Align::Left);
+                b.add(Do::Field(Field::ServerIp), Kind::Edit(Field::ServerIp), String::new(), cx - 100.0, 116.0, 200.0, 20.0);
+                let y = (h / 4.0).floor() + 108.0;
+                b.button(Do::DirectJoin, "selectServer.select", cx - 100.0, y, 200.0).active = valid(&self.server_ip.text());
+                b.button(Do::Back, "gui.cancel", cx - 100.0, y + 24.0, 200.0);
+            }
+            Page::AddServer | Page::EditServer => {
+                let title = if page == Page::AddServer { "manageServer.add.title" } else { "manageServer.edit.title" };
+                b.text(tr(title), cx, 17.0, WHITE, Align::Center);
+                b.text(tr("manageServer.enterName"), cx - 99.0, 53.0, GRAY, Align::Left);
+                let hint = tr("selectServer.defaultName");
+                b.add(Do::Field(Field::ServerName), Kind::Edit(Field::ServerName), hint, cx - 100.0, 66.0, 200.0, 20.0);
+                b.text(tr("manageServer.enterIp"), cx - 99.0, 94.0, GRAY, Align::Left);
+                b.add(Do::Field(Field::ServerIp), Kind::Edit(Field::ServerIp), String::new(), cx - 100.0, 106.0, 200.0, 20.0);
+                let y = (h / 4.0).floor() + 114.0;
+                b.button(Do::SaveServer, "gui.done", cx - 100.0, y, 200.0).active = valid(&self.server_ip.text());
+                b.button(Do::Back, "gui.cancel", cx - 100.0, y + 24.0, 200.0);
+            }
+            Page::Connecting => {
+                let step = match g_ref.multiplayer.as_ref().map(|mp| &mp.link) {
+                    Some(Link::Connecting(_, step)) => step.key(),
+                    _ => "connect.connecting",
+                };
+                b.text(tr(step), cx, (h / 2.0).floor() - 50.0, WHITE, Align::Center);
+                b.button(Do::LeaveServer, "gui.cancel", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
+            }
+            Page::Joined => {
+                let y = (h / 2.0).floor() - 50.0;
+                b.text(both("已连上服务器", "Connected to the server").into(), cx, y, WHITE, Align::Center);
+                b.text(both("现在还不能显示服务器上的世界", "Showing the server's world is not supported yet").into(), cx, y + 15.0, GRAY, Align::Center);
+                b.button(Do::LeaveServer, "menu.disconnect", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
+            }
+            Page::Disconnected => {
+                let changed = matches!(g_ref.multiplayer.as_ref().map(|mp| &mp.link), Some(Link::Failed(f)) if f.changed_certificate.is_some());
+                let buttons = if changed { 48.0 } else { 24.0 };
+                let mut y = ((h - 49.0 - 9.0 * body.len() as f32 - buttons) / 2.0).floor() + 10.0;
+                b.text(body_title, cx, y, WHITE, Align::Center);
+                y += 29.0;
+                for line in body {
+                    b.text(line, cx, y, WHITE, Align::Center);
+                    y += 9.0;
+                }
+                y += 12.0;
+                if changed {
+                    b.add(Do::ForgetCertificate, Kind::Button, both("忘掉旧指纹", "Forget Old Fingerprint").into(), cx - 100.0, y, 200.0, 20.0);
+                    y += 24.0;
+                }
+                b.button(Do::LeaveServer, "gui.toMenu", cx - 100.0, y, 200.0);
+            }
             Page::Create => {
                 let tw = ((400f32.min(w) - 28.0) / 2.0 / 2.0).ceil() * 2.0;
                 let x0 = ((w - tw * 2.0) / 2.0 / 2.0).round() * 2.0;
@@ -609,7 +695,7 @@ impl Menu {
                 b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
-            Page::Delete | Page::Message | Page::Confirm | Page::DiscardRules => {
+            Page::Delete | Page::DeleteServer | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();
                 b.text(body_title, cx, y, WHITE, Align::Center);
@@ -621,6 +707,9 @@ impl Menu {
                 y += 24.0;
                 if page == Page::Delete {
                     b.button(Do::Delete, "selectWorld.deleteButton", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
+                } else if page == Page::DeleteServer {
+                    b.button(Do::DeleteServer, "selectServer.deleteButton", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
                 } else if page == Page::DiscardRules {
                     b.button(Do::DiscardYes, "gui.yes", cx - 152.0, y, 150.0);
