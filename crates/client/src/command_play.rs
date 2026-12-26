@@ -1,8 +1,10 @@
-//! 命令试玩（`--ui-test commands:<rules>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
+//! 命令试玩（`--ui-test commands:<rules|chat>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
 //! 和真人输入走同一条路，每隔几刻走一步，边走边核对结果，最后截一张图。
 //!
 //! - `rules`：`difficulty`、`gamerule`、`tick freeze` 以后牛不动而人能走、`tick unfreeze` 以后世界接着走、
 //!   `spawnpoint` 以后 `kill` 自己，不出死亡界面、在设的地方重生、东西还在。
+//! - `chat`（openspec 变更 commands-chat 第 6 组）：`help`、`list`、`me`、`msg`、`version`、`datapack list`、`compute`，
+//!   反馈都在聊天栏里；最后留着没发出去的 `/datapack `，看得到补全。
 //!
 //! 配 `--out` 时截完退出，有一步不对退出码就是 1。
 
@@ -32,6 +34,7 @@ pub(crate) struct Play {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum What {
     Rules,
+    Chat,
     /// 名字不认得：第一步就截图（退出码 1）。
     Bad,
 }
@@ -48,8 +51,9 @@ impl App {
     pub(crate) fn command_play_start(&mut self, name: &str) {
         let what = match name {
             "rules" => What::Rules,
+            "chat" => What::Chat,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat）");
                 What::Bad
             }
         };
@@ -74,6 +78,7 @@ impl App {
                 p.next = t + WAIT;
                 match p.what {
                     What::Rules => self.play_rules(&mut p),
+                    What::Chat => self.play_chat(&mut p),
                     What::Bad => self.command_play_finish(&mut p),
                 }
                 p.step = p.step.saturating_add(1);
@@ -140,6 +145,59 @@ impl App {
                 self.type_command("gamerule random_tick_speed", true);
             }
             15 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
+    /// 聊天栏最近的 `n` 行，旧的在前。
+    fn said(&self, n: usize) -> Vec<String> {
+        let mut v: Vec<String> = self.gui.iter().flat_map(|g| g.chat.said().take(n)).map(str::to_string).collect();
+        v.reverse();
+        v
+    }
+
+    /// 一步发一条，下一步核对它说的话（只核对和语言无关的部分）。
+    fn play_chat(&mut self, p: &mut Play) {
+        let me = sim::hooks::command::PLAYER_NAME;
+        match p.step {
+            0 => self.type_command("help", true),
+            1 => {
+                let l = self.said(100);
+                let has = |s: &str| l.iter().any(|l| l.starts_with(s));
+                p.check(l.len() > 40 && l.iter().all(|l| l.starts_with('/')), &format!("help 一行一条（{} 行）", l.len()));
+                p.check(has("/time ") && has("/heal"), "help 里有原版的 time、写死的 heal");
+                self.type_command("version", true);
+            }
+            2 => {
+                p.check(self.said(12).iter().any(|l| l.contains("26.3")), "version 里有 26.3");
+                self.type_command("list uuids", true);
+            }
+            3 => {
+                p.check(self.said(1).iter().any(|l| l.contains(me)), "list uuids 里有自己");
+                self.type_command("me 跳了一下", true);
+            }
+            4 => {
+                p.check(self.said(1).iter().any(|l| l.contains(me) && l.contains("跳了一下")), "me 有名字和动作");
+                self.type_command("msg @s 你好", true);
+            }
+            5 => {
+                p.check(self.said(2).iter().filter(|l| l.contains("你好")).count() == 2, "msg 给自己：发的一行、收的一行");
+                self.type_command("compute default float {type:\"minecraft:constant\",value:2.5} 10", true);
+            }
+            6 => {
+                p.check(self.said(1).iter().any(|l| l.contains("2.5") && l.contains("25")), "compute 算出 2.5，乘 10 是 25");
+                self.type_command("datapack list", true);
+            }
+            7 => {
+                p.check(self.said(2).iter().any(|l| l.contains("vanilla")), "datapack list 里有 vanilla");
+                self.type_command("datapack ", false);
+            }
+            8 => {
+                let h = crate::commands::hints("datapack", &self.camera);
+                p.check(["create", "disable", "enable", "list"].iter().all(|w| h.iter().any(|h| h == w)), &format!("datapack 的补全是 {h:?}"));
+                self.said(20).iter().for_each(|l| println!("  {l}"));
+                self.command_play_finish(p);
+            }
             _ => {}
         }
     }

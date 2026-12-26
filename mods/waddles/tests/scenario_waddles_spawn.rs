@@ -1,7 +1,9 @@
 //! 场景测试：waddles 的「自然生成」（openspec 变更 mod-entities，specs/waddles/spec.md），sim 侧，不读真实 jar。
 //!
+//! 单独成一个程序：全局模组 jar 表和注册表一个进程只能装一次，这里要装自己拼的假 Waddles jar。
+//!
 //! 覆盖需求「自然生成」里的 4 个场景："草方块上亮的地方能生成""雪块上不生成""暗的地方不生成""jar 不在就不自然生成"。
-//! 读本机 jar 的"寒冷带的名单多了企鹅"在 `tests/jar_waddles.rs`。
+//! 读本机 jar 的"寒冷带的名单多了企鹅"在 `tests/integration/jar_waddles.rs`。
 //!
 //! 写法照 design.md D11、D13、D14：
 //! - 企鹅能落脚的方块标签 `waddles:penguin_spawnable_blocks`、生成项、群系标签都只在 jar 里，没有 jar 时企鹅哪儿都刷不出来。

@@ -1,5 +1,7 @@
 //! 场景测试：entity-types「自然生成的登记」（openspec 变更 mod-entities，specs/entity-types/spec.md，design.md D11、D14）。
 //!
+//! 单独成一个程序：全局模组 jar 表和注册表一个进程只能装一次，这里要装自己拼的 jar 和本文件的 `rmc_test_e`。
+//!
 //! 5 个场景各一个测试。写法：
 //! - 文件里定义测试模组 `rmc_test_e`（[`TEST_E`]）：注册类型 `critter`（属性取动物的默认值）、群系修改器类型
 //!   `rmc_test_e:add`（[`add_modifier`]：`biomes` 里有这个气候带时，加 `spawners` 里的生成项）、`critter` 的生成位置规则
