@@ -105,6 +105,11 @@ impl crate::App {
         }
     }
 
+    /// `--ui-test modes:switch` 切成了旁观才截图；别的视图不等。
+    pub(crate) fn modes_shot_ready(&self) -> bool {
+        self.args.ui_test.as_deref() != Some("modes:switch") || self.camera.game.player.mode == sim::player::GameMode::Spectator
+    }
+
     /// 提示里写的切模式的键名。
     pub(crate) fn modes_key_name(&self) -> String {
         let gui = self.gui.as_ref();
