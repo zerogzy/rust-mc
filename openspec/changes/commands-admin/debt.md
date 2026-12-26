@@ -13,7 +13,7 @@
 - **选择器**：按位置、模式、标签、NBT 选别的玩家报"还没有"。引擎里能放几个玩家以后删掉 `selector/online.rs`。
 - **`transfer`**：客户端收到包还不会换服务器，`accepts-transfers` 也没有用处，归多人界面那条线。
 - **单人对局域网开放**：`ServerHost::is_published`、`is_owner` 留好了，`open-to-lan` 实现它们，`kick` 就能用。
-- **补全**：命令树和补全的包还没有；`suggest` 对档案参数只列 `@a`、`@p`、`@r` 和自己，不列名单里的名字。升降管理员时原版还重发命令树，这里只发 `entity_event`。
+- **补全**：`commands`、`command_suggestions` 两个包有了，服务器还不发；`suggest` 对档案参数只列 `@a`、`@p`、`@r` 和自己，不列名单里的名字。升降管理员时原版还重发命令树，这里只发 `entity_event`。
 
 ## 和原版不一样的
 

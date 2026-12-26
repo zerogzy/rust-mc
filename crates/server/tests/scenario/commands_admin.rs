@@ -12,9 +12,9 @@ use account::fake::{FakeProfile, FakeServer};
 use account::{Api, Joiner, Secret};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::chat::{ClientboundSystemChat, ServerboundChat, ServerboundChatCommand};
+use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
 use protocol::game::login::ClientboundLogin;
-use protocol::game::misc::ClientboundTransfer;
 use protocol::{
     ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid,
 };

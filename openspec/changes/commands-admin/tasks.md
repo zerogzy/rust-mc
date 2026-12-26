@@ -11,7 +11,7 @@
 
 ## 2. 协议
 
-- [ ] 2.1 `ClientboundTransfer` 和往返例子；`cargo test -p protocol` 通过，提交
+- [ ] 2.1 `ClientboundTransfer` 和往返例子；`cargo test -p protocol` 通过，提交（合 main 时换成 `net-packets-2` 里的同一个包）
 
 ## 3. 专用服务器
 

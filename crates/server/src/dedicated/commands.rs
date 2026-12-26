@@ -2,8 +2,8 @@
 
 use glam::{DVec3, IVec3};
 use protocol::game::chat::ClientboundSystemChat;
+use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
-use protocol::game::misc::ClientboundTransfer;
 use protocol::{Component, GameProfile, Uuid, is_valid_player_name};
 use sim::commands::{Ban, Commands, Host, Me, NameAndId, Outcome, ServerHost, TitleCmd};
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
