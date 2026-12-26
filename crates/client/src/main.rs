@@ -222,6 +222,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
+mod scenario_net_effects;
+#[cfg(test)]
 mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;

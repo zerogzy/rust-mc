@@ -336,7 +336,7 @@ impl Controller {
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                     game.tick(w, &mut host)
                 };
-                self.local.ticked(&mut self.game, &mut self.replica);
+                self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
@@ -362,7 +362,7 @@ impl Controller {
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
             // 画面插值在上一刻和这一刻之间
             let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
-            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen };
+            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
             self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(&self.game.player, self.pt);
             let now = self.guns.now;
@@ -490,7 +490,9 @@ impl Controller {
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        fx.show(std::mem::take(&mut t.shows), p.pos, eye);
+        // 平常 `guns_ticked` 已经放掉了，只走世界的一刻才在这里放
+        fx.show(self.replica.effects.take(), eye);
+        fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
         crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
@@ -502,7 +504,7 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         let seen = self.game.ticks as f64;
-        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen });
+        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
         self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
         if self.guns.printers.working() {

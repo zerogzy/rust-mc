@@ -70,8 +70,8 @@ impl Fx {
         }
     }
 
-    /// 照事件表放声音、粒子（`Game::settle` 结算完给的）。`feet`、`eye` = 看的人的脚和眼睛在哪。
-    pub fn show(&mut self, list: Vec<Show>, feet: DVec3, eye: DVec3) {
+    /// 照收到的表放声音、粒子（`replica::effects`）。`eye` = 看的人的眼睛在哪。
+    pub fn show(&mut self, list: Vec<Show>, eye: DVec3) {
         for e in list {
             match e {
                 // 破坏声 (volume+1)/2、pitch×0.8，然后碎屑
@@ -144,6 +144,10 @@ impl Fx {
                 }
             }
         }
+    }
+
+    /// 要放好几刻的（烟花、滴落的蜂蜜）往前走一步，每刻只调一次。`feet` = 看的人的脚在哪。
+    pub fn tick(&mut self, feet: DVec3) {
         let mut shows = std::mem::take(&mut self.world.shows);
         shows.retain_mut(|s| s.tick(&mut self.world, &mut self.sounds, feet));
         self.world.shows = shows;
