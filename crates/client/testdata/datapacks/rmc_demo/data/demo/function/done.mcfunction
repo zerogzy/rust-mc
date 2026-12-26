@@ -34,3 +34,10 @@ execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run loot spawn ~1 ~1.5 ~-1 loo
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run setblock ~5 ~ ~ chest[facing=north]{LootTable:"demo:kit",LootTableSeed:7L}
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 store result score 箱子里 board if items block ~5 ~ ~ container.* *
 recipe give @p minecraft:stick
+# 骑着的展示实体（commands-entity-actions）：带标签的羊背上驮一块缩小的南瓜和一行字；石头照命令转 45 度；右边一头猪驮着鸡，挨一下打
+summon block_display ~ ~ ~ {block_state:"minecraft:carved_pumpkin",transformation:{translation:[-0.25f,0f,-0.25f],left_rotation:[0f,0f,0f,1f],scale:[0.5f,0.5f,0.5f],right_rotation:[0f,0f,0f,1f]},Tags:["demo","rider"],Passengers:[{id:"minecraft:text_display",text:"骑着羊",billboard:"center",transformation:{translation:[0f,0.7f,0f],left_rotation:[0f,0f,0f,1f],scale:[1f,1f,1f],right_rotation:[0f,0f,0f,1f]},Tags:["demo"]}]}
+ride @e[type=block_display,tag=rider,limit=1] mount @e[type=sheep,tag=demo,limit=1]
+rotate @e[type=block_display,tag=demo,tag=!rider,limit=1] 45 0
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon pig ~4 ~ ~-2 {Tags:["demo","seen"],NoAI:1b,Passengers:[{id:"minecraft:chicken",Tags:["demo"]}]}
+damage @e[type=pig,tag=seen,limit=1] 1 minecraft:magic
+swing @p mainhand whack 20

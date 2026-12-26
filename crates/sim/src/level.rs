@@ -413,7 +413,12 @@ pub enum Event {
     /// 位置在死的时候就定下来：处理这个事件时玩家可能已经重生了。
     Scatter { pos: DVec3, stack: Stack },
     /// 处理器交出的挥手命令（`Cmd::Swing`，mod-interaction-events design.md D10）：持有玩家的一方让那只手的挥手动画从头开始。
-    Swing { offhand: bool },
+    /// `ticks`：挥多久，平常 6（`swing` 命令能改）。
+    Swing { offhand: bool, ticks: u32 },
+    /// `playsound` 放的声音，写明了归哪一类（[`SOUND_SOURCES`] 里第几个）。
+    Play { pos: DVec3, name: String, volume: f32, pitch: f32, source: u8 },
+    /// `stopsound`：停掉这一类的、这个名字的（完整 id）；没写的不限。
+    StopSound { source: Option<u8>, name: Option<String> },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -499,6 +504,8 @@ pub struct Level {
     /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
     pub(crate) loot_wanted: Vec<IVec3>,
     pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
+    /// 玩家做了什么，等命令引擎拿去看进度的条件（advancements design.md D1）。
+    pub notes: crate::commands::Notes,
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
@@ -651,6 +658,7 @@ impl Level {
             cut: Vec::new(),
             loot_wanted: Vec::new(),
             loot_spill: Vec::new(),
+            notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
             loose: Vec::new(),
@@ -860,6 +868,9 @@ impl Level {
     pub fn sound(&mut self, p: IVec3, name: impl Into<String>, volume: f32, pitch: f32) {
         self.events.push(Event::Sound { pos: p.as_dvec3() + 0.5, name: name.into(), volume, pitch });
     }
+
+    /// 声音的类别（`SoundSource`），次序照原版；客户端音量设置的编号就是它。
+    pub const SOUND_SOURCES: [&'static str; 11] = ["master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"];
 
     pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {
         self.events.push(Event::Sound { pos, name: name.into(), volume, pitch });
