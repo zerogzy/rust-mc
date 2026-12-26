@@ -275,7 +275,9 @@ mod play_ai;
 mod worldgen_play;
 mod player_model;
 mod parkour;
-mod realcam;
+mod camctl;
+#[cfg(test)]
+mod scenario_camera_controller;
 mod guns;
 mod effortless;
 mod chat_commands;
@@ -1504,7 +1506,7 @@ impl App {
                         self.map.test(what);
                     }
                 }
-                // 真实第一人称：real[2|c|d][:look|sneak|crawl|fly]（2 全跟随、c 经典、d 动态准星）。
+                // 真实第一人称：real[:look|feet|sneak|crawl|fly|map]，要带 --mods realcamera，开关和模式在 config/realcamera.json 里先写好。
                 // 工程师手册：manual[:条目[,页]]
                 m if m.starts_with("manual") => {
                     let mut man = Box::new(manual::Manual::new());
@@ -1516,11 +1518,7 @@ impl App {
                     self.open_manual();
                 }
                 m if m.starts_with("real") => {
-                    let (kind, what) = m.split_once(':').unwrap_or((m, ""));
-                    let rc = &mut self.options.real_camera;
-                    (rc.enabled, rc.is_classic, rc.dynamic_crosshair) = (true, kind.contains('c'), kind.contains('d'));
-                    rc.index = if kind.contains('2') { 2 } else { 0 };
-                    self.camera.apply_options(&self.options);
+                    let (_, what) = m.split_once(':').unwrap_or((m, ""));
                     let c = &mut self.camera;
                     c.game.inv.items[1] = Stack::named("iron_sword", 1);
                     c.game.player.set_mode(GameMode::Survival);
@@ -5957,25 +5955,6 @@ impl App {
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
             Act::Perspective => self.camera.cycle_camera(),
             Act::GameMode => self.open_modes(),
-            Act::RealCamera | Act::RealMode | Act::RealAdjust | Act::RealUp | Act::RealDown | Act::RealLeft | Act::RealRight | Act::RealFront | Act::RealBack | Act::RealNext | Act::RealPrev | Act::RealReset => {
-                let c = &mut self.options.real_camera;
-                match a {
-                    Act::RealCamera => c.enabled = !c.enabled,
-                    Act::RealMode => c.is_classic = !c.is_classic,
-                    Act::RealAdjust => c.cycle_adjust(),
-                    Act::RealUp => c.adjust(1, 1.0),
-                    Act::RealDown => c.adjust(1, -1.0),
-                    Act::RealLeft => c.adjust(2, 1.0),
-                    Act::RealRight => c.adjust(2, -1.0),
-                    Act::RealFront => c.adjust(0, 1.0),
-                    Act::RealBack => c.adjust(0, -1.0),
-                    Act::RealNext => c.index = (c.index + 1).min(2),
-                    Act::RealPrev => c.index = c.index.saturating_sub(1),
-                    _ => c.index = 0,
-                }
-                self.camera.apply_options(&self.options);
-                self.save_options();
-            }
             Act::FreezeCull => {
                 self.frozen_cull = match self.frozen_cull {
                     Some(_) => None,

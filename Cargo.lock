@@ -2364,6 +2364,7 @@ dependencies = [
  "passablefoliage",
  "polymorph",
  "real_earth",
+ "realcamera",
  "waddles",
 ]
 
@@ -3489,6 +3490,16 @@ dependencies = [
  "modapi",
  "sim",
  "world",
+]
+
+[[package]]
+name = "realcamera"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
