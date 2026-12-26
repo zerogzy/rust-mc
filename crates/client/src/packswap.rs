@@ -188,10 +188,8 @@ impl Swap {
             let path = jar.ok_or("找不到原版客户端 jar")?;
             let mut jar = assets::Jar::open(&path).map_err(|e| e.0)?.with_packs(chosen);
             let mut looks = Looks::bake(&mut jar).map_err(|e| e.0)?;
-            if crate::mobs::Herd::vanilla() {
-                let hooks = crate::hooks::shared();
-                looks.mobs = Some(crate::mobs::Herd::load_from(modapi::client::entity::EntityRenderContent::of(&hooks), Some(&mut jar)));
-            }
+            let hooks = crate::hooks::shared();
+            looks.mobs = Some(crate::mobs::Herd::load_from(modapi::client::entity::EntityRenderContent::of(&hooks), Some(&mut jar)));
             Ok(looks)
         }));
     }

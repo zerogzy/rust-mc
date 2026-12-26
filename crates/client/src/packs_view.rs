@@ -73,7 +73,7 @@ fn make(dir: &Path) -> Result<(), String> {
         for p in [root.join("pack.png"), blocks.join("dirt.png")] {
             assets::write_png(&p, 16, 16, &px).map_err(|e| e.to_string())?;
         }
-        // 牛（没装 betteranimalmodels 时才画这张）
+        // 牛（装了 betteranimalmodels 时画的是它自己的，不看这张）
         let cow = root.join("assets/minecraft/textures/entity/cow");
         std::fs::create_dir_all(&cow).map_err(|e| e.to_string())?;
         assets::write_png(&cow.join("cow_temperate.png"), 64, 64, &color.repeat(64 * 64)).map_err(|e| e.to_string())?;

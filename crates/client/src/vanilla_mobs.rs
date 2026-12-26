@@ -796,16 +796,14 @@ fn cat_baby_pose(r: &mut ModelPart, s: &State, a: &AnimalState) {
 // ---------------- 渲染器 ----------------
 
 /// 染料的 `textureDiffuseColor`。
-pub fn dye(c: u8) -> [f32; 3] {
-    crate::mobs::rgb(crate::mobs::DYE[c as usize & 15])
-}
+pub use modapi::client::entity::dye_color as dye;
 
 /// `ColorLerper.Type.SHEEP.getColor`：白的是 E6E6E6，别的是染料的四分之三（取整）。
 fn wool(c: u8) -> [f32; 3] {
-    if c == 0 { crate::mobs::rgb(0xE6E6E6) } else { dye(c).map(|x| (x * 255.0 * 0.75).floor() / 255.0) }
+    if c == 0 { modapi::client::entity::rgb(0xE6E6E6) } else { dye(c).map(|x| (x * 255.0 * 0.75).floor() / 255.0) }
 }
 
-const CATS: [&str; 11] = crate::mobs::CATS;
+const CATS: [&str; 11] = ["tabby", "black", "red", "siamese", "british_shorthair", "calico", "persian", "ragdoll", "white", "jellie", "all_black"];
 
 struct Animal {
     kind: Kind,

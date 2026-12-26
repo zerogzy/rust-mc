@@ -1,5 +1,6 @@
 //! 把动物摆成姿势：每帧给看得见的动物算骨头矩阵，按模型分组交给 gfx::mobs 一次画完。
-//! 模型和动作照 Better Animal Models / Better Animals Plus 的 Model 类（数据由 tools\生物导出 生成）。
+//! 这里的模型和动作照 Better Animals Plus、农夫琐事2 的 Model 类（数据由 tools\生物导出 生成）；
+//! 原版的动物在 `vanilla_mobs.rs`，和模组生物一起走 `modmobs.rs`。
 
 use gfx::{MobDraw, MobFrame, MobInstance, MobModels};
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
@@ -193,14 +194,6 @@ impl<'a> Pose<'a> {
         self.at(B::RLeg, |r| r.x += s.cos() * a);
         self.at(B::LLeg, |r| r.x += (s + pi).cos() * a);
     }
-    /// 猫狐狸跑起来：前后腿各一对。
-    fn gallop(&mut self, s: f32, a: f32) {
-        let pi = std::f32::consts::PI;
-        self.at(B::LLeg, |r| r.x += s.cos() * a);
-        self.at(B::RLeg, |r| r.x += (s + 0.3).cos() * a);
-        self.at(B::LArm, |r| r.x += (s + pi + 0.3).cos() * a);
-        self.at(B::RArm, |r| r.x += (s + pi).cos() * a);
-    }
     fn biped(&mut self, s: f32, a: f32) {
         self.at(B::RLeg, |r| r.x += s.cos() * a);
         self.at(B::LLeg, |r| r.x += (s + std::f32::consts::PI).cos() * a);
@@ -240,9 +233,9 @@ pub struct Herd {
     /// 走到第几刻（带小数）：站着不动也在动的动作用。
     pub clock: f32,
     /// 鸡笼界面里的那只鸡：自己的面（和传给显卡的一样）、皮（宽、高、像素）。
-    hen: (&'static [u8], (u32, u32, Vec<u8>)),
-    /// 模组生物（mod-entities design.md D10）；没有模组登记时是 None。
-    modded: Option<crate::modmobs::ModMobs>,
+    hen: (Vec<u8>, (u32, u32, Vec<u8>)),
+    /// 原版的动物和模组生物（mod-entities design.md D10）。
+    modded: crate::modmobs::ModMobs,
 }
 
 /// 顺着读二进制。
@@ -283,44 +276,29 @@ impl Herd {
         Self::load(modapi::client::entity::EntityRenderContent::of(&h))
     }
 
-    /// 牛猪羊鸡狼狐猫照原版画（没装 `betteranimalmodels`）。
-    pub fn vanilla() -> bool {
-        !world::old::on("betteranimalmodels")
-    }
-
-    /// 读内置模型和图集；`content` 有模组登记的层和渲染器时接在后面（没有时和原来一样）。
+    /// 读内置模型和图集，接上原版的动物；`content` 有模组登记的层和渲染器时再接在后面。
     pub fn load(content: Option<&modapi::client::entity::EntityRenderContent>) -> (Self, MobModels) {
-        let jar = Self::vanilla().then(crate::paths::jar).flatten();
-        Self::load_from(content, jar.and_then(|p| assets::Jar::open(&p).ok()).as_mut())
+        Self::load_from(content, crate::paths::jar().and_then(|p| assets::Jar::open(&p).ok()).as_mut())
     }
 
     /// 同 [`Self::load`]，原版动物的贴图从 `jar`（带着它选的资源包）读。
     pub fn load_from(content: Option<&modapi::client::entity::EntityRenderContent>, jar: Option<&mut assets::Jar>) -> (Self, MobModels) {
         // 原版的登记在前，模组给同一种动物登记了渲染器时用模组的
-        let merged = Self::vanilla().then(|| {
-            let mut all = crate::vanilla_mobs::content();
-            if let Some(c) = content {
-                all.layers.extend(c.layers.iter().cloned());
-                all.renderers.extend(c.renderers.iter().cloned());
-            }
-            all
-        });
-        let content = merged.as_ref().or(content);
+        let mut all = crate::vanilla_mobs::content();
+        if let Some(c) = content {
+            all.layers.extend(c.layers.iter().cloned());
+            all.renderers.extend(c.renderers.iter().cloned());
+        }
         let mut r = Reader(include_bytes!("../data/mobs.bin"));
         let mut skins = HashMap::new();
-        let mut hen: (&'static [u8], [u32; 4]) = (&[], [0; 4]);
         for _ in 0..r.u16() {
             let name = r.text();
-            let [x, y, w, h] = [r.u16(), r.u16(), r.u16(), r.u16()];
-            if name == "chicken" {
-                hen.1 = [x, y, w, h].map(|v| v as u32);
-            }
+            let [x, y, _, _] = [r.u16(), r.u16(), r.u16(), r.u16()];
             skins.insert(name, [x as f32, y as f32]);
         }
         let (mut rigs, mut names, mut vertices) = (Vec::new(), HashMap::new(), Vec::new());
         for k in 0..r.u16() {
             let name = r.text();
-            let is_hen = name == "chicken";
             // 只在启动时读一次，留着不放
             let kept: &'static str = name.clone().leak();
             names.insert(name, k as usize);
@@ -338,25 +316,24 @@ impl Herd {
             let poses = (0..r.u8()).map(|_| (r.text(), (0..r.u8()).map(|_| (r.u8(), r.vec3())).collect())).collect();
             let quads = r.u16() as u32;
             let first_quad = (vertices.len() / 96) as u32;
-            let faces = r.take(quads as usize * 96);
-            vertices.extend_from_slice(faces);
-            if is_hen {
-                hen.0 = faces;
-            }
+            vertices.extend_from_slice(r.take(quads as usize * 96));
             let roles = NAMES.map(|list| list.iter().find_map(|n| bones.iter().position(|b| b == n)).map_or(255, |i| i as u8));
             rigs.push(Rig { name: kept, joints, roles, poses, first_quad, quads });
         }
         let img = assets::decode_png(include_bytes!("../data/mobs.png")).expect("mobs.png 坏了");
         let buckets = rigs.iter().map(|_| Default::default()).collect();
-        let [x, y, w, h] = hen.1;
-        let skin = (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).flat_map(|(x, y)| img.get(x, y)).collect();
         let mut models = MobModels { vertices, skins: gfx::Skin { width: img.width, height: img.height, pixels: img.pixels } };
-        // 模组登记的层和渲染器接在内置的后面（mod-entities design.md D10）
-        // 注册了类型却一个渲染器都没登记的，也要走一遍（给没有渲染器的类型写警告）
-        let empty = modapi::client::entity::EntityRenderContent::default();
-        let modded = (content.is_some() || Kind::all().any(|k| !k.is_builtin()))
-            .then(|| crate::modmobs::ModMobs::load(content.unwrap_or(&empty), &mut models.vertices, &mut models.skins, jar).unwrap_or_else(|e| panic!("加载模组生物模型失败：{e}")));
-        (Self { rigs, names, skins, buckets, clock: 0.0, hen: (hen.0, (w, h, skin)), modded }, models)
+        // 登记的层和渲染器接在内置的后面（mod-entities design.md D10）
+        let mut modded = crate::modmobs::ModMobs::load(&all, &mut models.vertices, &mut models.skins, jar).unwrap_or_else(|e| panic!("加载生物模型失败：{e}"));
+        // 鸡笼界面里的鸡在处理器上画，面和皮自己留一份
+        let hen = modded.still(&hen([0.0; 2]), 0.0).map_or_else(Default::default, |s| {
+            let q = s.quads.start as usize * 96..s.quads.end as usize * 96;
+            let ([x, y], [w, h]) = (s.uv.map(|v| v as u32), s.size);
+            let skin = &models.skins;
+            let px = (y..y + h).flat_map(|y| skin.pixels[((y * skin.width + x) * 4) as usize..][..(w * 4) as usize].iter().copied()).collect();
+            (models.vertices[q].to_vec(), (w, h, px))
+        });
+        (Self { rigs, names, skins, buckets, clock: 0.0, hen, modded }, models)
     }
 
     /// 这一帧要画的动物。
@@ -392,12 +369,10 @@ impl Herd {
                 }
             }
             let (s, b) = light(pos.x.floor() as i32, (pos.y + m.height() * 0.5).floor() as i32, pos.z.floor() as i32);
-            if !m.kind.is_builtin() || self.modded.as_ref().is_some_and(|mm| mm.has_renderer(m.kind)) {
-                // 模组生物和照原版画的动物走自己的模型和渲染器（mod-entities design.md D10）
-                if let Some(mm) = &mut self.modded {
-                    let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
-                    total += mm.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
-                }
+            if !m.kind.is_builtin() || self.modded.has_renderer(m.kind) {
+                // 模组生物和原版的动物走自己的模型和渲染器（mod-entities design.md D10）
+                let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
+                total += self.modded.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
                 continue;
             }
             let look = look(m, night);
@@ -405,7 +380,7 @@ impl Herd {
             let rig = &self.rigs[model];
             let first_bone = out.bones.len() as u32;
             let mut pose = Pose::new(rig);
-            let sink = animate(&mut pose, m, pt, night, self.clock);
+            animate(&mut pose, m, pt, night, self.clock);
             pose.bones(&mut out.bones);
             let body = m.yaw_o + wrap(m.yaw - m.yaw_o) * pt;
             let fall = if m.death > 0 { ((m.death as f32 + pt - 1.0) / 20.0 * 1.6).max(0.0).sqrt().min(1.0) } else { 0.0 };
@@ -417,7 +392,7 @@ impl Herd {
                 * flip
                 * Mat4::from_rotation_z((fall * 90.0).to_radians())
                 * Mat4::from_scale(Vec3::new(-look.scale, -look.scale, look.scale))
-                * Mat4::from_translation(Vec3::new(0.0, sink - 1.501, 0.0));
+                * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
             let root = rows(&root);
             // 发光（发光效果、森罗酒馆“洞察”）：没有描边，画成全亮的
             let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
@@ -445,44 +420,34 @@ impl Herd {
                 out.casters.push(MobDraw { count: near.len() as u32, ..draw });
             }
         }
-        if let Some(mm) = &mut self.modded {
-            mm.flush(&mut out);
-        }
+        self.modded.flush(&mut out);
         out
     }
 
-    /// 加载好的模组生物（mod-entities design.md D10）；既没有模组类型、也没有模组登记层和渲染器时是 None。
+    /// 加载好的原版动物和模组生物（mod-entities design.md D10）。
     #[allow(dead_code)] // 场景测试用
-    pub(crate) fn modded(&self) -> Option<&crate::modmobs::ModMobs> {
-        self.modded.as_ref()
+    pub(crate) fn modded(&self) -> &crate::modmobs::ModMobs {
+        &self.modded
     }
 
     /// 鸡笼界面里跟着鼠标转的鸡（renderEntityInInventoryFollowsMouse，大小 29）：w×h 像素的图。look = 鼠标在左 / 上多少（atan 过的）。
-    pub fn portrait(&self, w: u32, h: u32, scale: f32, [xa, ya]: [f32; 2]) -> Vec<u8> {
+    pub fn portrait(&mut self, w: u32, h: u32, scale: f32, look: [f32; 2]) -> Vec<u8> {
         use crate::gui::raster::{Canvas, Texture, V};
         const L: [Vec3; 2] = [Vec3::new(0.140_028, -0.700_140, 0.700_140), Vec3::new(-0.196_116, -0.980_581, 0.0)];
         let mut out = Canvas::new(w, h);
-        let Some(rig) = self.names.get("chicken").map(|&i| &self.rigs[i]) else { return out.px };
-        let mut m = Mob::default();
-        (m.kind, m.on_ground, m.peck) = (Kind::Chicken, true, 200);
-        (m.yaw, m.head, m.pitch) = (180.0 + xa * 20.0, 180.0 + xa * 40.0, -ya * 20.0);
-        (m.yaw_o, m.head_o, m.pitch_o) = (m.yaw, m.head, m.pitch);
-        m.health = m.max_hp();
-        let mut pose = Pose::new(rig);
-        animate(&mut pose, &m, 0.0, false, self.clock);
-        let bones = pose.mats();
+        let m = hen(look);
+        let Some(s) = self.modded.still(&m, self.clock) else { return out.px };
         let k = scale * 29.0;
         let root = Mat4::from_translation(Vec3::new(w as f32 / 2.0, h as f32 / 2.0, 0.0))
             * Mat4::from_scale(Vec3::new(k, k, -k))
             * Mat4::from_translation(Vec3::new(0.0, m.height() as f32 / 2.0 + 0.0625, 0.0))
             * Mat4::from_rotation_z(std::f32::consts::PI)
-            * Mat4::from_rotation_x((ya * 20.0).to_radians())
+            * Mat4::from_rotation_x((look[1] * 20.0).to_radians())
             * Mat4::from_rotation_y((180.0 - m.yaw).to_radians())
-            * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
-            * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
+            * s.root;
         let (faces, (tw, th, px)) = &self.hen;
         let skin = Texture { w: *tw, h: *th, px };
-        let mats: Vec<(Mat4, glam::Mat3)> = bones[..rig.joints.len()].iter().map(|b| (root * *b, glam::Mat3::from_mat4(root * *b).inverse().transpose())).collect();
+        let mats: Vec<(Mat4, glam::Mat3)> = s.bones.iter().map(|b| (root * *b, glam::Mat3::from_mat4(root * *b).inverse().transpose())).collect();
         for q in faces.chunks_exact(96) {
             let v: [V; 4] = std::array::from_fn(|i| {
                 let b = &q[i * 24..i * 24 + 24];
@@ -496,6 +461,16 @@ impl Herd {
         }
         out.px
     }
+}
+
+/// 鸡笼界面里的鸡，朝着鼠标：`xa`、`ya` 是鼠标在左 / 上多少（atan 过的）。
+fn hen([xa, ya]: [f32; 2]) -> Mob {
+    let mut m = Mob::default();
+    (m.kind, m.on_ground, m.peck) = (Kind::Chicken, true, 200);
+    (m.yaw, m.head, m.pitch) = (180.0 + xa * 20.0, 180.0 + xa * 40.0, -ya * 20.0);
+    (m.yaw_o, m.head_o, m.pitch_o) = (m.yaw, m.head, m.pitch);
+    m.health = m.max_hp();
+    m
 }
 
 /// 笼子里的鸡：画的时候当成站着不动的一只。
@@ -512,7 +487,7 @@ pub fn caged(lv: &sim::level::Level, get: impl Fn(glam::IVec3) -> world::BlockId
         let mut m = Mob::default();
         (m.kind, m.id, m.on_ground, m.peck, m.health) = (Kind::Chicken, p.x as u32 ^ p.z as u32, true, 200, 4.0);
         (m.pos, m.old) = (pos, pos);
-        m.stand = 1.0; // 鸡不会立起来，借来表示在笼里：这个模型比原版的高，不缩小会顶穿笼子
+        m.stand = 1.0; // 鸡不会立起来，借来表示在笼里：Better Animal Models 的比原版的高，要缩小一点
         (m.yaw, m.yaw_o, m.head, m.head_o) = (yaw, yaw, yaw, yaw);
         Some(m)
     };
@@ -531,49 +506,13 @@ struct Look {
     extra: [Option<(&'static str, [f32; 3], bool)>; 2],
 }
 
-pub(crate) fn rgb(c: u32) -> [f32; 3] {
-    [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0)
-}
-
-/// DyeColor.textureDiffuseColor。
-pub(crate) const DYE: [u32; 16] = [
-    0xF9FFFE, 0xF9801D, 0xC74EBD, 0x3AB3DA, 0xFED83D, 0x80C71F, 0xF38BAA, 0x474F52, 0x9D9D97, 0x169C9C, 0x8932B8, 0x3C44AA, 0x835432, 0x5E7C16, 0xB02E26, 0x1D1D21,
-];
-
-pub(crate) const CATS: [&str; 11] = ["tabby", "black", "red", "siamese", "british_shorthair", "calico", "persian", "ragdoll", "white", "jellie", "all_black"];
 const FERAL: [&str; 6] = ["black", "snowy", "timber", "arctic", "brown", "red"];
 
 fn look(m: &Mob, night: bool) -> Look {
     let (baby, tame, v) = (m.baby(), m.has(flag::TAME), m.variant as usize);
     let small = |a: f32, b: f32| if baby { b } else { a };
     let mut extra = [None, None];
-    let collar = rgb(DYE[m.color as usize & 15]);
     let (model, skin, scale) = match m.kind {
-        Kind::Cow => ("cow", "cow".into(), small(0.8, 0.4)),
-        Kind::Bee => ("", String::new(), 1.0), // 见 things.rs
-        Kind::Pig => ("pig", "pig".into(), small(1.0, 0.5)),
-        Kind::Chicken => ("chicken", "chicken".into(), small(1.0 - 0.3 * m.stand, 0.45)),
-        Kind::Sheep => {
-            if !m.has(flag::SHEARED) {
-                // 羊毛比染料暗一点，白的是 E6E6E6
-                let c = if m.color == 0 { rgb(0xE6E6E6) } else { collar.map(|x| x * 0.75) };
-                extra[0] = Some(("sheep_fur", c, false));
-            }
-            ("sheep", if baby { "lamb" } else { "sheep" }.into(), small(1.0, 0.5))
-        }
-        Kind::Wolf => {
-            if tame {
-                extra[0] = Some(("wolf_tame_collar", collar, false));
-            }
-            ("wolf", if tame { "wolf_tame" } else if m.target != 0 { "wolf_angry" } else { "wolf" }.into(), small(0.8, 0.4))
-        }
-        Kind::Fox => ("fox", format!("{}fox{}", if v == 1 { "snow_" } else { "" }, if m.has(flag::SLEEP) { "_sleep" } else { "" }), small(1.0, 0.5)),
-        Kind::Cat => {
-            if tame {
-                extra[0] = Some(("cat_collar", collar, false));
-            }
-            ("cat", format!("cat_{}", CATS[v % 11]), small(0.8, 0.4) * if tame { 0.9 } else { 1.0 })
-        }
         Kind::Deer => ("deer", if baby { "deer_baby".into() } else { format!("deer_{}", v % 4 + 1) }, small(1.0, 0.6)),
         Kind::Reindeer => ("reindeer", format!("reindeer_{}", v % 4 + 1), small(1.3, 0.7)),
         Kind::Gazelle => {
@@ -603,14 +542,14 @@ fn look(m: &Mob, night: bool) -> Look {
         Kind::Sparrow => ("sparrow", "sparrow".into(), 1.0),
         Kind::Scarecrow => ("scarecrow", "scarecrow".into(), 1.0),
         Kind::Turkey => ("turkey", if baby { "turkey_baby".into() } else { format!("turkey_{}", v % 4 + 1) }, small(0.8, 0.5)),
-        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        // 蜜蜂见 things.rs；原版的动物和模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
         _ => ("", String::new(), 1.0),
     };
     Look { model, skin, scale, extra }
 }
 
-/// 摆姿势。返回整个模型往下沉多少（格，模型空间）。
-fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
+/// 摆姿势。
+fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) {
     let rad = f32::to_radians;
     let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
     let a = mix(m.stride_o, m.stride, pt);
@@ -622,26 +561,13 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
     let age = m.id.wrapping_mul(977) as f32 % 10_000.0 + m.walk + pt; // 站着不动的小晃动不重要
     let (sit, tame) = (m.has(flag::SIT), m.has(flag::TAME));
     // 低头吃草：起落各 4 刻
-    let bite = if m.kind == Kind::Sheep { m.eat.max(m.care.anim) } else { m.eat };
-    let left = (bite as f32 - pt).max(0.0);
-    let eat = if bite == 0 { 0.0 } else { (left / 4.0).min((40.0 - left) / 4.0).clamp(0.0, 1.0) };
+    let left = (m.eat as f32 - pt).max(0.0);
+    let eat = if m.eat == 0 { 0.0 } else { (left / 4.0).min((40.0 - left) / 4.0).clamp(0.0, 1.0) };
     let chew = rad(left % 20.0) + 0.1;
     let flap = (mix(m.flap_o, m.flap, pt).sin() + 1.0) * mix(m.spread_o, m.spread, pt);
     let hp = m.max_hp() - m.health;
     let peck = m.peck as f32;
     match m.kind {
-        Kind::Cow | Kind::Pig => {
-            let cow = m.kind == Kind::Cow;
-            p.legs(s * 0.8665, a * if cow { 0.7 } else { 0.9 });
-            // 吃东西：头低下去一上一下，起落各 10 刻（CowEatingRenderState）
-            let left = (m.care.anim as f32 - pt).max(0.0);
-            let k = if m.care.anim == 0 { 0.0 } else { (left / 10.0).min((40.0 - left) / 10.0).clamp(0.0, 1.0) };
-            p.at(B::Head, |r| r.x += mix(pitch, 0.8 + (clock * 1.2).sin() * 0.08, k));
-            if k > 0.0 {
-                p.shift(B::Head, Vec3::Y * (1.5 + (clock * 0.6).sin() * 0.15) * k * if m.baby() { 0.5 } else { 1.0 });
-            }
-            p.at(if cow { B::Neck } else { B::Head }, |r| r.y += yaw);
-        }
         Kind::Scarecrow => {}
         Kind::Rat => {
             if a > 0.02 {
@@ -674,84 +600,15 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
             p.bone("left_leg", Vec3::ZERO, z(curve(-0.425, 0.0, 0.0)));
             p.bone("right_leg", Vec3::ZERO, z(curve(0.0, 0.0, -0.3)));
         }
-        Kind::Sheep => {
-            p.legs(s * 0.8665, a * 0.9);
-            p.at(B::Neck, |r| (r.x, r.y) = (mix(r.x, rad(40.0), eat), r.y + yaw));
-            p.at(B::Head, |r| r.x = mix(r.x + pitch, rad(-65.0) + 0.9599, eat));
-            p.at(B::Jaw, |r| r.x = chew * eat);
-            if m.has(flag::SHEARED) || m.baby() {
-                p.hide(B::Tail);
-            }
-        }
-        Kind::Chicken => {
-            p.biped(s * 0.6662, a * 1.5);
-            let dip = if peck <= 60.0 && peck > 0.0 { rad(peck % (60.0 / peck)) * 6.0 } else { 0.0 };
-            p.at(B::Head, |r| *r = Vec3::new(pitch + dip, r.y, yaw * 0.25));
-            p.at(B::Neck, |r| r.z = yaw * 0.5);
-            p.at(B::LWing, |r| r.z = -flap);
-            p.at(B::RWing, |r| r.z = flap);
-        }
-        Kind::Wolf | Kind::FeralWolf => {
+        Kind::FeralWolf => {
             if sit {
                 p.preset("sit");
             } else {
                 p.legs(s * 0.8665, a * 0.9);
             }
             p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-            let x = if m.kind == Kind::Wolf {
-                // Wolf.getTailAngle
-                0.698
-                    + if m.target != 0 && !tame {
-                        1.539
-                    } else if tame {
-                        (0.55 - hp / m.max_hp() * 0.4) * std::f32::consts::PI - 0.4
-                    } else {
-                        std::f32::consts::PI / 5.0
-                    }
-            } else {
-                (if sit { 1.745 } else { 0.698 }) + if tame { 0.25 - hp * 0.04 } else { -0.15 }
-            };
+            let x = (if sit { 1.745 } else { 0.698 }) + if tame { 0.25 - hp * 0.04 } else { -0.15 };
             p.at(B::Tail, |r| (r.x, r.y) = (x, if tame { (s * 0.6662).cos() * 1.4 * a } else { 0.0 }));
-        }
-        Kind::Fox => {
-            if m.has(flag::SLEEP) {
-                p.preset("sleep");
-                p.at(B::Head, |r| (r.x, r.z) = (0.0, (age * 0.027).cos() / 22.0));
-                return 0.5;
-            }
-            p.gallop(s * 0.6662, a);
-            if m.has(flag::CROUCH) {
-                p.shift(B::Body, Vec3::Y);
-                for b in [B::LLeg, B::RLeg, B::LArm, B::RArm] {
-                    p.shift(b, Vec3::NEG_Y);
-                }
-            } else {
-                p.at(B::Head, |r| (r.x, r.y) = (pitch, yaw));
-            }
-            if sit {
-                p.preset("sit");
-                p.at(B::Head, |r| (r.x, r.y) = (pitch - rad(20.0), yaw));
-                return 0.2;
-            }
-        }
-        Kind::Cat => {
-            if m.has(flag::LIE) {
-                p.preset("lie");
-                return 0.0;
-            }
-            if sit {
-                p.preset("sit");
-                p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-                return 0.0;
-            }
-            let run = m.has(flag::RUN);
-            if run {
-                p.gallop(s * 0.6662, a);
-            } else {
-                p.legs(s * 0.6662, a);
-            }
-            p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-            p.at(B::Tail, |r| r.x += std::f32::consts::PI / if run { 10.0 } else { 4.0 } * s.cos() * a);
         }
         Kind::Deer | Kind::Gazelle => {
             p.legs(s * 0.666, a * 1.4);
@@ -861,10 +718,9 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) -> f32 {
                 p.hide(B::RFeather);
             }
         }
-        // 模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        // 原版的动物和模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
         _ => {}
     }
-    0.0
 }
 
 /// 扔在空中的蛋、土块（ThrownItemRenderer：朝着相机）。
@@ -882,12 +738,12 @@ pub fn shots(out: &mut crate::blockitem::Verts, list: &[sim::mob::Shot], cam_pos
 mod tests {
     use super::*;
 
-    /// 每种动物、每个花色都有模型和皮肤，脚都在地上。
+    /// 画在这个文件里的每种动物、每个花色都有模型和皮肤，脚都在地上。
     #[test]
     fn every_look_exists() {
         let (mut herd, _) = Herd::load(None);
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-        for kind in sim::mob::kind::ALL.into_iter().filter(|k| *k != Kind::Bee) {
+        for kind in sim::mob::kind::ALL.into_iter().filter(|k| *k != Kind::Bee && !crate::vanilla_mobs::KINDS.contains(k)) {
             for variant in 0..kind.spec().variants {
                 for (age, flags) in [(0, 0), (-5, 0), (0, flag::TAME), (0, flag::TAME | flag::SIT), (0, flag::SHEARED), (0, flag::SLEEP)] {
                     let mut m = Mob::default();

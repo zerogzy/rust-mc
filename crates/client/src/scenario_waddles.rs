@@ -180,7 +180,7 @@ fn layer(model: &str, name: &'static str) ->ModelLayerLocation {
 fn 一共多少个面() {
     with_mods(concat!(module_path!(), "::一共多少个面"), &[waddles()], || {
         let (herd, _) = Herd::load_shared();
-        let mm = herd.modded().expect("模组列表里有 waddles 时应加载了模组生物");
+        let mm = herd.modded();
         assert_eq!(mm.layer_quads(&layer("waddles:penguin", "penguin")), Some(48), "waddles:penguin#penguin 应有 48 个面");
         assert_eq!(mm.layer_quads(&layer("waddles:penguin_baby", "penguin_baby")), Some(48), "waddles:penguin_baby#penguin_baby 应有 48 个面");
     });
@@ -254,7 +254,7 @@ fn jar_贴图从jar读进图集() {
         let f = herd.frame(std::iter::once(&m), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0));
         assert_eq!(f.mobs.len(), 1, "这一帧应有这只企鹅的 1 个实例");
         let uv = f.mobs[0].uv;
-        let mm = herd.modded().expect("应加载了模组生物");
+        let mm = herd.modded();
         assert_eq!(Some(uv), mm.texture_at(id(ADELIE)), "成体企鹅的实例应指向 {ADELIE} 在图集里的位置");
 
         let want = assets::decode_png(&read_jar_entry(&jar, ADELIE_ENTRY)).unwrap_or_else(|e| panic!("解不开 jar 里的 adelie.png：{e}"));

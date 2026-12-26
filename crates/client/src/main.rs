@@ -4977,7 +4977,7 @@ impl App {
                     let mut pv = g.preview.take();
                     let held = self.camera.game.inv.selected_stack().map(|s| s.id);
                     let gear = self.camera.gear();
-                    if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &self.herd) {
+                    if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &mut self.herd) {
                         // 鸡笼里的鸡跟着鼠标转
                         let (w, h) = (((x1 - x0) * g.scale as f32) as u32, ((y1 - y0) * g.scale as f32) as u32);
                         let look = [((x0 + x1) / 2.0 - g.mouse.0) / 40.0, ((y0 + y1) / 2.0 - g.mouse.1) / 40.0].map(f32::atan);

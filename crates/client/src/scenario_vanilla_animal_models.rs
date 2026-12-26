@@ -18,7 +18,7 @@ fn vanilla(test: &str, body: impl FnOnce()) {
     });
 }
 
-fn mob(kind: Kind, baby: bool, flags: u32) -> Mob {
+pub(super) fn mob(kind: Kind, baby: bool, flags: u32) -> Mob {
     let mut m = Mob::default();
     (m.kind, m.flags, m.id, m.on_ground, m.peck) = (kind, flags, 1, true, 100);
     m.pos = DVec3::new(0.0, 0.0, -4.0);
@@ -28,7 +28,7 @@ fn mob(kind: Kind, baby: bool, flags: u32) -> Mob {
     m
 }
 
-fn draw(herd: &mut Herd, m: &Mob) -> gfx::MobFrame {
+pub(super) fn draw(herd: &mut Herd, m: &Mob) -> gfx::MobFrame {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
     herd.frame(std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0))
 }
@@ -38,7 +38,7 @@ fn mat(r: &gfx::Rows) -> Mat4 {
 }
 
 /// 画出来的顶点（世界里的格，动物在原点）：第 `n` 个实例。
-fn points(f: &gfx::MobFrame, models: &gfx::MobModels, n: usize) -> Vec<Vec3> {
+pub(super) fn points(f: &gfx::MobFrame, models: &gfx::MobModels, n: usize) -> Vec<Vec3> {
     let d = f.draws.iter().find(|d| (d.first as usize..(d.first + d.count) as usize).contains(&n)).expect("每个实例都有一次绘制");
     let i = &f.mobs[n];
     let root = mat(&i.root);
@@ -48,7 +48,7 @@ fn points(f: &gfx::MobFrame, models: &gfx::MobModels, n: usize) -> Vec<Vec3> {
 }
 
 /// 最矮、最高、最左右、最前后。
-fn span(p: &[Vec3]) -> (Vec3, Vec3) {
+pub(super) fn span(p: &[Vec3]) -> (Vec3, Vec3) {
     (p.iter().copied().reduce(Vec3::min).unwrap(), p.iter().copied().reduce(Vec3::max).unwrap())
 }
 
@@ -171,16 +171,6 @@ fn poses() {
         // 羊低头吃草：头往下 9 像素
         let (up, down) = (size(Kind::Sheep, false, flag::SHEARED, 0).1.y, size(Kind::Sheep, false, flag::SHEARED, 20).1.y);
         assert!(up - down > 3.0, "{up} {down}");
-    });
-}
-
-// vanilla-animal-models / 装上 Better Animal Models / 用它的模型
-#[test]
-fn mod_models_come_back() {
-    in_child(here!("mod_models_come_back"), || {
-        world::old::choose(&["betteranimalmodels"]).unwrap();
-        let (herd, _) = Herd::load(None);
-        assert!(herd.modded().is_none(), "这时不该有原版的模型");
     });
 }
 
