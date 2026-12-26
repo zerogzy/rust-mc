@@ -437,6 +437,7 @@ impl Game {
                     edit(w, &mut self.lv, |e| e.wear_anvil(p, creative));
                 }
                 Fx::Forged(_) => {}
+                Fx::Crafted(out, grid) => sim::commands::crafted(&mut self.lv, out.name(), &grid),
                 Fx::Do(d) => self.home_do(d, w),
             }
         }

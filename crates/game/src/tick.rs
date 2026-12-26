@@ -226,6 +226,9 @@ impl Game {
         }
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
+        for (t, d) in out.done {
+            self.lv.notes.add(t, || d);
+        }
         if !out.blocks.is_empty() {
             crate::access::edit(w, &mut self.lv, |e| {
                 for (p, id) in out.blocks {
