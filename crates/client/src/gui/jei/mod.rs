@@ -1,4 +1,4 @@
-//! JEI（Just Enough Items，MIT，见 data/jei/LICENSE-JEI.txt）：右边的物品列表、搜索框，左边的书签和查询历史，
+//! JEI（Just Enough Items，MIT，见 mods/jei/LICENSE-JEI.txt）：右边的物品列表、搜索框，左边的书签和查询历史，
 //! 配方窗口在 view.rs。外观、尺寸、操作照 JEI，逻辑按我们自己的界面写。
 //! 排版每帧重算（很便宜），输入用上一帧排好的位置；搜索结果、能不能做只在变了的时候算。
 
@@ -32,7 +32,7 @@ const RED: u32 = 0xFFFF_5555;
 const BAR: u32 = 0x3000_0000;
 
 macro_rules! sprites {
-    ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../../../data/jei/", $n, ".png")))),*] };
+    ($($n:literal)*) => { &[$(($n, include_bytes!(concat!("../../../../../mods/jei/assets/jei/textures/gui/sprites/", $n, ".png")))),*] };
 }
 
 const SPRITES: &[(&str, &[u8])] = sprites! {
@@ -52,7 +52,7 @@ pub fn png(name: &str) -> Option<assets::Rgba> {
 
 /// 自带的文字。
 pub fn lang(zh: bool) -> &'static str {
-    if zh { include_str!("../../../data/jei/zh.json") } else { include_str!("../../../data/jei/en.json") }
+    if zh { include_str!("../../../../../mods/jei/assets/jei/lang/zh_cn.json") } else { include_str!("../../../../../mods/jei/assets/jei/lang/en_us.json") }
 }
 
 /// 记在 options.json 里的。
