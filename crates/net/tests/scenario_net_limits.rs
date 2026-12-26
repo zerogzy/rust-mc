@@ -1,4 +1,4 @@
-//! net-transport 的场景测试：「保护」「压测」两个需求。
+//! net-transport 的场景测试：「保护」「拥塞控制」「压测」三个需求。
 
 mod common;
 
@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use common::*;
 use net::netsim::{Conditions, UdpRelay};
 use net::{
-    Channel, CloseReason, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig, RejectCode, Scheme,
-    SendError, TRANSPORT_VERSION,
+    Channel, CloseReason, Congestion, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig,
+    RejectCode, Scheme, SendError, TRANSPORT_VERSION,
 };
 use tokio_tungstenite::tungstenite::{self, WebSocket};
 
@@ -109,15 +109,14 @@ fn compressed_frame(declared: u32, data: &[u8]) -> Vec<u8> {
     reliable_frame(0, LAST | COMPRESSED, &body)
 }
 
-/// 手拼的合法 zstd 帧（RFC 8878），解压后是 `len` 个 `byte`，`len` 不超过 128 KiB。
-fn zstd_repeat(byte: u8, len: u32) -> Vec<u8> {
-    assert!(len <= 128 * 1024);
-    let mut v = 0xFD2F_B528u32.to_le_bytes().to_vec();
-    v.push(0xA0); // 内容长度占 4 字节，单段
-    v.extend_from_slice(&len.to_le_bytes());
-    let block = 1 | 1 << 1 | len << 3; // 最后一块，类型是重复一个字节
-    v.extend_from_slice(&block.to_le_bytes()[..3]);
-    v.push(byte);
+/// 手拼的合法 LZ4 块，解压后是 `len` 个 `byte`：一个字面量，一段距离 1 的重复，最后 5 个字面量。
+fn lz4_repeat(byte: u8, len: u32) -> Vec<u8> {
+    let extra = len as usize - 1 - 19 - 5; // 重复的长度减去标记里能写下的 15 和最短的 4
+    let mut v = vec![0x1F, byte, 1, 0];
+    v.extend(std::iter::repeat_n(255, extra / 255));
+    v.push((extra % 255) as u8);
+    v.push(0x50);
+    v.extend([byte; 5]);
     v
 }
 
@@ -283,14 +282,14 @@ fn too_large_by_modified_client() {
     let mut chunks = vec![reliable_frame(0, 0, &chunk); SMALL_LIMIT / CHUNK];
     chunks.push(reliable_frame(0, 0, &[7]));
     let cases = [
-        ("压缩消息声明的长度超限", vec![compressed_frame(over, &zstd_repeat(7, over))]),
+        ("压缩消息声明的长度超限", vec![compressed_frame(over, &lz4_repeat(7, over))]),
         ("各块加起来超限", chunks),
     ];
     for (what, frames) in cases {
         let mut raw = Raw::connect(ws_port(l));
         let server = accept(l);
         // 先发刚好到上限的，确认拼的帧是对的，断开只因为超限。
-        raw.send(compressed_frame(SMALL_LIMIT as u32, &zstd_repeat(7, SMALL_LIMIT as u32)));
+        raw.send(compressed_frame(SMALL_LIMIT as u32, &lz4_repeat(7, SMALL_LIMIT as u32)));
         let (_, m) = recv(&*server);
         assert!(m == vec![7; SMALL_LIMIT], "{what}：刚好到上限的压缩消息内容不对");
 
@@ -371,7 +370,7 @@ fn recv_rate_ws() {
 fn bad_frames() {
     let other = pair(Kind::Ws);
     let l = &other.listener;
-    let good = zstd_repeat(9, 2000);
+    let good = lz4_repeat(9, 2000);
     let mut broken = good.clone();
     broken[0] ^= 0xFF;
     let max = Limits::default().max_message as u32;
@@ -385,7 +384,7 @@ fn bad_frames() {
         ("压缩消息连长度都不全", reliable_frame(0, LAST | COMPRESSED, &[1, 2])),
         ("声明的长度到上限，实际只有 2000", compressed_frame(max, &good)),
         ("声明的长度是 u32 最大值，实际只有 2000", compressed_frame(u32::MAX, &good)),
-        ("声明 2000，实际解出 100000", compressed_frame(2000, &zstd_repeat(9, 100_000))),
+        ("声明 2000，实际解出 100000", compressed_frame(2000, &lz4_repeat(9, 100_000))),
     ];
     for (what, frame) in cases {
         let mut raw = Raw::connect(ws_port(l));
@@ -403,6 +402,55 @@ fn bad_frames() {
         check_alive(&*other.client, &*other.server, what);
         check_new_client(l, Kind::Ws, what);
     }
+}
+
+// ---- 拥塞控制 ----
+
+/// net-transport / 拥塞控制 / 默认值
+#[test]
+fn default_congestion() {
+    assert_eq!(Limits::default().congestion, Congestion::Bbr);
+    assert_eq!(client_config().limits.congestion, Congestion::Bbr, "客户端配置");
+    assert_eq!(server_config().limits.congestion, Congestion::Bbr, "服务端配置");
+}
+
+/// net-transport / 拥塞控制 / 丢包时不掉速。规格给 10 秒，可能超过 2 秒。
+#[test]
+fn fast_despite_loss() {
+    const PART: usize = 64_000;
+    let l = listen(server_config());
+    let relay = UdpRelay::start(
+        l.quic_addr().unwrap(),
+        Conditions { delay: Duration::from_millis(25), loss: 0.05, seed: 11, ..Conditions::default() },
+    )
+    .unwrap();
+    let mut c = client_config();
+    c.quic_timeout = LONG; // 握手的包也会丢
+    let client = connect_to(vec![target(Scheme::Quic, relay.addr().port())], c).unwrap();
+    let server = accept(&l);
+
+    let data = random_bytes(4, 10_000_000);
+    let mut got = Vec::with_capacity(data.len());
+    let start = Instant::now();
+    // 比收发队列加起来还多，要一边发一边收。
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for part in data.chunks(PART) {
+                send(&*client, Channel::Reliable(0), part.to_vec());
+            }
+        });
+        while got.len() < data.len() {
+            got.extend_from_slice(&recv(&*server).1);
+        }
+    });
+    let took = start.elapsed();
+    assert!(got == data, "内容变了");
+
+    // 确认真的走了坏网络。
+    let stats = client.stats();
+    assert!(stats.rtt.is_some_and(|t| t >= Duration::from_millis(45)), "往返时间不对：{:?}", stats.rtt);
+    assert!(stats.loss.is_some_and(|x| x > 0.03), "丢包太少：{:?}", stats.loss);
+    assert!(took <= Duration::from_secs(10), "丢包 5% 时发 10 MB 用了 {took:?}");
 }
 
 // ---- 压测 ----

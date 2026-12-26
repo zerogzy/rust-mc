@@ -1,17 +1,14 @@
 //! 消息的编码和压缩（design.md D12）。收到的数据都当成坏的来查。
 
-use std::io::Read;
-
 use bytes::Bytes;
-use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
-use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+use lz4_flex::block;
 
 use crate::message::Message;
 
 /// 超过这么大的压缩、解压挪出异步线程做，不卡住别的连接。
 const HEAVY: usize = 32 * 1024;
-/// 解压窗口的上限。`ruzstd` 的编码器用的窗口比这小。
-const MAX_WINDOW: u64 = 1 << 20;
+/// LZ4 的一个字节最多解出这么多。
+const MAX_RATIO: usize = 255;
 
 fn heavy<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
     let in_runtime = tokio::runtime::Handle::try_current().is_ok();
@@ -26,7 +23,7 @@ pub(crate) fn encode(m: Message, compress_over: Option<usize>, max: usize) -> Re
     }
     if compress_over.is_some_and(|n| raw.len() > n) {
         let packed = heavy(raw.len(), || {
-            let body = compress_to_vec(&raw[..], CompressionLevel::Fastest);
+            let body = block::compress(&raw);
             // 不变小就不要了。
             (body.len() + 4 < raw.len()).then(|| {
                 let mut v = Vec::with_capacity(body.len() + 4);
@@ -54,16 +51,15 @@ pub(crate) fn decode(compressed: bool, data: Bytes, max: usize) -> Result<Bytes,
     if len > max {
         return Err(format!("消息解压后有 {len} 字节，超过上限 {max}"));
     }
+    let mismatch = || "压缩的消息和声明的长度不符".to_owned();
+    // 先查再分配：对方不能用几个字节让这边分配几 MB。
+    if len > body.len().saturating_mul(MAX_RATIO) {
+        return Err(mismatch());
+    }
     heavy(len, || {
-        let mut d = FrameDecoder::new();
-        d.set_max_window_size(MAX_WINDOW);
-        let bad = |e: String| format!("压缩的消息解不开：{e}");
-        let s = StreamingDecoder::new_with_decoder(body, d).map_err(|e| bad(e.to_string()))?;
-        // 边解边长，不按对方声明的长度先分配；多解出一个字节就知道不对。
-        let mut out = Vec::new();
-        s.take(len as u64 + 1).read_to_end(&mut out).map_err(|e| bad(e.to_string()))?;
+        let out = block::decompress(body, len).map_err(|e| format!("压缩的消息解不开：{e}"))?;
         if out.len() != len {
-            return Err("压缩的消息和声明的长度不符".into());
+            return Err(mismatch());
         }
         Ok(out.into())
     })
