@@ -8,6 +8,7 @@ use getrandom::SysRng;
 use rsa::PrivateKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use sha1::Sha1;
+use sha2::{Digest, Sha256};
 
 use crate::StartError;
 
@@ -55,6 +56,12 @@ impl SigningKey {
     /// 公钥 DER 的 Base64。
     pub fn public_base64(&self) -> String {
         STANDARD.encode(&self.public_der)
+    }
+
+    /// 信里的链接签名用的密钥，从私钥算出来：重启不变，也不用另外存。
+    pub fn link_key(&self) -> [u8; 32] {
+        let der = self.key.to_pkcs8_der().expect("私钥编得出来");
+        Sha256::new().chain_update(b"rust-mc account links\0").chain_update(der.as_bytes()).finalize().into()
     }
 
     /// Base64 的签名。

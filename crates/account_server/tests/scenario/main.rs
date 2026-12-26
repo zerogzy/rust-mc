@@ -9,6 +9,7 @@ mod test_layout;
 mod web;
 
 mod account_client;
+mod account_mail;
 mod account_oauth_api;
 mod account_oauth_grant;
 mod account_server;

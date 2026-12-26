@@ -709,7 +709,7 @@ function submitForm(form) {
         return void window.grecaptcha?.execute();
       }
     }
-    if ('confirm' in body && body.confirm !== body.new_password) return say(t('auth.invalidConfirmPwd'), false);
+    if ('confirm' in body && body.confirm !== (body.new_password ?? body.password)) return say(t('auth.invalidConfirmPwd'), false);
     delete body.confirm;
     const button = form.querySelector('button:not([type="button"])');
     button.disabled = true;

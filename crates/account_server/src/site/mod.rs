@@ -2,6 +2,7 @@
 
 mod admin;
 mod library;
+mod mail;
 mod oauth;
 mod players;
 mod profile;
@@ -15,6 +16,7 @@ mod web;
 
 pub use admin::Receiver;
 pub use library::{Failure, NewTexture, Search};
+pub use mail::ResetLink;
 pub use oauth::{AskError, Asked, SCOPES};
 pub use profile::Review;
 pub use render::AvatarOf;
@@ -109,6 +111,9 @@ pub struct Site {
     web_fails: Mutex<web::WebFails>,
     codes: Mutex<oauth::Codes>,
     rates: Mutex<oauth::Rates>,
+    mailer: Option<mail::Mailer>,
+    links: mail::Links,
+    sends: Mutex<mail::Sends>,
     recaptcha_url: String,
     setup_code: String,
 }
@@ -117,6 +122,8 @@ impl Site {
     /// 打开数据目录，没有就建。
     pub fn open(config: &Config) -> Result<Site, StartError> {
         let dir = &config.data_dir;
+        let mailer = config.mail.as_ref().map(mail::Mailer::new).transpose();
+        let mailer = mailer.map_err(|why| StartError::new(format!("发信设置不对：{why}")))?;
         let textures_dir = dir.join("textures");
         std::fs::create_dir_all(&textures_dir).map_err(|e| StartError::io(&textures_dir, e))?;
         // 先开库：目录正被别的进程用着时，不去碰它的私钥
@@ -129,6 +136,9 @@ impl Site {
         Ok(Site {
             db,
             clock: config.clock.clone(),
+            mailer,
+            links: mail::Links::new(key.link_key()),
+            sends: Mutex::default(),
             key,
             textures_dir,
             cache_dir: dir.join("cache"),
