@@ -48,4 +48,23 @@ impl crate::App {
         c.game.player.set_mode(sim::player::GameMode::Creative);
         c.game.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 8.0);
     }
+
+    /// 命令视图在第几刻截图；不是这两个视图是 None。
+    pub(crate) fn commands_shot(&self) -> Option<u64> {
+        match self.args.ui_test.as_deref()? {
+            "commands:show" => Some(SHOW_TICKS),
+            "commands:spectate" => Some(SHOW_TICKS + 100),
+            _ => None,
+        }
+    }
+
+    /// 同 [`Self::commands_show`]，搭完以后附到猪身上（函数 `demo:watch`）。
+    pub(crate) fn commands_spectate(&mut self) {
+        self.commands_show();
+        let mut w = crate::WorldEdit(&mut self.streamer, &self.lod);
+        let o = self.camera.game.execute("schedule function demo:watch 150t", sim::hooks::command::PermissionLevel::Gamemasters, &mut w);
+        if let Some(e) = o.error {
+            eprintln!("排不上 demo:watch：{e:?}");
+        }
+    }
 }
