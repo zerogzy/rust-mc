@@ -102,7 +102,7 @@ impl Player {
     }
 
     /// 副本走一刻：到收到的位置去，动作照走了多远算。次序和 `tick`、`ride` 一样。
-    pub fn follow(&mut self, items: &Items, pos: DVec3, [yaw, head, pitch]: [f32; 3], on_ground: bool) {
+    pub fn follow_shown(&mut self, items: &Items, pos: DVec3, [yaw, head, pitch]: [f32; 3], on_ground: bool) {
         self.walk_dist_o = self.walk_dist;
         self.bob_o = self.bob;
         // updateBob 在移动之前，用的是上一刻剩下的速度：上一刻的位移乘普通地面的摩擦
