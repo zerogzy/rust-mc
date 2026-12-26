@@ -21,6 +21,10 @@
 - `Game::client`（语言、视距、自动跳、双击疾跑的窗口）由本地直接写，以后是 `ServerboundClientInformationPacket`。
 - `Outcome` 当场返回、没有 `sequence`（同 `game-crate` 的 `debt.md`）。
 
+## 刻速
+
+`client/src/tick_rate.rs` 的 `rate_frame` 还在本地：每帧补跑几刻世界、冲刺多快、冲刺完说一句，都由画面的循环决定。`server-thread` 时归服务端自己的循环。
+
 ## 命令
 
 - `Game::command` 要调用方给翻译函数，返回的是翻译好的字。服务端和客户端语言不一样时，应当发可翻译的文字由客户端翻。`embedded-server`「命令」那一批定。

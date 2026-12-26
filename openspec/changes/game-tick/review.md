@@ -34,6 +34,8 @@
 
 `terrain-structures` 在 `client/src/vanilla_commands.rs` 的命令宿主上加了 `terrain()`，那段代码这个变更已经搬进 `game/src/command.rs`，跟着搬过去。`Host::terrain` 有默认实现，漏搬不会编译失败、只会让 `/locate`、`/place` 说找不到，所以在 `game/tests/scenario_vanilla_spawn.rs` 加了 `jar_放结构的命令拿得到地形`。
 
+`commands-rules` 把刻速写进了这个变更拆掉的循环：冻结和计时搬进 `Game::tick`（`Ticked::ran` 说世界这一刻动没动），只有世界的一刻是 `Game::world_only_tick`，新加测试 `冻结和只有世界的一刻`；它的 12 个刻速测试没改，都通过。`compass_and_spawn_follow_world_spawn` 里查 `/spawn` 交给 `App` 的断言，改成查人到了世界出生点（现在由 `Game` 执行）。守护测试连 `world_ticked` 一起查。合完以后逐刻记录和拆之前仍逐字节相同。
+
 ## 自查看到的
 
 - 整帧对照守的是权威状态（玩家、背包、生物、掉落物、方块、时间），不守声音粒子。本地步骤挪到一刻之后，声音粒子看到的玩家位置晚了半刻以内，没有测试守，靠视图看。
