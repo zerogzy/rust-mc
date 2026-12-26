@@ -131,12 +131,12 @@ fn help_order_is_vanilla() {
 fn help_skips_undone_commands() {
     let mut c = CommandGame::new();
     let (_, lines) = go(&mut c, OWNER, "help");
-    for name in ["bossbar", "posteffect", "waypoint"] {
+    for name in ["experience", "xp"] {
         assert!(!lines.iter().any(|l| is_command(l, name)), "{name}：{lines:?}");
     }
     // 0 级：没做的照样不列；做完了的 `trigger` 谁都能用，要列
     let (_, lines) = go(&mut c, ALL, "help");
-    assert!(!lines.iter().any(|l| is_command(l, "bossbar")), "{lines:?}");
+    assert!(!lines.iter().any(|l| is_command(l, "experience")), "{lines:?}");
     assert!(lines.iter().any(|l| is_command(l, "trigger")), "{lines:?}");
 }
 

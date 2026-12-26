@@ -218,7 +218,7 @@ fn summon_with_tags() {
 #[test]
 fn missing_content_is_listed() {
     let g = CommandGame::new();
-    for line in ["summon zombie ~ ~ ~", "give @s enchanted_book", "setblock ~ ~ ~ grindstone", "stopwatch query x:y"] {
+    for line in ["summon zombie ~ ~ ~", "give @s enchanted_book", "setblock ~ ~ ~ grindstone", "fill ~ ~ ~ ~ ~ ~ grindstone"] {
         let m = missing(&g, line);
         assert!(!m.is_empty(), "{line} 没有列出缺的东西");
         assert!(m.iter().all(|s| !s.trim().is_empty()), "{line} 列出的是空字：{m:?}");
@@ -251,7 +251,7 @@ fn missing_content_when_executed() {
     // 组件原样带上：叫 x。
     assert_eq!(got, [Stack { title: title_id("x"), ..stack("stone", 2) }]);
 
-    for line in ["summon zombie ~ ~ ~", "stopwatch query x:y"] {
+    for line in ["summon zombie ~ ~ ~", "setblock ~ ~ ~ grindstone"] {
         let what = missing(&g, line);
         assert!(!what.is_empty(), "{line} 没有列出缺的东西");
         let e = error(&mut g, line);

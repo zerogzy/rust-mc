@@ -5,6 +5,10 @@
 mod test_layout;
 
 mod advancement_triggers;
+mod commands_bossbar;
+mod commands_dialog;
+mod commands_posteffect;
+mod commands_waypoint;
 mod commands_world_rules;
 mod game_authority;
 mod game_mods;

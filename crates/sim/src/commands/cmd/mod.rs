@@ -4,6 +4,7 @@ mod admin;
 mod advancement;
 mod attribute;
 mod body;
+mod bossbar;
 mod chat;
 mod clone;
 mod compute;
@@ -11,6 +12,8 @@ mod damage;
 pub(super) mod data;
 mod datapack;
 pub(super) mod debug;
+mod dialog;
+mod display;
 mod enchant;
 pub(super) mod execute;
 mod forceload;
@@ -54,12 +57,7 @@ type Res<T> = Result<T, CommandError>;
 pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
-        ("bossbar", Gamemasters),
-        ("dialog", Gamemasters),
         ("experience", Gamemasters),
-        ("posteffect", Gamemasters),
-        ("stopwatch", Gamemasters),
-        ("waypoint", Gamemasters),
         ("xp", Gamemasters),
     ]
 };
@@ -97,7 +95,8 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
-    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node()]);
+    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node(), bossbar::node(), dialog::node()]);
+    all.extend(display::nodes());
     // 只在内嵌的服务端注册（`CommandSelection.includeIntegrated`）
     if !dedicated {
         all.extend(publish::nodes());
