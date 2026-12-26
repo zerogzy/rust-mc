@@ -16,7 +16,7 @@ use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
 use crate::inventory::{Inventory, Stack};
-use ::game::menu::Port;
+use ::game::menu::{Port, UiAct};
 
 const TEX: &str = "ip/gui/projector";
 const X_SIZE: f32 = 256.0;
@@ -112,12 +112,7 @@ impl ProjectorPage {
                         match i {
                             0 => {
                                 self.settings.mode = 1;
-                                let (off, tag) = (self.off, self.settings.tag());
-                                port.slots(|inv| {
-                                    if let Some(s) = inv.hand(off) {
-                                        s.tag = tag;
-                                    }
-                                });
+                                port.ui(UiAct::Projector { off: self.off, settings: self.settings.clone() });
                                 out.push(Out::Close);
                                 out.push(Out::Say(self.settings.mode_key()));
                             }
@@ -458,7 +453,7 @@ pub fn sneak_scroll(port: &mut Port, dy: f32) -> Option<&'static str> {
     } else {
         st.rotate_cw();
     }
-    port.slots(|inv| *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s }));
+    port.ui(UiAct::Projector { off: use_off, settings: st.clone() });
     Some(rotated_key(&st))
 }
 
@@ -483,7 +478,7 @@ pub fn flip(port: &mut Port) -> Option<&'static str> {
     };
     let mut st = Settings::of(s.tag);
     st.mirror = !st.mirror;
-    port.slots(|inv| *inv.hand(use_off) = Some(Stack { tag: st.tag(), ..s }));
+    port.ui(UiAct::Projector { off: use_off, settings: st.clone() });
     Some(if st.mirror { "desc.immersivepetroleum.info.projector.flipped.true" } else { "desc.immersivepetroleum.info.projector.flipped.false" })
 }
 

@@ -22,7 +22,9 @@ mod legacy;
 mod interaction;
 mod payload;
 pub use payload::{Payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+/// 模组指令要用的服务端接口（ftb-essentials-mod）。
+pub mod server;
 pub(crate) mod damage;
 pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
 mod ext;
@@ -564,6 +566,7 @@ pub struct Hooks {
     living_incoming_damage: Vec<Entry<LivingIncomingDamage<'static>>>,
     living_damage_pre: Vec<Entry<LivingDamagePre<'static>>>,
     player_clone: Vec<Entry<PlayerClone<'static>>>,
+    player_logged_in: Vec<Entry<PlayerLoggedIn<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
@@ -692,6 +695,7 @@ impl Hooks {
         sort::<LivingIncomingDamage>(self);
         sort::<LivingDamagePre>(self);
         sort::<PlayerClone>(self);
+        sort::<PlayerLoggedIn>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
         sort::<ItemToss>(self);
@@ -757,6 +761,7 @@ event!(living_death, LivingDeath<'_>, |e| e.entity.player(), |m| m.entity.mob())
 event!(living_incoming_damage, LivingIncomingDamage<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(living_damage_pre, LivingDamagePre<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
+event!(player_logged_in, PlayerLoggedIn<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
@@ -982,6 +987,26 @@ pub enum Cmd {
     AddAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, modifier: crate::mob::attributes::AttributeModifier, permanent: bool },
     /// 去掉生物身上这个 id 的属性修饰符。世界命令，生效的时机同上。
     RemoveAttributeModifier { mob: u32, attribute: crate::mob::types::Attribute, id: Identifier },
+    // ---- ftb-essentials-mod（design.md D2），都是玩家命令 ----
+    /// 传送，速度清零，下坐骑、起床（照 `ServerPlayer.teleportTo`）；`rot` 是 [偏航, 俯仰]，None 是不变。
+    Teleport { pos: DVec3, rot: Option<[f32; 2]> },
+    /// 打开一个不靠方块的菜单（照 `ServerPlayer.openMenu`）；`title` 是 None 时用方块自己的标题。
+    OpenMenu { menu: server::VanillaMenu, title: Option<command::Text> },
+    /// 照 `LivingEntity.setHealth`：夹在 0 和生命上限之间。
+    SetHealth(f32),
+    /// 照 `FoodData.eat(int, float)`：加饥饿值，再按系数加饱和度。
+    Eat { food: i32, saturation: f32 },
+    /// 照 `Entity.clearFire`。
+    ClearFire,
+    /// 照 `LivingEntity.removeAllEffects`。
+    RemoveAllEffects,
+    SetAbilities(server::Abilities),
+    /// 移动速度属性上的修饰符（`ADD_MULTIPLIED_BASE`），同一个 id 的换掉；None 是去掉。不存档，死后没有。
+    SetSpeedModifier { id: Identifier, amount: Option<f32> },
+    /// 照 `Inventory.setItem`：0..36 是主栏，36..40 是脚、腿、胸、头，40 是副手；编号超出时什么都不做。
+    SetInventorySlot { slot: usize, stack: Slot },
+    /// 快捷栏上方的一行字（照 `displayClientMessage(text, true)`）；[`Cmd::Message`] 是已经翻译好的。
+    Overlay(command::Text),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。

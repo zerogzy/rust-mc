@@ -82,14 +82,21 @@ fn card(title: &str, body: &str) -> String {
 
 // ---------------------------------------------------------------- 用户中心
 
-/// 要验证邮箱而还没验证时的提示。重新发信的按钮归发信那个变更。
+/// 要验证邮箱而还没验证时的提示，配了发信的带重发按钮。
 fn verification(s: &Site, v: &Visit) -> String {
     if s.option("require_verification") != "true" || v.user().verified {
         return String::new();
     }
     let tr = |key: &str| s.tr(v.locale, key, &[]);
+    let resend = if s.can_mail() {
+        let mut form = Html::form("/user/email-verification", "", v);
+        form.submit(s, "front-end.user.verification.resend");
+        form.out
+    } else {
+        String::new()
+    };
     format!(
-        r#"<section class="card warn" id="verification"><h2>{}</h2><p>{}</p></section>"#,
+        r#"<section class="card warn" id="verification"><h2>{}</h2><p>{}</p>{resend}</section>"#,
         esc(&tr("front-end.user.verification.title")),
         esc(&tr("front-end.user.verification.message"))
     )

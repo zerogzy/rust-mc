@@ -12,21 +12,7 @@ use super::Visit;
 use crate::lang::LOCALES;
 use crate::{Site, secret};
 
-/// 转义，放在标签之间和引号括着的属性里都安全。
-pub fn esc(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub use crate::lang::esc;
 
 /// 界面文字里自带的几种不带属性的标签留着，别的照样转义。
 pub fn rich(text: &str) -> String {
