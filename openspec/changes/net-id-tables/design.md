@@ -67,13 +67,16 @@ pub struct Read { pub stack: Slot, pub inside: Vec<(u32, Vec<Slot>)> }
 
 背包的外观会变而物品堆不变，所以发的一方记住上次写出来的 `ItemStack`，拿这个比，不拿 `Stack` 比。
 
-地图的画面不跟着物品，照原版 `MapItemSavedData.HoldingPlayer` 单独发 `ClientboundMapItemData`：身上（任何一格、副手、鼠标上）带着这张图的人，头一次发整张，以后只发改过的那一块；玩家标记由服务端按 `Map::marker` 算好放进 `decorations`，每 5 刻最多一次。每个人记住每张图发过的像素，拿来比出改过的矩形，不在 `Map` 里加脏标记。客户端存进副本 `replica.maps`，手上的地图照它画。
+地图的画面不跟着物品，照原版单独发 `ClientboundMapItemData`，另开变更 `net-maps` 做，不拖住等物品编码的 `net-inventory`。
 
 ### D3 比对内容表
 
-方块状态、物品的编号是启动时按模组列表排的。配置阶段服务端发 `rust_mc:content`：每个命名空间一项，写方块状态数、物品数和名字连编号的 SHA-256。客户端和自己的比，不一样就断开，理由里写出命名空间。照 NeoForge 登录时比注册表的意思，但不改排号：两端装同一套模组才能玩。
+方块状态、物品的编号是启动时按模组列表排的。协议里照 NeoForge 的编号对照（`FrozenRegistry`）早就有，只是没人往里填。两端填上 `protocol::content::registries()`：方块写它第一个状态的编号，物品写次序。不加新的包。
 
-单人是同一张表，也照发，路只有一条。
+- 服务端有、客户端没有的名字：现有的代码会断开，理由里列出名字。
+- 名字都有而编号不同：NeoForge 换成服务端的编号，我们不换号，所以进游戏时再比一次（`content::check`），不同就断开，写出命名空间。
+
+单人走内存连接，同一个进程同一张表，协议本来就跳过对照。
 
 ### D4 收到的东西不可信
 

@@ -11,9 +11,8 @@
 - 进游戏之前比对两端的方块状态表和物品表，不一样就断开，并写明是哪个命名空间不一样。
 - 协议版本加一。
 
-- 已填地图的画面发给身上带着它的人（原版的 `ClientboundMapItemData`）。
 
-不做：背包和容器什么时候发（`net-inventory`）；方块实体的数据（`block-entity-sync`）。
+不做：地图的画面（另开 `net-maps`）；背包和容器什么时候发（`net-inventory`）；方块实体的数据（`block-entity-sync`）。
 
 ## Capabilities
 
@@ -28,6 +27,6 @@
 ## Impact
 
 - `crates/server/src/stack.rs`（新，两端共用），`server` 的 `sync/item.rs`（`entity-sync`）、`effects.rs`（`net-effects`）改用它。
-- `crates/protocol`：配置阶段加一个比对内容表的包，版本加一。
+- `crates/protocol/src/content.rs`（新）：本机的方块表和物品表，填进已有的编号对照；版本加一。
 - `crates/client`：副本里多一份物品带来的内容。
 - 单人的行为不变。
