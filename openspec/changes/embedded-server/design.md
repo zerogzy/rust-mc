@@ -45,7 +45,7 @@
 
 - 雨、雷的强度这一刻变了就发 `RainLevelChange`、`ThunderLevelChange`，下雨的开关变了发 `StartRaining`、`StopRaining`，照 `ServerLevel.advanceWeatherCycle`。
 - 副本里存 `old` 和现在的强度，`levels(pt)`、`is_raining`、`is_thundering` 用 `sim::weather::Weather` 原来的函数，不另写一份。
-- 地面湿了多少（光影用）是画面自己的量，客户端照原来的式子每刻自己算（`Weather::soak`，从 `advance_weather` 里分出来）。刚进世界时正下着大雨就当已经湿透，和现在读档时一样。
+- 地面湿了多少（光影用）是画面自己的量，客户端照原来的式子每刻自己算（`Weather::soak`，从 `advance_weather` 里分出来）。雨的强度平常一刻只变 0.01；一下子跳到最大的（刚进世界时正下着大雨）就当已经湿透，和现在读档时一样，强度也不从原来的值过渡。
 - 闪电照亮天空的 `flash`：原版是客户端看到闪电实体以后自己加的。闪电归"生物和掉落物"那一批，这次仍直接读 `Game`，记 `debt.md`。
 
 ## D6 守护

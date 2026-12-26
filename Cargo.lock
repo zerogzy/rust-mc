@@ -510,10 +510,12 @@ dependencies = [
  "phys",
  "png 0.17.16",
  "profile",
+ "protocol",
  "rayon",
  "real_earth",
  "serde",
  "serde_json",
+ "server",
  "shaderpack",
  "sim",
  "windows-sys 0.61.2",
@@ -3205,11 +3207,14 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "game",
+ "glam",
  "jobs",
  "net",
  "profile",
  "protocol",
  "serde_json",
+ "sim",
  "world",
 ]
 
