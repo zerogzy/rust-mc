@@ -1,0 +1,104 @@
+# 照抄 blessing-skin-plugins 的 yggdrasil-api 插件 lang/zh_CN/{exceptions,config,dnd,log}.yml，合成一个文件
+
+exceptions:
+  token:
+    invalid: 无效的 AccessToken，请重新登录
+    not-matched: 提供的 ClientToken 与 AccessToken 不匹配，请重新登录
+    missing: 未查找到有效的登录信息，请重新登录
+    bearer: Bearer token 过期或无效。
+
+  user:
+    not-existed: 令牌绑定的用户不存在，请重新登录
+    banned: 你已经被本站封禁，详情请询问管理人员
+    not-verified: 你还没有验证你的邮箱，请在通过皮肤站的邮箱验证后再尝试登录
+
+  player:
+    not-existed: 请求的角色不存在
+    not-matched: 请求的角色与令牌绑定的角色不一致
+    owner: 请求的角色不属于该用户
+    query-max: '一次最多只能查询 :count 个角色'
+
+  auth:
+    empty: 邮箱或者密码没填哦
+    not-existed: '用户 :identification 不存在'
+    not-matched: 输入的邮箱与密码不匹配
+
+  uuid: '无效的 Profile UUID [:profile]，它不属于任何角色'
+
+config:
+  title: Yggdrasil API 配置
+
+  url:
+    label: 本站的 Yggdrasil API 地址：
+    notice: 请确认以上 URL 能够正常访问后再进行 authlib-injector 的配置。
+
+  common:
+    title: 常规配置
+    ygg_uuid_algorithm:
+      title: UUID 生成算法
+      v3: 'Version 3: 与原盗版用户 UUID 一致（推荐）'
+      v4: 'Version 4: 随机生成（想要同时兼容盗版登录的不要选）'
+      hint: 选择 Version 3 以获得对原盗版服务器的最佳兼容性。
+    ygg_token_expire_1:
+      title: 令牌暂时失效时间
+    ygg_token_expire_2:
+      title: 令牌完全失效时间
+      description: 分别指定 Token「暂时失效」与「完全失效」的过期时间，单位为秒
+    ygg_tokens_limit:
+      title: 令牌数量限制
+      description: 限制每个用户能拥有令牌的最大数量
+    ygg_rate_limit:
+      title: 登录/登出频率限制
+      hint: 两次操作之间的时间间隔（毫秒）
+    ygg_skin_domain:
+      title: 额外皮肤白名单域名
+      description: 只有在此列表中的材质才能被加载。「本站地址」和「当前访问地址」已经默认添加至白名单列表，需要添加的额外白名单域名请使用半角逗号 (,) 分隔
+    ygg_search_profile_max:
+      title: 批量查询角色数量限制
+      hint: 一次请求中最多能查询几个角色
+    ygg_show_config_section:
+      title: 显示快速配置板块
+      label: 在用户中心首页显示「快速配置启动器」板块
+    ygg_enable_ali:
+      title: API 地址指示
+      label: 开启「API 地址指示 (ALI)」功能
+
+  keypair:
+    title: 密钥对配置
+    ygg_private_key:
+      title: OpenSSL 私钥
+      hint: 只需填写 PEM 格式的私钥即可，公钥会根据私钥自动生成。
+      generate: 生成私钥
+      submit: 保存私钥
+      message: 使用下方的按钮来自动生成符合格式的私钥。
+      valid: 私钥有效。
+      invalid: 无效的私钥，请检查后重新配置。
+
+  rsa:
+    invalid: 无效的 RSA 私钥，请访问插件配置页重新设置
+    length: RSA 私钥的长度至少为 4096，请访问插件配置页重新设置
+
+dnd:
+  title: 快速配置启动器
+  url: 本站的 Yggdrasil API 认证服务器地址：
+  tip: 点击下方按钮复制 API 地址，或者将按钮拖动至启动器的任意界面即可快速添加认证服务器。
+  button: 将此按钮拖动至启动器
+  guide: 启动器配置教程
+
+log:
+  title: Yggdrasil 日志
+  header:
+    action: 动作
+    params: 附加参数
+    time: 时间
+  show-details: 点击查看
+  no-records: 暂无记录
+  actions:
+    authenticate: 登录
+    refresh: 刷新令牌
+    validate: 验证令牌
+    signout: 登出
+    invalidate: 吊销令牌
+    join: 请求加入服务器
+    has_joined: 进入服务器
+    undefined: 未知
