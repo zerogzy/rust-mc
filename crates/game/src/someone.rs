@@ -220,6 +220,14 @@ impl Game {
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
     }
 
+    /// 这个人的名字；没有这个人是空的。
+    pub fn name_of(&self, id: u32) -> &str {
+        if self.id == id {
+            return &self.cmd.me.name;
+        }
+        self.others.iter().find(|o| o.id == id).map_or("", |o| &o.me.name)
+    }
+
     /// 让 `id` 换到 [`Game::player`]、[`Game::inv`] 这些字段上，跑 `f`，再换回来。不在场就不跑，返回 None。
     /// 里面不能进人、走人。
     pub fn as_player<R>(&mut self, id: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
