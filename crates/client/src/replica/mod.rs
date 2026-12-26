@@ -10,6 +10,7 @@ pub mod items;
 pub mod level;
 pub mod position;
 pub mod own;
+pub mod player;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;

@@ -375,11 +375,6 @@ impl DedicatedServer {
         &mut self.level.game
     }
 
-    /// 刚走完的那一刻的结果。
-    pub fn round(&self) -> &::game::Round {
-        &self.level.round
-    }
-
     /// 那一格是什么；没加载是 None。
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
         self.level.edit.store.block(x, y, z)

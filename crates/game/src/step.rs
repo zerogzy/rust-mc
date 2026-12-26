@@ -178,6 +178,9 @@ impl Game {
         }
         if let Some((_, _, t)) = people.first_mut().filter(|p| self.present && p.0 == self.id) {
             t.swing = world.swing;
+            if let Some(ticks) = world.swing {
+                self.hands_on.swung(ticks);
+            }
         }
         if ran {
             self.drops.drift(&*w, &self.lv.border.bounds());
@@ -218,6 +221,9 @@ impl Game {
             }
         }
         let events = std::mem::take(&mut self.hands_on.events);
+        if events.iter().any(|e| matches!(e, crate::interact::Event::Swing)) {
+            self.hands_on.swung(crate::interact::SWING_TICKS);
+        }
         for e in &events {
             self.hands_event(e, w);
         }

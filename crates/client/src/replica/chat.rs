@@ -50,6 +50,8 @@ pub struct Chat {
     pub titles: Vec<Title>,
     /// 在线的人，按进来的先后。
     pub players: Vec<(Uuid, String)>,
+    /// 他们的档案，皮肤在里面。
+    pub profiles: std::collections::HashMap<Uuid, protocol::GameProfile>,
 }
 
 impl Chat {
@@ -72,12 +74,14 @@ impl Chat {
             self.titles.push(if p.reset_times { Title::Reset } else { Title::Clear });
         } else if let Some(p) = p.get::<ClientboundPlayerInfoUpdate>() {
             for profile in p.new_entries().iter().filter_map(|e| e.profile.as_ref()) {
+                self.profiles.insert(profile.id, profile.clone());
                 if !self.players.iter().any(|p| p.0 == profile.id) {
                     self.players.push((profile.id, profile.name.clone()));
                 }
             }
         } else if let Some(p) = p.get::<ClientboundPlayerInfoRemove>() {
             self.players.retain(|o| !p.profile_ids.contains(&o.0));
+            self.profiles.retain(|id, _| !p.profile_ids.contains(id));
         } else {
             return false;
         }

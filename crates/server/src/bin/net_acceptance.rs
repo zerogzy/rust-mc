@@ -19,10 +19,8 @@ use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
 const PENDING: &[(&str, &str)] = &[
-    ("互相看得见", "player-sync"),
     ("放", "net-inventory"),
     ("同一个箱子", "net-inventory"),
-    ("互相打得到", "player-sync"),
 ];
 
 /// 一步最多等多久。

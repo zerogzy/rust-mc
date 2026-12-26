@@ -199,6 +199,8 @@ pub struct Interact {
     progress: f32,
     destroy_ticks: u32,
     pub events: Vec<Event>,
+    /// 一共挥过几次手、最近一次挥几刻：别的玩家的画面照它挥（openspec 变更 player-sync）。
+    pub swings: (u32, u32),
     pub eating: Option<Eating>,
     /// 森罗酒馆：喝下去还没在世界里做的瞬间效果；炽热撞了几下（没穿甲时每 5 下扣 1 血）。
     tavern: Vec<sim::food::kt::Instant>,
@@ -239,6 +241,15 @@ pub struct Interact {
     told: Option<Vec<(Dig, IVec3, IVec3)>>,
 }
 
+/// 挥一次手几刻（`SwingAnimation.DEFAULT`）。
+pub const SWING_TICKS: u32 = 6;
+
+impl Interact {
+    pub(crate) fn swung(&mut self, ticks: u32) {
+        self.swings = (self.swings.0.wrapping_add(1), ticks);
+    }
+}
+
 /// 动物那边：都有谁、玩家这一刻什么样、正骑着谁。
 pub struct Beasts<'a> {
     pub mobs: &'a mut sim::mob::Mobs,
@@ -258,6 +269,7 @@ impl Default for Interact {
             progress: 0.0,
             destroy_ticks: 0,
             events: Vec::new(),
+            swings: (0, 0),
             eating: None,
             tavern: Vec::new(),
             ardent: 0,
