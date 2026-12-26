@@ -322,6 +322,30 @@ impl Interact {
     pub fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> Outcome {
         self.out = Outcome::default();
         let face = |pos: IVec3, normal: IVec3| BlockHit { pos, normal, point: pos.as_dvec3() + 0.5, inside: false };
+        // 世界边界外面的方块不能挖、不能点（`Level.mayInteract`、`MultiPlayerGameMode`）
+        let border = lv.border.bounds();
+        match &a {
+            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) => {
+                self.mining = None;
+                self.stop_destroy();
+                return self.out;
+            }
+            Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
+            // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
+            Action::Attack { entity } | Action::Interact { entity, .. } => {
+                let at = match *entity {
+                    Pointed::Mob(id) => b.mobs.find(id).map(|i| b.mobs.list[i].pos.floor().as_ivec3()),
+                    Pointed::Frame(i) => lv.frames.get(i).map(|f| f.pos),
+                    Pointed::Stand(i) => lv.stands.get(i).map(|s| s.pos.floor().as_ivec3()),
+                    Pointed::Knot(p) => Some(p),
+                    Pointed::Pail(i) => b.mobs.pails.get(i).map(|p| p.pos.floor().as_ivec3()),
+                };
+                if at.is_some_and(|p| !border.has_block(p)) {
+                    return self.out;
+                }
+            }
+            _ => {}
+        }
         match a {
             Action::PlayerInput { keys, aim, shift, carry, look } => (self.keys, self.aim, self.shift, self.carry, self.look) = (keys, aim, shift, carry, look),
             Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction } => {
@@ -1869,6 +1893,10 @@ impl Interact {
                     return Some(if e.teapot_scoop(h.pos, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
+                    // `Level.mayInteract`
+                    if !e.lv.border.bounds().has_block(h.pos) {
+                        return Some(Did::Pass);
+                    }
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 let u = Use { pos: h.pos + IVec3::Y, ..make(h) };

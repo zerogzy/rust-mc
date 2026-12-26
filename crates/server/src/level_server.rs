@@ -1,14 +1,18 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
+use crate::chat::{self, Request};
 use crate::lan::Lan;
 use crate::sync::Seen;
 use game::Game;
+use game::access::EditWorld;
 use net::{ClientConfig, Listener, ServerConfig};
+use protocol::game::chat::ClientboundPlayerInfoRemove;
 use protocol::{
-    ClientConnection, ClientEvent, ClientOptions, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData, ServerEvent, ServerHooks,
-    ServerOptions,
+    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData,
+    ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
+use sim::hooks::command::{Feedback, Text};
 use std::sync::Arc;
 
 /// 内存连接上来回几次还没进游戏就算失败。现在三次就够，留出以后配置阶段多几轮的余地。
@@ -18,8 +22,12 @@ const MAX_ROUNDS: usize = 64;
 pub struct ServerPlayer {
     pub connection: ConnectionHandle,
     pub profile: GameProfile,
+    /// 从 [`Server::lan`] 进来的。他还没有自己的身份，`Game` 执行的命令都算房主的，所以不替他执行。
+    pub guest: bool,
     /// 已经发给他的是什么。
     pub seen: Seen,
+    /// 他的玩家列表里有谁。
+    listed: Vec<Uuid>,
 }
 
 pub struct Server {
@@ -28,6 +36,8 @@ pub struct Server {
     pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
+    /// 收到还没办的聊天、命令和补全，按收到的先后。
+    inbox: Vec<(ConnectionHandle, Request)>,
 }
 
 /// 单人：都放行。
@@ -43,7 +53,7 @@ impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), lan: None, players: Vec::new() })
+        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), lan: None, players: Vec::new(), inbox: Vec::new() })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -82,24 +92,105 @@ impl Server {
         self.listener.tick(hooks);
         let mut events = Vec::new();
         self.listener.process(host, |_, e| events.push(e));
+        let own = events.len();
         if let Some(lan) = &self.lan {
             lan.poll(host, &mut events);
         }
-        for e in &events {
+        for (i, e) in events.iter().enumerate() {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), seen: Seen::default() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), guest: i >= own, seen: Seen::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
-                // 上行包还没有哪一类接上（动作现在直接调 `Game::act`）
-                ServerEvent::Packet { .. } => {}
+                // 别的上行包还没有接（动作现在直接调 `Game::act`）
+                ServerEvent::Packet { connection, packet } => match Request::read(packet) {
+                    Some(Ok(request)) => self.inbox.push((connection.clone(), request)),
+                    Some(Err(reason)) => connection.disconnect(reason),
+                    None => {}
+                },
             }
         }
         events
     }
 
+    /// 办收到的聊天、命令和补全，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，
+    /// 照 `MinecraftServer.waitUntilNextTick`。
+    pub fn requests(&mut self, game: &mut Game, w: &mut impl EditWorld) {
+        for (from, request) in std::mem::take(&mut self.inbox) {
+            // 后面的包里他可能已经走了
+            let Some(p) = self.players.iter().find(|p| p.connection == from) else { continue };
+            match request {
+                Request::Chat(message) => {
+                    let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
+                    self.send_to_all(chat::system(said));
+                }
+                Request::Command(_) if p.guest => {
+                    let _ = from.send(chat::system(chat::feedback(&Feedback::Failure(Text::translatable("command.unknown.command", &[])))));
+                }
+                Request::Suggestions { id, command } if p.guest => {
+                    let _ = from.send(chat::suggestions(id, &command, Vec::new()));
+                }
+                Request::Command(line) => {
+                    // 之前函数说的话不能排到这条命令后面
+                    self.chat(game);
+                    let feedback = game.run_line(&line, w);
+                    self.chat(game);
+                    for f in &feedback {
+                        let _ = from.send(chat::system(chat::feedback(f)));
+                    }
+                }
+                Request::Suggestions { id, command } => {
+                    let list = game.completions(command.strip_prefix('/').unwrap_or(&command));
+                    let _ = from.send(chat::suggestions(id, &command, list));
+                }
+            }
+        }
+    }
+
+    /// 权威一侧攒着的话和标题发给所有人，在 [`Self::send`]、[`Self::send_changes`] 之前调。
+    pub fn chat(&mut self, game: &mut Game) {
+        for (text, color) in game.cmd.chat.drain(..) {
+            self.send_to_all(chat::system(chat::line(text, color)));
+        }
+        for t in game.cmd.titles.drain(..) {
+            self.send_any(chat::title(t));
+        }
+    }
+
+    fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
+        self.send_any(Arc::new(packet));
+    }
+
+    fn send_any(&self, packet: AnyPacket) {
+        for p in &self.players {
+            // 发不出去的已经断了，下一刻会收到他离开的事件
+            let _ = p.connection.send_any(packet.clone());
+        }
+    }
+
+    /// 玩家进出了：补上各人的玩家列表里差的。
+    fn player_list(&mut self) {
+        let online: Vec<Uuid> = self.players.iter().map(|p| p.profile.id).collect();
+        for i in 0..self.players.len() {
+            if self.players[i].listed == online {
+                continue;
+            }
+            let listed = std::mem::replace(&mut self.players[i].listed, online.clone());
+            let gone: Vec<Uuid> = listed.iter().copied().filter(|id| !online.contains(id)).collect();
+            let new: Vec<_> = self.players.iter().filter(|p| !listed.contains(&p.profile.id)).map(|p| chat::player_info(&p.profile, p.connection.latency())).collect();
+            let to = &self.players[i].connection;
+            if !gone.is_empty() {
+                let _ = to.send(ClientboundPlayerInfoRemove { profile_ids: gone });
+            }
+            if !new.is_empty() {
+                let _ = to.send(chat::joined(new));
+            }
+        }
+    }
+
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &Game) {
+        self.player_list();
         for p in &mut self.players {
             p.seen.tick();
             p.seen.send(game, &p.connection, true);
@@ -108,6 +199,7 @@ impl Server {
 
     /// 不在一刻里的改动（面板上改时间，等地形时时间照走）：只比，不往前走。
     pub fn send_changes(&mut self, game: &Game) {
+        self.player_list();
         for p in &mut self.players {
             p.seen.send(game, &p.connection, false);
         }

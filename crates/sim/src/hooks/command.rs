@@ -10,6 +10,7 @@ pub(crate) mod usage;
 use super::server::{LevelCtx, LevelStep, NoServer, ServerView};
 use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
 use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
+use crate::commands::share::{SharedArg, SharedNode, SharedTree};
 use crate::haul::Load;
 use crate::item::Stack;
 use reader::Reader;
@@ -313,6 +314,23 @@ impl ArgumentType {
         })
     }
 
+    /// 在发给客户端的命令树里怎么写。
+    fn shared(self) -> SharedArg {
+        match self {
+            Self::Bool => SharedArg::new("brigadier:bool", Vec::new()),
+            Self::Integer { min, max } => SharedArg::number("brigadier:integer", (min != i32::MIN).then(|| min.to_be_bytes()), (max != i32::MAX).then(|| max.to_be_bytes())),
+            Self::Long { min, max } => SharedArg::number("brigadier:long", (min != i64::MIN).then(|| min.to_be_bytes()), (max != i64::MAX).then(|| max.to_be_bytes())),
+            Self::Float { min, max } => SharedArg::number("brigadier:float", (min != f32::MIN).then(|| min.to_be_bytes()), (max != f32::MAX).then(|| max.to_be_bytes())),
+            Self::Double { min, max } => SharedArg::number("brigadier:double", (min != f64::MIN).then(|| min.to_be_bytes()), (max != f64::MAX).then(|| max.to_be_bytes())),
+            Self::Word => SharedArg::string(0),
+            Self::Phrase => SharedArg::string(1),
+            Self::Greedy => SharedArg::string(2),
+            Self::Player => SharedArg::entity(true, true),
+            Self::Players => SharedArg::entity(false, true),
+            Self::Uuid => SharedArg::new("minecraft:uuid", Vec::new()),
+        }
+    }
+
     /// 类型自带的候选（`listSuggestions`）。
     fn suggestions(self, source: &CommandSource) -> Vec<String> {
         match self {
@@ -601,6 +619,18 @@ impl CommandDispatcher {
         let mut v: Vec<&str> = self.root.children.iter().map(|c| c.name.as_str()).collect();
         v.sort_unstable();
         v
+    }
+
+    /// 把执行者能用的加进要发给客户端的树（`Commands.fillUsableCommands`）。
+    pub fn share(&self, source: &CommandSource, out: &mut SharedTree) {
+        fn add(n: &Node, source: &CommandSource, parent: u32, out: &mut SharedTree) {
+            let arg = n.ty.map(|t| if n.suggests.is_some() { t.shared().asking() } else { t.shared() });
+            let node = SharedNode { name: n.name.clone(), arg, executable: n.command.is_some(), restricted: n.requires.is_some(), redirect: None, children: Vec::new() };
+            let i = out.add(parent, node);
+            n.children.iter().filter(|c| c.can_use(source)).for_each(|c| add(c, source, i, out));
+        }
+        let root = out.root;
+        self.root.children.iter().filter(|c| c.can_use(source)).for_each(|c| add(c, source, root, out));
     }
 
     /// 执行者能用的指令：(名字, 整条的用法)，按注册的次序（`getSmartUsage`）。

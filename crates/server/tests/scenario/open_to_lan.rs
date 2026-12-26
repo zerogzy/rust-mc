@@ -8,13 +8,19 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use game::Game;
+use game::access::EditWorld;
 use game::lan::LanHost;
 use glam::DVec3;
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
-use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, GAME_VERSION, GameProfile, HANDSHAKE_VERSION, Protocols};
+use protocol::game::chat::{ClientboundSystemChat, ServerboundChat, ServerboundChatCommand};
+use protocol::game::commands::{ClientboundCommandSuggestions, ServerboundCommandSuggestion};
+use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, GAME_VERSION, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
 use server::lan_ping::{Announcer, Detector, Ping};
 use server::{EmbeddedHooks, Lan, LanOptions, Server};
+use sim::Blocks;
+use sim::gamerules::Difficulty;
 use sim::player::GameMode;
+use world::{AIR, BlockId};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -45,6 +51,8 @@ struct Guest {
     playing: bool,
     /// 断开的原因。
     reason: Option<Component>,
+    /// 进游戏以后收到的包。
+    packets: Vec<Received>,
 }
 
 impl Guest {
@@ -54,15 +62,17 @@ impl Guest {
         // 免得客户端自己的读超时和服务端给的原因混在一起
         options.timeouts.read = Duration::from_secs(600);
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Guest { inner, playing: false, reason: None }
+        Guest { inner, playing: false, reason: None, packets: Vec::new() }
     }
 
     fn step(&mut self) {
         self.inner.tick(&mut ());
-        let Guest { inner, playing, reason } = self;
-        inner.process(&mut (), |_, e| match e {
+        let Guest { inner, playing, reason, packets } = self;
+        inner.process(packets, |packets: &mut Vec<Received>, e| match e {
             ClientEvent::Joined { .. } => *playing = true,
             ClientEvent::Disconnected { reason: r, .. } => *reason = Some(r),
+            ClientEvent::Packet(p) => packets.push(p),
+            ClientEvent::Bundle(all) => packets.extend(all),
             _ => {}
         });
     }
@@ -84,12 +94,30 @@ impl Guest {
 
 // ---------------------------------------------------------------- 房主那一侧
 
+/// 什么都没有的世界，这里的命令不碰方块。
+struct Empty;
+
+impl Blocks for Empty {
+    fn block(&self, _: i32, _: i32, _: i32) -> BlockId {
+        AIR
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Empty {
+    fn apply(&mut self, _: &[([i32; 3], BlockId)]) -> bool {
+        false
+    }
+}
+
 struct Rig {
     g: Game,
     s: Server,
     local: ClientConnection,
-    /// 本地玩家收到过几个包。
-    heard: usize,
+    /// 本地玩家收到的包。
+    heard: Vec<Received>,
     /// 广播发到这里。
     ears: UdpSocket,
 }
@@ -108,7 +136,7 @@ impl Rig {
         let lan = Lan::new(options);
         g.lan.host = Some(Box::new(lan.clone()));
         s.lan = Some(lan);
-        Rig { g, s, local, heard: 0, ears }
+        Rig { g, s, local, heard: Vec::new(), ears }
     }
 
     fn host(&mut self) -> &mut dyn LanHost {
@@ -124,13 +152,15 @@ impl Rig {
 
     fn step(&mut self, guests: &mut [&mut Guest]) {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
+        self.s.requests(&mut self.g, &mut Empty);
         self.g.lv.time += 1;
         self.g.pass_time();
         self.s.send(&self.g);
         self.local.tick(&mut ());
-        self.local.process(&mut self.heard, |heard, e| match e {
+        self.local.process(&mut self.heard, |heard: &mut Vec<Received>, e| match e {
             ClientEvent::Disconnected { reason, .. } => panic!("本地玩家断开了：{reason}"),
-            ClientEvent::Packet(_) => *heard += 1,
+            ClientEvent::Packet(p) => heard.push(p),
+            ClientEvent::Bundle(all) => heard.extend(all),
             _ => {}
         });
         guests.iter_mut().for_each(|c| c.step());
@@ -180,11 +210,22 @@ impl Rig {
         assert_eq!(self.s.players[0].profile, GameProfile::offline(OWNER));
         assert!(self.s.players[0].connection.is_memory_connection());
         assert_eq!(self.local.protocol(), Some(ConnectionProtocol::Play));
-        let before = self.heard;
+        let before = self.heard.len();
         // 世界的刻数每 20 刻发一次
         (0..40).for_each(|_| self.step(&mut []));
-        assert!(self.heard > before, "本地玩家收不到世界的包了");
+        assert!(self.heard.len() > before, "本地玩家收不到世界的包了");
     }
+}
+
+/// 聊天栏里的话，按次序。
+fn said(list: &[Received]) -> Vec<Component> {
+    list.iter().filter_map(|p| p.get::<ClientboundSystemChat>()).map(|m| m.content.clone()).collect()
+}
+
+/// 收到的补全：(编号, 候选)。
+fn suggested(list: &[Received]) -> Vec<(i32, Vec<String>)> {
+    let all = list.iter().filter_map(|p| p.get::<ClientboundCommandSuggestions>());
+    all.map(|a| (a.id, a.suggestions.iter().map(|s| s.text.clone()).collect())).collect()
 }
 
 /// 服务端名单里的名字，按进来的先后。
@@ -365,6 +406,47 @@ fn 端口被占用时开不了() {
     assert_eq!(r.host().port(), None);
     let port = r.publish();
     let _guest = r.join(port, "Guest");
+}
+
+// open-to-lan / 开放和关闭 / （补充）`Game` 执行的命令都算房主的，来客发的一律不执行，只回他自己一句；
+// 打开「来客可用命令」也一样。聊天照常，房主自己的命令照常
+#[test]
+fn 来客的命令不执行() {
+    const COMMAND: &str = "difficulty hard";
+    let mut r = Rig::new("World");
+    let port = r.publish();
+    let mut guest = r.join(port, "Guest");
+    assert!(r.g.allow_commands, "前提：房主有权限，按房主执行就会成功");
+    assert_eq!(r.g.lv.difficulty, Difficulty::Normal, "前提：原来不是困难");
+
+    let refusal = Component::translatable("command.unknown.command").with_color(0xFF5555);
+    for (id, on) in [(1, false), (2, true)] {
+        r.g.set_guest_commands(on);
+        assert!(r.g.allow_commands, "前提：房主还有权限");
+        r.heard.clear();
+        guest.packets.clear();
+        // 三个包按次序到，收到自己最后说的话时，前两个已经办过了
+        guest.inner.send(ServerboundChatCommand { command: COMMAND.into() }).expect("发不出命令");
+        guest.inner.send(ServerboundCommandSuggestion { id, command: "/difficulty h".into() }).expect("问不了补全");
+        guest.inner.send(ServerboundChat { message: format!("hello {id}"), time_stamp: 0 }).expect("说不了话");
+        let hello = Component::translatable_with("chat.type.text", ["Guest".to_string(), format!("hello {id}")]);
+        r.wait(&mut [&mut guest], "来客收到自己说的话", |_, c| {
+            assert_eq!(c[0].reason, None, "不该断开");
+            said(&c[0].packets).contains(&hello)
+        });
+        assert_eq!(r.g.lv.difficulty, Difficulty::Normal, "来客可用命令 {on}：命令执行了");
+        assert_eq!(said(&guest.packets), [refusal.clone(), hello.clone()], "来客可用命令 {on}：只回一句红的");
+        assert_eq!(suggested(&guest.packets), [(id, vec![])], "来客可用命令 {on}：补全是空的");
+        assert_eq!(said(&r.heard), [hello], "来客可用命令 {on}：房主只听到聊天");
+    }
+
+    // 对照：房主发同样的
+    r.heard.clear();
+    r.local.send(ServerboundCommandSuggestion { id: 3, command: "/difficulty h".into() }).expect("问不了补全");
+    r.local.send(ServerboundChatCommand { command: COMMAND.into() }).expect("发不出命令");
+    r.step(&mut [&mut guest]);
+    assert_eq!(r.g.lv.difficulty, Difficulty::Hard, "房主的命令要执行");
+    assert_eq!(suggested(&r.heard), [(3, vec!["hard".to_string()])]);
 }
 
 // ---------------------------------------------------------------- 局域网广播

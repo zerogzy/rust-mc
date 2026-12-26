@@ -1,10 +1,10 @@
 //! 专用服务器接命令引擎（openspec 变更 commands-admin，design.md D6）：控制台和玩家发的命令都从这里走。
 
 use glam::{DVec3, IVec3};
-use protocol::game::chat::ClientboundSystemChat;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
-use protocol::{Component, GameProfile, Uuid, is_valid_player_name};
+use protocol::{AnyPacket, Component, GameProfile, Uuid, is_valid_player_name};
+use sim::commands::share::SharedTree;
 use sim::commands::{Ban, Commands, Host, Me, NameAndId, Outcome, ServerHost, TitleCmd};
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -12,11 +12,13 @@ use sim::level::{Level, View};
 use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::{GameMode, Player};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::BlockId;
 
 use super::accounts::Accounts;
 use super::{Online, State};
+use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
 use crate::properties::DedicatedServerProperties;
 use crate::words;
@@ -49,6 +51,15 @@ impl Engine {
         commands.set_function_level(permission(properties.function_permission_level));
         Engine { commands, level, player: Player::new(DVec3::ZERO, GameMode::Survival), mobs: Mobs::new(0) }
     }
+
+    /// 0～4 级各能用哪些命令，要发给客户端的。运行中不会变。
+    pub fn command_trees(&self) -> [AnyPacket; 5] {
+        std::array::from_fn(|level| {
+            let mut tree = SharedTree::default();
+            self.commands.share(permission(level as u8), &|name| WITHOUT_WORLD.contains(&name), &mut tree);
+            Arc::new(chat::commands(tree)) as AnyPacket
+        })
+    }
 }
 
 fn permission(level: u8) -> PermissionLevel {
@@ -62,20 +73,6 @@ fn console_lines(out: &Outcome) -> Vec<String> {
     match out.error.as_ref().is_some_and(|e| e.at.is_some()) {
         true => vec![texts.join("：")],
         false => texts,
-    }
-}
-
-/// 发给客户端的写法，语言键留给客户端翻译。
-fn component(text: &Text) -> Component {
-    match text {
-        Text::Literal(s) => Component::literal(s.clone()),
-        Text::Translatable { key, args } => Component::translatable_with(key, args.clone()),
-        Text::TranslatableWith { key, args } => Component::translatable_with(key, args.iter().map(component)),
-        Text::Joined(parts) => parts.iter().map(component).reduce(Component::append).unwrap_or_else(|| Component::literal("")),
-        // `Component` 还没有颜色
-        Text::Styled { text, .. } => component(text),
-        // 只有模组指令用，它们还没接进来
-        Text::ItemName(_) => Component::literal(words::show(text)),
     }
 }
 
@@ -125,8 +122,7 @@ impl State {
         let run = |c: &mut Commands, host: &mut dyn Host| c.execute(host, line, level);
         let reply = match self.run_command(line, level, Me::new(&who.name, who.id.0), run) {
             Some((out, said)) => {
-                let feedback = out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| component(t));
-                said.into_iter().map(Component::literal).chain(feedback).collect()
+                said.into_iter().map(Component::literal).chain(out.feedback.iter().map(chat::feedback)).collect()
             }
             None => vec![Component::literal(NO_WORLD)],
         };
@@ -134,8 +130,22 @@ impl State {
             self.stop_at = self.stop_at.map(|at| at + STOP_NOTICE);
         }
         for content in reply {
-            let _ = connection.send(ClientboundSystemChat { content, overlay: false });
+            let _ = connection.send(chat::system(content));
         }
+    }
+
+    /// 第 `i` 个在线玩家问命令写到这里能接什么。和发给他的树一样，不列要有世界才能用的命令；它们后面的照答。
+    pub(super) fn player_suggestions(&mut self, i: usize, id: i32, command: &str) {
+        let p = &self.online[i];
+        let level = permission(self.player_list.permission_level(&p.profile));
+        let Some(engine) = &mut self.engine else { return };
+        engine.commands.me = Me::new(&p.profile.name, p.profile.id.0);
+        let input = command.strip_prefix('/').unwrap_or(command);
+        let mut list = engine.commands.suggest(input, level);
+        if !input.contains(' ') {
+            list.retain(|name| WITHOUT_WORLD.contains(&name.as_str()));
+        }
+        let _ = p.connection.send(chat::suggestions(id, command, list));
     }
 
     /// 执行一行，返回结果和引擎直接说的话；要有世界才能用的不执行，返回空。
@@ -155,11 +165,12 @@ impl State {
         result
     }
 
-    /// 告诉这个人他是几级（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。
+    /// 告诉这个人他是几级、能用哪些命令（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。
     pub(super) fn send_permission_level(&mut self, id: Uuid) {
         let Some(p) = self.online.iter().find(|p| p.profile.id == id) else { return };
-        let event_id = PERMISSION_EVENT + self.player_list.permission_level(&p.profile).min(4);
-        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.entity_id, event_id });
+        let level = self.player_list.permission_level(&p.profile).min(4);
+        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.entity_id, event_id: PERMISSION_EVENT + level });
+        let _ = p.connection.send_any(self.command_trees[level as usize].clone());
     }
 
     fn online_by_id(&self, id: u128) -> Option<&Online> {
@@ -204,7 +215,7 @@ impl ServerHost for State {
 
     fn disconnect(&mut self, id: u128, reason: Text) {
         if let Some(p) = self.online_by_id(id) {
-            p.connection.disconnect(component(&reason));
+            p.connection.disconnect(chat::component(&reason));
         }
     }
 
@@ -216,7 +227,7 @@ impl ServerHost for State {
 
     fn tell(&mut self, id: u128, message: Text) {
         if let Some(p) = self.online_by_id(id) {
-            let _ = p.connection.send(ClientboundSystemChat { content: component(&message), overlay: false });
+            let _ = p.connection.send(chat::system(chat::component(&message)));
         }
     }
 
