@@ -1,6 +1,6 @@
 //! 光影包选项界面的场景（openspec shaderpack-options）里要菜单和 `Loader` 的部分，都不开窗口、不用显卡：
 //! 入口、点进子屏和返回、格子的位置、鼠标的三种操作、提示、应用、取消、重置、新的值编不过。
-//! 版面、预设、文字、选项文件、缓存在 `crates/shaderpack/tests/scenario_shaderpack_options.rs`，重编不卡画面在视图 `shaderpack:options`。
+//! 版面、预设、文字、选项文件、缓存在 `crates/shaderpack/tests/scenario/shaderpack_options.rs`，重编不卡画面在视图 `shaderpack:options`。
 
 use super::*;
 use crate::gui::Gui;

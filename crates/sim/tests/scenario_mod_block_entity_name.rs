@@ -1,8 +1,8 @@
 //! mod-menus「自定义名字」里「写明的掉落带名字」的场景测试（openspec 变更 mod-menus，规格 `specs/mod-menus/spec.md`）。
 //!
-//! 单独一个测试程序：掉落要查战利品表，规则表 `sim::rules::rules()` 一个进程只建一次，用的是全局的模组 jar 表。
+//! 单独成一个程序：掉落要查战利品表，规则表 `sim::rules::rules()` 一个进程只建一次，用的是全局的模组 jar 表。
 //! 所以 [`setup`] 在碰任何规则之前，先在系统临时目录的 `rmc-test-*` 里拼一个 `rmc_test_a` 的假 jar（`bin`、`crate`
-//! 的战利品表，各掉一个自己，不带条件），装成全局 jar 表。其余 4 个场景在 `scenario_mod_block_entity.rs`。
+//! 的战利品表，各掉一个自己，不带条件），装成全局 jar 表。其余 4 个场景在 `scenario/mod_block_entity.rs`。
 //!
 //! 期望值来自规格。
 

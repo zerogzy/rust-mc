@@ -1,6 +1,8 @@
 //! 场景测试：mod-resources 的「合成配方」第 1 个场景和「方块战利品表」（openspec 变更 mod-registry，任务 11.2，
 //! 规格 `openspec/specs/mod-resources/spec.md`，design.md D9）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装带窗户模组的那种。
+//!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //! 「合成配方」的"配方查看界面里有它"在 `crates/client/src/scenario_mod_resources.rs`。
 //!

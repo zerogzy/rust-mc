@@ -1,5 +1,7 @@
 //! 场景测试：游戏规则和难度在生物这一侧起作用（openspec 变更 commands-rules，specs/commands-world-rules/spec.md）。
 //!
+//! 单独成一个程序：全局模组 jar 表和注册表一个进程只能装一次，这里要装自己拼的 jar 和本文件的 `rmc_test_r`。
+//!
 //! 管需求「关于生物的规则起作用」（`spawn_mobs`、`spawn_monsters`、`mob_drops`、`mob_griefing`）和需求「难度」里
 //! 和平难度怪物消失、不生成的部分。每条都先看默认规则下的表现（对照，也是"前提"：这个世界、这个种子下确实会
 //! 生成、会掉、会吃），再看改了以后的表现；两遍只差这一条规则。

@@ -8,7 +8,7 @@
 
 pub mod term;
 pub mod vfs;
-mod date;
+pub mod date;
 mod machine;
 mod pack;
 

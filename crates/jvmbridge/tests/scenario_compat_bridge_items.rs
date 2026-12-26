@@ -1,5 +1,7 @@
 //! 场景测试：compat-bridge-items 的前四个需求（openspec 变更 compat-bridge-2，specs/compat-bridge-items/spec.md，design.md D5、D7、D8）。
 //!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的是 `rmc_test_items`，和别的 `scenario_compat_bridge*` 不同。
+//!
 //! 约定：
 //! - 测试物品在 `testmod/rmc_test_items`，由桥装上；都用 [`shared`] 的世界，锁拿到测试结束；
 //! - 使用、吃完走引擎的派发函数（`Edits::mod_item_use*`、`item_use::finish`），收尾照 client 的 `Interact`；

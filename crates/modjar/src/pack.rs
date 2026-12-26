@@ -1,7 +1,7 @@
 //! 数据包（openspec 变更 vanilla-commands，design.md D6）：世界存档 `datapacks/` 里的目录和 zip，和已经装上的模组 jar。
 //!
 //! 照原版 26.3 `server/packs/{PathPackResources,FilePackResources}`、`packs/repository/FolderRepositorySource`。
-//! 改动：没有启用、停用的名单，放进去的都算；不读 overlay。
+//! 改动：不读 overlay。启用、停用的名单在 `sim::commands::packs`。
 //! 里面的东西当不可信的数据：只读列出来的名字，不跟符号链接，一个条目最多 [`MAX_FILE`]。
 
 use crate::ModJar;
@@ -56,15 +56,15 @@ impl Pack {
         Self { name: jar.file_name.clone(), files: Files::Jar(jar), names: jar.list("data/") }
     }
 
-    /// 目录 `dir` 里的全部数据包，按名字排序；没有 `pack.mcmeta` 的跳过。目录不存在时没有。
-    pub fn datapacks(dir: &Path) -> Vec<Self> {
+    /// 目录 `dir` 里的全部数据包：(文件名, 路径)，按名字排序；没有 `pack.mcmeta` 的跳过。目录不存在时没有。
+    pub fn datapack_paths(dir: &Path) -> Vec<(String, PathBuf)> {
         let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
         let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))).collect();
         paths.sort();
         let mut out = Vec::new();
-        for p in paths {
-            match Self::open(&p) {
-                Ok(p) if p.has("pack.mcmeta") => out.push(p),
+        for path in paths {
+            match Self::open(&path) {
+                Ok(p) if p.has("pack.mcmeta") => out.push((p.name, path)),
                 Ok(p) => warn(format!("datapacks 里的 {} 没有 pack.mcmeta，跳过", p.name)),
                 Err(e) => warn(format!("{e}，跳过")),
             }

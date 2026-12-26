@@ -4,7 +4,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 覆盖：「画手之前的事件」6 个、「世界画图接口」4 个、「玩家模型的层」3 个（「层的先后」「层的 id 重复」在
-//! `crates/modapi/tests/scenario_client_render_extensions.rs`）、「玩家模型姿势的后处理」4 个、「渲染时能读的玩家状态」2 个。
+//! `crates/modapi/tests/scenario/client_render_extensions.rs`）、「玩家模型姿势的后处理」4 个、「渲染时能读的玩家状态」2 个。
 //!
 //! 约定：
 //! - 测试模组在本文件里定义，用 `modapi::build` 建一份自己的事件总线；`ModDef.init` 是函数指针，处理器记录用的共享状态

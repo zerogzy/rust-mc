@@ -9,7 +9,8 @@ use crate::buf::CodecError;
 use crate::codec::{StreamCodec, of};
 use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
 
-const CHUNK: PacketSpec = PacketSpec::on(PacketChannel::Chunk);
+/// 不和整列区块走一条通道：改动和挖放的确认不能排在几十 KB 的区块后面。哪个新哪个旧看 `chunk_batch_start` 的 `seq`。
+const WORLD: PacketSpec = PacketSpec::on(PacketChannel::World);
 const ACTION: PacketSpec = PacketSpec::on(PacketChannel::PlayerAction);
 
 game_packet! {
@@ -152,12 +153,12 @@ game_packet! {
 }
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b.add::<ClientboundBlockUpdate>(CHUNK)
-        .add::<ClientboundSectionBlocksUpdate>(CHUNK)
-        .add::<ClientboundBlockEntityData>(CHUNK)
-        .add::<ClientboundBlockEvent>(CHUNK)
-        .add::<ClientboundBlockChangedAck>(CHUNK)
-        .add::<ClientboundOpenSignEditor>(CHUNK)
+    b.add::<ClientboundBlockUpdate>(WORLD)
+        .add::<ClientboundSectionBlocksUpdate>(WORLD)
+        .add::<ClientboundBlockEntityData>(WORLD)
+        .add::<ClientboundBlockEvent>(WORLD)
+        .add::<ClientboundBlockChangedAck>(WORLD)
+        .add::<ClientboundOpenSignEditor>(WORLD)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {

@@ -1,7 +1,7 @@
 //! client 层的 Carry On 场景测试（openspec 变更 mod-client-render，`specs/carryon/spec.md`，design.md D7、D9）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。这里放「Carry On 在模组列表里」的
-//! "不放 jar 也能启动"和「不装时搬不起来」的两个场景；画法在 `mods/carryon/tests/scenario_carryon.rs`。
+//! "不放 jar 也能启动"和「不装时搬不起来」的两个场景；画法在 `mods/carryon/tests/scenario/carryon.rs`。
 //!
 //! 约定：
 //! - 搬起、放下走 `Interact::tick` 的真实右键路径（tick 的 `shift` 参数为真就是潜行）；事件总线用 `modlist` 里的模组

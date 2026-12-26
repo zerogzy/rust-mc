@@ -1,15 +1,26 @@
 //! 业务规则：账号、角色、材质、令牌。都是同步方法，HTTP 和命令行都调它。
 
+mod admin;
+mod library;
 mod players;
+mod profile;
+mod render;
+mod search;
 mod session;
 mod textures;
 mod tokens;
 mod users;
+mod web;
 
+pub use admin::Receiver;
+pub use library::{Failure, NewTexture, Search};
+pub use profile::Review;
+pub use render::AvatarOf;
 pub use session::brief;
 pub use textures::Upload;
 pub use tokens::{Login, YggError};
 pub use users::NewUser;
+pub use web::{Entered, KEEP, WebLogin, csrf};
 
 use std::collections::HashMap;
 use std::fmt;
@@ -85,12 +96,17 @@ pub struct Site {
     pub(crate) clock: Clock,
     pub(crate) key: SigningKey,
     pub(crate) textures_dir: PathBuf,
-    #[allow(dead_code, reason = "网页显示时间用，account-web 接上")]
+    /// 画过的头像和预览图，随时可以整个删掉。
+    cache_dir: PathBuf,
     pub(crate) offset: UtcOffset,
     joins: Mutex<session::Joins>,
     fails: Mutex<tokens::Fails>,
     /// 角色编号 → 证书。只放内存，重启以后重新发。
     certificates: Mutex<HashMap<u64, Certificate>>,
+    guests: Mutex<web::Guests>,
+    web_fails: Mutex<web::WebFails>,
+    recaptcha_url: String,
+    setup_code: String,
 }
 
 impl Site {
@@ -111,10 +127,15 @@ impl Site {
             clock: config.clock.clone(),
             key,
             textures_dir,
+            cache_dir: dir.join("cache"),
             offset,
             joins: Mutex::default(),
             fails: Mutex::default(),
             certificates: Mutex::default(),
+            guests: Mutex::default(),
+            web_fails: Mutex::default(),
+            recaptcha_url: config.recaptcha_url.clone(),
+            setup_code: crate::secret::hex(&crate::secret::random::<8>()),
         })
     }
 
@@ -125,6 +146,50 @@ impl Site {
 
     pub fn option(&self, name: &str) -> String {
         self.db.read(|d| d.opt(name).to_owned())
+    }
+
+    /// 站点设置在这种语言下的值；不分语言的就是它本身。
+    pub fn localized(&self, name: &str, locale: &str) -> String {
+        self.db.read(|d| d.opt_localized(name, locale).to_owned())
+    }
+
+    /// 签到得多少积分，最少和最多。
+    pub fn sign_score(&self) -> (i64, i64) {
+        self.db.read(|d| d.sign_score())
+    }
+
+    pub fn user(&self, uid: u64) -> Option<crate::model::User> {
+        self.db.read(|d| d.users.get(uid).cloned())
+    }
+
+    /// 站点时区现在是哪一年。
+    pub fn year(&self) -> i32 {
+        self.local(self.clock.now()).year()
+    }
+
+    /// 一条界面文字，管理员改过的优先。
+    pub fn tr(&self, locale: &str, key: &str, args: &[(&'static str, String)]) -> String {
+        let changed = self.db.read(|d| d.lines.one(&key.to_owned()).and_then(|l| l.text.get(locale).cloned()));
+        match changed {
+            Some(line) => lang::fill(&line, args),
+            None => lang::text(locale, key, args),
+        }
+    }
+
+    /// 把做不成的原因说给用户听，字段名换成这种语言的叫法。
+    pub fn say(&self, why: &Refusal, locale: &str) -> String {
+        if let Some(text) = &why.text {
+            return text.clone();
+        }
+        let mut args = why.args.clone();
+        for (_, value) in args.iter_mut().filter(|(name, _)| *name == "attribute") {
+            let key = format!("validation.attributes.{value}");
+            let name = self.tr(locale, &key, &[]);
+            if name != key {
+                *value = name;
+            }
+        }
+        self.tr(locale, why.key, &args)
     }
 }
 

@@ -1,5 +1,5 @@
 //! 场景测试：能力 `appleskin` 里要读本机 `run/mods/` 里 AppleSkin jar 的场景（openspec 变更 mod-client-ui，design.md D12）。
-//! 在 `tools/ci/test.ps1` 的本机清单里；jar 不在时失败，不静默跳过。别的场景在 `mods/appleskin/tests/scenario_appleskin.rs`。
+//! 在 `tools/ci/test.ps1` 的本机清单里；jar 不在时失败，不静默跳过。别的场景在 `mods/appleskin/tests/scenario/appleskin.rs`。
 
 use crate::gui::Gui;
 

@@ -39,7 +39,7 @@ python -I tools\模型比对\导出原版.py winch --no-build # 跳过编译
 
 ## 审查现有游戏（只跑 engine 的 client.exe，不改代码）
 - `审查资源.py <names.txt> <输出目录>`：照 assets crate 的规则，静态检查全部方块和物品的模型、贴图。
-  - names.txt 由 `cargo test --release -p world --test dump_names -- --ignored` 生成，要先设 `DUMP_NAMES=<路径>`。
+  - names.txt 由 `cargo test --release -p world --test integration -- dump_names:: --ignored` 生成，要先设 `DUMP_NAMES=<路径>`。
 - `方块网格截图.py <names.txt> <输出目录> [起] [止]`：拍 `--ui-test blocks` 的网格，并在图上标方块名。
 - `方块近拍.py <names.txt> <输出目录> 名字… | @名单文件`：逐个近拍指定方块，目标在准星那格。
 

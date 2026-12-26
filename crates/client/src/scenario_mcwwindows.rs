@@ -2,7 +2,7 @@
 //! 规格 `openspec/specs/mcwwindows/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
-//! 其余 mcwwindows 场景在 `mods/mcwwindows/tests/scenario_mcwwindows.rs`。
+//! 其余 mcwwindows 场景在 `mods/mcwwindows/tests/scenario/mcwwindows.rs`。
 //!
 //! 约定：
 //! - 要装着窗户模组，测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先像游戏启动那样调 `hooks::load`

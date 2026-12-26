@@ -2,7 +2,7 @@
 //!
 //! 规格：`openspec/specs/mod-entity-ai/spec.md`；设计：`openspec/changes/archive/2026-12-25-mod-entity-ai/design.md` D5～D8、D10。
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。sim 能断言的在 `crates/sim/tests/scenario_mod_entity_ai.rs`，
-//! Waddles 的在 `mods/waddles/tests/scenario_waddles_ai.rs`。
+//! Waddles 的在 `mods/waddles/tests/scenario/waddles_ai.rs`。
 //!
 //! 约定：
 //! - `tinker` 来自测试模组 `rmc_test_ai`（`modtest::testai`），附件 `counter`、`scratch` 来自 `rmc_test_a`；用到它们的测试

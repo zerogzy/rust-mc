@@ -5,8 +5,7 @@
 //! - `spring`（`flowing_spring`）：像水、能成源，其余默认；方块 `spring`、桶 `spring_bucket`。绿色的水贴图。
 //! - `glue`（`flowing_glue`）：类型和流体的属性全是默认值，有方块 `glue`，没有桶，也没有登记画面。
 //!
-//! 不在 [`crate::install_test_mods`] 装的两个模组里：要用的测试自己装（`install_test_mods_with(&[&testfluid::MOD])`），
-//! 客户端只在 `--ui-test fluids*` 时装。
+//! 测试里由 [`crate::install_test_mods`] 和别的测试模组一起装，客户端只在 `--ui-test fluids*` 时装。
 
 use modapi::client::fluid::{FluidModel, FluidModelsRegistrar};
 use sim::hooks::{ModDef, Registrar};

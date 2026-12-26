@@ -24,7 +24,7 @@ NEO = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/测试服/l
 NS, SHORT, CLS = "create", "create", "Cr"
 facts = json.load(open(f"{ROOT}/research/参考数据/inventory/facts.json", encoding="utf-8"))
 inv = json.load(open(f"{ROOT}/research/参考数据/inventory/inventory.json", encoding="utf-8"))
-# 引擎里已有的名字（cargo test -p world --test dump_names 导出；审查时生成的那份）
+# 引擎里已有的名字（cargo test -p world --test integration -- dump_names:: --ignored 导出；审查时生成的那份）
 have_lines = [l.split() for l in open(f"{ROOT}/research/审查/names.txt", encoding="utf-8") if l.strip()]
 have_blocks = {n for k, n in have_lines if k == "b"}
 have_items = {n for k, n in have_lines if k == "i"}

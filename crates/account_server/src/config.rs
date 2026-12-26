@@ -65,6 +65,8 @@ pub struct Config {
     /// 新生成的签名私钥有几位；已经有的私钥不受影响。
     pub rsa_bits: usize,
     pub clock: Clock,
+    /// 核对 reCAPTCHA 的地址。只有测试才换，不在 `config.json` 里。
+    pub recaptcha_url: String,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +91,7 @@ impl Config {
             utc_offset_minutes: None,
             rsa_bits: 4096,
             clock: Clock::system(),
+            recaptcha_url: "https://www.recaptcha.net/recaptcha/api/siteverify".into(),
         }
     }
 

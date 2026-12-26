@@ -1,0 +1,27 @@
+# blessing-skin 里没有的几条
+registration-closed: Регистрация на этом сайте закрыта.
+setup: Установка
+setup-code: Код установки (выводится в консоль при запуске сервера)
+dark-mode: Тёмная тема
+notifications: Уведомления
+wrong-query: Неверный поисковый запрос.
+api-root: Адрес Yggdrasil API
+avatar-notice: В гардеробе нажмите «⋯» на скине и выберите его как аватар. Будет использована голова скина.
+options:
+  allow_registration:
+    title: Регистрация
+    label: Разрешить регистрацию новых пользователей
+  favicon_url:
+    title: Значок сайта
+  navbar_color: Панель навигации
+  sidebar_color: Боковая панель
+  player_name_length_min: Минимальная длина имени игрока
+  player_name_length_max: Максимальная длина имени игрока
+  announcement: Текст объявления
+  recaptcha_sitekey: sitekey
+  recaptcha_secretkey: secretkey
+  ygg_login_fails: Число неверных паролей до блокировки
+  ygg_login_lock: Время блокировки в секундах
+  ygg_enable_profile_key:
+    title: Подпись чата
+    label: Выдавать игрокам ключи подписи чата

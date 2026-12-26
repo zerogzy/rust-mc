@@ -288,6 +288,7 @@ impl NoiseBasedChunkGenerator {
         let [low, rows] = bare.band();
         let high = low + rows;
         let mut col = Column::with_height(self.height);
+        col.biomes = Some(self.chunk_biomes(cx, cz));
         for i in 0..self.height.sections() {
             let y0 = self.height.section_y(i) * 16;
             if y0 >= high {

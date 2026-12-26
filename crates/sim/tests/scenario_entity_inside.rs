@@ -1,5 +1,7 @@
 //! 场景测试：能力 entity-inside（openspec 变更 passable-foliage-mod，`specs/entity-inside/spec.md`）里
-//! 「标签不存在」「每一格一次」。没有模组时的两个场景在 `scenario_leaves_vanilla.rs`（全局注册表一个进程只能装一次）。
+//! 「标签不存在」「每一格一次」。没有模组时的两个场景在 `scenario/leaves_vanilla.rs`。
+//!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_wool`。
 
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir};

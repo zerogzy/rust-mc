@@ -1,5 +1,7 @@
 //! 场景测试：compat-bridge-events（openspec 变更 compat-bridge-2，specs/compat-bridge-events/spec.md，design.md D1～D6、D11）。
 //!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的是 `rmc_test_events`，和别的 `scenario_compat_bridge*` 不同。
+//!
 //! 测试模组 `rmc_test_events` 的每个监听把看到的事用 `say` 写进日志，各行的写法见它的 `EventsMod.java`；
 //! 这里做事、收日志、逐行比。只要"装好了"的用 [`shared`]，要看启动过程、配置目录、日志级别的用 [`in_child`]。
 //!

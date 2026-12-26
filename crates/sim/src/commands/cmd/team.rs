@@ -241,7 +241,7 @@ fn message(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         return Ok(0);
     }
     let key = if from == EntityId::Player { "chat.type.team.sent" } else { "chat.type.team.text" };
-    let text = super::output::message_text(c, s, a.message("message")?)?;
+    let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
     let line = c.host.translate(key, &[shown, who, text]);
     c.host.message(line, None);

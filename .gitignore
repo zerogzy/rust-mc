@@ -29,6 +29,7 @@ __pycache__/
 /run/config/
 /run/shaderpacks/
 /run/cache/
+/run/debug/
 /crates/phys/bench-results/
 *.log
 

@@ -1,5 +1,7 @@
 //! 场景测试：mod-events 在 sim 这一层的部分（openspec 变更 mod-event-bus，specs/mod-events/spec.md）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_a`（带 `marker`，和 `modtest::TEST_A` 同 id、内容不同）。
+//!
 //! 照 design.md D13：自己实现 `View`，测试用的模组是本文件里的 `ModDef` 常量，用 `build` 建事件总线再 `set_hooks`。
 //! 挖、爆炸走 `Edits` 的真实入口，刷怪蛋、自然生成、杀生物走 `Mobs` 的真实入口。
 //!

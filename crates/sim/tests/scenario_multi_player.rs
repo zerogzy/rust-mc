@@ -1,5 +1,7 @@
 //! 场景测试：multi-player（openspec 变更 multi-player-sim，specs/multi-player/spec.md）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_m`。
+//!
 //! 写法：
 //! - 甲、乙是两个玩家，编号不固定：和次序有关的场景把"甲是 0 号、乙是 1 号"和反过来各跑一遍（[`BOTH`]）；
 //! - 生物的场景用 `modtest::Flat`（y < 64 是石头，不会自己放动物；`grass` 为真时会放），直接调 `Mobs::tick_all`；

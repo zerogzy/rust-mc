@@ -1,0 +1,47 @@
+//! `fetchprofile`，照抄原版 26.3 `FetchProfileCommand`（openspec 变更 commands-chat，design.md D7）。
+//! 改动：不联网，按名字、按编号总是查不到；反馈里的四个方括号没有点击动作。
+
+use super::Res;
+use crate::commands::args::Ty;
+use crate::commands::component::color;
+use crate::commands::entities::{offline_uuid, uuid_text};
+use crate::commands::entity::EntityId;
+use crate::commands::err;
+use crate::commands::exec::Ctx;
+use crate::commands::source::Source;
+use crate::commands::tree::{Args, Node, arg, lit};
+use crate::hooks::command::PLAYER_NAME;
+
+pub fn node() -> Node {
+    lit("fetchprofile")
+        .then(lit("name").then(arg("name", Ty::Rest).run(by_name)))
+        .then(lit("id").then(arg("id", Ty::Uuid).run(by_id)))
+        .then(lit("entity").then(arg("entity", Ty::ENTITY).run(by_entity)))
+}
+
+fn by_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    unknown(c, s, "commands.fetchprofile.name.failure", a.str("name")?)
+}
+
+fn by_id(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    unknown(c, s, "commands.fetchprofile.id.failure", a.str("id")?)
+}
+
+/// 命令先成功，后台查完再给失败的那一行。
+fn unknown(c: &mut Ctx, s: &Source, key: &str, what: &str) -> Res<i32> {
+    let line = c.host.translate(key, &[what.to_string()]);
+    c.system(s, line, color("red"));
+    Ok(1)
+}
+
+fn by_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let e = c.entity(s, a.target("entity")?)?;
+    let name = c.name(e);
+    if e != EntityId::Player {
+        return Err(err("commands.fetchprofile.no_profile", &[&name]));
+    }
+    let head = format!("[{PLAYER_NAME} {}]", uuid_text(offline_uuid(PLAYER_NAME)));
+    let parts = ["copy_component", "give_item", "summon_mannequin", "copy_text"].map(|k| format!("[{}]", c.host.translate(&format!("commands.fetchprofile.{k}"), if k == "copy_text" { std::slice::from_ref(&head) } else { &[] })));
+    c.success(s, "commands.fetchprofile.entity.success", &[&name, &parts.join(" ")]);
+    Ok(1)
+}

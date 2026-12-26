@@ -1,5 +1,7 @@
 //! 场景测试：compat-bridge（openspec 变更 compat-bridge，specs/compat-bridge/spec.md，design.md D10）。
 //!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的测试模组和别的 `scenario_compat_bridge_*` 不同。
+//!
 //! JVM 和全局注册表一个进程只能装一次，所以测试分两种写法：
 //!
 //! - 要自己的装法，或者断言"JVM 没有启动"的：用 [`in_child`] 在子进程里跑，临时目录由父进程建和删；

@@ -215,7 +215,7 @@ pub fn merge(into: &mut Compound, from: &Compound) {
 }
 
 /// Java 的 `Double.toString`、`Float.toString`：10⁻³～10⁷ 之外用科学计数。
-fn java_float(v: impl Into<f64> + fmt::Debug + fmt::UpperExp + Copy) -> String {
+pub(super) fn java_float(v: impl Into<f64> + fmt::Debug + fmt::UpperExp + Copy) -> String {
     let a: f64 = v.into().abs();
     if a == 0.0 || (1e-3..1e7).contains(&a) {
         return format!("{v:?}");

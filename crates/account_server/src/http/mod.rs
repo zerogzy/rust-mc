@@ -1,6 +1,8 @@
 //! HTTP 接口。处理函数只管读请求、拼响应，业务在 [`Site`] 里，放到阻塞线程上跑。
 
 mod files;
+mod images;
+mod web;
 mod yggdrasil;
 
 use std::net::{IpAddr, SocketAddr};
@@ -52,7 +54,11 @@ impl Caller {
     /// 给别人用的站点地址：站点设置里填了用填的，没填用这次请求的。
     pub fn site_url(&self, site: &Site) -> String {
         let set = site.option("site_url");
-        if set.is_empty() { self.base.clone() } else { set }
+        let url = if set.is_empty() { self.base.clone() } else { set };
+        match url.strip_prefix("http://") {
+            Some(rest) if site.option("force_ssl") == "true" => format!("https://{rest}"),
+            _ => url,
+        }
     }
 }
 
@@ -106,6 +112,9 @@ pub fn router(app: App) -> Router {
     Router::new()
         .merge(yggdrasil::routes())
         .merge(files::routes())
+        .merge(images::routes())
+        .merge(web::statics())
+        .merge(web::routes(&app))
         .fallback(files::fallback)
         .method_not_allowed_fallback(wrong_method)
         .layer(middleware::from_fn_with_state(app.clone(), common_headers))

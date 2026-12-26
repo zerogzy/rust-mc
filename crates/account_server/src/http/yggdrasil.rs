@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::{App, Caller, error_json, json_response, no_content, ygg_error};
+use crate::Site;
 use crate::model::TextureKind;
 use crate::options::{authority_host, host_of};
 use crate::site::{Login, Refusal, Upload, YggError, brief};
@@ -145,7 +146,13 @@ async fn authenticate(State(app): State<App>, caller: Caller, request: Request) 
     let (name, password) = credentials(&body, caller.locale)?;
     let with_user = body["requestUser"] == true;
     let client = text(&body, "clientToken");
-    let login = app.run(move |s| s.authenticate(&name, &password, client.as_deref())).await?;
+    let login = app
+        .run(move |s| {
+            let login = s.authenticate(&name, &password, client.as_deref())?;
+            s.log_ygg("authenticate", login.user.id, login.selected.as_ref().map_or(0, |p| p.id), caller.ip);
+            Ok(login)
+        })
+        .await?;
     let login = login.map_err(|e| ygg_error(&e, caller.locale))?;
     Ok(login_json(&login, with_user))
 }
@@ -158,26 +165,55 @@ async fn refresh(State(app): State<App>, caller: Caller, request: Request) -> An
         Value::Null => None,
         profile => Some(plain_uuid(profile["id"].as_str().unwrap_or_default())),
     };
-    let login = app.run(move |s| s.refresh(&access, client.as_deref(), select.as_deref())).await?;
+    let login = app
+        .run(move |s| {
+            let login = s.refresh(&access, client.as_deref(), select.as_deref())?;
+            s.log_ygg("refresh", login.user.id, login.selected.as_ref().map_or(0, |p| p.id), caller.ip);
+            Ok(login)
+        })
+        .await?;
     let login = login.map_err(|e| ygg_error(&e, caller.locale))?;
     Ok(login_json(&login, with_user))
 }
 
 async fn validate(State(app): State<App>, caller: Caller, request: Request) -> Answer {
     let (access, client) = tokens(&body(request, true).await?);
-    app.run(move |s| s.validate(&access, client.as_deref())).await?.map_err(|e| ygg_error(&e, caller.locale))?;
+    with_token(app, caller, "validate", access, move |s, access| s.validate(access, client.as_deref())).await
+}
+
+/// 用一个令牌做一件事，做成了记日志。主人要先查：做完令牌可能就没了。
+async fn with_token(
+    app: App,
+    caller: Caller,
+    action: &'static str,
+    access: String,
+    work: impl FnOnce(&Site, &str) -> Result<(), YggError> + Send + 'static,
+) -> Answer {
+    let done = app.run(move |s| {
+        let owner = s.token_owner(&access);
+        work(s, &access)?;
+        if let Some((uid, player)) = owner {
+            s.log_ygg(action, uid, player, caller.ip);
+        }
+        Ok(())
+    });
+    done.await?.map_err(|e| ygg_error(&e, caller.locale))?;
     Ok(no_content())
 }
 
 async fn invalidate(State(app): State<App>, caller: Caller, request: Request) -> Answer {
     let (access, _) = tokens(&body(request, true).await?);
-    app.run(move |s| s.invalidate(&access)).await?.map_err(|e| ygg_error(&e, caller.locale))?;
-    Ok(no_content())
+    with_token(app, caller, "invalidate", access, |s, access| s.invalidate(access)).await
 }
 
 async fn signout(State(app): State<App>, caller: Caller, request: Request) -> Answer {
     let (name, password) = credentials(&body(request, true).await?, caller.locale)?;
-    app.run(move |s| s.signout(&name, &password)).await?.map_err(|e| ygg_error(&e, caller.locale))?;
+    let done = app.run(move |s| {
+        let uid = s.signout(&name, &password)?;
+        s.log_ygg("signout", uid, 0, caller.ip);
+        Ok(())
+    });
+    done.await?.map_err(|e| ygg_error(&e, caller.locale))?;
     Ok(no_content())
 }
 
@@ -186,8 +222,8 @@ async fn join(State(app): State<App>, caller: Caller, request: Request) -> Answe
     let (access, _) = tokens(&body);
     let uuid = plain_uuid(body["selectedProfile"].as_str().unwrap_or_default());
     let server = text(&body, "serverId").unwrap_or_default();
-    app.run(move |s| s.join(&access, &uuid, &server, caller.ip)).await?.map_err(|e| ygg_error(&e, caller.locale))?;
-    Ok(no_content())
+    let ip = caller.ip;
+    with_token(app, caller, "join", access, move |s, access| s.join(access, &uuid, &server, ip)).await
 }
 
 type Params = Query<HashMap<String, String>>;

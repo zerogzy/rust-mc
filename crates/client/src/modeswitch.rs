@@ -81,7 +81,7 @@ impl crate::App {
             return;
         }
         let switch = what == Some("modes:switch");
-        if switch && self.camera.game.player.previous_mode.is_some() {
+        if switch && self.modes_shot_ready() {
             return;
         }
         self.camera.game.player.previous_mode = None;
@@ -103,6 +103,11 @@ impl crate::App {
             self.modes_key(f3k, false);
             assert!(!self.show_fps, "按着 F3 用过别的键，松开不切帧率显示");
         }
+    }
+
+    /// `--ui-test modes:switch` 切成了旁观才截图；别的视图不等。
+    pub(crate) fn modes_shot_ready(&self) -> bool {
+        self.args.ui_test.as_deref() != Some("modes:switch") || self.camera.game.player.mode == sim::player::GameMode::Spectator
     }
 
     /// 提示里写的切模式的键名。

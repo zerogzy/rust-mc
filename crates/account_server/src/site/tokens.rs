@@ -208,13 +208,14 @@ impl Site {
         Ok(())
     }
 
-    pub fn signout(&self, name: &str, password: &str) -> Result<(), YggError> {
+    /// 吊销这个用户的全部令牌，返回用户编号。
+    pub fn signout(&self, name: &str, password: &str) -> Result<u64, YggError> {
         let (user, _) = self.check_credentials(name, password)?;
         self.db.write(|d| {
             super::users::revoke_tokens(d, user.id);
             Ok(())
         })?;
-        Ok(())
+        Ok(user.id)
     }
 }
 

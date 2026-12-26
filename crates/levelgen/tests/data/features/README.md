@@ -41,4 +41,4 @@ Java `HashSet<BlockPos>` 的遍历次序。每行 `list|pop cx cy cz r h k x,y,z
 - `decorate/<种子>/<cx>_<cz>_<群系>.txt`：整套装饰一个区块的改动。周围一圈是铺好地表、没装饰过的地形。x、z 相对这个区块的最小角，y 是世界坐标。
 - `region/<种子>/<cx>_<cz>_<群系>.txt`：以这个区块为中心的 3×3 个区块依次装饰（z 从小到大，同一个 z 里 x 从小到大），后面的看得见前面的改动；最后和装饰前比的改动，坐标同上（相对中心区块）。
 
-地形是本项目的底层取法：原版的噪声设置去掉洞穴（`without_caves`）和含水层，和 `scenario_levelgen_surface` 的 `solid` 一样。
+地形是本项目的底层取法：原版的噪声设置去掉洞穴（`without_caves`）和含水层，和 `tests/scenario/levelgen_surface.rs` 的 `solid` 一样。

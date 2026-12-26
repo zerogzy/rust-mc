@@ -84,6 +84,11 @@ pub fn screenshots() -> PathBuf {
     RUN.join("screenshots")
 }
 
+/// 命令写的调试文件（`/debug function`、`/perf`）：`run\debug\`。
+pub fn debug() -> PathBuf {
+    RUN.join("debug")
+}
+
 /// 跑分报告：`run\bench-results\`。
 pub fn bench() -> PathBuf {
     RUN.join("bench-results")

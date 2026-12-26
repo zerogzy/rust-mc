@@ -23,7 +23,7 @@ const HOMES: usize = 1;
 const BACKS: usize = 10;
 
 pub const COMMANDS: &[&str] = &[
-    "anvil", "back", "crafting", "delhome", "delwarp", "enderchest", "extinguish", "feed", "fly", "god", "hat", "heal", "help", "home", "jump", "kit", "listhomes", "listwarps", "playerspawn", "rtp", "sethome", "setwarp", "spawn", "speed", "stonecutter", "trashcan", "warp",
+    "anvil", "back", "crafting", "delhome", "delwarp", "enderchest", "extinguish", "feed", "fly", "god", "hat", "heal", "home", "jump", "kit", "listhomes", "listwarps", "playerspawn", "rtp", "sethome", "setwarp", "spawn", "speed", "stonecutter", "trashcan", "warp",
 ];
 
 /// FTB Library 的 TimeUtils.prettyTimeString。

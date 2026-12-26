@@ -1,6 +1,8 @@
 //! 场景测试：compat-bridge-block-entities、compat-bridge-menus 的全部场景，compat-bridge-seats 除「起来」以外的场景
 //! （openspec 变更 compat-bridge-3，specs/ 下同名的三份，design.md D2～D9）。
 //!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的是 `rmc_test_menus`，和别的 `scenario_compat_bridge*` 不同。
+//!
 //! 约定：
 //! - 测试方块在 `testmod/rmc_test_menus`，手拿什么右键做什么写在它的 `MenusMod.java` 里；
 //!   只要"装好了"的用 [`shared`]，要看启动过程、要多装一个模组的用 [`in_child`]；

@@ -1,5 +1,7 @@
 //! 场景测试：试点 Macaw 家具的界面和贴图（openspec 变更 mod-menus，规格 `mod-menus`「试点 Macaw 家具的菜单和界面」）。
 //!
+//! 单独成一个程序：全局模组 jar 表和注册表一个进程只能装一次，这里要装真的家具 jar。
+//!
 //! 要读本机 `run/mods/` 里的家具 jar（只读），找不到直接失败。同一条需求的其余场景在 `scenario_mod_menus_pilot.rs`。
 
 use modapi::client::menu::MenuScreens;

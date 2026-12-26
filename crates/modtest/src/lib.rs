@@ -139,20 +139,30 @@ pub fn install_mods(mods: &[&ModDef]) -> Result<(), String> {
     build_all(mods, &Env { rules_dir: rules.path().to_path_buf() })?.install().map(|_| ())
 }
 
-/// 装上 [`TEST_A`]、[`TEST_B`]（按这个顺序），一个进程只装一次，再调什么也不做。装不上（这个测试二进制里
+/// 装上本 crate 的测试模组（见 [`install_test_mods_with`]），一个进程只装一次，再调什么也不做。装不上（这个测试二进制里
 /// 先有代码碰了注册表）时 panic，信息里写原因。[`Game::new`]、[`block`]、[`stack`]、[`Flat`] 取方块前都会先调它；
 /// 测试里直接用 `world::reg()` 之前要自己先调。
 pub fn install_test_mods() {
     install_test_mods_with(&[]);
 }
 
+/// 本 crate 的全部测试模组，按装的顺序。自己另建一份注册表、又要和装上的编号一样的（[`testgen::build`]）也用这一组。
+pub static OWN_MODS: [&ModDef; 5] = [&TEST_A, &TEST_B, &testai::MOD, &testfluid::MOD, &testgen::MOD];
+
 /// 装过了没有、结果怎样。
 static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
 
 /// 装上 [`TEST_A`]、[`TEST_B`] 再加 `extra`（按这个顺序），一个进程只装一次：第一个调用的说了算，之后再调（含
 /// [`install_test_mods`]）什么也不做（mod-entities design.md D14）。装不上时 panic，信息里写原因。
+///
+/// `extra` 里只有本 crate 的 [`testai::MOD`]、[`testfluid::MOD`]、[`testgen::MOD`]（或者是空的）时，总是装整组 [`OWN_MODS`]：
+/// 一个 crate 的场景测试编成一个程序，谁先调都要装出同一份注册表。带了别的模组时只装给的，这样的测试要单独成一个程序，
+/// 除非整个程序的测试给的都一样。
 pub fn install_test_mods_with(extra: &[&ModDef]) {
     let r = DONE.get_or_init(|| {
+        if extra.iter().all(|e| OWN_MODS.iter().any(|o| std::ptr::eq(*e, *o))) {
+            return install_mods(&OWN_MODS);
+        }
         let mut mods: Vec<&ModDef> = vec![&TEST_A, &TEST_B];
         mods.extend_from_slice(extra);
         install_mods(&mods)

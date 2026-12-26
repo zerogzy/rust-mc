@@ -1,5 +1,7 @@
 //! 场景测试：entity-types（openspec 变更 mod-entities，specs/entity-types/spec.md）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_e`，并且断言种类编号和总数，不能有别的模组注册实体。
+//!
 //! 覆盖需求「注册实体类型」（5 个场景）和「默认属性」（4 个场景）。
 //!
 //! 写法照 design.md D14：

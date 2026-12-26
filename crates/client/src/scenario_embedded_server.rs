@@ -1,5 +1,5 @@
 //! 场景测试：画面读由包更新的副本（openspec 变更 embedded-server，`specs/embedded-server/spec.md`）。
-//! 都走 `Controller::frame`；发了哪些包在 `crates/server/tests/scenario_embedded_server.rs`。
+//! 都走 `Controller::frame`；发了哪些包在 `crates/server/tests/scenario/embedded_server.rs`。
 
 use crate::camera::Controller;
 use crate::testkit::Flat;

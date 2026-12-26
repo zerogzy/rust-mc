@@ -1,5 +1,5 @@
 //! 场景测试：能力 `client-extensions` 里要客户端真实状态的场景（openspec 变更 mod-client-ui，design.md D12）。
-//! 纯逻辑的场景（注册、层的顺序、报错）在 `crates/modapi/tests/scenario_client_extensions.rs`。
+//! 纯逻辑的场景（注册、层的顺序、报错）在 `crates/modapi/tests/scenario/client_extensions.rs`。
 
 use crate::gui::Gui;
 use crate::gui::atlas::Rect;

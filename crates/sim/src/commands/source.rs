@@ -20,6 +20,8 @@ pub(crate) struct Source {
     pub level: PermissionLevel,
     /// 不显示反馈（`withSuppressedOutput`）。
     pub silent: bool,
+    /// 给它的话写进 `debug function` 的跟踪文件（`withSource(tracer)`）。
+    pub traced: bool,
     pub callbacks: Vec<Callback>,
 }
 
@@ -27,7 +29,7 @@ impl Source {
     /// 玩家发的命令。
     pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, callbacks: Vec::new() }
+        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
@@ -40,6 +42,7 @@ impl Source {
             anchor: Anchor::Feet,
             level: PermissionLevel::Gamemasters,
             silent: true,
+            traced: false,
             callbacks: Vec::new(),
         }
     }
@@ -112,6 +115,6 @@ pub(crate) enum Callback {
     Sum(Rc<Cell<Option<i32>>>),
     /// `execute if|unless function`：结果合适时把执行者放进通过的名单。
     Cond { expected: bool, source: Rc<Source>, out: Rc<RefCell<Vec<Source>>> },
-    /// `commands.function.result` 的反馈。
-    FunctionResult(Rc<str>),
+    /// `commands.function.result` 的反馈：哪个函数、告诉谁。
+    FunctionResult(Rc<str>, Rc<Source>),
 }

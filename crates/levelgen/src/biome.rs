@@ -68,6 +68,17 @@ pub struct ChunkBiomes {
 }
 
 impl ChunkBiomes {
+    /// 从别处还原：`min` 是最小的四分之一格坐标，`height` 是竖着几个四分之一格，`of` 给 (x, y, z) 的群系，都从 0 数起。
+    pub fn from_fn(min: [i32; 3], height: i32, of: impl Fn(usize, usize, usize) -> BiomeKey) -> Self {
+        let h = height as usize;
+        Self { min, height, biomes: (0..16 * h).map(|i| of(i / h & 3, i % h, i / h >> 2)).collect() }
+    }
+
+    /// 同 [`Self::get`]，x、z 是区块里的（0 到 3），y 照旧是世界的四分之一格坐标。
+    pub fn local(&self, x: usize, qy: i32, z: usize) -> BiomeKey {
+        self.get(self.min[0] + x as i32, qy, self.min[2] + z as i32)
+    }
+
     /// 世界的四分之一格坐标。x、z 要在这个区块里；y 超出世界高度的取最边上的，照原版。
     pub fn get(&self, qx: i32, qy: i32, qz: i32) -> BiomeKey {
         let (x, z) = (qx - self.min[0], qz - self.min[2]);

@@ -1,4 +1,4 @@
-//! 场景测试：聊天栏里的模组指令（openspec 变更 mod-config-commands，`specs/mod-commands/spec.md`「聊天栏接入」）。
+//! 场景测试：聊天栏里的模组指令（openspec 变更 mod-config-commands，`specs/mod-commands/spec.md`「聊天栏执行指令」）。
 //!
 //! 整个应用（`App`）在测试里建不出来，所以从聊天栏发出一行时第一个经过的 `commands::say` 开始测：它返回的
 //! `Reply::Lines` 原样加进聊天栏，断言的就是这几行的文字和颜色。补全走真实的 `Chat`（打开、逐键输入、按 Tab），
@@ -10,7 +10,7 @@
 //! - 执行函数调没调记在 `thread_local!` 里：执行函数在测试自己的线程里同步调用，并行跑时互不干扰；
 //! - 断言"没有调"的测试先证明这个执行函数接上了，不让它白过。
 //!
-//! 前 6 条需求在 `crates/sim/tests/scenario_mod_commands.rs`，「Carry On 的指令」在 `scenario_carryon_command.rs`。
+//! 前 6 条需求在 `crates/sim/tests/scenario/mod_commands.rs`，「Carry On 的指令」在 `scenario_carryon_command.rs`。
 
 use crate::camera::Controller;
 use crate::commands::{Reply, hints, say};
@@ -108,9 +108,9 @@ fn press(chat: &mut Chat, c: &Controller, code: KeyCode, text: Option<&str>) {
     chat.key(code, text, false, false, &mut || None, &|before| hints(before, c));
 }
 
-// ---------------- 聊天栏接入 ----------------
+// ---------------- 聊天栏执行指令 ----------------
 
-// mod-commands / 聊天栏接入 / 执行和反馈
+// mod-commands / 聊天栏执行指令 / 执行和反馈
 #[test]
 fn runs_and_shows_feedback() {
     let mut c = controller(&[&BASE]);
@@ -119,7 +119,7 @@ fn runs_and_shows_feedback() {
     assert_eq!(take_calls(), vec!["ping"], "执行函数应调 1 次");
 }
 
-// mod-commands / 聊天栏接入 / 出错时的两行
+// mod-commands / 聊天栏执行指令 / 出错时的两行
 #[test]
 fn parse_error_shows_two_red_lines() {
     let mut c = controller(&[&BASE]);
@@ -129,7 +129,7 @@ fn parse_error_shows_two_red_lines() {
     assert!(take_calls().is_empty(), "解析不成功时不应调执行函数");
 }
 
-// mod-commands / 聊天栏接入 / 写死的指令优先
+// mod-commands / 聊天栏执行指令 / 写死的指令优先
 #[test]
 fn builtin_command_wins() {
     let mut c = controller(&[&HEAL]);
@@ -144,7 +144,7 @@ fn builtin_command_wins() {
     assert!(take_calls().is_empty(), "模组的 /heal 不应执行");
 }
 
-// mod-commands / 聊天栏接入 / 都不认识的指令
+// mod-commands / 聊天栏执行指令 / 都不认识的指令
 #[test]
 fn unknown_command_same_as_without_mods() {
     let mut plain = controller(&[]);
@@ -159,7 +159,7 @@ fn unknown_command_same_as_without_mods() {
     assert_eq!(out, before, "应和没有模组指令时一样");
 }
 
-// mod-commands / 聊天栏接入 / help 里有
+// mod-commands / 聊天栏执行指令 / help 里有
 #[test]
 fn help_lists_mod_commands_last() {
     let mut c = controller(&[&BASE]);
@@ -169,7 +169,7 @@ fn help_lists_mod_commands_last() {
     assert!(heal < ours, "/rmctest 应在 /heal 后面，实际是 {text}");
 }
 
-// mod-commands / 聊天栏接入 / 输入框补全
+// mod-commands / 聊天栏执行指令 / 输入框补全
 #[test]
 fn tab_completes_mod_commands() {
     let c = controller(&[&BASE]);
@@ -187,15 +187,13 @@ fn tab_completes_mod_commands() {
     assert_eq!(typed(&chat), "/rmctest ping");
 }
 
-// mod-commands / 聊天栏接入 / 死着时不执行
+// mod-commands / 聊天栏执行指令 / 死着时照常执行
 #[test]
-fn dead_player_does_not_run() {
+fn dead_player_still_runs() {
     let mut c = controller(&[&BASE]);
-    say("/rmctest ping", &mut c, &mut Flat::default(), &tr);
-    assert_eq!(take_calls(), vec!["ping"], "前提：活着时会执行");
-
     c.game.player.vitals.health = 0.0;
     c.game.player.vitals.dead = Some("death.attack.generic".to_string());
+    assert!(!c.game.player.alive(), "前提：玩家死着");
     say("/rmctest ping", &mut c, &mut Flat::default(), &tr);
-    assert!(take_calls().is_empty(), "死着时不应调执行函数");
+    assert_eq!(take_calls(), vec!["ping"], "执行函数应调 1 次");
 }

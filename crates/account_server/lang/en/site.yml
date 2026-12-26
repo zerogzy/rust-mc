@@ -1,0 +1,27 @@
+# blessing-skin 里没有的几条
+registration-closed: Registration is closed on this site.
+setup: Setup
+setup-code: Setup code (printed in the console when the server starts)
+dark-mode: Dark mode
+notifications: Notifications
+wrong-query: The search query is not valid.
+api-root: Yggdrasil API address
+avatar-notice: In your closet, click "⋯" on a skin and choose "Set as avatar". The head of the skin is used.
+options:
+  allow_registration:
+    title: Registration
+    label: Allow new users to register
+  favicon_url:
+    title: Site icon
+  navbar_color: Navigation bar
+  sidebar_color: Sidebar
+  player_name_length_min: Minimum player name length
+  player_name_length_max: Maximum player name length
+  announcement: Announcement text
+  recaptcha_sitekey: sitekey
+  recaptcha_secretkey: secretkey
+  ygg_login_fails: Wrong passwords before an account is locked
+  ygg_login_lock: Lock time in seconds
+  ygg_enable_profile_key:
+    title: Chat signing
+    label: Issue chat signing keys to players

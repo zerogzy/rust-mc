@@ -1,0 +1,27 @@
+# blessing-skin 里没有的几条
+registration-closed: 本站已关闭注册
+setup: 安装
+setup-code: 安装码（服务器启动时打印在控制台）
+dark-mode: 深色模式
+notifications: 通知
+wrong-query: 搜索语句写错了
+api-root: Yggdrasil API 地址
+avatar-notice: 在衣柜里点皮肤右下角的「⋯」，选「设为头像」，会自动截取皮肤的头部。
+options:
+  allow_registration:
+    title: 开放注册
+    label: 允许新用户注册
+  favicon_url:
+    title: 网站图标
+  navbar_color: 顶部导航栏
+  sidebar_color: 侧栏
+  player_name_length_min: 角色名最少几个字符
+  player_name_length_max: 角色名最多几个字符
+  announcement: 公告内容
+  recaptcha_sitekey: sitekey
+  recaptcha_secretkey: secretkey
+  ygg_login_fails: 连续输错几次密码后锁住
+  ygg_login_lock: 锁住多少秒
+  ygg_enable_profile_key:
+    title: 聊天签名
+    label: 给玩家发聊天签名用的密钥

@@ -2,7 +2,7 @@
 
 ## 1. 生物
 
-- [ ] 1.1 改之前量一次 `bench_hooks`，记进 `bench.md`。（改前、改后的程序都编好留着了，机器空出来一起跑，合回后补。）
+- [x] 1.1 改之前量一次 `bench_hooks`，记进 `bench.md`。
 - [x] 1.2 玩家编号、`Env::who`、`Mobs::tick_all`、挑玩家（D1～D4）、`Out` 写明是谁（D6）、牵绳认人（D7）、掉落照动手的人。验证：`cargo test -p sim`。
 - [x] 1.3 `EntityRef`、`GoalCtx` 和找玩家的几个 Goal（D5）。验证：`scenario_mod_entity_ai`、`scenario_entity_goals`。
 
@@ -17,7 +17,7 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 改之后再量 `bench_hooks`（和 1.1 一起补）；自查，写 `review.md`、`debt.md`（已写）。
+- [x] 4.1 改之后再量 `bench_hooks`；自查，写 `review.md`、`debt.md`。
 - [x] 4.2 展示清单 16 个视图跑一遍，退出码 0、看截图。
 - [x] 4.3 合 `origin/main`，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [x] 4.4 拿 `merge.lock`，归档，合回 main，推送，删分支；写收尾说明，留言板写一行。
