@@ -9,6 +9,7 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod object;
 pub mod own;
 pub mod player;
 pub mod position;
@@ -25,6 +26,8 @@ use world::wire::View;
 pub struct Replica {
     pub level: level::Level,
     pub entities: entity::Entities,
+    /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
+    pub objects: object::Objects,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -49,6 +52,7 @@ impl Replica {
     pub fn tick(&mut self) {
         self.level.tick();
         self.entities.tick();
+        self.objects.tick();
         self.inventory.tick();
     }
 
@@ -57,7 +61,10 @@ impl Replica {
             ClientEvent::Packet(p) => self.packet(&p),
             ClientEvent::Bundle(list) => list.iter().for_each(|p| self.packet(p)),
             // 重新进配置阶段以后服务端会从头发一遍
-            ClientEvent::Joined { .. } => self.chunk.reset(),
+            ClientEvent::Joined { .. } => {
+                self.chunk.reset();
+                self.objects = Default::default();
+            }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
                 eprintln!("和服务端断开了：{reason}");
@@ -74,7 +81,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.own.packet(p) || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() || self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
@@ -148,6 +155,7 @@ impl Local {
         to.tick();
         deliver(&mut self.connection, to);
         to.entities.settle(true);
+        self.objects(true, game, to);
     }
 
     /// 死亡界面上点了重生（`LocalPlayer.respawn`）；服务端下一次收包时办。
@@ -190,5 +198,14 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         to.entities.settle(false);
+        self.objects(false, game, to);
+    }
+
+    /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。
+    fn objects(&self, ticked: bool, game: &mut Game, to: &mut Replica) {
+        to.objects.settle(ticked);
+        if self.remote {
+            to.objects.shadow(&mut game.lv);
+        }
     }
 }
