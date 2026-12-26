@@ -131,10 +131,13 @@ fn help_order_is_vanilla() {
 fn help_skips_undone_commands() {
     let mut c = CommandGame::new();
     let (_, lines) = go(&mut c, OWNER, "help");
-    assert!(!lines.iter().any(|l| is_command(l, "bossbar")), "{lines:?}");
-    // 没做的命令里谁都能用的，0 级也不列
+    for name in ["bossbar", "worldborder", "waypoint"] {
+        assert!(!lines.iter().any(|l| is_command(l, name)), "{name}：{lines:?}");
+    }
+    // 0 级：没做的照样不列；做完了的 `trigger` 谁都能用，要列
     let (_, lines) = go(&mut c, ALL, "help");
-    assert!(!lines.iter().any(|l| is_command(l, "bossbar") || is_command(l, "trigger")), "{lines:?}");
+    assert!(!lines.iter().any(|l| is_command(l, "bossbar")), "{lines:?}");
+    assert!(lines.iter().any(|l| is_command(l, "trigger")), "{lines:?}");
 }
 
 // commands-chat / help 命令 / 边界：宿主别的指令接在最后，也能单独查
