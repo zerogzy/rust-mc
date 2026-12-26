@@ -10,7 +10,7 @@
 
 ## Decisions
 
-**D1 带颜色的文字。** 新类型 `Text(Vec<Run{text, color}>)`。`component::resolve_text` 给出每段自己的颜色（子组件没写颜色时用外层的），原来的 `resolve` 改成拼起来取第一个颜色，聊天栏不变。记分项的显示名、分数的显示名、队伍的显示名和前后缀都存 `Text`。旧存档里显示名是一个字符串，读得回来。
+**D1 带颜色的文字。** 新类型 `Line(Vec<(文字, 颜色)>)`（`Text` 已经是反馈用的那个）。`component::resolve_line` 给出每段自己的颜色（子组件没写颜色时用外层的），原来的 `resolve` 改成拼起来取第一个颜色，聊天栏不变。记分项的显示名、分数的显示名、队伍的显示名和前后缀都存 `Line`。旧存档里显示名是一个字符串，读得回来。
 
 **D2 队伍。** `teams: BTreeMap<名字, Team>` 放在 `Scoreboard` 里，成员按记分板里的名字记（玩家名或 UUID），一个名字只在一个队。`entity::display_name` 返回前缀 + 名字 + 后缀，`name=` 和 `scoreboard_name` 用不带队伍的。颜色只有画侧边栏和聊天栏时用。
 
@@ -22,11 +22,11 @@
 
 **D6 数字格式。** `blank`、`fixed <文字>`、`styled <样式>`；分数自己的盖过记分项的。`styled` 只认颜色，别的样式忽略。
 
-**D7 时钟。** 主世界的钟是引擎的时刻，命令引擎记它的 `rate`、`paused` 和不满一刻的部分，末地的钟整个在命令引擎里。`Host` 加 `clock_rate(rate, paused)`：客户端照它推进一天里的时刻，默认不做。规则 `advance_time` 关着时两个钟都不走。
+**D7 时钟。** 主世界的钟是引擎的时刻，命令引擎记它的 `rate`、`paused` 和不满一刻的部分，末地的钟整个在命令引擎里。`Level` 加 `clock_rate`（停着是 0），引擎每刻写，`Game::pass_time` 照它推进一天里的时刻，不用给 `Host` 加方法。规则 `advance_time` 关着时两个钟都不走。
 
 **D8 随机序列。** `levelgen::RandomSource` 加 `sequence(种子, 名字)`（`RandomSupport.upgradeSeedTo128bitUnmixed`、名字的 MD5 异或、`mixed`）和状态的读写。`random` 用它，存档存两个 64 位数。对照数据用官方 jar 的 `RandomSequences` 导出（`tools/命令导出/RandomDump.java`）。
 
-**D9 排期的位置。** 引擎的 `tick` 拆成 `tick`（`load`、`tick` 标签）和 `tick_schedule`。后者由世界的一刻在时间加一、天气推进之后调用；`Level::tick` 拆开成 `begin_tick`（时间、天气）和余下的部分，原来的 `tick` 是两个连着调，别的调用方不变。
+**D9 排期的位置。** 引擎的 `tick` 拆成 `tick`（`load`、`tick` 标签）和 `tick_schedule`。后者由 `Game::tick` 的世界那一步在时间加一、天气推进之后、生物和方块走之前调用；`Level::tick` 拆开成 `begin_tick`（时间、天气）和 `tick_world`（余下的），原来的 `tick` 是两个连着调，别的调用方不变。冻结着时世界那一步不走，排期也不跑（原版同）。
 
 ## Risks / Trade-offs
 
