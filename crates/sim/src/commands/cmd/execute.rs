@@ -40,9 +40,7 @@ pub fn node() -> Node {
         .then(lit("anchored").then(arg("anchor", Ty::Anchor).redirect(anchored)))
         .then(lit("in").then(arg("dimension", Ty::Dimension { goes: true }).redirect(same)))
         .then(lit("summon").then(arg("entity", Ty::Kind).redirect(summoned)))
-        .then(lit("on").then_all(
-            ["owner", "leasher", "target", "attacker", "vehicle", "controller", "origin", "passengers"].map(|r| lit(r).missing(format!("execute on {r}")).fork(same)),
-        ))
+        .then(super::on::node())
 }
 
 // ---------------- 换执行者 ----------------
@@ -50,7 +48,7 @@ pub fn node() -> Node {
 /// 每个选到的实体一个。
 fn each(c: &mut Ctx, s: &Source, a: &Args, f: impl Fn(&dyn Host, &entity::Entity) -> Source) -> Res<Vec<Source>> {
     let found = c.find(s, a.target("targets")?)?;
-    Ok(found.into_iter().filter_map(|e| entity::get(c.host, e)).map(|e| f(c.host, &e)).collect())
+    Ok(found.into_iter().filter_map(|e| entity::get(c.cmds, c.host, e)).map(|e| f(c.host, &e)).collect())
 }
 
 fn as_(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
@@ -95,8 +93,9 @@ fn same(_: &mut Ctx, s: &Source, _: &Args) -> Res<Vec<Source>> {
     Ok(vec![s.clone()])
 }
 fn summoned(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    let id = summon(c, a.kind("entity")?, s.pos)?;
-    Ok(vec![s.with(|s| s.entity = Some(id))])
+    // 没给物品的掉落物召唤出来就没了，后面的命令没有执行者可跑
+    let id = summon(c, a.kind("entity")?, s.pos, &Default::default())?;
+    Ok(id.map(|id| s.with(|s| s.entity = Some(id))).into_iter().collect())
 }
 
 /// `Level.getHeight`：最上面算数的方块上面一格的 y。
@@ -143,13 +142,14 @@ fn store_score(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     Ok(vec![s.with(|s| s.callbacks.push(Callback::Score { names: names.into(), objective: objective.into(), result }))])
 }
 
-fn store_data(_: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
+fn store_data(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
+    let place = data::Place::read(c, s, a, "target")?;
     let num = [("int", Num::Int), ("float", Num::Float), ("short", Num::Short), ("long", Num::Long), ("double", Num::Double)]
         .into_iter()
         .find(|n| a.has(n.0))
         .map_or(Num::Byte, |n| n.1);
-    let cb = Callback::Storage {
-        id: a.str("target")?.into(),
+    let cb = Callback::Data {
+        place: place.into(),
         path: std::rc::Rc::new((**a.path("path")?).clone()),
         num,
         scale: a.num("scale")?,
@@ -258,7 +258,13 @@ counts! {
 
 fn block(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let p = loaded_pos(c, s, a.coords("pos")?)?;
-    Ok(a.block_test("block")?.has(c.host.view().block(p)))
+    let test = a.block_test("block")?;
+    if !test.needs_nbt() {
+        return Ok(test.has(c.host.view().block(p)));
+    }
+    let mut ok = false;
+    c.host.edit(&mut |e| ok = test.has_at(e, p));
+    Ok(ok)
 }
 
 /// 原版地形的世界按真正的群系；别的世界没有群系，只认气候带的标签。
@@ -349,8 +355,9 @@ fn entities(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     Ok(c.find(s, a.target("entities")?)?.len() as i32)
 }
 
-fn matching(c: &mut Ctx, _: &Source, a: &Args) -> Res<i32> {
-    Ok(c.cmds.storage.get(a.str("source")?).map_or(0, |t| a.path("path").map_or(0, |p| p.count(t))) as i32)
+fn matching(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let t = data::Place::read(c, s, a, "source")?.load(c)?;
+    Ok(a.path("path")?.count(&t) as i32)
 }
 
 /// 生物身上没有物品栏，只数玩家的。

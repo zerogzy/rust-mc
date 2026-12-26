@@ -121,11 +121,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.game.mobs.set_hooks(cfg.hooks.clone());
     // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
     camera.game.cmd.engine = sim::commands::Commands::new(datapacks, &cfg.hooks);
+    let mut mob_ids = Vec::new();
     if let Some(w) = &saved {
-        let ids = w.restore_mobs(&mut camera.game.mobs);
-        if let Some(v) = &w.commands {
-            camera.game.cmd.engine.restore(v, &ids, camera.game.lv.time);
-        }
+        // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
+        mob_ids = w.restore_mobs(&mut camera.game.mobs);
         camera.game.told = w.told();
         camera.game.ess = w.ess.clone();
     }
@@ -170,7 +169,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         for s in w.player.restore(&mut camera.game.inv, &cfg.hooks) {
             camera.game.drops.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
         }
-        w.restore_drops(&mut camera.game.drops);
+        let drop_ids = w.restore_drops(&mut camera.game.drops);
+        if let Some(v) = &w.commands {
+            camera.game.cmd.engine.restore(v, &mob_ids, &drop_ids, camera.game.lv.time);
+        }
     }
     let time = cfg.time.or(saved.as_ref().map(|w| w.time)).unwrap_or(if new.is_some() { 0.0 } else { 3000.0 });
     camera.game.time.set(time);

@@ -75,7 +75,7 @@ fn sample(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let v = min + n;
     if a.has("roll") {
         // 全服的消息，不算反馈
-        let who = s.name(c.host);
+        let who = s.name(c.cmds, c.host);
         let text = c.host.translate("commands.random.roll", &[who, v.to_string(), min.to_string(), max.to_string()]);
         c.host.message(text, None);
     } else {

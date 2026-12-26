@@ -1,9 +1,10 @@
 //! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
-//! （design.md D1）。选得到的只有玩家和生物（design.md「Non-Goals」）。
+//! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
 
-use super::args::{Bounds, KindSet, read_id, read_kind};
+use super::args::{Bounds, KindSet, read_id};
 use super::coords::wrap;
-use super::entity::{self, Entity, EntityId};
+use super::entity::{self, EType, Entity, EntityId};
+use super::nbt::{Compound, Tag};
 use super::function::TagBook;
 use super::source::Source;
 use super::tree::Missing;
@@ -45,7 +46,7 @@ pub(crate) struct Selector {
     at: bool,
     alive: bool,
     name: Option<String>,
-    uuid: Option<Option<u32>>,
+    uuid: Option<[i32; 4]>,
     order: Order,
     distance: Option<Bounds<f64>>,
     level: Option<Bounds<i32>>,
@@ -55,6 +56,8 @@ pub(crate) struct Selector {
     rot: [Option<Bounds<f32>>; 2],
     tests: Vec<Test>,
     names: Vec<(String, bool)>,
+    /// `nbt=`：(要有的, 反过来)。
+    nbt: Vec<(Compound, bool)>,
 }
 
 /// `InvertableSetOptionState`
@@ -86,8 +89,6 @@ struct Used {
     advancements: bool,
 }
 
-const PLAYER: &str = "minecraft:player";
-
 /// `EntityArgument.parse`：`single` 只要一个，`players` 只要玩家。
 pub(crate) fn read_target(r: &mut Reader, single: bool, players: bool, tags: &TagBook, missing: &mut Missing) -> Res<Selector> {
     let s = read(r, tags, missing)?;
@@ -118,12 +119,13 @@ pub(crate) fn read(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res
         rot: [None, None],
         tests: Vec::new(),
         names: Vec::new(),
+        nbt: Vec::new(),
     };
     if r.peek() != Some('@') {
         let start = r.cursor;
         let name = r.read_string()?;
-        if snbt::uuid(&name).is_some() {
-            (s.entities, s.uuid) = (true, Some(entity::parse_mob_uuid(&name)));
+        if let Some(u) = super::entities::parse_uuid(&name) {
+            (s.entities, s.uuid) = (true, Some(u));
         } else if name.is_empty() || name.chars().count() > 16 {
             return Err(r.error_at(start, "argument.entity.invalid", &[]));
         } else {
@@ -312,10 +314,8 @@ impl Selector {
                         return Err(twice(r));
                     }
                     u.kind.mark(true);
-                    let set = tags.kinds(&id).unwrap_or_else(|| {
-                        missing.fatal.push(format!("实体标签 #{id}"));
-                        KindSet::default()
-                    });
+                    // 没有这个标签：一个都选不到（`TagKey` 解析时不查）
+                    let set = tags.kinds(&id).unwrap_or_default();
                     u.kind.tags.push(id);
                     self.tests.push(Test::Kind(set, not));
                 } else {
@@ -323,12 +323,12 @@ impl Selector {
                         return Err(twice(r));
                     }
                     let id = read_id(r)?;
-                    let set = match read_kind(&id) {
-                        _ if id == PLAYER => {
+                    let set = match EType::parse(&id) {
+                        Ok(Some(EType::Player)) => {
                             self.entities &= not;
-                            KindSet { player: true, kinds: Vec::new() }
+                            KindSet(vec![EType::Player])
                         }
-                        Ok(Some(k)) => KindSet { player: false, kinds: vec![k] },
+                        Ok(Some(t)) => KindSet(vec![t]),
                         Ok(None) => {
                             missing.ignored.push(format!("实体 {id}"));
                             KindSet::default()
@@ -344,9 +344,8 @@ impl Selector {
                 self.tests.push(Test::Tag(r.read_unquoted(), not));
             }
             "nbt" => {
-                flag(r, '!');
-                snbt::read_compound(r)?;
-                missing.fatal.push("选择器的 nbt=".into());
+                let not = flag(r, '!');
+                self.nbt.push((snbt::read_compound(r)?, not));
             }
             "scores" => {
                 r.expect('{')?;
@@ -390,7 +389,7 @@ impl Selector {
     }
 
     /// `findEntities`；`players` 为真时是 `findPlayers`。
-    pub fn find(&self, c: &Commands, host: &mut dyn Host, s: &Source, players: bool) -> Res<Vec<EntityId>> {
+    pub fn find(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool) -> Res<Vec<EntityId>> {
         if self.at && s.level < PermissionLevel::Gamemasters {
             return Err(err("argument.entity.selector.not_allowed", &[]));
         }
@@ -398,34 +397,31 @@ impl Selector {
             // PlayerList.getPlayerByName 不分大小写
             return Ok(if n.eq_ignore_ascii_case(PLAYER_NAME) { vec![EntityId::Player] } else { Vec::new() });
         }
-        if let Some(id) = self.uuid {
-            return Ok(id.filter(|id| !players && host.mobs().get(*id).is_some()).map(EntityId::Mob).into_iter().collect());
+        if let Some(u) = self.uuid {
+            let id = c.by_uuid(u).filter(|id| (!players || *id == EntityId::Player) && entity::get(c, host, *id).is_some());
+            return Ok(id.into_iter().collect());
         }
         let players = players || !self.entities;
         let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
         let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
-        let fits = |host: &dyn Host, e: &Entity| {
-            self.distance.is_none_or(|b| b.has_square(e.pos.distance_squared(at))) && area.as_ref().is_none_or(|a| a.intersects(&e.bbox)) && self.test(c, host, e)
-        };
         if self.current {
-            let e = s.entity.filter(|e| !players || *e == EntityId::Player).and_then(|e| entity::get(host, e));
-            return Ok(e.filter(|e| fits(host, e)).map(|e| e.id).into_iter().collect());
+            let e = s.entity.filter(|e| !players || *e == EntityId::Player).and_then(|e| entity::get(c, host, e));
+            return Ok(match e {
+                Some(e) if self.fits(c, host, &e, at, &area) => vec![e.id],
+                _ => Vec::new(),
+            });
         }
         let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
         let mut found: Vec<(EntityId, f64)> = Vec::new();
-        let me = entity::player(host.player());
-        if (!self.alive || host.player().alive()) && fits(host, &me) {
-            found.push((me.id, me.pos.distance_squared(at)));
-        }
-        if !players {
-            for m in &host.mobs().list {
-                if found.len() >= stop {
-                    break;
-                }
-                let e = entity::mob(m);
-                if (!self.alive || m.alive()) && fits(host, &e) {
-                    found.push((e.id, e.pos.distance_squared(at)));
-                }
+        let list = if players { vec![entity::player(host.player())] } else { entity::all(c, host) };
+        for e in list {
+            if found.len() >= stop {
+                break;
+            }
+            // 掉落物、命令实体在就是活着
+            let alive = matches!(e.id, EntityId::Item(_) | EntityId::Thing(_)) || !self.alive || entity::alive(c, host, e.id);
+            if alive && self.fits(c, host, &e, at, &area) {
+                found.push((e.id, e.pos.distance_squared(at)));
             }
         }
         match self.order {
@@ -441,6 +437,17 @@ impl Selector {
         }
         found.truncate(self.limit);
         Ok(found.into_iter().map(|e| e.0).collect())
+    }
+
+    fn fits(&self, c: &mut Commands, host: &mut dyn Host, e: &Entity, at: DVec3, area: &Option<Aabb>) -> bool {
+        self.distance.is_none_or(|b| b.has_square(e.pos.distance_squared(at)))
+            && area.as_ref().is_none_or(|a| a.intersects(&e.bbox))
+            && self.test(c, host, e)
+            && self.nbt.iter().all(|(pattern, not)| {
+                // NbtUtils.compareNbt(pattern, 实体的, true)
+                let got = super::entity_nbt::for_test(c, host, e.id);
+                got.is_some_and(|g| Tag::Compound(pattern.clone()).matches(Some(&Tag::Compound(g)))) != *not
+            })
     }
 
     /// `getSelector` 里的 AABB（相对于起点）。
@@ -461,19 +468,19 @@ impl Selector {
             })
         };
         // 引擎没有经验等级，玩家总是 0 级
-        self.level.is_none_or(|b| e.kind.is_none() && b.has(0))
+        self.level.is_none_or(|b| e.ty == EType::Player && b.has(0))
             && turned(&self.rot[0], e.pitch)
             && turned(&self.rot[1], e.yaw)
-            && self.names.iter().all(|(n, not)| (entity::display_name(host, e.id) == *n) != *not)
+            && self.names.iter().all(|(n, not)| (entity::display_name(c, host, e.id) == *n) != *not)
             && self.tests.iter().all(|t| match t {
-                Test::Kind(set, not) => set.has(e.kind) != *not,
+                Test::Kind(set, not) => set.has(e.ty) != *not,
                 Test::Tag(tag, not) => {
                     let own = c.tags(e.id);
                     (if tag.is_empty() { own.is_none_or(|t| t.is_empty()) } else { own.is_some_and(|t| t.contains(tag)) }) != *not
                 }
                 Test::Scores(list) => {
-                    let name = e.id.scoreboard_name();
-                    list.iter().all(|(o, b)| c.scoreboard.get(&name, o).is_some_and(|v| b.has(v)))
+                    // 还没有 UUID 的实体不会有分数
+                    c.known_name(e.id).is_some_and(|name| list.iter().all(|(o, b)| c.scoreboard.get(&name, o).is_some_and(|v| b.has(v))))
                 }
                 Test::Mode(mode, not) => e.mode.is_some_and(|m| (Some(m) == *mode) != *not),
                 Test::Team(name, not) => name.is_empty() != *not,
