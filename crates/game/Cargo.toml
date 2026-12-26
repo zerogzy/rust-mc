@@ -3,7 +3,7 @@ name = "game"
 version.workspace = true
 edition.workspace = true
 
-# 不许有图形、声音、窗口、界面和 client（openspec 变更 game-crate）；tests/no_graphics.rs 守着
+# 不许有图形、声音、窗口、界面和 client（openspec 变更 game-crate）；tests/integration/no_graphics.rs 守着
 [dependencies]
 serde.workspace = true
 glam.workspace = true
@@ -12,5 +12,5 @@ sim.workspace = true
 computer = { path = "../computer" }
 
 [dev-dependencies]
-# 场景测试 scenario_vanilla_spawn 用它的平地替身（earth-mod design.md D10）
+# 场景测试 tests/scenario/vanilla_spawn.rs 用它的平地替身（earth-mod design.md D10）
 real_earth = { path = "../../mods/real_earth" }

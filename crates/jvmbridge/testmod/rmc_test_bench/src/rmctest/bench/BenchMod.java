@@ -27,7 +27,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
-/** 计时用的模组（tests/bench_bridge.rs）：每个回调只加一个数，不写日志，量到的就是进出 JVM 和抄数据的时间。 */
+/** 计时用的模组（tests/integration/bench_bridge.rs）：每个回调只加一个数，不写日志，量到的就是进出 JVM 和抄数据的时间。 */
 @Mod("rmc_test_bench")
 public class BenchMod {
     static final String ID = "rmc_test_bench";

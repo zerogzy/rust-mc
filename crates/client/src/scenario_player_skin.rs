@@ -1,5 +1,5 @@
 //! 能力 player-skin「画出皮肤」的场景测试（openspec 变更 account-client）：从画出来的顶点上量，不开窗口、不用显卡、不要官方 jar。
-//! 「取得皮肤」在 `crates/account/tests/scenario_player_skin.rs`。
+//! 「取得皮肤」在 `crates/account/tests/scenario/player_skin.rs`。
 //!
 //! 期望的数字来自原版 26.3 的 `PlayerModel`、`PlayerCapeModel`、`ClientAvatarState`、`AvatarRenderer.extractCapeState`，
 //! 披风的公式在这里另写了一遍，不调被测的函数。

@@ -2,7 +2,7 @@
 
 ## 场景对照表
 
-需求都是「其余的游戏包」，测试都在 `crates/protocol/tests/scenario_protocol_packets_more.rs`。
+需求都是「其余的游戏包」，测试都在 `crates/protocol/tests/scenario/protocol_packets_more.rs`。
 
 | 场景 | 测试 |
 |---|---|
@@ -26,11 +26,11 @@
 | 原版写明的上限：`custom_click_action`、`update_attributes`、`player_chat`、`chunks_biomes` | `vanilla_limits` |
 | design.md D4：其余的通道 | `other_packets_use_the_designed_channels` |
 
-新包的往返、截短、多出字节、改坏字节，由 `scenario_protocol_packets.rs` 照 `game::samples()` 的例子跑。
+新包的往返、截短、多出字节、改坏字节，由 `protocol_packets.rs` 照 `game::samples()` 的例子跑。
 
 ## 变异检查
 
-2026-12-26 17:09，一次只改一处，跑 `scenario_protocol_packets_more`（14 条），每次都只有守着它的那一条失败：
+2026-12-26 17:09，一次只改一处，跑 `protocol_packets_more`（14 条），每次都只有守着它的那一条失败：
 
 | 改坏的地方 | 失败的测试 |
 |---|---|
