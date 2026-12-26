@@ -183,7 +183,7 @@ impl Site {
     }
 
     /// 核对验证码。图片验证码核对一次就作废，不管对不对。
-    fn check_captcha(&self, session: &str, given: Option<&str>) -> Result<(), Refusal> {
+    pub(super) fn check_captcha(&self, session: &str, given: Option<&str>) -> Result<(), Refusal> {
         let secret_key = self.option("recaptcha_secretkey");
         let answer = self.guests(|g| g.0.get_mut(&hash(session)).and_then(|guest| guest.captcha.take()));
         let given = given.map(str::trim).filter(|g| !g.is_empty()).ok_or_else(|| field("validation.required", "captcha"))?;

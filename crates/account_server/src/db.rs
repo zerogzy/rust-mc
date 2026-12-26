@@ -181,11 +181,13 @@ pub struct Data {
     pub notices: Table<Notice>,
     pub lines: Table<LangLine>,
     pub ygg_log: Table<YggLog>,
+    pub oauth_clients: Table<OauthClient>,
+    pub oauth_tokens: Table<OauthToken>,
 }
 
 impl Data {
     /// 新加的表在旧的数据文件里没有，打开时当空表。
-    fn tables(&mut self) -> [&mut dyn AnyTable; 11] {
+    fn tables(&mut self) -> [&mut dyn AnyTable; 13] {
         [
             &mut self.users,
             &mut self.players,
@@ -198,6 +200,8 @@ impl Data {
             &mut self.notices,
             &mut self.lines,
             &mut self.ygg_log,
+            &mut self.oauth_clients,
+            &mut self.oauth_tokens,
         ]
     }
 }

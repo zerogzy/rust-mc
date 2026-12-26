@@ -360,7 +360,11 @@ mod tests {
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
         let count = |n: &str, role: Role| t.iter().map(|c| c.list.iter().filter(|e| e.has(id(n), role)).count()).sum::<usize>();
         assert!(count("stick", Role::Out) >= 2 && count("oak_planks", Role::In) > 20 && count("glass", Role::Out) == 1);
-        assert!(count("firework_star", Role::Out) >= 7 && count("firework_rocket", Role::Out) >= 4 && count("filled_map", Role::Out) == 2);
+        // 烟火之星：不带料、金粒、苦力怕的头、羽毛、钻石、加淡出颜色；火焰弹、荧石粉游戏里没有，不列
+        assert_eq!(count("firework_star", Role::Out), 6);
+        assert!(count("firework_rocket", Role::Out) >= 4 && count("filled_map", Role::Out) == 2);
+        let stars = |n: &str| t.iter().flat_map(|c| &c.list).filter(|e| e.has(id(n), Role::In) && e.has(id("firework_star"), Role::Out)).count();
+        assert_eq!(["charcoal", "glow_ink_sac"].map(stars), [0, 0], "原版不能拿它们做烟火之星");
         // 书签的名字不能重
         for c in t.iter().filter(|c| c.marks()) {
             let mut seen = std::collections::HashSet::new();

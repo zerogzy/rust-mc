@@ -32,10 +32,18 @@ pub enum UiAct {
     PackSwitch(usize),
     /// 写好的告示牌（ServerboundSignUpdatePacket）。
     Sign { pos: IVec3, back: bool, lines: [String; 4] },
-    /// 界面说了算：把这几格换成这样。只给规则还在 `client` 的老界面用（枪、打印机、投影仪、夜视仪和护甲开关）。
-    Slots(Vec<(Place, Slot)>),
-    /// 打印机吐出来、物品栏放不下的，掉在它上面。
-    Spill(IVec3, Stack),
+    /// 枪的工作台：点了一格配件，`path` = 装在哪件东西上，`at` = 那格现在装着哪一类；手上有就装，没有就拆。
+    GunPart { path: String, at: Option<String>, shift: bool },
+    /// 枪的工作台：Shift 点背包第几格的配件，直接装上。
+    GunPartQuick { from: usize, path: String },
+    /// 打印机做好一样，第几个配方。
+    GunPrint { pos: IVec3, recipe: usize },
+    /// 投影仪的设置（沉浸原油的 MessageProjectorSync）。
+    Projector { off: bool, settings: sim::tech::projector::Settings },
+    /// 夜视仪放下、翻起。
+    NightVision,
+    /// 电子战背包开关。
+    Jammer,
     /// 手上拿着的放回物品栏，放不下的丢出去。
     PutBack,
     /// 创造模式的物品页：手上换成什么。
@@ -52,26 +60,6 @@ pub enum UiAct {
     Fuel { item: BlockId, max: bool },
     /// 按着 Caps Lock 把手上的热食并到这一格上（HotFoodMerge）。
     HotMerge(i16),
-}
-
-/// 物品栏里的一格（[`UiAct::Slots`] 用）。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
-    Item(usize),
-    Armor(usize),
-    Curio(usize),
-    Offhand,
-    Carried,
-}
-
-/// 两份物品栏哪几格不一样，换成了什么。
-fn changes(old: &Inventory, new: &Inventory) -> Vec<(Place, Slot)> {
-    let list = |i: &Inventory| -> Vec<(Place, Slot)> {
-        let all = i.items.iter().enumerate().map(|(k, s)| (Place::Item(k), *s));
-        let all = all.chain(i.armor.iter().enumerate().map(|(k, s)| (Place::Armor(k), *s))).chain(i.curios.slots.iter().enumerate().map(|(k, s)| (Place::Curio(k), *s)));
-        all.chain([(Place::Offhand, i.offhand), (Place::Carried, i.carried)]).collect()
-    };
-    list(new).into_iter().zip(list(old)).filter(|(n, o)| n != o).map(|(n, _)| n).collect()
 }
 
 /// 动作处理完，要界面一侧做的。
@@ -118,17 +106,6 @@ impl<'a> Port<'a> {
 
     pub fn ui(&mut self, a: UiAct) {
         self.send(Action::Ui(a));
-    }
-
-    /// 规则还在 `client` 的老界面用：拿一份物品栏的副本去改，改了的格子当场发过去（[`UiAct::Slots`]）。
-    pub fn slots<R>(&mut self, f: impl FnOnce(&mut Inventory) -> R) -> R {
-        let mut inv = self.game.inv.clone();
-        let r = f(&mut inv);
-        let list = changes(&self.game.inv, &inv);
-        if !list.is_empty() {
-            self.ui(UiAct::Slots(list));
-        }
-        r
     }
 
     /// 见 [`Game::menu_still_valid`]。
@@ -307,6 +284,7 @@ impl Game {
             Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. } => {
                 let k = self.inv.selected;
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
+                self.long_gun();
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}
@@ -350,22 +328,12 @@ impl Game {
                 }
             }
             UiAct::Sign { pos, back, lines } => edit(w, &mut self.lv, |e| e.write_sign(pos, back, lines)),
-            UiAct::Slots(list) => {
-                for (at, s) in list {
-                    let inv = &mut self.inv;
-                    let slot = match at {
-                        Place::Item(k) => inv.items.get_mut(k),
-                        Place::Armor(k) => inv.armor.get_mut(k),
-                        Place::Curio(k) => inv.curios.slots.get_mut(k),
-                        Place::Offhand => Some(&mut inv.offhand),
-                        Place::Carried => Some(&mut inv.carried),
-                    };
-                    if let Some(slot) = slot {
-                        *slot = s;
-                    }
-                }
-            }
-            UiAct::Spill(p, s) => self.drops.spawn_item(p.as_dvec3() + DVec3::new(0.5, 1.25, 0.5), DVec3::ZERO, s, 10),
+            UiAct::GunPart { path, at, shift } => self.gun_part(&path, at.as_deref(), shift),
+            UiAct::GunPartQuick { from, path } => self.gun_part_quick(from, &path),
+            UiAct::GunPrint { pos, recipe } => self.gun_print(pos, recipe, w),
+            UiAct::Projector { off, settings } => self.set_projector(off, settings),
+            UiAct::NightVision => self.toggle_nvg(),
+            UiAct::Jammer => self.toggle_reb(),
             UiAct::PutBack => {
                 if let Some(s) = self.inv.carried.take() {
                     let left = self.inv.add(s, false);

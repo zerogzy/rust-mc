@@ -13,8 +13,6 @@
   [["antler"], "bone_meal", 3, "misc", "bonemeal"],
   [["gunpowder", "paper"], "firework_rocket", 3, "misc", ""],
   [["item_frame", "glow_ink_sac"], "glow_item_frame", 1, "misc", ""],
-  [["charcoal|coal", "bone_meal", "clay_ball"], "gunpowder", 3, "misc", ""],
-  [["#wool"], "string", 2, "misc", ""],
   [["sugar", "water_bottle"], "sugar_syrup", 1, "misc", ""]
  ],
  "smelt": [
@@ -31,7 +29,6 @@
   ["turkey_raw", "turkey_cooked", 600, "food", ""]
  ],
  "shaped": [
-  [3, ["feather", "string", "feather", "feather", "leather", "feather", "feather", "", "feather"], "elytra", 1, "equipment", ""],
   [3, ["", "iron_ingot", "", "iron_ingot", "redstone", "iron_ingot", "", "iron_ingot", ""], "compass", 1, "equipment", ""],
   [3, ["", "gold_ingot", "", "gold_ingot", "redstone", "gold_ingot", "", "gold_ingot", ""], "clock", 1, "equipment", ""],
   [3, ["paper", "paper", "paper", "paper", "compass", "paper", "paper", "paper", "paper"], "map", 1, "misc", ""],

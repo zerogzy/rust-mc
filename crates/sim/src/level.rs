@@ -558,9 +558,14 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
     later: Vec<(i32, crate::hooks::Cmd)>,
+    /// 模组要传送玩家、要开菜单（`Cmd::Teleport`、`Cmd::OpenMenu`）：由拿着整局游戏的一方在执行完命令以后取走
+    /// （ftb-essentials-mod design.md D2）。不存档。
+    pub asks: Vec<crate::hooks::Cmd>,
     /// 游戏规则（`gamerules.rs`，openspec 变更 commands-rules）。
     pub game_rules: crate::gamerules::GameRules,
     pub difficulty: crate::gamerules::Difficulty,
+    /// 难度锁上了：界面上不能再改（`/difficulty` 不看它）。
+    pub difficulty_locked: bool,
     /// 世界的默认游戏模式（`WorldData.getGameType`）：新来的玩家用它。
     pub default_mode: crate::player::GameMode,
     /// 刻速、冻结、冲刺（不存档）。
@@ -683,8 +688,10 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             later: Vec::new(),
+            asks: Vec::new(),
             game_rules: Default::default(),
             difficulty: Default::default(),
+            difficulty_locked: false,
             default_mode: crate::player::GameMode::Survival,
             tick: Default::default(),
             players: None,

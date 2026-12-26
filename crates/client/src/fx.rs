@@ -107,6 +107,8 @@ impl Fx {
                         self.world.puff("blast", center, DVec3::splat(radius as f64 * 0.5), 24);
                     }
                 }
+                // 枪的在 `Guns::show` 里放
+                Show::GunHit { .. } | Show::Burst { .. } | Show::Smoke { .. } | Show::Rumble { .. } | Show::Launch(_) => {}
                 Show::Lid { pos, open } => self.lids.open(pos, open),
                 Show::Ring { pos, dir } => self.lids.ring(pos, dir),
                 Show::Survey { pos } => {
