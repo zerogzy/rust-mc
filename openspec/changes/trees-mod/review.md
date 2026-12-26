@@ -27,3 +27,7 @@
 ## 搬走的断言
 
 `trees_grow_and_topple` 从 `sim/tests/integration/machines.rs` 原样搬进模组，断言没改，只在建世界时装上 `trees`。
+
+## 截图
+
+调试版客户端、原版地形、同一个位置的 `--ui-test trees`，看过，正常：不装模组时树干是整块原木、树叶是方块；`--mods trees` 时有弯曲的枝干、蓬松的树叶和落叶。
