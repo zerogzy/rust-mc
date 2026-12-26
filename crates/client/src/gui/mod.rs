@@ -11,6 +11,7 @@ pub mod hudwalk;
 pub mod icons;
 pub mod jei;
 pub mod menu;
+pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
@@ -80,6 +81,8 @@ pub struct Gui {
     pub meters: vitals::Meters,
     /// 死亡界面。
     pub death: Option<death::Death>,
+    /// 切模式的界面（F3 + F4）。
+    pub modes: Option<modes::Modes>,
     /// 正在写的告示牌。
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
@@ -146,6 +149,7 @@ impl Gui {
             tips: Default::default(),
             meters: Default::default(),
             death: None,
+            modes: None,
             sign: None,
             chat: Default::default(),
             page: None,
