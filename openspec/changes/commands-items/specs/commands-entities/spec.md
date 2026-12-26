@@ -2,7 +2,7 @@
 
 ### Requirement: 方块的 NBT
 
-`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 命令碰到时照表装好东西，这两个键去掉；`data get` 不装。
+`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块；换掉的方块里的东西没有了，只有 `destroy` 才掉出来；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 命令碰到时照表装好东西，这两个键去掉；`data get` 不装。
 
 #### Scenario: 放下带东西的箱子
 
@@ -33,6 +33,11 @@
 
 - **WHEN** 执行 `setblock 2 70 2 chest{LootTable:"t:a",LootTableSeed:5L}`（`t:a` 掉 3 个石头），先 `data get block 2 70 2 LootTable`，再由玩家打开
 - **THEN** 先读到 `"t:a"`，箱子还是空的；打开后里面一共有 3 个石头，`LootTable` 没有了
+
+#### Scenario: 换掉带东西的方块
+
+- **WHEN** 箱子里有 3 个石头，执行 `setblock 2 70 2 dirt`；另一次执行 `setblock 2 70 2 dirt destroy`
+- **THEN** 第一次什么都不掉；第二次掉出 3 个石头
 
 ### Requirement: 实体的 NBT
 
