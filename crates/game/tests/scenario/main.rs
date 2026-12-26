@@ -5,6 +5,10 @@
 mod test_layout;
 
 mod advancement_triggers;
+mod commands_bossbar;
+mod commands_dialog;
+mod commands_posteffect;
+mod commands_waypoint;
 mod commands_world_rules;
 mod game_authority;
 mod game_mods;
@@ -18,6 +22,7 @@ mod multi_player;
 mod open_to_lan;
 mod player_attributes;
 mod player_data;
+mod player_experience;
 mod vanilla_spawn;
 mod world_border;
 mod world_options;

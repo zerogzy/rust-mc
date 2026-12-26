@@ -65,6 +65,15 @@ fn 手里的东西() {
     assert_eq!(held(true).values([None, None]), [(-1, 0), (-1, 0)]);
 }
 
+/// 不是方块的物品（钻石）不发光；以前拿它当方块编号去查，一拿在手里就崩。
+#[test]
+fn 手里东西的亮度() {
+    let r = world::reg();
+    let light = |name: &str| light_of(r.item(name).unwrap_or_else(|| panic!("前提：有物品 {name}")));
+    assert_eq!(["minecraft:diamond", "minecraft:stone", "minecraft:torch"].map(light), [0, 0, 14]);
+    assert!(r.item("minecraft:diamond") >= Some(world::blocks::ITEM_BASE), "前提：钻石不是方块");
+}
+
 /// 场景：方块编号照 block.properties。着色器把 [`NONE`] 读成 -1（`pull.glsl` 写 `in_mc_Entity` 的地方）。
 #[test]
 fn 方块编号照_block_properties() {

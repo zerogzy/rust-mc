@@ -212,6 +212,9 @@ fn shared(ty: &Ty) -> SharedArg {
         Ty::Function => plain("function"),
         Ty::Uuid => plain("uuid"),
         Ty::Profiles => plain("game_profile"),
+        Ty::Named(_) => plain("resource_location").asking(),
+        Ty::HexColor => plain("hex_color"),
+        Ty::Dialog => plain("dialog").asking(),
     }
 }
 
@@ -281,7 +284,7 @@ impl Shape {
             }
             "resource_location" | "resource_key" | "dimension" => Ty::Id,
             "resource_or_tag" | "resource_or_tag_key" | "function" => Ty::IdOrTag,
-            "context_float_provider" | "context_int_provider" | "loot_table" | "loot_predicate" | "loot_modifier" | "slot_source" | "particle" => return Some(Self::Loose),
+            "context_float_provider" | "context_int_provider" | "loot_table" | "loot_predicate" | "loot_modifier" | "slot_source" | "particle" | "dialog" => return Some(Self::Loose),
             "entity" => {
                 let flags = p.byte()?;
                 Ty::Target { single: flags & 1 != 0, players: flags & 2 != 0 }
@@ -319,6 +322,7 @@ impl Shape {
             "nbt_path" => Ty::Path,
             "message" => Ty::Message,
             "uuid" => Ty::Uuid,
+            "hex_color" => Ty::HexColor,
             _ => return None,
         }))
     }
@@ -457,7 +461,7 @@ mod tests {
     /// 引擎自己补全的，和发出去再补全的。
     fn both(client: &ClientTree, level: PermissionLevel, before: &str) -> (Vec<String>, Suggested) {
         let input = if before.is_empty() { String::new() } else { format!("{before} ") };
-        let engine = super::super::tree(false).suggest(&input, level, &TagBook::default(), &Packs::default(), ME);
+        let engine = super::super::tree(false).suggest(&input, level, &TagBook::default(), &Packs::default(), ME, &|_| Vec::new());
         (engine, client.suggest(before, &[ME.to_string()]))
     }
 

@@ -1,5 +1,6 @@
 //! 把配置、名单和连接接在一起。照 `DedicatedServer`、`MinecraftServer`，还没有世界。
 
+mod accounts;
 mod commands;
 
 use std::fmt;
@@ -18,6 +19,7 @@ use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVers
 use protocol::*;
 use world::id::Identifier;
 
+use self::accounts::{Accounts, EMBEDDED, Note};
 use self::commands::Engine;
 use crate::chat::{self, Request};
 use crate::console::Console;
@@ -80,6 +82,8 @@ struct State {
     player_list: PlayerList,
     names: NameCache,
     account_server: Option<Arc<AccountServer>>,
+    /// 自己带着的账号服务器（`rmc-account-server=embedded`）。
+    accounts: Option<Accounts>,
     /// 执行命令时拿出去，执行完放回来。
     engine: Option<Engine>,
     /// 0～4 级各能用哪些命令，发给客户端的包。
@@ -120,6 +124,16 @@ impl DedicatedServer {
         let identity = load_identity(&dir.join(IDENTITY_FILE))?;
         let fingerprint = identity.fingerprint().to_string();
 
+        // 起不来就整个不起：退回离线模式会让人冒名
+        let accounts = if properties.online_mode && properties.rmc_account_server == EMBEDDED {
+            if tuning.log {
+                println!("[{}] [Server thread/INFO]: 正在启动账号服务器，第一次要生成私钥，可能要十几秒", clock());
+            }
+            Some(Accounts::start(dir).map_err(|e| StartError(format!("账号服务器起不来：{e}")))?)
+        } else {
+            None
+        };
+
         let address = |port| resolve(&properties.server_ip, port);
         let mut config = ServerConfig::new(HANDSHAKE_VERSION);
         config.limits.idle_timeout = config.limits.idle_timeout.min(tuning.timeouts.read);
@@ -142,8 +156,8 @@ impl DedicatedServer {
         })?;
 
         let protocols = Protocols::game(Arc::default()).map_err(|e| StartError(e.to_string()))?;
-        let account_server = Some(&properties.rmc_account_server).filter(|a| properties.online_mode && !a.is_empty());
-        let account_server = account_server.map(|a| Arc::new(AccountServer::new(a)));
+        let account_root = accounts.as_ref().map_or_else(|| properties.rmc_account_server.clone(), Accounts::root);
+        let account_server = (properties.online_mode && !account_root.is_empty()).then(|| Arc::new(AccountServer::new(&account_root)));
         let options = ServerOptions {
             verifier: account_server.clone().map(|a| a as Arc<dyn SessionVerifier>),
             prevent_proxy_connections: properties.prevent_proxy_connections,
@@ -159,6 +173,7 @@ impl DedicatedServer {
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
+            accounts,
             command_trees: engine.command_trees(),
             engine: Some(engine),
             auto_save: true,
@@ -183,9 +198,14 @@ impl DedicatedServer {
         if state.properties.white_list && state.player_list.whitelist.is_empty() && state.player_list.ops.is_empty() {
             state.warn("白名单开着但是空的，现在谁都进不来：往 whitelist.json 加人，或者把 white-list 改成 false".into());
         }
-        let account_server = state.properties.rmc_account_server.clone();
-        match (state.properties.online_mode, account_server.is_empty()) {
-            (true, false) => state.info(format!("进来的人要在账号服务器 {account_server} 登录过")),
+        for note in state.accounts.as_ref().map(Accounts::notes).unwrap_or_default() {
+            match note {
+                Note::Info(text) => state.info(text),
+                Note::Warn(text) => state.warn(text),
+            }
+        }
+        match (state.properties.online_mode, account_root.is_empty()) {
+            (true, false) => state.info(format!("进来的人要在账号服务器 {account_root} 登录过")),
             (true, true) => state.warn(
                 "online-mode=true，但是没有写账号服务器（rmc-account-server）：照离线模式跑，谁都能用任何名字进来".into(),
             ),
@@ -273,6 +293,7 @@ impl DedicatedServer {
         while self.listener.listener().connection_count() > 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
+        self.state.accounts = None;
     }
 
     /// 执行控制台的一行，返回要显示的行。
@@ -381,6 +402,9 @@ impl State {
             if let Some(warning) = result {
                 self.warn(warning);
             }
+        }
+        for line in self.accounts.as_ref().map(Accounts::answers).unwrap_or_default() {
+            self.info(line);
         }
         if let Some(limit) = self.idle_timeout {
             for p in self.online.iter().filter(|p| p.last_action.elapsed() > limit) {

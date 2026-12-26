@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use net::Bytes;
+use world::id::Identifier;
 
 use super::testing::{Sample, s2c};
 use super::types::*;
@@ -135,8 +136,7 @@ impl ClientboundGameEvent {
 game_packet! {
     /// 在一个位置放一个声音。
     "minecraft:sound" ClientboundSound {
-        /// `sound_event` 注册表里的编号。
-        sound: u32 = VAR_U32,
+        sound: SoundHolder = SOUND_HOLDER,
         source: SoundSource = SOUND_SOURCE,
         /// 原版是三个乘了 8 的 int，这里不压。
         pos: Vec3 = VEC3,
@@ -168,8 +168,9 @@ impl RandomizationType {
 game_packet! {
     /// 在一个位置放一批粒子。
     "minecraft:level_particles" ClientboundLevelParticles {
-        /// `particle_type` 注册表里的编号。原版的 `ParticleOptions` 拆成这个和 `options`。
-        particle: u32 = VAR_U32,
+        /// 哪种粒子。原版的 `ParticleOptions` 拆成这个和 `options`；原版写 `particle_type` 注册表里的编号，
+        /// 我们两端没有同步过这张表，写名字（openspec 变更 net-effects D3）。
+        particle: Identifier = IDENTIFIER,
         options: Bytes = particle_options(),
         override_limiter: bool = BOOL,
         always_show: bool = BOOL,
@@ -199,8 +200,8 @@ game_packet! {
 /// 照 `ExplosionParticleInfo`：爆炸炸开的方块上冒的一种粒子。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExplosionParticleInfo {
-    /// `particle_type` 注册表里的编号。
-    pub particle: u32,
+    /// 哪种粒子，同 [`ClientboundLevelParticles::particle`]。
+    pub particle: Identifier,
     pub options: Bytes,
     pub scaling: f32,
     pub speed: f32,
@@ -224,7 +225,7 @@ fn weight(w: i32) -> Result<i32, CodecError> {
 fn block_particles() -> impl StreamCodec<Value = Vec<Weighted<ExplosionParticleInfo>>> {
     let entry = of(
         |o, v: &Weighted<ExplosionParticleInfo>| {
-            VAR_U32.encode(o, &v.value.particle)?;
+            o.write_identifier(v.value.particle)?;
             particle_options().encode(o, &v.value.options)?;
             o.write_float(v.value.scaling);
             o.write_float(v.value.speed);
@@ -233,7 +234,7 @@ fn block_particles() -> impl StreamCodec<Value = Vec<Weighted<ExplosionParticleI
         },
         |i| {
             let value = ExplosionParticleInfo {
-                particle: VAR_U32.decode(i)?,
+                particle: i.read_identifier()?,
                 options: particle_options().decode(i)?,
                 scaling: i.read_float()?,
                 speed: i.read_float()?,
@@ -251,11 +252,10 @@ game_packet! {
         radius: f32 = FLOAT,
         block_count: i32 = INT,
         player_knockback: Option<Vec3> = optional(VEC3),
-        /// `particle_type` 注册表里的编号。原版的 `ParticleOptions` 拆成这个和下一个字段。
-        explosion_particle: u32 = VAR_U32,
+        /// 哪种粒子，同 [`ClientboundLevelParticles::particle`]。原版的 `ParticleOptions` 拆成这个和下一个字段。
+        explosion_particle: Identifier = IDENTIFIER,
         explosion_particle_options: Bytes = particle_options(),
-        /// `sound_event` 注册表里的编号。
-        explosion_sound: u32 = VAR_U32,
+        explosion_sound: SoundHolder = SOUND_HOLDER,
         block_particles: Vec<Weighted<ExplosionParticleInfo>> = block_particles(),
         play_sound: bool = BOOL,
     }
@@ -279,6 +279,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
 }
 
 pub(super) fn samples() -> Vec<Sample> {
+    let id = |s: &str| Identifier::parse(s).expect("写死的名字");
     vec![
         s2c(ClientboundSetTime {
             game_time: i64::MAX,
@@ -294,15 +295,23 @@ pub(super) fn samples() -> Vec<Sample> {
             param: ClientboundGameEvent::DEMO_PARAM_HINT_4 as f32,
         }),
         s2c(ClientboundSound {
-            sound: 1234,
+            sound: SoundHolder::Reference(1234),
             source: SoundSource::Ui,
             pos: [-30_000_000.125, -64.0, 29_999_999.875],
             volume: 1.0,
             pitch: 0.5,
             seed: i64::MIN,
         }),
+        s2c(ClientboundSound {
+            sound: SoundHolder::Direct { location: id("minecraft:block.stone.break"), fixed_range: Some(48.0) },
+            source: SoundSource::Master,
+            pos: [0.0; 3],
+            volume: 10_000.0,
+            pitch: 1.0,
+            seed: 0,
+        }),
         s2c(ClientboundLevelParticles {
-            particle: 3,
+            particle: id("minecraft:block"),
             options: Bytes::from_static(b"\x00\xff\x80stone"),
             override_limiter: true,
             always_show: false,
@@ -317,7 +326,7 @@ pub(super) fn samples() -> Vec<Sample> {
             randomization_type: RandomizationType::AlternativeWithSpeed,
         }),
         s2c(ClientboundLevelParticles {
-            particle: u32::MAX,
+            particle: id("rust_mc:happy"),
             options: Bytes::new(),
             override_limiter: false,
             always_show: true,
@@ -338,17 +347,17 @@ pub(super) fn samples() -> Vec<Sample> {
             radius: 4.0,
             block_count: 37,
             player_knockback: Some([0.5, -1.25, 0.0]),
-            explosion_particle: 21,
+            explosion_particle: id("minecraft:explosion_emitter"),
             explosion_particle_options: Bytes::from_static(b"\x01\x02"),
-            explosion_sound: 600,
+            explosion_sound: SoundHolder::Reference(600),
             block_particles: vec![
                 Weighted {
-                    value: ExplosionParticleInfo { particle: 40, options: Bytes::new(), scaling: 0.5, speed: 1.0 },
+                    value: ExplosionParticleInfo { particle: id("minecraft:poof"),options: Bytes::new(), scaling: 0.5, speed: 1.0 },
                     weight: 0,
                 },
                 Weighted {
                     value: ExplosionParticleInfo {
-                        particle: 41,
+                        particle: id("minecraft:smoke"),
                         options: Bytes::from(vec![7; MAX_PARTICLE_OPTIONS]),
                         scaling: 1.0,
                         speed: 0.5,
@@ -363,9 +372,9 @@ pub(super) fn samples() -> Vec<Sample> {
             radius: 0.0,
             block_count: 0,
             player_knockback: None,
-            explosion_particle: 0,
+            explosion_particle: id("minecraft:explosion"),
             explosion_particle_options: Bytes::new(),
-            explosion_sound: 0,
+            explosion_sound: SoundHolder::Reference(0),
             block_particles: vec![],
             play_sound: false,
         }),
@@ -431,11 +440,11 @@ mod tests {
             radius: 1.0,
             block_count: 0,
             player_knockback: None,
-            explosion_particle: 0,
+            explosion_particle: Identifier::parse("minecraft:explosion").unwrap(),
             explosion_particle_options: Bytes::new(),
-            explosion_sound: 0,
+            explosion_sound: SoundHolder::Reference(0),
             block_particles: vec![Weighted {
-                value: ExplosionParticleInfo { particle: 1, options: Bytes::from(vec![0; len]), scaling: 1.0, speed: 1.0 },
+                value: ExplosionParticleInfo { particle: Identifier::parse("minecraft:poof").unwrap(),options: Bytes::from(vec![0; len]), scaling: 1.0, speed: 1.0 },
                 weight,
             }],
             play_sound: true,

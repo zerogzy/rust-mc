@@ -118,8 +118,7 @@ game_packet! {
 game_packet! {
     /// 跟着一个实体走的声音。
     "minecraft:sound_entity" ClientboundSoundEntity {
-        /// `sound_event` 注册表里的编号。
-        sound: u32 = VAR_U32,
+        sound: SoundHolder = SOUND_HOLDER,
         source: SoundSource = SOUND_SOURCE,
         id: i32 = VAR_INT,
         volume: f32 = FLOAT,
@@ -376,7 +375,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundProjectilePower { id: 7, acceleration_power: 0.1 }),
         s2c(ClientboundSetCamera { camera_id: 7 }),
         s2c(ClientboundSoundEntity {
-            sound: 1500,
+            sound: SoundHolder::Reference(1500),
             source: SoundSource::Ui,
             id: 7,
             volume: 1.0,

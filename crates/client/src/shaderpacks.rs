@@ -291,6 +291,11 @@ impl Held {
     }
 }
 
+/// 拿着的这个物品发多亮的光：方块照它默认的状态，不是方块的不发光（IrisItemLightProvider）。
+pub fn light_of(id: BlockId) -> i32 {
+    if id < world::blocks::ITEM_BASE { world::reg().state(id).light as i32 } else { 0 }
+}
+
 /// 读好的包（包本身读不进时没有），和翻译、建管线的结果。
 type Built = (Option<Arc<Pack>>, Result<(PackSource, gfx::pack::Programs, Held), String>);
 
