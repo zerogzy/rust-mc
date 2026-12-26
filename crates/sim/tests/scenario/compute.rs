@@ -4,7 +4,7 @@
 //!
 //! 用 `modtest::commandhost::CommandGame`：文字不翻译，是 `键(参数…)`。期望的数照 26.3 的 `ComputeCommand`、`LootContextSources`、
 //! `world/level/storage/loot/providers/number`、`world/level/storage/loot/predicates`、`Mth` 手算，不照引擎的输出抄。
-//! 场景「原版自带的」要读本机的官方 jar，在 `jar_vanilla_providers.rs`。
+//! 场景「原版自带的」要读本机的官方 jar，在 `integration_mods/jar_vanilla_providers.rs`。
 
 use glam::DVec3;
 use modtest::commandhost::{CommandGame, text};

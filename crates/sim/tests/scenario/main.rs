@@ -6,6 +6,7 @@ mod test_layout;
 
 mod block_behavior;
 mod block_entity;
+mod chat_commands;
 mod commands_core;
 mod commands_data;
 mod commands_entities;
@@ -15,7 +16,10 @@ mod commands_structure;
 mod commands_terrain;
 mod commands_terrain_edit;
 mod commands_world;
+mod compute;
 mod content_registry;
+mod datapacks;
+mod debug_commands;
 mod interaction_events;
 mod item_behavior;
 mod kaleidoscope_drops;

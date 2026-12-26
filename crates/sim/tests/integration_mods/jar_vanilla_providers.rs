@@ -1,5 +1,5 @@
 //! 场景测试：官方 26.3 jar 里自带的数值提供器（openspec 变更 commands-chat，specs/commands-chat/spec.md「数值提供器」）。
-//! 别的场景在 `scenario_compute.rs`；这个文件要读本机的 jar，没有就失败，所以归 `tools/ci/test.ps1` 的本机清单。
+//! 别的场景在 `scenario/compute.rs`；这个文件要读本机的 jar，没有就失败，所以归 `tools/ci/test.ps1` 的本机清单。
 
 use modtest::commandhost::{CommandGame, text};
 use sim::commands::Commands;

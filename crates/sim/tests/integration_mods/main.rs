@@ -7,3 +7,4 @@ mod behavior_dispatch;
 mod fluid_baseline;
 mod item_tags;
 mod jar_factory_mechanics;
+mod jar_vanilla_providers;
