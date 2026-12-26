@@ -177,7 +177,8 @@ impl Mobs {
                 g.ticks += 1;
                 ready |= g.ticks > g.min;
             }
-            if ready && !inside || (self.tick + (p.x ^ p.z) as u64) % 10 == 0 {
+            // x、z 一正一负时异或是负的，转成 u64 很大，加法会溢出
+            if ready && !inside || self.tick.wrapping_add((p.x ^ p.z) as u64) % 10 == 0 {
                 todo.push(p);
             }
         }

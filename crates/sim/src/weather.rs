@@ -52,6 +52,10 @@ impl Weather {
         (self.raining, self.thundering) = (what > 0, what > 1);
         (self.rain_time, self.thunder_time) = (lasts, lasts);
     }
+    /// 地面这一刻湿一点或者干一点。
+    pub fn soak(&mut self) {
+        self.wet = (self.wet + if self.is_raining() { 0.01 * self.rain } else { -0.002 }).clamp(0.0, 1.0);
+    }
     /// 睡着时天气也跟着快进（WeatherSleepEffect）。
     pub fn pass(&mut self, ticks: i32) {
         for t in [&mut self.rain_time, &mut self.thunder_time] {
@@ -110,7 +114,7 @@ impl Level {
         w.thunder = go(w.thunder, w.thundering);
         w.rain = go(w.rain, w.raining);
         w.flash = (w.flash - 1).max(0);
-        w.wet = (w.wet + if w.is_raining() { 0.01 * w.rain } else { -0.002 }).clamp(0.0, 1.0);
+        w.soak();
         self.weather = w;
     }
 
