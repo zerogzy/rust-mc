@@ -26,6 +26,12 @@ pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, Soun
 
 pub use glam::{DVec3, IVec3};
 pub use sim::item::{Slot, Stack};
+/// 物品有没有标签 `tag`（照 `ItemStack.is(TagKey)`）；没写命名空间的当 `minecraft`。
+/// 引擎的物品标签只有配方用到的和模组带的，别的看同名的方块标签；两边都没有的标签算没有。
+pub fn item_tag(s: &Stack, tag: &str) -> bool {
+    let tag = tag.strip_prefix("minecraft:").unwrap_or(tag);
+    sim::rules::rules().tag(tag).contains(&s.id) || s.id < world::blocks::ITEM_BASE && reg().tag(s.id, tag)
+}
 pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;

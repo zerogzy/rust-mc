@@ -6,6 +6,7 @@
 
 mod advancement;
 mod args;
+mod attribute_nbt;
 mod block_nbt;
 mod clock;
 mod cmd;
@@ -158,6 +159,10 @@ pub trait Host {
     /// 一整列的方块（`/locate poi` 要整列扫）；没加载是 None。
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
+    }
+    /// 同 [`Self::column`]，没加载就当场生成一份只读的（`/spreadplayers` 看远处的地面）；生成不了是 None。
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.column(cx, cz)
     }
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------

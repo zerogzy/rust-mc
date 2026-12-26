@@ -44,6 +44,10 @@ pub trait EditWorld: Blocks {
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
     }
+    /// 同 [`Self::column`]，没加载就当场生成一份只读的（要几毫秒，只给命令用）。
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.column(cx, cz)
+    }
 }
 
 /// 这个点在水里还是岩浆里（相机用）。
@@ -149,6 +153,9 @@ impl EditWorld for Any<'_> {
     }
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.0.column(cx, cz)
+    }
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.peek(cx, cz)
     }
 }
 
