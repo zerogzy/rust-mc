@@ -353,6 +353,32 @@ fn 整群换掉() {
     s.same("又摆了姿势");
 }
 
+/// 一刻里比、发、收、还原一共花多久（design.md D7，不超过 0.3 毫秒）。这里只打印，数字用 release 编了看；断言只管量的是那么多。
+#[test]
+fn 同步花多久() {
+    let mut s = Stage::new();
+    for i in 0..200 {
+        let at = DVec3::new((i % 20) as f64 * 3.0 - 30.0, 64.0, (i / 20) as f64 * 3.0 + 6.0);
+        s.spawn(ALL[i % ALL.len()], at);
+        s.drop_item("dirt", 1, at + DVec3::new(1.5, 1.0, 1.5));
+    }
+    let (mut local, mut replica) = (crate::replica::Local::new(protocol::GameProfile::offline("Bench")).expect("应建得起来"), crate::replica::Replica::default());
+    let mut spent = Vec::new();
+    for t in 0..200 {
+        s.tick();
+        let start = std::time::Instant::now();
+        local.ticked(&s.c.game, &mut replica);
+        // 第一刻是全部出现，不算
+        if t > 0 {
+            spent.push(start.elapsed().as_secs_f64() * 1e6);
+        }
+    }
+    let (mobs, drops) = (replica.entities.mobs().len(), replica.entities.drops().len());
+    assert!(mobs > 150 && drops > 150, "前提：没少太多，还有 {mobs} 只、{drops} 个");
+    spent.sort_by(f64::total_cmp);
+    println!("同步 {mobs} 只生物、{drops} 个掉落物：中位 {:.0} 微秒，99% {:.0} 微秒", spent[spent.len() / 2], spent[spent.len() * 99 / 100]);
+}
+
 /// 整个文件可以直接读生物、掉落物的：存档、进出世界、命令、测试视图。
 const ALLOWED: &[&str] = &["save.rs", "session.rs", "vanilla_commands.rs", "play_ai.rs", "play_effects.rs"];
 
