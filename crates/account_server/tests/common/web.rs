@@ -1,13 +1,7 @@
 //! 网页场景测试的辅助：带 cookie 的网页客户端、能改配置的服务器、建用户并登录、假的 reCAPTCHA 服务器。
-//! 在测试文件里这样引入（`common` 也要引入，这里用它的临时目录和配置）：
+//! 在 `scenario/main.rs` 里和 `common` 一起声明（这里用它的临时目录和配置），测试模块里 `use crate::{common, web};`。
 //!
-//! ```ignore
-//! mod common;
-//! #[path = "common/web.rs"]
-//! mod web;
-//! ```
-//!
-//! 几个测试程序共用，每个只用到一部分，所以关掉没用到的警告。
+//! 每个测试模块只用到一部分，所以关掉没用到的警告。
 #![allow(dead_code)]
 
 use std::cell::RefCell;
