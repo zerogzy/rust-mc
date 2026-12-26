@@ -261,6 +261,17 @@ fn player_outside_walks_away() {
     assert!(g.player.pos.x > 14.0, "在 {}", g.player.pos);
 }
 
+/// 「挡住移动」的正文：在东边外面往南走，南边那条边也不挡
+#[test]
+fn player_outside_passes_the_other_edge() {
+    let (mut g, mut w) = game_at(DVec3::new(15.0, 64.0, 8.0));
+    run(&mut g, &mut w, "worldborder set 20");
+    g.player.y_rot = 0.0;
+    press(&mut g, &mut w, forward());
+    tick(&mut g, &mut w, 20);
+    assert!(g.player.pos.z > 10.5, "在 {}", g.player.pos);
+}
+
 /// 场景：生物和掉落物
 #[test]
 fn mob_and_item_stay_inside() {
