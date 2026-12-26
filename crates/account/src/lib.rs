@@ -1,0 +1,16 @@
+//! 账号服务器的客户端这一侧，照 authlib-injector 的「Yggdrasil 服务端技术规范」。
+//!
+//! 客户端和专用服务器都只认一个接口根地址，对面是谁写的都行。除了 [`Textures`]，这里的函数都要等网络，
+//! 不能在游戏线程上调。
+
+mod api;
+#[cfg(feature = "fake-server")]
+pub mod fake;
+mod secret;
+mod server;
+mod textures;
+
+pub use api::{Api, Error, Meta, ProfileName, Session};
+pub use secret::Secret;
+pub use server::{AccountServer, Joiner};
+pub use textures::{PublicKey, SignatureState, SkinModel, Texture, Textures, is_allowed_domain};
