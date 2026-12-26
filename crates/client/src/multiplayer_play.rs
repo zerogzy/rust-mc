@@ -1,0 +1,277 @@
+//! 多人界面试玩视图（openspec 变更 multiplayer-screens），`--ui-test multiplayer:<哪一个>`：
+//!
+//! - `add`：列表页点「添加服务器」，填名字和地址，截图。
+//! - `list`：接着加好一个开着的和一个没开的，等查完状态，选中第一个，鼠标指着它的图标，截图。
+//! - `delete`：接着点删除，截确认页。
+//! - `direct`：列表页点「直接连接」，填地址，截图。
+//! - `connecting`：直接连接一个不出声的地址，截连接页。
+//! - `joined`：直接连接开着的服务器，登录完，截图。
+//! - `closed`：接着服务器关掉，截断开页。
+//! - `refused`：直接连接开着白名单的服务器，截断开页。
+//! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
+//!
+//! 服务器是真的专用服务器，在本机自己起，端口由系统分配。文件都在临时目录（`rmc-test-` 开头），做完就删。
+//! 出过错时截完图以退出码 1 退出。
+
+use std::net::UdpSocket;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
+
+use server::dedicated::{DedicatedServer, Tuning};
+use server::lan_ping::{Announcer, Detector, Ping};
+use winit::application::ApplicationHandler;
+use winit::event::{Ime, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::WindowId;
+
+use crate::App;
+use crate::gui::menu::{Do, Field, Page};
+use crate::multiplayer::{Link, ListenLan};
+
+const VIEWS: [&str; 9] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "lan"];
+/// 两步之间等几帧。
+const WAIT: u32 = 15;
+/// 一步最多试多少帧。
+const LIMIT: u32 = 60_000;
+
+pub(crate) struct MultiplayerPlay {
+    what: String,
+    step: u32,
+    wait: u32,
+    tried: u32,
+    host: Option<Host>,
+    pub(crate) errors: u32,
+}
+
+pub(crate) fn is_view(what: Option<&str>) -> bool {
+    what.is_some_and(|m| m.starts_with("multiplayer:"))
+}
+
+/// 在自己的线程上跑的专用服务器，和一个收了不回的端口。
+struct Host {
+    dir: PathBuf,
+    address: String,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    silent: UdpSocket,
+    announcer: Option<Announcer>,
+}
+
+impl Host {
+    /// 照局域网里的世界那样广播自己，返回听它的办法。
+    fn announce(&mut self) -> std::io::Result<ListenLan> {
+        let socket = UdpSocket::bind("127.0.0.1:0")?;
+        let port = self.address.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0);
+        let ping = Ping { motd: "Alice - 新的世界".into(), port, version: protocol::GAME_VERSION.into() };
+        self.announcer = Some(Announcer::start(&ping, socket.local_addr()?)?);
+        Ok(Box::new(move || Detector::listen(socket.try_clone()?)))
+    }
+
+    fn start(whitelist: bool) -> Result<Host, String> {
+        let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
+        let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
+        std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
+        let text = format!(
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
+        );
+        std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
+        std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
+        let mut server = DedicatedServer::start(&dir, Tuning::default()).map_err(|e| error(&e))?;
+        let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
+        let stop = Arc::new(AtomicBool::new(false));
+        let asked = stop.clone();
+        let thread = std::thread::spawn(move || {
+            while !asked.load(Ordering::Relaxed) {
+                server.tick();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            server.halt();
+        });
+        let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
+        Ok(Host { dir, address, stop, thread: Some(thread), silent, announcer: None })
+    }
+
+    fn halt(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+
+    fn silent(&self) -> String {
+        self.silent.local_addr().map_or_else(|_| String::new(), |a| format!("quic://{a}"))
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.halt();
+        if let Err(e) = std::fs::remove_dir_all(&self.dir) {
+            eprintln!("多人试玩：临时目录没删掉：{e}");
+        }
+    }
+}
+
+/// 64×64 的图标：四块颜色。
+fn icon() -> Result<Vec<u8>, String> {
+    let pixels: Vec<u8> = (0..64 * 64u32)
+        .flat_map(|i| match (i % 64 < 32, i / 64 < 32) {
+            (true, true) => [220, 80, 60, 255],
+            (false, true) => [240, 200, 70, 255],
+            (true, false) => [70, 150, 230, 255],
+            (false, false) => [80, 190, 110, 255],
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, 64, 64);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().and_then(|mut w| w.write_image_data(&pixels)).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// 这一步做完以后。
+enum Go {
+    Next,
+    /// 还没等到，下一帧再试。
+    Again,
+    Shot,
+}
+
+impl App {
+    pub(crate) fn multiplayer_play_start(&mut self) {
+        let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("multiplayer:")) else { return };
+        let mut p = MultiplayerPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, host: None, errors: 0 };
+        let host = if VIEWS.contains(&what) { Host::start(what == "refused") } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
+        match host {
+            Ok(h) => p.host = Some(h),
+            Err(e) => {
+                eprintln!("多人试玩：{e}");
+                (p.what, p.errors) = (String::new(), 1);
+            }
+        }
+        self.multiplayer_play = Some(p);
+    }
+
+    /// 每帧调：到时候了走一步。
+    pub(crate) fn multiplayer_play(&mut self, el: &ActiveEventLoop) {
+        let Some(mut p) = self.multiplayer_play.take() else { return };
+        if self.renderer.is_some() && !self.shot_asked {
+            if p.wait > 0 {
+                p.wait -= 1;
+            } else {
+                p.tried += 1;
+                let r = match self.multiplayer_step(el, &mut p) {
+                    Ok(Go::Again) if p.tried > LIMIT => Err("等不到".into()),
+                    r => r,
+                };
+                match r {
+                    Ok(Go::Again) => {}
+                    Ok(Go::Next) => (p.step, p.wait, p.tried) = (p.step + 1, WAIT, 0),
+                    Ok(Go::Shot) => self.multiplayer_shot(&mut p),
+                    Err(e) => {
+                        eprintln!("多人试玩 {} 第 {} 步：{e}", p.what, p.step);
+                        p.errors += 1;
+                        self.multiplayer_shot(&mut p);
+                    }
+                }
+            }
+        }
+        self.multiplayer_play = Some(p);
+    }
+
+    fn multiplayer_shot(&mut self, p: &mut MultiplayerPlay) {
+        println!("多人试玩 {} 做完，出错 {} 处", p.what, p.errors);
+        self.shot_asked = true;
+        let d = crate::test_file("");
+        if d.exists()
+            && let Err(e) = std::fs::remove_dir_all(&d)
+        {
+            eprintln!("多人试玩：临时目录没删掉：{e}");
+        }
+        if let Some(r) = self.renderer.as_mut() {
+            r.want_shot();
+        }
+    }
+
+    fn type_in(&mut self, el: &ActiveEventLoop, field: Field, text: &str) -> Result<(), String> {
+        self.click_do(el, Do::Field(field))?;
+        self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text.into())));
+        Ok(())
+    }
+
+    /// 等连接走到某一步：`want` 说这一步对不对，别的结果是错。
+    fn wait_link(&self, want: impl Fn(&Link) -> bool) -> Result<Go, String> {
+        let Some(mp) = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()) else { return Err("没有多人游戏".into()) };
+        match &mp.link {
+            l if want(l) => Ok(Go::Next),
+            Link::Failed(f) => Err(format!("断开了：{}", f.reason)),
+            Link::None => Err("没有在连".into()),
+            _ => Ok(Go::Again),
+        }
+    }
+
+    fn multiplayer_step(&mut self, el: &ActiveEventLoop, p: &mut MultiplayerPlay) -> Result<Go, String> {
+        let Some(host) = &mut p.host else { return Ok(Go::Shot) };
+        let view = p.what.as_str();
+        if p.step == 0 {
+            if view == "lan" {
+                let listen = host.announce().map_err(|e| format!("广播不了：{e}"))?;
+                self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()).ok_or("没有多人游戏")?.listen_lan = Some(listen);
+            }
+            self.click_do(el, Do::Open(Page::Servers))?;
+            return Ok(Go::Next);
+        }
+        if view == "lan" {
+            let found = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).map_or(0, |mp| mp.lan.len());
+            match p.step {
+                1 if found == 0 => return Ok(Go::Again),
+                1 => {}
+                2 => self.click_do(el, Do::Lan(0))?,
+                _ => return Ok(Go::Shot),
+            }
+            return Ok(Go::Next);
+        }
+        if matches!(view, "add" | "list" | "delete") {
+            let second = if p.step > 4 { 4 } else { 0 };
+            match p.step - second {
+                1 => {
+                    self.expect(Page::Servers.id())?;
+                    self.click_do(el, Do::Open(Page::AddServer))?;
+                }
+                2 => self.type_in(el, Field::ServerName, if second == 0 { "测试服务器" } else { "关着的服务器" })?,
+                3 => self.type_in(el, Field::ServerIp, &if second == 0 { host.address.clone() } else { host.silent() })?,
+                4 if view == "add" => return Ok(Go::Shot),
+                4 => self.click_do(el, Do::SaveServer)?,
+                5 => {
+                    let mp = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).ok_or("没有多人游戏")?;
+                    if mp.status(0).is_none() || mp.status(1).is_none() {
+                        return Ok(Go::Again);
+                    }
+                }
+                6 => self.click_do(el, Do::Server(0))?,
+                7 if view == "list" => return Ok(Go::Shot),
+                7 => self.click_do(el, Do::Open(Page::DeleteServer))?,
+                _ => return Ok(Go::Shot),
+            }
+            return Ok(Go::Next);
+        }
+        match p.step {
+            1 => self.click_do(el, Do::Open(Page::Direct))?,
+            2 => self.type_in(el, Field::ServerIp, &if view == "connecting" { host.silent() } else { host.address.clone() })?,
+            3 if view == "direct" => return Ok(Go::Shot),
+            3 => self.click_do(el, Do::DirectJoin)?,
+            4 if view == "connecting" => {
+                self.expect(Page::Connecting.id())?;
+                return Ok(Go::Shot);
+            }
+            4 if view == "refused" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
+            4 => return self.wait_link(|l| matches!(l, Link::Joined(_))),
+            5 if view == "closed" => host.halt(),
+            6 if view == "closed" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
+            _ => return Ok(Go::Shot),
+        }
+        Ok(Go::Next)
+    }
+}

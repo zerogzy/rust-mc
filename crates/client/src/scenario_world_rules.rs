@@ -11,7 +11,7 @@
 //!   由 [`Rig`] 丢掉时（断言失败也算）删掉。世界是超平坦；
 //! - 死亡和重生走 `Controller::respawn`、`Game::ready`（游戏每帧等重生点加载好的那个入口）；要看掉落物的走
 //!   `Controller::frame`，不开声卡；
-//! - 死亡界面、聊天栏里的死亡消息、`/spawn` 在 `App` 里（`main.rs` 的 `check_death`、`essentials.rs` 的 `say_line`），
+//! - 死亡界面、聊天栏里的死亡消息在 `App` 里（`main.rs` 的 `check_death`），
 //!   测试里建不出 `App`，这里只测到 `Controller` / `Game` 这一层。
 
 use crate::camera::Controller;
@@ -313,6 +313,43 @@ fn rules_survive_reopen() {
     assert_eq!(g.ok("gamerule random_tick_speed").1, 7, "再打开以后查 random_tick_speed");
 }
 
+// world-border / 随存档 / 存档再打开；commands-world-rules / 强制加载的区块 / 随存档
+#[test]
+fn border_and_forceloads_survive_reopen() {
+    let mut g = Rig::new("border-reopen");
+    g.create();
+    g.close();
+    let v = g.json();
+    assert!(v.get("border").is_none() && v.get("forceloads").is_none(), "是默认的时不写进存档");
+    g.reopen();
+    assert_eq!(g.game().lv.border, sim::border::Border::default(), "没有这一项时是默认的边界");
+
+    g.ok("worldborder center 100 -50");
+    g.ok("worldborder set 200");
+    g.ok("worldborder damage amount 1.5");
+    g.ok("worldborder warning distance 9");
+    g.ok("worldborder set 100 10s");
+    g.ok("forceload add 0 0 20 0");
+    g.ok("forceload add -1000 -1000");
+    let border = &mut g.game().lv.border;
+    (0..50).for_each(|_| border.tick());
+    let want = border.clone();
+    assert!(want.size() < 200.0 && want.size() > 100.0 && want.lerp_time() == 150, "前提：存的时候走到一半");
+    let forced = g.game().lv.forceloads.clone();
+    assert_eq!(forced.len(), 3, "前提：强制加载三个区块");
+    g.close();
+    g.reopen();
+
+    let lv = &mut g.game().lv;
+    assert_eq!(lv.forceloads, forced);
+    assert!(forced.iter().all(|c| lv.forced_columns().contains(c)), "再打开以后照样加载着");
+    let got = &mut lv.border;
+    assert_eq!((got.center(), got.size(), got.lerp_time(), got.lerp_target()), (want.center(), want.size(), 150, 100.0));
+    assert_eq!((got.damage_per_block, got.warning_blocks, got.status()), (1.5, 9, want.status()));
+    (0..150).for_each(|_| got.tick());
+    assert_eq!(got.size(), 100.0, "接着走完剩下的 150 刻");
+}
+
 // commands-world-rules / 游戏规则表 / 旧存档没有规则
 //
 // 连同这次变更加的另外两项（世界出生点的朝向、重生点是不是强制的）一起去掉：旧存档里都没有。
@@ -330,9 +367,13 @@ fn old_save_without_rules_opens() {
     g.close();
     g.edit_json(|v| {
         let v = v.as_object_mut().expect("world.json 应是对象");
-        for key in ["game_rules", "world_spawn_angle", "spawn_forced"] {
+        for key in ["game_rules", "world_spawn_angle"] {
             assert!(v.remove(key).is_some(), "前提：存好的 world.json 里有 {key}");
         }
+    });
+    crate::save::testkit::edit_host(&g.root, WORLD, |v| {
+        let r = v["respawn"].as_object_mut().expect("前提：玩家文件里有重生点");
+        assert!(r.remove("pitch").is_some(), "前提：存好的重生点是强制的");
     });
 
     g.reopen();
@@ -493,11 +534,11 @@ fn respawn_uses_new_world_spawn() {
     }
 }
 
-// commands-world-rules / 世界出生点的命令（需求正文：之后指南针用新的世界出生点；`/spawn` 去的也是它）
+// commands-world-rules / 世界出生点的命令（需求正文：之后指南针用新的世界出生点）
 //
-// `/spawn` 是写死的指令（`game/src/essentials.rs`），去的是 `Game::home()`、高度是 `Game::world_spawn` 的。
+// 模组的 `/spawn` 去的也是它，在 `mods/ftbessentials/tests/`。
 #[test]
-fn compass_and_spawn_follow_world_spawn() {
+fn compass_follows_world_spawn() {
     // 南是 +z：原点在玩家正北
     let at = DVec3::new(0.5, 70.0, 1000.5);
     let (mut c, mut w) = (controller(at), Flat::default());
@@ -508,7 +549,7 @@ fn compass_and_spawn_follow_world_spawn() {
     }
 
     ok(&mut c, &mut w, "setworldspawn 0 64 3000");
-    assert_eq!(c.game.home(), DVec3::new(0.5, 64.0, 3000.5), "指南针、/spawn 要去的地方应是新的世界出生点");
+    assert_eq!(c.game.home(), DVec3::new(0.5, 64.0, 3000.5), "指南针要指的地方应是新的世界出生点");
     for yaw in [0.0, 90.0, 180.0, 270.0] {
         let now = frame(c.game.home(), yaw);
         assert_eq!(now, frame(at + DVec3::Z * 10.0, yaw), "朝向 {yaw}：指针应指向正南的世界出生点");
@@ -518,9 +559,6 @@ fn compass_and_spawn_follow_world_spawn() {
     // 再改一次，跟着变
     ok(&mut c, &mut w, "setworldspawn 8 65 8");
     assert_eq!(c.game.home(), DVec3::new(8.5, 65.0, 8.5), "再改以后跟着变");
-    assert_eq!(say("/spawn", &mut c, &mut w, &tr), Reply::Lines(Vec::new()), "/spawn 是写死的指令，不说话");
-    let p = c.game.player.pos;
-    assert_eq!((p.x, p.z), (8.5, 8.5), "/spawn 应把人送到新的世界出生点，却在 {p}");
 }
 
 // commands-world-rules / 世界出生点的命令 / 位置超出范围
@@ -624,7 +662,7 @@ fn forced_spawnpoint_survives_reopen() {
     assert_eq!(n, 1);
     g.game().place(DVec3::new(3.5, 90.0, 4.5), 0.0, 0.0);
     g.close();
-    assert_eq!(g.json()["spawn_forced"], serde_json::json!(20.0), "world.json 里应记着强制和俯仰");
+    assert_eq!(crate::save::testkit::host_json(&g.root, WORLD)["respawn"]["pitch"], serde_json::json!(20.0), "房主的文件里应记着强制和俯仰");
 
     g.reopen();
     assert_eq!(g.game().spawn, Some((IVec3::new(50, 64, 50), 90.0)), "再打开以后的重生点和偏航");

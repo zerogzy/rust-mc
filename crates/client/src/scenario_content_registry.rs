@@ -83,7 +83,7 @@ fn load(root: &Path, name: &str) -> Read {
     let l: Loaded = save::open(root, name).unwrap_or_else(|e| panic!("读存档 {name} 失败：{e}"));
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut inv = Inventory::default();
-    w.player.restore(&mut inv, &crate::hooks::shared());
+    w.player.as_ref().expect("应有房主").restore(&mut inv, &crate::hooks::shared());
     let mut lv = Level::new(w.seed as u64);
     w.level.restore(&mut lv, &l.edits);
     let seed = w.seed;
@@ -183,7 +183,7 @@ fn 方块名表写全名() {
 
 // content-registry / 存档写全名 / 物品写全名
 /// 玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存后
-/// `world.json` 里玩家物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3；存档版本是 3。
+/// 这个玩家的文件里物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3；存档版本是 3。
 #[test]
 fn 物品写全名() {
     let root = Root::new("cr-items");
@@ -192,9 +192,10 @@ fn 物品写全名() {
     testkit::write(&root.0, "w", &std::collections::HashMap::new(), testkit::world(&inv, LevelData::default())).unwrap();
 
     let j = world_json(&root.0, "w");
-    let first = &j["player"]["items"][0];
-    assert_eq!(first["id"], "kaleidoscope_cookery:tomato", "world.json 玩家物品栏第 0 格：{first}");
-    assert_eq!(first["count"], 3, "world.json 玩家物品栏第 0 格：{first}");
+    let host = testkit::host_json(&root.0, "w");
+    let first = &host["items"][0];
+    assert_eq!(first["id"], "kaleidoscope_cookery:tomato", "玩家文件里物品栏第 0 格：{first}");
+    assert_eq!(first["count"], 3, "玩家文件里物品栏第 0 格：{first}");
     assert_eq!(j["version"], 3, "world.json 的存档版本应该是 3");
 }
 

@@ -64,17 +64,30 @@ enum Done {
     Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
 }
 
+/// 一个加载中心：在哪一列，水平速度（格/秒）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Center {
+    pub col: (i32, i32),
+    pub speed: (f64, f64),
+}
+
+/// 一个中心和围着它补任务的先后。
+struct Focus {
+    col: (i32, i32),
+    /// 同 `ChunkStore::offsets`，飞得快时先铺前方要经过的那一条，身后的先不管。
+    order: Vec<(i32, i32)>,
+    /// 中心的速度（列/秒），order 是按它排的。
+    heading: (f32, f32),
+}
+
 pub struct ChunkStore {
     terrain: Arc<Terrain>,
     height: LevelHeight,
     view: i32,
-    center: (i32, i32),
+    /// 围着谁加载：每个玩家一个（openspec 变更 multi-player D8）。
+    centers: Vec<Focus>,
     /// 以 (0,0) 为中心、半径 view+2 以内按距离排好的偏移。
     offsets: Vec<(i32, i32)>,
-    /// 现在补任务的先后：同 offsets，飞得快时先铺前方要经过的那一条，身后的先不管。
-    order: Vec<(i32, i32)>,
-    /// 中心的速度（列/秒），order 是按它排的。
-    heading: (f32, f32),
     cols: crate::fast::Map<(i32, i32), Col>,
     /// 区块加载器强制加载的列：只要数据（方块实体照常走刻），不卸。
     forced: HashSet<(i32, i32)>,
@@ -204,10 +217,8 @@ impl ChunkStore {
             height: terrain.height(),
             terrain,
             view,
-            center: (i32::MIN, i32::MIN),
+            centers: Vec::new(),
             offsets: offsets(view),
-            order: offsets(view),
-            heading: (0.0, 0.0),
             cols: Default::default(),
             forced: Default::default(),
             gen_inflight: 0,
@@ -240,13 +251,19 @@ impl ChunkStore {
         if view != self.view {
             self.view = view;
             self.offsets = offsets(view);
-            self.order = route(&self.offsets, self.heading, view);
+            for f in &mut self.centers {
+                f.order = route(&self.offsets, f.heading, view);
+            }
             self.unload_far();
         }
     }
 
     pub fn terrain(&self) -> &Arc<Terrain> {
         &self.terrain
+    }
+
+    pub fn pools(&self) -> &Arc<jobs::Pools> {
+        &self.pools
     }
 
     /// 世界从哪一层到哪一层。
@@ -278,9 +295,8 @@ impl ChunkStore {
             return;
         }
         self.tops_at = Some(Instant::now() + RETRY);
-        let (cx, cz) = self.center;
         let r = (reach >> 4) as i64;
-        let near = |c: &(i32, i32)| ((c.0 - cx) as i64).pow(2) + ((c.1 - cz) as i64).pow(2) <= r * r;
+        let near = |c: &(i32, i32)| self.centers.iter().any(|f| ((c.0 - f.col.0) as i64).pow(2) + ((c.1 - f.col.1) as i64).pow(2) <= r * r);
         let mut batch = Vec::new();
         self.tops.retain(|c| {
             let take = batch.len() < 256 && near(c);
@@ -313,20 +329,38 @@ impl ChunkStore {
         }
     }
 
+    /// 在哪个中心的 r 列以内。中心可能相距很远，平方用 i64 算。
     fn in_view(&self, c: (i32, i32), r: i32) -> bool {
-        let (dx, dz) = (c.0 - self.center.0, c.1 - self.center.1);
-        dx * dx + dz * dz <= r * r
+        self.centers.iter().any(|f| {
+            let (dx, dz) = (c.0 as i64 - f.col.0 as i64, c.1 as i64 - f.col.1 as i64);
+            dx * dx + dz * dz <= (r as i64).pow(2)
+        })
     }
 
     /// 每帧调用一次。`center` 是中心所在的列坐标，speed = 水平速度（格/秒）。
     pub fn update(&mut self, center: (i32, i32), speed: (f64, f64)) {
+        self.update_all(&[Center { col: center, speed }]);
+    }
+
+    /// 同 [`Self::update`]，围着几个中心加载；离谁都远了的才卸。同一个人每次排在同一个位置，
+    /// 前面有人走了、后面的往前挪也只是重排一次先后。
+    pub fn update_all(&mut self, centers: &[Center]) {
         profile::zone!("stream_update");
-        if let Some(h) = turn(self.heading, speed) {
-            self.heading = h;
-            self.order = route(&self.offsets, self.heading, self.view);
+        let mut moved = centers.len() != self.centers.len();
+        self.centers.truncate(centers.len());
+        for (i, c) in centers.iter().enumerate() {
+            if i == self.centers.len() {
+                self.centers.push(Focus { col: c.col, order: self.offsets.clone(), heading: (0.0, 0.0) });
+            }
+            let f = &mut self.centers[i];
+            if let Some(h) = turn(f.heading, c.speed) {
+                f.heading = h;
+                f.order = route(&self.offsets, h, self.view);
+            }
+            moved |= f.col != c.col;
+            f.col = c.col;
         }
-        if center != self.center {
-            self.center = center;
+        if moved {
             self.unload_far();
         }
 
@@ -377,15 +411,20 @@ impl ChunkStore {
             }
         }
 
-        // 按距离补生成：范围 view+2（给边缘列当邻居）。
-        let (cx, cz) = self.center;
+        // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
         let now = Instant::now();
-        for i in 0..self.order.len() {
-            if self.gen_inflight >= self.gen_limit {
-                break;
+        let longest = self.centers.iter().map(|f| f.order.len()).max().unwrap_or(0);
+        'fill: for i in 0..longest {
+            for k in 0..self.centers.len() {
+                if self.gen_inflight >= self.gen_limit {
+                    break 'fill;
+                }
+                let f = &self.centers[k];
+                if let Some(&(dx, dz)) = f.order.get(i) {
+                    let key = (f.col.0 + dx, f.col.1 + dz);
+                    self.generate(key, now);
+                }
             }
-            let (dx, dz) = self.order[i];
-            self.generate((cx + dx, cz + dz), now);
         }
         // 强制加载的列
         let forced: Vec<(i32, i32)> = self.forced.iter().copied().collect();
@@ -564,6 +603,28 @@ impl ChunkStore {
     pub fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
+
+    /// 有数据的全部列。
+    pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), &Arc<Column>)> {
+        self.cols.iter().filter_map(|(k, s)| Some((*k, s.data.as_ref()?)))
+    }
+
+    /// 同 [`Self::column`]，没加载就当场生成一份（带第一次生成时的结构和玩家的改动），不记下来，世界不变。
+    pub fn peek(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        let key = (cx, cz);
+        if let Some(c) = self.column(cx, cz) {
+            return Some(c);
+        }
+        let first = self.generated.index_of(key).is_none();
+        let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
+        let mut col = col?;
+        let mut put = |k: u32, id: BlockId| {
+            let (x, y, z) = uncell(k);
+            Arc::make_mut(&mut col).set(x, y, z, id);
+        };
+        baked.into_iter().flat_map(|b| b.blocks).for_each(|(k, id)| put(k, id));
+        self.edits.get(&key).into_iter().flat_map(|e| e.iter()).for_each(|(&k, &id)| put(k, id));
+        Some(col)    }
 
     pub fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())

@@ -608,7 +608,9 @@ impl Mobs {
             return;
         }
         let b = m.bbox();
-        collide::collect(w, &b.expand_towards(m.vel), Ctx::default(), &mut self.boxes);
+        let reach = b.expand_towards(m.vel);
+        collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
+        self.border.walls(m.pos, &reach, &mut self.boxes);
         let mv = collide::collide_with_shapes(m.vel, &b, &self.boxes);
         m.pos += mv;
         m.set(flag::BUMP, (mv - m.vel).abs().max_element() > 1e-5);

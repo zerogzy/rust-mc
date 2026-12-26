@@ -15,8 +15,6 @@ pub trait Host<W>: Vehicles {
     fn input(&mut self, _g: &mut Game, _w: &mut W, _awake: bool) {}
     /// 手上的事开了头（吃、搬）以后：交点击。`busy` = 手上正忙，这一刻的点击不算数。
     fn clicks(&mut self, _g: &mut Game, _w: &mut W, _busy: bool) {}
-    /// 过渡：枪的这一刻还在宿主那边，身体走完以后调（`jumped` = 这一刻起跳了）。搬进来以后去掉。
-    fn guns(&mut self, _g: &mut Game, _w: &mut W, _jumped: bool) {}
 }
 
 /// 客户端报上来的设置。
@@ -50,6 +48,35 @@ impl Vehicles for NoHost {
 
 impl<W> Host<W> for NoHost {}
 
+impl<T: Vehicles + ?Sized> Vehicles for &mut T {
+    fn set_riding(&mut self, entity: Option<i32>) {
+        (**self).set_riding(entity)
+    }
+    fn riding(&self) -> Option<i32> {
+        (**self).riding()
+    }
+}
+
+impl<W, T: Host<W> + ?Sized> Host<W> for &mut T {
+    fn input(&mut self, g: &mut Game, w: &mut W, awake: bool) {
+        (**self).input(g, w, awake)
+    }
+    fn clicks(&mut self, g: &mut Game, w: &mut W, busy: bool) {
+        (**self).clicks(g, w, busy)
+    }
+}
+
+/// 几个玩家一起走完的一刻（[`Game::tick_all`]）。
+#[derive(Default)]
+pub struct Round {
+    /// 世界里发生的事要怎么表现，大家的。
+    pub shows: Vec<Show>,
+    /// 见 [`Ticked::ran`]。
+    pub ran: bool,
+    /// 在场的每个人各自的，0 号位的在前；`shows` 是空的。
+    pub people: Vec<(u32, Ticked)>,
+}
+
 /// 一刻走完，本地一侧要用的。
 #[derive(Default)]
 pub struct Ticked {
@@ -60,30 +87,103 @@ pub struct Ticked {
     /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`looks`、`picked` 都是空的。
     pub ran: bool,
     /// 处理器交出了挥手的命令。
-    pub swing: bool,
+    pub swing: Option<u32>,
     /// 身上的口袋电脑的样子（见 [`Game::world_tick`]）。
     pub looks: Option<Vec<(u32, u8)>>,
     /// 身体那一步之前在哪。
     pub before: DVec3,
     /// 这一刻捡起来的掉落物在哪。
     pub picked: Vec<DVec3>,
+    /// 这一刻起跳了。
+    pub jumped: bool,
+    /// 走完身体那一步在疾跑（枪还没拦下来的时候）。
+    pub sprinting: bool,
+    /// 枪和飞行物的表现；刻速冻结时飞行物照样飞，所以不在 `shows` 里。
+    pub guns: Vec<Show>,
+    /// 飞着的榴弹、火箭、手雷现在的样子。
+    pub missiles: Vec<crate::guns::shoot::Flying>,
 }
 
 impl Game {
-    /// 走一刻。
+    /// 走一刻，只有 0 号位的人有输入。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
+        let id = self.id;
+        let r = self.tick_all(w, &mut [(id, host)]);
+        let mine = r.people.into_iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or_default();
+        Ticked { shows: r.shows, ran: r.ran, ..mine }
+    }
+
+    /// 走一刻。`hosts` = 每个人的输入从哪来，按编号对；没给的人站着不动。
+    /// 次序：每人一段、世界一段地轮着来（openspec 变更 multi-player D3），世界的每刻只走一遍。
+    pub fn tick_all<W: EditWorld, H: Host<W>>(&mut self, w: &mut W, hosts: &mut [(u32, H)]) -> Round {
         // 刻速走一步（commands-rules D5）。冲刺当中这一刻也是冲刺的一刻，要算进去（`MinecraftServer.runServer`：每个服务端刻之前问一次）
         let began = Instant::now();
         let rate = &mut self.lv.tick;
         let counted = rate.is_sprinting() && rate.sprint_this_tick();
         rate.tick();
         let ran = rate.runs();
-        // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物）
-        let alive = self.player.alive();
-        self.player.vitals.asleep = self.sleep.is_some();
         // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
         self.lv.clock = self.time.now().floor() as i64;
         self.mobs.take_census(&mut self.lv);
+        self.name_people();
+        // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物）
+        let mut people: Vec<(u32, bool, Ticked)> = Vec::new();
+        for id in self.ids() {
+            let host = hosts.iter_mut().find(|h| h.0 == id);
+            let t = self.as_player(id, |g| match host {
+                Some((_, h)) => g.hands_part(w, h, ran),
+                None => g.hands_part(w, &mut NoHost::default(), ran),
+            });
+            people.extend(t.map(|(alive, t)| (id, alive, t)));
+        }
+        // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
+        self.command_tick(w);
+        for (id, ..) in &people {
+            self.as_player(*id, |g| g.gear_part(w));
+        }
+        let mut world = Ticked::default();
+        if ran {
+            self.world_part(w, &mut world);
+        }
+        for (id, alive, t) in &mut people {
+            self.as_player(*id, |g| {
+                t.looks = g.looks.take();
+                if ran {
+                    g.rain_on(&*w);
+                }
+                g.body_part(w, *alive, t);
+            });
+        }
+        if let Some((_, _, t)) = people.first_mut().filter(|p| self.present && p.0 == self.id) {
+            t.swing = world.swing;
+        }
+        if ran {
+            self.drops.drift(&*w, &self.lv.border.bounds());
+            for (id, _, t) in &mut people {
+                t.picked = self.as_player(*id, |g| g.pick_part(w)).unwrap_or_default();
+            }
+            self.drops.sweep();
+            self.machine_items(w);
+        }
+        self.ride_tick(w);
+        for (id, ..) in &people {
+            self.as_player(*id, |g| g.last_part(w));
+        }
+        self.ticks += 1;
+        self.announce_sleep();
+        self.pass_time();
+        let spent = began.elapsed().as_nanos() as u64;
+        self.lv.tick.record(spent);
+        if counted {
+            self.lv.tick.end_sprint_tick(spent);
+        }
+        Round { shows: world.shows, ran, people: people.into_iter().map(|(id, _, t)| (id, t)).collect() }
+    }
+
+    /// 一个人的第一段：输入、手上的事、点击，受伤死亡、模组消息、载具、玩家每刻事件。返回这一刻开头活着没有。
+    fn hands_part<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, ran: bool) -> (bool, Ticked) {
+        let alive = self.player.alive();
+        self.player.vitals.asleep = self.sleep.is_some();
         let awake = alive && self.sleep.is_none();
         host.input(self, w, awake);
         if !alive {
@@ -106,44 +206,55 @@ impl Game {
         self.vehicle_before(host);
         crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_after(host);
-        // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
-        self.command_tick(w);
+        // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
+        self.answer(w);
+        self.own_events(w);
+        (alive, Ticked { events, ran, ..Default::default() })
+    }
+
+    /// 一个人的第二段，在世界走之前：背包升级、护甲、抱着的东西、骑、坐。
+    fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
         crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
         self.carry_tick(w);
         // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
-        self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
         self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
-        let (keys, aim) = (self.hands_on.keys, self.hands_on.aim);
         self.steer_tick();
-        self.sit_tick(&*w, keys.shift);
-        let mut t = Ticked { events, ran, ..Default::default() };
-        if ran {
-            self.world_part(w, &mut t);
-        }
-        let opts = self.client.opts;
+        let shift = self.hands_on.keys.shift;
+        self.sit_tick(&*w, shift);
+        self.own_events(w);
+    }
+
+    /// 一个人的第三段，世界走完以后：身体、枪、地图。
+    fn body_part<W: EditWorld>(&mut self, w: &mut W, alive: bool, t: &mut Ticked) {
+        let (keys, aim, opts) = (self.hands_on.keys, self.hands_on.aim, self.client.opts);
         let ground;
         (t.before, ground) = self.body_tick(w, keys, &opts, alive, aim);
-        let jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
-        host.guns(self, w, jumped);
+        t.jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
+        self.gun_tick(w, t);
         self.tick_maps(&*w);
         self.butcher_tick();
-        if ran {
-            t.picked = self.drops_part(w);
+        self.own_events(w);
+    }
+
+    /// 一个人捡掉落物。
+    fn pick_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
+        if self.player.mode == GameMode::Spectator || !self.player.alive() {
+            return Vec::new();
         }
+        let picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        self.own_events(w);
+        picked
+    }
+
+    /// 一个人的最后一段：物品栏、死亡结算、开着的容器。
+    fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.check_menu(w);
-        self.ticks += 1;
-        self.pass_time();
-        let spent = began.elapsed().as_nanos() as u64;
-        self.lv.tick.record(spent);
-        if counted {
-            self.lv.tick.end_sprint_tick(spent);
-        }
-        t
+        self.long_gun();
+        self.own_events(w);
     }
 
     /// 只有世界的一刻（刻速超过 20 或冲刺时多出来的）：函数、生物和方块、掉落物、机器吐的东西、死亡结算、时间。
@@ -153,8 +264,23 @@ impl Game {
         self.command_tick(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.world_part(w, &mut t);
-        t.picked = self.drops_part(w);
-        crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
+        t.looks = self.looks.take();
+        self.drops.drift(&*w, &self.lv.border.bounds());
+        for id in self.ids() {
+            let picked = self.as_player(id, |g| {
+                g.rain_on(&*w);
+                g.pick_part(w)
+            });
+            if id == self.id {
+                t.picked = picked.unwrap_or_default();
+            }
+        }
+        self.drops.sweep();
+        self.machine_items(w);
+        self.ride_tick(w);
+        for id in self.ids() {
+            self.as_player(id, |g| crate::bus::settle_death(&g.player, &mut g.inv, &mut g.lv));
+        }
         self.pass_time();
         t
     }
@@ -162,20 +288,11 @@ impl Game {
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
         let (shift, aim) = (self.hands_on.keys.shift, self.hands_on.aim);
-        t.looks = self.world_tick(w, shift, aim);
+        self.looks = self.world_tick(w, shift, aim);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
-        t.swing = crate::bus::has_swing(&self.lv);
+        t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子
         t.shows = self.settle(&Sight(&*w));
-        self.rain_on(&*w);
-    }
-
-    /// 掉落物走一刻，机器吃吐物品。返回捡起来的在哪。
-    fn drops_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
-        let grab = self.player.mode != GameMode::Spectator && self.player.alive();
-        let picked = self.drops.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
-        self.machine_items(w);
-        picked
     }
 
     /// 骑着：按住空格蓄力、松开起跳。

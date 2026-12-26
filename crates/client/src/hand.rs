@@ -17,6 +17,8 @@ use crate::player_model::{PartPose, emit_cube};
 pub struct Swing {
     pub active: bool,
     pub ticks: u32,
+    /// 这一下挥几刻。
+    pub duration: u32,
     pub animation: f32,
     pub old: f32,
 }
@@ -26,14 +28,21 @@ const SWING_DURATION: u32 = 6;
 impl Swing {
     /// LivingEntity.swing → SwingState.startIfAble。
     pub fn start(&mut self) {
-        if self.active && self.ticks > 0 && self.ticks <= SWING_DURATION / 2 {
+        self.start_for(SWING_DURATION);
+    }
+
+    /// 同上，挥 `ticks` 刻（`swing` 命令能改时长）。
+    pub fn start_for(&mut self, ticks: u32) {
+        if self.active && self.ticks > 0 && self.ticks <= self.duration / 2 {
             return;
         }
-        if !self.active {
+        // 和正在挥的不一样就从头画
+        if !self.active || self.duration != ticks {
             self.animation = 0.0;
             self.old = 0.0;
         }
         self.active = true;
+        self.duration = ticks;
         self.ticks = 0;
     }
 
@@ -41,10 +50,10 @@ impl Swing {
     pub fn tick(&mut self) {
         self.old = self.animation;
         if self.active {
-            self.animation = (self.ticks as f32 / SWING_DURATION as f32).min(1.0);
+            self.animation = (self.ticks as f32 / self.duration.max(1) as f32).min(1.0);
             let t = self.ticks;
             self.ticks += 1;
-            if t > SWING_DURATION {
+            if t > self.duration {
                 self.active = false;
                 self.animation = 0.0;
             }

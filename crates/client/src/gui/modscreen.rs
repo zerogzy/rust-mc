@@ -8,7 +8,7 @@ use super::Gui;
 use super::screen::{Screen, SlotRef};
 use ::game::menu::Port;
 use modapi::Stack;
-use modapi::client::{ClientContent, ContainerScreen, MouseButtonEvent, MouseScrollEvent};
+use modapi::client::{ClientContent, ContainerRender, ContainerScreen, CraftingResults, GuiGraphics, MouseButtonEvent, MouseScrollEvent};
 
 /// 包着这一下要用的界面和发动作的口子。
 pub struct ModScreen<'a, 'b> {
@@ -38,7 +38,7 @@ impl ContainerScreen for ModScreen<'_, '_> {
     }
 
     fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {
-        self.sc.slot_max(slot, stack.id) as i32
+        self.sc.slot_max(slot, stack) as i32
     }
 
     fn may_place(&self, slot: usize, stack: &Stack) -> bool {
@@ -68,6 +68,25 @@ impl ContainerScreen for ModScreen<'_, '_> {
 
     fn disable_rmb_dragging(&mut self) {
         self.sc.disable_rmb_drag();
+    }
+
+    fn crafting_results(&self) -> Option<CraftingResults> {
+        self.sc.crafting_results()
+    }
+
+    fn select_crafting_result(&mut self, i: usize) {
+        self.sc.select_crafting_result(self.port, i);
+    }
+
+    fn play_down_sound(&mut self) {
+        self.sc.play_down_sound();
+    }
+}
+
+/// 容器界面画完以后让模组接着画（openspec 变更 polymorph-mod，design.md D2）。
+pub fn render(content: &ClientContent, sc: &Screen, g: &mut dyn GuiGraphics, (mx, my): (f32, f32)) {
+    if content.has_container_render() {
+        content.fire_container_render(g, &ContainerRender { mouse_x: mx as i32, mouse_y: my as i32, crafting: sc.crafting_results() });
     }
 }
 

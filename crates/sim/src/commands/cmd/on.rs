@@ -29,13 +29,13 @@ fn clicked(c: &Ctx, thing: u32, key: &str) -> Option<EntityId> {
     c.cmds.by_uuid(<[i32; 4]>::try_from(u.as_slice()).ok()?).filter(|e| *e == EntityId::Player)
 }
 
-fn related(c: &Ctx,me: EntityId, relation: &str) -> Vec<EntityId> {
+pub(in crate::commands) fn related(c: &Ctx, me: EntityId, relation: &str) -> Vec<EntityId> {
     let mobs = c.host.mobs();
     let riding = c.host.riding();
     let one = |e: Option<EntityId>| e.into_iter().collect::<Vec<_>>();
     match (relation, me) {
-        // OwnableEntity.getOwner：认了主人的宠物
-        ("owner", EntityId::Mob(n)) => one(mobs.get(n).filter(|m| m.kind.pet() && m.has(flag::TAME)).map(|_| EntityId::Player)),
+        // OwnableEntity.getOwner：认了主人的宠物；主人不是这里认得的人就没有
+        ("owner", EntityId::Mob(n)) => one(mobs.get(n).filter(|m| m.kind.pet() && m.has(flag::TAME) && m.owner.is_none_or(|u| u == c.cmds.me.uuid)).map(|_| EntityId::Player)),
         // Leashable.getLeashHolder：拴在栅栏上的那个结引擎里不是实体
         ("leasher", EntityId::Mob(n)) => one(mobs.get(n).and_then(|m| match m.leash {
             Some(Tie::Player) => Some(EntityId::Player),
@@ -50,19 +50,14 @@ fn related(c: &Ctx,me: EntityId, relation: &str) -> Vec<EntityId> {
         ("attacker", EntityId::Mob(n)) => one(mobs.get(n).and_then(|m| mob_or_player(m.attacker))),
         ("attacker", EntityId::Thing(n)) => one(clicked(c, n, "attack")),
         // Entity.getVehicle
-        ("vehicle", EntityId::Player) => one(riding.map(EntityId::Mob)),
-        ("vehicle", EntityId::Mob(n)) => one(mobs.get(n).and_then(|m| mob_or_player(m.on)).filter(|e| *e != EntityId::Player)),
+        ("vehicle", me) => one(c.cmds.vehicle(c.host, me)),
         // Pig.getControllingPassenger：带着鞍、骑着它的玩家手里拿着胡萝卜钓竿
         ("controller", EntityId::Mob(n)) if riding == Some(n) && mobs.get(n).is_some_and(|m| m.has(flag::SADDLE)) => {
             let held = |i: usize| c.host.slot(i).is_some_and(|s| s.name() == "carrot_on_a_stick");
             one((held(c.host.selected()) || held(crate::commands::OFFHAND_SLOT)).then_some(EntityId::Player))
         }
         // Entity.getPassengers
-        ("passengers", EntityId::Mob(n)) => {
-            let mut v = one((riding == Some(n)).then_some(EntityId::Player));
-            v.extend(mobs.list.iter().filter(|m| m.on == n).map(|m| EntityId::Mob(m.id)));
-            v
-        }
+        ("passengers", me) => c.cmds.passengers(c.host, me),
         // 玩家的 attacker、origin（谁扔的、谁射的）引擎没记
         _ => Vec::new(),
     }

@@ -4,11 +4,12 @@
 
 use crate::curio::Worn;
 use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
+use modapi::client::camera::{CameraBody, CameraView};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::game::{Game, Out};
-use crate::guns::{Press, shoot::Field};
+use crate::guns::{Link, Press};
 use crate::options::Act;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,12 +79,10 @@ pub struct Controller {
     pub close: bool,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],
-    /// 镜头长在头上（Real Camera）。
-    pub real: crate::realcam::State,
+    /// 模组给的第一人称镜头（`camctl`）。
+    pub view: Option<CameraView>,
     /// 手里的枪。
     pub guns: crate::guns::Guns,
-    /// 子弹最远飞多远：加载出来的范围。
-    pub reach: f64,
     /// 轻松建造：状态、设置（从选项抄来）、这一刻排着的点击、左右键按着没有。
     pub eff: crate::effortless::Eff,
     pub eff_cfg: crate::effortless::Config,
@@ -99,9 +98,16 @@ impl Controller {
         Ok(())
     }
 
+    /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
+    pub fn set_lan(&mut self, options: server::LanOptions) {
+        let lan = server::Lan::new(options);
+        self.local.server.lan = Some(lan.clone());
+        self.game.lan.host = Some(Box::new(lan));
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
-            game: Game { guns: crate::curio::gun_fits, codec: (crate::save::pack, crate::save::unpack), ..Game::new(pos, mode) },
+            game: Game { guns: crate::curio::gun_fits, ..Game::new(pos, mode) },
             replica: Default::default(),
             local: crate::replica::Local::new(protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME)).unwrap_or_else(|e| panic!("单人的服务端建不起来：{e}")),
             camera_type: CameraType::FirstPerson,
@@ -136,9 +142,8 @@ impl Controller {
             open_here: None,
             close: false,
             needle: [(0.5, 0.0), (0.0, 0.0)],
-            real: Default::default(),
+            view: None,
             guns: Default::default(),
-            reach: 256.0,
             eff: crate::effortless::Eff::new(),
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
@@ -153,11 +158,9 @@ impl Controller {
         self.bob_view = o.bob_view;
         self.invert = (o.invert_x, o.invert_y);
         self.fov_effect = o.fov_effect;
-        self.real.cfg = o.real_camera.clone();
         if self.eff_cfg != o.effortless {
             self.eff_cfg = o.effortless.clone();
         }
-        self.game.day_speed = o.day_speed;
         self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_crawl, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
@@ -301,7 +304,7 @@ impl Controller {
         let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
         let sens = ss * ss * ss * 8.0;
         let (dx, dy) = std::mem::take(&mut self.mouse);
-        if dx != 0.0 || dy != 0.0 {
+        if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
             self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
         }
@@ -317,13 +320,13 @@ impl Controller {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
-        self.local.sync(&self.game, &mut self.replica);
+        self.news();
         if !ready {
             return;
         }
         self.acc += dt;
         let mut n = 0;
-        self.interact.look = self.real.look(&self.game.player, 1.0);
+        self.interact.look = crate::camctl::look(self.view.as_ref(), &self.game.player, 1.0);
         if self.guns.armed(&self.game.inv) {
             (self.interact.attack_down, self.interact.use_down) = (false, false);
         }
@@ -334,13 +337,14 @@ impl Controller {
             if n < 10 {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
-                self.local.receive(&mut self.game);
-                let ticked = {
-                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, guns, reach, .. } = self;
-                    let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, guns, fx: &mut *fx, reach: *reach, env: None };
+                self.local.receive(&mut self.game, w);
+                let mut ticked = {
+                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, .. } = self;
+                    let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                     game.tick(w, &mut host)
                 };
-                self.local.ticked(&self.game, &mut self.replica);
+                self.local.ticked(&mut self.game, &mut self.replica);
+                self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
             n += 1;
@@ -361,38 +365,45 @@ impl Controller {
             self.camera_type = CameraType::FirstPerson;
         }
         {
-            let p = &mut self.game.player;
+            let p = &self.game.player;
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            let mut f = Field { w: &mut *w, lv: &mut self.game.lv, mobs: &mut self.game.mobs, fx: &mut *fx, ride: self.game.ride, eye, reach: self.reach };
-            self.guns.frame(dt, self.keys, p, &mut self.game.inv, &mut f, self.camera_type == CameraType::FirstPerson);
-            self.guns.pose(p, self.pt);
+            // 画面插值在上一刻和这一刻之间
+            let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
+            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen };
+            self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
+            self.guns.pose(&self.game.player, self.pt);
             let now = self.guns.now;
             for (at, name) in self.guns.printers.frame(now) {
                 let k = 1.0 + (fx.sounds.rand() - 0.5) * 0.4;
                 fx.sounds.play(crate::options::SND_BLOCK, &format!("guns.{name}"), Some(at), 2.0, k * 0.7);
             }
         }
-        let scene = crate::realcam::Scene { player: &self.game.player, pt: self.pt, attack: self.attack(), held: [self.game.inv.selected_stack(), self.game.inv.offhand].map(|s| s.map(|s| s.id)), fov: self.fov };
-        self.real.update(self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands(), &*w, &scene);
+        let held = [self.game.inv.selected_stack(), self.game.inv.offhand];
+        self.view = crate::camctl::update(self.takes_view(), &self.game.lv.hooks, &*w, &self.game.player, self.pt, self.attack(), held, self.fov);
+    }
+
+    /// 镜头能交给模组管：第一人称、没在睡觉、手没被枪占着。
+    fn takes_view(&self) -> bool {
+        self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands()
     }
 
     fn attack(&self) -> f32 {
         if self.hands.swing.active || self.hands.swing.old > 0.0 { self.hands.swing.get(self.pt) } else { 0.0 }
     }
 
-    /// Real Camera 正在管的镜头。
-    fn real_view(&self) -> Option<&crate::realcam::View> {
-        self.real.view.as_ref().filter(|_| self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands())
+    /// 模组正在管的镜头。
+    fn mod_view(&self) -> Option<&CameraView> {
+        self.view.as_ref().filter(|_| self.takes_view())
     }
 
     /// 第一人称里画着自己的身体（就不画手了）。
     pub fn shows_body(&self) -> bool {
-        self.real_view().is_some_and(|v| !matches!(v.body, crate::realcam::Body::Hands))
+        self.mod_view().is_some_and(|v| !matches!(v.body, CameraBody::Hands))
     }
 
     /// 动态准星：视线落点在屏幕上离正中多远（−1..1，y 向上）。
     pub fn crosshair(&self, w: &impl Blocks, cam_pos: DVec3, cam: &gfx::Camera, aspect: f32) -> Option<[f32; 2]> {
-        self.real_view().filter(|_| self.real.cfg.dynamic_crosshair)?;
+        self.mod_view().filter(|v| v.aim_from_eye)?;
         let at = self.interact.look_at(w, &self.game.player, self.pt as f64);
         let v = cam.view.transform_point3((at - cam_pos).as_vec3());
         let t = (cam.fov_y * 0.5).tan();
@@ -481,8 +492,8 @@ impl Controller {
             crate::home::cc::set_looks(looks);
         }
         // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
-        if t.swing {
-            self.hands.swing.start();
+        if let Some(ticks) = t.swing {
+            self.hands.swing.start_for(ticks);
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
@@ -491,6 +502,19 @@ impl Controller {
         fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
         crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
         crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
+    }
+
+    /// 权威一侧走完一刻以后枪的事：表现、准星、锁定、打印机。
+    fn guns_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        let p = &self.game.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        let seen = self.game.ticks as f64;
+        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen });
+        let now = self.guns.now;
+        self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
+        if self.guns.printers.working() {
+            fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
+        }
     }
 
     /// 权威一侧走完一刻以后本地的事：声音、粒子、手的动画、模组的客户端每刻事件。`now` = 刚走的是第几刻。
@@ -548,7 +572,7 @@ impl Controller {
         if self.game.player.mode == GameMode::Spectator {
             return None;
         }
-        crate::interact::pick(w, &self.game.player, self.pt as f64, self.real_view().and_then(|_| self.real.look(&self.game.player, self.pt))).filter(|_| !self.interact.off_block())
+        crate::interact::pick(w, &self.game.player, self.pt as f64, crate::camctl::look(self.mod_view(), &self.game.player, self.pt)).filter(|_| !self.interact.off_block())
     }
 
     pub fn column(&self) -> (i32, i32) {
@@ -561,6 +585,12 @@ impl Controller {
         let pt = self.pt;
         let mut pos = p.pos_at(pt as f64) + DVec3::new(0.0, p.eye_height_at(pt) as f64, 0.0);
         let (mut y_rot, mut x_rot) = (p.y_rot, p.x_rot);
+        // 旁观者附在别的实体上：从它的眼睛看（commands-entity-actions design.md D7）
+        if let Some(v) = self.game.cmd.engine.watching() {
+            pos = p.pos_at(pt as f64) + DVec3::Y * v.eye;
+            let turn = (v.to.0 - v.from.0 + 180.0).rem_euclid(360.0) - 180.0;
+            (y_rot, x_rot) = (v.from.0 + turn * pt, v.from.1 + (v.to.1 - v.from.1) * pt);
+        }
         if let Some((head, _)) = self.game.sleep {
             pos = head.as_dvec3() + DVec3::new(0.5, 1.1875, 0.5);
             let f = sim::place::facing_of(w.block(head.x, head.y, head.z));
@@ -586,13 +616,14 @@ impl Controller {
             let (x_rot, roll) = if self.game.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
             q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
         }
-        if let Some(v) = self.real_view() {
+        if let Some(v) = self.mod_view() {
             pos += v.shift.as_dvec3();
-            q = v.q;
+            q = v.rotation;
         }
         let forward = (q * Vec3::NEG_Z).as_dvec3();
         if self.camera_type != CameraType::FirstPerson {
-            pos -= forward * self.max_zoom(w, pos, forward, 4.0);
+            let far = p.attribute_value(sim::attribute::CAMERA_DISTANCE);
+            pos -= forward * self.max_zoom(w, pos, forward, far);
         }
 
         let view = self.shake(pt) * self.nausea_warp(pt) * Mat4::from_quat(q.conjugate());
@@ -608,6 +639,11 @@ impl Controller {
             },
         };
         (pos, cam)
+    }
+
+    /// 第一人称旁观时附着的那个实体：镜头在它脑袋里，不画（`LevelExtractor` 跳过 `camera.entity()`）。
+    pub fn unseen(&self) -> Option<sim::commands::EntityId> {
+        self.game.cmd.engine.watching().filter(|_| self.camera_type == CameraType::FirstPerson).map(|w| w.target)
     }
 
     /// Camera.getMaxZoom：8 条略微错开的射线，碰到方块就把距离缩短。
@@ -687,20 +723,19 @@ impl Controller {
     /// 返回两只手拿枪的位置（画了整个人的时候）。
     pub fn entity_vertices(&self, cam_pos: DVec3, out: &mut crate::blockitem::Verts, light: [f32; 2], gui: Option<&mut crate::gui::Gui>, maps: &mut crate::things::Maps) -> Option<[Mat4; 2]> {
         use crate::player_model::{Show, build};
-        use crate::realcam::Body;
         let attack = self.attack();
         let held = self.held();
         let (p, pt) = (&self.game.player, self.pt);
-        let body = self.real_view().map_or(Body::Hands, |v| v.body);
+        let body = self.mod_view().map_or(CameraBody::Hands, |v| v.body);
         let me = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
         let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers };
-        if let Body::Bound { place, back, depth } = body {
+        if let CameraBody::Bound { place, back, depth } = body {
             let mut own = crate::blockitem::Verts::default();
             build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, None, self.gear(), light, p.y_rot, false, &mods(false));
-            crate::realcam::attach(own, out, &place, back, depth);
+            crate::camctl::attach(own, out, &place, back, depth);
             return None;
         }
-        if self.camera_type == CameraType::FirstPerson && matches!(body, Body::Hands) {
+        if self.camera_type == CameraType::FirstPerson && matches!(body, CameraBody::Hands) {
             let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
                 let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
@@ -719,11 +754,9 @@ impl Controller {
 
     /// 轻松建造的撤销 / 重做（会写回世界）。
     pub fn eff_history(&mut self, redo: bool, w: &mut impl crate::interact::EditWorld) {
-        let before = self.game.lv.events.len();
-        let shift = self.keys.shift;
-        let (eff, cfg, p, inv) = (&mut self.eff, &self.eff_cfg, &self.game.player, &mut self.game.inv);
-        crate::interact::edit(w, &mut self.game.lv, |e| if redo { eff.redo(cfg, p, inv, shift, e) } else { eff.undo(cfg, p, inv, shift, e) });
-        thin_breaks(&mut self.game.lv.events, before);
+        let (strategy, reserved, shift) = (self.eff.strategy, self.eff_cfg.reserved, self.keys.shift);
+        self.game.act(::game::Action::BuildHistory { redo, strategy, reserved, shift }, w);
+        self.eff.reverted(redo, self.game.built.take(), &self.game.player);
     }
 
     /// 轻松建造的预览（只看不写）。
@@ -745,21 +778,20 @@ impl Controller {
             return None;
         }
         use crate::player_model::{Show, build};
-        use crate::realcam::Body;
         let attack = self.attack();
         // 影子：姿势处理器照样走（影子里的手臂跟着变），层不调
         let me = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
         let mods = crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers: false };
-        match self.real_view().map_or(Body::Hands, |v| v.body) {
-            Body::Whole => return None,
+        match self.mod_view().map_or(CameraBody::Hands, |v| v.body) {
+            CameraBody::Whole => return None,
             // 身体已经画了，只差没画出来的头
-            Body::Bound { place, back, .. } => {
+            CameraBody::Bound { place, back, .. } => {
                 let mut head = crate::blockitem::Verts::default();
                 build(&mut head, &self.game.player, self.pt, self.game.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
-                crate::realcam::attach(head, out, &place, back, f32::NEG_INFINITY);
+                crate::camctl::attach(head,out, &place, back, f32::NEG_INFINITY);
                 return None;
             }
-            Body::Hands => {}
+            CameraBody::Hands => {}
         }
         Some(build(out, &self.game.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
     }
@@ -824,16 +856,15 @@ mod tests {
         c.lie_down(bed, &w);
         assert!(c.game.sleep.is_some());
         let mut n = 0;
-        // 时间飞快地过，外面看到过了 24000 就叫醒
-        let mut t = 15000.0;
+        // 照原版：睡够 100 刻时间直接到早上，下一刻叫醒
+        c.game.time.set(15000.0);
         while c.game.sleep.is_some() && n < 200 {
-            t += c.game.time_rate(t, [100, 50]);
-            c.game.morning = t >= 24000.0;
             c.game.sleep_tick(&mut w);
+            c.game.pass_time();
             n += 1;
         }
-        assert_eq!(n, 82);
-        assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.game.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
+        assert_eq!(n, 101);
+        assert!(!c.game.out.iter().any(|o| matches!(o, ::game::Out::Say(..))), "原版醒来没有提示");
         let p = c.game.player.pos;
         assert!(c.game.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
         // 死了在床边重生；床没了回出生点
@@ -854,35 +885,13 @@ mod tests {
     }
 }
 
-/// 一批里挖掉的格子：碎屑和破坏声最多留 64 个（均匀挑）。
-fn thin_breaks(events: &mut Vec<sim::level::Event>, from: usize) {
-    const KEEP: usize = 64;
-    let n = events[from..].iter().filter(|e| matches!(e, sim::level::Event::Broke { .. })).count();
-    if n <= KEEP {
-        return;
-    }
-    let (mut i, mut k) = (0usize, 0usize);
-    events.retain(|e| {
-        i += 1;
-        if i <= from || !matches!(e, sim::level::Event::Broke { .. }) {
-            return true;
-        }
-        k += 1;
-        (k - 1) * KEEP / n != k * KEEP / n
-    });
-}
-
-
-/// 一刻里本地交给权威一侧的：按键变成的动作，和还没搬走的枪（openspec 变更 game-tick D1）。
+/// 一刻里本地交给权威一侧的：按键变成的动作（openspec 变更 game-tick D1）。
 struct Local<'a> {
     interact: &'a mut crate::interact::Interact,
     keys: Keys,
     eff: &'a mut crate::effortless::Eff,
     eff_cfg: &'a crate::effortless::Config,
     eff_clicks: &'a mut Vec<crate::effortless::Click>,
-    guns: &'a mut crate::guns::Guns,
-    fx: &'a mut crate::fx::Fx,
-    reach: f64,
     /// 这一刻开头看到的玩家（动物的反应照它算）。
     env: Option<sim::mob::Env>,
 }
@@ -908,21 +917,24 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
         let env = g.mob_env();
         self.env = Some(env.clone());
         let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
-        // 轻松建造的点击（会写回世界）；它不要的还给平常的左右键
-        let clicks = std::mem::take(self.eff_clicks);
-        if !clicks.is_empty() {
-            let before = g.lv.events.len();
-            for c in clicks {
-                let (eff, cfg, p, inv) = (&mut *self.eff, self.eff_cfg, &g.player, &mut g.inv);
-                let took = crate::interact::edit(w, &mut g.lv, |e| eff.click(c, cfg, p, inv, shift, e));
-                if !took {
-                    match c {
-                        crate::effortless::Click::Attack => self.interact.press_attack(),
-                        crate::effortless::Click::Use => self.interact.press_use(),
-                    }
+        // 轻松建造的点击：点够了的交给权威一侧做；它不要的还给平常的左右键
+        for c in std::mem::take(self.eff_clicks) {
+            let took = {
+                let v = crate::interact::Sight(&*w);
+                self.eff.click(c, self.eff_cfg, &g.player, &g.inv, shift, &mut sim::place::Edits::new(&v, &mut g.lv))
+            };
+            match took {
+                crate::effortless::Took::Yes => {}
+                crate::effortless::Took::No => match c {
+                    crate::effortless::Click::Attack => self.interact.press_attack(),
+                    crate::effortless::Click::Use => self.interact.press_use(),
+                },
+                crate::effortless::Took::Build(id, b) => {
+                    let hits = b.hits.clone();
+                    g.act(::game::Action::Build(b), w);
+                    self.eff.built(id, &hits, g.built.take(), self.eff_cfg, &g.player);
                 }
             }
-            thin_breaks(&mut g.lv.events, before);
         }
         let mut b = crate::interact::Beasts { mobs: &mut g.mobs, env, ride: g.ride };
         self.interact.input(&mut g.hands_on, &mut g.player, shift, &mut g.inv, w, &mut g.lv, &mut b);
@@ -934,15 +946,4 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
         self.interact.clicks(busy, &mut g.hands_on, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
     }
 
-    fn guns(&mut self, g: &mut Game, w: &mut W, jumped: bool) {
-        let p = &mut g.player;
-        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        let mut f = Field { w: &mut *w, lv: &mut g.lv, mobs: &mut g.mobs, fx: &mut *self.fx, ride: g.ride, eye, reach: self.reach };
-        self.guns.tick(p, &mut g.inv, &mut f, jumped);
-        let now = self.guns.now;
-        self.guns.printers.tick(now, &g.lv, &*w, &g.player);
-        if self.guns.printers.working() {
-            self.fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
-        }
-    }
 }
