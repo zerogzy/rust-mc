@@ -1359,9 +1359,8 @@ impl Player {
                 if self.stuck.is_some() {
                     self.fall_distance = 0.0;
                 }
-                if let Some(id) = collide::leaves_in(w, &self.bbox()) {
-                    self.brush(w, id);
-                }
+                let b = self.bbox();
+                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
         }
         let dx = (self.pos.x - px) as f32;
@@ -1370,22 +1369,9 @@ impl Player {
         self.walk_dist += dx.hypot(dz) * 0.6;
     }
 
-    /// 身子在树叶里（PassableFoliage.onEntityCollidedWithLeaves）：沙沙响、走得慢、掉下来被托一下。
-    fn brush(&mut self, w: &impl Blocks, id: BlockId) {
-        let b = reg().block(id);
-        let hard = self.fall_distance > 3.0;
-        if hard || self.tick_count % 6 == 0 && self.delta.length_squared() > 5.0e-7 {
-            let (k, v, p) = if hard { (0, 0.6, 0.65) } else { (3, 0.5, 0.45) };
-            self.sound(b.sounds[k], b.volume * v, b.pitch * p, 0.0);
-        }
-        if self.delta.y <= 0.0 && !self.jumping {
-            self.delta *= 0.9;
-        }
-        if self.fall_distance > 20.0 && !self.may_fly() {
-            // 摔得太高：先按 20 格的一半算一次
-            self.harm(w, crate::vitals::Cause::Fall, 8.0);
-        }
-        self.fall_distance = self.fall_distance.min(1.0);
+    /// 这一刻按着跳（LivingEntity.jumping）。
+    pub(crate) fn jumping(&self) -> bool {
+        self.jumping
     }
 
     /// 原版 Entity.collide（含 0.6 格自动上台阶）。
@@ -1671,35 +1657,6 @@ mod swim_tests {
         fn column_loaded(&self, _: i32, _: i32) -> bool {
             true
         }
-    }
-
-    /// 树叶：能走进去，慢一点；从高处掉进厚树叶里摔不死。
-    #[test]
-    fn through_leaves() {
-        struct Crown(bool);
-        impl Blocks for Crown {
-            fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
-                if y < 64 { world::STONE } else if y < 70 && self.0 { reg().default_of("oak_leaves").unwrap() } else { world::AIR }
-            }
-            fn column_loaded(&self, _: i32, _: i32) -> bool {
-                true
-            }
-        }
-        let o = Options::default();
-        let walk = |leaves: bool| {
-            let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-            for _ in 0..40 {
-                p.tick(&Crown(leaves), Keys { forward: true, ..Default::default() }, &o);
-            }
-            (p.pos - p.old_pos).length()
-        };
-        assert!(walk(true) > 0.05 && walk(true) < walk(false) * 0.9, "{} {}", walk(true), walk(false));
-        let mut p = Player::new(DVec3::new(0.5, 110.0, 0.5), GameMode::Survival);
-        for _ in 0..300 {
-            p.tick(&Crown(true), Keys::default(), &o);
-            p.live(&Crown(true));
-        }
-        assert!(p.on_ground && (p.pos.y - 64.0).abs() < 0.01 && p.alive() && p.vitals.health >= 11.0, "{} {}", p.pos.y, p.vitals.health);
     }
 
     #[test]

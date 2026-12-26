@@ -1,0 +1,93 @@
+//! 时间和天气的副本。照 `ClientClockManager`、`ClientLevel.setTimeFromServer`、`ClientPacketListener.handleGameEvent`。
+
+use protocol::Received;
+use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, GameEventType};
+use server::sync::level::{OVERWORLD_CLOCK, join};
+use sim::weather::Weather;
+
+/// 世界时钟：知道走多快，自己往前走。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Clock {
+    now: f64,
+    /// 上一刻的时刻（插值用）。
+    old: f64,
+    rate: f64,
+}
+
+impl Clock {
+    pub fn now(&self) -> f64 {
+        self.now
+    }
+
+    /// 画面用的时刻。
+    pub fn view(&self, pt: f32) -> f64 {
+        self.old + (self.now - self.old) * pt as f64
+    }
+
+    fn tick(&mut self) {
+        self.old = self.now;
+        self.now += self.rate;
+    }
+
+    /// 跳到某一刻时画面不从原来的时刻扫过去：插值的起点按走速倒推。
+    fn set(&mut self, now: f64, rate: f64) {
+        *self = Self { now, old: now - rate, rate };
+    }
+}
+
+#[derive(Default)]
+pub struct Level {
+    pub clock: Clock,
+    /// 世界的刻数。
+    pub game_time: i64,
+    /// 只用雨、雷的强度和地面湿了多少；多久换天气是服务端的事，这里不知道。
+    pub weather: Weather,
+}
+
+/// 雨、雷的强度平常一刻只变 0.01；一下变了这么多就是跳过去的（刚进世界、测试视图），画面不从原来的强度过渡。
+const JUMP: f32 = 0.02;
+
+impl Level {
+    pub fn tick(&mut self) {
+        self.clock.tick();
+        self.game_time += 1;
+        let w = &mut self.weather;
+        w.old = [w.rain, w.thunder];
+        w.soak();
+    }
+
+    /// 认不认这个包。
+    pub fn packet(&mut self, p: &Received) -> bool {
+        if let Some(t) = p.get::<ClientboundSetTime>() {
+            self.game_time = t.game_time;
+            if let Some(c) = t.clock_updates.get(&OVERWORLD_CLOCK) {
+                self.clock.set(join(c.total_ticks, c.partial_tick), c.rate as f64);
+            }
+            return true;
+        }
+        let Some(e) = p.get::<ClientboundGameEvent>() else { return false };
+        let w = &mut self.weather;
+        match e.event {
+            GameEventType::StartRaining => w.raining = true,
+            GameEventType::StopRaining => w.raining = false,
+            GameEventType::RainLevelChange => {
+                if (e.param - w.rain).abs() > JUMP {
+                    w.old[0] = e.param;
+                    // 一来就是最大的雨：已经下了一阵，地面是湿透的（和读档时一样）
+                    if e.param >= 1.0 {
+                        w.wet = 1.0;
+                    }
+                }
+                w.rain = e.param;
+            }
+            GameEventType::ThunderLevelChange => {
+                if (e.param - w.thunder).abs() > JUMP {
+                    w.old[1] = e.param;
+                }
+                w.thunder = e.param;
+            }
+            _ => return false,
+        }
+        true
+    }
+}

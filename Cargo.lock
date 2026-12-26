@@ -665,6 +665,7 @@ dependencies = [
  "real_earth",
  "serde",
  "serde_json",
+ "server",
  "shaderpack",
  "sim",
  "windows-sys 0.61.2",
@@ -2279,6 +2280,7 @@ dependencies = [
  "modapi",
  "modtest",
  "mousetweaks",
+ "passablefoliage",
  "real_earth",
  "waddles",
 ]
@@ -2905,6 +2907,18 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "passablefoliage"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -3695,11 +3709,14 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "account",
+ "game",
+ "glam",
  "jobs",
  "net",
  "profile",
  "protocol",
  "serde_json",
+ "sim",
  "world",
 ]
 

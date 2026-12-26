@@ -10,6 +10,7 @@ pub mod block_entity;
 pub mod collide;
 pub mod commands;
 pub mod effect;
+pub mod entity_inside;
 pub mod farm;
 pub mod firework;
 pub mod food;

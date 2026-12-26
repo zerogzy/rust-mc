@@ -1,11 +1,16 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
+mod chat;
+mod compute;
 pub(super) mod data;
+mod datapack;
+pub(super) mod debug;
 mod execute;
 mod function;
 mod on;
 mod output;
 mod player;
+mod profile;
 pub(super) mod random;
 mod rules;
 mod scoreboard;
@@ -38,28 +43,18 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("banlist", Admins),
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
-        ("compute", Gamemasters),
         ("damage", Gamemasters),
-        ("datapack", Gamemasters),
-        ("debug", Admins),
         ("deop", Admins),
         ("dialog", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
-        ("fetchprofile", Gamemasters),
         ("forceload", Gamemasters),
-        ("help", All),
         ("item", Gamemasters),
-        ("jfr", Owners),
         ("kick", Admins),
-        ("list", All),
         ("loot", Gamemasters),
-        ("me", All),
-        ("msg", All),
         ("op", Admins),
         ("pardon", Admins),
         ("pardon-ip", Admins),
-        ("perf", Owners),
         ("posteffect", Gamemasters),
         ("publish", Owners),
         ("recipe", Gamemasters),
@@ -75,11 +70,8 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
-        ("tell", All),
         ("transfer", Admins),
         ("unpublish", Owners),
-        ("version", Gamemasters),
-        ("w", All),
         ("waypoint", Gamemasters),
         ("whitelist", Admins),
         ("worldborder", Gamemasters),
@@ -88,7 +80,7 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
 };
 
 /// 整棵树第一层的节点。
-pub(super) fn commands() -> Vec<Node> {
+pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     let mut all = vec![
         execute::node(),
         data::node(),
@@ -96,6 +88,9 @@ pub(super) fn commands() -> Vec<Node> {
         tag::node(),
         time::node(),
         random::node(),
+        profile::node(),
+        datapack::node(),
+        compute::node(),
     ];
     all.extend(function::nodes());
     all.extend(world::nodes());
@@ -111,10 +106,24 @@ pub(super) fn commands() -> Vec<Node> {
     }
     // 这几条的权限各不一样，自己写好了
     all.extend(rules::nodes());
+    all.extend(chat::nodes(dedicated));
+    all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
+    all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all
 }
+
+/// 原版注册的次序（`Commands` 的构造函数），`/help` 按它列。只在专用服务器注册的在最后。
+const ORDER: &[&str] = &[
+    "advancement", "attribute", "execute", "bossbar", "clear", "clone", "compute", "damage", "data", "datapack", "debug", "defaultgamemode", "dialog",
+    "difficulty", "effect", "me", "enchant", "experience", "xp", "fill", "fillbiome", "forceload", "function", "gamemode", "gamerule", "give", "help", "item",
+    "kick", "kill", "list", "locate", "loot", "msg", "tell", "w", "swing", "particle", "place", "playsound", "posteffect", "random", "reload", "recipe",
+    "fetchprofile", "return", "ride", "rotate", "say", "schedule", "scoreboard", "seed", "version", "setblock", "spawnpoint", "setworldspawn", "spectate",
+    "spreadplayers", "stopsound", "stopwatch", "summon", "tag", "team", "teammsg", "tm", "teleport", "tp", "tellraw", "tick", "time", "title", "trigger",
+    "waypoint", "weather", "worldborder", "jfr", "ban-ip", "banlist", "ban", "deop", "op", "pardon", "pardon-ip", "perf", "save-all", "save-off", "save-on",
+    "setidletimeout", "stop", "transfer", "whitelist", "publish", "unpublish",
+];
 
 /// 引擎还没有的部分：能解析，执行到就报错。
 fn undone(n: Node, what: impl Into<String>) -> Node {
