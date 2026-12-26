@@ -13,8 +13,8 @@
 
 ## 3. 树叶改回原版，搬进模组
 
-- [ ] 3.1 `mods/passablefoliage`、`modlist` 加一行；底层去掉按 `LeavesBlock` 加标志、`Player::brush`、生物的树叶减速、出生点的树叶特例。
-- [ ] 3.2 场景测试：`crates/sim/tests/scenario_leaves_vanilla.rs`（没有模组的两个场景）、`crates/game/tests/scenario_vanilla_spawn.rs`（头顶是树叶）、`mods/passablefoliage/tests/scenario_passable_foliage.rs`（模组的全部场景）。验证：点名这三个测试程序，加 `cargo test -p sim -p game`。
+- [x] 3.1 `mods/passablefoliage`、`modlist` 加一行；底层去掉按 `LeavesBlock` 加标志、`Player::brush`、生物的树叶减速、出生点的树叶特例。
+- [x] 3.2 场景测试：`crates/sim/tests/scenario_leaves_vanilla.rs`（没有模组的两个场景）、`crates/game/tests/scenario_vanilla_spawn.rs`（头顶是树叶）、`mods/passablefoliage/tests/scenario_passable_foliage.rs`（模组的全部场景）。验证：点名这三个测试程序，加 `cargo test -p sim -p game`。
 
 ## 4. 收尾
 

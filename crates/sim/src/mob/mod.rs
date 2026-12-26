@@ -1471,11 +1471,6 @@ impl Mobs {
         }
         m.on_ground = land;
         m.vel = DVec3::new(m.vel.x * drag, (m.vel.y - gravity) * if m.wet { 0.8 } else { 0.98 }, m.vel.z * drag);
-        // 在树叶里：慢一点，摔不疼
-        if leafy && m.vel.y <= 0.0 && collide::leaves_in(w, &m.bbox()).is_some() {
-            m.vel *= 0.9;
-            m.fall = m.fall.min(1.0);
-        }
         if leafy {
             let b = m.bbox();
             crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });

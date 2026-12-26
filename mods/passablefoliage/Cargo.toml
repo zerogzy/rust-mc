@@ -1,0 +1,17 @@
+[package]
+name = "passablefoliage"
+version.workspace = true
+edition.workspace = true
+
+# 叶间穿行（Passable Foliage 9.3.2，NeoForge 1.21.1 版）的移植（openspec 变更 passable-foliage-mod）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+world = { workspace = true }
+# 出生点在树下的场景要用找落脚处的代码
+game = { path = "../../crates/game" }
+glam = { workspace = true }
