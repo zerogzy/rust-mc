@@ -20,7 +20,7 @@
 
 ### Requirement: 认资源包
 
-`run\resourcepacks\` 里带 `pack.mcmeta` 的文件夹和 zip SHALL 列为资源包，编号 `file/<文件名>`。`pack.mcmeta` 读不出来的 SHALL 不列、打一条带文件名的警告。声明的格式范围不含 97.1 的 SHALL 照原版 `PackCompatibility` 分成旧、新两种不兼容，仍能选。
+`run\resourcepacks\` 里带 `pack.mcmeta` 的文件夹和 zip SHALL 列为资源包，编号 `file/<文件名>`。`pack.mcmeta` 读不出来的 SHALL 不列、打一条带文件名的警告。声明的格式范围不含 97.1 的 SHALL 照原版 `PackCompatibility` 分成旧、新两种不兼容；格式字段不合原版 `PackFormat` 的校验、说明还读得出来的是「未知」。这三种仍能选。
 
 #### Scenario: 文件夹里的几种东西
 
@@ -29,12 +29,17 @@
 
 #### Scenario: 格式范围
 
-- **WHEN** 四个包分别写 `pack_format` 46、`min_format` 46 加 `max_format` 128、`min_format` 98、`supported_formats` [90, 97]
-- **THEN** 依次是旧、兼容、新、兼容
+- **WHEN** 五个包分别写：`pack_format` 46；`pack_format` 46、`supported_formats` [46, 128]、`min_format` 46、`max_format` 128；`min_format`、`max_format` 都是 97；`min_format`、`max_format` 都是 98；只有 `pack_format` 97
+- **THEN** 依次是旧、兼容、兼容、新、未知
 
 ### Requirement: 叠放的先后
 
-选中的资源包 SHALL 盖住模组和官方的同名文件，列表里靠上的盖住靠下的；一个包没有的文件往下找。`overlays` 里范围包含 97.1 的条目 SHALL 盖住这个包的根目录，写在后面的盖住前面的。
+选中的资源包 SHALL 盖住模组和官方的同名文件，列表里靠上的盖住靠下的；一个包没有的文件往下找。`overlays` 里范围包含 97.1 的条目 SHALL 盖住这个包的根目录，写在后面的盖住前面的。语言文件（官方的和各模组的）SHALL 逐条合并，不是整份替换。包里的 `sounds.json`、`font/`、`atlases/`、`shaders/`、`post_effect/` 这一版不读，照旧用官方的。贴图的 `.mcmeta` SHALL 只认和贴图同一层或更靠上的层里的。
+
+#### Scenario: 换掉有动画的贴图
+
+- **WHEN** 包里有 `block/water_still.png`、没有它的 `.mcmeta`；另一个包只有语言文件，里面只有一条「泥土」的名字
+- **THEN** 水的静止贴图没有动画；泥土用新名字，石头还是原来的名字
 
 #### Scenario: 两个包有同一张贴图
 
