@@ -90,6 +90,7 @@ fn hello(transport_version: u16) -> Vec<u8> {
     v.extend_from_slice(&transport_version.to_le_bytes());
     v.push(0);
     v.extend_from_slice(&(1u32 << 20).to_le_bytes());
+    v.extend_from_slice(&[9; 32]); // X25519 公钥，这里用不到算出来的密钥
     v.extend_from_slice(&(VERSION.len() as u16).to_le_bytes());
     v.extend_from_slice(VERSION.as_bytes());
     v.extend_from_slice(&0u32.to_le_bytes());
