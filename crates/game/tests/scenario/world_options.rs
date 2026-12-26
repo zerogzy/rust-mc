@@ -320,7 +320,7 @@ fn 只锁了难度不算默认() {
 // world-options / 游戏规则页（需求正文：按类别列出；design.md D3：类别和导出的第 6 列一致）
 #[test]
 fn 规则的类别和导出一致() {
-    let export: HashMap<&str, &str> = include_str!("../../sim/data/gamerules.txt")
+    let export: HashMap<&str, &str> = include_str!("../../../sim/data/gamerules.txt")
         .lines()
         .map(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
