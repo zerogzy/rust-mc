@@ -2,6 +2,7 @@
 
 use glam::IVec3;
 use sim::place::Edits;
+use sim::player::GameMode;
 use world::blocks::reg;
 
 use super::build::{self, Who};
@@ -64,7 +65,17 @@ pub fn bounds(hits: &[Hit]) -> (IVec3, IVec3) {
 impl Plan<'_> {
     /// 体积：点过的格子外框（或者剪贴板）× 图案倍数。
     pub fn volume(&self) -> i64 {
-        let base = if self.state == State::Paste {
+        (self.base() as f64 * self.pattern.multiplier() as f64) as i64
+    }
+
+    /// 真要算多少格：没用的转换器不做，也不算倍数。上面那个照原版连它们也乘，次数写 0 的会把体积乘没。
+    fn work(&self) -> i64 {
+        let times: f64 = self.pattern.transformers.iter().filter(|t| self.pattern.enabled && t.valid()).map(|t| t.multiplier() as f64).product();
+        (self.base() as f64 * times) as i64
+    }
+
+    fn base(&self) -> i64 {
+        if self.state == State::Paste {
             self.snapshot.volume()
         } else if self.hits.is_empty() {
             0
@@ -72,8 +83,7 @@ impl Plan<'_> {
             let (lo, hi) = bounds(self.hits);
             let s = hi - lo + 1;
             s.x as i64 * s.y as i64 * s.z as i64
-        };
-        (base as f64 * self.pattern.multiplier() as f64) as i64
+        }
     }
 
     /// 收集要做的格子（collectInteractions + BatchBuildSession.create）。
@@ -120,7 +130,7 @@ impl Game {
         // 后面几下是视线和平面的交点，比第一下远些；先点的那几下，人可以走开了再点下一下
         let near = far(b.hits.last()?) <= MAX_REACH * 2.0 && b.hits.iter().all(|h| far(h) <= MAX_VOLUME as f64 * 2.0);
         let clicks = if b.state == State::Paste { 1 } else { b.mode.clicks() };
-        let sane = b.hits.len() == clicks && near && b.snapshot.ids.len() as i64 <= MAX_VOLUME && b.plan().volume() <= MAX_VOLUME;
+        let sane = b.hits.len() == clicks && near && b.snapshot.ids.len() as i64 <= MAX_VOLUME && b.plan().volume().max(b.plan().work()) <= MAX_VOLUME;
         if !self.player.alive() || who.spectator || !sane {
             return None;
         }
@@ -145,6 +155,9 @@ impl Game {
 
     /// 撤销 / 重做：把成功改过的格子改回 before（照样要工具、要物品）。None = 没有可撤的。
     pub(crate) fn build_back(&mut self, redo: bool, strategy: Strategy, reserved: u16, shift: bool, w: &mut impl EditWorld) -> Option<Built> {
+        if !self.player.alive() || self.player.mode == GameMode::Spectator {
+            return None;
+        }
         let h = &mut self.builds;
         let b = if redo { h.redo.pop() } else { h.undo.pop() }?;
         let ops: Vec<Op> = b.done.iter().rev().filter(|d| d.res == Res::Success && matches!(d.op.what, What::Update(_))).map(|d| Op { what: What::Update(Some(d.before)), ..d.op }).collect();

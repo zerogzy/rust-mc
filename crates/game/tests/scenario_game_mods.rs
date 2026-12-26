@@ -3,7 +3,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 
 use game::access::{EditWorld, Sight};
-use game::effortless::pattern::Pattern;
+use game::effortless::pattern::{Pattern, Transformer};
 use game::effortless::shape::{Hit, Mode};
 use game::effortless::{Build, Plan, Res, Snapshot, State, Strategy, build};
 use game::guns::data::data;
@@ -258,6 +258,11 @@ fn 太大的不做() {
     let mut nan = line(FROM, FROM + IVec3::X * 4);
     nan.hits[0].point.x = f64::NAN;
     put(&mut g, &mut w, nan);
+    // 次数写 0 的阵列不起作用，也不能把别的阵列的倍数乘没
+    let array = |count| Transformer::Array { name: String::new(), offset: [0, 1, 0], count };
+    let mut hidden = line(FROM, FROM + IVec3::X * 4);
+    hidden.pattern = Pattern { enabled: true, transformers: vec![array(30000), array(0)] };
+    put(&mut g, &mut w, hidden);
     assert!(g.built.is_none() && w.0.is_empty(), "{:?}", w.0);
     assert_eq!(count(&g, "stone"), 10);
 }
