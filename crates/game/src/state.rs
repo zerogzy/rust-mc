@@ -74,8 +74,6 @@ pub struct Game {
     /// 分流带给玩家定的方向（persistentData conveyorDir）。
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
-    /// FTB Essentials 的存档部分。
-    pub ess: crate::stored::Ess,
     /// 精妙背包升级的冷却。
     pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
@@ -108,8 +106,6 @@ pub struct Game {
     pub charge: u32,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
-    /// 物品和存档里的写法互换（套件用）；枪的换算还在本地一侧，由它给。
-    pub codec: crate::stored::Codec,
 }
 
 impl Game {
@@ -141,7 +137,6 @@ impl Game {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
             absent_mobs: Default::default(),
@@ -158,7 +153,6 @@ impl Game {
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
-            codec: crate::stored::PLAIN,
         }
     }
 

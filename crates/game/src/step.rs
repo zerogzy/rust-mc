@@ -114,11 +114,6 @@ impl Game {
         self.gear.tick(&mut self.player, &self.inv);
         self.carry_tick(w);
         // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        self.player.wings |= self.ess.fly;
-        self.player.god |= self.ess.god;
-        if self.ess.speed != 0 {
-            self.player.set_speed_modifier(world::Identifier::AIR, Some(self.ess.speed as f32 / 100.0));
-        }
         self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
         let (keys, aim) = (self.hands_on.keys, self.hands_on.aim);
         self.steer_tick();

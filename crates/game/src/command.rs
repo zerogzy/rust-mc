@@ -1,5 +1,5 @@
 //! 命令在权威一侧执行（openspec 变更 game-tick D3）：聊天栏里 `/` 开头的一行归谁、原版命令引擎要的宿主、每刻跑函数文件。
-//! 次序：写死的（`essentials.rs`）、模组的、原版的（引擎在 `sim::commands`）。
+//! 次序：模组的（`mod_host.rs`）、原版的（引擎在 `sim::commands`）。
 
 use crate::Game;
 use crate::access::{EditWorld, Sight};
@@ -19,9 +19,6 @@ use world::climate::Climate;
 /// 聊天栏的颜色（`ChatFormatting`）。
 pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const RED: u32 = 0xFFFF_5555;
-pub const GOLD: u32 = 0xFFFF_AA00;
-pub const AQUA: u32 = 0xFF55_FFFF;
-pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 语言键和参数换成字。
 pub type Tr<'a> = &'a dyn Fn(&str, &[String]) -> String;
@@ -191,12 +188,8 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn item_name(&self, id: BlockId) -> String {
         item_name_in(&self.g.cmd.words, id)
     }
-    /// 写死的 FTB 指令（不看权限，只有名字），再是模组的。
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
-        let ftb = crate::essentials::COMMANDS;
-        let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
-        out.extend(self.g.mod_usage(level).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
-        out
+        self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
@@ -207,7 +200,7 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn local_time(&self) -> [u16; 6] {
         self.g.cmd.local_time.unwrap_or(sim::commands::utc)(std::time::SystemTime::now())
     }
-    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
+    /// 世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
         if self.g.world_spawn.is_some() {
             return self.g.home();
@@ -276,13 +269,10 @@ impl Game {
     }
 
     /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
+    /// 重名时模组的优先；权限看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
     pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
-        if crate::essentials::COMMANDS.contains(&name) {
-            return self.essentials(cmd, w, tr);
-        }
         let level = self.command_level();
         let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
             self.run_mod(cmd, w, tr)

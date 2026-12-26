@@ -10,7 +10,6 @@ pub mod cmd;
 pub mod command;
 pub mod curio;
 pub mod drops;
-pub mod essentials;
 pub mod gear;
 pub mod interact;
 pub mod inventory;

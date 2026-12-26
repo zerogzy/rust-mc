@@ -5335,7 +5335,6 @@ impl App {
             g.sidebar = Default::default();
             self.camera.game.cmd.words = g.words();
         }
-        self.grant_kits();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
         (self.load_done, self.load_from) = (None, None);
@@ -6255,7 +6254,6 @@ impl App {
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
         }
-        self.remember_back(); // FTB：死的地方记进 /back
         self.close_page();
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();

@@ -94,7 +94,7 @@ pub struct Controller {
 impl Controller {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
-            game: Game { guns: crate::curio::gun_fits, codec: (crate::save::pack, crate::save::unpack), ..Game::new(pos, mode) },
+            game: Game { guns: crate::curio::gun_fits, ..Game::new(pos, mode) },
             replica: Default::default(),
             local: crate::replica::Local::new().unwrap_or_else(|e| panic!("单人的服务端建不起来：{e}")),
             camera_type: CameraType::FirstPerson,
