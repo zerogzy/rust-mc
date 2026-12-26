@@ -14,17 +14,21 @@
 
 ## D2 改方块当帧看得见
 
-现在 `set_blocks` 返回时网格已经重建好。改成：`App` 在一帧里推进完玩法以后、收网格以前，调一次 `send_chunks` 加 `deliver`。开发用的试玩代码在帧外改方块，下一帧送到，也在画出来之前。
+现在 `set_blocks` 返回时网格已经重建好。改成 `App::deliver_chunks`：`Server::send_chunks`、收进副本、副本出的变化交给光照和网格。一帧里调两次：
 
-准星和放置判断在同一帧里读到的可能是改之前的副本；判断是否能放由服务端那一份定，画面最多差这一帧里的几毫秒。
+- 玩法推进完马上调：放下告示牌当帧就打开它的界面，界面要读得到这一格。
+- `pump_world` 里数据那一半收完生成好的列以后调。
 
-## D3 `ClientLevel`
+都在画出来之前，所以改方块仍然当帧出网格。开发用的试玩代码在帧中间改方块，也赶得上后一次。
 
-`client/src/client_level.rs`：`chunks`（`replica::chunk::Chunks`）、`mesh`、`lights: Option<Lights>`、`terrain: Option<Arc<Terrain>>`（单人才有）。
+## D3 `Streamer` 不直接转手
 
-- `WorldView` 改成包着它。查询：`block`、`column`、`column_loaded`、`light_at`、`climate`、`height`、`meshed`、`settled`、`hide`、`remesh`。
-- `lights` 是 None 时（单人）用服务端递来的 `Lit`：`Server` 那边的 `Lights::out` 每帧由 `App` 转手，同一个 `Arc`。
+`Streamer` 加一个开关 `wired`：打开以后它不取 `store.out`，等调用方用 `receive` 交回来；`update` 拆成 `update_data`、`update_view` 两半。游戏里打开，直接用 `Streamer` 的测试不打开，行为照旧。
+
+网格那一半（`Mesher`）本来就留着自己的一份列，只靠递给它的变化更新，`WorldView` 改读它。不另做一个"客户端的世界"：联机时把 `Mesher`、`Lights` 和副本直接接起来就行，`Lights` 从 `Mesher` 读列。
+
+光照仍然是 `Streamer` 里那一份，服务端刷怪和客户端画面共用。
 
 ## D4 没有搬的
 
-远景 `top_changes`、小地图 `touched`、实船 `changed`：前两个仍从 `ChunkStore` 取（它们要的是种子地形上的改动表）；实船改成读副本的 `Change::Blocks`。
+仍然直接读服务端那一份的：远景（`top_changes`）、小地图（`touched`、改动表）、实船的地形镜像（`changed`）、下雨和环境声要的挡雨高度和气候。前两样要的是种子地形上的改动表，联机时怎么办在"加速"里做；后两样记进 `debt.md`。

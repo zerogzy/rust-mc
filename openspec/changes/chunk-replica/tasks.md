@@ -1,4 +1,4 @@
-照 `docs/冲刺.md`「续期」「2026-12-25 当天的做法」「临时例外」做；cargo 命令都经排队脚本。叠在 `chunk-sync` 上；接线那步（2.2）等排在前面、改 `client/src/main.rs` 的变更合回以后再动。
+照 `docs/冲刺.md`「续期」「2026-12-25 当天的做法」「临时例外」做；cargo 命令都经排队脚本。叠在 `chunk-sync` 上。
 
 ## 1. 内存连接
 
@@ -7,8 +7,8 @@
 
 ## 2. 画面读副本
 
-- [ ] 2.1 `ClientLevel`（D3），先只用测试验证。验证：`cargo test -p client`。
-- [ ] 2.2 `main.rs`、`ships.rs`、`session.rs` 接上（D2、D4），`Streamer` 去掉网格。验证：`cargo test -p client -p world`。
+- [ ] 2.1 `Streamer` 的 `wired`、`receive`、`update_data`、`update_view`（D3）。验证：`cargo test -p world`。
+- [ ] 2.2 `main.rs` 接上（D2），`WorldView` 读网格手里的那份。验证：`cargo test -p client`。
 
 ## 3. 测试
 
