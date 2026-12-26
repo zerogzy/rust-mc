@@ -268,6 +268,8 @@ pub struct Link<'a, W> {
     pub g: &'a mut Game,
     pub w: &'a mut W,
     pub fx: &'a mut crate::fx::Fx,
+    pub local: &'a mut crate::replica::Local,
+    pub replica: &'a mut crate::replica::Replica,
     /// 画面上现在的眼睛。
     pub eye: DVec3,
     /// 画面上现在显示的是第几刻（插值以后的）。
@@ -428,11 +430,11 @@ impl Guns {
         }
     }
 
-    /// 交一个动作给权威一侧，当场放出它给的表现。
+    /// 交一个动作给权威一侧，当场收它发来的表现，放出来。
     fn act<W: EditWorld>(&mut self, l: &mut Link<W>, a: GunAct) {
         l.g.act(Action::Gun(a), l.w);
-        let shows = std::mem::take(&mut l.g.shows);
-        self.show(shows, &l.g.player, l.fx);
+        l.local.effects(l.g, &*l.w, l.replica);
+        self.show(l.replica.effects.take(), &l.g.player, l.fx);
     }
 
     /// 放枪的表现。
@@ -464,7 +466,7 @@ impl Guns {
                 s => rest.push(s),
             }
         }
-        fx.show(rest, p.pos, p.pos + DVec3::Y * p.eye_height_target() as f64);
+        fx.show(rest, p.pos + DVec3::Y * p.eye_height_target() as f64);
     }
 
     /// 瞄着、忙着没有变，变了告诉权威一侧。
@@ -747,8 +749,10 @@ impl Guns {
     pub fn tick<W: EditWorld>(&mut self, t: &mut Ticked, l: &mut Link<W>) {
         let now = self.now;
         self.fx.tick(now);
-        self.show(std::mem::take(&mut t.guns), &l.g.player, l.fx);
-        self.missiles = std::mem::take(&mut t.missiles);
+        self.show(l.replica.effects.take(), &l.g.player, l.fx);
+        if let Some(m) = l.replica.effects.take_missiles() {
+            self.missiles = m;
+        }
         for h in [&mut self.main, &mut self.off].into_iter().flatten() {
             h.tick();
         }

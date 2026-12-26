@@ -56,6 +56,7 @@ pub mod misc;
 pub mod player;
 pub mod recipes;
 pub mod scoreboard;
+pub mod show;
 pub mod testing;
 pub mod types;
 
@@ -92,6 +93,7 @@ pub fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     let b = inventory::clientbound(b);
     let b = chat::clientbound(b);
     let b = level::clientbound(b);
+    let b = show::clientbound(b);
     let b = hud::clientbound(b);
     let b = scoreboard::clientbound(b);
     let b = commands::clientbound(b);
@@ -127,6 +129,7 @@ pub fn samples() -> Vec<testing::Sample> {
         inventory::samples(),
         chat::samples(),
         level::samples(),
+        show::samples(),
         hud::samples(),
         scoreboard::samples(),
         commands::samples(),
