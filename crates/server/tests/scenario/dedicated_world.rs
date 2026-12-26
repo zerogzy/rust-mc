@@ -1,0 +1,810 @@
+//! 场景测试：专用服务器带着真的世界（openspec 变更 dedicated-world，`specs/dedicated-server/spec.md`，一个场景一个测试）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
+//! 在临时目录起真的服务器，用真的 QUIC 客户端连，只用回环地址，端口由系统分配。世界是超平坦的，不读官方 jar。
+//! 刻由测试自己调 `tick()` 推进，不等真的时间；睡的一毫秒只是让出处理器给后台生成区块的线程。
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
+
+use game::Game;
+use glam::DVec3;
+use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
+use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
+use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
+use protocol::game::chunk::{
+    ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
+    ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
+};
+use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
+use serde_json::{Value, json};
+use server::world::StoreEdit;
+use server::world::save;
+use server::world::session::{self, Config, Create, Info, Owner, Place};
+use server::{DedicatedServer, StartError, Tuning, WorldSetup};
+use sim::Blocks;
+use sim::commands::Me;
+use sim::item::Stack;
+use sim::mob::Kind;
+use sim::player::GameMode;
+use world::chunks::Center;
+use world::wire::{Inbox, Incoming, Names, Update, View, decode};
+use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
+
+/// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
+const LONG: Duration = Duration::from_secs(60);
+/// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100 以下；再往上应当全空。
+const COMPARED: i32 = 128;
+
+type Col = (i32, i32);
+
+/// 客户端用的网络线程，各条测试共用。
+static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwrap());
+
+fn nap() {
+    std::thread::sleep(Duration::from_millis(1));
+}
+
+fn block(name: &str) -> BlockId {
+    reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
+}
+
+fn column(p: DVec3) -> Col {
+    ((p.x.floor() as i32) >> 4, (p.z.floor() as i32) >> 4)
+}
+
+// ---------------------------------------------------------------- 临时目录
+
+/// 服务器的启动目录，丢掉时删掉（断言失败也算）。要比服务器先建，这样服务器先丢。
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(extra: &str) -> TempDir {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("rmc-test-dedicated-world-{}-{n}", std::process::id()));
+        // 以前同一个进程号的测试被强行结束时会留下
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let dir = TempDir(path);
+        dir.configure(extra);
+        dir
+    }
+
+    /// 重写 `server.properties`；`extra` 里写了的键以它为准。
+    /// 创造、和平：和场景无关的人不会摔死、被打死。
+    fn configure(&self, extra: &str) {
+        const BASE: [&str; 9] = [
+            "server-ip=127.0.0.1",
+            "server-port=0",
+            "rmc-websocket-port=0",
+            "online-mode=false",
+            "white-list=false",
+            "level-type=minecraft:flat",
+            "gamemode=creative",
+            "difficulty=peaceful",
+            "view-distance=4",
+        ];
+        let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
+        let mut text = format!("{extra}\n");
+        for line in BASE.into_iter().filter(|line| !extra.lines().any(|l| key(l) == key(line))) {
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(self.0.join("server.properties"), text).unwrap();
+    }
+
+    fn try_start(&self) -> Result<DedicatedServer, StartError> {
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain())
+    }
+
+    fn start(&self) -> DedicatedServer {
+        self.try_start().unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        eprintln!("临时目录删不掉：{}", self.0.display());
+    }
+}
+
+fn read_json(path: &Path) -> Value {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{} 读不了：{e}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{} 不是 JSON：{e}", path.display()))
+}
+
+/// 目录下全部文件的内容。
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{} 读不了：{e}", p.display()));
+                out.insert(p, bytes);
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- 客户端
+
+/// 客户端手里的区块，只由包得出。做法同客户端的 `replica/chunk.rs`，包不对就当场失败。
+#[derive(Default)]
+struct Chunks {
+    /// 名字表来了才有。
+    names: Option<(LevelHeight, Incoming)>,
+    /// 比名字表先到的改动。
+    early: Vec<Update>,
+    inbox: Inbox,
+    cols: HashMap<Col, Column>,
+    /// 收到过的整列，按先后。
+    loads: Vec<Col>,
+    /// 用改动的包（不是整列）说的方块，按先后。
+    updates: Vec<([i32; 3], BlockId)>,
+    center: Option<Col>,
+    radius: Option<i32>,
+    /// 收完了、还没回话的批数。
+    finished: usize,
+}
+
+impl Chunks {
+    fn packet(&mut self, p: &Received) {
+        if let Some(n) = p.get::<ClientboundLevelNames>() {
+            assert!(self.names.is_none(), "名字表发了两次");
+            let height = LevelHeight::new(n.min_y, n.height).unwrap();
+            self.names = Some((height, Incoming::new(&Names::unpack(&n.names).unwrap()).unwrap()));
+            std::mem::take(&mut self.early).into_iter().for_each(|u| self.update(u));
+        } else if let Some(c) = p.get::<ClientboundLevelChunk>() {
+            let at = (c.x, c.z);
+            let (height, names) = self.names.as_ref().expect("没有名字表就来了区块");
+            let (mut col, _) = decode(c.body.bytes(), at, *height, names).unwrap_or_else(|e| panic!("区块 {at:?} 解不开：{e}"));
+            self.inbox.column(at, &mut col);
+            self.cols.insert(at, col);
+            self.loads.push(at);
+        } else if let Some(b) = p.get::<ClientboundBlockUpdate>() {
+            self.update(Update::Block { pos: b.pos, state: b.block_state });
+        } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {
+            self.update(Update::Section { section: b.section_pos, cells: b.positions.iter().copied().zip(b.states.iter().copied()).collect() });
+        } else if let Some(b) = p.get::<ClientboundChunkBatchStart>() {
+            self.inbox.batch(b.seq).unwrap();
+        } else if p.get::<ClientboundChunkBatchFinished>().is_some() {
+            self.finished += 1;
+        } else if let Some(f) = p.get::<ClientboundForgetLevelChunk>() {
+            let at = (f.pos[0], f.pos[1]);
+            self.inbox.forget(at);
+            self.cols.remove(&at);
+        } else if let Some(c) = p.get::<ClientboundSetChunkCacheCenter>() {
+            self.center = Some((c.x, c.z));
+        } else if let Some(r) = p.get::<ClientboundSetChunkCacheRadius>() {
+            self.radius = Some(r.radius);
+        }
+    }
+
+    fn update(&mut self, u: Update) {
+        let Some((_, names)) = &self.names else { return self.early.push(u) };
+        let known = |wire: u32| names.block(wire).unwrap();
+        let u = match u {
+            Update::Block { pos, state } => Update::Block { pos, state: known(state) },
+            Update::Section { section, cells } => Update::Section { section, cells: cells.into_iter().map(|(p, id)| (p, known(id))).collect() },
+        };
+        self.updates.extend(u.blocks());
+        let blocks = self.inbox.update(&u).unwrap();
+        if let Some(col) = self.cols.get_mut(&u.column()) {
+            for ([x, y, z], id) in blocks {
+                col.set((x & 15) as usize, y, (z & 15) as usize, id);
+            }
+        }
+    }
+
+    fn block(&self, [x, y, z]: [i32; 3]) -> Option<BlockId> {
+        Some(self.cols.get(&(x >> 4, z >> 4))?.get((x & 15) as usize, y, (z & 15) as usize))
+    }
+
+    fn held(&self) -> BTreeSet<Col> {
+        self.cols.keys().copied().collect()
+    }
+}
+
+struct Client {
+    name: String,
+    inner: ClientConnection,
+    playing: bool,
+    /// 断开的原因。
+    reason: Option<Component>,
+    /// 聊天栏里的话，按次序。
+    said: Vec<Component>,
+    world: Chunks,
+}
+
+impl Client {
+    /// 从 QUIC 连上来，`view` 是自己报的视距。
+    fn connect(server: &DedicatedServer, name: &str, view: u8) -> Client {
+        let addr = server.quic_addr().expect("没有听 QUIC");
+        let address = Address { scheme: Scheme::Quic, host: addr.ip().to_string(), port: addr.port(), path: "".into() };
+        let mut config = ClientConfig::new(HANDSHAKE_VERSION);
+        config.quic_timeout = LONG;
+        let mut pending = NET.connect(vec![Target { address, auth: ServerAuth::Insecure }], config);
+        // 比客户端自己的时限多留一点，让它先报出原因
+        let connection = pending.wait_timeout(LONG + Duration::from_secs(5)).expect("连接一直没有结果").unwrap_or_else(|e| panic!("连不上：{e}"));
+        let mut options = ClientOptions::new(name);
+        options.timeouts.read = Duration::from_secs(600);
+        options.information.view_distance = view;
+        let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), world: Chunks::default() }
+    }
+
+    fn step(&mut self) {
+        self.inner.tick(&mut ());
+        let Client { inner, playing, reason, .. } = self;
+        let mut got: Vec<Received> = Vec::new();
+        inner.process(&mut got, |got: &mut Vec<Received>, e| match e {
+            ClientEvent::Joined { .. } => *playing = true,
+            ClientEvent::Reconfiguring => *playing = false,
+            ClientEvent::Packet(p) => got.push(p),
+            ClientEvent::Bundle(all) => got.extend(all),
+            ClientEvent::Disconnected { reason: r, .. } => *reason = Some(r),
+        });
+        for p in &got {
+            self.world.packet(p);
+            if let Some(m) = p.get::<ClientboundSystemChat>() {
+                self.said.push(m.content.clone());
+            }
+        }
+        // 每批都要回话，不然服务器只发一批就停下等
+        for _ in 0..std::mem::take(&mut self.world.finished) {
+            let _ = self.inner.send(ServerboundChunkBatchReceived { desired_chunks_per_tick: 64.0 });
+        }
+    }
+
+    /// 发一条命令，不带 `/`。
+    fn command(&self, command: &str) {
+        self.inner.send(ServerboundChatCommand { command: command.into() }).unwrap_or_else(|e| panic!("命令发不出去：{e:?}"));
+    }
+}
+
+// ---------------------------------------------------------------- 推进
+
+fn step(server: &mut DedicatedServer, clients: &mut [&mut Client]) {
+    server.tick();
+    for c in clients {
+        c.step();
+        assert_eq!(c.reason, None, "{} 断开了", c.name);
+    }
+}
+
+/// 推进固定的几刻，用来确认某件事没有发生。
+fn steps(server: &mut DedicatedServer, clients: &mut [&mut Client], n: usize) {
+    for _ in 0..n {
+        step(server, clients);
+        nap();
+    }
+}
+
+/// 轮流推进服务器和客户端，直到条件成立。
+#[track_caller]
+fn wait(server: &mut DedicatedServer, clients: &mut [&mut Client], what: &str, mut done: impl FnMut(&DedicatedServer, &[&mut Client]) -> bool) {
+    let end = Instant::now() + LONG;
+    loop {
+        step(server, clients);
+        if done(server, clients) {
+            return;
+        }
+        assert!(Instant::now() < end, "等不到：{what}\n服务器日志：{:#?}", server.log_lines());
+        nap();
+    }
+}
+
+fn is_online(server: &DedicatedServer, name: &str) -> bool {
+    server.online().iter().any(|p| p.name == name)
+}
+
+/// 进来一个人；`others` 一起推进。
+#[track_caller]
+fn join(server: &mut DedicatedServer, others: &mut [&mut Client], name: &str, view: u8) -> Client {
+    let mut c = Client::connect(server, name, view);
+    let mut all: Vec<&mut Client> = others.iter_mut().map(|o| &mut **o).collect();
+    all.push(&mut c);
+    wait(server, &mut all, &format!("{name} 进游戏"), |s, c| c.last().is_some_and(|c| c.playing) && is_online(s, name));
+    c
+}
+
+/// 走一个人；`others` 一起推进。
+#[track_caller]
+fn leave(server: &mut DedicatedServer, others: &mut [&mut Client], mut c: Client) {
+    c.inner.disconnect(Component::translatable("multiplayer.disconnect.generic"));
+    wait(server, others, &format!("{} 离开", c.name), |s, _| !is_online(s, &c.name));
+}
+
+/// 等服务端把这一格所在的列加载好。
+#[track_caller]
+fn loaded(server: &mut DedicatedServer, clients: &mut [&mut Client], [x, y, z]: [i32; 3]) {
+    wait(server, clients, &format!("({x}, {y}, {z}) 加载好"), |s, _| s.block(x, y, z).is_some());
+}
+
+/// 控制台放一个方块，确认放上了。
+#[track_caller]
+fn set_block(server: &mut DedicatedServer, [x, y, z]: [i32; 3], name: &str) {
+    let out = server.execute_console(&format!("setblock {x} {y} {z} {name}"));
+    assert_eq!(server.block(x, y, z), Some(block(name)), "没放上：{out:?}");
+}
+
+/// 换到叫 `name` 的人身上看一眼、做点什么；他得在世界里。
+#[track_caller]
+fn on<R>(server: &mut DedicatedServer, name: &str, f: impl FnOnce(&mut Game) -> R) -> R {
+    let g = server.game_mut();
+    let found = g.ids().into_iter().find(|&id| g.as_player(id, |g| g.cmd.me.name == name) == Some(true));
+    let id = found.unwrap_or_else(|| panic!("{name} 不在世界里"));
+    g.as_player(id, f).unwrap()
+}
+
+// ---------------------------------------------------------------- 带着世界
+
+// dedicated-server / 带着世界 / 新建和再打开
+#[test]
+fn 新建和再打开() {
+    let dir = TempDir::new("level-seed=42");
+    let mut server = dir.start();
+    assert_eq!(server.seed(), 42);
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    // 一格是放上去的，一格是地形里挖掉的
+    let (placed, dug) = ([5, 100, 5], [6, 63, 5]);
+    loaded(&mut server, &mut [&mut bob], placed);
+    assert_ne!(server.block(dug[0], dug[1], dug[2]), Some(AIR), "前提：这里原来是地面");
+    set_block(&mut server, placed, "gold_block");
+    set_block(&mut server, dug, "air");
+    leave(&mut server, &mut [], bob);
+    server.halt();
+    drop(server);
+
+    // 类型也换掉：普通地形要官方 jar，这里没给，照配置建就起不来
+    dir.configure("level-seed=43\nlevel-type=minecraft:normal");
+    let mut server = dir.start();
+    assert_eq!(server.seed(), 42, "种子以存档为准");
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    loaded(&mut server, &mut [&mut bob], placed);
+    assert_eq!(server.block(placed[0], placed[1], placed[2]), Some(block("gold_block")));
+    assert_eq!(server.block(dug[0], dug[1], dug[2]), Some(AIR));
+}
+
+// dedicated-server / 带着世界 / 种子写的是字
+#[test]
+fn 种子写的是字() {
+    let dir = TempDir::new("level-seed=hello");
+    // Java 的 "hello".hashCode()
+    assert_eq!(dir.start().seed(), 99_162_322);
+}
+
+/// 一只动物存得下来的样子。
+#[derive(Clone, Debug, PartialEq)]
+struct Animal {
+    kind: Kind,
+    pos: DVec3,
+    health: f32,
+    age: i32,
+    color: u8,
+}
+
+fn animals(g: &Game) -> Vec<Animal> {
+    g.mobs.list.iter().filter(|m| m.alive()).map(|m| Animal { kind: m.kind, pos: m.pos, health: m.health, age: m.age, color: m.color }).collect()
+}
+
+/// 单人世界里改的方块。
+fn edits() -> [([i32; 3], BlockId); 4] {
+    [([2, 64, 3], block("gold_block")), ([-5, 70, 9], block("diamond_block")), ([-1, 90, -1], block("iron_block")), ([4, 63, 4], AIR)]
+}
+
+/// 照单人的走法建一个世界、存盘、关掉，返回里面的动物。`host` 是房主，手里有 7 个钻石。
+fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) -> Vec<Animal> {
+    let WorldSetup { hooks, pools, .. } = WorldSetup::plain();
+    let cfg = Config { dir: Some(root.join(name)), jar: None, extra_packs: &[], hooks, debug: None };
+    let new = Create { name: "单人的世界".into(), seed: 7, mode: GameMode::Survival, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
+    let opened = save::open(root, name).unwrap_or_else(|e| panic!("建不了存档：{e}"));
+    let prepared = session::prepare(&cfg, Some(opened), &new, name).unwrap_or_else(|e| panic!("建不了世界：{e}"));
+    let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
+    let mut g = Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode);
+    let at = Place::At([8.5, 64.0, 8.5, 0.0, 0.0]);
+    let session::Opened { mut save, seed, name, bare, .. } = prepared.restore(&cfg, at, None, &mut w.store, &mut g);
+    session::fire_load(&mut g, &mut w);
+    g.set_me(Me::new(&host.name, host.id.0));
+
+    let end = Instant::now() + LONG;
+    while !edits().iter().all(|([x, _, z], _)| w.column_loaded(*x, *z)) {
+        assert!(Instant::now() < end, "单人世界一直没加载好");
+        w.update(&[Center { col: (0, 0), speed: (0.0, 0.0) }]);
+        nap();
+    }
+    assert!(w.store.set_blocks(&edits()), "前提：方块改了");
+    g.mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 10.5), false, false);
+    g.mobs.spawn(Kind::Sheep, DVec3::new(-6.5, 64.0, 2.5), true, false);
+    let sheep = g.mobs.list.last_mut().expect("前提：放了羊");
+    (sheep.color, sheep.health) = (14, 3.0);
+    g.time.set(time);
+    g.inv.items[0] = Stack::named("diamond", 7);
+    assert!(g.inv.items[0].is_some(), "前提：有钻石这种物品");
+    let list = animals(&g);
+    assert_eq!(list.len(), 2, "前提：正好两只：{list:?}");
+    session::close(&mut save, &mut g, &mut w, Info { name: &name, seed, bare: &bare, owner: Owner::Host });
+    list
+}
+
+// dedicated-server / 带着世界 / 单人的存档拿来开服
+#[test]
+fn 单人的存档拿来开服() {
+    const TIME: f64 = 13_000.0;
+    let dir = TempDir::new("level-name=single\nlevel-seed=43");
+    let host = GameProfile::offline("Host");
+    let list = singleplayer_world(&dir.0, "single", &host, TIME);
+    let world = dir.0.join("single");
+    let (world_json, host_file) = (world.join("world.json"), save::players::path(&world, host.id));
+    let owner = json!(host.id.to_string());
+    assert_eq!(read_json(&world_json)["singleplayer_uuid"], owner, "前提：存档记着房主");
+    let before = read_json(&host_file);
+    let diamonds = |v: &Value| (v["items"][0]["id"].clone(), v["items"][0]["count"].clone());
+    assert_eq!(diamonds(&before), (json!("minecraft:diamond"), json!(7)), "前提：房主的文件里有钻石：{before}");
+
+    // 还没走刻，应当和存下来的一模一样
+    let mut server = dir.start();
+    assert_eq!(server.seed(), 7);
+    assert_eq!(server.game().time.now(), TIME);
+    assert_eq!(animals(server.game()), list);
+
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    for (p @ [x, y, z], id) in edits() {
+        loaded(&mut server, &mut [&mut bob], p);
+        assert_eq!(server.block(x, y, z), Some(id), "({x}, {y}, {z})");
+    }
+    leave(&mut server, &mut [], bob);
+    server.halt();
+    drop(server);
+
+    // 服务器存过以后，还能当单人的存档用
+    let after = read_json(&world_json);
+    assert!(after["time"].as_f64().is_some_and(|t| t > TIME), "前提：服务器存过盘：{}", after["time"]);
+    assert_eq!(after["singleplayer_uuid"], owner, "房主还是他");
+    let kept = read_json(&host_file);
+    assert_eq!(diamonds(&kept), (json!("minecraft:diamond"), json!(7)));
+    assert_eq!(kept, before, "房主没来过，他的文件不该变");
+}
+
+// dedicated-server / 带着世界 / 没有人时停下
+#[test]
+fn 没有人时停下() {
+    let dir = TempDir::new("pause-when-empty-seconds=1");
+    let mut server = dir.start();
+    let start = server.game().ticks;
+    steps(&mut server, &mut [], 10);
+    assert_eq!(server.game().ticks, start + 10, "还不到 1 秒，照常走");
+
+    // 到 2 秒：1 秒是 20 刻
+    steps(&mut server, &mut [], 30);
+    let stopped = server.game().ticks;
+    assert!((start + 10..=start + 20).contains(&stopped), "1 秒左右停下，走了 {} 刻", stopped - start);
+    let time = server.game().time.now();
+    steps(&mut server, &mut [], 40);
+    assert_eq!((server.game().ticks, server.game().time.now()), (stopped, time), "停着时不再增加");
+
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let before = server.game().ticks;
+    steps(&mut server, &mut [&mut alice], 40);
+    assert_eq!(server.game().ticks, before + 40, "有人时每刻都走，超过 1 秒也不停");
+    assert!(server.game().time.now() > time, "时间接着走");
+}
+
+// dedicated-server / 带着世界 / 世界坏了
+#[test]
+fn 世界坏了() {
+    let dir = TempDir::new("");
+    drop(dir.start());
+    let world = dir.0.join("world");
+    let path = world.join("world.json");
+    let mut v = read_json(&path);
+    v["version"] = json!(999);
+    // 以后的版本改了结构，照现在的样子读不了
+    v["level"] = json!("以后的写法");
+    std::fs::write(&path, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    let before = files(&world);
+
+    let Err(StartError(why)) = dir.try_start() else { panic!("更新版本的存档不该打得开") };
+    assert!(why.contains("更新版本") && why.contains("999"), "要说明原因：{why}");
+    assert_eq!(std::fs::read(&path).unwrap(), before[&path], "world.json 不该动");
+    let after = files(&world);
+    assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "不该多出、少掉文件");
+    assert!(after == before, "别的文件也不该动");
+}
+
+// ---------------------------------------------------------------- 玩家在世界里
+
+/// 一个人身上会存下来的几样。
+#[derive(Clone, Debug, PartialEq)]
+struct Person {
+    pos: DVec3,
+    mode: GameMode,
+    /// 物品栏里的全部东西：(第几格, 名字, 几个)。
+    items: Vec<(usize, String, u8)>,
+    selected: usize,
+}
+
+#[track_caller]
+fn person(server: &mut DedicatedServer, name: &str) -> Person {
+    on(server, name, |g| Person {
+        pos: g.player.pos,
+        mode: g.player.mode,
+        items: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, save::item_name(s.id), s.count))).collect(),
+        selected: g.inv.selected,
+    })
+}
+
+// dedicated-server / 玩家在世界里 / 离开再进来
+#[test]
+fn 离开再进来() {
+    // 新来的是创造；Alice 换成生存，回来还得是生存
+    let dir = TempDir::new("gamemode=creative");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let mut bob = join(&mut server, &mut [&mut alice], "Bob", 2);
+    assert_eq!(person(&mut server, "Alice").mode, GameMode::Creative, "新来的用 gamemode 的模式");
+
+    server.execute_console("give Alice minecraft:diamond 5");
+    // 控制台的选择器现在只认先进来的那个人（认得每个人的是 `commands-players`），Bob 的东西直接放
+    on(&mut server, "Bob", |g| {
+        let i = g.inv.selected;
+        g.inv.items[i] = Stack::named("dirt", 3);
+    });
+    // 旁观着过去等那里加载好，搭一块平台站上，再换成生存
+    server.execute_console("gamemode spectator Alice");
+    server.execute_console("tp Alice 100 80 100");
+    let floor = [100, 79, 100];
+    loaded(&mut server, &mut [&mut alice, &mut bob], floor);
+    server.execute_console("fill 98 79 98 102 79 102 minecraft:stone");
+    assert_eq!(server.block(100, 79, 100), Some(STONE), "前提：平台搭好了");
+    server.execute_console("gamemode survival Alice");
+    // 等加载时可能飘开了一点，再放一次
+    server.execute_console("tp Alice 100 80 100");
+    steps(&mut server, &mut [&mut alice, &mut bob], 40);
+    let left = person(&mut server, "Alice");
+    // `tp` 的整数坐标落在格子中间
+    assert_eq!((left.pos, left.mode), (DVec3::new(100.5, 80.0, 100.5), GameMode::Survival), "前提：站在平台上");
+    assert_eq!(left.items, [(left.selected, "minecraft:diamond".to_string(), 5)], "前提：手里是 5 个钻石");
+    let others = person(&mut server, "Bob");
+    assert_eq!(others.items, [(others.selected, "minecraft:dirt".to_string(), 3)], "前提：Bob 有泥土");
+
+    leave(&mut server, &mut [&mut bob], alice);
+    // 离开时马上存：不等关服
+    let file = save::players::path(&dir.0.join("world"), Uuid::offline_player("Alice"));
+    wait(&mut server, &mut [&mut bob], "Alice 的存档写好", |_, _| file.exists());
+    let now = person(&mut server, "Bob");
+    assert_eq!((now.items, now.mode), (others.items.clone(), others.mode), "Alice 走了，Bob 的东西不变");
+
+    // 走远了那里会卸掉，回来时要重新加载
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    loaded(&mut server, &mut [&mut alice, &mut bob], floor);
+    steps(&mut server, &mut [&mut alice, &mut bob], 40);
+    assert_eq!(person(&mut server, "Alice"), left);
+    let now = person(&mut server, "Bob");
+    assert_eq!((now.items, now.mode), (others.items, others.mode), "Alice 回来了，Bob 的东西不变");
+}
+
+/// 生存的超平坦世界。不用和平：那样掉了血会自己回，看不出来。
+const SURVIVAL: &str = "gamemode=survival\ndifficulty=easy";
+
+/// 等刚进来的 `c` 落地：是生存模式，站在地面上，一路没有掉过血。
+#[track_caller]
+fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
+    let name = c.name.clone();
+    let look = |server: &mut DedicatedServer| on(server, &name, |g| (g.player.pos, g.player.mode, g.player.on_ground, g.player.vitals.health));
+    let end = Instant::now() + LONG;
+    loop {
+        let (pos, mode, on_ground, health) = look(server);
+        assert_eq!((mode, health), (GameMode::Survival, 20.0), "落地之前，人在 {pos}");
+        if on_ground {
+            break;
+        }
+        assert!(Instant::now() < end, "{name} 一直没落地，人在 {pos}");
+        steps(server, &mut [&mut *c], 1);
+    }
+
+    // 摔伤在落地那一刻或者下一刻才算，再走几刻
+    steps(server, &mut [&mut *c], 40);
+    let (pos, mode, on_ground, health) = look(server);
+    assert_eq!((mode, on_ground, health), (GameMode::Survival, true, 20.0), "人在 {pos}");
+    let [x, y, z] = pos.floor().as_ivec3().to_array();
+    // 超平坦的地面是 63
+    assert_eq!(pos.y, 64.0);
+    assert!(server.block(x, y - 1, z).is_some_and(|b| b != AIR), "脚下是地面");
+    assert_eq!(server.block(x, y, z), Some(AIR), "没埋在地里");
+}
+
+// dedicated-server / 玩家在世界里 / 新来的站在地面上
+#[test]
+fn 新来的站在地面上() {
+    let dir = TempDir::new(SURVIVAL);
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    lands_unhurt(&mut server, &mut alice);
+}
+
+// dedicated-server / 玩家在世界里 / 没落脚就走了
+#[test]
+fn 没落脚就走了() {
+    let dir = TempDir::new(SURVIVAL);
+    let mut server = dir.start();
+    let alice = join(&mut server, &mut [], "Alice", 2);
+    // 由服务器断开：下一刻一开头就算离开，先于落脚。客户端自己断开要在路上走几刻，其间可能就落脚了
+    assert!(server.kick(Uuid::offline_player("Alice"), Component::literal("走了")), "前提：她在线");
+    assert!(!on(&mut server, "Alice", |g| g.spawned), "前提：离开时确实还没落脚");
+    server.tick();
+    assert!(!is_online(&server, "Alice"), "前提：这一刻就走了");
+    drop(alice);
+
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    lands_unhurt(&mut server, &mut alice);
+}
+
+// dedicated-server / 玩家在世界里 / 强制模式
+#[test]
+fn 强制模式() {
+    /// 开服，Alice 进来站好，看她是什么模式，再走掉、关服。
+    fn visit(dir: &TempDir) -> GameMode {
+        let mut server = dir.start();
+        let mut alice = join(&mut server, &mut [], "Alice", 2);
+        loaded(&mut server, &mut [&mut alice], [0, 64, 0]);
+        steps(&mut server, &mut [&mut alice], 5);
+        let mode = person(&mut server, "Alice").mode;
+        leave(&mut server, &mut [], alice);
+        server.halt();
+        mode
+    }
+    let dir = TempDir::new("gamemode=creative");
+    assert_eq!(visit(&dir), GameMode::Creative, "前提：离开时是创造");
+    // 先看不强制的：这一趟走的时候她还是创造，下一趟才看得出是强制换的
+    dir.configure("gamemode=survival\nforce-gamemode=false");
+    assert_eq!(visit(&dir), GameMode::Creative, "不强制时照她上次的");
+    dir.configure("gamemode=survival\nforce-gamemode=true");
+    assert_eq!(visit(&dir), GameMode::Survival, "强制时换成配置里的");
+}
+
+/// 客户端手里的列和服务端的哪里不一样。
+fn difference(server: &DedicatedServer, client: &Chunks) -> Option<String> {
+    for (&(cx, cz), col) in &client.cols {
+        for y in 0..COMPARED {
+            for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+                let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
+                let (want, got) = (server.block(wx, y, wz), col.get(x, y, z));
+                if want != Some(got) {
+                    return Some(format!("({wx}, {y}, {wz}) 服务端是 {want:?}，客户端是 {got}"));
+                }
+            }
+        }
+        if let Some(s) = (COMPARED as usize / 16..col.height.sections()).find(|&s| col.sections[s].is_some()) {
+            return Some(format!("区块 ({cx}, {cz}) 第 {s} 段应当是空的"));
+        }
+    }
+    None
+}
+
+// dedicated-server / 玩家在世界里 / 收到区块
+#[test]
+fn 收到区块() {
+    let dir = TempDir::new("view-distance=4");
+    let mut server = dir.start();
+    // Bob 先来，让各列不一样；他报的比服务器的小，用他自己的
+    let mut bob = join(&mut server, &mut [], "Bob", 3);
+    for (p, name) in [([3, 100, 7], "gold_block"), ([-13, 100, 7], "diamond_block"), ([3, 100, -9], "emerald_block"), ([19, 64, 23], "iron_block"), ([20, 63, 23], "air")] {
+        loaded(&mut server, &mut [&mut bob], p);
+        set_block(&mut server, p, name);
+    }
+
+    let mut alice = Client::connect(&server, "Alice", 10);
+    // Alice 到过哪些列：找落脚的地方时可能挪过
+    let mut centers: BTreeSet<Col> = BTreeSet::new();
+    let end = Instant::now() + LONG;
+    loop {
+        step(&mut server, &mut [&mut alice, &mut bob]);
+        let mut why = "Alice 还没进游戏".to_string();
+        if is_online(&server, "Alice") {
+            let center = column(on(&mut server, "Alice", |g| g.player.pos));
+            centers.insert(center);
+            // 原版的范围（`ChunkTrackingView`）：圆角的方形，边上多一圈
+            let want: BTreeSet<Col> = View { center, radius: 4 }.columns().collect();
+            let held = alice.world.held();
+            why = if held != want {
+                format!("缺 {:?}，多 {:?}", want.difference(&held).collect::<Vec<_>>(), held.difference(&want).collect::<Vec<_>>())
+            } else if alice.world.center != Some(center) {
+                format!("中心应是 {center:?}，说的是 {:?}", alice.world.center)
+            } else {
+                match difference(&server, &alice.world) {
+                    Some(d) => d,
+                    None => break,
+                }
+            };
+        }
+        assert!(Instant::now() < end, "Alice 手里的区块一直不对：{why}");
+        nap();
+    }
+    assert_eq!(alice.world.radius, Some(4), "服务器给的 4 比她要的 10 小");
+    let (held, center) = (alice.world.held(), alice.world.center.unwrap());
+    let near = |r: i32| (-r..=r).flat_map(move |x| (-r..=r).map(move |z| (center.0 + x, center.1 + z)));
+    assert!(near(4).all(|c| held.contains(&c)), "4 圈以内的一列也不能少");
+    assert!(held.iter().all(|c| (c.0 - center.0).abs().max((c.1 - center.1).abs()) <= 5), "最多多出边上那一圈：{held:?}");
+
+    // 之后也没有圈外的
+    steps(&mut server, &mut [&mut alice, &mut bob], 40);
+    centers.insert(column(on(&mut server, "Alice", |g| g.player.pos)));
+    let outside: Vec<Col> = alice.world.loads.iter().copied().filter(|&c| !centers.iter().any(|&center| View { center, radius: 4 }.contains(c))).collect();
+    assert!(outside.is_empty(), "圈外的不发：{outside:?}");
+
+    // 自己报的小时用自己的
+    let center = column(on(&mut server, "Bob", |g| g.player.pos));
+    let want: BTreeSet<Col> = View { center, radius: 3 }.columns().collect();
+    wait(&mut server, &mut [&mut bob, &mut alice], "Bob 收齐 3 圈", |_, c| c[0].world.held() == want);
+    assert_eq!(bob.world.radius, Some(3));
+}
+
+// dedicated-server / 玩家在世界里 / 管理员的命令
+#[test]
+fn 管理员的命令() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    // 时间停住，才看得准变没变
+    server.execute_console("gamerule advance_time false");
+    server.execute_console("time set 1000");
+    steps(&mut server, &mut [&mut alice], 5);
+    assert_eq!(server.game().time.now(), 1000.0, "前提：时间停在 1000");
+
+    server.execute_console("op Alice");
+    alice.command("time set noon");
+    wait(&mut server, &mut [&mut alice], "Alice 的命令改了时间", |s, _| s.game().time.now() == 6000.0);
+
+    server.execute_console("deop Alice");
+    server.execute_console("time set 1000");
+    assert_eq!(server.game().time.now(), 1000.0, "前提：拨回去了");
+    steps(&mut server, &mut [&mut alice], 5);
+    alice.said.clear();
+    alice.command("time set noon");
+    let unknown = |c: &Client| c.said.iter().any(|m| m.key() == Some("command.unknown.command"));
+    wait(&mut server, &mut [&mut alice], "Alice 收到没有这条命令", |_, c| unknown(c[0]));
+    steps(&mut server, &mut [&mut alice], 5);
+    assert_eq!(server.game().time.now(), 1000.0, "没有权限，时间不该变");
+}
+
+// dedicated-server / 玩家在世界里 / 控制台的命令作用在世界上
+#[test]
+fn 控制台的命令作用在世界上() {
+    const AT: [i32; 3] = [0, 100, 0];
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut carol = join(&mut server, &mut [&mut bob], "Carol", 2);
+    // Carol 去看不到那一列的地方。不用 `tp`：控制台的选择器现在只认先进来的那个人（见 `commands-players`）
+    on(&mut server, "Carol", |g| {
+        g.player.set_mode(GameMode::Spectator);
+        g.teleport(2000.5, Some(100.0), 2000.5);
+    });
+    wait(&mut server, &mut [&mut bob, &mut carol], "两个人各自收到脚下的列", |_, c| {
+        c[0].world.block(AT).is_some() && c[1].world.block([2000, 100, 2000]).is_some() && c[1].world.block(AT).is_none()
+    });
+    assert_eq!((server.block(0, 100, 0), bob.world.block(AT)), (Some(AIR), Some(AIR)), "前提：原来是空的");
+
+    server.execute_console("setblock 0 100 0 stone");
+    assert_eq!(server.block(0, 100, 0), Some(STONE));
+    wait(&mut server, &mut [&mut bob, &mut carol], "Bob 收到改动", |_, c| c[0].world.block(AT) == Some(STONE));
+    assert!(bob.world.updates.contains(&(AT, STONE)), "是当成改动发的，不是重发整列：{:?}", bob.world.updates);
+    steps(&mut server, &mut [&mut bob, &mut carol], 20);
+    assert!(!carol.world.updates.iter().any(|u| u.0 == AT), "看不到的人不发：{:?}", carol.world.updates);
+}
