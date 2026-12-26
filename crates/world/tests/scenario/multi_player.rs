@@ -1,0 +1,102 @@
+//! 场景测试：区块围着几个中心加载（openspec 变更 multi-player，`specs/multi-player/spec.md` 最后一条需求）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。用超平坦地形，不读本机的 jar。
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use world::chunks::{Center, Change, ChunkStore};
+use world::terrain_gen::Terrain;
+
+const VIEW: i32 = 4;
+/// 两个中心：相距 63 列，1008 格。
+const A: (i32, i32) = (0, 0);
+const B: (i32, i32) = (63, 0);
+
+fn center(col: (i32, i32)) -> Center {
+    Center { col, speed: (0.0, 0.0) }
+}
+
+/// 后台只有一个线程：生成任务按交进去的先后一个个做。
+fn one_worker() -> Arc<jobs::Pools> {
+    let p = jobs::build_pools(&jobs::Topology { performance: vec![0, 1, 2, 3], efficiency: vec![0], detected: false });
+    assert_eq!(p.background_threads, 1, "前提：后台只有一个线程");
+    Arc::new(p)
+}
+
+fn store() -> ChunkStore {
+    ChunkStore::new(Arc::new(Terrain::flat()), VIEW, Arc::new(jobs::build_pools(&jobs::topology())))
+}
+
+fn dist2(a: (i32, i32), b: (i32, i32)) -> i32 {
+    (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)
+}
+
+/// `c` 周围视距以内的列。
+fn disc(c: (i32, i32)) -> Vec<(i32, i32)> {
+    let all = (-VIEW..=VIEW).flat_map(|z| (-VIEW..=VIEW).map(move |x| (c.0 + x, c.1 + z)));
+    all.filter(|&k| dist2(k, c) <= VIEW * VIEW).collect()
+}
+
+fn loaded(s: &ChunkStore, c: (i32, i32)) -> bool {
+    disc(c).iter().all(|&(x, z)| s.column(x, z).is_some())
+}
+
+/// 围着 `at` 更新到视距以内都加载完。
+fn load(s: &mut ChunkStore, at: &[(i32, i32)]) {
+    let centers: Vec<Center> = at.iter().map(|&c| center(c)).collect();
+    let start = Instant::now();
+    loop {
+        s.update_all(&centers);
+        if at.iter().all(|&c| loaded(s, c)) {
+            return;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "等 {at:?} 周围都加载完，超时");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+// multi-player / 区块在每个玩家周围加载 / 相距很远的两个人
+#[test]
+fn 相距很远的两个人() {
+    let mut s = store();
+    load(&mut s, &[A, B]);
+    assert!(loaded(&s, A) && loaded(&s, B), "两处视距以内的列都在");
+    // 视距外多留两圈给边缘的列当邻居，再远就不该有
+    let near = |k| [A, B].iter().any(|&c| dist2(k, c) <= (VIEW + 2).pow(2));
+    let stray: Vec<(i32, i32)> = s.columns().map(|(k, _)| k).filter(|&k| !near(k)).collect();
+    assert!(stray.is_empty(), "离两个人都远的列也加载了：{stray:?}");
+    assert!(s.column((A.0 + B.0) / 2, 0).is_none(), "正中间的列不在");
+}
+
+// multi-player / 区块在每个玩家周围加载 / 轮着来
+#[test]
+fn 轮着来() {
+    let pools = one_worker();
+    let mut s = ChunkStore::new(Arc::new(Terrain::flat()), VIEW, pools.clone());
+    let centers = [center(A), center(B)];
+    // 第一次更新派出第一批，等它们做完（排在它们后面的空任务做完了），再更新一次收进来
+    s.update_all(&centers);
+    pools.background.install(|| ());
+    s.update_all(&centers);
+    let first: HashSet<(i32, i32)> = s.out.iter().filter_map(|c| if let Change::Load(k, _) = c { Some(*k) } else { None }).collect();
+    let around = |c| first.iter().filter(|&&k| dist2(k, c) <= (VIEW + 2).pow(2)).count();
+    let (a, b) = (around(A), around(B));
+    assert!(!loaded(&s, A) && !loaded(&s, B), "前提：第一批还铺不完任何一处，收到 {} 列", first.len());
+    assert!(first.contains(&A) && first.contains(&B), "第一批里应有两个中心各自最近的列：{first:?}");
+    assert!(a.abs_diff(b) <= 1, "轮着补，两处应一样多：{a}、{b}");
+}
+
+// multi-player / 区块在每个玩家周围加载 / 走了一个
+#[test]
+fn 走了一个() {
+    // 走的是后一个、前一个
+    for (stay, gone) in [(A, B), (B, A)] {
+        let mut s = store();
+        load(&mut s, &[A, B]);
+        s.update_all(&[center(stay)]);
+        let left: Vec<(i32, i32)> = s.columns().map(|(k, _)| k).filter(|&k| dist2(k, gone) <= (VIEW + 8).pow(2)).collect();
+        assert!(left.is_empty(), "{gone:?} 的人走了，他周围还有 {left:?}");
+        assert!(loaded(&s, stay), "{stay:?} 周围的列都还在");
+    }
+}
