@@ -40,3 +40,14 @@
 
 ## 变异检查
 
+一次一处，跑多人和菜单的测试，跑完还原：
+
+| 改坏的地方 | 失败的测试 |
+|---|---|
+| 关掉列表页不停查询 | `leaving_the_list_drops_the_queued_queries`（原来没有测试抓到，补的） |
+| 从连接页回来重新查一遍 | `coming_back_keeps_the_statuses_and_the_selection`（同上） |
+| 忘掉指纹不写文件 | `forgetting_the_old_fingerprint_lets_the_player_in` |
+| 离开直接连接页不记地址 | `leaving_direct_connect_remembers_the_address` 等 6 条 |
+| 断开以后不换到断开页 | `refusal_is_shown_on_the_disconnected_page` 等 3 条 |
+| 同时最多查 9 个 | `at_most_five_queries_at_once`、`closing_drops_the_queries_not_started` |
+

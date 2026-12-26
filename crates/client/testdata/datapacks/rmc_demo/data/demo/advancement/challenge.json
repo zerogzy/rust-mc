@@ -1,0 +1,12 @@
+{
+  "parent": "demo:root",
+  "display": {
+    "icon": {"id": "minecraft:chest"},
+    "title": "命令给的挑战，标题长得要折成两行才放得下",
+    "description": "advancement grant 给的",
+    "frame": "challenge"
+  },
+  "criteria": {
+    "given": {"trigger": "minecraft:impossible"}
+  }
+}

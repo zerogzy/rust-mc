@@ -1,8 +1,10 @@
 //! 把配置、名单和连接接在一起。照 `DedicatedServer`、`MinecraftServer`，还没有世界。
 
+mod commands;
+
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -16,7 +18,9 @@ use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVers
 use protocol::*;
 use world::id::Identifier;
 
+use self::commands::Engine;
 use crate::console::Console;
+use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
 
@@ -63,14 +67,24 @@ impl std::error::Error for StartError {}
 struct Online {
     connection: ConnectionHandle,
     profile: GameProfile,
+    entity_id: i32,
     allows_listing: bool,
     last_action: Instant,
 }
 
 /// 除了连接以外的全部状态。单独一个类型是因为 `ServerConnectionListener` 处理时要借走它。
 struct State {
+    dir: PathBuf,
     properties: DedicatedServerProperties,
     player_list: PlayerList,
+    names: NameCache,
+    account_server: Option<Arc<AccountServer>>,
+    /// 执行命令时拿出去，执行完放回来。
+    engine: Option<Engine>,
+    /// 自动存盘开着没有（`save-off`）；还没有世界，没有东西要自动存。
+    auto_save: bool,
+    /// 命令要停服务器，到这时候停。
+    stop_at: Option<Instant>,
     data: Arc<ServerData>,
     favicon: Option<Bytes>,
     /// 按进来的先后。
@@ -136,8 +150,14 @@ impl DedicatedServer {
         };
         let idle = Duration::from_secs(properties.player_idle_timeout.max(0) as u64 * 60);
         let mut state = State {
+            dir: dir.to_owned(),
             data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
             player_list,
+            names: NameCache::load(dir.join("usercache.json")),
+            account_server: account_server.clone(),
+            engine: Some(Engine::new(&properties)),
+            auto_save: true,
+            stop_at: None,
             online: Vec::new(),
             next_entity_id: 1,
             idle_timeout: tuning.idle_timeout.or(Some(idle)).filter(|d| !d.is_zero()),
@@ -188,6 +208,14 @@ impl DedicatedServer {
         self.process();
         self.state.tick();
         self.state.log_list_warnings();
+        self.halt_if_asked();
+    }
+
+    /// `stop` 命令执行时连接正借着，到这里才停。
+    fn halt_if_asked(&mut self) {
+        if self.state.stop_at.is_some_and(|at| at <= Instant::now()) {
+            self.halt();
+        }
     }
 
     fn process(&mut self) {
@@ -242,17 +270,11 @@ impl DedicatedServer {
         }
     }
 
-    /// 执行控制台的一行，返回要显示的行。现在只有 `stop`，其余等 `commands-admin`。
+    /// 执行控制台的一行，返回要显示的行。
     pub fn execute_console(&mut self, line: &str) -> Vec<String> {
-        let line = line.trim();
-        match line.strip_prefix('/').unwrap_or(line) {
-            "" => Vec::new(),
-            "stop" => {
-                self.halt();
-                vec!["服务器已停止".into()]
-            }
-            other => vec![format!("不认识的命令：{other}")],
-        }
+        let out = self.state.console_command(line);
+        self.halt_if_asked();
+        out
     }
 
     pub fn quic_addr(&self) -> Option<SocketAddr> {
@@ -384,6 +406,7 @@ impl State {
         let _ = connection.send(self.login_packet(entity_id));
         let online = Online {
             connection,
+            entity_id,
             allows_listing: information.allows_listing,
             last_action: Instant::now(),
             profile: profile.clone(),
@@ -393,6 +416,8 @@ impl State {
         let entries = self.online.iter().map(Online::info).collect();
         let newcomer = &self.online.last().expect("刚放进去").connection;
         let _ = newcomer.send(ClientboundPlayerInfoUpdate { actions: PlayerInfoActions::ALL, entries });
+        self.names.add(&profile);
+        self.send_permission_level(profile.id);
         self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
     }
 
@@ -438,7 +463,8 @@ impl State {
 
     fn packet(&mut self, connection: &ConnectionHandle, packet: &Received) {
         // 离开以后还会收到他早先发的包
-        let Some(player) = self.online.iter_mut().find(|p| p.connection == *connection) else { return };
+        let Some(i) = self.online.iter().position(|p| p.connection == *connection) else { return };
+        let player = &mut self.online[i];
         player.last_action = Instant::now();
         if let Some(chat) = packet.get::<ServerboundChat>() {
             if !chat.message.chars().all(is_allowed_chat_character) {
@@ -447,9 +473,8 @@ impl State {
             }
             let args = [player.profile.name.clone(), chat.message.clone()];
             self.broadcast(Component::translatable_with("chat.type.text", args));
-        } else if packet.is::<ServerboundChatCommand>() {
-            let content = Component::translatable("command.unknown.command");
-            let _ = player.connection.send(ClientboundSystemChat { content, overlay: false });
+        } else if let Some(command) = packet.get::<ServerboundChatCommand>() {
+            self.player_command(i, &command.command);
         }
         // 其余的包要有世界才有意义
     }
