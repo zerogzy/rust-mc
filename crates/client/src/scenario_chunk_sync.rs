@@ -292,6 +292,7 @@ impl Stage {
         self.server.send(&mut self.game);
         let views = &self.views;
         self.server.send_chunks(&mut self.store, |p| views.get(&p.profile.name).copied());
+        self.server.send_block_entities(&self.game.lv, &self.store);
         self.clients.iter_mut().for_each(Client::pump);
     }
 

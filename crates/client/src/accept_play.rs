@@ -231,9 +231,11 @@ impl App {
         v
     }
 
-    /// 画面里别的玩家：名字、位置。副本里还没有别的玩家，`player-sync` 接上时在这里读它。
+    /// 画面里别的玩家：名字、位置。
     fn accept_others(&self) -> Vec<Value> {
-        Vec::new()
+        let r = &self.camera.replica;
+        let name = |id| r.chat.players.iter().find(|o| o.0 == id).map(|o| o.1.as_str());
+        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array() })).collect()
     }
 }
 

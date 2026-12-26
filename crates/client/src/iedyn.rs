@@ -798,13 +798,13 @@ const PUMPJACK_PIPES: [[Pipe; 12]; 2] = [
 ];
 
 /// LubricatorGhostRenderer：身边 16 格里能润滑的机器，润滑器该放的地方空着（上下两格都能替换）就画一个全亮的润滑器。
-pub fn lube_ghosts(out: &mut Verts, lv: &sim::level::Level, get: &dyn Fn(IVec3) -> BlockId, cam: glam::DVec3, at: IVec3) {
+pub fn lube_ghosts(out: &mut Verts, seen: &crate::replica::block_entity::BlockEntities, get: &dyn Fn(IVec3) -> BlockId, cam: glam::DVec3, at: IVec3) {
     let Some(base) = reg().default_of("auto_lubricator") else { return };
     let free = |q: IVec3| {
         let s = get(q);
         s == world::AIR || reg().state(s).flag(world::blocks::flag::REPLACEABLE)
     };
-    for (&p, be) in &lv.entities {
+    for (p, be) in seen.iter() {
         if be.tech.is_none() || (p - at).abs().max_element() > 16 + 6 {
             continue;
         }

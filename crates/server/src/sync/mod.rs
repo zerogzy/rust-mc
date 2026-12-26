@@ -1,6 +1,7 @@
 //! 每一类状态怎么同步给玩家，一类一个文件，文件名和 `protocol::game` 的一样（openspec 变更 embedded-server D3）。
 //! 接一类：在这里加一个文件、[`Seen`] 加一个字段；客户端的那一半在 `client/src/replica/`。
 
+pub mod block_entity;
 pub mod chunk;
 pub mod commands;
 pub mod entity;

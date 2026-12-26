@@ -218,6 +218,11 @@ impl Game {
         for e in &events {
             self.hands_event(e, w);
         }
+        self.after_hands(w, host);
+        (alive, Ticked { events, ran, ..Default::default() })
+    }
+
+    fn after_hands<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) {
         // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
         crate::bus::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
@@ -228,15 +233,18 @@ impl Game {
         // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
         self.answer(w);
         self.own_events(w);
-        (alive, Ticked { events, ran, ..Default::default() })
     }
 
-    /// 连着别的服务器时客户端这边的一刻：只有自己的手和身体，世界由服务器走（openspec 变更 remote-world）。
-    /// 动作不在这里办，进 [`crate::interact::Interact::outbox`]。血量、饥饿由服务器说了算，这里不变。
-    pub fn shadow_tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
+    /// 连着别的服务器时客户端这边的一刻：只有自己的身体，世界由服务器走（openspec 变更 remote-world）。
+    /// 手上的事客户端先预测过了，`events` 是它出的，`hands` 是它现在的样子。别的动作不在这里办，
+    /// 进 [`crate::interact::Interact::outbox`]。血量、饥饿由服务器说了算，这里不变。
+    pub fn shadow_tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, hands: &crate::interact::Interact, events: Vec<crate::interact::Event>) -> Ticked {
         let v = &self.player.vitals;
         let kept = (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead.clone());
-        let (alive, mut t) = self.hands_part(w, host, true);
+        let alive = self.player.alive();
+        self.hands_on.mirror(hands);
+        self.after_hands(w, host);
+        let mut t = Ticked { events, ran: true, ..Default::default() };
         self.gear_part(w);
         self.body_part(w, alive, &mut t);
         self.inv.tick();
