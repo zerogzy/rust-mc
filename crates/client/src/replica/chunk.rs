@@ -75,6 +75,11 @@ impl Chunks {
         self.cols.keys().copied()
     }
 
+    /// 世界从哪一层到哪一层；名字表来了才知道。
+    pub fn height(&self) -> Option<LevelHeight> {
+        self.names.as_ref().map(|n| n.0)
+    }
+
     /// 服务器随整列发来的气候。单人的不带。
     pub fn climate(&self, cx: i32, cz: i32) -> Option<Climate> {
         self.cols.get(&(cx, cz))?.1
