@@ -24,6 +24,6 @@
 
 ## Impact
 
-- `crates/sim`（碰撞箱的记录）、`crates/game`（近战、枪的判定）、`crates/protocol`（两个包）、`crates/server`（`play.rs`、`sync/entity.rs`、`level_server.rs`）、`crates/client`（副本记刻号、预测发时刻）。
+- `crates/game`（碰撞箱的记录、枪的判定）、`crates/protocol`（两个包）、`crates/server`（`play.rs` 判近战，`sync/entity.rs` 发刻号，`level_server.rs`）、`crates/client`（副本记刻号、预测发时刻）。
 - 枪的动作现在没有上行包。这个变更只做服务器一侧的判定和测试；联机开枪要等枪的上行包，届时把时刻填进 `GunAct::Fire::seen`。
 - 单人游戏：攻击不经过网络，画面最多晚一刻，行为不变。

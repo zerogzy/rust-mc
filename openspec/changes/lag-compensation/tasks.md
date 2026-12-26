@@ -2,7 +2,7 @@
 
 ## 1. 实现
 
-- [ ] 1.1 `Mobs` 每刻走完记碰撞箱，留 20 刻；按"第几刻、几分之几"取。验证：`cargo test -p sim`。
+- [ ] 1.1 `game::past` 每刻走完记生物的碰撞箱，留 20 刻；按"第几刻、几分之几"取。验证：`cargo test -p game`。
 - [ ] 1.2 `rmc:tick`、`rmc:attack_time`，协议版本加一。验证：`cargo test -p protocol`。
 - [ ] 1.3 服务端：每批实体前发刻号；收到时刻先存着，攻击时算上限、倒回、查距离和视线。枪的判定换成 `seen` 那一刻的。验证：`cargo test -p game -p server`。
 - [ ] 1.4 客户端：副本记收到第几刻，攻击前发时刻。验证：`cargo test -p client`。
