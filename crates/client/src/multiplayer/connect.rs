@@ -133,7 +133,12 @@ impl Connector {
             joined.is_some()
         });
         if let Some(registries) = joined {
-            let State::LoggingIn(connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
+            let State::LoggingIn(mut connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
+            // 编号对不上的话，后面的方块和物品全是错的
+            if let Err(reason) = protocol::content::check(&registries) {
+                connection.disconnect(reason.clone());
+                return Progress::Failed(Failure::lost(reason));
+            }
             return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries }));
         }
         if c.protocol() == Some(ConnectionProtocol::Configuration) {

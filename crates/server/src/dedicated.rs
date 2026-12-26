@@ -155,7 +155,7 @@ impl DedicatedServer {
         let engine = Engine::new(&properties);
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),

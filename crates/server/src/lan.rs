@@ -167,7 +167,7 @@ struct Hooks {
 
 impl ServerHooks for Hooks {
     fn server_data(&mut self, _: &GameProfile) -> Arc<ServerData> {
-        Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() })
+        Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() })
     }
 
     /// 离线模式谁都能报房主的名字，进来了就会被当成房主。

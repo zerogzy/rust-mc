@@ -52,7 +52,7 @@ impl ClientOptions {
             brand: "rust-mc".into(),
             mods: Vec::new(),
             known_packs: Vec::new(),
-            registries: Arc::default(),
+            registries: crate::content::registries(),
             modded_features: Vec::new(),
             timeouts: Timeouts::default(),
             connection: ConnectionOptions::default(),
