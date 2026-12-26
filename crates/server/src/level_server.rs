@@ -217,6 +217,16 @@ impl Server {
                     }
                 }
                 (Request::Ack(n), _) => p.acks.up_to(n),
+                // 照 `ServerGamePacketListenerImpl.handleClientCommand`、`handlePlayerAbilities`
+                (Request::Respawn, Some(who)) => {
+                    game.as_player(who, |g| if !g.player.alive() { g.respawn() });
+                }
+                (Request::Fly(on), Some(who)) => {
+                    p.seen.own.told_flying(on);
+                    // 不许飞的：下一次比出来不一样，发回去叫他落下来
+                    game.as_player(who, |g| g.player.flying = on && g.player.may_fly());
+                }
+                (Request::Respawn | Request::Fly(_), None) => {}
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
@@ -365,6 +375,20 @@ impl Server {
                 }
             });
             p.seen = seen;
+        }
+        self.send_own(game, ticked);
+    }
+
+    /// 各人自己的状态；谁刚死了，死亡消息说给所有人（`ServerPlayer.die`）。
+    fn send_own(&mut self, game: &Game, ticked: bool) {
+        let mut said = Vec::new();
+        for p in &mut self.players {
+            if let Some(id) = p.id {
+                said.extend(p.seen.own.send(game, id, &p.connection, ticked));
+            }
+        }
+        for message in said {
+            self.send_to_all(chat::system(message));
         }
     }
 
