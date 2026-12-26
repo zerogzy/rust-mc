@@ -18,7 +18,7 @@
 等 `entity-sync`、`net-effects` 都能合进来再做。
 
 - [ ] 3.1 `sync/item.rs` 的 `put_stack`、`read_stack`，`effects.rs` 里物品和烟花的字段改用新编码；两边的 `debt.md` 是归档文件，不改，在本变更的 `review.md` 写明已还。验证：两个变更的场景测试不改断言全过。
-- [ ] 3.2 客户端 `replica.packs`，提示框读它（D2）。验证：场景测试「潜影盒的提示框」。
+- [ ] 3.2 客户端 `replica.items`（里面的东西在 `items.packs`），提示框读它（D2）。验证：场景测试「潜影盒的提示框」。
 - [ ] 3.3 守护测试。验证：故意加一处直接写，测试失败。
 
 ## 4. 场景测试和收尾
