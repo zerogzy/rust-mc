@@ -548,7 +548,7 @@ impl LevelData {
         }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
-                lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old });
+                lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old, born: 0, ticked: 0 });
             }
         }
     }

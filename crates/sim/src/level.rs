@@ -1,8 +1,8 @@
 //! 世界里会自己动的东西：计划刻、邻居更新、随机刻、箱子熔炉里的东西、下落的沙子、点燃的 TNT、正在推的活塞。
 //!
 //! 每个游戏刻调用一次 `Level::tick`，改动攒成一批交回去，外面一次写进区块（一刻只重建一次网格）。
-//! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子进 `dirty` 队列 →
-//! `Edits::flush` 逐个处理到没有为止（红石线整张网一起算，见 redstone.rs）。
+//! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子排进 `updates` →
+//! `Edits::flush` 照原版的次序逐个处理到没有为止（见 updates.rs）。
 
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
@@ -299,6 +299,10 @@ pub struct Moving {
     pub source: bool,
     pub progress: f32,
     pub old: f32,
+    /// 第几个开始动的：同一刻里先动的先算。
+    pub born: u64,
+    /// 上一次走是哪一刻。
+    pub ticked: u64,
 }
 
 impl Moving {
@@ -448,7 +452,7 @@ pub struct Level {
     /// 一天里的时刻 0..24000。
     pub day: f64,
     rng: u64,
-    seq: u64,
+    pub(crate) seq: u64,
     heap: BinaryHeap<Reverse<Tick>>,
     /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
     pending: Set<(IVec3, bool, u16)>,
@@ -498,9 +502,14 @@ pub struct Level {
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
     pub loose: Vec<Loose>,
-    pub(crate) dirty: VecDeque<IVec3>,
-    dirty_set: Set<IVec3>,
-    pub(crate) wires: Vec<IVec3>,
+    /// 排着的邻居更新。
+    pub(crate) updates: crate::updates::Updates,
+    /// 排着的方块事件（活塞），这一刻的计划刻、随机刻以后做。
+    pub(crate) block_events: VecDeque<crate::updates::BlockEvent>,
+    /// 正在做计划刻到方块事件这一段（`ServerLevel.isHandlingTick`）。
+    pub(crate) handling: bool,
+    /// 最近 60 刻里灭过的红石火把。
+    pub(crate) toggles: Vec<(IVec3, u64)>,
     pub(crate) wires_off: bool,
     /// 施过熟肥的耕地。
     pub fertile: Set<IVec3>,
@@ -642,9 +651,10 @@ impl Level {
             events: Vec::new(),
             bodies: Vec::new(),
             loose: Vec::new(),
-            dirty: VecDeque::new(),
-            dirty_set: Default::default(),
-            wires: Vec::new(),
+            updates: Default::default(),
+            block_events: VecDeque::new(),
+            handling: false,
+            toggles: Vec::new(),
             wires_off: false,
             fertile: Default::default(),
             power: false,
@@ -783,8 +793,7 @@ impl Level {
         }
     }
 
-    /// 测试用：这一格有没有原版方块排的计划刻（不是流体的）。
-    #[cfg(test)]
+    /// 这一格有没有原版方块排的计划刻（不是流体的）。
     pub(crate) fn scheduled(&self, pos: IVec3) -> bool {
         self.pending.contains(&(pos, false, TICK_VANILLA))
     }
@@ -837,10 +846,9 @@ impl Level {
         }
     }
 
+    /// 让 `p` 这一格看一眼周围（`Level.neighborChanged`）。
     pub fn mark(&mut self, p: IVec3) {
-        if self.dirty_set.insert(p) {
-            self.dirty.push_back(p);
-        }
+        self.updates.one(p);
     }
 
     pub fn sound(&mut self, p: IVec3, name: impl Into<String>, volume: f32, pitch: f32) {
@@ -892,10 +900,14 @@ impl Level {
     /// [`Self::begin_tick`] 以后余下的。
     pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
         let mut e = Edits::new(view, self);
+        // 次序照 26.3 `ServerLevel.tick`：计划刻、随机刻、方块事件，然后才是实体、方块实体
+        e.lv.handling = true;
         e.run_ticks();
-        e.bodies();
         e.random_ticks(centers, radius);
         e.precipitation(centers, radius);
+        e.run_block_events();
+        e.lv.handling = false;
+        e.bodies();
         e.tick_bolts();
         e.update_power();
         e.block_entities();
@@ -1083,6 +1095,10 @@ impl Edits<'_> {
             if k == Kind::Tech {
                 self.lv.wirenet.touch();
             }
+            // ScaffoldingBlock.onPlace
+            if crate::crumble::is_scaffold(id) {
+                self.lv.schedule(p, 1, 0, false);
+            }
             self.lv.mark(p);
         }
         // WireCollisions.notifyBlockUpdate
@@ -1090,21 +1106,16 @@ impl Edits<'_> {
         if b.fluid != 0 {
             self.lv.mark(p);
         }
-        for d in 0..6 {
-            self.lv.mark(p + vec(d));
+        self.notify_before(p, was, id);
+        // 没带 UPDATE_NEIGHBORS 的改动，邻居里只有靠形状更新起反应的要看
+        let loud = self.set_flags & crate::behavior::UPDATE_NEIGHBORS != 0;
+        if loud {
+            self.lv.updates.around(p);
+        } else {
+            self.lv.updates.around_soft(p);
         }
-        if (a.flags | b.flags) & flag::SIGNAL_SOURCE != 0 {
-            // 强充能会透过实心方块传一格
-            for d in 0..6 {
-                let n = p + vec(d);
-                if r.state(self.get(n)).flag(flag::CONDUCTOR) {
-                    for k in 0..6 {
-                        self.lv.mark(n + vec(k));
-                    }
-                }
-            }
-        }
-        if (a.flags | b.flags) & flag::ANALOG != 0 {
+        self.notify_after(p, was, id);
+        if loud && (a.flags | b.flags) & flag::ANALOG != 0 {
             self.analog_changed(p);
         }
         if crate::behavior::any() {
@@ -1145,21 +1156,13 @@ impl Edits<'_> {
     /// 处理完所有受影响的格子。
     pub fn flush(&mut self) {
         loop {
-            while let Some(p) = self.lv.dirty.pop_front() {
-                self.lv.dirty_set.remove(&p);
-                if self.budget == 0 {
-                    continue;
-                }
-                self.budget -= 1;
-                self.neighbor_changed(p);
+            while let Some(t) = self.lv.updates.next() {
+                self.turn(t);
             }
-            if !self.lv.wires.is_empty() {
-                self.update_wires();
-            } else if !self.lv.cut.is_empty() {
-                self.fell();
-            } else {
+            if self.lv.cut.is_empty() {
                 return;
             }
+            self.fell();
         }
     }
 
@@ -1403,7 +1406,11 @@ impl Edits<'_> {
         if p.y <= self.height.min_y() || !self.falls_through(p + vec(DOWN)) {
             return;
         }
-        let id = self.get(p);
+        self.fall(p, self.get(p));
+    }
+
+    /// FallingBlockEntity.fall：这一格的方块变成下落的 `id`。
+    pub(crate) fn fall(&mut self, p: IVec3, id: BlockId) {
         let left = self.leftover(id);
         self.set(p, left);
         let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);

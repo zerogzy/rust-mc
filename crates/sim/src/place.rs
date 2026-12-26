@@ -2,9 +2,7 @@
 //!
 //! 全部照原版 26.3：BlockItem.place / BlockPlaceContext、各方块类的 getStateForPlacement、canBeReplaced、
 //! canSurvive、updateShape、setPlacedBy、useWithoutItem。按原版类名分派（world::blocks 里存了类名链）。
-//!
-//! 和原版不同的地方：
-//! - 原版靠计划刻延后一两刻才掉的（甘蔗、仙人掌、脚手架……），这里立刻生效。
+//! 站不住要晚一两刻才掉的（甘蔗、仙人掌、脚手架……）在 crumble.rs。
 
 use crate::collide::Aabb;
 use crate::level::{Level, View};
@@ -359,7 +357,7 @@ fn wire_connects(id: BlockId, d: Option<usize>) -> bool {
 }
 
 /// 会长长的藤、海带：(头, 身子, 生长方向)。
-fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
+pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> {
     if b.is("GrowingPlantBlock") {
         Some(if b.name.starts_with("kelp") {
             ("kelp", "kelp_plant", UP)
@@ -526,6 +524,11 @@ impl<'a> Edits<'a> {
             let rope = self.rope_state(base("rope"), p, false);
             self.put(p, rope);
         }
+        self.shapes(p, modded.then_some(id));
+    }
+
+    /// 让六个邻居按 `p` 这一格重算形状（updateNeighbourShapes）。`id`：当成这个状态；None = 看这一格当时是什么。
+    pub(crate) fn shapes(&mut self, p: IVec3, id: Option<BlockId>) {
         for d in UPDATE_ORDER {
             if self.budget == 0 {
                 return;
@@ -536,7 +539,8 @@ impl<'a> Edits<'a> {
             if old == AIR {
                 continue;
             }
-            let new = self.update_shape(old, n, opposite(d), if modded { id } else { self.get(p) });
+            let now = id.unwrap_or_else(|| self.get(p));
+            let new = self.update_shape(old, n, opposite(d), now);
             self.observe(n, old, opposite(d));
             if new != old {
                 if new == AIR {
@@ -747,7 +751,7 @@ impl<'a> Edits<'a> {
         dist
     }
 
-    fn scaffold_state(&self, id: BlockId, p: IVec3) -> BlockId {
+    pub(crate) fn scaffold_state(&self, id: BlockId, p: IVec3) -> BlockId {
         let d = self.scaffold_distance(p);
         withb(with(id, "distance", &d.to_string()), "bottom", d > 0 && !named(self.get(p + vec(DOWN)), "scaffolding"))
     }
@@ -980,6 +984,9 @@ impl<'a> Edits<'a> {
     pub(crate) fn update_shape(&mut self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
         if crate::behavior::any() && (crate::level::kind(id) == crate::level::Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::UPDATE_SHAPE)) {
             return self.mod_update_shape(id, p, d, n);
+        }
+        if let Some(s) = self.crumble_shape(id, p, d) {
+            return s;
         }
         self.vanilla_shape(id, p, d, n)
     }

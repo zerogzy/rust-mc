@@ -1,18 +1,18 @@
-//! 红石。按“电路图”的思路重写：红石线整张网一次算完（先找出连在一起的线，再从最强的电源往外传，每格弱 1），
-//! 算完才通知用电的东西，所以没有原版逐格更新的顺序怪癖。
-//!
-//! 有意不保留的原版怪癖：半连接（活塞、发射器隔一格被激活）、红石火把烧断、一刻脉冲让黏性活塞丢下方块。
+//! 红石：谁在供电、各元件听到邻居变化时和计划刻到点时做什么。照原版 26.3，逐格更新，怪癖都在：半连接、位置相关的
+//! 更新次序、红石火把烧断、短脉冲让黏性活塞丢下方块。更新的次序和通知范围在 updates.rs（openspec 变更 vanilla-redstone）。
 //!
 //! 方向约定跟原版一样：`d` = 从用电的一方指向供电的一方。
 
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, kind, slots};
-use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
+use crate::place::{DOWN, E, Edits, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
 use crate::rules::rules;
 use glam::{DVec3, IVec3};
-use std::collections::{BinaryHeap, HashMap};
 use world::blocks::{DIR_NAMES, flag, opposite, reg};
 use world::{AIR, BlockId};
+
+/// 红石火把：60 刻里灭 8 次就烧断，烧断后过 160 刻再试（`RedstoneTorchBlock`）。
+const BURN: (u64, usize, u64) = (60, 8, 160);
 
 /// 音符盒上面放头颅时的“乐器”。
 const HEADS: [&str; 7] = ["zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"];
@@ -213,98 +213,6 @@ impl Edits<'_> {
         })
     }
 
-    // ---------------- 红石线 ----------------
-
-    /// 从 `p` 能走到的别的线：(位置, p 的电能不能传给它)。
-    fn wire_links(&self, p: IVec3, out: &mut Vec<(IVec3, bool)>) {
-        out.clear();
-        let wire = |q: IVec3| kind(self.get(q)) == Kind::Wire;
-        let roof = conducts(self.get(p + vec(UP)));
-        let floor = conducts(self.get(p + vec(DOWN)));
-        for d in HORIZONTAL {
-            let q = p + vec(d);
-            let id = self.get(q);
-            if kind(id) == Kind::Wire {
-                out.push((q, true));
-                continue;
-            }
-            // 上面一阶的线总能读到下面的；下面的要读上面的，中间那格得是实心的（玻璃、台阶只往上传）
-            let (hi, lo) = (q + vec(UP), q + vec(DOWN));
-            if !roof && wire(hi) {
-                out.push((hi, true));
-            }
-            if !conducts(id) && wire(lo) {
-                out.push((lo, floor));
-            }
-        }
-    }
-
-    pub(crate) fn update_wires(&mut self) {
-        let mut todo = std::mem::take(&mut self.lv.wires);
-        let mut net: Vec<IVec3> = Vec::new();
-        let mut at: HashMap<IVec3, usize> = HashMap::new();
-        let mut links = Vec::new();
-        while let Some(p) = todo.pop() {
-            if at.contains_key(&p) || kind(self.get(p)) != Kind::Wire || net.len() >= 8192 {
-                continue;
-            }
-            at.insert(p, net.len());
-            net.push(p);
-            self.wire_links(p, &mut links);
-            todo.extend(links.iter().map(|l| l.0));
-        }
-        // 每根线自己从外面拿到多少电
-        self.lv.wires_off = true;
-        let mut power: Vec<u8> = net.iter().map(|&p| self.signal(p)).collect();
-        self.lv.wires_off = false;
-        let mut heap: BinaryHeap<(u8, usize)> = power.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, &v)| (v, i)).collect();
-        while let Some((v, i)) = heap.pop() {
-            if v < power[i] || v <= 1 {
-                continue;
-            }
-            self.wire_links(net[i], &mut links);
-            for &(q, gives) in &links {
-                if let Some(&j) = at.get(&q)
-                    && gives
-                    && power[j] < v - 1
-                {
-                    power[j] = v - 1;
-                    heap.push((v - 1, j));
-                }
-            }
-        }
-        let mut changed = Vec::new();
-        for (i, &p) in net.iter().enumerate() {
-            let id = self.get(p);
-            if num(id, "power") as u8 != power[i] {
-                self.put(p, with(id, "power", &power[i].to_string()));
-                changed.push(p);
-            }
-        }
-        // 全部写好以后再通知
-        for p in changed {
-            for d in 0..6 {
-                let q = p + vec(d);
-                let id = self.get(q);
-                self.observe(q, id, opposite(d));
-                self.mark_user(q, id);
-                if conducts(id) {
-                    for k in 0..6 {
-                        let t = q + vec(k);
-                        let id = self.get(t);
-                        self.mark_user(t, id);
-                    }
-                }
-            }
-        }
-    }
-
-    fn mark_user(&mut self, p: IVec3, id: BlockId) {
-        if !matches!(kind(id), Kind::Wire | Kind::Plain) {
-            self.lv.mark(p);
-        }
-    }
-
     // ---------------- 中继器、比较器 ----------------
 
     fn diode_input(&self, p: IVec3, id: BlockId) -> u8 {
@@ -399,7 +307,7 @@ impl Edits<'_> {
             Kind::Plain | Kind::Liquid => {}
             Kind::Tech => self.ie_neighbor(p, id),
             Kind::IeSlope => self.slope_neighbor(p),
-            Kind::Wire => self.lv.wires.push(p),
+            Kind::Wire => self.wire_strength(p, id),
             Kind::Torch | Kind::WallTorch => {
                 if on(id, "lit") == self.torch_off(p, id) {
                     self.lv.schedule(p, 2, 0, false);
@@ -408,7 +316,7 @@ impl Edits<'_> {
             Kind::Repeater => {
                 let locked = self.side_input(p, id, true) > 0;
                 if locked != on(id, "locked") {
-                    self.set(p, withb(id, "locked", locked));
+                    self.set_quietly(p, withb(id, "locked", locked));
                 }
                 let (is, want) = (on(id, "powered"), self.diode_input(p, id) > 0);
                 if !locked && is != want {
@@ -430,7 +338,7 @@ impl Edits<'_> {
                     if lit {
                         self.lv.schedule(p, 4, 0, false);
                     } else {
-                        self.set(p, withb(id, "lit", true));
+                        self.set_quietly(p, withb(id, "lit", true));
                     }
                 }
             }
@@ -459,18 +367,23 @@ impl Edits<'_> {
                 }
             }
             Kind::Dispenser | Kind::Dropper | Kind::Crafter => {
-                let v = self.powered(p);
+                // 发射器、投掷器上面那格有电也算（半连接），合成器不算
+                let crafter = kind(id) == Kind::Crafter;
+                let v = self.powered(p) || !crafter && self.powered(p + vec(UP));
                 if v != on(id, "triggered") {
+                    let mut s = withb(id, "triggered", v);
                     if v {
                         self.lv.schedule(p, 4, 0, false);
+                    } else if crafter {
+                        s = withb(s, "crafting", false);
                     }
-                    self.set(p, withb(id, "triggered", v));
+                    self.set_quietly(p, s);
                 }
             }
             Kind::Hopper => {
                 let v = !self.powered(p);
                 if v != on(id, "enabled") {
-                    self.set(p, withb(id, "enabled", v));
+                    self.set_quietly(p, withb(id, "enabled", v));
                 }
             }
             Kind::Piston => self.check_piston(p, id),
@@ -486,11 +399,6 @@ impl Edits<'_> {
                 let v = self.powered(p) || self.rail_signal(p, id, true, 0) || self.rail_signal(p, id, false, 0);
                 if v != on(id, "powered") {
                     self.set(p, withb(id, "powered", v));
-                    // 同一条线上高一阶低一阶的也要跟着重算
-                    for d in HORIZONTAL {
-                        self.lv.mark(p + vec(d) + vec(UP));
-                        self.lv.mark(p + vec(d) + vec(DOWN));
-                    }
                 }
             }
             Kind::Tnt => {
@@ -569,12 +477,37 @@ impl Edits<'_> {
             let pitch = self.float() * 0.1 + 0.9;
             self.lv.sound(p, swing_sound(id, v), 1.0, pitch);
         }
-        self.set(p, withb(withb(id, "powered", v), "open", v));
+        self.set_quietly(p, withb(withb(id, "powered", v), "open", v));
     }
 
     fn torch_off(&self, p: IVec3, id: BlockId) -> bool {
         let d = if kind(id) == Kind::WallTorch { opposite(facing_of(id)) } else { DOWN };
         self.emitted(p + vec(d), d) > 0
+    }
+
+    /// RedstoneTorchBlock.tick。
+    fn torch_tick(&mut self, p: IVec3, id: BlockId) {
+        let (off, now) = (self.torch_off(p, id), self.lv.time);
+        self.lv.toggles.retain(|t| now - t.1 <= BURN.0);
+        if on(id, "lit") {
+            if off {
+                self.set(p, withb(id, "lit", false));
+                self.lv.toggles.push((p, now));
+                if self.burnt_out(p) {
+                    let pitch = 2.6 + (self.float() - self.float()) * 0.8;
+                    self.lv.sound(p, "block.redstone_torch.burnout", 0.5, pitch);
+                    self.lv.puff("smoke", p.as_dvec3() + 0.5, DVec3::splat(0.3), 5);
+                    self.lv.schedule(p, BURN.2, 0, false);
+                }
+            }
+        } else if !off && !self.burnt_out(p) {
+            self.set(p, withb(id, "lit", true));
+        }
+    }
+
+    /// RedstoneTorchBlock.isToggledTooFrequently。
+    fn burnt_out(&self, p: IVec3) -> bool {
+        self.lv.toggles.iter().filter(|t| t.0 == p).count() >= BURN.1
     }
 
     // ---------------- 到点了 ----------------
@@ -589,16 +522,14 @@ impl Edits<'_> {
         if crate::behavior::overridden(id, crate::behavior::over::TICK) {
             return self.mod_tick(p, id, owner);
         }
+        if self.crumble_tick(p, id) {
+            return;
+        }
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),
             Kind::KcTeapot => self.teapot_drip_fill(p),
             Kind::KtTap => self.kt_tap_done(p, id),
-            Kind::Torch | Kind::WallTorch => {
-                let off = self.torch_off(p, id);
-                if on(id, "lit") == off {
-                    self.set(p, withb(id, "lit", !off));
-                }
-            }
+            Kind::Torch | Kind::WallTorch => self.torch_tick(p, id),
             Kind::Repeater => {
                 if on(id, "locked") {
                     return;
@@ -606,10 +537,10 @@ impl Edits<'_> {
                 let want = self.diode_input(p, id) > 0;
                 if on(id, "powered") {
                     if !want {
-                        self.set(p, withb(id, "powered", false));
+                        self.set_quietly(p, withb(id, "powered", false));
                     }
                 } else {
-                    self.set(p, withb(id, "powered", true));
+                    self.set_quietly(p, withb(id, "powered", true));
                     if !want {
                         self.lv.schedule(p, num(id, "delay") as u64 * 2, -2, false);
                     }
@@ -618,20 +549,16 @@ impl Edits<'_> {
             Kind::Comparator => {
                 let (out, want) = self.comparator_output(p, id);
                 let old = std::mem::replace(&mut self.entity(p).data[0], out as u16) as u8;
-                if on(id, "powered") != want {
-                    self.set(p, withb(id, "powered", want));
-                }
-                if old != out {
-                    let q = p + vec(opposite(facing_of(id)));
-                    self.lv.mark(q);
-                    for d in 0..6 {
-                        self.lv.mark(q + vec(d));
+                if old != out || reg().is(id, "mode", "compare") {
+                    if on(id, "powered") != want {
+                        self.set_quietly(p, withb(id, "powered", want));
                     }
+                    self.notify_front(p, id);
                 }
             }
             Kind::Lamp => {
                 if on(id, "lit") && !self.powered(p) {
-                    self.set(p, withb(id, "lit", false));
+                    self.set_quietly(p, withb(id, "lit", false));
                 }
             }
             Kind::Button => {
@@ -649,11 +576,12 @@ impl Edits<'_> {
             Kind::Hook => self.update_hook(p, id),
             Kind::Observer => {
                 if on(id, "powered") {
-                    self.set(p, withb(id, "powered", false));
+                    self.set_quietly(p, withb(id, "powered", false));
                 } else {
-                    self.set(p, withb(id, "powered", true));
+                    self.set_quietly(p, withb(id, "powered", true));
                     self.lv.schedule(p, 2, 0, false);
                 }
+                self.notify_front(p, id);
             }
             Kind::Target => {
                 if num(id, "power") != 0 {
@@ -722,7 +650,7 @@ impl Edits<'_> {
             (withb(id, "powered", n > 0), n > 0, 20)
         };
         if new != id {
-            self.set(p, new);
+            self.set_quietly(p, new);
             if now != was {
                 self.lv.sound(p, format!("{}.click_{}", sound_set(id), if now { "on" } else { "off" }), 1.0, 1.0);
             }

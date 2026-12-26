@@ -1,8 +1,10 @@
 //! 活塞：推得动哪些（原版 PistonStructureResolver）、推两刻的过程（PistonMovingBlockEntity）。
 
+use crate::behavior::{UPDATE_ALL, UPDATE_CLIENTS, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON};
 use crate::collide::Aabb;
 use crate::level::{Event, Kind, Moving, kind};
 use crate::place::{DOWN, Edits, UP, base, face, facing_of, is, on, vec, with, withb};
+use crate::updates::{BlockEvent, hash_order};
 use glam::{DVec3, IVec3};
 use world::blocks::{Push, opposite, reg};
 use world::{AIR, BlockId, LevelHeight};
@@ -166,54 +168,83 @@ impl Plan {
 }
 
 impl Edits<'_> {
-    /// 除了推的那面，其他五面有电就伸出去。
+    /// PistonBaseBlock.getNeighborSignal：除了推的那面，其他几面有电就伸出去；上面那格的四周和顶上有电也算（半连接）。
     fn piston_signal(&self, p: IVec3, f: usize) -> bool {
-        (0..6).any(|d| d != f && self.emitted(p + vec(d), d) > 0)
+        let up = p + vec(UP);
+        (0..6).any(|d| d != f && self.emitted(p + vec(d), d) > 0) || self.emitted(p, DOWN) > 0 || (0..6).any(|d| d != DOWN && self.emitted(up + vec(d), d) > 0)
     }
 
+    /// PistonBaseBlock.checkIfExtend：只排方块事件，到这一刻的方块事件阶段再动。
     pub(crate) fn check_piston(&mut self, p: IVec3, id: BlockId) {
         let f = facing_of(id);
-        let want = self.piston_signal(p, f);
-        let out = on(id, "extended");
-        if want == out {
-            return;
+        let what = match (self.piston_signal(p, f), on(id, "extended")) {
+            (true, false) if Plan::new(self, p, f, true).is_some() => 0,
+            (false, true) => {
+                // 前面那块还没推到位就要缩：不拉它回来（黏性活塞丢下方块）
+                let early = self.lv.moving.get(&(p + vec(f) * 2)).is_some_and(|m| m.extending && m.dir == f && (m.old < 0.5 || m.ticked == self.lv.time || self.lv.handling));
+                if early { 2 } else { 1 }
+            }
+            _ => return,
+        };
+        let ev = BlockEvent { pos: p, block: reg().state(id).block, what };
+        if !self.lv.block_events.contains(&ev) {
+            self.lv.block_events.push_back(ev);
         }
-        let front = p + vec(f);
-        // 还在动：等它停下来（停下时会再通知一次）
-        if self.lv.moving.contains_key(&front) || self.lv.moving.contains_key(&(front + vec(f))) {
-            return;
+    }
+
+    /// PistonBaseBlock.triggerEvent。`what`：0 伸出去，1 缩回来，2 缩回来但不拉方块。
+    pub(crate) fn piston_event(&mut self, p: IVec3, id: BlockId, what: u8) {
+        let f = facing_of(id);
+        let powered = self.piston_signal(p, f);
+        if powered && what != 0 {
+            return self.set_quietly(p, withb(id, "extended", true));
         }
-        if want {
-            if self.move_blocks(p, id, f, true) {
-                self.set(p, withb(id, "extended", true));
+        if what == 0 {
+            if powered && self.move_blocks(p, id, f, true) {
+                self.set_with(p, withb(id, "extended", true), UPDATE_ALL | UPDATE_MOVE_BY_PISTON);
                 let pitch = self.float() * 0.25 + 0.6;
                 self.lv.sound(p, "block.piston.extend", 0.5, pitch);
             }
             return;
         }
+        let front = p + vec(f);
+        self.settle_now(front);
         let sticky_piston = name(id) == "sticky_piston";
-        let moving = base("moving_piston");
-        let slot = with(face(moving, f), "type", if sticky_piston { "sticky" } else { "normal" });
+        let slot = with(face(base("moving_piston"), f), "type", if sticky_piston { "sticky" } else { "normal" });
         // 底座先变成“移动中”，两刻后恢复
         self.put(p, slot);
-        self.lv.moving.insert(p, Moving { id: withb(id, "extended", false), dir: opposite(f), extending: false, source: true, progress: 0.0, old: 0.0 });
-        let pulled = sticky_piston && {
+        self.start_moving(p, withb(id, "extended", false), opposite(f), false, true);
+        self.lv.updates.around(p);
+        self.shapes(p, None);
+        self.flush();
+        let mut pulled = false;
+        if sticky_piston {
             let q = p + vec(f) * 2;
-            let n = self.get(q);
-            let ok = n != AIR && pushable(self.height, n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
-            ok && self.move_blocks(p, id, f, false)
-        };
+            if self.lv.moving.get(&q).is_some_and(|m| m.extending && m.dir == f) && kind(self.get(q)) == Kind::Moving {
+                self.settle_now(q);
+                pulled = true;
+            } else {
+                let n = self.get(q);
+                let ok = what == 1 && n != AIR && pushable(self.height, n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
+                if ok {
+                    self.move_blocks(p, id, f, false);
+                    pulled = true;
+                }
+            }
+        }
         if !pulled {
             self.set(front, AIR);
-        }
-        for d in 0..6 {
-            self.lv.mark(p + vec(d));
         }
         let pitch = self.float() * 0.15 + 0.6;
         self.lv.sound(p, "block.piston.contract", 0.5, pitch);
     }
 
-    /// PistonBaseBlock.moveBlocks。
+    fn start_moving(&mut self, p: IVec3, id: BlockId, dir: usize, extending: bool, source: bool) {
+        self.lv.seq += 1;
+        self.lv.moving.insert(p, Moving { id, dir, extending, source, progress: 0.0, old: 0.0, born: self.lv.seq, ticked: 0 });
+    }
+
+    /// PistonBaseBlock.moveBlocks。摆放时只发形状更新，全部摆好以后才通知邻居（原来的位置，从最远的开始）。
     fn move_blocks(&mut self, p: IVec3, id: BlockId, f: usize, extending: bool) -> bool {
         let head = p + vec(f);
         if !extending && kind(self.get(head)) == Kind::PistonHead {
@@ -232,94 +263,95 @@ impl Edits<'_> {
             let to = q + vec(dir);
             gone.retain(|g| *g != to);
             self.put(to, moving);
-            self.lv.moving.insert(to, Moving { id: withb(b, "waterlogged", false), dir, extending, source: false, progress: 0.0, old: 0.0 });
+            self.start_moving(to, withb(b, "waterlogged", false), dir, extending, false);
+            self.shapes(to, None);
         }
         if extending {
             let sticky_piston = name(id) == "sticky_piston";
             let h = with(with(face(base("piston_head"), f), "type", if sticky_piston { "sticky" } else { "normal" }), "short", "false");
             gone.retain(|g| *g != head);
             self.put(head, moving);
-            self.lv.moving.insert(head, Moving { id: h, dir, extending: true, source: true, progress: 0.0, old: 0.0 });
+            self.start_moving(head, h, dir, true, true);
+            self.shapes(head, None);
         }
-        for g in gone {
-            // 先当成原来的方块被拿走，邻居才会跟着变
-            self.set(g, AIR);
+        hash_order(&mut gone);
+        for &g in &gone {
+            self.set_with(g, AIR, UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_MOVE_BY_PISTON);
         }
-        for (q, b) in blocks {
-            self.lv.mark(q);
-            for d in 0..6 {
-                let n = q + vec(d);
-                self.lv.mark(n);
-                let o = self.get(n);
-                self.observe(n, o, opposite(d));
-            }
-            if reg().state(b).flag(world::blocks::flag::ANALOG) {
-                self.analog_changed(q);
-            }
+        for &g in &gone {
+            self.shapes(g, None);
         }
+        for &(q, _) in blocks.iter().rev() {
+            self.lv.updates.around(q);
+        }
+        if extending {
+            self.lv.updates.around(head);
+        }
+        self.flush();
         true
     }
 
-    /// 每刻走半格，第三刻落定。
+    /// 停在目的地：按新邻居算形状，站不住就碎。
+    fn settle(&mut self, p: IVec3, id: BlockId) {
+        let mut new = id;
+        for d in crate::place::UPDATE_ORDER {
+            if new != AIR {
+                let n = self.get(p + vec(d));
+                new = self.update_shape(new, p, d, n);
+            }
+        }
+        if new == AIR {
+            self.set_with(p, id, UPDATE_KNOWN_SHAPE | UPDATE_MOVE_BY_PISTON);
+            return self.destroy(p, id, None, true);
+        }
+        let new = withb(new, "waterlogged", false);
+        self.set_with(p, new, UPDATE_ALL | UPDATE_MOVE_BY_PISTON);
+        // 侦测器被推到位也算看见了变化（`updateFromNeighbourShapes` 里调了它的 `updateShape`）
+        let now = self.get(p);
+        if kind(now) == Kind::Observer {
+            self.observe(p, now, facing_of(now));
+        }
+        self.lv.updates.one(p);
+    }
+
+    /// PistonMovingBlockEntity.finalTick：不等走完，现在就停下；是活塞头就没了。
+    fn settle_now(&mut self, p: IVec3) {
+        let Some(m) = self.lv.moving.get(&p).copied().filter(|m| m.old < 1.0) else { return };
+        self.lv.moving.remove(&p);
+        if kind(self.get(p)) == Kind::Moving {
+            if m.source {
+                self.set(p, AIR);
+                self.lv.updates.one(p);
+            } else {
+                self.settle(p, m.id);
+            }
+        }
+        self.flush();
+    }
+
+    /// 每刻走半格，第三刻落定。先动的先算，一格一格来：前一格落定、通知完，再轮到后一格。
     pub(crate) fn move_pistons(&mut self) {
         if self.lv.moving.is_empty() {
             return;
         }
-        let mut list: Vec<(IVec3, Moving)> = self.lv.moving.iter().map(|(p, m)| (*p, *m)).collect();
-        list.sort_by_key(|(p, _)| (p.y, p.x, p.z));
-        let mut done = Vec::new();
-        for (p, mut m) in list {
-            if !self.loaded_at(p) {
-                continue;
-            }
-            m.old = m.progress;
+        let mut list: Vec<(IVec3, u64)> = self.lv.moving.iter().map(|(p, m)| (*p, m.born)).collect();
+        list.sort_by_key(|(p, born)| (*born, p.y, p.x, p.z));
+        for (p, born) in list {
+            // 前面那些落定时可能让它提前停下，或者换成了新的一块
+            let Some(mut m) = self.lv.moving.get(&p).copied().filter(|m| m.born == born && self.loaded_at(p)) else { continue };
+            (m.ticked, m.old) = (self.lv.time, m.progress);
             if m.old >= 1.0 {
                 self.lv.moving.remove(&p);
-                done.push((p, m));
+                if kind(self.get(p)) == Kind::Moving {
+                    self.settle(p, m.id);
+                }
+                self.flush();
                 continue;
             }
             m.progress = (m.progress + 0.5).min(1.0);
             self.shove(p, &m);
             self.lv.moving.insert(p, m);
         }
-        let mut place = Vec::new();
-        for (p, m) in done {
-            if kind(self.get(p)) != Kind::Moving {
-                continue;
-            }
-            if m.source && m.extending || !m.source || kind(m.id) == Kind::Piston {
-                place.push((p, m.id));
-            } else {
-                place.push((p, AIR));
-            }
-        }
-        // 先全部落位再通知，免得一半没到位就有人反应
-        for &(p, id) in &place {
-            self.put(p, id);
-        }
-        for (p, id) in place {
-            if id != AIR && !self.survives(id, p) {
-                self.destroy(p, id, None, true);
-                continue;
-            }
-            self.put(p, AIR);
-            self.set(p, id);
-            if id == AIR {
-                for d in 0..6 {
-                    self.lv.mark(p + vec(d));
-                }
-            }
-            // 形状要按新邻居算（栅栏、楼梯……）
-            for d in 0..6 {
-                let now = self.get(p);
-                let n = self.get(p + vec(d));
-                let new = self.update_shape(now, p, d, n);
-                if new != now {
-                    self.set(p, new);
-                }
-            }
-        }
-        self.flush();
     }
 
     /// 把站在路上的东西推走。
