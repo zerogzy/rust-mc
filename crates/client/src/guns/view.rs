@@ -3,6 +3,8 @@
 use gfx::FxVertex;
 use glam::{DVec3, EulerRot, Mat3, Mat4, Quat, Vec3};
 use sim::item::Stack;
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use super::data::{self, Ctx, Show, show};
 use super::effects::{Eye, cell, ease_out, once};
@@ -463,11 +465,11 @@ impl Guns {
             let pose = Mat4::from_translation((at - cam.pos).as_vec3()) * Mat4::from_rotation_y(ry) * Mat4::from_rotation_x(std::f32::consts::PI - rx);
             let root = pose * place(&shown(m.item, "ground"), false) * shift(-0.5, -0.5, -0.5);
             solid(paint, Layer::World, d.id, 0, &root, light(at));
-            if m.burning() {
+            if m.burning {
                 let l = look::look(m.item);
                 let nozzle = l.as_ref().and_then(|l| l.model.find("nozzle").map(|b| l.model.bones[b as usize].pivot / 16.0)).unwrap_or_default();
                 let p = (root * Mat4::from_translation(CENTER)).transform_point3(nozzle);
-                self.fx.plume(paint, &eye, cam.pos + p.as_dvec3(), (-v).as_vec3().normalize_or(Vec3::Y), m.roll);
+                self.fx.plume(paint, &eye, cam.pos + p.as_dvec3(), (-v).as_vec3().normalize_or(Vec3::Y), (m.id as f32 * 137.5) % 360.0);
             }
         }
     }
@@ -549,7 +551,8 @@ pub fn solid(paint: &mut Paint, layer: Layer, id: world::BlockId, tag: u32, root
 
 /// 有没有立体模型可画。
 pub fn is_solid(id: world::BlockId) -> bool {
-    data::def(id).is_some_and(|d| d.solid)
+    static SOLID: LazyLock<HashSet<world::BlockId>> = LazyLock::new(|| data::data().defs.iter().filter(|d| look::solid(&d.name)).map(|d| d.id).collect());
+    SOLID.contains(&id)
 }
 
 /// 背着、挂着：侧面朝外，和拿在手里一样大。

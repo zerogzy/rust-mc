@@ -1,10 +1,14 @@
-//! 命令试玩（`--ui-test commands:<rules|chat>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
+//! 命令试玩（`--ui-test commands:<名字>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
 //! 和真人输入走同一条路，每隔几刻走一步，边走边核对结果，最后截一张图。
 //!
 //! - `rules`：`difficulty`、`gamerule`、`tick freeze` 以后牛不动而人能走、`tick unfreeze` 以后世界接着走、
 //!   `spawnpoint` 以后 `kill` 自己，不出死亡界面、在设的地方重生、东西还在。
 //! - `chat`（openspec 变更 commands-chat 第 6 组）：`help`、`list`、`me`、`msg`、`version`、`datapack list`、`compute`，
 //!   反馈都在聊天栏里；最后留着没发出去的 `/datapack `，看得到补全。
+//! - `ftb`（openspec 变更 ftb-essentials-mod 第 4 组，要带 `--mods ftbessentials`）：`sethome`、走开、`home`、`back`、
+//!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
+//! - `options`、`options-rules`、`options-lock`（openspec 变更 world-options 第 3 组）：暂停菜单点进「世界选项」，打开"允许命令"、
+//!   换个人模式和难度，应用；再停在这一页、游戏规则页（改一条、写错一条）、锁难度的弹窗。
 //!
 //! 配 `--out` 时截完退出，有一步不对退出码就是 1。
 
@@ -35,6 +39,10 @@ pub(crate) struct Play {
 enum What {
     Rules,
     Chat,
+    Ftb,
+    Options,
+    OptionsRules,
+    OptionsLock,
     /// 名字不认得：第一步就截图（退出码 1）。
     Bad,
 }
@@ -52,8 +60,12 @@ impl App {
         let what = match name {
             "rules" => What::Rules,
             "chat" => What::Chat,
+            "ftb" => What::Ftb,
+            "options" => What::Options,
+            "options-rules" => What::OptionsRules,
+            "options-lock" => What::OptionsLock,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、options、options-rules、options-lock）");
                 What::Bad
             }
         };
@@ -70,7 +82,7 @@ impl App {
 
     /// 命令试玩每刻走一步。
     pub(crate) fn command_play(&mut self) {
-        let Some(mut p) = self.cmd_play.take() else { return };
+        let Some(mut p) = self.cmd_play.take_if(|p| !matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
         let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
@@ -79,7 +91,10 @@ impl App {
                 match p.what {
                     What::Rules => self.play_rules(&mut p),
                     What::Chat => self.play_chat(&mut p),
+                    What::Ftb => self.play_ftb(&mut p),
                     What::Bad => self.command_play_finish(&mut p),
+                    // 菜单开着不走刻，在 `command_play_options` 里按帧走
+                    What::Options | What::OptionsRules | What::OptionsLock => {}
                 }
                 p.step = p.step.saturating_add(1);
             }
@@ -166,7 +181,7 @@ impl App {
                 let l = self.said(100);
                 let has = |s: &str| l.iter().any(|l| l.starts_with(s));
                 p.check(l.len() > 40 && l.iter().all(|l| l.starts_with('/')), &format!("help 一行一条（{} 行）", l.len()));
-                p.check(has("/time ") && has("/heal"), "help 里有原版的 time、写死的 heal");
+                p.check(has("/time ") && !has("/heal"), "help 里有原版的 time，没有 FTB 的 heal");
                 self.type_command("version", true);
             }
             2 => {
@@ -203,6 +218,55 @@ impl App {
         }
     }
 
+    /// 模组「FTB Essentials」的指令，要带 `--mods ftbessentials`。
+    fn play_ftb(&mut self, p: &mut Play) {
+        let (home, away) = (DVec3::new(0.5, 64.0, 0.5), DVec3::new(20.5, 64.0, 20.5));
+        let at = self.camera.game.player.pos;
+        match p.step {
+            0 => {
+                let h = crate::commands::hints("", &self.camera);
+                p.check(["home", "heal", "kit"].iter().all(|w| h.iter().any(|h| h == w)), "补全里有 home、heal、kit（没有就是没带 --mods ftbessentials）");
+                self.type_command("sethome", true);
+            }
+            1 => self.type_command("tp @s 20.5 64 20.5", true),
+            2 => {
+                p.check(at.distance(away) < 1.0, &format!("tp 走开了（现在在 {at:.2}）"));
+                self.type_command("home", true);
+            }
+            3 => {
+                p.check(at.distance(home) < 1.0, &format!("home 回到设家的地方（现在在 {at:.2}）"));
+                self.type_command("back", true);
+            }
+            4 => {
+                p.check(at.distance(away) < 1.0, &format!("back 回到传送之前的地方（现在在 {at:.2}）"));
+                self.camera.game.player.hurt(sim::vitals::Cause::Magic, 8.0);
+                p.check(self.camera.game.player.vitals.health == 12.0, "受伤以后剩 12 点血");
+                self.type_command("heal", true);
+            }
+            5 => {
+                p.check(self.camera.game.player.vitals.health == 20.0, "heal 把血回满");
+                self.type_command("open crafting", true);
+            }
+            6 => {
+                p.check(self.gui.as_ref().is_some_and(|g| g.screen.is_some()), "open crafting 打开了界面");
+                self.close_screen();
+                self.type_command("kit create_from_player_inv starter 10m", true);
+            }
+            7 => {
+                p.check(self.said(1).iter().any(|l| l.contains("starter")), "套件建好了");
+                self.type_command("kit show starter", true);
+            }
+            8 => self.type_command("home", true),
+            9 => {
+                p.check(at.distance(away) < 1.0, "冷却没过，home 不传送");
+                self.said(20).iter().for_each(|l| println!("  {l}"));
+                self.type_command("kit ", false);
+            }
+            10 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
     /// 做完：打印聊天栏里说过的话、截图（只截一次）。
     fn command_play_finish(&mut self, p: &mut Play) {
         if p.shot {
@@ -211,5 +275,82 @@ impl App {
         p.shot = true;
         println!("命令试玩 {:?} 做完，出错 {} 处", p.what, p.errors);
         self.renderer.as_mut().unwrap().want_shot();
+    }
+}
+
+/// 一步之间等几帧。菜单开着时世界不走刻，按帧数。
+const FRAMES: u64 = 15;
+
+impl App {
+    /// 世界选项的试玩（openspec 变更 world-options 第 3 组）：每帧调，点击、打字都造成窗口事件。
+    pub(crate) fn command_play_options(&mut self, el: &winit::event_loop::ActiveEventLoop) {
+        let Some(mut p) = self.cmd_play.take_if(|p| matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
+        if self.renderer.is_some() && self.load_done.is_some() && !p.shot {
+            p.next += 1;
+            if p.next.is_multiple_of(FRAMES) {
+                if let Err(e) = self.play_options(el, &mut p) {
+                    p.check(false, &format!("第 {} 步：{e}", p.step));
+                    self.command_play_finish(&mut p);
+                }
+                p.step += 1;
+            }
+        }
+        self.cmd_play = Some(p);
+    }
+
+    fn play_options(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &mut Play) -> Result<(), String> {
+        use crate::gui::menu::world_opts::WorldOpt::*;
+        use crate::gui::menu::{Do, Field, Page};
+        use sim::gamerules::{Difficulty, Rule};
+        use winit::application::ApplicationHandler;
+        let g = &self.camera.game;
+        match (p.what, p.step) {
+            (_, 0) => {
+                let g = &mut self.camera.game;
+                g.allow_commands = false;
+                g.lv.default_mode = GameMode::Survival;
+                g.player.set_mode(GameMode::Survival);
+                self.pause();
+            }
+            (_, 1) => self.click_do(el, Do::Open(Page::World))?,
+            (_, 2) => self.click_do(el, Do::WorldOpt(AllowCommands))?,
+            (_, 3) => self.click_do(el, Do::WorldOpt(PersonalMode))?,
+            (_, 4) => self.click_do(el, Do::WorldOpt(Difficulty))?,
+            (_, 5) => {
+                p.check(!g.allow_commands && g.player.mode == GameMode::Survival && g.lv.difficulty == Difficulty::Normal, "没点应用以前世界没变");
+                self.click_do(el, Do::WorldApply)?;
+            }
+            (_, 6) => {
+                p.check(g.allow_commands, "应用以后允许命令");
+                p.check(g.player.mode == GameMode::Creative && g.lv.default_mode == GameMode::Survival, "应用以后玩家是创造，默认模式还是生存");
+                p.check(g.lv.difficulty == Difficulty::Hard, "应用以后难度是困难");
+                self.expect(Page::Pause.id())?;
+                self.click_do(el, Do::Open(Page::World))?;
+            }
+            (What::OptionsLock, 7) => self.click_do(el, Do::WorldOpt(Lock))?,
+            (What::OptionsLock, 8) => self.click_do(el, Do::WorldApply)?,
+            (What::OptionsLock, 9) => {
+                p.check(!g.lv.difficulty_locked, "弹窗里还没点是，没有锁");
+                self.expect(Page::LockDifficulty.id())?;
+                self.command_play_finish(p);
+            }
+            (What::OptionsRules, 7) => self.click_do(el, Do::Open(Page::GameRules))?,
+            // 搜索框一打开就能打字
+            (What::OptionsRules, 8) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("KEEP_INV".into()))),
+            (What::OptionsRules, 9) => self.click_do(el, Do::Rule(Rule::KEEP_INVENTORY))?,
+            (What::OptionsRules, 10) => self.click_do(el, Do::RulesDone)?,
+            (What::OptionsRules, 11) => {
+                p.check(g.lv.game_rules.on(Rule::KEEP_INVENTORY), "点完成以后 keep_inventory 是开");
+                self.expect(Page::World.id())?;
+                self.click_do(el, Do::Open(Page::GameRules))?;
+            }
+            // 搜出几条整数的，写一个错的数，留着红字
+            (What::OptionsRules, 12) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("max_".into()))),
+            (What::OptionsRules, 13) => self.click_do(el, Do::Field(Field::Rule(Rule::MAX_BLOCK_MODIFICATIONS)))?,
+            (What::OptionsRules, 14) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("x".into()))),
+            (_, 7) => self.click_do(el, Do::WorldOpt(Difficulty))?,
+            _ => self.command_play_finish(p),
+        }
+        Ok(())
     }
 }
