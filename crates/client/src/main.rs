@@ -217,6 +217,8 @@ mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
 #[cfg(test)]
+mod scenario_entity_sync;
+#[cfg(test)]
 mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;

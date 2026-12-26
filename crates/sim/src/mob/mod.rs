@@ -15,6 +15,7 @@ pub mod farm;
 mod harm;
 pub mod kind;
 pub mod leash;
+pub mod shown;
 mod path;
 mod pest;
 pub mod teams;
@@ -195,6 +196,10 @@ pub struct Mob {
     pub effects: Vec<crate::effect::MobEffectInstance>,
     /// 模组加的数据：字段、附件、属性修饰符、Goal 的运行状态（mod-entity-ai design.md D5）。没有时是 None。
     pub(crate) ext: Option<Box<ext::Ext>>,
+    /// 这一刻没让它走（离玩家太远）。
+    still: bool,
+    /// 副本：服务端发来的最大血量，修饰符不发。
+    seen_max: Option<f32>,
 }
 
 impl Mob {
@@ -239,6 +244,9 @@ impl Mob {
         self.death == 0
     }
     pub fn max_hp(&self) -> f32 {
+        if let Some(max) = self.seen_max {
+            return max;
+        }
         if self.modified(types::Attribute::MaxHealth) {
             return self.attribute_value(types::Attribute::MaxHealth) as f32;
         }
@@ -299,6 +307,11 @@ impl Mob {
     /// 标志位、死没死、摞没摞着要先换成这一刻的（openspec 变更 entity-sync D3）。
     pub fn limbs(&mut self, pos: DVec3, on_ground: bool) {
         self.remember();
+        // 服务端没让它走：动作停在原处
+        if self.still {
+            (self.pos, self.on_ground) = (pos, on_ground);
+            return;
+        }
         if self.on == 0 && self.alive() && self.kind.spec().egg.is_some() {
             self.wings();
         }
@@ -322,6 +335,13 @@ pub struct Shot {
     /// 孵出什么；None = 打人的土块。
     hatch: Option<Kind>,
     age: u16,
+}
+
+impl Shot {
+    /// 客户端的副本：画它只要位置和样子。
+    pub fn replica(id: u32, pos: DVec3, item: BlockId) -> Shot {
+        Shot { id, pos, old: pos, vel: DVec3::ZERO, item, hatch: None, age: 0 }
+    }
 }
 
 /// 一个玩家这一刻的样子，连同世界的时间和天气（同一刻的各个玩家这几项都一样）。
@@ -1236,6 +1256,7 @@ impl Mobs {
             let d2 = flat2(players, m.pos);
             if d2 > radius * radius || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
+                m.still = true;
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
                 if matches!(m.leash, Some(Tie::Hand(_))) {
@@ -1287,6 +1308,7 @@ impl Mobs {
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
         m.remember();
+        m.still = false;
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
         m.slow = m.slow.saturating_sub(1);
@@ -1626,8 +1648,8 @@ impl Mobs {
         self.wound(v, m, Cause::Fall, ((distance - m.kind.spec().safe_fall) * k).ceil());
     }
 
-    /// 走过的刻数。
-    pub(crate) fn tick_count(&self) -> u64 {
+    /// 走过的刻数；整群按住、世界停着的时候不变。
+    pub fn tick_count(&self) -> u64 {
         self.tick
     }
 

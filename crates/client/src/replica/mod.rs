@@ -1,6 +1,7 @@
 //! 客户端手里的世界：只由收到的包和它自己每刻的推进更新，画面和声音读它，不读 `Game`
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
+pub mod entity;
 pub mod level;
 
 use crate::game::Game;
@@ -10,6 +11,7 @@ use server::{EmbeddedHooks, Server};
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    pub entities: entity::Entities,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -18,6 +20,7 @@ impl Replica {
     /// 自己往前走一刻，在收这一刻的包之前。
     pub fn tick(&mut self) {
         self.level.tick();
+        self.entities.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -32,7 +35,7 @@ impl Replica {
 
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
-        if self.level.packet(p) {
+        if self.level.packet(p) || self.entities.packet(p) {
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
@@ -65,12 +68,14 @@ impl Local {
         self.server.send(game);
         to.tick();
         self.deliver(to);
+        to.entities.settle(true);
     }
 
     /// 两刻之间：有改动才发。
     pub fn sync(&mut self, game: &Game, to: &mut Replica) {
         self.server.send_changes(game);
         self.deliver(to);
+        to.entities.settle(false);
     }
 
     fn deliver(&mut self, to: &mut Replica) {
