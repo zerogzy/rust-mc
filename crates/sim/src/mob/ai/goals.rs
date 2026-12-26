@@ -142,7 +142,7 @@ impl GoalBehaviour for AvoidEntity {
     }
     fn can_use(&mut self, c: &mut GoalCtx) -> bool {
         let far = self.max_dist;
-        let Some(o) = c.nearest(self.avoid, far, 3.0, |c, v| c.can_attack(v.entity) && c.targeting(v, far, true)) else { return false };
+        let Some(o) = c.nearest(self.avoid, far, 3.0, |c, v| c.hostile_to(v.entity) && c.targeting(v, far, true)) else { return false };
         let Some(to) = c.random_pos(16, 7, Some(o.pos)) else { return false };
         if o.pos.distance_squared(to) < o.pos.distance_squared(c.position()) {
             return false;
@@ -460,7 +460,7 @@ impl TargetGoal {
 
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
         let Some(t) = c.target().or(self.target) else { return false };
-        let Some(v) = c.entity(t).filter(|_| c.can_attack(t)) else { return false };
+        let Some(v) = c.entity(t).filter(|_| c.hostile_to(t)) else { return false };
         let within = c.attribute_value(Attribute::FollowRange);
         if v.pos.distance_squared(c.position()) > within * within {
             return false;
@@ -505,7 +505,7 @@ impl GoalBehaviour for NearestAttackableTarget {
             return false;
         }
         let (range, must_see) = (c.attribute_value(Attribute::FollowRange), self.base.must_see);
-        self.found = c.nearest(self.what, range, range, |c, v| c.can_attack(v.entity) && c.targeting(v, range, must_see)).map(|v| v.entity);
+        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see)).map(|v| v.entity);
         self.found.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
@@ -541,7 +541,7 @@ impl GoalBehaviour for HurtByTarget {
             _ => false,
         });
         // HURT_BY_TARGETING：不看距离（range 是 -1）和看不看得见
-        !ignored && c.can_attack(by)
+        !ignored && c.hostile_to(by)
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
         self.base.can_continue_to_use(c)

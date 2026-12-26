@@ -129,6 +129,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.w.0.terrain()
     }
+    fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.column(cx, cz)
+    }
     fn player(&self) -> &Player {
         &self.g.player
     }
@@ -267,9 +270,14 @@ impl Game {
         self.with_engine(w, |engine, host| engine.execute(host, cmd, level))
     }
 
-    /// 每刻一次：`#minecraft:load`、`#minecraft:tick` 和到点的排期。
+    /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
+    }
+
+    /// 世界的一刻里，时间加一以后：到点的排期函数。
+    pub(crate) fn schedule_tick(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.tick_schedule(host));
     }
 
     /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。

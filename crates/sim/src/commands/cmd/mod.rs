@@ -16,8 +16,12 @@ mod rules;
 mod scoreboard;
 mod structure;
 mod tag;
+mod team;
+mod terrain;
 mod time;
 mod world;
+
+pub use terrain::poi_tags;
 
 use super::args::Ty;
 use super::exec::Ctx;
@@ -44,7 +48,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("dialog", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
-        ("fillbiome", Gamemasters),
         ("forceload", Gamemasters),
         ("item", Gamemasters),
         ("kick", Admins),
@@ -67,11 +70,7 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
-        ("team", Gamemasters),
-        ("teammsg", All),
-        ("tm", All),
         ("transfer", Admins),
-        ("trigger", All),
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
         ("whitelist", Admins),
@@ -96,6 +95,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(function::nodes());
     all.extend(world::nodes());
     all.extend(structure::nodes());
+    all.push(terrain::fillbiome_node());
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {
@@ -108,6 +108,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(rules::nodes());
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
+    all.extend(team::nodes());
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all

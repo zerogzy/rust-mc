@@ -196,8 +196,16 @@ impl Game {
             self.morning |= self.sleep.is_some() && self.enough_sleeping() && self.sleep_timer >= 100;
             return;
         }
-        let rate = self.time_rate(self.time.now(), self.day_speed);
-        self.morning |= self.time.step(rate, self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer));
+        let sleeping = self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer);
+        let mut rate = self.time_rate(self.time.now(), self.day_speed);
+        if sleeping.is_none() {
+            rate *= self.lv.clock_rate;
+        }
+        // `time pause` 停着时和面板上的暂停一样：睡够 100 刻照样到早上
+        let paused = self.time.paused;
+        self.time.paused |= self.lv.clock_rate == 0.0;
+        self.morning |= self.time.step(rate, sleeping);
+        self.time.paused = paused;
     }
 
     /// 等地形加载，这一帧不跑刻：世界时间照走。

@@ -573,6 +573,7 @@
 - 现象：compat-bridge-3 合回 main 时，把"拿锁、合并、推送、删分支"写成一条脚本。`git merge --no-ff -F - <<heredoc` 报 `could not read file '-'`，没合成；脚本接着跑，推送成了空操作，本地和远端的 `change/compat-bridge-3` 都被删了。main 没坏，分支顶端从 `git reflog` 找回来重做，没有丢东西。
 - 原因：`git merge` 的 `-F` 不认 `-`（标准输入），`git commit -F -` 才认。脚本只靠开头的 `set -e` 拦错，实际没拦住（为什么没拦住没查清），删分支之前没有核对"main 上是不是那个合并提交"。
 - 做法：合并的提交说明先写进文件，用 `git merge --no-ff -F <文件>`。删分支、推送这类撤不回的步骤，前面每一步都显式写 `|| exit`，删之前核对三件事：合并提交的两个父提交是 origin/main 和分支顶端，合并结果和分支没有差别，`git fetch` 后 origin/main 就是这个合并提交。
+- 2026-12-26 补：commands-scoreboard 合回时又犯了一次，还先在留言板写了"已合回"。试了一下：命令直接写在 Bash 工具里时 `set -e; false; echo x` 照样打印 x，写成脚本文件用 `bash 文件` 跑才拦得住。合回改用 `rust-mc-wt\demo\plan\merge-back.sh`（上面三件事它都查），留言板等它打印"合回了"以后再写。
 
 ## 2026-12-25 按命令行筛进程来结束，把自己的会话也结束了
 

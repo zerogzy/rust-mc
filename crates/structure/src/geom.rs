@@ -141,6 +141,35 @@ impl Rotation {
     }
 }
 
+/// 镜像（`Mirror`）。放模板时先镜像、再旋转。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
+pub enum Mirror {
+    #[default]
+    None,
+    /// 沿 z 翻：南北对调。
+    LeftRight,
+    /// 沿 x 翻：东西对调。
+    FrontBack,
+}
+
+impl Mirror {
+    /// `StructureTemplate.transform` 里镜像的那一半，绕原点。
+    pub fn pos(self, p: BlockPos) -> BlockPos {
+        match self {
+            Mirror::None => p,
+            Mirror::LeftRight => BlockPos { z: p.z.wrapping_neg(), ..p },
+            Mirror::FrontBack => BlockPos { x: p.x.wrapping_neg(), ..p },
+        }
+    }
+
+    pub fn direction(self, d: Direction) -> Direction {
+        match (self, d) {
+            (Mirror::LeftRight, Direction::North | Direction::South) | (Mirror::FrontBack, Direction::East | Direction::West) => d.opposite(),
+            _ => d,
+        }
+    }
+}
+
 /// 包围盒，两头都含。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub struct BoundingBox {

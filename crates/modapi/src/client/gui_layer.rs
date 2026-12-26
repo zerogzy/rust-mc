@@ -7,7 +7,7 @@
 use super::{ClientContent, GuiGraphics, Layer, LayerCtx};
 use crate::Registrar;
 
-/// 原版的层，先画的在前（`VanillaGuiLayers`）。本项目没有的（计分板、标题、字幕等）也在，当锚点、发事件，不画东西。
+/// 原版的层，先画的在前（`VanillaGuiLayers`）。本项目没有的（字幕、玩家列表等）也在，当锚点、发事件，不画东西。
 pub const VANILLA_LAYERS: [&str; 24] = [
     "minecraft:camera_overlays",
     CROSSHAIR,
@@ -27,7 +27,7 @@ pub const VANILLA_LAYERS: [&str; 24] = [
     "minecraft:boss_overlay",
     SLEEP_OVERLAY,
     "minecraft:demo_overlay",
-    "minecraft:scoreboard_sidebar",
+    SCOREBOARD_SIDEBAR,
     OVERLAY_MESSAGE,
     TITLE,
     CHAT,
@@ -42,7 +42,8 @@ pub const AIR_LEVEL: &str = "minecraft:air_level";
 pub const SELECTED_ITEM_NAME: &str = "minecraft:selected_item_name";
 pub const EFFECTS: &str = "minecraft:effects";
 pub const SLEEP_OVERLAY: &str = "minecraft:sleep_overlay";
-pub const OVERLAY_MESSAGE: &str = "minecraft:overlay_message";
+pub const SCOREBOARD_SIDEBAR: &str = "minecraft:scoreboard_sidebar";
+pub const OVERLAY_MESSAGE:&str = "minecraft:overlay_message";
 pub const TITLE: &str = "minecraft:title";
 pub const CHAT: &str = "minecraft:chat";
 

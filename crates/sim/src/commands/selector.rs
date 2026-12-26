@@ -303,7 +303,6 @@ impl Selector {
                     return Err(twice(r));
                 }
                 u.team.mark(not);
-                missing.ignored.push("选择器的 team=".into());
                 self.tests.push(Test::Team(name, not));
             }
             "type" => {
@@ -471,7 +470,7 @@ impl Selector {
         self.level.is_none_or(|b| e.ty == EType::Player && b.has(0))
             && turned(&self.rot[0], e.pitch)
             && turned(&self.rot[1], e.yaw)
-            && self.names.iter().all(|(n, not)| (entity::display_name(c, host, e.id) == *n) != *not)
+            && self.names.iter().all(|(n, not)| (entity::plain_name(c, host, e.id) == *n) != *not)
             && self.tests.iter().all(|t| match t {
                 Test::Kind(set, not) => set.has(e.ty) != *not,
                 Test::Tag(tag, not) => {
@@ -483,7 +482,7 @@ impl Selector {
                     c.known_name(e.id).is_some_and(|name| list.iter().all(|(o, b)| c.scoreboard.get(&name, o).is_some_and(|v| b.has(v))))
                 }
                 Test::Mode(mode, not) => e.mode.is_some_and(|m| (Some(m) == *mode) != *not),
-                Test::Team(name, not) => name.is_empty() != *not,
+                Test::Team(name, not) => (c.team_of(e.id).map_or("", |t| t.0) == name) != *not,
             })
     }
 }

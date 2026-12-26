@@ -1,5 +1,5 @@
 //! `random`，照抄原版 26.3 `RandomCommand`、`world/RandomSequences`。
-//! 改动：随机数用引擎自己的算法，序列的数和原版不同；同一个种子、同一个序列名每次得到的一样。
+//! 同一个世界种子、同一个序列名抽出来的数和原版一样；没写序列名的用世界自己的随机数。
 
 use super::Res;
 use crate::commands::args::Ty;
@@ -8,6 +8,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
 use crate::hooks::command::PermissionLevel;
+use levelgen::RandomSource;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -18,7 +19,8 @@ pub struct Sequences {
     salt: i32,
     world_seed: bool,
     sequence_id: bool,
-    states: BTreeMap<String, u64>,
+    /// 序列名 → Xoroshiro 的 128 位状态。
+    states: BTreeMap<String, [u64; 2]>,
 }
 
 impl Default for Sequences {
@@ -27,7 +29,7 @@ impl Default for Sequences {
     }
 }
 
-/// splitmix64
+/// splitmix64：数值提供器抽数用（`numbers.rs`）。
 pub(in crate::commands) fn next(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let z = (*state ^ (*state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -35,11 +37,10 @@ pub(in crate::commands) fn next(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn seed(id: &str, world: u64, salt: i32, world_seed: bool, sequence_id: bool) -> u64 {
-    // FNV-1a
-    let name = id.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01B3));
-    let mut s = (if world_seed { world } else { 0 }) ^ salt as u32 as u64 ^ if sequence_id { name } else { 0 };
-    next(&mut s)
+/// `RandomSequences.createSequence`
+fn start(id: &str, world: u64, salt: i32, world_seed: bool, sequence_id: bool) -> [u64; 2] {
+    let seed = if world_seed { world as i64 } else { 0 } ^ salt as i64;
+    RandomSource::sequence(seed, sequence_id.then_some(id)).state().unwrap_or_default()
 }
 
 pub fn node() -> Node {
@@ -68,8 +69,12 @@ fn sample(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         Some(id) => {
             let world = c.host.level().seed;
             let q = &mut c.cmds.sequences;
-            let first = seed(id, world, q.salt, q.world_seed, q.sequence_id);
-            (next(q.states.entry(id.to_string()).or_insert(first)) % (span as u64 + 1)) as i32
+            let first = start(id, world, q.salt, q.world_seed, q.sequence_id);
+            let state = q.states.entry(id.to_string()).or_insert(first);
+            let mut r = RandomSource::from_state(*state);
+            let n = r.next_int_bounded(span as i32 + 1);
+            *state = r.state().unwrap_or_default();
+            n
         }
     };
     let v = min + n;
@@ -91,7 +96,7 @@ fn reset(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if let Some(id) = a.opt_str("sequence") {
         // 没写种子时用现在的默认
         let (salt, world_seed, sequence_id) = given.unwrap_or((q.salt, q.world_seed, q.sequence_id));
-        q.states.insert(id.to_string(), seed(id, world, salt, world_seed, sequence_id));
+        q.states.insert(id.to_string(), start(id, world, salt, world_seed, sequence_id));
         c.success(s, "commands.random.reset.success", &[id]);
         return Ok(1);
     }

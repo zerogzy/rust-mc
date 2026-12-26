@@ -189,7 +189,7 @@ impl<'a> Ctx<'a> {
 
     /// 现在是第几刻：到点的排期在这一刻的时间推进之后跑。
     pub fn time(&self) -> u64 {
-        self.host.level().time + self.cmds.ahead
+        self.host.level().time
     }
 
     // ---------------- 目标 ----------------
@@ -616,7 +616,7 @@ impl<'a> Ctx<'a> {
             match c {
                 Callback::Score { names, objective, result } => {
                     for n in names.iter() {
-                        self.cmds.scoreboard.set(n, objective, stored(*result));
+                        self.cmds.set_score(self.host, n, objective, stored(*result));
                     }
                 }
                 Callback::Data { place, path, num, scale, result } => {

@@ -6,10 +6,12 @@
 
 mod args;
 mod block_nbt;
+mod clock;
 mod cmd;
 mod component;
 mod conditions;
 mod coords;
+mod criteria;
 pub mod entities;
 mod entity;
 mod entity_nbt;
@@ -25,12 +27,16 @@ pub mod scoreboard;
 mod selector;
 pub mod snbt;
 mod source;
+pub mod team;
 mod trace;
 mod tree;
 mod usage;
 
+pub use cmd::poi_tags;
+pub use component::Line;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use scoreboard::Sidebar;
 pub use tree::Parsed;
 
 use crate::hooks::Hooks;
@@ -129,6 +135,10 @@ pub trait Host {
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         None
     }
+    /// 一整列的方块（`/locate poi` 要整列扫）；没加载是 None。
+    fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        None
+    }
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
 
@@ -214,10 +224,12 @@ pub struct Commands {
     packs: Packs,
     /// 刚读过数据包，下一刻先跑 `#minecraft:load`。
     fresh: bool,
-    /// 正在跑到点的排期时是 1：这时原版的世界时间已经加过 1（design.md D7）。
-    ahead: u64,
     /// `debug start`、`perf start` 的计时。
     profiling: cmd::debug::Profiling,
+    seen: criteria::Seen,
+    clocks: clock::Clocks,
+    /// 队伍或成员变过，生物要看的那张表该换了。
+    teams_changed: bool,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -328,19 +340,34 @@ impl Commands {
         self.tree().suggest(input, level, &self.lib.book, &self.packs)
     }
 
-    /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`，再加这一刻世界更新里的 `TimerQueue.tick`）。
+    /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
     pub fn tick(&mut self, host: &mut dyn Host) {
+        self.track(host);
         self.sweep(host);
         self.profile_tick(host);
         if std::mem::take(&mut self.fresh) {
             self.run_all(host, self.lib.tagged("minecraft:load"));
         }
         self.run_all(host, self.lib.tagged("minecraft:tick"));
-        if self.schedule.is_empty() {
+        // 钟在函数标签之后走（`MinecraftServer.tickChildren`）；冻结着时不走
+        self.sync_clock(host);
+        if host.level().tick.runs() && host.level().game_rules.on(crate::gamerules::Rule::ADVANCE_TIME) {
+            self.clocks.the_end.tick();
+        }
+        self.sync_teams(host);
+    }
+
+    /// 把主世界的钟走多快告诉世界。
+    fn sync_clock(&self, host: &mut dyn Host) {
+        host.level_mut().clock_rate = self.clocks.overworld.speed();
+    }
+
+    /// 到点的排期函数（`TimerQueue.tick`）。世界的一刻里，[`Level::begin_tick`] 之后、生物和方块走之前调；冻结着时不调。
+    pub fn tick_schedule(&mut self, host: &mut dyn Host) {
+        let now = host.level().time;
+        if self.schedule.first().is_none_or(|s| s.at > now) {
             return;
         }
-        self.ahead = 1;
-        let now = host.level().time + 1;
         while self.schedule.first().is_some_and(|s| s.at <= now) {
             let s = self.schedule.remove(0);
             let list = match s.id.strip_prefix('#') {
@@ -349,7 +376,8 @@ impl Commands {
             };
             self.run_all(host, list);
         }
-        self.ahead = 0;
+        self.sync_clock(host);
+        self.sync_teams(host);
     }
 
     fn run_all(&mut self, host: &mut dyn Host, list: Vec<std::sync::Arc<function::Function>>) {
@@ -377,6 +405,11 @@ impl Commands {
     /// 一个命令存储；没有写过是 None。
     pub fn storage(&self, id: &str) -> Option<&Tag> {
         self.storage.get(&full_id(id))
+    }
+
+    /// 玩家看到的侧边栏；没有设是 None。
+    pub fn sidebar(&self) -> Option<Sidebar> {
+        self.scoreboard.sidebar(crate::hooks::command::PLAYER_NAME)
     }
 
     /// 排着的函数：(名字, 世界时间到多少时跑)。
@@ -419,6 +452,9 @@ impl Commands {
         if !extra.is_empty() {
             v["extra"] = json!(extra);
         }
+        if self.clocks != Default::default() {
+            v["clocks"] = json!(self.clocks);
+        }
         if !things.is_empty() {
             v["things"] = json!(things);
         }
@@ -439,6 +475,9 @@ impl Commands {
             _ => None,
         };
         self.scoreboard = part(v, "scoreboard");
+        self.teams_changed = true;
+        self.clocks = part(v, "clocks");
+        self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
         self.scoreboard.rename(|n| (!n.starts_with('\u{1}')).then(|| n.to_string()));

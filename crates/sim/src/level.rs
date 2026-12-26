@@ -538,6 +538,8 @@ pub struct Level {
     pub cc_dir: Option<std::path::PathBuf>,
     /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
+    /// 时刻一刻走多少，停着是 0（`time pause`、`time rate`；命令引擎每刻写）。
+    pub clock_rate: f64,
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
@@ -665,6 +667,7 @@ impl Level {
             cc: None,
             cc_dir: None,
             clock: 6000,
+            clock_rate: 1.0,
             hooks: crate::hooks::Hooks::shared_empty(),
             census: Vec::new(),
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
@@ -876,8 +879,18 @@ impl Level {
 
     /// 走一刻。`centers` = 各个玩家所在的格子（随机刻、降水在它们周围 `radius` 个区块里）。返回这一刻的全部改动。
     pub fn tick_all(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.begin_tick();
+        self.tick_world(view, centers, radius)
+    }
+
+    /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
+    pub fn begin_tick(&mut self) {
         self.time += 1;
         self.advance_weather();
+    }
+
+    /// [`Self::begin_tick`] 以后余下的。
+    pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
         let mut e = Edits::new(view, self);
         e.run_ticks();
         e.bodies();
