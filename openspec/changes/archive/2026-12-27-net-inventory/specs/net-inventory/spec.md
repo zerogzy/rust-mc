@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 背包经包同步
-玩家的背包、护甲、副手、饰品栏、鼠标上拿着的和选中的快捷栏格子变了，服务端 SHALL 在这一刻发给他，没变的 SHALL 不发。客户端 SHALL 只照收到的包更新副本；连着别人的服务器时快捷栏、手上的东西和界面 SHALL 显示副本的内容，单人时副本 SHALL 和 `Game` 每一刻相同。拾取时图标的弹跳 SHALL 由客户端照 26.3 `handleContainerSetSlot` 算。
+玩家的背包、护甲、副手、饰品栏、鼠标上拿着的和选中的快捷栏格子变了，服务端 SHALL 在这一刻发给他，没变的 SHALL 不发。客户端 SHALL 只照收到的包更新副本；连着别人的服务器时快捷栏、手上的东西和界面 SHALL 显示副本的内容，单人时副本 SHALL 和 `Game` 每一刻相同，弹跳除外。拾取时图标的弹跳 SHALL 由客户端照 26.3 `handleContainerSetSlot` 算：只有没开着别的容器时才弹。
 
 #### Scenario: 捡起东西
 - **WHEN** 玩家捡起 3 个石头，进了快捷栏第 0 格
