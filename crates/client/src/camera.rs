@@ -89,6 +89,8 @@ pub struct Controller {
     pub eff_cfg: crate::effortless::Config,
     eff_clicks: Vec<crate::effortless::Click>,
     eff_held: [bool; 2],
+    /// 联机时自己的手。
+    predictor: crate::predict::blocks::Predictor,
 }
 
 impl Controller {
@@ -107,6 +109,7 @@ impl Controller {
         self.local.join(connection);
         self.replica = replica;
         self.game.hands_on.outbox = Some(Vec::new());
+        self.predictor = Default::default();
         if let Some(l) = &self.replica.login {
             self.game.player.set_mode(match l.common_player_spawn_info.game_type {
                 GameType::Creative => GameMode::Creative,
@@ -132,6 +135,33 @@ impl Controller {
     fn place(&mut self) {
         for accept in self.replica.position.place(&mut self.game.player) {
             let _ = self.local.connection.send(accept);
+            self.replica.chunk.pending.teleported();
+        }
+    }
+
+    /// 联机时手上的一刻：挖、放、打先在自己这边做，要发的发出去（openspec 变更 prediction-blocks）。
+    fn predict(&mut self) {
+        self.interact.keys = self.keys;
+        // 轻松建造要服务器一起做，联机时先当平常的左右键
+        for c in std::mem::take(&mut self.eff_clicks) {
+            match c {
+                crate::effortless::Click::Attack => self.interact.press_attack(),
+                crate::effortless::Click::Use => self.interact.press_use(),
+            }
+        }
+        let g = &mut self.game;
+        // 准星指着画面上的生物
+        g.mobs.list.clear();
+        g.mobs.list.extend_from_slice(self.replica.entities.mobs());
+        if !g.player.alive() {
+            return;
+        }
+        let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
+        let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
+        self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        for p in self.predictor.out.drain(..) {
+            // 发不出去的已经断了
+            let _ = self.local.connection.send_any(p);
         }
     }
 
@@ -146,7 +176,7 @@ impl Controller {
             Some(Move::Status(p)) => to.send(p),
             None => Ok(()),
         };
-        // 挖、放、打、容器由 prediction-blocks、net-inventory 从这里取了发上去
+        // 挖、放、打在 `predict` 里发了；容器这些由 net-inventory 从这里取了发上去
         if let Some(out) = &mut self.game.hands_on.outbox {
             out.clear();
         }
@@ -201,6 +231,7 @@ impl Controller {
             eff: crate::effortless::Eff::new(),
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
+            predictor: Default::default(),
             eff_held: [false; 2],
         }
     }
@@ -398,10 +429,18 @@ impl Controller {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
                 self.local.receive(&mut self.game, w);
+                if self.local.remote {
+                    self.predict();
+                }
                 let mut ticked = {
-                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, .. } = self;
+                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, predictor, .. } = self;
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
-                    if self.local.remote { game.shadow_tick(w, &mut host) } else { game.tick(w, &mut host) }
+                    if self.local.remote {
+                        let events = std::mem::take(&mut predictor.events);
+                        game.shadow_tick(w, &mut host, predictor.hands(), events)
+                    } else {
+                        game.tick(w, &mut host)
+                    }
                 };
                 if self.local.remote {
                     self.report();

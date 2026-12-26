@@ -343,6 +343,13 @@ impl Interact {
         self.strength
     }
 
+    /// 连着别的服务器：手在客户端的预测里动，身体和画面要看的抄过来。
+    pub(crate) fn mirror(&mut self, o: &Self) {
+        (self.keys, self.aim, self.shift, self.carry, self.look) = (o.keys, o.aim, o.shift, o.carry, o.look);
+        (self.eating, self.scoping, self.pull, self.bite) = (o.eating, o.scoping, o.pull, o.bite);
+        (self.destroying, self.destroy_pos, self.progress) = (o.destroying, o.destroy_pos, o.progress);
+    }
+
     /// 正在挖的方块和裂纹阶段 0..9（getDestroyStage）。
     pub fn crack(&self) -> Option<(IVec3, u32)> {
         if self.destroying && self.progress > 0.0 {
