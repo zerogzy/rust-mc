@@ -127,6 +127,26 @@ pub struct Gui {
     pub wheel_used: bool,
 }
 
+/// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
+/// 游戏规则的译名、重写过的几句命令反馈都靠它。
+fn rename_keys(lang: &mut HashMap<String, String>, info: &[u8]) {
+    #[derive(serde::Deserialize)]
+    struct Info {
+        removed: Vec<String>,
+        renamed: HashMap<String, String>,
+    }
+    let Ok(info) = serde_json::from_slice::<Info>(info) else { return };
+    for k in &info.removed {
+        lang.remove(k);
+    }
+    for (from, to) in info.renamed {
+        match lang.remove(&from) {
+            Some(v) => lang.insert(to, v),
+            None => lang.remove(&to),
+        };
+    }
+}
+
 impl Gui {
     pub fn new(mut jar: Option<assets::Jar>, index: Option<&assets::AssetIndex>, lang: &str) -> Self {
         let atlas = Atlas::new();
@@ -200,6 +220,9 @@ impl Gui {
             lang.extend(hooks.language(c).map(|(k, v)| (k.to_string(), v.to_string())));
             lang.extend(assets::resource::mod_lang(modjar::get(), c));
             assets::packs::active().lang(c, modjar::get(), &mut lang);
+        }
+        if let Some(b) = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/lang/deprecated.json").ok()) {
+            rename_keys(&mut lang, &b);
         }
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
@@ -308,9 +331,15 @@ impl Gui {
         self.lang.clone()
     }
 
+    /// 组件里 `translate` 的字。
+    pub(super) fn words_of(&self, key: &str, args: &[String]) -> String {
+        game::command::fill(self.tr(key), args)
+    }
+
     /// 一叠东西显示的名字：起过名的用那个名字（斜体）。
     pub fn stack_name(&self, s: &Stack) -> String {
-        let n = if s.title != 0 && s.name() != "package" { sim::item::title_text(s.title).to_string() } else { self.item_name(s.id) };
+        let own = if s.name() == "package" { None } else { sim::components::name(s, &|k, a| self.words_of(k, a)) };
+        let n = own.map_or_else(|| self.item_name(s.id), |n| n.0);
         // BlockItemBalloon.getName：带高度的后面写 (+n)
         match sim::tech::balloon::offset(s) {
             0 => n,

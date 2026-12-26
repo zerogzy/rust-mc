@@ -174,8 +174,8 @@ final class Callbacks {
         return Menus.slots();
     }
 
-    static int menuAccepts(int index, int item, int count, int damage, int tag, int title) {
-        return Menus.accepts(index, item, count, damage, tag, title);
+    static int menuAccepts(int index, int item, int count, int damage, int tag, int title, int comps) {
+        return Menus.accepts(index, item, count, damage, tag, title, comps);
     }
 
     static int[] menuQuickMove(int index, int[] items) {
