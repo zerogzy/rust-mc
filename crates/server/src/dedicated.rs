@@ -262,6 +262,7 @@ impl DedicatedServer {
         self.server.send(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
+        self.server.send_block_entities(&game.lv, &edit.store);
 
         self.state.tick();
         self.state.log_list_warnings();
