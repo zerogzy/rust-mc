@@ -9,7 +9,7 @@
 
 - [ ] 2.1 `wire::track`：视野、成批、估算（D6）。
 - [ ] 2.2 `wire::Changes`、`wire::Inbox`（D7）。
-- [ ] 2.3 `protocol`：区块包改成只编码一次，加批次的三个包，改动挪通道（D5、D7、D8）。验证：`cargo test -p protocol`。
+- [ ] 2.3 `protocol`：加只编码一次的区块包，加批次的三个包，改动挪通道（D5、D7、D8）。验证：`cargo test -p protocol`。
 
 ## 3. 测试
 

@@ -29,5 +29,5 @@
 ## Impact
 
 - `crates/world`：`Column` 加 `biomes`；新模块 `wire/`。依赖加 `lz4_flex`（`net` 已经在用同一版）。
-- `crates/protocol`：`game/chunk.rs` 的区块包改成可以带着现成的对象，加批次的三个包，改动挪通道。
+- `crates/protocol`：`game/chunk.rs` 加一个可以带着现成对象的区块包，加批次的三个包，改动挪通道。
 - 不改存档格式：群系不存盘，读档时重新生成。
