@@ -17,6 +17,7 @@ pub fn routes() -> Router<App> {
         .route("/user/profile", post(act(profile)))
         .route("/user/profile/avatar", post(act(avatar)))
         .route("/user/dark-mode", put(act(dark_mode)))
+        .route("/user/email-verification", post(act(resend)))
         .route("/user/notifications", get(fetch(|s, v| Ok(s.unread(v.user().id)))))
         .route("/user/notifications/{id}", post(fetch(read_notice)))
         .route("/user/ygg-log/list", get(fetch(|s, v| Ok(s.ygg_logs(Some(v.user().id), v.page())))))
@@ -54,6 +55,11 @@ fn myself(s: &Site, v: &Visit) -> Result<Value, Refusal> {
         out.remove("ip");
     }
     Ok(out)
+}
+
+fn resend(s: &Site, v: &Visit) -> Outcome {
+    s.resend_verification(v.user(), v.locale)?;
+    Ok(Done::new("user.verification.success"))
 }
 
 fn sign(s: &Site, v: &Visit) -> Outcome {

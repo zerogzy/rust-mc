@@ -12,6 +12,9 @@ granted-at: 授权时间
 scopes: 权限
 revoke: 撤销授权
 revoke-confirm: 撤销以后，这个应用不能再用你的账号，直到你重新授权。
+mail-needs-url: 还不能发信：管理员要先在站点设置里填站点地址
+mail-not-accepted: 邮件服务器没有收下，请稍后再试或联系管理员
+verify-notice: 填上这个账号的邮箱，完成验证
 api-root: Yggdrasil API 地址
 avatar-notice: 在衣柜里点皮肤右下角的「⋯」，选「设为头像」，会自动截取皮肤的头部。
 options:
