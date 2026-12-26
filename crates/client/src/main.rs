@@ -165,6 +165,8 @@ mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
 #[cfg(test)]
+mod scenario_chat_commands;
+#[cfg(test)]
 mod scenario_carryon_command;
 #[cfg(test)]
 mod scenario_commands_terrain_save;

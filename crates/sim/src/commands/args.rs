@@ -5,6 +5,7 @@ use super::coords::{self, Anchor, Coords};
 use super::function::TagBook;
 use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
+use super::numbers::{Kind, Num, Ref};
 use super::path::NbtPath;
 use super::selector::{self, Selector};
 use super::tree::{Args, Missing};
@@ -31,6 +32,12 @@ pub(crate) enum Ty {
     Double,
     /// `StringArgumentType.word`
     Word,
+    /// `StringArgumentType.string`：可以加引号。
+    Str,
+    /// 数值提供器：名字，或者直接写的内容（`ResourceOrIdArgument`）。
+    Provider(Kind),
+    /// 数据包的名字，补全时列启用的或者没启用的。
+    Pack { enabled: bool },
     /// 后面整行，不检查（没做的命令用）。
     Rest,
     Id,
@@ -86,6 +93,7 @@ pub(crate) enum Ty {
     Path,
     Message,
     Function,
+    Uuid,
 }
 
 /// 读到的值。
@@ -102,6 +110,7 @@ pub(crate) enum Arg {
     Anchor(Anchor),
     Block(BlockArg),
     BlockTest(Arc<BlockTest>),
+    Provider(Arc<Ref<Num>>),
     Item(Option<BlockId>),
     ItemTest(Arc<ItemTest>),
     Slots(Slots),
@@ -248,7 +257,7 @@ pub(crate) enum Members {
 }
 
 impl Members {
-    fn has_block(&self, id: BlockId) -> bool {
+    pub fn has_block(&self, id: BlockId) -> bool {
         match self {
             Members::Engine(t) => reg().tag(id, t),
             Members::Pack(s) => s.contains(reg().block_ident(id).as_str()),
@@ -577,12 +586,17 @@ fn count_bounds(t: &Tag) -> Option<Bounds<i32>> {
 
 /// `MessageArgument.Message.parseText`
 fn message(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<Message> {
-    let left = r.text.len() - r.cursor;
+    // `getRemainingLength`：按 UTF-16 数
+    let left: usize = r.text[r.cursor..].iter().map(|c| c.len_utf16()).sum();
     if left > 256 {
         return Err(err("argument.message.too_long", &[&left.to_string(), "256"]));
     }
     let (offset, text) = (r.cursor, r.text[r.cursor..].to_vec());
     let mut parts = Vec::new();
+    if missing.plain {
+        r.cursor = r.text.len();
+        return Ok(Message { text, parts });
+    }
     while let Some(c) = r.peek() {
         let start = r.cursor;
         if c != '@' {
@@ -619,7 +633,28 @@ impl Ty {
             Ty::Int(min, max) => Arg::Int(number(r, INT, min, max)?),
             Ty::Float(min, max) => Arg::Num(number(r, FLOAT, min, max)? as f64),
             Ty::Double => Arg::Num(r.read_number::<f64>("parsing.double.expected", "parsing.double.invalid")?),
-            Ty::Word | Ty::Objective | Ty::Team => Arg::Str(r.read_unquoted()),
+            Ty::Word | Ty::Objective | Ty::Team =>Arg::Str(r.read_unquoted()),
+            Ty::Str | Ty::Pack { .. } => Arg::Str(r.read_string()?),
+            Ty::Provider(kind) => {
+                // 先当名字读，读不成才是内容：`7` 是名字 `minecraft:7`，原版也这样
+                let id_char = |c: char| c.is_ascii_digit() || c.is_ascii_lowercase() || matches!(c, '_' | ':' | '/' | '.' | '-');
+                let id = r.peek().is_some_and(id_char).then(|| read_id(r)).transpose().unwrap_or_default();
+                let lost = |r: &Reader, kind: Kind, id: &str| r.error("argument.resource_or_id.no_such_element", &[id, &format!("minecraft:{}", kind.folder())]);
+                Arg::Provider(Arc::new(match id {
+                    Some(id) if tags.numbers.get(kind, &id).is_none() => return Err(lost(r, kind, &id)),
+                    Some(id) => Ref::Name(id),
+                    None => {
+                        r.cursor = start;
+                        let t = snbt::read_tag(r)?;
+                        let n = Num::read(&t, kind).map_err(|why| r.error("argument.resource_or_id.failed_to_parse", &[&why]))?;
+                        if let Some((k, id)) = tags.numbers.missing(&n, kind) {
+                            let why = format!("没有 {} {id}", k.folder());
+                            return Err(r.error("argument.resource_or_id.failed_to_parse", &[&why]));
+                        }
+                        Ref::Inline(Box::new(n))
+                    }
+                }))
+            }
             Ty::TeamColor => {
                 let name = r.read_unquoted();
                 if !super::component::COLORS.iter().any(|c| c.0 == name) {
@@ -652,6 +687,7 @@ impl Ty {
                 Bounds::<f64>::read(r, "parsing.double.invalid", true)?;
                 Arg::Bool(false)
             }
+            Ty::Target { .. } if missing.plain && r.peek() == Some('@') => return Err(r.error("argument.entity.selector.not_allowed", &[])),
             Ty::Target { single, players } => Arg::Target(Arc::new(selector::read_target(r, single, players, tags, missing)?)),
             Ty::Holder { multiple } => Arg::Holder(if r.peek() == Some('@') {
                 let s = selector::read(r, tags, missing)?;
@@ -849,6 +885,13 @@ impl Ty {
                 Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
                 _ => Arg::Str(read_id(r)?),
             },
+            // `UuidArgument.parse`
+            Ty::Uuid => {
+                let s: String = r.text[start..].iter().take_while(|c| c.is_ascii_hexdigit() || **c == '-').collect();
+                let id = super::entities::parse_uuid(&s).ok_or_else(|| r.error("argument.uuid.invalid", &[]))?;
+                r.cursor += s.len();
+                Arg::Str(super::entities::uuid_text(id))
+            }
             Ty::Path => Arg::Path(Arc::new(NbtPath::read(r)?)),
             Ty::Message => Arg::Message(Arc::new(message(r, tags, missing)?)),
             Ty::Function => {
@@ -927,6 +970,7 @@ getters! {
     coords, opt_coords: Arg::Pos(v) => v, &Coords;
     anchor, opt_anchor: Arg::Anchor(v) => *v, Anchor;
     block, opt_block: Arg::Block(v) => v, &BlockArg;
+    provider, opt_provider: Arg::Provider(v) => v, &Arc<Ref<Num>>;
     block_test, opt_block_test: Arg::BlockTest(v) => v, &Arc<BlockTest>;
     item, opt_item: Arg::Item(Some(v)) => *v, BlockId;
     item_test, opt_item_test: Arg::ItemTest(v) => v, &Arc<ItemTest>;

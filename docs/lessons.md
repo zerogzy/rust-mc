@@ -652,3 +652,9 @@
 - 现象：把 sim 的场景测试合成一个程序时，让 `modtest::install_test_mods` 总是把五个测试模组一起装。编译和别的测试都过，`mod_worldgen` 的 19 条失败，有一条说石头换成了 `rmc_test_fluid:syrup` 而不是 `rmc_test_g:ore`。
 - 原因：`testgen::build` 自己写死了一份模组列表，另建一份注册表，前提是编号和全局装上的一样。全局多装了两个模组，编号就错开了，它不报错，只是方块认错。
 - 做法：改全局装的模组或者顺序之前，搜出所有自己调 `build_all`、`build_all_in` 又拿编号去和全局比的地方，两边用同一个列表（现在是 `modtest::OWN_MODS`）。查一个程序里有没有测试先碰了注册表：每条测试后面接一条要装模组的测试，`--exact --test-threads=1` 单独跑这两条，后一条失败的就是。
+
+## 2026-12-26 并行跑变异检查时环境变量互相串了
+
+- 现象：commands-chat 用环境变量 `RMC_MUT` 选变异，`ForEach-Object -Parallel` 里先设 `$env:RMC_MUT` 再跑测试程序。结果对不上号：开 `mod_data` 失败的却是 `int_overflow`，有的变异一个都没失败。照着看会以为两处没有测试守着。
+- 原因：`$env:` 是整个进程的环境变量，`-Parallel` 的几个线程在同一个进程里，后设的盖掉先设的，测试程序启动时拿到的是别人的值。
+- 做法：并行跑、各要各的环境变量时，每一份放在单独的进程里设：Bash 里 `RMC_MUT=x 程序`（配 `xargs -P`），或者 `Start-Process -Environment`。看结果时先核对失败的测试和变异是不是同一件事，对不上就先查脚本。
