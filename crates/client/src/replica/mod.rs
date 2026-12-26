@@ -1,6 +1,7 @@
 //! 客户端手里的世界：只由收到的包和它自己每刻的推进更新，画面和声音读它，不读 `Game`
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
+pub mod block_entity;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
@@ -9,12 +10,14 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod object;
+pub mod own;
 pub mod player;
 pub mod position;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
-use protocol::game::login::ClientboundLogin;
+use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
 use world::chunks::{Change, ChunkStore};
@@ -24,6 +27,8 @@ use world::wire::View;
 pub struct Replica {
     pub level: level::Level,
     pub entities: entity::Entities,
+    /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
+    pub objects: object::Objects,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -31,6 +36,7 @@ pub struct Replica {
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
+    pub block_entities: block_entity::BlockEntities,
     /// 网络上的服务器才发：自己是谁、什么模式，在哪。
     pub login: Option<ClientboundLogin>,
     pub position: position::Position,
@@ -38,6 +44,7 @@ pub struct Replica {
     pub lost: Option<Component>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
+    pub own: own::Own,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -47,6 +54,7 @@ impl Replica {
     pub fn tick(&mut self) {
         self.level.tick();
         self.entities.tick();
+        self.objects.tick();
         self.inventory.tick();
     }
 
@@ -55,7 +63,11 @@ impl Replica {
             ClientEvent::Packet(p) => self.packet(&p),
             ClientEvent::Bundle(list) => list.iter().for_each(|p| self.packet(p)),
             // 重新进配置阶段以后服务端会从头发一遍
-            ClientEvent::Joined { .. } => self.chunk.reset(),
+            ClientEvent::Joined { .. } => {
+                self.chunk.reset();
+                self.block_entities.clear();
+                self.objects = Default::default();
+            }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
                 eprintln!("和服务端断开了：{reason}");
@@ -72,7 +84,16 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() {
+            return;
+        }
+        self.block_entities.columns(p);
+        match self.block_entities.packet(p, &self.chunk) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(why) => return self.chunk.fault = Some(why),
+        }
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
@@ -95,6 +116,7 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     connection.tick(&mut ());
     connection.process(to, Replica::event);
     to.chunk.flush();
+    to.block_entities.changed(&to.chunk.out, &to.chunk);
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
     }
@@ -146,6 +168,23 @@ impl Local {
         to.tick();
         deliver(&mut self.connection, to);
         to.entities.settle(true);
+        if self.remote {
+            self.shadow(game, to);
+        }
+        self.objects(true, game, to);
+    }
+
+    /// 死亡界面上点了重生（`LocalPlayer.respawn`）；服务端下一次收包时办。
+    pub fn ask_respawn(&mut self) {
+        let _ = self.connection.send(ServerboundClientCommand { action: ClientCommandAction::PerformRespawn });
+    }
+
+    /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
+    pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
+        to.own.apply(&mut game.player);
+        if let Some(p) = to.own.report(&game.player) {
+            let _ = self.connection.send(p);
+        }
     }
 
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
@@ -157,6 +196,14 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         std::mem::take(&mut to.chunk.out)
+    }
+
+    /// 方块实体：紧跟在 [`Self::chunks`] 后面，走过一刻或者区块有变化时才要调。连着别的服务器时由它发。
+    pub fn block_entities(&mut self, game: &Game, store: &ChunkStore, to: &mut Replica) {
+        if !self.remote {
+            self.server.send_block_entities(&game.lv, store);
+            deliver(&mut self.connection, to);
+        }
     }
 
     /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
@@ -175,5 +222,14 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         to.entities.settle(false);
+        self.objects(false, game, to);
+    }
+
+    /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。
+    fn objects(&self, ticked: bool, game: &mut Game, to: &mut Replica) {
+        to.objects.settle(ticked);
+        if self.remote {
+            to.objects.shadow(&mut game.lv);
+        }
     }
 }

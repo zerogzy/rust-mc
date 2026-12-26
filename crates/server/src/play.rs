@@ -105,8 +105,21 @@ fn pointed(id: i32) -> Option<Pointed> {
     match unwire(id) {
         (Class::Mob, id) => Some(Pointed::Mob(id)),
         (Class::Player, id) => Some(Pointed::Player(id)),
+        // 是展示框还是盔甲架、第几个，到 [`accept`] 里才看得到
+        (Class::Object, key) => Some(Pointed::Frame(key as usize)),
         _ => None,
     }
+}
+
+/// [`pointed`] 里的物件换成第几个展示框、盔甲架。
+fn thing(g: &game::Game, entity: Pointed) -> Option<Pointed> {
+    let Pointed::Frame(key) = entity else { return Some(entity) };
+    let key = key as u32;
+    if key == 0 {
+        return None;
+    }
+    let frame = g.lv.frames.iter().position(|f| g.lv.frame_key(f) == key).map(Pointed::Frame);
+    frame.or_else(|| g.lv.stands.iter().position(|s| s.key == key).map(Pointed::Stand))
 }
 
 /// 照 `ServerPlayer.absSnapRotationTo`。
@@ -121,6 +134,9 @@ pub fn accept(g: &game::Game, mut a: Action) -> Option<Action> {
     let p = &g.player;
     if !p.alive() || g.sleep.is_some() {
         return None;
+    }
+    if let Action::Attack { entity } | Action::PickItemFromEntity { entity } | Action::Interact { entity, .. } = &mut a {
+        *entity = thing(g, *entity)?;
     }
     let near = match &mut a {
         Action::Dig { act: Dig::Abort, .. } => true,
@@ -141,6 +157,8 @@ fn body(g: &game::Game, entity: Pointed) -> Option<(DVec3, Aabb)> {
     match entity {
         Pointed::Mob(id) => g.mobs.find(id).map(|i| (g.mobs.list[i].pos, g.mobs.list[i].bbox())),
         Pointed::Player(id) => g.body_of(id).map(|p| (p.pos, p.bbox())),
+        Pointed::Frame(i) => g.lv.frames.get(i).map(|f| (f.pos.as_dvec3(), f.bbox())),
+        Pointed::Stand(i) => g.lv.stands.get(i).map(|s| (s.pos, s.bbox())),
         _ => None,
     }
 }

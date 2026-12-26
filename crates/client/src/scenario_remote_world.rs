@@ -503,3 +503,31 @@ fn 离开再进() {
         alice.leave(&mut server);
     }
 }
+
+// world-objects-sync / 物件由包更新 / 连着服务器时看得见
+#[test]
+fn 看得见展示框和盔甲架() {
+    use sim::things::{Frame, Stand};
+    for scheme in [Scheme::Quic, Scheme::Ws] {
+        let (dir, home) = (TempDir::server(""), TempDir::new());
+        let mut server = dir.start();
+        let mut alice = Remote::enter(&mut server, &home, scheme);
+        let at = there(&mut server).floor() + DVec3::new(3.5, 0.0, 0.5);
+        let frame = Frame { pos: at.floor().as_ivec3() + glam::IVec3::Y, dir: 5, glow: true, item: sim::item::Stack::named("compass", 1), rot: 3 };
+        let lv = &mut server.game_mut().lv;
+        lv.frames.push(frame);
+        lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+        lv.tnt.push(sim::level::Tnt { pos: at + DVec3::Y * 40.0, old: at + DVec3::Y * 40.0, vel: DVec3::ZERO, fuse: 60, barrel: false, key: 0 });
+
+        alice.wait(&mut server, "三样都看得见", |_, r| {
+            let lv = &r.c.game.lv;
+            lv.frames.contains(&frame) && lv.stands.iter().any(|s| s.yaw == 90.0 && s.pos.distance(at) < CLOSE) && lv.tnt.len() == 1
+        });
+        server.game_mut().lv.frames.clear();
+        server.game_mut().lv.stands.clear();
+        alice.wait(&mut server, "拿掉的、炸掉的都没了", |_, r| {
+            let lv = &r.c.game.lv;
+            lv.frames.is_empty() && lv.stands.is_empty() && lv.tnt.is_empty()
+        });
+    }
+}

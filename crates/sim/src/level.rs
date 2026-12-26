@@ -277,6 +277,8 @@ pub struct Falling {
     pub time: u32,
     /// 一共掉了多远。
     pub fall: f64,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +289,8 @@ pub struct Tnt {
     pub fuse: i32,
     /// 沉浸工程的火药桶（GunpowderBarrelEntity）：画成桶，炸法是 DirectionalMiningExplosion。
     pub barrel: bool,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 /// 正在被活塞推的一格（原版 PistonMovingBlockEntity）。
@@ -502,6 +506,8 @@ pub struct Level {
     pub frames: Vec<crate::things::Frame>,
     pub stands: Vec<crate::things::Stand>,
     pub timber: Vec<crate::timber::Timber>,
+    /// 展示框、落沙这些的编号（同步给玩家用）。
+    pub objects: crate::object::Keys,
     pub(crate) next_timber: u32,
     /// 刚断掉的枝干。
     pub(crate) cut: Vec<IVec3>,
@@ -660,6 +666,7 @@ impl Level {
             frames: Vec::new(),
             stands: Vec::new(),
             timber: Vec::new(),
+            objects: Default::default(),
             next_timber: 0,
             cut: Vec::new(),
             loot_wanted: Vec::new(),
@@ -1444,7 +1451,7 @@ impl Edits<'_> {
         let left = self.leftover(id);
         self.set(p, left);
         let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0 });
+        self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0, key: 0 });
     }
 
     /// 实体的简单移动：返回 (落地了, 实际移动后的位置)。
@@ -1563,7 +1570,7 @@ impl Edits<'_> {
             let a = self.float() as f64 * std::f64::consts::TAU;
             (p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), DVec3::new(-a.sin() * 0.02, 0.2, -a.cos() * 0.02))
         };
-        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel });
+        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel, key: 0 });
         self.lv.sound(p, "entity.tnt.primed", 1.0, 1.0);
         true
     }

@@ -243,6 +243,17 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 一列里变了的方块实体；列刚到时是这一列全部的（内容见 `server::sync::block_entity`）。原版放在整列的包里，之后
+    /// 一个一个发（`ClientboundBlockEntityData`）；这里整列编好的字节存着反复用，它变得勤，所以分开。
+    "rust_mc:block_entities" ClientboundBlockEntities {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
+}
+
 fn sequence() -> impl StreamCodec<Value = u64> {
     of(
         |o, v: &u64| {
@@ -302,6 +313,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundLevelNames>(CHUNK.precompressed())
         .add::<ClientboundLevelChunk>(CHUNK.precompressed())
         .add::<ClientboundLevelChanges>(CHUNK)
+        .add::<ClientboundBlockEntities>(CHUNK.compress())
         .add::<ClientboundChunkBatchStart>(CHUNK)
         .add::<ClientboundChunkBatchFinished>(CHUNK)
         .add::<ClientboundForgetLevelChunk>(CHUNK)
@@ -340,6 +352,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundLevelChunk { x: -3, z: 1_875_000, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00chunk")) }),
         s2c(ClientboundLevelNames { min_y: -64, height: 384, names: Bytes::from_static(b"\x05\x00\x00\x00names") }),
         s2c(ClientboundLevelChanges { changes: ChunkBody::received(Bytes::new()) }),
+        s2c(ClientboundBlockEntities { x: 7, z: -8, body: ChunkBody::received(Bytes::from_static(b"entities")) }),
         s2c(ClientboundChunkBatchStart { seq: 1 << 40 }),
         s2c(ClientboundChunkBatchFinished { batch_size: 9 }),
         c2s(ServerboundChunkBatchReceived { desired_chunks_per_tick: 3.5 }),

@@ -233,17 +233,23 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
+mod scenario_world_objects_sync;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
+mod scenario_player_state;
+#[cfg(test)]
 mod scenario_net_inventory;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
 mod scenario_chunk_replica;
+#[cfg(test)]
+mod scenario_block_entity_sync;
 #[cfg(test)]
 mod scenario_effortless;
 #[cfg(test)]
@@ -269,10 +275,12 @@ mod warborn;
 mod options;
 mod multiplayer;
 mod replica;
-#[allow(dead_code)] // `remote-world` 接上以后才有人用
+#[allow(dead_code)] // 有几个只有测试用
 mod predict;
 #[cfg(test)]
 mod scenario_block_prediction;
+#[cfg(test)]
+mod scenario_net_wiring;
 mod paths;
 mod packswap;
 mod packs_view;
@@ -635,6 +643,8 @@ struct App {
     /// 卸载了但画面上还留着的列：剩下哪些区段。
     linger: world::fast::Map<(i32, i32), Vec<i32>>,
     last_col: (i32, i32),
+    /// 方块实体递到第几刻了。
+    shown_tick: u64,
     pending_lights: VecDeque<gfx::LightColumn>,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
@@ -783,6 +793,10 @@ impl App {
     fn deliver_chunks(&mut self) {
         let c = &mut self.camera;
         let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
+        // 要把世界里的方块实体全比一遍，所以一帧里没走刻、区块也没变就不比
+        if !changes.is_empty() || std::mem::replace(&mut self.shown_tick, c.game.ticks) != c.game.ticks {
+            c.local.block_entities(&c.game, &self.streamer.store, &mut c.replica);
+        }
         // 服务器的地形这边算不出气候，随整列发来（openspec 变更 remote-world）
         let mut climates = Vec::new();
         if c.remote() {
@@ -1708,7 +1722,7 @@ impl App {
             && g.death.as_ref().is_some_and(|d| d.ticks > 30)
         {
             g.death = None;
-            self.camera.respawn();
+            self.camera.local.ask_respawn();
         }
         if self.args.ui_test.as_deref() == Some("thunder") && self.load_done.is_some() && self.camera.game.lv.bolts.is_empty() {
             self.camera.game.lv.strike(glam::IVec3::new(8, 64, 40));
@@ -1860,13 +1874,18 @@ impl App {
         self.eff_out();
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
-            let lv = &self.camera.game.lv.packs;
-            let mut packs = gui::PACKS.write().unwrap();
-            if packs.len() > lv.len() {
-                packs.clear();
+            if self.camera.remote() {
+                // 影子的表是空的，照收到的显示
+                self.camera.replica.items.show();
+            } else {
+                let lv = &self.camera.game.lv.packs;
+                let mut packs = gui::PACKS.write().unwrap();
+                if packs.len() > lv.len() {
+                    packs.clear();
+                }
+                let n = packs.len();
+                packs.extend_from_slice(&lv[n..]);
             }
-            let n = packs.len();
-            packs.extend_from_slice(&lv[n..]);
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
@@ -1921,6 +1940,9 @@ impl App {
         }
         if let Some(m) = self.camera.open.take() {
             self.open_block(m);
+        }
+        for s in self.camera.remote_menus() {
+            self.remote_screen(s);
         }
         if let Some(w) = self.camera.pack.take() {
             self.open_backpack(w);
@@ -2006,11 +2028,11 @@ impl App {
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
-                live::emit(&mut entities, &self.camera.game.lv, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
+                live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
                     let pl = &self.camera.game.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
@@ -2028,7 +2050,7 @@ impl App {
                 }
                 // 沉浸原油 LubricatorGhostRenderer：手里拿着自动润滑器
                 if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
-                    iedyn::lube_ghosts(&mut entities, &self.camera.game.lv, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
+                    iedyn::lube_ghosts(&mut entities, &self.camera.replica.block_entities, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
                 let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, player: p, first_person: first_person && !body,
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
@@ -2036,7 +2058,7 @@ impl App {
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
                     let i = &self.camera.game.hands_on;
                     let eye = pp + glam::DVec3::Y * p.eye_height_target() as f64;
-                    home::wires::emit(&mut entities, &self.camera.game.lv, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
+                    home::wires::emit(&mut entities, &self.camera.replica.block_entities, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
                 }
             }
             iewire::emit(&mut entities, &self.camera.game.lv, &mut self.fx.iewire, cam_pos, |x, y, z| st.light_at(x, y, z));
@@ -2180,7 +2202,7 @@ impl App {
         let st = &self.streamer;
         mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let night = (13000.0..23000.0).contains(&day);
-        let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
+        let hens = mobs::caged(&self.camera.replica.block_entities, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
@@ -2190,7 +2212,7 @@ impl App {
         let ie_world = hit.map(|h| {
             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
             let face = world::blocks::DIR_VEC.iter().position(|v| glam::IVec3::from(*v) == h.normal).unwrap_or(2);
-            ieoverlay::world(&self.camera.game.lv, h.pos, id, face, h.point, self.camera.game.inv.selected_stack(), self.shift, self.camera.game.ticks, cam_pos)
+            ieoverlay::world(&self.camera.replica.block_entities, h.pos, id, face, h.point, self.camera.game.inv.selected_stack(), self.shift, self.camera.game.ticks, cam_pos)
         });
         let mut outline = hit.map_or(Vec::new(), |h| outline::lines(sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z), h.pos, cam_pos));
         if let Some(w) = ie_world {
@@ -2608,7 +2630,7 @@ impl App {
         let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("jpc"), st("gpngv_nato_wood"), st("ghillie_legs_jungle")]];
         for (i, gear) in gear.into_iter().enumerate() {
             let pos = DVec3::new(-6.5 + i as f64 * 1.5, 64.0, 7.5);
-            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
+            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true, key: 0 });
         }
         c.game.mobs = sim::mob::Mobs::new(5);
         c.game.mobs.set_hooks(hooks::shared());
@@ -5051,18 +5073,18 @@ impl App {
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.game.hands_on;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
-                        home::wires::hud(g, &mut cv, &self.camera.game.lv, interact::wrench(&self.camera.game.inv), i.wire, i.linking, aimed);
+                        home::wires::hud(g, &mut cv, &self.camera.replica.block_entities, interact::wrench(&self.camera.game.inv), i.wire, i.linking, aimed);
                         iewire::hud(g, &mut cv, self.camera.game.inv.selected_stack(), aimed, p.pos);
                         let shaking = i.eating.filter(|e| e.total() == interact::SHAKER).map(|e| (e.total() - e.left) as f32 + self.camera.pt());
                         let view = WorldView(&self.streamer);
-                        let cup = aimed.filter(|q| sim::level::kind(sim::Blocks::block(&view, q.x, q.y, q.z)) == sim::level::Kind::KtShaker).and_then(|q| self.camera.game.lv.entities.get(&q)).map(|b| b.items.as_slice());
+                        let cup = aimed.filter(|q| sim::level::kind(sim::Blocks::block(&view, q.x, q.y, q.z)) == sim::level::Kind::KtShaker).and_then(|q| self.camera.replica.block_entities.get(q)).map(|b| b.items.as_slice());
                         tavern::hud(g, &mut cv, shaking, cup);
                         // 沉浸工程：指着方块的说明（锤子 / 螺丝刀 / 装液体的东西……）、电压表读数
                         if let Some(h) = self.camera.frame_hit(&WorldView(&self.streamer)) {
                             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
                             let face = world::blocks::DIR_VEC.iter().position(|v| glam::IVec3::from(*v) == h.normal).unwrap_or(2);
                             let held = self.camera.game.inv.selected_stack();
-                            let lines = ieoverlay::block_lines(g, &self.camera.game.lv, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
+                            let lines = ieoverlay::block_lines(g, &self.camera.replica.block_entities, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
                             ieoverlay::draw(g, &mut cv, &lines);
                             if held.is_some_and(|s| s.name() == "voltmeter") {
                                 let v = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| ieoverlay::Volt { energy: Some(e.fe_stored(h.pos)), redstone: e.voltmeter_redstone(h.pos) });
@@ -6260,6 +6282,30 @@ impl App {
     }
 
     /// 打开方块的界面（箱子、工作台……）或告示牌。
+    /// 联机时服务器让开、关容器的界面（`ClientPacketListener.handleOpenScreen`、`handleContainerClose`）。里面的东西已经在 `Game::menu` 里。
+    fn remote_screen(&mut self, s: replica::inventory::Screen) {
+        let Some(g) = self.gui.as_mut() else { return };
+        match s {
+            replica::inventory::Screen::Open => {
+                let game = &self.camera.game;
+                // 又被关掉了的，后面跟着一条关
+                let Some(m) = game.menu.menu else { return };
+                let Some(mut sc) = gui::screen::Screen::try_block(m, game.menu.state, &game.lv, g.size, &self.options.recipe_book) else { return };
+                sc.c.clone_from(&game.menu);
+                g.screen = Some(sc);
+                self.camera.release_all();
+                self.set_grab(false);
+                self.center_mouse();
+                self.update_cursor();
+            }
+            replica::inventory::Screen::Close => {
+                if g.screen.as_ref().is_some_and(|s| s.menu.is_some()) {
+                    self.close_screen();
+                }
+            }
+        }
+    }
+
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
@@ -6282,11 +6328,11 @@ impl App {
                 sim::uses::Menu::Cc(p, cid) => Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, false, self.camera.game.lv.cc().host.clone())))),
                 sim::uses::Menu::Paint(p) => Some(HomePage::Paint(Paint::new(p))),
                 sim::uses::Menu::Name(p) => Some(HomePage::Name(Name::new(p, id))),
-                sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.game.lv))),
-                sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.game.lv))),
+                sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.replica.block_entities))),
+                sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.replica.block_entities))),
                 sim::uses::Menu::Text(p) => {
                     let w = WorldView(&self.streamer);
-                    Some(HomePage::Text(home::text::TextPage::new(p, &self.camera.game.lv, &|q| sim::Blocks::block(&w, q.x, q.y, q.z))))
+                    Some(HomePage::Text(home::text::TextPage::new(p, &self.camera.replica.block_entities, &|q| sim::Blocks::block(&w, q.x, q.y, q.z))))
                 }
                 _ => None,
             };
@@ -6295,7 +6341,7 @@ impl App {
             }
         }
         if let sim::uses::Menu::Sign(p, back) = m {
-            let s = self.camera.game.lv.entities.get(&p).and_then(|b| b.sign.as_deref());
+            let s = self.camera.replica.block_entities.get(p).and_then(|b| b.sign.as_deref());
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
             let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
@@ -6401,7 +6447,7 @@ impl App {
         }
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
-            h.frame(&c.game.lv, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
+            h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
@@ -6594,10 +6640,14 @@ impl App {
 
     /// 死了：关掉开着的界面，打开死亡界面。物品栏在死的那一刻就掉出去了（`hooks::settle_death`，vanilla-parity design.md D3）。
     fn check_death(&mut self) {
-        let Some(key) = self.camera.game.player.vitals.dead.clone() else { return };
-        if self.gui.as_ref().is_none_or(|g| g.death.is_some()) {
+        if std::mem::take(&mut self.camera.replica.own.respawned) {
+            self.camera.reborn();
+            self.hold_pressed();
+        }
+        if self.gui.is_none() {
             return;
         }
+        let Some(message) = self.camera.replica.own.died.take() else { return };
         if self.map.screen.is_some() {
             self.close_map();
         }
@@ -6612,26 +6662,13 @@ impl App {
             self.close_screen();
         }
         self.camera.release_all();
-        // 规则 `show_death_messages`：开着时聊天栏里说一句、死亡界面写死因，关着时都不写（`ServerPlayer.die`）
-        let rules = &self.camera.game.lv.game_rules;
-        let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
-        let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
-            let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
-            // 被谁打死的在冒号后面：动物的种类，或者 @ 加玩家名
-            let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            // `damage` 命令写的是名字本身（等号开头）
-            let who = who.strip_prefix(['@', '=']).map_or_else(|| g.mob_name(who), str::to_string);
-            g.tr(key).replace("%1$s", you).replace("%2$s", &who)
-        });
-        if show {
-            self.chat(text.clone(), gui::chat::WHITE);
-        }
-        // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
-        if immediate {
-            self.camera.respawn();
-            self.hold_pressed();
+        // 规则 `immediate_respawn`：不出死亡界面，马上重生（`ClientPacketListener.handlePlayerCombatKill`）
+        if self.camera.replica.own.immediate_respawn {
+            self.camera.local.ask_respawn();
             return;
         }
+        // 规则 `show_death_messages` 关着时是空的；聊天栏里那一句由服务端说给所有人（`ServerPlayer.die`）
+        let text = self.gui.as_ref().map_or(String::new(), |g| component::text(&message, &|key, args| commands::fill(g.tr(key), args)));
         self.set_grab(false);
         self.center_mouse();
         let score = self.camera.game.player.xp.score;
@@ -6658,9 +6695,8 @@ impl App {
         match choice {
             None => g.death = Some(d),
             Some(Choice::Respawn) => {
-                self.camera.respawn();
+                self.camera.local.ask_respawn();
                 self.set_grab(true);
-                self.hold_pressed();
             }
             Some(Choice::Title) => self.close_world(),
         }
@@ -7913,6 +7949,7 @@ fn main() {
         pending_removals: Vec::new(),
         linger: Default::default(),
         last_col: (i32::MIN, 0),
+        shown_tick: u64::MAX,
         pending_lights: VecDeque::new(),
         light_window: 0,
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
