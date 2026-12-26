@@ -131,10 +131,12 @@ pub mod byte_buf_codecs {
     use super::*;
     use crate::buf::MAX_INITIAL_COLLECTION_SIZE;
     use crate::component::Component as Text;
-    use crate::uuid::{GameProfile as Profile, Uuid as Id};
+    use crate::uuid::{GameProfile as Profile, Property, Uuid as Id};
 
     /// 玩家名最长多少个字符，照 `Player.MAX_NAME_LENGTH`。
     pub const MAX_PLAYER_NAME: usize = 16;
+    /// 一份档案最多几条属性。
+    const MAX_PROPERTIES: usize = 16;
 
     macro_rules! simple {
         ($($(#[$m:meta])* $name:ident: $ty:ident = $v:ty, |$o:ident, $x:ident| $enc:expr, |$i:ident| $dec:expr;)*) => {$(
@@ -169,8 +171,37 @@ pub mod byte_buf_codecs {
         IDENTIFIER: IdentifierCodec = Identifier, |o, v| o.write_identifier(*v), |i| i.read_identifier();
         UUID: UuidCodec = Id, |o, v| { o.write_uuid(*v); Ok(()) }, |i| i.read_uuid();
         GAME_PROFILE: GameProfileCodec = Profile,
+            |o, v| { NAME_AND_ID.encode(o, v)?; PROPERTIES.encode(o, &v.properties) },
+            |i| {
+                let p = NAME_AND_ID.decode(i)?;
+                Ok(Profile { properties: PROPERTIES.decode(i)?, ..p })
+            };
+        /// 只有 id 和名字，属性不发。
+        NAME_AND_ID: NameAndId = Profile,
             |o, v| { o.write_uuid(v.id); PLAYER_NAME.encode(o, &v.name) },
-            |i| Ok(Profile { id: i.read_uuid()?, name: PLAYER_NAME.decode(i)? });
+            |i| Ok(Profile { id: i.read_uuid()?, name: PLAYER_NAME.decode(i)?, properties: Vec::new() });
+        /// 照 `GAME_PROFILE_PROPERTIES`。
+        PROPERTIES: Properties = Vec<Property>,
+            |o, v| {
+                if v.len() > MAX_PROPERTIES {
+                    return Err(CodecError(format!("档案有 {} 条属性，最多 {MAX_PROPERTIES}", v.len())));
+                }
+                o.write_var_int(v.len() as i32);
+                v.iter().try_for_each(|p| {
+                    o.write_utf_max(&p.name, 64)?;
+                    o.write_utf(&p.value)?;
+                    o.write_bool(p.signature.is_some());
+                    p.signature.as_ref().map_or(Ok(()), |s| o.write_utf_max(s, 1024))
+                })
+            },
+            |i| {
+                let n = i.read_count_max(MAX_PROPERTIES)?;
+                (0..n).map(|_| Ok(Property {
+                    name: i.read_utf_max(64)?,
+                    value: i.read_utf()?,
+                    signature: if i.read_bool()? { Some(i.read_utf_max(1024)?) } else { None },
+                })).collect()
+            };
         COMPONENT: ComponentCodec = Text, |o, v| v.encode(o), |i| Text::decode(i);
         /// 方块坐标 `[x, y, z]`，照 `BlockPos.asLong`：x、z 各 26 位，y 12 位。
         BLOCK_POS: BlockPos = [i32; 3], |o, v| {

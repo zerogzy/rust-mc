@@ -15,6 +15,11 @@ use net::{
     Channel, CloseReason, Congestion, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig, Packet,
     RejectCode, Scheme, SendError, TRANSPORT_VERSION,
 };
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::agreement::{EphemeralPrivateKey, UnparsedPublicKey, X25519, agree_ephemeral};
+use ring::digest;
+use ring::hkdf::{HKDF_SHA256, Salt};
+use ring::rand::SystemRandom;
 use tokio_tungstenite::tungstenite::{self, WebSocket};
 
 // ---- 自己拼字节的 WebSocket 客户端（线路格式见 design.md D12） ----
@@ -46,7 +51,8 @@ fn wait_tcp_closed(s: &mut TcpStream, end: Instant, what: &str) {
     }
 }
 
-struct Raw(WebSocket<TcpStream>);
+/// 第二项是发送方向的密钥和计数，握手完才有。
+struct Raw(WebSocket<TcpStream>, Option<(LessSafeKey, u64)>);
 
 impl Raw {
     /// 只做到 WebSocket 升级完成，不发握手数据。
@@ -56,7 +62,7 @@ impl Raw {
         stream.set_write_timeout(Some(LONG)).unwrap();
         let (ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/"), stream)
             .unwrap_or_else(|e| panic!("WebSocket 升级失败：{e}"));
-        Raw(ws)
+        Raw(ws, None)
     }
 
     /// 升级并完成握手。
@@ -67,17 +73,27 @@ impl Raw {
         hello.extend_from_slice(&TRANSPORT_VERSION.to_le_bytes());
         hello.push(0); // Hello
         hello.extend_from_slice(&(8u32 << 20).to_le_bytes());
+        let private = EphemeralPrivateKey::generate(&X25519, &SystemRandom::new()).unwrap();
+        hello.extend_from_slice(private.compute_public_key().unwrap().as_ref());
         hello.extend_from_slice(&(VERSION.len() as u16).to_le_bytes());
         hello.extend_from_slice(VERSION.as_bytes());
         hello.extend_from_slice(&0u32.to_le_bytes());
-        raw.send(hello);
+        raw.send(hello.clone());
         let reply = raw.0.read().expect("没有收到握手的回答").into_data();
         assert_eq!(&reply[..5], b"\0RMCN", "回答不是握手数据");
         assert_eq!(reply[7], 1, "回答不是 Welcome");
+        raw.1 = Some((client_key(private, &hello[1..], &reply[1..]), 0));
         raw
     }
 
-    fn send(&mut self, frame: Vec<u8>) {
+    /// 握手完以后加密了再发，所以坏的是帧的内容，不是校验。
+    fn send(&mut self, mut frame: Vec<u8>) {
+        if let Some((key, count)) = &mut self.1 {
+            let mut nonce = [0; 12];
+            nonce[..8].copy_from_slice(&count.to_le_bytes());
+            *count += 1;
+            key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut frame).unwrap();
+        }
         self.0.send(tungstenite::Message::Binary(frame.into())).expect("发不出去");
     }
 
@@ -94,6 +110,21 @@ impl Raw {
             assert!(Instant::now() < end, "{what}：一直没有被断开");
         }
     }
+}
+
+/// 照 account-login 的 design.md D1 算客户端发送用的密钥。`hello`、`welcome` 不含帧类型。
+fn client_key(private: EphemeralPrivateKey, hello: &[u8], welcome: &[u8]) -> LessSafeKey {
+    let mut transcript = Vec::new();
+    for part in [hello, welcome, b""] {
+        transcript.extend_from_slice(&(part.len() as u64).to_le_bytes());
+        transcript.extend_from_slice(part);
+    }
+    let salt = Salt::new(HKDF_SHA256, digest::digest(&digest::SHA256, &transcript).as_ref());
+    let server = UnparsedPublicKey::new(&X25519, &welcome[11..43]);
+    let secret = agree_ephemeral(private, &server, |s| salt.extract(s)).unwrap();
+    let mut key = [0; 32];
+    secret.expand(&[b"rmc to server"], HKDF_SHA256).unwrap().fill(&mut key).unwrap();
+    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).unwrap())
 }
 
 fn reliable_frame(channel: u8, flags: u8, body: &[u8]) -> Vec<u8> {

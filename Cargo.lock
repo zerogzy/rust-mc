@@ -28,6 +28,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "account"
+version = "0.1.0"
+dependencies = [
+ "account",
+ "base64 0.22.1",
+ "getrandom 0.4.4",
+ "protocol",
+ "ring",
+ "rsa",
+ "serde_json",
+ "sha1",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "account_server"
 version = "0.1.0"
 dependencies = [
@@ -3152,6 +3168,7 @@ name = "protocol"
 version = "0.1.0"
 dependencies = [
  "net",
+ "ring",
  "world",
 ]
 
@@ -3687,6 +3704,7 @@ dependencies = [
 name = "server"
 version = "0.1.0"
 dependencies = [
+ "account",
  "jobs",
  "net",
  "profile",
