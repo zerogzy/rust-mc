@@ -49,6 +49,7 @@ mod account_play;
 mod multiplayer_play;
 mod uiwire;
 mod commands;
+mod component;
 mod tick_rate;
 mod vanilla_commands;
 mod modworld;
