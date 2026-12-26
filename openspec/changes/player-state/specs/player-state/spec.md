@@ -24,7 +24,12 @@
 
 ### Requirement: 游戏模式和能力
 
-服务端 SHALL 在玩家的模式变了时发 `game_event`（换模式），能不能飞、在不在飞、会不会受伤、是不是创造变了时发 `player_abilities`。玩家自己开始飞、落下来时客户端 SHALL 发上行的 `player_abilities`；服务端只在他能飞时认，不能飞的 SHALL 发回来让他落下。
+进来时的模式客户端 SHALL 从 `login` 读，不另发。服务端 SHALL 在玩家的模式变了时发 `game_event`（换模式），能不能飞、在不在飞、会不会受伤、是不是创造变了时发 `player_abilities`。玩家自己开始飞、落下来时客户端 SHALL 发上行的 `player_abilities`；服务端只在他能飞时认，不能飞的 SHALL 发回来让他落下。
+
+#### Scenario: 进来时的模式
+
+- **WHEN** 收到的 `login` 写着旁观模式
+- **THEN** 影子玩家是旁观模式
 
 #### Scenario: 换模式
 
