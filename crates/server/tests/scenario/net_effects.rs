@@ -86,7 +86,7 @@ impl Single {
         assert!(self.g.player.pos.distance(FEET) < 0.01, "前提：玩家没动，在 {}", self.g.player.pos);
         self.s.chat(&mut self.g);
         self.effects(&mut t);
-        self.s.send(&self.g);
+        self.s.send(&mut self.g);
         self.received()
     }
 

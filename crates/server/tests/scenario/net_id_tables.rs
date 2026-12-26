@@ -11,7 +11,7 @@ use protocol::{
     StreamCodec,
 };
 use server::stack::{MAX_INSIDE, Read, read, write};
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
 use sim::level::Level;
 use sim::tech::mek::{Mek, storage::Carried};
@@ -571,9 +571,9 @@ impl Drop for TempDir {
 }
 
 fn dedicated(dir: &TempDir) -> DedicatedServer {
-    let text = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nwhite-list=false\n";
+    let text = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nwhite-list=false\nlevel-type=minecraft:flat\nview-distance=2\n";
     std::fs::write(dir.0.join("server.properties"), text).expect("写不了文件");
-    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
 }
 
 struct Client {
