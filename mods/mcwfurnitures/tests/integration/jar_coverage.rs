@@ -1,6 +1,6 @@
 //! 任务 5.4（openspec 变更 mod-item-blockentity，design.md D9）：家具 jar 里 96 个柜台用到的方块状态文件、模型、物品模型
 //! 定义、战利品表都解析一遍，列出不支持的写法。一条也没有才算过；有的话测试失败，逐条列出来。照
-//! `mods/mcwwindows/tests/jar_coverage.rs` 的做法，只是只查柜台这一族（jar 里其余 680 个家具没有移植，它们的文件不查）。
+//! `mods/mcwwindows/tests/integration/jar_coverage.rs` 的做法，只是只查柜台这一族（jar 里其余 680 个家具没有移植，它们的文件不查）。
 //!
 //! - 模组 jar 表扫 `run/mods/`（只读），装成全局的（`modjar::install`），再装带家具模组的全局注册表
 //!   （`modtest::install_mods`，建表时合并 jar 的方块标签），装的时候收日志：柜台的标签有问题会写在这里。

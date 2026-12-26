@@ -1,9 +1,9 @@
 //! 场景测试：waddles（openspec 变更 mod-entities，specs/waddles/spec.md），sim 侧，不读 jar。
 //!
 //! 覆盖需求「叫声」里的"挨打和死亡的声音""幼体的平常叫声"（2 个场景）；第 3 个场景"四个声音都解得出来"要读 jar，
-//! 在 `crates/audio/tests/jar_waddles_sounds.rs`。
+//! 在 `crates/audio/tests/integration/jar_waddles_sounds.rs`。
 //!
-//! 写法照 `scenario_waddles.rs`：每个测试先 `modtest::install_test_mods_with(&[&waddles::MOD])`，
+//! 写法照 `waddles.rs`：每个测试先 `modtest::install_test_mods_with(&[&waddles::MOD])`，
 //! 建局用 `modtest::Game::new(&[&waddles::MOD], rules)`。
 //!
 //! 声音从两处收：`Game::sounds()`（`lv.events` 里的 `Event::Sound`）和 `mobs.out.events` 里的 `Event::Cry`

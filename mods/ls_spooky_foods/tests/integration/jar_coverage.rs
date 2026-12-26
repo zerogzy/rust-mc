@@ -1,4 +1,4 @@
-//! jar 覆盖测试（openspec 变更 mod-item-blockentity，任务 3.4，照 `mods/mcwwindows/tests/jar_coverage.rs` 的做法）：
+//! jar 覆盖测试（openspec 变更 mod-item-blockentity，任务 3.4，照 `mods/mcwwindows/tests/integration/jar_coverage.rs` 的做法）：
 //! 把 Spooky Foods jar 里每个物品模型定义、每个模型、每张贴图、每个配方都解析一遍，列出不支持的写法。
 //! 一条也没有才算过；有的话测试失败，逐条列出来。
 //!
