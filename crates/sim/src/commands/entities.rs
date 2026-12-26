@@ -209,11 +209,13 @@ pub struct Thing {
     pub pitch: f32,
     /// 这种实体自己的键（[`keys`]），值的类型已经对好。
     pub data: Compound,
+    /// 骑着东西时这一刻挪了多少，画面在两刻之间照它补；没骑着是 0。不存档。
+    pub slide: DVec3,
 }
 
 impl Thing {
     fn new(id: u32, kind: ThingKind, pos: DVec3) -> Self {
-        let mut t = Thing { id, kind, pos, yaw: 0.0, pitch: 0.0, data: Compound::new() };
+        let mut t = Thing { id, kind, pos, yaw: 0.0, pitch: 0.0, data: Compound::new(), slide: DVec3::ZERO };
         t.load(&Compound::new());
         t
     }
@@ -408,12 +410,13 @@ impl Commands {
 
     /// 去掉一个实体在引擎里记的东西；命令实体连它自己一起去掉。分数照 `Scoreboard.entityRemoved` 清掉。
     pub(crate) fn forget(&mut self, id: EntityId) {
-        if let EntityId::Thing(n) = id {
-            self.things.retain(|t| t.id != n);
-        }
         if id == EntityId::Player {
             return;
         }
+        if let EntityId::Thing(n) = id {
+            self.things.retain(|t| t.id != n);
+        }
+        self.unlink(id);
         if let Some(u) = self.uuids.remove(&id) {
             self.scoreboard.reset(&uuid_text(u), None);
             self.teams_changed |= self.scoreboard.leave(&uuid_text(u));
