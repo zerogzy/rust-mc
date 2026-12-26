@@ -28,6 +28,7 @@ pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamageP
 mod ext;
 mod entity;
 mod fluid;
+mod inside;
 mod menus;
 mod generator;
 mod worldgen;
@@ -95,6 +96,8 @@ pub struct Registrar<'e> {
     feature_types: Vec<(Identifier, world::worldgen::FeatureCodec)>,
     /// 生成器类型和世界预设，自带的在前（vanilla-terrain design.md D4，见 `generator.rs`）。
     generators: world::generator::Registry,
+    /// 去掉实体碰撞的方块：(模组 id, 标签, 实体在里面时的回调)（见 `inside.rs`）。
+    no_collision: Vec<(&'static str, String, crate::entity_inside::EntityInsideFn)>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -362,6 +365,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         block_entities: Vec::new(),
         feature_types: Vec::new(),
         generators: world::generator::Registry::builtin(),
+        no_collision: Vec::new(),
     };
     world::blocks::during_init(|| {
         // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
@@ -411,6 +415,8 @@ pub struct Built {
     pub worldgen: Option<std::sync::Arc<world::worldgen::Table>>,
     /// 生成器类型和世界预设（vanilla-terrain design.md D4）。
     pub generators: world::generator::Registry,
+    /// 按方块下标的"实体在方块里"的回调；没有模组登记时是空的。
+    pub entity_inside: Vec<Option<crate::entity_inside::EntityInsideFn>>,
 }
 
 /// 和 [`build`] 一样检查、初始化，另外按"原版 → 老模块 → 模组列表的顺序"建好注册表（不装）。数据文件从全局的模组 jar 表读。
@@ -442,7 +448,8 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     if !tags.is_empty() {
         content.tags(&tags);
     }
-    let registry = content.finish()?;
+    let mut registry = content.finish()?;
+    let entity_inside = crate::entity_inside::table(&r.no_collision, &mut registry)?;
     let mut behaviors: Vec<Option<Box<dyn BlockBehaviour>>> = Vec::new();
     behaviors.resize_with(registry.blocks.len(), || None);
     for (b, f) in r.behaviors {
@@ -457,7 +464,7 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     let worldgen = worldgen::table(&r.feature_types, &registry, jars);
     let mut generators = r.generators;
     generators.biome_tags = entity::read_tags(jars, "worldgen/biome").into_iter().collect();
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen, generators })
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen, generators, entity_inside })
 }
 
 impl Built {
@@ -467,6 +474,7 @@ impl Built {
         crate::behavior::install(self.behaviors)?;
         crate::item_behavior::install(self.item_behaviors)?;
         crate::block_entity::install(self.block_entities)?;
+        crate::entity_inside::install(self.entity_inside)?;
         crate::effect::install(&self.hooks)?;
         data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {

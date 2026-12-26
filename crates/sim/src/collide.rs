@@ -29,10 +29,10 @@ pub trait Blocks {
     /// 不在格子里的碰撞箱（活塞正在推的方块）：把和 region 相交的放进 out。
     fn extra(&self, _region: &Aabb, _out: &mut Vec<Aabb>) {}
 
-    /// 会把人卡住的整格方块。
+    /// 会把人卡住的整格方块（`collidesWithSuffocatingBlock` 看的是碰撞箱，能穿过去的不算）。
     fn solid(&self, x: i32, y: i32, z: i32) -> bool {
         let s = reg().state(self.block(x, y, z));
-        s.flag(flag::COLLISION_FULL) && s.flag(flag::SUFFOCATING)
+        s.flag(flag::COLLISION_FULL) && s.flag(flag::SUFFOCATING) && !s.flag(flag::PASSABLE)
     }
 
     /// 有没有碰撞箱；有就返回最高点（格内高度）。
@@ -41,7 +41,7 @@ pub trait Blocks {
     }
 }
 
-/// 真挡得住身子的碰撞箱：树叶能穿过去（Passable Foliage），算没有。
+/// 真挡得住身子的碰撞箱：模组去掉了实体碰撞的方块（`Registrar::no_collision_blocks`）算没有。
 #[inline]
 pub fn solid_boxes(id: BlockId) -> &'static [Box6] {
     if reg().state(id).flag(flag::PASSABLE) { &[] } else { reg().collision(id) }
@@ -151,7 +151,7 @@ impl Aabb {
 }
 
 /// 收集区域内所有方块的碰撞盒（原版 Level.getBlockCollisions）。往下多看一格：栅栏高一格半。
-/// 返回附近有没有能穿过去的树叶。
+/// 返回附近有没有能穿过去的方块（`flag::PASSABLE`）。
 pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) -> bool {
     out.clear();
     let mut leafy = false;
@@ -194,13 +194,6 @@ pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) ->
     }
     w.extra(region, out);
     leafy
-}
-
-/// 身子（盒子）碰着的树叶，没有 = None。
-pub fn leaves_in(w: &impl Blocks, b: &Aabb) -> Option<BlockId> {
-    let b = b.deflate(1.0e-5);
-    let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
-    (lo.y..=hi.y).flat_map(|y| (lo.z..=hi.z).flat_map(move |z| (lo.x..=hi.x).map(move |x| (x, y, z)))).map(|(x, y, z)| w.block(x, y, z)).find(|&id| id != AIR && reg().state(id).flag(flag::PASSABLE))
 }
 
 /// ScaffoldingBlock.getCollisionShape。

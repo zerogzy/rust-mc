@@ -528,12 +528,12 @@ impl<W: EditWorld> Ctx<'_, W> {
     }
 }
 
-pub fn tick(w: &impl EditWorld, lv: &Level, out: &mut World, snd: &mut Sounds, center: IVec3) {
+pub fn tick(w: &impl EditWorld, lv: &Level, weather: &sim::weather::Weather, out: &mut World, snd: &mut Sounds, center: IVec3) {
     let seed = ((out.rng.f() * 1e7) as u64 ^ lv.time << 24).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let thunder = (lv.weather.is_thundering() && lv.weather.is_raining()).then_some(lv.time);
-    let mut c = Ctx { w, out, snd, r: Rng::new(seed), raining: lv.weather.is_raining(), thunder };
-    if lv.weather.rain > 0.0 {
-        c.rain(center + IVec3::Y, lv.weather.rain);
+    let thunder = (weather.is_thundering() && weather.is_raining()).then_some(lv.time);
+    let mut c = Ctx { w, out, snd, r: Rng::new(seed), raining: weather.is_raining(), thunder };
+    if weather.rain > 0.0 {
+        c.rain(center + IVec3::Y, weather.rain);
     }
     let dark = lv.sky_darken();
     for _ in 0..667 {

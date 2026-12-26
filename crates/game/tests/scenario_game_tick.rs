@@ -179,16 +179,37 @@ fn 要开界面的指令() {
     assert_eq!(g.menu.menu, Some(Menu::Craft(HERE)));
 }
 
-// 补充：玩家死着时命令不执行（`Game::command` 的说明）
+// game-authority / 命令由权威一侧执行 / 死着时发命令
 #[test]
-fn 死着不执行() {
+fn 死着照常执行() {
     let (mut g, mut w) = game();
     g.allow_commands = true;
     g.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
     assert!(!g.player.alive());
-    let t0 = g.time.now();
-    assert!(g.command("/time set 1000", &mut w, &tr).is_empty());
-    assert_eq!(g.time.now(), t0);
+    assert_eq!(g.command("/time set 1000", &mut w, &tr).len(), 1);
+    assert_eq!(g.time.now(), 1000.0);
+}
+
+// 补充：命令宿主的方法都接上了——`/help` 列得到写死的指令，`/debug function` 写到给的目录、用给的时间
+#[test]
+fn 宿主接上了() {
+    let (mut g, mut w) = game();
+    let lines = g.command("/help", &mut w, &tr);
+    assert!(lines.iter().any(|l| l.0 == "/heal"), "{lines:?}");
+
+    let dir = std::env::temp_dir().join(format!("rmc-test-game-debug-{}", std::process::id()));
+    let pack = dir.join("datapacks/a");
+    std::fs::create_dir_all(pack.join("data/t/function")).expect("建不了临时目录");
+    std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"","min_format":121,"max_format":121}}"#).expect("写不了文件");
+    std::fs::write(pack.join("data/t/function/a.mcfunction"), "say hi\n").expect("写不了文件");
+    g.cmd.engine = sim::commands::Commands::new(Some(dir.join("datapacks")), &g.lv.hooks);
+    g.cmd.debug_dir = Some(dir.join("debug"));
+    g.cmd.local_time = Some(|_| [2026, 1, 2, 3, 4, 5]);
+    let o = g.execute("debug function t:a", sim::hooks::command::PermissionLevel::Owners, &mut w);
+    let file = std::fs::read_to_string(dir.join("debug/debug-trace-2026-01-02_03.04.05.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(o.error.is_none(), "{:?}", o.error);
+    assert!(file.expect("应写出跟踪文件").contains("[C] say hi"));
 }
 
 // game-authority / 界面还能不能开着由权威一侧判断 / 方块拆了
