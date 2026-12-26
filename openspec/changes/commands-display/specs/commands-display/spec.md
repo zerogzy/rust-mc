@@ -134,8 +134,8 @@
 对话框 SHALL 支持 `notice`、`confirmation`、`multi_action`、`dialog_list`、`server_links` 五种，正文的文字和物品，输入的文字、开关、单选、数值，内容放不下时能滚动。按下按钮后 SHALL 先照 `after_action` 关掉、留着或等回应，再执行按钮的动作。
 
 #### Scenario: 带输入的命令
-- **WHEN** 有文字输入 `who`，按钮的动作是 `dynamic/run_command`，模板 `say $(who)`，填"甲"后按下
-- **THEN** 以玩家的身份执行 `say 甲`
+- **WHEN** 有文字输入 `who`，按钮的动作是 `dynamic/run_command`，模板 `help $(who)`，填"list"后按下
+- **THEN** 以玩家的身份执行 `help list`；模板是 `say $(who)` 这类要签名的，先问，答应了填进聊天框，由玩家自己发
 
 #### Scenario: 权限不够
 - **WHEN** 玩家没有命令权限，按钮要执行要权限的命令
