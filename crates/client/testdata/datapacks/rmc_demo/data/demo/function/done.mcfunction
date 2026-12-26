@@ -26,3 +26,11 @@ scoreboard players display numberformat 羊毛 board styled {color:"yellow"}
 scoreboard players display numberformat 门票 board fixed {"text":"售完","color":"gray"}
 scoreboard objectives setdisplay sidebar board
 execute as @p run teammsg 只有红队看得到
+# 战利品和物品命令（commands-items）：快捷栏第一格是命令写的带组件的剑，后三格是战利品表 demo:kit 掷出来的，修饰器再把第四格改成 16 个
+item replace entity @p hotbar.0 with diamond_sword[item_name={"text":"演示剑","color":"gold"},lore=["item replace 写的"],damage=400]
+loot replace entity @p hotbar.1 3 loot demo:kit
+item modify entity @p hotbar.3 demo:sixteen
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run loot spawn ~1 ~1.5 ~-1 loot demo:kit
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run setblock ~3 ~ ~ chest[facing=north]{LootTable:"demo:kit",LootTableSeed:7L}
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 store result score 箱子里 board if items block ~3 ~ ~ container.* *
+recipe give @p minecraft:stick
