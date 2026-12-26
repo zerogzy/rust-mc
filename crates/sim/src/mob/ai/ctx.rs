@@ -309,6 +309,11 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// 能打、而且不是一个队的（`TargetingConditions.forCombat` 里的那两条）。
+    pub(super) fn hostile_to(&self, e: EntityRef) -> bool {
+        self.can_attack(e) && !self.mobs.teams.allied(self.m.id, e.id())
+    }
+
     /// 最近的、`pick` 点头的那种实体（`getNearestEntity`、`getNearestPlayer`）：水平 `range` 格、上下 `vertical` 格以内，不算自己。
     pub fn nearest(&self, what: TargetType, range: f64, vertical: f64, pick: impl Fn(&Self, &EntityView) -> bool) -> Option<EntityView> {
         let area = self.m.bbox().inflate(DVec3::new(range, vertical, range));
@@ -359,8 +364,9 @@ impl GoalCtx<'_> {
     pub(super) fn alert_others(&mut self, within: f64, t: EntityRef) {
         let (kind, me) = (self.m.kind, self.m.id);
         let area = Aabb { min: self.m.pos, max: self.m.pos + DVec3::ONE }.inflate(DVec3::new(within, 10.0, within));
+        let teams = &self.mobs.teams;
         for o in &mut self.mobs.list {
-            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) {
+            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) && !teams.allied(o.id, t.id()) {
                 o.target = t.id();
             }
         }

@@ -44,6 +44,9 @@ pub(crate) enum Ty {
     Holder { multiple: bool },
     /// 记分项的名字，执行时才查（`ObjectiveArgument`）。
     Objective,
+    /// 队伍的名字，执行时才查（`TeamArgument`）。
+    Team,
+    TeamColor,
     Criteria,
     DisplaySlot,
     Operation,
@@ -612,7 +615,14 @@ impl Ty {
             Ty::Int(min, max) => Arg::Int(number(r, INT, min, max)?),
             Ty::Float(min, max) => Arg::Num(number(r, FLOAT, min, max)? as f64),
             Ty::Double => Arg::Num(r.read_number::<f64>("parsing.double.expected", "parsing.double.invalid")?),
-            Ty::Word | Ty::Objective => Arg::Str(r.read_unquoted()),
+            Ty::Word | Ty::Objective | Ty::Team => Arg::Str(r.read_unquoted()),
+            Ty::TeamColor => {
+                let name = r.read_unquoted();
+                if !super::component::COLORS.iter().any(|c| c.0 == name) {
+                    return Err(r.error("argument.color.invalid", &[&name]));
+                }
+                Arg::Str(name)
+            }
             Ty::Rest => Arg::Str(r.rest()),
             Ty::Id => Arg::Str(read_id(r)?),
             Ty::Time(min) => {
@@ -842,6 +852,7 @@ impl Ty {
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
             Ty::Heightmap => &["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"],
             Ty::Criteria => &["dummy", "trigger"],
+            Ty::TeamColor => super::component::COLOR_NAMES,
             _ => &[],
         }
     }

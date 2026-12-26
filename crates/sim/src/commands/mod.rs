@@ -22,8 +22,10 @@ pub mod scoreboard;
 mod selector;
 pub mod snbt;
 mod source;
+pub mod team;
 mod tree;
 
+pub use component::Line;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use tree::Parsed;
@@ -166,6 +168,8 @@ pub struct Commands {
     fresh: bool,
     /// 正在跑到点的排期时是 1：这时原版的世界时间已经加过 1（design.md D7）。
     ahead: u64,
+    /// 队伍或成员变过，生物要看的那张表该换了。
+    teams_changed: bool,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -241,6 +245,12 @@ impl Commands {
             self.run_all(host, self.lib.tagged("minecraft:load"));
         }
         self.run_all(host, self.lib.tagged("minecraft:tick"));
+        self.run_schedule(host);
+        self.sync_teams(host);
+    }
+
+    /// 到点的排期函数（`TimerQueue.tick`）。
+    fn run_schedule(&mut self, host: &mut dyn Host) {
         if self.schedule.is_empty() {
             return;
         }
@@ -341,6 +351,7 @@ impl Commands {
             _ => None,
         };
         self.scoreboard = part(v, "scoreboard");
+        self.teams_changed = true;
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
         self.scoreboard.rename(|n| (!n.starts_with('\u{1}')).then(|| n.to_string()));

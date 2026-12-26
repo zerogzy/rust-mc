@@ -59,8 +59,8 @@ pub fn objective(c: &Ctx, a: &Args, name: &str) -> Res<String> {
 }
 
 /// `getFormattedDisplayName`
-fn shown(c: &Ctx, name: &str) -> String {
-    format!("[{}]", c.cmds.scoreboard.objective(name).map_or(name, |o| &o.display))
+pub fn shown(c: &Ctx, name: &str) -> String {
+    c.cmds.scoreboard.objective(name).map_or_else(|| format!("[{name}]"), |o| format!("[{}]", o.display))
 }
 
 /// 名字在反馈里的样子（`getFeedbackDisplayName`）。

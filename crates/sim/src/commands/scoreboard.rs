@@ -1,6 +1,7 @@
 //! 记分板，照原版 26.3 `world/scores/Scoreboard`（design.md D1）。分数属于名字。
-//! 改动：没有队伍；准则只有 `dummy`、`trigger` 有用，别的记住名字，分数不会自己变；显示位置只记住。
+//! 队伍在 `team.rs`。改动：准则只有 `dummy`、`trigger` 有用，别的记住名字，分数不会自己变；显示位置只记住。
 
+use super::team::Team;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -32,6 +33,8 @@ pub struct Scoreboard {
     scores: BTreeMap<String, BTreeMap<String, Score>>,
     /// 显示位置 → 记分项。
     pub(crate) slots: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) teams: BTreeMap<String, Team>,
 }
 
 impl Scoreboard {
@@ -87,6 +90,11 @@ impl Scoreboard {
     /// 开着返回假，开了返回真。
     pub(crate) fn unlock(&mut self, holder: &str, objective: &str) -> bool {
         !std::mem::replace(&mut self.entry(holder, objective).open, true)
+    }
+
+    /// 锁上开着的分数；没有分数、本来就锁着是假。
+    pub(crate) fn lock(&mut self, holder: &str, objective: &str) -> bool {
+        self.scores.get_mut(holder).and_then(|s| s.get_mut(objective)).is_some_and(|s| std::mem::replace(&mut s.open, false))
     }
 
     /// 去掉分数；`objective` 是 None 时去掉全部。

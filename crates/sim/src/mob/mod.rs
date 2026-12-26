@@ -17,6 +17,7 @@ pub mod kind;
 pub mod leash;
 mod path;
 mod pest;
+pub mod teams;
 mod touch;
 pub mod types;
 
@@ -411,6 +412,10 @@ pub struct Mobs {
     rng: u64,
     tick: u64,
     grid: Grid,
+    /// 谁在哪个队（`team` 命令）。
+    teams: teams::Teams,
+    /// 玩家打死了的生物的编号，命令引擎每刻取走（记分准则 `totalKillCount` 等）。
+    pub slain: Vec<u32>,
     finder: path::Finder,
     boxes: Vec<Aabb>,
     /// 已经放过动物的区块。
@@ -473,6 +478,8 @@ impl Mobs {
             rng: seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1,
             tick: 0,
             grid: Grid::default(),
+            teams: Default::default(),
+            slain: Vec::new(),
             finder: path::Finder::default(),
             boxes: Vec::new(),
             seen: HashSet::new(),
@@ -773,10 +780,15 @@ impl Mobs {
             let m = m.clone();
             let pitch = self.pitch(baby);
             self.out.cry(pos, spec.voice.death, spec.voice.volume, pitch);
-            match self.fate(v, &m, by) {
+            let fate = self.fate(v, &m, by);
+            match fate {
                 harm::Fate::Die => self.loot(v, &m, by),
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
+            }
+            // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
+            if by == PLAYER && fate == harm::Fate::Die {
+                self.slain.push(id);
             }
             return;
         }
@@ -1302,7 +1314,13 @@ impl Mobs {
             m.death = 1;
             m.stop();
             match self.fate(v, m, 0) {
-                harm::Fate::Die => self.loot(v, m, 0),
+                harm::Fate::Die => {
+                    // getKillCredit：刚被玩家打过的算玩家的
+                    if m.attacker == PLAYER && m.attacked > 0 {
+                        self.slain.push(m.id);
+                    }
+                    self.loot(v, m, 0);
+                }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (m.death, m.health) = (0, h),
             }
@@ -1493,11 +1511,11 @@ impl Mobs {
         let list = &self.list;
         self.grid.near(m.pos, b.max.x - b.min.x, |j| {
             let o = &list[j];
-            if o.alive() && o.bbox().intersects(&b) {
+            if o.alive() && o.bbox().intersects(&b) && self.teams.pushes(m.id, o.id) {
                 v += shove(m.pos - o.pos);
             }
         });
-        if env.seen && !ridden && env.bbox.intersects(&b) {
+        if env.seen && !ridden && env.bbox.intersects(&b) && self.teams.pushes(m.id, PLAYER) {
             let d = shove(m.pos - env.pos);
             v += d * 2.0;
             self.out.push -= d * 2.0;

@@ -11,6 +11,7 @@ mod rules;
 mod scoreboard;
 mod structure;
 mod tag;
+mod team;
 mod time;
 mod world;
 
@@ -72,12 +73,8 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
-        ("team", Gamemasters),
-        ("teammsg", All),
         ("tell", All),
-        ("tm", All),
         ("transfer", Admins),
-        ("trigger", All),
         ("unpublish", Owners),
         ("version", Gamemasters),
         ("w", All),
@@ -111,6 +108,7 @@ pub(super) fn commands() -> Vec<Node> {
     }
     // 这几条的权限各不一样，自己写好了
     all.extend(rules::nodes());
+    all.extend(team::nodes());
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all
 }

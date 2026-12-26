@@ -516,7 +516,7 @@ impl Mobs {
                 self.grid.near(m.pos, 14.0, |j| {
                     let o = &list[j];
                     let d = o.pos.distance_squared(m.pos);
-                    if o.alive() && d < best.0 && spec.prey.contains(&o.kind) && !o.has(flag::TAME) {
+                    if o.alive() && d < best.0 && spec.prey.contains(&o.kind) && !o.has(flag::TAME) && !self.teams.allied(m.id, o.id) {
                         best = (d, o.id);
                     }
                 });
@@ -530,6 +530,11 @@ impl Mobs {
                 return false;
             }
             m.act = Act::Fight;
+        }
+        // 自己人不打（TargetGoal.canContinueToUse）
+        if self.teams.allied(m.id, m.target) {
+            m.target = 0;
+            return false;
         }
         let (pos, width, height) = if m.target == PLAYER {
             if !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
