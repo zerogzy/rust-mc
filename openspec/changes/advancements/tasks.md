@@ -23,5 +23,5 @@
 ## 5. 收尾
 
 - [x] 5.1 自查一次，写 `review.md`、`debt.md`；Factory Mechanics 的缺口清单重新生成。验证：`cargo test -p sim -p modtest -p game`、`-p client`。
-- [ ] 5.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
-- [ ] 5.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
+- [x] 5.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
+- [x] 5.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
