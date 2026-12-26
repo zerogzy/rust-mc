@@ -962,7 +962,7 @@ impl App {
                         c.cycle_camera();
                     }
                 }
-                // 轻松建造：eff:wheel / eff:world / eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
+                // 轻松建造：eff:wheel / eff:world（预览）/ eff:build（接着点第二下，真放）/ eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
                 m if m.starts_with("eff:") => {
                     let what = &m[4..];
                     let c = &mut self.camera;
@@ -972,7 +972,7 @@ impl App {
                         enabled: true,
                         transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
                     };
-                    if what == "world" {
+                    if what == "world" || what == "build" {
                         c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
@@ -1496,6 +1496,10 @@ impl App {
             self.eff_test = None;
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
+            if self.args.ui_test.as_deref() == Some("eff:build") {
+                self.camera.act(Act::Use, true);
+                self.camera.act(Act::Use, false);
+            }
         }
         // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
         if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
