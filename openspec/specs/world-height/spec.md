@@ -8,7 +8,7 @@
 
 ### Requirement: 世界高度来自维度类型
 
-每个世界 SHALL 有一个维度类型，给出最低高度 `min_y` 和总高 `height`，语义照 26.3 `DimensionType`、`LevelHeightAccessor`。真实地球和超平坦 SHALL 是 0 和 2048，原版世界 SHALL 是 −64 和 384。`min_y`、`height` 不是 16 的倍数、`height` 小于 16 或大于 2048 时 SHALL 报错。
+每个世界 SHALL 有一个维度类型，给出最低高度 `min_y` 和总高 `height`，语义照 26.3 `DimensionType`、`LevelHeightAccessor`。真实地球和厚平地 SHALL 是 0 和 2048，原版世界和超平坦 SHALL 是 −64 和 384。`min_y`、`height` 不是 16 的倍数、`height` 小于 16 或大于 2048 时 SHALL 报错。
 
 #### Scenario: 原版世界的范围
 
@@ -17,7 +17,7 @@
 
 #### Scenario: 现有世界的范围
 
-- **WHEN** 取真实地球和超平坦世界的高度
+- **WHEN** 取真实地球和厚平地的高度
 - **THEN** 最低是 0，最高的一格是 2047
 
 #### Scenario: 不对的高度
@@ -60,7 +60,7 @@
 
 #### Scenario: 现有世界的存档格式
 
-- **WHEN** 在超平坦世界里改 y = 0、64、2047，存档
+- **WHEN** 在厚平地里改 y = 0、64、2047，存档
 - **THEN** 区域文件里这三处的下标和改动前的编码 `x | z<<4 | y<<8` 相同
 
 ### Requirement: 命令按世界高度检查
@@ -74,7 +74,7 @@
 
 #### Scenario: 现有世界的边界
 
-- **WHEN** 在超平坦世界里执行 `setblock 0 -1 0 stone` 和 `setblock 0 2047 0 stone`
+- **WHEN** 在厚平地里执行 `setblock 0 -1 0 stone` 和 `setblock 0 2047 0 stone`
 - **THEN** 前一条失败，后一条成功
 
 ### Requirement: 最低高度以下是虚空
@@ -83,17 +83,17 @@
 
 #### Scenario: 超平坦的最底下
 
-- **WHEN** 在超平坦世界里读 y = 0 和 y = −1
+- **WHEN** 在厚平地里读 y = 0 和 y = −1
 - **THEN** y = 0 是基岩，y = −1 是空气
 
 #### Scenario: 挖穿以后掉下去
 
-- **WHEN** 创造模式的玩家站在超平坦世界 y = 0 的基岩上，把脚下那格挖掉
+- **WHEN** 创造模式的玩家站在厚平地 y = 0 的基岩上，把脚下那格挖掉
 - **THEN** 玩家掉到 y = 0 以下，没有东西接住
 
 #### Scenario: 朝下的面
 
-- **WHEN** 给一列没有动过的超平坦地形做网格
+- **WHEN** 给一列没有动过的厚平地做网格
 - **THEN** 最底下的区段有网格，里面有 y = 0 处朝下的面
 
 #### Scenario: 洞下面的光
@@ -107,7 +107,7 @@
 
 #### Scenario: 创造模式的玩家
 
-- **WHEN** 创造模式、20 点血的玩家在超平坦世界里停在 y = −70，过 60 刻
+- **WHEN** 创造模式、20 点血的玩家在厚平地里停在 y = −70，过 60 刻
 - **THEN** 玩家死了，死亡提示是 `death.attack.outOfWorld`
 
 #### Scenario: 刚好在线上
@@ -117,12 +117,12 @@
 
 #### Scenario: 生物
 
-- **WHEN** 一头 10 点血的猪在超平坦世界里 y = −70，过一刻
+- **WHEN** 一头 10 点血的猪在厚平地里 y = −70，过一刻
 - **THEN** 猪还在，血是 6；再过 30 刻它死了
 
 #### Scenario: 掉落物
 
-- **WHEN** 一个掉落物在超平坦世界里 y = −70，过一刻
+- **WHEN** 一个掉落物在厚平地里 y = −70，过一刻
 - **THEN** 它不在了
 
 #### Scenario: 没加载的列
