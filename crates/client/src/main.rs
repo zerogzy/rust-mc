@@ -148,6 +148,8 @@ mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_player_data;
 #[cfg(test)]
+mod scenario_save_mods;
+#[cfg(test)]
 mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;

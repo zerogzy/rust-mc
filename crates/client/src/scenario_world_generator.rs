@@ -115,7 +115,7 @@ struct Rig {
 impl Rig {
     fn new(tag: &str) -> Self {
         // 本线程之后打开的真实地球都不联网
-        testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
+        crate::testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         Self {
             o: None,
@@ -267,7 +267,7 @@ fn old_json() -> Value {
 /// world-generator / 新建世界时选预设 / 轮换
 #[test]
 fn map_type_cycles_presets() {
-    testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
+    crate::testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
     let mut ui = Ui::new();
     assert_eq!(ui.chosen(), "minecraft:normal", "默认的预设");
     for want in ["minecraft:flat", "real_earth:earth", "minecraft:normal"] {
@@ -280,7 +280,7 @@ fn map_type_cycles_presets() {
 #[test]
 fn jar_create_with_chosen_preset() {
     need_jar();
-    testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
+    crate::testkit::real_earth(Stub::flat(EARTH_TOP, world::STONE, "Cfb"), None);
     let mut ui = Ui::new();
     // 转一圈回到 minecraft:normal
     for _ in 0..3 {

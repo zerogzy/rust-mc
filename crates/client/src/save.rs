@@ -17,8 +17,9 @@ pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
 pub use players::{PlayerFile, UuidText};
-use crate::game::Drops;
-use crate::inventory::{Inventory, Slot, Stack};
+use ::game::Drops;
+use ::game::guns;
+use ::game::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
@@ -111,13 +112,12 @@ impl GeneratorData {
     }
 
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
-    /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。
-    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf]) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。`jar` = 官方 jar。
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
-        let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar, bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
@@ -149,11 +149,11 @@ fn explosive(name: &str) -> bool {
     matches!(name, "firework_rocket" | "firework_star")
 }
 
-pub(crate) fn pack(s: Slot) -> Option<Item> {
+pub fn pack(s: Slot) -> Option<Item> {
     s.map(|s| {
         let f = (s.tag != 0 && explosive(s.name())).then(|| sim::item::firework(s.tag));
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let gun = if s.tag != 0 && crate::guns::data::def(s.id).is_some() { crate::guns::stack::write(&crate::guns::stack::build(&s)) } else { String::new() };
+        let gun = if s.tag != 0 && guns::data::def(s.id).is_some() { guns::stack::write(&guns::stack::build(&s)) } else { String::new() };
         let mat: String = if s.tag != 0 && s.name().ends_with("door_mat") { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
         let colors = (sim::backpack::is_backpack(s.id) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
         let tech = if s.tag != 0 && sim::tech::has_data(s.name()) { sim::tech::data_text(s.tag) } else { String::new() };
@@ -187,7 +187,7 @@ fn tag_of(i: &Item) -> u32 {
     if !i.mat.is_empty() {
         return sim::furniture::mat_id(&i.mat.chars().filter_map(|c| Some(c.to_digit(16)? as u8)).collect::<Vec<_>>());
     }
-    crate::guns::stack::read(&i.gun).map_or(i.tag, |b| crate::guns::stack::tag(&b))
+    guns::stack::read(&i.gun).map_or(i.tag, |b| guns::stack::tag(&b))
 }
 
 /// 存档里的方块名 → 编号：完整 id 或旧名字（按别名找，design.md D5）。认不得的写一条警告，返回 None。
@@ -201,7 +201,7 @@ fn block_named(name: &str, at: &str) -> Option<world::BlockId> {
 
 /// 存档里的物品名 → 背包编号。版本 3 写的是物品的完整 id；版本 2 写的是方块状态的名字（方块物品）或物品名，
 /// 先按物品找，找不到再按方块名找它的物品。认不得的写一条警告，返回 None。
-pub(crate) fn item_named(name: &str) -> Option<world::BlockId> {
+pub fn item_named(name: &str) -> Option<world::BlockId> {
     let r = world::blocks::reg();
     let id = r.item(name).or_else(|| world::id_of(name).and_then(|b| r.item_id(b)));
     if id.is_none() {
@@ -211,11 +211,11 @@ pub(crate) fn item_named(name: &str) -> Option<world::BlockId> {
 }
 
 /// 物品写进存档的名字：物品的完整 id。
-pub(crate) fn item_name(id: world::BlockId) -> String {
+pub fn item_name(id: world::BlockId) -> String {
     world::blocks::reg().item_ident(id).map_or_else(|| world::name_of(id), |i| i.as_str().to_string())
 }
 
-pub(crate) fn unpack(i: &Option<Item>) -> Slot {
+pub fn unpack(i: &Option<Item>) -> Slot {
     let i = i.as_ref()?;
     if i.count == 0 {
         return None;
@@ -1783,15 +1783,6 @@ pub(crate) mod testkit {
         Arc::make_mut(e).insert((p.x & 15) as u32 | ((p.z & 15) as u32) << 4 | (p.y as u32) << 8, id);
     }
 
-    /// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
-    /// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
-    pub fn real_earth(stub: real_earth::stub::Stub, table: Option<Arc<world::worldgen::Table>>) {
-        let mods = modlist::selected(Some(&["real_earth"])).expect("模组名单里有 real_earth");
-        let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
-        generator::set_for_thread(Some(Arc::new(built.generators)));
-        real_earth::stub::set(stub, table);
-    }
-
     /// 一个空白世界：平坦地形，种子 7，生存模式的玩家站在原点，物品栏 `inv`，方块实体等在 `level` 里。
     pub fn world(inv: &Inventory, level: LevelData) -> WorldData {
         let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
@@ -1830,96 +1821,6 @@ mod tests {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
         let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
-    }
-
-    /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9、第 3 轮 C10/C11/S14、第 4 轮 C12/C13）：
-    /// 模组方块排的读回来还是它排的，原版排的读回来不当成"不知道是谁排的"，同一格的两个都留着；同一刻、同一优先级的先后次序
-    /// 读回来不变（先排的模组方块计划刻还在原版的前面）；旧存档（没有 tick_types）读进来的方块计划刻都不知道是谁排的，再存
-    /// 一次也还是；排刻方块认不出来的丢掉、写一条错误，其余照读。
-    #[test]
-    fn tick_owners_saved() {
-        crate::testkit::with_test_mods(concat!(module_path!(), "::tick_owners_saved"), || {
-            let delay = world::reg().state(world::reg().default_of("rmc_test_a:delay").unwrap()).block;
-            let p = |x: i32| IVec3::new(x, 70, 0);
-            let (a, b, c, d, e) = (p(0), p(1), p(2), p(3), p(4));
-            let mut lv = Level::new(1);
-            lv.schedule_by(a, 5, 0, false, delay);
-            lv.schedule(a, 6, 0, false);
-            lv.schedule(b, 7, -1, false);
-            lv.schedule(b, 3, 0, true);
-            lv.schedule_saved(c, 8, 0, false);
-            // 同一刻、同一优先级：先排模组方块的 d，再排原版的 e
-            lv.schedule_by(d, 4, 0, false, delay);
-            lv.schedule(e, 4, 0, false);
-            let back = |j: &serde_json::Value| {
-                let d: LevelData = serde_json::from_value(j.clone()).unwrap();
-                let mut n = Level::new(1);
-                d.restore(&mut n, &HashMap::new());
-                n
-            };
-            let j = serde_json::to_value(LevelData::capture(&lv, None)).unwrap();
-            let want = vec![
-                (3, 0, b, true, TICK_VANILLA),
-                (4, 0, d, false, delay),
-                (4, 0, e, false, TICK_VANILLA),
-                (5, 0, a, false, delay),
-                (6, 0, a, false, TICK_VANILLA),
-                (7, -1, b, false, TICK_VANILLA),
-                (8, 0, c, false, TICK_UNKNOWN),
-            ];
-            assert_eq!(lv.waiting(), want);
-            let n = back(&j);
-            assert_eq!(n.waiting(), want);
-            // 再存一次还是一样
-            assert_eq!(back(&serde_json::to_value(LevelData::capture(&n, None)).unwrap()).waiting(), want);
-            // 旧存档（一格只有一个方块计划刻）：方块计划刻都不知道是谁排的，液体的照旧
-            let mut old_lv = Level::new(1);
-            old_lv.schedule(a, 6, 0, false);
-            old_lv.schedule(b, 7, -1, false);
-            old_lv.schedule(b, 3, 0, true);
-            let mut old = serde_json::to_value(LevelData::capture(&old_lv, None)).unwrap();
-            for k in ["tick_types", "tick_blocks", "tick_unknown"] {
-                old.as_object_mut().unwrap().remove(k);
-            }
-            assert_eq!(back(&old).waiting(), vec![(3, 0, b, true, TICK_VANILLA), (6, 0, a, false, TICK_UNKNOWN), (7, -1, b, false, TICK_UNKNOWN)]);
-            // 排刻方块不存在（删掉的模组）：那几个丢掉，写一条错误，其余照读、次序不变
-            let mut gone = j.clone();
-            for t in gone["tick_blocks"].as_array_mut().unwrap() {
-                t[1] = serde_json::Value::String("rmc_test_gone:thing".into());
-            }
-            let log = world::log::Capture::start();
-            let n = back(&gone);
-            assert_eq!(n.waiting(), want.iter().copied().filter(|t| t.4 != delay).collect::<Vec<_>>());
-            assert!(log.lines().iter().any(|l| l.contains("rmc_test_gone:thing")), "{:#?}", log.lines());
-        });
-    }
-
-    /// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
-    /// 总线里有这个附件类型就恢复，没有就跳过。
-    #[test]
-    fn carried_block_attachments_use_given_hooks() {
-        crate::testkit::with_test_mods(concat!(module_path!(), "::carried_block_attachments_use_given_hooks"), || {
-            let env = sim::hooks::Env { rules_dir: std::env::temp_dir().join("rmc-test-carry-unused") };
-            let h = sim::hooks::build(&[&modtest::TEST_A], &env).expect("应能装上 rmc_test_a");
-            let k = modtest::counter(&h);
-            let chest = world::blocks::reg().default_of("chest").unwrap();
-            let mut be = BlockEntity::default();
-            be.attachments.set_data(k, 3);
-            let mut inv = Inventory::default();
-            inv.carry = Some(Box::new(Load::Block { id: chest, inside: Some(be), hive: None }));
-            let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
-            let d = PlayerData::capture(&p, &inv);
-            let inside = |inv: &Inventory| match inv.carry.as_deref() {
-                Some(Load::Block { inside: Some(b), .. }) => b.clone(),
-                other => panic!("搬运的方块没恢复出来：{other:?}"),
-            };
-            let mut with = Inventory::default();
-            d.restore(&mut with, &h);
-            assert_eq!(inside(&with).attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
-            let mut without = Inventory::default();
-            d.restore(&mut without, &sim::hooks::Hooks::default());
-            assert!(!inside(&without).attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
-        });
     }
 
     /// 测试辅助自己对不对：写一个存档、读回来。

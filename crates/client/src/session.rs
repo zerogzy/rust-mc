@@ -81,7 +81,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(crate::paths::jar());
     let mut sources = packs.paths();
     sources.extend(EXTRA_PACKS.get().into_iter().flatten().cloned());
-    let terrain = generator.terrain(seed, &bare, &generated, &sources)?;
+    let terrain = generator.terrain(seed, &bare, &generated, &sources, crate::paths::jar().as_deref())?;
     if !biomes.is_empty() {
         terrain.generator().load_biomes(&biomes);
     }
@@ -196,7 +196,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
 
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
 pub fn check_new(n: &NewWorld) -> Result<(), String> {
-    save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?.terrain(n.seed, &[], &Default::default(), &[]).map(|_| ())
+    save::GeneratorData::of_preset(&n.preset, n.settings.as_ref())?.terrain(n.seed, &[], &Default::default(), &[], crate::paths::jar().as_deref()).map(|_| ())
 }
 
 /// 世界加载事件（design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
