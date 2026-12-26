@@ -201,6 +201,8 @@ pub struct Visuals {
     pub colormaps: [Vec<u32>; 2],
     /// 远景水面的材质。
     pub far_water: u16,
+    /// 半砖、楼梯、玻璃（[`crate::is_roof`] 的每个状态）在远景里当整格画的六面材质。后备外观里是空的。
+    pub roofs: crate::fast::Map<BlockId, [u16; 6]>,
     /// 模组流体怎么画，下标是编号 − [`blocks::FIRST_MOD`]。
     pub fluids: Vec<FluidLook>,
     /// 圆枝干的四边形从哪开始。
@@ -390,6 +392,7 @@ pub fn fallback() -> Visuals {
         plains: [0x57bd91, 0x2fab77],
         colormaps: Default::default(),
         far_water,
+        roofs: Default::default(),
         fluids,
         branches: 0,
         cards: vec![u32::MAX; r.blocks.len()],

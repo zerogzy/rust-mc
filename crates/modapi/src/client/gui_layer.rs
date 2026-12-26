@@ -18,13 +18,13 @@ pub const VANILLA_LAYERS: [&str; 24] = [
     super::FOOD_LEVEL,
     "minecraft:vehicle_health",
     AIR_LEVEL,
-    "minecraft:contextual_info_bar_background",
-    "minecraft:experience_level",
-    "minecraft:contextual_info_bar",
+    CONTEXTUAL_INFO_BAR_BACKGROUND,
+    EXPERIENCE_LEVEL,
+    CONTEXTUAL_INFO_BAR,
     SELECTED_ITEM_NAME,
     "minecraft:spectator_tooltip",
     EFFECTS,
-    "minecraft:boss_overlay",
+    BOSS_OVERLAY,
     SLEEP_OVERLAY,
     "minecraft:demo_overlay",
     SCOREBOARD_SIDEBAR,
@@ -39,7 +39,11 @@ pub const CAMERA_OVERLAYS: &str = VANILLA_LAYERS[0];
 pub const CROSSHAIR: &str = "minecraft:crosshair";
 pub const HOTBAR: &str = "minecraft:hotbar";
 pub const AIR_LEVEL: &str = "minecraft:air_level";
+pub const CONTEXTUAL_INFO_BAR_BACKGROUND: &str = "minecraft:contextual_info_bar_background";
+pub const EXPERIENCE_LEVEL: &str = "minecraft:experience_level";
 pub const SELECTED_ITEM_NAME: &str = "minecraft:selected_item_name";
+pub const CONTEXTUAL_INFO_BAR: &str = "minecraft:contextual_info_bar";
+pub const BOSS_OVERLAY: &str = "minecraft:boss_overlay";
 pub const EFFECTS: &str = "minecraft:effects";
 pub const SLEEP_OVERLAY: &str = "minecraft:sleep_overlay";
 pub const SCOREBOARD_SIDEBAR: &str = "minecraft:scoreboard_sidebar";

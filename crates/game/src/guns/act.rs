@@ -43,6 +43,13 @@ pub struct Arms {
     next: u32,
 }
 
+impl Arms {
+    /// 换了人以后（`Game::as_player`）：飞行物的编号大家接着同一个数往下编，本地按编号认它们。
+    pub(crate) fn keep_numbering(&mut self, other: &mut Arms) {
+        std::mem::swap(&mut self.next, &mut other.next);
+    }
+}
+
 /// 眼睛、枪口离玩家最远多少格。
 const REACH: f64 = 4.0;
 

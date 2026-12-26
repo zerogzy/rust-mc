@@ -187,6 +187,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn title(&mut self, t: TitleCmd) {
         self.g.cmd.titles.push(t);
     }
+    fn dialog(&mut self, d: Option<std::sync::Arc<sim::commands::dialog::Dialog>>) {
+        self.g.cmd.dialogs.push(d);
+    }
     fn translate(&self, key: &str, args: &[String]) -> String {
         fill(self.g.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
     }
@@ -281,6 +284,7 @@ impl Game {
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
         self.cmd.me = me;
+        self.name_people();
     }
 
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
@@ -300,6 +304,17 @@ impl Game {
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
         self.limit_crafting();
+        for id in self.ids().into_iter().filter(|id| *id != self.id).collect::<Vec<_>>() {
+            self.as_player(id, |g| {
+                g.with_engine(w, |engine, host| engine.own_tick(host));
+                g.limit_crafting();
+            });
+        }
+    }
+
+    /// 几个人在场时，一个人做完一段：引起的击杀、进度算他的。
+    pub(crate) fn settle_own(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.settle_own(host));
     }
 
     /// 命令让玩家骑着东西（commands-entity-actions design.md D3）：潜行下来；坐到别处、睡下、死了就不算了。
@@ -410,6 +425,34 @@ impl Game {
         }
         v
     }
+
+    /// 界面上的按钮要替玩家执行这一行（不带 `/`），放不放心（`ClientPacketListener.verifyCommand`）。
+    pub fn check_command(&self, line: &str) -> Unattended {
+        let name = line.split_whitespace().next().unwrap_or("");
+        if self.mod_command(name) {
+            // 模组的命令没有只解析不执行的办法，只看要不要权限
+            let open = self.mod_usage(PermissionLevel::All).iter().any(|u| u.0 == name);
+            return if open { Unattended::Fine } else { Unattended::Elevated };
+        }
+        match self.cmd.engine.parse(line, self.command_level()) {
+            Err(_) => Unattended::Broken,
+            Ok(p) if p.signable() => Unattended::Signed,
+            Ok(_) if self.cmd.engine.parse(line, PermissionLevel::All).is_err() => Unattended::Elevated,
+            Ok(_) => Unattended::Fine,
+        }
+    }
+}
+
+/// [`Game::check_command`] 的结果。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unattended {
+    Fine,
+    /// 写错了，或者没有这条命令。
+    Broken,
+    /// 会以玩家的名义说话。
+    Signed,
+    /// 要权限。
+    Elevated,
 }
 
 #[cfg(test)]

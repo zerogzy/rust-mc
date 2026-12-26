@@ -261,6 +261,7 @@ impl Commands {
 
     /// 换了数据包、读了存档：重新算谁在听（`PlayerAdvancements.reload`）。
     pub(super) fn relisten(&mut self) {
+        self.listening = self.loads;
         self.progress.open.clear();
         self.progress.fresh.clear();
         for a in self.lib.advancements.all.values() {
@@ -372,9 +373,10 @@ impl Ctx<'_> {
         !have.is_empty()
     }
 
-    /// `AdvancementRewards.grant`。引擎没有经验（design.md D4）。
+    /// `AdvancementRewards.grant`。
     fn reward(&mut self, a: &Arc<Advancement>) {
         let r = &a.rewards;
+        self.host.player_mut().give_xp(r.experience);
         let book = self.cmds.lib.book.clone();
         for id in &r.loot {
             let Some(t) = book.loot.table(id, &book) else { continue };
