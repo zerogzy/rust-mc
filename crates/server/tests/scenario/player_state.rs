@@ -181,6 +181,8 @@ fn 击退() {
     assert_eq!(own(&s.tick()), 0, "自己走动不发");
     for _ in 0..2 {
         s.g.player.knocked(DVec3::new(0.4, 0.4, 0.0));
+        // 自己走路的人，打飞以后这一刻里 `delta` 又被盖成走了多远
+        s.g.player.delta = DVec3::new(0.0, -0.08, 0.1);
         assert_eq!(all::<ClientboundPlayerMotion>(&s.tick()), [ClientboundPlayerMotion { movement: [0.4, 0.4, 0.0] }], "两次一样的也各发一次");
     }
     assert_eq!(own(&s.tick()), 0);

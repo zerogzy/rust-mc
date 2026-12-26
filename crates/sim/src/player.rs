@@ -245,6 +245,8 @@ pub struct Player {
     pub fx_cmds: Vec<crate::hooks::Cmd>,
     /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
     pub knocks: u32,
+    /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
+    pub knock: DVec3,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -352,12 +354,13 @@ impl Player {
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
             knocks: 0,
+            knock: DVec3::ZERO,
         }
     }
 
     /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
     pub fn knocked(&mut self, delta: DVec3) {
-        self.delta = delta;
+        (self.delta, self.knock) = (delta, delta);
         self.knocks = self.knocks.wrapping_add(1);
     }
 
