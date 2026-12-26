@@ -3766,6 +3766,7 @@ dependencies = [
  "computer",
  "glam",
  "incontrol",
+ "levelgen",
  "modjar",
  "modtest",
  "real_earth",

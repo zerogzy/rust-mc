@@ -366,6 +366,18 @@ fn selector_gamemode() {
     assert_eq!(pick(&mut c, "@a[gamemode=!survival]"), [PLAYER_NAME]);
 }
 
+/// 能力 commands-core / 需求：目标选择器 / 场景：队伍条件
+#[test]
+fn selector_team_without_teams() {
+    let mut c = CommandGame::new();
+    assert_eq!(c.ok("execute if entity @a[team=]"), 1);
+    assert_eq!(c.fail("execute if entity @a[team=r]"), "commands.execute.conditional.fail");
+    // 取反对调；没有这个队不是错误
+    assert_eq!(c.fail("execute if entity @a[team=!]"), "commands.execute.conditional.fail");
+    assert_eq!(c.ok("execute if entity @a[team=!r]"), 1);
+    assert_eq!(pick(&mut c, "@a[team=]"), [PLAYER_NAME]);
+}
+
 /// 能力 commands-core / 需求：目标选择器 / 场景：写错
 #[test]
 fn selector_errors() {

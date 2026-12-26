@@ -233,6 +233,37 @@ fn 还在旁边不关() {
     assert!(!closed(&g));
 }
 
+// commands-functions / schedule / 在一刻里的位置（真的一刻：沙子和排期都是 2 刻，排期先跑）
+#[test]
+fn 排期在时间推进之后方块之前() {
+    let dir = std::env::temp_dir().join(format!("rmc-test-{}-schedule", std::process::id()));
+    let write = |path: &str, text: &str| {
+        let p = dir.join("p").join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write("pack.mcmeta", r#"{"pack":{"description":"","min_format":111,"max_format":111}}"#);
+    write("data/minecraft/tags/function/tick.json", r#"{"values":["t:tick"]}"#);
+    write("data/t/function/tick.mcfunction", "execute store result score a t run time query gametime");
+    write("data/t/function/f.mcfunction", "execute store result score b t run time query gametime\nexecute store success score s t if block 0 70 0 sand");
+
+    let (mut g, mut w) = game();
+    g.cmd.engine = sim::commands::Commands::new(Some(dir.clone()), &g.lv.hooks);
+    let _ = std::fs::remove_dir_all(&dir);
+    let t0 = g.lv.time as i32;
+    for line in ["scoreboard objectives add t dummy", "setblock 0 70 0 sand", "schedule function t:f 2t"] {
+        let o = g.execute(line, sim::hooks::command::PermissionLevel::Gamemasters, &mut w);
+        assert!(o.error.is_none(), "{line}：{:?}", o.error);
+    }
+    tick(&mut g, &mut w);
+    assert_eq!(w.block(0, 70, 0), world::id_of("sand").unwrap(), "前提：第一刻沙子还没动");
+    tick(&mut g, &mut w);
+    let v = |k| g.cmd.engine.scoreboard.get(k, "t");
+    assert_eq!((v("a"), v("b")), (Some(t0 + 1), Some(t0 + 2)));
+    assert_eq!(v("s"), Some(1), "排期跑的时候沙子还在");
+    assert_eq!(w.block(0, 70, 0), AIR, "同一刻里沙子随后掉下去");
+}
+
 // game-authority / 一刻由一个入口推进：冻结着（`tick freeze`）世界不动、玩家照常；只有世界的一刻不动玩家
 #[test]
 fn 冻结和只有世界的一刻() {

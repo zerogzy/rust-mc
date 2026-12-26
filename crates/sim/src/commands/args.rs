@@ -34,6 +34,8 @@ pub(crate) enum Ty {
     /// 后面整行，不检查（没做的命令用）。
     Rest,
     Id,
+    /// 注册表里的一项：(注册表, 全部的 id)（`ResourceArgument`）。
+    Resource(&'static str, &'static [&'static str]),
     /// 刻数，至少这么多（`TimeArgument`）。
     Time(i32),
     IntRange,
@@ -44,6 +46,9 @@ pub(crate) enum Ty {
     Holder { multiple: bool },
     /// 记分项的名字，执行时才查（`ObjectiveArgument`）。
     Objective,
+    /// 队伍的名字，执行时才查（`TeamArgument`）。
+    Team,
+    TeamColor,
     Criteria,
     DisplaySlot,
     Operation,
@@ -70,6 +75,8 @@ pub(crate) enum Ty {
     Particle,
     GameMode,
     Component,
+    /// 文字的样式（`StyleArgument`）；只认颜色，别的照收。
+    Style,
     Tag,
     Compound,
     /// `summon` 的 NBT。
@@ -612,9 +619,23 @@ impl Ty {
             Ty::Int(min, max) => Arg::Int(number(r, INT, min, max)?),
             Ty::Float(min, max) => Arg::Num(number(r, FLOAT, min, max)? as f64),
             Ty::Double => Arg::Num(r.read_number::<f64>("parsing.double.expected", "parsing.double.invalid")?),
-            Ty::Word | Ty::Objective => Arg::Str(r.read_unquoted()),
+            Ty::Word | Ty::Objective | Ty::Team => Arg::Str(r.read_unquoted()),
+            Ty::TeamColor => {
+                let name = r.read_unquoted();
+                if !super::component::COLORS.iter().any(|c| c.0 == name) {
+                    return Err(r.error("argument.color.invalid", &[&name]));
+                }
+                Arg::Str(name)
+            }
             Ty::Rest => Arg::Str(r.rest()),
             Ty::Id => Arg::Str(read_id(r)?),
+            Ty::Resource(registry, all) => {
+                let id = read_id(r)?;
+                if !all.contains(&id.as_str()) {
+                    return Err(r.error_at(start, "argument.resource.not_found", &[&id, registry]));
+                }
+                Arg::Str(id)
+            }
             Ty::Time(min) => {
                 let v = r.read_number::<f32>("parsing.float.expected", "parsing.float.invalid")?;
                 let unit = r.read_unquoted();
@@ -647,11 +668,9 @@ impl Ty {
             Ty::Criteria => {
                 let name = word(r);
                 match name.as_str() {
-                    "dummy" | "trigger" => {}
-                    "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "food" | "air" | "armor" | "xp" | "level" => {
-                        missing.ignored.push(format!("记分准则 {name}（分数不会自己变）"));
-                    }
-                    n if n.contains(':') || n.starts_with("teamkill.") || n.starts_with("killedByTeam.") => {
+                    "dummy" | "trigger" | "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "food" | "air" | "armor" => {}
+                    n if n.strip_prefix("teamkill.").or_else(|| n.strip_prefix("killedByTeam.")).is_some_and(|c| super::component::COLOR_NAMES.contains(&c)) => {}
+                    n if n.contains(':') || matches!(n, "xp" | "level") => {
                         missing.ignored.push(format!("记分准则 {name}（分数不会自己变）"));
                     }
                     _ => return Err(r.error_at(start, "argument.criteria.invalid", &[&name])),
@@ -660,10 +679,12 @@ impl Ty {
             }
             Ty::DisplaySlot => {
                 let name = r.read_unquoted();
-                if !matches!(name.as_str(), "list" | "sidebar" | "below_name") && !name.strip_prefix("sidebar.team.").is_some_and(|c| super::component::color(c).is_some()) {
+                if !matches!(name.as_str(), "list" | "sidebar" | "below_name") && !name.strip_prefix("sidebar.team.").is_some_and(|c| super::component::COLOR_NAMES.contains(&c)) {
                     return Err(r.error("argument.scoreboardDisplaySlot.invalid", &[&name]));
                 }
-                missing.ignored.push("记分板的显示".into());
+                if !name.starts_with("sidebar") {
+                    missing.ignored.push(format!("记分板显示在 {name}"));
+                }
                 Arg::Str(name)
             }
             Ty::Operation => {
@@ -810,6 +831,15 @@ impl Ty {
                 super::component::check(&t, missing).map_err(|why| r.error_at(start, "argument.component.invalid", &[&why]))?;
                 Arg::Tag(Arc::new(t))
             }
+            Ty::Style => {
+                let t = snbt::read_tag(r)?;
+                let bad = |why: String| r.error_at(start, "argument.style.invalid", &[&why]);
+                let Some(c) = t.as_compound() else { return Err(bad(format!("不是样式：{t}"))) };
+                if let Some(v) = c.get("color").filter(|v| v.as_str().and_then(super::component::color).is_none()) {
+                    return Err(bad(format!("没有颜色 {v}")));
+                }
+                Arg::Tag(Arc::new(t))
+            }
             Ty::Tag => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
             Ty::Compound => Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?))),
             Ty::EntityNbt => {
@@ -842,6 +872,8 @@ impl Ty {
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
             Ty::Heightmap => &["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"],
             Ty::Criteria => &["dummy", "trigger"],
+            Ty::TeamColor => super::component::COLOR_NAMES,
+            Ty::Resource(_, all) => all,
             _ => &[],
         }
     }

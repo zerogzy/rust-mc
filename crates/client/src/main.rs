@@ -1714,6 +1714,9 @@ impl App {
                 g.chat.add(s, color, self.camera.game.ticks);
             }
             self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
+            if g.sidebar.0 != self.camera.game.ticks {
+                g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
+            }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -4840,6 +4843,7 @@ impl App {
                         }
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
+                        g.hud_sidebar(&mut cv);
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
                     }
@@ -5320,6 +5324,7 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
             g.titles = Default::default();
+            g.sidebar = Default::default();
             self.camera.game.cmd.words = g.words();
         }
         self.grant_kits();
