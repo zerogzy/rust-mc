@@ -748,8 +748,8 @@ impl Ty {
     pub fn examples(&self) -> &'static [&'static str] {
         match self {
             Ty::Bool => &["true", "false"],
-            Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s"],
             Ty::Profiles => &["@a", "@p", "@r"],
+            // 只能选玩家的也全列，照 `EntitySelectorParser.fillSelectorSuggestions`
             Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],

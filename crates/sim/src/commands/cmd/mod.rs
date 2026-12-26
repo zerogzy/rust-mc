@@ -33,6 +33,7 @@ mod world;
 pub(super) use loot::{spilled, unpack as unpack_loot};
 pub(super) use player::hand_over;
 pub use terrain::poi_tags;
+pub(super) use time::registry_names;
 
 use super::args::Ty;
 use super::exec::Ctx;
