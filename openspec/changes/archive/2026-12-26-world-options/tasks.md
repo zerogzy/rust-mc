@@ -15,5 +15,5 @@
 
 - [x] 3.1 视图 `commands:options`、`commands:options-rules`、`commands:options-lock` 走真实输入；跑一次看截图
 - [x] 3.2 自查一次写 `review.md`（场景对照、对源码、变异检查）；没做的写 `debt.md`
-- [ ] 3.3 合 main，CI 和本机两半在同一个提交上通过
-- [ ] 3.4 拿 `merge.lock` 归档、合回、推送、删分支；收尾说明和留言板
+- [x] 3.3 合 main，CI 和本机两半在同一个提交上通过（`f0264936`，CI 运行 51944187278，本机 387 条 0 败）
+- [x] 3.4 拿 `merge.lock` 归档、合回、推送、删分支；收尾说明和留言板
