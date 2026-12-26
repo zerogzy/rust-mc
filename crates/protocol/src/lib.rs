@@ -13,6 +13,7 @@ mod client;
 pub mod codec;
 mod component;
 mod connection;
+pub mod content;
 mod distributor;
 pub mod game;
 mod info;

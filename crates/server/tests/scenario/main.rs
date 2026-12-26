@@ -13,4 +13,6 @@ mod embedded_accounts;
 mod embedded_server;
 mod entity_sync;
 mod net_commands;
+mod net_effects;
+mod net_id_tables;
 mod open_to_lan;

@@ -231,6 +231,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
+mod scenario_net_effects;
+#[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
 mod scenario_chunk_replica;
@@ -246,6 +248,8 @@ mod scenario_player_experience;
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
+#[cfg(test)]
+mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
 mod sound;

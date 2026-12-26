@@ -79,10 +79,21 @@ pub fn save(id: u32) -> String {
 
 /// 存档里的样子 → 编号；读不懂的当没有。
 pub fn load(s: &str) -> u32 {
-    match crate::commands::snbt::parse(s) {
-        Ok(Tag::Compound(c)) => patch_id(crate::commands::item_nbt::patch(&c)),
-        _ => 0,
-    }
+    parse(s).map_or(0, |(p, _)| patch_id(p))
+}
+
+/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉。
+pub fn try_load(s: &str) -> Option<u32> {
+    let (p, whole) = parse(s)?;
+    whole.then(|| patch_id(p))
+}
+
+/// 补丁，和是不是每一个组件都读懂了。
+fn parse(s: &str) -> Option<(Patch, bool)> {
+    let Ok(Tag::Compound(c)) = crate::commands::snbt::parse(s) else { return None };
+    let p = crate::commands::item_nbt::patch(&c);
+    let whole = p.len() == c.iter().count();
+    Some((p, whole))
 }
 
 /// 补丁改过的最大堆叠数。

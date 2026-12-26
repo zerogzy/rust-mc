@@ -1,0 +1,77 @@
+## ADDED Requirements
+
+### Requirement: 世界的表现走下行包
+一刻里权威一侧交出的声音、粒子和别的一次性表现 SHALL 变成包发给玩家，客户端 SHALL 只照收到的包放，同一刻里放。单人和联机 SHALL 是同一条路。原版有对应包的 SHALL 用原版的包，没有的 SHALL 用 `rust_mc:show`。
+
+#### Scenario: 挖掉一个方块
+- **WHEN** 世界里一格方块碎了，走完这一刻
+- **THEN** 玩家收到编号 2001 的 `ClientboundLevelEvent`，位置是那一格，`data` 是那种方块；客户端同一刻拿到这件事
+
+#### Scenario: 每一种表现都到
+- **WHEN** 每一种表现各交出一件
+- **THEN** 客户端按同样的次序拿到同样的内容
+
+#### Scenario: 渲染代码不直接读
+- **WHEN** 搜客户端里直接读权威一侧表现列表的地方
+- **THEN** 只有名单里写明的几处
+
+### Requirement: 只发给够近的玩家
+声音 SHALL 发给 `SoundEvent.getRange` 以内的玩家：音量大于 1 时是 16×音量格，否则 16 格。世界事件、爆炸、方块事件 SHALL 发给 64 格以内的。`playsound` 和 `stopsound` 的 SHALL 不看远近。
+
+#### Scenario: 声音远近
+- **WHEN** 离玩家 15 格、17 格各放一个音量 1 的声音，30 格处放一个音量 2 的
+- **THEN** 收到 15 格和 30 格的，收不到 17 格的
+
+#### Scenario: 世界事件远近
+- **WHEN** 离玩家 63 格、65 格各碎一个方块
+- **THEN** 只收到 63 格的
+
+#### Scenario: 命令放的声音
+- **WHEN** `playsound` 交出一个离玩家 100 格的声音
+- **THEN** 玩家收到
+
+### Requirement: 爆炸
+音量是 4 的爆炸 SHALL 发 `ClientboundExplode`，客户端放声音和烟。别的音量 SHALL 只发声音，不出烟。
+
+#### Scenario: 普通爆炸
+- **WHEN** 玩家 10 格外有一次威力 3 的爆炸
+- **THEN** 收到 `ClientboundExplode`，中心和半径对得上，同时没有另外的爆炸声
+
+#### Scenario: 枪的爆炸
+- **WHEN** 音量 4.01 的爆炸
+- **THEN** 只收到一个 `entity.generic.explode` 的声音
+
+### Requirement: 停声音
+`stopsound` SHALL 发 `ClientboundStopSound`，带着写了的类别和名字；没写的 SHALL 空着。
+
+#### Scenario: 只写类别
+- **WHEN** 执行 `/stopsound @s music`
+- **THEN** 客户端拿到类别是音乐、名字空着的停声音
+
+### Requirement: 箱盖和钟
+箱盖开合和钟响 SHALL 走 `ClientboundBlockEvent`，客户端 SHALL 按包里的方块分清是哪一种。
+
+#### Scenario: 开箱子和敲钟
+- **WHEN** 一个箱子打开，一口钟被从东面敲响
+- **THEN** 客户端拿到那一格的开盖和另一格从东面来的钟响
+
+### Requirement: 开枪当场有反应
+两刻之间开的枪，枪声和弹道 SHALL 在同一帧里经包到客户端，不等下一刻。
+
+#### Scenario: 帧里开枪
+- **WHEN** 两刻之间开一枪
+- **THEN** 不走下一刻，客户端就拿到枪声和弹道，而且只有一次
+
+### Requirement: 烟花一刻走一步
+烟花爆炸的效果 SHALL 每个游戏刻只推进一次，不管手里有没有枪。
+
+#### Scenario: 几颗星的烟花
+- **WHEN** 放一个三颗星、不闪烁的烟花，每刻推进
+- **THEN** 三颗星在第 0、2、4 刻爆开
+
+### Requirement: 坏的包不影响游戏
+读不出来的表现 SHALL 丢掉，不断开、不崩，别的照放。
+
+#### Scenario: 内容不对
+- **WHEN** 收到一个 `rust_mc:show`，种类不认识，另一个内容只有一半，之后来一个正常的声音
+- **THEN** 前两个什么也不放，声音照常拿到

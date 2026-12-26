@@ -2,12 +2,17 @@
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
 use crate::chat::{self, Request};
+use crate::effects;
 use crate::lan::Lan;
 use crate::play::{self, Acks};
 use crate::sync::Seen;
 use crate::sync::chunk::Chunks;
-use game::Game;
 use game::access::EditWorld;
+use game::drops::Rng;
+use game::guns::shoot::Flying;
+use game::show::Show;
+use game::{Game, Round, Ticked};
+use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
 use protocol::game::chunk::ServerboundChunkBatchReceived;
@@ -18,6 +23,7 @@ use protocol::{
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
 use std::sync::Arc;
+use world::BlockId;
 use world::chunks::ChunkStore;
 use world::wire::View;
 
@@ -57,6 +63,10 @@ pub struct Server {
     pub players: Vec<ServerPlayer>,
     /// 收到还没办的聊天、命令和补全，按收到的先后。
     inbox: Vec<(ConnectionHandle, Request)>,
+    /// 声音的音高这类只管好听的随机数，不动世界的。
+    rng: Rng,
+    /// 告诉过客户端有东西在飞，没有了要再说一声。
+    flying: bool,
     /// 编好的区块，所有玩家共用。
     pub chunks: Chunks,
 }
@@ -73,8 +83,11 @@ impl ServerHooks for EmbeddedHooks {
 impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
+        // 物品组件的名字要先登记，读客户端发来的东西时只认登记过的
+        crate::stack::init();
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), lan: None, players: Vec::new(), inbox: Vec::new(), chunks: Chunks::default() })
+        let listener = ServerConnectionListener::new(listener, protocols, options);
+        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false, chunks: Chunks::default() })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -224,6 +237,54 @@ impl Server {
                         let _ = guest.connection.send_any(packet.clone());
                     }
                 }
+            }
+        }
+    }
+
+    /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
+    /// `at` = 那一格是什么方块。
+    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, at: &dyn Fn(IVec3) -> BlockId) {
+        let mut shows = std::mem::take(&mut game.shows);
+        let mut flying = Vec::new();
+        if let Some(t) = t {
+            shows.append(&mut t.guns);
+            shows.append(&mut t.shows);
+            flying = std::mem::take(&mut t.missiles);
+        }
+        // 只走世界的一刻不推进飞行物，`missiles` 也是空的，所以再看一眼是不是真没有了
+        let landed = game.arms.missiles.is_empty();
+        self.show(game, shows, &flying, landed, at);
+    }
+
+    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。
+    pub fn effects_of(&mut self, game: &mut Game, mut round: Round, at: &dyn Fn(IVec3) -> BlockId) {
+        let mut shows = Vec::new();
+        let mut flying = Vec::new();
+        for (_, t) in &mut round.people {
+            shows.append(&mut t.guns);
+            flying.append(&mut t.missiles);
+        }
+        shows.append(&mut round.shows);
+        let landed = flying.is_empty();
+        self.show(game, shows, &flying, landed, at);
+    }
+
+    fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
+        self.flying |= shows.iter().any(|s| matches!(s, Show::Launch(_)));
+        // 不在 `Game` 里的（局域网来客）听到的和房主一样
+        let ears: Vec<_> = self.players.iter().map(|p| p.turn(game, |g| g.player.pos)).collect();
+        for s in shows {
+            let Some(out) = effects::write(s, &mut self.rng, at) else { continue };
+            for (p, _) in self.players.iter().zip(&ears).filter(|(_, ear)| ear.is_some_and(|e| out.reaches(e))) {
+                // 发不出去的已经断了，下一刻会收到他离开的事件
+                let _ = p.connection.send_any(out.packet.clone());
+            }
+        }
+        if !flying.is_empty() || self.flying && landed {
+            self.flying = !flying.is_empty();
+            let packet = effects::missiles(flying).packet;
+            for p in &self.players {
+                let _ = p.connection.send_any(packet.clone());
             }
         }
     }

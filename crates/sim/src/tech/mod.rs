@@ -408,6 +408,15 @@ static DATA: RwLock<Vec<&'static ItemData>> = RwLock::new(Vec::new());
 
 /// 内容 → 编号；一样的只存一份。
 pub fn data_tag(d: &ItemData) -> u32 {
+    if let ItemData::Mek(c) = d
+        && (c.mek.received != 0 || c.mek.scale != 0.0)
+    {
+        // 这两样只对放着的机器有意义，不存档也不上网；留着的话，存了再读就叠不到一起
+        let mut c = c.clone();
+        c.mek.received = 0;
+        c.mek.scale = 0.0;
+        return data_tag(&ItemData::Mek(c));
+    }
     let mut t = DATA.write().unwrap();
     let i = t.iter().position(|x| *x == d).unwrap_or_else(|| {
         t.push(Box::leak(Box::new(d.clone())));
