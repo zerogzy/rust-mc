@@ -396,6 +396,24 @@ impl Loader {
         }
     }
 
+    /// 方块外观要换了（换资源包）：编号是照旧的外观编的，先关掉，在编的也不要了。换完叫 [`Self::resume`]。
+    pub fn suspend(&mut self, r: &mut gfx::Renderer) {
+        if let Some(old) = self.job.take() {
+            self.stopping.push(std::thread::spawn(move || old.cancel()));
+        }
+        if r.pack_name().is_some() {
+            switch(r, None);
+        }
+    }
+
+    /// 外观换好了：选着的光影包照新的外观重编。
+    pub fn resume(&mut self) {
+        if self.chosen.is_some() {
+            let now = Instant::now();
+            self.want = Some((self.chosen.clone(), now.checked_sub(SETTLE).unwrap_or(now)));
+        }
+    }
+
     /// 选了还没换好。
     pub fn busy(&self) -> bool {
         self.want.is_some() || self.job.is_some()
