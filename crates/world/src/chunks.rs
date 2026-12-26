@@ -121,6 +121,8 @@ pub struct ChunkStore {
     tops_at: Option<Instant>,
     /// 刚生成的列里结构带的生物，等着生成（每帧取走）。
     pub spawned: Vec<crate::generator::Mob>,
+    /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
+    pub receives: bool,
 }
 
 /// 半径 view+2 以内的列偏移，按距离排好（网格化和光照要用到四周 8 列，所以多留两圈）。
@@ -239,6 +241,37 @@ impl ChunkStore {
             tops_inflight: 0,
             tops_at: None,
             spawned: Vec::new(),
+            receives: false,
+        }
+    }
+
+    /// 服务器说的变化照着放进来（[`Self::receives`]）。
+    pub fn accept(&mut self, change: &Change) {
+        match change {
+            Change::Load(k, col) => {
+                self.cols.insert(*k, Col { data: Some(col.clone()), ..Default::default() });
+                self.touched.insert(*k);
+            }
+            Change::Unload(k) => {
+                self.cols.remove(k);
+            }
+            Change::Blocks { cols, blocks, .. } => {
+                for (k, col) in cols {
+                    let Some(s) = self.cols.get_mut(k) else { continue };
+                    s.data = Some(col.clone());
+                    s.growing.set(None);
+                    s.roof.take();
+                    self.touched.insert(*k);
+                }
+                self.changed.extend(blocks.iter().map(|([x, y, z], _)| [x >> 4, y >> 4, z >> 4]));
+            }
+        }
+    }
+
+    /// 服务器说的这一列的气候；自己的地形算不出来。
+    pub fn set_climate(&mut self, key: (i32, i32), climate: crate::climate::Climate) {
+        if let Some(s) = self.cols.get(&key) {
+            s.climate.set(Some((self.terrain.biome_version(), climate)));
         }
     }
 
@@ -346,6 +379,9 @@ impl ChunkStore {
     /// 前面有人走了、后面的往前挪也只是重排一次先后。
     pub fn update_all(&mut self, centers: &[Center]) {
         profile::zone!("stream_update");
+        if self.receives {
+            return;
+        }
         let mut moved = centers.len() != self.centers.len();
         self.centers.truncate(centers.len());
         for (i, c) in centers.iter().enumerate() {
@@ -524,6 +560,9 @@ impl ChunkStore {
     /// [`Change::Blocks`]。
     pub fn set_blocks(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         profile::zone!("set_blocks");
+        if self.receives {
+            return false;
+        }
         let mut blocks = Vec::new();
         let mut cols: Vec<(i32, i32)> = Vec::new();
         let h = self.height();
@@ -580,6 +619,9 @@ impl ChunkStore {
     }
 
     fn unload_far(&mut self) {
+        if self.receives {
+            return;
+        }
         let keep = self.view + 4;
         let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| !self.in_view(k, keep) && !self.forced.contains(&k)).collect();
         for k in far {
@@ -615,7 +657,10 @@ impl ChunkStore {
         if let Some(c) = self.column(cx, cz) {
             return Some(c);
         }
-        let first = self.generated.index_of(key).is_none();
+        if self.receives {
+            return None;
+        }
+        let first =self.generated.index_of(key).is_none();
         let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {
