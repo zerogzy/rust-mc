@@ -101,8 +101,8 @@ impl Mob {
             old: _, yaw_o: _, head_o: _, pitch_o: _, walk: _, stride: _, stride_o: _, stand: _, stand_o: _, flap: _, flap_o: _, spread: _, spread_o: _, beat: _,
             // 模组的字段单独一项（[`Mob::mod_data`]）
             ext: _,
-            // 不发：画面和声音用不到
-            slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
+            // 不发：画面和声音用不到（驯服了没有看 `flags`）
+            owner: _, slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
             moved: _, next_step: _, ride: _, mating: _, spur: _, bee: _, order: _, menace: _, struck: _, effects: _,
             // 只有副本有
             seen_max: _,
