@@ -44,7 +44,7 @@
 
 ### D5 页面上的值
 
-`Values` 加局域网开关、端口、来客权限、强制模式。`WorldEdits::apply` 照原版的次序：强制模式、难度等、来客权限、最后才开放或关闭；端口变了先关再开。提示发到聊天栏：`menu.multiplayerOptions.publish.started.lan`、`.stopped`、`commands.publish.failed`。
+`Values` 加局域网开关、端口、来客权限、强制模式。`WorldEdits::apply` 照原版的次序：难度、锁、允许命令、强制模式、默认模式、个人模式、来客权限，最后才开放或关闭；端口变了先关再开。提示发到聊天栏：`menu.multiplayerOptions.publish.started.lan`、`.stopped`、`commands.publish.failed`。
 
 开关、允许命令一变，来客权限和强制模式照 `updateGuestCommandAccessButton`、`updateForceGameModeButton` 跟着变、跟着灰。这些值照原版不进存档。
 
