@@ -62,7 +62,7 @@ impl Stand {
 }
 
 /// 能戴在头上的。
-fn headgear(n: &str) -> bool {
+pub(crate) fn headgear(n: &str) -> bool {
     n == "carved_pumpkin" || n.ends_with("_head") || n.ends_with("_skull")
 }
 
@@ -295,7 +295,9 @@ impl Edits<'_> {
             if !s.on_ground || (time + i as u64) % 10 == 0 {
                 s.vel.y -= 0.08;
                 let b = s.bbox();
-                collect(self, &b.expand_towards(s.vel), Ctx::default(), &mut boxes);
+                let reach = b.expand_towards(s.vel);
+                collect(self, &reach, Ctx::default(), &mut boxes);
+                self.lv.border.bounds().walls(s.pos, &reach, &mut boxes);
                 let m = collide_with_shapes(s.vel, &b, &boxes);
                 s.on_ground = s.vel.y < 0.0 && m.y != s.vel.y;
                 s.pos += m;

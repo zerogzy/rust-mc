@@ -3,6 +3,8 @@
 //! 做法：页面是一个栈；当前页面的控件每次用之前按设置重新摆一遍（pages.rs），不留旧状态。
 //! 菜单自己只改 Options 和自己的输入框，其余的事（开世界、换窗口模式、放声音）以 Cmd 交给 main。
 
+pub mod area;
+pub mod dialog;
 pub mod edit;
 pub mod packs;
 mod pages;
@@ -23,8 +25,11 @@ use edit::{Edit, Reply};
 use modapi::client::key::{KeyConflictContext, KeyModifier};
 use modapi::client::preset_editor::{EditScreen, EditWidget};
 use serde_json::Value;
+use sim::commands::Line;
+use sim::commands::dialog::{After, Dialogs};
 use sim::gamerules::Rule;
 use std::collections::HashMap;
+use std::sync::Arc;
 use ::game::world_options::WorldEdits;
 use world_opts::WorldOpt;
 
@@ -72,6 +77,11 @@ pub enum Page {
     /// 连上了，还没有接上世界。
     Joined,
     Disconnected,
+    /// 对话框、它的提醒、要先问一句的、等回应的（开了多少刻），见 `dialog.rs`。
+    Dialog,
+    DialogWarning,
+    DialogAsk,
+    Waiting(u8),
 }
 
 /// 确认界面问的是什么。
@@ -120,6 +130,10 @@ impl Page {
             DeleteServer => "minecraft:menu/delete_server",
             Connecting | Joined => "minecraft:menu/connect",
             Disconnected => "minecraft:menu/disconnected",
+            Dialog => "minecraft:menu/dialog",
+            DialogWarning => "minecraft:menu/dialog_warning",
+            DialogAsk => "minecraft:menu/dialog_confirm",
+            Waiting(_) => "minecraft:menu/waiting_for_response",
         }
     }
 
@@ -153,6 +167,10 @@ pub enum Field {
     /// 服务器的名字、地址。
     ServerName,
     ServerIp,
+    /// 对局域网开放的端口。
+    Port,
+    /// 对话框的第几个输入。
+    Dialog(u16),
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -224,8 +242,22 @@ pub enum Do {
     SignOut,
     /// 用浏览器打开账号站。
     AccountSite,
+    /// 对话框的第几个按钮、输入、正文里的文字和物品；标题旁边的提醒按钮。
+    Dialog(u16),
+    DialogInput(u16),
+    DialogText(u16),
+    DialogItem(u16),
+    DialogInfo,
+    /// 对话框带出来的确认页上的回答。
+    Answer(dialog::Answer),
+    /// 不等回应了。
+    Waited,
+    /// 暂停界面上数据包加的按钮。
+    PauseDialog,
     /// 选中服务器列表的第几个。
     Server(usize),
+    /// 选中局域网里的第几个（openspec 变更 open-to-lan）。
+    Lan(usize),
     JoinServer,
     DirectJoin,
     SaveServer,
@@ -279,17 +311,29 @@ enum Kind {
     Lang,
     World(usize),
     Server(usize),
+    Lan(usize),
+    /// 「正在扫描」那一行。
+    LanHeader,
     Pack(PackLook),
     /// 难度的锁（`LockIconButton`）：锁着没有。
     Lock(bool),
     /// 什么也不画，只为了整行都有提示。
     Row,
+    /// 对话框的（`dialog.rs`）：居中的几行带颜色的字（是不是带内边距、能选中的框）、提醒按钮、物品、勾选框、滑条、多行输入框。
+    Words(bool),
+    Info,
+    Item,
+    Check(bool),
+    Slide,
+    Area,
 }
 
 struct Widget {
     id: Do,
     kind: Kind,
     label: String,
+    /// 带颜色的字；空的用 `label`。
+    lines: Vec<Line>,
     /// 光影包选项那一格的值
     aux: String,
     /// x y w h；列表里的是没滚动时的位置。
@@ -316,7 +360,12 @@ pub struct TestWidget {
 
 impl Widget {
     fn usable(&self) -> bool {
-        self.active && !matches!(self.kind, Kind::Text(..) | Kind::Header)
+        self.active && !self.inert()
+    }
+
+    /// 只是字，点不着。
+    fn inert(&self) -> bool {
+        matches!(self.kind, Kind::Text(..) | Kind::Header | Kind::LanHeader | Kind::Words(false))
     }
 }
 
@@ -402,6 +451,14 @@ pub enum Cmd {
     GameRules(Vec<(Rule, i32)>),
     /// 资源包选好了：编号，最上面的在最前（有没有变由 main 看）。
     ResourcePacks(Vec<String>),
+    /// 对话框的按钮要执行一行命令（不带 `/`）：查一查，结果交给 [`Menu::command_checked`]。
+    Check { line: String, after: After },
+    /// 执行一行命令（不带 `/`）。
+    Run(String),
+    /// 打开聊天框，填上这些字。
+    Suggest(String),
+    /// 用浏览器打开。
+    OpenUrl(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -411,6 +468,9 @@ enum Drag {
     Select(Field),
     /// 光影包选项里第几格的滑条
     PackSlider(u16),
+    /// 对话框的第几个输入：滑条，多行输入框里选字。
+    DialogSlide(u16),
+    DialogArea(u16),
 }
 
 /// 账号服务器的地址、密码最长多少字。
@@ -470,6 +530,12 @@ pub struct Menu {
     server_ip: Edit,
     /// 选中服务器列表的第几个。
     server: Option<usize>,
+    /// 选中局域网里的第几个；和 `server` 最多有一个。
+    lan: Option<usize>,
+    /// 世界选项页的端口框。
+    port: Edit,
+    /// 端口框里写的能不能用。
+    port_state: world_opts::PortState,
     /// 刚打开、还没准备好的页（`open` 拿不到可变的 `Gui`，下次重摆时准备）。
     opening: Option<Page>,
     message: (String, String),
@@ -486,7 +552,12 @@ pub struct Menu {
     /// 弹窗的底板；前 `under` 个控件是弹窗下面那一页的，只画，点不到。
     popup: Option<[f32; 4]>,
     under: usize,
-}
+
+    /// 载入了的对话框，main 每刻换成最新的。
+    pub library: Arc<Dialogs>,
+    /// 页栈里的对话框、确认页，和栈里的次序一样。
+    shown: Vec<dialog::Open>,
+    asks: Vec<dialog::Ask>,}
 
 impl Menu {
     /// 标题画面；fade = 控件淡入（只有启动后第一次）。
@@ -548,6 +619,9 @@ impl Menu {
             server_name: Edit::new("", servers::SERVER_NAME_MAX),
             server_ip: Edit::new("", servers::IP_MAX),
             server: None,
+            lan: None,
+            port: Edit::new("", 32),
+            port_state: Default::default(),
             opening: None,
             message: Default::default(),
             splash: String::new(),
@@ -557,7 +631,9 @@ impl Menu {
             rules: None,
             popup: None,
             under: 0,
-        }
+            library: Default::default(),
+            shown: Vec::new(),
+            asks: Vec::new(),        }
     }
 
     pub fn page(&self) -> Page {
@@ -781,7 +857,7 @@ impl Menu {
         let i = self.widgets[self.under..].iter().position(|w| {
             let [x, y, ww, h] = self.rect(w);
             let seen = !w.list || self.list.as_ref().is_some_and(|l| my >= l.y0 && my < l.y1);
-            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header) && mx >= x && mx < x + ww && my >= y && my < y + h
+            seen && !w.inert() && mx >= x && mx < x + ww && my >= y && my < y + h
         })?;
         Some(i + self.under)
     }
@@ -808,6 +884,8 @@ impl Menu {
             Field::Password => &mut self.password,
             Field::ServerName => &mut self.server_name,
             Field::ServerIp => &mut self.server_ip,
+            Field::Port => &mut self.port,
+            Field::Dialog(i) => self.dialog_edit(i),
         }
     }
 
@@ -820,12 +898,12 @@ impl Menu {
 
     /// 正在打字（要开输入法，快捷键先别抢）。
     pub fn typing(&self) -> bool {
-        self.focused_field().is_some()
+        self.focused_field().is_some() || self.widgets.iter().any(|w| w.kind == Kind::Area && Some(w.id) == self.focus)
     }
 
     /// 正在打字的框（输入法候选框放旁边）。
     pub fn field_rect(&self) -> Option<[f32; 4]> {
-        self.widgets.iter().find(|w| matches!(w.kind, Kind::Edit(_)) && Some(w.id) == self.focus).map(|w| self.rect(w))
+        self.widgets.iter().find(|w| matches!(w.kind, Kind::Edit(_) | Kind::Area) && Some(w.id) == self.focus).map(|w| self.rect(w))
     }
 
     pub fn capturing(&self) -> bool {
@@ -928,16 +1006,16 @@ impl Menu {
         if self.drag == Some(Drag::Scroll) || (self.drag.is_none() && self.on_scrollbar(mx, my)) {
             return CursorIcon::NsResize;
         }
-        if matches!(self.drag, Some(Drag::Slider(_) | Drag::PackSlider(_))) {
+        if matches!(self.drag, Some(Drag::Slider(_) | Drag::PackSlider(_) | Drag::DialogSlide(_))) {
             return CursorIcon::EwResize;
         }
         match self.hit(mx, my).map(|i| &self.widgets[i]) {
             Some(w) if w.kind == Kind::Row => CursorIcon::Default,
             Some(w) if !w.active => CursorIcon::NotAllowed,
             Some(w) => match w.kind {
-                Kind::Edit(_) => CursorIcon::Text,
+                Kind::Edit(_) | Kind::Area => CursorIcon::Text,
                 Kind::Server(i) if self.on_server_icon(i, g.mouse, self.rect(w)) => CursorIcon::Pointer,
-                Kind::Lang | Kind::World(_) | Kind::Server(_) => CursorIcon::Default,
+                Kind::Lang | Kind::World(_) | Kind::Server(_) | Kind::Lan(_) | Kind::Words(_) | Kind::Item => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
             None if self.on_pack() => CursorIcon::Pointer,
@@ -992,10 +1070,11 @@ impl Menu {
             self.focus = None;
             return;
         };
-        let [x, _, ww, _] = self.rect(&self.widgets[i]);
+        let [x, y, ww, _] = self.rect(&self.widgets[i]);
         let (id, kind) = (self.widgets[i].id, self.widgets[i].kind);
         self.focus = Some(id);
-        self.slider_edit = false;
+        // 点过的、Tab 选中的滑条马上能用左右键调（`AbstractSliderButton.setFocused`）
+        self.slider_edit = self.on_slider();
         let double = self.last_click.is_some_and(|(d, t)| d == id && t.elapsed().as_millis() < 250);
         self.last_click = Some((id, Instant::now()));
         match kind {
@@ -1007,6 +1086,28 @@ impl Menu {
                 self.edit(f).click(g, mx - x - 4.0, shift);
                 self.drag = Some(Drag::Select(f));
             }
+            Kind::Slide => {
+                let Do::DialogInput(n) = id else { return };
+                self.drag = Some(Drag::DialogSlide(n));
+                self.dialog_slide(n, (mx - x - 4.0) / (ww - 8.0));
+            }
+            Kind::Area => {
+                let Do::DialogInput(n) = id else { return };
+                let Some(a) = self.area(n) else { return };
+                a.focus();
+                if double {
+                    a.select_word();
+                } else {
+                    a.click(g, mx - x, my - y, shift);
+                }
+                self.drag = Some(Drag::DialogArea(n));
+            }
+            Kind::Words(_) => {
+                if let Do::DialogText(n) = id {
+                    self.dialog_text(g, n, Some((mx - x, my - y)));
+                }
+            }
+            Kind::Item => {}
             Kind::Pack(look) => {
                 self.cmds.push(Cmd::Click);
                 let Do::PackCell(cell) = id else { return };
@@ -1030,6 +1131,12 @@ impl Menu {
                 let [_, y, ..] = self.rect(&self.widgets[self.hit(mx, my).expect("刚点中的")]);
                 self.click_server(g, o, i, mx - x - 2.0, my - y - 2.0, double);
             }
+            Kind::Lan(_) => {
+                self.activate(g, o, id, shift);
+                if double {
+                    self.press(g, o, Do::JoinServer);
+                }
+            }
             Kind::Lang => {
                 self.activate(g, o, id, shift);
                 if double {
@@ -1045,7 +1152,7 @@ impl Menu {
     }
 
     pub fn mouse_move(&mut self, g: &mut Gui, o: &mut Options, dy: f32) {
-        let (mx, _) = g.mouse;
+        let (mx, my) = g.mouse;
         if let Some(c) = self.choosing.as_mut() {
             c.drag(g, dy);
         }
@@ -1073,6 +1180,18 @@ impl Menu {
                     self.edit(f).click(g, mx - x - 4.0, true);
                 }
             }
+            Some(Drag::DialogSlide(n)) => {
+                if let Some([x, _, ww, _]) = self.widgets.iter().find(|w| w.id == Do::DialogInput(n)).map(|w| w.r) {
+                    self.dialog_slide(n, (mx - x - 4.0) / (ww - 8.0));
+                }
+            }
+            Some(Drag::DialogArea(n)) => {
+                if let Some([x, y, ..]) = self.widgets.iter().find(|w| w.id == Do::DialogInput(n)).map(|w| self.rect(w))
+                    && let Some(a) = self.area(n)
+                {
+                    a.click(g, mx - x, my - y, true);
+                }
+            }
             None => {}
         }
     }
@@ -1086,7 +1205,7 @@ impl Menu {
                 self.cmds.push(Cmd::Click);
                 self.commit();
             }
-            Some(Drag::PackSlider(_)) => self.cmds.push(Cmd::Click),
+            Some(Drag::PackSlider(_) | Drag::DialogSlide(_)) => self.cmds.push(Cmd::Click),
             _ => {}
         }
     }
@@ -1157,6 +1276,11 @@ impl Menu {
         }
     }
 
+    /// 正在多行输入框里打字就归它，返回 true。
+    pub fn ime_area(&mut self, g: &mut Gui, t: &str) -> bool {
+        self.focused_area().map(|a| a.insert(g, t)).is_some()
+    }
+
     pub fn ime(&mut self, t: &str) {
         if let Some(f) = self.focused_field() {
             self.edit(f).insert(t);
@@ -1166,7 +1290,9 @@ impl Menu {
 
     /// 输入法还没选定的字（拼音），先显示在光标处。
     pub fn preedit(&mut self, t: &str) {
-        if let Some(f) = self.focused_field() {
+        if let Some(a) = self.focused_area() {
+            a.preedit = t.into();
+        } else if let Some(f) = self.focused_field() {
             self.edit(f).preedit = t.into();
         }
     }
@@ -1180,6 +1306,7 @@ impl Menu {
             // 列表重新建过，框也是新的
             (Field::RuleSearch, Some(p)) => p.fill(),
             (Field::Rule(r), Some(p)) => p.typed(r),
+            (Field::Port, _) => self.port_typed(),
             _ => {}
         }
         if let Field::Preset(id) = f {
@@ -1275,11 +1402,18 @@ impl Menu {
             return;
         }
         if code == KeyCode::Escape {
-            if !repeat {
+            if !repeat && !self.dialog_escape(g) {
                 self.leave_direct(o);
                 self.back();
             }
             return;
+        }
+        if let Some(a) = self.focused_area() {
+            match a.key(g, code, text, shift, ctrl, paste) {
+                Reply::Ignored => {}
+                Reply::Moved | Reply::Changed => return,
+                Reply::Copy(s) | Reply::Cut(s) => return self.cmds.push(Cmd::Copy(s)),
+            }
         }
         if let Some(f) = self.focused_field() {
             match self.edit(f).key(code, text, shift, ctrl, paste) {
@@ -1304,8 +1438,14 @@ impl Menu {
             return;
         }
         match code {
-            KeyCode::Tab =>self.step_focus(if shift { -1 } else { 1 }),
+            KeyCode::Tab => {
+                self.step_focus(if shift { -1 } else { 1 });
+                self.slider_edit = self.on_slider();
+            }
             KeyCode::ArrowLeft | KeyCode::ArrowRight if self.slider_edit => {
+                if let Some(Do::DialogInput(n)) = self.focus {
+                    self.dialog_nudge(n, if code == KeyCode::ArrowLeft { -1.0 } else { 1.0 });
+                }
                 if let Some(Do::Opt(op)) = self.focus {
                     let w = self.widgets.iter().find(|w| w.id == Do::Opt(op)).map_or(150.0, |w| w.r[2]);
                     if o.nudge(op, if code == KeyCode::ArrowLeft { -1 } else { 1 }, w) {
@@ -1326,7 +1466,13 @@ impl Menu {
                 };
                 let (id, kind) = (w.id, w.kind);
                 match kind {
-                    Kind::Slider(_) => self.slider_edit = !self.slider_edit,
+                    Kind::Slider(_) | Kind::Slide => self.slider_edit = !self.slider_edit,
+                    Kind::Words(_) => {
+                        if let Do::DialogText(n) = id {
+                            self.dialog_text(g, n, None);
+                        }
+                    }
+                    Kind::Item => {}
                     // 搜索框里按回车没事做；起名字时回车 = 确定
                     Kind::Edit(Field::Name) if self.page() == Page::Create => self.press(g, o, Do::Create),
                     Kind::Edit(Field::Name) if !self.name.text().trim().is_empty() => self.press(g, o, Do::SaveName),
@@ -1342,7 +1488,7 @@ impl Menu {
                     }
                     Kind::Edit(_) => {}
                     Kind::World(_) => self.press(g, o, Do::Play),
-                    Kind::Server(_) => {
+                    Kind::Server(_) | Kind::Lan(_) => {
                         self.activate(g, o, id, shift);
                         self.press(g, o, Do::JoinServer);
                     }
@@ -1397,10 +1543,14 @@ impl Menu {
         }
         if let Some((_, id)) = best {
             self.set_focus(id);
-            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_)) {
+            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_) | Do::Lan(_)) {
                 self.activate(g, o, id, false);
             }
         }
+    }
+
+    fn on_slider(&self) -> bool {
+        self.widgets.iter().any(|w| Some(w.id) == self.focus && matches!(w.kind, Kind::Slider(_) | Kind::Slide))
     }
 
     fn set_focus(&mut self, id: Do) {
@@ -1408,6 +1558,8 @@ impl Menu {
         self.slider_edit = false;
         if let Do::Field(f) = id {
             self.edit(f).focus();
+        } else if let Some(a) = self.focused_area() {
+            a.focus();
         }
         // 列表里的滚到看得见
         if let (Some(l), Some(w)) = (&self.list, self.widgets.iter().find(|w| w.id == id && w.list)) {
@@ -1453,10 +1605,15 @@ impl Menu {
     }
 
     fn activate(&mut self, g: &mut Gui, o: &mut Options, id: Do, shift: bool) {
+        if self.dialog_press(g, id, shift) {
+            return;
+        }
         let root = &crate::paths::saves();
         let chosen = self.selected.and_then(|i| self.worlds.get(i)).filter(|w| w.broken.is_none()).map(|w| w.dir.clone());
         match id {
             Do::None | Do::Field(_) => {}
+            // `dialog_press` 接走了
+            Do::Dialog(_) | Do::DialogInput(_) | Do::DialogText(_) | Do::DialogItem(_) | Do::DialogInfo | Do::Answer(_) | Do::Waited | Do::PauseDialog => {}
             Do::ModConfig(i) => {
                 // 排进界面命令的队列，`screens.rs` 在这次输入之后打开
                 let hooks = g.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
@@ -1524,10 +1681,11 @@ impl Menu {
             }
             Do::AccountSite => {
                 if let Some(url) = self.account_site(g) {
-                    open_url(&url);
+                    self.cmds.push(Cmd::OpenUrl(url));
                 }
             }
             Do::Server(_)
+            | Do::Lan(_)
             | Do::JoinServer
             | Do::DirectJoin
             | Do::SaveServer
@@ -1705,7 +1863,7 @@ impl Menu {
             let old = cv.clip(0.0, l.y0, w, l.y1);
             for (i, wd) in widgets.iter().enumerate().filter(|(_, wd)| wd.list) {
                 let y = wd.r[1] - scroll;
-                if y + 40.0 > l.y0 && y - 20.0 < l.y1 {
+                if y + wd.r[3].max(40.0) > l.y0 && y - 20.0 < l.y1 {
                     self.draw_widget(g, cv, wd, [wd.r[0], y, wd.r[2], wd.r[3]], hover == Some(i));
                 }
             }
@@ -1750,6 +1908,9 @@ impl Menu {
             let lines = if t.contains('§') { t.split('\n').map(str::to_string).collect() } else { g.wrap(t, 170.0) };
             let lines: Vec<(String, u32)> = lines.into_iter().map(|l| (l, 0xFFFF_FFFF)).collect();
             super::screen::tooltip(g, cv, &lines, mx, my, false);
+        }
+        if let Some(i) = hover {
+            self.dialog_tip(g, cv, widgets[i].id);
         }
         self.widgets = widgets;
     }
@@ -1835,6 +1996,11 @@ impl Menu {
                 let Gui { font, atlas, .. } = g;
                 font.draw_header(cv, atlas, &wd.label, x, y, 0xFFFF_FFFF);
             }
+            Kind::Button if wd.active && !wd.lines.is_empty() => {
+                button(g, cv);
+                dialog::caption(g, cv, &wd.lines[0], [x + 2.0, x + w - 2.0], ty, self.opened.elapsed().as_secs_f64());
+            }
+            Kind::Words(_) | Kind::Info | Kind::Item | Kind::Check(_) | Kind::Slide | Kind::Area => self.draw_dialog(g, cv, wd, r, hover, focused),
             Kind::Button => {
                 button(g, cv);
                 self.label(g, cv, &wd.label, x + 2.0, x + w - 2.0, ty, color);
@@ -1912,6 +2078,8 @@ impl Menu {
             }
             Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
             Kind::Server(i) => self.draw_server(g, cv, r, i, hover, focused),
+            Kind::Lan(i) => self.draw_lan(g, cv, r, i, focused),
+            Kind::LanHeader => servers::draw_lan_header(g, cv, r, &wd.label),
             Kind::Pack(look) => {
                 button(g, cv);
                 // 凹下去的一块、滑块：Iris 用自己的贴图，这里用原版滑条的
@@ -2004,12 +2172,16 @@ pub fn scrolling_text(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y
         g.text(cv, s, x.floor(), y, color, true);
         return;
     }
-    let over = w - room;
+    let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
+    g.text(cv, s, x0 - scrolled(w - room, t), y, color, true);
+    cv.unclip(old);
+}
+
+/// 多出来 `over` 这么宽的字来回滚，过了 `t` 秒滚到哪。
+fn scrolled(over: f32, t: f64) -> f32 {
     let period = (over * 0.5).max(3.0) as f64;
     let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
-    let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
-    g.text(cv, s, x0 - (k * over as f64) as f32, y, color, true);
-    cv.unclip(old);
+    (k * over as f64) as f32
 }
 
 /// 带 § 格式码的字有多宽（格式码不占宽）。
@@ -2031,11 +2203,8 @@ fn fmt_scrolling(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32
         fmt_draw(g, cv, s, ((x0 + x1) / 2.0 - w / 2.0).floor(), y, color);
         return;
     }
-    let over = w - room;
-    let period = (over * 0.5).max(3.0) as f64;
-    let k = (std::f64::consts::FRAC_PI_2 * (std::f64::consts::TAU * t / period).cos()).sin() / 2.0 + 0.5;
     let old = cv.clip(x0, y - 4.0, x1, y + 14.0);
-    fmt_draw(g, cv, s, x0 - (k * over as f64) as f32, y, color);
+    fmt_draw(g, cv, s, x0 - scrolled(w - room, t), y, color);
     cv.unclip(old);
 }
 
@@ -2046,7 +2215,7 @@ fn outline(cv: &mut Canvas, [x, y, w, h]: [f32; 4], focused: bool) {
 }
 
 /// 用浏览器打开网址；调用的地方查过它是 http 或 https。
-fn open_url(url: &str) {
+pub fn open_url(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
 }
 
@@ -2072,6 +2241,8 @@ pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> Stri
 
 #[cfg(test)]
 mod scenario_multiplayer_screens;
+#[cfg(test)]
+mod scenario_open_to_lan;
 #[cfg(test)]
 mod scenario_resource_packs;
 
@@ -2117,6 +2288,24 @@ mod tests {
             m.key(&mut g, &mut o, KeyCode::Escape, None, false, false, false, &mut || None);
         }
         assert_eq!(m.page(), Page::Title);
+    }
+
+    /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。
+    #[test]
+    fn far_distance_needs_far_view() {
+        let (mut g, mut o, mut m) = setup();
+        g.max_scale = 1; // 全部选项都看得见
+        g.resize(1280, 720);
+        m.open(Page::Video, &g, &o);
+        let slider = |m: &mut Menu, g: &mut Gui, o: &Options| {
+            let id = format!("{:?}", Do::Opt(Opt::LodLevels));
+            m.test_active(g, o).into_iter().find(|w| w.0 == id).expect("没有远景距离").1
+        };
+        assert!(!slider(&mut m, &mut g, &o));
+        click(&mut g, &mut o, &mut m, Do::Opt(Opt::FarView));
+        assert_eq!(o.levels(), 7);
+        assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(Opt::FarView))));
+        assert!(slider(&mut m, &mut g, &o));
     }
 
     #[test]

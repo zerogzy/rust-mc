@@ -473,6 +473,10 @@ pub struct Level {
     pub bolts: Vec<crate::weather::Bolt>,
     /// 区块加载器强制加载的区块：主方块 → [x0, x1) × [z0, z1)。
     pub forced: HashMap<IVec3, [i32; 4]>,
+    /// `/forceload` 强制加载的区块；里面随机刻、降水、生物也照常走（区块加载器的不走）。
+    pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 世界边界。
+    pub border: crate::border::Border,
     /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
     pub radios: HashMap<IVec3, IVec3>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
@@ -637,6 +641,8 @@ impl Level {
             weather: Default::default(),
             bolts: Vec::new(),
             forced: HashMap::new(),
+            forceloads: Default::default(),
+            border: Default::default(),
             radios: HashMap::new(),
             packs: Vec::new(),
             backpacks: Vec::new(),
@@ -892,9 +898,10 @@ impl Level {
         self.packs.len() as u32
     }
 
-    /// 区块加载器要一直加载的列。
+    /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
-        self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z)))).collect()
+        let loaders = self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z))));
+        loaders.chain(self.forceloads.iter().copied()).collect()
     }
 
     /// 只有一个玩家时走一刻（[`Self::tick_all`]）。
@@ -911,6 +918,7 @@ impl Level {
     /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
     pub fn begin_tick(&mut self) {
         self.time += 1;
+        self.border.tick();
         self.advance_weather();
     }
 
@@ -1443,7 +1451,9 @@ impl Edits<'_> {
     fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
         let bb = Aabb::at_feet(pos, w, w);
         let mut boxes = Vec::new();
-        collect(self, &bb.expand_towards(*vel), Ctx::default(), &mut boxes);
+        let reach = bb.expand_towards(*vel);
+        collect(self, &reach, Ctx::default(), &mut boxes);
+        self.lv.border.bounds().walls(pos, &reach, &mut boxes);
         let m = collide_with_shapes(*vel, &bb, &boxes);
         let ground = m.y != vel.y && vel.y < 0.0;
         for a in 0..3 {
@@ -1740,8 +1750,10 @@ impl Edits<'_> {
         }
         let mut list: Vec<IVec3> = self.lv.tickers.iter().copied().collect();
         list.sort_by_key(|p| (p.y, p.x, p.z));
+        let border = self.lv.border.bounds();
         for p in list {
-            if !self.loaded_at(p) {
+            // 世界边界外面的不走（`LevelChunk.isTicking`）
+            if !self.loaded_at(p) || !border.has_block(p) {
                 continue;
             }
             let id = self.get(p);

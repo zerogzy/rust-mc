@@ -263,6 +263,12 @@ impl Renderer {
         &mut self.post
     }
 
+    /// 玩家身上有哪些后处理效果，按叠加的次序；`blur` 是设置里的菜单背景模糊。每帧调，没变就不做事。
+    pub fn set_post_effects(&mut self, ids: &[String], blur: f32, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<(), vk::Result> {
+        self.post.chain.menu_blur = blur;
+        self.post.chain.set(&self.gpu, ids, read)
+    }
+
     pub fn resize(&mut self, size: (u32, u32)) {
         if size != self.size {
             self.size = size;
@@ -569,6 +575,7 @@ impl Renderer {
                 let hdr = &self.targets.as_ref().expect("targets").hdr[0];
                 let others = pack::Others { mobs: &self.mobs, models: &self.models, entities: self.entities.as_ref(), gui: self.gui.atlas_view() };
                 p.record(&self.gpu, cmd, fi, &mut self.terrain, others, input, &self.pack_scene, hdr.view, &mark);
+                self.post.chain.record(&dev, cmd, 0);
                 final_hdr = Some(0);
             } else if let Some((input, env)) = world {
                 for img in [albedo, normal, light] {

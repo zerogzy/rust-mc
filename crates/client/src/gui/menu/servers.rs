@@ -89,7 +89,7 @@ impl Menu {
         let Some(mp) = &mut g.multiplayer else { return };
         match p {
             Page::Servers => {
-                self.server = None;
+                (self.server, self.lan) = (None, None);
                 mp.refresh();
             }
             Page::Direct => {
@@ -122,11 +122,12 @@ impl Menu {
         let options = client_options(g, o);
         let default_name = g.tr("selectServer.defaultName");
         let Some(mp) = &mut g.multiplayer else { return };
-        let go = |m: &mut Menu, mp: &mut Multiplayer, ip: Option<String>| {
-            let Some(ip) = ip else { return };
-            match m.page() {
-                Page::Direct => mp.direct(default_name.clone(), &ip, options),
-                _ => mp.join(&ip, options),
+        let go = |m: &mut Menu, mp: &mut Multiplayer, to: Option<To>| {
+            match to {
+                None => return,
+                Some(To::Address(ip)) if m.page() == Page::Direct => mp.direct(default_name.clone(), &ip, options),
+                Some(To::Address(ip)) => mp.join(&ip, options),
+                Some(To::Lan(i)) => mp.join_lan(i, options),
             }
             mp.pause();
             // 直接连接页让位：看完断开的原因回到列表页
@@ -135,18 +136,22 @@ impl Menu {
             m.focus = None;
         };
         match id {
-            Do::Server(i) => self.server = Some(i),
+            Do::Server(i) => (self.server, self.lan) = (Some(i), None),
+            Do::Lan(i) => (self.server, self.lan) = (None, Some(i)),
             Do::JoinServer => {
-                let ip = self.server.and_then(|i| mp.list.servers().get(i)).map(|s| s.ip.clone());
-                go(self, mp, ip);
+                let to = match self.lan {
+                    Some(i) => Some(To::Lan(i)).filter(|_| i < mp.lan.len()),
+                    None => self.server.and_then(|i| mp.list.servers().get(i)).map(|s| To::Address(s.ip.clone())),
+                };
+                go(self, mp, to);
             }
             Do::DirectJoin => {
                 self.leave_direct(o);
-                go(self, mp, Some(o.last_mp_ip.clone()));
+                go(self, mp, Some(To::Address(o.last_mp_ip.clone())));
             }
             // 原版是新开一页，选中的、滚到哪都不留
             Do::RefreshServers => {
-                (self.server, self.focus) = (None, None);
+                (self.server, self.lan, self.focus) = (None, None, None);
                 self.set_scroll(0.0);
                 mp.refresh();
             }
@@ -157,7 +162,7 @@ impl Menu {
                 }
                 if self.page() == Page::AddServer {
                     mp.add(list::ServerData::new(name, ip));
-                    self.server = None;
+                    (self.server, self.lan) = (None, None);
                 } else if let Some(i) = self.server {
                     mp.edit(i, name, ip);
                 }
@@ -185,7 +190,7 @@ impl Menu {
             self.move_server(g, i, if up { i - 1 } else { i + 1 });
             return;
         }
-        self.server = Some(i);
+        (self.server, self.lan) = (Some(i), None);
         if double || (icon && x >= 16.0) {
             self.press(g, o, Do::JoinServer);
         }
@@ -195,7 +200,7 @@ impl Menu {
     fn move_server(&mut self, g: &mut Gui, from: usize, to: usize) {
         if let Some(mp) = &mut g.multiplayer {
             mp.swap(from, to);
-            self.server = Some(to);
+            (self.server, self.lan) = (Some(to), None);
             self.set_focus(Do::Server(to));
         }
     }
@@ -312,6 +317,39 @@ impl Menu {
             arrow("move_down", on(true, Some(false)));
         }
     }
+}
+
+/// 连哪里。
+enum To {
+    Address(String),
+    Lan(usize),
+}
+
+impl Menu {
+    /// 局域网里的一个世界（`ServerSelectionList.NetworkServerEntry`）。
+    pub(super) fn draw_lan(&self, g: &mut Gui, cv: &mut Canvas, r: [f32; 4], i: usize, focused: bool) {
+        let Some(s) = g.multiplayer.as_ref().and_then(|mp| mp.lan.get(i)).cloned() else { return };
+        if self.lan == Some(i) {
+            outline(cv, r, focused);
+        }
+        let (x, y) = (r[0] + 2.0 + 32.0 + 3.0, r[1] + 2.0);
+        let title = g.tr("lanServer.title");
+        g.text(cv, &title, x, y + 1.0, 0xFFFF_FFFF, true);
+        g.text(cv, &s.motd, x, y + 12.0, GRAY, true);
+        g.text(cv, &s.address.to_string(), x, y + 23.0, GRAY, true);
+    }
+}
+
+/// 「正在扫描」和跳动的点（`LANHeader`、`LoadingDotsWidget`）。
+pub(super) fn draw_lan_header(g: &mut Gui, cv: &mut Canvas, [x, y, w, _]: [f32; 4], label: &str) {
+    // `LoadingDotsText`：300 毫秒一帧
+    let dots = ["O o o", "o O o", "o o O", "o O o"][(millis() / 300 % 4) as usize];
+    let mut line = |t: &str, y: f32, color: u32| {
+        let left = (x + w / 2.0 - g.text_width(t) / 2.0).floor();
+        g.text(cv, t, left, y, color, true);
+    };
+    line(label, y + 2.0 + 2.0, 0xFFFF_FFFF);
+    line(dots, y + 2.0 + 17.0, GRAY);
 }
 
 /// 一行的左边。

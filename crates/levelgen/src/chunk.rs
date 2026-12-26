@@ -165,6 +165,8 @@ pub struct ChunkGenerator {
     pub(crate) climate: Vec<Sampler>,
     surface_level: Sampler,
     final_density: Sampler,
+    /// 密度的上界，比密度便宜得多；噪声设置不是认识的样子时没有。
+    ceiling: Option<Sampler>,
     material: MaterialSystem,
     zoom_seed: i64,
 }
@@ -175,6 +177,7 @@ impl ChunkGenerator {
         let router = &settings.noise_router;
         let climate = router.climate().iter().map(|f| state.sampler(f)).collect();
         let (surface_level, final_density) = (state.sampler(router.chunk_surface_level()), state.sampler(router.final_density()));
+        let ceiling = crate::settings::ceiling(router.final_density()).map(|f| state.sampler(&f));
         let mut known = HashMap::new();
         for (_, key) in biomes.parameters() {
             if !known.contains_key(key) {
@@ -182,7 +185,7 @@ impl ChunkGenerator {
             }
         }
         let material = MaterialSystem::new(&state, &settings, known)?;
-        Ok(Self { settings, state, source: biomes, climate, surface_level, final_density, material, zoom_seed: biome::zoom_seed(seed) })
+        Ok(Self { settings, state, source: biomes, climate, surface_level, final_density, ceiling, material, zoom_seed: biome::zoom_seed(seed) })
     }
 
     pub fn state(&self) -> &RandomState {
@@ -201,6 +204,16 @@ impl ChunkGenerator {
     /// 地形密度，大于 0 的是石头。给 `surface.rs` 用。
     pub(crate) fn sample_density(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) {
         self.final_density.sample_volume(context, output, volume);
+    }
+
+    /// 密度的上界：不大于 0 的地方一定是空的。没有就返回 false，`output` 不动。给 `surface.rs` 用。
+    pub(crate) fn sample_ceiling(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) -> bool {
+        self.ceiling.as_ref().inspect(|c| c.sample_volume(context, output, volume)).is_some()
+    }
+
+    /// 预估的地面高度（没算三维噪声），`volume` 只能有一层。给 `surface.rs` 用。
+    pub(crate) fn sample_surface_level(&self, context: &mut SamplerContext, output: &mut [f32], volume: &DensityVolume) {
+        self.surface_level.sample_volume(context, output, volume);
     }
 
     /// 四周都是 `biome` 的平地上，(x, y, z) 是最高的实心方块时铺什么。`water` = 上面水面的高度（水面方块的 y 加一）。
