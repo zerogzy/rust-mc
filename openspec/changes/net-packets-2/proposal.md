@@ -7,7 +7,7 @@
 ## What Changes
 
 - `crates/protocol/src/game/` 加三个文件：`scoreboard.rs`（记分板、队伍、boss 条、世界边界、路径点、玩家列表的页眉页脚）、`commands.rs`（命令树和补全、难度、规则、刻速、游戏模式、转服、对话框、带身份的聊天）、`recipes.rs`（配方、配方书、进度、统计、重载后的标签）；其余零碎的放 `misc.rs`。
-- 一共 67 种包，名字和字段照 26.3，编码照 `net-packets` 的规矩。
+- 一共 68 种包，名字和字段照 26.3，编码照 `net-packets` 的规矩。
 - `ClientboundLightUpdatePacketData` 的编码给 `light_update` 共用。
 
 不做的见 design.md「Non-Goals」。

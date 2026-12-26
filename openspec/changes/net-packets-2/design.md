@@ -14,13 +14,13 @@
 2. 聊天签名：`chat_ack`、`chat_command_signed`、`chat_session_update`、`delete_chat`。`player_chat` 做，但是不带签名、`salt`、已读列表和过滤掩码。
 3. 游戏测试和调试订阅：`game_test_highlight_pos`、`test_instance_*`、`set_test_block`、`debug/*`、`debug_subscription_request`。`debug_sample` 做（服务器的刻耗时图）。
 4. 引擎没有的东西：村民交易、信标、命令方块、结构方块、拼图方块、划船、收纳袋、书、矿车沿轨道的分步移动、按标签查 NBT、临时方块（`add_transient_block`）。做那个功能时再加包。
-5. `chunk_batch_*`：发多快由传输层的背压管。`bundle`、`start_configuration`、`ping`、`disconnect` 等框架已有。
+5. `chunk_batch_*`：`chunk-wire` 已经做了。`low_disk_space_warning`、`client_tick_end`：没有用处。`bundle`、`start_configuration`、`ping`、`disconnect` 等框架已有。
 
 ## Decisions
 
 ### D1 原版用"方法编号加可空字段"的写成枚举
 
-`boss_event`、`set_objective`、`set_player_team`、`waypoint`、`stop_sound`、`player_look_at`、`seen_advancements` 在原版里是一个编号加几个有时才有的字段。这里写成带数据的枚举，"编号是改名、但没带名字"这种坏状态表示不出来。编号照原版的次序。`set_player_team` 的"新建"和"修改"参数一样，只有新建带成员。
+`boss_event`、`set_objective`、`set_player_team`、`waypoint`、`seen_advancements` 在原版里是一个编号加几个有时才有的字段。这里写成带数据的枚举，"编号是改名、但没带名字"这种坏状态表示不出来。编号照原版的次序。`set_player_team` 的"新建"和"修改"参数一样，只有新建带成员。`stop_sound`、`player_look_at` 的可空字段互不牵连，用 `Option`。
 
 ### D2 不定形的三样
 
@@ -40,7 +40,7 @@
 
 - 实体的外观和属性走 `Entity`，和 `add_entity` 有先后。
 - 改玩家自己的（经验、冷却、镜头、朝向、`move_vehicle` 纠正）走 `PlayerAction`，和 `player_position`、`set_health` 一条。
-- 光照、群系、挖掘裂纹走 `Chunk`。
+- 光照、群系走 `Chunk`。挖掘裂纹走 `World`，和方块改动一条（`chunk-wire` 把方块改动放在 `World`），挖完以后不会又画出裂纹。
 - 命令补全、聊天类走 `Chat`；命令树走 `World`（大，不能挡住聊天）。
 - 转服走 `Control`。
 - 其余走 `World`。
