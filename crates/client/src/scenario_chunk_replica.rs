@@ -40,7 +40,7 @@ impl Solo {
         let threads: Arc<Mutex<Vec<ThreadId>>> = Arc::default();
         let mut st = Streamer::new(Arc::new(varied(threads.clone(), Arc::default())), draw, POOLS.clone());
         st.wired = true;
-        let local = Local::new().unwrap();
+        let local = Local::new(protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME)).unwrap();
         assert!(local.server.players[0].connection.is_memory_connection(), "前提：单人走的是内存连接");
         Self { local, replica: Replica::default(), st, center: (0, 0), drawn: Default::default(), threads }
     }
