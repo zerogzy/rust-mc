@@ -69,7 +69,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("spectate", Gamemasters),
         ("spreadplayers", Gamemasters),
         ("stop", Owners),
-        ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
         ("swing", Gamemasters),
         ("transfer", Admins),
