@@ -1,7 +1,7 @@
 //! 场景测试：开着世界换掉方块外观（openspec 变更 texture-packs-out，specs/resource-packs/spec.md「当场换上」，design.md D3、D4）。
 //!
-//! 换的是全局的外观表，所以单独一个测试程序，只有一个测试。外观不读 jar：在纯色后备上把材质编号整体挪一位，
-//! 编号没跟上的网格一比就露出来。
+//! 单独成一个程序：换的是全局的外观表，换的时候别的网格测试的结果会变。所以这里也只有一个测试。
+//! 外观不读 jar：在纯色后备上把材质编号整体挪一位，编号没跟上的网格一比就露出来。
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
