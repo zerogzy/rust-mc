@@ -592,7 +592,7 @@ impl Mobs {
             if matches!(reg().block(below).name, "grass_block" | "dirt" | "sand" | "gravel" | "coarse_dirt" | "podzol" | "snow_block") {
                 let from = m.pos + DVec3::Y * 0.5;
                 let aim = pos + DVec3::Y * height * 0.6 - from;
-                self.shots.push(super::Shot { pos: from, old: from, vel: (aim + DVec3::Y * flat * 0.15).normalize_or_zero() * 0.9, item: world::DIRT, hatch: None, age: 0 });
+                self.launch(from, (aim + DVec3::Y * flat * 0.15).normalize_or_zero() * 0.9, world::DIRT, None);
                 m.cooldown = 15;
                 self.out.cry(m.pos, "block.gravel.hit", 0.8, 1.0);
             }
