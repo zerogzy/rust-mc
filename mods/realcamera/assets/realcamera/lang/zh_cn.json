@@ -1,0 +1,15 @@
+{
+  "key.category.xtracr_realcamera.general": "Real Camera",
+  "key.xtracr_realcamera.activeConfigIndexNEXT": "切换到下一个配置",
+  "key.xtracr_realcamera.activeConfigIndexPREV": "切换到上一个配置",
+  "key.xtracr_realcamera.activeConfigIndexRESET": "重置配置索引",
+  "key.xtracr_realcamera.adjustBACK": "向后调整",
+  "key.xtracr_realcamera.adjustDOWN": "向下调整",
+  "key.xtracr_realcamera.adjustFRONT": "向前调整",
+  "key.xtracr_realcamera.adjustLEFT": "向左调整",
+  "key.xtracr_realcamera.adjustRIGHT": "向右调整",
+  "key.xtracr_realcamera.adjustUP": "向上调整",
+  "key.xtracr_realcamera.toggleAdjustMode": "切换调整模式",
+  "key.xtracr_realcamera.toggleCameraMode": "切换摄像头模式",
+  "key.xtracr_realcamera.togglePerspective": "开启/关闭"
+}

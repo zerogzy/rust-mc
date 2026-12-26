@@ -1,7 +1,7 @@
 //! 世界选项、游戏规则、限制（openspec 变更 world-options）：照 26.3 `WorldOptionsScreen` 的「常规」一段、`InWorldGameRulesScreen`、
 //! `RestrictionsScreen`。改动先攒在这里，点"应用更改""完成"才以 [`Cmd`] 交给 main。
 //!
-//! 和原版的差别：没有「多人游戏」一段；「昼夜」是本项目自己的设置，放在「常规」下面，照旧马上生效；引擎没有冒险模式和极限模式。
+//! 和原版的差别：没有「多人游戏」一段；引擎没有冒险模式和极限模式。
 
 use super::pages::{B, WHITE};
 use super::*;
@@ -239,13 +239,9 @@ impl Menu {
             wd.active = now.gamemaster;
             wd.tip = (!now.gamemaster).then(|| tr("editGamerule.inGame.disabled.tooltip"));
             b.button(Do::Open(Page::Restrictions), "restrictions_screen.button", cx + 4.0, y, 150.0);
-            y += 20.0 + 24.0;
+            y += 20.0;
         }
-        b.add(Do::None, Kind::Header, "昼夜".into(), cx, y, 0.0, 9.0);
-        y += 13.0;
-        b.opt(Opt::DaySpeed(0), cx - 154.0, y, 150.0);
-        b.opt(Opt::DaySpeed(1), cx + 4.0, y, 150.0);
-        b.end_list(y + 20.0 + 6.0);
+        b.end_list(y + 6.0);
     }
 
     /// 锁难度的弹窗（`PopupScreen`，宽 250）；返回底板的位置。

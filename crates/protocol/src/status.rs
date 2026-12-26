@@ -4,11 +4,14 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use net::Bytes;
+
 use crate::buf::CodecError;
 use crate::codec::byte_buf_codecs::*;
 use crate::codec::{StreamCodec, of};
 use crate::component::Component;
 use crate::connection::{Connection, ConnectionOptions};
+use crate::game::types::bytes;
 use crate::info::{ConnectionProtocol, PacketFlow, Received};
 use crate::packets::Protocols;
 use crate::uuid::GameProfile;
@@ -30,12 +33,17 @@ pub struct PongResponse(pub i64);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusResponse(pub ServerStatus);
 
-/// 照 `ServerStatus`，没有图标。
+/// 图标最多多少字节。
+pub const MAX_FAVICON: usize = 1 << 20;
+
+/// 照 `ServerStatus`。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerStatus {
     pub description: Component,
     pub players: Option<StatusPlayers>,
     pub version: StatusVersion,
+    /// 服务器的图标，PNG。
+    pub favicon: Option<Bytes>,
     pub enforces_secure_chat: bool,
 }
 
@@ -78,6 +86,7 @@ pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
             optional(players()).encode(o, &s.players)?;
             o.write_utf(&s.version.name)?;
             o.write_var_int(s.version.protocol);
+            optional(bytes(MAX_FAVICON)).encode(o, &s.favicon)?;
             o.write_bool(s.enforces_secure_chat);
             Ok::<_, CodecError>(())
         },
@@ -86,6 +95,7 @@ pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
                 description: COMPONENT.decode(i)?,
                 players: optional(players()).decode(i)?,
                 version: StatusVersion { name: i.read_utf()?, protocol: i.read_var_int()? },
+                favicon: optional(bytes(MAX_FAVICON)).decode(i)?,
                 enforces_secure_chat: i.read_bool()?,
             }))
         },

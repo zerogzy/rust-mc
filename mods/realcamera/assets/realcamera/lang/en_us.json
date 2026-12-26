@@ -1,0 +1,15 @@
+{
+  "key.category.xtracr_realcamera.general": "Real Camera",
+  "key.xtracr_realcamera.activeConfigIndexNEXT": "Switch to next configuration",
+  "key.xtracr_realcamera.activeConfigIndexPREV": "Switch to previous configuration",
+  "key.xtracr_realcamera.activeConfigIndexRESET": "Reset configuration index",
+  "key.xtracr_realcamera.adjustBACK": "Adjust BACK",
+  "key.xtracr_realcamera.adjustDOWN": "Adjust DOWN",
+  "key.xtracr_realcamera.adjustFRONT": "Adjust FRONT",
+  "key.xtracr_realcamera.adjustLEFT": "Adjust LEFT",
+  "key.xtracr_realcamera.adjustRIGHT": "Adjust RIGHT",
+  "key.xtracr_realcamera.adjustUP": "Adjust UP",
+  "key.xtracr_realcamera.toggleAdjustMode": "Toggle Adjust Mode",
+  "key.xtracr_realcamera.toggleCameraMode": "Toggle Camera Mode",
+  "key.xtracr_realcamera.togglePerspective": "Enable/Disable"
+}

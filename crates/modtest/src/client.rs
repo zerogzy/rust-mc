@@ -20,6 +20,9 @@ pub enum DrawKind {
     Text,
     /// `fill`：色块。`x`、`y` 是 (x0, y0)，`w`、`h` 是 x1 − x0、y1 − y0。
     Fill,
+    /// `item`、`item_tooltip`：`name` 是物品名。
+    Item,
+    Tooltip,
     /// [`draw_hud`] 轮到原版层时记的标记，`name` 是层的 id（`minecraft:player_health`、`minecraft:food_level`）。
     Vanilla,
 }
@@ -105,8 +108,20 @@ impl GuiGraphics for Recorded {
     fn text_width(&mut self, s: &str) -> i32 {
         6 * s.chars().count() as i32
     }
+    fn item(&mut self, stack: &Stack, x: i32, y: i32) {
+        self.push(DrawKind::Item, stack.name(), x, y, 0.0, 0.0, 16, 16, 0, 0, u32::MAX, false);
+    }
+    fn item_tooltip(&mut self, stack: &Stack, x: i32, y: i32) {
+        self.push(DrawKind::Tooltip, stack.name(), x, y, 0.0, 0.0, 0, 0, 0, 0, u32::MAX, false);
+    }
+    /// 一行一条，`name` 是字。
+    fn tooltip(&mut self, lines: &[(String, u32)], x: i32, y: i32) {
+        for (s, c) in lines {
+            self.push(DrawKind::Tooltip, s, x, y, 0.0, 0.0, 0, 0, 0, 0, *c, false);
+        }
+    }
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
-        self.push(DrawKind::Fill, "", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
+        self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
     }
 }
 
@@ -290,20 +305,22 @@ mod world_tests {
 /// 照客户端的规矩画一帧 HUD 的层（design.md D4）：左右高度从 39 开始，按顺序表走；
 /// 轮到原版层时记一个 [`DrawKind::Vanilla`] 标记（玩家不会受伤时不记），血条之后左边加 (行数 − 1) × 行高 + 10、饥饿条之后右边加 10
 /// （行数、行高照原版 `Gui.extractPlayerHealth`）；轮到模组层时把 `rec.layer` 设成它的 id 再调它。
+/// 走的是完整的顺序表（用 `add_gui_layer` 插的层也在里面）；原版层只记 [`ClientContent::layers`] 里有的那些。
 pub fn draw_hud(content: &ClientContent, player: &dyn LocalPlayer, rec: &mut Recorded, partial_tick: f32, gui_ticks: u32) {
     let mut ctx = LayerCtx { partial_tick, gui_ticks, player, left_height: 39, right_height: 39 };
-    for l in content.layers() {
-        rec.layer = Some(l.id.clone());
-        match &l.layer {
+    let marked = |id: &str| content.layers().iter().any(|l| l.id == id);
+    for (id, layer) in content.full_layers() {
+        rec.layer = Some(id.to_owned());
+        match layer {
             Some(f) => f(rec, &mut ctx),
-            None if !player.can_hurt() => {}
+            None if !player.can_hurt() || !marked(id) => {}
             None => {
-                rec.push(DrawKind::Vanilla, &l.id, 0, 0, 0.0, 0.0, 0, 0, 0, 0, 0, false);
-                if l.id == modapi::client::PLAYER_HEALTH {
+                rec.push(DrawKind::Vanilla, id, 0, 0, 0.0, 0.0, 0, 0, 0, 0, 0, false);
+                if id == modapi::client::PLAYER_HEALTH {
                     let rows = ((player.max_health() + player.absorption().ceil()) / 2.0 / 10.0).ceil() as i32;
                     let row = (10 - (rows - 2)).max(3);
                     ctx.left_height += (rows - 1) * row + 10;
-                } else if l.id == modapi::client::FOOD_LEVEL {
+                } else if id == modapi::client::FOOD_LEVEL {
                     ctx.right_height += 10;
                 }
             }

@@ -7,4 +7,5 @@ edition.workspace = true
 sim = { path = "../sim" }
 world.workspace = true
 glam.workspace = true
+jobs.workspace = true
 serde_json.workspace = true

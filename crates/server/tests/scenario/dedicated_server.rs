@@ -1138,6 +1138,97 @@ fn status_can_be_turned_off() {
     let _alice = admitted(&mut server, Line::Quic, "Alice");
 }
 
+/// 一张真的 PNG：8 位灰度，不压缩。照 PNG 规范手写，免得为它引入依赖。
+fn png(width: u32, height: u32) -> Vec<u8> {
+    fn chunk(out: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {
+        out.extend((data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend(name);
+        out.extend(data);
+        let crc = out[start..].iter().fold(!0u32, |crc, b| {
+            (0..8).fold(crc ^ *b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 })
+        });
+        out.extend((!crc).to_be_bytes());
+    }
+    // 每行前面一个字节是过滤方式，0 是不过滤
+    let row: Vec<u8> = std::iter::once(0).chain((0..width).map(|x| x as u8)).collect();
+    let raw = row.repeat(height as usize);
+    let len = u16::try_from(raw.len()).expect("只写一个不压缩的块，放不下");
+    let mut zlib: Vec<u8> = vec![0x78, 0x01, 1];
+    zlib.extend(len.to_le_bytes());
+    zlib.extend((!len).to_le_bytes());
+    zlib.extend(&raw);
+    let (a, b) = raw.iter().fold((1u32, 0u32), |(a, b), v| {
+        let a = (a + *v as u32) % 65521;
+        (a, (a + b) % 65521)
+    });
+    zlib.extend((b << 16 | a).to_be_bytes());
+
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header: Vec<u8> = Vec::new();
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([8, 0, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &zlib);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+/// 日志里说到图标的警告。
+fn icon_warnings(server: &mut DedicatedServer) -> Vec<String> {
+    let log = server.log_lines();
+    log.into_iter().filter(|l| l.contains("WARN") && l.contains("server-icon.png")).collect()
+}
+
+/// 能力 dedicated-server / 需求「状态」 / 场景「服务器图标」
+#[test]
+fn status_carries_the_server_icon() {
+    let dir = TempDir::with("");
+    let icon = png(64, 64);
+    std::fs::write(dir.path("server-icon.png"), &icon).unwrap();
+    let mut server = dir.start();
+    assert_eq!(icon_warnings(&mut server), Vec::<String>::new());
+    for line in LINES {
+        let (status, _) = query(&mut server, line, &mut []).unwrap_or_else(|e| panic!("{line:?}：{e}"));
+        assert!(status.favicon.is_some_and(|f| f[..] == icon[..]), "{line:?}：图标要和文件一样");
+    }
+}
+
+/// 能力 dedicated-server / 需求「状态」 / 场景「没有图标」
+#[test]
+fn no_icon_is_not_a_problem() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    assert_eq!(icon_warnings(&mut server), Vec::<String>::new());
+    let (status, _) = query(&mut server, Line::Quic, &mut []).unwrap();
+    assert_eq!(status.favicon, None);
+}
+
+/// 能力 dedicated-server / 需求「状态」 / 场景「图标不能用」
+#[test]
+fn unusable_icon_is_left_out_with_a_warning() {
+    let good = png(64, 64);
+    let cases = [
+        ("不是 PNG", b"GIF89a, long enough to hold a whole PNG header".to_vec()),
+        ("空的", Vec::new()),
+        ("截断在宽高中间", good[..20].to_vec()),
+        ("太小", png(32, 32)),
+        ("太大", png(128, 128)),
+        ("宽不对", png(65, 64)),
+        ("高不对", png(64, 63)),
+    ];
+    for (what, bytes) in cases {
+        let dir = TempDir::with("");
+        std::fs::write(dir.path("server-icon.png"), bytes).unwrap();
+        let mut server = dir.start();
+        let warnings = icon_warnings(&mut server);
+        assert_eq!(warnings.len(), 1, "{what}：日志里要有一行警告：{warnings:?}");
+        let (status, _) = query(&mut server, Line::Quic, &mut []).unwrap_or_else(|e| panic!("{what}：{e}"));
+        assert_eq!(status.favicon, None, "{what}");
+    }
+}
+
 // ---------------------------------------------------------------- 控制台和关闭
 
 /// 控制台的输入：收到什么读到什么，发送的一端丢掉了就是输入关了。

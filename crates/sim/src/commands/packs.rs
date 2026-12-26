@@ -149,7 +149,7 @@ impl Packs {
         let mut out = Vec::new();
         for id in &self.config.enabled {
             if id == MOD_DATA {
-                out.extend(modjar::get().jars.iter().map(|j| j.path.clone()));
+                out.extend(modjar::get().jars.iter().filter_map(|j| j.path.clone()));
             }
             out.extend(self.available.get(id).cloned().flatten());
         }

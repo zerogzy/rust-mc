@@ -501,10 +501,13 @@ pub struct Level {
     pub(crate) mb_cmp: Map<IVec3, Vec<u8>>,
     pub frames: Vec<crate::things::Frame>,
     pub stands: Vec<crate::things::Stand>,
+    /// 正在倒的树，由登记了 [`crate::hooks::TreeRules`] 的模组加、推进。
     pub timber: Vec<crate::timber::Timber>,
-    pub(crate) next_timber: u32,
-    /// 刚断掉的枝干。
-    pub(crate) cut: Vec<IVec3>,
+    pub next_timber: u32,
+    /// 刚断掉的枝干；没有模组管树时不记。
+    pub cut: Vec<IVec3>,
+    /// 树苗长成的树从哪读（打开世界时换成有 jar 的；不存档）。
+    pub plants: std::sync::Arc<world::vanilla::Plants>,
     /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
     pub(crate) loot_wanted: Vec<IVec3>,
     pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
@@ -665,6 +668,7 @@ impl Level {
             timber: Vec::new(),
             next_timber: 0,
             cut: Vec::new(),
+            plants: Default::default(),
             loot_wanted: Vec::new(),
             loot_spill: Vec::new(),
             notes: Default::default(),
@@ -945,7 +949,12 @@ impl Level {
         e.tick_rockets();
         e.tick_thrown();
         e.tick_things();
-        e.tick_timber();
+        if !e.lv.timber.is_empty() {
+            let hooks = e.lv.hooks.clone();
+            if let Some(t) = hooks.tree_rules() {
+                t.tick(&mut e);
+            }
+        }
         e.flush();
         e.finish()
     }
@@ -968,7 +977,7 @@ impl Edits<'_> {
         self.lv.int(n)
     }
 
-    pub(crate) fn float(&mut self) -> f32 {
+    pub fn float(&mut self) -> f32 {
         self.lv.float()
     }
 
@@ -1106,8 +1115,8 @@ impl Edits<'_> {
                 Kind::LaidEgg => self.lv.schedule(p, 24000, 0, false),
                 _ => {}
             }
-            // 枝干断了，或者树根底下的地没了
-            if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) {
+            // 枝干断了，或者树根底下的地没了：交给管树的模组
+            if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) && self.lv.hooks.tree_rules().is_some() {
                 self.lv.cut.push(p);
             }
             if matches!(k, Kind::Sculk | Kind::Calibrated) {
@@ -1191,7 +1200,10 @@ impl Edits<'_> {
             if self.lv.cut.is_empty() {
                 return;
             }
-            self.fell();
+            let (cuts, hooks) = (std::mem::take(&mut self.lv.cut), self.lv.hooks.clone());
+            if let Some(t) = hooks.tree_rules() {
+                t.cut(self, cuts);
+            }
         }
     }
 

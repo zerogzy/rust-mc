@@ -16,6 +16,19 @@ use crate::{Hooks, Identifier, Registrar};
 use sim::mob::Mob;
 use sim::mob::types::EntityKey;
 
+/// 0xRRGGBB → 0..1。
+pub fn rgb(c: u32) -> [f32; 3] {
+    [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0)
+}
+
+/// `DyeColor.getTextureDiffuseColor`：按染料编号（白 0 … 黑 15，多出来的高位不看）。
+pub fn dye_color(c: u8) -> [f32; 3] {
+    const DYE: [u32; 16] = [
+        0xF9FFFE, 0xF9801D, 0xC74EBD, 0x3AB3DA, 0xFED83D, 0x80C71F, 0xF38BAA, 0x474F52, 0x9D9D97, 0x169C9C, 0x8932B8, 0x3C44AA, 0x835432, 0x5E7C16, 0xB02E26, 0x1D1D21,
+    ];
+    rgb(DYE[c as usize & 15])
+}
+
 /// 每帧填给模型和渲染器的状态（照 `LivingEntityRenderState`）。角度是度，和原版一样。
 #[derive(Clone, Debug, PartialEq)]
 pub struct LivingEntityRenderState {
@@ -105,7 +118,17 @@ pub trait EntityRenderer: Send + 'static {
     fn model(&mut self, state: &LivingEntityRenderState) -> &mut dyn EntityModel;
     /// `shadowRadius`（登记了不用，引擎用阴影贴图）。
     fn shadow_radius(&self) -> f32;
+    /// 外加的层（`addLayer(new RenderLayer(…))`）：身体画完以后按先后各交一次。用到的贴图也要写进 [`Self::textures`]。
+    fn submit_layers(&mut self, _state: &LivingEntityRenderState, _submit: &mut LayerSubmit) {}
+    /// 子类重写的 `setupRotations` 在 `super` 之后加的那一段（长度是格，还没有上下镜像）。
+    fn setup_rotations(&self, _state: &LivingEntityRenderState) -> glam::Mat4 {
+        glam::Mat4::IDENTITY
+    }
 }
+
+/// `RenderLayer.coloredCutoutModelCopyLayerRender(model, texture, …, color)`：用这个模型、这张贴图、乘上这个颜色再画一遍。
+/// 模型的零件树要是登记过的层。
+pub type LayerSubmit<'a> = dyn FnMut(&mut dyn EntityModel, Identifier, [f32; 3]) + 'a;
 
 /// 选贴图的函数。
 pub type TextureFn = Box<dyn Fn(&LivingEntityRenderState) -> Identifier + Send>;

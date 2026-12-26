@@ -391,6 +391,19 @@ impl<W: EditWorld> Ctx<'_, W> {
             let at = p.as_dvec3() + self.rnd().with_y(-0.05);
             self.out.spark(Kind::Hang(false), at, DVec3::ZERO, WATER);
         }
+        if !self.out.litter {
+            // FallingParticlesLeavesBlock.makeFallingLeavesParticles
+            let chance = match n {
+                "cherry_leaves" => 0.1,
+                "pale_oak_leaves" => 0.02,
+                _ => 0.01,
+            };
+            if self.r.f() < chance && !r.state(self.get(p - IVec3::Y)).sturdy(2, Support::Full) {
+                let at = p.as_dvec3() + self.rnd().with_y(-0.05);
+                self.out.shed(at, id);
+            }
+            return;
+        }
         let chance = match n {
             "cherry_leaves" => 0.06,
             "pale_oak_leaves" => 0.02,

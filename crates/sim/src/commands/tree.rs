@@ -290,7 +290,7 @@ impl Tree {
                     }
                     Some(ty) => {
                         out.extend(ty.examples().iter().map(|s| s.to_string()));
-                        if matches!(ty, Ty::Target { .. } | Ty::Holder { .. }) {
+                        if matches!(ty, Ty::Target { .. } | Ty::Holder { .. } | Ty::Profiles) {
                             out.push(me.to_string());
                         }
                     }

@@ -28,7 +28,7 @@ const FRAME: f64 = 1.0 / 60.0;
 /// 冲刺结束时聊天栏里的那句（测试里没有语言文件，显示的就是语言键）。
 const REPORT: &str = "commands.tick.sprint.report";
 
-/// 一局游戏：生存玩家站在平地上，世界时间 1000，倍速 1，昼夜速度都是 100%。
+/// 一局游戏：生存玩家站在平地上，世界时间 1000，倍速 1。
 struct Play {
     c: Controller,
     w: Flat,
@@ -69,7 +69,6 @@ impl Play {
         c.game.time.set(1000.0);
         c.game.time.speed = 1.0;
         c.game.time.paused = false;
-        c.game.day_speed = [100, 100];
         if let Some(e) = engine {
             c.game.cmd.engine = e;
         }

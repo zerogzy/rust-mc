@@ -4,4 +4,5 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod bundled_resources;
 mod mod_resources;

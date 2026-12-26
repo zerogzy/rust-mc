@@ -59,7 +59,7 @@ impl Ui {
     /// 标题界面，装了 `real_earth`。
     fn title() -> Self {
         testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
-        let mods = modlist::selected(Some(&["real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
+        let mods = modlist::selected(Some(&["trees", "real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
         let hooks = build(&mods, &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
         let mut g = Gui::new(None, None, "zh_cn");
         g.resize(1280, 720);
@@ -270,7 +270,7 @@ struct World<'a> {
 
 impl<'a> World<'a> {
     fn open(root: &'a Path) -> Self {
-        let mods = modlist::selected(Some(&["real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
+        let mods = modlist::selected(Some(&["trees", "real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
         let hooks = build(&mods, &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         let options = Options::default();

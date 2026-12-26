@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use super::Gui;
 use super::canvas::Canvas;
-use super::jei::{self, Jei};
 use super::menu::edit::Edit;
 use super::recipe_book::{Book, Ghost, Reply};
 use crate::home::{Do, panel::Panel};
@@ -21,6 +20,7 @@ use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
 use crate::curio;
+use modapi::client::overlay::Station;
 use world::blocks::reg;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,8 +33,9 @@ pub enum Tab {
 
 /// 物品页的先后（reg().tabs 的下标）。照 NeoForge 的 CreativeTabsScreenPage 分页：每页 10 个，前 5 个在上排；
 /// 搜索、物品栏每页都有（第 7 列）。第 1 页是原版的 10 页，模组的从第 2 页起（枪械、家具、食物模组）。
+/// 老模组没装时它的页是空的，不画。
 fn order() -> &'static [usize] {
-    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).collect());
+    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).filter(|&i| i < PER_PAGE || !reg().tabs[i].is_empty()).collect());
     &O
 }
 const PER_PAGE: usize = 10;
@@ -136,16 +137,6 @@ pub enum Action {
     Say(&'static str),
 }
 
-/// 这个界面能摆哪种配方（JEI 的 “+”）。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Station {
-    None,
-    /// 几格宽的合成格。
-    Craft(usize),
-    /// 炉子：smelting / blasting / smoking。
-    Furnace(&'static str),
-}
-
 struct Quick {
     button: u8,
     kind: u8,
@@ -196,8 +187,6 @@ pub struct Screen {
     /// 从创造物品栏翻过来的：留着配方书，翻回去时换回来。
     spare: Option<Option<Book>>,
     books: [bool; 2],
-    /// 一种摆法合得出好几样时，正开着那排可选的结果（Polymorph）。
-    choosing: bool,
     /// 开着的是模组的菜单（`Menu::Mod`）：格子和界面（mod-menus design.md D3）。
     mod_menu: Option<Box<modmenu::ModMenu>>,
 }
@@ -239,7 +228,6 @@ impl Screen {
             worn: false,
             spare: None,
             books: books[0],
-            choosing: false,
             mod_menu: None,
         };
         s.layout(gui_size);
@@ -302,7 +290,6 @@ impl Screen {
         if self.cut_for != self.c.pick_for {
             (self.cut_for, self.scroll) = (self.c.pick_for, 0.0);
         }
-        self.choosing &= self.c.outs.len() > 1;
         if matches!(self.menu, Some(Menu::Anvil(_))) {
             let s = p.inv().craft[0];
             if self.name_for != s {
@@ -467,7 +454,7 @@ impl Screen {
         }
     }
 
-    /// 进度箭头在哪、点了看哪几类配方（JEI 的 addRecipeClickArea）。
+    /// 进度箭头在哪、点了看哪几类配方（照 JEI 的 `addRecipeClickArea`）。
     pub fn arrow(&self) -> Option<([f32; 4], Vec<&'static str>)> {
         if self.hidden() {
             return None;
@@ -483,7 +470,7 @@ impl Screen {
         Some(([self.left + x, self.top + y, w, h], l))
     }
 
-    /// 界面左右边到哪（连同配方书）：两边空出来的地方给 JEI。
+    /// 界面左右边到哪（连同配方书）：两边空出来的地方给盖在上面的那几层。
     pub fn bounds(&self) -> (f32, f32) {
         let (l, r) = (self.left, self.left + self.w + if self.panel.is_some() { 25.0 } else { 0.0 });
         match &self.book {
@@ -511,19 +498,22 @@ impl Screen {
         inv.items.iter().chain(own).copied().collect()
     }
 
-    /// JEI 的 “+”：摆配方，或者往炉子里添燃料。
-    pub fn jei_place(&mut self, p: &mut Port, what: jei::recipes::Place, max: bool) {
+    /// 配方查看的 “+”：把配方的料摆好。
+    pub fn place_recipe(&mut self, p: &mut Port, r: &'static sim::rules::Recipe, max: bool) {
         if let Some(b) = &mut self.book {
             b.forget();
         }
-        match what {
-            jei::recipes::Place::Recipe(r) => {
-                if let Some(id) = recipe::id_of(r) {
-                    self.place(p, id, max);
-                }
-            }
-            jei::recipes::Place::Fuel(item) => self.ui(p, UiAct::Fuel { item, max }),
+        if let Some(id) = recipe::id_of(r) {
+            self.place(p, id, max);
         }
+    }
+
+    /// 配方查看的 “+”：往炉子里添燃料。
+    pub fn add_fuel(&mut self, p: &mut Port, item: BlockId, max: bool) {
+        if let Some(b) = &mut self.book {
+            b.forget();
+        }
+        self.ui(p, UiAct::Fuel { item, max });
     }
 
     /// 鸡笼里有鸡：画在哪。
@@ -565,7 +555,7 @@ impl Screen {
 
     /// 打开 / 关上饰品栏。创造模式的物品栏翻到生存那一面，关上再翻回来。
     pub fn wear(&mut self, on: bool) {
-        if on == self.worn || self.menu.is_some() {
+        if on == self.worn || self.menu.is_some() || !world::old::on("curios") {
             return;
         }
         self.worn = on;
@@ -596,7 +586,7 @@ impl Screen {
             None if self.tab == Tab::Inventory => [75.0, 8.0],
             _ => return None,
         };
-        (!self.hidden()).then_some([self.left + x, self.top + y, 10.0, 10.0])
+        (!self.hidden() && world::old::on("curios")).then_some([self.left + x, self.top + y, 10.0, 10.0])
     }
 
     /// 配方书按钮的位置。
@@ -782,23 +772,29 @@ impl Screen {
         })
     }
 
-    // ---------------- 一种摆法能合出好几样时挑一样（Polymorph 的 AbstractRecipesWidget） ----------------
-
-    /// 结果格上面的小按钮。
-    fn choose_button(&self) -> Option<[f32; 4]> {
-        if self.c.outs.len() < 2 || self.creative || self.hidden() || !matches!(self.menu, None | Some(Menu::Craft(_))) {
+    /// 合成格能合出的几样，给模组用（`ContainerScreen::crafting_results`）。
+    pub(crate) fn crafting_results(&self) -> Option<modapi::client::CraftingResults> {
+        if self.creative || self.hidden() || !matches!(self.menu, None | Some(Menu::Craft(_))) {
             return None;
         }
         let &(_, x, y) = self.slots.iter().find(|s| s.0 == SlotRef::Result)?;
-        Some([self.left + x, self.top + y - 22.0, 16.0, 16.0])
+        let now = self.c.result.map(|r| r.id);
+        Some(modapi::client::CraftingResults {
+            x: (self.left + x) as i32,
+            y: (self.top + y) as i32,
+            selected: self.c.outs.iter().position(|o| Some(o.id) == now),
+            list: self.c.outs.clone(),
+        })
     }
 
-    /// 展开后的第 k 个。
-    fn choice(&self, k: usize) -> [f32; 4] {
-        let [x, y, ..] = self.choose_button().unwrap_or_default();
-        let n = self.c.outs.len();
-        let off = -25.0 * (n / 2) as f32 + if n % 2 == 0 { 13.0 } else { 0.0 };
-        [x - 4.0 + off + 25.0 * k as f32, y - 26.0, 25.0, 25.0]
+    pub(super) fn select_crafting_result(&mut self, p: &mut Port, i: usize) {
+        if let Some(o) = self.crafting_results().and_then(|r| r.list.get(i).copied()) {
+            self.ui(p, UiAct::Choose(o.id));
+        }
+    }
+
+    pub(super) fn play_down_sound(&mut self) {
+        self.actions.push(Action::Click);
     }
 
     // ---------------- 点击逻辑（AbstractContainerMenu.doClick） ----------------
@@ -939,18 +935,6 @@ impl Screen {
             }
         }
         let on = |[x, y, w, h]: [f32; 4]| mx >= x && my >= y && mx < x + w && my < y + h;
-        if self.choosing || button == 0 && self.choose_button().is_some_and(on) {
-            // 点了哪个就换成哪个，点别处收起来
-            if self.choosing
-                && let Some(k) = (0..self.c.outs.len()).find(|&k| on(self.choice(k)))
-            {
-                self.ui(p, UiAct::Choose(self.c.outs[k].id));
-            }
-            self.choosing ^= true;
-            self.actions.push(Action::Click);
-            (self.skip_release, self.double, self.last_click) = (true, false, None);
-            return;
-        }
         if button == 0 && self.curio_button().is_some_and(on) {
             self.wear(!self.worn);
             self.actions.push(Action::Click);
@@ -1295,18 +1279,25 @@ impl Screen {
 
     // ---------------- 画 ----------------
 
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, jei: &mut Jei, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
         let inv = &game.inv;
         let (gw, gh) = gui.size;
         let (mx, my) = gui.mouse;
         self.layout((gw, gh));
         self.refresh_grid(gui);
         cv.gradient(0.0, 0.0, gw, gh, 0xC010_1010, 0xD010_1010);
-        jei.layout(gui, self, inv);
-        jei.draw(gui, cv);
-        if jei.open() {
-            jei.tooltip(gui, cv, inv);
-            return;
+        // 盖在上面的几层（jei-mod D1）：先画，鼠标的说明最后画；整个盖住时容器界面不用画
+        let overlays = modapi::client::ClientContent::of(&game.lv.hooks).overlays();
+        let at = super::overlay::Pointer { mouse: (mx, my), shift: gui.shift, ctrl: gui.ctrl };
+        let view = super::overlay::view(self, inv, game.player.mode == sim::player::GameMode::Creative, at);
+        for mut o in overlays.iter() {
+            let g = &mut super::modgfx::ModGfx::new(gui, cv);
+            o.layout(g, &view, &super::overlay::Source);
+            o.render(g, &view);
+            if o.covers_screen() {
+                o.render_tooltip(g, &view);
+                return;
+            }
         }
         let (l, t) = (self.left, self.top);
         if self.creative {
@@ -1405,14 +1396,8 @@ impl Screen {
         if let Some(b) = &mut self.book {
             b.draw(gui, cv);
         }
-        if let Some([x, y, w, h]) = self.choose_button() {
-            let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            if let Some(r) = gui.tex(if on { "polymorph/selector_button_highlighted" } else { "polymorph/selector_button" }) {
-                cv.blit(r, x, y, w, h);
-            }
-        }
 
-        let hovered = if self.choosing { None } else { self.hovered(mx, my) };
+        let hovered = self.hovered(mx, my);
         if let Some(i) = hovered
             && let Some(r) = gui.sprite("container/slot_highlight_back")
         {
@@ -1520,26 +1505,8 @@ impl Screen {
                 }
             }
         }
-        let mut choice = None;
-        for k in 0..if self.choosing { self.c.outs.len() } else { 0 } {
-            let [x, y, w, h] = self.choice(k);
-            let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            let o = self.c.outs[k];
-            let now = self.c.result.is_some_and(|r| r.id == o.id);
-            let name = ["output_button", "output_button_highlighted", "current_output", "current_output_highlighted"][now as usize * 2 + on as usize];
-            if let Some(r) = gui.tex(&format!("polymorph/{name}")) {
-                cv.blit(r, x, y, w, h);
-            }
-            gui.item(cv, o, x + 4.0, y + 4.0, 0.0);
-            if on {
-                choice = Some(o);
-            }
-        }
         // 手上拿的
-        if let Some(o) = choice {
-            let lines = stack_lines(gui, &o);
-            tooltip(gui, cv, &lines, mx, my, true);
-        } else if let Some(c) = inv.carried {
+        if let Some(c) = inv.carried {
             if quick_set.len() > 1 {
                 let n = remainder.max(0) as u8;
                 let r = gui.icons.item(c.id, gui.scale, &mut gui.atlas);
@@ -1603,7 +1570,9 @@ impl Screen {
             let s = gui.tr(tab.key());
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, false);
         }
-        jei.tooltip(gui, cv, inv);
+        for mut o in overlays.iter() {
+            o.render_tooltip(&mut super::modgfx::ModGfx::new(gui, cv), &view);
+        }
     }
 
     /// 方块界面的底图、标题、进度。
@@ -1766,15 +1735,6 @@ impl Screen {
 }
 
 /// 能放东西的家具：界面标题的键。
-/// Polymorph 的几张小图（client/data/polymorph）。
-pub fn choice_png(name: &str) -> Option<assets::Rgba> {
-    macro_rules! pics {
-        ($($n:literal),*) => { match name { $($n => Some(&include_bytes!(concat!("../../data/polymorph/", $n, ".png"))[..]),)* _ => None } };
-    }
-    let b = pics!("selector_button", "selector_button_highlighted", "output_button", "output_button_highlighted", "current_output", "current_output_highlighted")?;
-    assets::decode_png(b).ok()
-}
-
 fn cabinet(block: &str) -> Option<&'static str> {
     const ALL: [(&str, &str); 7] = [
         ("kitchen_drawer", "furniture.container.kitchen_drawer"),
@@ -1972,6 +1932,9 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
 
 /// 农夫琐事2 的说明（FarmItemTooltips、各个物品的 appendHoverText）。
 fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
+    if !sim::farm::installed() {
+        return;
+    }
     let n = s.name();
     let mut range = String::new();
     let bucket = sim::farm::bucket_of(n);
@@ -2215,35 +2178,6 @@ mod tests {
 
     fn own() -> (Screen, Inventory) {
         (Screen::open(false, Tab::Inventory, (640.0, 360.0), &[[false; 2]; 4]), Inventory::default())
-    }
-
-    /// 一种摆法合出好几样的有哪些；挑了哪个就出哪个。
-    #[test]
-    fn polymorph() {
-        let (mut s, mut inv) = own();
-        let mut seen = std::collections::BTreeSet::new();
-        for r in rules().book.iter().filter(|r| r.cook == 0 && !r.key.is_empty()) {
-            let w = r.w.max(if r.w == 0 { 3 } else { 1 });
-            let grid: Vec<Slot> = r.key.iter().map(|k| k.first().map(|&id| Stack::new(id, 1))).collect();
-            let all = rules().craft_all(&grid, w);
-            if all.len() > 1 {
-                seen.insert(all.iter().map(|o| o.name()).collect::<Vec<_>>());
-            }
-        }
-        println!("{} 组：{seen:?}", seen.len());
-        s.c.outs = vec![Stack::named("stone", 1).unwrap(), Stack::named("dirt", 1).unwrap()];
-        s.c.grid_was = Some(inv.craft[..4].to_vec());
-        s.c.calc(&inv);
-        assert_eq!(s.c.result.unwrap().name(), "stone");
-        s.c.chosen = s.c.outs.get(1).map(|o| o.id);
-        s.c.calc(&inv);
-        assert_eq!(s.c.result.unwrap().name(), "dirt");
-        let [x, y, ..] = s.choose_button().unwrap();
-        let [a, b, ..] = s.choice(0);
-        assert_eq!((a - x, b - y), (-4.0 - 25.0 + 13.0, -26.0));
-        inv.craft[0] = Stack::named("oak_log", 1);
-        s.c.calc(&inv);
-        assert!(s.c.outs.len() == 1 && s.choose_button().is_none());
     }
 
     #[test]

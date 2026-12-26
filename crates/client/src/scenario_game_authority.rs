@@ -51,7 +51,7 @@ fn stack(name: &str, count: u8) -> Stack {
     Stack::named(name, count).unwrap_or_else(|| panic!("应有物品 {name}"))
 }
 
-/// 一局游戏：生存玩家，倍速 1，昼夜速度都是 100%。
+/// 一局游戏：生存玩家，倍速 1。
 struct Play<W> {
     c: Controller,
     w: W,
@@ -65,7 +65,6 @@ impl<W: EditWorld> Play<W> {
         c.game.time.set(time);
         c.game.time.speed = 1.0;
         c.game.time.paused = false;
-        c.game.day_speed = [100, 100];
         Self { c, w, fx: fx() }
     }
 
@@ -413,10 +412,17 @@ fn 画面用的时刻每帧都前进() {
 // 从正午到午夜每刻都走要几千刻，这里走三段：正午、天黑前后、午夜前后。
 #[test]
 fn 昼夜速度和倍速都算上() {
+    /// 12500 以后慢一半。
+    struct SlowNight;
+    impl sim::hooks::TimeService for SlowNight {
+        fn rate(&self, cx: &sim::hooks::TimeCtx) -> f64 {
+            if cx.now >= 12500.0 { 0.5 } else { 1.0 }
+        }
+    }
+    static SLOW: sim::hooks::ModDef = sim::hooks::ModDef { id: "slow_night", deps: &[], init: |r| r.time_service(SlowNight) };
     let mut p = Play::new(Flat::default(), FEET, 6000.0);
-    p.c.game.day_speed = [100, 50];
+    p.c.game.lv.hooks = std::sync::Arc::new(sim::hooks::build(&[&SLOW], &sim::hooks::Env::default()).expect("应能装上"));
     p.c.game.time.speed = 2.0;
-    // 天黑是 12500（原来的 `time_rate` 分白天黑夜的地方）
     let night = |t: f64| t >= 12500.0;
     let mut count = [0, 0];
     for (from, ticks) in [(6000.0, 20), (12480.0, 40), (17990.0, 40)] {
@@ -475,7 +481,9 @@ fn 睡到早上() {
             list.push(p.now());
             n += 1;
         }
-        assert!(list.contains(&DAWN), "停着 = {paused}：时间应停在 {DAWN}：{list:?}");
+        assert!((100..=102).contains(&n), "停着 = {paused}：应睡够 100 刻，实际 {n}");
+        assert!(list[..98].iter().all(|&t| t < NIGHT + 101.0), "停着 = {paused}：睡够之前时间应照常走：{list:?}");
+        assert!(list.contains(&DAWN), "停着 = {paused}：时间应到 {DAWN}：{list:?}");
         // 醒来的那一刻可能已经接着走了 1
         let most = if paused { DAWN } else { DAWN + 1.0 };
         assert!(list.iter().all(|&t| t <= most), "停着 = {paused}：时间不应冲过第二天开头：{list:?}");
@@ -580,7 +588,6 @@ fn 等地形时时间照走() {
             if !placed {
                 p.c = Controller::new(at, GameMode::Survival);
                 p.c.game.time.set(1000.0);
-                p.c.game.day_speed = [100, 100];
             }
             p.run(2.0, dt, |_| {});
             assert!((p.now() - 1040.0).abs() < 1e-6, "每帧 {dt} 秒、放好了 = {placed}：时间应前进 40 刻，实际到了 {}", p.now());

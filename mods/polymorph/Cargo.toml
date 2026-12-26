@@ -1,0 +1,9 @@
+[package]
+name = "polymorph"
+version.workspace = true
+edition.workspace = true
+
+# 多态合成（Polymorph 1.2.0，NeoForge 1.21.1 版）的移植（openspec 变更 polymorph-mod）。只依赖 modapi。贴图在 assets/。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }

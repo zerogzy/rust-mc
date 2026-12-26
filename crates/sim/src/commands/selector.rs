@@ -1,6 +1,8 @@
 //! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
 //! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
 
+mod online;
+
 use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
 use super::exec::Ctx;
@@ -385,6 +387,11 @@ impl Selector {
             }
         }
         Ok(())
+    }
+
+    /// 选得到玩家以外的（`includesEntities`）。
+    pub fn selects_entities(&self) -> bool {
+        self.entities
     }
 
     /// 只能选到一个。

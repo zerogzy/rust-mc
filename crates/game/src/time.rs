@@ -31,16 +31,17 @@ impl Time {
         (self.now, self.old) = (t, t);
     }
 
-    /// 走一刻。`rate` = 昼夜速度或睡觉的倍率。`sleeping` = 睡了几刻：到早上就停在早上，时间停着的话睡够 100 刻直接到早上。
+    /// 走一刻。`rate` = 这一刻走多少。`sleeping` = 睡了几刻：睡够 100 刻直接到早上（`ServerLevel.tick`）；
+    /// `through` = 改成照 `rate` 走到早上就停（`TimeService::sleeps_through`），时间停着走不到，仍按 100 刻。
     /// 返回睡到早上了。
-    pub fn step(&mut self, rate: f64, sleeping: Option<u32>) -> bool {
+    pub fn step(&mut self, rate: f64, sleeping: Option<u32>, through: bool) -> bool {
         self.old = self.now;
         let dawn = ((self.now / 24000.0).floor() + 1.0) * 24000.0;
         if !self.paused {
             self.now += rate * self.speed;
         }
         let Some(n) = sleeping else { return false };
-        if self.now >= dawn || self.paused && n >= 100 {
+        if if through && !self.paused { self.now >= dawn } else { n >= 100 } {
             self.now = dawn;
             return true;
         }
@@ -87,10 +88,10 @@ mod tests {
     fn step_and_view() {
         let mut t = Time::new(100.0);
         t.speed = 2.0;
-        assert!(!t.step(0.5, None));
+        assert!(!t.step(0.5, None, false));
         assert_eq!((t.now(), t.view(0.0), t.view(0.5)), (101.0, 100.0, 100.5));
         t.paused = true;
-        t.step(0.5, None);
+        t.step(0.5, None, false);
         assert_eq!((t.now(), t.view(0.0)), (101.0, 101.0));
         t.set(9000.0);
         assert_eq!((t.now(), t.view(0.0), t.view(1.0)), (9000.0, 9000.0, 9000.0));
@@ -98,18 +99,24 @@ mod tests {
 
     #[test]
     fn sleeping_stops_at_dawn() {
-        // 走着：不冲过早上
+        // 照原版：时间照常走，睡够 100 刻直接到
+        let mut t = Time::new(15000.0);
+        assert!(!t.step(1.0, Some(99), false) && t.now() == 15001.0);
+        assert!(t.step(1.0, Some(100), false) && t.now() == 24000.0);
+        // 走到早上的：不冲过早上
         let mut t = Time::new(23950.0);
-        assert!(t.step(110.0, Some(3)));
+        assert!(t.step(110.0, Some(3), true));
         assert_eq!(t.now(), 24000.0);
         // 没睡就不停
         let mut t = Time::new(23950.0);
-        assert!(!t.step(110.0, None) && t.now() == 24060.0);
-        // 停着：睡够 100 刻才直接到
-        let mut t = Time::new(15000.0);
-        t.paused = true;
-        assert!(!t.step(110.0, Some(99)) && t.now() == 15000.0);
-        assert!(t.step(110.0, Some(100)) && t.now() == 24000.0);
+        assert!(!t.step(110.0, None, true) && t.now() == 24060.0);
+        // 停着：两种都是睡够 100 刻才直接到
+        for through in [false, true] {
+            let mut t = Time::new(15000.0);
+            t.paused = true;
+            assert!(!t.step(110.0, Some(99), through) && t.now() == 15000.0);
+            assert!(t.step(110.0, Some(100), through) && t.now() == 24000.0);
+        }
     }
 
     #[test]

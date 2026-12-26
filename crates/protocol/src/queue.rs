@@ -39,10 +39,22 @@ impl Queue {
 
     /// 执行到队列空为止；执行中新加进来的也算。事件交给 `event`。
     pub fn process(&self, host: &mut dyn Any, mut event: impl FnMut(&mut dyn Any, Event)) {
+        self.process_until(host, |host, e| {
+            event(host, e);
+            false
+        });
+    }
+
+    /// 同 [`Queue::process`]，`event` 返回真就停，剩下的留在队列里。
+    pub fn process_until(&self, host: &mut dyn Any, mut event: impl FnMut(&mut dyn Any, Event) -> bool) {
         loop {
             let Some(item) = lock(&self.0).pop_front() else { return };
             match item {
-                Item::Event(e) => event(host, e),
+                Item::Event(e) => {
+                    if event(host, e) {
+                        return;
+                    }
+                }
                 Item::Payload { connection, flow, protocol, handler, value } => {
                     self.run(connection, flow, protocol, Some(host), |ctx| (handler.run)(&value, ctx));
                 }

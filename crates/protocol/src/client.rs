@@ -210,6 +210,14 @@ impl ClientConnection {
         });
     }
 
+    /// 同 [`ClientConnection::process`]，`event` 返回真就停，后面的事件和模组消息留到下次。
+    pub fn process_until<H: Any>(&self, host: &mut H, mut event: impl FnMut(&mut H, ClientEvent) -> bool) {
+        self.queue.process_until(host, |host, e| match (e, host.downcast_mut()) {
+            (Event::Client(e), Some(host)) => event(host, e),
+            _ => false,
+        });
+    }
+
     fn event(&self, e: ClientEvent) {
         self.queue.push(Item::Event(Event::Client(e)));
     }

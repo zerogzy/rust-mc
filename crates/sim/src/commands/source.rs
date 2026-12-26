@@ -22,6 +22,8 @@ pub(crate) struct Source {
     pub silent: bool,
     /// 给它的话写进 `debug function` 的跟踪文件（`withSource(tracer)`）。
     pub traced: bool,
+    /// 服务器的控制台发的（`CommandSource` 是服务器自己）：反馈总是收，不看规则。
+    pub console: bool,
     pub callbacks: Vec<Callback>,
 }
 
@@ -29,7 +31,7 @@ impl Source {
     /// 玩家发的命令。
     pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, callbacks: Vec::new() }
+        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
@@ -43,8 +45,14 @@ impl Source {
             level: PermissionLevel::Gamemasters,
             silent: true,
             traced: false,
+            console: false,
             callbacks: Vec::new(),
         }
+    }
+
+    /// 控制台（`MinecraftServer.createCommandSourceStack`）。
+    pub fn console(host: &dyn Host) -> Self {
+        Self::server(host).with(|s| (s.level, s.silent, s.console) = (PermissionLevel::Owners, false, true))
     }
 
     pub fn with(&self, f: impl FnOnce(&mut Self)) -> Self {

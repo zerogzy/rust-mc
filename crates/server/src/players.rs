@@ -70,11 +70,9 @@ impl PlayerList {
         self.ops.remove(profile);
     }
 
-    pub fn save(&mut self) {
-        self.ops.save();
-        self.whitelist.save();
-        self.bans.save();
-        self.ip_bans.save();
+    /// 四个都存；有存不了的返回假。
+    pub fn save(&mut self) -> bool {
+        self.ops.save() & self.whitelist.save() & self.bans.save() & self.ip_bans.save()
     }
 
     /// 取走四个名单积着的日志。

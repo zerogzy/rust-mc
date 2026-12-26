@@ -20,17 +20,27 @@ use world::log::warn;
 /// jar 里一个条目解压后最多多大（64 MiB）：模组的贴图、模型、声音都远小于这个。
 pub const MAX_ENTRY: u64 = 64 << 20;
 
-/// 一个模组 jar。
+/// 模组自带、编进程序的资源（openspec 变更 polymorph-mod，design.md D1）：(名字, 内容)，名字和 jar 里的条目一样。
+pub type Files = &'static [(&'static str, &'static [u8])];
+
+/// 条目从哪读。
+enum Source {
+    /// zip 目录已经读好；条目用到时才解压。读的时候锁住（模组 jar 的条目不多，不按线程分读取器）。
+    Zip(Mutex<zip::ZipArchive<BufReader<File>>>),
+    Bundled(Files),
+}
+
+/// 一个模组 jar，或者一个模组自带的资源（[`Jars::add_bundled`]）。
 pub struct ModJar {
-    /// 文件名（`mcw-windows-2.4.3-mc26.3neoforge.jar`），报错和警告里用。
+    /// 文件名（`mcw-windows-2.4.3-mc26.3neoforge.jar`），报错和警告里用。自带的是 `<id>（自带）`。
     pub file_name: String,
-    pub path: PathBuf,
+    /// 自带的没有文件，是 `None`。
+    pub path: Option<PathBuf>,
     /// `[[mods]]` 下第一个 `modId`。
     pub mod_id: String,
     /// `[[mods]]` 下第一个 `version`。
     pub version: String,
-    /// zip 目录已经读好；条目用到时才解压。读的时候锁住（模组 jar 的条目不多，不按线程分读取器）。
-    zip: Mutex<zip::ZipArchive<BufReader<File>>>,
+    source: Source,
     /// 全部条目名，按名字排序（不含目录）。
     names: Vec<String>,
 }
@@ -72,13 +82,23 @@ impl ModJar {
             let n = names[mc..].iter().take_while(|n| n.starts_with("assets/minecraft/")).count();
             warn(format!("模组 jar {file_name} 里有 {n} 个 assets/minecraft/ 下的文件（例如 {first}），不读"));
         }
-        Ok(Self { file_name, path: path.to_path_buf(), mod_id, version, zip: Mutex::new(zip), names })
+        Ok(Self { file_name, path: Some(path.to_path_buf()), mod_id, version, source: Source::Zip(Mutex::new(zip)), names })
+    }
+
+    fn bundled(id: &str, files: Files) -> Self {
+        let mut names: Vec<String> = files.iter().map(|f| f.0.to_owned()).collect();
+        names.sort();
+        Self { file_name: format!("{id}（自带）"), path: None, mod_id: id.to_owned(), version: String::new(), source: Source::Bundled(files), names }
     }
 
     /// 读 jar 里的条目 `name`（相对 jar 根目录，例如 `assets/mcwwindows/blockstates/oak_window.json`）；没有这个条目是 None。
     /// 解压后超过 [`MAX_ENTRY`] 的写警告、当作读不出来（jar 是不可信的数据：zip 头里写的大小不当真，防解压炸弹）。
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
-        let mut z = self.zip.lock().unwrap_or_else(|e| e.into_inner());
+        let zip = match &self.source {
+            Source::Zip(z) => z,
+            Source::Bundled(files) => return files.iter().find(|f| f.0 == name).map(|f| f.1.to_vec()),
+        };
+        let mut z = zip.lock().unwrap_or_else(|e| e.into_inner());
         let e = z.by_name(name).ok()?;
         let mut buf = Vec::with_capacity(e.size().min(MAX_ENTRY) as usize);
         match e.take(MAX_ENTRY + 1).read_to_end(&mut buf) {
@@ -136,6 +156,18 @@ impl Jars {
             }
         }
         Ok(Self { jars })
+    }
+
+    /// 加进一个模组自带的资源，读法和 jar 一样。已经有这个模组的 jar 时换成自带的（移植是照它写的），写一条警告。
+    pub fn add_bundled(&mut self, id: &str, files: Files) {
+        self.jars.retain(|j| {
+            let other = j.mod_id != id;
+            if !other {
+                warn(format!("模组 {id} 自带资源，不读 jar {}", j.file_name));
+            }
+            other
+        });
+        self.jars.push(ModJar::bundled(id, files));
     }
 
     /// modId 为 `id` 的 jar。

@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 modapi = { path = "../modapi" }
+world = { path = "../world" }
 incontrol = { path = "../../mods/incontrol" }
 mcwwindows = { path = "../../mods/mcwwindows" }
 appleskin = { path = "../../mods/appleskin" }
@@ -15,7 +16,15 @@ waddles = { path = "../../mods/waddles" }
 carryon = { path = "../../mods/carryon" }
 real_earth = { path = "../../mods/real_earth" }
 passablefoliage = { path = "../../mods/passablefoliage" }
+betterdays = { path = "../../mods/betterdays" }
+polymorph = { path = "../../mods/polymorph" }
+realcamera = { path = "../../mods/realcamera" }
+parcool = { path = "../../mods/parcool" }
+diorama = { path = "../../mods/diorama" }
+trees = { path = "../../mods/trees" }
 ftbessentials = { path = "../../mods/ftbessentials" }
+betteranimalmodels = { path = "../../mods/betteranimalmodels" }
+jei = { path = "../../mods/jei" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

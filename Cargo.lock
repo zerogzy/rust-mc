@@ -415,6 +415,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "betteranimalmodels"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+]
+
+[[package]]
+name = "betterdays"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -648,6 +667,7 @@ dependencies = [
  "account",
  "assets",
  "audio",
+ "base64 0.22.1",
  "computer",
  "egui",
  "egui-winit",
@@ -655,12 +675,14 @@ dependencies = [
  "geo",
  "gfx",
  "glam",
+ "jei",
  "jobs",
  "jvmbridge",
  "modapi",
  "modjar",
  "modlist",
  "modtest",
+ "net",
  "phys",
  "png 0.17.16",
  "profile",
@@ -1063,6 +1085,20 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
  "zeroize",
+]
+
+[[package]]
+name = "diorama"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "rayon",
+ "real_earth",
+ "serde",
+ "serde_json",
+ "trees",
 ]
 
 [[package]]
@@ -1891,6 +1927,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jei"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2318,6 +2364,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "jobs",
  "serde_json",
  "sim",
  "world",
@@ -2337,18 +2384,27 @@ name = "modlist"
 version = "0.1.0"
 dependencies = [
  "appleskin",
+ "betteranimalmodels",
+ "betterdays",
  "carryon",
+ "diorama",
  "ftbessentials",
  "incontrol",
+ "jei",
  "ls_spooky_foods",
  "mcwfurnitures",
  "mcwwindows",
  "modapi",
  "modtest",
  "mousetweaks",
+ "parcool",
  "passablefoliage",
+ "polymorph",
  "real_earth",
+ "realcamera",
+ "trees",
  "waddles",
+ "world",
 ]
 
 [[package]]
@@ -2962,6 +3018,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "parcool"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3183,6 +3247,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "polymorph"
+version = "0.1.0"
+dependencies = [
+ "modapi",
 ]
 
 [[package]]
@@ -3465,7 +3536,18 @@ dependencies = [
  "image-webp",
  "modapi",
  "sim",
+ "trees",
  "world",
+]
+
+[[package]]
+name = "realcamera"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4483,6 +4565,17 @@ checksum = "971f90be8b682a04fb4df866413f0d39bf9ea64876df726e076e8e1450821872"
 dependencies = [
  "cc",
  "windows-targets 0.53.5",
+]
+
+[[package]]
+name = "trees"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]

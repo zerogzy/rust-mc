@@ -13,7 +13,7 @@ use crate::commands::{Reply, say};
 use crate::gui::Gui;
 use crate::gui::canvas::{Canvas, argb};
 use crate::gui::menu::{Cmd, Do, Field, Menu, NewWorld, Page, TestWidget};
-use crate::options::{Opt, Options};
+use crate::options::Options;
 use crate::save::{self, testkit::temp_root};
 use crate::session::{self, Config, Info, Opened};
 use crate::testkit::Flat;
@@ -114,8 +114,6 @@ struct Ui {
     m: Menu,
     c: Controller,
     w: Flat,
-    /// 菜单交出来的「设置改了」。
-    changed: Vec<Opt>,
     /// 菜单交出来的规则改动，一次一份。
     sent: Vec<Vec<(Rule, i32)>>,
     /// 菜单交出来几次「应用更改」。
@@ -136,7 +134,7 @@ impl Ui {
         c.game.allow_commands = allow;
         c.game.cmd.words = g.words();
         assert_eq!((c.game.lv.difficulty, c.game.lv.difficulty_locked), (Difficulty::Normal, false), "前提：难度普通、没锁");
-        Self { g, o: Options::default(), m: Menu::pause(), c, w: Flat::default(), changed: Vec::new(), sent: Vec::new(), applied: 0, _tmp: tmp }
+        Self { g, o: Options::default(), m: Menu::pause(), c, w: Flat::default(), sent: Vec::new(), applied: 0, _tmp: tmp }
     }
 
     /// 生存世界，世界选项页开着。
@@ -179,7 +177,6 @@ impl Ui {
                     self.sent.push(entries.clone());
                     let _ = self.c.game.act(Action::SetGameRules { entries }, &mut self.w);
                 }
-                Cmd::Changed(o) => self.changed.push(o),
                 _ => {}
             }
         }
@@ -1040,38 +1037,6 @@ fn 限制页四项都允许() {
     // 绿字：一个字两个三角形，六个顶点
     let letters: usize = want.iter().map(|s| s.chars().count()).sum();
     assert_eq!(ui.drawn(0xFF55_FF55), letters * 6, "四行都是绿的");
-}
-
-// ---------------- 昼夜 ----------------
-
-// world-options / 世界选项页 / （补充）昼夜两条滑条还在，马上生效
-#[test]
-fn 昼夜滑条马上生效() {
-    let mut ui = Ui::world(false);
-    for i in 0..2 {
-        let id = format!("Opt(DaySpeed({i}))");
-        ui.aim(&id);
-        let (r, y) = (ui.find(&id).r, ui.g.mouse.1);
-        let was = ui.o.day_speed;
-        ui.changed.clear();
-        ui.before();
-        ui.m.mouse_down(&mut ui.g, &mut ui.o, 0, false);
-        ui.after();
-        ui.changed.clear();
-        ui.g.mouse = (r[0] + r[2] + 50.0, y);
-        ui.before();
-        ui.m.mouse_move(&mut ui.g, &mut ui.o, 0.0);
-        ui.after();
-        // 还没松手
-        assert_eq!(ui.changed, [Opt::DaySpeed(i)], "拖一下就交出去");
-        let mut want = was;
-        want[i] = 400;
-        assert_eq!(ui.o.day_speed, want, "拖到最右是最大值，另一条不动");
-        ui.before();
-        ui.m.mouse_up();
-        ui.after();
-    }
-    assert!(!ui.active(APPLY), "昼夜不算攒着的改动");
 }
 
 // ---------------- 语言文件改名 ----------------
