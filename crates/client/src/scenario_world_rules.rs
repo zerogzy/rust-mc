@@ -330,9 +330,13 @@ fn old_save_without_rules_opens() {
     g.close();
     g.edit_json(|v| {
         let v = v.as_object_mut().expect("world.json 应是对象");
-        for key in ["game_rules", "world_spawn_angle", "spawn_forced"] {
+        for key in ["game_rules", "world_spawn_angle"] {
             assert!(v.remove(key).is_some(), "前提：存好的 world.json 里有 {key}");
         }
+    });
+    crate::save::testkit::edit_host(&g.root, WORLD, |v| {
+        let r = v["respawn"].as_object_mut().expect("前提：玩家文件里有重生点");
+        assert!(r.remove("pitch").is_some(), "前提：存好的重生点是强制的");
     });
 
     g.reopen();
@@ -621,7 +625,7 @@ fn forced_spawnpoint_survives_reopen() {
     assert_eq!(n, 1);
     g.game().place(DVec3::new(3.5, 90.0, 4.5), 0.0, 0.0);
     g.close();
-    assert_eq!(g.json()["spawn_forced"], serde_json::json!(20.0), "world.json 里应记着强制和俯仰");
+    assert_eq!(crate::save::testkit::host_json(&g.root, WORLD)["respawn"]["pitch"], serde_json::json!(20.0), "房主的文件里应记着强制和俯仰");
 
     g.reopen();
     assert_eq!(g.game().spawn, Some((IVec3::new(50, 64, 50), 90.0)), "再打开以后的重生点和偏航");

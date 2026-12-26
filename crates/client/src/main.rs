@@ -144,6 +144,8 @@ mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
 #[cfg(test)]
+mod scenario_player_data;
+#[cfg(test)]
 mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;

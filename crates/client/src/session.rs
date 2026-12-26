@@ -5,6 +5,8 @@ use crate::camera::Controller;
 use crate::gui::menu::NewWorld;
 use crate::options::Options;
 use crate::save;
+use game::Game;
+use game::someone::Someone;
 use glam::DVec3;
 use sim::commands::packs::Packs;
 use sim::player::GameMode;
@@ -112,7 +114,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     let lod = LodStreamer::new(terrain.clone(), ((cfg.view - 1) * 16) as f32, cfg.lod_levels, cfg.pools.clone());
     let mode = match (&saved, new) {
         _ if cfg.bench => GameMode::Spectator,
-        (Some(w), _) => w.player.game_mode(),
+        // 房主的文件丢了：下面读完规则再换成世界的默认模式
+        (Some(w), _) => w.player.as_ref().map_or(GameMode::Survival, |p| p.game_mode()),
         (_, Some(n)) if !n.creative => GameMode::Survival,
         _ => GameMode::Creative,
     };
@@ -144,7 +147,11 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         if let Some(v) = &w.game_rules {
             sim::gamerules::restore(&mut camera.game.lv, v);
         }
+        if w.player.is_none() && !cfg.bench {
+            camera.game.player.set_mode(camera.game.lv.default_mode);
+        }
     }
+    let host = saved.as_ref().and_then(|w| w.player.as_ref());
     // 新世界现找世界出生点，进过的用存下来的
     camera.game.world_spawn = match &saved {
         Some(w) => w.world_spawn.map(Into::into),
@@ -154,28 +161,23 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
             game::spawn::world_spawn(&terrain)
         }
     };
-    if saved.is_none() && camera.game.world_spawn.is_some() {
+    if host.is_none() && camera.game.world_spawn.is_some() {
         camera.game.go_to_spawn();
     }
     if let Some([x, y, z, yaw, pitch]) = cfg.start {
         camera.game.place(DVec3::new(x, y, z), yaw as f32, pitch as f32);
     } else if let Some(y) = bench_y {
         camera.game.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0);
-    } else if let Some(w) = &saved {
-        camera.game.place(w.player.pos.into(), w.player.yaw, w.player.pitch);
-        camera.game.player.flying = w.player.flying;
-        w.player.restore_vitals(&mut camera.game.player);
+    } else if let Some(p) = host {
+        p.stand(&mut camera.game);
     } else if let Some(angle) = terrain.spawn_angle() {
         camera.game.player.y_rot = angle;
     }
-    // 模组挂在玩家上的数据：跳到指定位置（--start、跑分）时也要恢复
-    if let Some(w) = &saved {
-        w.player.restore_attachments(&mut camera.game.player, &cfg.hooks);
+    // 模组挂在玩家上的数据和物品栏：跳到指定位置（--start、跑分）时也要恢复
+    if let Some(p) = host {
+        p.hand_back(&mut camera.game);
     }
     if let Some(w) = &saved {
-        for s in w.player.restore(&mut camera.game.inv, &cfg.hooks) {
-            camera.game.drops.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
-        }
         let drop_ids = w.restore_drops(&mut camera.game.drops);
         if let Some(v) = &w.commands {
             camera.game.cmd.engine.restore(v, &mob_ids, &drop_ids, camera.game.lv.time);
@@ -238,16 +240,56 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     data.world_spawn = camera.game.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(camera.game.world_spawn_angle).filter(|a| *a != [0.0; 2]);
     data.spawn_forced = camera.game.spawn_forced;
-    // 和没有这一项读出来的一样时不写，旧存档读进来再存不变
-    let plain = sim::gamerules::is_default(&camera.game.lv, camera.game.player.mode);
+    data.singleplayer_uuid = Some(save::UuidText(uuid(&camera.game)));
+    // 全是默认的不写。默认模式不是生存也要写：房主的文件丢了还知道（openspec 变更 player-data D2）
+    let plain = camera.game.player.mode == GameMode::Survival && sim::gamerules::is_default(&camera.game.lv, GameMode::Survival);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
     data.commands = Some(crate::vanilla_commands::save(camera));
-    // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
+    // 生存、不允许是“没有这一项”读出来的样子，不写（见 `WorldData::allows_commands`）
     let on = camera.game.allow_commands;
-    data.allow_commands = (on != (data.player.game_mode() == sim::player::GameMode::Creative)).then_some(on);
-    sv.submit(&mut streamer.store, data);
+    data.allow_commands = (on || camera.game.player.mode == GameMode::Creative).then_some(on);
+    let mut players: Vec<_> = data.split().into_iter().collect();
+    for id in camera.game.ids().into_iter().skip(1) {
+        players.extend(camera.game.as_player(id, |g| (uuid(g), save::PlayerFile::of(g))));
+    }
+    sv.submit(&mut streamer.store, data, players);
     if camera.game.lv.hooks.has::<sim::hooks::LevelSave>() {
         fire_save(streamer, lod, camera);
+    }
+}
+
+/// 正换在上面的那个人的 UUID。
+fn uuid(g: &Game) -> protocol::Uuid {
+    protocol::Uuid(g.cmd.me.id())
+}
+
+/// 进来一个人：有存档就照上次的样子，没有就是新来的，在世界出生点、世界的默认模式（`PlayerList.placeNewPlayer`）。
+/// 返回他的编号。他的存档是更新版本的游戏写的就进不来，说明原因。
+pub fn join(sv: Option<&save::Save>, g: &mut Game, me: sim::commands::Me) -> Result<u32, String> {
+    let file = match sv {
+        Some(s) => s.player(protocol::Uuid(me.id()))?,
+        None => None,
+    };
+    let mode = file.as_ref().map_or(g.lv.default_mode, |f| f.data.game_mode());
+    let id = g.join(Someone::new(me, mode));
+    g.as_player(id, |g| match &file {
+        Some(f) => f.place(g),
+        None => g.go_to_spawn(),
+    });
+    Ok(id)
+}
+
+/// 走一个人：关掉开着的容器，马上写他的存档（`PlayerList.remove`）。
+pub fn leave(sv: Option<&mut save::Save>, g: &mut Game, id: u32, w: &mut impl game::access::EditWorld) {
+    let Some((who, file)) = g.as_player(id, |g| {
+        g.close_menu(w);
+        (uuid(g), save::PlayerFile::of(g))
+    }) else {
+        return;
+    };
+    g.leave(id);
+    if let Some(s) = sv {
+        s.put_player(who, file);
     }
 }
 
