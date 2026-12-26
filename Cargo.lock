@@ -5331,6 +5331,7 @@ dependencies = [
  "glam",
  "jobs",
  "levelgen",
+ "libm",
  "lz4_flex",
  "modtest",
  "profile",

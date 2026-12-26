@@ -160,7 +160,7 @@ fn compile(function: &F, context: &dyn CompileContext) -> Sampler {
         }
         F::Binary(op, left, right) => compile_binary(*op, left, right, &compile),
         F::Pow(base, exponent) => {
-            let power = |b: f32, e: f32| (b as f64).powf(e as f64) as f32;
+            let power = |b: f32, e: f32| libm::pow(b as f64, e as f64) as f32;
             match (base.constant(), exponent.constant()) {
                 (Some(b), _) => map(compile(exponent), move |e| power(b, e)),
                 (_, Some(e)) => {
