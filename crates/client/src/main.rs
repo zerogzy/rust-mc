@@ -209,6 +209,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
+mod scenario_chunk_replica;
+#[cfg(test)]
 mod scenario_menu_actions;
 mod modkeys;
 mod sound;
