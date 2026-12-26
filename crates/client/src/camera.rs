@@ -137,15 +137,13 @@ impl Controller {
 
     /// 走完一刻，告诉服务器走到哪了。发不出去的已经断了，原因从连接上收。
     fn report(&mut self) {
-        use crate::replica::position::Move;
-        let to = &self.local.connection;
-        let _ = match self.replica.position.walked(&self.game.player) {
-            Some(Move::Pos(p)) => to.send(p),
-            Some(Move::PosRot(p)) => to.send(p),
-            Some(Move::Rot(p)) => to.send(p),
-            Some(Move::Status(p)) => to.send(p),
-            None => Ok(()),
-        };
+        let (to, keys, p) = (&self.local.connection, self.game.hands_on.keys, &self.game.player);
+        for c in self.replica.position.commands(p) {
+            let _ = to.send(c);
+        }
+        if let Some(w) = self.replica.position.walk(p, keys) {
+            let _ = to.send(w);
+        }
         // 挖、放、打、容器由 prediction-blocks、net-inventory 从这里取了发上去
         if let Some(out) = &mut self.game.hands_on.outbox {
             out.clear();

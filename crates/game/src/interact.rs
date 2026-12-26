@@ -212,7 +212,7 @@ pub struct Interact {
     /// 右键按着没松（发过用东西的动作，还没收到 [`PlayerAct::ReleaseUseItem`]）。
     use_down: bool,
     /// 玩家的输入（[`Action::PlayerInput`]）：潜行、按着搬东西的键、镜头不在眼睛上时从哪看。
-    shift: bool,
+    pub shift: bool,
     carry: bool,
     look: Option<Look>,
     /// 同一份输入里的：按住的键、准星指着哪一格（身体和世界那几步读）。

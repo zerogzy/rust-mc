@@ -4,6 +4,7 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+pub mod remote;
 pub mod shown;
 mod fluids;
 
@@ -741,36 +742,6 @@ impl Player {
         self.smooth_view();
     }
 
-    /// 客户端自己走路的人在服务端的一刻（代替 tick）：位置照他报的放，只算摔了多远、泡在什么里
-    /// （`ServerPlayer.doCheckFallDamage`；openspec 变更 remote-world）。`to` = 报来的位置和着地没有，None = 这一刻没收到。
-    pub fn follow(&mut self, w: &impl Blocks, to: Option<(DVec3, bool)>) {
-        self.move_cloak();
-        self.old_pos = self.pos;
-        (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
-        self.tick_count += 1;
-        self.riding = false;
-        if let Some((pos, on_ground)) = to {
-            let fell = self.pos.y - pos.y;
-            (self.pos, self.on_ground) = (pos, on_ground);
-            if fell > 0.0 {
-                self.fall_distance += fell;
-            }
-            if on_ground {
-                if self.fall_distance > 0.0 {
-                    self.land(w);
-                }
-                self.fall_distance = 0.0;
-            }
-        }
-        self.delta = self.pos - self.old_pos;
-        self.update_fluids(w);
-        if self.flying || self.water > 0.0 {
-            self.fall_distance = 0.0;
-        }
-        self.y_head_rot = self.y_rot;
-        self.tick_head_turn(self.y_rot);
-    }
-
     /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。
     fn move_cloak(&mut self) {
         self.cloak_o = self.cloak;
@@ -1360,18 +1331,7 @@ impl Player {
                     };
                 }
             }
-            // AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-            if self.on_ground && !self.keys.shift {
-                let on = (self.pos - DVec3::Y * 0.2).floor();
-                let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-                if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                    let b = self.bbox();
-                    let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                    if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                        self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                    }
-                }
-            }
+            self.step_on_stove(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1394,6 +1354,21 @@ impl Player {
         let dz = (self.pos.z - pz) as f32;
         self.update_auto_jump(w, dx, dz, opts);
         self.walk_dist += dx.hypot(dz) * 0.6;
+    }
+
+    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
+    fn step_on_stove(&mut self, w: &impl Blocks) {
+        if self.on_ground && !self.keys.shift {
+            let on = (self.pos - DVec3::Y * 0.2).floor();
+            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
+            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
+                let b = self.bbox();
+                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
+                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
+                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
+                }
+            }
+        }
     }
 
     /// 这一刻按着跳（LivingEntity.jumping）。

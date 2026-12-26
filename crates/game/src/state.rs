@@ -130,7 +130,7 @@ pub struct Game {
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
     /// 他在自己的客户端里走路，这里只照他报的放；None = 由这里按输入走（单人）。
-    pub walks: Option<crate::step::Walk>,
+    pub walks: Option<crate::walk::Walk>,
 }
 
 impl Game {

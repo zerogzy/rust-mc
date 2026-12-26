@@ -8,7 +8,7 @@ pub mod inventory;
 pub mod item;
 pub mod level;
 pub mod player;
-pub mod position;
+pub mod walk;
 
 use game::Game;
 use protocol::ConnectionHandle;
