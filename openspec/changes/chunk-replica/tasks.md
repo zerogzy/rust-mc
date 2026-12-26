@@ -2,13 +2,13 @@
 
 ## 1. 内存连接
 
-- [ ] 1.1 只走内存的 `rust_mc:level_changes`；`Chunks::send` 的内存分支（D1）。验证：`cargo test -p protocol -p server`。
-- [ ] 1.2 `replica/chunk.rs` 认它。验证：`cargo test -p client scenario_chunk`。
+- [x] 1.1 只走内存的 `rust_mc:level_changes`；`Chunks::send` 的内存分支（D1）。验证：`cargo test -p protocol -p server`。
+- [x] 1.2 `replica/chunk.rs` 认它。验证：`cargo test -p client scenario_chunk`。
 
 ## 2. 画面读副本
 
-- [ ] 2.1 `Streamer` 的 `wired`、`receive`、`update_data`、`update_view`（D3）。验证：`cargo test -p world`。
-- [ ] 2.2 `main.rs` 接上（D2），`WorldView` 读网格手里的那份。验证：`cargo test -p client`。
+- [x] 2.1 `Streamer` 的 `wired`、`receive`、`update_data`、`update_view`（D3）。验证：`cargo test -p world`。
+- [x] 2.2 `main.rs` 接上（D2），`WorldView` 读网格手里的那份。验证：`cargo test -p client`。
 
 ## 3. 测试
 
