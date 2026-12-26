@@ -15,6 +15,10 @@
 
 别的几处没做，记在 `debt.md`。
 
+## 合并以后的结果
+
+合了 A 车头 `75c1b914`（含当时最新的 main）的 `a3d3dbe5` 上：protocol、server、sim、game、client 全部测试 3378 过 0 败，`cargo build --workspace` 过，CI 通过。
+
 ## 看过没有问题的
 
 - 列和它的方块实体在同一条通道上，按次序到：先列、后方块实体，撤列在最后。撤了再给时 `Seen::entities` 已经去掉这一列，会重新给全部。
