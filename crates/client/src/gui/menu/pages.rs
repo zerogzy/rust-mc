@@ -255,7 +255,7 @@ impl Menu {
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
-                    Row::Small(&[RenderDistance, LodLevels, Blur]),
+                    Row::Small(&[RenderDistance, Blur, FarView, LodLevels]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                     Row::Buttons(&[(Do::Open(Page::RealCamera), "Real Camera（真实第一人称）…", true)]),
@@ -264,6 +264,9 @@ impl Menu {
                     && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
                 {
                     b.tip = Some("进入世界后才能调光影。".into());
+                }
+                if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::Opt(LodLevels)) {
+                    b.active = o.far_view;
                 }
             }
             Page::PackOptions => {

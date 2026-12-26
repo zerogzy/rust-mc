@@ -430,6 +430,11 @@ fn parse_args() -> Args {
     parity_play::prepare(&a);
     account_play::prepare(&a);
     shader_view::prepare(&mut a);
+    // 这些视图看的就是远处；远景默认是关的，不跟着设置走
+    if a.ui_test.as_deref().is_some_and(|t| ["terrain:", "terrain-play", "structure:", "shaderpack:"].iter().any(|p| t.starts_with(p))) {
+        a.view.get_or_insert(16);
+        a.lod.get_or_insert(7);
+    }
     a
 }
 
@@ -728,7 +733,7 @@ impl App {
         }
         self.shader_switch_frame();
         self.streamer.update(cam_col, speed);
-        self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
+        self.streamer.far_tops(self.lod_reach() as i32);
         self.move_light_window();
         let mut incoming = Vec::new();
         let mut removed = Vec::new();
@@ -2220,7 +2225,7 @@ impl App {
             fov_y: cam.fov_y,
             screen: [screen.0, screen.1],
             far: (self.view * 16) as f32,
-            dh_far: if self.lod_levels > 0 { self.lod_reach() } else { 0.0 },
+            dh_far: self.lod_reach(),
             dh_close: self.lod.gaps(),
             dt: env.dt,
             sun_angle: a[8][0],
@@ -5361,8 +5366,9 @@ impl App {
         s
     }
 
+    /// 远景画到多远（格），没有远景是 0。
     fn lod_reach(&self) -> f32 {
-        world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels)
+        if self.lod_levels == 0 { 0.0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) }
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
@@ -5575,8 +5581,8 @@ impl App {
     /// 一项设置改了，马上生效。
     fn apply_option(&mut self, o: Opt) {
         match o {
-            Opt::RenderDistance | Opt::LodLevels => {
-                (self.view, self.lod_levels) = (self.options.render_distance, self.options.lod_levels);
+            Opt::RenderDistance | Opt::FarView | Opt::LodLevels => {
+                (self.view, self.lod_levels) = (self.options.render_distance, self.options.levels());
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
                 self.packs.set_distant(self.lod_levels > 0);
@@ -7521,7 +7527,7 @@ fn main() {
     if let Some(f) = args.fov {
         options.fov = f as i32;
     }
-    let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
+    let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.levels()));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
     let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
