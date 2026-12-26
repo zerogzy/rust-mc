@@ -10,12 +10,13 @@ pub mod inventory;
 pub mod items;
 pub mod level;
 pub mod object;
+pub mod own;
 pub mod player;
 pub mod position;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
-use protocol::game::login::ClientboundLogin;
+use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
 use world::chunks::{Change, ChunkStore};
@@ -41,6 +42,7 @@ pub struct Replica {
     pub lost: Option<Component>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
+    pub own: own::Own,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -79,7 +81,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() || self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
@@ -144,7 +146,7 @@ impl Local {
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
-            (t.guns, t.shows, t.missiles) = Default::default();
+            t.mute();
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
@@ -154,6 +156,19 @@ impl Local {
         deliver(&mut self.connection, to);
         to.entities.settle(true);
         self.objects(true, game, to);
+    }
+
+    /// 死亡界面上点了重生（`LocalPlayer.respawn`）；服务端下一次收包时办。
+    pub fn ask_respawn(&mut self) {
+        let _ = self.connection.send(ServerboundClientCommand { action: ClientCommandAction::PerformRespawn });
+    }
+
+    /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
+    pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
+        to.own.apply(&mut game.player);
+        if let Some(p) = to.own.report(&game.player) {
+            let _ = self.connection.send(p);
+        }
     }
 
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
