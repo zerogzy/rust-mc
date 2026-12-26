@@ -13,6 +13,7 @@ use crate::mob::Kind;
 use crate::place::{Edits, UPDATE_ORDER, vec, with};
 use crate::player::GameMode;
 use crate::vitals::{Cause, Effect};
+use ::world::blocks::reg;
 use ::world::{AIR, BlockId};
 use glam::{DVec3, IVec3};
 
@@ -70,6 +71,14 @@ fn put_state(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], s
     }
     if e.get(p) == id {
         return false;
+    }
+    // UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS：换成别的方块时，里面的东西直接没了，不掉出来
+    let block = |id| reg().state(id).block;
+    if block(e.get(p)) != block(id)
+        && let Some(b) = e.lv.entities.get_mut(&p)
+    {
+        b.items.fill(None);
+        b.loot = None;
     }
     if strict { e.put(p, id) } else { e.set(p, id) }
     true

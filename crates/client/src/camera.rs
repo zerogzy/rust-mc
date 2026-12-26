@@ -154,7 +154,6 @@ impl Controller {
         if self.eff_cfg != o.effortless {
             self.eff_cfg = o.effortless.clone();
         }
-        self.game.day_speed = o.day_speed;
         self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_crawl, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
@@ -298,7 +297,7 @@ impl Controller {
         let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
         let sens = ss * ss * ss * 8.0;
         let (dx, dy) = std::mem::take(&mut self.mouse);
-        if dx != 0.0 || dy != 0.0 {
+        if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
             self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
         }
@@ -481,8 +480,8 @@ impl Controller {
             crate::home::cc::set_looks(looks);
         }
         // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
-        if t.swing {
-            self.hands.swing.start();
+        if let Some(ticks) = t.swing {
+            self.hands.swing.start_for(ticks);
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
@@ -574,6 +573,12 @@ impl Controller {
         let pt = self.pt;
         let mut pos = p.pos_at(pt as f64) + DVec3::new(0.0, p.eye_height_at(pt) as f64, 0.0);
         let (mut y_rot, mut x_rot) = (p.y_rot, p.x_rot);
+        // 旁观者附在别的实体上：从它的眼睛看（commands-entity-actions design.md D7）
+        if let Some(v) = self.game.cmd.engine.watching() {
+            pos = p.pos_at(pt as f64) + DVec3::Y * v.eye;
+            let turn = (v.to.0 - v.from.0 + 180.0).rem_euclid(360.0) - 180.0;
+            (y_rot, x_rot) = (v.from.0 + turn * pt, v.from.1 + (v.to.1 - v.from.1) * pt);
+        }
         if let Some((head, _)) = self.game.sleep {
             pos = head.as_dvec3() + DVec3::new(0.5, 1.1875, 0.5);
             let f = sim::place::facing_of(w.block(head.x, head.y, head.z));
@@ -621,6 +626,11 @@ impl Controller {
             },
         };
         (pos, cam)
+    }
+
+    /// 第一人称旁观时附着的那个实体：镜头在它脑袋里，不画（`LevelExtractor` 跳过 `camera.entity()`）。
+    pub fn unseen(&self) -> Option<sim::commands::EntityId> {
+        self.game.cmd.engine.watching().filter(|_| self.camera_type == CameraType::FirstPerson).map(|w| w.target)
     }
 
     /// Camera.getMaxZoom：8 条略微错开的射线，碰到方块就把距离缩短。
@@ -835,16 +845,15 @@ mod tests {
         c.lie_down(bed, &w);
         assert!(c.game.sleep.is_some());
         let mut n = 0;
-        // 时间飞快地过，外面看到过了 24000 就叫醒
-        let mut t = 15000.0;
+        // 照原版：睡够 100 刻时间直接到早上，下一刻叫醒
+        c.game.time.set(15000.0);
         while c.game.sleep.is_some() && n < 200 {
-            t += c.game.time_rate(t, [100, 50]);
-            c.game.morning = t >= 24000.0;
             c.game.sleep_tick(&mut w);
+            c.game.pass_time();
             n += 1;
         }
-        assert_eq!(n, 82);
-        assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.game.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
+        assert_eq!(n, 101);
+        assert!(!c.game.out.iter().any(|o| matches!(o, ::game::Out::Say(..))), "原版醒来没有提示");
         let p = c.game.player.pos;
         assert!(c.game.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
         // 死了在床边重生；床没了回出生点

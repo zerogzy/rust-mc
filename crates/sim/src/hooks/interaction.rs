@@ -4,6 +4,7 @@
 //! 订阅还是 `Registrar::on::<E>(优先级, 处理器)`；每个触发点先看 `hooks.has::<E>()`，没人订阅就不建事件。
 
 use super::{Actor, Attachments, Cancel, Cmd, DeathSource, Living, LivingDamagePost, LivingDeath};
+use crate::commands::{Done, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Level, View};
 use crate::mob::Mob;
@@ -137,6 +138,16 @@ pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Act
     }
     // 死因：这一刻最后一次伤害的原因；没有记录（直接把血量改成 0 的路径）用魔法
     let last = hurts.last().map_or(Cause::Magic, |h| h.0);
+    let dead = !actor.player.alive();
+    for (i, &(cause, _, original)) in hurts.iter().enumerate() {
+        // 谁打的由命令引擎找（它看得到生物）
+        let done = || Done { hit: Some(Hit { cause: Some(cause), damage: original, ..Hit::default() }), ..Done::default() };
+        // `ServerPlayer.die` 在 `hurtServer` 里面，比受伤先
+        if dead && life.was_alive == Some(true) && i + 1 == hurts.len() && cause.mob().is_some() {
+            lv.notes.add(Trigger::EntityKilledPlayer, done);
+        }
+        lv.notes.add(Trigger::EntityHurtPlayer, done);
+    }
     if lv.hooks.has::<LivingDamagePost>() {
         for (source, new_damage, original_damage) in hurts {
             cmds.extend(lv.fire::<LivingDamagePost>(view, &mut LivingDamagePost { entity: Living::Player(actor), source, original_damage, new_damage }));

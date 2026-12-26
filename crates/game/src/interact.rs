@@ -17,6 +17,7 @@ use crate::body::Seat;
 use glam::{DVec3, IVec3};
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
+use sim::commands::{Done, EntityId, Trigger};
 use sim::haul::{self, Load};
 use sim::level::{Kind, Level, kind};
 use sim::map::Map;
@@ -29,6 +30,50 @@ use sim::uses::{Did, Hand, Menu};
 use sim::vitals::{Food, food};
 use world::blocks::reg;
 use world::{AIR, BlockId};
+
+/// 右键走的是哪条路（`ServerPlayerGameMode.useItemOn`、`useItem`）。
+#[derive(Clone, Copy, PartialEq)]
+enum Route {
+    /// 方块自己有反应。
+    Block,
+    /// 物品用在方块上。
+    Item,
+    /// 对空用物品。
+    Air,
+}
+
+/// 右键点方块起了作用，记给进度看。`item`、`after`：用之前、用之后手里的。
+fn note_use(lv: &mut Level, w: &impl EditWorld, h: BlockHit, item: Option<Stack>, after: Option<Stack>, route: Route) {
+    if route == Route::Air {
+        return;
+    }
+    let block = Some((h.pos, at(w, h.pos)));
+    // 方块自己反应、手里东西没动的，算 BlockBehaviour.useWithoutItem
+    if route == Route::Block && item == after {
+        lv.notes.add(Trigger::DefaultBlockUse, || Done { block, ..Done::default() });
+    } else {
+        lv.notes.add(Trigger::ItemUsedOnBlock, || Done { item, block, ..Done::default() });
+    }
+    // 原版这里传的是用过以后的那一叠
+    lv.notes.add(Trigger::AnyBlockUse, || Done { item: after, block, ..Done::default() });
+}
+
+/// `BucketItem.use`：舀起来了、倒出去了。
+fn note_bucket(lv: &mut Level, w: &impl EditWorld, hit: Option<BlockHit>, before: Option<Stack>, got: Option<Stack>) {
+    let is = |s: Option<Stack>, f: &dyn Fn(&str) -> bool| s.is_some_and(|s| f(s.name()));
+    if is(before, &|n| n == "bucket") {
+        if is(got, &|n| n.ends_with("_bucket")) {
+            lv.notes.add(Trigger::FilledBucket, || Done { item: got, ..Done::default() });
+        }
+    } else if is(before, &|n| n.ends_with("_bucket"))
+        && let Some(h) = hit
+    {
+        // 点中的那格灌得进去就在那格，不然在旁边
+        let wet = |p: IVec3| sim::fluid::fluid_of(at(w, p)).is_some();
+        let pos = if wet(h.pos) { h.pos } else { h.pos + h.normal };
+        lv.notes.add(Trigger::PlacedBlock, || Done { item: before, block: Some((pos, at(w, pos))), ..Done::default() });
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -587,6 +632,7 @@ impl Interact {
             return;
         };
         let done = e.left <= 1 || settle;
+        lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
         if e.skewer {
             // 一口一口咬：到点掉渣，手里的串换成咬过的样子（skewer_bite_stage）
             let (_, bites) = sim::food::kg::profile(held.name(), e.total() == 90).unwrap_or((90, &[]));
@@ -612,6 +658,7 @@ impl Interact {
             return;
         }
         self.stop_eating(p);
+        lv.notes.add(Trigger::ConsumeItem, || Done { item: Some(held), ..Done::default() });
         if held.name() == "transmutation_lunch_bag" {
             // finishUsingItem：一格一格吃，吃到饱（20）为止；容器还给玩家
             let mut items = sim::food::kc::lunch_items(&lv.packs, held.tag);
@@ -998,7 +1045,12 @@ impl Interact {
                 continue;
             }
             let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(&*w, q));
+            let id = b.mobs.list[i].id;
+            let note = |lv: &mut Level, item| lv.notes.add(Trigger::PlayerInteracted, || Done { item, who: vec![EntityId::Mob(id)], ..Done::default() });
             if self.settle(p, inv, lv, off, used) {
+                // 骑上、让坐下这些没用到手里东西的算空手（InteractionResult.withoutItem）
+                use sim::mob::Used;
+                note(lv, held.filter(|_| matches!(used, Used::Spend | Used::Wear | Used::Trade(_) | Used::Cage(_))));
                 self.events.push(Event::Swing);
                 return true;
             }
@@ -1007,6 +1059,7 @@ impl Interact {
             if let Some(x) = edit(w, lv, |e| e.mod_item_interact(&mut now, p, off, shift, &mut b.mobs.list[i])) {
                 *inv.hand(off) = now;
                 if x.result.consumes_action() {
+                    note(lv, held);
                     if x.result == InteractionResult::Success {
                         self.events.push(Event::Swing);
                     }
@@ -1446,12 +1499,14 @@ impl Interact {
             let (mut modded, mut swing) = (false, true);
             // 放置事件在 Edits::place_as 里触发
             let who = crate::bus::actor(p, inv);
+            let mut route = Route::Item;
             let did = edit(w, lv, |e| {
                 if let Some(h) = hit {
                     let u = make(h);
                     if !skip && (!off || hand.held.is_some()) {
                         let d = e.use_block(&u, &mut hand);
                         if d != Did::Pass {
+                            route = Route::Block;
                             return Some(d);
                         }
                     }
@@ -1583,6 +1638,7 @@ impl Interact {
                     }
                 }
                 // Item.use：桶、睡莲叶，准星可以指着水
+                route = Route::Air;
                 let Some(s) = *hand.held else { return Some(Did::Pass) };
                 // 森罗烧烤 SkeweringHandler（RightClickItemEvent，先于 Item.use）：潜行拆副手的串；主手拿料往副手的木棍 / 串上穿
                 use sim::food::kg;
@@ -1902,6 +1958,8 @@ impl Interact {
             if let Some(o) = new_off {
                 inv.offhand = o;
             }
+            // 装满的桶：留在手里，或者放进了物品栏
+            let got = held.filter(|_| held != before).or(give.last().copied());
             for s in give {
                 let left = inv.add(s, creative);
                 if let Some(s) = s.with(left) {
@@ -1910,13 +1968,29 @@ impl Interact {
             }
             match did {
                 None => return,
-                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => return,
+                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => {
+                    // SpawnEggItem.useOn
+                    if let Some(h) = hit.filter(|_| before.is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
+                        note_use(lv, &*w, h, before, *inv.hand(off), Route::Item);
+                    }
+                    return;
+                }
                 Some(Did::Pass) => continue,
                 Some(Did::Open(m)) => self.events.push(Event::Open(m)),
                 Some(Did::Bed(head)) => self.events.push(Event::Bed(head)),
                 Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw, entity: None })),
                 Some(Did::Ride { entity, pos, at }) => self.events.push(Event::Sit(Seat { pos, at, yaw: None, entity: Some(entity) })),
                 Some(Did::Done) => {}
+            }
+            if let Some(at) = placed {
+                // BlockItem.place
+                lv.notes.add(Trigger::PlacedBlock, || Done { item: before, block: Some(at), ..Done::default() });
+            }
+            if let Some(h) = hit {
+                note_use(lv, &*w, h, before, held, route);
+            }
+            if route == Route::Air {
+                note_bucket(lv, &*w, hit, before, got);
             }
             if let Some((pos, id)) = placed {
                 self.events.push(Event::Placed { pos, id });

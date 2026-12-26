@@ -15,6 +15,7 @@ waddles = { path = "../../mods/waddles" }
 carryon = { path = "../../mods/carryon" }
 real_earth = { path = "../../mods/real_earth" }
 passablefoliage = { path = "../../mods/passablefoliage" }
+betterdays = { path = "../../mods/betterdays" }
 ftbessentials = { path = "../../mods/ftbessentials" }
 
 [dev-dependencies]
