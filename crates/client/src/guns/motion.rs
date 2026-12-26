@@ -21,6 +21,12 @@ pub fn rand() -> f64 {
     })
 }
 
+/// 从头定种子（逐刻对照的测试用）。
+#[cfg(test)]
+pub fn reseed(s: u64) {
+    SEED.with(|c| c.set(s.max(1)));
+}
+
 /// 上下浮动 k/2。
 fn about(v: f64, k: f64) -> f64 {
     v + (rand() - 0.5) * v * k
