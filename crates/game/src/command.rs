@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, TitleCmd};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -145,6 +145,27 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn player_mut(&mut self) -> &mut Player {
         &mut self.g.player
     }
+    fn ids(&self) -> Vec<u32> {
+        // 名单按进来的先后，换人时不变；[`Game::ids`] 会把换上来的排到前面
+        let people = &self.g.mobs.people;
+        if people.is_empty() { self.g.ids() } else { people.iter().map(|p| p.0).collect() }
+    }
+    fn body(&self, id: u32) -> Option<&Player> {
+        self.g.body_of(id)
+    }
+    fn body_mut(&mut self, id: u32) -> Option<&mut Player> {
+        self.g.body_of_mut(id)
+    }
+    fn ride_of(&self, id: u32) -> Option<u32> {
+        if self.g.id == id { self.g.ride } else { self.g.others.iter().find(|o| o.present && o.id == id)?.ride }
+    }
+    fn turn(&mut self, id: u32, engine: &mut Commands) -> bool {
+        let Some(k) = self.g.others.iter().position(|o| o.present && o.id == id) else { return false };
+        std::mem::swap(engine, &mut self.g.cmd.engine);
+        self.g.exchange(k);
+        std::mem::swap(engine, &mut self.g.cmd.engine);
+        true
+    }
     fn mobs(&self) -> &Mobs {
         &self.g.mobs
     }
@@ -206,8 +227,13 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
     fn players(&self) -> Vec<(u128, String)> {
-        let me = self.g.present.then_some(&self.g.cmd.me);
-        me.into_iter().chain(self.g.others.iter().filter(|o| o.present).map(|o| &o.me)).map(|m| (m.id(), m.name.clone())).collect()
+        let who = |id: u32| {
+            if self.g.id == id {
+                return self.g.present.then_some(&self.g.cmd.me);
+            }
+            self.g.others.iter().find(|o| o.present && o.id == id).map(|o| &o.me)
+        };
+        self.ids().into_iter().filter_map(who).map(|m| (m.id(), m.name.clone())).collect()
     }
     fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
         let chat = if self.g.present && self.g.cmd.me.id() == id {
@@ -368,7 +394,7 @@ impl Game {
             }
             return at;
         }
-        self.cmd.engine.rides(EntityId::Player)?;
+        self.cmd.engine.rides(self.cmd.engine.myself())?;
         if self.ride.is_some() || self.seat.is_some() || self.sleep.is_some() || !self.player.alive() {
             self.cmd.engine.unseat();
             return None;

@@ -111,8 +111,14 @@ fn base(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, pos: DVec3, vel:
 
 /// 实体的整份 NBT；没有这个实体是 None。
 pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<Compound> {
+    entity::on(cmds, host, id, |cmds, host| save_here(cmds, host, id))
+}
+
+/// [`save`]，是玩家的话他已经换在上面。
+fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<Compound> {
     let mut c = match id {
-        EntityId::Player => {
+        EntityId::Player(n) => {
+            host.body(n)?;
             let p = host.player();
             let (pos, vel, rot, fall, ground) = (p.pos, p.delta, (p.y_rot, p.x_rot), p.fall_distance, p.on_ground);
             let mut c = base(cmds, host, id, pos, vel, rot, fall, ground);
@@ -194,8 +200,9 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
             if m.kind.pet() {
                 c.insert("Sitting".into(), byte(m.has(flag::SIT)));
                 if m.has(flag::TAME) {
-                    let owner = m.owner.unwrap_or(cmds.me.uuid);
-                    c.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+                    // 没记主人的归 0 号位的那个人
+                    let host = || host.ids().first().and_then(|n| cmds.person(*n)).map(|p| p.uuid);
+                    c.extend(m.owner.or_else(host).map(|u| ("Owner".to_string(), Tag::IntArray(u.to_vec()))));
                 }
             }
             if m.kind == Kind::Sheep {
@@ -228,7 +235,7 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
     // 玩家不写（`saveAsPassenger`：存不了的种类）
     let mut riders = Vec::new();
     for p in cmds.passengers(host, id) {
-        let Some(e) = entity::get(cmds, host, p).filter(|_| p != EntityId::Player) else { continue };
+        let Some(e) = entity::get(cmds, host, p).filter(|_| !p.is_player()) else { continue };
         if let Some(mut c) = save(cmds, host, p) {
             c.insert("id".into(), Tag::String(e.ty.id()));
             riders.push(Tag::Compound(c));
@@ -242,13 +249,15 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
 
 /// 选择器的 `nbt=` 比的那一份：玩家多一个 `SelectedItem`（`EntitySelectorOptions` 的 `nbt`）。
 pub(crate) fn for_test(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<Compound> {
-    let mut c = save(cmds, host, id)?;
-    if id == EntityId::Player
-        && let Some(s) = host.slot(host.selected())
-    {
-        c.insert("SelectedItem".into(), Tag::Compound(super::item_nbt::write(&s)));
-    }
-    Some(c)
+    entity::on(cmds, host, id, |cmds, host| {
+        let mut c = save_here(cmds, host, id)?;
+        if id.is_player()
+            && let Some(s) = host.slot(host.selected())
+        {
+            c.insert("SelectedItem".into(), Tag::Compound(super::item_nbt::write(&s)));
+        }
+        Some(c)
+    })
 }
 
 /// 每种实体都认的键；`load` 里这些不进"多出来的"。
@@ -257,7 +266,7 @@ const BASE: [&str; 9] = ["Pos", "Motion", "Rotation", "fall_distance", "OnGround
 /// 把一份 NBT 载入实体（`Entity.load`）。玩家不能载入，什么也不做。认得的键写进字段，类型不对的忽略；别的键整份换掉"多出来的"。
 /// `Tags` 没写就是没有标签；UUID 不改。
 pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: &Compound) {
-    if id == EntityId::Player {
+    if id.is_player() {
         return;
     }
     let pos = tag.get("Pos").and_then(vec3).map(|p| p.clamp(DVec3::new(-3.0000512e7, -2.0e7, -3.0000512e7), DVec3::new(3.0000512e7, 2.0e7, 3.0000512e7)));
@@ -266,7 +275,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
     let ground = tag.get("OnGround").and_then(bool_of);
     let mut rest: Compound = tag.iter().filter(|(k, _)| !BASE.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     match id {
-        EntityId::Player => {}
+        EntityId::Player(_) => {}
         EntityId::Mob(n) => {
             let mut take = |k: &str| rest.remove(k);
             let num = |t: Option<Tag>| t.and_then(|t| t.as_f64());
@@ -481,9 +490,6 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
 
 /// 记分板、反馈里把 UUID 的名字换成实体的名字。
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
-    match super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)) {
-        Some(id) if id != EntityId::Player => entity::display_name(cmds, host, id),
-        _ if name == cmds.me.name => entity::display_name(cmds, host, EntityId::Player),
-        _ => name.to_string(),
-    }
+    let thing = super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)).filter(|id| !id.is_player());
+    thing.or_else(|| cmds.named(name)).map_or_else(|| name.to_string(), |id| entity::display_name(cmds, host, id))
 }

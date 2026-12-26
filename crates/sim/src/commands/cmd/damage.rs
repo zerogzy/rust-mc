@@ -12,7 +12,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::damage_type::{By, Typed};
 use crate::gamerules::Rule;
-use crate::mob::{Kind, PLAYER};
+use crate::mob::Kind;
 use crate::vitals::{Cause, Effect};
 use glam::DVec3;
 
@@ -41,7 +41,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let by = a.opt_target("cause").map(|t| c.entity(s, t)).transpose()?.or(direct);
     let at = a.opt_coords("location").map(|p| p.pos(s, c.host)).or_else(|| Some(entity::get(c.cmds, c.host, direct?)?.pos));
     let who = match by {
-        Some(EntityId::Player) => By::Player,
+        Some(EntityId::Player(_)) => By::Player,
         Some(EntityId::Mob(n)) => c.host.mobs().get(n).map_or(By::Nobody, |m| By::Mob(m.kind)),
         _ => By::Nobody,
     };
@@ -68,7 +68,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
     let Cause::Typed(t) = from.cause else { return false };
     let push = !t.ty.is("no_knockback");
     match target {
-        EntityId::Player => hurt_player(c, from, amount, push),
+        EntityId::Player(_) => c.on_settled(target, |c| hurt_player(c, from, amount, push)),
         EntityId::Mob(n) => {
             // 没说从哪来的往随便一个方向退（`LivingEntity.knockback`）
             let side = f64::from(c.host.level_mut().int(3600)) / 1800.0 * std::f64::consts::PI;
@@ -89,8 +89,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                 let at = from.at.unwrap_or(m.pos + DVec3::new(side.cos(), 0.0, side.sin()));
                 let crow = m.kind == Kind::Scarecrow;
                 let by = match from.by {
-                    Some(EntityId::Player) => PLAYER,
-                    Some(EntityId::Mob(n)) => n,
+                    Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
                     _ => 0,
                 };
                 // 稻草人挨打不算受伤，自己处理

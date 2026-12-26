@@ -52,6 +52,7 @@ pub struct Someone {
     pub me: sim::commands::Me,
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<sim::commands::TitleCmd>,
+    pub dialogs: Vec<Option<std::sync::Arc<sim::commands::dialog::Dialog>>>,
     /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
     pub own: sim::commands::Own,
     /// 末影箱；正换在上面的人的在 `Level::ender`。
@@ -102,6 +103,7 @@ impl Someone {
             me,
             chat: Vec::new(),
             titles: Vec::new(),
+            dialogs: Vec::new(),
             own: Default::default(),
             ender: vec![None; 27],
         }
@@ -152,6 +154,7 @@ impl Game {
             me,
             chat,
             titles,
+            dialogs,
             own,
             ender,
         } = s;
@@ -197,6 +200,7 @@ impl Game {
         self.cmd.engine.me = self.cmd.me.clone();
         swap(&mut self.cmd.chat, chat);
         swap(&mut self.cmd.titles, titles);
+        swap(&mut self.cmd.dialogs, dialogs);
         self.cmd.engine.trade(own);
         self.cmd.engine.who = self.id;
         swap(&mut self.lv.ender, ender);
@@ -220,6 +224,13 @@ impl Game {
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
     }
 
+    pub(crate) fn body_of_mut(&mut self, id: u32) -> Option<&mut Player> {
+        if self.id == id {
+            return self.present.then_some(&mut self.player);
+        }
+        self.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player)
+    }
+
     /// 让 `id` 换到 [`Game::player`]、[`Game::inv`] 这些字段上，跑 `f`，再换回来。不在场就不跑，返回 None。
     /// 里面不能进人、走人。
     pub fn as_player<R>(&mut self, id: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
@@ -233,7 +244,8 @@ impl Game {
         Some(r)
     }
 
-    fn exchange(&mut self, k: usize) {
+    /// 和 `others[k]` 对换。命令执行当中引擎不在 `self.cmd` 里，换之前要先放回来。
+    pub(crate) fn exchange(&mut self, k: usize) {
         let mut others = std::mem::take(&mut self.others);
         self.trade(&mut others[k]);
         self.others = others;
@@ -245,6 +257,7 @@ impl Game {
         let used = self.ids();
         s.id = (0..).map(player_id).find(|id| !used.contains(id)).unwrap();
         let id = s.id;
+        self.cmd.engine.meet(id, &mut s.own);
         if self.present {
             self.others.push(s);
         } else {
@@ -254,8 +267,10 @@ impl Game {
         id
     }
 
-    /// 告诉动物在场的各是谁：它们按 UUID 认主人（openspec 变更 player-data D7）。
+    /// 告诉动物和命令引擎在场的各是谁：动物按 UUID 认主人（openspec 变更 player-data D7），命令按名字、UUID 找人。
     pub(crate) fn name_people(&mut self) {
+        let here = self.present.then_some((self.id, &self.cmd.me));
+        self.cmd.engine.set_people(here.into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| (o.id, &o.me))));
         let people = &mut self.mobs.people;
         people.clear();
         people.extend(self.present.then_some((self.id, self.cmd.me.uuid)));
@@ -273,11 +288,13 @@ impl Game {
                 self.others.remove(0)
             };
             self.trade(&mut s);
+            self.cmd.engine.part(id, &mut s.own);
             self.name_people();
             return Some(s);
         }
         let k = self.others.iter().position(|o| o.id == id)?;
-        let s = self.others.remove(k);
+        let mut s = self.others.remove(k);
+        self.cmd.engine.part(id, &mut s.own);
         self.name_people();
         Some(s)
     }
