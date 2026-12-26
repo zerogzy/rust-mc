@@ -976,6 +976,13 @@ impl Edits<'_> {
         if !on(id, "enabled") {
             return;
         }
+        // 自己或者两头的容器还没掷战利品表：先请命令引擎装好，这一刻不搬
+        let near = [p, p + vec(facing_of(id)), p + vec(UP)];
+        let wanted: Vec<IVec3> = near.into_iter().filter(|q| self.lv.entities.get(q).is_some_and(|b| b.loot.is_some())).collect();
+        if !wanted.is_empty() {
+            self.lv.loot_wanted.extend(wanted);
+            return;
+        }
         let be = self.entity(p);
         let empty = be.items.iter().all(|s| s.is_none());
         let full = be.items.iter().all(|s| s.is_some_and(|s| s.count >= s.max()));

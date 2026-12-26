@@ -61,6 +61,8 @@ enum Val {
     /// 文字组件：字符串、列表、复合都行。
     Text,
     Compound,
+    /// 方块状态。
+    Block,
     Transformation,
     /// `Interaction.PlayerAction`
     Action,
@@ -106,8 +108,7 @@ fn keys(kind: ThingKind) -> Vec<(&'static str, Val, Option<Tag>)> {
     match kind {
         ThingKind::Marker => {}
         ThingKind::BlockDisplay => {
-            let air = Compound::from([("Name".to_string(), Tag::String("minecraft:air".into()))]);
-            v.push(("block_state", Val::Compound, Some(Tag::Compound(air))));
+            v.push(("block_state", Val::Block, Some(Tag::String("minecraft:air".into()))));
         }
         ThingKind::ItemDisplay => {
             v.push(("item", Val::Compound, None));
@@ -183,6 +184,7 @@ impl Val {
             Val::Enum(all) => t.as_str().filter(|s| all.contains(s)).map(|s| Tag::String(s.to_string())),
             Val::Text => matches!(t, Tag::String(_) | Tag::List(_) | Tag::Compound(_)).then(|| t.clone()),
             Val::Compound => t.as_compound().map(|_| t.clone()),
+            Val::Block => super::block_nbt::tidy_state(t),
             Val::Transformation => transformation(t),
             Val::Action => {
                 let c = t.as_compound()?;
@@ -207,11 +209,13 @@ pub struct Thing {
     pub pitch: f32,
     /// 这种实体自己的键（[`keys`]），值的类型已经对好。
     pub data: Compound,
+    /// 骑着东西时这一刻挪了多少，画面在两刻之间照它补；没骑着是 0。不存档。
+    pub slide: DVec3,
 }
 
 impl Thing {
     fn new(id: u32, kind: ThingKind, pos: DVec3) -> Self {
-        let mut t = Thing { id, kind, pos, yaw: 0.0, pitch: 0.0, data: Compound::new() };
+        let mut t = Thing { id, kind, pos, yaw: 0.0, pitch: 0.0, data: Compound::new(), slide: DVec3::ZERO };
         t.load(&Compound::new());
         t
     }
@@ -275,7 +279,7 @@ impl Thing {
 
     /// `block_display` 的方块；引擎没有这种方块是 None。
     pub fn block(&self) -> Option<BlockId> {
-        super::block_nbt::state(self.data.get("block_state")?.as_compound()?)
+        super::block_nbt::state(self.data.get("block_state")?)
     }
 
     /// `item_display` 的物品。
@@ -406,12 +410,13 @@ impl Commands {
 
     /// 去掉一个实体在引擎里记的东西；命令实体连它自己一起去掉。分数照 `Scoreboard.entityRemoved` 清掉。
     pub(crate) fn forget(&mut self, id: EntityId) {
-        if let EntityId::Thing(n) = id {
-            self.things.retain(|t| t.id != n);
-        }
         if id == EntityId::Player {
             return;
         }
+        if let EntityId::Thing(n) = id {
+            self.things.retain(|t| t.id != n);
+        }
+        self.unlink(id);
         if let Some(u) = self.uuids.remove(&id) {
             self.scoreboard.reset(&uuid_text(u), None);
             self.teams_changed |= self.scoreboard.leave(&uuid_text(u));

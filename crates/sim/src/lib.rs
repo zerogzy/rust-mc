@@ -10,6 +10,8 @@ pub mod block_entity;
 pub mod collide;
 pub mod commands;
 pub(crate) mod crumble;
+pub mod components;
+pub mod damage_type;
 pub mod effect;
 pub mod entity_inside;
 pub mod farm;

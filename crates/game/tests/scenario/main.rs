@@ -4,10 +4,13 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod advancement_triggers;
 mod game_authority;
 mod game_mods;
 mod game_tick;
+mod limited_crafting;
 mod menu_actions;
+mod riding;
 mod mod_server_commands;
 mod vanilla_spawn;
 mod world_options;
