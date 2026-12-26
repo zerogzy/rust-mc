@@ -52,6 +52,8 @@ pub struct Multiplayer {
     pub listen_lan: Option<ListenLan>,
     detector: Option<Detector>,
     pub link: Link,
+    /// 没登录账号时报给服务器的名字；None = 默认的。同一台电脑上开两个客户端验收时用。
+    pub name: Option<String>,
 }
 
 pub type ListenLan = Box<dyn Fn() -> std::io::Result<Detector>>;
@@ -67,7 +69,7 @@ impl Multiplayer {
     pub fn new(dir: PathBuf) -> Multiplayer {
         let list = ServerList::load(dir.join("servers.json"));
         let rows = vec![(0, None); list.servers().len()];
-        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None }
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, name: None }
     }
 
     fn online(&mut self) -> Result<&Online, String> {
