@@ -95,6 +95,16 @@ impl ItemEntity {
     pub fn pos_at(&self, pt: f64) -> DVec3 {
         self.old.lerp(self.pos, pt)
     }
+
+    fn new(id: u32, pos: DVec3, delta: DVec3, stack: Stack, pickup_delay: u32, bob_offs: f32) -> Self {
+        ItemEntity { pos, old: pos, delta, stack, age: 0, pickup_delay, bob_offs, on_ground: false, id, tick_count: 0, picked: None, crossed: false, on_belt: None, old_y: pos.y, fall: 0.0, no_magnet: false, split: Vec::new(), chute: (None, 0, 0), magnet: (None, 0) }
+    }
+
+    /// 客户端的副本：上下浮动的相位由编号算，不发（openspec 变更 entity-sync D5）。
+    pub fn replica(id: u32, pos: DVec3, stack: Stack, age: u32) -> Self {
+        let phase = id.wrapping_mul(0x9E37_79B9) as f32 / u32::MAX as f32 * std::f32::consts::TAU;
+        Self { age, ..Self::new(id, pos, DVec3::ZERO, stack, 0, phase) }
+    }
 }
 
 pub struct Drops {
@@ -119,7 +129,7 @@ impl Drops {
 
     pub fn spawn_item(&mut self, pos: DVec3, delta: DVec3, stack: Stack, pickup_delay: u32) {
         let bob_offs = self.rng.f() * std::f32::consts::PI * 2.0;
-        self.list.push(ItemEntity { pos, old: pos, delta, stack, age: 0, pickup_delay, bob_offs, on_ground: false, id: self.next_id, tick_count: 0, picked: None, crossed: false, on_belt: None, old_y: pos.y, fall: 0.0, no_magnet: false, split: Vec::new(), chute: (None, 0, 0), magnet: (None, 0) });
+        self.list.push(ItemEntity::new(self.next_id, pos, delta, stack, pickup_delay, bob_offs));
         self.next_id += 1;
     }
 

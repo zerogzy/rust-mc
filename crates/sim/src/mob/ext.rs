@@ -33,6 +33,8 @@ impl<T: Clone + Send + Sync + 'static> Fields for T {
 
 type SaveFn = Arc<dyn Fn(&dyn Any, &mut Map<String, Value>) + Send + Sync>;
 type ReadFn = Arc<dyn Fn(&mut dyn Any, &Map<String, Value>) + Send + Sync>;
+type SyncFn = Arc<dyn Fn(&dyn Any, &mut Vec<u8>) + Send + Sync>;
+type ReadSyncFn = Arc<dyn Fn(&mut dyn Any, &[u8]) + Send + Sync>;
 
 /// 实体类自己声明的字段：怎么建、怎么存、怎么读（[`EntityFields::of`] 建）。
 #[derive(Clone)]
@@ -40,6 +42,7 @@ pub struct EntityFields {
     new: Arc<dyn Fn() -> Box<dyn Fields> + Send + Sync>,
     save: Option<SaveFn>,
     read: Option<ReadFn>,
+    sync: Option<(SyncFn, ReadSyncFn)>,
 }
 
 impl std::fmt::Debug for EntityFields {
@@ -51,7 +54,7 @@ impl std::fmt::Debug for EntityFields {
 impl EntityFields {
     /// `T` 是放字段的结构体，`new` 建默认值（对应 Java 里字段的初值）。不写存、读方法的不进存档。
     pub fn of<T: Clone + Send + Sync + 'static>(new: fn() -> T) -> EntityFieldsBuilder<T> {
-        EntityFieldsBuilder { fields: Self { new: Arc::new(move || Box::new(new())), save: None, read: None }, _t: std::marker::PhantomData }
+        EntityFieldsBuilder { fields: Self { new: Arc::new(move || Box::new(new())), save: None, read: None, sync: None }, _t: std::marker::PhantomData }
     }
 }
 
@@ -79,6 +82,24 @@ impl<T: Clone + Send + Sync + 'static> EntityFieldsBuilder<T> {
                 f(t, input);
             }
         }));
+        self
+    }
+
+    /// 要发给客户端的字段（原版的 `defineSynchedData`）：`write` 每刻调一次，写出来的和上次不一样才发，`read` 在客户端放回去。
+    /// 画法读到的字段都要写上，没写的在客户端是默认值。
+    pub fn sync(mut self, write: fn(&T, &mut Vec<u8>), read: fn(&mut T, &[u8])) -> Self {
+        self.fields.sync = Some((
+            Arc::new(move |t, out| {
+                if let Some(t) = t.downcast_ref::<T>() {
+                    write(t, out);
+                }
+            }),
+            Arc::new(move |t, input| {
+                if let Some(t) = t.downcast_mut::<T>() {
+                    read(t, input);
+                }
+            }),
+        ));
         self
     }
 }
@@ -196,6 +217,24 @@ impl Mob {
 
     pub fn data_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.ext.as_mut()?.fields.as_mut().and_then(|f| (**f).as_any_mut().downcast_mut())
+    }
+
+    fn synced(&self) -> Option<&'static (SyncFn, ReadSyncFn)> {
+        types::get(self.kind)?.builder.class.fields.as_ref()?.sync.as_ref()
+    }
+
+    /// 模组声明了要发给客户端的字段，写在 `out` 后面。
+    pub fn mod_data(&self, out: &mut Vec<u8>) {
+        if let (Some((write, _)), Some(f)) = (self.synced(), self.ext.as_ref().and_then(|e| e.fields.as_ref())) {
+            write((**f).as_any(), out);
+        }
+    }
+
+    /// [`Mob::mod_data`] 的反面，客户端用。
+    pub fn read_mod_data(&mut self, data: &[u8]) {
+        if let (Some((_, read)), Some(f)) = (self.synced(), self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
+            read((**f).as_any_mut(), data);
+        }
     }
 
     /// 挂着的附件；一个也没有时可能是 None。

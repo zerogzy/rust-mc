@@ -11,5 +11,6 @@ mod dedicated_world;
 #[cfg(feature = "embedded-accounts")]
 mod embedded_accounts;
 mod embedded_server;
+mod entity_sync;
 mod net_commands;
 mod open_to_lan;

@@ -60,7 +60,14 @@ pub fn class(cfg: &Config) -> EntityClass {
         .goal(7, Goal::RandomStroll { speed: 1.0 })
         .goal(8, Goal::LookAtPlayer { distance: 6.0 })
         .goal(10, Goal::RandomLookAround)
-        .fields(EntityFields::of(Penguin::default))
+        .fields(EntityFields::of(Penguin::default).sync(
+            |p, out| out.extend(p.rotation_flipper.to_le_bytes()),
+            |p, b| {
+                if let Ok(b) = b.try_into() {
+                    p.rotation_flipper = i16::from_le_bytes(b);
+                }
+            },
+        ))
         .ai_step(ai_step)
         .walk_target_value(walk_target_value)
         .food(TEMPTATION_ITEMS)

@@ -62,7 +62,7 @@ impl Stand {
 }
 
 /// 能戴在头上的。
-fn headgear(n: &str) -> bool {
+pub(crate) fn headgear(n: &str) -> bool {
     n == "carved_pumpkin" || n.ends_with("_head") || n.ends_with("_skull")
 }
 

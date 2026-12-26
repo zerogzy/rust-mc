@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod entity;
 pub mod level;
 
 use crate::game::Game;
@@ -16,6 +17,7 @@ use world::wire::View;
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    pub entities: entity::Entities,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
@@ -28,6 +30,7 @@ impl Replica {
     /// 自己往前走一刻，在收这一刻的包之前。
     pub fn tick(&mut self) {
         self.level.tick();
+        self.entities.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -44,7 +47,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.chunk.packet(p) || self.chat.packet(p) || self.commands.packet(p) {
+        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) || self.chat.packet(p) || self.commands.packet(p) {
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
@@ -94,6 +97,7 @@ impl Local {
         self.server.send(game);
         to.tick();
         deliver(&mut self.connection, to);
+        to.entities.settle(true);
     }
 
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
@@ -110,5 +114,6 @@ impl Local {
         self.server.chat(game);
         self.server.send_changes(game);
         deliver(&mut self.connection, to);
+        to.entities.settle(false);
     }
 }

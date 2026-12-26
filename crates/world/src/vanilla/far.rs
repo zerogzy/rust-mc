@@ -3,7 +3,6 @@
 //! 一格不到 4 格宽的和真正生成的列一样；更宽的按地表的群系查 [`TREES`]，疏密和高度是量出来的。
 
 use super::NoiseBasedChunkGenerator;
-use crate::blocks::flag;
 use crate::lod::{Crown, is_leaf};
 use crate::terrain_gen::Ground;
 use crate::trees::hash01;
@@ -67,9 +66,9 @@ pub(super) struct Top {
     crowns: [Crown; 256],
 }
 
-/// 远景画得出来的方块：整格的，或者树叶。
+/// 远景画得出来的方块。
 fn seen(id: BlockId) -> bool {
-    id != AIR && (reg().state(id).flag(flag::SOLID_RENDER) || is_leaf(id))
+    id != AIR && crate::far_visible(id)
 }
 
 fn snow_block() -> BlockId {
