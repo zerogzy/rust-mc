@@ -68,7 +68,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::RemoveEffect(e) => p.remove_effect(e),
             Cmd::AddEffect(e) => p.add_effect(e),
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
-            Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand }),
+            Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
             Cmd::LegacyCarryClear => inv.carry = None,
             Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
             _ => {}
@@ -257,8 +257,8 @@ pub fn drop_held(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Play
     true
 }
 
-/// 挥手命令（mod-interaction-events design.md D10）：`lv.events` 里有没有处理器交出的 `Event::Swing`。不取走事件。
+/// 挥手命令（mod-interaction-events design.md D10）：`lv.events` 里有没有处理器（或 `swing` 命令）交出的 `Event::Swing`，挥几刻。不取走事件。
 /// `Game::tick` 在 `Game::settle` 取走世界事件之前看一眼，有就让本地一侧的挥手动画从头开始（照 `LivingEntity.swing`）。
-pub fn has_swing(lv: &Level) -> bool {
-    lv.events.iter().any(|e| matches!(e, sim::level::Event::Swing { .. }))
+pub fn swing(lv: &Level) -> Option<u32> {
+    lv.events.iter().find_map(|e| if let sim::level::Event::Swing { ticks, .. } = e { Some(*ticks) } else { None })
 }

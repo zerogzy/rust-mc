@@ -413,7 +413,8 @@ pub enum Event {
     /// 位置在死的时候就定下来：处理这个事件时玩家可能已经重生了。
     Scatter { pos: DVec3, stack: Stack },
     /// 处理器交出的挥手命令（`Cmd::Swing`，mod-interaction-events design.md D10）：持有玩家的一方让那只手的挥手动画从头开始。
-    Swing { offhand: bool },
+    /// `ticks`：挥多久，平常 6（`swing` 命令能改）。
+    Swing { offhand: bool, ticks: u32 },
     /// `playsound` 放的声音，写明了归哪一类（[`SOUND_SOURCES`] 里第几个）。
     Play { pos: DVec3, name: String, volume: f32, pitch: f32, source: u8 },
     /// `stopsound`：停掉这一类的、这个名字的（完整 id）；没写的不限。

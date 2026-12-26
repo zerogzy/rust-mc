@@ -8,6 +8,7 @@ mod advancements;
 mod block_behavior;
 mod block_entity;
 mod chat_commands;
+mod commands_actions;
 mod commands_core;
 mod commands_data;
 mod commands_entities;

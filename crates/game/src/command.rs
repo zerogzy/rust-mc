@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
 use sim::hooks::Ctx;
 use sim::item::{Slot, Stack};
@@ -250,6 +250,19 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn riding(&self) -> Option<u32> {
         self.g.ride
     }
+    /// 上了鞍的猪、驯鹿照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
+    fn mount(&mut self, id: u32) -> bool {
+        self.g.seat = None;
+        let fits = |m: &sim::mob::Mob| (m.kind == sim::mob::Kind::Reindeer || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
+        let ok = self.g.mobs.get(id).is_some_and(fits);
+        if ok {
+            self.g.ride = Some(id);
+        }
+        ok
+    }
+    fn unmount(&mut self) {
+        (self.g.ride, self.g.seat) = (None, None);
+    }
     fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
         (self.g.world_spawn, self.g.world_spawn_angle) = (Some(pos), [yaw, pitch]);
     }
@@ -285,6 +298,35 @@ impl Game {
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
         self.limit_crafting();
+    }
+
+    /// 命令让玩家骑着东西（commands-entity-actions design.md D3）：潜行下来；坐到别处、睡下、死了就不算了。
+    /// 返回身体这一刻该在哪。
+    pub(crate) fn perch(&mut self, w: &mut impl EditWorld, shift: bool) -> Option<DVec3> {
+        // 旁观者附在别的实体上（design.md D7）
+        if self.cmd.engine.watching().is_some() {
+            let at = self.with_engine(w, |engine, host| engine.follow_watched(host, shift));
+            if at.is_none() && self.player.mode == sim::player::GameMode::Spectator {
+                self.player.flying = true;
+            }
+            return at;
+        }
+        self.cmd.engine.rides(EntityId::Player)?;
+        if self.ride.is_some() || self.seat.is_some() || self.sleep.is_some() || !self.player.alive() {
+            self.cmd.engine.unseat();
+            return None;
+        }
+        self.with_engine(w, |engine, host| {
+            if shift {
+                engine.step_off(host);
+            }
+            engine.seat_of_player(host)
+        })
+    }
+
+    /// 大家都走完了：骑着东西的摆到坐骑上。
+    pub(crate) fn ride_tick(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.ride_tick(host));
     }
 
     /// 规则 `limited_crafting`：把学会的配方告诉合成格。

@@ -60,7 +60,7 @@ pub struct Ticked {
     /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`looks`、`picked` 都是空的。
     pub ran: bool,
     /// 处理器交出了挥手的命令。
-    pub swing: bool,
+    pub swing: Option<u32>,
     /// 身上的口袋电脑的样子（见 [`Game::world_tick`]）。
     pub looks: Option<Vec<(u32, u8)>>,
     /// 身体那一步之前在哪。
@@ -132,6 +132,7 @@ impl Game {
         if ran {
             t.picked = self.drops_part(w);
         }
+        self.ride_tick(w);
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
@@ -154,6 +155,7 @@ impl Game {
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.world_part(w, &mut t);
         t.picked = self.drops_part(w);
+        self.ride_tick(w);
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.pass_time();
         t
@@ -164,7 +166,7 @@ impl Game {
         let (shift, aim) = (self.hands_on.keys.shift, self.hands_on.aim);
         t.looks = self.world_tick(w, shift, aim);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
-        t.swing = crate::bus::has_swing(&self.lv);
+        t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子
         t.shows = self.settle(&Sight(&*w));
         self.rain_on(&*w);

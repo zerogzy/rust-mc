@@ -1407,6 +1407,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 同一个数据包，截图前附在猪身上看（commands-entity-actions 4.5）
+                "commands:spectate" => self.commands_spectate(),
                 // 命令试玩（commands-rules 第 7 组）：commands:<rules>
                 m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1562,7 +1564,7 @@ impl App {
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1871,7 +1873,9 @@ impl App {
                 modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
-                let shown = display_entities::collect(self.camera.game.cmd.engine.things(), (p.y_rot, p.x_rot));
+                let unseen = self.camera.unseen();
+                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)));
+                let shown = display_entities::collect(things,(p.y_rot, p.x_rot), pt);
                 display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -2038,7 +2042,8 @@ impl App {
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let unseen = self.camera.unseen();
+        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {

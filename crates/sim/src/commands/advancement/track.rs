@@ -78,6 +78,7 @@ impl Commands {
     /// 从状态看得出来的那几种。
     fn compare(&mut self, host: &dyn Host, out: &mut Vec<(Trigger, Done)>) {
         let on = self.progress.on();
+        let seated = self.rides(EntityId::Player).is_some();
         let mut add = |t: Trigger, d: Done| {
             if on & t.bit() != 0 {
                 out.push((t, d));
@@ -117,7 +118,7 @@ impl Commands {
         if p.vitals.asleep && !w.asleep {
             add(Trigger::SleptInBed, Done::default());
         }
-        let riding = host.riding().is_some();
+        let riding = seated || host.riding().is_some();
         if riding && !w.riding {
             add(Trigger::StartedRiding, Done::default());
         }

@@ -400,9 +400,9 @@ impl Out {
 }
 
 /// View 的方块给碰撞用。
-pub struct Land<'a, V>(pub &'a V);
+pub struct Land<'a, V: ?Sized>(pub &'a V);
 
-impl<V: View> Blocks for Land<'_, V> {
+impl<V: View + ?Sized> Blocks for Land<'_, V> {
     #[inline]
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
         self.0.block(IVec3::new(x, y, z))

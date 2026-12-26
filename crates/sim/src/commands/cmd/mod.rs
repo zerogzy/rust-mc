@@ -1,10 +1,11 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
 mod advancement;
+mod body;
 mod chat;
 mod compute;
-pub(super) mod data;
 mod damage;
+pub(super) mod data;
 mod datapack;
 pub(super) mod debug;
 mod enchant;
@@ -18,6 +19,7 @@ mod player;
 mod profile;
 pub(super) mod random;
 mod recipe;
+mod ride;
 mod rules;
 mod scoreboard;
 mod structure;
@@ -60,17 +62,13 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("pardon-ip", Admins),
         ("posteffect", Gamemasters),
         ("publish", Owners),
-        ("ride", Gamemasters),
-        ("rotate", Gamemasters),
         ("save-all", Owners),
         ("save-off", Owners),
         ("save-on", Owners),
         ("setidletimeout", Admins),
-        ("spectate", Gamemasters),
         ("spreadplayers", Gamemasters),
         ("stop", Owners),
         ("stopwatch", Gamemasters),
-        ("swing", Gamemasters),
         ("transfer", Admins),
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
@@ -97,9 +95,10 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(world::nodes());
     all.extend(structure::nodes());
     all.push(terrain::fillbiome_node());
-    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node()]);
+    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node(), ride::node()]);
     all.extend(player::nodes());
     all.extend(output::nodes());
+    all.extend(body::nodes());
     for n in &mut all {
         // 模式照原版：random 的读数谁都能用
         if n.name != "random" {
