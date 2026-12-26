@@ -32,6 +32,7 @@ mod riding;
 pub mod scoreboard;
 mod selector;
 mod server;
+pub mod share;
 mod slots;
 pub mod snbt;
 mod source;
@@ -157,6 +158,10 @@ pub trait Host {
     /// 一整列的方块（`/locate poi` 要整列扫）；没加载是 None。
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
+    }
+    /// 同 [`Self::column`]，没加载就当场生成一份只读的（`/spreadplayers` 看远处的地面）；生成不了是 None。
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.column(cx, cz)
     }
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
@@ -506,6 +511,11 @@ impl Commands {
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
         self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name)
+    }
+
+    /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
+    pub fn share(&self, level: PermissionLevel, keep: &dyn Fn(&str) -> bool, out: &mut share::SharedTree) {
+        self.tree().share(level, keep, out);
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。

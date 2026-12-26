@@ -18,6 +18,7 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 extern crate game;
+mod border;
 mod boxes;
 mod shaderpacks;
 mod skins;
@@ -49,6 +50,7 @@ mod account_play;
 mod multiplayer_play;
 mod uiwire;
 mod commands;
+mod component;
 mod tick_rate;
 mod vanilla_commands;
 mod modworld;
@@ -217,6 +219,8 @@ mod scenario_game_mods_trace;
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
+#[cfg(test)]
+mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_effortless;
 #[cfg(test)]
@@ -1785,10 +1789,9 @@ impl App {
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
-            for (s, color) in self.camera.game.cmd.chat.drain(..) {
-                g.chat.add(s, color, self.camera.game.ticks);
-            }
-            self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
+        }
+        self.chat_frame();
+        if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
             }
@@ -2077,6 +2080,7 @@ impl App {
                 let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 [s as f32 / 15.0, b as f32 / 15.0]
             });
+            border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &cam.clip, cam.pt, (self.view * 16) as f64, START.elapsed().as_millis());
         }
         let mut glass = self.glass.collect(&camera, aspect);
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
@@ -6399,7 +6403,7 @@ impl App {
             g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
-            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+            self.chat(text.clone(), gui::chat::WHITE);
         }
         // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
         if immediate {
@@ -7276,6 +7280,10 @@ impl interact::EditWorld for WorldEdit<'_> {
 
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.0.column(cx, cz)
+    }
+
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.peek(cx, cz)
     }
 
     fn roof(&self, x: i32, z: i32) -> i32 {

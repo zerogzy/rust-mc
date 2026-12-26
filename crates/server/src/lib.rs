@@ -3,6 +3,7 @@
 //!
 //! 权威一侧的主体是 [`Server`]（`level_server.rs`，每类状态怎么同步在 `sync/`），单人也用它（openspec 变更 embedded-server）。
 
+pub mod chat;
 pub mod console;
 pub mod dedicated;
 pub mod lan;

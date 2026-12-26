@@ -94,10 +94,18 @@ impl Meters {
 }
 
 impl Gui {
-    /// 盖在世界上、HUD 下面的：着火、冻住。隐藏界面时冰霜不画（原版在 `Hud` 的相机叠加里），火照画（原版在
+    /// 盖在世界上、HUD 下面的：世界边界的红边、着火、冻住。隐藏界面时冰霜不画（原版在 `Hud` 的相机叠加里），火照画（原版在
     /// `ScreenEffectRenderer` 里，不看隐藏）。
     pub fn screen_effects(&mut self, cv: &mut Canvas, p: &Player, first_person: bool, hidden: bool) {
         let (w, h) = self.size;
+        // 快到世界边界时四周发红（`Hud.extractVignette` 里红的那部分；原版的暗角引擎没有画）
+        let red = p.border.warning(p.border.bounds().distance(p.pos.x, p.pos.z)).clamp(0.0, 1.0);
+        if red > 0.0
+            && !hidden
+            && let Some(r) = self.tex("misc/vignette")
+        {
+            cv.blit_c(r, 0.0, 0.0, w, h, ((red * 255.0) as u32) << 24 | 0xFF_0000);
+        }
         if p.vitals.frozen > 0
             && first_person
             && !hidden

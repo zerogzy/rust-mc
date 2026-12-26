@@ -73,7 +73,7 @@ impl Controller {
     /// 只有世界的一刻，走完放声音和粒子。
     fn world_only_tick(&mut self, w: &mut impl EditWorld, fx: &mut crate::fx::Fx) {
         let mut t = self.game.world_only_tick(w);
-        self.local.ticked(&self.game, &mut self.replica);
+        self.local.ticked(&mut self.game, &mut self.replica);
         self.world_ticked(&mut t, w, fx);
         fx.picked(t.picked);
     }

@@ -280,12 +280,5 @@ fn is_icon(png: &[u8]) -> bool {
 
 /// 把 `Component` 变成字。
 pub fn text(c: &Component, tr: &dyn Fn(&str) -> String) -> String {
-    match c {
-        Component::Literal(s) => s.clone(),
-        Component::Translatable { key, args } => {
-            let args: Vec<String> = args.iter().map(|a| text(a, tr)).collect();
-            crate::options::format(&tr(key), &args.iter().map(String::as_str).collect::<Vec<_>>())
-        }
-        Component::Compound(parts) => parts.iter().map(|p| text(p, tr)).collect(),
-    }
+    crate::component::text(c, &|key, args| crate::commands::fill(tr(key), args))
 }
