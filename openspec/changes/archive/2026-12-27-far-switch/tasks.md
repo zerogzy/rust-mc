@@ -17,5 +17,5 @@
 
 - [x] 3.1 release 截图：默认设置（没有远景，远处是原版的雾）、开着远景、`terrain:forest`、一个光影包开关远景各一张，自己看图
 - [x] 3.2 原版世界量填满的时间（真实地球不走这段代码，这个 worktree 也没装它的模组，没量）；自查写 `review.md`、`bench.md`、`summary.md`；`计划.md` 里远景默认值、雾那两句跟着改
-- [ ] 3.3 全量测试：合最新 main，推分支跑 CI，本机 `pwsh tools/ci/test.ps1 -Local`，两半同一提交通过
-- [ ] 3.4 归档，合回 main，推送，删分支；留言板写一行
+- [ ] 3.3 全量测试：成批合回（`docs/冲刺.md` 续期第 11 条），net-commands → open-to-lan → far-roofs → far-switch 叠成一串，两半在这一层跑一次
+- [x] 3.4 归档；两半过了按次序各合回 main，推送，删分支，留言板写一行
