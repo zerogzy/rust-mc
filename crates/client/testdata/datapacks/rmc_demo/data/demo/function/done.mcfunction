@@ -11,3 +11,18 @@ execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon item ~-1 ~1 ~ {Item
 execute as @e[type=block_display,tag=demo] run data modify entity @s transformation.scale set value [0.75f,0.75f,0.75f]
 execute store result score #things demo if entity @e[tag=demo,type=!sheep]
 tellraw @a [{"text":"展示实体和掉落物 "},{"score":{"name":"#things","objective":"demo"}},{"text":" 个；石头放大到 "},{"nbt":"transformation.scale[0]","entity":"@e[type=block_display,tag=demo,limit=1]"}]
+# 队伍、侧边栏、数字格式（commands-scoreboard）：标题金色，玩家在红队、带前缀，三行各一种格式
+team add red {"text":"红队","color":"red"}
+team modify red color red
+team modify red prefix "[红] "
+team join red @p
+scoreboard objectives add board dummy [{"text":"记分板","color":"gold"}," ",{"text":"侧边栏","color":"aqua"}]
+execute store result score @p board if entity @e[tag=demo]
+scoreboard players set 羊毛 board 9
+scoreboard players set 门票 board 3
+scoreboard players set #hidden board 99
+scoreboard players display name 羊毛 board {"text":"羊毛","color":"green"}
+scoreboard players display numberformat 羊毛 board styled {color:"yellow"}
+scoreboard players display numberformat 门票 board fixed {"text":"售完","color":"gray"}
+scoreboard objectives setdisplay sidebar board
+teammsg 只有红队看得到

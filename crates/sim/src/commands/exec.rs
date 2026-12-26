@@ -491,7 +491,7 @@ impl<'a> Ctx<'a> {
             match c {
                 Callback::Score { names, objective, result } => {
                     for n in names.iter() {
-                        self.cmds.scoreboard.set(n, objective, stored(*result));
+                        self.cmds.set_score(self.host, n, objective, stored(*result));
                     }
                 }
                 Callback::Data { place, path, num, scale, result } => {

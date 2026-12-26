@@ -75,6 +75,8 @@ pub(crate) enum Ty {
     Component,
     Tag,
     Compound,
+    /// 文字的样式（`StyleArgument`）；只认颜色，别的照收。
+    Style,
     /// `summon` 的 NBT。
     EntityNbt,
     /// 谓词等：id 或者写在这里的一段数据（`ResourceOrIdArgument`）。
@@ -657,11 +659,9 @@ impl Ty {
             Ty::Criteria => {
                 let name = word(r);
                 match name.as_str() {
-                    "dummy" | "trigger" => {}
-                    "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "food" | "air" | "armor" | "xp" | "level" => {
-                        missing.ignored.push(format!("记分准则 {name}（分数不会自己变）"));
-                    }
-                    n if n.contains(':') || n.starts_with("teamkill.") || n.starts_with("killedByTeam.") => {
+                    "dummy" | "trigger" | "deathCount" | "playerKillCount" | "totalKillCount" | "health" | "food" | "air" | "armor" => {}
+                    n if n.strip_prefix("teamkill.").or_else(|| n.strip_prefix("killedByTeam.")).is_some_and(|c| super::component::COLOR_NAMES.contains(&c)) => {}
+                    n if n.contains(':') || matches!(n, "xp" | "level") => {
                         missing.ignored.push(format!("记分准则 {name}（分数不会自己变）"));
                     }
                     _ => return Err(r.error_at(start, "argument.criteria.invalid", &[&name])),
@@ -670,10 +670,12 @@ impl Ty {
             }
             Ty::DisplaySlot => {
                 let name = r.read_unquoted();
-                if !matches!(name.as_str(), "list" | "sidebar" | "below_name") && !name.strip_prefix("sidebar.team.").is_some_and(|c| super::component::color(c).is_some()) {
+                if !matches!(name.as_str(), "list" | "sidebar" | "below_name") && !name.strip_prefix("sidebar.team.").is_some_and(|c| super::component::COLOR_NAMES.contains(&c)) {
                     return Err(r.error("argument.scoreboardDisplaySlot.invalid", &[&name]));
                 }
-                missing.ignored.push("记分板的显示".into());
+                if !name.starts_with("sidebar") {
+                    missing.ignored.push(format!("记分板显示在 {name}"));
+                }
                 Arg::Str(name)
             }
             Ty::Operation => {
@@ -829,6 +831,15 @@ impl Ty {
                 Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
                 _ => Arg::Str(read_id(r)?),
             },
+            Ty::Style => {
+                let t = snbt::read_tag(r)?;
+                let bad = |why: String| r.error_at(start, "argument.style.invalid", &[&why]);
+                let Some(c) = t.as_compound() else { return Err(bad(format!("不是样式：{t}"))) };
+                if let Some(v) = c.get("color").filter(|v| v.as_str().and_then(super::component::color).is_none()) {
+                    return Err(bad(format!("没有颜色 {v}")));
+                }
+                Arg::Tag(Arc::new(t))
+            }
             Ty::Path => Arg::Path(Arc::new(NbtPath::read(r)?)),
             Ty::Message => Arg::Message(Arc::new(message(r, tags, missing)?)),
             Ty::Function => {

@@ -18,6 +18,7 @@ pub mod preview;
 pub mod raster;
 pub mod recipe_book;
 pub mod screen;
+pub mod sidebar;
 pub mod sign;
 pub mod titles;
 pub mod vitals;
@@ -85,6 +86,8 @@ pub struct Gui {
     pub message: (String, i32),
     /// `title` 命令的。
     pub titles: titles::Titles,
+    /// 记分板的侧边栏：(哪一刻算的, 内容)。
+    pub sidebar: (u64, Option<sim::commands::Sidebar>),
     /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
     tips: std::collections::VecDeque<(String, i32)>,
     pub meters: vitals::Meters,
@@ -151,6 +154,7 @@ impl Gui {
             last_tool: None,
             message: (String::new(), 0),
             titles: Default::default(),
+            sidebar: Default::default(),
             tips: Default::default(),
             meters: Default::default(),
             death: None,

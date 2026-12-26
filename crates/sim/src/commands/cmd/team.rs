@@ -266,12 +266,12 @@ fn trigger(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let display = shown(c, &o);
     let Some(v) = a.opt_int("value") else {
         let new = old.wrapping_add(1);
-        c.cmds.scoreboard.set(&who, &o, new);
+        c.cmds.set_score(c.host, &who, &o, new);
         c.success(s, "commands.trigger.simple.success", &[&display]);
         return Ok(new);
     };
     let (new, key) = if a.has("add") { (old.wrapping_add(v), "commands.trigger.add.success") } else { (v, "commands.trigger.set.success") };
-    c.cmds.scoreboard.set(&who, &o, new);
+    c.cmds.set_score(c.host, &who, &o, new);
     c.success(s, key, &[&display, &v.to_string()]);
     Ok(new)
 }

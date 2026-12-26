@@ -10,6 +10,7 @@ mod cmd;
 mod component;
 mod coords;
 pub mod entities;
+mod criteria;
 mod entity;
 mod entity_nbt;
 mod exec;
@@ -29,6 +30,7 @@ pub use component::Line;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use tree::Parsed;
+pub use scoreboard::Sidebar;
 
 use crate::hooks::Hooks;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
@@ -169,6 +171,7 @@ pub struct Commands {
     /// 正在跑到点的排期时是 1：这时原版的世界时间已经加过 1（design.md D7）。
     ahead: u64,
     /// 队伍或成员变过，生物要看的那张表该换了。
+    seen: criteria::Seen,
     teams_changed: bool,
 }
 
@@ -242,6 +245,7 @@ impl Commands {
     pub fn tick(&mut self, host: &mut dyn Host) {
         self.sweep(host);
         if std::mem::take(&mut self.fresh) {
+        self.track(host);
             self.run_all(host, self.lib.tagged("minecraft:load"));
         }
         self.run_all(host, self.lib.tagged("minecraft:tick"));
@@ -306,6 +310,11 @@ impl Commands {
     pub fn save(&self, mobs: &[u32], items: &[u32], now: u64) -> Value {
         let nth = |list: &[u32], id: u32| list.iter().position(|x| *x == id);
         let key = |id: &EntityId| {
+    /// 玩家看到的侧边栏；没有设是 None。
+    pub fn sidebar(&self) -> Option<Sidebar> {
+        self.scoreboard.sidebar(crate::hooks::command::PLAYER_NAME)
+    }
+
             Some(match *id {
                 EntityId::Player => "player".to_string(),
                 EntityId::Mob(n) => format!("mob:{}", nth(mobs, n)?),
@@ -367,6 +376,7 @@ impl Commands {
             let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
             let data = t["data"].as_str().and_then(compound).unwrap_or_default();
             self.next_thing = self.next_thing.max(id as u32);
+        self.seen = criteria::Seen::loaded();
             self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data });
         }
         self.things.sort_by_key(|t| t.id);
