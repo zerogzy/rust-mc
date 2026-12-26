@@ -8,7 +8,7 @@
 
 ## 2. 照原版
 
-- [ ] 2.1 两个模组进 `world::old` 和 `modlist::old`；动物、庄稼、桶、蛋没装时照原版。测试：`sim/tests/vanilla_livestock.rs`，`modlist` 的 `scenario -- mod_loading::`，`world`、`sim`、`game`、`client` 全跑。
+- [x] 2.1 两个模组进 `world::old` 和 `modlist::old`；动物、庄稼、桶、蛋没装时照原版。测试：`sim/tests/vanilla_livestock.rs`，`modlist` 的 `scenario -- mod_loading::`，`world`、`sim`、`game`、`client` 全跑。
 
 ## 3. 收尾
 
