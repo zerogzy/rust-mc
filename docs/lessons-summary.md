@@ -54,7 +54,8 @@
 - 等跑分锁（`e2e.lock`）放开再编译时，放开后隔一两分钟再查一次，还空着才编；撞上了告诉对方是几点到几点。
 - 接新的模组 jar，除了单独测，还要和现有 jar 全放进 `run/mods/` 起一次 release 客户端：贴图层数（上限 8192）、暂存缓冲这类 GPU 上限只有这样才碰得到。
 - 合回 main 的合并、推送、删分支、删锁分几次调用做，每步确认了再做下一步，删锁放最后：先看 `origin/main` 的顶端是自己的合并提交。`git merge -F` 不认 `-`（标准输入），说明先写进文件。
-- 合并 main 时冲突解完先跑 `cargo check --workspace --all-targets`，过了再提交合并、再推送：git 不报冲突的地方也会编译不过；两边都留时看 `#[cfg(test)]` 有没有被并掉。
+- 合并 main 时冲突解完先跑 `cargo check --workspace --all-targets`，过了再提交合并、再推送：git 不报冲突的地方也会编译不过；两边都留时看 `#[cfg(test)]` 有没有被并掉。几层叠成一车时同样先查再开全量，并点名跑各层的守护测试。
+- `--ui-test` 的视图名写错不报错，拍到的是默认世界：先在 `crates/client/src` 搜到这个名字，再对图里有没有该有的东西。
 - 内存紧时后台编译会在会话空闲时被停掉：`-j 4`，开始前看空闲内存有没有 5 GB，后台跑着时用前台等待循环守着，不结束回合。
 - 两个以上的变更同时等着合回时，先做不推送的试合并找它们互相的冲突（`git merge-tree --write-tree --name-only` 试算，或在空 worktree 里依次合了编）；排在后面的把前面的分支顶端先合进来跑全量；`Cargo.toml` 两边都动过的跑 `cargo metadata --locked`，重复的键 git 不报。
 - 要跑兼容桥的 worktree，`run/java-home.txt` 在第一次编译之前放好：编译时找不到 JDK 25 只给一条警告、照样编得过，编出的程序不带 Java 那一半；编完才放的先 `cargo clean -p jvmbridge` 再编。
