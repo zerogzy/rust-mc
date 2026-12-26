@@ -10,6 +10,7 @@ pub mod cmd;
 pub mod command;
 pub mod curio;
 pub mod drops;
+pub mod effortless;
 pub mod essentials;
 pub mod gear;
 pub mod guns;

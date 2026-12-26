@@ -8,12 +8,12 @@
 
 ## 2. 枪
 
-- [ ] 2.1 `data.rs`、`stack.rs`、两份 JSON 搬进 `game`（只搬，单独提交）。验证：`game`、`client` 能编过，枪的测试过。
+- [x] 2.1 `data.rs`、`stack.rs`、两份 JSON 搬进 `game`（只搬，单独提交）。验证：`game`、`client` 能编过，枪的测试过。
 - [ ] 2.2 `GunAct`、命中、飞行物、`Show` 的新几项（D2、D3），`Host::guns` 去掉。验证：「枪由权威一侧结算」的场景在 `game` 里通过，逐刻对照相同。
 
 ## 3. 成片放置
 
-- [ ] 3.1 `shape.rs`、`pattern.rs`、`build.rs` 搬进 `game`（只搬，单独提交）。
+- [x] 3.1 `shape.rs`、`pattern.rs`、`build.rs` 搬进 `game`（只搬，单独提交）。
 - [ ] 3.2 `Action::Build`、`BuildHistory`（D4）。验证：「成片放置由权威一侧结算」的场景通过，逐刻对照相同。
 
 ## 4. 老界面
