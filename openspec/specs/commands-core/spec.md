@@ -336,12 +336,12 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 
 #### Scenario: 列为缺
 
-- **WHEN** 解析 `summon zombie ~ ~ ~`、`give @s enchanted_book`、`advancement grant @s everything`
+- **WHEN** 解析 `summon zombie ~ ~ ~`、`give @s enchanted_book`、`setblock ~ ~ ~ grindstone`
 - **THEN** 都解析得过，每条都列出缺的东西
 
 #### Scenario: 执行时
 
-- **WHEN** 执行 `give @s stone[custom_name="x"] 2` 和 `advancement grant @s everything`
+- **WHEN** 执行 `give @s stone[custom_name="x"] 2` 和 `summon zombie ~ ~ ~`
 - **THEN** 前一条给了 2 个叫 `x` 的石头；后一条失败，说明里有缺的东西
 
 #### Scenario: 原版也没有
