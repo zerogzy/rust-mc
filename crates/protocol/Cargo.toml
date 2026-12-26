@@ -5,4 +5,6 @@ edition.workspace = true
 
 [dependencies]
 net = { path = "../net" }
+# 登录验证的 SHA-1 和随机数，已经由 net 带进工作区
+ring = "0.17"
 world.workspace = true

@@ -6,11 +6,13 @@ use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use net::Bytes;
 use world::id::Identifier;
 
+use crate::auth::{SessionVerifier, Unavailable, in_background, server_hash};
 use crate::component::Component;
 use crate::connection::{Connection, ConnectionHandle, ConnectionOptions, SendError, generic};
 use crate::info::{ConnectionProtocol, PacketFlow, Received};
@@ -50,6 +52,10 @@ pub struct ServerOptions {
     pub max_players: usize,
     /// 单人玩家的档案：这个名字从内存通道进来时用它，不另算 UUID。
     pub singleplayer_profile: Option<GameProfile>,
+    /// 向谁验证账号；空的是离线模式。内存通道进来的不验证。
+    pub verifier: Option<Arc<dyn SessionVerifier>>,
+    /// 验证时把客户端的 IP 一起给账号服务器比，照 `prevent-proxy-connections`。
+    pub prevent_proxy_connections: bool,
     /// 装了哪些模组，协商失败时用来说明差在哪。
     pub mods: Vec<ModInfo>,
     pub timeouts: Timeouts,
@@ -62,6 +68,8 @@ impl Default for ServerOptions {
         ServerOptions {
             max_players: 20,
             singleplayer_profile: None,
+            verifier: None,
+            prevent_proxy_connections: false,
             mods: Vec::new(),
             timeouts: Timeouts::default(),
             connection: ConnectionOptions::default(),
@@ -104,6 +112,11 @@ pub trait ServerHooks {
     /// 有人不登录只问状态，照 `MinecraftServer.getStatus`。返回空就不回答，直接断开。
     fn status(&mut self) -> Option<ServerStatus> {
         None
+    }
+
+    /// 账号没验证过，`detail` 是给服主看的原因。对方已经要断开了，这里只用来记日志。
+    fn verification_failed(&mut self, name: &str, detail: &str) {
+        let _ = (name, detail);
     }
 
     fn can_bypass_player_limit(&mut self, profile: &GameProfile) -> bool {
@@ -174,6 +187,10 @@ enum Phase {
     Hello,
     /// 问过状态了：只等量往返时间的那个包，照 `ServerStatusPacketListenerImpl`。
     Status,
+    /// 要对方去账号服务器登记，等他说登记好了。
+    Key { name: String, challenge: Vec<u8> },
+    /// 在问账号服务器。
+    Authenticating { name: String, answer: Receiver<Result<Option<GameProfile>, Unavailable>> },
     WaitingForDupeDisconnect,
     /// 发了 `login_finished`，等确认。
     ProtocolSwitching,
@@ -222,6 +239,9 @@ pub struct ServerConnectionListener {
 }
 
 type Step = Result<(), Component>;
+
+/// 照 `ServerLoginPacketListenerImpl.serverId`，恒为空。
+const SERVER_ID: &str = "";
 
 fn unexpected(what: &str) -> Component {
     generic(format!("Unexpected {what}"))
@@ -341,7 +361,13 @@ impl Client {
             return Ok(());
         }
         match &mut self.phase {
-            Phase::Hello | Phase::Status | Phase::WaitingForDupeDisconnect | Phase::ProtocolSwitching => {
+            Phase::Hello
+            | Phase::Status
+            | Phase::Key { .. }
+            | Phase::Authenticating { .. }
+            | Phase::WaitingForDupeDisconnect
+            | Phase::ProtocolSwitching => {
+                self.poll_authentication(shared, hooks)?;
                 if let Phase::WaitingForDupeDisconnect = self.phase {
                     self.finish_login(shared)?;
                 }
@@ -392,6 +418,11 @@ impl Client {
                 let hello = r.get::<Hello>().ok_or_else(|| unexpected("login packet"))?;
                 self.on_hello(hello, shared, hooks)
             }
+            Phase::Key { .. } => {
+                let key = r.get::<ServerboundKey>().ok_or_else(|| unexpected("login packet"))?;
+                self.on_key(key, shared)
+            }
+            Phase::Authenticating { .. } => Err(unexpected("key packet")),
             Phase::WaitingForDupeDisconnect => Err(unexpected("hello packet")),
             Phase::ProtocolSwitching => {
                 if !r.is::<LoginAcknowledged>() {
@@ -431,11 +462,67 @@ impl Client {
         }
         let handle = self.connection.handle();
         let single = shared.options.singleplayer_profile.as_ref();
-        let profile = match single.filter(|p| handle.is_memory_connection() && p.name.eq_ignore_ascii_case(&hello.name)) {
+        let memory = handle.is_memory_connection();
+        let profile = match single.filter(|p| memory && p.name.eq_ignore_ascii_case(&hello.name)) {
             Some(p) => p.clone(),
+            None if shared.options.verifier.is_some() && !memory => {
+                let mut challenge = vec![0; 4];
+                ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
+                    .map_err(|_| generic("取不到随机数"))?;
+                let (server_id, should_authenticate) = (SERVER_ID.to_owned(), true);
+                handle.send(ClientboundHello { server_id, challenge: challenge.clone(), should_authenticate })?;
+                self.phase = Phase::Key { name: hello.name.clone(), challenge };
+                return Ok(());
+            }
             None => GameProfile::offline(&hello.name),
         };
-        handle.set_profile(profile.clone());
+        self.accept_profile(profile, shared, hooks)
+    }
+
+    /// 照 `handleKey`：对方说登记好了，去账号服务器查。
+    fn on_key(&mut self, key: &ServerboundKey, shared: &Shared) -> Step {
+        let Phase::Key { name, challenge } = &mut self.phase else { unreachable!("调用前查过") };
+        if key.challenge != *challenge {
+            return Err(generic("Protocol error"));
+        }
+        let info = self.connection.handle().transport().info();
+        // 没有会话密钥就认不出中间人，宁可不让进
+        let session = info.session.ok_or_else(|| generic("这条连接没有会话密钥，不能验证账号"))?;
+        let hash = server_hash(SERVER_ID, &session, challenge);
+        let ip = info.ip.filter(|_| shared.options.prevent_proxy_connections);
+        let verifier = shared.options.verifier.clone().expect("有它才会发挑战");
+        let name = std::mem::take(name);
+        let asked = name.clone();
+        let answer = in_background("User Authenticator", move || verifier.has_joined(&asked, &hash, ip));
+        self.phase = Phase::Authenticating { name, answer };
+        Ok(())
+    }
+
+    fn poll_authentication(&mut self, shared: &mut Shared, hooks: &mut dyn ServerHooks) -> Step {
+        let Phase::Authenticating { name, answer } = &self.phase else { return Ok(()) };
+        let answer = match answer.try_recv() {
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => Err(Unavailable("验证的线程没有给结果".into())),
+            Ok(r) => r,
+        };
+        let (reason, detail) = match answer {
+            Ok(Some(p)) if is_valid_player_name(&p.name) => return self.accept_profile(p, shared, hooks),
+            Ok(Some(p)) => {
+                (generic("Invalid characters in username"), format!("账号服务器给的名字不能用：{:?}", p.name))
+            }
+            Ok(None) => (
+                Component::translatable("multiplayer.disconnect.unverified_username"),
+                "没有在账号服务器登记".to_owned(),
+            ),
+            Err(Unavailable(why)) => (Component::translatable("multiplayer.disconnect.authservers_down"), why),
+        };
+        hooks.verification_failed(name, &detail);
+        Err(reason)
+    }
+
+    /// 知道是谁了。照 `verifyLoginAndFinishConnectionSetup`。
+    fn accept_profile(&mut self, profile: GameProfile, shared: &mut Shared, hooks: &mut dyn ServerHooks) -> Step {
+        self.connection.handle().set_profile(profile.clone());
         self.check_login(&profile, shared, hooks)?;
         // 照 `PlayerList.disconnectAllPlayersWithProfile`：先踢旧的，等它离开
         if let Some(old) = shared.players.get(&profile.id) {

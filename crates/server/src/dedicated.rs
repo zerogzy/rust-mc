@@ -464,7 +464,7 @@ impl ServerHooks for State {
         let shown = if self.properties.hide_online_players { 0 } else { MAX_PLAYER_SAMPLE };
         let sample = self.online.iter().take(shown).map(|p| match p.allows_listing {
             true => p.profile.clone(),
-            false => GameProfile { id: Uuid::default(), name: "Anonymous Player".into() },
+            false => GameProfile { id: Uuid::default(), name: "Anonymous Player".into(), properties: Vec::new() },
         });
         Some(ServerStatus {
             description: Component::literal(self.properties.motd.clone()),

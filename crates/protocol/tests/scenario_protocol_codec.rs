@@ -268,7 +268,7 @@ fn round_trip_boundaries() {
         round(&c::CHUNK_POS, v);
     }
 
-    round(&c::GAME_PROFILE, GameProfile { id: Uuid(7), name: "a".repeat(16) });
+    round(&c::GAME_PROFILE, GameProfile { id: Uuid(7), name: "a".repeat(16), properties: vec![] });
     round(&c::COMPONENT, Component::literal("石"));
     let nested = Component::Translatable {
         key: "rmc_test.key".into(),
