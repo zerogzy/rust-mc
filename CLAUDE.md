@@ -44,7 +44,7 @@
   关联：<OpenSpec 变更名 + 任务编号；按审查意见改的写明是哪条意见>
   ```
 
-- 模块取目录名：crate 名（`client`、`sim`、`world`、`gfx`、`assets`、`phys`、`geo`、`computer`、`server`、`earth`、`audio`、`jobs`、`profile`），以及 `shaders`、`rules`、`tools`、`research`、`docs`、`openspec`；根目录的配置（`Cargo.toml`、`.gitignore` 等）用 `repo`。跨模块的写主要的那个，正文里列出其他的。
+- 模块取目录名：`crates/` 下的用 crate 的目录名，`mods/` 下的用模组的目录名，以及 `shaders`、`rules`、`tools`、`research`、`docs`、`openspec`；根目录的配置（`Cargo.toml`、`.gitignore` 等）用 `repo`。跨模块的写主要的那个，正文里列出其他的。
 - 纯文档提交可以只写标题和「为什么」。
 - 修 bug 的提交写上引入问题的提交：`引入：<commit>`；查不到的写 `引入：未查到`。
 - 每个提交都要能单独构建（`cargo build --workspace` 能过）、相关单项测试能过，出问题时才能用 `git bisect` 二分找到是哪个提交搞坏的。分支上的中间提交只保证相关测试能过，所以在 main 上先用 `git bisect --first-parent` 定位到是哪一次合并，再到那个分支的提交里找。
@@ -74,7 +74,7 @@
 
 ### 参考代码
 
-- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）、`reference/NeoForge-26.3`（NeoForge 26.3.x 分支，commit `4dfee609`，2026-12-01；模组接口照它的命名和语义）、`reference/Iris`（Iris 的 `26.4` 分支，commit `82c5f0ad`，2026-12-23；光影包的读取、着色器改写和对接 Vulkan 照它的 Vulkan 路径，老的 OpenGL 分支不看）。
+- 参考资料在项目内的 `reference/`（不提交，只读）：`reference/原版源码-26.3`（原版 26.3 反编译源码）、`reference/参考光影`（Derivative、iterationT 光影包）、`reference/NeoForge-26.3`（NeoForge 26.3.x 分支，commit `4dfee609`，2026-12-01；模组接口照它的命名和语义）、`reference/Iris`（Iris 的 `26.4` 分支，commit `82c5f0ad`，2026-12-23；光影包的读取、着色器改写和对接 Vulkan 照它的 Vulkan 路径，老的 OpenGL 分支不看）、`reference/blessing-skin-server`（`dev` 分支，commit `52f6fefe`，2026-03-30）、`reference/blessing-skin-plugins`（`master`，commit `229f246a`，2026-12-23；其中 `plugins/yggdrasil-api` 是登录接口）、`reference/authlib-injector.wiki`（commit `554ecfb9`，2026-04-26；「Yggdrasil 服务端技术规范」）：账号系统参考这三份，入服验证的机制照原版。
 - 模组的源码和 jar 目前在项目外的 `C:\Users\12953\Desktop\MC-1.21.1-底层改写\`（`mod源码\`、`mods\`、`纯净版\`、`测试服\`），`tools/` 的导出脚本从那里读。只读，不改其中任何东西，也不在那里跑会写文件的命令。
 - 需要新的参考项目，clone 或复制到 `reference/` 下，并在本节记下版本（commit 或模组版本号）。
 - 照抄或摘用模组、光影包的代码时，在文件头写明来源，例如：
