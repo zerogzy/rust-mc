@@ -12,5 +12,5 @@
 ## 3. 收尾
 
 - [x] 3.1 自查一次，写 `review.md`、`debt.md`；`README.md` 或命令的说明里写清 `mail` 怎么填。
-- [ ] 3.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
-- [ ] 3.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。不跑客户端的端到端和跑分：这个变更不动客户端和模拟。
+- [x] 3.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
+- [x] 3.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。不跑客户端的端到端和跑分：这个变更不动客户端和模拟。
