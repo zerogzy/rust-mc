@@ -145,8 +145,8 @@ FTB Essentials 2101.1.10 的指令，作为模组 `ftbessentials` 提供：家�
 - **THEN** 垃圾桶是空的，物品栏里也没有那个石头
 
 #### Scenario: 戴帽子
-- **WHEN** 主手拿着石头、头上是铁头盔，发 `/hat`
-- **THEN** 头上是石头，主手是铁头盔
+- **WHEN** 主手拿着石头、头上是泥土，发 `/hat`
+- **THEN** 头上是石头，主手是泥土
 
 ### Requirement: 套件
 
