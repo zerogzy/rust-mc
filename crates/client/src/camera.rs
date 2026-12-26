@@ -7,7 +7,7 @@ use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
-use crate::game::{Game, Out, TICK};
+use crate::game::{Game, Out};
 use crate::guns::{Press, shoot::Field};
 use crate::options::Act;
 
@@ -41,6 +41,8 @@ pub struct Controller {
     mouse: (f64, f64),
     acc: f64,
     pt: f32,
+    /// 刻速（`tick` 命令）每帧用的状态，见 `tick_rate.rs`。
+    pub(crate) rate: crate::tick_rate::State,
     /// 放置 / 破坏方块。
     pub interact: crate::interact::Interact,
     pub hands: crate::hand::Hands,
@@ -101,6 +103,7 @@ impl Controller {
             keys: Keys::default(),
             mouse: (0.0, 0.0),
             acc: 0.0,
+            rate: Default::default(),
             pt: 0.0,
             interact: Default::default(),
             hands: Default::default(),
@@ -315,8 +318,10 @@ impl Controller {
         if self.guns.armed(&self.game.inv) {
             (self.interact.attack_down, self.interact.use_down) = (false, false);
         }
-        while self.acc >= TICK {
-            self.acc -= TICK;
+        // 一刻多长看刻速（`tick rate`），不比 50 毫秒短；多出来的刻在 `rate_frame` 里只跑世界
+        let tick = self.game.lv.tick.seconds_per_tick();
+        while self.acc >= tick {
+            self.acc -= tick;
             if n < 10 {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
@@ -332,7 +337,8 @@ impl Controller {
         if n > 10 {
             self.acc = 0.0; // 卡太久就不追了
         }
-        self.pt = (self.acc / TICK) as f32;
+        self.rate_frame(dt, n.min(10), w, fx);
+        self.pt = (self.acc / tick) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
         self.game.player.parkour_frame(self.pt);
         // ParCool HideInBlock：藏着时强制第三人称（背后）
@@ -455,12 +461,33 @@ impl Controller {
         self.guns.reset();
     }
 
+    /// 世界走完一刻以后本地的事：照事件表放声音和粒子，箱盖、机器和环境的动画。世界这一刻没动（`tick freeze`）时什么都不做。
+    pub(crate) fn world_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        if !t.ran {
+            return;
+        }
+        if let Some(looks) = t.looks.take() {
+            crate::home::cc::set_looks(looks);
+        }
+        // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
+        if t.swing {
+            self.hands.swing.start();
+        }
+        let p = &self.game.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        fx.show(std::mem::take(&mut t.shows), p.pos, eye);
+        fx.lids.tick(|p| w.block(p.x, p.y, p.z));
+        fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
+        crate::ambient::tick(&*w, &self.game.lv, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
+    }
+
     /// 权威一侧走完一刻以后本地的事：声音、粒子、手的动画、模组的客户端每刻事件。`now` = 刚走的是第几刻。
-    fn ticked(&mut self, t: ::game::Ticked, now: u64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+    fn ticked(&mut self, mut t: ::game::Ticked, now: u64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         crate::gui::PULL.store(self.game.hands_on.pull, std::sync::atomic::Ordering::Relaxed);
         crate::gui::BITE.store(self.game.hands_on.bite, std::sync::atomic::Ordering::Relaxed);
         self.eff_preview(w);
-        for e in t.events {
+        for e in std::mem::take(&mut t.events) {
             match e {
                 crate::interact::Event::Swing => self.hands.swing.start(),
                 crate::interact::Event::ItemUsed => self.hands.item_used(),
@@ -487,20 +514,7 @@ impl Controller {
         crate::modclient::client_tick(&self.game.player, &self.game.inv, &self.game.lv);
         self.warborn.tick(&self.game.inv, now);
         self.hands.swing.tick();
-        if let Some(looks) = t.looks {
-            crate::home::cc::set_looks(looks);
-        }
-        // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
-        if t.swing {
-            self.hands.swing.start();
-        }
-        let p = &self.game.player;
-        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        fx.show(t.shows, p.pos, eye);
-        fx.lids.tick(|p| w.block(p.x, p.y, p.z));
-        fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
-        crate::ambient::tick(&*w, &self.game.lv, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
-        crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
+        self.world_ticked(&mut t, w, fx);
         self.hold_things(fx);
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);

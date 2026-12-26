@@ -2,13 +2,16 @@
 //!
 //! 权威的步骤都在 `Game::tick` 里；`camera.rs` 的 `ticked` 是它之后本地的声音、粒子、动画，只许读 `self.game`。
 
-/// `camera.rs` 里 `fn ticked` 的函数体。
+/// `camera.rs` 里 `fn ticked` 和它调的 `fn world_ticked` 的函数体。
 fn ticked_body() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/camera.rs");
     let text = std::fs::read_to_string(path).unwrap().replace('\r', "");
-    let start = text.find("\n    fn ticked(").expect("camera.rs 里应有 fn ticked");
-    let end = start + 1 + text[start + 1..].find("\n    }\n").expect("fn ticked 应有结尾");
-    text[start..end].to_string()
+    let body = |head: &str| {
+        let start = text.find(head).unwrap_or_else(|| panic!("camera.rs 里应有 {head}"));
+        let end = start + 1 + text[start + 1..].find("\n    }\n").expect("函数应有结尾");
+        text[start..end].to_string()
+    };
+    body("\n    fn ticked(") + &body("\n    pub(crate) fn world_ticked(")
 }
 
 /// 这一行直接改权威状态吗：可变借用 `self.game`，或者给它的字段赋值、调会改它的方法。

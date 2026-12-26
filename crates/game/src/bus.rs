@@ -112,7 +112,8 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
         return;
     }
     inv.death_dropped = true;
-    if p.mode == sim::player::GameMode::Spectator {
+    // 规则 `keep_inventory` 开着时不掉（`Player.dropEquipment`）
+    if p.mode == sim::player::GameMode::Spectator || lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY) {
         return;
     }
     let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);

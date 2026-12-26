@@ -130,7 +130,7 @@ impl App {
     }
 
     /// 按指令键打开聊天栏，把 `text` 逐个字打进去（开头的 `/` 指令键已经打好）；`send` 时按回车发出去。
-    fn type_command(&mut self, text: &str, send: bool) {
+    pub(crate) fn type_command(&mut self, text: &str, send: bool) {
         use winit::keyboard::KeyCode;
         self.do_act(Act::Command);
         let Some(g) = self.gui.as_mut() else { return };

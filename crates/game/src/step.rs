@@ -7,6 +7,7 @@ use crate::vehicle::Vehicles;
 use crate::{Game, Show};
 use glam::DVec3;
 use sim::player::GameMode;
+use std::time::Instant;
 
 /// 这一刻的动作从哪来，和权威一侧要问宿主的事。现在是本地的按键，以后是连接上收到的包。
 pub trait Host<W>: Vehicles {
@@ -56,6 +57,8 @@ pub struct Ticked {
     pub events: Vec<Event>,
     /// 世界里发生的事要怎么表现（声音、粒子）。
     pub shows: Vec<Show>,
+    /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`looks`、`picked` 都是空的。
+    pub ran: bool,
     /// 处理器交出了挥手的命令。
     pub swing: bool,
     /// 身上的口袋电脑的样子（见 [`Game::world_tick`]）。
@@ -69,6 +72,12 @@ pub struct Ticked {
 impl Game {
     /// 走一刻。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
+        // 刻速走一步（commands-rules D5）。冲刺当中这一刻也是冲刺的一刻，要算进去（`MinecraftServer.runServer`：每个服务端刻之前问一次）
+        let began = Instant::now();
+        let rate = &mut self.lv.tick;
+        let counted = rate.is_sprinting() && rate.sprint_this_tick();
+        rate.tick();
+        let ran = rate.runs();
         // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物）
         let alive = self.player.alive();
         self.player.vitals.asleep = self.sleep.is_some();
@@ -109,28 +118,64 @@ impl Game {
         let (keys, aim) = (self.hands_on.keys, self.hands_on.aim);
         self.steer_tick();
         self.sit_tick(&*w, keys.shift);
-        let looks = self.world_tick(w, keys.shift, aim);
-        // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
-        let swing = crate::bus::has_swing(&self.lv);
-        // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子
-        let shows = self.settle(&Sight(&*w));
-        self.rain_on(&*w);
+        let mut t = Ticked { events, ran, ..Default::default() };
+        if ran {
+            self.world_part(w, &mut t);
+        }
         let opts = self.client.opts;
-        let (before, ground) = self.body_tick(w, keys, &opts, alive, aim);
+        let ground;
+        (t.before, ground) = self.body_tick(w, keys, &opts, alive, aim);
         let jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
         host.guns(self, w, jumped);
         self.tick_maps(&*w);
         self.butcher_tick();
-        let grab = self.player.mode != GameMode::Spectator && self.player.alive();
-        let picked = self.drops.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
-        self.machine_items(w);
+        if ran {
+            t.picked = self.drops_part(w);
+        }
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.check_menu(w);
         self.ticks += 1;
         self.pass_time();
-        Ticked { events, shows, swing, looks, before, picked }
+        let spent = began.elapsed().as_nanos() as u64;
+        self.lv.tick.record(spent);
+        if counted {
+            self.lv.tick.end_sprint_tick(spent);
+        }
+        t
+    }
+
+    /// 只有世界的一刻（刻速超过 20 或冲刺时多出来的）：函数、生物和方块、掉落物、机器吐的东西、死亡结算、时间。
+    /// 玩家的移动和手上的事不在这里；刻速走一步、记耗时由调用方做。
+    pub fn world_only_tick<W: EditWorld>(&mut self, w: &mut W) -> Ticked {
+        self.lv.clock = self.time.now().floor() as i64;
+        self.command_tick(w);
+        let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
+        self.world_part(w, &mut t);
+        t.picked = self.drops_part(w);
+        crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
+        self.pass_time();
+        t
+    }
+
+    /// 世界这一步：生物、方块走一刻，再结算。
+    fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
+        let (shift, aim) = (self.hands_on.keys.shift, self.hands_on.aim);
+        t.looks = self.world_tick(w, shift, aim);
+        // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
+        t.swing = crate::bus::has_swing(&self.lv);
+        // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子
+        t.shows = self.settle(&Sight(&*w));
+        self.rain_on(&*w);
+    }
+
+    /// 掉落物走一刻，机器吃吐物品。返回捡起来的在哪。
+    fn drops_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
+        let grab = self.player.mode != GameMode::Spectator && self.player.alive();
+        let picked = self.drops.tick(&*w, &self.player, grab, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        self.machine_items(w);
+        picked
     }
 
     /// 骑着：按住空格蓄力、松开起跳。

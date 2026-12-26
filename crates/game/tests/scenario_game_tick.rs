@@ -232,3 +232,21 @@ fn 还在旁边不关() {
     assert_eq!(g.menu.menu, Some(Menu::Chest(AT, None)));
     assert!(!closed(&g));
 }
+
+// game-authority / 一刻由一个入口推进：冻结着（`tick freeze`）世界不动、玩家照常；只有世界的一刻不动玩家
+#[test]
+fn 冻结和只有世界的一刻() {
+    let (mut g, mut w) = game();
+    g.player.pos = FEET + DVec3::Y * 1.5;
+    g.player.on_ground = false;
+    let (t0, y0) = (g.time.now(), g.player.pos.y);
+    let t = g.world_only_tick(&mut w);
+    assert!(t.ran);
+    assert_eq!((g.time.now() - t0, g.ticks, g.player.pos.y), (1.0, 0, y0), "时间走一刻，玩家的刻数和位置不动");
+    g.lv.tick.set_frozen(true);
+    let t = tick(&mut g, &mut w);
+    assert!(!t.ran && t.shows.is_empty() && t.picked.is_empty());
+    assert_eq!((g.time.now() - t0, g.ticks), (1.0, 1), "时间不走，玩家的刻数照走");
+    tick(&mut g, &mut w);
+    assert!(g.player.pos.y < y0, "玩家照样往下掉");
+}

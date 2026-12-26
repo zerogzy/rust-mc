@@ -477,7 +477,11 @@ impl Edits<'_> {
                 Did::Pass
             }
             Kind::Tnt if held == "flint_and_steel" => {
-                self.ignite(p);
+                // TntBlock.useItemOn：规则 `tnt_explodes` 关着时点不着，提示一句，交给打火石自己的用法
+                if !self.ignite(p) {
+                    h.say = Some(("block.minecraft.tnt.disabled", Vec::new()));
+                    return Did::Pass;
+                }
                 h.wear();
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
@@ -1090,8 +1094,11 @@ impl Edits<'_> {
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
-            for stack in list {
-                self.pop(p, stack);
+            // Block.popResource：规则 `block_drops` 关着时不掉
+            if self.lv.game_rules.on(crate::gamerules::Rule::BLOCK_DROPS) {
+                for stack in list {
+                    self.pop(p, stack);
+                }
             }
         }
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });

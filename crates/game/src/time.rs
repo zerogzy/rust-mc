@@ -47,6 +47,11 @@ impl Time {
         false
     }
 
+    /// 这一刻时间不走：画面也停在现在的时刻。
+    pub fn hold(&mut self) {
+        self.old = self.now;
+    }
+
     /// 不跑刻的时候过了 `dt` 秒：返回该走几刻。
     pub fn wait(&mut self, dt: f64, tick: f64) -> u32 {
         self.rest += dt;

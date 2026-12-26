@@ -193,6 +193,12 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
     }
+    fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.g.world_spawn, self.g.world_spawn_angle) = (Some(pos), [yaw, pitch]);
+    }
+    fn set_respawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.g.spawn, self.g.spawn_forced) = (Some((pos, yaw)), Some(pitch));
+    }
 }
 
 /// 一行指令发出去的结果：往聊天栏加这几行（文字、颜色）。
