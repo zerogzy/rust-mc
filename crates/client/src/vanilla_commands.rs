@@ -7,13 +7,14 @@ use crate::interact::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use serde_json::Value;
 use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::PermissionLevel;
+use sim::hooks::command::{CommandSource, PLAYER_NAME, PermissionLevel};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::Player;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use world::BlockId;
 use world::climate::Climate;
 
@@ -169,6 +170,26 @@ impl<W: EditWorld> Host for Game<'_, W> {
     }
     fn item_name(&self, id: BlockId) -> String {
         crate::gui::item_name_in(&self.c.game.cmd.words, id)
+    }
+    /// 写死的 FTB 指令（不看权限，只有名字），再是模组的。
+    fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
+        let ftb = crate::essentials::COMMANDS;
+        let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
+        if let Some(d) = self.c.game.lv.hooks.commands() {
+            let actor = crate::hooks::actor(&self.c.game.player, &self.c.game.inv);
+            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+            out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
+        }
+        out
+    }
+    fn debug_dir(&self) -> Option<PathBuf> {
+        Some(crate::paths::debug())
+    }
+    fn world_name(&self) -> String {
+        self.c.game.cmd.world.clone()
+    }
+    fn local_time(&self) -> [u16; 6] {
+        crate::save::local_time(std::time::SystemTime::now())
     }
     /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {

@@ -121,7 +121,7 @@
 - **THEN** 反馈 `commands.debug.function.success.single`，文件里依次有 `t:a`、设分数的命令和它的返回值、`[F] t:b size=1`、`say` 那条命令，`t:b` 里的比 `t:a` 里的多缩进 4 格
 
 #### Scenario: 函数里不能再跟踪
-- **WHEN** 函数里有一行 `debug function t:b`，用 `debug function` 执行它
+- **WHEN** 函数按 3 级权限解析（专用服务器的 `function-permission-level`；默认 2 级时这一行解析不了，函数不载入），里面有一行 `debug function t:b`，用 `debug function` 执行它
 - **THEN** 文件里有 `commands.debug.function.noRecursion` 的错误
 
 #### Scenario: 没有这个函数

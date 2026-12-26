@@ -61,7 +61,7 @@
 
 ### D5 数值提供器
 
-`numbers.rs`：浮点和整数共用一个 `enum Num`，从 NBT 解析（json 先换成 NBT，和命令里直接写的走同一条路），`NumCtx::float`、`NumCtx::int` 算。26.3 的 28 种浮点、23 种整数全部能解析；引擎没有的维度属性算到时报 `invalid`，记 `debt.md`；附魔等级在命令里没有，照原版当 0 级。
+`numbers.rs`：浮点和整数共用一个 `enum Num`，从 NBT 解析（json 先换成 NBT，和命令里直接写的走同一条路），`NumCtx::float`、`NumCtx::int` 算。26.3 的 28 种浮点、23 种整数全部能解析；引擎没有维度属性：浮点的照原版只认能变成浮点的 18 个名字，算到时报 `invalid`，记 `debt.md`，整数的原版没有一个属性能用，解析时就报错；附魔等级在命令里没有，照原版当 0 级。
 
 命令里的提供器照 `ResourceOrIdArgument` 先当名字读：`compute default integer 7` 的 `7` 是名字 `minecraft:7`，报没有这个元素；要写数得用 `+7` 或者 `{type:"minecraft:constant",value:7}`。
 

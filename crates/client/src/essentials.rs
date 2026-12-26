@@ -20,7 +20,7 @@ const HOMES: usize = 1;
 const BACKS: usize = 10;
 
 pub const COMMANDS: &[&str] = &[
-    "anvil", "back", "crafting", "delhome", "delwarp", "enderchest", "extinguish", "feed", "fly", "god", "hat", "heal", "help", "home", "jump", "kit", "listhomes", "listwarps", "playerspawn", "rtp", "sethome", "setwarp", "spawn", "speed", "stonecutter", "trashcan", "warp",
+    "anvil", "back", "crafting", "delhome", "delwarp", "enderchest", "extinguish", "feed", "fly", "god", "hat", "heal", "home", "jump", "kit", "listhomes", "listwarps", "playerspawn", "rtp", "sethome", "setwarp", "spawn", "speed", "stonecutter", "trashcan", "warp",
 ];
 
 const KIT: &[&str] = &["create_from_player_inv", "create_from_player_hotbar", "delete", "give", "list", "show", "cooldown", "set_autogrant"];
@@ -188,7 +188,7 @@ impl crate::App {
             self.chat(format!("<{you}> {line}"), WHITE);
             return;
         };
-        // 模组指令、/help、/heal、不认识的、死着的时候，都在 commands.rs 里办完；剩下的写死的指令接着往下走
+        // 模组指令、原版命令、/heal、不认识的，都在 commands.rs 里办完；剩下的写死的指令接着往下走
         let gui = self.gui.as_ref();
         let tr = |key: &str, args: &[String]| crate::commands::fill(gui.map_or(key.to_string(), |g| g.tr(key)), args);
         if let crate::commands::Reply::Lines(lines) = crate::commands::say(line, &mut self.camera, &mut crate::WorldEdit(&mut self.streamer, &self.lod), &tr) {

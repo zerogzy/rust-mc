@@ -13,7 +13,6 @@ pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const RED: u32 = 0xFFFF_5555;
 pub const GOLD: u32 = 0xFFFF_AA00;
 pub const AQUA: u32 = 0xFF55_FFFF;
-pub const YELLOW: u32 = 0xFFFF_FF55;
 pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 一行：(字, 颜色, 加进来时的刻)。
@@ -58,6 +57,11 @@ impl Chat {
         }
         self.lines.truncate(100);
         self.scroll = 0;
+    }
+
+    /// 聊天栏里的几行，新的在前。
+    pub fn said(&self) -> impl Iterator<Item = &str> {
+        self.lines.iter().map(|l| l.0.as_str())
     }
 
     pub fn clear(&mut self) {

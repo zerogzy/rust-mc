@@ -8,6 +8,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct State {
     pub engine: Commands,
+    /// 世界的名字。
+    pub world: String,
     /// 当前语言的文字（`Gui::words`），每帧换成最新的。
     pub words: Arc<HashMap<String, String>>,
     /// 聊天栏要多出来的几行（文字、颜色）。

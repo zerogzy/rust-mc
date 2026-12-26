@@ -6,6 +6,7 @@ use crate::gui::menu::NewWorld;
 use crate::options::Options;
 use crate::save;
 use glam::DVec3;
+use sim::commands::packs::Packs;
 use sim::player::GameMode;
 use std::path::Path;
 use std::sync::Arc;
@@ -74,9 +75,11 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     };
     let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
     let datapacks = loaded_or_new.then(|| cfg.root.join(dir).join("datapacks"));
-    let mut packs = structure_packs(datapacks.as_deref());
-    packs.extend(EXTRA_PACKS.get().into_iter().flatten().cloned());
-    let terrain = generator.terrain(seed, &bare, &generated, &packs)?;
+    // 地形（结构）和命令引擎读同一份名单：模组 jar 和世界 datapacks 目录里启用的包；不存档的自测世界只有模组的
+    let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(crate::paths::jar());
+    let mut sources = packs.paths();
+    sources.extend(EXTRA_PACKS.get().into_iter().flatten().cloned());
+    let terrain = generator.terrain(seed, &bare, &generated, &sources)?;
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
     if terrain.stem().generator != world::generator::flat_id() {
         generated.set_current(terrain.feature_set());
@@ -119,8 +122,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.game.lv = lv;
     camera.game.mobs = sim::mob::Mobs::new(seed as u64);
     camera.game.mobs.set_hooks(cfg.hooks.clone());
-    // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
-    camera.game.cmd.engine = sim::commands::Commands::new(datapacks, &cfg.hooks);
+    camera.game.cmd.engine = sim::commands::Commands::with_packs(packs, &cfg.hooks);
+    camera.game.cmd.world = name.clone();
     let mut mob_ids = Vec::new();
     if let Some(w) = &saved {
         // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
@@ -181,19 +184,6 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         fire_load(&mut o);
     }
     Ok(o)
-}
-
-/// 结构从哪些包读，照加载的次序：模组 jar（按文件名），再世界 `datapacks` 目录里的包（按名字；目录要有
-/// `pack.mcmeta`，和命令读数据包的规矩一样）。
-fn structure_packs(datapacks: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
-    let mut out: Vec<std::path::PathBuf> = modjar::get().jars.iter().map(|j| j.path.clone()).collect();
-    if let Some(rd) = datapacks.and_then(|d| std::fs::read_dir(d).ok()) {
-        let zip = |p: &std::path::Path| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"));
-        let mut packs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.join("pack.mcmeta").is_file() || zip(p)).collect();
-        packs.sort();
-        out.extend(packs);
-    }
-    out
 }
 
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。

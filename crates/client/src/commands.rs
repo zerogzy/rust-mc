@@ -4,7 +4,7 @@
 
 use crate::camera::Controller;
 use crate::essentials;
-use crate::gui::chat::{RED, WHITE, YELLOW};
+use crate::gui::chat::{RED, WHITE};
 use crate::interact::{EditWorld, Sight};
 use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME};
 use sim::hooks::{Ctx, Hooks};
@@ -19,16 +19,10 @@ pub enum Reply {
 }
 
 /// 发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-/// 写死的指令优先，不问权限；别的看世界允不允许作弊（`Game::command_level`）。玩家死着时除了 `/help` 都不执行。
+/// 写死的指令优先，不问权限；别的看世界允不允许作弊（`Game::command_level`）。玩家死着时照常执行，同原版。
 pub fn say(line: &str, c: &mut Controller, w: &mut impl EditWorld, tr: &dyn Fn(&str, &[String]) -> String) -> Reply {
     let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
     let Some(name) = cmd.split_whitespace().next() else { return Reply::Lines(Vec::new()) };
-    if name == "help" {
-        return Reply::Lines(vec![(help(&c.game.lv.hooks), YELLOW)]);
-    }
-    if !c.game.player.alive() {
-        return Reply::Lines(Vec::new());
-    }
     if name == "heal" {
         essentials::heal(&mut c.game.player);
         return Reply::Lines(Vec::new());
@@ -91,13 +85,6 @@ pub fn hints(before: &str, c: &Controller) -> Vec<String> {
         }
     }
     v
-}
-
-/// `/help` 那一行：写死的，再是模组的。
-fn help(hooks: &Hooks) -> String {
-    let mods = hooks.commands().map(|d| d.roots()).unwrap_or_default();
-    let mods = mods.into_iter().filter(|r| !essentials::COMMANDS.contains(r));
-    essentials::COMMANDS.iter().copied().chain(mods).map(|c| format!("/{c}")).collect::<Vec<_>>().join("  ")
 }
 
 /// 启动时：模组指令和写死的重名就写一条警告（执行的是写死的）。
