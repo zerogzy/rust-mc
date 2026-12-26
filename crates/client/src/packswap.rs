@@ -269,6 +269,7 @@ impl App {
         {
             eprintln!("界面叠加层编译失败：{e}");
         }
+        r.post().chain.forget();
         self.streamer.mesh.restart();
         self.lod.restart();
         self.ships.restart();

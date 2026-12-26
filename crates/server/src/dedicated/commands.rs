@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::BlockId;
 
+use super::accounts::Accounts;
 use super::{Online, State};
 use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
@@ -87,10 +88,29 @@ impl State {
         if line.is_empty() {
             return Vec::new();
         }
+        // 不是游戏命令，不进命令树，玩家发不了
+        if let Some(args) = line.strip_prefix("account").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
+            return self.account_command(args);
+        }
         let run = |c: &mut Commands, host: &mut dyn Host| c.execute_console(host, line);
         match self.run_command(line, PermissionLevel::Owners, Me::default(), run) {
             Some((out, said)) => said.into_iter().chain(console_lines(&out)).collect(),
             None => vec![NO_WORLD.into()],
+        }
+    }
+
+    /// 管自己带着的账号服务器。返回当场能说的；做完的回答在后面的刻里写进日志。
+    fn account_command(&mut self, args: &str) -> Vec<String> {
+        let Some(accounts) = &self.accounts else {
+            return vec!["没有带账号服务器：在 server.properties 里写 online-mode=true 和 rmc-account-server=embedded，再重启".into()];
+        };
+        match super::accounts::split(args) {
+            Err(why) => vec![why],
+            Ok(args) if args.is_empty() => Accounts::usage(),
+            Ok(args) => {
+                accounts.command(args);
+                Vec::new()
+            }
         }
     }
 
