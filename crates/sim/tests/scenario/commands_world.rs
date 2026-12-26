@@ -232,7 +232,7 @@ fn drawn() -> Vec<Drawn> {
             numbers,
         }
     };
-    let all: Vec<Drawn> = include_str!("data/random_sequences.tsv").lines().map(parse).collect();
+    let all: Vec<Drawn> = include_str!("../data/random_sequences.tsv").lines().map(parse).collect();
     // 规格点名的：种子 1 和 -7 各有两个以上的序列名，默认的和 `5 false true` 的，范围 1..100
     for seed in [1, -7] {
         for mode in [(0, true, true), (5, false, true)] {
