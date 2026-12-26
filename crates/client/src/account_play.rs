@@ -3,9 +3,8 @@
 //! - `form`：标题画面点进账号页，填好地址、邮箱、密码，截图（密码是星号）。
 //! - `choose`：接着登录，停在选角色，截图。
 //! - `done`：接着选第二个角色，截登录好的账号页。
-//! - `skin`：接着建一个超平坦世界，等皮肤下载好，第三人称从背后看皮肤和披风，截图。
+//! - `skin`：接着建一个超平坦世界，等皮肤下载好，第三人称从背后看皮肤和披风，截图。看光影包里的加 `--shaderpack <包>`。
 //! - `front`：同上，从前面看。
-//! - `pack`：同 `skin`，开着仓库里的测试光影包。
 //! - `hand`：同上，空着手，第一人称看手。
 //! - `bag`：同上，打开物品栏看小人。
 //!
@@ -24,7 +23,7 @@ use winit::event::{Ime, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
-const VIEWS: [&str; 8] = ["form", "choose", "done", "skin", "front", "pack", "hand", "bag"];
+const VIEWS: [&str; 7] = ["form", "choose", "done", "skin", "front", "hand", "bag"];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -51,12 +50,9 @@ fn saves() -> PathBuf {
 }
 
 /// 命令行：存档放临时目录。
-pub(crate) fn prepare(a: &mut crate::Args) {
+pub(crate) fn prepare(a: &crate::Args) {
     if is_view(a.ui_test.as_deref()) {
         crate::paths::set_saves(saves());
-        if a.ui_test.as_deref() == Some("account:pack") {
-            a.shaderpack = Some(crate::shader_view::TEST_PACK.into());
-        }
     }
 }
 
@@ -190,7 +186,8 @@ impl App {
                 Some(Status::SignedIn) => {}
                 s => return Err(format!("应该登录好了，现在 {s:?}")),
             },
-            8 if view == "done" => return Ok(Go::Shot),
+            // 皮肤下完了再截，不然删了临时目录又写回来
+            8 if view == "done" => return Ok(if self.wardrobe.as_ref().is_some_and(|w| w.busy()) { Go::Again } else { Go::Shot }),
             8 => self.click_do(el, Do::Back)?,
             // 临时目录里一个世界都没有，直接到新建世界
             9 => self.click_do(el, Do::Open(Page::Worlds))?,
@@ -210,6 +207,9 @@ impl App {
                     return Err("世界没打开".into());
                 }
                 let g = &mut self.camera.game;
+                if g.cmd.me.name != "TestTwo" {
+                    return Err(format!("世界里的玩家叫 {}", g.cmd.me.name));
+                }
                 (g.player.y_rot, g.player.x_rot) = (150.0, 10.0);
                 self.camera.camera_type = match view {
                     "hand" => CameraType::FirstPerson,

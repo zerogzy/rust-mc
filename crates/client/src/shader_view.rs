@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use world::{AIR, BlockId};
 
-pub(crate) const TEST_PACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../shaderpack/tests/data/测试包");
+const TEST_PACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../shaderpack/tests/data/测试包");
 /// 后台编译时，一帧最多这么久（毫秒）：换包前自己量的最长一帧的倍数，和不管多快都允许的。
 const SLOWER: f32 = 4.0;
 const ALLOWED: f32 = 100.0;

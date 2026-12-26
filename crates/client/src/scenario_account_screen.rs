@@ -1,15 +1,22 @@
-//! 能力 account-auth「账号页」的场景测试（openspec 变更 account-client）。
+//! 能力 account-auth「账号页」「单人游戏的身份」的场景测试（openspec 变更 account-client）。
 //!
+//! 「单人游戏的身份」从聊天栏的 `commands::say` 发命令，和游戏里同一条路；翻译是假的（[`tr`]）。
 //! 输入走菜单真的处理函数（鼠标按下、按键、输入法），登录走真的 HTTP，对面是进程里的假账号服务器（回环地址、随机端口）。
 //! 没有官方 jar 也能跑：每个字都画成缺字框，但是各占图集里自己的一格，所以从画出来的四边形认得出是哪个字。
 
+use crate::camera::Controller;
+use crate::commands::{Reply, hints, say};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
+use crate::gui::chat::{RED, WHITE};
 use crate::gui::menu::{Cmd, Menu, Page};
 use crate::options::Options;
+use crate::testkit::Flat;
 use account::Status;
 use account::fake::{FakeProfile, FakeServer};
-use protocol::Uuid;
+use glam::DVec3;
+use protocol::{GameProfile, Uuid};
+use sim::player::GameMode;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -288,4 +295,105 @@ fn plain_http_address_warns() {
     assert!(!warned("http://127.0.0.1"), "本机的不用");
     assert!(warned("http://203.0.113.7:8080/api/yggdrasil/"), "外网的 IP 也要警告");
     assert!(!warned("https://accounts.example.test/"), "加密的不用");
+}
+
+// ---------------- 单人游戏的身份 ----------------
+
+/// 假翻译：没有参数时 `<键>`，有参数时 `<键:参数,参数>`。
+fn tr(key: &str, args: &[String]) -> String {
+    if args.is_empty() { format!("<{key}>") } else { format!("<{key}:{}>", args.join(",")) }
+}
+
+/// 刚开的单人世界，允许作弊，没有模组。
+fn world() -> Controller {
+    let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    c.game.allow_commands = true;
+    // `list uuids` 里每个人的写法由命令那一侧翻译，用的是这张表
+    c.game.cmd.words = std::sync::Arc::new([("commands.list.nameAndId".to_string(), "%s (%s)".to_string())].into());
+    c
+}
+
+/// 发一行命令，聊天栏应正好多一行 `want`。
+#[track_caller]
+fn check(c: &mut Controller, line: &str, want: &str, color: u32) {
+    let Reply::Lines(out) = say(line, c, &mut Flat::default(), &tr) else { panic!("`{line}` 应直接给出聊天栏的行") };
+    assert_eq!(out, [(want.to_string(), color)], "`{line}` 的反馈");
+}
+
+/// 这个世界里的玩家处处都是 `me`，没有叫 `other` 的人。
+#[track_caller]
+fn assert_plays_as(c: &mut Controller, me: &GameProfile, other: &str) {
+    let name = &me.name;
+    // 命令跑到一半引擎不在 `Game` 里，这时也要拿得到
+    check(c, "/list uuids", &format!("<commands.list.players:1,8,{name} ({})>", me.id), WHITE);
+    let [a, b, d, e] = [96, 64, 32, 0].map(|n| (me.id.0 >> n) as i32);
+    check(c, "/data get entity @s UUID", &format!("<commands.data.entity.query:{name},[I; {a}, {b}, {d}, {e}]>"), WHITE);
+
+    // 直接写名字
+    check(c, &format!("/tag {name} add seen"), &format!("<commands.tag.add.success.single:seen,{name}>"), WHITE);
+    check(c, "/execute if entity @s[tag=seen]", "<commands.execute.conditional.pass_count:1>", WHITE);
+
+    // 选择器的 name=
+    check(c, &format!("/execute if entity @a[name={name}]"), "<commands.execute.conditional.pass_count:1>", WHITE);
+    check(c, &format!("/execute if entity @a[name={other}]"), "<commands.execute.conditional.fail>", RED);
+
+    // 分数记在名字下：用 @s 写，按名字读得到，别的名字下没有
+    let score = |c: &mut Controller, line: &str| {
+        let Reply::Lines(out) = say(line, c, &mut Flat::default(), &tr) else { panic!("`{line}` 应直接给出聊天栏的行") };
+        assert_eq!(out.len(), 1, "`{line}` 应正好一行：{out:?}");
+        out.into_iter().next().unwrap()
+    };
+    score(c, "/scoreboard objectives add kills dummy");
+    assert_eq!(score(c, "/scoreboard players set @s kills 7").1, WHITE);
+    let (text, color) = score(c, &format!("/scoreboard players get {name} kills"));
+    assert!(color == WHITE && text.starts_with(&format!("<commands.scoreboard.players.get.success:{name},7,")), "按名字应读到 7：{text}");
+    let (text, color) = score(c, &format!("/scoreboard players get {other} kills"));
+    assert!(color == RED && text.starts_with("<commands.scoreboard.players.get.null:"), "{other} 名下不该有分数：{text}");
+
+    // 补全
+    for before in ["tag", "scoreboard players get"] {
+        let all = hints(before, c);
+        assert!(all.iter().any(|s| s == name), "`/{before} ` 的补全里应有 {name}：{all:?}");
+        assert!(!all.iter().any(|s| s == other), "`/{before} ` 的补全里不该有 {other}：{all:?}");
+    }
+
+    // 内嵌的服务端认得的也是这个人
+    let online: Vec<&GameProfile> = c.local.server.players.iter().map(|p| &p.profile).collect();
+    assert_eq!(online.len(), 1, "只有本地玩家：{online:?}");
+    assert_eq!((&online[0].name, online[0].id), (name, me.id), "内嵌服务端里的档案");
+}
+
+/// account-auth / 单人游戏的身份 / 登录后进世界
+#[test]
+fn signed_in_player_enters_as_account() {
+    let fake = FakeServer::start();
+    fake.add_user(EMAIL, PASSWORD, vec![FakeProfile::new(ALICE, "Alice")]);
+    let mut s = Stage::open();
+    for (field, text) in [("Field(Address)", fake.root()), ("Field(Email)", EMAIL.into()), ("Field(Password)", PASSWORD.into())] {
+        s.click(field);
+        s.m.ime(&text);
+    }
+    s.click("SignIn");
+    s.settle();
+    assert!(s.status() == Status::SignedIn, "前提：登录好了");
+    assert_ne!(ALICE, Uuid::offline_player("Alice"), "前提：账号给的 UUID 和按名字算的离线 UUID 不同");
+
+    // 开世界时做的两步：从登录取档案，换上
+    let me = crate::who(s.g.login.as_ref().unwrap());
+    assert_eq!((me.name.as_str(), me.id), ("Alice", ALICE), "取到的应是账号的角色");
+    let mut c = world();
+    c.set_me(me.clone()).expect("应能换成账号的角色");
+    assert_plays_as(&mut c, &me, "Player");
+}
+
+/// account-auth / 单人游戏的身份 / 没登录进世界
+#[test]
+fn offline_player_keeps_identity() {
+    let s = Stage::new();
+    assert!(s.status() == Status::SignedOut, "前提：没有登录");
+    let me = GameProfile::offline("Player");
+    assert_eq!(crate::who(s.g.login.as_ref().unwrap()), me, "没登录取到的应是离线身份");
+    // 有账号登录以前就是这个 UUID，不能变
+    assert_eq!([96, 64, 32, 0].map(|n| (me.id.0 >> n) as i32), [-1608632253, -450807400, -1786055591, -2146546415]);
+    assert_plays_as(&mut world(), &me, "Alice");
 }

@@ -423,7 +423,7 @@ fn parse_args() -> Args {
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
-    account_play::prepare(&mut a);
+    account_play::prepare(&a);
     shader_view::prepare(&mut a);
     a
 }
@@ -4720,7 +4720,7 @@ impl App {
         let Some(login) = g.login.as_mut() else { return };
         login.poll();
         w.poll();
-        let me = login.account().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), |a| a.profile.clone());
+        let me = who(login);
         let skin = w.skin(&me, login.server(), false);
         self.camera.hands.look = w.look(&skin, self.options.model_part(options::CAPE));
         if let Some(i) = w.body(&skin).filter(|i| self.own_skin.as_ref().is_none_or(|o| !Arc::ptr_eq(o, i))) {
@@ -5362,6 +5362,9 @@ impl App {
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
+        if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
+            self.camera.set_me(who(login))?;
+        }
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
@@ -7246,6 +7249,11 @@ fn vanilla_attrs(ticks: f64, render_distance_blocks: f32, reach: f32) -> [[f32; 
 fn celestial_dir(angle_deg: f32) -> [f32; 3] {
     let a = angle_deg.to_radians();
     [-a.sin(), a.cos(), 0.0]
+}
+
+/// 本地玩家的档案：登录了是账号的角色，没登录是离线的。
+fn who(login: &account::Login) -> protocol::GameProfile {
+    login.account().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), |a| a.profile.clone())
 }
 
 /// 自动测试不碰用户的账号和皮肤缓存，用临时目录里的。
