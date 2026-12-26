@@ -20,6 +20,7 @@
 extern crate game;
 mod boxes;
 mod shaderpacks;
+mod skins;
 mod ships;
 mod cc_hand;
 mod cc_audio;
@@ -44,6 +45,7 @@ mod screens;
 mod stagelines;
 mod ui_play;
 mod parity_play;
+mod account_play;
 mod uiwire;
 mod commands;
 mod tick_rate;
@@ -208,6 +210,10 @@ mod scenario_game_tick;
 mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_menu_actions;
+#[cfg(test)]
+mod scenario_account_screen;
+#[cfg(test)]
+mod scenario_player_skin;
 mod modkeys;
 mod sound;
 use game::inventory;
@@ -263,7 +269,7 @@ mod iedyn;
 mod mekdyn;
 mod iewire;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -419,6 +425,7 @@ fn parse_args() -> Args {
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
+    account_play::prepare(&a);
     shader_view::prepare(&mut a);
     a
 }
@@ -481,6 +488,10 @@ struct App {
     swap: packswap::Swap,
     /// 换资源包的视图（`--ui-test packs:swap`，见 `packs_view.rs`）走到哪一步。
     packs_play: Option<packs_view::Play>,
+    /// 皮肤大图；没有官方 jar 时没有。
+    wardrobe: Option<skins::Wardrobe>,
+    /// 拿枪的手现在用的皮肤。
+    own_skin: Option<Arc<account::Image>>,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -631,6 +642,8 @@ struct App {
     options_play: Option<shader_view::OptionsPlay>,
     /// 五处照原版对齐的试玩（`--ui-test parity:<哪一个>`，见 `parity_play.rs`）。
     parity_play: Option<parity_play::ParityPlay>,
+    /// 账号试玩（`--ui-test account:<哪一个>`，见 `account_play.rs`）。
+    account_play: Option<account_play::AccountPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1385,6 +1398,8 @@ impl App {
                 m if m.starts_with("ui-play:") => {}
                 // 五处照原版对齐的试玩（vanilla-parity-2）：在 parity_play.rs 里每帧走
                 m if m.starts_with("parity:") => {}
+                // 账号试玩（account-client）：在 account_play.rs 里每帧走
+                m if m.starts_with("account:") => {}
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1544,7 +1559,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
@@ -4705,7 +4720,28 @@ impl App {
         });
     }
 
+    /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
+    fn dress(&mut self) {
+        let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
+        let Some(login) = g.login.as_mut() else { return };
+        login.poll();
+        w.poll();
+        let me = who(login);
+        let skin = w.skin(&me, login.server(), false);
+        self.camera.hands.look = w.look(&skin, self.options.model_part(options::CAPE));
+        if let Some(i) = w.body(&skin).filter(|i| self.own_skin.as_ref().is_none_or(|o| !Arc::ptr_eq(o, i))) {
+            guns::look::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
+            self.own_skin = Some(i);
+        }
+        for p in w.take_uploads() {
+            if let Some(r) = self.renderer.as_mut() {
+                r.put_skin(p);
+            }
+        }
+    }
+
     fn frame(&mut self, el: &ActiveEventLoop) {
+        self.dress();
         let now = Instant::now();
         // 用相邻两帧开始时刻的间隔（包含画画面的时间），否则游戏时间会比真实时间慢。
         // 最多补 0.5 秒（物理每帧最多补跑 10 刻，和原版一样）。
@@ -4736,6 +4772,7 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.account_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -4922,7 +4959,6 @@ impl App {
                 }
                 if let Some(mut sc) = g.screen.take() {
                     let mut pv = g.preview.take();
-                    let skin = g.skin.take();
                     let held = self.camera.game.inv.selected_stack().map(|s| s.id);
                     let gear = self.camera.gear();
                     if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &self.herd) {
@@ -4936,11 +4972,10 @@ impl App {
                     g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game, &mut jei, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
-                            pp.draw(g2, c, rect, size, mouse, p, held, gear, skin.as_ref());
+                            pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
                         }
                     });
                     g.jei = Some(jei);
-                    g.skin = skin;
                     g.preview = pv;
                     g.screen = Some(sc);
                 }
@@ -5053,6 +5088,7 @@ impl App {
                     || self.cmd_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.account_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5349,6 +5385,9 @@ impl App {
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
+        if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
+            self.camera.set_me(who(login))?;
+        }
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
@@ -6742,7 +6781,7 @@ impl ApplicationHandler for App {
             PresentPolicy::LowLatency
         };
         let size = window.inner_size();
-        let Loaded { herd, terrain: assets, skin, animations } = self.assets.take().and_then(|h| h.join().ok()).unwrap_or_default();
+        let Loaded { herd, terrain: assets, skins, animations } = self.assets.take().and_then(|h| h.join().ok()).unwrap_or_default();
         self.animations = animations;
         if assets::packs::active().is_empty() && self.options.resource_packs.iter().any(|i| i != assets::packs::VANILLA) {
             // 启动时没装上，退回去了（`packswap::first_bake`）
@@ -6752,6 +6791,7 @@ impl ApplicationHandler for App {
         }
         let (herd, models) = herd.unwrap_or_else(mobs::Herd::load_shared);
         self.herd = Some(herd);
+        self.wardrobe = skins::Wardrobe::new(skins, if self.automated { test_file("skins") } else { paths::skins() });
         // 游戏界面：自己开一个 jar 句柄（界面贴图第一次用时才读）。
         {
             let jar_path = assets::find_jar(self.args.jar.as_deref());
@@ -6759,10 +6799,7 @@ impl ApplicationHandler for App {
             let jar = jar_path.as_deref().and_then(|p| assets::Jar::open(p).ok());
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
-            g.skin = skin.as_ref().map(|s| (s.width, s.height, s.pixels.clone()));
-            if let Some(s) = &skin {
-                guns::look::texture_of("#skin", || gfx::ModelTexture { width: s.width, height: s.height, pixels: s.pixels.clone() });
-            }
+            g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
@@ -6779,7 +6816,7 @@ impl ApplicationHandler for App {
             let display = window.display_handle()?.as_raw();
             let handle = window.window_handle()?.as_raw();
             let shaders = paths::shaders();
-            Ok(Renderer::new(display, handle, (size.width, size.height), policy, &assets, skin.as_ref(), &models, shaders)?)
+            Ok(Renderer::new(display, handle, (size.width, size.height), policy, &assets, self.wardrobe.as_mut().map(|w| w.take_uploads()).unwrap_or_default(), &models, shaders)?)
         })();
         match renderer {
             Ok(r) => {
@@ -7245,12 +7282,23 @@ fn celestial_dir(angle_deg: f32) -> [f32; 3] {
     [-a.sin(), a.cos(), 0.0]
 }
 
+/// 本地玩家的档案：登录了是账号的角色，没登录是离线的。
+fn who(login: &account::Login) -> protocol::GameProfile {
+    login.account().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), |a| a.profile.clone())
+}
+
+/// 自动测试不碰用户的账号和皮肤缓存，用临时目录里的。
+fn test_file(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("rmc-test-client-{}", std::process::id())).join(name)
+}
+
 /// 开窗口之前在后台读好的东西。
 #[derive(Default)]
 struct Loaded {
     herd: Option<(mobs::Herd, gfx::MobModels)>,
     terrain: gfx::TerrainAssets,
-    skin: Option<gfx::Skin>,
+    /// 默认皮肤：贴图名 → 贴图。
+    skins: HashMap<String, Arc<account::Image>>,
     animations: Vec<assets::bake::Animation>,
 }
 
@@ -7389,17 +7437,17 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             }
         }
 
-        // 原版默认皮肤：宽臂 Steve（64×64）。
-        let skin = jar.texture("entity/player/wide/steve").ok().filter(|i| i.width == 64 && i.height == 64).map(|i| gfx::Skin {
-            width: i.width,
-            height: i.height,
-            pixels: i.pixels,
-        });
-        if skin.is_none() {
-            eprintln!("读不到 Steve 皮肤，第三人称不画玩家");
+        // 原版的 18 套默认皮肤（64×64）
+        let skin = |name: String| {
+            let i = jar.texture(&name).ok().filter(|i| i.width == 64 && i.height == 64)?;
+            Some((name, Arc::new(account::Image { width: i.width, height: i.height, pixels: i.pixels })))
+        };
+        let skins: HashMap<_, _> = skins::default_names().into_iter().filter_map(skin).collect();
+        if skins.is_empty() {
+            eprintln!("读不到默认皮肤，第三人称不画玩家");
         }
         println!("从 {} 读取原版资源：{:.1} ms", path.display(), t.elapsed().as_secs_f32() * 1000.0);
-        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain, skin, animations })
+        Ok(Loaded { herd: Some(mobs::Herd::load_shared()), terrain, skins, animations })
     };
     match load() {
         Ok(a) => a,
@@ -7466,7 +7514,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7485,6 +7533,8 @@ fn main() {
         packs: Default::default(),
         swap: Default::default(),
         packs_play: None,
+        wardrobe: None,
+        own_skin: None,
         pools,
         view,
         lod_levels,
@@ -7580,6 +7630,7 @@ fn main() {
         ui_play: None,
         options_play: None,
         parity_play: None,
+        account_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7637,6 +7688,7 @@ fn main() {
 
     app.ui_play_start();
     app.parity_play_start();
+    app.account_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {

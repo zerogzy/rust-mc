@@ -722,7 +722,7 @@ impl Client {
 }
 
 /// 照 `StringUtil.isValidPlayerName`；另外不许空名字。
-fn is_valid_player_name(name: &str) -> bool {
+pub fn is_valid_player_name(name: &str) -> bool {
     (1..=16).contains(&name.len()) && name.bytes().all(|c| (33..127).contains(&c))
 }
 
