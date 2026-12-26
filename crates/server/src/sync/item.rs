@@ -78,7 +78,8 @@ impl Seen {
         self.shots.values_mut().for_each(|(at, _)| at.since += 1);
         for (at, [_, spilt], _) in self.pails.values_mut() {
             at.since += 1;
-            *spilt += (*spilt > 0) as u32;
+            // 和他那边一样到顶就停
+            *spilt = (*spilt + (*spilt > 0) as u32).min(u16::MAX as u32);
         }
     }
 

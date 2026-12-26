@@ -48,6 +48,22 @@ fn 站着不动不发() {
     assert_eq!(syncs, 10, "每 400 刻每只发一次位置");
 }
 
+// embedded-server / 生物由包更新 / 站着不动不发（踢翻很久的奶桶，刻数到顶了）
+#[test]
+fn 奶桶数到顶不发() {
+    let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative);
+    (g.time.speed, g.time.paused, g.mobs.freeze) = (1.0, true, true);
+    let (mut s, mut c) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端应建得起来");
+    g.mobs.pails.push(sim::mob::farm::Pail { id: 1, spilt: u16::MAX, ..sim::mob::farm::Pail::new(DVec3::new(2.0, 64.0, 5.0), 0) });
+    let first = tick(&mut g, &mut s, &mut c);
+    assert_eq!(first.iter().filter(|p| p.get::<ClientboundAddEntity>().is_some()).count(), 1);
+    for t in 1..=20 {
+        for p in tick(&mut g, &mut s, &mut c) {
+            assert!(p.get::<protocol::game::level::ClientboundSetTime>().is_some(), "第 {t} 刻不该发 {p:?}");
+        }
+    }
+}
+
 // embedded-server / 实体在线上有不重复的编号 / 不撞号
 #[test]
 fn 线上的编号() {
