@@ -53,17 +53,17 @@
 
 自己的粒子写 `rust_mc:<名字>`，客户端交给 `World::puff`；别的交给 `put_particles`。`rust_mc:level_chunk` 已经用了这个命名空间；登记模组时没有保留它，真有模组叫 `rust_mc` 才会混，不在这里加检查，记在 `debt.md`。
 
-`options`：`dust` 是颜色和大小，`entity_effect` 是颜色，`block` 一类和 `item` 是编号，照 `ParticleTypes` 各自的编码；没有写的是空的。
+`options`：模组的粒子也能带颜色、大小、方块，按粒子类型定编码的话两端都要知道是哪种粒子，所以不分类型，统一写一个字节说明有哪几样，后面跟着颜色、大小、编号；都没有就是空的。
 
 包的字段变了，`PROTOCOL_VERSION` 加一。`chunk-sync` 也要加，后合的那个再加一。
 
 ### D4 自己的包
 
-`rust_mc:show`：`kind`（变长整数）加 `data`（字节，最多 64 KiB）。各种怎么编在 `server/src/effects.rs`，读和写放在一起，客户端调它的读，和 `entity-sync` 的做法一样。
+`rust_mc:show`：`kind`（变长整数）加 `data`（字节，上限同别的不定形数据，2 MiB）。各种怎么编在 `server/src/effects.rs`，读和写放在一起，客户端调它的读，和 `entity-sync` 的做法一样。
 
 - 14 种一次性的：`Survey`、`Crash`、`Trail`、`Firework`、`Flip`、`Tap`、`Flushed`、`Bounce`、`Parkour`、`GunHit`、`Burst`、`Smoke`、`Rumble`、`Launch`。
-- `Missiles`：飞着的榴弹、火箭、手雷现在各在哪。有的时候每刻发，没有了再发一次空的。
-- 枪的特效名、飞行物的物品名在权威一侧是 `&'static str`。读回来时到枪的数据里找同一个名字，找不到的不放，并打印一次；不为收到的字符串永久占内存。
+- `Missiles`：飞着的榴弹、火箭、手雷现在各在哪。有的时候每刻发，没有了再发一次空的。只走世界的一刻（刻速加快）不推进飞行物，那一刻 `Ticked.missiles` 是空的，要看 `Game` 里是不是真没有了。
+- 枪的特效名、飞行物的物品名在权威一侧是 `&'static str`，读回来要找同一个名字，不为收到的字符串永久占内存。特效从客户端画得出来的那张固定的表里找，表里没有的客户端本来就不画；飞行物从枪的数据里找，找不到的整个包不要。
 - `Firework` 的 `tag`、`Flushed` 的物品带的是本进程表里的编号，只有内存连接时才对，和 `entity-sync` 的物品一样，记在 `debt.md`。
 - 读不出来的（长度不对、编号超出方块表）整个包不要，打印一次，不断开、不崩。
 
