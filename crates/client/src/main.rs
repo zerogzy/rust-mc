@@ -47,6 +47,7 @@ mod stagelines;
 mod ui_play;
 mod parity_play;
 mod account_play;
+mod accept_play;
 mod multiplayer_play;
 mod uiwire;
 mod commands;
@@ -692,6 +693,8 @@ struct App {
     account_play: Option<account_play::AccountPlay>,
     /// 多人界面试玩（`--ui-test multiplayer:<哪一个>`，见 `multiplayer_play.rs`）。
     multiplayer_play: Option<multiplayer_play::MultiplayerPlay>,
+    /// 联机总验收的遥控（`--ui-test accept:<名字>`，见 `accept_play.rs`）。
+    accept_play: Option<accept_play::AcceptPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1484,6 +1487,8 @@ impl App {
                 m if m.starts_with("account:") => {}
                 // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
                 m if m.starts_with("multiplayer:") => {}
+                // 联机总验收（net-acceptance）：在 accept_play.rs 里每帧走
+                m if m.starts_with("accept:") => self.camera.game.drops.list.clear(),
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -4880,6 +4885,7 @@ impl App {
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
+        self.accept_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -7677,7 +7683,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.levels()));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)) || accept_play::is_menu_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7796,6 +7802,7 @@ fn main() {
         parity_play: None,
         account_play: None,
         multiplayer_play: None,
+        accept_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7860,6 +7867,7 @@ fn main() {
     app.parity_play_start();
     app.account_play_start();
     app.multiplayer_play_start();
+    app.accept_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {
