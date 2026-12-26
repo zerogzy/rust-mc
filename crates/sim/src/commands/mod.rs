@@ -14,6 +14,8 @@ mod component;
 mod conditions;
 mod coords;
 mod criteria;
+pub mod dialog;
+pub mod display;
 pub mod entities;
 mod entity;
 mod entity_nbt;
@@ -25,6 +27,7 @@ mod item_test;
 mod loot;
 pub mod nbt;
 mod numbers;
+mod own;
 pub mod packs;
 mod particle_args;
 pub mod path;
@@ -32,6 +35,7 @@ mod riding;
 pub mod scoreboard;
 mod selector;
 mod server;
+pub mod share;
 mod slots;
 pub mod snbt;
 mod source;
@@ -43,10 +47,11 @@ mod usage;
 
 pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
 pub use cmd::poi_tags;
-pub use component::Line;
+pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use own::Own;
 pub use spectating::Watching;
 pub use scoreboard::Sidebar;
 pub use server::{Ban, NameAndId, ServerHost};
@@ -116,6 +121,8 @@ pub trait Host {
     /// 聊天栏多一行。
     fn message(&mut self, text: String, color: Option<u32>);
     fn title(&mut self, t: TitleCmd);
+    /// 给玩家打开这个对话框，None 是关掉。没有界面的宿主不用管。
+    fn dialog(&mut self, _d: Option<std::sync::Arc<dialog::Dialog>>) {}
     /// 语言键和参数变成字；没有这个键时返回键本身。
     fn translate(&self, key: &str, args: &[String]) -> String;
     /// 物品显示的名字。
@@ -158,6 +165,10 @@ pub trait Host {
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
     }
+    /// 同 [`Self::column`]，没加载就当场生成一份只读的（`/spreadplayers` 看远处的地面）；生成不了是 None。
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.column(cx, cz)
+    }
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
 
@@ -181,6 +192,18 @@ pub trait Host {
     /// 专用服务器的名单、连接、存盘（管理命令用）；单人没有。
     fn server(&mut self) -> Option<&mut dyn ServerHost> {
         None
+    }
+    /// 对局域网开放着的端口（`MinecraftServer.getPort`）；没开放是 None（openspec 变更 open-to-lan）。
+    fn published(&self) -> Option<u16> {
+        None
+    }
+    /// 对局域网开放（`IntegratedServer.publishServer`），`port` 是 0 时由系统分配。得到端口；开不了是 None。
+    fn publish(&mut self, _guest_commands: bool, _port: u16) -> Option<u16> {
+        None
+    }
+    /// 不再开放，断开来客；本来就没开放是 false。
+    fn unpublish(&mut self) -> bool {
+        false
     }
     /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
     fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
@@ -268,6 +291,8 @@ impl std::ops::Deref for Me {
 pub struct Commands {
     /// 本地玩家是谁。
     pub me: Me,
+    /// 他在生物那边的编号；0 是 0 号位的 [`crate::mob::PLAYER`]。
+    pub who: u32,
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
@@ -304,6 +329,11 @@ pub struct Commands {
     /// 玩家的进度，和上一刻的玩家（advancements）。
     progress: advancement::Progress,
     watch: advancement::Watch,
+    /// 读过几次数据包；`progress` 照第几次的听的。
+    loads: u32,
+    listening: u32,
+    /// 血条、秒表、后处理效果（commands-display）。
+    display: display::Display,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -411,6 +441,7 @@ impl Commands {
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+        self.loads += 1;
         self.relisten();
     }
 
@@ -493,7 +524,21 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
-        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name)
+        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name, &|n| match n {
+            args::Named::BossBar => self.display.bars.iter().map(|b| b.id.clone()).collect(),
+            args::Named::Stopwatch => self.display.watches.keys().cloned().collect(),
+            args::Named::PostEffect => display::POST_EFFECTS.map(str::to_string).to_vec(),
+        })
+    }
+
+    /// 载入了的对话框。
+    pub fn dialogs(&self) -> &std::sync::Arc<dialog::Dialogs> {
+        &self.lib.book.dialogs
+    }
+
+    /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
+    pub fn share(&self, level: PermissionLevel, keep: &dyn Fn(&str) -> bool, out: &mut share::SharedTree) {
+        self.tree().share(level, keep, out);
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
@@ -512,6 +557,7 @@ impl Commands {
         if host.level().tick.runs() && host.level().game_rules.on(crate::gamerules::Rule::ADVANCE_TIME) {
             self.clocks.the_end.tick();
         }
+        self.name_transmitters(host);
         self.sync_teams(host);
     }
 
@@ -644,6 +690,9 @@ impl Commands {
         if !things.is_empty() {
             v["things"] = json!(things);
         }
+        if let Some(d) = self.display.save() {
+            v["display"] = json!(d);
+        }
         v
     }
 
@@ -714,5 +763,6 @@ impl Commands {
         self.schedule = part::<Vec<(String, u64)>>(v, "schedule").into_iter().map(|(id, left)| Scheduled { at: now + left, id }).collect();
         self.schedule.sort_by_key(|s| s.at);
         self.sequences = part(v, "random");
+        self.display = part::<display::Saved>(v, "display").into();
     }
 }

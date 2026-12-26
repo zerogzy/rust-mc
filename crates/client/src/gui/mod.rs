@@ -2,9 +2,11 @@
 //! 坐标全是 GUI 像素（屏幕像素 / GUI 缩放），颜色是 ARGB（sRGB 数值）。
 
 pub mod atlas;
+pub mod bars;
 pub mod canvas;
 pub mod chat;
 pub mod death;
+pub mod experience;
 pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
@@ -61,7 +63,7 @@ pub struct Gui {
     pub atlas: Atlas,
     pub font: font::Font,
     pub icons: icons::Icons,
-    jar: Option<assets::Jar>,
+    pub(crate) jar: Option<assets::Jar>,
     index: Option<assets::AssetIndex>,
     sprites: HashMap<String, Option<Rect>>,
     /// 服务器图标，按内容的哈希。不放进 `sprites`：那些换资源包时要重读。
@@ -81,6 +83,8 @@ pub struct Gui {
     pub sidebar: (u64, Option<sim::commands::Sidebar>),
     /// 右上角弹出的提示。
     pub toasts: toasts::Toasts,
+    /// 血条和定位栏。
+    pub bars: bars::Bars,
     /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
     tips: std::collections::VecDeque<(String, i32)>,
     pub meters: vitals::Meters,
@@ -175,6 +179,7 @@ impl Gui {
             titles: Default::default(),
             sidebar: Default::default(),
             toasts: Default::default(),
+            bars: Default::default(),
             tips: Default::default(),
             meters: Default::default(),
             death: None,
@@ -378,6 +383,7 @@ impl Gui {
             self.sprites.insert(name, r);
         }
         self.mod_missing.clear();
+        self.forget_waypoint_styles();
         if let Some(j) = self.jar.as_mut() {
             self.font.reload(j);
         }
@@ -394,7 +400,14 @@ impl Gui {
         let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
-        img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()))
+        let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
+        // 暗角贴图的深浅写在颜色里（原版用乘的混合），界面只会按透明度盖：挪到透明度上
+        if name == "misc/vignette"
+            && let Some(img) = &mut img
+        {
+            img.pixels.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[255, 255, 255, p[0]]));
+        }
+        img
     }
 
     /// 官方 jar 根目录里的图（`pack.png`）。

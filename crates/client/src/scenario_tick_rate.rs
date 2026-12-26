@@ -121,8 +121,14 @@ impl Play {
     }
 
     /// 聊天栏里有几条冲刺结束的那句。
-    fn reports(&self) -> usize {
-        self.c.game.cmd.chat.iter().filter(|l| l.0.contains(REPORT)).count()
+    fn reports(&mut self) -> usize {
+        self.c.news();
+        self.c.replica.chat.lines.iter().filter(|l| l.to_string().contains(REPORT)).count()
+    }
+
+    fn clear_chat(&mut self) {
+        self.c.news();
+        self.c.replica.chat.lines.clear();
     }
 }
 
@@ -340,7 +346,7 @@ fn sprint_frozen(dt: f64) {
     let was = p.at();
     p.ok("tick sprint 200");
     assert!(p.c.game.lv.tick.is_sprinting(), "前提：开始冲刺了");
-    p.c.game.cmd.chat.clear();
+    p.clear_chat();
     // 等它结束：补跑受真实时间的预算限制，要几帧说不准
     let mut frames = 0;
     while p.c.game.lv.tick.is_sprinting() {
@@ -354,7 +360,7 @@ fn sprint_frozen(dt: f64) {
     assert_eq!(done.world - was.world, 201, "每帧 {dt} 秒：冲刺 200 刻，加上解冻的那一刻，游戏刻应正好多 201（用了 {frames} 帧，其间玩家走了 {} 刻）", done.player - was.player);
     assert!((done.day - was.day - 201.0).abs() < 1e-6, "世界时间应正好走 201，实际走了 {}", done.day - was.day);
     assert!(p.c.game.lv.tick.is_frozen(), "冲刺结束后世界应还是冻结的");
-    assert_eq!(p.reports(), 1, "聊天栏应有一条 {REPORT}：{:?}", p.c.game.cmd.chat);
+    assert_eq!(p.reports(), 1, "聊天栏应有一条 {REPORT}：{:?}", p.c.replica.chat.lines);
     // 冲刺时玩家还是每秒 20 刻
     let most = (frames as f64 * dt / 0.05).ceil() as i64;
     assert!(done.player - was.player <= most, "冲刺的 {frames} 帧里玩家最多走 {most} 刻，实际走了 {}", done.player - was.player);
@@ -373,7 +379,7 @@ fn 停止冲刺以后恢复平常的速度() {
     let mut p = Play::new();
     p.ok("tick sprint 1d");
     assert!(p.c.game.lv.tick.is_sprinting(), "前提：开始冲刺了");
-    p.c.game.cmd.chat.clear();
+    p.clear_chat();
     let was = p.at();
     for _ in 0..6 {
         p.frame(FRAME);
@@ -387,7 +393,7 @@ fn 停止冲刺以后恢复平常的速度() {
     assert!(!p.c.game.lv.tick.is_sprinting() && !p.c.game.lv.tick.is_frozen(), "停止冲刺以后不在冲刺，也没冻结");
     // 把停下来那一帧的零头走掉，再量 1 秒
     p.frame(FRAME);
-    assert_eq!(p.reports(), 1, "停止冲刺以后聊天栏应有一条 {REPORT}：{:?}", p.c.game.cmd.chat);
+    assert_eq!(p.reports(), 1, "停止冲刺以后聊天栏应有一条 {REPORT}：{:?}", p.c.replica.chat.lines);
     let was = p.at();
     p.run(1.0);
     let now = p.at();

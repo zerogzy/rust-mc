@@ -178,6 +178,8 @@ pub struct Mob {
     ride: Option<[f32; 3]>,
     mating: u8,
     pub leash: Option<Tie>,
+    /// 主人的 UUID，从高到低四段（`TamableAnimal.DATA_OWNERUUID_ID`）。驯服了却是 None 的算 0 号位玩家的（旧存档）。
+    pub owner: Option<[i32; 4]>,
     /// 摞在谁头上（动物编号，0 = 站在地上）。
     pub on: u32,
     /// 胡萝卜钓竿催着跑：(过了几刻, 一共几刻)。
@@ -255,6 +257,10 @@ impl Mob {
     }
     pub fn at(&self, pt: f64) -> DVec3 {
         self.old.lerp(self.pos, pt)
+    }
+    /// 画面上这一帧眼睛在哪（`Entity.getEyePosition(partialTick)`）。
+    pub fn eye_at(&self, pt: f64) -> DVec3 {
+        self.at(pt) + DVec3::Y * self.height() * 0.85
     }
     fn cell(&self) -> IVec3 {
         (self.pos + DVec3::Y * 0.1).floor().as_ivec3()
@@ -398,13 +404,32 @@ fn nearest(players: &[Env], pos: DVec3, pick: impl Fn(&Env) -> bool) -> Option<&
     best.map(|b| b.1)
 }
 
+/// 水平距离的平方。
+fn flat(a: DVec3, b: DVec3) -> f64 {
+    a.with_y(0.0).distance_squared(b.with_y(0.0))
+}
+
 /// 离最近的玩家的水平距离的平方。
 fn flat2(players: &[Env], pos: DVec3) -> f64 {
     players.iter().map(|p| p.flat2(pos)).fold(f64::INFINITY, f64::min)
 }
 
-/// 这只动物该理哪个玩家（multi-player-sim design.md D3）：正在打的、牵着它的、10 格内拿着它吃的东西的、看得见的里最近的。
-fn focus<'a>(players: &'a [Env], m: &Mob) -> &'a Env {
+/// 在 `/forceload` 的区块里：离玩家再远也照常走、不收走。
+fn kept(forceloads: &std::collections::BTreeSet<(i32, i32)>, pos: DVec3) -> bool {
+    !forceloads.is_empty() && forceloads.contains(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4))
+}
+
+/// 见 [`Mobs::owned_by`]。
+fn owned(people: &[(u32, [i32; 4])], m: &Mob, who: u32) -> bool {
+    m.has(flag::TAME)
+        && match m.owner {
+            Some(u) => people.iter().any(|p| *p == (who, u)),
+            None => who == PLAYER,
+        }
+}
+
+/// 这只动物该理哪个玩家（multi-player-sim design.md D3）：正在打的、牵着它的、主人、10 格内拿着它吃的东西的、看得见的里最近的。
+fn focus<'a>(players: &'a [Env], people: &[(u32, [i32; 4])], m: &Mob) -> &'a Env {
     if let [only] = players {
         return only;
     }
@@ -416,7 +441,8 @@ fn focus<'a>(players: &'a [Env], m: &Mob) -> &'a Env {
     let food = |p: &Env| p.pos.distance_squared(m.pos) < 100.0 && brain::tempting(m, p);
     // 模组类型的 Goal 自己挑
     let food = || if m.kind.is_builtin() { nearest(players, m.pos, food) } else { None };
-    of(m.target).or(held).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
+    let owner = || players.iter().find(|p| p.seen && owned(people, m, p.who));
+    of(m.target).or(held).or_else(owner).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
 }
 
 /// 这一刻对外面做的事。
@@ -534,19 +560,24 @@ pub struct Mobs {
     grid: Grid,
     /// 谁在哪个队（`team` 命令）。
     teams: teams::Teams,
-    /// 玩家打死了的生物的编号，命令引擎每刻取走（记分准则 `totalKillCount` 等）。
-    pub slain: Vec<u32>,
+    /// (玩家, 他打死了的生物的编号)，命令引擎每刻取走（记分准则 `totalKillCount` 等）。
+    pub slain: Vec<(u32, u32)>,
     finder: path::Finder,
     boxes: Vec<Aabb>,
     /// 已经放过动物的区块。
     seen: HashSet<(i32, i32)>,
     /// 刚读档：身边的区块当作放过了。
     skip: bool,
-    /// 玩家最近打的、最近打玩家的：狗帮忙。
-    foe: u32,
+    /// 在场玩家的编号和 UUID，拿着整局游戏的一方每刻写。
+    pub people: Vec<(u32, [i32; 4])>,
+    /// (玩家, 他最近打的、最近打他的, 哪一刻)：狗帮主人。
+    foes: Vec<(u32, u32, u64)>,
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
+    /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
+    pub border: crate::border::Bounds,
+    pub forceloads: std::collections::BTreeSet<(i32, i32)>,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -566,6 +597,9 @@ pub struct Mobs {
     pub feeders: HashSet<IVec3>,
     /// 这一刻（两刻之间是上一刻）的各个玩家。
     players: Vec<Env>,
+    /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
+    /// 调 [`Self::tick_all`] 之前填，走完清空。
+    pub watchers: Vec<DVec3>,
     /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
     butcher: Option<&'static str>,
     /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
@@ -605,9 +639,12 @@ impl Mobs {
             boxes: Vec::new(),
             seen: HashSet::new(),
             skip: false,
-            foe: 0,
+            people: Vec::new(),
+            foes: Vec::new(),
             out: Out::default(),
             world: Default::default(),
+            border: Default::default(),
+            forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
             sniffed: 0,
@@ -619,6 +656,7 @@ impl Mobs {
             cages: Vec::new(),
             feeders: HashSet::new(),
             players: Vec::new(),
+            watchers: Vec::new(),
             butcher: None,
             cow_care: 0.3,
             spent: HashMap::new(),
@@ -860,7 +898,7 @@ impl Mobs {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
-        if by == PLAYER {
+        if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
         }
         if damage > 0.0 &&self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
@@ -912,29 +950,29 @@ impl Mobs {
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
             // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
-            if by == PLAYER && fate == harm::Fate::Die {
-                self.slain.push(id);
+            if is_player(by) && fate == harm::Fate::Die {
+                self.slain.push((by, id));
                 self.out.note(Trigger::PlayerKilledEntity, &[id], Some(Hit::player(cause, damage)));
             }
             return;
         }
         if !kind.is_builtin() {
             // 模组类型逃不逃、还不还手由它的 Goal 看 remember_hurt 记下的
-        } else if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(m.has(flag::TAME) && is_player(by)) && !baby {
+        } else if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(is_player(by) && owned(&self.people, m, by)) && !baby {
             (m.target, m.grudge) = (by, 400);
         } else {
             m.scare = 100;
             m.stop();
         }
         if is_player(by) {
-            self.foe = id;
+            self.quarrel(by, id);
         }
         // 狼、野猪、郊狼成群还手
         if matches!(kind, Kind::Wolf | Kind::Boar | Kind::FeralWolf | Kind::Coyote | Kind::Bee) && by != 0 {
-            let list = &mut self.list;
+            let (list, people) = (&mut self.list, &self.people);
             self.grid.near(pos, 16.0, |k| {
                 let Some(o) = list.get_mut(k) else { return };
-                if o.kind == kind && o.target == 0 && o.alive() && !o.baby() && !(o.has(flag::TAME) && is_player(by)) && o.id != by && o.pos.distance_squared(pos) < 256.0 {
+                if o.kind == kind && o.target == 0 && o.alive() && !o.baby() && !(is_player(by) && owned(people, o, by)) && o.id != by && o.pos.distance_squared(pos) < 256.0 {
                     (o.target, o.grudge) = (by, 400);
                     o.wake();
                 }
@@ -1212,6 +1250,25 @@ impl Mobs {
         self.tick_all(v, std::slice::from_ref(env));
     }
 
+    /// 是不是玩家 `who` 驯服的（`TamableAnimal.isOwnedBy`）。
+    pub fn owned_by(&self, m: &Mob, who: u32) -> bool {
+        owned(&self.people, m, who)
+    }
+
+    /// 玩家 `who` 和 `foe` 打起来了：他的狗帮忙（`OwnerHurtTargetGoal`、`OwnerHurtByTargetGoal`）。
+    pub fn quarrel(&mut self, who: u32, foe: u32) {
+        match self.foes.iter_mut().find(|f| f.0 == who) {
+            Some(f) => (f.1, f.2) = (foe, self.tick),
+            None => self.foes.push((who, foe, self.tick)),
+        }
+    }
+
+    /// 玩家走了：编号会给下一个进来的人用，别把旧账算到他头上。
+    pub fn forget(&mut self, who: u32) {
+        self.foes.retain(|f| f.0 != who && f.1 != who);
+        self.slain.retain(|s| s.0 != who);
+    }
+
     /// 编号是 id 的玩家这一刻的样子。
     fn player(&self, id: u32) -> Option<&Env> {
         self.players.iter().find(|p| p.who == id)
@@ -1265,7 +1322,8 @@ impl Mobs {
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
-            if d2 > radius * radius || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
+            if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
                 m.still = true;
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
@@ -1284,14 +1342,16 @@ impl Mobs {
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
             let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
             let mut m = std::mem::replace(m, shell);
-            self.tick_one(&w, focus(players, &m), &mut m, d2);
+            self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;
         }
         self.follow();
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);
         let far = radius + 40.0;
-        let gone = |m: &Mob| !m.has(flag::KEEP) && flat2(players, m.pos) >= far * far;
+        let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
+        let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
+        let gone = |m: &Mob| !m.has(flag::KEEP) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1314,6 +1374,7 @@ impl Mobs {
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
         self.list.retain(|m| m.death < 20 && !gone(m) && !(peaceful && monster(m.kind)));
+        self.forceloads = forced;
     }
 
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
@@ -1472,8 +1533,11 @@ impl Mobs {
             match self.fate(v, m, 0) {
                 harm::Fate::Die => {
                     // getKillCredit：刚被玩家打过的算玩家的
+                    if is_player(m.attacker) && m.attacked > 0 {
+                        self.slain.push((m.attacker, m.id));
+                    }
+                    // 这里是世界那一段，记下的进度都算 0 号位的，所以只记他的
                     if m.attacker == PLAYER && m.attacked > 0 {
-                        self.slain.push(m.id);
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
                     self.loot(v, m, 0);
@@ -1613,7 +1677,9 @@ impl Mobs {
         // 撞
         let bbox = m.bbox();
         let want = m.vel;
-        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 }), Ctx::default(), &mut self.boxes);
+        let reach = bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 });
+        let leafy = collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
+        self.border.walls(m.pos, &reach, &mut self.boxes);
         let mut mv = collide::collide_with_shapes(want, &bbox, &self.boxes);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
         if hit(mv) && m.on_ground {
@@ -1703,6 +1769,7 @@ impl Mobs {
             s.age += 1;
             let to = s.pos + s.vel;
             let wall = collide::raycast(w, s.pos, to);
+            let wall = self.border.clip(s.pos, wall.unwrap_or(to)).or(wall);
             let end = wall.unwrap_or(to);
             let mut gone = wall.is_some() || s.age > 400 || s.pos.y < w.height().void();
             let mut struck = None;
@@ -1849,7 +1916,8 @@ impl Mobs {
         let variant = self.n(5) as u8;
         for i in 0..n {
             let (x, z) = (x + self.n(11) as i32 - 5, z + self.n(11) as i32 - 5);
-            if !v.loaded(x >> 4, z >> 4) {
+            // 要整个区块都在世界边界里（`ServerLevel.canSpawnEntitiesInChunk`）
+            if !v.loaded(x >> 4, z >> 4) || !self.border.has_column(x >> 4, z >> 4) {
                 continue;
             }
             let y = v.roof(x, z);

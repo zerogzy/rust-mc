@@ -626,6 +626,12 @@ impl<'a> Ctx<'a> {
                         let _ = place.store(self, root);
                     }
                 }
+                // 中途删掉了的血条，原版改的是那个已经没人用的对象
+                Callback::Bar { id, max, result } => {
+                    if let Some(b) = self.cmds.display.bars.iter_mut().find(|b| b.id == **id) {
+                        *(if *max { &mut b.max } else { &mut b.value }) = stored(*result);
+                    }
+                }
                 Callback::Top => self.results.push((ok, v)),
                 Callback::Sum(sum) => sum.set(Some(sum.get().unwrap_or(0).wrapping_add(v))),
                 Callback::Cond { expected, source, out } => {
@@ -652,7 +658,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `sendFailure`，不算命令出错。
-    fn complain(&mut self, s: &Source, t: Text) {
+    pub fn complain(&mut self, s: &Source, t: Text) {
         if !s.silent && !self.traced(s, &t) {
             self.feedback.push(Feedback::Failure(t));
         }

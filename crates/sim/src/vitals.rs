@@ -64,6 +64,8 @@ pub enum Cause {
     PlayerAttack,
     /// 说不上来的（generic）。
     Generic,
+    /// 在世界边界外面（outside_border）。
+    OutsideBorder,
     /// 按数据来的种类（`damage` 命令）：护甲、难度这些照它的标签算。
     Typed(crate::damage_type::Typed),
 }
@@ -74,7 +76,7 @@ impl Cause {
         if let Cause::Typed(t) = self {
             return t.ty.is("bypasses_armor");
         }
-        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
+        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic | Cause::OutsideBorder)
     }
 
     /// 原版 `DamageType` 的 message id。
@@ -112,6 +114,7 @@ impl Cause {
             Cause::Fusion => "mekanismgenerators.fusion",
             Cause::PlayerAttack => "player",
             Cause::Generic => "generic",
+            Cause::OutsideBorder => "outsideBorder",
             Cause::Typed(t) => &t.ty.message_id,
         }
     }
@@ -152,6 +155,7 @@ impl Cause {
             Cause::Fusion => "mekanismgenerators:fusion",
             Cause::PlayerAttack => "minecraft:player_attack",
             Cause::Generic => "minecraft:generic",
+            Cause::OutsideBorder => "minecraft:outside_border",
             Cause::Typed(t) => &t.ty.id,
         }
     }
@@ -276,13 +280,15 @@ pub enum Effect {
     BloodLust,
     /// 原版：虚弱，近战每级 −4。
     Weakness,
+    /// 原版：隐身，生物不画、不出现在定位栏上（玩家自己身上还照样画）。
+    Invisibility,
     /// 模组注册的效果，编号是注册顺序（`crate::effect`）。
     Mod(u16),
 }
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 57] = [
+    pub const ALL: [(Effect, &'static str); 58] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -340,6 +346,7 @@ impl Effect {
         (Effect::DirtyHands, "dirty_hands"),
         (Effect::BloodLust, "blood_lust"),
         (Effect::Weakness, "weakness"),
+        (Effect::Invisibility, "invisibility"),
     ];
 
     /// 名字；模组注册的是完整 id。
@@ -1038,6 +1045,10 @@ impl Player {
         // LivingEntity.baseTick
         if !self.vitals.asleep && self.in_wall(w) {
             self.harm(w, Cause::InWall, 1.0);
+        } else if !self.border.bounds().has_box(&self.bbox())
+            && let Some(n) = self.border.damage(self.border.bounds().distance(self.pos.x, self.pos.z))
+        {
+            self.harm(w, Cause::OutsideBorder, n);
         }
         let eye = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z).floor().as_ivec3();
         if self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column" {
@@ -1352,6 +1363,8 @@ impl Player {
             let mut r = || (self.vitals.rand() as f64 - 0.5) * 16.0;
             let mut q = DVec3::new(r(), r(), r());
             q += self.pos;
+            // 收进世界边界（`LivingEntity.randomTeleport`）
+            q = self.border.bounds().clamp(q);
             let (x, z) = (q.x.floor() as i32, q.z.floor() as i32);
             if !w.column_loaded(x, z) {
                 continue;

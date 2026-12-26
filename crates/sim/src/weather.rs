@@ -145,7 +145,7 @@ impl Edits<'_> {
     pub(crate) fn precipitation(&mut self, centers: &[IVec3], radius: i32) {
         let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for (x, z) in crate::grow::columns(centers, radius) {
+        for (x, z) in crate::grow::columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
             let r = self.lv.random();
             let at = IVec3::new(x * 16 + (r & 15) as i32, 0, z * 16 + (r >> 4 & 15) as i32);
             // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16

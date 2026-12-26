@@ -364,7 +364,7 @@ fn fill_crowns(padded: &[BlockId]) -> Option<Vec<BlockId>> {
     out
 }
 
-/// 网格化一个带 1 格边框的 18³ 区段。`far`：远景（只画整格方块，随机变体固定用第一个；水当不透明的整块）。
+/// 网格化一个带 1 格边框的 18³ 区段。`far`：远景（只画整格方块，随机变体固定用第一个；水、半砖、楼梯、玻璃当不透明的整块）。
 /// `fine`：带近处细节（树叶片）。
 pub fn mesh_section(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool) -> Option<SectionMesh> {
     mesh_with(padded, pos, far, fine, SPLIT.load(std::sync::atomic::Ordering::Relaxed) && !far)
@@ -384,7 +384,9 @@ fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bo
     };
     let mut cubes: Vec<Option<&[u16; 6]>> = vec![None; 4096];
     // 树叶也当实心的：贴着它的面、埋在它里面的枝干都不画
-    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 && !split || far && r.states[b as usize].fluid != 0).collect();
+    // 远景里半砖、楼梯、玻璃用的整格材质
+    let roof = |id: BlockId| if far && crate::is_roof(id) { vis.roofs.get(&id) } else { None };
+    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 && !split || far && r.states[b as usize].fluid != 0 || roof(b).is_some()).collect();
     // 远景里每种流体的六面材质，下标是编号
     let far_fluids: Vec<[u16; 6]> = if far { (0..r.fluids.len()).map(|k| [vis.far_fluid(k as u8); 6]).collect() } else { Vec::new() };
     let mut calm = Vec::new();
@@ -412,6 +414,11 @@ fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bo
                     if (0..6).all(|d| padded[at(d)] == id) && matches!(vis.look(id), Look::None) {
                         continue;
                     }
+                }
+                if let Some(mats) = roof(id) {
+                    cubes[y << 8 | z << 4 | x] = Some(mats);
+                    any_cube = true;
+                    continue;
                 }
                 let wp = [pos[0] * 16 + x as i32, pos[1] * 16 + y as i32, pos[2] * 16 + z as i32];
                 if r.states[id as usize].fluid != 0 {
