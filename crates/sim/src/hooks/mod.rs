@@ -29,6 +29,8 @@ mod ext;
 mod entity;
 mod fluid;
 mod inside;
+mod time;
+pub use time::{TimeCtx, TimeService};
 mod menus;
 mod generator;
 mod worldgen;
