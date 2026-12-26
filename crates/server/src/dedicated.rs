@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use net::{Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
+use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use account::AccountServer;
 use protocol::game::chat::*;
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
-use protocol::status::{MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
+use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
 use protocol::*;
 use world::id::Identifier;
 
@@ -72,6 +72,7 @@ struct State {
     properties: DedicatedServerProperties,
     player_list: PlayerList,
     data: Arc<ServerData>,
+    favicon: Option<Bytes>,
     /// 按进来的先后。
     online: Vec<Online>,
     next_entity_id: i32,
@@ -144,10 +145,15 @@ impl DedicatedServer {
             account_check: account_server.map(check_account_server),
             print_log: tuning.log,
             log: Vec::new(),
+            favicon: None,
             properties,
         };
         state.info(format!("启动服务器，版本 {GAME_VERSION}"));
         warnings.into_iter().for_each(|w| state.warn(w));
+        match load_icon(&dir.join("server-icon.png")) {
+            Ok(icon) => state.favicon = icon,
+            Err(why) => state.warn(why),
+        }
         state.log_list_warnings();
         if state.properties.white_list && state.player_list.whitelist.is_empty() && state.player_list.ops.is_empty() {
             state.warn("白名单开着但是空的，现在谁都进不来：往 whitelist.json 加人，或者把 white-list 改成 false".into());
@@ -498,9 +504,31 @@ impl ServerHooks for State {
                 sample: sample.collect(),
             }),
             version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+            favicon: self.favicon.clone(),
             enforces_secure_chat: false,
         })
     }
+}
+
+/// 目录里的 `server-icon.png`，照 `MinecraftServer.loadStatusIcon`：没有就算了，不是 64×64 的不用。
+fn load_icon(path: &Path) -> Result<Option<Bytes>, String> {
+    let png = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("服务器图标 server-icon.png 读不了：{e}")),
+    };
+    // 签名、IHDR 的长度和名字、宽、高
+    let size = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("四个字节"));
+    if png.len() < 24 || !png.starts_with(b"\x89PNG\r\n\x1a\n") || &png[12..16] != b"IHDR" {
+        return Err("服务器图标 server-icon.png 不是 PNG，不用它".into());
+    }
+    if (size(16), size(20)) != (64, 64) {
+        return Err(format!("服务器图标 server-icon.png 要正好 64×64，这张是 {}×{}，不用它", size(16), size(20)));
+    }
+    if png.len() > MAX_FAVICON {
+        return Err("服务器图标 server-icon.png 太大，不用它".into());
+    }
+    Ok(Some(png.into()))
 }
 
 /// 照 `StringUtil.isAllowedChatCharacter`。
