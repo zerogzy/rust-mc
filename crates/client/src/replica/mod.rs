@@ -168,6 +168,9 @@ impl Local {
         to.tick();
         deliver(&mut self.connection, to);
         to.entities.settle(true);
+        if self.remote {
+            self.shadow(game, to);
+        }
         self.objects(true, game, to);
     }
 
