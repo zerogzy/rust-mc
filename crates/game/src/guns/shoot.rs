@@ -1,0 +1,532 @@
+//! 子弹打中谁、榴弹和火箭怎么飞（HitScan、SlowProjectile、GenericThrowableProjectile、TopDownAttackTrajectory）。
+
+use glam::{DQuat, DVec3, IVec3};
+use sim::Aabb;
+use sim::collide::{BlockHit, Blocks, cast};
+use sim::level::Level;
+use sim::mob::{Kind, Mobs};
+use std::f64::consts::FRAC_PI_2;
+use world::blocks::reg;
+use world::{AIR, BlockId};
+
+use super::data::Shot;
+use crate::access::{EditWorld, Sight, edit, fluid_at};
+use crate::{Particle, Show, Source};
+
+/// 打枪要碰到的外面的东西。
+pub struct Field<'a, W> {
+    pub w: &'a mut W,
+    pub lv: &'a mut Level,
+    pub mobs: &'a mut Mobs,
+    pub ride: Option<u32>,
+    /// 发生的事怎么表现。
+    pub out: &'a mut Vec<Show>,
+}
+
+impl<W> Field<'_, W> {
+    fn sound(&mut self, sound: impl Into<String>, source: Source, pos: DVec3, volume: f32) {
+        self.out.push(Show::Sound { sound: sound.into(), source, pos, volume, pitch: 1.0, spread: 0.0 });
+    }
+    fn smoke(&mut self, pos: DVec3) {
+        self.out.push(Show::LevelParticles { particle: Particle::Named("smoke"), pos, dist: DVec3::ZERO, count: 5 });
+    }
+}
+
+/// 一只动物打得到的地方。命中只看交进来的这份，不去 `Mobs` 里取：以后做延迟补偿，交的是倒回去那一刻的。
+#[derive(Clone, Debug)]
+pub struct Body {
+    pub id: u32,
+    pub bbox: Aabb,
+    pub height: f64,
+    pub baby: bool,
+}
+
+/// 离 `from` 不到 `reach` 的动物现在在哪（骑着的不算）。
+pub fn bodies(mobs: &Mobs, ride: Option<u32>, from: DVec3, reach: f64) -> Vec<Body> {
+    let reach = reach + 4.0;
+    let near = mobs.list.iter().filter(|m| m.alive() && Some(m.id) != ride && m.pos.distance_squared(from) < reach * reach);
+    near.map(|m| Body { id: m.id, bbox: m.bbox(), height: m.height(), baby: m.baby() }).collect()
+}
+
+pub struct Hit {
+    pub at: DVec3,
+    pub mob: Option<u32>,
+    pub block: Option<BlockHit>,
+    /// 一路打碎的玻璃。
+    pub broken: Vec<IVec3>,
+}
+
+/// 子弹能打碎的。
+fn fragile(id: BlockId) -> bool {
+    let n = reg().block(id).name;
+    n == "glass" || n.ends_with("_stained_glass") || n.ends_with("glass_pane")
+}
+
+/// 线碰到的头一只动物：编号、在线上的几分之几。
+fn at_mob(bodies: &[Body], from: DVec3, to: DVec3, fat: f64, max: f64) -> Option<(u32, f64)> {
+    let hits = bodies.iter().filter_map(|b| b.bbox.inflate(DVec3::splat(fat)).ray(from, to).map(|k| (b.id, k)));
+    hits.filter(|h| h.1 < max).min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// 一条线打过去。bullet：是子弹（穿过树叶、打碎玻璃）。
+pub fn trace(w: &impl Blocks, bodies: &[Body], from: DVec3, dir: DVec3, range: f64, bullet: bool) -> Hit {
+    let to = from + dir * range;
+    let mut broken: Vec<(IVec3, f64)> = Vec::new();
+    let mut wall = None;
+    for _ in 0..64 {
+        let gone = |p: IVec3, id: BlockId| bullet && (reg().tag(id, "leaves") || broken.iter().any(|b| b.0 == p));
+        let Some(h) = cast(w, from, to, gone) else { break };
+        let far = h.point.distance(from);
+        if bullet && fragile(w.block(h.pos.x, h.pos.y, h.pos.z)) {
+            broken.push((h.pos, far));
+            continue;
+        }
+        wall = Some((h, far));
+        break;
+    }
+    let stop = wall.as_ref().map_or(1.0, |w| w.1 / range);
+    let mob = at_mob(bodies, from, to, 0.3, stop);
+    let end = mob.map_or(stop, |m| m.1) * range;
+    broken.retain(|b| b.1 < end);
+    Hit { at: from + dir * end, mob: mob.map(|m| m.0), block: if mob.is_none() { wall.map(|w| w.0) } else { None }, broken: broken.into_iter().map(|b| b.0).collect() }
+}
+
+fn headshot(m: &Body, at: DVec3) -> bool {
+    let (b, h) = (m.bbox, m.height);
+    // 眼睛大概在身高的 85 %
+    let eye = h * 0.85;
+    let top = b.max.y + h * 0.1 + if m.baby { 0.5 } else { 0.0 };
+    let lo = DVec3::new(b.min.x - 0.301, b.min.y + eye - h * 0.12, b.min.z - 0.301);
+    let hi = DVec3::new(b.max.x + 0.301, top, b.max.z + 0.301);
+    at.cmpge(lo).all() && at.cmple(hi).all()
+}
+
+/// 同一只动物隔几刻才再响一声中弹。
+const HIT_SOUND: u64 = 2;
+
+/// 一发子弹的后果：打碎玻璃，打中的动物（按编号找现在的那只）掉血。eye = 从哪打的；heard：每只动物上次响是第几刻。
+#[allow(clippy::too_many_arguments)]
+pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage: f64, eye: DVec3, tick: u64, heard: &mut Vec<(u32, u64)>) {
+    if !hit.broken.is_empty() {
+        edit(f.w, f.lv, |e| {
+            for &p in &hit.broken {
+                let id = e.get(p);
+                if id != AIR {
+                    e.destroy(p, id, None, true);
+                }
+            }
+        });
+    }
+    if hit.block.is_some() {
+        f.smoke(hit.at);
+    }
+    let Some(body) = hit.mob.and_then(|id| bodies.iter().find(|b| b.id == id)) else { return };
+    let Some(i) = f.mobs.list.iter().position(|m| m.id == body.id && m.alive()) else { return };
+    let head = headshot(body, hit.at);
+    let far = hit.at.distance(eye);
+    let damage = damage * if head { 3.0 } else { 1.0 } * (1.0 - (far / 200.0 * 0.5).powi(6)).clamp(0.0, 1.0);
+    let m = &f.mobs.list[i];
+    let (id, pos, size, gore) = (m.id, m.pos, m.bbox(), m.kind != Kind::Scarecrow);
+    heard.retain(|h| tick.saturating_sub(h.1) <= HIT_SOUND);
+    if gore && !heard.iter().any(|h| h.0 == id) {
+        heard.push((id, tick));
+        f.sound(if head { "guns.hit_headshot" } else if damage < 15.0 { "guns.hit_light" } else { "guns.hit_heavy" }, Source::Players, pos, 3.0);
+    }
+    f.mobs.shoot(&Sight(&*f.w), i, damage as f32, eye);
+    if gore {
+        f.out.push(Show::Burst { name: "blood", pos: hit.at, size: damage as f32 });
+        if f.mobs.get(id).is_none_or(|m| !m.alive()) {
+            let s = size.max - size.min;
+            f.out.push(Show::Burst { name: "blood_mist", pos: size.center(), size: ((s.x + s.y + s.z) / 3.0) as f32 });
+        }
+    }
+}
+
+fn blast<W: EditWorld>(f: &mut Field<W>, at: DVec3, s: &'static Shot) {
+    edit(f.w, f.lv, |e| e.explode_loud(at, s.power, s.volume.max(4.01)));
+    f.out.extend(s.blasts.iter().map(|b| Show::Burst { name: b, pos: at, size: 1.0 }));
+    if s.power > 0.0 {
+        f.out.push(Show::Rumble { pos: at, power: s.power });
+    }
+}
+
+/// 飞着的一个，交给画面的样子。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flying {
+    pub id: u32,
+    pub item: &'static str,
+    /// 上一刻、这一刻在哪。
+    pub pos: [DVec3; 2],
+    pub vel: DVec3,
+    /// 屁股后面有火。
+    pub burning: bool,
+}
+
+/// 在天上飞的榴弹、火箭、手雷。
+pub struct Missile {
+    id: u32,
+    pub item: &'static str,
+    shot: &'static Shot,
+    pub pos: [DVec3; 2],
+    pub vel: DVec3,
+    target: Option<u32>,
+    dive: Option<Box<Dive>>,
+    age: u32,
+    /// 上一刻留烟的位置和速度。
+    smoke: Option<(DVec3, DVec3)>,
+}
+
+impl Missile {
+    /// to：准星指着的那点（要锁定的话是目标）。
+    pub fn new(id: u32, item: &'static str, shot: &'static Shot, at: DVec3, dir: DVec3, to: DVec3, target: Option<u32>) -> Self {
+        let dive = if shot.top_down && target.is_some() { Dive::new(at, to, shot.speed) } else { None };
+        Self { id, item, shot, pos: [at; 2], vel: dir.normalize_or_zero() * shot.speed * 0.05, target, dive: dive.map(Box::new), age: 0, smoke: None }
+    }
+
+    pub fn flying(&self) -> Flying {
+        Flying { id: self.id, item: self.item, pos: self.pos, vel: self.vel, burning: self.burning() }
+    }
+
+    fn burning(&self) -> bool {
+        self.shot.trails.iter().any(|t| t == "rocket_exhaust_plume") && self.dive.as_ref().is_none_or(|d| d.phase != Leg::Launch)
+    }
+
+    /// 走一刻。返回 false = 没了（炸了，或者飞出加载的范围）。
+    pub fn tick<W: EditWorld>(&mut self, f: &mut Field<W>) -> bool {
+        self.age += 1;
+        if self.shot.ricochet {
+            return self.bounce(f);
+        }
+        let (from, to);
+        if let Some(d) = &mut self.dive {
+            if d.tick() {
+                f.sound("guns.ignite", Source::Players, d.end, 4.0);
+            }
+            if let Some(m) = self.target.and_then(|t| f.mobs.get(t)) {
+                d.aim(m.pos);
+            }
+            if d.phase == Leg::Over {
+                blast(f, d.end, self.shot);
+                return false;
+            }
+            (from, to, self.vel) = (d.start, d.end, d.vel);
+        } else {
+            self.vel.y -= self.shot.gravity;
+            (from, to) = (self.pos[1], self.pos[1] + self.vel);
+        }
+        if !f.w.open(to) {
+            return false;
+        }
+        let wall = cast(&*f.w, from, to, |_, _| false);
+        let k = wall.as_ref().map_or(1.0, |h| h.point.distance(from) / (to - from).length());
+        if let Some(m) = at_mob(&bodies(f.mobs, f.ride, from, (to - from).length()), from, to, 1.0, k).and_then(|h| f.mobs.get(h.0)) {
+            let at = m.pos;
+            blast(f, at, self.shot);
+            return false;
+        }
+        if let Some(h) = wall {
+            f.smoke(h.point);
+            blast(f, h.point, self.shot);
+            return false;
+        }
+        self.pos = [from, to];
+        if self.age > 200 {
+            blast(f, to, self.shot);
+            return false;
+        }
+        let back = (to - self.vel.normalize_or_zero() * 2.0, self.vel);
+        if let Some(old) = self.smoke.filter(|_| !self.shot.trails.is_empty()) {
+            f.out.push(Show::Smoke { trails: &self.shot.trails, from: old, to: back });
+        }
+        self.smoke = Some(back);
+        true
+    }
+
+    /// 手雷：碰到东西弹开，到时间炸。
+    fn bounce<W: EditWorld>(&mut self, f: &mut Field<W>) -> bool {
+        let (from, g) = (self.pos[1], self.shot.gravity);
+        let to = from + self.vel;
+        let wall = cast(&*f.w, from, to, |_, _| false);
+        let k = wall.as_ref().map_or(1.0, |h| h.point.distance(from) / (to - from).length().max(1e-9));
+        let mut turn = |n: IVec3, v: DVec3| {
+            let mut v = DVec3::new(v.x * if n.x != 0 { -0.5 } else { 0.7 }, v.y * if n.y != 0 { -0.2 } else { 0.7 }, v.z * if n.z != 0 { -0.5 } else { 0.7 });
+            if n.y != 0 && v.y < g {
+                v.y = 0.0;
+            }
+            self.vel = v;
+        };
+        let v = to - from;
+        if let Some((id, _)) = at_mob(&bodies(f.mobs, f.ride, from, v.length()), from, to, 0.3, k) {
+            if v.length_squared() > 0.01
+                && let Some(i) = f.mobs.list.iter().position(|m| m.id == id)
+            {
+                f.mobs.shoot(&Sight(&*f.w), i, 0.5, from);
+            }
+            let a = v.abs();
+            let axis = if a.x >= a.y && a.x >= a.z { IVec3::X } else if a.y >= a.z { IVec3::Y } else { IVec3::Z };
+            turn(axis, v);
+            self.vel *= DVec3::new(0.3, 1.0, 0.3);
+        } else if let Some(h) = wall {
+            if v.length_squared() > 0.01 {
+                let b = reg().block(f.w.block(h.pos.x, h.pos.y, h.pos.z));
+                f.sound(b.sounds[1], Source::Blocks, h.point, 1.0);
+            }
+            turn(h.normal, v);
+        }
+        self.pos = [from, from + self.vel];
+        let wet = fluid_at(&*f.w, self.pos[1]).is_some();
+        self.vel *= if wet { 0.8 } else { 0.99 };
+        self.vel.y -= g;
+        if self.age as f64 * 50.0 < self.shot.life {
+            return true;
+        }
+        blast(f, self.pos[1], self.shot);
+        false
+    }
+}
+
+/// 攻顶弹道走到哪一段。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Leg {
+    Launch,
+    Climb,
+    Turn,
+    Descend,
+    Over,
+}
+
+/// 标枪导弹：先软发射，爬升，转头，从上往下扎。
+struct Dive {
+    target: DVec3,
+    dir: DVec3,
+    /// 平飞速度、现在的速度、爬升后段的速度（格/刻）。
+    top: f64,
+    speed: f64,
+    cruise: f64,
+    climb_ticks: i32,
+    dive_ticks: i32,
+    climb: DVec3,
+    summit: DVec3,
+    vel: DVec3,
+    start: DVec3,
+    end: DVec3,
+    axis: Option<DVec3>,
+    phase: Leg,
+    fix: Option<DVec3>,
+    bend: f64,
+    bends: i32,
+    straight: i32,
+    slow: f64,
+    accel: f64,
+}
+
+const SOFT: f64 = 0.5;
+
+/// 改一下除数，让它正好除尽。
+fn even(a: f64, b: f64) -> f64 {
+    a / (a / b).round()
+}
+
+fn level(from: DVec3, to: DVec3) -> DVec3 {
+    DVec3::Y.cross((to - from).cross(DVec3::Y)).normalize_or_zero()
+}
+
+fn spin(v: DVec3, axis: DVec3, angle: f64) -> DVec3 {
+    DQuat::from_axis_angle(axis.normalize_or(DVec3::X), angle) * v
+}
+
+impl Dive {
+    fn curve() -> f64 {
+        15f64.to_radians()
+    }
+
+    /// 太近或者角度不对就飞不了（改走直线）。
+    fn new(from: DVec3, target: DVec3, speed: f64) -> Option<Self> {
+        let line = target - from;
+        if line.length() < 25.0 {
+            return None;
+        }
+        let dir = line.normalize();
+        if dir.dot(DVec3::NEG_Y) > 10f64.to_degrees().cos() {
+            return None;
+        }
+        let base = from + dir * 5.0;
+        let top = speed * 0.05;
+        let radius = top * 0.75 * 0.5 / (Self::curve() * 0.5).sin();
+        let pivot = target - level(base, target) * (radius / 30f64.to_radians().tan()) + DVec3::Y * radius;
+        let up = pivot - base;
+        let alpha = -(radius / up.length()).asin();
+        let tilt = up.normalize().dot(level(base, pivot)).clamp(-1.0, 1.0).acos();
+        let launch = tilt.abs() + alpha.abs();
+        if !(launch <= FRAC_PI_2) {
+            return None;
+        }
+        let climb = spin(up, up.cross(DVec3::Y), -alpha) * alpha.cos();
+        // 软发射：先直着出来，再一点点抬头
+        let mut bend = 20f64.to_radians();
+        if bend > launch {
+            bend = launch / 10.0;
+        }
+        let bend = even(launch, bend);
+        let r = SOFT * 0.5 / (bend * 0.5).sin();
+        let bends = (launch / bend).round();
+        let turn = 2.0 * r * (bend * (bends - 1.0) * 0.5).sin() * 0.5 / (bend * bends * 0.5).cos();
+        let run = 5.0 - turn;
+        let straight = (run / SOFT).round() as i32;
+        Some(Self {
+            target,
+            dir,
+            top,
+            speed: top,
+            cruise: top,
+            climb_ticks: 0,
+            dive_ticks: 0,
+            climb,
+            summit: base + climb,
+            vel: dir * SOFT,
+            start: from,
+            end: from,
+            axis: None,
+            phase: Leg::Launch,
+            fix: None,
+            bend,
+            bends: bends as i32,
+            straight,
+            slow: if straight > 0 { even(run, SOFT) } else { SOFT },
+            accel: 0.25,
+        })
+    }
+
+    /// 走一刻；返回 true = 主发动机刚点着。
+    fn tick(&mut self) -> bool {
+        let old = self.phase;
+        match self.phase {
+            Leg::Launch => self.launch(),
+            Leg::Climb => self.rise(),
+            Leg::Turn => self.turn(),
+            Leg::Descend => self.fall(),
+            Leg::Over => {}
+        }
+        (self.start, self.end) = (self.end, self.end + self.vel);
+        if self.phase != Leg::Over
+            && let Some(t) = self.fix.take()
+        {
+            let now = self.vel.cross(DVec3::Y).normalize_or_zero();
+            let new = (t - self.end).cross(DVec3::Y).normalize_or_zero();
+            self.vel = spin(self.vel, DVec3::Y, now.dot(new).abs().min(1.0).acos());
+            self.target = t;
+        }
+        old == Leg::Launch && self.phase != Leg::Launch
+    }
+
+    fn aim(&mut self, t: DVec3) {
+        if t.distance_squared(self.target) >= 0.001 && !matches!(self.phase, Leg::Launch | Leg::Turn) {
+            self.fix = Some(t);
+        }
+    }
+
+    fn launch(&mut self) {
+        if self.straight > 0 {
+            self.vel = self.dir * self.slow;
+            self.straight -= 1;
+        } else if self.bends > 0 {
+            self.vel = spin(self.vel.normalize() * SOFT, self.dir.cross(DVec3::Y), self.bend);
+            self.bends -= 1;
+        } else {
+            self.climb = self.summit - self.end;
+            let far = self.climb.length();
+            self.accel = even(self.top - SOFT, self.accel);
+            let mut n = ((self.top - SOFT) / self.accel).round();
+            let run = (self.top + SOFT - self.accel) * 0.5 * n;
+            if run > far {
+                n = ((-SOFT + (SOFT * SOFT + 2.0 * self.accel * far).sqrt()) / self.accel).round();
+            }
+            let rest = far - run;
+            self.cruise = self.top;
+            self.climb_ticks = n as i32;
+            if rest > self.top {
+                self.cruise = even(rest, self.top);
+                self.climb_ticks += (rest / self.cruise).round() as i32;
+            }
+            (self.speed, self.phase) = (SOFT, Leg::Climb);
+            self.rise();
+        }
+    }
+
+    fn rise(&mut self) {
+        self.vel = self.climb.normalize_or(DVec3::Y) * self.speed;
+        self.climb_ticks -= 1;
+        if self.climb_ticks < 0 {
+            self.phase = Leg::Turn;
+            self.turn();
+        } else if self.speed < self.top - self.accel {
+            self.speed += self.accel;
+        } else {
+            self.speed = self.cruise;
+        }
+    }
+
+    fn turn(&mut self) {
+        self.speed = self.top * 0.75;
+        let to = self.target - self.start;
+        let v = self.vel.normalize();
+        self.vel = v * self.speed;
+        let like = to.normalize().dot(v).clamp(-1.0, 1.0);
+        let side = to.cross(DVec3::NEG_Y);
+        match self.axis {
+            Some(a) if side.dot(a) > 0.0 && like < std::f64::consts::FRAC_1_SQRT_2 => self.axis = Some(side),
+            None => self.axis = Some(side),
+            _ => {}
+        }
+        if like.acos() < Self::curve() {
+            let to = self.target - self.end;
+            self.phase = Leg::Descend;
+            self.speed = even(to.length(), self.speed);
+            self.dive_ticks = (to.length() / self.speed).round() as i32;
+            self.vel = to.normalize() * self.speed;
+            self.fall();
+        } else {
+            self.vel = spin(self.vel, self.axis.unwrap(), Self::curve());
+        }
+    }
+
+    fn fall(&mut self) {
+        self.dive_ticks -= 1;
+        if self.speed < self.top {
+            self.speed += self.accel;
+        }
+        let (a, b, far) = (self.target - self.start, self.target - self.end, self.vel.length_squared());
+        let near = a.length_squared() < far && b.length_squared() < far && self.vel.cross(a).length() / far.sqrt() < 0.5;
+        if self.dive_ticks < -5 || near {
+            self.phase = Leg::Over;
+        } else {
+            self.vel = b.normalize_or(DVec3::NEG_Y) * self.speed;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn javelin() {
+        for to in [DVec3::new(60.0, -3.0, 12.0), DVec3::new(-200.0, 10.0, 80.0)] {
+            let mut d = Dive::new(DVec3::ZERO, to, 50.0).unwrap();
+            let (mut top, mut n, mut near) = (0f64, 0, f64::MAX);
+            while d.phase != Leg::Over && n < 400 {
+                d.tick();
+                top = top.max(d.end.y);
+                // 每刻走过的那一段离目标最近多少
+                let v = d.end - d.start;
+                let k = ((to - d.start).dot(v) / v.length_squared()).clamp(0.0, 1.0);
+                near = near.min((d.start + v * k).distance(to));
+                n += 1;
+            }
+            assert!(near < 1.0, "{near} {} {n}", d.end);
+            // 照原版：转弯圆心在目标上方一个半径，所以最高点 = 目标 + 两个半径
+            let peak = to.y + 50.0 * 0.05 * 0.75 / (Dive::curve() * 0.5).sin();
+            assert!((top - peak).abs() < 1.5, "{top} {peak}");
+        }
+    }
+}

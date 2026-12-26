@@ -61,6 +61,12 @@ pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, Q
 pub use sim::block_entity::{BlockEntityData, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
 // mod-config-commands：配置和指令
+pub use sim::hooks::PlayerLoggedIn;
+pub use sim::hooks::command::ChatFormatting;
+// ftb-essentials-mod：指令要用的服务端接口（design.md D2）
+pub use sim::collide::BlockHit;
+pub use sim::hooks::server::{Abilities, LevelCtx, SavedStacks, ServerView, VanillaMenu};
+pub use sim::player::GameMode;
 pub use sim::hooks::command::{self, ArgumentType, CommandBuilder, CommandContext, CommandDispatcher, CommandError, CommandSource, PermissionLevel, PlayerRef, Text, argument, literal};
 pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
 /// 往日志里写一条警告（`Logger.warn`）。
