@@ -7,7 +7,7 @@
 //! - 菜单要读存档目录的测试在子进程里跑，先用 `paths::set_saves` 换成临时目录，不碰用户的存档；
 //! - 要读官方 jar 的测试名字以 `jar_` 开头，找不到 jar 就失败。
 //!
-//! 「种子框的字怎么变成种子」在 `crates/world/tests/scenario_world_seed.rs`。
+//! 「种子框的字怎么变成种子」在 `crates/world/tests/scenario/world_seed.rs`。
 
 use crate::gui::Gui;
 use crate::gui::menu::{Cmd, Menu, NewWorld};
