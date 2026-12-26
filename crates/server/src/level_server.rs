@@ -323,6 +323,7 @@ impl Server {
 
     fn compare(&mut self, game: &mut Game, ticked: bool) {
         self.player_list();
+        game.lv.name_objects();
         for p in &mut self.players {
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {

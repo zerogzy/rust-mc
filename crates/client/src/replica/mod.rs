@@ -8,6 +8,7 @@ pub mod effects;
 pub mod entity;
 pub mod items;
 pub mod level;
+pub mod object;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
@@ -20,6 +21,8 @@ use world::wire::View;
 pub struct Replica {
     pub level: level::Level,
     pub entities: entity::Entities,
+    /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
+    pub objects: object::Objects,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -36,6 +39,7 @@ impl Replica {
     pub fn tick(&mut self) {
         self.level.tick();
         self.entities.tick();
+        self.objects.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -52,7 +56,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) {
@@ -107,6 +111,7 @@ impl Local {
         to.tick();
         deliver(&mut self.connection, to);
         to.entities.settle(true);
+        to.objects.settle(true);
     }
 
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
@@ -130,5 +135,6 @@ impl Local {
         self.server.send_changes(game);
         deliver(&mut self.connection, to);
         to.entities.settle(false);
+        to.objects.settle(false);
     }
 }
