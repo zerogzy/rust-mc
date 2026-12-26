@@ -122,6 +122,15 @@ pub struct Ticked {
     pub missiles: Vec<crate::guns::shoot::Flying>,
 }
 
+impl Ticked {
+    /// 这一刻的声音、粒子和枪的表现都不要了：联机时照服务器发来的放。
+    pub fn mute(&mut self) {
+        self.shows.clear();
+        self.guns.clear();
+        self.missiles.clear();
+    }
+}
+
 impl Game {
     /// 走一刻，只有 0 号位的人有输入。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {

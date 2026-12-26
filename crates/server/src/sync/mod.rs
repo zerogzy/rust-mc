@@ -7,9 +7,9 @@ pub mod entity;
 pub mod inventory;
 pub mod item;
 pub mod level;
-pub mod position;
 pub mod own;
 pub mod player;
+pub mod position;
 
 use game::Game;
 use protocol::ConnectionHandle;
