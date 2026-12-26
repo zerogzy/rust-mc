@@ -205,9 +205,13 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_game_mods_trace;
+#[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
+#[cfg(test)]
+mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;
 #[cfg(test)]
@@ -982,7 +986,7 @@ impl App {
                         c.cycle_camera();
                     }
                 }
-                // 轻松建造：eff:wheel / eff:world / eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
+                // 轻松建造：eff:wheel / eff:world（预览）/ eff:build（接着点第二下，真放）/ eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
                 m if m.starts_with("eff:") => {
                     let what = &m[4..];
                     let c = &mut self.camera;
@@ -992,7 +996,7 @@ impl App {
                         enabled: true,
                         transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
                     };
-                    if what == "world" {
+                    if what == "world" || what == "build" {
                         c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
@@ -1518,6 +1522,10 @@ impl App {
             self.eff_test = None;
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
+            if self.args.ui_test.as_deref() == Some("eff:build") {
+                self.camera.act(Act::Use, true);
+                self.camera.act(Act::Use, false);
+            }
         }
         // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
         if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
@@ -1567,7 +1575,7 @@ impl App {
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1712,7 +1720,6 @@ impl App {
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
         let slept = self.camera.game.sleep.is_some();
-        self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
@@ -2275,7 +2282,7 @@ impl App {
         s
     }
 
-    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
+    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop；shot=第几刻拍（默认 60，换弹、开界面都在那以后）。
     fn guns_scene(&mut self, spec: &str) {
         use guns::{Press, stack};
         let mut words = spec.split(',');
@@ -5825,10 +5832,12 @@ impl App {
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
-                if !Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).slots(|inv| c.guns.holster(inv, k))
-                    && let Some(g) = &mut self.gui
-                {
-                    g.message = (g.tr("curios.full"), 60);
+                if c.guns.holster(&c.game.inv, k) {
+                    if c.game.inv.clone().draw(k) {
+                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                    } else if let Some(g) = &mut self.gui {
+                        g.message = (g.tr("curios.full"), 60);
+                    }
                 }
             }
             Act::Attachments if playing => {
@@ -7179,6 +7188,11 @@ impl sim::Blocks for WorldEdit<'_> {
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
+}
+
+/// `guns:` 视图里写的 shot=。
+fn guns_shot(m: Option<&str>) -> Option<u64> {
+    m?.strip_prefix("guns:")?.split(',').find_map(|w| w.strip_prefix("shot="))?.parse().ok()
 }
 
 impl interact::EditWorld for WorldEdit<'_> {

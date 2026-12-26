@@ -1,6 +1,6 @@
 # Point Blank 2.2.0 的素材 → 引擎用的文件。用法：python -I 导出.py <资源库\pointblank>
 # - assets/data/guns.bin：模型、动作、贴图、声音、物品图标（叠在 jar 上的文件，格式同 extra.bin）
-# - client/data/guns/{guns,recipes,zh,en}.json：枪、配件、弹药的数据，打印机配方，文字
+# - game/data/guns/{guns,recipes}.json、client/data/guns/{zh,en}.json：枪、配件、弹药的数据，打印机配方，文字
 # - world/src/guns.rs：物品表
 # 作者 vic4games，保留所有权利：只自己用，发布前必须拿到授权或换掉。
 # 没有现成图标的配件、弹药先用 geo 的 example 画好放在 图标\ 里（缺了会打印出命令）。
@@ -205,9 +205,9 @@ for f in sorted(glob.glob(D + "/recipe/*.json")):
     else: plain[n] = r
 print("没有打印配方的：", [n for n, k in items if n not in made and k != "misc"])
 print("普通配方：", json.dumps(plain))
-os.makedirs(ENG + "/client/data/guns", exist_ok=True)
-open(ENG + "/client/data/guns/guns.json", "wb").write(mini(dict(guns=guns, attachments=att, ammo=ammo, display=shown)))
-open(ENG + "/client/data/guns/recipes.json", "wb").write(mini(made))
+os.makedirs(ENG + "/game/data/guns", exist_ok=True)
+open(ENG + "/game/data/guns/guns.json", "wb").write(mini(dict(guns=guns, attachments=att, ammo=ammo, display=shown)))
+open(ENG + "/game/data/guns/recipes.json", "wb").write(mini(made))
 o = bytearray(struct.pack("<H", len(files)))
 for k, v in files.items(): o += struct.pack("<H", len(k.encode())) + k.encode() + struct.pack("<I", len(v)) + v
 open(ENG + "/assets/data/guns.bin", "wb").write(o)

@@ -1449,6 +1449,7 @@ dependencies = [
  "glam",
  "real_earth",
  "serde",
+ "serde_json",
  "sim",
  "world",
 ]
