@@ -29,14 +29,16 @@
 - 生物：走 `hurt_from`，击退方向取伤害的位置（`at`，或者直接来源实体的位置）；种类有 `no_knockback` 标签的不退。凶手是玩家时照常算玩家打的（还手、掉落、进度）。
 - 掉落物有 5 点血，`Health` 键存着；到 0 就没了。展示实体、`marker`、`interaction` 打不动，报 `commands.damage.invulnerable`。
 - 伤害 0：玩家打不动；生物算打中（原版 `hurtServer` 返回真），不掉血。
-- 死亡消息：有凶手时把名字接在键后面，同现有的 `键:名字`。
+- 死亡消息：有凶手时把名字接在键后面，写成 `键:=显示名`（`=` 表示照样写出来，不当作生物种类去翻译）。
+- 命令打人时，玩家受伤的事件处理器看到的世界是空的（引擎正借着命令的宿主），记 `debt.md`。
 
 ### D3 谁骑着谁
 
 `riding.rs`：`Commands` 里一张表，按骑上的先后记（骑的，坐骑），`EntityId` 作键。现有的 `Game::ride`、`Mob::on` 不动，查“骑着谁”时三处一起看。
 
 - 每刻在生物、玩家、掉落物都走完以后，从最底下的坐骑往上摆：骑的位置 = 坐骑位置 + 坐骑的乘客点（按身体朝向转，第几个乘客取第几个点）− 骑的自己的坐骑点。点照 `EntityTypes` 抄（`passengerAttachments`、`ridingOffset`、玩家 0.6），没写的是身高、脚底。骑着的速度和摔落清零，走路动作停下。
-- 玩家骑着时每刻的身体走 `Player::ride`，位置由宿主从表里问（`Commands::seat_of`）；骑上了鞍的猪、驯鹿仍然走 `Game::ride`，照样能驾驶。按潜行下来。
+- 玩家骑着时每刻的身体走 `Player::ride`，位置由宿主从表里问（`Commands::seat_of_player`）；骑上了鞍的猪、驯鹿仍然走 `Game::ride`（`Host::mount`、`Host::unmount`），照样能驾驶。按潜行下来。
+- `marker` 不收乘客（`Marker.couldAcceptPassenger`）：骑它报 `commands.ride.mount.failure.generic`，`Passengers` 写在它身上的不召唤。
 - 下来：站到坐骑碰撞箱顶上（`Entity.getDismountLocationForPassenger`）；坐骑没了就留在原地；不是活物的留在原地。
 - 传送骑着的实体先下来；传送坐骑，骑着的一起走。
 - 坐骑或骑的没了，那一条去掉。`kill` 坐骑不杀骑着的。
@@ -63,7 +65,7 @@
 
 ### D8 stopsound
 
-`Host` 多一个 `stop_sound(类别, 名字)`，单人时推一条 `Event::StopSound`。客户端放声音时在混音器里记下声音事件的完整 id 和类别；停的时候照两个条件去掉，都没写就全停（`SoundManager.stop`）。音乐也算（类别 `music`）。
+推一条 `Event::StopSound { source, name }`。`playsound` 原来把写的类别丢了，由客户端按名字猜，按类别停就停不准：改推 `Event::Play`，带着类别，没写是 `master`。客户端放声音时在混音器里记下声音事件的完整 id 和类别；停的时候照两个条件去掉，都没写就全停（`SoundManager.stop`）。音乐也算（类别 `music`）。每刻重报的循环声音停了以后不出声，直到不再报它。
 
 ## Risks / Trade-offs
 

@@ -69,8 +69,8 @@
 
 #### Scenario: 展示实体
 
-- **WHEN** 一个 `item_display` 骑着玩家之外的一个 `marker`，把 `marker` 传送到 (5, 70, 5)
-- **THEN** 展示实体也到了 (5, 70, 5)
+- **WHEN** 一个 `item_display` 骑着一个 `block_display`，把 `block_display` 传送到 (5, 70, 5)；再让 `item_display` 骑一个 `marker`
+- **THEN** `item_display` 也到了 (5, 70, 5)；骑 `marker` 报 `commands.ride.mount.failure.generic`（原版的 `marker` 不收乘客）
 
 #### Scenario: 骑不上
 
@@ -98,12 +98,12 @@
 
 #### Scenario: 一起召唤
 
-- **WHEN** 执行 `summon marker 0 70 0 {Passengers:[{id:"minecraft:item_display",Tags:["a"]},{id:"minecraft:block_display",Tags:["b"],Passengers:[{id:"minecraft:pig",Tags:["c"]}]}]}`
-- **THEN** 命令返回 1；四个实体都在，`execute as @e[tag=c] on vehicle` 是 `b`，`b` 的坐骑是 `marker`
+- **WHEN** 执行 `summon interaction 0 70 0 {Passengers:[{id:"minecraft:item_display",Tags:["a"]},{id:"minecraft:block_display",Tags:["b"],Passengers:[{id:"minecraft:pig",Tags:["c"]}]}]}`
+- **THEN** 命令返回 1；四个实体都在，`execute as @e[tag=c] on vehicle` 是 `b`，`b` 的坐骑是 `interaction`；坐骑换成 `marker` 时只召唤出 `marker`
 
 #### Scenario: 读出来
 
-- **WHEN** 接着执行 `data get entity @e[type=marker,limit=1] Passengers[1].Passengers[0].id`
+- **WHEN** 接着执行 `data get entity @e[type=interaction,limit=1] Passengers[1].Passengers[0].id`
 - **THEN** 反馈里是 `"minecraft:pig"`
 
 #### Scenario: 不认识的一项

@@ -1,6 +1,6 @@
 ## 1. 提案
 
-- [ ] 1.1 写 proposal、design、specs、tasks，`openspec validate commands-entity-actions --strict` 通过，提交。
+- [x] 1.1 写 proposal、design、specs、tasks，`openspec validate commands-entity-actions --strict` 通过，提交。
 
 ## 2. 伤害（sim）
 
