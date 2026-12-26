@@ -93,7 +93,9 @@ impl Site {
                 Ok(found) => found,
                 Err(e) => return Ok(Err(e)),
             };
-            let had = d.textures.find(&TextureKey::Hash(hash.clone())).find(|t| t.uploader == uid).map(|t| t.id);
+            // 64x32 的图既能当皮肤也能当披风，两样各算各的
+            let same = |t: &&Texture| t.uploader == uid && t.kind.is_cape() == upload.kind.is_cape();
+            let had = d.textures.find(&TextureKey::Hash(hash.clone())).find(same).map(|t| t.id);
             let mut cost = 0;
             if had.is_none() {
                 cost += d.opt_int("private_score_per_storage") * size;
@@ -181,5 +183,37 @@ impl Site {
                 "cape": d.textures.get(player.tid_cape).map(|t| &t.hash),
             })))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::Image;
+    use crate::site::NewUser;
+    use crate::site::testing::site;
+
+    #[test]
+    fn one_picture_as_skin_and_cape() {
+        let site = site();
+        let user = NewUser { email: "a@x.com", password: "password1", nickname: "n", player: Some("Steve"), ip: None };
+        site.register(user).unwrap();
+        let login = site.authenticate("Steve", "password1", None).unwrap();
+        let uuid = login.selected.unwrap().uuid;
+        let file = Image::blank(64, 32).encode();
+        let score = || site.db.read(|d| d.users.get(1).unwrap().score);
+        let put = |kind| site.upload_for_player(&login.access_token, &uuid, &Upload { file: &file, kind, name: "x" }).unwrap();
+        put(TextureKind::Steve);
+        assert_eq!(score(), 990);
+        put(TextureKind::Cape);
+        assert_eq!(score(), 980);
+        // 再传一样的不再扣，也不多出材质
+        put(TextureKind::Steve);
+        assert_eq!(score(), 980);
+        site.db.read(|d| {
+            let player = d.players.get(1).unwrap();
+            assert_eq!((player.tid_skin, player.tid_cape, d.textures.len(), d.closet.len()), (1, 2, 2, 2));
+            assert_eq!(d.textures.get(1).unwrap().kind, TextureKind::Steve);
+        });
     }
 }
