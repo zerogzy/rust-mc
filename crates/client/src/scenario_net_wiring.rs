@@ -58,6 +58,8 @@ impl Stage {
         let mut yi = Someone::new(Me::new("Bob", Uuid::offline_player("Bob").0), GameMode::Survival);
         yi.player = Player::new(BETWEEN, GameMode::Survival);
         (yi.player.on_ground, yi.spawned) = (true, true);
+        // 和专用服务器上一样，他自己走路；没报就站着不动
+        yi.walks = Some(Default::default());
         let yi = g.join(yi);
 
         // 超平坦的地面是 63，和 `Flat` 的一样高
