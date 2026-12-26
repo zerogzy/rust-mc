@@ -23,3 +23,9 @@
 ## 测试抓到的
 
 `crates/sim/tests/fluid_baseline.rs`「浅水」最后 8 刻变了：旧基准是带着 ParCool 的土狼时间算的（离地 3 刻内还能踩地跳）。底层的基准换成没有它的结果，流体那几段和别的三段走法一行没变；旧轨迹搬进 `mods/parcool/tests/scenario_parcool.rs` 的 `shallow_water_walk_as_before`，装上模组要逐刻相同。
+
+## 截图
+
+`--mods …,parcool --ui-test modkey:key.parcool.Dodge:left:4`：人往左翻滚着躲出去；`modkey:key.parcool.Crawl:forward:6`：手脚着地趴着，镜头跟着低下来。两张都有体力条，在饥饿条上面。体力从 0 攒起，和搬之前一样，所以刚进世界只有一格。
+
+第一次截的两张人都站着没动：视图把按键算在第 60 刻，加载慢时世界早过了 60 刻，按键和截图落在同一帧。改成从按下去算起。
