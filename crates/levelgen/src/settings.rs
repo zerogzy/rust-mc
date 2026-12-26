@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::density::{BinaryOp, DensityFunction, Function};
+use crate::density::{BinaryOp, DensityFunction, Function, UnaryOp};
 use crate::material::MaterialRule;
+use crate::noise::BlendedNoise;
 use crate::{BlockState, Error};
 
 #[derive(Clone, Debug)]
@@ -67,6 +68,46 @@ impl NoiseGeneratorSettings {
         out.noise_router.functions[7] = solid;
         Ok(out)
     }
+}
+
+/// 比 `function` 只大不小、又不用算三维混合噪声的函数：把噪声换成它的上界。噪声外面套着不单调的运算、
+/// 或者根本没有这种噪声时是 `None`。
+pub(crate) fn ceiling(function: &Function) -> Option<Function> {
+    use DensityFunction as F;
+    fn noisy(f: &Function) -> bool {
+        let mut any = matches!(&**f, F::OldBlendedNoise(_));
+        if let F::Reference { function, .. } = &**f {
+            any = noisy(function);
+        }
+        f.for_each_child(&mut |c| any |= noisy(c));
+        any
+    }
+    fn positive(f: &Function) -> bool {
+        f.constant().is_some_and(|v| v > 0.0)
+    }
+    fn raise(f: &Function, ok: &mut bool) -> Function {
+        if !noisy(f) {
+            return f.clone();
+        }
+        let monotonic = match &**f {
+            F::Reference { function, .. } => return raise(function, ok),
+            F::OldBlendedNoise(_) => return Arc::new(F::Constant(BlendedNoise::CEILING)),
+            F::Cache(_) | F::BlendDensity(_) | F::Interpolated { .. } | F::Clamp { .. } => true,
+            F::Unary(op, _) => matches!(op, UnaryOp::Cube | UnaryOp::HalfNegative | UnaryOp::QuarterNegative | UnaryOp::Squeeze),
+            F::Binary(op, a, b) => match op {
+                BinaryOp::Add | BinaryOp::Min | BinaryOp::Max => true,
+                BinaryOp::Mul => positive(a) || positive(b),
+                _ => false,
+            },
+            F::Lerp { alpha, .. } => !noisy(alpha) && alpha.range().min >= 0.0 && alpha.range().max <= 1.0,
+            _ => false,
+        };
+        *ok &= monotonic;
+        f.map_children(&mut |c| raise(c, ok)).map_or_else(|| f.clone(), Arc::new)
+    }
+    let mut ok = noisy(function);
+    let raised = raise(function, &mut ok);
+    ok.then_some(raised)
 }
 
 fn remove_caves(function: &Function, caves: &mut usize, noodles: &mut usize) -> Function {

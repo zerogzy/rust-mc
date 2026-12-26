@@ -3,6 +3,7 @@
 //! 变成几段字、各带一种颜色（[`Line`]），别的样式忽略。
 
 use super::args::Holder;
+use super::dialog::Action;
 use super::exec::Ctx;
 use super::function::TagBook;
 use super::nbt::{Compound, Tag};
@@ -14,6 +15,7 @@ use super::{entity, err};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 
 type Res<T> = Result<T, CommandError>;
 
@@ -303,5 +305,79 @@ fn parse_selector(s: &str) -> Res<Selector> {
     match missing.fatal.first() {
         Some(m) => Err(err("command.exception", &[&format!("还没有：{m}")])),
         None => Ok(sel),
+    }
+}
+
+/// 画在客户端界面上的组件（对话框里的），照原版不先解析：选择器原样写出来，分数和 NBT 是空的。
+pub fn shown(t: &Tag, translate: &dyn Fn(&str, &[String]) -> String) -> Line {
+    clickable(t, translate).0
+}
+
+/// 同上，还有第几个字到第几个字点了做什么（`Style.clickEvent`）。
+pub fn clickable(t: &Tag, translate: &dyn Fn(&str, &[String]) -> String) -> (Line, Vec<(Range<usize>, Action)>) {
+    let mut out = Shown::default();
+    show(t, translate, &mut out, Look { color: None, click: None }, 0);
+    (out.line, out.clicks)
+}
+
+#[derive(Default)]
+struct Shown {
+    line: Line,
+    chars: usize,
+    clicks: Vec<(Range<usize>, Action)>,
+}
+
+/// 从外层继承的样子。
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    color: Option<u32>,
+    click: Option<&'a Tag>,
+}
+
+impl<'a> Look<'a> {
+    fn inside(self, t: &'a Tag) -> Self {
+        Self { color: own_color(t).or(self.color), click: t.as_compound().and_then(|c| c.get("click_event")).or(self.click) }
+    }
+}
+
+impl Shown {
+    fn push(&mut self, s: &str, look: Look) {
+        let from = self.chars;
+        self.chars += s.chars().count();
+        self.line.push(s, look.color);
+        if let Some(Ok(a)) = look.click.map(Action::click) {
+            self.clicks.push((from..self.chars, a));
+        }
+    }
+}
+
+fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String, out: &mut Shown, outer: Look, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    let m = match t {
+        Tag::List(l) => {
+            // 第一个是后面几个的外层
+            let look = l.first().map_or(outer, |t| outer.inside(t));
+            return l.iter().for_each(|t| show(t, tr, out, look, depth + 1));
+        }
+        Tag::Compound(m) => m,
+        Tag::String(s) => return out.push(s, outer),
+        t => return out.push(&number(t), outer),
+    };
+    let color = outer.inside(t);
+    let text = |k: &str| m.get(k).and_then(Tag::as_str);
+    if let Some(s) = text("text").or_else(|| text("selector")) {
+        out.push(s, color);
+    } else if let Some(key) = text("translate") {
+        let args: Vec<String> = match m.get("with") {
+            Some(Tag::List(l)) => l.iter().map(|t| shown(t, tr).to_string()).collect(),
+            _ => Vec::new(),
+        };
+        let s = tr(key, &args);
+        out.push(text("fallback").filter(|_| s == key).unwrap_or(&s), color);
+    }
+    if let Some(Tag::List(l)) = m.get("extra") {
+        l.iter().for_each(|t| show(t, tr, out, color, depth + 1));
     }
 }

@@ -1,5 +1,5 @@
 //! 原版主世界生成要多久。用法：`cargo run --release -p world --bin bench_worldgen -- <官方 jar 的路径>`；
-//! 再加 `features` 按群系比有没有地物，加 `threads` 按线程数量吞吐，加 `crowns` 打印远景用的树冠表。
+//! 再加 `features` 按群系比有没有地物，加 `threads` 按线程数量吞吐，加 `far` 量远景填满，加 `crowns` 打印远景用的树冠表。
 //! 模组的地物让生成慢多少在 `mods/real_earth/examples/bench_features.rs`。
 
 use std::time::Instant;
@@ -190,6 +190,54 @@ fn vanilla(jar: &std::path::Path) {
     }
 }
 
+/// 远景填满要多久（openspec 变更 far-switch）：照客户端的次序全做一遍，再一级一级单独做，看时间花在哪一级。
+/// 视距 16、远景 7 级，和客户端开着远景时一样；不含往显卡传。
+fn far(jar: &std::path::Path) {
+    use world::lod::{LodStreamer, horizontal_log2, mesh_tile, radius};
+    const BASE: f32 = 240.0;
+    const LEVELS: u32 = 7;
+    const AT: (f64, f64) = (-5120.0, 2496.0);
+    let pools = std::sync::Arc::new(jobs::build_pools(&jobs::topology()));
+    let mut all: Vec<f64> = (0..3).map(|_| {
+        let mut lod = LodStreamer::new(std::sync::Arc::new(normal(jar, true)), BASE, LEVELS, pools.clone());
+        let t = Instant::now();
+        loop {
+            lod.update(AT, (0.0, 0.0));
+            lod.events.clear();
+            lod.landed(|_| true);
+            if lod.settled() {
+                break t.elapsed().as_secs_f64();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }).collect();
+    all.sort_by(f64::total_cmp);
+    println!("远景 {LEVELS} 级全部填满：{:.2} 秒（最小 {:.2}，最大 {:.2}）", all[1], all[0], all[2]);
+    let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+    for level in 1..=LEVELS {
+        let w = normal(jar, true);
+        let size = 16.0 * (1 << horizontal_log2(level)) as f64;
+        let (inner, outer) = (radius(BASE, level - 1) as f64, radius(BASE, level) as f64);
+        let tile = |v: f64| (v / size).floor() as i32;
+        let around = |c: f64| tile(c - outer)..=tile(c + outer);
+        let tiles: Vec<(i32, i32)> = around(AT.1).flat_map(|z| around(AT.0).map(move |x| (x, z))).filter(|&(x, z)| {
+            let d = ((x as f64 + 0.5) * size - AT.0).hypot((z as f64 + 0.5) * size - AT.1);
+            d >= inner && d < outer
+        }).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let t = Instant::now();
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| while let Some(&(x, z)) = tiles.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    drop(std::hint::black_box(mesh_tile(&w, level, x, z, &Default::default())));
+                });
+            }
+        });
+        let secs = t.elapsed().as_secs_f64();
+        println!("  第 {level} 级：{} 块，{threads} 个线程 {secs:.2} 秒，每块 {:.1} ms·线程", tiles.len(), secs * 1e3 * threads as f64 / tiles.len() as f64);
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(jar) = args.first() {
@@ -199,7 +247,8 @@ fn main() {
             Some("crowns") => crowns(jar),
             Some("features") => features(jar),
             Some("threads") => threads(jar),
-            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features、threads"),
+            Some("far") => far(jar),
+            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features、threads、far"),
         };
     }
     panic!("要给官方 jar 的路径；模组地物的那一项在 `cargo run --release -p real_earth --example bench_features`");

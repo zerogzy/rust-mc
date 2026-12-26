@@ -2,6 +2,7 @@
 //! `server/{ServerFunctionLibrary,ServerFunctionManager}`（design.md D3、D5、D6）。
 
 use super::args::{KindSet, Members};
+use super::dialog::Dialogs;
 use super::entity::EType;
 use super::ids::{Registry, vanilla};
 use super::advancement;
@@ -221,6 +222,7 @@ pub(crate) struct TagBook {
     pub numbers: Numbers,
     /// 战利品表、谓词、修饰器、附魔、配方。
     pub loot: Arc<Loot>,
+    pub dialogs: Arc<Dialogs>,
 }
 
 /// 原版有的方块标签名。
@@ -299,8 +301,28 @@ impl TagBook {
             particles,
             numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
+            dialogs: Arc::new(Dialogs::load(jar, packs, |all| listed(packs, "dialog", |id| all.contains_key(id)))),
         }
     }
+}
+
+/// 数据包的 `tags/<kind>`，成员按写的次序。
+fn listed(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap<String, Vec<String>> {
+    let mut all = HashMap::new();
+    tag_files(packs, kind, &mut all);
+    let names: RefCell<Vec<String>> = RefCell::default();
+    let index = |id: &str| {
+        let mut names = names.borrow_mut();
+        names.iter().position(|n| n == id).or_else(|| {
+            known(id).then(|| {
+                names.push(id.to_string());
+                names.len() - 1
+            })
+        })
+    };
+    let built = world::tag::build(&all, index, &format!("数据包的 {kind} 标签"));
+    let names = names.into_inner();
+    built.into_iter().filter_map(|(n, v)| Some((n, v?.into_iter().map(|i| names[i].clone()).collect()))).collect()
 }
 
 /// 数据包写了哪些 `tags/<kind>` 标签，各有什么（原版标签的内容也算进去）。
@@ -456,7 +478,7 @@ impl Library {
         self.tags.get(id).cloned().unwrap_or_default()
     }
 
-    /// 宏行要代入以后才能解析：拿几个样子的值试着代入，解析得过就按它列缺的；都不行时只看命令名。
+    /// 宏行要代入以后才能解析：拿几个样子的值试着代入，解析得过就按它列缺的；都不行时不列。
     fn guess_missing(&self, t: &Template) -> Vec<String> {
         for v in ["0", "a", "minecraft:stone", "{}", "~ ~ ~", "north"] {
             let line: String = t.parts.iter().flat_map(|(s, i)| [s.as_str(), if i.is_some() { v } else { "" }]).collect();
@@ -464,7 +486,6 @@ impl Library {
                 return p.missing;
             }
         }
-        let first = t.parts[0].0.split(' ').next().unwrap_or_default();
-        if super::cmd::UNDONE.iter().any(|c| c.0 == first) { vec![format!("命令 {first}")] } else { Vec::new() }
+        Vec::new()
     }
 }

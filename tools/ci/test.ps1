@@ -45,6 +45,7 @@ $localModules = [ordered]@{
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
         'jar_resource_packs'    # assets：原版 jar（没选资源包时读出来的和官方的一样）
+        'jar_far_roofs'         # assets：原版 jar（半砖、楼梯、玻璃在远景里的材质和网格）
         'jar_coverage'          # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
         'jar_compat_bridge'     # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
         'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
@@ -89,6 +90,7 @@ $localUnit = @(
     'scenario_vanilla_spawn::jar_'    # client：同上
     'scenario_chat_commands::structures::jar_' # client：原版 jar 里的世界生成数据，停用数据包以后的结构
     'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
+    'scenario_chunk_sync::jar_'     # client：原版 jar 里的世界生成数据，改群系（读 jar 的测试都以 jar_ 开头）
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

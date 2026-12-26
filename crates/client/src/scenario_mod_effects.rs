@@ -364,7 +364,7 @@ fn read_world(root: &Path) -> (Player, Mobs) {
     let l = save::open(root, "w").unwrap_or_else(|e| panic!("读档不应报错：{e}"));
     let d = l.world.as_ref().expect("应有世界数据");
     let mut p = Player::new(DVec3::ZERO, GameMode::Survival);
-    d.player.restore_vitals(&mut p);
+    d.player.as_ref().expect("应有房主").restore_vitals(&mut p);
     let mut mobs = Mobs::new(1);
     d.restore_mobs(&mut mobs);
     (p, mobs)
@@ -434,10 +434,12 @@ fn 没注册的效果跳过() {
     mobs.list[i].effects.push(inst(Effect::Poison, 60, 0));
     write_world(&t.0, &p, &mobs);
     // 玩家和牛身上各多一个这次没注册的效果，排在前面；玩家的那个还关了图标
-    edit_json(&t.0, |v| {
-        let vitals = &mut v["player"]["vitals"];
+    save::testkit::edit_host(&t.0, "w", |v| {
+        let vitals = &mut v["vitals"];
         vitals["effects"].as_array_mut().expect("玩家的效果").insert(0, serde_json::json!(["gone_mod:thing", 300, 0]));
         vitals["effect_flags"] = serde_json::json!([["gone_mod:thing", true, false]]);
+    });
+    edit_json(&t.0, |v| {
         v["mobs"][0]["effects"].as_array_mut().expect("牛的效果").insert(0, serde_json::json!(["gone_mod:thing", 300, 0, true, true]));
     });
     let (q, back) = read_world(&t.0);

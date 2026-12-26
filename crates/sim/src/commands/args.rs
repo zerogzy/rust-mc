@@ -2,6 +2,7 @@
 //! `arguments/*`（design.md D1、D5）。
 
 use super::coords::{self, Anchor, Coords};
+use super::dialog::Dialog;
 use super::function::TagBook;
 use super::loot::arg::{LootArg, SlotsArg};
 use super::loot::{self, Kind};
@@ -120,6 +121,20 @@ pub(crate) enum Ty {
     Uuid,
     /// 玩家的档案，不在线的也行（`GameProfileArgument`）。
     Profiles,
+    /// 自己定的 id，执行时才查，补全时列现有的。
+    Named(Named),
+    /// `HexColorArgument`：三位或六位十六进制。
+    HexColor,
+    /// 对话框：id 或者写在这里的内容（`ResourceOrIdArgument.dialog`）。
+    Dialog,
+}
+
+/// [`Ty::Named`] 是哪一种。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Named {
+    BossBar,
+    Stopwatch,
+    PostEffect,
 }
 
 /// 读到的值。
@@ -130,6 +145,8 @@ pub(crate) enum Arg {
     Num(f64),
     Str(String),
     Ints(Bounds<i32>),
+    Doubles(Bounds<f64>),
+    Dialog(Arc<Dialog>),
     Target(Arc<Selector>),
     Holder(Holder),
     Pos(Coords),
@@ -492,7 +509,7 @@ impl Ty {
                 Arg::Str(name)
             }
             Ty::Rest => Arg::Str(r.rest()),
-            Ty::Id => Arg::Str(read_id(r)?),
+            Ty::Id | Ty::Named(_) => Arg::Str(read_id(r)?),
             Ty::Resource(registry, all) => {
                 let id = read_id(r)?;
                 if !all.contains(&id.as_str()) {
@@ -512,10 +529,27 @@ impl Ty {
                 Arg::Int(ticks)
             }
             Ty::IntRange => Arg::Ints(Bounds::read(r, "parsing.int.invalid", true)?),
-            Ty::FloatRange => {
-                Bounds::<f64>::read(r, "parsing.double.invalid", true)?;
-                Arg::Bool(false)
+            Ty::FloatRange => Arg::Doubles(Bounds::read(r, "parsing.double.invalid", true)?),
+            Ty::HexColor => {
+                let s = r.read_unquoted();
+                let v = u32::from_str_radix(&s, 16).ok().filter(|_| s.chars().all(|c| c.is_ascii_hexdigit()));
+                Arg::Int(match (s.len(), v) {
+                    (6, Some(v)) => v as i32,
+                    (3, Some(v)) => ((v >> 8) * 0x11_0000 + (v >> 4 & 15) * 0x1100 + (v & 15) * 0x11) as i32,
+                    _ => return Err(r.error("argument.hexcolor.invalid", &[&s])),
+                })
             }
+            Ty::Dialog => match r.peek() {
+                Some('{') => {
+                    let t = snbt::read_tag(r)?;
+                    Arg::Dialog(tags.dialogs.read(&t).map_err(|why| r.error("argument.resource_or_id.failed_to_parse", &[&why]))?)
+                }
+                _ => {
+                    let id = read_id(r)?;
+                    let d = tags.dialogs.get(&id).ok_or_else(|| r.error("argument.resource_or_id.no_such_element", &[&id, "minecraft:dialog"]))?;
+                    Arg::Dialog(d.clone())
+                }
+            },
             Ty::Target { .. } if missing.plain && r.peek() == Some('@') => return Err(r.error("argument.entity.selector.not_allowed", &[])),
             Ty::Target { single, players } => Arg::Target(Arc::new(selector::read_target(r, single, players, tags, missing)?)),
             Ty::Holder { multiple } => Arg::Holder(if r.peek() == Some('@') {
@@ -781,6 +815,7 @@ impl Ty {
             Ty::Criteria => &["dummy", "trigger"],
             Ty::TeamColor => super::component::COLOR_NAMES,
             Ty::Resource(_, all) => all,
+            Ty::HexColor => &["F00", "FF0000"],
             _ => &[],
         }
     }
@@ -829,6 +864,8 @@ getters! {
     num, opt_num: Arg::Num(v) => *v, f64;
     str, opt_str: Arg::Str(v) => v, &str;
     ints, opt_ints: Arg::Ints(v) => *v, Bounds<i32>;
+    doubles, opt_doubles: Arg::Doubles(v) => *v, Bounds<f64>;
+    dialog, opt_dialog: Arg::Dialog(v) => v, &Arc<Dialog>;
     target, opt_target: Arg::Target(v) => v, &Arc<Selector>;
     holder, opt_holder: Arg::Holder(v) => v, &Holder;
     coords, opt_coords: Arg::Pos(v) => v, &Coords;
