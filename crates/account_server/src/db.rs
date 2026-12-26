@@ -43,12 +43,11 @@ impl<T: Row> Table<T> {
         self.rows.get(&id)
     }
 
-    #[cfg(test)]
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    /// 按编号从小到大。
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
         self.rows.values()
     }
 
-    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.rows.len()
     }
@@ -177,11 +176,29 @@ pub struct Data {
     pub closet: Table<ClosetItem>,
     pub tokens: Table<Token>,
     pub options: Table<OptionRow>,
+    pub sessions: Table<WebSession>,
+    pub reports: Table<Report>,
+    pub notices: Table<Notice>,
+    pub lines: Table<LangLine>,
+    pub ygg_log: Table<YggLog>,
 }
 
 impl Data {
-    fn tables(&mut self) -> [&mut dyn AnyTable; 6] {
-        [&mut self.users, &mut self.players, &mut self.textures, &mut self.closet, &mut self.tokens, &mut self.options]
+    /// 新加的表在旧的数据文件里没有，打开时当空表。
+    fn tables(&mut self) -> [&mut dyn AnyTable; 11] {
+        [
+            &mut self.users,
+            &mut self.players,
+            &mut self.textures,
+            &mut self.closet,
+            &mut self.tokens,
+            &mut self.options,
+            &mut self.sessions,
+            &mut self.reports,
+            &mut self.notices,
+            &mut self.lines,
+            &mut self.ygg_log,
+        ]
     }
 }
 
