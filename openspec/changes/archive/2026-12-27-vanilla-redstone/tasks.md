@@ -11,4 +11,4 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 合 origin/main，推分支跑 CI，本机 `tools/ci/test.ps1 -Local`，两半在同一个提交上通过
+- [x] 3.1 合 origin/main，推分支跑 CI，本机 `tools/ci/test.ps1 -Local`，两半在同一个提交上通过
