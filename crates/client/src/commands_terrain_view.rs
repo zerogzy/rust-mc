@@ -85,7 +85,7 @@ impl App {
         for line in lines {
             let mut w = crate::WorldEdit(&mut self.streamer, &self.lod);
             let t = std::time::Instant::now();
-            let o = crate::vanilla_commands::execute(&line, PermissionLevel::Gamemasters, &mut self.camera, &mut w);
+            let o = self.camera.game.execute(&line, PermissionLevel::Gamemasters, &mut w);
             println!("地形命令：/{line} → {:?}，{:.1} ms", o.results, t.elapsed().as_secs_f64() * 1000.0);
             if let Some(e) = &o.error {
                 eprintln!("地形命令：/{line} 报错 {:?} {:?}", e.key(), e.args());
@@ -98,7 +98,7 @@ impl App {
         // 最慢的情形：查完半径 6400 格也没有。只量时间，找没找到都行
         let line = "locate biome minecraft:mushroom_fields";
         let t = std::time::Instant::now();
-        let o = crate::vanilla_commands::execute(line, PermissionLevel::Gamemasters, &mut self.camera, &mut crate::WorldEdit(&mut self.streamer, &self.lod));
+        let o = self.camera.game.execute(line, PermissionLevel::Gamemasters, &mut crate::WorldEdit(&mut self.streamer, &self.lod));
         println!("地形命令：/{line} → {:?}，{:.1} ms", o.results, t.elapsed().as_secs_f64() * 1000.0);
         let ticks = self.camera.game.ticks;
         if let Some(shown) = &mut self.commands_terrain {

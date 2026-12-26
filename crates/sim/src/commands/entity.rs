@@ -1,5 +1,6 @@
-//! 命令看到的实体：玩家和生物（design.md D2；掉落物等别的实体这一步选不到）。
+//! 命令看到的实体：玩家、生物、掉落物、命令实体（openspec 变更 commands-entity-data design.md D1）。
 
+use super::entities::{ItemView, Thing, ThingKind};
 use super::{Commands, Host};
 use crate::Aabb;
 use crate::mob::{Kind, kind_of, types};
@@ -14,6 +15,53 @@ pub enum EntityId {
     Player,
     /// 生物的编号（`Mob::id`）。
     Mob(u32),
+    /// 掉落物的编号（[`ItemView::id`]）。
+    Item(u32),
+    /// 命令实体的编号（[`Thing::id`]）。
+    Thing(u32),
+}
+
+/// 实体的种类（`EntityType`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum EType {
+    Player,
+    Mob(Kind),
+    Item,
+    Thing(ThingKind),
+}
+
+impl EType {
+    /// 引擎的种类；原版有、引擎没有是 None；都没有是 Err。
+    pub fn parse(id: &str) -> Result<Option<EType>, ()> {
+        match id {
+            "minecraft:player" => return Ok(Some(EType::Player)),
+            "minecraft:item" => return Ok(Some(EType::Item)),
+            _ => {}
+        }
+        if let Some(k) = ThingKind::ALL.iter().find(|k| k.id() == id) {
+            return Ok(Some(EType::Thing(*k)));
+        }
+        match Identifier::try_parse(id).and_then(kind_of) {
+            Some(k) => Ok(Some(EType::Mob(k))),
+            None if super::ids::vanilla(super::ids::Registry::Entity, id) => Ok(None),
+            None => Err(()),
+        }
+    }
+
+    /// 完整 id（`EntityType.getKey`）。
+    pub fn id(self) -> String {
+        match self {
+            EType::Player => "minecraft:player".into(),
+            EType::Item => "minecraft:item".into(),
+            EType::Thing(k) => k.id().into(),
+            EType::Mob(k) => kind_id(k),
+        }
+    }
+
+    /// 名字的语言键（`Util.makeDescriptionId`）。
+    pub fn key(self) -> String {
+        format!("entity.{}", self.id().replace([':', '/'], "."))
+    }
 }
 
 /// 一个实体这会儿的样子。
@@ -26,12 +74,11 @@ pub(crate) struct Entity {
     pub pitch: f32,
     pub eye: f64,
     pub bbox: Aabb,
-    /// 种类；玩家是 None。
-    pub kind: Option<Kind>,
+    pub ty: EType,
     pub mode: Option<GameMode>,
 }
 
-/// 种类的完整 id（`EntityType.getKey`）。
+/// 生物种类的完整 id。
 pub(crate) fn kind_id(k: Kind) -> String {
     if let Some(t) = types::all().iter().find(|t| t.kind == k) {
         return t.id.as_str().to_string();
@@ -41,22 +88,8 @@ pub(crate) fn kind_id(k: Kind) -> String {
     format!("{}:{name}", if vanilla { "minecraft" } else { "betteranimals" })
 }
 
-/// 种类的名字的语言键（`Util.makeDescriptionId`）。
-pub(crate) fn kind_key(k: Kind) -> String {
-    format!("entity.{}", kind_id(k).replace([':', '/'], "."))
-}
-
 pub(crate) fn player(p: &Player) -> Entity {
-    Entity {
-        id: EntityId::Player,
-        pos: p.pos,
-        yaw: p.y_rot,
-        pitch: p.x_rot,
-        eye: p.eye_height_target() as f64,
-        bbox: p.bbox(),
-        kind: None,
-        mode: Some(p.mode),
-    }
+    Entity { id: EntityId::Player, pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, eye: p.eye_height_target() as f64, bbox: p.bbox(), ty: EType::Player, mode: Some(p.mode) }
 }
 
 pub(crate) fn mob(m: &crate::mob::Mob) -> Entity {
@@ -68,46 +101,76 @@ pub(crate) fn mob(m: &crate::mob::Mob) -> Entity {
         // EntityDimensions：没写眼睛高度的种类是身高的 0.85
         eye: m.height() * 0.85,
         bbox: m.bbox(),
-        kind: Some(m.kind),
+        ty: EType::Mob(m.kind),
         mode: None,
     }
 }
 
+fn boxed(pos: DVec3, w: f64, h: f64) -> Aabb {
+    Aabb { min: pos - DVec3::new(w / 2.0, 0.0, w / 2.0), max: pos + DVec3::new(w / 2.0, h, w / 2.0) }
+}
+
+/// `ItemEntity`：0.25 见方。
+pub(crate) fn item(v: &ItemView) -> Entity {
+    Entity { id: EntityId::Item(v.id), pos: v.pos, yaw: 0.0, pitch: 0.0, eye: 0.25 * 0.85, bbox: boxed(v.pos, 0.25, 0.25), ty: EType::Item, mode: None }
+}
+
+pub(crate) fn thing(t: &Thing) -> Entity {
+    let (w, h) = t.size();
+    Entity { id: EntityId::Thing(t.id), pos: t.pos, yaw: t.yaw, pitch: t.pitch, eye: h * 0.85, bbox: boxed(t.pos, w, h), ty: EType::Thing(t.kind), mode: None }
+}
+
 /// 找一个实体；已经没有了是 None。
-pub(crate) fn get(host: &dyn Host, id: EntityId) -> Option<Entity> {
+pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity> {
     match id {
         EntityId::Player => Some(player(host.player())),
         EntityId::Mob(n) => host.mobs().get(n).map(mob),
+        EntityId::Item(n) => host.item(n).as_ref().map(item),
+        EntityId::Thing(n) => c.thing(n).map(thing),
     }
 }
 
-/// 生物在记分板里的名字：UUID 的样子（`Entity.getScoreboardName` 是 UUID；引擎的生物没有 UUID，用编号拼）。
-pub(crate) fn mob_uuid(id: u32) -> String {
-    format!("00000000-0000-0000-0000-{id:012x}")
-}
-
-pub(crate) fn parse_mob_uuid(s: &str) -> Option<u32> {
-    let v = super::snbt::uuid(s)?;
-    (v[..3] == [0, 0, 0]).then_some(v[3] as u32)
-}
-
-impl EntityId {
-    /// 记分板里的名字（`getScoreboardName`）。
-    pub fn scoreboard_name(self) -> String {
-        match self {
-            EntityId::Player => crate::hooks::command::PLAYER_NAME.to_string(),
-            EntityId::Mob(n) => mob_uuid(n),
-        }
+/// 眼睛的高度（`getEyeHeight`），给 `anchored eyes` 用。命令实体的不算（只有 `interaction` 不是 0）。
+pub(crate) fn eye(host: &dyn Host, id: EntityId) -> f64 {
+    match id {
+        EntityId::Player => player(host.player()).eye,
+        EntityId::Mob(n) => host.mobs().get(n).map_or(0.0, |m| mob(m).eye),
+        EntityId::Item(n) => host.item(n).map_or(0.0, |v| item(&v).eye),
+        EntityId::Thing(_) => 0.0,
     }
 }
 
-/// 显示的名字（`getDisplayName`）。
-pub(crate) fn display_name(host: &dyn Host, id: EntityId) -> String {
+/// 现在有的全部实体：玩家、生物、掉落物、命令实体（`ServerLevel.getEntities` 的次序引擎里没有对应，照这个次序）。
+pub(crate) fn all(c: &Commands, host: &dyn Host) -> Vec<Entity> {
+    let mut v = vec![player(host.player())];
+    v.extend(host.mobs().list.iter().map(mob));
+    v.extend(host.items().iter().map(item));
+    v.extend(c.things().iter().map(thing));
+    v
+}
+
+/// 实体还活着没有（`Entity.isAlive`）；没有这个实体是 false。
+pub(crate) fn alive(c: &Commands, host: &dyn Host, id: EntityId) -> bool {
+    match id {
+        EntityId::Player => host.player().alive(),
+        EntityId::Mob(n) => host.mobs().get(n).is_some_and(|m| m.alive()),
+        EntityId::Item(n) => host.item(n).is_some(),
+        EntityId::Thing(n) => c.thing(n).is_some(),
+    }
+}
+
+/// 显示的名字（`getDisplayName`）：起过名字的是那个名字。
+pub(crate) fn display_name(c: &Commands, host: &dyn Host, id: EntityId) -> String {
+    if let Some(n) = c.custom_name(id) {
+        return n;
+    }
     match id {
         EntityId::Player => crate::hooks::command::PLAYER_NAME.to_string(),
-        EntityId::Mob(n) => match host.mobs().get(n) {
-            Some(m) => host.translate(&kind_key(m.kind), &[]),
-            None => mob_uuid(n),
+        // ItemEntity.getName：里面那种物品的名字
+        EntityId::Item(n) if host.item(n).is_some() => host.item(n).map_or_else(String::new, |v| host.item_name(v.stack.id)),
+        id => match get(c, host, id) {
+            Some(e) => host.translate(&e.ty.key(), &[]),
+            None => c.uuid_of(id).map_or_else(String::new, super::entities::uuid_text),
         },
     }
 }

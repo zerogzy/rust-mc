@@ -40,7 +40,7 @@ jar 注册的 `SoundEvent` SHALL 能当叫声：类型的叫声是它的全名�
 
 ### Requirement: 群系修改器
 
-jar 用 `DeferredRegister` 给 `NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS` 登记的 `MapCodec` SHALL 能读数据包 `neoforge/biome_modifier/` 下类型是它的 json；读出来的 `BiomeModifier` 在 `ADD` 阶段的 `modify` 里 `addSpawn` 的项 SHALL 进引擎的自然生成名单。`HolderSet<Biome>.contains` SHALL 照引擎的群系对应回答。读不出来或 `modify` 抛异常时这一份 SHALL 不生效，写一条带文件名或类型名的错误。
+jar 用 `DeferredRegister` 给 `NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS` 登记的 `MapCodec` SHALL 能读数据包 `neoforge/biome_modifier/` 下类型是它的 json；读出来的 `BiomeModifier` 在 `ADD` 阶段的 `modify` 里 `addSpawn` 的项 SHALL 进引擎的自然生成名单。`HolderSet<Biome>.contains` SHALL 照引擎的群系对应回答。读不出来或 `modify` 抛异常时这一份 SHALL 不生效，写一条带文件名或类型名的警告。
 
 #### Scenario: 加进名单
 
@@ -50,4 +50,4 @@ jar 用 `DeferredRegister` 给 `NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZE
 #### Scenario: json 缺字段
 
 - **WHEN** json 里没有 `spawn`
-- **THEN** 名单没有变化，日志里有一条错误，带 `rmc_test_mobs:` 开头的类型名
+- **THEN** 名单没有变化，日志里有一条警告，带 `rmc_test_mobs:` 开头的类型名

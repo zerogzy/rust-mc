@@ -131,6 +131,9 @@ pub struct Mob {
     /// 在打谁（PLAYER 或动物编号，0 = 没有），还记多久。
     pub target: u32,
     grudge: u16,
+    /// 上一个打它的（PLAYER 或动物编号，0 = 没有；`LivingEntity.lastHurtByMob`），还记多久。
+    pub attacker: u32,
+    attacked: u16,
     /// 受惊还剩多少刻。
     scare: u16,
     pub cooldown: u8,
@@ -744,6 +747,9 @@ impl Mobs {
         m.set(flag::SIT, false);
         m.eat = 0;
         m.remember_hurt(cause, by);
+        if by != 0 {
+            (m.attacker, m.attacked) = (by, 100);
+        }
         // knockback：击退抗性把力气减到 0 就不动
         let left = m.knockback_left();
         let knock = knock * left;

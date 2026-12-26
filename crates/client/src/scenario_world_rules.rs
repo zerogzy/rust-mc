@@ -495,8 +495,7 @@ fn respawn_uses_new_world_spawn() {
 
 // commands-world-rules / 世界出生点的命令（需求正文：之后指南针用新的世界出生点；`/spawn` 去的也是它）
 //
-// `/spawn` 在 `App::say_line` 里办，去的是 `Game::home()`、高度是 `Game::world_spawn` 的；这里查这两个值，
-// 和 `/spawn` 确实不归命令引擎（`Reply::Builtin`，交给 `App`）。
+// `/spawn` 是写死的指令（`game/src/essentials.rs`），去的是 `Game::home()`、高度是 `Game::world_spawn` 的。
 #[test]
 fn compass_and_spawn_follow_world_spawn() {
     // 南是 +z：原点在玩家正北
@@ -519,7 +518,9 @@ fn compass_and_spawn_follow_world_spawn() {
     // 再改一次，跟着变
     ok(&mut c, &mut w, "setworldspawn 8 65 8");
     assert_eq!(c.game.home(), DVec3::new(8.5, 65.0, 8.5), "再改以后跟着变");
-    assert_eq!(say("/spawn", &mut c, &mut w, &tr), Reply::Builtin, "/spawn 是写死的指令，交给 App 去 Game::home()");
+    assert_eq!(say("/spawn", &mut c, &mut w, &tr), Reply::Lines(Vec::new()), "/spawn 是写死的指令，不说话");
+    let p = c.game.player.pos;
+    assert_eq!((p.x, p.z), (8.5, 8.5), "/spawn 应把人送到新的世界出生点，却在 {p}");
 }
 
 // commands-world-rules / 世界出生点的命令 / 位置超出范围

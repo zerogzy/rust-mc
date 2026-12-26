@@ -160,12 +160,13 @@ fn scoreboard_entity_scores() {
     let cow = g.mob(Kind::Cow, DVec3::new(-3.5, 64.0, 0.5));
     g.ok("scoreboard objectives add t dummy");
     g.ok("scoreboard players set @e[type=pig] t 4");
-    assert_eq!(pigs.map(|p| g.score(&CommandGame::mob_name(p), "t")), [Some(4), Some(4)]);
+    let (pig_names, cow_name) = (pigs.map(|p| g.mob_name(p)), g.mob_name(cow));
+    assert_eq!(pig_names.each_ref().map(|p| g.score(p, "t")), [Some(4), Some(4)]);
     g.ok("execute as @e[type=pig,limit=1] run scoreboard players add @s t 1");
-    let mut scores = pigs.map(|p| g.score(&CommandGame::mob_name(p), "t"));
+    let mut scores = pig_names.each_ref().map(|p| g.score(p, "t"));
     scores.sort();
     assert_eq!(scores, [Some(4), Some(5)]);
-    assert_eq!(g.score(&CommandGame::mob_name(cow), "t"), None);
+    assert_eq!(g.score(&cow_name, "t"), None);
     assert_eq!(g.score(PLAYER_NAME, "t"), None);
 }
 
@@ -202,9 +203,12 @@ fn summon_with_tags() {
 
     g.ok("scoreboard objectives add t dummy");
     g.ok("execute as @e[tag=m,tag=n] run scoreboard players add @s t 1");
-    assert_eq!([pig, plain, half].map(|m| g.score(&CommandGame::mob_name(m), "t")), [Some(1), None, None]);
+    let mob_names = [pig, plain, half].map(|m| g.mob_name(m));
+    assert_eq!(mob_names.each_ref().map(|m| g.score(m, "t")), [Some(1), None, None]);
     assert_eq!(g.score(PLAYER_NAME, "t"), None);
     assert_eq!(g.ok("tag @e[tag=m,tag=n] list"), 2);
+    // 实体的 NBT 里的 Tags 就是这些标签。这里还有一头只带 m 的猪，所以两个标签都写上才选得准。
+    assert_eq!(g.feedback("data get entity @e[tag=m,tag=n,limit=1] Tags"), [r#"commands.data.entity.query(entity.minecraft.pig, ["m", "n"])"#]);
 }
 
 // ---------------- 引擎没有的内容 ----------------
@@ -213,21 +217,19 @@ fn summon_with_tags() {
 #[test]
 fn missing_content_is_listed() {
     let g = CommandGame::new();
-    for line in [
-        r#"summon item_display ~ ~ ~ {Tags:["a"]}"#,
-        "data get entity @s Pos",
-        r#"give @s stone[custom_name="x"]"#,
-        "loot spawn ~ ~ ~ loot a:b",
-        "execute if block ~ ~ ~ chest{Items:[]}",
-    ] {
+    for line in ["summon zombie ~ ~ ~", r#"give @s stone[custom_name="x"]"#, "loot spawn ~ ~ ~ loot a:b", "advancement grant @s everything"] {
         let m = missing(&g, line);
         assert!(!m.is_empty(), "{line} 没有列出缺的东西");
         assert!(m.iter().all(|s| !s.trim().is_empty()), "{line} 列出的是空字：{m:?}");
     }
-    let m = missing(&g, r#"summon item_display ~ ~ ~ {Tags:["a"]}"#);
-    assert!(m.iter().any(|s| s.contains("item_display")), "没写缺的是哪种实体：{m:?}");
+    let m = missing(&g, "summon zombie ~ ~ ~");
+    assert!(m.iter().any(|s| s.contains("zombie")), "没写缺的是哪种实体：{m:?}");
     // 对照：去掉缺的那部分，就什么也不缺。
     for line in [r#"summon pig ~ ~ ~ {Tags:["a"]}"#, "data get storage x:y Pos", "give @s stone", "execute if block ~ ~ ~ chest"] {
+        assert_eq!(missing(&g, line), Vec::<String>::new(), "{line} 不该缺东西");
+    }
+    // commands-entity-data 以后引擎有了的：命令实体、实体的 NBT、方块条件里的 NBT。
+    for line in [r#"summon item_display ~ ~ ~ {Tags:["a"]}"#, "data get entity @s Pos", "execute if block ~ ~ ~ chest{Items:[]}"] {
         assert_eq!(missing(&g, line), Vec::<String>::new(), "{line} 不该缺东西");
     }
 }
@@ -241,7 +243,7 @@ fn missing_content_when_executed() {
     // 组件忽略：和没起名的石头一样。
     assert_eq!(got, [stack("stone", 2)]);
 
-    let line = "data get entity @s Pos";
+    let line = "loot spawn ~ ~ ~ loot a:b";
     let what = missing(&g, line);
     assert!(!what.is_empty(), "{line} 没有列出缺的东西");
     let e = error(&mut g, line);

@@ -1,0 +1,320 @@
+//! 命令在权威一侧执行（openspec 变更 game-tick D3）：聊天栏里 `/` 开头的一行归谁、原版命令引擎要的宿主、每刻跑函数文件。
+//! 次序：写死的（`essentials.rs`）、模组的、原版的（引擎在 `sim::commands`）。
+
+use crate::Game;
+use crate::access::{EditWorld, Sight};
+use glam::{DVec3, IVec3};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
+use sim::hooks::{Ctx, Hooks};
+use sim::item::{Slot, Stack};
+use sim::level::{Level, View};
+use sim::mob::Mobs;
+use sim::place::Edits;
+use sim::player::Player;
+use std::collections::HashMap;
+use world::BlockId;
+use world::climate::Climate;
+
+/// 聊天栏的颜色（`ChatFormatting`）。
+pub const WHITE: u32 = 0xFFFF_FFFF;
+pub const RED: u32 = 0xFFFF_5555;
+pub const GOLD: u32 = 0xFFFF_AA00;
+pub const AQUA: u32 = 0xFF55_FFFF;
+pub const YELLOW: u32 = 0xFFFF_FF55;
+pub const GRAY: u32 = 0xFFAA_AAAA;
+
+/// 语言键和参数换成字。
+pub type Tr<'a> = &'a dyn Fn(&str, &[String]) -> String;
+
+/// 语言键（`Util.makeDescriptionId`）：原版和老模块的短名是 `<kind>.minecraft.<名字>`，
+/// 模组的全名 `命名空间:路径` 是 `<kind>.<命名空间>.<路径>`。
+pub fn lang_key(kind: &str, name: &str) -> String {
+    match name.split_once(':') {
+        Some((ns, path)) => format!("{kind}.{ns}.{}", path.replace('/', ".")),
+        None => format!("{kind}.minecraft.{name}"),
+    }
+}
+
+/// 物品在语言表里叫什么；没有就是它的短名。
+pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
+    let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
+    // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId，见 lang_key）
+    let k = ["item", "block"].iter().find_map(|k| lang.get(&lang_key(k, it.name)));
+    k.cloned().unwrap_or_else(|| it.name.to_string())
+}
+
+/// 填参数：`%s` 依次换，`%1$s` 换第几个，`%%` 是 `%`；没有那个参数时原样留着（`TranslatableContents.decomposeTemplate`）。
+pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut next = 0;
+    let mut rest = s.as_str();
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s"));
+        let (arg, len) = if rest.starts_with('%') {
+            (Some("%"), 1)
+        } else if rest.starts_with('s') {
+            next += 1;
+            (args.get(next - 1).map(AsRef::as_ref), 1)
+        } else if let Some(n) = nth {
+            (n.checked_sub(1).and_then(|n| args.get(n)).map(AsRef::as_ref), digits + 2)
+        } else {
+            (None, 0)
+        };
+        out.push_str(arg.unwrap_or("%"));
+        rest = &rest[if arg.is_some() { len } else { 0 }..];
+    }
+    out + rest
+}
+
+fn view(i: &crate::drops::ItemEntity) -> ItemView {
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
+}
+
+/// 借着可写的世界，又能当 [`View`] 看。
+struct World<'a, W>(&'a mut W);
+
+impl<W: EditWorld> View for World<'_, W> {
+    fn block(&self, p: IVec3) -> BlockId {
+        Sight(&*self.0).block(p)
+    }
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        Sight(&*self.0).light(p)
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        Sight(&*self.0).loaded(cx, cz)
+    }
+    fn height(&self) -> world::LevelHeight {
+        self.0.height()
+    }
+    fn growing(&self, cx: i32, cz: i32) -> u128 {
+        Sight(&*self.0).growing(cx, cz)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        Sight(&*self.0).roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        Sight(&*self.0).climate(x, z)
+    }
+    fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
+        self.0.is_biome(p, name)
+    }
+    fn biomes(&self, x: i32, z: i32) -> Option<u16> {
+        Sight(&*self.0).biomes(x, z)
+    }
+    fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
+        Sight(&*self.0).nests(cx, cz)
+    }
+}
+
+/// 命令看到的这局游戏。
+struct Seen<'a, W> {
+    g: &'a mut Game,
+    w: World<'a, W>,
+}
+
+impl<W: EditWorld> Host for Seen<'_, W> {
+    fn level(&self) -> &Level {
+        &self.g.lv
+    }
+    fn level_mut(&mut self) -> &mut Level {
+        &mut self.g.lv
+    }
+    fn view(&self) -> &dyn View {
+        &self.w
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.w.0.terrain()
+    }
+    fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.column(cx, cz)
+    }
+    fn player(&self) -> &Player {
+        &self.g.player
+    }
+    fn player_mut(&mut self) -> &mut Player {
+        &mut self.g.player
+    }
+    fn mobs(&self) -> &Mobs {
+        &self.g.mobs
+    }
+    fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
+        f(&mut self.g.mobs, &self.w)
+    }
+    fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
+        crate::access::edit(self.w.0, &mut self.g.lv, |e| f(e));
+    }
+    fn clock(&self) -> i64 {
+        self.g.lv.clock
+    }
+    fn set_clock(&mut self, t: i64) {
+        self.g.lv.clock = t;
+        self.g.time.set(t as f64);
+    }
+    fn slot(&self, i: usize) -> Slot {
+        let inv = &self.g.inv;
+        match i {
+            OFFHAND_SLOT => inv.offhand,
+            // Inventory::armor 是脚、腿、胸、头
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
+            _ => inv.items[i],
+        }
+    }
+    fn set_slot(&mut self, i: usize, s: Slot) {
+        let inv = &mut self.g.inv;
+        match i {
+            OFFHAND_SLOT => inv.offhand = s,
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i] = s,
+            _ => inv.items[i] = s,
+        }
+    }
+    fn selected(&self) -> usize {
+        self.g.inv.selected
+    }
+    fn give(&mut self, s: Stack) -> u8 {
+        self.g.inv.add(s, false)
+    }
+    fn teleported(&mut self) {
+        self.g.moved();
+    }
+    fn message(&mut self, text: String, color: Option<u32>) {
+        self.g.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
+    }
+    fn title(&mut self, t: TitleCmd) {
+        self.g.cmd.titles.push(t);
+    }
+    fn translate(&self, key: &str, args: &[String]) -> String {
+        fill(self.g.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
+    }
+    fn item_name(&self, id: BlockId) -> String {
+        item_name_in(&self.g.cmd.words, id)
+    }
+    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
+    fn spawn_point(&self) -> DVec3 {
+        if self.g.world_spawn.is_some() {
+            return self.g.home();
+        }
+        let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
+        DVec3::new(0.5, y as f64, 0.5)
+    }
+    /// 正飞向玩家的（捡起来的动画）不算。
+    fn items(&self) -> Vec<ItemView> {
+        self.g.drops.list.iter().filter(|i| i.picked.is_none()).map(view).collect()
+    }
+    fn set_item(&mut self, v: &ItemView) {
+        let Some(i) = self.g.drops.list.iter_mut().find(|i| i.id == v.id) else { return };
+        if i.pos != v.pos {
+            // 挪了地方：不从旧位置滑过去
+            (i.old, i.old_y) = (v.pos, v.pos.y);
+        }
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+    }
+    fn add_item(&mut self, v: ItemView) -> Option<u32> {
+        let drops = &mut self.g.drops;
+        drops.spawn_item(v.pos, v.vel, v.stack, v.pickup_delay);
+        let i = drops.list.last_mut()?;
+        i.age = v.age;
+        Some(i.id)
+    }
+    fn remove_item(&mut self, id: u32) {
+        self.g.drops.list.retain(|i| i.id != id);
+    }
+    fn riding(&self) -> Option<u32> {
+        self.g.ride
+    }
+    fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.g.world_spawn, self.g.world_spawn_angle) = (Some(pos), [yaw, pitch]);
+    }
+    fn set_respawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.g.spawn, self.g.spawn_forced) = (Some((pos, yaw)), Some(pitch));
+    }
+}
+
+/// 一行指令发出去的结果：往聊天栏加这几行（文字、颜色）。
+pub type Lines = Vec<(String, u32)>;
+
+impl Game {
+    fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+        // 宿主要借整个 `Game`，引擎先拿出来
+        let mut engine = std::mem::take(&mut self.cmd.engine);
+        let r = f(&mut engine, &mut Seen { g: self, w: World(w) });
+        self.cmd.engine = engine;
+        r
+    }
+
+    /// 执行一行原版命令（不带 `/`）。`say`、`tellraw` 的话留在 `cmd.chat` 里。
+    pub fn execute(&mut self, cmd: &str, level: PermissionLevel, w: &mut impl EditWorld) -> Outcome {
+        self.with_engine(w, |engine, host| engine.execute(host, cmd, level))
+    }
+
+    /// 每刻一次：`#minecraft:load`、`#minecraft:tick` 和到点的排期。
+    pub fn command_tick(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.tick(host));
+    }
+
+    /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
+    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时除了 `/help` 都不执行。
+    pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
+        let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
+        let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
+        if name == "help" {
+            return vec![(help(&self.lv.hooks), YELLOW)];
+        }
+        if !self.player.alive() {
+            return Vec::new();
+        }
+        if crate::essentials::COMMANDS.contains(&name) {
+            return self.essentials(cmd, w, tr);
+        }
+        let level = self.command_level();
+        let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
+            self.run_mod(cmd, w)
+        } else if self.cmd.engine.has_command(name, level) {
+            self.execute(cmd, level, w).feedback
+        } else {
+            return vec![(tr("command.unknown.command", &[]), RED), (format!("{cmd}{}", tr("command.context.here", &[])), RED)];
+        };
+        // 命令自己说的话（say、tellraw）在反馈前面
+        let mut lines = std::mem::take(&mut self.cmd.chat);
+        lines.extend(feedback.iter().map(|f| match f {
+            Feedback::Success(t) => (t.render(tr), WHITE),
+            Feedback::Failure(t) => (t.render(tr), RED),
+        }));
+        lines
+    }
+
+    /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
+    fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
+        let hooks = self.lv.hooks.clone();
+        let Some(d) = hooks.commands() else { return Vec::new() };
+        let (out, cmds) = {
+            let actor = crate::bus::actor(&self.player, &self.inv);
+            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: self.command_level() };
+            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
+        };
+        crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        out.feedback
+    }
+}
+
+/// `/help` 那一行：写死的，再是模组的。
+fn help(hooks: &Hooks) -> String {
+    use crate::essentials::COMMANDS;
+    let mods = hooks.commands().map(|d| d.roots()).unwrap_or_default();
+    let mods = mods.into_iter().filter(|r| !COMMANDS.contains(r));
+    COMMANDS.iter().copied().chain(mods).map(|c| format!("/{c}")).collect::<Vec<_>>().join("  ")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fills_in_order_and_by_number() {
+        let f = |s: &str, a: &[&str]| super::fill(s.into(), a);
+        assert_eq!(f("把 %s 给了 %s", &["石头", "100%s"]), "把 石头 给了 100%s");
+        assert_eq!(f("%2$s 返回 %1$s", &["7", "t:f"]), "t:f 返回 7");
+        assert_eq!(f("50%% %s %d 5%", &[]), "50% %s %d 5%");
+    }
+}

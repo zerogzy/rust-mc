@@ -58,7 +58,7 @@ fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         from = *end;
     }
     text.extend(&m.text[from..]);
-    let who = s.name(c.host);
+    let who = s.name(c.cmds, c.host);
     let line = c.host.translate("chat.type.announcement", &[who, text]);
     c.host.message(line, None);
     Ok(1)

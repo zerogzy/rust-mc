@@ -36,6 +36,10 @@ impl Mobs {
         m.full = m.full.saturating_sub(step);
         m.scare = m.scare.saturating_sub(step);
         m.grudge = m.grudge.saturating_sub(step);
+        m.attacked = m.attacked.saturating_sub(step);
+        if m.attacked == 0 {
+            m.attacker = 0;
+        }
     }
 
     /// 随口叫一声（平均 80 刻多一点才可能）。原有种类和模组类型都走这里。

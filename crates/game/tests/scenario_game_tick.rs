@@ -1,0 +1,252 @@
+//! 场景测试：一刻由一个入口推进，命令和关界面在权威一侧，只用权威 crate（openspec 变更 game-tick，`specs/game-authority/spec.md`）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。走刻都用 `Game::tick`，宿主是空的 `NoHost`：没有按键、声音和粒子。
+
+use game::access::EditWorld;
+use game::command::{RED, WHITE};
+use game::menu::HERE;
+use game::{Action, Game, NoHost, Out, Show, Source, Ticked};
+use glam::{DVec3, IVec3};
+use sim::Blocks;
+use sim::item::Stack;
+use sim::level::{BlockEntity, kind};
+use sim::player::{GameMode, Keys};
+use sim::uses::Menu;
+use std::collections::HashMap;
+use world::{AIR, BlockId, STONE};
+
+#[derive(Default)]
+struct Flat(HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Flat {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.extend(list.iter().copied());
+        !list.is_empty()
+    }
+}
+
+const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+/// 箱子在哪。
+const AT: IVec3 = IVec3::new(0, 64, 2);
+
+/// 生存玩家站在平地上，不在飞。
+fn game() -> (Game, Flat) {
+    let mut g = Game::new(FEET, GameMode::Survival);
+    g.player.flying = false;
+    g.time.speed = 1.0;
+    g.time.paused = false;
+    (g, Flat::default())
+}
+
+fn tick(g: &mut Game, w: &mut Flat) -> Ticked {
+    g.tick(w, &mut NoHost::default())
+}
+
+/// 假翻译：语言键原样返回。
+fn tr(key: &str, _: &[String]) -> String {
+    key.to_string()
+}
+
+fn input(keys: Keys) -> Action {
+    Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }
+}
+
+/// 放一个箱子并打开。
+fn open_chest(g: &mut Game, w: &mut Flat) {
+    let id = world::id_of("chest").expect("应有箱子");
+    w.apply(&[(AT.to_array(), id)]);
+    g.lv.restore(AT, kind(id), BlockEntity { items: vec![None; sim::level::slot_count(id)], ..Default::default() });
+    g.open_menu(Menu::Chest(AT, None), id, w);
+    assert_eq!(g.menu.menu, Some(Menu::Chest(AT, None)), "前提：箱子开着");
+}
+
+fn closed(g: &Game) -> bool {
+    g.out.iter().any(|o| matches!(o, Out::Close))
+}
+
+// game-authority / 一刻由一个入口推进 / 不经客户端走一刻
+#[test]
+fn 不经客户端走一刻() {
+    let (mut g, mut w) = game();
+    g.player.pos = FEET + DVec3::Y * 1.5;
+    g.player.on_ground = false;
+    let t0 = g.time.now();
+    for _ in 0..20 {
+        tick(&mut g, &mut w);
+    }
+    assert_eq!(g.ticks, 20);
+    assert_eq!(g.time.now() - t0, 20.0, "世界时间走了 20 刻");
+    assert!(g.player.on_ground && (g.player.pos.y - 64.0).abs() < 1e-6, "应落到地上，实际 {:?}", g.player.pos);
+}
+
+// game-authority / 一刻由一个入口推进 / 表现从返回值里取
+#[test]
+fn 表现从返回值里取() {
+    let (mut g, mut w) = game();
+    g.player.pos = FEET + DVec3::Y * 12.0;
+    g.player.on_ground = false;
+    assert_eq!(g.player.vitals.health, 20.0, "前提：满血");
+    let mut heard = false;
+    for _ in 0..60 {
+        let t = tick(&mut g, &mut w);
+        heard |= t.shows.iter().any(|s| matches!(s, Show::Sound { sound, source: Source::Players, .. } if sound.starts_with("entity.player.hurt") || sound.contains("fall")));
+    }
+    assert!(g.player.vitals.health < 20.0, "从 12 格高摔下来应扣血，实际 {}", g.player.vitals.health);
+    assert!(heard, "受伤的声音应在 Game::tick 的返回值里");
+}
+
+// game-authority / 移动键经玩家输入动作 / 按住前进
+// game-authority / 移动键经玩家输入动作 / 松开
+#[test]
+fn 移动键经输入动作() {
+    let (mut g, mut w) = game();
+    tick(&mut g, &mut w);
+    let start = g.player.pos;
+    g.act(input(Keys { forward: true, ..Default::default() }), &mut w);
+    let mut last = start;
+    for i in 0..10 {
+        tick(&mut g, &mut w);
+        assert!(g.player.pos.distance(last) > 0.01, "第 {i} 刻没在走");
+        last = g.player.pos;
+    }
+    assert!(g.player.pos.distance(start) > 1.0, "10 刻应走出一格多，实际 {}", g.player.pos.distance(start));
+    g.act(input(Keys::default()), &mut w);
+    for _ in 0..20 {
+        tick(&mut g, &mut w);
+    }
+    let stop = g.player.pos;
+    tick(&mut g, &mut w);
+    assert!(g.player.pos.distance(stop) < 1e-3, "松开以后应停下");
+}
+
+// game-authority / 命令由权威一侧执行 / 原版命令
+#[test]
+fn 原版命令() {
+    let (mut g, mut w) = game();
+    g.allow_commands = true;
+    let lines = g.command("/time set 1000", &mut w, &tr);
+    assert_eq!(g.time.now(), 1000.0);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].1, WHITE);
+}
+
+// game-authority / 命令由权威一侧执行 / 不认识的命令
+#[test]
+fn 不认识的命令() {
+    let (mut g, mut w) = game();
+    g.allow_commands = true;
+    let t0 = g.time.now();
+    let lines = g.command("/nosuchcommand", &mut w, &tr);
+    assert_eq!(lines.iter().map(|l| l.1).collect::<Vec<_>>(), [RED, RED]);
+    assert_eq!(lines[0].0, "command.unknown.command");
+    assert_eq!(g.time.now(), t0);
+    assert!(w.0.is_empty(), "世界不变");
+}
+
+// game-authority / 命令由权威一侧执行 / 写死的传送
+#[test]
+fn 写死的传送() {
+    let (mut g, mut w) = game();
+    let home = g.player.pos;
+    let lines = g.command("/sethome", &mut w, &tr);
+    assert_eq!(lines, [("ftbessentials.home.set".to_string(), WHITE)]);
+    g.player.pos = home + DVec3::new(30.0, 0.0, -7.0);
+    g.command("/home", &mut w, &tr);
+    assert!(g.player.pos.distance(home) < 1e-6, "应回到设家的位置，实际 {:?}", g.player.pos);
+}
+
+// game-authority / 命令由权威一侧执行 / 要开界面的指令
+#[test]
+fn 要开界面的指令() {
+    let (mut g, mut w) = game();
+    assert!(g.menu.menu.is_none(), "前提：没开着方块的容器");
+    g.command("/crafting", &mut w, &tr);
+    assert_eq!(g.menu.menu, Some(Menu::Craft(HERE)));
+    assert!(g.out.iter().any(|o| matches!(o, Out::Open { menu: Menu::Craft(p), .. } if *p == HERE)), "应通知界面打开");
+    // 随身的界面不看距离：走几刻还开着
+    for _ in 0..5 {
+        tick(&mut g, &mut w);
+    }
+    assert_eq!(g.menu.menu, Some(Menu::Craft(HERE)));
+}
+
+// 补充：玩家死着时命令不执行（`Game::command` 的说明）
+#[test]
+fn 死着不执行() {
+    let (mut g, mut w) = game();
+    g.allow_commands = true;
+    g.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
+    assert!(!g.player.alive());
+    let t0 = g.time.now();
+    assert!(g.command("/time set 1000", &mut w, &tr).is_empty());
+    assert_eq!(g.time.now(), t0);
+}
+
+// game-authority / 界面还能不能开着由权威一侧判断 / 方块拆了
+#[test]
+fn 方块拆了就关() {
+    let (mut g, mut w) = game();
+    open_chest(&mut g, &mut w);
+    let id = g.menu_id;
+    w.apply(&[(AT.to_array(), AIR)]);
+    tick(&mut g, &mut w);
+    assert!(g.menu.menu.is_none(), "容器应关了");
+    assert!(closed(&g), "界面应收到关闭的通知");
+    // 带旧编号的点击不处理
+    g.inv.items[0] = Stack::named("stone", 10);
+    let before = g.inv.items;
+    g.act(Action::ContainerClick { container_id: id, slot_num: 0, button_num: 0, input: game::menu::ContainerInput::Pickup }, &mut w);
+    assert_eq!(g.inv.items, before);
+    assert!(g.inv.carried.is_none());
+}
+
+// game-authority / 界面还能不能开着由权威一侧判断 / 走远了
+#[test]
+fn 走远了就关() {
+    let (mut g, mut w) = game();
+    open_chest(&mut g, &mut w);
+    g.player.pos = FEET + DVec3::new(9.5, 0.0, 0.0);
+    tick(&mut g, &mut w);
+    assert!(g.menu.menu.is_none(), "容器应关了");
+    assert!(closed(&g), "界面应收到关闭的通知");
+}
+
+// game-authority / 界面还能不能开着由权威一侧判断 / 还在旁边
+#[test]
+fn 还在旁边不关() {
+    let (mut g, mut w) = game();
+    open_chest(&mut g, &mut w);
+    g.player.pos = FEET + DVec3::new(3.0, 0.0, 0.0);
+    for _ in 0..20 {
+        tick(&mut g, &mut w);
+    }
+    assert_eq!(g.menu.menu, Some(Menu::Chest(AT, None)));
+    assert!(!closed(&g));
+}
+
+// game-authority / 一刻由一个入口推进：冻结着（`tick freeze`）世界不动、玩家照常；只有世界的一刻不动玩家
+#[test]
+fn 冻结和只有世界的一刻() {
+    let (mut g, mut w) = game();
+    g.player.pos = FEET + DVec3::Y * 1.5;
+    g.player.on_ground = false;
+    let (t0, y0) = (g.time.now(), g.player.pos.y);
+    let t = g.world_only_tick(&mut w);
+    assert!(t.ran);
+    assert_eq!((g.time.now() - t0, g.ticks, g.player.pos.y), (1.0, 0, y0), "时间走一刻，玩家的刻数和位置不动");
+    g.lv.tick.set_frozen(true);
+    let t = tick(&mut g, &mut w);
+    assert!(!t.ran && t.shows.is_empty() && t.picked.is_empty());
+    assert_eq!((g.time.now() - t0, g.ticks), (1.0, 1), "时间不走，玩家的刻数照走");
+    tick(&mut g, &mut w);
+    assert!(g.player.pos.y < y0, "玩家照样往下掉");
+}

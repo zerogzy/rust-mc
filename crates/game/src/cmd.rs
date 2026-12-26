@@ -1,4 +1,4 @@
-//! 原版命令的状态。命令执行时要借整个控制器的宿主还在 `client` 的 `vanilla_commands`。
+//! 原版命令的状态。执行和宿主在 `command.rs`。
 
 use sim::commands::{Commands, TitleCmd};
 use std::collections::HashMap;
