@@ -4,7 +4,7 @@
 //! - `rules`：`difficulty`、`gamerule`、`tick freeze` 以后牛不动而人能走、`tick unfreeze` 以后世界接着走、
 //!   `spawnpoint` 以后 `kill` 自己，不出死亡界面、在设的地方重生、东西还在。
 //! - `chat`（openspec 变更 commands-chat 第 6 组）：`help`、`list`、`me`、`msg`、`version`、`datapack list`、`compute`，
-//!   反馈都在聊天栏里；最后留着没发出去的 `/datapack `，看得到补全。
+//!   反馈都在聊天栏里；再说一句普通的话；最后留着没发出去的 `/datapack disable `，看得到问服务端问来的补全。
 //! - `ftb`（openspec 变更 ftb-essentials-mod 第 4 组，要带 `--mods ftbessentials`）：`sethome`、走开、`home`、`back`、
 //!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
 //! - `world`（openspec 变更 commands-world 第 3 组）：`clone` 带着箱子里的东西，`forceload`，`spreadplayers` 散开四头牛。
@@ -188,7 +188,8 @@ impl App {
             1 => {
                 let l = self.said(100);
                 let has = |s: &str| l.iter().any(|l| l.starts_with(s));
-                p.check(l.len() > 40 && l.iter().all(|l| l.starts_with('/')), &format!("help 一行一条（{} 行）", l.len()));
+                // 开局手里有钻石，同时会说一句自己取得了进度
+                p.check(l.len() > 40 && l.iter().filter(|l| !l.starts_with('/')).all(|l| l.starts_with(me) && l.contains('[')),&format!("help 一行一条（{} 行）", l.len()));
                 p.check(has("/time ") && !has("/heal"), "help 里有原版的 time，没有 FTB 的 heal");
                 self.type_command("version", true);
             }
@@ -219,6 +220,17 @@ impl App {
             8 => {
                 let h = crate::commands::hints("datapack", &self.camera);
                 p.check(["create", "disable", "enable", "list"].iter().all(|w| h.iter().any(|h| h == w)), &format!("datapack 的补全是 {h:?}"));
+                self.type_chat("大家好");
+            }
+            9 => {
+                let want = format!("<{me}> 大家好");
+                p.check(self.said(1) == [want.as_str()], &format!("普通的话是 {want}"));
+                self.type_command("datapack disable ", false);
+            }
+            // 要问服务端的候选，隔了几刻，回答已经在输入框上面
+            10 => {
+                let h = crate::commands::hints("datapack disable", &self.camera);
+                p.check(h.iter().any(|h| h == "vanilla"), &format!("datapack disable 的补全是 {h:?}"));
                 self.said(20).iter().for_each(|l| println!("  {l}"));
                 self.command_play_finish(p);
             }

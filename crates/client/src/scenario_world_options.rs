@@ -310,7 +310,8 @@ impl Ui {
 
     /// 聊天栏多出来的几行，取走。
     fn chat(&mut self) -> Vec<String> {
-        self.c.game.cmd.chat.drain(..).map(|l| l.0).collect()
+        self.c.news();
+        self.c.take_lines(&tr).into_iter().map(|l| l.0).collect()
     }
 
     /// 发一行命令，返回聊天栏的几行。

@@ -48,6 +48,8 @@ fn controller(mods: &[&ModDef]) -> Controller {
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     c.game.allow_commands = true;
     c.game.lv.set_hooks(Arc::new(hooks));
+    // 补全要先收到命令树
+    c.news();
     c
 }
 

@@ -139,10 +139,19 @@ impl Game {
 
     /// 输入一行指令时，模组指令的候选。
     pub fn suggest_mod(&self, input: &str) -> Vec<String> {
-        let Some(d) = self.lv.hooks.commands() else { return Vec::new() };
+        self.with_mod_source(|d, source| d.suggest(input, source)).unwrap_or_default()
+    }
+
+    /// 把模组指令加进要发给客户端的命令树。
+    pub(crate) fn share_mod(&self, out: &mut sim::commands::share::SharedTree) {
+        self.with_mod_source(|d, source| d.share(source, out));
+    }
+
+    /// 没有模组指令时是 None。
+    fn with_mod_source<R>(&self, f: impl FnOnce(&sim::hooks::command::CommandDispatcher, &CommandSource) -> R) -> Option<R> {
+        let d = self.lv.hooks.commands()?;
         let actor = crate::bus::actor(&self.player, &self.inv);
-        let source = CommandSource { name: &self.cmd.me.name, level_data: Some(&self.lv.attachments), ..CommandSource::new(&actor, self.command_level()) };
-        d.suggest(input, &source)
+        Some(f(d, &CommandSource { name: &self.cmd.me.name, level_data: Some(&self.lv.attachments), ..CommandSource::new(&actor, self.command_level()) }))
     }
 
     /// 模组指令的用法：(名字, 用法)。

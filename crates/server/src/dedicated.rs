@@ -19,6 +19,7 @@ use protocol::*;
 use world::id::Identifier;
 
 use self::commands::Engine;
+use crate::chat::{self, Request};
 use crate::console::Console;
 use crate::name_cache::NameCache;
 use crate::players::PlayerList;
@@ -81,6 +82,8 @@ struct State {
     account_server: Option<Arc<AccountServer>>,
     /// 执行命令时拿出去，执行完放回来。
     engine: Option<Engine>,
+    /// 0～4 级各能用哪些命令，发给客户端的包。
+    command_trees: [AnyPacket; 5],
     /// 自动存盘开着没有（`save-off`）；还没有世界，没有东西要自动存。
     auto_save: bool,
     /// 命令要停服务器，到这时候停。
@@ -149,13 +152,15 @@ impl DedicatedServer {
             ..Default::default()
         };
         let idle = Duration::from_secs(properties.player_idle_timeout.max(0) as u64 * 60);
+        let engine = Engine::new(&properties);
         let mut state = State {
             dir: dir.to_owned(),
             data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
-            engine: Some(Engine::new(&properties)),
+            command_trees: engine.command_trees(),
+            engine: Some(engine),
             auto_save: true,
             stop_at: None,
             online: Vec::new(),
@@ -367,7 +372,7 @@ impl State {
 
     fn broadcast(&mut self, message: Component) {
         self.info(message.to_string());
-        self.send_to_all(ClientboundSystemChat { content: message, overlay: false });
+        self.send_to_all(chat::system(message));
     }
 
     fn tick(&mut self) {
@@ -411,11 +416,11 @@ impl State {
             last_action: Instant::now(),
             profile: profile.clone(),
         };
-        self.send_to_all(ClientboundPlayerInfoUpdate { actions: PlayerInfoActions::ALL, entries: vec![online.info()] });
+        self.send_to_all(chat::joined(vec![online.info()]));
         self.online.push(online);
         let entries = self.online.iter().map(Online::info).collect();
         let newcomer = &self.online.last().expect("刚放进去").connection;
-        let _ = newcomer.send(ClientboundPlayerInfoUpdate { actions: PlayerInfoActions::ALL, entries });
+        let _ = newcomer.send(chat::joined(entries));
         self.names.add(&profile);
         self.send_permission_level(profile.id);
         self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
@@ -466,28 +471,23 @@ impl State {
         let Some(i) = self.online.iter().position(|p| p.connection == *connection) else { return };
         let player = &mut self.online[i];
         player.last_action = Instant::now();
-        if let Some(chat) = packet.get::<ServerboundChat>() {
-            if !chat.message.chars().all(is_allowed_chat_character) {
-                player.connection.disconnect(Component::translatable("multiplayer.disconnect.illegal_characters"));
-                return;
+        match Request::read(packet) {
+            Some(Err(reason)) => player.connection.disconnect(reason),
+            Some(Ok(Request::Chat(message))) => {
+                let args = [player.profile.name.clone(), message];
+                self.broadcast(Component::translatable_with("chat.type.text", args));
             }
-            let args = [player.profile.name.clone(), chat.message.clone()];
-            self.broadcast(Component::translatable_with("chat.type.text", args));
-        } else if let Some(command) = packet.get::<ServerboundChatCommand>() {
-            self.player_command(i, &command.command);
+            Some(Ok(Request::Command(command))) => self.player_command(i, &command),
+            Some(Ok(Request::Suggestions { id, command })) => self.player_suggestions(i, id, &command),
+            // 其余的包要有世界才有意义
+            None => {}
         }
-        // 其余的包要有世界才有意义
     }
 }
 
 impl Online {
     fn info(&self) -> PlayerInfoEntry {
-        PlayerInfoEntry {
-            profile: Some(self.profile.clone()),
-            listed: true,
-            latency: self.connection.latency() as i32,
-            ..PlayerInfoEntry::new(self.profile.id)
-        }
+        chat::player_info(&self.profile, self.connection.latency())
     }
 }
 
@@ -554,11 +554,6 @@ fn load_icon(path: &Path) -> Result<Option<Bytes>, String> {
         return Err("服务器图标 server-icon.png 太大，不用它".into());
     }
     Ok(Some(png.into()))
-}
-
-/// 照 `StringUtil.isAllowedChatCharacter`。
-fn is_allowed_chat_character(c: char) -> bool {
-    c != '§' && c >= ' ' && c != '\x7f'
 }
 
 /// 启动时在后台连一次账号服务器，结果是要警告的话。连不上不影响启动：每次登录都会再试。
