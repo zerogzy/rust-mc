@@ -36,7 +36,7 @@ impl Remote {
         self.local.receive(&mut self.game, &mut self.w);
         // 世界不走，效果照 `Vitals` 每刻往下数一
         self.game.player.vitals.effects.iter_mut().for_each(|e| e.1 -= 1);
-        self.local.ticked(&mut self.game, &mut self.replica);
+        self.local.ticked(&mut self.game, &mut Default::default(), &self.w, &mut self.replica);
         self.local.shadow(&mut self.shadow, &mut self.replica);
         assert!(self.replica.unknown.is_empty(), "有没人认的包：{:?}", self.replica.unknown);
     }
