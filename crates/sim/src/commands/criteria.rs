@@ -3,7 +3,6 @@
 
 use super::entity::{self, EntityId};
 use super::{Commands, Host};
-use crate::hooks::command::PLAYER_NAME;
 
 /// 上一次写进记分板的值；读档、刚进世界时都是没有。
 #[derive(Default)]
@@ -28,22 +27,23 @@ const REST: [&str; 5] = ["food", "air", "armor", "xp", "level"];
 impl Commands {
     /// 每刻一次：玩家的值变了才写；死亡、击杀的次数加上。
     pub(super) fn track(&mut self, host: &mut dyn Host) {
+        let me = self.me.clone();
         let mut slain = Vec::new();
         host.with_mobs(&mut |mobs, _| slain = std::mem::take(&mut mobs.slain));
         let v = &host.player().vitals;
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
         let rest = [v.food, v.air, v.guard.armor.floor() as i32, 0, 0];
         if std::mem::replace(&mut self.seen.health, Some(health)) != Some(health) {
-            self.score_all(host, "health",PLAYER_NAME, |_| health.ceil() as i32);
+            self.score_all(host, "health", &me.name, |_| health.ceil() as i32);
         }
         for (i, name) in REST.into_iter().enumerate() {
             if self.seen.rest[i].replace(rest[i]) != Some(rest[i]) {
-                self.score_all(host, name,PLAYER_NAME, |_| rest[i]);
+                self.score_all(host, name, &me.name, |_| rest[i]);
             }
         }
         // 躺着存的档读回来，不再算一次
         if dead && !self.seen.dead && !std::mem::take(&mut self.seen.loaded) {
-            self.score_all(host, "deathCount",PLAYER_NAME, |v| v.wrapping_add(1));
+            self.score_all(host, "deathCount", &me.name, |v| v.wrapping_add(1));
         }
         (self.seen.dead, self.seen.loaded) = (dead, false);
         for id in slain {
@@ -53,11 +53,12 @@ impl Commands {
 
     /// 玩家打死了 `victim`（`ServerPlayer.awardKillScore`；单人时不会是玩家，`playerKillCount` 不动）。
     fn killed(&mut self, host: &mut dyn Host, victim: EntityId) {
+        let me = self.me.clone();
         let one = |v: i32| v.wrapping_add(1);
-        self.score_all(host, "totalKillCount",PLAYER_NAME, one);
+        self.score_all(host, "totalKillCount", &me.name, one);
         let color = |t: Option<(&String, &super::team::Team)>| t.and_then(|t| t.1.color.clone());
         if let Some(c) = color(self.team_of(victim)) {
-            self.score_all(host, &format!("teamkill.{c}"), PLAYER_NAME, one);
+            self.score_all(host, &format!("teamkill.{c}"), &me.name, one);
         }
         if let Some(c) = color(self.team_of(EntityId::Player)) {
             let criteria = format!("killedByTeam.{c}");
@@ -90,7 +91,7 @@ impl Commands {
         if !self.scoreboard.objective(objective).is_some_and(|o| o.auto_update) {
             return;
         }
-        let who = if holder == PLAYER_NAME { Some(EntityId::Player) } else { super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)) };
+        let who = if holder == self.me.name { Some(EntityId::Player) } else { super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)) };
         // 只是名字的没有显示名，不换
         if let Some(id) = who {
             let name = entity::plain_name(self, host, id).into();

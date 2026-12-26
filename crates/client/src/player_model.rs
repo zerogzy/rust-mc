@@ -1,4 +1,4 @@
-//! 原版玩家模型（宽臂 Steve），照 PlayerModel.createMesh / HumanoidModel.createMesh / setupAnim、
+//! 原版玩家模型（宽、细两种手臂），照 PlayerModel.createMesh / HumanoidModel.createMesh / setupAnim、
 //! ModelPart.Cube 的 UV 展开和 LivingEntityRenderer 的变换写。
 
 use gfx::EntityVertex;
@@ -183,6 +183,41 @@ impl Pose {
     fn humanoid_to_parts(m: &modapi::client::render::HumanoidPose) -> [PartPose; 6] {
         let c = |q: &modapi::client::render::PartPose| PartPose { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
         [c(&m.head), c(&m.body), c(&m.right_arm), c(&m.left_arm), c(&m.right_leg), c(&m.left_leg)]
+    }
+}
+
+/// 一条手臂的内外两层（PlayerModel.createMesh）。
+pub(crate) fn arm_cubes(right: bool, slim: bool) -> [Cube; 2] {
+    let w = if slim { 3.0 } else { 4.0 };
+    let x = if right { 1.0 - w } else { -1.0 };
+    let (inner, sleeve) = if right { ((40.0, 16.0), (40.0, 32.0)) } else { ((32.0, 48.0), (48.0, 48.0)) };
+    [(inner, 0.0), (sleeve, 0.25)].map(|((u, v), grow)| Cube { u, v, min: [x, -2.0, -2.0], size: [w, 12.0, 4.0], grow })
+}
+
+/// 披风的三个角度：前后、左右、上下掀（AvatarRenderer.extractCapeState），单位是度。
+pub(crate) fn cape_angles(p: &Player, pt: f32) -> [f32; 3] {
+    let d = p.cloak_at(pt) - p.pos_at(pt as f64);
+    let body = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot).to_radians();
+    let (fx, fz) = (body.sin() as f64, -body.cos() as f64);
+    let fly = ((p.gliding as f32 + pt).powi(2) / 100.0).clamp(0.0, 1.0);
+    let lean = ((d.x * fx + d.z * fz) as f32 * 100.0 * (1.0 - fly)).clamp(0.0, 150.0);
+    let side = ((d.x * fz - d.z * fx) as f32 * 100.0).clamp(-20.0, 20.0);
+    let flap = (d.y as f32 * 10.0).clamp(-6.0, 32.0) + (p.walk_dist_at(pt) * 6.0).sin() * 32.0 * p.bob_at(pt);
+    [lean, side, flap]
+}
+
+/// CapeLayer、PlayerCapeModel。`body` 是身体的矩阵。
+fn cape(out: &mut Vec<EntityVertex>, body: &Mat4, p: &Player, pt: f32, slot: &crate::skins::Slot, light: [f32; 2]) {
+    let [lean, side, flap] = cape_angles(p, pt);
+    let turn = Mat4::from_rotation_x((6.0 + lean / 2.0 + flap).to_radians())
+        * Mat4::from_rotation_z((side / 2.0).to_radians())
+        * Mat4::from_rotation_y((180.0 - side / 2.0).to_radians());
+    let m = *body * Mat4::from_translation(Vec3::Z * 2.0 / 16.0) * turn;
+    let start = out.len();
+    emit_cube(out, &m, &Cube { u: 0.0, v: 0.0, min: [-5.0, 0.0, -1.0], size: [10.0, 16.0, 1.0], grow: 0.0 });
+    slot.apply(&mut out[start..], 32.0);
+    for v in &mut out[start..] {
+        v.light = light;
     }
 }
 
@@ -413,8 +448,8 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     let parts: [(PartPose, [Cube; 2], bool); 6] = [
         (head, [cube(0.0, 0.0, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.0), cube(32.0, 0.0, [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0], 0.5)], show != Show::Body),
         (body, [cube(16.0, 16.0, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.0), cube(16.0, 32.0, [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0], 0.25)], show_body),
-        (right_arm, [cube(40.0, 16.0, [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(40.0, 32.0, [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
-        (left_arm, [cube(32.0, 48.0, [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(48.0, 48.0, [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
+        (right_arm, arm_cubes(true, gear.look.slim), show_body),
+        (left_arm, arm_cubes(false, gear.look.slim), show_body),
         (right_leg, [cube(0.0, 16.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(0.0, 32.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
         (left_leg, [cube(16.0, 48.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.0), cube(0.0, 48.0, [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0], 0.25)], show_body),
     ];
@@ -429,12 +464,18 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             emit_cube(out, &m, &cubes[1]);
         }
     }
+    gear.look.body.apply(&mut out[start..], 64.0);
     if gear.wings && show_body {
-        crate::things::wings(out, &root, p, pt, light);
+        crate::things::wings(out, &root, p, pt, light, gear.look.wings);
     }
     let red = if p.vitals.hurt_time > 0 || !p.alive() { [1.0, 0.45, 0.45, 1.0] } else { [1.0; 4] };
     for v in &mut out[start..] {
         (v.light, v.color) = (light, red);
+    }
+    if let Some(slot) = gear.look.cape.filter(|_| show == Show::All && !gear.wings) {
+        // CapeLayer：穿着胸甲往外让一点
+        let off = if gear.chest { Vec3::new(0.0, -0.053125, 0.06875) } else { Vec3::ZERO };
+        cape(out, &(root * Mat4::from_translation(off) * body.matrix()), p, pt, &slot, light);
     }
     if show_body {
         crate::curio::worn(verts, &(root * body.matrix()), &gear, light);
@@ -456,8 +497,10 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
         flames(out, at + sink, p, cam_yaw);
     }
     // ItemInHandLayer：translateToHand(右臂) → rotX(−90°) → rotY(180°) → translate(1/16, 0.125, −0.625) → thirdperson_righthand。
+    // PlayerModel.translateToHand：细手臂往里挪半格
+    let thin = if gear.look.slim { 0.5 } else { 0.0 };
     let hands = [(right_arm, 1.0), (left_arm, -1.0)].map(|(arm, side)| {
-        root * arm.matrix()
+        root * PartPose { x: arm.x + thin * side, ..arm }.matrix()
             * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
