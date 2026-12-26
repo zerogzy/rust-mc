@@ -17,13 +17,13 @@ use sim::mob::{Kind, Mob, Shot, Tie};
 const PICKUP: u32 = 3;
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
-struct Body {
-    pos: DVec3,
+pub(super) struct Body {
+    pub(super) pos: DVec3,
     /// 身体、头、俯仰。
-    turn: [f32; 3],
-    on_ground: bool,
+    pub(super) turn: [f32; 3],
+    pub(super) on_ground: bool,
     /// 这次刚出现：已经是这一刻走完的样子，不再走。
-    fresh: bool,
+    pub(super) fresh: bool,
 }
 
 trait Own {
@@ -97,6 +97,7 @@ pub struct Entities {
     pails: List<Pail, ()>,
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
+    pub people: super::player::People,
 }
 
 impl Entities {
@@ -122,6 +123,7 @@ impl Entities {
     }
 
     pub fn tick(&mut self) {
+        self.people.tick();
         for (m, items) in self.mobs.of.iter().zip(&mut self.mobs.states) {
             coast(m.kind, items);
         }
@@ -145,6 +147,7 @@ impl Entities {
 
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
+        self.people.settle(ticked);
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
             if ticked && !b.fresh {
@@ -178,7 +181,7 @@ impl Entities {
                 Ok(i) => Some(&mut self.shots.bodies[i]),
                 Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
             },
-            (Class::Player, _) => None,
+            (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
 
@@ -227,8 +230,14 @@ impl Entities {
                         self.shots.remove(id);
                         self.pails.remove(id);
                     }
-                    (Class::Player, _) => {}
+                    (Class::Player, id) => self.people.remove(id),
                 }
+            }
+        } else if let Some(p) = p.get::<protocol::game::misc::ClientboundSwingAnimation>() {
+            if let (Class::Player, id) = unwire(p.entity_id)
+                && let Some(who) = self.people.get(id)
+            {
+                who.swing.start_for(p.animation.duration.max(1) as u32);
             }
         } else if let Some(p) = p.get::<ClientboundTakeItemEntity>() {
             if let (Class::Drop, id) = unwire(p.item_id)
@@ -263,7 +272,7 @@ impl Entities {
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
             (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
-            (Class::Player, _) => {}
+            (Class::Player, id) => self.people.add(id, p, body),
         }
     }
 
@@ -295,7 +304,7 @@ impl Entities {
                     n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
                 }
             }
-            (Class::Player, _) => {}
+            (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())
     }

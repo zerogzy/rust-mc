@@ -26,7 +26,7 @@ pub const PAIL: u32 = 1;
 pub const MILK: u8 = 0;
 pub const SPILT: u8 = 1;
 
-fn put_stack(s: &Stack, lv: &Level) -> DataValue {
+pub(super) fn put_stack(s: &Stack, lv: &Level) -> DataValue {
     DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
 }
 

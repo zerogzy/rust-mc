@@ -17,4 +17,5 @@ mod net_effects;
 mod net_id_tables;
 mod net_inventory;
 mod open_to_lan;
+mod player_sync;
 mod remote_world;

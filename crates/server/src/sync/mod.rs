@@ -8,6 +8,7 @@ pub mod entity;
 pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod player;
 pub mod position;
 
 use game::Game;
@@ -20,6 +21,7 @@ pub struct Seen {
     pub commands: commands::Seen,
     pub entity: entity::Seen,
     pub item: item::Seen,
+    pub player: player::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
@@ -32,13 +34,15 @@ impl Seen {
         self.level.tick();
         self.entity.tick();
         self.item.tick();
+        self.player.tick();
     }
 
-    /// `ticked` = 刚走完一刻（不是两刻之间补发）。
+    /// 收的人是 `game.id`：有几个人时要先换上来（`Game::as_player`）。`ticked` = 刚走完一刻（不是两刻之间补发）。
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
         self.level.send(game, to, ticked);
         self.commands.send(game, to);
         self.entity.send(game, to, ticked);
         self.item.send(game, to, ticked);
+        self.player.send(game, to);
     }
 }

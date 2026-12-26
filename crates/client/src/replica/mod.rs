@@ -10,6 +10,7 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod player;
 pub mod position;
 
 use crate::game::{Game, Ticked};
