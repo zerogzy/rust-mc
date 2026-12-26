@@ -237,9 +237,9 @@ mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
-mod scenario_net_inventory;
-#[cfg(test)]
 mod scenario_player_state;
+#[cfg(test)]
+mod scenario_net_inventory;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
@@ -271,10 +271,12 @@ mod warborn;
 mod options;
 mod multiplayer;
 mod replica;
-#[allow(dead_code)] // `remote-world` 接上以后才有人用
+#[allow(dead_code)] // 有几个只有测试用
 mod predict;
 #[cfg(test)]
 mod scenario_block_prediction;
+#[cfg(test)]
+mod scenario_net_wiring;
 mod paths;
 mod packswap;
 mod packs_view;
@@ -1863,13 +1865,18 @@ impl App {
         self.eff_out();
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
-            let lv = &self.camera.game.lv.packs;
-            let mut packs = gui::PACKS.write().unwrap();
-            if packs.len() > lv.len() {
-                packs.clear();
+            if self.camera.remote() {
+                // 影子的表是空的，照收到的显示
+                self.camera.replica.items.show();
+            } else {
+                let lv = &self.camera.game.lv.packs;
+                let mut packs = gui::PACKS.write().unwrap();
+                if packs.len() > lv.len() {
+                    packs.clear();
+                }
+                let n = packs.len();
+                packs.extend_from_slice(&lv[n..]);
             }
-            let n = packs.len();
-            packs.extend_from_slice(&lv[n..]);
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
@@ -1924,6 +1931,9 @@ impl App {
         }
         if let Some(m) = self.camera.open.take() {
             self.open_block(m);
+        }
+        for s in self.camera.remote_menus() {
+            self.remote_screen(s);
         }
         if let Some(w) = self.camera.pack.take() {
             self.open_backpack(w);
@@ -6258,6 +6268,30 @@ impl App {
     }
 
     /// 打开方块的界面（箱子、工作台……）或告示牌。
+    /// 联机时服务器让开、关容器的界面（`ClientPacketListener.handleOpenScreen`、`handleContainerClose`）。里面的东西已经在 `Game::menu` 里。
+    fn remote_screen(&mut self, s: replica::inventory::Screen) {
+        let Some(g) = self.gui.as_mut() else { return };
+        match s {
+            replica::inventory::Screen::Open => {
+                let game = &self.camera.game;
+                // 又被关掉了的，后面跟着一条关
+                let Some(m) = game.menu.menu else { return };
+                let Some(mut sc) = gui::screen::Screen::try_block(m, game.menu.state, &game.lv, g.size, &self.options.recipe_book) else { return };
+                sc.c.clone_from(&game.menu);
+                g.screen = Some(sc);
+                self.camera.release_all();
+                self.set_grab(false);
+                self.center_mouse();
+                self.update_cursor();
+            }
+            replica::inventory::Screen::Close => {
+                if g.screen.as_ref().is_some_and(|s| s.menu.is_some()) {
+                    self.close_screen();
+                }
+            }
+        }
+    }
+
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
