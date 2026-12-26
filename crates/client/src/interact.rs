@@ -17,6 +17,18 @@ use sim::level::Level;
 use sim::player::{GameMode, Player};
 use sim::things::Target;
 
+/// 谁来做这些动作：单人是权威的一半，当场做；联机是 `predict::blocks::Predictor`，先在副本上做、再发上去。
+pub trait Takes<W> {
+    #[allow(clippy::too_many_arguments)]
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) -> ::game::Outcome;
+}
+
+impl<W: EditWorld> Takes<W> for Hands {
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) -> ::game::Outcome {
+        Hands::act(self, a, p, inv, w, lv, b)
+    }
+}
+
 #[derive(Default)]
 pub struct Interact {
     attack_clicks: u32,
@@ -88,7 +100,7 @@ impl Interact {
 
     /// 一刻里的前一半：看准星，把变了的输入、松开的右键告诉权威一侧。
     #[allow(clippy::too_many_arguments)]
-    pub fn input(&mut self, hands: &mut Hands, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+    pub fn input<W: EditWorld>(&mut self, hands: &mut impl Takes<W>, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) {
         macro_rules! act {
             ($a:expr) => {
                 hands.act($a, p, inv, w, lv, b)
@@ -112,7 +124,7 @@ impl Interact {
 
     /// 一刻里的后一半：权威一侧手上的事开了头以后交点击。`busy` = 手上正忙，这一刻的点击不算数。
     #[allow(clippy::too_many_arguments)]
-    pub fn clicks(&mut self, busy: bool, hands: &mut Hands, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+    pub fn clicks<W: EditWorld>(&mut self, busy: bool, hands: &mut impl Takes<W>, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) {
         macro_rules! act {
             ($a:expr) => {
                 hands.act($a, p, inv, w, lv, b)

@@ -10,6 +10,7 @@ pub mod lan_ping;
 pub mod level_server;
 pub mod lists;
 mod name_cache;
+pub mod play;
 pub mod players;
 pub mod properties;
 pub mod sync;

@@ -2,7 +2,9 @@
 //! 服务端的那一半在 `server/src/sync/chunk.rs`。
 
 use protocol::Received;
-use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
+use crate::predict::pending::Pending;
+use glam::DVec3;
+use protocol::game::block::{ClientboundBlockChangedAck, ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chunk::*;
 use std::sync::Arc;
 use std::time::Instant;
@@ -31,6 +33,8 @@ pub struct Chunks {
     cols: Map<Col, (Arc<Column>, Option<Climate>)>,
     /// 改过的、还没放进 [`Self::out`] 的格子。
     edited: Vec<([i32; 3], BlockId)>,
+    /// 自己先改了、服务器还没确认的格子（openspec 变更 prediction-blocks）。
+    pub pending: Pending,
     rev: u64,
     /// 服务器说的中心和半径。
     pub center: Col,
@@ -53,6 +57,7 @@ impl Default for Chunks {
             clock: Instant::now(),
             cols: Default::default(),
             edited: Vec::new(),
+            pending: Pending::default(),
             rev: 0,
             center: (0, 0),
             radius: 0,
@@ -85,7 +90,55 @@ impl Chunks {
         self.flush();
         let mut out = std::mem::take(&mut self.out);
         out.extend(self.cols.keys().map(|&c| Change::Unload(c)));
-        *self = Self { out, rev: self.rev, ..Default::default() };
+        *self = Self { out, rev: self.rev, pending: self.pending.renewed(), ..Default::default() };
+    }
+
+    /// 世界从哪一层到哪一层；名字表还没来是 None。
+    pub fn height(&self) -> Option<LevelHeight> {
+        self.names.as_ref().map(|n| n.0)
+    }
+
+    /// 这一格是什么；没有这一列是空气。
+    pub fn block(&self, [x, y, z]: [i32; 3]) -> BlockId {
+        match self.cols.get(&(x >> 4, z >> 4)) {
+            Some((col, _)) => col.get((x & 15) as usize, y, (z & 15) as usize),
+            None => world::AIR,
+        }
+    }
+
+    /// 改手里的一格，返回原来是什么；没有这一列、没变的是 None。
+    fn set(&mut self, p @ [x, y, z]: [i32; 3], id: BlockId) -> Option<BlockId> {
+        if self.height().is_some_and(|h| h.index(y >> 4).is_none()) {
+            return None;
+        }
+        let (col, _) = self.cols.get_mut(&(x >> 4, z >> 4))?;
+        let (x, z) = ((x & 15) as usize, (z & 15) as usize);
+        let old = col.get(x, y, z);
+        if old == id {
+            return None;
+        }
+        Arc::make_mut(col).set(x, y, z, id);
+        self.edited.push((p, id));
+        Some(old)
+    }
+
+    /// 服务器还不知道的改动：先改手里的，记下原来的（`ClientLevel.setBlock` 在预测当中时）。没在预测时不改。
+    pub fn predict(&mut self, p: [i32; 3], id: BlockId) -> bool {
+        if !self.pending.predicting() {
+            return false;
+        }
+        let Some(old) = self.set(p, id) else { return false };
+        self.pending.retain(p, old);
+        true
+    }
+
+    /// 序号不超过 `sequence` 的都有结果了：换成服务器说的（`endPredictionsUpTo`）。
+    fn acknowledged(&mut self, sequence: i32) {
+        for (p, id, from) in self.pending.end_up_to(sequence) {
+            if self.set(p, id).is_some() {
+                self.pending.corrected.extend(from.map(|from: DVec3| (p, id, from)));
+            }
+        }
     }
 
     /// 收一个包；不认的返回 false。
@@ -100,6 +153,9 @@ impl Chunks {
             self.update(Update::Block { pos: b.pos, state: b.block_state })
         } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {
             self.update(Update::Section { section: b.section_pos, cells: b.positions.iter().copied().zip(b.states.iter().copied()).collect() })
+        } else if let Some(a) = p.get::<ClientboundBlockChangedAck>() {
+            self.acknowledged(a.sequence);
+            Ok(())
         } else if let Some(b) = p.get::<ClientboundChunkBatchStart>() {
             self.pace.start(self.clock.elapsed().as_nanos() as u64);
             self.inbox.batch(b.seq)
@@ -160,6 +216,14 @@ impl Chunks {
         near(at)?;
         let (mut col, climate) = decode(c.body.bytes(), at, *height, names)?;
         self.inbox.column(at, &mut col);
+        // 没确认的格子：记下新的，画面上还是自己改的
+        for (p @ [x, y, z], known) in self.pending.of_column(at) {
+            let (x, z) = ((x & 15) as usize, (z & 15) as usize);
+            *known = col.get(x, y, z);
+            if let Some((old, _)) = self.cols.get(&at) {
+                col.set(p[0] as usize & 15, y, z, old.get(x, y, z));
+            }
+        }
         self.flush();
         let col = Arc::new(col);
         self.out.push(Change::Load(at, col.clone()));
@@ -191,12 +255,10 @@ impl Chunks {
             }
         };
         let blocks = self.inbox.update(&u)?;
-        let Some((col, _)) = self.cols.get_mut(&at) else { return Ok(()) };
-        for (p @ [x, y, z], id) in blocks {
-            let (x, z) = ((x & 15) as usize, (z & 15) as usize);
-            if col.get(x, y, z) != id {
-                Arc::make_mut(col).set(x, y, z, id);
-                self.edited.push((p, id));
+        for (p, id) in blocks {
+            // 自己改过、还没确认的只记下来
+            if !self.pending.update(p, id) {
+                self.set(p, id);
             }
         }
         Ok(())
@@ -204,6 +266,7 @@ impl Chunks {
 
     fn forget(&mut self, at: Col) {
         self.inbox.forget(at);
+        self.pending.forget(at);
         self.flush();
         if self.cols.remove(&at).is_some() {
             self.out.push(Change::Unload(at));
