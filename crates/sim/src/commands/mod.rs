@@ -14,6 +14,8 @@ mod component;
 mod conditions;
 mod coords;
 mod criteria;
+pub mod dialog;
+pub mod display;
 pub mod entities;
 mod entity;
 mod entity_nbt;
@@ -45,7 +47,7 @@ mod usage;
 
 pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
 pub use cmd::poi_tags;
-pub use component::Line;
+pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
@@ -119,6 +121,8 @@ pub trait Host {
     /// 聊天栏多一行。
     fn message(&mut self, text: String, color: Option<u32>);
     fn title(&mut self, t: TitleCmd);
+    /// 给玩家打开这个对话框，None 是关掉。没有界面的宿主不用管。
+    fn dialog(&mut self, _d: Option<std::sync::Arc<dialog::Dialog>>) {}
     /// 语言键和参数变成字；没有这个键时返回键本身。
     fn translate(&self, key: &str, args: &[String]) -> String;
     /// 物品显示的名字。
@@ -328,6 +332,8 @@ pub struct Commands {
     /// 读过几次数据包；`progress` 照第几次的听的。
     loads: u32,
     listening: u32,
+    /// 血条、秒表、后处理效果（commands-display）。
+    display: display::Display,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -518,7 +524,16 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
-        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name)
+        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name, &|n| match n {
+            args::Named::BossBar => self.display.bars.iter().map(|b| b.id.clone()).collect(),
+            args::Named::Stopwatch => self.display.watches.keys().cloned().collect(),
+            args::Named::PostEffect => display::POST_EFFECTS.map(str::to_string).to_vec(),
+        })
+    }
+
+    /// 载入了的对话框。
+    pub fn dialogs(&self) -> &std::sync::Arc<dialog::Dialogs> {
+        &self.lib.book.dialogs
     }
 
     /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
@@ -542,6 +557,7 @@ impl Commands {
         if host.level().tick.runs() && host.level().game_rules.on(crate::gamerules::Rule::ADVANCE_TIME) {
             self.clocks.the_end.tick();
         }
+        self.name_transmitters(host);
         self.sync_teams(host);
     }
 
@@ -674,6 +690,9 @@ impl Commands {
         if !things.is_empty() {
             v["things"] = json!(things);
         }
+        if let Some(d) = self.display.save() {
+            v["display"] = json!(d);
+        }
         v
     }
 
@@ -744,5 +763,6 @@ impl Commands {
         self.schedule = part::<Vec<(String, u64)>>(v, "schedule").into_iter().map(|(id, left)| Scheduled { at: now + left, id }).collect();
         self.schedule.sort_by_key(|s| s.at);
         self.sequences = part(v, "random");
+        self.display = part::<display::Saved>(v, "display").into();
     }
 }

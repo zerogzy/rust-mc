@@ -4,6 +4,8 @@
 pub mod block_entity;
 pub mod chunk;
 pub mod commands;
+pub mod entity;
+pub mod item;
 pub mod level;
 
 use game::Game;
@@ -14,6 +16,8 @@ use protocol::ConnectionHandle;
 pub struct Seen {
     pub level: level::Seen,
     pub commands: commands::Seen,
+    pub entity: entity::Seen,
+    pub item: item::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
 }
@@ -22,11 +26,15 @@ impl Seen {
     /// 他那边自己往前走一刻。
     pub fn tick(&mut self) {
         self.level.tick();
+        self.entity.tick();
+        self.item.tick();
     }
 
     /// `ticked` = 刚走完一刻（不是两刻之间补发）。
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
         self.level.send(game, to, ticked);
         self.commands.send(game, to);
+        self.entity.send(game, to, ticked);
+        self.item.send(game, to, ticked);
     }
 }

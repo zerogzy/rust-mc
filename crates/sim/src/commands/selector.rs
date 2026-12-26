@@ -479,8 +479,7 @@ impl Selector {
                 if min > max { v >= min || v <= max } else { v >= min && v <= max }
             })
         };
-        // 引擎没有经验等级，玩家总是 0 级
-        self.level.is_none_or(|b| e.ty == EType::Player && b.has(0))
+        self.level.is_none_or(|b| e.ty == EType::Player && b.has(host.player().xp.level))
             && turned(&self.rot[0], e.pitch)
             && turned(&self.rot[1], e.yaw)
             && self.names.iter().all(|(n, not)| (entity::plain_name(c, host, e.id) == *n) != *not)

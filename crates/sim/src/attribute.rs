@@ -79,6 +79,8 @@ pub const SNEAKING_SPEED: Attribute = Attribute::Other("minecraft:sneaking_speed
 pub const STEP_HEIGHT: Attribute = Attribute::Other("minecraft:step_height");
 pub const SUBMERGED_MINING_SPEED: Attribute = Attribute::Other("minecraft:submerged_mining_speed");
 pub const WATER_MOVEMENT_EFFICIENCY: Attribute = Attribute::Other("minecraft:water_movement_efficiency");
+pub const WAYPOINT_RECEIVE_RANGE: Attribute = Attribute::Other("minecraft:waypoint_receive_range");
+pub const WAYPOINT_TRANSMIT_RANGE: Attribute = Attribute::Other("minecraft:waypoint_transmit_range");
 
 /// `LivingEntity.createLivingAttributes`：活物都有的 26 种。
 const LIVING: [&str; 26] = [

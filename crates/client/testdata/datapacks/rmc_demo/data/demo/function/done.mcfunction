@@ -45,3 +45,6 @@ swing @p mainhand whack 20
 attribute @p gravity base set 0
 attribute @p max_health base set 40
 gamemode survival @p
+# 经验（commands-experience）：12 级，条走到三分之二
+experience set @p 12 levels
+experience set @p 21 points

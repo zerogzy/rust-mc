@@ -48,6 +48,10 @@ impl Mob {
     pub fn glowing(&self) -> bool {
         self.glow > 0 || self.effect_amp(Effect::Glowing).is_some()
     }
+
+    pub fn invisible(&self) -> bool {
+        self.effect_amp(Effect::Invisibility).is_some()
+    }
 }
 
 impl Mobs {

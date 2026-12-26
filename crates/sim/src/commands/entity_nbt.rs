@@ -145,10 +145,10 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
                 ("playerGameType".to_string(), Tag::Int(mode)),
                 ("Dimension".to_string(), Tag::String("minecraft:overworld".into())),
                 ("SelectedItemSlot".to_string(), Tag::Int(host.selected() as i32)),
-                ("XpLevel".to_string(), Tag::Int(0)),
-                ("XpP".to_string(), Tag::Float(0.0)),
-                ("XpTotal".to_string(), Tag::Int(0)),
-                ("Score".to_string(), Tag::Int(0)),
+                ("XpLevel".to_string(), Tag::Int(p.xp.level)),
+                ("XpP".to_string(), Tag::Float(p.xp.progress)),
+                ("XpTotal".to_string(), Tag::Int(p.xp.total)),
+                ("Score".to_string(), Tag::Int(p.xp.score)),
                 ("abilities".to_string(), Tag::Compound(abilities)),
             ]);
             c.insert("Air".into(), Tag::Short(v.air as i16));

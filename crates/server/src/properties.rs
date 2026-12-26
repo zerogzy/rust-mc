@@ -51,7 +51,7 @@ pub struct DedicatedServerProperties {
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
     pub rmc_quic: bool,
-    /// 账号服务器的地址；空的没有，`online-mode=true` 也验证不了。
+    /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
 }
 
