@@ -2098,12 +2098,12 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "lz4_flex",
  "quinn",
  "quinn-proto",
  "rcgen",
  "ring",
  "rustls",
- "ruzstd",
  "socket2",
  "tokio",
  "tokio-rustls",
