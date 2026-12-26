@@ -10,7 +10,7 @@ use world::{AIR, BlockId};
 
 use super::data::Shot;
 use super::effects::{Effects, trail};
-use super::motion::rand;
+use super::motion::{rand, rand_look};
 use crate::interact::EditWorld;
 use crate::options::{SND_BLOCK, SND_PLAYER};
 
@@ -149,7 +149,7 @@ impl Missile {
     /// to：准星指着的那点（要锁定的话是目标）。
     pub fn new(item: &'static str, shot: &'static Shot, at: DVec3, dir: DVec3, to: DVec3, target: Option<u32>) -> Self {
         let dive = if shot.top_down && target.is_some() { Dive::new(at, to, shot.speed) } else { None };
-        Self { item, shot, pos: [at; 2], vel: dir.normalize_or_zero() * shot.speed * 0.05, target, dive: dive.map(Box::new), age: 0, roll: (rand() * 360.0) as f32, smoke: None }
+        Self { item, shot, pos: [at; 2], vel: dir.normalize_or_zero() * shot.speed * 0.05, target, dive: dive.map(Box::new), age: 0, roll: (rand_look() * 360.0) as f32, smoke: None }
     }
 
     /// 屁股后面该有火吗。

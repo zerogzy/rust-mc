@@ -730,7 +730,7 @@ impl Guns {
     }
 
     fn flash(&mut self, name: &'static str, off: bool, len: f32) {
-        self.flashes.push(Flash { name, off, at: self.now, roll: (motion::rand() * 360.0) as f32, len });
+        self.flashes.push(Flash { name, off, at: self.now, roll: (motion::rand_look() * 360.0) as f32, len });
     }
 
     /// 手雷出手。
