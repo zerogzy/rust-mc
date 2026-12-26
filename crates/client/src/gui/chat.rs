@@ -19,6 +19,12 @@ type Line = (String, u32, u64);
 #[derive(Default)]
 pub struct Chat {
     lines: VecDeque<Line>,
+    /// 折成聊天栏那么宽的，画的是这些，新的在前（`trimmedMessages`）。
+    rows: VecDeque<Line>,
+    /// `lines` 前面几行还没折。
+    fresh: usize,
+    /// `rows` 是按多宽折的。
+    width: f32,
     /// 发过的（上下键翻）。
     sent: Vec<String>,
     pub open: Option<Typing>,
@@ -52,9 +58,27 @@ impl Chat {
         let text = text.into();
         for l in text.lines() {
             self.lines.push_front((l.to_string(), color, now));
+            self.fresh += 1;
         }
         self.lines.truncate(100);
         self.scroll = 0;
+    }
+
+    /// 把新加的折成 `width` 宽，最多留 100 行，接着上一行的前面空一格（`ChatComponent.addMessageToDisplayQueue`、
+    /// `ComponentRenderUtils.wrapComponents`）；宽度变了全部重折（`rescaleChat`）。
+    fn fold(&mut self, width: f32, wrap: &mut dyn FnMut(&str) -> Vec<String>) {
+        if self.width != width {
+            self.width = width;
+            self.rows.clear();
+            self.fresh = self.lines.len();
+        }
+        let n = std::mem::take(&mut self.fresh).min(self.lines.len());
+        for (s, color, at) in self.lines.iter().take(n).rev() {
+            for (i, l) in wrap(s).into_iter().enumerate() {
+                self.rows.push_front((if i > 0 { format!(" {l}") } else { l }, *color, *at));
+            }
+        }
+        self.rows.truncate(100);
     }
 
     /// 聊天栏里的几行，新的在前。
@@ -64,6 +88,8 @@ impl Chat {
 
     pub fn clear(&mut self) {
         self.lines.clear();
+        self.rows.clear();
+        self.fresh = 0;
     }
 
     /// 打开输入框（T：空的，/：带一个斜杠）。
@@ -134,7 +160,7 @@ impl Chat {
                 return Said::Nothing;
             }
             KeyCode::PageUp => {
-                self.scroll = (self.scroll + 19).min(self.lines.len().saturating_sub(1));
+                self.scroll = (self.scroll + 19).min(self.rows.len().saturating_sub(1));
                 return Said::Nothing;
             }
             KeyCode::PageDown => {
@@ -171,7 +197,7 @@ impl Chat {
 
     pub fn wheel(&mut self, dy: f32) {
         if dy > 0.0 {
-            self.scroll = (self.scroll + 1).min(self.lines.len().saturating_sub(1));
+            self.scroll = (self.scroll + 1).min(self.rows.len().saturating_sub(1));
         } else if dy < 0.0 {
             self.scroll = self.scroll.saturating_sub(1);
         }
@@ -184,7 +210,8 @@ impl Chat {
         let width = 320.0f32.min(w - 8.0);
         let rows = if open { 20 } else { 10 };
         let base = (h - 40.0).floor();
-        for (i, (s, color, at)) in self.lines.iter().skip(self.scroll).take(rows).enumerate() {
+        self.fold(width, &mut |s| g.wrap(s, width));
+        for (i, (s, color, at)) in self.rows.iter().skip(self.scroll).take(rows).enumerate() {
             // ChatComponent.getTimeFactor
             let age = (now.saturating_sub(*at)) as f32 + pt;
             let f = if open { 1.0 } else { ((1.0 - age / 200.0) * 10.0).clamp(0.0, 1.0).powi(2) };
@@ -233,4 +260,58 @@ fn hint(t: &mut Typing, names: &dyn Fn(&str) -> Vec<String>) {
     let w = word.to_lowercase();
     t.hints = all.into_iter().filter(|n| n.to_lowercase().starts_with(&w) && n != word).collect();
     t.pick = t.pick.min(t.hints.len().saturating_sub(1));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 假的折行：每 `n` 个字一行。
+    fn every(n: usize) -> impl FnMut(&str) -> Vec<String> {
+        move |s| s.chars().collect::<Vec<_>>().chunks(n).map(|c| c.iter().collect()).collect()
+    }
+
+    fn rows(c: &Chat) -> Vec<&str> {
+        c.rows.iter().map(|r| r.0.as_str()).collect()
+    }
+
+    // 补充：长的一行折开，接着的空一格，新的在前；没折过的只折一次
+    #[test]
+    fn long_lines_fold() {
+        let mut c = Chat::default();
+        c.add("abcdefg", WHITE, 0);
+        c.fold(3.0, &mut every(3));
+        assert_eq!(rows(&c), [" g", " def", "abc"]);
+        c.add("xy", RED, 1);
+        c.fold(3.0, &mut every(3));
+        c.fold(3.0, &mut every(3));
+        assert_eq!(rows(&c), ["xy", " g", " def", "abc"]);
+        assert_eq!(c.said().collect::<Vec<_>>(), ["xy", "abcdefg"]);
+    }
+
+    // 补充：宽度变了全部重折；清空后什么都不剩
+    #[test]
+    fn refold_and_clear() {
+        let mut c = Chat::default();
+        c.add("abcdefg", WHITE, 0);
+        c.fold(3.0, &mut every(3));
+        c.fold(5.0, &mut every(5));
+        assert_eq!(rows(&c), [" fg", "abcde"]);
+        c.add("z", WHITE, 0);
+        c.clear();
+        c.fold(5.0, &mut every(5));
+        assert!(c.rows.is_empty());
+    }
+
+    // 补充：折完最多留 100 行，留新的
+    #[test]
+    fn folded_rows_are_capped() {
+        let mut c = Chat::default();
+        for i in 0..80 {
+            c.add(format!("{i:06}"), WHITE, 0);
+        }
+        c.fold(3.0, &mut every(3));
+        assert_eq!(c.rows.len(), 100);
+        assert_eq!(c.rows[0].0, " 079");
+    }
 }
