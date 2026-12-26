@@ -313,12 +313,20 @@ impl Moving {
 /// 会踩压力板、被活塞推的东西。
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
+    /// 实体编号（玩家的见 `mob::player_id`）。
+    pub id: u32,
     pub bbox: Aabb,
     pub living: bool,
     pub shift: bool,
     pub on_ground: bool,
     /// 鸡：踩不碎蛋。
     pub hen: bool,
+}
+
+impl Body {
+    pub fn is_player(&self) -> bool {
+        crate::mob::is_player(self.id)
+    }
 }
 
 /// 地上的掉落物（漏斗吸、烧掉、压力板）。
@@ -351,12 +359,12 @@ pub enum Event {
     Survey { pos: IVec3, dist: f32 },
     /// 活塞推到了第几个 Body。
     Push { body: usize, delta: DVec3, launch: Option<usize> },
-    /// seen = 第 0 个 Body 有多少露在爆炸面前（0..1）。
-    Explode { pos: DVec3, power: f32, seen: f32, loud: f32 },
+    /// seen = 各个玩家有多少露在爆炸面前（0..1），次序和 `Level::bodies` 开头的玩家一样。
+    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32 },
     /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
     Mine { pos: DVec3, intensity: f32 },
-    /// 铁砧砸到了第 0 个 Body。
-    Squash { damage: f32 },
+    /// 铁砧砸到了第几个 Body（只算玩家）。
+    Squash { body: usize, damage: f32 },
     /// 闪电劈到了第几个 Body。
     Zap { body: usize },
     /// 倒下的树砸到了第几个 Body。
@@ -390,8 +398,8 @@ pub enum Event {
     Tap { pos: IVec3 },
     /// 马桶冲走这一块里的掉落物。
     Swallow { min: DVec3, max: DVec3 },
-    /// 扔出去的酒碎了（ThrownPotion.onHit）：效果按离多远打折；direct = 正砸在玩家身上。
-    Splash { pos: DVec3, stack: Stack, direct: bool },
+    /// 扔出去的酒碎了（ThrownPotion.onHit）：效果按离多远打折；direct = 正砸在第几个 Body 身上。
+    Splash { pos: DVec3, stack: Stack, direct: Option<usize> },
     /// 焚油烟囱烧到了第几个 Body（点着 15 刻 + 伤害）。
     Flare { body: usize, damage: f32 },
     /// 别的方块伤到了第几个 Body（聚变反应堆里面、激光……）。
@@ -487,6 +495,7 @@ pub struct Level {
     /// 刚断掉的枝干。
     pub(crate) cut: Vec<IVec3>,
     pub events: Vec<Event>,
+    /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
     pub loose: Vec<Loose>,
     pub(crate) dirty: VecDeque<IVec3>,
@@ -855,20 +864,25 @@ impl Level {
         self.packs.len() as u32
     }
 
-    /// 走一刻。`center` = 玩家所在的格子（随机刻在它周围 `radius` 个区块里）。返回这一刻的全部改动。
     /// 区块加载器要一直加载的列。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
         self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z)))).collect()
     }
 
+    /// 只有一个玩家时走一刻（[`Self::tick_all`]）。
     pub fn tick(&mut self, view: &dyn View, center: IVec3, radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.tick_all(view, &[center], radius)
+    }
+
+    /// 走一刻。`centers` = 各个玩家所在的格子（随机刻、降水在它们周围 `radius` 个区块里）。返回这一刻的全部改动。
+    pub fn tick_all(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
         self.time += 1;
         self.advance_weather();
         let mut e = Edits::new(view, self);
         e.run_ticks();
         e.bodies();
-        e.random_ticks(center, radius);
-        e.precipitation(center, radius);
+        e.random_ticks(centers, radius);
+        e.precipitation(centers, radius);
         e.tick_bolts();
         e.update_power();
         e.block_entities();
@@ -1423,8 +1437,10 @@ impl Edits<'_> {
                 let n = (f.fall - 1.0).ceil();
                 if ground && kind(f.id) == Kind::Anvil && n > 0.0 {
                     let bb = Aabb::at_feet(f.pos, 0.98, 0.98);
-                    if self.lv.bodies.first().is_some_and(|b| b.living && b.bbox.intersects(&bb)) {
-                        self.lv.events.push(Event::Squash { damage: (n as f32 * 2.0).min(40.0) });
+                    for (body, b) in self.lv.bodies.iter().enumerate() {
+                        if b.is_player() && b.living && b.bbox.intersects(&bb) {
+                            self.lv.events.push(Event::Squash { body, damage: (n as f32 * 2.0).min(40.0) });
+                        }
                     }
                     if self.float() < 0.05 + n as f32 * 0.05 {
                         let next = match reg().block(f.id).name {
@@ -1624,7 +1640,7 @@ impl Edits<'_> {
                 }
             }
         }
-        let seen = self.lv.bodies.first().map(|b| b.bbox).map_or(0.0, |b| self.seen_percent(c, &b));
+        let seen = self.lv.bodies.iter().take_while(|b| b.is_player()).map(|b| self.seen_percent(c, &b.bbox)).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud });
         self.blast_things(c, power as f64 * 1.5);
         let mut hit: Vec<IVec3> = hit.into_iter().collect();

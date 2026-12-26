@@ -1554,7 +1554,7 @@ impl App {
             && let Some(s) = self.camera.game.inv.items[3]
         {
             let x = self.camera.game.ticks as f64 * 7.0 % 40.0 - 20.0;
-            self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, false);
+            self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, 0);
         }
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
         if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {

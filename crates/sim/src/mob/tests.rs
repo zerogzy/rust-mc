@@ -15,7 +15,7 @@ impl View for Flat {
 }
 
 fn env(pos: DVec3) -> Env {
-    Env { pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000 }
+    Env { who: PLAYER, pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000 }
 }
 
 fn none(_: IVec3) -> BlockId {
@@ -196,7 +196,7 @@ fn leads_and_saddles() {
     // 拴到栅栏上，人走了它不跑远
     let post = IVec3::new(32, 64, 2);
     v.0.insert(post, reg().default_of("oak_fence").unwrap());
-    assert!(m.tie(post) && !m.tie(post));
+    assert!(m.tie(post, PLAYER) && !m.tie(post, PLAYER));
     assert!(m.pick_knot(DVec3::new(32.5, 64.6, 5.0), DVec3::NEG_Z, 4.0).is_some_and(|k| k.0 == post));
     e = env(at(60.5, 0.5));
     for _ in 0..1500 {
