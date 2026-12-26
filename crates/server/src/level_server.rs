@@ -1,6 +1,7 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
+use crate::lan::Lan;
 use crate::sync::Seen;
 use game::Game;
 use net::{ClientConfig, Listener, ServerConfig};
@@ -23,6 +24,8 @@ pub struct ServerPlayer {
 
 pub struct Server {
     listener: ServerConnectionListener,
+    /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
+    pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
 }
@@ -40,7 +43,7 @@ impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new() })
+        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), lan: None, players: Vec::new() })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -79,6 +82,9 @@ impl Server {
         self.listener.tick(hooks);
         let mut events = Vec::new();
         self.listener.process(host, |_, e| events.push(e));
+        if let Some(lan) = &self.lan {
+            lan.poll(host, &mut events);
+        }
         for e in &events {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {

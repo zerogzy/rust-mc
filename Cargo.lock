@@ -3818,6 +3818,7 @@ dependencies = [
  "protocol",
  "serde_json",
  "sim",
+ "socket2",
  "world",
 ]
 
