@@ -30,6 +30,7 @@ __pycache__/
 /run/presets/上次.json
 /run/config/
 /run/shaderpacks/
+/run/resourcepacks/
 /run/cache/
 /run/debug/
 /crates/phys/bench-results/

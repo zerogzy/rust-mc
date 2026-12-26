@@ -89,6 +89,8 @@ pub struct Mesher {
     hidden: HashSet<[i32; 3]>,
     epoch: u64,
     held: Vec<Held>,
+    /// 不派新的整列任务，等在途的收完（换资源包前）。
+    pub hold: bool,
 }
 
 impl Columns for Mesher {
@@ -118,6 +120,27 @@ impl Mesher {
             hidden: Default::default(),
             epoch: 0,
             held: Vec::new(),
+            hold: false,
+        }
+    }
+
+    /// 没有在途的整列任务。
+    pub fn idle(&self) -> bool {
+        self.mesh_inflight == 0
+    }
+
+    /// 方块外观换了、渲染端的网格全删了（换资源包）：从头做一遍。还没交出去的旧网格扔掉，光照留着。
+    /// 要先 `hold` 到 `idle`，不然在途的任务会一半用旧编号、一半用新编号。
+    pub fn restart(&mut self) {
+        debug_assert!(self.idle(), "还有在途的网格任务");
+        self.hold = false;
+        self.held.clear();
+        for list in [&mut self.events, &mut self.urgent] {
+            list.retain(|e| matches!(e, Event::Light(..)));
+        }
+        for s in self.cols.values_mut() {
+            (s.meshed, s.stale) = (false, false);
+            s.section_ys.clear();
         }
     }
 
@@ -267,6 +290,9 @@ impl Mesher {
             self.events.push(Event::Ready([x, z]));
         }
         self.release_held(false);
+        if self.hold {
+            return;
+        }
 
         // 按距离补网格：范围 view。
         let (cx, cz) = self.center;
