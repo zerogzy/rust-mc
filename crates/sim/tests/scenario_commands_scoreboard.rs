@@ -725,7 +725,7 @@ fn team_collision_with_player() {
         run_all(&mut g, setup);
         g.tick(1);
         g.host.game.mob_ticks(1);
-        g.host.game.mobs.out.push
+        g.host.game.mobs.out.push.iter().map(|p| p.1).sum::<DVec3>()
     };
     assert_ne!(push(&[]), DVec3::ZERO, "没有队：猪把玩家往外挤");
     assert_eq!(push(&["team add r", "team modify r collisionRule never", "team join r"]), DVec3::ZERO);
