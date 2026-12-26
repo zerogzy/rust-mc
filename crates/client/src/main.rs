@@ -1368,7 +1368,7 @@ impl App {
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
                 // 拼图式结构（terrain-structures 7.1，见 structure_view.rs）：进世界时已经站好
-                m if m.starts_with("structure:") || m == "commands:terrain" => self.camera.game.drops.list.clear(),
+                m if m.starts_with("structure:") || m.starts_with("packs:") || m == "commands:terrain" => self.camera.game.drops.list.clear(),
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>

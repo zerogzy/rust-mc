@@ -5,6 +5,8 @@
 //!   再取消、换回来截一张（`<out>`）；断言第一次墙是红的，第二次和没换过时（`…-0.png`）一样。
 //! - `--ui-test texpacks[:back|:gui]`：把 `RMC_RESOURCE_PACKS` 指的文件夹里的包全选上（编号靠前的在上面），摆一片花草、矿物。
 //!
+//! `packs:swap` 比的是颜色，要带 `--preset 原版`：别的预设有自动曝光，同一面墙的亮度一直在变。
+//!
 //! 环境变量 `RMC_RESOURCE_PACKS` 指包的文件夹；没设时前两个在临时目录里现做两个小包。
 
 use std::path::{Path, PathBuf};
@@ -221,7 +223,8 @@ impl App {
         };
         match (scene, p.step) {
             (_, 0) => {
-                if !settled {
+                // 视图共用的背包在载入完成后才摆上，等它摆完
+                if !settled || self.edit_test.0 == 0 {
                     return Ok(false);
                 }
                 let feet = self.camera.game.player.pos.floor().as_ivec3();
