@@ -402,7 +402,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 35);
+        assert_eq!(keys.len(), 37);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -413,6 +413,9 @@ mod tests {
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",
+            // 值里的冒号写出来带反斜杠，同 `Properties.store`
+            "level-type=minecraft\\:normal",
+            "generator-settings={}",
         ] {
             assert!(has_line(&text, line), "没有 {line}：\n{text}");
         }

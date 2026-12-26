@@ -54,7 +54,7 @@ fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
     let line = c.host.translate("chat.type.announcement", &[who, text]);
-    c.host.message(line, None);
+    c.host.broadcast(line, None);
     Ok(1)
 }
 

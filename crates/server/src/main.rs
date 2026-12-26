@@ -1,10 +1,14 @@
-//! 专用服务器程序。用法：`server [目录]`，不给目录就用当前目录；配置、名单都在那个目录里。
+//! 专用服务器程序。用法：`server [目录]`，不给目录就用当前目录；配置、名单、世界都在那个目录里。
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use server::console::Console;
-use server::{DedicatedServer, Tuning};
+use server::world::save;
+use server::{DedicatedServer, Tuning, WorldSetup};
+use sim::hooks::{Env, Hooks};
 
 fn main() -> ExitCode {
     profile::init();
@@ -18,13 +22,48 @@ fn main() -> ExitCode {
         eprintln!("没有这个目录：{}", dir.display());
         return ExitCode::from(2);
     }
+    // 第一件碰方块注册表的事，照客户端
+    let hooks = match mods(&dir) {
+        Ok(hooks) => Arc::new(hooks),
+        Err(e) => {
+            eprintln!("模组加载失败：{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let topo = jobs::topology();
     jobs::pin_current_thread(&topo, &topo.performance);
-    match DedicatedServer::start(&dir, Tuning::default()) {
+    let jar = assets::find_jar(None);
+    let setup = WorldSetup { words: words(jar.as_deref(), &hooks), hooks, jar, pools: Arc::new(jobs::build_pools(&topo)) };
+    match DedicatedServer::start(&dir, Tuning::default(), setup) {
         Ok(mut server) => ExitCode::from(server.run(Some(Console::stdin())) as u8),
         Err(e) => {
             eprintln!("服务器起不来：{e}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// 和客户端默认装的一样：两端的方块、物品要对得上。规则在 `<目录>/rules`，配置在 `<目录>/config`。
+fn mods(dir: &Path) -> Result<Hooks, String> {
+    let hooks = modlist::start_with(None, &[], &Env { rules_dir: dir.join("rules") })?;
+    // 模组附件里的物品和存档里的写法一样
+    sim::hooks::server::set_stack_codec((
+        |s| save::pack(Some(s)).and_then(|i| serde_json::to_value(i).ok()),
+        |v| save::unpack(&serde_json::from_value(v.clone()).ok()),
+    ));
+    hooks.load_configs(&dir.join("config"))?;
+    Ok(hooks)
+}
+
+/// 英文垫底，盖上中文。本机没有官方文件时是空的。
+fn words(jar: Option<&Path>, hooks: &Hooks) -> HashMap<String, String> {
+    let parse = |bytes: Option<Vec<u8>>| -> HashMap<String, String> { bytes.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
+    let english = jar.and_then(|j| assets::Jar::open(j).ok()?.read("assets/minecraft/lang/en_us.json").ok());
+    let chinese = jar.and_then(|j| assets::AssetIndex::find(j)?.read("minecraft/lang/zh_cn.json"));
+    let mut words = HashMap::new();
+    for (code, file) in [("en_us", english), ("zh_cn", chinese)] {
+        words.extend(parse(file));
+        words.extend(hooks.language(code).map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+    words
 }

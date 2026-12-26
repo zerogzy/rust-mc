@@ -17,7 +17,7 @@ use protocol::{
     ClientEvent, ClientOptions, Component, GAME_VERSION, GameProfile, HANDSHAKE_VERSION, PROTOCOL_VERSION, Protocols,
     ServerConnectionListener, ServerHooks, ServerOptions, ServerStatus,
 };
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 use crate::multiplayer::Multiplayer;
 use crate::multiplayer::connect::{Connector, Failure, Progress, RemoteSession, Step, addresses};
@@ -46,11 +46,12 @@ impl TempDir {
         TempDir(dir)
     }
 
-    /// 专用服务器的目录：只听回环、端口由系统分配、关着白名单；`extra` 里写了的键以它为准。
+    /// 专用服务器的目录：只听回环、端口由系统分配、关着白名单、超平坦（没有官方 jar 只开得了它）；
+    /// 视距取最小的，少加载些用不着的；`extra` 里写了的键以它为准。
     fn server(extra: &str) -> TempDir {
         let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
         let mut text = format!("{extra}\n");
-        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false"] {
+        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false", "level-type=minecraft:flat", "view-distance=2"] {
             if !extra.lines().any(|l| key(l) == key(line)) {
                 text.push_str(line);
                 text.push('\n');
@@ -74,7 +75,7 @@ impl TempDir {
     }
 
     fn try_start(&self) -> Result<DedicatedServer, server::StartError> {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain())
     }
 
     fn start(&self) -> DedicatedServer {

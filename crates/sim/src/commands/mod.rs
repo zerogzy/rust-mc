@@ -116,7 +116,7 @@ pub trait Host {
     fn give(&mut self, s: crate::item::Stack) -> u8;
     /// 玩家被传送了：位置已经改好。
     fn teleported(&mut self) {}
-    /// 聊天栏多一行。
+    /// 玩家的聊天栏多一行。
     fn message(&mut self, text: String, color: Option<u32>);
     fn title(&mut self, t: TitleCmd);
     /// 语言键和参数变成字；没有这个键时返回键本身。
@@ -180,6 +180,11 @@ pub trait Host {
             self.message(text, color);
         }
         here
+    }
+    /// 在线的每个人聊天栏加一行（`PlayerList.broadcastSystemMessage`）。[`Self::message`] 只给轮到的那个人；
+    /// 只有一个人的宿主两样一样。
+    fn broadcast(&mut self, text: String, color: Option<u32>) {
+        self.message(text, color);
     }
     /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
     fn player_limit(&self) -> i32 {

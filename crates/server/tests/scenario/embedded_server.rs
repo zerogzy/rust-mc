@@ -91,10 +91,10 @@ fn 平常不重发时钟() {
 fn 两刻之间改时间() {
     let (mut g, mut s, mut c) = start();
     tick(&mut g, &mut s, &mut c);
-    s.send_changes(&g);
+    s.send_changes(&mut g);
     assert!(received(&mut c).is_empty(), "没有改动，两刻之间不发");
     g.time.set(1000.0);
-    s.send_changes(&g);
+    s.send_changes(&mut g);
     let list = received(&mut c);
     let t = times(&list);
     assert_eq!((t.len(), t[0].clock_updates[&0].total_ticks, t[0].clock_updates[&0].rate), (1, 1000, 1.0));

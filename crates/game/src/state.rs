@@ -49,6 +49,8 @@ pub struct Game {
     pub ticks: u64,
     /// 模拟多远（区块）。
     pub sim_radius: i32,
+    /// 走一刻时跳过还没落脚的人（[`Self::ready`]），别人和世界照走。单人由客户端等，等到了才走刻。
+    pub waits: bool,
     pub spawned: bool,
     /// 刚从存档放下来：要是埋在地里（地形变过），挪到地面上。
     pub settle: bool,
@@ -144,6 +146,7 @@ impl Game {
             time: Time::new(0.0),
             ticks: 0,
             sim_radius: 8,
+            waits: false,
             spawned: false,
             settle: false,
             search: None,

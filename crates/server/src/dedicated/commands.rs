@@ -1,75 +1,33 @@
 //! 专用服务器接命令引擎（openspec 变更 commands-admin，design.md D6）：控制台和玩家发的命令都从这里走。
 
-use glam::{DVec3, IVec3};
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
-use protocol::{AnyPacket, Component, GameProfile, Uuid, is_valid_player_name};
-use sim::commands::share::SharedTree;
-use sim::commands::{Ban, Commands, Host, Me, NameAndId, Outcome, ServerHost, TitleCmd};
+use protocol::{GameProfile, Uuid, is_valid_player_name};
+use sim::commands::{Ban, NameAndId, Outcome, ServerHost};
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
-use sim::item::{Slot, Stack};
-use sim::level::{Level, View};
-use sim::mob::Mobs;
-use sim::place::Edits;
-use sim::player::{GameMode, Player};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-use world::BlockId;
 
 use super::accounts::Accounts;
-use super::{Online, State};
+use super::{DedicatedServer, Online, State};
 use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
 use crate::properties::DedicatedServerProperties;
-use crate::words;
+use crate::words::{self, Words};
 
-/// 没有世界也用得了的命令。别的在替身世界上会"成功"而什么都没发生，所以不执行。
-const WITHOUT_WORLD: [&str; 17] = [
-    "ban", "ban-ip", "banlist", "deop", "help", "kick", "list", "op", "pardon", "pardon-ip", "save-all", "save-off", "save-on",
-    "setidletimeout", "stop", "transfer", "whitelist",
-];
-const NO_WORLD: &str = "服务器还没有接上世界，这条命令现在用不了";
 /// `entity_event` 里 0 级的编号，后面依次是 1～4 级（`PlayerList.sendPlayerPermissionLevel`）。
 const PERMISSION_EVENT: u8 = 24;
 
 /// 玩家发 `stop` 后隔这么久才停：断开时还在排队的话会被丢掉，要让他先收到反馈。
 const STOP_NOTICE: Duration = Duration::from_millis(250);
 
-/// 命令引擎，和引擎一定要有的一个空世界。
-pub(super) struct Engine {
-    commands: Commands,
-    level: Level,
-    player: Player,
-    mobs: Mobs,
-}
-
-impl Engine {
-    pub fn new(properties: &DedicatedServerProperties) -> Engine {
-        let level = Level::new(0);
-        let mut commands = Commands::new(None, &level.hooks);
-        commands.set_dedicated(true);
-        commands.set_function_level(permission(properties.function_permission_level));
-        Engine { commands, level, player: Player::new(DVec3::ZERO, GameMode::Survival), mobs: Mobs::new(0) }
-    }
-
-    /// 0～4 级各能用哪些命令，要发给客户端的。运行中不会变。
-    pub fn command_trees(&self) -> [AnyPacket; 5] {
-        std::array::from_fn(|level| {
-            let mut tree = SharedTree::default();
-            self.commands.share(permission(level as u8), &|name| WITHOUT_WORLD.contains(&name), &mut tree);
-            Arc::new(chat::commands(tree)) as AnyPacket
-        })
-    }
-}
-
-fn permission(level: u8) -> PermissionLevel {
+pub(super) fn permission(level: u8) -> PermissionLevel {
     use PermissionLevel::*;
     [All, Moderators, Gamemasters, Admins, Owners][level.min(4) as usize]
 }
 
 /// 出错的那句和出错的位置写成一行，别的一条一行。
-fn console_lines(out: &Outcome) -> Vec<String> {
-    let texts: Vec<_> = out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| words::show(t)).collect();
+fn console_lines(words: &Words, out: &Outcome) -> Vec<String> {
+    let texts: Vec<_> = out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| words::show(words, t)).collect();
     match out.error.as_ref().is_some_and(|e| e.at.is_some()) {
         true => vec![texts.join("：")],
         false => texts,
@@ -80,9 +38,9 @@ fn profile(who: &NameAndId) -> GameProfile {
     GameProfile { id: Uuid(who.id), name: who.name.clone(), properties: Vec::new() }
 }
 
-impl State {
-    /// 控制台的一行，返回要显示的。
-    pub(super) fn console_command(&mut self, line: &str) -> Vec<String> {
+impl DedicatedServer {
+    /// 执行控制台的一行，返回要显示的行。
+    pub fn execute_console(&mut self, line: &str) -> Vec<String> {
         let line = line.trim();
         let line = line.strip_prefix('/').unwrap_or(line);
         if line.is_empty() {
@@ -90,15 +48,38 @@ impl State {
         }
         // 不是游戏命令，不进命令树，玩家发不了
         if let Some(args) = line.strip_prefix("account").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
-            return self.account_command(args);
+            return self.state.account_command(args);
         }
-        let run = |c: &mut Commands, host: &mut dyn Host| c.execute_console(host, line);
-        match self.run_command(line, PermissionLevel::Owners, Me::default(), run) {
-            Some((out, said)) => said.into_iter().chain(console_lines(&out)).collect(),
-            None => vec![NO_WORLD.into()],
-        }
+        let out = self.level.game.execute_console(line, &mut self.level.edit, &mut self.state);
+        self.after_commands();
+        self.server.chat(&mut self.level.game);
+        self.halt_if_asked();
+        console_lines(&self.state.words, &out)
     }
 
+    /// 办玩家发来的聊天、命令和补全。
+    pub(super) fn requests(&mut self) {
+        let was_stopping = self.state.stop_at.is_some();
+        self.server.requests_on(&mut self.level.game, &mut self.level.edit, Some(&mut self.state));
+        if !was_stopping {
+            self.state.stop_at = self.state.stop_at.map(|at| at + STOP_NOTICE);
+        }
+        self.after_commands();
+    }
+
+    /// 命令执行时世界和名单各借着一半，对方那一半的事留到这里：改了管理员的换权限，要存盘的存。
+    fn after_commands(&mut self) {
+        for p in &self.state.online {
+            let level = permission(self.state.player_list.permission_level(&p.profile));
+            self.level.game.as_player(p.id, |g| g.op = Some(level));
+        }
+        if std::mem::take(&mut self.state.save_world) {
+            self.level.save();
+        }
+    }
+}
+
+impl State {
     /// 管自己带着的账号服务器。返回当场能说的；做完的回答在后面的刻里写进日志。
     fn account_command(&mut self, args: &str) -> Vec<String> {
         let Some(accounts) = &self.accounts else {
@@ -114,63 +95,15 @@ impl State {
         }
     }
 
-    /// 第 `i` 个在线玩家发的一条，不带斜杠。
-    pub(super) fn player_command(&mut self, i: usize, line: &str) {
-        let (connection, who) = (self.online[i].connection.clone(), self.online[i].profile.clone());
-        let level = permission(self.player_list.permission_level(&who));
-        let was_stopping = self.stop_at.is_some();
-        let run = |c: &mut Commands, host: &mut dyn Host| c.execute(host, line, level);
-        let reply = match self.run_command(line, level, Me::new(&who.name, who.id.0), run) {
-            Some((out, said)) => {
-                said.into_iter().map(Component::literal).chain(out.feedback.iter().map(chat::feedback)).collect()
-            }
-            None => vec![Component::literal(NO_WORLD)],
-        };
-        if !was_stopping {
-            self.stop_at = self.stop_at.map(|at| at + STOP_NOTICE);
-        }
-        for content in reply {
-            let _ = connection.send(chat::system(content));
-        }
-    }
-
-    /// 第 `i` 个在线玩家问命令写到这里能接什么。和发给他的树一样，不列要有世界才能用的命令；它们后面的照答。
-    pub(super) fn player_suggestions(&mut self, i: usize, id: i32, command: &str) {
-        let p = &self.online[i];
-        let level = permission(self.player_list.permission_level(&p.profile));
-        let Some(engine) = &mut self.engine else { return };
-        engine.commands.me = Me::new(&p.profile.name, p.profile.id.0);
-        let input = command.strip_prefix('/').unwrap_or(command);
-        let mut list = engine.commands.suggest(input, level);
-        if !input.contains(' ') {
-            list.retain(|name| WITHOUT_WORLD.contains(&name.as_str()));
-        }
-        let _ = p.connection.send(chat::suggestions(id, command, list));
-    }
-
-    /// 执行一行，返回结果和引擎直接说的话；要有世界才能用的不执行，返回空。
-    fn run_command(&mut self, line: &str, level: PermissionLevel, me: Me, run: impl FnOnce(&mut Commands, &mut dyn Host) -> Outcome) -> Option<(Outcome, Vec<String>)> {
-        // 执行时引擎要借整个 `State`，先拿出来。命令里不会再执行命令
-        let mut engine = self.engine.take()?;
-        let name = line.split(' ').next().unwrap_or_default();
-        let result = if engine.commands.has_command(name, level) && !WITHOUT_WORLD.contains(&name) {
-            None
-        } else {
-            engine.commands.me = me;
-            let mut host = Seen { state: self, level: &mut engine.level, player: &mut engine.player, mobs: &mut engine.mobs, said: Vec::new() };
-            let out = run(&mut engine.commands, &mut host);
-            Some((out, host.said))
-        };
-        self.engine = Some(engine);
-        result
-    }
-
-    /// 告诉这个人他是几级、能用哪些命令（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。
+    /// 告诉这个人他是几级（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。能用的命令由 `sync::commands` 发。
     pub(super) fn send_permission_level(&mut self, id: Uuid) {
         let Some(p) = self.online.iter().find(|p| p.profile.id == id) else { return };
         let level = self.player_list.permission_level(&p.profile).min(4);
-        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.entity_id, event_id: PERMISSION_EVENT + level });
-        let _ = p.connection.send_any(self.command_trees[level as usize].clone());
+        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.id as i32, event_id: PERMISSION_EVENT + level });
+    }
+
+    pub(super) fn permission_of(&mut self, who: &GameProfile) -> PermissionLevel {
+        permission(self.player_list.permission_level(who))
     }
 
     fn online_by_id(&self, id: u128) -> Option<&Online> {
@@ -232,7 +165,7 @@ impl ServerHost for State {
     }
 
     fn log(&mut self, message: Text) {
-        self.info(words::show(&message));
+        self.info(words::show(&self.words, &message));
     }
 
     fn bans(&mut self) -> Vec<Ban> {
@@ -315,8 +248,9 @@ impl ServerHost for State {
         self.player_list.whitelist.reload();
     }
 
-    /// 还没有世界，要存的只有名单和名字缓存。
+    /// 名单和名字缓存当场写。世界正借着，命令执行完马上交给后台写；写不成的记进日志。
     fn save_everything(&mut self, _flush: bool) -> bool {
+        self.save_world = true;
         self.player_list.save() & self.names.save()
     }
 
@@ -334,6 +268,10 @@ impl ServerHost for State {
         self.stop_at = Some(Instant::now());
     }
 
+    fn player_limit(&self) -> i32 {
+        self.properties.max_players
+    }
+
     fn console_informs_admins(&self) -> bool {
         self.properties.broadcast_console_to_ops
     }
@@ -341,92 +279,4 @@ impl ServerHost for State {
 
 fn ban(name: String, details: &BanDetails) -> Ban {
     Ban { name, source: details.source.clone(), reason: details.reason.clone() }
-}
-
-/// 命令看到的服务器。世界那一半是替身：什么都没加载。
-struct Seen<'a> {
-    state: &'a mut State,
-    level: &'a mut Level,
-    player: &'a mut Player,
-    mobs: &'a mut Mobs,
-    said: Vec<String>,
-}
-
-struct Unloaded;
-
-impl View for Unloaded {
-    fn block(&self, _: IVec3) -> BlockId {
-        world::AIR
-    }
-    fn loaded(&self, _: i32, _: i32) -> bool {
-        false
-    }
-}
-
-impl Host for Seen<'_> {
-    fn level(&self) -> &Level {
-        self.level
-    }
-    fn level_mut(&mut self) -> &mut Level {
-        self.level
-    }
-    fn view(&self) -> &dyn View {
-        &Unloaded
-    }
-    fn player(&self) -> &Player {
-        self.player
-    }
-    fn player_mut(&mut self) -> &mut Player {
-        self.player
-    }
-    fn mobs(&self) -> &Mobs {
-        self.mobs
-    }
-    fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
-        f(self.mobs, &Unloaded);
-    }
-    fn edit(&mut self, _: &mut dyn FnMut(&mut Edits)) {}
-    fn clock(&self) -> i64 {
-        self.level.clock
-    }
-    fn set_clock(&mut self, t: i64) {
-        self.level.clock = t;
-    }
-    fn slot(&self, _: usize) -> Slot {
-        None
-    }
-    fn set_slot(&mut self, _: usize, _: Slot) {}
-    fn selected(&self) -> usize {
-        0
-    }
-    fn give(&mut self, s: Stack) -> u8 {
-        s.count
-    }
-    fn message(&mut self, text: String, _: Option<u32>) {
-        self.said.push(text);
-    }
-    fn title(&mut self, _: TitleCmd) {}
-    fn translate(&self, key: &str, args: &[String]) -> String {
-        words::translate(key, args)
-    }
-    fn item_name(&self, _: BlockId) -> String {
-        String::new()
-    }
-    fn spawn_point(&self) -> DVec3 {
-        DVec3::ZERO
-    }
-    fn players(&self) -> Vec<(u128, String)> {
-        self.state.online.iter().map(|p| (p.profile.id.0, p.profile.name.clone())).collect()
-    }
-    fn send_to(&mut self, id: u128, text: String, _: Option<u32>) -> bool {
-        let here = self.state.online_by_id(id).is_some();
-        self.state.tell(id, Text::Literal(text));
-        here
-    }
-    fn player_limit(&self) -> i32 {
-        self.state.properties.max_players
-    }
-    fn server(&mut self) -> Option<&mut dyn ServerHost> {
-        Some(self.state)
-    }
 }

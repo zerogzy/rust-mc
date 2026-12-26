@@ -415,7 +415,7 @@ impl Ctx<'_> {
         }
         let args = [self.name(EntityId::Player), self.title(a)];
         let text = self.host.translate(&format!("chat.type.advancement.{}", d.frame.name()), &args);
-        self.host.message(text, None);
+        self.host.broadcast(text, None);
     }
 
     /// `Advancement.name`：有画面的是 `[标题]`，没有的是 id。

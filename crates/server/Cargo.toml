@@ -16,7 +16,10 @@ account_server = { path = "../account_server", optional = true }
 jobs.workspace = true
 profile.workspace = true
 account = { path = "../account" }
-game = { path = "../game" }
+# 只有程序用：装哪些模组、官方 jar 和语言文件在哪。库不认识具体模组
+assets.workspace = true
+modlist = { path = "../modlist" }
+game ={ path = "../game" }
 levelgen = { path = "../levelgen" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }

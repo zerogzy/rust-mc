@@ -18,7 +18,7 @@ use protocol::{
 };
 use server::lists::{BanDetails, ServerOpListEntry, UserBanListEntry, UserWhiteListEntry};
 use server::properties::DedicatedServerProperties;
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -54,10 +54,10 @@ impl TempDir {
         TempDir(path)
     }
 
-    /// 只听回环、端口由系统分配，另加 `extra` 里的各行。
+    /// 只听回环、端口由系统分配、超平坦（没有官方 jar 只开得了它），视距取最小的，少加载些用不着的；另加 `extra` 里的各行。
     fn with(extra: &str) -> TempDir {
         let dir = TempDir::empty();
-        let text = format!("server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\n{extra}\n");
+        let text = format!("server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nlevel-type=minecraft:flat\nview-distance=2\n{extra}\n");
         std::fs::write(dir.path("server.properties"), text).unwrap();
         dir
     }
@@ -72,7 +72,7 @@ impl TempDir {
     }
 
     fn start(&self) -> DedicatedServer {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..Default::default() })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Default::default() }, WorldSetup::plain())
             .unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }

@@ -1,7 +1,8 @@
 //! 专用服务器的世界（openspec 变更 dedicated-world D4、D5）：开哪个、怎么往前走、什么时候存。
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use game::{Client, Game, NoHost};
 use glam::DVec3;
@@ -14,7 +15,9 @@ use sim::player::GameMode;
 use world::chunks::Center;
 use world::wire::View;
 
+use super::commands::permission;
 use crate::properties::DedicatedServerProperties;
+use crate::words;
 use crate::world::StoreEdit;
 use crate::world::save::{self, Save};
 use crate::world::session::{self, Config, Create, Info, Owner, Place};
@@ -33,6 +36,16 @@ pub struct WorldSetup {
     /// 官方 jar：原版地形从里面读。
     pub jar: Option<PathBuf>,
     pub pools: Arc<jobs::Pools>,
+    /// 官方语言文件里的文字：控制台、日志和 `say` 这些由服务器写成字的用。没有也行，显示语言键。
+    pub words: HashMap<String, String>,
+}
+
+impl WorldSetup {
+    /// 没有模组，也没有官方 jar（只开得了超平坦）。线程池整个进程共用一份。测试用。
+    pub fn plain() -> WorldSetup {
+        static POOLS: LazyLock<Arc<jobs::Pools>> = LazyLock::new(|| Arc::new(jobs::build_pools(&jobs::topology())));
+        WorldSetup { hooks: Hooks::shared_empty(), jar: None, pools: POOLS.clone(), words: HashMap::new() }
+    }
 }
 
 /// 这一刻世界动了没有。
@@ -48,6 +61,8 @@ pub(super) enum Step {
 pub(super) struct Level {
     pub game: Game,
     pub edit: StoreEdit,
+    /// 玩家最多看多远（`view-distance`）。
+    pub view: i32,
     save: Option<Save>,
     name: String,
     seed: i64,
@@ -80,15 +95,23 @@ impl Level {
         let loaded = save::open(dir, &p.level_name)?;
         let prepared = session::prepare(&cfg, Some(loaded), &new, &p.level_name)?;
         let created = prepared.created();
-        let mut edit = StoreEdit::new(prepared.terrain.clone(), p.view_distance.clamp(*VIEW.start(), *VIEW.end()), setup.pools.clone());
-        let mut game = Game { guns: game::curio::gun_fits, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
+        let view = p.view_distance.clamp(*VIEW.start(), *VIEW.end());
+        // 仓库按圆加载，半径 n + 2；玩家的视野是圆角的方，最远的一角差不到 r + 2.83
+        let mut edit = StoreEdit::new(prepared.terrain.clone(), view + 1, setup.pools.clone());
+        let mut game = Game { guns: game::curio::gun_fits, waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
+        game.cmd.words = Arc::new(words::with_ours(setup.words.clone()));
         let session::Opened { save, seed, name, bare, host } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
         game.sim_radius = p.simulation_distance.clamp(*VIEW.start(), *VIEW.end());
         // 这两样每次开服都照配置（`DedicatedServer.initServer`、`forceDifficulty`）
         game.lv.default_mode = mode(p.gamemode);
         game.lv.difficulty = if p.hardcore { Difficulty::Hard } else { Difficulty::ALL[usize::from(p.difficulty.min(3))] };
+        // 命令树多了专用服务器的，函数按另一级权限解析，所以重读一遍
+        let engine = &mut game.cmd.engine;
+        engine.set_dedicated(true);
+        engine.set_function_level(permission(p.function_permission_level));
+        engine.reload(&setup.hooks);
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
+        let mut level = Level { game, edit, view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
         if created {
             level.save();
         }
@@ -113,15 +136,6 @@ impl Level {
 
     pub fn leave(&mut self, id: u32) {
         session::leave(self.save.as_mut(), &mut self.game, id, &mut self.edit);
-    }
-
-    /// 他在哪一列、看多远：自己要的和服务器给的取小的。
-    pub fn view_of(&self, id: u32) -> Option<View> {
-        let asked = match self.game.id == id {
-            true => self.game.client.view_distance,
-            false => self.game.others.iter().find(|o| o.id == id)?.client.view_distance,
-        };
-        Some(View { center: column(self.game.body_of(id)?.pos), radius: asked.clamp(*VIEW.start(), self.edit.store.view()) })
     }
 
     /// 走一刻。`pause_after` = 没有人多少秒以后停下，不大于 0 是不停。
@@ -175,6 +189,15 @@ impl Level {
         let info = Info { name: &self.name, seed: self.seed, bare: &self.bare, owner: Owner::Nobody(self.host) };
         session::close(&mut sv, &mut self.game, &mut self.edit, info);
     }
+}
+
+/// 他在哪一列、看多远：自己要的和服务器给的（`most`）取小的。
+pub(super) fn view_of(game: &Game, id: u32, most: i32) -> Option<View> {
+    let asked = match game.id == id {
+        true => game.client.view_distance,
+        false => game.others.iter().find(|o| o.id == id)?.client.view_distance,
+    };
+    Some(View { center: column(game.body_of(id)?.pos), radius: asked.clamp(*VIEW.start(), most) })
 }
 
 fn column(p: DVec3) -> (i32, i32) {
