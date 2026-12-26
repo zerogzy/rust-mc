@@ -10,10 +10,6 @@ const FNS: [&str; 24] = [
     "key_ui", "key_act", "hotbar", "do_act", "open_inventory", "open_block", "open_page", "open_toolbox", "open_manual", "open_backpack", "close_page", "page_frame", "page_out", "home_do", "home_local", "page_input", "check_screen",
     "close_sign", "chat_input", "sign_input", "close_screen", "screen_actions", "screen_input", "bind_event",
 ];
-/// 规则还在 `client`、能直接说把哪几格换成什么的老界面（design.md D5 的 `Slots`）。
-const SLOTS: [&str; 3] = ["guns/ui.rs", "projector.rs", "warborn.rs"];
-/// 改的是 `Port::slots` 给的副本，不是真的那份：(文件, 函数开头)。
-const COPY: [(&str, &str); 1] = [("guns/ui.rs", "    fn input(&mut self, g: &Gui, inv: &mut Inventory, e: In, now: f64, out: &mut Vec<Out>) {")];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -109,18 +105,14 @@ fn 读源码检查() {
     FILES.iter().for_each(|f| walk(&src().join(f), &mut files));
     assert!(files.len() > 40, "前提：应找到界面的源文件，只有 {}", files.len());
     let mut bad = Vec::new();
-    let mut copies = 0;
     for f in &files {
         let (name, text) = read(f);
         for (n, line) in text.lines().enumerate() {
-            if COPY.contains(&(name.as_str(), line)) {
-                copies += 1;
-            } else if writes(line) {
+            if writes(line) {
                 bad.push(format!("{name}:{} {}", n + 1, line.trim()));
             }
         }
     }
-    assert_eq!(copies, COPY.len(), "COPY 表里有对不上的，删掉或改正");
     let (_, main) = read(&src().join("main.rs"));
     for f in FNS {
         bad.extend(body(&main, f).lines().filter(|l| writes(l)).map(|l| format!("main.rs {f}: {}", l.trim())));
@@ -128,20 +120,14 @@ fn 读源码检查() {
     assert!(bad.is_empty(), "界面代码直接改了背包或世界，改成发动作：\n{}", bad.join("\n"));
 }
 
-// game-authority / 界面代码不直接改背包和世界 / 读源码检查
+// game-authority / 界面不能整格改背包 / 没有整格覆盖的动作
 #[test]
-fn 直接指定格子的动作只有老界面用() {
+fn 没有整格覆盖的动作() {
     let mut files = Vec::new();
     walk(&src(), &mut files);
-    let mut used: Vec<String> = Vec::new();
-    for f in &files {
-        let (name, text) = read(f);
-        if !name.starts_with("scenario_") && (text.contains(".slots(|") || text.contains("UiAct::Slots")) {
-            used.push(name);
-        }
-    }
-    used.sort();
-    let mut want = SLOTS.map(String::from);
-    want.sort();
-    assert_eq!(used, want);
+    walk(&src().join("../../game/src"), &mut files);
+    let texts: Vec<(String, String)> = files.iter().map(|f| read(f)).filter(|(name, _)| !name.contains("scenario_")).collect();
+    assert!(texts.iter().any(|(_, t)| t.contains("pub enum UiAct {")), "前提：应读到动作的定义");
+    let bad: Vec<&String> = texts.iter().filter(|(_, t)| ["UiAct::Slots", ".slots(|", "fn slots<R>", "Slots(Vec<"].iter().any(|k| t.contains(k))).map(|x| &x.0).collect();
+    assert!(bad.is_empty(), "又有了整格改背包的动作：{bad:?}");
 }

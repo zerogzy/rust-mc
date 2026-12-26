@@ -51,10 +51,10 @@
 
 ## D5 老界面
 
-- `UiAct::GunPart { path, at }`：把鼠标上的配件装到这一格，或者拆到鼠标上；`UiAct::GunPartQuick { from, path }`：Shift 点背包里的配件直接装。能不能装由 `Game` 用 `Build::fits` 查。
+- `UiAct::GunPart { path, at, shift }`：`at` 是那格里现在装着的类别（空格是 None）；把鼠标上的配件装到这一格，或者拆到鼠标上（按着 Shift 直接进背包）；`UiAct::GunPartQuick { from, path }`：Shift 点背包里的配件直接装。能不能装由 `Game` 用 `Build::fits` 查。
 - `UiAct::GunPrint { pos, recipe }`：查配方在、材料够、打印机在那儿而且够得着，扣材料、给成品、放不下的掉出来。时间由本地算（记 `debt.md`）。
 - 工作台里点背包格子用已有的 `ContainerClick`。
-- `UiAct::Projector { off, settings }`、`UiAct::NightVision`、`UiAct::Jammer`：`Game` 查手里、头上、背上真是那件东西。
+- `UiAct::Projector { off, settings }`（投影的位置用物品上原来的，不听界面的）、`UiAct::NightVision`、`UiAct::Jammer`：`Game` 查手里、头上、背上真是那件东西。
 
 守护测试 `直接指定格子的动作只有老界面用` 的名单变成空的，`UiAct::Slots`、`Port::slots` 一起删，测试改成断言搜不到它们。
 

@@ -2,6 +2,7 @@
 //! 状态机、动作、画面在 `client/src/guns`。
 
 mod act;
+pub mod bench;
 pub mod data;
 pub mod shoot;
 pub mod stack;

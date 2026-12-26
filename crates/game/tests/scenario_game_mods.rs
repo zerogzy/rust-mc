@@ -6,7 +6,9 @@ use game::access::{EditWorld, Sight};
 use game::effortless::pattern::Pattern;
 use game::effortless::shape::{Hit, Mode};
 use game::effortless::{Build, Plan, Res, Snapshot, State, Strategy, build};
-use game::guns::{GunAct, stack};
+use game::guns::data::data;
+use game::guns::{GunAct, bench, stack};
+use game::menu::UiAct;
 use game::{Action, Game, NoHost, PlayerAct, Show, Ticked};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
@@ -282,4 +284,95 @@ fn 预览和真做一样() {
     let cells = |l: &[game::effortless::Done]| l.iter().map(|d| (d.op.pos, d.op.what, res(d.res))).collect::<Vec<_>>();
     assert_eq!(cells(&seen), cells(&done));
     assert!(done.iter().any(|d| d.res.ok()) && done.iter().any(|d| !d.res.ok()), "前提：有成有不成：{:?}", cells(&done));
+}
+
+fn ui(g: &mut Game, w: &mut Flat, a: UiAct) {
+    g.act(Action::Ui(a), w);
+}
+
+fn parts(g: &Game) -> Vec<BlockId> {
+    stack::build(&g.inv.selected_stack().unwrap()).parts.iter().map(|p| p.id).collect()
+}
+
+// game-authority / 界面不能整格改背包 / 装一个配不上的配件
+#[test]
+fn 装一个配不上的配件() {
+    let (mut g, mut w) = armed("ak47", 0);
+    let host = stack::build(&g.inv.selected_stack().unwrap());
+    let all: Vec<BlockId> = data().defs.iter().filter(|d| d.part.is_some()).map(|d| d.id).collect();
+    let good = *all.iter().find(|&&id| bench::takes(&host, id)).expect("前提：有装得上的");
+    let bad = *all.iter().find(|&&id| !bench::takes(&host, id)).expect("前提：有装不上的");
+    let was = parts(&g);
+    let put = || UiAct::GunPart { path: "/".into(), at: None, shift: false };
+    for id in [bad, STONE] {
+        g.inv.carried = Some(Stack::new(id, 1));
+        ui(&mut g, &mut w, put());
+        assert_eq!((parts(&g), g.inv.carried), (was.clone(), Some(Stack::new(id, 1))), "枪和手上都不变");
+        g.inv.items[20] = g.inv.carried.take();
+        ui(&mut g, &mut w, UiAct::GunPartQuick { from: 20, path: "/".into() });
+        assert_eq!((parts(&g), g.inv.items[20]), (was.clone(), Some(Stack::new(id, 1))));
+    }
+    // 装得上的：手上少一个，再点一下拆回手上；Shift 直接进出背包
+    g.inv.items[20] = None;
+    g.inv.carried = Some(Stack::new(good, 1));
+    ui(&mut g, &mut w, put());
+    assert_eq!((parts(&g).contains(&good), g.inv.carried), (true, None));
+    let at = bench::category(good).map(String::from);
+    ui(&mut g, &mut w, UiAct::GunPart { path: "/".into(), at: at.clone(), shift: false });
+    assert_eq!((parts(&g), g.inv.carried.map(|s| (s.id, s.count))), (was.clone(), Some((good, 1))));
+    g.inv.items[20] = g.inv.carried.take();
+    ui(&mut g, &mut w, UiAct::GunPartQuick { from: 20, path: "/".into() });
+    assert_eq!((parts(&g).contains(&good), g.inv.items[20]), (true, None));
+    ui(&mut g, &mut w, UiAct::GunPart { path: "/".into(), at, shift: true });
+    let bag = g.inv.items.iter().flatten().filter(|s| s.id == good).count();
+    assert_eq!((parts(&g), g.inv.carried, bag), (was, None, 1));
+}
+
+// game-authority / 界面不能整格改背包 / 材料不够不能打印
+#[test]
+fn 材料不够不能打印() {
+    let (mut g, mut w) = (Game::new(FEET, GameMode::Survival), Flat::default());
+    let at = IVec3::new(2, 64, 0);
+    let recipe = data().prints.iter().position(|p| p.need.iter().all(|n| !n.0.starts_with('#') && n.1 <= 64)).expect("前提：有直接写材料名的配方");
+    let p = &data().prints[recipe];
+    p.need.iter().enumerate().for_each(|(i, n)| g.inv.items[i] = Some(item(&n.0, n.1 as u8)));
+    let full = g.inv.items;
+    let made = |g: &Game| g.inv.items.iter().flatten().filter(|s| s.id == p.id).map(|s| s.count as u32).sum::<u32>();
+    // 那里没有打印机
+    ui(&mut g, &mut w, UiAct::GunPrint { pos: at, recipe });
+    assert_eq!(g.inv.items, full);
+    w.apply(&[([at.x, at.y, at.z], world::id_of("printer").unwrap())]);
+    // 少一个
+    sim::item::take(&mut g.inv.items[0], 1);
+    let short = g.inv.items;
+    ui(&mut g, &mut w, UiAct::GunPrint { pos: at, recipe });
+    assert_eq!(g.inv.items, short, "材料不够：什么都不变");
+    g.inv.items = full;
+    // 够不着
+    g.player.pos.x += 100.0;
+    ui(&mut g, &mut w, UiAct::GunPrint { pos: at, recipe });
+    assert_eq!(g.inv.items, full);
+    g.player.pos.x -= 100.0;
+    ui(&mut g, &mut w, UiAct::GunPrint { pos: at, recipe });
+    assert_eq!((made(&g), g.inv.items.iter().flatten().count()), (p.count, 1), "材料用光，只剩成品");
+}
+
+// 投影仪、夜视仪、电子战背包：手里、头上、背上真是那件东西才改
+#[test]
+fn 开关只改对的东西() {
+    use sim::tech::projector::Settings;
+    let (mut g, mut w) = stones(1);
+    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.curios.slots);
+    (g.inv.armor[3], g.inv.curios.slots[game::curio::BACK]) = (Some(item("stone", 1)), Some(item("stone", 1)));
+    let was = wearing(&g);
+    let set = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), ..Default::default() };
+    for a in [UiAct::NightVision, UiAct::Jammer, UiAct::Projector { off: false, settings: set.clone() }] {
+        ui(&mut g, &mut w, a);
+    }
+    assert_eq!(wearing(&g), was);
+    g.inv.items[0] = Some(item("projector", 1));
+    ui(&mut g, &mut w, UiAct::Projector { off: false, settings: Settings { mb: Some("没有这种".into()), ..set.clone() } });
+    assert_eq!(g.inv.items[0], Some(item("projector", 1)));
+    ui(&mut g, &mut w, UiAct::Projector { off: false, settings: set });
+    assert_eq!(Settings::of(g.inv.items[0].unwrap().tag), Settings { rot: 2, mode: 1, ..Default::default() });
 }
