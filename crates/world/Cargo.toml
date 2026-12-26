@@ -11,6 +11,8 @@ jobs.workspace = true
 levelgen = { path = "../levelgen" }
 # 数据包和模组 jar 里的拼图式结构（vanilla/structures.rs）
 structure = { path = "../structure" }
+# 放矿的 sin、cos：结果不随机器变（openspec 变更 gen-determinism）
+libm = "0.2"
 profile.workspace = true
 zip.workspace = true
 # 整列上线路之前压一次（wire）；版本和特性同 net
