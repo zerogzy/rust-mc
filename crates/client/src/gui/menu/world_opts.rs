@@ -1,7 +1,7 @@
 //! 世界选项、游戏规则、限制（openspec 变更 world-options）：照 26.3 `WorldOptionsScreen` 的「常规」一段、`InWorldGameRulesScreen`、
 //! `RestrictionsScreen`。改动先攒在这里，点"应用更改""完成"才以 [`Cmd`] 交给 main。
 //!
-//! 「多人游戏」一段见 openspec 变更 open-to-lan。和原版的差别：没有在线好友开放；「昼夜」是本项目自己的设置，放在「常规」下面，照旧马上生效；引擎没有冒险模式和极限模式。
+//! 「多人游戏」一段见 openspec 变更 open-to-lan。和原版的差别：没有在线好友开放；引擎没有冒险模式和极限模式。
 
 use super::pages::{B, WHITE};
 use super::*;
@@ -334,17 +334,12 @@ impl Menu {
             wd.active = now.gamemaster;
             wd.tip = (!now.gamemaster).then(|| tr("editGamerule.inGame.disabled.tooltip"));
             b.button(Do::Open(Page::Restrictions), "restrictions_screen.button", cx + 4.0, y, 150.0);
-            y += 20.0 + 24.0;
-            y = self.lan_options(b, want, cx, y);
+            y = self.lan_options(b, want, cx, y + 20.0 + 24.0);
         }
-        b.add(Do::None, Kind::Header, "昼夜".into(), cx, y, 0.0, 9.0);
-        y += 13.0;
-        b.opt(Opt::DaySpeed(0), cx - 154.0, y, 150.0);
-        b.opt(Opt::DaySpeed(1), cx + 4.0, y, 150.0);
-        b.end_list(y + 20.0 + 6.0);
+        b.end_list(y + 6.0);
     }
 
-    /// 「多人游戏」一段（`WorldOptionsScreen.multiplayerOptions`）；返回下一段从哪起。
+    /// 「多人游戏」一段（`WorldOptionsScreen.multiplayerOptions`）；返回底边。
     fn lan_options(&self, b: &mut B, want: Values, cx: f32, mut y: f32) -> f32 {
         let tr = b.tr;
         let on = want.lan.is_some();
@@ -375,7 +370,7 @@ impl Menu {
             (true, false, true) => format!("{k}.on.tooltip"),
             (true, false, false) => format!("{k}.off.tooltip"),
         }));
-        y + 20.0 + 24.0
+        y + 20.0
     }
 
     /// 锁难度的弹窗（`PopupScreen`，宽 250）；返回底板的位置。

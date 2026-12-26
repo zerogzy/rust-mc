@@ -275,7 +275,6 @@ impl Menu {
                     Row::Small(&[RenderDistance, LodLevels, Blur]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
-                    Row::Buttons(&[(Do::Open(Page::RealCamera), "Real Camera（真实第一人称）…", true)]),
                 ]);
                 if !self.in_world
                     && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
@@ -374,28 +373,6 @@ impl Menu {
             }
             Page::GameRules => self.rules_page(&mut b),
             Page::Restrictions => self.restrictions_page(&mut b),
-            Page::RealCamera => {
-                b.frame("Real Camera");
-                use crate::realcam::Item::*;
-                let real = |l: &[crate::realcam::Item]| l.iter().map(|&i| Opt::Real(i)).collect::<Vec<_>>();
-                let general = real(&[Enabled, Classic, Dynamic, Model, Adjust, Step]);
-                let cam = real(&[Offset(0), Offset(1), Offset(2), Scale]);
-                let angle = real(&[0, 1, 2].map(Angle));
-                let center = real(&[0, 1, 2].map(Center));
-                let classic = o.real_camera.is_classic;
-                let off = if classic { real(&[OffSneak, OffCrawl, ExitTick]) } else { real(&[OffSneak, OffCrawl, OffGlide, ExitTick, MoveSmooth, TurnSmooth]) };
-                let bind = real(&[Index, BindTurn, BindX, BindY, BindZ, Depth]);
-                let mut rows = vec![Row::Header("通用"), Row::Small(&general), Row::Header(if classic { "经典模式" } else { "绑定模式" }), Row::Small(&off)];
-                if !classic {
-                    rows.extend([Row::Header("当前配置"), Row::Small(&bind)]);
-                }
-                rows.extend([Row::Header("摄像头偏移"), Row::Small(&cam)]);
-                if classic {
-                    rows.extend([Row::Header("旋转中心偏移"), Row::Small(&center)]);
-                }
-                rows.extend([Row::Header("摄像头旋转"), Row::Small(&angle)]);
-                b.options(&rows);
-            }
             Page::Sound => {
                 b.frame("options.sounds.title");
                 let cats: Vec<Opt> = (1..SOUND_CATEGORIES.len()).map(Opt::Volume).collect();
