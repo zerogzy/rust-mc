@@ -8,6 +8,7 @@ use super::{Kind, Made};
 use crate::commands::full_id;
 use crate::commands::function::TagBook;
 use crate::commands::nbt::{Compound, Tag};
+use crate::damage_type::{DamageType, Scaling, sound};
 use world::blocks::reg;
 
 pub(crate) type R<T> = Result<T, String>;
@@ -17,6 +18,26 @@ pub(crate) struct P<'a> {
     pub book: &'a TagBook,
     /// 模组 jar 里的旧写法也认。
     pub old: bool,
+}
+
+/// `DamageType.DIRECT_CODEC`
+fn damage_type(id: &str, t: &Tag) -> R<DamageType> {
+    let c = map(t)?;
+    let scaling = string(need(c, "scaling")?)?;
+    let effects = opt(c, "effects", string)?.unwrap_or_else(|| "hurt".to_string());
+    let death = opt(c, "death_message_type", string)?.unwrap_or_else(|| "default".to_string());
+    if !["default", "fall_variants", "intentional_game_design"].contains(&death.as_str()) {
+        return Err(format!("Unknown element name:{death}"));
+    }
+    Ok(DamageType {
+        id: id.to_string(),
+        message_id: string(need(c, "message_id")?)?,
+        exhaustion: float(need(c, "exhaustion")?)?,
+        scaling: Scaling::named(&scaling).ok_or_else(|| format!("Unknown element name:{scaling}"))?,
+        sound: sound(&effects).ok_or_else(|| format!("Unknown element name:{effects}"))?,
+        intentional: death == "intentional_game_design",
+        tags: Vec::new(),
+    })
 }
 
 pub(crate) fn map(t: &Tag) -> R<&Compound> {
@@ -174,6 +195,7 @@ impl P<'_> {
             Kind::Float => Made::Float(self.float_direct(t)?),
             Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(t)?)),
             Kind::Advancement => Made::Advancement(std::sync::Arc::new(self.advancement(id, t)?)),
+            Kind::Damage => Made::Damage(std::sync::Arc::new(damage_type(id, t)?)),
         })
     }
 }

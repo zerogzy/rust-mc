@@ -87,6 +87,10 @@ pub(crate) enum Ty {
     Loot(Kind),
     /// 模组 jar 和数据包登记的附魔。
     Enchantment,
+    /// 伤害种类。
+    DamageType,
+    /// 挥手的动作（`SwingAnimationArgument`）。
+    SwingAnimation,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
     Recipe,
     /// 进度的 id，执行时才查；它的一条条件（后面整行）。
@@ -430,6 +434,7 @@ const FLOAT: [&str; 4] = ["parsing.float.expected", "parsing.float.invalid", "ar
 impl Ty {
     pub const INT: Ty = Ty::Int(i32::MIN, i32::MAX);
     pub const ENTITY: Ty = Ty::Target { single: true, players: false };
+    pub const PLAYER: Ty = Ty::Target { single: true, players: true };
     pub const ENTITIES: Ty = Ty::Target { single: false, players: false };
     pub const PLAYERS: Ty = Ty::Target { single: false, players: true };
 
@@ -623,6 +628,20 @@ impl Ty {
                 }
                 Arg::Str(id)
             }
+            Ty::SwingAnimation => {
+                let s = r.read_unquoted();
+                if !self.examples().contains(&s.as_str()) {
+                    return Err(r.error("argument.swing_animation.invalid", &[&s]));
+                }
+                Arg::Str(s)
+            }
+            Ty::DamageType => {
+                let id = read_id(r)?;
+                if tags.loot.damage_type(&id, tags).is_none() {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
+                }
+                Arg::Str(id)
+            }
             Ty::Recipe | Ty::Advancement => Arg::Str(read_id(r)?),
             Ty::Criterion => Arg::Str(r.rest()),
             Ty::Kind => {
@@ -710,6 +729,7 @@ impl Ty {
             Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],
+            Ty::SwingAnimation => &["none", "whack", "stab"],
             Ty::BlockPos | Ty::Vec3 => &["~ ~ ~"],
             Ty::Rotation => &["~ ~"],
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],

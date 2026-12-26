@@ -127,6 +127,12 @@ fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, 
     if !spawnable(pos.floor()) {
         return Err(err("commands.teleport.invalidPosition", &[]));
     }
+    // Entity.teleport：骑着的先下来
+    c.cmds.dismount(c.host, e, false);
+    if e == EntityId::Player {
+        // ServerPlayer.teleportTo（resetCamera）
+        c.cmds.watch_from(c.host, None);
+    }
     // 没在滑翔的竖直速度清掉
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
     match e {
@@ -168,7 +174,34 @@ fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, 
             m.stop();
         }),
     }
+    // 骑着它的一起过去
+    c.cmds.place(c.host);
     Ok(())
+}
+
+/// `Entity.forceSetRotation`、`Entity.lookAt`：只转不动。
+pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32)) {
+    let pitch = pitch.clamp(-90.0, 90.0);
+    match e {
+        EntityId::Player => {
+            let p = c.host.player_mut();
+            (p.y_rot, p.x_rot) = (yaw, pitch);
+            (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+        }
+        EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+            let Some(i) = mobs.find(id) else { return };
+            let m = &mut mobs.list[i];
+            (m.yaw, m.yaw_o, m.head, m.head_o) = (yaw, yaw, yaw, yaw);
+            (m.pitch, m.pitch_o) = (pitch, pitch);
+        }),
+        EntityId::Thing(id) => {
+            if let Some(t) = c.cmds.thing_mut(id) {
+                (t.yaw, t.pitch) = (yaw, pitch);
+            }
+        }
+        // 掉落物没有朝向
+        EntityId::Item(_) => {}
+    }
 }
 
 fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -224,6 +257,10 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mode = a.mode("gamemode")?;
     if c.host.player().mode == mode {
         return Ok(0);
+    }
+    if mode == GameMode::Spectator {
+        // ServerPlayer.setGameMode
+        c.cmds.dismount(c.host, EntityId::Player, true);
     }
     c.host.player_mut().set_mode(mode);
     let name = match mode {

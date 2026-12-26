@@ -27,11 +27,13 @@ mod numbers;
 pub mod packs;
 mod particle_args;
 pub mod path;
+mod riding;
 pub mod scoreboard;
 mod selector;
 mod slots;
 pub mod snbt;
 mod source;
+mod spectating;
 pub mod team;
 mod trace;
 mod tree;
@@ -43,6 +45,7 @@ pub use component::Line;
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use spectating::Watching;
 pub use scoreboard::Sidebar;
 pub use tree::Parsed;
 
@@ -134,6 +137,12 @@ pub trait Host {
     fn riding(&self) -> Option<u32> {
         None
     }
+    /// 玩家骑上这只生物，照平时骑它那样；平时骑不了的是 false，命令引擎自己让玩家坐上去。
+    fn mount(&mut self, _mob: u32) -> bool {
+        false
+    }
+    /// 玩家从骑着的生物、坐着的椅子上下来，站在原地。
+    fn unmount(&mut self) {}
     /// 改世界出生点和朝向（`ServerLevel.setRespawnData`）。没有出生点的宿主不用管。
     fn set_world_spawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
     /// 改玩家的重生点，强制的（`ServerPlayer.setRespawnPosition`，`forced` 是真）。
@@ -262,6 +271,10 @@ pub struct Commands {
     uuids: HashMap<EntityId, [i32; 4]>,
     /// 实体的 NBT 里引擎没有对应东西的键（design.md D3）。
     extra: HashMap<EntityId, nbt::Compound>,
+    /// 命令让谁骑着谁：(骑的, 坐骑)，先骑上的在前（commands-entity-actions design.md D3）。
+    riding: Vec<(EntityId, EntityId)>,
+    /// 旁观者附在谁身上（design.md D7）。
+    watching: Option<Watching>,
     lib: function::Library,
     /// 按时刻排，同一刻的先排的在前（`TimerQueue`）。
     schedule: Vec<Scheduled>,
@@ -599,6 +612,10 @@ impl Commands {
         if !extra.is_empty() {
             v["extra"] = json!(extra);
         }
+        let riding: Vec<[String; 2]> = self.riding.iter().filter_map(|(a, b)| Some([key(a)?, key(b)?])).collect();
+        if !riding.is_empty() {
+            v["riding"] = json!(riding);
+        }
         if !self.recipes.is_empty() {
             v["recipes"] = json!(*self.recipes);
         }
@@ -648,7 +665,7 @@ impl Commands {
             let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
             let data = t["data"].as_str().and_then(compound).unwrap_or_default();
             self.next_thing = self.next_thing.max(id as u32);
-            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data });
+            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
         }
         self.things.sort_by_key(|t| t.id);
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
@@ -667,6 +684,7 @@ impl Commands {
         self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags").into_iter().filter_map(|(k, t)| Some((find(&k)?, t))).collect();
         self.uuids = part::<BTreeMap<String, [i32; 4]>>(v, "uuids").into_iter().filter_map(|(k, u)| Some((find(&k)?, u))).collect();
         self.extra = part::<BTreeMap<String, String>>(v, "extra").into_iter().filter_map(|(k, s)| Some((find(&k)?, compound(&s)?))).collect();
+        self.riding = part::<Vec<[String; 2]>>(v, "riding").iter().filter_map(|[a, b]| Some((find(a)?, find(b)?))).collect();
         self.storage = part::<BTreeMap<String, String>>(v, "storage")
             .into_iter()
             .filter_map(|(k, s)| match compound(&s) {

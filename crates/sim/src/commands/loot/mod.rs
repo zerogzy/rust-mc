@@ -28,6 +28,7 @@ use super::full_id;
 use super::function::TagBook;
 use super::slots::{Place, SlotSource};
 use crate::components;
+use crate::damage_type::{self, DamageType};
 use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
@@ -49,10 +50,13 @@ pub(crate) enum Kind {
     Enchantment,
     /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
     Advancement,
+    /// 伤害种类（变更 commands-entity-actions）。
+    Damage,
 }
 
 impl Kind {
-    const ALL: [Kind; 8] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement];
+    const ALL: [Kind; 9] =
+        [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement, Kind::Damage];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -65,6 +69,7 @@ impl Kind {
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
             Kind::Advancement => "advancement",
+            Kind::Damage => "damage_type",
         }
     }
 }
@@ -80,6 +85,8 @@ pub(crate) enum Made {
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
     Advancement(Arc<Advancement>),
+    /// 标签还没填。
+    Damage(Arc<DamageType>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -252,6 +259,31 @@ impl Loot {
             Made::Enchantment(d) => Some(d),
             _ => None,
         }
+    }
+
+    /// 伤害种类，标签填好。没有官方 jar 时原版的那些用导出的表；没有这种、文件写错了是 None。
+    pub fn damage_type(&self, id: &str, book: &TagBook) -> Option<&'static DamageType> {
+        let known = damage_type::vanilla().iter().find(|t| t.id == id);
+        let mut t = match self.get(Kind::Damage, id, book) {
+            Some(Made::Damage(t)) => (*t).clone(),
+            _ if self.has(Kind::Damage, id) => return None,
+            _ => known?.clone(),
+        };
+        let listed = |tag: &str| {
+            let file = self.tag("damage_type", &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
+            file || !self.official() && known.is_some_and(|k| k.is(tag))
+        };
+        t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
+        Some(damage_type::intern(t))
+    }
+
+    /// 有哪些伤害种类（补全用）。
+    pub fn damage_types(&self) -> Vec<&str> {
+        let mut v = self.ids(Kind::Damage);
+        v.extend(damage_type::vanilla().iter().map(|t| t.id.as_str()));
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。

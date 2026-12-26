@@ -1418,6 +1418,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 同一个数据包，截图前附在猪身上看（commands-entity-actions 4.5）
+                "commands:spectate" => self.commands_spectate(),
                 // 命令试玩（commands-rules 第 7 组）：commands:<rules>
                 m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1579,7 +1581,7 @@ impl App {
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1887,7 +1889,9 @@ impl App {
                 modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
-                let shown = display_entities::collect(self.camera.game.cmd.engine.things(), (p.y_rot, p.x_rot));
+                let unseen = self.camera.unseen();
+                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)));
+                let shown = display_entities::collect(things,(p.y_rot, p.x_rot), pt);
                 display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -2054,7 +2058,8 @@ impl App {
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let unseen = self.camera.unseen();
+        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -6354,7 +6359,9 @@ impl App {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 动物打死的：冒号后面是谁
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+            // `damage` 命令写的是名字本身（等号开头），别的是生物的短名
+            let who = who.strip_prefix('=').map_or_else(|| g.mob_name(who), str::to_string);
+            g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
             self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));

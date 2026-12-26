@@ -49,7 +49,7 @@ fn stone_ahead(r: &mut Rig) -> glam::IVec3 {
 }
 
 fn swing_events(r: &Rig) -> Vec<bool> {
-    r.lv.events.iter().filter_map(|e| if let sim::level::Event::Swing { offhand } = e { Some(*offhand) } else { None }).collect()
+    r.lv.events.iter().filter_map(|e| if let sim::level::Event::Swing { offhand, .. } = e { Some(*offhand) } else { None }).collect()
 }
 
 // world-access / 挥手 / 原本不挥手的操作
