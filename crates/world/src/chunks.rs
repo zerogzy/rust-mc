@@ -569,6 +569,11 @@ impl ChunkStore {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
 
+    /// 有数据的全部列。
+    pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), &Arc<Column>)> {
+        self.cols.iter().filter_map(|(k, s)| Some((*k, s.data.as_ref()?)))
+    }
+
     /// 同 [`Self::column`]，没加载就当场生成一份（带第一次生成时的结构和玩家的改动），不记下来，世界不变。
     pub fn peek(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         let key = (cx, cz);
@@ -584,8 +589,7 @@ impl ChunkStore {
         };
         baked.into_iter().flat_map(|b| b.blocks).for_each(|(k, id)| put(k, id));
         self.edits.get(&key).into_iter().flat_map(|e| e.iter()).for_each(|(&k, &id)| put(k, id));
-        Some(col)
-    }
+        Some(col)    }
 
     pub fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())

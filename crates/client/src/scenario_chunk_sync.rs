@@ -31,25 +31,25 @@ use world::terrain_gen::{Ground, Terrain, buried, water};
 use world::wire::{BlockName, Names, Outgoing, View, encode, settle};
 use world::{AIR, BEDROCK, BlockId, Column, GRASS, Identifier, LevelHeight, SAND, STONE, SectionBlocks, reg};
 
-type Col = (i32, i32);
+pub(crate) type Col = (i32, i32);
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
-const WAIT: Duration = Duration::from_secs(60);
+pub(crate) const WAIT: Duration = Duration::from_secs(60);
 /// 真实服务器的一刻。
 const TICK: Duration = Duration::from_millis(50);
 /// 这么久没有新网格、新光照，才算在途的都收完了。
-const QUIET: Duration = Duration::from_millis(300);
-const STILL: (f64, f64) = (0.0, 0.0);
+pub(crate) const QUIET: Duration = Duration::from_millis(300);
+pub(crate) const STILL: (f64, f64) = (0.0, 0.0);
 
 static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwrap());
 static IDENTITY: LazyLock<Identity> = LazyLock::new(|| Identity::self_signed(&["localhost"]).unwrap());
-static POOLS: LazyLock<Arc<jobs::Pools>> = LazyLock::new(|| Arc::new(jobs::build_pools(&jobs::topology())));
+pub(crate) static POOLS: LazyLock<Arc<jobs::Pools>> = LazyLock::new(|| Arc::new(jobs::build_pools(&jobs::topology())));
 
-fn nap() {
+pub(crate) fn nap() {
     std::thread::sleep(Duration::from_millis(2));
 }
 
-fn id(name: &str) -> BlockId {
+pub(crate) fn id(name: &str) -> BlockId {
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
@@ -88,7 +88,7 @@ fn hash(v: [i32; 4]) -> u64 {
     v.iter().fold(7, |h, &v| Random(h ^ v as u32 as u64).next())
 }
 
-fn surface(x: i32, z: i32) -> i32 {
+pub(crate) fn surface(x: i32, z: i32) -> i32 {
     20 + (hash([x >> 2, z >> 2, 0, 0]) % 9) as i32
 }
 
@@ -149,7 +149,7 @@ impl ChunkGenerator for Varied {
     }
 }
 
-fn varied(threads: Arc<Mutex<Vec<ThreadId>>>, gate: Arc<RwLock<()>>) -> Terrain {
+pub(crate) fn varied(threads: Arc<Mutex<Vec<ThreadId>>>, gate: Arc<RwLock<()>>) -> Terrain {
     let name = Identifier::of("rmc_test", "varied").unwrap();
     let dimension = DimensionType::new(name, MIN_Y, ROWS).unwrap();
     Terrain::new(name, LevelStem { dimension, generator: name, settings: Default::default() }, Box::new(Varied { threads, gate }))
@@ -157,12 +157,12 @@ fn varied(threads: Arc<Mutex<Vec<ThreadId>>>, gate: Arc<RwLock<()>>) -> Terrain 
 
 // ---------------- 两端 ----------------
 
-struct Client {
+pub(crate) struct Client {
     name: String,
     connection: ClientConnection,
-    replica: Replica,
+    pub(crate) replica: Replica,
     /// 副本出过的变化，按先后。
-    log: Vec<Change>,
+    pub(crate) log: Vec<Change>,
     /// 照 `log` 的 `Load`、`Unload` 推出来手里有哪些列：网格和光照只看得到这个。
     held: BTreeSet<Col>,
 }
@@ -205,22 +205,22 @@ impl Client {
     }
 }
 
-struct Stage {
+pub(crate) struct Stage {
     server: Server,
     game: Game,
-    store: ChunkStore,
+    pub(crate) store: ChunkStore,
     /// 数据那一半加载范围的中心。
     center: Col,
     /// 谁在哪一列、看多远；不在里面的不发给他。
-    views: BTreeMap<String, View>,
-    clients: Vec<Client>,
+    pub(crate) views: BTreeMap<String, View>,
+    pub(crate) clients: Vec<Client>,
     gate: Arc<RwLock<()>>,
     threads:Arc<Mutex<Vec<ThreadId>>>,
 }
 
 impl Stage {
     /// `loaded` = 数据那一半的视距，要大过所有玩家的视野。
-    fn new(loaded: i32) -> Self {
+    pub(crate) fn new(loaded: i32) -> Self {
         let threads: Arc<Mutex<Vec<ThreadId>>> = Arc::default();
         let gate: Arc<RwLock<()>> = Arc::default();
         Self { gate: gate.clone(), ..Self::with(Arc::new(varied(threads.clone(), gate)), loaded, threads) }
@@ -244,7 +244,7 @@ impl Stage {
     }
 
     /// 把一片列加载好（还没有人进来时用）。
-    fn load(&mut self, cols: impl IntoIterator<Item = Col>) {
+    pub(crate) fn load(&mut self, cols: impl IntoIterator<Item = Col>) {
         let cols: Vec<Col> = cols.into_iter().collect();
         let start = Instant::now();
         while !cols.iter().all(|c| self.store.column(c.0, c.1).is_some()) {
@@ -255,7 +255,7 @@ impl Stage {
     }
 
     /// 连一个客户端，到服务端认了这个玩家为止。这时还没给他发过区块。
-    fn join(&mut self, name: &str, scheme: Scheme) -> usize {
+    pub(crate) fn join(&mut self, name: &str, scheme: Scheme) -> usize {
         let l = self.server.listener().listener();
         let (port, path) = match scheme {
             Scheme::Quic => (l.quic_addr().unwrap().port(), ""),
@@ -285,7 +285,7 @@ impl Stage {
     }
 
     /// 服务端走一刻，照 `Server::send_chunks` 说的次序；然后客户端收已经到了的。
-    fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) {
         self.store.update(self.center, STILL);
         self.server.receive(&mut self.game, &mut EmbeddedHooks);
         self.server.send(&self.game);
@@ -295,7 +295,7 @@ impl Stage {
     }
 
     /// 走刻到没有列要发，再等到已经发出去的包客户端都收完了。
-    fn finish(&mut self) {
+    pub(crate) fn finish(&mut self) {
         let start = Instant::now();
         loop {
             self.tick();
@@ -334,7 +334,7 @@ impl Stage {
     }
 
     /// 副本里恰好是视野里的列，每一格、群系、气候都和服务端相同。
-    fn same(&self, i: usize) {
+    pub(crate) fn same(&self, i: usize) {
         let c = &self.clients[i];
         c.healthy();
         let view = self.views[&c.name];
@@ -365,7 +365,7 @@ impl Stage {
     }
 }
 
-fn view(center: Col, radius: i32) -> View {
+pub(crate) fn view(center: Col, radius: i32) -> View {
     View { center, radius }
 }
 
@@ -651,7 +651,7 @@ fn 后来的人用现成的() {
 // ---------------- 名字表先到，对不上就断开 ----------------
 
 /// 进来以后收到 `packets`（不经过 `send_chunks`），返回客户端断开的原因。断开以后副本里不能有列。
-fn refused(send: impl FnOnce(&ConnectionHandle, &Stage)) -> String {
+pub(crate) fn refused(send: impl FnOnce(&ConnectionHandle, &Stage)) -> String {
     let mut s = Stage::new(2);
     s.load([(0, 0)]);
     s.join("A", Scheme::Quic);
@@ -791,10 +791,10 @@ fn jar_改一列的群系() {
 // ---------------- 副本能直接画 ----------------
 
 /// 渲染端手里的网格：区段 →（面，各桶的数，半透明的面）。
-type Meshes = BTreeMap<[i32; 3], (Vec<u64>, [u32; BUCKETS], Vec<(u64, [f32; 3])>)>;
+pub(crate) type Meshes =BTreeMap<[i32; 3], (Vec<u64>, [u32; BUCKETS], Vec<(u64, [f32; 3])>)>;
 
 /// 把网格器两条队列里的事件收进渲染端的表。返回有没有收到东西。
-fn collect(m: &mut Mesher, into: &mut Meshes) -> bool {
+pub(crate) fn collect(m: &mut Mesher, into: &mut Meshes) -> bool {
     let events: Vec<Event> = m.events.drain(..).chain(m.urgent.drain(..)).collect();
     let any = !events.is_empty();
     for e in events {
@@ -819,7 +819,7 @@ struct Pair {
 }
 
 /// 画多远（列）。
-const DRAW: i32 = 5;
+pub(crate) const DRAW: i32 = 5;
 
 impl Pair {
     /// 两边都转到网格和光照做完。

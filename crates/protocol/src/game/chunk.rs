@@ -236,6 +236,13 @@ game_packet! {
     size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
 }
 
+game_packet! {
+    /// 同一个进程里的玩家：区块数据的变化原样递过去（`Vec<world::chunks::Change>`）。只走内存连接，编不成字节。
+    "rust_mc:level_changes" ClientboundLevelChanges {
+        changes: ChunkBody = chunk_body(),
+    }
+}
+
 fn sequence() -> impl StreamCodec<Value = u64> {
     of(
         |o, v: &u64| {
@@ -294,6 +301,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundLevelChunkWithLight>(CHUNK.compress())
         .add::<ClientboundLevelNames>(CHUNK.precompressed())
         .add::<ClientboundLevelChunk>(CHUNK.precompressed())
+        .add::<ClientboundLevelChanges>(CHUNK)
         .add::<ClientboundChunkBatchStart>(CHUNK)
         .add::<ClientboundChunkBatchFinished>(CHUNK)
         .add::<ClientboundForgetLevelChunk>(CHUNK)
@@ -331,6 +339,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }),
         s2c(ClientboundLevelChunk { x: -3, z: 1_875_000, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00chunk")) }),
         s2c(ClientboundLevelNames { min_y: -64, height: 384, names: Bytes::from_static(b"\x05\x00\x00\x00names") }),
+        s2c(ClientboundLevelChanges { changes: ChunkBody::received(Bytes::new()) }),
         s2c(ClientboundChunkBatchStart { seq: 1 << 40 }),
         s2c(ClientboundChunkBatchFinished { batch_size: 9 }),
         c2s(ServerboundChunkBatchReceived { desired_chunks_per_tick: 3.5 }),

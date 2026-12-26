@@ -7,6 +7,8 @@ pub mod level;
 use crate::game::Game;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
+use world::chunks::{Change, ChunkStore};
+use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
@@ -85,6 +87,15 @@ impl Local {
         self.server.send(game);
         to.tick();
         deliver(&mut self.connection, to);
+    }
+
+    /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
+    pub fn chunks(&mut self, store: &mut ChunkStore, to: &mut Replica) -> Vec<Change> {
+        // 单人把加载着的全发给他，视野多大不要紧
+        let all = View { center: (0, 0), radius: 0 };
+        self.server.send_chunks(store, |_| Some(all));
+        deliver(&mut self.connection, to);
+        std::mem::take(&mut to.chunk.out)
     }
 
     /// 两刻之间：有改动才发。

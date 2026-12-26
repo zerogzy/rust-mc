@@ -221,6 +221,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
+mod scenario_chunk_replica;
+#[cfg(test)]
 mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;
@@ -723,6 +725,13 @@ impl App {
         }
     }
 
+    /// 区块数据的变化经连接到副本，再交给光照和网格：画面从这里往后只看到副本有的（openspec 变更 chunk-replica D2）。
+    fn deliver_chunks(&mut self) {
+        let c = &mut self.camera;
+        let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
+        self.streamer.receive(changes);
+    }
+
     fn pump_world(&mut self) {
         // 前几帧交出去的网格，不在队里的就是已经到显卡上了
         if self.lod.awaiting() {
@@ -745,7 +754,9 @@ impl App {
             self.streamer.remesh();
         }
         self.shader_switch_frame();
-        self.streamer.update(cam_col, speed);
+        self.streamer.update_data(cam_col, speed);
+        self.deliver_chunks();
+        self.streamer.update_view(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
         let mut incoming = Vec::new();
@@ -1763,6 +1774,8 @@ impl App {
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
+        self.deliver_chunks();
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
         }
@@ -2679,7 +2692,7 @@ impl App {
         let c = &mut self.camera;
         for (p, _) in &list {
             let p = IVec3::from(*p);
-            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         }
         let st = |n: &str, k: u8| Stack::named(n, k);
         let mats: Vec<Vec<u8>> = serde_json::from_slice(assets::extra("furniture_mats.json").unwrap()).unwrap();
@@ -2957,7 +2970,7 @@ impl App {
         self.streamer.set_blocks(&list);
         let c = &mut self.camera;
         for p in [IVec3::new(7, 64, 3), IVec3::new(8, 64, 3)] {
-            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         }
         if let Some(b) = c.game.lv.entities.get_mut(&IVec3::new(7, 64, 3)) {
             (b.data[0], b.data[1]) = (3, 8);
@@ -5458,6 +5471,7 @@ impl App {
         (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
+        self.streamer.wired = true; // 见 deliver_chunks
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
@@ -5522,6 +5536,7 @@ impl App {
             std::mem::replace(&mut self.lod, LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
             std::mem::take(&mut self.pending_meshes),
             std::mem::take(&mut self.pending_lights),
+            std::mem::take(&mut self.camera.replica.chunk),
         );
         std::thread::spawn(move || drop(old)); // 几百 MB，放到后台慢慢还
         self.pending_removals.clear();
@@ -7208,7 +7223,8 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
     });
 }
 
-/// 碰撞查询用的世界视图。
+/// 画面用的世界视图（准星、相机碰撞、方块实体的模型）：只读副本递过来的那一份，服务端刚改的要等
+/// [`App::deliver_chunks`] 之后才看得到。
 struct WorldView<'a>(&'a Streamer);
 
 /// 能改方块的世界视图（交互用）。
@@ -7299,7 +7315,7 @@ impl sim::Blocks for WorldView<'_> {
         if !self.0.height().contains(y) {
             return world::AIR;
         }
-        self.0.block(x, y, z).unwrap_or(world::AIR)
+        self.0.mesh.block(x, y, z).unwrap_or(world::AIR)
     }
 
     fn height(&self) -> world::LevelHeight {
@@ -7307,7 +7323,7 @@ impl sim::Blocks for WorldView<'_> {
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {
-        self.0.column_loaded(x, z)
+        self.0.mesh.has_column(x >> 4, z >> 4)
     }
 }
 
