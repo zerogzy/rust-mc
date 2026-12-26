@@ -458,6 +458,7 @@ pub struct ClientContent {
     client_tick: Vec<TickHandler>,
     preset_editors: preset_editor::PresetEditors,
     map_sources: map_source::MapSources,
+    camera: camera::CameraSlot,
 }
 
 impl Default for ClientContent {
@@ -477,6 +478,7 @@ impl Default for ClientContent {
             client_tick: Vec::new(),
             preset_editors: Default::default(),
             map_sources: Default::default(),
+            camera: Default::default(),
         }
     }
 }
@@ -486,6 +488,11 @@ impl ClientContent {
     pub fn of(hooks: &Hooks) -> &ClientContent {
         static EMPTY: std::sync::LazyLock<ClientContent> = std::sync::LazyLock::new(ClientContent::default);
         hooks.ext::<ClientContent>().unwrap_or(&EMPTY)
+    }
+
+    /// 模组登记的第一人称镜头。
+    pub fn camera(&self) -> Option<&dyn camera::CameraController> {
+        self.camera.get()
     }
 
     /// 注册的按键，按注册先后。
@@ -689,6 +696,8 @@ pub trait ClientRegistrar {
     fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static);
     /// 某种生成器的世界，地图的边界、经纬度、底图、地名从哪来（本项目自己的口子）。
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
+    /// 管第一人称的镜头（本项目自己的口子，见 [`camera`]）；登记两次时启动失败。
+    fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -746,6 +755,13 @@ impl ClientRegistrar for Registrar<'_> {
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory) {
         self.ext::<ClientContent>().map_sources.register(generator, f);
     }
+
+    fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
+        let m = self.mod_id();
+        if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
+            self.error(e);
+        }
+    }
 }
 
 /// 流体的画面（mod-fluids design.md D6）。
@@ -774,6 +790,8 @@ pub mod level_stage;
 pub mod preset_editor;
 /// 地图的数据来源（earth-mod design.md D5）。
 pub mod map_source;
+/// 第一人称的镜头（realcamera-mod design.md D1）。
+pub mod camera;
 
 #[cfg(test)]
 mod tests {
