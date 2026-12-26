@@ -29,10 +29,10 @@ impl Rgba {
 /// 叠在 jar 上的文件：动物模组的物品外观（tools/生物导出/导出.py 压的）、农夫琐事2 的外观和声音（tools/农夫导出/导出.py）、
 /// 枪械模组的模型、动作、贴图、声音（tools/枪械导出/导出.py）、
 /// 家具模组的外观和声音（tools/家具导出/导出.py）、精妙背包的外观和文字（tools/背包导出/导出.py）。
-/// 排在前面的先放，后放的同名文件盖掉前面的：三个材质包（tools/材质包导出/导出.py）最先，直接替换原版文件。
+/// 排在前面的先放，后放的同名文件盖掉前面的。只放模组的内容，不放替换原版外观的材质包（那些当资源包装）。
 static EXTRA: std::sync::LazyLock<std::collections::HashMap<&'static str, &'static [u8]>> = std::sync::LazyLock::new(|| {
     let mut all = std::collections::HashMap::new();
-    for mut d in [include_bytes!("../data/packs.bin") as &'static [u8], include_bytes!("../data/extra.bin"), include_bytes!("../data/farm.bin"), include_bytes!("../data/guns.bin"), include_bytes!("../data/furniture.bin"), include_bytes!("../data/backpack.bin"), include_bytes!("../data/warborn.bin"), include_bytes!("../data/food.bin"), include_bytes!("../data/tech.bin")] {
+    for mut d in [include_bytes!("../data/extra.bin") as &'static [u8], include_bytes!("../data/farm.bin"), include_bytes!("../data/guns.bin"), include_bytes!("../data/furniture.bin"), include_bytes!("../data/backpack.bin"), include_bytes!("../data/warborn.bin"), include_bytes!("../data/food.bin"), include_bytes!("../data/tech.bin")] {
         let mut take = |n: usize| {
             let (a, b) = d.split_at(n);
             d = b;

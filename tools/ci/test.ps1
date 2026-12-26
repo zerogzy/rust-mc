@@ -24,6 +24,7 @@ if ($Ci -eq $Local) { throw '用法：tools/ci/test.ps1 -Ci 或 -Local（二选�
 $localTests = @(
     'scenario_mod_resources'  # assets、audio、modjar、modtest、sim、world：原版 jar 和 run/mods/ 里的窗户 jar
     'mod_asset_errors'        # assets：原版 jar
+    'jar_resource_packs'      # assets：原版 jar（没选资源包时读出来的和官方的一样）
     'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
     'scenario_mcwwindows'     # mcwwindows：窗户 jar
     'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
