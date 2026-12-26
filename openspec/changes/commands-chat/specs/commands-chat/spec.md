@@ -287,3 +287,15 @@ SHALL 能从启用的数据包读 `context_float_provider` 和 `context_int_prov
 #### Scenario: 名字不合格
 - **WHEN** 执行 `datapack create "../x" "坏名字"`
 - **THEN** 报 `commands.datapack.create.invalid_name`，没有建任何目录
+
+### Requirement: 聊天栏折行
+
+比聊天栏宽的一行 SHALL 照原版 `ComponentRenderUtils.wrapComponents` 折成几行，接着上一行的前面空一格；折完 SHALL 最多留最近的 100 行，往上翻按折完的行数算。窗口变了宽度时 SHALL 重新折。
+
+#### Scenario: 长的一行
+- **WHEN** 聊天栏一行放得下 3 个字，加进一行 `abcdefg`
+- **THEN** 画出三行：`abc`、` def`、` g`
+
+#### Scenario: 行数上限
+- **WHEN** 加进 80 行，每行折成两行
+- **THEN** 聊天栏里有 100 行，是最近的那些
