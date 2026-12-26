@@ -6,9 +6,9 @@
 
 | 需求 | 测试 |
 |---|---|
-| `ftb-essentials` 除「套件」以外的 | `mods/ftbessentials/tests/scenario_ftb_essentials.rs`；「没装」要另一个进程，在 `scenario_ftb_not_installed.rs` |
-| `ftb-essentials` 的「套件」 | `mods/ftbessentials/tests/scenario_ftb_kits.rs` |
-| `mod-server-commands` 的事件、反馈、读服务端、改玩家 | `game/tests/scenario_mod_server_commands.rs` |
+| `ftb-essentials` 除「套件」以外的 | `mods/ftbessentials/tests/scenario/essentials.rs`；「没装」要另一个进程，在 `scenario_ftb_not_installed.rs` |
+| `ftb-essentials` 的「套件」 | `mods/ftbessentials/tests/scenario/kits.rs` |
+| `mod-server-commands` 的事件、反馈、读服务端、改玩家 | `game/tests/scenario/mod_server_commands.rs` |
 | `mod-server-commands` 的「模组自带的文字」 | `client/src/scenario_mod_language.rs` |
 | `mod-commands` 的聊天栏 | `client/src/scenario_mod_commands.rs` |
 | `game-authority` 的指令由权威一侧执行 | `game/tests/scenario_game_tick.rs` |
