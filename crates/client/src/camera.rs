@@ -90,11 +90,18 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// 刚开的世界换一个本地玩家：命令里的名字和 UUID，内嵌的服务端也重新连。
+    pub fn set_me(&mut self, me: protocol::GameProfile) -> Result<(), String> {
+        self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
+        (self.local, self.replica) = (crate::replica::Local::new(me)?, Default::default());
+        Ok(())
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
-            game: Game { guns: crate::curio::gun_fits, codec: (crate::save::pack, crate::save::unpack), ..Game::new(pos, mode) },
+            game: Game { guns: crate::curio::gun_fits, ..Game::new(pos, mode) },
             replica: Default::default(),
-            local: crate::replica::Local::new().unwrap_or_else(|e| panic!("单人的服务端建不起来：{e}")),
+            local: crate::replica::Local::new(protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME)).unwrap_or_else(|e| panic!("单人的服务端建不起来：{e}")),
             camera_type: CameraType::FirstPerson,
             hide_cam: false,
             bob_view: true,
@@ -278,15 +285,6 @@ impl Controller {
             CameraType::ThirdBack => CameraType::ThirdFront,
             CameraType::ThirdFront => CameraType::FirstPerson,
         };
-    }
-
-    pub fn cycle_mode(&mut self) {
-        let next = match self.game.player.mode {
-            GameMode::Survival => GameMode::Creative,
-            GameMode::Creative => GameMode::Spectator,
-            GameMode::Spectator => GameMode::Survival,
-        };
-        self.game.player.set_mode(next);
     }
 
     pub fn mouse(&mut self, dx: f64, dy: f64) {
@@ -785,6 +783,7 @@ impl Controller {
     pub fn gear(&self) -> crate::curio::Gear {
         let mut g = self.game.inv.gear();
         g.nvg_age = self.warborn.age(self.game.ticks) + self.pt;
+        g.look = self.hands.look;
         g
     }
 }

@@ -1,29 +1,31 @@
 //! 每个页面摆什么、摆在哪（坐标照原版各 Screen 类，见 reference/原版源码-26.3/net/minecraft/client/gui/screens）。
 
 use super::*;
-use crate::options::{KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
+use account::Status;
+
+use crate::options::{CAPE, KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
 
 /// 往页面上摆控件。
-struct B<'a> {
-    w: f32,
-    h: f32,
+pub(super) struct B<'a> {
+    pub(super) w: f32,
+    pub(super) h: f32,
     out: Vec<Widget>,
-    list: Option<List>,
-    tr: &'a dyn Fn(&str) -> String,
+    pub(super) list: Option<List>,
+    pub(super) tr: &'a dyn Fn(&str) -> String,
     o: &'a Options,
 }
 
-const WHITE: u32 = 0xFFFF_FFFF;
+pub(super) const WHITE: u32 = 0xFFFF_FFFF;
 const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
-    fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
+    pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
         self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
         self.out.last_mut().unwrap()
     }
 
     /// 按钮，文字是语言键。
-    fn button(&mut self, id: Do, key: &str, x: f32, y: f32, w: f32) -> &mut Widget {
+    pub(super) fn button(&mut self, id: Do, key: &str, x: f32, y: f32, w: f32) -> &mut Widget {
         let t = (self.tr)(key);
         self.add(id, Kind::Button, t, x, y, w, 20.0)
     }
@@ -35,7 +37,7 @@ impl B<'_> {
         w
     }
 
-    fn opt(&mut self, o: Opt, x: f32, y: f32, w: f32) {
+    pub(super) fn opt(&mut self, o: Opt, x: f32, y: f32, w: f32) {
         let (label, tip) = (self.o.label(o, self.tr), self.o.tooltip(o).map(self.tr));
         let kind = if self.o.slider(o).is_some() { Kind::Slider(o) } else { Kind::Button };
         let value = self.o.slider(o).unwrap_or(0.0);
@@ -44,19 +46,19 @@ impl B<'_> {
     }
 
     /// 一行字；x 按 align 是左边或中心。
-    fn text(&mut self, s: String, x: f32, y: f32, color: u32, align: Align) {
+    pub(super) fn text(&mut self, s: String, x: f32, y: f32, color: u32, align: Align) {
         self.add(Do::None, Kind::Text(color, align), s, x, y, 0.0, 9.0);
     }
 
     /// 页眉标题 + 页脚“完成”。
-    fn frame(&mut self, title: &str) {
+    pub(super) fn frame(&mut self, title: &str) {
         let t = (self.tr)(title);
         self.text(t, self.w / 2.0, 12.0, WHITE, Align::Center);
         self.button(Do::Back, "gui.done", self.w / 2.0 - 100.0, self.h - 27.0, 200.0);
     }
 
-    fn begin_list(&mut self, top: f32, bottom: f32, row_width: f32, rate: f32) {
-        self.list = Some(List { y0: top, y1: self.h - bottom, right: (self.w / 2.0 + row_width / 2.0).floor(), content: 0.0, rate });
+    pub(super) fn begin_list(&mut self, top: f32, bottom: f32, row_width: f32, rate: f32) {
+        self.list = Some(List { y0: top, y1: self.h - bottom, right: (self.w / 2.0 + row_width / 2.0).floor(), content: 0.0, rate, plain: false });
     }
 
     /// 选项列表（OptionsList）：一项占一半宽，Big 占整行，Header 是小标题。
@@ -102,7 +104,7 @@ impl B<'_> {
     }
 
     /// 列表内容到 y 为止。
-    fn end_list(&mut self, y: f32) {
+    pub(super) fn end_list(&mut self, y: f32) {
         if let Some(l) = &mut self.list {
             l.content = y - l.y0 - 2.0 + 4.0;
         }
@@ -139,12 +141,43 @@ impl Menu {
                 let name = self.selected.and_then(|i| self.worlds.get(i)).map_or("", |w| w.name.as_str());
                 (g.tr("selectWorld.deleteQuestion"), format(&g.tr("selectWorld.deleteWarning"), &[name]))
             }
-            Page::Message => self.message.clone(),
+            Page::Message | Page::Confirm => self.message.clone(),
+            Page::DiscardRules => (g.tr("editGamerule.inGame.discardChanges.title"), g.tr("editGamerule.inGame.discardChanges.message")),
             _ => Default::default(),
         };
+        let (lock_title, lock_ask) = self.world_prepare(g);
+        let (mut popup, mut under) = (None, 0);
+        if page == Page::ResourcePacks
+            && let Some(c) = self.choosing.as_mut()
+        {
+            c.resize((w, h));
+            c.search = self.pack_search.text();
+        }
         let body = if body.is_empty() { Vec::new() } else { g.wrap(&body, w - 50.0) };
+        // 登录页：红字，和两个按钮能不能点
+        let (mut notes, mut ready, mut site) = (Vec::new(), false, false);
+        if page == Page::Account {
+            if g.login.as_ref().is_some_and(|l| l.account().is_some()) {
+                self.password = Edit::secret(PASSWORD_MAX);
+            }
+            ready = [&self.address, &self.email, &self.password].iter().all(|e| !e.text().trim().is_empty());
+            site = self.account_site(g).is_some();
+            let mut say = Vec::new();
+            if account::Api::at_root(&self.address.text()).is_ok_and(|a| a.is_insecure()) {
+                let warn = if o.language.starts_with("zh") { "这个地址不加密，密码会明文发出去" } else { "This address is not encrypted: your password will be sent in plain text" };
+                say.push((warn.to_owned(), 0xFFFF_AA00));
+            }
+            if let Some(p) = g.login.as_ref().and_then(|l| l.problem.as_ref()) {
+                say.push((p.to_string(), 0xFFFF_5555));
+            }
+            for (s, color) in say {
+                notes.extend(g.wrap(&s, w - 50.0).into_iter().map(|l| (l, color)));
+            }
+        }
         let g_ref: &Gui = g;
         let tr = |k: &str| g_ref.tr(k);
+        // 原版没有的文字
+        let both = |zh: &'static str, en: &'static str| if o.language.starts_with("zh") { zh } else { en };
         let mut b = B { w, h, out: Vec::new(), list: None, tr: &tr, o };
         let cx = (w / 2.0).floor();
                 match page {
@@ -162,6 +195,10 @@ impl Menu {
                 b.button(Do::Open(Page::Options), "menu.options", cx - 100.0, iy + 24.0, 98.0);
                 b.button(Do::Quit, "menu.quit", cx + 2.0, iy + 24.0, 98.0);
                 b.text(format!("引擎 {}", env!("CARGO_PKG_VERSION")), 2.0, h - 10.0, WHITE, Align::Left);
+                if let Some(l) = &g_ref.login {
+                    let name = l.account().map_or_else(|| both("登录账号", "Log in").to_owned(), |a| a.profile.name.clone());
+                    b.add(Do::Open(Page::Account), Kind::Button, name, w - 104.0, 4.0, 100.0, 20.0).tip = Some(both("账号", "Account").into());
+                }
             }
             Page::Pause => {
                 let t = tr("menu.game");
@@ -201,7 +238,7 @@ impl Menu {
                     (Do::Open(Page::Controls), "options.controls"),
                     (Do::Open(Page::Language), "options.language"),
                     (Do::None, "options.chat"),
-                    (Do::None, "options.resourcepack"),
+                    (Do::Open(Page::ResourcePacks), "options.resourcepack"),
                     (Do::Open(Page::Access), "options.accessibility"),
                     (Do::None, "options.telemetry"),
                     (Do::None, "options.credits_and_attribution"),
@@ -313,10 +350,16 @@ impl Menu {
                 }
                 b.end_list(y);
             }
-            Page::World => {
-                b.frame("options.worldOptions.title");
-                b.options(&[Row::Header("昼夜"), Row::Small(&[Opt::DaySpeed(0), Opt::DaySpeed(1)])]);
+            Page::World => self.world_page(&mut b),
+            Page::LockDifficulty => {
+                self.world_page(&mut b);
+                under = b.out.len();
+                let list = b.list.take();
+                popup = Some(self.lock_popup(&mut b, lock_title, lock_ask));
+                b.list = list;
             }
+            Page::GameRules => self.rules_page(&mut b),
+            Page::Restrictions => self.restrictions_page(&mut b),
             Page::RealCamera => {
                 b.frame("Real Camera");
                 use crate::realcam::Item::*;
@@ -362,9 +405,64 @@ impl Menu {
                 use Opt::*;
                 b.options(&[Row::Small(&[Blur, BobView, FovEffect, PanoramaSpeed, HideSplash])]);
             }
+            Page::Account => {
+                b.text(both("账号", "Account").into(), cx, 12.0, WHITE, Align::Center);
+                let status = g_ref.login.as_ref().map_or(Status::SignedOut, |l| l.status());
+                let x = cx - 100.0;
+                match &status {
+                    Status::SignedIn => {
+                        let a = g_ref.login.as_ref().and_then(|l| l.account()).expect("登录着");
+                        b.text(a.profile.name.clone(), cx, 60.0, WHITE, Align::Center);
+                        let server = if a.server_name.is_empty() { a.root() } else { &a.server_name };
+                        b.text(server.to_owned(), cx, 74.0, GRAY, Align::Center);
+                        b.add(Do::AccountSite, Kind::Button, both("打开账号站", "Open account site").into(), x, 96.0, 200.0, 20.0);
+                        b.add(Do::SignOut, Kind::Button, both("退出登录", "Log out").into(), x, 120.0, 200.0, 20.0);
+                        b.button(Do::Back, "gui.done", x, h - 27.0, 200.0);
+                    }
+                    Status::Choosing(list) => {
+                        b.button(Do::CancelSignIn, "gui.cancel", x, h - 27.0, 200.0);
+                        b.begin_list(33.0, 33.0, 200.0, 12.0);
+                        b.add(Do::None, Kind::Header, both("选择角色", "Choose a profile").into(), cx, 37.0, 0.0, 9.0);
+                        let mut y = 53.0;
+                        for (i, p) in list.iter().enumerate() {
+                            b.add(Do::Profile(i), Kind::Button, p.name.clone(), x, y, 200.0, 20.0);
+                            y += 24.0;
+                        }
+                        b.end_list(y);
+                    }
+                    Status::SignedOut | Status::Busy => {
+                        let busy = status == Status::Busy;
+                        let fields = [
+                            (Field::Address, both("账号服务器地址", "Account server address")),
+                            (Field::Email, both("邮箱", "Email")),
+                            (Field::Password, both("密码", "Password")),
+                        ];
+                        let mut y = 32.0;
+                        for (f, name) in fields {
+                            b.text(name.into(), x, y, GRAY, Align::Left);
+                            b.add(Do::Field(f), Kind::Edit(f), String::new(), x, y + 11.0, 200.0, 20.0).active = !busy;
+                            y += 36.0;
+                        }
+                        y += 2.0;
+                        for (line, color) in &notes {
+                            b.text(line.clone(), cx, y, *color, Align::Center);
+                            y += 10.0;
+                        }
+                        let label = if busy { both("正在登录……", "Logging in...") } else { both("登录", "Log in") };
+                        b.add(Do::SignIn, Kind::Button, label.into(), x, h - 51.0, 98.0, 20.0).active = !busy && ready;
+                        b.add(Do::AccountSite, Kind::Button, both("打开账号站", "Open account site").into(), cx + 2.0, h - 51.0, 98.0, 20.0).active = site;
+                        if busy {
+                            b.button(Do::CancelSignIn, "gui.cancel", x, h - 27.0, 200.0);
+                        } else {
+                            b.button(Do::Back, "gui.done", x, h - 27.0, 200.0);
+                        }
+                    }
+                }
+            }
             Page::Skin => {
                 b.frame("options.skinCustomisation.title");
-                let parts: Vec<Opt> = (0..MODEL_PARTS.len()).map(Opt::ModelPart).collect();
+                // 原版披风排第一
+                let parts: Vec<Opt> = std::iter::once(CAPE).chain((0..MODEL_PARTS.len()).filter(|&i| i != CAPE)).map(Opt::ModelPart).collect();
                 b.options(&[Row::Small(&parts)]);
             }
             Page::Keys => {
@@ -523,7 +621,18 @@ impl Menu {
                 b.button(Do::SaveName, "selectWorld.edit.save", cx - 100.0, y, 98.0).active = !self.name.text().trim().is_empty();
                 b.button(Do::Back, "gui.cancel", cx + 2.0, y, 98.0);
             }
-            Page::Delete | Page::Message => {
+            Page::ResourcePacks => {
+                let t = tr("resourcePack.title");
+                b.text(t, cx, 4.0, WHITE, Align::Center);
+                let t = tr("pack.dropInfo");
+                b.text(t, cx, 17.0, 0xFFAA_AAAA, Align::Center);
+                let hint = tr("gui.packSelection.search");
+                b.add(Do::Field(Field::PackSearch), Kind::Edit(Field::PackSearch), hint, cx - 100.0, 30.0, 200.0, 15.0);
+                let tip = tr("pack.folderInfo");
+                b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
+                b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
+            }
+            Page::Delete | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();
                 b.text(body_title, cx, y, WHITE, Align::Center);
@@ -536,6 +645,12 @@ impl Menu {
                 if page == Page::Delete {
                     b.button(Do::Delete, "selectWorld.deleteButton", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
+                } else if page == Page::DiscardRules {
+                    b.button(Do::DiscardYes, "gui.yes", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
+                } else if page == Page::Confirm {
+                    b.button(Do::Yes, "gui.yes", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
                 } else {
                     b.button(Do::Back, "gui.back", cx - 75.0, y, 150.0);
                 }
@@ -544,6 +659,7 @@ impl Menu {
         let B { out, list, .. } = b;
         self.widgets = out;
         self.list = list;
+        (self.popup, self.under) = (popup, under);
         self.clamp_scroll();
     }
 }

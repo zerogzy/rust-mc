@@ -11,6 +11,7 @@ pub mod hudwalk;
 pub mod icons;
 pub mod jei;
 pub mod menu;
+pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
@@ -62,6 +63,8 @@ pub struct Gui {
     jar: Option<assets::Jar>,
     index: Option<assets::AssetIndex>,
     sprites: HashMap<String, Option<Rect>>,
+    /// 选择界面里各个资源包的图标。
+    pack_icons: HashMap<String, Rect>,
     /// CC 平滑字体画好的字（字、GUI 缩放）。
     pub cc_glyphs: HashMap<(char, u32), Option<crate::home::cc::Glyph>>,
     lang: Arc<HashMap<String, String>>,
@@ -78,6 +81,8 @@ pub struct Gui {
     pub meters: vitals::Meters,
     /// 死亡界面。
     pub death: Option<death::Death>,
+    /// 切模式的界面（F3 + F4）。
+    pub modes: Option<modes::Modes>,
     /// 正在写的告示牌。
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
@@ -97,8 +102,8 @@ pub struct Gui {
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
     pub size: (f32, f32),
-    /// 玩家皮肤的 CPU 副本（预览用）。
-    pub skin: Option<(u32, u32, Vec<u8>)>,
+    /// 账号；测试里没有。
+    pub login: Option<account::Login>,
     pub preview: Option<preview::Preview>,
     /// 鸡笼界面里的鸡：(宽, 高, 在图集哪)。
     hen: Option<(u32, u32, Rect)>,
@@ -118,6 +123,26 @@ pub struct Gui {
     pub wheel_used: bool,
 }
 
+/// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
+/// 游戏规则的译名、重写过的几句命令反馈都靠它。
+fn rename_keys(lang: &mut HashMap<String, String>, info: &[u8]) {
+    #[derive(serde::Deserialize)]
+    struct Info {
+        removed: Vec<String>,
+        renamed: HashMap<String, String>,
+    }
+    let Ok(info) = serde_json::from_slice::<Info>(info) else { return };
+    for k in &info.removed {
+        lang.remove(k);
+    }
+    for (from, to) in info.renamed {
+        match lang.remove(&from) {
+            Some(v) => lang.insert(to, v),
+            None => lang.remove(&to),
+        };
+    }
+}
+
 impl Gui {
     pub fn new(mut jar: Option<assets::Jar>, index: Option<&assets::AssetIndex>, lang: &str) -> Self {
         let atlas = Atlas::new();
@@ -132,6 +157,7 @@ impl Gui {
             jar,
             index: index.cloned(),
             sprites: HashMap::new(),
+            pack_icons: HashMap::new(),
             cc_glyphs: HashMap::new(),
             lang: Default::default(),
             max_scale: 0,
@@ -143,6 +169,7 @@ impl Gui {
             tips: Default::default(),
             meters: Default::default(),
             death: None,
+            modes: None,
             sign: None,
             chat: Default::default(),
             page: None,
@@ -154,7 +181,7 @@ impl Gui {
             partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
-            skin: None,
+            login: None,
             preview: Some(preview::Preview::new()),
             hen: None,
             creative_tab: screen::Tab::Items(0),
@@ -176,13 +203,20 @@ impl Gui {
         let own = (code != "en_us").then(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/lang/{code}.json")))).flatten();
         // 26.3 ClientLanguage：先 en_us（原版、各模组 jar），再选的语言（原版、各模组 jar）盖上
         let codes = if code == "en_us" { vec![(en, "en_us")] } else { vec![(en, "en_us"), (own, code)] };
+        // 移植的模组自带的文字（ftb-essentials-mod D2），排在同一种语言的 jar 前面，jar 能盖过它
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
         for (b, c) in codes {
             if let Some(b) = b
                 && let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b)
             {
                 lang.extend(m);
             }
+            lang.extend(hooks.language(c).map(|(k, v)| (k.to_string(), v.to_string())));
             lang.extend(assets::resource::mod_lang(modjar::get(), c));
+            assets::packs::active().lang(c, modjar::get(), &mut lang);
+        }
+        if let Some(b) = self.jar.as_mut().and_then(|j| j.read("assets/minecraft/lang/deprecated.json").ok()) {
+            rename_keys(&mut lang, &b);
         }
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
@@ -210,9 +244,8 @@ impl Gui {
         }
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
-        let ftb = if code.starts_with("zh") { include_str!("../../data/ftb/zh.json") } else { include_str!("../../data/ftb/en.json") };
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, ftb, eff] {
+        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }
@@ -307,6 +340,36 @@ impl Gui {
         if let Some(r) = self.sprites.get(name) {
             return *r;
         }
+        let r = self.image(name).map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
+        self.sprites.insert(name.to_string(), r);
+        r
+    }
+
+    /// 资源包换了：读过的界面贴图、位图字、语言都重读。大小没变的贴图留在图集原来的地方——好些界面自己记着位置。
+    pub fn reload(&mut self, lang: &str) {
+        for (name, old) in std::mem::take(&mut self.sprites) {
+            let img = match name.split_once(':') {
+                Some((ns, path)) => self.mod_image(ns, path),
+                None => self.image(&name),
+            };
+            let r = match (img, old) {
+                (Some(img), Some(r)) if (img.width, img.height) == (r.w, r.h) => {
+                    self.atlas.update(r, img.pixels);
+                    Some(r)
+                }
+                (img, _) => img.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels)),
+            };
+            self.sprites.insert(name, r);
+        }
+        self.mod_missing.clear();
+        if let Some(j) = self.jar.as_mut() {
+            self.font.reload(j);
+        }
+        self.load_lang(lang);
+    }
+
+    /// 读一张界面贴图。
+    fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
         let img = name.strip_prefix("jei/").and_then(jei::png);
         let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
@@ -316,9 +379,22 @@ impl Gui {
         let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
-        let img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
-        let r = img.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
-        self.sprites.insert(name.to_string(), r);
+        img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()))
+    }
+
+    /// 官方 jar 根目录里的图（`pack.png`）。
+    pub fn root_png(&mut self, name: &str) -> Option<assets::Rgba> {
+        assets::decode_png(&self.jar.as_mut()?.read(name).ok()?).ok()
+    }
+
+    /// 资源包 `id` 的图标（64×64 的像素）放进图集；放过的改写原来的格子。
+    pub fn pack_icon(&mut self, id: &str, px: Vec<u8>) -> Rect {
+        if let Some(&r) = self.pack_icons.get(id) {
+            self.atlas.update(r, px);
+            return r;
+        }
+        let r = self.atlas.add_raw(menu::packs::ICON, menu::packs::ICON, px);
+        self.pack_icons.insert(id.into(), r);
         r
     }
 

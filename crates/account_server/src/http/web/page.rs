@@ -12,21 +12,7 @@ use super::Visit;
 use crate::lang::LOCALES;
 use crate::{Site, secret};
 
-/// 转义，放在标签之间和引号括着的属性里都安全。
-pub fn esc(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub use crate::lang::esc;
 
 /// 界面文字里自带的几种不带属性的标签留着，别的照样转义。
 pub fn rich(text: &str) -> String {
@@ -131,6 +117,16 @@ impl Html {
         html
     }
 
+    /// 只有 `body` 的表单，不管有没有 JS 都由浏览器提交。`body` 是拼好的 HTML。
+    pub fn plain(action: &str, body: &str, visit: &Visit) -> Html {
+        let token = visit.csrf();
+        let out = format!(
+            r#"<form method="post" action="{}"><input type="hidden" name="_token" value="{token}">{body}</form>"#,
+            esc(action)
+        );
+        Html { out, locale: visit.locale }
+    }
+
     pub fn open(&mut self, action: &str, next: &str, visit: &Visit) {
         let _ = write!(
             self.out,
@@ -203,7 +199,7 @@ pub struct Page {
     pub extra: Value,
 }
 
-const USER_MENU: [(&str, &str); 7] = [
+const USER_MENU: [(&str, &str); 8] = [
     ("/user", "general.dashboard"),
     ("/user/closet", "general.my-closet"),
     ("/user/player", "general.player-manage"),
@@ -211,6 +207,7 @@ const USER_MENU: [(&str, &str); 7] = [
     ("/user/profile", "general.profile"),
     ("/user/ygg", "yggdrasil.dnd.title"),
     ("/user/ygg-log", "yggdrasil.log.title"),
+    ("/user/oauth/manage", "general.oauth-manage"),
 ];
 
 const ADMIN_MENU: [(&str, &str); 12] = [
@@ -308,9 +305,12 @@ fn shell(site: &Site, visit: &Visit, page: &str, title: &str, body: &str, extra:
 /// 选语言的菜单。
 fn languages(visit: &Visit) -> String {
     let mut out = String::from(r#"<details class="menu"><summary aria-label="Language">&#127760;</summary><div>"#);
+    // 别的参数留着：授权页换了语言还是同一次授权
+    let kept: String = visit.query.split('&').filter(|p| !p.is_empty() && !p.starts_with("lang=")).map(|p| format!("{p}&")).collect();
+    let kept = esc(&kept);
     for (locale, name) in LANGUAGES {
         let now = if locale == visit.locale { r#" aria-current="true""# } else { "" };
-        let _ = write!(out, r#"<a href="?lang={locale}"{now}>{name}</a>"#);
+        let _ = write!(out, r#"<a href="?{kept}lang={locale}"{now}>{name}</a>"#);
     }
     out + "</div></details>"
 }
@@ -419,8 +419,14 @@ pub fn home(site: &Site, visit: &Visit) -> Response {
 /// 只有一个小框的页面：登录、注册、安装。
 pub fn small(site: &Site, visit: &Visit, title: &str, message: &str, form: Html, links: &[(&str, &str)]) -> Response {
     let name = site.localized("site_name", visit.locale);
+    small_saying(site, visit, title, &site.tr(visit.locale, message, &[("sitename", name)]), form, links)
+}
+
+/// 和 [`small`] 一样，`message` 是已经翻译好的一句话，没转义。
+pub fn small_saying(site: &Site, visit: &Visit, title: &str, message: &str, form: Html, links: &[(&str, &str)]) -> Response {
+    let name = site.localized("site_name", visit.locale);
     let title = esc(&site.tr(visit.locale, title, &[]));
-    let message = esc(&site.tr(visit.locale, message, &[("sitename", name.clone())]));
+    let message = esc(message);
     let mut body = format!(
         r#"<main class="small"><h1><a href="/">{}</a></h1><section class="card"><h2>{title}</h2><p>{message}</p>{}"#,
         esc(&name),

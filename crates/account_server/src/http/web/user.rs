@@ -17,6 +17,7 @@ pub fn routes() -> Router<App> {
         .route("/user/profile", post(act(profile)))
         .route("/user/profile/avatar", post(act(avatar)))
         .route("/user/dark-mode", put(act(dark_mode)))
+        .route("/user/email-verification", post(act(resend)))
         .route("/user/notifications", get(fetch(|s, v| Ok(s.unread(v.user().id)))))
         .route("/user/notifications/{id}", post(fetch(read_notice)))
         .route("/user/ygg-log/list", get(fetch(|s, v| Ok(s.ygg_logs(Some(v.user().id), v.page())))))
@@ -31,7 +32,35 @@ pub fn routes() -> Router<App> {
         .route("/user/closet/{id}", put(act(rename_item)).delete(act(remove_item)))
 }
 
+/// `/api` 下的，[`super::api`] 认令牌、查权限范围。
+pub fn api() -> Router<App> {
+    Router::new()
+        .route("/api/user", get(fetch(myself)))
+        .route("/api/user/notifications", get(fetch(|s, v| Ok(s.unread(v.user().id)))))
+        .route("/api/user/notifications/{id}", post(fetch(read_notice)))
+        .route("/api/players", get(fetch(|s, v| Ok(s.players_json(v.user().id)))).post(act(add_player)))
+        .route("/api/players/{id}", delete(act(delete_player)))
+        .route("/api/players/{id}/name", put(act(rename_player)))
+        .route("/api/players/{id}/textures", put(act(dress)).delete(act(undress)))
+        .route("/api/closet", get(fetch(closet)).post(act(add_item)))
+        .route("/api/closet/{id}", put(act(rename_item)).delete(act(remove_item)))
+}
+
 type Outcome = Result<Done, Failure>;
+
+fn myself(s: &Site, v: &Visit) -> Result<Value, Refusal> {
+    let mut out = s.user_json(v.user());
+    // 注册地址不给应用，照原版
+    if let Some(out) = out.as_object_mut() {
+        out.remove("ip");
+    }
+    Ok(out)
+}
+
+fn resend(s: &Site, v: &Visit) -> Outcome {
+    s.resend_verification(v.user(), v.locale)?;
+    Ok(Done::new("user.verification.success"))
+}
 
 fn sign(s: &Site, v: &Visit) -> Outcome {
     let (got, score) = s.sign(v.user().id)?;

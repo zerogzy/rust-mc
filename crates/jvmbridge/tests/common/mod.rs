@@ -117,7 +117,12 @@ const CHILD_DIR: &str = "RMC_TEST_BRIDGE_DIR";
 /// 子进程最多跑多久。
 const CHILD_LIMIT: Duration = Duration::from_secs(120);
 
-/// 在子进程里跑 `body`，参数是一个空的临时目录。`test` 是调用它的测试函数的名字。
+/// 拿着它跑子进程的测试同一时间只有一个：每个走桥的子进程是一个 JVM，几个测试一起跑太占内存。
+/// `jar_compat_bridge_furniture`、`jar_compat_bridge_waddles` 同在一个程序里，用这同一把。
+pub static TURN: Mutex<()> = Mutex::new(());
+
+/// 在子进程里跑 `body`，参数是一个空的临时目录。`test` 是调用它的测试函数在测试程序里的全名：
+/// 合在一个程序里的带模块名（`compat_bridge_mob_render::…`），单独成一个程序的就是函数名。
 ///
 /// 父进程把自己这个测试程序再跑一遍、只跑 `test`，等它结束，退出码不是 0 或者超时就失败（报错里有子进程的输出），
 /// 最后删掉临时目录，返回子进程 stderr 的各行（日志在里面，带 `警告：`、`错误：` 的级别）。子进程里跑完 `body` 返回 None。

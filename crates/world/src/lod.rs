@@ -253,6 +253,8 @@ pub struct LodStreamer {
     redo: Vec<Key>,
     /// 等数据的瓦片：到点放回队里。
     waiting: std::collections::VecDeque<(Instant, Key)>,
+    /// 不派新任务，等在途的收完（换资源包前）。
+    pub hold: bool,
 }
 
 struct Reply {
@@ -293,7 +295,24 @@ impl LodStreamer {
             overrides: Arc::new(HashMap::new()),
             redo: Vec::new(),
             waiting: Default::default(),
+            hold: false,
         }
+    }
+
+    /// 没有在途的任务。
+    pub fn idle(&self) -> bool {
+        self.inflight + self.fast_inflight == 0
+    }
+
+    /// 方块外观换了、渲染端的网格全删了（换资源包）：从头做一遍，玩家改过的地表留着。要先 `hold` 到 `idle`。
+    pub fn restart(&mut self) {
+        debug_assert!(self.idle(), "还有在途的瓦片");
+        let new = Self::new(self.terrain.clone(), self.base, self.levels, self.pools.clone());
+        let old = std::mem::replace(self, new);
+        self.overrides = old.overrides;
+        // 渲染端按版本号看要不要重传，不能倒回去
+        self.cover_version = old.cover_version + 1;
+        self.near_dirty = true;
     }
 
     /// 运行中改视距或远景级数：下一次 update 重新算需要哪些瓦片。
@@ -532,7 +551,7 @@ impl LodStreamer {
             self.redo.push(key);
         }
         let fast_limit = self.pools.fast_threads * 2;
-        loop {
+        while !self.hold {
             // 排得多的时候大核也来帮忙
             let fast = self.fast_inflight < fast_limit && self.queue.iter().map(|q| q.len()).sum::<usize>() > 64;
             if !fast && self.inflight >= self.limit {
