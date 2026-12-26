@@ -214,18 +214,19 @@ pub type StackCodec = (fn(Stack) -> Option<serde_json::Value>, fn(&serde_json::V
 
 static CODEC: std::sync::OnceLock<StackCodec> = std::sync::OnceLock::new();
 
-/// 装上完整的换法（烟花、枪、染色这些带内容的），进程里第一次有效。没装时只认名字、个数、磨损、tag 和起的名字。
+/// 装上完整的换法（烟花、枪、染色这些带内容的），进程里第一次有效。没装时只认名字、个数、磨损、tag、起的名字和组件。
 pub fn set_stack_codec(c: StackCodec) {
     let _ = CODEC.set(c);
 }
 
 const PLAIN: StackCodec = (
-    |s| Some(serde_json::json!({ "id": s.name(), "count": s.count, "damage": s.damage, "tag": s.tag, "title": crate::item::title_text(s.title) })),
+    |s| Some(serde_json::json!({ "id": s.name(), "count": s.count, "damage": s.damage, "tag": s.tag, "title": crate::item::title_text(s.title), "components": crate::components::save(s.comps) })),
     |v| {
         let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
         let mut s = Stack::named(v.get("id")?.as_str()?, u8::try_from(n("count")).ok().filter(|n| *n > 0)?)?;
         (s.damage, s.tag) = (n("damage") as u16, n("tag") as u32);
         s.title = crate::item::title_id(v.get("title").and_then(|t| t.as_str()).unwrap_or(""));
+        s.comps = crate::components::load(v.get("components").and_then(|t| t.as_str()).unwrap_or(""));
         Some(s)
     },
 );

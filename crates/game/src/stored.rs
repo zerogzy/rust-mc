@@ -28,6 +28,9 @@ pub struct Item {
     /// 线圈拿着的那一头、电容带的电（sim::tech::ItemData 的 JSON）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tech: String,
+    /// 别的组件（`sim::components::save`；编号每次开游戏都重排，所以存内容）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub components: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
