@@ -4,10 +4,12 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use net::Bytes;
 use world::id::Identifier;
 
+use crate::auth::{SessionJoiner, in_background, server_hash};
 use crate::component::Component;
 use crate::connection::{Connection, ConnectionHandle, ConnectionOptions, SendError, generic};
 use crate::info::{BundlePacket, ConnectionProtocol, PacketFlow, Received};
@@ -24,6 +26,8 @@ use crate::uuid::{GameProfile, Uuid};
 
 pub struct ClientOptions {
     pub name: String,
+    /// 服务端要验证账号时用它去登记；空的是没有登录账号。`name` 要是这个账号选的角色的名字。
+    pub joiner: Option<Arc<dyn SessionJoiner>>,
     pub information: ClientInformation,
     pub brand: String,
     pub mods: Vec<ModInfo>,
@@ -43,6 +47,7 @@ impl ClientOptions {
     pub fn new(name: &str) -> ClientOptions {
         ClientOptions {
             name: name.to_owned(),
+            joiner: None,
             information: ClientInformation::default(),
             brand: "rust-mc".into(),
             mods: Vec::new(),
@@ -109,6 +114,8 @@ pub struct ClientConnection {
     registries: Arc<RegistryAccess>,
     failure: Option<NegotiationFailure>,
     reported: bool,
+    /// 正在账号服务器登记：（结果，登记好了要回的）。
+    joining: Option<(Receiver<Result<(), Component>>, ServerboundKey)>,
 }
 
 type Step = Result<(), Component>;
@@ -133,6 +140,7 @@ impl ClientConnection {
             collected: Collected::default(),
             failure: None,
             reported: false,
+            joining: None,
         }
     }
 
@@ -179,6 +187,11 @@ impl ClientConnection {
             if let Err(reason) = self.handle_packet(r, hooks) {
                 self.connection.fail(reason);
             }
+        }
+        if self.connection.closed().is_none()
+            && let Err(reason) = self.poll_joining()
+        {
+            self.connection.fail(reason);
         }
         let timeouts = &self.options.timeouts;
         if !self.handle().is_memory_connection() && self.connection.last_received().elapsed() >= timeouts.read {
@@ -236,6 +249,9 @@ impl ClientConnection {
         if let (Some(p), Some(protocol)) = (as_payload(&r), self.protocol()) {
             return self.queue.dispatch(&handle, PacketFlow::Clientbound, protocol, p);
         }
+        if let Some(hello) = r.get::<ClientboundHello>() {
+            return self.on_hello(hello);
+        }
         // 终结包收到后入站已经没有包表了，按类型认
         if let Some(l) = r.get::<LoginFinished>() {
             handle.set_profile(l.profile.clone());
@@ -264,6 +280,34 @@ impl ClientConnection {
         }
         self.event(ClientEvent::Packet(r));
         Ok(())
+    }
+
+    /// 照 `ClientHandshakePacketListenerImpl.handleHello`：去账号服务器登记，好了再回。
+    fn on_hello(&mut self, hello: &ClientboundHello) -> Step {
+        if self.joining.is_some() {
+            return Err(unexpected_hello());
+        }
+        let key = ServerboundKey { challenge: hello.challenge.clone() };
+        if !hello.should_authenticate {
+            return Ok(self.handle().send(key)?);
+        }
+        let failed = |why| Component::translatable_with("disconnect.loginFailedInfo", [Component::translatable(why)]);
+        let joiner = self.options.joiner.clone().ok_or_else(|| failed("disconnect.loginFailedInfo.invalidSession"))?;
+        let session = self.handle().transport().info().session.ok_or_else(unexpected_hello)?;
+        let hash = server_hash(&hello.server_id, &session, &hello.challenge);
+        self.joining = Some((in_background("Session Joiner", move || joiner.join(&hash)), key));
+        Ok(())
+    }
+
+    fn poll_joining(&mut self) -> Step {
+        let Some((answer, _)) = &self.joining else { return Ok(()) };
+        match answer.try_recv() {
+            Err(TryRecvError::Empty) => return Ok(()),
+            Err(TryRecvError::Disconnected) => return Err(generic("登记的线程没有给结果")),
+            Ok(r) => r?,
+        }
+        let (_, key) = self.joining.take().expect("刚看过");
+        Ok(self.handle().send(key)?)
     }
 
     /// 模组消息的成包逐条处理，其他的成包整个交给调用方。
@@ -368,6 +412,10 @@ impl ClientConnection {
         self.event(ClientEvent::Joined { registries, enabled_features: c.enabled_features });
         Ok(())
     }
+}
+
+fn unexpected_hello() -> Component {
+    generic("Unexpected hello packet")
 }
 
 /// 收到的一个数据驱动注册表；没有内容的条目从本机取。

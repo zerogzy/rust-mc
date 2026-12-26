@@ -191,7 +191,7 @@ fn read_until_closed(server: &mut Server, protocols: &Protocols, raw: &dyn net::
 fn offline_uuid() {
     for (name, id) in [("Notch", NOTCH), ("jeb_", JEB)] {
         assert_eq!(Uuid::offline_player(name), id, "{name}");
-        assert_eq!(GameProfile::offline(name), GameProfile { id, name: name.into() });
+        assert_eq!(GameProfile::offline(name), GameProfile { id, name: name.into(), properties: vec![] });
     }
 
     // 登录时服务端用的也是它，两端看到的一样。
@@ -199,7 +199,7 @@ fn offline_uuid() {
     for kind in ALL {
         let mut server = server(kind, &protocols, 20);
         for (name, id) in [("Notch", NOTCH), ("jeb_", JEB)] {
-            let want = GameProfile { id, name: name.into() };
+            let want = GameProfile { id, name: name.into(), properties: vec![] };
             let mut client = client(&server, kind, &protocols, name);
             join(&mut server, &mut client);
             assert_eq!(client.inner.profile(), Some(&want), "{kind:?}");
@@ -229,7 +229,7 @@ fn offline_uuid_ignores_the_one_sent_by_client() {
         });
         let got = got.unwrap();
         let finished = got.get::<protocol::packets::LoginFinished>().expect("第一个包应该是登录完成");
-        assert_eq!(finished.profile, GameProfile { id: NOTCH, name: "Notch".into() }, "{kind:?}");
+        assert_eq!(finished.profile, GameProfile { id: NOTCH, name: "Notch".into(), properties: vec![] }, "{kind:?}");
     }
 }
 

@@ -9,6 +9,7 @@ tracy = ["profile/tracy"]
 [dependencies]
 jobs.workspace = true
 profile.workspace = true
+account = { path = "../account" }
 game = { path = "../game" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }
@@ -16,5 +17,6 @@ world.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+account = { path = "../account", features = ["fake-server"] }
 glam.workspace = true
 sim.workspace = true
