@@ -134,7 +134,6 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
         mob_ids = w.restore_mobs(&mut camera.game.mobs);
         camera.game.told = w.told();
-        camera.game.ess = w.ess.clone();
     }
     camera.game.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
     // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
@@ -242,7 +241,6 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     // 和没有这一项读出来的一样时不写，旧存档读进来再存不变
     let plain = sim::gamerules::is_default(&camera.game.lv, camera.game.player.mode);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
-    data.ess = camera.game.ess.clone();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 和“没有这一项”读出来的一样时不写（见 `WorldData::allows_commands`）
     let on = camera.game.allow_commands;

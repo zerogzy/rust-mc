@@ -1,0 +1,577 @@
+component	attack_animation	attack_range	attribute_modifiers	axolotl/variant	banner_patterns	base_color	bees	block_entity_data	block_state	block_transformer	blocks_attacks	break_sound	brewing_fuel	bucket_entity_data	bundle_contents	can_break	can_place_on	cat/collar	cat/sound_variant	cat/variant	charged_projectiles	chicken/sound_variant	chicken/variant	compostable	consumable	container	container_loot	cooking_fuel	cow/sound_variant	cow/variant	cushion/color	custom_data	custom_model_data	custom_name	damage	damage_resistant	damage_type	death_protection	debug_stick_state	dye	dyed_color	enchantable	enchantment_glint_override	enchantments	entity_data	equippable	firework_explosion	fireworks	food	fox/variant	frog/variant	glider	horse/variant	instrument	intangible_projectile	interact_animation	item_model	item_name	jukebox_playable	kinetic_weapon	llama/variant	lock	lodestone_tracker	lore	map_decorations	map_id	max_damage	max_stack_size	minimum_attack_charge	mob_visibility	mooshroom/variant	note_block_sound	ominous_bottle_amplifier	painting/variant	parrot/variant	piercing_weapon	pig/sound_variant	pig/variant	pot_decorations	potion_contents	potion_duration_scale	profile	provides_banner_patterns	provides_pottery_pattern	provides_trim_material	rabbit/variant	rarity	recipes	repair_cost	repairable	salmon/size	sheep/color	shulker/color	sign_text_back	sign_text_front	stored_enchantments	sulfur_cube_content	suspicious_stew_effects	tool	tooltip_display	tooltip_style	trim	tropical_fish/base_color	tropical_fish/pattern	tropical_fish/pattern_color	unbreakable	use_cooldown	use_effects	use_remainder	villager/variant	villager_food	waxed	weapon	wolf/collar	wolf/sound_variant	wolf/variant	writable_book_content	written_book_content	zombie_nautilus/variant
+predicate	attribute_modifiers	bundle_contents	container	custom_data	damage	enchantments	firework_explosion	fireworks	jukebox_playable	potion_contents	stored_enchantments	trim	villager/variant	writable_book_content	written_book_content
+enchantment	aqua_affinity	bane_of_arthropods	binding_curse	blast_protection	breach	channeling	density	depth_strider	efficiency	feather_falling	fire_aspect	fire_protection	flame	fortune	frost_walker	impaling	infinity	knockback	looting	loyalty	luck_of_the_sea	lunge	lure	mending	multishot	piercing	power	projectile_protection	protection	punch	quick_charge	respiration	riptide	sharpness	silk_touch	smite	soul_speed	sweeping_edge	swift_sneak	thorns	unbreaking	vanishing_curse	wind_burst
+common	attack_animation	{}
+item	attack_animation	{"duration":13,"type":"stab"}	wooden_spear
+item	attack_animation	{"duration":15,"type":"stab"}	stone_spear
+item	attack_animation	{"duration":17,"type":"stab"}	copper_spear
+item	attack_animation	{"duration":19,"type":"stab"}	golden_spear	iron_spear
+item	attack_animation	{"duration":21,"type":"stab"}	diamond_spear
+item	attack_animation	{"duration":23,"type":"stab"}	netherite_spear
+item	attack_range	{"hitbox_margin":0.125,"max_creative_reach":6.5,"max_reach":4.5,"min_creative_reach":2.0,"min_reach":2.0,"mob_factor":0.5}	copper_spear	diamond_spear	golden_spear	iron_spear	netherite_spear	stone_spear	wooden_spear
+common	attribute_modifiers	[]
+item	attribute_modifiers	[{"amount":-1.0,"display":{"type":"hidden"},"id":"minecraft:waypoint_transmit_range_hide","operation":"add_multiplied_total","slot":"head","type":"minecraft:waypoint_transmit_range"}]	carved_pumpkin	creeper_head	dragon_head	piglin_head	player_head	skeleton_skull	wither_skeleton_skull	zombie_head
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-1.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_hoe
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_hoe	stone_hoe
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4615384340286255,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	wooden_spear
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.9473683834075928,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_spear
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_hoe	wooden_hoe
+item	attribute_modifiers	[{"amount":0.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":0.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_hoe	netherite_hoe
+item	attribute_modifiers	[{"amount":1.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor_toughness"}]	chainmail_boots	copper_boots	golden_boots	leather_boots
+item	attribute_modifiers	[{"amount":1.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor_toughness"}]	leather_helmet
+item	attribute_modifiers	[{"amount":1.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.666666626930237,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	stone_spear
+item	attribute_modifiers	[{"amount":1.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.799999952316284,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_pickaxe	wooden_pickaxe
+item	attribute_modifiers	[{"amount":1.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.8235294818878174,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_spear
+item	attribute_modifiers	[{"amount":1.5,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_shovel	wooden_shovel
+item	attribute_modifiers	[{"amount":11.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	wolf_armor
+item	attribute_modifiers	[{"amount":11.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":2.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	diamond_horse_armor	diamond_nautilus_armor
+item	attribute_modifiers	[{"amount":19.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":3.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"},{"amount":0.10000000149011612,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:knockback_resistance"}]	netherite_horse_armor	netherite_nautilus_armor
+item	attribute_modifiers	[{"amount":2.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor_toughness"}]	iron_boots
+item	attribute_modifiers	[{"amount":2.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor_toughness"}]	chainmail_helmet	copper_helmet	golden_helmet	iron_helmet	turtle_helmet
+item	attribute_modifiers	[{"amount":2.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"}]	leather_leggings
+item	attribute_modifiers	[{"amount":2.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.799999952316284,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_pickaxe	stone_pickaxe
+item	attribute_modifiers	[{"amount":2.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.9473683834075928,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_spear
+item	attribute_modifiers	[{"amount":2.5,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_shovel	stone_shovel
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	leather_horse_armor
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor"},{"amount":2.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor_toughness"}]	diamond_boots
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor"},{"amount":3.0,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:armor_toughness"},{"amount":0.10000000149011612,"id":"minecraft:armor.boots","operation":"add_value","slot":"feet","type":"minecraft:knockback_resistance"}]	netherite_boots
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"}]	leather_chestplate
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor"},{"amount":2.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor_toughness"}]	diamond_helmet
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor"},{"amount":3.0,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:armor_toughness"},{"amount":0.10000000149011612,"id":"minecraft:armor.helmet","operation":"add_value","slot":"head","type":"minecraft:knockback_resistance"}]	netherite_helmet
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"}]	copper_leggings	golden_leggings
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_sword	wooden_sword
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.799999952316284,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_pickaxe
+item	attribute_modifiers	[{"amount":3.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0476189851760864,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_spear
+item	attribute_modifiers	[{"amount":3.5,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_shovel
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	copper_horse_armor	copper_nautilus_armor
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"}]	copper_chestplate
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"}]	chainmail_leggings
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_sword	stone_sword
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.799999952316284,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_pickaxe
+item	attribute_modifiers	[{"amount":4.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.13043475151062,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	netherite_spear
+item	attribute_modifiers	[{"amount":4.5,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_shovel
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	iron_horse_armor	iron_nautilus_armor
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"}]	chainmail_chestplate	golden_chestplate
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"}]	iron_leggings
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_sword
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.799999952316284,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	netherite_pickaxe
+item	attribute_modifiers	[{"amount":5.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	mace
+item	attribute_modifiers	[{"amount":5.5,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	netherite_shovel
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"}]	iron_chestplate
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":2.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"}]	diamond_leggings
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor"},{"amount":3.0,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:armor_toughness"},{"amount":0.10000000149011612,"id":"minecraft:armor.leggings","operation":"add_value","slot":"legs","type":"minecraft:knockback_resistance"}]	netherite_leggings
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_sword
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	golden_axe
+item	attribute_modifiers	[{"amount":6.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.200000047683716,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	wooden_axe
+item	attribute_modifiers	[{"amount":7.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor"},{"amount":0.0,"id":"minecraft:armor.body","operation":"add_value","slot":"body","type":"minecraft:armor_toughness"}]	golden_horse_armor	golden_nautilus_armor
+item	attribute_modifiers	[{"amount":7.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.4000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	netherite_sword
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":2.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"}]	diamond_chestplate
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor"},{"amount":3.0,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:armor_toughness"},{"amount":0.10000000149011612,"id":"minecraft:armor.chestplate","operation":"add_value","slot":"chest","type":"minecraft:knockback_resistance"}]	netherite_chestplate
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-2.9000000953674316,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	trident
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	diamond_axe
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0999999046325684,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	iron_axe
+item	attribute_modifiers	[{"amount":8.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.200000047683716,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	copper_axe	stone_axe
+item	attribute_modifiers	[{"amount":9.0,"id":"minecraft:base_attack_damage","operation":"add_value","slot":"mainhand","type":"minecraft:attack_damage"},{"amount":-3.0,"id":"minecraft:base_attack_speed","operation":"add_value","slot":"mainhand","type":"minecraft:attack_speed"}]	netherite_axe
+item	banner_patterns	[]	black_banner	blue_banner	brown_banner	cyan_banner	gray_banner	green_banner	light_blue_banner	light_gray_banner	lime_banner	magenta_banner	orange_banner	pink_banner	purple_banner	red_banner	shield	white_banner	yellow_banner
+item	bees	[]	bee_nest	beehive
+item	block_state	{"copper_golem_pose":"standing"}	copper_golem_statue	exposed_copper_golem_statue	oxidized_copper_golem_statue	waxed_copper_golem_statue	waxed_exposed_copper_golem_statue	waxed_oxidized_copper_golem_statue	waxed_weathered_copper_golem_statue	weathered_copper_golem_statue
+item	block_state	{"honey_level":"0"}	bee_nest	beehive
+item	block_state	{"level":"15"}	light
+item	block_state	{"mode":"start"}	test_block
+item	block_transformer	"minecraft:axe"	copper_axe	diamond_axe	golden_axe	iron_axe	netherite_axe	stone_axe	wooden_axe
+item	block_transformer	"minecraft:hoe"	copper_hoe	diamond_hoe	golden_hoe	iron_hoe	netherite_hoe	stone_hoe	wooden_hoe
+item	block_transformer	"minecraft:shovel"	copper_shovel	diamond_shovel	golden_shovel	iron_shovel	netherite_shovel	stone_shovel	wooden_shovel
+item	blocks_attacks	{"block_delay_seconds":0.25,"block_sound":"minecraft:item.shield.block","bypassed_by":"#minecraft:bypasses_shield","disabled_sound":"minecraft:item.shield.break","item_damage":{"base":1.0,"factor":1.0,"threshold":3.0}}	shield
+common	break_sound	"minecraft:entity.item.break"
+item	break_sound	"minecraft:item.shield.break"	shield
+item	break_sound	"minecraft:item.wolf_armor.break"	wolf_armor
+item	brewing_fuel	{"speed_multiplier":"minecraft:brewing/speed_default","uses":"minecraft:brewing/uses_default"}	blaze_powder
+item	bucket_entity_data	{}	axolotl_bucket	cod_bucket	pufferfish_bucket	salmon_bucket	sulfur_cube_bucket	tadpole_bucket	tropical_fish_bucket
+item	bundle_contents	[]	black_bundle	blue_bundle	brown_bundle	bundle	cyan_bundle	gray_bundle	green_bundle	light_blue_bundle	light_gray_bundle	lime_bundle	magenta_bundle	orange_bundle	pink_bundle	purple_bundle	red_bundle	white_bundle	yellow_bundle
+item	charged_projectiles	[]	crossbow
+item	chicken/variant	"minecraft:cold"	blue_egg
+item	chicken/variant	"minecraft:temperate"	egg
+item	chicken/variant	"minecraft:warm"	brown_egg
+item	compostable	{"layers":"minecraft:compostable/always_add_one"}	cake	pumpkin_pie
+item	compostable	{"layers":"minecraft:compostable/low"}	acacia_leaves	acacia_sapling	azalea_leaves	beetroot_seeds	birch_leaves	birch_sapling	bush	cactus_flower	cherry_leaves	cherry_sapling	dark_oak_leaves	dark_oak_sapling	dried_kelp	firefly_bush	glow_berries	hanging_roots	jungle_leaves	jungle_sapling	kelp	leaf_litter	mangrove_leaves	mangrove_propagule	mangrove_roots	melon_seeds	moss_carpet	oak_leaves	oak_sapling	orange_poplar_leaves	pale_hanging_moss	pale_moss_carpet	pale_oak_leaves	pale_oak_sapling	pink_petals	pitcher_pod	poplar_sapling	pumpkin_seeds	red_poplar_leaves	red_shrub	seagrass	short_dry_grass	short_grass	small_dripleaf	spruce_leaves	spruce_sapling	sweet_berries	tall_dry_grass	torchflower_seeds	wheat_seeds	wildflowers	yellow_poplar_leaves
+item	compostable	{"layers":"minecraft:compostable/low_medium"}	cactus	dried_kelp_block	flowering_azalea_leaves	glow_lichen	melon_slice	nether_sprouts	sugar_cane	tall_grass	twisting_vines	vine	weeping_vines
+item	compostable	{"layers":"minecraft:compostable/medium"}	allium	apple	azalea	azure_bluet	beetroot	big_dripleaf	blue_orchid	brown_mushroom	carrot	carved_pumpkin	closed_eyeblossom	cocoa_beans	cornflower	crimson_fungus	crimson_roots	dandelion	fern	large_fern	lilac	lily_of_the_valley	lily_pad	melon	moss_block	mushroom_stem	nether_wart	open_eyeblossom	orange_tulip	oxeye_daisy	pale_moss_block	peony	pink_tulip	poppy	potato	pumpkin	red_mushroom	red_tulip	rose_bush	sea_pickle	shelf_mushroom	shroomlight	spore_blossom	sunflower	warped_fungus	warped_roots	wheat	white_tulip	wither_rose
+item	compostable	{"layers":"minecraft:compostable/medium_high"}	baked_potato	bread	brown_mushroom_block	cookie	flowering_azalea	hay_block	nether_wart_block	pitcher_plant	red_mushroom_block	straw_bed	torchflower	warped_wart_block
+item	consumable	{"animation":"drink","consume_seconds":2.0,"has_consume_particles":false,"on_consume_effects":[{"effects":"minecraft:poison","type":"minecraft:remove_effects"}],"sound":"minecraft:item.honey_bottle.drink"}	honey_bottle
+item	consumable	{"animation":"drink","has_consume_particles":false,"on_consume_effects":[{"sound":"minecraft:item.ominous_bottle.dispose","type":"minecraft:play_sound"}],"sound":"minecraft:entity.generic.drink"}	ominous_bottle
+item	consumable	{"animation":"drink","has_consume_particles":false,"on_consume_effects":[{"type":"minecraft:clear_all_effects"}],"sound":"minecraft:entity.generic.drink"}	milk_bucket
+item	consumable	{"animation":"drink","has_consume_particles":false,"sound":"minecraft:entity.generic.drink"}	potion
+item	consumable	{"consume_seconds":0.8}	dried_kelp
+item	consumable	{"on_consume_effects":[{"effects":[{"amplifier":1,"duration":100,"id":"minecraft:regeneration","show_icon":true},{"duration":2400,"id":"minecraft:absorption","show_icon":true}],"type":"minecraft:apply_effects"}]}	golden_apple
+item	consumable	{"on_consume_effects":[{"effects":[{"amplifier":1,"duration":1200,"id":"minecraft:poison","show_icon":true},{"amplifier":2,"duration":300,"id":"minecraft:hunger","show_icon":true},{"duration":300,"id":"minecraft:nausea","show_icon":true}],"type":"minecraft:apply_effects"}]}	pufferfish
+item	consumable	{"on_consume_effects":[{"effects":[{"amplifier":1,"duration":400,"id":"minecraft:regeneration","show_icon":true},{"duration":6000,"id":"minecraft:resistance","show_icon":true},{"duration":6000,"id":"minecraft:fire_resistance","show_icon":true},{"amplifier":3,"duration":2400,"id":"minecraft:absorption","show_icon":true}],"type":"minecraft:apply_effects"}]}	enchanted_golden_apple
+item	consumable	{"on_consume_effects":[{"effects":[{"duration":100,"id":"minecraft:poison","show_icon":true}],"probability":0.6,"type":"minecraft:apply_effects"}]}	poisonous_potato
+item	consumable	{"on_consume_effects":[{"effects":[{"duration":100,"id":"minecraft:poison","show_icon":true}],"type":"minecraft:apply_effects"}]}	spider_eye
+item	consumable	{"on_consume_effects":[{"effects":[{"duration":600,"id":"minecraft:hunger","show_icon":true}],"probability":0.3,"type":"minecraft:apply_effects"}]}	chicken
+item	consumable	{"on_consume_effects":[{"effects":[{"duration":600,"id":"minecraft:hunger","show_icon":true}],"probability":0.8,"type":"minecraft:apply_effects"}]}	rotten_flesh
+item	consumable	{"on_consume_effects":[{"type":"minecraft:teleport_randomly"}]}	chorus_fruit
+item	consumable	{}	apple	baked_potato	beef	beetroot	beetroot_soup	bread	carrot	cod	cooked_beef	cooked_chicken	cooked_cod	cooked_mutton	cooked_porkchop	cooked_rabbit	cooked_salmon	cookie	glow_berries	golden_carrot	melon_slice	mushroom_stew	mutton	porkchop	potato	pumpkin_pie	rabbit	rabbit_stew	salmon	suspicious_stew	sweet_berries	tropical_fish
+item	container	[]	acacia_shelf	bamboo_shelf	barrel	birch_shelf	black_shulker_box	blast_furnace	blue_shulker_box	brewing_stand	brown_shulker_box	campfire	cherry_shelf	chest	chiseled_bookshelf	crafter	crimson_shelf	cyan_shulker_box	dark_oak_shelf	decorated_pot	dispenser	dropper	furnace	gray_shulker_box	green_shulker_box	hopper	jungle_shelf	light_blue_shulker_box	light_gray_shulker_box	lime_shulker_box	magenta_shulker_box	mangrove_shelf	oak_shelf	orange_shulker_box	pale_oak_shelf	pink_shulker_box	poplar_shelf	purple_shulker_box	red_shulker_box	shulker_box	smoker	soul_campfire	spruce_shelf	trapped_chest	warped_shelf	white_shulker_box	yellow_shulker_box
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_bamboo","speed_multiplier":"minecraft:cooking/speed_default"}	bamboo	scaffolding
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_blaze_rod","speed_multiplier":"minecraft:cooking/speed_default"}	blaze_rod
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_boats","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_boat	acacia_chest_boat	bamboo_chest_raft	bamboo_raft	birch_boat	birch_chest_boat	cherry_boat	cherry_chest_boat	dark_oak_boat	dark_oak_chest_boat	jungle_boat	jungle_chest_boat	mangrove_boat	mangrove_chest_boat	oak_boat	oak_chest_boat	pale_oak_boat	pale_oak_chest_boat	poplar_boat	poplar_chest_boat	spruce_boat	spruce_chest_boat
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_coal","speed_multiplier":"minecraft:cooking/speed_default"}	charcoal	coal
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_coal_block","speed_multiplier":"minecraft:cooking/speed_default"}	coal_block
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_dried_kelp_block","speed_multiplier":"minecraft:cooking/speed_default"}	dried_kelp_block
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_dry_plants","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_sapling	azalea	birch_sapling	cherry_sapling	dark_oak_sapling	dead_bush	flowering_azalea	jungle_sapling	leaf_litter	mangrove_propagule	oak_sapling	pale_oak_sapling	poplar_sapling	short_dry_grass	spruce_sapling	stick	tall_dry_grass
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_hanging_signs","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_hanging_sign	bamboo_hanging_sign	birch_hanging_sign	cherry_hanging_sign	dark_oak_hanging_sign	jungle_hanging_sign	mangrove_hanging_sign	oak_hanging_sign	pale_oak_hanging_sign	poplar_hanging_sign	spruce_hanging_sign
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_lava_bucket","speed_multiplier":"minecraft:cooking/speed_default"}	lava_bucket
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_roots","speed_multiplier":"minecraft:cooking/speed_default"}	mangrove_roots
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wood_blocks","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_fence	acacia_fence_gate	acacia_log	acacia_planks	acacia_pressure_plate	acacia_shelf	acacia_stairs	acacia_trapdoor	acacia_wood	bamboo_block	bamboo_fence	bamboo_fence_gate	bamboo_mosaic	bamboo_mosaic_stairs	bamboo_planks	bamboo_pressure_plate	bamboo_shelf	bamboo_stairs	bamboo_trapdoor	barrel	birch_fence	birch_fence_gate	birch_log	birch_planks	birch_pressure_plate	birch_shelf	birch_stairs	birch_trapdoor	birch_wood	black_banner	blue_banner	bookshelf	brown_banner	cartography_table	cherry_fence	cherry_fence_gate	cherry_log	cherry_planks	cherry_pressure_plate	cherry_shelf	cherry_stairs	cherry_trapdoor	cherry_wood	chest	chiseled_bookshelf	composter	crafting_table	cyan_banner	dark_oak_fence	dark_oak_fence_gate	dark_oak_log	dark_oak_planks	dark_oak_pressure_plate	dark_oak_shelf	dark_oak_stairs	dark_oak_trapdoor	dark_oak_wood	daylight_detector	fletching_table	gray_banner	green_banner	jukebox	jungle_fence	jungle_fence_gate	jungle_log	jungle_planks	jungle_pressure_plate	jungle_shelf	jungle_stairs	jungle_trapdoor	jungle_wood	ladder	lectern	light_blue_banner	light_gray_banner	lime_banner	loom	magenta_banner	mangrove_fence	mangrove_fence_gate	mangrove_log	mangrove_planks	mangrove_pressure_plate	mangrove_shelf	mangrove_stairs	mangrove_trapdoor	mangrove_wood	note_block	oak_fence	oak_fence_gate	oak_log	oak_planks	oak_pressure_plate	oak_shelf	oak_stairs	oak_trapdoor	oak_wood	orange_banner	pale_oak_fence	pale_oak_fence_gate	pale_oak_log	pale_oak_planks	pale_oak_pressure_plate	pale_oak_shelf	pale_oak_stairs	pale_oak_trapdoor	pale_oak_wood	pink_banner	poplar_fence	poplar_fence_gate	poplar_log	poplar_planks	poplar_pressure_plate	poplar_shelf	poplar_stairs	poplar_trapdoor	poplar_wood	purple_banner	red_banner	smithing_table	spruce_fence	spruce_fence_gate	spruce_log	spruce_planks	spruce_pressure_plate	spruce_shelf	spruce_stairs	spruce_trapdoor	spruce_wood	stripped_acacia_log	stripped_acacia_wood	stripped_bamboo_block	stripped_birch_log	stripped_birch_wood	stripped_cherry_log	stripped_cherry_wood	stripped_dark_oak_log	stripped_dark_oak_wood	stripped_jungle_log	stripped_jungle_wood	stripped_mangrove_log	stripped_mangrove_wood	stripped_oak_log	stripped_oak_wood	stripped_pale_oak_log	stripped_pale_oak_wood	stripped_poplar_log	stripped_poplar_wood	stripped_spruce_log	stripped_spruce_wood	trapped_chest	white_banner	yellow_banner
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wood_items_extra_small","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_button	bamboo_button	birch_button	bowl	cherry_button	dark_oak_button	jungle_button	mangrove_button	oak_button	pale_oak_button	poplar_button	spruce_button
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wood_items_large","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_door	acacia_sign	bamboo_door	bamboo_sign	birch_door	birch_sign	cherry_door	cherry_sign	dark_oak_door	dark_oak_sign	jungle_door	jungle_sign	mangrove_door	mangrove_sign	oak_door	oak_sign	pale_oak_door	pale_oak_sign	poplar_door	poplar_sign	spruce_door	spruce_sign	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wood_items_small","speed_multiplier":"minecraft:cooking/speed_default"}	bow	crossbow	fishing_rod
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wood_slabs","speed_multiplier":"minecraft:cooking/speed_default"}	acacia_slab	bamboo_mosaic_slab	bamboo_slab	birch_slab	cherry_slab	dark_oak_slab	jungle_slab	mangrove_slab	oak_slab	pale_oak_slab	poplar_slab	spruce_slab
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wool","speed_multiplier":"minecraft:cooking/speed_default"}	black_wool	black_wool_stairs	blue_wool	blue_wool_stairs	brown_wool	brown_wool_stairs	cyan_wool	cyan_wool_stairs	gray_wool	gray_wool_stairs	green_wool	green_wool_stairs	light_blue_wool	light_blue_wool_stairs	light_gray_wool	light_gray_wool_stairs	lime_wool	lime_wool_stairs	magenta_wool	magenta_wool_stairs	orange_wool	orange_wool_stairs	pink_wool	pink_wool_stairs	purple_wool	purple_wool_stairs	red_wool	red_wool_stairs	white_wool	white_wool_stairs	yellow_wool	yellow_wool_stairs
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wool_carpets","speed_multiplier":"minecraft:cooking/speed_default"}	black_carpet	blue_carpet	brown_carpet	cyan_carpet	gray_carpet	green_carpet	light_blue_carpet	light_gray_carpet	lime_carpet	magenta_carpet	orange_carpet	pink_carpet	purple_carpet	red_carpet	white_carpet	yellow_carpet
+item	cooking_fuel	{"burn_time":"minecraft:cooking/time_wool_slabs","speed_multiplier":"minecraft:cooking/speed_default"}	black_cushion	black_wool_slab	blue_cushion	blue_wool_slab	brown_cushion	brown_wool_slab	cyan_cushion	cyan_wool_slab	gray_cushion	gray_wool_slab	green_cushion	green_wool_slab	light_blue_cushion	light_blue_wool_slab	light_gray_cushion	light_gray_wool_slab	lime_cushion	lime_wool_slab	magenta_cushion	magenta_wool_slab	orange_cushion	orange_wool_slab	pink_cushion	pink_wool_slab	purple_cushion	purple_wool_slab	red_cushion	red_wool_slab	white_cushion	white_wool_slab	yellow_cushion	yellow_wool_slab
+item	cushion/color	"black"	black_cushion
+item	cushion/color	"blue"	blue_cushion
+item	cushion/color	"brown"	brown_cushion
+item	cushion/color	"cyan"	cyan_cushion
+item	cushion/color	"gray"	gray_cushion
+item	cushion/color	"green"	green_cushion
+item	cushion/color	"light_blue"	light_blue_cushion
+item	cushion/color	"light_gray"	light_gray_cushion
+item	cushion/color	"lime"	lime_cushion
+item	cushion/color	"magenta"	magenta_cushion
+item	cushion/color	"orange"	orange_cushion
+item	cushion/color	"pink"	pink_cushion
+item	cushion/color	"purple"	purple_cushion
+item	cushion/color	"red"	red_cushion
+item	cushion/color	"white"	white_cushion
+item	cushion/color	"yellow"	yellow_cushion
+item	damage	0	bow	brush	carrot_on_a_stick	chainmail_boots	chainmail_chestplate	chainmail_helmet	chainmail_leggings	copper_axe	copper_boots	copper_chestplate	copper_helmet	copper_hoe	copper_leggings	copper_pickaxe	copper_shovel	copper_spear	copper_sword	crossbow	diamond_axe	diamond_boots	diamond_chestplate	diamond_helmet	diamond_hoe	diamond_leggings	diamond_pickaxe	diamond_shovel	diamond_spear	diamond_sword	elytra	fishing_rod	flint_and_steel	golden_axe	golden_boots	golden_chestplate	golden_helmet	golden_hoe	golden_leggings	golden_pickaxe	golden_shovel	golden_spear	golden_sword	iron_axe	iron_boots	iron_chestplate	iron_helmet	iron_hoe	iron_leggings	iron_pickaxe	iron_shovel	iron_spear	iron_sword	leather_boots	leather_chestplate	leather_helmet	leather_leggings	mace	netherite_axe	netherite_boots	netherite_chestplate	netherite_helmet	netherite_hoe	netherite_leggings	netherite_pickaxe	netherite_shovel	netherite_spear	netherite_sword	shears	shield	stone_axe	stone_hoe	stone_pickaxe	stone_shovel	stone_spear	stone_sword	trident	turtle_helmet	warped_fungus_on_a_stick	wolf_armor	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword
+item	damage_resistant	{"types":"#minecraft:is_explosion"}	nether_star
+item	damage_resistant	{"types":"#minecraft:is_fire"}	ancient_debris	netherite_axe	netherite_block	netherite_boots	netherite_chestplate	netherite_helmet	netherite_hoe	netherite_horse_armor	netherite_ingot	netherite_leggings	netherite_nautilus_armor	netherite_pickaxe	netherite_scrap	netherite_shovel	netherite_spear	netherite_sword
+item	damage_type	"minecraft:spear"	copper_spear	diamond_spear	golden_spear	iron_spear	netherite_spear	stone_spear	wooden_spear
+item	death_protection	{"death_effects":[{"type":"minecraft:clear_all_effects"},{"effects":[{"amplifier":1,"duration":900,"id":"minecraft:regeneration","show_icon":true},{"amplifier":1,"duration":100,"id":"minecraft:absorption","show_icon":true},{"duration":800,"id":"minecraft:fire_resistance","show_icon":true}],"type":"minecraft:apply_effects"}]}	totem_of_undying
+item	debug_stick_state	{}	debug_stick
+item	dye	"black"	black_dye
+item	dye	"blue"	blue_dye
+item	dye	"brown"	brown_dye
+item	dye	"cyan"	cyan_dye
+item	dye	"gray"	gray_dye
+item	dye	"green"	green_dye
+item	dye	"light_blue"	light_blue_dye
+item	dye	"light_gray"	light_gray_dye
+item	dye	"lime"	lime_dye
+item	dye	"magenta"	magenta_dye
+item	dye	"orange"	orange_dye
+item	dye	"pink"	pink_dye
+item	dye	"purple"	purple_dye
+item	dye	"red"	red_dye
+item	dye	"white"	white_dye
+item	dye	"yellow"	yellow_dye
+item	enchantable	{"value":10}	diamond_axe	diamond_boots	diamond_chestplate	diamond_helmet	diamond_hoe	diamond_leggings	diamond_pickaxe	diamond_shovel	diamond_spear	diamond_sword
+item	enchantable	{"value":12}	chainmail_boots	chainmail_chestplate	chainmail_helmet	chainmail_leggings
+item	enchantable	{"value":13}	copper_axe	copper_hoe	copper_pickaxe	copper_shovel	copper_spear	copper_sword
+item	enchantable	{"value":14}	iron_axe	iron_hoe	iron_pickaxe	iron_shovel	iron_spear	iron_sword
+item	enchantable	{"value":15}	leather_boots	leather_chestplate	leather_helmet	leather_leggings	mace	netherite_axe	netherite_boots	netherite_chestplate	netherite_helmet	netherite_hoe	netherite_leggings	netherite_pickaxe	netherite_shovel	netherite_spear	netherite_sword	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword
+item	enchantable	{"value":1}	book	bow	crossbow	fishing_rod	trident
+item	enchantable	{"value":22}	golden_axe	golden_hoe	golden_pickaxe	golden_shovel	golden_spear	golden_sword
+item	enchantable	{"value":25}	golden_boots	golden_chestplate	golden_helmet	golden_leggings
+item	enchantable	{"value":5}	stone_axe	stone_hoe	stone_pickaxe	stone_shovel	stone_spear	stone_sword
+item	enchantable	{"value":8}	copper_boots	copper_chestplate	copper_helmet	copper_leggings
+item	enchantable	{"value":9}	iron_boots	iron_chestplate	iron_helmet	iron_leggings	turtle_helmet
+item	enchantment_glint_override	true	debug_stick	enchanted_book	enchanted_golden_apple	end_crystal	experience_bottle	nether_star	written_book
+common	enchantments	{}
+item	entity_data	{"id":"minecraft:allay"}	allay_spawn_egg
+item	entity_data	{"id":"minecraft:armadillo"}	armadillo_spawn_egg
+item	entity_data	{"id":"minecraft:axolotl"}	axolotl_spawn_egg
+item	entity_data	{"id":"minecraft:bat"}	bat_spawn_egg
+item	entity_data	{"id":"minecraft:bee"}	bee_spawn_egg
+item	entity_data	{"id":"minecraft:blaze"}	blaze_spawn_egg
+item	entity_data	{"id":"minecraft:bogged"}	bogged_spawn_egg
+item	entity_data	{"id":"minecraft:breeze"}	breeze_spawn_egg
+item	entity_data	{"id":"minecraft:camel"}	camel_spawn_egg
+item	entity_data	{"id":"minecraft:camel_husk"}	camel_husk_spawn_egg
+item	entity_data	{"id":"minecraft:cat"}	cat_spawn_egg
+item	entity_data	{"id":"minecraft:cave_spider"}	cave_spider_spawn_egg
+item	entity_data	{"id":"minecraft:chicken"}	chicken_spawn_egg
+item	entity_data	{"id":"minecraft:cod"}	cod_spawn_egg
+item	entity_data	{"id":"minecraft:copper_golem"}	copper_golem_spawn_egg
+item	entity_data	{"id":"minecraft:cow"}	cow_spawn_egg
+item	entity_data	{"id":"minecraft:creaking"}	creaking_spawn_egg
+item	entity_data	{"id":"minecraft:creeper"}	creeper_spawn_egg
+item	entity_data	{"id":"minecraft:dolphin"}	dolphin_spawn_egg
+item	entity_data	{"id":"minecraft:donkey"}	donkey_spawn_egg
+item	entity_data	{"id":"minecraft:drowned"}	drowned_spawn_egg
+item	entity_data	{"id":"minecraft:elder_guardian"}	elder_guardian_spawn_egg
+item	entity_data	{"id":"minecraft:ender_dragon"}	ender_dragon_spawn_egg
+item	entity_data	{"id":"minecraft:enderman"}	enderman_spawn_egg
+item	entity_data	{"id":"minecraft:endermite"}	endermite_spawn_egg
+item	entity_data	{"id":"minecraft:evoker"}	evoker_spawn_egg
+item	entity_data	{"id":"minecraft:fox"}	fox_spawn_egg
+item	entity_data	{"id":"minecraft:frog"}	frog_spawn_egg
+item	entity_data	{"id":"minecraft:ghast"}	ghast_spawn_egg
+item	entity_data	{"id":"minecraft:glow_squid"}	glow_squid_spawn_egg
+item	entity_data	{"id":"minecraft:goat"}	goat_spawn_egg
+item	entity_data	{"id":"minecraft:guardian"}	guardian_spawn_egg
+item	entity_data	{"id":"minecraft:happy_ghast"}	happy_ghast_spawn_egg
+item	entity_data	{"id":"minecraft:hoglin"}	hoglin_spawn_egg
+item	entity_data	{"id":"minecraft:horse"}	horse_spawn_egg
+item	entity_data	{"id":"minecraft:husk"}	husk_spawn_egg
+item	entity_data	{"id":"minecraft:iron_golem"}	iron_golem_spawn_egg
+item	entity_data	{"id":"minecraft:llama"}	llama_spawn_egg
+item	entity_data	{"id":"minecraft:magma_cube"}	magma_cube_spawn_egg
+item	entity_data	{"id":"minecraft:mooshroom"}	mooshroom_spawn_egg
+item	entity_data	{"id":"minecraft:mule"}	mule_spawn_egg
+item	entity_data	{"id":"minecraft:nautilus"}	nautilus_spawn_egg
+item	entity_data	{"id":"minecraft:ocelot"}	ocelot_spawn_egg
+item	entity_data	{"id":"minecraft:panda"}	panda_spawn_egg
+item	entity_data	{"id":"minecraft:parched"}	parched_spawn_egg
+item	entity_data	{"id":"minecraft:parrot"}	parrot_spawn_egg
+item	entity_data	{"id":"minecraft:phantom"}	phantom_spawn_egg
+item	entity_data	{"id":"minecraft:pig"}	pig_spawn_egg
+item	entity_data	{"id":"minecraft:piglin"}	piglin_spawn_egg
+item	entity_data	{"id":"minecraft:piglin_brute"}	piglin_brute_spawn_egg
+item	entity_data	{"id":"minecraft:pillager"}	pillager_spawn_egg
+item	entity_data	{"id":"minecraft:polar_bear"}	polar_bear_spawn_egg
+item	entity_data	{"id":"minecraft:pufferfish"}	pufferfish_spawn_egg
+item	entity_data	{"id":"minecraft:rabbit"}	rabbit_spawn_egg
+item	entity_data	{"id":"minecraft:ravager"}	ravager_spawn_egg
+item	entity_data	{"id":"minecraft:salmon"}	salmon_spawn_egg
+item	entity_data	{"id":"minecraft:sheep"}	sheep_spawn_egg
+item	entity_data	{"id":"minecraft:shulker"}	shulker_spawn_egg
+item	entity_data	{"id":"minecraft:silverfish"}	silverfish_spawn_egg
+item	entity_data	{"id":"minecraft:skeleton"}	skeleton_spawn_egg
+item	entity_data	{"id":"minecraft:skeleton_horse"}	skeleton_horse_spawn_egg
+item	entity_data	{"id":"minecraft:slime"}	slime_spawn_egg
+item	entity_data	{"id":"minecraft:sniffer"}	sniffer_spawn_egg
+item	entity_data	{"id":"minecraft:snow_golem"}	snow_golem_spawn_egg
+item	entity_data	{"id":"minecraft:spider"}	spider_spawn_egg
+item	entity_data	{"id":"minecraft:squid"}	squid_spawn_egg
+item	entity_data	{"id":"minecraft:stray"}	stray_spawn_egg
+item	entity_data	{"id":"minecraft:strider"}	strider_spawn_egg
+item	entity_data	{"id":"minecraft:sulfur_cube"}	sulfur_cube_spawn_egg
+item	entity_data	{"id":"minecraft:tadpole"}	tadpole_spawn_egg
+item	entity_data	{"id":"minecraft:trader_llama"}	trader_llama_spawn_egg
+item	entity_data	{"id":"minecraft:tropical_fish"}	tropical_fish_spawn_egg
+item	entity_data	{"id":"minecraft:turtle"}	turtle_spawn_egg
+item	entity_data	{"id":"minecraft:vex"}	vex_spawn_egg
+item	entity_data	{"id":"minecraft:villager"}	villager_spawn_egg
+item	entity_data	{"id":"minecraft:vindicator"}	vindicator_spawn_egg
+item	entity_data	{"id":"minecraft:wandering_trader"}	wandering_trader_spawn_egg
+item	entity_data	{"id":"minecraft:warden"}	warden_spawn_egg
+item	entity_data	{"id":"minecraft:witch"}	witch_spawn_egg
+item	entity_data	{"id":"minecraft:wither"}	wither_spawn_egg
+item	entity_data	{"id":"minecraft:wither_skeleton"}	wither_skeleton_spawn_egg
+item	entity_data	{"id":"minecraft:wolf"}	wolf_spawn_egg
+item	entity_data	{"id":"minecraft:zoglin"}	zoglin_spawn_egg
+item	entity_data	{"id":"minecraft:zombie"}	zombie_spawn_egg
+item	entity_data	{"id":"minecraft:zombie_horse"}	zombie_horse_spawn_egg
+item	entity_data	{"id":"minecraft:zombie_nautilus"}	zombie_nautilus_spawn_egg
+item	entity_data	{"id":"minecraft:zombie_villager"}	zombie_villager_spawn_egg
+item	entity_data	{"id":"minecraft:zombified_piglin"}	zombified_piglin_spawn_egg
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:black_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	black_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:blue_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	blue_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:brown_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	brown_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:cyan_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	cyan_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:gray_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	gray_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:green_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	green_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:light_blue_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	light_blue_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:light_gray_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	light_gray_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:lime_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	lime_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:magenta_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	magenta_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:orange_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	orange_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:pink_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	pink_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:purple_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	purple_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:red_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	red_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:white_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	white_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_harness","asset_id":"minecraft:yellow_harness","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.happy_ghast.equip","shearing_sound":"minecraft:entity.happy_ghast.unequip","slot":"body"}	yellow_harness
+item	equippable	{"allowed_entities":"#minecraft:can_equip_saddle","asset_id":"minecraft:saddle","can_be_sheared":true,"equip_on_interact":true,"equip_sound":"minecraft:entity.horse.saddle","shearing_sound":"minecraft:item.saddle.unequip","slot":"saddle"}	saddle
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:copper","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	copper_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:diamond","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	diamond_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:gold","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	golden_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:iron","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	iron_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:leather","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	leather_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_horse_armor","asset_id":"minecraft:netherite","can_be_sheared":true,"damage_on_hurt":false,"equip_sound":"minecraft:entity.horse.armor","shearing_sound":"minecraft:item.horse_armor.unequip","slot":"body"}	netherite_horse_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_nautilus_armor","asset_id":"minecraft:copper","can_be_sheared":true,"damage_on_hurt":false,"equip_on_interact":true,"equip_sound":"minecraft:item.armor.equip_nautilus","shearing_sound":"minecraft:item.armor.unequip_nautilus","slot":"body"}	copper_nautilus_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_nautilus_armor","asset_id":"minecraft:diamond","can_be_sheared":true,"damage_on_hurt":false,"equip_on_interact":true,"equip_sound":"minecraft:item.armor.equip_nautilus","shearing_sound":"minecraft:item.armor.unequip_nautilus","slot":"body"}	diamond_nautilus_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_nautilus_armor","asset_id":"minecraft:gold","can_be_sheared":true,"damage_on_hurt":false,"equip_on_interact":true,"equip_sound":"minecraft:item.armor.equip_nautilus","shearing_sound":"minecraft:item.armor.unequip_nautilus","slot":"body"}	golden_nautilus_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_nautilus_armor","asset_id":"minecraft:iron","can_be_sheared":true,"damage_on_hurt":false,"equip_on_interact":true,"equip_sound":"minecraft:item.armor.equip_nautilus","shearing_sound":"minecraft:item.armor.unequip_nautilus","slot":"body"}	iron_nautilus_armor
+item	equippable	{"allowed_entities":"#minecraft:can_wear_nautilus_armor","asset_id":"minecraft:netherite","can_be_sheared":true,"damage_on_hurt":false,"equip_on_interact":true,"equip_sound":"minecraft:item.armor.equip_nautilus","shearing_sound":"minecraft:item.armor.unequip_nautilus","slot":"body"}	netherite_nautilus_armor
+item	equippable	{"allowed_entities":"minecraft:wolf","asset_id":"minecraft:armadillo_scute","can_be_sheared":true,"equip_sound":"minecraft:item.armor.equip_wolf","shearing_sound":"minecraft:item.armor.unequip_wolf","slot":"body"}	wolf_armor
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:black_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	black_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:blue_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	blue_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:brown_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	brown_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:cyan_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	cyan_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:gray_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	gray_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:green_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	green_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:light_blue_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	light_blue_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:light_gray_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	light_gray_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:lime_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	lime_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:magenta_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	magenta_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:orange_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	orange_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:pink_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	pink_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:purple_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	purple_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:red_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	red_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:white_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	white_carpet
+item	equippable	{"allowed_entities":["minecraft:llama","minecraft:trader_llama"],"asset_id":"minecraft:yellow_carpet","can_be_sheared":true,"equip_sound":"minecraft:entity.llama.swag","shearing_sound":"minecraft:item.llama_carpet.unequip","slot":"body"}	yellow_carpet
+item	equippable	{"asset_id":"minecraft:chainmail","equip_sound":"minecraft:item.armor.equip_chain","slot":"chest"}	chainmail_chestplate
+item	equippable	{"asset_id":"minecraft:chainmail","equip_sound":"minecraft:item.armor.equip_chain","slot":"feet"}	chainmail_boots
+item	equippable	{"asset_id":"minecraft:chainmail","equip_sound":"minecraft:item.armor.equip_chain","slot":"head"}	chainmail_helmet
+item	equippable	{"asset_id":"minecraft:chainmail","equip_sound":"minecraft:item.armor.equip_chain","slot":"legs"}	chainmail_leggings
+item	equippable	{"asset_id":"minecraft:copper","equip_sound":"minecraft:item.armor.equip_copper","slot":"chest"}	copper_chestplate
+item	equippable	{"asset_id":"minecraft:copper","equip_sound":"minecraft:item.armor.equip_copper","slot":"feet"}	copper_boots
+item	equippable	{"asset_id":"minecraft:copper","equip_sound":"minecraft:item.armor.equip_copper","slot":"head"}	copper_helmet
+item	equippable	{"asset_id":"minecraft:copper","equip_sound":"minecraft:item.armor.equip_copper","slot":"legs"}	copper_leggings
+item	equippable	{"asset_id":"minecraft:diamond","equip_sound":"minecraft:item.armor.equip_diamond","slot":"chest"}	diamond_chestplate
+item	equippable	{"asset_id":"minecraft:diamond","equip_sound":"minecraft:item.armor.equip_diamond","slot":"feet"}	diamond_boots
+item	equippable	{"asset_id":"minecraft:diamond","equip_sound":"minecraft:item.armor.equip_diamond","slot":"head"}	diamond_helmet
+item	equippable	{"asset_id":"minecraft:diamond","equip_sound":"minecraft:item.armor.equip_diamond","slot":"legs"}	diamond_leggings
+item	equippable	{"asset_id":"minecraft:elytra","damage_on_hurt":false,"equip_sound":"minecraft:item.armor.equip_elytra","slot":"chest"}	elytra
+item	equippable	{"asset_id":"minecraft:gold","equip_sound":"minecraft:item.armor.equip_gold","slot":"chest"}	golden_chestplate
+item	equippable	{"asset_id":"minecraft:gold","equip_sound":"minecraft:item.armor.equip_gold","slot":"feet"}	golden_boots
+item	equippable	{"asset_id":"minecraft:gold","equip_sound":"minecraft:item.armor.equip_gold","slot":"head"}	golden_helmet
+item	equippable	{"asset_id":"minecraft:gold","equip_sound":"minecraft:item.armor.equip_gold","slot":"legs"}	golden_leggings
+item	equippable	{"asset_id":"minecraft:iron","equip_sound":"minecraft:item.armor.equip_iron","slot":"chest"}	iron_chestplate
+item	equippable	{"asset_id":"minecraft:iron","equip_sound":"minecraft:item.armor.equip_iron","slot":"feet"}	iron_boots
+item	equippable	{"asset_id":"minecraft:iron","equip_sound":"minecraft:item.armor.equip_iron","slot":"head"}	iron_helmet
+item	equippable	{"asset_id":"minecraft:iron","equip_sound":"minecraft:item.armor.equip_iron","slot":"legs"}	iron_leggings
+item	equippable	{"asset_id":"minecraft:leather","equip_sound":"minecraft:item.armor.equip_leather","slot":"chest"}	leather_chestplate
+item	equippable	{"asset_id":"minecraft:leather","equip_sound":"minecraft:item.armor.equip_leather","slot":"feet"}	leather_boots
+item	equippable	{"asset_id":"minecraft:leather","equip_sound":"minecraft:item.armor.equip_leather","slot":"head"}	leather_helmet
+item	equippable	{"asset_id":"minecraft:leather","equip_sound":"minecraft:item.armor.equip_leather","slot":"legs"}	leather_leggings
+item	equippable	{"asset_id":"minecraft:netherite","equip_sound":"minecraft:item.armor.equip_netherite","slot":"chest"}	netherite_chestplate
+item	equippable	{"asset_id":"minecraft:netherite","equip_sound":"minecraft:item.armor.equip_netherite","slot":"feet"}	netherite_boots
+item	equippable	{"asset_id":"minecraft:netherite","equip_sound":"minecraft:item.armor.equip_netherite","slot":"head"}	netherite_helmet
+item	equippable	{"asset_id":"minecraft:netherite","equip_sound":"minecraft:item.armor.equip_netherite","slot":"legs"}	netherite_leggings
+item	equippable	{"asset_id":"minecraft:turtle_scute","equip_sound":"minecraft:item.armor.equip_turtle","slot":"head"}	turtle_helmet
+item	equippable	{"camera_overlay":"minecraft:misc/pumpkinblur","slot":"head","swappable":false}	carved_pumpkin
+item	equippable	{"slot":"head","swappable":false}	creeper_head	dragon_head	piglin_head	player_head	skeleton_skull	wither_skeleton_skull	zombie_head
+item	equippable	{"slot":"offhand","swappable":false}	shield
+item	fireworks	{"flight_duration":1}	firework_rocket
+item	food	{"can_always_eat":true,"nutrition":4,"saturation":2.4}	chorus_fruit
+item	food	{"can_always_eat":true,"nutrition":4,"saturation":9.6}	enchanted_golden_apple	golden_apple
+item	food	{"can_always_eat":true,"nutrition":6,"saturation":1.2}	honey_bottle
+item	food	{"can_always_eat":true,"nutrition":6,"saturation":7.2000003}	suspicious_stew
+item	food	{"nutrition":1,"saturation":0.2}	pufferfish	pufferfish_bucket	tropical_fish	tropical_fish_bucket
+item	food	{"nutrition":1,"saturation":0.6}	dried_kelp	potato
+item	food	{"nutrition":1,"saturation":1.2}	beetroot
+item	food	{"nutrition":10,"saturation":12.0}	rabbit_stew
+item	food	{"nutrition":2,"saturation":0.4}	cod	cod_bucket	cookie	glow_berries	salmon	salmon_bucket	sweet_berries
+item	food	{"nutrition":2,"saturation":1.2}	chicken	melon_slice	mutton	poisonous_potato
+item	food	{"nutrition":2,"saturation":3.2}	spider_eye
+item	food	{"nutrition":3,"saturation":1.8000001}	beef	porkchop	rabbit
+item	food	{"nutrition":3,"saturation":3.6000001}	carrot
+item	food	{"nutrition":4,"saturation":0.8}	rotten_flesh
+item	food	{"nutrition":4,"saturation":2.4}	apple
+item	food	{"nutrition":5,"saturation":6.0}	baked_potato	bread	cooked_cod	cooked_rabbit
+item	food	{"nutrition":6,"saturation":14.400001}	golden_carrot
+item	food	{"nutrition":6,"saturation":7.2000003}	beetroot_soup	cooked_chicken	mushroom_stew
+item	food	{"nutrition":6,"saturation":9.6}	cooked_mutton	cooked_salmon
+item	food	{"nutrition":8,"saturation":12.8}	cooked_beef	cooked_porkchop
+item	food	{"nutrition":8,"saturation":4.8}	pumpkin_pie
+item	glider	{}	elytra
+item	instrument	"minecraft:ponder_goat_horn"	goat_horn
+common	interact_animation	{}
+item	jukebox_playable	"minecraft:11"	music_disc_11
+item	jukebox_playable	"minecraft:13"	music_disc_13
+item	jukebox_playable	"minecraft:5"	music_disc_5
+item	jukebox_playable	"minecraft:blocks"	music_disc_blocks
+item	jukebox_playable	"minecraft:bounce"	music_disc_bounce
+item	jukebox_playable	"minecraft:cat"	music_disc_cat
+item	jukebox_playable	"minecraft:chirp"	music_disc_chirp
+item	jukebox_playable	"minecraft:creator"	music_disc_creator
+item	jukebox_playable	"minecraft:creator_music_box"	music_disc_creator_music_box
+item	jukebox_playable	"minecraft:far"	music_disc_far
+item	jukebox_playable	"minecraft:lava_chicken"	music_disc_lava_chicken
+item	jukebox_playable	"minecraft:mall"	music_disc_mall
+item	jukebox_playable	"minecraft:mellohi"	music_disc_mellohi
+item	jukebox_playable	"minecraft:otherside"	music_disc_otherside
+item	jukebox_playable	"minecraft:pigstep"	music_disc_pigstep
+item	jukebox_playable	"minecraft:precipice"	music_disc_precipice
+item	jukebox_playable	"minecraft:relic"	music_disc_relic
+item	jukebox_playable	"minecraft:stal"	music_disc_stal
+item	jukebox_playable	"minecraft:strad"	music_disc_strad
+item	jukebox_playable	"minecraft:tears"	music_disc_tears
+item	jukebox_playable	"minecraft:wait"	music_disc_wait
+item	jukebox_playable	"minecraft:ward"	music_disc_ward
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":175,"min_relative_speed":4.6},"damage_multiplier":1.2,"delay_ticks":8,"dismount_conditions":{"max_duration_ticks":50,"min_speed":9.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":110,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	netherite_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":200,"min_relative_speed":4.6},"damage_multiplier":1.075,"delay_ticks":10,"dismount_conditions":{"max_duration_ticks":60,"min_speed":10.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":130,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	diamond_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":225,"min_relative_speed":4.6},"damage_multiplier":0.95,"delay_ticks":12,"dismount_conditions":{"max_duration_ticks":50,"min_speed":11.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":135,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	iron_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":250,"min_relative_speed":4.6},"damage_multiplier":0.82,"delay_ticks":13,"dismount_conditions":{"max_duration_ticks":80,"min_speed":12.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":165,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	copper_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":275,"min_relative_speed":4.6},"damage_multiplier":0.7,"delay_ticks":14,"dismount_conditions":{"max_duration_ticks":70,"min_speed":13.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":170,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	golden_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":275,"min_relative_speed":4.6},"damage_multiplier":0.82,"delay_ticks":14,"dismount_conditions":{"max_duration_ticks":90,"min_speed":13.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear.hit","knockback_conditions":{"max_duration_ticks":180,"min_speed":5.1},"sound":"minecraft:item.spear.use"}	stone_spear
+item	kinetic_weapon	{"damage_conditions":{"max_duration_ticks":300,"min_relative_speed":4.6},"damage_multiplier":0.7,"delay_ticks":15,"dismount_conditions":{"max_duration_ticks":100,"min_speed":14.0},"forward_movement":0.38,"hit_sound":"minecraft:item.spear_wood.hit","knockback_conditions":{"max_duration_ticks":200,"min_speed":5.1},"sound":"minecraft:item.spear_wood.use"}	wooden_spear
+common	lore	[]
+item	map_decorations	{}	abandoned_camp_map	buried_ancient_city_map	buried_mineshaft_map	buried_treasure_map	buried_trial_chambers_map	desert_pyramid_map	desert_village_map	filled_map	jungle_pyramid_map	ocean_monument_map	plains_village_map	savanna_village_map	snowy_village_map	swamp_hut_map	taiga_village_map	warm_ocean_ruins_map	woodland_mansion_map
+item	max_damage	100	warped_fungus_on_a_stick
+item	max_damage	105	golden_leggings
+item	max_damage	112	golden_chestplate
+item	max_damage	121	copper_helmet
+item	max_damage	131	stone_axe	stone_hoe	stone_pickaxe	stone_shovel	stone_spear	stone_sword
+item	max_damage	143	copper_boots
+item	max_damage	1561	diamond_axe	diamond_hoe	diamond_pickaxe	diamond_shovel	diamond_spear	diamond_sword
+item	max_damage	165	chainmail_helmet	copper_leggings	iron_helmet
+item	max_damage	176	copper_chestplate
+item	max_damage	190	copper_axe	copper_hoe	copper_pickaxe	copper_shovel	copper_spear	copper_sword
+item	max_damage	195	chainmail_boots	iron_boots
+item	max_damage	2031	netherite_axe	netherite_hoe	netherite_pickaxe	netherite_shovel	netherite_spear	netherite_sword
+item	max_damage	225	chainmail_leggings	iron_leggings
+item	max_damage	238	shears
+item	max_damage	240	chainmail_chestplate	iron_chestplate
+item	max_damage	25	carrot_on_a_stick
+item	max_damage	250	iron_axe	iron_hoe	iron_pickaxe	iron_shovel	iron_spear	iron_sword	trident
+item	max_damage	275	turtle_helmet
+item	max_damage	32	golden_axe	golden_hoe	golden_pickaxe	golden_shovel	golden_spear	golden_sword
+item	max_damage	336	shield
+item	max_damage	363	diamond_helmet
+item	max_damage	384	bow
+item	max_damage	407	netherite_helmet
+item	max_damage	429	diamond_boots
+item	max_damage	432	elytra
+item	max_damage	465	crossbow
+item	max_damage	481	netherite_boots
+item	max_damage	495	diamond_leggings
+item	max_damage	500	mace
+item	max_damage	528	diamond_chestplate
+item	max_damage	55	leather_helmet
+item	max_damage	555	netherite_leggings
+item	max_damage	59	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword
+item	max_damage	592	netherite_chestplate
+item	max_damage	64	brush	fishing_rod	flint_and_steel	wolf_armor
+item	max_damage	65	leather_boots
+item	max_damage	75	leather_leggings
+item	max_damage	77	golden_helmet
+item	max_damage	80	leather_chestplate
+item	max_damage	91	golden_boots
+common	max_stack_size	64
+item	max_stack_size	1	acacia_boat	acacia_chest_boat	axolotl_bucket	bamboo_chest_raft	bamboo_raft	beetroot_soup	birch_boat	birch_chest_boat	black_bed	black_bundle	black_harness	black_shulker_box	blue_bed	blue_bundle	blue_harness	blue_shulker_box	bordure_indented_banner_pattern	bow	brown_bed	brown_bundle	brown_harness	brown_shulker_box	brush	bundle	cake	carrot_on_a_stick	chainmail_boots	chainmail_chestplate	chainmail_helmet	chainmail_leggings	cherry_boat	cherry_chest_boat	chest_minecart	cod_bucket	command_block_minecart	copper_axe	copper_boots	copper_chestplate	copper_helmet	copper_hoe	copper_horse_armor	copper_leggings	copper_nautilus_armor	copper_pickaxe	copper_shovel	copper_spear	copper_sword	creeper_banner_pattern	crossbow	cyan_bed	cyan_bundle	cyan_harness	cyan_shulker_box	dark_oak_boat	dark_oak_chest_boat	debug_stick	diamond_axe	diamond_boots	diamond_chestplate	diamond_helmet	diamond_hoe	diamond_horse_armor	diamond_leggings	diamond_nautilus_armor	diamond_pickaxe	diamond_shovel	diamond_spear	diamond_sword	elytra	enchanted_book	field_masoned_banner_pattern	fishing_rod	flint_and_steel	flow_banner_pattern	flower_banner_pattern	furnace_minecart	globe_banner_pattern	goat_horn	golden_axe	golden_boots	golden_chestplate	golden_helmet	golden_hoe	golden_horse_armor	golden_leggings	golden_nautilus_armor	golden_pickaxe	golden_shovel	golden_spear	golden_sword	gray_bed	gray_bundle	gray_harness	gray_shulker_box	green_bed	green_bundle	green_harness	green_shulker_box	guster_banner_pattern	hopper_minecart	iron_axe	iron_boots	iron_chestplate	iron_helmet	iron_hoe	iron_horse_armor	iron_leggings	iron_nautilus_armor	iron_pickaxe	iron_shovel	iron_spear	iron_sword	jungle_boat	jungle_chest_boat	knowledge_book	lava_bucket	leather_boots	leather_chestplate	leather_helmet	leather_horse_armor	leather_leggings	light_blue_bed	light_blue_bundle	light_blue_harness	light_blue_shulker_box	light_gray_bed	light_gray_bundle	light_gray_harness	light_gray_shulker_box	lime_bed	lime_bundle	lime_harness	lime_shulker_box	lingering_potion	mace	magenta_bed	magenta_bundle	magenta_harness	magenta_shulker_box	mangrove_boat	mangrove_chest_boat	milk_bucket	minecart	mojang_banner_pattern	mushroom_stew	music_disc_11	music_disc_13	music_disc_5	music_disc_blocks	music_disc_bounce	music_disc_cat	music_disc_chirp	music_disc_creator	music_disc_creator_music_box	music_disc_far	music_disc_lava_chicken	music_disc_mall	music_disc_mellohi	music_disc_otherside	music_disc_pigstep	music_disc_precipice	music_disc_relic	music_disc_stal	music_disc_strad	music_disc_tears	music_disc_wait	music_disc_ward	netherite_axe	netherite_boots	netherite_chestplate	netherite_helmet	netherite_hoe	netherite_horse_armor	netherite_leggings	netherite_nautilus_armor	netherite_pickaxe	netherite_shovel	netherite_spear	netherite_sword	oak_boat	oak_chest_boat	orange_bed	orange_bundle	orange_harness	orange_shulker_box	pale_oak_boat	pale_oak_chest_boat	piglin_banner_pattern	pink_bed	pink_bundle	pink_harness	pink_shulker_box	poplar_boat	poplar_chest_boat	potion	powder_snow_bucket	pufferfish_bucket	purple_bed	purple_bundle	purple_harness	purple_shulker_box	rabbit_stew	red_bed	red_bundle	red_harness	red_shulker_box	saddle	salmon_bucket	shears	shield	shulker_box	skull_banner_pattern	splash_potion	spruce_boat	spruce_chest_boat	spyglass	stone_axe	stone_hoe	stone_pickaxe	stone_shovel	stone_spear	stone_sword	sulfur_cube_bucket	suspicious_stew	tadpole_bucket	tnt_minecart	totem_of_undying	trident	tropical_fish_bucket	turtle_helmet	warped_fungus_on_a_stick	water_bucket	white_bed	white_bundle	white_harness	white_shulker_box	wolf_armor	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword	writable_book	yellow_bed	yellow_bundle	yellow_harness	yellow_shulker_box
+item	max_stack_size	16	acacia_hanging_sign	acacia_sign	armor_stand	bamboo_hanging_sign	bamboo_sign	birch_hanging_sign	birch_sign	black_banner	black_cushion	blue_banner	blue_cushion	blue_egg	brown_banner	brown_cushion	brown_egg	bucket	cherry_hanging_sign	cherry_sign	crimson_hanging_sign	crimson_sign	cyan_banner	cyan_cushion	dark_oak_hanging_sign	dark_oak_sign	egg	ender_pearl	gray_banner	gray_cushion	green_banner	green_cushion	honey_bottle	jungle_hanging_sign	jungle_sign	light_blue_banner	light_blue_cushion	light_gray_banner	light_gray_cushion	lime_banner	lime_cushion	magenta_banner	magenta_cushion	mangrove_hanging_sign	mangrove_sign	oak_hanging_sign	oak_sign	orange_banner	orange_cushion	pale_oak_hanging_sign	pale_oak_sign	pink_banner	pink_cushion	poplar_hanging_sign	poplar_sign	purple_banner	purple_cushion	red_banner	red_cushion	snowball	spruce_hanging_sign	spruce_sign	straw_bed	warped_hanging_sign	warped_sign	white_banner	white_cushion	written_book	yellow_banner	yellow_cushion
+item	minimum_attack_charge	1.0	copper_spear	diamond_spear	golden_spear	iron_spear	netherite_spear	stone_spear	wooden_spear
+item	mob_visibility	{"targeting_entity_types":"minecraft:creeper","visibility":0.5}	creeper_head
+item	mob_visibility	{"targeting_entity_types":"minecraft:skeleton","visibility":0.5}	skeleton_skull
+item	mob_visibility	{"targeting_entity_types":"minecraft:zombie","visibility":0.5}	zombie_head
+item	mob_visibility	{"targeting_entity_types":["minecraft:piglin","minecraft:piglin_brute"],"visibility":0.5}	piglin_head
+item	ominous_bottle_amplifier	0	ominous_bottle
+item	piercing_weapon	{"hit_sound":"minecraft:item.spear.hit","sound":"minecraft:item.spear.attack"}	copper_spear	diamond_spear	golden_spear	iron_spear	netherite_spear	stone_spear
+item	piercing_weapon	{"hit_sound":"minecraft:item.spear_wood.hit","sound":"minecraft:item.spear_wood.attack"}	wooden_spear
+item	pot_decorations	{"back":{"id":"minecraft:brick"},"front":{"id":"minecraft:brick"},"left":{"id":"minecraft:brick"},"right":{"id":"minecraft:brick"}}	decorated_pot
+item	potion_contents	{}	lingering_potion	potion	splash_potion	tipped_arrow
+item	potion_duration_scale	0.125	tipped_arrow
+item	potion_duration_scale	0.25	lingering_potion
+item	provides_banner_patterns	"#minecraft:pattern_item/bordure_indented"	bordure_indented_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/creeper"	creeper_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/field_masoned"	field_masoned_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/flow"	flow_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/flower"	flower_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/globe"	globe_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/guster"	guster_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/mojang"	mojang_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/piglin"	piglin_banner_pattern
+item	provides_banner_patterns	"#minecraft:pattern_item/skull"	skull_banner_pattern
+item	provides_pottery_pattern	"minecraft:angler"	angler_pottery_sherd
+item	provides_pottery_pattern	"minecraft:archer"	archer_pottery_sherd
+item	provides_pottery_pattern	"minecraft:arms_up"	arms_up_pottery_sherd
+item	provides_pottery_pattern	"minecraft:blade"	blade_pottery_sherd
+item	provides_pottery_pattern	"minecraft:brewer"	brewer_pottery_sherd
+item	provides_pottery_pattern	"minecraft:burn"	burn_pottery_sherd
+item	provides_pottery_pattern	"minecraft:danger"	danger_pottery_sherd
+item	provides_pottery_pattern	"minecraft:explorer"	explorer_pottery_sherd
+item	provides_pottery_pattern	"minecraft:flow"	flow_pottery_sherd
+item	provides_pottery_pattern	"minecraft:friend"	friend_pottery_sherd
+item	provides_pottery_pattern	"minecraft:guster"	guster_pottery_sherd
+item	provides_pottery_pattern	"minecraft:heart"	heart_pottery_sherd
+item	provides_pottery_pattern	"minecraft:heartbreak"	heartbreak_pottery_sherd
+item	provides_pottery_pattern	"minecraft:howl"	howl_pottery_sherd
+item	provides_pottery_pattern	"minecraft:miner"	miner_pottery_sherd
+item	provides_pottery_pattern	"minecraft:mourner"	mourner_pottery_sherd
+item	provides_pottery_pattern	"minecraft:plenty"	plenty_pottery_sherd
+item	provides_pottery_pattern	"minecraft:prize"	prize_pottery_sherd
+item	provides_pottery_pattern	"minecraft:scrape"	scrape_pottery_sherd
+item	provides_pottery_pattern	"minecraft:sheaf"	sheaf_pottery_sherd
+item	provides_pottery_pattern	"minecraft:shelter"	shelter_pottery_sherd
+item	provides_pottery_pattern	"minecraft:skull"	skull_pottery_sherd
+item	provides_pottery_pattern	"minecraft:snort"	snort_pottery_sherd
+item	provides_trim_material	"minecraft:amethyst"	amethyst_shard
+item	provides_trim_material	"minecraft:copper"	copper_ingot
+item	provides_trim_material	"minecraft:diamond"	diamond
+item	provides_trim_material	"minecraft:emerald"	emerald
+item	provides_trim_material	"minecraft:gold"	gold_ingot
+item	provides_trim_material	"minecraft:iron"	iron_ingot
+item	provides_trim_material	"minecraft:lapis"	lapis_lazuli
+item	provides_trim_material	"minecraft:netherite"	netherite_ingot
+item	provides_trim_material	"minecraft:quartz"	quartz
+item	provides_trim_material	"minecraft:redstone"	redstone
+item	provides_trim_material	"minecraft:resin"	resin_brick
+common	rarity	"common"
+item	rarity	"epic"	barrier	chain_command_block	command_block	command_block_minecart	debug_stick	dragon_egg	dragon_head	elytra	heavy_core	jigsaw	knowledge_book	light	mace	repeating_command_block	silence_armor_trim_smithing_template	structure_block	structure_void	test_block	test_instance_block
+item	rarity	"rare"	beacon	enchanted_book	enchanted_golden_apple	eye_armor_trim_smithing_template	flow_banner_pattern	guster_banner_pattern	mojang_banner_pattern	music_disc_creator	music_disc_lava_chicken	music_disc_otherside	music_disc_pigstep	nether_star	skull_banner_pattern	spire_armor_trim_smithing_template	trident	vex_armor_trim_smithing_template	ward_armor_trim_smithing_template	wither_skeleton_skull
+item	rarity	"uncommon"	angler_pottery_sherd	archer_pottery_sherd	arms_up_pottery_sherd	blade_pottery_sherd	bolt_armor_trim_smithing_template	brewer_pottery_sherd	burn_pottery_sherd	chainmail_boots	chainmail_chestplate	chainmail_helmet	chainmail_leggings	coast_armor_trim_smithing_template	conduit	creeper_banner_pattern	creeper_head	danger_pottery_sherd	disc_fragment_5	dragon_breath	dune_armor_trim_smithing_template	echo_shard	experience_bottle	explorer_pottery_sherd	flow_armor_trim_smithing_template	flow_pottery_sherd	friend_pottery_sherd	goat_horn	guster_pottery_sherd	heart_of_the_sea	heart_pottery_sherd	heartbreak_pottery_sherd	host_armor_trim_smithing_template	howl_pottery_sherd	miner_pottery_sherd	mourner_pottery_sherd	music_disc_11	music_disc_13	music_disc_5	music_disc_blocks	music_disc_bounce	music_disc_cat	music_disc_chirp	music_disc_creator_music_box	music_disc_far	music_disc_mall	music_disc_mellohi	music_disc_precipice	music_disc_relic	music_disc_stal	music_disc_strad	music_disc_tears	music_disc_wait	music_disc_ward	nautilus_shell	netherite_upgrade_smithing_template	ominous_bottle	piglin_banner_pattern	piglin_head	player_head	plenty_pottery_sherd	prize_pottery_sherd	raiser_armor_trim_smithing_template	recovery_compass	rib_armor_trim_smithing_template	scrape_pottery_sherd	sentry_armor_trim_smithing_template	shaper_armor_trim_smithing_template	sheaf_pottery_sherd	shelter_pottery_sherd	skeleton_skull	skull_pottery_sherd	sniffer_egg	snort_pottery_sherd	snout_armor_trim_smithing_template	tide_armor_trim_smithing_template	totem_of_undying	wayfinder_armor_trim_smithing_template	wild_armor_trim_smithing_template	zombie_head
+item	recipes	[]	knowledge_book
+common	repair_cost	0
+item	repairable	{"items":"#minecraft:copper_tool_materials"}	copper_axe	copper_hoe	copper_pickaxe	copper_shovel	copper_spear	copper_sword
+item	repairable	{"items":"#minecraft:diamond_tool_materials"}	diamond_axe	diamond_hoe	diamond_pickaxe	diamond_shovel	diamond_spear	diamond_sword
+item	repairable	{"items":"#minecraft:gold_tool_materials"}	golden_axe	golden_hoe	golden_pickaxe	golden_shovel	golden_spear	golden_sword
+item	repairable	{"items":"#minecraft:iron_tool_materials"}	iron_axe	iron_hoe	iron_pickaxe	iron_shovel	iron_spear	iron_sword
+item	repairable	{"items":"#minecraft:netherite_tool_materials"}	netherite_axe	netherite_hoe	netherite_pickaxe	netherite_shovel	netherite_spear	netherite_sword
+item	repairable	{"items":"#minecraft:repairs_chain_armor"}	chainmail_boots	chainmail_chestplate	chainmail_helmet	chainmail_leggings
+item	repairable	{"items":"#minecraft:repairs_copper_armor"}	copper_boots	copper_chestplate	copper_helmet	copper_leggings
+item	repairable	{"items":"#minecraft:repairs_diamond_armor"}	diamond_boots	diamond_chestplate	diamond_helmet	diamond_leggings
+item	repairable	{"items":"#minecraft:repairs_gold_armor"}	golden_boots	golden_chestplate	golden_helmet	golden_leggings
+item	repairable	{"items":"#minecraft:repairs_iron_armor"}	iron_boots	iron_chestplate	iron_helmet	iron_leggings
+item	repairable	{"items":"#minecraft:repairs_leather_armor"}	leather_boots	leather_chestplate	leather_helmet	leather_leggings
+item	repairable	{"items":"#minecraft:repairs_netherite_armor"}	netherite_boots	netherite_chestplate	netherite_helmet	netherite_leggings
+item	repairable	{"items":"#minecraft:repairs_turtle_helmet"}	turtle_helmet
+item	repairable	{"items":"#minecraft:repairs_wolf_armor"}	wolf_armor
+item	repairable	{"items":"#minecraft:stone_tool_materials"}	stone_axe	stone_hoe	stone_pickaxe	stone_shovel	stone_spear	stone_sword
+item	repairable	{"items":"#minecraft:wooden_tool_materials"}	shield	wooden_axe	wooden_hoe	wooden_pickaxe	wooden_shovel	wooden_spear	wooden_sword
+item	repairable	{"items":"minecraft:breeze_rod"}	mace
+item	repairable	{"items":"minecraft:phantom_membrane"}	elytra
+item	sign_text_back	{"color":"black","has_glowing_text":false,"messages":["","","",""]}	acacia_hanging_sign	acacia_sign	bamboo_hanging_sign	bamboo_sign	birch_hanging_sign	birch_sign	cherry_hanging_sign	cherry_sign	crimson_hanging_sign	crimson_sign	dark_oak_hanging_sign	dark_oak_sign	jungle_hanging_sign	jungle_sign	mangrove_hanging_sign	mangrove_sign	oak_hanging_sign	oak_sign	pale_oak_hanging_sign	pale_oak_sign	poplar_hanging_sign	poplar_sign	spruce_hanging_sign	spruce_sign	warped_hanging_sign	warped_sign
+item	sign_text_front	{"color":"black","has_glowing_text":false,"messages":["","","",""]}	acacia_hanging_sign	acacia_sign	bamboo_hanging_sign	bamboo_sign	birch_hanging_sign	birch_sign	cherry_hanging_sign	cherry_sign	crimson_hanging_sign	crimson_sign	dark_oak_hanging_sign	dark_oak_sign	jungle_hanging_sign	jungle_sign	mangrove_hanging_sign	mangrove_sign	oak_hanging_sign	oak_sign	pale_oak_hanging_sign	pale_oak_sign	poplar_hanging_sign	poplar_sign	spruce_hanging_sign	spruce_sign	warped_hanging_sign	warped_sign
+item	stored_enchantments	{}	enchanted_book
+item	suspicious_stew_effects	[]	suspicious_stew
+item	tool	{"can_destroy_blocks_in_creative":false,"damage_per_block":2,"rules":[]}	mace	trident
+item	tool	{"can_destroy_blocks_in_creative":false,"damage_per_block":2,"rules":[{"blocks":"minecraft:cobweb","correct_for_drops":true,"speed":15.0},{"blocks":"#minecraft:sword_instantly_mines","speed":3.4028235e+38},{"blocks":"#minecraft:sword_efficient","speed":1.5}]}	copper_sword	diamond_sword	golden_sword	iron_sword	netherite_sword	stone_sword	wooden_sword
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_copper_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":5.0}]}	copper_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_copper_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":5.0}]}	copper_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_copper_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":5.0}]}	copper_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_copper_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":5.0}]}	copper_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_diamond_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":8.0}]}	diamond_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_diamond_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":8.0}]}	diamond_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_diamond_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":8.0}]}	diamond_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_diamond_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":8.0}]}	diamond_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_gold_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":12.0}]}	golden_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_gold_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":12.0}]}	golden_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_gold_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":12.0}]}	golden_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_gold_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":12.0}]}	golden_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_iron_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":6.0}]}	iron_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_iron_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":6.0}]}	iron_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_iron_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":6.0}]}	iron_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_iron_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":6.0}]}	iron_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_netherite_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":9.0}]}	netherite_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_netherite_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":9.0}]}	netherite_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_netherite_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":9.0}]}	netherite_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_netherite_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":9.0}]}	netherite_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_stone_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":4.0}]}	stone_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_stone_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":4.0}]}	stone_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_stone_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":4.0}]}	stone_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_stone_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":4.0}]}	stone_shovel
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_wooden_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/axe","correct_for_drops":true,"speed":2.0}]}	wooden_axe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_wooden_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/hoe","correct_for_drops":true,"speed":2.0}]}	wooden_hoe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_wooden_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/pickaxe","correct_for_drops":true,"speed":2.0}]}	wooden_pickaxe
+item	tool	{"rules":[{"blocks":"#minecraft:incorrect_for_wooden_tool","correct_for_drops":false},{"blocks":"#minecraft:mineable/shovel","correct_for_drops":true,"speed":2.0}]}	wooden_shovel
+item	tool	{"rules":[{"blocks":"minecraft:cobweb","correct_for_drops":true,"speed":15.0},{"blocks":"#minecraft:shears_extreme_breaking_speed","speed":15.0},{"blocks":"#minecraft:shears_major_breaking_speed","speed":5.0},{"blocks":"#minecraft:shears_minor_breaking_speed","speed":2.0}]}	shears
+common	tooltip_display	{}
+item	use_cooldown	{"seconds":0.5}	wind_charge
+item	use_cooldown	{"seconds":1.0}	chorus_fruit	ender_pearl
+common	use_effects	{}
+item	use_effects	{"can_sprint":true,"interact_vibrations":false,"speed_multiplier":1.0}	copper_spear	diamond_spear	golden_spear	iron_spear	netherite_spear	stone_spear	wooden_spear
+item	use_remainder	{"id":"minecraft:bowl"}	beetroot_soup	mushroom_stew	rabbit_stew	suspicious_stew
+item	use_remainder	{"id":"minecraft:bucket"}	milk_bucket
+item	use_remainder	{"id":"minecraft:glass_bottle"}	honey_bottle	potion
+item	villager_food	{"nutrition":1}	beetroot	carrot	potato
+item	villager_food	{"nutrition":4}	bread
+item	weapon	{"disable_blocking_for_seconds":5.0,"item_damage_per_attack":2}	copper_axe	diamond_axe	golden_axe	iron_axe	netherite_axe	stone_axe	wooden_axe
+item	weapon	{"item_damage_per_attack":2}	copper_hoe	copper_pickaxe	copper_shovel	diamond_hoe	diamond_pickaxe	diamond_shovel	golden_hoe	golden_pickaxe	golden_shovel	iron_hoe	iron_pickaxe	iron_shovel	netherite_hoe	netherite_pickaxe	netherite_shovel	stone_hoe	stone_pickaxe	stone_shovel	wooden_hoe	wooden_pickaxe	wooden_shovel
+item	weapon	{}	copper_spear	copper_sword	diamond_spear	diamond_sword	golden_spear	golden_sword	iron_spear	iron_sword	mace	netherite_spear	netherite_sword	stone_spear	stone_sword	trident	wooden_spear	wooden_sword
+item	writable_book_content	{}	writable_book

@@ -18,13 +18,17 @@ mod entity_nbt;
 mod exec;
 mod function;
 mod ids;
-mod item_nbt;
+pub(crate) mod item_nbt;
+mod item_test;
+mod loot;
 pub mod nbt;
 mod numbers;
 pub mod packs;
+mod particle_args;
 pub mod path;
 pub mod scoreboard;
 mod selector;
+mod slots;
 pub mod snbt;
 mod source;
 pub mod team;
@@ -34,6 +38,7 @@ mod usage;
 
 pub use cmd::poi_tags;
 pub use component::Line;
+pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use scoreboard::Sidebar;
@@ -56,7 +61,7 @@ use serde_json::{Value, json};
 use source::Source;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// 物品栏里主栏、盔甲、副手在 [`Host::slot`] 里的下标。
 pub const MAIN_SLOTS: usize = 36;
@@ -262,6 +267,10 @@ pub struct Commands {
     sequences: cmd::random::Sequences,
     /// 数据包的名单。
     packs: Packs,
+    /// 打开着的官方 jar，战利品表、谓词、附魔从里面读（commands-items design.md D5）。
+    vanilla: Option<(PathBuf, Arc<Pack>)>,
+    /// 玩家学会的配方（`ServerRecipeBook.known`）。
+    recipes: Arc<BTreeSet<String>>,
     /// 刚读过数据包，下一刻先跑 `#minecraft:load`。
     fresh: bool,
     /// `debug start`、`perf start` 的计时。
@@ -276,8 +285,26 @@ fn err(key: &'static str, args: &[&str]) -> CommandError {
     CommandError::new(Text::translatable(key, args))
 }
 
+/// 查文字组件的写法（`ComponentSerialization.CODEC`），不合格时返回原因。
+pub(crate) fn check_text(t: &Tag) -> Result<(), String> {
+    component::check(t, &mut tree::Missing::default())
+}
+
+/// 一叠东西的名字（`ItemStack.getHoverName`）。
+pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
+    crate::components::name(s, &|key, args| host.translate(key, args)).map_or_else(|| host.item_name(s.id), |n| n.0)
+}
+
+/// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
+/// （`RecipeCraftingHolder.setRecipeUsed`）。不是原版配方做的不管（commands-items design.md D11）。
+pub fn may_craft(known: &BTreeSet<String>, item: &str, grid: &[Slot]) -> bool {
+    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
+    let by = loot::crafted_by(item, &grid);
+    by.is_empty() || by.iter().any(|id| known.contains(id))
+}
+
 /// 没写命名空间的补上 `minecraft:`。
-fn full_id(s: &str) -> String {
+pub(crate) fn full_id(s: &str) -> String {
     if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }
 }
 
@@ -308,6 +335,23 @@ impl Commands {
         [numbers::Kind::Float, numbers::Kind::Int].map(|k| self.lib.book.numbers.names(k))
     }
 
+    /// 学没学会这个配方（完整 id）。
+    pub fn knows_recipe(&self, id: &str) -> bool {
+        self.recipes.contains(id)
+    }
+
+    /// 学会了的配方（完整 id）；变了就换一个新的 `Arc`。
+    pub fn recipes(&self) -> Arc<BTreeSet<String>> {
+        self.recipes.clone()
+    }
+
+    /// 打开容器前调：方块还记着战利品表时掷一次，把东西装进去（`RandomizableContainer.unpackLootTable`）。
+    pub fn unpack_loot(&mut self, host: &mut dyn Host, at: glam::IVec3) {
+        if host.level().entities.get(&at).is_some_and(|b| b.loot.is_some()) {
+            cmd::unpack_loot(&mut exec::Ctx::new(self, host), at, Some(EntityId::Player));
+        }
+    }
+
     /// 重新读数据包，新放进来的启用（`ReloadCommand`）。
     pub fn reload(&mut self, hooks: &Hooks) {
         self.packs.discover();
@@ -316,14 +360,37 @@ impl Commands {
 
     /// 读启用的数据包（`MinecraftServer.reloadResources`）。
     fn read_packs(&mut self, hooks: &Hooks) {
-        self.load_packs(&self.packs.load(), hooks);
+        self.load_packs(self.packs.load(), hooks);
     }
 
     /// 换成这些数据包里的函数，后面的盖掉前面的。
-    pub fn load_packs(&mut self, packs: &[Pack], hooks: &Hooks) {
+    pub fn load_packs(&mut self, packs: Vec<Pack>, hooks: &Hooks) {
         let particles = crate::particle::types(hooks).iter().map(|t| t.id.as_str().to_string()).collect();
-        self.lib = function::Library::load(self.packs.jar(), packs, particles, self.lib.setup);
+        // 停用了 `vanilla` 包的没有；换了 jar 才重新打开
+        let jar = self.packs.jar();
+        if jar != self.vanilla.as_ref().map(|v| v.0.as_path()) {
+            self.vanilla = jar.and_then(|p| Some((p.to_path_buf(), Arc::new(Pack::open(p).map_err(world::log::warn).ok()?))));
+        }
+        let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
+        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+    }
+
+    /// 把战利品表、谓词、修饰器、附魔全部读一遍（官方 jar 的平时用到才读）：有几份，和写得不对的。对照测试用。
+    pub fn check_loot(&self) -> (usize, Vec<String>) {
+        self.lib.book.loot.check_all(&self.lib.book)
+    }
+
+    /// 按固定的种子掷一张战利品表，得到各叠物品的 NBT；`block` 是（挖的方块，工具）。没有这张表是 None。对照测试用。
+    pub fn roll_table(&mut self, host: &mut dyn Host, id: &str, block: Option<(world::BlockId, Slot)>, seed: i64) -> Option<Tag> {
+        let book = self.lib.book.clone();
+        let table = book.loot.table(&full_id(id), &book)?;
+        let mut p = loot::Params { origin: DVec3::new(0.5, 64.5, 0.5), ..Default::default() };
+        if let Some((b, tool)) = block {
+            (p.block, p.tool) = (Some(b), Some(tool));
+        }
+        let made = exec::Ctx::new(self, host).roll(&table, p, seed);
+        Some(Tag::List(made.iter().map(|s| Tag::Compound(item_nbt::write(s))).collect()))
     }
 
     /// 解析一行（不带斜杠），不执行。
@@ -384,6 +451,7 @@ impl Commands {
     pub fn tick(&mut self, host: &mut dyn Host) {
         self.track(host);
         self.sweep(host);
+        self.roll_chests(host);
         self.profile_tick(host);
         if std::mem::take(&mut self.fresh) {
             self.run_all(host, self.lib.tagged("minecraft:load"));
@@ -395,6 +463,24 @@ impl Commands {
             self.clocks.the_end.tick();
         }
         self.sync_teams(host);
+    }
+
+    /// 上一刻漏斗碰到的、拆掉的战利品箱：掷出来，装进去或者撒在地上。
+    fn roll_chests(&mut self, host: &mut dyn Host) {
+        let lv = host.level_mut();
+        let (wanted, spill) = (std::mem::take(&mut lv.loot_wanted), std::mem::take(&mut lv.loot_spill));
+        if wanted.is_empty() && spill.is_empty() {
+            return;
+        }
+        let mut c = exec::Ctx::new(self, host);
+        for p in wanted {
+            cmd::unpack_loot(&mut c, p, None);
+        }
+        for (p, (table, seed)) in spill {
+            for s in cmd::spilled(&mut c, p, &table, seed) {
+                c.host.level_mut().events.push(crate::level::Event::Pop { pos: p, stack: s });
+            }
+        }
     }
 
     /// 把主世界的钟走多快告诉世界。
@@ -492,6 +578,9 @@ impl Commands {
         if !extra.is_empty() {
             v["extra"] = json!(extra);
         }
+        if !self.recipes.is_empty() {
+            v["recipes"] = json!(*self.recipes);
+        }
         if self.clocks != Default::default() {
             v["clocks"] = json!(self.clocks);
         }
@@ -517,6 +606,7 @@ impl Commands {
         self.scoreboard = part(v, "scoreboard");
         self.teams_changed = true;
         self.clocks = part(v, "clocks");
+        self.recipes = Arc::new(part(v, "recipes"));
         self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();

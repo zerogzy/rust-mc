@@ -315,7 +315,7 @@ pub(crate) fn puff(list: &[(Identifier, Option<u32>)], min: DVec3, max: DVec3, m
     }
     let (particle, color) = list[((rand() * list.len() as f32) as usize).min(list.len() - 1)];
     let k = DVec3::new(rand() as f64, rand() as f64, rand() as f64);
-    Some(ParticleCmd { particle, color, pos: min + (max - min) * k, count: 0, dist: DVec3::ONE, speed: 1.0 })
+    Some(ParticleCmd { particle, color, scale: 1.0, thing: None, pos: min + (max - min) * k, count: 0, dist: DVec3::ONE, speed: 1.0 })
 }
 
 // ---------------- 玩家 ----------------

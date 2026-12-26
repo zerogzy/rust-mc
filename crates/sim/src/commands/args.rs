@@ -3,16 +3,19 @@
 
 use super::coords::{self, Anchor, Coords};
 use super::function::TagBook;
+use super::loot::arg::{LootArg, SlotsArg};
+use super::loot::{self, Kind};
 use super::ids::{Registry, vanilla};
+use super::item_test::{self, ItemInput, ItemTest};
 use super::nbt::{Compound, Tag};
-use super::numbers::{Kind, Num, Ref};
+use super::numbers::{self, Num, Ref};
+use super::particle_args::{self, ParticleArg};
 use super::path::NbtPath;
 use super::selector::{self, Selector};
 use super::tree::{Args, Missing};
 use super::{err, snbt};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
-use crate::item::Stack;
 use super::entity::EType;
 use crate::player::GameMode;
 use crate::vitals::Effect;
@@ -35,7 +38,7 @@ pub(crate) enum Ty {
     /// `StringArgumentType.string`：可以加引号。
     Str,
     /// 数值提供器：名字，或者直接写的内容（`ResourceOrIdArgument`）。
-    Provider(Kind),
+    Provider(numbers::Kind),
     /// 数据包的名字，补全时列启用的或者没启用的。
     Pack { enabled: bool },
     /// 后面整行，不检查（没做的命令用）。
@@ -76,7 +79,16 @@ pub(crate) enum Ty {
     BlockTest,
     Item,
     ItemTest,
-    Slots,
+    /// 选几格：槽的名字，或者 `slot_source`（`SlotSourceArgument`）。
+    SlotSource,
+    /// 正好一格（`SlotArgument`），读成原版的编号。
+    Slot,
+    /// 战利品表、谓词、物品修饰器：id 或者写在这里的一段数据（`ResourceOrIdArgument`）。
+    Loot(Kind),
+    /// 模组 jar 和数据包登记的附魔。
+    Enchantment,
+    /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
+    Recipe,
     Kind,
     Effect,
     Particle,
@@ -88,8 +100,6 @@ pub(crate) enum Ty {
     Compound,
     /// `summon` 的 NBT。
     EntityNbt,
-    /// 谓词等：id 或者写在这里的一段数据（`ResourceOrIdArgument`）。
-    Inline,
     Path,
     Message,
     Function,
@@ -111,12 +121,13 @@ pub(crate) enum Arg {
     Block(BlockArg),
     BlockTest(Arc<BlockTest>),
     Provider(Arc<Ref<Num>>),
-    Item(Option<BlockId>),
+    Item(Option<Arc<ItemInput>>),
     ItemTest(Arc<ItemTest>),
-    Slots(Slots),
+    Slots(SlotsArg),
+    Loot(LootArg),
     Kind(Option<EType>),
     Effect(Option<Effect>),
-    Particle(Identifier),
+    Particle(ParticleArg),
     Mode(Option<GameMode>),
     Tag(Arc<Tag>),
     Path(Arc<NbtPath>),
@@ -263,30 +274,11 @@ impl Members {
             Members::Pack(s) => s.contains(reg().block_ident(id).as_str()),
         }
     }
-    fn has_item(&self, id: BlockId) -> bool {
+    pub fn has_item(&self, id: BlockId) -> bool {
         match self {
             Members::Engine(t) => crate::rules::rules().tag(t.strip_prefix("minecraft:").unwrap_or(t)).contains(&id),
             Members::Pack(s) => reg().item_ident(id).is_some_and(|i| s.contains(i.as_str())),
         }
-    }
-}
-
-/// `ItemPredicateArgument`
-#[derive(Clone, Debug)]
-pub(crate) struct ItemTest {
-    /// None = `*`
-    what: Option<Result<Option<BlockId>, Members>>,
-    /// 每一组里过一个就行：(反过来, 个数)。
-    counts: Vec<Vec<(bool, Bounds<i32>)>>,
-}
-
-impl ItemTest {
-    pub fn has(&self, s: &Stack) -> bool {
-        (match &self.what {
-            None => true,
-            Some(Ok(id)) => *id == Some(s.id),
-            Some(Err(tag)) => tag.has_item(s.id),
-        }) && self.counts.iter().all(|any| any.iter().any(|(not, b)| b.has(s.count as i32) != *not))
     }
 }
 
@@ -295,67 +287,6 @@ impl ItemTest {
 pub(crate) struct Message {
     pub text: Vec<char>,
     pub parts: Vec<(usize, usize, Selector)>,
-}
-
-/// 玩家身上的格子（`SlotRanges`）。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Slots {
-    /// 物品栏里从第几格起几格（0～35，快捷栏在前）。
-    Items(usize, usize),
-    MainHand,
-    /// 盔甲第几格起几格（头、胸、腿、脚），再加不加副手、主手。
-    Worn { armor: (usize, usize), off: bool, main: bool },
-    /// 有这个名字，但玩家身上没有。
-    None,
-}
-
-fn slots(name: &str) -> Option<Slots> {
-    let worn = |a, n| Slots::Worn { armor: (a, n), off: false, main: false };
-    Some(match name {
-        "contents" => Slots::Items(0, 1),
-        "container.*" => Slots::Items(0, 36),
-        "hotbar.*" => Slots::Items(0, 9),
-        "inventory.*" => Slots::Items(9, 27),
-        "weapon" | "weapon.mainhand" => Slots::MainHand,
-        "weapon.offhand" => Slots::Worn { armor: (0, 0), off: true, main: false },
-        "weapon.*" => Slots::Worn { armor: (0, 0), off: true, main: true },
-        "armor.head" => worn(0, 1),
-        "armor.chest" => worn(1, 1),
-        "armor.legs" => worn(2, 1),
-        "armor.feet" => worn(3, 1),
-        "armor.*" => worn(0, 4),
-        "armor.body" | "saddle" | "horse.chest" | "player.cursor" | "enderchest.*" | "mob.inventory.*" | "horse.*" | "player.crafting.*" => Slots::None,
-        _ => {
-            let (kind, n) = name.rsplit_once('.')?;
-            let n = n.parse::<usize>().ok().filter(|v| v.to_string() == n)?;
-            match kind {
-                "container" if n < 36 => Slots::Items(n, 1),
-                "container" if n < 54 => Slots::None,
-                "hotbar" if n < 9 => Slots::Items(n, 1),
-                "inventory" if n < 27 => Slots::Items(9 + n, 1),
-                "enderchest" if n < 27 => Slots::None,
-                "mob.inventory" if n < 8 => Slots::None,
-                "horse" if n < 15 => Slots::None,
-                "player.crafting" if n < 4 => Slots::None,
-                _ => return None,
-            }
-        }
-    })
-}
-
-impl Slots {
-    /// 是 `Host::slot` 的第几格；`selected` 是手里拿的那格。
-    pub fn indices(self, selected: usize) -> Vec<usize> {
-        match self {
-            Slots::Items(from, n) => (from..from + n).collect(),
-            Slots::MainHand => vec![selected],
-            Slots::Worn { armor: (from, n), off, main } => {
-                let armor = super::ARMOR_SLOT + from;
-                main.then_some(selected).into_iter().chain(armor..armor + n).chain(off.then_some(super::OFFHAND_SLOT)).collect()
-            }
-            Slots::None => Vec::new(),
-        }
-    }
 }
 
 /// `Identifier.read`：读成完整 id。
@@ -457,133 +388,6 @@ fn block(r: &mut Reader, missing: &mut Missing) -> Res<BlockArg> {
     Ok(BlockArg { state, props: list, nbt: None })
 }
 
-/// `ItemParser.readComponents`：`[名字=值,!名字]`，返回写了哪些组件。
-fn components(r: &mut Reader) -> Res<Vec<String>> {
-    let mut out = Vec::new();
-    if r.peek() != Some('[') {
-        return Ok(out);
-    }
-    r.cursor += 1;
-    let name = |r: &mut Reader| if r.can_read(1) { read_id(r) } else { Err(r.error("arguments.item.component.expected", &[])) };
-    while r.peek().is_some_and(|c| c != ']') {
-        r.skip_whitespace();
-        let gone = r.peek() == Some('!');
-        if gone {
-            r.cursor += 1;
-        }
-        let id = name(r)?;
-        if out.contains(&id) {
-            return Err(err("arguments.item.component.repeated", &[&id]));
-        }
-        r.skip_whitespace();
-        if !gone {
-            r.expect('=')?;
-            r.skip_whitespace();
-            snbt::read_tag(r)?;
-            r.skip_whitespace();
-        }
-        out.push(id);
-        if r.peek() != Some(',') {
-            break;
-        }
-        r.cursor += 1;
-        r.skip_whitespace();
-        if !r.can_read(1) {
-            return Err(r.error("arguments.item.component.expected", &[]));
-        }
-    }
-    r.expect(']')?;
-    Ok(out)
-}
-
-/// 物品 id；原版有、引擎没有的是 None，并记下来。
-fn item_id(r: &mut Reader, start: usize, missing: &mut Missing) -> Res<Option<BlockId>> {
-    let id = read_id(r)?;
-    let item = reg().item(&id);
-    if item.is_none() {
-        if !vanilla(Registry::Item, &id) {
-            return Err(r.error_at(start, "argument.item.id.invalid", &[&id]));
-        }
-        missing.fatal.push(format!("物品 {id}"));
-    }
-    Ok(item)
-}
-
-/// `ComponentPredicateParser`：`*`、`#标签`、物品，后面跟 `[条件,条件|条件]`。
-fn item_test(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<ItemTest> {
-    let start = r.cursor;
-    let what = match r.peek() {
-        Some('*') => {
-            r.cursor += 1;
-            None
-        }
-        Some('#') => {
-            r.cursor += 1;
-            let id = read_id(r)?;
-            Some(Err(tags.item(&id).ok_or_else(|| r.error_at(start, "arguments.item.tag.unknown", &[&id]))?))
-        }
-        // 没有的物品选不到东西，照样能执行
-        _ => {
-            let mut lost = Missing::default();
-            let id = item_id(r, start, &mut lost)?;
-            missing.ignored.append(&mut lost.fatal);
-            Some(Ok(id))
-        }
-    };
-    let mut counts = Vec::new();
-    if r.peek() == Some('[') {
-        r.cursor += 1;
-        r.skip_whitespace();
-        while r.peek().is_some_and(|c| c != ']') {
-            let mut any = Vec::new();
-            loop {
-                r.skip_whitespace();
-                let not = r.peek() == Some('!');
-                if not {
-                    r.cursor += 1;
-                    r.skip_whitespace();
-                }
-                let id = read_id(r)?;
-                r.skip_whitespace();
-                let value = match r.peek() {
-                    Some('=' | '~') => {
-                        r.cursor += 1;
-                        r.skip_whitespace();
-                        Some(snbt::read_tag(r)?)
-                    }
-                    _ => None,
-                };
-                match value.as_ref().filter(|_| id == "minecraft:count").and_then(count_bounds) {
-                    Some(b) => any.push((not, b)),
-                    None => missing.fatal.push(format!("物品条件 {id}")),
-                }
-                r.skip_whitespace();
-                if r.peek() != Some('|') {
-                    break;
-                }
-                r.cursor += 1;
-            }
-            counts.push(any);
-            if r.peek() != Some(',') {
-                break;
-            }
-            r.cursor += 1;
-            r.skip_whitespace();
-        }
-        r.expect(']')?;
-    }
-    Ok(ItemTest { what, counts })
-}
-
-/// `MinMaxBounds.Ints.CODEC`：一个数，或者 `{min:…,max:…}`。
-fn count_bounds(t: &Tag) -> Option<Bounds<i32>> {
-    let int = |t: &Tag| t.as_f64().map(|v| v as i32);
-    match t {
-        Tag::Compound(c) => Some(Bounds { min: c.get("min").and_then(int), max: c.get("max").and_then(int) }),
-        t => int(t).map(|v| Bounds { min: Some(v), max: Some(v) }),
-    }
-}
-
 /// `MessageArgument.Message.parseText`
 fn message(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<Message> {
     // `getRemainingLength`：按 UTF-16 数
@@ -639,7 +443,7 @@ impl Ty {
                 // 先当名字读，读不成才是内容：`7` 是名字 `minecraft:7`，原版也这样
                 let id_char = |c: char| c.is_ascii_digit() || c.is_ascii_lowercase() || matches!(c, '_' | ':' | '/' | '.' | '-');
                 let id = r.peek().is_some_and(id_char).then(|| read_id(r)).transpose().unwrap_or_default();
-                let lost = |r: &Reader, kind: Kind, id: &str| r.error("argument.resource_or_id.no_such_element", &[id, &format!("minecraft:{}", kind.folder())]);
+                let lost = |r: &Reader, kind: numbers::Kind, id: &str| r.error("argument.resource_or_id.no_such_element", &[id, &format!("minecraft:{}", kind.folder())]);
                 Arg::Provider(Arc::new(match id {
                     Some(id) if tags.numbers.get(kind, &id).is_none() => return Err(lost(r, kind, &id)),
                     Some(id) => Ref::Name(id),
@@ -804,20 +608,19 @@ impl Ty {
                 }
                 Arg::BlockTest(Arc::new(test))
             }
-            Ty::Item => {
-                let id = item_id(r, start, missing)?;
-                missing.ignored.extend(components(r)?.into_iter().map(|c| format!("物品组件 {c}")));
-                Arg::Item(id)
-            }
-            Ty::ItemTest => Arg::ItemTest(Arc::new(item_test(r, tags, missing)?)),
-            Ty::Slots => {
-                let name = word(r);
-                let s = slots(&name).ok_or_else(|| r.error("slot.unknown", &[&name]))?;
-                if s == Slots::None {
-                    missing.ignored.push(format!("格子 {name}"));
+            Ty::Item => Arg::Item(item_test::read_item(r, missing)?.map(Arc::new)),
+            Ty::ItemTest => Arg::ItemTest(Arc::new(ItemTest::read(r, tags, missing)?)),
+            Ty::SlotSource => Arg::Slots(loot::arg::read_slots(r, tags)?),
+            Ty::Slot => Arg::Int(loot::arg::read_slot(r)?),
+            Ty::Loot(kind) => Arg::Loot(loot::arg::read(r, kind, tags)?),
+            Ty::Enchantment => {
+                let id = read_id(r)?;
+                if !tags.loot.registered(&id) {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:enchantment"]));
                 }
-                Arg::Slots(s)
+                Arg::Str(id)
             }
+            Ty::Recipe => Arg::Str(read_id(r)?),
             Ty::Kind => {
                 let id = read_id(r)?;
                 let kind = EType::parse(&id).map_err(|()| r.error("argument.resource.not_found", &[&id, "minecraft:entity_type"]))?;
@@ -842,11 +645,8 @@ impl Ty {
                 if !vanilla(Registry::Particle, &id) && !tags.has_particle(&id) {
                     return Err(r.error("particle.notFound", &[&id]));
                 }
-                if r.peek() == Some('{') {
-                    snbt::read_compound(r)?;
-                    missing.ignored.push(format!("粒子 {id} 的参数"));
-                }
-                Arg::Particle(Identifier::try_parse(&id).unwrap_or(Identifier::AIR))
+                let c = if r.peek() == Some('{') { snbt::read_compound(r)? } else { Compound::new() };
+                Arg::Particle(particle_args::read(&id, &c).map_err(|why| err("particle.invalidOptions", &[&why]))?)
             }
             Ty::GameMode => {
                 let s = r.read_unquoted();
@@ -881,10 +681,6 @@ impl Ty {
             Ty::EntityNbt => {
                 Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?)))
             }
-            Ty::Inline => match r.peek() {
-                Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
-                _ => Arg::Str(read_id(r)?),
-            },
             // `UuidArgument.parse`
             Ty::Uuid => {
                 let s: String = r.text[start..].iter().take_while(|c| c.is_ascii_hexdigit() || **c == '-').collect();
@@ -972,12 +768,13 @@ getters! {
     block, opt_block: Arg::Block(v) => v, &BlockArg;
     provider, opt_provider: Arg::Provider(v) => v, &Arc<Ref<Num>>;
     block_test, opt_block_test: Arg::BlockTest(v) => v, &Arc<BlockTest>;
-    item, opt_item: Arg::Item(Some(v)) => *v, BlockId;
+    item, opt_item: Arg::Item(Some(v)) => v, &Arc<ItemInput>;
     item_test, opt_item_test: Arg::ItemTest(v) => v, &Arc<ItemTest>;
-    slots, opt_slots: Arg::Slots(v) => *v, Slots;
+    slots, opt_slots: Arg::Slots(v) => v, &SlotsArg;
+    loot, opt_loot: Arg::Loot(v) => v, &LootArg;
     kind, opt_kind: Arg::Kind(Some(v)) => *v, EType;
     effect, opt_effect: Arg::Effect(Some(v)) => *v, Effect;
-    particle, opt_particle: Arg::Particle(v) => *v, Identifier;
+    particle, opt_particle: Arg::Particle(v) => *v, ParticleArg;
     mode, opt_mode: Arg::Mode(Some(v)) => *v, GameMode;
     tag, opt_tag: Arg::Tag(v) => v, &Arc<Tag>;
     path, opt_path: Arg::Path(v) => v, &Arc<NbtPath>;

@@ -11,7 +11,7 @@
 //!   由 [`Rig`] 丢掉时（断言失败也算）删掉。世界是超平坦；
 //! - 死亡和重生走 `Controller::respawn`、`Game::ready`（游戏每帧等重生点加载好的那个入口）；要看掉落物的走
 //!   `Controller::frame`，不开声卡；
-//! - 死亡界面、聊天栏里的死亡消息、`/spawn` 在 `App` 里（`main.rs` 的 `check_death`、`essentials.rs` 的 `say_line`），
+//! - 死亡界面、聊天栏里的死亡消息在 `App` 里（`main.rs` 的 `check_death`），
 //!   测试里建不出 `App`，这里只测到 `Controller` / `Game` 这一层。
 
 use crate::camera::Controller;
@@ -493,11 +493,11 @@ fn respawn_uses_new_world_spawn() {
     }
 }
 
-// commands-world-rules / 世界出生点的命令（需求正文：之后指南针用新的世界出生点；`/spawn` 去的也是它）
+// commands-world-rules / 世界出生点的命令（需求正文：之后指南针用新的世界出生点）
 //
-// `/spawn` 是写死的指令（`game/src/essentials.rs`），去的是 `Game::home()`、高度是 `Game::world_spawn` 的。
+// 模组的 `/spawn` 去的也是它，在 `mods/ftbessentials/tests/`。
 #[test]
-fn compass_and_spawn_follow_world_spawn() {
+fn compass_follows_world_spawn() {
     // 南是 +z：原点在玩家正北
     let at = DVec3::new(0.5, 70.0, 1000.5);
     let (mut c, mut w) = (controller(at), Flat::default());
@@ -508,7 +508,7 @@ fn compass_and_spawn_follow_world_spawn() {
     }
 
     ok(&mut c, &mut w, "setworldspawn 0 64 3000");
-    assert_eq!(c.game.home(), DVec3::new(0.5, 64.0, 3000.5), "指南针、/spawn 要去的地方应是新的世界出生点");
+    assert_eq!(c.game.home(), DVec3::new(0.5, 64.0, 3000.5), "指南针要指的地方应是新的世界出生点");
     for yaw in [0.0, 90.0, 180.0, 270.0] {
         let now = frame(c.game.home(), yaw);
         assert_eq!(now, frame(at + DVec3::Z * 10.0, yaw), "朝向 {yaw}：指针应指向正南的世界出生点");
@@ -518,9 +518,6 @@ fn compass_and_spawn_follow_world_spawn() {
     // 再改一次，跟着变
     ok(&mut c, &mut w, "setworldspawn 8 65 8");
     assert_eq!(c.game.home(), DVec3::new(8.5, 65.0, 8.5), "再改以后跟着变");
-    assert_eq!(say("/spawn", &mut c, &mut w, &tr), Reply::Lines(Vec::new()), "/spawn 是写死的指令，不说话");
-    let p = c.game.player.pos;
-    assert_eq!((p.x, p.z), (8.5, 8.5), "/spawn 应把人送到新的世界出生点，却在 {p}");
 }
 
 // commands-world-rules / 世界出生点的命令 / 位置超出范围

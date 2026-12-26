@@ -71,8 +71,6 @@ pub struct Game {
     /// 分流带给玩家定的方向（persistentData conveyorDir）。
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
-    /// FTB Essentials 的存档部分。
-    pub ess: crate::stored::Ess,
     /// 精妙背包升级的冷却。
     pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
@@ -97,7 +95,15 @@ pub struct Game {
     pub ui_out: Vec<crate::menu::UiOut>,
     /// 玩家的名字（寄包裹时写在上面）。
     pub who: String,
-    /// 枪能不能放腰带，由本地一侧给（枪的数据还在那边）。
+    /// 动作当场给出的表现，等本地一侧取走；没取的并进这一刻的 [`crate::Ticked::guns`]。
+    pub shows: Vec<crate::Show>,
+    /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
+    pub arms: crate::guns::Arms,
+    /// 成片放置的撤销、重做（openspec 变更 game-mods D4）。不存档。
+    pub builds: crate::effortless::History,
+    /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
+    pub built: Option<crate::effortless::Built>,
+    /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
     pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
@@ -105,8 +111,6 @@ pub struct Game {
     pub charge: u32,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
-    /// 物品和存档里的写法互换（套件用）；枪的换算还在本地一侧，由它给。
-    pub codec: crate::stored::Codec,
 }
 
 impl Game {
@@ -137,7 +141,6 @@ impl Game {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
             absent_mobs: Default::default(),
@@ -150,11 +153,14 @@ impl Game {
             pack: None,
             ui_out: Vec::new(),
             who: String::new(),
+            shows: Vec::new(),
+            arms: Default::default(),
+            builds: Default::default(),
+            built: None,
             guns: |_| None,
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
-            codec: crate::stored::PLAIN,
         }
     }
 

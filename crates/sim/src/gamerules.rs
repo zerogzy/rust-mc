@@ -108,6 +108,9 @@ table! {
     WATER_SOURCE_CONVERSION = "water_source_conversion", B, true;
 }
 
+/// 从原版导出的清单，一行一条：名字、类型、默认值、最小、最大、类别。
+const EXPORT: &str = include_str!("../data/gamerules.txt");
+
 impl Rule {
     pub fn all() -> impl Iterator<Item = Rule> {
         (0..DEFS.len()).map(|i| Rule(i as u8))
@@ -129,6 +132,22 @@ impl Rule {
             Kind::Bool => (v != 0).to_string(),
             Kind::Int(..) => v.to_string(),
         }
+    }
+
+    /// 类别的名字（`GameRule.category`），界面上分组用：从原版导出的清单里查，次序和表一样（下面的测试守着）。
+    pub fn category(self) -> &'static str {
+        EXPORT.lines().nth(self.0 as usize).and_then(|l| l.split(' ').nth(5)).unwrap_or("misc")
+    }
+
+    /// 界面上写进去的字读成值（`GameRule.deserialize`）；读不成、超出范围的是 None。
+    pub fn parse(self, s: &str) -> Option<i32> {
+        let v = match self.def().kind {
+            Kind::Bool => s.parse::<bool>().ok()? as i32,
+            // `StringReader.readInt` 不认前面的加号
+            Kind::Int(..) if s.starts_with('+') => return None,
+            Kind::Int(..) => s.parse().ok()?,
+        };
+        self.accepts(v).then_some(v)
     }
 
     /// 这个值合不合这条规则的类型和范围。
@@ -355,14 +374,18 @@ fn mode_by_name(name: &str) -> Option<GameMode> {
     [GameMode::Survival, GameMode::Creative, GameMode::Spectator].into_iter().find(|m| mode_name(*m) == name)
 }
 
-/// 存进存档的规则、难度、默认游戏模式（design.md D7）。刻速不存。
+/// 存进存档的规则、难度和它的锁、默认游戏模式（design.md D7；锁见 openspec 变更 world-options D1，没锁时不写）。刻速不存。
 pub fn save(lv: &Level) -> Value {
-    json!({ "game_rules": lv.game_rules.save(), "difficulty": lv.difficulty.name(), "game_type": mode_name(lv.default_mode) })
+    let mut v = json!({ "game_rules": lv.game_rules.save(), "difficulty": lv.difficulty.name(), "game_type": mode_name(lv.default_mode) });
+    if lv.difficulty_locked {
+        v["difficulty_locked"] = json!(true);
+    }
+    v
 }
 
 /// 和存档里没有这一项时读出来的一样：规则全是默认值、难度普通、默认游戏模式就是玩家的模式 `mode`。这时不用写进存档。
 pub fn is_default(lv: &Level, mode: GameMode) -> bool {
-    lv.difficulty == Difficulty::default() && lv.default_mode == mode && Rule::all().all(|r| lv.game_rules.get(r) == r.def().default)
+    lv.difficulty == Difficulty::default() && !lv.difficulty_locked && lv.default_mode == mode && Rule::all().all(|r| lv.game_rules.get(r) == r.def().default)
 }
 
 /// 读 [`save`] 存的；没有的、读不懂的用默认值（默认游戏模式不动）。
@@ -375,6 +398,7 @@ pub fn restore(lv: &mut Level, v: &Value) {
             Difficulty::default()
         }),
     };
+    lv.difficulty_locked = v.get("difficulty_locked").and_then(Value::as_bool).unwrap_or(false);
     if let Some(m) = v.get("game_type") {
         match m.as_str().and_then(mode_by_name) {
             Some(m) => lv.default_mode = m,
@@ -390,7 +414,7 @@ mod tests {
     /// 规则表和从原版导出的清单逐行一致（design.md D2）。
     #[test]
     fn table_matches_the_export() {
-        let lines: Vec<&str> = include_str!("../data/gamerules.txt").lines().collect();
+        let lines: Vec<&str> = EXPORT.lines().collect();
         assert_eq!(lines.len(), DEFS.len(), "条数不一样");
         for (line, d) in lines.iter().zip(DEFS) {
             let f: Vec<&str> = line.split(' ').collect();

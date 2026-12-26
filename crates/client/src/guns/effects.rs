@@ -5,7 +5,7 @@ use gfx::FxVertex;
 use glam::{DVec3, Mat4, Quat, Vec3, Vec4};
 
 use super::look::{Paint, texture};
-use super::motion::rand;
+use super::motion::rand_look;
 
 /// 贴图里第 i 格（从左到右、从上到下）：u0 v0 u1 v1。
 pub fn cell(rows: u32, cols: u32, i: u32) -> [f32; 4] {
@@ -103,11 +103,11 @@ pub struct Effects {
 }
 
 fn gauss() -> f64 {
-    (-2.0 * rand().max(1e-12).ln()).sqrt() * (std::f64::consts::TAU * rand()).cos()
+    (-2.0 * rand_look().max(1e-12).ln()).sqrt() * (std::f64::consts::TAU * rand_look()).cos()
 }
 
 fn around(r: f64, cos: f64) -> DVec3 {
-    let (t, s) = (std::f64::consts::TAU * rand(), (1.0 - cos * cos).max(0.0).sqrt());
+    let (t, s) = (std::f64::consts::TAU * rand_look(), (1.0 - cos * cos).max(0.0).sqrt());
     DVec3::new(r * s * t.cos(), r * cos, r * s * t.sin())
 }
 
@@ -128,7 +128,7 @@ impl Effects {
         let count = match name {
             "debris" => 10,
             "blood" => (50.0 * scale / 20.0).clamp(0.0, 50.0).round() as u32,
-            "blood_mist" => 1 + (rand() * 9.0) as u32,
+            "blood_mist" => 1 + (rand_look() * 9.0) as u32,
             _ => 1,
         };
         for _ in 0..count {
@@ -136,14 +136,14 @@ impl Effects {
                 self.sparks.remove(0);
             }
             let vel = match name {
-                "debris" => around(((gauss() * 0.5 + 0.25) * 3.0).clamp(0.25, 2.0), rand()),
-                "blood" => around(((gauss() * 0.5 + 0.25) * 0.3).clamp(0.25, 2.0), rand()),
-                "blood_mist" => around(0.03, 2.0 * rand() - 1.0),
+                "debris" => around(((gauss() * 0.5 + 0.25) * 3.0).clamp(0.25, 2.0), rand_look()),
+                "blood" => around(((gauss() * 0.5 + 0.25) * 0.3).clamp(0.25, 2.0), rand_look()),
+                "blood_mist" => around(0.03, 2.0 * rand_look() - 1.0),
                 _ => DVec3::ZERO,
             };
             let size = if name == "blood_mist" { (scale / 1.5).clamp(0.0, 1.0) } else { kind.size };
             let cells = kind.sheet.0 * kind.sheet.1;
-            self.sparks.push(Spark { kind, pos: [pos; 2], vel, born: now, roll: (rand() * 360.0) as f32, cell: (rand() * cells as f64) as u32, size });
+            self.sparks.push(Spark { kind, pos: [pos; 2], vel, born: now, roll: (rand_look() * 360.0) as f32, cell: (rand_look() * cells as f64) as u32, size });
         }
     }
 
@@ -155,7 +155,7 @@ impl Effects {
             "tracerminigun" => (100.0, 0.0, 0.3, 0.3),
             _ => return,
         };
-        self.streaks.push(Streak { from, to, born: now, roll: (rand() * 360.0) as f32, ms, turns, blade, face });
+        self.streaks.push(Streak { from, to, born: now, roll: (rand_look() * 360.0) as f32, ms, turns, blade, face });
     }
 
     /// 弹丸这一刻走过的一段；old = 上一刻的位置和速度。

@@ -12,6 +12,7 @@ mod protocol_codec;
 mod protocol_config;
 mod protocol_login_auth;
 mod protocol_packets;
+mod protocol_packets_more;
 mod protocol_payloads;
 mod protocol_phases;
 mod protocol_session;

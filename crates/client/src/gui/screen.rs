@@ -12,7 +12,7 @@ use super::jei::{self, Jei};
 use super::menu::edit::Edit;
 use super::recipe_book::{Book, Ghost, Reply};
 use crate::home::{Do, panel::Panel};
-use crate::inventory::{Inventory, Slot, Stack, max_stack};
+use crate::inventory::{Inventory, Slot, Stack};
 use ::game::action::Action as Act;
 pub use ::game::menu::SlotRef;
 use ::game::menu::{Container, ContainerInput, OUTSIDE, Port, UiAct, UiOut, recipe};
@@ -726,7 +726,7 @@ impl Screen {
         };
         let (lv, inv) = (&game.lv, &game.inv);
         let (Some(c), Some(s)) = (inv.carried, self.get(inv, r)) else { return false };
-        place && s.count < max_stack(s.id) && sim::food::kg::hot_same(&lv.packs, lv.time, &s, &c)
+        place && s.count < s.max() && sim::food::kg::hot_same(&lv.packs, lv.time, &s, &c)
     }
 
     fn ghost(&self, r: SlotRef) -> bool {
@@ -734,8 +734,8 @@ impl Screen {
     }
 
     /// 这一格最多放几个（Slot.getMaxStackSize）。
-    fn max_for(&self, r: SlotRef, id: BlockId) -> u8 {
-        self.c.max_for(r, id)
+    fn max_for(&self, r: SlotRef, s: &Stack) -> u8 {
+        self.c.max_for(r, s)
     }
 
     /// 能不能往这一格放（Slot.mayPlace）。
@@ -811,7 +811,7 @@ impl Screen {
             return self.click(p, i, 0, ContainerInput::PickupAll);
         }
         let Some(c) = p.inv().carried.filter(|_| self.get(p.inv(), self.slots[i].0).is_none()) else { return };
-        let full = max_stack(c.id);
+        let full = c.max();
         let mut have = c.count;
         for pass in 0..2 {
             for k in 0..self.slots.len() {
@@ -852,11 +852,11 @@ impl Screen {
             }
             SlotRef::Bin => None,
             r @ SlotRef::Grid(_) => match (now, self.get(p.inv(), r)) {
-                (None, s) if clone => s.and_then(|s| s.with(max_stack(s.id))),
+                (None, s) if clone => s.and_then(|s| s.with(s.max())),
                 _ if clone => return true,
-                (Some(c), Some(s)) if c.same(&s) && button == 0 => c.with(if shift { max_stack(c.id) } else { (c.count + 1).min(max_stack(c.id)) }),
+                (Some(c), Some(s)) if c.same(&s) && button == 0 => c.with(if shift { c.max() } else { (c.count + 1).min(c.max()) }),
                 (Some(c), _) if button != 0 => c.with(c.count - 1),
-                (None, Some(s)) => s.with(if shift { max_stack(s.id) } else { s.count }),
+                (None, Some(s)) => s.with(if shift { s.max() } else { s.count }),
                 _ => None,
             },
             _ => return false,
@@ -1244,10 +1244,10 @@ impl Screen {
         if let r @ SlotRef::Grid(_) = self.slots[i].0 {
             let Some(s) = self.get(p.inv(), r) else { return true };
             match key {
-                SlotKey::Hotbar(k) => self.send(p, Act::SetCreativeModeSlot { slot_num: 36 + k as i16, item: s.with(max_stack(s.id)) }),
+                SlotKey::Hotbar(k) => self.send(p, Act::SetCreativeModeSlot { slot_num: 36 + k as i16, item: s.with(s.max()) }),
                 SlotKey::Offhand => {}
                 // 负数 = 丢出去
-                SlotKey::Drop => self.send(p, Act::SetCreativeModeSlot { slot_num: -1, item: s.with(if ctrl { max_stack(s.id) } else { 1 }) }),
+                SlotKey::Drop => self.send(p, Act::SetCreativeModeSlot { slot_num: -1, item: s.with(if ctrl { s.max() } else { 1 }) }),
             }
             return true;
         }
@@ -1427,9 +1427,9 @@ impl Screen {
                 let per = match q.kind {
                     0 => c.count / quick_set.len() as u8,
                     1 => 1,
-                    _ => max_stack(c.id),
+                    _ => c.max(),
                 };
-                let n = (per as u32 + have as u32).min(self.max_for(r, c.id) as u32) as u8;
+                let n = (per as u32 + have as u32).min(self.max_for(r, &c) as u32) as u8;
                 remainder -= n as i32 - have as i32;
                 cv.fill(px, py, px + 16.0, py + 16.0, 0x80FF_FFFF);
                 gui.item(cv, Stack { count: n, ..c }, px, py, 0.0);
@@ -1755,7 +1755,11 @@ pub enum SlotKey {
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let package = s.name() == "package";
-    let mut lines = vec![(if s.title != 0 && !package { format!("§o{}", gui.stack_name(s)) } else { gui.item_name(s.id) }, 0xFFFF_FFFFu32)];
+    let words = |k: &str, a: &[String]| gui.words_of(k, a);
+    let own = if package { None } else { sim::components::name(s, &words) };
+    let color = own.as_ref().and_then(|n| n.1).map_or(0xFFFF_FFFFu32, |c| 0xFF00_0000 | c);
+    let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
+    let mut lines = vec![(if s.title != 0 && !package { format!("§o{name}") } else { name }, color)];
     // SurveyResultItem.getName：金色
     if s.name() == "survey_result" && s.title == 0 {
         lines[0].1 = 0xFFFF_AA00;
@@ -1775,6 +1779,9 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             Translatable(k, args) => gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>()),
         };
         lines.push((text, l.color));
+    }
+    for (text, color, italic) in sim::components::tooltip(s, &words) {
+        lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
     let k =if s.name() == "graphite_electrode" { 2 } else { 1 };
@@ -1995,8 +2002,8 @@ impl Screen {
         self.slots.get(i).and_then(|s| self.get(inv, s.0))
     }
 
-    pub(super) fn slot_max(&self, i: usize, id: BlockId) -> u8 {
-        self.slots.get(i).map_or(0, |s| self.max_for(s.0, id))
+    pub(super) fn slot_max(&self, i: usize, s: &Stack) -> u8 {
+        self.slots.get(i).map_or(0, |r| self.max_for(r.0, s))
     }
 
     pub(super) fn slot_may_place(&self, i: usize, id: BlockId) -> bool {

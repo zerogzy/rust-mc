@@ -72,6 +72,11 @@ impl Pack {
         out
     }
 
+    /// 是不是模组 jar（写法是 1.21.1 的）。
+    pub fn is_mod(&self) -> bool {
+        matches!(self.files, Files::Jar(_))
+    }
+
     fn has(&self, name: &str) -> bool {
         self.names.binary_search_by(|n| n.as_str().cmp(name)).is_ok()
     }

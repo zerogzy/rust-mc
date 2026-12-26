@@ -11,6 +11,7 @@ mod commands_core;
 mod commands_data;
 mod commands_entities;
 mod commands_functions;
+mod commands_items;
 mod commands_scoreboard;
 mod commands_structure;
 mod commands_terrain;

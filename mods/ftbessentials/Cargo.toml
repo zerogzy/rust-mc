@@ -1,0 +1,22 @@
+[package]
+name = "ftbessentials"
+version.workspace = true
+edition.workspace = true
+
+# FTB Essentials 2101.1.10（NeoForge 1.21.1 版）的指令的移植（openspec 变更 ftb-essentials-mod）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde = { workspace = true }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+world = { workspace = true }
+# 指令要在整局游戏里跑（传送、开界面、重生、存档）
+game = { path = "../../crates/game" }
+glam = { workspace = true }
+# 存档再打开：附件写成 JSON 再读回来
+serde_json = { workspace = true }
+# 「没装」照游戏默认的启动装模组
+modlist = { path = "../../crates/modlist" }

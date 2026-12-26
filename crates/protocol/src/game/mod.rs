@@ -46,6 +46,7 @@ macro_rules! game_packet {
 pub mod block;
 pub mod chat;
 pub mod chunk;
+pub mod commands;
 pub mod entity;
 pub mod hud;
 pub mod inventory;
@@ -53,6 +54,8 @@ pub mod level;
 pub mod login;
 pub mod misc;
 pub mod player;
+pub mod recipes;
+pub mod scoreboard;
 pub mod testing;
 pub mod types;
 
@@ -90,6 +93,9 @@ pub fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     let b = chat::clientbound(b);
     let b = level::clientbound(b);
     let b = hud::clientbound(b);
+    let b = scoreboard::clientbound(b);
+    let b = commands::clientbound(b);
+    let b = recipes::clientbound(b);
     misc::clientbound(b)
 }
 
@@ -104,6 +110,9 @@ pub fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     let b = chat::serverbound(b);
     let b = level::serverbound(b);
     let b = hud::serverbound(b);
+    let b = scoreboard::serverbound(b);
+    let b = commands::serverbound(b);
+    let b = recipes::serverbound(b);
     misc::serverbound(b)
 }
 
@@ -119,6 +128,9 @@ pub fn samples() -> Vec<testing::Sample> {
         chat::samples(),
         level::samples(),
         hud::samples(),
+        scoreboard::samples(),
+        commands::samples(),
+        recipes::samples(),
         misc::samples(),
     ]
     .concat()

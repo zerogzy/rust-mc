@@ -299,7 +299,7 @@ pub fn emit(out: &mut Verts, lv: &Level, lids: &crate::lids::Lids, home: &crate:
                 let lit = l(c);
                 let skillet = kind(id) == Kind::FdSkillet;
                 let yaw = sign_yaw(id) + if skillet { 0.0 } else { 180.0 };
-                let max = sim::item::max_stack(s.id).max(1) as f32;
+                let max = s.max().max(1) as f32;
                 let n = if s.count > 1 { 1 + (s.count as f32 / max * 4.0).ceil() as usize } else { 1 };
                 let mut rng = s.id as u64 * 0x9E37_79B9_7F4A_7C15 + 187;
                 let mut next = || {

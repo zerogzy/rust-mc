@@ -106,7 +106,7 @@ pub struct ClientboundLightUpdatePacketData {
     pub block_updates: Vec<Bytes>,
 }
 
-fn light_data() -> impl StreamCodec<Value = ClientboundLightUpdatePacketData> {
+pub(super) fn light_data() -> impl StreamCodec<Value = ClientboundLightUpdatePacketData> {
     let mask = || long_array(MAX_MASK_WORDS);
     let layers = || list_max(bytes(LIGHT_LAYER_SIZE), MAX_LIGHT_SECTIONS);
     of(
@@ -132,7 +132,7 @@ fn light_data() -> impl StreamCodec<Value = ClientboundLightUpdatePacketData> {
 }
 
 impl ClientboundLightUpdatePacketData {
-    fn size(&self) -> usize {
+    pub(super) fn size(&self) -> usize {
         (self.sky_updates.len() + self.block_updates.len()) * (LIGHT_LAYER_SIZE + 2) + 64
     }
 }

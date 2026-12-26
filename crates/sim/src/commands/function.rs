@@ -4,6 +4,7 @@
 use super::args::{KindSet, Members};
 use super::entity::EType;
 use super::ids::{Registry, vanilla};
+use super::loot::Loot;
 use super::nbt::{Compound, Tag};
 use super::numbers::Numbers;
 use super::tree::Parsed;
@@ -215,16 +216,32 @@ pub(crate) struct TagBook {
     item: HashMap<String, Arc<HashSet<String>>>,
     kind: HashMap<String, Arc<HashSet<String>>>,
     pub particles: HashSet<String>,
-    /// 数值提供器和谓词。
+    /// 数值提供器，和它们引用的谓词。
     pub numbers: Numbers,
+    /// 战利品表、谓词、修饰器、附魔、配方。
+    pub loot: Arc<Loot>,
 }
 
-/// 原版有的标签名：(方块, 物品)。
-fn vanilla_tags() -> &'static [HashSet<String>; 2] {
-    static NAMES: OnceLock<[HashSet<String>; 2]> = OnceLock::new();
-    NAMES.get_or_init(|| {
+/// 原版有的方块标签名。
+fn vanilla_block_tags() -> &'static HashSet<String> {
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    NAMES.get_or_init(|| world::tag::vanilla()["block"].as_object().into_iter().flat_map(|m| m.keys()).map(|k| format!("minecraft:{k}")).collect())
+}
+
+/// 原版的物品标签（完整名字）→ 引擎有的成员（完整 id），引用别的标签的已经展开。
+fn vanilla_item_tags() -> &'static HashMap<String, Arc<HashSet<String>>> {
+    static TAGS: OnceLock<HashMap<String, Arc<HashSet<String>>>> = OnceLock::new();
+    TAGS.get_or_init(|| {
         let v = world::tag::vanilla();
-        ["block", "item"].map(|k| v[k].as_object().map_or_else(HashSet::new, |m| m.keys().map(|k| format!("minecraft:{k}")).collect()))
+        let files = v["item"].as_object().expect("vanilla_tags.json 没有 item");
+        let builders = files.iter().map(|(k, t)| {
+            let f = world::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的物品标签 {k} 坏了：{e}"));
+            (format!("minecraft:{k}"), world::tag::vanilla_optional(f.values))
+        });
+        let r = reg();
+        let built = world::tag::build(&builders.collect(), |id| r.item(id), "原版物品标签");
+        let names = |l: Vec<_>| l.into_iter().filter_map(|i| r.item_ident(i)).map(|i| i.as_str().to_string()).collect();
+        built.into_iter().map(|(k, l)| (k, Arc::new(names(l.unwrap_or_default())))).collect()
     })
 }
 
@@ -242,14 +259,18 @@ impl TagBook {
         if let Some(s) = self.block.get(id) {
             return Some(Members::Pack(s.clone()));
         }
-        (vanilla_tags()[0].contains(id) || reg().has_tag(id)).then(|| Members::Engine(id.to_string()))
+        (vanilla_block_tags().contains(id) || reg().has_tag(id)).then(|| Members::Engine(id.to_string()))
     }
 
     pub fn item(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.item.get(id) {
             return Some(Members::Pack(s.clone()));
         }
-        (vanilla_tags()[1].contains(id) || !crate::rules::rules().tag(id.strip_prefix("minecraft:").unwrap_or(id)).is_empty()).then(|| Members::Engine(id.to_string()))
+        if !crate::rules::rules().tag(id.strip_prefix("minecraft:").unwrap_or(id)).is_empty() {
+            return Some(Members::Engine(id.to_string()));
+        }
+        // 规则表里只有引擎用到的标签，原版的别的标签看原版标签表
+        vanilla_item_tags().get(id).cloned().map(Members::Pack)
     }
 
     /// 实体标签：数据包里的，或者原版自带的（`data/vanilla_entity_tags.txt`，由 `tools/命令导出/entity_tags.py` 导出）。
@@ -276,6 +297,7 @@ impl TagBook {
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
             numbers: Numbers::load(jar, packs),
+            loot: Arc::default(),
         }
     }
 }
@@ -349,7 +371,7 @@ pub(crate) struct Library {
     pub gaps: BTreeMap<String, Vec<String>>,
     /// 没载入的函数：(名字, 原因)。
     pub failed: Vec<(String, String)>,
-    pub book: TagBook,
+    pub book: Arc<TagBook>,
     pub setup: Setup,
 }
 
@@ -369,9 +391,14 @@ impl Default for Setup {
 }
 
 impl Library {
-    /// `jar` 是官方 jar，只从里面读数值提供器。
-    pub fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, setup: Setup) -> Self {
-        let mut lib = Self { book: TagBook::load(jar, packs, particles), setup, ..Default::default() };
+    /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
+    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup) -> Self {
+        let mut book = TagBook::load(jar, &packs, particles);
+        let packs = Arc::new(packs);
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
+        book.loot.check(&book);
+        let packs: &[Pack] = &packs;
+        let mut lib = Self { book: Arc::new(book), setup, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {

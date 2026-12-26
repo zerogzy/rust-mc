@@ -52,12 +52,15 @@ pub enum Vanilla {
     ExplosionEmitter,
     SonicBoom,
     BubblePop,
+    /// `DustParticle`；大小的倍数由放的那边乘。
+    Dust,
 }
 
 use Vanilla as V;
 
 /// (名字, 远处也显示, 样子)。
-pub const ALL: [(&str, bool, Vanilla); 53] = [
+pub const ALL: [(&str, bool, Vanilla); 54] = [
+    ("dust", false, V::Dust),
     ("angry_villager", false, V::Heart { angry: true }),
     ("heart", false, V::Heart { angry: false }),
     ("cloud", false, V::Cloud { sneeze: false }),
@@ -328,6 +331,21 @@ impl ParticleProvider for Vanilla {
                 p
             }
             V::Spell => spell(c),
+            V::Dust => {
+                let mut p = SpriteParticle::with_speed(c, c.vel);
+                p.friction = 0.96;
+                p.speed_up_when_y_motion_is_blocked = true;
+                p.vel *= 0.1_f32 as f64;
+                p.quad_size *= 0.75;
+                p.lifetime = (8.0 / (p.random.next_double() * 0.8 + 0.2)) as i32;
+                p.sprite = Sprite::FromAge;
+                let base = p.random.next_float() * 0.4 + 0.6;
+                p.set_rgb(c.color.unwrap_or(0xFF_FF_FF));
+                for i in 0..3 {
+                    p.color[i] *= (p.random.next_float() * 0.2 + 0.8) * base;
+                }
+                p
+            }
             V::ColorSpell => {
                 let mut p = spell(c);
                 p.set_rgb(c.color.unwrap_or(0xFF_FF_FF));
@@ -623,7 +641,7 @@ impl ParticleProvider for Vanilla {
         let s = (p.age as f32 + a) / p.lifetime.max(1) as f32;
         p.quad_size
             * match *self {
-                V::Heart { .. } | V::Cloud { .. } | V::Crit | V::EnchantedHit | V::DamageIndicator | V::Smoke { .. } | V::Note => (s * 32.0).clamp(0.0, 1.0),
+                V::Heart { .. } | V::Cloud { .. } | V::Crit | V::EnchantedHit | V::DamageIndicator | V::Smoke { .. } | V::Note | V::Dust => (s * 32.0).clamp(0.0, 1.0),
                 V::Flame { .. } => 1.0 - s * s * 0.5,
                 V::Lava => 1.0 - s * s,
                 V::Portal => 1.0 - (1.0 - s) * (1.0 - s),

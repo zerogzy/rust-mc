@@ -27,9 +27,10 @@ public final class ItemStack implements TypedInstance<Item> {
     private int damage;
     /** 0 主手，1 副手，-1 不在手里。 */
     private final int hand;
-    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）和 Stack.title（铁砧起的名字），只跟着搬。 */
+    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）、Stack.title（铁砧起的名字）和 Stack.comps（别的组件），只跟着搬。 */
     private int tag;
     private int title;
+    private int comps;
 
     public ItemStack(ItemLike item) {
         this(item, 1);
@@ -47,7 +48,7 @@ public final class ItemStack implements TypedInstance<Item> {
         this.hand = hand;
     }
 
-    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, title]。 */
+    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, title, comps]。 */
     @Extra
     public static ItemStack rmcOf(int[] n, int at) {
         if (n[at] < 0 || n[at + 1] <= 0) {
@@ -56,13 +57,14 @@ public final class ItemStack implements TypedInstance<Item> {
         ItemStack out = new ItemStack(Ids.item(n[at]), n[at + 1], n[at + 2], -1);
         out.tag = n[at + 3];
         out.title = n[at + 4];
+        out.comps = n[at + 5];
         return out;
     }
 
-    /** 反过来；空的是 [-1, 0, 0, 0, 0]。 */
+    /** 反过来；空的是 [-1, 0, 0, 0, 0, 0]。 */
     @Extra
     public int[] rmcNumbers() {
-        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.title};
+        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.title, this.comps};
     }
 
     @Extra
@@ -98,6 +100,7 @@ public final class ItemStack implements TypedInstance<Item> {
         ItemStack copy = new ItemStack(this.item, this.count, this.damage, -1);
         copy.tag = this.tag;
         copy.title = this.title;
+        copy.comps = this.comps;
         return copy;
     }
 
@@ -114,9 +117,9 @@ public final class ItemStack implements TypedInstance<Item> {
         return a.getItem() == b.getItem();
     }
 
-    /** 引擎的组件就是磨损、tag 和名字。 */
+    /** 引擎的组件是磨损、tag、名字和 comps；同样的组件编号相同。 */
     public static boolean isSameItemSameComponents(ItemStack a, ItemStack b) {
-        return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.title == b.title);
+        return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.title == b.title && a.comps == b.comps);
     }
 
     public void limitSize(int maxStackSize) {

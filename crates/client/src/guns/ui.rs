@@ -18,7 +18,10 @@ use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::{stack_lines, tooltip};
 use crate::home::{Do, page::HomePage};
 use crate::inventory::{Inventory, Stack};
-use ::game::menu::{Port, UiAct};
+use ::game::Action;
+use ::game::guns::bench::{category, enough, find, item_of, takes};
+pub use ::game::guns::bench::stands;
+use ::game::menu::{ContainerInput, Port, UiAct};
 
 /// 界面要外面办的事。
 pub enum Out {
@@ -74,7 +77,7 @@ pub enum In<'a> {
 impl Page {
     pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         match self {
-            Page::Parts(p) => port.slots(|inv| p.input(g, inv, e, now, out)),
+            Page::Parts(p) => p.input(g, port, e, now, out),
             Page::Print(p) => p.input(g, port.inv(), e, now, paste, out),
             Page::Home(p) => p.input(g, e, paste, out),
             Page::Wheel(w) => match e {
@@ -166,10 +169,6 @@ impl Page {
 }
 
 /// 这件东西能往上装配件。
-pub fn stands(s: &Stack) -> bool {
-    def(s.id).is_some_and(|d| d.gun.is_some() || d.part.is_some()) && stack::build(s).hosts()
-}
-
 /// 界面坐标 → 裁剪坐标；z 越大越靠前。
 fn flat((w, h): (f32, f32)) -> Mat4 {
     Mat4::from_cols(Vec4::new(2.0 / w, 0.0, 0.0, 0.0), Vec4::new(0.0, -2.0 / h, 0.0, 0.0), Vec4::new(0.0, 0.0, 1.0 / 4000.0, 0.0), Vec4::new(-1.0, 1.0, 0.5, 1.0))
@@ -237,19 +236,6 @@ pub struct Parts {
     drag: Option<(u16, f32, f32)>,
     /// 刚装上、拆下的：(名字, 什么时候)，闪几下。
     blink: Vec<(&'static str, f64)>,
-}
-
-/// 把东西变成配件的样子再变回来。
-fn item_of(b: &Build) -> Stack {
-    Stack { tag: stack::tag(b), ..Stack::new(b.id, 1) }
-}
-
-fn find<'a>(b: &'a Build, path: &str) -> Option<&'a Build> {
-    path.split('/').filter(|n| !n.is_empty()).try_fold(b, |b, n| b.parts.iter().find(|p| p.name() == n))
-}
-
-fn category(id: BlockId) -> Option<&'static str> {
-    Some(&def(id)?.part.as_ref()?.category)
 }
 
 impl Parts {
@@ -345,38 +331,41 @@ impl Parts {
     }
 
     fn accepts(root: &Build, col: &Col, id: BlockId) -> bool {
-        let (Some(d), Some(host)) = (def(id), find(root, &col.path)) else { return false };
-        host.fits(d) && !host.parts.iter().any(|p| category(p.id) == category(id))
+        find(root, &col.path).is_some_and(|h| takes(h, id))
     }
 
-    fn put(&mut self, held: &mut Stack, col: &Col, i: usize, s: Stack, now: f64, out: &mut Vec<Out>) {
-        let b = (*stack::build(&s)).clone();
-        stack::change(held, |g| {
-            if let Some(h) = g.at_mut(&col.path) {
-                h.parts.push(b);
-            }
-        });
-        if let Some(c) = self.places.get_mut(&col.path).and_then(|m| m.get_mut(i)) {
-            *c = category(s.id).map(String::from);
+    /// 发一个改配件的动作，再看这件东西上少了什么、多了什么：闪一下、响一声，新装的记在第 `i` 格。
+    fn change(&mut self, port: &mut Port, a: UiAct, path: &str, i: usize, now: f64, out: &mut Vec<Out>) {
+        let parts = |port: &Port| -> Vec<BlockId> {
+            let b = port.inv().selected_stack().filter(stands).map(|s| stack::build(&s));
+            b.and_then(|b| Some(find(&b, path)?.parts.iter().map(|p| p.id).collect())).unwrap_or_default()
+        };
+        let was = parts(port);
+        port.ui(a);
+        let is = parts(port);
+        for id in was.iter().filter(|p| !is.contains(p)) {
+            self.blink.push((sim::item::name(*id), now));
+            out.push(Out::Sound("guns.attachment_removed"));
         }
-        self.blink.push((s.name(), now));
-        out.push(Out::Sound("guns.attachment_added"));
-    }
-
-    fn pull(&mut self, held: &mut Stack, col: &Col, i: usize, now: f64, out: &mut Vec<Out>) -> Option<Stack> {
-        let (kind, s, _) = col.cells[i].as_ref()?;
-        stack::change(held, |g| {
-            if let Some(h) = g.at_mut(&col.path) {
-                h.parts.retain(|p| category(p.id) != Some(kind));
+        for id in is.iter().filter(|p| !was.contains(p)) {
+            if let Some(c) = self.places.get_mut(path).and_then(|m| m.get_mut(i)) {
+                *c = category(*id).map(String::from);
             }
-        });
-        self.blink.push((s.name(), now));
-        out.push(Out::Sound("guns.attachment_removed"));
-        Some(*s)
+            self.blink.push((sim::item::name(*id), now));
+            out.push(Out::Sound("guns.attachment_added"));
+        }
     }
 
-    fn input(&mut self, g: &Gui, inv: &mut Inventory, e: In, now: f64, out: &mut Vec<Out>) {
-        let Some(mut held) = inv.selected_stack() else { return };
+    /// 点背包的第 `i` 格：和自己的物品栏是同一个容器，快捷栏排在后面。
+    fn click(port: &mut Port, i: usize, button_num: u8, input: ContainerInput) {
+        let slot_num = if i < 9 { 36 + i } else { i } as i16;
+        let container_id = port.game().menu.id;
+        port.send(Action::ContainerClick { container_id, slot_num, button_num, input });
+    }
+
+    fn input(&mut self, g: &Gui, port: &mut Port, e: In, now: f64, out: &mut Vec<Out>) {
+        let selected = port.inv().selected;
+        let Some(held) = port.inv().selected_stack() else { return };
         let cols = self.cols(&held);
         let (mx, my) = g.mouse;
         match e {
@@ -391,57 +380,30 @@ impl Parts {
                 let Some(h) = Self::hover(g, &cols) else { return };
                 let root = stack::build(&held);
                 match h {
-                    Hover::Inv(i) if i == inv.selected => {}
+                    Hover::Inv(i) if i == selected => {}
                     Hover::Inv(i) if shift => {
-                        let Some(s) = inv.items[i] else { return };
-                        for (c, col) in cols.iter().enumerate() {
-                            if let Some(k) = col.cells.iter().position(|x| x.is_none()).filter(|_| Self::accepts(&root, col, s.id)) {
-                                self.put(&mut held, &cols[c], k, s, now, out);
-                                sim::item::take(&mut inv.items[i], 1);
-                                break;
-                            }
+                        let Some(s) = port.inv().items[i] else { return };
+                        let fit = |col: &Col| col.cells.iter().position(|x| x.is_none()).filter(|_| Self::accepts(&root, col, s.id));
+                        if let Some((k, path)) = cols.iter().find_map(|col| Some((fit(col)?, &col.path))) {
+                            self.change(port, UiAct::GunPartQuick { from: i, path: path.clone() }, path, k, now, out);
                         }
                     }
-                    Hover::Inv(i) => click(&mut inv.items[i], &mut inv.carried, b == 1),
+                    Hover::Inv(i) => Self::click(port, i, (b == 1) as u8, ContainerInput::Pickup),
                     Hover::Cell(c, i) => {
-                        let col = &cols[c];
-                        match inv.carried {
-                            None => {
-                                let Some(s) = self.pull(&mut held, col, i, now, out) else { return };
-                                inv.carried = Some(s);
-                                if shift {
-                                    inv.carried = None;
-                                    let left = inv.add(s, false);
-                                    inv.carried = s.with(left);
-                                }
-                            }
-                            Some(s) if Self::accepts(&root, col, s.id) => {
-                                let old = if col.cells[i].is_some() {
-                                    if s.count > 1 {
-                                        return;
-                                    }
-                                    self.pull(&mut held, col, i, now, out)
-                                } else {
-                                    None
-                                };
-                                self.put(&mut held, col, i, s, now, out);
-                                inv.carried = s.with(s.count - 1).or(old);
-                            }
-                            _ => {}
-                        }
+                        let (path, at) = (&cols[c].path, cols[c].cells[i].as_ref().map(|x| x.0.clone()));
+                        self.change(port, UiAct::GunPart { path: path.clone(), at, shift }, path, i, now, out);
                     }
                     Hover::Head(_) => {}
                 }
-                inv.items[inv.selected] = Some(held);
             }
             In::Key(code, ..) => {
                 // 数字键：和快捷栏那格对调
                 let n = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9];
                 if let (Some(n), Some(Hover::Inv(i))) = (n.iter().position(|k| *k == code), Self::hover(g, &cols))
-                    && n != inv.selected
-                    && i != inv.selected
+                    && n != selected
+                    && i != selected
                 {
-                    inv.items.swap(n, i);
+                    Self::click(port, i, n as u8, ContainerInput::Swap);
                 }
             }
             _ => {}
@@ -556,19 +518,6 @@ impl Parts {
 }
 
 /// 普通格子：左键整叠，右键一半或一个。
-fn click(slot: &mut Option<Stack>, carried: &mut Option<Stack>, right: bool) {
-    match (*carried, *slot) {
-        (None, Some(s)) => *carried = sim::item::take(slot, if right { s.count.div_ceil(2) } else { s.count }),
-        (Some(c), s) if s.is_none_or(|s| s.same(&c)) => {
-            let n = if right { 1 } else { c.count };
-            let left = sim::item::put(slot, Stack { count: n, ..c });
-            *carried = c.with(c.count - n + left);
-        }
-        (Some(_), _) => std::mem::swap(slot, carried),
-        _ => {}
-    }
-}
-
 // ---- 打印机 ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -593,15 +542,6 @@ pub struct Print {
     field: [f32; 4],
 }
 
-/// 材料写的名字是不是这件东西。
-pub fn matches(need: &str, s: &Stack) -> bool {
-    match need.strip_prefix('#') {
-        Some("forge:ingots/copper") => s.name() == "copper_ingot",
-        Some(t) => sim::rules::rules().tag(t).contains(&s.id),
-        None => s.name() == need,
-    }
-}
-
 /// 写着这个名字的材料可以是哪些东西。
 pub fn choices(need: &str) -> Vec<Stack> {
     match need.strip_prefix('#') {
@@ -609,10 +549,6 @@ pub fn choices(need: &str) -> Vec<Stack> {
         Some(t) => sim::rules::rules().tag(t).iter().map(|&i| Stack::new(i, 1)).collect(),
         None => Stack::named(need, 1).into_iter().collect(),
     }
-}
-
-fn enough(inv: &Inventory, need: &(String, u32)) -> bool {
-    inv.items.iter().flatten().filter(|s| matches(&need.0, s)).map(|s| s.count as u32).sum::<u32>() >= need.1
 }
 
 /// 按住多久做好。
@@ -726,26 +662,7 @@ impl Print {
                 out.push(Out::Craft(self.pos, false));
             }
             St::Make(t) if now - t >= making(p.unwrap().id) => {
-                let p = p.unwrap();
-                let mut spill = Vec::new();
-                port.slots(|inv| {
-                    for (n, c) in &p.need {
-                        let mut left = *c;
-                        for s in &mut inv.items {
-                            if left > 0 && s.is_some_and(|s| matches(n, &s)) {
-                                left -= sim::item::take(s, left.min(255) as u8).map_or(0, |s| s.count as u32);
-                            }
-                        }
-                    }
-                    let mut left = p.count;
-                    while left > 0 {
-                        let one = Stack::new(p.id, left.min(Stack::new(p.id, 1).max() as u32) as u8);
-                        left -= one.count as u32;
-                        let over = inv.add(one, false);
-                        spill.extend(one.with(over));
-                    }
-                });
-                spill.into_iter().for_each(|s| port.ui(UiAct::Spill(self.pos, s)));
+                port.ui(UiAct::GunPrint { pos: self.pos, recipe: self.pick.unwrap() });
                 (self.st, self.hold) = (St::Done(now), false);
                 out.push(Out::Craft(self.pos, false));
                 out.push(Out::Sound("guns.crafting_completed"));
@@ -1053,25 +970,36 @@ mod tests {
     #[test]
     fn swap_parts() {
         let gun = Stack::named("m16a1", 1).unwrap();
-        let mut held = gun;
+        let (mut g, mut w) = (::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative), crate::testkit::Flat::default());
+        g.inv.items[g.inv.selected] = Some(gun);
+        let mut port = Port::new(&mut g, &mut w);
+        let held = |port: &Port| port.inv().selected_stack().unwrap();
         let mut p = Parts::new();
-        let cols = p.cols(&held);
+        let cols = p.cols(&held(&port));
         assert_eq!(cols.len(), 1);
         let mut out = Vec::new();
+        // 点第 c 列第 i 格，手上拿着 `s`
+        let mut hit = |p: &mut Parts, port: &mut Port, cols: &[Col], c: usize, i: usize, s: Option<Stack>| {
+            port.ui(UiAct::CreativeCarried(s));
+            let at = cols[c].cells[i].as_ref().map(|x| x.0.clone());
+            p.change(port, UiAct::GunPart { path: cols[c].path.clone(), at, shift: false }, &cols[c].path, i, 0.0, &mut out);
+            port.inv().carried
+        };
         let kit = Stack::named("m16a3kit", 1).unwrap();
-        assert!(Parts::accepts(&stack::build(&held), &cols[0], kit.id));
-        p.put(&mut held, &cols[0], 0, kit, 0.0, &mut out);
-        let cols = p.cols(&held);
+        assert!(Parts::accepts(&stack::build(&held(&port)), &cols[0], kit.id));
+        assert_eq!(hit(&mut p, &mut port, &cols, 0, 0, Some(kit)), None);
+        let cols = p.cols(&held(&port));
         assert!(cols.len() > 1 && cols[0].cells[0].as_ref().is_some_and(|c| c.2 == Some(1)));
         let acog = Stack::named("acog", 1).unwrap();
-        assert!(Parts::accepts(&stack::build(&held), &cols[1], acog.id));
-        p.put(&mut held, &cols[1], 1, acog, 0.0, &mut out);
-        let cols = p.cols(&held);
-        assert!(!Parts::accepts(&stack::build(&held), &cols[1], acog.id));
-        assert_eq!(p.pull(&mut held, &cols[1], 1, 0.0, &mut out).map(|s| s.name()), Some("acog"));
-        let cols = p.cols(&held);
-        p.pull(&mut held, &cols[0], 0, 0.0, &mut out);
-        assert_eq!(held, gun);
+        assert!(Parts::accepts(&stack::build(&held(&port)), &cols[1], acog.id));
+        assert_eq!(hit(&mut p, &mut port, &cols, 1, 1, Some(acog)), None);
+        let cols = p.cols(&held(&port));
+        assert!(!Parts::accepts(&stack::build(&held(&port)), &cols[1], acog.id));
+        assert_eq!(hit(&mut p, &mut port, &cols, 1, 1, None).map(|s| s.name()), Some("acog"));
+        let cols = p.cols(&held(&port));
+        hit(&mut p, &mut port, &cols, 0, 0, None);
+        assert_eq!(held(&port), gun);
+        assert_eq!(out.len(), 4, "装两次、拆两次，各响一声");
     }
 
     /// 打印机的每条配方都认得出材料。

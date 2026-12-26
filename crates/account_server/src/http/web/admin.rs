@@ -41,6 +41,31 @@ pub fn routes() -> Router<App> {
         .route("/admin/ygg-log/list", get(fetch(|s, v| Ok(s.ygg_logs(None, v.page())))))
 }
 
+/// `/api/admin` 下的，[`super::api`] 认令牌、查管理员和权限范围。
+pub fn api() -> Router<App> {
+    Router::new()
+        .route("/api/admin/users", get(fetch(|s, v| Ok(s.list_users(&query(v), v.page())))))
+        .route("/api/admin/users/{id}", delete(act(delete_user)))
+        .route("/api/admin/users/{id}/email", put(act(email)))
+        .route("/api/admin/users/{id}/verification", put(act(verification)))
+        .route("/api/admin/users/{id}/nickname", put(act(nickname)))
+        .route("/api/admin/users/{id}/password", put(act(password)))
+        .route("/api/admin/users/{id}/score", put(act(score)))
+        .route("/api/admin/users/{id}/permission", put(act(permission)))
+        .route("/api/admin/players", get(fetch(|s, v| Ok(s.list_players(&query(v), v.page())))))
+        .route("/api/admin/players/{id}", delete(act(delete_player)))
+        .route("/api/admin/players/{id}/name", put(act(player_name)))
+        .route("/api/admin/players/{id}/owner", put(act(player_owner)))
+        .route("/api/admin/players/{id}/textures", put(act(player_texture)))
+        .route(
+            "/api/admin/closet/{id}",
+            get(fetch(|s, v| s.whole_closet(v.id()?))).post(act(|s, v| closet(s, v, true))).delete(act(|s, v| closet(s, v, false))),
+        )
+        .route("/api/admin/reports", get(fetch(|s, v| Ok(s.list_reports(&query(v), v.page())))))
+        .route("/api/admin/reports/{id}", put(act(review)))
+        .route("/api/admin/notifications", post(act(notify)))
+}
+
 type Outcome = Result<Done, Failure>;
 
 fn query(v: &Visit) -> String {

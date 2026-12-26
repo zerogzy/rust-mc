@@ -129,7 +129,7 @@ public final class Native {
 
     // ---- 方块实体（compat-bridge-3 design.md D3），只有能写世界的回调里行 ----
     /**
-     * 这一格走桥的方块实体：[编号, 每格五个数：物品或 -1、数量、磨损、tag、title, …]。编号在方块重放以后会变。
+     * 这一格走桥的方块实体：[编号, 每格六个数：物品或 -1、数量、磨损、tag、title、comps, …]。编号在方块重放以后会变。
      * 没有、不是走桥的是 null；这种回调里读不了时也是 null，写一条警告。
      */
     public static native int[] beRead(int x, int y, int z);
@@ -138,7 +138,7 @@ public final class Native {
     static native String beData(int x, int y, int z);
 
     /** 换掉一格，通知比较器。 */
-    static native void beSlot(int x, int y, int z, int slot, int item, int count, int damage, int tag, int title);
+    static native void beSlot(int x, int y, int z, int slot, int item, int count, int damage, int tag, int title, int comps);
 
     /** 换掉存的数据，通知比较器。 */
     static native void beSave(int x, int y, int z, String json);

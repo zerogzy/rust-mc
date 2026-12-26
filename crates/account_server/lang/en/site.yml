@@ -5,6 +5,16 @@ setup-code: Setup code (printed in the console when the server starts)
 dark-mode: Dark mode
 notifications: Notifications
 wrong-query: The search query is not valid.
+delete: Delete
+oauth-bad-client: This app does not exist, or its callback URL is not registered.
+granted-apps: Authorized apps
+granted-at: Authorized at
+scopes: Permissions
+revoke: Revoke
+revoke-confirm: This app will lose access to your account until you authorize it again.
+mail-needs-url: Mail cannot be sent yet. An administrator has to fill in the site address in the site options first.
+mail-not-accepted: The mail server did not accept it. Try again later or contact an administrator.
+verify-notice: Enter the email address of this account to verify it.
 api-root: Yggdrasil API address
 avatar-notice: In your closet, click "⋯" on a skin and choose "Set as avatar". The head of the skin is used.
 options:

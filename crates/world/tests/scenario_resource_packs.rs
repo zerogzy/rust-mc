@@ -132,11 +132,20 @@ fn swap_looks_and_back_remeshes_everything() {
     // 加载到一半时换：在途的先收完，停着的时候不派新的。视距大，一次派不完
     let mut half = Side::new(&pools, 12);
     let start = Instant::now();
-    while half.near.column(1, 1).is_none() {
+    let made = |s: &Side| (-12..=12).flat_map(|z| (-12..=12).map(move |x| (x, z))).find(|&(x, z)| s.near.mesh.meshed(x, z));
+    let (x, z) = loop {
         half.step();
-        assert!(start.elapsed() < WAIT, "等中间几列加载，超时");
-    }
-    // 结果只在 update 里收，刚派完活时一定有在途的：这时说"收完了"，换包就会把旧编号的网格留下来
+        if let Some(at) = made(&half) {
+            break at;
+        }
+        assert!(start.elapsed() < WAIT, "等第一列的网格，超时");
+    };
+    assert!(!half.near.settled(), "前提：做好一列时还没加载完");
+    // 造出一定能派的网格：做好的这一列说要重做，它周围 8 列也都在。不能只等列加载到：
+    // 列来得慢时，能做的可能刚好都做完、收回来了，这时确实没有在途的
+    half.near.mesh.remesh();
+    assert!((-1..=1).all(|dx| (-1..=1).all(|dz| half.near.mesh.column(x + dx, z + dz).is_some())), "前提：({x}, {z}) 能重做");
+    // 结果只在 update 里收，收完才派，所以刚派完活时一定有在途的：这时说"收完了"，换包就会把旧编号的网格留下来
     half.near.update((0, 0), STILL);
     assert!(!half.near.mesh.idle(), "刚派了活，却说没有在途的");
     half.stop();

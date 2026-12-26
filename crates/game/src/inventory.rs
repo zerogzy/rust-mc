@@ -84,7 +84,7 @@ impl Inventory {
             if let Some(i) = slot {
                 let dst = self.slot_mut(i);
                 let have = dst.map_or(0, |d| d.count);
-                let n = max_stack(s.id).saturating_sub(have).min(s.count);
+                let n = s.max().saturating_sub(have).min(s.count);
                 *dst = s.with(have + n);
                 s.count -= n;
                 if i < 36 && n > 0 {

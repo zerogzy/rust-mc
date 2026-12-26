@@ -1,5 +1,5 @@
 //! 场景测试：聊天栏里的 `/help`、停用的数据包里的结构（openspec 变更 commands-chat，`specs/commands-chat/spec.md`
-//! 的「help 命令」「数据包的启用和停用」）。这两条需求的其他场景在 `crates/sim/tests/`。
+//! 的「help 列出能用的指令」「数据包的启用和停用」）。这两条需求的其他场景在 `crates/sim/tests/`。
 //!
 //! 约定：
 //! - `/help` 从聊天栏发一行走 `commands::say`，测试模组和假翻译同 `scenario_mod_commands.rs`；
@@ -79,38 +79,37 @@ fn line_of(help: &[String], name: &str) -> usize {
 
 // ---------------- help 命令 ----------------
 
-// commands-chat / help 命令 / 聊天栏里有 FTB 和模组的
+// commands-chat / help 列出能用的指令 / 聊天栏里有模组的
 #[test]
-fn help_lists_vanilla_then_ftb_then_mods() {
+fn help_lists_vanilla_then_mods() {
     let mut c = controller(&[&MOD], true);
     let h = help(&mut c);
-    let (setblock, heal, ours) = (line_of(&h, "setblock"), line_of(&h, "heal"), line_of(&h, "rmctest"));
-    assert!(setblock < heal && heal < ours, "应依次是 /setblock、/heal、/rmctest，实际在第 {setblock}、{heal}、{ours} 行：{h:?}");
+    let ours = line_of(&h, "rmctest");
     assert_eq!(h[ours], "/rmctest <a>", "模组指令也写用法");
+    assert_eq!(find(&h, "heal"), None, "引擎里不应再有 FTB 的 /heal：{h:?}");
 
-    // 三段不混在一起：FTB 的全在原版的后面、模组的前面
-    let ftb: Vec<usize> = crate::essentials::COMMANDS.iter().map(|n| line_of(&h, n)).collect();
-    let (first, last) = (*ftb.iter().min().unwrap(), *ftb.iter().max().unwrap());
-    for n in ["help", "list", "version", "gamemode", "datapack"] {
-        assert!(line_of(&h, n) < first, "原版的 /{n} 应在 FTB 的前面：{h:?}");
+    // 两段不混在一起：除了测试模组的两条，全是原版的，都在前面
+    let first = ours.min(line_of(&h, "rmcadmin"));
+    assert_eq!(first, h.len() - 2, "模组的应在最后：{h:?}");
+    for n in ["setblock", "help", "list", "version", "gamemode", "datapack"] {
+        assert!(line_of(&h, n) < first, "原版的 /{n} 应在模组的前面：{h:?}");
     }
-    assert!(last < line_of(&h, "rmcadmin").min(ours), "模组的应在 FTB 的后面：{h:?}");
 }
 
-// commands-chat / help 命令 / 不允许作弊时
+// commands-chat / help 列出能用的指令 / 不允许作弊时
 #[test]
 fn help_without_cheats() {
     let mut c = controller(&[], false);
     let h = help(&mut c);
     line_of(&h, "help");
-    line_of(&h, "home");
+    line_of(&h, "list");
     assert_eq!(find(&h, "setblock"), None, "不允许作弊时不应有 /setblock：{h:?}");
 
     // 对照：同样的写法，允许作弊时找得到
     line_of(&help(&mut controller(&[], true)), "setblock");
 }
 
-// commands-chat / help 命令（需求正文：只给执行者有权限的）/ 模组里要 2 级的指令
+// commands-chat / help 列出能用的指令（需求正文：只给执行者有权限的）/ 模组里要 2 级的指令
 #[test]
 fn help_hides_mod_commands_without_permission() {
     let mut c = controller(&[&MOD], false);

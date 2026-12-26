@@ -336,7 +336,7 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 
 ### Requirement: 聊天栏执行原版命令
 
-聊天栏里 `/` 开头的一行，SHALL 先找写死的指令，再找模组注册的，最后找原版命令。反馈和报错的显示方式同模组指令。补全 SHALL 含有原版命令。
+聊天栏里 `/` 开头的一行，SHALL 先找模组注册的，再找原版命令。反馈和报错的显示方式同模组指令。补全 SHALL 含有原版命令。
 
 #### Scenario: 从聊天栏执行
 
@@ -369,7 +369,7 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 
 ### Requirement: 允许作弊
 
-每个世界 SHALL 记着允不允许作弊（照 `LevelSettings.allowCommands`）。单人游戏里，允许时玩家的命令权限 SHALL 是最高一级，不允许时 SHALL 是 0 级；原版命令和模组指令的执行、补全都看它。权限不够的命令 SHALL 当作没有：报 `command.unknown.command`，补全里不列。引擎写死的指令不看它。这一项 SHALL 写进存档；存档里没有时，按存档里玩家的游戏模式定：创造是允许，其余是不允许。
+每个世界 SHALL 记着允不允许作弊（照 `LevelSettings.allowCommands`）。单人游戏里，允许时玩家的命令权限 SHALL 是最高一级，不允许时 SHALL 是 0 级；原版命令和模组指令的执行、补全都看它。权限不够的命令 SHALL 当作没有：报 `command.unknown.command`，补全里不列。这一项 SHALL 写进存档；存档里没有时，按存档里玩家的游戏模式定：创造是允许，其余是不允许。
 
 #### Scenario: 不允许时执行
 

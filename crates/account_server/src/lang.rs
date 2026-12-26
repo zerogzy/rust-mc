@@ -89,6 +89,22 @@ pub fn group(locale: &str, group: &str) -> std::collections::BTreeMap<String, St
     out
 }
 
+/// 放进 HTML 前的转义，标签之间和引号括着的属性里都安全。
+pub fn esc(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// 填好参数的文字；没有这个键就返回键本身，和 Laravel 的 `trans()` 一样。
 pub fn text(locale: &str, key: &str, args: &[(&str, String)]) -> String {
     fill(line(locale, key).unwrap_or(key), args)

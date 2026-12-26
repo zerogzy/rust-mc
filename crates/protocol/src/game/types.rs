@@ -127,6 +127,31 @@ macro_rules! wire_enum {
 }
 pub(crate) use wire_enum;
 
+/// 写一个字段挨着字段编码的值，和给它 codec 的函数。`字段: 类型 = codec`。
+macro_rules! wire_struct {
+    ($(#[$m:meta])* $name:ident / $codec:ident { $($(#[$fm:meta])* $f:ident : $t:ty = $c:expr),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name { $($(#[$fm])* pub $f: $t),* }
+
+        fn $codec() -> impl $crate::codec::StreamCodec<Value = $name> {
+            $crate::codec::of(
+                |o, v: &$name| {
+                    $($c.encode(o, &v.$f)?;)*
+                    Ok(())
+                },
+                |i| Ok($name { $($f: $c.decode(i)?),* }),
+            )
+        }
+    };
+}
+pub(crate) use wire_struct;
+
+/// 一个"编号加内容"的枚举的编号超出范围。
+pub(crate) fn no_variant<T>(what: &str, n: i32) -> Result<T, CodecError> {
+    Err(CodecError(format!("{what} 没有第 {n} 项")))
+}
+
 wire_enum! {
     /// 照 `GameType`。
     GameType / GameTypeCodec { Survival, Creative, Adventure, Spectator }

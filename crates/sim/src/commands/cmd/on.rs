@@ -29,7 +29,7 @@ fn clicked(c: &Ctx, thing: u32, key: &str) -> Option<EntityId> {
     c.cmds.by_uuid(<[i32; 4]>::try_from(u.as_slice()).ok()?).filter(|e| *e == EntityId::Player)
 }
 
-fn related(c: &Ctx,me: EntityId, relation: &str) -> Vec<EntityId> {
+pub(in crate::commands) fn related(c: &Ctx, me: EntityId, relation: &str) -> Vec<EntityId> {
     let mobs = c.host.mobs();
     let riding = c.host.riding();
     let one = |e: Option<EntityId>| e.into_iter().collect::<Vec<_>>();

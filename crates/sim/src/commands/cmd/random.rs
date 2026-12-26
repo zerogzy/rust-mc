@@ -29,6 +29,18 @@ impl Default for Sequences {
     }
 }
 
+impl Sequences {
+    /// 拿出一个序列来抽（战利品表用），抽完用 [`Self::put`] 放回去。
+    pub(in crate::commands) fn take(&self, id: &str, world: u64) -> RandomSource {
+        let state = self.states.get(id).copied().unwrap_or_else(|| start(id, world, self.salt, self.world_seed, self.sequence_id));
+        RandomSource::from_state(state)
+    }
+
+    pub(in crate::commands) fn put(&mut self, id: &str, r: &RandomSource) {
+        self.states.insert(id.to_string(), r.state().unwrap_or_default());
+    }
+}
+
 /// splitmix64：数值提供器抽数用（`numbers.rs`）。
 pub(in crate::commands) fn next(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);

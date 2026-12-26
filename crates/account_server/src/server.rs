@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 use tokio::time::{Sleep, sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
+use crate::control::{self, Control};
 use crate::{Config, Site, StartError, TlsFiles, http};
 
 /// 同时最多多少个连接，多的等着。
@@ -43,6 +44,7 @@ pub struct AccountServer {
     site: Arc<Site>,
     addr: SocketAddr,
     https: bool,
+    control: Option<Control>,
     runtime: Option<Runtime>,
 }
 
@@ -63,7 +65,8 @@ pub fn start(config: Config) -> Result<AccountServer, StartError> {
     let https = tls.is_some();
     let router = http::router(http::App { site: site.clone(), trust_proxy: config.trust_proxy, https, addr });
     runtime.spawn(accept(listener, tls, router));
-    Ok(AccountServer { site, addr, https, runtime: Some(runtime) })
+    let control = runtime.block_on(control::listen(&config.data_dir, site.clone()));
+    Ok(AccountServer { site, addr, https, control, runtime: Some(runtime) })
 }
 
 impl AccountServer {
@@ -96,6 +99,8 @@ impl AccountServer {
 
 impl Drop for AccountServer {
     fn drop(&mut self) {
+        // 先删文件，别的程序不会再来连；数据文件还占着，不会删掉下一个服务器的
+        self.control = None;
         // 等正在写库的做完，再放开端口和数据文件
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_secs(5));

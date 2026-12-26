@@ -100,11 +100,13 @@ struct Workers {
     stop: Arc<AtomicBool>,
     blackhole: Arc<AtomicBool>,
     threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    /// 有线程一直等着收的 UDP 套接字，停的时候往这些地址各发一个空包叫醒它们。
+    waiting: Arc<Mutex<Vec<SocketAddr>>>,
 }
 
 impl Workers {
     fn new() -> Workers {
-        Workers { stop: Arc::default(), blackhole: Arc::default(), threads: Arc::default() }
+        Workers { stop: Arc::default(), blackhole: Arc::default(), threads: Arc::default(), waiting: Arc::default() }
     }
 
     fn spawn(threads: &Mutex<Vec<JoinHandle<()>>>, f: impl FnOnce() + Send + 'static) {
@@ -122,6 +124,11 @@ impl Drop for Workers {
             let all = std::mem::take(&mut *self.threads.lock().unwrap());
             if all.is_empty() {
                 return;
+            }
+            let waiting = self.waiting.lock().unwrap().clone();
+            if !waiting.is_empty() {
+                let s = UdpSocket::bind("127.0.0.1:0").expect("回环上绑不了端口，叫不醒中继的线程");
+                waiting.iter().for_each(|a| _ = s.send_to(&[], a));
             }
             for t in all {
                 let _ = t.join();
@@ -145,7 +152,7 @@ struct Packet {
     at: Instant,
     order: u64,
     via: Arc<UdpSocket>,
-    to: Option<SocketAddr>,
+    to: SocketAddr,
     data: Vec<u8>,
 }
 
@@ -184,22 +191,32 @@ impl UdpRelay {
         Workers::spawn(&workers.threads, move || deliver(&p, &stop));
 
         let (stop, hole) = (workers.stop.clone(), workers.blackhole.clone());
-        let threads = workers.threads.clone();
+        let (threads, waiting) = (workers.threads.clone(), workers.waiting.clone());
+        waiting.lock().unwrap().push(addr);
         Workers::spawn(&workers.threads, move || {
             let up = Mutex::new(Path::new(conditions, 0));
             let down = Arc::new(Mutex::new(Path::new(conditions, 1)));
             let mut sessions: HashMap<SocketAddr, Arc<UdpSocket>> = HashMap::new();
             receive(&front, &stop, |data, from| {
                 if !sessions.contains_key(&from) {
-                    let Ok(back) = local_udp().and_then(|s| s.connect(target).map(|()| Arc::new(s))) else { return };
+                    // 不 `connect` 到服务端：那样叫醒它的空包会被系统挡掉。
+                    let Ok((back, at)) = local_udp().and_then(|s| {
+                        let at = s.local_addr()?;
+                        Ok((Arc::new(s), at))
+                    }) else { return };
                     sessions.insert(from, back.clone());
+                    waiting.lock().unwrap().push(at);
                     let (front, down) = (front.clone(), down.clone());
                     let (pending, stop, hole) = (pending.clone(), stop.clone(), hole.clone());
                     Workers::spawn(&threads, move || {
-                        receive(&back, &stop, |data, _| forward(&pending, &down, &hole, &front, Some(from), data));
+                        receive(&back, &stop, |data, who| {
+                            if who == target {
+                                forward(&pending, &down, &hole, &front, from, data);
+                            }
+                        });
                     });
                 }
-                forward(&pending, &up, &hole, &sessions[&from], None, data);
+                forward(&pending, &up, &hole, &sessions[&from], target, data);
             });
         });
         Ok(UdpRelay { addr, workers })
@@ -218,18 +235,21 @@ impl UdpRelay {
 
 fn local_udp() -> io::Result<UdpSocket> {
     let s = UdpSocket::bind("127.0.0.1:0")?;
-    s.set_read_timeout(Some(POLL))?;
     let r = socket2::SockRef::from(&s);
     let _ = r.set_recv_buffer_size(1 << 20);
     let _ = r.set_send_buffer_size(1 << 20);
     Ok(s)
 }
 
+/// 一直等着收，不设接收超时：Windows 上包到的时候正好超时，会报超时，同时把这个包丢掉（机器忙时每十来次就有一次），
+/// 而且不记在 [`Conditions::loss`] 里。停的时候由 [`Workers`] 发一个空包叫醒。
 fn receive(s: &UdpSocket, stop: &AtomicBool, mut f: impl FnMut(&[u8], SocketAddr)) {
     let mut buf = vec![0; 65536];
     while !stop.load(Ordering::Relaxed) {
-        // 出错多半是超时，或者 Windows 上对面端口没开的回音，都接着收。
-        if let Ok((n, from)) = s.recv_from(&mut buf) {
+        // 出错多半是 Windows 上对面端口没开的回音，接着收。
+        if let Ok((n, from)) = s.recv_from(&mut buf)
+            && !stop.load(Ordering::Relaxed)
+        {
             f(&buf[..n], from);
         }
     }
@@ -240,7 +260,7 @@ fn forward(
     path: &Mutex<Path>,
     hole: &AtomicBool,
     via: &Arc<UdpSocket>,
-    to: Option<SocketAddr>,
+    to: SocketAddr,
     data: &[u8],
 ) {
     if hole.load(Ordering::Relaxed) {
@@ -271,10 +291,7 @@ fn deliver(p: &Pending, stop: &AtomicBool) {
         drop(h);
         let idle = due.is_empty();
         for Reverse(x) in due {
-            let _ = match x.to {
-                Some(a) => x.via.send_to(&x.data, a),
-                None => x.via.send(&x.data),
-            };
+            let _ = x.via.send_to(&x.data, x.to);
         }
         if let (true, Some(at)) = (idle, next) {
             // 每次最多睡一小会儿：后来的包可能更早到期。
@@ -603,6 +620,46 @@ mod tests {
         assert_ne!(a, run(3, 1));
         let lost = a.iter().filter(|l| **l).count();
         assert!((400..600).contains(&lost), "{lost}");
+    }
+
+    /// 不丢包的线路上隔一阵来一个包，一个都不能少。用接收超时收包时，这里会少几个。
+    /// 一个发送方用一个中继：共用一个的话包来得密，中继不会等到超时，测不出来。
+    #[test]
+    fn sparse_packets_all_arrive() {
+        const SENDERS: u8 = 24;
+        const PACKETS: u8 = 40;
+        // 确定的那一半：下面的收发靠碰巧才会少包。
+        assert_eq!(local_udp().unwrap().read_timeout().unwrap(), None, "中继的套接字设了接收超时");
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let target = server.local_addr().unwrap();
+        // 中继活到收完为止。发完再收：内核的缓冲装得下，收的这边不参与计时。
+        let relays: Vec<_> = (0..SENDERS).map(|_| UdpRelay::start(target, Conditions::default()).unwrap()).collect();
+        std::thread::scope(|s| {
+            for (who, relay) in relays.iter().enumerate() {
+                s.spawn(move || {
+                    let c = UdpSocket::bind("127.0.0.1:0").unwrap();
+                    for i in 0..PACKETS {
+                        c.send_to(&[who as u8, i], relay.addr()).unwrap();
+                        std::thread::sleep(Duration::from_millis(47 + (i as u64 * 7 + who as u64) % 10));
+                    }
+                });
+            }
+        });
+        server.set_nonblocking(true).unwrap();
+        let all = SENDERS as usize * PACKETS as usize;
+        let mut got = std::collections::BTreeSet::new();
+        let mut buf = [0; 16];
+        let end = Instant::now() + Duration::from_secs(20);
+        while got.len() < all && Instant::now() < end {
+            match server.recv_from(&mut buf) {
+                Ok((n, _)) => {
+                    assert_eq!(n, 2);
+                    got.insert((buf[0], buf[1]));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(1)),
+            }
+        }
+        assert_eq!(got.len(), all, "少了包");
     }
 
     #[test]

@@ -4,9 +4,11 @@
 //! 结果放进 [`Visit`]，处理函数只管业务。
 
 mod admin;
+mod api;
 mod auth;
 mod captcha;
 mod library;
+mod oauth;
 mod page;
 mod pages;
 mod user;
@@ -40,8 +42,11 @@ pub fn routes(app: &App) -> Router<App> {
         .merge(user::routes())
         .merge(library::routes())
         .merge(admin::routes())
+        .merge(oauth::routes())
         .merge(pages::routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), layer))
+        // 下面两组不认会话
+        .merge(api::routes(app))
 }
 
 type Answer = Result<Response, Response>;
@@ -82,6 +87,8 @@ pub struct Visit {
     pub locale: &'static str,
     /// 要 JSON 还是要页面。
     pub wants_json: bool,
+    /// 网址里 `?` 后面的原文。
+    pub query: String,
     /// 表单或 JSON 请求体，和查询参数合在一起，请求体优先。
     pub input: Map<String, Value>,
     /// 路径里 `{}` 的那几段。
@@ -282,6 +289,32 @@ fn form(text: &str) -> Map<String, Value> {
     out
 }
 
+/// 查询参数和请求体里的字段。上传的文件不读，留给处理函数。
+async fn read_input(request: &mut Request) -> Result<Map<String, Value>, Response> {
+    let kind = request.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let mut input = form(request.uri().query().unwrap_or_default());
+    if !changes(request.method()) || kind.starts_with("multipart/") {
+        return Ok(input);
+    }
+    let body = std::mem::replace(request.body_mut(), Body::empty());
+    let bytes = to_bytes(body, BODY_LIMIT).await.map_err(|_| StatusCode::PAYLOAD_TOO_LARGE.into_response())?;
+    if kind.contains("json") {
+        match serde_json::from_slice(&bytes) {
+            Ok(Value::Object(map)) => input.extend(map),
+            _ if bytes.is_empty() => {}
+            _ => return Err(StatusCode::BAD_REQUEST.into_response()),
+        }
+    } else {
+        input.extend(form(&String::from_utf8_lossy(&bytes)));
+    }
+    Ok(input)
+}
+
+/// 是不是要改东西的请求。
+fn changes(method: &Method) -> bool {
+    !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
 /// 没有这个网址时给浏览器看的一页。不认会话，当成没登录的。
 pub async fn not_found(app: &App, caller: Caller, headers: &HeaderMap) -> Response {
     let locale = cookie(headers, "locale").as_deref().and_then(locale).unwrap_or(caller.locale);
@@ -291,6 +324,7 @@ pub async fn not_found(app: &App, caller: Caller, headers: &HeaderMap) -> Respon
         caller,
         locale,
         wants_json: false,
+        query: String::new(),
         input: Map::new(),
         params: Vec::new(),
     };
@@ -311,13 +345,13 @@ fn guest_only(path: &str) -> bool {
 
 /// `changes`：是不是要改东西的请求。看材质谁都行，改要登录。
 fn login_only(path: &str, changes: bool) -> bool {
-    let always = ["/user", "/admin", "/auth/logout", "/auth/bind", "/skinlib/upload", "/skinlib/report"];
+    let always = ["/user", "/admin", "/oauth", "/auth/logout", "/auth/bind", "/skinlib/upload", "/skinlib/report"];
     always.iter().any(|p| within(path, p)) || changes && within(path, "/texture")
 }
 
 /// 开着 `require_verification` 时要先验证邮箱的。
 fn verified_only(path: &str) -> bool {
-    ["/user/player", "/skinlib/upload", "/skinlib/report", "/texture"].iter().any(|p| within(path, p))
+    ["/user/player", "/user/oauth", "/oauth", "/skinlib/upload", "/skinlib/report", "/texture"].iter().any(|p| within(path, p))
 }
 
 async fn layer(State(app): State<App>, caller: Caller, mut request: Request, next: Next) -> Response {
@@ -327,10 +361,9 @@ async fn layer(State(app): State<App>, caller: Caller, mut request: Request, nex
     let given = cookie(headers, SESSION).unwrap_or_default();
     let chosen = cookie(headers, "locale");
     let token = header("x-csrf-token");
-    let multipart = header("content-type").starts_with("multipart/");
-    let is_json = header("content-type").contains("json");
     let path = request.uri().path().to_owned();
-    let changes = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let query = request.uri().query().unwrap_or_default().to_owned();
+    let changes = changes(request.method());
     let opened = app.run(move |s| match s.session_user(&given) {
         Some(user) => (given, Some(user), false, s.is_installed()),
         None if s.is_guest(&given) => (given, None, false, s.is_installed()),
@@ -342,28 +375,16 @@ async fn layer(State(app): State<App>, caller: Caller, mut request: Request, nex
         Err(response) => return response,
     };
 
-    let mut input = form(request.uri().query().unwrap_or_default());
-    // 只认网址里的：请求体还没读
-    let asked = input.get("lang").and_then(Value::as_str).and_then(locale);
-    if changes && !multipart {
-        let body = std::mem::replace(request.body_mut(), Body::empty());
-        let Ok(bytes) = to_bytes(body, BODY_LIMIT).await else {
-            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-        };
-        if is_json {
-            match serde_json::from_slice(&bytes) {
-                Ok(Value::Object(map)) => input.extend(map),
-                _ if bytes.is_empty() => {}
-                _ => return StatusCode::BAD_REQUEST.into_response(),
-            }
-        } else {
-            input.extend(form(&String::from_utf8_lossy(&bytes)));
-        }
-    }
+    // 只认网址里的
+    let asked = form(&query).get("lang").and_then(Value::as_str).and_then(locale);
+    let input = match read_input(&mut request).await {
+        Ok(input) => input,
+        Err(response) => return response,
+    };
 
     let saved = user.as_ref().and_then(|u| u.locale.as_deref()).and_then(locale);
     let language = asked.or(saved).or(chosen.as_deref().and_then(locale)).unwrap_or(caller.locale);
-    let visit = Visit { session, user, caller, locale: language, wants_json, input, params: Vec::new() };
+    let visit = Visit { session, user, caller, locale: language, wants_json, query, input, params: Vec::new() };
     let token = if token.is_empty() { visit.text("_token").unwrap_or_default() } else { token };
     let refuse = |why: Refusal| {
         let visit = visit.clone();
@@ -385,7 +406,8 @@ async fn layer(State(app): State<App>, caller: Caller, mut request: Request, nex
             None if wants_json => Some(refuse(Refusal::new("auth.check.anonymous").status(401)).await),
             None => {
                 if *request.method() == Method::GET {
-                    let (session, to) = (visit.session.clone(), path.clone());
+                    let to = if visit.query.is_empty() { path.clone() } else { format!("{path}?{}", visit.query) };
+                    let session = visit.session.clone();
                     let _ = app.run(move |s| s.remember_path(&session, to)).await;
                 }
                 Some(Ok(redirect("/auth/login")))

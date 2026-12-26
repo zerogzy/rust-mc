@@ -1,0 +1,502 @@
+//! 物品组件（openspec 变更 commands-items，design.md D1～D3），照原版 26.3 `core/component/{DataComponentPatch,PatchedDataComponentMap}`。
+//!
+//! [`Stack`](crate::item::Stack) 里只放补丁的编号（`comps`，0 = 没有）。同样的补丁只有一个编号，比编号就是比内容；
+//! 补丁不释放。耐久和名字的纯文字不在补丁里，在 `Stack` 自己的字段里。组件名都是全名（`minecraft:lore`）。
+
+use crate::commands::nbt::{Compound, Tag};
+use crate::item::{Stack, title_id, title_text};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write;
+use std::sync::{LazyLock, RwLock};
+use world::blocks::reg;
+
+/// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
+pub type Patch = BTreeMap<String, Option<Tag>>;
+
+/// 一份补丁和常用的几样（不用每次去翻）。
+struct Entry {
+    patch: Patch,
+    max_stack: Option<u8>,
+    /// 外层 `None` = 照默认；里层 `None` = 去掉了。
+    max_damage: Option<Option<u16>>,
+    unbreakable: bool,
+}
+
+#[derive(Default)]
+struct Table {
+    list: Vec<&'static Entry>,
+    /// 补丁写成的文字 → 编号。
+    ids: HashMap<String, u32>,
+}
+
+static TABLE: LazyLock<RwLock<Table>> = LazyLock::new(RwLock::default);
+
+/// 补丁 → 编号；空的是 0。
+pub fn patch_id(patch: Patch) -> u32 {
+    if patch.is_empty() {
+        return 0;
+    }
+    let mut key = String::new();
+    for (k, v) in &patch {
+        let _ = match v {
+            Some(v) => write!(key, "{k}={v},"),
+            None => write!(key, "!{k},"),
+        };
+    }
+    let mut t = TABLE.write().unwrap_or_else(|e| e.into_inner());
+    if let Some(&id) = t.ids.get(&key) {
+        return id;
+    }
+    let int = |k: &str| patch.get(k).map(|v| v.as_ref().map(Tag::as_i64));
+    let entry = Entry {
+        max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
+        max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
+        unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
+        patch,
+    };
+    t.list.push(Box::leak(Box::new(entry)));
+    let id = t.list.len() as u32;
+    t.ids.insert(key, id);
+    id
+}
+
+fn entry(id: u32) -> Option<&'static Entry> {
+    let i = (id as usize).checked_sub(1)?;
+    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.get(i).copied()
+}
+
+/// 编号 → 补丁。
+pub fn patch(id: u32) -> &'static Patch {
+    static NONE: Patch = Patch::new();
+    entry(id).map_or(&NONE, |e| &e.patch)
+}
+
+/// 补丁写进存档的样子（`DataComponentPatch.CODEC` 的 SNBT）；没有补丁是空的。
+pub fn save(id: u32) -> String {
+    if id == 0 { String::new() } else { Tag::Compound(crate::commands::item_nbt::write_patch(patch(id))).to_string() }
+}
+
+/// 存档里的样子 → 编号；读不懂的当没有。
+pub fn load(s: &str) -> u32 {
+    match crate::commands::snbt::parse(s) {
+        Ok(Tag::Compound(c)) => patch_id(crate::commands::item_nbt::patch(&c)),
+        _ => 0,
+    }
+}
+
+/// 补丁改过的最大堆叠数。
+pub(crate) fn max_stack(id: u32) -> Option<u8> {
+    entry(id)?.max_stack
+}
+
+/// 物品本来的耐久是 `own` 时，带着补丁的耐久；不会坏的是 0（`ItemStack.isDamageableItem`）。
+pub(crate) fn durability(id: u32, own: u16) -> u16 {
+    match entry(id) {
+        None => own,
+        Some(e) if e.unbreakable => 0,
+        Some(e) => e.max_damage.map_or(own, |v| v.unwrap_or(0)),
+    }
+}
+
+// ---------------- 原版的名字和默认值 ----------------
+
+/// `data/vanilla_components.txt`，由 `tools/命令导出/components.py` 导出。
+struct Vanilla {
+    components: HashSet<&'static str>,
+    predicates: HashSet<&'static str>,
+    enchantments: HashSet<&'static str>,
+    common: Compound,
+    items: HashMap<&'static str, Compound>,
+}
+
+static VANILLA: LazyLock<Vanilla> = LazyLock::new(|| {
+    let mut v = Vanilla { components: HashSet::new(), predicates: HashSet::new(), enchantments: HashSet::new(), common: Compound::new(), items: HashMap::new() };
+    for line in include_str!("../data/vanilla_components.txt").lines() {
+        let mut words = line.split('\t');
+        let kind = words.next().unwrap_or_default();
+        let mut value = || {
+            let name = format!("minecraft:{}", words.next().unwrap_or_default());
+            let json: Value = serde_json::from_str(words.next().unwrap_or_default()).unwrap_or_else(|e| panic!("vanilla_components.txt 的 {name} 坏了：{e}"));
+            (name, of_json(&json))
+        };
+        match kind {
+            "component" => v.components = words.collect(),
+            "predicate" => v.predicates = words.collect(),
+            "enchantment" => v.enchantments = words.collect(),
+            "common" => v.common.extend([value()]),
+            "item" => {
+                let (name, tag) = value();
+                for item in words {
+                    v.items.entry(item).or_default().insert(name.clone(), tag.clone());
+                }
+            }
+            _ => panic!("vanilla_components.txt 里的 {kind} 不认识"),
+        }
+    }
+    v
+});
+
+/// json → NBT（`JsonOps` 转 `NbtOps`）：真假是字节，整数放得下就是 int。空值没有对应，当空字符串。
+pub(crate) fn of_json(v: &Value) -> Tag {
+    match v {
+        Value::Null => Tag::String(String::new()),
+        Value::Bool(b) => Tag::Byte(*b as i8),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => i32::try_from(i).map_or(Tag::Long(i), Tag::Int),
+            None => Tag::Double(n.as_f64().unwrap_or(0.0)),
+        },
+        Value::String(s) => Tag::String(s.clone()),
+        Value::Array(l) => Tag::List(l.iter().map(of_json).collect()),
+        Value::Object(m) => Tag::Compound(m.iter().map(|(k, v)| (k.clone(), of_json(v))).collect()),
+    }
+}
+
+fn known(set: &HashSet<&'static str>, id: &str) -> bool {
+    id.strip_prefix("minecraft:").is_some_and(|n| set.contains(n))
+}
+
+/// 能写在命令里的组件（全名）。
+pub fn is_component(id: &str) -> bool {
+    known(&VANILLA.components, id)
+}
+
+/// `~` 用的谓词（全名）。
+pub fn is_predicate(id: &str) -> bool {
+    known(&VANILLA.predicates, id)
+}
+
+/// 原版的附魔（全名）。引擎没有附魔，这里只认名字。
+pub fn is_enchantment(id: &str) -> bool {
+    known(&VANILLA.enchantments, id)
+}
+
+/// 这种物品默认的某个组件（`Item.components`）。引擎自己的物品只有每种都有的那些，和堆叠数、耐久。
+pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
+    let item = reg().item_of(id)?;
+    let own = item.ident.as_str().strip_prefix("minecraft:").and_then(|n| VANILLA.items.get(n));
+    match key {
+        "minecraft:max_stack_size" => return Some(Tag::Int(item.max_stack as i32)),
+        "minecraft:max_damage" => return (item.durability > 0).then_some(Tag::Int(item.durability as i32)),
+        "minecraft:damage" => return (item.durability > 0).then_some(Tag::Int(0)),
+        "minecraft:item_model" => return Some(Tag::String(item.ident.as_str().to_string())),
+        "minecraft:item_name" => {
+            let kind = if item.block.is_some() { "block" } else { "item" };
+            let key = format!("{kind}.{}.{}", item.ident.namespace(), item.ident.path().replace('/', "."));
+            return Some(Tag::Compound(Compound::from([("translate".to_string(), Tag::String(key))])));
+        }
+        _ => {}
+    }
+    own.and_then(|c| c.get(key)).or_else(|| VANILLA.common.get(key)).cloned()
+}
+
+/// 按完整 id 查默认组件；引擎没有的原版物品也查得到。
+pub(crate) fn default_named(id: &str, key: &str) -> Option<Tag> {
+    match reg().item(id) {
+        Some(id) => default_of(id, key),
+        None => VANILLA.items.get(id.strip_prefix("minecraft:")?).and_then(|c| c.get(key)).or_else(|| VANILLA.common.get(key)).cloned(),
+    }
+}
+
+// ---------------- 一叠物品的组件 ----------------
+
+/// 物品现在的某个组件：补丁盖过默认的。
+pub fn get(s: &Stack, key: &str) -> Option<Tag> {
+    match key {
+        "minecraft:damage" if s.damage > 0 => return Some(Tag::Int(s.damage as i32)),
+        "minecraft:custom_name" => return custom_name(s),
+        _ => {}
+    }
+    match patch(s.comps).get(key) {
+        Some(v) => v.clone(),
+        None => default_of(s.id, key),
+    }
+}
+
+/// 起的名字：纯文字以 `title` 为准（铁砧改的是它），文字没变时用补丁里带颜色的那份。
+fn custom_name(s: &Stack) -> Option<Tag> {
+    if s.title == 0 {
+        return None;
+    }
+    let text = title_text(s.title);
+    let rich = patch(s.comps).get("minecraft:custom_name").and_then(Option::as_ref);
+    Some(rich.filter(|t| plain(t) == text).cloned().unwrap_or_else(|| Tag::String(text.to_string())))
+}
+
+/// 文字组件的纯文字；要翻译的是它的键。
+fn plain(t: &Tag) -> String {
+    show(t, &|key, _| key.to_string()).0
+}
+
+/// 文字组件写出来的字和第一个颜色。`tr` 查语言表（键，参数）。物品上的文字不解析选择器、分数这些要执行者的内容。
+pub fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String) -> (String, Option<u32>) {
+    match t {
+        Tag::String(s) => (s.clone(), None),
+        Tag::List(l) => l.iter().map(|t| show(t, tr)).fold((String::new(), None), |a, b| (a.0 + &b.0, a.1.or(b.1))),
+        Tag::Compound(c) => {
+            let word = |k: &str| c.get(k).and_then(Tag::as_str);
+            let own = if let Some(s) = word("text") {
+                s.to_string()
+            } else if let Some(key) = word("translate") {
+                let args: Vec<String> = match c.get("with") {
+                    Some(Tag::List(l)) => l.iter().map(|t| show(t, tr).0).collect(),
+                    _ => Vec::new(),
+                };
+                let s = tr(key, &args);
+                word("fallback").filter(|_| s == key).map_or(s, str::to_string)
+            } else {
+                String::new()
+            };
+            let more = c.get("extra").map_or((String::new(), None), |t| show(t, tr));
+            (own + &more.0, word("color").and_then(crate::commands::text_color).or(more.1))
+        }
+        t => (t.as_f64().map_or_else(String::new, |v| v.to_string()), None),
+    }
+}
+
+/// 组件给的名字（`getHoverName`）：起的名字、书名、改过的 `item_name`；都没有是 None，用物品本来的名字。
+pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String, Option<u32>)> {
+    if let Some(t) = custom_name(s) {
+        return Some(show(&t, tr));
+    }
+    let own = patch(s.comps);
+    if let Some(Some(Tag::Compound(book))) = own.get("minecraft:written_book_content") {
+        // `title` 可以是文字，也可以是 {raw: 文字}
+        let title = book.get("title").and_then(|t| t.as_str().or_else(|| t.as_compound()?.get("raw")?.as_str()));
+        if let Some(t) = title.filter(|t| !t.trim().is_empty()) {
+            return Some((t.to_string(), None));
+        }
+    }
+    own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, |t| show(t, tr)))
+}
+
+/// 照 `ItemStack.applyComponents` 把 `more` 加到物品上。和默认一样的不留在补丁里。
+pub fn apply(s: &mut Stack, more: &Patch) {
+    let mut now = patch(s.comps).clone();
+    for (k, v) in more {
+        match (k.as_str(), v) {
+            ("minecraft:damage", Some(v)) => {
+                s.damage = v.as_i64().clamp(0, u16::MAX as i64) as u16;
+                now.remove(k);
+                continue;
+            }
+            ("minecraft:damage", None) => s.damage = 0,
+            ("minecraft:custom_name", v) => {
+                s.title = v.as_ref().map_or(0, |t| title_id(&plain(t)));
+                now.remove(k);
+                // 纯文字的 `title` 里已经有了；去掉名字就是没有名字
+                if let Some(t) = v.as_ref().filter(|t| !matches!(t, Tag::String(_))) {
+                    now.insert(k.clone(), Some(t.clone()));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let own = default_of(s.id, k);
+        let same = match (v, &own) {
+            (Some(a), Some(b)) => equal(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            now.remove(k);
+        } else {
+            now.insert(k.clone(), v.clone());
+        }
+    }
+    s.comps = patch_id(now);
+}
+
+/// 物品身上和默认不一样的全部组件（`ItemStack.getComponentsPatch`），耐久和名字也在里面。
+pub fn of_stack(s: &Stack) -> Patch {
+    let mut p = patch(s.comps).clone();
+    if s.damage > 0 {
+        p.insert("minecraft:damage".into(), Some(Tag::Int(s.damage as i32)));
+    }
+    match custom_name(s) {
+        Some(t) => drop(p.insert("minecraft:custom_name".into(), Some(t))),
+        None => drop(p.remove("minecraft:custom_name")),
+    }
+    p
+}
+
+/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`unbreakable`）：(字, 颜色, 斜不斜)。
+pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
+    let mut out = Vec::new();
+    if s.comps == 0 {
+        return out;
+    }
+    if let Some(Tag::List(l)) = get(s, "minecraft:lore") {
+        for t in &l {
+            // ItemLore.LORE_STYLE：深紫斜体，自己写了的照自己的
+            let upright = t.as_compound().and_then(|c| c.get("italic")).is_some_and(|v| v.as_i64() == 0);
+            let (text, color) = show(t, tr);
+            out.push((text, color.unwrap_or(0xAA00AA), !upright));
+        }
+    }
+    if entry(s.comps).is_some_and(|e| e.unbreakable) {
+        out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
+    }
+    out
+}
+
+/// 两个组件的值一不一样。原版比的是解析好的对象，所以数字不看类型。
+pub fn equal(a: &Tag, b: &Tag) -> bool {
+    match (a, b) {
+        (Tag::Compound(a), Tag::Compound(b)) => a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| equal(v, w))),
+        (Tag::List(a), Tag::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(v, w)| equal(v, w)),
+        _ => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => a == b,
+        },
+    }
+}
+
+// ---------------- 检查写法 ----------------
+
+/// 查组件的值，返回统一了写法的值（design.md D3：只查起作用的和战利品表要看的，别的原样收下）。
+pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
+    let int = |lo: i64, hi: i64| {
+        let n = v.as_f64().ok_or_else(|| format!("Not a number: {v}"))? as i64;
+        if (lo..=hi).contains(&n) { Ok(Tag::Int(n as i32)) } else { Err(format!("Value must be within range [{lo};{hi}]: {n}")) }
+    };
+    match key {
+        "minecraft:max_stack_size" => int(1, 99),
+        "minecraft:max_damage" => int(1, i32::MAX as i64),
+        "minecraft:damage" => int(0, i32::MAX as i64),
+        "minecraft:unbreakable" => v.as_compound().map(|_| Tag::compound()).ok_or_else(|| format!("Not a map: {v}")),
+        "minecraft:custom_name" | "minecraft:item_name" => text(&v).map(|()| v),
+        "minecraft:lore" => match &v {
+            Tag::List(l) if l.len() > 256 => Err(format!("Got {} lines, but maximum is 256", l.len())),
+            Tag::List(l) => l.iter().try_for_each(text).map(|()| v),
+            _ => Err(format!("Not a list: {v}")),
+        },
+        // `CustomData.CODEC`：也收写成文字的
+        "minecraft:custom_data" => match &v {
+            Tag::Compound(_) => Ok(v),
+            Tag::String(s) => match crate::commands::snbt::parse(s) {
+                Ok(t @ Tag::Compound(_)) => Ok(t),
+                _ => Err(format!("Not a map: {v}")),
+            },
+            _ => Err(format!("Not a map: {v}")),
+        },
+        "minecraft:enchantments" | "minecraft:stored_enchantments" => {
+            let mut out = Compound::new();
+            for (k, l) in v.as_compound().ok_or_else(|| format!("Not a map: {v}"))? {
+                let id = crate::commands::full_id(k);
+                if !is_enchantment(&id) {
+                    return Err(format!("Failed to get element {id}"));
+                }
+                let l = l.as_f64().ok_or_else(|| format!("Not a number: {l}"))? as i64;
+                if !(1..=255).contains(&l) {
+                    return Err(format!("Value must be within range [1;255]: {l}"));
+                }
+                out.insert(id, Tag::Int(l as i32));
+            }
+            Ok(Tag::Compound(out))
+        }
+        "minecraft:container" => match &v {
+            Tag::List(l) if l.iter().all(|t| t.as_compound().is_some_and(|c| c.contains_key("slot") && c.get("item").is_some_and(|i| i.as_compound().is_some()))) => Ok(v),
+            _ => Err(format!("Not a list of slots: {v}")),
+        },
+        _ => Ok(v),
+    }
+}
+
+/// 文字组件的写法：字符串、列表、带内容的对象。
+fn text(t: &Tag) -> Result<(), String> {
+    crate::commands::check_text(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stack(name: &str) -> Stack {
+        Stack::named(name, 1).unwrap()
+    }
+
+    fn set(s: &mut Stack, k: &str, v: Option<Tag>) {
+        apply(s, &Patch::from([(format!("minecraft:{k}"), v)]));
+    }
+
+    /// 和默认一样的不留，同样的补丁同一个编号。
+    #[test]
+    fn patches_are_interned_without_defaults() {
+        let (mut a, mut b) = (stack("stone"), stack("stone"));
+        set(&mut a, "max_stack_size", Some(Tag::Int(64)));
+        assert_eq!(a.comps, 0);
+        set(&mut a, "rarity", Some(Tag::String("epic".into())));
+        assert!(!a.same(&b));
+        set(&mut b, "rarity", Some(Tag::String("epic".into())));
+        assert!(a.same(&b));
+        set(&mut a, "rarity", Some(Tag::String("common".into())));
+        assert_eq!(a.comps, 0);
+    }
+
+    #[test]
+    fn stack_size_and_durability_follow_components() {
+        let mut s = stack("iron_pickaxe");
+        let own = s.durability();
+        assert_eq!((s.max(), get(&s, "minecraft:max_damage")), (1, Some(Tag::Int(own as i32))));
+        set(&mut s, "max_damage", Some(Tag::Int(3)));
+        assert_eq!(s.wear(2).map(|s| s.damage), Some(2));
+        assert_eq!(s.wear(3), None);
+        set(&mut s, "unbreakable", Some(Tag::compound()));
+        assert_eq!(s.wear(100), Some(s));
+        // 去掉默认的：没有耐久了
+        let mut s = stack("iron_pickaxe");
+        set(&mut s, "max_damage", None);
+        assert_eq!((s.durability(), get(&s, "minecraft:max_damage")), (0, None));
+        let mut s = stack("stone");
+        set(&mut s, "max_stack_size", Some(Tag::Int(16)));
+        assert_eq!(s.max(), 16);
+    }
+
+    /// 带颜色的名字读得回来；铁砧改过名以后以改的为准。
+    #[test]
+    fn rich_name_yields_to_a_new_title() {
+        let rich = Tag::Compound(Compound::from([("text".into(), Tag::String("x".into())), ("color".into(), Tag::String("red".into()))]));
+        let mut s = stack("stone");
+        set(&mut s, "custom_name", Some(rich.clone()));
+        assert_eq!((title_text(s.title), get(&s, "minecraft:custom_name")), ("x", Some(rich)));
+        s.title = title_id("y");
+        assert_eq!(get(&s, "minecraft:custom_name"), Some(Tag::String("y".into())));
+        set(&mut s, "custom_name", None);
+        assert_eq!((s.title, s.comps), (0, 0));
+    }
+
+    /// 导出的默认值和引擎自己的堆叠数、耐久对得上，不然条件和实际不一致。
+    #[test]
+    fn exported_defaults_match_the_engine() {
+        let mut bad = Vec::new();
+        for i in &reg().items {
+            let Some(c) = i.ident.as_str().strip_prefix("minecraft:").and_then(|n| VANILLA.items.get(n)) else { continue };
+            let max = c.get("minecraft:max_stack_size").map_or(64, Tag::as_i64);
+            let damage = c.get("minecraft:max_damage").map_or(0, Tag::as_i64);
+            if (max, damage) != (i.max_stack as i64, i.durability as i64) {
+                bad.push(format!("{}：原版 {max}/{damage}，引擎 {}/{}", i.ident.as_str(), i.max_stack, i.durability));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn checks_values() {
+        assert_eq!(check("minecraft:max_stack_size", Tag::Byte(16)), Ok(Tag::Int(16)));
+        for (k, v) in [
+            ("max_stack_size", Tag::Int(0)),
+            ("max_stack_size", Tag::Int(100)),
+            ("max_damage", Tag::Int(0)),
+            ("unbreakable", Tag::Int(1)),
+            ("lore", Tag::String("a".into())),
+            ("custom_data", Tag::Int(1)),
+            ("enchantments", Tag::Compound(Compound::from([("nosuch".into(), Tag::Int(1))]))),
+            ("enchantments", Tag::Compound(Compound::from([("sharpness".into(), Tag::Int(0))]))),
+        ] {
+            assert!(check(&format!("minecraft:{k}"), v.clone()).is_err(), "{k}={v} 应报错");
+        }
+        let e = check("minecraft:enchantments", Tag::Compound(Compound::from([("silk_touch".into(), Tag::Byte(1))])));
+        assert_eq!(e, Ok(Tag::Compound(Compound::from([("minecraft:silk_touch".into(), Tag::Int(1))]))));
+    }
+}

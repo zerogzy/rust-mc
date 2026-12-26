@@ -47,7 +47,8 @@ impl Place {
     /// `getData`
     pub fn load(&self, c: &mut Ctx) -> Res<Tag> {
         Ok(match self {
-            Place::Entity(e) => Tag::Compound(entity_nbt::save(c.cmds, c.host, *e).unwrap_or_default()),
+            // 和选择器的 `nbt=` 是同一份（`NbtPredicate.getEntityTagToCompare`），玩家有 `SelectedItem`
+            Place::Entity(e) => Tag::Compound(entity_nbt::for_test(c.cmds, c.host, *e).unwrap_or_default()),
             Place::Block(p) => {
                 let mut got = None;
                 c.host.edit(&mut |e| got = block_nbt::save(e, *p));

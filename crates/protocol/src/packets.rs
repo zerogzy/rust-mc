@@ -142,6 +142,13 @@ pub type TagMap = Arc<BTreeMap<Identifier, Vec<u32>>>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateTags(pub Vec<(Identifier, TagMap)>);
 
+impl UpdateTags {
+    /// 编码后大约多少字节。
+    pub(crate) fn size(&self) -> usize {
+        64 + self.0.iter().flat_map(|(_, tags)| tags.values()).map(|ids| 32 + ids.len() * 2).sum::<usize>()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateEnabledFeatures(pub Vec<Identifier>);
 
@@ -277,7 +284,7 @@ fn registry_data() -> impl StreamCodec<Value = RegistryData> {
     )
 }
 
-fn update_tags() -> impl StreamCodec<Value = UpdateTags> {
+pub(crate) fn update_tags() -> impl StreamCodec<Value = UpdateTags> {
     of(
         |o, v: &UpdateTags| {
             o.write_count(v.0.len())?;
@@ -561,9 +568,7 @@ impl Protocols {
                 r.entries.iter().map(|(id, d)| id.as_str().len() + 4 + d.as_ref().map_or(0, |d| d.len())).sum()
             })
             .add_packet("minecraft:update_enabled_features", list(IDENTIFIER).map(UpdateEnabledFeatures, |f| f.0.clone()), CONTROL)
-            .add_packet_sized("minecraft:update_tags", update_tags(), bulk, |t| {
-                t.0.iter().flat_map(|(_, tags)| tags.values()).map(|ids| 32 + ids.len() * 2).sum()
-            })
+            .add_packet_sized("minecraft:update_tags", update_tags(), bulk, UpdateTags::size)
             .add_packet("minecraft:select_known_packs", known_packs(), CONTROL)
             .add_packet("minecraft:brand", brand(), CONTROL)
             .add_packet("neoforge:register", unit(ModdedNetworkQuery), CONTROL)

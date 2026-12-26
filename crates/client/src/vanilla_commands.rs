@@ -7,6 +7,7 @@ use crate::interact::EditWorld;
 use glam::DVec3;
 use serde_json::Value;
 use sim::commands::Commands;
+use sim::commands::packs::Packs;
 #[cfg(test)]
 use sim::commands::Outcome;
 #[cfg(test)]
@@ -37,7 +38,7 @@ impl crate::App {
     pub(crate) fn commands_show(&mut self) {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/datapacks");
         let c = &mut self.camera;
-        c.game.cmd.engine = Commands::new(Some(dir), &c.game.lv.hooks);
+        c.game.cmd.engine = Commands::with_packs(Packs::open(Some(dir), None).with_jar(crate::paths::jar()), &c.game.lv.hooks);
         for (id, why) in c.game.cmd.engine.failed() {
             eprintln!("测试数据包的函数 {id} 没有载入：{why}");
         }

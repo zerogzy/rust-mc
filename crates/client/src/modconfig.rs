@@ -17,6 +17,10 @@ pub fn dir(args: &[String]) -> Result<PathBuf, String> {
 pub fn load() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let hooks = crate::hooks::shared();
-    crate::commands::warn_shadowed(&hooks);
+    // 模组附件里的物品和存档里的写法一样（烟花、枪、染色都留着，ftb-essentials-mod design.md D1）
+    sim::hooks::server::set_stack_codec((
+        |s| crate::save::pack(Some(s)).and_then(|i| serde_json::to_value(i).ok()),
+        |v| crate::save::unpack(&serde_json::from_value(v.clone()).ok()),
+    ));
     hooks.load_configs(&dir(&args)?)
 }

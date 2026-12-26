@@ -22,7 +22,7 @@ use world::swap::Swap;
 /// 最多同时有这么多个，满了丢最早的（原版 `ParticleGroup` 每组也是这个数）。
 pub const MAX: usize = 16384;
 /// 没有“远处也显示”的，离镜头超过这么远不放（`ClientLevel.doAddParticle`）。
-const FAR: f64 = 32.0;
+pub const FAR: f64 = 32.0;
 
 /// `minecraft:<名字>`。
 pub fn vanilla_id(name: &str) -> Identifier {
@@ -189,33 +189,48 @@ impl Particles {
 
     /// 执行放粒子的命令（`ClientPacketListener.handleParticleEvent`）。`camera` 是镜头的位置。
     pub fn put(&mut self, c: &ParticleCmd, camera: DVec3) {
+        for (pos, vel) in self.scatter(c, MAX as u32) {
+            let Some(p) = self.spawn(c.particle, c.color, pos, vel, camera) else { continue };
+            // ScalableParticleOptionsBase：大小、寿命都乘上倍数
+            if c.scale != 1.0 {
+                p.quad_size *= c.scale;
+                p.lifetime = ((p.lifetime as f32 * c.scale) as i32).max(1);
+            }
+        }
+    }
+
+    /// 一条命令放的每一个的位置和速度参数，最多 `most` 个。
+    pub fn scatter(&mut self, c: &ParticleCmd, most: u32) -> Vec<(DVec3, DVec3)> {
         if c.count == 0 {
-            return self.add(c.particle, c.color, c.pos, c.dist * c.speed, camera);
+            return vec![(c.pos, c.dist * c.speed)];
         }
+        let r = &mut self.random;
+        let mut gauss = || DVec3::new(r.next_gaussian(), r.next_gaussian(), r.next_gaussian());
         // 一次放得比上限还多时，只有最后这些留得下来
-        for _ in 0..c.count.min(MAX as u32) {
-            let r = &mut self.random;
-            let mut gauss = || DVec3::new(r.next_gaussian(), r.next_gaussian(), r.next_gaussian());
-            let (o, v) = (gauss() * c.dist, gauss() * c.speed);
-            self.add(c.particle, c.color, c.pos + o, v, camera);
-        }
+        (0..c.count.min(most)).map(|_| (c.pos + gauss() * c.dist, gauss() * c.speed)).collect()
     }
 
     /// `ClientLevel.addParticle`：放一个。
     pub fn add(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3, camera: DVec3) {
+        self.spawn(id, color, pos, vel, camera);
+    }
+
+    fn spawn(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3, camera: DVec3) -> Option<&mut SpriteParticle> {
         let kinds = self.kinds();
         let Some(&kind) = kinds.index.get(&id) else {
-            return world::log::warn_once(format!("放粒子：没有 {id} 这种粒子，或者没有注册它的样子，不放"));
+            world::log::warn_once(format!("放粒子：没有 {id} 这种粒子，或者没有注册它的样子，不放"));
+            return None;
         };
         let k = &kinds.list[kind];
         if !k.override_limiter && camera.distance_squared(pos) > FAR * FAR {
-            return;
+            return None;
         }
         let p = k.provider.create_particle(&mut ParticleCtx { pos, vel, color, sprites: k.sprites.len(), random: &mut self.random });
         if self.list.len() >= MAX {
             self.list.pop_front();
         }
         self.list.push_back(Live { kind, p });
+        self.list.back_mut().map(|l| &mut l.p)
     }
 
     /// 每游戏刻。`player` 是玩家的（脚下的位置, 速度）；这一刻冒出来的下一刻才开始走。

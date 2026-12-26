@@ -8,11 +8,15 @@ use game::menu::HERE;
 use game::{Action, Game, NoHost, Out, Show, Source, Ticked};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
+use sim::hooks::command::literal;
+use sim::hooks::server::VanillaMenu;
+use sim::hooks::{Cmd, Env, ModDef, build};
 use sim::item::Stack;
 use sim::level::{BlockEntity, kind};
 use sim::player::{GameMode, Keys};
 use sim::uses::Menu;
 use std::collections::HashMap;
+use std::sync::Arc;
 use world::{AIR, BlockId, STONE};
 
 #[derive(Default)]
@@ -128,7 +132,7 @@ fn 移动键经输入动作() {
     assert!(g.player.pos.distance(stop) < 1e-3, "松开以后应停下");
 }
 
-// game-authority / 命令由权威一侧执行 / 原版命令
+// game-authority / 指令由权威一侧执行 /原版命令
 #[test]
 fn 原版命令() {
     let (mut g, mut w) = game();
@@ -139,7 +143,7 @@ fn 原版命令() {
     assert_eq!(lines[0].1, WHITE);
 }
 
-// game-authority / 命令由权威一侧执行 / 不认识的命令
+// game-authority / 指令由权威一侧执行 /不认识的命令
 #[test]
 fn 不认识的命令() {
     let (mut g, mut w) = game();
@@ -152,24 +156,50 @@ fn 不认识的命令() {
     assert!(w.0.is_empty(), "世界不变");
 }
 
-// game-authority / 命令由权威一侧执行 / 写死的传送
-#[test]
-fn 写死的传送() {
-    let (mut g, mut w) = game();
-    let home = g.player.pos;
-    let lines = g.command("/sethome", &mut w, &tr);
-    assert_eq!(lines, [("ftbessentials.home.set".to_string(), WHITE)]);
-    g.player.pos = home + DVec3::new(30.0, 0.0, -7.0);
-    g.command("/home", &mut w, &tr);
-    assert!(g.player.pos.distance(home) < 1e-6, "应回到设家的位置，实际 {:?}", g.player.pos);
+/// 测试模组的指令要去的地方。
+const FAR: DVec3 = DVec3::new(30.5, 64.0, -6.5);
+
+/// `/rmctp` 交传送，`/rmccraft` 交打开工作台。
+static MOD: ModDef = ModDef {
+    id: "rmc_test_tick",
+    deps: &[],
+    init: |r| {
+        r.register_commands(|d| {
+            d.register(literal("rmctp").executes(|c| {
+                c.ctx.cmd(Cmd::Teleport { pos: FAR, rot: None });
+                Ok(1)
+            }));
+            d.register(literal("rmccraft").executes(|c| {
+                c.ctx.cmd(Cmd::OpenMenu { menu: VanillaMenu::Crafting, title: None });
+                Ok(1)
+            }));
+        });
+    },
+};
+
+/// 装着测试模组的一局。
+fn modded() -> (Game, Flat) {
+    let (mut g, w) = game();
+    g.lv.set_hooks(Arc::new(build(&[&MOD], &Env::default()).expect("建事件总线应当成功")));
+    (g, w)
 }
 
-// game-authority / 命令由权威一侧执行 / 要开界面的指令
+// game-authority / 指令由权威一侧执行 / 模组指令传送玩家
+#[test]
+fn 模组指令传送玩家() {
+    let (mut g, mut w) = modded();
+    assert!(g.player.pos.distance(FAR) > 10.0, "前提：离得远");
+    let lines = g.command("/rmctp", &mut w, &tr);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert!(g.player.pos.distance(FAR) < 1e-6, "应在 {FAR}，实际 {:?}", g.player.pos);
+}
+
+// game-authority / 指令由权威一侧执行 / 要开界面的指令
 #[test]
 fn 要开界面的指令() {
-    let (mut g, mut w) = game();
+    let (mut g, mut w) = modded();
     assert!(g.menu.menu.is_none(), "前提：没开着方块的容器");
-    g.command("/crafting", &mut w, &tr);
+    g.command("/rmccraft", &mut w, &tr);
     assert_eq!(g.menu.menu, Some(Menu::Craft(HERE)));
     assert!(g.out.iter().any(|o| matches!(o, Out::Open { menu: Menu::Craft(p), .. } if *p == HERE)), "应通知界面打开");
     // 随身的界面不看距离：走几刻还开着
@@ -179,7 +209,7 @@ fn 要开界面的指令() {
     assert_eq!(g.menu.menu, Some(Menu::Craft(HERE)));
 }
 
-// game-authority / 命令由权威一侧执行 / 死着时发命令
+// game-authority / 指令由权威一侧执行 /死着时发命令
 #[test]
 fn 死着照常执行() {
     let (mut g, mut w) = game();
@@ -190,12 +220,12 @@ fn 死着照常执行() {
     assert_eq!(g.time.now(), 1000.0);
 }
 
-// 补充：命令宿主的方法都接上了——`/help` 列得到写死的指令，`/debug function` 写到给的目录、用给的时间
+// 补充：命令宿主的方法都接上了——`/help` 列得到模组的指令，`/debug function` 写到给的目录、用给的时间
 #[test]
 fn 宿主接上了() {
-    let (mut g, mut w) = game();
+    let (mut g, mut w) = modded();
     let lines = g.command("/help", &mut w, &tr);
-    assert!(lines.iter().any(|l| l.0 == "/heal"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.0 == "/rmctp"), "{lines:?}");
 
     let dir = std::env::temp_dir().join(format!("rmc-test-game-debug-{}", std::process::id()));
     let pack = dir.join("datapacks/a");

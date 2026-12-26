@@ -5,6 +5,7 @@
 //! 单独跑：`account_server serve <目录>`；嵌进别的程序：[`start`]。
 
 pub mod config;
+mod control;
 mod db;
 mod http;
 mod image;
@@ -16,10 +17,11 @@ mod server;
 mod signing;
 mod site;
 
-pub use config::{Clock, Config, TlsFiles};
+pub use config::{Clock, Config, Encryption, Mail, TlsFiles};
+pub use control::command_in;
 pub use model::{Permission, TextureKind};
 pub use server::{AccountServer, start};
-pub use site::{NewUser, Refusal, Site};
+pub use site::{CommandError, NewUser, Refusal, Site, command, command_usage, needs_password};
 
 use std::fmt;
 use std::path::Path;

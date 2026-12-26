@@ -1,7 +1,8 @@
-//! 方块状态和方块实体的 NBT，照原版 26.3 `NbtUtils.readBlockState`、`BlockEntity.saveWithFullMetadata`、`ContainerHelper`、
+//! 方块状态和方块实体的 NBT，照原版 26.3 `BlockState.CODEC`、`BlockEntity.saveWithFullMetadata`、`ContainerHelper`、
 //! `SignText`、`AbstractFurnaceBlockEntity`、`HopperBlockEntity`（openspec 变更 commands-entity-data design.md D5）。
 
 use super::entities::flat;
+use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
 use crate::item::{title_id, title_text};
 use crate::level::{BlockEntity, Kind, Sign, has_entity_at, kind};
@@ -11,15 +12,24 @@ use world::BlockId;
 use world::blocks::reg;
 
 /// `DyeColor` 的次序。
-const DYES: [&str; 16] =
+pub(crate) const DYES: [&str; 16] =
     ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
 
-/// `{Name, Properties}` → 方块状态；引擎没有这种方块是 None。不认识的属性、不合适的值忽略。
-pub(crate) fn state(c: &Compound) -> Option<BlockId> {
+/// 方块状态写的是哪种方块（完整 id）：`"stone"` 或者 `{id, properties}`（`BlockState.CODEC`）。
+pub(crate) fn state_id(t: &Tag) -> Option<String> {
+    let id = match t {
+        Tag::Compound(c) => c.get("id")?.as_str()?,
+        t => t.as_str()?,
+    };
+    Some(super::full_id(id))
+}
+
+/// 方块状态；引擎没有这种方块是 None。不认识的属性、不合适的值忽略。
+pub(crate) fn state(t: &Tag) -> Option<BlockId> {
     let r = reg();
-    let b = r.find(&super::full_id(c.get("Name")?.as_str()?))?;
+    let b = r.find(&state_id(t)?)?;
     let mut s = b.base;
-    if let Some(Tag::Compound(props)) = c.get("Properties") {
+    if let Some(Tag::Compound(props)) = t.as_compound().and_then(|c| c.get("properties")) {
         for (k, v) in props {
             if let Some(v) = v.as_str().filter(|v| b.props.iter().any(|p| p.name == k && p.values.contains(v))) {
                 s = r.with(s, k, v);
@@ -29,16 +39,23 @@ pub(crate) fn state(c: &Compound) -> Option<BlockId> {
     Some(s)
 }
 
-/// `NbtUtils.writeBlockState`
-#[allow(dead_code)]
-pub(crate) fn state_tag(id: BlockId) -> Compound {
+/// `BlockState.CODEC` 写出来的样子：默认状态只写名字，别的带上全部属性。
+fn state_tag(id: BlockId) -> Tag {
     let r = reg();
-    let mut c = Compound::from([("Name".to_string(), Tag::String(r.block_ident(id).as_str().to_string()))]);
-    let props: Compound = r.block(id).props.iter().filter_map(|p| Some((p.name.to_string(), Tag::String(r.get(id, p.name)?.to_string())))).collect();
-    if !props.is_empty() {
-        c.insert("Properties".into(), Tag::Compound(props));
+    let name = Tag::String(r.block_ident(id).as_str().to_string());
+    if r.block(id).base == id {
+        return name;
     }
-    c
+    let props: Compound = r.block(id).props.iter().filter_map(|p| Some((p.name.to_string(), Tag::String(r.get(id, p.name)?.to_string())))).collect();
+    Tag::Compound(Compound::from([("id".to_string(), name), ("properties".to_string(), Tag::Compound(props))]))
+}
+
+/// 读进来再写出去；没有这种方块是 None。原版有、引擎没有的照样留着。
+pub(crate) fn tidy_state(t: &Tag) -> Option<Tag> {
+    if let Some(id) = state(t) {
+        return Some(state_tag(id));
+    }
+    vanilla(Registry::Block, &state_id(t)?).then(|| t.clone())
 }
 
 /// 方块实体的类型 id（`BlockEntityType` 的名字）。引擎自己的方块用方块的 id。
@@ -105,7 +122,13 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         ("y".to_string(), Tag::Int(p.y)),
         ("z".to_string(), Tag::Int(p.z)),
     ]);
-    if !be.items.is_empty() {
+    if let Some((table, seed)) = &be.loot {
+        // `trySaveLootTable`：有表时不写东西
+        c.insert("LootTable".into(), Tag::String(table.clone()));
+        if *seed != 0 {
+            c.insert("LootTableSeed".into(), Tag::Long(*seed));
+        }
+    } else if !be.items.is_empty() {
         let items = be.items.iter().enumerate().filter_map(|(i, s)| {
             let mut t = super::item_nbt::write(s.as_ref()?);
             t.insert("Slot".into(), Tag::Byte(i as i8));
@@ -136,6 +159,11 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
     Some(c)
 }
 
+/// 能记战利品表的（`RandomizableContainer`）。
+fn holds_loot(k: Kind) -> bool {
+    matches!(k, Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Pot)
+}
+
 /// 把 NBT 载入这一格的方块实体（`loadWithComponents`）；没有方块实体时什么也不做。没写的键回到默认值。
 pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
     let id = e.get(p);
@@ -146,7 +174,10 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
     let be = e.entity(p);
     let n = be.items.len();
     be.items.iter_mut().for_each(|s| *s = None);
-    if let Some(Tag::List(items)) = c.get("Items") {
+    // `tryLoadLootTable`：写了表就不读东西
+    let table = c.get("LootTable").and_then(Tag::as_str).filter(|_| holds_loot(k)).and_then(world::Identifier::try_parse);
+    be.loot = table.map(|t| (t.as_str().to_string(), c.get("LootTableSeed").filter(|t| t.as_f64().is_some()).map_or(0, Tag::as_i64)));
+    if let Some(Tag::List(items)) = c.get("Items").filter(|_| be.loot.is_none()) {
         for t in items.iter().filter_map(Tag::as_compound) {
             // ItemStackWithSlot：Slot 是 0..=255，放得进才算
             let slot = t.get("Slot").and_then(Tag::as_f64).map(|v| v as i64 & 255).unwrap_or(0) as usize;

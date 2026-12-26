@@ -38,7 +38,7 @@ impl ContainerScreen for ModScreen<'_, '_> {
     }
 
     fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {
-        self.sc.slot_max(slot, stack.id) as i32
+        self.sc.slot_max(slot, stack) as i32
     }
 
     fn may_place(&self, slot: usize, stack: &Stack) -> bool {

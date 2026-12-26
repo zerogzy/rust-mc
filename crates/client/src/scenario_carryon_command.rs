@@ -18,7 +18,7 @@ use crate::testkit::Flat;
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::haul::Load;
-use sim::hooks::command::{CommandOutcome, CommandSource, PLAYER_NAME, PermissionLevel};
+use sim::hooks::command::{CommandOutcome, CommandSource, PermissionLevel};
 use sim::hooks::{Cmd, Ctx, Env, build};
 use sim::item::Stack;
 use sim::level::{BlockEntity, Event};
@@ -84,7 +84,7 @@ fn white(s: &str) -> Vec<(String, u32)> {
 /// 以 `level` 级的执行者直接执行一行（不带斜杠），返回结果和交出的命令；命令不执行。
 fn run_as(c: &Controller, w: &Flat, level: PermissionLevel, line: &str) -> (CommandOutcome, Vec<Cmd>) {
     let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
-    let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+    let source = CommandSource::new(&actor, level);
     let view = Sight(w);
     let mut ctx = Ctx::new(&view, c.game.lv.world_info(), &c.game.lv.census, 1, 1);
     let out = c.game.lv.hooks.commands().expect("carryon 应注册了指令").execute(line, &source, &mut ctx, c.game.inv.carry.as_deref());
