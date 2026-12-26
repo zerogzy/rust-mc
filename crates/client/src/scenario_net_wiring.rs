@@ -155,7 +155,7 @@ impl Stage {
         assert!(!self.c.interact.off_block(), "{when}：不该指着乙");
         assert_eq!(self.c.interact.hit().map(|h| h.pos), Some(WALL), "{when}：指着的是后面的方块");
         self.hold_attack();
-        assert_eq!(self.attacks, [], "{when}：不该打乙");
+        assert_eq!(self.attacks, [] as [i32; 0], "{when}：不该打乙");
         assert_eq!(self.digs.first(), Some(&(PlayerActionAction::StartDestroyBlock, WALL.to_array())), "{when}：左键挖后面的方块");
     }
 }
