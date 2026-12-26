@@ -17,11 +17,12 @@ fn heavy<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
 
 /// 编码一条可靠消息，返回（要不要标"压缩过"，内容）。
 pub(crate) fn encode(m: Message, compress_over: Option<usize>, max: usize) -> Result<(bool, Bytes), String> {
+    let precompressed = matches!(&m, Message::Packet(p) if p.precompressed());
     let raw = m.into_bytes();
     if raw.len() > max {
         return Err(format!("要发的消息编码后有 {} 字节，超过上限 {max}", raw.len()));
     }
-    if compress_over.is_some_and(|n| raw.len() > n) {
+    if !precompressed && compress_over.is_some_and(|n| raw.len() > n) {
         let packed = heavy(raw.len(), || {
             let body = block::compress(&raw);
             // 不变小就不要了。
@@ -97,6 +98,22 @@ mod tests {
         assert!(!c && b == v);
         let (c, _) = encode(vec![0; 50_000].into(), None, 1 << 20).unwrap();
         assert!(!c);
+    }
+
+    /// 声明自己压过的原样发。
+    #[test]
+    fn precompressed_is_left_alone() {
+        struct P;
+        impl crate::Packet for P {
+            fn encode(&self, out: &mut Vec<u8>) {
+                out.resize(out.len() + 5000, 7);
+            }
+            fn precompressed(&self) -> bool {
+                true
+            }
+        }
+        let (c, b) = encode(Message::packet(P), Some(100), 1 << 20).unwrap();
+        assert!(!c && b == vec![7; 5000]);
     }
 
     #[test]

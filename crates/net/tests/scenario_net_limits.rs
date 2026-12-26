@@ -1,4 +1,4 @@
-//! net-transport 的场景测试：「保护」「拥塞控制」「压测」三个需求。
+//! net-transport 的场景测试：「保护」「拥塞控制」「压测」三个需求，和「压缩」里已经压过的消息。
 
 mod common;
 
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use net::netsim::{Conditions, UdpRelay};
 use net::{
-    Channel, CloseReason, Congestion, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig,
+    Channel, CloseReason, Congestion, ConnectError, Connection, Limits, Listener, Message, Net, NetConfig, Packet,
     RejectCode, Scheme, SendError, TRANSPORT_VERSION,
 };
 use tokio_tungstenite::tungstenite::{self, WebSocket};
@@ -451,6 +451,41 @@ fn fast_despite_loss() {
     assert!(stats.rtt.is_some_and(|t| t >= Duration::from_millis(45)), "往返时间不对：{:?}", stats.rtt);
     assert!(stats.loss.is_some_and(|x| x > 0.03), "丢包太少：{:?}", stats.loss);
     assert!(took <= Duration::from_secs(10), "丢包 5% 时发 10 MB 用了 {took:?}");
+}
+
+// ---- 压缩 ----
+
+/// 声明自己已经压过的消息。
+struct Precompressed(Vec<u8>);
+
+impl Packet for Precompressed {
+    fn encode(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.0);
+    }
+
+    fn size_hint(&self) -> usize {
+        self.0.len()
+    }
+
+    fn precompressed(&self) -> bool {
+        true
+    }
+}
+
+/// net-transport / 压缩 / 已经压过的不再压
+#[test]
+fn precompressed_is_sent_as_is() {
+    const MIB: usize = 1 << 20;
+    for kind in NETWORK {
+        let p = pair_limits(kind, Limits { compress_over: Some(1024), ..Limits::default() });
+        let sent = || p.client.stats().bytes_sent;
+        let data = b"minecraft:stone;".repeat(MIB / 16);
+        let start = sent();
+        send(&*p.client, Channel::Reliable(0), Message::packet(Precompressed(data.clone())));
+        assert!(recv(&*p.server).1 == data, "{kind:?} 内容变了");
+        // 计数可能比消息到对端晚一点点
+        wait_until(&format!("{kind:?} 的发送字节数到 1 MiB"), LONG, || sent() - start >= MIB as u64);
+    }
 }
 
 // ---- 压测 ----
