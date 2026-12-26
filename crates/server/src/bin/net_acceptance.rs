@@ -1,9 +1,9 @@
 //! 联机总验收（openspec 变更 net-acceptance）：起一个专用服务器进程、两个客户端进程，QUIC 和 WebSocket 各走一遍，
 //! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
 //!
-//! `mods` 那一轮三个进程都装着 `run/mods/` 里的 jar，走 QUIC；别的几轮都不装。
+//! `mods`（QUIC）、`mods-ws`（WebSocket）两轮三个进程都装着 `run/mods/` 里的 jar，别的几轮都不装。
 //!
-//! 用法：`net_acceptance [solo|quic|ws|mods]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! 用法：`net_acceptance [solo|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
@@ -399,8 +399,8 @@ fn copy_mods(dir: &Path) -> Check {
 }
 
 fn online(round:&'static str) -> Result<u32, String> {
-    let mods = round == "mods";
-    let link = if mods { "quic" } else { round };
+    let mods = round.starts_with("mods");
+    let link = if matches!(round, "quic" | "mods") { "quic" } else { "ws" };
     let mut report = Report { round, wrong: 0 };
     let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
@@ -476,13 +476,14 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "quic", "ws", "mods"],
+        (None, _) => vec!["solo", "quic", "ws", "mods", "mods-ws"],
         (Some("solo"), None) => vec!["solo"],
         (Some("quic"), None) => vec!["quic"],
         (Some("mods"), None) => vec!["mods"],
+        (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|quic|ws|mods]");
+            eprintln!("用法：net_acceptance [solo|quic|ws|mods|mods-ws]");
             return ExitCode::from(2);
         }
     };

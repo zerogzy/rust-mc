@@ -6,7 +6,7 @@
 
 - 专用服务器启动时装 `<目录>/mods` 里的 jar，走和客户端同一个函数，没有移植版的由兼容桥跑 Java。
 - 装载的步骤从客户端的 `hooks.rs` 搬到新 crate `modload`，两端共用。
-- `net_acceptance` 加一轮 `mods`：服务器和两个客户端装着同样的 jar，走完全部项目。
+- `net_acceptance` 加 `mods`、`mods-ws` 两轮：服务器和两个客户端装着同样的 jar，走完全部项目。
 
 不做：把服务器缺的、版本不同的 jar 自动发给客户端；多人各自坐 Java 模组的椅子（桥只记一个坐着的人）。
 
@@ -19,7 +19,7 @@
 ### Modified Capabilities
 
 - `dedicated-server`：加「装模组 jar」。
-- `net-acceptance`：加「装着模组的一轮」。
+- `net-acceptance`：加「装着模组的两轮」。
 
 ## Impact
 
