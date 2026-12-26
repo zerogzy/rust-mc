@@ -3,10 +3,6 @@
 //!
 //! 发信是同步的：接口回来时信已经在假服务器手里，所以都是直接看，不等。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
-
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::{common, web};
 use account_server::{Config, Encryption, Mail, Permission};
 use common::*;
 use serde_json::{Value, json};
