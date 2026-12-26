@@ -5,7 +5,7 @@
 //!
 //! 覆盖 4 个场景：「模组列表里有它」（默认的模组列表在 client 启动时装）、「创造模式物品页」（物品页在 client 的界面里）、
 //! 「空手右键打开」（3 排 9 列和标题键看 client 的界面 `gui::screen`）、「里面的东西随存档」（存档在 client）。
-//! 其余 21 个场景在 `mods/mcwfurnitures/tests/scenario_mcwfurnitures.rs`。
+//! 其余 21 个场景在 `mods/mcwfurnitures/tests/scenario/mcwfurnitures.rs`。
 //!
 //! 约定：
 //! - 要装着家具模组，测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先像游戏启动那样调 `hooks::load`

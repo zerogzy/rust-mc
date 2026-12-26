@@ -1,5 +1,7 @@
 //! 场景测试：entity-types（openspec 变更 mod-entities，specs/entity-types/spec.md）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_e`（`scenario_entity_*` 各有一个同 id、内容不同的）。
+//!
 //! 覆盖需求「叫声」（4 个场景）。
 //!
 //! 写法照 design.md D14：

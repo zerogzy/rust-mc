@@ -10,7 +10,7 @@
 //! - 执行函数调没调记在 `thread_local!` 里：执行函数在测试自己的线程里同步调用，并行跑时互不干扰；
 //! - 断言"没有调"的测试先证明这个执行函数接上了，不让它白过。
 //!
-//! 前 6 条需求在 `crates/sim/tests/scenario_mod_commands.rs`，「Carry On 的指令」在 `scenario_carryon_command.rs`。
+//! 前 6 条需求在 `crates/sim/tests/scenario/mod_commands.rs`，「Carry On 的指令」在 `scenario_carryon_command.rs`。
 
 use crate::camera::Controller;
 use crate::commands::{Reply, hints, say};

@@ -1,7 +1,7 @@
 //! 场景测试：能力 mod-effects 里要客户端的那些（openspec 变更 mod-effects-particles，任务 3.1）。
 //!
 //! 规格 `openspec/specs/mod-effects/spec.md`。每个测试函数上方的注释按
-//! 「能力 / 需求 / 场景名」写。sim 这一层的场景在 `crates/sim/tests/scenario_mod_effects.rs`。
+//! 「能力 / 需求 / 场景名」写。sim 这一层的场景在 `crates/sim/tests/scenario/mod_effects.rs`。
 //!
 //! 约定：
 //! - 要走完整一刻的用 [`Play`]：真的 `Controller::frame`，一次正好走一刻（交互 → 玩家每刻事件 → 世界 → 玩家）；
