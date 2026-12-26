@@ -501,9 +501,27 @@ fn both_broken_still_opens() {
     r.load(gold);
     assert_eq!(r.opened().streamer.block(gold.x, gold.y, gold.z), Some(gold_block), "方块都在");
     // 再存档也不盖掉坏文件
+    // 存两次：第一次只是把它挪成备份，第二次才会盖掉
+    r.close();
+    r.reopen(JIA);
     r.close();
     assert!(kept(&r.file(JIA), JUNK), "存过档坏文件还在");
     assert!(r.stored(JIA).is_some(), "新的写好了");
+}
+
+// player-data / 玩家文件坏了世界照样能开（需求正文：当他是新来的，用世界的默认模式）
+#[test]
+fn lost_host_gets_the_default_mode() {
+    let mut r = Rig::new("pd-lost");
+    r.create();
+    r.game().lv.default_mode = GameMode::Creative;
+    put(r.game(), &jia());
+    r.close();
+    fs::remove_file(r.file(JIA)).unwrap();
+    r.reopen(JIA);
+    let s = r.shot(PLAYER);
+    assert!(s.items.iter().all(|s| s.is_none()), "前提：当他是新来的");
+    assert_eq!(s.mode, GameMode::Creative, "世界的默认模式是创造");
 }
 
 /// 把这个人的文件改成版本是 `NEWER` 的，返回改完的内容。
