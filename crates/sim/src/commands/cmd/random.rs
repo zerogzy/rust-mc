@@ -41,6 +41,14 @@ impl Sequences {
     }
 }
 
+/// splitmix64：数值提供器抽数用（`numbers.rs`）。
+pub(in crate::commands) fn next(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let z = (*state ^ (*state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 /// `RandomSequences.createSequence`
 fn start(id: &str, world: u64, salt: i32, world_seed: bool, sequence_id: bool) -> [u64; 2] {
     let seed = if world_seed { world as i64 } else { 0 } ^ salt as i64;

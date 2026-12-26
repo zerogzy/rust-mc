@@ -1,4 +1,4 @@
-//! 只看数据，不要世界的部分；掷出来什么在 `tests/scenario_commands_loot.rs`。
+//! 只看数据，不要世界的部分；掷出来什么在 `tests/scenario_commands_items.rs`。
 
 use super::*;
 
@@ -11,10 +11,12 @@ fn recipes_without_packs() {
     assert_eq!(all.get("minecraft:map_cloning"), Some(&8));
     // 特殊配方学不会
     assert_eq!(all.get("minecraft:firework_rocket"), None);
-    let mut by: Vec<_> = crafted_by("minecraft:stick").collect();
-    by.sort_unstable();
-    assert_eq!(by, ["minecraft:stick", "minecraft:stick_from_bamboo_item"]);
-    assert_eq!(crafted_by("minecraft:bedrock").count(), 0);
+    // 同一种产物，看材料是哪个配方
+    assert_eq!(crafted_by("stick", &["oak_planks", "birch_planks"]), ["minecraft:stick"]);
+    assert_eq!(crafted_by("stick", &["bamboo", "bamboo"]), ["minecraft:stick_from_bamboo_item"]);
+    assert!(crafted_by("stick", &["oak_planks", "bamboo"]).is_empty());
+    assert!(crafted_by("stick", &["oak_planks"]).is_empty());
+    assert!(crafted_by("bedrock", &["stone"]).is_empty());
 }
 
 #[test]

@@ -4,6 +4,7 @@
 
 use crate::{Game, RulesDir, block};
 use glam::{DVec3, IVec3};
+use sim::commands::packs::Packs;
 use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{Feedback, PermissionLevel};
 use sim::item::{Slot, Stack};
@@ -44,6 +45,10 @@ pub struct TestHost {
     pub respawn: Option<(IVec3, f32, f32)>,
     /// 命令问结构时用的地形；默认没有。
     pub terrain: Option<std::sync::Arc<world::terrain_gen::Terrain>>,
+    /// `debug` 目录（临时的，用到时才建，测完删）。
+    pub debug: PathBuf,
+    /// 别的指令的用法，`/help` 接在后面。
+    pub more_usage: Vec<(String, Vec<String>)>,
 }
 
 impl Default for CommandGame {
@@ -60,15 +65,24 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None };
+        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None, debug: datapacks.with_extension("debug"), more_usage: Vec::new() };
         Self { commands, host, datapacks, _rules: rules }
     }
 
     /// 同 [`Self::new`]，原版的战利品表、谓词从官方 jar 里读。
     pub fn with_jar(jar: &std::path::Path) -> Self {
         let mut g = Self::new();
-        g.commands = Commands::open(Some(jar), Some(g.datapacks.clone()), &g.host.game.hooks);
+        let packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar.to_path_buf()));
+        g.commands = Commands::with_packs(packs, &g.host.game.hooks);
         g
+    }
+
+    /// 同 [`Self::new`]，用专用服务器的命令树。
+    pub fn dedicated() -> Self {
+        let mut c = Self::new();
+        c.commands.set_dedicated(true);
+        c.reload();
+        c
     }
 
     /// 玩家以 2 级权限执行一行（不带斜杠）。
@@ -145,7 +159,8 @@ impl CommandGame {
         }
         self.host.next_drop += 1000;
         self.host.riding = self.host.riding.map(|r| r + 1000);
-        let mut fresh = Commands::new(Some(self.datapacks.clone()), &self.host.game.hooks);
+        let packs = sim::commands::packs::Packs::open(Some(self.datapacks.clone()), saved.get("datapacks"));
+        let mut fresh = Commands::with_packs(packs, &self.host.game.hooks);
         fresh.restore(&saved, &new_mobs, &new_items, now);
         self.commands = fresh;
     }
@@ -218,6 +233,7 @@ impl CommandGame {
 impl Drop for CommandGame {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.datapacks);
+        let _ = std::fs::remove_dir_all(&self.host.debug);
     }
 }
 
@@ -300,6 +316,12 @@ impl Host for TestHost {
     }
     fn item_name(&self, id: BlockId) -> String {
         world::blocks::reg().item_ident(id).map_or(String::new(), |i| i.as_str().to_string())
+    }
+    fn more_usage(&self, _: PermissionLevel) -> Vec<(String, Vec<String>)> {
+        self.more_usage.clone()
+    }
+    fn debug_dir(&self) -> Option<PathBuf> {
+        Some(self.debug.clone())
     }
     fn spawn_point(&self) -> DVec3 {
         self.world_spawn.map_or(DVec3::new(0.5, 64.0, 0.5), |(p, ..)| p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5))

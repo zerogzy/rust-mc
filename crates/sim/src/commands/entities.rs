@@ -328,6 +328,16 @@ pub fn parse_uuid(s: &str) -> Option<[i32; 4]> {
     super::snbt::uuid(s)?.try_into().ok()
 }
 
+/// 128 位的数写成四个（`UUIDUtil.uuidToIntArray`）。
+pub(crate) fn split(id: u128) -> [i32; 4] {
+    [96, 64, 32, 0].map(|s| (id >> s) as u32 as i32)
+}
+
+/// 四个数拼回来。
+pub(crate) fn join(u: [i32; 4]) -> u128 {
+    u.iter().fold(0, |v, p| v << 32 | *p as u32 as u128)
+}
+
 /// `UUIDUtil.createOfflinePlayerUUID`：`UUID.nameUUIDFromBytes("OfflinePlayer:" + 名字)`。
 pub fn offline_uuid(name: &str) -> [i32; 4] {
     let mut d = md5(format!("OfflinePlayer:{name}").as_bytes());

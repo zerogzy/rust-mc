@@ -35,6 +35,7 @@ $localTests = @(
     'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
+    'jar_vanilla_providers'   # sim：原版 jar 里的数值提供器、谓词
     'jar_factory_mechanics'   # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
     'jar_loot_tables'         # sim：原版 jar 里的战利品表、谓词、附魔
     'scenario_levelgen_noise'   # levelgen：原版 jar 里的噪声设置、密度函数
@@ -72,6 +73,7 @@ $localUnit = @(
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_spawn::jar_'    # client：同上
+    'scenario_chat_commands::structures::jar_' # client：原版 jar 里的世界生成数据，停用数据包以后的结构
     'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上

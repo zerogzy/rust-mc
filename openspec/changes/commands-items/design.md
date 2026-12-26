@@ -30,7 +30,7 @@
 
 **D10 `LootTable`。** `BlockEntity` 加 `loot: Option<(表, 种子)>`。玩家打开、`item`、`loot`、`execute if items` 碰到容器时照 `RandomizableContainer.unpackLootTable` 装好并去掉；`data get block` 不装，读得到 `LootTable`。漏斗、破坏方块也要先装。打开时装由命令引擎做，`Game` 打开容器的那一处调一次。
 
-**D11 `recipe`。** 配方 id 和每条有几个显示从原版导出 `crates/sim/data/vanilla_recipes.txt`，加上模组 jar 和数据包的 `recipe/`。已学会的记在玩家的命令数据里，随存档。合成时规则 `limited_crafting` 是真的话只能合成学会的；这要配方有 id，只对原版配方接上。
+**D11 `recipe`。** 配方 id 和每条有几个显示从原版导出 `crates/sim/data/vanilla_recipes.txt`，加上模组 jar 和数据包的 `recipe/`。已学会的记在玩家的命令数据里，随存档。合成时规则 `limited_crafting` 是真的话只能合成学会的；引擎的配方没有 id，用产物加合成格里的材料去对原版的配方（导出时一起写了材料），对不上原版配方的不限制。
 
 **D12 粒子参数。** 照 `ParticleTypes` 里带参数的：`block`、`item`、`dust` 等按 SNBT 读，写错报 `particle.invalidOptions`；画的时候引擎有对应画法的用上（方块和物品的贴图、颜色），没有的按不带参数的画。
 

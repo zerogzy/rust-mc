@@ -368,7 +368,7 @@ impl Container {
                 if self.grid_was.as_deref() != Some(&inv.craft[..n]) {
                     self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 });
                     if let Some(known) = &self.learned {
-                        self.outs.retain(|o| sim::commands::may_craft(known, o.name()));
+                        self.outs.retain(|o| sim::commands::may_craft(known, o.name(), &inv.craft[..n]));
                     }
                     self.grid_was = Some(inv.craft[..n].to_vec());
                 }

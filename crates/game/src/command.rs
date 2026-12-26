@@ -6,13 +6,14 @@ use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
-use sim::hooks::{Ctx, Hooks};
+use sim::hooks::Ctx;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::Player;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use world::BlockId;
 use world::climate::Climate;
@@ -22,7 +23,6 @@ pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const RED: u32 = 0xFFFF_5555;
 pub const GOLD: u32 = 0xFFFF_AA00;
 pub const AQUA: u32 = 0xFF55_FFFF;
-pub const YELLOW: u32 = 0xFFFF_FF55;
 pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 语言键和参数换成字。
@@ -193,6 +193,26 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn item_name(&self, id: BlockId) -> String {
         item_name_in(&self.g.cmd.words, id)
     }
+    /// 写死的 FTB 指令（不看权限，只有名字），再是模组的。
+    fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
+        let ftb = crate::essentials::COMMANDS;
+        let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
+        if let Some(d) = self.g.lv.hooks.commands() {
+            let actor = crate::bus::actor(&self.g.player, &self.g.inv);
+            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+            out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
+        }
+        out
+    }
+    fn debug_dir(&self) -> Option<PathBuf> {
+        self.g.cmd.debug_dir.clone()
+    }
+    fn world_name(&self) -> String {
+        self.g.cmd.world.clone()
+    }
+    fn local_time(&self) -> [u16; 6] {
+        self.g.cmd.local_time.unwrap_or(sim::commands::utc)(std::time::SystemTime::now())
+    }
     /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
         if self.g.world_spawn.is_some() {
@@ -280,16 +300,10 @@ impl Game {
     }
 
     /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时除了 `/help` 都不执行。
+    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
     pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
-        if name == "help" {
-            return vec![(help(&self.lv.hooks), YELLOW)];
-        }
-        if !self.player.alive() {
-            return Vec::new();
-        }
         if crate::essentials::COMMANDS.contains(&name) {
             return self.essentials(cmd, w, tr);
         }
@@ -322,14 +336,6 @@ impl Game {
         crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         out.feedback
     }
-}
-
-/// `/help` 那一行：写死的，再是模组的。
-fn help(hooks: &Hooks) -> String {
-    use crate::essentials::COMMANDS;
-    let mods = hooks.commands().map(|d| d.roots()).unwrap_or_default();
-    let mods = mods.into_iter().filter(|r| !COMMANDS.contains(r));
-    COMMANDS.iter().copied().chain(mods).map(|c| format!("/{c}")).collect::<Vec<_>>().join("  ")
 }
 
 #[cfg(test)]

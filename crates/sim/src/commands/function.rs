@@ -6,12 +6,14 @@ use super::entity::EType;
 use super::ids::{Registry, vanilla};
 use super::loot::Loot;
 use super::nbt::{Compound, Tag};
+use super::numbers::Numbers;
 use super::tree::Parsed;
 use super::{Commands, err, tree};
 use crate::hooks::command::{CommandError, PermissionLevel, Text};
 use modjar::pack::Pack;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use world::blocks::reg;
 use world::log::warn;
@@ -80,7 +82,7 @@ impl Function {
                     if line.chars().count() > MAX_LINE {
                         return Err(bad("Command too long".into()));
                     }
-                    Arc::new(c.lib.parse(&line, PermissionLevel::Gamemasters).map_err(|e| bad(plain(&e)))?)
+                    Arc::new(c.lib.parse(&line, c.lib.setup.function_level).map_err(|e| bad(plain(&e)))?)
                 }
             });
         }
@@ -189,7 +191,7 @@ fn read_function(id: &str, text: &str, lib: &Library) -> Result<(Function, Vec<S
                 out.push(Line::Macro(t));
             }
             Some(_) => {
-                let p = lib.parse(&line, PermissionLevel::Gamemasters).map_err(|e| format!("第 {number} 行“{line}”：{}", plain(&e)))?;
+                let p = lib.parse(&line, lib.setup.function_level).map_err(|e| format!("第 {number} 行“{line}”：{}", plain(&e)))?;
                 missing.extend_from_slice(p.missing());
                 out.push(Line::Plain(Arc::new(p)));
             }
@@ -214,16 +216,32 @@ pub(crate) struct TagBook {
     item: HashMap<String, Arc<HashSet<String>>>,
     kind: HashMap<String, Arc<HashSet<String>>>,
     pub particles: HashSet<String>,
+    /// 数值提供器，和它们引用的谓词。
+    pub numbers: Numbers,
     /// 战利品表、谓词、修饰器、附魔、配方。
     pub loot: Arc<Loot>,
 }
 
-/// 原版有的标签名：(方块, 物品)。
-fn vanilla_tags() -> &'static [HashSet<String>; 2] {
-    static NAMES: OnceLock<[HashSet<String>; 2]> = OnceLock::new();
-    NAMES.get_or_init(|| {
+/// 原版有的方块标签名。
+fn vanilla_block_tags() -> &'static HashSet<String> {
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    NAMES.get_or_init(|| world::tag::vanilla()["block"].as_object().into_iter().flat_map(|m| m.keys()).map(|k| format!("minecraft:{k}")).collect())
+}
+
+/// 原版的物品标签（完整名字）→ 引擎有的成员（完整 id），引用别的标签的已经展开。
+fn vanilla_item_tags() -> &'static HashMap<String, Arc<HashSet<String>>> {
+    static TAGS: OnceLock<HashMap<String, Arc<HashSet<String>>>> = OnceLock::new();
+    TAGS.get_or_init(|| {
         let v = world::tag::vanilla();
-        ["block", "item"].map(|k| v[k].as_object().map_or_else(HashSet::new, |m| m.keys().map(|k| format!("minecraft:{k}")).collect()))
+        let files = v["item"].as_object().expect("vanilla_tags.json 没有 item");
+        let builders = files.iter().map(|(k, t)| {
+            let f = world::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的物品标签 {k} 坏了：{e}"));
+            (format!("minecraft:{k}"), world::tag::vanilla_optional(f.values))
+        });
+        let r = reg();
+        let built = world::tag::build(&builders.collect(), |id| r.item(id), "原版物品标签");
+        let names = |l: Vec<_>| l.into_iter().filter_map(|i| r.item_ident(i)).map(|i| i.as_str().to_string()).collect();
+        built.into_iter().map(|(k, l)| (k, Arc::new(names(l.unwrap_or_default())))).collect()
     })
 }
 
@@ -241,14 +259,18 @@ impl TagBook {
         if let Some(s) = self.block.get(id) {
             return Some(Members::Pack(s.clone()));
         }
-        (vanilla_tags()[0].contains(id) || reg().has_tag(id)).then(|| Members::Engine(id.to_string()))
+        (vanilla_block_tags().contains(id) || reg().has_tag(id)).then(|| Members::Engine(id.to_string()))
     }
 
     pub fn item(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.item.get(id) {
             return Some(Members::Pack(s.clone()));
         }
-        (vanilla_tags()[1].contains(id) || !crate::rules::rules().tag(id.strip_prefix("minecraft:").unwrap_or(id)).is_empty()).then(|| Members::Engine(id.to_string()))
+        if !crate::rules::rules().tag(id.strip_prefix("minecraft:").unwrap_or(id)).is_empty() {
+            return Some(Members::Engine(id.to_string()));
+        }
+        // 规则表里只有引擎用到的标签，原版的别的标签看原版标签表
+        vanilla_item_tags().get(id).cloned().map(Members::Pack)
     }
 
     /// 实体标签：数据包里的，或者原版自带的（`data/vanilla_entity_tags.txt`，由 `tools/命令导出/entity_tags.py` 导出）。
@@ -266,7 +288,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(packs: &[Pack], particles: HashSet<String>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -274,6 +296,7 @@ impl TagBook {
             item: contents(packs, "item", item),
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
+            numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
         }
     }
@@ -349,17 +372,33 @@ pub(crate) struct Library {
     /// 没载入的函数：(名字, 原因)。
     pub failed: Vec<(String, String)>,
     pub book: Arc<TagBook>,
+    pub setup: Setup,
+}
+
+/// 开服时定下的。
+#[derive(Clone, Copy)]
+pub(crate) struct Setup {
+    /// 用专用服务器的命令树。
+    pub dedicated: bool,
+    /// 函数里的命令按几级权限解析（`function-permission-level`，默认 2）。
+    pub function_level: PermissionLevel,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self { dedicated: false, function_level: PermissionLevel::Gamemasters }
+    }
 }
 
 impl Library {
-    /// `vanilla` 是官方 jar：只从里面读战利品表这类，标签引擎自己有。
-    pub fn load(vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>) -> Self {
-        let mut book = TagBook::load(&packs, particles);
+    /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
+    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup) -> Self {
+        let mut book = TagBook::load(jar, &packs, particles);
         let packs = Arc::new(packs);
         book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
         book.loot.check(&book);
         let packs: &[Pack] = &packs;
-        let mut lib = Self { book: Arc::new(book), ..Default::default() };
+        let mut lib = Self { book: Arc::new(book), setup, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {
@@ -396,7 +435,7 @@ impl Library {
     }
 
     pub fn parse(&self, line: &str, level: PermissionLevel) -> Result<Parsed, CommandError> {
-        tree().parse(line, level, &self.book)
+        tree(self.setup.dedicated).parse(line, level, &self.book)
     }
 
     /// `FunctionArgument.getFunctionCollection`
@@ -417,7 +456,7 @@ impl Library {
     fn guess_missing(&self, t: &Template) -> Vec<String> {
         for v in ["0", "a", "minecraft:stone", "{}", "~ ~ ~", "north"] {
             let line: String = t.parts.iter().flat_map(|(s, i)| [s.as_str(), if i.is_some() { v } else { "" }]).collect();
-            if let Ok(p) = self.parse(&line, PermissionLevel::Gamemasters) {
+            if let Ok(p) = self.parse(&line, self.setup.function_level) {
                 return p.missing;
             }
         }

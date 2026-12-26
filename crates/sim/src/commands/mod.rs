@@ -9,6 +9,7 @@ mod block_nbt;
 mod clock;
 mod cmd;
 mod component;
+mod conditions;
 mod coords;
 mod criteria;
 pub mod entities;
@@ -21,6 +22,8 @@ pub(crate) mod item_nbt;
 mod item_test;
 mod loot;
 pub mod nbt;
+mod numbers;
+pub mod packs;
 mod particle_args;
 pub mod path;
 pub mod scoreboard;
@@ -29,7 +32,9 @@ mod slots;
 pub mod snbt;
 mod source;
 pub mod team;
+mod trace;
 mod tree;
+mod usage;
 
 pub use cmd::poi_tags;
 pub use component::Line;
@@ -49,12 +54,13 @@ use crate::player::Player;
 use glam::DVec3;
 use modjar::pack::Pack;
 use nbt::Tag;
+use packs::Packs;
 use scoreboard::Scoreboard;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use source::Source;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 /// 物品栏里主栏、盔甲、副手在 [`Host::slot`] 里的下标。
@@ -138,6 +144,49 @@ pub trait Host {
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
     }
+
+    // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
+
+    /// 在线的玩家，按进来的先后：(UUID, 名字)。默认只有自己。
+    fn players(&self) -> Vec<(u128, String)> {
+        let name = crate::hooks::command::PLAYER_NAME;
+        vec![(entities::join(entities::offline_uuid(name)), name.to_string())]
+    }
+    /// 往这个人的聊天栏加一行；这个人不在是 false。
+    fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
+        let here = self.players().iter().any(|p| p.0 == id);
+        if here {
+            self.message(text, color);
+        }
+        here
+    }
+    /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
+    fn player_limit(&self) -> i32 {
+        8
+    }
+    /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
+    fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
+    /// 放跟踪文件、性能报告的目录（`debug`）；没有的宿主那几条命令报写不了。
+    fn debug_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    /// 世界的名字。
+    fn world_name(&self) -> String {
+        "world".into()
+    }
+    /// 本地时间：年月日时分秒。默认按 UTC 算。
+    fn local_time(&self) -> [u16; 6] {
+        utc(std::time::SystemTime::now())
+    }
+}
+
+/// UTC 的年月日时分秒。
+pub fn utc(t: std::time::SystemTime) -> [u16; 6] {
+    let s = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (y, m, d) = computer::date::civil((s / 86400) as i64);
+    [y as u16, m as u16, d as u16, (s / 3600 % 24) as u16, (s / 60 % 60) as u16, (s % 60) as u16]
 }
 
 /// 执行一行的结果。
@@ -176,13 +225,16 @@ pub struct Commands {
     schedule: Vec<Scheduled>,
     /// `random … <序列>` 各自的随机数状态。
     sequences: cmd::random::Sequences,
-    datapacks: Option<PathBuf>,
-    /// 官方 jar（commands-items design.md D5）。
-    vanilla: Option<Arc<Pack>>,
+    /// 数据包的名单。
+    packs: Packs,
+    /// 打开着的官方 jar，战利品表、谓词、附魔从里面读（commands-items design.md D5）。
+    vanilla: Option<(PathBuf, Arc<Pack>)>,
     /// 玩家学会的配方（`ServerRecipeBook.known`）。
     recipes: Arc<BTreeSet<String>>,
     /// 刚读过数据包，下一刻先跑 `#minecraft:load`。
     fresh: bool,
+    /// `debug start`、`perf start` 的计时。
+    profiling: cmd::debug::Profiling,
     seen: criteria::Seen,
     clocks: clock::Clocks,
     /// 队伍或成员变过，生物要看的那张表该换了。
@@ -203,11 +255,12 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
     crate::components::name(s, &|key, args| host.translate(key, args)).map_or_else(|| host.item_name(s.id), |n| n.0)
 }
 
-/// 规则 `limited_crafting` 开着时，能不能合成出这种物品：做得出它的原版配方里学会了一个就行。
-/// 不是原版配方做的不管（commands-items design.md D11）。
-pub fn may_craft(known: &BTreeSet<String>, item: &str) -> bool {
-    let mut by = loot::crafted_by(item).peekable();
-    by.peek().is_none() || by.any(|id| known.contains(id))
+/// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
+/// （`RecipeCraftingHolder.setRecipeUsed`）。不是原版配方做的不管（commands-items design.md D11）。
+pub fn may_craft(known: &BTreeSet<String>, item: &str, grid: &[Slot]) -> bool {
+    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
+    let by = loot::crafted_by(item, &grid);
+    by.is_empty() || by.iter().any(|id| known.contains(id))
 }
 
 /// 没写命名空间的补上 `minecraft:`。
@@ -215,23 +268,31 @@ pub(crate) fn full_id(s: &str) -> String {
     if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }
 }
 
-fn tree() -> &'static tree::Tree {
-    static TREE: OnceLock<tree::Tree> = OnceLock::new();
-    TREE.get_or_init(|| tree::Tree::new(cmd::commands()))
+fn tree(dedicated: bool) -> &'static tree::Tree {
+    static TREES: [OnceLock<tree::Tree>; 2] = [const { OnceLock::new() }; 2];
+    TREES[dedicated as usize].get_or_init(|| tree::Tree::new(cmd::commands(dedicated)))
 }
 
 impl Commands {
-    /// `datapacks` 是世界存档里的 `datapacks` 目录；读一遍数据包。没有原版的战利品表、谓词。
+    /// `datapacks` 是世界存档里的 `datapacks` 目录，里面的包全部启用；读一遍数据包。
     pub fn new(datapacks: Option<PathBuf>, hooks: &Hooks) -> Self {
-        Self::open(None, datapacks, hooks)
+        Self::with_packs(Packs::open(datapacks, None), hooks)
     }
 
-    /// 同 [`Self::new`]，原版的战利品表、谓词从官方 jar `vanilla` 里读。打不开的写警告，当没有。
-    pub fn open(vanilla: Option<&Path>, datapacks: Option<PathBuf>, hooks: &Hooks) -> Self {
-        let vanilla = vanilla.and_then(|p| Pack::open(p).map_err(world::log::warn).ok()).map(Arc::new);
-        let mut c = Self { datapacks, vanilla, ..Self::default() };
-        c.reload(hooks);
+    /// 同 [`Self::new`]，启用哪些照名单。
+    pub fn with_packs(packs: Packs, hooks: &Hooks) -> Self {
+        let mut c = Self { packs, ..Self::default() };
+        c.read_packs(hooks);
         c
+    }
+
+    pub fn packs(&self) -> &Packs {
+        &self.packs
+    }
+
+    /// 载入了的数值提供器的名字：浮点的、整数的。
+    pub fn providers(&self) -> [Vec<&str>; 2] {
+        [numbers::Kind::Float, numbers::Kind::Int].map(|k| self.lib.book.numbers.names(k))
     }
 
     /// 学没学会这个配方（完整 id）。
@@ -251,17 +312,27 @@ impl Commands {
         }
     }
 
-    /// 重新读数据包（`MinecraftServer.reloadResources`）。
+    /// 重新读数据包，新放进来的启用（`ReloadCommand`）。
     pub fn reload(&mut self, hooks: &Hooks) {
-        let mut packs: Vec<Pack> = modjar::get().jars.iter().map(Pack::of_mod).collect();
-        packs.extend(self.datapacks.iter().flat_map(|d| Pack::datapacks(d)));
-        self.load_packs(packs, hooks);
+        self.packs.discover();
+        self.read_packs(hooks);
+    }
+
+    /// 读启用的数据包（`MinecraftServer.reloadResources`）。
+    fn read_packs(&mut self, hooks: &Hooks) {
+        self.load_packs(self.packs.load(), hooks);
     }
 
     /// 换成这些数据包里的函数，后面的盖掉前面的。
     pub fn load_packs(&mut self, packs: Vec<Pack>, hooks: &Hooks) {
         let particles = crate::particle::types(hooks).iter().map(|t| t.id.as_str().to_string()).collect();
-        self.lib = function::Library::load(self.vanilla.clone(), packs, particles);
+        // 停用了 `vanilla` 包的没有；换了 jar 才重新打开
+        let jar = self.packs.jar();
+        if jar != self.vanilla.as_ref().map(|v| v.0.as_path()) {
+            self.vanilla = jar.and_then(|p| Some((p.to_path_buf(), Arc::new(Pack::open(p).map_err(world::log::warn).ok()?))));
+        }
+        let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
+        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
     }
 
@@ -304,12 +375,36 @@ impl Commands {
 
     /// 有没有这条命令。
     pub fn has_command(&self, name: &str, level: PermissionLevel) -> bool {
-        tree().commands(level).contains(&name)
+        self.tree().commands(level).contains(&name)
+    }
+
+    /// 换成专用服务器的命令树（`CommandSelection.DEDICATED`）：多了只在那里注册的，`version` 要 2 级。换了以后要重读数据包。
+    pub fn set_dedicated(&mut self, on: bool) {
+        self.lib.setup.dedicated = on;
+    }
+
+    /// 函数里的命令按几级权限解析（服务器设置 `function-permission-level`，默认 2 级）。换了以后要重读数据包。
+    pub fn set_function_level(&mut self, level: PermissionLevel) {
+        self.lib.setup.function_level = level;
+    }
+
+    fn tree(&self) -> &'static tree::Tree {
+        tree(self.lib.setup.dedicated)
+    }
+
+    /// 每条有权限的命令一行用法，按注册的次序（`/help`）。
+    pub fn usage(&self, level: PermissionLevel) -> Vec<String> {
+        self.tree().usage(level)
+    }
+
+    /// 从 `line` 往下的用法；没有这条命令是 None。
+    pub fn usage_of(&self, line: &str, level: PermissionLevel) -> Option<Vec<String>> {
+        self.tree().usage_of(line, level, &self.lib.book)
     }
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
-        tree().suggest(input, level, &self.lib.book)
+        self.tree().suggest(input, level, &self.lib.book, &self.packs)
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
@@ -317,6 +412,7 @@ impl Commands {
         self.track(host);
         self.sweep(host);
         self.roll_chests(host);
+        self.profile_tick(host);
         if std::mem::take(&mut self.fresh) {
             self.run_all(host, self.lib.tagged("minecraft:load"));
         }
@@ -433,6 +529,9 @@ impl Commands {
         let schedule: Vec<(&String, u64)> = self.schedule.iter().map(|s| (&s.id, s.at.saturating_sub(now))).collect();
         let mut v = json!({ "scoreboard": self.scoreboard, "tags": tags, "storage": storage, "schedule": schedule, "random": self.sequences });
         // 空的不写
+        if let Some(p) = self.packs.save() {
+            v["datapacks"] = p;
+        }
         if !uuids.is_empty() {
             v["uuids"] = json!(uuids);
         }
@@ -451,7 +550,7 @@ impl Commands {
         v
     }
 
-    /// 读 [`Self::save`] 存的。读不懂的部分写日志、当成没有。
+    /// 读 [`Self::save`] 存的。读不懂的部分写日志、当成没有。数据包的名单（`datapacks`）要先给 [`Self::with_packs`]，这里不看。
     pub fn restore(&mut self, v: &Value, mobs: &[u32], items: &[u32], now: u64) {
         fn part<T: serde::de::DeserializeOwned + Default>(v: &Value, key: &str) -> T {
             let Some(v) = v.get(key) else { return T::default() };

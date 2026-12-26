@@ -95,26 +95,57 @@ pub(crate) struct Loot {
 }
 
 /// 原版能学会的配方：(名字, 几条, 工作台合成出来的物品)（`tools/命令导出/recipes.py` 导出）。
-fn vanilla_recipes() -> impl Iterator<Item = (&'static str, i32, Option<&'static str>)> {
+fn vanilla_recipes() -> impl Iterator<Item = (&'static str, i32, Option<Crafting>)> {
     include_str!("../../../data/vanilla_recipes.txt").lines().filter_map(|l| {
         let mut w = l.split(' ');
-        Some((w.next()?, w.next()?.parse().ok()?, w.next()))
+        let (name, shows) = (w.next()?, w.next()?.parse().ok()?);
+        let made = w.next().map(|out| Crafting { id: name, out, need: w.next() });
+        Some((name, shows, made))
     })
 }
 
-/// 工作台上合成出这种物品的原版配方。
-pub(super) fn crafted_by(item: &str) -> impl Iterator<Item = &'static str> {
-    static BY: OnceLock<HashMap<&'static str, Vec<String>>> = OnceLock::new();
+/// 工作台上的一个原版配方。
+#[derive(Clone, Copy)]
+struct Crafting {
+    id: &'static str,
+    out: &'static str,
+    /// 每一份材料能用哪些物品，`a|b;c`；个数不固定的没写。
+    need: Option<&'static str>,
+}
+
+impl Crafting {
+    /// 这些材料能不能一份对一份配上（不看摆法：产物一样的几个配方，材料都不一样）。
+    fn fits(&self, grid: &[&str]) -> bool {
+        fn pair(need: &[&str], grid: &[&str], used: &mut Vec<bool>) -> bool {
+            let Some((want, rest)) = need.split_first() else { return true };
+            (0..grid.len()).any(|i| {
+                if used[i] || !want.split('|').any(|w| w == grid[i]) {
+                    return false;
+                }
+                used[i] = true;
+                let ok = pair(rest, grid, used);
+                used[i] = false;
+                ok
+            })
+        }
+        self.need.is_none_or(|need| {
+            let need: Vec<&str> = need.split(';').collect();
+            need.len() == grid.len() && pair(&need, grid, &mut vec![false; grid.len()])
+        })
+    }
+}
+
+/// 工作台上用这些材料合成出这种物品的原版配方（完整 id）。
+pub(super) fn crafted_by(item: &str, grid: &[&str]) -> Vec<String> {
+    static BY: OnceLock<HashMap<&'static str, Vec<Crafting>>> = OnceLock::new();
     let by = BY.get_or_init(|| {
         let mut by: HashMap<_, Vec<_>> = HashMap::new();
-        for (name, _, out) in vanilla_recipes() {
-            if let Some(out) = out {
-                by.entry(out).or_default().push(full_id(name));
-            }
+        for made in vanilla_recipes().filter_map(|r| r.2) {
+            by.entry(made.out).or_default().push(made);
         }
         by
     });
-    by.get(item.strip_prefix("minecraft:").unwrap_or(item)).into_iter().flatten().map(String::as_str)
+    by.get(item).into_iter().flatten().filter(|r| r.fits(grid)).map(|r| full_id(r.id)).collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
