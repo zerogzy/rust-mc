@@ -13,5 +13,5 @@ serde_json.workspace = true
 world = { workspace = true }
 
 [dev-dependencies]
-# 场景测试（tests/scenario_mod_resources.rs）：窗户 jar 的路径和窗户模组（design.md D13）
+# 场景测试（tests/scenario/mod_resources.rs）：窗户 jar 的路径和窗户模组（design.md D13）
 modtest = { path = "../modtest" }

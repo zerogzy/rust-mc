@@ -1,7 +1,7 @@
 //! client 层的 InControl 场景测试（openspec 变更 vanilla-parity，`specs/incontrol-rules/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。只放要看物品栏格子、地上掉落、睡觉、死亡、重生、
-//! 重新进世界的场景（design.md D12）；规则读得对不对、交出了哪些命令在 `mods/incontrol/tests/scenario_incontrol_rules.rs`。
+//! 重新进世界的场景（design.md D12）；规则读得对不对、交出了哪些命令在 `mods/incontrol/tests/scenario/incontrol_rules.rs`。
 //!
 //! 约定：
 //! - InControl 注册的附件类型 `incontrol:tick_counter` 在全局注册表里（design.md D5），所以每个测试本体用 [`with_incontrol`]

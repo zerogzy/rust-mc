@@ -283,6 +283,159 @@ impl Row for Token {
     }
 }
 
+/// 网页的登录会话。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WebSession {
+    #[serde(default)]
+    pub id: u64,
+    /// 会话号的 SHA-256。
+    pub hash: String,
+    pub uid: u64,
+    /// 勾了"记住我"。
+    pub keep: bool,
+    /// 上次用是什么时候，隔一阵才写一次。
+    pub seen_at: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SessionKey {
+    Hash(String),
+    Owner(u64),
+}
+
+impl Row for WebSession {
+    const TABLE: &'static str = "sessions";
+    type Key = SessionKey;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<SessionKey> {
+        vec![SessionKey::Hash(self.hash.clone()), SessionKey::Owner(self.uid)]
+    }
+}
+
+int_enum! {
+    /// 举报处理到哪了，数值照 blessing-skin 的 `Report::PENDING` 等。
+    ReportStatus {
+        Pending = 0,
+        Resolved = 1,
+        Rejected = 2,
+    }
+}
+
+/// 对一个材质的举报。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Report {
+    #[serde(default)]
+    pub id: u64,
+    pub tid: u64,
+    /// 举报时材质的上传者，材质删了也还在。
+    pub uploader: u64,
+    pub reporter: u64,
+    pub reason: String,
+    pub status: ReportStatus,
+    pub report_at: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReportKey {
+    Reporter(u64),
+    Texture(u64),
+}
+
+impl Row for Report {
+    const TABLE: &'static str = "reports";
+    type Key = ReportKey;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<ReportKey> {
+        vec![ReportKey::Reporter(self.reporter), ReportKey::Texture(self.tid)]
+    }
+}
+
+/// 给一个用户的站内通知，正文是 Markdown。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Notice {
+    #[serde(default)]
+    pub id: u64,
+    pub uid: u64,
+    pub title: String,
+    pub content: String,
+    pub created_at: i64,
+    pub read_at: Option<i64>,
+}
+
+impl Row for Notice {
+    const TABLE: &'static str = "notifications";
+    /// 收的人。
+    type Key = u64;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<u64> {
+        vec![self.uid]
+    }
+}
+
+/// 管理员改过的一条界面文字。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LangLine {
+    #[serde(default)]
+    pub id: u64,
+    pub group: String,
+    pub key: String,
+    /// 语言 → 文字。
+    pub text: std::collections::BTreeMap<String, String>,
+}
+
+impl Row for LangLine {
+    const TABLE: &'static str = "language_lines";
+    /// `组.键`。
+    type Key = String;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<String> {
+        vec![format!("{}.{}", self.group, self.key)]
+    }
+}
+
+/// 一次 Yggdrasil 接口的动作，照插件的 `ygg_log` 表。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct YggLog {
+    #[serde(default)]
+    pub id: u64,
+    pub action: String,
+    pub uid: u64,
+    /// 角色编号，0 是没有。
+    pub player: u64,
+    pub ip: String,
+    pub time: i64,
+}
+
+impl Row for YggLog {
+    const TABLE: &'static str = "ygg_log";
+    /// 用户编号。
+    type Key = u64;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<u64> {
+        vec![self.uid]
+    }
+}
+
 /// 改过的站点设置。没改过的用 [`crate::options`] 里的默认值。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OptionRow {

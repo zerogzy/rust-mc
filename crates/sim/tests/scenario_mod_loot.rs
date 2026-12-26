@@ -1,6 +1,8 @@
 //! 场景测试：mod-loot 的「池和条目」「函数和数值」「条件」「旧键不起作用」（openspec 变更 mod-recipes-loot，
 //! 规格 `specs/mod-loot/spec.md`，design.md D3～D6、D9）。
 //!
+//! 单独成一个程序：全局模组 jar 表和规则表一个进程只能装一次，这里要装自己拼的 jar 和 `rmc_test_c`。
+//!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。「Macaw 的战利品表」要读本机的 jar，
 //! 在 `jar_recipes_loot.rs`。
 //!
