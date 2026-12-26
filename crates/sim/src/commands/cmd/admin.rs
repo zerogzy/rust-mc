@@ -201,7 +201,7 @@ fn ban_list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     for b in &list {
         let args = vec![text(&b.name), text(&b.source), reason_message(b.reason.as_deref())];
-        c.tell_success(s, Text::Nested { key: "commands.banlist.entry", args });
+        c.tell_success(s, Text::TranslatableWith { key: "commands.banlist.entry", args });
     }
     Ok(list.len() as i32)
 }

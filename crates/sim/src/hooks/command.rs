@@ -7,8 +7,11 @@
 pub(crate) mod reader;
 pub(crate) mod usage;
 
-use super::{Actor, Ctx, Hooks, Registrar};
+use super::server::{LevelCtx, LevelStep, NoServer, ServerView};
+use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
+use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
 use crate::haul::Load;
+use crate::item::Stack;
 use reader::Reader;
 
 /// `PermissionLevel`：0～4 级。
@@ -27,12 +30,36 @@ pub struct CommandSource<'a> {
     /// 玩家名（[`PLAYER_NAME`]）。
     pub name: &'a str,
     pub level: PermissionLevel,
+    /// 服务端的只读视图（ftb-essentials-mod design.md D2）。
+    pub server: &'a dyn ServerView,
+    /// 世界上的附件：只有补全时给，执行时用 [`Ctx::data`]。
+    pub level_data: Option<&'a Attachments>,
 }
 
 /// 单人游戏里玩家的名字。
 pub const PLAYER_NAME: &str = "Player";
 
-impl CommandSource<'_> {
+impl<'a> CommandSource<'a> {
+    /// 单人游戏里的玩家，没有服务端视图。
+    pub fn new(actor: &'a Actor<'a>, level: PermissionLevel) -> Self {
+        Self { actor, name: PLAYER_NAME, level, server: &NoServer, level_data: None }
+    }
+
+    /// 补全时读世界上的附件；没有是默认值。
+    pub fn level_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.level_data.and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    /// 玩家身上的附件；没有是默认值。
+    pub fn player_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.actor.player.attachments.get(key).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    /// 玩家的 UUID（`getUUID().toString()`）。
+    pub fn uuid(&self) -> String {
+        uuid_text(offline_uuid(self.name))
+    }
+
     /// `Commands.hasPermission(level)`。
     pub fn has_permission(&self, level: PermissionLevel) -> bool {
         self.level >= level
@@ -41,16 +68,49 @@ impl CommandSource<'_> {
 
 // ---------------- 文字、错误、反馈 ----------------
 
+/// 文字的颜色（`ChatFormatting`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatFormatting {
+    Black,
+    DarkBlue,
+    DarkGreen,
+    DarkAqua,
+    DarkRed,
+    DarkPurple,
+    Gold,
+    Gray,
+    DarkGray,
+    Blue,
+    Green,
+    Aqua,
+    Red,
+    LightPurple,
+    Yellow,
+    White,
+}
+
+impl ChatFormatting {
+    /// `getColor()`：0xRRGGBB。
+    pub fn rgb(self) -> u32 {
+        const RGB: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
+        RGB[self as usize]
+    }
+}
+
 /// 一段文字（`Component`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Text {
     Literal(String),
     /// 语言键和参数。
     Translatable { key: &'static str, args: Vec<String> },
-    /// 同上，参数里还有语言键的。
-    Nested { key: &'static str, args: Vec<Text> },
+    /// 同上，参数本身也是要翻译的文字。
+    TranslatableWith { key: &'static str, args: Vec<Text> },
     /// 接在一起的几段。
     Joined(Vec<Text>),
+    /// 有颜色的，用 [`Text::color`] 建。
+    Styled { color: ChatFormatting, text: Box<Text> },
+    /// 物品的名字（`ItemStack.getHoverName`）。
+    ItemName(Stack),
 }
 
 impl Text {
@@ -60,13 +120,38 @@ impl Text {
     pub fn translatable(key: &'static str, args: &[&str]) -> Self {
         Self::Translatable { key, args: args.iter().map(|s| s.to_string()).collect() }
     }
-    /// 变成字：`tr` 给语言键和参数，返回翻译好的字。
+    /// `withStyle(ChatFormatting)`。
+    pub fn color(self, color: ChatFormatting) -> Self {
+        Self::Styled { color, text: Box::new(self) }
+    }
+    /// 最外面那层的颜色（0xRRGGBB）；没有是 None。聊天栏一行只有一种颜色，用它。
+    pub fn outer_color(&self) -> Option<u32> {
+        if let Self::Styled { color, .. } = self { Some(color.rgb()) } else { None }
+    }
+    /// 去掉外面的颜色。
+    fn plain(&self) -> &Text {
+        if let Self::Styled { text, .. } = self { text.plain() } else { self }
+    }
+    /// 变成字：`tr` 给语言键和参数，返回翻译好的字（没有这个键时返回键）。
     pub fn render(&self, tr: &dyn Fn(&str, &[String]) -> String) -> String {
         match self {
             Self::Literal(s) => s.clone(),
             Self::Translatable { key, args } => tr(key, args),
-            Self::Nested { key, args } => tr(key, &args.iter().map(|a| a.render(tr)).collect::<Vec<_>>()),
+            Self::TranslatableWith { key, args } => tr(key, &args.iter().map(|t| t.render(tr)).collect::<Vec<_>>()),
             Self::Joined(v) => v.iter().map(|t| t.render(tr)).collect(),
+            Self::Styled { text, .. } => text.render(tr),
+            Self::ItemName(s) => {
+                let title = crate::item::title_text(s.title);
+                if !title.is_empty() {
+                    return title.to_string();
+                }
+                let (ns, path) = s.name().split_once(':').unwrap_or(("minecraft", s.name()));
+                let named = ["item", "block"].iter().find_map(|kind| {
+                    let key = format!("{kind}.{ns}.{}", path.replace('/', "."));
+                    Some(tr(&key, &[])).filter(|t| *t != key)
+                });
+                named.unwrap_or_else(|| s.name().to_string())
+            }
         }
     }
 }
@@ -86,11 +171,11 @@ impl CommandError {
     }
     /// 语言键；写死的文字是 None。
     pub fn key(&self) -> Option<&str> {
-        if let Text::Translatable { key, .. } = &self.message { Some(key) } else { None }
+        if let Text::Translatable { key, .. } = self.message.plain() { Some(key) } else { None }
     }
     /// 语言键的参数。
     pub fn args(&self) -> &[String] {
-        if let Text::Translatable { args, .. } = &self.message { args } else { &[] }
+        if let Text::Translatable { args, .. } = self.message.plain() { args } else { &[] }
     }
     /// 出错的位置（第几个字，从 0 数）。
     pub fn cursor(&self) -> Option<usize> {
@@ -129,6 +214,8 @@ pub struct CommandOutcome {
     pub result: Result<i32, CommandError>,
     /// 按先后的反馈。出错时错误也在里面：解析错误是两条（说明、出错位置的上下文），执行函数返回的错误是一条。
     pub feedback: Vec<Feedback>,
+    /// 执行完交出的命令以后，宿主按先后走的几步（[`CommandContext::with_level`]），反馈接在 `feedback` 后面。
+    pub steps: Vec<LevelStep>,
 }
 
 /// 选到的玩家（`ServerPlayer`）。单人游戏里只会是执行者。
@@ -157,6 +244,8 @@ pub enum ArgumentType {
     Player,
     /// `EntityArgument.players()`
     Players,
+    /// `UuidArgument.uuid()`，用 [`CommandContext::get_string`] 取，写法统一成小写、补齐位数。
+    Uuid,
 }
 
 /// 读出来的参数。
@@ -215,6 +304,12 @@ impl ArgumentType {
             Self::Phrase => Arg::Text(r.read_string()?),
             Self::Greedy => Arg::Text(r.rest()),
             Self::Player | Self::Players => Arg::Player(selector(r, self == Self::Player)?),
+            Self::Uuid => {
+                let s: String = r.text[r.cursor..].iter().take_while(|c| c.is_ascii_hexdigit() || **c == '-').collect();
+                let Some(id) = parse_uuid(&s) else { return Err(CommandError::new(Text::translatable("argument.uuid.invalid", &[]))) };
+                r.cursor += s.len();
+                Arg::Text(uuid_text(id))
+            }
         })
     }
 
@@ -278,6 +373,7 @@ pub struct CommandContext<'c, 'w> {
     pub legacy_carry: Option<&'c Load>,
     args: Vec<(&'c str, Arg)>,
     feedback: Vec<Feedback>,
+    steps: Vec<LevelStep>,
 }
 
 /// 取一种参数。
@@ -325,6 +421,11 @@ impl CommandContext<'_, '_> {
     }
     pub fn send_failure(&mut self, text: Text) {
         self.feedback.push(Feedback::Failure(text));
+    }
+    /// 要当场改世界、反馈又取决于结果的（往箱子里放东西）：执行函数返回、交出的命令执行完以后宿主马上走这一步，
+    /// 返回的文字是成功的反馈，返回错误是失败的反馈（ftb-essentials-mod design.md D2）。
+    pub fn with_level(&mut self, f: impl Fn(&mut LevelCtx) -> Result<Vec<Text>, CommandError> + 'static) {
+        self.steps.push(LevelStep(std::sync::Arc::new(f)));
     }
 }
 
@@ -527,15 +628,15 @@ impl CommandDispatcher {
             Ok(c) => c,
             Err(e) => {
                 let feedback = [Some(e.message.clone()), e.context()].into_iter().flatten().map(Feedback::Failure).collect();
-                return CommandOutcome { result: Err(e), feedback };
+                return CommandOutcome { result: Err(e), feedback, steps: Vec::new() };
             }
         };
-        let mut c = CommandContext { source, ctx, legacy_carry, args: p.args, feedback: Vec::new() };
+        let mut c = CommandContext { source, ctx, legacy_carry, args: p.args, feedback: Vec::new(), steps: Vec::new() };
         let result = command(&mut c);
         if let Err(e) = &result {
             c.feedback.push(Feedback::Failure(e.message.clone()));
         }
-        CommandOutcome { result, feedback: c.feedback }
+        CommandOutcome { result, feedback: c.feedback, steps: c.steps }
     }
 
     /// 输入（不带斜杠）打到这里时，最后一个词的候选，按字母顺序、不分大小写；已经打了一部分的按开头筛。
@@ -606,7 +707,7 @@ mod tests {
     fn with<R>(f: impl FnOnce(&CommandSource, &mut Ctx) -> R) -> R {
         let p = Player::new(DVec3::ZERO, GameMode::Survival);
         let actor = Actor::new(&p, None);
-        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: PermissionLevel::Owners };
+        let source = CommandSource::new(&actor, PermissionLevel::Owners);
         f(&source, &mut Ctx::new(&Void, World::default(), &[], 1, 1))
     }
 
@@ -704,7 +805,7 @@ mod tests {
         let p = Player::new(DVec3::ZERO, GameMode::Survival);
         let actor = Actor::new(&p, None);
         let run = |level| {
-            let s = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+            let s = CommandSource::new(&actor, level);
             d.execute("t x", &s, &mut Ctx::new(&Void, World::default(), &[], 1, 1), None).result
         };
         assert!(run(PermissionLevel::Gamemasters).is_err());

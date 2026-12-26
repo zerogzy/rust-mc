@@ -85,7 +85,7 @@ pub trait ServerHost {
 impl Ctx<'_> {
     /// `sendSuccess(…, true)`：执行者收到以外，还告诉其他在线的管理员（`broadcastToAdmins`）。
     pub fn success_admins(&mut self, s: &Source, key: &'static str, args: Vec<Text>) {
-        let message = Text::Nested { key, args };
+        let message = Text::TranslatableWith { key, args };
         self.tell_success(s, message.clone());
         if s.silent || s.traced {
             return;
@@ -99,7 +99,7 @@ impl Ctx<'_> {
         if s.console && !server.console_informs_admins() {
             return;
         }
-        let line = Text::Nested { key: "chat.type.admin", args: vec![Text::Literal(from), message] };
+        let line = Text::TranslatableWith { key: "chat.type.admin", args: vec![Text::Literal(from), message] };
         for (id, name) in players {
             if Some(id) != me && server.is_op(&NameAndId { id, name }) {
                 server.tell(id, line.clone());

@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn fills_arguments_in_order() {
         let reason = Text::translatable("multiplayer.disconnect.banned.reason.default", &[]);
-        let ban = Text::Nested { key: "commands.ban.success", args: vec![Text::literal("{}"), reason] };
+        let ban = Text::TranslatableWith { key: "commands.ban.success", args: vec![Text::literal("{}"), reason] };
         assert_eq!(show(&ban), "封禁了 {}：被管理员封禁");
         assert_eq!(translate("no.such.key", &["1".into(), "2".into()]), "no.such.key[1, 2]");
     }

@@ -30,7 +30,7 @@
 
 ### D5 反馈
 
-`Ctx::success_admins` 对应 `sendSuccess(…, true)`：先给执行者（控制台总是收，玩家看 `send_command_feedback`），再在 `broadcast-console-to-ops`（控制台发的）允许、规则 `send_command_feedback` 开着时给其他在线的管理员发 `chat.type.admin`；玩家发的而且 `log_admin_commands` 开着时记进日志。封禁原因默认是语言键，要留给客户端翻译，所以 `Text` 加 `Nested { key, args: Vec<Text> }`。
+`Ctx::success_admins` 对应 `sendSuccess(…, true)`：先给执行者（控制台总是收，玩家看 `send_command_feedback`），再在 `broadcast-console-to-ops`（控制台发的）允许、规则 `send_command_feedback` 开着时给其他在线的管理员发 `chat.type.admin`；玩家发的而且 `log_admin_commands` 开着时记进日志。封禁原因默认是语言键，要留给客户端翻译，所以用参数本身也是 `Text` 的 `Text::TranslatableWith`（`ftb-essentials-mod` 先合回，本变更原来加的同样的一种去掉了）。
 
 ### D6 专用服务器
 

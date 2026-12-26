@@ -69,8 +69,12 @@ fn component(text: &Text) -> Component {
     match text {
         Text::Literal(s) => Component::literal(s.clone()),
         Text::Translatable { key, args } => Component::translatable_with(key, args.clone()),
-        Text::Nested { key, args } => Component::translatable_with(key, args.iter().map(component)),
+        Text::TranslatableWith { key, args } => Component::translatable_with(key, args.iter().map(component)),
         Text::Joined(parts) => parts.iter().map(component).reduce(Component::append).unwrap_or_else(|| Component::literal("")),
+        // `Component` 还没有颜色
+        Text::Styled { text, .. } => component(text),
+        // 只有模组指令用，它们还没接进来
+        Text::ItemName(_) => Component::literal(words::show(text)),
     }
 }
 

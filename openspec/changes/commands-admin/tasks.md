@@ -4,7 +4,7 @@
 
 ## 1. 引擎
 
-- [ ] 1.1 `Text::Nested`、`Source::console`、`Ty::Profiles`、`Host::server` 和 `ServerHost`、`online.rs`、`success_admins`
+- [ ] 1.1 `Text::TranslatableWith`、`Source::console`、`Ty::Profiles`、`Host::server` 和 `ServerHost`、`online.rs`、`success_admins`
 - [ ] 1.2 `cmd/admin.rs` 的 15 条；从 `UNDONE` 删掉
 - [ ] 1.3 场景测试 `crates/sim/tests/scenario/commands_admin.rs`（需求「在哪里注册」「kick」的单人场景）
 - [ ] 1.4 `cargo test -p sim` 通过，提交
