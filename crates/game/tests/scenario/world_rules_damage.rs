@@ -11,7 +11,7 @@
 
 use game::access::{EditWorld, Sight};
 use game::bus::settle_death;
-use game::{Game, Out, SLEEP_SPEED};
+use game::{Game, Out};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::gamerules::{Difficulty, Rule};
@@ -683,6 +683,7 @@ fn 默认睡觉跳过夜晚() {
         assert!(n < 200 && g.sleep.is_none(), "{percentage:?}：躺了 200 刻还没到早上");
         let now = g.time.now();
         assert!((24000.0..24100.0).contains(&now), "{percentage:?}：醒来该是早上，现在是 {now}（躺了 {n} 刻）");
+        assert!(!said(&g, "Tempus fugit!"), "原版醒来没有提示");
     }
 }
 
@@ -691,17 +692,25 @@ fn 默认睡觉跳过夜晚() {
 fn 睡觉的比例的分界() {
     // 一个玩家：max(1, ⌈1 × p ÷ 100⌉)，p 不超过 100 都是 1 个，超过就是 2 个以上
     for (p, enough) in [(0, true), (1, true), (50, true), (100, true), (101, false), (150, false), (200, false), (1000, false)] {
-        let (g, _) = asleep(Some(p));
+        let (mut g, mut w) = asleep(Some(p));
         assert_eq!(g.enough_sleeping(), enough, "players_sleeping_percentage = {p}");
-        // 睡着时时间走多快：够就飞快地过，不够就和平时一样
-        let rate = g.time_rate(15000.0, [100, 100]);
-        assert_eq!(rate, if enough { SLEEP_SPEED } else { 1.0 }, "players_sleeping_percentage = {p}");
+        // 睡够 100 刻：够就到早上，不够就和平时一样
+        for n in 1..=100 {
+            assert_eq!(g.time.now(), 14999.0 + n as f64, "players_sleeping_percentage = {p}：睡够 100 刻之前时间照常走");
+            quiet_tick(&mut g, &mut w);
+        }
+        assert_eq!(g.time.now(), if enough { 24000.0 } else { 15100.0 }, "players_sleeping_percentage = {p}");
     }
     // 没睡着的时候这条规则不影响时间
-    let mut g = game();
-    assert_eq!(g.time_rate(15000.0, [100, 100]), 1.0);
-    set(&mut g, Rule::PLAYERS_SLEEPING_PERCENTAGE, 101);
-    assert_eq!(g.time_rate(15000.0, [100, 100]), 1.0);
+    for p in [100, 101] {
+        let mut g = game();
+        set(&mut g, Rule::PLAYERS_SLEEPING_PERCENTAGE, p);
+        g.time.set(15000.0);
+        for _ in 0..200 {
+            clock_tick(&mut g);
+        }
+        assert_eq!(g.time.now(), 15200.0, "players_sleeping_percentage = {p}");
+    }
 }
 
 // commands-world-rules / 关于伤害和玩家的规则起作用 / 睡觉的比例凑不够（躺着的时候把规则改回来，接着就跳夜）
@@ -802,9 +811,16 @@ fn 钟停住时时间不走() {
     assert_eq!(g.time.now(), 1021.0, "`time resume` 以后接着走");
 }
 
-// commands-core / 改世界的命令 / 停住和快慢（`time rate 0.5`，和昼夜速度的设置相乘）
+// commands-core / 改世界的命令 / 停住和快慢（`time rate 0.5`，和时间服务给的快慢相乘）
 #[test]
 fn 钟走得慢一半() {
+    struct Double;
+    impl sim::hooks::TimeService for Double {
+        fn rate(&self, _: &sim::hooks::TimeCtx) -> f64 {
+            2.0
+        }
+    }
+    static DOUBLE: sim::hooks::ModDef = sim::hooks::ModDef { id: "double", deps: &[], init: |r| r.time_service(Double) };
     let mut g = game();
     g.time.set(1000.0);
     g.lv.clock_rate = 0.5;
@@ -812,11 +828,11 @@ fn 钟走得慢一半() {
         clock_tick(&mut g);
     }
     assert_eq!(g.time.now(), 1010.0, "过 20 刻走 10");
-    g.day_speed = [200; 2];
+    g.lv.hooks = std::sync::Arc::new(sim::hooks::build(&[&DOUBLE], &sim::hooks::Env::default()).expect("应能装上"));
     for _ in 0..20 {
         clock_tick(&mut g);
     }
-    assert_eq!(g.time.now(), 1030.0, "昼夜速度两倍，再过 20 刻走 20");
+    assert_eq!(g.time.now(), 1030.0, "时间服务给两倍，再过 20 刻走 20");
 }
 
 // commands-core / 改世界的命令 / 停住和快慢（停着时睡觉：时刻不动，睡够 100 刻直接到早上，照 `ServerLevel.tick` 的 moveToTimeMarker）

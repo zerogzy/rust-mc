@@ -1,5 +1,6 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
+mod admin;
 mod advancement;
 mod attribute;
 mod body;
@@ -47,32 +48,17 @@ type Res<T> = Result<T, CommandError>;
 pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
-        ("ban", Admins),
-        ("ban-ip", Admins),
-        ("banlist", Admins),
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
-        ("deop", Admins),
         ("dialog", Gamemasters),
         ("experience", Gamemasters),
         ("forceload", Gamemasters),
-        ("kick", Admins),
-        ("op", Admins),
-        ("pardon", Admins),
-        ("pardon-ip", Admins),
         ("posteffect", Gamemasters),
         ("publish", Owners),
-        ("save-all", Owners),
-        ("save-off", Owners),
-        ("save-on", Owners),
-        ("setidletimeout", Admins),
         ("spreadplayers", Gamemasters),
-        ("stop", Owners),
         ("stopwatch", Gamemasters),
-        ("transfer", Admins),
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
-        ("whitelist", Admins),
         ("worldborder", Gamemasters),
         ("xp", Gamemasters),
     ]
@@ -107,6 +93,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     }
     // 这几条的权限各不一样，自己写好了
     all.extend(rules::nodes());
+    all.extend(admin::nodes(dedicated));
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());

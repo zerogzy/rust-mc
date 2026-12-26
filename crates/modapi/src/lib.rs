@@ -26,6 +26,12 @@ pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, Soun
 
 pub use glam::{DVec3, IVec3};
 pub use sim::item::{Slot, Stack};
+/// 物品有没有标签 `tag`（照 `ItemStack.is(TagKey)`）；没写命名空间的当 `minecraft`。
+/// 引擎的物品标签只有配方用到的和模组带的，别的看同名的方块标签；两边都没有的标签算没有。
+pub fn item_tag(s: &Stack, tag: &str) -> bool {
+    let tag = tag.strip_prefix("minecraft:").unwrap_or(tag);
+    sim::rules::rules().tag(tag).contains(&s.id) || s.id < world::blocks::ITEM_BASE && reg().tag(s.id, tag)
+}
 pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
@@ -80,6 +86,8 @@ pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // passable-foliage-mod：按标签去掉实体碰撞、实体在方块里的回调（`Registrar::no_collision_blocks`，design.md D1、D2）
 pub use sim::entity_inside::{EntityInsideFn, InsideCtx, InsideEntity};
+// better-days-mod：时间走多快、睡觉怎么过夜（`Registrar::time_service`，design.md D2）
+pub use sim::hooks::{TimeCtx, TimeService};
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 /// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`，老名字用
