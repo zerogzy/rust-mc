@@ -194,6 +194,10 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
         self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
+    fn players(&self) -> Vec<(u128, String)> {
+        let me = &self.g.cmd.me;
+        vec![(me.id(), me.name.clone())]
+    }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
     }
@@ -248,6 +252,12 @@ impl<W: EditWorld> Host for Seen<'_, W> {
 pub type Lines = Vec<(String, u32)>;
 
 impl Game {
+    /// 本地玩家是谁：命令里的名字和 UUID。
+    pub fn set_me(&mut self, me: sim::commands::Me) {
+        self.cmd.engine.me = me.clone();
+        self.cmd.me = me;
+    }
+
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         // 宿主要借整个 `Game`，引擎先拿出来
         let mut engine = std::mem::take(&mut self.cmd.engine);

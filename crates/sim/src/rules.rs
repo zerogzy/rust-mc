@@ -466,13 +466,15 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
         return Some(Stack { count: 1, tag: firework_id(&f), ..*s });
     }
     if powder == 1 && stars == 0 && !dyes.is_empty() {
+        // data/minecraft/recipe/firework_star.json；火焰弹、荧石粉现在游戏里没有
         let shapes: Vec<u8> = items.iter().filter_map(|s| match s.name() {
-            "charcoal" => Some(1),
+            "fire_charge" => Some(1),
             "gold_nugget" => Some(2),
+            "player_head" | "creeper_head" | "zombie_head" | "skeleton_skull" | "wither_skeleton_skull" | "dragon_head" | "piglin_head" => Some(3),
             "feather" => Some(4),
             _ => None,
         }).collect();
-        let (trail, twinkle) = (count("diamond"), count("glow_ink_sac"));
+        let (trail, twinkle) = (count("diamond"), count("glowstone_dust"));
         if shapes.len() > 1 || trail > 1 || twinkle > 1 || 1 + dyes.len() + shapes.len() + trail + twinkle != items.len() {
             return None;
         }
@@ -823,12 +825,19 @@ mod tests {
         assert_eq!(out(3, &["gunpowder", "sand", "gunpowder", "sand", "gunpowder", "sand", "gunpowder", "sand", "gunpowder"]), Some(("tnt", 1)));
         assert_eq!(out(2, &["dirt", "stone"]), None);
         assert_eq!(out(3, &["pale_oak_log", "", "", "resin_block", "", "", "pale_oak_log"]), Some(("creaking_heart", 1)));
-        assert_eq!(out(3, &["feather", "string", "feather", "feather", "leather", "feather", "feather", "", "feather"]), Some(("elytra", 1)));
+        // 原版没有鞘翅、火药、羊毛拆线的配方；缺石英、荧石、弓这些料的配方就做不了，不拿别的顶替
+        assert_eq!(out(3, &["feather", "string", "feather", "feather", "leather", "feather", "feather", "", "feather"]), None);
+        assert_eq!(out(2, &["coal", "bone_meal", "clay_ball"]), None);
+        assert_eq!(out(2, &["white_wool"]), None);
+        assert_eq!(out(3, &["cobblestone", "cobblestone", "cobblestone", "redstone", "redstone", "amethyst_shard", "cobblestone", "cobblestone", "cobblestone"]), None);
+        assert_eq!(out(2, &["cobblestone", "amethyst_shard", "amethyst_shard", "cobblestone"]), None);
         assert_eq!(out(2, &["gunpowder", "paper"]), Some(("firework_rocket", 3)));
         assert_eq!(out(2, &["stick", "", "string", "carrot"]), Some(("carrot_on_a_stick", 1)));
-        let star = r.craft(&grid(3, &["gunpowder", "red_dye", "diamond", "charcoal"]), 3).unwrap();
+        assert_eq!(out(3, &["gunpowder", "red_dye", "charcoal"]), None);
+        assert_eq!(out(3, &["gunpowder", "red_dye", "glow_ink_sac"]), None);
+        let star = r.craft(&grid(3, &["gunpowder", "red_dye", "diamond", "creeper_head"]), 3).unwrap();
         let b = &crate::item::firework(star.tag).bursts[0];
-        assert!(star.name() == "firework_star" && b.shape == 1 && b.trail && !b.twinkle && b.colors == [0xB3312C]);
+        assert!(star.name() == "firework_star" && b.shape == 3 && b.trail && !b.twinkle && b.colors == [0xB3312C]);
         let mut g = grid(3, &["gunpowder", "gunpowder", "paper"]);
         g[3] = Some(star);
         let rocket = r.craft(&g, 3).unwrap();

@@ -913,12 +913,12 @@ impl Ty {
         })
     }
 
-    /// 补全时列出来的写法。
+    /// 补全时列出来的写法；能填玩家的，自己的名字由调用方加。
     pub fn examples(&self) -> &'static [&'static str] {
         match self {
             Ty::Bool => &["true", "false"],
-            Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s", crate::hooks::command::PLAYER_NAME],
-            Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s", crate::hooks::command::PLAYER_NAME],
+            Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s"],
+            Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],
             Ty::BlockPos | Ty::Vec3 => &["~ ~ ~"],

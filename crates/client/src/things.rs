@@ -77,19 +77,25 @@ fn shift(x: f32, y: f32, z: f32) -> Mat4 {
 }
 
 /// 玩家背上的鞘翅（WingsLayer + ElytraModel）。root = 人物模型空间。
-pub fn wings(out: &mut Vec<EntityVertex>, root: &Mat4, p: &Player, pt: f32, light: [f32; 2]) {
+/// `own` 是玩家自己的鞘翅贴图（WingsLayer.getPlayerElytraTexture）。
+pub fn wings(out: &mut Vec<EntityVertex>, root: &Mat4, p: &Player, pt: f32, light: [f32; 2], own: Option<crate::skins::Slot>) {
     let r = p.wing_o.lerp(p.wing, pt);
-    elytra(out, root, r, if p.is_crouching_pose() { 3.0 } else { 0.0 }, light);
+    elytra(out, root, r, if p.is_crouching_pose() { 3.0 } else { 0.0 }, light, own);
 }
 
-fn elytra(out: &mut Vec<EntityVertex>, root: &Mat4, r: Vec3, y: f32, light: [f32; 2]) {
-    let Some(tex) = skin("entity/equipment/wings/elytra") else { return };
+fn elytra(out: &mut Vec<EntityVertex>, root: &Mat4, r: Vec3, y: f32, light: [f32; 2], own: Option<crate::skins::Slot>) {
+    // 皮肤大图是 0 号贴图
+    let Some(tex) = own.map(|_| [0; 2]).or_else(|| skin("entity/equipment/wings/elytra")) else { return };
+    let start = out.len();
     let m = *root * shift(0.0, 0.0, 0.125);
     let c = [cube(22.0, 0.0, [-10.0, 0.0, 0.0], [10.0, 20.0, 2.0], 1.0)];
     let left = PartPose { x: 5.0, y, z: 0.0, x_rot: r.x, y_rot: r.y, z_rot: r.z };
     let right = PartPose { x: -5.0, y_rot: -r.y, z_rot: -r.z, ..left };
     cubes(out, &(m * left.matrix()), &c, tex, light, [1.0; 4]);
     cubes(out, &(m * right.matrix() * mirror()), &c, tex, light, [1.0; 4]);
+    if let Some(s) = own {
+        s.apply(&mut out[start..], 32.0);
+    }
 }
 
 /// 四个角 + 贴图坐标，不打明暗。
@@ -445,7 +451,7 @@ impl Scene<'_> {
         part(root * PartPose { x: 1.9, y: 12.0, x_rot: -one, z_rot: -one, ..Default::default() }.matrix() * mirror(), cube(40.0, 16.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { y: 12.0, y_rot: -s.yaw.to_radians(), ..Default::default() }.matrix(), cube(0.0, 32.0, [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0], 0.0));
         if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
-            elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light);
+            elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
         // WarBorn 护甲：头 / 胸 / 腿按 GeoArmorRenderer 摆在盔甲架的姿势上
         let mut wear: crate::warborn::Wear = Default::default();

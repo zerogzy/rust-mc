@@ -122,6 +122,15 @@ impl PublicKey {
         rsa_key(&STANDARD.decode(body).ok()?).map(|k| PublicKey { der: k.to_vec() })
     }
 
+    /// 存进文件用的写法。
+    pub(crate) fn to_base64(&self) -> String {
+        STANDARD.encode(&self.der)
+    }
+
+    pub(crate) fn from_base64(s: &str) -> Option<PublicKey> {
+        STANDARD.decode(s).ok().map(|der| PublicKey { der })
+    }
+
     /// SHA1withRSA。`signature` 是 Base64。
     fn verify(&self, value: &str, signature: &str) -> bool {
         let Ok(signature) = STANDARD.decode(signature) else { return false };

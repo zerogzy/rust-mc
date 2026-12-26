@@ -6,6 +6,7 @@ mod test_layout;
 
 mod commands_world_rules;
 mod game_authority;
+mod game_mods;
 mod game_tick;
 mod menu_actions;
 mod mod_server_commands;

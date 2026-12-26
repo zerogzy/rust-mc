@@ -6,7 +6,7 @@ use crate::command::{RED, Tr, WHITE};
 use crate::menu::HERE;
 use crate::state::Out;
 use glam::IVec3;
-use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
+use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
 use sim::hooks::server::{ServerView, VanillaMenu};
 use sim::hooks::{Cmd, Ctx};
 use sim::item::Slot;
@@ -77,7 +77,7 @@ impl Game {
         let (mut out, cmds) = {
             let server = Server { inv: &self.inv, w: &*w, spawn: self.shared_spawn(w), respawn: self.spawn, view_distance: self.client.view_distance };
             let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level, server: &server, level_data: None };
+            let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level, server: &server, level_data: None };
             self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
         };
         self.run_cmds(cmds, w, tr);
@@ -141,7 +141,7 @@ impl Game {
     pub fn suggest_mod(&self, input: &str) -> Vec<String> {
         let Some(d) = self.lv.hooks.commands() else { return Vec::new() };
         let actor = crate::bus::actor(&self.player, &self.inv);
-        let source = CommandSource { level_data: Some(&self.lv.attachments), ..CommandSource::new(&actor, self.command_level()) };
+        let source = CommandSource { name: &self.cmd.me.name, level_data: Some(&self.lv.attachments), ..CommandSource::new(&actor, self.command_level()) };
         d.suggest(input, &source)
     }
 
@@ -149,7 +149,7 @@ impl Game {
     pub(crate) fn mod_usage(&self, level: PermissionLevel) -> Vec<(String, String)> {
         let Some(d) = self.lv.hooks.commands() else { return Vec::new() };
         let actor = crate::bus::actor(&self.player, &self.inv);
-        d.usage(&CommandSource::new(&actor, level))
+        d.usage(&CommandSource { name: &self.cmd.me.name, ..CommandSource::new(&actor, level) })
     }
 }
 

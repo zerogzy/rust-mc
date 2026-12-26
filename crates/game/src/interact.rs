@@ -342,8 +342,10 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
-            // 世界选项和容器、界面的，[`crate::Game::act`] 先拿走了
-            Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } | Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
+            // 世界选项的
+            Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } => {}
+            // 容器和界面的归 `menu`，枪的归 `guns`，成片放置的归 `effortless`，[`crate::Game::act`] 先拿走了
+            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Gun(_) | Action::Build(_) | Action::BuildHistory { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv, b);
@@ -2176,6 +2178,21 @@ impl crate::Game {
     }
 
     fn act_in_world(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        match a {
+            Action::Gun(a) => {
+                self.gun_act(a, w);
+                return Outcome::default();
+            }
+            Action::Build(b) => {
+                self.built = self.build(&b, w);
+                return Outcome::default();
+            }
+            Action::BuildHistory { redo, strategy, reserved, shift } => {
+                self.built = self.build_back(redo, strategy, reserved, shift, w);
+                return Outcome::default();
+            }
+            _ => {}
+        }
         // 点在 `interaction` 实体上（commands-entity-data design.md D8）
         if self.click_interaction(&a, w) {
             return Outcome { delay: Some(4), instant: true, ..Outcome::default() };

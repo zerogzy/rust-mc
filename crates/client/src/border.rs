@@ -5,10 +5,10 @@ use crate::guns::look::{self, Paint};
 use gfx::{FxVertex, ModelTexture};
 use glam::{DVec3, Mat4, Vec3};
 use sim::border::{Border, Bounds};
-use std::sync::OnceLock;
+use world::swap::Swap;
 
-/// 从 jar 里读出来的 `misc/forcefield`；没有 jar 时不画。
-pub static TEXTURE: OnceLock<assets::Rgba> = OnceLock::new();
+/// `misc/forcefield`，换资源包时跟着换（`packswap::Looks`）；没有 jar 时不画。
+pub static TEXTURE: Swap<assets::Rgba> = Swap::new();
 
 /// 四个角：离相机的位置、贴图坐标。
 type Wall = [(Vec3, [f32; 2]); 4];
@@ -55,7 +55,8 @@ pub fn draw(paint: &mut Paint, border: &Border, eye: DVec3, clip: &Mat4, partial
         return;
     }
     let Some(img) = TEXTURE.get() else { return };
-    let texture = look::texture_of("misc/forcefield", || ModelTexture { width: img.width, height: img.height, pixels: img.pixels.clone() });
+    // 放进显卡的贴图不能改，换一次包占一个编号
+    let texture = look::texture_of(&format!("misc/forcefield#{}", world::visual::version()), || ModelTexture { width: img.width, height: img.height, pixels: img.pixels.clone() });
     let c = border.status().color();
     let color = [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
     let roll = (ms % 3000) as f32 / 3000.0;

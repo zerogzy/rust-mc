@@ -8,17 +8,32 @@ use super::data::{Climb as Rise, Gun};
 use super::state::St;
 
 thread_local!(static SEED: Cell<u64> = const { Cell::new(0x9E37_79B9_7F4A_7C15) });
+thread_local!(static LOOK: Cell<u64> = const { Cell::new(0xD1B5_4A32_D192_ED03) });
 
 /// 0..1 的随机数。
 pub fn rand() -> f64 {
-    SEED.with(|s| {
-        let mut x = s.get();
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        s.set(x);
-        (x >> 11) as f64 / (1u64 << 53) as f64
-    })
+    SEED.with(next)
+}
+
+/// 只影响好看的（火花、弹道转多少）：另取一串，画多画少不影响子弹往哪偏。
+pub fn rand_look() -> f64 {
+    LOOK.with(next)
+}
+
+fn next(s: &Cell<u64>) -> f64 {
+    let mut x = s.get();
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    s.set(x);
+    (x >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// 从头定种子（逐刻对照的测试用）。
+#[cfg(test)]
+pub fn reseed(s: u64) {
+    SEED.with(|c| c.set(s.max(1)));
+    LOOK.with(|c| c.set(s.max(1)));
 }
 
 /// 上下浮动 k/2。
