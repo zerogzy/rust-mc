@@ -17,7 +17,7 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 `commands:show` 的数据包加上改生命上限，跑一次看截图。
-- [ ] 4.2 自查一次，写 `review.md`、`debt.md`。验证：`cargo test -p sim -p modtest -p game`、`-p client`。
+- [x] 4.1 `commands:show` 的数据包加上改生命上限，跑一次看截图。
+- [x] 4.2 自查一次，写 `review.md`、`debt.md`。验证：`cargo test -p sim -p modtest -p game`、`-p client`。
 - [ ] 4.3 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 4.4 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
