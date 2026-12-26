@@ -263,6 +263,8 @@ impl Entities {
                 Ok(i) => Some(&mut self.shots.bodies[i]),
                 Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
             },
+            // 物件归 `replica::object`
+            (Class::Object, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
@@ -310,6 +312,7 @@ impl Entities {
                         self.shots.remove(id);
                         self.pails.remove(id);
                     }
+                    (Class::Object, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
             }
@@ -352,6 +355,7 @@ impl Entities {
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
             (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
+            (Class::Object, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
     }
@@ -384,6 +388,7 @@ impl Entities {
                     n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
                 }
             }
+            (Class::Object, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())

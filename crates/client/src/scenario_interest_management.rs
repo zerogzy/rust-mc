@@ -12,8 +12,10 @@ use protocol::game::entity::{ClientboundEntityPositionSync, PositionPath};
 use protocol::game::misc::{ClientboundDebugSample, RemoteDebugSampleType};
 use protocol::{ClientEvent, Received, Uuid};
 use sim::commands::Me;
+use sim::item::Stack;
 use sim::mob::{Kind, Mob, PLAYER};
 use sim::player::{GameMode, Player};
+use sim::things::Stand;
 use std::time::{Duration, Instant};
 use world::chunks::Columns;
 
@@ -141,6 +143,30 @@ fn 调范围() {
     tick(&mut s);
     assert!(!sees(&s, 0, far), "打五折是 80 格，100 格外的不发");
     assert!(sees(&s, 0, near), "70 格外的发");
+}
+
+// interest-management / 只发够近的实体 / 走近和走远：盔甲架这类、掉落物、别的玩家各照各的范围
+#[test]
+fn 各类的范围() {
+    let mut s = stage(12);
+    s.game.lv.stands.push(Stand { pos: at(170.0), old: at(170.0), vel: DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true, key: 7 });
+    s.game.drops.spawn_item(at(110.0), DVec3::ZERO, Stack::new(world::STONE, 1), 10);
+    let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
+    bob.player = Player::new(at(200.0), GameMode::Creative);
+    bob.spawned = true;
+    s.game.join(bob);
+    let mut look = |x: f64| {
+        s.game.player.pos = at(x);
+        tick(&mut s);
+        let r = &s.clients[0].replica;
+        (r.objects.len(), r.entities.drops().len(), r.entities.people.list().len())
+    };
+    // 盔甲架 160 格，掉落物 96 格，玩家只受视距 192 格的限
+    assert_eq!(look(0.0), (0, 0, 0));
+    assert_eq!(look(9.0), (0, 0, 1));
+    assert_eq!(look(12.0), (1, 0, 1));
+    assert_eq!(look(16.0), (1, 1, 1));
+    assert_eq!(look(0.0), (0, 0, 0));
 }
 
 // interest-management / 只发够近的实体 / 单人不变

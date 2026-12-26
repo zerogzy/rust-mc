@@ -8,6 +8,8 @@ pub mod interest;
 pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod object;
+pub mod own;
 pub mod player;
 pub mod position;
 
@@ -21,11 +23,14 @@ pub struct Seen {
     pub commands: commands::Seen,
     pub entity: entity::Seen,
     pub item: item::Seen,
+    pub object: object::Seen,
     pub player: player::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
+    /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。
+    pub own: own::Seen,
 }
 
 impl Seen {
@@ -34,6 +39,7 @@ impl Seen {
         self.level.tick();
         self.entity.tick();
         self.item.tick();
+        self.object.tick();
         self.player.tick();
     }
 
@@ -45,6 +51,7 @@ impl Seen {
         self.commands.send(game, to);
         self.entity.send(game, to, ticked, &near);
         self.item.send(game, to, ticked, &near);
+        self.object.send(game, to, &near);
         self.player.send(game, to, &near);
     }
 }

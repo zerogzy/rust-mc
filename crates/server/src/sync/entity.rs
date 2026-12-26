@@ -37,22 +37,25 @@ pub enum Class {
     /// 飞着的东西和奶桶，一起编号。
     Shot = 2,
     Player = 3,
+    /// 展示框、落沙这些，编号见 `sim::object`。
+    Object = 4,
 }
 
-/// 线上的编号：各类自己的编号会撞，乘 4 加上类别。玩家的从 [`PLAYER`] 往下数。
+/// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
 pub fn wire(class: Class, id: u32) -> i32 {
     let n = if class == Class::Player { PLAYER - id } else { id };
-    ((n.wrapping_mul(4) | class as u32) & 0x7fff_ffff) as i32
+    ((n.wrapping_mul(8) | class as u32) & 0x7fff_ffff) as i32
 }
 
-/// [`wire`] 的反面。
+/// [`wire`] 的反面。没有的类别当成物件，编号到时候对不上。
 pub fn unwire(id: i32) -> (Class, u32) {
-    let n = id as u32 >> 2;
-    match id & 3 {
+    let n = id as u32 >> 3;
+    match id & 7 {
         0 => (Class::Mob, n),
         1 => (Class::Drop, n),
         2 => (Class::Shot, n),
-        _ => (Class::Player, PLAYER - n),
+        3 => (Class::Player, PLAYER.wrapping_sub(n)),
+        _ => (Class::Object, n),
     }
 }
 

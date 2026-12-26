@@ -10,9 +10,15 @@ pub fn text(c: &Component, tr: Tr) -> String {
         Component::Translatable { key, args } => {
             let args: Vec<String> = args.iter().map(|a| text(a, tr)).collect();
             let s = tr(key, &args);
-            match key.strip_prefix("item.") {
-                Some(name) if s == **key => block_name(name, tr),
-                _ => s,
+            if s != **key {
+                return s;
+            }
+            if let Some(name) = key.strip_prefix("item.") {
+                block_name(name, tr)
+            } else if let Some(name) = key.strip_prefix("entity.") {
+                mob_name(name, tr).unwrap_or(s)
+            } else {
+                s
             }
         }
         Component::Compound(parts) => parts.iter().map(|p| text(p, tr)).collect(),
@@ -25,6 +31,13 @@ fn block_name(name: &str, tr: Tr) -> String {
     let key = format!("block.{name}");
     let s = tr(&key, &[]);
     if s != key { s } else { name.strip_prefix("minecraft.").unwrap_or(name).to_string() }
+}
+
+/// 有的生物没有自己的名字，用刷怪蛋的（同 `Gui::mob_name`）。
+fn mob_name(name: &str, tr: Tr) -> Option<String> {
+    let key = format!("item.{name}_spawn_egg");
+    let egg = tr(&key, &[]);
+    (egg != key).then(|| egg.trim_end_matches("刷怪蛋").trim_end_matches(" Spawn Egg").into())
 }
 
 /// 聊天栏的一行：字，和最外面那层的颜色（0xAARRGGBB）。

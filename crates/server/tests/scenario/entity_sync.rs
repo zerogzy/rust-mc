@@ -125,3 +125,31 @@ fn 线上的编号() {
         assert_eq!(unwire(wire(c, id)), (c, id));
     }
 }
+
+// world-objects-sync / 物件由包更新 / 放上和拿掉、倒下的树（没变的不发，树的格子只发一次）
+#[test]
+fn 物件没变不发() {
+    use glam::IVec3;
+    use sim::things::{Frame, Stand};
+    let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative);
+    (g.time.speed, g.time.paused, g.mobs.freeze) = (1.0, true, true);
+    let (mut s, mut c) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端应建得起来");
+    let at = DVec3::new(3.5, 64.0, 5.5);
+    g.lv.frames.push(Frame { pos: IVec3::new(1, 65, 5), dir: 2, glow: false, item: None, rot: 0 });
+    g.lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 45.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+    let cells = std::sync::Arc::new((0..500).map(|i| (IVec3::new(0, i, 0), world::STONE)).collect::<Vec<_>>());
+    g.lv.timber.push(sim::timber::Timber::replica(1, at, DVec3::X, 0.0, cells, 500, IVec3::ZERO, DVec3::ZERO));
+    let mine = |p: &Received| p.get::<protocol::game::entity::ClientboundSetEntityData>().map(|p| p.packed_items.iter().map(|v| v.value.len()).sum::<usize>());
+    let first = tick(&mut g, &mut s, &mut c);
+    assert_eq!(first.iter().filter(|p| p.get::<ClientboundAddEntity>().is_some()).count(), 3);
+    assert!(first.iter().filter_map(mine).any(|n| n > 500), "树的格子跟着发了");
+    for t in 1..=20 {
+        g.lv.timber[0].angle += 0.01;
+        for p in tick(&mut g, &mut s, &mut c) {
+            match mine(&p) {
+                Some(n) => assert_eq!(n, 8, "第 {t} 刻只该发角度"),
+                None => assert!(p.get::<protocol::game::level::ClientboundSetTime>().is_some(), "第 {t} 刻不该发 {p:?}"),
+            }
+        }
+    }
+}

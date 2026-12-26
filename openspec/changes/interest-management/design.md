@@ -27,7 +27,7 @@
 ## D3 分工
 
 - `prediction-move`、`player-state` 只管自己，不经过这里。
-- `world-objects-sync` 的展示框、盔甲架这些另有一类 `Class::Object`：范围 10 区块，它合进来以后接一行 `sees`。
+- `world-objects-sync` 的 `Class::Object` 也只限范围、不隔刻：展示框、盔甲架、落沙、TNT、倒下的树 10，扔出去的瓶子 4，闪电 16，活塞推着的方块原版跟着区块走，用 32（等于只受视距限）。
 
 ## D4 验证
 

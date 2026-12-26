@@ -191,34 +191,41 @@ impl Predictor {
     }
 }
 
-/// 线上的编号；展示框、盔甲架这些还没有。
-fn number(entity: Pointed) -> Option<i32> {
+/// 线上的编号；绳结、奶桶还没有。
+fn number(entity: Pointed, lv: &Level) -> Option<i32> {
+    let object = |key: u32| (key != 0).then(|| wire(Class::Object, key));
     match entity {
         Pointed::Mob(id) => Some(wire(Class::Mob, id)),
         Pointed::Player(id) => Some(wire(Class::Player, id)),
+        Pointed::Frame(i) => object(lv.frame_key(lv.frames.get(i)?)),
+        Pointed::Stand(i) => object(lv.stands.get(i)?.key),
         _ => None,
     }
 }
 
 /// 副本里它在哪。
-fn place(entity: Pointed, b: &Beasts) -> Option<DVec3> {
-    let Pointed::Mob(id) = entity else { return None };
-    b.mobs.find(id).map(|i| b.mobs.list[i].pos)
+fn place(entity: Pointed, lv: &Level, b: &Beasts) -> Option<DVec3> {
+    match entity {
+        Pointed::Mob(id) => b.mobs.find(id).map(|i| b.mobs.list[i].pos),
+        Pointed::Frame(i) => lv.frames.get(i).map(|f| f.pos.as_dvec3()),
+        Pointed::Stand(i) => lv.stands.get(i).map(|s| s.pos),
+        _ => None,
+    }
 }
 
 impl Takes<Chunks> for Predictor {
-    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut Chunks, _: &mut Level, b: &mut Beasts) -> Outcome {
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut Chunks, seen: &mut Level, b: &mut Beasts) -> Outcome {
         match a {
             // 打没打中、换到哪一格都等服务端，本地只动手
             Action::Attack { entity } => {
-                if let Some(entity_id) = number(entity) {
+                if let Some(entity_id) = number(entity, seen) {
                     self.out.push(Arc::new(ServerboundAttack { entity_id }));
                 }
                 self.events.extend([Event::ResetSwap, Event::Swing]);
                 return Outcome { instant: true, ..Outcome::default() };
             }
             Action::Interact { entity, location } => {
-                if let (Some(entity_id), Some(at)) = (number(entity), place(entity, b)) {
+                if let (Some(entity_id), Some(at)) = (number(entity, seen), place(entity, seen, b)) {
                     self.out.push(Arc::new(ServerboundInteract { entity_id, hand: InteractionHand::MainHand, location: (location - at).to_array(), using_secondary_action: self.shift }));
                 }
                 self.events.push(Event::Swing);
@@ -229,7 +236,7 @@ impl Takes<Chunks> for Predictor {
                 return Outcome::default();
             }
             Action::PickItemFromEntity { entity } => {
-                if let Some(id) = number(entity) {
+                if let Some(id) = number(entity, seen) {
                     self.out.push(Arc::new(ServerboundPickItemFromEntity { id, include_data: false }));
                 }
                 return Outcome::default();

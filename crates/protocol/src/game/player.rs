@@ -200,6 +200,63 @@ game_packet! {
     }
 }
 
+// 下面三个是自己的包（openspec 变更 player-state）：原版用 `set_entity_data`、`update_mob_effect`、`set_entity_motion`
+// 告诉本人，这里前两个要查还没同步的编号表，第三个登记在不可靠通道，击退只发一次，丢了就没有了。
+
+game_packet! {
+    /// 本人身上只有自己的界面和移动用得着的几项。
+    "rmc:player_body" ClientboundPlayerBody {
+        /// 黄心。
+        absorption: f32 = FLOAT,
+        air: i32 = VAR_INT,
+        frozen: i32 = VAR_INT,
+        burning: bool = BOOL,
+    }
+}
+
+/// 身上的一种效果。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerEffect {
+    pub name: String,
+    /// 还剩多少刻；负的是一直有。
+    pub duration: i32,
+    pub amplifier: u8,
+    pub visible: bool,
+    pub show_icon: bool,
+}
+
+fn player_effect() -> impl StreamCodec<Value = PlayerEffect> {
+    of(
+        |o, v: &PlayerEffect| {
+            string_utf8(256).encode(o, &v.name)?;
+            o.write_var_int(v.duration);
+            o.write_byte(v.amplifier);
+            o.write_byte(pack_bits(&[(v.visible, 1), (v.show_icon, 2)]));
+            Ok(())
+        },
+        |i| {
+            let name = string_utf8(256).decode(i)?;
+            let (duration, amplifier) = (i.read_var_int()?, i.read_byte()?);
+            let f = read_bits(i, 3)?;
+            Ok(PlayerEffect { name, duration, amplifier, visible: f & 1 != 0, show_icon: f & 2 != 0 })
+        },
+    )
+}
+
+game_packet! {
+    /// 本人身上现在的全部效果。
+    "rmc:player_effects" ClientboundPlayerEffects {
+        effects: Vec<PlayerEffect> = list(player_effect()),
+    }
+}
+
+game_packet! {
+    /// 本人被打飞、炸飞：速度换成这个。
+    "rmc:player_motion" ClientboundPlayerMotion {
+        movement: Vec3 = VEC3,
+    }
+}
+
 // ---- 上行 ----
 
 game_packet! {
@@ -521,6 +578,9 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundSetHeldSlot>(ACTION)
         // 照原版 `isSkippable`。
         .add::<ClientboundPlayerCombatKill>(ACTION.skippable())
+        .add::<ClientboundPlayerBody>(ACTION)
+        .add::<ClientboundPlayerEffects>(ACTION)
+        .add::<ClientboundPlayerMotion>(ACTION)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -583,6 +643,14 @@ pub(super) fn samples() -> Vec<Sample> {
             walking_speed: 0.1,
         }),
         s2c(ClientboundSetHeldSlot { slot: 8 }),
+        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true }),
+        s2c(ClientboundPlayerEffects {
+            effects: vec![
+                PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true },
+                PlayerEffect { name: "some_mod:odd".into(), duration: i32::MAX, amplifier: 0, visible: true, show_icon: false },
+            ],
+        }),
+        s2c(ClientboundPlayerMotion { movement: [-0.4, 0.4, 1e-5] }),
         s2c(ClientboundPlayerCombatKill { player_id: 7, message: Component::literal("玩家掉出了这个世界") }),
         s2c(ClientboundPlayerCombatKill {
             player_id: -1,
