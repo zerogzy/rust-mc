@@ -210,6 +210,8 @@ pub struct Player {
     pub speed_modifiers: Vec<(world::Identifier, f32)>,
     /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForPlayer,
+    /// 世界边界（`Level::brief` 每刻抄来）。
+    pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
     /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
@@ -321,6 +323,7 @@ impl Player {
             god: false,
             speed_modifiers: Vec::new(),
             world: Default::default(),
+            border: Default::default(),
             scoping: 0,
             shaking: 0,
             throwing: 0,
@@ -1383,7 +1386,9 @@ impl Player {
         let step = if movement.length_squared() == 0.0 {
             movement
         } else {
-            collide::collect(w, &aabb.expand_towards(movement), self.ctx(), &mut boxes);
+            let reach = aabb.expand_towards(movement);
+            collide::collect(w, &reach, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &reach, &mut boxes);
             collide::collide_with_shapes(movement, &aabb, &boxes)
         };
         let x_col = movement.x != step.x;
@@ -1399,6 +1404,7 @@ impl Player {
                 up = up.expand_towards(DVec3::new(0.0, -1.0e-5, 0.0));
             }
             collide::collect(w, &up, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &up, &mut boxes);
             let skip = step.y as f32;
             // collectCandidateStepUpHeights：碰撞盒的 Y 坐标里，相对脚底在 [0, 0.6] 内的。
             let mut cands: Vec<f32> = Vec::new();

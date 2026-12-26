@@ -93,6 +93,7 @@ pub struct Looks {
     pub baked: assets::bake::Baked,
     pub kinds: particles::Kinds,
     pub crosshair: Option<assets::Rgba>,
+    pub forcefield: Option<assets::Rgba>,
 }
 
 impl Looks {
@@ -121,7 +122,7 @@ impl Looks {
         let baked = assets::bake::bake_with_fluids(jar, &extra, &crate::fluid_play::sprites)?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
-        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok() })
+        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), forcefield: jar.texture("misc/forcefield").ok() })
     }
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。
@@ -130,6 +131,9 @@ impl Looks {
         particles::install(self.kinds);
         if let Some(c) = self.crosshair {
             CROSSHAIR.replace(c);
+        }
+        if let Some(c) = self.forcefield {
+            crate::border::TEXTURE.replace(c);
         }
         if first {
             entities::SPRITES.first(b.extra);

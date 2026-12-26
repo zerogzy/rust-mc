@@ -16,17 +16,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
-const LONG: Duration = Duration::from_secs(20);
+pub(super) const LONG: Duration = Duration::from_secs(20);
 /// 解析不了的地址：不碰网络，马上失败。
 const BAD: &str = "a b";
 
 // ---------------------------------------------------------------- 准备
 
 /// 测试自己的临时目录，丢掉就删。要比服务器、界面先建，这样它们先丢。
-struct TempDir(PathBuf);
+pub(super) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new() -> TempDir {
+    pub(super) fn new() -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("rmc-test-multiplayer-screens-{}-{n}", std::process::id()));
@@ -37,7 +37,7 @@ impl TempDir {
     }
 
     /// 存好了这些服务器的客户端目录：（名字，地址）。
-    fn with(servers: &[(&str, &str)]) -> TempDir {
+    pub(super) fn with(servers: &[(&str, &str)]) -> TempDir {
         let dir = TempDir::new();
         dir.append(servers);
         dir
@@ -56,7 +56,7 @@ impl TempDir {
     }
 
     /// 文件里存着的，按次序。
-    fn saved(&self) -> Vec<(String, String)> {
+    pub(super) fn saved(&self) -> Vec<(String, String)> {
         entries(&self.list())
     }
 
@@ -87,13 +87,13 @@ fn entries(list: &ServerList) -> Vec<(String, String)> {
     list.servers().iter().map(|s| (s.name.clone(), s.ip.clone())).collect()
 }
 
-fn pairs(all: &[(&str, &str)]) -> Vec<(String, String)> {
+pub(super) fn pairs(all: &[(&str, &str)]) -> Vec<(String, String)> {
     all.iter().map(|&(name, ip)| (name.to_owned(), ip.to_owned())).collect()
 }
 
 /// 每毫秒看一次，一直不成就失败。
 #[track_caller]
-fn wait(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn wait(what: &str, mut done: impl FnMut() -> bool) {
     let end = Instant::now() + LONG;
     while !done() {
         assert!(Instant::now() < end, "等不到：{what}");
@@ -102,7 +102,7 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// 一个不出声的地址：套接字占着端口、从不回答。
-fn silent() -> (UdpSocket, String) {
+pub(super) fn silent() -> (UdpSocket, String) {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let address = format!("quic://{}", socket.local_addr().unwrap());
     (socket, address)
@@ -117,14 +117,14 @@ fn online(server: &DedicatedServer) -> Vec<String> {
 }
 
 /// 从标题画面开始的界面。
-struct Ui {
-    g: Gui,
-    o: Options,
-    m: Menu,
+pub(super) struct Ui {
+    pub(super) g: Gui,
+    pub(super) o: Options,
+    pub(super) m: Menu,
 }
 
 impl Ui {
-    fn new(dir: &TempDir) -> Ui {
+    pub(super) fn new(dir: &TempDir) -> Ui {
         let mut g = Gui::new(None, None, "zh_cn");
         g.resize(1280, 720);
         g.multiplayer = Some(Multiplayer::new(dir.0.clone()));
@@ -141,24 +141,24 @@ impl Ui {
         ui
     }
 
-    fn mp(&self) -> &Multiplayer {
+    pub(super) fn mp(&self) -> &Multiplayer {
         self.g.multiplayer.as_ref().unwrap()
     }
 
     /// 一帧：先取网络的结果，再重摆，像 main.rs 的 `dress`。
-    fn frame(&mut self) {
+    pub(super) fn frame(&mut self) {
         self.g.multiplayer.as_mut().unwrap().poll();
         self.m.layout(&mut self.g, &self.o);
     }
 
     /// 过一帧以后在哪一页。
-    fn page(&mut self) -> Page {
+    pub(super) fn page(&mut self) -> Page {
         self.frame();
         self.m.page()
     }
 
     /// 控件能不能点；没有这个控件是 `None`。
-    fn active(&mut self, id: Do) -> Option<bool> {
+    pub(super) fn active(&mut self, id: Do) -> Option<bool> {
         self.frame();
         self.m.widgets.iter().find(|w| w.id == id).map(|w| w.active)
     }
@@ -172,7 +172,7 @@ impl Ui {
         self.m.rect(w)
     }
 
-    fn press(&mut self, x: f32, y: f32) {
+    pub(super) fn press(&mut self, x: f32, y: f32) {
         self.g.mouse = (x, y);
         // 和上一次隔得久，不算双击
         self.m.last_click = None;
@@ -181,7 +181,7 @@ impl Ui {
     }
 
     #[track_caller]
-    fn click(&mut self, id: Do) {
+    pub(super) fn click(&mut self, id: Do) {
         let [x, y, w, h] = self.rect(id);
         self.press(x + w / 2.0, y + h / 2.0);
     }
@@ -193,16 +193,16 @@ impl Ui {
         self.press(x + 2.0 + dx, y + 2.0 + dy);
     }
 
-    fn key_with(&mut self, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool) {
+    pub(super) fn key_with(&mut self, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool) {
         self.m.key(&mut self.g, &mut self.o, code, text, shift, ctrl, false, &mut || None);
     }
 
-    fn key(&mut self, code: KeyCode) {
+    pub(super) fn key(&mut self, code: KeyCode) {
         self.key_with(code, None, false, false);
     }
 
     /// 在有焦点的框里全选，换成这些字。
-    fn fill(&mut self, text: &str) {
+    pub(super) fn fill(&mut self, text: &str) {
         self.key_with(KeyCode::KeyA, None, false, true);
         self.key(KeyCode::Backspace);
         for c in text.chars() {
@@ -231,12 +231,12 @@ impl Ui {
     }
 
     /// 页面上的字，接在一起（折行的也接回来）。
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         self.m.widgets.iter().filter(|w| matches!(w.kind, Kind::Text(..))).map(|w| w.label.as_str()).collect()
     }
 
     /// 列表里各行的名字，按次序。
-    fn names(&self) -> Vec<&str> {
+    pub(super) fn names(&self) -> Vec<&str> {
         self.mp().list.servers().iter().map(|s| s.name.as_str()).collect()
     }
 }

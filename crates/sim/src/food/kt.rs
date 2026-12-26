@@ -1538,11 +1538,13 @@ impl Edits<'_> {
         t.life += 1;
         let to = t.pos + t.vel;
         let block = crate::collide::cast(self, t.pos, to, |_, _| false);
-        let (a, b) = (t.pos, block.as_ref().map_or(to, |h| h.point));
+        // 飞到世界边界也算撞上（`clipIncludingBorder`）
+        let edge = self.lv.border.bounds().clip(t.pos, block.as_ref().map_or(to, |h| h.point));
+        let block = block.filter(|_| edge.is_none());
+        let (a, b) = (t.pos, block.as_ref().map(|h| h.point).or(edge).unwrap_or(to));
         let body = self.lv.bodies.iter().position(|x| x.living && !(t.by != 0 && x.id == t.by && t.life < 5) && x.bbox.inflate(DVec3::splat(0.125)).intersects_segment(a, b));
-        if body.is_some() || block.is_some() {
-            let at = if body.is_some() { b } else { block.as_ref().map_or(b, |h| h.point) };
-            t.pos = at;
+        if body.is_some() || block.is_some() || edge.is_some() {
+            t.pos = b;
             if let Some(h) = block.filter(|_| body.is_none()) {
                 self.bottle_hit_block(h.pos, t);
             }

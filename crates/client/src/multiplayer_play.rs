@@ -8,6 +8,7 @@
 //! - `joined`：直接连接开着的服务器，登录完，截图。
 //! - `closed`：接着服务器关掉，截断开页。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
+//! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
 //!
 //! 服务器是真的专用服务器，在本机自己起，端口由系统分配。文件都在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
@@ -19,6 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
 use server::dedicated::{DedicatedServer, Tuning};
+use server::lan_ping::{Announcer, Detector, Ping};
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -26,9 +28,9 @@ use winit::window::WindowId;
 
 use crate::App;
 use crate::gui::menu::{Do, Field, Page};
-use crate::multiplayer::Link;
+use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 8] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused"];
+const VIEWS: [&str; 9] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "lan"];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -54,9 +56,19 @@ struct Host {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     silent: UdpSocket,
+    announcer: Option<Announcer>,
 }
 
 impl Host {
+    /// 照局域网里的世界那样广播自己，返回听它的办法。
+    fn announce(&mut self) -> std::io::Result<ListenLan> {
+        let socket = UdpSocket::bind("127.0.0.1:0")?;
+        let port = self.address.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0);
+        let ping = Ping { motd: "Alice - 新的世界".into(), port, version: protocol::GAME_VERSION.into() };
+        self.announcer = Some(Announcer::start(&ping, socket.local_addr()?)?);
+        Ok(Box::new(move || Detector::listen(socket.try_clone()?)))
+    }
+
     fn start(whitelist: bool) -> Result<Host, String> {
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
@@ -78,7 +90,7 @@ impl Host {
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), silent })
+        Ok(Host { dir, address, stop, thread: Some(thread), silent, announcer: None })
     }
 
     fn halt(&mut self) {
@@ -204,7 +216,21 @@ impl App {
         let Some(host) = &mut p.host else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         if p.step == 0 {
+            if view == "lan" {
+                let listen = host.announce().map_err(|e| format!("广播不了：{e}"))?;
+                self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()).ok_or("没有多人游戏")?.listen_lan = Some(listen);
+            }
             self.click_do(el, Do::Open(Page::Servers))?;
+            return Ok(Go::Next);
+        }
+        if view == "lan" {
+            let found = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).map_or(0, |mp| mp.lan.len());
+            match p.step {
+                1 if found == 0 => return Ok(Go::Again),
+                1 => {}
+                2 => self.click_do(el, Do::Lan(0))?,
+                _ => return Ok(Go::Shot),
+            }
             return Ok(Go::Next);
         }
         if matches!(view, "add" | "list" | "delete") {

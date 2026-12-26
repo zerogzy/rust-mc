@@ -405,7 +405,7 @@ impl DensityFunction {
         }
     }
 
-    fn for_each_child(&self, f: &mut impl FnMut(&Function)) {
+    pub(crate) fn for_each_child(&self, f: &mut impl FnMut(&Function)) {
         self.map_children(&mut |c| {
             f(c);
             c.clone()

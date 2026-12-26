@@ -294,6 +294,7 @@ pub enum Opt {
     Fullscreen,
     Gamma,
     RenderDistance,
+    FarView,
     LodLevels,
     Blur,
     Volume(usize),
@@ -342,6 +343,9 @@ pub struct Options {
     /// 多近以内真的加载方块（区块）；再远的只画简化的地表和树。换过名字：旧设置里的 32 + 6 级不再沿用。
     #[serde(rename = "load_distance")]
     pub render_distance: i32,
+    /// 渲染距离以外画不画远景。原版没有，默认关。
+    pub far_view: bool,
+    /// 开着远景时画几级（1..=7）；没开也留着。真正用的是 [`Self::levels`]。
     #[serde(rename = "far_levels")]
     pub lod_levels: u32,
     pub blur: i32,
@@ -403,7 +407,8 @@ impl Default for Options {
             gui_scale: 0,
             fullscreen: true,
             gamma: 0.5,
-            render_distance: 16,
+            render_distance: 12,
+            far_view: false,
             lod_levels: 7,
             blur: 5,
             volumes: BTreeMap::new(),
@@ -505,7 +510,8 @@ impl Options {
         o.framerate_limit = o.framerate_limit.clamp(10, UNLIMITED);
         o.gamma = o.gamma.clamp(0.0, 1.0);
         o.render_distance = o.render_distance.clamp(2, 32);
-        o.lod_levels = o.lod_levels.min(7);
+        // 以前 0 是关，现在开关是 far_view
+        o.lod_levels = if o.lod_levels == 0 { 7 } else { o.lod_levels.min(7) };
         o.map.size = o.map.size.clamp(40, 300);
         o.map.zoom_by(0);
         o.blur = o.blur.clamp(0, 10);
@@ -570,6 +576,11 @@ impl Options {
         KEYS.iter().map(|k| k.act).filter(|&a| b != Bind::None && self.bind(a) == b).collect()
     }
 
+    /// 远景画几级，没开是 0。
+    pub fn levels(&self) -> u32 {
+        if self.far_view { self.lod_levels } else { 0 }
+    }
+
     // ---------- 界面 ----------
 
     fn toggle(&mut self, o: Opt) -> Option<&mut bool> {
@@ -579,6 +590,7 @@ impl Options {
             Opt::InvertY => &mut self.invert_y,
             Opt::CursorChanges => &mut self.cursor_changes,
             Opt::Vsync => &mut self.vsync,
+            Opt::FarView => &mut self.far_view,
             Opt::InactivityFps => &mut self.inactivity_afk,
             Opt::Fullscreen => &mut self.fullscreen,
             Opt::ToggleSneak => &mut self.toggle_sneak,
@@ -603,7 +615,7 @@ impl Options {
             Opt::FramerateLimit => int_to_slider(self.framerate_limit as i32 / 10, 1, 26),
             Opt::Gamma => self.gamma,
             Opt::RenderDistance => int_to_slider(self.render_distance, 2, 32),
-            Opt::LodLevels => int_to_slider(self.lod_levels as i32, 0, 7),
+            Opt::LodLevels => int_to_slider(self.lod_levels as i32, 1, 7),
             Opt::Blur => int_to_slider(self.blur, 0, 10),
             Opt::Volume(i) => self.volume(i),
             Opt::SprintWindow => int_to_slider(self.sprint_window, 0, 10),
@@ -624,7 +636,7 @@ impl Options {
             Opt::FramerateLimit => self.framerate_limit = slider_to_int(s, 1, 26) as u32 * 10,
             Opt::Gamma => self.gamma = s,
             Opt::RenderDistance => self.render_distance = slider_to_int(s, 2, 32),
-            Opt::LodLevels => self.lod_levels = slider_to_int(s, 0, 7) as u32,
+            Opt::LodLevels => self.lod_levels = slider_to_int(s, 1, 7) as u32,
             Opt::Blur => self.blur = slider_to_int(s, 0, 10),
             Opt::Volume(i) => {
                 self.volumes.insert(SOUND_CATEGORIES[i].into(), s);
@@ -714,11 +726,14 @@ impl Options {
                 };
                 value("options.gamma", v)
             }
-            Opt::RenderDistance => value("加载距离", format(&tr("options.chunks"), &[&self.render_distance.to_string()])),
-            Opt::LodLevels if self.lod_levels == 0 => value("远景", tr("options.off")),
+            Opt::RenderDistance => {
+                let name = if self.far_view { "加载距离" } else { "options.renderDistance" };
+                value(name, format(&tr("options.chunks"), &[&self.render_distance.to_string()]))
+            }
+            Opt::FarView => on("远景", self.far_view),
             Opt::LodLevels => {
                 let blocks = world::lod::radius(((self.render_distance - 1) * 16) as f32, self.lod_levels);
-                value("远景", format(&tr("options.chunks"), &[&format!("{:.0}", blocks / 16.0)]))
+                value("远景距离",format(&tr("options.chunks"), &[&format!("{:.0}", blocks / 16.0)]))
             }
             Opt::Blur if self.blur == 0 => value("options.accessibility.menu_background_blurriness", tr("options.off")),
             Opt::Blur => value("options.accessibility.menu_background_blurriness", self.blur.to_string()),
@@ -751,6 +766,8 @@ impl Options {
             Opt::CursorChanges => "options.allowCursorChanges.tooltip",
             Opt::InactivityFps if self.inactivity_afk => "options.inactivityFpsLimit.afk.tooltip",
             Opt::InactivityFps => "options.inactivityFpsLimit.minimized.tooltip",
+            Opt::FarView => "渲染距离以外也画出低精度的地形，雾跟着放远。原版没有，关掉就是原版的样子。",
+            Opt::LodLevels if !self.far_view => "打开「远景」以后才能调。",
             Opt::LodLevels => "渲染距离以外的低精度地形能看到多远。",
             Opt::ShaderPack => "放在 run/shaderpacks/ 里的 OptiFine、Iris 光影包。在后台编译，编好了才换上，第一次可能要一分多钟。选了以后内置光影面板的参数不起作用。",
             Opt::Blur => "options.accessibility.menu_background_blurriness.tooltip",
@@ -843,6 +860,22 @@ mod tests {
             o.set_slider(Opt::RenderDistance, s);
             assert_eq!(o.render_distance, v);
         }
+    }
+
+    /// 规格 far-view「远景默认关」：默认设置、旧设置。
+    #[test]
+    fn far_view_is_off_until_asked() {
+        let o = Options::default();
+        assert_eq!((o.levels(), o.render_distance), (0, 12));
+        // 旧设置里没有开关那一项
+        let mut o = Options::parse(r#"{"far_levels": 5, "load_distance": 16}"#).unwrap();
+        assert_eq!((o.levels(), o.render_distance), (0, 16));
+        o.far_view = true;
+        assert_eq!(o.levels(), 5);
+        let o = Options::parse(&serde_json::to_string(&o).unwrap()).unwrap();
+        assert_eq!(o.levels(), 5, "存下来的开关读回来不一样");
+        // 以前把远景拖到 0 的，打开以后要看得见
+        assert_eq!(Options::parse(r#"{"far_levels": 0, "far_view": true}"#).unwrap().levels(), 7);
     }
 
     #[test]

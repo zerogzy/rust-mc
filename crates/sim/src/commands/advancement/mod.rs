@@ -261,6 +261,7 @@ impl Commands {
 
     /// 换了数据包、读了存档：重新算谁在听（`PlayerAdvancements.reload`）。
     pub(super) fn relisten(&mut self) {
+        self.listening = self.loads;
         self.progress.open.clear();
         self.progress.fresh.clear();
         for a in self.lib.advancements.all.values() {

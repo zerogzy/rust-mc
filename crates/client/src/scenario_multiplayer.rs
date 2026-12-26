@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use net::{Bytes, FilePins, Identity, Net, NetConfig, PinStore, QuicBind, ServerConfig, TransportKind, WsBind};
+use net::{Bytes, FilePins, Identity, Net, NetConfig, PinStore, QuicBind, ServerAuth, ServerConfig, TransportKind, WsBind};
 use protocol::game::login::ClientboundLogin;
 use protocol::status::{StatusPlayers, StatusVersion};
 use protocol::{
@@ -510,7 +510,7 @@ fn closing_drops_the_queries_not_started() {
 /// 开始连，像按了「加入服务器」。
 #[track_caller]
 fn dial(pins: &Arc<FilePins>, address: &str, name: &str) -> Connector {
-    Connector::start(&NET, pins.clone(), address, protocols(), ClientOptions::new(name))
+    Connector::start(&NET, ServerAuth::Pinned(pins.clone()), address, protocols(), ClientOptions::new(name))
         .unwrap_or_else(|f| panic!("{address} 没有开始连：{f:?}"))
 }
 
@@ -595,7 +595,7 @@ fn bad_addresses_fail_with_a_reason() {
         "a.example.test:x", "http://a.example.test", "quic://", "quic://a.example.test/x", "ws://",
     ] {
         assert!(addresses(text).is_err(), "「{text}」不该是对的");
-        let started = Connector::start(&NET, dir.pins(), text, protocols(), ClientOptions::new("Alice"));
+        let started = Connector::start(&NET, ServerAuth::Pinned(dir.pins()), text, protocols(), ClientOptions::new("Alice"));
         let failure = started.err().unwrap_or_else(|| panic!("「{text}」不该开始连"));
         assert_eq!(failure.title, "connect.failed", "「{text}」");
         assert!(!failure.reason.to_string().is_empty(), "「{text}」要有原因");
@@ -632,15 +632,26 @@ fn login_goes_all_the_way() {
 }
 
 /// 只听 WebSocket 的服务器。同一个号的 UDP 端口占着，别的测试的 QUIC 服务器不会正好在那里。
-fn websocket_only(dir: &TempDir) -> (UdpSocket, DedicatedServer) {
+///
+/// 先占 UDP 再听同号的 TCP：系统给 TCP 的号常是挨着的，反过来找会一直撞在同一段不能用的 UDP 端口里。
+fn websocket_only() -> (UdpSocket, TempDir, DedicatedServer) {
+    // 不能用的也先占着，下一次才换别的号
+    let mut taken = Vec::new();
+    let mut why = String::new();
     for _ in 0..20 {
-        let server = dir.start();
-        assert_eq!(server.quic_addr(), None, "前提：没有听 QUIC");
-        if let Ok(socket) = UdpSocket::bind(server.ws_addr().unwrap()) {
-            return (socket, server);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let dir = TempDir::server(&format!("rmc-quic=false\nrmc-websocket-port={}", address.port()));
+        match dir.try_start() {
+            Ok(server) => {
+                assert_eq!((server.quic_addr(), server.ws_addr()), (None, Some(address)), "前提：只听 WebSocket，和占着的 UDP 同号");
+                return (socket, dir, server);
+            }
+            Err(e) => why = e.to_string(),
         }
+        taken.push(socket);
     }
-    panic!("找不到两种都空着的端口");
+    panic!("找不到两种都空着的端口，最后一次：{why}");
 }
 
 /// 能力 multiplayer-screens / 需求「连接服务器」 / 场景「只开了 WebSocket」
@@ -648,8 +659,8 @@ fn websocket_only(dir: &TempDir) -> (UdpSocket, DedicatedServer) {
 /// 要 3 秒：先等 QUIC 的时限。
 #[test]
 fn falls_back_to_websocket() {
-    let (dir, client) = (TempDir::server("rmc-quic=false"), TempDir::new());
-    let (_socket, mut server) = websocket_only(&dir);
+    let client = TempDir::new();
+    let (_socket, _dir, mut server) = websocket_only();
     let address = server.ws_addr().unwrap().to_string();
     assert!(!address.contains("://"), "前提：没写协议");
     let c = dial(&client.pins(), &address, "Alice");

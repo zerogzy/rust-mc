@@ -239,12 +239,14 @@ fn deop(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn kick(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let targets = players(c, s, a, "targets")?;
     let reason = reason(c, s, a)?.map_or_else(|| Text::translatable("multiplayer.disconnect.kicked", &[]), Text::Literal);
-    if !c.host.server().is_some_and(|h| h.is_published()) {
+    let lan = c.host.published().is_some();
+    if !lan && !c.host.server().is_some_and(|h| h.is_published()) {
         return fail("commands.kick.singleplayer.failed");
     }
     let mut count = 0;
     for who in targets {
-        let server = server(c)?;
+        // 单人里选得到的只有房主自己
+        let Some(server) = c.host.server() else { continue };
         if server.is_owner(who.id) {
             continue;
         }

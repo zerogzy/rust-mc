@@ -7,7 +7,7 @@
 use super::entity::{self, EType, Entity, EntityId};
 use super::{Commands, Host};
 use crate::collide::{Aabb, Blocks, no_collision};
-use crate::mob::{Land, PLAYER};
+use crate::mob::{Land, is_player};
 use crate::place::{cw, from_yaw, vec};
 use crate::player::Pose;
 use glam::DVec3;
@@ -94,7 +94,7 @@ impl Commands {
     pub(crate) fn vehicle(&self, host: &dyn Host, id: EntityId) -> Option<EntityId> {
         self.rides(id).or_else(|| match id {
             EntityId::Player => host.riding().map(EntityId::Mob),
-            EntityId::Mob(n) => host.mobs().get(n).map(|m| m.on).filter(|on| *on != 0 && *on != PLAYER).map(EntityId::Mob),
+            EntityId::Mob(n) => host.mobs().get(n).map(|m| m.on).filter(|on| *on != 0 && !is_player(*on)).map(EntityId::Mob),
             _ => None,
         })
     }

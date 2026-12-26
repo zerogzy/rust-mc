@@ -34,8 +34,11 @@ impl crate::Game {
         if d >= other {
             return false;
         }
+        // 站在世界边界外面的点不着（`ServerGamePacketListenerImpl`），但也不会点到它后面的东西
+        let border = self.lv.border.bounds();
+        let reached = self.cmd.engine.thing(id).is_some_and(|t| border.has_block(t.pos.floor().as_ivec3()));
         // 左键总是挥手（Minecraft.startAttack），右键看 `response`
-        if self.cmd.engine.interact(id, attack, self.lv.time) || attack {
+        if reached && self.cmd.engine.interact(id, attack, self.lv.time) || attack {
             self.hands_on.events.push(Event::Swing);
         }
         true

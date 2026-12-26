@@ -28,8 +28,16 @@ impl Commands {
     /// 每刻一次：玩家的值变了才写；死亡、击杀的次数加上。
     pub(super) fn track(&mut self, host: &mut dyn Host) {
         let me = self.me.clone();
+        let who = if self.who == 0 { crate::mob::PLAYER } else { self.who };
         let mut slain = Vec::new();
-        host.with_mobs(&mut |mobs, _| slain = std::mem::take(&mut mobs.slain));
+        host.with_mobs(&mut |mobs, _| {
+            mobs.slain.retain(|s| {
+                if s.0 == who {
+                    slain.push(s.1);
+                }
+                s.0 != who
+            })
+        });
         let v = &host.player().vitals;
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
         let rest = [v.food, v.air, v.guard_now().armor.floor() as i32, 0, 0];

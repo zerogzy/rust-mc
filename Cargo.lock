@@ -3845,11 +3845,13 @@ dependencies = [
  "game",
  "glam",
  "jobs",
+ "levelgen",
  "net",
  "profile",
  "protocol",
  "serde_json",
  "sim",
+ "socket2",
  "world",
 ]
 

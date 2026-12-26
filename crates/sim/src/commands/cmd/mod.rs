@@ -5,6 +5,7 @@ mod advancement;
 mod attribute;
 mod body;
 mod chat;
+mod clone;
 mod compute;
 mod damage;
 pub(super) mod data;
@@ -12,6 +13,7 @@ mod datapack;
 pub(super) mod debug;
 mod enchant;
 pub(super) mod execute;
+mod forceload;
 mod function;
 mod item;
 mod loot;
@@ -19,21 +21,25 @@ pub(super) mod on;
 mod output;
 mod player;
 mod profile;
+mod publish;
 pub(super) mod random;
 mod recipe;
 mod ride;
 mod rules;
 mod scoreboard;
+mod spread;
 mod structure;
 mod tag;
 mod team;
 mod terrain;
 mod time;
 mod world;
+mod worldborder;
 
 pub(super) use loot::{spilled, unpack as unpack_loot};
 pub(super) use player::hand_over;
 pub use terrain::poi_tags;
+pub(super) use time::registry_names;
 
 use super::args::Ty;
 use super::exec::Ctx;
@@ -49,17 +55,11 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
         ("bossbar", Gamemasters),
-        ("clone", Gamemasters),
         ("dialog", Gamemasters),
         ("experience", Gamemasters),
-        ("forceload", Gamemasters),
         ("posteffect", Gamemasters),
-        ("publish", Owners),
-        ("spreadplayers", Gamemasters),
         ("stopwatch", Gamemasters),
-        ("unpublish", Owners),
         ("waypoint", Gamemasters),
-        ("worldborder", Gamemasters),
         ("xp", Gamemasters),
     ]
 };
@@ -97,6 +97,11 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
+    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node()]);
+    // 只在内嵌的服务端注册（`CommandSelection.includeIntegrated`）
+    if !dedicated {
+        all.extend(publish::nodes());
+    }
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all

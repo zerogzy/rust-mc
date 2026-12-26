@@ -93,6 +93,8 @@ pub enum PlayerAct {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointed {
     Mob(u32),
+    /// 别的玩家（实体编号）。
+    Player(u32),
     Frame(usize),
     Stand(usize),
     Knot(IVec3),

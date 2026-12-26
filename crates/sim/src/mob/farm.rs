@@ -779,7 +779,7 @@ impl Mobs {
             let d = (m.pos - env.pos).abs();
             m.alive() && d.x < 32.5 && d.y < 13.0 && d.z < 32.5
         };
-        let dogs: Vec<usize> = (0..self.list.len()).filter(|&i| self.list[i].kind == Kind::Wolf && self.list[i].has(flag::TAME) && near(&self.list[i])).collect();
+        let dogs: Vec<usize> = (0..self.list.len()).filter(|&i| self.list[i].kind == Kind::Wolf && self.owned_by(&self.list[i], env.who) && near(&self.list[i])).collect();
         if dogs.is_empty() {
             return self.note("farm.msg.herding_no_dogs", Vec::new());
         }
@@ -829,7 +829,7 @@ impl Mobs {
 
     /// 牧羊犬：绕到最外面那只羊的外侧，把它往中间赶。
     pub(super) fn shepherd(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, away: f64) -> bool {
-        if !m.has(flag::HERD) || !m.has(flag::TAME) || m.target != 0 || !env.seen {
+        if !m.has(flag::HERD) || !self.owned_by(m, env.who) || m.target != 0 || !env.seen {
             return false;
         }
         m.act = Act::Follow;

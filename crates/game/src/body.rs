@@ -120,14 +120,17 @@ impl Game {
 
     /// 指南针指的地方：世界出生点，没有就是原点。
     pub fn home(&self) -> DVec3 {
-        self.world_spawn.unwrap_or(IVec3::ZERO).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+        crate::spawn::inside(self.world_spawn.unwrap_or(IVec3::ZERO), &self.lv.border).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
     }
 
     /// 去世界出生点，那里加载好了 [`Self::ready`] 再在周围找落脚的地方。没有世界出生点的去原点，照老规则往外找干地。
     pub fn go_to_spawn(&mut self) {
         let at = if self.world_spawn.is_some() { self.home() } else { DVec3::new(0.5, 150.0, 0.5) };
         let radius = self.lv.game_rules.get(sim::gamerules::Rule::RESPAWN_RADIUS);
-        self.seek = self.world_spawn.map(|p| crate::spawn::Search::within(p, self.lv.int(i32::MAX), radius));
+        self.seek = self.world_spawn.map(|p| {
+            let random = self.lv.int(i32::MAX);
+            crate::spawn::Search::inside(p, random, radius, &self.lv.border)
+        });
         (self.player.pos, self.player.old_pos, self.spawned) = (at, at, false);
     }
 
@@ -169,6 +172,11 @@ impl Game {
 
     /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
+        // 别人躺着（原版看床的 occupied，BedBlock.useWithoutItem）
+        if self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
+            self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            return;
+        }
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
         let r = world::blocks::reg();
@@ -217,11 +225,14 @@ impl Game {
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
                 let rules = &self.lv.game_rules;
                 let (weather, time) = (rules.on(sim::gamerules::Rule::ADVANCE_WEATHER), rules.on(sim::gamerules::Rule::ADVANCE_TIME));
+                // 几个人一起睡的，天气只算一次：到早上最后一个醒的清，快进由编号最大的那个做
+                let waking = self.others.iter().any(|o| o.morning && o.sleep.is_some());
+                let first = self.others.iter().all(|o| !o.present || o.sleep.is_none() || o.id < self.id);
                 let cx = self.time_ctx();
                 let service = self.lv.hooks.time_service();
                 if std::mem::take(&mut self.morning) {
                     // 规则 `advance_weather` 关着时天气不清，本来没下雨也不清（`ServerLevel.tick`）
-                    let clear = weather && (service.always_clears_weather() || self.lv.weather.is_raining());
+                    let clear = weather && !waking && (service.always_clears_weather() || self.lv.weather.is_raining());
                     if let Some(s) = service.wake_message() {
                         self.out.push(Out::Say(s, Vec::new()));
                     }
@@ -231,7 +242,7 @@ impl Game {
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 && weather && time && cx.sleeping {
+                } else if n > 1 && first && weather && time && cx.sleeping {
                     let more = service.weather_ticks(&cx);
                     if more > 0 {
                         self.lv.weather.pass(more);

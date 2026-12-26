@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use net::{Address, ClientConfig, ConnectError, FilePins, Net, Pending, Scheme, ServerAuth, Target};
+use net::{Address, ClientConfig, ConnectError, Net, Pending, Scheme, ServerAuth, Target};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, Protocols, RegistryAccess};
 
 /// 没写端口时用的，和专用服务器的默认值一样。
@@ -103,9 +103,8 @@ enum State {
 pub struct Connector(State);
 
 impl Connector {
-    pub fn start(net: &Net, pins: Arc<FilePins>, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+    pub fn start(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
         let targets = addresses(address).map_err(|e| Failure::connect(Component::literal(e.to_string())))?;
-        let auth = ServerAuth::Pinned(pins);
         let targets = targets.into_iter().map(|address| Target { address, auth: auth.clone() }).collect();
         let pending = net.connect(targets, ClientConfig::new(protocol::HANDSHAKE_VERSION));
         Ok(Connector(State::Dialing(pending, protocols, Box::new(options))))
