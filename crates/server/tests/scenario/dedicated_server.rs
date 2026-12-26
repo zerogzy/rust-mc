@@ -25,7 +25,7 @@ use serde_json::Value;
 use server::console::Console;
 use server::lists::{BanDetails, Date, IpBanListEntry, ServerOpListEntry, UserBanListEntry, UserWhiteListEntry};
 use server::properties::DedicatedServerProperties;
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -60,11 +60,12 @@ impl TempDir {
         TempDir(path)
     }
 
-    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单；`extra` 里写了的键以它为准。
+    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单、超平坦（没有官方 jar 只开得了它）；
+    /// 视距取最小的，少加载些用不着的；`extra` 里写了的键以它为准。
     fn with(extra: &str) -> TempDir {
         let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
         let mut text = format!("{extra}\n");
-        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false"] {
+        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false", "level-type=minecraft:flat", "view-distance=2"] {
             if !extra.lines().any(|l| key(l) == key(line)) {
                 text.push_str(line);
                 text.push('\n');
@@ -101,7 +102,7 @@ impl TempDir {
     }
 
     fn start_with(&self, tuning: Tuning) -> DedicatedServer {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning }, WorldSetup::plain())
             .unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }
@@ -406,11 +407,11 @@ fn check_layout(text: &str) -> Vec<&str> {
 
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「首次启动生成」
 ///
-/// 端口的默认值会和开着的服务器撞，这里写成 0，由下一条测试单独查。
+/// 端口的默认值会和开着的服务器撞，这里写成 0，由下一条测试单独查。默认的普通地形要官方 jar，写成超平坦。
 #[test]
 fn first_start_fills_in_properties() {
     let dir = TempDir::empty();
-    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\n");
+    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nlevel-type=minecraft:flat\n");
     let server = dir.start();
     let text = dir.read("server.properties");
     let lines = check_layout(&text);
