@@ -45,6 +45,8 @@ pub struct Interact {
     input: Option<(sim::player::Keys, Option<IVec3>, bool, bool, Option<Look>)>,
     /// 按住的键（每刻由 Controller 给；测试台不给，都是松开的）。
     pub keys: sim::player::Keys,
+    /// 画面里别的玩家：编号、身体（联机时每刻由 Controller 给，活着又不旁观的）。
+    pub people: Vec<(u32, sim::Aabb)>,
     /// 这一刻 pick 的结果（动作用）。
     tick_hit: Option<BlockHit>,
     /// 准星指着的动物（编号）。
@@ -275,7 +277,8 @@ impl Interact {
         });
         let knots = b.mobs.pick_knot(eye, dir, range).map(|(k, d)| (Pointed::Knot(k), d));
         let pails = b.mobs.pick_pail(eye, dir, range).map(|(k, d)| (Pointed::Pail(k), d));
-        for (t, d) in things.into_iter().chain(knots).chain(pails) {
+        let people = self.people.iter().filter_map(|(id, b)| Some((Pointed::Player(*id), b.ray(eye, eye + dir * range)? * range))).min_by(|a, b| a.1.total_cmp(&b.1));
+        for (t, d) in things.into_iter().chain(knots).chain(pails).chain(people) {
             if d < near {
                 (self.tick_thing, self.tick_mob, self.tick_hit, near) = (Some((t, eye + dir * d)), None, None, d);
             }

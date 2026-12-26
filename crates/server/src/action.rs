@@ -2,6 +2,7 @@
 //! 照 26.3 `ServerGamePacketListenerImpl`。
 
 use crate::stack;
+use crate::sync::entity::{Class, unwire, wire};
 use crate::sync::inventory::{Seen, write_menu};
 use game::action::{Action, PlayerAct, Pointed};
 use game::inventory::Slot;
@@ -61,7 +62,7 @@ pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
         Action::SetCreativeModeSlot { slot_num, item: s } => Arc::new(ServerboundSetCreativeModeSlot { slot_num: *slot_num, item_stack: item(s) }),
         Action::SetCarriedItem { slot } => Arc::new(ServerboundSetCarriedItem { slot: *slot }),
         Action::PickItemFromBlock { pos } => Arc::new(ServerboundPickItemFromBlock { pos: pos.to_array(), include_data: false }),
-        Action::PickItemFromEntity { entity: Pointed::Mob(id) } => Arc::new(ServerboundPickItemFromEntity { id: *id as i32, include_data: false }),
+        Action::PickItemFromEntity { entity: Pointed::Mob(id) } => Arc::new(ServerboundPickItemFromEntity { id: wire(Class::Mob, *id), include_data: false }),
         Action::PlayerAction { action: PlayerAct::DropItem, .. } => act(PlayerActionAction::DropItem),
         Action::PlayerAction { action: PlayerAct::DropAllItems, .. } => act(PlayerActionAction::DropAllItems),
         Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. } => act(PlayerActionAction::SwapItemWithOffhand),
@@ -110,7 +111,9 @@ pub fn read(p: &Received) -> Option<Result<Upstream, CodecError>> {
         return plain(Action::PickItemFromBlock { pos: IVec3::from_array(p.pos) });
     }
     if let Some(p) = p.get::<ServerboundPickItemFromEntity>() {
-        return plain(Action::PickItemFromEntity { entity: Pointed::Mob(p.id as u32) });
+        // 别的种类归 `play`
+        let (Class::Mob, id) = unwire(p.id) else { return None };
+        return plain(Action::PickItemFromEntity { entity: Pointed::Mob(id) });
     }
     let action = match p.get::<ServerboundPlayerAction>()?.action {
         PlayerActionAction::DropItem => PlayerAct::DropItem,
