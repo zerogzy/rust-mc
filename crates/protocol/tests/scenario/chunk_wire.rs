@@ -1,8 +1,8 @@
 //! 场景测试：整列的包只编码一次，改动和确认不排在整列后面（能力 chunk-wire）。
 //!
-//! 编码、解码、视野、改动的场景在 `crates/world/tests/scenario_chunk_wire.rs`。
+//! 编码、解码、视野、改动的场景在 `crates/world/tests/scenario/chunk_wire.rs`。
 
-mod common;
+use crate::common;
 
 use std::any::Any;
 use std::sync::Arc;

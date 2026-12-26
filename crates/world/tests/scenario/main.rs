@@ -5,6 +5,8 @@
 mod test_layout;
 
 mod chunk_store;
+mod chunk_wire;
+mod chunk_wire_vanilla;
 mod content_registry;
 mod mod_resources;
 mod vanilla_features;

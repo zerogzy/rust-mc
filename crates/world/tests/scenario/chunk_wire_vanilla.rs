@@ -1,7 +1,7 @@
 //! 场景测试：原版主世界的列带着群系上线路（能力 chunk-wire，需求「一列带着群系」）。
 //!
 //! 对照的群系是测试自己用 `levelgen` 逐格算的（[`DIRECT`]），不经过 `world::vanilla`。
-//! 要本机的官方 26.3 jar，没有就失败。不读 jar 的场景在 `scenario_chunk_wire.rs`。
+//! 要本机的官方 26.3 jar，没有就失败。不读 jar 的场景在 `chunk_wire.rs`。
 
 use levelgen::{BiomeKey, MultiNoiseBiomeSource, WorldgenData};
 use std::collections::BTreeSet;

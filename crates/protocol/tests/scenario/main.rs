@@ -7,6 +7,7 @@ mod common;
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod chunk_wire;
 mod protocol_codec;
 mod protocol_config;
 mod protocol_login_auth;

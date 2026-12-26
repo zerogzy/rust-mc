@@ -1,7 +1,7 @@
 //! 场景测试：一列区块怎么上线路、怎么还原，按什么次序和快慢发（能力 chunk-wire，一个场景一个测试）。
 //!
-//! 这里的都不读本机文件。要官方 jar 的在 `scenario_chunk_wire_vanilla.rs`；「一列只编码一次」和「确认不排在区块后面」要包表和
-//! 连接，在 `crates/protocol/tests/scenario_chunk_wire.rs`。
+//! 这里的都不读本机文件。要官方 jar 的在 `chunk_wire_vanilla.rs`；「一列只编码一次」和「确认不排在区块后面」要包表和
+//! 连接，在 `crates/protocol/tests/scenario/chunk_wire.rs`。
 
 use real_earth::stub::{self, Stub};
 use serde_json::json;
