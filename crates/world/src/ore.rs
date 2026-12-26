@@ -166,13 +166,13 @@ fn lay(v: &Vein, mut put: impl FnMut(IVec3)) {
     let mut r = Rng(v.seed);
     let n = v.size as f32;
     let dir = r.f() as f64 * std::f64::consts::PI;
-    let side = DVec3::new(dir.sin(), 0.0, dir.cos()) * (n / 8.0) as f64;
+    let side = DVec3::new(libm::sin(dir), 0.0, libm::cos(dir)) * (n / 8.0) as f64;
     let mut tilt = || (r.next() % 3) as f64 - 2.0;
     let (a, b) = (v.at.as_dvec3() + side + DVec3::Y * tilt(), v.at.as_dvec3() - side + DVec3::Y * tilt());
     for i in 0..v.size {
         let t = i as f32 / n;
         let c = a.lerp(b, t as f64);
-        let rad = (((std::f32::consts::PI * t).sin() + 1.0) * r.f() * n / 16.0 + 1.0) as f64 / 2.0;
+        let rad = ((libm::sinf(std::f32::consts::PI * t) + 1.0) * r.f() * n / 16.0 + 1.0) as f64 / 2.0;
         let (lo, hi) = ((c - rad).floor().as_ivec3(), (c + rad).floor().as_ivec3());
         for y in lo.y..=hi.y {
             for z in lo.z..=hi.z {

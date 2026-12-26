@@ -85,7 +85,7 @@ impl WorldgenRandom {
             let y = 2.0 * self.next_double() - 1.0;
             let r = x * x + y * y;
             if r < 1.0 && r != 0.0 {
-                let m = (-2.0 * libm::log(r) / r).sqrt();
+                let m = (-2.0 * structure::ln::ln(r) / r).sqrt();
                 self.gaussian = Some(y * m);
                 return x * m;
             }

@@ -17,7 +17,9 @@
 
 ### D1 用 `libm`
 
-它是 FreeBSD msun 的纯 Rust 移植，只用加减乘除，结果只由输入定。`feature/`、`structure` 已经在用。原版的高斯随机数、密度函数调 `Math.log`、`Math.pow`，Java 规定的误差是 1 ulp 以内，没有规定末位；和原版导出的对照数据照旧逐位比，过了就行。
+它是 FreeBSD msun 的纯 Rust 移植，用到的几个函数只用加减乘除，结果只由输入定（`libm` 里按 CPU 分支的只有 `fma`、`cbrt` 这几个，不用）。`feature/`、`structure` 已经在用。密度函数的 `log`、`pow` 算完马上转成 f32，`libm` 的误差碰不到结果。
+
+**高斯随机数的对数另写一个**（`structure::ln`）。第一次全换成 `libm::log` 时，和原版导出的 714 个随机数里有 4 个高斯数差一个末位：x86-64 的 Java 里 `Math.log` 走 Intel 的实现，误差只比 0.5 ulp 多一点，`libm::log` 能到 1 ulp。新写的用两个 f64 表示一个数，算到 70 位以上再舍入，结果是正确舍入的，也只用加减乘除。`levelgen`、`levelgen::feature`、`structure` 三份高斯随机数都改用它，后两份原来就有这个末位差。高斯数只在地物的方块和数值选择里用到，用前转成 f32，方块不变。
 
 `ore.rs` 第二处是 f32 的正弦，用 `libm::sinf`。原版用的是查表的 `Mth.sin`，这个差别早就有，矿也不是照原版的种子放，这里不改。
 

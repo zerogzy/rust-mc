@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- `levelgen` 里决定生成结果的 `ln`、`powf`、`sin`、`cos` 换成 `libm`：密度函数的 `log`、`pow` 和它们的区间，高斯随机数，找出生点的角度，MD5 的常数表。
+- `levelgen` 里决定生成结果的 `ln`、`powf`、`sin`、`cos` 换成 `libm`：密度函数的 `log`、`pow` 和它们的区间，高斯随机数，找出生点的角度，MD5 的常数表。高斯随机数的对数用新写的 `structure::ln`：`libm::log` 和原版会差一个末位（design.md D1）。
 - `world::ore` 放矿的 `sin`、`cos` 换成 `libm`。
 - 加两类测试：一组不读本机文件的固定结果，CI 的机器和本机都要算出同一个数；扫生成代码，再有人用标准库的这几个函数就失败。
 

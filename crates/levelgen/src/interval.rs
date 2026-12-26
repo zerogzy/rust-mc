@@ -123,7 +123,7 @@ impl Interval {
     }
 
     pub fn log(self) -> Self {
-        if self.is_nai() || self.max < 0.0 { Self::NAI } else { self.max(Self::exact(0.0)).map_monotonic(|v| (v as f64).ln() as f32) }
+        if self.is_nai() || self.max < 0.0 { Self::NAI } else { self.max(Self::exact(0.0)).map_monotonic(|v| libm::log(v as f64) as f32) }
     }
 
     pub fn sign(self) -> Self {
@@ -188,7 +188,7 @@ fn mul_bound(a: f32, b: f32) -> f32 {
 }
 
 fn powf(base: f32, exponent: f32) -> f32 {
-    (base as f64).powf(exponent as f64) as f32
+    libm::pow(base as f64, exponent as f64) as f32
 }
 
 fn pow(base: f32, e: Interval) -> Interval {

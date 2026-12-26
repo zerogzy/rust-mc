@@ -9,7 +9,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 zip = { workspace = true }
 # 地物用的位置、方向、旋转和结构模板的 NBT
 structure = { path = "../structure" }
-# 地物里的 sin、cos、pow、log 用纯 Rust 实现，结果不随平台变
+# 生成里的 sin、cos、pow、log 都用纯 Rust 实现，结果不随机器变（openspec 变更 gen-determinism）
 libm = "0.2"
 
 [dev-dependencies]
