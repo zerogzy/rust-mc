@@ -296,8 +296,8 @@ impl Server {
         self.show(game, shows, &flying, landed, at);
     }
 
-    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。
-    pub fn effects_of(&mut self, game: &mut Game, mut round: Round, at: &dyn Fn(IVec3) -> BlockId) {
+    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。只取走表现，别的留着给后面的人看。
+    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, at: &dyn Fn(IVec3) -> BlockId) {
         let mut shows = Vec::new();
         let mut flying = Vec::new();
         for (_, t) in &mut round.people {
