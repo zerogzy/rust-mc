@@ -275,6 +275,8 @@ mod replica;
 mod predict;
 #[cfg(test)]
 mod scenario_block_prediction;
+#[cfg(test)]
+mod scenario_lag_compensation;
 mod paths;
 mod packswap;
 mod packs_view;

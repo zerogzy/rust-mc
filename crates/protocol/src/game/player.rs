@@ -571,6 +571,14 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 原版没有：紧接着的那次攻击时，画面上的生物在第 `tick` 刻，往下一刻走了 `partial` / 256。
+    "rmc:attack_time" ServerboundAttackTime {
+        tick: u32 = VAR_U32,
+        partial: u8 = BYTE,
+    }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundPlayerPosition>(ACTION)
         .add::<ClientboundSetHealth>(ACTION)
@@ -591,6 +599,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundMovePlayerStatusOnly>(UNRELIABLE)
         .add::<ServerboundMoveVehicle>(UNRELIABLE)
         .add::<ServerboundPlayerInput>(UNRELIABLE)
+        .add::<ServerboundAttackTime>(ACTION)
         .add::<ServerboundAttack>(ACTION)
         .add::<ServerboundInteract>(ACTION)
         .add::<ServerboundPunch>(ACTION)
@@ -685,6 +694,7 @@ pub(super) fn samples() -> Vec<Sample> {
         c2s(ServerboundPlayerInput { input: all_keys }),
         c2s(ServerboundPlayerInput { input: Input::EMPTY }),
         c2s(ServerboundPlayerInput { input: Input { jump: true, sprint: true, ..Input::EMPTY } }),
+        c2s(ServerboundAttackTime { tick: u32::MAX, partial: 255 }),
         c2s(ServerboundAttack { entity_id: i32::MAX }),
         c2s(ServerboundInteract {
             entity_id: 42,

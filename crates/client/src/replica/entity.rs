@@ -98,9 +98,19 @@ pub struct Entities {
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
+    /// 最近收到的是生物的第几刻。
+    tick: u32,
+    /// 画面从第几刻插值到第几刻。
+    span: [u32; 2],
 }
 
 impl Entities {
+    /// 画面上的生物在服务器的第几刻；`pt` = 往下一刻走了几分之几。服务器没说过（单人）是 0。
+    pub fn shown(&self, pt: f32) -> f64 {
+        let [from, to] = self.span.map(f64::from);
+        from + (to - from) * pt as f64
+    }
+
     pub fn mobs(&self) -> &[Mob] {
         &self.mobs.of
     }
@@ -148,6 +158,9 @@ impl Entities {
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
         self.people.settle(ticked);
+        // 一刻里可能没收到新的，也可能一下收到两刻。头一次收到、换了一群从头数时没有上一刻
+        let from = if ticked { self.span[1] } else { self.span[0] };
+        self.span = [if from == 0 || from > self.tick { self.tick } else { from }, self.tick];
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
             if ticked && !b.fresh {
@@ -221,6 +234,8 @@ impl Entities {
                 }
                 (b.turn[0], b.turn[2], b.on_ground) = (p.y_rot, p.x_rot, p.on_ground);
             }
+        } else if let Some(p) = p.get::<ClientboundMobTick>() {
+            self.tick = p.tick;
         } else if let Some(p) = p.get::<ClientboundAddEntity>() {
             self.add(p);
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {

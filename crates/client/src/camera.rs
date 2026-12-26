@@ -432,8 +432,7 @@ impl Controller {
         {
             let p = &self.game.player;
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            // 画面插值在上一刻和这一刻之间
-            let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
+            let seen = self.replica.entities.shown(self.pt);
             let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
             self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(&self.game.player, self.pt);
@@ -582,7 +581,8 @@ impl Controller {
     fn guns_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        let seen = self.game.ticks as f64;
+        // 和眼睛一样取这一刻走完的位置
+        let seen = self.replica.entities.shown(1.0);
         self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
         self.guns.printers.tick(now, &self.replica.block_entities, &*w, &self.game.player);

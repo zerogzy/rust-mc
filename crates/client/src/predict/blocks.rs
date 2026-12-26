@@ -65,6 +65,9 @@ pub struct Predictor {
     spent: Vec<Spent>,
     /// 这一刻算不算潜行。
     shift: bool,
+    /// 准星选生物时它们在服务器的第几刻，每刻调 [`Self::tick`] 之前填；0 = 不知道，不说。
+    /// 准星在一刻里照没插值的位置选，所以是 `Entities::shown(1.0)`。
+    pub seen: f64,
     /// 要发给服务端的，按先后。
     pub out: Vec<AnyPacket>,
     /// 手的事件（敲、挥手、放下），画面用；要服务端说了才算的（打开界面、上床、骑）不在里面。
@@ -75,7 +78,7 @@ impl Default for Predictor {
     fn default() -> Self {
         let mut hands = Hands::default();
         hands.record_digs();
-        Self { hands, scratch: Level::new(0), spent: Vec::new(), shift: false, out: Vec::new(), events: Vec::new() }
+        Self { hands, scratch: Level::new(0), spent: Vec::new(), shift: false, seen: 0.0, out: Vec::new(), events: Vec::new() }
     }
 }
 
@@ -219,6 +222,9 @@ impl Takes<Chunks> for Predictor {
             // 打没打中、换到哪一格都等服务端，本地只动手
             Action::Attack { entity } => {
                 if let Some(entity_id) = number(entity, seen) {
+                    if matches!(entity, Pointed::Mob(_)) && self.seen > 0.0 {
+                        self.out.push(Arc::new(ServerboundAttackTime { tick: self.seen as u32, partial: (self.seen.fract() * 256.0) as u8 }));
+                    }
                     self.out.push(Arc::new(ServerboundAttack { entity_id }));
                 }
                 self.events.extend([Event::ResetSwap, Event::Swing]);

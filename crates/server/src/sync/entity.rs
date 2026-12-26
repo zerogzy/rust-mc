@@ -203,6 +203,10 @@ impl Seen {
             self.ticks = game.mobs.tick_count();
             remove(self.mobs.drain().map(|(id, _)| id).collect(), to);
         }
+        // 在这一刻的位置前面：客户端打生物时要说画面上是第几刻（openspec 变更 lag-compensation）
+        if ticked && !to.is_memory_connection() && self.ticks != game.mobs.tick_count() {
+            let _ = to.send(ClientboundMobTick { tick: game.mobs.tick_count() as u32 });
+        }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
         for m in &game.mobs.list {
