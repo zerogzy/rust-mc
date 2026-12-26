@@ -622,7 +622,8 @@ impl Controller {
         }
         let forward = (q * Vec3::NEG_Z).as_dvec3();
         if self.camera_type != CameraType::FirstPerson {
-            pos -= forward * self.max_zoom(w, pos, forward, 4.0);
+            let far = p.attribute_value(sim::attribute::CAMERA_DISTANCE);
+            pos -= forward * self.max_zoom(w, pos, forward, far);
         }
 
         let view = self.shake(pt) * self.nausea_warp(pt) * Mat4::from_quat(q.conjugate());

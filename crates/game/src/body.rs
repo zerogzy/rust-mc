@@ -286,9 +286,12 @@ impl Game {
         keep.on_death();
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         let previous_mode = self.player.previous_mode;
+        let attrs = self.player.vitals.attrs.after_death();
         self.player = Player::new(at, self.player.mode);
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
+        self.player.vitals.attrs = attrs;
+        self.player.vitals.health = self.player.vitals.max_health();
         // 不保留物品栏：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
         // 旁观者和规则 `keep_inventory` 开着时整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
         let keep_inventory = self.lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY);
