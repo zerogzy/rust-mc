@@ -151,6 +151,10 @@ impl net::Packet for Frame {
             Frame::Packet { info, index, packet, .. } => info.size_hint(*index, &**packet),
         }
     }
+
+    fn precompressed(&self) -> bool {
+        matches!(self, Frame::Packet { info, index, .. } if info.spec(*index).is_some_and(|s| s.precompressed))
+    }
 }
 
 /// `disconnect.genericReason`，参数是具体原因。
