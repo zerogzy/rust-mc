@@ -1,7 +1,7 @@
 //! 场景测试：waddles 的「叫声」里的"四个声音都解得出来"（openspec 变更 mod-entities，specs/waddles/spec.md）。
 //! 要读本机 `run/mods/` 里的 Waddles jar（只读），jar 不在时测试失败。
 //!
-//! 写法照 `scenario_mod_resources.rs`："播放声音事件"在 audio 这一层是：按事件 id 查声音事件表（[`SoundEvents::get`]）→
+//! 写法照 `../scenario/mod_resources.rs`："播放声音事件"在 audio 这一层是：按事件 id 查声音事件表（[`SoundEvents::get`]）→
 //! 取声音名对应的文件（[`sound_file`]）→ 从模组 jar 读出 ogg（[`read_mod_sound`]）→ 解码（[`audio::decode_ogg`]）。不开声卡。
 //! 模组 jar 表用 `modjar::Jars::scan` 扫 `run/mods/` 自己建（只留 waddles），不装全局。
 

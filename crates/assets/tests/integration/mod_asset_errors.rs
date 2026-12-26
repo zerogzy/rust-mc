@@ -5,7 +5,7 @@
 //! （`minecraft:missingno`）或缺失贴图的模型，日志写一条含那个引用的警告。
 //! A10 对应规格 mod-resources「按命名空间读资源」里"找不到的模型 SHALL 用缺失贴图代替，日志写一条含有那个引用的警告"那半句。
 //!
-//! 约定（照 `scenario_mod_resources.rs`）：
+//! 约定（照 `../scenario/mod_resources.rs`）：
 //! - 原版 jar 用 `assets::find_jar(None)` 找本机的；找不到时测试失败，不静默跳过。
 //! - 假模组 jar（`rmc_test_a` 命名空间）在系统临时目录下的 `rmc-test-*` 里用 `zip` 现场拼，[`Temp`] 在测试结束时删掉；
 //!   用 `modjar::Jars::scan` 建模组 jar 表，`Jar::with_mods(Box::leak(..))` 交给读取器。

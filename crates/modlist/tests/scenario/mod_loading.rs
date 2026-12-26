@@ -15,16 +15,21 @@ use modtest::RulesDir;
 /// 子进程里的环境变量：值是要跑的那个测试的名字。
 const CHILD: &str = "RMC_TEST_MODLIST_CHILD";
 
+/// 本文件的测试 `test` 在测试程序里的全名。
+fn full_name(test: &str) -> String {
+    format!("mod_loading::{test}")
+}
+
 /// 在子进程里跑 `body`：父进程把同一个测试二进制当子进程再跑一遍，只跑 `test` 这一个测试（`--exact`），
 /// 等它结束，输出照样打出来，退出码不是 0 就失败；子进程里（环境变量 [`CHILD`] 等于 `test`）直接跑 `body`。
-/// 集成测试二进制里的测试名就是函数名。
+/// 测试程序里的测试名是 `mod_loading::<函数名>`（[`full_name`]）。
 fn in_child(test: &str, body: impl FnOnce()) {
     if std::env::var(CHILD).as_deref() == Ok(test) {
         body();
         return;
     }
     let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .args([full_name(test).as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, test)
         .output()
         .expect("跑不起子进程");
@@ -121,7 +126,7 @@ fn list_has_mousetweaks() {
 fn 只装_incontrol() {
     in_child("只装_incontrol", || {
         // InControl 只给写了规则的事件订阅（规则文件为空就不订阅），先写一条有效的挖方块规则，
-        // 让它确实订阅了挖方块事件；三份对照用同一个规则目录。规则写法照 mods/incontrol/tests/scenario_incontrol_rules.rs。
+        // 让它确实订阅了挖方块事件；三份对照用同一个规则目录。规则写法照 mods/incontrol/tests/scenario/incontrol_rules.rs。
         let rules = RulesDir::new();
         rules.write("breakevents.json", r#"[{"random": 1, "result": "deny"}]"#);
         let env = Env { rules_dir: rules.path().to_path_buf() };
@@ -164,7 +169,7 @@ fn in_child_stderr(test: &str, body: impl FnOnce()) -> Option<String> {
         return None;
     }
     let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .args([full_name(test).as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, test)
         .output()
         .expect("跑不起子进程");

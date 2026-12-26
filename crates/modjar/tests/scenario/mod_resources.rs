@@ -10,7 +10,7 @@
 //! - 测试用的模组目录是系统临时目录下的 `rmc-test-*`，由 [`Temp`] 在测试结束（包括断言失败）时删掉；坏 jar、假 jar 在里面用
 //!   `zip` 现场拼。窗户 jar 从 `modtest::windows_jar()` 拿（本机 `run/mods/`），只读；要改版本号时复制、重新打包到临时目录里。
 //! - 警告用 `world::log::Capture` 收，按"有一条含某个字符串"断言（并行的测试会看到别人的警告）。
-//! - 「没放窗户的 jar」的"能查到方块、物品名显示翻译键、模型是缺失贴图"三条在 `crates/assets/tests/scenario_mod_resources.rs`，
+//! - 「没放窗户的 jar」的"能查到方块、物品名显示翻译键、模型是缺失贴图"三条在 `crates/assets/tests/scenario/mod_resources.rs`，
 //!   这里测日志里的警告。
 
 use modjar::Jars;
