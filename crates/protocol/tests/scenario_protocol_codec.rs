@@ -476,6 +476,9 @@ struct Elsewhere(i32);
 struct Terminal(i32);
 #[derive(Debug, PartialEq)]
 struct Fence(i32);
+/// 内容一样的两种大包：没标的，和标了已经压过的。
+struct Plain(Vec<u8>);
+struct Packed(Vec<u8>);
 
 /// 一个 VarInt 的包的编码。
 macro_rules! int_codec {
@@ -715,6 +718,13 @@ impl Pair {
             .add_packet("rmc_test:elsewhere", int_codec!(Elsewhere), PacketSpec::on(PacketChannel::World))
             .add_packet("rmc_test:terminal", int_codec!(Terminal), control.terminal())
             .add_packet("rmc_test:fence", int_codec!(Fence), control.fence())
+            .add_packet_sized("rmc_test:plain", c::BYTE_ARRAY.map(Plain, |p: &Plain| p.0.clone()), CHAT, |p| p.0.len())
+            .add_packet_sized(
+                "rmc_test:packed",
+                c::BYTE_ARRAY.map(Packed, |p: &Packed| p.0.clone()),
+                CHAT.precompressed(),
+                |p| p.0.len(),
+            )
             .build()
             .unwrap()
             .bind(None);
@@ -804,4 +814,28 @@ fn bad_bundles_rejected() {
         assert_eq!(subs.len(), 4096, "{kind:?}");
         assert!(subs.iter().enumerate().all(|(i, s)| s.downcast_ref::<A>() == Some(&A(i as i32))), "{kind:?}：次序变了");
     }
+}
+
+// ---------- 已经压过的包 ----------
+
+/// 能力 net-protocol / 需求「已经压过的包」 / 场景「标了的不再压」
+#[test]
+fn precompressed_packets_are_not_compressed() {
+    const MIB: usize = 1 << 20;
+    let mut p = Pair::new(Kind::Quic);
+    let data = b"minecraft:stone;".repeat(MIB / 16);
+    let sent = |p: &Pair| p.server.handle().transport().stats().bytes_sent;
+
+    let start = sent(&p);
+    p.send(Plain(data.clone())).unwrap();
+    assert!(p.next().get::<Plain>().is_some_and(|r| r.0 == data), "没标的：内容变了");
+    // 计数可能比包到对端晚一点点
+    wait_until("没标的发送字节数变多", || sent(&p) > start);
+    let plain = sent(&p) - start;
+    assert!(plain < 200_000, "没标的发了 {plain} 字节");
+
+    let start = sent(&p);
+    p.send(Packed(data.clone())).unwrap();
+    assert!(p.next().get::<Packed>().is_some_and(|r| r.0 == data), "标了的：内容变了");
+    wait_until("标了的发送字节数到 1 MiB", || sent(&p) - start >= MIB as u64);
 }

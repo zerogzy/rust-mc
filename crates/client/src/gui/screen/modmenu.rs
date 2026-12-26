@@ -10,9 +10,8 @@ use modapi::client::GuiGraphics;
 use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens};
 use sim::level::Level;
 use ::game::menu::Container;
-use sim::menu::{MenuKey, MenuLogic, MenuType, MenuTypes, SlotAt};
+use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
-use std::sync::Arc;
 use world::BlockId;
 
 /// 开着的模组菜单：格子和界面。
@@ -73,11 +72,6 @@ impl Screen {
             return None;
         }
         Some(Self::block(menu, block, lv, gui_size, books)).filter(|s| s.mod_menu.is_some())
-    }
-
-    /// 规则现算的菜单（`MenuLogic`），每刻要问它还能不能开着。
-    pub fn menu_logic(&self) -> Option<Arc<dyn MenuLogic>> {
-        self.c.logic()
     }
 
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。

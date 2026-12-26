@@ -38,6 +38,10 @@ pub trait Packet: Any + Send {
     fn size_hint(&self) -> usize {
         64
     }
+    /// 内容自己已经压过，传输层不再压。同一份数据发给很多人时，由上层压一次。
+    fn precompressed(&self) -> bool {
+        false
+    }
 }
 
 /// 一条消息。
