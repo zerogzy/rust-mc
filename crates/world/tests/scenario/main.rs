@@ -9,6 +9,7 @@ mod chunk_wire;
 mod chunk_wire_vanilla;
 mod content_registry;
 mod far_roofs;
+mod far_view;
 mod mod_resources;
 mod multi_player;
 mod vanilla_features;

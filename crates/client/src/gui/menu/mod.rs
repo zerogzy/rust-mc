@@ -2148,6 +2148,24 @@ mod tests {
         assert_eq!(m.page(), Page::Title);
     }
 
+    /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。
+    #[test]
+    fn far_distance_needs_far_view() {
+        let (mut g, mut o, mut m) = setup();
+        g.max_scale = 1; // 全部选项都看得见
+        g.resize(1280, 720);
+        m.open(Page::Video, &g, &o);
+        let slider = |m: &mut Menu, g: &mut Gui, o: &Options| {
+            let id = format!("{:?}", Do::Opt(Opt::LodLevels));
+            m.test_active(g, o).into_iter().find(|w| w.0 == id).expect("没有远景距离").1
+        };
+        assert!(!slider(&mut m, &mut g, &o));
+        click(&mut g, &mut o, &mut m, Do::Opt(Opt::FarView));
+        assert_eq!(o.levels(), 7);
+        assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(Opt::FarView))));
+        assert!(slider(&mut m, &mut g, &o));
+    }
+
     #[test]
     fn view_distance_waits_for_release() {
         let (mut g, mut o, mut m) = setup();
