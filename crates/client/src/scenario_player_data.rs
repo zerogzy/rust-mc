@@ -18,7 +18,7 @@ use serde_json::Value;
 use sim::commands::Me;
 use sim::hooks::{Env, build};
 use sim::item::{Slot, Stack};
-use sim::mob::{Kind, PLAYER, flag};
+use sim::mob::{Kind, PLAYER, Tie, flag};
 use sim::player::GameMode;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -549,6 +549,25 @@ fn newer_file_keeps_guest_out() {
 }
 
 // ---------------- 驯服的动物记主人 ----------------
+
+// player-data / 一个玩家一份存档（design.md D8：乙牵着的绳子再打开不会到了房主手里）
+#[test]
+fn others_lead_is_not_the_hosts() {
+    let mut r = Rig::new("pd-lead");
+    r.create();
+    let b = r.join(YI);
+    for (who, x) in [(PLAYER, 2.5), (b, 4.5)] {
+        let id = r.game().mobs.spawn(Kind::Cow, DVec3::new(x, 64.0, 0.5), false, false);
+        let i = r.game().mobs.find(id).unwrap();
+        r.game().mobs.list[i].leash = Some(Tie::Hand(who));
+    }
+    r.close();
+    r.reopen(JIA);
+    let mut cows: Vec<(f64, Option<Tie>)> = r.game().mobs.list.iter().filter(|m| m.kind == Kind::Cow).map(|m| (m.pos.x, m.leash)).collect();
+    cows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(cows[0].1, Some(Tie::Hand(PLAYER)), "房主牵的还在手里");
+    assert!(matches!(cows[1].1, Some(Tie::Hand(w)) if w != PLAYER), "乙牵的不在房主手里：{:?}", cows[1].1);
+}
 
 // player-data / 驯服的动物记主人 / 存了还认得
 #[test]

@@ -282,7 +282,7 @@ pub fn join(sv: Option<&save::Save>, g: &mut Game, me: sim::commands::Me) -> Res
 /// 走一个人：关掉开着的容器，马上写他的存档（`PlayerList.remove`）。
 pub fn leave(sv: Option<&mut save::Save>, g: &mut Game, id: u32, w: &mut impl game::access::EditWorld) {
     let Some((who, file)) = g.as_player(id, |g| {
-        g.close_menu(w);
+        g.close_container(w);
         (uuid(g), save::PlayerFile::of(g))
     }) else {
         return;

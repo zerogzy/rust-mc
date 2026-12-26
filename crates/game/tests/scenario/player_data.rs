@@ -340,6 +340,42 @@ fn 不翻旧账() {
     }
 }
 
+// player-data / 驯服的动物记主人（需求正文：牧羊只认主人）
+#[test]
+fn 牧羊杖只叫自己的狗() {
+    let (mut g, mut w, yi) = two(FEET, FEET + DVec3::X * 2.0);
+    let dogs = [wolf_of(&mut g, PLAYER, FEET + DVec3::Z), wolf_of(&mut g, yi, FEET - DVec3::Z)];
+    g.mobs.spawn(Kind::Sheep, FEET + DVec3::X * 6.0, false, false);
+    tick(&mut g, &mut w);
+    let env = g.mob_env();
+    g.mobs.toggle_herding(&env);
+    assert_eq!(dogs.map(|d| mob(&g, d).has(flag::HERD)), [true, false], "甲只叫得动自己的狗");
+}
+
+// player-data / 驯服的动物记主人（需求正文：命令里的主人是真的主人）
+#[test]
+fn 命令里的主人() {
+    let (mut g, mut w, yi) = two(FEET, FEET + DVec3::X * 2.0);
+    let his = wolf_of(&mut g, yi, FEET + DVec3::X);
+    g.allow_commands = true;
+    let tr = |key: &str, args: &[String]| format!("{key} {}", args.join(" "));
+    let u = uuid(&mut g, yi);
+    let said = g.command("/data get entity @e[type=wolf,limit=1] Owner", &mut w, &tr);
+    assert!(u.iter().all(|p| said[0].0.contains(&p.to_string())), "Owner 应是乙的 {u:?}：{said:?}");
+    // 自己的动物找得到主人，别人的找不到
+    let owner = "/execute as @e[type=wolf] on owner run tag @s add rmc-test-owner";
+    let tagged = |g: &mut Game, w: &mut Flat| {
+        g.command(owner, w, &tr);
+        !g.command("/tag @s remove rmc-test-owner", w, &tr)[0].0.contains("failed")
+    };
+    assert!(!tagged(&mut g, &mut w), "乙的狼的主人不是甲");
+    // 写进 Owner 就换了主人
+    let m = uuid(&mut g, PLAYER);
+    g.command(&format!("/data merge entity @e[type=wolf,limit=1] {{Owner:[I;{},{},{},{}]}}", m[0], m[1], m[2], m[3]), &mut w, &tr);
+    assert_eq!(mob(&g, his).owner, Some(m), "改成甲的了");
+    assert!(tagged(&mut g, &mut w), "对照：甲的狼的主人是甲");
+}
+
 // player-data / 驯服的动物记主人 / 猫只吃主人喂的
 #[test]
 fn 猫只吃主人喂的() {
