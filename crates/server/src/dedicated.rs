@@ -4,9 +4,11 @@ use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use net::{Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
+use account::AccountServer;
 use protocol::game::chat::*;
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
@@ -75,6 +77,8 @@ struct State {
     next_entity_id: i32,
     idle_timeout: Option<Duration>,
     ticks: u32,
+    /// 还没有结果的那次检查，见 [`check_account_server`]。
+    account_check: Option<Receiver<Option<String>>>,
     print_log: bool,
     log: Vec<String>,
 }
@@ -120,7 +124,11 @@ impl DedicatedServer {
         })?;
 
         let protocols = Protocols::game(Arc::default()).map_err(|e| StartError(e.to_string()))?;
+        let account_server = Some(&properties.rmc_account_server).filter(|a| properties.online_mode && !a.is_empty());
+        let account_server = account_server.map(|a| Arc::new(AccountServer::new(a)));
         let options = ServerOptions {
+            verifier: account_server.clone().map(|a| a as Arc<dyn SessionVerifier>),
+            prevent_proxy_connections: properties.prevent_proxy_connections,
             max_players: properties.max_players.max(0) as usize,
             timeouts: tuning.timeouts,
             ..Default::default()
@@ -133,6 +141,7 @@ impl DedicatedServer {
             next_entity_id: 1,
             idle_timeout: tuning.idle_timeout.or(Some(idle)).filter(|d| !d.is_zero()),
             ticks: 0,
+            account_check: account_server.map(check_account_server),
             print_log: tuning.log,
             log: Vec::new(),
             properties,
@@ -143,8 +152,13 @@ impl DedicatedServer {
         if state.properties.white_list && state.player_list.whitelist.is_empty() && state.player_list.ops.is_empty() {
             state.warn("白名单开着但是空的，现在谁都进不来：往 whitelist.json 加人，或者把 white-list 改成 false".into());
         }
-        if state.properties.online_mode {
-            state.warn("online-mode=true，但是还不会做正版验证：照离线模式跑，谁都能用任何名字进来".into());
+        let account_server = state.properties.rmc_account_server.clone();
+        match (state.properties.online_mode, account_server.is_empty()) {
+            (true, false) => state.info(format!("进来的人要在账号服务器 {account_server} 登录过")),
+            (true, true) => state.warn(
+                "online-mode=true，但是没有写账号服务器（rmc-account-server）：照离线模式跑，谁都能用任何名字进来".into(),
+            ),
+            (false, _) => state.warn("离线模式：谁都能用任何名字进来，要验证账号就把 online-mode 改成 true".into()),
         }
         if let Some(a) = listener.quic_addr() {
             state.info(format!("QUIC 听 {a}，证书指纹 {fingerprint}"));
@@ -329,6 +343,12 @@ impl State {
     }
 
     fn tick(&mut self) {
+        if let Some(result) = self.account_check.as_ref().and_then(|c| c.try_recv().ok()) {
+            self.account_check = None;
+            if let Some(warning) = result {
+                self.warn(warning);
+            }
+        }
         if let Some(limit) = self.idle_timeout {
             for p in self.online.iter().filter(|p| p.last_action.elapsed() > limit) {
                 p.connection.disconnect(Component::translatable("multiplayer.disconnect.idling"));
@@ -395,7 +415,7 @@ impl State {
                 portal_cooldown: 0,
                 sea_level: 63,
             },
-            online_mode: false,
+            online_mode: self.properties.online_mode && !self.properties.rmc_account_server.is_empty(),
             enforces_secure_chat: false,
         }
     }
@@ -451,6 +471,10 @@ impl ServerHooks for State {
         Some(reason)
     }
 
+    fn verification_failed(&mut self, name: &str, detail: &str) {
+        self.warn(format!("没让 {name} 进来，账号没验证过：{detail}"));
+    }
+
     fn can_bypass_player_limit(&mut self, profile: &GameProfile) -> bool {
         self.player_list.can_bypass_player_limit(profile)
     }
@@ -464,7 +488,7 @@ impl ServerHooks for State {
         let shown = if self.properties.hide_online_players { 0 } else { MAX_PLAYER_SAMPLE };
         let sample = self.online.iter().take(shown).map(|p| match p.allows_listing {
             true => p.profile.clone(),
-            false => GameProfile { id: Uuid::default(), name: "Anonymous Player".into() },
+            false => GameProfile { id: Uuid::default(), name: "Anonymous Player".into(), properties: Vec::new() },
         });
         Some(ServerStatus {
             description: Component::literal(self.properties.motd.clone()),
@@ -482,6 +506,21 @@ impl ServerHooks for State {
 /// 照 `StringUtil.isAllowedChatCharacter`。
 fn is_allowed_chat_character(c: char) -> bool {
     c != '§' && c >= ' ' && c != '\x7f'
+}
+
+/// 启动时在后台连一次账号服务器，结果是要警告的话。连不上不影响启动：每次登录都会再试。
+fn check_account_server(server: Arc<AccountServer>) -> Receiver<Option<String>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(match server.get() {
+            Ok(found) if found.0.is_insecure() => {
+                Some("账号服务器的地址不是 https，路上的人能假冒它放人进来".to_owned())
+            }
+            Ok(_) => None,
+            Err(e) => Some(format!("账号服务器现在用不了，修好以前没有人能登录：{e}")),
+        });
+    });
+    rx
 }
 
 /// `server-ip` 空着时听全部网卡。

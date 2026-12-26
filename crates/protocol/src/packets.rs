@@ -11,6 +11,7 @@ use crate::buf::{ByteReader, CodecError, FriendlyByteBuf};
 use crate::codec::byte_buf_codecs::*;
 use crate::codec::{StreamCodec, of, unit};
 use crate::component::Component;
+use crate::game::types::bytes;
 use crate::info::{
     ConnectionProtocol, PacketChannel, PacketFlow, PacketSpec, ProtocolError, ProtocolInfoBuilder, UnboundProtocol,
 };
@@ -26,12 +27,31 @@ const MAX_CHANNELS: usize = 8192;
 const MAX_MODS: usize = 4096;
 /// 照 `ServerboundSelectKnownPacks.MAX_PACKS`。
 const MAX_KNOWN_PACKS: usize = 64;
+/// 照 `ClientboundHelloPacket` 的 `readUtf(20)`。
+const MAX_SERVER_ID: usize = 20;
+const MAX_CHALLENGE: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hello {
     pub name: String,
     /// 客户端自己的 UUID。服务端按名字另算，不信这个。
     pub id: Uuid,
+}
+
+/// 服务端要验证账号，照 `ClientboundHelloPacket`。原版另有服务器的公钥，这里由传输层的会话密钥代替（见 `auth`）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientboundHello {
+    pub server_id: String,
+    pub challenge: Vec<u8>,
+    /// 假的时候不用去账号服务器登记，直接回 [`ServerboundKey`]。
+    pub should_authenticate: bool,
+}
+
+/// 登记好了，照 `ServerboundKeyPacket`。原版另有加密过的 AES 密钥。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerboundKey {
+    /// 原样发回 [`ClientboundHello::challenge`]。
+    pub challenge: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -483,14 +503,36 @@ impl Protocols {
         );
         let login_finished = GAME_PROFILE.map(|profile| LoginFinished { profile }, |l| l.profile.clone());
 
+        let challenge = || bytes(MAX_CHALLENGE).map(|b| b.to_vec(), |v: &Vec<u8>| v.clone().into());
+        let key = challenge().map(|challenge| ServerboundKey { challenge }, |k| k.challenge.clone());
+        let encoded = challenge();
+        let decoded = challenge();
+        let client_hello = of(
+            move |o, h: &ClientboundHello| {
+                o.write_utf_max(&h.server_id, MAX_SERVER_ID)?;
+                encoded.encode(o, &h.challenge)?;
+                o.write_bool(h.should_authenticate);
+                Ok(())
+            },
+            move |i| {
+                Ok(ClientboundHello {
+                    server_id: i.read_utf_max(MAX_SERVER_ID)?,
+                    challenge: decoded.decode(i)?,
+                    should_authenticate: i.read_bool()?,
+                })
+            },
+        );
+
         let login = [
             new(Login, Serverbound)
                 .add_packet("minecraft:hello", hello, CONTROL)
+                .add_packet("minecraft:key", key, CONTROL)
                 .add_packet("minecraft:login_acknowledged", unit(LoginAcknowledged), CONTROL.terminal())
                 .add_packet("minecraft:status_request", unit(StatusRequest), CONTROL)
                 .add_packet("minecraft:ping_request", LONG.map(PingRequest, |p: &PingRequest| p.0), CONTROL)
                 .build()?,
             new(Login, Clientbound)
+                .add_packet("minecraft:hello", client_hello, CONTROL)
                 .add_packet("minecraft:login_disconnect", disconnect(), CONTROL)
                 .add_packet("minecraft:login_finished", login_finished, CONTROL.terminal())
                 .add_packet("minecraft:status_response", status_response(), CONTROL)

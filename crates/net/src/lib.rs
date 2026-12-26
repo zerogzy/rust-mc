@@ -27,6 +27,7 @@ mod ping;
 mod queue;
 mod quic;
 mod runtime;
+mod secure;
 mod wire;
 mod ws;
 
@@ -44,6 +45,6 @@ pub const RELIABLE_CHANNELS: u8 = 16;
 /// 不可靠通道单条消息的上限（字节），三种实现一样。
 pub const MAX_UNRELIABLE: usize = 1024;
 /// 传输层的版本号，两端必须相同。线路格式变了就加一。
-pub const TRANSPORT_VERSION: u16 = 2;
+pub const TRANSPORT_VERSION: u16 = 3;
 /// 握手时上层数据的上限（字节）。
 pub const MAX_HANDSHAKE_PAYLOAD: usize = 64 * 1024;
