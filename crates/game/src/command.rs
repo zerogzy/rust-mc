@@ -253,6 +253,7 @@ impl Game {
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
         self.cmd.me = me;
+        self.name_people();
     }
 
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {

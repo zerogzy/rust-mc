@@ -191,7 +191,8 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
             if m.kind.pet() {
                 c.insert("Sitting".into(), byte(m.has(flag::SIT)));
                 if m.has(flag::TAME) {
-                    c.insert("Owner".into(), Tag::IntArray(cmds.uuid(host, EntityId::Player).to_vec()));
+                    let owner = m.owner.unwrap_or(cmds.me.uuid);
+                    c.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
                 }
             }
             if m.kind == Kind::Sheep {
@@ -258,9 +259,11 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
             let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
             let effects = take("active_effects").map(|t| effects_from(&t));
-            let owner = take("Owner");
+            let owner = match take("Owner") {
+                Some(Tag::IntArray(u)) => <[i32; 4]>::try_from(u).ok(),
+                _ => None,
+            };
             let fall = tag.get("fall_distance").and_then(Tag::as_f64);
-            let me = Tag::IntArray(cmds.uuid(host, EntityId::Player).to_vec());
             host.with_mobs(&mut |mobs, _| {
                 let Some(i) = mobs.find(n) else { return };
                 let m = &mut mobs.list[i];
@@ -291,7 +294,9 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 }
                 if m.kind.pet() {
                     m.set(flag::SIT, sit.unwrap_or(false));
-                    m.set(flag::TAME, owner.as_ref() == Some(&me));
+                    // TamableAnimal.readAdditionalSaveData：写了主人就是驯服的
+                    m.set(flag::TAME, owner.is_some());
+                    m.owner = owner;
                 }
                 if m.kind == Kind::Sheep {
                     m.set(flag::SHEARED, sheared.unwrap_or(false));

@@ -125,6 +125,7 @@ impl Game {
         // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
         self.lv.clock = self.time.now().floor() as i64;
         self.mobs.take_census(&mut self.lv);
+        self.name_people();
         // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物）
         let mut people: Vec<(u32, bool, Ticked)> = Vec::new();
         for id in self.ids() {

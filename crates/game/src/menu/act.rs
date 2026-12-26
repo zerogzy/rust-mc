@@ -422,7 +422,7 @@ impl Game {
         self.close_menu(w)
     }
 
-    fn close_menu(&mut self, w: &mut impl EditWorld) {
+    pub fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
         c.removed(&mut self.inv);
         if c.menu.is_some_and(|m| m.pos() == HAND) {

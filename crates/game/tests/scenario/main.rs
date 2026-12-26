@@ -10,6 +10,7 @@ mod game_tick;
 mod menu_actions;
 mod mod_server_commands;
 mod multi_player;
+mod player_data;
 mod vanilla_spawn;
 mod world_rules_damage;
 mod world_void;
