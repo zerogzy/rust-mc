@@ -16,6 +16,7 @@
 pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
+use ::game::stored::{TagKind, kind};
 pub use players::{PlayerFile, UuidText};
 use crate::game::Drops;
 use crate::inventory::{Inventory, Slot, Stack};
@@ -144,19 +145,16 @@ fn region_of(c: Col) -> Region {
     (c.0 >> 5, c.1 >> 5)
 }
 
-/// tag 是烟花配方编号的物品。
-fn explosive(name: &str) -> bool {
-    matches!(name, "firework_rocket" | "firework_star")
-}
-
 pub(crate) fn pack(s: Slot) -> Option<Item> {
     s.map(|s| {
-        let f = (s.tag != 0 && explosive(s.name())).then(|| sim::item::firework(s.tag));
+        // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
+        let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
+        let f = is(TagKind::Firework).then(|| sim::item::firework(s.tag));
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let gun = if s.tag != 0 && crate::guns::data::def(s.id).is_some() { crate::guns::stack::write(&crate::guns::stack::build(&s)) } else { String::new() };
-        let mat: String = if s.tag != 0 && s.name().ends_with("door_mat") { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
-        let colors = (sim::backpack::is_backpack(s.id) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
-        let tech = if s.tag != 0 && sim::tech::has_data(s.name()) { sim::tech::data_text(s.tag) } else { String::new() };
+        let gun = if is(TagKind::Gun) { crate::guns::stack::write(&crate::guns::stack::build(&s)) } else { String::new() };
+        let mat: String = if is(TagKind::Mat) { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
+        let colors = (is(TagKind::Backpack) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
+        let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
         let tag = if f.is_some() || !gun.is_empty() || !mat.is_empty() || !tech.is_empty() {
             0
         } else if colors.is_some() {

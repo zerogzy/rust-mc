@@ -13,6 +13,7 @@ pub mod lists;
 mod name_cache;
 pub mod players;
 pub mod properties;
+pub mod stack;
 pub mod sync;
 mod words;
 
