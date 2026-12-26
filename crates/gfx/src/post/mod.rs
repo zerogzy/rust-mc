@@ -6,6 +6,7 @@
 //! - 所有模块共享同一套底层数据（G-buffer、深度、天空查找表、云噪声、云影、曝光……），见 prelude.wgsl。
 //! - 一个模块里可以有多个计算入口，按名字决定什么时候跑、跑多大（见 `plan`）。
 
+pub mod chain;
 pub mod params;
 pub mod usertex;
 
@@ -241,6 +242,8 @@ pub struct PostSystem {
     glass_resolve: Vec<Entry>,
     glass_over: Vec<Entry>,
     vision: Vec<Entry>,
+    /// 原版的后处理效果；装着光影包时渲染器在它画完以后跑。
+    pub chain: chain::PostChain,
     /// [奇偶]
     sets1: [vk::DescriptorSet; 2],
     frame_buf: Buffer,
@@ -518,6 +521,7 @@ impl PostSystem {
                 glass_resolve: Vec::new(),
                 glass_over: Vec::new(),
                 vision: Vec::new(),
+                chain: chain::PostChain::new(gpu)?,
                 sets1,
                 frame_buf,
                 params_buf,
@@ -808,6 +812,7 @@ impl PostSystem {
         to_general_mips(gpu, &handles)?;
         self.extent = t.extent;
         self.hdr_images = t.hdr_images;
+        self.chain.set_targets(gpu, t.hdr, t.extent)?;
 
         use vk::DescriptorType as T;
         let img = |view: vk::ImageView, layout: vk::ImageLayout| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
@@ -1126,6 +1131,7 @@ impl PostSystem {
             self.run_full(cmd, &self.vision, self.sets0[frame][dir], parity, 0);
             dir = 1 - dir;
         }
+        self.chain.record(&dev, cmd, dir);
         // 系统叠加层（参数只有左上角，参数区放在所有模块后面）。
         if !self.overlay.is_empty()
             && cursor + 16 <= PARAMS_PER_FRAME
@@ -1238,6 +1244,7 @@ impl PostSystem {
     }
 
     pub fn destroy(&mut self, gpu: &Gpu) {
+        self.chain.destroy(gpu);
         unsafe {
             let dev = &gpu.device;
             for m in &self.modules {

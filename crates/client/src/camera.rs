@@ -425,7 +425,7 @@ impl Controller {
         }
         world::visual::set_frames(crate::things::compass_frame(self.needle[0].0), (self.needle[1].0 * 64.0).round() as u32 % 64);
         // Bee.tick：带着花粉的时不时往下掉一点
-        for m in self.game.mobs.list.iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.game.player.pos) < 1024.0) {
+        for m in self.replica.entities.mobs().iter().filter(|m| m.has(sim::mob::flag::NECTAR) && m.alive() && m.pos.distance_squared(self.game.player.pos) < 1024.0) {
             if fx.sounds.rand() < 0.05 {
                 for _ in 0..1 + (fx.sounds.rand() * 2.0) as u32 {
                     let (a, b) = (fx.sounds.rand() as f64, fx.sounds.rand() as f64);
@@ -436,7 +436,7 @@ impl Controller {
         }
         // BeeSoundInstance：最近的四只
         let at = self.game.player.pos;
-        let mut bees: Vec<_> = self.game.mobs.list.iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
+        let mut bees: Vec<_> = self.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Bee && m.alive()).map(|m| (m.pos.distance_squared(at), m)).filter(|b| b.0 < 256.0).collect();
         bees.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, m) in bees.into_iter().take(4) {
             let speed = (m.pos - m.old).with_y(0.0).length() as f32;
@@ -452,7 +452,7 @@ impl Controller {
         if !sim::mob::bee::managed(id) {
             return None;
         }
-        let h = self.game.mobs.hives.get(&p);
+        let h = self.game.mobs.hives.get(&p); // 权威的那一份：蜂箱里的数归背包和容器那一批
         Some([h.map_or(0, |h| h.bees.len() as u32), sim::place::num(id, "honey_level"), h.map_or(sim::mob::bee::RATION, |h| h.ration) as u32])
     }
 

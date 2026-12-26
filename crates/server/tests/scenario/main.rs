@@ -7,7 +7,11 @@ mod test_layout;
 mod commands_admin;
 mod dedicated_server;
 mod dedicated_server_accounts;
+mod dedicated_world;
+#[cfg(feature = "embedded-accounts")]
+mod embedded_accounts;
 mod embedded_server;
+mod entity_sync;
 mod net_commands;
 mod open_to_lan;
 mod player_state;

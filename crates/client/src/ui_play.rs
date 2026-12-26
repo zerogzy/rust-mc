@@ -144,7 +144,7 @@ impl App {
     }
 
     /// 鼠标移到 (x, y)（界面像素），按下松开左键，照窗口事件走。
-    fn click_at(&mut self, el: &ActiveEventLoop, x: f32, y: f32) {
+    pub(crate) fn click_at(&mut self, el: &ActiveEventLoop, x: f32, y: f32) {
         let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
         let (window, device_id) = (WindowId::dummy(), DeviceId::dummy());
         self.window_event(el, window, WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });

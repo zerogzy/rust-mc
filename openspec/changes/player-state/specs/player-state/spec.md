@@ -22,6 +22,15 @@
 - **WHEN** 玩家身上有速度效果，过了 60 刻，然后续到 500 刻
 - **THEN** 得到效果时发一次，60 刻里不发，续上时再发一次
 
+### Requirement: 经验发给本人
+
+等级、这一级的进度或总数变了，SHALL 发 `set_experience` 给本人；没变时不发。
+
+#### Scenario: 得到经验
+
+- **WHEN** 玩家得到 30 点经验
+- **THEN** 影子玩家的等级、进度和总数和服务端的一样
+
 ### Requirement: 游戏模式和能力
 
 进来时的模式客户端 SHALL 从 `login` 读，不另发。服务端 SHALL 在玩家的模式变了时发 `game_event`（换模式），能不能飞、在不在飞、会不会受伤、是不是创造变了时发 `player_abilities`。玩家自己开始飞、落下来时客户端 SHALL 发上行的 `player_abilities`；服务端只在他能飞时认，不能飞的 SHALL 发回来让他落下。

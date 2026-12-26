@@ -62,7 +62,7 @@ impl Stage {
     fn tick(&mut self) -> Vec<Received> {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.s.requests(&mut self.g, &mut self.w);
-        self.s.send(&self.g);
+        self.s.send(&mut self.g);
         self.c.tick(&mut ());
         let mut out = Vec::new();
         self.c.process(&mut out, |out: &mut Vec<Received>, e| {

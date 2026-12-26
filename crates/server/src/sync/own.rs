@@ -1,10 +1,12 @@
 //! 本人的状态：血量、饥饿、模式和能力、效果、受伤、死亡、重生、被打飞（openspec 变更 player-state）。
 //! 照 26.3 `ServerPlayer.doTick`、`die`、`onUpdateAbilities`，`PlayerList.respawn`。别人看见的样子不在这里。
 
+use super::entity::{Class, wire};
 use game::Game;
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
+use protocol::game::misc::ClientboundSetExperience;
 use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
@@ -20,6 +22,7 @@ const EFFECT_DRIFT: i32 = 20;
 pub struct Seen {
     /// (血量, 饥饿值, 饱和度是不是 0)
     health: Option<(f32, i32, bool)>,
+    xp: Option<ClientboundSetExperience>,
     mode: Option<GameMode>,
     abilities: Option<ClientboundPlayerAbilities>,
     body: Option<ClientboundPlayerBody>,
@@ -30,11 +33,6 @@ pub struct Seen {
     hurt_time: i32,
     /// `Player::knocks` 数到几了。
     knocks: Option<u32>,
-}
-
-/// 线上的编号。
-fn wire(id: u32) -> i32 {
-    id as i32
 }
 
 pub fn game_type(m: GameMode) -> GameType {
@@ -154,7 +152,14 @@ impl Seen {
             let _ = to.send(ClientboundSetHealth { health: v.health, food: v.food, saturation: v.saturation });
         }
         if v.hurt_time > self.hurt_time {
-            let _ = to.send(ClientboundHurtAnimation { id: wire(me), yaw: v.hurt_dir });
+            let _ = to.send(ClientboundHurtAnimation { id: wire(Class::Player, me), yaw: v.hurt_dir });
+        }
+        // 原版只看总数；命令能只改等级，本项目一起看
+        let x = &p.xp;
+        let xp = ClientboundSetExperience { experience_progress: x.progress, experience_level: x.level, total_experience: x.total };
+        if self.xp.as_ref() != Some(&xp) {
+            let _ = to.send(xp.clone());
+            self.xp = Some(xp);
         }
         self.hurt_time = v.hurt_time;
         if self.knocks.is_some_and(|n| n != p.knocks) {
@@ -165,7 +170,7 @@ impl Seen {
         let key = v.dead.as_deref().filter(|_| before != Some(true))?;
         let show = game.lv.game_rules.on(Rule::SHOW_DEATH_MESSAGES);
         let message = if show { death_message(key, game.name_of(me)) } else { Component::literal("") };
-        let _ = to.send(ClientboundPlayerCombatKill { player_id: wire(me), message: message.clone() });
+        let _ = to.send(ClientboundPlayerCombatKill { player_id: wire(Class::Player, me),message: message.clone() });
         (show && before == Some(false)).then_some(message)
     }
 }

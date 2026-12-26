@@ -6,8 +6,10 @@ use crate::game::Game;
 use crate::replica::{Local, Replica};
 use crate::testkit::Flat;
 use glam::DVec3;
+use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::login::ClientboundLogin;
 use protocol::{Component, GameProfile};
+use server::sync::entity::{Class, wire};
 use sim::effect::EffectFlags;
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
@@ -43,7 +45,8 @@ impl Remote {
         let (a, b) = (&self.game.player, &self.shadow.player);
         assert_eq!((a.vitals.health, a.vitals.food, a.vitals.absorption, a.vitals.air, a.vitals.frozen), (b.vitals.health, b.vitals.food, b.vitals.absorption, b.vitals.air, b.vitals.frozen));
         assert_eq!((a.mode, a.flying, a.may_fly(), a.mortal(), a.alive()), (b.mode, b.flying, b.may_fly(), b.mortal(), b.alive()));
-        assert_eq!((&a.vitals.effects, &a.vitals.flags), (&b.vitals.effects, &b.vitals.flags));
+        assert_eq!((a.xp.level, a.xp.progress, a.xp.total), (b.xp.level, b.xp.progress, b.xp.total));
+        assert_eq!((&a.vitals.effects,&a.vitals.flags), (&b.vitals.effects, &b.vitals.flags));
     }
 }
 
@@ -58,10 +61,21 @@ fn 影子和服务端一样() {
     p.vitals.effects = vec![(Effect::Speed, 100, 1)];
     p.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true })];
     p.knocked(DVec3::new(0.4, 0.4, -0.2));
+    p.give_xp(30);
     r.tick();
     r.same();
     let s = &r.shadow.player;
     assert_eq!((s.delta, s.vitals.hurt_time, s.vitals.hurt_dir), (DVec3::new(0.4, 0.4, -0.2), 10, 45.0));
+    assert!(s.xp.level > 0, "前提：升了级");
+
+    // 别人受伤不关自己的事
+    r.shadow.player.vitals.hurt_time = 0;
+    let other = ClientboundHurtAnimation { id: wire(Class::Player, sim::mob::PLAYER - 1), yaw: 10.0 };
+    r.local.server.players[0].connection.send(other).unwrap();
+    crate::replica::deliver(&mut r.local.connection, &mut r.replica);
+    r.replica.unknown.clear();
+    r.tick();
+    assert_eq!(r.shadow.player.vitals.hurt_time, 0);
 
     // 影子自己跑偏了
     r.shadow.player.vitals.health = 20.0;

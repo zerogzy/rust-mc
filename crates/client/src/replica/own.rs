@@ -7,14 +7,17 @@
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
+use protocol::game::misc::ClientboundSetExperience;
 use protocol::game::player::*;
 use protocol::{Component, Received};
+use server::sync::entity::{Class, wire};
 use sim::effect::EffectFlags;
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
 
-#[derive(Default)]
 pub struct Own {
+    /// 自己在服务端的 `Game` 里是几号；单人是 0 号位。
+    me: u32,
     /// 规则 `immediate_respawn` 开着：死了不出死亡界面。
     pub immediate_respawn: bool,
     /// 刚死，死亡界面上写的话；等界面取走。
@@ -24,6 +27,7 @@ pub struct Own {
 
     // 影子一直照着的
     health: Option<ClientboundSetHealth>,
+    xp: Option<ClientboundSetExperience>,
     body: Option<ClientboundPlayerBody>,
     effects: Option<Vec<(Effect, i32, u8, EffectFlags)>>,
     can_fly: bool,
@@ -36,6 +40,29 @@ pub struct Own {
     motion: Option<[f64; 3]>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
+}
+
+impl Default for Own {
+    fn default() -> Own {
+        Own {
+            me: sim::mob::PLAYER,
+            immediate_respawn: false,
+            died: None,
+            respawned: false,
+            health: None,
+            xp: None,
+            body: None,
+            effects: None,
+            can_fly: false,
+            invulnerable: false,
+            new_body: false,
+            mode: None,
+            flying: None,
+            hurt: None,
+            motion: None,
+            told_flying: false,
+        }
+    }
 }
 
 fn mode(param: f32) -> GameMode {
@@ -62,15 +89,22 @@ impl Own {
             self.told_flying = a.is_flying;
         } else if let Some(m) = p.get::<ClientboundPlayerMotion>() {
             self.motion = Some(m.movement);
+        } else if let Some(x) = p.get::<ClientboundSetExperience>() {
+            self.xp = Some(x.clone());
         } else if let Some(h) = p.get::<ClientboundHurtAnimation>() {
+            // 别人受伤也是这个包
+            if h.id != wire(Class::Player, self.me) {
+                return false;
+            }
             self.hurt = Some(h.yaw);
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
             // 旧身体的都不算了，新的跟在后面
-            *self = Own { immediate_respawn: self.immediate_respawn, respawned: true, new_body: true, mode: Some(mode(r.common_player_spawn_info.game_type as i32 as f32)), ..Default::default() };
+            *self = Own { me: self.me, immediate_respawn: self.immediate_respawn, respawned: true, new_body: true, mode: Some(mode(r.common_player_spawn_info.game_type as i32 as f32)), ..Default::default() };
         } else if let Some(l) = p.get::<ClientboundLogin>() {
-            // 只看进来时的模式，其余的归别人
+            // 只看自己的编号和进来时的模式，其余的归别人
+            self.me = l.player_id as u32;
             self.mode = Some(mode(l.common_player_spawn_info.game_type as i32 as f32));
             return false;
         } else if let Some(e) = p.get::<ClientboundGameEvent>() {
@@ -121,6 +155,9 @@ impl Own {
                 v.dead = Some(String::new());
                 (p.flying, p.sprinting) = (false, false);
             }
+        }
+        if let Some(x) = &self.xp {
+            (p.xp.progress, p.xp.level, p.xp.total) = (x.experience_progress, x.experience_level, x.total_experience);
         }
         if let Some(yaw) = self.hurt.take() {
             let v = &mut p.vitals;

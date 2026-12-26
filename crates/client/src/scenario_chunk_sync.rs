@@ -288,7 +288,7 @@ impl Stage {
     pub(crate) fn tick(&mut self) {
         self.store.update(self.center, STILL);
         self.server.receive(&mut self.game, &mut EmbeddedHooks);
-        self.server.send(&self.game);
+        self.server.send(&mut self.game);
         let views = &self.views;
         self.server.send_chunks(&mut self.store, |p| views.get(&p.profile.name).copied());
         self.clients.iter_mut().for_each(Client::pump);
