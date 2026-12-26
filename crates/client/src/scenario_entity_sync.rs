@@ -307,3 +307,71 @@ fn 世界停住时掉落物不动() {
         s.same_items(&format!("接着走第 {t} 刻"));
     }
 }
+
+// embedded-server / 画实体不读权威世界（牛身下的奶桶）
+#[test]
+fn 奶桶() {
+    let mut s = Stage::new();
+    s.c.game.mobs.pails.push(sim::mob::farm::Pail::new(DVec3::new(6.5, 66.0, 6.5), 2));
+    let same = |s: &Stage, when: &str| {
+        let list = |l: &[sim::mob::farm::Pail]| l.iter().map(|p| (p.id, p.milk, p.spilt, p.pos.y)).collect::<Vec<_>>();
+        let (a, b) = (list(s.c.replica.entities.pails()), list(&s.c.game.mobs.pails));
+        assert!(a.len() == 1 && a[0].0 == b[0].0 && (a[0].1, a[0].2) == (b[0].1, b[0].2) && (a[0].3 - b[0].3).abs() < 1e-6, "{when}：{a:?} 和 {b:?}");
+    };
+    for t in 0..30 {
+        s.tick();
+        same(&s, &format!("落地第 {t} 刻"));
+    }
+    (s.c.game.mobs.pails[0].milk, s.c.game.mobs.pails[0].spilt) = (0, 1);
+    for t in 0..10 {
+        s.tick();
+        same(&s, &format!("踢翻第 {t} 刻"));
+    }
+    s.c.game.mobs.pails.clear();
+    s.tick();
+    assert!(s.c.replica.entities.pails().is_empty());
+}
+
+// embedded-server / 生物由包更新 / 出现和消失（整群换掉、编号从头数，按住以后又摆了姿势：测试视图都这么摆场景）
+#[test]
+fn 整群换掉() {
+    let mut s = Stage::new();
+    s.spawn(Kind::Chicken, DVec3::new(4.5, 64.0, 4.5));
+    for _ in 0..30 {
+        s.tick();
+    }
+    s.c.game.mobs = sim::mob::Mobs::new(5);
+    s.c.game.mobs.freeze = true;
+    let id = s.spawn(Kind::Chicken, DVec3::new(-4.5, 64.0, 4.5));
+    assert_eq!(id, 1, "前提：编号和原来那只一样");
+    s.real(id).walk = 3.0;
+    s.tick();
+    s.same("换掉以后");
+    let m = s.real(id);
+    (m.stride, m.stride_o, m.flap, m.flap_o) = (0.8, 0.8, 1.0, 1.0);
+    s.tick();
+    s.same("又摆了姿势");
+}
+
+/// 整个文件可以直接读生物、掉落物的：存档、进出世界、命令、测试视图。
+const ALLOWED: &[&str] = &["save.rs", "session.rs", "vanilla_commands.rs", "play_ai.rs", "play_effects.rs"];
+
+/// 这一行直接读 `Game` 的生物、掉落物吗。`main.rs` 里还有摆场景的测试视图，只查画面会用的那几种读法。
+fn reads(file: &str, line: &str) -> bool {
+    let code = line.split("//").next().unwrap();
+    let main = ["&self.camera.game.mobs", "self.camera.game.mobs.list.iter().chain", "in self.camera.game.mobs.list", "&self.camera.game.drops"];
+    if file == "main.rs" { main.iter().any(|k| code.contains(k)) } else { ["game.mobs.", "game.drops.", "&self.game.mobs", "&self.game.drops"].iter().any(|k| code.contains(k)) }
+}
+
+// embedded-server / 画实体不读权威世界 / 渲染代码不直接读生物
+#[test]
+fn 渲染代码不直接读生物() {
+    assert!(reads("main.rs", "h.frame(self.camera.game.mobs.list.iter().chain(&hens)") && reads("things.rs", "for m in &self.game.mobs.list {"));
+    assert!(!reads("main.rs", "h.frame(self.camera.replica.entities.mobs().iter().chain(&hens)"));
+    let bad: Vec<_> = crate::scenario_embedded_server::sources()
+        .into_iter()
+        .filter(|(name, _, l)| !ALLOWED.contains(&name.as_str()) && reads(name, l) && !l.contains("权威的那一份"))
+        .map(|(name, i, l)| format!("{name}:{i}: {}", l.trim()))
+        .collect();
+    assert!(bad.is_empty(), "画面和声音要从 Controller::replica.entities 读；确实要权威的，行尾注明「权威的那一份」：\n{}", bad.join("\n"));
+}

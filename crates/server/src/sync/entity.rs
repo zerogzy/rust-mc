@@ -33,6 +33,7 @@ mod serializer {
 pub enum Class {
     Mob = 0,
     Drop = 1,
+    /// 飞着的东西和奶桶，一起编号。
     Shot = 2,
     Player = 3,
 }
@@ -85,6 +86,12 @@ fn put(id: usize, d: &Datum) -> DataValue {
         }
     };
     DataValue { id: id as u8, serializer, value: o.into_vec().into() }
+}
+
+fn put_start(s: Start) -> DataValue {
+    let mut o = FriendlyByteBuf::new();
+    s.into_iter().for_each(|x| o.write_float(x));
+    DataValue { id: START, serializer: serializer::START, value: o.into_vec().into() }
 }
 
 /// 一项状态读出来是什么。
@@ -176,6 +183,8 @@ struct Entry {
     items: Items,
     link: i32,
     data: Vec<u8>,
+    /// 上次发的动作起点；只有冻住的才比。
+    start: Start,
     /// 最近一次比的时候还在。
     stamp: u32,
 }
@@ -200,6 +209,11 @@ impl Seen {
 
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
         self.stamp = self.stamp.wrapping_add(1);
+        // 整群换掉了（测试视图摆场景）：编号从头数，和原来的不是同一只
+        if game.mobs.tick_count() < self.ticks {
+            self.ticks = game.mobs.tick_count();
+            remove(self.mobs.drain().map(|(id, _)| id).collect(), to);
+        }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
         for m in &game.mobs.list {
@@ -241,17 +255,21 @@ impl Seen {
                     y_head_rot: m.head,
                     data: m.on_ground as i32,
                 });
-                if let Some(s) = m.start() {
-                    let mut o = FriendlyByteBuf::new();
-                    s.into_iter().for_each(|x| o.write_float(x));
-                    changed.push(DataValue { id: START, serializer: serializer::START, value: o.into_vec().into() });
+                let start = m.start();
+                if start != Start::default() {
+                    changed.push(put_start(start));
                 }
-                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), items: blank(), link: NO_LINK, data: Vec::new(), stamp })
+                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), items: blank(), link: NO_LINK, data: Vec::new(), start, stamp })
             }
         };
         e.stamp = stamp;
         if frozen.is_none() {
             items[item::STILL] = e.items[item::STILL];
+        }
+        // 冻住的他不自己算动作，变了（测试视图摆姿势）就告诉他
+        if items[item::STILL] != Datum::Int(0) && e.start != m.start() {
+            e.start = m.start();
+            changed.push(put_start(e.start));
         }
 
         e.at.follow(id, m.pos, turn, m.on_ground, to);

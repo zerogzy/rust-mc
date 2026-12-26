@@ -185,10 +185,9 @@ impl Mob {
         self.still = int(item::STILL) != 0;
     }
 
-    /// 动作的起点；都是默认值时不用发。
-    pub fn start(&self) -> Option<Start> {
-        let s = [self.walk, self.stride, self.stride_o, self.stand, self.stand_o, self.flap, self.flap_o, self.spread, self.spread_o, self.beat];
-        s.iter().any(|x| *x != 0.0).then_some(s)
+    /// 动作现在到哪了。
+    pub fn start(&self) -> Start {
+        [self.walk, self.stride, self.stride_o, self.stand, self.stand_o, self.flap, self.flap_o, self.spread, self.spread_o, self.beat]
     }
 
     pub fn set_start(&mut self, s: Start) {
