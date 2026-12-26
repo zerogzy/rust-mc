@@ -1,0 +1,505 @@
+//! 场景测试：进网络上的服务器的世界（openspec 变更 remote-world，`specs/remote-world/spec.md`）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
+//! `App` 要窗口，这里照它的次序自己走（[`Remote::enter`]、[`Remote::frame`]）：连接走 `Multiplayer`，世界走 `Streamer`、
+//! `Controller`。服务器是同一个线程里真的专用服务器，超平坦，不读官方 jar；只用回环地址，端口由系统分配。
+//! 服务器收什么、不收什么在 `crates/server/tests/scenario/remote_world.rs`。
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use glam::DVec3;
+use net::Scheme;
+use protocol::game::player::ClientboundPlayerPosition;
+use protocol::game::types::{PositionMoveRotation, Relative};
+use protocol::{ClientOptions, Component};
+use server::{DedicatedServer, Tuning, WorldSetup};
+use sim::player::{GameMode, Player};
+use world::chunks::Change;
+use world::lod::LodStreamer;
+use world::stream::Streamer;
+use world::terrain_gen::Terrain;
+use world::{AIR, BlockId};
+
+use crate::WorldEdit;
+use crate::camera::Controller;
+use crate::multiplayer::{Link, Multiplayer};
+use crate::options::Act;
+use crate::replica::position::{Move, Position};
+use crate::scenario_chunk_sync::{POOLS, id};
+
+/// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
+const LONG: Duration = Duration::from_secs(60);
+/// 规格「走了一段」：两边最多差这么多。
+const CLOSE: f64 = 0.001;
+/// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100。
+const COMPARED: i32 = 128;
+
+fn nap() {
+    std::thread::sleep(Duration::from_millis(1));
+}
+
+// ---------------------------------------------------------------- 准备
+
+/// 测试自己的临时目录，丢掉时删掉（断言失败也算）。要比服务器先建，这样服务器先丢。
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new() -> TempDir {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("rmc-test-remote-client-{}-{n}", std::process::id()));
+        // 以前同一个进程号的测试被强行结束时会留下
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+
+    /// 专用服务器的目录；`extra` 里写了的键以它为准。创造、和平：和场景无关的人不会摔死、被打死。
+    fn server(extra: &str) -> TempDir {
+        const BASE: [&str; 9] = [
+            "server-ip=127.0.0.1",
+            "server-port=0",
+            "rmc-websocket-port=0",
+            "online-mode=false",
+            "white-list=false",
+            "level-type=minecraft:flat",
+            "gamemode=creative",
+            "difficulty=peaceful",
+            "view-distance=4",
+        ];
+        let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
+        let mut text = format!("{extra}\n");
+        for line in BASE.into_iter().filter(|line| !extra.lines().any(|l| key(l) == key(line))) {
+            text.push_str(line);
+            text.push('\n');
+        }
+        let dir = TempDir::new();
+        std::fs::write(dir.0.join("server.properties"), text).unwrap();
+        dir
+    }
+
+    fn start(&self) -> DedicatedServer {
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        eprintln!("临时目录删不掉：{}", self.0.display());
+    }
+}
+
+/// 服务器那边的 Alice；不在世界里是 None。
+fn person<R>(server: &mut DedicatedServer, f: impl FnOnce(&mut game::Game) -> R) -> Option<R> {
+    let g = server.game_mut();
+    let id = g.ids().into_iter().find(|&id| g.as_player(id, |g| g.cmd.me.name == "Alice") == Some(true))?;
+    g.as_player(id, f)
+}
+
+/// 服务器那边她在哪。
+#[track_caller]
+fn there(server: &mut DedicatedServer) -> DVec3 {
+    person(server, |g| g.player.pos).expect("Alice 不在服务器的世界里")
+}
+
+fn online(server: &DedicatedServer) -> Vec<String> {
+    server.online().into_iter().map(|p| p.name).collect()
+}
+
+/// 控制台放一个方块，确认放上了。
+#[track_caller]
+fn set_block(server: &mut DedicatedServer, [x, y, z]: [i32; 3], name: &str) {
+    let out = server.execute_console(&format!("setblock {x} {y} {z} {name}"));
+    assert_eq!(server.block(x, y, z), Some(id(name)), "前提：放上了：{out:?}");
+}
+
+// ---------------------------------------------------------------- 客户端
+
+/// Alice 的客户端，进了服务器的世界。
+struct Remote {
+    c: Controller,
+    st: Streamer,
+    lod: LodStreamer,
+    fx: crate::fx::Fx,
+    /// 网络线程在它手里，要比连接后丢。
+    _online: Multiplayer,
+}
+
+impl Remote {
+    /// 从连接到进世界：`Multiplayer::join` 到 `take_ready`，再照 `App::start_remote`。`home` 放证书的指纹。
+    #[track_caller]
+    fn enter(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
+        let address = match scheme {
+            Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
+            _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
+        };
+        let mut options = ClientOptions::new("Alice");
+        options.information.view_distance = 4;
+        options.timeouts.read = Duration::from_secs(600);
+        let mut online_ = Multiplayer::new(home.0.clone());
+        online_.join(&address, options);
+        let end = Instant::now() + LONG;
+        let s = loop {
+            server.tick();
+            online_.poll();
+            if let Some(s) = online_.take_ready() {
+                break s;
+            }
+            let at = match &online_.link {
+                Link::Failed(f) => panic!("{address} 没连上：{f:?}"),
+                Link::None => "没在连".to_owned(),
+                Link::Connecting(_, step) => format!("还在连，{step:?}"),
+                Link::Joined(s) => {
+                    let r = &s.replica;
+                    format!("进了游戏阶段，世界多高 {:?}，登录包 {}，传送 {} 次", r.chunk.height(), r.login.is_some(), r.position.teleports.len())
+                }
+            };
+            assert!(Instant::now() < end, "{address} 一直进不了世界：{at}\n服务器日志：{:#?}", server.log_lines());
+            nap();
+        };
+
+        let height = s.replica.chunk.height().expect("ready() 看过");
+        let view = s.replica.chunk.radius.max(2);
+        let st = Streamer::receiver(Arc::new(Terrain::elsewhere(height).unwrap()), view, POOLS.clone());
+        let lod = LodStreamer::new(Arc::new(Terrain::flat()), ((view - 1) * 16) as f32, 0, POOLS.clone());
+        // 占位的位置和模式都和服务器的不同，要由服务器改过来
+        let mut c = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Survival);
+        c.join(s.connection, s.replica);
+        let mut r = Remote { c, st, lod, fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
+        r.wait(server, "脚下的区块到了，开始走刻", |_, r| r.c.replica.position.placed && r.st.column_loaded(r.pos().x.floor() as i32, r.pos().z.floor() as i32));
+        r
+    }
+
+    /// `App::deliver_chunks`。
+    fn deliver(&mut self) {
+        let c = &mut self.c;
+        let changes = c.local.chunks(&mut self.st.store, &mut c.replica);
+        let loads: Vec<_> = changes.iter().filter_map(|c| if let Change::Load(k, _) = c { Some(*k) } else { None }).collect();
+        self.st.receive(changes);
+        for k in loads {
+            if let Some(climate) = self.c.replica.chunk.climate(k.0, k.1) {
+                self.st.store.set_climate(k, climate);
+            }
+        }
+        assert!(self.c.replica.chunk.fault.is_none(), "{:?}", self.c.replica.chunk.fault);
+    }
+
+    /// 只走客户端的一帧，正好一刻。
+    fn alone(&mut self) {
+        // 自己不该生成，所以照 `App` 那样每帧都问一遍
+        self.st.update_data(self.c.column(), (0.0, 0.0));
+        self.deliver();
+        self.c.frame(0.05, &mut WorldEdit(&mut self.st, &self.lod), &mut self.fx);
+        self.deliver();
+    }
+
+    /// 服务器一刻，客户端一帧。
+    fn frame(&mut self, server: &mut DedicatedServer) {
+        server.tick();
+        self.alone();
+        assert_eq!(self.c.replica.lost, None, "客户端断开了");
+    }
+
+    #[track_caller]
+    fn wait(&mut self, server: &mut DedicatedServer, what: &str, mut done: impl FnMut(&mut DedicatedServer, &Remote) -> bool) {
+        let end = Instant::now() + LONG;
+        loop {
+            self.frame(server);
+            if done(server, self) {
+                return;
+            }
+            let there = person(server, |g| g.player.pos);
+            assert!(Instant::now() < end, "等不到：{what}\n客户端在 {}，服务器那边在 {there:?}\n服务器日志：{:#?}", self.pos(), server.log_lines());
+            nap();
+        }
+    }
+
+    fn pos(&self) -> DVec3 {
+        self.c.game.player.pos
+    }
+
+    /// 等人停稳，再等两边的位置一致。返回停在哪。
+    #[track_caller]
+    fn settle(&mut self, server: &mut DedicatedServer) -> DVec3 {
+        let (mut last, mut still) = (self.pos(), 0);
+        // 比隔 20 刻报一次长，停下以后至少又报过一次
+        self.wait(server, "客户端停稳", |_, r| {
+            still = if r.pos() == last && r.c.game.player.on_ground { still + 1 } else { 0 };
+            last = r.pos();
+            still >= 30
+        });
+        self.wait(server, "两边的位置一致", |s, r| there(s).distance(r.pos()) < CLOSE);
+        self.pos()
+    }
+
+    /// 按住前进走出 3 格以上，松开。返回停在哪。
+    #[track_caller]
+    fn walk(&mut self, server: &mut DedicatedServer) -> DVec3 {
+        let from = self.settle(server);
+        self.c.act(Act::Forward, true);
+        self.wait(server, "往前走出 3 格", |_, r| r.pos().distance(from) > 3.0);
+        self.c.act(Act::Forward, false);
+        let to = self.settle(server);
+        assert!(there(server).distance(from) > 3.0, "服务器那边也走了：从 {from} 到 {to}");
+        to
+    }
+
+    /// 服务器用 `tp` 传送她，等两边都落到那里的地面上。
+    #[track_caller]
+    fn teleported(&mut self, server: &mut DedicatedServer, to: DVec3) {
+        let out = server.execute_console(&format!("tp Alice {:?} {:?} {:?}", to.x, to.y, to.z));
+        assert_eq!(there(server), to, "前提：tp 成了：{out:?}");
+        // 超平坦的地面是 63
+        let ground = to.with_y(64.0);
+        self.wait(server, "客户端到了传送的地方，落到地面", |_, r| r.pos().distance(ground) < CLOSE);
+        self.settle(server);
+        assert!(there(server).distance(ground) < CLOSE, "服务器那边在 {}，应当在 {ground}", there(server));
+    }
+
+    /// 断开，等服务器那边没有她了。
+    #[track_caller]
+    fn leave(self, server: &mut DedicatedServer) {
+        let mut me = self;
+        me.c.leave_server();
+        let end = Instant::now() + LONG;
+        while !online(server).is_empty() {
+            assert!(Instant::now() < end, "离开以后服务器的在线名单里还有 {:?}", online(server));
+            server.tick();
+            nap();
+        }
+    }
+
+    fn block(&self, [x, y, z]: [i32; 3]) -> Option<BlockId> {
+        self.st.block(x, y, z)
+    }
+}
+
+// ---------------------------------------------------------------- 进服务器的世界
+
+// remote-world / 进服务器的世界 / 看到的方块和服务器一样
+#[test]
+fn 看到的方块和服务器一样() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (placed, dug) = ([5, 100, 5], [6, 63, 5]);
+
+    // 有人在，那里才加载着，才改得了
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    alice.wait(&mut server, "服务器加载好要改的地方", |s, _| s.block(5, 100, 5).is_some());
+    assert_ne!(server.block(dug[0], dug[1], dug[2]), Some(AIR), "前提：这里原来是地面");
+    set_block(&mut server, placed, "gold_block");
+    set_block(&mut server, dug, "air");
+    alice.leave(&mut server);
+
+    // 再进来：改过的随整列来
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let (cx, cz) = alice.c.column();
+    let around: Vec<(i32, i32)> = (-2..=2).flat_map(|dx| (-2..=2).map(move |dz| (cx + dx, cz + dz))).collect();
+    alice.wait(&mut server, "周围的列都到了", |_, r| around.iter().all(|c| r.st.column_loaded(c.0 * 16, c.1 * 16)));
+    for (cx, cz) in around {
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (cx * 16 + x, cz * 16 + z))) {
+            for y in alice.st.height().ys().filter(|&y| y < COMPARED) {
+                let (want, got) = (server.block(x, y, z), alice.block([x, y, z]));
+                assert!(want.is_some() && want == got, "({x}, {y}, {z}) 服务器是 {want:?}，客户端是 {got:?}");
+            }
+        }
+    }
+    // 改的那两格真的在比过的里面
+    assert_eq!((alice.block(placed), alice.block(dug)), (Some(id("gold_block")), Some(AIR)));
+
+    // 客户端的列都是服务器发来的，没有自己生成的
+    let sorted = |mut v: Vec<(i32, i32)>| {
+        v.sort_unstable();
+        v
+    };
+    let held = sorted(alice.st.store.columns().map(|(c, _)| c).collect());
+    assert_eq!(held, sorted(alice.c.replica.chunk.columns().collect()), "手里的列和收到的列");
+}
+
+// remote-world / 进服务器的世界 / 服务器改了方块
+#[test]
+fn 服务器改了方块() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Ws);
+    let at = [5, 100, 5];
+    // 客户端先有这一列，之后靠的才是改动，不是整列
+    alice.wait(&mut server, "客户端有了要改的那一列", |_, r| r.block(at) == Some(AIR));
+
+    for name in ["gold_block", "diamond_block", "air"] {
+        set_block(&mut server, at, name);
+        alice.wait(&mut server, &format!("客户端那一格变成 {name}"), |_, r| r.block(at) == Some(id(name)));
+    }
+
+    // 一次改一片
+    let row: Vec<[i32; 3]> = (2..=8).map(|x| [x, 100, 7]).collect();
+    let out = server.execute_console("fill 2 100 7 8 100 7 gold_block");
+    assert!(row.iter().all(|p| server.block(p[0], p[1], p[2]) == Some(id("gold_block"))), "前提：填上了：{out:?}");
+    alice.wait(&mut server, "客户端那一片跟着变", |_, r| row.iter().all(|&p| r.block(p) == Some(id("gold_block"))));
+}
+
+// remote-world / 进服务器的世界：时间、天气、游戏模式由服务器说
+#[test]
+fn 时间天气和模式由服务器说() {
+    let (dir, home) = (TempDir::server("gamemode=creative"), TempDir::new());
+    let mut server = dir.start();
+    server.execute_console("time set 9000");
+    server.execute_console("weather thunder");
+    assert!(server.game().time.now() >= 9000.0, "前提：改成了");
+
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    // `enter` 里先摆成了生存
+    assert_eq!(alice.c.game.player.mode, GameMode::Creative);
+    // 路上差几刻
+    alice.wait(&mut server, "时间和服务器的一样", |s, r| (s.game().time.now() - r.c.replica.level.clock.now()).abs() <= 5.0);
+    // 雨是慢慢下大的
+    alice.wait(&mut server, "两边都下起雨来", |s, r| s.game().lv.weather.is_raining() && r.c.replica.level.weather.is_raining());
+}
+
+// ---------------------------------------------------------------- 自己走路
+
+/// 站着不动的一个人，已经照传送放好。
+fn placed(at: DVec3) -> (Position, Player) {
+    let (mut position, mut p) = (Position::default(), Player::new(DVec3::ZERO, GameMode::Survival));
+    (p.on_ground, p.horizontal_collision) = (false, false);
+    let change = PositionMoveRotation { position: at.to_array(), delta_movement: [0.0; 3], y_rot: 90.0, x_rot: 10.0 };
+    position.teleports.push(ClientboundPlayerPosition { id: 7, change, relatives: Relative::NONE });
+    let accepted = position.place(&mut p);
+    assert_eq!((p.pos, p.y_rot, p.x_rot), (at, 90.0, 10.0), "照传送的放");
+    let a = &accepted[0];
+    assert_eq!((accepted.len(), a.id, [a.x, a.y, a.z]), (1, 7, at.to_array()), "回执带着那次传送的编号");
+    (position, p)
+}
+
+// remote-world / 自己走路：每刻动过就报，没动也隔 20 刻报一次
+#[test]
+fn 多久报一次() {
+    let at = DVec3::new(8.5, 64.0, 8.5);
+    let (mut position, mut p) = placed(at);
+    for round in 0..3 {
+        for tick in 1..20 {
+            assert!(position.walked(&p).is_none(), "第 {round} 轮第 {tick} 刻：没动不报");
+        }
+        let Some(Move::Pos(m)) = position.walked(&p) else { panic!("第 {round} 轮：隔了 20 刻没有报位置") };
+        assert_eq!([m.x, m.y, m.z], at.to_array());
+    }
+    for tick in 0..30 {
+        p.pos.x += 0.1;
+        let Some(Move::Pos(m)) = position.walked(&p) else { panic!("动了的第 {tick} 刻没有报位置") };
+        assert_eq!([m.x, m.y, m.z], p.pos.to_array());
+    }
+    p.y_rot = 45.0;
+    assert!(matches!(position.walked(&p), Some(Move::Rot(m)) if m.y_rot == 45.0), "只转了头也要报");
+}
+
+// remote-world / 自己走路 / 走了一段；multiplayer-screens / 连接服务器 / 走完登录
+#[test]
+fn 走了一段() {
+    for scheme in [Scheme::Quic, Scheme::Ws] {
+        let (dir, home) = (TempDir::server(""), TempDir::new());
+        let mut server = dir.start();
+        let mut alice = Remote::enter(&mut server, &home, scheme);
+        assert_eq!(online(&server), ["Alice"], "{scheme:?}：在线名单里有她");
+
+        // 朝西走，再转向北走
+        for y_rot in [90.0, 180.0] {
+            alice.c.game.player.y_rot = y_rot;
+            alice.walk(&mut server);
+            assert_eq!(person(&mut server, |g| g.player.y_rot), Some(y_rot), "{scheme:?}：朝向也跟着");
+        }
+    }
+}
+
+// remote-world / 自己走路 / 被传送
+#[test]
+fn 被传送() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    alice.settle(&mut server);
+    // 近处；远处的区块要等服务器重新发
+    for to in [DVec3::new(20.5, 70.0, -10.5), DVec3::new(300.5, 70.0, -200.5)] {
+        alice.teleported(&mut server, to);
+        // 之后接着自己走，两边还是一致
+        alice.walk(&mut server);
+    }
+}
+
+// remote-world / 自己走路 / 摔下来：客户端真的落下去
+#[test]
+fn 摔下来() {
+    // 不用和平：和平每 20 刻回一点血
+    let (dir, home) = (TempDir::server("gamemode=survival\ndifficulty=easy"), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    assert_eq!(alice.c.game.player.mode, GameMode::Survival, "前提：生存");
+    let ground = alice.settle(&mut server);
+    let health = |server: &mut DedicatedServer| person(server, |g| g.player.vitals.health).expect("Alice 不在服务器的世界里");
+    assert_eq!((ground.y, health(&mut server)), (64.0, 20.0), "前提：站在地面上，满血");
+
+    let up = ground + DVec3::Y * 10.0;
+    server.execute_console(&format!("tp Alice {:?} {:?} {:?}", up.x, up.y, up.z));
+    assert_eq!(there(&mut server), up, "前提：tp 成了");
+    // 血会慢慢回，所以看刚掉的那一刻
+    let mut left = 20.0;
+    alice.wait(&mut server, "落地掉血", |s, _| {
+        left = health(s);
+        left != 20.0
+    });
+    assert_eq!(left, 20.0 - 7.0, "从 10 格高落地掉 7 点");
+    assert_eq!(alice.settle(&mut server).y, 64.0);
+}
+
+// ---------------------------------------------------------------- 离开服务器的世界
+
+// remote-world / 离开服务器的世界 / 服务器关了
+#[test]
+fn 服务器关了() {
+    for scheme in [Scheme::Quic, Scheme::Ws] {
+        let (dir, home) = (TempDir::server(""), TempDir::new());
+        let mut server = dir.start();
+        let mut alice = Remote::enter(&mut server, &home, scheme);
+        alice.settle(&mut server);
+
+        server.halt();
+        let end = Instant::now() + LONG;
+        while alice.c.replica.lost.is_none() {
+            assert!(Instant::now() < end, "{scheme:?}：服务器停了，客户端一直不知道");
+            alice.alone();
+            nap();
+        }
+        assert_eq!(alice.c.replica.lost, Some(Component::translatable("multiplayer.disconnect.server_shutdown")), "{scheme:?}");
+        // `App` 接着关世界，会再说一次离开
+        alice.c.leave_server();
+    }
+}
+
+// remote-world / 离开服务器的世界 / 自己离开、离开再进
+#[test]
+fn 离开再进() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    // 离出生的地方远远的，才看得出不是重新出生
+    alice.teleported(&mut server, DVec3::new(60.5, 70.0, -40.5));
+    let left = alice.walk(&mut server);
+    alice.leave(&mut server);
+
+    // 换一种连法也一样；第二次进来后不动就走，位置不能变
+    for scheme in [Scheme::Ws, Scheme::Quic] {
+        let mut alice = Remote::enter(&mut server, &home, scheme);
+        assert_eq!(online(&server), ["Alice"], "{scheme:?}");
+        let back = alice.settle(&mut server);
+        assert!(back.distance(left) < CLOSE, "{scheme:?}：离开时在 {left}，再进来在 {back}");
+        alice.leave(&mut server);
+    }
+}

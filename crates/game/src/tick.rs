@@ -651,7 +651,13 @@ impl Game {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
                 self.player.pk.look_at = aim;
-                self.player.tick(&solid, keys, opts);
+                match &mut self.walks {
+                    Some(walk) => {
+                        let to = walk.take(self.player.pos);
+                        self.player.follow(&solid, to);
+                    }
+                    None => self.player.tick(&solid, keys, opts),
+                }
             } else {
                 (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);
             }

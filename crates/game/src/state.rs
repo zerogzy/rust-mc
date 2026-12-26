@@ -129,6 +129,8 @@ pub struct Game {
     pub op: Option<sim::hooks::command::PermissionLevel>,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
+    /// 他在自己的客户端里走路，这里只照他报的放；None = 由这里按输入走（单人）。
+    pub walks: Option<crate::step::Walk>,
 }
 
 impl Game {
@@ -187,6 +189,7 @@ impl Game {
             looks: None,
             op: None,
             client: Default::default(),
+            walks: None,
         }
     }
 

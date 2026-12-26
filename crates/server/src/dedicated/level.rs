@@ -128,7 +128,7 @@ impl Level {
     pub fn join(&mut self, me: Me, op: PermissionLevel, client: Client, forced: Option<GameMode>) -> Result<u32, String> {
         let id = session::join(self.save.as_ref(), &mut self.game, me)?;
         self.game.as_player(id, |g| {
-            (g.op, g.client) = (Some(op), client);
+            (g.op, g.client, g.walks) = (Some(op), client, Some(Default::default()));
             if let Some(m) = forced {
                 g.player.set_mode(m);
             }
