@@ -51,7 +51,7 @@
 
 ### Requirement: 实体的 NBT
 
-`data get|merge|modify|remove entity`、`execute if|unless data entity`、`execute store … entity` SHALL 照 `EntityDataAccessor` 读写实体的 NBT，键名和类型照原版 26.3 的 `saveWithoutId`（见 design.md D3）。引擎没有对应东西的键 SHALL 原样记住、读得回来。写的时候类型不对的值照原版忽略；UUID 改不了。对玩家写 SHALL 报 `commands.data.entity.invalid`。`summon` 带的 NBT SHALL 照同样的规则载入。选择器的 `nbt=` SHALL 照 `NbtUtils.compareNbt` 和实体的 NBT 比，可以取反。
+`data get|merge|modify|remove entity`、`execute if|unless data entity`、`execute store … entity` SHALL 照 `EntityDataAccessor` 读写实体的 NBT，键名和类型照原版 26.3 的 `saveWithoutId`（见 `commands-entity-data` 的 design.md D3）；方块状态照 `BlockState.CODEC` 写成名字，或者 `{id, properties}`。引擎没有对应东西的键 SHALL 原样记住、读得回来。写的时候类型不对的值照原版忽略；UUID 改不了。对玩家写 SHALL 报 `commands.data.entity.invalid`。`summon` 带的 NBT SHALL 照同样的规则载入。选择器的 `nbt=` SHALL 照 `NbtUtils.compareNbt` 和实体的 NBT 比，可以取反。
 
 #### Scenario: 读
 
@@ -90,12 +90,17 @@
 
 #### Scenario: 展示实体的键
 
-- **WHEN** 执行 `summon block_display ~ ~ ~ {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}`，再读 `transformation.scale[0]`、`block_state.Name`、`billboard`
+- **WHEN** 执行 `summon block_display ~ ~ ~ {block_state:"stone",transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}`，再读 `transformation.scale[0]`、`block_state`、`billboard`
 - **THEN** 依次是 2、`"minecraft:stone"`、`"fixed"`
+
+#### Scenario: 方块状态的写法
+
+- **WHEN** 召唤 `block_display`，`block_state` 分别写 `{id:"oak_log",properties:{axis:"x"}}`、旧版本的 `{Name:"minecraft:stone"}`，再读 `block_state`
+- **THEN** 第一个是横着的橡木原木，读出来带 `id` 和 `properties.axis` 是 `"x"`；第二个照 26.3 不认，读出来是 `"minecraft:air"`
 
 ### Requirement: 方块的 NBT
 
-`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。
+`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块，换掉的方块不带 `destroy` 不掉里面的东西；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 碰到时照表装好，键去掉；`data get` 不装。
 
 #### Scenario: 放下带东西的箱子
 
@@ -121,6 +126,16 @@
 
 - **WHEN** 执行 `setblock 2 70 2 oak_sign{front_text:{messages:["a","b","",""]}}`，再读 `front_text.messages[1]`
 - **THEN** 告示牌正面第二行是 `b`；读出来是 `"b"`
+
+#### Scenario: 箱子的战利品表
+
+- **WHEN** 执行 `setblock 2 70 2 chest{LootTable:"t:a",LootTableSeed:5L}`（`t:a` 掉 3 个石头），先 `data get block 2 70 2 LootTable`，再由玩家打开
+- **THEN** 先读到 `"t:a"`，箱子还是空的；打开后里面一共有 3 个石头，`LootTable` 没有了
+
+#### Scenario: 换掉带东西的方块
+
+- **WHEN** 箱子里有 3 个石头，执行 `setblock 2 70 2 dirt`；另一次执行 `setblock 2 70 2 dirt destroy`
+- **THEN** 第一次什么都不掉；第二次掉出 3 个石头
 
 ### Requirement: execute on
 
