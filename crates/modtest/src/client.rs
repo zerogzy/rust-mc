@@ -2,10 +2,10 @@
 //!
 //! - [`Recorded`]：画图接口的测试实现，把每次调用按顺序记成 [`Draw`]；`text_width` 按每个字符 6 像素算。
 //! - [`FakePlayer`]：只读玩家数据的测试实现，字段直接填。默认是生存模式、满血满饥饿、饱和度 5、手上是空的。
-//! - [`RecordedWorld`]：世界画图接口的测试实现（mod-client-render D3），按顺序记成 [`WorldDraw`]。`FakePlayer` 的 `carry`、`attachments` 是那个变更加的。
+//! - [`RecordedWorld`]：世界画图接口的测试实现（mod-client-render D3），按顺序记成 [`WorldDraw`]。`FakePlayer` 的 `attachments` 是那个变更加的。
 //! - [`draw_hud`]：照客户端的规矩把层的顺序表画一遍（原版层只记一个 [`DrawKind::Vanilla`] 标记，并照 NeoForge `Hud` 加左右高度）。
 
-use modapi::client::render::{ItemDisplayContext, Light, Load, Mat4, Mob, WorldGraphics};
+use modapi::client::render::{ItemDisplayContext, Light, Mat4, Mob, WorldGraphics};
 use modapi::client::{ClientContent, GuiGraphics, LayerCtx, LocalPlayer};
 use modapi::{Attachments, BlockId, Effect, Kind, Stack};
 
@@ -141,8 +141,6 @@ pub struct FakePlayer {
     pub effects: Vec<Effect>,
     pub peaceful: bool,
     pub natural_regeneration: bool,
-    /// 遗留：搬着的东西（mod-client-render D7，[`LocalPlayer::legacy_carry`]）。
-    pub carry: Option<Load>,
     /// 身上的数据附件（[`LocalPlayer::attachments`]）。
     pub attachments: FakeAttachments,
 }
@@ -173,7 +171,6 @@ impl Default for FakePlayer {
             effects: Vec::new(),
             peaceful: false,
             natural_regeneration: true,
-            carry: None,
             attachments: FakeAttachments::default(),
         }
     }
@@ -222,9 +219,6 @@ impl LocalPlayer for FakePlayer {
     }
     fn attachments(&self) -> &Attachments {
         &self.attachments.0
-    }
-    fn legacy_carry(&self) -> Option<&Load> {
-        self.carry.as_ref()
     }
 }
 

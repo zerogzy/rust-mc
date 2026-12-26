@@ -90,6 +90,7 @@ impl Game {
         // 模组事件的世界信息：这一刻开始时的时刻和每种生物的数量
         self.lv.clock = self.time.now().floor() as i64;
         self.mobs.take_census(&mut self.lv);
+        self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         let awake = alive && self.sleep.is_none();
         host.input(self, w, awake);
         if !alive {
@@ -110,7 +111,7 @@ impl Game {
         // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
         crate::bus::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_before(host);
-        crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        crate::bus::player_tick_near(self.ticks, Some(&self.mobs), &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_after(host);
         // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
         self.answer(w);
@@ -118,9 +119,6 @@ impl Game {
         self.command_tick(w);
         crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
-        self.carry_tick(w);
-        // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
         let (keys, aim) = (self.hands_on.keys, self.hands_on.aim);
         self.steer_tick();
         self.sit_tick(&*w, keys.shift);

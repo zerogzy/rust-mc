@@ -210,7 +210,7 @@ fn run_as(g: &Game, level: PermissionLevel, line: &str) -> (CommandOutcome, Vec<
     let actor = g.actor();
     let source = CommandSource::new(&actor, level);
     let mut ctx = Ctx::new(&g.world, g.lv.world_info(), &g.lv.census, 1, 1);
-    let out = dispatcher(g).execute(line, &source, &mut ctx, None);
+    let out = dispatcher(g).execute(line, &source, &mut ctx);
     (out, ctx.finish().1)
 }
 

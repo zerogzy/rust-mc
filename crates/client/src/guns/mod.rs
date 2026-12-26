@@ -320,8 +320,8 @@ impl Guns {
 
     /// 要换到快捷栏第几格：先把手里的枪收好。现在就能换的返回第几格，由调用方发动作。
     pub fn select(&mut self, inv: &Inventory, n: usize) -> Option<usize> {
-        if inv.carry.is_some() {
-            return None; // 抱着东西换不了
+        if inv.hands.busy {
+            return None; // 手被模组占着，换不了
         }
         let now = self.now;
         let same = self.slot == inv.selected && self.main.as_ref().map(|m| m.id) == gun_id(inv.selected_stack());

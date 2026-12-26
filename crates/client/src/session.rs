@@ -177,7 +177,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         w.player.restore_attachments(&mut camera.game.player, &cfg.hooks);
     }
     if let Some(w) = &saved {
-        for s in w.player.restore(&mut camera.game.inv, &cfg.hooks) {
+        for s in w.player.restore(&mut camera.game.inv) {
             camera.game.drops.spawn_item(w.player.pos.into(), DVec3::ZERO, s, 10);
         }
         let drop_ids = w.restore_drops(&mut camera.game.drops);

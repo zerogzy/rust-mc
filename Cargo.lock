@@ -616,6 +616,7 @@ version = "0.1.0"
 dependencies = [
  "modapi",
  "modtest",
+ "serde",
 ]
 
 [[package]]
@@ -668,6 +669,7 @@ dependencies = [
  "assets",
  "audio",
  "base64 0.22.1",
+ "carryon",
  "computer",
  "egui",
  "egui-winit",

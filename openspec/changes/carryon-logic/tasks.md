@@ -13,4 +13,5 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 自查，写 `review.md`、`debt.md`；轮到合回时合一次 origin/main，两半全量在同一个提交上通过；截图 `--mods carryon --ui-test interaction-play:carry`；归档、合回。
+- [ ] 3.1 自查，写 `review.md`、`debt.md`；变异检查挑 2～3 处（取消右键后不再走原版那一步、手占着时锁住选中格、放回时带着原来的数据），写明为什么挑它们，`debt.md` 记一句其余没做。
+- [ ] 3.2 用调试客户端看视图：`--mods carryon --ui-test interaction-play:carry`、`carry:block`；归档，视图写进收尾说明，跟着成批合回。

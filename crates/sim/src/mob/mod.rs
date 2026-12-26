@@ -130,7 +130,8 @@ pub struct Mob {
     pub health: f32,
     pub hurt: u8,
     pub death: u8,
-    pub(crate) invul: u8,
+    /// 刚受过伤，还有几刻不再受伤（`invulnerableTime`）。
+    pub invul: u8,
     /// < 0 是小的（还要多少刻长大）；> 0 是刚生过。
     pub age: i32,
     pub love: u16,
@@ -260,8 +261,8 @@ impl Mob {
         self.path.clear();
         self.set(flag::RUN, false);
     }
-    /// 被抱起来：忘掉正要做的事，醒过来。
-    pub(crate) fn set_down(&mut self) {
+    /// 被拿走再放下：忘掉正要做的事，醒过来，从坐骑上下来。
+    pub fn set_down(&mut self) {
         self.stop();
         self.wake();
         self.set(flag::FLY | flag::CLIMB | flag::BUMP, false);

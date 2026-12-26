@@ -57,6 +57,13 @@ pub use sim::mob::{Mob, flag as mob_flag};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// carryon-logic：把方块、生物带走再放回来（design.md D1～D5）
+pub use sim::hooks::{BlockSnapshot, Hands};
+pub use sim::level::BlockEntity;
+/// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。
+pub use sim::level::has_entity_at as has_block_entity;
+/// 引擎里自带的家具一件占两格的（浴缸、冰箱），整格拿走会剩下一半。家具搬成模组以后删。
+pub use sim::furniture::shape::many as is_multi_block;
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
 pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
 pub use sim::hooks::ExplosionInteraction;

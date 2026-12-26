@@ -185,8 +185,6 @@ pub struct Player {
     pub riding: bool,
     /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
     pub elytra: bool,
-    /// 抱着东西走得慢（Carry On 的缓慢效果；1 = 没抱）。
-    pub burden: f32,
     /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
     pub sting: u32,
     /// 模组给的飞行、无敌（`Cmd::SetAbilities`）；不存档，重生后没有。
@@ -305,7 +303,6 @@ impl Player {
             sprung: None,
             riding: false,
             elytra: false,
-            burden: 1.0,
             sting: 0,
             wings: false,
             god: false,
@@ -630,7 +627,7 @@ impl Player {
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
         let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
-        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
+        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * more * speed
     }
 
     /// 换掉移动速度属性上这个 id 的修饰符；None 是去掉。

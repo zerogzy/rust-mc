@@ -17,10 +17,15 @@ pub fn actor<'a>(p: &'a Player, inv: &Inventory) -> Actor<'a> {
 /// 在 client 触发一个事件（第 1 层）。交出的命令放进 `lv.events`（`Event::Cmd`），这一刻里由 `drain` 执行。
 /// 返回事件是不是被取消了。
 pub fn fire<E: Event>(lv: &mut Level, w: &impl EditWorld, ev: &mut E::Of<'_>) -> bool {
+    fire_near::<E>(lv, w, None, ev)
+}
+
+/// 同 [`fire`]，处理器还能看世界里的生物（carryon-logic design.md D1）。
+pub fn fire_near<E: Event>(lv: &mut Level, w: &impl EditWorld, mobs: Option<&sim::mob::Mobs>, ev: &mut E::Of<'_>) -> bool {
     if !lv.hooks.has::<E>() {
         return false;
     }
-    let cmds = lv.fire::<E>(&Sight(w), ev);
+    let cmds = lv.fire_near::<E>(&Sight(w), mobs, ev);
     lv.events.extend(cmds.into_iter().map(Ev::Cmd));
     ev.cancelled()
 }
@@ -99,14 +104,17 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                     *s = stack.filter(|s| s.count > 0);
                 }
             }
-            Cmd::LegacyCarryClear => inv.carry = None,
-            Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
+            Cmd::PlaceBlock { pos, state, entity, hit, sneaking, then, or_else } => {
+                let done = edit(w, lv, |e| e.place_with(pos, state, entity.as_deref(), &hit, sneaking, &actor(p, inv)));
+                apply(if done { then } else { or_else }, p, inv, w, lv, note);
+            }
             _ => {}
         }
     }
     if !blocks.is_empty() {
         edit(w, lv, |e| e.run(blocks));
     }
+    inv.hands = lv.hooks.hands(&p.attachments);
 }
 
 /// `SpawnAtPlayer` 最多拆成几个掉落物（每个最多 255 个）；规则里写了离谱的数量时不卡死（vanilla-parity design.md D4）。
@@ -179,24 +187,29 @@ pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &m
 /// 玩家每刻事件：每刻触发一次，死着、睡着时也照常触发（26.3 `ServerPlayer.doTick` 每刻都调 `Player.tick()`，
 /// vanilla-parity design.md D2），交出的命令当场执行。`n` 是游戏刻。
 pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+    player_tick_near(n, None, p, inv, w, lv, note);
+}
+
+/// 同 [`player_tick`]，处理器还能看世界里的生物（carryon-logic design.md D1）。
+pub fn player_tick_near(n: u64, mobs: Option<&sim::mob::Mobs>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
     if !lv.hooks.has::<sim::hooks::PlayerTick>() {
         return;
     }
     let cmds = {
         let who = actor(p, inv);
         let mut ev = sim::hooks::PlayerTick { actor: &who, tick: n };
-        lv.fire::<sim::hooks::PlayerTick>(&Sight(&*w), &mut ev)
+        lv.fire_near::<sim::hooks::PlayerTick>(&Sight(&*w), mobs, &mut ev)
     };
     apply(cmds, p, inv, w, lv, note);
 }
 
-/// 右键实体事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
-pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+/// 右键第 `i` 只生物的事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
+pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, mobs: &sim::mob::Mobs, i: usize) -> bool {
     if !lv.hooks.has::<sim::hooks::EntityInteract>() {
         return false;
     }
     let who = actor(p, inv);
-    fire::<sim::hooks::EntityInteract>(lv, w, &mut sim::hooks::EntityInteract { actor: &who, target, cancel: false })
+    fire_near::<sim::hooks::EntityInteract>(lv, w, Some(mobs), &mut sim::hooks::EntityInteract { actor: &who, target: &mobs.list[i], cancel: false })
 }
 
 /// 挖掘速度事件（design.md D5）：`speed` 是算上工具、效果、水下、离地以后的速度。返回处理器给的新速度；取消了是 None

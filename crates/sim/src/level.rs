@@ -184,6 +184,8 @@ pub struct BlockEntity {
     pub extra: crate::block_entity::Extra,
     /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
     pub loot: Option<(String, i64)>,
+    /// 蜂箱里的蜜蜂，只在搬走的那份拷贝里有（[`crate::hooks::BlockSnapshot`]）；摆在世界里时记在 `Mobs::hives`。
+    pub hive: Option<Box<crate::mob::bee::Hive>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -245,7 +247,7 @@ pub(crate) fn has_entity(k: Kind) -> bool {
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
-pub(crate) fn has_entity_at(id: BlockId) -> bool {
+pub fn has_entity_at(id: BlockId) -> bool {
     let k = kind(id);
     has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some()
 }
@@ -729,7 +731,7 @@ impl Level {
 
     /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
-        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None }
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None }
     }
 
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
@@ -752,10 +754,15 @@ impl Level {
     /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行
     /// （方块命令交给 `Edits::run`，玩家命令自己执行）。没有处理器时什么也不做、不分配。
     pub fn fire<E: crate::hooks::Event>(&mut self, view: &dyn View, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
+        self.fire_near::<E>(view, None, ev)
+    }
+
+    /// 同 [`Self::fire`]，处理器还能看世界里的生物（`Ctx::entities`，carryon-logic design.md D1）。
+    pub fn fire_near<E: crate::hooks::Event>(&mut self, view: &dyn View, mobs: Option<&crate::mob::Mobs>, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
         if !self.hooks.has::<E>() {
             return Vec::new();
         }
-        let data = self.sources(E::actor(ev));
+        let data = crate::hooks::Sources { mobs, ..self.sources(E::actor(ev)) };
         let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(data);
         self.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();

@@ -18,7 +18,6 @@ use glam::{DVec3, IVec3};
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::commands::{Done, EntityId, Trigger};
-use sim::haul::{self, Load};
 use sim::level::{Kind, Level, kind};
 use sim::map::Map;
 use sim::mob::Tie;
@@ -181,9 +180,8 @@ pub struct Interact {
     tired: f32,
     /// 右键按着没松（发过用东西的动作，还没收到 [`PlayerAct::ReleaseUseItem`]）。
     use_down: bool,
-    /// 玩家的输入（[`Action::PlayerInput`]）：潜行、按着搬东西的键、镜头不在眼睛上时从哪看。
+    /// 玩家的输入（[`Action::PlayerInput`]）：潜行、镜头不在眼睛上时从哪看。
     shift: bool,
-    carry: bool,
     look: Option<Look>,
     /// 同一份输入里的：按住的键、准星指着哪一格（身体和世界那几步读）。
     pub keys: sim::player::Keys,
@@ -232,7 +230,6 @@ impl Default for Interact {
             tired: 0.0,
             use_down: false,
             shift: false,
-            carry: false,
             look: None,
             keys: Default::default(),
             aim: None,
@@ -324,7 +321,7 @@ impl Interact {
         self.out = Outcome::default();
         let face = |pos: IVec3, normal: IVec3| BlockHit { pos, normal, point: pos.as_dvec3() + 0.5, inside: false };
         match a {
-            Action::PlayerInput { keys, aim, shift, carry, look } => (self.keys, self.aim, self.shift, self.carry, self.look) = (keys, aim, shift, carry, look),
+            Action::PlayerInput { keys, aim, shift, look } => (self.keys, self.aim, self.shift, self.look) = (keys, aim, shift, look),
             Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction } => {
                 self.hit = Some(face(pos, direction));
                 // 不管这一下做成了什么，按着的就是这一格：本地一侧以为告诉过了，不会再说
@@ -1385,27 +1382,21 @@ impl Interact {
             return;
         }
         let creative = p.mode == GameMode::Creative;
-        if inv.carry.is_some() {
-            self.out.delay = Some(6);
-            self.put(p, shift, inv, w, lv, b);
-            return;
-        }
-        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。模组列表里没有 carryon 时搬不起来；
-        // Carry On 的按键绑着时看它按着没有，解绑了看潜行（PickupHandler#canCarryGeneral 的 keyPressed）
-        if self.carry && lv.hooks.has_mod("carryon") && inv.selected_stack().is_none() && inv.offhand.is_none() && !p.riding && self.lift(p, inv, w, lv, b) {
-            self.out.delay = Some(6);
-            return;
-        }
         // 规则 rightclicks.json / placeevents.json
         // 右键方块事件：在主手、副手之前触发一次，取消了两只手都不处理。
-        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以在扳手拉线、拴绳点栅栏之前；
-        // Carry On 以 HIGH 优先级订阅同一事件、搬成了就取消，所以放下、抱起在它之前（搬成了不触发）。
+        // NeoForge 的 RightClickBlock 在物品 useOn 之前，所以在扳手拉线、拴绳点栅栏之前。
         // 指着动物、展示框这些时 hit_block 是 None，不触发
         if let Some(h) = self.hit_block(w) {
             let mut ev = sim::hooks::UseItemOn { pos: h.pos, state: at(w, h.pos), face: h.normal, point: h.point, inside: h.inside, actor: &crate::bus::actor(p, inv), cancel: false };
-            if crate::bus::fire::<sim::hooks::UseItemOn>(lv, w, &mut ev) {
+            if crate::bus::fire_near::<sim::hooks::UseItemOn>(lv, w, Some(b.mobs), &mut ev) {
+                // 当场执行，同一刻再右键看到的就是新的样子（NeoForge 的处理器是直接改世界的）
+                crate::bus::drain(p, inv, w, lv, &mut self.note);
                 return;
             }
+        }
+        // 手被模组占着：不碰方块、展示框这些；指着动物的留给下面的右键实体事件
+        if inv.hands.busy && self.mob.is_none() {
+            return;
         }
         let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
         if let Some(Wire::Node(q)) = self.wire {
@@ -1420,11 +1411,19 @@ impl Interact {
             return;
         }
         // 右键实体事件（mod-interaction-events D4）：取消了生物不反应，照没点到往下走
-        if let Some(i) = self.mob
-            && !crate::bus::entity_interact(lv, &*w, p, inv, &b.mobs.list[i])
-            && self.touch(p, shift, inv, w, lv, b, i)
-        {
-            return;
+        if let Some(i) = self.mob {
+            let busy = inv.hands.busy;
+            if crate::bus::entity_interact(lv, &*w, p, inv, b.mobs, i) {
+                crate::bus::drain(p, inv, w, lv, &mut self.note);
+                // 模组把东西拿上手、放下了，这一下就用掉了；拿走、放回的动物也当场算数
+                if busy || inv.hands.busy {
+                    b.mobs.run_level_cmds(lv);
+                    self.mob = None;
+                    return;
+                }
+            } else if busy || self.touch(p, shift, inv, w, lv, b, i) {
+                return;
+            }
         }
         if self.use_thing(p, shift, inv, w, lv, b) {
             return;
@@ -2000,95 +1999,6 @@ impl Interact {
     }
 
     /// Minecraft.pickBlockOrEntity：创造模式 addAndPickItem；生存只在物品栏里已有时把它挪到手上。
-    /// 搬运（PickupHandler）：空手潜行右键，抱起准星指着的动物或存着东西的方块。
-    fn lift(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> bool {
-        let creative = p.mode == GameMode::Creative;
-        if let Some(i) = self.mob {
-            if b.ride == Some(b.mobs.list[i].id) || !b.mobs.liftable(i, p.pos, creative) {
-                return false;
-            }
-            let m = b.mobs.lift(i);
-            (self.mob, self.out.taken) = (None, true);
-            lv.sound(m.pos.floor().as_ivec3(), "item.armor.equip_generic", 1.0, 0.5);
-            inv.carry = Some(Box::new(Load::Beast(Box::new(m))));
-        } else {
-            let Some(h) = self.hit_block(w) else { return false };
-            if p.pos.distance(h.pos.as_dvec3() + 0.5) > haul::rules(&lv.hooks).max_distance {
-                return false;
-            }
-            let Some((id, inside)) = edit(w, lv, |e| e.lift(h.pos, creative)) else { return false };
-            let hive = b.mobs.hives.remove(&h.pos);
-            b.mobs.feeders.remove(&h.pos);
-            lv.sound(h.pos, reg().block(id).sounds[3], 1.0, 0.5);
-            inv.carry = Some(Box::new(Load::Block { id, inside, hive }));
-        }
-        self.events.push(Event::Swing);
-        true
-    }
-
-    /// 搬运（PlacementHandler）：抱着东西右键放下；对着动物就摞上去。放不下时“噗”一声。
-    fn put(&mut self, p: &Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
-        let Some(load) = inv.carry.take() else { return };
-        let hit = self.hit_block(w);
-        let back = match *load {
-            Load::Beast(m) => {
-                if let Some(i) = self.mob.take() {
-                    self.out.taken = true;
-                    let at = b.mobs.list[i].pos;
-                    match b.mobs.heap(*m, i) {
-                        Ok(()) => {
-                            lv.sound(at.floor().as_ivec3(), "entity.horse.saddle", 0.5, 1.5);
-                            None
-                        }
-                        Err(m) => Some(Load::Beast(Box::new(m))),
-                    }
-                } else if let Some(h) = hit {
-                    let q = if reg().state(at(w, h.pos)).flag(world::blocks::flag::REPLACEABLE) { h.pos } else { h.pos + h.normal };
-                    let to = q.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-                    let room = sim::Aabb::at_feet(to, m.width(), m.height());
-                    if sim::collide::no_collision(&*w, &room, Default::default()) && !room.intersects(&p.bbox()) {
-                        b.mobs.set_beast(*m, to);
-                        None
-                    } else {
-                        Some(Load::Beast(m))
-                    }
-                } else {
-                    Some(Load::Beast(m))
-                }
-            }
-            Load::Block { id, inside, hive } => match hit {
-                Some(h) => {
-                    let u = Use { pos: h.pos, face: dir_of(h.normal), point: h.point, inside: h.inside, yaw: p.y_rot, pitch: p.x_rot, shift };
-                    match edit(w, lv, |e| e.put_down(id, &inside, u, &p.bbox())) {
-                        Some((pos, to)) => {
-                            match hive {
-                                Some(hv) => _ = b.mobs.hives.insert(pos, hv),
-                                None if kind(to) == Kind::Beehive => b.mobs.add_hive(pos),
-                                None => {}
-                            }
-                            if kind(to) == Kind::Feeder {
-                                b.mobs.feeders.insert(pos);
-                            }
-                            lv.sound(pos, reg().block(to).sounds[2], 1.0, 0.5);
-                            None
-                        }
-                        None => Some(Load::Block { id, inside, hive }),
-                    }
-                }
-                None => Some(Load::Block { id, inside, hive }),
-            },
-        };
-        match back {
-            None => self.events.push(Event::Swing),
-            Some(l) => {
-                if hit.is_some() || self.mob.is_some() {
-                    lv.sound(p.pos.floor().as_ivec3(), "block.lava.pop", 0.5, 0.5);
-                }
-                inv.carry = Some(Box::new(l));
-            }
-        }
-    }
-
     fn pick_block(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &Level, b: &Beasts) {
         if p.mode == GameMode::Spectator {
             return;

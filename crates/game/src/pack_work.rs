@@ -217,7 +217,7 @@ fn refill(inv: &mut Inventory, lv: &mut Level, a: &Active) {
         let same = |s: Slot| s.filter(|s| s.same(&f));
         let target: Option<Slot> = match t {
             0 => None,
-            1 if inv.carry.is_some() => continue,
+            1 if inv.hands.busy => continue,
             1 => Some(inv.items[inv.selected]),
             2 => Some(inv.offhand),
             k => Some(inv.items[(k - 3) as usize]),
@@ -452,7 +452,7 @@ fn swap_in(inv: &mut Inventory, lv: &mut Level, pack: usize, c: usize, main: Sta
 /// 开始挖方块（onBlockClick）：手上是工具或剑时，换成背包里挖这个最快的工具。
 pub fn swap_for_block(p: &Player, inv: &mut Inventory, lv: &mut Level, id: world::BlockId) {
     use sim::player::GameMode;
-    if matches!(p.mode, GameMode::Creative | GameMode::Spectator) || inv.carry.is_some() || id == world::AIR {
+    if matches!(p.mode, GameMode::Creative | GameMode::Spectator) || inv.hands.busy || id == world::AIR {
         return;
     }
     let Some(main) = inv.items[inv.selected] else { return };
@@ -501,7 +501,7 @@ pub fn swap_for_block(p: &Player, inv: &mut Inventory, lv: &mut Level, id: world
 /// 打生物（onAttackEntity）：手上是工具（不是剑）时换成背包里最疼的剑，没有剑就换最疼的斧头。
 pub fn swap_for_mob(inv: &mut Inventory, lv: &mut Level) {
     let Some(main) = inv.items[inv.selected] else { return };
-    if inv.carry.is_some() || is_sword(&main) || !is_tool(&main) || bp::is_backpack(main.id) {
+    if inv.hands.busy || is_sword(&main) || !is_tool(&main) || bp::is_backpack(main.id) {
         return;
     }
     for a in swappers(inv, lv) {
@@ -537,7 +537,7 @@ pub fn swap_for_mob(inv: &mut Inventory, lv: &mut Level) {
 /// 换工具键（高级工具切换，onBlockInteract）：换成背包里对着的方块用得上的下一件工具。
 pub fn swap_key(inv: &mut Inventory, lv: &mut Level, id: world::BlockId) -> bool {
     let main = inv.items[inv.selected];
-    if main.is_some_and(|m| bp::is_backpack(m.id)) || inv.carry.is_some() {
+    if main.is_some_and(|m| bp::is_backpack(m.id)) || inv.hands.busy {
         return false;
     }
     let held = main.map(|m| m.id);

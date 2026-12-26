@@ -78,7 +78,7 @@ impl Game {
             let server = Server { inv: &self.inv, w: &*w, spawn: self.shared_spawn(w), respawn: self.spawn, view_distance: self.client.view_distance };
             let actor = crate::bus::actor(&self.player, &self.inv);
             let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level, server: &server, level_data: None };
-            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
+            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx))
         };
         self.run_cmds(cmds, w, tr);
         for step in std::mem::take(&mut out.steps) {

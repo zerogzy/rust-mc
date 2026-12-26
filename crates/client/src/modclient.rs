@@ -69,9 +69,8 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn attachments(&self) -> &modapi::Attachments {
         &self.player.attachments
     }
-    /// 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）。
-    fn legacy_carry(&self) -> Option<&modapi::client::render::Load> {
-        self.inv.carry.as_deref()
+    fn is_shift_key_down(&self) -> bool {
+        self.player.keys.shift
     }
 }
 

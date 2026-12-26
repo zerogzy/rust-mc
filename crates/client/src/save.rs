@@ -18,7 +18,6 @@ use crate::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
-use sim::haul::Load;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
 use std::collections::{HashMap, HashSet};
@@ -358,6 +357,9 @@ struct Inside {
     /// 还没装的战利品表和种子（commands-items design.md D10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     loot: Option<(String, i64)>,
+    /// 蜂箱里的蜜蜂，只有模组带着走的那份有（carryon-logic design.md D2）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hive: Option<HiveData>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -383,6 +385,7 @@ impl Inside {
             attachments: b.attachments.save(),
             extra: b.extra.save(),
             loot: b.loot.clone(),
+            hive: b.hive.as_deref().map(|h| HiveData::of(p, h)),
         }
     }
 
@@ -404,7 +407,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone() }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -579,8 +582,6 @@ pub struct PlayerData {
     /// 老存档没有：满血满饱食。
     #[serde(default)]
     vitals: Option<VitalsData>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    carry: Option<CarryData>,
     /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rack: Vec<(usize, [i32; 3], u8)>,
@@ -717,11 +718,32 @@ impl HiveData {
     }
 }
 
-/// 抱着的东西（搬运）。
+/// 模组附件里的一格方块（[`sim::hooks::BlockSnapshot`]，carryon-logic design.md D4）。
 #[derive(Serialize, Deserialize, Clone, Debug)]
-enum CarryData {
-    Block { id: String, inside: Option<Inside>, hive: Option<HiveData> },
-    Beast(MobData),
+struct SnapshotData {
+    state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    entity: Option<Inside>,
+}
+
+/// 装上模组附件里物品、方块、生物的写法，和存档里别处的一样（烟花、枪、染色都留着，ftb-essentials-mod design.md D1、
+/// carryon-logic design.md D4）。方块、生物身上的附件按启动时那份总线认。读存档之前调，调几次都一样。
+pub fn install_codecs() {
+    use sim::hooks::{BlockSnapshot, SnapshotCodec};
+    fn json(v: impl Serialize) -> serde_json::Value {
+        serde_json::to_value(v).expect("存档的数据写得成 JSON")
+    }
+    sim::hooks::server::set_stack_codec((|s| pack(Some(s)).map(json), |v| unpack(&serde_json::from_value(v.clone()).ok())));
+    sim::hooks::set_snapshot_codec(SnapshotCodec {
+        save_block: |b| json(SnapshotData { state: world::name_of(b.state), entity: b.entity.as_deref().map(|e| Inside::of(IVec3::ZERO, e)) }),
+        load_block: |v| {
+            let d: SnapshotData = serde_json::from_value(v.clone()).ok()?;
+            let state = block_named(&d.state, "模组带着的方块")?;
+            Some(BlockSnapshot { state, entity: d.entity.map(|e| Arc::new(e.back(state, &crate::hooks::shared()))) })
+        },
+        save_mob: |m| json(MobData::of(m)),
+        load_mob: |v| MobData::back(&serde_json::from_value(v.clone()).ok()?, &crate::hooks::shared()),
+    });
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -798,10 +820,6 @@ impl PlayerData {
             hidden: inv.curios.hidden.to_vec(),
             loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
             rack: inv.rack.iter().enumerate().filter_map(|(i, m)| m.map(|(p, k)| (i, p.to_array(), k))).collect(),
-            carry: inv.carry.as_deref().map(|l| match l {
-                Load::Block { id, inside, hive } => CarryData::Block { id: world::name_of(*id), inside: inside.as_ref().map(|b| Inside::of(IVec3::ZERO, b)), hive: hive.as_ref().map(|h| HiveData::of(IVec3::ZERO, h)) },
-                Load::Beast(m) => CarryData::Beast(MobData::of(m)),
-            }),
             vitals: Some({
                 let v = &p.vitals;
                 VitalsData {
@@ -859,9 +877,8 @@ impl PlayerData {
         p.attachments = attachments(&self.attachments, hooks);
     }
 
-    /// 恢复物品栏；放不下的返回出去（扔在脚边）。搬运中的方块实体上的附件按 `hooks` 认（design.md D8：读档用这个世界的
-    /// 事件总线，不用全局的）。
-    pub fn restore(&self, inv: &mut Inventory, hooks: &sim::hooks::Hooks) -> Vec<Stack> {
+    /// 恢复物品栏；放不下的返回出去（扔在脚边）。
+    pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
         for (d, s) in inv.items.iter_mut().zip(&self.items) {
             *d = unpack(s);
         }
@@ -880,13 +897,6 @@ impl PlayerData {
         for &(i, p, k) in self.rack.iter().filter(|r| r.0 < 9) {
             inv.rack[i] = Some((glam::IVec3::from_array(p), k));
         }
-        inv.carry = self.carry.as_ref().and_then(|c| match c {
-            CarryData::Block { id, inside, hive } => {
-                let id = block_named(id, "搬运的方块")?;
-                Some(Load::Block { id, inside: inside.as_ref().map(|b| b.back(id, hooks)), hive: hive.as_ref().map(HiveData::back) })
-            }
-            CarryData::Beast(d) => MobData::back(d, hooks).map(|m| Load::Beast(Box::new(m))),
-        }).map(Box::new);
         let mut rest = Vec::new();
         for i in &self.loose {
             if let Some(s) = unpack(&Some(i.clone())) {
@@ -1779,31 +1789,51 @@ mod tests {
         });
     }
 
-    /// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
-    /// 总线里有这个附件类型就恢复，没有就跳过。
+    /// 搬运中的方块实体上的附件也认：总线里有这个附件类型就恢复，没有就跳过（统一审查第 1 轮 C3）。
+    /// 蜂箱连里面的蜜蜂、动物连养殖的数据（carryon-logic design.md D4）。
     #[test]
-    fn carried_block_attachments_use_given_hooks() {
-        crate::testkit::with_test_mods(concat!(module_path!(), "::carried_block_attachments_use_given_hooks"), || {
-            let env = sim::hooks::Env { rules_dir: std::env::temp_dir().join("rmc-test-carry-unused") };
-            let h = sim::hooks::build(&[&modtest::TEST_A], &env).expect("应能装上 rmc_test_a");
+    fn carried_things_keep_their_data() {
+        crate::testkit::with_mods(concat!(module_path!(), "::carried_things_keep_their_data"), &[&modtest::TEST_A, &carryon::MOD], || {
+            use crate::testkit::{block_carry, carried, set_carried};
+            install_codecs();
+            let h = crate::hooks::shared();
             let k = modtest::counter(&h);
-            let chest = world::blocks::reg().default_of("chest").unwrap();
-            let mut be = BlockEntity::default();
-            be.attachments.set_data(k, 3);
-            let mut inv = Inventory::default();
-            inv.carry = Some(Box::new(Load::Block { id: chest, inside: Some(be), hive: None }));
-            let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
-            let d = PlayerData::capture(&p, &inv);
-            let inside = |inv: &Inventory| match inv.carry.as_deref() {
-                Some(Load::Block { inside: Some(b), .. }) => b.clone(),
-                other => panic!("搬运的方块没恢复出来：{other:?}"),
+            let new = || sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+            // 存成 JSON 文字、改一改、读回来
+            let round = |c: carryon::Carry, edit: &dyn Fn(String) -> String| {
+                let (mut p, mut inv) = (new(), Inventory::default());
+                set_carried(&mut p, &mut inv, &h, c);
+                let text = edit(serde_json::to_string(&PlayerData::capture(&p, &inv)).unwrap());
+                let mut back = new();
+                serde_json::from_str::<PlayerData>(&text).unwrap().restore_attachments(&mut back, &h);
+                carried(&back, &h).cloned().unwrap_or_else(|| panic!("搬着的东西没恢复出来：{text}"))
             };
-            let mut with = Inventory::default();
-            d.restore(&mut with, &h);
-            assert_eq!(inside(&with).attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
-            let mut without = Inventory::default();
-            d.restore(&mut without, &sim::hooks::Hooks::default());
-            assert!(!inside(&without).attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+            let inside = |c: carryon::Carry| match c {
+                carryon::Carry::Block(b) => (b.state, (*b.entity.expect("里面的东西没恢复出来")).clone()),
+                c => panic!("应搬着方块：{c:?}"),
+            };
+            let id = |n: &str| world::blocks::reg().default_of(n).unwrap();
+            let mut be = BlockEntity { items: vec![Stack::named("cobblestone", 3); 27], ..Default::default() };
+            be.attachments.set_data(k, 3);
+            let chest = block_carry(id("chest"), Some(be));
+            let (state, same) = inside(round(chest.clone(), &|t| t));
+            assert_eq!((state, same.items[26]), (id("chest"), Stack::named("cobblestone", 3)));
+            assert_eq!(same.attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
+            let (_, gone) = inside(round(chest, &|t| {
+                assert!(t.contains("rmc_test_a:counter"), "前提：附件写进去了：{t}");
+                t.replace("rmc_test_a:counter", "rmc_test_gone:counter")
+            }));
+            assert!(!gone.attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+            let mut hive = bee::Hive::default();
+            hive.bees = vec![bee::Guest { ticks: 5, nectar: true, ..Default::default() }; 2];
+            let (_, same) = inside(round(block_carry(id("beehive"), Some(BlockEntity { hive: Some(Box::new(hive.clone())), ..Default::default() })), &|t| t));
+            assert_eq!(same.hive.as_deref(), Some(&hive), "蜂箱里应还是那 2 只蜜蜂");
+            let mut cow = Mob::default();
+            (cow.kind, cow.health, cow.care.milk) = (sim::mob::Kind::Cow, 7.0, 4);
+            match round(carryon::Carry::Entity(sim::hooks::MobSnap(Arc::new(cow))), &|t| t) {
+                carryon::Carry::Entity(m) => assert_eq!((m.0.kind, m.0.health, m.0.care.milk), (sim::mob::Kind::Cow, 7.0, 4)),
+                c => panic!("应搬着牛：{c:?}"),
+            }
         });
     }
 
@@ -1871,12 +1901,12 @@ mod tests {
         inv.curios.hidden[1] = true;
         let mut v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
+        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
         assert_eq!((back.curios.slots, back.curios.hidden), (inv.curios.slots, inv.curios.hidden));
         // 老存档没有：空的
         v.as_object_mut().unwrap().retain(|k, _| k != "curios" && k != "hidden");
         let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back, &sim::hooks::Hooks::default());
+        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back);
         assert!(back.curios.slots.iter().all(|s| s.is_none()));
     }
 

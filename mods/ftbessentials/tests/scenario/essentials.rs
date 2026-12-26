@@ -103,7 +103,7 @@ fn result(g: &mut Game, w: &Flat, line: &str, level: PermissionLevel) -> Result<
     let hooks = g.lv.hooks.clone();
     let actor = game::bus::actor(&g.player, &g.inv);
     let source = CommandSource::new(&actor, level);
-    let (out, _) = g.lv.with_ctx(&Sight(w), &actor, |ctx| hooks.commands().expect("模组应注册了指令").execute(line, &source, ctx, None));
+    let (out, _) = g.lv.with_ctx(&Sight(w), &actor, |ctx| hooks.commands().expect("模组应注册了指令").execute(line, &source, ctx));
     out.result
 }
 
@@ -640,7 +640,7 @@ fn 无敌重生后还在() {
 /// 一直往前走，走稳以后一刻走多远。
 fn pace(g: &mut Game, w: &mut Flat) -> f64 {
     let keys = Keys { forward: true, ..Default::default() };
-    g.act(Action::PlayerInput { keys, aim: None, shift: false, carry: false, look: None }, w);
+    g.act(Action::PlayerInput { keys, aim: None, shift: false, look: None }, w);
     for _ in 0..40 {
         tick(g, w);
     }
