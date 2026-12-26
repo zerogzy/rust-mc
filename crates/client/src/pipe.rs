@@ -4,9 +4,10 @@
 use glam::{DMat4, DVec3};
 use sim::place::{DOWN, E, N, S, UP, W};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use world::BlockId;
 use world::blocks::{DIR_NAMES, reg};
+use world::swap::PerLook;
 use world::visual::{Quad, qflag, visuals};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -240,8 +241,8 @@ fn build(k: &Key) -> Vec<Quad> {
 }
 
 fn cached(k: Key) -> Arc<Vec<Quad>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Arc<Vec<Quad>>>>> = OnceLock::new();
-    let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
+    static CACHE: PerLook<Mutex<HashMap<Key, Arc<Vec<Quad>>>>> = PerLook::new(Default::default);
+    let mut c = CACHE.get().lock().unwrap();
     if c.len() > 4096 {
         c.clear();
     }
