@@ -342,6 +342,15 @@ impl Site {
         })
     }
 
+    /// 一个用户衣柜里的全部材质。
+    pub fn whole_closet(&self, uid: u64) -> Result<Value, Refusal> {
+        self.db.read(|d| {
+            d.users.get(uid).ok_or_else(|| Refusal::new("errors.http.msg-404").status(404))?;
+            let items = d.closet.find(&ClosetKey::Owner(uid));
+            Ok(items.filter_map(|item| Some(self.closet_json(d.textures.get(item.tid)?, item))).collect())
+        })
+    }
+
     pub(crate) fn closet_json(&self, t: &Texture, item: &ClosetItem) -> Value {
         let mut row = self.texture_json(t);
         row["pivot"] = json!({ "user_uid": item.uid, "texture_tid": item.tid, "item_name": item.name });

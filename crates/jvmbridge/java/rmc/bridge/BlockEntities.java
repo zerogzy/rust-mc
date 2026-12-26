@@ -29,7 +29,7 @@ public final class BlockEntities {
 
     /** beRead 开头的编号，后面每格几个数。 */
     private static final int HEAD = 1;
-    private static final int PER_SLOT = 5;
+    private static final int PER_SLOT = 6;
 
     private static final class Entry {
         final BlockEntity be;
@@ -105,7 +105,7 @@ public final class BlockEntities {
             int at = HEAD + i * PER_SLOT;
             if (!same(now, 0, e.seen, at)) {
                 System.arraycopy(now, 0, e.seen, at, PER_SLOT);
-                Native.beSlot(p.getX(), p.getY(), p.getZ(), i, now[0], now[1], now[2], now[3], now[4]);
+                Native.beSlot(p.getX(), p.getY(), p.getZ(), i, now[0], now[1], now[2], now[3], now[4], now[5]);
                 wrote = true;
             }
         }

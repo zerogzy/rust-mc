@@ -13,7 +13,7 @@
 
 use modtest::{Game, RulesDir, stack};
 use sim::hooks::command::{
-    ArgumentType, CommandContext, CommandDispatcher, CommandError, CommandOutcome, CommandSource, Feedback, PLAYER_NAME, PermissionLevel, Text, argument, literal,
+    ArgumentType, CommandContext, CommandDispatcher, CommandError, CommandOutcome, CommandSource, Feedback, PermissionLevel, Text, argument, literal,
 };
 use sim::hooks::{Cmd, Ctx, ModDef, Registrar};
 use sim::item::Stack;
@@ -208,7 +208,7 @@ fn dispatcher(g: &Game) -> &CommandDispatcher {
 /// 以 `level` 级的玩家执行一行，返回结果和交出的命令。
 fn run_as(g: &Game, level: PermissionLevel, line: &str) -> (CommandOutcome, Vec<Cmd>) {
     let actor = g.actor();
-    let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+    let source = CommandSource::new(&actor, level);
     let mut ctx = Ctx::new(&g.world, g.lv.world_info(), &g.lv.census, 1, 1);
     let out = dispatcher(g).execute(line, &source, &mut ctx, None);
     (out, ctx.finish().1)
@@ -229,7 +229,7 @@ fn run_err(g: &Game, line: &str) -> CommandError {
 
 fn suggest_as(g: &Game, level: PermissionLevel, input: &str) -> Vec<String> {
     let actor = g.actor();
-    dispatcher(g).suggest(input, &CommandSource { actor: &actor, name: PLAYER_NAME, level })
+    dispatcher(g).suggest(input, &CommandSource::new(&actor, level))
 }
 
 // ---------------- 注册指令 ----------------
