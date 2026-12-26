@@ -205,6 +205,7 @@ fn creative() -> Player {
 /// 生物那边的"玩家这一刻的样子"。
 fn mob_env(pos: DVec3) -> sim::mob::Env {
     sim::mob::Env {
+        who: sim::mob::PLAYER,
         pos,
         eye: pos + DVec3::new(0.0, 1.62, 0.0),
         bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),

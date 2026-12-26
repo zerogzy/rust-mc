@@ -130,7 +130,7 @@ impl Mobs {
         self.mature(m, 1);
         self.ambient(env, m, 1, d2);
         let Some(class) = types::get(m.kind).map(|t| &t.builder.class) else { return };
-        let (id, near) = (m.id, env.seen && env.pos.distance_squared(m.pos) < 32.0 * 32.0);
+        let (id, near) = (m.id, self.players.iter().any(|p| p.seen && p.pos.distance_squared(m.pos) < 32.0 * 32.0));
         let e = m.ext_mut();
         e.tick_count += 1;
         // Mob.checkDespawn、serverAiStep

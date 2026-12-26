@@ -131,10 +131,10 @@ fn projectiles(lv: &Level) -> Vec<Seen> {
         });
     };
     for t in &lv.thrown {
-        push(t.pos, t.vel, "kitchenkarrot:thrown_bottle", t.mine);
+        push(t.pos, t.vel, "kitchenkarrot:thrown_bottle", t.by != 0);
     }
     for r in &lv.rockets {
-        push(r.pos, r.vel, "minecraft:firework_rocket", r.attached);
+        push(r.pos, r.vel, "minecraft:firework_rocket", r.rider != 0);
     }
     v
 }

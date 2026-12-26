@@ -1504,8 +1504,8 @@ pub struct Thrown {
     /// 酒（带等级）或者燃烧瓶。
     pub item: Stack,
     pub life: u32,
-    /// 玩家扔的：刚出手那几刻不砸自己。
-    pub mine: bool,
+    /// 哪个玩家扔的（实体编号，0 = 不是人扔的）：刚出手那几刻不砸自己。
+    pub by: u32,
 }
 
 impl Thrown {
@@ -1515,8 +1515,9 @@ impl Thrown {
 }
 
 impl crate::level::Level {
-    pub fn throw_bottle(&mut self, pos: DVec3, vel: DVec3, item: Stack, mine: bool) {
-        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, mine });
+    /// `by` = 哪个玩家扔的（实体编号，0 = 不是人扔的）。
+    pub fn throw_bottle(&mut self, pos: DVec3, vel: DVec3, item: Stack, by: u32) {
+        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, by });
     }
 }
 
@@ -1538,7 +1539,7 @@ impl Edits<'_> {
         let to = t.pos + t.vel;
         let block = crate::collide::cast(self, t.pos, to, |_, _| false);
         let (a, b) = (t.pos, block.as_ref().map_or(to, |h| h.point));
-        let body = self.lv.bodies.iter().enumerate().find(|(i, x)| x.living && !(t.mine && *i == 0 && t.life < 5) && x.bbox.inflate(DVec3::splat(0.125)).intersects_segment(a, b)).map(|(i, _)| i);
+        let body = self.lv.bodies.iter().position(|x| x.living && !(t.by != 0 && x.id == t.by && t.life < 5) && x.bbox.inflate(DVec3::splat(0.125)).intersects_segment(a, b));
         if body.is_some() || block.is_some() {
             let at = if body.is_some() { b } else { block.as_ref().map_or(b, |h| h.point) };
             t.pos = at;
@@ -1563,12 +1564,12 @@ impl Edits<'_> {
                 self.set(p, AIR);
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id: base("glass") });
                 if let Some(s) = best.filter(|s| brew_level(s) > 0) {
-                    self.lv.throw_bottle(p.as_dvec3(), DVec3::ZERO, s, false);
+                    self.lv.throw_bottle(p.as_dvec3(), DVec3::ZERO, s, 0);
                 }
             }
             Kind::KtBottle | Kind::KtGlass | Kind::KtSignature | Kind::KtShaker => {
                 if reg().block(id).name == "molotov" {
-                    self.lv.throw_bottle(p.as_dvec3() + 0.5, DVec3::ZERO, Stack::named("molotov", 1).unwrap_or(t.item), false);
+                    self.lv.throw_bottle(p.as_dvec3() + 0.5, DVec3::ZERO, Stack::named("molotov", 1).unwrap_or(t.item), 0);
                 }
                 self.set(p, AIR);
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id: base("glass") });
@@ -1581,7 +1582,7 @@ impl Edits<'_> {
     /// 碎了：酒溅一片（ThrownPotion.applySplash，客户端按离玩家多远算效果），燃烧瓶点一圈火。
     fn bottle_burst(&mut self, t: &Thrown, body: Option<usize>) {
         if !t.molotov() {
-            self.lv.events.push(crate::level::Event::Splash { pos: t.pos, stack: t.item, direct: body == Some(0) });
+            self.lv.events.push(crate::level::Event::Splash { pos: t.pos, stack: t.item, direct: body });
             return;
         }
         // 半径 3 必着；外面 2 格里越远越不容易着；每列从下往上 3 格找第一格能着的
@@ -1755,7 +1756,7 @@ impl Edits<'_> {
             Kind::KtCircular => (o + 0.5, DVec3::new(0.0, r * 2.0 + 0.5, 0.0)),
             _ => (o + 0.5 + n * 0.5, DVec3::new(n.x, 0.1, n.z) * (r * 2.0 + 0.5)),
         };
-        self.lv.throw_bottle(at, vel, s, false);
+        self.lv.throw_bottle(at, vel, s, 0);
         if drink {
             self.food_sound(p, "tavern.block.holder.pop", 0.9, 1.0);
         }
