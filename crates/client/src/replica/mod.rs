@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod items;
 pub mod level;
 
 use crate::game::Game;
@@ -20,6 +21,8 @@ pub struct Replica {
     pub commands: commands::Commands,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
+    /// 别的类收到物品时交给它读。
+    pub items: items::Items,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
