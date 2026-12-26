@@ -2278,6 +2278,7 @@ dependencies = [
  "modapi",
  "modtest",
  "mousetweaks",
+ "passablefoliage",
  "real_earth",
  "waddles",
 ]
@@ -2904,6 +2905,18 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "passablefoliage"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]
