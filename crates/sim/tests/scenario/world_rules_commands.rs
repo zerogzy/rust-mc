@@ -50,7 +50,7 @@ fn fail_at(c: &mut CommandGame, level: PermissionLevel, line: &str) -> (String, 
     (e.key().unwrap_or("").to_string(), e.cursor())
 }
 
-/// 权限不够：和不认识的命令一样，位置在行首（照 scenario_commands_core.rs 的 `no_permission`）。
+/// 权限不够：和不认识的命令一样，位置在行首（照 commands_core.rs 的 `no_permission`）。
 fn denied(c: &mut CommandGame, level: PermissionLevel, line: &str) {
     assert_eq!(fail_at(c, level, line), ("command.unknown.command".to_string(), Some(0)), "{level:?} 级执行 {line}");
 }
@@ -70,7 +70,7 @@ struct Exported {
 
 /// `crates/sim/data/gamerules.txt`（从原版 26.3 导出）。
 fn exported() -> Vec<Exported> {
-    let list: Vec<Exported> = include_str!("../data/gamerules.txt")
+    let list: Vec<Exported> = include_str!("../../data/gamerules.txt")
         .lines()
         .map(|line| {
             let f: Vec<&str> = line.split(' ').collect();

@@ -1,7 +1,7 @@
 //! 试点数据包 Factory Mechanics 1.0.1（openspec 变更 vanilla-commands，任务 3.4）。
 //!
 //! 读本机 `run/mods/factory-mechanics-1.0.1.jar`（只读，不进仓库；缺了直接失败，所以在 `tools/ci/test.ps1` 的本机清单里）。
-//! 每个函数缺什么的清单：`cargo test -p sim --test jar_factory_mechanics -- --nocapture`，输出贴在变更目录的 `gaps.md` 里。
+//! 每个函数缺什么的清单：`cargo test -p sim --test integration_mods -- jar_factory_mechanics:: --nocapture`，输出贴在变更目录的 `gaps.md` 里。
 
 use modtest::modjar::pack::Pack;
 use sim::commands::Commands;

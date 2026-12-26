@@ -17,7 +17,7 @@ use sim::tickrate::TickRate;
 use world::log::Capture;
 
 /// 原版导出的清单。
-const EXPORT: &str = include_str!("../data/gamerules.txt");
+const EXPORT: &str = include_str!("../../data/gamerules.txt");
 
 /// 清单的一行。
 #[derive(Debug)]

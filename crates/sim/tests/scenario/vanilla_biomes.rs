@@ -1,5 +1,5 @@
 //! 场景测试：原版世界的群系用在模组地物、`execute if biome`、气候带上（openspec 变更 vanilla-terrain，
-//! specs/vanilla-terrain/spec.md）。同一份规格的其他场景在 crates/world/tests/scenario_vanilla_terrain.rs。
+//! specs/vanilla-terrain/spec.md）。同一份规格的其他场景在 crates/world/tests/scenario/vanilla_terrain.rs。
 //!
 //! - 被测的是预设 `minecraft:normal` 建的地形，种子 12345；地物表由 `modtest::testgen` 现场拼的 jar 建出来。
 //! - 对照的群系直接问 `levelgen`（[`DIRECT`]，另建的一份），标签的内容直接读官方 jar，都不经过被测的那条路。

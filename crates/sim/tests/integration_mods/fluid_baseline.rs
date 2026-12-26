@@ -155,7 +155,7 @@ fn water_and_lava_as_before() {
     walk(&mut out, "浅岩浆", "lava", 1);
     walk(&mut out, "深岩浆", "lava", 4);
 
-    let want = include_str!("data/fluid_baseline.txt").replace("\r\n", "\n");
+    let want = include_str!("../data/fluid_baseline.txt").replace("\r\n", "\n");
     if out != want {
         let to = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fluid_baseline.txt");
         std::fs::write(&to, &out).expect("写这次的结果");

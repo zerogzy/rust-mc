@@ -2,7 +2,7 @@
 //! 「注册生成器和世界预设」）。
 //!
 //! 这里走模组真正的登记入口：`ModDef::init` 里调 `Registrar::chunk_generator`、`world_preset`，用
-//! `sim::hooks::build_all` / `build` 建，不装全局的注册表。直接用 `Registry` 的在 crates/world/tests/scenario_world_generator.rs。
+//! `sim::hooks::build_all` / `build` 建，不装全局的注册表。直接用 `Registry` 的在 crates/world/tests/scenario/world_generator.rs。
 
 use serde_json::json;
 use sim::hooks::{Env, ModDef, Registrar, build, build_all};

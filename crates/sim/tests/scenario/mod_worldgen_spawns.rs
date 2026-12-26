@@ -9,7 +9,7 @@
 //!   第一遍是对照：jar 里没有修改器，同样的种子、世界、玩家位置，必须生成出动物；第二遍删掉干旱带的两种，走 2000 刻。
 //!   哪些区块放一群只由种子和区块坐标定，所以第二遍一定也走到了"从空名单里挑一种"那一步，不会空跑通过。
 //!
-//! 场景"Waddles 的修改器不受影响"不在这里重复写：`mods/waddles/tests/jar_waddles.rs` 的 `cold_band_list_gains_penguin`
+//! 场景"Waddles 的修改器不受影响"不在这里重复写：`mods/waddles/tests/integration/jar_waddles.rs` 的 `cold_band_list_gains_penguin`
 //! 读真实的 0.15.0 jar，查了寒冷带是原有 5 项加企鹅权重 10、一群 1～4 只、另外四个带没有企鹅
 //! （它没有查"没有关于这个修改器的警告"）。
 
@@ -217,7 +217,7 @@ fn child(mode: &str, dir: &Path) {
 fn run_child(test: &str, mode: &str, pack: &Pack) {
     pack.write();
     let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
-        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .args([format!("mod_worldgen_spawns::{test}").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, mode)
         .env(CHILD_DIR, pack.dir())
         .output()

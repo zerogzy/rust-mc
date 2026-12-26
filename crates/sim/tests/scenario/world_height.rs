@@ -6,7 +6,7 @@
 //! 「最低高度以下是虚空」的「挖穿以后掉下去」和「掉出世界」里玩家、生物的场景出自 openspec 变更 vanilla-parity-2
 //! （specs/world-height/spec.md）：超平坦世界用 [`Slab`]（0 到 2047，只有 y = 0 一层基岩）。要停在某个高度的，每刻先把位置放回去，
 //! 再走一刻 `Player::live`（玩家）或 `Mobs::tick`（生物）。
-//! 别的几条需求在 crates/world/tests/scenario_world_height.rs，掉落物的场景在 crates/game/tests/scenario_world_void.rs。
+//! 别的几条需求在 crates/world/tests/scenario/world_height.rs，掉落物的场景在 crates/game/tests/scenario/world_void.rs。
 
 use glam::{DVec3, IVec3};
 use modtest::block;
