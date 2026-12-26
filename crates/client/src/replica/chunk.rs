@@ -98,11 +98,6 @@ impl Chunks {
         *self = Self { out, rev: self.rev, pending: self.pending.renewed(), ..Default::default() };
     }
 
-    /// 世界从哪一层到哪一层；名字表还没来是 None。
-    pub fn height(&self) -> Option<LevelHeight> {
-        self.names.as_ref().map(|n| n.0)
-    }
-
     /// 这一格是什么；没有这一列是空气。
     pub fn block(&self, [x, y, z]: [i32; 3]) -> BlockId {
         match self.cols.get(&(x >> 4, z >> 4)) {
