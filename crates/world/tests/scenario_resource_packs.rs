@@ -131,9 +131,14 @@ fn swap_looks_and_back_remeshes_everything() {
 
     // 加载到一半时换：在途的先收完，停着的时候不派新的。视距大，一次派不完
     let mut half = Side::new(&pools, 12);
-    while half.near.mesh.idle() {
+    let start = Instant::now();
+    while half.near.column(1, 1).is_none() {
         half.step();
+        assert!(start.elapsed() < WAIT, "等中间几列加载，超时");
     }
+    // 结果只在 update 里收，刚派完活时一定有在途的：这时说"收完了"，换包就会把旧编号的网格留下来
+    half.near.update((0, 0), STILL);
+    assert!(!half.near.mesh.idle(), "刚派了活，却说没有在途的");
     half.stop();
     s.stop();
     assert!(!half.near.settled(), "前提：换的时候还没加载完");
