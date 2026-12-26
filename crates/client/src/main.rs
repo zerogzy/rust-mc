@@ -83,6 +83,8 @@ mod scenario_mod_key_modifiers;
 #[cfg(test)]
 mod scenario_mod_level_stage;
 #[cfg(test)]
+mod scenario_mod_language;
+#[cfg(test)]
 mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
 mod scenario_mod_events;
@@ -206,9 +208,13 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_game_mods_trace;
+#[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
+#[cfg(test)]
+mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;
 #[cfg(test)]
@@ -217,6 +223,7 @@ mod scenario_account_screen;
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
+mod modeswitch;
 mod modkeys;
 mod sound;
 use game::inventory;
@@ -267,7 +274,7 @@ mod parkour;
 mod realcam;
 mod guns;
 mod effortless;
-mod essentials;
+mod chat_commands;
 mod backpack;
 mod iedyn;
 mod mekdyn;
@@ -656,6 +663,8 @@ struct App {
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
     show_fps: bool,
+    /// 按着 F3 用过别的键：松开时不切帧率显示。
+    debug_used: bool,
     fps_shown: f32,
     gpu_shown: f32,
 }
@@ -985,7 +994,7 @@ impl App {
                         c.cycle_camera();
                     }
                 }
-                // 轻松建造：eff:wheel / eff:world / eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
+                // 轻松建造：eff:wheel / eff:world（预览）/ eff:build（接着点第二下，真放）/ eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
                 m if m.starts_with("eff:") => {
                     let what = &m[4..];
                     let c = &mut self.camera;
@@ -995,7 +1004,7 @@ impl App {
                         enabled: true,
                         transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
                     };
-                    if what == "world" {
+                    if what == "world" || what == "build" {
                         c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
@@ -1523,6 +1532,10 @@ impl App {
             self.eff_test = None;
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
+            if self.args.ui_test.as_deref() == Some("eff:build") {
+                self.camera.act(Act::Use, true);
+                self.camera.act(Act::Use, false);
+            }
         }
         // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
         if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
@@ -1564,13 +1577,15 @@ impl App {
         self.worldgen_play();
         self.terrain_play();
         self.commands_terrain_play();
+        self.modes_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.modes_shot_ready()
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1598,7 +1613,7 @@ impl App {
             self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, 0);
         }
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
-        if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
+        if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
             modkeys::release_all(modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
         }
         // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
@@ -1715,7 +1730,6 @@ impl App {
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
         let slept = self.camera.game.sleep.is_some();
-        self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
@@ -2278,7 +2292,7 @@ impl App {
         s
     }
 
-    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
+    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop；shot=第几刻拍（默认 60，换弹、开界面都在那以后）。
     fn guns_scene(&mut self, spec: &str) {
         use guns::{Press, stack};
         let mut words = spec.split(',');
@@ -4817,6 +4831,7 @@ impl App {
             el.exit();
             return;
         }
+        let modes_key = self.modes_key_name();
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let mut map_tiles = Vec::new();
@@ -4953,6 +4968,10 @@ impl App {
                 if let Some(d) = g.death.take() {
                     d.draw(g, &mut cv);
                     g.death = Some(d);
+                }
+                if let Some(mut m) = g.modes.take() {
+                    m.draw(g, &mut cv, &modes_key);
+                    g.modes = Some(m);
                 }
                 if let Some(mut s) = g.sign.take() {
                     s.draw(g, &mut cv);
@@ -5408,7 +5427,6 @@ impl App {
             g.sidebar = Default::default();
             self.camera.game.cmd.words = g.words();
         }
-        self.grant_kits();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
         (self.load_done, self.load_from) = (None, None);
@@ -5473,7 +5491,7 @@ impl App {
         self.in_world = false;
         self.panel_open = false;
         if let Some(g) = self.gui.as_mut() {
-            (g.sign, g.page, g.screen, g.death) = (None, None, None, None);
+            (g.sign, g.page, g.screen, g.death, g.modes) = (None, None, None, None, None);
         }
         self.menu = self.gui.as_mut().map(|g| Menu::title(g, &self.options, false));
     }
@@ -5730,7 +5748,7 @@ impl App {
             if !self.camera.act(a, down) && down {
                 self.do_act(a);
             }
-            if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some()) {
+            if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
                 break;
             }
         }
@@ -5828,10 +5846,12 @@ impl App {
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
-                if !Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).slots(|inv| c.guns.holster(inv, k))
-                    && let Some(g) = &mut self.gui
-                {
-                    g.message = (g.tr("curios.full"), 60);
+                if c.guns.holster(&c.game.inv, k) {
+                    if c.game.inv.clone().draw(k) {
+                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                    } else if let Some(g) = &mut self.gui {
+                        g.message = (g.tr("curios.full"), 60);
+                    }
                 }
             }
             Act::Attachments if playing => {
@@ -5889,12 +5909,8 @@ impl App {
                 self.save_options();
             }
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
-            Act::PauseTime => {
-                let t = &mut self.camera.game.time;
-                t.paused = !t.paused;
-            }
             Act::Perspective => self.camera.cycle_camera(),
-            Act::GameMode => self.camera.cycle_mode(),
+            Act::GameMode => self.open_modes(),
             Act::RealCamera | Act::RealMode | Act::RealAdjust | Act::RealUp | Act::RealDown | Act::RealLeft | Act::RealRight | Act::RealFront | Act::RealBack | Act::RealNext | Act::RealPrev | Act::RealReset => {
                 let c = &mut self.options.real_camera;
                 match a {
@@ -5914,18 +5930,13 @@ impl App {
                 self.camera.apply_options(&self.options);
                 self.save_options();
             }
-            Act::AutoJump => {
-                self.options.auto_jump = !self.options.auto_jump;
-                self.apply_option(Opt::AutoJump);
-                self.save_options();
-            }
             Act::FreezeCull => {
                 self.frozen_cull = match self.frozen_cull {
                     Some(_) => None,
                     None => Some(self.camera.camera(&WorldView(&self.streamer)).1),
                 }
             }
-            Act::Stats => self.show_fps = !self.show_fps,
+            Act::Stats => {} // 松开才切，见 `debug_key`
             _ => {
                 if let Some(n) = a.hotbar() {
                     self.hotbar(n);
@@ -6330,7 +6341,6 @@ impl App {
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
         }
-        self.remember_back(); // FTB：死的地方记进 /back
         self.close_page();
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();
@@ -6910,6 +6920,9 @@ impl ApplicationHandler for App {
                 } else {
                     self.pressed.remove(&b);
                 }
+                if b == self.options.bind(Act::Stats) {
+                    self.debug_key(down);
+                }
                 // 全屏在哪都能按；正在打字、正在等绑定的键时不抢
                 let busy = self.menu.as_ref().is_some_and(|m| m.capturing() || m.typing()) && !matches!(code, KeyCode::F1 | KeyCode::F11);
                 let capturing = self.menu.as_ref().is_some_and(|m| m.capturing());
@@ -6950,7 +6963,7 @@ impl ApplicationHandler for App {
             }
         }
         // 界面事件和模组界面在前（mod-client-events D3）
-        if self.ui_input(&event, |a| a.menu_input(el, &event) || a.death_input(&event) || a.chat_input(&event) || a.sign_input(&event) || a.page_input(&event) || a.screen_input(&event) || a.map_input(&event)) {
+        if self.ui_input(&event, |a| a.menu_input(el, &event) || a.death_input(&event) || a.modes_input(&event) || a.chat_input(&event) || a.sign_input(&event) || a.page_input(&event) || a.screen_input(&event) || a.map_input(&event)) {
             return;
         }
         match event {
@@ -6968,7 +6981,7 @@ impl ApplicationHandler for App {
                 self.set_grab(false);
                 self.camera.release_all();
                 // 切出去就暂停（pauseOnLostFocus）
-                let screen = self.ui.modal() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some());
+                let screen = self.ui.modal() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some() || g.modes.is_some());
                 if self.in_world && !self.automated && self.menu.is_none() && !screen && !self.panel_open {
                     self.pause();
                 }
@@ -7189,6 +7202,11 @@ impl sim::Blocks for WorldEdit<'_> {
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
+}
+
+/// `guns:` 视图里写的 shot=。
+fn guns_shot(m: Option<&str>) -> Option<u64> {
+    m?.strip_prefix("guns:")?.split(',').find_map(|w| w.strip_prefix("shot="))?.parse().ok()
 }
 
 impl interact::EditWorld for WorldEdit<'_> {
@@ -7655,6 +7673,7 @@ fn main() {
         ctrl: false,
         alt: false,
         show_fps: false,
+        debug_used: false,
         fps_shown: 0.0,
         gpu_shown: 0.0,
     };

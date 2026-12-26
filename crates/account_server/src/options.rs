@@ -114,6 +114,11 @@ fn default(name: &str) -> Option<&'static str> {
     DEFAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
 }
 
+/// 有没有这个站点设置。
+pub fn known(name: &str) -> bool {
+    default(name).is_some()
+}
+
 impl Data {
     /// 站点设置的值。名字写错是程序的错，直接 panic。
     pub fn opt(&self, name: &str) -> &str {

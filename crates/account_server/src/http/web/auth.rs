@@ -10,7 +10,7 @@ use serde_json::json;
 use super::page::{self, Html};
 use super::{Answer, App, Done, Visit, captcha, invalid, redirect};
 use crate::Site;
-use crate::site::{Entered, NewUser, Refusal, WebLogin};
+use crate::site::{Entered, NewUser, Refusal, ResetLink, WebLogin};
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -19,6 +19,9 @@ pub fn routes() -> Router<App> {
         .route("/auth/logout", post(logout))
         .route("/auth/captcha", any(captcha_image))
         .route("/auth/bind", get(bind_page).post(bind))
+        .route("/auth/forgot", get(forgot_page).post(forgot))
+        .route("/auth/reset/{uid}", get(reset_page).post(reset))
+        .route("/auth/verify/{uid}", get(verify_page).post(verify))
         .route("/setup", get(setup_page))
         .route("/setup/finish", post(setup))
 }
@@ -45,9 +48,14 @@ async fn login_page(State(app): State<App>, visit: Visit) -> Answer {
         }
         form.checkbox(s, "keep", "front-end.auth.keep");
         form.submit(s, "auth.login.title");
-        let open = s.option("allow_registration") == "true";
-        let links: &[_] = if open { &[("/auth/register", "auth.register-link")] } else { &[] };
-        page::small(s, &visit, "auth.login.title", "auth.login.message", form, links)
+        let mut links = Vec::new();
+        if s.can_mail() {
+            links.push(("/auth/forgot", "front-end.auth.forgot-link"));
+        }
+        if s.option("allow_registration") == "true" {
+            links.push(("/auth/register", "auth.register-link"));
+        }
+        page::small(s, &visit, "auth.login.title", "auth.login.message", form, &links)
     })
     .await
 }
@@ -123,7 +131,12 @@ async fn register(State(app): State<App>, visit: Visit) -> Answer {
             s.web_register(new, captcha.as_deref(), &visit.session)
         })();
         match result {
-            Ok(new) => entered(s, &visit, &new, Done::new("auth.register.success")),
+            Ok(new) => {
+                if let Some(user) = s.session_user(&new.session) {
+                    s.greet(&user, visit.locale);
+                }
+                entered(s, &visit, &new, Done::new("auth.register.success"))
+            }
             Err(why) => visit.refused(s, &why, None),
         }
     })
@@ -171,6 +184,102 @@ async fn bind_page(State(app): State<App>, visit: Visit) -> Answer {
 async fn bind(State(app): State<App>, visit: Visit) -> Answer {
     app.run(move |s| {
         let result = visit.need("email").and_then(|email| s.fill_email(visit.user().id, &email));
+        visit.answer(s, result.map(|()| Done::new("general.op-success").redirect("/user")))
+    })
+    .await
+}
+
+async fn forgot_page(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        if !s.can_mail() {
+            return visit.refused(s, &Refusal::new("auth.forgot.disabled"), None);
+        }
+        // 做成了留在原页，让人看见"邮件已发送"
+        let mut form = Html::form("/auth/forgot", "", &visit);
+        form.input(s, "email", "auth.email", "email", "email", true);
+        form.captcha(s);
+        form.submit(s, "front-end.auth.send");
+        page::small(s, &visit, "auth.forgot.title", "auth.forgot.message", form, &[("/auth/login", "front-end.auth.forgot.login-link")])
+    })
+    .await
+}
+
+async fn forgot(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        let result = visit.need("email").and_then(|email| {
+            s.forgot_password(&email, answer_of(&visit).as_deref(), &visit.session, visit.caller.ip, visit.locale)
+        });
+        visit.answer(s, result.map(|()| Done::new("auth.forgot.success").redirect("/auth/login")))
+    })
+    .await
+}
+
+/// 网址里的签名和过期时间。
+fn reset_link<'a>(visit: &Visit, signature: &'a str) -> Result<ResetLink<'a>, Refusal> {
+    let expires = visit.text("expires").and_then(|e| e.parse().ok()).unwrap_or(0);
+    Ok(ResetLink { uid: visit.id()?, expires, signature })
+}
+
+fn signature(visit: &Visit) -> String {
+    visit.text("signature").unwrap_or_default()
+}
+
+async fn reset_page(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        let signature = signature(&visit);
+        let user = match reset_link(&visit, &signature).and_then(|link| s.reset_target(&link)) {
+            Ok(user) => user,
+            Err(why) => return visit.refused(s, &why, None),
+        };
+        let mut form = Html::form(&format!("/auth/reset/{}?{}", user.id, visit.query), "/auth/login", &visit);
+        form.input(s, "password", "front-end.auth.password", "password", "new-password", true);
+        form.input(s, "confirm", "front-end.auth.repeat-pwd", "password", "new-password", true);
+        form.submit(s, "auth.reset.button");
+        let message = s.tr(visit.locale, "auth.reset.message", &[("username", user.nickname)]);
+        page::small_saying(s, &visit, "auth.reset.title", &message, form, &[])
+    })
+    .await
+}
+
+async fn reset(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        let signature = signature(&visit);
+        let result = (|| {
+            let link = reset_link(&visit, &signature)?;
+            s.reset_target(&link)?;
+            let password = visit.need_len("password", 8, 32)?;
+            // 没有 JS 时表单把它一起交上来
+            if visit.text("confirm").is_some_and(|again| again != password) {
+                return Err(invalid("validation.confirmed", "password"));
+            }
+            s.reset_password(&link, &password)
+        })();
+        visit.answer(s, result.map(|()| Done::new("auth.reset.success").redirect("/auth/login")))
+    })
+    .await
+}
+
+async fn verify_page(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        let user = match visit.id().and_then(|uid| s.verify_target(uid, &signature(&visit))) {
+            Ok(user) => user,
+            Err(why) => return visit.refused(s, &why, None),
+        };
+        let mut form = Html::form(&format!("/auth/verify/{}?{}", user.id, visit.query), "/user", &visit);
+        form.input(s, "email", "auth.email", "email", "email", true);
+        form.submit(s, "auth.verify.title");
+        page::small(s, &visit, "auth.verify.title", "site.verify-notice", form, &[])
+    })
+    .await
+}
+
+async fn verify(State(app): State<App>, visit: Visit) -> Answer {
+    app.run(move |s| {
+        let result = (|| {
+            let (uid, signature) = (visit.id()?, signature(&visit));
+            s.verify_target(uid, &signature)?;
+            s.verify_email(uid, &signature, &visit.need("email")?)
+        })();
         visit.answer(s, result.map(|()| Done::new("general.op-success").redirect("/user")))
     })
     .await
