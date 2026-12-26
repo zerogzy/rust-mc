@@ -47,6 +47,8 @@ pub enum Page {
     Mods,
     /// 光影包的选项（shaderpack-options）。
     PackOptions,
+    /// 登录、选角色、退出（account-client）。
+    Account,
 }
 
 impl Page {
@@ -74,13 +76,14 @@ impl Page {
             Message => "minecraft:menu/message",
             Mods => "minecraft:menu/mods",
             PackOptions => "minecraft:menu/shaderpack_options",
+            Account => "minecraft:menu/account",
         }
     }
 
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions, Account];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
@@ -93,6 +96,10 @@ pub enum Field {
     /// 预设自己的选项里的输入框（编号由编辑器定，earth-mod D4）。
     Preset(u8),
     LangSearch,
+    /// 登录页的三个框。
+    Address,
+    Email,
+    Password,
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -143,6 +150,14 @@ pub enum Do {
     PackReset,
     PackApply,
     PackCancel,
+    SignIn,
+    /// 不等了。
+    CancelSignIn,
+    /// 选第几个角色。
+    Profile(usize),
+    SignOut,
+    /// 用浏览器打开账号站。
+    AccountSite,
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -308,6 +323,10 @@ enum Drag {
     PackSlider(u16),
 }
 
+/// 账号服务器的地址、密码最长多少字。
+const ADDRESS_MAX: usize = 256;
+const PASSWORD_MAX: usize = 256;
+
 pub struct Menu {
     pub in_world: bool,
     pages: Vec<(Page, f32)>,
@@ -350,6 +369,9 @@ pub struct Menu {
     langs: Vec<(String, String)>,
     lang: usize,
     lang_search: Edit,
+    address: Edit,
+    email: Edit,
+    password: Edit,
     message: (String, String),
     splash: String,
     /// 游戏标题大字。
@@ -407,6 +429,9 @@ impl Menu {
             langs: Vec::new(),
             lang: 0,
             lang_search: Edit::new("", 50),
+            address: Edit::new("", ADDRESS_MAX),
+            email: Edit::new("", 100),
+            password: Edit::secret(PASSWORD_MAX),
             message: Default::default(),
             splash: String::new(),
             logo: String::new(),
@@ -458,6 +483,12 @@ impl Menu {
             Page::Video => self.packs = crate::shaderpacks::list(),
             Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
             Page::Sound => self.devices = audio::Audio::devices(),
+            Page::Account => {
+                let (address, email) = g.login.as_ref().map_or(("", ""), |l| (l.address.as_str(), l.username.as_str()));
+                (self.address, self.email) = (Edit::new(address, ADDRESS_MAX), Edit::new(email, 100));
+                self.password = Edit::secret(PASSWORD_MAX);
+                self.focus = Some(Do::Field(if address.is_empty() { Field::Address } else { Field::Password }));
+            }
             Page::Language => {
                 self.langs = g.languages();
                 self.lang = self.langs.iter().position(|l| l.0 == o.language).unwrap_or(0);
@@ -467,6 +498,18 @@ impl Menu {
             }
             _ => {}
         }
+    }
+
+    /// 账号站的网页：登录着的是它自己说的首页，没登录是填的地址。只认网址，别的不交给系统打开。
+    fn account_site(&self, g: &Gui) -> Option<String> {
+        let l = g.login.as_ref()?;
+        let typed = || account::Api::at_root(&self.address.text()).ok().map(|a| a.root().to_owned());
+        let site = match l.server().filter(|_| l.account().is_some()) {
+            Some(s) => s.1.homepage.clone().unwrap_or_else(|| s.0.root().to_owned()),
+            None => l.account().map(|a| a.root().to_owned()).or_else(typed)?,
+        };
+        let known = site.starts_with("https://") || site.starts_with("http://");
+        (known && !site.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')).then_some(site)
     }
 
     fn new_world(&mut self, g: &Gui, o: &Options) {
@@ -484,7 +527,7 @@ impl Menu {
     }
 
     /// 选的世界预设。
-    fn preset(&self) -> world::generator::WorldPreset {
+    pub(crate) fn preset(&self) -> world::generator::WorldPreset {
         let r = world::generator::installed();
         r.presets()[self.preset % r.presets().len()].clone()
     }
@@ -572,6 +615,9 @@ impl Menu {
                 boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
             }
             Field::LangSearch => &mut self.lang_search,
+            Field::Address => &mut self.address,
+            Field::Email => &mut self.email,
+            Field::Password => &mut self.password,
         }
     }
 
@@ -1034,6 +1080,11 @@ impl Menu {
                     // 搜索框里按回车没事做；起名字时回车 = 确定
                     Kind::Edit(Field::Name) if self.page() == Page::Create => self.press(g, o, Do::Create),
                     Kind::Edit(Field::Name) if !self.name.text().trim().is_empty() => self.press(g, o, Do::SaveName),
+                    Kind::Edit(Field::Address | Field::Email | Field::Password) => {
+                        if self.widgets.iter().any(|w| w.id == Do::SignIn && w.active) {
+                            self.press(g, o, Do::SignIn);
+                        }
+                    }
                     Kind::Edit(_) => {}
                     Kind::World(_) => self.press(g, o, Do::Play),
                     Kind::Lang => self.press(g, o, Do::ApplyLang),
@@ -1118,6 +1169,9 @@ impl Menu {
                 if page == Page::PackOptions {
                     self.pack_apply();
                 }
+                if page == Page::Account {
+                    self.password = Edit::secret(PASSWORD_MAX);
+                }
                 self.pages.pop();
                 (self.focus, self.slider_edit, self.drag) = (None, false, None);
                 self.commit();
@@ -1156,6 +1210,34 @@ impl Menu {
             Do::PackCancel => {
                 self.pack_edits.clear();
                 self.back();
+            }
+            Do::SignIn => {
+                let password = account::Secret::new(self.password.text());
+                if let Some(l) = &mut g.login {
+                    l.sign_in(&self.address.text(), &self.email.text(), password);
+                }
+            }
+            Do::CancelSignIn => {
+                if let Some(l) = &mut g.login {
+                    l.cancel();
+                }
+            }
+            Do::Profile(i) => {
+                if let Some(l) = &mut g.login {
+                    l.choose(i);
+                }
+            }
+            Do::SignOut => {
+                if let Some(l) = &mut g.login {
+                    l.sign_out();
+                }
+                (self.address, self.email) = (Edit::new("", ADDRESS_MAX), Edit::new("", 100));
+                self.focus = Some(Do::Field(Field::Address));
+            }
+            Do::AccountSite => {
+                if let Some(url) = self.account_site(g) {
+                    open_url(&url);
+                }
             }
             Do::Resume => self.cmds.push(Cmd::Resume),
             Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
@@ -1640,6 +1722,11 @@ fn fmt_scrolling(g: &mut Gui, cv: &mut Canvas, s: &str, x0: f32, x1: f32, y: f32
 fn outline(cv: &mut Canvas, [x, y, w, h]: [f32; 4], focused: bool) {
     cv.fill(x, y, x + w, y + h, if focused { 0xFFFF_FFFF } else { 0xFF80_8080 });
     cv.fill(x + 1.0, y + 1.0, x + w - 1.0, y + h - 1.0, 0xFF00_0000);
+}
+
+/// 用浏览器打开网址；调用的地方查过它是 http 或 https。
+fn open_url(url: &str) {
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
 }
 
 fn open_folder(p: &Path) {
