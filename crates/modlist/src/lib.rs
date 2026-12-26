@@ -4,10 +4,19 @@
 
 use modapi::{Env, Hooks, ModDef};
 
-pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD];
+pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD];
 
 /// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
-pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials"];
+pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera"];
+
+/// 模组自带的资源（openspec 变更 polymorph-mod，design.md D1），装 jar 表时加进去（`modjar::Jars::add_bundled`）。没有的是 `None`。
+pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
+    match id {
+        "polymorph" => Some(polymorph::RESOURCES),
+        "realcamera" => Some(realcamera::RESOURCES),
+        _ => None,
+    }
+}
 
 /// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时装 [`OPTIONAL`] 以外的全部）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
 /// 必须是进程里第一件碰注册表的事（design.md D3）；之前有代码碰过时报错，报错里有那次取用的调用栈。

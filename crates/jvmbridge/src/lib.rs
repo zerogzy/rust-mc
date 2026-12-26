@@ -79,9 +79,8 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
     }
     let mut run = Vec::new();
     jars.jars.retain(|j| {
-        if ported.contains(&j.mod_id.as_str()) {
-            return true;
-        }
+        // 移植过的、自带资源的（没有文件）不归桥管
+        let Some(path) = j.path.clone().filter(|_| !ported.contains(&j.mod_id.as_str())) else { return true };
         match select::pick(j) {
             select::Pick::NotJava => true,
             select::Pick::Mixin => {
@@ -89,7 +88,7 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
                 false
             }
             select::Pick::Run(entries) => {
-                run.push((j.mod_id.clone(), j.file_name.clone(), j.path.clone(), entries));
+                run.push((j.mod_id.clone(), j.file_name.clone(), path, entries));
                 true
             }
         }

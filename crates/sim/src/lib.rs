@@ -4,9 +4,11 @@
 //! 每个函数注释里写了对应的原版方法。
 
 pub mod attach;
+pub mod attribute;
 pub mod backpack;
 pub mod behavior;
 pub mod block_entity;
+pub mod border;
 pub mod collide;
 pub mod commands;
 pub mod components;

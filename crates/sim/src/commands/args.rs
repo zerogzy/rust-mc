@@ -33,6 +33,7 @@ pub(crate) enum Ty {
     Int(i32, i32),
     Float(f32, f32),
     Double,
+    DoubleIn(f64, f64),
     /// `StringArgumentType.word`
     Word,
     /// `StringArgumentType.string`：可以加引号。
@@ -63,6 +64,10 @@ pub(crate) enum Ty {
     DisplaySlot,
     Operation,
     BlockPos,
+    /// x、z 两个整数（`ColumnPosArgument`）；y 是执行者的。
+    ColumnPos,
+    /// x、z（`Vec2Argument.vec2()`）；y 是执行者的。
+    Vec2,
     Vec3,
     /// 整数不挪到格子中间的（`Vec3Argument.vec3(false)`）。
     Delta,
@@ -89,6 +94,8 @@ pub(crate) enum Ty {
     Enchantment,
     /// 伤害种类。
     DamageType,
+    /// 原版的属性。
+    Attribute,
     /// 挥手的动作（`SwingAnimationArgument`）。
     SwingAnimation,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
@@ -500,7 +507,7 @@ impl Ty {
                 // Math.round
                 let ticks = (v as f64 * k as f64 + 0.5).floor() as i32;
                 if ticks < min {
-                    return Err(r.error("argument.time.tick_count_too_low", &[&ticks.to_string(), &min.to_string()]));
+                    return Err(r.error("argument.time.tick_count_too_low", &[&min.to_string(), &ticks.to_string()]));
                 }
                 Arg::Int(ticks)
             }
@@ -552,7 +559,13 @@ impl Ty {
                 }
                 Arg::Str(name)
             }
+            Ty::DoubleIn(min, max) => {
+                const DOUBLE: [&str; 4] = ["parsing.double.expected", "parsing.double.invalid", "argument.double.low", "argument.double.big"];
+                Arg::Num(number(r, DOUBLE, min, max)?)
+            }
             Ty::BlockPos => Arg::Pos(coords::read(r, true, false)?),
+            Ty::ColumnPos => Arg::Pos(coords::read_flat(r, true)?),
+            Ty::Vec2 => Arg::Pos(coords::read_flat(r, false)?),
             Ty::Vec3 => Arg::Pos(coords::read(r, false, true)?),
             Ty::Delta => Arg::Pos(coords::read(r, false, false)?),
             Ty::Rotation => Arg::Pos(coords::read_rotation(r)?),
@@ -649,6 +662,13 @@ impl Ty {
                 let id = read_id(r)?;
                 if tags.loot.damage_type(&id, tags).is_none() {
                     return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
+                }
+                Arg::Str(id)
+            }
+            Ty::Attribute => {
+                let id = read_id(r)?;
+                if crate::attribute::Attribute::from_id(&id).is_none() {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:attribute"]));
                 }
                 Arg::Str(id)
             }
@@ -755,7 +775,7 @@ impl Ty {
             Ty::Anchor => &["feet", "eyes"],
             Ty::SwingAnimation => &["none", "whack", "stab"],
             Ty::BlockPos | Ty::Vec3 => &["~ ~ ~"],
-            Ty::Rotation => &["~ ~"],
+            Ty::Rotation | Ty::ColumnPos | Ty::Vec2 => &["~ ~"],
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
             Ty::Heightmap => &["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"],
             Ty::Criteria => &["dummy", "trigger"],

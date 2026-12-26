@@ -263,7 +263,7 @@ impl Game {
                     self.player.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 // LivingEntity.knockback(0.4)：击退抗性（护甲材料）按比例减，减完没了就不动
-                let k = 0.4 * (1.0 - self.player.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
+                let k = 0.4 * (1.0 - self.player.vitals.guard_now().knockback as f64);
                 if k > 0.0 {
                     let d = (self.player.pos - from).with_y(0.0).normalize_or_zero() * k;
                     let v = &mut self.player.delta;
@@ -374,7 +374,8 @@ impl Game {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             let k = 1.0 - d;
-                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), k);
+                            let push = k * (1.0 - self.mobs.list[i].attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE));
+                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), push);
                         }
                     }
                 }

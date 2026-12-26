@@ -6,6 +6,7 @@
 pub mod parkour;
 mod fluids;
 
+use crate::attribute;
 use crate::collide::{self, Aabb, Blocks, Ctx, EPS};
 use glam::{DVec2, DVec3, IVec3};
 use world::BlockId;
@@ -209,6 +210,8 @@ pub struct Player {
     pub speed_modifiers: Vec<(world::Identifier, f32)>,
     /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForPlayer,
+    /// 世界边界（`Level::brief` 每刻抄来）。
+    pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
     /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
@@ -320,6 +323,7 @@ impl Player {
             god: false,
             speed_modifiers: Vec::new(),
             world: Default::default(),
+            border: Default::default(),
             scoping: 0,
             shaking: 0,
             throwing: 0,
@@ -553,12 +557,22 @@ impl Player {
                 return 1.1 + (1.0 - b.friction).max(0.0) * 0.5;
             }
         }
-        self.block_factor(w, |b| b.speed)
+        let k = self.block_factor(w, |b| b.speed);
+        // LivingEntity.getBlockSpeedFactor：lerp(movement_efficiency, k, 1)
+        match self.vitals.attribute(attribute::MOVEMENT_EFFICIENCY, 0.0, 1.0) {
+            Some(e) => k + e as f32 * (1.0 - k),
+            None => k,
+        }
     }
 
     /// getEffectiveGravity：缓降往下掉时最多 0.01。
     fn gravity(&self) -> f64 {
-        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) { GRAVITY.min(0.01) } else { GRAVITY }
+        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) { self.pull().min(0.01) } else { self.pull() }
+    }
+
+    /// 重力属性（`LivingEntity.getDefaultGravity`）。
+    fn pull(&self) -> f64 {
+        self.vitals.attribute(attribute::GRAVITY, 0.0, 1.0).unwrap_or(GRAVITY)
     }
 
     /// 挖掘速度的效果倍数（Player.getDestroySpeed）：急迫每级 +20%，挖掘疲劳 0.3 / 0.09 / 0.0027 / 0.00081。
@@ -624,14 +638,18 @@ impl Player {
     }
 
     /// 移动速度属性（含疾跑修饰）。
-    fn movement_speed_attribute(&self) -> f32 {
+    pub(crate) fn movement_speed_attribute(&self) -> f32 {
         // LivingEntity.tryAddFrost：冻着走得慢
-        let base = WALKING_SPEED - 0.05 * self.vitals.frost() + self.pk_speed_add();
         // 迅捷：ADD_MULTIPLIED_TOTAL 每级 +20%
         let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
         let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
+        let (add, times) = (self.pk_speed_add() - 0.05 * self.vitals.frost(), if self.sprinting { SPRINT_MULTIPLIER } else { 1.0 } * self.burden * more * speed);
+        if let Some(v) = self.vitals.attribute(attribute::Attribute::MovementSpeed, add as f64, times as f64) {
+            return v as f32;
+        }
+        let base = WALKING_SPEED - 0.05 * self.vitals.frost() + self.pk_speed_add();
         (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
     }
 
@@ -1027,7 +1045,7 @@ impl Player {
             v *= 0.2;
         }
         if self.moving_slowly() {
-            v *= SNEAKING_SPEED;
+            v *= self.vitals.attribute(attribute::SNEAKING_SPEED, 0.0, 1.0).map_or(SNEAKING_SPEED, |v| v as f32);
         }
         // modifyInputSpeedForSquareMovement
         let len = v.length();
@@ -1057,9 +1075,13 @@ impl Player {
             None => self.block_factor(w, |b| b.jump),
         };
         // 跳跃提升：每级 +0.1（getJumpBoostPower）
-        let power = JUMP_STRENGTH * factor + self.vitals.amp(crate::vitals::Effect::JumpBoost).map_or(0.0, |a| 0.1 * (a as f32 + 1.0));
-        self.delta.y = self.delta.y.max(power as f64);
+        let strength = self.vitals.attribute(attribute::JUMP_STRENGTH, 0.0, 1.0).map_or(JUMP_STRENGTH, |v| v as f32);
+        let power = strength * factor + self.vitals.amp(crate::vitals::Effect::JumpBoost).map_or(0.0, |a| 0.1 * (a as f32 + 1.0));
         self.tire(if self.sprinting { 0.2 } else { 0.05 });
+        if power <= 1.0e-5 {
+            return;
+        }
+        self.delta.y = self.delta.y.max(power as f64);
         if self.sprinting {
             let a = self.y_rot.to_radians();
             self.delta.x += -(a.sin() as f64) * 0.2;
@@ -1089,21 +1111,27 @@ impl Player {
     /// 原版 LivingEntity.travelInWater / travelInLava。`falling`：移动之前在往下落。
     fn travel_in_water_or_lava(&mut self, w: &impl Blocks, input: DVec3, opts: &Options, falling: bool) {
         let water = self.wet();
+        let pull = self.pull();
         // getFluidFallingAdjustedMovement
         let sink = |s: &Self, y: f64| {
-            if s.sprinting {
+            if s.sprinting || pull == 0.0 {
                 y
-            } else if falling && (y - 0.005).abs() >= 0.003 && (y - GRAVITY / 16.0).abs() < 0.003 {
+            } else if falling && (y - 0.005).abs() >= 0.003 && (y - pull / 16.0).abs() < 0.003 {
                 -0.003
             } else {
-                y - GRAVITY / 16.0
+                y - pull / 16.0
             }
         };
-        self.move_relative(if water { 0.02 * self.pk_swim_speed() } else { 0.02 }, input);
+        // 在水里走得多快（water_movement_efficiency）：越大越像在地上，悬着只有一半
+        let walk = if water { self.vitals.attribute(attribute::WATER_MOVEMENT_EFFICIENCY, 0.0, 1.0).map_or(0.0, |v| v as f32) } else { 0.0 };
+        let walk = if self.on_ground { walk } else { walk * 0.5 };
+        let push = if water { 0.02 * self.pk_swim_speed() } else { 0.02 };
+        self.move_relative(if walk > 0.0 { push + (self.speed - push) * walk } else { push }, input);
         self.do_move(w, self.delta, opts);
         let drag = 0.8f32 as f64;
         if water {
-            let slow = if self.sprinting { 0.9f32 as f64 } else { drag };
+            let slow = if self.sprinting { 0.9f32 } else { 0.8f32 };
+            let slow = if walk > 0.0 { slow + (0.546_000_06 - slow) * walk } else { slow } as f64;
             if self.horizontal_collision && self.on_climbable(w) {
                 self.delta.y = 0.2;
             }
@@ -1116,7 +1144,7 @@ impl Player {
             } else {
                 self.delta *= 0.5;
             }
-            self.delta.y -= GRAVITY / 4.0;
+            self.delta.y -= pull / 4.0;
         }
     }
 
@@ -1280,10 +1308,11 @@ impl Player {
                 }
                 if self.vertical_collision {
                     let cur = self.delta.y;
+                    let pull = self.pull();
                     let under = self.block_on(w, 0.2f32 as f64);
                     let on = reg().block(under);
-                    let spring = below && -cur > GRAVITY && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
-                    let bounce = if !below || -cur <= GRAVITY || self.keys.shift {
+                    let spring = below && -cur > pull && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let bounce = if !below || -cur <= pull || self.keys.shift {
                         0.0
                     } else if on.is("SlimeBlock") {
                         1.0
@@ -1303,7 +1332,7 @@ impl Player {
                         crate::furniture::spring_bounce(under, fell)
                     } else if bounce > 0.0 {
                         let part = movement.y / cur;
-                        (part * GRAVITY - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
+                        (part * pull - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
                     } else {
                         0.0
                     };
@@ -1357,7 +1386,9 @@ impl Player {
         let step = if movement.length_squared() == 0.0 {
             movement
         } else {
-            collide::collect(w, &aabb.expand_towards(movement), self.ctx(), &mut boxes);
+            let reach = aabb.expand_towards(movement);
+            collide::collect(w, &reach, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &reach, &mut boxes);
             collide::collide_with_shapes(movement, &aabb, &boxes)
         };
         let x_col = movement.x != step.x;
@@ -1373,6 +1404,7 @@ impl Player {
                 up = up.expand_towards(DVec3::new(0.0, -1.0e-5, 0.0));
             }
             collide::collect(w, &up, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &up, &mut boxes);
             let skip = step.y as f32;
             // collectCandidateStepUpHeights：碰撞盒的 Y 坐标里，相对脚底在 [0, 0.6] 内的。
             let mut cands: Vec<f32> = Vec::new();
@@ -1401,7 +1433,8 @@ impl Player {
 
     /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
     pub fn step_height(&self) -> f32 {
-        STEP_HEIGHT + if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 }
+        let heels = if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 };
+        self.vitals.attribute(attribute::STEP_HEIGHT, heels as f64, 1.0).map_or(STEP_HEIGHT + heels, |v| v as f32)
     }
 
     /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。

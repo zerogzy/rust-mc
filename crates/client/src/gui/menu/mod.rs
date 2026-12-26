@@ -41,7 +41,6 @@ pub enum Page {
     Access,
     Language,
     Skin,
-    RealCamera,
     /// 世界选项和它的弹窗、子页面（world-options）。
     World,
     LockDifficulty,
@@ -100,7 +99,6 @@ impl Page {
             Access => "minecraft:menu/access",
             Language => "minecraft:menu/language",
             Skin => "minecraft:menu/skin",
-            RealCamera => "minecraft:menu/realcamera",
             World => "minecraft:menu/world",
             LockDifficulty => "minecraft:menu/lock_difficulty",
             GameRules => "minecraft:menu/game_rules",
@@ -129,7 +127,7 @@ impl Page {
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
         let all = [
-            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
+            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
             Direct, AddServer,
         ];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
