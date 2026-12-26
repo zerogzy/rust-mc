@@ -4,6 +4,7 @@
 //! - [`Commands`]：引擎自己的状态（记分板、标签、存储、排期、函数库）和入口；
 //! - [`Host`]：引擎要用的世界、玩家、生物、物品栏、聊天栏，client 和测试各实现一份。
 
+mod advancement;
 mod args;
 mod block_nbt;
 mod clock;
@@ -26,21 +27,25 @@ mod numbers;
 pub mod packs;
 mod particle_args;
 pub mod path;
+mod riding;
 pub mod scoreboard;
 mod selector;
 mod slots;
 pub mod snbt;
 mod source;
+mod spectating;
 pub mod team;
 mod trace;
 mod tree;
 mod usage;
 
+pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
 pub use cmd::poi_tags;
 pub use component::Line;
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use spectating::Watching;
 pub use scoreboard::Sidebar;
 pub use tree::Parsed;
 
@@ -132,6 +137,12 @@ pub trait Host {
     fn riding(&self) -> Option<u32> {
         None
     }
+    /// 玩家骑上这只生物，照平时骑它那样；平时骑不了的是 false，命令引擎自己让玩家坐上去。
+    fn mount(&mut self, _mob: u32) -> bool {
+        false
+    }
+    /// 玩家从骑着的生物、坐着的椅子上下来，站在原地。
+    fn unmount(&mut self) {}
     /// 改世界出生点和朝向（`ServerLevel.setRespawnData`）。没有出生点的宿主不用管。
     fn set_world_spawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
     /// 改玩家的重生点，强制的（`ServerPlayer.setRespawnPosition`，`forced` 是真）。
@@ -260,6 +271,10 @@ pub struct Commands {
     uuids: HashMap<EntityId, [i32; 4]>,
     /// 实体的 NBT 里引擎没有对应东西的键（design.md D3）。
     extra: HashMap<EntityId, nbt::Compound>,
+    /// 命令让谁骑着谁：(骑的, 坐骑)，先骑上的在前（commands-entity-actions design.md D3）。
+    riding: Vec<(EntityId, EntityId)>,
+    /// 旁观者附在谁身上（design.md D7）。
+    watching: Option<Watching>,
     lib: function::Library,
     /// 按时刻排，同一刻的先排的在前（`TimerQueue`）。
     schedule: Vec<Scheduled>,
@@ -279,6 +294,9 @@ pub struct Commands {
     clocks: clock::Clocks,
     /// 队伍或成员变过，生物要看的那张表该换了。
     teams_changed: bool,
+    /// 玩家的进度，和上一刻的玩家（advancements）。
+    progress: advancement::Progress,
+    watch: advancement::Watch,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -298,9 +316,21 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
 /// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
 /// （`RecipeCraftingHolder.setRecipeUsed`）。不是原版配方做的不管（commands-items design.md D11）。
 pub fn may_craft(known: &BTreeSet<String>, item: &str, grid: &[Slot]) -> bool {
-    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
-    let by = loot::crafted_by(item, &grid);
+    let by = crafted_by(item, grid);
     by.is_empty() || by.iter().any(|id| known.contains(id))
+}
+
+/// 用这些材料做出这种物品的原版配方（完整 id）。
+fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
+    let grid: Vec<&str> = grid.iter().flatten().map(|s| s.name()).collect();
+    loot::crafted_by(item, &grid)
+}
+
+/// 玩家从合成格里拿走了 `out`，`grid` 是扣掉之前的材料（`RecipeCraftingHolder.awardUsedRecipes`）。
+pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
+    if let Some(id) = crafted_by(out, grid).into_iter().next() {
+        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().copied().flatten().collect(), ..Done::default() });
+    }
 }
 
 /// 没写命名空间的补上 `minecraft:`。
@@ -374,6 +404,7 @@ impl Commands {
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+        self.relisten();
     }
 
     /// 把战利品表、谓词、修饰器、附魔全部读一遍（官方 jar 的平时用到才读）：有几份，和写得不对的。对照测试用。
@@ -407,6 +438,8 @@ impl Commands {
                 return Outcome { error: Some(e), results: Vec::new(), feedback };
             }
         };
+        // 执行之前做的事先算（advancements design.md D1）
+        self.settle(host);
         let source = Source::player(host, level).with(|s| s.callbacks.push(source::Callback::Top));
         let mut c = exec::Ctx::new(self, host);
         c.run_command(parsed, source);
@@ -450,6 +483,7 @@ impl Commands {
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
     pub fn tick(&mut self, host: &mut dyn Host) {
         self.track(host);
+        self.notice(host);
         self.sweep(host);
         self.roll_chests(host);
         self.profile_tick(host);
@@ -578,8 +612,15 @@ impl Commands {
         if !extra.is_empty() {
             v["extra"] = json!(extra);
         }
+        let riding: Vec<[String; 2]> = self.riding.iter().filter_map(|(a, b)| Some([key(a)?, key(b)?])).collect();
+        if !riding.is_empty() {
+            v["riding"] = json!(riding);
+        }
         if !self.recipes.is_empty() {
             v["recipes"] = json!(*self.recipes);
+        }
+        if let Some(p) = self.save_progress() {
+            v["advancements"] = p;
         }
         if self.clocks != Default::default() {
             v["clocks"] = json!(self.clocks);
@@ -607,6 +648,7 @@ impl Commands {
         self.teams_changed = true;
         self.clocks = part(v, "clocks");
         self.recipes = Arc::new(part(v, "recipes"));
+        self.restore_progress(v.get("advancements"));
         self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
@@ -623,7 +665,7 @@ impl Commands {
             let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
             let data = t["data"].as_str().and_then(compound).unwrap_or_default();
             self.next_thing = self.next_thing.max(id as u32);
-            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data });
+            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
         }
         self.things.sort_by_key(|t| t.id);
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
@@ -642,6 +684,7 @@ impl Commands {
         self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags").into_iter().filter_map(|(k, t)| Some((find(&k)?, t))).collect();
         self.uuids = part::<BTreeMap<String, [i32; 4]>>(v, "uuids").into_iter().filter_map(|(k, u)| Some((find(&k)?, u))).collect();
         self.extra = part::<BTreeMap<String, String>>(v, "extra").into_iter().filter_map(|(k, s)| Some((find(&k)?, compound(&s)?))).collect();
+        self.riding = part::<Vec<[String; 2]>>(v, "riding").iter().filter_map(|[a, b]| Some((find(a)?, find(b)?))).collect();
         self.storage = part::<BTreeMap<String, String>>(v, "storage")
             .into_iter()
             .filter_map(|(k, s)| match compound(&s) {

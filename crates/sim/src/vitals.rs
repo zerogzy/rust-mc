@@ -63,11 +63,16 @@ pub enum Cause {
     PlayerAttack,
     /// 说不上来的（generic）。
     Generic,
+    /// 按数据来的种类（`damage` 命令）：护甲、难度这些照它的标签算。
+    Typed(crate::damage_type::Typed),
 }
 
 impl Cause {
     /// 护甲减不了（damage_type 标签 bypasses_armor）。
     pub fn bypasses_armor(self) -> bool {
+        if let Cause::Typed(t) = self {
+            return t.ty.is("bypasses_armor");
+        }
         matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
     }
 
@@ -106,12 +111,54 @@ impl Cause {
             Cause::Fusion => "mekanismgenerators.fusion",
             Cause::PlayerAttack => "player",
             Cause::Generic => "generic",
+            Cause::Typed(t) => &t.ty.message_id,
+        }
+    }
+
+    /// 伤害种类的完整 id（`DamageTypes`），数据包的谓词看它。
+    pub fn kind_id(self) -> &'static str {
+        match self {
+            Cause::Fall => "minecraft:fall",
+            Cause::Stalagmite => "minecraft:stalagmite",
+            Cause::Lava => "minecraft:lava",
+            Cause::InFire => "minecraft:in_fire",
+            Cause::OnFire => "minecraft:on_fire",
+            Cause::Cactus => "minecraft:cactus",
+            Cause::BerryBush => "minecraft:sweet_berry_bush",
+            Cause::Drown => "minecraft:drown",
+            Cause::InWall => "minecraft:in_wall",
+            Cause::Starve => "minecraft:starve",
+            Cause::Freeze => "minecraft:freeze",
+            Cause::Anvil => "minecraft:falling_anvil",
+            Cause::Explosion => "minecraft:explosion",
+            Cause::Lightning => "minecraft:lightning_bolt",
+            Cause::Void => "minecraft:out_of_world",
+            Cause::Magic => "minecraft:magic",
+            Cause::Wall => "minecraft:fly_into_wall",
+            Cause::Firework => "minecraft:fireworks",
+            Cause::Fan => "minecraft:ceiling_fan",
+            Cause::WallSlide => "parcool:wall_slide",
+            Cause::Mob(crate::mob::Kind::Bee) => "minecraft:sting",
+            Cause::Mob(_) => "minecraft:mob_attack",
+            Cause::StoveBurn => "farmersdelight:stove_burn",
+            Cause::WireShock => "immersiveengineering:wire_shock",
+            Cause::Crushed => "immersiveengineering:crushed",
+            Cause::Sawmill => "immersiveengineering:sawmill",
+            Cause::RazorWire => "immersiveengineering:razor_wire",
+            Cause::RazorShock => "immersiveengineering:razor_shock",
+            Cause::Flarestack => "immersivepetroleum:flarestack",
+            Cause::HotFloor => "minecraft:hot_floor",
+            Cause::Fusion => "mekanismgenerators:fusion",
+            Cause::PlayerAttack => "minecraft:player_attack",
+            Cause::Generic => "minecraft:generic",
+            Cause::Typed(t) => &t.ty.id,
         }
     }
 
     fn exhaustion(self) -> f32 {
         match self {
             Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
+            Cause::Typed(t) => t.ty.exhaustion,
             _ => 0.0,
         }
     }
@@ -122,6 +169,7 @@ impl Cause {
             Cause::Drown => "entity.player.hurt_drown",
             Cause::BerryBush => "entity.player.hurt_sweet_berry_bush",
             Cause::Freeze => "entity.player.hurt_freeze",
+            Cause::Typed(t) => t.ty.sound,
             _ => "entity.player.hurt",
         }
     }
@@ -761,33 +809,35 @@ impl Player {
 
     /// LivingEntity.hurtServer。返回有没有真的受伤。`view` 给受伤、死亡事件的处理器看（mod-entity-ai design.md D9）。
     pub fn hurt_in(&mut self, view: &dyn View, cause: Cause, damage: f32) -> bool {
-        let safe = !self.mortal() && cause != Cause::Void;
-        if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator {
+        let safe = !self.mortal() && !cause.bypasses_invulnerability();
+        if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator && cause == Cause::Void {
             return false;
         }
         // Player.isInvulnerableTo：溺水、摔落、火、冻伤四类各有一条规则管着（`Level::brief` 抄来的）
         let rules = &self.world;
-        let off = match cause {
-            Cause::Drown => !rules.drowning,
-            Cause::Fall | Cause::Stalagmite => !rules.fall,
-            Cause::InFire | Cause::OnFire | Cause::Lava | Cause::HotFloor => !rules.fire,
-            Cause::Freeze => !rules.freeze,
-            _ => false,
+        let on = if cause.rule_drown() {
+            rules.drowning
+        } else if cause.rule_fall() {
+            rules.fall
+        } else if cause.rule_fire() {
+            rules.fire
+        } else {
+            rules.freeze || !cause.rule_freeze()
         };
-        if off {
+        if !on {
             return false;
         }
         // Player.hurtServer：随难度变的伤害（生物打的、爆炸）；和平难度是 0，不算受伤
-        let damage = if matches!(cause, Cause::Mob(_) | Cause::Explosion) { rules.difficulty.scale(damage) } else { damage };
+        let damage = if cause.scales() { rules.difficulty.scale(damage) } else { damage };
         if damage == 0.0 {
             return false;
         }
         // 抗火：is_fire 的伤害（火里、身上着火、岩浆）全免
-        if self.vitals.has(Effect::FireResistance) && matches!(cause, Cause::InFire | Cause::OnFire | Cause::Lava | Cause::StoveBurn) {
+        if self.vitals.has(Effect::FireResistance) && cause.is_fire() {
             return false;
         }
         // 森罗烧烤 InvincibleHandler：无敌时什么都不吃（/kill 除外），挡一下响盾牌声
-        if self.vitals.has(Effect::Invincible) && cause != Cause::Void {
+        if self.vitals.has(Effect::Invincible) && !cause.bypasses_invulnerability() {
             if self.vitals.cooldown <= 14 {
                 self.vitals.cooldown = 20;
                 self.sound("item.shield.block", 0.7, 1.25, 0.0);
@@ -807,7 +857,7 @@ impl Player {
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
-        let full = v.cooldown <= 10;
+        let full = v.cooldown <= 10 || cause.bypasses_cooldown();
         let mut left = if full {
             v.cooldown = ticks;
             v.hurt_time = 10;
@@ -824,12 +874,12 @@ impl Player {
         if !bypass {
             left = v.guard.absorb(left);
         }
-        if cause == Cause::Explosion {
+        if cause.is_explosion() {
             left *= v.guard.blast.clamp(0.0, 2.0);
         }
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)
-            && cause != Cause::Void
+            && !cause.bypasses_resistance()
         {
             left *= (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0);
         }
@@ -881,7 +931,7 @@ impl Player {
             format!("death.fell.accident.{}", self.climbed.unwrap_or("generic"))
         };
         // 被谁打死的接在冒号后面
-        self.vitals.dead = Some(if let Cause::Mob(k) = cause { format!("{key}:{}", k.spec().name) } else { key });
+        self.vitals.dead = Some(if let Some(k) = cause.mob() { format!("{key}:{}", k.spec().name) } else { key });
         self.vitals.using = false;
         (self.flying, self.sprinting) = (false, false);
         let a = self.y_rot.to_radians();

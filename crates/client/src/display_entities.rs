@@ -56,9 +56,10 @@ fn orientation(t: &Thing, cam: (f32, f32)) -> Quat {
 }
 
 /// 命令实体里要画的那些：`marker`、`interaction` 不画；没有东西可画的（空气、没有物品）也不画。
-pub fn collect(things: &[Thing], cam: (f32, f32)) -> Vec<Shown> {
+/// `pt`：两刻之间走到哪了，骑着东西的照它补。
+pub fn collect<'a>(things: impl IntoIterator<Item = &'a Thing>, cam: (f32, f32), pt: f32) -> Vec<Shown> {
     things
-        .iter()
+        .into_iter()
         .filter_map(|t| {
             let shape = match t.kind {
                 ThingKind::BlockDisplay => Shape::Block(t.block().filter(|b| *b != world::AIR)?),
@@ -80,7 +81,7 @@ pub fn collect(things: &[Thing], cam: (f32, f32)) -> Vec<Shown> {
             };
             // 缩放是 0 的矩阵拆开、写得太大的数会算出 NaN：画不出来，跳过
             let m = Mat4::from_quat(orientation(t, cam)) * t.matrix();
-            m.is_finite().then_some(Shown { shape, pos: t.pos, m })
+            m.is_finite().then_some(Shown { shape, pos: t.pos - t.slide * (1.0 - pt as f64), m })
         })
         .collect()
 }
@@ -165,7 +166,7 @@ mod tests {
 
     #[test]
     fn billboard_orientation() {
-        let line = |nbt: &str| collect(&[Thing::from_nbt(ThingKind::TextDisplay, DVec3::new(1.0, 2.0, 3.0), nbt)], (90.0, 30.0)).remove(0);
+        let line = |nbt: &str| collect(&[Thing::from_nbt(ThingKind::TextDisplay, DVec3::new(1.0, 2.0, 3.0), nbt)], (90.0, 30.0), 1.0).remove(0);
         // fixed：实体自己的朝向（这里是 0），矩阵就是 transformation
         let s = line(r#"{text:"hi"}"#);
         assert!(s.m.abs_diff_eq(Mat4::IDENTITY, 1e-6), "{:?}", s.m);
