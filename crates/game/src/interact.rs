@@ -318,6 +318,8 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
+            // 世界选项的
+            Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } => {}
             // 容器和界面的归 `menu`，枪的归 `guns`，成片放置的归 `effortless`，[`crate::Game::act`] 先拿走了
             Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Gun(_) | Action::Build(_) | Action::BuildHistory { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
@@ -2137,6 +2139,17 @@ impl crate::Game {
             self.menu_action(a, w);
             return Outcome::default();
         }
+        // 世界选项（openspec 变更 world-options D1）
+        match a {
+            Action::ChangeDifficulty { difficulty } => self.change_difficulty(difficulty),
+            Action::LockDifficulty { locked } => self.lv.difficulty_locked = locked,
+            Action::SetGameRules { entries } => self.set_game_rules(entries),
+            a => return self.act_in_world(a, w),
+        }
+        Outcome::default()
+    }
+
+    fn act_in_world(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         match a {
             Action::Gun(a) => {
                 self.gun_act(a, w);

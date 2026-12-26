@@ -99,7 +99,7 @@ impl Fx {
                 }
                 Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
                 Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
-                Show::Particles(c) => self.world.fx.put(&c, eye),
+                Show::Particles(c) => self.world.put_particles(&c, eye),
                 Show::Explode { center, radius, volume } => {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
                     self.sounds.play(SND_BLOCK, "entity.generic.explode", Some(center.as_vec3()), volume, (1.0 + (a - b) * 0.2) * 0.7);

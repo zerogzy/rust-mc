@@ -6,13 +6,17 @@ mod compute;
 pub(super) mod data;
 mod datapack;
 pub(super) mod debug;
-mod execute;
+mod enchant;
+pub(super) mod execute;
 mod function;
-mod on;
+mod item;
+mod loot;
+pub(super) mod on;
 mod output;
 mod player;
 mod profile;
 pub(super) mod random;
+mod recipe;
 mod rules;
 mod scoreboard;
 mod structure;
@@ -22,6 +26,7 @@ mod terrain;
 mod time;
 mod world;
 
+pub(super) use loot::{spilled, unpack as unpack_loot};
 pub use terrain::poi_tags;
 
 use super::args::Ty;
@@ -43,14 +48,10 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("clone", Gamemasters),
         ("damage", Gamemasters),
         ("dialog", Gamemasters),
-        ("enchant", Gamemasters),
         ("experience", Gamemasters),
         ("forceload", Gamemasters),
-        ("item", Gamemasters),
-        ("loot", Gamemasters),
         ("posteffect", Gamemasters),
         ("publish", Owners),
-        ("recipe", Gamemasters),
         ("ride", Gamemasters),
         ("rotate", Gamemasters),
         ("spectate", Gamemasters),
@@ -82,6 +83,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(world::nodes());
     all.extend(structure::nodes());
     all.push(terrain::fillbiome_node());
+    all.extend([item::node(), loot::node(), enchant::node(), recipe::node()]);
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {
