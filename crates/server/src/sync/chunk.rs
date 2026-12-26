@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender as Tx, channel};
 use world::BlockId;
 use world::chunks::{Change, ChunkStore};
-use world::fast::Map;
+use world::fast::{Map, Set};
 use world::wire::{Changes, Names, Outgoing, Sender, Update, View, encode};
 
 type Col = (i32, i32);
@@ -26,9 +26,16 @@ pub struct Seen {
     named: bool,
     view: Option<View>,
     pub sender: Sender,
+    /// 他手里哪些列的方块实体已经给过（[`super::block_entity`]）。他那边列没了，方块实体也跟着没。
+    pub(super) entities: Set<Col>,
 }
 
 impl Seen {
+    /// 单人：加载着的全部列都递过了。
+    pub(super) fn local(&self) -> bool {
+        self.named
+    }
+
     /// 他手里有的、等着发的一共几列还没发完。
     pub fn pending(&self) -> usize {
         self.sender.pending()
@@ -53,6 +60,7 @@ impl Seen {
     }
 
     fn leave(&mut self, to: &ConnectionHandle, c: Col) {
+        self.entities.remove(&c);
         if self.sender.leave(c) {
             let _ = to.send(ClientboundForgetLevelChunk { pos: [c.0, c.1] });
         }
@@ -207,6 +215,11 @@ impl Chunks {
     /// 同一个进程里的玩家：变化原样递过去，不编码、不限速（openspec 变更 chunk-replica D1）。
     fn send_local(&self, store: &ChunkStore, players: &mut [ServerPlayer], views: &[Option<View>], changes: &[Change]) {
         for (p, _) in players.iter_mut().zip(views).filter(|(p, v)| v.is_some() && p.connection.is_memory_connection()) {
+            for change in changes {
+                if let Change::Unload(c) = change {
+                    p.seen.chunk.entities.remove(c);
+                }
+            }
             // 第一次递现在有的全部列：之前的变化可能让别人取走了
             let list: Vec<Change> = if std::mem::replace(&mut p.seen.chunk.named, true) {
                 changes.to_vec()

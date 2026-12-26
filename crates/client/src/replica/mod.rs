@@ -1,6 +1,7 @@
 //! 客户端手里的世界：只由收到的包和它自己每刻的推进更新，画面和声音读它，不读 `Game`
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
+pub mod block_entity;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
@@ -35,6 +36,7 @@ pub struct Replica {
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
+    pub block_entities: block_entity::BlockEntities,
     /// 网络上的服务器才发：自己是谁、什么模式，在哪。
     pub login: Option<ClientboundLogin>,
     pub position: position::Position,
@@ -63,6 +65,7 @@ impl Replica {
             // 重新进配置阶段以后服务端会从头发一遍
             ClientEvent::Joined { .. } => {
                 self.chunk.reset();
+                self.block_entities.clear();
                 self.objects = Default::default();
             }
             ClientEvent::Reconfiguring => {}
@@ -81,7 +84,16 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() {
+            return;
+        }
+        self.block_entities.columns(p);
+        match self.block_entities.packet(p, &self.chunk) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(why) => return self.chunk.fault = Some(why),
+        }
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
@@ -104,6 +116,7 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     connection.tick(&mut ());
     connection.process(to, Replica::event);
     to.chunk.flush();
+    to.block_entities.changed(&to.chunk.out, &to.chunk);
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
     }
@@ -180,6 +193,14 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         std::mem::take(&mut to.chunk.out)
+    }
+
+    /// 方块实体：紧跟在 [`Self::chunks`] 后面，走过一刻或者区块有变化时才要调。连着别的服务器时由它发。
+    pub fn block_entities(&mut self, game: &Game, store: &ChunkStore, to: &mut Replica) {
+        if !self.remote {
+            self.server.send_block_entities(&game.lv, store);
+            deliver(&mut self.connection, to);
+        }
     }
 
     /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。

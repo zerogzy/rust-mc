@@ -19,7 +19,7 @@ use world::id::Identifier;
 
 mod data;
 pub(crate) use data::fit;
-pub use data::{BlockEntityData, Extra, Tag, fresh_extra};
+pub use data::{BlockEntityData, Extra, Tag, fresh_extra, fresh_extra_of};
 
 /// 开关回调（`ContainerOpenersCounter.onOpen`、`onClose`）：参数是方块实体所在的格子，方块状态用 `c.get(pos)` 取。
 pub type OpenerFn = fn(&mut BlockCtx, IVec3);
@@ -176,9 +176,14 @@ pub fn of_state(state: BlockId) -> Option<&'static Registered> {
     t.of(world::blocks::reg().state(state).block)
 }
 
+/// 装好的表里叫 `id`（完整 id）的类型。
+fn named(id: &str) -> Option<&'static Registered> {
+    TABLE.get()?.types.iter().find(|r| r.id.as_str() == id)
+}
+
 /// 装好的表里有没有类型 `id`（完整 id）。
 pub fn exists(id: &str) -> bool {
-    TABLE.get().is_some_and(|t| t.types.iter().any(|r| r.id.as_str() == id))
+    named(id).is_some()
 }
 
 /// 方块状态 `state` 的方块实体的每刻回调。
