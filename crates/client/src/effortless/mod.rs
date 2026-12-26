@@ -629,7 +629,8 @@ impl Eff {
             survival: !who.creative,
         };
         let bbox = who.bbox;
-        pattern::apply(&self.pattern, &b, inv, &mut |item, op| e.placement_state(item, who.use_at(op), &bbox))
+        // 点了第一下以后手里可能换成了不是方块的东西：这几格放不出来
+        pattern::apply(&self.pattern, &b, inv, &mut |item, op| reg().as_block(item).and_then(|_| e.placement_state(item, who.use_at(op), &bbox)))
     }
 
     /// 提示框的内容（showSummaryTooltip）。
