@@ -528,7 +528,7 @@ impl<W: EditWorld> Ctx<'_, W> {
     }
 }
 
-pub fn tick(w: &impl EditWorld, lv: &Level, weather: &sim::weather::Weather, out: &mut World, snd: &mut Sounds, center: IVec3) {
+pub fn tick(w: &impl EditWorld, lv: &Level, seen: &crate::replica::block_entity::BlockEntities, weather: &sim::weather::Weather, out: &mut World, snd: &mut Sounds, center: IVec3) {
     let seed = ((out.rng.f() * 1e7) as u64 ^ lv.time << 24).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let thunder = (weather.is_thundering() && weather.is_raining()).then_some(lv.time);
     let mut c = Ctx { w, out, snd, r: Rng::new(seed), raining: weather.is_raining(), thunder };
@@ -544,7 +544,7 @@ pub fn tick(w: &impl EditWorld, lv: &Level, weather: &sim::weather::Weather, out
         }
     }
     // StoveBlockEntity.particleTick：点着的炉灶上每样东西 20% 冒三缕烟
-    for (&p, be) in &lv.entities {
+    for (p, be) in seen.iter() {
         if (p - center).abs().max_element() > 32 || sim::level::kind(c.get(p)) != sim::level::Kind::FdStove || !reg().is(c.get(p), "lit", "true") {
             continue;
         }
@@ -566,7 +566,7 @@ pub fn tick(w: &impl EditWorld, lv: &Level, weather: &sim::weather::Weather, out
         }
     }
     // GrillLoopSound：点着、架上有串就一直滋滋响（0.65 音量，声源在 y+0.35）
-    for (&p, be) in &lv.entities {
+    for (p, be) in seen.iter() {
         let id = c.get(p);
         if (p - center).abs().max_element() > 24 || sim::level::kind(id) != sim::level::Kind::KgGrill || !reg().is(id, "lit", "true") || be.items.iter().all(|s| s.is_none()) {
             continue;

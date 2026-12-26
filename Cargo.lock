@@ -3849,6 +3849,7 @@ dependencies = [
  "net",
  "profile",
  "protocol",
+ "serde",
  "serde_json",
  "sim",
  "socket2",

@@ -21,13 +21,15 @@ pub mod wires;
 use glam::{DVec3, IVec3};
 use sim::furniture::{CHANNELS, front, kitchen};
 use sim::item::Stack;
-use sim::level::{Kind as K, Level, kind};
+use sim::furniture::power::Homes;
+use sim::level::{Kind as K, kind};
 use sim::place::{facing_of, vec};
 use std::collections::HashMap;
 use world::BlockId;
 use world::blocks::reg;
 
 use crate::entities::{Kind, World};
+use crate::replica::block_entity::BlockEntities;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::options::SND_BLOCK;
@@ -134,7 +136,7 @@ impl Rig {
         self.flips.get(&(p, i)).map(|&t| ((t as f32 + pt) / FLIP as f32).min(1.0))
     }
 
-    pub fn tick(&mut self, lv: &Level, get: impl Fn(IVec3) -> BlockId, ear: DVec3, out: &mut World, snd: &mut Sounds) {
+    pub fn tick(&mut self, seen: &BlockEntities, get: impl Fn(IVec3) -> BlockId, ear: DVec3, out: &mut World, snd: &mut Sounds) {
         self.flips.retain(|&(p, _), t| {
             *t += 1;
             if *t >= FLIP {
@@ -160,7 +162,7 @@ impl Rig {
             *left > 0
         });
         self.fans.retain(|&p, _| kind(get(p)) == K::Fan);
-        for (&p, be) in &lv.entities {
+        for (p, be) in seen.iter() {
             let Some(h) = be.home.as_deref() else { continue };
             let c = p.as_dvec3() + 0.5;
             let d = c.distance_squared(ear);
@@ -203,7 +205,7 @@ impl Rig {
                     }
                 }
                 K::Pan if be.items[0].is_some() => {
-                    let cooking = lv.entities.get(&(p - IVec3::Y)).and_then(|b| b.home.as_ref()).is_some_and(|h| h.working);
+                    let cooking = seen.home(p - IVec3::Y).is_some_and(|h| h.working);
                     if (cooking || h.turn) && !self.flips.contains_key(&(p, 0)) {
                         hum(0, "frying_pan.sizzling", 8.0, c, 1.0, if h.turn { 0.8 } else { 1.0 });
                     }
