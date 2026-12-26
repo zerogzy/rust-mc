@@ -294,6 +294,17 @@ fn modify_color_hex_forms() {
     }
 }
 
+// commands-display / 路标命令 / 改颜色（`/help` 里两种写法的参数都叫 color，同 `WaypointCommand`）
+#[test]
+fn both_color_arguments_have_the_vanilla_name() {
+    let (mut g, mut w) = start();
+    let help = |g: &mut Game, w: &mut Flat, line: &str| g.command(&format!("/help {line}"), w, &tr).into_iter().map(|l| l.0).collect::<Vec<_>>();
+    assert_eq!(help(&mut g, &mut w, "waypoint modify @s color hex"), ["/waypoint modify @s color hex <color>"]);
+    let mut all = help(&mut g, &mut w, "waypoint modify @s color");
+    all.sort();
+    assert_eq!(all, ["/waypoint modify @s color <color>", "/waypoint modify @s color hex <color>", "/waypoint modify @s color reset"]);
+}
+
 // commands-display / 路标命令 / 改颜色（存在实体 NBT 里的数：`hex` 写的带不透明的高 8 位，有名字的颜色不带；`HexColorArgument`、`TeamColor.rgb`）
 #[test]
 fn icon_color_in_entity_data() {

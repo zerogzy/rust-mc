@@ -73,7 +73,7 @@ fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn waypoint() -> Node {
     let color = lit("color")
         .then(arg("color", Ty::TeamColor).run(set_color))
-        .then(lit("hex").then(arg("hex", Ty::HexColor).run(set_color)))
+        .then(lit("hex").then(arg("color", Ty::HexColor).run(set_color)))
         .then(lit("reset").run(reset_color));
     let style = lit("style").then(lit("reset").run(set_style)).then(lit("set").then(arg("style", Ty::Id).run(set_style)));
     lit("waypoint").then(lit("list").run(list)).then(lit("modify").then(arg("waypoint", Ty::ENTITY).then(color).then(style)))
@@ -110,8 +110,8 @@ fn edit(c: &mut Ctx, s: &Source, a: &Args, f: impl FnOnce(&mut Compound)) -> Res
 }
 
 fn set_color(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    // 只有 hex 写的带不透明度（`ARGB.color`）
-    let (color, shown) = match a.opt_int("hex") {
+    // 两种写法的参数都叫 color：hex 的读出来是数，带不透明度（`ARGB.color`）；有名字的是字
+    let (color, shown) = match a.opt_int("color") {
         Some(v) => (v as u32 | 0xFF00_0000, format!("{:06X}", v & 0xFF_FFFF)),
         None => {
             let name = a.str("color")?;
