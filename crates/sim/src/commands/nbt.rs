@@ -227,6 +227,51 @@ pub(super) fn java_float(v: impl Into<f64> + fmt::Debug + fmt::UpperExp + Copy) 
     }
 }
 
+/// Java 的 `String.format("%.<n>f", v)`：在最短的十进制写法上四舍五入（Rust 的 `{:.n}` 正好一半时取偶数）。
+pub(super) fn java_fixed(v: f64, n: usize) -> String {
+    if v.is_infinite() {
+        return if v > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+    }
+    let s = v.to_string();
+    let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
+    if frac.len() <= n {
+        return format!("{v:.n$}");
+    }
+    let up = frac.as_bytes()[n] >= b'5';
+    let mut d: Vec<u8> = int.bytes().chain(frac.bytes().take(n)).collect();
+    if up {
+        let mut i = d.len();
+        loop {
+            if i == 0 || d[i - 1] == b'-' {
+                d.insert(i, b'1');
+                break;
+            }
+            i -= 1;
+            if d[i] != b'9' {
+                d[i] += 1;
+                break;
+            }
+            d[i] = b'0';
+        }
+    }
+    if n > 0 {
+        d.insert(d.len() - n, b'.');
+    }
+    d.into_iter().map(char::from).collect()
+}
+
+#[cfg(test)]
+mod fixed_tests {
+    use super::java_fixed;
+
+    #[test]
+    fn rounds_half_up() {
+        for (v, n, want) in [(2.25, 1, "2.3"), (100.5, 0, "101"), (9.995, 2, "10.00"), (-0.125, 2, "-0.13"), (-9.95, 1, "-10.0"), (3.0, 2, "3.00"), (1.004, 2, "1.00"), (f64::MAX * 2.0, 2, "Infinity")] {
+            assert_eq!(java_fixed(v, n), want, "{v}");
+        }
+    }
+}
+
 /// `StringTag.quoteAndEscape`：里面先出现哪种引号，外面就用另一种。
 pub fn quote(s: &str) -> String {
     let q = match s.chars().find(|c| matches!(c, '"' | '\'')) {

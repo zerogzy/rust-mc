@@ -34,8 +34,15 @@ impl Rng {
 
 /// Entity.move 的简化版（只和方块碰撞）：返回 (实际位移, 着地, 水平 x 撞了, 水平 z 撞了)。
 pub fn move_box(w: &impl Blocks, bb: &Aabb, m: DVec3) -> (DVec3, bool, bool, bool) {
+    move_with(w, bb, m, |_, _| {})
+}
+
+/// 同 [`move_box`]，`more` 再放进去几面墙（世界边界；粒子不看它）。
+fn move_with(w: &impl Blocks, bb: &Aabb, m: DVec3, more: impl FnOnce(&Aabb, &mut Vec<Aabb>)) -> (DVec3, bool, bool, bool) {
     let mut boxes = Vec::new();
-    collect(w, &bb.expand_towards(m), Ctx::default(), &mut boxes);
+    let reach = bb.expand_towards(m);
+    collect(w, &reach, Ctx::default(), &mut boxes);
+    more(&reach, &mut boxes);
     let r = collide_with_shapes(m, bb, &boxes);
     let on_ground = m.y != r.y && m.y < 0.0;
     (r, on_ground, m.x != r.x, m.z != r.z)
@@ -142,14 +149,14 @@ impl Drops {
     /// 每游戏刻：移动、合并、拾取。返回这一刻捡起来的东西在哪（播声音用）。
     /// `p` 是玩家（碰撞箱、捡起事件里的玩家，mod-interaction-events design.md D7）。
     pub fn tick(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
-        self.drift(w);
+        self.drift(w, &lv.border.bounds());
         let picked = if player_alive { self.pick_up(w, p, inv, lv, infinite) } else { Vec::new() };
         self.sweep();
         picked
     }
 
     /// 一刻的前一半：移动、合并。有几个玩家时也只走一遍。
-    pub(crate) fn drift(&mut self, w: &impl crate::access::EditWorld) {
+    pub(crate) fn drift(&mut self, w: &impl crate::access::EditWorld, border: &sim::border::Bounds) {
         let void = w.height().void();
         for it in &mut self.list {
             // 所在的列还没加载：原地等着（不然读档时会掉进虚空）
@@ -191,7 +198,7 @@ impl Drops {
             }
             let hd = it.delta.x * it.delta.x + it.delta.z * it.delta.z;
             if !it.on_ground || hd > 1e-5 || (it.tick_count + it.id) % 4 == 0 {
-                let (m, ground, hx, hz) = move_box(w, &it.bbox(), it.delta);
+                let (m, ground, hx, hz) = move_with(w, &it.bbox(), it.delta, |reach, out| border.walls(it.pos, reach, out));
                 let before = it.pos.floor();
                 it.pos += m;
                 it.crossed = it.pos.floor() != before;

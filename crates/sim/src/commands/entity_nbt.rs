@@ -5,6 +5,7 @@
 use super::entities::ItemView;
 use super::entity::{self, EType, EntityId};
 use super::nbt::{Compound, Tag};
+use super::attribute_nbt;
 use super::{ALL_SLOTS, ARMOR_SLOT, Commands, Host, MAIN_SLOTS, OFFHAND_SLOT};
 use crate::effect::MobEffectInstance;
 use crate::mob::{Kind, flag};
@@ -154,6 +155,7 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
             if !effects.is_empty() {
                 c.insert("active_effects".into(), effects_tag(&effects));
             }
+            c.extend(attribute_nbt::write(&v.attrs, |a| p.attribute_base_value(a)).map(|t| ("attributes".to_string(), t)));
             // Inventory.save：主栏带 Slot；盔甲和副手在 equipment 里
             let inv = (0..MAIN_SLOTS).filter_map(|i| {
                 let mut t = super::item_nbt::write(&host.slot(i)?);
@@ -188,6 +190,7 @@ pub(crate) fn save(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Op
             if !m.effects.is_empty() {
                 c.insert("active_effects".into(), effects_tag(&m.effects));
             }
+            c.extend(m.attrs().and_then(|t| attribute_nbt::write(t, |a| m.attribute_base_value(a))).map(|t| ("attributes".to_string(), t)));
             if m.kind.pet() {
                 c.insert("Sitting".into(), byte(m.has(flag::SIT)));
                 if m.has(flag::TAME) {
@@ -271,6 +274,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
             let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
             let effects = take("active_effects").map(|t| effects_from(&t));
+            let attributes = take("attributes");
             let owner = match take("Owner") {
                 Some(Tag::IntArray(u)) => <[i32; 4]>::try_from(u).ok(),
                 _ => None,
@@ -294,6 +298,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 }
                 if let Some(f) = fall {
                     m.fall = f as f32;
+                }
+                // 先套属性：血的上限看它
+                if let Some(t) = &attributes {
+                    attribute_nbt::apply(t, m);
                 }
                 // 没写、类型不对的回到默认值（getFloatOr、getShortOr、getIntOr）；血夹在 0 和上限之间
                 m.health = health.map_or(m.max_hp(), |h| (h as f32).clamp(0.0, m.max_hp()));

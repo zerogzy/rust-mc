@@ -313,6 +313,43 @@ fn rules_survive_reopen() {
     assert_eq!(g.ok("gamerule random_tick_speed").1, 7, "再打开以后查 random_tick_speed");
 }
 
+// world-border / 随存档 / 存档再打开；commands-world-rules / 强制加载的区块 / 随存档
+#[test]
+fn border_and_forceloads_survive_reopen() {
+    let mut g = Rig::new("border-reopen");
+    g.create();
+    g.close();
+    let v = g.json();
+    assert!(v.get("border").is_none() && v.get("forceloads").is_none(), "是默认的时不写进存档");
+    g.reopen();
+    assert_eq!(g.game().lv.border, sim::border::Border::default(), "没有这一项时是默认的边界");
+
+    g.ok("worldborder center 100 -50");
+    g.ok("worldborder set 200");
+    g.ok("worldborder damage amount 1.5");
+    g.ok("worldborder warning distance 9");
+    g.ok("worldborder set 100 10s");
+    g.ok("forceload add 0 0 20 0");
+    g.ok("forceload add -1000 -1000");
+    let border = &mut g.game().lv.border;
+    (0..50).for_each(|_| border.tick());
+    let want = border.clone();
+    assert!(want.size() < 200.0 && want.size() > 100.0 && want.lerp_time() == 150, "前提：存的时候走到一半");
+    let forced = g.game().lv.forceloads.clone();
+    assert_eq!(forced.len(), 3, "前提：强制加载三个区块");
+    g.close();
+    g.reopen();
+
+    let lv = &mut g.game().lv;
+    assert_eq!(lv.forceloads, forced);
+    assert!(forced.iter().all(|c| lv.forced_columns().contains(c)), "再打开以后照样加载着");
+    let got = &mut lv.border;
+    assert_eq!((got.center(), got.size(), got.lerp_time(), got.lerp_target()), (want.center(), want.size(), 150, 100.0));
+    assert_eq!((got.damage_per_block, got.warning_blocks, got.status()), (1.5, 9, want.status()));
+    (0..150).for_each(|_| got.tick());
+    assert_eq!(got.size(), 100.0, "接着走完剩下的 150 刻");
+}
+
 // commands-world-rules / 游戏规则表 / 旧存档没有规则
 //
 // 连同这次变更加的另外两项（世界出生点的朝向、重生点是不是强制的）一起去掉：旧存档里都没有。

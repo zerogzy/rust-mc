@@ -158,7 +158,7 @@ impl Game {
             t.swing = world.swing;
         }
         if ran {
-            self.drops.drift(&*w);
+            self.drops.drift(&*w, &self.lv.border.bounds());
             for (id, _, t) in &mut people {
                 t.picked = self.as_player(*id, |g| g.pick_part(w)).unwrap_or_default();
             }
@@ -265,7 +265,7 @@ impl Game {
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.world_part(w, &mut t);
         t.looks = self.looks.take();
-        self.drops.drift(&*w);
+        self.drops.drift(&*w, &self.lv.border.bounds());
         for id in self.ids() {
             let picked = self.as_player(id, |g| {
                 g.rain_on(&*w);

@@ -281,6 +281,7 @@ impl Tree {
                     Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),
                     Some(Ty::Advancement) => out.extend(tags.loot.ids(Kind::Advancement).into_iter().map(str::to_string)),
                     Some(Ty::DamageType) => out.extend(tags.loot.damage_types().into_iter().map(str::to_string)),
+                    Some(Ty::Attribute) => out.extend(crate::attribute::TABLE.iter().map(|r| r.0.to_string())),
                     // 前一个词是哪个进度
                     Some(Ty::Criterion) => {
                         let id = super::full_id(done.rsplit(' ').next().unwrap_or(""));

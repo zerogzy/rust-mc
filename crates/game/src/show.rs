@@ -175,7 +175,7 @@ impl Game {
                             let k = (1.0 - d) * i.and_then(|i| seen.get(i)).copied().unwrap_or(0.0) as f64;
                             p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
                             if !p.flying {
-                                p.delta += dir.normalize_or_zero() * k;
+                                p.delta += dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE)));
                             }
                         }
                     }

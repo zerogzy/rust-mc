@@ -2362,7 +2362,9 @@ dependencies = [
  "modtest",
  "mousetweaks",
  "passablefoliage",
+ "polymorph",
  "real_earth",
+ "realcamera",
  "waddles",
 ]
 
@@ -3201,6 +3203,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "polymorph"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+]
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3481,6 +3490,16 @@ dependencies = [
  "modapi",
  "sim",
  "world",
+]
+
+[[package]]
+name = "realcamera"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

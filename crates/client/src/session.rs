@@ -150,6 +150,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         if w.player.is_none() && !cfg.bench {
             camera.game.player.set_mode(camera.game.lv.default_mode);
         }
+        camera.game.lv.border = sim::border::Border::restore(w.border.as_ref());
+        camera.game.lv.forceloads = w.forceloads.iter().copied().collect();
     }
     let host = saved.as_ref().and_then(|w| w.player.as_ref());
     // 新世界现找世界出生点，进过的用存下来的
@@ -244,6 +246,8 @@ pub fn save(sv: &mut save::Save, streamer: &mut Streamer, lod: &LodStreamer, cam
     // 全是默认的不写。默认模式不是生存也要写：房主的文件丢了还知道（openspec 变更 player-data D2）
     let plain = camera.game.player.mode == GameMode::Survival && sim::gamerules::is_default(&camera.game.lv, GameMode::Survival);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&camera.game.lv));
+    data.border = camera.game.lv.border.save();
+    data.forceloads = camera.game.lv.forceloads.iter().copied().collect();
     data.commands = Some(crate::vanilla_commands::save(camera));
     // 生存、不允许是“没有这一项”读出来的样子，不写（见 `WorldData::allows_commands`）
     let on = camera.game.allow_commands;

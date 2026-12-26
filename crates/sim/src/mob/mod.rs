@@ -350,6 +350,11 @@ fn flat2(players: &[Env], pos: DVec3) -> f64 {
     players.iter().map(|p| p.flat2(pos)).fold(f64::INFINITY, f64::min)
 }
 
+/// 在 `/forceload` 的区块里：离玩家再远也照常走、不收走。
+fn kept(forceloads: &std::collections::BTreeSet<(i32, i32)>, pos: DVec3) -> bool {
+    !forceloads.is_empty() && forceloads.contains(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4))
+}
+
 /// 见 [`Mobs::owned_by`]。
 fn owned(people: &[(u32, [i32; 4])], m: &Mob, who: u32) -> bool {
     m.has(flag::TAME)
@@ -505,6 +510,9 @@ pub struct Mobs {
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
+    /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
+    pub border: crate::border::Bounds,
+    pub forceloads: std::collections::BTreeSet<(i32, i32)>,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -569,6 +577,8 @@ impl Mobs {
             foes: Vec::new(),
             out: Out::default(),
             world: Default::default(),
+            border: Default::default(),
+            forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
             sniffed: 0,
@@ -1241,7 +1251,8 @@ impl Mobs {
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
-            if d2 > radius * radius && !self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
+            if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
@@ -1266,8 +1277,9 @@ impl Mobs {
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);
         let far = radius + 40.0;
-        let watchers = std::mem::take(&mut self.watchers);
-        let gone = |m: &Mob| !m.has(flag::KEEP) && flat2(players, m.pos) >= far * far && !watchers.iter().any(|p| flat(*p, m.pos) < far * far);
+        let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
+        let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
+        let gone = |m: &Mob| !m.has(flag::KEEP) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1290,6 +1302,7 @@ impl Mobs {
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
         self.list.retain(|m| m.death < 20 && !gone(m) && !(peaceful && monster(m.kind)));
+        self.forceloads = forced;
     }
 
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
@@ -1599,14 +1612,19 @@ impl Mobs {
             m.vel += dir * push * 0.2;
             (drag, gravity) = (0.91, 0.08);
         }
+        // 改过重力的照比例来（水里原来就是四分之一）
+        let gravity = if m.modified(crate::attribute::GRAVITY) { gravity * m.attribute_value(crate::attribute::GRAVITY) / 0.08 } else { gravity };
+        let step = m.attribute_or(crate::attribute::STEP_HEIGHT, spec.step);
         // 撞
         let bbox = m.bbox();
         let want = m.vel;
-        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { spec.step } else { 0.0 }), Ctx::default(), &mut self.boxes);
+        let reach = bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 });
+        let leafy = collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
+        self.border.walls(m.pos, &reach, &mut self.boxes);
         let mut mv = collide::collide_with_shapes(want, &bbox, &self.boxes);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
         if hit(mv) && m.on_ground {
-            let up = collide::collide_with_shapes(DVec3::Y * spec.step, &bbox, &self.boxes).y;
+            let up = collide::collide_with_shapes(DVec3::Y * step, &bbox, &self.boxes).y;
             let raised = bbox.offset(DVec3::Y * up);
             let flat = collide::collide_with_shapes(want.with_y(0.0), &raised, &self.boxes);
             let down = collide::collide_with_shapes(DVec3::Y * (want.y.min(0.0) - up), &raised.offset(flat), &self.boxes);
@@ -1628,7 +1646,7 @@ impl Mobs {
             m.vel.y = 0.0;
         }
         if land {
-            if m.fall > spec.safe_fall {
+            if m.fall > m.safe_fall() {
                 let (d, k) = (m.fall, if m.kind == Kind::Reindeer { 0.5 } else { 1.0 });
                 self.fall_damage(w.0, m, d, k);
             }
@@ -1649,7 +1667,8 @@ impl Mobs {
 
     /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。
     pub(crate) fn fall_damage(&mut self, v: &dyn View, m: &mut Mob, distance: f32, k: f32) {
-        self.wound(v, m, Cause::Fall, ((distance - m.kind.spec().safe_fall) * k).ceil());
+        let k = k * m.attribute_or(crate::attribute::FALL_DAMAGE_MULTIPLIER, 1.0) as f32;
+        self.wound(v, m, Cause::Fall, ((distance - m.safe_fall()) * k).ceil());
     }
 
     /// 走过的刻数。
@@ -1691,6 +1710,7 @@ impl Mobs {
             s.age += 1;
             let to = s.pos + s.vel;
             let wall = collide::raycast(w, s.pos, to);
+            let wall = self.border.clip(s.pos, wall.unwrap_or(to)).or(wall);
             let end = wall.unwrap_or(to);
             let mut gone = wall.is_some() || s.age > 400 || s.pos.y < w.height().void();
             let mut struck = None;
@@ -1837,7 +1857,8 @@ impl Mobs {
         let variant = self.n(5) as u8;
         for i in 0..n {
             let (x, z) = (x + self.n(11) as i32 - 5, z + self.n(11) as i32 - 5);
-            if !v.loaded(x >> 4, z >> 4) {
+            // 要整个区块都在世界边界里（`ServerLevel.canSpawnEntitiesInChunk`）
+            if !v.loaded(x >> 4, z >> 4) || !self.border.has_column(x >> 4, z >> 4) {
                 continue;
             }
             let y = v.roof(x, z);
