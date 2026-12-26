@@ -47,6 +47,12 @@ pub enum Action {
     SetCreativeModeSlot { slot_num: i16, item: Slot },
     /// ServerboundSetCarriedItemPacket：换到快捷栏第几格。
     SetCarriedItem { slot: i16 },
+    /// 枪（openspec 变更 game-mods D2）。原版没有，照 Point Blank 自己的包分。
+    Gun(crate::guns::GunAct),
+    /// 轻松建造点够了，做一批（Effortless 的 ServerboundPlayerBuildPacket，openspec 变更 game-mods D4）。结果在 [`crate::Game::built`]。
+    Build(Box<crate::effortless::Build>),
+    /// 撤销、重做一批；换掉方块的策略、工具留几点耐久按现在的设置。
+    BuildHistory { redo: bool, strategy: crate::effortless::Strategy, reserved: u16, shift: bool },
     /// 还没有逐个设计包的老界面。
     Ui(UiAct),
 }

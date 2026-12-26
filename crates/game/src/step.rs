@@ -15,8 +15,6 @@ pub trait Host<W>: Vehicles {
     fn input(&mut self, _g: &mut Game, _w: &mut W, _awake: bool) {}
     /// 手上的事开了头（吃、搬）以后：交点击。`busy` = 手上正忙，这一刻的点击不算数。
     fn clicks(&mut self, _g: &mut Game, _w: &mut W, _busy: bool) {}
-    /// 过渡：枪的这一刻还在宿主那边，身体走完以后调（`jumped` = 这一刻起跳了）。搬进来以后去掉。
-    fn guns(&mut self, _g: &mut Game, _w: &mut W, _jumped: bool) {}
 }
 
 /// 客户端报上来的设置。
@@ -67,6 +65,14 @@ pub struct Ticked {
     pub before: DVec3,
     /// 这一刻捡起来的掉落物在哪。
     pub picked: Vec<DVec3>,
+    /// 这一刻起跳了。
+    pub jumped: bool,
+    /// 走完身体那一步在疾跑（枪还没拦下来的时候）。
+    pub sprinting: bool,
+    /// 枪和飞行物的表现；刻速冻结时飞行物照样飞，所以不在 `shows` 里。
+    pub guns: Vec<Show>,
+    /// 飞着的榴弹、火箭、手雷现在的样子。
+    pub missiles: Vec<crate::guns::shoot::Flying>,
 }
 
 impl Game {
@@ -125,8 +131,8 @@ impl Game {
         let opts = self.client.opts;
         let ground;
         (t.before, ground) = self.body_tick(w, keys, &opts, alive, aim);
-        let jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
-        host.guns(self, w, jumped);
+        t.jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
+        self.gun_tick(w, &mut t);
         self.tick_maps(&*w);
         self.butcher_tick();
         if ran {
@@ -136,6 +142,7 @@ impl Game {
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.check_menu(w);
+        self.long_gun();
         self.ticks += 1;
         self.pass_time();
         let spent = began.elapsed().as_nanos() as u64;

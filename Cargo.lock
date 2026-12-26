@@ -34,6 +34,7 @@ dependencies = [
  "account",
  "base64 0.22.1",
  "getrandom 0.4.4",
+ "png 0.17.16",
  "protocol",
  "ring",
  "rsa",
@@ -47,6 +48,7 @@ dependencies = [
 name = "account_server"
 version = "0.1.0"
 dependencies = [
+ "account",
  "argon2",
  "axum",
  "base64 0.22.1",
@@ -641,6 +643,7 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "account",
  "assets",
  "audio",
  "computer",
@@ -1423,6 +1426,7 @@ dependencies = [
  "glam",
  "real_earth",
  "serde",
+ "serde_json",
  "sim",
  "world",
 ]

@@ -6,7 +6,7 @@ use crate::essentials;
 use crate::interact::EditWorld;
 pub use ::game::command::fill;
 use sim::hooks::Hooks;
-use sim::hooks::command::{CommandSource, PLAYER_NAME};
+use sim::hooks::command::CommandSource;
 
 /// 一行指令发出去的结果。
 #[derive(Debug, PartialEq)]
@@ -35,7 +35,7 @@ pub fn hints(before: &str, c: &Controller) -> Vec<String> {
     let mut more = Vec::new();
     if let Some(d) = mods {
         let actor = crate::hooks::actor(&c.game.player, &c.game.inv);
-        let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: c.game.command_level() };
+        let source = CommandSource { actor: &actor, name: &c.game.cmd.me.name, level: c.game.command_level() };
         more = d.suggest(&input, &source);
     }
     // 和模组指令重名的归模组
