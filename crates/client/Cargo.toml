@@ -46,6 +46,8 @@ rayon.workspace = true
 modtest = { path = "../modtest" }
 
 [dev-dependencies]
+# 区块发给网络上的玩家，测试走真的连接（openspec 变更 chunk-sync）
+net = { path = "../net" }
 # 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
 real_earth = { path = "../../mods/real_earth" }
 

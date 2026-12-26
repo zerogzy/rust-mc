@@ -11,6 +11,7 @@ jobs.workspace = true
 profile.workspace = true
 account = { path = "../account" }
 game = { path = "../game" }
+levelgen = { path = "../levelgen" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }
 world.workspace = true

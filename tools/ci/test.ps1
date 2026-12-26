@@ -75,6 +75,7 @@ $localUnit = @(
     'scenario_vanilla_spawn::jar_'    # client：同上
     'scenario_chat_commands::structures::jar_' # client：原版 jar 里的世界生成数据，停用数据包以后的结构
     'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
+    'scenario_chunk_sync::jar_'     # client：原版 jar 里的世界生成数据，改群系（读 jar 的测试都以 jar_ 开头）
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

@@ -81,16 +81,21 @@ pub fn encode_raw(col: &Column, climate: Climate, names: &Outgoing) -> Vec<u8> {
 /// 还原一列。`at` = 区块坐标，`height` = 这个世界的高度，都由调用方另外知道。
 pub fn decode(bytes: &[u8], at: (i32, i32), height: LevelHeight, names: &Incoming) -> Result<(Column, Climate), WireError> {
     profile::zone!("chunk_decode");
+    decode_raw(&inflate(bytes, MAX_COLUMN)?, at, height, names)
+}
+
+/// 解开 `lz4_flex::compress_prepend_size` 压的，展开以后最多 `max` 字节。
+fn inflate(bytes: &[u8], max: usize) -> Result<Vec<u8>, WireError> {
     // lz4 一个字节最多展开成 255 个：声明得比这还多就是错的，不按它申请内存
     let Some(size) = bytes.first_chunk::<4>().map(|n| u32::from_le_bytes(*n) as usize) else { return bad("字节不够") };
-    if size > MAX_COLUMN || size > bytes.len() * 255 {
+    if size > max || size > bytes.len() * 255 {
         return bad(format!("声明解压以后有 {size} 字节"));
     }
     let raw = lz4_flex::decompress_size_prepended(bytes).or_else(|e| bad(format!("解压失败：{e}")))?;
     if raw.len() != size {
         return bad(format!("声明解压以后有 {size} 字节，实际 {}", raw.len()));
     }
-    decode_raw(&raw, at, height, names)
+    Ok(raw)
 }
 
 /// 同 [`decode`]，没压过的。
