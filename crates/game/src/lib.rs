@@ -15,6 +15,7 @@ pub mod gear;
 pub mod guns;
 pub mod interact;
 pub mod inventory;
+pub mod lan;
 pub mod menu;
 mod mod_host;
 pub mod pack_work;

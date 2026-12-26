@@ -12,6 +12,7 @@ mod limited_crafting;
 mod menu_actions;
 mod riding;
 mod mod_server_commands;
+mod open_to_lan;
 mod vanilla_spawn;
 mod world_options;
 mod world_rules_damage;
