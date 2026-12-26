@@ -4,6 +4,8 @@
 //! 走刻都用 `Game::tick_all`，没有宿主：输入由测试直接交动作。甲是 0 号位的 `PLAYER`，乙、丙、丁后进来。
 
 use game::access::{EditWorld, edit};
+use game::body::Seat;
+use game::interact::Event;
 use game::menu::{ContainerInput, SlotRef};
 use game::{Action, Game, NoHost, Out, PlayerAct, Pointed, Round, Someone};
 use glam::{DVec3, IVec3};
@@ -302,6 +304,27 @@ fn 一个人时不变_自然生成的动物() {
     same_with_watcher(true);
 }
 
+// multi-player / 一局里有几个玩家（一只坐骑、一把椅子只坐一个人，Entity.canAddPassenger）
+#[test]
+fn 坐骑和椅子只坐一个人() {
+    let (mut g, w) = (game_at(FEET), Flat::default());
+    let yi = join(&mut g, "乙", 2, FEET + DVec3::X);
+    let pig = g.mobs.spawn(Kind::Pig, FEET, false, false);
+    g.hands_event(&Event::Ride(pig), &w);
+    assert_eq!(g.ride, Some(pig), "前提：甲骑上了");
+    on(&mut g, yi, |g| g.hands_event(&Event::Ride(pig), &w));
+    assert_eq!(on(&mut g, yi, |g| g.ride), None, "乙上不去");
+    let chair = |x: i32| Seat { pos: IVec3::new(x, 64, 0), at: FEET + DVec3::X * x as f64, yaw: None, entity: None };
+    g.hands_event(&Event::Sit(chair(3)), &w);
+    assert!(g.seat.is_some() && g.ride.is_none(), "前提：甲坐下了");
+    on(&mut g, yi, |g| g.hands_event(&Event::Sit(chair(3)), &w));
+    assert!(on(&mut g, yi, |g| g.seat).is_none(), "同一把坐不下");
+    on(&mut g, yi, |g| g.hands_event(&Event::Sit(chair(4)), &w));
+    assert!(on(&mut g, yi, |g| g.seat).is_some(), "旁边那把可以");
+    on(&mut g, yi, |g| g.hands_event(&Event::Ride(pig), &w));
+    assert_eq!(on(&mut g, yi, |g| g.ride), Some(pig), "甲下来以后猪可以骑");
+}
+
 // ---------------- 一刻里世界只走一遍 ----------------
 
 // multi-player / 一刻里世界只走一遍 / 时间不因人多变快
@@ -528,6 +551,22 @@ fn 一半就够() {
     }
 }
 
+// multi-player / 睡觉按人数跳夜（一张床一个人，BedBlock.useWithoutItem）
+#[test]
+fn 床上有人就躺不上去() {
+    let (mut g, w, ids) = night(&[GameMode::Survival; 2], 100);
+    lie(&mut g, &w, ids[0], 0);
+    let beside = pos(&g, ids[0]) + DVec3::X * 1.5;
+    on(&mut g, ids[1], |g| {
+        g.player.pos = beside;
+        g.lie_down(bed(0), &w);
+        assert!(g.sleep.is_none(), "甲躺着，乙躺不上去");
+        assert!(g.spawn.is_none(), "也不改重生点");
+    });
+    assert_eq!(said(&mut g, ids[1], "block.minecraft.bed.occupied").len(), 1, "乙收到的提示");
+    assert!(g.sleep.is_some(), "甲还躺着");
+}
+
 // multi-player / 睡觉按人数跳夜 / 旁观的不算
 #[test]
 fn 旁观的不算() {
@@ -583,6 +622,25 @@ fn 打死了死因是甲() {
     let dead = g.body_of(yi).unwrap().vitals.dead.clone().expect("乙应死了");
     assert!(dead.contains("death.attack.player") && dead.contains('甲'), "死因应是甲打的，是 {dead:?}");
     assert!(g.player.alive(), "甲活着");
+}
+
+// multi-player / 玩家打玩家（剑的横扫带到旁边的玩家，Player.sweepAttack）
+#[test]
+fn 横扫带到旁边的玩家() {
+    // 打的是玩家
+    let (mut g, mut w, yi) = duel(GameMode::Survival);
+    let at = pos(&g, yi);
+    let bing = join(&mut g, "丙", 3, at + DVec3::X);
+    let ding = join(&mut g, "丁", 4, at + DVec3::X * 4.0);
+    attack(&mut g, &mut w, yi);
+    assert_eq!([yi, bing, ding].map(|id| health(&g, id)), [14.0, 19.0, 20.0], "正中的 6 点，旁边的 1 点，够不着的没事");
+    // 打的是牛
+    let (mut g, mut w, yi) = duel(GameMode::Survival);
+    let at = pos(&g, yi) - DVec3::X;
+    let cow = g.mobs.spawn(Kind::Cow, at, false, false);
+    g.act(Action::Attack { entity: Pointed::Mob(cow) }, &mut w);
+    assert!(g.mobs.get(cow).unwrap().health < 10.0, "前提：牛挨了打");
+    assert_eq!((health(&g, yi), health(&g, PLAYER)), (19.0, 20.0), "旁边的乙 1 点，甲自己没事");
 }
 
 // multi-player / 玩家打玩家 / 规则关着

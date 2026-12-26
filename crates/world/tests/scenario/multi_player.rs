@@ -87,6 +87,22 @@ fn 轮着来() {
     assert!(a.abs_diff(b) <= 1, "轮着补，两处应一样多：{a}、{b}");
 }
 
+// multi-player / 区块在每个玩家周围加载（一个人走动，另一个人周围的不卸）
+#[test]
+fn 一个人走动不影响另一个() {
+    for swap in [false, true] {
+        let mut s = store();
+        let both = |a, b| if swap { [center(b), center(a)] } else { [center(a), center(b)] };
+        load(&mut s, &[A, B]);
+        s.update_all(&both(A, B));
+        s.out.clear();
+        s.update_all(&both((A.0, A.1 + 30), B));
+        assert!(loaded(&s, B), "B 周围的列都还在");
+        assert!(disc(A).iter().all(|&(x, z)| s.column(x, z).is_none()), "A 原来周围的卸了");
+        assert!(!s.out.iter().any(|c| matches!(c, Change::Unload(k) if dist2(*k, B) <= VIEW * VIEW)), "B 周围的没有卸了又补");
+    }
+}
+
 // multi-player / 区块在每个玩家周围加载 / 走了一个
 #[test]
 fn 走了一个() {

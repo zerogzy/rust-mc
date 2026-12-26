@@ -2288,6 +2288,15 @@ impl crate::Game {
 
     /// 交互的事件里要改权威状态的：坐下、上床、骑上、放下蜂箱和食槽。别的（声音、挥手、打开界面）由本地一侧处理。
     pub fn hands_event(&mut self, e: &Event, w: &impl Blocks) {
+        // 有人骑着、坐着的上不去（Entity.canAddPassenger：都只坐一个人）
+        let taken = |o: &crate::Someone| match *e {
+            Event::Ride(id) => o.ride == Some(id),
+            Event::Sit(s) => o.seat.is_some_and(|t| t.at == s.at && t.entity == s.entity),
+            _ => false,
+        };
+        if self.others.iter().filter(|o| o.present).any(taken) {
+            return;
+        }
         match *e {
             Event::Sit(s) => (self.seat, self.ride) = (Some(s), None),
             Event::Bed(head) => {
