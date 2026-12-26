@@ -102,7 +102,7 @@ impl Mob {
             // 模组的字段单独一项（[`Mob::mod_data`]）
             ext: _,
             // 不发：画面和声音用不到
-            slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
+            owner: _, slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
             moved: _, next_step: _, ride: _, mating: _, spur: _, bee: _, order: _, menace: _, struck: _, effects: _,
             // 只有副本有
             seen_max: _,
