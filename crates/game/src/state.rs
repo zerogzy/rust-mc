@@ -49,6 +49,8 @@ pub struct Game {
     pub ticks: u64,
     /// 模拟多远（区块）。
     pub sim_radius: i32,
+    /// 走一刻时跳过还没落脚的人（[`Self::ready`]），别人和世界照走。单人由客户端等，等到了才走刻。
+    pub waits: bool,
     pub spawned: bool,
     /// 刚从存档放下来：要是埋在地里（地形变过），挪到地面上。
     pub settle: bool,
@@ -127,6 +129,8 @@ pub struct Game {
     pub op: Option<sim::hooks::command::PermissionLevel>,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
+    /// 他在自己的客户端里走路，这里只照他报的放；None = 由这里按输入走（单人）。
+    pub walks: Option<crate::step::Walk>,
 }
 
 impl Game {
@@ -144,6 +148,7 @@ impl Game {
             time: Time::new(0.0),
             ticks: 0,
             sim_radius: 8,
+            waits: false,
             spawned: false,
             settle: false,
             search: None,
@@ -184,6 +189,7 @@ impl Game {
             looks: None,
             op: None,
             client: Default::default(),
+            walks: None,
         }
     }
 

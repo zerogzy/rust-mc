@@ -9,6 +9,16 @@ use sim::mob::{PLAYER, player_id};
 use sim::player::{GameMode, Player};
 use std::mem::swap;
 
+/// 在场的一个人（[`Game::people`]）。
+pub struct Person<'a> {
+    pub id: u32,
+    pub me: &'a sim::commands::Me,
+    pub player: &'a Player,
+    pub inv: &'a crate::inventory::Inventory,
+    /// 见 [`crate::interact::Interact::swings`]。
+    pub swings: (u32, u32),
+}
+
 /// 一个玩家的东西。字段和 [`Game`] 里同名的一一对应，意思写在那边。
 pub struct Someone {
     pub id: u32,
@@ -46,6 +56,7 @@ pub struct Someone {
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
+    pub walks: Option<crate::step::Walk>,
     pub looks: Option<Vec<(u32, u8)>>,
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
@@ -97,6 +108,7 @@ impl Someone {
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
+            walks: None,
             looks: None,
             op: None,
             me,
@@ -147,6 +159,7 @@ impl Game {
             gear,
             charge,
             client,
+            walks,
             looks,
             op,
             me,
@@ -191,6 +204,7 @@ impl Game {
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
+        swap(&mut self.walks, walks);
         swap(&mut self.looks, looks);
         swap(&mut self.op, op);
         swap(&mut self.cmd.me, me);
@@ -218,6 +232,12 @@ impl Game {
             return self.present.then_some(&self.player);
         }
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
+    }
+
+    /// 在场的人，别人看得见的那几样，次序同 [`Game::ids`]。
+    pub fn people(&self) -> impl Iterator<Item = Person<'_>> {
+        let me = self.present.then_some(Person { id: self.id, me: &self.cmd.me, player: &self.player, inv: &self.inv, swings: self.hands_on.swings });
+        me.into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| Person { id: o.id, me: &o.me, player: &o.player, inv: &o.inv, swings: o.hands_on.swings }))
     }
 
     /// 让 `id` 换到 [`Game::player`]、[`Game::inv`] 这些字段上，跑 `f`，再换回来。不在场就不跑，返回 None。

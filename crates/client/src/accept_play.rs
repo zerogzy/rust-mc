@@ -1,0 +1,242 @@
+//! 联机总验收的客户端这一半（openspec 变更 net-acceptance）：`--ui-test accept:<名字>` 停在标题画面，用这个名字联机；
+//! `--ui-test accept:solo` 直接进单人的平地世界。总控是 `crates/server/src/bin/net_acceptance.rs`。
+//!
+//! 从标准输入一行读一条，做完回一行 `@@{…}`：
+//!
+//! - `join <地址>`：从标题或者服务器列表点进「直接连接」，填地址，点加入。点完就回，连没连上看 `state`。
+//! - `leave`：点断开页、「已连上」页上的按钮。
+//! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
+//! - `look <x> <y> <z>`：看向那一点。
+//! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
+//! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
+//! - `close`：关掉容器。
+//! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
+//! - `quit`：退出。
+//!
+//! 回 `{"error": …}` 是没做成。除了 `look` 直接定朝向，都走玩家的输入那条路。
+
+use std::io::BufRead;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use glam::{DVec3, IVec3};
+use serde_json::{Value, json};
+use sim::player::GameMode;
+use winit::application::ApplicationHandler;
+use winit::event::{Ime, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::WindowId;
+
+use crate::App;
+use crate::gui::menu::{Do, Field, Page};
+use crate::multiplayer::Link;
+use crate::options::Act;
+use ::game::menu::SlotRef;
+
+const PREFIX: &str = "accept:";
+const SOLO: &str = "accept:solo";
+/// 菜单里两步之间等几帧。
+const WAIT: u32 = 5;
+/// 左右键按住几刻。
+const HOLD: u64 = 2;
+
+pub(crate) struct AcceptPlay {
+    lines: Receiver<String>,
+    doing: Option<(Vec<Step>, usize)>,
+    wait: u32,
+    /// 按着的键，到第几刻松开。
+    held: Option<(Act, u64)>,
+}
+
+/// 一条指令拆成的几步，一帧一步。
+enum Step {
+    Open(Page),
+    Address(String),
+    Click(Do),
+}
+
+/// 在标题画面开始的。
+pub(crate) fn is_menu_view(what: Option<&str>) -> bool {
+    what.is_some_and(|m| m.starts_with(PREFIX) && m != SOLO)
+}
+
+fn point<T: std::str::FromStr>(s: &str) -> Result<[T; 3], String> {
+    let v: Vec<T> = s.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    v.try_into().map_err(|_| format!("要三个数，给的是「{s}」"))
+}
+
+impl App {
+    pub(crate) fn accept_play_start(&mut self) {
+        if !self.args.ui_test.as_deref().is_some_and(|m| m.starts_with(PREFIX)) {
+            return;
+        }
+        let (tx, lines) = channel();
+        // 一直停在读输入上，进程退出时跟着结束
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        self.accept_play = Some(AcceptPlay { lines, doing: None, wait: 0, held: None });
+    }
+
+    /// 每帧调。
+    pub(crate) fn accept_play(&mut self, el: &ActiveEventLoop) {
+        let ready = self.renderer.is_some() && self.gui.is_some() && (self.menu.is_some() || self.in_world && self.load_done.is_some());
+        let Some(mut p) = self.accept_play.take_if(|_| ready) else { return };
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut())
+            && mp.name.is_none()
+        {
+            mp.name = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix(PREFIX)).map(str::to_string);
+        }
+        if let Some((a, until)) = p.held {
+            if self.camera.game.ticks >= until {
+                self.camera.act(a, false);
+                p.held = None;
+                reply(Ok(json!({})));
+            }
+        } else if p.wait > 0 {
+            p.wait -= 1;
+        } else if let Some((steps, at)) = &mut p.doing {
+            let r = self.accept_step(el, &steps[*at]);
+            *at += 1;
+            if r.is_err() || *at == steps.len() {
+                p.doing = None;
+                reply(r.map(|()| json!({})));
+            }
+            p.wait = WAIT;
+        } else {
+            match p.lines.try_recv() {
+                Ok(line) => match self.accept_line(el, &mut p, line.trim()) {
+                    Ok(None) => {}
+                    Ok(Some(v)) => reply(Ok(v)),
+                    Err(e) => reply(Err(e)),
+                },
+                Err(TryRecvError::Empty) => {}
+                // 总控没了
+                Err(TryRecvError::Disconnected) => el.exit(),
+            }
+        }
+        self.accept_play = Some(p);
+    }
+
+    /// 返回 None = 还要几帧，做完再回。
+    fn accept_line(&mut self, el: &ActiveEventLoop, p: &mut AcceptPlay, line: &str) -> Result<Option<Value>, String> {
+        let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let done = Ok(Some(json!({})));
+        match what {
+            "join" => {
+                let mut steps = vec![Step::Open(Page::Direct), Step::Address(rest.into()), Step::Click(Do::DirectJoin)];
+                if self.ui.current() == Some(Page::Title.id()) {
+                    steps.insert(0, Step::Open(Page::Servers));
+                }
+                p.doing = Some((steps, 0));
+                return Ok(None);
+            }
+            "leave" => {
+                p.doing = Some((vec![Step::Click(Do::LeaveServer)], 0));
+                return Ok(None);
+            }
+            "state" => return Ok(Some(self.accept_state(point(rest)?.into()))),
+            "quit" => {
+                el.exit();
+                return done;
+            }
+            _ if !self.in_world => return Err("没在世界里".into()),
+            _ => {}
+        }
+        match what {
+            "chat" => self.type_chat(rest),
+            "command" => self.type_command(rest, true),
+            "look" => {
+                let pl = &mut self.camera.game.player;
+                let d = DVec3::from(point::<f64>(rest)?) - (pl.pos + DVec3::Y * pl.eye_height_target() as f64);
+                pl.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+                pl.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
+            }
+            "slot" => {
+                use Act::*;
+                let keys = [Hotbar1, Hotbar2, Hotbar3, Hotbar4, Hotbar5, Hotbar6, Hotbar7, Hotbar8, Hotbar9];
+                self.do_act(*rest.parse().ok().and_then(|k: usize| keys.get(k)).ok_or("快捷栏只有 0 到 8")?);
+            }
+            "attack" | "use" => {
+                let act = if what == "attack" { Act::Attack } else { Act::Use };
+                self.camera.act(act, true);
+                p.held = Some((act, self.camera.game.ticks + HOLD));
+                return Ok(None);
+            }
+            "store" => {
+                let k = rest.parse().map_err(|_| "要格子的编号")?;
+                let g = self.gui.as_ref().ok_or("没有界面")?;
+                let at = g.screen.as_ref().ok_or("没开着容器")?.center_of(SlotRef::Inv(k)).ok_or("界面上没有这一格")?;
+                self.shift = true;
+                self.click_at(el, at.0, at.1);
+                self.shift = false;
+            }
+            "close" => self.close_screen(),
+            _ => return Err(format!("不认得 {line}")),
+        }
+        done
+    }
+
+    fn accept_step(&mut self, el: &ActiveEventLoop, s: &Step) -> Result<(), String> {
+        match s {
+            Step::Open(page) => {
+                // 直连页会填好上次的地址，这里每次重新填
+                self.options.last_mp_ip.clear();
+                self.click_do(el, Do::Open(*page))
+            }
+            Step::Address(a) => {
+                self.click_do(el, Do::Field(Field::ServerIp))?;
+                self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(a.clone())));
+                Ok(())
+            }
+            Step::Click(id) => self.click_do(el, *id),
+        }
+    }
+
+    fn accept_state(&self, at: IVec3) -> Value {
+        let tr = |k: &str| self.gui.as_ref().map_or_else(|| k.to_string(), |g| g.tr(k));
+        let link = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).map(|mp| &mp.link);
+        let (link, reason) = match link {
+            // 世界画出来了才算进来
+            _ if self.in_world && self.camera.remote() => (if self.load_done.is_some() { "joined" } else { "loading" }, None),
+            None | Some(Link::None) => ("none", None),
+            Some(Link::Connecting(..)) => ("connecting", None),
+            Some(Link::Joined(_)) => ("loading", None),
+            Some(Link::Failed(f)) => ("failed", Some((crate::multiplayer::text(&f.reason, &tr), format!("{:?}", f.reason)))),
+        };
+        let (reason, key) = reason.unzip();
+        // 翻译键不随语言变，核对用
+        let mut v = json!({ "page": self.ui.current(), "link": link, "reason": reason, "reason_key": key, "in_world": self.in_world });
+        if !self.in_world {
+            return v;
+        }
+        let g = &self.camera.game;
+        let screen = self.gui.as_ref().and_then(|g| g.screen.as_ref());
+        let world = json!({
+            "said": self.gui.iter().flat_map(|g| g.chat.said().take(50)).collect::<Vec<_>>(),
+            "pos": g.player.pos.to_array(),
+            "health": g.player.vitals.health,
+            "mode": match g.player.mode { GameMode::Survival => "survival", GameMode::Creative => "creative", GameMode::Spectator => "spectator" },
+            "held": g.inv.selected_stack().map(|s| s.name()),
+            "block": world::blocks::reg().block(sim::Blocks::block(&crate::WorldView(&self.streamer), at.x, at.y, at.z)).name,
+            // 开着的方块容器里的东西
+            "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
+            "others": self.accept_others(),
+        });
+        v.as_object_mut().expect("上面写的").extend(world.as_object().expect("上面写的").clone());
+        v
+    }
+
+    /// 画面里别的玩家：名字、位置。副本里还没有别的玩家，`player-sync` 接上时在这里读它。
+    fn accept_others(&self) -> Vec<Value> {
+        Vec::new()
+    }
+}
+
+fn reply(r: Result<Value, String>) {
+    println!("@@{}", r.unwrap_or_else(|e| json!({ "error": e })));
+}

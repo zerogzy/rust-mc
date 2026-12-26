@@ -5,7 +5,7 @@
 //! - `delete`：接着点删除，截确认页。
 //! - `direct`：列表页点「直接连接」，填地址，截图。
 //! - `connecting`：直接连接一个不出声的地址，截连接页。
-//! - `joined`：直接连接开着的服务器，登录完，截图。
+//! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
 //! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use server::dedicated::{DedicatedServer, Tuning};
+use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
@@ -74,11 +74,11 @@ impl Host {
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
         std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
         let text = format!(
-            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nlevel-type=minecraft:flat\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
         );
         std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
         std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
-        let mut server = DedicatedServer::start(&dir, Tuning::default()).map_err(|e| error(&e))?;
+        let mut server = DedicatedServer::start(&dir, Tuning::default(), WorldSetup::plain()).map_err(|e| error(&e))?;
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
@@ -206,6 +206,8 @@ impl App {
         let Some(mp) = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()) else { return Err("没有多人游戏".into()) };
         match &mp.link {
             l if want(l) => Ok(Go::Next),
+            // 在服务器的世界里
+            Link::None if mp.playing => Ok(Go::Again),
             Link::Failed(f) => Err(format!("断开了：{}", f.reason)),
             Link::None => Err("没有在连".into()),
             _ => Ok(Go::Again),
@@ -267,7 +269,9 @@ impl App {
                 return Ok(Go::Shot);
             }
             4 if view == "refused" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
-            4 => return self.wait_link(|l| matches!(l, Link::Joined(_))),
+            // 进了服务器的世界，看得见的都画出来了
+            4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
+            4 => return self.wait_link(|_| false),
             5 if view == "closed" => host.halt(),
             6 if view == "closed" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
             _ => return Ok(Go::Shot),

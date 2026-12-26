@@ -373,9 +373,10 @@ impl Ctx<'_> {
         !have.is_empty()
     }
 
-    /// `AdvancementRewards.grant`。引擎没有经验（design.md D4）。
+    /// `AdvancementRewards.grant`。
     fn reward(&mut self, a: &Arc<Advancement>) {
         let r = &a.rewards;
+        self.host.player_mut().give_xp(r.experience);
         let book = self.cmds.lib.book.clone();
         for id in &r.loot {
             let Some(t) = book.loot.table(id, &book) else { continue };
@@ -415,7 +416,7 @@ impl Ctx<'_> {
         }
         let args = [self.name(EntityId::Player), self.title(a)];
         let text = self.host.translate(&format!("chat.type.advancement.{}", d.frame.name()), &args);
-        self.host.message(text, None);
+        self.host.broadcast(text, None);
     }
 
     /// `Advancement.name`：有画面的是 `[标题]`，没有的是 id。

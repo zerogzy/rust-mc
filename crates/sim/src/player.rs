@@ -4,6 +4,7 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+pub mod shown;
 mod fluids;
 
 use crate::attribute;
@@ -191,6 +192,8 @@ pub struct Player {
     /// 要冒的粒子：(名字, 位置, 散开, 个数)。
     pub puffs: Vec<(&'static str, DVec3, DVec3, u32)>,
     pub vitals: crate::vitals::Vitals,
+    /// 经验和分数。
+    pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
     /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
@@ -339,6 +342,7 @@ impl Player {
             sounds: Vec::new(),
             puffs: Vec::new(),
             vitals: Default::default(),
+            xp: Default::default(),
             landed: None,
             climbed: None,
             pk: parkour::Parkour::new(),
@@ -699,23 +703,11 @@ impl Player {
 
         self.update_fluids(w);
 
-        // LivingEntity.updateSwimAmount
-        self.swim_amount_o = self.swim_amount;
-        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+        self.move_swim();
 
         self.local_ai_step(w, keys, opts);
 
-        // LivingEntity.tick：身体朝向
-        let xd = self.pos.x - self.old_pos.x;
-        let zd = self.pos.z - self.old_pos.z;
-        let side = (xd * xd + zd * zd) as f32;
-        let mut body_target = self.y_body_rot;
-        if side > 0.002_500_000_2 {
-            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
-            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
-            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
-        }
-        self.tick_head_turn(body_target);
+        self.turn_body();
 
         // Player.tick 末尾
         self.update_pose(w);
@@ -747,6 +739,36 @@ impl Player {
         self.gliding = 0;
         self.move_wings();
         self.smooth_view();
+    }
+
+    /// 客户端自己走路的人在服务端的一刻（代替 tick）：位置照他报的放，只算摔了多远、泡在什么里
+    /// （`ServerPlayer.doCheckFallDamage`；openspec 变更 remote-world）。`to` = 报来的位置和着地没有，None = 这一刻没收到。
+    pub fn follow(&mut self, w: &impl Blocks, to: Option<(DVec3, bool)>) {
+        self.move_cloak();
+        self.old_pos = self.pos;
+        (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
+        self.tick_count += 1;
+        self.riding = false;
+        if let Some((pos, on_ground)) = to {
+            let fell = self.pos.y - pos.y;
+            (self.pos, self.on_ground) = (pos, on_ground);
+            if fell > 0.0 {
+                self.fall_distance += fell;
+            }
+            if on_ground {
+                if self.fall_distance > 0.0 {
+                    self.land(w);
+                }
+                self.fall_distance = 0.0;
+            }
+        }
+        self.delta = self.pos - self.old_pos;
+        self.update_fluids(w);
+        if self.flying || self.water > 0.0 {
+            self.fall_distance = 0.0;
+        }
+        self.y_head_rot = self.y_rot;
+        self.tick_head_turn(self.y_rot);
     }
 
     /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。

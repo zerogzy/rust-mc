@@ -117,6 +117,8 @@ pub(crate) enum Callback {
     /// `store … storage`
     /// `execute store … entity|block|storage`
     Data { place: Rc<super::cmd::data::Place>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
+    /// `execute store … bossbar`：存成上限还是值。
+    Bar { id: Rc<str>, max: bool, result: bool },
     /// 记进 `Outcome::results`。
     Top,
     /// 几个函数的结果加起来（`FunctionCommand` 的 `Accumulator`）。
