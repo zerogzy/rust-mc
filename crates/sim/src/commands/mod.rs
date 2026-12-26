@@ -163,10 +163,15 @@ pub trait Host {
     }
     /// 本地时间：年月日时分秒。默认按 UTC 算。
     fn local_time(&self) -> [u16; 6] {
-        let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let (y, m, d) = computer::date::civil((s / 86400) as i64);
-        [y as u16, m as u16, d as u16, (s / 3600 % 24) as u16, (s / 60 % 60) as u16, (s % 60) as u16]
+        utc(std::time::SystemTime::now())
     }
+}
+
+/// UTC 的年月日时分秒。
+pub fn utc(t: std::time::SystemTime) -> [u16; 6] {
+    let s = t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (y, m, d) = computer::date::civil((s / 86400) as i64);
+    [y as u16, m as u16, d as u16, (s / 3600 % 24) as u16, (s / 60 % 60) as u16, (s % 60) as u16]
 }
 
 /// 执行一行的结果。

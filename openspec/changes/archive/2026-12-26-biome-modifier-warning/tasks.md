@@ -1,0 +1,3 @@
+- [x] 1.1 写 proposal、design、规格增量，`openspec validate biome-modifier-warning --strict` 通过，提交。
+- [x] 1.2 核对实现和现有测试已经是警告：`crates/sim/src/hooks/entity.rs`。
+- [x] 1.3 归档，合回 main。只动文档，代码和全量通过的 `e8fb2059` 没有差别，不重跑。

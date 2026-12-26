@@ -105,11 +105,13 @@ pub struct PacketSpec {
     pub skippable: bool,
     /// 值得压缩。现在传输层按大小自己决定，这里只是记下来。
     pub compress: bool,
+    /// 内容自己已经压过，传输层不再压。同一份数据发给很多人时，由那种包压一次。
+    pub precompressed: bool,
 }
 
 impl PacketSpec {
     pub const fn on(channel: PacketChannel) -> PacketSpec {
-        PacketSpec { channel, terminal: false, fence: false, skippable: false, compress: false }
+        PacketSpec { channel, terminal: false, fence: false, skippable: false, compress: false, precompressed: false }
     }
 
     pub const fn terminal(mut self) -> PacketSpec {
@@ -130,6 +132,11 @@ impl PacketSpec {
 
     pub const fn compress(mut self) -> PacketSpec {
         self.compress = true;
+        self
+    }
+
+    pub const fn precompressed(mut self) -> PacketSpec {
+        self.precompressed = true;
         self
     }
 }

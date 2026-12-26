@@ -21,6 +21,10 @@ pub enum Out {
     Note(&'static str, Vec<String>),
     /// 头一次遇到某件事的提示。
     Tip(&'static str),
+    /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
+    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<String> },
+    /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
+    Close,
 }
 
 pub struct Game {
@@ -98,6 +102,14 @@ pub struct Game {
     pub who: String,
     /// 枪能不能放腰带，由本地一侧给（枪的数据还在那边）。
     pub guns: crate::menu::GunFits,
+    /// 身上的护甲（openspec 变更 game-tick D5）。
+    pub gear: crate::gear::Gear,
+    /// 骑着的时候空格按了几刻。
+    pub charge: u32,
+    /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
+    pub client: crate::step::Client,
+    /// 物品和存档里的写法互换（套件用）；枪的换算还在本地一侧，由它给。
+    pub codec: crate::stored::Codec,
 }
 
 impl Game {
@@ -143,6 +155,10 @@ impl Game {
             ui_out: Vec::new(),
             who: String::new(),
             guns: |_| None,
+            gear: Default::default(),
+            charge: 0,
+            client: Default::default(),
+            codec: crate::stored::PLAIN,
         }
     }
 

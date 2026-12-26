@@ -22,10 +22,12 @@
 ### Modified Capabilities
 
 - `mod-commands`: 「聊天栏接入」换成「聊天栏执行指令」：`/help` 一行一条，玩家死着时照常执行。
+- `game-authority`: 「命令由权威一侧执行」：玩家死着时照常执行。
 
 ## Impact
 
 - `crates/sim/src/commands/`：新文件 `cmd/{chat,debug,compute,datapack,profile}.rs`、`packs.rs`（名单）、`numbers.rs`（数值提供器）、`conditions.rs`（谓词里数值提供器用得到的几种）、`usage.rs`（用法文字）、`trace.rs`（函数跟踪文件）；`Host` 多几个带默认实现的方法；`exec.rs` 多跟踪点。
-- `crates/client`：`commands.rs`、`vanilla_commands.rs`；`session.rs` 读结构前先看名单；存档的命令数据多一项。
+- `crates/game`：`command.rs`（宿主的新方法、死着时照常执行）、`cmd.rs`。
+- `crates/client`：`session.rs` 读结构前先看名单；存档的命令数据多一项。
 - 玩家能看到的变化：`/help` 变成一行一条；死着时能发指令。
 - 存档：`world.json` 的命令数据多数据包名单，没有的旧存档当作全部启用。

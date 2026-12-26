@@ -135,7 +135,7 @@ SHALL 先读装着的模组 jar 的 `data/<命名空间>/function/**.mcfunction`
 
 #### Scenario: 列出缺的
 
-- **WHEN** 函数 `t:f` 有 `summon item_display ~ ~ ~` 和 `data get entity @s Pos`，`t:g` 没有缺的
+- **WHEN** 函数 `t:f` 有 `summon zombie ~ ~ ~` 和 `loot spawn ~ ~ ~ loot a:b`，`t:g` 没有缺的
 - **THEN** 清单里 `t:f` 有两样，没有 `t:g`
 
 #### Scenario: Factory Mechanics

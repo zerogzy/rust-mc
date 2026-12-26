@@ -124,6 +124,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.game.mobs.set_hooks(cfg.hooks.clone());
     camera.game.cmd.engine = sim::commands::Commands::with_packs(packs, &cfg.hooks);
     camera.game.cmd.world = name.clone();
+    camera.game.cmd.debug_dir = Some(crate::paths::debug());
+    camera.game.cmd.local_time = Some(save::local_time);
     let mut mob_ids = Vec::new();
     if let Some(w) = &saved {
         // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）

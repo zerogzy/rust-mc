@@ -449,6 +449,11 @@ impl Game {
     }
 
     /// 关掉开着的界面，回到自己的物品栏。
+    /// 关掉开着的容器：手上的、合成格里的还给玩家，方块那边记下没人看了。
+    pub(crate) fn close_container(&mut self, w: &mut impl EditWorld) {
+        self.close_menu(w)
+    }
+
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
         c.removed(&mut self.inv);

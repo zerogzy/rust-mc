@@ -5,6 +5,7 @@
 //!
 //! 存档和指南针的场景在 `crates/client/src/scenario_vanilla_spawn.rs`。
 
+use game::access::EditWorld;
 use game::spawn::{RADIUS, Search, world_spawn};
 use game::{Game, Out};
 use glam::{DVec3, IVec3};
@@ -13,7 +14,7 @@ use sim::Blocks;
 use sim::collide::{Aabb, no_collision, solid_boxes};
 use sim::player::GameMode;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use world::blocks::flag;
@@ -54,6 +55,11 @@ fn terrain(preset: &str, seed: i64, jar: Option<&Path>) -> Terrain {
 
 /// 同上，`features` = 原版世界放不放地物。
 fn terrain_with(preset: &str, seed: i64, jar: Option<&Path>, features: bool) -> Terrain {
+    terrain_from(preset, seed, jar, features, &[])
+}
+
+/// 同上，`packs` = 另外读结构的数据包。
+fn terrain_from(preset: &str, seed: i64, jar: Option<&Path>, features: bool, packs: &[PathBuf]) -> Terrain {
     let r = Registry::builtin();
     let mut p = r.preset(preset).unwrap_or_else(|| panic!("没有预设 {preset}")).clone();
     if !features {
@@ -69,7 +75,7 @@ fn terrain_with(preset: &str, seed: i64, jar: Option<&Path>, features: bool) -> 
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &[],
+        packs,
     };
     r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("按 {preset} 建不了地形：{e}"))
 }
@@ -433,4 +439,41 @@ fn 树下落在地面上() {
         assert_standing(&w, at);
         assert_eq!(at.y, 64.0, "应站在地面上，不是树叶上：{at}");
     }
+}
+
+/// 空的世界，带着地形；写进去的方块记下来。
+struct Placed(Terrain, HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Placed {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.1.get(&[x, y, z]).copied().unwrap_or(AIR)
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Placed {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.1.extend(list.iter().copied());
+        !list.is_empty()
+    }
+    fn terrain(&self) -> Option<&Terrain> {
+        Some(&self.0)
+    }
+}
+
+// vanilla-structures / 放结构的命令：从 `Game::command` 执行时，命令引擎要拿得到这个世界的地形
+// （拿不到时命令只会说没有这个模板；合 terrain-structures 时要手工搬这一处）。
+#[test]
+fn jar_放结构的命令拿得到地形() {
+    let pack = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../world/tests/data/structures-pack"));
+    assert!(pack.join("pack.mcmeta").is_file(), "前提：测试数据包在 {pack:?}");
+    let mut w = Placed(terrain_from("minecraft:normal", 12345, Some(&jar()), false, &[pack]), HashMap::new());
+    let mut g = Game::new(DVec3::new(0.5, 80.0, 0.5), GameMode::Creative);
+    let lines = g.command("/place template ws:hut 8 80 8", &mut w, &|key: &str, _: &[String]| key.to_string());
+    assert_eq!(lines.len(), 1, "应只有一行结果：{lines:?}");
+    assert_eq!(lines[0].0, "commands.place.template.success");
+    assert_eq!(name_of(w.block(8, 80, 8)), "minecraft:oak_planks", "地板的一角");
+    assert_eq!(name_of(w.block(11, 82, 8)), "minecraft:glass", "模板 (3, 2, 0) 是玻璃");
 }

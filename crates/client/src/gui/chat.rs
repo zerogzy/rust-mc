@@ -10,10 +10,8 @@ use crate::gui::menu::edit::{Edit, Reply};
 
 /// 原版的几种字色（ChatFormatting）。
 pub const WHITE: u32 = 0xFFFF_FFFF;
+#[cfg(test)]
 pub const RED: u32 = 0xFFFF_5555;
-pub const GOLD: u32 = 0xFFFF_AA00;
-pub const AQUA: u32 = 0xFF55_FFFF;
-pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 一行：(字, 颜色, 加进来时的刻)。
 type Line = (String, u32, u64);
