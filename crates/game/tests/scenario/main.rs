@@ -16,6 +16,7 @@ mod riding;
 mod mod_server_commands;
 mod multi_player;
 mod player_attributes;
+mod player_data;
 mod vanilla_spawn;
 mod world_border;
 mod world_options;

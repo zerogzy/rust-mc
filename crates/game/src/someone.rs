@@ -54,6 +54,8 @@ pub struct Someone {
     pub titles: Vec<sim::commands::TitleCmd>,
     /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
     pub own: sim::commands::Own,
+    /// 末影箱；正换在上面的人的在 `Level::ender`。
+    pub ender: Vec<sim::item::Slot>,
 }
 
 impl Someone {
@@ -101,6 +103,7 @@ impl Someone {
             chat: Vec::new(),
             titles: Vec::new(),
             own: Default::default(),
+            ender: vec![None; 27],
         }
     }
 }
@@ -150,6 +153,7 @@ impl Game {
             chat,
             titles,
             own,
+            ender,
         } = s;
         swap(&mut self.id, id);
         swap(&mut self.present, present);
@@ -195,6 +199,7 @@ impl Game {
         swap(&mut self.cmd.titles, titles);
         self.cmd.engine.trade(own);
         self.cmd.engine.who = self.id;
+        swap(&mut self.lv.ender, ender);
     }
 
     /// 在场的人的编号：0 号位的在前，别人按进来的先后。
@@ -245,13 +250,21 @@ impl Game {
         } else {
             self.trade(&mut s);
         }
+        self.name_people();
         id
+    }
+
+    /// 告诉动物在场的各是谁：它们按 UUID 认主人（openspec 变更 player-data D7）。
+    pub(crate) fn name_people(&mut self) {
+        let people = &mut self.mobs.people;
+        people.clear();
+        people.extend(self.present.then_some((self.id, self.cmd.me.uuid)));
+        people.extend(self.others.iter().filter(|o| o.present).map(|o| (o.id, o.me.uuid)));
     }
 
     /// 走一个人，把他的东西交回来（存档用）。0 号位的走了，下一个人坐过来；一个都不剩就空着。
     pub fn leave(&mut self, id: u32) -> Option<Someone> {
-        // 编号会给下一个进来的人用
-        self.mobs.slain.retain(|s| s.0 != id);
+        self.mobs.forget(id);
         if self.id == id && self.present {
             let mut s = if self.others.is_empty() {
                 // 空位子当旁观的：世界里的事碰不到它
@@ -260,9 +273,12 @@ impl Game {
                 self.others.remove(0)
             };
             self.trade(&mut s);
+            self.name_people();
             return Some(s);
         }
         let k = self.others.iter().position(|o| o.id == id)?;
-        Some(self.others.remove(k))
+        let s = self.others.remove(k);
+        self.name_people();
+        Some(s)
     }
 }

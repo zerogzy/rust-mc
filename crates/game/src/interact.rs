@@ -2389,6 +2389,9 @@ impl crate::Game {
             return false;
         }
         crate::tick::knock_back(v, self.player.pos, knock);
+        // 两边的狗各帮各的主人
+        self.mobs.quarrel(self.id, id);
+        self.mobs.quarrel(id, self.id);
         if self.player.vitals.has(Effect::Hinder) {
             v.affect(Effect::Slowness, 100, 1);
         }

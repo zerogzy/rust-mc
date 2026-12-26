@@ -177,6 +177,8 @@ pub struct Mob {
     ride: Option<[f32; 3]>,
     mating: u8,
     pub leash: Option<Tie>,
+    /// 主人的 UUID，从高到低四段（`TamableAnimal.DATA_OWNERUUID_ID`）。驯服了却是 None 的算 0 号位玩家的（旧存档）。
+    pub owner: Option<[i32; 4]>,
     /// 摞在谁头上（动物编号，0 = 站在地上）。
     pub on: u32,
     /// 胡萝卜钓竿催着跑：(过了几刻, 一共几刻)。
@@ -353,8 +355,17 @@ fn kept(forceloads: &std::collections::BTreeSet<(i32, i32)>, pos: DVec3) -> bool
     !forceloads.is_empty() && forceloads.contains(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4))
 }
 
-/// 这只动物该理哪个玩家（multi-player-sim design.md D3）：正在打的、牵着它的、10 格内拿着它吃的东西的、看得见的里最近的。
-fn focus<'a>(players: &'a [Env], m: &Mob) -> &'a Env {
+/// 见 [`Mobs::owned_by`]。
+fn owned(people: &[(u32, [i32; 4])], m: &Mob, who: u32) -> bool {
+    m.has(flag::TAME)
+        && match m.owner {
+            Some(u) => people.iter().any(|p| *p == (who, u)),
+            None => who == PLAYER,
+        }
+}
+
+/// 这只动物该理哪个玩家（multi-player-sim design.md D3）：正在打的、牵着它的、主人、10 格内拿着它吃的东西的、看得见的里最近的。
+fn focus<'a>(players: &'a [Env], people: &[(u32, [i32; 4])], m: &Mob) -> &'a Env {
     if let [only] = players {
         return only;
     }
@@ -366,7 +377,8 @@ fn focus<'a>(players: &'a [Env], m: &Mob) -> &'a Env {
     let food = |p: &Env| p.pos.distance_squared(m.pos) < 100.0 && brain::tempting(m, p);
     // 模组类型的 Goal 自己挑
     let food = || if m.kind.is_builtin() { nearest(players, m.pos, food) } else { None };
-    of(m.target).or(held).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
+    let owner = || players.iter().find(|p| p.seen && owned(people, m, p.who));
+    of(m.target).or(held).or_else(owner).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
 }
 
 /// 这一刻对外面做的事。
@@ -491,8 +503,10 @@ pub struct Mobs {
     seen: HashSet<(i32, i32)>,
     /// 刚读档：身边的区块当作放过了。
     skip: bool,
-    /// 玩家最近打的、最近打玩家的：狗帮忙。
-    foe: u32,
+    /// 在场玩家的编号和 UUID，拿着整局游戏的一方每刻写。
+    pub people: Vec<(u32, [i32; 4])>,
+    /// (玩家, 他最近打的、最近打他的, 哪一刻)：狗帮主人。
+    foes: Vec<(u32, u32, u64)>,
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
@@ -559,7 +573,8 @@ impl Mobs {
             boxes: Vec::new(),
             seen: HashSet::new(),
             skip: false,
-            foe: 0,
+            people: Vec::new(),
+            foes: Vec::new(),
             out: Out::default(),
             world: Default::default(),
             border: Default::default(),
@@ -877,21 +892,21 @@ impl Mobs {
         }
         if !kind.is_builtin() {
             // 模组类型逃不逃、还不还手由它的 Goal 看 remember_hurt 记下的
-        } else if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(m.has(flag::TAME) && is_player(by)) && !baby {
+        } else if spec.chase > 0.0 && kind != Kind::Cat && by != 0 && !(is_player(by) && owned(&self.people, m, by)) && !baby {
             (m.target, m.grudge) = (by, 400);
         } else {
             m.scare = 100;
             m.stop();
         }
         if is_player(by) {
-            self.foe = id;
+            self.quarrel(by, id);
         }
         // 狼、野猪、郊狼成群还手
         if matches!(kind, Kind::Wolf | Kind::Boar | Kind::FeralWolf | Kind::Coyote | Kind::Bee) && by != 0 {
-            let list = &mut self.list;
+            let (list, people) = (&mut self.list, &self.people);
             self.grid.near(pos, 16.0, |k| {
                 let Some(o) = list.get_mut(k) else { return };
-                if o.kind == kind && o.target == 0 && o.alive() && !o.baby() && !(o.has(flag::TAME) && is_player(by)) && o.id != by && o.pos.distance_squared(pos) < 256.0 {
+                if o.kind == kind && o.target == 0 && o.alive() && !o.baby() && !(is_player(by) && owned(people, o, by)) && o.id != by && o.pos.distance_squared(pos) < 256.0 {
                     (o.target, o.grudge) = (by, 400);
                     o.wake();
                 }
@@ -1164,6 +1179,25 @@ impl Mobs {
         self.tick_all(v, std::slice::from_ref(env));
     }
 
+    /// 是不是玩家 `who` 驯服的（`TamableAnimal.isOwnedBy`）。
+    pub fn owned_by(&self, m: &Mob, who: u32) -> bool {
+        owned(&self.people, m, who)
+    }
+
+    /// 玩家 `who` 和 `foe` 打起来了：他的狗帮忙（`OwnerHurtTargetGoal`、`OwnerHurtByTargetGoal`）。
+    pub fn quarrel(&mut self, who: u32, foe: u32) {
+        match self.foes.iter_mut().find(|f| f.0 == who) {
+            Some(f) => (f.1, f.2) = (foe, self.tick),
+            None => self.foes.push((who, foe, self.tick)),
+        }
+    }
+
+    /// 玩家走了：编号会给下一个进来的人用，别把旧账算到他头上。
+    pub fn forget(&mut self, who: u32) {
+        self.foes.retain(|f| f.0 != who && f.1 != who);
+        self.slain.retain(|s| s.0 != who);
+    }
+
     /// 编号是 id 的玩家这一刻的样子。
     fn player(&self, id: u32) -> Option<&Env> {
         self.players.iter().find(|p| p.who == id)
@@ -1236,7 +1270,7 @@ impl Mobs {
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
             let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
             let mut m = std::mem::replace(m, shell);
-            self.tick_one(&w, focus(players, &m), &mut m, d2);
+            self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;
         }
         self.follow();
