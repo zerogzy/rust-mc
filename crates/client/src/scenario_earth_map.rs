@@ -1,6 +1,6 @@
 //! 场景测试：地图的数据来源（openspec 变更 earth-mod，specs/earth-mod/spec.md「地图的数据来源」）。
 //!
-//! 这里写了场景「找地名」「出处」；「经纬度」在 `mods/real_earth/tests/scenario_earth_map.rs`。
+//! 这里写了场景「找地名」「出处」；「经纬度」在 `mods/real_earth/tests/scenario/earth_map.rs`。
 //!
 //! 约定：
 //! - 界面走真实的地图界面 [`Screen`]：在搜索框里打字、打开设置，再看上面的字；

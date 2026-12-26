@@ -2,12 +2,20 @@
 
 use sim::commands::{Commands, TitleCmd};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 /// 命令引擎，和命令要改、但不归玩家控制器管的东西：攒着，由 `App` 每帧取走。
 #[derive(Default)]
 pub struct State {
     pub engine: Commands,
+    /// 世界的名字。
+    pub world: String,
+    /// `/debug function` 的文件放哪；None 时那条命令报写不了。
+    pub debug_dir: Option<PathBuf>,
+    /// 换成本地时间（年月日时分秒），要系统接口，由外面给；None 时用 UTC。
+    pub local_time: Option<fn(SystemTime) -> [u16; 6]>,
     /// 当前语言的文字（`Gui::words`），每帧换成最新的。
     pub words: Arc<HashMap<String, String>>,
     /// 聊天栏要多出来的几行（文字、颜色）。
