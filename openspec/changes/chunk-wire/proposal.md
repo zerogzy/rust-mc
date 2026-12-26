@@ -6,9 +6,9 @@
 
 ## What Changes
 
-- 一列带着自己的群系（生成时本来就算好了，留下来）；查群系、气候改从列里读。
+- 一列带着自己的群系（生成时本来就算好了，留下来），服务端查群系、气候的代码不变。
 - 新模块 `world::wire`：一列编成字节、从字节还原。格式照原版 `LevelChunkSection.write` 的分法（每段方块和群系各一个调色板），编号写两端对好的"线上编号"。
-- 方块状态和群系的名字表：连上时服务器给一份，客户端换算成自己的编号；两端一样时不用换算。
+- 方块状态和群系的名字表：客户端照服务器的表换算成自己的编号；两端一样时不用换算。
 - 还没放出来的矿和地物，编码之前全部定下来，客户端收到的就是最终的样子。
 - 一列的包只编码、压缩一次，发给所有人；登记成"已经压过"，传输层不再压。内存连接直接递 `Arc<Column>`，不编码。
 - 按视距发的三样逻辑，照原版：哪些列看得见（`ChunkTrackingView`）、成批和限速（`PlayerChunkSender`）、客户端估算每刻吃几列（`ChunkBatchSizeCalculator`）。
@@ -28,6 +28,6 @@
 
 ## Impact
 
-- `crates/world`：`Column` 加 `biomes`；新模块 `wire/`；`chunks.rs` 的 `climate`、`is_biome` 从列里读。依赖加 `lz4_flex`（`net` 已经在用同一版）。
-- `crates/protocol`：`game/chunk.rs` 的区块包改成可以带着现成的对象，加名字表的包。
+- `crates/world`：`Column` 加 `biomes`；新模块 `wire/`。依赖加 `lz4_flex`（`net` 已经在用同一版）。
+- `crates/protocol`：`game/chunk.rs` 的区块包改成可以带着现成的对象，加批次的三个包，改动挪通道。
 - 不改存档格式：群系不存盘，读档时重新生成。

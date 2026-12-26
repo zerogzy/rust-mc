@@ -2,14 +2,14 @@
 
 ## 1. 列和编码
 
-- [ ] 1.1 `Column` 带群系，`climate`、`is_biome` 从列里读（D1）。验证：`cargo test -p world`，`scenario_vanilla_biomes`。
+- [ ] 1.1 `Column` 带群系（D1）。验证：`cargo test -p world`，`scenario_vanilla_biomes`。
 - [ ] 1.2 `wire` 的编码、解码、名字表（D2～D4）。验证：`cargo test -p world`。
 
 ## 2. 发
 
 - [ ] 2.1 `wire::track`：视野、成批、估算（D6）。
 - [ ] 2.2 `wire::Changes`、`wire::Inbox`（D7）。
-- [ ] 2.3 `protocol`：区块包改成只编码一次，加批次的三个包和名字表的包，改动挪通道（D5、D7、D8）。验证：`cargo test -p protocol`。
+- [ ] 2.3 `protocol`：区块包改成只编码一次，加批次的三个包，改动挪通道（D5、D7、D8）。验证：`cargo test -p protocol`。
 
 ## 3. 测试
 
