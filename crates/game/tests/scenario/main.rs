@@ -15,6 +15,7 @@ mod time_service;
 mod riding;
 mod mod_server_commands;
 mod multi_player;
+mod open_to_lan;
 mod player_attributes;
 mod player_data;
 mod vanilla_spawn;

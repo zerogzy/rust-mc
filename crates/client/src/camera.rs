@@ -98,6 +98,13 @@ impl Controller {
         Ok(())
     }
 
+    /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
+    pub fn set_lan(&mut self, options: server::LanOptions) {
+        let lan = server::Lan::new(options);
+        self.local.server.lan = Some(lan.clone());
+        self.game.lan.host = Some(Box::new(lan));
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
             game: Game { guns: crate::curio::gun_fits, ..Game::new(pos, mode) },

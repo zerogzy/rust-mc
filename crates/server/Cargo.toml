@@ -18,6 +18,8 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 serde_json.workspace = true
+# 局域网广播要让几个客户端共用一个端口，标准库设不了
+socket2 = "0.6"
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }

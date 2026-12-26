@@ -2,6 +2,7 @@
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
 use crate::chat::{self, Request};
+use crate::lan::Lan;
 use crate::sync::Seen;
 use crate::sync::chunk::Chunks;
 use game::Game;
@@ -13,6 +14,7 @@ use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
+use sim::hooks::command::{Feedback, Text};
 use std::sync::Arc;
 use world::chunks::ChunkStore;
 use world::wire::View;
@@ -24,6 +26,8 @@ const MAX_ROUNDS: usize = 64;
 pub struct ServerPlayer {
     pub connection: ConnectionHandle,
     pub profile: GameProfile,
+    /// 从 [`Server::lan`] 进来的。他还没有自己的身份，`Game` 执行的命令都算房主的，所以不替他执行。
+    pub guest: bool,
     /// 已经发给他的是什么。
     pub seen: Seen,
     /// 他的玩家列表里有谁。
@@ -32,6 +36,8 @@ pub struct ServerPlayer {
 
 pub struct Server {
     listener: ServerConnectionListener,
+    /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
+    pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
     /// 收到还没办的聊天、命令和补全，按收到的先后。
@@ -53,7 +59,7 @@ impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new(), inbox: Vec::new(), chunks: Chunks::default() })
+        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), lan: None, players: Vec::new(), inbox: Vec::new(), chunks: Chunks::default() })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -92,10 +98,14 @@ impl Server {
         self.listener.tick(hooks);
         let mut events = Vec::new();
         self.listener.process(host, |_, e| events.push(e));
-        for e in &events {
+        let own = events.len();
+        if let Some(lan) = &self.lan {
+            lan.poll(host, &mut events);
+        }
+        for (i, e) in events.iter().enumerate() {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), seen: Seen::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), guest: i >= own, seen: Seen::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 // 别的上行包还没有接上（动作现在直接调 `Game::act`）
@@ -127,6 +137,12 @@ impl Server {
                 Request::Chat(message) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     self.send_to_all(chat::system(said));
+                }
+                Request::Command(_) if p.guest => {
+                    let _ = from.send(chat::system(chat::feedback(&Feedback::Failure(Text::translatable("command.unknown.command", &[])))));
+                }
+                Request::Suggestions { id, command } if p.guest => {
+                    let _ = from.send(chat::suggestions(id, &command, Vec::new()));
                 }
                 Request::Command(line) => {
                     // 之前函数说的话不能排到这条命令后面

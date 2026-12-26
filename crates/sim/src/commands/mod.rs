@@ -189,6 +189,18 @@ pub trait Host {
     fn server(&mut self) -> Option<&mut dyn ServerHost> {
         None
     }
+    /// 对局域网开放着的端口（`MinecraftServer.getPort`）；没开放是 None（openspec 变更 open-to-lan）。
+    fn published(&self) -> Option<u16> {
+        None
+    }
+    /// 对局域网开放（`IntegratedServer.publishServer`），`port` 是 0 时由系统分配。得到端口；开不了是 None。
+    fn publish(&mut self, _guest_commands: bool, _port: u16) -> Option<u16> {
+        None
+    }
+    /// 不再开放，断开来客；本来就没开放是 false。
+    fn unpublish(&mut self) -> bool {
+        false
+    }
     /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
     fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
         Vec::new()
