@@ -113,7 +113,10 @@ fn only_modlist_depends_on_real_earth() {
     for name in ["world", "sim", "client", "modapi", "modlist"] {
         assert!(all.contains_key(name), "前提：应读到 {name} 的 Cargo.toml，读到的有 {:?}", all.keys());
     }
-    assert!(all["client"].contains("world") && all["client"].contains("windows-sys"), "前提：client 的依赖应认得出来：{:?}", all["client"]);
+    // windows-sys 写在按平台分的那一段里
+    for (name, dep) in [("client", "world"), ("server", "windows-sys")] {
+        assert!(all[name].contains(dep), "前提：{name} 的依赖应认得出来：{:?}", all[name]);
+    }
     assert!(modlist::ALL.iter().any(|m| m.id == "real_earth"), "前提：游戏的模组列表里应有 real_earth");
 
     let with = |dep: &str| all.iter().filter(|(_, d)| d.contains(dep)).map(|(n, _)| n.as_str()).collect::<Vec<_>>();
