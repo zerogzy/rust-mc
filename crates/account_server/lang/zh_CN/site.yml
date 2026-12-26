@@ -5,6 +5,13 @@ setup-code: 安装码（服务器启动时打印在控制台）
 dark-mode: 深色模式
 notifications: 通知
 wrong-query: 搜索语句写错了
+delete: 删除
+oauth-bad-client: 这个应用不存在，或者它给的回调地址没有登记过
+granted-apps: 授权过的应用
+granted-at: 授权时间
+scopes: 权限
+revoke: 撤销授权
+revoke-confirm: 撤销以后，这个应用不能再用你的账号，直到你重新授权。
 api-root: Yggdrasil API 地址
 avatar-notice: 在衣柜里点皮肤右下角的「⋯」，选「设为头像」，会自动截取皮肤的头部。
 options:

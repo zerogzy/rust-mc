@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use world::blocks::{Box6, flag};
-use world::visual::{BIG, Look, Quad, mflag, qflag, visuals};
+use world::visual::{BIG, Look, Quad, Visuals, mflag, qflag, visuals};
 use world::{AIR, BlockId, branch, reg};
 
 pub const EMPTY: u8 = 0;
@@ -78,8 +78,9 @@ impl Textures {
 
 const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
-fn material(t: &Textures, id: u16) -> (Face, u8) {
-    let m = &visuals().materials[id as usize];
+/// `vis` 和编号要是同一份的：换资源包时全局的那份会中途换掉。
+fn material(t: &Textures, vis: &Visuals, id: u16) -> (Face, u8) {
+    let m = &vis.materials[id as usize];
     let climate = (m.flags >> mflag::CLIMATE & 3) as u8;
     if m.base == u32::MAX {
         return (Face { plain: m.tint, ..Default::default() }, climate);
@@ -145,7 +146,7 @@ impl Looks {
             // 圆枝干借原木的颜色
             let seen = branch::of(id).and_then(|b| r.default_of(&format!("{}_log", branch::WOODS[b.wood as usize].0))).map_or(look, |log| vis.look(log));
             let faces = match seen {
-                Look::Cube(c) => Some([material(&t, c.list[0].1[2]), material(&t, c.list[0].1[4])]),
+                Look::Cube(c) => Some([material(&t, vis, c.list[0].1[2]), material(&t, vis, c.list[0].1[4])]),
                 Look::Parts { parts, .. } => {
                     let list: Vec<&Quad> = parts.iter().flat_map(|p| &vis.models[p.list[0].1 as usize]).map(|e| &vis.quads[e.quad as usize]).collect();
                     quads(&t, &list, None).map(|all| [2, 4].map(|d| quads(&t, &list, Some(d)).unwrap_or(all)))

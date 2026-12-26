@@ -21,6 +21,8 @@ const ROWS: u32 = 1200;
 /// 一帧里新画图标最多花这么久、这么多字节（上传缓冲只有 8 MB），剩下的下一帧接着画。
 const BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
 const BYTES: u32 = 4 << 20;
+/// 空着的格子的 key（真的 key 不会全是 1）。
+const FREE: u64 = u64::MAX;
 
 struct Slot {
     /// 物品编号 | 样子 << 16（Visuals::frame）；背包再带上 tag（颜色、储罐） << 32。
@@ -43,9 +45,12 @@ pub struct Icons {
 }
 
 impl Icons {
+    /// 贴图换了：画过的图标都要重画，格子留着用（图集只进不出）。
     pub fn set_textures(&mut self, layers: Vec<Vec<u8>>, big: Vec<Vec<u8>>) {
         (self.layers, self.big) = (layers.into(), big.into());
-        self.slots.clear();
+        for x in self.slots.values_mut().flatten() {
+            (x.key, x.used) = (FREE, 0);
+        }
     }
 
     /// 地图也要用的那份贴图。
@@ -115,7 +120,13 @@ impl Icons {
         self.spent += t.elapsed();
         self.bytes += s * s * 4;
         let list = self.slots.get_mut(&s).unwrap();
-        if list.len() < ((ROWS / (s + 1)).max(4) * (super::atlas::WIDTH / (s + 1))).min(512) as usize {
+        // 换过资源包空出来的格子先用
+        if let Some(x) = list.iter_mut().find(|x| x.key == FREE) {
+            (x.key, x.used) = (key, now);
+            atlas.update(x.rect, px);
+            return x.rect;
+        }
+        if list.len() <((ROWS / (s + 1)).max(4) * (super::atlas::WIDTH / (s + 1))).min(512) as usize {
             let rect = atlas.add_raw(s, s, px);
             if rect.w > 0 {
                 list.push(Slot { key, rect, used: now });
