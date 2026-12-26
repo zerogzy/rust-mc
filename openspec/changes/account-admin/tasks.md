@@ -6,11 +6,11 @@
 
 ## 2. 命令和转发
 
-- [ ] 2.1 场景测试 `account_admin`，三个需求。
-- [ ] 2.2 `src/command.rs`（全部命令）、`src/control.rs`（转发）、`main.rs`、`README.md`。单元测试：找用户、最后一个超级管理员、控制字符。验证：2.1 通过，`cargo test -p account_server`。
+- [x] 2.1 场景测试 `account_admin`，三个需求。
+- [x] 2.2 `src/site/command.rs`（全部命令）、`src/control.rs`（转发）、`main.rs`、`README.md`。单元测试：找用户、最后一个超级管理员、控制字符。验证：2.1 通过，`cargo test -p account_server`。
 
 ## 3. 收尾
 
-- [ ] 3.1 自查一次，写 `review.md`、`debt.md`；和功能清单逐条对，确认没有漏的。
+- [x] 3.1 自查一次，写 `review.md`、`debt.md`；和功能清单逐条对，确认没有漏的。
 - [ ] 3.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 3.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板（告诉联机丙接口）和收尾说明。不跑客户端的端到端和跑分：这个变更不动客户端和模拟。
