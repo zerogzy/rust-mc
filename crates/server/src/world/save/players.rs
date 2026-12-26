@@ -19,6 +19,9 @@ pub struct PlayerFile {
     ender: Vec<Option<Item>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     told: BTreeSet<String>,
+    /// 还在等落脚点就走了：位置只是个占位，可能在半空，下次进来重新找。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    landing: bool,
 }
 
 /// 重生点（`ServerPlayer.RespawnConfig`）。
@@ -40,6 +43,7 @@ impl PlayerFile {
             respawn: g.spawn.map(|(p, yaw)| Respawn { pos: p.to_array(), yaw, pitch: g.spawn_forced }),
             ender: g.lv.ender.iter().map(|&s| pack(s)).collect(),
             told: g.told.clone(),
+            landing: !g.spawned,
         }
     }
 
@@ -53,6 +57,12 @@ impl PlayerFile {
             *to = unpack(s);
         }
         g.told = self.told.clone();
+        if self.landing {
+            (g.spawned, g.respawning) = (false, g.spawn.is_some());
+            if !g.respawning {
+                g.go_to_spawn();
+            }
+        }
     }
 }
 
@@ -82,7 +92,7 @@ impl WorldData {
         let pitch = self.spawn_forced.take();
         let respawn = self.level.spawn.take().map(|(pos, yaw)| Respawn { pos, yaw, pitch });
         let (ender, told) = (std::mem::take(&mut self.level.ender), std::mem::take(&mut self.ranch.told));
-        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, told }))
+        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, told, landing: false }))
     }
 
     /// 拼回来，成了旧存档读出来的样子。

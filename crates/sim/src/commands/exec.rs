@@ -165,6 +165,8 @@ impl<'a> Ctx<'a> {
         }
         match self.trace.as_mut().filter(|_| s.traced) {
             Some(trace) => trace.message(&text),
+            // 控制台没有聊天栏
+            None if s.console => self.feedback.push(Feedback::Success(Text::Literal(text))),
             None => self.host.message(text, color),
         }
     }
@@ -624,6 +626,12 @@ impl<'a> Ctx<'a> {
                     if let Ok(mut root) = place.load(self) {
                         let _ = path.set(&mut root, &num.tag(stored(*result) as f64 * scale));
                         let _ = place.store(self, root);
+                    }
+                }
+                // 中途删掉了的血条，原版改的是那个已经没人用的对象
+                Callback::Bar { id, max, result } => {
+                    if let Some(b) = self.cmds.display.bars.iter_mut().find(|b| b.id == **id) {
+                        *(if *max { &mut b.max } else { &mut b.value }) = stored(*result);
                     }
                 }
                 Callback::Top => self.results.push((ok, v)),

@@ -511,7 +511,7 @@ impl P<'_> {
         }))
     }
 
-    /// `PlayerPredicate`。经验、统计都是 0。
+    /// `PlayerPredicate`。统计都是 0。
     fn player(&self, c: &Compound) -> R<Test> {
         let level = opt_ints(c, "level")?;
         let (food, saturation) = match c.get("food") {
@@ -538,7 +538,7 @@ impl P<'_> {
                 GameMode::Creative => "creative",
                 GameMode::Spectator => "spectator",
             };
-            level.has(0)
+            level.has(p.xp.level)
                 && food.has(p.vitals.food)
                 && saturation.has(p.vitals.saturation as f64)
                 && modes.as_ref().is_none_or(|l| l.iter().any(|m| m == mode))

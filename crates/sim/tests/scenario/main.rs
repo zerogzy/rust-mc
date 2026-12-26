@@ -43,6 +43,7 @@ mod mod_menus;
 mod mod_payloads;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
+mod player_experience;
 mod vanilla_biomes;
 mod world_access;
 mod world_generator;

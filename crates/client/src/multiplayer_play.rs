@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use server::dedicated::{DedicatedServer, Tuning};
+use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
 use winit::application::ApplicationHandler;
 use winit::event::{Ime, WindowEvent};
@@ -74,11 +74,11 @@ impl Host {
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
         std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
         let text = format!(
-            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nlevel-type=minecraft:flat\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
         );
         std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
         std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
-        let mut server = DedicatedServer::start(&dir, Tuning::default()).map_err(|e| error(&e))?;
+        let mut server = DedicatedServer::start(&dir, Tuning::default(), WorldSetup::plain()).map_err(|e| error(&e))?;
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
