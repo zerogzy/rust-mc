@@ -12,6 +12,7 @@ pub mod players;
 pub mod properties;
 pub mod sync;
 mod words;
+pub mod world;
 
 pub use dedicated::{DedicatedServer, StartError, Tuning};
 pub use level_server::{EmbeddedHooks, Server, ServerPlayer};
