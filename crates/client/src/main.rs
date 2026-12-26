@@ -82,6 +82,8 @@ mod scenario_mod_key_modifiers;
 #[cfg(test)]
 mod scenario_mod_level_stage;
 #[cfg(test)]
+mod scenario_mod_language;
+#[cfg(test)]
 mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
 mod scenario_mod_events;
@@ -268,7 +270,7 @@ mod parkour;
 mod realcam;
 mod guns;
 mod effortless;
-mod essentials;
+mod chat_commands;
 mod backpack;
 mod iedyn;
 mod mekdyn;
@@ -5412,7 +5414,6 @@ impl App {
             g.sidebar = Default::default();
             self.camera.game.cmd.words = g.words();
         }
-        self.grant_kits();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
         (self.load_done, self.load_from) = (None, None);
@@ -6327,7 +6328,6 @@ impl App {
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
         }
-        self.remember_back(); // FTB：死的地方记进 /back
         self.close_page();
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();
