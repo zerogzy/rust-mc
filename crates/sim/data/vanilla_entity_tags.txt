@@ -1,0 +1,49 @@
+accepts_iron_golem_gift copper_golem
+aquatic turtle axolotl guardian elder_guardian cod pufferfish salmon tropical_fish dolphin squid glow_squid tadpole nautilus zombie_nautilus
+arrows arrow spectral_arrow
+arthropod bee endermite silverfish spider cave_spider
+axolotl_always_hostiles drowned guardian elder_guardian
+axolotl_hunt_targets tropical_fish pufferfish salmon cod squid glow_squid tadpole
+beehive_inhabitors bee
+boat oak_boat spruce_boat birch_boat jungle_boat acacia_boat cherry_boat dark_oak_boat pale_oak_boat mangrove_boat bamboo_raft poplar_boat
+burn_in_daylight skeleton stray wither_skeleton bogged zombie zombie_horse zombie_villager drowned zombie_nautilus phantom
+can_breathe_under_water skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom axolotl frog guardian elder_guardian turtle glow_squid cod pufferfish salmon squid tropical_fish tadpole armor_stand copper_golem nautilus
+can_equip_harness happy_ghast
+can_equip_saddle horse skeleton_horse zombie_horse donkey mule pig strider camel camel_husk nautilus zombie_nautilus
+can_float_while_ridden horse zombie_horse mule donkey camel camel_husk
+can_turn_in_boats breeze
+can_wear_horse_armor horse zombie_horse
+can_wear_nautilus_armor nautilus zombie_nautilus
+candidate_for_iron_golem_gift villager copper_golem
+cannot_be_age_locked zombie_horse skeleton_horse villager
+cannot_be_dismounted_by_item_usage interaction
+cannot_be_pushed_onto_boats player elder_guardian cod pufferfish salmon tropical_fish dolphin squid glow_squid tadpole creaking nautilus zombie_nautilus sulfur_cube
+deflects_projectiles breeze
+dismounts_underwater camel chicken donkey happy_ghast horse llama mule pig ravager spider strider trader_llama zombie_horse
+fall_damage_immune copper_golem iron_golem snow_golem shulker allay bat bee blaze cat chicken ghast happy_ghast phantom magma_cube ocelot parrot wither breeze
+followable_friendly_mobs armadillo bee camel cat chicken cow donkey fox goat happy_ghast horse skeleton_horse llama mule ocelot panda parrot pig polar_bear rabbit sheep sniffer strider villager wolf
+freeze_hurts_extra_types strider blaze magma_cube
+freeze_immune_entity_types stray polar_bear snow_golem wither
+frog_food slime magma_cube
+ignores_poison_and_regen skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom
+illager evoker illusioner pillager vindicator
+illager_friends evoker illusioner pillager vindicator
+immune_to_infested silverfish
+immune_to_oozing slime
+impact_projectiles arrow spectral_arrow firework_rocket snowball fireball small_fireball egg trident dragon_fireball wither_skull wind_charge breeze_wind_charge
+inverted_healing_and_harm skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom
+nautilus_hostiles pufferfish
+no_anger_from_wind_charge breeze skeleton bogged stray zombie husk spider cave_spider slime
+non_controlling_rider slime magma_cube sulfur_cube
+not_affected_by_geysers ender_dragon
+not_scary_for_pufferfish turtle guardian elder_guardian cod pufferfish salmon tropical_fish dolphin squid glow_squid tadpole nautilus zombie_nautilus sulfur_cube
+powder_snow_walkable_mobs rabbit endermite silverfish fox
+raiders evoker pillager ravager vindicator illusioner witch
+redirectable_projectile fireball wind_charge breeze_wind_charge
+sensitive_to_bane_of_arthropods bee endermite silverfish spider cave_spider
+sensitive_to_impaling turtle axolotl guardian elder_guardian cod pufferfish salmon tropical_fish dolphin squid glow_squid tadpole nautilus zombie_nautilus
+sensitive_to_smite skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom
+skeletons skeleton stray wither_skeleton skeleton_horse bogged parched
+undead skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom
+wither_friends skeleton stray wither_skeleton skeleton_horse bogged parched zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus wither phantom
+zombies zombie_horse camel_husk zombie zombie_villager zombified_piglin zoglin drowned husk zombie_nautilus

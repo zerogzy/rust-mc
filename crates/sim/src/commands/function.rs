@@ -1,7 +1,8 @@
 //! 函数文件：函数库、标签、宏、排期，照抄原版 26.3 `commands/functions/{CommandFunction,MacroFunction,StringTemplate}`、
 //! `server/{ServerFunctionLibrary,ServerFunctionManager}`（design.md D3、D5、D6）。
 
-use super::args::{KindSet, Members, read_kind};
+use super::args::{KindSet, Members};
+use super::entity::EType;
 use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
 use super::tree::Parsed;
@@ -223,6 +224,15 @@ fn vanilla_tags() -> &'static [HashSet<String>; 2] {
     })
 }
 
+/// 原版自带的实体类型标签：标签 → 成员，都不带 `minecraft:`，引用别的标签的已经展开。
+fn vanilla_entity_tags() -> &'static HashMap<&'static str, Vec<&'static str>> {
+    static TAGS: OnceLock<HashMap<&'static str, Vec<&'static str>>> = OnceLock::new();
+    TAGS.get_or_init(|| {
+        let lines = include_str!("../../data/vanilla_entity_tags.txt").lines();
+        lines.map(|l| l.split_once(' ').unwrap_or((l, ""))).map(|(tag, rest)| (tag, rest.split_whitespace().collect())).collect()
+    })
+}
+
 impl TagBook {
     pub fn block(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.block.get(id) {
@@ -238,10 +248,15 @@ impl TagBook {
         (vanilla_tags()[1].contains(id) || !crate::rules::rules().tag(id.strip_prefix("minecraft:").unwrap_or(id)).is_empty()).then(|| Members::Engine(id.to_string()))
     }
 
-    /// 实体标签；原版自带的引擎没有内容，是 None。
+    /// 实体标签：数据包里的，或者原版自带的（`data/vanilla_entity_tags.txt`，由 `tools/命令导出/entity_tags.py` 导出）。
+    /// 成员里引擎没有的种类不算。
     pub fn kinds(&self, id: &str) -> Option<KindSet> {
-        let s = self.kind.get(id)?;
-        Some(KindSet { player: s.contains("minecraft:player"), kinds: s.iter().filter_map(|id| read_kind(id).ok().flatten()).collect() })
+        let set = |ids: &mut dyn Iterator<Item = String>| KindSet(ids.filter_map(|id| EType::parse(&id).ok().flatten()).collect());
+        if let Some(s) = self.kind.get(id) {
+            return Some(set(&mut s.iter().cloned()));
+        }
+        let members = vanilla_entity_tags().get(id.strip_prefix("minecraft:")?)?;
+        Some(set(&mut members.iter().map(|m| format!("minecraft:{m}"))))
     }
 
     pub fn has_particle(&self, id: &str) -> bool {
@@ -254,7 +269,7 @@ impl TagBook {
         Self {
             block: contents(packs, "block", block),
             item: contents(packs, "item", item),
-            kind: contents(packs, "entity_type", |id| read_kind(id).is_ok()),
+            kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
         }
     }
@@ -271,6 +286,12 @@ fn contents(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap
             if let Ok(f) = world::tag::parse(json) {
                 all.insert(format!("minecraft:{name}"), f.values);
             }
+        }
+    }
+    if kind == "entity_type" {
+        for (tag, ids) in vanilla_entity_tags() {
+            let list = ids.iter().map(|id| Entry { id: format!("minecraft:{id}"), tag: false, required: true }).collect();
+            all.insert(format!("minecraft:{tag}"), list);
         }
     }
     let own = tag_files(packs, kind, &mut all);

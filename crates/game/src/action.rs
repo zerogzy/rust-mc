@@ -27,9 +27,10 @@ pub enum Action {
     PickItemFromBlock { pos: IVec3 },
     /// ServerboundPickItemFromEntityPacket
     PickItemFromEntity { entity: Pointed },
-    /// ServerboundPlayerInputPacket，变了才发。`carry` = 按着搬东西的键（Carry On 自己的包）；
+    /// ServerboundPlayerInputPacket，变了才发。`keys` = 按住的键（原版 `Input` 的七个加 ParCool 的）；`aim` = 准星指着哪一格；
+    /// `shift` = 算不算潜行（骑着、坐着时按潜行是下来，不算）；`carry` = 按着搬东西的键（Carry On 自己的包）；
     /// `look` = 镜头不在眼睛上时从哪看（Real Camera；舀水、遥控器这些从镜头射出去）。
-    PlayerInput { shift: bool, carry: bool, look: Option<Look> },
+    PlayerInput { keys: sim::player::Keys, aim: Option<IVec3>, shift: bool, carry: bool, look: Option<Look> },
     /// ServerboundContainerClickPacket。`slot_num` = 格子编号，-999 = 界面外面。编号和开着的对不上就不理，下面几个一样。
     ContainerClick { container_id: i32, slot_num: i16, button_num: u8, input: ContainerInput },
     /// ServerboundContainerClosePacket

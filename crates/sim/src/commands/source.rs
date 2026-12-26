@@ -52,7 +52,7 @@ impl Source {
 
     /// `Anchor.apply(source)`
     pub fn anchor_pos(&self, host: &dyn Host) -> DVec3 {
-        let eye = if self.anchor == Anchor::Eyes { self.entity.and_then(|e| entity::get(host, e)).map_or(0.0, |e| e.eye) } else { 0.0 };
+        let eye = if self.anchor == Anchor::Eyes { self.entity.map_or(0.0, |e| entity::eye(host, e)) } else { 0.0 };
         self.pos + DVec3::Y * eye
     }
 
@@ -68,8 +68,8 @@ impl Source {
     }
 
     /// `getDisplayName`
-    pub fn name(&self, host: &dyn Host) -> String {
-        self.entity.map_or_else(|| "Server".to_string(), |e| entity::display_name(host, e))
+    pub fn name(&self, c: &super::Commands, host: &dyn Host) -> String {
+        self.entity.map_or_else(|| "Server".to_string(), |e| entity::display_name(c, host, e))
     }
 }
 
@@ -104,7 +104,8 @@ pub(crate) enum Callback {
     /// `store … score`；`result` 为假时存成败。
     Score { names: Rc<[String]>, objective: Rc<str>, result: bool },
     /// `store … storage`
-    Storage { id: Rc<str>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
+    /// `execute store … entity|block|storage`
+    Data { place: Rc<super::cmd::data::Place>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
     /// 记进 `Outcome::results`。
     Top,
     /// 几个函数的结果加起来（`FunctionCommand` 的 `Accumulator`）。
