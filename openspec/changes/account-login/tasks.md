@@ -24,7 +24,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 `bench.md`：WebSocket 吞吐加密前后。验证登录多两次 HTTP 往返，快慢全看账号服务器，不量。跑前拿 `e2e.lock`。
-- [ ] 5.2 自查记 `review.md`，含变异检查（去掉会话密钥、去掉挑战检查、账号服务器出错时放行，各要有测试抓到）；`debt.md`；`README.md` 加 `account`；`docs/总纲/计划.md` 要不要改看一眼（单独提交）。
+- [x] 5.1 `bench.md`：WebSocket 吞吐加密前后。验证登录多两次 HTTP 往返，快慢全看账号服务器，不量。跑前拿 `e2e.lock`。
+- [x] 5.2 自查记 `review.md`，含变异检查（去掉会话密钥、去掉挑战检查、账号服务器出错时放行，各要有测试抓到）；`debt.md`；`README.md` 加 `account`；`docs/总纲/计划.md` 要不要改看一眼（单独提交）。
 - [ ] 5.3 合 origin/main；推分支跑 CI；本机 `cargo test -p account -p net -p protocol -p server -j 6`。两半在同一个提交通过。
 - [ ] 5.4 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；写 `demo\account-login收尾说明.md`，留言板一行。
