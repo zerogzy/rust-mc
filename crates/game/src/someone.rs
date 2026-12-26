@@ -52,6 +52,8 @@ pub struct Someone {
     pub me: sim::commands::Me,
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<sim::commands::TitleCmd>,
+    /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
+    pub own: sim::commands::Own,
     /// 末影箱；正换在上面的人的在 `Level::ender`。
     pub ender: Vec<sim::item::Slot>,
 }
@@ -100,6 +102,7 @@ impl Someone {
             me,
             chat: Vec::new(),
             titles: Vec::new(),
+            own: Default::default(),
             ender: vec![None; 27],
         }
     }
@@ -149,6 +152,7 @@ impl Game {
             me,
             chat,
             titles,
+            own,
             ender,
         } = s;
         swap(&mut self.id, id);
@@ -193,6 +197,8 @@ impl Game {
         self.cmd.engine.me = self.cmd.me.clone();
         swap(&mut self.cmd.chat, chat);
         swap(&mut self.cmd.titles, titles);
+        self.cmd.engine.trade(own);
+        self.cmd.engine.who = self.id;
         swap(&mut self.lv.ender, ender);
     }
 

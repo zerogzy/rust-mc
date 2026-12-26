@@ -214,12 +214,12 @@ mod tests {
 // ---------------- mod-interaction-events ----------------
 
 /// 挥手命令（design.md D10）：`lv.events` 里处理器交出的 `Event::Swing` 让手的挥手动画从头开始（照 `LivingEntity.swing`）。
-/// 不取走事件。整帧走的时候 `Game::tick` 在取走世界事件之前用同一个判断（`has_swing`），结果经 `Ticked::swing` 交给 camera。
+/// 不取走事件。整帧走的时候 `Game::tick` 在取走世界事件之前用同一个判断（`game::bus::swing`），结果经 `Ticked::swing` 交给 camera。
 #[cfg(test)]
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
     // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
-    if has_swing(lv) {
-        hands.swing.start();
+    if let Some(ticks) = ::game::bus::swing(lv) {
+        hands.swing.start_for(ticks);
     }
 }
 

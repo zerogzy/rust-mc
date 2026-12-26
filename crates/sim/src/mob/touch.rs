@@ -1,6 +1,7 @@
 //! 玩家对动物做的事：喂、剪毛、染色、挤奶、驯服、让坐下、骑。
 
 use super::{DYES, Env, Kind, Mobs, flag};
+use crate::commands::Trigger;
 use glam::{DVec3, IVec3};
 use world::BlockId;
 
@@ -132,6 +133,7 @@ impl Mobs {
                 (m.health, m.color) = (kind.tame_hp(), 14);
                 m.stop();
                 out.puff("heart", m, 7);
+                out.note(Trigger::TameAnimal, &[m.id], None);
             } else {
                 out.puff("smoke", m, 7);
             }

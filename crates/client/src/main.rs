@@ -46,6 +46,7 @@ mod stagelines;
 mod ui_play;
 mod parity_play;
 mod account_play;
+mod multiplayer_play;
 mod uiwire;
 mod commands;
 mod tick_rate;
@@ -181,6 +182,8 @@ mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_allow_commands;
 #[cfg(test)]
+mod scenario_world_options;
+#[cfg(test)]
 mod scenario_world_seed;
 #[cfg(test)]
 mod scenario_world_generator;
@@ -226,6 +229,8 @@ mod scenario_menu_actions;
 mod scenario_account_screen;
 #[cfg(test)]
 mod scenario_player_skin;
+#[cfg(test)]
+mod scenario_multiplayer;
 mod modeswitch;
 mod modkeys;
 mod sound;
@@ -233,6 +238,7 @@ use game::inventory;
 mod curio;
 mod warborn;
 mod options;
+mod multiplayer;
 mod replica;
 mod paths;
 mod packswap;
@@ -657,6 +663,8 @@ struct App {
     parity_play: Option<parity_play::ParityPlay>,
     /// 账号试玩（`--ui-test account:<哪一个>`，见 `account_play.rs`）。
     account_play: Option<account_play::AccountPlay>,
+    /// 多人界面试玩（`--ui-test multiplayer:<哪一个>`，见 `multiplayer_play.rs`）。
+    multiplayer_play: Option<multiplayer_play::MultiplayerPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -1424,6 +1432,8 @@ impl App {
                 m if m.starts_with("parity:") => {}
                 // 账号试玩（account-client）：在 account_play.rs 里每帧走
                 m if m.starts_with("account:") => {}
+                // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
+                m if m.starts_with("multiplayer:") => {}
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1431,6 +1441,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 同一个数据包，截图前附在猪身上看（commands-entity-actions 4.5）
+                "commands:spectate" => self.commands_spectate(),
                 // 命令试玩（commands-rules 第 7 组）：commands:<rules>
                 m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1588,11 +1600,11 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1774,6 +1786,10 @@ impl App {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
             }
+            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            for s in g.toasts.update() {
+                self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
+            }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -1898,7 +1914,9 @@ impl App {
                 modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
-                let shown = display_entities::collect(self.camera.game.cmd.engine.things(), (p.y_rot, p.x_rot));
+                let unseen = self.camera.unseen();
+                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)));
+                let shown = display_entities::collect(things,(p.y_rot, p.x_rot), pt);
                 display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -2065,7 +2083,8 @@ impl App {
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let unseen = self.camera.unseen();
+        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -4753,6 +4772,9 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+            mp.poll();
+        }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
         let Some(login) = g.login.as_mut() else { return };
         login.poll();
@@ -4803,7 +4825,9 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.command_play_options(el);
         self.account_play(el);
+        self.multiplayer_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -5041,6 +5065,9 @@ impl App {
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
+                if self.in_world && !self.hide_gui {
+                    g.draw_toasts(&mut cv);
+                }
                 if self.swap.busy() {
                     // 原版是盖住全屏的载入画面；这里在后台装，只写一行
                     let t = "正在换资源包……";
@@ -5125,6 +5152,7 @@ impl App {
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.account_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.multiplayer_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5430,6 +5458,7 @@ impl App {
             g.chat.clear();
             g.titles = Default::default();
             g.sidebar = Default::default();
+            g.toasts.clear();
             self.camera.game.cmd.words = g.words();
         }
         self.flicker.1 = i64::MIN;
@@ -5640,6 +5669,7 @@ impl App {
     /// 菜单打开时截住输入。返回 true = 用掉了。
     fn menu_input(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return false };
+        m.world = m.in_world.then(|| self.camera.game.world_options());
         let o = &mut self.options;
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -5698,6 +5728,8 @@ impl App {
                     }
                 }
                 Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+                Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
+                Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
                 Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
                 Cmd::Copy(t) => {
                     if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
@@ -6359,7 +6391,8 @@ impl App {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 被谁打死的在冒号后面：动物的种类，或者 @ 加玩家名
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            let who = who.strip_prefix('@').map_or_else(|| g.mob_name(who).to_string(), str::to_string);
+            // `damage` 命令写的是名字本身（等号开头）
+            let who = who.strip_prefix(['@', '=']).map_or_else(|| g.mob_name(who), str::to_string);
             g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
@@ -6830,6 +6863,7 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
+            g.multiplayer = Some(multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() }));
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
@@ -7553,7 +7587,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7670,6 +7704,7 @@ fn main() {
         options_play: None,
         parity_play: None,
         account_play: None,
+        multiplayer_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7729,6 +7764,7 @@ fn main() {
     app.ui_play_start();
     app.parity_play_start();
     app.account_play_start();
+    app.multiplayer_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {

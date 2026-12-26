@@ -164,7 +164,7 @@ pub(crate) fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) })
+    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -361,6 +361,9 @@ struct Inside {
     /// 模组方块实体自己的数据（mod-menus design.md D4）；没有、或者是空的就不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     extra: Option<sim::block_entity::Tag>,
+    /// 还没装的战利品表和种子（commands-items design.md D10）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loot: Option<(String, i64)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -385,6 +388,7 @@ impl Inside {
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
             extra: b.extra.save(),
+            loot: b.loot.clone(),
         }
     }
 
@@ -406,7 +410,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone() }
     }
 }
 
@@ -427,7 +431,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some())
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
