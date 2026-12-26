@@ -172,6 +172,25 @@ fn jar_edited_biomes_survive_reopen() {
     }
 }
 
+/// 能力 commands-terrain / 需求「改过的群系影响气候和颜色」：已经加载着、查过气候的区块，改完马上按新的群系算
+/// （每列记着上次查到的气候，design.md D4）。
+#[test]
+fn jar_edited_biome_changes_climate_of_loaded_column() {
+    let mut g = Rig::new("biomes-climate");
+    g.create();
+    let o = g.o.as_mut().expect("世界打开着");
+    let start = std::time::Instant::now();
+    while o.streamer.column(0, 0).is_none() {
+        assert!(start.elapsed().as_secs() < 60, "区块 (0, 0) 一直没加载");
+        o.streamer.update((0, 0), (0.0, 0.0));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(o.streamer.climate(8, 8).rain, "前提：原来会下雨");
+    let n = o.terrain.generator().fill_biomes([0, -64, 0], [15, 319, 15], "minecraft:desert", &|_| true);
+    assert!(n > 0, "前提：改成了沙漠");
+    assert!(!o.streamer.climate(8, 8).rain, "改成沙漠以后不下雨");
+}
+
 /// 能力 commands-terrain / 需求「改过的群系存进世界」/ 场景「没改过不写文件」
 #[test]
 fn jar_untouched_world_has_no_biome_file() {
