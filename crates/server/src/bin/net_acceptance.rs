@@ -1,0 +1,473 @@
+//! 联机总验收（openspec 变更 net-acceptance）：起一个专用服务器进程、两个客户端进程，QUIC 和 WebSocket 各走一遍，
+//! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
+//!
+//! 用法：`net_acceptance [solo|quic|ws]`，不写就三样都走。旁边要有同一次编的 `server`、`client`：
+//! `cargo build --release -p server -p client`。
+//!
+//! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
+
+use std::collections::VecDeque;
+use std::fmt::Display;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+/// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
+const PENDING: &[(&str, &str)] = &[
+    ("聊天", "remote-world"),
+    ("命令", "remote-world"),
+    ("互相看得见", "player-sync"),
+    ("挖", "prediction-blocks"),
+    ("放", "prediction-blocks"),
+    ("同一个箱子", "net-inventory"),
+    ("互相打得到", "player-state"),
+    ("看到别人离开", "remote-world"),
+];
+
+/// 一步最多等多久。
+const PATIENCE: Duration = Duration::from_secs(10);
+/// 客户端开起来、服务器起来。
+const START: Duration = Duration::from_secs(120);
+/// 服务器进程突然没了，客户端多久以内要说：网络层闲 15 秒算断。
+const LOST: Duration = Duration::from_secs(30);
+
+type Check = Result<(), String>;
+
+fn text(e: impl Display) -> String {
+    e.to_string()
+}
+
+/// 一个子进程，标准输入写行、标准输出读行。丢掉时结束它。
+struct Process {
+    child: Child,
+    input: ChildStdin,
+    lines: Receiver<String>,
+    /// 最后说的几行，出错时给人看。
+    tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Process {
+    fn start(mut command: Command) -> Result<Process, String> {
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{command:?} 起不来：{e}"))?;
+        let input = child.stdin.take().expect("要了管道");
+        let (tx, lines) = channel();
+        let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
+        let outs: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().expect("要了管道")), Box::new(child.stderr.take().expect("要了管道"))];
+        for out in outs {
+            let (tx, tail) = (tx.clone(), tail.clone());
+            std::thread::spawn(move || {
+                let mut out = BufReader::new(out);
+                let mut line = Vec::new();
+                while matches!(out.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+                    let s = String::from_utf8_lossy(&line).trim_end().to_string();
+                    line.clear();
+                    if !s.starts_with("@@") {
+                        let mut tail = tail.lock().expect("没有线程会带着锁出错");
+                        tail.push_back(s.clone());
+                        if tail.len() > 15 {
+                            tail.pop_front();
+                        }
+                    }
+                    let _ = tx.send(s);
+                }
+            });
+        }
+        Ok(Process { child, input, lines, tail })
+    }
+
+    fn write(&mut self, line: &str) -> Check {
+        writeln!(self.input, "{line}").and_then(|()| self.input.flush()).map_err(|e| format!("进程没了：{e}"))
+    }
+
+    /// 等到 `f` 认的一行。
+    fn wait<T>(&self, limit: Duration, f: impl Fn(&str) -> Option<T>) -> Result<T, String> {
+        let end = Instant::now() + limit;
+        loop {
+            match self.lines.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(l) => {
+                    if let Some(v) = f(&l) {
+                        return Ok(v);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => return Err(format!("{} 秒没有回音", limit.as_secs())),
+                Err(RecvTimeoutError::Disconnected) => return Err("进程没了".into()),
+            }
+        }
+    }
+
+    fn print_tail(&self, who: &str) {
+        println!("  {who} 最后说的：");
+        for l in self.tail.lock().expect("没有线程会带着锁出错").iter() {
+            println!("    {l}");
+        }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Server {
+    process: Process,
+    /// `quic://…` 或者 `ws://…`。
+    address: String,
+}
+
+impl Server {
+    /// `dir` 里已经有世界的接着用。
+    fn start(dir: &Path, link: &str) -> Result<Server, String> {
+        // 两样都开着，客户端走 `link` 那一样
+        let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
+        std::fs::write(dir.join("server.properties"), config).map_err(text)?;
+        let mut command = Command::new(beside("server")?);
+        command.arg(dir);
+        let process = Process::start(command)?;
+        let mark = if link == "quic" { "QUIC 听 " } else { "WebSocket 听 " };
+        let port = process.wait(START, |l| {
+            let rest = l.split_once(mark)?.1;
+            rest.split('，').next()?.rsplit(':').next()?.trim().parse::<u16>().ok()
+        });
+        let port = port.inspect_err(|_| process.print_tail("服务器"))?;
+        Ok(Server { process, address: format!("{link}://127.0.0.1:{port}") })
+    }
+
+    fn console(&mut self, line: &str) -> Check {
+        self.process.write(line)
+    }
+}
+
+struct Client {
+    process: Process,
+    name: &'static str,
+}
+
+impl Client {
+    fn start(name: &'static str) -> Result<Client, String> {
+        let mut command = Command::new(beside("client")?);
+        command.args(["--offscreen", "--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        command.arg(format!("accept:{name}"));
+        Ok(Client { process: Process::start(command)?, name })
+    }
+
+    fn ask(&mut self, line: &str, limit: Duration) -> Result<Value, String> {
+        self.process.write(line)?;
+        let answer = self.process.wait(limit, |l| l.strip_prefix("@@").map(str::to_string)).map_err(|e| format!("{} {line}：{e}", self.name))?;
+        let v: Value = serde_json::from_str(&answer).map_err(text)?;
+        match v["error"].as_str() {
+            Some(e) => Err(format!("{} {line}：{e}", self.name)),
+            None => Ok(v),
+        }
+    }
+
+    fn act(&mut self, line: &str) -> Check {
+        self.ask(line, PATIENCE).map(drop)
+    }
+
+    /// 等到现在的样子合要求。`at` 是要看的那一格。
+    fn until(&mut self, what: &str, at: [i32; 3], limit: Duration, ok: impl Fn(&Value) -> bool) -> Check {
+        let end = Instant::now() + limit;
+        let line = format!("state {} {} {}", at[0], at[1], at[2]);
+        loop {
+            let v = self.ask(&line, limit)?;
+            if ok(&v) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(format!("{} 没等到{what}，现在是 {v}", self.name));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn sees_block(&mut self, at: [i32; 3], name: &str) -> Check {
+        self.until(&format!(" {at:?} 变成 {name}"), at, PATIENCE, |v| v["block"] == name)
+    }
+
+    fn hears(&mut self, words: &str) -> Check {
+        self.until(&format!("聊天栏里的「{words}」"), [0; 3], PATIENCE, |v| has(&v["said"], |l| l.contains(words)))
+    }
+
+    fn join(&mut self, address: &str) -> Check {
+        self.act(&format!("join {address}"))?;
+        self.until("连上", [0; 3], PATIENCE, |v| v["link"] == "joined")
+    }
+
+    /// 断开页开着，写着原因。`words` 是原因里要有的一段（字或者翻译键）。
+    fn told_lost(&mut self, words: &[&str], limit: Duration) -> Check {
+        self.until("断开页和原因", [0; 3], limit, |v| {
+            let said = |k: &str| v[k].as_str().is_some_and(|r| !r.trim().is_empty() && words.iter().any(|w| r.contains(w)));
+            v["page"] == "minecraft:menu/disconnected" && (said("reason") || said("reason_key"))
+        })
+    }
+
+    /// 用命令站到 `pos`，换成 `mode`。
+    fn stand(&mut self, pos: [f64; 3], mode: &str) -> Check {
+        self.act(&format!("command tp {} {} {}", pos[0], pos[1], pos[2]))?;
+        self.act(&format!("command gamemode {mode}"))?;
+        self.until(&format!("站到 {pos:?}、{mode}"), [0; 3], PATIENCE, |v| near(&v["pos"], pos) && v["mode"] == mode)
+    }
+
+    fn hold(&mut self, slot: usize, item: &str) -> Check {
+        self.act(&format!("command item replace entity @s hotbar.{slot} with {item}"))?;
+        self.act(&format!("slot {slot}"))?;
+        let name = item.split(' ').next().unwrap_or(item);
+        self.until(&format!("手里的 {name}"), [0; 3], PATIENCE, |v| v["held"] == name)
+    }
+
+    fn click(&mut self, at: [f64; 3], key: &str) -> Check {
+        self.act(&format!("look {} {} {}", at[0], at[1], at[2]))?;
+        self.act(key)
+    }
+
+    fn sees_in_box(&mut self, item: Option<&str>) -> Check {
+        self.until(&format!("开着的箱子里是 {item:?}"), [0; 3], PATIENCE, |v| v["box"].is_array() && item.is_none_or(|i| has(&v["box"], |l| l == i)))
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.process.child.kill();
+        let _ = self.process.child.wait();
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("rmc-test-client-{}", self.process.child.id())));
+    }
+}
+
+fn has(list: &Value, f: impl Fn(&str) -> bool) -> bool {
+    list.as_array().is_some_and(|l| l.iter().filter_map(Value::as_str).any(f))
+}
+
+fn near(v: &Value, to: [f64; 3]) -> bool {
+    to.iter().enumerate().all(|(i, t)| v[i].as_f64().is_some_and(|x| (x - t).abs() < 0.6))
+}
+
+/// 和自己在一个文件夹里的程序。
+fn beside(name: &str) -> Result<PathBuf, String> {
+    let p = std::env::current_exe().map_err(text)?.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    if p.exists() { Ok(p) } else { Err(format!("没有 {}，先编出来", p.display())) }
+}
+
+/// 临时目录，丢掉时删。
+struct Dir(PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        if let Err(e) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("临时目录 {} 没删掉：{e}", self.0.display());
+        }
+    }
+}
+
+/// 一轮里各项的结果。
+struct Report {
+    round: &'static str,
+    /// 没料到的几项。
+    wrong: u32,
+}
+
+impl Report {
+    /// 记一项，返回过没过。
+    fn note(&mut self, item: &str, started: Instant, r: Check) -> bool {
+        // 单人的操作早就有了，没有等着做的
+        let pending = PENDING.iter().find(|p| p.0 == item && self.round != "solo").map(|p| p.1);
+        let (word, wrong) = match (&r, pending) {
+            (Ok(()), None) => ("过".into(), false),
+            (Ok(()), Some(change)) => (format!("过了，把 PENDING 里 {change} 这一行删掉"), true),
+            (Err(e), None) => (format!("没过：{e}"), true),
+            (Err(e), Some(change)) => (format!("还没做到，等 {change}（{e}）"), false),
+        };
+        println!("{} {item}：{word}  [{:.1} 秒]", self.round, started.elapsed().as_secs_f64());
+        self.wrong += wrong as u32;
+        r.is_ok()
+    }
+}
+
+/// 脚下那层地面上面一格的高度。
+const SOLO_FEET: i32 = 64;
+const FLAT_FEET: i32 = -60;
+
+/// 两个人（单人时是同一个人）站在一起做的几件事。`b` 是 None 时都由 `a` 做。
+fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, feet: i32) {
+    let y = feet as f64;
+    let (here, there) = ([0.5, y, 0.5], [0.5, y, 3.5]);
+
+    let t = Instant::now();
+    let r = a.act("chat 大家好").and_then(|()| a.hears("> 大家好")).and_then(|()| match &mut b {
+        Some(b) => b.hears("> 大家好").and_then(|()| b.act("chat 你也好")).and_then(|()| a.hears("> 你也好")),
+        None => Ok(()),
+    });
+    report.note("聊天", t, r);
+
+    let t = Instant::now();
+    let r = a.stand(here, "creative").and_then(|()| b.as_mut().map_or(Ok(()), |b| b.stand(there, "creative")));
+    report.note("命令", t, r);
+
+    if let Some(b) = &mut b {
+        let t = Instant::now();
+        let sees = |c: &mut Client, who: &str, at: [f64; 3]| {
+            c.until(&format!("站在 {at:?} 的 {who}"), [0; 3], PATIENCE, |v| v["others"].as_array().is_some_and(|l| l.iter().any(|o| o["name"] == who && near(&o["pos"], at))))
+        };
+        let r = sees(a, b.name, there).and_then(|()| sees(b, a.name, here));
+        report.note("互相看得见", t, r);
+    }
+
+    let t = Instant::now();
+    let hole = [1, feet - 1, 1];
+    let r = a.until("地面", hole, PATIENCE, |v| v["block"].is_string() && v["block"] != "air");
+    let r = r.and_then(|()| a.click([1.5, y - 0.5, 1.5], "attack")).and_then(|()| a.sees_block(hole, "air"));
+    let r = r.and_then(|()| b.as_mut().map_or(Ok(()), |b| b.sees_block(hole, "air")));
+    report.note("挖", t, r);
+
+    // 放的是另一个人
+    let t = Instant::now();
+    let spot = [2, feet, 2];
+    let put = |c: &mut Client| c.hold(0, "stone").and_then(|()| c.click([2.5, y, 2.5], "use")).and_then(|()| c.sees_block(spot, "stone"));
+    let r = match &mut b {
+        Some(b) => put(b).and_then(|()| a.sees_block(spot, "stone")),
+        None => put(a),
+    };
+    report.note("放", t, r);
+
+    // 两个人同时开着
+    let t = Instant::now();
+    let chest = [1.5, y + 0.4, 2.5];
+    let r = a.act(&format!("command setblock 1 {feet} 2 chest")).and_then(|()| a.sees_block([1, feet, 2], "chest"));
+    let r = r.and_then(|()| a.hold(1, "diamond 3")).and_then(|()| a.click(chest, "use")).and_then(|()| a.sees_in_box(None));
+    let r = r.and_then(|()| match &mut b {
+        Some(b) => b.click(chest, "use").and_then(|()| b.sees_in_box(None)),
+        None => Ok(()),
+    });
+    let r = r.and_then(|()| a.act("store 1")).and_then(|()| a.sees_in_box(Some("diamond")));
+    let r = r.and_then(|()| b.as_mut().map_or(Ok(()), |b| b.sees_in_box(Some("diamond"))));
+    report.note("同一个箱子", t, r);
+    let _ = a.act("close");
+
+    if let Some(b) = &mut b {
+        let _ = b.act("close");
+        let t = Instant::now();
+        let mut hit = |a: &mut Client, b: &mut Client, at: [f64; 3]| {
+            a.act("slot 8")?;
+            a.click([at[0], at[1] + 1.0, at[2]], "attack")?;
+            b.until("掉血", [0; 3], PATIENCE, |v| v["health"].as_f64().is_some_and(|h| h < 20.0))
+        };
+        let close = [0.5, y, 2.5];
+        let r = a.stand(here, "survival").and_then(|()| b.stand(close, "survival"));
+        let r = r.and_then(|()| hit(a, b, close)).and_then(|()| hit(b, a, here));
+        report.note("互相打得到", t, r);
+    }
+}
+
+fn solo() -> Result<u32, String> {
+    let mut report = Report { round: "solo", wrong: 0 };
+    let mut a = Client::start("solo")?;
+    a.until("进世界", [0; 3], START, |v| v["in_world"] == true)?;
+    together(&mut report, &mut a, None, SOLO_FEET);
+    if report.wrong > 0 {
+        a.process.print_tail("单人客户端");
+    }
+    Ok(report.wrong)
+}
+
+fn online(link: &'static str) -> Result<u32, String> {
+    let mut report = Report { round: link, wrong: 0 };
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{link}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).map_err(text)?;
+    // 先开着，和服务器一起等
+    let (mut a, mut b) = (Client::start("Alice")?, Client::start("Bob")?);
+    let mut server = Server::start(&dir.0, link)?;
+    for c in [&mut a, &mut b] {
+        c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
+    }
+
+    let t = Instant::now();
+    let address = server.address.clone();
+    let r = a.join(&address).and_then(|()| b.join(&address));
+    let joined = report.note("两个人都进来", t, r);
+    if joined {
+        server.console("op Alice")?;
+        server.console("op Bob")?;
+        together(&mut report, &mut a, Some(&mut b), FLAT_FEET);
+
+        let t = Instant::now();
+        let r = server.console("kick Bob 验收踢人").and_then(|()| b.told_lost(&["验收踢人"], PATIENCE));
+        report.note("断线有提示", t, r);
+        let t = Instant::now();
+        let r = a.hears("Bob");
+        report.note("看到别人离开", t, r);
+        let t = Instant::now();
+        let r = b.act("leave").and_then(|()| b.join(&address));
+        report.note("重新连上", t, r);
+
+        let t = Instant::now();
+        let r = server.console("stop").and_then(|()| [&mut a, &mut b].into_iter().try_for_each(|c| c.told_lost(&["server_shutdown"], PATIENCE)));
+        report.note("服务器关闭有提示", t, r);
+
+        let t = Instant::now();
+        // 同一个世界接着开，再突然没掉
+        let r = exited(&mut server.process).and_then(|()| {
+            drop(server);
+            let again = Server::start(&dir.0, link)?;
+            for c in [&mut a, &mut b] {
+                c.act("leave")?;
+                c.join(&again.address)?;
+            }
+            drop(again);
+            [&mut a, &mut b].into_iter().try_for_each(|c| c.told_lost(&["disconnect."], LOST))
+        });
+        report.note("服务器突然没了有提示", t, r);
+    } else {
+        server.process.print_tail("服务器");
+    }
+    if report.wrong > 0 {
+        a.process.print_tail("Alice");
+        b.process.print_tail("Bob");
+    }
+    Ok(report.wrong)
+}
+
+/// 等它自己退出，退出码是 0。
+fn exited(p: &mut Process) -> Check {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        match p.child.try_wait().map_err(text)? {
+            Some(s) if s.success() => return Ok(()),
+            Some(s) => return Err(format!("服务器退出得不对：{s}")),
+            None if Instant::now() >= end => return Err("服务器一直不退出".into()),
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
+        (None, _) => vec!["solo", "quic", "ws"],
+        (Some("solo"), None) => vec!["solo"],
+        (Some("quic"), None) => vec!["quic"],
+        (Some("ws"), None) => vec!["ws"],
+        _ => {
+            eprintln!("用法：net_acceptance [solo|quic|ws]");
+            return ExitCode::from(2);
+        }
+    };
+    let start = Instant::now();
+    let mut wrong = 0;
+    for r in rounds {
+        wrong += match if r == "solo" { solo() } else { online(r) } {
+            Ok(n) => n,
+            Err(e) => {
+                println!("{r} 走不下去：{e}");
+                1
+            }
+        };
+    }
+    println!("总验收做完，{:.0} 秒，不对的 {wrong} 处", start.elapsed().as_secs_f64());
+    if wrong == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

@@ -119,7 +119,8 @@ impl Seen {
     fn person(&mut self, p: &Person, to: &ConnectionHandle) {
         let id = wire(Class::Player, p.id);
         let b = p.player;
-        let turn = [b.y_rot, b.y_head_rot, b.x_rot];
+        // 玩家的头总是朝看的方向，不另发
+        let turn = [b.y_rot, b.x_rot];
         let stamp = self.stamp;
         let e = self.people.entry(id).or_insert_with(|| {
             let uuid = Uuid(p.me.id());
