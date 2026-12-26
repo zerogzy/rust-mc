@@ -31,6 +31,6 @@ item replace entity @p hotbar.0 with diamond_sword[item_name={"text":"演示剑"
 loot replace entity @p hotbar.1 3 loot demo:kit
 item modify entity @p hotbar.3 demo:sixteen
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run loot spawn ~1 ~1.5 ~-1 loot demo:kit
-execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run setblock ~3 ~ ~ chest[facing=north]{LootTable:"demo:kit",LootTableSeed:7L}
-execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 store result score 箱子里 board if items block ~3 ~ ~ container.* *
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run setblock ~5 ~ ~ chest[facing=north]{LootTable:"demo:kit",LootTableSeed:7L}
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 store result score 箱子里 board if items block ~5 ~ ~ container.* *
 recipe give @p minecraft:stick
