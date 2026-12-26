@@ -1,6 +1,7 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
+use crate::action::{self, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
@@ -52,14 +53,20 @@ impl ServerPlayer {
     }
 }
 
+/// 要替玩家办的一件事。聊天、命令和动作排在一个队里：先点了再打字的，不能反过来办。
+enum Incoming {
+    Say(Request),
+    Act(Upstream),
+}
+
 pub struct Server {
     listener: ServerConnectionListener,
     /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
     pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
-    /// 收到还没办的聊天、命令和补全，按收到的先后。
-    inbox: Vec<(ConnectionHandle, Request)>,
+    /// 收到还没办的，按收到的先后。
+    inbox: Vec<(ConnectionHandle, Incoming)>,
     /// 声音的音高这类只管好听的随机数，不动世界的。
     rng: Rng,
     /// 告诉过客户端有东西在飞，没有了要再说一声。
@@ -135,7 +142,7 @@ impl Server {
                     self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
-                // 别的上行包还没有接上（动作现在直接调 `Game::act`）
+                // 单人的动作直接调 `Game::act`，不从这里来
                 ServerEvent::Packet { connection, packet } => {
                     if let Some(r) = packet.get::<ServerboundChunkBatchReceived>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
@@ -143,8 +150,20 @@ impl Server {
                         }
                         continue;
                     }
+                    match action::read(packet) {
+                        Some(Ok(up)) => {
+                            self.inbox.push((connection.clone(), Incoming::Act(up)));
+                            continue;
+                        }
+                        // 照原版解不开包时断开
+                        Some(Err(e)) => {
+                            connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
+                            continue;
+                        }
+                        None => {}
+                    }
                     match Request::read(packet) {
-                        Some(Ok(request)) => self.inbox.push((connection.clone(), request)),
+                        Some(Ok(request)) => self.inbox.push((connection.clone(), Incoming::Say(request))),
                         Some(Err(reason)) => connection.disconnect(reason),
                         None => {}
                     }
@@ -162,9 +181,20 @@ impl Server {
 
     /// 同 [`Self::requests`]，`host` 是专用服务器的名单和连接。
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
-        for (from, request) in std::mem::take(&mut self.inbox) {
+        for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
-            let Some(p) = self.players.iter().find(|p| p.connection == from) else { continue };
+            let Some(i) = self.players.iter().position(|p| p.connection == from) else { continue };
+            let request = match incoming {
+                Incoming::Say(request) => request,
+                Incoming::Act(up) => {
+                    let p = &mut self.players[i];
+                    if let Some(who) = p.id {
+                        game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                    }
+                    continue;
+                }
+            };
+            let p = &self.players[i];
             match (request, p.id) {
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
@@ -307,7 +337,12 @@ impl Server {
             if ticked {
                 seen.tick();
             }
-            p.turn(game, |g| seen.send(g, &p.connection, ticked));
+            p.turn(game, |g| {
+                seen.send(g, &p.connection, ticked);
+                if p.id.is_some() {
+                    seen.inventory.send(g, &p.connection, ticked);
+                }
+            });
             p.seen = seen;
         }
     }
