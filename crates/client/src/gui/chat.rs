@@ -1,5 +1,5 @@
 //! 聊天栏（原版 ChatComponent）和输入框（ChatScreen + CommandSuggestions）。
-//! 现在只有单人：打字显示在聊天栏里，“/”开头的是指令（见 essentials.rs）。
+//! 现在只有单人：打字显示在聊天栏里，“/”开头的是指令（见 chat_commands.rs）。
 
 use std::collections::VecDeque;
 use winit::keyboard::KeyCode;

@@ -30,7 +30,6 @@ pub struct Someone {
     pub seat: Option<crate::body::Seat>,
     pub belt_split: Vec<(glam::IVec3, u8)>,
     pub belt_chute: (Option<glam::IVec3>, u64, u64),
-    pub ess: crate::stored::Ess,
     pub pack_work: crate::pack_work::Work,
     pub told: std::collections::BTreeSet<String>,
     pub life: sim::hooks::Life,
@@ -78,7 +77,6 @@ impl Someone {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
             life: Default::default(),
@@ -127,7 +125,6 @@ impl Game {
             seat,
             belt_split,
             belt_chute,
-            ess,
             pack_work,
             told,
             life,
@@ -169,10 +166,6 @@ impl Game {
         swap(&mut self.seat, seat);
         swap(&mut self.belt_split, belt_split);
         swap(&mut self.belt_chute, belt_chute);
-        swap(&mut self.ess, ess);
-        // 路径点、套件是大家的，留在原处
-        swap(&mut self.ess.warps, &mut ess.warps);
-        swap(&mut self.ess.kits, &mut ess.kits);
         swap(&mut self.pack_work, pack_work);
         swap(&mut self.told, told);
         swap(&mut self.life, life);

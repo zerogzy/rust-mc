@@ -222,6 +222,7 @@ impl Game {
                 e => self.lv.events.push(e),
             }
         }
+        self.answer(w);
     }
 
     /// 规则和难度抄给每个人，记下不旁观的人各在哪（`Level::brief`）。
@@ -433,6 +434,7 @@ impl Game {
         if !due.is_empty() {
             crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
+        self.answer(w);
         let n = players_in(&self.lv);
         for e in &self.lv.events {
             use sim::level::Event as E;

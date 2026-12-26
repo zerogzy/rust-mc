@@ -204,6 +204,8 @@ impl Game {
         self.vehicle_before(host);
         crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_after(host);
+        // 上面几步交出的传送、开菜单（ftb-essentials-mod D2）
+        self.answer(w);
         self.own_events(w);
         (alive, Ticked { events, ran, ..Default::default() })
     }
@@ -214,8 +216,6 @@ impl Game {
         self.gear.tick(&mut self.player, &self.inv);
         self.carry_tick(w);
         // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        (self.player.wings, self.player.god) = (self.ess.fly, self.ess.god);
-        self.player.quick = (1.0 + self.ess.speed as f32 / 100.0).max(0.0);
         self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
         self.steer_tick();
         let shift = self.hands_on.keys.shift;

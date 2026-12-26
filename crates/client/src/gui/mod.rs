@@ -183,12 +183,15 @@ impl Gui {
         let own = (code != "en_us").then(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/lang/{code}.json")))).flatten();
         // 26.3 ClientLanguage：先 en_us（原版、各模组 jar），再选的语言（原版、各模组 jar）盖上
         let codes = if code == "en_us" { vec![(en, "en_us")] } else { vec![(en, "en_us"), (own, code)] };
+        // 移植的模组自带的文字（ftb-essentials-mod D2），排在同一种语言的 jar 前面，jar 能盖过它
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
         for (b, c) in codes {
             if let Some(b) = b
                 && let Ok(m) = serde_json::from_slice::<HashMap<String, String>>(&b)
             {
                 lang.extend(m);
             }
+            lang.extend(hooks.language(c).map(|(k, v)| (k.to_string(), v.to_string())));
             lang.extend(assets::resource::mod_lang(modjar::get(), c));
             assets::packs::active().lang(c, modjar::get(), &mut lang);
         }
@@ -218,9 +221,8 @@ impl Gui {
         }
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
-        let ftb = if code.starts_with("zh") { include_str!("../../data/ftb/zh.json") } else { include_str!("../../data/ftb/en.json") };
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, ftb, eff] {
+        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }

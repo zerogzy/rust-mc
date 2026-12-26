@@ -1,10 +1,12 @@
-//! 命令试玩（`--ui-test commands:<rules|chat>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
+//! 命令试玩（`--ui-test commands:<rules|chat|ftb>`，openspec 变更 commands-rules 第 7 组）：按指令键打开聊天栏，把命令逐个字打进去发出去，
 //! 和真人输入走同一条路，每隔几刻走一步，边走边核对结果，最后截一张图。
 //!
 //! - `rules`：`difficulty`、`gamerule`、`tick freeze` 以后牛不动而人能走、`tick unfreeze` 以后世界接着走、
 //!   `spawnpoint` 以后 `kill` 自己，不出死亡界面、在设的地方重生、东西还在。
 //! - `chat`（openspec 变更 commands-chat 第 6 组）：`help`、`list`、`me`、`msg`、`version`、`datapack list`、`compute`，
 //!   反馈都在聊天栏里；最后留着没发出去的 `/datapack `，看得到补全。
+//! - `ftb`（openspec 变更 ftb-essentials-mod 第 4 组，要带 `--mods ftbessentials`）：`sethome`、走开、`home`、`back`、
+//!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
 //!
 //! 配 `--out` 时截完退出，有一步不对退出码就是 1。
 
@@ -35,6 +37,7 @@ pub(crate) struct Play {
 enum What {
     Rules,
     Chat,
+    Ftb,
     /// 名字不认得：第一步就截图（退出码 1）。
     Bad,
 }
@@ -52,8 +55,9 @@ impl App {
         let what = match name {
             "rules" => What::Rules,
             "chat" => What::Chat,
+            "ftb" => What::Ftb,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb）");
                 What::Bad
             }
         };
@@ -79,6 +83,7 @@ impl App {
                 match p.what {
                     What::Rules => self.play_rules(&mut p),
                     What::Chat => self.play_chat(&mut p),
+                    What::Ftb => self.play_ftb(&mut p),
                     What::Bad => self.command_play_finish(&mut p),
                 }
                 p.step = p.step.saturating_add(1);
@@ -166,7 +171,7 @@ impl App {
                 let l = self.said(100);
                 let has = |s: &str| l.iter().any(|l| l.starts_with(s));
                 p.check(l.len() > 40 && l.iter().all(|l| l.starts_with('/')), &format!("help 一行一条（{} 行）", l.len()));
-                p.check(has("/time ") && has("/heal"), "help 里有原版的 time、写死的 heal");
+                p.check(has("/time ") && !has("/heal"), "help 里有原版的 time，没有 FTB 的 heal");
                 self.type_command("version", true);
             }
             2 => {
@@ -199,6 +204,55 @@ impl App {
                 self.said(20).iter().for_each(|l| println!("  {l}"));
                 self.command_play_finish(p);
             }
+            _ => {}
+        }
+    }
+
+    /// 模组「FTB Essentials」的指令，要带 `--mods ftbessentials`。
+    fn play_ftb(&mut self, p: &mut Play) {
+        let (home, away) = (DVec3::new(0.5, 64.0, 0.5), DVec3::new(20.5, 64.0, 20.5));
+        let at = self.camera.game.player.pos;
+        match p.step {
+            0 => {
+                let h = crate::commands::hints("", &self.camera);
+                p.check(["home", "heal", "kit"].iter().all(|w| h.iter().any(|h| h == w)), "补全里有 home、heal、kit（没有就是没带 --mods ftbessentials）");
+                self.type_command("sethome", true);
+            }
+            1 => self.type_command("tp @s 20.5 64 20.5", true),
+            2 => {
+                p.check(at.distance(away) < 1.0, &format!("tp 走开了（现在在 {at:.2}）"));
+                self.type_command("home", true);
+            }
+            3 => {
+                p.check(at.distance(home) < 1.0, &format!("home 回到设家的地方（现在在 {at:.2}）"));
+                self.type_command("back", true);
+            }
+            4 => {
+                p.check(at.distance(away) < 1.0, &format!("back 回到传送之前的地方（现在在 {at:.2}）"));
+                self.camera.game.player.hurt(sim::vitals::Cause::Magic, 8.0);
+                p.check(self.camera.game.player.vitals.health == 12.0, "受伤以后剩 12 点血");
+                self.type_command("heal", true);
+            }
+            5 => {
+                p.check(self.camera.game.player.vitals.health == 20.0, "heal 把血回满");
+                self.type_command("open crafting", true);
+            }
+            6 => {
+                p.check(self.gui.as_ref().is_some_and(|g| g.screen.is_some()), "open crafting 打开了界面");
+                self.close_screen();
+                self.type_command("kit create_from_player_inv starter 10m", true);
+            }
+            7 => {
+                p.check(self.said(1).iter().any(|l| l.contains("starter")), "套件建好了");
+                self.type_command("kit show starter", true);
+            }
+            8 => self.type_command("home", true),
+            9 => {
+                p.check(at.distance(away) < 1.0, "冷却没过，home 不传送");
+                self.said(20).iter().for_each(|l| println!("  {l}"));
+                self.type_command("kit ", false);
+            }
+            10 => self.command_play_finish(p),
             _ => {}
         }
     }
