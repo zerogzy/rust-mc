@@ -2,9 +2,13 @@
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
 use crate::chat::{self, Request};
+use crate::effects;
 use crate::sync::Seen;
-use game::Game;
 use game::access::EditWorld;
+use game::drops::Rng;
+use game::show::Show;
+use game::{Game, Ticked};
+use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
 use protocol::{
@@ -12,6 +16,7 @@ use protocol::{
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use std::sync::Arc;
+use world::BlockId;
 
 /// 内存连接上来回几次还没进游戏就算失败。现在三次就够，留出以后配置阶段多几轮的余地。
 const MAX_ROUNDS: usize = 64;
@@ -32,6 +37,10 @@ pub struct Server {
     pub players: Vec<ServerPlayer>,
     /// 收到还没办的聊天、命令和补全，按收到的先后。
     inbox: Vec<(ConnectionHandle, Request)>,
+    /// 声音的音高这类只管好听的随机数，不动世界的。
+    rng: Rng,
+    /// 告诉过客户端有东西在飞，没有了要再说一声。
+    flying: bool,
 }
 
 /// 单人：都放行。
@@ -47,7 +56,7 @@ impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
         let protocols = Protocols::game(Arc::default())?;
-        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new(), inbox: Vec::new() })
+        Ok(Server { listener: ServerConnectionListener::new(listener, protocols, options), players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -138,6 +147,33 @@ impl Server {
         }
         for t in game.cmd.titles.drain(..) {
             self.send_any(chat::title(t));
+        }
+    }
+
+    /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
+    /// `at` = 那一格是什么方块。
+    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, at: &dyn Fn(IVec3) -> BlockId) {
+        let mut shows = std::mem::take(&mut game.shows);
+        let mut flying = Vec::new();
+        if let Some(t) = t {
+            shows.append(&mut t.guns);
+            shows.append(&mut t.shows);
+            flying = std::mem::take(&mut t.missiles);
+        }
+        self.flying |= shows.iter().any(|s| matches!(s, Show::Launch(_)));
+        // 多人的世界接上以后换成各人的位置
+        let pos = game.player.pos;
+        for s in shows {
+            if let Some(out) = effects::write(s, &mut self.rng, at)
+                && out.reaches(pos)
+            {
+                self.send_any(out.packet);
+            }
+        }
+        // 只走世界的一刻不推进飞行物，`missiles` 也是空的，所以再看一眼是不是真没有了
+        if !flying.is_empty() || self.flying && game.arms.missiles.is_empty() {
+            self.flying = !flying.is_empty();
+            self.send_any(effects::missiles(&flying).packet);
         }
     }
 

@@ -9,3 +9,4 @@ mod dedicated_server;
 mod dedicated_server_accounts;
 mod embedded_server;
 mod net_commands;
+mod net_effects;

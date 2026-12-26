@@ -6,6 +6,7 @@
 pub mod chat;
 pub mod console;
 pub mod dedicated;
+pub mod effects;
 pub mod level_server;
 pub mod lists;
 mod name_cache;
