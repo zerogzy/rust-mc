@@ -19,5 +19,5 @@
 ## 3. 收尾
 
 - [x] 3.1 变异检查（用 Edit 改，一次一处）；`review.md`、`debt.md`、`bench.md`。
-- [ ] 3.2 合 origin/main；推分支跑 CI；本机跑涉及的 crate 和 `tools/ci/test.ps1 -Local`。两半在同一个提交通过。
-- [ ] 3.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；收尾说明，留言板。
+- [x] 3.2 成批合回（`docs/冲刺.md` 续期第 11 条）：在分支上归档，写收尾说明；自己的头 `4c463f27` 上 CI 过了一遍。
+- [ ] 3.3 把 `net-commands` 归档后的头合进来，单项测试过、`cargo build --workspace` 能过，把头报给顶层。两半全量由这一串的顶层（`far-switch`）跑一次，也由它合回。
