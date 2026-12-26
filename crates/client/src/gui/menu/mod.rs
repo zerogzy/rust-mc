@@ -153,6 +153,8 @@ pub enum Field {
     /// 服务器的名字、地址。
     ServerName,
     ServerIp,
+    /// 对局域网开放的端口。
+    Port,
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -226,6 +228,8 @@ pub enum Do {
     AccountSite,
     /// 选中服务器列表的第几个。
     Server(usize),
+    /// 选中局域网里的第几个（openspec 变更 open-to-lan）。
+    Lan(usize),
     JoinServer,
     DirectJoin,
     SaveServer,
@@ -279,6 +283,9 @@ enum Kind {
     Lang,
     World(usize),
     Server(usize),
+    Lan(usize),
+    /// 「正在扫描」那一行。
+    LanHeader,
     Pack(PackLook),
     /// 难度的锁（`LockIconButton`）：锁着没有。
     Lock(bool),
@@ -470,6 +477,12 @@ pub struct Menu {
     server_ip: Edit,
     /// 选中服务器列表的第几个。
     server: Option<usize>,
+    /// 选中局域网里的第几个；和 `server` 最多有一个。
+    lan: Option<usize>,
+    /// 世界选项页的端口框。
+    port: Edit,
+    /// 端口框里写的能不能用。
+    port_state: world_opts::PortState,
     /// 刚打开、还没准备好的页（`open` 拿不到可变的 `Gui`，下次重摆时准备）。
     opening: Option<Page>,
     message: (String, String),
@@ -548,6 +561,9 @@ impl Menu {
             server_name: Edit::new("", servers::SERVER_NAME_MAX),
             server_ip: Edit::new("", servers::IP_MAX),
             server: None,
+            lan: None,
+            port: Edit::new("", 32),
+            port_state: Default::default(),
             opening: None,
             message: Default::default(),
             splash: String::new(),
@@ -781,7 +797,7 @@ impl Menu {
         let i = self.widgets[self.under..].iter().position(|w| {
             let [x, y, ww, h] = self.rect(w);
             let seen = !w.list || self.list.as_ref().is_some_and(|l| my >= l.y0 && my < l.y1);
-            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header) && mx >= x && mx < x + ww && my >= y && my < y + h
+            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header | Kind::LanHeader) && mx >= x && mx < x + ww && my >= y && my < y + h
         })?;
         Some(i + self.under)
     }
@@ -808,6 +824,7 @@ impl Menu {
             Field::Password => &mut self.password,
             Field::ServerName => &mut self.server_name,
             Field::ServerIp => &mut self.server_ip,
+            Field::Port => &mut self.port,
         }
     }
 
@@ -937,7 +954,7 @@ impl Menu {
             Some(w) => match w.kind {
                 Kind::Edit(_) => CursorIcon::Text,
                 Kind::Server(i) if self.on_server_icon(i, g.mouse, self.rect(w)) => CursorIcon::Pointer,
-                Kind::Lang | Kind::World(_) | Kind::Server(_) => CursorIcon::Default,
+                Kind::Lang | Kind::World(_) | Kind::Server(_) | Kind::Lan(_) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
             None if self.on_pack() => CursorIcon::Pointer,
@@ -1029,6 +1046,12 @@ impl Menu {
             Kind::Server(i) => {
                 let [_, y, ..] = self.rect(&self.widgets[self.hit(mx, my).expect("刚点中的")]);
                 self.click_server(g, o, i, mx - x - 2.0, my - y - 2.0, double);
+            }
+            Kind::Lan(_) => {
+                self.activate(g, o, id, shift);
+                if double {
+                    self.press(g, o, Do::JoinServer);
+                }
             }
             Kind::Lang => {
                 self.activate(g, o, id, shift);
@@ -1180,6 +1203,7 @@ impl Menu {
             // 列表重新建过，框也是新的
             (Field::RuleSearch, Some(p)) => p.fill(),
             (Field::Rule(r), Some(p)) => p.typed(r),
+            (Field::Port, _) => self.port_typed(),
             _ => {}
         }
         if let Field::Preset(id) = f {
@@ -1342,7 +1366,7 @@ impl Menu {
                     }
                     Kind::Edit(_) => {}
                     Kind::World(_) => self.press(g, o, Do::Play),
-                    Kind::Server(_) => {
+                    Kind::Server(_) | Kind::Lan(_) => {
                         self.activate(g, o, id, shift);
                         self.press(g, o, Do::JoinServer);
                     }
@@ -1397,7 +1421,7 @@ impl Menu {
         }
         if let Some((_, id)) = best {
             self.set_focus(id);
-            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_)) {
+            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_) | Do::Lan(_)) {
                 self.activate(g, o, id, false);
             }
         }
@@ -1528,6 +1552,7 @@ impl Menu {
                 }
             }
             Do::Server(_)
+            | Do::Lan(_)
             | Do::JoinServer
             | Do::DirectJoin
             | Do::SaveServer
@@ -1912,6 +1937,8 @@ impl Menu {
             }
             Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
             Kind::Server(i) => self.draw_server(g, cv, r, i, hover, focused),
+            Kind::Lan(i) => self.draw_lan(g, cv, r, i, focused),
+            Kind::LanHeader => servers::draw_lan_header(g, cv, r, &wd.label),
             Kind::Pack(look) => {
                 button(g, cv);
                 // 凹下去的一块、滑块：Iris 用自己的贴图，这里用原版滑条的
@@ -2073,6 +2100,8 @@ pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> Stri
 #[cfg(test)]
 mod scenario_multiplayer_screens;
 #[cfg(test)]
+mod scenario_open_to_lan;
+#[cfg(test)]
 mod scenario_resource_packs;
 
 #[cfg(test)]
@@ -2117,6 +2146,24 @@ mod tests {
             m.key(&mut g, &mut o, KeyCode::Escape, None, false, false, false, &mut || None);
         }
         assert_eq!(m.page(), Page::Title);
+    }
+
+    /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。
+    #[test]
+    fn far_distance_needs_far_view() {
+        let (mut g, mut o, mut m) = setup();
+        g.max_scale = 1; // 全部选项都看得见
+        g.resize(1280, 720);
+        m.open(Page::Video, &g, &o);
+        let slider = |m: &mut Menu, g: &mut Gui, o: &Options| {
+            let id = format!("{:?}", Do::Opt(Opt::LodLevels));
+            m.test_active(g, o).into_iter().find(|w| w.0 == id).expect("没有远景距离").1
+        };
+        assert!(!slider(&mut m, &mut g, &o));
+        click(&mut g, &mut o, &mut m, Do::Opt(Opt::FarView));
+        assert_eq!(o.levels(), 7);
+        assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(Opt::FarView))));
+        assert!(slider(&mut m, &mut g, &o));
     }
 
     #[test]

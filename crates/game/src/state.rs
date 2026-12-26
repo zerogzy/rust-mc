@@ -93,6 +93,8 @@ pub struct Game {
     pub cmd: crate::cmd::State,
     /// 这个世界允不允许作弊（`LevelSettings.allowCommands`）：玩家有没有命令权限看它。
     pub allow_commands: bool,
+    /// 对局域网开放（openspec 变更 open-to-lan）。不存档。
+    pub lan: crate::lan::Lan,
     /// 等本地一侧取走的提示。
     pub out: Vec<Out>,
     /// 开着的容器；没开方块时是自己的物品栏（openspec 变更 menu-actions D1）。
@@ -165,6 +167,7 @@ impl Game {
             life: Default::default(),
             cmd: Default::default(),
             allow_commands: mode == GameMode::Creative,
+            lan: Default::default(),
             out: Vec::new(),
             menu: crate::menu::Container::own(false, |_| None),
             menu_id: 0,

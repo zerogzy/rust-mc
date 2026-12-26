@@ -50,6 +50,7 @@ mod account_play;
 mod multiplayer_play;
 mod uiwire;
 mod commands;
+mod component;
 mod tick_rate;
 mod vanilla_commands;
 mod modworld;
@@ -221,6 +222,8 @@ mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
 #[cfg(test)]
+mod scenario_net_commands;
+#[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
 mod scenario_chunk_replica;
@@ -270,6 +273,7 @@ mod weather;
 mod terrain_play;
 mod structure_view;
 mod commands_terrain_view;
+mod roofs_view;
 mod terrain_view;
 mod shader_view;
 mod tint;
@@ -446,11 +450,17 @@ fn parse_args() -> Args {
     }
     structure_view::prepare(&mut a);
     commands_terrain_view::prepare(&mut a);
+    roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
     shader_view::prepare(&mut a);
+    // 这些视图看的就是远处；远景默认是关的，不跟着设置走
+    if a.ui_test.as_deref().is_some_and(|t| ["terrain:", "terrain-play", "structure:", "shaderpack:"].iter().any(|p| t.starts_with(p))) {
+        a.view.get_or_insert(16);
+        a.lod.get_or_insert(7);
+    }
     a
 }
 
@@ -654,6 +664,7 @@ struct App {
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
     commands_terrain: Option<commands_terrain_view::Shown>,
+    roofs: Option<roofs_view::Shown>,
     /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
     shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
@@ -759,7 +770,7 @@ impl App {
         self.streamer.update_data(cam_col, speed);
         self.deliver_chunks();
         self.streamer.update_view(cam_col, speed);
-        self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
+        self.streamer.far_tops(self.lod_reach() as i32);
         self.move_light_window();
         let mut incoming = Vec::new();
         let mut removed = Vec::new();
@@ -1446,7 +1457,7 @@ impl App {
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
                 // 拼图式结构（terrain-structures 7.1，见 structure_view.rs）：进世界时已经站好
-                m if m.starts_with("structure:") || m.starts_with("packs:") || m == "commands:terrain" => self.camera.game.drops.list.clear(),
+                m if m.starts_with("structure:") || m.starts_with("packs:") || m == "commands:terrain" || m == "roofs" => self.camera.game.drops.list.clear(),
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
@@ -1620,6 +1631,7 @@ impl App {
         self.worldgen_play();
         self.terrain_play();
         self.commands_terrain_play();
+        self.roofs_play();
         self.modes_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
@@ -1628,7 +1640,7 @@ impl App {
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.roofs_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1803,10 +1815,9 @@ impl App {
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
-            for (s, color) in self.camera.game.cmd.chat.drain(..) {
-                g.chat.add(s, color, self.camera.game.ticks);
-            }
-            self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
+        }
+        self.chat_frame();
+        if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
             }
@@ -2286,7 +2297,7 @@ impl App {
             fov_y: cam.fov_y,
             screen: [screen.0, screen.1],
             far: (self.view * 16) as f32,
-            dh_far: if self.lod_levels > 0 { self.lod_reach() } else { 0.0 },
+            dh_far: self.lod_reach(),
             dh_close: self.lod.gaps(),
             dt: env.dt,
             sun_angle: a[8][0],
@@ -5186,6 +5197,7 @@ impl App {
                     || !self.terrain_view_ok()
                     || !self.structure_view_ok()
                     || !self.commands_terrain_ok()
+                    || !self.roofs_ok(&shot)
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.packs_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5437,8 +5449,9 @@ impl App {
         s
     }
 
+    /// 远景画到多远（格），没有远景是 0。
     fn lod_reach(&self) -> f32 {
-        world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels)
+        if self.lod_levels == 0 { 0.0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) }
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
@@ -5480,6 +5493,7 @@ impl App {
         if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
             self.camera.set_me(who(login))?;
         }
+        self.camera.set_lan(self.lan_options());
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
@@ -5498,6 +5512,19 @@ impl App {
             self.save_world(); // 马上落盘，世界列表里才看得到
         }
         Ok(())
+    }
+
+    /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
+    fn lan_options(&self) -> server::LanOptions {
+        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
+        let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
+        let mut o = server::LanOptions::new(owner, self.world_name.clone());
+        o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
+        if self.automated {
+            // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
+            (o.ip, o.announce) = (std::net::Ipv4Addr::LOCALHOST.into(), (std::net::Ipv4Addr::LOCALHOST, 9).into());
+        }
+        o
     }
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
@@ -5524,6 +5551,8 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 先让来客知道，再慢慢存盘
+        self.camera.game.unpublish();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
@@ -5653,8 +5682,8 @@ impl App {
     /// 一项设置改了，马上生效。
     fn apply_option(&mut self, o: Opt) {
         match o {
-            Opt::RenderDistance | Opt::LodLevels => {
-                (self.view, self.lod_levels) = (self.options.render_distance, self.options.lod_levels);
+            Opt::RenderDistance | Opt::FarView | Opt::LodLevels => {
+                (self.view, self.lod_levels) = (self.options.render_distance, self.options.levels());
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
                 self.packs.set_distant(self.lod_levels > 0);
@@ -6404,7 +6433,7 @@ impl App {
             g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
-            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+            self.chat(text.clone(), gui::chat::WHITE);
         }
         // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
         if immediate {
@@ -6871,7 +6900,11 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
-            g.multiplayer = Some(multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() }));
+            let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
+            if !self.automated {
+                mp.listen_lan = Some(Box::new(server::lan_ping::Detector::multicast));
+            }
+            g.multiplayer = Some(mp);
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
@@ -7597,7 +7630,7 @@ fn main() {
     if let Some(f) = args.fov {
         options.fov = f as i32;
     }
-    let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
+    let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.levels()));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
     let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
@@ -7709,6 +7742,7 @@ fn main() {
         terrain_play: None,
         structure_view: None,
         commands_terrain: None,
+        roofs: None,
         shader_switch: None,
         inter_play: None,
         cmd_play: None,
@@ -7764,6 +7798,10 @@ fn main() {
         }
         if let Err(e) = app.commands_terrain_start() {
             eprintln!("地形命令视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.roofs_start() {
+            eprintln!("屋顶视图：{e}");
             std::process::exit(1);
         }
         if let Err(e) = app.shader_view_start() {
