@@ -17,7 +17,8 @@ mod entity_nbt;
 mod exec;
 mod function;
 mod ids;
-mod item_nbt;
+pub(crate) mod item_nbt;
+mod item_test;
 pub mod nbt;
 pub mod path;
 pub mod scoreboard;
@@ -29,6 +30,7 @@ mod tree;
 
 pub use cmd::poi_tags;
 pub use component::Line;
+pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
 pub use scoreboard::Sidebar;
@@ -184,8 +186,18 @@ fn err(key: &'static str, args: &[&str]) -> CommandError {
     CommandError::new(Text::translatable(key, args))
 }
 
+/// 查文字组件的写法（`ComponentSerialization.CODEC`），不合格时返回原因。
+pub(crate) fn check_text(t: &Tag) -> Result<(), String> {
+    component::check(t, &mut tree::Missing::default())
+}
+
+/// 一叠东西的名字（`ItemStack.getHoverName`）。
+pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
+    crate::components::name(s, &|key, args| host.translate(key, args)).map_or_else(|| host.item_name(s.id), |n| n.0)
+}
+
 /// 没写命名空间的补上 `minecraft:`。
-fn full_id(s: &str) -> String {
+pub(crate) fn full_id(s: &str) -> String {
     if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }
 }
 

@@ -9,6 +9,7 @@ pub mod behavior;
 pub mod block_entity;
 pub mod collide;
 pub mod commands;
+pub mod components;
 pub mod effect;
 pub mod farm;
 pub mod firework;

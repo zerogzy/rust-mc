@@ -8,9 +8,9 @@ use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
-use crate::commands::{ALL_SLOTS, err};
+use crate::commands::{ALL_SLOTS, err, stack_name};
 use crate::effect::MobEffectInstance;
-use crate::item::{Stack, max_stack, take};
+use crate::item::take;
 use crate::level::Event;
 use crate::player::GameMode;
 use glam::{BVec3, DVec3};
@@ -54,9 +54,10 @@ pub fn nodes() -> Vec<Node> {
 fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let item = a.item("item")?;
-    let name = format!("[{}]", c.host.item_name(item));
+    let one = item.create(1)?;
+    let name = format!("[{}]", stack_name(c.host, &one));
     let count = a.opt_int("count").unwrap_or(1);
-    let max = max_stack(item).max(1) as i32;
+    let max = one.max().max(1) as i32;
     if count > max * 100 {
         return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
     }
@@ -64,7 +65,7 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     while left > 0 {
         let n = left.min(max);
         left -= n;
-        let stack = Stack::new(item, n as u8);
+        let stack = item.stack(n as u8);
         let rest = c.host.give(stack);
         let pos = c.host.player().pos;
         let lv = c.host.level_mut();

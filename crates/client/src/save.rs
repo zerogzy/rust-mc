@@ -160,7 +160,7 @@ pub(crate) fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -217,7 +217,7 @@ pub(crate) fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) })
+    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -292,9 +292,15 @@ impl Gui {
         self.lang.clone()
     }
 
+    /// 组件里 `translate` 的字。
+    pub(super) fn words_of(&self, key: &str, args: &[String]) -> String {
+        game::command::fill(self.tr(key), args)
+    }
+
     /// 一叠东西显示的名字：起过名的用那个名字（斜体）。
     pub fn stack_name(&self, s: &Stack) -> String {
-        let n = if s.title != 0 && s.name() != "package" { sim::item::title_text(s.title).to_string() } else { self.item_name(s.id) };
+        let own = if s.name() == "package" { None } else { sim::components::name(s, &|k, a| self.words_of(k, a)) };
+        let n = own.map_or_else(|| self.item_name(s.id), |n| n.0);
         // BlockItemBalloon.getName：带高度的后面写 (+n)
         match sim::tech::balloon::offset(s) {
             0 => n,

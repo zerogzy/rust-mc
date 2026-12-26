@@ -4,6 +4,7 @@
 use super::coords::{self, Anchor, Coords};
 use super::function::TagBook;
 use super::ids::{Registry, vanilla};
+use super::item_test::{self, ItemInput, ItemTest};
 use super::nbt::{Compound, Tag};
 use super::path::NbtPath;
 use super::selector::{self, Selector};
@@ -11,7 +12,6 @@ use super::tree::{Args, Missing};
 use super::{err, snbt};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
-use crate::item::Stack;
 use super::entity::EType;
 use crate::player::GameMode;
 use crate::vitals::Effect;
@@ -102,7 +102,7 @@ pub(crate) enum Arg {
     Anchor(Anchor),
     Block(BlockArg),
     BlockTest(Arc<BlockTest>),
-    Item(Option<BlockId>),
+    Item(Option<Arc<ItemInput>>),
     ItemTest(Arc<ItemTest>),
     Slots(Slots),
     Kind(Option<EType>),
@@ -248,36 +248,17 @@ pub(crate) enum Members {
 }
 
 impl Members {
-    fn has_block(&self, id: BlockId) -> bool {
+    pub fn has_block(&self, id: BlockId) -> bool {
         match self {
             Members::Engine(t) => reg().tag(id, t),
             Members::Pack(s) => s.contains(reg().block_ident(id).as_str()),
         }
     }
-    fn has_item(&self, id: BlockId) -> bool {
+    pub fn has_item(&self, id: BlockId) -> bool {
         match self {
             Members::Engine(t) => crate::rules::rules().tag(t.strip_prefix("minecraft:").unwrap_or(t)).contains(&id),
             Members::Pack(s) => reg().item_ident(id).is_some_and(|i| s.contains(i.as_str())),
         }
-    }
-}
-
-/// `ItemPredicateArgument`
-#[derive(Clone, Debug)]
-pub(crate) struct ItemTest {
-    /// None = `*`
-    what: Option<Result<Option<BlockId>, Members>>,
-    /// 每一组里过一个就行：(反过来, 个数)。
-    counts: Vec<Vec<(bool, Bounds<i32>)>>,
-}
-
-impl ItemTest {
-    pub fn has(&self, s: &Stack) -> bool {
-        (match &self.what {
-            None => true,
-            Some(Ok(id)) => *id == Some(s.id),
-            Some(Err(tag)) => tag.has_item(s.id),
-        }) && self.counts.iter().all(|any| any.iter().any(|(not, b)| b.has(s.count as i32) != *not))
     }
 }
 
@@ -446,133 +427,6 @@ fn block(r: &mut Reader, missing: &mut Missing) -> Res<BlockArg> {
     })?;
     let state = engine.map(|b| list.iter().fold(b.base, |s, (k, v)| reg().with(s, k, v)));
     Ok(BlockArg { state, props: list, nbt: None })
-}
-
-/// `ItemParser.readComponents`：`[名字=值,!名字]`，返回写了哪些组件。
-fn components(r: &mut Reader) -> Res<Vec<String>> {
-    let mut out = Vec::new();
-    if r.peek() != Some('[') {
-        return Ok(out);
-    }
-    r.cursor += 1;
-    let name = |r: &mut Reader| if r.can_read(1) { read_id(r) } else { Err(r.error("arguments.item.component.expected", &[])) };
-    while r.peek().is_some_and(|c| c != ']') {
-        r.skip_whitespace();
-        let gone = r.peek() == Some('!');
-        if gone {
-            r.cursor += 1;
-        }
-        let id = name(r)?;
-        if out.contains(&id) {
-            return Err(err("arguments.item.component.repeated", &[&id]));
-        }
-        r.skip_whitespace();
-        if !gone {
-            r.expect('=')?;
-            r.skip_whitespace();
-            snbt::read_tag(r)?;
-            r.skip_whitespace();
-        }
-        out.push(id);
-        if r.peek() != Some(',') {
-            break;
-        }
-        r.cursor += 1;
-        r.skip_whitespace();
-        if !r.can_read(1) {
-            return Err(r.error("arguments.item.component.expected", &[]));
-        }
-    }
-    r.expect(']')?;
-    Ok(out)
-}
-
-/// 物品 id；原版有、引擎没有的是 None，并记下来。
-fn item_id(r: &mut Reader, start: usize, missing: &mut Missing) -> Res<Option<BlockId>> {
-    let id = read_id(r)?;
-    let item = reg().item(&id);
-    if item.is_none() {
-        if !vanilla(Registry::Item, &id) {
-            return Err(r.error_at(start, "argument.item.id.invalid", &[&id]));
-        }
-        missing.fatal.push(format!("物品 {id}"));
-    }
-    Ok(item)
-}
-
-/// `ComponentPredicateParser`：`*`、`#标签`、物品，后面跟 `[条件,条件|条件]`。
-fn item_test(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<ItemTest> {
-    let start = r.cursor;
-    let what = match r.peek() {
-        Some('*') => {
-            r.cursor += 1;
-            None
-        }
-        Some('#') => {
-            r.cursor += 1;
-            let id = read_id(r)?;
-            Some(Err(tags.item(&id).ok_or_else(|| r.error_at(start, "arguments.item.tag.unknown", &[&id]))?))
-        }
-        // 没有的物品选不到东西，照样能执行
-        _ => {
-            let mut lost = Missing::default();
-            let id = item_id(r, start, &mut lost)?;
-            missing.ignored.append(&mut lost.fatal);
-            Some(Ok(id))
-        }
-    };
-    let mut counts = Vec::new();
-    if r.peek() == Some('[') {
-        r.cursor += 1;
-        r.skip_whitespace();
-        while r.peek().is_some_and(|c| c != ']') {
-            let mut any = Vec::new();
-            loop {
-                r.skip_whitespace();
-                let not = r.peek() == Some('!');
-                if not {
-                    r.cursor += 1;
-                    r.skip_whitespace();
-                }
-                let id = read_id(r)?;
-                r.skip_whitespace();
-                let value = match r.peek() {
-                    Some('=' | '~') => {
-                        r.cursor += 1;
-                        r.skip_whitespace();
-                        Some(snbt::read_tag(r)?)
-                    }
-                    _ => None,
-                };
-                match value.as_ref().filter(|_| id == "minecraft:count").and_then(count_bounds) {
-                    Some(b) => any.push((not, b)),
-                    None => missing.fatal.push(format!("物品条件 {id}")),
-                }
-                r.skip_whitespace();
-                if r.peek() != Some('|') {
-                    break;
-                }
-                r.cursor += 1;
-            }
-            counts.push(any);
-            if r.peek() != Some(',') {
-                break;
-            }
-            r.cursor += 1;
-            r.skip_whitespace();
-        }
-        r.expect(']')?;
-    }
-    Ok(ItemTest { what, counts })
-}
-
-/// `MinMaxBounds.Ints.CODEC`：一个数，或者 `{min:…,max:…}`。
-fn count_bounds(t: &Tag) -> Option<Bounds<i32>> {
-    let int = |t: &Tag| t.as_f64().map(|v| v as i32);
-    match t {
-        Tag::Compound(c) => Some(Bounds { min: c.get("min").and_then(int), max: c.get("max").and_then(int) }),
-        t => int(t).map(|v| Bounds { min: Some(v), max: Some(v) }),
-    }
 }
 
 /// `MessageArgument.Message.parseText`
@@ -768,12 +622,8 @@ impl Ty {
                 }
                 Arg::BlockTest(Arc::new(test))
             }
-            Ty::Item => {
-                let id = item_id(r, start, missing)?;
-                missing.ignored.extend(components(r)?.into_iter().map(|c| format!("物品组件 {c}")));
-                Arg::Item(id)
-            }
-            Ty::ItemTest => Arg::ItemTest(Arc::new(item_test(r, tags, missing)?)),
+            Ty::Item => Arg::Item(item_test::read_item(r, missing)?.map(Arc::new)),
+            Ty::ItemTest => Arg::ItemTest(Arc::new(ItemTest::read(r, tags, missing)?)),
             Ty::Slots => {
                 let name = word(r);
                 let s = slots(&name).ok_or_else(|| r.error("slot.unknown", &[&name]))?;
@@ -928,7 +778,7 @@ getters! {
     anchor, opt_anchor: Arg::Anchor(v) => *v, Anchor;
     block, opt_block: Arg::Block(v) => v, &BlockArg;
     block_test, opt_block_test: Arg::BlockTest(v) => v, &Arc<BlockTest>;
-    item, opt_item: Arg::Item(Some(v)) => *v, BlockId;
+    item, opt_item: Arg::Item(Some(v)) => v, &Arc<ItemInput>;
     item_test, opt_item_test: Arg::ItemTest(v) => v, &Arc<ItemTest>;
     slots, opt_slots: Arg::Slots(v) => *v, Slots;
     kind, opt_kind: Arg::Kind(Some(v)) => *v, EType;

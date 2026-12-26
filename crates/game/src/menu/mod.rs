@@ -495,17 +495,17 @@ impl Container {
     }
 
     /// 这一格最多放几个（Slot.getMaxStackSize：格子的上限和物品的上限取小的）。
-    pub fn max_for(&self, r: SlotRef, id: BlockId) -> u8 {
+    pub fn max_for(&self, r: SlotRef, s: &Stack) -> u8 {
         let own = match r {
             SlotRef::Armor(_) | SlotRef::Curio(_) => return 1,
             SlotRef::Box(k) if self.ty.is_some() => match self.logic() {
-                Some(l) => self.index(k).map(|i| l.max(i, &Stack::new(id, 1))),
+                Some(l) => self.index(k).map(|i| l.max(i, &Stack { count: 1, ..*s })),
                 None => self.rule(k).and_then(|s| s.max),
             },
             SlotRef::Box(k) => self.device.as_ref().and_then(|d| d.slot_max(k)),
             _ => None,
         };
-        own.map_or(max_stack(id), |m| m.min(max_stack(id)))
+        own.map_or(s.max(), |m| m.min(s.max()))
     }
 
     /// 能不能往这一格放：盔甲格放 WarBorn 护甲，胸口还能放鞘翅、背包；结果格、网格、摧毁格不能直接放；方块的格子各有规矩。
@@ -538,7 +538,7 @@ impl Container {
     /// 拖着平分时能不能算上这一格（canItemQuickReplace、canDragTo，还要够分）。`n` = 已经经过几格。
     pub fn drags(&self, inv: &Inventory, r: SlotRef, kind: u8, n: usize) -> bool {
         let Some(c) = inv.carried else { return false };
-        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count <= self.max_for(r, c.id)) && (kind == 2 || c.count as usize > n)
+        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count <= self.max_for(r, &c)) && (kind == 2 || c.count as usize > n)
     }
 
     /// 点一下（AbstractContainerMenu.clicked）。
@@ -567,7 +567,7 @@ impl Container {
             (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
             (ContainerInput::Clone, Some(i)) if self.creative && inv.carried.is_none() => {
-                inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(max_stack(s.id)));
+                inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(s.max()));
             }
             (ContainerInput::Throw, Some(i)) => self.throw(inv, i, button == 1),
             (ContainerInput::PickupAll, Some(i)) => self.pickup_all(inv, i, button),
@@ -583,7 +583,7 @@ impl Container {
             (2, _, _) => None,
             (0 | 1, Some(_), None) => None,
             (0 | 1, c, Some(h)) => {
-                let max = self.max_for(r, h.id).max(1);
+                let max = self.max_for(r, &h).max(1);
                 let n = if button == 1 { 1 } else { h.count.min(max) };
                 match c {
                     _ if !self.may_place(r, h.id) => c,
@@ -626,13 +626,13 @@ impl Container {
         let per = match kind {
             0 => c.count / set.len() as u8,
             1 => 1,
-            _ => max_stack(c.id),
+            _ => c.max(),
         };
         let mut left = c.count as i32;
         for &k in set {
             let r = self.slots[k];
             let have = self.get_raw(inv, r).map_or(0, |s| s.count);
-            let new = (per as u32 + have as u32).min(self.max_for(r, c.id) as u32) as u8;
+            let new = (per as u32 + have as u32).min(self.max_for(r, &c) as u32) as u8;
             left -= new as i32 - have as i32;
             self.set(inv, r, c.with(new));
         }
@@ -677,11 +677,11 @@ impl Container {
                 return self.lunch(inv, lv, r);
             }
         }
-        let max = |id| self.max_for(r, id);
+        let max = |s: &Stack| self.max_for(r, s);
         match (cur, inv.carried) {
             (None, Some(c)) => {
                 if self.may_place(r, c.id) {
-                    let n = if button == 0 { c.count } else { 1 }.min(max(c.id));
+                    let n = if button == 0 { c.count } else { 1 }.min(max(&c));
                     self.set(inv, r, c.with(n));
                     inv.carried = c.with(c.count - n);
                 }
@@ -694,16 +694,16 @@ impl Container {
             (Some(s), Some(c)) => {
                 if self.may_place(r, c.id) {
                     if s.same(&c) {
-                        let room = max(s.id).saturating_sub(s.count);
+                        let room = max(&s).saturating_sub(s.count);
                         let n = if button == 0 { c.count.min(room) } else { 1u8.min(room) };
                         self.set(inv, r, s.with(s.count + n));
                         inv.carried = c.with(c.count - n);
-                    } else if c.count <= max(c.id) {
+                    } else if c.count <= max(&c) {
                         self.set(inv, r, Some(c));
                         inv.carried = Some(s);
                     }
                 } else if s.same(&c) {
-                    let n = s.count.min(max_stack(c.id) - c.count);
+                    let n = s.count.min(c.max().saturating_sub(c.count));
                     inv.carried = c.with(c.count + n);
                     self.set(inv, r, s.with(s.count - n));
                 }
@@ -803,10 +803,10 @@ impl Container {
             let r = self.slots[k];
             if let Some(d) = self.get_raw(inv, r)
                 && d.same(&s)
-                && d.count < self.max_for(r, d.id)
+                && d.count < self.max_for(r, &d)
                 && self.may_place(r, s.id)
             {
-                let n = (self.max_for(r, d.id) - d.count).min(s.count);
+                let n = (self.max_for(r, &d) - d.count).min(s.count);
                 self.set(inv, r, d.with(d.count + n));
                 s.count -= n;
             }
@@ -815,7 +815,7 @@ impl Container {
             for &k in &order {
                 let r = self.slots[k];
                 if self.get_raw(inv, r).is_none() && self.may_place(r, s.id) {
-                    let n = s.count.min(self.max_for(r, s.id));
+                    let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
                     s.count -= n;
                     break;
@@ -889,7 +889,7 @@ impl Container {
             }
             (Some(s), None) => {
                 if self.may_place(r, s.id) {
-                    let n = s.count.min(self.max_for(r, s.id));
+                    let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
                     self.set(inv, own, s.with(s.count - n));
                 }
@@ -931,7 +931,7 @@ impl Container {
             return;
         }
         let order: Vec<usize> = if button == 0 { (0..self.slots.len()).collect() } else { (0..self.slots.len()).rev().collect() };
-        let full = max_stack(c.id);
+        let full = c.max();
         let mut have = c.count;
         for pass in 0..2 {
             for &k in &order {
@@ -986,7 +986,7 @@ impl Container {
             match cur {
                 None => {
                     let Some(t) = lunch_take(&mut items) else { return };
-                    let n = if self.may_place(r, t.id) { t.count.min(self.max_for(r, t.id)) } else { 0 };
+                    let n = if self.may_place(r, t.id) { t.count.min(self.max_for(r, &t)) } else { 0 };
                     if n == 0 {
                         return;
                     }
@@ -1179,7 +1179,8 @@ mod tests {
         let dirt = Stack::named("dirt", 1).unwrap().id;
         assert_eq!(c.slots[..4], [SlotRef::Box(0), SlotRef::Box(1), SlotRef::Box(2), SlotRef::Inv(0)]);
         assert_eq!((c.may_place(SlotRef::Box(0), world::STONE), c.may_place(SlotRef::Box(0), dirt), c.may_place(SlotRef::Box(1), dirt)), (true, false, true));
-        assert_eq!((c.max_for(SlotRef::Box(0), world::STONE), c.max_for(SlotRef::Box(1), world::STONE)), (5, 64));
+        let stone = Stack::new(world::STONE, 1);
+        assert_eq!((c.max_for(SlotRef::Box(0), &stone), c.max_for(SlotRef::Box(1), &stone)), (5, 64));
         // 菜单比方块实体多写的格子什么也不收
         assert!(!open(1, 2).may_place(SlotRef::Box(2), dirt));
     }

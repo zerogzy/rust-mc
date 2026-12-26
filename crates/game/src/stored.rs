@@ -29,6 +29,9 @@ pub struct Item {
     /// 线圈拿着的那一头、电容带的电（sim::tech::ItemData 的 JSON）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tech: String,
+    /// 别的组件（`sim::components::save`；编号每次开游戏都重排，所以存内容）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub components: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -91,13 +94,13 @@ impl Ess {
 /// 物品和存档里的写法互换：（存、取）。
 pub type Codec = (fn(sim::item::Slot) -> Option<Item>, fn(&Option<Item>) -> sim::item::Slot);
 
-/// 只认名字、个数、磨损、tag 的换法；烟花、枪、染色这些带内容的由本地一侧的换法管（在 `client` 的 `save.rs`）。
+/// 只认名字、个数、磨损、tag、组件的换法；烟花、枪、染色这些带内容的由本地一侧的换法管（在 `client` 的 `save.rs`）。
 pub const PLAIN: Codec = (
-    |s| s.map(|s| Item { id: s.name().to_string(), count: s.count, damage: s.damage as u32, tag: s.tag, title: String::new(), firework: None, gun: String::new(), mat: String::new(), colors: None, tech: String::new() }),
+    |s| s.map(|s| Item { id: s.name().to_string(), count: s.count, damage: s.damage as u32, tag: s.tag, title: String::new(), firework: None, gun: String::new(), mat: String::new(), colors: None, tech: String::new(), components: sim::components::save(s.comps) }),
     |i| {
         let i = i.as_ref().filter(|i| i.count > 0)?;
         let mut s = sim::item::Stack::named(&i.id, i.count)?;
-        (s.damage, s.tag) = (i.damage as u16, i.tag);
+        (s.damage, s.tag, s.comps) = (i.damage as u16, i.tag, sim::components::load(&i.components));
         Some(s)
     },
 );

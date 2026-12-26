@@ -4,11 +4,11 @@
 
 ## 2. 物品组件（sim、client）
 
-- [ ] 2.1 `tools/命令导出/`：导出默认组件、组件名、附魔名，生成 `vanilla_components.txt`。
-- [ ] 2.2 `Stack::comps` 和内部化表；`max`、`durability`、`same`、不可破坏、物品名看组件；`item_nbt.rs` 读写全部组件；`jvmbridge` 过桥。
-- [ ] 2.3 `args.rs` 的物品参数、物品条件（`components.rs`、`item_test.rs`）；`give`、`clear` 用上。
-- [ ] 2.4 客户端：存档多 `components`；物品提示显示 `lore`、`item_name`。
-- [ ] 2.5 场景测试（子代理）：「物品组件」「物品条件」。验证：`cargo test -p sim --test scenario_commands_items`。
+- [x] 2.1 `tools/命令导出/`：导出默认组件、组件名、附魔名，生成 `vanilla_components.txt`。
+- [x] 2.2 `Stack::comps` 和内部化表；`max`、`durability`、`same`、不可破坏、物品名看组件；`item_nbt.rs` 读写全部组件；`jvmbridge` 过桥。
+- [x] 2.3 `args.rs` 的物品参数、物品条件（`components.rs`、`item_test.rs`）；`give`、`clear` 用上。
+- [x] 2.4 客户端：存档多 `components`；物品提示显示 `lore`、`item_name`。
+- [x] 2.5 场景测试（子代理）：「物品组件」「物品条件」。验证：`cargo test -p sim --test scenario_commands_items`。
 
 ## 3. 战利品引擎（sim）
 
