@@ -86,8 +86,8 @@ impl Mailer {
     }
 }
 
-/// 信头里不能有换行。
-fn one_line(text: &str) -> String {
+/// 控制字符换成空格：信头里、一行一个的列表里不能有换行。
+pub(super) fn one_line(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
@@ -240,6 +240,15 @@ impl Site {
         let mailer = self.mailer.as_ref().ok_or(())?;
         let locale = user.locale.as_deref().unwrap_or(locale);
         mailer.send(&user.email, self.write_letter(locale, group, url)).map_err(|e| eprintln!("账号服务器发信失败：{e}"))
+    }
+
+    /// 管理员试发信设置对不对。原因照实给。
+    pub(super) fn test_mail(&self, to: &str) -> Result<(), String> {
+        let mailer = self.mailer.as_ref().ok_or("没有配发信：config.json 里没有 mail")?;
+        let site_name = self.localized("site_name", lang::LOCALES[0]);
+        let text = format!("这是 {site_name} 发出的测试信。收到它，说明发信设置是对的。");
+        let letter = Letter { subject: format!("{site_name} 的测试信"), html: format!("<p>{}</p>\n", esc(&text)), text, site_name };
+        mailer.send(to, letter).map_err(|e| format!("没发出去：{e}"))
     }
 
     fn not_sent(&self, key: &'static str, locale: &str) -> Refusal {

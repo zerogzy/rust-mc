@@ -8,6 +8,7 @@ mod test_layout;
 #[path = "../common/web.rs"]
 mod web;
 
+mod account_admin;
 mod account_client;
 mod account_mail;
 mod account_oauth_api;
