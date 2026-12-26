@@ -2,6 +2,7 @@
 
 mod admin;
 mod advancement;
+mod attribute;
 mod body;
 mod chat;
 mod compute;
@@ -47,7 +48,6 @@ type Res<T> = Result<T, CommandError>;
 pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
-        ("attribute", Gamemasters),
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
         ("dialog", Gamemasters),
@@ -81,7 +81,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(world::nodes());
     all.extend(structure::nodes());
     all.push(terrain::fillbiome_node());
-    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node(), ride::node()]);
+    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node(), ride::node(), attribute::node()]);
     all.extend(player::nodes());
     all.extend(output::nodes());
     all.extend(body::nodes());

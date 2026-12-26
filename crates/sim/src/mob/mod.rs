@@ -1552,14 +1552,17 @@ impl Mobs {
             m.vel += dir * push * 0.2;
             (drag, gravity) = (0.91, 0.08);
         }
+        // 改过重力的照比例来（水里原来就是四分之一）
+        let gravity = if m.modified(crate::attribute::GRAVITY) { gravity * m.attribute_value(crate::attribute::GRAVITY) / 0.08 } else { gravity };
+        let step = m.attribute_or(crate::attribute::STEP_HEIGHT, spec.step);
         // 撞
         let bbox = m.bbox();
         let want = m.vel;
-        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { spec.step } else { 0.0 }), Ctx::default(), &mut self.boxes);
+        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 }), Ctx::default(), &mut self.boxes);
         let mut mv = collide::collide_with_shapes(want, &bbox, &self.boxes);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
         if hit(mv) && m.on_ground {
-            let up = collide::collide_with_shapes(DVec3::Y * spec.step, &bbox, &self.boxes).y;
+            let up = collide::collide_with_shapes(DVec3::Y * step, &bbox, &self.boxes).y;
             let raised = bbox.offset(DVec3::Y * up);
             let flat = collide::collide_with_shapes(want.with_y(0.0), &raised, &self.boxes);
             let down = collide::collide_with_shapes(DVec3::Y * (want.y.min(0.0) - up), &raised.offset(flat), &self.boxes);
@@ -1581,7 +1584,7 @@ impl Mobs {
             m.vel.y = 0.0;
         }
         if land {
-            if m.fall > spec.safe_fall {
+            if m.fall > m.safe_fall() {
                 let (d, k) = (m.fall, if m.kind == Kind::Reindeer { 0.5 } else { 1.0 });
                 self.fall_damage(w.0, m, d, k);
             }
@@ -1602,7 +1605,8 @@ impl Mobs {
 
     /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。
     pub(crate) fn fall_damage(&mut self, v: &dyn View, m: &mut Mob, distance: f32, k: f32) {
-        self.wound(v, m, Cause::Fall, ((distance - m.kind.spec().safe_fall) * k).ceil());
+        let k = k * m.attribute_or(crate::attribute::FALL_DAMAGE_MULTIPLIER, 1.0) as f32;
+        self.wound(v, m, Cause::Fall, ((distance - m.safe_fall()) * k).ceil());
     }
 
     /// 走过的刻数。

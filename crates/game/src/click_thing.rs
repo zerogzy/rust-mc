@@ -15,8 +15,7 @@ impl crate::Game {
         if self.cmd.engine.things().is_empty() || self.player.mode == GameMode::Spectator {
             return false;
         }
-        // entity_interaction_range：3，创造模式多 2
-        let range = if self.player.mode == GameMode::Creative { 5.0 } else { 3.0 };
+        let range = self.player.entity_range();
         let eye = self.player.pos + DVec3::new(0.0, self.player.eye_height_target() as f64, 0.0);
         let dir = self.player.look_vector().as_dvec3();
         let mob = |g: &Self| g.mobs.pick(eye, dir, range, g.ride).map_or(f64::INFINITY, |m| m.1);
