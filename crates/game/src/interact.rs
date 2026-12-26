@@ -15,8 +15,10 @@ use crate::action::{Action, Outcome, PlayerAct, Pointed};
 use crate::access::{EditWorld, Sight, edit, weapon};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
+use sim::attribute;
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
+use sim::commands::{Done, EntityId, Trigger};
 use sim::haul::{self, Load};
 use sim::level::{Kind, Level, kind};
 use sim::map::Map;
@@ -29,6 +31,50 @@ use sim::uses::{Did, Hand, Menu};
 use sim::vitals::{Food, food};
 use world::blocks::reg;
 use world::{AIR, BlockId};
+
+/// 右键走的是哪条路（`ServerPlayerGameMode.useItemOn`、`useItem`）。
+#[derive(Clone, Copy, PartialEq)]
+enum Route {
+    /// 方块自己有反应。
+    Block,
+    /// 物品用在方块上。
+    Item,
+    /// 对空用物品。
+    Air,
+}
+
+/// 右键点方块起了作用，记给进度看。`item`、`after`：用之前、用之后手里的。
+fn note_use(lv: &mut Level, w: &impl EditWorld, h: BlockHit, item: Option<Stack>, after: Option<Stack>, route: Route) {
+    if route == Route::Air {
+        return;
+    }
+    let block = Some((h.pos, at(w, h.pos)));
+    // 方块自己反应、手里东西没动的，算 BlockBehaviour.useWithoutItem
+    if route == Route::Block && item == after {
+        lv.notes.add(Trigger::DefaultBlockUse, || Done { block, ..Done::default() });
+    } else {
+        lv.notes.add(Trigger::ItemUsedOnBlock, || Done { item, block, ..Done::default() });
+    }
+    // 原版这里传的是用过以后的那一叠
+    lv.notes.add(Trigger::AnyBlockUse, || Done { item: after, block, ..Done::default() });
+}
+
+/// `BucketItem.use`：舀起来了、倒出去了。
+fn note_bucket(lv: &mut Level, w: &impl EditWorld, hit: Option<BlockHit>, before: Option<Stack>, got: Option<Stack>) {
+    let is = |s: Option<Stack>, f: &dyn Fn(&str) -> bool| s.is_some_and(|s| f(s.name()));
+    if is(before, &|n| n == "bucket") {
+        if is(got, &|n| n.ends_with("_bucket")) {
+            lv.notes.add(Trigger::FilledBucket, || Done { item: got, ..Done::default() });
+        }
+    } else if is(before, &|n| n.ends_with("_bucket"))
+        && let Some(h) = hit
+    {
+        // 点中的那格灌得进去就在那格，不然在旁边
+        let wet = |p: IVec3| sim::fluid::fluid_of(at(w, p)).is_some();
+        let pos = if wet(h.pos) { h.pos } else { h.pos + h.normal };
+        lv.notes.add(Trigger::PlacedBlock, || Done { item: before, block: Some((pos, at(w, pos))), ..Done::default() });
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -115,8 +161,30 @@ impl Eating {
     }
 }
 
+/// 横扫够到正中那一个身体外面多远（Player.sweepAttack）。
+pub(crate) const SWEEP: DVec3 = DVec3::new(1.0, 0.25, 1.0);
+
+/// 打出去的一下。
+#[derive(Clone, Copy)]
+pub(crate) struct Blow {
+    pub damage: f32,
+    /// 打退多少。
+    pub knock: f64,
+    strong: bool,
+    dash: bool,
+    pub crit: bool,
+}
+
+impl Blow {
+    pub fn sweeps(&self, p: &Player, name: &str) -> bool {
+        self.strong && !self.crit && !self.dash && p.on_ground && name.ends_with("_sword")
+    }
+}
+
 /// 玩家的手，权威一侧。
 pub struct Interact {
+    /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
+    pub(crate) swept: Option<(sim::Aabb, u32)>,
     /// 按着哪一面在挖（None = 没按着，或者准星挪开了）。
     mining: Option<BlockHit>,
     destroy_delay: i32,
@@ -195,6 +263,7 @@ impl Default for Interact {
             mob: None,
             thing: None,
             out: Outcome::default(),
+            swept: None,
             strength: 100,
             strength_item: None,
             wire: None,
@@ -213,9 +282,7 @@ pub fn wrench(inv: &Inventory) -> bool {
 
 /// 够得着多远的方块。
 pub fn reach(p: &Player) -> f64 {
-    // 森罗酒馆 LongReachEffect：block_interaction_range +3
-    let long = if p.vitals.has(sim::vitals::Effect::LongReach) { 3.0 } else { 0.0 };
-    if p.mode == GameMode::Creative { 5.0 + long } else { 4.5 + long }
+    p.block_range()
 }
 
 fn at(w: &impl Blocks, p: IVec3) -> BlockId {
@@ -278,6 +345,32 @@ impl Interact {
     pub fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> Outcome {
         self.out = Outcome::default();
         let face = |pos: IVec3, normal: IVec3| BlockHit { pos, normal, point: pos.as_dvec3() + 0.5, inside: false };
+        // 世界边界外面的方块不能挖、不能点（`Level.mayInteract`、`MultiPlayerGameMode`）
+        let border = lv.border.bounds();
+        match &a {
+            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) => {
+                self.mining = None;
+                self.stop_destroy();
+                return self.out;
+            }
+            Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
+            // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
+            Action::Attack { entity } | Action::Interact { entity, .. } => {
+                let at = match *entity {
+                    Pointed::Mob(id) => b.mobs.find(id).map(|i| b.mobs.list[i].pos.floor().as_ivec3()),
+                    Pointed::Frame(i) => lv.frames.get(i).map(|f| f.pos),
+                    Pointed::Stand(i) => lv.stands.get(i).map(|s| s.pos.floor().as_ivec3()),
+                    Pointed::Knot(p) => Some(p),
+                    Pointed::Pail(i) => b.mobs.pails.get(i).map(|p| p.pos.floor().as_ivec3()),
+                    // 打玩家在 `Game::attack_player` 里判断
+                    Pointed::Player(_) => None,
+                };
+                if at.is_some_and(|p| !border.has_block(p)) {
+                    return self.out;
+                }
+            }
+            _ => {}
+        }
         match a {
             Action::PlayerInput { keys, aim, shift, carry, look } => (self.keys, self.aim, self.shift, self.carry, self.look) = (keys, aim, shift, carry, look),
             Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction } => {
@@ -318,8 +411,10 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
-            // 容器和界面的归 `menu`，[`crate::Game::act`] 先拿走了
-            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
+            // 世界选项的
+            Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } => {}
+            // 容器和界面的归 `menu`，枪的归 `guns`，成片放置的归 `effortless`，[`crate::Game::act`] 先拿走了
+            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Gun(_) | Action::Build(_) | Action::BuildHistory { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv, b);
@@ -337,6 +432,8 @@ impl Interact {
                 self.mob = b.mobs.find(id);
                 return self.mob.is_some();
             }
+            // 打玩家由 [`crate::Game::act`] 先拿走；右键玩家没有反应
+            Pointed::Player(_) => false,
             Pointed::Frame(i) => i < lv.frames.len(),
             Pointed::Stand(i) => i < lv.stands.len(),
             Pointed::Knot(_) => true,
@@ -354,7 +451,7 @@ impl Interact {
         if held != self.strength_item {
             (self.strength_item, self.strength) = (held, 0);
         }
-        self.eat(p, inv, w, lv);
+        self.eat(p, inv, w, lv, b.env.who);
         self.tavern_effects(p, inv, w, lv, b);
         // 森罗烧烤 HotFoodExpiryHandler：每秒把凉了的菜的“热”去掉（好和凉的叠在一起）
         if lv.time % 20 == 0 {
@@ -438,7 +535,7 @@ impl Interact {
     }
 
     /// LivingEntity.updateUsingItem / Consumable：松开、换了东西就停；每 4 刻嚼一下；吃完加饱食。
-    fn eat(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level) {
+    fn eat(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, who: u32) {
         let Some(mut e) = self.eating else { return };
         // 拉面团：不嚼，松手结算（RawDoughItem.releaseUsing）
         if e.food.ticks == DOUGH && inv.hand(e.off).is_some_and(|s| s.id == e.id && s.name() == "raw_dough") {
@@ -501,7 +598,7 @@ impl Interact {
             let mut vel = dir * 0.8;
             vel += DVec3::new(p.delta.x, if p.on_ground { 0.0 } else { p.delta.y }, p.delta.z);
             let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64 - 0.1, 0.0);
-            lv.throw_bottle(eye, vel, s, sim::mob::PLAYER);
+            lv.throw_bottle(eye, vel, s, who);
             let pitch = 0.4 / (p.vitals.rand() * 0.4 + 0.8);
             p.sound("entity.snowball.throw", 0.5, pitch, 0.0);
             if p.mode != GameMode::Creative {
@@ -561,6 +658,7 @@ impl Interact {
             return;
         };
         let done = e.left <= 1 || settle;
+        lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
         if e.skewer {
             // 一口一口咬：到点掉渣，手里的串换成咬过的样子（skewer_bite_stage）
             let (_, bites) = sim::food::kg::profile(held.name(), e.total() == 90).unwrap_or((90, &[]));
@@ -586,6 +684,7 @@ impl Interact {
             return;
         }
         self.stop_eating(p);
+        lv.notes.add(Trigger::ConsumeItem, || Done { item: Some(held), ..Done::default() });
         if held.name() == "transmutation_lunch_bag" {
             // finishUsingItem：一格一格吃，吃到饱（20）为止；容器还给玩家
             let mut items = sim::food::kc::lunch_items(&lv.packs, held.tag);
@@ -702,7 +801,7 @@ impl Interact {
                         if !(0.0..=32.0).contains(&dot) || (eye + look * dot).distance(c) > 1.0 + m.width() / 2.0 {
                             continue;
                         }
-                        if b.mobs.hurt(&Sight(&*w), k, dmg, sim::mob::PLAYER, None, 0.0) {
+                        if b.mobs.hurt(&Sight(&*w), k, dmg, b.env.who, None, 0.0) {
                             b.mobs.list[k].vel += DVec3::new(flat.x * 0.63, 0.28, flat.z * 0.63);
                         }
                     }
@@ -737,7 +836,7 @@ impl Interact {
         // GrassStealthEffect / ChangeTargetEvent：蹲在草丛里，盯着自己的都放手
         if p.hidden {
             let area = p.bbox().inflate(DVec3::splat(32.0));
-            for m in b.mobs.list.iter_mut().filter(|m| m.target == sim::mob::PLAYER && m.bbox().intersects(&area)) {
+            for m in b.mobs.list.iter_mut().filter(|m| m.target == b.env.who && m.bbox().intersects(&area)) {
                 m.target = 0;
             }
         }
@@ -822,21 +921,12 @@ impl Interact {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
         if p.mode == GameMode::Creative && b.mobs.list[i].kind == sim::mob::Kind::Scarecrow {
-            return b.mobs.hit_crow(i, sim::mob::PLAYER, true, false);
+            return b.mobs.hit_crow(i, b.env.who, true, false);
         }
-        let (damage, speed) = weapon(name);
-        let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
-        self.strength = 0;
-        let strong = k > 0.9;
-        let dash = strong && p.sprinting;
-        let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
-        // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
-        let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
-        // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
-        let damage = (damage - p.vitals.amp(sim::vitals::Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))).max(0.0);
-        let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
+        let blow = self.blow(p, name);
+        let Blow { damage, crit, .. } = blow;
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
+        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), blow.knock) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -862,18 +952,50 @@ impl Interact {
             let puff = sim::level::Event::Puff { kind: "crit", pos: m.pos + DVec3::Y * m.height() * 0.6, spread: DVec3::splat(m.width() * 0.5), count: 12 };
             b.mobs.out.events.push(puff);
         }
-        let sweep = strong && !crit && !dash && p.on_ground && name.ends_with("_sword");
-        if sweep {
-            let near = at.inflate(DVec3::new(1.0, 0.25, 1.0));
-            for j in 0..b.mobs.list.len() {
-                let o = &b.mobs.list[j];
-                if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                    if b.mobs.hurt(&Sight(w), j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
-                        b.mobs.list[j].slow = 100;
-                    }
+        if blow.sweeps(p, name) {
+            self.sweep_mobs(p, w, b, &at, id);
+            self.swept = Some((at, id));
+        }
+        self.follow_through(p, inv, &blow, name);
+    }
+
+    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。
+    pub(crate) fn blow(&mut self, p: &Player, name: &str) -> Blow {
+        let (damage, speed) = weapon(name);
+        let own = &p.vitals;
+        let speed = own.attribute(attribute::ATTACK_SPEED, speed as f64 - 4.0, 1.0).map_or(speed, |v| v as f32);
+        let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
+        self.strength = 0;
+        let strong = k > 0.9;
+        let dash = strong && p.sprinting;
+        let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
+        // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
+        // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
+        let bonus = own.attack_bonus();
+        let damage = own.attribute(attribute::Attribute::AttackDamage, (damage - 1.0 + bonus) as f64, 1.0).map_or((damage + bonus).max(0.0), |v| v as f32);
+        let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
+        // attack_knockback：每点多退 0.5（causeExtraKnockback）
+        let knock = if dash { 0.9 } else { 0.4 } + 0.5 * own.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0);
+        Blow { damage, knock, strong, dash, crit }
+    }
+
+    /// 横扫带到的动物。`at` = 正中那一个的身体，`id` 是它的编号。
+    pub(crate) fn sweep_mobs(&self, p: &Player, w: &impl EditWorld, b: &mut Beasts, at: &sim::Aabb, id: u32) {
+        let near = at.inflate(SWEEP);
+        for j in 0..b.mobs.list.len() {
+            let o = &b.mobs.list[j];
+            if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
+                if b.mobs.hurt(&Sight(w), j, 1.0, b.env.who, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
+                    b.mobs.list[j].slow = 100;
                 }
             }
         }
+    }
+
+    /// 打中以后自己这边的：疾跑停下、响声、体力、磨损。
+    pub(crate) fn follow_through(&mut self, p: &mut Player, inv: &mut Inventory, blow: &Blow, name: &str) {
+        let Blow { strong, dash, crit, .. } = *blow;
+        let (tool, sweep) = (inv.selected_stack(), blow.sweeps(p, name));
         if dash {
             p.sound("entity.player.attack.knockback", 1.0, 1.0, 0.0);
             p.sprinting = false;
@@ -972,7 +1094,12 @@ impl Interact {
                 continue;
             }
             let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(&*w, q));
+            let id = b.mobs.list[i].id;
+            let note = |lv: &mut Level, item| lv.notes.add(Trigger::PlayerInteracted, || Done { item, who: vec![EntityId::Mob(id)], ..Done::default() });
             if self.settle(p, inv, lv, off, used) {
+                // 骑上、让坐下这些没用到手里东西的算空手（InteractionResult.withoutItem）
+                use sim::mob::Used;
+                note(lv, held.filter(|_| matches!(used, Used::Spend | Used::Wear | Used::Trade(_) | Used::Cage(_))));
                 self.events.push(Event::Swing);
                 return true;
             }
@@ -981,6 +1108,7 @@ impl Interact {
             if let Some(x) = edit(w, lv, |e| e.mod_item_interact(&mut now, p, off, shift, &mut b.mobs.list[i])) {
                 *inv.hand(off) = now;
                 if x.result.consumes_action() {
+                    note(lv, held);
                     if x.result == InteractionResult::Success {
                         self.events.push(Event::Swing);
                     }
@@ -1185,9 +1313,16 @@ impl Interact {
             return 1.0;
         }
         let tool = inv.selected_stack();
-        let mut speed = mine_speed(tool, id) * p.dig_factor();
+        // Player.getDestroySpeed：挖掘效率只加给比空手快的工具
+        let own = |a| p.vitals.attribute(a, 0.0, 1.0).map(|v| v as f32);
+        let bare = mine_speed(tool, id);
+        let bare = if bare > 1.0 { bare + own(attribute::MINING_EFFICIENCY).unwrap_or(0.0) } else { bare };
+        let mut speed = bare * p.dig_factor() * own(attribute::BLOCK_BREAK_SPEED).unwrap_or(1.0);
         if p.eye_water {
-            speed /= 5.0; // submerged_mining_speed
+            match own(attribute::SUBMERGED_MINING_SPEED) {
+                Some(k) => speed *= k,
+                None => speed /= 5.0,
+            }
         }
         if !p.on_ground {
             speed /= 5.0;
@@ -1420,12 +1555,14 @@ impl Interact {
             let (mut modded, mut swing) = (false, true);
             // 放置事件在 Edits::place_as 里触发
             let who = crate::bus::actor(p, inv);
+            let mut route = Route::Item;
             let did = edit(w, lv, |e| {
                 if let Some(h) = hit {
                     let u = make(h);
                     if !skip && (!off || hand.held.is_some()) {
                         let d = e.use_block(&u, &mut hand);
                         if d != Did::Pass {
+                            route = Route::Block;
                             return Some(d);
                         }
                     }
@@ -1557,6 +1694,7 @@ impl Interact {
                     }
                 }
                 // Item.use：桶、睡莲叶，准星可以指着水
+                route = Route::Air;
                 let Some(s) = *hand.held else { return Some(Did::Pass) };
                 // 森罗烧烤 SkeweringHandler（RightClickItemEvent，先于 Item.use）：潜行拆副手的串；主手拿料往副手的木棍 / 串上穿
                 use sim::food::kg;
@@ -1801,6 +1939,10 @@ impl Interact {
                     return Some(if e.teapot_scoop(h.pos, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
+                    // `Level.mayInteract`
+                    if !e.lv.border.bounds().has_block(h.pos) {
+                        return Some(Did::Pass);
+                    }
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 let u = Use { pos: h.pos + IVec3::Y, ..make(h) };
@@ -1872,6 +2014,8 @@ impl Interact {
             if let Some(o) = new_off {
                 inv.offhand = o;
             }
+            // 装满的桶：留在手里，或者放进了物品栏
+            let got = held.filter(|_| held != before).or(give.last().copied());
             for s in give {
                 let left = inv.add(s, creative);
                 if let Some(s) = s.with(left) {
@@ -1880,13 +2024,29 @@ impl Interact {
             }
             match did {
                 None => return,
-                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => return,
+                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => {
+                    // SpawnEggItem.useOn
+                    if let Some(h) = hit.filter(|_| before.is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
+                        note_use(lv, &*w, h, before, *inv.hand(off), Route::Item);
+                    }
+                    return;
+                }
                 Some(Did::Pass) => continue,
                 Some(Did::Open(m)) => self.events.push(Event::Open(m)),
                 Some(Did::Bed(head)) => self.events.push(Event::Bed(head)),
                 Some(Did::Sit { pos, at, yaw }) => self.events.push(Event::Sit(Seat { pos, at, yaw, entity: None })),
                 Some(Did::Ride { entity, pos, at }) => self.events.push(Event::Sit(Seat { pos, at, yaw: None, entity: Some(entity) })),
                 Some(Did::Done) => {}
+            }
+            if let Some(at) = placed {
+                // BlockItem.place
+                lv.notes.add(Trigger::PlacedBlock, || Done { item: before, block: Some(at), ..Done::default() });
+            }
+            if let Some(h) = hit {
+                note_use(lv, &*w, h, before, held, route);
+            }
+            if route == Route::Air {
+                note_bucket(lv, &*w, hit, before, got);
             }
             if let Some((pos, id)) = placed {
                 self.events.push(Event::Placed { pos, id });
@@ -2024,7 +2184,7 @@ impl Interact {
             }
             Some((Pointed::Stand(_), _)) => reg().item("armor_stand"),
             Some((Pointed::Knot(_), _)) => reg().item("lead"),
-            Some((Pointed::Mob(_), _)) => None,
+            Some((Pointed::Mob(_) | Pointed::Player(_), _)) => None,
             Some((Pointed::Pail(k), _)) => b.mobs.pails.get(k).and_then(|p| reg().item(sim::farm::bucket_name("milk", p.milk as u32))),
             None => self.hit_block(w).and_then(|h| {
                 let id = at(w, h.pos);
@@ -2133,16 +2293,123 @@ fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut
 impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        let out = self.act_any(a, w);
+        // 不等到一刻里：先走的人会把他引起的收走
+        self.own_events(w);
+        out
+    }
+
+    fn act_any(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         if a.is_menu() {
             self.menu_action(a, w);
             return Outcome::default();
+        }
+        // 世界选项（openspec 变更 world-options D1）
+        match a {
+            Action::ChangeDifficulty { difficulty } => self.change_difficulty(difficulty),
+            Action::LockDifficulty { locked } => self.lv.difficulty_locked = locked,
+            Action::SetGameRules { entries } => self.set_game_rules(entries),
+            a => return self.act_in_world(a, w),
+        }
+        Outcome::default()
+    }
+
+    fn act_in_world(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        match a {
+            Action::Gun(a) => {
+                self.gun_act(a, w);
+                return Outcome::default();
+            }
+            Action::Build(b) => {
+                self.built = self.build(&b, w);
+                return Outcome::default();
+            }
+            Action::BuildHistory { redo, strategy, reserved, shift } => {
+                self.built = self.build_back(redo, strategy, reserved, shift, w);
+                return Outcome::default();
+            }
+            _ => {}
         }
         // 点在 `interaction` 实体上（commands-entity-data design.md D8）
         if self.click_interaction(&a, w) {
             return Outcome { delay: Some(4), instant: true, ..Outcome::default() };
         }
+        if let Action::Attack { entity: Pointed::Player(id) } = a {
+            return self.attack_player(id, w);
+        }
         let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
-        self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b)
+        let out = self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b);
+        if let Some((at, id)) = self.hands_on.swept.take() {
+            self.sweep_players(w, &at, id);
+        }
+        out
+    }
+
+    /// 左键打别的玩家（Player.attack），和 [`Interact::strike`] 打动物同一套算法。
+    fn attack_player(&mut self, id: u32, w: &impl EditWorld) -> Outcome {
+        let mut out = Outcome::default();
+        // 站在世界边界外面的打不着（`ServerGamePacketListenerImpl`）
+        let border = self.lv.border.bounds();
+        if id == self.id || self.body_of(id).is_none_or(|p| !border.has_block(p.pos.floor().as_ivec3())) {
+            return out;
+        }
+        out.instant = true;
+        if self.player.mode == GameMode::Spectator {
+            return out;
+        }
+        crate::pack_work::swap_for_mob(&mut self.inv, &mut self.lv);
+        let name = self.inv.selected_stack().map_or("", |s| s.name());
+        let blow = self.hands_on.blow(&self.player, name);
+        let at = self.body_of(id).unwrap().bbox();
+        if self.hit_player(id, w, blow.damage, blow.knock) {
+            if blow.crit {
+                let size = at.max - at.min;
+                self.lv.events.push(sim::level::Event::Puff { kind: "crit", pos: at.min + size * DVec3::new(0.5, 0.6, 0.5), spread: DVec3::splat(size.x * 0.5), count: 12 });
+            }
+            if blow.sweeps(&self.player, name) {
+                let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
+                self.hands_on.sweep_mobs(&self.player, w, &mut b, &at, id);
+                self.sweep_players(w, &at, id);
+            }
+            self.hands_on.follow_through(&mut self.player, &mut self.inv, &blow, name);
+        } else {
+            self.player.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
+        }
+        self.hands_on.events.extend([Event::ResetSwap, Event::Swing]);
+        out
+    }
+
+    /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
+    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
+        use sim::vitals::{Cause, Effect};
+        let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
+        let v = &mut o.player;
+        // ServerPlayer.canHarmPlayer
+        if !self.lv.game_rules.on(sim::gamerules::Rule::PVP) || !v.hurt_in(&Sight(w), Cause::PlayerAttack, damage) {
+            return false;
+        }
+        crate::tick::knock_back(v, self.player.pos, knock);
+        // 两边的狗各帮各的主人
+        self.mobs.quarrel(self.id, id);
+        self.mobs.quarrel(id, self.id);
+        if self.player.vitals.has(Effect::Hinder) {
+            v.affect(Effect::Slowness, 100, 1);
+        }
+        // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
+        if let Some(key) = v.vitals.dead.as_mut().filter(|k| !k.contains(':')) {
+            key.push_str(":@");
+            key.push_str(&self.cmd.me.name);
+        }
+        true
+    }
+
+    /// 横扫带到旁边的玩家（Player.sweepAttack）。
+    fn sweep_players(&mut self, w: &impl EditWorld, at: &sim::Aabb, id: u32) {
+        let (near, from) = (at.inflate(SWEEP), self.player.pos);
+        let hit: Vec<u32> = self.others.iter().filter(|o| o.present && o.id != id && o.player.pos.distance_squared(from) < 9.0 && o.player.bbox().intersects(&near)).map(|o| o.id).collect();
+        for id in hit {
+            self.hit_player(id, w, 1.0, 0.4);
+        }
     }
 
     /// 见 [`Interact::begin`]。
@@ -2158,6 +2425,15 @@ impl crate::Game {
 
     /// 交互的事件里要改权威状态的：坐下、上床、骑上、放下蜂箱和食槽。别的（声音、挥手、打开界面）由本地一侧处理。
     pub fn hands_event(&mut self, e: &Event, w: &impl Blocks) {
+        // 有人骑着、坐着的上不去（Entity.canAddPassenger：都只坐一个人）
+        let taken = |o: &crate::Someone| match *e {
+            Event::Ride(id) => o.ride == Some(id),
+            Event::Sit(s) => o.seat.is_some_and(|t| t.at == s.at && t.entity == s.entity),
+            _ => false,
+        };
+        if self.others.iter().filter(|o| o.present).any(taken) {
+            return;
+        }
         match *e {
             Event::Sit(s) => (self.seat, self.ride) = (Some(s), None),
             Event::Bed(head) => {

@@ -1,12 +1,12 @@
 //! 命令在权威一侧执行（openspec 变更 game-tick D3）：聊天栏里 `/` 开头的一行归谁、原版命令引擎要的宿主、每刻跑函数文件。
-//! 次序：写死的（`essentials.rs`）、模组的、原版的（引擎在 `sim::commands`）。
+//! 次序：模组的（`mod_host.rs`）、原版的（引擎在 `sim::commands`）。
 
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
-use sim::hooks::Ctx;
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::share::SharedTree;
+use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::Mobs;
@@ -14,15 +14,13 @@ use sim::place::Edits;
 use sim::player::Player;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use world::BlockId;
 use world::climate::Climate;
 
 /// 聊天栏的颜色（`ChatFormatting`）。
 pub const WHITE: u32 = 0xFFFF_FFFF;
 pub const RED: u32 = 0xFFFF_5555;
-pub const GOLD: u32 = 0xFFFF_AA00;
-pub const AQUA: u32 = 0xFF55_FFFF;
-pub const GRAY: u32 = 0xFFAA_AAAA;
 
 /// 语言键和参数换成字。
 pub type Tr<'a> = &'a dyn Fn(&str, &[String]) -> String;
@@ -132,6 +130,9 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.w.0.column(cx, cz)
     }
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.peek(cx, cz)
+    }
     fn player(&self) -> &Player {
         &self.g.player
     }
@@ -192,20 +193,22 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn item_name(&self, id: BlockId) -> String {
         item_name_in(&self.g.cmd.words, id)
     }
-    /// 写死的 FTB 指令（不看权限，只有名字），再是模组的。
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
-        let ftb = crate::essentials::COMMANDS;
-        let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
-        if let Some(d) = self.g.lv.hooks.commands() {
-            let actor = crate::bus::actor(&self.g.player, &self.g.inv);
-            let source = CommandSource { actor: &actor, name: &self.g.cmd.me.name, level };
-            out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
-        }
-        out
+        self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
     fn players(&self) -> Vec<(u128, String)> {
         let me = &self.g.cmd.me;
         vec![(me.id(), me.name.clone())]
+    }
+    fn published(&self) -> Option<u16> {
+        self.g.lan.port()
+    }
+    fn publish(&mut self, guest_commands: bool, port: u16) -> Option<u16> {
+        self.g.set_guest_commands(guest_commands);
+        self.g.publish(port)
+    }
+    fn unpublish(&mut self) -> bool {
+        self.g.unpublish()
     }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
@@ -216,7 +219,7 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn local_time(&self) -> [u16; 6] {
         self.g.cmd.local_time.unwrap_or(sim::commands::utc)(std::time::SystemTime::now())
     }
-    /// 世界重生点同 `/spawn`：世界出生点，没有就是原点那一列的地面。
+    /// 世界出生点，没有就是原点那一列的地面。
     fn spawn_point(&self) -> DVec3 {
         if self.g.world_spawn.is_some() {
             return self.g.home();
@@ -249,6 +252,19 @@ impl<W: EditWorld> Host for Seen<'_, W> {
     fn riding(&self) -> Option<u32> {
         self.g.ride
     }
+    /// 上了鞍的猪、驯鹿照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
+    fn mount(&mut self, id: u32) -> bool {
+        self.g.seat = None;
+        let fits = |m: &sim::mob::Mob| (m.kind == sim::mob::Kind::Reindeer || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
+        let ok = self.g.mobs.get(id).is_some_and(fits);
+        if ok {
+            self.g.ride = Some(id);
+        }
+        ok
+    }
+    fn unmount(&mut self) {
+        (self.g.ride, self.g.seat) = (None, None);
+    }
     fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
         (self.g.world_spawn, self.g.world_spawn_angle) = (Some(pos), [yaw, pitch]);
     }
@@ -265,6 +281,7 @@ impl Game {
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
         self.cmd.me = me;
+        self.name_people();
     }
 
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
@@ -283,6 +300,64 @@ impl Game {
     /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
+        self.limit_crafting();
+        for id in self.ids().into_iter().filter(|id| *id != self.id).collect::<Vec<_>>() {
+            self.as_player(id, |g| {
+                g.with_engine(w, |engine, host| engine.own_tick(host));
+                g.limit_crafting();
+            });
+        }
+    }
+
+    /// 几个人在场时，一个人做完一段：引起的击杀、进度算他的。
+    pub(crate) fn settle_own(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.settle_own(host));
+    }
+
+    /// 命令让玩家骑着东西（commands-entity-actions design.md D3）：潜行下来；坐到别处、睡下、死了就不算了。
+    /// 返回身体这一刻该在哪。
+    pub(crate) fn perch(&mut self, w: &mut impl EditWorld, shift: bool) -> Option<DVec3> {
+        // 旁观者附在别的实体上（design.md D7）
+        if self.cmd.engine.watching().is_some() {
+            let at = self.with_engine(w, |engine, host| engine.follow_watched(host, shift));
+            if at.is_none() && self.player.mode == sim::player::GameMode::Spectator {
+                self.player.flying = true;
+            }
+            return at;
+        }
+        self.cmd.engine.rides(EntityId::Player)?;
+        if self.ride.is_some() || self.seat.is_some() || self.sleep.is_some() || !self.player.alive() {
+            self.cmd.engine.unseat();
+            return None;
+        }
+        self.with_engine(w, |engine, host| {
+            if shift {
+                engine.step_off(host);
+            }
+            engine.seat_of_player(host)
+        })
+    }
+
+    /// 大家都走完了：骑着东西的摆到坐骑上。
+    pub(crate) fn ride_tick(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.ride_tick(host));
+    }
+
+    /// 规则 `limited_crafting`：把学会的配方告诉合成格。
+    fn limit_crafting(&mut self) {
+        let on = self.lv.game_rules.on(sim::gamerules::Rule::LIMITED_CRAFTING);
+        let now = on.then(|| self.cmd.engine.recipes());
+        if self.menu.learned.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {
+            // 换了：下次重新算结果
+            (self.menu.learned, self.menu.grid_was) = (now, None);
+        }
+    }
+
+    /// 方块还记着没掷的战利品表时掷一次，装进去。
+    pub(crate) fn unpack_loot(&mut self, p: IVec3, w: &mut impl EditWorld) {
+        if self.lv.entities.get(&p).is_some_and(|b| b.loot.is_some()) {
+            self.with_engine(w, |engine, host| engine.unpack_loot(host, p));
+        }
     }
 
     /// 世界的一刻里，时间加一以后：到点的排期函数。
@@ -290,42 +365,62 @@ impl Game {
         self.with_engine(w, |engine, host| engine.tick_schedule(host));
     }
 
-    /// 玩家发出一行指令。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
-    /// 写死的指令优先，不问权限；别的看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
-    pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
+    /// 玩家发出一行指令，返回反馈，不翻译；命令自己说的话（say、tellraw）留在 `cmd.chat` 里，要显示在反馈前面。
+    /// 重名时模组的优先；权限看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
+    pub fn run_line(&mut self, line: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
+        let words = self.cmd.words.clone();
+        self.run_line_with(line, w, &|key, args| fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))
+    }
+
+    /// `tr` 翻译模组开的界面的标题。
+    fn run_line_with(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Vec<Feedback> {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
-        if crate::essentials::COMMANDS.contains(&name) {
-            return self.essentials(cmd, w, tr);
-        }
         let level = self.command_level();
-        let feedback = if self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name)) {
-            self.run_mod(cmd, w)
+        if self.mod_command(name) {
+            self.run_mod(cmd, w, tr)
         } else if self.cmd.engine.has_command(name, level) {
             self.execute(cmd, level, w).feedback
         } else {
-            return vec![(tr("command.unknown.command", &[]), RED), (format!("{cmd}{}", tr("command.context.here", &[])), RED)];
-        };
-        // 命令自己说的话（say、tellraw）在反馈前面
+            let here = Text::Joined(vec![Text::literal(cmd), Text::translatable("command.context.here", &[])]);
+            vec![Feedback::Failure(Text::translatable("command.unknown.command", &[])), Feedback::Failure(here)]
+        }
+    }
+
+    /// 同 [`Self::run_line`]，变成要显示的几行。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
+    /// 给没有连接的地方用（只有 `Game` 的测试）；玩家发的走包，见 `server::Server::requests`。
+    pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
+        let feedback = self.run_line_with(line, w, tr);
         let mut lines = std::mem::take(&mut self.cmd.chat);
-        lines.extend(feedback.iter().map(|f| match f {
-            Feedback::Success(t) => (t.render(tr), WHITE),
-            Feedback::Failure(t) => (t.render(tr), RED),
-        }));
+        lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines
     }
 
-    /// 执行一行模组指令（不带 `/`），交出的命令当场执行。返回反馈。
-    fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
-        let hooks = self.lv.hooks.clone();
-        let Some(d) = hooks.commands() else { return Vec::new() };
-        let (out, cmds) = {
-            let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level: self.command_level() };
-            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
-        };
-        crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
-        out.feedback
+    /// 是不是模组指令。
+    fn mod_command(&self, name: &str) -> bool {
+        self.lv.hooks.commands().is_some_and(|d| d.roots().contains(&name))
+    }
+
+    /// 玩家能用的全部命令，要发给客户端的。和模组指令重名的原版命令不在内，执行时也轮不到它。
+    pub fn command_tree(&self) -> SharedTree {
+        let mut tree = SharedTree::default();
+        self.share_mod(&mut tree);
+        self.cmd.engine.share(self.command_level(), &|name| !self.mod_command(name), &mut tree);
+        tree
+    }
+
+    /// 输入打到这里时（不带 `/`），最后那个词的候选：模组的在前，再是原版的。
+    pub fn completions(&self, input: &str) -> Vec<String> {
+        let mut v = self.suggest_mod(input);
+        // 和模组指令重名的归模组
+        if !input.trim_start().split_once(' ').is_some_and(|(name, _)| self.mod_command(name)) {
+            for s in self.cmd.engine.suggest(input, self.command_level()) {
+                if !v.contains(&s) {
+                    v.push(s);
+                }
+            }
+        }
+        v
     }
 }
 

@@ -1,6 +1,8 @@
 //! 每一类状态怎么同步给玩家，一类一个文件，文件名和 `protocol::game` 的一样（openspec 变更 embedded-server D3）。
 //! 接一类：在这里加一个文件、[`Seen`] 加一个字段；客户端的那一半在 `client/src/replica/`。
 
+pub mod chunk;
+pub mod commands;
 pub mod level;
 
 use game::Game;
@@ -10,6 +12,9 @@ use protocol::ConnectionHandle;
 #[derive(Default)]
 pub struct Seen {
     pub level: level::Seen,
+    pub commands: commands::Seen,
+    /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
+    pub chunk: chunk::Seen,
 }
 
 impl Seen {
@@ -21,5 +26,6 @@ impl Seen {
     /// `ticked` = 刚走完一刻（不是两刻之间补发）。
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
         self.level.send(game, to, ticked);
+        self.commands.send(game, to);
     }
 }

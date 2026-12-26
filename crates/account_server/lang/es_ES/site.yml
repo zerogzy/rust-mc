@@ -5,6 +5,16 @@ setup-code: Código de instalación (aparece en la consola al iniciar el servido
 dark-mode: Modo oscuro
 notifications: Notificaciones
 wrong-query: La búsqueda no es válida.
+delete: Eliminar
+oauth-bad-client: Esta aplicación no existe o su URL de retorno no está registrada.
+granted-apps: Aplicaciones autorizadas
+granted-at: Autorizada el
+scopes: Permisos
+revoke: Revocar
+revoke-confirm: Esta aplicación perderá el acceso a tu cuenta hasta que la autorices de nuevo.
+mail-needs-url: Todavía no se puede enviar correo. Un administrador debe indicar antes la dirección del sitio en las opciones.
+mail-not-accepted: El servidor de correo no lo aceptó. Inténtalo más tarde o contacta con un administrador.
+verify-notice: Escribe el correo electrónico de esta cuenta para verificarla.
 api-root: Dirección de la API Yggdrasil
 avatar-notice: En tu armario, pulsa «⋯» en una skin y elige usarla como avatar. Se usará la cabeza de la skin.
 options:

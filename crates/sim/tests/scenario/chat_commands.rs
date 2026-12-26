@@ -1,6 +1,6 @@
 //! 场景测试：聊天和信息类的命令（openspec 变更 commands-chat，specs/commands-chat/spec.md）。
 //!
-//! 管 6 条需求：「help 命令」（「聊天栏里有 FTB 和模组的」「不允许作弊时」两个场景在客户端测）、「list 命令」「me 命令」
+//! 管 6 条需求：「help 列出能用的指令」（「聊天栏里有模组的」「不允许作弊时」两个场景在客户端测）、「list 命令」「me 命令」
 //! 「msg、tell、w 命令」「version 命令」「fetchprofile 命令」。
 //!
 //! 用 `modtest::commandhost::CommandGame`：文字不翻译，是 `键(参数…)`；聊天栏的话在 `host.chat`，命令的反馈在
@@ -70,7 +70,7 @@ fn row(lines: &[String], name: &str) -> usize {
 
 // ---------------- help 命令 ----------------
 
-// commands-chat / help 命令 / 只列有权限的
+// commands-chat / help 列出能用的指令 /只列有权限的
 #[test]
 fn help_lists_only_permitted() {
     let mut c = CommandGame::new();
@@ -92,21 +92,21 @@ fn help_lists_only_permitted() {
     assert!(more.len() > lines.len());
 }
 
-// commands-chat / help 命令 / 一条命令的用法
+// commands-chat / help 列出能用的指令 /一条命令的用法
 #[test]
 fn help_one_command() {
     let mut c = CommandGame::new();
     assert_eq!(go(&mut c, OWNER, "help list"), (1, vec!["/list [uuids]".to_string()]));
 }
 
-// commands-chat / help 命令 / 没有这条命令
+// commands-chat / help 列出能用的指令 /没有这条命令
 #[test]
 fn help_unknown_command() {
     let mut c = CommandGame::new();
     assert_eq!(key(&mut c, OWNER, "help nosuch"), "commands.help.failed");
 }
 
-// commands-chat / help 命令 / 没有权限的命令
+// commands-chat / help 列出能用的指令 /没有权限的命令
 #[test]
 fn help_command_without_permission() {
     let mut c = CommandGame::new();
@@ -115,7 +115,7 @@ fn help_command_without_permission() {
     assert!(go(&mut c, GM, "help setblock").0 > 0);
 }
 
-// commands-chat / help 命令 / 边界：次序是原版注册的次序
+// commands-chat / help 列出能用的指令 /边界：次序是原版注册的次序
 #[test]
 fn help_order_is_vanilla() {
     let mut c = CommandGame::new();
@@ -126,12 +126,12 @@ fn help_order_is_vanilla() {
     assert!(rows.is_sorted(), "次序不对：{names:?} 在第 {rows:?} 行");
 }
 
-// commands-chat / help 命令 / 边界：引擎还没做的命令不列
+// commands-chat / help 列出能用的指令 /边界：引擎还没做的命令不列
 #[test]
 fn help_skips_undone_commands() {
     let mut c = CommandGame::new();
     let (_, lines) = go(&mut c, OWNER, "help");
-    for name in ["bossbar", "worldborder", "waypoint"] {
+    for name in ["bossbar", "posteffect", "waypoint"] {
         assert!(!lines.iter().any(|l| is_command(l, name)), "{name}：{lines:?}");
     }
     // 0 级：没做的照样不列；做完了的 `trigger` 谁都能用，要列
@@ -140,7 +140,7 @@ fn help_skips_undone_commands() {
     assert!(lines.iter().any(|l| is_command(l, "trigger")), "{lines:?}");
 }
 
-// commands-chat / help 命令 / 边界：宿主别的指令接在最后，也能单独查
+// commands-chat / help 列出能用的指令 /边界：宿主别的指令接在最后，也能单独查
 #[test]
 fn help_appends_host_commands() {
     let mut c = CommandGame::new();
@@ -161,14 +161,14 @@ fn help_appends_host_commands() {
     assert_eq!(key(&mut c, GM, "help nosuch"), "commands.help.failed");
 }
 
-// commands-chat / help 命令 / 边界：几层参数接着写
+// commands-chat / help 列出能用的指令 /边界：几层参数接着写
 #[test]
 fn help_msg_usage() {
     let mut c = CommandGame::new();
     assert_eq!(go(&mut c, ALL, "help msg"), (1, vec!["/msg <targets> <message>".to_string()]));
 }
 
-// commands-chat / help 命令 / 边界：重定向的节点自己没有子节点，一行也没有
+// commands-chat / help 列出能用的指令 /边界：重定向的节点自己没有子节点，一行也没有
 #[test]
 fn help_redirected_command() {
     let mut c = CommandGame::new();

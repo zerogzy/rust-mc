@@ -182,6 +182,8 @@ pub struct BlockEntity {
     pub attachments: crate::attach::Attachments,
     /// 模组方块实体自己的数据（mod-menus design.md D4）。
     pub extra: crate::block_entity::Extra,
+    /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
+    pub loot: Option<(String, i64)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -411,7 +413,12 @@ pub enum Event {
     /// 位置在死的时候就定下来：处理这个事件时玩家可能已经重生了。
     Scatter { pos: DVec3, stack: Stack },
     /// 处理器交出的挥手命令（`Cmd::Swing`，mod-interaction-events design.md D10）：持有玩家的一方让那只手的挥手动画从头开始。
-    Swing { offhand: bool },
+    /// `ticks`：挥多久，平常 6（`swing` 命令能改）。
+    Swing { offhand: bool, ticks: u32 },
+    /// `playsound` 放的声音，写明了归哪一类（[`SOUND_SOURCES`] 里第几个）。
+    Play { pos: DVec3, name: String, volume: f32, pitch: f32, source: u8 },
+    /// `stopsound`：停掉这一类的、这个名字的（完整 id）；没写的不限。
+    StopSound { source: Option<u8>, name: Option<String> },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -466,6 +473,10 @@ pub struct Level {
     pub bolts: Vec<crate::weather::Bolt>,
     /// 区块加载器强制加载的区块：主方块 → [x0, x1) × [z0, z1)。
     pub forced: HashMap<IVec3, [i32; 4]>,
+    /// `/forceload` 强制加载的区块；里面随机刻、降水、生物也照常走（区块加载器的不走）。
+    pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 世界边界。
+    pub border: crate::border::Border,
     /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
     pub radios: HashMap<IVec3, IVec3>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
@@ -494,6 +505,11 @@ pub struct Level {
     pub(crate) next_timber: u32,
     /// 刚断掉的枝干。
     pub(crate) cut: Vec<IVec3>,
+    /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
+    pub(crate) loot_wanted: Vec<IVec3>,
+    pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
+    /// 玩家做了什么，等命令引擎拿去看进度的条件（advancements design.md D1）。
+    pub notes: crate::commands::Notes,
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
@@ -551,9 +567,14 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
     later: Vec<(i32, crate::hooks::Cmd)>,
+    /// 模组要传送玩家、要开菜单（`Cmd::Teleport`、`Cmd::OpenMenu`）：由拿着整局游戏的一方在执行完命令以后取走
+    /// （ftb-essentials-mod design.md D2）。不存档。
+    pub asks: Vec<crate::hooks::Cmd>,
     /// 游戏规则（`gamerules.rs`，openspec 变更 commands-rules）。
     pub game_rules: crate::gamerules::GameRules,
     pub difficulty: crate::gamerules::Difficulty,
+    /// 难度锁上了：界面上不能再改（`/difficulty` 不看它）。
+    pub difficulty_locked: bool,
     /// 世界的默认游戏模式（`WorldData.getGameType`）：新来的玩家用它。
     pub default_mode: crate::player::GameMode,
     /// 刻速、冻结、冲刺（不存档）。
@@ -620,6 +641,8 @@ impl Level {
             weather: Default::default(),
             bolts: Vec::new(),
             forced: HashMap::new(),
+            forceloads: Default::default(),
+            border: Default::default(),
             radios: HashMap::new(),
             packs: Vec::new(),
             backpacks: Vec::new(),
@@ -639,6 +662,9 @@ impl Level {
             timber: Vec::new(),
             next_timber: 0,
             cut: Vec::new(),
+            loot_wanted: Vec::new(),
+            loot_spill: Vec::new(),
+            notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
             loose: Vec::new(),
@@ -673,8 +699,10 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             later: Vec::new(),
+            asks: Vec::new(),
             game_rules: Default::default(),
             difficulty: Default::default(),
+            difficulty_locked: false,
             default_mode: crate::player::GameMode::Survival,
             tick: Default::default(),
             players: None,
@@ -847,6 +875,9 @@ impl Level {
         self.events.push(Event::Sound { pos: p.as_dvec3() + 0.5, name: name.into(), volume, pitch });
     }
 
+    /// 声音的类别（`SoundSource`），次序照原版；客户端音量设置的编号就是它。
+    pub const SOUND_SOURCES: [&'static str; 11] = ["master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"];
+
     pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {
         self.events.push(Event::Sound { pos, name: name.into(), volume, pitch });
     }
@@ -867,9 +898,10 @@ impl Level {
         self.packs.len() as u32
     }
 
-    /// 区块加载器要一直加载的列。
+    /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
-        self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z)))).collect()
+        let loaders = self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z))));
+        loaders.chain(self.forceloads.iter().copied()).collect()
     }
 
     /// 只有一个玩家时走一刻（[`Self::tick_all`]）。
@@ -886,6 +918,7 @@ impl Level {
     /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
     pub fn begin_tick(&mut self) {
         self.time += 1;
+        self.border.tick();
         self.advance_weather();
     }
 
@@ -1013,6 +1046,10 @@ impl Edits<'_> {
                 self.lv.tickers.remove(&p);
                 if kind(was) == Kind::Cage && on(was, "occupied") {
                     self.free_hen(p, &be);
+                }
+                if let Some(t) = be.loot {
+                    // 没打开过的战利品箱：掷出来再撒
+                    self.lv.loot_spill.push((p, t));
                 }
                 let mut items = be.items;
                 if let Some(h) = be.home {
@@ -1414,7 +1451,9 @@ impl Edits<'_> {
     fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
         let bb = Aabb::at_feet(pos, w, w);
         let mut boxes = Vec::new();
-        collect(self, &bb.expand_towards(*vel), Ctx::default(), &mut boxes);
+        let reach = bb.expand_towards(*vel);
+        collect(self, &reach, Ctx::default(), &mut boxes);
+        self.lv.border.bounds().walls(pos, &reach, &mut boxes);
         let m = collide_with_shapes(*vel, &bb, &boxes);
         let ground = m.y != vel.y && vel.y < 0.0;
         for a in 0..3 {
@@ -1711,8 +1750,10 @@ impl Edits<'_> {
         }
         let mut list: Vec<IVec3> = self.lv.tickers.iter().copied().collect();
         list.sort_by_key(|p| (p.y, p.x, p.z));
+        let border = self.lv.border.bounds();
         for p in list {
-            if !self.loaded_at(p) {
+            // 世界边界外面的不走（`LevelChunk.isTicking`）
+            if !self.loaded_at(p) || !border.has_block(p) {
                 continue;
             }
             let id = self.get(p);

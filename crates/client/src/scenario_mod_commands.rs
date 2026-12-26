@@ -1,4 +1,4 @@
-//! 场景测试：聊天栏里的模组指令（openspec 变更 mod-config-commands，`specs/mod-commands/spec.md`「聊天栏执行指令」）。
+//! 场景测试：聊天栏里的模组指令（openspec 变更 mod-config-commands，规格 `mod-commands`「聊天栏里的模组指令」）。
 //!
 //! 整个应用（`App`）在测试里建不出来，所以从聊天栏发出一行时第一个经过的 `commands::say` 开始测：它返回的
 //! `Reply::Lines` 原样加进聊天栏，断言的就是这几行的文字和颜色。补全走真实的 `Chat`（打开、逐键输入、按 Tab），
@@ -61,17 +61,17 @@ fn init_base(r: &mut Registrar) {
 
 static BASE: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_base };
 
-/// 和写死的 `/heal` 重名的指令。
-fn init_heal(r: &mut Registrar) {
+/// 和原版 `/time` 重名的指令。
+fn init_time(r: &mut Registrar) {
     r.register_commands(|d| {
-        d.register(literal("heal").executes(|_| {
-            called("heal");
+        d.register(literal("time").executes(|_| {
+            called("time");
             Ok(1)
         }));
     });
 }
 
-static HEAL: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_heal };
+static TIME: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_time };
 
 // ---------------- 辅助 ----------------
 
@@ -87,6 +87,8 @@ fn controller(mods: &[&ModDef]) -> Controller {
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     c.game.allow_commands = true;
     c.game.lv.set_hooks(Arc::new(hooks));
+    // 补全要先收到命令树
+    c.news();
     c
 }
 
@@ -110,7 +112,7 @@ fn press(chat: &mut Chat, c: &Controller, code: KeyCode, text: Option<&str>) {
 
 // ---------------- 聊天栏执行指令 ----------------
 
-// mod-commands / 聊天栏执行指令 / 执行和反馈
+// mod-commands / 聊天栏里的模组指令 /执行和反馈
 #[test]
 fn runs_and_shows_feedback() {
     let mut c = controller(&[&BASE]);
@@ -119,7 +121,7 @@ fn runs_and_shows_feedback() {
     assert_eq!(take_calls(), vec!["ping"], "执行函数应调 1 次");
 }
 
-// mod-commands / 聊天栏执行指令 / 出错时的两行
+// mod-commands / 聊天栏里的模组指令 /出错时的两行
 #[test]
 fn parse_error_shows_two_red_lines() {
     let mut c = controller(&[&BASE]);
@@ -129,22 +131,24 @@ fn parse_error_shows_two_red_lines() {
     assert!(take_calls().is_empty(), "解析不成功时不应调执行函数");
 }
 
-// mod-commands / 聊天栏执行指令 / 写死的指令优先
+// mod-commands / 聊天栏里的模组指令 / 和原版重名
 #[test]
-fn builtin_command_wins() {
-    let mut c = controller(&[&HEAL]);
-    let roots = c.game.lv.hooks.commands().expect("注册过指令，应有分发器").roots();
-    assert_eq!(roots, vec!["heal"], "前提：模组的 /heal 确实注册上了");
-    let max = c.game.player.vitals.max_health();
-    c.game.player.vitals.health = 3.0;
-    assert!(c.game.player.vitals.health < max, "前提：玩家受了伤");
+fn mod_command_wins_over_vanilla() {
+    // 对照：没有模组时 `/time set 1000` 改世界时间
+    let mut plain = controller(&[]);
+    say("/time set 1000", &mut plain, &mut Flat::default(), &tr);
+    assert_eq!(plain.game.time.now(), 1000.0, "前提：原版的 /time 能改时间");
 
-    say("/heal", &mut c, &mut Flat::default(), &tr);
-    assert_eq!(c.game.player.vitals.health, max, "写死的 /heal 应把血回满");
-    assert!(take_calls().is_empty(), "模组的 /heal 不应执行");
+    let mut c = controller(&[&TIME]);
+    let before = c.game.time.now();
+    say("/time", &mut c, &mut Flat::default(), &tr);
+    assert_eq!(take_calls(), vec!["time"], "应调模组的执行函数");
+    let out = lines(&mut c, "/time set 1000");
+    assert!(!out.is_empty() && out.iter().all(|l| l.1 == RED), "模组的 /time 没有 set，不应落到原版的：{out:?}");
+    assert_eq!(c.game.time.now(), before, "世界时间不变");
 }
 
-// mod-commands / 聊天栏执行指令 / 都不认识的指令
+// mod-commands / 聊天栏里的模组指令 / 都不认识的指令
 #[test]
 fn unknown_command_same_as_without_mods() {
     let mut plain = controller(&[]);
@@ -159,17 +163,17 @@ fn unknown_command_same_as_without_mods() {
     assert_eq!(out, before, "应和没有模组指令时一样");
 }
 
-// mod-commands / 聊天栏执行指令 / help 里有
+// mod-commands / 聊天栏里的模组指令 /help 里有
 #[test]
 fn help_lists_mod_commands_last() {
     let mut c = controller(&[&BASE]);
     let text = lines(&mut c, "/help").into_iter().map(|(s, _)| s).collect::<Vec<_>>().join("\n");
-    let heal = text.find("/heal").unwrap_or_else(|| panic!("/help 里应有 /heal，实际是 {text}"));
+    let time = text.find("/time").unwrap_or_else(|| panic!("/help 里应有 /time，实际是 {text}"));
     let ours = text.find("/rmctest").unwrap_or_else(|| panic!("/help 里应有 /rmctest，实际是 {text}"));
-    assert!(heal < ours, "/rmctest 应在 /heal 后面，实际是 {text}");
+    assert!(time < ours, "/rmctest 应在 /time 后面，实际是 {text}");
 }
 
-// mod-commands / 聊天栏执行指令 / 输入框补全
+// mod-commands / 聊天栏里的模组指令 /输入框补全
 #[test]
 fn tab_completes_mod_commands() {
     let c = controller(&[&BASE]);
@@ -187,7 +191,7 @@ fn tab_completes_mod_commands() {
     assert_eq!(typed(&chat), "/rmctest ping");
 }
 
-// mod-commands / 聊天栏执行指令 / 死着时照常执行
+// mod-commands / 聊天栏里的模组指令 /死着时照常执行
 #[test]
 fn dead_player_still_runs() {
     let mut c = controller(&[&BASE]);

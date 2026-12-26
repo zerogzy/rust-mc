@@ -93,13 +93,16 @@ impl Fx {
                         Source::Blocks => SND_BLOCK,
                         Source::Neutral => SND_NEUTRAL,
                         Source::Players => SND_PLAYER,
+                        // 两边的类别次序一样（`options::SOUND_CATEGORIES`）
+                        Source::Of(n) => n as usize,
                     };
                     let k = if spread == 0.0 { 0.0 } else { (self.sounds.rand() - self.sounds.rand()) * spread };
                     self.sounds.play(category, &sound, Some(pos.as_vec3()), volume, pitch + k);
                 }
+                Show::StopSound { source, sound } => self.sounds.stop(source.map(usize::from), sound.as_deref()),
                 Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
                 Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
-                Show::Particles(c) => self.world.fx.put(&c, eye),
+                Show::Particles(c) => self.world.put_particles(&c, eye),
                 Show::Explode { center, radius, volume } => {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
                     self.sounds.play(SND_BLOCK, "entity.generic.explode", Some(center.as_vec3()), volume, (1.0 + (a - b) * 0.2) * 0.7);
@@ -107,6 +110,8 @@ impl Fx {
                         self.world.puff("blast", center, DVec3::splat(radius as f64 * 0.5), 24);
                     }
                 }
+                // 枪的在 `Guns::show` 里放
+                Show::GunHit { .. } | Show::Burst { .. } | Show::Smoke { .. } | Show::Rumble { .. } | Show::Launch(_) => {}
                 Show::Lid { pos, open } => self.lids.open(pos, open),
                 Show::Ring { pos, dir } => self.lids.ring(pos, dir),
                 Show::Survey { pos } => {

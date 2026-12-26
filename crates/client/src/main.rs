@@ -18,6 +18,7 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 extern crate game;
+mod border;
 mod boxes;
 mod shaderpacks;
 mod skins;
@@ -46,8 +47,10 @@ mod stagelines;
 mod ui_play;
 mod parity_play;
 mod account_play;
+mod multiplayer_play;
 mod uiwire;
 mod commands;
+mod component;
 mod tick_rate;
 mod vanilla_commands;
 mod modworld;
@@ -81,6 +84,8 @@ mod scenario_mod_gui_layers;
 mod scenario_mod_key_modifiers;
 #[cfg(test)]
 mod scenario_mod_level_stage;
+#[cfg(test)]
+mod scenario_mod_language;
 #[cfg(test)]
 mod scenario_mousetweaks_config_screen;
 #[cfg(test)]
@@ -142,6 +147,8 @@ mod scenario_interaction_events_items;
 #[cfg(test)]
 mod scenario_mod_payloads;
 #[cfg(test)]
+mod scenario_player_data;
+#[cfg(test)]
 mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;
@@ -163,6 +170,8 @@ mod scenario_mod_config;
 #[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
+mod scenario_polymorph;
+#[cfg(test)]
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
@@ -176,6 +185,8 @@ mod scenario_commands_terrain_save;
 mod scenario_vanilla_commands;
 #[cfg(test)]
 mod scenario_allow_commands;
+#[cfg(test)]
+mod scenario_world_options;
 #[cfg(test)]
 mod scenario_world_seed;
 #[cfg(test)]
@@ -205,15 +216,27 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_game_mods_trace;
+#[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_embedded_server;
+#[cfg(test)]
+mod scenario_net_commands;
+#[cfg(test)]
+mod scenario_chunk_sync;
+#[cfg(test)]
+mod scenario_chunk_replica;
+#[cfg(test)]
+mod scenario_effortless;
 #[cfg(test)]
 mod scenario_menu_actions;
 #[cfg(test)]
 mod scenario_account_screen;
 #[cfg(test)]
 mod scenario_player_skin;
+#[cfg(test)]
+mod scenario_multiplayer;
 mod modeswitch;
 mod modkeys;
 mod sound;
@@ -221,6 +244,7 @@ use game::inventory;
 mod curio;
 mod warborn;
 mod options;
+mod multiplayer;
 mod replica;
 mod paths;
 mod packswap;
@@ -262,10 +286,12 @@ mod play_ai;
 mod worldgen_play;
 mod player_model;
 mod parkour;
-mod realcam;
+mod camctl;
+#[cfg(test)]
+mod scenario_camera_controller;
 mod guns;
 mod effortless;
-mod essentials;
+mod chat_commands;
 mod backpack;
 mod iedyn;
 mod mekdyn;
@@ -648,6 +674,8 @@ struct App {
     parity_play: Option<parity_play::ParityPlay>,
     /// 账号试玩（`--ui-test account:<哪一个>`，见 `account_play.rs`）。
     account_play: Option<account_play::AccountPlay>,
+    /// 多人界面试玩（`--ui-test multiplayer:<哪一个>`，见 `multiplayer_play.rs`）。
+    multiplayer_play: Option<multiplayer_play::MultiplayerPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 家具的测试场景：过一会儿打开哪个界面。
@@ -705,6 +733,13 @@ impl App {
         }
     }
 
+    /// 区块数据的变化经连接到副本，再交给光照和网格：画面从这里往后只看到副本有的（openspec 变更 chunk-replica D2）。
+    fn deliver_chunks(&mut self) {
+        let c = &mut self.camera;
+        let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
+        self.streamer.receive(changes);
+    }
+
     fn pump_world(&mut self) {
         // 前几帧交出去的网格，不在队里的就是已经到显卡上了
         if self.lod.awaiting() {
@@ -727,7 +762,9 @@ impl App {
             self.streamer.remesh();
         }
         self.shader_switch_frame();
-        self.streamer.update(cam_col, speed);
+        self.streamer.update_data(cam_col, speed);
+        self.deliver_chunks();
+        self.streamer.update_view(cam_col, speed);
         self.streamer.far_tops(if self.lod_levels > 0 { self.lod_reach() as i32 } else { 0 });
         self.move_light_window();
         let mut incoming = Vec::new();
@@ -985,7 +1022,7 @@ impl App {
                         c.cycle_camera();
                     }
                 }
-                // 轻松建造：eff:wheel / eff:world / eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
+                // 轻松建造：eff:wheel / eff:world（预览）/ eff:build（接着点第二下，真放）/ eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
                 m if m.starts_with("eff:") => {
                     let what = &m[4..];
                     let c = &mut self.camera;
@@ -995,7 +1032,7 @@ impl App {
                         enabled: true,
                         transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
                     };
-                    if what == "world" {
+                    if what == "world" || what == "build" {
                         c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
@@ -1254,6 +1291,29 @@ impl App {
                         g.screen = Some(sc);
                     }
                 }
+                // 多态合成（截图检查用，要带 --mods polymorph）：配方表里没有一种摆法合出两样的，直接填三样，点开选项。
+                "polymorph" => {
+                    self.camera.game.player.set_mode(GameMode::Survival);
+                    self.open_inventory();
+                    let game = &mut self.camera.game;
+                    game.menu.outs = ["stone", "dirt", "oak_planks"].iter().filter_map(|n| Stack::named(n, 4)).collect();
+                    game.menu.grid_was = Some(game.inv.craft[..4].to_vec());
+                    if let Some(g) = self.gui.as_mut()
+                        && let Some(mut sc) = g.screen.take()
+                    {
+                        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+                        let mut port = Port::new(&mut self.camera.game, &mut w);
+                        sc.c.clone_from(&port.game().menu);
+                        let hooks = port.game().lv.hooks.clone();
+                        if let Some(c) = sc.crafting_results() {
+                            let (x, y) = (c.x as f32, c.y as f32);
+                            gui::modscreen::dispatch(modapi::client::ClientContent::of(&hooks), &mut sc, g, &mut port, x + 8.0, y - 14.0, false, gui::modscreen::MouseIn::Down(0));
+                            g.mod_mouse_held = None;
+                            g.mouse = (x + 30.0, y - 36.0);
+                        }
+                        g.screen = Some(sc);
+                    }
+                }
                 // JEI（截图检查用）：jei=搜索词、jei:out:物品（怎么做）、jei:in:物品（能做什么）；:craft 结尾 = 在工作台里。
                 m if m.starts_with("jei") => {
                     self.camera.game.player.set_mode(GameMode::Survival);
@@ -1406,6 +1466,8 @@ impl App {
                 m if m.starts_with("parity:") => {}
                 // 账号试玩（account-client）：在 account_play.rs 里每帧走
                 m if m.starts_with("account:") => {}
+                // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
+                m if m.starts_with("multiplayer:") => {}
                 // 兼容桥（compat-bridge）：bridge:show、bridge-play:<trapdoor|path|eat>
                 "bridge:show" => self.bridge_show(),
                 m if m.starts_with("bridge-play:") => self.bridge_play_start(&m["bridge-play:".len()..]),
@@ -1413,6 +1475,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 同一个数据包，截图前附在猪身上看（commands-entity-actions 4.5）
+                "commands:spectate" => self.commands_spectate(),
                 // 命令试玩（commands-rules 第 7 组）：commands:<rules>
                 m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
@@ -1464,7 +1528,7 @@ impl App {
                         self.map.test(what);
                     }
                 }
-                // 真实第一人称：real[2|c|d][:look|sneak|crawl|fly]（2 全跟随、c 经典、d 动态准星）。
+                // 真实第一人称：real[:look|feet|sneak|crawl|fly|map]，要带 --mods realcamera，开关和模式在 config/realcamera.json 里先写好。
                 // 工程师手册：manual[:条目[,页]]
                 m if m.starts_with("manual") => {
                     let mut man = Box::new(manual::Manual::new());
@@ -1476,11 +1540,7 @@ impl App {
                     self.open_manual();
                 }
                 m if m.starts_with("real") => {
-                    let (kind, what) = m.split_once(':').unwrap_or((m, ""));
-                    let rc = &mut self.options.real_camera;
-                    (rc.enabled, rc.is_classic, rc.dynamic_crosshair) = (true, kind.contains('c'), kind.contains('d'));
-                    rc.index = if kind.contains('2') { 2 } else { 0 };
-                    self.camera.apply_options(&self.options);
+                    let (_, what) = m.split_once(':').unwrap_or((m, ""));
                     let c = &mut self.camera;
                     c.game.inv.items[1] = Stack::named("iron_sword", 1);
                     c.game.player.set_mode(GameMode::Survival);
@@ -1521,6 +1581,10 @@ impl App {
             self.eff_test = None;
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
+            if self.args.ui_test.as_deref() == Some("eff:build") {
+                self.camera.act(Act::Use, true);
+                self.camera.act(Act::Use, false);
+            }
         }
         // 跑酷动作截图：parkour:<动作>:<第几刻>，从背后第三人称看，体力条一直在变（好让它显示）
         if let Some(m) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("parkour:"))
@@ -1567,11 +1631,11 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.roofs_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.roofs_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1716,10 +1780,11 @@ impl App {
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
         let slept = self.camera.game.sleep.is_some();
-        self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
+        self.deliver_chunks();
         for (p, hide) in self.fx.lids.changes.drain(..) {
             self.streamer.hide([p.x, p.y, p.z], hide);
         }
@@ -1745,12 +1810,15 @@ impl App {
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
-            for (s, color) in self.camera.game.cmd.chat.drain(..) {
-                g.chat.add(s, color, self.camera.game.ticks);
-            }
-            self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
+        }
+        self.chat_frame();
+        if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
+            }
+            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            for s in g.toasts.update() {
+                self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
             }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
@@ -1876,7 +1944,9 @@ impl App {
                 modblockentity::emit(&mut entities, &self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
-                let shown = display_entities::collect(self.camera.game.cmd.engine.things(), (p.y_rot, p.x_rot));
+                let unseen = self.camera.unseen();
+                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)));
+                let shown = display_entities::collect(things,(p.y_rot, p.x_rot), pt);
                 display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -2031,6 +2101,7 @@ impl App {
                 let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
                 [s as f32 / 15.0, b as f32 / 15.0]
             });
+            border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &cam.clip, cam.pt, (self.view * 16) as f64, START.elapsed().as_millis());
         }
         let mut glass = self.glass.collect(&camera, aspect);
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
@@ -2043,7 +2114,8 @@ impl App {
         let hens = mobs::caged(&self.camera.game.lv, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let unseen = self.camera.unseen();
+        let herd =self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.game.mobs.list.iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -2279,7 +2351,7 @@ impl App {
         s
     }
 
-    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop。
+    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop；shot=第几刻拍（默认 60，换弹、开界面都在那以后）。
     fn guns_scene(&mut self, spec: &str) {
         use guns::{Press, stack};
         let mut words = spec.split(',');
@@ -2628,7 +2700,7 @@ impl App {
         let c = &mut self.camera;
         for (p, _) in &list {
             let p = IVec3::from(*p);
-            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         }
         let st = |n: &str, k: u8| Stack::named(n, k);
         let mats: Vec<Vec<u8>> = serde_json::from_slice(assets::extra("furniture_mats.json").unwrap()).unwrap();
@@ -2906,7 +2978,7 @@ impl App {
         self.streamer.set_blocks(&list);
         let c = &mut self.camera;
         for p in [IVec3::new(7, 64, 3), IVec3::new(8, 64, 3)] {
-            c.game.lv.adopt(p, sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
+            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         }
         if let Some(b) = c.game.lv.entities.get_mut(&IVec3::new(7, 64, 3)) {
             (b.data[0], b.data[1]) = (3, 8);
@@ -4731,6 +4803,9 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+            mp.poll();
+        }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
         let Some(login) = g.login.as_mut() else { return };
         login.poll();
@@ -4781,7 +4856,9 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.command_play_options(el);
         self.account_play(el);
+        self.multiplayer_play(el);
         self.ui_sync();
         self.ui_ticks(dt as f64);
         self.ui_sync();
@@ -4989,6 +5066,8 @@ impl App {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
                         }
                     });
+                    let mouse = g.mouse;
+                    gui::modscreen::render(content, &sc, &mut gui::modgfx::ModGfx::new(g, &mut cv), mouse);
                     g.jei = Some(jei);
                     g.preview = pv;
                     g.screen = Some(sc);
@@ -5018,6 +5097,9 @@ impl App {
                         self.ui.draw(g, &mut cv, self.in_world, pt);
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
+                }
+                if self.in_world && !self.hide_gui {
+                    g.draw_toasts(&mut cv);
                 }
                 if self.swap.busy() {
                     // 原版是盖住全屏的载入画面；这里在后台装，只写一行
@@ -5103,6 +5185,7 @@ impl App {
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.account_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.multiplayer_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5397,20 +5480,22 @@ impl App {
         (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
         (self.streamer, self.lod) = (o.streamer, o.lod);
+        self.streamer.wired = true; // 见 deliver_chunks
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
         if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
             self.camera.set_me(who(login))?;
         }
+        self.camera.set_lan(self.lan_options());
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
             g.titles = Default::default();
             g.sidebar = Default::default();
+            g.toasts.clear();
             self.camera.game.cmd.words = g.words();
         }
-        self.grant_kits();
         self.flicker.1 = i64::MIN;
         self.frozen_cull = None;
         (self.load_done, self.load_from) = (None, None);
@@ -5421,6 +5506,19 @@ impl App {
             self.save_world(); // 马上落盘，世界列表里才看得到
         }
         Ok(())
+    }
+
+    /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
+    fn lan_options(&self) -> server::LanOptions {
+        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
+        let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
+        let mut o = server::LanOptions::new(owner, self.world_name.clone());
+        o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
+        if self.automated {
+            // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
+            (o.ip, o.announce) = (std::net::Ipv4Addr::LOCALHOST.into(), (std::net::Ipv4Addr::LOCALHOST, 9).into());
+        }
+        o
     }
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
@@ -5447,6 +5545,8 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 先让来客知道，再慢慢存盘
+        self.camera.game.unpublish();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
@@ -5461,6 +5561,7 @@ impl App {
             std::mem::replace(&mut self.lod, LodStreamer::new(Arc::new(world::terrain_gen::Terrain::flat()), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone())),
             std::mem::take(&mut self.pending_meshes),
             std::mem::take(&mut self.pending_lights),
+            std::mem::take(&mut self.camera.replica.chunk),
         );
         std::thread::spawn(move || drop(old)); // 几百 MB，放到后台慢慢还
         self.pending_removals.clear();
@@ -5618,6 +5719,7 @@ impl App {
     /// 菜单打开时截住输入。返回 true = 用掉了。
     fn menu_input(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return false };
+        m.world = m.in_world.then(|| self.camera.game.world_options());
         let o = &mut self.options;
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -5676,6 +5778,8 @@ impl App {
                     }
                 }
                 Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+                Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
+                Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
                 Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
                 Cmd::Copy(t) => {
                     if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
@@ -5830,10 +5934,12 @@ impl App {
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
-                if !Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).slots(|inv| c.guns.holster(inv, k))
-                    && let Some(g) = &mut self.gui
-                {
-                    g.message = (g.tr("curios.full"), 60);
+                if c.guns.holster(&c.game.inv, k) {
+                    if c.game.inv.clone().draw(k) {
+                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                    } else if let Some(g) = &mut self.gui {
+                        g.message = (g.tr("curios.full"), 60);
+                    }
                 }
             }
             Act::Attachments if playing => {
@@ -5893,25 +5999,6 @@ impl App {
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
             Act::Perspective => self.camera.cycle_camera(),
             Act::GameMode => self.open_modes(),
-            Act::RealCamera | Act::RealMode | Act::RealAdjust | Act::RealUp | Act::RealDown | Act::RealLeft | Act::RealRight | Act::RealFront | Act::RealBack | Act::RealNext | Act::RealPrev | Act::RealReset => {
-                let c = &mut self.options.real_camera;
-                match a {
-                    Act::RealCamera => c.enabled = !c.enabled,
-                    Act::RealMode => c.is_classic = !c.is_classic,
-                    Act::RealAdjust => c.cycle_adjust(),
-                    Act::RealUp => c.adjust(1, 1.0),
-                    Act::RealDown => c.adjust(1, -1.0),
-                    Act::RealLeft => c.adjust(2, 1.0),
-                    Act::RealRight => c.adjust(2, -1.0),
-                    Act::RealFront => c.adjust(0, 1.0),
-                    Act::RealBack => c.adjust(0, -1.0),
-                    Act::RealNext => c.index = (c.index + 1).min(2),
-                    Act::RealPrev => c.index = c.index.saturating_sub(1),
-                    _ => c.index = 0,
-                }
-                self.camera.apply_options(&self.options);
-                self.save_options();
-            }
             Act::FreezeCull => {
                 self.frozen_cull = match self.frozen_cull {
                     Some(_) => None,
@@ -6323,7 +6410,6 @@ impl App {
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
         }
-        self.remember_back(); // FTB：死的地方记进 /back
         self.close_page();
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();
@@ -6334,12 +6420,14 @@ impl App {
         let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
         let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
-            // 动物打死的：冒号后面是谁
+            // 被谁打死的在冒号后面：动物的种类，或者 @ 加玩家名
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+            // `damage` 命令写的是名字本身（等号开头）
+            let who = who.strip_prefix(['@', '=']).map_or_else(|| g.mob_name(who), str::to_string);
+            g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
-            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+            self.chat(text.clone(), gui::chat::WHITE);
         }
         // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
         if immediate {
@@ -6806,6 +6894,11 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
+            let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
+            if !self.automated {
+                mp.listen_lan = Some(Box::new(server::lan_ping::Detector::multicast));
+            }
+            g.multiplayer = Some(mp);
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
@@ -7159,7 +7252,8 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
     });
 }
 
-/// 碰撞查询用的世界视图。
+/// 画面用的世界视图（准星、相机碰撞、方块实体的模型）：只读副本递过来的那一份，服务端刚改的要等
+/// [`App::deliver_chunks`] 之后才看得到。
 struct WorldView<'a>(&'a Streamer);
 
 /// 能改方块的世界视图（交互用）。
@@ -7186,6 +7280,11 @@ impl sim::Blocks for WorldEdit<'_> {
     }
 }
 
+/// `guns:` 视图里写的 shot=。
+fn guns_shot(m: Option<&str>) -> Option<u64> {
+    m?.strip_prefix("guns:")?.split(',').find_map(|w| w.strip_prefix("shot="))?.parse().ok()
+}
+
 impl interact::EditWorld for WorldEdit<'_> {
     fn apply(&mut self, list: &[([i32; 3], world::BlockId)]) -> bool {
         self.0.set_blocks(list)
@@ -7206,6 +7305,10 @@ impl interact::EditWorld for WorldEdit<'_> {
 
     fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
         self.0.column(cx, cz)
+    }
+
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.peek(cx, cz)
     }
 
     fn roof(&self, x: i32, z: i32) -> i32 {
@@ -7241,7 +7344,7 @@ impl sim::Blocks for WorldView<'_> {
         if !self.0.height().contains(y) {
             return world::AIR;
         }
-        self.0.block(x, y, z).unwrap_or(world::AIR)
+        self.0.mesh.block(x, y, z).unwrap_or(world::AIR)
     }
 
     fn height(&self) -> world::LevelHeight {
@@ -7249,7 +7352,7 @@ impl sim::Blocks for WorldView<'_> {
     }
 
     fn column_loaded(&self, x: i32, z: i32) -> bool {
-        self.0.column_loaded(x, z)
+        self.0.mesh.has_column(x >> 4, z >> 4)
     }
 }
 
@@ -7523,7 +7626,7 @@ fn main() {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.lod_levels));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)));
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -7641,6 +7744,7 @@ fn main() {
         options_play: None,
         parity_play: None,
         account_play: None,
+        multiplayer_play: None,
         home_open: None,
         jitter_index: 0,
         fx,
@@ -7704,6 +7808,7 @@ fn main() {
     app.ui_play_start();
     app.parity_play_start();
     app.account_play_start();
+    app.multiplayer_play_start();
     let event_loop = EventLoop::new().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
     if let Err(e) = event_loop.run_app(&mut app) {

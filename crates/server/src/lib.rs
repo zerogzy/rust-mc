@@ -3,13 +3,19 @@
 //!
 //! 权威一侧的主体是 [`Server`]（`level_server.rs`，每类状态怎么同步在 `sync/`），单人也用它（openspec 变更 embedded-server）。
 
+pub mod chat;
 pub mod console;
 pub mod dedicated;
+pub mod lan;
+pub mod lan_ping;
 pub mod level_server;
 pub mod lists;
+mod name_cache;
 pub mod players;
 pub mod properties;
 pub mod sync;
+mod words;
 
 pub use dedicated::{DedicatedServer, StartError, Tuning};
+pub use lan::{Lan, LanOptions};
 pub use level_server::{EmbeddedHooks, Server, ServerPlayer};

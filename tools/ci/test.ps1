@@ -63,6 +63,8 @@ $localModules = [ordered]@{
     'integration_mods' = @(
         'jar_factory_mechanics' # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
         'jar_vanilla_providers' # sim：原版 jar 里的数值提供器、谓词
+        'jar_loot_tables'       # sim：原版 jar 里的战利品表、谓词、附魔
+        'jar_advancements'      # sim：原版 jar 里的进度
     )
 }
 # 单独成一个程序的集成测试（crates/<包>/tests/<名字>.rs，mods/<包>/ 下同样）里归本机的，整个程序都在本机跑。按名字算，同名的一起算。
@@ -88,6 +90,7 @@ $localUnit = @(
     'scenario_vanilla_spawn::jar_'    # client：同上
     'scenario_chat_commands::structures::jar_' # client：原版 jar 里的世界生成数据，停用数据包以后的结构
     'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
+    'scenario_chunk_sync::jar_'     # client：原版 jar 里的世界生成数据，改群系（读 jar 的测试都以 jar_ 开头）
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

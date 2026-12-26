@@ -6,6 +6,8 @@
 pub mod edit;
 pub mod packs;
 mod pages;
+mod servers;
+pub mod world_opts;
 
 use std::path::Path;
 use std::time::Instant;
@@ -21,8 +23,10 @@ use edit::{Edit, Reply};
 use modapi::client::key::{KeyConflictContext, KeyModifier};
 use modapi::client::preset_editor::{EditScreen, EditWidget};
 use serde_json::Value;
+use sim::gamerules::Rule;
 use std::collections::HashMap;
-
+use ::game::world_options::WorldEdits;
+use world_opts::WorldOpt;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
@@ -37,8 +41,12 @@ pub enum Page {
     Access,
     Language,
     Skin,
-    RealCamera,
+    /// 世界选项和它的弹窗、子页面（world-options）。
     World,
+    LockDifficulty,
+    GameRules,
+    DiscardRules,
+    Restrictions,
     Worlds,
     Create,
     Edit,
@@ -54,6 +62,16 @@ pub enum Page {
     Confirm,
     /// 登录、选角色、退出（account-client）。
     Account,
+    /// 多人游戏的几页（multiplayer-screens）。
+    Servers,
+    Direct,
+    AddServer,
+    EditServer,
+    DeleteServer,
+    Connecting,
+    /// 连上了，还没有接上世界。
+    Joined,
+    Disconnected,
 }
 
 /// 确认界面问的是什么。
@@ -81,8 +99,11 @@ impl Page {
             Access => "minecraft:menu/access",
             Language => "minecraft:menu/language",
             Skin => "minecraft:menu/skin",
-            RealCamera => "minecraft:menu/realcamera",
             World => "minecraft:menu/world",
+            LockDifficulty => "minecraft:menu/lock_difficulty",
+            GameRules => "minecraft:menu/game_rules",
+            DiscardRules => "minecraft:menu/discard_game_rules",
+            Restrictions => "minecraft:menu/restrictions",
             Worlds => "minecraft:menu/worlds",
             Create => "minecraft:menu/create",
             Edit => "minecraft:menu/edit",
@@ -93,13 +114,22 @@ impl Page {
             ResourcePacks => "minecraft:menu/resource_packs",
             Confirm => "minecraft:menu/confirm",
             Account => "minecraft:menu/account",
+            Servers => "minecraft:menu/join_multiplayer",
+            Direct => "minecraft:menu/direct_join_server",
+            AddServer | EditServer => "minecraft:menu/manage_server",
+            DeleteServer => "minecraft:menu/delete_server",
+            Connecting | Joined => "minecraft:menu/connect",
+            Disconnected => "minecraft:menu/disconnected",
         }
     }
 
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, World, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account];
+        let all = [
+            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
+            Direct, AddServer,
+        ];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
@@ -112,11 +142,19 @@ pub enum Field {
     /// 预设自己的选项里的输入框（编号由编辑器定，earth-mod D4）。
     Preset(u8),
     LangSearch,
+    /// 游戏规则页的搜索框、一条整数规则的框。
+    RuleSearch,
+    Rule(Rule),
     PackSearch,
     /// 登录页的三个框。
     Address,
     Email,
     Password,
+    /// 服务器的名字、地址。
+    ServerName,
+    ServerIp,
+    /// 对局域网开放的端口。
+    Port,
 }
 
 /// 控件做什么；也当控件的身份用（焦点、悬停）。
@@ -167,6 +205,15 @@ pub enum Do {
     PackReset,
     PackApply,
     PackCancel,
+    /// 世界选项页上换一项的值。
+    WorldOpt(WorldOpt),
+    /// "应用更改"；锁难度的弹窗里点"是"。
+    WorldApply,
+    LockYes,
+    /// 翻一条布尔规则；"完成"；确认丢掉改动。
+    Rule(Rule),
+    RulesDone,
+    DiscardYes,
     /// 打开资源包文件夹。
     PackFolder,
     /// 确认界面的"是"。
@@ -179,6 +226,18 @@ pub enum Do {
     SignOut,
     /// 用浏览器打开账号站。
     AccountSite,
+    /// 选中服务器列表的第几个。
+    Server(usize),
+    /// 选中局域网里的第几个（openspec 变更 open-to-lan）。
+    Lan(usize),
+    JoinServer,
+    DirectJoin,
+    SaveServer,
+    DeleteServer,
+    RefreshServers,
+    /// 取消连接、断开、看完断开的原因。
+    LeaveServer,
+    ForgetCertificate,
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -223,7 +282,15 @@ enum Kind {
     Tab(bool),
     Lang,
     World(usize),
+    Server(usize),
+    Lan(usize),
+    /// 「正在扫描」那一行。
+    LanHeader,
     Pack(PackLook),
+    /// 难度的锁（`LockIconButton`）：锁着没有。
+    Lock(bool),
+    /// 什么也不画，只为了整行都有提示。
+    Row,
 }
 
 struct Widget {
@@ -235,6 +302,7 @@ struct Widget {
     /// x y w h；列表里的是没滚动时的位置。
     r: [f32; 4],
     active: bool,
+    /// 带 § 格式码的是已经折好行的，照画。
     tip: Option<String>,
     list: bool,
     /// 滑块位置。
@@ -267,6 +335,8 @@ struct List {
     right: f32,
     content: f32,
     rate: f32,
+    /// 不画底和两条分隔线（ScrollableLayout）。
+    plain: bool,
 }
 
 impl List {
@@ -333,6 +403,10 @@ pub enum Cmd {
     Copy(String),
     /// 光影包选项点了应用：攒着的改动；`reset` 是全部回默认。
     PackOptions { edits: shaderpack::menu::Edits, reset: bool },
+    /// 世界选项点了应用。
+    World(WorldEdits),
+    /// 游戏规则点了完成：改了的几条。
+    GameRules(Vec<(Rule, i32)>),
     /// 资源包选好了：编号，最上面的在最前（有没有变由 main 看）。
     ResourcePacks(Vec<String>),
 }
@@ -399,10 +473,32 @@ pub struct Menu {
     address: Edit,
     email: Edit,
     password: Edit,
+    server_name: Edit,
+    server_ip: Edit,
+    /// 选中服务器列表的第几个。
+    server: Option<usize>,
+    /// 选中局域网里的第几个；和 `server` 最多有一个。
+    lan: Option<usize>,
+    /// 世界选项页的端口框。
+    port: Edit,
+    /// 端口框里写的能不能用。
+    port_state: world_opts::PortState,
+    /// 刚打开、还没准备好的页（`open` 拿不到可变的 `Gui`，下次重摆时准备）。
+    opening: Option<Page>,
     message: (String, String),
     splash: String,
     /// 游戏标题大字。
     logo: String,
+
+    /// 世界现在的样子，处理输入前由 main 填；不在世界里是 None。
+    pub world: Option<::game::world_options::WorldOptions>,
+    /// 世界选项页上攒着的改动。
+    edits: Option<WorldEdits>,
+    /// 游戏规则页。
+    rules: Option<world_opts::Rules>,
+    /// 弹窗的底板；前 `under` 个控件是弹窗下面那一页的，只画，点不到。
+    popup: Option<[f32; 4]>,
+    under: usize,
 }
 
 impl Menu {
@@ -462,9 +558,21 @@ impl Menu {
             address: Edit::new("", ADDRESS_MAX),
             email: Edit::new("", 100),
             password: Edit::secret(PASSWORD_MAX),
+            server_name: Edit::new("", servers::SERVER_NAME_MAX),
+            server_ip: Edit::new("", servers::IP_MAX),
+            server: None,
+            lan: None,
+            port: Edit::new("", 32),
+            port_state: Default::default(),
+            opening: None,
             message: Default::default(),
             splash: String::new(),
             logo: String::new(),
+            world: None,
+            edits: None,
+            rules: None,
+            popup: None,
+            under: 0,
         }
     }
 
@@ -566,12 +674,15 @@ impl Menu {
             }
             Page::Video => self.packs = crate::shaderpacks::list(),
             Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
+            Page::World => self.open_world_options(),
+            Page::GameRules => self.open_rules(),
             Page::ResourcePacks => {
                 self.choosing = Some(Box::new(packs::Packs::open(crate::packswap::dir(), crate::packswap::top_first(o))));
                 self.pack_search = Edit::new("", 32);
                 self.focus = Some(Do::Field(Field::PackSearch));
             }
             Page::Sound => self.devices = audio::Audio::devices(),
+            Page::Servers | Page::Direct | Page::AddServer | Page::EditServer => self.opening = Some(p),
             Page::Account => {
                 let (address, email) = g.login.as_ref().map_or(("", ""), |l| (l.address.as_str(), l.username.as_str()));
                 (self.address, self.email) = (Edit::new(address, ADDRESS_MAX), Edit::new(email, 100));
@@ -683,15 +794,16 @@ impl Menu {
     }
 
     fn hit(&self, mx: f32, my: f32) -> Option<usize> {
-        self.widgets.iter().position(|w| {
+        let i = self.widgets[self.under..].iter().position(|w| {
             let [x, y, ww, h] = self.rect(w);
             let seen = !w.list || self.list.as_ref().is_some_and(|l| my >= l.y0 && my < l.y1);
-            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header) && mx >= x && mx < x + ww && my >= y && my < y + h
-        })
+            seen && !matches!(w.kind, Kind::Text(..) | Kind::Header | Kind::LanHeader) && mx >= x && mx < x + ww && my >= y && my < y + h
+        })?;
+        Some(i + self.under)
     }
 
     fn on_scrollbar(&self, mx: f32, my: f32) -> bool {
-        self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0 && mx >= l.right + 8.0 && mx < l.right + 14.0 && my >= l.y0 && my < l.y1)
+        self.popup.is_none() && self.list.as_ref().is_some_and(|l| l.max_scroll() > 0.0 && mx >= l.right + 8.0 && mx < l.right + 14.0 && my >= l.y0 && my < l.y1)
     }
 
     fn edit(&mut self, f: Field) -> &mut Edit {
@@ -704,10 +816,15 @@ impl Menu {
                 boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
             }
             Field::LangSearch => &mut self.lang_search,
+            Field::RuleSearch => &mut self.rules.as_mut().expect("规则页开着").search,
+            Field::Rule(r) => self.rules.as_mut().and_then(|p| p.edit(r)).expect("每条整数规则都有框"),
             Field::PackSearch => &mut self.pack_search,
             Field::Address => &mut self.address,
             Field::Email => &mut self.email,
             Field::Password => &mut self.password,
+            Field::ServerName => &mut self.server_name,
+            Field::ServerIp => &mut self.server_ip,
+            Field::Port => &mut self.port,
         }
     }
 
@@ -832,10 +949,12 @@ impl Menu {
             return CursorIcon::EwResize;
         }
         match self.hit(mx, my).map(|i| &self.widgets[i]) {
+            Some(w) if w.kind == Kind::Row => CursorIcon::Default,
             Some(w) if !w.active => CursorIcon::NotAllowed,
             Some(w) => match w.kind {
                 Kind::Edit(_) => CursorIcon::Text,
-                Kind::Lang | Kind::World(_) => CursorIcon::Default,
+                Kind::Server(i) if self.on_server_icon(i, g.mouse, self.rect(w)) => CursorIcon::Pointer,
+                Kind::Lang | Kind::World(_) | Kind::Server(_) | Kind::Lan(_) => CursorIcon::Default,
                 _ => CursorIcon::Pointer,
             },
             None if self.on_pack() => CursorIcon::Pointer,
@@ -922,6 +1041,16 @@ impl Menu {
                 if double || mx < x + 2.0 + 32.0 {
                     self.cmds.push(Cmd::Click);
                     self.activate(g, o, Do::Play, false);
+                }
+            }
+            Kind::Server(i) => {
+                let [_, y, ..] = self.rect(&self.widgets[self.hit(mx, my).expect("刚点中的")]);
+                self.click_server(g, o, i, mx - x - 2.0, my - y - 2.0, double);
+            }
+            Kind::Lan(_) => {
+                self.activate(g, o, id, shift);
+                if double {
+                    self.press(g, o, Do::JoinServer);
                 }
             }
             Kind::Lang => {
@@ -1045,7 +1174,7 @@ impl Menu {
         {
             c.wheel(dy);
         }
-        if let Some(l) = &self.list {
+        if let Some(l) = self.list.as_ref().filter(|_| self.popup.is_none()) {
             let s = self.scroll() - dy * l.rate;
             self.set_scroll(s);
         }
@@ -1067,8 +1196,15 @@ impl Menu {
 
     /// 输入框内容变了。
     fn edited(&mut self, f: Field) {
-        if matches!(f, Field::Search | Field::LangSearch) {
+        if matches!(f, Field::Search | Field::LangSearch | Field::RuleSearch) {
             self.set_scroll(0.0);
+        }
+        match (f, &mut self.rules) {
+            // 列表重新建过，框也是新的
+            (Field::RuleSearch, Some(p)) => p.fill(),
+            (Field::Rule(r), Some(p)) => p.typed(r),
+            (Field::Port, _) => self.port_typed(),
+            _ => {}
         }
         if let Field::Preset(id) = f {
             let text = self.edit(f).text();
@@ -1164,6 +1300,7 @@ impl Menu {
         }
         if code == KeyCode::Escape {
             if !repeat {
+                self.leave_direct(o);
                 self.back();
             }
             return;
@@ -1201,6 +1338,8 @@ impl Menu {
                     }
                 }
             }
+            KeyCode::ArrowUp | KeyCode::ArrowDown if shift && self.shift_server(g, code == KeyCode::ArrowUp) => {}
+            KeyCode::F5 if self.page() == Page::Servers => self.press(g, o, Do::RefreshServers),
             KeyCode::ArrowUp => self.move_focus(g, o, 0.0, -1.0),
             KeyCode::ArrowDown => self.move_focus(g, o, 0.0, 1.0),
             KeyCode::ArrowLeft => self.move_focus(g, o, -1.0, 0.0),
@@ -1220,8 +1359,17 @@ impl Menu {
                             self.press(g, o, Do::SignIn);
                         }
                     }
+                    Kind::Edit(Field::ServerIp) => {
+                        if let Some(id) = self.server_enter() {
+                            self.press(g, o, id);
+                        }
+                    }
                     Kind::Edit(_) => {}
                     Kind::World(_) => self.press(g, o, Do::Play),
+                    Kind::Server(_) | Kind::Lan(_) => {
+                        self.activate(g, o, id, shift);
+                        self.press(g, o, Do::JoinServer);
+                    }
                     Kind::Lang => self.press(g, o, Do::ApplyLang),
                     _ => {
                         self.cmds.push(Cmd::Click);
@@ -1240,7 +1388,7 @@ impl Menu {
 
     /// Tab：按顺序走。
     fn step_focus(&mut self, dir: i32) {
-        let ids: Vec<Do> = self.widgets.iter().filter(|w| w.usable()).map(|w| w.id).collect();
+        let ids: Vec<Do> = self.widgets[self.under..].iter().filter(|w| w.usable()).map(|w| w.id).collect();
         if ids.is_empty() {
             return;
         }
@@ -1257,7 +1405,7 @@ impl Menu {
         let Some(cur) = cur else { return self.step_focus(1) };
         let (cx, cy) = center(cur);
         let mut best: Option<(f32, Do)> = None;
-        for w in self.widgets.iter().filter(|w| w.usable() && Some(w.id) != self.focus) {
+        for w in self.widgets[self.under..].iter().filter(|w| w.usable() && Some(w.id) != self.focus) {
             let r = self.rect(w);
             let (x, y) = center(r);
             let along = (x - cx) * dx + (y - cy) * dy;
@@ -1273,7 +1421,7 @@ impl Menu {
         }
         if let Some((_, id)) = best {
             self.set_focus(id);
-            if matches!(id, Do::World(_) | Do::Lang(_)) {
+            if matches!(id, Do::World(_) | Do::Lang(_) | Do::Server(_) | Do::Lan(_)) {
                 self.activate(g, o, id, false);
             }
         }
@@ -1297,8 +1445,14 @@ impl Menu {
         self.capture = None;
         self.capture_mod = None;
         match self.page() {
-            Page::Title => {}
+            // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
+            Page::Title | Page::Connecting | Page::Joined | Page::Disconnected => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
+            // 有没交的改动先问要不要丢（InWorldGameRulesScreen.onClose）
+            Page::GameRules if self.rules_changed() => {
+                self.pages.push((Page::DiscardRules, 0.0));
+                (self.focus, self.drag) = (None, None);
+            }
             page => {
                 // 完成、Esc：有改动先应用再走（Iris ShaderPackScreen.onClose）
                 if page == Page::PackOptions {
@@ -1336,7 +1490,10 @@ impl Menu {
                 }
             }
             Do::Open(p) => self.open(p, g, o),
-            Do::Back => self.back(),
+            Do::Back => {
+                self.leave_direct(o);
+                self.back();
+            }
             // 键盘（回车）点的：按着 Shift 是上一个值（BaseOptionElementWidget.keyPressed）
             Do::PackCell(cell) => self.pack_click(o, cell, if shift { -1 } else { 1 }, false),
             Do::PackBack => {
@@ -1349,6 +1506,12 @@ impl Menu {
                 self.cmds.push(Cmd::PackOptions { edits: Default::default(), reset: true });
             }
             Do::PackReset => {}
+            Do::WorldOpt(x) => self.world_opt(x, shift),
+            Do::WorldApply => self.world_apply(),
+            Do::LockYes => self.world_done(),
+            Do::Rule(r) => self.toggle_rule(r),
+            Do::RulesDone => self.rules_done(true),
+            Do::DiscardYes => self.rules_done(false),
             Do::PackApply => self.pack_apply(),
             Do::PackCancel => {
                 self.pack_edits.clear();
@@ -1388,6 +1551,15 @@ impl Menu {
                     open_url(&url);
                 }
             }
+            Do::Server(_)
+            | Do::Lan(_)
+            | Do::JoinServer
+            | Do::DirectJoin
+            | Do::SaveServer
+            | Do::DeleteServer
+            | Do::RefreshServers
+            | Do::LeaveServer
+            | Do::ForgetCertificate => self.activate_server(g, o, id),
             Do::Resume => self.cmds.push(Cmd::Resume),
             Do::QuitToTitle => self.cmds.push(Cmd::QuitToTitle),
             Do::Quit => self.cmds.push(Cmd::Quit),
@@ -1552,7 +1724,7 @@ impl Menu {
         let widgets = std::mem::take(&mut self.widgets);
         let list = self.list.take();
         if let Some(l) = &list {
-            if let Some(r) = self.tex(g, "menu_list_background") {
+            if let Some(r) = self.tex(g, "menu_list_background").filter(|_| !l.plain) {
                 cv.tile(r, 0.0, l.y0, w, l.y1 - l.y0, 32.0, 32.0, scroll);
             }
             let old = cv.clip(0.0, l.y0, w, l.y1);
@@ -1564,7 +1736,7 @@ impl Menu {
             }
             cv.unclip(old);
             for (n, y) in [("header_separator", l.y0 - 2.0), ("footer_separator", l.y1)] {
-                if let Some(r) = self.tex(g, n) {
+                if let Some(r) = self.tex(g, n).filter(|_| !l.plain) {
                     cv.tile(r, 0.0, y, w, 2.0, 32.0, 2.0, 0.0);
                 }
             }
@@ -1581,6 +1753,13 @@ impl Menu {
         }
         self.list = list;
         for (i, wd) in widgets.iter().enumerate().filter(|(_, wd)| !wd.list) {
+            if let Some([x, y, pw, ph]) = self.popup.filter(|_| i == self.under) {
+                // 下面那一页画完了：蒙一层，再画底板（PopupScreen.extractBackground）
+                cv.gradient(0.0, 0.0, w, h, 0xC010_1010, 0xD010_1010);
+                if let Some(s) = g.sprite("popup/background") {
+                    cv.nine_slice(s, x, y, pw, ph, [6.0; 4], 0xFFFF_FFFF, false);
+                }
+            }
             self.draw_widget(g, cv, wd, wd.r, hover == Some(i));
         }
         cv.alpha = 1.0;
@@ -1593,7 +1772,8 @@ impl Menu {
         if let Some((wd, (mx, my))) = tip
             && let Some(t) = &wd.tip
         {
-            let lines: Vec<(String, u32)> = g.wrap(t, 170.0).into_iter().map(|l| (l, 0xFFFF_FFFF)).collect();
+            let lines = if t.contains('§') { t.split('\n').map(str::to_string).collect() } else { g.wrap(t, 170.0) };
+            let lines: Vec<(String, u32)> = lines.into_iter().map(|l| (l, 0xFFFF_FFFF)).collect();
             super::screen::tooltip(g, cv, &lines, mx, my, false);
         }
         self.widgets = widgets;
@@ -1691,6 +1871,17 @@ impl Menu {
                     cv.blit_c(s, x + o, y + o, pages::ICON, pages::ICON, if wd.active { 0xFFFF_FFFF } else { 0x80FF_FFFF });
                 }
             }
+            Kind::Row => {}
+            Kind::Lock(on) => {
+                let state = match (wd.active, lit) {
+                    (false, _) => "_disabled",
+                    (_, true) => "_highlighted",
+                    _ => "",
+                };
+                if let Some(s) = g.sprite(&format!("widget/{}{state}", if on { "locked_button" } else { "unlocked_button" })) {
+                    cv.blit(s, x, y, w, h);
+                }
+            }
             Kind::Key(look) => {
                 button(g, cv);
                 let (s, c) = match look {
@@ -1745,6 +1936,9 @@ impl Menu {
                 g.text(cv, &wd.label, (x + w / 2.0 - tw / 2.0).floor(), y + 5.0, 0xFFFF_FFFF, true);
             }
             Kind::World(i) => self.draw_world(g, cv, r, i, hover, focused),
+            Kind::Server(i) => self.draw_server(g, cv, r, i, hover, focused),
+            Kind::Lan(i) => self.draw_lan(g, cv, r, i, focused),
+            Kind::LanHeader => servers::draw_lan_header(g, cv, r, &wd.label),
             Kind::Pack(look) => {
                 button(g, cv);
                 // 凹下去的一块、滑块：Iris 用自己的贴图，这里用原版滑条的
@@ -1903,6 +2097,10 @@ pub(crate) fn world_line(info: &save::Info, tr: &dyn Fn(&str) -> String) -> Stri
     if info.allow_commands { format!("{mode}, {}", tr("selectWorld.commands")) } else { mode }
 }
 
+#[cfg(test)]
+mod scenario_multiplayer_screens;
+#[cfg(test)]
+mod scenario_open_to_lan;
 #[cfg(test)]
 mod scenario_resource_packs;
 

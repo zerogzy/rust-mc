@@ -98,7 +98,7 @@ impl CcAudio {
                     Some(Mp3::Decoding(rx)) => match rx.try_recv() {
                         Ok(Ok(c)) => {
                             let key = self.key();
-                            a.start(key, audio::Play { clip: c.samples, rate: c.rate, volume: vol, pitch: 1.0, pos, attenuation: range, category: 0 }, p.looping);
+                            a.start(key, audio::Play { clip: c.samples, rate: c.rate, volume: vol, pitch: 1.0, pos, attenuation: range, category: 0, name: "".into() }, p.looping);
                             self.mp3.insert(k, Mp3::Started(key));
                         }
                         Ok(Err(e)) => {
@@ -137,7 +137,7 @@ impl CcAudio {
                     e.2 = KEY_BASE + self.next_key;
                 }
                 let s: Vec<f32> = samples.iter().map(|&x| x as f32 / 128.0).collect();
-                a.append(e.2, audio::Play { clip: Arc::new(Vec::new()), rate: 48000, volume: v.clamp(0.0, 1.0), pitch: 1.0, pos, attenuation: 16.0 * v.max(1.0), category: SND_RECORD }, &s);
+                a.append(e.2, audio::Play { clip: Arc::new(Vec::new()), rate: 48000, volume: v.clamp(0.0, 1.0), pitch: 1.0, pos, attenuation: 16.0 * v.max(1.0), category: SND_RECORD, name: "".into() }, &s);
             }
             if update && e.2 != 0 {
                 a.update(e.2, pos, o.pcm.last().map_or(1.0, |p| p.2).clamp(0.0, 1.0), 16.0 * o.pcm.last().map_or(1.0, |p| p.2).max(1.0));

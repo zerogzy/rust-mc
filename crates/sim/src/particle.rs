@@ -4,7 +4,7 @@
 
 use crate::hooks::{Cmd, Hooks, Registrar};
 use glam::DVec3;
-use world::Identifier;
+use world::{BlockId, Identifier};
 
 /// 注册好的一种粒子（照 26.3 `ParticleType`、`SimpleParticleType`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +57,10 @@ pub struct ParticleCmd {
     pub particle: Identifier,
     /// `0xRRGGBB`，给带颜色的粒子用（`ColorParticleOption`）。
     pub color: Option<u32>,
+    /// 大小的倍数，给 `dust` 用。
+    pub scale: f32,
+    /// 什么方块（状态）、物品的碎屑，给 `block`、`item` 用。
+    pub thing: Option<BlockId>,
     pub pos: DVec3,
     /// 0 = 只放一个，位置就是 `pos`，速度参数是 `dist × speed`。
     pub count: u32,
@@ -74,7 +78,7 @@ impl ParticleCmd {
 impl Cmd {
     /// 照 `ServerLevel.sendParticles(particle, x, y, z, count, xDist, yDist, zDist, speed)`。
     pub fn send_particles(particle: Identifier, pos: DVec3, count: u32, dist: DVec3, speed: f64) -> Cmd {
-        Cmd::Particles(ParticleCmd { particle, color: None, pos, count, dist, speed })
+        Cmd::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos, count, dist, speed })
     }
 
     /// 照 `Level.addParticle(particle, x, y, z, xd, yd, zd)`：放一个，速度参数是 `vel`。

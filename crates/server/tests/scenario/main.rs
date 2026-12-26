@@ -4,6 +4,9 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod commands_admin;
 mod dedicated_server;
 mod dedicated_server_accounts;
 mod embedded_server;
+mod net_commands;
+mod open_to_lan;
