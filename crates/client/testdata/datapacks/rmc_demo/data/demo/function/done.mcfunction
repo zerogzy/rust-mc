@@ -41,3 +41,7 @@ rotate @e[type=block_display,tag=demo,tag=!rider,limit=1] 45 0
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon pig ~4 ~ ~-2 {Tags:["demo","seen"],NoAI:1b,Passengers:[{id:"minecraft:chicken",Tags:["demo"]}]}
 damage @e[type=pig,tag=seen,limit=1] 1 minecraft:magic
 swing @p mainhand whack 20
+# 玩家的属性（player-attributes）：重力改成 0，换成生存也浮着不掉；生命上限 40，血条两行，上面那行慢慢回满
+attribute @p gravity base set 0
+attribute @p max_health base set 40
+gamemode survival @p

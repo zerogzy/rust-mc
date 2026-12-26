@@ -130,7 +130,7 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
         // dealDefaultKnockback、indicateDamage
         let away = from.at.map_or(DVec3::ZERO, |at| (at - p.pos).with_y(0.0));
         p.vitals.hurt_dir = away.z.atan2(away.x).to_degrees() as f32 - p.y_rot;
-        let k = 0.4 * (1.0 - p.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
+        let k = 0.4 * (1.0 - p.vitals.guard_now().knockback as f64);
         if k > 0.0 {
             let d = if away.length_squared() < 1.0e-5 { DVec3::new(side.cos(), 0.0, side.sin()) } else { away.normalize() } * k;
             let v = p.delta;

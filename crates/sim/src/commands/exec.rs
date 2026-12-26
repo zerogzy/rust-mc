@@ -652,7 +652,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `sendFailure`，不算命令出错。
-    fn complain(&mut self, s: &Source, t: Text) {
+    pub fn complain(&mut self, s: &Source, t: Text) {
         if !s.silent && !self.traced(s, &t) {
             self.feedback.push(Feedback::Failure(t));
         }

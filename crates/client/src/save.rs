@@ -607,6 +607,9 @@ struct VitalsData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effect_flags: Vec<(String, bool, bool)>,
     dead: Option<String>,
+    /// 改过的属性。
+    #[serde(default, skip_serializing_if = "sim::attribute::SavedAttrs::is_empty")]
+    attributes: sim::attribute::SavedAttrs,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -657,6 +660,12 @@ pub struct WorldData {
     /// 游戏规则、难度、默认游戏模式（`sim::gamerules::save`）；没有这一项的旧存档用默认值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_rules: Option<serde_json::Value>,
+    /// 世界边界（`sim::border::Border::save`）；是默认的时不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<serde_json::Value>,
+    /// `/forceload` 强制加载的区块。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forceloads: Vec<(i32, i32)>,
 }
 
 /// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
@@ -774,6 +783,9 @@ struct MobData {
     mod_data: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     modifiers: Vec<sim::mob::ext::SavedModifier>,
+    /// 改过的属性基础值。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bases: Vec<(String, f64)>,
 }
 
 impl PlayerData {
@@ -818,6 +830,7 @@ impl PlayerData {
                     effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
                     effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
                     dead: v.dead.clone(),
+                    attributes: v.attrs.save(),
                 }
             }),
             attachments: p.attachments.save(),
@@ -850,6 +863,7 @@ impl PlayerData {
             effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
             flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon }))).collect(),
             dead: d.dead.clone(),
+            attrs: sim::attribute::Attrs::load(&d.attributes),
             ..Default::default()
         };
     }
@@ -938,7 +952,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
     }
 
     /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
@@ -1022,8 +1036,8 @@ impl MobData {
         let c = &m.care;
         let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
-        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers } = m.save_ext();
-        MobData { attachments, mod_data, modifiers, care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases } = m.save_ext();
+        MobData { attachments, mod_data, modifiers, bases, care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
     }
 
     /// 附件按 `hooks` 里登记的类型认。
@@ -1058,7 +1072,7 @@ impl MobData {
             }
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
-            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone() }, hooks);
+            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone() }, hooks);
             Some(m)
         }
     }

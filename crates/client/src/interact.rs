@@ -250,8 +250,7 @@ impl Interact {
         if p.mode == GameMode::Spectator {
             return;
         }
-        let long = if p.vitals.has(sim::vitals::Effect::LongReach) { 3.0 } else { 0.0 };
-        let (eye, dir, range) = ray(p, 1.0, if p.mode == GameMode::Creative { 5.0 } else { 3.0 } + long, self.look);
+        let (eye, dir, range) = ray(p, 1.0, p.entity_range(), self.look);
         let mut near = self.tick_hit.map_or(f64::MAX, |h| h.point.distance(eye));
         if let Some((i, d)) = b.mobs.pick(eye, dir, range, b.ride)
             && d < near

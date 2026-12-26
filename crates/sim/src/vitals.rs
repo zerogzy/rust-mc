@@ -2,6 +2,7 @@
 //!
 //! 难度固定为“普通”：饿死停在半颗心。创造和旁观不受伤（掉出世界除外）。
 
+use crate::attribute::{self, Attribute, Attrs};
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
 use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
@@ -63,6 +64,8 @@ pub enum Cause {
     PlayerAttack,
     /// 说不上来的（generic）。
     Generic,
+    /// 在世界边界外面（outside_border）。
+    OutsideBorder,
     /// 按数据来的种类（`damage` 命令）：护甲、难度这些照它的标签算。
     Typed(crate::damage_type::Typed),
 }
@@ -73,7 +76,7 @@ impl Cause {
         if let Cause::Typed(t) = self {
             return t.ty.is("bypasses_armor");
         }
-        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic)
+        matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic | Cause::OutsideBorder)
     }
 
     /// 原版 `DamageType` 的 message id。
@@ -111,6 +114,7 @@ impl Cause {
             Cause::Fusion => "mekanismgenerators.fusion",
             Cause::PlayerAttack => "player",
             Cause::Generic => "generic",
+            Cause::OutsideBorder => "outsideBorder",
             Cause::Typed(t) => &t.ty.message_id,
         }
     }
@@ -151,6 +155,7 @@ impl Cause {
             Cause::Fusion => "mekanismgenerators:fusion",
             Cause::PlayerAttack => "minecraft:player_attack",
             Cause::Generic => "minecraft:generic",
+            Cause::OutsideBorder => "minecraft:outside_border",
             Cause::Typed(t) => &t.ty.id,
         }
     }
@@ -633,6 +638,10 @@ pub struct Vitals {
     pub bubbles: bool,
     pub rng: u64,
     pub guard: Guard,
+    /// 手里的东西打一下多疼、每秒能打几下（空手 1、4；和 `guard` 一样每刻按物品栏算好放进来）。
+    pub weapon: (f32, f32),
+    /// 改过的属性。
+    pub attrs: Attrs,
     /// 龙血已经补过的血（dragon_blood_healed）。
     pub dragon: f32,
 }
@@ -663,6 +672,8 @@ impl Default for Vitals {
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
+            weapon: (1.0, 4.0),
+            attrs: Attrs::default(),
             dragon: 0.0,
         }
     }
@@ -701,9 +712,20 @@ impl Vitals {
         }
     }
 
-    /// 生命上限：20，龙血（AdvancedSeasoningHandler）I 级 +6、II 级 +10。
+    /// 生命上限：20，龙血另加，再照改过的属性。
     pub fn max_health(&self) -> f32 {
-        MAX_HEALTH + self.amp(Effect::DragonBlood).map_or(0.0, |a| if a > 0 { 10.0 } else { 6.0 })
+        let blood = self.blood_bonus();
+        self.attribute(Attribute::MaxHealth, blood as f64, 1.0).map_or(MAX_HEALTH + blood, |v| v as f32)
+    }
+
+    /// 龙血（AdvancedSeasoningHandler）给上限加的：I 级 +6、II 级 +10。
+    fn blood_bonus(&self) -> f32 {
+        self.amp(Effect::DragonBlood).map_or(0.0, |a| if a > 0 { 10.0 } else { 6.0 })
+    }
+
+    /// 效果给攻击伤害加的：力量每级 +3，虚弱每级 −4。
+    pub fn attack_bonus(&self) -> f32 {
+        self.amp(Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0)) - self.amp(Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))
     }
 
     /// 冻了多少（0..1）。
@@ -872,7 +894,7 @@ impl Player {
         v.last_hurt = damage;
         // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签），爆炸再乘防爆倍率
         if !bypass {
-            left = v.guard.absorb(left);
+            left = v.guard_now().absorb(left);
         }
         if cause.is_explosion() {
             left *= v.guard.blast.clamp(0.0, 2.0);
@@ -978,8 +1000,10 @@ impl Player {
         if self.may_fly() {
             return;
         }
-        // 安全摔落距离 3，跳跃提升每级多 1
-        let safe = 3.0 + self.vitals.amp(Effect::JumpBoost).map_or(0.0, |a| a as f64 + 1.0);
+        // 安全摔落距离 3，跳跃提升每级多 1（calculateFallDamage）
+        let jump = self.vitals.amp(Effect::JumpBoost).map_or(0.0, |a| a as f64 + 1.0);
+        let safe = self.vitals.attribute(attribute::SAFE_FALL_DISTANCE, jump, 1.0).unwrap_or(3.0 + jump);
+        let k = k * self.vitals.attribute(attribute::FALL_DAMAGE_MULTIPLIER, 0.0, 1.0).unwrap_or(1.0);
         let dmg = ((d + 1.0e-6 - safe) * k).floor() as i32;
         if dmg > 0 {
             let p = self.on_pos(w, 0.2f32 as f64);
@@ -1018,11 +1042,18 @@ impl Player {
         // LivingEntity.baseTick
         if !self.vitals.asleep && self.in_wall(w) {
             self.harm(w, Cause::InWall, 1.0);
+        } else if !self.border.bounds().has_box(&self.bbox())
+            && let Some(n) = self.border.damage(self.border.bounds().distance(self.pos.x, self.pos.z))
+        {
+            self.harm(w, Cause::OutsideBorder, n);
         }
         let eye = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z).floor().as_ivec3();
         if self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column" {
             if self.mortal() && !self.vitals.has(Effect::WaterBreathing) {
-                self.vitals.air -= 1;
+                // decreaseAirSupply：氧气加成越大越可能这一刻不扣
+                let bonus = self.vitals.attribute(attribute::OXYGEN_BONUS, 0.0, 1.0).unwrap_or(0.0);
+                let spared = bonus > 0.0 && self.vitals.rand() as f64 >= 1.0 / (bonus + 1.0);
+                self.vitals.air -= !spared as i32;
                 if self.vitals.air <= -20 {
                     self.vitals.air = 0;
                     self.vitals.bubbles = true;
@@ -1088,6 +1119,8 @@ impl Player {
     }
 
     fn ignite(&mut self, ticks: i32) {
+        // LivingEntity.igniteForTicks
+        let ticks = self.vitals.attribute(attribute::BURNING_TIME, 0.0, 1.0).map_or(ticks, |k| (ticks as f64 * k).ceil() as i32);
         self.vitals.fire = self.vitals.fire.max(ticks);
         self.vitals.frozen = 0;
     }
@@ -1215,8 +1248,9 @@ impl Player {
         if !v.has(Effect::Absorption) {
             v.absorption = 0.0;
         }
+        v.cap_absorption();
         // 龙血（AdvancedSeasoningHandler.onEntityTick）：上限加了多少就补多少血，只补一次；去掉后血不超过上限
-        let bonus = v.max_health() - MAX_HEALTH;
+        let bonus = v.blood_bonus();
         if bonus > v.dragon {
             v.heal(bonus - v.dragon);
         }
@@ -1326,6 +1360,8 @@ impl Player {
             let mut r = || (self.vitals.rand() as f64 - 0.5) * 16.0;
             let mut q = DVec3::new(r(), r(), r());
             q += self.pos;
+            // 收进世界边界（`LivingEntity.randomTeleport`）
+            q = self.border.bounds().clamp(q);
             let (x, z) = (q.x.floor() as i32, q.z.floor() as i32);
             if !w.column_loaded(x, z) {
                 continue;

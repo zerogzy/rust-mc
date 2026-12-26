@@ -79,18 +79,6 @@ pub enum Act {
     Attachments,
     ScopeSwitch,
     Interact,
-    RealCamera,
-    RealMode,
-    RealAdjust,
-    RealUp,
-    RealDown,
-    RealLeft,
-    RealRight,
-    RealFront,
-    RealBack,
-    RealNext,
-    RealPrev,
-    RealReset,
     FastRun,
     Dodge,
     Breakfall,
@@ -154,7 +142,6 @@ const MISC: &str = "key.category.minecraft.misc";
 const PLAY: &str = "key.category.minecraft.gameplay";
 const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
-const REAL: &str = "Real Camera";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
 const PK: &str = "跑酷（ParCool）";
@@ -173,10 +160,6 @@ const fn pk(act: Act, name: &'static str, default: Bind) -> KeyDef {
 
 const fn k(act: Act, name: &'static str, category: &'static str, key: KeyCode) -> KeyDef {
     KeyDef { act, name, category, default: Bind::Key(key) }
-}
-
-const fn free(act: Act, name: &'static str) -> KeyDef {
-    KeyDef { act, name, category: REAL, default: Bind::None }
 }
 
 /// 默认键位。和原版不同的地方是用户定的：Ctrl = 趴下，疾跑靠双击前进（疾跑键默认不绑）。
@@ -230,18 +213,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    k(Act::RealCamera, "开启/关闭", REAL, KeyCode::F6),
-    free(Act::RealMode, "切换摄像头模式"),
-    free(Act::RealAdjust, "切换调整模式"),
-    free(Act::RealUp, "向上调整"),
-    free(Act::RealDown, "向下调整"),
-    free(Act::RealLeft, "向左调整"),
-    free(Act::RealRight, "向右调整"),
-    free(Act::RealFront, "向前调整"),
-    free(Act::RealBack, "向后调整"),
-    free(Act::RealNext, "切换到下一个配置"),
-    free(Act::RealPrev, "切换到上一个配置"),
-    free(Act::RealReset, "重置配置索引"),
     pk(Act::Breakfall, "受身（落地缓冲）", Bind::Key(KeyCode::KeyR)),
     pk(Act::Cling, "猫挂（边缘悬挂）", Bind::Mouse(1)),
     pk(Act::Dodge, "躲闪", Bind::Key(KeyCode::KeyR)),
@@ -341,7 +312,6 @@ pub enum Opt {
     PanoramaSpeed,
     HideSplash,
     ModelPart(usize),
-    Real(crate::realcam::Item),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -358,7 +328,6 @@ pub struct Options {
     pub recipe_book: [[bool; 2]; 4],
     pub jei: crate::gui::jei::Config,
     pub map: crate::map::Config,
-    pub real_camera: crate::realcam::Config,
     /// 轻松建造的设置（各模式的选项、被动模式、预览、图案预设、剪贴板收藏）。
     pub effortless: crate::effortless::Config,
     /// 10–260，260 = 不限。
@@ -427,7 +396,6 @@ impl Default for Options {
             recipe_book: [[false; 2]; 4],
             jei: Default::default(),
             map: Default::default(),
-            real_camera: Default::default(),
             effortless: Default::default(),
             framerate_limit: UNLIMITED,
             vsync: false,
@@ -540,7 +508,6 @@ impl Options {
         o.lod_levels = o.lod_levels.min(7);
         o.map.size = o.map.size.clamp(40, 300);
         o.map.zoom_by(0);
-        o.real_camera.clamp();
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
         // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；
@@ -623,7 +590,6 @@ impl Options {
             Opt::BobView => &mut self.bob_view,
             Opt::HideSplash => &mut self.hide_splash,
             Opt::ModelPart(i) => self.model_parts.entry(MODEL_PARTS[i].into()).or_insert(true),
-            Opt::Real(i) => return self.real_camera.toggle(i),
             _ => return None,
         })
     }
@@ -643,7 +609,6 @@ impl Options {
             Opt::SprintWindow => int_to_slider(self.sprint_window, 0, 10),
             Opt::FovEffect => self.fov_effect.max(0.0).sqrt(),
             Opt::PanoramaSpeed => self.panorama_speed,
-            Opt::Real(i) => return self.real_camera.slider(i),
             _ => return None,
         })
     }
@@ -667,7 +632,6 @@ impl Options {
             Opt::SprintWindow => self.sprint_window = slider_to_int(s, 0, 10),
             Opt::FovEffect => self.fov_effect = s * s,
             Opt::PanoramaSpeed => self.panorama_speed = s,
-            Opt::Real(i) => self.real_camera.set_slider(i, s),
             _ => {}
         }
         self.slider(o) != before
@@ -683,7 +647,6 @@ impl Options {
             Opt::RenderDistance => 1.0 / 31.0,
             Opt::LodLevels => 1.0 / 7.0,
             Opt::Blur | Opt::SprintWindow => 1.0 / 11.0,
-            Opt::Real(i) => self.real_camera.notch(i),
             _ => 1.0 / (width - 8.0),
         };
         self.set_slider(o, s + step * dir as f32)
@@ -709,7 +672,6 @@ impl Options {
                 let n = step(cur, devices.len() + 1);
                 self.sound_device = n.checked_sub(1).map(|i| devices[i].clone());
             }
-            Opt::Real(i) => self.real_camera.cycle(i, dir),
             _ => {}
         }
     }
@@ -780,13 +742,6 @@ impl Options {
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),
             Opt::HideSplash => on("options.hideSplashTexts", self.hide_splash),
             Opt::ModelPart(i) => on(&format!("options.modelPart.{}", MODEL_PARTS[i]), self.model_part(i)),
-            Opt::Real(i) => {
-                let (name, v) = self.real_camera.label(i);
-                match self.real_camera.clone().toggle(i) {
-                    Some(b) => on(&name, *b),
-                    None => value(&name, v),
-                }
-            }
         }
     }
 
@@ -803,7 +758,6 @@ impl Options {
             Opt::SprintWindow => "options.sprintWindow.tooltip",
             Opt::FovEffect => "options.fovEffectScale.tooltip",
             Opt::HideSplash => "options.hideSplashTexts.tooltip",
-            Opt::Real(i) => return crate::realcam::Config::tooltip(i),
             _ => return None,
         })
     }

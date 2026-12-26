@@ -15,6 +15,7 @@ use crate::action::{Action, Outcome, PlayerAct, Pointed};
 use crate::access::{EditWorld, Sight, edit, weapon};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
+use sim::attribute;
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::commands::{Done, EntityId, Trigger};
@@ -258,9 +259,7 @@ pub fn wrench(inv: &Inventory) -> bool {
 
 /// 够得着多远的方块。
 pub fn reach(p: &Player) -> f64 {
-    // 森罗酒馆 LongReachEffect：block_interaction_range +3
-    let long = if p.vitals.has(sim::vitals::Effect::LongReach) { 3.0 } else { 0.0 };
-    if p.mode == GameMode::Creative { 5.0 + long } else { 4.5 + long }
+    p.block_range()
 }
 
 fn at(w: &impl Blocks, p: IVec3) -> BlockId {
@@ -323,6 +322,30 @@ impl Interact {
     pub fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> Outcome {
         self.out = Outcome::default();
         let face = |pos: IVec3, normal: IVec3| BlockHit { pos, normal, point: pos.as_dvec3() + 0.5, inside: false };
+        // 世界边界外面的方块不能挖、不能点（`Level.mayInteract`、`MultiPlayerGameMode`）
+        let border = lv.border.bounds();
+        match &a {
+            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) => {
+                self.mining = None;
+                self.stop_destroy();
+                return self.out;
+            }
+            Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
+            // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
+            Action::Attack { entity } | Action::Interact { entity, .. } => {
+                let at = match *entity {
+                    Pointed::Mob(id) => b.mobs.find(id).map(|i| b.mobs.list[i].pos.floor().as_ivec3()),
+                    Pointed::Frame(i) => lv.frames.get(i).map(|f| f.pos),
+                    Pointed::Stand(i) => lv.stands.get(i).map(|s| s.pos.floor().as_ivec3()),
+                    Pointed::Knot(p) => Some(p),
+                    Pointed::Pail(i) => b.mobs.pails.get(i).map(|p| p.pos.floor().as_ivec3()),
+                };
+                if at.is_some_and(|p| !border.has_block(p)) {
+                    return self.out;
+                }
+            }
+            _ => {}
+        }
         match a {
             Action::PlayerInput { keys, aim, shift, carry, look } => (self.keys, self.aim, self.shift, self.carry, self.look) = (keys, aim, shift, carry, look),
             Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction } => {
@@ -874,18 +897,22 @@ impl Interact {
             return b.mobs.hit_crow(i, sim::mob::PLAYER, true, false);
         }
         let (damage, speed) = weapon(name);
+        let own = &p.vitals;
+        let speed = own.attribute(attribute::ATTACK_SPEED, speed as f64 - 4.0, 1.0).map_or(speed, |v| v as f32);
         let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
         self.strength = 0;
         let strong = k > 0.9;
         let dash = strong && p.sprinting;
         let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
         // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
-        let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
         // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
-        let damage = (damage - p.vitals.amp(sim::vitals::Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))).max(0.0);
+        let bonus = own.attack_bonus();
+        let damage = own.attribute(attribute::Attribute::AttackDamage, (damage - 1.0 + bonus) as f64, 1.0).map_or((damage + bonus).max(0.0), |v| v as f32);
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
+        // attack_knockback：每点多退 0.5（causeExtraKnockback）
+        let push = if dash { 0.9 } else { 0.4 } + 0.5 * own.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0);
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
+        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), push) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -1240,9 +1267,16 @@ impl Interact {
             return 1.0;
         }
         let tool = inv.selected_stack();
-        let mut speed = mine_speed(tool, id) * p.dig_factor();
+        // Player.getDestroySpeed：挖掘效率只加给比空手快的工具
+        let own = |a| p.vitals.attribute(a, 0.0, 1.0).map(|v| v as f32);
+        let bare = mine_speed(tool, id);
+        let bare = if bare > 1.0 { bare + own(attribute::MINING_EFFICIENCY).unwrap_or(0.0) } else { bare };
+        let mut speed = bare * p.dig_factor() * own(attribute::BLOCK_BREAK_SPEED).unwrap_or(1.0);
         if p.eye_water {
-            speed /= 5.0; // submerged_mining_speed
+            match own(attribute::SUBMERGED_MINING_SPEED) {
+                Some(k) => speed *= k,
+                None => speed /= 5.0,
+            }
         }
         if !p.on_ground {
             speed /= 5.0;
@@ -1859,6 +1893,10 @@ impl Interact {
                     return Some(if e.teapot_scoop(h.pos, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
+                    // `Level.mayInteract`
+                    if !e.lv.border.bounds().has_block(h.pos) {
+                        return Some(Did::Pass);
+                    }
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
                 }
                 let u = Use { pos: h.pos + IVec3::Y, ..make(h) };
