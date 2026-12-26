@@ -35,6 +35,7 @@ mod coresample;
 mod grilling;
 mod tavern;
 mod kgrack;
+mod latency;
 mod manual;
 mod survey;
 mod projector;
@@ -372,6 +373,8 @@ struct Args {
     /// 飞行测试：加载完后每秒飞多少格（朝北偏东，飞 10 秒）。
     fly: Option<f64>,
     test_edit: bool,
+    /// 跑分时送假的鼠标位移，量输入延迟（`latency.rs`）。
+    test_mouse: bool,
     ui_test: Option<String>,
     /// 没有存档时用真实地球：纬度,经度。
     earth: Option<(f64, f64)>,
@@ -429,7 +432,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -448,6 +451,7 @@ fn parse_args() -> Args {
             "--test-walk" => a.test_walk = true,
             "--fly" => a.fly = it.next().and_then(|v| v.parse().ok()),
             "--test-edit" => a.test_edit = true,
+            "--test-mouse" => a.test_mouse = true,
             "--ui-test" => a.ui_test = it.next(),
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
@@ -531,6 +535,7 @@ struct BenchReport {
     /// 船（phys）：个数、物理每步耗时（毫秒）。
     ships: usize,
     phys_step_ms: f32,
+    latency: latency::Report,
 }
 
 #[derive(PartialEq)]
@@ -580,6 +585,7 @@ struct App {
     /// 要截图的菜单页已经画了几帧。
     page_frames: u32,
     last_input: Instant,
+    latency: latency::Meter,
     next_frame: Instant,
     cursor: winit::window::CursorIcon,
     ime_on: bool,
@@ -4895,6 +4901,7 @@ impl App {
     }
 
     fn frame(&mut self, el: &ActiveEventLoop) {
+        self.latency.begin();
         self.dress();
         self.check_lost();
         let now = Instant::now();
@@ -5301,6 +5308,7 @@ impl App {
         }
         let now = Instant::now();
         let st = renderer.stats();
+        self.latency.submitted(now, matches!(self.bench, BenchPhase::Measuring(_)));
 
         if self.first_present.is_none() {
             self.first_present = Some(now);
@@ -5470,7 +5478,10 @@ impl App {
             },
             ships: self.ships.stats().0,
             phys_step_ms: self.ships.stats().1,
+            latency: self.latency.report(),
         };
+        let l = &report.latency;
+        println!("鼠标到提交 ms：{} 帧，中位数 {:.2}，p99 {:.2}；主线程每帧忙 ms：平均 {:.2}，p99 {:.2}", l.input.samples, l.input.p50, l.input.p99, l.main_busy.avg, l.main_busy.p99);
         println!("船：{} 艘，物理每步 {:.2} ms", report.ships, report.phys_step_ms);
         let path = self.args.out.clone().unwrap_or_else(|| paths::bench().join(format!("{unix_time}.json")));
         println!("{summary}");
@@ -7032,7 +7043,7 @@ impl App {
     }
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler<latency::Wake> for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -7235,7 +7246,12 @@ impl ApplicationHandler for App {
                     g.resize(size.width.max(1), size.height.max(1));
                 }
             }
-            WindowEvent::RedrawRequested => self.frame(el),
+            WindowEvent::RedrawRequested => {
+                let from = Instant::now();
+                self.frame(el);
+                let record = matches!(self.bench, BenchPhase::Measuring(_));
+                self.latency.busy(from.elapsed(), record);
+            }
             WindowEvent::Focused(false) => {
                 self.set_grab(false);
                 self.camera.release_all();
@@ -7290,7 +7306,17 @@ impl ApplicationHandler for App {
             && self.grabbed
         {
             self.last_input = Instant::now();
+            self.latency.input(self.last_input);
             self.camera.mouse(delta.0, delta.1);
+        }
+    }
+
+    fn user_event(&mut self, _el: &ActiveEventLoop, event: latency::Wake) {
+        match event {
+            latency::Wake::Mouse(dx, at) => {
+                self.latency.input(at);
+                self.camera.mouse(dx, 0.0);
+            }
         }
     }
 
@@ -7849,6 +7875,7 @@ fn main() {
         ui_acc: 0.0,
         page_frames: 0,
         last_input: Instant::now(),
+        latency: Default::default(),
         next_frame: Instant::now(),
         cursor: Default::default(),
         ime_on: false,
@@ -7996,8 +8023,11 @@ fn main() {
     app.account_play_start();
     app.multiplayer_play_start();
     app.accept_play_start();
-    let event_loop = EventLoop::new().expect("创建事件循环失败");
+    let event_loop = EventLoop::with_user_event().build().expect("创建事件循环失败");
     event_loop.set_control_flow(ControlFlow::Poll);
+    if app.args.test_mouse {
+        latency::test_mouse(event_loop.create_proxy());
+    }
     if let Err(e) = event_loop.run_app(&mut app) {
         eprintln!("事件循环出错：{e}");
         std::process::exit(1);
