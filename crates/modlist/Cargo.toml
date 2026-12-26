@@ -19,6 +19,7 @@ betterdays = { path = "../../mods/betterdays" }
 polymorph = { path = "../../mods/polymorph" }
 realcamera = { path = "../../mods/realcamera" }
 parcool = { path = "../../mods/parcool" }
+ftbessentials = { path = "../../mods/ftbessentials" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }
