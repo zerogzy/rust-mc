@@ -2,13 +2,11 @@
 //!
 //! 默认不跑（时间和机器有关，数字记在 openspec 变更的 bench.md）。JVM 和全局注册表一个进程只能装一次，所以两种装法
 //! 各跑一遍进程，装法由环境变量 `RMC_BENCH_WADDLES` 给（`bridged`：jar 走桥，缺省；`ported`：Rust 移植版）：
-//! `cargo test --release -p jvmbridge --test bench_bridge_waddles -- --ignored --nocapture`
+//! `cargo test --release -p jvmbridge --test integration -- bench_bridge_waddles:: --ignored --nocapture`
 //!
 //! jar 从仓库的 `run/mods/` 复制到临时目录再装，找不到直接失败。
 
-mod common;
-
-use common::{TempDir, options, subdir};
+use crate::common::{TempDir, options, subdir};
 use glam::DVec3;
 use modapi::Identifier;
 use modapi::client::entity::{EntityRenderContent, EntityRenderer, EntityRendererContext, LivingEntityRenderState};

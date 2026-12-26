@@ -16,9 +16,7 @@
 //!   所以 `throw_ai_step`、`throw_can_use` 各只在一个测试里开。
 //! - 期望值来自规格。
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use glam::{DVec3, IVec3};
 use modtest::Game;
 use sim::item::{Slot, Stack};

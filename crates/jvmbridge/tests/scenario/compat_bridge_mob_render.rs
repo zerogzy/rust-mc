@@ -14,9 +14,7 @@
 //! - 开关翻开以后由 [`Switch`] 在丢掉时翻回去；渲染出错的日志同一个类型整个进程只写一次，`throw_setup_anim` 只在一个测试里开。
 //! - 期望值来自规格。
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use glam::{DVec3, IVec3};
 use modapi::client::entity::{EntityRenderContent, EntityRenderer, EntityRendererContext, LivingEntityRenderState};
 use modapi::client::model::{BabyModelTransform, CubeDefinition, LayerDefinition, ModelLayerLocation, ModelPart, PartPose};
@@ -329,7 +327,7 @@ fn adult_and_baby_models() {
 fn missing_layer_is_an_error() {
     const GHOST: &str = "rmc_test_mob_nolayer:ghost";
     const LAYER: &str = "rmc_test_mob_nolayer:ghost#missing";
-    in_child("missing_layer_is_an_error", |dir| {
+    in_child("compat_bridge_mob_render::missing_layer_is_an_error", |dir| {
         copy_test_jar(&subdir(dir, "mods"), "rmc_test_mob_nolayer");
         let st = start(dir);
         let content = EntityRenderContent::of(&st.hooks).unwrap_or_else(|| panic!("nolayer 模组登记了渲染器，扩展槽里应有；启动日志：{:#?}", st.log));

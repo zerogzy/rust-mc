@@ -7,9 +7,7 @@
 //! JVM 和全局注册表一个进程只能装一次，所以同一段脚本在两个子进程里各跑一次（[`both`]），一个装移植版、一个走桥，
 //! 各自把结果写成文本，父进程比。吃完走引擎真正的入口（[`eat`]，先后照 client 的 `interact.rs`）。
 
-mod common;
-
-use common::{TempDir, options, subdir};
+use crate::common::{TempDir, options, subdir};
 use glam::DVec3;
 use modjar::Jars;
 use modtest::Game;
@@ -68,7 +66,7 @@ fn child_of(test: &str) -> Option<(String, PathBuf)> {
 /// 把自己这个测试程序再跑一遍、只跑 `test`，等它结束；退出码不是 0 或者超时就失败，报错里有子进程的输出。返回 stderr。
 fn run_child(test: &str, how: &str, dir: &Path) -> String {
     let mut child = Command::new(std::env::current_exe().expect("找不到测试程序"))
-        .args(["--exact", test, "--nocapture"])
+        .args(["--exact", &format!("jar_compat_bridge_foods::{test}"), "--nocapture"])
         .env(CHILD, test)
         .env(CHILD_HOW, how)
         .env(CHILD_DIR, dir)

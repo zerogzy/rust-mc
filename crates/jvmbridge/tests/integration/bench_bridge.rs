@@ -1,11 +1,9 @@
 //! 计时程序（compat-bridge-3 design.md D9、D10）：方块实体每刻回调、一次事件回调、一次吃完回调各要多久。只打印，不断言时间。
 //!
 //! 默认不跑（时间和机器有关，数字记在 openspec 变更的 bench.md）。跑法：
-//! `cargo test --release -p jvmbridge --test bench_bridge -- --ignored --nocapture`
+//! `cargo test --release -p jvmbridge --test integration -- bench_bridge:: --ignored --nocapture`
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use glam::IVec3;
 use modtest::Game;
 use sim::item::Stack;

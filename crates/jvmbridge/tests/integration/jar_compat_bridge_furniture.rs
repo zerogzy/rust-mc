@@ -14,9 +14,7 @@
 //!   （design.md D4），所以声音从右键之前收到 `view` 打开之后；
 //! - 声音比名字和音量，音调是随机的，不比；掉落比总数，不比位置。
 
-mod common;
-
-use common::{TempDir, options, subdir};
+use crate::common::{TURN, TempDir, options, subdir};
 use glam::{DVec3, IVec3};
 use modapi::client::GuiGraphics;
 use modapi::client::menu::{MenuPart, MenuScreens};
@@ -34,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::blocks::{flag, reg};
 use world::log::Capture;
@@ -94,13 +92,10 @@ fn child_of(test: &str) -> Option<Child> {
     })
 }
 
-/// 同一时间只有一个测试在跑子进程：每个走桥的子进程是一个 JVM，几个测试一起跑太占内存。
-static TURN: Mutex<()> = Mutex::new(());
-
 /// 把自己这个测试程序再跑一遍、只跑 `test`，等它结束；退出码不是 0 或者超时就失败，报错里有子进程的输出。返回 stderr。
 fn run_child(test: &str, how: &str, step: &str, dir: &Path) -> String {
     let mut child = Command::new(std::env::current_exe().expect("找不到测试程序"))
-        .args(["--exact", test, "--nocapture"])
+        .args(["--exact", &format!("jar_compat_bridge_furniture::{test}"), "--nocapture"])
         .env(CHILD, test)
         .env(CHILD_HOW, how)
         .env(CHILD_STEP, step)

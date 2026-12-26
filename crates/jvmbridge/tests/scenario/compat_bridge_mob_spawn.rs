@@ -16,9 +16,7 @@
 //! - 启动时写的日志在 [`Started::log`] 里。
 //! - 期望值来自规格。
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use glam::{DVec3, IVec3};
 use modtest::Game;
 use sim::item::Stack;

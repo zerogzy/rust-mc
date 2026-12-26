@@ -90,7 +90,7 @@ fn child_of(test: &str) -> Option<(String, PathBuf)> {
 /// 把自己这个测试程序再跑一遍、只跑 `test`，等它结束；退出码不是 0 或者超时就失败，报错里有子进程的输出。返回 stderr。
 fn run_child(test: &str, how: &str, dir: &Path) -> String {
     let mut child = Command::new(std::env::current_exe().expect("找不到测试程序"))
-        .args(["--exact", test, "--nocapture"])
+        .args(["--exact", &format!("jar_compat_bridge::{test}"), "--nocapture"])
         .env(CHILD, test)
         .env(CHILD_HOW, how)
         .env(CHILD_DIR, dir)
