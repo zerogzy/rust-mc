@@ -21,6 +21,7 @@ realcamera = { path = "../../mods/realcamera" }
 parcool = { path = "../../mods/parcool" }
 diorama = { path = "../../mods/diorama" }
 trees = { path = "../../mods/trees" }
+ftbessentials = { path = "../../mods/ftbessentials" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

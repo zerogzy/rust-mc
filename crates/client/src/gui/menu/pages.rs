@@ -6,26 +6,26 @@ use account::Status;
 use crate::options::{CAPE, KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
 
 /// 往页面上摆控件。
-struct B<'a> {
-    w: f32,
-    h: f32,
+pub(super) struct B<'a> {
+    pub(super) w: f32,
+    pub(super) h: f32,
     out: Vec<Widget>,
-    list: Option<List>,
-    tr: &'a dyn Fn(&str) -> String,
+    pub(super) list: Option<List>,
+    pub(super) tr: &'a dyn Fn(&str) -> String,
     o: &'a Options,
 }
 
-const WHITE: u32 = 0xFFFF_FFFF;
+pub(super) const WHITE: u32 = 0xFFFF_FFFF;
 const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
-    fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
+    pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
         self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
         self.out.last_mut().unwrap()
     }
 
     /// 按钮，文字是语言键。
-    fn button(&mut self, id: Do, key: &str, x: f32, y: f32, w: f32) -> &mut Widget {
+    pub(super) fn button(&mut self, id: Do, key: &str, x: f32, y: f32, w: f32) -> &mut Widget {
         let t = (self.tr)(key);
         self.add(id, Kind::Button, t, x, y, w, 20.0)
     }
@@ -37,7 +37,7 @@ impl B<'_> {
         w
     }
 
-    fn opt(&mut self, o: Opt, x: f32, y: f32, w: f32) {
+    pub(super) fn opt(&mut self, o: Opt, x: f32, y: f32, w: f32) {
         let (label, tip) = (self.o.label(o, self.tr), self.o.tooltip(o).map(self.tr));
         let kind = if self.o.slider(o).is_some() { Kind::Slider(o) } else { Kind::Button };
         let value = self.o.slider(o).unwrap_or(0.0);
@@ -46,19 +46,19 @@ impl B<'_> {
     }
 
     /// 一行字；x 按 align 是左边或中心。
-    fn text(&mut self, s: String, x: f32, y: f32, color: u32, align: Align) {
+    pub(super) fn text(&mut self, s: String, x: f32, y: f32, color: u32, align: Align) {
         self.add(Do::None, Kind::Text(color, align), s, x, y, 0.0, 9.0);
     }
 
     /// 页眉标题 + 页脚“完成”。
-    fn frame(&mut self, title: &str) {
+    pub(super) fn frame(&mut self, title: &str) {
         let t = (self.tr)(title);
         self.text(t, self.w / 2.0, 12.0, WHITE, Align::Center);
         self.button(Do::Back, "gui.done", self.w / 2.0 - 100.0, self.h - 27.0, 200.0);
     }
 
-    fn begin_list(&mut self, top: f32, bottom: f32, row_width: f32, rate: f32) {
-        self.list = Some(List { y0: top, y1: self.h - bottom, right: (self.w / 2.0 + row_width / 2.0).floor(), content: 0.0, rate });
+    pub(super) fn begin_list(&mut self, top: f32, bottom: f32, row_width: f32, rate: f32) {
+        self.list = Some(List { y0: top, y1: self.h - bottom, right: (self.w / 2.0 + row_width / 2.0).floor(), content: 0.0, rate, plain: false });
     }
 
     /// 选项列表（OptionsList）：一项占一半宽，Big 占整行，Header 是小标题。
@@ -104,7 +104,7 @@ impl B<'_> {
     }
 
     /// 列表内容到 y 为止。
-    fn end_list(&mut self, y: f32) {
+    pub(super) fn end_list(&mut self, y: f32) {
         if let Some(l) = &mut self.list {
             l.content = y - l.y0 - 2.0 + 4.0;
         }
@@ -142,8 +142,11 @@ impl Menu {
                 (g.tr("selectWorld.deleteQuestion"), format(&g.tr("selectWorld.deleteWarning"), &[name]))
             }
             Page::Message | Page::Confirm => self.message.clone(),
+            Page::DiscardRules => (g.tr("editGamerule.inGame.discardChanges.title"), g.tr("editGamerule.inGame.discardChanges.message")),
             _ => Default::default(),
         };
+        let (lock_title, lock_ask) = self.world_prepare(g);
+        let (mut popup, mut under) = (None, 0);
         if page == Page::ResourcePacks
             && let Some(c) = self.choosing.as_mut()
         {
@@ -345,6 +348,16 @@ impl Menu {
                 }
                 b.end_list(y);
             }
+            Page::World => self.world_page(&mut b),
+            Page::LockDifficulty => {
+                self.world_page(&mut b);
+                under = b.out.len();
+                let list = b.list.take();
+                popup = Some(self.lock_popup(&mut b, lock_title, lock_ask));
+                b.list = list;
+            }
+            Page::GameRules => self.rules_page(&mut b),
+            Page::Restrictions => self.restrictions_page(&mut b),
             Page::Sound => {
                 b.frame("options.sounds.title");
                 let cats: Vec<Opt> = (1..SOUND_CATEGORIES.len()).map(Opt::Volume).collect();
@@ -595,7 +608,7 @@ impl Menu {
                 b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
-            Page::Delete | Page::Message | Page::Confirm => {
+            Page::Delete | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();
                 b.text(body_title, cx, y, WHITE, Align::Center);
@@ -608,6 +621,9 @@ impl Menu {
                 if page == Page::Delete {
                     b.button(Do::Delete, "selectWorld.deleteButton", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
+                } else if page == Page::DiscardRules {
+                    b.button(Do::DiscardYes, "gui.yes", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
                 } else if page == Page::Confirm {
                     b.button(Do::Yes, "gui.yes", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
@@ -619,6 +635,7 @@ impl Menu {
         let B { out, list, .. } = b;
         self.widgets = out;
         self.list = list;
+        (self.popup, self.under) = (popup, under);
         self.clamp_scroll();
     }
 }
