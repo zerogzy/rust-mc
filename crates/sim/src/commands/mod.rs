@@ -151,8 +151,8 @@ pub trait Host {
 
     /// 在线的玩家，按进来的先后：(UUID, 名字)。默认只有自己。
     fn players(&self) -> Vec<(u128, String)> {
-        let name = crate::hooks::command::PLAYER_NAME;
-        vec![(entities::join(entities::offline_uuid(name)), name.to_string())]
+        let me = Me::default();
+        vec![(me.id(), me.name.clone())]
     }
     /// 往这个人的聊天栏加一行；这个人不在是 false。
     fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
@@ -209,9 +209,49 @@ struct Scheduled {
     id: String,
 }
 
+/// 玩家的名字和 UUID：登录了是账号的角色，没登录是离线的 `Player`。
+#[derive(Clone, Debug)]
+pub struct Me(std::sync::Arc<Who>);
+
+#[derive(Debug)]
+pub struct Who {
+    pub name: String,
+    /// 从高到低四段，和 NBT 里的写法一样。
+    pub uuid: [i32; 4],
+}
+
+impl Me {
+    pub fn new(name: &str, uuid: u128) -> Me {
+        Me(Who { name: name.to_owned(), uuid: [96, 64, 32, 0].map(|n| (uuid >> n) as i32) }.into())
+    }
+}
+
+impl Who {
+    pub fn id(&self) -> u128 {
+        entities::join(self.uuid)
+    }
+}
+
+impl Default for Me {
+    fn default() -> Me {
+        static OFFLINE: OnceLock<Me> = OnceLock::new();
+        let name = crate::hooks::command::PLAYER_NAME;
+        OFFLINE.get_or_init(|| Me(Who { name: name.to_owned(), uuid: entities::offline_uuid(name) }.into())).clone()
+    }
+}
+
+impl std::ops::Deref for Me {
+    type Target = Who;
+    fn deref(&self) -> &Who {
+        &self.0
+    }
+}
+
 /// 命令引擎。
 #[derive(Default)]
 pub struct Commands {
+    /// 本地玩家是谁。
+    pub me: Me,
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
@@ -424,7 +464,7 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
-        self.tree().suggest(input, level, &self.lib.book, &self.packs)
+        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name)
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
@@ -516,7 +556,7 @@ impl Commands {
 
     /// 玩家看到的侧边栏；没有设是 None。
     pub fn sidebar(&self) -> Option<Sidebar> {
-        self.scoreboard.sidebar(crate::hooks::command::PLAYER_NAME)
+        self.scoreboard.sidebar(&self.me.name)
     }
 
     /// 排着的函数：(名字, 世界时间到多少时跑)。

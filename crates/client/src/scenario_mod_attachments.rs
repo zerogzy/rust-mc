@@ -4,7 +4,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 覆盖：「附件随存档保存」4 个（存档在 client）、「玩家死后的附件」1 个（重生在 client 的 `Controller::respawn`）。
-//! 其余场景在 `crates/sim/tests/scenario_mod_attachments.rs`。
+//! 其余场景在 `crates/sim/tests/scenario/mod_attachments.rs`。
 //!
 //! 约定（design.md D7、D13）：
 //! - 要用测试模组 `rmc_test_a` 的附件类型（和箱子以外的测试方块），测试本体用 `testkit::with_test_mods` 在子进程里跑；

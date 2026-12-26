@@ -3,7 +3,7 @@
 //! 还有 openspec 变更 commands-entity-data 的 `specs/commands-entities/spec.md`「展示实体的画面」，和命令经客户端宿主改掉落物。
 //! 还有 openspec 变更 commands-items 里要客户端、要一局游戏的：带组件的物品和战利品箱随存档、打开箱子才装东西、
 //! 规则 `limited_crafting`、带参数的粒子。
-//! 命令本身的场景在 `crates/sim/tests/scenario_commands_*.rs`。
+//! 命令本身的场景在 `crates/sim/tests/scenario/commands_*.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
@@ -415,7 +415,7 @@ fn spectator_does_not_click_interaction() {
 
 // commands-entities / 掉落物和命令实体 / 召唤和选中掉落物
 //
-// 引擎里的部分在 `crates/sim/tests/scenario_commands_entities.rs`；这里测命令真的改到游戏的掉落物。
+// 引擎里的部分在 `crates/sim/tests/scenario/commands_entities.rs`；这里测命令真的改到游戏的掉落物。
 #[test]
 fn commands_reach_real_drops() {
     let (mut c, mut w) = (controller(&[]), Flat::default());

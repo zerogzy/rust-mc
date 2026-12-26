@@ -1,6 +1,8 @@
 //! 场景测试：entity-types 的需求「不注册实体类型时原有生物不变」（openspec 变更 mod-entities，
 //! specs/entity-types/spec.md；design.md D1、D14）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要的是没有任何模组注册实体类型的那种。
+//!
 //! 这个测试二进制的全局注册表只装模组列表 `[incontrol]`（[`setup`]），不装任何注册实体类型的模组，
 //! 也不装 `modtest::TEST_A`、`TEST_B`：所以本文件不用 `modtest::Game`（它会先装那两个测试模组），
 //! 世界、`Level`、`Mobs` 自己搭，事件总线用 `build(&[&incontrol::MOD], ..)` 建。

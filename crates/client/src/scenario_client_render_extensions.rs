@@ -4,7 +4,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
 //! 覆盖：「画手之前的事件」6 个、「世界画图接口」4 个、「玩家模型的层」3 个（「层的先后」「层的 id 重复」在
-//! `crates/modapi/tests/scenario_client_render_extensions.rs`）、「玩家模型姿势的后处理」4 个、「渲染时能读的玩家状态」2 个。
+//! `crates/modapi/tests/scenario/client_render_extensions.rs`）、「玩家模型姿势的后处理」4 个、「渲染时能读的玩家状态」2 个。
 //!
 //! 约定：
 //! - 测试模组在本文件里定义，用 `modapi::build` 建一份自己的事件总线；`ModDef.init` 是函数指针，处理器记录用的共享状态
@@ -672,8 +672,15 @@ fn setup_anim_drawn_arm_follows() {
         let delta = (-1.0 - x0).abs();
         assert!(delta > 0.1, "对照：改动前右臂的 x_rot（{x0}）应和 -1.0 差得开");
 
-        let (ws, wg) = parse_verts(include_bytes!("../tests/data/render-baseline/third_person.bin"));
+        let (mut ws, wg) = parse_verts(include_bytes!("../tests/data/render-baseline/third_person.bin"));
         assert!(!ws.is_empty(), "对照数据里应有玩家模型的顶点");
+        // 对照数据是皮肤还是单独一张 64×64 的时候存的。现在所有皮肤挤在一张大图里（account-client 的 design.md D3），
+        // 默认皮肤在左上角，所以只有皮肤顶点的 uv 要按比例缩到大图上。比例是 2 的幂，乘了没有舍入，照样逐位比
+        for w in ws.iter_mut().filter(|w| w[14] == 0) {
+            for uv in &mut w[3..5] {
+                *uv = (f32::from_bits(*uv) * (64.0 / gfx::SKIN_SHEET as f32)).to_bits();
+            }
+        }
         let v = third_frame(&p, &ModRender { content: RenderContent::of(&h), player: &cp, layers: true });
         assert!(ANIM_DRAW.load(Ordering::SeqCst) >= 1, "画玩家模型时应调到姿势处理器");
         assert_eq!(v.solid.len(), ws.len(), "solid 的顶点数应和改动前一样");

@@ -5,7 +5,7 @@ use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
 use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::{CommandSource, Feedback, PLAYER_NAME, PermissionLevel};
+use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
 use sim::hooks::Ctx;
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
@@ -199,10 +199,14 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         let mut out: Vec<_> = ftb.iter().map(|n| (n.to_string(), vec![n.to_string()])).collect();
         if let Some(d) = self.g.lv.hooks.commands() {
             let actor = crate::bus::actor(&self.g.player, &self.g.inv);
-            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level };
+            let source = CommandSource { actor: &actor, name: &self.g.cmd.me.name, level };
             out.extend(d.usage(&source).into_iter().filter(|(n, _)| !ftb.contains(&n.as_str())).map(|(n, u)| (n, vec![u])));
         }
         out
+    }
+    fn players(&self) -> Vec<(u128, String)> {
+        let me = &self.g.cmd.me;
+        vec![(me.id(), me.name.clone())]
     }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
@@ -258,6 +262,12 @@ impl<W: EditWorld> Host for Seen<'_, W> {
 pub type Lines = Vec<(String, u32)>;
 
 impl Game {
+    /// 本地玩家是谁：命令里的名字和 UUID。
+    pub fn set_me(&mut self, me: sim::commands::Me) {
+        self.cmd.engine.me = me.clone();
+        self.cmd.me = me;
+    }
+
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         // 宿主要借整个 `Game`，引擎先拿出来
         let mut engine = std::mem::take(&mut self.cmd.engine);
@@ -330,7 +340,7 @@ impl Game {
         let Some(d) = hooks.commands() else { return Vec::new() };
         let (out, cmds) = {
             let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: PLAYER_NAME, level: self.command_level() };
+            let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level: self.command_level() };
             self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
         };
         crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);

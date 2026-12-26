@@ -266,7 +266,7 @@ impl Tree {
     }
 
     /// 补全：最后一个空格后面那个词能是什么（只列字面量和少数有固定写法的参数）。
-    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook, packs: &Packs) -> Vec<String> {
+    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook, packs: &Packs, me: &str) -> Vec<String> {
         let (done, word) = input.rsplit_once(' ').unwrap_or(("", input));
         let text: Vec<char> = done.chars().collect();
         let mut at = Vec::new();
@@ -287,7 +287,12 @@ impl Tree {
                             out.extend(a.criteria.keys().cloned());
                         }
                     }
-                    Some(ty) => out.extend(ty.examples().iter().map(|s| s.to_string())),
+                    Some(ty) => {
+                        out.extend(ty.examples().iter().map(|s| s.to_string()));
+                        if matches!(ty, Ty::Target { .. } | Ty::Holder { .. }) {
+                            out.push(me.to_string());
+                        }
+                    }
                 }
             }
         }

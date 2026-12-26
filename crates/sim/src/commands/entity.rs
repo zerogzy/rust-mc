@@ -174,7 +174,7 @@ pub(crate) fn plain_name(c: &Commands, host: &dyn Host, id: EntityId) -> String 
         return n;
     }
     match id {
-        EntityId::Player => crate::hooks::command::PLAYER_NAME.to_string(),
+        EntityId::Player => c.me.name.clone(),
         // ItemEntity.getName：里面那种物品的名字
         EntityId::Item(n) if host.item(n).is_some() => host.item(n).map_or_else(String::new, |v| super::stack_name(host, &v.stack)),
         id => match get(c, host, id) {

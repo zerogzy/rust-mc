@@ -1,6 +1,8 @@
 //! 场景测试：mod-loot 的需求「模组实体的战利品」（openspec 变更 mod-recipes-loot，specs/mod-loot/spec.md，design.md D7），
 //! 5 个场景全部在这里。
 //!
+//! 单独成一个程序：全局模组 jar 表和规则表一个进程只能装一次，这里要装自己拼的 jar 和本文件的 `rmc_test_c`。
+//!
 //! 走游戏流程：
 //! - 全局 jar 表里装一个假 jar（[`setup`]），再装注册表，测试模组是 [`TEST_C`]（`rmc_test_c`）；先装 jar 表，启动检查才看得到有哪些表。
 //! - 每个场景用自己的实体类型，互不影响：

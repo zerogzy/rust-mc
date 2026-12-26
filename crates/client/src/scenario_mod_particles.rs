@@ -1,7 +1,7 @@
 //! 场景测试：能力 mod-particles 里要客户端的那些（openspec 变更 mod-effects-particles，任务 4.2）。
 //!
 //! 每个测试上方的注释按「能力 / 需求 / 场景名」写；规格正文里写了、没有单独场景的，写「（需求正文）」。
-//! sim 那半（类型注册、「效果冒的粒子」）在 `crates/sim/tests/scenario_mod_effects.rs`。
+//! sim 那半（类型注册、「效果冒的粒子」）在 `crates/sim/tests/scenario/mod_effects.rs`。
 //!
 //! 约定：
 //! - 要用测试模组的在子进程里跑（`testkit::with_mods`），事件总线从 `crate::hooks::shared()` 取；只用原版粒子的直接跑。
