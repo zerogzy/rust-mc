@@ -94,6 +94,8 @@ pub(crate) enum Ty {
     Enchantment,
     /// 伤害种类。
     DamageType,
+    /// 原版的属性。
+    Attribute,
     /// 挥手的动作（`SwingAnimationArgument`）。
     SwingAnimation,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
@@ -660,6 +662,13 @@ impl Ty {
                 let id = read_id(r)?;
                 if tags.loot.damage_type(&id, tags).is_none() {
                     return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
+                }
+                Arg::Str(id)
+            }
+            Ty::Attribute => {
+                let id = read_id(r)?;
+                if crate::attribute::Attribute::from_id(&id).is_none() {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:attribute"]));
                 }
                 Arg::Str(id)
             }

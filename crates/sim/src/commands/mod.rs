@@ -6,6 +6,7 @@
 
 mod advancement;
 mod args;
+mod attribute_nbt;
 mod block_nbt;
 mod clock;
 mod cmd;

@@ -305,7 +305,9 @@ pub(in crate::commands) fn unpack(c: &mut Ctx, at: IVec3, who: Option<EntityId>)
     if who == Some(EntityId::Player) {
         c.fire(Trigger::ContainerLoot, &Done { id: crate::commands::full_id(&table), ..Done::default() });
     }
-    let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this: who.filter(|e| *e == EntityId::Player), ..Params::default() };
+    let this = who.filter(|e| *e == EntityId::Player);
+    let luck = this.map_or(0.0, |_| c.host.player().attribute_value(crate::attribute::LUCK) as f32);
+    let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this, luck, ..Params::default() };
     for (i, s) in c.roll_into(&t, p, seed, free) {
         place.slot(i as i32).set(c, Some(s));
     }

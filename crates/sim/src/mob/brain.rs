@@ -603,7 +603,7 @@ impl Mobs {
             m.stop();
             if m.cooldown == 0 {
                 m.cooldown = 20;
-                let dmg = spec.damage;
+                let dmg = m.attribute_or(super::types::Attribute::AttackDamage, spec.damage as f64) as f32;
                 if m.target == env.who {
                     self.out.hits.push((m.kind, dmg, m.pos, env.who));
                     self.foe = m.id; // 狗来帮主人
