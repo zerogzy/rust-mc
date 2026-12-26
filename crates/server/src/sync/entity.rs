@@ -9,14 +9,14 @@ use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
 use std::collections::HashMap;
 
-/// 每多少刻发一次绝对位置：移动的包走不可靠通道，丢了靠它补上。
+/// 站着不动也每多少刻发一次位置（`ServerEntity`）。
 const RESYNC: u32 = 400;
-/// 一刻挪了这么远以上就当是传送。
-const FAR: f64 = 8.0;
 
 /// 不在 [`item`] 里的两项。
 pub const START: u8 = 100;
 pub const MOD_DATA: u8 = 101;
+/// 头朝哪。`rotate_head` 走不可靠通道又只在变了时发，丢了就一直歪着，所以放进状态里。
+pub const HEAD: u8 = 102;
 
 /// 值怎么编（原版的 `EntityDataSerializers`，编号是自己的）。
 mod serializer {
@@ -99,12 +99,14 @@ pub enum Value {
     Item(usize, Datum),
     Start(Start),
     ModData(Bytes),
+    Head(f32),
 }
 
 pub fn read(v: &DataValue) -> Result<Value, CodecError> {
     let mut i = ByteReader::new(&v.value);
     let d = match v.serializer {
         serializer::INT => Datum::Int(i.read_var_int()?),
+        serializer::FLOAT if v.id == HEAD => return Ok(Value::Head(i.read_float()?)),
         serializer::FLOAT => Datum::Float(i.read_float()?),
         serializer::CELL => Datum::Cell(if i.read_bool()? { Some(IVec3::new(i.read_var_int()?, i.read_var_int()?, i.read_var_int()?)) } else { None }),
         serializer::START if v.id == START => {
@@ -126,8 +128,8 @@ pub fn read(v: &DataValue) -> Result<Value, CodecError> {
 /// 他那边一个实体现在在哪。
 pub(super) struct Track {
     pos: DVec3,
-    /// 身体、头、俯仰。
-    turn: [f32; 3],
+    /// 身体、俯仰。
+    turn: [f32; 2],
     on_ground: bool,
     /// 几刻没发绝对位置了。
     pub(super) since: u32,
@@ -135,35 +137,18 @@ pub(super) struct Track {
 
 impl Track {
     /// 刚用 `add_entity` 发过去的。
-    pub(super) fn new(pos: DVec3, turn: [f32; 3], on_ground: bool) -> Track {
+    pub(super) fn new(pos: DVec3, turn: [f32; 2], on_ground: bool) -> Track {
         Track { pos, turn, on_ground, since: 0 }
     }
 
-    /// 挪了、转了就发。
-    pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 3], on_ground: bool, to: &ConnectionHandle) {
-        let delta = pos - self.pos;
-        let (moved, ground) = (delta != DVec3::ZERO, self.on_ground != on_ground);
-        // 他那边加完以后是多少：差值有舍入
-        let there = self.pos + delta;
-        let turned = (self.turn[0], self.turn[2]) != (turn[0], turn[2]);
-        let [y_rot, y_head_rot, x_rot] = turn;
-        if self.since >= RESYNC || moved && (delta.length_squared() > FAR * FAR || there.distance_squared(pos) > 1e-12) {
+    /// 挪了、转了就发。发绝对的，走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着
+    /// （openspec 变更 entity-drift）。头朝哪不在这里，见 [`HEAD`]。
+    pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
+        if self.since >= RESYNC || (self.pos, self.turn, self.on_ground) != (pos, turn, on_ground) {
+            let [y_rot, x_rot] = turn;
             let _ = to.send(ClientboundEntityPositionSync { id, position: PositionPath::Linear(pos.to_array()), y_rot, x_rot, on_ground });
-            (self.pos, self.since) = (pos, 0);
-        } else {
-            let delta = delta.to_array();
-            let _ = match (moved || ground, turned) {
-                (true, true) => to.send(ClientboundMoveEntityPosRot { entity_id: id, delta, y_rot, x_rot, on_ground }),
-                (true, false) => to.send(ClientboundMoveEntityPos { entity_id: id, delta, on_ground }),
-                (false, true) => to.send(ClientboundMoveEntityRot { entity_id: id, y_rot, x_rot, on_ground }),
-                (false, false) => Ok(()),
-            };
-            self.pos = there;
+            *self = Track::new(pos, turn, on_ground);
         }
-        if self.turn[1] != y_head_rot {
-            let _ = to.send(ClientboundRotateHead { entity_id: id, y_head_rot });
-        }
-        (self.turn, self.on_ground) = (turn, on_ground);
     }
 }
 
@@ -180,6 +165,7 @@ struct Entry {
     own: u32,
     kind: Kind,
     at: Track,
+    head: f32,
     items: Items,
     link: i32,
     data: Vec<u8>,
@@ -226,7 +212,7 @@ impl Seen {
     fn mob(&mut self, m: &Mob, frozen: Option<bool>, to: &ConnectionHandle) {
         let id = wire(Class::Mob, m.id);
         let mut items = m.shown(frozen.unwrap_or(false));
-        let turn = [m.yaw, m.head, m.pitch];
+        let turn = [m.yaw, m.pitch];
         self.buf.clear();
         m.mod_data(&mut self.buf);
         let stamp = self.stamp;
@@ -259,7 +245,7 @@ impl Seen {
                 if start != Start::default() {
                     changed.push(put_start(start));
                 }
-                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), items: blank(), link: NO_LINK, data: Vec::new(), start, stamp })
+                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, data: Vec::new(), start, stamp })
             }
         };
         e.stamp = stamp;
@@ -273,6 +259,12 @@ impl Seen {
         }
 
         e.at.follow(id, m.pos, turn, m.on_ground, to);
+        if e.head != m.head {
+            e.head = m.head;
+            let mut o = FriendlyByteBuf::new();
+            o.write_float(m.head);
+            changed.push(DataValue { id: HEAD, serializer: serializer::FLOAT, value: o.into_vec().into() });
+        }
 
         changed.extend(items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put(k, a)));
         e.items = items;

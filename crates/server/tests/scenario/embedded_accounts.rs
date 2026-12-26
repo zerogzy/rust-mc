@@ -19,7 +19,7 @@ use protocol::{
     Uuid,
 };
 use server::lists::ServerOpListEntry;
-use server::{DedicatedServer, StartError, Tuning};
+use server::{DedicatedServer, StartError, Tuning, WorldSetup};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -58,11 +58,12 @@ impl TempDir {
         TempDir(path)
     }
 
-    /// 写好 `server.properties`：只听回环上的 QUIC、端口由系统分配、关着白名单；`extra` 里写了的键以它为准。
+    /// 写好 `server.properties`：只听回环上的 QUIC、端口由系统分配、关着白名单、超平坦（没有官方 jar 只开得了它）；
+    /// 视距取最小的，少加载些用不着的；`extra` 里写了的键以它为准。
     fn with(extra: &str) -> TempDir {
         let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
         let mut text = format!("{extra}\n");
-        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=-1", "white-list=false"] {
+        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=-1", "white-list=false", "level-type=minecraft:flat", "view-distance=2"] {
             if !extra.lines().any(|l| key(l) == key(line)) {
                 text.push_str(line);
                 text.push('\n');
@@ -100,7 +101,7 @@ impl TempDir {
     }
 
     fn try_start(&self) -> Result<DedicatedServer, StartError> {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..Default::default() })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Default::default() }, WorldSetup::plain())
     }
 
     #[track_caller]

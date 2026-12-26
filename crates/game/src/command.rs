@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, TitleCmd};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -68,6 +68,10 @@ pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
     out + rest
 }
 
+fn chat_color(color: Option<u32>) -> u32 {
+    color.map_or(WHITE, |c| 0xFF00_0000 | c)
+}
+
 fn view(i: &crate::drops::ItemEntity) -> ItemView {
     ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
@@ -109,12 +113,14 @@ impl<W: EditWorld> View for World<'_, W> {
 }
 
 /// 命令看到的这局游戏。
-struct Seen<'a, W> {
+struct Seen<'a, 's, W> {
     g: &'a mut Game,
     w: World<'a, W>,
+    /// 专用服务器的名单、连接。
+    server: Option<&'a mut (dyn ServerHost + 's)>,
 }
 
-impl<W: EditWorld> Host for Seen<'_, W> {
+impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn level(&self) -> &Level {
         &self.g.lv
     }
@@ -182,7 +188,7 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         self.g.moved();
     }
     fn message(&mut self, text: String, color: Option<u32>) {
-        self.g.cmd.chat.push((text, color.map_or(WHITE, |c| 0xFF00_0000 | c)));
+        self.g.cmd.chat.push((text, chat_color(color)));
     }
     fn title(&mut self, t: TitleCmd) {
         self.g.cmd.titles.push(t);
@@ -200,8 +206,33 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
     }
     fn players(&self) -> Vec<(u128, String)> {
-        let me = &self.g.cmd.me;
-        vec![(me.id(), me.name.clone())]
+        let me = self.g.present.then_some(&self.g.cmd.me);
+        me.into_iter().chain(self.g.others.iter().filter(|o| o.present).map(|o| &o.me)).map(|m| (m.id(), m.name.clone())).collect()
+    }
+    fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
+        let chat = if self.g.present && self.g.cmd.me.id() == id {
+            Some(&mut self.g.cmd.chat)
+        } else {
+            self.g.others.iter_mut().find(|o| o.present && o.me.id() == id).map(|o| &mut o.chat)
+        };
+        chat.map(|c| c.push((text, chat_color(color)))).is_some()
+    }
+    fn broadcast(&mut self, text: String, color: Option<u32>) {
+        for (id, _) in self.players() {
+            self.send_to(id, text.clone(), color);
+        }
+        if let Some(s) = &mut self.server {
+            s.log(Text::Literal(text));
+        }
+    }
+    fn player_limit(&self) -> i32 {
+        self.server.as_ref().map_or(8, |s| s.player_limit())
+    }
+    fn server(&mut self) -> Option<&mut dyn ServerHost> {
+        match &mut self.server {
+            Some(s) => Some(&mut **s),
+            None => None,
+        }
     }
     fn published(&self) -> Option<u16> {
         self.g.lan.port()
@@ -288,9 +319,13 @@ impl Game {
     }
 
     fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+        self.with_server(w, None, f)
+    }
+
+    fn with_server<W: EditWorld, R>(&mut self, w: &mut W, server: Option<&mut dyn ServerHost>, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         // 宿主要借整个 `Game`，引擎先拿出来
         let mut engine = std::mem::take(&mut self.cmd.engine);
-        let r = f(&mut engine, &mut Seen { g: self, w: World(w) });
+        let r = f(&mut engine, &mut Seen { g: self, w: World(w), server });
         self.cmd.engine = engine;
         r
     }
@@ -298,6 +333,11 @@ impl Game {
     /// 执行一行原版命令（不带 `/`）。`say`、`tellraw` 的话留在 `cmd.chat` 里。
     pub fn execute(&mut self, cmd: &str, level: PermissionLevel, w: &mut impl EditWorld) -> Outcome {
         self.with_engine(w, |engine, host| engine.execute(host, cmd, level))
+    }
+
+    /// 专用服务器的控制台执行一行（不带 `/`），4 级，只有原版的命令。
+    pub fn execute_console(&mut self, cmd: &str, w: &mut impl EditWorld, server: &mut dyn ServerHost) -> Outcome {
+        self.with_server(w, Some(server), |engine, host| engine.execute_console(host, cmd))
     }
 
     /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。
@@ -371,19 +411,24 @@ impl Game {
     /// 玩家发出一行指令，返回反馈，不翻译；命令自己说的话（say、tellraw）留在 `cmd.chat` 里，要显示在反馈前面。
     /// 重名时模组的优先；权限看世界允不允许作弊（[`Game::command_level`]）。玩家死着时照常执行，同原版。
     pub fn run_line(&mut self, line: &str, w: &mut impl EditWorld) -> Vec<Feedback> {
+        self.run_line_on(line, w, None)
+    }
+
+    /// 同 [`Self::run_line`]，`server` 是专用服务器的名单和连接。
+    pub fn run_line_on(&mut self, line: &str, w: &mut impl EditWorld, server: Option<&mut dyn ServerHost>) -> Vec<Feedback> {
         let words = self.cmd.words.clone();
-        self.run_line_with(line, w, &|key, args| fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))
+        self.run_line_with(line, w, server, &|key, args| fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))
     }
 
     /// `tr` 翻译模组开的界面的标题。
-    fn run_line_with(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Vec<Feedback> {
+    fn run_line_with(&mut self, line: &str, w: &mut impl EditWorld, server: Option<&mut dyn ServerHost>, tr: Tr) -> Vec<Feedback> {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
         let level = self.command_level();
         if self.mod_command(name) {
             self.run_mod(cmd, w, tr)
         } else if self.cmd.engine.has_command(name, level) {
-            self.execute(cmd, level, w).feedback
+            self.with_server(w, server, |engine, host| engine.execute(host, cmd, level)).feedback
         } else {
             let here = Text::Joined(vec![Text::literal(cmd), Text::translatable("command.context.here", &[])]);
             vec![Feedback::Failure(Text::translatable("command.unknown.command", &[])), Feedback::Failure(here)]
@@ -393,7 +438,7 @@ impl Game {
     /// 同 [`Self::run_line`]，变成要显示的几行。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
     /// 给没有连接的地方用（只有 `Game` 的测试）；玩家发的走包，见 `server::Server::requests`。
     pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
-        let feedback = self.run_line_with(line, w, tr);
+        let feedback = self.run_line_with(line, w, None, tr);
         let mut lines = std::mem::take(&mut self.cmd.chat);
         lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
         lines

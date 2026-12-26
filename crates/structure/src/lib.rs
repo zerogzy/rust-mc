@@ -9,6 +9,7 @@ pub mod block;
 pub mod geom;
 pub mod jigsaw;
 mod json;
+pub mod ln;
 pub mod nbt;
 pub mod pack;
 pub mod placement;

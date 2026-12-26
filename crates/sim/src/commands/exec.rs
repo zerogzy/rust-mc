@@ -165,6 +165,8 @@ impl<'a> Ctx<'a> {
         }
         match self.trace.as_mut().filter(|_| s.traced) {
             Some(trace) => trace.message(&text),
+            // 控制台没有聊天栏
+            None if s.console => self.feedback.push(Feedback::Success(Text::Literal(text))),
             None => self.host.message(text, color),
         }
     }
