@@ -10,7 +10,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
 use crate::commands::{ALL_SLOTS, err};
 use crate::effect::MobEffectInstance;
-use crate::item::{Stack, max_stack, take};
+use crate::item::take;
 use crate::level::Event;
 use crate::player::GameMode;
 use glam::{BVec3, DVec3};
@@ -51,31 +51,36 @@ pub fn nodes() -> Vec<Node> {
 
 // ---------------- 物品 ----------------
 
+/// 放进玩家的物品栏，放不下的掉在脚下。
+pub(in crate::commands) fn hand_over(c: &mut Ctx, stack: crate::item::Stack) {
+    let rest = c.host.give(stack);
+    let pos = c.host.player().pos;
+    let lv = c.host.level_mut();
+    match stack.with(rest) {
+        None => {
+            let pitch = ((lv.float() - lv.float()) * 0.7 + 1.0) * 2.0;
+            lv.sound_at(pos, "entity.item.pickup", 0.2, pitch);
+        }
+        Some(stack) => lv.events.push(Event::Throw { pos: pos + DVec3::Y * 0.5, vel: DVec3::ZERO, stack }),
+    }
+}
+
 fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let item = a.item("item")?;
-    let name = format!("[{}]", c.host.item_name(item));
+    let one = item.create(1)?;
+    let name = item.shown(c.host);
     let count = a.opt_int("count").unwrap_or(1);
-    let max = max_stack(item).max(1) as i32;
+    let max = one.map_or(1, |o| o.max().max(1) as i32);
     if count > max * 100 {
         return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
     }
-    let mut left = count;
+    // 给空气：照样报成功，什么也没有
+    let mut left = if one.is_some() { count } else { 0 };
     while left > 0 {
         let n = left.min(max);
         left -= n;
-        let stack = Stack::new(item, n as u8);
-        let rest = c.host.give(stack);
-        let pos = c.host.player().pos;
-        let lv = c.host.level_mut();
-        match stack.with(rest) {
-            None => {
-                let pitch = ((lv.float() - lv.float()) * 0.7 + 1.0) * 2.0;
-                lv.sound_at(pos, "entity.item.pickup", 0.2, pitch);
-            }
-            // 放不下的掉在脚下
-            Some(stack) => lv.events.push(Event::Throw { pos: pos + DVec3::Y * 0.5, vel: DVec3::ZERO, stack }),
-        }
+        hand_over(c, item.stack(n as u8));
     }
     let mut tally = Tally::default();
     tally.add(Who::Entity(EntityId::Player), 1);
@@ -122,6 +127,12 @@ fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, 
     if !spawnable(pos.floor()) {
         return Err(err("commands.teleport.invalidPosition", &[]));
     }
+    // Entity.teleport：骑着的先下来
+    c.cmds.dismount(c.host, e, false);
+    if e == EntityId::Player {
+        // ServerPlayer.teleportTo（resetCamera）
+        c.cmds.watch_from(c.host, None);
+    }
     // 没在滑翔的竖直速度清掉
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
     match e {
@@ -163,7 +174,34 @@ fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, 
             m.stop();
         }),
     }
+    // 骑着它的一起过去
+    c.cmds.place(c.host);
     Ok(())
+}
+
+/// `Entity.forceSetRotation`、`Entity.lookAt`：只转不动。
+pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32)) {
+    let pitch = pitch.clamp(-90.0, 90.0);
+    match e {
+        EntityId::Player => {
+            let p = c.host.player_mut();
+            (p.y_rot, p.x_rot) = (yaw, pitch);
+            (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+        }
+        EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+            let Some(i) = mobs.find(id) else { return };
+            let m = &mut mobs.list[i];
+            (m.yaw, m.yaw_o, m.head, m.head_o) = (yaw, yaw, yaw, yaw);
+            (m.pitch, m.pitch_o) = (pitch, pitch);
+        }),
+        EntityId::Thing(id) => {
+            if let Some(t) = c.cmds.thing_mut(id) {
+                (t.yaw, t.pitch) = (yaw, pitch);
+            }
+        }
+        // 掉落物没有朝向
+        EntityId::Item(_) => {}
+    }
 }
 
 fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -219,6 +257,10 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mode = a.mode("gamemode")?;
     if c.host.player().mode == mode {
         return Ok(0);
+    }
+    if mode == GameMode::Spectator {
+        // ServerPlayer.setGameMode
+        c.cmds.dismount(c.host, EntityId::Player, true);
     }
     c.host.player_mut().set_mode(mode);
     let name = match mode {

@@ -4,7 +4,7 @@ use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Player};
 
-use crate::{Game, Out, SLEEP_SPEED};
+use crate::{Game, Out};
 use crate::access::EditWorld;
 
 /// 坐着的地方：哪件家具、屁股在哪、脸朝哪（None = 随便转）。
@@ -217,17 +217,25 @@ impl Game {
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
                 let rules = &self.lv.game_rules;
                 let (weather, time) = (rules.on(sim::gamerules::Rule::ADVANCE_WEATHER), rules.on(sim::gamerules::Rule::ADVANCE_TIME));
+                let cx = self.time_ctx();
+                let service = self.lv.hooks.time_service();
                 if std::mem::take(&mut self.morning) {
-                    // TimeService.handleMorning；规则 `advance_weather` 关着时天气不清（`ServerLevel.tick`）
-                    if weather {
+                    // 规则 `advance_weather` 关着时天气不清，本来没下雨也不清（`ServerLevel.tick`）
+                    let clear = weather && (service.always_clears_weather() || self.lv.weather.is_raining());
+                    if let Some(s) = service.wake_message() {
+                        self.out.push(Out::Say(s, Vec::new()));
+                    }
+                    if clear {
                         self.lv.weather.reset();
                     }
-                    self.out.push(Out::Say("Tempus fugit!", Vec::new()));
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 && weather && time && self.enough_sleeping() {
-                    self.lv.weather.pass(SLEEP_SPEED as i32 - 1);
+                } else if n > 1 && weather && time && cx.sleeping {
+                    let more = service.weather_ticks(&cx);
+                    if more > 0 {
+                        self.lv.weather.pass(more);
+                    }
                 }
             }
             None if self.sleep_timer > 0 => {
@@ -278,9 +286,12 @@ impl Game {
         keep.on_death();
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         let previous_mode = self.player.previous_mode;
+        let attrs = self.player.vitals.attrs.after_death();
         self.player = Player::new(at, self.player.mode);
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
+        self.player.vitals.attrs = attrs;
+        self.player.vitals.health = self.player.vitals.max_health();
         // 不保留物品栏：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
         // 旁观者和规则 `keep_inventory` 开着时整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
         let keep_inventory = self.lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY);

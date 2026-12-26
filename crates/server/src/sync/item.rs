@@ -22,11 +22,11 @@ pub const PAIL: u32 = 1;
 pub const MILK: u8 = 0;
 pub const SPILT: u8 = 1;
 
-/// `tag`、`title` 是本进程表里的编号，只有内存连接两端是同一张表时才对。
+/// `tag`、`title`、`comps` 是本进程表里的编号，只有内存连接两端是同一张表时才对。
 fn put_stack(s: &Stack) -> DataValue {
-    let Stack { id, count, damage, tag, title } = *s;
+    let Stack { id, count, damage, tag, title, comps } = *s;
     let mut o = FriendlyByteBuf::new();
-    for n in [id, count as u32, damage as u32, tag, title] {
+    for n in [id, count as u32, damage as u32, tag, title, comps] {
         o.write_var_int(n as i32);
     }
     DataValue { id: STACK, serializer: 0, value: o.into_vec().into() }
@@ -35,7 +35,7 @@ fn put_stack(s: &Stack) -> DataValue {
 pub fn read_stack(v: &DataValue) -> Result<Stack, CodecError> {
     let mut i = ByteReader::new(&v.value);
     let mut n = || i.read_var_int().map(|n| n as u32);
-    Ok(Stack { id: n()?, count: n()? as u8, damage: n()? as u16, tag: n()?, title: n()? })
+    Ok(Stack { id: n()?, count: n()? as u8, damage: n()? as u16, tag: n()?, title: n()?, comps: n()? })
 }
 
 fn put_int(id: u8, n: u32) -> DataValue {

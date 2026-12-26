@@ -1,0 +1,515 @@
+//! 命令用的战利品表、谓词、物品修饰器、槽来源（openspec 变更 commands-items design.md D4～D8），照原版 26.3
+//! `world/level/storage/loot`。和 `sim::loot`（给模组 jar 掉落用的旧引擎）是两回事。
+//!
+//! 每一份都解析成闭包。引用别的 id 时只记 id，用到时再去 [`Loot`] 里找，所以可以互相引用；绕回自己时写警告、当没有。
+
+pub(super) mod arg;
+mod cond;
+mod ench;
+mod entry;
+mod func;
+mod item;
+mod number;
+mod predicate;
+pub(crate) mod read;
+
+pub(super) use arg::SlotsArg;
+pub(super) use cond::{Cond, Who, fits};
+pub(super) use ench::Enchantment;
+pub(super) use entry::Table;
+pub(super) use func::Func;
+pub(super) use item::{HOLDING, Item};
+pub(super) use read::P;
+
+use super::advancement::Advancement;
+use super::entity::EntityId;
+use super::exec::Ctx;
+use super::full_id;
+use super::function::TagBook;
+use super::slots::{Place, SlotSource};
+use crate::components;
+use crate::damage_type::{self, DamageType};
+use crate::item::{Slot, Stack};
+use glam::{DVec3, IVec3};
+use levelgen::RandomSource;
+use modjar::pack::Pack;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use world::BlockId;
+use world::log::warn;
+
+/// 数据文件的种类。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Kind {
+    Table,
+    Predicate,
+    Modifier,
+    Slots,
+    Int,
+    Float,
+    Enchantment,
+    /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
+    Advancement,
+    /// 伤害种类（变更 commands-entity-actions）。
+    Damage,
+}
+
+impl Kind {
+    const ALL: [Kind; 9] =
+        [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement, Kind::Damage];
+
+    /// 数据包里的目录，也是注册表的名字。
+    pub fn dir(self) -> &'static str {
+        match self {
+            Kind::Table => "loot_table",
+            Kind::Predicate => "predicate",
+            Kind::Modifier => "item_modifier",
+            Kind::Slots => "slot_source",
+            Kind::Int => "context_int_provider",
+            Kind::Float => "context_float_provider",
+            Kind::Enchantment => "enchantment",
+            Kind::Advancement => "advancement",
+            Kind::Damage => "damage_type",
+        }
+    }
+}
+
+/// 读好的一份。
+#[derive(Clone)]
+pub(crate) enum Made {
+    Table(Arc<Table>),
+    Cond(Cond),
+    Func(Func),
+    Slots(SlotSource),
+    Int(number::Int),
+    Float(number::Float),
+    Enchantment(Arc<Enchantment>),
+    Advancement(Arc<Advancement>),
+    /// 标签还没填。
+    Damage(Arc<DamageType>),
+}
+
+type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
+
+/// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
+#[derive(Default)]
+pub(crate) struct Loot {
+    vanilla: Option<Arc<Pack>>,
+    packs: Arc<Vec<Pack>>,
+    /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
+    files: HashMap<(Kind, String), (usize, String)>,
+    made: Mutex<HashMap<(Kind, String), Option<Made>>>,
+    /// 写得不对的，和原因。
+    bad: Mutex<Vec<(Kind, String, String)>>,
+    tags: Mutex<Tags>,
+    /// 熔炼配方：物品 id → (产物, 个数)。
+    smelt: OnceLock<HashMap<String, (String, i32)>>,
+    /// 能学会的配方：完整 id → 在配方书里有几条。
+    recipes: OnceLock<BTreeMap<String, i32>>,
+}
+
+/// 原版能学会的配方：(名字, 几条, 工作台合成出来的物品)（`tools/命令导出/recipes.py` 导出）。
+fn vanilla_recipes() -> impl Iterator<Item = (&'static str, i32, Option<Crafting>)> {
+    include_str!("../../../data/vanilla_recipes.txt").lines().filter_map(|l| {
+        let mut w = l.split(' ');
+        let (name, shows) = (w.next()?, w.next()?.parse().ok()?);
+        let made = w.next().map(|out| Crafting { id: name, out, need: w.next() });
+        Some((name, shows, made))
+    })
+}
+
+/// 工作台上的一个原版配方。
+#[derive(Clone, Copy)]
+struct Crafting {
+    id: &'static str,
+    out: &'static str,
+    /// 每一份材料能用哪些物品，`a|b;c`；个数不固定的没写。
+    need: Option<&'static str>,
+}
+
+impl Crafting {
+    /// 这些材料能不能一份对一份配上（不看摆法：产物一样的几个配方，材料都不一样）。
+    fn fits(&self, grid: &[&str]) -> bool {
+        fn pair(need: &[&str], grid: &[&str], used: &mut Vec<bool>) -> bool {
+            let Some((want, rest)) = need.split_first() else { return true };
+            (0..grid.len()).any(|i| {
+                if used[i] || !want.split('|').any(|w| w == grid[i]) {
+                    return false;
+                }
+                used[i] = true;
+                let ok = pair(rest, grid, used);
+                used[i] = false;
+                ok
+            })
+        }
+        self.need.is_none_or(|need| {
+            let need: Vec<&str> = need.split(';').collect();
+            need.len() == grid.len() && pair(&need, grid, &mut vec![false; grid.len()])
+        })
+    }
+}
+
+/// 工作台上用这些材料合成出这种物品的原版配方（完整 id）。
+pub(super) fn crafted_by(item: &str, grid: &[&str]) -> Vec<String> {
+    static BY: OnceLock<HashMap<&'static str, Vec<Crafting>>> = OnceLock::new();
+    let by = BY.get_or_init(|| {
+        let mut by: HashMap<_, Vec<_>> = HashMap::new();
+        for made in vanilla_recipes().filter_map(|r| r.2) {
+            by.entry(made.out).or_default().push(made);
+        }
+        by
+    });
+    by.get(item).into_iter().flatten().filter(|r| r.fits(grid)).map(|r| full_id(r.id)).collect()
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn json(b: &[u8]) -> Result<serde_json::Value, String> {
+    serde_json::from_slice(modjar::strip_bom(b)).map_err(|e| e.to_string())
+}
+
+impl Loot {
+    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>) -> Self {
+        let mut files = HashMap::new();
+        for (i, p) in vanilla.iter().map(|p| &**p).chain(packs.iter()).enumerate() {
+            let i = i + vanilla.is_none() as usize;
+            for kind in Kind::ALL {
+                files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
+            }
+        }
+        Self { vanilla, packs, files, ..Self::default() }
+    }
+
+    fn pack(&self, i: usize) -> Option<&Pack> {
+        match i.checked_sub(1) {
+            None => self.vanilla.as_deref(),
+            Some(i) => self.packs.get(i),
+        }
+    }
+
+    fn all_packs(&self) -> impl Iterator<Item = &Pack> {
+        self.vanilla.iter().map(|p| &**p).chain(self.packs.iter())
+    }
+
+    /// 世界数据包里的现在就读，写错的写警告（`SimpleJsonResourceReloadListener`）。
+    pub fn check(&self, book: &TagBook) {
+        for ((kind, id), (i, _)) in &self.files {
+            if *i > 0 && self.pack(*i).is_some_and(|p| !p.is_mod()) {
+                self.get(*kind, id, book);
+            }
+        }
+    }
+
+    /// 全部读一遍：有几份，和写得不对的。
+    pub fn check_all(&self, book: &TagBook) -> (usize, Vec<String>) {
+        let mut bad: Vec<String> = self.files.keys().filter(|(k, id)| self.get(*k, id, book).is_none()).map(|(k, id)| format!("{} {id}", k.dir())).collect();
+        bad.sort();
+        (self.files.len(), bad)
+    }
+
+    /// 有没有这个文件（写没写错不管）。
+    pub fn has(&self, kind: Kind, id: &str) -> bool {
+        self.files.contains_key(&(kind, id.to_string()))
+    }
+
+    /// 有哪些，排好序。
+    pub fn ids(&self, kind: Kind) -> Vec<&str> {
+        let mut v: Vec<&str> = self.files.keys().filter(|k| k.0 == kind).map(|k| k.1.as_str()).collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// 完整 id 对应的那一份；没有、写错了是 None。
+    pub fn get(&self, kind: Kind, id: &str, book: &TagBook) -> Option<Made> {
+        let key = (kind, id.to_string());
+        if let Some(m) = lock(&self.made).get(&key) {
+            return m.clone();
+        }
+        let (i, file) = self.files.get(&key)?;
+        let pack = self.pack(*i)?;
+        let p = P { book, old: pack.is_mod() };
+        let made = pack.read(file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| p.make(kind, id, &components::of_json(&v)));
+        let failed = |e: String| {
+            warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name));
+            lock(&self.bad).push((kind, id.to_string(), e));
+        };
+        let made = made.map_err(failed).ok();
+        lock(&self.made).insert(key, made.clone());
+        made
+    }
+
+    /// 读过的里面写得不对的：(名字, 原因)，按名字排。
+    pub fn bad(&self, kind: Kind) -> Vec<(String, String)> {
+        let mut all: Vec<_> = lock(&self.bad).iter().filter(|b| b.0 == kind).map(|b| (b.1.clone(), b.2.clone())).collect();
+        all.sort();
+        all
+    }
+
+    pub fn table(&self, id: &str, book: &TagBook) -> Option<Arc<Table>> {
+        match self.get(Kind::Table, id, book)? {
+            Made::Table(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    pub fn enchantment(&self, id: &str, book: &TagBook) -> Option<Arc<Enchantment>> {
+        match self.get(Kind::Enchantment, id, book)? {
+            Made::Enchantment(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// 伤害种类，标签填好。没有官方 jar 时原版的那些用导出的表；没有这种、文件写错了是 None。
+    pub fn damage_type(&self, id: &str, book: &TagBook) -> Option<&'static DamageType> {
+        let known = damage_type::vanilla().iter().find(|t| t.id == id);
+        let mut t = match self.get(Kind::Damage, id, book) {
+            Some(Made::Damage(t)) => (*t).clone(),
+            _ if self.has(Kind::Damage, id) => return None,
+            _ => known?.clone(),
+        };
+        let listed = |tag: &str| {
+            let file = self.tag("damage_type", &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
+            file || !self.official() && known.is_some_and(|k| k.is(tag))
+        };
+        t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
+        Some(damage_type::intern(t))
+    }
+
+    /// 有哪些伤害种类（补全用）。
+    pub fn damage_types(&self) -> Vec<&str> {
+        let mut v = self.ids(Kind::Damage);
+        v.extend(damage_type::vanilla().iter().map(|t| t.id.as_str()));
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。
+    pub fn tag(&self, dir: &str, id: &str) -> Option<Arc<Vec<String>>> {
+        let key = (dir.to_string(), id.to_string());
+        if let Some(t) = lock(&self.tags).get(&key) {
+            return t.clone();
+        }
+        let mut out = Vec::new();
+        let found = self.collect(dir, id, &mut out, &mut Vec::new()).then(|| Arc::new(out));
+        lock(&self.tags).insert(key, found.clone());
+        found
+    }
+
+    fn collect(&self, dir: &str, id: &str, out: &mut Vec<String>, seen: &mut Vec<String>) -> bool {
+        if seen.iter().any(|s| s == id) {
+            return true;
+        }
+        seen.push(id.to_string());
+        let Some((ns, path)) = id.split_once(':') else { return false };
+        let file = format!("data/{ns}/tags/{dir}/{path}.json");
+        let mut found = false;
+        let mut entries = Vec::new();
+        for p in self.all_packs() {
+            let Some(f) = p.read(&file).and_then(|b| world::tag::parse(&json(&b).ok()?).ok()) else { continue };
+            if f.replace {
+                entries.clear();
+            }
+            entries.extend(f.values);
+            found = true;
+        }
+        for e in entries {
+            if e.tag {
+                self.collect(dir, &e.id, out, seen);
+            } else if !out.contains(&e.id) {
+                out.push(e.id);
+            }
+        }
+        found
+    }
+
+    /// 给没给官方 jar。
+    pub fn official(&self) -> bool {
+        self.vanilla.is_some()
+    }
+
+    /// 附魔登没登记：原版的不算，引擎没有附魔（《内容取舍》）。
+    pub fn registered(&self, id: &str) -> bool {
+        self.files.get(&(Kind::Enchantment, id.to_string())).is_some_and(|f| f.0 > 0)
+    }
+
+    /// `EnchantCommand` 里往物品上附的那一步；不能附是 None。
+    pub fn enchant(&self, book: &TagBook, s: &Stack, id: &str, level: i32) -> Slot {
+        let e = self.enchantment(id, book)?;
+        let mut i = Item::of(s);
+        let have = i.get(ench::component(&i)).and_then(|t| t.as_compound().map(|c| c.keys().cloned().collect::<Vec<_>>())).unwrap_or_default();
+        if !e.supports(&i.id) || have.iter().any(|h| h == id || self.enchantment(h, book).is_some_and(|o| !e.compatible(id, h, &o))) {
+            return None;
+        }
+        ench::upgrade(&mut i, id, level);
+        i.stack()
+    }
+
+    /// 能学会的配方（`RecipeManager.getLearnableRecipes`）：完整 id → 配方书里有几条。
+    pub fn recipes(&self) -> &BTreeMap<String, i32> {
+        self.recipes.get_or_init(|| {
+            let mut all: BTreeMap<String, i32> = vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)).collect();
+            for p in self.packs.iter() {
+                for (id, file) in p.data("recipe", ".json") {
+                    let Some(v) = p.read(&file).and_then(|b| json(&b).ok()) else { continue };
+                    let Some(kind) = v["type"].as_str().map(full_id) else { continue };
+                    let kind = kind.strip_prefix("minecraft:").unwrap_or(&kind);
+                    if kind.starts_with("crafting_special_") || matches!(kind, "crafting_decorated_pot" | "brewing") {
+                        all.remove(&id);
+                        continue;
+                    }
+                    let n = &v["material_count"];
+                    let shows = if n.is_object() { n["max"].as_i64().unwrap_or(8) - n["min"].as_i64().unwrap_or(1) + 1 } else { 1 };
+                    all.insert(id, shows.clamp(0, 8) as i32);
+                }
+            }
+            all
+        })
+    }
+
+    /// 熔炼配方（`RecipeType.SMELTING`）：(产物, 个数)。
+    pub fn smelted(&self, id: &str) -> Option<(String, i32)> {
+        let all = self.smelt.get_or_init(|| {
+            let mut all = HashMap::new();
+            for p in self.all_packs() {
+                for (_, file) in p.data("recipe", ".json") {
+                    let Some(v) = p.read(&file).and_then(|b| json(&b).ok()).filter(|v| v["type"].as_str().is_some_and(|t| full_id(t) == "minecraft:smelting")) else { continue };
+                    let out = &v["result"];
+                    let Some(to) = out.as_str().or_else(|| out["id"].as_str()) else { continue };
+                    let made = (full_id(to), out["count"].as_i64().unwrap_or(1) as i32);
+                    // 26.3 是 id、`#标签` 或一串 id；1.21.1 是 {item}、{tag}
+                    let one = |v: &serde_json::Value| -> Vec<String> {
+                        let tag = v.as_str().and_then(|s| s.strip_prefix('#')).or_else(|| v["tag"].as_str());
+                        match tag {
+                            Some(t) => self.tag("item", &full_id(t)).map(|l| l.to_vec()).unwrap_or_default(),
+                            None => v.as_str().or_else(|| v["item"].as_str()).map(full_id).into_iter().collect(),
+                        }
+                    };
+                    let from = match &v["ingredient"] {
+                        serde_json::Value::Array(l) => l.iter().flat_map(one).collect(),
+                        v => one(v),
+                    };
+                    for f in from {
+                        all.entry(f).or_insert_with(|| made.clone());
+                    }
+                }
+            }
+            all
+        });
+        all.get(id).cloned()
+    }
+}
+
+// ---------------- 掷的时候 ----------------
+
+/// `LootContextParams`；没有的是 None。
+#[derive(Clone, Default)]
+pub(crate) struct Params {
+    pub origin: DVec3,
+    pub this: Option<EntityId>,
+    pub attacker: Option<EntityId>,
+    pub direct_attacker: Option<EntityId>,
+    pub attacking_player: Option<EntityId>,
+    pub target: Option<EntityId>,
+    pub interacting: Option<EntityId>,
+    pub block: Option<BlockId>,
+    /// 方块实体的位置。
+    pub block_entity: Option<IVec3>,
+    /// 外层 None = 没有工具；里层 None = 空手。
+    pub tool: Option<Slot>,
+    pub radius: Option<f32>,
+    /// 伤害的种类（完整 id）。
+    pub damage: Option<String>,
+    pub container: Option<Place>,
+    /// `ENCHANTMENT_LEVEL`
+    pub level: i32,
+    /// `ENCHANTMENT_ACTIVE`
+    pub active: Option<bool>,
+    pub luck: f32,
+}
+
+/// `LootContext`
+pub(crate) struct Env<'e, 'a> {
+    pub c: &'e mut Ctx<'a>,
+    pub rng: RandomSource,
+    pub p: Params,
+    pub book: Arc<TagBook>,
+    /// 正在进去的那几份（`visitedElements`）。
+    path: Vec<(Kind, String)>,
+}
+
+impl Env<'_, '_> {
+    /// 进到 id 引用的那一份里；没有、绕回来了是 `other`。
+    pub(super) fn follow<T>(&mut self, kind: Kind, id: &str, other: T, f: impl FnOnce(&mut Self, Made) -> T) -> T {
+        let book = self.book.clone();
+        let Some(m) = book.loot.get(kind, id, &book) else { return other };
+        self.enter(kind, id, other, |e| f(e, m))
+    }
+
+    fn enter<T>(&mut self, kind: Kind, id: &str, other: T, f: impl FnOnce(&mut Self) -> T) -> T {
+        if self.path.iter().any(|(k, i)| *k == kind && i == id) {
+            warn(format!("{} 里的 {id} 绕回了自己", kind.dir()));
+            return other;
+        }
+        self.path.push((kind, id.to_string()));
+        let out = f(self);
+        self.path.pop();
+        out
+    }
+
+    /// 工具的附魔等级；没有工具是 None。
+    fn tool_level(&self, id: &str) -> Option<i32> {
+        let s = self.p.tool.as_ref()?;
+        Some(s.as_ref().map_or(0, |s| item::level(components::get(s, "minecraft:enchantments").as_ref(), id)))
+    }
+}
+
+impl<'a> Ctx<'a> {
+    /// 建上下文（`LootContext.Builder.create`）：给了种子（不是 0）用种子，否则用随机序列，都没有用世界的随机数。
+    pub(super) fn env<T>(&mut self, p: Params, seed: i64, sequence: Option<&str>, f: impl FnOnce(&mut Env<'_, 'a>) -> T) -> T {
+        let world = self.host.level().seed;
+        let sequence = sequence.filter(|_| seed == 0);
+        let rng = match sequence {
+            _ if seed != 0 => RandomSource::legacy(seed),
+            Some(id) => self.cmds.sequences.take(id, world),
+            None => {
+                let lv = self.host.level_mut();
+                RandomSource::xoroshiro(((lv.random() as i64) << 32) | lv.random() as i64)
+            }
+        };
+        let book = self.cmds.lib.book.clone();
+        let mut e = Env { c: self, rng, p, book, path: Vec::new() };
+        let out = f(&mut e);
+        let rng = e.rng;
+        if let Some(id) = sequence {
+            self.cmds.sequences.put(id, &rng);
+        }
+        out
+    }
+
+    /// `LootTable.getRandomItems`：掷一次，拆成一叠一叠的；引擎没有的物品不在里面。
+    pub(crate) fn roll(&mut self, t: &Table, p: Params, seed: i64) -> Vec<Stack> {
+        self.env(p, seed, t.sequence.as_deref(), |e| t.items(e)).iter().filter_map(Item::stack).collect()
+    }
+
+    /// `LootTable.fill`：掷出来的打散，放进 `free` 这些空格子。返回 (第几格, 物品)。
+    pub(crate) fn roll_into(&mut self, t: &Table, p: Params, seed: i64, free: Vec<usize>) -> Vec<(usize, Stack)> {
+        self.env(p, seed, t.sequence.as_deref(), |e| t.fill(e, free))
+    }
+
+    pub(crate) fn test_loot(&mut self, cond: &Cond, p: Params) -> bool {
+        self.env(p, 0, None, |e| cond(e))
+    }
+
+    /// 把一叠物品过一遍修饰器（`ItemCommands.applyModifier`）：按最大堆叠截。
+    pub(crate) fn modify(&mut self, f: &Func, s: &Stack, p: Params) -> Slot {
+        let mut out = self.env(p, 0, None, |e| f(e, Item::of(s)));
+        out.count = out.count.min(out.max_stack());
+        out.stack()
+    }
+}
+
+#[cfg(test)]
+mod tests;

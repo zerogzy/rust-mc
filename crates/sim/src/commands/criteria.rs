@@ -32,7 +32,7 @@ impl Commands {
         host.with_mobs(&mut |mobs, _| slain = std::mem::take(&mut mobs.slain));
         let v = &host.player().vitals;
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
-        let rest = [v.food, v.air, v.guard.armor.floor() as i32, 0, 0];
+        let rest = [v.food, v.air, v.guard_now().armor.floor() as i32, 0, 0];
         if std::mem::replace(&mut self.seen.health, Some(health)) != Some(health) {
             self.score_all(host, "health", &me.name, |_| health.ceil() as i32);
         }

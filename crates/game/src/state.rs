@@ -3,14 +3,13 @@
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
 use glam::{DVec3, IVec3};
+use sim::hooks::TimeCtx;
 use sim::player::{GameMode, Player};
 use crate::drops::Drops;
 use crate::time::Time;
 
 /// 一刻多少秒。
 pub const TICK: f64 = 0.05;
-/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
-pub const SLEEP_SPEED: f64 = 110.0;
 
 /// 要本地一侧显示的提示。
 #[derive(Clone, Debug)]
@@ -36,8 +35,6 @@ pub struct Game {
     /// 掉落物。
     pub drops: Drops,
     pub time: Time,
-    /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
-    pub day_speed: [i32; 2],
     /// 一共跑了多少物理 tick（测试用）。
     pub ticks: u64,
     /// 模拟多远（区块）。
@@ -125,7 +122,6 @@ impl Game {
             mobs: sim::mob::Mobs::new(1),
             drops: Drops::new(),
             time: Time::new(0.0),
-            day_speed: [100; 2],
             ticks: 0,
             sim_radius: 8,
             spawned: false,
@@ -174,14 +170,9 @@ impl Game {
         if self.allow_commands { L::Owners } else { L::All }
     }
 
-    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
-    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.sleep.is_some() && self.enough_sleeping() {
-            return SLEEP_SPEED;
-        }
-        // 23500 天亮，12500 天黑
-        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
-        rate[night as usize] as f64 / 100.0
+    /// 给时间服务看的这一刻。
+    pub(crate) fn time_ctx(&self) -> TimeCtx {
+        TimeCtx { now: self.time.now(), sleeping: self.sleep.is_some() && self.enough_sleeping() }
     }
 
     /// 睡着的玩家够不够跳过夜晚（`SleepStatus.areEnoughSleeping`）：要 max(1, ⌈人数 × 规则 `players_sleeping_percentage` ÷ 100⌉) 个，
@@ -203,14 +194,16 @@ impl Game {
             return;
         }
         let sleeping = self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer);
-        let mut rate = self.time_rate(self.time.now(), self.day_speed);
-        if sleeping.is_none() {
+        let service = self.lv.hooks.time_service();
+        let (mut rate, through) = (service.rate(&self.time_ctx()), service.sleeps_through());
+        // 睡着时走到早上的快慢不受 `time rate` 影响
+        if sleeping.is_none() || !through {
             rate *= self.lv.clock_rate;
         }
         // `time pause` 停着时和面板上的暂停一样：睡够 100 刻照样到早上
         let paused = self.time.paused;
         self.time.paused |= self.lv.clock_rate == 0.0;
-        self.morning |= self.time.step(rate, sleeping);
+        self.morning |= self.time.step(rate, sleeping, through);
         self.time.paused = paused;
     }
 

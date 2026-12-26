@@ -23,6 +23,7 @@ mod touch;
 pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
+use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -432,9 +433,14 @@ pub struct Out {
     /// 老鼠翻完了哪个箱子、狐狸踩了哪里的蛋。
     pub pilfer: Vec<IVec3>,
     pub crush: Vec<IVec3>,
+    /// 玩家对生物做的、进度要看的事。
+    pub done: Vec<(Trigger, Done)>,
 }
 
 impl Out {
+    pub(crate) fn note(&mut self, t: Trigger, who: &[u32], hit: Option<Hit>) {
+        self.done.push((t, Done { who: who.iter().map(|&id| EntityId::Mob(id)).collect(), hit, ..Done::default() }));
+    }
     pub(crate) fn cry(&mut self, pos: DVec3, name: &'static str, volume: f32, pitch: f32) {
         if !name.is_empty() {
             self.events.push(Event::Cry { pos, name, volume, pitch });
@@ -454,9 +460,9 @@ impl Out {
 }
 
 /// View 的方块给碰撞用。
-pub struct Land<'a, V>(pub &'a V);
+pub struct Land<'a, V: ?Sized>(pub &'a V);
 
-impl<V: View> Blocks for Land<'_, V> {
+impl<V: View + ?Sized> Blocks for Land<'_, V> {
     #[inline]
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
         self.0.block(IVec3::new(x, y, z))
@@ -840,20 +846,24 @@ impl Mobs {
             let Some(d) = self.aside(i, |s, m| s.incoming(v, m, cause, original)) else { return false };
             (damage, invul) = d;
         }
+        let raw = damage;
         let m = &mut self.list[i];
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
-        if cause != Cause::Void {
+        if !cause.bypasses_resistance() {
             damage = m.resist(damage);
         }
-        if m.invul > 10 || damage <= 0.0 {
+        if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
             return false;
         }
         if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
-        if damage > 0.0 && self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
+        if by == PLAYER {
+            self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
+        }
+        if damage > 0.0 &&self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
             self.aside(i, |s, m| s.damage_post(v, m, cause, original, damage));
         }
         true
@@ -904,6 +914,7 @@ impl Mobs {
             // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
             if by == PLAYER && fate == harm::Fate::Die {
                 self.slain.push(id);
+                self.out.note(Trigger::PlayerKilledEntity, &[id], Some(Hit::player(cause, damage)));
             }
             return;
         }
@@ -1463,6 +1474,7 @@ impl Mobs {
                     // getKillCredit：刚被玩家打过的算玩家的
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.slain.push(m.id);
+                        self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
                     self.loot(v, m, 0);
                 }
@@ -1595,14 +1607,17 @@ impl Mobs {
             m.vel += dir * push * 0.2;
             (drag, gravity) = (0.91, 0.08);
         }
+        // 改过重力的照比例来（水里原来就是四分之一）
+        let gravity = if m.modified(crate::attribute::GRAVITY) { gravity * m.attribute_value(crate::attribute::GRAVITY) / 0.08 } else { gravity };
+        let step = m.attribute_or(crate::attribute::STEP_HEIGHT, spec.step);
         // 撞
         let bbox = m.bbox();
         let want = m.vel;
-        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { spec.step } else { 0.0 }), Ctx::default(), &mut self.boxes);
+        let leafy = collide::collect(w, &bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 }), Ctx::default(), &mut self.boxes);
         let mut mv = collide::collide_with_shapes(want, &bbox, &self.boxes);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
         if hit(mv) && m.on_ground {
-            let up = collide::collide_with_shapes(DVec3::Y * spec.step, &bbox, &self.boxes).y;
+            let up = collide::collide_with_shapes(DVec3::Y * step, &bbox, &self.boxes).y;
             let raised = bbox.offset(DVec3::Y * up);
             let flat = collide::collide_with_shapes(want.with_y(0.0), &raised, &self.boxes);
             let down = collide::collide_with_shapes(DVec3::Y * (want.y.min(0.0) - up), &raised.offset(flat), &self.boxes);
@@ -1624,7 +1639,7 @@ impl Mobs {
             m.vel.y = 0.0;
         }
         if land {
-            if m.fall > spec.safe_fall {
+            if m.fall > m.safe_fall() {
                 let (d, k) = (m.fall, if m.kind == Kind::Reindeer { 0.5 } else { 1.0 });
                 self.fall_damage(w.0, m, d, k);
             }
@@ -1645,7 +1660,8 @@ impl Mobs {
 
     /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。
     pub(crate) fn fall_damage(&mut self, v: &dyn View, m: &mut Mob, distance: f32, k: f32) {
-        self.wound(v, m, Cause::Fall, ((distance - m.kind.spec().safe_fall) * k).ceil());
+        let k = k * m.attribute_or(crate::attribute::FALL_DAMAGE_MULTIPLIER, 1.0) as f32;
+        self.wound(v, m, Cause::Fall, ((distance - m.safe_fall()) * k).ceil());
     }
 
     /// 走过的刻数；整群按住、世界停着的时候不变。

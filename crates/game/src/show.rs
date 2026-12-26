@@ -19,6 +19,8 @@ pub enum Source {
     Blocks,
     Neutral,
     Players,
+    /// `playsound` 写明的（`Level::SOUND_SOURCES` 里第几个）。
+    Of(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +41,8 @@ pub enum Show {
     LevelEvent { event: u32, pos: DVec3, data: BlockId },
     /// ClientboundSoundPacket。spread：放的时候音高再随机加减多少。
     Sound { sound: String, source: Source, pos: DVec3, volume: f32, pitch: f32, spread: f32 },
+    /// ClientboundStopSoundPacket：停掉这一类的、这个名字的；没写的不限。
+    StopSound { source: Option<u8>, sound: Option<String> },
     /// ClientboundLevelParticlesPacket。dist = 往各个方向散开多大。
     LevelParticles { particle: Particle, pos: DVec3, dist: DVec3, count: u32 },
     /// 命令和效果放的粒子（也是 ClientboundLevelParticlesPacket），参数原样带着。
@@ -94,6 +98,8 @@ impl Game {
                     let source = if name.starts_with("entity.lightning") { Source::Weather } else { Source::Blocks };
                     out.push(Show::Sound { sound: name, source, pos, volume, pitch, spread: 0.0 });
                 }
+                Lv::Play { pos, name, volume, pitch, source } => out.push(Show::Sound { sound: name, source: Source::Of(source), pos, volume, pitch, spread: 0.0 }),
+                Lv::StopSound { source, name } => out.push(Show::StopSound { source, sound: name }),
                 Lv::Rouse { .. } => {}
                 // 挥手命令（mod-interaction-events D10）：camera 在这之前已经交给 hooks::swing_cmds
                 Lv::Swing { .. } => {}
@@ -147,7 +153,7 @@ impl Game {
                             let k = (1.0 - d) * seen.first().copied().unwrap_or(0.0) as f64;
                             p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
                             if !p.flying {
-                                p.delta += dir.normalize_or_zero() * k;
+                                p.delta += dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE)));
                             }
                         }
                     }

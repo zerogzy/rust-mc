@@ -160,7 +160,7 @@ pub(crate) fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -217,7 +217,7 @@ pub(crate) fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), ..Stack::new(id, i.count) })
+    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -355,6 +355,9 @@ struct Inside {
     /// 模组方块实体自己的数据（mod-menus design.md D4）；没有、或者是空的就不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     extra: Option<sim::block_entity::Tag>,
+    /// 还没装的战利品表和种子（commands-items design.md D10）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loot: Option<(String, i64)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -379,6 +382,7 @@ impl Inside {
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
             extra: b.extra.save(),
+            loot: b.loot.clone(),
         }
     }
 
@@ -400,7 +404,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra }
+        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone() }
     }
 }
 
@@ -421,7 +425,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some())
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -603,6 +607,9 @@ struct VitalsData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effect_flags: Vec<(String, bool, bool)>,
     dead: Option<String>,
+    /// 改过的属性。
+    #[serde(default, skip_serializing_if = "sim::attribute::SavedAttrs::is_empty")]
+    attributes: sim::attribute::SavedAttrs,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -770,6 +777,9 @@ struct MobData {
     mod_data: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     modifiers: Vec<sim::mob::ext::SavedModifier>,
+    /// 改过的属性基础值。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bases: Vec<(String, f64)>,
 }
 
 impl PlayerData {
@@ -814,6 +824,7 @@ impl PlayerData {
                     effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
                     effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
                     dead: v.dead.clone(),
+                    attributes: v.attrs.save(),
                 }
             }),
             attachments: p.attachments.save(),
@@ -846,6 +857,7 @@ impl PlayerData {
             effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
             flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon }))).collect(),
             dead: d.dead.clone(),
+            attrs: sim::attribute::Attrs::load(&d.attributes),
             ..Default::default()
         };
     }
@@ -1018,8 +1030,8 @@ impl MobData {
         let c = &m.care;
         let care = m.kind.farm().then(|| CareData { food: c.food, body: c.body, hunger: c.hunger, starve: c.starve, milk: c.milk, taken: c.taken, egg: c.egg, truffle: c.truffle });
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
-        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers } = m.save_ext();
-        MobData { attachments, mod_data, modifiers, care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
+        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases } = m.save_ext();
+        MobData { attachments, mod_data, modifiers, bases, care, effects, leash: None, on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }
     }
 
     /// 附件按 `hooks` 里登记的类型认。
@@ -1054,7 +1066,7 @@ impl MobData {
             }
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
-            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone() }, hooks);
+            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone() }, hooks);
             Some(m)
         }
     }
