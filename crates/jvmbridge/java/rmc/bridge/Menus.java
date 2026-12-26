@@ -25,7 +25,7 @@ import net.rmc.Todo;
 public final class Menus {
     private Menus() {}
 
-    private static final int PER_SLOT = 5;
+    private static final int PER_SLOT = 6;
 
     private static AbstractContainerMenu menu;
     private static Component title;
@@ -199,16 +199,16 @@ public final class Menus {
     }
 
     /** 放得进时是这一格最多放几个，放不进是 0。 */
-    static int accepts(int index, int item, int count, int damage, int tag, int title) {
+    static int accepts(int index, int item, int count, int damage, int tag, int title, int comps) {
         if (menu == null) {
             return 0;
         }
-        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, title}, 0);
+        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, title, comps}, 0);
         Slot s = slot(index);
         return s.mayPlace(stack) ? s.getMaxStackSize(stack) : 0;
     }
 
-    /** Shift 点第 index 格。items 是全部格子现在的东西，每格五个数；返回搬完以后的。 */
+    /** Shift 点第 index 格。items 是全部格子现在的东西，每格六个数；返回搬完以后的。 */
     static int[] quickMove(int index, int[] items) {
         if (menu == null) {
             return items;
