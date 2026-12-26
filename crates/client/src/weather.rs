@@ -28,15 +28,15 @@ fn first_layer(n: &str) -> Option<u32> {
     Some(SPRITES.get()?.get(&format!("environment/{n}|0"))?.0 & !BIG)
 }
 
-pub fn emit(out: &mut Verts, lv: &Level, st: &Streamer, cam: DVec3, pt: f32) {
-    columns(out, lv, st, cam, pt);
+pub fn emit(out: &mut Verts, lv: &Level, weather: &sim::weather::Weather, st: &Streamer, cam: DVec3, pt: f32) {
+    columns(out, lv, weather, st, cam, pt);
     for b in &lv.bolts {
         bolt(out, b.seed, (b.pos - cam).as_vec3());
     }
 }
 
-fn columns(out: &mut Verts, lv: &Level, st: &Streamer, cam: DVec3, pt: f32) {
-    let rain = lv.weather.levels(pt)[0];
+fn columns(out: &mut Verts, lv: &Level, weather: &sim::weather::Weather, st: &Streamer, cam: DVec3, pt: f32) {
+    let rain = weather.levels(pt)[0];
     let (Some(wet), Some(snow)) = (first_layer("rain"), first_layer("snow")) else { return };
     if rain <= 0.0 {
         return;
