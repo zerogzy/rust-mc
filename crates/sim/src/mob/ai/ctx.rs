@@ -407,7 +407,7 @@ impl GoalCtx<'_> {
                     return false;
                 }
                 self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
-                self.mobs.foe = self.m.id; // 狗来帮主人
+                self.mobs.quarrel(id, self.m.id); // 狗来帮主人
                 true
             }
             EntityRef::Mob(id) => {
