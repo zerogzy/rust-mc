@@ -1,5 +1,5 @@
 //! 场景测试：能力 better-days（openspec 变更 better-days-mod，`specs/better-days/spec.md`）的全部场景。
-//! 没装模组时照原版的睡觉在 `crates/game/tests/scenario_world_rules_damage.rs`。
+//! 没装模组时照原版的睡觉在 `crates/game/tests/scenario/world_rules_damage.rs`。
 
 use game::access::EditWorld;
 use game::{Game, Out};

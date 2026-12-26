@@ -7,6 +7,7 @@ mod test_layout;
 mod game_authority;
 mod game_tick;
 mod menu_actions;
+mod time_service;
 mod vanilla_spawn;
 mod world_rules_damage;
 mod world_void;
