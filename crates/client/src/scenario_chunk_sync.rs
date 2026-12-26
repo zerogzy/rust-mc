@@ -10,13 +10,13 @@ use crate::replica::{Replica, deliver};
 use ::game::Game;
 use glam::DVec3;
 use net::{Address, ClientConfig, Identity, Net, NetConfig, QuicBind, Scheme, ServerAuth, ServerConfig, Target, WsBind};
-use protocol::game::block::ClientboundBlockEvent;
+use protocol::game::block::{ClientboundBlockEvent, ClientboundBlockUpdate};
 use protocol::game::chunk::{ChunkBody, ClientboundChunkBatchStart, ClientboundLevelChunk, ClientboundLevelChunkWithLight, ClientboundLevelNames};
 use protocol::{ClientConnection, ClientOptions, ConnectionHandle, HANDSHAKE_VERSION, Protocols, ServerOptions};
 use server::{EmbeddedHooks, Server};
 use sim::player::GameMode;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 use world::chunks::{Change, ChunkStore, Columns};
@@ -80,6 +80,8 @@ const ROWS: i32 = 128;
 struct Varied {
     /// 哪些线程来问过气候、放过矿：编一列两样都要做。
     threads: Arc<Mutex<Vec<ThreadId>>>,
+    /// 写锁拿着的时候问气候的都等着：编码就停在半路。
+    gate: Arc<RwLock<()>>,
 }
 
 fn hash(v: [i32; 4]) -> u64 {
@@ -122,6 +124,7 @@ impl ChunkGenerator for Varied {
     }
 
     fn climate(&self, cx: i32, cz: i32) -> Climate {
+        drop(self.gate.read().unwrap());
         self.threads.lock().unwrap().push(std::thread::current().id());
         Climate { temp: 0.3 + cx.rem_euclid(50) as f32 * 0.01, rain: (cx + cz) & 1 == 0, lapse: 0.05 / 40.0, from: 60 + cz }
     }
@@ -146,10 +149,10 @@ impl ChunkGenerator for Varied {
     }
 }
 
-fn varied(threads: Arc<Mutex<Vec<ThreadId>>>) -> Terrain {
+fn varied(threads: Arc<Mutex<Vec<ThreadId>>>, gate: Arc<RwLock<()>>) -> Terrain {
     let name = Identifier::of("rmc_test", "varied").unwrap();
     let dimension = DimensionType::new(name, MIN_Y, ROWS).unwrap();
-    Terrain::new(name, LevelStem { dimension, generator: name, settings: Default::default() }, Box::new(Varied { threads }))
+    Terrain::new(name, LevelStem { dimension, generator: name, settings: Default::default() }, Box::new(Varied { threads, gate }))
 }
 
 // ---------------- 两端 ----------------
@@ -211,14 +214,16 @@ struct Stage {
     /// 谁在哪一列、看多远；不在里面的不发给他。
     views: BTreeMap<String, View>,
     clients: Vec<Client>,
-    threads: Arc<Mutex<Vec<ThreadId>>>,
+    gate: Arc<RwLock<()>>,
+    threads:Arc<Mutex<Vec<ThreadId>>>,
 }
 
 impl Stage {
     /// `loaded` = 数据那一半的视距，要大过所有玩家的视野。
     fn new(loaded: i32) -> Self {
         let threads: Arc<Mutex<Vec<ThreadId>>> = Arc::default();
-        Self::with(Arc::new(varied(threads.clone())), loaded, threads)
+        let gate: Arc<RwLock<()>> = Arc::default();
+        Self { gate: gate.clone(), ..Self::with(Arc::new(varied(threads.clone(), gate)), loaded, threads) }
     }
 
     fn with(terrain: Arc<Terrain>, loaded: i32, threads: Arc<Mutex<Vec<ThreadId>>>) -> Self {
@@ -233,6 +238,7 @@ impl Stage {
             center: (0, 0),
             views: BTreeMap::new(),
             clients: Vec::new(),
+            gate: Arc::default(),
             threads,
         }
     }
@@ -301,6 +307,12 @@ impl Stage {
             assert!(start.elapsed() < WAIT, "一直发不完，还有 {left} 列");
             nap();
         }
+        self.fence();
+    }
+
+    /// 等到已经发出去的包客户端都收完了。
+    fn fence(&mut self) {
+        let start = Instant::now();
         // 栅栏：整列和方块改动走两条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
         let before: Vec<u32> = self.clients.iter().map(Client::fences).collect();
         for p in &self.server.players {
@@ -517,6 +529,86 @@ fn 一列一刻改了很多格() {
     s.finish();
     s.same(0);
     s.same(1);
+}
+
+// chunk-sync / 网络上的玩家得到同样的世界（没有单独的场景：一列编了好几刻，中间改的不能丢）
+#[test]
+fn 编的时候改了() {
+    let mut s = standing(Scheme::Quic);
+    let gate = s.gate.clone();
+    let shut = gate.write().unwrap();
+    for i in 0..5 {
+        s.tick();
+        assert!(s.store.set_block(3, 50 + i, 3, id("glass")));
+    }
+    s.tick();
+    assert_eq!(s.server.chunks.encoded, 0, "前提：一列都还没编好");
+    drop(shut);
+    s.finish();
+    s.same(0);
+}
+
+// chunk-sync / 网络上的玩家得到同样的世界（没有单独的场景：走开以后改的，回来要看得到）
+#[test]
+fn 走开又回来() {
+    let mut s = standing(Scheme::Quic);
+    s.finish();
+    let p = [5, 50, 5];
+    assert!(s.store.set_block(p[0], p[1], p[2], id("glass")));
+    s.finish();
+    assert_eq!(s.clients[0].block(p), Some(id("glass")), "前提：在的时候收到了改动");
+    // 数据还加载着（两处都在加载范围里），只是他看不见
+    s.views.insert("A".into(), view((6, 0), 2));
+    s.finish();
+    assert!(!s.clients[0].has((0, 0)), "前提：撤掉了");
+    assert!(s.store.set_block(p[0], p[1], p[2], id("torch")));
+    s.tick();
+    // 走到这一列也卸了：回来时整列是重新编的，里面已经是新的，客户端不能拿以前收到的改动盖上去
+    s.center = (30, 0);
+    s.views.insert("A".into(), view((30, 0), 2));
+    s.finish();
+    assert!(s.store.column(0, 0).is_none(), "前提：数据那一半也卸了");
+    s.center = (0, 0);
+    s.views.insert("A".into(), view((0, 0), 6));
+    s.finish();
+    s.same(0);
+}
+
+// chunk-sync / 网络上的玩家得到同样的世界（没有单独的场景：改动走另一条通道，可能比名字表先到）
+#[test]
+fn 改动比名字表先到() {
+    let mut s = Stage::new(2);
+    s.load([(0, 0)]);
+    s.join("A", Scheme::Quic);
+    let to = s.connection();
+    to.send(ClientboundBlockUpdate { pos: [3, 50, 3], block_state: id("glass") }).unwrap();
+    s.fence();
+    // 整列是这条改动以前的（批次写着含前 0 条）
+    to.send(level_names(&Names::local(None), MIN_Y, ROWS)).unwrap();
+    send_column(&to, &s);
+    s.fence();
+    s.clients[0].healthy();
+    assert_eq!(s.clients[0].block([3, 50, 3]), Some(id("glass")));
+}
+
+// chunk-sync / 副本能直接画（没有单独的场景：换掉手里的列时，不同的格子要说出来，光照才会重算）
+#[test]
+fn 换了一份列() {
+    let mut s = Stage::new(2);
+    s.load([(0, 0)]);
+    s.join("A", Scheme::Quic);
+    let to = s.connection();
+    to.send(level_names(&Names::local(None), MIN_Y, ROWS)).unwrap();
+    send_column(&to, &s);
+    s.fence();
+    s.clients[0].log.clear();
+    let p = [3, 50, 3];
+    assert!(s.store.set_block(p[0], p[1], p[2], id("torch")));
+    send_column(&to, &s);
+    s.fence();
+    let c = &s.clients[0];
+    assert_eq!(c.block(p), Some(id("torch")));
+    assert!(matches!(&c.log[..], [Change::Load((0, 0), _), Change::Blocks { blocks, .. }] if blocks[..] == [(p, id("torch"))]), "先换列，再说哪一格不同");
 }
 
 // ---------------- 编码不占逻辑线程 ----------------
@@ -785,7 +877,7 @@ fn 网格和光照一样() {
     s.load(v.columns());
     s.views.insert("A".into(), v);
     s.join("A", Scheme::Quic);
-    let terrain = Arc::new(varied(Arc::default()));
+    let terrain = Arc::new(varied(Arc::default(), Arc::default()));
     let h = terrain.height();
     let mut p = Pair {
         single: Streamer::new(terrain, DRAW, POOLS.clone()),
