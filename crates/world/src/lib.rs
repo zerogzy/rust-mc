@@ -14,6 +14,7 @@ pub mod climate;
 pub mod extra;
 pub mod farm;
 pub mod fast;
+pub mod flat;
 pub mod furniture;
 pub mod generated;
 pub mod generator;

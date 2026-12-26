@@ -26,7 +26,7 @@ fn flat(top: i32, id: BlockId, code: &'static str) -> Terrain {
     stub::terrain(Stub::flat(top, id, code), None, &Default::default())
 }
 
-/// vanilla-terrain / world-generator / 现有两种世界不变 / 真实地球的代码
+/// vanilla-terrain / world-generator / 厚平地和真实地球不变 / 真实地球的代码
 #[test]
 fn earth_code_on_flat_ground() {
     let opened = [(200, STONE, "Cfb", u128::MAX), (90, GRASS, "ET", 0)].map(|(top, id, code, open)| {

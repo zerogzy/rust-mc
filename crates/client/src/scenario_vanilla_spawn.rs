@@ -154,19 +154,30 @@ fn jar_old_save_has_no_world_spawn() {
     assert!(game.spawned, "读档的玩家不用再找落脚的地方");
 }
 
-/// vanilla-terrain / 原版世界的世界出生点 / 别的预设不变（超平坦）
+/// vanilla-terrain / 原版世界的世界出生点 / 没有出生区块的世界（厚平地）
 #[test]
 fn flat_world_has_no_world_spawn() {
-    let mut g = Rig::create("spawn-flat", None);
+    let mut g = Rig::create("spawn-flat", Some("rmc:thick_flat"));
     let game = g.game();
-    assert_eq!(game.world_spawn, None, "超平坦没有世界出生点");
+    assert_eq!(game.world_spawn, None, "厚平地没有世界出生点");
     let p = game.player.pos;
     assert_eq!((p.x, p.z), (0.5, 0.5), "玩家应照原来的规则从原点落地");
     assert!(!game.spawned, "玩家应等加载好再落地");
     g.close();
     let v = g.json();
-    assert_eq!(v["terrain"], "flat-1", "前提：这是超平坦世界");
-    assert!(!v.contains_key("world_spawn"), "超平坦的 world.json 里不应有 world_spawn");
+    assert_eq!(v["generator"]["preset"], "rmc:thick_flat", "前提：这是厚平地");
+    assert!(!v.contains_key("world_spawn"), "厚平地的 world.json 里不应有 world_spawn");
+}
+
+/// vanilla-terrain / 原版世界的世界出生点 / 超平坦
+#[test]
+fn vanilla_flat_world_spawn() {
+    let mut g = Rig::create("spawn-vanilla-flat", None);
+    assert_eq!(g.game().world_spawn, Some(IVec3::new(0, -60, 0)), "超平坦的世界出生点在出生区块 (0, 0) 的第一格、草面上");
+    g.close();
+    let v = g.json();
+    assert_eq!(v["generator"]["preset"], "minecraft:flat", "前提：这是超平坦世界");
+    assert_eq!(v["world_spawn"], serde_json::json!([0, -60, 0]), "world.json 里的世界出生点");
 }
 
 /// vanilla-terrain / 世界出生点记进存档 / 指南针
