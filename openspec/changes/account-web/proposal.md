@@ -26,5 +26,5 @@
 
 ## Impact
 
-- 只动 `crates/account_server`；新依赖 `pulldown-cmark`（公告、通知、上传须知用 Markdown），纯 Rust。
+- 只动 `crates/account_server`；新依赖 `pulldown-cmark`（公告、通知、上传须知用 Markdown），纯 Rust；工作区已有的 `ureq` 从测试依赖改成正式依赖（向 reCAPTCHA 核对答案）。
 - 数据库加会话、通知、举报、改过的界面文字、接口日志几张表；`account-server` 建的数据目录直接能用。
