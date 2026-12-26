@@ -513,6 +513,8 @@ pub struct Mobs {
     /// 天黑着。
     dark: bool,
     crowed: bool,
+    /// 装着农夫琐事2：牛猪羊鸡怕生、要喂、会饿，蛋摆着孵，有老鼠和偷鸡的。没装时照原版（openspec 变更 vanilla-livestock）。
+    ranch: bool,
     crows: Vec<(u64, DVec3)>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
@@ -559,6 +561,7 @@ impl Mobs {
             raided: HashSet::new(),
             dark: false,
             crowed: false,
+            ranch: crate::farm::installed(),
             crows: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -646,6 +649,8 @@ impl Mobs {
             if m.on > 0 {
                 m.on += base - 1;
             }
+            // 装着农夫琐事2 时养熟的，现在没装：就是普通的动物
+            m.set(flag::TRUST, self.ranch && m.has(flag::TRUST));
             self.add(m);
         }
     }
@@ -1108,7 +1113,7 @@ impl Mobs {
     /// 扔一个蛋。
     pub fn throw_egg(&mut self, name: &str, eye: DVec3, dir: DVec3) -> bool {
         let hatch = match name {
-            // 鸡蛋只有摆在干草块上才孵得出来
+            // 装着农夫琐事2 时，鸡蛋只有摆在干草块上才孵得出来（见 tick_shots）
             "egg" => Kind::Chicken,
             "pheasant_egg" => Kind::Pheasant,
             "turkey_egg" => Kind::Turkey,
@@ -1168,14 +1173,16 @@ impl Mobs {
         let radius = (world.radius.min(RANGE) * 16) as f64;
         self.dark = world.night();
         self.populate(v, players);
-        self.infest(v);
-        if !world.night() {
-            self.raided.clear();
-        } else if self.tick % 80 == 0 {
-            players.iter().for_each(|p| self.raid(v, p));
+        if self.ranch {
+            self.infest(v);
+            if !world.night() {
+                self.raided.clear();
+            } else if self.tick % 80 == 0 {
+                players.iter().for_each(|p| self.raid(v, p));
+            }
+            self.crow(world.day);
+            self.tick_pails(&w);
         }
-        self.crow(world.day);
-        self.tick_pails(&w);
         self.grid.build(&self.list);
         if self.tick % 10 == 0 {
             players.iter().filter(|p| p.staff && p.seen).for_each(|p| self.tighten(p));
@@ -1336,15 +1343,16 @@ impl Mobs {
         if m.peck == 0 {
             m.peck = self.between(30, 630) as u16;
         }
-        if m.kind == Kind::Chicken {
+        if m.kind == Kind::Chicken && self.ranch {
             self.lay(w, m);
         } else if !m.baby() {
             m.egg -= 1;
             if m.egg == 0 {
                 m.egg = self.between(6000, 12000) as u16;
-                // 野生的到处下蛋会堆一地掉落物：只有养着的才真掉
-                if m.has(flag::KEEP) {
-                    self.out.cry(m.pos, "entity.chicken.egg", 1.0, 1.0);
+                // 雉鸡、火鸡野生的到处下蛋会堆一地掉落物：只有养着的才真掉。鸡照原版（Chicken.aiStep），都掉
+                if m.has(flag::KEEP) || m.kind == Kind::Chicken {
+                    let pitch = if m.kind == Kind::Chicken { (self.f() - self.f()) * 0.2 + 1.0 } else { 1.0 };
+                    self.out.cry(m.pos, "entity.chicken.egg", 1.0, pitch);
                     self.out.drop(m.pos, m.kind.spec().egg.unwrap(), 1);
                 }
             }
@@ -1656,7 +1664,7 @@ impl Mobs {
             s.vel = s.vel * 0.99 - DVec3::Y * 0.03;
             if gone {
                 // ThrownEgg：八分之一孵一只，其中三十二分之一孵四只
-                if let Some(kind) = s.hatch.filter(|k| *k != Kind::Chicken)
+                if let Some(kind) = s.hatch.filter(|k| !self.ranch || *k != Kind::Chicken)
                     && self.n(8) == 0
                 {
                     for _ in 0..if self.n(32) == 0 { 4 } else { 1 } {

@@ -766,7 +766,7 @@ impl Edits<'_> {
     fn use_composter(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let n = num(id, "level");
         if n == 8 {
-            if let Some(s) = Stack::named("mature_compost", 1) {
+            if let Some(s) = crate::farm::compost() {
                 self.pop(p, s);
             }
             self.set(p, with(id, "level", "0"));
@@ -993,9 +993,11 @@ impl Edits<'_> {
             }
             // 玻璃瓶从水里装一瓶（水不会少）
             "glass_bottle" => {
-                let ok = kind(self.get(hit)) == Kind::Liquid && self.water_at(hit);
+                // 水瓶是农夫琐事2 的；原版的药水还没有，没装时瓶子留着
+                let full = Stack::named("water_bottle", 1);
+                let ok = full.is_some() && kind(self.get(hit)) == Kind::Liquid && self.water_at(hit);
                 if ok {
-                    h.trade(Stack::named("water_bottle", 1));
+                    h.trade(full);
                     self.lv.sound(hit, "item.bottle.fill", 1.0, 1.0);
                 }
                 ok

@@ -195,9 +195,7 @@ fn 默认启动没有老模组() {
     in_child("默认启动没有老模组", || {
         let rules = RulesDir::new();
         modlist::start(None, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("默认的模组列表应能启动：{e}"));
-        let mut left = old_content(world::old::ALL);
-        left.sort();
-        assert_eq!(left, ["farmersdelight:fried_egg", "farmersdelight:milk_bottle"], "只该剩农夫琐事2 自带的两样");
+        assert_eq!(old_content(world::old::ALL), [""; 0], "老模组的东西不应在");
         let r = modapi::reg();
         let extra: Vec<usize> = (10..r.tabs.len()).filter(|&i| !r.tabs[i].is_empty() && !r.mod_tabs.iter().any(|m| m.index == i)).collect();
         assert!(extra.is_empty(), "老模组的创造栏页应是空的，还有东西的是 {extra:?}");
@@ -218,7 +216,7 @@ fn 只装沉浸工程() {
         let rules = RulesDir::new();
         modlist::start(Some(&["immersiveengineering"]), &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("应能启动：{e}"));
         assert!(modapi::reg().find("immersiveengineering:cokebrick").is_some(), "应有沉浸工程的焦炉砖");
-        let others: Vec<&str> = world::old::ALL.iter().copied().filter(|id| !["immersiveengineering", "farmersdelight"].contains(id)).collect();
+        let others: Vec<&str> = world::old::ALL.iter().copied().filter(|id| *id != "immersiveengineering").collect();
         assert_eq!(old_content(&others), [""; 0], "别的老模组的东西不应在");
         assert!(modapi::rules().book.iter().any(|x| x.out.name() == "cokebrick"), "应有焦炉砖的配方");
     });

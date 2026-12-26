@@ -217,7 +217,7 @@ impl Mobs {
 
     /// 认生的这会儿躲多远；None = 不躲。
     pub(super) fn wary_range(&self, env: &Env, m: &Mob) -> Option<f64> {
-        if !m.wary() || env.staff || m.leash.is_some() {
+        if !self.ranch || !m.wary() || env.staff || m.leash.is_some() {
             return None;
         }
         let food = [env.held, env.off].into_iter().flatten().any(|h| m.kind.spec().food.contains(&h));

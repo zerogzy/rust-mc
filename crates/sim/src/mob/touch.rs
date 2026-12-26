@@ -55,8 +55,15 @@ impl Mobs {
             Used::Pass => {}
             u => return u,
         }
-        if let Some(u) = self.tend(i, h, env, get) {
-            return u;
+        if self.ranch {
+            if let Some(u) = self.tend(i, h, env, get) {
+                return u;
+            }
+        } else if kind == Kind::Cow && h == "bucket" && !baby {
+            // 原版 AbstractCow.mobInteract：空桶直接换成一桶奶
+            self.list[i].set(flag::KEEP, true);
+            self.out.cry(pos, "entity.cow.milk", 1.0, 1.0);
+            return Used::Trade("milk_bucket");
         }
         // 屠宰工艺 ButcherKnifeItem：能剪的先剪，再一刀宰了，掉 butcher_knife/<动物> 那张表
         if h == "butcher_knife"

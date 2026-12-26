@@ -146,6 +146,16 @@ fn limit(id: BlockId) -> Option<(u32, u32)> {
     }
 }
 
+/// 装没装农夫琐事2（`world::old`）。没装时庄稼、堆肥桶、桶和蛋照原版（openspec 变更 vanilla-livestock）。
+pub fn installed() -> bool {
+    world::old::on("farmers_dislikes")
+}
+
+/// 堆满的堆肥桶出什么：熟肥；没装农夫琐事2 时是原版的骨粉。
+pub(crate) fn compost() -> Option<Stack> {
+    Stack::named("mature_compost", 1).or_else(|| Stack::named("bone_meal", 1))
+}
+
 impl Edits<'_> {
     pub(crate) fn note(&mut self, key: &'static str, args: Vec<String>) {
         self.lv.events.push(Event::Note { key, args });
@@ -262,6 +272,9 @@ impl Edits<'_> {
 
     /// 漏斗 p 旁边（下、四周）有没有槽、堆肥桶要补：一次一份。
     pub(crate) fn hopper_feed(&mut self, p: IVec3) -> bool {
+        if !installed() {
+            return false;
+        }
         for d in [DOWN, HORIZONTAL[0], HORIZONTAL[1], HORIZONTAL[2], HORIZONTAL[3]] {
             let q = p + vec(d);
             let id = self.get(q);
@@ -437,7 +450,7 @@ impl Edits<'_> {
 
     /// 耕地上长出杂草：空着的、庄稼还没长到六成的。
     pub(crate) fn weed(&mut self, p: IVec3) {
-        if self.int(WEEDS) != 0 {
+        if !installed() || self.int(WEEDS) != 0 {
             return;
         }
         let id = self.get(p);
@@ -453,11 +466,14 @@ impl Edits<'_> {
 
     /// 骨粉最多催到倒数第二段。返回 false = 已经到头，不给催。
     pub(crate) fn may_boost(&mut self, p: IVec3) -> bool {
-        limit(self.get(p)).is_none_or(|(age, max)| age < max)
+        !installed() || limit(self.get(p)).is_none_or(|(age, max)| age < max)
     }
 
     /// 催过头了退回倒数第二段；到了倒数第二段返回 true。
     pub(crate) fn hold_back(&mut self, p: IVec3) -> bool {
+        if !installed() {
+            return false;
+        }
         let id = self.get(p);
         let Some((age, max)) = limit(id) else { return false };
         if age > max {
@@ -511,6 +527,9 @@ impl Edits<'_> {
 
     /// 玩家亲手挖掉一格（生存）。
     pub(crate) fn reaped(&mut self, p: IVec3, id: BlockId) {
+        if !installed() {
+            return;
+        }
         if kind(id) == Kind::Dung && on(id, "natural") {
             self.tip("farm.msg.first_mature_compost");
         }
@@ -558,6 +577,9 @@ impl Edits<'_> {
 
     /// 拿着这些东西点方块。
     pub(crate) fn farm_item(&mut self, u: &Use, name: &str, h: &mut Hand) -> bool {
+        if !installed() {
+            return false;
+        }
         if name == "mature_compost" {
             let ok = self.compost_field(u.pos);
             if ok {
@@ -643,7 +665,7 @@ impl Edits<'_> {
         if kind(id) != Kind::Composter || num(id, "level") != 8 {
             return false;
         }
-        let Some(s) = Stack::named("mature_compost", 1) else { return false };
+        let Some(s) = compost() else { return false };
         if crate::item::insert(&mut self.entity(hopper).items, s) != 0 {
             return false;
         }

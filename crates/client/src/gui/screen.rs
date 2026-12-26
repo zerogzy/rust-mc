@@ -1935,6 +1935,9 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
 
 /// 农夫琐事2 的说明（FarmItemTooltips、各个物品的 appendHoverText）。
 fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
+    if !sim::farm::installed() {
+        return;
+    }
     let n = s.name();
     let mut range = String::new();
     let bucket = sim::farm::bucket_of(n);

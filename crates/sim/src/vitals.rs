@@ -455,7 +455,9 @@ pub fn food(name: &str) -> Option<Food> {
         "rabbit_stew" => Food { left: Some("bowl"), ..f(10, 0.6) },
         "honey_bottle" => Food { left: Some("glass_bottle"), always: true, ticks: 40, drink: true, ..f(6, 0.1) },
         // 农夫琐事2：桶里的奶分三份喝，一瓶是一份
-        "milk_bucket" => Food { left: Some("partial_milk_bucket_2"), ..milk },
+        "milk_bucket" if crate::farm::installed() => Food { left: Some("partial_milk_bucket_2"), ..milk },
+        // 原版 Consumables.MILK_BUCKET：不顶饿，一口喝完还个空桶
+        "milk_bucket" => Food { left: Some("bucket"), always: true, drink: true, ..f(0, 0.0) },
         "partial_milk_bucket_2" => Food { left: Some("partial_milk_bucket_1"), ..milk },
         "partial_milk_bucket_1" => Food { left: Some("bucket"), ..milk },
         "milk_bottle" => Food { left: Some("glass_bottle"), ..milk },

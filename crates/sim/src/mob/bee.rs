@@ -77,9 +77,9 @@ const MEAL: u16 = 12000;
 const REFILL: u64 = 6000;
 const FLOWERS: usize = 8192;
 
-/// 人放的蜂箱（要喂）。
+/// 人放的蜂箱（要喂）。农夫琐事2 的，没装时蜂箱和蜂巢一样。
 pub fn managed(id: world::BlockId) -> bool {
-    id != world::AIR && reg().block(id).name == "beehive"
+    id != world::AIR && reg().block(id).name == "beehive" && crate::farm::installed()
 }
 
 impl Mob {
