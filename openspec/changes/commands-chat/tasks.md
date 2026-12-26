@@ -45,8 +45,8 @@
 ## 7. 收尾
 
 - [x] 7.1 自查一次：场景对照表、通读 `git diff origin/main...HEAD`、数值抽查原版源码、变异检查；写 `review.md`
-- [ ] 7.2 `bench_hooks` 跑一次，写 `bench.md`（12-26 10:20 的公告：基线没有了，只记自己分支的数字）；没做的写 `debt.md`
-- [ ] 7.3 `git fetch origin`、`git merge origin/main`；推分支让 CI 跑，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过
-- [ ] 7.4 拿 `merge.lock`：归档、`git merge --no-ff` 合回 main、推送、删分支、放锁
-- [ ] 7.5 收尾说明 `rust-mc-wt\demo\commands-chat收尾说明.md`，留言板追加一行（含"接口："和给命令乙的 `commands-core` 要改的话）
-- [ ] 7.6 聊天栏折行（看截图时发现 `/help` 的长用法画到聊天栏外面）：`client/src/gui/chat.rs`，单元测试在同一个文件；合回之前做，视图重跑一次
+- [x] 7.2 `bench_hooks` 跑一次（没抢到独占位子，和旧程序交替跑），写 `bench.md`（12-26 10:20 的公告：基线没有了，只记自己分支的数字）；没做的写 `debt.md`
+- [x] 7.3 `git fetch origin`、`git merge origin/main`；推分支让 CI 跑，本机 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过
+- [x] 7.4 拿 `merge.lock`：归档、`git merge --no-ff` 合回 main、推送、删分支、放锁
+- [x] 7.5 收尾说明 `rust-mc-wt\demo\commands-chat收尾说明.md`，留言板追加一行（含"接口："和给命令乙的 `commands-core` 要改的话）
+- [x] 7.6 聊天栏折行（看截图时发现 `/help` 的长用法画到聊天栏外面）：`client/src/gui/chat.rs`，单元测试在同一个文件；合回之前做，视图重跑一次
