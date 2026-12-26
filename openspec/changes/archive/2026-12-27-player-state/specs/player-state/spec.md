@@ -1,0 +1,117 @@
+## Purpose
+
+玩家自己的血量、饥饿、模式、能力、效果、击退、死亡和重生怎样从服务端发到本人那里，客户端收到以后怎样。
+
+## ADDED Requirements
+
+### Requirement: 血量和饥饿发给本人
+
+服务端 SHALL 照 26.3 `ServerPlayer.doTick`：血量、饥饿值变了，或者饱和度变成 0、不再是 0 时，发 `set_health` 给本人；没变时不发。本人受伤时 SHALL 发 `hurt_animation`，带打来的方向。
+
+#### Scenario: 变了才发
+
+- **WHEN** 生存模式的玩家进来，之后几刻里血量不变、饱和度降了但没到 0，再受一次伤
+- **THEN** 进来时发一次 `set_health`，中间不发，受伤那一刻发 `set_health` 和 `hurt_animation`
+
+### Requirement: 身上的状态和效果发给本人
+
+黄心、氧气、冰冻、着没着火变了，SHALL 发给本人。身上的效果多了、少了、换了等级或续了时间，SHALL 发全部效果；两边各自往下数剩下的刻数，平常不重发。
+
+#### Scenario: 效果往下数
+
+- **WHEN** 玩家身上有速度效果，过了 60 刻，然后续到 500 刻
+- **THEN** 得到效果时发一次，60 刻里不发，续上时再发一次
+
+### Requirement: 经验发给本人
+
+等级、这一级的进度或总数变了，SHALL 发 `set_experience` 给本人；没变时不发。
+
+#### Scenario: 得到经验
+
+- **WHEN** 玩家得到 30 点经验
+- **THEN** 影子玩家的等级、进度和总数和服务端的一样
+
+### Requirement: 游戏模式和能力
+
+进来时的模式客户端 SHALL 从 `login` 读，不另发。服务端 SHALL 在玩家的模式变了时发 `game_event`（换模式），能不能飞、在不在飞、会不会受伤、是不是创造变了时发 `player_abilities`。玩家自己开始飞、落下来时客户端 SHALL 发上行的 `player_abilities`；服务端只在他能飞时认，不能飞的 SHALL 发回来让他落下。
+
+#### Scenario: 进来时的模式
+
+- **WHEN** 收到的 `login` 写着旁观模式
+- **THEN** 影子玩家是旁观模式
+
+#### Scenario: 换模式
+
+- **WHEN** 生存模式的玩家被换成创造模式
+- **THEN** 本人收到换模式的事件和能飞、不会受伤的 `player_abilities`
+
+#### Scenario: 自己开始飞
+
+- **WHEN** 创造模式的玩家说自己开始飞
+- **THEN** 服务端上他在飞，不再发 `player_abilities` 告诉他
+
+#### Scenario: 不许飞
+
+- **WHEN** 生存模式的玩家说自己开始飞
+- **THEN** 服务端上他没有飞，本人收到不在飞的 `player_abilities`
+
+### Requirement: 击退发给本人
+
+玩家被生物、爆炸、带电的裸线或 `damage` 命令打飞时，服务端 SHALL 把打飞后的速度经可靠的通道发给本人，每次都发；自己走动、下落时 SHALL NOT 发。
+
+#### Scenario: 连着两次一样的击退
+
+- **WHEN** 玩家两刻里被打飞两次，速度一样
+- **THEN** 本人两刻各收到一次
+
+### Requirement: 死亡
+
+玩家死的那一刻，服务端 SHALL 照 `ServerPlayer.die` 发 `player_combat_kill`。规则 `show_death_messages` 开着时带死亡消息，写玩家和凶手的名字，并在聊天栏说给所有人；关着时消息是空的，聊天栏不说。客户端 SHALL 在收到时关掉开着的界面，出死亡界面，写收到的那句话。
+
+#### Scenario: 被僵尸打死
+
+- **WHEN** 玩家被僵尸打死，规则是默认的
+- **THEN** 死亡界面和聊天栏里是同一句话，写着玩家的名字和僵尸；只说一次
+
+#### Scenario: 不说死亡消息
+
+- **WHEN** 规则 `show_death_messages` 是 `false`，玩家淹死
+- **THEN** 有死亡界面，上面没有死因，聊天栏里没有新的一行
+
+#### Scenario: 进来时已经死了
+
+- **WHEN** 玩家退出时是死的，再进来
+- **THEN** 出死亡界面，聊天栏里不再说一遍
+
+### Requirement: 重生
+
+死亡界面上点重生 SHALL 发 `client_command`；服务端只在玩家死了时让他重生，发 `respawn`，再把新身体的状态全部发一遍。规则 `immediate_respawn` 开着时，服务端 SHALL 用 `game_event` 告诉客户端，客户端不出死亡界面，收到死亡就要求重生。
+
+#### Scenario: 点重生
+
+- **WHEN** 玩家死了，点重生
+- **THEN** 收到 `respawn`，之后是满血的 `set_health`；手、挖掘进度和枪都重新来
+
+#### Scenario: 活着时要重生
+
+- **WHEN** 活着的玩家发来重生的请求
+- **THEN** 什么都不变
+
+#### Scenario: 立即重生
+
+- **WHEN** 规则 `immediate_respawn` 是 `true`，玩家死了
+- **THEN** 没有死亡界面，玩家重生
+
+### Requirement: 影子玩家照收到的状态
+
+客户端连着别人的服务器时，本地的 `Game` 是影子。收到的血量、饥饿、模式、能力、效果、受伤和击退 SHALL 写进影子的玩家，界面照旧读它；影子自己算出来的血量和饥饿 SHALL NOT 留下来。位置和朝向不归这里。
+
+#### Scenario: 和服务端一样
+
+- **WHEN** 服务端上的玩家受伤、换模式、得到效果、被打飞
+- **THEN** 影子玩家的这些值和服务端的一样；影子自己改掉的血量下一刻变回来
+
+#### Scenario: 影子重生
+
+- **WHEN** 服务端上的玩家死了又重生
+- **THEN** 影子玩家先死，再换成新的身体，还在原来的位置，等服务端发落脚的地方
