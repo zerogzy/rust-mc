@@ -5,6 +5,7 @@
 use crate::curio::Worn;
 use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
+use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
@@ -96,6 +97,59 @@ impl Controller {
         self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
         (self.local, self.replica) = (crate::replica::Local::new(me)?, Default::default());
         Ok(())
+    }
+
+    /// 改连网络上的服务器：世界由它走，这边只剩自己的手和身体（openspec 变更 remote-world）。
+    pub fn join(&mut self, connection: protocol::ClientConnection, replica: crate::replica::Replica) {
+        if let Some(me) = connection.profile() {
+            self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
+        }
+        self.local.join(connection);
+        self.replica = replica;
+        self.game.hands_on.outbox = Some(Vec::new());
+        if let Some(l) = &self.replica.login {
+            self.game.player.set_mode(match l.common_player_spawn_info.game_type {
+                GameType::Creative => GameMode::Creative,
+                GameType::Spectator => GameMode::Spectator,
+                _ => GameMode::Survival,
+            });
+        }
+    }
+
+    /// 离开网络上的服务器，照 `ClientLevel.disconnect`。已经断了的什么也不做。
+    pub fn leave_server(&mut self) {
+        if self.local.connection.closed().is_none() {
+            self.local.connection.disconnect(protocol::Component::translatable("disconnect.quitting"));
+        }
+    }
+
+    /// 连着网络上的服务器。
+    pub fn remote(&self) -> bool {
+        self.local.remote
+    }
+
+    /// 服务器传送的照做、回执。
+    fn place(&mut self) {
+        for accept in self.replica.position.place(&mut self.game.player) {
+            let _ = self.local.connection.send(accept);
+        }
+    }
+
+    /// 走完一刻，告诉服务器走到哪了。发不出去的已经断了，原因从连接上收。
+    fn report(&mut self) {
+        use crate::replica::position::Move;
+        let to = &self.local.connection;
+        let _ = match self.replica.position.walked(&self.game.player) {
+            Some(Move::Pos(p)) => to.send(p),
+            Some(Move::PosRot(p)) => to.send(p),
+            Some(Move::Rot(p)) => to.send(p),
+            Some(Move::Status(p)) => to.send(p),
+            None => Ok(()),
+        };
+        // 挖、放、打、容器由 prediction-blocks、net-inventory 从这里取了发上去
+        if let Some(out) = &mut self.game.hands_on.outbox {
+            out.clear();
+        }
     }
 
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
@@ -314,9 +368,15 @@ impl Controller {
             self.game.player.y_rot += d.clamp(-120.0, 120.0) - d;
         }
 
-        let ready = self.game.ready(w);
+        let ready = if self.local.remote {
+            self.news();
+            self.place();
+            self.replica.position.placed && w.open(self.game.player.pos)
+        } else {
+            self.game.ready(w)
+        };
         self.take_out();
-        if !ready {
+        if !ready && !self.local.remote {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
@@ -341,8 +401,11 @@ impl Controller {
                 let mut ticked = {
                     let Self { game, interact, keys, eff, eff_cfg, eff_clicks, .. } = self;
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
-                    game.tick(w, &mut host)
+                    if self.local.remote { game.shadow_tick(w, &mut host) } else { game.tick(w, &mut host) }
                 };
+                if self.local.remote {
+                    self.report();
+                }
                 self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
@@ -352,7 +415,9 @@ impl Controller {
         if n > 10 {
             self.acc = 0.0; // 卡太久就不追了
         }
-        self.rate_frame(dt, n.min(10), w, fx);
+        if !self.local.remote {
+            self.rate_frame(dt, n.min(10), w, fx);
+        }
         self.pt = (self.acc / tick) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
         self.game.player.parkour_frame(self.pt);
@@ -563,7 +628,9 @@ impl Controller {
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
-        fx.picked(t.picked);
+        // 联机时影子不捡东西，照收到的包放
+        let taken = std::mem::take(&mut self.replica.entities.taken);
+        fx.picked(if self.local.remote { taken } else { t.picked });
         self.tick_nausea();
         crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.game.player, &self.game.inv, &self.game.lv);
         self.take_out();

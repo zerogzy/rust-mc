@@ -752,6 +752,36 @@ impl Player {
         self.smooth_view();
     }
 
+    /// 客户端自己走路的人在服务端的一刻（代替 tick）：位置照他报的放，只算摔了多远、泡在什么里
+    /// （`ServerPlayer.doCheckFallDamage`；openspec 变更 remote-world）。`to` = 报来的位置和着地没有，None = 这一刻没收到。
+    pub fn follow(&mut self, w: &impl Blocks, to: Option<(DVec3, bool)>) {
+        self.move_cloak();
+        self.old_pos = self.pos;
+        (self.y_body_rot_o, self.y_head_rot_o) = (self.y_body_rot, self.y_head_rot);
+        self.tick_count += 1;
+        self.riding = false;
+        if let Some((pos, on_ground)) = to {
+            let fell = self.pos.y - pos.y;
+            (self.pos, self.on_ground) = (pos, on_ground);
+            if fell > 0.0 {
+                self.fall_distance += fell;
+            }
+            if on_ground {
+                if self.fall_distance > 0.0 {
+                    self.land(w);
+                }
+                self.fall_distance = 0.0;
+            }
+        }
+        self.delta = self.pos - self.old_pos;
+        self.update_fluids(w);
+        if self.flying || self.water > 0.0 {
+            self.fall_distance = 0.0;
+        }
+        self.y_head_rot = self.y_rot;
+        self.tick_head_turn(self.y_rot);
+    }
+
     /// ClientAvatarState.moveCloak：每刻跟上 1/4；差得太远（传送）直接跳过去，三个轴各管各的。
     fn move_cloak(&mut self) {
         self.cloak_o = self.cloak;

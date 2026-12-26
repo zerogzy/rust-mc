@@ -94,6 +94,8 @@ pub struct Entities {
     drops: List<ItemEntity, bool>,
     shots: List<Shot, ()>,
     pails: List<Pail, ()>,
+    /// 刚被捡走的在哪，放声音用；画面取走就清空。
+    pub taken: Vec<DVec3>,
 }
 
 impl Entities {
@@ -232,6 +234,7 @@ impl Entities {
                 && let Ok(i) = self.drops.find(id)
             {
                 self.drops.of[i].picked = Some(0);
+                self.taken.push(self.drops.of[i].pos);
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityLink>() {
             if let (Class::Mob, id) = unwire(p.source_id)
