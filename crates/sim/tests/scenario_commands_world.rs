@@ -1,5 +1,6 @@
 //! 场景测试：原版命令里改世界、改玩家、输出的命令（openspec 变更 vanilla-commands，specs/commands-core/spec.md 的
-//! 「改世界的命令」「改玩家的命令」「输出的命令」三条需求，一个场景一个测试）。
+//! 「改世界的命令」「改玩家的命令」「输出的命令」三条需求，一个场景一个测试）。钟的快慢、末地的钟、随机序列是
+//! openspec 变更 commands-scoreboard 加的。
 //!
 //! 用 `modtest::commandhost::CommandGame`：y < 64 是石头，其余空气；玩家在 (0.5, 64, 0.5)，生存模式，偏航 0，物品栏是空的。
 //! 测试宿主不翻译文字：`translate` 得到 `键(参数1, 参数2)`。
@@ -136,6 +137,186 @@ fn random() {
     }
     assert!(seen.iter().all(|&n| n > 0), "3、4、5 各出现 {seen:?} 次");
     assert_eq!(g.fail("random value 5..5"), "commands.random.error.range_too_small");
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「停住和快慢」
+#[test]
+fn time_pause_and_rate() {
+    let mut g = CommandGame::new();
+    let clock = g.ok("time query time");
+    let game = g.ok("time query gametime");
+    assert_eq!(g.ok("time pause"), 1);
+    g.tick(20);
+    assert_eq!(g.ok("time query time"), clock, "停着，时刻不变");
+    assert_eq!(g.host.game.lv.clock, clock as i64);
+    assert_eq!(g.fail("time pause"), "commands.time.pause.already_paused");
+
+    assert_eq!(g.ok("time resume"), 1);
+    assert_eq!(g.fail("time resume"), "commands.time.pause.already_running");
+    assert_eq!(g.feedback("time rate 0.5"), ["commands.time.rate(minecraft:overworld, 0.5)"]);
+    g.tick(20);
+    assert_eq!(g.ok("time query time"), clock + 10, "走得慢一半");
+    assert_eq!(g.ok("time query gametime"), game + 40, "世界时间照走");
+    assert_eq!(g.fail("time rate 0.5"), "commands.time.rate.already_same");
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「停住和快慢」（停着、快慢随存档）
+#[test]
+fn time_pause_and_rate_saved() {
+    let mut g = CommandGame::new();
+    g.ok("time rate 3");
+    g.ok("time pause");
+    g.save_and_load();
+    g.tick(10);
+    assert_eq!(g.host.game.lv.clock, 6000, "读档以后还停着");
+    g.ok("time resume");
+    g.tick(10);
+    assert_eq!(g.host.game.lv.clock, 6030, "读档以后还是三倍");
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「末地的钟」
+#[test]
+fn time_of_the_end() {
+    let mut g = CommandGame::new();
+    let overworld = g.host.game.lv.clock;
+    assert_eq!(g.ok("time of minecraft:the_end set 100"), 100);
+    assert_eq!(g.host.game.lv.clock, overworld, "主世界的时刻不变");
+    assert_eq!(g.fail("time of minecraft:the_end set day"), "commands.time.no_time_marker_found");
+    assert_eq!(g.fail("time of minecraft:nosuch pause"), "argument.resource.not_found");
+    assert_eq!(g.ok("time of minecraft:the_end query time"), 100, "报错的不动钟");
+
+    // 两个钟各停各的
+    g.ok("time pause");
+    g.tick(20);
+    assert_eq!((g.ok("time query time"), g.ok("time of minecraft:the_end query time")), (overworld as i32, 120));
+    g.ok("time resume");
+    g.ok("time of minecraft:the_end pause");
+    g.save_and_load();
+    g.tick(20);
+    assert_eq!((g.ok("time query time"), g.ok("time of minecraft:the_end query time")), (overworld as i32 + 20, 120));
+    // 写明主世界的和不写一样
+    assert_eq!(g.ok("time of minecraft:overworld query time"), overworld as i32 + 20);
+
+    // 规则 advance_time 关着，两个都不走
+    g.ok("time of minecraft:the_end resume");
+    g.ok("gamerule advance_time false");
+    g.tick(20);
+    assert_eq!((g.ok("time query time"), g.ok("time of minecraft:the_end query time")), (overworld as i32 + 20, 120));
+}
+
+/// 官方 26.3 的 `RandomSequences` 抽出来的数（`tools/命令导出/随机序列.sh`）。
+struct Drawn {
+    seed: i64,
+    name: &'static str,
+    salt: i32,
+    world_seed: bool,
+    sequence_id: bool,
+    /// `下限..上限`
+    range: String,
+    numbers: Vec<i32>,
+}
+
+fn drawn() -> Vec<Drawn> {
+    let parse = |line: &'static str| {
+        let f: Vec<&str> = line.split('\t').collect();
+        assert_eq!(f.len(), 8, "一行该有 8 列：{line}");
+        let numbers: Vec<i32> = f[7].split(' ').map(|n| n.parse().unwrap()).collect();
+        assert_eq!(numbers.len(), 20, "一行该有 20 个数：{line}");
+        Drawn {
+            seed: f[0].parse().unwrap(),
+            name: f[1],
+            salt: f[2].parse().unwrap(),
+            world_seed: f[3].parse().unwrap(),
+            sequence_id: f[4].parse().unwrap(),
+            range: format!("{}..{}", f[5], f[6]),
+            numbers,
+        }
+    };
+    let all: Vec<Drawn> = include_str!("data/random_sequences.tsv").lines().map(parse).collect();
+    // 规格点名的：种子 1 和 -7 各有两个以上的序列名，默认的和 `5 false true` 的，范围 1..100
+    for seed in [1, -7] {
+        for mode in [(0, true, true), (5, false, true)] {
+            let n = all.iter().filter(|d| d.seed == seed && (d.salt, d.world_seed, d.sequence_id) == mode && d.range == "1..100").count();
+            assert!(n >= 2, "种子 {seed}、{mode:?} 只有 {n} 个序列名");
+        }
+    }
+    all
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「随机序列和原版一样」
+#[test]
+fn random_sequences_match_vanilla() {
+    let mut g = CommandGame::new();
+    for d in drawn() {
+        g.host.game.lv.seed = d.seed as u64;
+        let what = format!("种子 {}、{}、盐 {}、{} {}、{}", d.seed, d.name, d.salt, d.world_seed, d.sequence_id, d.range);
+        let line = format!("random value {} {}", d.range, d.name);
+        if (d.salt, d.world_seed, d.sequence_id) == (0, true, true) {
+            // 默认的：忘掉全部序列，用到时再建
+            g.run("random reset *");
+        } else {
+            assert_eq!(g.ok(&format!("random reset {} {} {} {}", d.name, d.salt, d.world_seed, d.sequence_id)), 1);
+        }
+        let mut got = Vec::new();
+        for i in 0..20 {
+            if i == 10 {
+                // 中间存档再读，接着抽
+                g.save_and_load();
+            }
+            got.push(g.ok(&line));
+        }
+        assert_eq!(got, d.numbers, "{what}");
+    }
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「随机序列和原版一样」（`reset *` 换的默认：以后新建的序列都用它，也随存档）
+#[test]
+fn random_sequence_defaults_match_vanilla() {
+    let mut g = CommandGame::new();
+    for d in drawn() {
+        g.host.game.lv.seed = d.seed as u64;
+        // 先建几个，`reset *` 要全忘掉
+        g.ok("random value 1..100 t:other");
+        g.ok(&format!("random value 1..100 {}", d.name));
+        assert_eq!(g.ok(&format!("random reset * {} {} {}", d.salt, d.world_seed, d.sequence_id)), 2, "返回去掉了几个");
+        g.save_and_load();
+        let got: Vec<i32> = (0..20).map(|_| g.ok(&format!("random value {} {}", d.range, d.name))).collect();
+        assert_eq!(got, d.numbers, "种子 {}、{}、盐 {}、{} {}、{}", d.seed, d.name, d.salt, d.world_seed, d.sequence_id, d.range);
+        g.ok("random reset *");
+    }
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「随机序列和原版一样」（两个序列各走各的；`roll` 和 `value` 用同一个序列）
+#[test]
+fn random_sequences_are_independent() {
+    let all = drawn();
+    let row = |name: &str| all.iter().find(|d| d.seed == 1 && d.name == name && d.salt == 0 && d.range == "1..100").expect("没有这一行");
+    let (a, b) = (row("minecraft:a"), row("demo:x"));
+    let mut g = CommandGame::new();
+    g.host.game.lv.seed = 1;
+    for i in 0..20 {
+        // 没写命名空间的是 minecraft
+        let first = if i % 2 == 0 { g.ok("random value 1..100 a") } else { g.ok("random roll 1..100 minecraft:a") };
+        assert_eq!((first, g.ok("random value 1..100 demo:x")), (a.numbers[i], b.numbers[i]), "第 {i} 次");
+        // 没写序列的不动它们
+        g.ok("random value 1..100");
+    }
+}
+
+/// 能力 commands-core / 需求「改世界的命令」/ 场景「随机序列和原版一样」（design.md Migration Plan：旧存档的状态是一个数，丢掉重来）
+#[test]
+fn random_sequences_from_old_save() {
+    let all = drawn();
+    let d = all.iter().find(|d| d.seed == 1 && d.name == "minecraft:a" && d.salt == 0 && d.range == "1..100").expect("没有这一行");
+    let mut g = CommandGame::new();
+    g.host.game.lv.seed = 1;
+    g.ok("random value 1..100 a");
+    let mut saved = g.commands.save(&[], &[], 0);
+    let state = &mut saved["random"]["states"]["minecraft:a"];
+    assert!(state.is_array(), "前提：新存档存两个数，现在是 {state}");
+    *state = 12345u64.into();
+    g.commands.restore(&saved, &[], &[], 0);
+    assert_eq!(g.ok("random value 1..100 a"), d.numbers[0]);
 }
 
 // ---------------- 改玩家的命令 ----------------

@@ -330,6 +330,47 @@ fn schedule_replace_and_append() {
     assert_eq!(n(&g), Some(3));
 }
 
+/// 沙子放下 2 刻以后才掉，排期也是 2 刻：排期先跑，看到的还是沙子。
+const IN_TICK: [(&str, &str); 2] = [
+    ("t:tick", "execute store result score a t run time query gametime"),
+    ("t:f", "execute store result score b t run time query gametime\nexecute store success score s t if block 0 70 0 sand"),
+];
+
+// 能力 commands-functions / schedule / 在一刻里的位置
+#[test]
+fn schedule_place_in_tick() {
+    let mut g = CommandGame::new();
+    g.write("data/minecraft/tags/function/tick.json", r#"{"values":["t:tick"]}"#);
+    for (id, lines) in IN_TICK {
+        g.write_function(id, lines);
+    }
+    g.reload();
+    g.ok("scoreboard objectives add t dummy");
+    let t0 = g.ok("time query gametime");
+    g.ok("setblock 0 70 0 sand");
+    g.ok("schedule function t:f 2t");
+    g.tick(1);
+    assert!(g.is(0, 70, 0, "sand"), "前提：第一刻沙子还没动");
+    g.tick(1);
+    let v = |k| g.score(k, "t");
+    assert_eq!((v("a"), v("b")), (Some(t0 + 1), Some(t0 + 2)), "函数标签在时间推进之前，排期在之后");
+    assert_eq!(v("s"), Some(1), "排期跑的时候沙子还在");
+    assert!(g.is(0, 70, 0, "air"), "同一刻里沙子随后掉下去");
+}
+
+// 能力 commands-functions / schedule / 在一刻里的位置（冻结着不跑，接着走时才跑）
+#[test]
+fn schedule_waits_while_frozen() {
+    let mut g = game(&[("t:f", "scoreboard players add n t 1")]);
+    g.ok("schedule function t:f 1t");
+    g.host.game.lv.tick.set_frozen(true);
+    g.tick(5);
+    assert_eq!(n(&g), Some(0));
+    g.host.game.lv.tick.set_frozen(false);
+    g.tick(1);
+    assert_eq!(n(&g), Some(1));
+}
+
 // 能力 commands-functions / schedule / 清掉
 #[test]
 fn schedule_clear() {
