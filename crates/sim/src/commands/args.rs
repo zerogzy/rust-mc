@@ -111,6 +111,8 @@ pub(crate) enum Ty {
     Message,
     Function,
     Uuid,
+    /// 玩家的档案，不在线的也行（`GameProfileArgument`）。
+    Profiles,
 }
 
 /// 读到的值。
@@ -140,6 +142,14 @@ pub(crate) enum Arg {
     Path(Arc<NbtPath>),
     Message(Arc<Message>),
     Function { tag: bool, id: String },
+    Profiles(Profiles),
+}
+
+/// `GameProfileArgument.Result`：执行时才去找。
+#[derive(Clone, Debug)]
+pub(crate) enum Profiles {
+    Name(String),
+    Selector(Arc<Selector>),
 }
 
 /// `MinMaxBounds`
@@ -718,6 +728,19 @@ impl Ty {
                 r.cursor += tag as usize;
                 Arg::Function { tag, id: read_id(r)? }
             }
+            Ty::Profiles if r.peek() == Some('@') => {
+                let s = selector::read(r, tags, missing)?;
+                // 和 `EntityArgument` 不一样：`@s` 也不行，出错的位置在选择器后面
+                if s.selects_entities() {
+                    return Err(r.error("argument.player.entities", &[]));
+                }
+                Arg::Profiles(Profiles::Selector(Arc::new(s)))
+            }
+            Ty::Profiles => {
+                let name: String = r.text[start..].iter().take_while(|c| **c != ' ').collect();
+                r.cursor += name.chars().count();
+                Arg::Profiles(Profiles::Name(name))
+            }
         })
     }
 
@@ -726,6 +749,7 @@ impl Ty {
         match self {
             Ty::Bool => &["true", "false"],
             Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s"],
+            Ty::Profiles => &["@a", "@p", "@r"],
             Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],
@@ -803,6 +827,7 @@ getters! {
     tag, opt_tag: Arg::Tag(v) => v, &Arc<Tag>;
     path, opt_path: Arg::Path(v) => v, &Arc<NbtPath>;
     message, opt_message: Arg::Message(v) => v, &Arc<Message>;
+    profiles, opt_profiles: Arg::Profiles(v) => v, &Profiles;
 }
 
 impl Args {

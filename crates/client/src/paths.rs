@@ -45,6 +45,11 @@ pub fn account() -> PathBuf {
     RUN.join("account.json")
 }
 
+/// 服务器列表和认过的证书指纹放的目录（multiplayer-screens）。
+pub fn multiplayer() -> PathBuf {
+    RUN.clone()
+}
+
 /// 下载的皮肤、披风。
 pub fn skins() -> PathBuf {
     RUN.join("cache").join("skins")
