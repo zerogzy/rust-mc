@@ -25,4 +25,4 @@ scoreboard players display name 羊毛 board {"text":"羊毛","color":"green"}
 scoreboard players display numberformat 羊毛 board styled {color:"yellow"}
 scoreboard players display numberformat 门票 board fixed {"text":"售完","color":"gray"}
 scoreboard objectives setdisplay sidebar board
-teammsg 只有红队看得到
+execute as @p run teammsg 只有红队看得到
