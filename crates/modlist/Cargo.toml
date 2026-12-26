@@ -16,6 +16,7 @@ carryon = { path = "../../mods/carryon" }
 real_earth = { path = "../../mods/real_earth" }
 passablefoliage = { path = "../../mods/passablefoliage" }
 betterdays = { path = "../../mods/betterdays" }
+polymorph = { path = "../../mods/polymorph" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

@@ -99,6 +99,13 @@ impl GuiGraphics for ModGfx<'_> {
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.cv.fill(x0 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
+    fn item(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
+        self.gui.item(self.cv, *stack, x as f32, y as f32, 0.0);
+    }
+    fn item_tooltip(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
+        let lines = super::screen::stack_lines(self.gui, stack);
+        super::screen::item_tooltip(self.gui, self.cv, stack, &lines, x as f32, y as f32);
+    }
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         self.gui.fill(key, args)
     }
