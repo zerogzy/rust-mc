@@ -28,4 +28,14 @@ sb = `crates/sim/tests/scenario_commands_scoreboard.rs`，sc、sw、sf = 同目�
 - 侧边栏：底边 `h/2 + 行数*9/3`，左边 `w - 最宽 - 3`，底色不透明度 0.3、标题 0.4，`Hud.displayScoreboardSidebar`。
 - 时间标记和时间线的周期：`data/minecraft/timeline/*.json`。
 
+## 截图
+
+`commands:show`：右侧一块侧边栏，标题"记分板 侧边栏"金色和青色两段；三行依次是绿色的"羊毛"配黄色的 9、红色的"[红] Player"配红色的 4、"门票"配灰色的"售完"；分数 99 的 `#hidden` 没有出现。聊天栏最后一行是 `-> [红队] <[红] Player> 只有红队看得到`。
+
+第一次拍没有最后那行：排期函数的执行者是服务器，没有实体，`teammsg` 照原版失败。改的是测试数据包，不是实现。
+
+## 合 main 时动过的
+
+`multi-player-sim` 也拆了 `Level::tick`：合成 `tick` → `tick_all(中心们)` → `begin_tick` 加 `tick_world(中心们)`。生物推玩家、打玩家时的队伍判断改成按那个玩家的编号查。引擎的队伍表现在只有本机玩家和生物。
+
 没做的和与原版不同的在 `debt.md`。

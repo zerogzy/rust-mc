@@ -11,8 +11,8 @@
 ## 3. 记分板（sim、client）
 
 - [x] 3.1 数字格式、分数的显示名、自己会变的准则、只读准则。
-- [ ] 3.2 `Sidebar` 和 `client/src/gui/sidebar.rs`；视图 `commands:show` 加一个侧边栏，看截图。
-- [ ] 3.3 场景测试（子代理）：「侧边栏」「数字格式和显示名」「自己会变的准则」。验证：同上，加 `cargo test -p client --bin client -- scenario_vanilla_commands`。
+- [x] 3.2 `Sidebar` 和 `client/src/gui/sidebar.rs`；视图 `commands:show` 加一个侧边栏，看截图。
+- [x] 3.3 场景测试（子代理）：「侧边栏」「数字格式和显示名」「自己会变的准则」。验证：同上，加 `cargo test -p client --bin client -- scenario_vanilla_commands`。
 
 ## 4. 时间、随机序列、排期（sim、levelgen、client）
 
@@ -23,6 +23,6 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 自查一次，写 `review.md`、`debt.md`。
-- [ ] 5.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
-- [ ] 5.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
+- [x] 5.1 自查一次，写 `review.md`、`debt.md`。
+- [x] 5.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
+- [x] 5.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。
