@@ -142,6 +142,21 @@ pub(crate) fn read(r: &mut Reader, int: bool, center: bool) -> Res<Coords> {
     three(r, |r, i| axis(r, int, center && i != 1)).map(Coords::World)
 }
 
+/// `ColumnPosArgument`（`int` 为真）、`Vec2Argument.vec2()`：只有 x、z，y 是执行者的。
+pub(crate) fn read_flat(r: &mut Reader, int: bool) -> Res<Coords> {
+    let start = r.cursor;
+    if !r.can_read(1) {
+        return Err(r.error("argument.pos2d.incomplete", &[]));
+    }
+    let x = axis(r, int, !int)?;
+    if r.peek() != Some(' ') {
+        return Err(r.error_at(start, "argument.pos2d.incomplete", &[]));
+    }
+    r.cursor += 1;
+    let z = axis(r, int, !int)?;
+    Ok(Coords::World([x, (true, 0.0), z]))
+}
+
 /// `RotationArgument`：先偏航后俯仰。
 pub(crate) fn read_rotation(r: &mut Reader) -> Res<Coords> {
     let start = r.cursor;

@@ -118,7 +118,7 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 // ---------------- 传送 ----------------
 
 /// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变。
-fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>) -> Res<()> {
+pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>) -> Res<()> {
     if !spawnable(pos.floor()) {
         return Err(err("commands.teleport.invalidPosition", &[]));
     }

@@ -1,11 +1,13 @@
 //! 各条命令，照原版 26.3 `server/commands`。反馈和报错的语言键、返回值都照原版。
 
 mod chat;
+mod clone;
 mod compute;
 pub(super) mod data;
 mod datapack;
 pub(super) mod debug;
 mod execute;
+mod forceload;
 mod function;
 mod on;
 mod output;
@@ -14,12 +16,14 @@ mod profile;
 pub(super) mod random;
 mod rules;
 mod scoreboard;
+mod spread;
 mod structure;
 mod tag;
 mod team;
 mod terrain;
 mod time;
 mod world;
+mod worldborder;
 
 pub use terrain::poi_tags;
 
@@ -42,13 +46,11 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("ban-ip", Admins),
         ("banlist", Admins),
         ("bossbar", Gamemasters),
-        ("clone", Gamemasters),
         ("damage", Gamemasters),
         ("deop", Admins),
         ("dialog", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
-        ("forceload", Gamemasters),
         ("item", Gamemasters),
         ("kick", Admins),
         ("loot", Gamemasters),
@@ -65,7 +67,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("save-on", Owners),
         ("setidletimeout", Admins),
         ("spectate", Gamemasters),
-        ("spreadplayers", Gamemasters),
         ("stop", Owners),
         ("stopsound", Gamemasters),
         ("stopwatch", Gamemasters),
@@ -74,7 +75,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("unpublish", Owners),
         ("waypoint", Gamemasters),
         ("whitelist", Admins),
-        ("worldborder", Gamemasters),
         ("xp", Gamemasters),
     ]
 };
@@ -109,6 +109,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(chat::nodes(dedicated));
     all.extend(debug::nodes(dedicated));
     all.extend(team::nodes());
+    all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node()]);
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all
