@@ -21,6 +21,10 @@ pub enum CameraType {
 pub struct Controller {
     /// 权威状态（以后归服务端）；下面的都是本地的。
     pub game: Game,
+    /// 由收到的包更新的世界：画面和声音读它（embedded-server；还没接上的几类仍读 `game`）。
+    pub replica: crate::replica::Replica,
+    /// 同进程的服务端和本地玩家的连接。
+    pub(crate) local: crate::replica::Local,
     pub camera_type: CameraType,
     /// 藏进方块时强制成了第三人称（出来时切回第一人称）。
     hide_cam: bool,
@@ -91,6 +95,8 @@ impl Controller {
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
             game: Game { guns: crate::curio::gun_fits, codec: (crate::save::pack, crate::save::unpack), ..Game::new(pos, mode) },
+            replica: Default::default(),
+            local: crate::replica::Local::new().unwrap_or_else(|e| panic!("单人的服务端建不起来：{e}")),
             camera_type: CameraType::FirstPerson,
             hide_cam: false,
             bob_view: true,
@@ -301,7 +307,12 @@ impl Controller {
         let ready = self.game.ready(w);
         self.take_out();
         if !ready {
-            return self.game.wait(dt);
+            self.game.wait(dt);
+        }
+        // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
+        self.local.sync(&self.game, &mut self.replica);
+        if !ready {
+            return;
         }
         self.acc += dt;
         let mut n = 0;
@@ -316,11 +327,13 @@ impl Controller {
             if n < 10 {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
+                self.local.receive(&mut self.game);
                 let ticked = {
                     let Self { game, interact, keys, eff, eff_cfg, eff_clicks, guns, reach, .. } = self;
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, guns, fx: &mut *fx, reach: *reach, env: None };
                     game.tick(w, &mut host)
                 };
+                self.local.ticked(&self.game, &mut self.replica);
                 self.ticked(ticked, now, w, fx);
             }
             n += 1;
@@ -381,7 +394,7 @@ impl Controller {
 
     /// 手里拿着的会自己动的东西：指南针和时钟转指针；附近蜜蜂的嗡嗡声。
     fn hold_things(&mut self, fx: &mut crate::fx::Fx) {
-        let day = self.game.time.now();
+        let day = self.replica.level.clock.now();
         // NeedleDirectionHelper.standardWobbler
         let clock = (day.rem_euclid(24000.0) / 24000.0) as f32;
         let clock = (clock - 0.25).rem_euclid(1.0);
@@ -469,7 +482,7 @@ impl Controller {
         fx.show(std::mem::take(&mut t.shows), p.pos, eye);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
-        crate::ambient::tick(&*w, &self.game.lv, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
         crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }
 
