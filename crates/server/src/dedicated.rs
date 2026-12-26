@@ -257,8 +257,9 @@ impl DedicatedServer {
         }
         self.state.save_failed = failed;
 
-        let Level { game, edit, view, .. } = &mut self.level;
+        let Level { game, edit, round, view, .. } = &mut self.level;
         self.server.chat(game);
+        self.server.effects_of(game, std::mem::take(round), &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         self.server.send(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
