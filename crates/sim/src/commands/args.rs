@@ -87,6 +87,8 @@ pub(crate) enum Ty {
     Loot(Kind),
     /// 模组 jar 和数据包登记的附魔。
     Enchantment,
+    /// 伤害种类。
+    DamageType,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
     Recipe,
     /// 进度的 id，执行时才查；它的一条条件（后面整行）。
@@ -620,6 +622,13 @@ impl Ty {
                 let id = read_id(r)?;
                 if !tags.loot.registered(&id) {
                     return Err(r.error("argument.resource.not_found", &[&id, "minecraft:enchantment"]));
+                }
+                Arg::Str(id)
+            }
+            Ty::DamageType => {
+                let id = read_id(r)?;
+                if tags.loot.damage_type(&id, tags).is_none() {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
                 }
                 Arg::Str(id)
             }

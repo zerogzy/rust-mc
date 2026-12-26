@@ -788,10 +788,10 @@ impl Mobs {
         let m = &mut self.list[i];
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
-        if cause != Cause::Void {
+        if !cause.bypasses_resistance() {
             damage = m.resist(damage);
         }
-        if m.invul > 10 || damage <= 0.0 {
+        if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
             return false;
         }
         if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {

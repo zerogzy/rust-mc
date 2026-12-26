@@ -4,6 +4,7 @@ mod advancement;
 mod chat;
 mod compute;
 pub(super) mod data;
+mod damage;
 mod datapack;
 pub(super) mod debug;
 mod enchant;
@@ -49,7 +50,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("banlist", Admins),
         ("bossbar", Gamemasters),
         ("clone", Gamemasters),
-        ("damage", Gamemasters),
         ("deop", Admins),
         ("dialog", Gamemasters),
         ("experience", Gamemasters),
@@ -97,7 +97,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(world::nodes());
     all.extend(structure::nodes());
     all.push(terrain::fillbiome_node());
-    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node()]);
+    all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node()]);
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {

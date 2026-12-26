@@ -318,15 +318,20 @@ impl Level {
     /// 把玩家要用的规则和难度抄到他身上，记下他在哪；持有 `Level` 的一方每刻在玩家更新之前调。
     pub fn brief(&mut self, p: &mut crate::player::Player) {
         self.players = Some(if p.mode == GameMode::Spectator { Vec::new() } else { vec![p.pos] });
+        p.world = self.for_player();
+    }
+
+    /// 玩家要用的规则和难度，现在的。
+    pub fn for_player(&self) -> ForPlayer {
         let r = &self.game_rules;
-        p.world = ForPlayer {
+        ForPlayer {
             drowning: r.on(Rule::DROWNING_DAMAGE),
             fall: r.on(Rule::FALL_DAMAGE),
             fire: r.on(Rule::FIRE_DAMAGE),
             freeze: r.on(Rule::FREEZE_DAMAGE),
             regen: r.on(Rule::NATURAL_HEALTH_REGENERATION),
             difficulty: self.difficulty,
-        };
+        }
     }
 
     /// 把生物要用的规则和难度抄给 `Mobs`；每刻在生物更新之前调。

@@ -132,7 +132,7 @@ pub fn life_events(lv: &mut Level, view: &dyn View, life: &mut Life, actor: &Act
         // 谁打的由命令引擎找（它看得到生物）
         let done = || Done { hit: Some(Hit { cause: Some(cause), damage: original, ..Hit::default() }), ..Done::default() };
         // `ServerPlayer.die` 在 `hurtServer` 里面，比受伤先
-        if dead && life.was_alive == Some(true) && i + 1 == hurts.len() && matches!(cause, Cause::Mob(_)) {
+        if dead && life.was_alive == Some(true) && i + 1 == hurts.len() && cause.mob().is_some() {
             lv.notes.add(Trigger::EntityKilledPlayer, done);
         }
         lv.notes.add(Trigger::EntityHurtPlayer, done);

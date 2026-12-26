@@ -32,7 +32,7 @@ const EXTRA_EMPTY: i32 = 2;
 /// 玩家挨打只记了是哪种生物：算在最近的那只头上。
 fn blame(host: &dyn Host, t: Trigger, d: &mut Done) {
     let Some(hit) = &mut d.hit else { return };
-    let Some(Cause::Mob(kind)) = hit.cause else { return };
+    let Some(kind) = hit.cause.and_then(Cause::mob) else { return };
     if hit.by.is_some() {
         return;
     }

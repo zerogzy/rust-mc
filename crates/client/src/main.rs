@@ -6338,7 +6338,9 @@ impl App {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 动物打死的：冒号后面是谁
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+            // `damage` 命令写的是名字本身（等号开头），别的是生物的短名
+            let who = who.strip_prefix('=').map_or_else(|| g.mob_name(who), str::to_string);
+            g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {
             self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
