@@ -161,7 +161,8 @@ impl<'a> Port<'a> {
 impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
-        self.menu = Container::own(self.player.mode == GameMode::Creative, self.guns);
+        let learned = self.menu.learned.take();
+        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.guns) };
         self.menu.calc(&self.inv);
     }
 
@@ -176,6 +177,7 @@ impl Game {
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks, self.guns);
         c.viewed = menu.pos() != HERE;
+        c.learned = self.menu.learned.clone();
         edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             if c.viewed {
@@ -461,6 +463,7 @@ impl Game {
 
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
+        self.menu.learned = c.learned.take();
         c.removed(&mut self.inv);
         if c.menu.is_some_and(|m| m.pos() == HAND) {
             self.lv.entities.remove(&HAND);
