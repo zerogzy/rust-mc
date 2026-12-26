@@ -12,11 +12,11 @@
 
 ### D2 选玩家
 
-`online.rs` 的 `Ctx::online(source, selector) -> Vec<(u128, String)>`，从 `Host::players()` 里选，`kick`、`transfer` 和 `GameProfileArgument` 用：
+`selector/online.rs` 的 `Selector::find_online`，有 `ServerHost` 时从 `Host::players()` 里选（没有时照原来的 `find`），`kick`、`transfer` 和 `GameProfileArgument` 用：
 
 - 名字不分大小写，UUID 照编号；一个都没有报 `argument.entity.notfound.player`。
 - `@s` 是执行者；`@a`、`@p`、`@r` 看全部在线的，`name=`、`limit=`、`sort=random`、`team=`、`scores=` 按名字能算的都算。
-- 要看位置、朝向、模式、标签、NBT 的条件，和离得最近的次序：执行的玩家照原来的算；对别的玩家引擎现在没有数据，报错，不猜（猜错会踢错人）。没有条件的 `@p` 取执行者，控制台取最先进来的。
+- 要看位置、朝向、模式、标签、NBT 的条件，和人数超过 `limit` 时按远近挑：服务器还没有世界，报错，不猜（猜错会踢错人）。玩家自己用没有条件的 `@p` 时离得最近的就是自己，照选。
 
 联机乙让引擎放得下几个玩家以后，这个文件换成引擎自己的选择器。
 
@@ -37,7 +37,7 @@
 - `State` 拿着 `Commands`（专用树，不读数据包目录，`function-permission-level` 照配置）和一个空世界的替身（`Level`、`Player`、`Mobs`，视野一律没加载）。每次执行时把两样拿出来，`me` 换成发命令的玩家，执行完放回。
 - 控制台是 4 级，玩家是 `ops.json` 里的等级，不是管理员的 0 级。
 - 用得了的命令写成一张表 `WITHOUT_WORLD`；有这条命令、有权限但不在表里的，回一行说明，不执行：替身世界上"成功"会骗人。
-- `stop` 和玩家发的命令在处理连接的中途执行，只记下"要停"，这一刻走完再关。
+- `stop` 和玩家发的命令在处理连接的中途执行，只记下"要停"，这一刻走完再关。玩家发的 `stop` 再等 250 毫秒：断开会丢掉还在排队的消息，要让他先收到反馈。
 - `kickUnlistedPlayers` 照原版只看白名单，不看是不是管理员；`enforce-whitelist` 关着时不踢。
 - `save-all` 现在能存的是四个名单和名字缓存，有存不了的就报 `commands.save.failed`。`save-off` 只记一个开关，接了世界由自动存盘看它。
 - 升降管理员和进来时给本人发 `entity_event` 24～28。
