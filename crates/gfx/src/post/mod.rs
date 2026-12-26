@@ -1214,11 +1214,23 @@ impl PostSystem {
         json!({ "modules": modules })
     }
 
-    pub fn load_json(&mut self, v: &Value) {
-        let Some(list) = v.get("modules").and_then(|m| m.as_array()) else { return };
+    fn clear(&mut self) {
         for i in (0..self.modules.len()).rev() {
             self.remove_module(i);
         }
+    }
+
+    /// 换回默认的模块链（原版的三个），参数也是默认的。
+    pub fn reset(&mut self) {
+        self.clear();
+        for f in DEFAULT_CHAIN {
+            self.add_module(f);
+        }
+    }
+
+    pub fn load_json(&mut self, v: &Value) {
+        let Some(list) = v.get("modules").and_then(|m| m.as_array()) else { return };
+        self.clear();
         for item in list {
             let Some(file) = item.get("file").and_then(|f| f.as_str()) else { continue };
             self.add_module(file);

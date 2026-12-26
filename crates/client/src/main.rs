@@ -247,6 +247,7 @@ mod shader_view;
 mod tint;
 mod things;
 mod blockitem;
+mod builtin_shaders;
 mod be_play;
 mod fluid_play;
 mod action_play;
@@ -5539,6 +5540,7 @@ impl App {
             }
             Opt::Volume(_) => self.fx.sounds.set_volumes(&self.options),
             Opt::SoundDevice => self.fx.sounds.open_device(&self.options),
+            Opt::BuiltinShaders => self.switch_builtin_shaders(),
             Opt::ShaderPack => self.packs.choose(self.options.shader_pack.clone()),
             Opt::ModelPart(_) => player_model::OUTER_LAYERS.store(self.options.model_mask(), std::sync::atomic::Ordering::Relaxed),
             _ => self.camera.apply_options(&self.options),
@@ -5793,7 +5795,7 @@ impl App {
             }
             Act::Occlusion => self.occlusion = !self.occlusion,
             Act::ShaderPanel => {
-                self.panel_open = !self.panel_open;
+                self.panel_open = !self.panel_open && self.builtin_shaders();
                 if self.panel_open {
                     self.set_grab(false);
                     self.camera.release_all();
@@ -6747,10 +6749,9 @@ impl ApplicationHandler for App {
                 if let Err(e) = r.post().set_overlay(cw, ch, &cpx) {
                     eprintln!("界面叠加层编译失败：{e}");
                 }
-                // 读回上次退出时的光影设置。
-                let last = paths::presets().join(format!("{}.json", self.args.preset.as_deref().unwrap_or(LAST_PRESET)));
-                if let Some(v) = std::fs::read_to_string(&last).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) {
-                    r.post().load_json(&v);
+                // 内置光影开着时读回上次退出时的设置。
+                if self.builtin_shaders() {
+                    builtin_shaders::load(r.post(), self.args.preset.as_deref());
                 }
                 for m in &r.post().modules {
                     if let Some(e) = &m.error {
@@ -6956,11 +6957,7 @@ impl ApplicationHandler for App {
         self.end_session();
         self.save_options();
         // 退出时自动保存光影设置。
-        if let Some(r) = self.renderer.as_mut()
-            && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())
-        {
-            save_last_preset(&paths::presets(), self.automated, self.args.preset.as_deref(), &s);
-        }
+        self.keep_shaders(self.builtin_shaders());
         self.packs.close();
         self.renderer = None;
         self.window = None;
@@ -6968,9 +6965,10 @@ impl ApplicationHandler for App {
 }
 
 /// 退出时把光影设置存成 `dir` 下的"上次"预设。只读不写的情况：带了 `--preset`（读的是那个预设），
-/// 以及自动运行（跑分、自测、屏幕外），自动运行不碰用户的文件。返回写没写。
-fn save_last_preset(dir: &std::path::Path, automated: bool, preset: Option<&str>, json: &str) -> bool {
-    if automated || preset.is_some() {
+/// 自动运行（跑分、自测、屏幕外，自动运行不碰用户的文件），以及内置光影关着（`on`，画着的是原版，存下去会盖掉用户调好的）。
+/// 返回写没写。
+fn save_last_preset(dir: &std::path::Path, automated: bool, preset: Option<&str>, on: bool, json: &str) -> bool {
+    if automated || preset.is_some() || !on {
         return false;
     }
     let _ = std::fs::create_dir_all(dir);
@@ -7659,18 +7657,22 @@ mod last_preset_tests {
         let last = dir.join(format!("{LAST_PRESET}.json"));
 
         // 自动运行（跑分、自测、屏幕外），没带 --preset：不建文件。
-        assert!(!save_last_preset(&dir, true, None, "{\"a\":1}"));
+        assert!(!save_last_preset(&dir, true, None, true, "{\"a\":1}"));
         assert!(!last.exists(), "自动运行退出时写了 {}", last.display());
         assert!(!dir.exists(), "自动运行退出时建了 {}", dir.display());
 
         // 带了 --preset：只读不写，自动运行与否都一样。
-        assert!(!save_last_preset(&dir, false, Some("上次"), "{\"a\":2}"));
-        assert!(!save_last_preset(&dir, true, Some("别的"), "{\"a\":3}"));
+        assert!(!save_last_preset(&dir, false, Some("上次"), true, "{\"a\":2}"));
+        assert!(!save_last_preset(&dir, true, Some("别的"), true, "{\"a\":3}"));
         assert!(!last.exists(), "带了 --preset 还写了 {}", last.display());
         assert!(!dir.exists(), "带了 --preset 还建了 {}", dir.display());
 
         // 正常玩、没带 --preset：写出 上次.json，内容就是传进来的。
-        assert!(save_last_preset(&dir, false, None, "{\"a\":4}"));
+        assert!(save_last_preset(&dir, false, None, true, "{\"a\":4}"));
+        assert_eq!(std::fs::read_to_string(&last).unwrap(), "{\"a\":4}");
+
+        // 内置光影关着：画着的是原版，上次调好的那份不动。
+        assert!(!save_last_preset(&dir, false, None, false, "{\"a\":5}"));
         assert_eq!(std::fs::read_to_string(&last).unwrap(), "{\"a\":4}");
     }
 }

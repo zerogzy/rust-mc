@@ -216,7 +216,8 @@ impl Menu {
                 b.frame("options.videoTitle");
                 use Opt::*;
                 b.options(&[
-                    Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world)]),
+                    Row::Small(&[BuiltinShaders]),
+                    Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world && o.builtin_shaders)]),
                     Row::Pack(pack_ready(o)),
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
@@ -225,10 +226,8 @@ impl Menu {
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
-                if !self.in_world
-                    && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
-                {
-                    b.tip = Some("进入世界后才能调光影。".into());
+                if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel && !b.active) {
+                    b.tip = Some(if o.builtin_shaders { "进入世界后才能调光影。" } else { "先打开内置光影。" }.into());
                 }
             }
             Page::PackOptions => {
