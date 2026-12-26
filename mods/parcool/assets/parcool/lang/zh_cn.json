@@ -1,0 +1,17 @@
+{
+  "death.attack.parcool.wall_slide": "%1$s 无法承受因摩擦产生热量所带来的烧伤",
+  "key.category.parcool.parcool": "跑酷（ParCool）",
+  "key.parcool.Breakfall": "受身（落地缓冲）",
+  "key.parcool.ClingToCliff": "猫挂（边缘悬挂）",
+  "key.parcool.Crawl": "匍匐（爬行）",
+  "key.parcool.Dodge": "躲闪",
+  "key.parcool.FastRun": "疾跑",
+  "key.parcool.Flipping": "空翻",
+  "key.parcool.HorizontalWallRun": "横向跑墙",
+  "key.parcool.QuickTurn": "快速转向",
+  "key.parcool.HangDown": "挂杠（吊挂）",
+  "key.parcool.HideInBlock": "方块藏匿（干草或树叶块）",
+  "key.parcool.Vault": "撑越（撑手跳）",
+  "key.parcool.WallJump": "蹬墙跳",
+  "key.parcool.WallSlide": "滑墙（贴墙滑降）"
+}

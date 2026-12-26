@@ -33,6 +33,8 @@ mod fluid;
 mod inside;
 mod time;
 pub use time::{TimeCtx, TimeService};
+mod trees;
+pub use trees::TreeRules;
 mod menus;
 mod generator;
 mod worldgen;

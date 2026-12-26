@@ -1092,6 +1092,20 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
 
 /// 同 [`bake`]，另外给模组流体的画面：按编号（`State::liquid`）给贴图，None = 没登记，写警告、用缺失贴图。
 pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<FluidSprites>) -> Result<Baked, Error> {
+    bake_with(jar, extra, fluids, Foliage::default())
+}
+
+/// 花草树叶要不要活动的画法，默认照原版（openspec 变更 trees-mod，design.md D4）。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Foliage {
+    /// 树叶拼成实心芯加叶片。
+    pub shell: bool,
+    /// 花草会摆、踩得倒。
+    pub sway: bool,
+}
+
+/// 同 [`bake_with_fluids`]，另外给花草树叶的画法。
+pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<FluidSprites>, foliage: Foliage) -> Result<Baked, Error> {
     let r = reg();
     let fluids: Vec<Option<FluidSprites>> = (world::blocks::FIRST_MOD as usize..r.fluids.len()).map(|k| fluids(k as u8)).collect();
     for (d, _) in r.fluids[world::blocks::FIRST_MOD as usize..].iter().zip(&fluids).filter(|(_, f)| f.is_none()) {
@@ -1221,7 +1235,7 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
                     .map(|t| (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE })),
             );
             let full = st.flag(flag::COLLISION_FULL);
-            let sway = if sways(b) { 1 + r.is(id, "half", "upper") as u32 } else { 0 };
+            let sway = if foliage.sway && sways(b) {1 + r.is(id, "half", "upper") as u32 } else { 0 };
             let key = (hit, [tint(0), tint(1)], st.light > 0, full, st.special);
             if let Some(&i) = cache.get(&key) {
                 d.which.push(i);
@@ -1358,6 +1372,8 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
     out.quads.extend(branch::quads(&barks));
     looks.push(Look::Branch);
     let mut cards = vec![u32::MAX; r.blocks.len()];
+    let mut far_cubes = vec![None; r.blocks.len()];
+    let mut leaf_tints = vec![0; r.blocks.len()];
     for (i, b) in r.blocks.iter().enumerate() {
         if let Some(w) = branch::of(b.base) {
             for s in b.base..b.base + b.count {
@@ -1366,15 +1382,24 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
         } else if b.is("LeavesBlock")
             && let Look::Cube(c) = &looks[of_state[b.base as usize] as usize]
         {
+            let solid = |f: u32| f & !mflag::CUTOUT | mflag::LEAF;
+            leaf_tints[i] = colors.tint(r, b.base, 0);
+            if !foliage.shell {
+                far_cubes[i] = Some(c.list[0].1.map(|m| {
+                    let near = out.materials[m as usize];
+                    out.material(Material { flags: solid(near.flags), ..near })
+                }));
+                continue;
+            }
             for (_, m) in &c.list {
                 for &m in m {
                     let f = &mut out.materials[m as usize].flags;
-                    *f = *f & !mflag::CUTOUT | mflag::LEAF;
+                    *f = solid(*f);
                 }
             }
             cards[i] = out.quads.len() as u32;
             let l = out.materials[c.list[0].1[2] as usize].base;
-            out.quads.extend(visual::leaf_cards(l, colors.tint(r, b.base, 0)));
+            out.quads.extend(visual::leaf_cards(l, leaf_tints[i]));
         }
     }
 
@@ -1474,6 +1499,9 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
         skip: visual::skip_table(),
         branches,
         cards,
+        shell: foliage.shell,
+        far_cubes,
+        leaf_tints,
         alts,
         held,
         held_looks,

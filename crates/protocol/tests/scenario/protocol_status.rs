@@ -1,4 +1,4 @@
-//! 能力 net-protocol 的场景测试：需求「状态查询」（openspec 变更 dedicated-server）。
+//! 能力 net-protocol 的场景测试：需求「状态查询」（openspec 变更 dedicated-server；图标是 multiplayer-screens）。
 
 use crate::common;
 
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
-use net::Limits;
+use net::{Bytes, Limits};
 use protocol::packets::{Hello, LoginFinished};
 use protocol::status::{
     self, PingRequest, PongResponse, StatusError, StatusPlayers, StatusRequest, StatusResponse, StatusVersion,
@@ -123,6 +123,7 @@ fn sample_status() -> ServerStatus {
             sample: vec![GameProfile::offline("Alice"), GameProfile::offline("Bob")],
         }),
         version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+        favicon: None,
         enforces_secure_chat: false,
     }
 }
@@ -225,4 +226,25 @@ fn status_packets_round_trip() {
     }
     round_trip(PacketFlow::Clientbound, StatusResponse(sample_status()));
     round_trip(PacketFlow::Clientbound, StatusResponse(ServerStatus { players: None, ..sample_status() }));
+}
+
+/// 能力 net-protocol / 需求「状态查询」 / 场景「带图标」
+#[test]
+fn status_carries_the_icon() {
+    let small = Bytes::from_static(b"\x89PNG\r\n\x1a\n\x00\xff");
+    // 有玩家信息和没有的都带一次，图标在它后面
+    round_trip(PacketFlow::Clientbound, StatusResponse(ServerStatus { favicon: Some(small.clone()), ..sample_status() }));
+    round_trip(
+        PacketFlow::Clientbound,
+        StatusResponse(ServerStatus { players: None, favicon: Some(small), ..sample_status() }),
+    );
+
+    // 真的图标有几千字节
+    let icon: Bytes = (0..10_000u32).map(|i| (i * i % 251) as u8).collect::<Vec<u8>>().into();
+    let want = ServerStatus { favicon: Some(icon), ..sample_status() };
+    for kind in ALL {
+        let mut server = StatusServer::new(kind, Some(want.clone()));
+        let (status, _) = server.query(kind).unwrap_or_else(|e| panic!("{kind:?}：没查到：{e}"));
+        assert_eq!(status, want, "{kind:?}");
+    }
 }

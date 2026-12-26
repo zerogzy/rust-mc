@@ -33,6 +33,17 @@ pub enum Situation {
     Game,
 }
 
+impl Situation {
+    /// 放哪个声音事件。
+    fn event(self) -> &'static str {
+        match self {
+            Situation::Menu => "music.menu",
+            Situation::Creative => "music.creative",
+            Situation::Game => "music.game",
+        }
+    }
+}
+
 pub struct Sounds {
     audio: Option<audio::Audio>,
     index: Option<assets::AssetIndex>,
@@ -60,7 +71,7 @@ impl Sounds {
     pub fn without_device(index: Option<assets::AssetIndex>) -> Self {
         let mut events = HashMap::new();
         let own = index.as_ref().and_then(|i| i.read("minecraft/sounds.json"));
-        for b in [own.as_deref(), assets::extra("farm_sounds.json"), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json"), Some(include_bytes!("../data/parcool/sounds.json"))].into_iter().flatten() {
+        for b in [own.as_deref(), assets::extra("farm_sounds.json"), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json")].into_iter().flatten() {
             let v = serde_json::from_slice::<Value>(b).unwrap_or_default();
             for (k, ev) in v.as_object().into_iter().flatten() {
                 let mut list = Vec::new();
@@ -137,11 +148,8 @@ impl Sounds {
     /// MusicManager.tick，每游戏刻一次。
     pub fn tick_music(&mut self, now: Situation, frequency: u8) {
         let Some(playing) = self.audio.as_ref().map(|a| a.music_playing()) else { return };
-        let (event, min, max) = match now {
-            Situation::Menu => ("music.menu", 20, 600),
-            Situation::Creative => ("music.creative", 12000, 24000),
-            Situation::Game => ("music.game", 12000, 24000),
-        };
+        let (min, max) = if now == Situation::Menu { (20, 600) } else { (12000, 24000) };
+        let event = now.event();
         if let Some(was) = self.music {
             if was != now && (now == Situation::Menu || was == Situation::Menu) {
                 // 进出标题画面换曲子
@@ -212,7 +220,7 @@ impl Sounds {
         let file = format!("sounds/{n}.ogg");
         let bytes = match audio::read_mod_sound(modjar::get(), n) {
             Some(b) => Some(b),
-            None => parcool_clip(n).or_else(|| assets::extra(&file)).map(|b| b.to_vec()).or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}")))),
+            None => assets::extra(&file).map(|b| b.to_vec()).or_else(|| self.index.as_ref().and_then(|i| i.read(&format!("minecraft/{file}")))),
         };
         let c = bytes
             .and_then(|b| audio::decode_ogg(b).ok())
@@ -229,7 +237,7 @@ impl Sounds {
         let Some(e) = self.pick(event, 0) else { return };
         let Some((rate, data)) = self.clip(&e.name) else { return };
         let v = volume * e.volume;
-        let play = audio::Play { clip: data, rate, volume: v.clamp(0.0, 1.0), pitch: (pitch * e.pitch).clamp(0.5, 2.0), pos, attenuation: e.attenuation * v.max(1.0), category };
+        let play = audio::Play { clip: data, rate, volume: v.clamp(0.0, 1.0), pitch: (pitch * e.pitch).clamp(0.5, 2.0), pos, attenuation: e.attenuation * v.max(1.0), category, name: bare(event) };
         self.loops.push((key, play));
     }
 
@@ -254,9 +262,20 @@ impl Sounds {
         let Some((rate, data)) = self.clip(&e.name) else { return };
         let v = volume * e.volume;
         let attenuation = e.attenuation * v.max(1.0);
-        let play = audio::Play { clip: data, rate, volume: v.clamp(0.0, 1.0), pitch: (pitch * e.pitch).clamp(0.5, 2.0), pos, attenuation, category };
+        let play = audio::Play { clip: data, rate, volume: v.clamp(0.0, 1.0), pitch: (pitch * e.pitch).clamp(0.5, 2.0), pos, attenuation, category, name: bare(event) };
         if let Some(a) = &self.audio {
             a.play(play);
+        }
+    }
+
+    /// `SoundManager.stop`：停掉这一类的、这个事件的声音，没写的不限。音乐也算。
+    pub fn stop(&mut self, category: Option<usize>, event: Option<&str>) {
+        let Some(a) = &self.audio else { return };
+        let event = event.map(|e| e.trim_start_matches("minecraft:"));
+        a.stop_where(category, event);
+        let song = self.music.map(|m| m.event());
+        if song.is_some() && category.is_none_or(|c| c == SND_MUSIC) && event.is_none_or(|e| song == Some(e)) {
+            a.stop_music();
         }
     }
 
@@ -267,17 +286,8 @@ impl Sounds {
     }
 }
 
-/// ParCool 的声音（随程序带，LGPL-3.0，见 data/parcool/LICENSE.txt）。
-fn parcool_clip(name: &str) -> Option<&'static [u8]> {
-    Some(match name.strip_prefix("parcool:")? {
-        "grabbing" => include_bytes!("../data/parcool/sounds/grabbing.ogg"),
-        "jumping" => include_bytes!("../data/parcool/sounds/jumping.ogg"),
-        "landing" => include_bytes!("../data/parcool/sounds/landing.ogg"),
-        "roll_and_dodge" => include_bytes!("../data/parcool/sounds/roll_and_dodge.ogg"),
-        "sliding_1" => include_bytes!("../data/parcool/sounds/sliding_1.ogg"),
-        "sliding_2" => include_bytes!("../data/parcool/sounds/sliding_2.ogg"),
-        "sliding_3" => include_bytes!("../data/parcool/sounds/sliding_3.ogg"),
-        "wallrun_and_running" => include_bytes!("../data/parcool/sounds/wallrun_and_running.ogg"),
-        _ => return None,
-    })
+/// 声音事件的名字，不带 `minecraft:`（`stopsound` 按它找）。
+fn bare(event: &str) -> Arc<str> {
+    event.trim_start_matches("minecraft:").into()
 }
+

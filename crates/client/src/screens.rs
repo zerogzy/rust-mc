@@ -35,6 +35,8 @@ pub enum Input<'a> {
     KeyUp(i32),
     /// 输入法打出来的字。
     Text(&'a str),
+    /// 输入法正在拼的字。
+    Preedit(&'a str),
 }
 
 const ESCAPE: i32 = 41;
@@ -58,7 +60,7 @@ pub fn builtin_handled(input: &Input, on_widget: bool, wheel_used: bool, typing:
     match input {
         Input::Down(_) | Input::Up(_) => on_widget,
         Input::Wheel(_) => wheel_used,
-        Input::Move(..) => false,
+        Input::Move(..) | Input::Preedit(_) => false,
         _ => typing || changed,
     }
 }
@@ -90,6 +92,8 @@ pub struct Ui {
     drag: (f64, f64),
     /// 要放几次点击声。
     pub clicks: u32,
+    /// 剪贴板里的字，调用方在 Ctrl+V 之前填。
+    pub clipboard: Option<String>,
     queue: VecDeque<ScreenCmd>,
     /// 打开事件里换成的模组界面，等内置界面关掉以后打开。
     replacement: Option<Box<dyn Screen>>,
@@ -257,7 +261,7 @@ impl Ui {
         if let Some(o) = self.stack.last_mut() {
             o.focus = None;
             if go {
-                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens() });
+                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), clipboard: &mut || None });
             }
         }
         bus.fire::<ScreenInitPost>(&mut InitPost { screen, widgets: &mut widgets });
@@ -367,6 +371,12 @@ impl Ui {
                 modal
             }
             Input::Text(t) => self.typed(bus, screen, t, typing) || modal,
+            Input::Preedit(t) => {
+                if let Some(o) = self.stack.last_mut() {
+                    o.screen.preedit(t);
+                }
+                modal
+            }
         }
     }
 
@@ -406,10 +416,11 @@ impl Ui {
         }
         if key.key == TAB {
             let usable: Vec<usize> = (0..o.widgets.len()).filter(|&i| o.widgets[i].active && !matches!(o.widgets[i].kind, WidgetKind::Label)).collect();
-            if usable.is_empty() {
-                return false;
-            }
             let n = usable.len();
+            // 没有控件的界面自己管 Tab
+            if n == 0 {
+                return Self::give_key(&self.clipboard, o, bus, g, key, (width, height));
+            }
             let at = o.focus.and_then(|f| usable.iter().position(|&i| i == f));
             let next = match (at, key.mods.shift) {
                 (None, false) => 0,
@@ -420,8 +431,22 @@ impl Ui {
             o.focus = Some(usable[next]);
             return true;
         }
+        Self::give_key(&self.clipboard, o, bus, g, key, (width, height))
+    }
+
+    fn give_key(clipboard: &Option<String>, o: &mut Open, bus: &ClientBus, g: &mut Gui, key: &KeyInput, (width, height): (i32, i32)) -> bool {
         let Open { screen, widgets, .. } = o;
-        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens() })
+        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), clipboard: &mut || clipboard.clone() })
+    }
+
+    /// 模组界面正在打字的输入框在哪。
+    pub fn text_field(&self) -> Option<[f32; 4]> {
+        self.stack.last()?.screen.text_field().map(|r| r.map(|v| v as f32))
+    }
+
+    /// 鼠标底下是模组界面里能点的东西。
+    pub fn pointing(&self) -> bool {
+        self.stack.last().is_some_and(|o| o.screen.pointing())
     }
 
     fn widgets_mut(&mut self) -> &mut Vec<Widget> {
@@ -471,6 +496,7 @@ impl Ui {
                 bus.fire::<KeyReleasedPost>(&mut ScreenKey::new(screen, KeyInput::new(code, mods)));
             }
             Input::Text(t) => self.typed_post(bus, screen, t),
+            Input::Preedit(_) => {}
         }
     }
 

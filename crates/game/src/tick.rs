@@ -226,6 +226,9 @@ impl Game {
         }
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
+        for (t, d) in out.done {
+            self.lv.notes.add(t, || d);
+        }
         if !out.blocks.is_empty() {
             crate::access::edit(w, &mut self.lv, |e| {
                 for (p, id) in out.blocks {
@@ -531,21 +534,23 @@ impl Game {
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
+        self.player.install_ext(&self.lv.hooks);
         let before = self.player.pos;
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();
         self.player.boost = self.lv.rockets.iter().filter(|r| r.rider == PLAYER).count() as u32;
+        let perch = self.perch(w, keys.shift);
         {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
             let chair = self.seat.map(|s| s.at - DVec3::Y * 0.6);
             let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
-            if let Some(seat) = seat.or(chair).filter(|_| alive) {
+            if let Some(seat) = seat.or(chair).or(perch).filter(|_| alive) {
                 self.player.ride(&solid, seat);
             } else if self.sleep.is_none() {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
-                self.player.pk.look_at = aim;
+                self.player.aim = aim;
                 self.player.tick(&solid, keys, opts);
             } else {
                 (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);

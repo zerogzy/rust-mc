@@ -4,9 +4,12 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod advancements;
 mod block_behavior;
 mod block_entity;
 mod chat_commands;
+mod commands_actions;
+mod commands_admin;
 mod commands_core;
 mod commands_data;
 mod commands_entities;
@@ -40,6 +43,8 @@ mod mod_payloads;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
 mod vanilla_biomes;
+mod vanilla_redstone;
+mod vanilla_saplings;
 mod world_access;
 mod world_generator;
 mod world_height;

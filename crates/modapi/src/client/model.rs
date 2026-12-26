@@ -211,6 +211,17 @@ pub trait MeshTransformer: Send + Sync {
     fn apply(&self, mesh: MeshDefinition) -> MeshDefinition;
 }
 
+/// `MeshTransformer.scaling(factor)`：整个模型缩放，脚还踩在原来的高度。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshScaling(pub f32);
+
+impl MeshTransformer for MeshScaling {
+    fn apply(&self, mesh: MeshDefinition) -> MeshDefinition {
+        let y = 24.016 * (1.0 - self.0);
+        MeshDefinition { root: mesh.root.transformed(|p| p.scaled(self.0).translated(0.0, y, 0.0)) }
+    }
+}
+
 /// `BabyModelTransform`：头部零件平移 (0, 头 y 偏移, 头 z 偏移) 再按头的倍数缩放，其余零件平移 (0, 身体 y 偏移, 0) 再缩放 1/身体倍数。
 #[derive(Clone, Debug, PartialEq)]
 pub struct BabyModelTransform {

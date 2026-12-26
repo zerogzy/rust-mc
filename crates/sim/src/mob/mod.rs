@@ -22,6 +22,7 @@ mod touch;
 pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
+use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -372,9 +373,14 @@ pub struct Out {
     /// 老鼠翻完了哪个箱子、狐狸踩了哪里的蛋。
     pub pilfer: Vec<IVec3>,
     pub crush: Vec<IVec3>,
+    /// 玩家对生物做的、进度要看的事。
+    pub done: Vec<(Trigger, Done)>,
 }
 
 impl Out {
+    pub(crate) fn note(&mut self, t: Trigger, who: &[u32], hit: Option<Hit>) {
+        self.done.push((t, Done { who: who.iter().map(|&id| EntityId::Mob(id)).collect(), hit, ..Done::default() }));
+    }
     pub(crate) fn cry(&mut self, pos: DVec3, name: &'static str, volume: f32, pitch: f32) {
         if !name.is_empty() {
             self.events.push(Event::Cry { pos, name, volume, pitch });
@@ -394,9 +400,9 @@ impl Out {
 }
 
 /// View 的方块给碰撞用。
-pub struct Land<'a, V>(pub &'a V);
+pub struct Land<'a, V: ?Sized>(pub &'a V);
 
-impl<V: View> Blocks for Land<'_, V> {
+impl<V: View + ?Sized> Blocks for Land<'_, V> {
     #[inline]
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
         self.0.block(IVec3::new(x, y, z))
@@ -513,6 +519,8 @@ pub struct Mobs {
     /// 天黑着。
     dark: bool,
     crowed: bool,
+    /// 装着农夫琐事2：牛猪羊鸡怕生、要喂、会饿，蛋摆着孵，有老鼠和偷鸡的。没装时照原版（openspec 变更 vanilla-livestock）。
+    ranch: bool,
     crows: Vec<(u64, DVec3)>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
@@ -559,6 +567,7 @@ impl Mobs {
             raided: HashSet::new(),
             dark: false,
             crowed: false,
+            ranch: crate::farm::installed(),
             crows: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -646,6 +655,8 @@ impl Mobs {
             if m.on > 0 {
                 m.on += base - 1;
             }
+            // 装着农夫琐事2 时养熟的，现在没装：就是普通的动物
+            m.set(flag::TRUST, self.ranch && m.has(flag::TRUST));
             self.add(m);
         }
     }
@@ -778,20 +789,24 @@ impl Mobs {
             let Some(d) = self.aside(i, |s, m| s.incoming(v, m, cause, original)) else { return false };
             (damage, invul) = d;
         }
+        let raw = damage;
         let m = &mut self.list[i];
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
-        if cause != Cause::Void {
+        if !cause.bypasses_resistance() {
             damage = m.resist(damage);
         }
-        if m.invul > 10 || damage <= 0.0 {
+        if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
             return false;
         }
         if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
-        if damage > 0.0 && self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
+        if by == PLAYER {
+            self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
+        }
+        if damage > 0.0 &&self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
             self.aside(i, |s, m| s.damage_post(v, m, cause, original, damage));
         }
         true
@@ -842,6 +857,7 @@ impl Mobs {
             // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
             if by == PLAYER && fate == harm::Fate::Die {
                 self.slain.push(id);
+                self.out.note(Trigger::PlayerKilledEntity, &[id], Some(Hit::player(cause, damage)));
             }
             return;
         }
@@ -1108,7 +1124,7 @@ impl Mobs {
     /// 扔一个蛋。
     pub fn throw_egg(&mut self, name: &str, eye: DVec3, dir: DVec3) -> bool {
         let hatch = match name {
-            // 鸡蛋只有摆在干草块上才孵得出来
+            // 装着农夫琐事2 时，鸡蛋只有摆在干草块上才孵得出来（见 tick_shots）
             "egg" => Kind::Chicken,
             "pheasant_egg" => Kind::Pheasant,
             "turkey_egg" => Kind::Turkey,
@@ -1168,14 +1184,16 @@ impl Mobs {
         let radius = (world.radius.min(RANGE) * 16) as f64;
         self.dark = world.night();
         self.populate(v, players);
-        self.infest(v);
-        if !world.night() {
-            self.raided.clear();
-        } else if self.tick % 80 == 0 {
-            players.iter().for_each(|p| self.raid(v, p));
+        if self.ranch {
+            self.infest(v);
+            if !world.night() {
+                self.raided.clear();
+            } else if self.tick % 80 == 0 {
+                players.iter().for_each(|p| self.raid(v, p));
+            }
+            self.crow(world.day);
+            self.tick_pails(&w);
         }
-        self.crow(world.day);
-        self.tick_pails(&w);
         self.grid.build(&self.list);
         if self.tick % 10 == 0 {
             players.iter().filter(|p| p.staff && p.seen).for_each(|p| self.tighten(p));
@@ -1336,15 +1354,16 @@ impl Mobs {
         if m.peck == 0 {
             m.peck = self.between(30, 630) as u16;
         }
-        if m.kind == Kind::Chicken {
+        if m.kind == Kind::Chicken && self.ranch {
             self.lay(w, m);
         } else if !m.baby() {
             m.egg -= 1;
             if m.egg == 0 {
                 m.egg = self.between(6000, 12000) as u16;
-                // 野生的到处下蛋会堆一地掉落物：只有养着的才真掉
-                if m.has(flag::KEEP) {
-                    self.out.cry(m.pos, "entity.chicken.egg", 1.0, 1.0);
+                // 雉鸡、火鸡野生的到处下蛋会堆一地掉落物：只有养着的才真掉。鸡照原版（Chicken.aiStep），都掉
+                if m.has(flag::KEEP) || m.kind == Kind::Chicken {
+                    let pitch = if m.kind == Kind::Chicken { (self.f() - self.f()) * 0.2 + 1.0 } else { 1.0 };
+                    self.out.cry(m.pos, "entity.chicken.egg", 1.0, pitch);
                     self.out.drop(m.pos, m.kind.spec().egg.unwrap(), 1);
                 }
             }
@@ -1408,6 +1427,7 @@ impl Mobs {
                     // getKillCredit：刚被玩家打过的算玩家的
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.slain.push(m.id);
+                        self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
                     self.loot(v, m, 0);
                 }
@@ -1656,7 +1676,7 @@ impl Mobs {
             s.vel = s.vel * 0.99 - DVec3::Y * 0.03;
             if gone {
                 // ThrownEgg：八分之一孵一只，其中三十二分之一孵四只
-                if let Some(kind) = s.hatch.filter(|k| *k != Kind::Chicken)
+                if let Some(kind) = s.hatch.filter(|k| !self.ranch || *k != Kind::Chicken)
                     && self.n(8) == 0
                 {
                     for _ in 0..if self.n(32) == 0 { 4 } else { 1 } {

@@ -2,7 +2,7 @@
 //! y 0 基岩，1..=59 石头，60..=62 泥土，63 草方块（人站在 y = 64 上）。旧存档的超平坦、测试和自测视图用厚平地。
 //!
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
-//! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
+//! 生成器自带的矿、模组的矿只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
 use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, flat_id};
 use crate::*;

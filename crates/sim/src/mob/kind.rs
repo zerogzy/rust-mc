@@ -302,9 +302,18 @@ impl Kind {
         }
     }
 
+    /// 这一种在不在游戏里：还写在引擎里的两个动物模组没装时（`world::old`），它们的种类不生成、按名字查不到。
+    pub fn installed(self) -> bool {
+        match self.index() {
+            7..=18 => world::old::on("betteranimalsplus"),
+            20..=22 => world::old::on("farmers_dislikes"),
+            _ => true,
+        }
+    }
+
     /// 按存档名找：原有的是短名（`cow`），模组类型是全名（`waddles:adelie_penguin`）。
     pub fn named(name: &str) -> Option<Self> {
-        ALL.into_iter().find(|k| k.spec().name == name).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
+        ALL.into_iter().find(|k| k.spec().name == name && k.installed()).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
     }
 
     /// 刷怪蛋物品（名字）对应的种类：先查模组注册的蛋，再照原来去掉 `_spawn_egg` 按名字找（design.md D6）。
@@ -346,8 +355,14 @@ pub fn locals(c: &Climate, y: i32) -> &'static [(Kind, u32)] {
     }
 }
 
-/// 原有的名单（不算模组加的）。
+/// 原有的名单（不算模组加的）；没装的种类（[`Kind::installed`]）去掉，沙漠那一带就空了。
 pub fn builtin_locals(b: Band) -> &'static [(Kind, u32)] {
+    static KEPT: std::sync::OnceLock<Vec<Vec<(Kind, u32)>>> = std::sync::OnceLock::new();
+    let kept = KEPT.get_or_init(|| super::types::Band::ALL.map(|b| every_local(b).iter().copied().filter(|l| l.0.installed()).collect()).to_vec());
+    &kept[b as usize]
+}
+
+fn every_local(b: Band) -> &'static [(Kind, u32)] {
     match b {
         Band::Cold => &[(Reindeer, 10), (Fox, 4), (FeralWolf, 4), (Sheep, 3), (BlackBear, 2)],
         Band::Dry => &[(Coyote, 5), (Gazelle, 5)],

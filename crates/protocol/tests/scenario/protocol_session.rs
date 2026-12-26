@@ -800,3 +800,71 @@ fn both_sides_disconnect_at_once() {
         assert_slot_is_free(&mut server, kind, &protocols, 1);
     }
 }
+
+/// 测试用的模组消息。
+struct Nudge(String);
+
+impl CustomPacketPayload for Nudge {
+    const ID: &'static str = "rmc_test:nudge";
+}
+
+/// 事件里的 [`Note`] 写了什么。
+fn note(e: ClientEvent) -> String {
+    match &e {
+        ClientEvent::Packet(p) if p.is::<Note>() => p.get::<Note>().unwrap().0.clone(),
+        _ => panic!("不该有这个事件：{e:?}"),
+    }
+}
+
+/// `ClientConnection::process_until` 停下以后，剩下的事件和模组消息留到下次（openspec 变更 multiplayer-screens，design.md D5：
+/// 连接页停在 `Joined`，后面的留给游戏）。
+///
+/// 只走内存通道：发一个马上收一个，队列里的次序是定的。停在哪里和传输没有关系。
+#[test]
+fn process_until_leaves_the_rest() {
+    let register = |e: &mut RegisterPayloadHandlersEvent| {
+        let codec = STRING_UTF8.map(Nudge, |n: &Nudge| n.0.clone());
+        e.registrar("rmc_test", "1").play_to_client(codec);
+    };
+    for kind in [Kind::Memory, Kind::MemoryEncoded] {
+        let nudges = Arc::new(Mutex::new(Vec::new()));
+        let log = nudges.clone();
+        let on_client = NetworkRegistry::setup_client(register, |c| {
+            c.register::<Nudge>(move |n, _| log.lock().unwrap().push(n.0.clone()));
+        });
+        let handled = || nudges.lock().unwrap().clone();
+        let mut server = server(kind, &protocols_with(NetworkRegistry::setup(register).unwrap()), 20);
+        let mut client = client(&server, kind, &protocols_with(on_client.unwrap()), "player");
+        join(&mut server, &mut client);
+
+        let connection = last_joined(&server);
+        let mut receive = |send: &dyn Fn()| {
+            let before = client.inner.handle().transport().stats().messages_received;
+            send();
+            assert!(client.inner.handle().transport().stats().messages_received > before, "{kind:?} 前提：发出去马上就到");
+            client.inner.tick(&mut ());
+        };
+        receive(&|| connection.send(Note("一".into())).unwrap());
+        receive(&|| connection.send_payload(Nudge("推".into())).unwrap());
+        for text in ["二", "三", "四"] {
+            receive(&|| connection.send(Note(text.into())).unwrap());
+        }
+
+        let take = |stop: bool| {
+            let mut seen = Vec::new();
+            client.inner.process_until(&mut (), |_, e| {
+                seen.push(note(e));
+                stop
+            });
+            seen
+        };
+        assert_eq!(take(true), ["一"], "{kind:?} 第一个就停");
+        assert_eq!(handled(), Vec::<String>::new(), "{kind:?} 停下以后不该再执行模组消息");
+        assert_eq!(take(true), ["二"], "{kind:?}");
+        assert_eq!(handled(), ["推"], "{kind:?} 模组消息在两个事件中间执行");
+        // 不停就一直到空
+        assert_eq!(take(false), ["三", "四"], "{kind:?}");
+        assert_eq!(take(false), Vec::<String>::new(), "{kind:?} 不该重复");
+        assert_eq!(handled(), ["推"], "{kind:?} 模组消息只执行一次");
+    }
+}

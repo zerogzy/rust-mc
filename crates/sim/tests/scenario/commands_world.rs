@@ -441,9 +441,9 @@ fn titles() {
 /// 能力 commands-core / 需求「输出的命令」/ 场景「声音和粒子」
 #[test]
 fn sound_and_particles() {
-    /// 放出的声音：(名字, 位置, 音量, 音高)。引擎里原版声音的 `minecraft:` 可写可不写。
+    /// 放出的 `block` 类（第 4 个类别）的声音：(名字, 位置, 音量, 音高)。引擎里原版声音的 `minecraft:` 可写可不写。
     fn sounds<'a>(events: &'a [Event]) -> Vec<(&'a str, DVec3, f32, f32)> {
-        let f = |e: &'a Event| if let Event::Sound { pos, name, volume, pitch } = e { Some((name.trim_start_matches("minecraft:"), *pos, *volume, *pitch)) } else { None };
+        let f = |e: &'a Event| if let Event::Play { pos, name, volume, pitch, source: 4 } = e { Some((name.trim_start_matches("minecraft:"), *pos, *volume, *pitch)) } else { None };
         events.iter().filter_map(f).collect()
     }
     let mut g = CommandGame::new();

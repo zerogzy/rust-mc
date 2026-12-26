@@ -9,12 +9,12 @@ pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
 pub mod icons;
-pub mod jei;
 pub mod menu;
 pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
+pub mod overlay;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -22,6 +22,7 @@ pub mod screen;
 pub mod sidebar;
 pub mod sign;
 pub mod titles;
+pub mod toasts;
 pub mod vitals;
 
 use std::collections::HashMap;
@@ -63,6 +64,8 @@ pub struct Gui {
     jar: Option<assets::Jar>,
     index: Option<assets::AssetIndex>,
     sprites: HashMap<String, Option<Rect>>,
+    /// 服务器图标，按内容的哈希。不放进 `sprites`：那些换资源包时要重读。
+    server_icons: HashMap<u64, Option<Rect>>,
     /// 选择界面里各个资源包的图标。
     pack_icons: HashMap<String, Rect>,
     /// CC 平滑字体画好的字（字、GUI 缩放）。
@@ -76,6 +79,8 @@ pub struct Gui {
     pub titles: titles::Titles,
     /// 记分板的侧边栏：(哪一刻算的, 内容)。
     pub sidebar: (u64, Option<sim::commands::Sidebar>),
+    /// 右上角弹出的提示。
+    pub toasts: toasts::Toasts,
     /// 头一次遇到某件事的提示，一条一条来：(折好的行, 还显示几刻)。
     tips: std::collections::VecDeque<(String, i32)>,
     pub meters: vitals::Meters,
@@ -92,8 +97,6 @@ pub struct Gui {
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
-    /// 物品列表和配方查看；画的时候暂时拿出去。
-    pub jei: Option<jei::Jei>,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -104,6 +107,8 @@ pub struct Gui {
     pub size: (f32, f32),
     /// 账号；测试里没有。
     pub login: Option<account::Login>,
+    /// 多人游戏；测试里没有，自己要的自己放。
+    pub multiplayer: Option<crate::multiplayer::Multiplayer>,
     pub preview: Option<preview::Preview>,
     /// 鸡笼界面里的鸡：(宽, 高, 在图集哪)。
     hen: Option<(u32, u32, Rect)>,
@@ -157,6 +162,7 @@ impl Gui {
             jar,
             index: index.cloned(),
             sprites: HashMap::new(),
+            server_icons: HashMap::new(),
             pack_icons: HashMap::new(),
             cc_glyphs: HashMap::new(),
             lang: Default::default(),
@@ -166,6 +172,7 @@ impl Gui {
             message: (String::new(), 0),
             titles: Default::default(),
             sidebar: Default::default(),
+            toasts: Default::default(),
             tips: Default::default(),
             meters: Default::default(),
             death: None,
@@ -176,12 +183,12 @@ impl Gui {
             shift: false,
             ctrl: false,
             screen: None,
-            jei: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
             login: None,
+            multiplayer: None,
             preview: Some(preview::Preview::new()),
             hen: None,
             creative_tab: screen::Tab::Items(0),
@@ -245,17 +252,11 @@ impl Gui {
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
+        for t in [crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }
-        // ParCool 的死亡消息（摩擦烧伤）
-        let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
-        lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
         self.lang = Arc::new(lang);
-        if let Some(j) = &mut self.jei {
-            j.forget_names();
-        }
     }
 
     /// 所有语言：(代码, "名字 (地区)")，按代码排（资源索引的 pack.mcmeta）。
@@ -377,11 +378,8 @@ impl Gui {
     /// 读一张界面贴图。
     fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
-        let img = name.strip_prefix("jei/").and_then(jei::png);
-        let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
-        let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
+        let img = name.strip_prefix("curios/").and_then(crate::curio::png);
         let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
-        let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
         img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()))
@@ -400,6 +398,25 @@ impl Gui {
         }
         let r = self.atlas.add_raw(menu::packs::ICON, menu::packs::ICON, px);
         self.pack_icons.insert(id.into(), r);
+        r
+    }
+
+    /// 服务器图标，最大画 64×64；解不出来的没有。
+    pub fn server_icon(&mut self, png: &[u8]) -> Option<Rect> {
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(png, &mut hash);
+        let key = std::hash::Hasher::finish(&hash);
+        if let Some(r) = self.server_icons.get(&key) {
+            return *r;
+        }
+        let r = assets::decode_png(png).ok().filter(|i| i.width > 0 && i.height > 0).map(|i| {
+            let (w, h) = (i.width.min(64), i.height.min(64));
+            // 大的隔点取，不占图集
+            let at = |x: u32, y: u32| ((y * i.height / h * i.width + x * i.width / w) * 4) as usize;
+            let pixels = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| i.pixels[at(x, y)..at(x, y) + 4].to_vec()).collect();
+            self.atlas.add_raw(w, h, pixels)
+        });
+        self.server_icons.insert(key, r);
         r
     }
 

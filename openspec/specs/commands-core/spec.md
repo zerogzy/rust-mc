@@ -66,7 +66,7 @@
 
 ### Requirement: execute 条件
 
-`if`、`unless` SHALL 支持 `block`、`blocks`、`entity`、`score`、`data storage`、`function`、`loaded`、`dimension`、`biome`、`items entity <玩家>`。条件在行尾时 SHALL 作为命令执行：通过返回 1（`entity`、`data`、`blocks`、`items` 返回数到的个数），不通过报 `commands.execute.conditional.fail`。`unless` 相反。
+`if`、`unless` SHALL 支持 `block`、`blocks`、`entity`、`score`、`data storage`、`function`、`loaded`、`dimension`、`biome`、`items entity|block`、`slots entity|block`、`predicate`。条件在行尾时 SHALL 作为命令执行：通过返回 1（`entity`、`data`、`blocks`、`items`、`slots` 返回数到的个数），不通过报 `commands.execute.conditional.fail`。`unless` 相反。`predicate` SHALL 认数据包里的 id，也认写在命令里的。
 
 #### Scenario: 当场看到上一条命令的改动
 
@@ -92,6 +92,16 @@
 
 - **WHEN** 玩家主手拿着 3 个钻石，执行 `execute if items entity @s weapon.mainhand diamond`
 - **THEN** 返回 3
+
+#### Scenario: 箱子里的物品
+
+- **WHEN** 箱子里有 5 个石头、2 个泥土，执行 `execute if items block 2 70 2 container.* stone`、`execute if items block 2 70 2 container.* *`、`execute if items block 0 60 0 container.* *`（那一格是石头）
+- **THEN** 返回 5；返回 7；第三条报 `commands.item.source.not_a_container`
+
+#### Scenario: 谓词
+
+- **WHEN** 数据包有谓词 `t:wet`（`location_check`，流体是 `#minecraft:water`），在水里和空气里各执行一次 `execute if predicate t:wet`，再执行 `execute if predicate {type:"random_chance",chance:1}`
+- **THEN** 通过、不通过、通过
 
 ### Requirement: execute store
 
@@ -264,7 +274,7 @@
 
 ### Requirement: 改玩家的命令
 
-SHALL 有 `give`（超过 100 组报错，放不下的掉在脚下）、`clear`（可以带物品条件、个数，个数 0 只数不拿）、`tp`、`teleport`（到坐标、到实体、带朝向、`facing`）、`gamemode`、`effect give|clear`（玩家和生物）。引擎没有冒险模式：`gamemode adventure` 解析得过，列为缺。
+SHALL 有 `give`（物品可以带组件，超过 100 组报错，放不下的掉在脚下）、`clear`（可以带物品条件、个数，个数 0 只数不拿）、`tp`、`teleport`（到坐标、到实体、带朝向、`facing`）、`gamemode`、`effect give|clear`（玩家和生物）。引擎没有冒险模式：`gamemode adventure` 解析得过，列为缺。
 
 #### Scenario: 给和清
 
@@ -293,7 +303,7 @@ SHALL 有 `give`（超过 100 组报错，放不下的掉在脚下）、`clear`�
 
 ### Requirement: 输出的命令
 
-SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`times`、`clear`、`reset`）、`playsound`、`particle`。文字组件 SHALL 支持 `text`、`translate`、`with`、`score`、`selector`、`nbt` 配 `storage`、`extra`、`color`。声音超出能听到的距离时报 `commands.playsound.failed`。
+SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`times`、`clear`、`reset`）、`playsound`、`particle`。文字组件 SHALL 支持 `text`、`translate`、`with`、`score`、`selector`、`nbt` 配 `storage`、`extra`、`color`。声音超出能听到的距离时报 `commands.playsound.failed`。粒子的参数 SHALL 照原版的写法读，少了或写错报 `particle.invalidOptions`。
 
 #### Scenario: 文字组件
 
@@ -315,19 +325,24 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 - **WHEN** 执行 `playsound minecraft:block.anvil.land block @s ~ ~ ~ 1 0.5`、`playsound minecraft:block.anvil.land block @s ~100 ~ ~`、`particle flame ~ ~1 ~ 0.1 0.2 0.3 0.05 10`
 - **THEN** 第一条放出这个声音，音高 0.5；第二条报 `commands.playsound.failed`；第三条放出 10 个 `minecraft:flame`，散布和速度照参数
 
+#### Scenario: 粒子的参数
+
+- **WHEN** 执行 `particle block{block_state:"stone"} ~ ~ ~`、`particle item{item:"stone"} ~ ~ ~`，解析 `particle block ~ ~ ~`
+- **THEN** 前两条放出石头的碎屑；第三条报 `particle.invalidOptions`
+
 ### Requirement: 引擎没有的内容
 
-原版有、引擎没有的内容 SHALL 解析得过，并在解析结果里列为缺；原版也没有的 SHALL 照原版报错。执行到缺的内容时 SHALL 报错，说明缺什么；`give` 带的组件 SHALL 忽略，其余照样执行。
+原版有、引擎没有的内容 SHALL 解析得过，并在解析结果里列为缺；原版也没有的 SHALL 照原版报错。执行到缺的内容时 SHALL 报错，说明缺什么。物品的组件 SHALL 原样带上，引擎用不上的也不算缺。
 
 #### Scenario: 列为缺
 
-- **WHEN** 解析 `summon zombie ~ ~ ~`、`give @s stone[custom_name="x"]`、`loot spawn ~ ~ ~ loot a:b`、`advancement grant @s everything`
+- **WHEN** 解析 `summon zombie ~ ~ ~`、`give @s enchanted_book`、`setblock ~ ~ ~ grindstone`
 - **THEN** 都解析得过，每条都列出缺的东西
 
 #### Scenario: 执行时
 
-- **WHEN** 执行 `give @s stone[custom_name="x"] 2` 和 `loot spawn ~ ~ ~ loot a:b`
-- **THEN** 前一条给了 2 个石头；后一条失败，说明里有缺的东西
+- **WHEN** 执行 `give @s stone[custom_name="x"] 2` 和 `summon zombie ~ ~ ~`
+- **THEN** 前一条给了 2 个叫 `x` 的石头；后一条失败，说明里有缺的东西
 
 #### Scenario: 原版也没有
 
@@ -429,3 +444,27 @@ SHALL 有 `say`、`tellraw`、`title`（`title`、`subtitle`、`actionbar`、`ti
 
 - **WHEN** 列表里有一个允许、一个不允许作弊的世界
 - **THEN** 只有允许的那个标出 `selectWorld.commands`
+
+### Requirement: stopsound 命令
+
+`stopsound <玩家> [<类别>|*] [<声音>]` SHALL 照 `StopSoundCommand` 停掉正在放的声音：写了类别只停这一类，写了声音只停这个声音，都没写就全停。返回选中的玩家个数，和有没有停掉东西无关。
+
+#### Scenario: 停一个声音
+
+- **WHEN** 正在放 `block` 类的 `minecraft:block.anvil.land` 和 `player` 类的 `minecraft:entity.player.levelup`，执行 `stopsound @s block minecraft:block.anvil.land`
+- **THEN** 前一个停了，后一个还在放；反馈是 `commands.stopsound.success.source.sound`，返回 1
+
+#### Scenario: 不分类别
+
+- **WHEN** 同一个声音在 `block` 和 `player` 两类里都在放，执行 `stopsound @s * minecraft:block.anvil.land`
+- **THEN** 两个都停了，反馈是 `commands.stopsound.success.sourceless.sound`
+
+#### Scenario: 全停
+
+- **WHEN** 执行 `stopsound @s`
+- **THEN** 一个声音都不剩，反馈是 `commands.stopsound.success.sourceless.any`
+
+#### Scenario: 没有这个类别
+
+- **WHEN** 执行 `stopsound @s nosuch`
+- **THEN** 解析不过

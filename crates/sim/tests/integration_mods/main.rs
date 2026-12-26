@@ -6,6 +6,7 @@ mod bee_hives;
 mod behavior_dispatch;
 mod fluid_baseline;
 mod item_tags;
+mod jar_advancements;
 mod jar_factory_mechanics;
 mod jar_loot_tables;
 mod jar_vanilla_providers;

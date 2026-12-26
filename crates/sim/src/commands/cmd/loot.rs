@@ -11,7 +11,7 @@ use crate::commands::loot::{Kind, Params};
 use crate::commands::slots::{MAIN_HAND, OFF_HAND, Place, entity_item};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{err, stack_name};
+use crate::commands::{Done, Trigger, err, stack_name};
 use crate::item::{Slot, Stack};
 use crate::level;
 use glam::{DVec3, IVec3};
@@ -302,6 +302,9 @@ pub(in crate::commands) fn unpack(c: &mut Ctx, at: IVec3, who: Option<EntityId>)
     let free: Vec<usize> = (0..place.size(c).unwrap_or(0)).filter(|i| place.slot(*i as i32).get(c).is_none()).collect();
     let book = c.cmds.lib.book.clone();
     let Some(t) = book.loot.table(&table, &book) else { return };
+    if who == Some(EntityId::Player) {
+        c.fire(Trigger::ContainerLoot, &Done { id: crate::commands::full_id(&table), ..Done::default() });
+    }
     let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this: who.filter(|e| *e == EntityId::Player), ..Params::default() };
     for (i, s) in c.roll_into(&t, p, seed, free) {
         place.slot(i as i32).set(c, Some(s));

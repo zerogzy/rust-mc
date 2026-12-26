@@ -14,8 +14,8 @@ const SECONDS_PER_DAY: i64 = 86_400;
 const EXPIRES_NEVER: &str = "forever";
 const UNKNOWN_SOURCE: &str = "(Unknown)";
 /// 各个 `serialize` 写字段的先后。`serde_json` 的 `Map` 按键排序，写文件时照这个排回来。
-const FIELD_ORDER: [&str; 9] =
-    ["uuid", "name", "ip", "level", "bypassesPlayerLimit", "created", "source", "expires", "reason"];
+const FIELD_ORDER: [&str; 10] =
+    ["uuid", "name", "ip", "level", "bypassesPlayerLimit", "created", "source", "expires", "reason", "expiresOn"];
 
 /// 一个时刻：从 1970-01-01 00:00:00 UTC 起的秒数。照 `BanListEntry.DATE_FORMAT`（`yyyy-MM-dd HH:mm:ss Z`）读写。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -69,6 +69,14 @@ impl Date {
         }
         let local = days_from_civil(year, month, day) * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second;
         Some(Date(local - sign * (offset_hours * 3600 + offset_minutes * 60)))
+    }
+
+    /// 下个月的同一天，那个月没有这一天就是月底（`Calendar.add(MONTH, 1)`）。
+    pub fn plus_a_month(self) -> Date {
+        let (year, month, day) = civil_from_days(self.0.div_euclid(SECONDS_PER_DAY));
+        let (year, month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+        let day = day.min(days_in_month(year, month));
+        Date(days_from_civil(year, month, day) * SECONDS_PER_DAY + self.0.rem_euclid(SECONDS_PER_DAY))
     }
 
     /// `yyyy-MM-dd` 和 `HH:mm:ss`，UTC。
@@ -297,11 +305,14 @@ impl<E: StoredUserEntry> StoredUserList<E> {
         self.save();
     }
 
-    pub fn save(&mut self) {
+    /// 存不了时记一行日志，返回假。
+    pub fn save(&mut self) -> bool {
         let objects: Vec<_> = self.entries.iter().map(E::serialize).collect();
-        if let Err(e) = write_file(&self.path, &to_pretty_json(&objects)) {
+        let result = write_file(&self.path, &to_pretty_json(&objects));
+        if let Err(e) = &result {
             self.warnings.push(format!("{} 存不了：{e}", self.path.display()));
         }
+        result.is_ok()
     }
 
     /// 重新读文件，照 `whitelist reload`。
@@ -473,7 +484,7 @@ impl PartialEq for BanDetails {
 }
 
 /// 照 `NameAndId.appendTo`。
-fn profile_to_json(user: &GameProfile) -> Map<String, Value> {
+pub(crate) fn profile_to_json(user: &GameProfile) -> Map<String, Value> {
     let mut object = Map::new();
     object.insert("uuid".into(), user.id.to_string().into());
     object.insert("name".into(), user.name.clone().into());
@@ -481,12 +492,12 @@ fn profile_to_json(user: &GameProfile) -> Map<String, Value> {
 }
 
 /// 照 `NameAndId.fromJson`：缺一个或者 UUID 写坏了就是没有人。
-fn profile_from_json(object: &Map<String, Value>) -> Option<GameProfile> {
+pub(crate) fn profile_from_json(object: &Map<String, Value>) -> Option<GameProfile> {
     Some(GameProfile { id: text(object, "uuid")?.parse().ok()?, name: text(object, "name")?, properties: Vec::new() })
 }
 
 /// 照 `JsonElement.getAsString`：数字和布尔也当文字。别的类型原版抛异常，这里当成没写。
-fn text(object: &Map<String, Value>, key: &str) -> Option<String> {
+pub(crate) fn text(object: &Map<String, Value>, key: &str) -> Option<String> {
     match object.get(key)? {
         Value::String(s) => Some(s.clone()),
         v @ (Value::Number(_) | Value::Bool(_)) => Some(v.to_string()),
@@ -495,7 +506,7 @@ fn text(object: &Map<String, Value>, key: &str) -> Option<String> {
 }
 
 /// 一个 JSON 数组，每一项都是对象；空文件算空数组（Gson 读出来是 null，原版也当成空的）。
-fn parse_objects(text: &str) -> Result<Vec<Map<String, Value>>, String> {
+pub(crate) fn parse_objects(text: &str) -> Result<Vec<Map<String, Value>>, String> {
     // Gson 会跳过开头的 BOM，记事本存的文件可能带着
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.trim().is_empty() {
@@ -512,7 +523,7 @@ fn parse_objects(text: &str) -> Result<Vec<Map<String, Value>>, String> {
 }
 
 /// 照 Gson 的 `setPrettyPrinting`：两格缩进，末尾没有换行。
-fn to_pretty_json(objects: &[Map<String, Value>]) -> String {
+pub(crate) fn to_pretty_json(objects: &[Map<String, Value>]) -> String {
     let mut out = String::from("[");
     for (i, object) in objects.iter().enumerate() {
         out.push_str(if i == 0 { "\n  {" } else { ",\n  {" });

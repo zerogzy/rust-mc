@@ -209,6 +209,7 @@ impl CommandGame {
                 self.host.game.lv.begin_tick();
                 self.commands.tick_schedule(&mut self.host);
                 self.host.game.tick_world();
+                self.commands.ride_tick(&mut self.host);
                 // 时刻走一刻（客户端是 `Game::pass_time`）
                 let lv = &mut self.host.game.lv;
                 if lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {
@@ -350,5 +351,8 @@ impl Host for TestHost {
     }
     fn riding(&self) -> Option<u32> {
         self.riding
+    }
+    fn unmount(&mut self) {
+        self.riding = None;
     }
 }

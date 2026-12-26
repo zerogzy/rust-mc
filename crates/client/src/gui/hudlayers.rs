@@ -40,7 +40,8 @@ impl Gui {
             }
         }
         if mortal {
-            self.meters_back(cv, p, &mut rng);
+            let right_height = ctx.right_height as f32;
+            self.meters_back(cv, p, &mut rng, right_height);
         }
     }
 }

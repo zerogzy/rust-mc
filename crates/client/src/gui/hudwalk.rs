@@ -89,7 +89,7 @@ impl Gui {
                     self.meters_food(cv, p, &mut rng);
                     ctx.right_height += 10;
                 }
-                (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng),
+                (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng, ctx.right_height as f32),
                 (_, SELECTED_ITEM_NAME) if !spectator && !s.no_hotbar => self.hud_item_name(cv, s.inv, p.mode == GameMode::Creative),
                 (_, EFFECTS) => {
                     self.meters_front(cv, p);

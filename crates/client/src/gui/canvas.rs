@@ -10,7 +10,7 @@ pub struct Canvas {
     pub white: Rect,
     /// 裁剪框（屏幕像素 x0 y0 x1 y1）；列表和滚动文字用。
     clip: Option<[f32; 4]>,
-    /// 旋转 / 缩放（屏幕像素）；标题画面的大字和标语用，不和裁剪一起用。
+    /// 旋转 / 缩放（屏幕像素）；标题画面的大字和标语、模组的画图变换用。转过的不受裁剪框管。
     pub xf: Option<glam::Affine2>,
     /// 整体透明度（标题画面淡入）。
     pub alpha: f32,
@@ -55,7 +55,18 @@ impl Canvas {
     #[allow(clippy::too_many_arguments)]
     pub fn quad_px(&mut self, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32, mut u0: f32, mut v0: f32, mut u1: f32, mut v1: f32, mut c: [f32; 4]) {
         c[3] *= self.alpha;
+        let mut xf = self.xf;
         if let Some(k) = self.clip {
+            // 没转过的先变换再裁；转过的不裁
+            match xf.filter(|m| m.matrix2.x_axis.y == 0.0 && m.matrix2.y_axis.x == 0.0) {
+                Some(m) => {
+                    let (a, b) = (m.transform_point2(glam::Vec2::new(x0, y0)), m.transform_point2(glam::Vec2::new(x1, y1)));
+                    (x0, y0, x1, y1) = (a.x, a.y, b.x, b.y);
+                    xf = None;
+                }
+                None if xf.is_some() => return self.quad_free([x0, y0, x1, y1], [u0, v0, u1, v1], c),
+                None => {}
+            }
             let (w, h) = (x1 - x0, y1 - y0);
             let (nx0, ny0, nx1, ny1) = (x0.max(k[0]), y0.max(k[1]), x1.min(k[2]), y1.min(k[3]));
             if nx1 <= nx0 || ny1 <= ny0 {
@@ -66,6 +77,13 @@ impl Canvas {
             (u0, v0) = (u0 + (nx0 - x0) * du, v0 + (ny0 - y0) * dv);
             (x0, y0, x1, y1) = (nx0, ny0, nx1, ny1);
         }
+        let old = std::mem::replace(&mut self.xf, xf);
+        self.quad_free([x0, y0, x1, y1], [u0, v0, u1, v1], c);
+        self.xf = old;
+    }
+
+    /// 不管裁剪框，带着变换画。
+    fn quad_free(&mut self, [x0, y0, x1, y1]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], c: [f32; 4]) {
         let (xf, layer) = (self.xf, self.layer);
         let v = |x: f32, y: f32, u: f32, w: f32| GuiVertex { pos: xf.map_or([x, y], |m| m.transform_point2(glam::Vec2::new(x, y)).to_array()), uv: [u, w], color: c, layer };
         let [s, t] = self.slant;

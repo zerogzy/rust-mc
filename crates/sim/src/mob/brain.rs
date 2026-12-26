@@ -3,6 +3,7 @@
 
 use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, wrap};
 use crate::collide::{self, Blocks};
+use crate::commands::Trigger;
 use crate::level::View;
 use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
@@ -76,7 +77,7 @@ impl Mobs {
         if m.kind == Kind::Bee {
             return self.buzz(w, env, m, step);
         }
-        if m.kind.farm() {
+        if self.ranch && m.kind.farm() {
             self.needs(w, m, step);
             if !m.alive() {
                 return;
@@ -119,7 +120,7 @@ impl Mobs {
                 return;
             }
         }
-        if self.rage(w, env, m, step, away) {
+        if self.ranch && self.rage(w, env, m, step, away) {
             return;
         }
         if m.scare > 0 && spec.chase == 0.0 || m.scare > 0 && (spec.panic > 0.0 || m.baby()) && m.target == 0 {
@@ -216,11 +217,11 @@ impl Mobs {
                 return;
             }
         }
-        if self.chores(w, m, step) {
+        if self.ranch && self.chores(w, m, step) {
             self.gaze(env, m, step, d2);
             return;
         }
-        if m.kind == Kind::Fox && self.raid_eggs(w, m, step) {
+        if self.ranch && m.kind == Kind::Fox && self.raid_eggs(w, m, step) {
             return;
         }
         // 跟主人：远于 10 格才动，近于 2 格停；太远直接到身边
@@ -248,7 +249,14 @@ impl Mobs {
             m.act = Act::Idle;
         }
         if m.goal.is_none() && !m.wet {
-            if spec.graze && self.n(if m.kind == Kind::Sheep { 10 } else { 50 } * if m.baby() { 1 } else if m.kind == Kind::Sheep { 10 } else { 20 }) < step as u32 {
+            // 农夫琐事2 的羊吃草快；原版是大的 1000、小的 50，两刻看一次（EatBlockGoal.canUse）
+            let odds = match (m.kind == Kind::Sheep, m.baby()) {
+                (true, true) if self.ranch => 10,
+                (true, false) if self.ranch => 100,
+                (_, true) => 50,
+                (_, false) => 1000,
+            };
+            if spec.graze && self.n(odds) < step as u32 {
                 let c = m.cell();
                 let (at, below) = (w.block(c.x, c.y, c.z), w.block(c.x, c.y - 1, c.z));
                 if reg().block(at).name == "short_grass" || reg().block(below).name == "grass_block" {
@@ -392,7 +400,7 @@ impl Mobs {
             m.nourish(1);
         }
         if m.baby() {
-            m.age = (m.age + if m.kind == Kind::Sheep { 400 } else { 1200 }).min(0);
+            m.age = (m.age + if m.kind == Kind::Sheep && self.ranch { 400 } else { 1200 }).min(0);
         }
     }
 
@@ -435,7 +443,8 @@ impl Mobs {
                 (o.age, o.love, o.mating) = (6000, 0, 0);
                 (m.age, m.love, m.mating) = (6000, 0, 0);
                 let (a, b) = (self.n(2) as usize, self.n(2) as usize);
-                self.spawn(kind, m.pos, true, false);
+                let child = self.spawn(kind, m.pos, true, false);
+                self.out.note(Trigger::BredAnimals, &[m.id, self.list[j].id, child], None);
                 let b_ = self.list.last_mut().unwrap();
                 (b_.variant, b_.color) = (if kind == m.kind { pick[a].0 } else { pick[1].0 }, pick[b].1);
                 b_.set(flag::KEEP, true);
@@ -443,10 +452,10 @@ impl Mobs {
                 if tame {
                     b_.health = kind.tame_hp();
                 }
-                if kind.farm() {
+                if self.ranch && kind.farm() {
                     b_.trust();
                 }
-                if kind == Kind::Pig {
+                if self.ranch && kind == Kind::Pig {
                     // 一窝 3～5 只
                     let cub = b_.clone();
                     let o = &mut self.list[j];
@@ -457,7 +466,7 @@ impl Mobs {
                         self.add(Mob { pos: cub.pos + d, ..cub.clone() });
                     }
                 }
-                if kind == Kind::Cow && m.kind == Kind::Cow {
+                if kind == Kind::Cow && m.kind == Kind::Cow && world::old::on("butchercraft") {
                     // 屠宰工艺 breedEvent：小牛要 4 倍时间长大，爹妈 600 刻就能再配；两头的营养加起来 ≥ 2 生双胞胎
                     let twin = self.list.last().unwrap().clone();
                     self.list.last_mut().unwrap().age = -96000;
@@ -552,7 +561,8 @@ impl Mobs {
                 Some(o) if m.grudge > 0 && o.pos.distance_squared(m.pos) < 900.0 => (o.pos, o.width(), o.height()),
                 gone => {
                     // 打死了：吃饱了，10 分钟内不再打猎
-                    if gone.is_none() {
+                    // 原版的狼、狐狸打猎不管饱不饱
+                    if gone.is_none() && (self.ranch || !matches!(m.kind, Kind::Wolf | Kind::Fox | Kind::Cat)) {
                         m.full = match m.kind {
                             Kind::Wolf | Kind::Fox => super::farm::SATED,
                             Kind::Cat => 0,

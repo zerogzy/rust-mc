@@ -186,6 +186,38 @@ pub trait GuiGraphics {
     fn item(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 一叠物品的提示框，鼠标在 (x, y)（照 `renderTooltip(Font, ItemStack, int, int)`）。默认不画。
     fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
+    /// 几行字的提示框，鼠标在 (x, y)，每行 (字, 颜色)（照 `setComponentTooltipForNextFrame`）。默认不画。
+    fn tooltip(&mut self, _lines: &[(String, u32)], _x: i32, _y: i32) {}
+    /// 精灵按九宫格画：四边 `border` 像素不拉伸（照 `blitNineSlicedSprite`，边框宽原版写在 `.mcmeta` 里）。默认整张拉伸。
+    #[allow(clippy::too_many_arguments)]
+    fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, _border: f32, color: u32) {
+        self.blit_sprite(sprite, x, y, width, height, color);
+    }
+    /// 物品现在的语言里的名字（照 `ItemStack.getHoverName`）。默认是它的 id。
+    fn item_name(&mut self, stack: &Stack) -> String {
+        stack.name().to_owned()
+    }
+    /// 界面缩放：一个界面像素是几个屏幕像素（照 `Window.getGuiScale`）。
+    fn gui_scale(&self) -> f32 {
+        1.0
+    }
+    /// 记下现在的变换（照 `pose().pushMatrix()`）；之后的画图都带着变换，[`pop_pose`](Self::pop_pose) 回到记下的。
+    fn push_pose(&mut self) {}
+    /// 照 `pose().popMatrix()`。
+    fn pop_pose(&mut self) {}
+    /// 往后画的都挪 (x, y)（照 `pose().translate(float, float)`）。
+    fn pose_translate(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都放大（照 `pose().scale(float, float)`）。
+    fn pose_scale(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都顺时针转（弧度，照 `pose().rotate(float)`）。转过的不受裁剪框管。
+    fn pose_rotate(&mut self, _angle: f32) {}
+    /// 只画框里的（照 `enableScissor`），一层一层套，和外面的取交集。
+    fn enable_scissor(&mut self, _x0: i32, _y0: i32, _x1: i32, _y1: i32) {}
+    /// 照 `disableScissor`。
+    fn disable_scissor(&mut self) {}
+    /// 画地图图块第 `layer` 层的一块：`r` 是画在哪（界面像素 x0 y0 x1 y1），`uv` 是取图块的哪块（像素 x0 y0 x1 y1）。
+    /// 图块由 [`frame::RenderFrame::map_tiles`] 传上去。默认不画。
+    fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -230,6 +262,10 @@ pub trait LocalPlayer {
     }
     /// 遗留：现在搬着什么（Carry On 的逻辑还在引擎里，mod-client-render D7）。逻辑迁成模组以后删，改读模组自己的数据附件。默认没搬东西。
     fn legacy_carry(&self) -> Option<&render::Load> {
+        None
+    }
+    /// 玩家身上的扩展（`Registrar::player_extension`），模组转成自己的类型读。默认没有（假玩家用）。
+    fn extension(&self) -> Option<&dyn crate::player::PlayerExt> {
         None
     }
 }
@@ -459,6 +495,7 @@ pub struct ClientContent {
     preset_editors: preset_editor::PresetEditors,
     map_sources: map_source::MapSources,
     camera: camera::CameraSlot,
+    overlays: overlay::Overlays,
 }
 
 impl Default for ClientContent {
@@ -479,6 +516,7 @@ impl Default for ClientContent {
             preset_editors: Default::default(),
             map_sources: Default::default(),
             camera: Default::default(),
+            overlays: Default::default(),
         }
     }
 }
@@ -530,6 +568,11 @@ impl ClientContent {
     /// 世界预设的选项（earth-mod design.md D4）。
     pub fn preset_editors(&self) -> &preset_editor::PresetEditors {
         &self.preset_editors
+    }
+
+    /// 盖在容器界面上的几层（jei-mod design.md D1）。
+    pub fn overlays(&self) -> &overlay::Overlays {
+        &self.overlays
     }
 
     /// 地图的数据来源（earth-mod design.md D5）。
@@ -698,6 +741,8 @@ pub trait ClientRegistrar {
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
     /// 管第一人称的镜头（本项目自己的口子，见 [`camera`]）；登记两次时启动失败。
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
+    /// 盖在容器界面上的一层（本项目自己的口子，见 [`overlay`]）。
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -756,6 +801,10 @@ impl ClientRegistrar for Registrar<'_> {
         self.ext::<ClientContent>().map_sources.register(generator, f);
     }
 
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static) {
+        self.ext::<ClientContent>().overlays.add(Box::new(o));
+    }
+
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
         let m = self.mod_id();
         if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
@@ -790,8 +839,22 @@ pub mod level_stage;
 pub mod preset_editor;
 /// 地图的数据来源（earth-mod design.md D5）。
 pub mod map_source;
+/// 玩家模型的动作（parcool-mod design.md D2）。
+pub mod animation;
 /// 第一人称的镜头（realcamera-mod design.md D1）。
 pub mod camera;
+
+pub mod edit_box;
+/// 盖在容器界面上的一层（jei-mod design.md D1）。
+pub mod overlay;
+/// 配方查看里的一类配方怎么摆（jei-mod design.md D2）。
+pub mod recipe_view;
+
+pub mod cli;
+pub mod foliage;
+pub mod frame;
+
+pub mod texture;
 
 #[cfg(test)]
 mod tests {

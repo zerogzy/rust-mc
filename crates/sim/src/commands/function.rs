@@ -4,7 +4,8 @@
 use super::args::{KindSet, Members};
 use super::entity::EType;
 use super::ids::{Registry, vanilla};
-use super::loot::Loot;
+use super::advancement;
+use super::loot::{Kind, Loot};
 use super::nbt::{Compound, Tag};
 use super::numbers::Numbers;
 use super::tree::Parsed;
@@ -371,6 +372,7 @@ pub(crate) struct Library {
     pub gaps: BTreeMap<String, Vec<String>>,
     /// 没载入的函数：(名字, 原因)。
     pub failed: Vec<(String, String)>,
+    pub advancements: Arc<advancement::Book>,
     pub book: Arc<TagBook>,
     pub setup: Setup,
 }
@@ -398,7 +400,9 @@ impl Library {
         book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
         book.loot.check(&book);
         let packs: &[Pack] = &packs;
-        let mut lib = Self { book: Arc::new(book), setup, ..Default::default() };
+        let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
+        let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();
+        let mut lib = Self { book: Arc::new(book), setup, advancements, failed, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {

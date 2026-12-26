@@ -450,6 +450,11 @@ fn inside(t: &Tag) -> Vec<Stack> {
 
 // ---------------- 数据文件里的物品谓词 ----------------
 
+/// 物品编号散到 64 位里的一位。
+pub(crate) fn item_bit(id: BlockId) -> u64 {
+    1 << (id.wrapping_mul(0x9E37_79B9) >> 26)
+}
+
 /// `ItemPredicate`：谓词文件、战利品表、槽来源里用的。
 #[derive(Clone, Debug)]
 pub(crate) struct ItemPredicate {
@@ -494,6 +499,15 @@ impl ItemPredicate {
             exact: c.get("components").map_or(Ok(&none), map)?.iter().map(exact).collect::<Result<_, _>>()?,
             partial: c.get("predicates").map_or(Ok(&none), map)?.iter().map(partial).collect::<Result<_, _>>()?,
         })
+    }
+
+    /// 粗筛用：和物品的 [`item_bit`] 没有共同的位时一定不成立。写了标签的不筛。
+    pub fn mask(&self) -> u64 {
+        let one = |w: &What| match w {
+            What::Item(id) => id.map_or(0, item_bit),
+            What::Tag(_) => !0,
+        };
+        self.items.as_ref().map_or(!0, |l| l.iter().fold(0, |m, w| m | one(w)))
     }
 
     /// 空的格子（个数是 0 的空气）算不算。

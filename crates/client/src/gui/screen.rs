@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use super::Gui;
 use super::canvas::Canvas;
-use super::jei::{self, Jei};
 use super::menu::edit::Edit;
 use super::recipe_book::{Book, Ghost, Reply};
 use crate::home::{Do, panel::Panel};
@@ -21,6 +20,7 @@ use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
 use crate::curio;
+use modapi::client::overlay::Station;
 use world::blocks::reg;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,8 +33,9 @@ pub enum Tab {
 
 /// 物品页的先后（reg().tabs 的下标）。照 NeoForge 的 CreativeTabsScreenPage 分页：每页 10 个，前 5 个在上排；
 /// 搜索、物品栏每页都有（第 7 列）。第 1 页是原版的 10 页，模组的从第 2 页起（枪械、家具、食物模组）。
+/// 老模组没装时它的页是空的，不画。
 fn order() -> &'static [usize] {
-    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).collect());
+    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).filter(|&i| i < PER_PAGE || !reg().tabs[i].is_empty()).collect());
     &O
 }
 const PER_PAGE: usize = 10;
@@ -134,16 +135,6 @@ pub enum Action {
     Home(Do),
     /// 快捷栏上方的提示。
     Say(&'static str),
-}
-
-/// 这个界面能摆哪种配方（JEI 的 “+”）。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Station {
-    None,
-    /// 几格宽的合成格。
-    Craft(usize),
-    /// 炉子：smelting / blasting / smoking。
-    Furnace(&'static str),
 }
 
 struct Quick {
@@ -463,7 +454,7 @@ impl Screen {
         }
     }
 
-    /// 进度箭头在哪、点了看哪几类配方（JEI 的 addRecipeClickArea）。
+    /// 进度箭头在哪、点了看哪几类配方（照 JEI 的 `addRecipeClickArea`）。
     pub fn arrow(&self) -> Option<([f32; 4], Vec<&'static str>)> {
         if self.hidden() {
             return None;
@@ -479,7 +470,7 @@ impl Screen {
         Some(([self.left + x, self.top + y, w, h], l))
     }
 
-    /// 界面左右边到哪（连同配方书）：两边空出来的地方给 JEI。
+    /// 界面左右边到哪（连同配方书）：两边空出来的地方给盖在上面的那几层。
     pub fn bounds(&self) -> (f32, f32) {
         let (l, r) = (self.left, self.left + self.w + if self.panel.is_some() { 25.0 } else { 0.0 });
         match &self.book {
@@ -507,19 +498,22 @@ impl Screen {
         inv.items.iter().chain(own).copied().collect()
     }
 
-    /// JEI 的 “+”：摆配方，或者往炉子里添燃料。
-    pub fn jei_place(&mut self, p: &mut Port, what: jei::recipes::Place, max: bool) {
+    /// 配方查看的 “+”：把配方的料摆好。
+    pub fn place_recipe(&mut self, p: &mut Port, r: &'static sim::rules::Recipe, max: bool) {
         if let Some(b) = &mut self.book {
             b.forget();
         }
-        match what {
-            jei::recipes::Place::Recipe(r) => {
-                if let Some(id) = recipe::id_of(r) {
-                    self.place(p, id, max);
-                }
-            }
-            jei::recipes::Place::Fuel(item) => self.ui(p, UiAct::Fuel { item, max }),
+        if let Some(id) = recipe::id_of(r) {
+            self.place(p, id, max);
         }
+    }
+
+    /// 配方查看的 “+”：往炉子里添燃料。
+    pub fn add_fuel(&mut self, p: &mut Port, item: BlockId, max: bool) {
+        if let Some(b) = &mut self.book {
+            b.forget();
+        }
+        self.ui(p, UiAct::Fuel { item, max });
     }
 
     /// 鸡笼里有鸡：画在哪。
@@ -561,7 +555,7 @@ impl Screen {
 
     /// 打开 / 关上饰品栏。创造模式的物品栏翻到生存那一面，关上再翻回来。
     pub fn wear(&mut self, on: bool) {
-        if on == self.worn || self.menu.is_some() {
+        if on == self.worn || self.menu.is_some() || !world::old::on("curios") {
             return;
         }
         self.worn = on;
@@ -592,7 +586,7 @@ impl Screen {
             None if self.tab == Tab::Inventory => [75.0, 8.0],
             _ => return None,
         };
-        (!self.hidden()).then_some([self.left + x, self.top + y, 10.0, 10.0])
+        (!self.hidden() && world::old::on("curios")).then_some([self.left + x, self.top + y, 10.0, 10.0])
     }
 
     /// 配方书按钮的位置。
@@ -1285,18 +1279,25 @@ impl Screen {
 
     // ---------------- 画 ----------------
 
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, jei: &mut Jei, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
         let inv = &game.inv;
         let (gw, gh) = gui.size;
         let (mx, my) = gui.mouse;
         self.layout((gw, gh));
         self.refresh_grid(gui);
         cv.gradient(0.0, 0.0, gw, gh, 0xC010_1010, 0xD010_1010);
-        jei.layout(gui, self, inv);
-        jei.draw(gui, cv);
-        if jei.open() {
-            jei.tooltip(gui, cv, inv);
-            return;
+        // 盖在上面的几层（jei-mod D1）：先画，鼠标的说明最后画；整个盖住时容器界面不用画
+        let overlays = modapi::client::ClientContent::of(&game.lv.hooks).overlays();
+        let at = super::overlay::Pointer { mouse: (mx, my), shift: gui.shift, ctrl: gui.ctrl };
+        let view = super::overlay::view(self, inv, game.player.mode == sim::player::GameMode::Creative, at);
+        for mut o in overlays.iter() {
+            let g = &mut super::modgfx::ModGfx::new(gui, cv);
+            o.layout(g, &view, &super::overlay::Source);
+            o.render(g, &view);
+            if o.covers_screen() {
+                o.render_tooltip(g, &view);
+                return;
+            }
         }
         let (l, t) = (self.left, self.top);
         if self.creative {
@@ -1569,7 +1570,9 @@ impl Screen {
             let s = gui.tr(tab.key());
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, false);
         }
-        jei.tooltip(gui, cv, inv);
+        for mut o in overlays.iter() {
+            o.render_tooltip(&mut super::modgfx::ModGfx::new(gui, cv), &view);
+        }
     }
 
     /// 方块界面的底图、标题、进度。
@@ -1929,6 +1932,9 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
 
 /// 农夫琐事2 的说明（FarmItemTooltips、各个物品的 appendHoverText）。
 fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
+    if !sim::farm::installed() {
+        return;
+    }
     let n = s.name();
     let mut range = String::new();
     let bucket = sim::farm::bucket_of(n);

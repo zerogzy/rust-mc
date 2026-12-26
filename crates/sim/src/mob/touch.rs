@@ -1,6 +1,7 @@
 //! 玩家对动物做的事：喂、剪毛、染色、挤奶、驯服、让坐下、骑。
 
 use super::{DYES, Env, Kind, Mobs, flag};
+use crate::commands::Trigger;
 use glam::{DVec3, IVec3};
 use world::BlockId;
 
@@ -55,8 +56,15 @@ impl Mobs {
             Used::Pass => {}
             u => return u,
         }
-        if let Some(u) = self.tend(i, h, env, get) {
-            return u;
+        if self.ranch {
+            if let Some(u) = self.tend(i, h, env, get) {
+                return u;
+            }
+        } else if kind == Kind::Cow && h == "bucket" && !baby {
+            // 原版 AbstractCow.mobInteract：空桶直接换成一桶奶
+            self.list[i].set(flag::KEEP, true);
+            self.out.cry(pos, "entity.cow.milk", 1.0, 1.0);
+            return Used::Trade("milk_bucket");
         }
         // 屠宰工艺 ButcherKnifeItem：能剪的先剪，再一刀宰了，掉 butcher_knife/<动物> 那张表
         if h == "butcher_knife"
@@ -129,6 +137,7 @@ impl Mobs {
                 (m.health, m.color) = (kind.tame_hp(), 14);
                 m.stop();
                 out.puff("heart", m, 7);
+                out.note(Trigger::TameAnimal, &[m.id], None);
             } else {
                 out.puff("smoke", m, 7);
             }

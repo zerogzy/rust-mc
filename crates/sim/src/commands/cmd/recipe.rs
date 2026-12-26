@@ -18,21 +18,20 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let book = c.cmds.lib.book.clone();
     let all = book.loot.recipes();
-    let list: Vec<(&str, i32)> = match a.opt_str("recipe") {
-        Some(id) => vec![all.get_key_value(id).map(|(k, n)| (k.as_str(), *n)).ok_or_else(|| err("recipe.notFound", &[id]))?],
-        None => all.iter().map(|(k, n)| (k.as_str(), *n)).collect(),
+    let list: Vec<String> = match a.opt_str("recipe") {
+        Some(id) if all.contains_key(id) => vec![id.to_string()],
+        Some(id) => return Err(err("recipe.notFound", &[id])),
+        None => all.keys().cloned().collect(),
     };
     let give = a.has("give");
-    // 返回的是配方书里多了、少了几条显示，不是几个配方
-    let mut n = 0;
-    for (id, shows) in list {
-        if c.cmds.recipes.contains(id) == give {
-            continue;
-        }
+    let changed: Vec<String> = if give {
+        c.learn(&list)
+    } else {
         let known = Arc::make_mut(&mut c.cmds.recipes);
-        if give { known.insert(id.to_string()) } else { known.remove(id) };
-        n += shows;
-    }
+        list.into_iter().filter(|id| known.remove(id)).collect()
+    };
+    // 返回的是配方书里多了、少了几条显示，不是几个配方
+    let n = changed.iter().map(|id| all[id]).sum();
     let mut tally = Tally::default();
     tally.add(Who::Entity(EntityId::Player), n);
     let (zero, keys) = if give {

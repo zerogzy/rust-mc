@@ -87,8 +87,15 @@ pub(crate) enum Ty {
     Loot(Kind),
     /// 模组 jar 和数据包登记的附魔。
     Enchantment,
+    /// 伤害种类。
+    DamageType,
+    /// 挥手的动作（`SwingAnimationArgument`）。
+    SwingAnimation,
     /// 配方的 id，执行时才查（`ResourceKeyArgument`）。
     Recipe,
+    /// 进度的 id，执行时才查；它的一条条件（后面整行）。
+    Advancement,
+    Criterion,
     Kind,
     Effect,
     Particle,
@@ -104,6 +111,8 @@ pub(crate) enum Ty {
     Message,
     Function,
     Uuid,
+    /// 玩家的档案，不在线的也行（`GameProfileArgument`）。
+    Profiles,
 }
 
 /// 读到的值。
@@ -133,6 +142,14 @@ pub(crate) enum Arg {
     Path(Arc<NbtPath>),
     Message(Arc<Message>),
     Function { tag: bool, id: String },
+    Profiles(Profiles),
+}
+
+/// `GameProfileArgument.Result`：执行时才去找。
+#[derive(Clone, Debug)]
+pub(crate) enum Profiles {
+    Name(String),
+    Selector(Arc<Selector>),
 }
 
 /// `MinMaxBounds`
@@ -427,6 +444,7 @@ const FLOAT: [&str; 4] = ["parsing.float.expected", "parsing.float.invalid", "ar
 impl Ty {
     pub const INT: Ty = Ty::Int(i32::MIN, i32::MAX);
     pub const ENTITY: Ty = Ty::Target { single: true, players: false };
+    pub const PLAYER: Ty = Ty::Target { single: true, players: true };
     pub const ENTITIES: Ty = Ty::Target { single: false, players: false };
     pub const PLAYERS: Ty = Ty::Target { single: false, players: true };
 
@@ -620,7 +638,22 @@ impl Ty {
                 }
                 Arg::Str(id)
             }
-            Ty::Recipe => Arg::Str(read_id(r)?),
+            Ty::SwingAnimation => {
+                let s = r.read_unquoted();
+                if !self.examples().contains(&s.as_str()) {
+                    return Err(r.error("argument.swing_animation.invalid", &[&s]));
+                }
+                Arg::Str(s)
+            }
+            Ty::DamageType => {
+                let id = read_id(r)?;
+                if tags.loot.damage_type(&id, tags).is_none() {
+                    return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
+                }
+                Arg::Str(id)
+            }
+            Ty::Recipe | Ty::Advancement => Arg::Str(read_id(r)?),
+            Ty::Criterion => Arg::Str(r.rest()),
             Ty::Kind => {
                 let id = read_id(r)?;
                 let kind = EType::parse(&id).map_err(|()| r.error("argument.resource.not_found", &[&id, "minecraft:entity_type"]))?;
@@ -695,6 +728,19 @@ impl Ty {
                 r.cursor += tag as usize;
                 Arg::Function { tag, id: read_id(r)? }
             }
+            Ty::Profiles if r.peek() == Some('@') => {
+                let s = selector::read(r, tags, missing)?;
+                // 和 `EntityArgument` 不一样：`@s` 也不行，出错的位置在选择器后面
+                if s.selects_entities() {
+                    return Err(r.error("argument.player.entities", &[]));
+                }
+                Arg::Profiles(Profiles::Selector(Arc::new(s)))
+            }
+            Ty::Profiles => {
+                let name: String = r.text[start..].iter().take_while(|c| **c != ' ').collect();
+                r.cursor += name.chars().count();
+                Arg::Profiles(Profiles::Name(name))
+            }
         })
     }
 
@@ -703,9 +749,11 @@ impl Ty {
         match self {
             Ty::Bool => &["true", "false"],
             Ty::Target { players: true, .. } => &["@a", "@p", "@r", "@s"],
+            Ty::Profiles => &["@a", "@p", "@r"],
             Ty::Target { .. } | Ty::Holder { .. } => &["@a", "@e", "@n", "@p", "@r", "@s"],
             Ty::GameMode => &["survival", "creative", "spectator"],
             Ty::Anchor => &["feet", "eyes"],
+            Ty::SwingAnimation => &["none", "whack", "stab"],
             Ty::BlockPos | Ty::Vec3 => &["~ ~ ~"],
             Ty::Rotation => &["~ ~"],
             Ty::Operation => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
@@ -779,6 +827,7 @@ getters! {
     tag, opt_tag: Arg::Tag(v) => v, &Arc<Tag>;
     path, opt_path: Arg::Path(v) => v, &Arc<NbtPath>;
     message, opt_message: Arg::Message(v) => v, &Arc<Message>;
+    profiles, opt_profiles: Arg::Profiles(v) => v, &Profiles;
 }
 
 impl Args {

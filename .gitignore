@@ -24,6 +24,8 @@ __pycache__/
 /run/options.json
 /run/account.json
 /run/account.json.tmp
+/run/servers.json*
+/run/known_servers.*
 /run/options.json.tmp
 /run/bench-results/
 /run/screenshots/

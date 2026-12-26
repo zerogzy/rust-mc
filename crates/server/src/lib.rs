@@ -7,9 +7,11 @@ pub mod console;
 pub mod dedicated;
 pub mod level_server;
 pub mod lists;
+mod name_cache;
 pub mod players;
 pub mod properties;
 pub mod sync;
+mod words;
 
 pub use dedicated::{DedicatedServer, StartError, Tuning};
 pub use level_server::{EmbeddedHooks, Server, ServerPlayer};

@@ -28,6 +28,7 @@ fn input_of<'a>(o: &crate::options::Options, scale: f32, event: &'a WindowEvent)
             if k.state == ElementState::Pressed { Input::Key { code, text: k.text.as_deref(), repeat: k.repeat } } else { Input::KeyUp(code) }
         }
         WindowEvent::Ime(Ime::Commit(t)) => Input::Text(t),
+        WindowEvent::Ime(Ime::Preedit(t, _)) => Input::Preedit(t),
         _ => return None,
     })
 }
@@ -67,8 +68,6 @@ impl App {
             })
         } else if let Some(s) = &g.screen {
             Some(Key { id: "minecraft:container", n: s.menu.map_or(0, |m| at(m.pos()) | 1) })
-        } else if self.map.screen.is_some() {
-            one("rust_mc:map")
         } else {
             None
         }
@@ -93,8 +92,7 @@ impl App {
         g.chat.open.is_some()
             || g.sign.is_some()
             || g.page.as_ref().is_some_and(|p| p.typing().is_some())
-            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || g.jei.as_ref().is_some_and(|j| j.field().is_some()))
-            || self.map.screen.as_ref().is_some_and(|s| s.typing().is_some())
+            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || crate::gui::overlay::field(modapi::client::ClientContent::of(&self.camera.game.lv.hooks)).is_some())
     }
 
     /// 按着的修饰键。
@@ -117,8 +115,13 @@ impl App {
                 self.ui.accept(now);
             }
         }
-        for _ in 0..std::mem::take(&mut self.ui.clicks) {
+        for _ in 0..std::mem::take(&mut self.ui.clicks) + bus.screens().take_sounds() {
             self.fx.sounds.click();
+        }
+        if let Some(t) = bus.screens().take_clipboard()
+            && let Some(s) = self.egui_state.as_mut()
+        {
+            s.set_clipboard_text(t);
         }
         if was != self.ui.modal() {
             if self.ui.modal() {
@@ -163,7 +166,6 @@ impl App {
             "minecraft:gamemode_switcher" => self.close_modes(),
             "minecraft:sign" => self.close_sign(),
             "minecraft:container" => self.close_screen(),
-            "rust_mc:map" => self.close_map(),
             "minecraft:death" | "minecraft:in_bed_chat" => {} // 关不掉
             _ => {
                 self.close_page();
@@ -190,6 +192,10 @@ impl App {
             crate::modkeys::sync(&self.options, modapi::client::ClientContent::of(&hooks));
         }
         let (mods, typing) = (self.mods(), self.typing());
+        // 剪贴板只在模组界面里按 Ctrl+V 时读（25 是 V 的键码）
+        if self.ui.modal() && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
+            self.ui.clipboard = self.egui_state.as_mut().and_then(|s| s.clipboard_text());
+        }
         let Some(g) = self.gui.as_mut() else { return builtin(self) };
         if self.ui.pre(bus, g, &input, mods, typing) {
             self.ui_sync();

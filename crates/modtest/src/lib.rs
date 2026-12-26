@@ -628,7 +628,7 @@ impl Game {
                 }
                 // 像 client 的 hooks::apply（mod-interaction-events D10）
                 Cmd::RemoveEffect(e) => self.player.remove_effect(e),
-                Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand }),
+                Cmd::Swing { offhand } => self.lv.events.push(Ev::Swing { offhand, ticks: 6 }),
                 // mod-effects-particles D4、D8
                 Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
                 Cmd::AddEffect(e) => self.player.add_effect(e),
