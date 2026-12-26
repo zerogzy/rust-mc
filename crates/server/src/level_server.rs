@@ -85,6 +85,8 @@ impl ServerHooks for EmbeddedHooks {
 impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
+        // 物品组件的名字要先登记，读客户端发来的东西时只认登记过的
+        crate::stack::init();
         let protocols = Protocols::game(Arc::default())?;
         let listener = ServerConnectionListener::new(listener, protocols, options);
         Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false, chunks: Chunks::default() })

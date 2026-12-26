@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod commands;
 pub mod effects;
 pub mod entity;
+pub mod items;
 pub mod level;
 pub mod position;
 
@@ -31,6 +32,8 @@ pub struct Replica {
     pub position: position::Position,
     /// 断开了：原因，等 `App` 取走。
     pub lost: Option<Component>,
+    /// 别的类收到物品时交给它读。
+    pub items: items::Items,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -64,7 +67,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.position.packet(p) {
