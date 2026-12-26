@@ -5,6 +5,7 @@
 //! 改动：没有重定向和分叉；选择器不支持条件 `[...]`；单人游戏里选到的玩家就是执行者；位置按字数，不按 UTF-16。
 
 pub(crate) mod reader;
+pub(crate) mod usage;
 
 use super::{Actor, Ctx, Hooks, Registrar};
 use crate::haul::Load;
@@ -453,6 +454,21 @@ impl Node {
     }
 }
 
+impl usage::Usage for Node {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn is_literal(&self) -> bool {
+        self.ty.is_none()
+    }
+    fn children(&self) -> &[Self] {
+        &self.children
+    }
+    fn runs(&self) -> bool {
+        self.command.is_some()
+    }
+}
+
 /// `CommandDispatcher<CommandSourceStack>`
 #[derive(Default)]
 pub struct CommandDispatcher {
@@ -481,6 +497,12 @@ impl CommandDispatcher {
         let mut v: Vec<&str> = self.root.children.iter().map(|c| c.name.as_str()).collect();
         v.sort_unstable();
         v
+    }
+
+    /// 执行者能用的指令：(名字, 整条的用法)，按注册的次序（`getSmartUsage`）。
+    pub fn usage(&self, source: &CommandSource) -> Vec<(String, String)> {
+        let line = |c: &Node| Some((c.name.clone(), usage::smart(c, &|n| n.can_use(source), false, false)?));
+        self.root.children.iter().filter_map(line).collect()
     }
 
     /// 解析并执行一行（不带斜杠）。交出的命令留在 `ctx` 里，由调用方执行。

@@ -5,12 +5,14 @@ use super::args::{KindSet, Members};
 use super::entity::EType;
 use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
+use super::numbers::Numbers;
 use super::tree::Parsed;
 use super::{Commands, err, tree};
 use crate::hooks::command::{CommandError, PermissionLevel, Text};
 use modjar::pack::Pack;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use world::blocks::reg;
 use world::log::warn;
@@ -79,7 +81,7 @@ impl Function {
                     if line.chars().count() > MAX_LINE {
                         return Err(bad("Command too long".into()));
                     }
-                    Arc::new(c.lib.parse(&line, PermissionLevel::Gamemasters).map_err(|e| bad(plain(&e)))?)
+                    Arc::new(c.lib.parse(&line, c.lib.setup.function_level).map_err(|e| bad(plain(&e)))?)
                 }
             });
         }
@@ -188,7 +190,7 @@ fn read_function(id: &str, text: &str, lib: &Library) -> Result<(Function, Vec<S
                 out.push(Line::Macro(t));
             }
             Some(_) => {
-                let p = lib.parse(&line, PermissionLevel::Gamemasters).map_err(|e| format!("第 {number} 行“{line}”：{}", plain(&e)))?;
+                let p = lib.parse(&line, lib.setup.function_level).map_err(|e| format!("第 {number} 行“{line}”：{}", plain(&e)))?;
                 missing.extend_from_slice(p.missing());
                 out.push(Line::Plain(Arc::new(p)));
             }
@@ -213,6 +215,8 @@ pub(crate) struct TagBook {
     item: HashMap<String, Arc<HashSet<String>>>,
     kind: HashMap<String, Arc<HashSet<String>>>,
     pub particles: HashSet<String>,
+    /// 数值提供器和谓词。
+    pub numbers: Numbers,
 }
 
 /// 原版有的标签名：(方块, 物品)。
@@ -263,7 +267,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(packs: &[Pack], particles: HashSet<String>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -271,6 +275,7 @@ impl TagBook {
             item: contents(packs, "item", item),
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
+            numbers: Numbers::load(jar, packs),
         }
     }
 }
@@ -345,11 +350,28 @@ pub(crate) struct Library {
     /// 没载入的函数：(名字, 原因)。
     pub failed: Vec<(String, String)>,
     pub book: TagBook,
+    pub setup: Setup,
+}
+
+/// 开服时定下的。
+#[derive(Clone, Copy)]
+pub(crate) struct Setup {
+    /// 用专用服务器的命令树。
+    pub dedicated: bool,
+    /// 函数里的命令按几级权限解析（`function-permission-level`，默认 2）。
+    pub function_level: PermissionLevel,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self { dedicated: false, function_level: PermissionLevel::Gamemasters }
+    }
 }
 
 impl Library {
-    pub fn load(packs: &[Pack], particles: HashSet<String>) -> Self {
-        let mut lib = Self { book: TagBook::load(packs, particles), ..Default::default() };
+    /// `jar` 是官方 jar，只从里面读数值提供器。
+    pub fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, setup: Setup) -> Self {
+        let mut lib = Self { book: TagBook::load(jar, packs, particles), setup, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {
@@ -386,7 +408,7 @@ impl Library {
     }
 
     pub fn parse(&self, line: &str, level: PermissionLevel) -> Result<Parsed, CommandError> {
-        tree().parse(line, level, &self.book)
+        tree(self.setup.dedicated).parse(line, level, &self.book)
     }
 
     /// `FunctionArgument.getFunctionCollection`
@@ -407,7 +429,7 @@ impl Library {
     fn guess_missing(&self, t: &Template) -> Vec<String> {
         for v in ["0", "a", "minecraft:stone", "{}", "~ ~ ~", "north"] {
             let line: String = t.parts.iter().flat_map(|(s, i)| [s.as_str(), if i.is_some() { v } else { "" }]).collect();
-            if let Ok(p) = self.parse(&line, PermissionLevel::Gamemasters) {
+            if let Ok(p) = self.parse(&line, self.setup.function_level) {
                 return p.missing;
             }
         }

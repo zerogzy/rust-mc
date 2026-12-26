@@ -13,13 +13,13 @@ serde.workspace = true
 serde_json.workspace = true
 # 读模组的 toml 配置文件（只解析；写出照 night-config 的格式自己写，见 src/hooks/config/toml.rs）
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+# `perf` 命令的报告是一个 zip（src/commands/cmd/debug.rs）
+zip = { workspace = true }
 
 [dev-dependencies]
-# 集成测试（tests/*.rs）用测试模组和 Game（design.md D13）；sim 自己的单元测试不能用（会编出两份 sim）
+# 集成测试（tests/ 下的）用测试模组和 Game（design.md D13）；sim 自己的单元测试不能用（会编出两份 sim）
 modtest = { path = "../modtest" }
-# 场景测试 scenario_mod_resources 在临时目录里现场拼假模组 jar
-zip = { workspace = true }
 # 场景测试 scenario_entity_types_builtin 只装 incontrol（mod-entities design.md D14）
 incontrol = { path = "../../mods/incontrol" }
-# 场景测试 scenario_mod_worldgen 用它的平地替身（earth-mod design.md D10）
+# 场景测试 tests/scenario/mod_worldgen.rs 用它的平地替身（earth-mod design.md D10）
 real_earth = { path = "../../mods/real_earth" }

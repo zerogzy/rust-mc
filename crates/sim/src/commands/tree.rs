@@ -4,6 +4,7 @@
 use super::args::{Arg, Ty};
 use super::exec::{Exec, Map, Modifier, Run};
 use super::function::TagBook;
+use super::packs::Packs;
 use crate::hooks::command::reader::Reader;
 use crate::hooks::command::{CommandError, PermissionLevel};
 
@@ -116,6 +117,8 @@ pub(crate) struct Stage {
 /// 解析好的一条命令（`ContextChain`）。
 #[derive(Clone)]
 pub struct Parsed {
+    /// 原文，跟踪时要写。
+    pub(crate) line: std::sync::Arc<str>,
     pub(crate) stages: Vec<Stage>,
     pub(crate) missing: Vec<String>,
 }
@@ -134,6 +137,8 @@ pub(crate) struct Missing {
     pub fatal: Vec<String>,
     /// 忽略掉照样能执行的。
     pub ignored: Vec<String>,
+    /// 执行者不能用选择器（`EntitySelectorParser.allowSelectors`：不到 2 级）。
+    pub plain: bool,
 }
 
 /// 一条命令最多接几段（`execute as … as … run …` 每个算一段）。解析是递归的，数据包里一行写几万段会撑爆栈；原版那时是接住 `StackOverflowError`。
@@ -141,7 +146,7 @@ const MAX_STAGES: usize = 256;
 
 /// 命令树（`CommandDispatcher`）。
 pub(crate) struct Tree {
-    root: Node,
+    pub(super) root: Node,
 }
 
 struct Out {
@@ -184,7 +189,7 @@ impl Tree {
         let mut missing: Vec<String> = out.stages.iter().filter_map(|s| s.missing.clone()).chain(out.ignored).collect();
         let mut seen = std::collections::HashSet::new();
         missing.retain(|m| seen.insert(m.clone()));
-        Ok(Parsed { stages: out.stages, missing })
+        Ok(Parsed { line: line.into(), stages: out.stages, missing })
     }
 
     /// `parseNodes`
@@ -201,7 +206,7 @@ impl Tree {
             let (mut stages, mut ignored) = (stages.clone(), ignored.clone());
             let full = stages.len() >= MAX_STAGES;
             let Some(stage) = stages.last_mut() else { continue };
-            let mut missing = Missing::default();
+            let mut missing = Missing { plain: level < PermissionLevel::Gamemasters, ..Missing::default() };
             let read = match &c.ty {
                 None => {
                     r.cursor += word.chars().count();
@@ -260,7 +265,7 @@ impl Tree {
     }
 
     /// 补全：最后一个空格后面那个词能是什么（只列字面量和少数有固定写法的参数）。
-    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook) -> Vec<String> {
+    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook, packs: &Packs) -> Vec<String> {
         let (done, word) = input.rsplit_once(' ').unwrap_or(("", input));
         let text: Vec<char> = done.chars().collect();
         let mut at = Vec::new();
@@ -270,6 +275,9 @@ impl Tree {
             for c in n.children.iter().filter(|c| level >= c.level) {
                 match &c.ty {
                     None => out.push(c.name.to_string()),
+                    Some(Ty::Provider(k)) => out.extend(tags.numbers.names(*k).into_iter().map(str::to_string)),
+                    Some(Ty::Pack { enabled: true }) => out.extend(packs.enabled().iter().map(|id| quoted(id))),
+                    Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),
                     Some(ty) => out.extend(ty.examples().iter().map(|s| s.to_string())),
                 }
             }
@@ -302,6 +310,14 @@ impl Tree {
     }
 }
 
+/// `StringArgumentType.escapeIfRequired`
+fn quoted(s: &str) -> String {
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+')) {
+        return s.to_string();
+    }
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::snbt;
@@ -311,7 +327,7 @@ mod tests {
     #[test]
     fn long_and_deep_input_is_an_error() {
         let work = || {
-            let parse = |line: String| super::super::tree().parse(&line, PermissionLevel::Gamemasters, &TagBook::default());
+            let parse = |line: String| super::super::tree(false).parse(&line, PermissionLevel::Gamemasters, &TagBook::default());
             let line = |n: usize| format!("execute {}run say a", "as @s ".repeat(n));
             assert!(parse(line(100)).is_ok());
             assert!(parse(line(50_000)).is_err());
