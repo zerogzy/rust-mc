@@ -8,8 +8,8 @@
 
 ## 2. 接口：按标签去掉碰撞、实体在方块里的回调
 
-- [ ] 2.1 `crates/sim/src/entity_inside.rs`、`Registrar::no_collision_blocks`、`modapi` 导出；玩家和生物移动后调用。
-- [ ] 2.2 场景测试 `crates/sim/tests/scenario_entity_inside.rs`：「每一格一次」「标签不存在」。验证：`cargo test -p sim --lib --test scenario_entity_inside`。
+- [x] 2.1 `crates/sim/src/entity_inside.rs`、`Registrar::no_collision_blocks`、`modapi` 导出；玩家和生物移动后调用。
+- [x] 2.2 场景测试 `crates/sim/tests/scenario_entity_inside.rs`：「每一格一次」「标签不存在」。验证：`cargo test -p sim --lib --test scenario_entity_inside`。
 
 ## 3. 树叶改回原版，搬进模组
 

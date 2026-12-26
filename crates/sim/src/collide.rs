@@ -29,10 +29,10 @@ pub trait Blocks {
     /// 不在格子里的碰撞箱（活塞正在推的方块）：把和 region 相交的放进 out。
     fn extra(&self, _region: &Aabb, _out: &mut Vec<Aabb>) {}
 
-    /// 会把人卡住的整格方块。
+    /// 会把人卡住的整格方块（`collidesWithSuffocatingBlock` 看的是碰撞箱，能穿过去的不算）。
     fn solid(&self, x: i32, y: i32, z: i32) -> bool {
         let s = reg().state(self.block(x, y, z));
-        s.flag(flag::COLLISION_FULL) && s.flag(flag::SUFFOCATING)
+        s.flag(flag::COLLISION_FULL) && s.flag(flag::SUFFOCATING) && !s.flag(flag::PASSABLE)
     }
 
     /// 有没有碰撞箱；有就返回最高点（格内高度）。

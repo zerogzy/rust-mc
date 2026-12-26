@@ -1341,12 +1341,19 @@ impl Player {
                 if let Some(id) = collide::leaves_in(w, &self.bbox()) {
                     self.brush(w, id);
                 }
+                let b = self.bbox();
+                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
         }
         let dx = (self.pos.x - px) as f32;
         let dz = (self.pos.z - pz) as f32;
         self.update_auto_jump(w, dx, dz, opts);
         self.walk_dist += dx.hypot(dz) * 0.6;
+    }
+
+    /// 这一刻按着跳（LivingEntity.jumping）。
+    pub(crate) fn jumping(&self) -> bool {
+        self.jumping
     }
 
     /// 身子在树叶里（PassableFoliage.onEntityCollidedWithLeaves）：沙沙响、走得慢、掉下来被托一下。

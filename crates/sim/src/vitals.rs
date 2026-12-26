@@ -920,10 +920,20 @@ impl Player {
         if b.name == "honey_block" {
             self.sound("block.honey_block.slide", 1.0, 1.0, 0.0);
         }
+        self.cause_fall_damage(w, d, k, cause);
+    }
+
+    /// 按摔了 `d` 格、伤害乘 `k` 受伤，带摔伤的声音（LivingEntity.causeFallDamage）。能飞的不受伤。
+    pub(crate) fn cause_fall_damage(&mut self, w: &impl Blocks, d: f64, k: f64, cause: Cause) {
+        if self.may_fly() {
+            return;
+        }
         // 安全摔落距离 3，跳跃提升每级多 1
         let safe = 3.0 + self.vitals.amp(Effect::JumpBoost).map_or(0.0, |a| a as f64 + 1.0);
         let dmg = ((d + 1.0e-6 - safe) * k).floor() as i32;
         if dmg > 0 {
+            let p = self.on_pos(w, 0.2f32 as f64);
+            let b = reg().block(w.block(p.x, p.y, p.z));
             self.sound(if dmg > 4 { "entity.generic.big_fall" } else { "entity.generic.small_fall" }, 1.0, 1.0, 0.0);
             self.sound(b.sounds[1].replace(".step", ".fall"), b.volume * 0.5, b.pitch * 0.75, 0.0);
             self.harm(w, cause, dmg as f32);
@@ -1007,7 +1017,7 @@ impl Player {
                 return false;
             }
             let at = DVec3::new(x as f64, y as f64, z as f64);
-            reg().collision(id).iter().any(|q| {
+            crate::collide::solid_boxes(id).iter().any(|q| {
                 let f = |i: usize| DVec3::new(q[i] as f64, q[i + 1] as f64, q[i + 2] as f64) + at;
                 Aabb::new(f(0), f(3)).intersects(&b)
             })
