@@ -11,6 +11,8 @@ pub(super) type Leveled = Arc<dyn Fn(i32) -> f32 + Send + Sync>;
 
 /// `Enchantment` 里挑选时要看的。
 pub(crate) struct Enchantment {
+    /// 名字（文字组件）。
+    pub description: Tag,
     weight: i32,
     pub max_level: i32,
     /// `Cost`：(底数, 每级加多少)。
@@ -75,6 +77,7 @@ impl P<'_> {
             Ok::<_, String>((int(need(c, "base")?)?, int(need(c, "per_level_above_first")?)?))
         };
         Ok(Enchantment {
+            description: need(c, "description")?.clone(),
             weight: int(need(c, "weight")?)?,
             max_level: int(need(c, "max_level")?)?,
             min_cost: cost("min_cost")?,

@@ -3,7 +3,7 @@
 use super::Res;
 use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
-use crate::commands::err;
+use crate::commands::{component, err};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::slots::{MAIN_HAND, Place, entity_item};
 use crate::commands::source::Source;
@@ -41,7 +41,7 @@ fn enchant(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
     }
     // `Enchantment.getFullname`
-    let mut full = c.host.translate(&format!("enchantment.{}", id.replace([':', '/'], ".")), &[]);
+    let mut full = component::resolve(c, s, &e.description)?.0;
     if level != 1 || e.max_level != 1 {
         full = format!("{full} {}", c.host.translate(&format!("enchantment.level.{level}"), &[]));
     }
