@@ -1,10 +1,22 @@
-//! 还没有包。
+//! 不属于别的类的包。
 
-use super::testing::Sample;
-use crate::info::ProtocolInfoBuilder;
+use super::AddGamePacket;
+use super::testing::{Sample, s2c};
+use super::types::*;
+use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
+
+const CONTROL: PacketSpec = PacketSpec::on(PacketChannel::Control);
+
+game_packet! {
+    /// 让客户端换到别的服务器（`/transfer`）。
+    "minecraft:transfer" ClientboundTransfer {
+        host: String = STRING_UTF8,
+        port: i32 = VAR_INT,
+    }
+}
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b
+    b.add::<ClientboundTransfer>(CONTROL)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -12,5 +24,5 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
 }
 
 pub(super) fn samples() -> Vec<Sample> {
-    Vec::new()
+    vec![s2c(ClientboundTransfer { host: "example.com".into(), port: 25565 })]
 }
