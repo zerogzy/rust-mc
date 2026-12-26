@@ -142,24 +142,21 @@ impl Edits<'_> {
     }
 
     /// 每个区块：积雪、结冰、接雨水，打雷时偶尔劈一下。
-    pub(crate) fn precipitation(&mut self, center: IVec3, radius: i32) {
-        let (cx, cz) = (center.x >> 4, center.z >> 4);
+    pub(crate) fn precipitation(&mut self, centers: &[IVec3], radius: i32) {
         let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for dz in -radius..=radius {
-            for dx in -radius..=radius {
-                let r = self.lv.random();
-                let at = IVec3::new((cx + dx) * 16 + (r & 15) as i32, 0, (cz + dz) * 16 + (r >> 4 & 15) as i32);
-                // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
-                let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
-                if hits > 0 && self.world.loaded(cx + dx, cz + dz) {
-                    (0..hits).for_each(|_| self.precipitate(at));
-                }
-                if thunder && self.int(100_000) == 0 && self.world.loaded(cx + dx, cz + dz) {
-                    let p = self.lightning_target(at);
-                    if self.raining_at(p) {
-                        self.lv.strike(p);
-                    }
+        for (x, z) in crate::grow::columns(centers, radius) {
+            let r = self.lv.random();
+            let at = IVec3::new(x * 16 + (r & 15) as i32, 0, z * 16 + (r >> 4 & 15) as i32);
+            // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
+            let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
+            if hits > 0 && self.world.loaded(x, z) {
+                (0..hits).for_each(|_| self.precipitate(at));
+            }
+            if thunder && self.int(100_000) == 0 && self.world.loaded(x, z) {
+                let p = self.lightning_target(at);
+                if self.raining_at(p) {
+                    self.lv.strike(p);
                 }
             }
         }

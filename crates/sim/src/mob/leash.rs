@@ -1,7 +1,7 @@
 //! 拴绳（Leashable）：绳子一头在动物身上，另一头在人手里、栅栏上或别的动物身上。
 //! 绳结不是单独的东西：哪根栅栏上拴着动物，哪根就有结。
 
-use super::{Act, Env, Kind, Land, Mob, Mobs, Used, flag};
+use super::{Act, Env, Kind, Land, Mob, Mobs, PLAYER, Used, flag};
 use crate::collide::{Aabb, Blocks};
 use crate::level::View;
 use glam::{DVec3, IVec3};
@@ -9,11 +9,18 @@ use world::blocks::reg;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tie {
-    Player,
+    /// 哪个玩家手里（实体编号）。
+    Hand(u32),
     /// 哪根栅栏。
     Post(IVec3),
     /// 哪只动物。
     Mob(u32),
+}
+
+#[allow(non_upper_case_globals)]
+impl Tie {
+    /// 0 号玩家手里。
+    pub const Player: Self = Self::Hand(PLAYER);
 }
 
 /// 绷紧、绷断的长度。
@@ -51,11 +58,11 @@ impl Mobs {
         posts.filter_map(|p| Some((p, knot_box(p).ray(from, from + dir * range)? * range))).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// 把牵着的都换成拴在 to 上（离 at 近的才行）。
-    fn pass(&mut self, at: DVec3, to: Tie, skip: u32) -> bool {
+    /// 把 who 牵着的都换成拴在 to 上（离 at 近的才行）。
+    fn pass(&mut self, who: u32, at: DVec3, to: Tie, skip: u32) -> bool {
         let mut any = false;
         for m in &mut self.list {
-            if m.leash == Some(Tie::Player) && m.alive() && m.id != skip && (m.pos - at).abs().max_element() < NEAR {
+            if m.leash == Some(Tie::Hand(who)) && m.alive() && m.id != skip && (m.pos - at).abs().max_element() < NEAR {
                 m.leash = Some(to);
                 any = true;
             }
@@ -63,25 +70,25 @@ impl Mobs {
         any
     }
 
-    /// 右键栅栏：牵着的拴上去。
-    pub fn tie(&mut self, p: IVec3) -> bool {
-        let any = self.pass(knot(p), Tie::Post(p), 0);
+    /// 玩家 who 右键栅栏：他牵着的拴上去。
+    pub fn tie(&mut self, p: IVec3, who: u32) -> bool {
+        let any = self.pass(who, knot(p), Tie::Post(p), 0);
         if any {
             self.out.cry(knot(p), "item.lead.tied", 1.0, 1.0);
         }
         any
     }
 
-    /// 右键绳结：牵着的拴上去；没牵着就把拴在这的解下来牵走。
-    pub fn use_knot(&mut self, p: IVec3, sneaking: bool) -> bool {
-        if self.tie(p) {
+    /// 玩家 who 右键绳结：他牵着的拴上去；没牵着就把拴在这的解下来牵走。
+    pub fn use_knot(&mut self, p: IVec3, who: u32, sneaking: bool) -> bool {
+        if self.tie(p, who) {
             return true;
         }
         if sneaking {
             return false;
         }
         for m in self.list.iter_mut().filter(|m| m.leash == Some(Tie::Post(p))) {
-            m.leash = Some(Tie::Player);
+            m.leash = Some(Tie::Hand(who));
         }
         self.out.cry(knot(p), "item.lead.tied", 1.0, 1.0);
         true
@@ -110,7 +117,7 @@ impl Mobs {
     pub(super) fn touch_leash(&mut self, i: usize, h: &str, env: &Env) -> Used {
         let m = &self.list[i];
         let (id, pos, leash) = (m.id, m.pos, m.leash);
-        if env.sneaking && !m.baby() && self.pass(pos, Tie::Mob(id), id) {
+        if env.sneaking && !m.baby() && self.pass(env.who, pos, Tie::Mob(id), id) {
             self.out.cry(pos, "item.lead.tied", 1.0, 1.0);
             return Used::Done;
         }
@@ -124,7 +131,7 @@ impl Mobs {
                 return Used::Wear;
             }
         }
-        if leash == Some(Tie::Player) {
+        if leash == Some(Tie::Hand(env.who)) {
             // 牵着也能喂
             if self.list[i].kind.spec().food.contains(&h) {
                 return Used::Pass;
@@ -132,12 +139,13 @@ impl Mobs {
             self.untie(i, env.prey, "item.lead.untied");
             return Used::Done;
         }
-        if h == "lead" && self.list[i].target == 0 {
+        // 别人牵着的抢不过来
+        if h == "lead" && self.list[i].target == 0 && !matches!(leash, Some(Tie::Hand(_))) {
             if leash.is_some() {
                 self.untie(i, true, "item.lead.untied");
             }
             let m = &mut self.list[i];
-            m.leash = Some(Tie::Player);
+            m.leash = Some(Tie::Hand(env.who));
             m.set(flag::KEEP, true);
             self.out.cry(pos, "item.lead.tied", 1.0, 1.0);
             return Used::Spend;
@@ -146,13 +154,13 @@ impl Mobs {
     }
 
     /// 每刻：太远绷断、绷紧了拽过来、近的跟着走（m 正拿在手里）。
-    pub(super) fn pull(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob) {
+    pub(super) fn pull(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let Some(tie) = m.leash else { return };
         if !m.alive() {
             return;
         }
         let hold = match tie {
-            Tie::Player => env.seen.then_some(env.pos + DVec3::Y),
+            Tie::Hand(who) => self.player(who).filter(|p| p.seen).map(|p| p.pos + DVec3::Y),
             Tie::Post(p) => reg().tag(w.block(p.x, p.y, p.z), "fences").then(|| knot(p) + DVec3::Y * 0.2),
             Tie::Mob(id) => self.get(id).filter(|o| o.alive()).map(|o| o.pos + DVec3::Y * o.height() * 0.5),
         };
@@ -174,7 +182,7 @@ impl Mobs {
             }
         }
         // 牵着的跟着走，留两格；拴着的走远了自己回来
-        if tie != Tie::Player && far < 5.0 || m.parked() || m.act == Act::Flee || m.act == Act::Fight || m.ride.is_some() {
+        if !matches!(tie, Tie::Hand(_)) && far < 5.0 || m.parked() || m.act == Act::Flee || m.act == Act::Fight || m.ride.is_some() {
             return;
         }
         let flat = d.with_y(0.0).length();

@@ -224,8 +224,10 @@ impl Edits<'_> {
             wood.iter().min_by_key(|p| (**p - cut).abs().element_sum()).unwrap().as_dvec3() + 0.5
         };
         let body = mid(&mut wood.iter()) - hinge;
-        let away = self.lv.bodies.first().map(|b| hinge - DVec3::new((b.bbox.min.x + b.bbox.max.x) / 2.0, hinge.y, (b.bbox.min.z + b.bbox.max.z) / 2.0));
         let flat = |v: DVec3| v.with_y(0.0);
+        // 朝离得最近的玩家（砍树的那个）的反方向倒
+        let away = self.lv.bodies.iter().filter(|b| b.is_player()).map(|b| hinge - DVec3::new((b.bbox.min.x + b.bbox.max.x) / 2.0, hinge.y, (b.bbox.min.z + b.bbox.max.z) / 2.0));
+        let away = away.min_by(|a, b| flat(*a).length_squared().total_cmp(&flat(*b).length_squared()));
         let turn = (self.float() as f64 - 0.5) * 0.7;
         let any = DVec3::new((turn * 9.0).cos(), 0.0, (turn * 9.0).sin());
         let dir = if standing { flat(away.filter(|v| flat(*v).length() < 16.0).unwrap_or(any)) } else { flat(body) };

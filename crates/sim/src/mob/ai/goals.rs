@@ -2,6 +2,7 @@
 //! `ai/goal/target/` 下的同名类，数值都是那边的。
 
 use super::{Act, EntityRef, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
+use crate::mob::Env;
 use crate::mob::types::{Attribute, Goal, PanicWhen};
 use crate::vitals::Cause;
 use glam::DVec3;
@@ -16,10 +17,10 @@ pub fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
             Box::new(AvoidEntity { avoid: TargetType::named(avoid), max_dist: max_dist as f64, walk, sprint, from: None, to: DVec3::ZERO })
         }
         // 引诱的物品和食物是同一份（启动时检查过），用换成短名的那份
-        Goal::Tempt { speed, can_scare, .. } => Box::new(Tempt { speed: speed as f64, can_scare, calm_down: 0, at: DVec3::ZERO, look: DVec3::ZERO }),
+        Goal::Tempt { speed, can_scare, .. } => Box::new(Tempt { speed: speed as f64, can_scare, calm_down: 0, who: None, at: DVec3::ZERO, look: DVec3::ZERO }),
         Goal::FollowParent { speed } => Box::new(FollowParent { speed: speed as f64, parent: None, recalc: 0 }),
         Goal::RandomStroll { speed } => Box::new(RandomStroll { speed: speed as f64, to: DVec3::ZERO }),
-        Goal::LookAtPlayer { distance } => Box::new(LookAtPlayer { distance: distance as f64, time: 0 }),
+        Goal::LookAtPlayer { distance } => Box::new(LookAtPlayer { distance: distance as f64, time: 0, who: None }),
         Goal::RandomLookAround => Box::new(RandomLookAround { angle: 0.0, time: 0 }),
         Goal::MeleeAttack { speed, follow_even_if_not_seen } => {
             Box::new(MeleeAttack { speed, follow: follow_even_if_not_seen, recalc: 0, attack: 0, pathed: None, checked: None })
@@ -172,6 +173,8 @@ struct Tempt {
     speed: f64,
     can_scare: bool,
     calm_down: i32,
+    /// 跟着哪个玩家。
+    who: Option<EntityRef>,
     at: DVec3,
     /// 玩家眼睛的位置（代替原版记的视角：动了头也算吓着，引擎的 Env 里没有视角）。
     look: DVec3,
@@ -188,11 +191,14 @@ impl GoalBehaviour for Tempt {
         }
         let range = c.attribute_value(Attribute::TemptRange);
         let food = c.food();
-        c.player_holds(food) && c.player().is_some_and(|v| c.targeting(&v, range, false))
+        // 只在拿着吃的里面找最近的（targetingConditions 的 selector 是 shouldFollow）
+        let holds = |p: &Env| [p.held, p.off].into_iter().flatten().any(|h| food.contains(&h));
+        self.who = c.nearest_player(|p, v| holds(p) && c.targeting(v, range, false)).map(|v| v.entity);
+        self.who.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
         if self.can_scare
-            && let Some(v) = c.player()
+            && let Some(v) = self.who.and_then(|p| c.entity(p))
         {
             if v.pos.distance_squared(c.position()) < 36.0 {
                 if v.pos.distance_squared(self.at) > 0.010000000000000002 || (v.eye - v.pos - self.look).length_squared() > 0.01 {
@@ -206,7 +212,7 @@ impl GoalBehaviour for Tempt {
         self.can_use(c)
     }
     fn start(&mut self, c: &mut GoalCtx) {
-        if let Some(v) = c.player() {
+        if let Some(v) = self.who.and_then(|p| c.entity(p)) {
             (self.at, self.look) = (v.pos, v.eye - v.pos);
         }
         c.keep();
@@ -216,7 +222,7 @@ impl GoalBehaviour for Tempt {
         self.calm_down = reduced_tick_delay(100);
     }
     fn tick(&mut self, c: &mut GoalCtx) {
-        let Some(v) = c.player() else { return };
+        let Some(v) = self.who.and_then(|p| c.entity(p)) else { return };
         c.look_at(v.eye);
         if v.pos.distance_squared(c.position()) < 2.5 * 2.5 {
             c.stop_navigation();
@@ -304,6 +310,8 @@ impl GoalBehaviour for RandomStroll {
 struct LookAtPlayer {
     distance: f64,
     time: i32,
+    /// `lookAt`
+    who: Option<EntityRef>,
 }
 
 impl GoalBehaviour for LookAtPlayer {
@@ -311,16 +319,20 @@ impl GoalBehaviour for LookAtPlayer {
         Flags::LOOK
     }
     fn can_use(&mut self, c: &mut GoalCtx) -> bool {
-        c.random_float() < 0.02 && c.player().is_some_and(|v| c.targeting(&v, self.distance, true))
+        if c.random_float() >= 0.02 {
+            return false;
+        }
+        self.who = c.nearest_player(|_, v| c.targeting(v, self.distance, true)).map(|v| v.entity);
+        self.who.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
-        self.time > 0 && c.player().is_some_and(|v| v.pos.distance_squared(c.position()) <= self.distance * self.distance)
+        self.time > 0 && self.who.and_then(|p| c.entity(p)).is_some_and(|v| v.pos.distance_squared(c.position()) <= self.distance * self.distance)
     }
     fn start(&mut self, c: &mut GoalCtx) {
         self.time = self.adjusted_tick_delay(40 + c.random_int(40));
     }
     fn tick(&mut self, c: &mut GoalCtx) {
-        if let Some(v) = c.player() {
+        if let Some(v) = self.who.and_then(|p| c.entity(p)) {
             c.look_at(v.eye);
         }
         self.time -= 1;
@@ -389,7 +401,7 @@ impl GoalBehaviour for MeleeAttack {
         if !self.follow {
             return !c.navigation_done();
         }
-        t != EntityRef::Player || c.can_attack(t)
+        !t.is_player() || c.can_attack(t)
     }
     fn start(&mut self, c: &mut GoalCtx) {
         if let Some(v) = c.target().and_then(|t| c.entity(t)) {
@@ -400,7 +412,7 @@ impl GoalBehaviour for MeleeAttack {
     }
     fn stop(&mut self, c: &mut GoalCtx) {
         // NO_CREATIVE_OR_SPECTATOR
-        if c.target() == Some(EntityRef::Player) && !c.can_attack(EntityRef::Player) {
+        if c.target().is_some_and(|t| t.is_player() && !c.can_attack(t)) {
             c.set_target(None);
         }
         c.stop_navigation();
@@ -524,7 +536,7 @@ impl GoalBehaviour for HurtByTarget {
     fn can_use(&mut self, c: &mut GoalCtx) -> bool {
         let Some((by, _)) = c.last_hurt_by().filter(|h| Some(h.1) != self.stamp) else { return false };
         let ignored = self.ignore.iter().any(|&what| match (by, what) {
-            (EntityRef::Player, TargetType::Player) => true,
+            (EntityRef::Human(_), TargetType::Player) => true,
             (EntityRef::Mob(_), TargetType::Mob(k)) => c.kind_of(by) == Some(k),
             _ => false,
         });
