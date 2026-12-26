@@ -1,6 +1,6 @@
 ## Purpose
 
-聊天、信息和调试类的原版命令（help、list、me、msg、version、debug、perf、jfr、compute、fetchprofile、datapack），数据包的启用和停用，数值提供器，以及 FTB Essentials 指令的权限和名字。
+聊天、信息和调试类的原版命令（help、list、me、msg、version、debug、perf、jfr、compute、fetchprofile、datapack），数据包的启用和停用，以及数值提供器。
 
 ## ADDED Requirements
 
@@ -30,7 +30,7 @@
 
 #### Scenario: 不允许作弊时
 - **WHEN** 不允许作弊的世界里，玩家发 `/help`
-- **THEN** 有 `/home` 开头的行，没有 `/heal`、`/setblock` 开头的行
+- **THEN** 有 `/help`、`/home` 开头的行，没有 `/setblock` 开头的行
 
 ### Requirement: list 命令
 
@@ -102,7 +102,7 @@
 
 ### Requirement: debug 命令
 
-照 `DebugCommand`，要 3 级。`debug start` SHALL 开始计时，反馈 `commands.debug.started`，返回 0；已经在计时报 `commands.debug.alreadyRunning`。`debug stop` SHALL 反馈 `commands.debug.stopped`（秒、刻数、每秒刻数，小数两位），返回每秒刻数取整；没在计时报 `commands.debug.notRunning`。`debug function` SHALL 执行函数，把执行的每条命令、返回值、调用的函数、错误和反馈按层次写进 `debug` 目录里的 `debug-trace-<日期>.txt`，返回执行的命令数；在函数里再用 SHALL 报 `commands.debug.function.noRecursion`，写在 `return run` 后面 SHALL 报 `commands.debug.function.noReturnRun`。
+照 `DebugCommand`，要 3 级。`debug start` SHALL 开始计时，反馈 `commands.debug.started`，返回 0；已经在计时报 `commands.debug.alreadyRunning`。`debug stop` SHALL 反馈 `commands.debug.stopped`（秒、刻数、每秒刻数，小数两位），返回每秒刻数取整；没在计时报 `commands.debug.notRunning`。`debug function` SHALL 执行函数，把执行的每条命令、返回值、调用的函数、错误和反馈按层次写进 `debug` 目录里的 `debug-trace-<日期>.txt`，反馈里写函数的行数；在函数里再用 SHALL 报 `commands.debug.function.noRecursion`，写在 `return run` 后面 SHALL 报 `commands.debug.function.noReturnRun`。
 
 #### Scenario: 开始再停
 - **WHEN** 执行 `debug start`，过 20 刻，执行 `debug stop`
@@ -178,15 +178,19 @@
 
 ### Requirement: compute 命令
 
-照 `ComputeCommand`，要 2 级。`compute default|block <位置>|entity <目标>` 后面接 `float <提供器> [倍数]` 或 `integer <提供器>`。提供器 SHALL 能写名字，也能直接写内容。整数的返回值是结果；浮点的返回值是结果乘倍数（默认 1）往下取整，和原来的数相等时反馈 `exact`，否则 `rounded`；算不出来反馈 `invalid`、返回 0。写名字时键是 `command.compute.result.named.*`，写内容时是 `command.compute.result.unnamed.*`。
+照 `ComputeCommand`，要 2 级。`compute default|block <位置>|entity <目标>` 后面接 `float <提供器> [倍数]` 或 `integer <提供器>`。提供器 SHALL 能写名字，也能直接写内容；先当名字读，所以单写一个 `7` 是名字 `minecraft:7`。整数的返回值是结果；浮点的返回值是结果乘倍数（默认 1）往下取整，和原来的数相等时反馈 `exact`，否则 `rounded`；算不出来反馈 `invalid`、返回 0。写名字时键是 `command.compute.result.named.*`，写内容时是 `command.compute.result.unnamed.*`。
 
 #### Scenario: 直接写整数
+- **WHEN** 执行 `compute default integer {type:"minecraft:constant",value:7}` 和 `compute default integer +7`
+- **THEN** 都反馈 `command.compute.result.unnamed.exact`，返回 7
+
+#### Scenario: 单写一个数是名字
 - **WHEN** 执行 `compute default integer 7`
-- **THEN** 反馈 `command.compute.result.unnamed.exact`，返回 7
+- **THEN** 报 `argument.resource_or_id.no_such_element`，参数是 `minecraft:7` 和 `minecraft:context_int_provider`
 
 #### Scenario: 浮点取整
-- **WHEN** 执行 `compute default float 2.5` 和 `compute default float 2.5 2`
-- **THEN** 前者反馈 `rounded`、返回 2，后者反馈 `exact`、返回 5
+- **WHEN** 浮点提供器是 2.5，不写倍数算一次、倍数写 2 算一次；提供器是 3，不写倍数算一次
+- **THEN** 前两次反馈 `rounded`、返回 2 和 5（比的是没乘倍数的数），第三次反馈 `exact`、返回 3
 
 #### Scenario: 写名字
 - **WHEN** 数据包有整数提供器 `t:n` 是 3 加 4，执行 `compute default integer t:n`
@@ -283,59 +287,3 @@ SHALL 能从启用的数据包读 `context_float_provider` 和 `context_int_prov
 #### Scenario: 名字不合格
 - **WHEN** 执行 `datapack create "../x" "坏名字"`
 - **THEN** 报 `commands.datapack.create.invalid_name`，没有建任何目录
-
-### Requirement: FTB 指令的权限和名字
-
-FTB Essentials 的指令 SHALL 照 `ftb-essentials-neoforge-2101.1.10.jar`。0 级：`back`、`playerspawn`、`spawn`、`rtp`、`home`、`sethome`、`delhome`、`listhomes`、`warp`、`listwarps`、`trashcan`、`enderchest`、`speed`（只看不改）、`give_me_kit`。2 级：`heal`、`feed`、`extinguish`、`fly`、`god`、`hat`、`jump`、`setwarp`、`delwarp`、`open`、`kit`、`speed <百分比>`。权限不够的 SHALL 当作没有。随身界面 SHALL 用 `/open anvil`、`/open crafting`、`/open stonecutter`。参数不合要求时 SHALL 照 Brigadier 报错，不执行。
-
-#### Scenario: 不允许作弊时用 2 级的
-- **WHEN** 不允许作弊的世界里，受了伤的玩家发 `/heal`
-- **THEN** 聊天栏出现 `command.unknown.command`，血没有变
-
-#### Scenario: 不允许作弊时用 0 级的
-- **WHEN** 不允许作弊的世界里，玩家发 `/sethome`、走开、再发 `/home`
-- **THEN** 玩家回到原来的地方
-
-#### Scenario: 速度只看不改
-- **WHEN** 不允许作弊的世界里，玩家发 `/speed` 和 `/speed 100`
-- **THEN** 前者显示现在的加成，后者报 `command.unknown.argument`，速度不变
-
-#### Scenario: 数值超出范围
-- **WHEN** 允许作弊的世界里发 `/speed 5000`
-- **THEN** 报 `argument.integer.big`，速度不变
-
-#### Scenario: 随身工作台
-- **WHEN** 允许作弊的世界里发 `/open crafting`
-- **THEN** 打开工作台界面；发 `/crafting` 报 `command.unknown.command`
-
-#### Scenario: 补全只有能用的
-- **WHEN** 不允许作弊的世界里，对空的指令求补全
-- **THEN** 有 `home`、`give_me_kit`，没有 `heal`、`kit`、`open`
-
-### Requirement: 套件指令照 jar
-
-`/kit` 的子命令、参数、反馈 SHALL 照 jar，包括 `create_from_block_inv`、`put_in_block_inv`、`reset_cooldown`。时长 SHALL 写成数加单位（`s`、`m`、`h`、`d`、`w`），`*` 开头是只能领一次，别的写法报 `ftbessentials.duration.expected_format`。领套件时背包放不下的 SHALL 掉在地上。`/give_me_kit <名字>` 给自己一份；不到 2 级时 SHALL 报 `ftbessentials.kit.no_permission`。
-
-#### Scenario: 领一份
-- **WHEN** 允许作弊的世界里有套件 `a`（3 个石头），发 `/give_me_kit a`
-- **THEN** 背包多 3 个石头，反馈 `ftbessentials.kit.gave_to_players`
-
-#### Scenario: 没有权限领
-- **WHEN** 不允许作弊的世界里发 `/give_me_kit a`
-- **THEN** 报 `ftbessentials.kit.no_permission`，背包不变
-
-#### Scenario: 背包满了
-- **WHEN** 背包没有空位，领一份套件
-- **THEN** 东西掉在玩家旁边，反馈是成功
-
-#### Scenario: 从箱子建
-- **WHEN** 看着一个放了 5 个石头的箱子，发 `/kit create_from_block_inv b 5m`
-- **THEN** 套件 `b` 有 5 个石头，冷却 300 秒
-
-#### Scenario: 没看着方块
-- **WHEN** 看着天发 `/kit put_in_block_inv a`
-- **THEN** 报 `ftbessentials.kit.not_looking_at_block`
-
-#### Scenario: 清冷却
-- **WHEN** 套件 `a` 只能领一次、已经领过，发 `/kit reset_cooldown a` 再领
-- **THEN** 又领到一份

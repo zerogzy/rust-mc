@@ -15,40 +15,23 @@
 1. 联网。`fetchprofile name|id` 照原版查不到时的表现，只有玩家自己的档案查得到。
 2. JVM 的飞行记录：没有 JVM，`jfr start` 报原版录制开不起来时的错。
 3. 数值提供器里引擎没有对应系统的（附魔等级）和谓词的大部分种类：命令乙的 `commands-items` 接着扩。
-4. FTB 里引擎从来没有的指令。
-5. FTB 指令指定别的玩家：单人只有自己，参数照样收。
+4. FTB 指令（D1）。
 
 ## Decisions
 
-### D1 FTB 指令用模组的分发器解析
+### D1 写死的 FTB 指令这次不动
 
-`essentials.rs` 用 `sim::hooks::command` 的 `literal`、`argument`、`requires` 写出和 jar 一样的指令树，建一次。发出一行时：
-
-1. 第一个词是 FTB 树里的、并且权限够：用分发器解析。解析错就给分发器的报错（和模组指令一样两行红字）；对了就是 `Reply::Builtin`，交给 `App::say_line` 执行。
-2. 权限不够：当作没有这条，往下找模组的、原版的，都没有就是 `command.unknown.command`。
-
-执行函数只返回 1，不做事；真正的执行仍在 `say_line` 里按词办。没用的另一种：把执行搬进执行函数，那要让模组的 `Ctx` 能开界面、补区块，牵动模组接口。
-
-权限（名字后面括号里是带参数时的）：
-
-- 0 级：`back`、`playerspawn`、`spawn`、`rtp`、`home`、`sethome`、`delhome`、`listhomes`、`warp`、`listwarps`、`trashcan`、`enderchest`（指定玩家 2 级）、`speed`（改数值 2 级）、`give_me_kit`
-- 2 级：`heal`、`feed`、`extinguish`、`fly`、`god`、`hat`、`jump`、`setwarp`、`delwarp`、`open`、`kit`
-
-`give_me_kit` 照 jar：不到 2 级时要有权限节点 `ftbessentials.give_me_kit.<名>`，引擎没有权限节点，等于没有，报 `ftbessentials.kit.no_permission`。
-
-`/open smithing` 引擎没有锻造台界面，不注册（jar 里也是配置关掉就不注册），记 `debt.md`。
-
-`/kit` 照 jar 对齐：反馈是黄色；背包放不下的掉在地上，不再报空间不够；冷却是 0 的不记领取时间；时长要写单位（`10s`、`5m`），`*` 是只能领一次。
+用户 2026-12-26 定了把它们搬出底层、做成 `mods/` 下的模组。权限、名字、参数照 jar 都在那个变更里做；这里只让 `/help` 把它们各列一行。
 
 ### D2 `help` 由两边合出来
 
 `tree.rs` 加 `usage(level, 路径)`，照 `CommandDispatcher.getSmartUsage`：唯一的子节点接着写，多个子节点写成 `(a|b)`，能在这里停的话子节点加方括号。模组分发器加同样的 `usage`。
 
-无参的 `/help` 要列 FTB 和模组的，`sim` 看不到它们，所以 `Host` 加 `fn more_usage(&self, level) -> Vec<(String, String)>`（名字、一整行用法），默认是空的，客户端宿主给 FTB 和模组的。`help <命令>` 先在引擎的树里找，再在这里找第一个词。
+无参的 `/help` 要列 FTB 和模组的，`sim` 看不到它们，所以 `Host` 加 `fn more_usage(&self, level) -> Vec<(String, Vec<String>)>`（名字、各行用法），默认是空的，客户端宿主给 FTB 和模组的。`help <命令>` 先在引擎的树里找，再在这里找第一个词。
 
 次序照原版：原版命令按 `Commands.java` 注册的次序，再是 NeoForge 事件里注册的（FTB、别的模组）。引擎的节点另有一张名字次序表 `ORDER`，不在表里的排最后。
 
-玩家死着时 `/help` 照旧能用，别的不行（原版死着也能执行，这条规矩是引擎早就定的，不动）。
+玩家死着时指令照常执行，同原版。引擎以前死着只让用 `/help`；用户 2026-12-26 定了"废弃以前的规则，都要遵循原版"，这条作废。
 
 ### D3 谁在线
 
@@ -78,7 +61,9 @@
 
 ### D5 数值提供器
 
-`numbers.rs`：`enum Float`、`enum Int`，从 json 解析，`eval(&NumCtx) -> Result<f32, Bad>`、`Result<i32, Bad>`。26.3 的 28 种浮点、23 种整数全部能解析；引擎没有数据的（附魔等级）执行时算 `Bad`，命令报 `invalid`，记 `debt.md`。
+`numbers.rs`：浮点和整数共用一个 `enum Num`，从 NBT 解析（json 先换成 NBT，和命令里直接写的走同一条路），`NumCtx::float`、`NumCtx::int` 算。26.3 的 28 种浮点、23 种整数全部能解析；引擎没有的维度属性算到时报 `invalid`，记 `debt.md`；附魔等级在命令里没有，照原版当 0 级。
+
+命令里的提供器照 `ResourceOrIdArgument` 先当名字读：`compute default integer 7` 的 `7` 是名字 `minecraft:7`，报没有这个元素；要写数得用 `+7` 或者 `{type:"minecraft:constant",value:7}`。
 
 整数溢出、除以 0、`0^0` 是算术错误，浮点结果不是有限数也算错，命令给 `command.compute.result.*.invalid`、返回 0。引用自己的提供器在载入时查出来，写日志、不载入。
 
@@ -100,5 +85,4 @@
 ## Risks / Trade-offs
 
 - [命令乙的 `commands-entity-data` 大改 `exec.rs`、`args.rs`] → 每组开始前合 main；共用文件里只加行。
-- [用户习惯的 `/crafting` 没了] → jar 里就是 `/open crafting`；收尾说明写明，留言板告诉规划会话。
 - [`/help` 有上百行，聊天栏放不下] → 原版也是这样，聊天栏能往上滚。

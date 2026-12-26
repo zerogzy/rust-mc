@@ -31,16 +31,15 @@
 - [ ] 4.3 场景测试 `crates/sim/tests/scenario_compute.rs`（需求「compute 命令」「数值提供器」；读官方 jar 的那条加进 `tools/ci` 的本机清单）
 - [ ] 4.4 `cargo test -p sim` 通过，提交
 
-## 5. FTB 指令和聊天栏
+## 5. 聊天栏
 
-- [ ] 5.1 模组分发器的 `usage`；`essentials.rs`：照 jar 的指令树；`commands.rs`：看权限、解析报错、`/help` 走引擎、补全
-- [ ] 5.2 `/open`、`/give_me_kit`、`/kit` 照 jar 对齐（三个新子命令、时长、放不下掉地上、颜色）
-- [ ] 5.3 场景测试 `crates/client/src/scenario_ftb_commands.rs`（需求「FTB 指令的权限和名字」「套件指令照 jar」、「help 命令」后两个场景、「停用的包里的结构」）
-- [ ] 5.4 `cargo test -p client --lib` 里 `scenario_ftb_commands`、`scenario_mod_commands`、`scenario_vanilla_commands` 通过，提交
+- [ ] 5.1 模组分发器的 `usage`；客户端宿主的 `more_usage`、`debug_dir`、`local_time`、`world_name`；`commands.rs`：`/help` 走引擎，死着时照常执行
+- [ ] 5.2 场景测试 `crates/client/src/scenario_chat_commands.rs`（「help 命令」后两个场景、「停用的包里的结构」）；`scenario_mod_commands.rs` 里断言了旧行为的（`/help` 一行、死着时不执行）照新规格改
+- [ ] 5.3 `cargo test -p client --lib` 里 `scenario_chat_commands`、`scenario_mod_commands`、`scenario_vanilla_commands` 通过，提交
 
 ## 6. 视图
 
-- [ ] 6.1 试玩视图 `commands:chat`（`client/src/command_play.rs`，走真实输入打命令）：`/help`、`/list`、`/me`、`/msg @s`、`/version`、`/datapack list`、`/compute`、`/open crafting`、不允许作弊时 `/heal`；跑一次看截图（拿 `e2e.lock`，第一行 `截图`）
+- [ ] 6.1 试玩视图 `commands:chat`（`client/src/command_play.rs`，走真实输入打命令）：`/help`、`/list`、`/me`、`/msg @s`、`/version`、`/datapack list`、`/compute`；跑一次看截图（拿 `e2e.lock`，第一行 `截图`）
 - [ ] 6.2 提交
 
 ## 7. 收尾
