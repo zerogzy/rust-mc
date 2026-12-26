@@ -663,6 +663,14 @@ fn 离开再进来() {
 /// 生存的超平坦世界。不用和平：那样掉了血会自己回，看不出来。
 const SURVIVAL: &str = "gamemode=survival\ndifficulty=easy";
 
+/// 开一个不刷怪的生存世界：超平坦的夜里、史莱姆区块里刷出来的会打人，掉的血就分不清是不是摔的。
+fn no_mobs(dir: &TempDir) -> DedicatedServer {
+    let mut server = dir.start();
+    let out = server.execute_console("gamerule spawn_mobs false");
+    assert!(!server.game().lv.game_rules.on(sim::gamerules::Rule::SPAWN_MOBS), "前提：不刷怪了：{out:?}");
+    server
+}
+
 /// 等刚进来的 `c` 落地：是生存模式，站在地面上，一路没有掉过血。
 #[track_caller]
 fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
@@ -696,7 +704,7 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
 #[test]
 fn 新来的站在地面上() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let mut alice = join(&mut server, &mut [], "Alice", 2);
     lands_unhurt(&mut server, &mut alice);
 }
@@ -705,7 +713,7 @@ fn 新来的站在地面上() {
 #[test]
 fn 没落脚就走了() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let alice = join(&mut server, &mut [], "Alice", 2);
     // 由服务器断开：下一刻一开头就算离开，先于落脚。客户端自己断开要在路上走几刻，其间可能就落脚了
     assert!(server.kick(Uuid::offline_player("Alice"), Component::literal("走了")), "前提：她在线");
