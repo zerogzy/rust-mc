@@ -41,6 +41,7 @@ pub mod vanilla;
 pub mod visual;
 pub mod warborn;
 pub mod stream;
+pub mod swap;
 pub mod worldgen;
 pub mod tag;
 

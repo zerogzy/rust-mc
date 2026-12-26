@@ -282,6 +282,18 @@ impl Renderer {
         self.gui.enable_map(&self.gpu)
     }
 
+    /// 换资源包：换掉方块贴图、材质、四边形，删掉全部网格，光照留着。光影包先要关掉（它的材质编号是照旧表做的）。
+    pub fn set_assets(&mut self, assets: &TerrainAssets) -> Result<(), vk::Result> {
+        debug_assert!(self.pack.is_none(), "换方块贴图前先关光影包");
+        unsafe { self.gpu.device.device_wait_idle()? };
+        self.terrain.set_assets(&self.gpu, assets)?;
+        if let Some(e) = &self.entities {
+            e.set_blocks(&self.gpu.device, self.terrain.block_textures());
+        }
+        self.shadow.set_cutout(&self.gpu.device, self.terrain.cutout_sources());
+        Ok(())
+    }
+
     /// 退出世界：清掉显卡里的全部地形和光照。
     pub fn clear_world(&mut self) {
         self.terrain.clear_world();
