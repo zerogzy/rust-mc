@@ -10,7 +10,7 @@ use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundPlayerInfoUpd
 use protocol::game::commands::{ClientboundCommandSuggestions, ClientboundCommands, CommandNode, CommandNodeStub, ServerboundCommandSuggestion};
 use protocol::game::hud::{ClientboundClearTitles, ClientboundSetActionBarText, ClientboundSetSubtitleText, ClientboundSetTitleText, ClientboundSetTitlesAnimation};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, GameProfile, HANDSHAKE_VERSION, PacketFlow, Protocols, Received};
-use server::{DedicatedServer, EmbeddedHooks, Server, Tuning};
+use server::{DedicatedServer, EmbeddedHooks, Server, Tuning, WorldSetup};
 use sim::Blocks;
 use sim::commands::{Commands, Me};
 use sim::hooks::command::{ArgumentType, PermissionLevel, argument, literal};
@@ -130,7 +130,7 @@ impl Single {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.s.requests(&mut self.g, &mut self.w);
         self.s.chat(&mut self.g);
-        self.s.send_changes(&self.g);
+        self.s.send_changes(&mut self.g);
         self.received()
     }
 
@@ -140,7 +140,7 @@ impl Single {
         self.s.requests(&mut self.g, &mut self.w);
         self.g.tick(&mut self.w, &mut NoHost::default());
         self.s.chat(&mut self.g);
-        self.s.send(&self.g);
+        self.s.send(&mut self.g);
         self.received()
     }
 
@@ -461,9 +461,10 @@ fn 专用服务器的权限() {
     server.execute_console("deop Alice");
     wait(&mut server, &mut alice, "降级后的命令树", |_, c| trees(&c[0].packets).len() >= 3);
     let all = trees(&alice[0].packets);
-    assert_eq!(all.iter().map(|t| has(t, "ban")).collect::<Vec<_>>(), [false, true, false]);
+    for command in ["ban", "give"] {
+        assert_eq!(all.iter().map(|t| has(t, command)).collect::<Vec<_>>(), [false, true, false], "{command}");
+    }
     assert!(all.iter().all(|t| has(t, "help")), "前提：不是空的树");
-    assert!(all.iter().all(|t| !has(t, "give")), "还没有世界，give 用不了");
 }
 
 fn init_time(r: &mut Registrar) {
@@ -583,8 +584,9 @@ const LONG: Duration = Duration::from_secs(20);
 static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwrap());
 
 fn dedicated(dir: &TempDir) -> DedicatedServer {
-    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nwhite-list=false\n");
-    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    // 没有官方 jar 只开得了超平坦；视距取最小的，少加载些用不着的
+    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nwhite-list=false\nlevel-type=minecraft:flat\nview-distance=2\n");
+    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
 }
 
 struct Client {

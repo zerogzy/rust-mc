@@ -51,7 +51,8 @@ pub fn level(h: LevelHeight, light: Option<&ColumnLight>, x: i32, y: i32, z: i32
 
 pub struct Lights {
     height: LevelHeight,
-    center: (i32, i32),
+    /// 每个中心一个窗口，叠着的只算一次。
+    centers: Vec<(i32, i32)>,
     cols: crate::fast::Map<(i32, i32), State>,
     /// 窗口里的偏移，按离中心的远近排好。
     window: Vec<(i32, i32)>,
@@ -75,7 +76,12 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, center: (i32::MIN, i32::MIN), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new() }
+        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new() }
+    }
+
+    /// 在哪一个窗口里。
+    fn near(&self, k: (i32, i32)) -> bool {
+        self.centers.iter().any(|&c| in_light_window(c, k))
     }
 
     /// 数据那一半发生了一件事。`src` 是改完以后的数据。
@@ -101,9 +107,10 @@ impl Lights {
                     }
                 }
                 for k in around {
+                    let near = self.near(k);
                     let s = self.cols.entry(k).or_default();
                     s.dirty = *rev;
-                    if in_light_window(self.center, k) && src.column(k.0, k.1).is_some() {
+                    if near && src.column(k.0, k.1).is_some() {
                         s.lit = false;
                         self.spawn(k, src);
                     }
@@ -114,18 +121,25 @@ impl Lights {
 
     /// 每帧调用一次：收算好的，补还没算的。
     pub fn update(&mut self, center: (i32, i32), src: &impl Columns) {
-        if center != self.center {
-            self.center = center;
+        self.update_all(&[center], src);
+    }
+
+    /// 同 [`Self::update`]，几个玩家各在一处（专用服务器）。
+    pub fn update_all(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
+        if centers != self.centers {
+            self.centers = centers.to_vec();
             // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。
             self.cols.retain(|k, s| {
-                if !in_light_window(center, *k) {
+                let near = centers.iter().any(|&c| in_light_window(c, *k));
+                if !near {
                     s.lit = false;
                 }
-                s.pending || s.light.is_some() || in_light_window(center, *k) || src.column(k.0, k.1).is_some()
+                s.pending || s.light.is_some() || near || src.column(k.0, k.1).is_some()
             });
         }
         while let Ok((x, z, rev, light)) = self.rx.try_recv() {
             self.inflight -= 1;
+            let near = self.near((x, z));
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
             if !s.pending {
                 continue;
@@ -135,22 +149,25 @@ impl Lights {
                 s.lit = false; // 算的时候方块被改了：重算
                 continue;
             }
-            if in_light_window(self.center, (x, z)) {
+            if near {
                 s.lit = true;
                 let light = Arc::new(light);
                 s.light = Some(light.clone());
                 self.out.push(Lit { col: (x, z), rev, light });
             }
         }
-        for i in 0..self.window.len() {
-            if self.inflight >= self.limit {
-                break;
+        // 几个中心轮着来，都先算近的
+        'window: for i in 0..self.window.len() {
+            for center in centers {
+                if self.inflight >= self.limit {
+                    break 'window;
+                }
+                let key = (center.0 + self.window[i].0, center.1 + self.window[i].1);
+                if self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
+                    continue;
+                }
+                self.spawn(key, src);
             }
-            let key = (center.0 + self.window[i].0, center.1 + self.window[i].1);
-            if self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
-                continue;
-            }
-            self.spawn(key, src);
         }
     }
 
@@ -181,15 +198,12 @@ impl Lights {
 
     /// 光照窗口里算好的光照（相机上下换了一段高度，显卡上要重传）。
     pub fn lights(&self) -> Vec<([i32; 2], Arc<ColumnLight>)> {
-        let c = self.center;
-        self.cols.iter().filter(|(k, _)| in_light_window(c, **k)).filter_map(|(k, s)| Some(([k.0, k.1], s.light.clone()?))).collect()
+        self.cols.iter().filter(|(k, _)| self.near(**k)).filter_map(|(k, s)| Some(([k.0, k.1], s.light.clone()?))).collect()
     }
 
     /// 窗口里有数据的列是不是都算好了（测试等它）。
     pub fn settled(&self, src: &impl Columns) -> bool {
-        self.inflight == 0 && self.window.iter().all(|&(dx, dz)| {
-            let k = (self.center.0 + dx, self.center.1 + dz);
-            self.cols.get(&k).is_some_and(|s| s.lit) || neighborhood(src, k).is_none()
-        })
+        let done = |k: (i32, i32)| self.cols.get(&k).is_some_and(|s| s.lit) || neighborhood(src, k).is_none();
+        self.inflight == 0 && self.centers.iter().all(|c| self.window.iter().all(|&(dx, dz)| done((c.0 + dx, c.1 + dz))))
     }
 }
