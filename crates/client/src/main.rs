@@ -250,6 +250,8 @@ mod scenario_player_skin;
 mod scenario_multiplayer;
 #[cfg(test)]
 mod scenario_remote_world;
+#[cfg(test)]
+mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
 mod sound;

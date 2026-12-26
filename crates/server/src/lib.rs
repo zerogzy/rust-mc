@@ -14,6 +14,7 @@ mod name_cache;
 pub mod play;
 pub mod players;
 pub mod properties;
+pub mod stack;
 pub mod sync;
 mod words;
 pub mod world;

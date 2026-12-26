@@ -1357,15 +1357,32 @@ impl Drop for ServerProcess {
 }
 
 /// 能力 dedicated-server / 需求「控制台和关闭」 / 场景「输入关了不退出」
+///
+/// 服务器程序装着默认的模组，两边模组一样才进得去（net-id-tables）。模组要在碰方块表之前装，这个进程里别的测试
+/// 已经碰过了，所以客户端是再起一次测试程序。
 #[test]
 fn closed_input_does_not_stop_the_program() {
+    const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
+    if let Ok(addr) = std::env::var(CHILD) {
+        let dir = TempDir::with("");
+        modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上");
+        let mut alice = Client::new(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice");
+        alice.wait("Alice 进游戏", Client::joined);
+        let end = Instant::now() + secs(1);
+        alice.wait("再过一秒", |_| Instant::now() >= end);
+        assert_eq!(alice.reason, None);
+        return;
+    }
     let dir = TempDir::with("");
     let mut process = ServerProcess::start(&dir.0, Stdio::null());
-    let mut alice = Client::new(finish(dial(Line::Quic, process.quic_addr())), "Alice");
-    alice.wait("Alice 进游戏", Client::joined);
-    let end = Instant::now() + secs(1);
-    alice.wait("再过一秒", |_| Instant::now() >= end);
-    assert_eq!(alice.reason, None);
+    let module = module_path!().split_once("::").expect("在模块里").1;
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([format!("{module}::closed_input_does_not_stop_the_program").as_str(), "--exact", "--test-threads=1"])
+        .env(CHILD, process.quic_addr().to_string())
+        .output()
+        .expect("起不了客户端的进程");
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && stdout.contains("1 passed"), "客户端那个进程：\n{stdout}\n{stderr}");
     assert!(process.child.try_wait().unwrap().is_none(), "服务器自己退出了");
 }
 

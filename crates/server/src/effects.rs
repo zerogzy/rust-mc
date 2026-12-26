@@ -1,6 +1,7 @@
 //! 声音、粒子和别的一次性表现怎么写成包、怎么读回来、发给多远以内的（openspec 变更 net-effects D2～D4）。
 //! 照 26.3 `ServerLevel.playSeededSound`、`levelEvent`、`sendParticles`、`explode`、`runBlockEvents`，`PlayerList.broadcast`。
 
+use crate::stack;
 use game::drops::Rng;
 use game::guns::data::named;
 use game::guns::shoot::Flying;
@@ -253,7 +254,8 @@ fn write_own(show: Show) -> Out {
         Show::Firework { pos, vel, tag } => {
             put_vec(&mut o, pos);
             put_vec(&mut o, vel);
-            o.write_var_int(tag as i32);
+            // 同一枚火箭的样子，借火箭这件物品写
+            put_stack(&mut o, &Stack { tag, ..rocket() });
             (FIREWORK, Some(pos))
         }
         Show::Flip { pos, i } => {
@@ -267,10 +269,7 @@ fn write_own(show: Show) -> Out {
         }
         Show::Flushed { pos, stack } => {
             put_vec(&mut o, pos);
-            let Stack { id, count, damage, tag, title, comps } = stack;
-            for n in [id, count as u32, damage as u32, tag, title, comps] {
-                o.write_var_int(n as i32);
-            }
+            put_stack(&mut o, &stack);
             (FLUSHED, Some(pos))
         }
         Show::Bounce { pos, high } => {
@@ -354,6 +353,15 @@ fn put_names<S: AsRef<str>>(o: &mut FriendlyByteBuf, names: impl IntoIterator<It
         // 数据里的名字都很短，超了 32767 字节才会写不进去
         let _ = o.write_utf(n.as_ref());
     }
+}
+
+fn rocket() -> Stack {
+    Stack::named("firework_rocket", 1).expect("有烟花火箭")
+}
+
+/// 只给看个样子，不带里面的东西。
+fn put_stack(o: &mut FriendlyByteBuf, s: &Stack) {
+    o.write_bytes(&stack::encode(&stack::plain(s)));
 }
 
 fn put_flying(o: &mut FriendlyByteBuf, m: &Flying) {
@@ -502,15 +510,16 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Effect, CodecError> {
         SURVEY => Show::Survey { pos: get_block_pos(i)? },
         CRASH => Show::Crash { wood: crumbs(i)?, leaves: crumbs(i)? },
         TRAIL => Show::Trail { pos: get_vec(i)?, vel: get_vec(i)? },
-        FIREWORK => Show::Firework { pos: get_vec(i)?, vel: get_vec(i)?, tag: i.read_var_int()? as u32 },
+        FIREWORK => {
+            let (pos, vel, s) = (get_vec(i)?, get_vec(i)?, stack::read_plain(i)?);
+            if s.id != rocket().id {
+                return Err(bad(format!("{} 不是烟花火箭", s.name())));
+            }
+            Show::Firework { pos, vel, tag: s.tag }
+        }
         FLIP => Show::Flip { pos: get_block_pos(i)?, i: i.read_byte()? },
         TAP => Show::Tap { pos: get_block_pos(i)? },
-        FLUSHED => {
-            let pos = get_vec(i)?;
-            let id = item_id(i.read_var_int()?)?;
-            let mut n = || i.read_var_int().map(|n| n as u32);
-            Show::Flushed { pos, stack: Stack { id, count: n()? as u8, damage: n()? as u16, tag: n()?, title: n()?, comps: n()? } }
-        }
+        FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
         BOUNCE => Show::Bounce { pos: get_vec(i)?, high: i.read_bool()? },
         PARKOUR => Show::Parkour(match i.read_byte()? {
             0 => Fx::Dust { pos: get_vec(i)?, v: get_vec(i)?, id: block_id(i.read_var_int()?)?, at: get_block_pos(i)? },
@@ -561,15 +570,20 @@ mod tests {
         let (a, b, at) = (DVec3::new(1.25, -64.0, 3e7), DVec3::new(-0.5, 0.0, 9.75), IVec3::new(-5, 70, 9));
         let id = reg().default_of("minecraft:stone").unwrap();
         let item = reg().item("minecraft:diamond").unwrap();
+        // 包里写的是内容，所以这几样要真的登记过
+        let star = sim::item::Burst { shape: 1, colors: vec![0xFF], fade: vec![0xFF00], trail: true, twinkle: true };
+        let firework = sim::item::firework_id(&sim::item::Firework { flight: 2, bursts: vec![star] });
+        let (title, comps) = (sim::item::title_id("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
+        assert!(title != 0 && comps != 0, "前提：登记得上");
         let shot = game::guns::data::data().defs.iter().find(|d| d.shot.is_some()).expect("有会飞的");
         vec![
             Show::Survey { pos: at },
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
-            Show::Firework { pos: a, vel: b, tag: 7 },
+            Show::Firework { pos: a, vel: b, tag: firework },
             Show::Flip { pos: at, i: 3 },
             Show::Tap { pos: at },
-            Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title: 8, comps: 9 } },
+            Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
             Show::Bounce { pos: a, high: true },
             Show::Parkour(Fx::Dust { pos: a, v: b, id, at }),
             Show::Parkour(Fx::EndRod { pos: a, v: b }),
