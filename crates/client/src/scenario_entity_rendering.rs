@@ -449,6 +449,11 @@ fn 不建客户端时不受影响() {
 
 // ---------------- 贴图从模组 jar 读 ----------------
 
+/// PNG 文件头里的高。
+fn image_height(png: &[u8]) -> u32 {
+    u32::from_be_bytes(png[20..24].try_into().expect("PNG 头"))
+}
+
 // entity-rendering / 贴图从模组 jar 读 / 贴图进了图集
 #[test]
 fn 贴图进了图集() {
@@ -457,13 +462,15 @@ fn 贴图进了图集() {
         jar.install(&jar_files());
         let (mut herd, models) = Herd::load_shared();
         assert_eq!(models.skins.width, 1024, "图集宽还是 1024");
-        assert!(models.skins.height > 512, "图集高应大于 512：{}", models.skins.height);
+        // 内置的皮有多高：mobs.png 的高，模组的只能往下接
+        let builtin = image_height(include_bytes!("../data/mobs.png"));
+        assert!(models.skins.height > builtin, "图集应比内置的 {builtin} 高：{}", models.skins.height);
         assert_eq!(models.skins.pixels.len(), (models.skins.width * models.skins.height * 4) as usize, "图集像素数应和宽高对得上");
         let f = draw(&mut herd, &[mob(critter(), 1, 0.0, false)]);
         assert_eq!(f.mobs.len(), 1, "应有 1 个实例");
         let uv = f.mobs[0].uv;
         assert_eq!(Some(uv), modded(&herd).texture_at(id(RED)), "实例应指向红贴图在图集里的位置");
-        assert!(uv[1] >= 512.0, "模组贴图应排在原有图集的下面：{uv:?}");
+        assert!(uv[1] >= builtin as f32, "模组贴图应排在原有图集的下面：{uv:?}");
         all_px(&models.skins, uv, RED_PX, "实例用的皮");
     });
 }
