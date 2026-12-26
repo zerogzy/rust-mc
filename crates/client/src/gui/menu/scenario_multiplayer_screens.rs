@@ -488,7 +488,101 @@ fn leaving_the_list_stops_the_queries() {
     }
 }
 
+/// 7 个不出声的服务器：前 5 个占满查询的位子，后 2 个排着。
+struct Queue {
+    sockets: Vec<UdpSocket>,
+    dir: TempDir,
+}
+
+impl Queue {
+    fn new() -> Queue {
+        let (sockets, ips): (Vec<_>, Vec<_>) = (0..7).map(|_| silent()).unzip();
+        sockets.iter().for_each(|s| s.set_nonblocking(true).unwrap());
+        let rows: Vec<(&str, &str)> = ips.iter().map(|ip| ("不出声", ip.as_str())).collect();
+        Queue { dir: TempDir::with(&rows), sockets }
+    }
+
+    /// 打开列表页，等前 5 个都有人来连。
+    fn open(&self) -> Ui {
+        let mut ui = Ui::at_list(&self.dir);
+        for (i, socket) in self.sockets[..5].iter().enumerate() {
+            wait(&format!("第 {i} 个收到包"), || {
+                ui.frame();
+                heard(socket)
+            });
+        }
+        assert!(!self.sockets[5..].iter().any(heard), "前提：后面的还排着");
+        ui
+    }
+}
+
+/// 收到过包没有；看一次取走一个。
+fn heard(socket: &UdpSocket) -> bool {
+    socket.recv_from(&mut [0; 2048]).is_ok()
+}
+
+/// 能力 multiplayer-screens / 需求「服务器状态」 / 场景「关掉列表页」：排着没开始的不再去连
+///
+/// 等多久由对照定：晚开的另一个列表页不关，轮到它排着的那些时，先开的这个早该轮到了。
+/// 要 3 秒：占着位子的等 QUIC 的时限。
+#[test]
+fn leaving_the_list_drops_the_queued_queries() {
+    let (closed, control) = (Queue::new(), Queue::new());
+    let mut ui = closed.open();
+    ui.click(Do::Back);
+    assert_eq!(ui.page(), Page::Title);
+
+    let mut other = control.open();
+    for socket in &control.sockets[5..] {
+        wait("对照里排着的轮到了", || {
+            ui.frame();
+            other.frame();
+            heard(socket)
+        });
+    }
+    for (i, socket) in closed.sockets.iter().enumerate().skip(5) {
+        assert!(!heard(socket), "列表页关了，还去连排着的第 {i} 个");
+    }
+}
+
 // ---------------------------------------------------------------- 连接
+
+/// 能力 multiplayer-screens / 需求「连接服务器」 / 场景「取消」：取消、看完断开的原因，回来列表还是原来那样，没查完的接着查
+#[test]
+fn coming_back_keeps_the_statuses_and_the_selection() {
+    let (home, slow_home, dir) = (TempDir::server(0, false), TempDir::server(0, false), TempDir::new());
+    let (mut server, mut slow) = (home.start(), slow_home.start());
+    dir.append(&[("开着", &address(&server)), ("地址不对", BAD), ("没回答", &address(&slow))]);
+    let mut ui = Ui::at_list(&dir);
+    wait("前两个查完", || {
+        server.tick();
+        ui.frame();
+        ui.mp().status(0).is_some() && ui.mp().status(1).is_some()
+    });
+
+    // 加入第 0 个，还没连上就取消；加入第 1 个，马上失败，看完原因返回
+    for (row, page) in [(0, Page::Connecting), (1, Page::Disconnected)] {
+        ui.click(Do::Server(row));
+        ui.click(Do::JoinServer);
+        assert_eq!(ui.page(), page);
+        ui.click(Do::LeaveServer);
+        // 只过一帧，两个服务器也都没有推进：重新查的话这时不会有结果
+        assert_eq!(ui.page(), Page::Servers);
+        assert!(matches!(ui.mp().status(0), Some(Pinged::Successful { .. })), "{page:?}：{:?}", ui.mp().status(0));
+        assert!(matches!(ui.mp().status(1), Some(Pinged::Unreachable(_))), "{page:?}：{:?}", ui.mp().status(1));
+        assert_eq!(ui.m.server, Some(row), "{page:?}：选中的那行还在");
+        assert_eq!(ui.active(Do::JoinServer), Some(true), "{page:?}");
+        assert!(ui.mp().status(2).is_none(), "前提：第 2 个一直没查完：{:?}", ui.mp().status(2));
+    }
+
+    // 去连接时作废了，回来又排上，服务器回答了就有结果
+    wait("没查完的接着查完", || {
+        slow.tick();
+        ui.frame();
+        ui.mp().status(2).is_some()
+    });
+    assert!(matches!(ui.mp().status(2), Some(Pinged::Successful { .. })), "{:?}", ui.mp().status(2));
+}
 
 /// 能力 multiplayer-screens / 需求「连接服务器」 / 场景「取消」：各种加入的办法都到连接页，Esc 不管用，取消回到列表页
 #[test]
