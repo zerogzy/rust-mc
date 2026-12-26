@@ -31,6 +31,7 @@ $localModules = [ordered]@{
         'levelgen_biomes'       # levelgen：原版 jar 里的群系和路由
         'levelgen_surface'      # levelgen：原版 jar 里的地表规则
         'vanilla_terrain'       # world：原版 jar 里的世界生成数据、颜色图
+        'chunk_wire_vanilla'    # world：原版 jar 里的世界生成数据（不读 jar 的 chunk_wire 在 CI 上跑）
         'vanilla_biomes'        # sim：同上
         'vanilla_features'      # world：原版 jar 里的地形和地物
         'vanilla_features_far'  # world：同上
