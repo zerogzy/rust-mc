@@ -132,7 +132,7 @@
 #### Scenario: 一条线
 
 - **WHEN** 树是 `a → b → c` 和 `b → d`，执行 `advancement grant @s until t:b`、`advancement grant @s through t:b`
-- **THEN** 前一条给 `b`、`a`；后一条再给 `c`、`d`，返回 1
+- **THEN** 前一条给 `b`、`a`；后一条再给 `c`、`d`，返回 2（给成了几个）
 
 #### Scenario: 没有可做的
 
