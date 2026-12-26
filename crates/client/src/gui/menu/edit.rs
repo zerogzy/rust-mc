@@ -17,6 +17,8 @@ pub struct Edit {
     focused_at: Instant,
     pub preedit: String,
     pub color: u32,
+    /// 密码：画成星号，不能复制、剪切。
+    secret: bool,
 }
 
 pub enum Reply {
@@ -31,7 +33,21 @@ pub enum Reply {
 impl Edit {
     pub fn new(text: &str, max: usize) -> Self {
         let text: Vec<char> = text.chars().take(max).collect();
-        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0 }
+        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0, secret: false }
+    }
+
+    /// 密码框。
+    pub fn secret(max: usize) -> Self {
+        Self { secret: true, ..Self::new("", max) }
+    }
+
+    /// 画出来的样子。
+    fn shown(&self, a: usize, b: usize) -> String {
+        if self.secret { "*".repeat(b - a) } else { self.text[a..b].iter().collect() }
+    }
+
+    fn shown_preedit(&self) -> String {
+        if self.secret { "*".repeat(self.preedit.chars().count()) } else { self.preedit.clone() }
     }
 
     pub fn text(&self) -> String {
@@ -72,6 +88,10 @@ impl Edit {
 
     /// 往左 / 右一个词的位置。
     fn word(&self, dir: i32) -> usize {
+        // 停在哪会露出密码里的空格
+        if self.secret {
+            return if dir < 0 { 0 } else { self.text.len() };
+        }
         let mut i = self.cursor;
         if dir < 0 {
             while i > 0 && self.text[i - 1] == ' ' {
@@ -103,6 +123,7 @@ impl Edit {
                 self.anchor = 0;
                 Reply::Moved
             }
+            KeyCode::KeyC | KeyCode::KeyX if ctrl && self.secret => Reply::Moved,
             KeyCode::KeyC if ctrl => Reply::Copy(self.selected()),
             KeyCode::KeyX if ctrl => {
                 let s = self.selected();
@@ -150,7 +171,7 @@ impl Edit {
         let mut i = self.first;
         let mut at = 0.0;
         while i < self.text.len() {
-            let w = g.text_width(&self.text[i].to_string());
+            let w = g.text_width(&self.shown(i, i + 1));
             if x < at + w / 2.0 {
                 break;
             }
@@ -161,8 +182,7 @@ impl Edit {
     }
 
     fn width(&self, g: &mut Gui, a: usize, b: usize) -> f32 {
-        let s: String = self.text[a..b].iter().collect();
-        g.text_width(&s)
+        g.text_width(&self.shown(a, b))
     }
 
     /// 只画光标、选中的字和正在拼的字（告示牌用，文字自己画）。
@@ -213,8 +233,7 @@ impl Edit {
             return;
         }
         let old = cv.clip(x + 1.0, y, x + w - 1.0, y + h);
-        let s: String = self.text[self.first..].iter().collect();
-        g.text(cv, &s, tx, ty, self.color, true);
+        g.text(cv, &self.shown(self.first, self.text.len()), tx, ty, self.color, true);
         let (a, b) = self.selection();
         if focused && a != b {
             let x0 = tx + self.width(g, self.first, a.max(self.first));
@@ -224,9 +243,9 @@ impl Edit {
         if focused && !self.preedit.is_empty() {
             // 拼音：盖在光标后面，带下划线
             let cx = tx + self.width(g, self.first, self.cursor);
-            let pw = g.text_width(&self.preedit);
+            let p = self.shown_preedit();
+            let pw = g.text_width(&p);
             cv.fill(cx, ty - 1.0, cx + pw, ty + 10.0, 0xFF00_0000);
-            let p = self.preedit.clone();
             g.text(cv, &p, cx, ty, 0xFFE0_E0E0, true);
             cv.fill(cx, ty + 9.0, cx + pw, ty + 10.0, 0xFFE0_E0E0);
         } else if blink {

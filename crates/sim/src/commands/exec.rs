@@ -253,7 +253,7 @@ impl<'a> Ctx<'a> {
     pub fn holder_optional(&mut self, s: &Source, h: &Holder) -> Res<Vec<String>> {
         Ok(match h {
             Holder::Target(t) => self.find(s, t)?.into_iter().map(|e| self.cmds.scoreboard_name(self.host, e)).collect(),
-            Holder::Name(n) if n.eq_ignore_ascii_case(crate::hooks::command::PLAYER_NAME) => vec![crate::hooks::command::PLAYER_NAME.to_string()],
+            Holder::Name(n) if n.eq_ignore_ascii_case(&self.cmds.me.name) => vec![self.cmds.me.name.clone()],
             Holder::Name(n) => vec![n.clone()],
             Holder::All => vec!["*".into()],
         })

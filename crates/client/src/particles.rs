@@ -15,8 +15,9 @@ use sim::collide::{Blocks, Ctx, collect, collide_with_shapes};
 use sim::hooks::Hooks;
 use sim::particle::ParticleCmd;
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use world::Identifier;
+use world::swap::Swap;
 
 /// 最多同时有这么多个，满了丢最早的（原版 `ParticleGroup` 每组也是这个数）。
 pub const MAX: usize = 16384;
@@ -121,11 +122,11 @@ impl Kinds {
     }
 }
 
-static KINDS: OnceLock<Arc<Kinds>> = OnceLock::new();
+static KINDS: Swap<Arc<Kinds>> = Swap::new();
 
-/// 贴图烘焙好以后装上种类表。
+/// 贴图烘焙好以后装上种类表；换资源包时再装一次，在飞的粒子由调用方清掉（[`Particles`] 拿着旧表）。
 pub fn install(kinds: Kinds) {
-    let _ = KINDS.set(Arc::new(kinds));
+    KINDS.replace(Arc::new(kinds));
 }
 
 // ---------------- 世界里的粒子 ----------------

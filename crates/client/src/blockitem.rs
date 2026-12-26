@@ -134,7 +134,7 @@ pub fn paint(id: world::BlockId, tag: u32, worn: bool) -> Option<Paint> {
     paint_at(id, tag, worn, At::Gui)
 }
 
-/// 同 paint，按显示位置取样子（Fresh Ores：手上、地上是 3D 的）。
+/// 同 paint，按显示位置取样子（物品定义的 display_context：背包里和手上可以不一样）。
 pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint> {
     let mut p = paint_base(id, tag, worn, at)?;
     if let Some((s, rot, z)) = sim::backpack::look(tag).shown.filter(|_| p.colors.is_some())

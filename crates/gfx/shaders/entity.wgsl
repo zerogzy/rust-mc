@@ -134,15 +134,6 @@ fn fs_main(v: VOut) -> GOut {
     }
     var o = shade(v);
     o.albedo = vec4(to_linear(to_srgb(c.rgb) * v.color.rgb), 1.0);
-    // 物品贴图透明度做的记号（Fresh Ores 的 item.fsh）：252、253 不受光照也不受方向光（自己发光），200 不受方向光
-    if v.info.x == 1u && v.info.z != 2u {
-        let a = u32(round(c.a * 255.0));
-        if a == 252u || a == 253u {
-            o.light = vec4(1.0, 1.0, 1.0, 0.1);
-        } else if a == 200u {
-            o.light.w = 0.25;
-        }
-    }
     return o;
 }
 
@@ -151,7 +142,8 @@ fn fs_main(v: VOut) -> GOut {
 fn fs_glass(v: VOut) -> GOut {
     let t = texel(v);
     let c = vec4(t.rgb, t.a * v.color.a);
-    if c.a < 0.01 || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
+    // 门槛是原版的 ALPHA_CUTOUT 0.1
+    if c.a < 0.1 || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
         discard;
     }
     var o = shade(v);

@@ -82,9 +82,20 @@ pub fn texture_of(name: &str, make: impl FnOnce() -> ModelTexture) -> u32 {
     id
 }
 
-/// 玩家皮肤（开始时放进来）。
+/// 拿枪的手用的皮肤，[`set_skin`] 换。
+static SKIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// 换自己的皮肤。放进来的贴图不能改，一张皮肤占一个编号，`name` 区分它们。
+pub fn set_skin(name: &str, make: impl FnOnce() -> ModelTexture) {
+    SKIN.store(texture_of(&format!("#skin:{name}"), make), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 自己的皮肤。
 pub fn skin() -> u32 {
-    texture_of("#skin", || ModelTexture { width: 1, height: 1, pixels: vec![255; 4] })
+    match SKIN.load(std::sync::atomic::Ordering::Relaxed) {
+        u32::MAX => white(),
+        id => id,
+    }
 }
 
 pub fn white() -> u32 {

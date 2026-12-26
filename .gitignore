@@ -22,12 +22,15 @@ __pycache__/
 /run/saves/
 /run/backups/
 /run/options.json
+/run/account.json
+/run/account.json.tmp
 /run/options.json.tmp
 /run/bench-results/
 /run/screenshots/
 /run/presets/上次.json
 /run/config/
 /run/shaderpacks/
+/run/resourcepacks/
 /run/cache/
 /run/debug/
 /crates/phys/bench-results/

@@ -11,7 +11,7 @@ use super::tree::Missing;
 use super::{Commands, Host, err, snbt};
 use crate::Aabb;
 use crate::hooks::command::reader::Reader;
-use crate::hooks::command::{CommandError, PLAYER_NAME, PermissionLevel};
+use crate::hooks::command::{CommandError, PermissionLevel};
 use crate::player::GameMode;
 use glam::DVec3;
 
@@ -394,7 +394,7 @@ impl Selector {
         }
         if let Some(n) = &self.name {
             // PlayerList.getPlayerByName 不分大小写
-            return Ok(if n.eq_ignore_ascii_case(PLAYER_NAME) { vec![EntityId::Player] } else { Vec::new() });
+            return Ok(if n.eq_ignore_ascii_case(&c.me.name) { vec![EntityId::Player] } else { Vec::new() });
         }
         if let Some(u) = self.uuid {
             let id = c.by_uuid(u).filter(|id| (!players || *id == EntityId::Player) && entity::get(c, host, *id).is_some());

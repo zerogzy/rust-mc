@@ -10,6 +10,8 @@ use std::time::SystemTime;
 #[derive(Default)]
 pub struct State {
     pub engine: Commands,
+    /// 和 `engine.me` 一样：命令跑着的时候引擎不在这里。用 [`crate::Game::set_me`] 改。
+    pub me: sim::commands::Me,
     /// 世界的名字。
     pub world: String,
     /// `/debug function` 的文件放哪；None 时那条命令报写不了。

@@ -50,8 +50,8 @@ pub struct Local {
 }
 
 impl Local {
-    pub fn new() -> Result<Local, String> {
-        let (server, connection) = Server::embedded(GameProfile::offline("Player"))?;
+    pub fn new(me: GameProfile) -> Result<Local, String> {
+        let (server, connection) = Server::embedded(me)?;
         Ok(Local { server, connection })
     }
 

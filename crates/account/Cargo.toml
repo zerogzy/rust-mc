@@ -9,6 +9,7 @@ fake-server = ["dep:getrandom", "dep:rsa", "dep:sha1"]
 
 [dependencies]
 base64 = "0.22"
+png.workspace = true
 protocol = { path = "../protocol" }
 # 验签名，已经由 net 带进工作区
 ring = "0.17"

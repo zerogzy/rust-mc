@@ -3,7 +3,7 @@
 //! 整体 rotZ(π)·rotX(yAngle·20°)，缩放 GUI缩放 × size（z 取负），平移 (0, 身高/2 + 0.0625, 0)；满亮度；ENTITY_IN_UI 两盏灯。
 //! 原版先画到离屏纹理再贴回来，这里用 CPU 光栅器画成图。
 
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DQuat, DVec3, Mat4, Vec3};
 use sim::player::Player;
 
 use super::Gui;
@@ -29,6 +29,16 @@ fn geo_texture(path: &str) -> Option<std::sync::Arc<(u32, u32, Vec<u8>)>> {
         .clone()
 }
 
+/// 挪到原点、身体朝 `body` 的同一个人。披风照原来的样子：原版先按真的位置和朝向算好披风的角度，再换朝向。
+pub(crate) fn at_origin(player: &Player, body: f32) -> Player {
+    let mut p = player.clone();
+    let d = DQuat::from_rotation_y((player.y_body_rot - body).to_radians() as f64) * (player.cloak - player.pos);
+    (p.pos, p.old_pos) = (DVec3::ZERO, DVec3::ZERO);
+    (p.cloak, p.cloak_o) = (d, d);
+    (p.y_body_rot, p.y_body_rot_o) = (body, body);
+    p
+}
+
 pub struct Preview {
     rect: Option<(u32, u32, Rect)>,
 }
@@ -39,8 +49,8 @@ impl Preview {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<world::BlockId>, gear: crate::curio::Gear, skin: Option<&(u32, u32, Vec<u8>)>) {
-        let Some((sw, sh, spx)) = skin else { return };
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<world::BlockId>, gear: crate::curio::Gear, skin: Option<&crate::skins::Wardrobe>) {
+        let Some(skin) = skin else { return };
         let scale = gui.scale as f32;
         let (w, h) = (((b[2] - b[0]) * scale) as u32, ((b[3] - b[1]) * scale) as u32);
         if w == 0 || h == 0 {
@@ -50,12 +60,8 @@ impl Preview {
         let cy = (b[1] + b[3]) / 2.0;
         let xa = ((cx - mouse.0) / 40.0).atan();
         let ya = ((cy - mouse.1) / 40.0).atan();
-        let mut p = player.clone();
-        p.pos = DVec3::ZERO;
-        p.old_pos = DVec3::ZERO;
         let body = 180.0 + xa * 20.0;
-        p.y_body_rot = body;
-        p.y_body_rot_o = body;
+        let mut p = at_origin(player, body);
         // 26.3 的 renderState.yRot 是头相对身子的角度：头和身子朝同一边再偏 xAngle·20°
         p.y_rot = body + xa * 20.0;
         p.y_head_rot = p.y_rot;
@@ -69,7 +75,7 @@ impl Preview {
         let m = Mat4::from_translation(Vec3::new(w as f32 / 2.0, h as f32 / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(k, k, -k)) * Mat4::from_translation(Vec3::new(0.0, 1.8 / 2.0 + 0.0625, 0.0)) * rot;
         let nm = glam::Mat3::from_mat4(m).inverse().transpose();
         let mut r = Raster::new(w, h);
-        let skin_t = Texture { w: *sw, h: *sh, px: spx };
+        let skin_t = Texture { w: gfx::SKIN_SHEET, h: gfx::SKIN_SHEET, px: &skin.pixels };
         let solid = verts.solid.len();
         verts.solid.append(&mut verts.glass);
         for (k, tri) in verts.solid.chunks(3).enumerate() {

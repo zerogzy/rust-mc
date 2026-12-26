@@ -420,7 +420,7 @@ pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DV
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
     match super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)) {
         Some(id) if id != EntityId::Player => entity::display_name(cmds, host, id),
-        _ if name == crate::hooks::command::PLAYER_NAME => entity::display_name(cmds, host, EntityId::Player),
+        _ if name == cmds.me.name => entity::display_name(cmds, host, EntityId::Player),
         _ => name.to_string(),
     }
 }

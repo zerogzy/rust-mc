@@ -10,7 +10,7 @@ use crate::commands::err;
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
-use crate::hooks::command::{PLAYER_NAME, PermissionLevel, Text};
+use crate::hooks::command::{PermissionLevel, Text};
 
 /// 官方 26.3 jar 的 `version.json`。
 pub mod version {
@@ -89,7 +89,7 @@ fn msg(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.players(s, a.target("targets")?)?;
     let text = c.message_text(s, a.message("message")?)?;
     let gray = color("gray");
-    let (from, to) = (s.name(c.cmds, c.host), PLAYER_NAME.to_string());
+    let (from, to) = (s.name(c.cmds, c.host), c.cmds.me.name.clone());
     // 选择器这一步只选得到自己（联机后 `Selector` 选得出别人时，这里换成每个目标一份）
     let out = c.host.translate("commands.message.display.outgoing", &[to, text.clone()]);
     c.system(s, out, gray);

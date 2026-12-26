@@ -938,7 +938,8 @@ fn fs_glass(v: VOut) -> GOut {
     }
     var s = surface(v);
     let behind = textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0);
-    if s.color.a < 0.01 || behind > v.pos.z {
+    // 门槛是原版的 ALPHA_CUTOUT 0.1
+    if s.color.a < 0.1 || behind > v.pos.z {
         discard;
     }
     // 远景的水看不见底：快到交界处时慢慢换过去。按视线落到水底的地方算，

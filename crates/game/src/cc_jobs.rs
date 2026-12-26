@@ -18,7 +18,6 @@ fn uuid(id: u64) -> String {
 }
 
 const PLAYER_UUID: u64 = 0xFFFF_FFFF_FFFF;
-const PLAYER_NAME: &str = "Player";
 
 /// 英文显示名（Entity.getDisplayName：没起名就是种类名）。
 fn display(name: &str) -> String {
@@ -58,7 +57,7 @@ fn entities(mut list: Vec<Seen>, origin: DVec3, range: i32) -> Val {
     )
 }
 
-fn living(p: &Player, mobs: &Mobs) -> Vec<Seen> {
+fn living(p: &Player, me: &str, mobs: &Mobs) -> Vec<Seen> {
     let mut v = Vec::new();
     {
         let creative = p.mode == sim::player::GameMode::Creative;
@@ -68,7 +67,7 @@ fn living(p: &Player, mobs: &Mobs) -> Vec<Seen> {
                 ("uuid", Val::s(&uuid(PLAYER_UUID))),
                 ("entityId", Val::n(0)),
                 ("type", Val::s("minecraft:player")),
-                ("name", Val::s(PLAYER_NAME)),
+                ("name", Val::s(me)),
                 ("velocity", vec3(p.delta)),
                 ("yaw", Val::n(p.y_rot)),
                 ("pitch", Val::n(p.x_rot)),
@@ -76,7 +75,7 @@ fn living(p: &Player, mobs: &Mobs) -> Vec<Seen> {
                 ("health", Val::n(p.vitals.health)),
                 ("maxHealth", Val::n(p.vitals.max_health())),
                 ("armor", Val::n(p.vitals.guard.armor.floor())),
-                ("playerName", Val::s(PLAYER_NAME)),
+                ("playerName", Val::s(me)),
                 ("creative", Val::Bool(creative)),
                 ("spectator", Val::Bool(p.mode == sim::player::GameMode::Spectator)),
             ],
@@ -108,7 +107,7 @@ fn living(p: &Player, mobs: &Mobs) -> Vec<Seen> {
     v
 }
 
-fn projectiles(lv: &Level) -> Vec<Seen> {
+fn projectiles(lv: &Level, me: &str) -> Vec<Seen> {
     let mut v = Vec::new();
     let mut n = 1u64 << 40;
     let mut push = |pos: DVec3, vel: DVec3, ty: &str, mine: bool| {
@@ -126,7 +125,7 @@ fn projectiles(lv: &Level) -> Vec<Seen> {
                 ("yaw", Val::n(yaw)),
                 ("pitch", Val::n(pitch)),
                 ("ownerUuid", Val::s(&if mine { uuid(PLAYER_UUID) } else { String::new() })),
-                ("ownerName", Val::s(if mine { PLAYER_NAME } else { "" })),
+                ("ownerName", Val::s(if mine { me } else { "" })),
             ],
         });
     };
@@ -140,7 +139,7 @@ fn projectiles(lv: &Level) -> Vec<Seen> {
 }
 
 /// 做完 sim 交过来的任务。
-pub fn run(lv: &mut Level, p: &Player, mobs: &Mobs) {
+pub fn run(lv: &mut Level, p: &Player, me: &str, mobs: &Mobs) {
     let Some(cc) = lv.cc.as_mut() else { return };
     let jobs: Vec<Job> = std::mem::take(&mut cc.jobs);
     if jobs.is_empty() {
@@ -158,16 +157,16 @@ pub fn run(lv: &mut Level, p: &Player, mobs: &Mobs) {
         let flag = |i: usize| !matches!(t.args.get(i), Some(Val::Bool(false)));
         let result: Result<Vec<Val>, String> = match t.what {
             "radar.position" => Ok(vec![vec3(origin)]),
-            "radar.living" => Ok(vec![entities(living(p, mobs), origin, int(0))]),
-            "radar.projectiles" => Ok(vec![entities(projectiles(lv), origin, int(0))]),
+            "radar.living" => Ok(vec![entities(living(p, me, mobs), origin, int(0))]),
+            "radar.projectiles" => Ok(vec![entities(projectiles(lv, me), origin, int(0))]),
             "radar.structures" => Ok(vec![Val::list(vec![])]),
             "radar.scan" => {
                 let range = int(0);
                 Ok(vec![Val::map(vec![
                     ("origin", vec3(origin)),
                     ("range", Val::n(range)),
-                    ("living", if flag(1) { entities(living(p, mobs), origin, range) } else { Val::list(vec![]) }),
-                    ("projectiles", if flag(2) { entities(projectiles(lv), origin, range) } else { Val::list(vec![]) }),
+                    ("living", if flag(1) { entities(living(p, me, mobs), origin, range) } else { Val::list(vec![]) }),
+                    ("projectiles", if flag(2) { entities(projectiles(lv, me), origin, range) } else { Val::list(vec![]) }),
                     ("structures", Val::list(vec![])),
                 ])])
             }
@@ -180,7 +179,7 @@ pub fn run(lv: &mut Level, p: &Player, mobs: &Mobs) {
                 ("dimension", Val::s("minecraft:overworld")),
                 ("serverTick", Val::n(time as f64)),
                 ("playerUuid", Val::s(&uuid(PLAYER_UUID))),
-                ("playerName", Val::s(PLAYER_NAME)),
+                ("playerName", Val::s(me)),
                 ("x", Val::n(p.pos.x)),
                 ("y", Val::n(p.pos.y)),
                 ("z", Val::n(p.pos.z)),

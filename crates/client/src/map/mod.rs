@@ -97,6 +97,11 @@ impl Map {
         *self = Self { points: Points::load(dir), ..Default::default() };
     }
 
+    /// 方块外观换了（换资源包）：图块全部重画，路标、开着的地图留着。
+    pub fn looks_changed(&mut self) {
+        self.tiles = None;
+    }
+
     /// 这一帧要不要画地图（显存第一次要用时才开）。
     pub fn wanted(&self, c: &Config, hide: bool) -> bool {
         self.screen.is_some() || c.minimap && !hide

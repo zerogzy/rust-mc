@@ -6,9 +6,10 @@ use glam::{DMat4, DVec3, IVec3};
 use sim::place::{DOWN, E, N, S, UP, W, ccw, cw};
 use sim::tech::conveyor::{Conv, FLAT, UPHILL, conv, transport_dirs};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use world::BlockId;
 use world::blocks::{opposite, reg};
+use world::swap::PerLook;
 use world::visual::{Quad, qflag, visuals};
 
 /// 导出脚本 CONVEYOR_TEX 的顺序。
@@ -31,11 +32,9 @@ const T_CURTAIN: usize = 16;
 const T_ASSEMBLER: usize = 17;
 
 fn tex(i: usize) -> u32 {
-    static T: OnceLock<Vec<u32>> = OnceLock::new();
-    let t = T.get_or_init(|| {
-        world::tech::model_alt("ie/dyn/conveyor_tex").and_then(|a| visuals().alts.get(a)).map_or_else(Vec::new, |l| crate::blockitem::quads(l).map(|q| q.layer).collect())
-    });
-    t.get(i).copied().unwrap_or(0)
+    static T: PerLook<Vec<u32>> =
+        PerLook::new(|| world::tech::model_alt("ie/dyn/conveyor_tex").and_then(|a| visuals().alts.get(a)).map_or_else(Vec::new, |l| crate::blockitem::quads(l).map(|q| q.layer).collect()));
+    T.get().get(i).copied().unwrap_or(0)
 }
 
 /// 贴图层 + 额外的四边形标志（盖板：镂空 / 半透明）。
@@ -454,8 +453,8 @@ fn vertical(out: &mut Vec<Quad>, k: &Key) {
 }
 
 fn cached(k: Key) -> Arc<Vec<Quad>> {
-    static CACHE: OnceLock<Mutex<HashMap<Key, Arc<Vec<Quad>>>>> = OnceLock::new();
-    let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
+    static CACHE: PerLook<Mutex<HashMap<Key, Arc<Vec<Quad>>>>> = PerLook::new(Default::default);
+    let mut c = CACHE.get().lock().unwrap();
     if c.len() > 4096 {
         c.clear();
     }

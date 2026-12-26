@@ -445,7 +445,7 @@ impl Commands {
     /// 实体的 UUID；还没给过的非玩家实体是 None。
     pub fn uuid_of(&self, id: EntityId) -> Option<[i32; 4]> {
         match id {
-            EntityId::Player => Some(offline_uuid(crate::hooks::command::PLAYER_NAME)),
+            EntityId::Player => Some(self.me.uuid),
             id => self.uuids.get(&id).copied(),
         }
     }
@@ -466,7 +466,7 @@ impl Commands {
 
     /// 这个 UUID 是谁的。
     pub fn by_uuid(&self, u: [i32; 4]) -> Option<EntityId> {
-        if u == offline_uuid(crate::hooks::command::PLAYER_NAME) {
+        if u == self.me.uuid {
             return Some(EntityId::Player);
         }
         self.uuids.iter().find(|x| *x.1 == u).map(|x| *x.0)
@@ -475,7 +475,7 @@ impl Commands {
     /// 记分板里的名字（`getScoreboardName`）：玩家是名字，别的是 UUID。
     pub fn scoreboard_name(&mut self, host: &mut dyn Host, id: EntityId) -> String {
         match id {
-            EntityId::Player => crate::hooks::command::PLAYER_NAME.to_string(),
+            EntityId::Player => self.me.name.clone(),
             id => uuid_text(self.uuid(host, id)),
         }
     }
@@ -483,7 +483,7 @@ impl Commands {
     /// 同 [`Self::scoreboard_name`]，但不给新的 UUID：还没有 UUID 的实体不会有分数。
     pub(crate) fn known_name(&self, id: EntityId) -> Option<String> {
         match id {
-            EntityId::Player => Some(crate::hooks::command::PLAYER_NAME.to_string()),
+            EntityId::Player => Some(self.me.name.clone()),
             id => self.uuids.get(&id).map(|u| uuid_text(*u)),
         }
     }
@@ -526,7 +526,7 @@ impl Commands {
 
     /// 玩家点了一个 `interaction`：`attack` 为真是左键。返回它的 `response`（要不要挥手）。
     pub fn interact(&mut self, id: u32, attack: bool, now: u64) -> bool {
-        let player = Tag::IntArray(offline_uuid(crate::hooks::command::PLAYER_NAME).to_vec());
+        let player = Tag::IntArray(self.me.uuid.to_vec());
         let Some(t) = self.thing_mut(id).filter(|t| t.kind == ThingKind::Interaction) else { return false };
         let action = Compound::from([("player".to_string(), player), ("timestamp".to_string(), Tag::Long(now as i64))]);
         t.data.insert(if attack { "attack" } else { "interaction" }.to_string(), Tag::Compound(action));

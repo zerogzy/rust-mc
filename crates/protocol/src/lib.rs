@@ -54,7 +54,7 @@ pub use registry::{
     KnownPack, Registry, RegistryAccess, RegistryAccessBuilder, RegistryEntry, RegistrySnapshot,
     SYNCHRONIZED_REGISTRIES,
 };
-pub use server::{
+pub use server::{is_valid_player_name, 
     ConfigFile, LeaveReason, ServerConnectionListener, ServerData, ServerEvent, ServerHooks, ServerOptions, Timeouts,
 };
 pub use status::ServerStatus;

@@ -17,8 +17,8 @@ DATA = os.environ.get("AUDIT_DATA") or os.path.join(ROOT, "crates", "assets", "d
 TECH = os.environ.get("AUDIT_TECH")  # 换一份 tech.bin（试跑导出脚本的结果）
 JAR = os.path.join(os.environ["USERPROFILE"], "horizon-tools", "minecraft-26.3", "versions", "26.3", "26.3.jar")
 # 顺序和 assets/src/lib.rs 的 EXTRA 一样，后面的盖前面的
-BINS = ["packs", "extra", "farm", "guns", "furniture", "backpack", "warborn", "food", "tech"]
-MOD_OF = {"packs": "材质包", "extra": "动物/杂项", "farm": "农夫琐事2", "guns": "枪械", "furniture": "家具",
+BINS = ["extra", "farm", "guns", "furniture", "backpack", "warborn", "food", "tech"]
+MOD_OF = {"extra": "动物/杂项", "farm": "农夫琐事2", "guns": "枪械", "furniture": "家具",
           "backpack": "背包", "warborn": "WarBorn", "food": "食物模组", "tech": "科技模组", "jar": "原版", "create": "机械动力"}
 # 还没进引擎的包（比如 C 做好、等 A 接的 create.bin）：AUDIT_EXTRA=路径1;路径2，名字取文件名，叠在最后
 EXTRA_BINS = {os.path.splitext(os.path.basename(x))[0]: x for x in os.environ.get("AUDIT_EXTRA", "").split(";") if x}
@@ -38,7 +38,7 @@ for b in BINS:
         name = d[at:at + k].decode("utf-8"); at += k
         ln, = struct.unpack_from("<I", d, at); at += 4
         body = d[at:at + ln]; at += ln
-        if name in overlay and overlay[name][0] != "packs" and overlay[name][1] != body:
+        if name in overlay and overlay[name][1] != body:
             collide.append((name, overlay[name][0], b))
         overlay[name] = (b, body)
 

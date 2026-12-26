@@ -40,6 +40,16 @@ pub fn config() -> PathBuf {
     ROOT.join("run").join("config")
 }
 
+/// 登录的账号（令牌在里面，不进 git）。
+pub fn account() -> PathBuf {
+    RUN.join("account.json")
+}
+
+/// 下载的皮肤、披风。
+pub fn skins() -> PathBuf {
+    RUN.join("cache").join("skins")
+}
+
 /// 命令行 `--jar` 指定的官方 jar，启动时记一次。
 static JAR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
 

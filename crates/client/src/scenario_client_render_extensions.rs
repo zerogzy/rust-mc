@@ -672,8 +672,15 @@ fn setup_anim_drawn_arm_follows() {
         let delta = (-1.0 - x0).abs();
         assert!(delta > 0.1, "对照：改动前右臂的 x_rot（{x0}）应和 -1.0 差得开");
 
-        let (ws, wg) = parse_verts(include_bytes!("../tests/data/render-baseline/third_person.bin"));
+        let (mut ws, wg) = parse_verts(include_bytes!("../tests/data/render-baseline/third_person.bin"));
         assert!(!ws.is_empty(), "对照数据里应有玩家模型的顶点");
+        // 对照数据是皮肤还是单独一张 64×64 的时候存的。现在所有皮肤挤在一张大图里（account-client 的 design.md D3），
+        // 默认皮肤在左上角，所以只有皮肤顶点的 uv 要按比例缩到大图上。比例是 2 的幂，乘了没有舍入，照样逐位比
+        for w in ws.iter_mut().filter(|w| w[14] == 0) {
+            for uv in &mut w[3..5] {
+                *uv = (f32::from_bits(*uv) * (64.0 / gfx::SKIN_SHEET as f32)).to_bits();
+            }
+        }
         let v = third_frame(&p, &ModRender { content: RenderContent::of(&h), player: &cp, layers: true });
         assert!(ANIM_DRAW.load(Ordering::SeqCst) >= 1, "画玩家模型时应调到姿势处理器");
         assert_eq!(v.solid.len(), ws.len(), "solid 的顶点数应和改动前一样");

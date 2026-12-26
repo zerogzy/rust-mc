@@ -32,15 +32,7 @@ impl Gui {
         } else if let Some(r) = self.sprites.get(id) {
             *r
         } else {
-            let jars = self.mod_jars.unwrap_or_else(modjar::get);
-            let img = jars.read(ns, &format!("assets/{ns}/{path}")).and_then(|b| match assets::decode_png(&b) {
-                Ok(img) => Some(img),
-                Err(e) => {
-                    world::log::warn(format!("模组贴图 {id} 不是能读的 png：{e}"));
-                    None
-                }
-            });
-            let r = img.map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
+            let r = self.mod_image(ns, path).map(|img| self.atlas.add_raw(img.width, img.height, img.pixels));
             self.sprites.insert(id.to_owned(), r);
             r
         };
@@ -48,6 +40,13 @@ impl Gui {
             world::log::warn(format!("找不到模组要画的贴图 {id}，不画"));
         }
         r
+    }
+
+    /// 模组 `ns` 的贴图：先问资源包，再读模组 jar。
+    pub(super) fn mod_image(&self, ns: &str, path: &str) -> Option<assets::Rgba> {
+        let jars = self.mod_jars.unwrap_or_else(modjar::get);
+        let bytes = assets::packs::active().read(&format!("assets/{ns}/{path}"), |n| jars.read(ns, n))?;
+        assets::decode_png(&bytes).inspect_err(|e| world::log::warn(format!("模组贴图 {ns}:{path} 不是能读的 png：{e}"))).ok()
     }
 
     /// 精灵 `ns:path`（例如 `minecraft:hud/food_full`）在图集里的位置；找不到时 `None`，同一个名字只警告一次。
