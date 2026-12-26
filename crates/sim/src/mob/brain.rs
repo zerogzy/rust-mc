@@ -3,6 +3,7 @@
 
 use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, wrap};
 use crate::collide::{self, Blocks};
+use crate::commands::Trigger;
 use crate::level::View;
 use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
@@ -442,7 +443,8 @@ impl Mobs {
                 (o.age, o.love, o.mating) = (6000, 0, 0);
                 (m.age, m.love, m.mating) = (6000, 0, 0);
                 let (a, b) = (self.n(2) as usize, self.n(2) as usize);
-                self.spawn(kind, m.pos, true, false);
+                let child = self.spawn(kind, m.pos, true, false);
+                self.out.note(Trigger::BredAnimals, &[m.id, self.list[j].id, child], None);
                 let b_ = self.list.last_mut().unwrap();
                 (b_.variant, b_.color) = (if kind == m.kind { pick[a].0 } else { pick[1].0 }, pick[b].1);
                 b_.set(flag::KEEP, true);

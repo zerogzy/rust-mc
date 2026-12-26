@@ -21,12 +21,14 @@ pub(super) use func::Func;
 pub(super) use item::{HOLDING, Item};
 pub(super) use read::P;
 
+use super::advancement::Advancement;
 use super::entity::EntityId;
 use super::exec::Ctx;
 use super::full_id;
 use super::function::TagBook;
 use super::slots::{Place, SlotSource};
 use crate::components;
+use crate::damage_type::{self, DamageType};
 use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
@@ -46,10 +48,15 @@ pub(crate) enum Kind {
     Int,
     Float,
     Enchantment,
+    /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
+    Advancement,
+    /// 伤害种类（变更 commands-entity-actions）。
+    Damage,
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment];
+    const ALL: [Kind; 9] =
+        [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement, Kind::Damage];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -61,6 +68,8 @@ impl Kind {
             Kind::Int => "context_int_provider",
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
+            Kind::Advancement => "advancement",
+            Kind::Damage => "damage_type",
         }
     }
 }
@@ -75,6 +84,9 @@ pub(crate) enum Made {
     Int(number::Int),
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
+    Advancement(Arc<Advancement>),
+    /// 标签还没填。
+    Damage(Arc<DamageType>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -87,6 +99,8 @@ pub(crate) struct Loot {
     /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
     files: HashMap<(Kind, String), (usize, String)>,
     made: Mutex<HashMap<(Kind, String), Option<Made>>>,
+    /// 写得不对的，和原因。
+    bad: Mutex<Vec<(Kind, String, String)>>,
     tags: Mutex<Tags>,
     /// 熔炼配方：物品 id → (产物, 个数)。
     smelt: OnceLock<HashMap<String, (String, i32)>>,
@@ -217,9 +231,20 @@ impl Loot {
         let pack = self.pack(*i)?;
         let p = P { book, old: pack.is_mod() };
         let made = pack.read(file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| p.make(kind, id, &components::of_json(&v)));
-        let made = made.map_err(|e| warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name))).ok();
+        let failed = |e: String| {
+            warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name));
+            lock(&self.bad).push((kind, id.to_string(), e));
+        };
+        let made = made.map_err(failed).ok();
         lock(&self.made).insert(key, made.clone());
         made
+    }
+
+    /// 读过的里面写得不对的：(名字, 原因)，按名字排。
+    pub fn bad(&self, kind: Kind) -> Vec<(String, String)> {
+        let mut all: Vec<_> = lock(&self.bad).iter().filter(|b| b.0 == kind).map(|b| (b.1.clone(), b.2.clone())).collect();
+        all.sort();
+        all
     }
 
     pub fn table(&self, id: &str, book: &TagBook) -> Option<Arc<Table>> {
@@ -234,6 +259,31 @@ impl Loot {
             Made::Enchantment(d) => Some(d),
             _ => None,
         }
+    }
+
+    /// 伤害种类，标签填好。没有官方 jar 时原版的那些用导出的表；没有这种、文件写错了是 None。
+    pub fn damage_type(&self, id: &str, book: &TagBook) -> Option<&'static DamageType> {
+        let known = damage_type::vanilla().iter().find(|t| t.id == id);
+        let mut t = match self.get(Kind::Damage, id, book) {
+            Some(Made::Damage(t)) => (*t).clone(),
+            _ if self.has(Kind::Damage, id) => return None,
+            _ => known?.clone(),
+        };
+        let listed = |tag: &str| {
+            let file = self.tag("damage_type", &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
+            file || !self.official() && known.is_some_and(|k| k.is(tag))
+        };
+        t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
+        Some(damage_type::intern(t))
+    }
+
+    /// 有哪些伤害种类（补全用）。
+    pub fn damage_types(&self) -> Vec<&str> {
+        let mut v = self.ids(Kind::Damage);
+        v.extend(damage_type::vanilla().iter().map(|t| t.id.as_str()));
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。
