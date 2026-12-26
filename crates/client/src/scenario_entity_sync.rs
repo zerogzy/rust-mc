@@ -270,6 +270,26 @@ fn 捡起掉落物() {
     assert!(s.c.replica.entities.drops().is_empty(), "放完就没有了");
 }
 
+// embedded-server / 掉落物和飞着的东西由包更新 / 捡起（真的那个当场没了，动画照样由客户端放完）
+#[test]
+fn 捡起当场就删() {
+    let mut s = Stage::new();
+    s.drop_item("dirt", 3, DVec3::new(0.5, 64.5, 0.5));
+    let mut waited = 0;
+    while !s.c.replica.entities.drops().iter().any(|d| d.picked.is_some()) {
+        s.tick();
+        waited += 1;
+        assert!(waited < 60, "前提：会被捡起");
+    }
+    s.c.game.drops.list.clear();
+    for t in 1..3 {
+        s.tick();
+        assert_eq!(s.c.replica.entities.drops().iter().map(|d| d.picked).collect::<Vec<_>>(), [Some(t)], "还在飞向玩家");
+    }
+    s.tick();
+    assert!(s.c.replica.entities.drops().is_empty(), "放完就没有了");
+}
+
 // embedded-server / 掉落物和飞着的东西由包更新 / 丢蛋
 #[test]
 fn 丢蛋() {
