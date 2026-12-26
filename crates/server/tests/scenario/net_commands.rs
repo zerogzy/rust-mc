@@ -13,7 +13,7 @@ use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, Connecti
 use server::{DedicatedServer, EmbeddedHooks, Server, Tuning};
 use sim::Blocks;
 use sim::commands::{Commands, Me};
-use sim::hooks::command::{ArgumentType, argument, literal};
+use sim::hooks::command::{ArgumentType, PermissionLevel, argument, literal};
 use sim::hooks::{Env, ModDef, Registrar, build};
 use sim::player::GameMode;
 use std::collections::HashMap;
@@ -485,6 +485,25 @@ fn 模组指令盖掉重名的() {
     assert!(find(&t, &["time", "rmctest"]).is_some(), "是模组的那个");
     assert!(find(&t, &["time", "set"]).is_none(), "不是原版的那个");
     assert!(has(&t, "give"), "别的原版命令还在");
+}
+
+fn init_random(r: &mut Registrar) {
+    r.register_commands(|d| {
+        d.register(literal("random").requires(|s| s.has_permission(PermissionLevel::Gamemasters)).executes(|_| Ok(1)));
+    });
+}
+
+/// 和原版 `/random`（谁都能用）重名，但是要 2 级。
+static RANDOM: ModDef = ModDef { id: "rmc_test_random", deps: &[], init: init_random };
+
+// net-commands / 命令树发给客户端 / 需求正文：重名的归模组，模组的他用不了时也不露出原版的
+#[test]
+fn 重名的模组指令用不了时不给原版的() {
+    let mut plain = Single::new(false);
+    assert!(has(&plain.first_tree(), "random"), "前提：原版的不用权限");
+    let mut a = Single::with_mod(&RANDOM);
+    a.g.allow_commands = false;
+    assert!(!has(&a.first_tree(), "random"));
 }
 
 // ---------------- 补全读收到的命令树 ----------------
