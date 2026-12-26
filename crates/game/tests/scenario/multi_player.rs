@@ -715,6 +715,21 @@ fn 创造和旁观的打不着() {
     }
 }
 
+// 补充：站在世界边界外面的打不着（和生物一样，ServerGamePacketListenerImpl）
+#[test]
+fn 边界外面的打不着() {
+    let (mut g, mut w, yi) = duel(GameMode::Survival);
+    let all = g.lv.border.size();
+    g.lv.border.set_size(4.0);
+    let bounds = g.lv.border.bounds();
+    assert!(bounds.has_block(FEET.floor().as_ivec3()) && !bounds.has_block(pos(&g, yi).floor().as_ivec3()), "前提：甲在里面，乙在外面");
+    attack(&mut g, &mut w, yi);
+    assert_eq!(health(&g, yi), 20.0, "乙在外面，不掉血");
+    g.lv.border.set_size(all);
+    attack(&mut g, &mut w, yi);
+    assert_eq!(health(&g, yi), 14.0, "边界放大以后照打，蓄的力也没白费");
+}
+
 // ---------------- 补充：0 号位空着、换人 ----------------
 
 // 补充：没人在场时世界照走，再进来的人坐 0 号位
