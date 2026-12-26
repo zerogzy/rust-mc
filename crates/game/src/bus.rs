@@ -69,6 +69,36 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::AddEffect(e) => p.add_effect(e),
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
+            // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做
+            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_)) => lv.asks.push(c),
+            Cmd::SetHealth(h) => p.vitals.health = h.clamp(0.0, p.vitals.max_health()),
+            Cmd::Eat { food, saturation } => {
+                let v = &mut p.vitals;
+                v.food = v.food.saturating_add(food).clamp(0, 20);
+                v.saturation = (v.saturation + food as f32 * saturation * 2.0).clamp(0.0, v.food as f32);
+            }
+            Cmd::ClearFire => p.vitals.fire = p.vitals.fire.min(0),
+            Cmd::RemoveAllEffects => {
+                let all: Vec<_> = p.vitals.effects.iter().map(|e| e.0).collect();
+                all.into_iter().for_each(|e| p.remove_effect(e));
+            }
+            Cmd::SetAbilities(a) => {
+                p.wings = a.may_fly.unwrap_or(p.wings);
+                p.flying = a.flying.unwrap_or(p.flying);
+                p.god = a.invulnerable.unwrap_or(p.god);
+            }
+            Cmd::SetSpeedModifier { id, amount } => p.set_speed_modifier(id, amount),
+            Cmd::SetInventorySlot { slot, stack } => {
+                let cell = match slot {
+                    0..36 => Some(&mut inv.items[slot]),
+                    36..40 => Some(&mut inv.armor[slot - 36]),
+                    40 => Some(&mut inv.offhand),
+                    _ => None,
+                };
+                if let Some(s) = cell {
+                    *s = stack.filter(|s| s.count > 0);
+                }
+            }
             Cmd::LegacyCarryClear => inv.carry = None,
             Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
             _ => {}

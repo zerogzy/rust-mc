@@ -65,6 +65,16 @@ pub enum Show {
     Flushed { pos: DVec3, stack: Stack },
     /// 蹦床：起跳的一大圈（high），落地弹起来的一小圈。
     Bounce { pos: DVec3, high: bool },
+    /// 枪的弹道或激光（openspec 变更 game-mods D3，下面几样也是）：从枪口画到 `at`。
+    GunHit { off: bool, muzzle: DVec3, at: DVec3, effects: Vec<&'static str> },
+    /// 一次性的特效：血、爆炸。
+    Burst { name: &'static str, pos: DVec3, size: f32 },
+    /// 火箭屁股后面的一段烟，两头各是（在哪、往哪飞）。画哪一种由本地从 `trails` 里挑。
+    Smoke { trails: &'static [String], from: (DVec3, DVec3), to: (DVec3, DVec3) },
+    /// 爆炸晃镜头，晃多少由本地按远近算。
+    Rumble { pos: DVec3, power: f32 },
+    /// 刚打出去一个榴弹、火箭、手雷。
+    Launch(crate::guns::shoot::Flying),
     /// 跑酷动作的粒子。
     Parkour(sim::player::parkour::Fx),
 }

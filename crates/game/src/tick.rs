@@ -341,6 +341,7 @@ impl Game {
         if !due.is_empty() {
             crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
+        self.answer(w);
         for e in &self.lv.events {
             use sim::level::Event as E;
             use sim::vitals::Cause;
