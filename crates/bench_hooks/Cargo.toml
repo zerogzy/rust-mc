@@ -10,3 +10,11 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 incontrol = { path = "../../mods/incontrol" }
+
+# 只给 examples/chunk_wire.rs（发区块要多大、多久）用，不进产品
+[dev-dependencies]
+assets = { path = "../assets" }
+levelgen = { path = "../levelgen" }
+protocol = { path = "../protocol" }
+ruzstd = "0.9"
+lz4_flex = "0.14"

@@ -265,8 +265,13 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "bench_hooks"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "glam",
  "incontrol",
+ "levelgen",
+ "lz4_flex",
+ "protocol",
+ "ruzstd",
  "sim",
  "world",
 ]
@@ -1811,6 +1816,15 @@ checksum = "b3a8e7962a5368d5f264d045a5a255e90f9aa3fc1941ae15a8d2940d42cac671"
 dependencies = [
  "cc",
  "which",
+]
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
+dependencies = [
+ "twox-hash",
 ]
 
 [[package]]
