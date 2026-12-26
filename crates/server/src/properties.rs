@@ -19,6 +19,8 @@ pub struct DedicatedServerProperties {
     pub white_list: bool,
     pub enforce_whitelist: bool,
     pub online_mode: bool,
+    /// 向账号服务器查登记时带上玩家的 IP。
+    pub prevent_proxy_connections: bool,
     pub view_distance: i32,
     pub simulation_distance: i32,
     pub level_name: String,
@@ -49,6 +51,8 @@ pub struct DedicatedServerProperties {
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
     pub rmc_quic: bool,
+    /// 账号服务器的地址；空的没有，`online-mode=true` 也验证不了。
+    pub rmc_account_server: String,
 }
 
 impl DedicatedServerProperties {
@@ -81,6 +85,7 @@ impl DedicatedServerProperties {
             white_list: s.boolean("white-list", true),
             enforce_whitelist: s.boolean("enforce-whitelist", false),
             online_mode: s.boolean("online-mode", true),
+            prevent_proxy_connections: s.boolean("prevent-proxy-connections", false),
             view_distance: s.int("view-distance", 10),
             simulation_distance: s.int("simulation-distance", 10),
             level_name: s.string("level-name", "world"),
@@ -118,6 +123,7 @@ impl DedicatedServerProperties {
                 "/".to_owned(),
             ),
             rmc_quic: s.boolean("rmc-quic", true),
+            rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
         }
     }
 }
@@ -390,7 +396,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 33);
+        assert_eq!(keys.len(), 35);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",

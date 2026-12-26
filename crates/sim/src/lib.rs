@@ -11,6 +11,7 @@ pub mod collide;
 pub mod commands;
 pub mod components;
 pub mod effect;
+pub mod entity_inside;
 pub mod farm;
 pub mod firework;
 pub mod food;
