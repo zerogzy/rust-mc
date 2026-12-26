@@ -200,6 +200,16 @@ impl<W: EditWorld> Host for Seen<'_, W> {
         let me = &self.g.cmd.me;
         vec![(me.id(), me.name.clone())]
     }
+    fn published(&self) -> Option<u16> {
+        self.g.lan.port()
+    }
+    fn publish(&mut self, guest_commands: bool, port: u16) -> Option<u16> {
+        self.g.set_guest_commands(guest_commands);
+        self.g.publish(port)
+    }
+    fn unpublish(&mut self) -> bool {
+        self.g.unpublish()
+    }
     fn debug_dir(&self) -> Option<PathBuf> {
         self.g.cmd.debug_dir.clone()
     }

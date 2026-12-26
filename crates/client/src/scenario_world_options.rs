@@ -433,7 +433,8 @@ fn 各项的次序和现值() {
     ui.c.game.lv.difficulty = Difficulty::Easy;
     ui.enter();
     let ids: Vec<String> = ui.all().into_iter().map(|w| w.id).filter(|id| id.starts_with("WorldOpt(") || id.starts_with("Open(")).collect();
-    assert_eq!(ids, [DEFAULT_MODE, PERSONAL_MODE, ALLOW, DIFFICULTY, LOCK, RULES, LIMITS]);
+    // 后三项是「多人游戏」一段（openspec 变更 open-to-lan）
+    assert_eq!(ids, [DEFAULT_MODE, PERSONAL_MODE, ALLOW, DIFFICULTY, LOCK, RULES, LIMITS, "WorldOpt(Lan)", "WorldOpt(GuestCommands)", "WorldOpt(ForceMode)"]);
     assert_eq!(ui.label(DEFAULT_MODE), default_is("spectator"));
     assert_eq!(ui.label(PERSONAL_MODE), personal_is("creative"));
     assert_eq!(ui.label(ALLOW), "selectWorld.allowCommands: ON");

@@ -3842,6 +3842,7 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "account",
+ "account_server",
  "game",
  "glam",
  "jobs",
@@ -3851,6 +3852,7 @@ dependencies = [
  "protocol",
  "serde_json",
  "sim",
+ "socket2",
  "world",
 ]
 

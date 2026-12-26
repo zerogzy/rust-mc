@@ -5484,6 +5484,7 @@ impl App {
         if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
             self.camera.set_me(who(login))?;
         }
+        self.camera.set_lan(self.lan_options());
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
@@ -5502,6 +5503,19 @@ impl App {
             self.save_world(); // 马上落盘，世界列表里才看得到
         }
         Ok(())
+    }
+
+    /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
+    fn lan_options(&self) -> server::LanOptions {
+        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
+        let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
+        let mut o = server::LanOptions::new(owner, self.world_name.clone());
+        o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
+        if self.automated {
+            // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
+            (o.ip, o.announce) = (std::net::Ipv4Addr::LOCALHOST.into(), (std::net::Ipv4Addr::LOCALHOST, 9).into());
+        }
+        o
     }
 
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
@@ -5528,6 +5542,8 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 先让来客知道，再慢慢存盘
+        self.camera.game.unpublish();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
@@ -6875,7 +6891,11 @@ impl ApplicationHandler for App {
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
-            g.multiplayer = Some(multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() }));
+            let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
+            if !self.automated {
+                mp.listen_lan = Some(Box::new(server::lan_ping::Detector::multicast));
+            }
+            g.multiplayer = Some(mp);
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {

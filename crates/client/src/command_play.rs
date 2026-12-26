@@ -7,10 +7,12 @@
 //!   反馈都在聊天栏里；再说一句普通的话；最后留着没发出去的 `/datapack disable `，看得到问服务端问来的补全。
 //! - `ftb`（openspec 变更 ftb-essentials-mod 第 4 组，要带 `--mods ftbessentials`）：`sethome`、走开、`home`、`back`、
 //!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
+//! - `publish`（openspec 变更 open-to-lan 第 2 组）：`publish`、再来一次、`unpublish`、`publish true`；最后留着 `/publish ` 的补全。
 //! - `world`（openspec 变更 commands-world 第 3 组）：`clone` 带着箱子里的东西，`forceload`，`spreadplayers` 散开四头牛。
 //! - `border`（同上）：`worldborder set` 以后走到墙跟前停住；最后墙在慢慢变大（绿色），屏幕四周发红。
 //! - `options`、`options-rules`、`options-lock`（openspec 变更 world-options 第 3 组）：暂停菜单点进「世界选项」，打开"允许命令"、
 //!   换个人模式和难度，应用；再停在这一页、游戏规则页（改一条、写错一条）、锁难度的弹窗。
+//! - `options-lan`（openspec 变更 open-to-lan 第 2 组）：同样进来，打开「局域网」应用，核对真的开放了；再进来停在「多人游戏」一段。
 //!
 //! 配 `--out` 时截完退出，有一步不对退出码就是 1。
 
@@ -42,13 +44,22 @@ enum What {
     Rules,
     Chat,
     Ftb,
+    Publish,
     World,
     Border,
     Options,
     OptionsRules,
     OptionsLock,
+    OptionsLan,
     /// 名字不认得：第一步就截图（退出码 1）。
     Bad,
+}
+
+impl What {
+    /// 在菜单里做的：菜单开着不走刻，按帧走。
+    fn in_menu(self) -> bool {
+        matches!(self, What::Options | What::OptionsRules | What::OptionsLock | What::OptionsLan)
+    }
 }
 
 impl Play {
@@ -70,8 +81,10 @@ impl App {
             "options" => What::Options,
             "options-rules" => What::OptionsRules,
             "options-lock" => What::OptionsLock,
+            "options-lan" => What::OptionsLan,
+            "publish" => What::Publish,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、world、border、options、options-rules、options-lock）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、publish、world、border、options、options-rules、options-lock、options-lan）");
                 What::Bad
             }
         };
@@ -88,7 +101,7 @@ impl App {
 
     /// 命令试玩每刻走一步。
     pub(crate) fn command_play(&mut self) {
-        let Some(mut p) = self.cmd_play.take_if(|p| !matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
+        let Some(mut p) = self.cmd_play.take_if(|p| !p.what.in_menu()) else { return };
         let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
@@ -98,11 +111,12 @@ impl App {
                     What::Rules => self.play_rules(&mut p),
                     What::Chat => self.play_chat(&mut p),
                     What::Ftb => self.play_ftb(&mut p),
+                    What::Publish => self.play_publish(&mut p),
                     What::World => self.play_world(&mut p),
                     What::Border => self.play_border(&mut p),
                     What::Bad => self.command_play_finish(&mut p),
-                    // 菜单开着不走刻，在 `command_play_options` 里按帧走
-                    What::Options | What::OptionsRules | What::OptionsLock => {}
+                    // 在 `command_play_options` 里走
+                    What::Options | What::OptionsRules | What::OptionsLock | What::OptionsLan => {}
                 }
                 p.step = p.step.saturating_add(1);
             }
@@ -231,6 +245,42 @@ impl App {
             10 => {
                 let h = crate::commands::hints("datapack disable", &self.camera);
                 p.check(h.iter().any(|h| h == "vanilla"), &format!("datapack disable 的补全是 {h:?}"));
+                self.said(20).iter().for_each(|l| println!("  {l}"));
+                self.command_play_finish(p);
+            }
+            _ => {}
+        }
+    }
+
+    /// 对局域网开放着的端口。
+    fn lan_port(&self) -> Option<u16> {
+        self.camera.game.lan.host.as_ref().and_then(|h| h.port())
+    }
+
+    fn play_publish(&mut self, p: &mut Play) {
+        let port = self.lan_port();
+        let says = |s: &Self, n: usize| port.is_some_and(|port| s.said(n).iter().any(|l| l.contains(&port.to_string())));
+        match p.step {
+            0 => self.type_command("publish", true),
+            1 => {
+                // 进来时给的钻石会达成进度，提示可能插在后面
+                p.check(says(self, 2), &format!("publish 以后开放了，聊天栏里有端口（{port:?}）"));
+                p.check(!self.camera.game.lan.guest_commands, "不写 allowCommands，来客没有命令权限");
+                self.type_command("publish", true);
+            }
+            2 => {
+                p.check(says(self, 1), "再 publish 一次说已经开放了，端口没变");
+                self.type_command("unpublish", true);
+            }
+            3 => {
+                p.check(port.is_none(), "unpublish 以后关了");
+                self.type_command("publish true", true);
+            }
+            4 => {
+                p.check(says(self, 1) && self.camera.game.lan.guest_commands, "publish true 以后来客有命令权限");
+                self.type_command("publish ", false);
+            }
+            5 => {
                 self.said(20).iter().for_each(|l| println!("  {l}"));
                 self.command_play_finish(p);
             }
@@ -380,7 +430,7 @@ const FRAMES: u64 = 15;
 impl App {
     /// 世界选项的试玩（openspec 变更 world-options 第 3 组）：每帧调，点击、打字都造成窗口事件。
     pub(crate) fn command_play_options(&mut self, el: &winit::event_loop::ActiveEventLoop) {
-        let Some(mut p) = self.cmd_play.take_if(|p| matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
+        let Some(mut p) = self.cmd_play.take_if(|p| p.what.in_menu()) else { return };
         if self.renderer.is_some() && self.load_done.is_some() && !p.shot {
             p.next += 1;
             if p.next.is_multiple_of(FRAMES) {
@@ -430,6 +480,17 @@ impl App {
                 self.expect(Page::LockDifficulty.id())?;
                 self.command_play_finish(p);
             }
+            (What::OptionsLan, 7) => self.click_do(el, Do::WorldOpt(Lan))?,
+            (What::OptionsLan, 8) => {
+                p.check(self.lan_port().is_none(), "没点应用以前没有开放");
+                self.click_do(el, Do::WorldApply)?;
+            }
+            (What::OptionsLan, 9) => {
+                p.check(self.lan_port().is_some(), "应用以后开放了");
+                self.click_do(el, Do::Open(Page::World))?;
+            }
+            // 换来客权限，看得到两项一起变；滚到这一段
+            (What::OptionsLan, 10) => self.click_do(el, Do::WorldOpt(GuestCommands))?,
             (What::OptionsRules, 7) => self.click_do(el, Do::Open(Page::GameRules))?,
             // 搜索框一打开就能打字
             (What::OptionsRules, 8) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("KEEP_INV".into()))),
@@ -444,7 +505,7 @@ impl App {
             (What::OptionsRules, 12) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("max_".into()))),
             (What::OptionsRules, 13) => self.click_do(el, Do::Field(Field::Rule(Rule::MAX_BLOCK_MODIFICATIONS)))?,
             (What::OptionsRules, 14) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("x".into()))),
-            (_, 7) => self.click_do(el, Do::WorldOpt(Difficulty))?,
+            (What::Options, 7) => self.click_do(el, Do::WorldOpt(Difficulty))?,
             _ => self.command_play_finish(p),
         }
         Ok(())
