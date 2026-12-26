@@ -3,11 +3,9 @@
 //! 回调地址都是假的，只看 `Location`，不跟过去。时间用手动时钟拨。
 //! 设计没写明的响应格式照 Laravel Passport 11.x 和 league/oauth2-server 8.5。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
-
 use std::collections::BTreeMap;
+
+use crate::{common, web};
 
 use account_server::Permission;
 use base64::Engine;

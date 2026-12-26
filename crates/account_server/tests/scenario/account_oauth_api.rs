@@ -2,11 +2,9 @@
 //! 路由照 blessing-skin-server 的 `routes/api.php`，请求字段和响应同网页接口。
 //! 每条起一个真的服务器，令牌走一遍真的授权拿到，时间都用手动时钟拨，不真的等。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
-
 use std::collections::BTreeMap;
+
+use crate::{common, web};
 
 use account_server::Permission;
 use common::*;
