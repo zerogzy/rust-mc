@@ -231,6 +231,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
+mod scenario_net_effects;
+#[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
 mod scenario_chunk_replica;

@@ -5,6 +5,7 @@
 pub mod chat;
 pub mod console;
 pub mod dedicated;
+pub mod effects;
 pub mod lan;
 pub mod lan_ping;
 pub mod level_server;

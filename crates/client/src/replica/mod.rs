@@ -4,10 +4,11 @@
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod effects;
 pub mod entity;
 pub mod level;
 
-use crate::game::Game;
+use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
@@ -20,6 +21,7 @@ pub struct Replica {
     pub entities: entity::Entities,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
+    pub effects: effects::Effects,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
     /// 收到过、没有哪一类认的包（名字，几个）。
@@ -47,7 +49,10 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) || self.chat.packet(p) || self.commands.packet(p) {
+        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) {
+            return;
+        }
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) {
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
@@ -91,9 +96,10 @@ impl Local {
         self.server.requests(game, w);
     }
 
-    /// 一刻走完：发出去，当场写进副本。
-    pub fn ticked(&mut self, game: &mut Game, to: &mut Replica) {
+    /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
+    pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         self.server.chat(game);
+        self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
         self.server.send(game);
         to.tick();
         deliver(&mut self.connection, to);
@@ -107,6 +113,12 @@ impl Local {
         self.server.send_chunks(store, |_| Some(all));
         deliver(&mut self.connection, to);
         std::mem::take(&mut to.chunk.out)
+    }
+
+    /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
+    pub fn effects(&mut self, game: &mut Game, w: &impl EditWorld, to: &mut Replica) {
+        self.server.effects(game, None, &|p| w.block(p.x, p.y, p.z));
+        deliver(&mut self.connection, to);
     }
 
     /// 两刻之间：有改动才发。
