@@ -26,7 +26,7 @@ const CREDITS: [&str; 4] = ["Mapterhorn", "ESA WorldCover", "AWS Terrain Tiles",
 
 /// 装了 `real_earth` 时，这种生成器登记的数据来源。
 fn source(generator: Identifier, settings: &Value) -> Option<Arc<dyn MapSource>> {
-    let hooks = build(&[&real_earth::MOD],&Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let hooks = build(&[&trees::MOD, &real_earth::MOD],&Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     ClientContent::of(&hooks).map_sources().create(generator, settings)
 }
 
@@ -46,7 +46,7 @@ fn earth_map() -> Screen {
 
 /// `minecraft:normal` 的地图。也装着 `real_earth`，只是这个世界的生成器没有登记。
 fn normal_map() -> Screen {
-    let built = modapi::build_all(&[&real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let built = modapi::build_all(&[&trees::MOD, &real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     let stem = &built.generators.preset(NORMAL).unwrap_or_else(|| panic!("应有预设 {NORMAL}")).overworld;
     let s = source(stem.generator, &stem.settings);
     assert!(s.is_none(), "{NORMAL} 的生成器不应有地图的数据来源");

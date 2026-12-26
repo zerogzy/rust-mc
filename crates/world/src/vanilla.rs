@@ -14,7 +14,7 @@ use crate::terrain_gen::{Ground, biome as ie, buried, stones};
 use crate::worldgen::{Grounds, Rules, Zone};
 use crate::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, reg};
 use glam::IVec3;
-use levelgen::feature::{FeatureChunk, FeatureData, Region, State, WorldgenRandom};
+use levelgen::feature::{FeatureChunk, FeatureData, State};
 use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, WorldgenData};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,7 @@ mod cache;
 mod decor;
 mod far;
 mod locate;
+mod plants;
 mod structures;
 #[cfg(test)]
 mod scenario_feature_borders;
@@ -31,6 +32,7 @@ use crate::lod::{Crown, TopOverrides, is_leaf};
 use cache::Cache;
 pub use decor::{SURFACE_FEATURES, Write, write_all};
 use decor::Decor;
+pub use plants::Plants;
 
 /// 主世界的噪声设置，也是存档里 `settings` 写的名字。
 pub const SETTINGS: &str = "minecraft:overworld";
@@ -82,9 +84,16 @@ struct Data {
     features: Arc<FeatureData>,
 }
 
+static LOADED: Mutex<Option<(PathBuf, Arc<Data>)>> = Mutex::new(None);
+
+/// 原版地形从这个 jar 读过的地物数据；没读过是 None。
+fn loaded_features(jar: &Path) -> Option<Arc<FeatureData>> {
+    let loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    loaded.as_ref().filter(|(p, _)| p == jar).map(|(_, d)| d.features.clone())
+}
+
 /// 同一个 jar 只读一次（约 0.5 秒）。模组的群系标签进程里不变，不进键。
 fn data(jar: &Path, tags: &Tags) -> Result<Arc<Data>, String> {
-    static LOADED: Mutex<Option<(PathBuf, Arc<Data>)>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((p, d)) = &*loaded
         && p == jar
@@ -621,33 +630,15 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         self.features.feature_names().iter().any(|n| n == id)
     }
 
-    fn place_feature(&self, id: &str, [x, y, z]: [i32; 3], seed: i64, block: &dyn Fn(i32, i32, i32) -> BlockId) -> (bool, Vec<([i32; 3], BlockId)>) {
-        let feature = match self.features.feature(id) {
-            Ok(f) => f,
-            Err(e) => {
-                crate::log::warn(format!("地物 {id} 读不了：{}", e.0));
-                return (false, Vec::new());
-            }
-        };
-        let (cx, cz) = (x >> 4, z >> 4);
-        let mut known = std::collections::HashMap::new();
-        let chunks = std::array::from_fn(|i| {
-            let (cx, cz) = (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
-            let state = |x: i32, y: i32, z: i32| {
-                let id = block(cx * 16 + x, y, cz * 16 + z);
-                *known.entry(id).or_insert_with(|| feature_state(id))
-            };
-            Arc::new(FeatureChunk::from_fn(&self.features, [cx, cz], self.height.min_y(), self.height.height(), state))
-        });
+    fn place_feature(&self, id: &str, pos: [i32; 3], seed: i64, block: &dyn Fn(i32, i32, i32) -> BlockId) -> (bool, Vec<([i32; 3], BlockId)>) {
+        let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
         // 放大以后最多往外查一格，取最近的
         let biome = |qx: i32, qy: i32, qz: i32| {
             let (qx, qz) = (qx.clamp(cx * 4 - 4, cx * 4 + 7), qz.clamp(cz * 4 - 4, cz * 4 + 7));
             self.biomes_now(qx >> 2, qz >> 2).get(qx, qy, qz)
         };
-        let mut region = Region::new(&self.features, chunks, self.seed as i64, self.sea_level, &biome);
-        let placed = feature.place(&self.features, &mut region, &mut WorldgenRandom::new(seed), levelgen::feature::BlockPos::new(x, y, z));
-        let changes = region.changes().into_iter().filter(|(_, s)| known_block(s.block().name()));
-        (placed, changes.map(|(p, s)| ([p.x, p.y, p.z], self.decor.block(s))).collect())
+        let around = plants::Around { seed: self.seed as i64, sea_level: self.sea_level, height: self.height, biome: &biome, block, to_block: &|s| self.decor.block(s) };
+        plants::place(&self.features, id, pos, seed, &around)
     }
 
     fn fill_biomes(&self, lo: [i32; 3], hi: [i32; 3], to: &str, filter: &dyn Fn(BiomeKey) -> bool) -> usize {

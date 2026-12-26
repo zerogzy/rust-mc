@@ -193,7 +193,7 @@ pub struct Visuals {
     pub particle: Vec<(u32, u32)>,
     /// 和 registry().items 一一对应。
     pub items: Vec<ItemLook>,
-    /// 同类相邻时剔除的规则：0 没有 1 同方块 2 铁栏杆 / 玻璃板 3 红树根（只竖直） 4 树叶（树冠里面不画）。
+    /// 同类相邻时剔除的规则：0 没有 1 同方块 2 铁栏杆 / 玻璃板 3 红树根（只竖直） 4 树叶（有蓬松壳时树冠里面不画）。
     pub skip: Vec<u8>,
     /// 平原的 (草, 树叶) 颜色，sRGB 0xBBGGRR。
     pub plains: [u32; 2],
@@ -207,6 +207,13 @@ pub struct Visuals {
     pub branches: u32,
     /// 每种方块的树叶片从哪开始（u32::MAX = 没有），排法见 leaf_cards。
     pub cards: Vec<u32>,
+    /// 树叶画成实心芯加叶片（有模组打开了蓬松壳）；假 = 照原版，镂空的整格方块，树叶之间的面也画
+    /// （openspec 变更 trees-mod，design.md D4）。
+    pub shell: bool,
+    /// 每种方块在远景里换用的六面材质：照原版画时镂空的树叶换成不镂空的。None = 和近处一样。
+    pub far_cubes: Vec<Option<[u16; 6]>>,
+    /// 每种树叶的颜色，格式同 [`Visuals::leaf_tint`]；不是树叶的是 0。
+    pub leaf_tints: Vec<u32>,
     /// 同一样东西的别的样子：指南针 32 个方向、时钟 64 个时刻、坏了的鞘翅、四种展示框的框（ALT_MODELS 的顺序）。
     pub alts: Vec<ItemLook>,
     /// 每个物品拿在手上的样子：0 = 和界面里一样，否则 held_looks 的下标 + 1；最高位 = 扔在地上也用这个。
@@ -393,6 +400,9 @@ pub fn fallback() -> Visuals {
         fluids,
         branches: 0,
         cards: vec![u32::MAX; r.blocks.len()],
+        shell: false,
+        far_cubes: vec![None; r.blocks.len()],
+        leaf_tints: vec![0; r.blocks.len()],
         alts: Vec::new(),
         held: vec![0; r.items.len()],
         held_looks: Vec::new(),
@@ -411,8 +421,7 @@ impl Visuals {
 
     /// 树叶的颜色（高 8 位：跟着哪种气候颜色变）。
     pub fn leaf_tint(&self, id: BlockId) -> u32 {
-        let c = self.cards[crate::reg().state(id).block as usize];
-        self.quads.get(c as usize).map_or(0, |q| (q.flags >> qflag::CLIMATE & 3) << 24 | q.tint)
+        self.leaf_tints[crate::reg().state(id).block as usize]
     }
 
     #[inline]
@@ -441,8 +450,9 @@ impl Visuals {
                     return false;
                 }
             }
+            // 照原版画时树叶之间的面也画（LeavesBlock.skipRendering，cutoutLeaves 开着）
             4 => {
-                if self.skip[nb as usize] == 4 {
+                if self.shell && self.skip[nb as usize] == 4 {
                     return false;
                 }
             }

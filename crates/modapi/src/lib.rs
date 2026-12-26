@@ -143,6 +143,16 @@ pub mod mapping {
         pub use world::visual::{BIG, Look, Quad, Visuals, mflag, qflag, version, visuals};
     }
 }
+/// 接管树怎么长、怎么倒（trees-mod design.md D3）：`Registrar::tree_rules`。
+pub mod trees {
+    pub use sim::hooks::TreeRules;
+    pub use sim::level::{Event, Kind as BlockKind, View, kind};
+    pub use sim::place::{DOWN, Edits, vec};
+    pub use sim::rules::Loot;
+    pub use sim::timber::{Timber, volume};
+    pub use world::fast::{Map, Set};
+    pub use world::{branch, trees};
+}
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
 pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 // mod-recipes-loot：配方类型、战利品修改器、规则表

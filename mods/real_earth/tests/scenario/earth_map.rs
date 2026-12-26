@@ -14,7 +14,7 @@ const EARTH: &str = "real_earth:earth";
 /// earth-mod / 地图的数据来源 / 经纬度
 #[test]
 fn lat_lon_round_trip() {
-    let hooks = build(&[&real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let hooks = build(&[&trees::MOD, &real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     let id = Identifier::parse(EARTH).expect("合法的名字");
     let settings = json!({ "lat": 31.04, "lon": 109.57, "scale": 5.0 });
     let source = ClientContent::of(&hooks).map_sources().create(id, &settings).unwrap_or_else(|| panic!("{EARTH} 应登记了地图的数据来源"));

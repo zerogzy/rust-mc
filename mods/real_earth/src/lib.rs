@@ -21,7 +21,8 @@ use modapi::client::ClientRegistrar;
 use modapi::generator::{DimensionType, LevelStem};
 use modapi::{Identifier, LevelUnload, ModDef, Prio, Registrar};
 
-pub static MOD: ModDef = ModDef { id: "real_earth", deps: &[], init };
+/// 树是模组 `trees` 的圆枝干树（openspec 变更 trees-mod）：没有它，长好的树砍断了不倒、树苗长出来的是另一种树。
+pub static MOD: ModDef = ModDef { id: "real_earth", deps: &["trees"], init };
 
 /// 生成器和预设都叫它。
 pub fn id() -> Identifier {

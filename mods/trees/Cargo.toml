@@ -1,0 +1,15 @@
+[package]
+name = "trees"
+version.workspace = true
+edition.workspace = true
+
+# 树木：树苗分段长成圆枝干的树、砍断整棵倒下，树叶的蓬松壳、草的摆动和踩倒、堆在地上的落叶（openspec 变更 trees-mod）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+glam.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+world = { workspace = true }

@@ -338,6 +338,9 @@ pub struct World {
     /// 几刻没响雨声了。
     pub rain_sound: u32,
     pub leaves: crate::foliage::Leaves,
+    /// 落叶堆在地上（有模组打开了，trees-mod design.md D4）；假 = 照原版，走 `falling`。
+    pub litter: bool,
+    pub falling: Vec<crate::leaf_fall::FallingLeaf>,
     /// (秒, 风力)
     pub wind: [f32; 2],
     pub climate: Option<std::sync::Arc<gfx::ClimateMap>>,
@@ -352,11 +355,12 @@ impl World {
         self.pending.clear();
         self.shows.clear();
         self.leaves = Default::default();
+        self.falling.clear();
         self.fx = Default::default();
     }
 
     pub fn new() -> Self {
-        Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
+        Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), litter: modapi::client::foliage::FoliageLook::of(&crate::hooks::shared()).litter, falling: Vec::new(), wind: [0.0; 2], climate: None, fx: Default::default() }
     }
 
     fn terrain_particle(&mut self, pos: DVec3, xa: f64, ya: f64, za: f64, id: BlockId) -> Particle {
@@ -621,7 +625,11 @@ impl World {
             0 => crate::foliage::leaf_color(&self.climate, id, p),
             _ => [1.0; 3],
         };
-        self.leaves.shed(&mut self.rng, p, kind, c);
+        if self.litter {
+            self.leaves.shed(&mut self.rng, p, kind, c);
+        } else if let Some(sprite) = crate::foliage::leaf_sprite(&mut self.rng, kind) {
+            self.falling.push(crate::leaf_fall::FallingLeaf::new(&mut self.rng, p, kind == 1, sprite, c));
+        }
     }
 
     /// Level.addBreakingBlockEffect：挖掘时在点中那一面敲出一个（setPower(0.2).scale(0.6)）。
@@ -736,6 +744,7 @@ impl World {
         let feet = p.bbox();
         let feet = DVec3::new((feet.min.x + feet.max.x) / 2.0, feet.min.y, (feet.min.z + feet.max.z) / 2.0);
         self.leaves.tick(w, &mut self.rng, feet, self.wind);
+        self.falling.retain_mut(|l| l.tick(w));
         self.fx.tick(w, (p.pos, p.delta), p.pos + DVec3::Y * p.eye_height_target() as f64);
         // 粒子
         let (pending, rng, drips, honey) = (&mut self.pending, &mut self.rng, &mut self.drips, &mut self.honey);
@@ -1024,6 +1033,9 @@ impl World {
             [s as f32 / 15.0, b as f32 / 15.0]
         };
         self.leaves.emit(out, cam_pos, pt, cam_q, lv);
+        for l in &self.falling {
+            l.emit(out, cam_pos, pt, cam_q, lv(l.pos));
+        }
         self.fx.emit(out, cam_pos, pt, cam_q, lv);
         // 掉落物（ItemEntityRenderer）
         for it in items {

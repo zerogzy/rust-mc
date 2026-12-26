@@ -497,7 +497,7 @@ impl<'a> Edits<'a> {
     }
 
     /// 只写进去，不通知任何人。
-    pub(crate) fn put(&mut self, p: IVec3, id: BlockId) {
+    pub fn put(&mut self, p: IVec3, id: BlockId) {
         if self.map.insert(p, id).is_none() {
             self.order.push(p);
         }

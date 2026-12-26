@@ -1,4 +1,4 @@
-"""把 `client --mods real_earth,diorama --map-world 目录` 画的 64×64 块拼成金字塔（整个世界一块 … 64×64 块），压成 mods/real_earth/data/map/world.bin。
+"""把 `client --mods trees,real_earth,diorama --map-world 目录` 画的 64×64 块拼成金字塔（整个世界一块 … 64×64 块），压成 mods/real_earth/data/map/world.bin。
 
 用法：python 打包.py <目录> [质量]
 文件格式：每块的起点（u32，多一个结尾），后面是一张张 webp。顺序：第 0 级、第 1 级……每级一行行来。

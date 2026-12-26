@@ -18,6 +18,7 @@ pub mod fluid;
 pub mod furniture;
 pub mod gamerules;
 pub mod grow;
+mod grower;
 pub mod hooks;
 pub mod haul;
 pub mod item;

@@ -162,13 +162,24 @@ fn 从底层搬出来的默认不装() {
     let ids = |only: Option<&[&str]>| modlist::selected(only).expect("选模组应成功").iter().map(|m| m.id).collect::<Vec<_>>();
     let default = ids(None);
     assert!(default.contains(&"incontrol"), "默认的模组里应有 incontrol，有 {default:?}");
-    for id in ["passablefoliage", "real_earth", "betterdays", "polymorph", "realcamera", "parcool", "diorama"] {
+    for id in ["passablefoliage", "real_earth", "betterdays", "polymorph", "realcamera", "parcool", "diorama", "trees"] {
         assert!(!default.contains(&id), "默认不应装 {id}，有 {default:?}");
     }
     assert_eq!(ids(Some(&["passablefoliage"])), ["passablefoliage"], "--mods 写上它就应装上");
     for id in modlist::OPTIONAL {
         assert!(modlist::ALL.iter().any(|m| m.id == *id), "OPTIONAL 里的 {id} 不在模组列表里");
     }
+}
+
+// trees / 默认不装，真实地球带着它 / 只写真实地球
+#[test]
+fn 真实地球要带着树木() {
+    let rules = RulesDir::new();
+    let env = Env { rules_dir: rules.path().to_path_buf() };
+    let build = |ids: &[&str]| modapi::build_all(&modlist::selected(Some(ids)).expect("名单里有"), &env).map(|_| ());
+    let e = build(&["real_earth"]).expect_err("没装 trees 时应启动失败");
+    assert!(e.contains("real_earth") && e.contains("trees"), "报错里应有两个模组的 id：{e}");
+    build(&["trees", "real_earth"]).expect("两个都写上应能启动");
 }
 
 // earth-mod / 真实地球是模组 / 默认不装

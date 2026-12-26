@@ -213,7 +213,10 @@ impl Edits<'_> {
             }
             Kind::Branch => {
                 if self.light(up) >= 9 && self.int(4) == 0 {
-                    self.grow_more(p);
+                    let hooks = self.lv.hooks.clone();
+                    if let Some(t) = hooks.tree_rules() {
+                        t.grow_more(self, p);
+                    }
                 }
             }
             Kind::Mushroom => self.spread_mushroom(p, id),
@@ -1118,11 +1121,10 @@ impl Edits<'_> {
                 true
             }
             Kind::Branch => {
-                if !world::branch::of(id).is_some_and(|b| b.young().is_some()) {
-                    return false;
-                }
+                let hooks = self.lv.hooks.clone();
+                let Some(t) = hooks.tree_rules().filter(|_| world::branch::of(id).is_some_and(|b| b.young().is_some())) else { return false };
                 if self.float() < 0.45 {
-                    self.grow_more(p);
+                    t.grow_more(self, p);
                 }
                 true
             }
@@ -1132,6 +1134,8 @@ impl Edits<'_> {
                         return false;
                     }
                     self.set(p, set_num(id, "age", num(id, "age") + 1));
+                } else if !self.sapling_takes_bone_meal(p) {
+                    return false;
                 } else if self.float() < 0.45 {
                     self.advance_tree(p, id);
                 }
@@ -1262,6 +1266,9 @@ impl Edits<'_> {
                 true
             }
             "azalea" | "flowering_azalea" => {
+                if !self.sapling_takes_bone_meal(p) {
+                    return false;
+                }
                 if self.float() < 0.45 {
                     self.grow_tree(p);
                 }

@@ -39,6 +39,7 @@ mod mod_payloads;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
 mod vanilla_biomes;
+mod vanilla_saplings;
 mod world_access;
 mod world_generator;
 mod world_height;

@@ -100,6 +100,10 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     if loaded_or_new {
         lv.cc_dir = Some(cfg.root.join(dir).join("computercraft"));
     }
+    // 树苗要长的树；先在后台读好，免得第一棵长的时候卡半秒
+    lv.plants = Arc::new(world::vanilla::Plants::new(crate::paths::jar()));
+    let plants = lv.plants.clone();
+    std::thread::spawn(move || drop(plants.data().is_some()));
     // 先装事件总线：读档时模组的附件按它认附件类型
     lv.set_hooks(cfg.hooks.clone());
     if let Some(w) = &saved {

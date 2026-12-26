@@ -231,18 +231,9 @@ fn growing() {
         }
     }
     s.set([4, 9, 4], "water");
-    s.set([12, 9, 12], "grass_block");
-    s.set([12, 10, 12], "oak_sapling");
     s.run(8000);
     let ages: u32 = (0..9).flat_map(|x| (0..9).map(move |z| [x, 10, z])).filter(|p| s.block(*p) == "wheat").map(|p| s.prop(p, "age").parse::<u32>().unwrap()).sum();
     assert!(ages > 60, "8000 刻总共只长了 {ages}");
-    // 骨粉催树苗
-    for _ in 0..60 {
-        s.edit(|e| e.bone_meal(v([12, 10, 12]), 2));
-    }
-    assert_eq!(s.block([12, 10, 12]), "oak_branch");
-    let leaves = (8..17).flat_map(|x| (8..17).flat_map(move |z| (12..24).map(move |y| [x, y, z]))).filter(|p| s.block(*p).ends_with("leaves")).count();
-    assert!(leaves > 20, "{leaves}");
 }
 
 #[test]
@@ -273,61 +264,6 @@ fn every_state_survives_poking() {
             s.edit(|e| e.dig_quiet(IVec3::new(5, 12, 5), Stack::named("diamond_pickaxe", 1), false));
             let _ = kind(id);
         }
-    }
-}
-
-/// 每种树都能从树苗一直长到头，砍断底下整棵倒掉，不留一片叶子，木头掉出来。
-#[test]
-fn trees_grow_and_topple() {
-    for (sapling, big) in [
-        ("oak_sapling", false),
-        ("birch_sapling", false),
-        ("spruce_sapling", false),
-        ("spruce_sapling", true),
-        ("jungle_sapling", true),
-        ("acacia_sapling", false),
-        ("dark_oak_sapling", true),
-        ("cherry_sapling", false),
-        ("azalea", false),
-        ("mangrove_propagule", false),
-    ] {
-        let mut s = Sim::new();
-        for x in -14..15 {
-            for z in -14..15 {
-                s.set([x, 9, z], "grass_block");
-            }
-        }
-        for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
-            s.set([x, 10, z], sapling);
-        }
-        for _ in 0..120 {
-            s.edit(|e| e.bone_meal(v([0, 10, 0]), 2));
-        }
-        let count = |s: &Sim, end: &str| (-14..15).flat_map(|x| (-14..15).flat_map(move |z| (10..60).map(move |y| [x, y, z]))).filter(|p| s.block(*p).ends_with(end)).count();
-        let (wood, leaves) = (count(&s, "_branch"), count(&s, "_leaves"));
-        println!("{sapling} {big}: {wood} {leaves}");
-        assert!(wood > 8 && leaves > 30, "{sapling}：{wood} {leaves}");
-        assert_eq!(s.lv.timber.len(), 0);
-        for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
-            // 大树用创造模式砍：砍的那几格不掉东西（原版 ServerPlayerGameMode.destroyBlock）
-            s.edit(|e| e.dig_quiet(v([x, 10, z]), None, big));
-        }
-        let own = s.lv.events.iter().filter(|e| matches!(e, Event::Pop { stack, .. } if stack.name().ends_with("_log") || stack.name() == "stick")).count();
-        assert!(!big || own == 0, "{sapling}：创造模式砍掉了 {own} 份");
-        if sapling != "mangrove_propagule" {
-            assert_eq!((count(&s, "_branch"), count(&s, "_leaves")), (0, 0), "{sapling}");
-            assert_eq!(s.lv.timber.len(), 1);
-        }
-        s.lv.events.clear();
-        let mut ticks = 0;
-        while !s.lv.timber.is_empty() {
-            s.run(1);
-            ticks += 1;
-            assert!(ticks < 400, "{sapling} 倒不下去");
-        }
-        let logs: u32 = s.lv.events.iter().map(|e| if let Event::Pop { stack, .. } = e { if stack.name().ends_with("_log") { stack.count as u32 } else { 0 } } else { 0 }).sum();
-        println!("  倒了 {ticks} 刻，{logs} 根原木");
-        assert!(logs > 0);
     }
 }
 

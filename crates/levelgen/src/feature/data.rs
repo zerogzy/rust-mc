@@ -350,6 +350,13 @@ impl FeatureData {
         self.file_names("feature/")
     }
 
+    /// 地物 `name` 的 json。`minecraft:` 可以省。
+    pub fn feature_json(&self, name: &str) -> Option<&Value> {
+        let name = full_name(name);
+        let (space, path) = name.split_once(':')?;
+        self.files.get(&format!("data/{space}/worldgen/feature/{path}.json"))
+    }
+
     fn file_names(&self, folder: &str) -> Vec<String> {
         let mut names: Vec<String> =
             self.files.keys().filter_map(|p| split(p, "worldgen/", &WORLDGEN, ".json").filter(|(f, _)| *f == folder)).map(|(_, n)| n).collect();

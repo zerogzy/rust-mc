@@ -375,7 +375,7 @@ fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bo
     let vis = visuals();
     let mut m = SectionMesh { pos, ..Default::default() };
     let mut buckets: [Vec<u64>; BUCKETS] = Default::default();
-    let filled = (!far && !fine && !split).then(|| fill_crowns(padded)).flatten();
+    let filled = (!far && !fine && !split && vis.shell).then(|| fill_crowns(padded)).flatten();
     let padded = filled.as_deref().unwrap_or(padded);
     // 每一格的六面材质（只有整格方块有）。
     let far_grass = match vis.look(GRASS) {
@@ -383,8 +383,9 @@ fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bo
         _ => None,
     };
     let mut cubes: Vec<Option<&[u16; 6]>> = vec![None; 4096];
-    // 树叶也当实心的：贴着它的面、埋在它里面的枝干都不画
-    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || vis.skip[b as usize] == 4 && !split || far && r.states[b as usize].fluid != 0).collect();
+    // 有蓬松壳时、在远景里，树叶也当实心的：贴着它的面、埋在它里面的枝干都不画
+    let leaf_solid = far || vis.shell && !split;
+    let solid: Vec<bool> = padded.iter().map(|&b| r.states[b as usize].flag(flag::SOLID_RENDER) || leaf_solid && vis.skip[b as usize] == 4 || far && r.states[b as usize].fluid != 0).collect();
     // 远景里每种流体的六面材质，下标是编号
     let far_fluids: Vec<[u16; 6]> = if far { (0..r.fluids.len()).map(|k| [vis.far_fluid(k as u8); 6]).collect() } else { Vec::new() };
     let mut calm = Vec::new();
@@ -435,6 +436,7 @@ fn mesh_with(padded: &[BlockId], pos: [i32; 3], far: bool, fine: bool, split: bo
                         } else {
                             // 远处的草坡整块用草皮，不然一级级台阶露出泥土，山看着发褐
                             let mats = if id == GRASS { far_grass.as_ref().unwrap_or(mats) } else { mats };
+                            let mats = vis.far_cubes[r.states[id as usize].block as usize].as_ref().filter(|_| far).unwrap_or(mats);
                             cubes[y << 8 | z << 4 | x] = Some(mats);
                             any_cube = true;
                             let cards = vis.cards[r.states[id as usize].block as usize];

@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn finds_places_and_numbers() {
-        let hooks = modapi::build(&[&real_earth::MOD], &Default::default()).unwrap();
+        let hooks = modapi::build(&[&trees::MOD, &real_earth::MOD], &Default::default()).unwrap();
         let earth = modapi::client::ClientContent::of(&hooks).map_sources().create(modapi::Identifier::parse("real_earth:earth").unwrap(), &serde_json::json!({}));
         let earth = earth.as_deref();
         let places = earth.expect("真实地球有数据来源").places();

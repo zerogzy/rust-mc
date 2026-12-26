@@ -118,7 +118,8 @@ impl Looks {
         // 命令放的粒子（mod-effects-particles D10）
         let defs = particles::definitions(jar, &crate::hooks::shared());
         extra.extend(particles::textures(&defs, &extra));
-        let baked = assets::bake::bake_with_fluids(jar, &extra, &crate::fluid_play::sprites)?;
+        let look = modapi::client::foliage::FoliageLook::of(&crate::hooks::shared());
+        let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
         Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok() })

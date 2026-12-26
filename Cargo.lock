@@ -1086,6 +1086,7 @@ dependencies = [
  "real_earth",
  "serde",
  "serde_json",
+ "trees",
 ]
 
 [[package]]
@@ -2315,6 +2316,7 @@ dependencies = [
  "polymorph",
  "real_earth",
  "realcamera",
+ "trees",
  "waddles",
 ]
 
@@ -3432,6 +3434,7 @@ dependencies = [
  "image-webp",
  "modapi",
  "sim",
+ "trees",
  "world",
 ]
 
@@ -4459,6 +4462,17 @@ checksum = "971f90be8b682a04fb4df866413f0d39bf9ea64876df726e076e8e1450821872"
 dependencies = [
  "cc",
  "windows-targets 0.53.5",
+]
+
+[[package]]
+name = "trees"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]

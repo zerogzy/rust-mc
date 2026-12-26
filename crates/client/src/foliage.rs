@@ -1,4 +1,5 @@
-//! 花草树叶的活动：风、踩倒的草、落叶。草叶怎么摆在显卡上算（gfx/shaders/foliage.inc）。
+//! 花草树叶的活动：风、踩倒的草、堆在地上的落叶。草叶怎么摆在显卡上算（gfx/shaders/foliage.inc）。
+//! 默认都不开，模组用 [`modapi::client::foliage::FoliageLook`] 打开（openspec 变更 trees-mod）；原版的落叶在 `leaf_fall.rs`。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -114,14 +115,19 @@ pub struct Leaves {
 const MAX: usize = 400;
 const FAR: f64 = 48.0;
 
+/// 随便挑一张这种落叶的贴图。kind：0 染色的 1 樱花 2 苍白橡木 3 红杨 4 橙杨 5 黄杨。
+pub fn leaf_sprite(r: &mut Rng, kind: u8) -> Option<(u32, [f32; 2])> {
+    let name = match kind {
+        0..=2 => format!("particle/{}_{}", ["leaf", "cherry", "pale_oak"][kind as usize], (r.f() * 12.0) as u32),
+        k => format!("particle/{}_poplar_{}", ["red", "orange", "yellow"][k as usize - 3], (r.f() * 4.0) as u32 + 1),
+    };
+    SPRITES.get()?.get(&name).copied()
+}
+
 impl Leaves {
-    /// kind：0 染色的 1 樱花 2 苍白橡木 3 红杨 4 橙杨 5 黄杨。
+    /// kind 同 [`leaf_sprite`]。
     pub fn shed(&mut self, r: &mut Rng, pos: DVec3, kind: u8, color: [f32; 3]) {
-        let name = match kind {
-            0..=2 => format!("particle/{}_{}", ["leaf", "cherry", "pale_oak"][kind as usize], (r.f() * 12.0) as u32),
-            k => format!("particle/{}_poplar_{}", ["red", "orange", "yellow"][k as usize - 3], (r.f() * 4.0) as u32 + 1),
-        };
-        let Some(&sprite) = SPRITES.get().and_then(|s| s.get(&name)) else { return };
+        let Some(sprite) = leaf_sprite(r, kind) else { return };
         if self.list.len() >= MAX {
             let Some(i) = self.list.iter().position(|l| l.on != On::Air) else { return };
             self.list.remove(i);

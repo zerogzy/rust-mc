@@ -11,6 +11,8 @@ earth = { path = "earth" }
 image-webp = "0.2"
 
 [dev-dependencies]
+# 它依赖的模组
+trees = { path = "../trees" }
 sim = { path = "../../crates/sim" }
 world = { path = "../../crates/world" }
 # koppen_plants 对照烘焙贴图时取颜色的办法
