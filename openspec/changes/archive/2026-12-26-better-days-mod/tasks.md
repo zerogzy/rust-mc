@@ -18,4 +18,4 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 自查，写 `review.md`、`debt.md`；合 origin/main，两半全量在同一个提交上通过；归档、合回。
+- [x] 4.1 自查，写 `review.md`、`debt.md`；合 origin/main，两半全量在同一个提交上通过；归档、合回。
