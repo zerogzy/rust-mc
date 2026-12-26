@@ -1722,6 +1722,10 @@ impl App {
             if g.sidebar.0 != self.camera.game.ticks {
                 g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
             }
+            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            for s in g.toasts.update() {
+                self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
+            }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
             let mut t = g.tr(k);
@@ -4962,6 +4966,9 @@ impl App {
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
+                if self.in_world && !self.hide_gui {
+                    g.draw_toasts(&mut cv);
+                }
                 if self.show_fps && self.in_world {
                     // 原版 F3 的样子：灰底、浅色字、不带阴影
                     let t = format!("{:.0} fps   显卡 {:.1} 毫秒", self.fps_shown, self.gpu_shown);
@@ -5331,6 +5338,7 @@ impl App {
             g.chat.clear();
             g.titles = Default::default();
             g.sidebar = Default::default();
+            g.toasts.clear();
             self.camera.game.cmd.words = g.words();
         }
         self.grant_kits();
