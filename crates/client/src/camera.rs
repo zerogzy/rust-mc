@@ -150,7 +150,6 @@ impl Controller {
         if self.eff_cfg != o.effortless {
             self.eff_cfg = o.effortless.clone();
         }
-        self.game.day_speed = o.day_speed;
         self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_crawl, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
@@ -816,16 +815,15 @@ mod tests {
         c.lie_down(bed, &w);
         assert!(c.game.sleep.is_some());
         let mut n = 0;
-        // 时间飞快地过，外面看到过了 24000 就叫醒
-        let mut t = 15000.0;
+        // 照原版：睡够 100 刻时间直接到早上，下一刻叫醒
+        c.game.time.set(15000.0);
         while c.game.sleep.is_some() && n < 200 {
-            t += c.game.time_rate(t, [100, 50]);
-            c.game.morning = t >= 24000.0;
             c.game.sleep_tick(&mut w);
+            c.game.pass_time();
             n += 1;
         }
-        assert_eq!(n, 82);
-        assert_eq!([5000.0, 15000.0, 23600.0].map(|t| c.game.time_rate(t, [100, 50])), [1.0, 0.5, 1.0]);
+        assert_eq!(n, 101);
+        assert!(!c.game.out.iter().any(|o| matches!(o, ::game::Out::Say(..))), "原版醒来没有提示");
         let p = c.game.player.pos;
         assert!(c.game.sleep.is_none() && p.y == 64.0 && (p.x - 0.5).abs() <= 1.0 && (p.z - 0.5).abs() <= 2.0, "{p}");
         // 死了在床边重生；床没了回出生点

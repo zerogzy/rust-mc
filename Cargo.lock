@@ -410,6 +410,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "betterdays"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2270,6 +2282,7 @@ name = "modlist"
 version = "0.1.0"
 dependencies = [
  "appleskin",
+ "betterdays",
  "carryon",
  "incontrol",
  "ls_spooky_foods",

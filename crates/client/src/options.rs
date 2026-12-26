@@ -339,8 +339,6 @@ pub enum Opt {
     PanoramaSpeed,
     HideSplash,
     ModelPart(usize),
-    /// 白天、晚上过得多快。
-    DaySpeed(usize),
     Real(crate::realcam::Item),
 }
 
@@ -393,8 +391,6 @@ pub struct Options {
     pub fov_effect: f32,
     pub panorama_speed: f32,
     pub hide_splash: bool,
-    /// 白天、晚上的时间快慢，百分比（100 = 原版）。
-    pub day_speed: [i32; 2],
     pub model_parts: BTreeMap<String, bool>,
     pub language: String,
     /// 只存改过的键位。读的时候跳过认不得的（以前有、后来去掉的操作），不让整份设置作废。
@@ -447,7 +443,6 @@ impl Default for Options {
             fov_effect: 1.0,
             panorama_speed: 1.0,
             hide_splash: false,
-            day_speed: [100; 2],
             model_parts: BTreeMap::new(),
             language: "zh_cn".into(),
             keys: BTreeMap::new(),
@@ -635,7 +630,6 @@ impl Options {
             Opt::SprintWindow => int_to_slider(self.sprint_window, 0, 10),
             Opt::FovEffect => self.fov_effect.max(0.0).sqrt(),
             Opt::PanoramaSpeed => self.panorama_speed,
-            Opt::DaySpeed(i) => int_to_slider(self.day_speed[i] / 5, 1, 80),
             Opt::Real(i) => return self.real_camera.slider(i),
             _ => return None,
         })
@@ -660,7 +654,6 @@ impl Options {
             Opt::SprintWindow => self.sprint_window = slider_to_int(s, 0, 10),
             Opt::FovEffect => self.fov_effect = s * s,
             Opt::PanoramaSpeed => self.panorama_speed = s,
-            Opt::DaySpeed(i) => self.day_speed[i] = slider_to_int(s, 1, 80) * 5,
             Opt::Real(i) => self.real_camera.set_slider(i, s),
             _ => {}
         }
@@ -675,7 +668,6 @@ impl Options {
             Opt::WheelSensitivity => 1.0 / 301.0,
             Opt::FramerateLimit => 1.0 / 26.0,
             Opt::RenderDistance => 1.0 / 31.0,
-            Opt::DaySpeed(_) => 1.0 / 80.0,
             Opt::LodLevels => 1.0 / 7.0,
             Opt::Blur | Opt::SprintWindow => 1.0 / 11.0,
             Opt::Real(i) => self.real_camera.notch(i),
@@ -773,10 +765,6 @@ impl Options {
             Opt::BobView => on("options.viewBobbing", self.bob_view),
             Opt::FovEffect => percent_off("options.fovEffectScale", self.fov_effect),
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),
-            Opt::DaySpeed(i) => {
-                let m = [13000.0, 11000.0][i] / 1200.0 * 100.0 / self.day_speed[i] as f32;
-                value(["白天速度", "夜晚速度"][i], format!("{}%（{m:.1} 分钟）", self.day_speed[i]))
-            }
             Opt::HideSplash => on("options.hideSplashTexts", self.hide_splash),
             Opt::ModelPart(i) => on(&format!("options.modelPart.{}", MODEL_PARTS[i]), self.model_part(i)),
             Opt::Real(i) => {
@@ -802,7 +790,6 @@ impl Options {
             Opt::SprintWindow => "options.sprintWindow.tooltip",
             Opt::FovEffect => "options.fovEffectScale.tooltip",
             Opt::HideSplash => "options.hideSplashTexts.tooltip",
-            Opt::DaySpeed(_) => "100% 是原版的快慢。越小，这一段时间过得越慢。只影响日升日落，不影响作物和机器。",
             Opt::Real(i) => return crate::realcam::Config::tooltip(i),
             _ => return None,
         })
