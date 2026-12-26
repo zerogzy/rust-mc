@@ -21,7 +21,7 @@ pub mod textures;
 pub use ash::vk;
 pub use backdrop::{Backdrop, Panorama};
 pub use context::{Gpu, InitError};
-pub use entity::{EntityVertex, Skin};
+pub use entity::{EntityVertex, SKIN_SHEET, Skin, SkinPatch};
 pub use gui::{ATLAS, AtlasUpload, GuiDraw, GuiVertex, MAP_LAYERS, MAP_TILE, MAP_UPLOADS};
 pub use models::{FxDraw, FxVertex, ModelDraw, ModelFrame, ModelTexture, ModelUploads, ModelVertex};
 pub use mobs::{MAX_BONES, MAX_MOBS, MobDraw, MobFrame, MobInstance, MobModels, Rows};
@@ -144,7 +144,7 @@ impl Renderer {
         size: (u32, u32),
         policy: PresentPolicy,
         assets: &TerrainAssets,
-        skin: Option<&Skin>,
+        skins: Vec<SkinPatch>,
         mobs: &MobModels,
         shader_dir: PathBuf,
     ) -> Result<Self, InitError> {
@@ -170,9 +170,13 @@ impl Renderer {
             let mut terrain = Terrain::new(&gpu, assets)?;
             terrain.resize(&gpu, swapchain.extent)?;
             let gui = gui::GuiRenderer::new(&gpu)?;
-            let entities = match skin {
-                Some(s) => Some(entity::EntityRenderer::new(&gpu, terrain::DEPTH_FORMAT, s, terrain.block_textures(), gui.atlas_view())?),
-                None => None,
+            // 一张皮肤也没有（没有官方 jar）就不画人
+            let entities = if skins.is_empty() {
+                None
+            } else {
+                let mut e = entity::EntityRenderer::new(&gpu, terrain::DEPTH_FORMAT, terrain.block_textures(), gui.atlas_view())?;
+                skins.into_iter().for_each(|s| e.put_skin(s));
+                Some(e)
             };
             let mobs = mobs::MobRenderer::new(&gpu, mobs)?;
             let models = models::ModelRenderer::new(&gpu)?;
@@ -232,6 +236,13 @@ impl Renderer {
         }
     }
 
+    /// 换了皮肤大图里的一块，下一帧起用新的。
+    pub fn put_skin(&mut self, p: SkinPatch) {
+        if let Some(e) = &mut self.entities {
+            e.put_skin(p);
+        }
+    }
+
     pub fn gpu_name(&self) -> &str {
         &self.gpu.name
     }
@@ -280,6 +291,18 @@ impl Renderer {
         }
         unsafe { self.gpu.device.device_wait_idle()? };
         self.gui.enable_map(&self.gpu)
+    }
+
+    /// 换资源包：换掉方块贴图、材质、四边形，删掉全部网格，光照留着。光影包先要关掉（它的材质编号是照旧表做的）。
+    pub fn set_assets(&mut self, assets: &TerrainAssets) -> Result<(), vk::Result> {
+        debug_assert!(self.pack.is_none(), "换方块贴图前先关光影包");
+        unsafe { self.gpu.device.device_wait_idle()? };
+        self.terrain.set_assets(&self.gpu, assets)?;
+        if let Some(e) = &self.entities {
+            e.set_blocks(&self.gpu.device, self.terrain.block_textures());
+        }
+        self.shadow.set_cutout(&self.gpu.device, self.terrain.cutout_sources());
+        Ok(())
     }
 
     /// 退出世界：清掉显卡里的全部地形和光照。
@@ -532,6 +555,9 @@ impl Renderer {
             let queries = f.queries;
 
             self.terrain.record_uploads(&dev, cmd, fi, removals, meshes, lights, world.map(|w| &w.0.texture_updates[..]).unwrap_or(&[]), world.and_then(|w| w.0.climate.as_ref()), world.map(|w| &w.0.cover), world.map(|w| w.0));
+            if let Some(e) = &mut self.entities {
+                e.upload_skins(&dev, cmd, fi);
+            }
             let mark = |k: u32| dev.cmd_write_timestamp2(cmd, vk::PipelineStageFlags2::ALL_COMMANDS, queries, MARK + k);
             mark(0);
             let mut final_hdr = None;

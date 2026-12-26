@@ -127,7 +127,7 @@ impl Commands {
         let mut table = Vec::new();
         for (i, t) in self.scoreboard.teams.values().enumerate() {
             for name in &t.members {
-                let id = if name == crate::hooks::command::PLAYER_NAME {
+                let id = if *name == self.me.name {
                     EntityId::Player
                 } else if let Some(id) = super::entities::parse_uuid(name).and_then(|u| self.by_uuid(u)) {
                     id

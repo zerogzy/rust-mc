@@ -245,6 +245,33 @@ impl ShadowMap {
         }
     }
 
+    /// 四边形、材质、贴图换了（换资源包）；几级阴影都重画。
+    pub fn set_cutout(&mut self, dev: &ash::Device, cut: (&Buffer, &Buffer, ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView), vk::Sampler)) {
+        use vk::DescriptorType as T;
+        let sb = |x: &Buffer| [vk::DescriptorBufferInfo { buffer: x.handle, offset: 0, range: vk::WHOLE_SIZE }];
+        let im = |view: vk::ImageView| [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+        let (q, mt) = (sb(cut.0), sb(cut.1));
+        let ([t16, t2, t3, t4], t64) = (cut.2.0.map(im), im(cut.2.1));
+        let sm = [vk::DescriptorImageInfo { sampler: cut.3, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
+        let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(self.set).dst_binding(binding).descriptor_type(ty);
+        unsafe {
+            dev.update_descriptor_sets(
+                &[
+                    w(5, T::STORAGE_BUFFER).buffer_info(&q),
+                    w(6, T::STORAGE_BUFFER).buffer_info(&mt),
+                    w(7, T::SAMPLED_IMAGE).image_info(&t16),
+                    w(8, T::SAMPLED_IMAGE).image_info(&t64),
+                    w(9, T::SAMPLER).image_info(&sm),
+                    w(11, T::SAMPLED_IMAGE).image_info(&t2),
+                    w(13, T::SAMPLED_IMAGE).image_info(&t3),
+                    w(14, T::SAMPLED_IMAGE).image_info(&t4),
+                ],
+                &[],
+            );
+        }
+        self.last = [None; CASCADES];
+    }
+
     /// 录制这一帧要更新的几级。地形的上传必须已经录制并有屏障。
     #[allow(clippy::too_many_arguments)]
     pub fn record(
