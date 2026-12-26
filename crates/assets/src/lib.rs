@@ -4,6 +4,7 @@
 
 pub mod bake;
 pub mod mip;
+pub mod packs;
 pub mod resource;
 mod model;
 mod states;
@@ -29,10 +30,10 @@ impl Rgba {
 /// 叠在 jar 上的文件：动物模组的物品外观（tools/生物导出/导出.py 压的）、农夫琐事2 的外观和声音（tools/农夫导出/导出.py）、
 /// 枪械模组的模型、动作、贴图、声音（tools/枪械导出/导出.py）、
 /// 家具模组的外观和声音（tools/家具导出/导出.py）、精妙背包的外观和文字（tools/背包导出/导出.py）。
-/// 排在前面的先放，后放的同名文件盖掉前面的：三个材质包（tools/材质包导出/导出.py）最先，直接替换原版文件。
+/// 排在前面的先放，后放的同名文件盖掉前面的。只放模组的内容，不放替换原版外观的材质包（那些当资源包装）。
 static EXTRA: std::sync::LazyLock<std::collections::HashMap<&'static str, &'static [u8]>> = std::sync::LazyLock::new(|| {
     let mut all = std::collections::HashMap::new();
-    for mut d in [include_bytes!("../data/packs.bin") as &'static [u8], include_bytes!("../data/extra.bin"), include_bytes!("../data/farm.bin"), include_bytes!("../data/guns.bin"), include_bytes!("../data/furniture.bin"), include_bytes!("../data/backpack.bin"), include_bytes!("../data/warborn.bin"), include_bytes!("../data/food.bin"), include_bytes!("../data/tech.bin")] {
+    for mut d in [include_bytes!("../data/extra.bin") as &'static [u8], include_bytes!("../data/farm.bin"), include_bytes!("../data/guns.bin"), include_bytes!("../data/furniture.bin"), include_bytes!("../data/backpack.bin"), include_bytes!("../data/warborn.bin"), include_bytes!("../data/food.bin"), include_bytes!("../data/tech.bin")] {
         let mut take = |n: usize| {
             let (a, b) = d.split_at(n);
             d = b;
@@ -74,6 +75,8 @@ pub struct Jar {
     pub path: PathBuf,
     /// 模组命名空间的资源从这里读；None = 全局的 `modjar::get()`（读的时候才取，装模组 jar 表可以晚于打开原版 jar）。
     mods: Option<&'static modjar::Jars>,
+    /// 资源包；None = 全局的 `packs::active()`。
+    packs: Option<Arc<packs::Selection>>,
 }
 
 /// 资源 `name`（`<ns>:<路径>`，没写命名空间的当 `minecraft`）在 jar 里的条目名：`assets/<ns>/<kind>/<路径><ext>`。
@@ -118,7 +121,17 @@ impl Jar {
     pub fn open(path: &Path) -> Result<Self, Error> {
         let f = std::fs::read(path).map_err(|e| Error(format!("打不开 {}：{e}", path.display())))?;
         let zip = zip::ZipArchive::new(Cursor::new(Bytes(Arc::new(f)))).map_err(|e| Error(format!("{} 不是有效的 jar：{e}", path.display())))?;
-        Ok(Self { zip, path: path.to_path_buf(), mods: None })
+        Ok(Self { zip, path: path.to_path_buf(), mods: None, packs: None })
+    }
+
+    /// 用这些资源包（默认用全局的 `packs::active()`）。测试和换包时的烘焙用。
+    pub fn with_packs(self, packs: Arc<packs::Selection>) -> Self {
+        Self { packs: Some(packs), ..self }
+    }
+
+    /// 用着的资源包。
+    pub fn packs(&self) -> Arc<packs::Selection> {
+        self.packs.clone().unwrap_or_else(packs::active)
     }
 
     /// 模组命名空间的资源从 `mods` 里读（默认用全局的 `modjar::get()`）。测试用自己建的模组 jar 表时调。
@@ -133,12 +146,22 @@ impl Jar {
 
     /// 同一个 jar 的另一个读取器（给别的线程用）。
     pub fn another(&self) -> Self {
-        Self { zip: self.zip.clone(), path: self.path.clone(), mods: self.mods }
+        Self { zip: self.zip.clone(), path: self.path.clone(), mods: self.mods, packs: self.packs.clone() }
     }
 
-    /// 读条目 `name`：`assets/<ns>/...` 里 `ns` 不是 `minecraft` 的到那个模组的 jar 里读（design.md D9），其余读原版 jar
-    /// （和叠加包）。
+    /// 读条目 `name`：先看选中的资源包（`packs.rs`）。没有的，`assets/<ns>/...` 里 `ns` 不是 `minecraft` 的到那个模组的
+    /// jar 里读，其余读原版 jar（和叠加包）。
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, Error> {
+        let packs = self.packs();
+        if packs.is_empty() {
+            return self.read_base(name);
+        }
+        let mut why = None;
+        packs.read(name, |n| self.read_base(n).map_err(|e| why = Some(e)).ok()).ok_or_else(|| why.unwrap_or_else(|| Error(format!("没有 {name}"))))
+    }
+
+    /// 不算资源包，读官方和模组的。
+    fn read_base(&mut self, name: &str) -> Result<Vec<u8>, Error> {
         if let Some(ns) = name.strip_prefix("assets/").and_then(|r| r.split_once('/')).map(|(ns, _)| ns)
             && ns != "minecraft"
         {
@@ -216,6 +239,9 @@ pub struct AssetIndex {
 impl AssetIndex {
     /// 读 `minecraft/textures/<name>.png`（有些大图 jar 里只有 1×1 的占位，真的在这里）。
     pub fn texture(&self, name: &str) -> Option<Rgba> {
+        if let Some(b) = packs::active().above(&format!("assets/minecraft/textures/{name}.png")) {
+            return decode_png(&b).ok();
+        }
         if let Some(b) = EXTRA.get(format!("textures/{name}.png").as_str()) {
             return decode_png(b).ok();
         }
@@ -253,6 +279,9 @@ impl AssetIndex {
 
     /// 例如 "minecraft/sounds/dig/stone1.ogg"。
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
+        if let Some(b) = packs::active().above(&format!("assets/{name}")) {
+            return Some(b);
+        }
         let h = self.objects.get(name)?;
         std::fs::read(self.dir.join(&h[..2]).join(h)).ok()
     }

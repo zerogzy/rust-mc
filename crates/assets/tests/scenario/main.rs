@@ -5,3 +5,4 @@
 mod test_layout;
 
 mod mod_resources;
+mod resource_packs;

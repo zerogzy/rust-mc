@@ -79,6 +79,10 @@ pub struct Gear {
     pub lights: Option<BlockId>,
     /// 穿着的屠宰工艺衣服（0 脚 1 腿 2 胸 3 头）。
     pub butcher: [Option<BlockId>; 4],
+    /// 穿着胸甲（披风往外让一点）。
+    pub chest: bool,
+    /// 皮肤、披风。
+    pub look: crate::skins::Look,
 }
 
 /// 身上看得见的东西怎么取。
@@ -92,7 +96,7 @@ impl Worn for Inventory {
         let c = &self.curios;
         let gun = |k: usize| c.slots[k].filter(|s| !c.hidden[k] && gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
         let back = c.slots[BACK].is_some_and(|s| elytra(&s) && !c.hidden[BACK]);
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)) }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
     }
 }
 

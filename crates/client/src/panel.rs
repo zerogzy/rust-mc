@@ -67,7 +67,7 @@ pub fn draw(root: &mut egui::Ui, post: &mut PostSystem, time: &mut crate::game::
         ui.horizontal(|ui| {
             ui.strong("时间");
             ui.label(clock(time.now()));
-            ui.checkbox(&mut time.paused, "暂停（P）");
+            ui.checkbox(&mut time.paused, "暂停");
         });
         let mut t = time.now().rem_euclid(24000.0);
         if ui.add(egui::Slider::new(&mut t, 0.0..=24000.0).text("一天中的时间（刻，0 = 日出）")).changed() {
