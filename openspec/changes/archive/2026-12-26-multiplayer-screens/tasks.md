@@ -17,6 +17,6 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 变异检查，自查记 `review.md`，欠的记 `debt.md`，性能记 `bench.md`。
-- [ ] 3.2 合 origin/main；推分支跑 CI；本机跑涉及的 crate 测试加 `tools/ci/test.ps1 -Local`。两半在同一个提交通过。
-- [ ] 3.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\multiplayer-screens收尾说明.md`，留言板。
+- [x] 3.1 变异检查，自查记 `review.md`，欠的记 `debt.md`，性能记 `bench.md`。
+- [x] 3.2 合 origin/main；推分支跑 CI；本机跑涉及的 crate 测试加 `tools/ci/test.ps1 -Local`。两半在同一个提交通过。
+- [x] 3.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\multiplayer-screens收尾说明.md`，留言板。
