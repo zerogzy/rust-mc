@@ -21,6 +21,7 @@ pub(super) use func::Func;
 pub(super) use item::{HOLDING, Item};
 pub(super) use read::P;
 
+use super::advancement::Advancement;
 use super::entity::EntityId;
 use super::exec::Ctx;
 use super::full_id;
@@ -46,10 +47,12 @@ pub(crate) enum Kind {
     Int,
     Float,
     Enchantment,
+    /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
+    Advancement,
 }
 
 impl Kind {
-    const ALL: [Kind; 7] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment];
+    const ALL: [Kind; 8] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -61,6 +64,7 @@ impl Kind {
             Kind::Int => "context_int_provider",
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
+            Kind::Advancement => "advancement",
         }
     }
 }
@@ -75,6 +79,7 @@ pub(crate) enum Made {
     Int(number::Int),
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
+    Advancement(Arc<Advancement>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -87,6 +92,8 @@ pub(crate) struct Loot {
     /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
     files: HashMap<(Kind, String), (usize, String)>,
     made: Mutex<HashMap<(Kind, String), Option<Made>>>,
+    /// 写得不对的，和原因。
+    bad: Mutex<Vec<(Kind, String, String)>>,
     tags: Mutex<Tags>,
     /// 熔炼配方：物品 id → (产物, 个数)。
     smelt: OnceLock<HashMap<String, (String, i32)>>,
@@ -217,9 +224,20 @@ impl Loot {
         let pack = self.pack(*i)?;
         let p = P { book, old: pack.is_mod() };
         let made = pack.read(file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| p.make(kind, id, &components::of_json(&v)));
-        let made = made.map_err(|e| warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name))).ok();
+        let failed = |e: String| {
+            warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name));
+            lock(&self.bad).push((kind, id.to_string(), e));
+        };
+        let made = made.map_err(failed).ok();
         lock(&self.made).insert(key, made.clone());
         made
+    }
+
+    /// 读过的里面写得不对的：(名字, 原因)，按名字排。
+    pub fn bad(&self, kind: Kind) -> Vec<(String, String)> {
+        let mut all: Vec<_> = lock(&self.bad).iter().filter(|b| b.0 == kind).map(|b| (b.1.clone(), b.2.clone())).collect();
+        all.sort();
+        all
     }
 
     pub fn table(&self, id: &str, book: &TagBook) -> Option<Arc<Table>> {

@@ -22,6 +22,7 @@ mod touch;
 pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
+use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -372,9 +373,14 @@ pub struct Out {
     /// 老鼠翻完了哪个箱子、狐狸踩了哪里的蛋。
     pub pilfer: Vec<IVec3>,
     pub crush: Vec<IVec3>,
+    /// 玩家对生物做的、进度要看的事。
+    pub done: Vec<(Trigger, Done)>,
 }
 
 impl Out {
+    pub(crate) fn note(&mut self, t: Trigger, who: &[u32], hit: Option<Hit>) {
+        self.done.push((t, Done { who: who.iter().map(|&id| EntityId::Mob(id)).collect(), hit, ..Done::default() }));
+    }
     pub(crate) fn cry(&mut self, pos: DVec3, name: &'static str, volume: f32, pitch: f32) {
         if !name.is_empty() {
             self.events.push(Event::Cry { pos, name, volume, pitch });
@@ -778,6 +784,7 @@ impl Mobs {
             let Some(d) = self.aside(i, |s, m| s.incoming(v, m, cause, original)) else { return false };
             (damage, invul) = d;
         }
+        let raw = damage;
         let m = &mut self.list[i];
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
@@ -791,7 +798,10 @@ impl Mobs {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
-        if damage > 0.0 && self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
+        if by == PLAYER {
+            self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
+        }
+        if damage > 0.0 &&self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
             self.aside(i, |s, m| s.damage_post(v, m, cause, original, damage));
         }
         true
@@ -842,6 +852,7 @@ impl Mobs {
             // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
             if by == PLAYER && fate == harm::Fate::Die {
                 self.slain.push(id);
+                self.out.note(Trigger::PlayerKilledEntity, &[id], Some(Hit::player(cause, damage)));
             }
             return;
         }
@@ -1408,6 +1419,7 @@ impl Mobs {
                     // getKillCredit：刚被玩家打过的算玩家的
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.slain.push(m.id);
+                        self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
                     self.loot(v, m, 0);
                 }

@@ -173,6 +173,7 @@ impl P<'_> {
             Kind::Int => Made::Int(self.int_direct(t)?),
             Kind::Float => Made::Float(self.float_direct(t)?),
             Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(t)?)),
+            Kind::Advancement => Made::Advancement(std::sync::Arc::new(self.advancement(id, t)?)),
         })
     }
 }

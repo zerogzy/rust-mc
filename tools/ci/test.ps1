@@ -38,6 +38,7 @@ $localTests = @(
     'jar_vanilla_providers'   # sim：原版 jar 里的数值提供器、谓词
     'jar_factory_mechanics'   # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
     'jar_loot_tables'         # sim：原版 jar 里的战利品表、谓词、附魔
+    'jar_advancements'        # sim：原版 jar 里的进度
     'scenario_levelgen_noise'   # levelgen：原版 jar 里的噪声设置、密度函数
     'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则

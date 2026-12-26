@@ -4,6 +4,7 @@
 use super::args::{Arg, Ty};
 use super::exec::{Exec, Map, Modifier, Run};
 use super::function::TagBook;
+use super::loot::{Kind, Made};
 use super::packs::Packs;
 use crate::hooks::command::reader::Reader;
 use crate::hooks::command::{CommandError, PermissionLevel};
@@ -278,6 +279,14 @@ impl Tree {
                     Some(Ty::Provider(k)) => out.extend(tags.numbers.names(*k).into_iter().map(str::to_string)),
                     Some(Ty::Pack { enabled: true }) => out.extend(packs.enabled().iter().map(|id| quoted(id))),
                     Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),
+                    Some(Ty::Advancement) => out.extend(tags.loot.ids(Kind::Advancement).into_iter().map(str::to_string)),
+                    // 前一个词是哪个进度
+                    Some(Ty::Criterion) => {
+                        let id = super::full_id(done.rsplit(' ').next().unwrap_or(""));
+                        if let Some(Made::Advancement(a)) = tags.loot.get(Kind::Advancement, &id, tags) {
+                            out.extend(a.criteria.keys().cloned());
+                        }
+                    }
                     Some(ty) => out.extend(ty.examples().iter().map(|s| s.to_string())),
                 }
             }

@@ -109,6 +109,45 @@ impl Cause {
         }
     }
 
+    /// 伤害种类的完整 id（`DamageTypes`），数据包的谓词看它。
+    pub fn kind_id(self) -> &'static str {
+        match self {
+            Cause::Fall => "minecraft:fall",
+            Cause::Stalagmite => "minecraft:stalagmite",
+            Cause::Lava => "minecraft:lava",
+            Cause::InFire => "minecraft:in_fire",
+            Cause::OnFire => "minecraft:on_fire",
+            Cause::Cactus => "minecraft:cactus",
+            Cause::BerryBush => "minecraft:sweet_berry_bush",
+            Cause::Drown => "minecraft:drown",
+            Cause::InWall => "minecraft:in_wall",
+            Cause::Starve => "minecraft:starve",
+            Cause::Freeze => "minecraft:freeze",
+            Cause::Anvil => "minecraft:falling_anvil",
+            Cause::Explosion => "minecraft:explosion",
+            Cause::Lightning => "minecraft:lightning_bolt",
+            Cause::Void => "minecraft:out_of_world",
+            Cause::Magic => "minecraft:magic",
+            Cause::Wall => "minecraft:fly_into_wall",
+            Cause::Firework => "minecraft:fireworks",
+            Cause::Fan => "minecraft:ceiling_fan",
+            Cause::WallSlide => "parcool:wall_slide",
+            Cause::Mob(crate::mob::Kind::Bee) => "minecraft:sting",
+            Cause::Mob(_) => "minecraft:mob_attack",
+            Cause::StoveBurn => "farmersdelight:stove_burn",
+            Cause::WireShock => "immersiveengineering:wire_shock",
+            Cause::Crushed => "immersiveengineering:crushed",
+            Cause::Sawmill => "immersiveengineering:sawmill",
+            Cause::RazorWire => "immersiveengineering:razor_wire",
+            Cause::RazorShock => "immersiveengineering:razor_shock",
+            Cause::Flarestack => "immersivepetroleum:flarestack",
+            Cause::HotFloor => "minecraft:hot_floor",
+            Cause::Fusion => "mekanismgenerators:fusion",
+            Cause::PlayerAttack => "minecraft:player_attack",
+            Cause::Generic => "minecraft:generic",
+        }
+    }
+
     fn exhaustion(self) -> f32 {
         match self {
             Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
