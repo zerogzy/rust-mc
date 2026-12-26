@@ -576,7 +576,7 @@ fn strip_curtain_signal_and_colour() {
     let lit = |s: &Sim| reg().is(s.get(p + IVec3::X), "lit", "true");
     s.tick(2);
     assert!(!lit(&s));
-    let body = sim::level::Body { bbox: Aabb::new(p.as_dvec3() + DVec3::new(0.2, -1.0, 0.2), p.as_dvec3() + DVec3::new(0.8, 0.8, 0.8)), living: true, shift: false, on_ground: true, hen: false };
+    let body = sim::level::Body { id: sim::mob::PLAYER, bbox: Aabb::new(p.as_dvec3() + DVec3::new(0.2, -1.0, 0.2), p.as_dvec3() + DVec3::new(0.8, 0.8, 0.8)), living: true, shift: false, on_ground: true, hen: false };
     s.lv.bodies = vec![body];
     s.tick(1);
     assert!(lit(&s), "碰到就亮");

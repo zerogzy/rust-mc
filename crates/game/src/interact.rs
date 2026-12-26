@@ -501,7 +501,7 @@ impl Interact {
             let mut vel = dir * 0.8;
             vel += DVec3::new(p.delta.x, if p.on_ground { 0.0 } else { p.delta.y }, p.delta.z);
             let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64 - 0.1, 0.0);
-            lv.throw_bottle(eye, vel, s, true);
+            lv.throw_bottle(eye, vel, s, sim::mob::PLAYER);
             let pitch = 0.4 / (p.vitals.rand() * 0.4 + 0.8);
             p.sound("entity.snowball.throw", 0.5, pitch, 0.0);
             if p.mode != GameMode::Creative {
@@ -801,7 +801,7 @@ impl Interact {
                     now.is_some()
                 }
                 Pointed::Knot(k) => {
-                    if held.is_some_and(|s| s.name() == "shears") { b.mobs.cut(Tie::Post(k), true) } else { b.mobs.use_knot(k, shift) }
+                    if held.is_some_and(|s| s.name() == "shears") { b.mobs.cut(Tie::Post(k), true) } else { b.mobs.use_knot(k, b.env.who, shift) }
                 }
                 Pointed::Pail(k) if k < b.mobs.pails.len() => {
                     let used = b.mobs.use_pail(k, held.map_or("", |s| s.name()), shift);
@@ -1053,12 +1053,12 @@ impl Interact {
             return true;
         } else if s.name() == "firework_rocket" {
             if p.gliding > 0 {
-                lv.launch(p.pos, None, &s, true);
+                lv.launch(p.pos, None, &s, b.env.who);
                 // 牵着的带不上天
-                b.mobs.cut(Tie::Player, p.mode != GameMode::Creative);
+                b.mobs.cut(Tie::Hand(b.env.who), p.mode != GameMode::Creative);
             } else {
                 let Some(h) = hit else { return false };
-                lv.launch(h.point + h.normal.as_dvec3() * 0.15, None, &s, false);
+                lv.launch(h.point + h.normal.as_dvec3() * 0.15, None, &s, 0);
             }
         } else if matches!(s.name(), "item_frame" | "glow_item_frame" | "armor_stand") {
             let Some(h) = hit else { return false };
@@ -1379,7 +1379,7 @@ impl Interact {
         if let Some(h) = hit
             && inv.selected_stack().is_none_or(|s| s.name() == "lead")
             && reg().tag(at(w, h.pos), "fences")
-            && b.mobs.tie(h.pos)
+            && b.mobs.tie(h.pos, b.env.who)
         {
             self.events.push(Event::Swing);
             return;

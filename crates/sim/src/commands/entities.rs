@@ -404,6 +404,7 @@ impl Commands {
         }
         if let Some(u) = self.uuids.remove(&id) {
             self.scoreboard.reset(&uuid_text(u), None);
+            self.teams_changed |= self.scoreboard.leave(&uuid_text(u));
         }
         self.tags.remove(&id);
         self.extra.remove(&id);

@@ -51,6 +51,8 @@ pub struct ColorMaps<'a> {
 /// 官方 jar 里的全部群系。
 pub struct Biomes {
     map: HashMap<BiomeKey, Biome>,
+    /// 有哪些标签，空的也在内。
+    tags: HashSet<String>,
     sea_level: i32,
 }
 
@@ -151,7 +153,7 @@ impl Biomes {
                 }
             }
         }
-        Ok(Self { map, sea_level })
+        Ok(Self { map, tags: tags.into_keys().collect(), sea_level })
     }
 
     pub fn keys(&self) -> impl Iterator<Item = BiomeKey> {
@@ -173,7 +175,7 @@ impl Biomes {
     /// 有没有这个群系或 `#标签`（不管里面有没有东西）。
     pub fn knows(&self, name: &str) -> bool {
         match name.strip_prefix('#') {
-            Some(tag) => self.map.values().any(|b| b.tags.contains(&full(tag))),
+            Some(tag) => self.tags.contains(&full(tag)),
             None => self.map.keys().any(|k| k.name() == full(name)),
         }
     }

@@ -8,6 +8,7 @@ use bytes::Bytes;
 
 use crate::conn::{CloseReason, TransportKind};
 use crate::link::Link;
+use crate::secure::Secrets;
 
 pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -24,6 +25,10 @@ pub(crate) trait Wire: Send {
     fn send_handshake(&mut self, data: Bytes) -> BoxFuture<'_, Result<(), String>>;
     /// 长度要按 `handshake::MAX_LEN` 封顶。
     fn recv_handshake(&mut self) -> BoxFuture<'_, Result<Bytes, String>>;
+    /// 外面那层加密只有两端知道的导出密钥；没有加密、或者加密不一定到对端为止（过 CDN 的 TLS）时是空的。
+    fn exported(&self) -> Result<Vec<u8>, String>;
+    /// 握手数据都收发完了，之后的内容用这两把密钥加密。外面那层已经是端到端加密的不用管。
+    fn secure(&mut self, secrets: Secrets);
     /// 握手没成：等刚发的那条送到（自己限时），再断开。
     fn finish(self: Box<Self>) -> BoxFuture<'static, ()>;
     /// 在 `run` 之前、连接交给上层之前调一次：挂上统计（`Link::set_stats_source`）。

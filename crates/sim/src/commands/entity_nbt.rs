@@ -359,6 +359,14 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             cmds.tags.remove(&id);
         }
     }
+    if let Some(team) = rest.remove("Team").as_ref().and_then(Tag::as_str) {
+        let name = cmds.scoreboard_name(host, id);
+        if cmds.scoreboard.join(&name, team) {
+            cmds.teams_changed = true;
+        } else {
+            world::log::warn(format!("实体加不进队伍 {team}：没有这个队伍"));
+        }
+    }
     if rest.is_empty() {
         cmds.extra.remove(&id);
     } else {
@@ -412,6 +420,7 @@ pub(crate) fn spawn(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DV
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
     match super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)) {
         Some(id) if id != EntityId::Player => entity::display_name(cmds, host, id),
+        _ if name == crate::hooks::command::PLAYER_NAME => entity::display_name(cmds, host, EntityId::Player),
         _ => name.to_string(),
     }
 }

@@ -218,6 +218,17 @@ impl ChunkGenerator {
         self.source.find(&target, &mut None)
     }
 
+    /// 可能出现的群系（`BiomeSource.possibleBiomes`），不重复，按参数表里第一次出现的先后。
+    pub fn possible_biomes(&self) -> Vec<BiomeKey> {
+        let mut out: Vec<BiomeKey> = Vec::new();
+        for (_, b) in self.source.parameters() {
+            if !out.contains(b) {
+                out.push(*b);
+            }
+        }
+        out
+    }
+
     pub fn chunk_biomes(&self, cx: i32, cz: i32) -> ChunkBiomes {
         let min = [cx * 4, self.settings.min_y >> 2, cz * 4];
         let height = self.settings.height / 4;

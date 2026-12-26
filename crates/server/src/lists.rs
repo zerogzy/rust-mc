@@ -482,7 +482,7 @@ fn profile_to_json(user: &GameProfile) -> Map<String, Value> {
 
 /// 照 `NameAndId.fromJson`：缺一个或者 UUID 写坏了就是没有人。
 fn profile_from_json(object: &Map<String, Value>) -> Option<GameProfile> {
-    Some(GameProfile { id: text(object, "uuid")?.parse().ok()?, name: text(object, "name")? })
+    Some(GameProfile { id: text(object, "uuid")?.parse().ok()?, name: text(object, "name")?, properties: Vec::new() })
 }
 
 /// 照 `JsonElement.getAsString`：数字和布尔也当文字。别的类型原版抛异常，这里当成没写。
@@ -612,7 +612,7 @@ mod tests {
     const ALICE: &str = "00000000-0000-3000-8000-00000000000a";
 
     fn alice() -> GameProfile {
-        GameProfile { id: ALICE.parse().unwrap(), name: "Alice".into() }
+        GameProfile { id: ALICE.parse().unwrap(), name: "Alice".into(), properties: Vec::new() }
     }
 
     fn read(path: &Path) -> String {

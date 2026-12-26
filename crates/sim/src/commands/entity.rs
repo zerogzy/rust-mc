@@ -159,8 +159,17 @@ pub(crate) fn alive(c: &Commands, host: &dyn Host, id: EntityId) -> bool {
     }
 }
 
-/// 显示的名字（`getDisplayName`）：起过名字的是那个名字。
+/// 显示的名字（`getDisplayName`）：在队里的加上队伍的前缀和后缀。
 pub(crate) fn display_name(c: &Commands, host: &dyn Host, id: EntityId) -> String {
+    let name = plain_name(c, host, id);
+    match c.team_of(id) {
+        Some((_, t)) => format!("{}{name}{}", t.prefix, t.suffix),
+        None => name,
+    }
+}
+
+/// 名字本身（`getPlainTextName`）：起过名字的是那个名字。
+pub(crate) fn plain_name(c: &Commands, host: &dyn Host, id: EntityId) -> String {
     if let Some(n) = c.custom_name(id) {
         return n;
     }

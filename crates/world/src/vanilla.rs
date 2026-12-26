@@ -4,6 +4,7 @@
 //! 数据从本机的官方 jar 读，同一个 jar 一个进程里只读一次。
 
 use crate::biome::{Biomes, Tags};
+use crate::biome_edits::{BiomeEdits, Edited};
 use crate::climate::Climate;
 use crate::generated::Generated;
 use crate::generator::{ChunkGenerator, GeneratorContext};
@@ -13,7 +14,7 @@ use crate::terrain_gen::{Ground, biome as ie, buried, stones};
 use crate::worldgen::{Grounds, Rules, Zone};
 use crate::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, reg};
 use glam::IVec3;
-use levelgen::feature::{FeatureChunk, FeatureData, State};
+use levelgen::feature::{FeatureChunk, FeatureData, Region, State, WorldgenRandom};
 use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, WorldgenData};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,7 @@ use std::sync::{Arc, Mutex};
 mod cache;
 mod decor;
 mod far;
+mod locate;
 mod structures;
 #[cfg(test)]
 mod scenario_feature_borders;
@@ -58,6 +60,19 @@ pub fn block_for(name: &str) -> BlockId {
 /// [`block_for`] 认不认得这种方块（名字不带属性）。
 fn known_block(name: &str) -> bool {
     INSTEAD.iter().any(|(n, _)| *n == name) || reg().default_of(name).is_some()
+}
+
+/// 引擎的方块 → 地物认的方块状态，[`block_for`] 反过来。原版没有的（模组方块）当成基岩：地物不会顶掉它。
+fn feature_state(id: BlockId) -> State {
+    if id == AIR {
+        return State::AIR;
+    }
+    let r = reg();
+    let b = r.block(id);
+    let name = if b.name.contains(':') { b.name.to_owned() } else { format!("minecraft:{}", b.name) };
+    let Some(state) = State::by_name(&name) else { return State::by_name("minecraft:bedrock").expect("原版有基岩") };
+    // 引擎多出来的属性不管
+    b.props.iter().fold(state, |s, p| r.get(id, p.name).and_then(|v| s.try_with(p.name, v)).unwrap_or(s))
 }
 
 /// 从 jar 读出来、和种子无关的东西。
@@ -108,6 +123,8 @@ pub struct NoiseBasedChunkGenerator {
     blocks: Vec<BlockId>,
     biomes: Arc<Biomes>,
     chunk_biomes: Cache<ChunkBiomes>,
+    /// 命令改过的群系。生成不看它（openspec 变更 commands-terrain，design.md D1）。
+    edited: Edited,
     /// 没装饰过的地形，只有地表上下一段。
     bare: Cache<FeatureChunk>,
     tops: Cache<Tops>,
@@ -186,6 +203,7 @@ impl NoiseBasedChunkGenerator {
             blocks,
             biomes: data.biomes.clone(),
             chunk_biomes: Cache::new(4096),
+            edited: Edited::default(),
             bare: Cache::new(2048),
             // 细的两级远景盖住约 14000 个区块；小了，人一动就反复重算
             tops: Cache::new(16384),
@@ -393,9 +411,30 @@ impl NoiseBasedChunkGenerator {
         out
     }
 
-    /// 地面上的群系。不能用固定的高度问：高山底下是洞穴的群系。
+    /// 地面上的群系，种子算出来的（生成用）。不能用固定的高度问：高山底下是洞穴的群系。
     fn surface_biome(&self, x: i32, z: i32) -> BiomeKey {
         self.noise.surface_biomes(x & !3, z & !3, 4, 1, 1)[0]
+    }
+
+    /// 命令把 (x, z) 地面上的群系改成了什么；没改过是 None。地面在水下的看水面。
+    fn edited_surface(&self, x: i32, z: i32) -> Option<BiomeKey> {
+        let c = (x >> 4, z >> 4);
+        let edited = self.edited.get(c)?;
+        let ground = self.tops(c.0, c.1).ground[((z & 15) << 4 | x & 15) as usize];
+        let q = [x >> 2, ground.top.max(ground.water) >> 2, z >> 2];
+        let now = edited.get(q[0], q[1], q[2]);
+        // 只改了地下的，地面照旧（地面上那一格算出来的可能是洞穴的群系，不能直接拿来用）
+        (now != self.chunk_biomes(c.0, c.1).get(q[0], q[1], q[2])).then_some(now)
+    }
+
+    /// 地面上现在的群系。
+    fn surface_now(&self, x: i32, z: i32) -> BiomeKey {
+        self.edited_surface(x, z).unwrap_or_else(|| self.surface_biome(x, z))
+    }
+
+    /// 这个区块现在的群系，每个四分之一格一个。
+    fn biomes_now(&self, cx: i32, cz: i32) -> Arc<ChunkBiomes> {
+        self.edited.get((cx, cz)).unwrap_or_else(|| self.chunk_biomes(cx, cz))
     }
 
     /// 直接用的底层生成器（测试和跑分用）。
@@ -453,6 +492,20 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         self.structures.as_ref().map(|s| s.skipped()).unwrap_or_default()
     }
 
+    fn locate_biome(&self, wanted: &dyn Fn(BiomeKey) -> bool, [x, y, z]: [i32; 3]) -> Option<(BiomeKey, [i32; 3])> {
+        // `LocateCommand` 的 MAX_BIOME_SEARCH_RADIUS、BIOME_SAMPLE_RESOLUTION_HORIZONTAL、_VERTICAL
+        const RADIUS: i32 = 6400;
+        const STEP: i32 = 32;
+        const STEP_Y: i32 = 64;
+        let wanted: Vec<BiomeKey> = self.noise.possible_biomes().into_iter().filter(|b| wanted(*b)).collect();
+        if wanted.is_empty() {
+            return None;
+        }
+        let ys = locate::out_from_origin(y, self.height.min_y() + 1, self.height.end(), STEP_Y);
+        let columns: Vec<(i32, i32)> = locate::spiral(RADIUS / STEP).into_iter().map(|(dx, dz)| (x + dx * STEP, z + dz * STEP)).collect();
+        locate::closest(&columns, &ys, &wanted, |x, y, z| self.noise.noise_biome(x >> 2, y >> 2, z >> 2))
+    }
+
     fn locate_structure(&self, wanted: &[&str], [x, y, z]: [i32; 3], radius: i32) -> Option<(String, [i32; 3])> {
         let (id, p) = self.structures.as_ref()?.locate(self, wanted, structure::BlockPos::new(x, y, z), radius)?;
         Some((id, [p.x, p.y, p.z]))
@@ -471,8 +524,8 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some([x, y, z])
     }
 
-    fn place_template(&self, id: &str, [x, y, z]: [i32; 3], rotation: u8, integrity: f32, seed: i64) -> Option<crate::generator::Placed> {
-        self.structures.as_ref()?.place_template(self, id, structure::BlockPos::new(x, y, z), rotation, integrity, seed)
+    fn place_template(&self, id: &str, [x, y, z]: [i32; 3], mirror: u8, rotation: u8, integrity: f32, seed: i64) -> Option<crate::generator::Placed> {
+        self.structures.as_ref()?.place_template(self, id, structure::BlockPos::new(x, y, z), mirror, rotation, integrity, seed)
     }
 
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
@@ -521,12 +574,12 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
 
     fn climate(&self, cx: i32, cz: i32) -> Climate {
         let (x, z) = (cx * 16 + 8, cz * 16 + 8);
-        self.biomes.climate(self.surface_biome(x, z), x, z)
+        self.biomes.climate(self.surface_now(x, z), x, z)
     }
 
     /// 照群系标签和名字对到沉浸工程要的那几种。
     fn biomes(&self, x: i32, z: i32) -> Option<u16> {
-        let b = self.surface_biome(x, z);
+        let b = self.surface_now(x, z);
         let of = |names: &[&str], bit| if names.iter().any(|n| self.biomes.is(b, n)) { bit } else { 0 };
         Some(of(&["#is_ocean"], ie::OCEAN)
             | of(&["#is_river"], ie::RIVER)
@@ -540,11 +593,100 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
     }
 
     fn biome(&self, x: i32, y: i32, z: i32) -> Option<BiomeKey> {
-        Some(self.noise.biome_with(x, y, z, |cx, cz| self.chunk_biomes(cx, cz)))
+        Some(self.noise.biome_with(x, y, z, |cx, cz| self.biomes_now(cx, cz)))
     }
 
     fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<BiomeKey>> {
-        Some(self.noise.surface_biomes(x0 & !3, z0 & !3, step, nx, nz))
+        let (x0, z0) = (x0 & !3, z0 & !3);
+        let mut out = self.noise.surface_biomes(x0, z0, step, nx, nz);
+        for (cx, cz) in self.edited.chunks() {
+            // 落在这个区块里的点
+            let points = |origin: i32, c: i32, n: usize| {
+                let first = |edge: i32| (edge - origin + step - 1).div_euclid(step).clamp(0, n as i32);
+                first(c * 16)..first(c * 16 + 16)
+            };
+            for j in points(z0, cz, nz) {
+                for i in points(x0, cx, nx) {
+                    if let Some(b) = self.edited_surface(x0 + i * step, z0 + j * step) {
+                        out[j as usize * nx + i as usize] = b;
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn has_feature(&self, id: &str) -> bool {
+        self.features.feature_names().iter().any(|n| n == id)
+    }
+
+    fn place_feature(&self, id: &str, [x, y, z]: [i32; 3], seed: i64, block: &dyn Fn(i32, i32, i32) -> BlockId) -> (bool, Vec<([i32; 3], BlockId)>) {
+        let feature = match self.features.feature(id) {
+            Ok(f) => f,
+            Err(e) => {
+                crate::log::warn(format!("地物 {id} 读不了：{}", e.0));
+                return (false, Vec::new());
+            }
+        };
+        let (cx, cz) = (x >> 4, z >> 4);
+        let mut known = std::collections::HashMap::new();
+        let chunks = std::array::from_fn(|i| {
+            let (cx, cz) = (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
+            let state = |x: i32, y: i32, z: i32| {
+                let id = block(cx * 16 + x, y, cz * 16 + z);
+                *known.entry(id).or_insert_with(|| feature_state(id))
+            };
+            Arc::new(FeatureChunk::from_fn(&self.features, [cx, cz], self.height.min_y(), self.height.height(), state))
+        });
+        // 放大以后最多往外查一格，取最近的
+        let biome = |qx: i32, qy: i32, qz: i32| {
+            let (qx, qz) = (qx.clamp(cx * 4 - 4, cx * 4 + 7), qz.clamp(cz * 4 - 4, cz * 4 + 7));
+            self.biomes_now(qx >> 2, qz >> 2).get(qx, qy, qz)
+        };
+        let mut region = Region::new(&self.features, chunks, self.seed as i64, self.sea_level, &biome);
+        let placed = feature.place(&self.features, &mut region, &mut WorldgenRandom::new(seed), levelgen::feature::BlockPos::new(x, y, z));
+        let changes = region.changes().into_iter().filter(|(_, s)| known_block(s.block().name()));
+        (placed, changes.map(|(p, s)| ([p.x, p.y, p.z], self.decor.block(s))).collect())
+    }
+
+    fn fill_biomes(&self, lo: [i32; 3], hi: [i32; 3], to: &str, filter: &dyn Fn(BiomeKey) -> bool) -> usize {
+        let to = BiomeKey::of(to);
+        let (q0, q1) = (lo.map(|v| v >> 2), hi.map(|v| v >> 2));
+        let (mut count, mut chunks) = (0, Vec::new());
+        for cz in q0[2] >> 2..=q1[2] >> 2 {
+            for cx in q0[0] >> 2..=q1[0] >> 2 {
+                let mut b = ChunkBiomes::clone(&self.biomes_now(cx, cz));
+                let changed = b.replace(q0, q1, |now| if filter(now) { to } else { now });
+                if changed > 0 {
+                    count += changed;
+                    chunks.push(((cx, cz), b));
+                }
+            }
+        }
+        self.edited.put(chunks, true);
+        count
+    }
+
+    fn load_biomes(&self, saved: &BiomeEdits) {
+        let mut chunks = Vec::new();
+        for ((cx, cz), names) in saved.chunks() {
+            let mut b = ChunkBiomes::clone(&self.chunk_biomes(cx, cz));
+            let names: Vec<&str> = names.collect();
+            if names.len() != b.cells().len() {
+                crate::log::warn(format!("改过的群系：区块 ({cx}, {cz}) 有 {} 格，应该是 {} 格，不用它", names.len(), b.cells().len()));
+                continue;
+            }
+            // 没有的群系（换了数据）那一格照种子算
+            for (cell, name) in b.cells_mut().iter_mut().zip(names).filter(|(_, n)| self.biomes.knows(n)) {
+                *cell = BiomeKey::of(name);
+            }
+            chunks.push(((cx, cz), b));
+        }
+        self.edited.put(chunks, false);
+    }
+
+    fn edited_biomes(&self) -> Option<&Edited> {
+        Some(&self.edited)
     }
 
     fn origin(&self) -> Option<(i32, i32)> {

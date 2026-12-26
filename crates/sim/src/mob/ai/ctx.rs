@@ -2,7 +2,7 @@
 
 use super::super::attributes::AttributeModifier;
 use super::super::types::{self, Attribute};
-use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, path};
+use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, nearest, path};
 use super::Flags;
 use crate::attach::{AttachData, AttachKey};
 use crate::collide::Aabb;
@@ -51,25 +51,35 @@ impl View for Dyn<'_> {
 /// 指着一个实体。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityRef {
-    Player,
+    /// 玩家（实体编号，见 `mob::player_id`）。
+    Human(u32),
     /// 生物编号。
     Mob(u32),
+}
+
+#[allow(non_upper_case_globals)]
+impl EntityRef {
+    /// 0 号玩家；只有一个玩家时就是他。
+    pub const Player: Self = Self::Human(PLAYER);
 }
 
 impl EntityRef {
     pub(in crate::mob) fn from_id(id: u32) -> Option<Self> {
         match id {
             0 => None,
-            PLAYER => Some(Self::Player),
+            n if is_player(n) => Some(Self::Human(n)),
             n => Some(Self::Mob(n)),
         }
     }
 
     fn id(self) -> u32 {
         match self {
-            Self::Player => PLAYER,
-            Self::Mob(n) => n,
+            Self::Human(n) | Self::Mob(n) => n,
         }
+    }
+
+    pub fn is_player(self) -> bool {
+        matches!(self, Self::Human(_))
     }
 }
 
@@ -80,6 +90,10 @@ pub struct EntityView {
     pub pos: DVec3,
     pub eye: DVec3,
     pub bbox: Aabb,
+}
+
+fn view(p: &Env) -> EntityView {
+    EntityView { entity: EntityRef::Human(p.who), pos: p.pos, eye: p.eye, bbox: p.bbox }
 }
 
 /// 实体的种类（Goal 构造参数里的 `Class<? extends LivingEntity>`）。
@@ -275,20 +289,26 @@ impl GoalCtx<'_> {
 
     // ---- 别的实体 ----
 
-    /// 玩家；死了、旁观、藏起来时是 None。
+    /// 最近的玩家；死了、旁观、藏起来的不算。
     pub fn player(&self) -> Option<EntityView> {
-        self.env.seen.then_some(EntityView { entity: EntityRef::Player, pos: self.env.pos, eye: self.env.eye, bbox: self.env.bbox })
+        self.nearest_player(|_, _| true)
     }
 
-    /// 玩家手上（主手或副手）拿着这些物品里的一样；名字用引擎的短名。
-    pub(super) fn player_holds(&self, items: &[&'static str]) -> bool {
-        [self.env.held, self.env.off].into_iter().flatten().any(|h| items.contains(&h))
+    /// `pick` 点头的玩家里最近的（`getNearestPlayer`）；死了、旁观、藏起来的不算。
+    pub(super) fn nearest_player(&self, pick: impl Fn(&Env, &EntityView) -> bool) -> Option<EntityView> {
+        nearest(&self.mobs.players, self.m.pos, |p| p.seen && pick(p, &view(p))).map(view)
+    }
+
+    /// 看得见的玩家；不是玩家、死了、旁观的是 None。
+    fn human(&self, e: EntityRef) -> Option<&Env> {
+        let EntityRef::Human(id) = e else { return None };
+        self.mobs.player(id).filter(|p| p.seen)
     }
 
     /// 活着的实体这一刻的样子；死了、不在了是 None。
     pub fn entity(&self, e: EntityRef) -> Option<EntityView> {
         match e {
-            EntityRef::Player => self.player(),
+            EntityRef::Human(_) => self.human(e).map(view),
             EntityRef::Mob(id) => self.mobs.get(id).filter(|o| o.alive()).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
         }
     }
@@ -296,7 +316,7 @@ impl GoalCtx<'_> {
     /// 生物的种类；玩家、不在了的是 None。
     pub fn kind_of(&self, e: EntityRef) -> Option<Kind> {
         match e {
-            EntityRef::Player => None,
+            EntityRef::Human(_) => None,
             EntityRef::Mob(id) => self.mobs.get(id).map(|o| o.kind),
         }
     }
@@ -304,9 +324,14 @@ impl GoalCtx<'_> {
     /// 能不能打它（`LivingEntity.canAttack`）：玩家要是生存模式。
     pub fn can_attack(&self, e: EntityRef) -> bool {
         match e {
-            EntityRef::Player => self.mobs.can_hit(self.env) && self.env.seen,
+            EntityRef::Human(_) => self.human(e).is_some_and(|p| self.mobs.can_hit(p)),
             EntityRef::Mob(id) => id != self.m.id && self.entity(e).is_some(),
         }
+    }
+
+    /// 能打、而且不是一个队的（`TargetingConditions.forCombat` 里的那两条）。
+    pub(super) fn hostile_to(&self, e: EntityRef) -> bool {
+        self.can_attack(e) && !self.mobs.teams.allied(self.m.id, e.id())
     }
 
     /// 最近的、`pick` 点头的那种实体（`getNearestEntity`、`getNearestPlayer`）：水平 `range` 格、上下 `vertical` 格以内，不算自己。
@@ -315,7 +340,7 @@ impl GoalCtx<'_> {
         let good = |v: &EntityView| area.intersects(&v.bbox) && pick(self, v);
         match what {
             TargetType::Unknown => None,
-            TargetType::Player => self.player().filter(good),
+            TargetType::Player => self.nearest_player(|_, v| good(v)),
             TargetType::Mob(kind) => {
                 // 一样远的取编号小的：结果和格子表的顺序无关
                 let mut best: Option<(f64, u32, EntityView)> = None;
@@ -340,7 +365,7 @@ impl GoalCtx<'_> {
 
     /// `TargetingConditions.test`：距离（潜行打八折，至少 2 格）和看不看得见。
     pub(super) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
-        let visible = if v.entity == EntityRef::Player && self.env.sneaking { 0.8 } else { 1.0 };
+        let visible = if self.human(v.entity).is_some_and(|p| p.sneaking) { 0.8 } else { 1.0 };
         v.pos.distance_squared(self.m.pos) <= (range * visible).max(2.0).powi(2) && (!must_see || self.has_line_of_sight(v.entity))
     }
 
@@ -359,8 +384,9 @@ impl GoalCtx<'_> {
     pub(super) fn alert_others(&mut self, within: f64, t: EntityRef) {
         let (kind, me) = (self.m.kind, self.m.id);
         let area = Aabb { min: self.m.pos, max: self.m.pos + DVec3::ONE }.inflate(DVec3::new(within, 10.0, within));
+        let teams = &self.mobs.teams;
         for o in &mut self.mobs.list {
-            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) {
+            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) && !teams.allied(o.id, t.id()) {
                 o.target = t.id();
             }
         }
@@ -376,11 +402,11 @@ impl GoalCtx<'_> {
     pub fn do_hurt_target(&mut self, e: EntityRef) -> bool {
         let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
         match e {
-            EntityRef::Player => {
+            EntityRef::Human(id) => {
                 if !self.can_attack(e) {
                     return false;
                 }
-                self.mobs.out.hits.push((self.m.kind, damage, self.m.pos));
+                self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
                 self.mobs.foe = self.m.id; // 狗来帮主人
                 true
             }

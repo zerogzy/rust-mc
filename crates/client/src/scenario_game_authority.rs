@@ -657,7 +657,7 @@ fn 爆炸扣血推开_表里一条() {
         g.player.flying = flying;
         let (damage, push) = want(center, power as f64, seen as f64);
         assert!(damage > 1.0 && damage < 19.0, "前提：不致死：{damage}");
-        let shows = settle(&mut g, vec![Event::Explode { pos: center, power, seen, loud }]);
+        let shows = settle(&mut g, vec![Event::Explode { pos: center, power, seen: vec![seen], loud }]);
 
         let lost = 20.0 - g.player.vitals.health as f64;
         assert!((lost - damage).abs() < 1e-4, "应扣 {damage}，实际扣了 {lost}");
@@ -675,7 +675,7 @@ fn 爆炸扣血推开_表里一条() {
     // 够不着：不受伤、不动，表里照样有
     let mut g = game();
     let before = body(&g.player);
-    let shows = settle(&mut g, vec![Event::Explode { pos: DVec3::new(20.5, 64.0, 0.5), power: 2.0, seen: 1.0, loud: 4.0 }]);
+    let shows = settle(&mut g, vec![Event::Explode { pos: DVec3::new(20.5, 64.0, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0 }]);
     assert_eq!(body(&g.player), before, "离得远不应受影响");
     assert!(matches!(shows[..], [Show::Explode { .. }]), "表里应只有一条爆炸：{shows:?}");
 }
@@ -684,7 +684,7 @@ fn 爆炸扣血推开_表里一条() {
 #[test]
 fn 压伤电击伤害只扣血() {
     for (name, e, damage) in [
-        ("铁砧压伤", Event::Squash { damage: 4.0 }, 4.0),
+        ("铁砧压伤", Event::Squash { body: 0, damage: 4.0 }, 4.0),
         ("树压伤", Event::Crush { body: 0, damage: 3.0 }, 3.0),
         // Entity.thunderHit：5 点
         ("电击", Event::Zap { body: 0 }, 5.0),

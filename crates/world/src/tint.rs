@@ -51,5 +51,41 @@ pub fn biome_area(t: &Terrain, origin: [i32; 2], texel: i32, nx: usize, nz: usiz
             None => [vis.plains[0], vis.plains[1], 0xe4_763f],
         }
     };
-    Some(keys.iter().enumerate().map(color).collect())
+    let mut out: Vec<[u32; 3]> = keys.iter().enumerate().map(color).collect();
+    // 命令改过群系的地方可能比一个点小：在点里多取几处求平均，不然改了一小片看不出来
+    for i in edited_points(t, origin, texel, nx, nz) {
+        const SIDE: i32 = 8;
+        let step = (texel / SIDE).max(4) & !3;
+        let n = (texel / step).max(1);
+        let at = [origin[0] + (i % nx) as i32 * texel, origin[1] + (i / nx) as i32 * texel];
+        let keys = t.surface_biomes(at[0], at[1], step, n as usize, n as usize)?;
+        let mut sum = [[0u32; 3]; 3];
+        for (j, k) in keys.iter().enumerate() {
+            let (x, z) = (at[0] + j as i32 % n * step, at[1] + j as i32 / n * step);
+            let c = data.get(*k).map_or([vis.plains[0], vis.plains[1], 0xe4_763f], |b| [b.grass_color(x as f64, z as f64, &maps), b.foliage_color(&maps), b.water].map(swap));
+            for (sum, c) in sum.iter_mut().zip(c) {
+                for (d, s) in sum.iter_mut().enumerate() {
+                    *s += c >> (8 * d) & 255;
+                }
+            }
+        }
+        let count = keys.len() as u32;
+        out[i] = sum.map(|s| (0..3).fold(0, |v, d| v | (s[d] + count / 2) / count << (8 * d)));
+    }
+    Some(out)
+}
+
+/// 碰到命令改过群系的区块的那些点的下标。
+fn edited_points(t: &Terrain, origin: [i32; 2], texel: i32, nx: usize, nz: usize) -> std::collections::BTreeSet<usize> {
+    let mut out = std::collections::BTreeSet::new();
+    for (cx, cz) in t.edited_biomes().map(|e| e.chunks()).unwrap_or_default() {
+        let range = |c: i32, origin: i32, n: usize| {
+            let (a, b) = ((c * 16 - origin).div_euclid(texel), (c * 16 + 15 - origin).div_euclid(texel));
+            a.max(0)..(b + 1).min(n as i32)
+        };
+        for z in range(cz, origin[1], nz) {
+            out.extend(range(cx, origin[0], nx).map(|x| z as usize * nx + x as usize));
+        }
+    }
+    out
 }

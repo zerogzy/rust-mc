@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use crate::config::{ClientConfig, HandshakeCheck, Limits, ServerConfig};
 use crate::conn::{ConnInfo, ConnectError, Connection, RejectCode, TransportKind};
 use crate::link::{Link, Slot, start};
+use crate::secure::{Exchange, PUBLIC_KEY};
 use crate::wire::Wire;
 use crate::{MAX_HANDSHAKE_PAYLOAD, TRANSPORT_VERSION, memory};
 
@@ -16,7 +17,7 @@ const MAGIC: [u8; 4] = *b"RMCN";
 const MAX_VERSION: usize = 256;
 const MAX_REASON: usize = 4096;
 /// 一条握手数据的上限。
-pub(crate) const MAX_LEN: usize = MAX_HANDSHAKE_PAYLOAD + MAX_VERSION + 32;
+pub(crate) const MAX_LEN: usize = MAX_HANDSHAKE_PAYLOAD + MAX_VERSION + PUBLIC_KEY + 32;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Packet {
@@ -29,13 +30,16 @@ pub(crate) enum Packet {
 #[derive(Debug, PartialEq)]
 pub(crate) struct Side {
     pub max_message: u32,
+    /// 这条连接临时的 X25519 公钥。
+    pub key: [u8; PUBLIC_KEY],
     pub game_version: String,
     pub payload: Bytes,
 }
 
 impl Side {
-    fn new(limits: &Limits, game_version: &str, payload: Bytes) -> Side {
-        Side { max_message: u32::try_from(limits.max_message).unwrap_or(u32::MAX), game_version: game_version.into(), payload }
+    fn new(limits: &Limits, key: [u8; PUBLIC_KEY], game_version: &str, payload: Bytes) -> Side {
+        let max_message = u32::try_from(limits.max_message).unwrap_or(u32::MAX);
+        Side { max_message, key, game_version: game_version.into(), payload }
     }
 }
 
@@ -56,6 +60,7 @@ impl Packet {
             Packet::Hello(s) | Packet::Welcome(s) => {
                 v.push(matches!(self, Packet::Welcome(_)) as u8);
                 v.extend_from_slice(&s.max_message.to_le_bytes());
+                v.extend_from_slice(&s.key);
                 text(&mut v, &s.game_version);
                 v.extend_from_slice(&(s.payload.len() as u32).to_le_bytes());
                 v.extend_from_slice(&s.payload);
@@ -100,12 +105,13 @@ impl Packet {
                 return Some(Packet::Reject(code, r.text(MAX_REASON)?));
             }
             let max_message = r.u32()?;
+            let key = r.take(PUBLIC_KEY)?.try_into().ok()?;
             let game_version = r.text(MAX_VERSION)?;
             let n = r.u32()? as usize;
             if n > MAX_HANDSHAKE_PAYLOAD || n != r.0.len() {
                 return None;
             }
-            let side = Side { max_message, game_version, payload: Bytes::copy_from_slice(r.0) };
+            let side = Side { max_message, key, game_version, payload: Bytes::copy_from_slice(r.0) };
             match kind {
                 0 => Some(Packet::Hello(side)),
                 1 => Some(Packet::Welcome(side)),
@@ -179,8 +185,9 @@ pub(crate) async fn client(
     shutdown: watch::Receiver<bool>,
 ) -> Result<Box<dyn Connection>, Failure> {
     let peer = wire.peer();
-    let hello = Packet::Hello(Side::new(&c.limits, &c.game_version, c.payload.clone()));
-    wire.send_handshake(hello.encode()).await?;
+    let exchange = Exchange::new()?;
+    let hello = Packet::Hello(Side::new(&c.limits, exchange.public, &c.game_version, c.payload.clone())).encode();
+    wire.send_handshake(hello.clone()).await?;
     let answer = wire.recv_handshake().await?;
     let server = match Packet::decode(&answer) {
         Ok(Packet::Welcome(s)) => s,
@@ -188,13 +195,16 @@ pub(crate) async fn client(
         Ok(Packet::Hello(_)) => return Err(Failure::Line("握手数据不对".into())),
         Err((_, why)) => return Err(Failure::Line(why)),
     };
+    let secrets = exchange.finish(true, &server.key, &hello, &answer, &wire.exported()?)?;
     let info = ConnInfo {
         transport: peer.kind,
         remote: Some(peer.remote),
         ip: Some(peer.ip),
         game_version: server.game_version,
         payload: server.payload,
+        session: Some(secrets.session),
     };
+    wire.secure(secrets);
     let refused = c.check.as_ref().and_then(|f| run_check(f, &info).err());
     let conn = start(wire, Link::new(info, c.limits.clone(), server.max_message as usize, None), shutdown);
     if let Some(why) = refused {
@@ -242,16 +252,21 @@ pub(crate) async fn server(
                 ip: Some(peer.ip),
                 game_version: c.game_version,
                 payload: c.payload,
+                session: None,
             };
-            admit(s, count, &info).map(|(payload, slot)| (info, c.max_message, payload, slot))
+            admit(s, count, &info).map(|(payload, slot)| (info, c.max_message, c.key, payload, slot))
         }
         Ok(_) => Err((RejectCode::Protocol, "握手数据不对".into())),
         Err((_, why)) => Err((RejectCode::Protocol, why)),
     };
     match result {
-        Ok((info, max, payload, slot)) => {
-            let welcome = Packet::Welcome(Side::new(&s.limits, &s.game_version, payload));
-            wire.send_handshake(welcome.encode()).await.ok()?;
+        Ok((mut info, max, key, payload, slot)) => {
+            let exchange = Exchange::new().ok()?;
+            let welcome = Packet::Welcome(Side::new(&s.limits, exchange.public, &s.game_version, payload)).encode();
+            let secrets = exchange.finish(false, &key, &data, &welcome, &wire.exported().ok()?).ok()?;
+            wire.send_handshake(welcome).await.ok()?;
+            info.session = Some(secrets.session);
+            wire.secure(secrets);
             Some(start(wire, Link::new(info, s.limits.clone(), max as usize, Some(slot)), shutdown))
         }
         Err((code, why)) => {
@@ -276,6 +291,7 @@ pub(crate) fn local(
         ip: None,
         game_version: game_version.into(),
         payload,
+        session: None,
     };
     let client = info(&c.game_version, c.payload.clone());
     let (payload, slot) =
@@ -292,7 +308,7 @@ mod tests {
     use super::*;
 
     fn side() -> Side {
-        Side { max_message: 77, game_version: "26.3-测试".into(), payload: Bytes::from_static(b"mods") }
+        Side { max_message: 77, key: [5; PUBLIC_KEY], game_version: "26.3-测试".into(), payload: Bytes::from_static(b"mods") }
     }
 
     #[test]

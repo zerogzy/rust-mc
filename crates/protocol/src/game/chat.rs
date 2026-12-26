@@ -3,8 +3,8 @@
 //! 和原版不一样的地方（引擎不做聊天签名）：
 //! - `ServerboundChat` 只有 `message` 和 `time_stamp`（毫秒）；原版另有盐、签名、`LastSeenMessages.Update`。
 //! - `ClientboundPlayerInfoUpdate` 的 `INITIALIZE_CHAT` 动作位保留，聊天会话固定写"没有"，解到"有"是错误。
-//! - 玩家档案是 [`GameProfile`]，只有 id 和名字，皮肤等属性（`GAME_PROFILE_PROPERTIES`）不做。
-//!   `ADD_PLAYER` 照原版只写名字，id 就是这一项的 `profile_id`。
+//!
+//! `ADD_PLAYER` 照原版只写名字和属性，id 就是这一项的 `profile_id`。
 
 use super::testing::{Sample, c2s, s2c};
 use super::types::*;
@@ -13,7 +13,7 @@ use crate::buf::{ByteReader, CodecError, FriendlyByteBuf};
 use crate::codec::{StreamCodec, of};
 use crate::component::Component;
 use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
-use crate::uuid::{GameProfile, Uuid};
+use crate::uuid::{GameProfile, Property, Uuid};
 
 const CHAT: PacketSpec = PacketSpec::on(PacketChannel::Chat);
 
@@ -130,7 +130,10 @@ impl PlayerInfoEntry {
         for action in actions.iter() {
             match action {
                 PlayerInfoAction::AddPlayer => match &self.profile {
-                    Some(p) if p.id == self.profile_id => PLAYER_NAME.encode(o, &p.name)?,
+                    Some(p) if p.id == self.profile_id => {
+                        PLAYER_NAME.encode(o, &p.name)?;
+                        PROPERTIES.encode(o, &p.properties)?;
+                    }
                     Some(_) => return Err(CodecError::new("玩家列表项的档案 id 和 profile_id 不一样")),
                     None => return Err(CodecError::new("ADD_PLAYER 的玩家列表项没有档案")),
                 },
@@ -154,7 +157,11 @@ impl PlayerInfoEntry {
         for action in actions.iter() {
             match action {
                 PlayerInfoAction::AddPlayer => {
-                    e.profile = Some(GameProfile { id: e.profile_id, name: PLAYER_NAME.decode(i)? });
+                    e.profile = Some(GameProfile {
+                        id: e.profile_id,
+                        name: PLAYER_NAME.decode(i)?,
+                        properties: PROPERTIES.decode(i)?,
+                    });
                 }
                 PlayerInfoAction::InitializeChat => {
                     if i.read_bool()? {
@@ -254,7 +261,10 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
 
 pub(super) fn samples() -> Vec<Sample> {
     let steve = GameProfile::offline("Steve");
-    let long = GameProfile { id: Uuid(u128::MAX), name: "abcdefghijklmnop".into() };
+    let long = GameProfile { id: Uuid(u128::MAX), name: "abcdefghijklmnop".into(), properties: vec![
+        Property { name: "textures".into(), value: "e30=".into(), signature: Some("c2ln".into()) },
+        Property { name: "其他".into(), value: String::new(), signature: None },
+    ] };
     let full = |p: &GameProfile, display_name: Option<Component>| PlayerInfoEntry {
         profile: Some(p.clone()),
         listed: true,
@@ -331,7 +341,7 @@ mod tests {
         let p = ClientboundPlayerInfoUpdate {
             actions: PlayerInfoActions::of(&[PlayerInfoAction::UpdateLatency]),
             entries: vec![PlayerInfoEntry {
-                profile: Some(GameProfile { id, name: "Alex".into() }),
+                profile: Some(GameProfile { id, name: "Alex".into(), properties: vec![] }),
                 listed: true,
                 latency: 5,
                 game_mode: GameType::Creative,

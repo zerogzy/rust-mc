@@ -1,6 +1,6 @@
 //! 文字组件，照原版 26.3 `network/chat/ComponentSerialization`、`network/chat/contents/*` 的写法（design.md D9）。
 //! 支持 `text`、`translate`、`with`、`fallback`、`score`、`selector`、`nbt` 配 `storage`、`extra`、`color`；
-//! 变成一行字和一种颜色，别的样式忽略。
+//! 变成几段字、各带一种颜色（[`Line`]），别的样式忽略。
 
 use super::args::Holder;
 use super::exec::Ctx;
@@ -13,34 +13,106 @@ use super::tree::Missing;
 use super::{entity, err};
 use crate::hooks::command::CommandError;
 use crate::hooks::command::reader::Reader;
+use serde::{Deserialize, Serialize};
 
 type Res<T> = Result<T, CommandError>;
+
+/// 解析好的一行：几段字，各自的颜色 `0xRRGGBB`，None 是跟着外面的（openspec 变更 commands-scoreboard design.md D1）。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Stored")]
+pub struct Line(pub Vec<(String, Option<u32>)>);
+
+/// 存档里的样子；旧存档的名字只是一个字符串。
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Stored {
+    Plain(String),
+    Runs(Vec<(String, Option<u32>)>),
+}
+
+impl From<Stored> for Line {
+    fn from(s: Stored) -> Self {
+        match s {
+            Stored::Plain(s) => Line::from(s),
+            Stored::Runs(v) => Line(v),
+        }
+    }
+}
+
+impl From<String> for Line {
+    fn from(s: String) -> Self {
+        Line(vec![(s, None)])
+    }
+}
+
+impl std::fmt::Display for Line {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.iter().try_for_each(|r| f.write_str(&r.0))
+    }
+}
+
+impl Line {
+    fn push(&mut self, s: &str, color: Option<u32>) {
+        match self.0.last_mut() {
+            _ if s.is_empty() => {}
+            Some(last) if last.1 == color => last.0.push_str(s),
+            _ => self.0.push((s.to_string(), color)),
+        }
+    }
+
+    pub fn append(&mut self, other: &Line) {
+        other.0.iter().for_each(|(s, c)| self.push(s, *c));
+    }
+
+    /// 没有颜色的段换成这个颜色（`Component.withColor` 套在外层）。
+    pub fn tinted(mut self, color: Option<u32>) -> Self {
+        self.0.iter_mut().for_each(|r| r.1 = r.1.or(color));
+        self
+    }
+
+    /// 第一个颜色：只能用一种颜色的地方（聊天栏、标题）用。
+    pub fn color(&self) -> Option<u32> {
+        self.0.iter().find_map(|r| r.1)
+    }
+}
 
 /// `ChatFormatting`、`TextColor` 的颜色名和 `#rrggbb`。
 pub(crate) fn color(s: &str) -> Option<u32> {
     if let Some(h) = s.strip_prefix('#') {
         return (h.len() <= 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| u32::from_str_radix(h, 16).ok())?;
     }
-    Some(match s {
-        "black" => 0x000000,
-        "dark_blue" => 0x0000AA,
-        "dark_green" => 0x00AA00,
-        "dark_aqua" => 0x00AAAA,
-        "dark_red" => 0xAA0000,
-        "dark_purple" => 0xAA00AA,
-        "gold" => 0xFFAA00,
-        "gray" => 0xAAAAAA,
-        "dark_gray" => 0x555555,
-        "blue" => 0x5555FF,
-        "green" => 0x55FF55,
-        "aqua" => 0x55FFFF,
-        "red" => 0xFF5555,
-        "light_purple" => 0xFF55FF,
-        "yellow" => 0xFFFF55,
-        "white" => 0xFFFFFF,
-        _ => return None,
-    })
+    COLORS.iter().find(|c| c.0 == s).map(|c| c.1)
 }
+
+/// 16 种有名字的颜色（`ChatFormatting`、`TeamColor`）。
+pub(crate) const COLORS: [(&str, u32); 16] = [
+    ("black", 0x000000),
+    ("dark_blue", 0x0000AA),
+    ("dark_green", 0x00AA00),
+    ("dark_aqua", 0x00AAAA),
+    ("dark_red", 0xAA0000),
+    ("dark_purple", 0xAA00AA),
+    ("gold", 0xFFAA00),
+    ("gray", 0xAAAAAA),
+    ("dark_gray", 0x555555),
+    ("blue", 0x5555FF),
+    ("green", 0x55FF55),
+    ("aqua", 0x55FFFF),
+    ("red", 0xFF5555),
+    ("light_purple", 0xFF55FF),
+    ("yellow", 0xFFFF55),
+    ("white", 0xFFFFFF),
+];
+
+pub(crate) const COLOR_NAMES: &[&str] = &{
+    let mut names = [""; COLORS.len()];
+    let mut i = 0;
+    while i < COLORS.len() {
+        names[i] = COLORS[i].0;
+        i += 1;
+    }
+    names
+};
 
 /// 解析时检查写法，记下支持不了的。不合格时返回原因。
 pub(crate) fn check(t: &Tag, missing: &mut Missing) -> Result<(), String> {
@@ -84,67 +156,83 @@ fn plain(t: &Tag) -> bool {
 
 /// 变成 (字, 第一个颜色)（`ComponentUtils.updateForEntity`）。
 pub(crate) fn resolve(c: &mut Ctx, s: &Source, t: &Tag) -> Res<(String, Option<u32>)> {
-    let mut out = (String::new(), None);
-    add(c, s, t, &mut out, 0)?;
+    let line = resolve_line(c, s, t)?;
+    Ok((line.to_string(), line.color()))
+}
+
+/// 同上，每段留着自己的颜色。
+pub(crate) fn resolve_line(c: &mut Ctx, s: &Source, t: &Tag) -> Res<Line> {
+    let mut out = Line::default();
+    add(c, s, t, &mut out, None, 0)?;
     Ok(out)
 }
 
 /// `ComponentUtils.DECORATED_RESOLVE_DEPTH_LIMIT`
 const MAX_DEPTH: usize = 100;
 
-fn add(c: &mut Ctx, s: &Source, t: &Tag, out: &mut (String, Option<u32>), depth: usize) -> Res<()> {
+fn own_color(t: &Tag) -> Option<u32> {
+    t.as_compound()?.get("color")?.as_str().and_then(color)
+}
+
+/// `outer`：外层的颜色，自己没写时用它。
+fn add(c: &mut Ctx, s: &Source, t: &Tag, out: &mut Line, outer: Option<u32>, depth: usize) -> Res<()> {
     if depth > MAX_DEPTH {
         return Ok(());
     }
     match t {
-        Tag::String(v) => out.0.push_str(v),
-        Tag::List(l) => l.iter().try_for_each(|t| add(c, s, t, out, depth + 1))?,
+        Tag::String(v) => out.push(v, outer),
+        // 第一个是后面几个的外层
+        Tag::List(l) => {
+            let color = l.first().and_then(own_color).or(outer);
+            l.iter().try_for_each(|t| add(c, s, t, out, color, depth + 1))?;
+        }
         Tag::Compound(m) => {
-            if out.1.is_none() {
-                out.1 = m.get("color").and_then(Tag::as_str).and_then(color);
-            }
-            let body = content(c, s, m, out, depth)?;
-            out.0.push_str(&body);
+            let color = own_color(t).or(outer);
+            let body = content(c, s, m, color, depth)?;
+            out.append(&body.tinted(color));
             if let Some(Tag::List(l)) = m.get("extra") {
-                l.iter().try_for_each(|t| add(c, s, t, out, depth + 1))?;
+                l.iter().try_for_each(|t| add(c, s, t, out, color, depth + 1))?;
             }
         }
         // interpret 出来的数
-        t => out.0.push_str(&t.to_string()),
+        t => out.push(&t.to_string(), outer),
     }
     Ok(())
 }
 
-fn content(c: &mut Ctx, s: &Source, m: &Compound, out: &mut (String, Option<u32>), depth: usize) -> Res<String> {
+fn content(c: &mut Ctx, s: &Source, m: &Compound, color: Option<u32>, depth: usize) -> Res<Line> {
     let text = |k: &str| m.get(k).and_then(Tag::as_str);
     if let Some(v) = text("text") {
-        return Ok(v.to_string());
+        return Ok(v.to_string().into());
     }
     if let Some(key) = text("translate") {
         let mut args = Vec::new();
+        // 参数里的颜色：语言表填好以后分不出哪段是谁的，整行用第一个
+        let mut inner = None;
         if let Some(Tag::List(l)) = m.get("with") {
             for t in l {
-                let mut one = (String::new(), out.1);
                 if plain(t) {
-                    one.0 = number(t);
-                } else {
-                    add(c, s, t, &mut one, depth + 1)?;
+                    args.push(number(t));
+                    continue;
                 }
-                out.1 = one.1;
-                args.push(one.0);
+                let mut one = Line::default();
+                add(c, s, t, &mut one, color, depth + 1)?;
+                inner = inner.or(one.color());
+                args.push(one.to_string());
             }
         }
         let shown = c.host.translate(key, &args);
         // 没有这个键时用 fallback
-        return Ok(match text("fallback") {
+        let shown = match text("fallback") {
             Some(f) if shown == key => f.to_string(),
             _ => shown,
-        });
+        };
+        return Ok(Line(vec![(shown, color.or(inner))]));
     }
     if let Some(sel) = text("selector") {
         let found = parse_selector(sel)?.find(c.cmds, c.host, s, false)?;
         let names: Vec<String> = found.into_iter().map(|e| entity::display_name(c.cmds, c.host, e)).collect();
-        return Ok(names.join(&separator(c, s, m, depth)?));
+        return Ok(names.join(&separator(c, s, m, depth)?).into());
     }
     if let Some(score) = m.get("score").and_then(Tag::as_compound) {
         let get = |k: &str| score.get(k).and_then(Tag::as_str).unwrap_or_default();
@@ -157,7 +245,7 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, out: &mut (String, Option<u32>
             [one] => one.to_string(),
             _ => return Err(err("argument.entity.toomany", &[])),
         };
-        return Ok(c.cmds.scoreboard.get(&name, get("objective")).map_or(String::new(), |v| v.to_string()));
+        return Ok(c.cmds.scoreboard.get(&name, get("objective")).map_or(String::new(), |v| v.to_string()).into());
     }
     if let Some(path) = text("nbt") {
         // 来源（`StorageDataSource`、`EntityDataSource`、`BlockDataSource`）：每个来源一份 NBT，路径在每份里各取
@@ -177,31 +265,31 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, out: &mut (String, Option<u32>
         } else {
             Vec::new()
         };
-        let Ok(path) = NbtPath::parse(path) else { return Ok(String::new()) };
+        let Ok(path) = NbtPath::parse(path) else { return Ok(Line::default()) };
         let found: Vec<Tag> = roots.iter().filter_map(|root| path.get(root).ok()).flatten().collect();
-        let mut parts = Vec::new();
-        for t in found {
+        let mut line = Line::default();
+        for (i, t) in found.into_iter().enumerate() {
+            if i > 0 {
+                line.push(&separator(c, s, m, depth)?, color);
+            }
             if m.get("interpret").is_some_and(|v| v.as_f64() == Some(1.0)) {
-                let mut one = (String::new(), out.1);
-                add(c, s, &t, &mut one, depth + 1)?;
-                out.1 = one.1;
-                parts.push(one.0);
+                add(c, s, &t, &mut line, color, depth + 1)?;
             } else {
                 // 字符串也带引号（TextComponentTagVisitor.visitString）
-                parts.push(t.to_string());
+                line.push(&t.to_string(), color);
             }
         }
-        return Ok(parts.join(&separator(c, s, m, depth)?));
+        return Ok(line);
     }
-    Ok(String::new())
+    Ok(Line::default())
 }
 
 /// 几个名字之间的分隔（`ComponentUtils.DEFAULT_SEPARATOR_TEXT`）。
 fn separator(c: &mut Ctx, s: &Source, m: &Compound, depth: usize) -> Res<String> {
     let Some(t) = m.get("separator") else { return Ok(", ".into()) };
-    let mut one = (String::new(), None);
-    add(c, s, t, &mut one, depth + 1)?;
-    Ok(one.0)
+    let mut one = Line::default();
+    add(c, s, t, &mut one, None, depth + 1)?;
+    Ok(one.to_string())
 }
 
 fn number(t: &Tag) -> String {

@@ -153,6 +153,7 @@ fn spawn_round() -> f64 {
         // 每刻往前走 4 格：不停有新区块进范围
         let pos = DVec3::new(t as f64 * 4.0, 64.0, 0.5);
         let env = Env {
+            who: sim::mob::PLAYER,
             pos,
             eye: pos + DVec3::Y * 1.62,
             bbox: Aabb::at_feet(pos, 0.6, 1.8),
@@ -223,7 +224,7 @@ fn random_tick_round() -> f64 {
     let start = Instant::now();
     for _ in 0..TICKS {
         let mut e = Edits::new(&v, &mut lv);
-        e.random_ticks(IVec3::new(0, 64, 0), 8);
+        e.random_ticks(&[IVec3::new(0, 64, 0)], 8);
         let l = e.finish();
         v.map.extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         lv.events.clear();
