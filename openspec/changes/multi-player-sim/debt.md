@@ -13,6 +13,7 @@
 
 - `show.rs` 按下标 0 认玩家（`Push`、`Zap`、`Crush` 等），`mob_tick` 不看 `Out::hits`、`Out::push` 的编号。
 - `world_tick` 只交一个中心；睡觉按人数跳夜、区块按几个中心加载没有做。
+- `Level::brief`（commands-rules）每刻把 `Level::players` 整个换成这一个玩家：火的蔓延半径要看所有玩家。
 - `interact.rs` 打动物时写死 `sim::mob::PLAYER`。
 
 ## 性能
