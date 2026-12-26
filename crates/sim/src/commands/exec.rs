@@ -138,11 +138,11 @@ impl<'a> Ctx<'a> {
         self.tell_success(s, Text::Literal(text));
     }
 
-    fn tell_success(&mut self, s: &Source, t: Text) {
+    pub(super) fn tell_success(&mut self, s: &Source, t: Text) {
         if s.silent || self.traced(s, &t) {
             return;
         }
-        if self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+        if s.console || self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
             self.feedback.push(Feedback::Success(t));
         }
     }
@@ -668,7 +668,7 @@ fn in_function(s: &Source) -> Rc<Source> {
     }))
 }
 
-fn not_yet(what: &str) -> CommandError {
+pub(super) fn not_yet(what: &str) -> CommandError {
     err("command.exception", &[&format!("还没有：{what}")])
 }
 
