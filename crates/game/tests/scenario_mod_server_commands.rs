@@ -253,6 +253,18 @@ fn 读没加载的地面() {
     assert_eq!((w.peeked.get(), w.over.len()), (0, 0), "没加载的列里的方块不该去读，世界也不该变");
 }
 
+// 补充（变异检查）：加载了的列里，水面算地面，树叶不算（MOTION_BLOCKING_NO_LEAVES）
+#[test]
+fn 加载了的地面算水不算树叶() {
+    let (mut g, mut w) = game();
+    let id = |name: &str| world::id_of(name).unwrap_or_else(|| panic!("应有 {name}"));
+    let column = |y, id| ([FAR.0, y, FAR.1], id);
+    w.apply(&[column(70, id("oak_leaves"))]);
+    assert_eq!(run(&mut g, &mut w, "/rmctest ground"), line("Some(64)", WHITE), "树叶不算");
+    w.apply(&[column(64, id("water")), column(65, id("water"))]);
+    assert_eq!(run(&mut g, &mut w, "/rmctest ground"), line("Some(66)", WHITE), "水面算");
+}
+
 // ---------------- 改玩家的命令 ----------------
 
 // mod-server-commands / 改玩家的命令 / 传送
@@ -265,6 +277,16 @@ fn 传送() {
     let p = &g.player;
     assert_eq!((p.pos, p.delta), (DVec3::new(100.5, 80.0, 0.5), DVec3::ZERO));
     assert_eq!((p.y_rot, p.x_rot), (90.0, 0.0));
+}
+
+// 补充（变异检查）：落点被堵着也落在说好的地方，不往上挪
+#[test]
+fn 传送进墙里不挪() {
+    let (mut g, mut w) = game();
+    w.apply(&[80, 81].map(|y| ([100, y, 0], STONE)));
+    run(&mut g, &mut w, "/rmctest tp");
+    assert!(g.ready(&w), "前提：那里加载好了");
+    assert_eq!(g.player.pos, DVec3::new(100.5, 80.0, 0.5));
 }
 
 // mod-server-commands / 改玩家的命令 / 打开菜单

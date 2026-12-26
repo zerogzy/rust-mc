@@ -316,6 +316,16 @@ fn 冷却不随存档() {
     assert_at(&g, DVec3::new(0.5, 64.1, 0.5));
 }
 
+// ftb-essentials / 传送的冷却和落点：死后重生，冷却照旧
+#[test]
+fn 死了冷却还在() {
+    let (mut g, mut w) = game();
+    run(&mut g, &mut w, "/sethome");
+    run(&mut g, &mut w, "/home");
+    die_and_respawn(&mut g, &mut w);
+    cooldown_left(&run(&mut g, &mut w, "/home"));
+}
+
 // ---------------- 家和路径点 ----------------
 
 // ftb-essentials / 家和路径点 / 第二个家
@@ -445,6 +455,22 @@ fn 落点被堵住() {
         assert_eq!(w.block(p.x, p.y, p.z), AIR, "{p} 应是空的，玩家在 {}", g.player.pos);
     }
     assert!((at - old).abs().max_element() <= 3, "应就近落在 {old} 旁边，实际在 {at}");
+}
+
+// ftb-essentials / 返回上一处：脚下空着、头那一格堵着，也要换地方
+#[test]
+fn 落点的头被堵住() {
+    let (mut g, mut w) = game();
+    run(&mut g, &mut w, "/sethome");
+    go(&mut g, DVec3::new(20.5, 64.0, 3.5));
+    run(&mut g, &mut w, "/home");
+    w.apply(&[([20, 65, 3], STONE)]);
+    run(&mut g, &mut w, "/back");
+    let at = cell(&g);
+    assert_ne!(at, IVec3::new(20, 64, 3), "头那一格是石头，不该落在原处");
+    for p in [at, at + IVec3::Y] {
+        assert_eq!(w.block(p.x, p.y, p.z), AIR, "{p} 应是空的");
+    }
 }
 
 // ftb-essentials / 返回上一处 / 超过十步
