@@ -12,6 +12,7 @@ pub mod curio;
 pub mod drops;
 pub mod essentials;
 pub mod gear;
+pub mod guns;
 pub mod interact;
 pub mod inventory;
 pub mod menu;

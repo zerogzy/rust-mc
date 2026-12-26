@@ -2,18 +2,18 @@
 //! `Guns` 管着手里的枪：按键、换枪、开火、瞄准、锁定、飞着的榴弹和特效；`view` 负责画出来。
 
 pub mod body;
-pub mod data;
 pub mod effects;
 pub mod held;
 pub mod look;
 pub mod motion;
 pub mod printer;
 pub mod shoot;
-pub mod stack;
 pub mod state;
 pub mod ui;
 pub mod view;
 pub mod walk;
+
+pub use ::game::guns::{data, stack};
 
 use crate::curio::Worn;
 use geo::{Controller, Loop, Play, Rigged, Stage};

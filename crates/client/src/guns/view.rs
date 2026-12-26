@@ -3,6 +3,8 @@
 use gfx::FxVertex;
 use glam::{DVec3, EulerRot, Mat3, Mat4, Quat, Vec3};
 use sim::item::Stack;
+use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use super::data::{self, Ctx, Show, show};
 use super::effects::{Eye, cell, ease_out, once};
@@ -549,7 +551,8 @@ pub fn solid(paint: &mut Paint, layer: Layer, id: world::BlockId, tag: u32, root
 
 /// 有没有立体模型可画。
 pub fn is_solid(id: world::BlockId) -> bool {
-    data::def(id).is_some_and(|d| d.solid)
+    static SOLID: LazyLock<HashSet<world::BlockId>> = LazyLock::new(|| data::data().defs.iter().filter(|d| look::solid(&d.name)).map(|d| d.id).collect());
+    SOLID.contains(&id)
 }
 
 /// 背着、挂着：侧面朝外，和拿在手里一样大。
