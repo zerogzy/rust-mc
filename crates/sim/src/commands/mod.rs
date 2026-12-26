@@ -25,6 +25,7 @@ mod item_test;
 mod loot;
 pub mod nbt;
 mod numbers;
+mod own;
 pub mod packs;
 mod particle_args;
 pub mod path;
@@ -47,6 +48,7 @@ pub use component::Line;
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use own::Own;
 pub use spectating::Watching;
 pub use scoreboard::Sidebar;
 pub use server::{Ban, NameAndId, ServerHost};
@@ -272,6 +274,8 @@ impl std::ops::Deref for Me {
 pub struct Commands {
     /// 本地玩家是谁。
     pub me: Me,
+    /// 他在生物那边的编号；0 是 0 号位的 [`crate::mob::PLAYER`]。
+    pub who: u32,
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
@@ -308,6 +312,9 @@ pub struct Commands {
     /// 玩家的进度，和上一刻的玩家（advancements）。
     progress: advancement::Progress,
     watch: advancement::Watch,
+    /// 读过几次数据包；`progress` 照第几次的听的。
+    loads: u32,
+    listening: u32,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -415,6 +422,7 @@ impl Commands {
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+        self.loads += 1;
         self.relisten();
     }
 

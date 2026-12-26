@@ -6395,10 +6395,10 @@ impl App {
         let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
         let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
-            // 动物打死的：冒号后面是谁
+            // 被谁打死的在冒号后面：动物的种类，或者 @ 加玩家名
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            // `damage` 命令写的是名字本身（等号开头），别的是生物的短名
-            let who = who.strip_prefix('=').map_or_else(|| g.mob_name(who), str::to_string);
+            // `damage` 命令写的是名字本身（等号开头）
+            let who = who.strip_prefix(['@', '=']).map_or_else(|| g.mob_name(who), str::to_string);
             g.tr(key).replace("%1$s", you).replace("%2$s", &who)
         });
         if show {

@@ -9,6 +9,7 @@ mod chunk_wire;
 mod chunk_wire_vanilla;
 mod content_registry;
 mod mod_resources;
+mod multi_player;
 mod vanilla_features;
 mod vanilla_features_far;
 mod vanilla_structures;

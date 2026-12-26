@@ -14,6 +14,7 @@ mod menu_actions;
 mod time_service;
 mod riding;
 mod mod_server_commands;
+mod multi_player;
 mod player_attributes;
 mod vanilla_spawn;
 mod world_border;

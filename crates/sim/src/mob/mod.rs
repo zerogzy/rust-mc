@@ -338,6 +338,11 @@ fn nearest(players: &[Env], pos: DVec3, pick: impl Fn(&Env) -> bool) -> Option<&
     best.map(|b| b.1)
 }
 
+/// 水平距离的平方。
+fn flat(a: DVec3, b: DVec3) -> f64 {
+    a.with_y(0.0).distance_squared(b.with_y(0.0))
+}
+
 /// 离最近的玩家的水平距离的平方。
 fn flat2(players: &[Env], pos: DVec3) -> f64 {
     players.iter().map(|p| p.flat2(pos)).fold(f64::INFINITY, f64::min)
@@ -478,8 +483,8 @@ pub struct Mobs {
     grid: Grid,
     /// 谁在哪个队（`team` 命令）。
     teams: teams::Teams,
-    /// 玩家打死了的生物的编号，命令引擎每刻取走（记分准则 `totalKillCount` 等）。
-    pub slain: Vec<u32>,
+    /// (玩家, 他打死了的生物的编号)，命令引擎每刻取走（记分准则 `totalKillCount` 等）。
+    pub slain: Vec<(u32, u32)>,
     finder: path::Finder,
     boxes: Vec<Aabb>,
     /// 已经放过动物的区块。
@@ -513,6 +518,9 @@ pub struct Mobs {
     pub feeders: HashSet<IVec3>,
     /// 这一刻（两刻之间是上一刻）的各个玩家。
     players: Vec<Env>,
+    /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
+    /// 调 [`Self::tick_all`] 之前填，走完清空。
+    pub watchers: Vec<DVec3>,
     /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
     butcher: Option<&'static str>,
     /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
@@ -567,6 +575,7 @@ impl Mobs {
             cages: Vec::new(),
             feeders: HashSet::new(),
             players: Vec::new(),
+            watchers: Vec::new(),
             butcher: None,
             cow_care: 0.3,
             spent: HashMap::new(),
@@ -808,7 +817,7 @@ impl Mobs {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
-        if by == PLAYER {
+        if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
         }
         if damage > 0.0 &&self.hs.hooks.has::<crate::hooks::LivingDamagePost>() {
@@ -860,8 +869,8 @@ impl Mobs {
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
             // LivingEntity.die 里的 awardKillScore：死亡事件取消了的不算
-            if by == PLAYER && fate == harm::Fate::Die {
-                self.slain.push(id);
+            if is_player(by) && fate == harm::Fate::Die {
+                self.slain.push((by, id));
                 self.out.note(Trigger::PlayerKilledEntity, &[id], Some(Hit::player(cause, damage)));
             }
             return;
@@ -1208,7 +1217,8 @@ impl Mobs {
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
-            if d2 > radius * radius && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
+            if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 // 冻住
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
@@ -1233,8 +1243,9 @@ impl Mobs {
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);
         let far = radius + 40.0;
-        let forced = std::mem::take(&mut self.forceloads);
-        let gone = |m: &Mob| !m.has(flag::KEEP) && flat2(players, m.pos) >= far * far && !kept(&forced, m.pos);
+        let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
+        let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
+        let gone = |m: &Mob| !m.has(flag::KEEP) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1429,8 +1440,11 @@ impl Mobs {
             match self.fate(v, m, 0) {
                 harm::Fate::Die => {
                     // getKillCredit：刚被玩家打过的算玩家的
+                    if is_player(m.attacker) && m.attacked > 0 {
+                        self.slain.push((m.attacker, m.id));
+                    }
+                    // 这里是世界那一段，记下的进度都算 0 号位的，所以只记他的
                     if m.attacker == PLAYER && m.attacked > 0 {
-                        self.slain.push(m.id);
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
                     self.loot(v, m, 0);

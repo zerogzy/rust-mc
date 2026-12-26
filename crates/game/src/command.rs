@@ -289,6 +289,17 @@ impl Game {
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
         self.limit_crafting();
+        for id in self.ids().into_iter().filter(|id| *id != self.id).collect::<Vec<_>>() {
+            self.as_player(id, |g| {
+                g.with_engine(w, |engine, host| engine.own_tick(host));
+                g.limit_crafting();
+            });
+        }
+    }
+
+    /// 几个人在场时，一个人做完一段：引起的击杀、进度算他的。
+    pub(crate) fn settle_own(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.settle_own(host));
     }
 
     /// 命令让玩家骑着东西（commands-entity-actions design.md D3）：潜行下来；坐到别处、睡下、死了就不算了。
