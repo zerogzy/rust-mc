@@ -1,6 +1,6 @@
 //! net-transport 的场景测试：会话密钥、WebSocket 的端到端加密。
 
-mod common;
+use crate::common;
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};

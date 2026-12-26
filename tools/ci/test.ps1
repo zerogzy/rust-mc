@@ -38,6 +38,8 @@ $localModules = [ordered]@{
         'vanilla_structures'    # world：原版 jar 里的地形，加仓库里的结构测试包
         'vanilla_structures_save' # world：同上
         'commands_structure'    # sim：同上
+        'commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
+        'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
@@ -64,8 +66,6 @@ $localTests = @(
     'scenario_mod_resources'  # sim：窗户 jar
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
     'jar_menu_texture'        # mcwfurnitures：家具 jar 里的界面贴图
-    'scenario_commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
-    'scenario_commands_terrain_edit' # sim：同上，加仓库里的结构测试包
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(

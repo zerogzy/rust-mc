@@ -2,7 +2,7 @@
 //!
 //! 账号服务器是内存里的假对象 [`Accounts`]：客户端那头登记、服务端那头查询，两边给的字符串都记下来。
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};

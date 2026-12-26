@@ -1,7 +1,7 @@
 //! 方块状态的镜像逐个方块和原版对照（openspec 变更 commands-terrain，design.md D9）。
 //! `tests/data/mirror.txt` 由 `tools/结构导出` 从原版 26.3 导出，一行 `id|哈希`。
 
-mod common;
+use crate::common;
 
 use common::{LineHash, block_lines, block_table};
 use structure::Mirror;
@@ -10,7 +10,7 @@ use structure::Mirror;
 #[test]
 fn every_block_state_mirrors_like_vanilla() {
     let blocks = block_table();
-    let expected = include_str!("data/mirror.txt").lines().map(|l| l.split_once('|').expect("一行是 id|哈希"));
+    let expected = include_str!("../data/mirror.txt").lines().map(|l| l.split_once('|').expect("一行是 id|哈希"));
     let expected: Vec<(&str, &str)> = expected.collect();
     assert_eq!(expected.len(), blocks.block_count());
     assert!(expected.len() > 1000, "只有 {} 个方块", expected.len());

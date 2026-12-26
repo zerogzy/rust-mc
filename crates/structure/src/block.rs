@@ -219,7 +219,7 @@ impl BlockTable {
     }
 
     /// `BlockState.mirror`。只有命令放模板用，不像旋转那样先算好。按属性名算，每个方块都和原版导出的结果核对过
-    /// （tests/scenario_structure_mirror.rs）。
+    /// （tests/scenario/structure_mirror.rs）。
     pub fn mirror(&self, s: BlockState, m: Mirror) -> BlockState {
         let def = &self.entry(self.block_of(s)).def;
         if m == Mirror::None || NOT_ROTATED.contains(&def.id.as_str()) || NOT_MIRRORED.contains(&def.id.as_str()) {

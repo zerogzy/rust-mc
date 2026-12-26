@@ -7,4 +7,5 @@ mod common;
 mod test_layout;
 
 mod structure_jigsaw;
+mod structure_mirror;
 mod structure_templates;
