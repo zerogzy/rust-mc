@@ -354,6 +354,9 @@ impl Herd {
             if m.kind == Kind::Bee && place.is_none() {
                 continue; // 见 things.rs
             }
+            if m.invisible() {
+                continue;
+            }
             let pos = m.at(pt as f64);
             let rel = (pos - cam_pos).as_vec3();
             let d2 = rel.length_squared();

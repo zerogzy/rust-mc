@@ -41,6 +41,8 @@ pub enum Act {
     Crawl,
     Perspective,
     Screenshot,
+    /// 打开数据包给的快捷操作对话框。
+    QuickActions,
     Fullscreen,
     ToggleGui,
     GameMode,
@@ -191,6 +193,7 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Crawl, "趴下", MOVE, KeyCode::ControlLeft),
     k(Act::Screenshot, "key.screenshot", MISC, KeyCode::F2),
     k(Act::Perspective, "key.togglePerspective", MISC, KeyCode::F5),
+    k(Act::QuickActions, "key.quickActions", MISC, KeyCode::KeyG),
     k(Act::Fullscreen, "key.fullscreen", MISC, KeyCode::F11),
     k(Act::ToggleGui, "key.toggleGui", MISC, KeyCode::F1),
     k(Act::ShaderPanel, "光影面板", MISC, KeyCode::F7),

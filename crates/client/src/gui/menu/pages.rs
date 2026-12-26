@@ -20,7 +20,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
     pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
-        self.out.push(Widget { id, kind, label, r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
+        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
         self.out.last_mut().unwrap()
     }
 
@@ -135,6 +135,11 @@ impl Menu {
     pub(super) fn layout(&mut self, g: &mut Gui, o: &Options) {
         let (w, h) = g.size;
         let page = self.page();
+        if let Some((out, list)) = self.dialog_layout(g) {
+            (self.widgets, self.list, self.popup, self.under) = (out, list, None, 0);
+            self.clamp_scroll();
+            return;
+        }
         // 确认 / 提示页的正文（折行要量字宽，先算好）
         let (body_title, body) = match page {
             Page::Delete => {
@@ -203,8 +208,11 @@ impl Menu {
             Page::Pause => {
                 let t = tr("menu.game");
                 b.text(t, cx, 40.0, WHITE, Align::Center);
+                // 数据包加的按钮在“选项”上面单独一行
+                let added = self.library.pause_additions();
+                let more = if added.is_some() { 24.0 } else { 0.0 };
                 // 网格 212 × (50+20)+24·4，对齐到 (0.5, 0.25)
-                let y = ((h - 166.0) * 0.25).floor() + 50.0;
+                let y = ((h - 166.0 - more) * 0.25).floor() + 50.0;
                 b.button(Do::Resume, "menu.returnToGame", cx - 102.0, y, 204.0);
                 b.button(Do::None, "gui.advancements", cx - 102.0, y + 24.0, 98.0).active = false;
                 b.button(Do::None, "gui.stats", cx + 4.0, y + 24.0, 98.0).active = false;
@@ -221,6 +229,13 @@ impl Menu {
                 }
                 // NeoForge PauseScreen 的补丁：这一行最前面加“模组”
                 b.add(Do::Open(Page::Mods), Kind::Button, "模".into(), cx - 58.0, y + 48.0, 20.0, 20.0).tip = Some("模组".into());
+                if let Some(d) = added {
+                    let label = dialog::say(g_ref, d.outside_title());
+                    let t = tr("menu.custom_options.tooltip");
+                    let wd = b.add(Do::PauseDialog, Kind::Button, label.to_string(), cx - 102.0, y + 72.0, 204.0, 20.0);
+                    (wd.lines, wd.tip) = (vec![label], Some(t));
+                }
+                let y = y + more;
                 b.button(Do::Open(Page::Options), "menu.options", cx - 102.0, y + 72.0, 98.0);
                 b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0);
                 b.button(Do::QuitToTitle, "menu.returnToMenu", cx - 102.0, y + 96.0, 204.0);
@@ -632,6 +647,8 @@ impl Menu {
                 b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
+            // 上面摆过了
+            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::Waiting(_) => {}
             Page::Delete | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();

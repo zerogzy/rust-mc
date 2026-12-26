@@ -9,6 +9,9 @@
 //!   受伤以后 `heal`、`open crafting`、`kit` 建和看；最后留着 `/kit ` 的补全。
 //! - `world`（openspec 变更 commands-world 第 3 组）：`clone` 带着箱子里的东西，`forceload`，`spreadplayers` 散开四头牛。
 //! - `border`（同上）：`worldborder set` 以后走到墙跟前停住；最后墙在慢慢变大（绿色），屏幕四周发红。
+//! - `display`（openspec 变更 commands-display 第 5 组）：两条血条，一头牛和一头猪在定位栏上发信号。
+//! - `dialog`（同上）：对话框里打字、换选项、点按钮，按钮替玩家执行要权限的命令，先问一句；最后停在另一个对话框上。
+//! - `posteffect`、`posteffect-<id>`（同上）：`posteffect add @s <id>`，不写是 `invert`；准星和界面不受影响。
 //! - `options`、`options-rules`、`options-lock`（openspec 变更 world-options 第 3 组）：暂停菜单点进「世界选项」，打开"允许命令"、
 //!   换个人模式和难度，应用；再停在这一页、游戏规则页（改一条、写错一条）、锁难度的弹窗。
 //!
@@ -44,11 +47,21 @@ enum What {
     Ftb,
     World,
     Border,
+    Display,
+    Dialog,
+    PostEffect(&'static str),
     Options,
     OptionsRules,
     OptionsLock,
     /// 名字不认得：第一步就截图（退出码 1）。
     Bad,
+}
+
+impl What {
+    /// 开着菜单走的，在 `command_play_options` 里按帧走。
+    fn by_frame(self) -> bool {
+        matches!(self, What::Options | What::OptionsRules | What::OptionsLock | What::Dialog)
+    }
 }
 
 impl Play {
@@ -67,11 +80,17 @@ impl App {
             "ftb" => What::Ftb,
             "world" => What::World,
             "border" => What::Border,
+            "display" => What::Display,
+            "dialog" => What::Dialog,
+            "posteffect" | "posteffect-invert" => What::PostEffect("invert"),
+            "posteffect-creeper" => What::PostEffect("creeper"),
+            "posteffect-spider" => What::PostEffect("spider"),
+            "posteffect-blur" => What::PostEffect("blur"),
             "options" => What::Options,
             "options-rules" => What::OptionsRules,
             "options-lock" => What::OptionsLock,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、world、border、options、options-rules、options-lock）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、world、border、display、dialog、posteffect[-<id>]、options、options-rules、options-lock）");
                 What::Bad
             }
         };
@@ -88,7 +107,7 @@ impl App {
 
     /// 命令试玩每刻走一步。
     pub(crate) fn command_play(&mut self) {
-        let Some(mut p) = self.cmd_play.take_if(|p| !matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
+        let Some(mut p) = self.cmd_play.take_if(|p| !p.what.by_frame()) else { return };
         let t = self.camera.game.ticks;
         if t != p.last {
             p.last = t;
@@ -100,9 +119,10 @@ impl App {
                     What::Ftb => self.play_ftb(&mut p),
                     What::World => self.play_world(&mut p),
                     What::Border => self.play_border(&mut p),
+                    What::Display => self.play_display(&mut p),
+                    What::PostEffect(id) => self.play_post_effect(&mut p, id),
                     What::Bad => self.command_play_finish(&mut p),
-                    // 菜单开着不走刻，在 `command_play_options` 里按帧走
-                    What::Options | What::OptionsRules | What::OptionsLock => {}
+                    What::Options | What::OptionsRules | What::OptionsLock | What::Dialog => {}
                 }
                 p.step = p.step.saturating_add(1);
             }
@@ -351,6 +371,52 @@ impl App {
         }
     }
 
+    fn play_display(&mut self, p: &mut Play) {
+        let signal = |kind: &str, at: &str| format!("summon {kind} {at} {{NoAI:1b,attributes:[{{id:\"waypoint_transmit_range\",base:1000}}]}}");
+        let engine = &self.camera.game.cmd.engine;
+        match p.step {
+            0 => self.type_command("bossbar add rmc:a {text:\"末影龙\",color:light_purple}", true),
+            1 => self.type_command("bossbar set rmc:a players @s", true),
+            2 => {
+                p.check(engine.boss_bars().count() == 1, "玩家看得见一条血条");
+                self.type_command("bossbar set rmc:a value 60", true);
+            }
+            3 => self.type_command("bossbar set rmc:a color purple", true),
+            4 => self.type_command("bossbar add rmc:b \"第二条\"", true),
+            5 => self.type_command("bossbar set rmc:b players @s", true),
+            6 => self.type_command("bossbar set rmc:b style notched_10", true),
+            7 => self.type_command("bossbar set rmc:b value 35", true),
+            8 => {
+                p.check(engine.boss_bars().map(|b| b.value).collect::<Vec<_>>() == [60, 35], "两条血条的值是 60、35");
+                self.type_command(&signal("cow", "4 64 12"), true);
+            }
+            9 => self.type_command(&signal("pig", "-3 64 12"), true),
+            10 => self.type_command("waypoint modify @e[type=cow,limit=1] color red", true),
+            11 => {
+                let g = &self.camera.game;
+                let n = engine.waypoints(&g.lv, &g.player, &g.mobs, g.ride).len();
+                p.check(n == 2, &format!("定位栏上有 {n} 个点"));
+                self.type_command("waypoint list", true);
+            }
+            12 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
+    fn play_post_effect(&mut self, p: &mut Play, id: &str) {
+        match p.step {
+            0 => self.type_command(&format!("posteffect add @s {id}"), true),
+            1 => {
+                let full = format!("minecraft:{id}");
+                p.check(self.camera.game.cmd.engine.post_effects() == [full], "玩家身上有这个效果");
+                self.type_command("posteffect list @s", true);
+            }
+            2 => {}
+            3 => self.command_play_finish(p),
+            _ => {}
+        }
+    }
+
     /// 做完：打印聊天栏里说过的话、截图（只截一次）。
     fn command_play_finish(&mut self, p: &mut Play) {
         if p.shot {
@@ -368,11 +434,12 @@ const FRAMES: u64 = 15;
 impl App {
     /// 世界选项的试玩（openspec 变更 world-options 第 3 组）：每帧调，点击、打字都造成窗口事件。
     pub(crate) fn command_play_options(&mut self, el: &winit::event_loop::ActiveEventLoop) {
-        let Some(mut p) = self.cmd_play.take_if(|p| matches!(p.what, What::Options | What::OptionsRules | What::OptionsLock)) else { return };
+        let Some(mut p) = self.cmd_play.take_if(|p| p.what.by_frame()) else { return };
         if self.renderer.is_some() && self.load_done.is_some() && !p.shot {
             p.next += 1;
             if p.next.is_multiple_of(FRAMES) {
-                if let Err(e) = self.play_options(el, &mut p) {
+                let done = if p.what == What::Dialog { self.play_dialog(el, &mut p) } else { self.play_options(el, &mut p) };
+                if let Err(e) = done {
                     p.check(false, &format!("第 {} 步：{e}", p.step));
                     self.command_play_finish(&mut p);
                 }
@@ -380,6 +447,47 @@ impl App {
             }
         }
         self.cmd_play = Some(p);
+    }
+
+    fn play_dialog(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &mut Play) -> Result<(), String> {
+        use crate::gui::menu::{Do, Field, Page, dialog::Answer};
+        use sim::gamerules::Difficulty;
+        use winit::application::ApplicationHandler;
+        match p.step {
+            0 => self.type_command(
+                r#"dialog show @s {type:multi_action,title:"试玩",inputs:[{type:text,key:a,label:"名字"},{type:single_option,key:d,label:"难度",options:[easy,hard]}],actions:[{label:"换难度",action:{type:"dynamic/run_command",template:"difficulty $(d)"}}]}"#,
+                true,
+            ),
+            1 => {
+                self.expect(Page::Dialog.id())?;
+                self.click_do(el, Do::Field(Field::Dialog(0)))?;
+            }
+            2 => {
+                self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("小明".into())));
+                self.click_do(el, Do::DialogInput(1))?;
+            }
+            3 => self.click_do(el, Do::Dialog(0))?,
+            4 => {
+                self.expect(Page::DialogAsk.id())?;
+                p.check(self.camera.game.lv.difficulty == Difficulty::Normal, "还没点是，难度没变");
+                self.click_do(el, Do::Answer(Answer::Yes))?;
+            }
+            5 => {
+                p.check(self.camera.game.lv.difficulty == Difficulty::Hard, "点了是，按选的 hard 换了难度");
+                p.check(self.menu.is_none(), "对话框关了，回到游戏");
+                self.type_command(
+                    r#"dialog show @s {type:notice,title:{text:"对话框",color:gold},body:[{type:plain_message,contents:{text:"正文",color:aqua}},{type:item,item:{id:diamond,count:3}}],inputs:[{type:boolean,key:b,label:"开关"},{type:number_range,key:n,label:"数量",start:0,end:10}]}"#,
+                    true,
+                );
+            }
+            6 => {
+                self.expect(Page::Dialog.id())?;
+                self.click_do(el, Do::DialogInput(0))?;
+            }
+            7 => self.command_play_finish(p),
+            _ => {}
+        }
+        Ok(())
     }
 
     fn play_options(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &mut Play) -> Result<(), String> {

@@ -274,6 +274,9 @@ mod realcam;
 mod guns;
 mod effortless;
 mod chat_commands;
+mod dialogs;
+#[cfg(test)]
+mod scenario_dialog;
 mod backpack;
 mod iedyn;
 mod mekdyn;
@@ -1742,6 +1745,7 @@ impl App {
             }
         }
         self.eff_out();
+        self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
             let lv = &self.camera.game.lv.packs;
             let mut packs = gui::PACKS.write().unwrap();
@@ -1758,7 +1762,10 @@ impl App {
             }
             self.camera.game.cmd.titles.drain(..).for_each(|t| g.titles.apply(t));
             if g.sidebar.0 != self.camera.game.ticks {
-                g.sidebar = (self.camera.game.ticks, self.camera.game.cmd.engine.sidebar());
+                let game = &self.camera.game;
+                g.sidebar = (game.ticks, game.cmd.engine.sidebar());
+                g.bars.set(game.cmd.engine.boss_bars());
+                g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
         }
         if let (Some(k), Some(g)) = (self.camera.say.take(), self.gui.as_mut()) {
@@ -4799,6 +4806,7 @@ impl App {
         let bus = modapi::client::event::ClientBus::of(&hooks);
         let modal = self.ui.modal();
         let mut scene = self.in_world.then(|| self.world_frame(el, now, dt));
+        self.post_effects();
         self.page_frame(dt as f64);
         if let (Some((input, _)), Some(g), Some(r)) = (scene.as_mut(), self.gui.as_mut(), self.renderer.as_ref()) {
             // 改枪、打印机界面里立体的枪，标枪的瞄准画面
@@ -4825,6 +4833,14 @@ impl App {
             return;
         }
         let modes_key = self.modes_key_name();
+        if let (Some((input, _)), Some(g)) = (scene.as_ref(), self.gui.as_mut()) {
+            let (c, p) = (&self.camera, &self.camera.game.player);
+            // 正面的第三人称视角转过身来看（`Camera.setup`）
+            let (yaw, pitch) = if c.camera_type == camera::CameraType::ThirdFront { (p.y_rot + 180.0, -p.x_rot) } else { (p.y_rot, p.x_rot) };
+            let cam = &input.camera;
+            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: p.pos };
+            g.bars.track(&c.game.mobs, eye, c.pt() as f64);
+        }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let mut map_tiles = Vec::new();
@@ -4914,6 +4930,9 @@ impl App {
                         }
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
+                        g.hud_locator_back(&mut cv);
+                        g.hud_locator(&mut cv);
+                        g.hud_boss_bars(&mut cv);
                         g.hud_sidebar(&mut cv);
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
@@ -5417,6 +5436,7 @@ impl App {
             g.chat.clear();
             g.titles = Default::default();
             g.sidebar = Default::default();
+            g.bars = Default::default();
             self.camera.game.cmd.words = g.words();
         }
         self.flicker.1 = i64::MIN;
@@ -5490,7 +5510,9 @@ impl App {
 
     /// 打开暂停菜单。
     fn pause(&mut self) {
-        self.menu = Some(Menu::pause());
+        let mut m = Menu::pause();
+        m.library = self.camera.game.cmd.engine.dialogs().clone();
+        self.menu = Some(m);
         self.fx.sounds.end_loops();
         self.camera.release_all();
         self.set_grab(false);
@@ -5656,47 +5678,63 @@ impl App {
                     m.key_up(g, o, code);
                 }
             }
-            WindowEvent::Ime(winit::event::Ime::Commit(t)) => m.ime(t),
+            WindowEvent::Ime(winit::event::Ime::Commit(t)) => {
+                if !m.ime_area(g, t) {
+                    m.ime(t);
+                }
+            }
             WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => m.preedit(t),
             WindowEvent::Ime(_) => {}
             WindowEvent::DroppedFile(p) => m.drop_file(g, p.clone()),
             _ => return false,
         }
-        for c in std::mem::take(&mut m.cmds) {
-            match c {
-                Cmd::Click => self.fx.sounds.click(),
-                Cmd::Resume => {
-                    self.menu = None;
-                    self.set_grab(true);
-                    self.hold_pressed();
-                }
-                Cmd::QuitToTitle => self.close_world(),
-                Cmd::Quit => el.exit(),
-                Cmd::ShaderPanel => {
-                    self.menu = None;
-                    self.panel_open = true;
-                }
-                Cmd::Open { dir, new } => self.open_world(&dir, new),
-                Cmd::Changed(o) => self.apply_option(o),
-                Cmd::Save => self.save_options(),
-                Cmd::Language => {
-                    if let Some(g) = self.gui.as_mut() {
-                        g.load_lang(&self.options.language);
-                    }
-                }
-                Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
-                Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
-                Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
-                Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
-                Cmd::Copy(t) => {
-                    if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
-                        s.set_clipboard_text(t);
-                    }
-                }
+        // 办一件事可能又添上几件
+        while let Some(m) = self.menu.as_mut().filter(|m| !m.cmds.is_empty()) {
+            for c in std::mem::take(&mut m.cmds) {
+                self.menu_cmd(el, c);
             }
         }
         self.update_cursor();
         true
+    }
+
+    fn menu_cmd(&mut self, el: &ActiveEventLoop, c: Cmd) {
+        match c {
+            Cmd::Click => self.fx.sounds.click(),
+            Cmd::Resume => self.close_menu(),
+            Cmd::Check { line, after } => {
+                let why = self.camera.game.check_command(&line);
+                if let Some(m) = self.menu.as_mut() {
+                    m.command_checked(line, after, why);
+                }
+            }
+            Cmd::Run(line) => self.say_line(&format!("/{line}")),
+            Cmd::Suggest(text) => self.open_chat(&text),
+            Cmd::OpenUrl(url) => gui::menu::open_url(&url),
+            Cmd::QuitToTitle => self.close_world(),
+            Cmd::Quit => el.exit(),
+            Cmd::ShaderPanel => {
+                self.menu = None;
+                self.panel_open = true;
+            }
+            Cmd::Open { dir, new } => self.open_world(&dir, new),
+            Cmd::Changed(o) => self.apply_option(o),
+            Cmd::Save => self.save_options(),
+            Cmd::Language => {
+                if let Some(g) = self.gui.as_mut() {
+                    g.load_lang(&self.options.language);
+                }
+            }
+            Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
+            Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
+            Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
+            Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
+            Cmd::Copy(t) => {
+                if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
+                    s.set_clipboard_text(t);
+                }
+            }
+        }
     }
 
     /// 指针样子和输入法开关（打字时才开，不然中文输入法会吃掉 WASD）。
@@ -5789,13 +5827,11 @@ impl App {
         let playing = self.camera.game.player.mode != GameMode::Spectator;
         match a {
             Act::Inventory => self.open_inventory(),
-            Act::Chat | Act::Command => {
-                let Some(g) = self.gui.as_mut() else { return };
-                let c = &self.camera;
-                g.chat.start(if a == Act::Command { "/" } else { "" }, &|b| commands::hints(b, c));
-                self.camera.release_all();
-                self.set_grab(false);
-                self.update_cursor();
+            Act::Chat | Act::Command => self.open_chat(if a == Act::Command { "/" } else { "" }),
+            Act::QuickActions => {
+                if let Some(d) = self.camera.game.cmd.engine.dialogs().quick_actions() {
+                    self.show_dialog(d);
+                }
             }
             Act::PackOpen => {
                 if let Some(w) = backpack::first(&self.camera.game.inv) {
