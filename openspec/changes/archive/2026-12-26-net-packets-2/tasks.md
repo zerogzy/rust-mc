@@ -12,5 +12,5 @@
 ## 2. 收尾
 
 - [x] 2.1 `protocol_bench packets` 跑一次记 `bench.md`；自查记 `review.md`，欠的记 `debt.md`。
-- [ ] 2.2 合 origin/main；推分支跑 CI；本机 `cargo test -p protocol -p server -j 6`。两半在同一个提交通过。
-- [ ] 2.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\net-packets-2收尾说明.md`，留言板。
+- [x] 2.2 合 origin/main；推分支跑 CI；本机 `cargo test -p protocol -p server -j 6`。两半在同一个提交通过。
+- [x] 2.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\net-packets-2收尾说明.md`，留言板。
