@@ -7,3 +7,4 @@
 - Better Animal Models 的模型和贴图还编在程序里（`crates/client/data/mobs.bin`、`mobs.png`），搬成 `mods/betteranimalmodels` 时才真正拿走。
 - 农夫琐事2 的鸡笼界面里画的鸡一直是 Better Animal Models 的模型。
 - 没跑端到端和跑分。
+- `packs:swap` 视图按玩家脚下固定偏移摆墙和牛，出生点有树就验不了牛的颜色；跑它要带 `--world-preset minecraft:flat`。原版地形上有一遍换回来时镜头歪了几度，原因没查到。
