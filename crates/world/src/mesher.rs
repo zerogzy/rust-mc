@@ -417,6 +417,11 @@ impl Mesher {
         Some(self.cols.get(&(x >> 4, z >> 4))?.data.get((x & 15) as usize, y, (z & 15) as usize))
     }
 
+    /// 手里有没有这一列（区块坐标）。
+    pub fn has_column(&self, cx: i32, cz: i32) -> bool {
+        self.cols.contains_key(&(cx, cz))
+    }
+
     /// 自己那一份里的一列。
     pub fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         self.cols.get(&(cx, cz)).map(|s| s.data.clone())

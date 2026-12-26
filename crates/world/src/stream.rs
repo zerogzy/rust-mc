@@ -20,31 +20,56 @@ pub struct Streamer {
     pub store: ChunkStore,
     pub lights: Lights,
     pub mesh: Mesher,
+    /// 数据的变化由调用方从 `store.out` 取走、经连接递给客户端，再用 [`Self::receive`] 交回来（游戏里就是这样，
+    /// openspec 变更 chunk-replica）。false = 在这里直接转手。
+    pub wired: bool,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let height = terrain.height();
-        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools) }
+        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools), wired: false }
+    }
+
+    fn relay(&mut self) {
+        if !self.wired {
+            let changes = std::mem::take(&mut self.store.out);
+            self.receive(changes);
+        }
     }
 
     /// 数据那一半发生的事递给光照和网格，算好的光照递给网格。
-    fn relay(&mut self) {
-        for change in std::mem::take(&mut self.store.out) {
+    pub fn receive(&mut self, changes: impl IntoIterator<Item = Change>) {
+        for change in changes {
             self.lights.apply(&change, &self.store);
             self.mesh.apply(change);
         }
+        self.relay_lights();
+    }
+
+    fn relay_lights(&mut self) {
         for lit in self.lights.out.drain(..) {
             self.mesh.light(lit);
         }
     }
 
-    /// 每帧调用一次。`cam_col` 是相机所在的列坐标，speed = 水平速度（格/秒）。
+    /// 每帧调用一次。`cam_col` 是相机所在的列坐标，speed = 水平速度（格/秒）。`wired` 时改成调
+    /// [`Self::update_data`]、递变化、[`Self::update_view`]。
     pub fn update(&mut self, cam_col: (i32, i32), speed: (f64, f64)) {
+        self.update_data(cam_col, speed);
+        self.relay();
+        self.update_view(cam_col, speed);
+    }
+
+    /// 每帧的前一半：收生成好的列，补没有的，卸出了范围的。
+    pub fn update_data(&mut self, cam_col: (i32, i32), speed: (f64, f64)) {
         self.store.update(cam_col, speed);
-        self.relay();
+    }
+
+    /// 每帧的后一半：光照和网格。
+    pub fn update_view(&mut self, cam_col: (i32, i32), speed: (f64, f64)) {
         self.lights.update(cam_col, &self.store);
-        self.relay();
+        self.relay_lights();
         self.mesh.update(cam_col, speed);
     }
 
