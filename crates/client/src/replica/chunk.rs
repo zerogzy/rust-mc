@@ -27,7 +27,8 @@ pub struct Chunks {
     inbox: Inbox,
     pace: BatchPace,
     clock: Instant,
-    cols: Map<Col, (Arc<Column>, Climate)>,
+    /// 气候是 None 的：单人的，用时问本机的地形。
+    cols: Map<Col, (Arc<Column>, Option<Climate>)>,
     /// 改过的、还没放进 [`Self::out`] 的格子。
     edited: Vec<([i32; 3], BlockId)>,
     rev: u64,
@@ -74,8 +75,9 @@ impl Chunks {
         self.cols.keys().copied()
     }
 
+    /// 服务器随整列发来的气候。单人的不带。
     pub fn climate(&self, cx: i32, cz: i32) -> Option<Climate> {
-        self.cols.get(&(cx, cz)).map(|c| c.1)
+        self.cols.get(&(cx, cz))?.1
     }
 
     /// 重新进游戏：从头来，手里的都卸掉。
@@ -88,7 +90,9 @@ impl Chunks {
 
     /// 收一个包；不认的返回 false。
     pub fn packet(&mut self, p: &Received) -> bool {
-        let done = if let Some(n) = p.get::<ClientboundLevelNames>() {
+        let done = if let Some(c) = p.get::<ClientboundLevelChanges>() {
+            self.local(c)
+        } else if let Some(n) = p.get::<ClientboundLevelNames>() {
             self.named(n)
         } else if let Some(c) = p.get::<ClientboundLevelChunk>() {
             self.load(c)
@@ -121,6 +125,26 @@ impl Chunks {
         true
     }
 
+    /// 单人：服务端在同一个进程里，变化原样递过来（openspec 变更 chunk-replica D1）。
+    fn local(&mut self, c: &ClientboundLevelChanges) -> Result<(), WireError> {
+        let Some(list) = c.changes.value::<Vec<Change>>() else { return Err(WireError("level_changes 不能走网络".into())) };
+        for change in list.iter() {
+            match change {
+                Change::Load(at, col) => _ = self.cols.insert(*at, (col.clone(), None)),
+                Change::Unload(at) => _ = self.cols.remove(at),
+                Change::Blocks { cols, .. } => {
+                    for (at, col) in cols {
+                        if let Some(c) = self.cols.get_mut(at) {
+                            c.0 = col.clone();
+                        }
+                    }
+                }
+            }
+            self.out.push(change.clone());
+        }
+        Ok(())
+    }
+
     fn named(&mut self, n: &ClientboundLevelNames) -> Result<(), WireError> {
         if self.names.is_some() {
             return Err(WireError("名字表发了两次".into()));
@@ -139,7 +163,7 @@ impl Chunks {
         self.flush();
         let col = Arc::new(col);
         self.out.push(Change::Load(at, col.clone()));
-        if let Some((old, _)) = self.cols.insert(at, (col.clone(), climate)) {
+        if let Some((old, _)) = self.cols.insert(at, (col.clone(), Some(climate))) {
             self.edited = differences(at, &old, &col);
             self.flush();
         }

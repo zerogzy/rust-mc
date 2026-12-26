@@ -569,6 +569,11 @@ impl ChunkStore {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
 
+    /// 有数据的全部列。
+    pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), &Arc<Column>)> {
+        self.cols.iter().filter_map(|(k, s)| Some((*k, s.data.as_ref()?)))
+    }
+
     pub fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.cols.get(&(x >> 4, z >> 4)).is_some_and(|s| s.data.is_some())
     }

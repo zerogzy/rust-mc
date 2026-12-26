@@ -22,6 +22,7 @@ const MAX_CHANGED: usize = 512;
 /// 一个玩家那边有哪些列。
 #[derive(Default)]
 pub struct Seen {
+    /// 开头那一次发过了：网络上的是名字表，同进程的是现在有的全部列。
     named: bool,
     view: Option<View>,
     pub sender: Sender,
@@ -145,7 +146,9 @@ impl Chunks {
         self.collect();
         let mut updates = Changes::default();
         let (mut gone, mut again) = (Vec::new(), Vec::new());
-        for change in std::mem::take(&mut store.out) {
+        let changes = std::mem::take(&mut store.out);
+        self.send_local(store, players, views, &changes);
+        for change in changes {
             match change {
                 Change::Load(c, _) => {
                     self.cols.remove(&c);
@@ -174,7 +177,7 @@ impl Chunks {
         let updates = updates.take();
 
         let mut waiting = Vec::new();
-        for (p, view) in players.iter_mut().zip(views) {
+        for (p, view) in players.iter_mut().zip(views).filter(|(p, _)| !p.connection.is_memory_connection()) {
             let (seen, to) = (&mut p.seen.chunk, &p.connection);
             if view.is_some() && !seen.named {
                 seen.named = true;
@@ -199,6 +202,21 @@ impl Chunks {
             }
         }
         self.encode(store, &waiting);
+    }
+
+    /// 同一个进程里的玩家：变化原样递过去，不编码、不限速（openspec 变更 chunk-replica D1）。
+    fn send_local(&self, store: &ChunkStore, players: &mut [ServerPlayer], views: &[Option<View>], changes: &[Change]) {
+        for (p, _) in players.iter_mut().zip(views).filter(|(p, v)| v.is_some() && p.connection.is_memory_connection()) {
+            // 第一次递现在有的全部列：之前的变化可能让别人取走了
+            let list: Vec<Change> = if std::mem::replace(&mut p.seen.chunk.named, true) {
+                changes.to_vec()
+            } else {
+                store.columns().map(|(c, col)| Change::Load(c, col.clone())).collect()
+            };
+            if !list.is_empty() {
+                let _ = p.connection.send(ClientboundLevelChanges { changes: ChunkBody::local(Arc::new(list), |_| Vec::new()) });
+            }
+        }
     }
 
     fn names(&mut self, store: &ChunkStore) -> &(ClientboundLevelNames, Arc<Outgoing>) {
