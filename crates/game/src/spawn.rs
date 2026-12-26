@@ -1,6 +1,6 @@
 // 照抄原版 26.3 net/minecraft/server/level/PlayerSpawnFinder.java 和 net/minecraft/server/MinecraftServer.java 的 setInitialSpawn
-// 改动：世界边界、冒险模式、奖励箱不做；候选区块没加载时下一帧再来，不用票据；
-// 引擎里人会穿过树叶，玩家落脚时树叶不算能站的（openspec 变更 vanilla-spawn，design.md D3）。
+// 改动：世界边界、冒险模式、奖励箱不做；候选区块没加载时下一帧再来，不用票据。
+// 站不站得住看实体碰撞箱（`getCollisionShape`）：模组让树叶不挡人时，这里也看不见树叶（passable-foliage-mod design.md D4）。
 
 use glam::{DVec3, IVec3};
 use sim::collide::{self, Aabb, Blocks};
@@ -59,7 +59,7 @@ pub fn world_spawn(terrain: &Terrain) -> Option<IVec3> {
     for _ in 0..11 * 11 {
         if (-5..=5).contains(&x) && (-5..=5).contains(&z) {
             let (x0, z0) = ((ox + x) * 16, (oz + z) * 16);
-            if let Some(p) = (0..256).find_map(|i| standing(&w, x0 + i / 16, z0 + i % 16, true)) {
+            if let Some(p) = (0..256).find_map(|i| standing(&w, x0 + i / 16, z0 + i % 16)) {
                 return Some(p);
             }
         }
@@ -71,8 +71,8 @@ pub fn world_spawn(terrain: &Terrain) -> Option<IVec3> {
     Some(IVec3::new(ox * 16 + 8, SPAWN_HEIGHT, oz * 16 + 8))
 }
 
-/// 这一柱上站得住的地方（`getLevelRespawnPos`），没有就是 None。`leaves` = 树叶也站得住人（原版）。
-fn standing(w: &impl Blocks, x: i32, z: i32, leaves: bool) -> Option<IVec3> {
+/// 这一柱上站得住的地方（`getLevelRespawnPos`），没有就是 None。
+fn standing(w: &impl Blocks, x: i32, z: i32) -> Option<IVec3> {
     let r = reg();
     // 高度图 MOTION_BLOCKING：最高的挡路方块或液体。原版接着用另外两张高度图排除水面，和下面碰到液体就停是一回事，不写
     let top = w.height().ys().rev().find(|&y| {
@@ -84,8 +84,7 @@ fn standing(w: &impl Blocks, x: i32, z: i32, leaves: bool) -> Option<IVec3> {
         if r.state(id).fluid != 0 {
             return None;
         }
-        let shape = if leaves { r.collision(id) } else { collide::solid_boxes(id) };
-        if full_top(shape) {
+        if full_top(collide::solid_boxes(id)) {
             return Some(IVec3::new(x, y + 1, z));
         }
     }
@@ -102,11 +101,11 @@ fn full_top(boxes: &[world::blocks::Box6]) -> bool {
     left == 0
 }
 
-/// 站在这一格里，身体不碰方块也不碰液体（`noCollisionNoLiquid`）。树叶照原版算挡路的，免得站在树干顶上、埋在树冠里。
+/// 站在这一格里，身体不碰方块也不碰液体（`noCollisionNoLiquid`）。
 fn fits(w: &impl Blocks, p: IVec3) -> bool {
     let body = Aabb::at_feet(bottom_center(p), sim::player::WIDTH, 1.8);
     let wet = |y| reg().state(w.block(p.x, y, p.z)).fluid != 0;
-    !wet(p.y) && !wet(p.y + 1) && collide::leaves_in(w, &body).is_none() && collide::no_collision(w, &body, Default::default())
+    !wet(p.y) && !wet(p.y + 1) && collide::no_collision(w, &body, Default::default())
 }
 
 fn bottom_center(p: IVec3) -> DVec3 {
@@ -161,7 +160,7 @@ impl Search {
                 return None;
             }
             self.tried += 1;
-            if let Some(p) = standing(w, x, z, false).filter(|&p| fits(w, p)) {
+            if let Some(p) = standing(w, x, z).filter(|&p| fits(w, p)) {
                 return Some(bottom_center(p));
             }
         }
@@ -218,13 +217,12 @@ mod tests {
     fn no_standing_over_water() {
         let id = |name: &str| world::id_of(name).unwrap();
         let (water, pad, leaves) = (world::terrain_gen::water(), id("minecraft:lily_pad"), id("minecraft:oak_leaves"));
-        let at = |pile: &[BlockId], leaves| standing(&Pile(pile.to_vec()), 0, 0, leaves).map(|p| p.y);
-        assert_eq!(at(&[], true), Some(60));
-        assert_eq!(at(&[water, water], true), None);
-        assert_eq!(at(&[water, pad], true), None);
-        assert_eq!(at(&[AIR, AIR, leaves], true), Some(63));
-        assert_eq!(at(&[AIR, AIR, leaves], false), Some(60));
-        assert_eq!(at(&[water, AIR, leaves], false), None);
+        let at = |pile: &[BlockId]| standing(&Pile(pile.to_vec()), 0, 0).map(|p| p.y);
+        assert_eq!(at(&[]), Some(60));
+        assert_eq!(at(&[water, water]), None);
+        assert_eq!(at(&[water, pad]), None);
+        assert_eq!(at(&[AIR, AIR, leaves]), Some(63));
+        assert_eq!(at(&[water, AIR, leaves]), Some(63));
     }
 
     #[test]
