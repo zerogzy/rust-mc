@@ -388,11 +388,11 @@ fn schedule_clear() {
 // 能力 commands-functions / 缺口清单 / 列出缺的
 #[test]
 fn gaps_are_listed_per_function() {
-    let g = game(&[("t:f", "summon zombie ~ ~ ~\nadvancement grant @s everything"), ("t:g", "setblock 0 70 0 stone")]);
+    let g = game(&[("t:f", "summon zombie ~ ~ ~\nworldborder get"), ("t:g", "setblock 0 70 0 stone")]);
     let gaps = g.commands.gaps();
     let f = gaps.get("t:f").expect("清单里要有 t:f");
     assert_eq!(f.len(), 2, "{f:?}");
     assert!(f.iter().any(|x| x.contains("zombie")), "{f:?}");
-    assert!(f.iter().any(|x| x.contains("advancement")), "{f:?}");
+    assert!(f.iter().any(|x| x.contains("worldborder")), "{f:?}");
     assert!(!gaps.contains_key("t:g"), "{:?}", gaps.get("t:g"));
 }

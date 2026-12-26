@@ -297,7 +297,7 @@ impl Controller {
         let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
         let sens = ss * ss * ss * 8.0;
         let (dx, dy) = std::mem::take(&mut self.mouse);
-        if dx != 0.0 || dy != 0.0 {
+        if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
             self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
         }
@@ -480,8 +480,8 @@ impl Controller {
             crate::home::cc::set_looks(looks);
         }
         // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
-        if t.swing {
-            self.hands.swing.start();
+        if let Some(ticks) = t.swing {
+            self.hands.swing.start_for(ticks);
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
@@ -573,6 +573,12 @@ impl Controller {
         let pt = self.pt;
         let mut pos = p.pos_at(pt as f64) + DVec3::new(0.0, p.eye_height_at(pt) as f64, 0.0);
         let (mut y_rot, mut x_rot) = (p.y_rot, p.x_rot);
+        // 旁观者附在别的实体上：从它的眼睛看（commands-entity-actions design.md D7）
+        if let Some(v) = self.game.cmd.engine.watching() {
+            pos = p.pos_at(pt as f64) + DVec3::Y * v.eye;
+            let turn = (v.to.0 - v.from.0 + 180.0).rem_euclid(360.0) - 180.0;
+            (y_rot, x_rot) = (v.from.0 + turn * pt, v.from.1 + (v.to.1 - v.from.1) * pt);
+        }
         if let Some((head, _)) = self.game.sleep {
             pos = head.as_dvec3() + DVec3::new(0.5, 1.1875, 0.5);
             let f = sim::place::facing_of(w.block(head.x, head.y, head.z));
@@ -620,6 +626,11 @@ impl Controller {
             },
         };
         (pos, cam)
+    }
+
+    /// 第一人称旁观时附着的那个实体：镜头在它脑袋里，不画（`LevelExtractor` 跳过 `camera.entity()`）。
+    pub fn unseen(&self) -> Option<sim::commands::EntityId> {
+        self.game.cmd.engine.watching().filter(|_| self.camera_type == CameraType::FirstPerson).map(|w| w.target)
     }
 
     /// Camera.getMaxZoom：8 条略微错开的射线，碰到方块就把距离缩短。
