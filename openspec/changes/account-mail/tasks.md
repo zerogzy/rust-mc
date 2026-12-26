@@ -6,11 +6,11 @@
 
 ## 2. 发信、找回密码、验证邮箱
 
-- [ ] 2.1 场景测试 `account_mail`，三个需求。
-- [ ] 2.2 `config.json` 的 `mail`、`site/mail.rs`、接口和页面、五种语言。单元测试：设置的读取和检查、签名、信里的转义。验证：2.1 通过，`cargo test -p account_server`；浏览器里走一遍找回密码和重发验证信，看截图，控制台没有报错。
+- [x] 2.1 场景测试 `account_mail`，三个需求。
+- [x] 2.2 `config.json` 的 `mail`、`site/mail.rs`、接口和页面、五种语言。单元测试：设置的读取和检查、签名、信里的转义。验证：2.1 通过，`cargo test -p account_server`；浏览器里走一遍找回密码和重发验证信，看截图，控制台没有报错。
 
 ## 3. 收尾
 
-- [ ] 3.1 自查一次，写 `review.md`、`debt.md`；`README.md` 或命令的说明里写清 `mail` 怎么填。
+- [x] 3.1 自查一次，写 `review.md`、`debt.md`；`README.md` 或命令的说明里写清 `mail` 怎么填。
 - [ ] 3.2 合 origin/main，推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 3.3 拿 `merge.lock`，归档，合回 main，推送，删分支；留言板和收尾说明。不跑客户端的端到端和跑分：这个变更不动客户端和模拟。

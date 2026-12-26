@@ -23,6 +23,6 @@
 
 ## Impact
 
-- 只动 `crates/account_server`。新依赖 `lettre`（只开 SMTP、拼信、rustls 加 ring），纯 Rust；ring 工作区已有。
+- 只动 `crates/account_server`。新依赖 `lettre`（只开 SMTP、拼信、rustls 加 ring），纯 Rust；ring 和直接用到的 `hmac` 工作区已有。
 - `config.json` 多一项 `mail`，没有也能启动。
 - 数据库不变。
