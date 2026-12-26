@@ -1,7 +1,10 @@
 //! 起停：监听、TLS、连接的数量和时间限制。
 
+use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use axum::Router;
@@ -13,11 +16,11 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
 use tokio::sync::Semaphore;
-use tokio::time::timeout;
+use tokio::time::{Sleep, sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::{Config, Site, StartError, TlsFiles, http};
@@ -28,6 +31,8 @@ const CONNECTIONS: usize = 1024;
 const HANDSHAKE: Duration = Duration::from_secs(10);
 /// 一个请求从头读完到回完，最多多久。
 const REQUEST: Duration = Duration::from_secs(120);
+/// 停发以后，最多再等对方多久。
+const LINGER: Duration = Duration::from_secs(10);
 
 /// 对方的地址，每个请求都带着。
 #[derive(Clone, Copy)]
@@ -166,8 +171,62 @@ async fn serve(stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, rou
     let _ = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(HANDSHAKE)
-        .serve_connection(TokioIo::new(stream), service)
+        .serve_connection(TokioIo::new(Lingering { stream, until: None }), service)
         .await;
+}
+
+/// 关之前先停发，再把对方还在发的读掉。请求体没读就回了（不收的类型、太大）时，
+/// 直接关会让系统发 RST，对方连已经发过去的响应也收不到。
+struct Lingering<S> {
+    stream: S,
+    /// 停发以后最多等到什么时候。
+    until: Option<Pin<Box<Sleep>>>,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Lingering<S> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Lingering<S> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if self.until.is_none() {
+            ready!(Pin::new(&mut self.stream).poll_shutdown(cx))?;
+            self.until = Some(Box::pin(sleep(LINGER)));
+        }
+        let mut junk = [0; 8192];
+        // 一次最多读这么多就让一让，别的连接也要跑
+        for _ in 0..32 {
+            if self.until.as_mut().is_some_and(|until| until.as_mut().poll(cx).is_ready()) {
+                return Poll::Ready(Ok(()));
+            }
+            let mut buf = ReadBuf::new(&mut junk);
+            match ready!(Pin::new(&mut self.stream).poll_read(cx, &mut buf)) {
+                Ok(()) if !buf.filled().is_empty() => {}
+                // 对方也关了，或者断了
+                _ => return Poll::Ready(Ok(())),
+            }
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+
+    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bufs: &[io::IoSlice<'_>]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
 }
 
 #[cfg(test)]
@@ -204,6 +263,26 @@ mod tests {
             assert!(out.starts_with("HTTP/1.1 200"), "{out}");
             assert_eq!(out.contains("\"https://skin.example.com/\""), trust_proxy, "{out}");
             assert_eq!(out.contains("\"http://localhost:1234/\""), !trust_proxy, "{out}");
+        }
+    }
+
+    /// 请求体没读就拒绝时，对方接着发完，照样收得到响应。
+    #[test]
+    fn early_answer_is_not_lost() {
+        let dir = testing::TempDir::new();
+        let server = start(config(&dir)).unwrap();
+        for _ in 0..20 {
+            let mut stream = std::net::TcpStream::connect(server.local_addr()).unwrap();
+            let head = "POST /api/yggdrasil/authserver/authenticate HTTP/1.1\r\nHost: a\r\nContent-Type: text/plain\r\nContent-Length: 200000\r\n\r\n";
+            stream.write_all(head.as_bytes()).unwrap();
+            // 等响应到了再发请求体，这时服务器已经不打算读了
+            stream.peek(&mut [0]).unwrap();
+            for _ in 0..20 {
+                stream.write_all(&[b'a'; 10_000]).unwrap();
+            }
+            let mut out = String::new();
+            stream.read_to_string(&mut out).unwrap();
+            assert!(out.starts_with("HTTP/1.1 415"), "{out}");
         }
     }
 
