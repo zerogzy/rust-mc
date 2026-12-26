@@ -7,6 +7,7 @@ pub mod entity;
 pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod object;
 pub mod own;
 pub mod player;
 pub mod position;
@@ -21,6 +22,7 @@ pub struct Seen {
     pub commands: commands::Seen,
     pub entity: entity::Seen,
     pub item: item::Seen,
+    pub object: object::Seen,
     pub player: player::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
@@ -36,6 +38,7 @@ impl Seen {
         self.level.tick();
         self.entity.tick();
         self.item.tick();
+        self.object.tick();
         self.player.tick();
     }
 
@@ -45,6 +48,7 @@ impl Seen {
         self.commands.send(game, to);
         self.entity.send(game, to, ticked);
         self.item.send(game, to, ticked);
+        self.object.send(game, to);
         self.player.send(game, to);
     }
 }
