@@ -652,3 +652,9 @@
 - 现象：commands-chat 用环境变量 `RMC_MUT` 选变异，`ForEach-Object -Parallel` 里先设 `$env:RMC_MUT` 再跑测试程序。结果对不上号：开 `mod_data` 失败的却是 `int_overflow`，有的变异一个都没失败。照着看会以为两处没有测试守着。
 - 原因：`$env:` 是整个进程的环境变量，`-Parallel` 的几个线程在同一个进程里，后设的盖掉先设的，测试程序启动时拿到的是别人的值。
 - 做法：并行跑、各要各的环境变量时，每一份放在单独的进程里设：Bash 里 `RMC_MUT=x 程序`（配 `xargs -P`），或者 `Start-Process -Environment`。看结果时先核对失败的测试和变异是不是同一件事，对不上就先查脚本。
+
+## 2026-12-26 按命令行字样找进程再结束，误杀了别的会话的命令
+
+- 现象：规划会话测编译排队脚本时，想结束自己起的一个排队进程，用 `Get-CimInstance Win32_Process | ? { $_.CommandLine -like '*cargo-slot.ps1*' -and $_.CommandLine -like '*E;*' }` 找 PID 再 `taskkill /F`。找到的是账号站 15:18 起的那条 Bash 命令的外层 bash（里面跑着合回前本机那一半的全量测试），它的测试被打断、要重跑，合回又往后拖。
+- 原因：`-like` 不分大小写，`'*E;*'` 能匹配任何带 `e;` 的命令行；所有会话的命令都经同一个 `cargo-slot.ps1`，外层 `bash -c "…; …"` 里也有这个脚本名。按字样找出来的不一定是自己起的。
+- 做法：要结束的进程只用自己起它时拿到的 PID（`Start-Process -PassThru` 的 `.Id`；经 WindowsApps 别名起的 pwsh，真正的进程是它的子进程）；确实要按命令行找时，起进程时在参数里放一个本次随机生成的 GUID，只按这个 GUID 找。结束前把找到的进程的完整命令行和创建时间打出来看一眼再动手。
