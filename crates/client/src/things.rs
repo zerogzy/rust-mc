@@ -299,7 +299,7 @@ impl Scene<'_> {
             }
             let Some(tie) = m.leash.filter(|_| m.alive()) else { continue };
             let to = match tie {
-                Tie::Player => self.grip(),
+                Tie::Hand(_) => self.grip(),
                 Tie::Post(k) => {
                     if !posts.contains(&k) {
                         posts.push(k);

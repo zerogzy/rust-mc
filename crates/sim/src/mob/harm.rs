@@ -1,6 +1,6 @@
 //! 生物受伤、死亡时的事件（openspec 变更 mod-entity-ai，design.md D9）。没人订阅时每处只剩一次判断。
 
-use super::{Mob, Mobs, PLAYER};
+use super::{Mob, Mobs, is_player};
 use crate::hooks::damage::sane;
 use crate::hooks::{DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
 use crate::level::View;
@@ -47,7 +47,7 @@ impl Mobs {
 
     /// 死亡事件，照 `LivingEntity.die` 里 `CommonHooks.onLivingDeath`，在掉落之前。
     pub(super) fn fate(&mut self, v: &dyn View, m: &Mob, by: u32) -> Fate {
-        let mut ev = LivingDeath { entity: Living::Mob(m), source: DeathSource::Mob { by_player: by == PLAYER }, cancel: false, set_health: None };
+        let mut ev = LivingDeath { entity: Living::Mob(m), source: DeathSource::Mob { by_player: is_player(by) }, cancel: false, set_health: None };
         self.fire::<LivingDeath>(v, &mut ev, false);
         if !ev.cancel {
             return Fate::Die;

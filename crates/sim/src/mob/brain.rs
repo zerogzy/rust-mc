@@ -1,7 +1,7 @@
 //! 一只动物这会儿想干什么。按优先级从上往下试，第一个成立的就做：
 //! 坐着 / 睡着 → 受惊逃 → 躲人 → 打架 → 求偶 → 跟着吃的 → 跟父母 / 主人 → 吃草 → 随便走走 → 东张西望。
 
-use super::{Act, Env, Event, Kind, Land, Mob, Mobs, PLAYER, flag, path, turn, wrap};
+use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, wrap};
 use crate::collide::{self, Blocks};
 use crate::level::View;
 use crate::vitals::Cause;
@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3};
 use world::blocks::reg;
 
 /// 喂狼用的骨头也会引它看过来。
-fn tempting(m: &Mob, env: &Env) -> bool {
+pub(super) fn tempting(m: &Mob, env: &Env) -> bool {
     env.seen
         && (env.held.is_some_and(|h| m.kind.spec().food.contains(&h) || m.kind == Kind::Pig && h == "carrot_on_a_stick")
             // 屠宰工艺 ClothingTemptGoal：穿着这种动物的头套，它就跟着走
@@ -65,9 +65,10 @@ impl Mobs {
         }
     }
 
-    /// 原有种类想一次。step = 离上次想隔了几刻。
-    pub(super) fn think(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16, d2: f64) {
+    /// 原有种类想一次。env = 它理的那个玩家，step = 离上次想隔了几刻。
+    pub(super) fn think(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16) {
         let spec = m.kind.spec();
+        let d2 = env.flat2(m.pos);
         self.mature(m, step);
         if m.kind == Kind::Scarecrow {
             return;
@@ -112,7 +113,7 @@ impl Mobs {
         let (near, away) = (d2 < 24.0 * 24.0 && (env.pos.y - m.pos.y).abs() < 12.0, env.pos.distance(m.pos));
         // 睡觉的狐狸：有人靠近（没潜行）或天黑就醒
         if m.has(flag::SLEEP) {
-            if env.night() || m.scare > 0 || env.seen && !env.sneaking && away < 8.0 {
+            if env.night() || m.scare > 0 || self.players.iter().any(|p| p.seen && !p.sneaking && p.pos.distance(m.pos) < 8.0) {
                 m.wake();
             } else {
                 return;
@@ -130,37 +131,41 @@ impl Mobs {
             return;
         }
         // 认生的农场动物：吃的也哄不住，除非蹲着
-        let wary = self.wary_range(env, m);
-        let lured = near && away < 10.0 && tempting(m, env) && (wary.is_none() || !env.prey);
+        let lured = near && away < 10.0 && tempting(m, env) && (!env.prey || self.wary_range(env, m).is_none());
+        // 怕的、想打的可以是另一个人
+        let rival = self.rival(m);
+        let foe = rival.as_ref().unwrap_or(env);
+        let far = foe.pos.distance(m.pos);
+        let wary = self.wary_range(foe, m);
         let shy = wary.map(|range| {
             let k = |v: f32| (v / spec.speed).clamp(0.8, 2.0);
-            super::kind::Shy { range: if env.sneaking { range / 0.4 } else { range }, far: k(0.28), near: k(0.34) }
+            super::kind::Shy { range: if foe.sneaking { range / 0.4 } else { range }, far: k(0.28), near: k(0.34) }
         });
         if let Some(shy) = spec.shy.or(shy)
-            && env.seen
-            && env.prey_like()
+            && foe.seen
+            && foe.prey_like()
             && !m.has(flag::TAME)
             && !lured
-            && away < shy.range * if env.sneaking { 0.4 } else { 1.0 }
-            && (env.pos.y - m.pos.y).abs() < 8.0
+            && far < shy.range * if foe.sneaking { 0.4 } else { 1.0 }
+            && (foe.pos.y - m.pos.y).abs() < 8.0
         {
             // 已经在跑就接着跑，近了提速
-            let pace = if away < 7.0 { shy.near } else { shy.far };
+            let pace = if far < 7.0 { shy.near } else { shy.far };
             if m.act == Act::Flee && m.goal.is_some() {
                 m.pace = pace;
                 return;
             }
-            if self.n(3) < step as u32 && (m.kind == Kind::Cat || away < shy.range * 0.6 || self.sees(w, m, env.eye)) {
+            if self.n(3) < step as u32 && (m.kind == Kind::Cat || far < shy.range * 0.6 || self.sees(w, m, foe.eye)) {
                 m.act = Act::Flee;
                 if wary.is_some() {
                     self.tip("farm.msg.first_wild_animal");
                 }
-                self.wander(w, m, 14, pace, Some(env.pos));
+                self.wander(w, m, 14, pace, Some(foe.pos));
                 m.set(flag::RUN, true);
                 return;
             }
         }
-        if self.fight(w, env, m, step, away) {
+        if self.fight(w, foe, m, step, far) {
             return;
         }
         if m.act == Act::Fight || m.act == Act::Flee && m.goal.is_none() {
@@ -506,7 +511,7 @@ impl Mobs {
                     _ => false,
                 };
                 if hostile && self.sees(w, m, env.eye) {
-                    (m.target, m.grudge) = (PLAYER, 200);
+                    (m.target, m.grudge) = (env.who, 200);
                 }
             }
             // 饿了打猎
@@ -531,7 +536,7 @@ impl Mobs {
             }
             m.act = Act::Fight;
         }
-        let (pos, width, height) = if m.target == PLAYER {
+        let (pos, width, height) = if m.target == env.who {
             if !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
                 m.target = 0;
                 return false;
@@ -592,8 +597,8 @@ impl Mobs {
             if m.cooldown == 0 {
                 m.cooldown = 20;
                 let dmg = spec.damage;
-                if m.target == PLAYER {
-                    self.out.hits.push((m.kind, dmg, m.pos));
+                if m.target == env.who {
+                    self.out.hits.push((m.kind, dmg, m.pos, env.who));
                     self.foe = m.id; // 狗来帮主人
                     // 火鸡啄两下就算了
                     if m.kind == Kind::Turkey && self.n(2) == 0 {
