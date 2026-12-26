@@ -22,7 +22,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`、`mcwwindows`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
 | `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读 | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算 | 进 |
-| `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认装着，不装时树叶照原版站得住人 | 进 |
+| `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装（`--mods` 里写上才装），不装时树叶照原版站得住人 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

@@ -151,6 +151,19 @@ fn 不认识的_id() {
     });
 }
 
+// mod-loading / 测试时只装一部分模组 / 从底层搬出来的默认不装
+#[test]
+fn 从底层搬出来的默认不装() {
+    let ids = |only: Option<&[&str]>| modlist::selected(only).expect("选模组应成功").iter().map(|m| m.id).collect::<Vec<_>>();
+    let default = ids(None);
+    assert!(default.contains(&"incontrol"), "默认的模组里应有 incontrol，有 {default:?}");
+    assert!(!default.contains(&"passablefoliage"), "默认不应装 passablefoliage，有 {default:?}");
+    assert_eq!(ids(Some(&["passablefoliage"])), ["passablefoliage"], "--mods 写上它就应装上");
+    for id in modlist::OPTIONAL {
+        assert!(modlist::ALL.iter().any(|m| m.id == *id), "OPTIONAL 里的 {id} 不在模组列表里");
+    }
+}
+
 // ---------------- waddles：模组和资源（openspec 变更 mod-entities，specs/waddles/spec.md） ----------------
 //
 // 这两个测试都调 `modlist::start` 装全局注册表，所以和上面一样在子进程里跑。都不读真实 jar（CI 上跑）。
