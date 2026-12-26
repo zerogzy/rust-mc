@@ -65,7 +65,7 @@
 #### Scenario: 骑上和下来
 
 - **WHEN** 一只鸡和一头猪，执行 `ride @e[type=chicken,limit=1] mount @e[type=pig,limit=1]`，过一刻；再执行 `ride @e[type=chicken,limit=1] dismount`
-- **THEN** 鸡的脚在猪的脚上方 0.86875 格，猪走到哪跟到哪；下来以后不再跟着，在猪的碰撞箱顶上；两条都返回 1
+- **THEN** 鸡的脚在猪的脚上方 0.86875 格，猪走到哪跟到哪；下来以后不再跟着，站在猪右手边那一格的中间（`Animal.getDismountLocationForPassenger`），周围八格都站不下时在猪的碰撞箱顶上；两条都返回 1
 
 #### Scenario: 展示实体
 

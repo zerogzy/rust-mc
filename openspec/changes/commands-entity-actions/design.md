@@ -39,7 +39,7 @@
 - 每刻在生物、玩家、掉落物都走完以后，从最底下的坐骑往上摆：骑的位置 = 坐骑位置 + 坐骑的乘客点（按身体朝向转，第几个乘客取第几个点）− 骑的自己的坐骑点。点照 `EntityTypes` 抄（`passengerAttachments`、`ridingOffset`、玩家 0.6），没写的是身高、脚底。骑着的速度和摔落清零，走路动作停下。
 - 玩家骑着时每刻的身体走 `Player::ride`，位置由宿主从表里问（`Commands::seat_of_player`）；骑上了鞍的猪、驯鹿仍然走 `Game::ride`（`Host::mount`、`Host::unmount`），照样能驾驶。按潜行下来。
 - `marker` 不收乘客（`Marker.couldAcceptPassenger`）：骑它报 `commands.ride.mount.failure.generic`，`Passengers` 写在它身上的不召唤。
-- 下来：站到坐骑碰撞箱顶上（`Entity.getDismountLocationForPassenger`）；坐骑没了就留在原地；不是活物的留在原地。
+- 下来：从动物身上下来先找旁边八格里能站的（`Animal.getDismountLocationForPassenger`），都站不下和别的坐骑是站到碰撞箱顶上（`Entity.getDismountLocationForPassenger`）；坐骑没了就留在原地；不是活物的留在原地。
 - 传送骑着的实体先下来；传送坐骑，骑着的一起走。
 - 坐骑或骑的没了，那一条去掉。`kill` 坐骑不杀骑着的。
 
