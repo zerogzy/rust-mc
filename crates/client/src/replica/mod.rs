@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod commands;
 pub mod entity;
 pub mod level;
+pub mod player;
 
 use crate::game::Game;
 use crate::interact::EditWorld;

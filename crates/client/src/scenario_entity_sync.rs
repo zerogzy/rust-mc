@@ -387,7 +387,7 @@ fn 同步花多久() {
     for t in 0..200 {
         s.tick();
         let start = std::time::Instant::now();
-        local.ticked(&s.c.game, &mut replica);
+        local.ticked(&mut s.c.game, &mut replica);
         // 第一刻是全部出现，不算
         if t > 0 {
             spent.push(start.elapsed().as_secs_f64() * 1e6);
