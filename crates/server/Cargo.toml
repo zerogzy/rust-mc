@@ -13,10 +13,10 @@ account = { path = "../account" }
 game = { path = "../game" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }
+sim.workspace = true
 world.workspace = true
+glam.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }
-glam.workspace = true
-sim.workspace = true
