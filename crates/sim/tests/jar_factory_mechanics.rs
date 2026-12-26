@@ -42,8 +42,8 @@ fn every_function_parses() {
             None => println!("- `{f}`：不缺"),
         }
     }
-    // 展示实体、掉落物、实体和方块的 NBT、`nbt=`（commands-entity-data），`item`、`loot`、谓词（commands-items）已经有了，不能再列为缺
-    for have in ["实体 minecraft:item_display", "实体 minecraft:item", "实体的 NBT", "方块的 NBT", "选择器的 nbt=", "命令 item", "命令 loot", "谓词"] {
+    // 展示实体、掉落物、实体和方块的 NBT、`nbt=`（commands-entity-data），`item`、`loot`、谓词（commands-items），`advancement`（advancements）已经有了，不能再列为缺
+    for have in ["实体 minecraft:item_display", "实体 minecraft:item", "实体的 NBT", "方块的 NBT", "选择器的 nbt=", "命令 item", "命令 loot", "谓词", "命令 advancement"] {
         assert!(!by_gap.keys().any(|g| *g == have || g.starts_with(&format!("{have} "))), "还列着 {have}：{by_gap:#?}");
     }
 }
