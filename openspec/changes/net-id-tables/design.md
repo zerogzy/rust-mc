@@ -67,6 +67,8 @@ pub struct Read { pub stack: Slot, pub inside: Vec<(u32, Vec<Slot>)> }
 
 背包的外观会变而物品堆不变，所以发的一方记住上次写出来的 `ItemStack`，拿这个比，不拿 `Stack` 比。
 
+地图的画面不跟着物品，照原版 `MapItemSavedData.HoldingPlayer` 单独发 `ClientboundMapItemData`：身上（任何一格、副手、鼠标上）带着这张图的人，头一次发整张，以后只发改过的那一块；玩家标记由服务端按 `Map::marker` 算好放进 `decorations`，每 5 刻最多一次。每个人记住每张图发过的像素，拿来比出改过的矩形，不在 `Map` 里加脏标记。客户端存进副本 `replica.maps`，手上的地图照它画。
+
 ### D3 比对内容表
 
 方块状态、物品的编号是启动时按模组列表排的。配置阶段服务端发 `rust_mc:content`：每个命名空间一项，写方块状态数、物品数和名字连编号的 SHA-256。客户端和自己的比，不一样就断开，理由里写出命名空间。照 NeoForge 登录时比注册表的意思，但不改排号：两端装同一套模组才能玩。

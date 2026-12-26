@@ -11,7 +11,9 @@
 - 进游戏之前比对两端的方块状态表和物品表，不一样就断开，并写明是哪个命名空间不一样。
 - 协议版本加一。
 
-不做：背包和容器什么时候发（`net-inventory`）；地图的画面；方块实体的数据（`block-entity-sync`）。
+- 已填地图的画面发给身上带着它的人（原版的 `ClientboundMapItemData`）。
+
+不做：背包和容器什么时候发（`net-inventory`）；方块实体的数据（`block-entity-sync`）。
 
 ## Capabilities
 
