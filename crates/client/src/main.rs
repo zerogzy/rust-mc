@@ -209,6 +209,8 @@ mod scenario_menu_actions_trace;
 #[cfg(test)]
 mod scenario_game_tick_trace;
 #[cfg(test)]
+mod scenario_entity_sync_trace;
+#[cfg(test)]
 mod scenario_game_mods_trace;
 #[cfg(test)]
 mod scenario_game_tick;
