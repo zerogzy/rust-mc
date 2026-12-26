@@ -1,11 +1,15 @@
 //! 掉落物、飞着的东西（蛋、土块）、奶桶。照 `ServerEntity`、`ItemEntity`（openspec 变更 entity-sync D5）。
 
 use super::entity::{Class, Track, remove, wire};
+use crate::stack;
 use game::Game;
 use game::drops::ItemEntity;
 use protocol::game::entity::*;
-use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
+use sim::backpack::{self, Look};
 use sim::item::Stack;
+use sim::level::Level;
 use sim::mob::farm::Pail;
 use sim::mob::{PLAYER, Shot};
 use std::collections::HashMap;
@@ -22,20 +26,20 @@ pub const PAIL: u32 = 1;
 pub const MILK: u8 = 0;
 pub const SPILT: u8 = 1;
 
-/// `tag`、`title`、`comps` 是本进程表里的编号，只有内存连接两端是同一张表时才对。
-fn put_stack(s: &Stack) -> DataValue {
-    let Stack { id, count, damage, tag, title, comps } = *s;
-    let mut o = FriendlyByteBuf::new();
-    for n in [id, count as u32, damage as u32, tag, title, comps] {
-        o.write_var_int(n as i32);
-    }
-    DataValue { id: STACK, serializer: 0, value: o.into_vec().into() }
+fn put_stack(s: &Stack, lv: &Level) -> DataValue {
+    DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
 }
 
-pub fn read_stack(v: &DataValue) -> Result<Stack, CodecError> {
+/// 读出来的交给 `stack::read` 换成自己的物品堆。
+pub fn read_stack(v: &DataValue) -> Result<ItemStack, CodecError> {
     let mut i = ByteReader::new(&v.value);
-    let mut n = || i.read_var_int().map(|n| n as u32);
-    Ok(Stack { id: n()?, count: n()? as u8, damage: n()? as u16, tag: n()?, title: n()?, comps: n()? })
+    let s = ITEM_STACK.decode(&mut i)?;
+    if i.remaining() == 0 { Ok(s) } else { Err(CodecError::new(format!("物品后面多出 {} 个字节", i.remaining()))) }
+}
+
+/// 背包的外观会自己变，物品堆不变，要另外比。
+fn look(s: &Stack) -> Option<Look> {
+    backpack::is_backpack(s.id).then(|| backpack::look(s.tag))
 }
 
 fn put_int(id: u8, n: u32) -> DataValue {
@@ -51,6 +55,7 @@ pub fn read_int(v: &DataValue) -> Result<u32, CodecError> {
 struct Entry {
     at: Track,
     stack: Stack,
+    look: Option<Look>,
     /// 他那边数到几了。
     age: u32,
     halted: bool,
@@ -87,7 +92,7 @@ impl Seen {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for d in &game.drops.list {
-            self.item(d, to, ticked);
+            self.item(d, &game.lv, to, ticked);
         }
         for s in &game.mobs.shots {
             self.shot(s, to);
@@ -101,13 +106,14 @@ impl Seen {
         remove(gone, to);
     }
 
-    fn item(&mut self, d: &ItemEntity, to: &ConnectionHandle, ticked: bool) {
+    fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool) {
         let id = wire(Class::Drop, d.id);
+        let look = look(&d.stack);
         let mut changed = Vec::new();
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
-            changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
-            Entry { at: Track::new(d.pos, [0.0; 3], d.on_ground), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
+            changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
+            Entry { at: Track::new(d.pos, [0.0; 3], d.on_ground), stack: d.stack, look, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
         e.stamp = self.stamp;
         if e.taken {
@@ -122,9 +128,9 @@ impl Seen {
             let _ = to.send(ClientboundTakeItemEntity { item_id: id, player_id: wire(Class::Player, PLAYER), amount: d.stack.count as i32 });
             return;
         }
-        if e.stack != d.stack {
-            e.stack = d.stack;
-            changed.push(put_stack(&d.stack));
+        if e.stack != d.stack || e.look != look {
+            (e.stack, e.look) = (d.stack, look);
+            changed.push(put_stack(&d.stack, lv));
         }
         if ticked {
             let halted = e.real_age == d.age;

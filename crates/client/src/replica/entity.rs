@@ -2,6 +2,7 @@
 //! `handleSetEntityData`、`handleTakeItemEntity`（openspec 变更 entity-sync D2～D5）。
 //! 画法拿到的仍是 [`Mob`]、[`ItemEntity`]、[`Shot`]，画面用不到的字段是默认值。
 
+use super::items::Items as Stacks;
 use crate::game::drops::ItemEntity;
 use glam::DVec3;
 use protocol::game::entity::*;
@@ -189,7 +190,7 @@ impl Entities {
     }
 
     /// 认不认这个包。
-    pub fn packet(&mut self, p: &Received) -> bool {
+    pub fn packet(&mut self, p: &Received, stacks: &mut Stacks) -> bool {
         if let Some(p) = p.get::<ClientboundMoveEntityPosRot>() {
             self.shift(p.entity_id, p.delta, Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundMoveEntityPos>() {
@@ -202,7 +203,7 @@ impl Entities {
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
-                if let Err(e) = self.data(p.id, v) {
+                if let Err(e) = self.data(p.id, v, stacks) {
                     eprintln!("实体 {} 的状态读不出来：{e}", p.id);
                 }
             }
@@ -263,7 +264,7 @@ impl Entities {
         }
     }
 
-    fn data(&mut self, id: i32, v: &DataValue) -> Result<(), CodecError> {
+    fn data(&mut self, id: i32, v: &DataValue, stacks: &mut Stacks) -> Result<(), CodecError> {
         match unwire(id) {
             (Class::Mob, id) => {
                 let Ok(i) = self.mobs.find(id) else { return Ok(()) };
@@ -276,7 +277,7 @@ impl Entities {
             (Class::Drop, id) => {
                 let Ok(i) = self.drops.find(id) else { return Ok(()) };
                 match v.id {
-                    item::STACK => self.drops.of[i].stack = item::read_stack(v)?,
+                    item::STACK => self.drops.of[i].stack = stacks.read(&item::read_stack(v)?)?.ok_or_else(|| CodecError::new("掉落物是空的"))?,
                     item::AGE => self.drops.of[i].age = item::read_int(v)?,
                     item::HALTED => self.drops.states[i] = item::read_int(v)? != 0,
                     n => return Err(CodecError(format!("掉落物没有第 {n} 项状态"))),

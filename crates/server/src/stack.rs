@@ -191,6 +191,22 @@ pub fn plain(s: &Stack) -> ItemStack {
     out
 }
 
+/// 把物品写进别的包里。写不下的话只写是什么、几个，留一条警告。
+pub fn encode(i: &ItemStack) -> Vec<u8> {
+    let mut o = FriendlyByteBuf::new();
+    if let Err(e) = ITEM_STACK.encode(&mut o, i) {
+        world::log::warn(format!("物品 {} 写不成包：{}", i.item, e.0));
+        o = FriendlyByteBuf::new();
+        let _ = ITEM_STACK.encode(&mut o, &ItemStack::new(i.item, i.count));
+    }
+    o.into_vec()
+}
+
+/// 读 [`plain`] 写的一件物品，空的和带着内容的都不收。
+pub fn read_plain(r: &mut ByteReader) -> Result<Stack, CodecError> {
+    slot(r)?.ok_or_else(|| bad("该有物品的地方是空的"))
+}
+
 fn number(o: &mut FriendlyByteBuf, n: u32) -> Result<(), CodecError> {
     o.write_var_int(n as i32);
     Ok(())

@@ -52,7 +52,7 @@ impl Replica {
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
-        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) {
+        if self.chunk.fault.is_some() || self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) {

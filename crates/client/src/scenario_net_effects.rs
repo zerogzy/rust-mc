@@ -216,6 +216,10 @@ fn flying(id: u32) -> Flying {
 fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
     let (a, b, at) = (DVec3::new(2.25, 65.5, -1.75), DVec3::new(-0.5, 0.125, 0.75), IVec3::new(-2, 65, 3));
     let diamond = reg().item("minecraft:diamond").expect("应有钻石");
+    // 包里写的是内容，所以这几样要真的登记过
+    let firework = firework_id(&Firework { flight: 2, bursts: vec![Burst { shape: 1, colors: vec![0xFF], fade: vec![0xFF00], trail: true, twinkle: true }] });
+    let (title, comps) = (sim::item::title_id("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
+    assert!(title != 0 && comps != 0, "前提：登记得上");
     let id = |s: &str| Identifier::parse(s).expect("写死的名字");
     let plain = ParticleCmd { particle: id("rmc_test:spark"), color: None, scale: 1.0, thing: None, pos: a, count: 0, dist: b, speed: 0.25 };
     let sound = |source, sound: &str| Show::Sound { sound: sound.into(), source, pos: a, volume: 0.75, pitch: 1.25, spread: 0.0 };
@@ -242,10 +246,10 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Lid { pos: chest, open: false },
         Show::Crash { wood: vec![(a, STONE), (b, STONE)], leaves: vec![(b, STONE)] },
         Show::Trail { pos: a, vel: b },
-        Show::Firework { pos: a, vel: b, tag: 7 },
+        Show::Firework { pos: a, vel: b, tag: firework },
         Show::Flip { pos: at, i: 3 },
         Show::Tap { pos: at },
-        Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title: 8, comps: 9, id: diamond } },
+        Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title, comps, id: diamond } },
         Show::Bounce { pos: a, high: true },
         Show::Bounce { pos: a, high: false },
         Show::GunHit { off: true, muzzle: a, at: b, effects: vec!["laser", "tracer"] },

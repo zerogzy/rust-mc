@@ -687,3 +687,75 @@ fn 同名而编号不同() {
     assert!(reason.contains(MOD), "理由里要有 {MOD}：{reason}");
     assert!(!reason.contains("minecraft"), "别的命名空间没有变：{reason}");
 }
+
+// ---------------- 联机的包只用这一个编码 ----------------
+
+/// 这一行是不是自己把物品的编号写进包，或者从包里读出来：拆开 `Stack`、写字段、读进字段。
+fn by_hand(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or_default();
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let writes = ["write_", "put_int(", ".encode("].iter().any(|w| code.contains(w));
+    let reads = ["read_", "n()?", ".decode("].iter().any(|r| code.contains(r));
+    let field = ["tag", "title", "comps"].iter().any(|f| {
+        code.match_indices(f).any(|(i, _)| {
+            let (before, after) = (&code[..i], &code[i + f.len()..]);
+            let whole = !before.ends_with(ident) && !after.starts_with(ident);
+            whole && (writes && before.ends_with('.') || reads && after.starts_with(": "))
+        })
+    });
+    field || code.contains("let Stack {")
+}
+
+// net-id-tables / 联机的包只用这一个编码 / 搜代码
+#[test]
+fn 物品的编号不自己写进包() {
+    let bad = [
+        "let Stack { id, count, damage, tag, title, comps } = *s;",
+        "o.write_var_int(s.tag as i32);",
+        "changed.push(put_int(TITLE, d.stack.title));",
+        "VAR_U32.encode(o, &s.comps)?;",
+        "Ok(Stack { id: n()?, count: n()? as u8, damage: n()? as u16, tag: n()?, title: n()?, comps: n()? })",
+        "s.tag = 0; let s = Stack { tag: i.read_var_int()? as u32, ..s };",
+    ];
+    for l in bad {
+        assert!(by_hand(l), "该认出来：{l}");
+    }
+    let good = [
+        "put_stack(&mut o, &Stack { tag, ..rocket() });",
+        "backpack::show_look(s.tag, r.look.unwrap_or_default());",
+        "Show::Firework { pos, vel, tag: s.tag }",
+        "o.write_var_int(n as i32);",
+        "// 以前是 o.write_var_int(s.tag as i32);",
+        "title => Component::literal(title),",
+    ];
+    for l in good {
+        assert!(!by_hand(l), "不该算：{l}");
+    }
+
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("在 crates 下");
+    // 客户端别的地方（存档、画法）也读这几个字段，联机的只有这两个目录
+    let mut dirs: Vec<PathBuf> = ["server/src", "client/src/replica", "client/src/predict"].iter().map(|d| crates.join(d)).filter(|d| d.is_dir()).collect();
+    let (mut files, mut found) = (Vec::new(), Vec::new());
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).expect("读得了目录") {
+            let p = e.expect("读得了目录").path();
+            if p.is_dir() {
+                dirs.push(p);
+                continue;
+            }
+            let name = p.strip_prefix(crates).expect("在 crates 下").to_string_lossy().replace('\\', "/");
+            if !name.ends_with(".rs") || name == "server/src/stack.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&p).expect("读得了源码").replace("\r\n", "\n");
+            // 文件末尾的单元测试不算
+            let text = text.split("\n#[cfg(test)]\nmod tests").next().unwrap_or_default();
+            found.extend(text.lines().enumerate().filter(|(_, l)| by_hand(l)).map(|(i, l)| format!("{name}:{}: {}", i + 1, l.trim())));
+            files.push(name);
+        }
+    }
+    for must in ["server/src/effects.rs", "server/src/sync/item.rs", "client/src/replica/entity.rs"] {
+        assert!(files.iter().any(|f| f == must), "前提：扫到了 {must}");
+    }
+    assert!(found.is_empty(), "物品要用 server::stack 写和读，另一头的编号指的是别的东西：\n{}", found.join("\n"));
+}
