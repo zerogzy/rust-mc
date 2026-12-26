@@ -43,22 +43,7 @@ pub fn hunger_color(food: u32, full: u32) -> u32 {
     [0xFFFF_5555, 0xFFFF_FF55, WHITE, 0xFF55_FF55][hunger_band(food, full)]
 }
 
-/// 语言键（`Util.makeDescriptionId`）：原版和老模块的短名是 `<kind>.minecraft.<名字>`，
-/// 模组的全名 `命名空间:路径` 是 `<kind>.<命名空间>.<路径>`。
-pub fn lang_key(kind: &str, name: &str) -> String {
-    match name.split_once(':') {
-        Some((ns, path)) => format!("{kind}.{ns}.{}", path.replace('/', ".")),
-        None => format!("{kind}.minecraft.{name}"),
-    }
-}
-
-/// 物品在语言表里叫什么；没有就是它的短名。
-pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
-    let Some(it) = world::blocks::reg().item_of(id) else { return String::new() };
-    // 模组物品的短名是完整 id，翻译键是 item.<命名空间>.<路径>（26.3 Util.makeDescriptionId，见 lang_key）
-    let k = ["item", "block"].iter().find_map(|k| lang.get(&lang_key(k, it.name)));
-    k.cloned().unwrap_or_else(|| it.name.to_string())
-}
+pub use ::game::command::{item_name_in, lang_key};
 
 #[cfg(test)]
 mod lang_key_tests {
