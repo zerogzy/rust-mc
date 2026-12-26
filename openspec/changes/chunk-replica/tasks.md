@@ -13,11 +13,11 @@
 ## 3. 测试
 
 - [x] 3.1 派子代理照规格写场景测试。
-- [ ] 3.2 变异检查，写进 `review.md`。
+- [x] 3.2 变异检查，写进 `review.md`。
 
 ## 4. 收尾
 
-- [ ] 4.1 自查，写 `review.md`、`debt.md`。
+- [x] 4.1 自查，写 `review.md`、`debt.md`。
 - [ ] 4.2 合 `origin/main`，展示清单 16 个视图；跑分一轮，加载时间和帧时间写进 `bench.md`。
 - [ ] 4.3 推分支跑 CI，本机跑 `pwsh tools/ci/test.ps1 -Local`，两半在同一个提交上通过。
 - [ ] 4.4 拿 `merge.lock`，归档，合回 main，推送，删分支；写收尾说明，留言板写一行。
