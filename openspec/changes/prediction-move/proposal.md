@@ -19,7 +19,7 @@
 
 ### Modified Capabilities
 
-无。
+- `remote-world`：「自己走路」里报来的位置要先过检查。场景不变。
 
 ## Impact
 
