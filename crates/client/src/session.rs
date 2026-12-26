@@ -189,7 +189,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
 /// 结构从哪些包读，照加载的次序：模组 jar（按文件名），再世界 `datapacks` 目录里的包（按名字；目录要有
 /// `pack.mcmeta`，和命令读数据包的规矩一样）。
 fn structure_packs(datapacks: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
-    let mut out: Vec<std::path::PathBuf> = modjar::get().jars.iter().map(|j| j.path.clone()).collect();
+    let mut out: Vec<std::path::PathBuf> = modjar::get().jars.iter().filter_map(|j| j.path.clone()).collect();
     if let Some(rd) = datapacks.and_then(|d| std::fs::read_dir(d).ok()) {
         let zip = |p: &std::path::Path| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"));
         let mut packs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.join("pack.mcmeta").is_file() || zip(p)).collect();
