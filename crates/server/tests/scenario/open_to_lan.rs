@@ -155,7 +155,7 @@ impl Rig {
         self.s.requests(&mut self.g, &mut Empty);
         self.g.lv.time += 1;
         self.g.pass_time();
-        self.s.send(&self.g);
+        self.s.send(&mut self.g);
         self.local.tick(&mut ());
         self.local.process(&mut self.heard, |heard: &mut Vec<Received>, e| match e {
             ClientEvent::Disconnected { reason, .. } => panic!("本地玩家断开了：{reason}"),

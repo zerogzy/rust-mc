@@ -55,6 +55,4 @@ modtest = { path = "../modtest" }
 account = { path = "../account", features = ["fake-server"] }
 # 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
 real_earth = { path = "../../mods/real_earth" }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_Time"] }
+server = { path = "../server", default-features = false, features = ["testkit"] }

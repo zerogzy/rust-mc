@@ -1,7 +1,8 @@
-//! 把配置、名单和连接接在一起。照 `DedicatedServer`、`MinecraftServer`，还没有世界。
+//! 把配置、名单、连接和世界接在一起。照 `DedicatedServer`、`MinecraftServer`。
 
 mod accounts;
 mod commands;
+mod level;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -10,22 +11,30 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use account::AccountServer;
+use ::game::{Client, Game};
+use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
+use protocol::game::chunk::ServerboundChunkBatchReceived;
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
 use protocol::*;
+use sim::commands::Me;
+use sim::player::GameMode;
+use world::BlockId;
 use world::id::Identifier;
 
 use self::accounts::{Accounts, EMBEDDED, Note};
-use self::commands::Engine;
-use crate::chat::{self, Request};
+use self::level::{Level, Step};
+pub use self::level::WorldSetup;
+use crate::Server;
+use crate::chat;
 use crate::console::Console;
 use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
+use crate::words::Words;
 
 /// 证书和私钥，两段 PEM 写在一个文件里。
 const IDENTITY_FILE: &str = "rmc-identity.pem";
@@ -67,15 +76,17 @@ impl fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
+/// 名单命令、登录检查、状态要的那几样。[`Server::players`] 里也有连接：登录检查时它正被借着，看不到。
 struct Online {
     connection: ConnectionHandle,
     profile: GameProfile,
-    entity_id: i32,
+    /// 在 `Game` 里的编号，也是实体编号。
+    id: u32,
     allows_listing: bool,
     last_action: Instant,
 }
 
-/// 除了连接以外的全部状态。单独一个类型是因为 `ServerConnectionListener` 处理时要借走它。
+/// 除了连接和世界以外的全部状态。单独一个类型是因为收包、执行命令时要和那两样分开借。
 struct State {
     dir: PathBuf,
     properties: DedicatedServerProperties,
@@ -84,19 +95,20 @@ struct State {
     account_server: Option<Arc<AccountServer>>,
     /// 自己带着的账号服务器（`rmc-account-server=embedded`）。
     accounts: Option<Accounts>,
-    /// 执行命令时拿出去，执行完放回来。
-    engine: Option<Engine>,
-    /// 0～4 级各能用哪些命令，发给客户端的包。
-    command_trees: [AnyPacket; 5],
-    /// 自动存盘开着没有（`save-off`）；还没有世界，没有东西要自动存。
+    /// 语言键怎么说，和 `Game` 里的是同一份。
+    words: Arc<Words>,
+    /// 自动存盘开着没有（`save-off`）。
     auto_save: bool,
+    /// 有命令要存世界。
+    save_world: bool,
+    /// 已经说过世界存不了，好了以后再坏才再说。
+    save_failed: bool,
     /// 命令要停服务器，到这时候停。
     stop_at: Option<Instant>,
     data: Arc<ServerData>,
     favicon: Option<Bytes>,
     /// 按进来的先后。
     online: Vec<Online>,
-    next_entity_id: i32,
     idle_timeout: Option<Duration>,
     ticks: u32,
     /// 还没有结果的那次检查，见 [`check_account_server`]。
@@ -106,8 +118,9 @@ struct State {
 }
 
 pub struct DedicatedServer {
-    // 先丢 listener 再丢 net，次序就是写的次序
-    listener: ServerConnectionListener,
+    // 先丢 server 里的 listener 再丢 net，次序就是写的次序
+    server: Server,
+    level: Level,
     state: State,
     tick: Duration,
     fingerprint: String,
@@ -116,8 +129,8 @@ pub struct DedicatedServer {
 }
 
 impl DedicatedServer {
-    /// 读 `dir` 下的 `server.properties`、四个名单和证书，没有的生成，然后开始监听。
-    pub fn start(dir: &Path, tuning: Tuning) -> Result<DedicatedServer, StartError> {
+    /// 读 `dir` 下的 `server.properties`、四个名单和证书，没有的生成，开始监听，再打开 `level-name` 那个世界。
+    pub fn start(dir: &Path, tuning: Tuning, setup: WorldSetup) -> Result<DedicatedServer, StartError> {
         let (properties, warnings) = DedicatedServerProperties::load(&dir.join("server.properties"))
             .map_err(|e| StartError(format!("server.properties 读不了：{e}")))?;
         let player_list = PlayerList::load(dir, properties.white_list);
@@ -155,7 +168,6 @@ impl DedicatedServer {
             StartError(format!("端口绑不上（是不是已经开着一个服务器？）：{e}"))
         })?;
 
-        let protocols = Protocols::game(Arc::default()).map_err(|e| StartError(e.to_string()))?;
         let account_root = accounts.as_ref().map_or_else(|| properties.rmc_account_server.clone(), Accounts::root);
         let account_server = (properties.online_mode && !account_root.is_empty()).then(|| Arc::new(AccountServer::new(&account_root)));
         let options = ServerOptions {
@@ -166,7 +178,9 @@ impl DedicatedServer {
             ..Default::default()
         };
         let idle = Duration::from_secs(properties.player_idle_timeout.max(0) as u64 * 60);
-        let engine = Engine::new(&properties);
+        // 端口绑上了才碰世界，照原版的次序：同一个目录开第二个服务器时不会动到它
+        let (level, level_warnings) =
+            Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
         let mut state = State {
             dir: dir.to_owned(),
             data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
@@ -174,12 +188,12 @@ impl DedicatedServer {
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
             accounts,
-            command_trees: engine.command_trees(),
-            engine: Some(engine),
+            words: level.game.cmd.words.clone(),
             auto_save: true,
+            save_world: false,
+            save_failed: false,
             stop_at: None,
             online: Vec::new(),
-            next_entity_id: 1,
             idle_timeout: tuning.idle_timeout.or(Some(idle)).filter(|d| !d.is_zero()),
             ticks: 0,
             account_check: account_server.map(check_account_server),
@@ -189,7 +203,8 @@ impl DedicatedServer {
             properties,
         };
         state.info(format!("启动服务器，版本 {GAME_VERSION}"));
-        warnings.into_iter().for_each(|w| state.warn(w));
+        warnings.into_iter().chain(level_warnings).for_each(|w| state.warn(w));
+        state.info(format!("打开世界 {}，种子 {}", state.properties.level_name, level.seed()));
         match load_icon(&dir.join("server-icon.png")) {
             Ok(icon) => state.favicon = icon,
             Err(why) => state.warn(why),
@@ -218,7 +233,8 @@ impl DedicatedServer {
             state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
         }
         Ok(DedicatedServer {
-            listener: ServerConnectionListener::new(listener, protocols, options),
+            server: Server::new(listener, options).map_err(|e| StartError(e.to_string()))?,
+            level,
             state,
             tick: tuning.tick,
             fingerprint,
@@ -227,10 +243,26 @@ impl DedicatedServer {
         })
     }
 
-    /// 一刻：连接、包、空闲、延迟。
+    /// 一刻：连接和进出、命令、世界、发出去（openspec 变更 dedicated-world D4）。
     pub fn tick(&mut self) {
-        self.listener.tick(&mut self.state);
-        self.process();
+        self.receive();
+        self.requests();
+        let pause = self.state.properties.pause_when_empty_seconds;
+        if self.level.tick(pause, self.state.auto_save) == Step::Paused {
+            self.state.info(format!("{pause} 秒没有人，世界停下了"));
+        }
+        let failed = self.level.save_failed();
+        if failed && !self.state.save_failed {
+            self.state.warn("世界没有存成，下次存盘再写".into());
+        }
+        self.state.save_failed = failed;
+
+        let Level { game, edit, view, .. } = &mut self.level;
+        self.server.chat(game);
+        self.server.send(game);
+        let (game, view) = (&*game, *view);
+        self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
+
         self.state.tick();
         self.state.log_list_warnings();
         self.halt_if_asked();
@@ -243,14 +275,45 @@ impl DedicatedServer {
         }
     }
 
-    fn process(&mut self) {
-        self.listener.process(&mut self.state, |state, event| match event {
-            ServerEvent::PlayerJoined { connection, profile, information } => {
-                state.joined(connection, profile, information)
+    fn receive(&mut self) {
+        for event in self.server.receive(&mut self.level.game, &mut self.state) {
+            match event {
+                ServerEvent::PlayerJoined { connection, profile, information } => self.joined(connection, profile, information),
+                ServerEvent::PlayerLeft { connection, reason } => {
+                    if let Some(id) = self.state.left(&connection, &reason) {
+                        self.level.leave(id);
+                    }
+                }
+                // 客户端自己回的，不是玩家在动
+                ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() => {}
+                // 聊天和命令由 [`Self::requests`] 办
+                ServerEvent::Packet { connection, .. } => {
+                    if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
+                        p.last_action = Instant::now();
+                    }
+                }
             }
-            ServerEvent::PlayerLeft { connection, reason } => state.left(&connection, &reason),
-            ServerEvent::Packet { connection, packet } => state.packet(&connection, &packet),
-        });
+        }
+    }
+
+    /// 照 `PlayerList.placeNewPlayer`。
+    fn joined(&mut self, connection: ConnectionHandle, profile: GameProfile, information: ClientInformation) {
+        let p = &self.state.properties;
+        let forced = p.force_gamemode.then(|| level::mode(p.gamemode));
+        let client = Client { language: information.language, view_distance: information.view_distance.into(), ..Default::default() };
+        let id = match self.level.join(Me::new(&profile.name, profile.id.0), self.state.permission_of(&profile), client, forced) {
+            Ok(id) => id,
+            Err(why) => {
+                self.state.warn(format!("没让 {} 进来，他的存档读不了：{why}", profile.name));
+                return connection.disconnect(Component::literal(why));
+            }
+        };
+        if let Some(p) = self.server.players.iter_mut().find(|p| p.connection == connection) {
+            p.id = Some(id);
+        }
+        let mode = self.level.game.body_of(id).map_or(GameMode::Survival, |p| p.mode);
+        let _ = connection.send(self.state.login_packet(id, mode));
+        self.state.joined(connection, profile, information.allows_listing, id);
     }
 
     /// 按刻的节奏跑到停下，返回进程的退出码。
@@ -279,36 +342,48 @@ impl DedicatedServer {
         self.running
     }
 
-    /// 关服务器，照 `MinecraftServer.stopServer`：带原因断开所有人，存名单。再调什么也不做。
+    /// 关服务器，照 `MinecraftServer.stopServer`：带原因断开所有人，存名单和世界，写完才返回。再调什么也不做。
     pub fn halt(&mut self) {
         if !std::mem::replace(&mut self.running, false) {
             return;
         }
         self.state.info("正在停止服务器".into());
-        self.listener.stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
-        self.process();
+        self.server.listener_mut().stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
+        self.receive();
         self.state.player_list.save();
         self.state.log_list_warnings();
+        self.level.close();
         let end = Instant::now() + STOP_LINGER;
-        while self.listener.listener().connection_count() > 0 && Instant::now() < end {
+        while self.server.listener().listener().connection_count() > 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.state.accounts = None;
     }
 
-    /// 执行控制台的一行，返回要显示的行。
-    pub fn execute_console(&mut self, line: &str) -> Vec<String> {
-        let out = self.state.console_command(line);
-        self.halt_if_asked();
-        out
+    /// 权威一侧的世界。
+    pub fn game(&self) -> &Game {
+        &self.level.game
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.level.game
+    }
+
+    /// 那一格是什么；没加载是 None。
+    pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        self.level.edit.store.block(x, y, z)
+    }
+
+    pub fn seed(&self) -> i64 {
+        self.level.seed()
     }
 
     pub fn quic_addr(&self) -> Option<SocketAddr> {
-        self.listener.listener().quic_addr()
+        self.server.listener().listener().quic_addr()
     }
 
     pub fn ws_addr(&self) -> Option<SocketAddr> {
-        self.listener.listener().ws_addr()
+        self.server.listener().listener().ws_addr()
     }
 
     /// QUIC 证书的指纹，客户端用它认服务器。
@@ -422,39 +497,24 @@ impl State {
         }
     }
 
-    /// 照 `PlayerList.placeNewPlayer` 里和世界无关的部分。
-    fn joined(&mut self, connection: ConnectionHandle, profile: GameProfile, information: ClientInformation) {
-        let entity_id = self.next_entity_id;
-        self.next_entity_id = self.next_entity_id.checked_add(1).unwrap_or(1);
+    /// 已经进了世界、发过 `login`。玩家列表由 [`Server::send`] 发。
+    fn joined(&mut self, connection: ConnectionHandle, profile: GameProfile, allows_listing: bool, id: u32) {
         let address = match connection.transport().info().ip {
             Some(ip) if self.properties.log_ips => ip.to_string(),
             _ => "<ip address withheld>".into(),
         };
-        self.info(format!("{}[{address}] 登录，实体编号 {entity_id}，UUID {}", profile.name, profile.id));
-
-        let _ = connection.send(self.login_packet(entity_id));
-        let online = Online {
-            connection,
-            entity_id,
-            allows_listing: information.allows_listing,
-            last_action: Instant::now(),
-            profile: profile.clone(),
-        };
-        self.send_to_all(chat::joined(vec![online.info()]));
-        self.online.push(online);
-        let entries = self.online.iter().map(Online::info).collect();
-        let newcomer = &self.online.last().expect("刚放进去").connection;
-        let _ = newcomer.send(chat::joined(entries));
+        self.info(format!("{}[{address}] 登录，实体编号 {id}，UUID {}", profile.name, profile.id));
+        self.online.push(Online { connection, id, allows_listing, last_action: Instant::now(), profile: profile.clone() });
         self.names.add(&profile);
         self.send_permission_level(profile.id);
         self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
     }
 
-    fn login_packet(&self, player_id: i32) -> ClientboundLogin {
+    fn login_packet(&self, id: u32, mode: GameMode) -> ClientboundLogin {
         let p = &self.properties;
         let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
         ClientboundLogin {
-            player_id,
+            player_id: id as i32,
             hardcore: p.hardcore,
             levels: vec![overworld],
             max_players: p.max_players,
@@ -467,7 +527,11 @@ impl State {
                 dimension_type: overworld,
                 dimension: overworld,
                 seed: 0,
-                game_type: GameType::ALL.get(p.gamemode as usize).copied().unwrap_or(GameType::Survival),
+                game_type: match mode {
+                    GameMode::Survival => GameType::Survival,
+                    GameMode::Creative => GameType::Creative,
+                    GameMode::Spectator => GameType::Spectator,
+                },
                 previous_game_type: None,
                 is_debug: false,
                 is_flat: false,
@@ -480,32 +544,15 @@ impl State {
         }
     }
 
-    fn left(&mut self, connection: &ConnectionHandle, reason: &LeaveReason) {
-        let Some(i) = self.online.iter().position(|p| p.connection == *connection) else { return };
+    /// 返回走了的是几号；没进成世界的是 None。
+    fn left(&mut self, connection: &ConnectionHandle, reason: &LeaveReason) -> Option<u32> {
+        let i = self.online.iter().position(|p| p.connection == *connection)?;
         let gone = self.online.remove(i);
         if let LeaveReason::Disconnected(reason) = reason {
             self.info(format!("{} 断开：{reason}", gone.profile.name));
         }
-        self.send_to_all(ClientboundPlayerInfoRemove { profile_ids: vec![gone.profile.id] });
         self.broadcast(Component::translatable_with("multiplayer.player.left", [gone.profile.name]));
-    }
-
-    fn packet(&mut self, connection: &ConnectionHandle, packet: &Received) {
-        // 离开以后还会收到他早先发的包
-        let Some(i) = self.online.iter().position(|p| p.connection == *connection) else { return };
-        let player = &mut self.online[i];
-        player.last_action = Instant::now();
-        match Request::read(packet) {
-            Some(Err(reason)) => player.connection.disconnect(reason),
-            Some(Ok(Request::Chat(message))) => {
-                let args = [player.profile.name.clone(), message];
-                self.broadcast(Component::translatable_with("chat.type.text", args));
-            }
-            Some(Ok(Request::Command(command))) => self.player_command(i, &command),
-            Some(Ok(Request::Suggestions { id, command })) => self.player_suggestions(i, id, &command),
-            // 其余的包要有世界才有意义
-            None => {}
-        }
+        Some(gone.id)
     }
 }
 
