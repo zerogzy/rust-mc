@@ -162,7 +162,7 @@ fn 从底层搬出来的默认不装() {
     let ids = |only: Option<&[&str]>| modlist::selected(only).expect("选模组应成功").iter().map(|m| m.id).collect::<Vec<_>>();
     let default = ids(None);
     assert!(default.contains(&"incontrol"), "默认的模组里应有 incontrol，有 {default:?}");
-    for id in ["passablefoliage", "real_earth", "betterdays"] {
+    for id in ["passablefoliage", "real_earth", "betterdays", "polymorph", "realcamera"] {
         assert!(!default.contains(&id), "默认不应装 {id}，有 {default:?}");
     }
     assert_eq!(ids(Some(&["passablefoliage"])), ["passablefoliage"], "--mods 写上它就应装上");

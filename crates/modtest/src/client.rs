@@ -20,6 +20,9 @@ pub enum DrawKind {
     Text,
     /// `fill`：色块。`x`、`y` 是 (x0, y0)，`w`、`h` 是 x1 − x0、y1 − y0。
     Fill,
+    /// `item`、`item_tooltip`：`name` 是物品名。
+    Item,
+    Tooltip,
     /// [`draw_hud`] 轮到原版层时记的标记，`name` 是层的 id（`minecraft:player_health`、`minecraft:food_level`）。
     Vanilla,
 }
@@ -105,8 +108,14 @@ impl GuiGraphics for Recorded {
     fn text_width(&mut self, s: &str) -> i32 {
         6 * s.chars().count() as i32
     }
+    fn item(&mut self, stack: &Stack, x: i32, y: i32) {
+        self.push(DrawKind::Item, stack.name(), x, y, 0.0, 0.0, 16, 16, 0, 0, u32::MAX, false);
+    }
+    fn item_tooltip(&mut self, stack: &Stack, x: i32, y: i32) {
+        self.push(DrawKind::Tooltip, stack.name(), x, y, 0.0, 0.0, 0, 0, 0, 0, u32::MAX, false);
+    }
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
-        self.push(DrawKind::Fill, "", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
+        self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
     }
 }
 
