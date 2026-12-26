@@ -39,8 +39,8 @@
 
 #### Scenario: 用物品点方块
 
-- **WHEN** 进度的条件是 `item_used_on_block`，`location` 里要求方块是石头、工具是木棍；玩家拿木棍点石头，再拿木棍点泥土
-- **THEN** 点石头时按 `any_block_use` 写的那份达成，按 `item_used_on_block` 写的要物品真的用上了才达成；点泥土时都不达成
+- **WHEN** 进度的条件是 `item_used_on_block`，`location` 里要求方块是去皮橡木原木、工具是铁斧；玩家拿铁斧点泥土，再拿铁斧点橡木原木
+- **THEN** 点泥土时什么也没发生，不达成；点橡木原木时去了皮，按 `item_used_on_block` 和 `any_block_use` 写的都达成
 
 #### Scenario: 放方块
 

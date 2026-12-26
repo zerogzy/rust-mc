@@ -14,9 +14,9 @@
 
 ### D1 触发用一个队列，不当场调
 
-玩家做事的代码在 `game`、`sim` 各处，手里没有命令引擎。它们往 `Level::done`（`Vec<Done>`）里记一条，写清楚当时的东西：哪一格、当时是什么方块、手里是什么。命令引擎每刻开头（记分准则之后、`#minecraft:load` 和 `#minecraft:tick` 之前）取走，逐条判断。
+玩家做事的代码在 `game`、`sim` 各处，手里没有命令引擎。它们往 `Level::notes` 里记一条（`Notes::add`；生物的代码手里没有 `Level`，先记在 `mob::Out::done`），写清楚当时的东西：哪一格、当时是什么方块、手里是什么。命令引擎每刻开头（记分准则之后、`#minecraft:load` 和 `#minecraft:tick` 之前）取走，逐条判断。
 
-原版是当场判断、当场跑奖励里的函数。差别：函数晚到这一刻的命令阶段才跑，手上的动作和它在同一刻；生物打伤玩家这类世界里发生的事晚一刻。没人听的事不记：`Level::listening` 是一组位，载入数据包时按有监听的触发器设好，记之前先看一眼。
+原版是当场判断、当场跑奖励里的函数。差别：函数晚到这一刻的命令阶段才跑，手上的动作和它在同一刻；生物打伤玩家这类世界里发生的事晚一刻。没人听的事不记：`Notes::on` 是一组位，引擎每刻取走以后、收回进度时按有监听的触发器设好，记之前先看一眼。例外是合成：做过的配方要学会，没人听也记。
 
 不选“把引擎传进各处”：要改几十个函数的参数，还要解开 `Game` 的借用。
 
@@ -25,13 +25,15 @@
 物品栏变化、走进方块、药水效果变化、每刻、位置这几种不在各处记，引擎每刻拿现在的和上一刻的比：
 
 - 物品栏：41 格（主栏、盔甲、副手）逐格比，变了的格子各触发一次 `inventory_changed`。原版在 `broadcastChanges` 里也是逐格比，刚进世界时上一次的是空的，所以身上有的东西各触发一次；这里相同。
-- `enter_block`：玩家碰撞箱（缩 1e-5）碰到的每一格每刻触发一次（`Entity.checkInsideBlocks`），空气也算。
+- `enter_block`：玩家碰撞箱（缩 1e-5）碰到的每一格每刻触发一次（`Entity.checkInsideBlocks`），空气不算。
 - `location`：每 20 刻一次；`tick`：每刻一次。
 - 效果：有哪些、几级，变了触发一次。
+- 骑上、上床：从没有到有触发一次。摔落：`fall_distance` 大于 0 时记下起点，回到 0 而且还活着时触发。
+- 耐久：同一格里还是那件东西、磨损多了，触发 `item_durability_changed`。用坏了消失的那一下看不出来（`debt.md`）。
 
 ### D3 判断
 
-每个条件读成 `Arc<dyn Fn(&mut Ctx, &Done) -> bool>`，里面用 `loot::P` 的谓词。实体谓词放在 `this` 上（原版 `EntityPredicate.createContext`：origin 是玩家的位置，`this` 是那个实体）；`location` 谓词的参数是 `this`（玩家）、`origin`（方块中心）、`block`、`block_entity`、`tool`。
+每个条件读成 `Arc<dyn Fn(&mut Env, &Done) -> bool>`，里面用 `loot::P` 的谓词。实体谓词放在 `this` 上（原版 `EntityPredicate.createContext`：origin 是玩家的位置，`this` 是那个实体）；`location` 谓词的参数是 `this`（玩家）、`origin`（方块中心）、`block`、`block_entity`、`tool`。
 
 照 `SimpleCriterionTrigger.trigger`：先把全部对得上的收集起来，再逐个给，所以一次触发里前一个的奖励函数不影响后一个判断。同一个条件给过了（`award` 返回 false）不再触发，收回以后重新听。
 
@@ -57,7 +59,7 @@
 
 ### D7 存档
 
-`Commands::save` 里多一项 `advancements`：`{id: {"criteria": {名字: "yyyy-MM-dd HH:mm:ss Z"}, "done": bool}}`，照 `AdvancementProgress` 的写法，只存有进展的。读档时找不到的 id 留着不丢（原版丢掉并警告）：引擎里常见的情况是官方 jar 没装好就开了世界，丢掉就找不回来。重载时保留全部进度，按新的文件重新算完成没有，照 `PlayerAdvancements.checkForAutomaticTriggers` 给没有条件要求的进度。
+`Commands::save` 里多一项 `advancements`：`{id: {"criteria": {名字: "yyyy-MM-dd HH:mm:ss Z"}, "done": bool}}`，照 `AdvancementProgress` 的写法，只存有进展的。读档时找不到的 id 留着不丢（原版丢掉并警告）：引擎里常见的情况是官方 jar 没装好就开了世界，丢掉就找不回来。重载时保留全部进度，按新的文件重新算完成没有。
 
 ### D8 提示
 
