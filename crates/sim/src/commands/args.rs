@@ -58,6 +58,8 @@ pub(crate) enum Ty {
     Dimension { goes: bool },
     Heightmap,
     Biome,
+    /// id 或 `#标签`，执行时才查有没有（`ResourceOrTagKeyArgument`）。
+    IdOrTag,
     Block,
     BlockTest,
     Item,
@@ -706,6 +708,11 @@ impl Ty {
                     missing.ignored.push(format!("群系 {id}"));
                 }
                 Arg::Function { tag, id }
+            }
+            Ty::IdOrTag => {
+                let tag = r.peek() == Some('#');
+                r.cursor += tag as usize;
+                Arg::Function { tag, id: read_id(r)? }
             }
             Ty::Block => {
                 if r.peek() == Some('#') {

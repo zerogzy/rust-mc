@@ -164,6 +164,9 @@ impl Game {
     fn mob_tick(&mut self, w: &mut impl EditWorld, aim: Option<IVec3>) {
         self.survey(&*w, aim);
         let env = self.mob_env();
+        // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
+        self.lv.brief_mobs(&mut self.mobs);
+        self.lv.brief(&mut self.player);
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);
         self.mobs.run_effect_cmds(&crate::access::Sight(&*w), &env, &mut self.lv);
@@ -251,8 +254,10 @@ impl Game {
         }
         for (kind, damage, from, _) in out.hits {
             if self.player.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
-                if kind == sim::mob::Kind::Bee {
-                    self.player.affect(sim::vitals::Effect::Poison, 200, 0);
+                // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
+                let poison = self.lv.difficulty.bee_poison();
+                if kind == sim::mob::Kind::Bee && poison > 0 {
+                    self.player.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 // LivingEntity.knockback(0.4)：击退抗性（护甲材料）按比例减，减完没了就不动
                 let k = 0.4 * (1.0 - self.player.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
@@ -522,6 +527,7 @@ impl Game {
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
+        self.lv.brief(&mut self.player);
         let before = self.player.pos;
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();

@@ -304,7 +304,7 @@ impl Mobs {
         if m.kind != Kind::Cow || m.target != env.who {
             return false;
         }
-        if m.has(flag::TRUST) || m.baby() || !env.prey || away > 24.0 || m.grudge == 0 {
+        if m.has(flag::TRUST) || m.baby() || !self.can_hit(env) || away > 24.0 || m.grudge == 0 {
             m.target = 0;
             m.stop();
             return false;
@@ -624,9 +624,10 @@ impl Mobs {
             return None;
         }
         // 从这儿往下都算“在挤奶”
+        let fair = self.can_hit(env);
         let m = &mut self.list[i];
         if !m.kept() {
-            if env.prey {
+            if fair {
                 (m.target, m.grudge, m.care.warn, m.care.roar) = (env.who, 420, 20, 0);
                 m.set(flag::KEEP, true);
                 self.out.cry(pos, "entity.cow.hurt", 0.4, 1.0);
@@ -901,7 +902,7 @@ impl Mobs {
 
     /// 夜里闻着味来的狼群和狐狸（夜里隔 80 刻，每个玩家看一次）。
     pub(super) fn raid(&mut self, v: &impl View, env: &Env) {
-        if !env.seen {
+        if !env.seen || !self.world.spawn {
             return;
         }
         for (prey, hunter, odds) in [(Kind::Sheep, Kind::Wolf, 0.22), (Kind::Chicken, Kind::Fox, 0.25)] {

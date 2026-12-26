@@ -106,12 +106,13 @@ impl GeneratorData {
     }
 
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
-    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf]) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
         let jar = crate::paths::jar();
         let (settings, dimension) = (stem.settings.clone(), stem.dimension);
-        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default() };
+        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar: jar.as_deref(), bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }
 }
@@ -645,6 +646,15 @@ pub struct WorldData {
     /// 世界出生点；没有这一项的世界（别的预设、旧存档）用原点（openspec 变更 vanilla-spawn）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_spawn: Option<[i32; 3]>,
+    /// 世界出生点的朝向：偏航、俯仰；是 0、0 时不写（openspec 变更 commands-rules）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_spawn_angle: Option<[f32; 2]>,
+    /// 玩家的重生点是 `spawnpoint` 定的：俯仰角；睡床定的不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn_forced: Option<f32>,
+    /// 游戏规则、难度、默认游戏模式（`sim::gamerules::save`）；没有这一项的旧存档用默认值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_rules: Option<serde_json::Value>,
 }
 
 /// 养殖的零碎：牛肚子下面的桶、喂食器、采空了的花（还要多久）、说过的提示。
@@ -926,7 +936,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None, world_spawn: None }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, player, drops, level, mobs: Some(mobs), hives, ranch, ess: Default::default(), commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None }
     }
 
     /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。

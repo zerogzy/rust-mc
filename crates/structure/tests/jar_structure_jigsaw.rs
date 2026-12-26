@@ -86,7 +86,14 @@ fn jars_load_without_warnings() {
     assert_eq!((in_namespace("minecraft:"), in_namespace("kattersstructures:")), (28, 41));
     let mut expected_ids: Vec<&str> = structure_cases(&section(&text, "structures")).iter().map(|c| c.id).collect();
     expected_ids.dedup();
-    assert_eq!(ids, expected_ids, "拼图式结构的清单");
+    // 导出程序把注册表按 id 的字符串排了序（Dump.java 的 sorted()）；structure_ids() 是原版注册表的次序（先路径后命名空间），排成一样的再比
+    let mut sorted_ids = ids.clone();
+    sorted_ids.sort();
+    assert_eq!(sorted_ids, expected_ids, "拼图式结构的清单");
+    let mut registry_ids = ids.clone();
+    registry_ids.sort_by(|a, b| ::structure::registry::registry_order(a, b));
+    assert_eq!(ids, registry_ids, "清单要照注册表的次序");
+    assert!(ids.iter().position(|id| *id == "kattersstructures:armory") > ids.iter().position(|id| *id == "minecraft:ancient_city"), "ancient_city 的路径在 armory 前面");
 }
 
 // 能力 structure-jigsaw / 需求 拼接 / 场景 废弃营地和村庄逐片一致

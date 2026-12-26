@@ -1,5 +1,6 @@
 //! 会随时间变的：作物生长、草蔓延、树叶凋落、铜生锈、火烧、冰雪融化；骨粉。全部照原版各方块类的 randomTick / performBonemeal。
 
+use crate::gamerules::Rule;
 use crate::level::{Kind, kind};
 use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, base, ccw, cw, dir_named, face, facing_of, named, num, on, tag, vec, with, withb};
 use crate::rules::rules;
@@ -42,6 +43,8 @@ impl Edits<'_> {
 
     /// `centers` 周围的区块里每个区段随机挑 3 格。`Level::tick_all` 每刻调；`pub` 只为基准程序（bench_hooks）单独量它。
     pub fn random_ticks(&mut self, centers: &[IVec3], radius: i32) {
+        // 规则 `random_tick_speed`：每个区段每刻挑几格
+        let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         for (x, z) in columns(centers, radius) {
             let mask = self.world.growing(x, z);
             if mask == 0 || !self.world.loaded(x, z) {
@@ -52,7 +55,7 @@ impl Edits<'_> {
                     continue;
                 }
                 let sy = self.height.section_y(i);
-                for _ in 0..3 {
+                for _ in 0..speed {
                     let r = self.lv.random();
                     let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
                     let id = self.get(p);
@@ -479,7 +482,7 @@ impl Edits<'_> {
     }
 
     fn spread_vine(&mut self, p: IVec3, id: BlockId) {
-        if self.int(4) != 0 {
+        if !self.lv.game_rules.on(Rule::SPREAD_VINES) || self.int(4) != 0 {
             return;
         }
         let d = self.int(6) as usize;
@@ -817,6 +820,10 @@ impl Edits<'_> {
     fn burn(&mut self, p: IVec3, id: BlockId) {
         let t = 30 + self.int(10) as u64;
         self.lv.schedule(p, t, 0, false);
+        // 规则 `fire_spread_radius_around_player`：附近没有玩家时火不变、不灭、不蔓延
+        if !self.lv.fire_spreads_at(p) {
+            return;
+        }
         if !self.fire_ok(p) {
             self.set(p, AIR);
             return;
@@ -892,10 +899,13 @@ impl Edits<'_> {
                 self.set(p, withb(id, "lit", true));
                 true
             }
+            // TntBlock.useItemOn：点着了才拿掉方块、才算用了打火石
             Kind::Tnt => {
-                self.set(p, AIR);
-                self.prime(p, id, 80);
-                true
+                let lit = self.prime(p, id, 80);
+                if lit {
+                    self.set(p, AIR);
+                }
+                lit
             }
             _ if id == AIR && self.fire_ok(p) => {
                 let s = self.fire_state(p, 0);
@@ -908,6 +918,9 @@ impl Edits<'_> {
 
     /// LavaFluid.randomTick：岩浆点着附近能烧的。
     fn lava_fire(&mut self, p: IVec3) {
+        if !self.lv.fire_spreads_at(p) {
+            return;
+        }
         let hot = |e: &Self, q: IVec3| reg().state(e.get(q)).flag(flag::LAVA_IGNITES);
         let n = self.int(3);
         if n > 0 {

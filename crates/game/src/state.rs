@@ -45,12 +45,16 @@ pub struct Game {
     pub search: Option<std::time::Instant>,
     /// 世界出生点（26.3 `LevelData.getRespawnData`）。None = 这种世界没有，用原点。
     pub world_spawn: Option<IVec3>,
+    /// 世界出生点的朝向：偏航、俯仰（`RespawnData.yaw`、`pitch`；`setworldspawn` 定）。
+    pub world_spawn_angle: [f32; 2],
     /// 正在世界出生点周围找落脚的地方。
     pub seek: Option<crate::spawn::Search>,
     /// 点了重生，等重生点那一列加载好。
     pub respawning: bool,
     /// 重生点：床头、朝向。
     pub spawn: Option<(IVec3, f32)>,
+    /// 重生点是 `spawnpoint` 定的（`RespawnConfig.forced`）：不用是床，值是俯仰角。None = 睡床定的。
+    pub spawn_forced: Option<f32>,
     /// 床上躺着：(床头, 躺了几刻)。
     pub sleep: Option<(IVec3, u32)>,
     /// 画面黑到哪了（Player.sleepCounter：醒来后 100..110 淡出）。
@@ -72,6 +76,8 @@ pub struct Game {
     pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
     pub told: std::collections::BTreeSet<String>,
+    /// 结构模板里带的、引擎没有的实体种类，各跳过了几只（openspec 变更 terrain-structures，design.md D7；不存档）。
+    pub absent_mobs: std::collections::BTreeMap<String, u32>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
     pub life: sim::hooks::Life,
     /// 原版命令和函数文件（openspec 变更 vanilla-commands）。
@@ -110,9 +116,11 @@ impl Game {
             settle: false,
             search: None,
             world_spawn: None,
+            world_spawn_angle: [0.0; 2],
             seek: None,
             respawning: false,
             spawn: None,
+            spawn_forced: None,
             sleep: None,
             sleep_timer: 0,
             morning: false,
@@ -124,6 +132,7 @@ impl Game {
             ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
+            absent_mobs: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
             allow_commands: mode == GameMode::Creative,
@@ -145,7 +154,7 @@ impl Game {
 
     /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
     pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.sleep.is_some() {
+        if self.sleep.is_some() && self.enough_sleeping() {
             return SLEEP_SPEED;
         }
         // 23500 天亮，12500 天黑
@@ -153,10 +162,26 @@ impl Game {
         rate[night as usize] as f64 / 100.0
     }
 
-    /// 世界时间走一刻（一刻的最后）。
+    /// 睡着的玩家够不够跳过夜晚（`SleepStatus.areEnoughSleeping`）：要 max(1, ⌈人数 × 规则 `players_sleeping_percentage` ÷ 100⌉) 个，
+    /// 只有一个玩家，百分比超过 100 时永远不够。
+    pub fn enough_sleeping(&self) -> bool {
+        self.lv.game_rules.get(sim::gamerules::Rule::PLAYERS_SLEEPING_PERCENTAGE) <= 100
+    }
+
+    /// 世界时间走一刻（一刻的最后）。规则 `advance_time` 关着时不走（`ServerLevel.tickTime`）。
     pub fn pass_time(&mut self) {
+        // 冻结着（`tick freeze`）：时间不走
+        if !self.lv.tick.runs() {
+            return self.time.hold();
+        }
+        if !self.lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {
+            self.time.hold();
+            // 睡够 100 刻照样醒，时间不动（`ServerLevel.tick` 里只有拨钟看这条规则）
+            self.morning |= self.sleep.is_some() && self.enough_sleeping() && self.sleep_timer >= 100;
+            return;
+        }
         let rate = self.time_rate(self.time.now(), self.day_speed);
-        self.morning |= self.time.step(rate, self.sleep.map(|_| self.sleep_timer));
+        self.morning |= self.time.step(rate, self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer));
     }
 
     /// 等地形加载，这一帧不跑刻：世界时间照走。

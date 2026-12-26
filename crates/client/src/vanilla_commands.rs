@@ -98,6 +98,9 @@ impl<W: EditWorld> Host for Game<'_, W> {
     fn view(&self) -> &dyn View {
         &self.w
     }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.w.0.terrain()
+    }
     fn player(&self) -> &Player {
         &self.c.game.player
     }
@@ -165,6 +168,12 @@ impl<W: EditWorld> Host for Game<'_, W> {
         }
         let y = if self.w.loaded(0, 0) { self.w.roof(0, 0) } else { 64 };
         DVec3::new(0.5, y as f64, 0.5)
+    }
+    fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.c.game.world_spawn, self.c.game.world_spawn_angle) = (Some(pos), [yaw, pitch]);
+    }
+    fn set_respawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        (self.c.game.spawn, self.c.game.spawn_forced) = (Some((pos, yaw)), Some(pitch));
     }
 }
 

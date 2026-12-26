@@ -47,7 +47,7 @@ pub fn run(load: impl FnOnce() -> Textures) -> bool {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let earth = |lat: f64, lon: f64, scale: f64| {
         let settings = serde_json::json!({ "lat": lat, "lon": lon, "scale": scale });
-        let made = crate::save::GeneratorData::of_preset("rmc:earth", Some(&settings)).and_then(|g| g.terrain(0, &[], &Default::default()));
+        let made = crate::save::GeneratorData::of_preset("rmc:earth", Some(&settings)).and_then(|g| g.terrain(0, &[], &Default::default(), &[]));
         made.unwrap_or_else(|e| {
             eprintln!("建不了真实地球的地形（没装模组 real_earth？）：{e}");
             std::process::exit(1)

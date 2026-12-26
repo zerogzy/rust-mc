@@ -6,7 +6,9 @@ mod function;
 mod output;
 mod player;
 pub(super) mod random;
+mod rules;
 mod scoreboard;
+mod structure;
 mod tag;
 mod time;
 mod world;
@@ -35,22 +37,18 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("damage", Gamemasters),
         ("datapack", Gamemasters),
         ("debug", Admins),
-        ("defaultgamemode", Gamemasters),
         ("deop", Admins),
         ("dialog", Gamemasters),
-        ("difficulty", Gamemasters),
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
         ("fetchprofile", Gamemasters),
         ("fillbiome", Gamemasters),
         ("forceload", Gamemasters),
-        ("gamerule", Gamemasters),
         ("help", All),
         ("item", Gamemasters),
         ("jfr", Owners),
         ("kick", Admins),
         ("list", All),
-        ("locate", Gamemasters),
         ("loot", Gamemasters),
         ("me", All),
         ("msg", All),
@@ -58,7 +56,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("pardon", Admins),
         ("pardon-ip", Admins),
         ("perf", Owners),
-        ("place", Gamemasters),
         ("posteffect", Gamemasters),
         ("publish", Owners),
         ("recipe", Gamemasters),
@@ -67,10 +64,7 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("save-all", Owners),
         ("save-off", Owners),
         ("save-on", Owners),
-        ("seed", Gamemasters),
         ("setidletimeout", Admins),
-        ("setworldspawn", Gamemasters),
-        ("spawnpoint", Gamemasters),
         ("spectate", Gamemasters),
         ("spreadplayers", Gamemasters),
         ("stop", Owners),
@@ -80,7 +74,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("team", Gamemasters),
         ("teammsg", All),
         ("tell", All),
-        ("tick", Admins),
         ("tm", All),
         ("transfer", Admins),
         ("trigger", All),
@@ -106,6 +99,7 @@ pub(super) fn commands() -> Vec<Node> {
     ];
     all.extend(function::nodes());
     all.extend(world::nodes());
+    all.extend(structure::nodes());
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {
@@ -114,6 +108,8 @@ pub(super) fn commands() -> Vec<Node> {
             n.level = PermissionLevel::Gamemasters;
         }
     }
+    // 这几条的权限各不一样，自己写好了
+    all.extend(rules::nodes());
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all
 }
@@ -140,7 +136,8 @@ fn loaded_pos(c: &Ctx, s: &Source, p: &Coords) -> Res<IVec3> {
     Ok(p)
 }
 
-/// `Level.isInSpawnableBounds`
+/// `Level.isInSpawnableBounds`：按所在的方块算，水平 -30000000 到 29999999。
 fn spawnable(p: glam::DVec3) -> bool {
-    p.x.abs() < 3e7 && p.z.abs() < 3e7 && p.y >= -2e7 && p.y < 2e7
+    let p = p.floor();
+    (-3e7..3e7).contains(&p.x) && (-3e7..3e7).contains(&p.z) && (-2e7..2e7).contains(&p.y)
 }

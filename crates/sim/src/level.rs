@@ -7,6 +7,7 @@
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, on, vec, with, withb};
+use crate::gamerules::Rule;
 use crate::rules::{Loot, rules};
 use glam::{DVec3, IVec3};
 use std::cmp::Reverse;
@@ -548,6 +549,15 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
     later: Vec<(i32, crate::hooks::Cmd)>,
+    /// 游戏规则（`gamerules.rs`，openspec 变更 commands-rules）。
+    pub game_rules: crate::gamerules::GameRules,
+    pub difficulty: crate::gamerules::Difficulty,
+    /// 世界的默认游戏模式（`WorldData.getGameType`）：新来的玩家用它。
+    pub default_mode: crate::player::GameMode,
+    /// 刻速、冻结、冲刺（不存档）。
+    pub tick: crate::tickrate::TickRate,
+    /// 不是旁观的玩家各在哪（`Level::brief` 每刻填）；None = 没人填过。火的蔓延半径用。
+    pub players: Option<Vec<DVec3>>,
 }
 
 /// 延后的命令最多排这么多条，满了丢掉新的。
@@ -660,6 +670,11 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             later: Vec::new(),
+            game_rules: Default::default(),
+            difficulty: Default::default(),
+            default_mode: crate::player::GameMode::Survival,
+            tick: Default::default(),
+            players: None,
         }
     }
 
@@ -1311,8 +1326,11 @@ impl Edits<'_> {
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
-            for stack in list {
-                self.lv.events.push(Event::Pop { pos: p, stack });
+            // Block.popResource：规则 `block_drops` 关着时算出来的也不掉
+            if self.lv.game_rules.on(Rule::BLOCK_DROPS) {
+                for stack in list {
+                    self.lv.events.push(Event::Pop { pos: p, stack });
+                }
             }
         }
         if kind(id) != Kind::Fire {
@@ -1450,7 +1468,8 @@ impl Edits<'_> {
                     if kind(id) == Kind::Anvil {
                         self.lv.sound(cell, "block.anvil.land", 0.3, 1.0);
                     }
-                } else if let Some(i) = reg().item_id(f.id) {
+                } else if let Some(i) = reg().item_id(f.id).filter(|_| self.lv.game_rules.on(Rule::ENTITY_DROPS)) {
+                    // 规则 `entity_drops` 关着时落不下的下落方块不变成物品
                     self.pop(cell, Stack::new(i, 1));
                 }
                 self.flush();
@@ -1480,8 +1499,12 @@ impl Edits<'_> {
     // ---------------- TNT 和爆炸 ----------------
 
     /// 点着：id = 原来那个方块（火药桶生成 GunpowderBarrelEntity：放在格子正中、不往上蹦）。
-    pub fn prime(&mut self, p: IVec3, id: BlockId, fuse: i32) {
+    /// 规则 `tnt_explodes` 关着时 TNT 点不着，返回 false（`TntBlock.prime`）；火药桶是模组的，不看这条规则。
+    pub fn prime(&mut self, p: IVec3, id: BlockId, fuse: i32) -> bool {
         let barrel = reg().block(id).name == "gunpowder_barrel";
+        if !barrel && !self.lv.game_rules.on(Rule::TNT_EXPLODES) {
+            return false;
+        }
         let (pos, vel) = if barrel {
             (p.as_dvec3() + 0.5, DVec3::ZERO)
         } else {
@@ -1490,6 +1513,7 @@ impl Edits<'_> {
         };
         self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel });
         self.lv.sound(p, "entity.tnt.primed", 1.0, 1.0);
+        true
     }
 
     fn tick_tnt(&mut self) {
@@ -1523,8 +1547,11 @@ impl Edits<'_> {
                     self.lv.tnt.push(t);
                 }
             } else if t.fuse <= 0 {
-                self.explode(t.pos + DVec3::new(0.0, 0.98 * 0.0625, 0.0), 4.0);
-                self.flush();
+                // PrimedTnt.explode：点着以后规则关了，到点只是没了
+                if self.lv.game_rules.on(Rule::TNT_EXPLODES) {
+                    self.explode(t.pos + DVec3::new(0.0, 0.98 * 0.0625, 0.0), 4.0);
+                    self.flush();
+                }
             } else {
                 self.lv.puff("smoke", t.pos + DVec3::new(0.0, 1.0, 0.0), DVec3::ZERO, 1);
                 self.lv.tnt.push(t);
@@ -1565,12 +1592,26 @@ impl Edits<'_> {
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
     pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction) {
         use crate::hooks::ExplosionInteraction as I;
+        // 哪种爆炸掉的东西会少看规则（`ServerLevel.explode` 的 `getDestroyType`）；生物的爆炸在 `mob_griefing` 关着时不动方块
+        let gr = &self.lv.game_rules;
+        let keep = match interaction {
+            I::None | I::Trigger => true,
+            I::Mob => !gr.on(Rule::MOB_GRIEFING),
+            I::Block | I::Tnt => false,
+        };
+        let decays = match interaction {
+            I::Block => gr.on(Rule::BLOCK_EXPLOSION_DROP_DECAY),
+            I::Mob => gr.on(Rule::MOB_EXPLOSION_DROP_DECAY),
+            I::Tnt => gr.on(Rule::TNT_EXPLOSION_DROP_DECAY),
+            I::None | I::Trigger => false,
+        };
+        let block_drops = gr.on(Rule::BLOCK_DROPS);
         // 26.3 只有 `DESTROY_WITH_DECAY` 带 `EXPLOSION_RADIUS`（mod-recipes-loot design.md D5）
-        let radius = matches!(interaction, I::Block | I::Mob).then_some(power);
+        let radius = decays.then_some(power);
         let r = reg();
         let mut hit: Set<IVec3> = Default::default();
         // 不动方块的不用算打到哪些格
-        let shell = if matches!(interaction, I::None | I::Trigger) { 0 } else { 16 };
+        let shell = if keep { 0 } else { 16 };
         for x in 0..shell {
             for y in 0..16 {
                 for z in 0..16 {
@@ -1643,7 +1684,8 @@ impl Edits<'_> {
             self.set(p, left);
             self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: None });
         }
-        for (s, p) in loot {
+        // Block.popResource：规则 `block_drops` 关着时不掉
+        for (s, p) in loot.into_iter().filter(|_| block_drops) {
             self.pop(p, s);
         }
     }

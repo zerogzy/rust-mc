@@ -36,6 +36,10 @@ pub trait EditWorld: Blocks {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
+    /// 这个世界的地形（命令找结构、放结构用）。
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        None
+    }
 }
 
 /// 这个点在水里还是岩浆里（相机用）。
@@ -135,6 +139,9 @@ impl EditWorld for Any<'_> {
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.0.terrain()
     }
 }
 

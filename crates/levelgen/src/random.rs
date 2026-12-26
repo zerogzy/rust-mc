@@ -1,5 +1,7 @@
 // 照抄原版 26.3 net/minecraft/world/level/levelgen/{XoroshiroRandomSource,Xoroshiro128PlusPlus,RandomSupport,LegacyRandomSource,BitRandomSource,MarsagliaPolarGaussian}.java
-// 改动：两种随机源合成一个枚举；去掉线程检查。
+// 改动：两种随机源合成一个枚举；去掉线程检查。旧随机源用 `structure::random::LegacyRandom`（全工作区只有那一份）。
+
+use structure::random::LegacyRandom;
 
 use crate::{hash, mth};
 
@@ -10,7 +12,8 @@ const DOUBLE_UNIT: f64 = 1.1102230246251565E-16;
 #[derive(Clone, Debug)]
 enum Kind {
     Xoroshiro(u64, u64),
-    Legacy(i64),
+    /// 48 位线性同余的旧随机源，和结构用的是同一份实现。
+    Legacy(LegacyRandom),
 }
 
 #[derive(Clone, Debug)]
@@ -44,50 +47,30 @@ impl RandomSource {
     }
 
     pub fn legacy(seed: i64) -> Self {
-        Self { kind: Kind::Legacy((seed ^ 25214903917) & 0xFFFF_FFFF_FFFF), next_gaussian: None }
-    }
-
-    /// 旧随机源的 `next(bits)`；新随机源取高位。
-    fn next(&mut self, bits: u32) -> i32 {
-        match &mut self.kind {
-            Kind::Xoroshiro(..) => (self.next_long() as u64 >> (64 - bits)) as i32,
-            Kind::Legacy(seed) => {
-                *seed = seed.wrapping_mul(25214903917).wrapping_add(11) & 0xFFFF_FFFF_FFFF;
-                (*seed >> (48 - bits)) as i32
-            }
-        }
+        Self { kind: Kind::Legacy(LegacyRandom::new(seed)), next_gaussian: None }
     }
 
     pub fn next_int(&mut self) -> i32 {
-        match self.kind {
-            Kind::Xoroshiro(..) => self.next_long() as i32,
-            Kind::Legacy(_) => self.next(32),
+        if let Kind::Legacy(r) = &mut self.kind {
+            return r.next_int();
         }
+        self.next_long() as i32
     }
 
     pub fn next_int_bounded(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "上限要大于 0：{bound}");
-        if let Kind::Xoroshiro(..) = self.kind {
-            let b = bound as u32 as u64;
-            let mut m = self.next_int() as u32 as u64 * b;
-            if (m & 0xFFFF_FFFF) < b {
-                let start = (bound as u32).wrapping_neg() as u64 % b;
-                while (m & 0xFFFF_FFFF) < start {
-                    m = self.next_int() as u32 as u64 * b;
-                }
-            }
-            return (m >> 32) as i32;
+        if let Kind::Legacy(r) = &mut self.kind {
+            return r.next_int_bound(bound);
         }
-        if bound & (bound - 1) == 0 {
-            return (bound as i64 * self.next(31) as i64 >> 31) as i32;
-        }
-        loop {
-            let sample = self.next(31);
-            let modulo = sample % bound;
-            if sample.wrapping_sub(modulo).wrapping_add(bound - 1) >= 0 {
-                return modulo;
+        let b = bound as u32 as u64;
+        let mut m = self.next_int() as u32 as u64 * b;
+        if (m & 0xFFFF_FFFF) < b {
+            let start = (bound as u32).wrapping_neg() as u64 % b;
+            while (m & 0xFFFF_FFFF) < start {
+                m = self.next_int() as u32 as u64 * b;
             }
         }
+        (m >> 32) as i32
     }
 
     pub fn next_long(&mut self) -> i64 {
@@ -100,33 +83,30 @@ impl RandomSource {
                 *hi = s1.rotate_left(28);
                 result as i64
             }
-            Kind::Legacy(_) => {
-                let upper = self.next(32) as i64;
-                (upper << 32).wrapping_add(self.next(32) as i64)
-            }
+            Kind::Legacy(r) => r.next_long(),
         }
     }
 
     pub fn next_boolean(&mut self) -> bool {
-        match self.kind {
-            Kind::Xoroshiro(..) => self.next_long() & 1 != 0,
-            Kind::Legacy(_) => self.next(1) != 0,
+        if let Kind::Legacy(r) = &mut self.kind {
+            return r.next_bool();
         }
+        self.next_long() & 1 != 0
     }
 
     pub fn next_float(&mut self) -> f32 {
-        self.next(24) as f32 * FLOAT_UNIT
+        if let Kind::Legacy(r) = &mut self.kind {
+            return r.next_float();
+        }
+        // 取高 24 位
+        (self.next_long() as u64 >> 40) as f32 * FLOAT_UNIT
     }
 
     pub fn next_double(&mut self) -> f64 {
-        let bits = match self.kind {
-            Kind::Xoroshiro(..) => (self.next_long() as u64 >> 11) as i64,
-            Kind::Legacy(_) => {
-                let upper = self.next(26) as i64;
-                (upper << 27) + self.next(27) as i64
-            }
-        };
-        bits as f64 * DOUBLE_UNIT
+        if let Kind::Legacy(r) = &mut self.kind {
+            return r.next_double();
+        }
+        (self.next_long() as u64 >> 11) as f64 * DOUBLE_UNIT
     }
 
     pub fn next_gaussian(&mut self) -> f64 {

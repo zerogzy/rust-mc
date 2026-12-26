@@ -1,5 +1,6 @@
 //! 天气：什么时候下雨打雷、积雪、结冰、接雨水、闪电（原版 ServerLevel.advanceWeatherCycle / tickPrecipitation / tickThunder、LightningBolt）。
 
+use crate::gamerules::Rule;
 use crate::level::{Event, Kind, Level, kind};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, vec, withb, with};
 use crate::rules::rules;
@@ -84,7 +85,10 @@ impl Level {
     /// ServerLevel.advanceWeatherCycle。
     pub(crate) fn advance_weather(&mut self) {
         let mut w = self.weather.clone();
-        if w.thunder_time > 0 {
+        // 规则 `advance_weather` 关着时倒计时不走，雨和雷的强弱照样往现在的天气靠
+        let advance = self.game_rules.on(Rule::ADVANCE_WEATHER);
+        if !advance {
+        } else if w.thunder_time > 0 {
             w.thunder_time -= 1;
             if w.thunder_time == 0 {
                 w.thundering = !w.thundering;
@@ -92,7 +96,8 @@ impl Level {
         } else {
             w.thunder_time = if w.thundering { self.between(3600, 15600) } else { self.between(12000, 180000) };
         }
-        if w.rain_time > 0 {
+        if !advance {
+        } else if w.rain_time > 0 {
             w.rain_time -= 1;
             if w.rain_time == 0 {
                 w.raining = !w.raining;
@@ -135,12 +140,14 @@ impl Edits<'_> {
     /// 每个区块：积雪、结冰、接雨水，打雷时偶尔劈一下。
     pub(crate) fn precipitation(&mut self, centers: &[IVec3], radius: i32) {
         let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
+        let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         for (x, z) in crate::grow::columns(centers, radius) {
             let r = self.lv.random();
             let at = IVec3::new(x * 16 + (r & 15) as i32, 0, z * 16 + (r >> 4 & 15) as i32);
-            // 原版一刻 3 次、每次 1/48
-            if r >> 8 & 15 == 0 && self.world.loaded(x, z) {
-                self.precipitate(at);
+            // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
+            let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
+            if hits > 0 && self.world.loaded(x, z) {
+                (0..hits).for_each(|_| self.precipitate(at));
             }
             if thunder && self.int(100_000) == 0 && self.world.loaded(x, z) {
                 let p = self.lightning_target(at);
@@ -170,9 +177,19 @@ impl Edits<'_> {
         if !self.lv.weather.is_raining() || !c.rain {
             return;
         }
+        // 规则 `max_snow_accumulation_height`：0 不积雪，大于 1 时雪一层层加到这么高
         let snow = base("snow");
-        if c.cold(top.y) && self.world.light(top)[1] < 10 && self.get(top) == AIR && self.survives(snow, top) {
-            self.set(top, snow);
+        let max = self.lv.game_rules.get(Rule::MAX_SNOW_ACCUMULATION_HEIGHT).min(8) as u32;
+        let now = self.get(top);
+        if max > 0 && c.cold(top.y) && self.world.light(top)[1] < 10 {
+            if named(now, "snow") {
+                let layers = num(now, "layers");
+                if layers < max {
+                    self.set(top, with(now, "layers", &(layers + 1).to_string()));
+                }
+            } else if now == AIR && self.survives(snow, top) {
+                self.set(top, snow);
+            }
         }
         // CauldronBlock / LayeredCauldronBlock.handlePrecipitation
         let id = self.get(below);

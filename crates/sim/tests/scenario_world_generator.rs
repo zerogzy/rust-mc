@@ -88,6 +88,7 @@ fn mod_adds_a_preset() {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
+        packs: &[],
     };
     let t = r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("按 slab_world 建不了地形：{e}"));
     assert_eq!((t.height().min_y(), t.height().max_y()), (-16, 47), "世界最低、最高的一格");
@@ -178,6 +179,7 @@ fn alias_chain_resolves() {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
+        packs: &[],
     };
     let t = r.create(a, s.clone(), &ctx).unwrap_or_else(|e| panic!("按别名建不了地形：{e}"));
     assert_eq!((t.preset().as_str(), t.stem().generator.as_str()), ("rmc_test_gen:slab_world", "rmc_test_gen:slab"), "地形记的预设和生成器");

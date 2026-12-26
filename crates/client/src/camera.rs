@@ -7,7 +7,7 @@ use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
-use crate::game::{Game, Out, TICK};
+use crate::game::{Game, Out};
 use crate::guns::{Press, shoot::Field};
 use crate::options::Act;
 
@@ -42,6 +42,8 @@ pub struct Controller {
     mouse: (f64, f64),
     acc: f64,
     pt: f32,
+    /// 刻速（`tick` 命令）每帧用的状态，见 `tick_rate.rs`。
+    pub(crate) rate: crate::tick_rate::State,
     /// 放置 / 破坏方块。
     pub interact: crate::interact::Interact,
     pub hands: crate::hand::Hands,
@@ -102,6 +104,7 @@ impl Controller {
             keys: Keys::default(),
             mouse: (0.0, 0.0),
             acc: 0.0,
+            rate: Default::default(),
             pt: 0.0,
             interact: Default::default(),
             hands: Default::default(),
@@ -315,9 +318,13 @@ impl Controller {
         if self.guns.armed(&self.game.inv) {
             (self.interact.attack_down, self.interact.use_down) = (false, false);
         }
-        while self.acc >= TICK {
-            self.acc -= TICK;
+        // 一刻多长看刻速（`tick rate`），不比 50 毫秒短；多出来的刻在 `rate_frame` 里只跑世界
+        let tick = self.game.lv.tick.seconds_per_tick();
+        while self.acc >= tick {
+            self.acc -= tick;
             if n < 10 {
+                // 冻结着（`tick freeze`）时世界不动，玩家照常
+                let runs = self.rate_begin();
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物、粒子）。
                 let alive = self.game.player.alive();
@@ -382,7 +389,9 @@ impl Controller {
                 self.hands.swing.tick();
                 self.steer();
                 self.game.sit_tick(&*w, self.keys.shift);
-                self.world_tick(w, fx);
+                if runs {
+                    self.world_tick(w, fx);
+                }
                 let aim = self.interact.hit().map(|h| h.pos);
                 let (before, ground) = self.game.body_tick(w, self.keys, &self.opts, alive, aim);
                 {
@@ -411,9 +420,11 @@ impl Controller {
                 self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
                 let grab = self.game.player.mode != GameMode::Spectator && self.game.player.alive();
                 fx.world.tick(&*w, &self.game.player, self.game.lv.time);
-                let picked = self.game.drops.tick(&*w, &self.game.player, grab, &mut self.game.inv, &mut self.game.lv, self.game.player.mode == GameMode::Creative);
-                fx.picked(picked);
-                self.game.machine_items(w);
+                if runs {
+                    let picked = self.game.drops.tick(&*w, &self.game.player, grab, &mut self.game.inv, &mut self.game.lv, self.game.player.mode == GameMode::Creative);
+                    fx.picked(picked);
+                    self.game.machine_items(w);
+                }
                 self.game.inv.tick();
                 self.tick_nausea();
                 // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
@@ -422,13 +433,15 @@ impl Controller {
                 self.game.ticks += 1;
                 self.game.pass_time();
                 self.take_out();
+                self.rate_end();
             }
             n += 1;
         }
         if n > 10 {
             self.acc = 0.0; // 卡太久就不追了
         }
-        self.pt = (self.acc / TICK) as f32;
+        self.rate_frame(dt, n.min(10), w, fx);
+        self.pt = (self.acc / tick) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
         self.game.player.parkour_frame(self.pt);
         // ParCool HideInBlock：藏着时强制第三人称（背后）
@@ -568,7 +581,7 @@ impl Controller {
     }
 
     /// 世界走一刻：`Game` 先走、先结算，再照事件表放声音和粒子。
-    fn world_tick(&mut self, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+    pub(crate) fn world_tick(&mut self, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let aim = self.interact.hit().map(|h| h.pos);
         if let Some(looks) = self.game.world_tick(w, self.keys.shift, aim) {
             crate::home::cc::set_looks(looks);

@@ -6,7 +6,7 @@ use crate::jigsaw::Placement;
 use crate::json::*;
 use crate::pool::{LiquidSettings, PoolAliasBinding, Projection, SinglePoolElement, StructurePoolElement};
 use crate::processor::{StructurePlaceSettings, StructureProcessor, process_block_infos};
-use crate::provider::{HeightProvider, WorldGenerationContext};
+use crate::provider::{HeightProvider, VerticalAnchor, WorldGenerationContext};
 use crate::random::LegacyRandom;
 use crate::registry::{Loader, PoolRef, StructureData};
 use crate::template::{StructureBlockInfo, StructureEntityInfo};
@@ -40,9 +40,28 @@ impl TerrainAdjustment {
     }
 }
 
+/// `GenerationStep.Decoration` 各项的名字，次序照原版枚举；结构的 `step` 是这里的下标。
+pub const GENERATION_STEPS: [&str; 11] = [
+    "raw_generation",
+    "lakes",
+    "local_modifications",
+    "underground_structures",
+    "surface_structures",
+    "strongholds",
+    "underground_ores",
+    "underground_decoration",
+    "fluid_springs",
+    "vegetal_decoration",
+    "top_layer_modification",
+];
+
 #[derive(Debug)]
 pub struct JigsawStructure {
+    /// 结构的 id；[`generate_jigsaw`] 临时造的那个是空的。
+    pub id: Arc<str>,
     pub biomes: HashSet<Arc<str>>,
+    /// 在哪个生成阶段放进世界（`Structure.StructureSettings.step`），[`GENERATION_STEPS`] 的下标，0～10。
+    pub step: u8,
     pub terrain_adaptation: TerrainAdjustment,
     /// 起始池是第几个池；起始池有名字时先按名字过一遍别名。
     pub(crate) start_pool: usize,
@@ -61,7 +80,7 @@ pub struct JigsawStructure {
 }
 
 impl JigsawStructure {
-    /// `start_pool` 由调用方最后填上。
+    /// `id`、`start_pool` 由调用方最后填上。
     pub(crate) fn parse(v: &Value, loader: &mut Loader) -> R<(JigsawStructure, PoolRef)> {
         kind(v, "type")?;
         let start = loader.pool_ref(field(v, "start_pool")?)?;
@@ -87,8 +106,13 @@ impl JigsawStructure {
             // 这两个写错了照原版当没写
             Some(p) => (padding(p, "bottom").unwrap_or(0), padding(p, "top").unwrap_or(0)),
         };
+        // 原版里是必填的
+        let step = text(field(v, "step")?)?;
+        let step = GENERATION_STEPS.iter().position(|s| *s == step).ok_or_else(|| format!("没有生成阶段 {step}"))? as u8;
         let structure = JigsawStructure {
+            id: "".into(),
             biomes: loader.tags.biome_set(field(v, "biomes")?)?,
+            step,
             terrain_adaptation,
             start_pool: 0,
             start_pool_name: None,
@@ -129,13 +153,138 @@ impl JigsawStructure {
         let pieces = placement.finish(stub);
         let bounds = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
         let bounding_box = if self.terrain_adaptation == TerrainAdjustment::None { bounds } else { bounds.inflated_by(12) };
-        Some(StructureStart { pieces, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
+        Some(StructureStart { structure: self.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
     }
+}
+
+/// `/place jigsaw` 用的拼接，照原版 `JigsawPlacement.generateJigsaw(level, pool, target, maxDepth, position, keepJigsaws)`：
+/// 从 `pool` 里挑中心片，把它名字是 `target` 的接口对到 `position` 上，再往外接 `max_depth` 层。
+///
+/// 照原版写死的参数：不给房子里的片预留高度（`doExpansionHack` 是 false）、不投影到高度图、离中心最远 128 格（水平和垂直都是）、
+/// 没有池的别名、`DimensionPadding.ZERO`、`LiquidSettings.APPLY_WATERLOGGING`；随机数是 `Structure.GenerationContext` 给的
+/// `setLargeFeatureSeed(世界种子, position 所在的区块)`；群系不查（原版传的条件恒真，也不调 `isValidBiome`）。
+///
+/// 返回的片用 [`PoolElementStructurePiece::parts`] 取方块，`bounds` 传 `None`（原版是 `BoundingBox.infinite()`）；
+/// **参照点传 `position`**，不是 [`StructureStart::reference_pos`]（原版 `poolPiece.place(…, position, keepJigsaws)`）。
+/// 命令里 `keepJigsaws` 是 false，`parts` 给的正是拼图方块换掉以后的。
+///
+/// 返回值里 `structure` 是空的（原版这里没有结构，也不登记起点），`chunk` 是 `position` 所在的区块。
+/// `pool`、`target` 不是合法的 id、`pool` 不存在、挑中空元素、中心片里没有叫 `target` 的接口时 `None`。
+/// `max_depth` 是 0 时原版算成功但一片都不放，这里也给 `None`（命令的参数范围是 1～20，走不到）。
+pub fn generate_jigsaw(data: &StructureData, terrain: &dyn Terrain, seed: i64, pool: &str, target: &str, max_depth: i32, position: BlockPos) -> Option<StructureStart> {
+    let pool = crate::block::identifier(pool)?;
+    let target = crate::block::identifier(target)?;
+    let structure = JigsawStructure {
+        id: "".into(),
+        biomes: HashSet::new(),
+        // 这个临时的结构不进注册表，用不到
+        step: 0,
+        terrain_adaptation: TerrainAdjustment::None,
+        start_pool: *data.pool_index.get(&pool)?,
+        start_pool_name: Some(pool),
+        start_jigsaw_name: Some(target),
+        max_depth,
+        // 高度由 position 给，用不到
+        start_height: HeightProvider::Constant(VerticalAnchor::Absolute(0)),
+        use_expansion_hack: false,
+        project_start_to_heightmap: None,
+        max_distance_from_center: (128, 128),
+        pool_aliases: Vec::new(),
+        dimension_padding: (0, 0),
+        liquid_settings: LiquidSettings::ApplyWaterlogging,
+    };
+    let chunk = ChunkPos::new(position.x >> 4, position.z >> 4);
+    let random = LegacyRandom::large_feature(seed, chunk.x, chunk.z);
+    let placement = Placement { data, terrain, structure: &structure, aliases: HashMap::new() };
+    let stub = placement.start(position, random, &|_| true)?;
+    let pieces = placement.finish(stub);
+    let bounding_box = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
+    Some(StructureStart { structure: structure.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: TerrainAdjustment::None })
+}
+
+/// [`place_template`] 的结果。
+#[derive(Clone, PartialEq, Debug)]
+pub struct PlacedTemplate {
+    /// `StructureTemplate.placeInWorld` 的返回值：模板没有调色板、挑中的调色板没有方块而且模板没有实体、或者尺寸有一边不到 1 时是
+    /// `false`（命令报"放置失败"），这时下面两个都是空的。方块全被 `integrity` 去掉了仍然是 `true`。
+    pub placed: bool,
+    /// 世界坐标、状态转好了的方块，次序照模板（放的次序）。
+    pub blocks: Vec<StructureBlockInfo>,
+    pub entities: Vec<StructureEntityInfo>,
+}
+
+/// `/place template` 用的：把一个模板放在 `pos`，照原版 `PlaceCommand.placeTemplate` 里的
+/// `StructureTemplate.placeInWorld(level, pos, pos, settings, random, flags)`。只算出要放什么，不写世界。模板不存在、读不了时 `None`。
+///
+/// - 没有默认的处理器：空气、拼图方块、结构方块、结构空位（`structure_void`）都原样给出——原版 `placeInWorld` 对结构空位没有
+///   特别的规则，它只是存模板时不存进去（`fillFromWorld`）。
+/// - `integrity < 1.0` 时加一个 `BlockRotProcessor(integrity)`，随机数是 `StructureBlockEntity.createRandom(seed)`
+///   设进 `StructurePlaceSettings.setRandom` 的那一个，全程共用：先抽一次调色板（`getRandomPalette`，只有一个调色板也抽），
+///   再照模板里方块的次序（`processBlockInfos` 的遍历次序）每个方块抽一次 `nextFloat`，抽到的数大于 `integrity` 的去掉。
+///   原版 `seed == 0` 时用当前时间当种子；这里传进来什么就用什么，要这个行为的调用方自己换成时间。
+/// - `integrity >= 1.0` 时没有处理器，调色板按位置挑（`getRandom(pos)` 用 `Mth.getSeed(pos)`），和世界生成那条路一样。
+/// - 不做镜像（`Mirror.NONE`），旋转的轴心在 `pos`。实体也给出（`ignoreEntities` 默认是 false）。
+/// - 默认的含水设置是 `APPLY_WATERLOGGING`：原来有水的地方，放下去的方块能含水的要含水，由调用方做。
+/// - 带战利品表的容器，原版放的时候用**另一个** `createRandom(seed)` 逐个抽 `nextLong` 写进 `LootTableSeed`，由调用方做。
+///
+/// `world` 现在用不到（`BlockRotProcessor` 不读世界），留着是为了以后加别的处理器时签名不变。
+pub fn place_template(data: &StructureData, _world: &dyn WorldView, id: &str, pos: BlockPos, rotation: Rotation, integrity: f32, seed: i64) -> Option<PlacedTemplate> {
+    let template = data.template(&crate::block::identifier(id)?)?;
+    let failed = PlacedTemplate { placed: false, blocks: Vec::new(), entities: Vec::new() };
+    let mut shared = (integrity < 1.0).then(|| LegacyRandom::new(seed));
+    let palette = match &mut shared {
+        _ if template.palettes.is_empty() => return Some(failed),
+        Some(random) => random.next_int_bound(template.palettes.len() as i32) as usize,
+        None => template.palette_at(pos)?,
+    };
+    let list = &template.palettes[palette];
+    if (list.is_empty() && template.entities.is_empty()) || template.size.x < 1 || template.size.y < 1 || template.size.z < 1 {
+        return Some(failed);
+    }
+    let mut blocks = Vec::with_capacity(list.len());
+    for b in list {
+        // BlockRotProcessor.processBlock：`!(random.nextFloat() <= integrity)` 的去掉
+        if let Some(random) = &mut shared
+            && !(random.next_float() <= integrity)
+        {
+            continue;
+        }
+        blocks.push(StructureBlockInfo { pos: b.pos.rotate(rotation).add(pos), state: data.blocks().rotate(b.state, rotation), nbt: b.nbt.clone() });
+    }
+    Some(PlacedTemplate { placed: true, blocks, entities: template.entities.iter().filter_map(|e| place_entity(e, pos, rotation, None)).collect() })
+}
+
+/// 模板转了 `rotation` 以后的尺寸 (x, y, z)（`StructureTemplate.getSize(Rotation)`：转 90° 时 x、z 对调）；模板不存在时 `None`。
+/// 原版 `PlaceCommand.placeTemplate` 查区块加载用的是没转的尺寸（`pos` 到 `pos.offset(getSize())`），转了以后模板实际占的地方
+/// 可能在这个范围外面；照原版就传 `Rotation::None`，调用方自己定。
+pub fn template_size(data: &StructureData, id: &str, rotation: Rotation) -> Option<(i32, i32, i32)> {
+    let size = data.template(&crate::block::identifier(id)?)?.size;
+    Some(match rotation {
+        Rotation::Clockwise90 | Rotation::Counterclockwise90 => (size.z, size.y, size.x),
+        Rotation::None | Rotation::Clockwise180 => (size.x, size.y, size.z),
+    })
+}
+
+/// `StructureTemplate.placeEntities` 里一个实体放到哪：模板放在 `position`、转了 `rotation`；不在 `bounds` 里的 `None`。
+fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation, bounds: Option<BoundingBox>) -> Option<StructureEntityInfo> {
+    let block_pos = e.block_pos.rotate(rotation).add(position);
+    bounds.is_none_or(|b| b.contains(block_pos)).then(|| {
+        let [x, y, z] = e.pos;
+        let (x, z) = match rotation {
+            Rotation::None => (x, z),
+            Rotation::Clockwise90 => (1.0 - z, x),
+            Rotation::Clockwise180 => (1.0 - x, 1.0 - z),
+            Rotation::Counterclockwise90 => (z, 1.0 - x),
+        };
+        StructureEntityInfo { pos: [x + position.x as f64, y + position.y as f64, z + position.z as f64], block_pos, nbt: e.nbt.clone() }
+    })
 }
 
 /// 一个生成出来的结构，至少有一片。
 #[derive(Clone, Debug)]
 pub struct StructureStart {
+    /// 结构的 id；[`generate_jigsaw`] 给的是空的。
+    pub structure: Arc<str>,
     pub pieces: Vec<PoolElementStructurePiece>,
     /// 全部片的范围；要改地形的往外扩 12 格。
     pub bounding_box: BoundingBox,
@@ -230,20 +379,7 @@ impl PoolElementStructurePiece {
         for b in &mut blocks {
             b.state = data.blocks().rotate(b.state, self.rotation);
         }
-        let place = |e: &StructureEntityInfo| {
-            let block_pos = e.block_pos.rotate(self.rotation).add(self.position);
-            bounds.is_none_or(|b| b.contains(block_pos)).then(|| {
-                let [x, y, z] = e.pos;
-                let (x, z) = match self.rotation {
-                    Rotation::None => (x, z),
-                    Rotation::Clockwise90 => (1.0 - z, x),
-                    Rotation::Clockwise180 => (1.0 - x, 1.0 - z),
-                    Rotation::Counterclockwise90 => (z, 1.0 - x),
-                };
-                let p = self.position;
-                StructureEntityInfo { pos: [x + p.x as f64, y + p.y as f64, z + p.z as f64], block_pos, nbt: e.nbt.clone() }
-            })
-        };
+        let place = |e: &StructureEntityInfo| place_entity(e, self.position, self.rotation, bounds);
         out.push(PiecePart::Template {
             waterlogging: s.override_liquid_settings.unwrap_or(self.liquid_settings) == LiquidSettings::ApplyWaterlogging,
             blocks,

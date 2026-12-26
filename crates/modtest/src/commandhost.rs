@@ -31,6 +31,12 @@ pub struct TestHost {
     /// 聊天栏里的话和颜色（`say`、`tellraw`；命令的反馈不在这里，在 [`Outcome::feedback`]）。
     pub chat: Vec<(String, Option<u32>)>,
     pub titles: Vec<TitleCmd>,
+    /// `setworldspawn` 定的世界出生点：(位置, 偏航, 俯仰)。没定过是 None。
+    pub world_spawn: Option<(IVec3, f32, f32)>,
+    /// `spawnpoint` 定的玩家重生点（强制的）。
+    pub respawn: Option<(IVec3, f32, f32)>,
+    /// 命令问结构时用的地形；默认没有。
+    pub terrain: Option<std::sync::Arc<world::terrain_gen::Terrain>>,
 }
 
 impl Default for CommandGame {
@@ -47,7 +53,7 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new() }, datapacks, _rules: rules }
+        Self { commands, host: TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), world_spawn: None, respawn: None, terrain: None }, datapacks, _rules: rules }
     }
 
     /// 玩家以 2 级权限执行一行（不带斜杠）。
@@ -132,11 +138,15 @@ impl CommandGame {
         self.commands.reload(&self.host.game.hooks);
     }
 
-    /// 走 `n` 刻：每刻先跑命令引擎的，再更新世界。
+    /// 走 `n` 刻：每刻先跑命令引擎的，再更新世界。照 `MinecraftServer.tickServer`：刻速先走一步，冻结着（`tick freeze`）
+    /// 又没在走刻时世界不动，函数照跑。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
+            self.host.game.lv.tick.tick();
             self.commands.tick(&mut self.host);
-            self.host.game.tick(1);
+            if self.host.game.lv.tick.runs() {
+                self.host.game.tick(1);
+            }
         }
     }
 
@@ -171,6 +181,9 @@ impl Host for TestHost {
     }
     fn view(&self) -> &dyn View {
         &self.game.world
+    }
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        self.terrain.as_deref()
     }
     fn player(&self) -> &Player {
         &self.game.player
@@ -230,6 +243,12 @@ impl Host for TestHost {
         world::blocks::reg().item_ident(id).map_or(String::new(), |i| i.as_str().to_string())
     }
     fn spawn_point(&self) -> DVec3 {
-        DVec3::new(0.5, 64.0, 0.5)
+        self.world_spawn.map_or(DVec3::new(0.5, 64.0, 0.5), |(p, ..)| p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5))
+    }
+    fn set_world_spawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        self.world_spawn = Some((pos, yaw, pitch));
+    }
+    fn set_respawn(&mut self, pos: IVec3, yaw: f32, pitch: f32) {
+        self.respawn = Some((pos, yaw, pitch));
     }
 }

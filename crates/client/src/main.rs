@@ -46,6 +46,7 @@ mod ui_play;
 mod parity_play;
 mod uiwire;
 mod commands;
+mod tick_rate;
 mod vanilla_commands;
 mod modworld;
 mod modblockentity;
@@ -53,12 +54,17 @@ mod panel;
 mod timeline;
 mod stars;
 mod interact;
+mod command_play;
 mod interaction_play;
 mod bridge_furniture;
 mod bridge_penguin;
 mod bridge_play;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod scenario_world_rules;
+#[cfg(test)]
+mod scenario_tick_rate;
 #[cfg(test)]
 mod ui_stage;
 #[cfg(test)]
@@ -220,6 +226,7 @@ mod entities_view;
 mod ambient;
 mod weather;
 mod terrain_play;
+mod structure_view;
 mod terrain_view;
 mod shader_view;
 mod tint;
@@ -307,6 +314,8 @@ struct Args {
     phys_sea: bool,
     /// 用 run/shaderpacks/ 里的哪个光影包。
     shaderpack: Option<String>,
+    /// `--datapack <目录、zip 或 jar>`（可以写几次）：除了模组 jar 和世界的 `datapacks` 目录，结构另外从这些包读。
+    datapacks: Vec<PathBuf>,
 }
 
 impl Args {
@@ -343,7 +352,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -373,6 +382,7 @@ fn parse_args() -> Args {
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
             "--phys-sea" => a.phys_sea = true,
             "--shaderpack" => a.shaderpack = it.next(),
+            "--datapack" => a.datapacks.extend(it.next().map(PathBuf::from)),
             "--offscreen" => a.offscreen = true,
             "--normal" => a.normal = true,
             "--lod" => a.lod = it.next().and_then(|s| s.parse().ok()).map(|l: u32| l.min(7)),
@@ -389,6 +399,8 @@ fn parse_args() -> Args {
     if a.world_preset.is_none() && a.ui_test.as_deref().is_some_and(|t| t.starts_with("terrain:")) {
         a.world_preset = Some(terrain_view::PRESET.into());
     }
+    structure_view::prepare(&mut a);
+    let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
     shader_view::prepare(&mut a);
@@ -583,10 +595,14 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 结构视图看的那个结构（`--ui-test structure:…`）。
+    structure_view: Option<structure_view::Target>,
     /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
     shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
     inter_play: Option<interaction_play::Play>,
+    /// `--ui-test commands:<名字>`（除 show 以外）的进度。
+    cmd_play: Option<command_play::Play>,
     /// 界面试玩（`--ui-test ui-play:…`）。
     ui_play: Option<ui_play::Play>,
     /// 光影包选项的视图（`--ui-test shaderpack:options`，见 `shader_view.rs`）走到哪一步。
@@ -749,6 +765,19 @@ impl App {
         }
         for (x, z, h, id) in self.streamer.store.top_changes.drain(..) {
             self.lod.top_changed(x, z, h, id);
+        }
+        // 刚生成的列里结构带的生物：引擎有的放一只、不会走远就消失，没有的跳过计数
+        for m in self.streamer.store.spawned.drain(..) {
+            let game = &mut self.camera.game;
+            match world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) {
+                Some(kind) => {
+                    game.mobs.spawn(kind, m.pos.into(), false, false);
+                    if let Some(mob) = game.mobs.list.last_mut() {
+                        mob.set(sim::mob::flag::KEEP, true);
+                    }
+                }
+                None => *game.absent_mobs.entry(m.id).or_default() += 1,
+            }
         }
         if self.lod_levels > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
@@ -1321,6 +1350,8 @@ impl App {
                 m if m.starts_with("ai-play:") => self.ai_play_start(&m["ai-play:".len()..]),
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
+                // 拼图式结构（terrain-structures 7.1，见 structure_view.rs）：进世界时已经站好
+                m if m.starts_with("structure:") => self.camera.game.drops.list.clear(),
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
@@ -1339,6 +1370,8 @@ impl App {
                 m if m.starts_with("config-commands:") => self.interaction_play_start(&m["config-commands:".len()..]),
                 // 原版命令（vanilla-commands 5.1）：装上仓库里的测试数据包 testdata/datapacks/rmc_demo，跑完截图
                 "commands:show" => self.commands_show(),
+                // 命令试玩（commands-rules 第 7 组）：commands:<rules>
+                m if m.starts_with("commands:") => self.command_play_start(&m["commands:".len()..]),
                 // 全部方块各放一个（每种一格，隔一格），检查形状用。
                 "blocks" => {
                     let r = world::blocks::reg();
@@ -1481,13 +1514,14 @@ impl App {
         self.action_play();
         self.ai_play();
         self.interaction_play();
+        self.command_play();
         self.bridge_play();
         self.worldgen_play();
         self.terrain_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
@@ -4965,12 +4999,14 @@ impl App {
                     || self.action_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ai_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.inter_play.as_ref().is_some_and(|p| p.errors > 0)
+                    || self.cmd_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ui_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.parity_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.bridge_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.worldgen_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.terrain_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.terrain_view_ok()
+                    || !self.structure_view_ok()
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
                     || !self.shader_view_ok(&shot)
@@ -6223,14 +6259,28 @@ impl App {
             self.close_screen();
         }
         self.camera.release_all();
-        self.set_grab(false);
-        self.center_mouse();
-        if let Some(g) = self.gui.as_mut() {
+        // 规则 `show_death_messages`：开着时聊天栏里说一句、死亡界面写死因，关着时都不写（`ServerPlayer.die`）
+        let rules = &self.camera.game.lv.game_rules;
+        let (show, immediate) = (rules.on(sim::gamerules::Rule::SHOW_DEATH_MESSAGES), rules.on(sim::gamerules::Rule::IMMEDIATE_RESPAWN));
+        let text = self.gui.as_ref().filter(|_| show).map_or(String::new(), |g| {
             let you = if self.options.language.starts_with("zh") { "你" } else { "Player" };
             // 动物打死的：冒号后面是谁
             let (key, who) = key.split_once(':').unwrap_or((&key, ""));
-            let t = g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who));
-            g.death = Some(gui::death::Death::new(t));
+            g.tr(key).replace("%1$s", you).replace("%2$s", &g.mob_name(who))
+        });
+        if show {
+            self.camera.game.cmd.chat.push((text.clone(), gui::chat::WHITE));
+        }
+        // 规则 `immediate_respawn`：不出死亡界面，当场重生（`ClientPacketListener.handlePlayerCombatKill`）
+        if immediate {
+            self.camera.respawn();
+            self.hold_pressed();
+            return;
+        }
+        self.set_grab(false);
+        self.center_mouse();
+        if let Some(g) = self.gui.as_mut() {
+            g.death = Some(gui::death::Death::new(text));
         }
     }
 
@@ -7073,6 +7123,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.growing(cx, cz)
     }
 
+    fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        Some(self.0.terrain())
+    }
+
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
     }
@@ -7501,8 +7555,10 @@ fn main() {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        structure_view: None,
         shader_switch: None,
         inter_play: None,
+        cmd_play: None,
         ui_play: None,
         options_play: None,
         parity_play: None,
@@ -7544,6 +7600,10 @@ fn main() {
         }
         if let Err(e) = app.terrain_view_start() {
             eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.structure_view_start() {
+            eprintln!("结构视图：{e}");
             std::process::exit(1);
         }
         if let Err(e) = app.shader_view_start() {

@@ -1,0 +1,174 @@
+//! 结构的命令：`locate structure`、`place structure|jigsaw|template`，照抄原版 26.3 `LocateCommand`、`PlaceCommand`。
+//! 找结构、拼结构在 `world` 的生成器里（`ChunkGenerator::locate_structure` 等），这里只管参数、查加载、写世界、回话。
+//! `locate biome|poi`、`place feature` 还没有。
+
+use super::{Res, loaded_pos, never, undone};
+use crate::commands::args::Ty;
+use crate::commands::exec::Ctx;
+use crate::commands::source::Source;
+use crate::commands::tree::{Args, Node, arg, lit};
+use crate::commands::{err, full_id};
+use crate::mob::flag;
+use ::world::generator::{ChunkGenerator, Placed};
+use glam::{DVec3, IVec3};
+
+/// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS`
+const SEARCH_RADIUS: i32 = 100;
+
+pub fn nodes() -> Vec<Node> {
+    let rest = |k: &'static str, what: &'static str| undone(lit(k), what).then(arg("args", Ty::Rest).run(never));
+    let template = arg("template", Ty::Id).run(place_template).then(
+        arg("pos", Ty::BlockPos).run(place_template).then(
+            arg("rotation", Ty::Word).run(place_template).then(
+                arg("mirror", Ty::Word).run(place_template).then(
+                    arg("integrity", Ty::Float(0.0, 1.0))
+                        .run(place_template)
+                        .then(arg("seed", Ty::INT).run(place_template).then(lit("strict").run(place_template))),
+                ),
+            ),
+        ),
+    );
+    vec![
+        lit("locate").then(lit("structure").then(arg("structure", Ty::IdOrTag).run(locate))).then(rest("biome", "locate biome")).then(rest("poi", "locate poi")),
+        lit("place")
+            .then(rest("feature", "place feature"))
+            .then(lit("jigsaw").then(arg("pool", Ty::Id).then(arg("target", Ty::Id).then(arg("max_depth", Ty::Int(1, 20)).run(place_jigsaw).then(arg("position", Ty::BlockPos).run(place_jigsaw))))))
+            .then(lit("structure").then(arg("structure", Ty::Id).run(place_structure).then(arg("pos", Ty::BlockPos).run(place_structure))))
+            .then(lit("template").then(template)),
+    ]
+}
+
+/// 这个世界的生成器；宿主没有地形时是 None。
+fn generator<'a>(c: &'a Ctx) -> Option<&'a dyn ChunkGenerator> {
+    c.host.terrain().map(|t| t.generator())
+}
+
+fn locate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (tag, id) = a.function("structure")?;
+    let id = full_id(id);
+    let shown = if tag { format!("#{id}") } else { id.clone() };
+    // `getHolders`：注册表里没有这个结构、这个标签
+    let wanted: Option<Vec<String>> = generator(c).and_then(|g| g.structure_data()).and_then(|d| match tag {
+        true => d.structure_tag(&id).map(|l| l.iter().map(|s| s.to_string()).collect()),
+        false => d.all_structure_ids().contains(&id.as_str()).then(|| vec![id.clone()]),
+    });
+    let Some(wanted) = wanted else { return Err(err("commands.locate.structure.invalid", &[&shown])) };
+    let from = s.pos.floor().as_ivec3();
+    let list: Vec<&str> = wanted.iter().map(|s| s.as_str()).collect();
+    let found = generator(c).and_then(|g| g.locate_structure(&list, from.to_array(), SEARCH_RADIUS));
+    let Some((which, [x, _, z])) = found else { return Err(err("commands.locate.structure.not_found", &[&shown])) };
+    // `showLocateResult`：不带 y，距离只算水平的，按 float 算再取整
+    let (dx, dz) = (x - from.x, z - from.z);
+    let distance = ((dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz))) as f32).sqrt().floor() as i32;
+    let name = if tag { format!("{shown} ({which})") } else { shown };
+    c.success(s, "commands.locate.structure.success", &[&name, &format!("[{x}, ~, {z}]"), &distance.to_string()]);
+    Ok(distance)
+}
+
+/// 命令里的位置：写了的要加载着、在世界里（`getLoadedBlockPos`）；没写时是执行位置所在的格子，不查。
+fn pos_of(c: &Ctx, s: &Source, a: &Args, name: &str) -> Res<IVec3> {
+    a.opt_coords(name).map_or_else(|| Ok(s.pos.floor().as_ivec3()), |p| loaded_pos(c, s, p))
+}
+
+/// `PlaceCommand.checkLoaded`：这一片区块有一个没加载就报错。
+fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
+    let v = c.host.view();
+    for cz in min.z >> 4..=max.z >> 4 {
+        for cx in min.x >> 4..=max.x >> 4 {
+            if !v.loaded(cx, cz) {
+                return Err(err("argument.pos.unloaded", &[]));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 写进世界：方块照先后放（不看邻居、不通知邻居，和世界生成时一样），引擎有的生物放下去、不会自己消失。
+fn put(c: &mut Ctx, placed: &Placed) {
+    c.host.edit(&mut |e| {
+        for &(p, id) in &placed.blocks {
+            e.put(IVec3::from_array(p), id);
+        }
+    });
+    for m in &placed.mobs {
+        let Some(kind) = ::world::Identifier::try_parse(&m.id).and_then(crate::mob::kind_of) else { continue };
+        let pos = DVec3::from_array(m.pos);
+        c.host.with_mobs(&mut |mobs, v| {
+            let p = pos.floor().as_ivec3();
+            let id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
+            if let Some(i) = mobs.find(id) {
+                mobs.list[i].set(flag::KEEP, true);
+            }
+        });
+    }
+}
+
+fn xyz(p: IVec3) -> [String; 3] {
+    [p.x.to_string(), p.y.to_string(), p.z.to_string()]
+}
+
+fn place_structure(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let id = full_id(a.str("structure")?);
+    let pos = pos_of(c, s, a, "pos")?;
+    // `ResourceKeyArgument.getStructure`：注册表里没有
+    if !generator(c).and_then(|g| g.structure_data()).is_some_and(|d| d.all_structure_ids().contains(&id.as_str())) {
+        return Err(err("commands.place.structure.invalid", &[&id]));
+    }
+    let Some(placed) = generator(c).and_then(|g| g.place_structure(&id, pos.to_array())) else { return Err(err("commands.place.structure.failed", &[])) };
+    check_loaded(c, IVec3::from_array(placed.min), IVec3::from_array(placed.max))?;
+    put(c, &placed);
+    let [x, y, z] = xyz(pos);
+    c.success(s, "commands.place.structure.success", &[&id, &x, &y, &z]);
+    Ok(1)
+}
+
+fn place_jigsaw(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (pool, target) = (full_id(a.str("pool")?), full_id(a.str("target")?));
+    let pos = pos_of(c, s, a, "position")?;
+    if !generator(c).and_then(|g| g.structure_data()).is_some_and(|d| d.pool(&pool).is_some()) {
+        return Err(err("commands.place.jigsaw.invalid", &[&pool]));
+    }
+    // 原版只查 `position` 所在的区块，片伸到没加载的区块里也照放
+    check_loaded(c, pos, pos)?;
+    let depth = a.int("max_depth")?;
+    let Some(placed) = generator(c).and_then(|g| g.place_jigsaw(&pool, &target, depth, pos.to_array())) else {
+        return Err(err("commands.place.jigsaw.failed", &[]));
+    };
+    put(c, &placed);
+    let [x, y, z] = xyz(pos);
+    c.success(s, "commands.place.jigsaw.success", &[&x, &y, &z]);
+    Ok(1)
+}
+
+fn place_template(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let id = full_id(a.str("template")?);
+    let pos = pos_of(c, s, a, "pos")?;
+    // `TemplateRotationArgument`、`TemplateMirrorArgument`
+    let rotation = match a.opt_str("rotation").unwrap_or("none") {
+        "none" => 0,
+        "clockwise_90" => 1,
+        "180" => 2,
+        "counterclockwise_90" => 3,
+        other => return Err(err("argument.enum.invalid", &[other])),
+    };
+    match a.opt_str("mirror").unwrap_or("none") {
+        "none" => {}
+        // 镜像还没做（要不要做等用户定），不照没镜像的放
+        m @ ("front_back" | "left_right") => return Err(err("command.exception", &[&format!("模板的镜像 {m} 还没有")])),
+        other => return Err(err("argument.enum.invalid", &[other])),
+    }
+    let integrity = a.opt_num("integrity").unwrap_or(1.0) as f32;
+    let seed = a.opt_int("seed").unwrap_or(0) as i64;
+    // `StructureBlockEntity.createRandom`：种子是 0 时用现在的时间
+    let seed = if seed == 0 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) } else { seed };
+    let Some(size) = generator(c).and_then(|g| g.template_size(&id)) else { return Err(err("commands.place.template.invalid", &[&id])) };
+    // 原版查的是没转的尺寸
+    check_loaded(c, pos, pos + IVec3::from_array(size))?;
+    let Some(placed) = generator(c).and_then(|g| g.place_template(&id, pos.to_array(), rotation, integrity, seed)) else {
+        return Err(err("commands.place.template.failed", &[]));
+    };
+    put(c, &placed);
+    let [x, y, z] = xyz(pos);
+    c.success(s, "commands.place.template.success", &[&id, &x, &y, &z]);
+    Ok(1)
+}

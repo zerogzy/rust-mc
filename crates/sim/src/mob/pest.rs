@@ -75,6 +75,10 @@ impl Mobs {
     }
 
     fn forage_rat(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16) -> bool {
+        // 规则 `mob_griefing` 关着：不偷、不啃
+        if !self.world.griefing {
+            return false;
+        }
         m.care.seek = m.care.seek.saturating_sub(step);
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let store = |id| matches!(level::kind(id), level::Kind::Chest | level::Kind::TrappedChest | level::Kind::Barrel);
@@ -247,6 +251,9 @@ impl Mobs {
 
     /// 啄熟了的小麦：掉一段，偶尔变成别的苗。
     fn peck_crop(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, step: u16) -> bool {
+        if !self.world.griefing {
+            return false;
+        }
         m.care.seek = m.care.seek.saturating_sub(step);
         let ripe = |p: IVec3| {
             let id = w.block(p.x, p.y, p.z);
@@ -311,6 +318,9 @@ impl Mobs {
 
     /// 狐狸找地上的蛋踩。
     pub(super) fn raid_eggs(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16) -> bool {
+        if !self.world.griefing {
+            return false;
+        }
         let egg = |p: IVec3| level::kind(w.block(p.x, p.y, p.z)) == level::Kind::LaidEgg;
         let Some(p) = m.care.spot else {
             if (self.tick + m.id as u64) % 40 < step as u64 && self.scan() {
@@ -357,7 +367,7 @@ impl Mobs {
 
     /// 老鼠只出在人家附近：箱子、木桶旁边的草地上。
     pub(super) fn infest(&mut self, v: &impl View) {
-        if self.tick % 1200 != 600 || self.homes.is_empty() || self.n(2) == 0 {
+        if !self.world.spawn || self.tick % 1200 != 600 || self.homes.is_empty() || self.n(2) == 0 {
             return;
         }
         if self.list.iter().filter(|m| m.kind == Kind::Rat && m.alive()).count() >= 4 {
