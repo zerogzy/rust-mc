@@ -5,7 +5,7 @@
 //! 模组列表、创造模式物品页、jar 资源、按住使用键吃、吃完换成的物品这些场景在 client，不在本文件。
 //!
 //! 约定：
-//! - 全局注册表和物品行为表由 [`install`] 在本测试二进制里装一次（`modtest::install_mods(&[&ls_spooky_foods::MOD])`）；
+//! - 全局注册表和物品行为表由 [`install`] 在本测试二进制里装一次（`modtest::install_test_mods_with(&[&ls_spooky_foods::MOD])`）；
 //! - 吃完走 `sim::item_behavior::settle`（加饥饿值和饱和、调物品行为，返回交出的命令不执行），
 //!   测试里把返回的 `Cmd::Potion` 用 `Player::affect` 加到玩家身上，再看 `vitals.effects`；
 //! - 期望值一律来自规格和 jar 里过程类的字节码，写死在本文件里，不从 `ls_spooky_foods::table` 读
@@ -37,12 +37,9 @@ const NAMES: [&str; 14] = [
     "spoiled_chicken_bowl",
 ];
 
-/// 装上只有 Spooky Foods 的全局注册表，一个进程只装一次；装不上时 panic。
+/// 装上测试模组和 Spooky Foods 的全局注册表（和 `spooky_rest` 同一份），一个进程只装一次；装不上时 panic。
 fn install() {
-    static DONE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
-    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&ls_spooky_foods::MOD])) {
-        panic!("装不上 Spooky Foods：{e}");
-    }
+    modtest::install_test_mods_with(&[&ls_spooky_foods::MOD]);
 }
 
 /// `ls_spooky_foods:<name>` 的物品编号；查不到时 panic。
@@ -62,7 +59,7 @@ fn player(food: i32, saturation: f32) -> Player {
 }
 
 /// 吃完一个：settle，再把当刻交出的药水效果命令加到玩家身上。别的命令（点燃、延后、爆炸、生成生物……）不看，
-/// 由 `scenario_spooky_rest.rs` 测。
+/// 由 `spooky_rest.rs` 测。
 fn eat(p: &mut Player, it: BlockId, lv: &mut Level) {
     for c in settle(p, it, lv) {
         if let Cmd::Potion(e, t, a) = c {
@@ -222,7 +219,7 @@ fn guaranteed_effects_match_table() {
         ("skeleton_bone_broth", &[], "SkeletonBoneBrothPlayerFinishesUsingItemProcedure"),
         // 另有 30% 中毒 140 刻 amplifier 1（概率效果，不算必得，允许多出它）
         ("ashen_apple", &[(FireResistance, 400, 1)], "AshenApplePlayerFinishesUsingItemProcedure"),
-        // 抗火 540 刻 amplifier 1 由 queueServerWork 延后 80 刻才加，当刻没有（scenario_spooky_rest.rs 测）
+        // 抗火 540 刻 amplifier 1 由 queueServerWork 延后 80 刻才加，当刻没有（spooky_rest.rs 测）
         ("magma_cookie", &[], "MagmaCookiePlayerFinishesUsingItemProcedure"),
         ("frozen_rotten_flesh", &[(Resistance, 340, 1)], "FrozenRottenFleshPlayerFinishesUsingItemProcedure"),
         ("mud_bread", &[(Haste, 340, 1), (Weakness, 700, 0)], "MudbreadeatingfinshedProcedure"),

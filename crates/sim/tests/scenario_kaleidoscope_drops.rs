@@ -14,7 +14,7 @@ use sim::vitals::Effect;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use world::blocks::reg;
+use world::blocks::Registry;
 use world::{AIR, BlockId, STONE};
 
 // ---------------- 测试世界 ----------------
@@ -72,6 +72,12 @@ impl View for Map {
     }
 }
 
+/// 取注册表。同一个程序里别的测试要装测试模组，所以这里也先装好再取；事件总线照旧是空模组列表建的。
+fn reg() -> &'static Registry {
+    modtest::install_test_mods();
+    world::blocks::reg()
+}
+
 fn id(name: &str) -> BlockId {
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
@@ -81,11 +87,13 @@ fn state(full: &str) -> BlockId {
 }
 
 fn stack(name: &str, n: u8) -> Stack {
+    modtest::install_test_mods();
     Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
 /// 只有框架内遗留处理器（瞬间熔炼、草帽）的事件总线。
 fn legacy_hooks() -> Arc<Hooks> {
+    modtest::install_test_mods();
     Arc::new(build(&[], &Env::default()).expect("空模组列表应通过启动检查"))
 }
 
