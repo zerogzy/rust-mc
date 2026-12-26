@@ -256,3 +256,9 @@ pub fn drop_held(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Play
     toss(items, lv, w, p, inv, st);
     true
 }
+
+/// 挥手命令（mod-interaction-events design.md D10）：`lv.events` 里有没有处理器交出的 `Event::Swing`。不取走事件。
+/// `Game::tick` 在 `Game::settle` 取走世界事件之前看一眼，有就让本地一侧的挥手动画从头开始（照 `LivingEntity.swing`）。
+pub fn has_swing(lv: &Level) -> bool {
+    lv.events.iter().any(|e| matches!(e, sim::level::Event::Swing { .. }))
+}
