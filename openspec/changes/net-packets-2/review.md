@@ -27,3 +27,19 @@
 | design.md D4：其余的通道 | `other_packets_use_the_designed_channels` |
 
 新包的往返、截短、多出字节、改坏字节，由 `scenario_protocol_packets.rs` 照 `game::samples()` 的例子跑。
+
+## 变异检查
+
+2026-12-26 17:09，一次只改一处，跑 `scenario_protocol_packets_more`（14 条），每次都只有守着它的那一条失败：
+
+| 改坏的地方 | 失败的测试 |
+|---|---|
+| 不查重定向成环 | `command_tree_cycles_fail` |
+| 不查下标越界 | `command_tree_index_out_of_range_fails` |
+| 不查根的种类 | `command_tree_bad_kinds_fail` |
+| 裂纹走区块通道 | `other_packets_use_the_designed_channels` |
+
+## 自查时改的
+
+- 裂纹原来定在 `Chunk`。`chunk-wire` 合回后方块改动走 `World`，裂纹跟过去，否则挖完以后可能又画出裂纹。先改 design.md D4，再改断言。
+- 加了包，`PROTOCOL_VERSION`、`HANDSHAKE_VERSION` 加到 3。
