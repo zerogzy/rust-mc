@@ -416,7 +416,7 @@
 
 ### Requirement: 状态查询
 
-客户端 SHALL 能在不登录的情况下问服务器的状态：说明文字、在线人数和上限、玩家样本、版本。服务端由调用方决定回不回答。照原版 `ServerStatusPacketListenerImpl`，只是放在登录阶段开头。
+客户端 SHALL 能在不登录的情况下问服务器的状态：说明文字、在线人数和上限、玩家样本、版本、服务器图标（PNG 的字节，可以没有）。服务端由调用方决定回不回答。照原版 `ServerStatusPacketListenerImpl`，只是放在登录阶段开头。
 
 #### Scenario: 查到状态
 
@@ -442,6 +442,11 @@
 
 - **WHEN** 把 `status_request`、`ping_request`、`status_response`（带和不带玩家信息各一个）、`pong_response` 编码再解码
 - **THEN** 内容相等；截短的字节解码报错
+
+#### Scenario: 带图标
+
+- **WHEN** `ServerHooks::status` 返回的状态带一万字节的图标，客户端调 `status::query`；另外把带图标的 `status_response`（带和不带玩家信息各一个）编码再解码
+- **THEN** 查到的图标和给的每个字节都一样；编码往返内容相等，截短的字节解码报错
 
 ### Requirement: 已经压过的包
 
