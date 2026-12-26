@@ -41,6 +41,7 @@ $localTests = @(
     'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
     'scenario_vanilla_terrain'  # world：原版 jar 里的世界生成数据、颜色图
+    'scenario_chunk_wire_vanilla' # world：原版 jar 里的世界生成数据（不读 jar 的 scenario_chunk_wire 在 CI 上跑）
     'scenario_vanilla_biomes'   # sim：同上
     'scenario_vanilla_features'     # world：原版 jar 里的地形和地物
     'scenario_vanilla_features_far' # world：同上

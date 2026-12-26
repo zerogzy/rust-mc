@@ -18,6 +18,7 @@ use world::generator::{GeneratorContext, Registry};
 use world::light::{ColumnLight, light_column};
 use world::mesh::Neighborhood;
 use world::terrain_gen::Terrain;
+use world::wire::{Incoming, Names, Outgoing, decode, encode_raw, settle};
 use world::{AIR, BlockId, Column, reg};
 
 const SEED: i64 = 12345;
@@ -183,6 +184,20 @@ fn measure(info: &ProtocolInfo, at: (i32, i32), c: &Column, biomes: &[u32], ligh
     Row { size: [raw.len(), zstd.len(), lz4.len()].map(|n| n as f64), time: [t0, t1, t2, t3, t4] }
 }
 
+/// 引擎真的编码（`world::wire`，变更 chunk-wire）：编、压、解压加还原，微秒；原样、lz4 的字节数。
+fn measure_wire(t: &Terrain, at: (i32, i32), c: &Arc<Column>, out: &Outgoing, inc: &Incoming) -> [f64; 5] {
+    let (raw, encoding) = timed(|| encode_raw(&settle(t, at, c), t.climate(at.0, at.1), out));
+    let (packed, packing) = timed(|| lz4_flex::compress_prepend_size(&raw));
+    let (back, decoding) = timed(|| decode(&packed, at, c.height, inc).unwrap().0);
+    assert!(c.height.ys().all(|y| (0..256).all(|i| back.get(i & 15, y, i >> 4) == c.get(i & 15, y, i >> 4))), "还原出来的不一样");
+    [encoding, packing, decoding, raw.len() as f64, packed.len() as f64]
+}
+
+fn show_wire(what: &str, rows: &[[f64; 5]]) {
+    let m: [f64; 5] = std::array::from_fn(|k| rows.iter().map(|r| r[k]).sum::<f64>() / rows.len() as f64);
+    println!("| {what} | {:.1} | {:.1} | {:.0} | {:.0} | {:.0} |", m[3] / 1024.0, m[4] / 1024.0, m[0], m[1], m[2]);
+}
+
 /// 平均，和原样大小的最小、最大。
 fn show(what: &str, rows: &[Row]) {
     let mean = |f: &dyn Fn(&Row) -> f64| rows.iter().map(f).sum::<f64>() / rows.len() as f64;
@@ -285,6 +300,9 @@ fn main() {
 
     let mut ids: HashMap<String, u32> = HashMap::new();
     let mut all: [Vec<Row>; 4] = Default::default();
+    let names = Names::local(t.biome_data().map(|b| &**b));
+    let (out, inc) = (Outgoing::new(&names), Incoming::new(&names).unwrap());
+    let mut wire: Vec<(&str, [Vec<[f64; 5]>; 2])> = Vec::new();
     println!("| 地貌 | 原样 KB（最小～最大） | zstd KB | lz4 KB | 编码 µs | zstd 压 / 解 µs | lz4 压 / 解 µs |");
     println!("|---|---|---|---|---|---|---|");
     let mut biome_time = 0.0;
@@ -293,6 +311,7 @@ fn main() {
     let kinds: [(&str, &[&str]); 5] = [("平原", &["plains"]), ("森林", &["forest"]), ("海洋", &["ocean"]), ("山峰", peaks), ("沙漠", &["desert"])];
     for (label, biomes) in kinds {
         let mut rows: [Vec<Row>; 4] = Default::default();
+        let mut real: [Vec<[f64; 5]>; 2] = Default::default();
         for (cx, cz) in sites(&map, biomes) {
             let from = Instant::now();
             let min = t.height().min_y();
@@ -312,7 +331,11 @@ fn main() {
             for (k, (c, l)) in [(around.center(), None), (around.center(), Some(&light)), (dug.center(), None), (dug.center(), Some(&dark))].into_iter().enumerate() {
                 rows[k].push(measure(&info, (cx, cz), c, &biomes, l));
             }
+            for (k, n) in [&around, &dug].into_iter().enumerate() {
+                real[k].push(measure_wire(&t, (cx, cz), &n.0[1][1], &out, &inc));
+            }
         }
+        wire.push((label, real));
         for (k, what) in WHAT.iter().enumerate() {
             show(&format!("{label}：{what}"), &rows[k]);
             all[k].append(&mut rows[k]);
@@ -321,6 +344,12 @@ fn main() {
     for (k, what) in WHAT.iter().enumerate() {
         show(&format!("五种平均：{what}"), &all[k]);
     }
+    println!("\n真的编码（world::wire）\n\n| 地貌 | 原样 KB | lz4 KB | 编码 µs | 压 µs | 解压加还原 µs |\n|---|---|---|---|---|---|");
+    for (k, what) in ["现在的数据", "加上洞穴"].into_iter().enumerate() {
+        wire.iter().for_each(|(label, real)| show_wire(&format!("{label}：{what}"), &real[k]));
+        show_wire(&format!("五种平均：{what}"), &wire.iter().flat_map(|w| w.1[k].clone()).collect::<Vec<_>>());
+    }
+    println!("\n名字表 {} 字节，lz4 后 {}", names.encode().len(), lz4_flex::compress(&names.encode()).len());
     println!("另外：算一列 1536 格群系 {:.0} µs（引擎不存群系，没算进编码）", biome_time / all[0].len() as f64);
     println!("共 {:.0} 秒", start.elapsed().as_secs_f64());
 }
