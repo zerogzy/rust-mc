@@ -318,8 +318,8 @@ impl Interact {
                 self.hit = Some(face(pos, IVec3::Y));
                 self.pick_block(p, inv, w, lv, b);
             }
-            // 容器和界面的归 `menu`，[`crate::Game::act`] 先拿走了
-            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
+            // 容器和界面的归 `menu`，枪的归 `guns`，[`crate::Game::act`] 先拿走了
+            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Gun(_) | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv, b);
@@ -2135,6 +2135,10 @@ impl crate::Game {
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         if a.is_menu() {
             self.menu_action(a, w);
+            return Outcome::default();
+        }
+        if let Action::Gun(a) = a {
+            self.gun_act(a, w);
             return Outcome::default();
         }
         // 点在 `interaction` 实体上（commands-entity-data design.md D8）

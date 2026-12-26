@@ -300,6 +300,7 @@ impl Game {
             Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. } => {
                 let k = self.inv.selected;
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
+                self.long_gun();
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}

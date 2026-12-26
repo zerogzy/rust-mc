@@ -1688,7 +1688,6 @@ impl App {
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
         let slept = self.camera.game.sleep.is_some();
-        self.camera.reach = (self.view * 16) as f64;
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
@@ -5753,10 +5752,12 @@ impl App {
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
-                if !Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).slots(|inv| c.guns.holster(inv, k))
-                    && let Some(g) = &mut self.gui
-                {
-                    g.message = (g.tr("curios.full"), 60);
+                if c.guns.holster(&c.game.inv, k) {
+                    if c.game.inv.clone().draw(k) {
+                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                    } else if let Some(g) = &mut self.gui {
+                        g.message = (g.tr("curios.full"), 60);
+                    }
                 }
             }
             Act::Attachments if playing => {

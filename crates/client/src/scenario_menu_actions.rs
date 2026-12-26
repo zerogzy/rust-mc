@@ -11,7 +11,7 @@ const FNS: [&str; 24] = [
     "close_sign", "chat_input", "sign_input", "close_screen", "screen_actions", "screen_input", "bind_event",
 ];
 /// 规则还在 `client`、能直接说把哪几格换成什么的老界面（design.md D5 的 `Slots`）。
-const SLOTS: [&str; 4] = ["guns/ui.rs", "projector.rs", "warborn.rs", "main.rs"];
+const SLOTS: [&str; 3] = ["guns/ui.rs", "projector.rs", "warborn.rs"];
 /// 改的是 `Port::slots` 给的副本，不是真的那份：(文件, 函数开头)。
 const COPY: [(&str, &str); 1] = [("guns/ui.rs", "    fn input(&mut self, g: &Gui, inv: &mut Inventory, e: In, now: f64, out: &mut Vec<Out>) {")];
 

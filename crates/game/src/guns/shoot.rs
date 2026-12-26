@@ -1,34 +1,56 @@
 //! 子弹打中谁、榴弹和火箭怎么飞（HitScan、SlowProjectile、GenericThrowableProjectile、TopDownAttackTrajectory）。
 
 use glam::{DQuat, DVec3, IVec3};
-
-use sim::collide::{BlockHit, cast};
-use sim::mob::{Kind, Mob, Mobs};
+use sim::Aabb;
+use sim::collide::{BlockHit, Blocks, cast};
+use sim::level::Level;
+use sim::mob::{Kind, Mobs};
 use std::f64::consts::FRAC_PI_2;
 use world::blocks::reg;
 use world::{AIR, BlockId};
 
 use super::data::Shot;
-use super::effects::{Effects, trail};
-use super::motion::{rand, rand_look};
-use crate::interact::EditWorld;
-use crate::options::{SND_BLOCK, SND_PLAYER};
+use crate::access::{EditWorld, Sight, edit, fluid_at};
+use crate::{Particle, Show, Source};
 
 /// 打枪要碰到的外面的东西。
 pub struct Field<'a, W> {
     pub w: &'a mut W,
-    pub lv: &'a mut sim::level::Level,
+    pub lv: &'a mut Level,
     pub mobs: &'a mut Mobs,
-    pub fx: &'a mut crate::fx::Fx,
     pub ride: Option<u32>,
-    pub eye: DVec3,
-    /// 子弹最远飞多远（看得见的范围）。
-    pub reach: f64,
+    /// 发生的事怎么表现。
+    pub out: &'a mut Vec<Show>,
+}
+
+impl<W> Field<'_, W> {
+    fn sound(&mut self, sound: impl Into<String>, source: Source, pos: DVec3, volume: f32) {
+        self.out.push(Show::Sound { sound: sound.into(), source, pos, volume, pitch: 1.0, spread: 0.0 });
+    }
+    fn smoke(&mut self, pos: DVec3) {
+        self.out.push(Show::LevelParticles { particle: Particle::Named("smoke"), pos, dist: DVec3::ZERO, count: 5 });
+    }
+}
+
+/// 一只动物打得到的地方。命中只看交进来的这份，不去 `Mobs` 里取：以后做延迟补偿，交的是倒回去那一刻的。
+#[derive(Clone, Debug)]
+pub struct Body {
+    pub id: u32,
+    pub bbox: Aabb,
+    pub height: f64,
+    pub baby: bool,
+}
+
+/// 离 `from` 不到 `reach` 的动物现在在哪（骑着的不算）。
+pub fn bodies(mobs: &Mobs, ride: Option<u32>, from: DVec3, reach: f64) -> Vec<Body> {
+    let reach = reach + 4.0;
+    let near = mobs.list.iter().filter(|m| m.alive() && Some(m.id) != ride && m.pos.distance_squared(from) < reach * reach);
+    near.map(|m| Body { id: m.id, bbox: m.bbox(), height: m.height(), baby: m.baby() }).collect()
 }
 
 pub struct Hit {
     pub at: DVec3,
-    pub mob: Option<usize>,
+    pub mob: Option<u32>,
     pub block: Option<BlockHit>,
     /// 一路打碎的玻璃。
     pub broken: Vec<IVec3>,
@@ -40,23 +62,22 @@ fn fragile(id: BlockId) -> bool {
     n == "glass" || n.ends_with("_stained_glass") || n.ends_with("glass_pane")
 }
 
-fn at_mob(mobs: &Mobs, ride: Option<u32>, from: DVec3, to: DVec3, fat: f64, max: f64) -> Option<(usize, f64)> {
-    let reach = (to - from).length() + 4.0;
-    let near = |m: &Mob| m.alive() && Some(m.id) != ride && m.pos.distance_squared(from) < reach * reach;
-    let hits = mobs.list.iter().enumerate().filter(|(_, m)| near(m));
-    hits.filter_map(|(i, m)| m.bbox().inflate(DVec3::splat(fat)).ray(from, to).map(|k| (i, k))).filter(|h| h.1 < max).min_by(|a, b| a.1.total_cmp(&b.1))
+/// 线碰到的头一只动物：编号、在线上的几分之几。
+fn at_mob(bodies: &[Body], from: DVec3, to: DVec3, fat: f64, max: f64) -> Option<(u32, f64)> {
+    let hits = bodies.iter().filter_map(|b| b.bbox.inflate(DVec3::splat(fat)).ray(from, to).map(|k| (b.id, k)));
+    hits.filter(|h| h.1 < max).min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// 一条线打过去。bullet：是子弹（穿过树叶、打碎玻璃）。
-pub fn trace<W: EditWorld>(f: &Field<W>, from: DVec3, dir: DVec3, range: f64, bullet: bool) -> Hit {
+pub fn trace(w: &impl Blocks, bodies: &[Body], from: DVec3, dir: DVec3, range: f64, bullet: bool) -> Hit {
     let to = from + dir * range;
     let mut broken: Vec<(IVec3, f64)> = Vec::new();
     let mut wall = None;
     for _ in 0..64 {
         let gone = |p: IVec3, id: BlockId| bullet && (reg().tag(id, "leaves") || broken.iter().any(|b| b.0 == p));
-        let Some(h) = cast(&*f.w, from, to, gone) else { break };
+        let Some(h) = cast(w, from, to, gone) else { break };
         let far = h.point.distance(from);
-        if bullet && fragile(f.w.block(h.pos.x, h.pos.y, h.pos.z)) {
+        if bullet && fragile(w.block(h.pos.x, h.pos.y, h.pos.z)) {
             broken.push((h.pos, far));
             continue;
         }
@@ -64,31 +85,30 @@ pub fn trace<W: EditWorld>(f: &Field<W>, from: DVec3, dir: DVec3, range: f64, bu
         break;
     }
     let stop = wall.as_ref().map_or(1.0, |w| w.1 / range);
-    let mob = at_mob(f.mobs, f.ride, from, to, 0.3, stop);
+    let mob = at_mob(bodies, from, to, 0.3, stop);
     let end = mob.map_or(stop, |m| m.1) * range;
     broken.retain(|b| b.1 < end);
     Hit { at: from + dir * end, mob: mob.map(|m| m.0), block: if mob.is_none() { wall.map(|w| w.0) } else { None }, broken: broken.into_iter().map(|b| b.0).collect() }
 }
 
-/// 打偏一点。
-pub fn scatter(dir: DVec3, k: f64) -> DVec3 {
-    (dir + DVec3::new(rand() - 0.5, rand() - 0.5, rand() - 0.5) * 2.0 * k).normalize()
-}
-
-fn headshot(m: &Mob, at: DVec3) -> bool {
-    let (b, h) = (m.bbox(), m.height());
+fn headshot(m: &Body, at: DVec3) -> bool {
+    let (b, h) = (m.bbox, m.height);
     // 眼睛大概在身高的 85 %
     let eye = h * 0.85;
-    let top = b.max.y + h * 0.1 + if m.baby() { 0.5 } else { 0.0 };
+    let top = b.max.y + h * 0.1 + if m.baby { 0.5 } else { 0.0 };
     let lo = DVec3::new(b.min.x - 0.301, b.min.y + eye - h * 0.12, b.min.z - 0.301);
     let hi = DVec3::new(b.max.x + 0.301, top, b.max.z + 0.301);
     at.cmpge(lo).all() && at.cmple(hi).all()
 }
 
-/// 一发子弹的后果。heard：每只动物上次响是什么时候。
-pub fn strike<W: EditWorld>(f: &mut Field<W>, fx: &mut Effects, now: f64, hit: &Hit, damage: f64, heard: &mut Vec<(u32, f64)>) {
+/// 同一只动物隔几刻才再响一声中弹。
+const HIT_SOUND: u64 = 2;
+
+/// 一发子弹的后果：打碎玻璃，打中的动物（按编号找现在的那只）掉血。eye = 从哪打的；heard：每只动物上次响是第几刻。
+#[allow(clippy::too_many_arguments)]
+pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage: f64, eye: DVec3, tick: u64, heard: &mut Vec<(u32, u64)>) {
     if !hit.broken.is_empty() {
-        crate::interact::edit(f.w, f.lv, |e| {
+        edit(f.w, f.lv, |e| {
             for &p in &hit.broken {
                 let id = e.get(p);
                 if id != AIR {
@@ -98,41 +118,53 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, fx: &mut Effects, now: f64, hit: &
         });
     }
     if hit.block.is_some() {
-        f.fx.world.puff("smoke", hit.at, DVec3::ZERO, 5);
+        f.smoke(hit.at);
     }
-    let (Some(i), from) = (hit.mob, f.eye) else { return };
-    let m = &f.mobs.list[i];
-    let head = headshot(m, hit.at);
-    let far = hit.at.distance(from);
+    let Some(body) = hit.mob.and_then(|id| bodies.iter().find(|b| b.id == id)) else { return };
+    let Some(i) = f.mobs.list.iter().position(|m| m.id == body.id && m.alive()) else { return };
+    let head = headshot(body, hit.at);
+    let far = hit.at.distance(eye);
     let damage = damage * if head { 3.0 } else { 1.0 } * (1.0 - (far / 200.0 * 0.5).powi(6)).clamp(0.0, 1.0);
+    let m = &f.mobs.list[i];
     let (id, pos, size, gore) = (m.id, m.pos, m.bbox(), m.kind != Kind::Scarecrow);
-    heard.retain(|h| now - h.1 <= 100.0);
+    heard.retain(|h| tick.saturating_sub(h.1) <= HIT_SOUND);
     if gore && !heard.iter().any(|h| h.0 == id) {
-        heard.push((id, now));
-        let name = if head { "guns.hit_headshot" } else if damage < 15.0 { "guns.hit_light" } else { "guns.hit_heavy" };
-        f.fx.sounds.play(SND_PLAYER, name, Some(pos.as_vec3()), 3.0, 1.0);
+        heard.push((id, tick));
+        f.sound(if head { "guns.hit_headshot" } else if damage < 15.0 { "guns.hit_light" } else { "guns.hit_heavy" }, Source::Players, pos, 3.0);
     }
-    f.mobs.shoot(&crate::interact::Sight(&*f.w), i, damage as f32, from);
+    f.mobs.shoot(&Sight(&*f.w), i, damage as f32, eye);
     if gore {
-        fx.burst(now, "blood", hit.at, damage as f32);
+        f.out.push(Show::Burst { name: "blood", pos: hit.at, size: damage as f32 });
         if f.mobs.get(id).is_none_or(|m| !m.alive()) {
             let s = size.max - size.min;
-            fx.burst(now, "blood_mist", size.center(), ((s.x + s.y + s.z) / 3.0) as f32);
+            f.out.push(Show::Burst { name: "blood_mist", pos: size.center(), size: ((s.x + s.y + s.z) / 3.0) as f32 });
         }
     }
 }
 
-/// 炸。返回给镜头用的：(在哪, 威力)。
-fn blast<W: EditWorld>(f: &mut Field<W>, fx: &mut Effects, now: f64, at: DVec3, s: &Shot) -> (DVec3, f32) {
-    crate::interact::edit(f.w, f.lv, |e| e.explode_loud(at, s.power, s.volume.max(4.01)));
-    for b in &s.blasts {
-        fx.burst(now, b, at, 1.0);
+fn blast<W: EditWorld>(f: &mut Field<W>, at: DVec3, s: &'static Shot) {
+    edit(f.w, f.lv, |e| e.explode_loud(at, s.power, s.volume.max(4.01)));
+    f.out.extend(s.blasts.iter().map(|b| Show::Burst { name: b, pos: at, size: 1.0 }));
+    if s.power > 0.0 {
+        f.out.push(Show::Rumble { pos: at, power: s.power });
     }
-    (at, s.power)
+}
+
+/// 飞着的一个，交给画面的样子。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flying {
+    pub id: u32,
+    pub item: &'static str,
+    /// 上一刻、这一刻在哪。
+    pub pos: [DVec3; 2],
+    pub vel: DVec3,
+    /// 屁股后面有火。
+    pub burning: bool,
 }
 
 /// 在天上飞的榴弹、火箭、手雷。
 pub struct Missile {
+    id: u32,
     pub item: &'static str,
     shot: &'static Shot,
     pub pos: [DVec3; 2],
@@ -140,39 +172,42 @@ pub struct Missile {
     target: Option<u32>,
     dive: Option<Box<Dive>>,
     age: u32,
-    pub roll: f32,
     /// 上一刻留烟的位置和速度。
     smoke: Option<(DVec3, DVec3)>,
 }
 
 impl Missile {
     /// to：准星指着的那点（要锁定的话是目标）。
-    pub fn new(item: &'static str, shot: &'static Shot, at: DVec3, dir: DVec3, to: DVec3, target: Option<u32>) -> Self {
+    pub fn new(id: u32, item: &'static str, shot: &'static Shot, at: DVec3, dir: DVec3, to: DVec3, target: Option<u32>) -> Self {
         let dive = if shot.top_down && target.is_some() { Dive::new(at, to, shot.speed) } else { None };
-        Self { item, shot, pos: [at; 2], vel: dir.normalize_or_zero() * shot.speed * 0.05, target, dive: dive.map(Box::new), age: 0, roll: (rand_look() * 360.0) as f32, smoke: None }
+        Self { id, item, shot, pos: [at; 2], vel: dir.normalize_or_zero() * shot.speed * 0.05, target, dive: dive.map(Box::new), age: 0, smoke: None }
     }
 
-    /// 屁股后面该有火吗。
-    pub fn burning(&self) -> bool {
+    pub fn flying(&self) -> Flying {
+        Flying { id: self.id, item: self.item, pos: self.pos, vel: self.vel, burning: self.burning() }
+    }
+
+    fn burning(&self) -> bool {
         self.shot.trails.iter().any(|t| t == "rocket_exhaust_plume") && self.dive.as_ref().is_none_or(|d| d.phase != Leg::Launch)
     }
 
-    /// 走一刻。返回 Some = 炸了。
-    pub fn tick<W: EditWorld>(&mut self, f: &mut Field<W>, fx: &mut Effects, now: f64) -> Option<(DVec3, f32)> {
+    /// 走一刻。返回 false = 没了（炸了，或者飞出加载的范围）。
+    pub fn tick<W: EditWorld>(&mut self, f: &mut Field<W>) -> bool {
         self.age += 1;
         if self.shot.ricochet {
-            return self.bounce(f, fx, now);
+            return self.bounce(f);
         }
         let (from, to);
         if let Some(d) = &mut self.dive {
             if d.tick() {
-                f.fx.sounds.play(SND_PLAYER, "guns.ignite", Some(d.end.as_vec3()), 4.0, 1.0);
+                f.sound("guns.ignite", Source::Players, d.end, 4.0);
             }
             if let Some(m) = self.target.and_then(|t| f.mobs.get(t)) {
                 d.aim(m.pos);
             }
             if d.phase == Leg::Over {
-                return Some(blast(f, fx, now, d.end, self.shot));
+                blast(f, d.end, self.shot);
+                return false;
             }
             (from, to, self.vel) = (d.start, d.end, d.vel);
         } else {
@@ -180,32 +215,35 @@ impl Missile {
             (from, to) = (self.pos[1], self.pos[1] + self.vel);
         }
         if !f.w.open(to) {
-            return Some((to, 0.0));
+            return false;
         }
         let wall = cast(&*f.w, from, to, |_, _| false);
         let k = wall.as_ref().map_or(1.0, |h| h.point.distance(from) / (to - from).length());
-        if let Some((i, _)) = at_mob(f.mobs, f.ride, from, to, 1.0, k) {
-            let at = f.mobs.list[i].pos;
-            return Some(blast(f, fx, now, at, self.shot));
+        if let Some(m) = at_mob(&bodies(f.mobs, f.ride, from, (to - from).length()), from, to, 1.0, k).and_then(|h| f.mobs.get(h.0)) {
+            let at = m.pos;
+            blast(f, at, self.shot);
+            return false;
         }
         if let Some(h) = wall {
-            f.fx.world.puff("smoke", h.point, DVec3::ZERO, 5);
-            return Some(blast(f, fx, now, h.point, self.shot));
+            f.smoke(h.point);
+            blast(f, h.point, self.shot);
+            return false;
         }
         self.pos = [from, to];
         if self.age > 200 {
-            return Some(blast(f, fx, now, to, self.shot));
+            blast(f, to, self.shot);
+            return false;
         }
         let back = (to - self.vel.normalize_or_zero() * 2.0, self.vel);
-        if let (Some(kind), Some(old)) = (self.shot.trails.iter().find_map(|t| trail(t)), self.smoke) {
-            fx.puff(now, kind, old, back);
+        if let Some(old) = self.smoke.filter(|_| !self.shot.trails.is_empty()) {
+            f.out.push(Show::Smoke { trails: &self.shot.trails, from: old, to: back });
         }
         self.smoke = Some(back);
-        None
+        true
     }
 
     /// 手雷：碰到东西弹开，到时间炸。
-    fn bounce<W: EditWorld>(&mut self, f: &mut Field<W>, fx: &mut Effects, now: f64) -> Option<(DVec3, f32)> {
+    fn bounce<W: EditWorld>(&mut self, f: &mut Field<W>) -> bool {
         let (from, g) = (self.pos[1], self.shot.gravity);
         let to = from + self.vel;
         let wall = cast(&*f.w, from, to, |_, _| false);
@@ -218,9 +256,11 @@ impl Missile {
             self.vel = v;
         };
         let v = to - from;
-        if let Some((i, _)) = at_mob(f.mobs, f.ride, from, to, 0.3, k) {
-            if v.length_squared() > 0.01 {
-                f.mobs.shoot(&crate::interact::Sight(&*f.w), i, 0.5, from);
+        if let Some((id, _)) = at_mob(&bodies(f.mobs, f.ride, from, v.length()), from, to, 0.3, k) {
+            if v.length_squared() > 0.01
+                && let Some(i) = f.mobs.list.iter().position(|m| m.id == id)
+            {
+                f.mobs.shoot(&Sight(&*f.w), i, 0.5, from);
             }
             let a = v.abs();
             let axis = if a.x >= a.y && a.x >= a.z { IVec3::X } else if a.y >= a.z { IVec3::Y } else { IVec3::Z };
@@ -229,15 +269,19 @@ impl Missile {
         } else if let Some(h) = wall {
             if v.length_squared() > 0.01 {
                 let b = reg().block(f.w.block(h.pos.x, h.pos.y, h.pos.z));
-                f.fx.sounds.play(SND_BLOCK, b.sounds[1], Some(h.point.as_vec3()), 1.0, 1.0);
+                f.sound(b.sounds[1], Source::Blocks, h.point, 1.0);
             }
             turn(h.normal, v);
         }
         self.pos = [from, from + self.vel];
-        let wet = crate::interact::fluid_at(&*f.w, self.pos[1]).is_some();
+        let wet = fluid_at(&*f.w, self.pos[1]).is_some();
         self.vel *= if wet { 0.8 } else { 0.99 };
         self.vel.y -= g;
-        (self.age as f64 * 50.0 >= self.shot.life).then(|| blast(f, fx, now, self.pos[1], self.shot))
+        if self.age as f64 * 50.0 < self.shot.life {
+            return true;
+        }
+        blast(f, self.pos[1], self.shot);
+        false
     }
 }
 
@@ -460,7 +504,6 @@ impl Dive {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {

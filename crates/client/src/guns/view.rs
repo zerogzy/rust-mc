@@ -465,11 +465,11 @@ impl Guns {
             let pose = Mat4::from_translation((at - cam.pos).as_vec3()) * Mat4::from_rotation_y(ry) * Mat4::from_rotation_x(std::f32::consts::PI - rx);
             let root = pose * place(&shown(m.item, "ground"), false) * shift(-0.5, -0.5, -0.5);
             solid(paint, Layer::World, d.id, 0, &root, light(at));
-            if m.burning() {
+            if m.burning {
                 let l = look::look(m.item);
                 let nozzle = l.as_ref().and_then(|l| l.model.find("nozzle").map(|b| l.model.bones[b as usize].pivot / 16.0)).unwrap_or_default();
                 let p = (root * Mat4::from_translation(CENTER)).transform_point3(nozzle);
-                self.fx.plume(paint, &eye, cam.pos + p.as_dvec3(), (-v).as_vec3().normalize_or(Vec3::Y), m.roll);
+                self.fx.plume(paint, &eye, cam.pos + p.as_dvec3(), (-v).as_vec3().normalize_or(Vec3::Y), (m.id as f32 * 137.5) % 360.0);
             }
         }
     }

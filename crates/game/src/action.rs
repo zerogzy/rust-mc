@@ -47,6 +47,8 @@ pub enum Action {
     SetCreativeModeSlot { slot_num: i16, item: Slot },
     /// ServerboundSetCarriedItemPacket：换到快捷栏第几格。
     SetCarriedItem { slot: i16 },
+    /// 枪（openspec 变更 game-mods D2）。原版没有，照 Point Blank 自己的包分。
+    Gun(crate::guns::GunAct),
     /// 还没有逐个设计包的老界面。
     Ui(UiAct),
 }

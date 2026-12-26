@@ -1,0 +1,188 @@
+//! 场景测试：枪由权威一侧结算，只用权威 crate（openspec 变更 game-mods，`specs/game-authority/spec.md`）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
+
+use game::access::EditWorld;
+use game::guns::{GunAct, stack};
+use game::{Action, Game, NoHost, PlayerAct, Show, Ticked};
+use glam::{DVec3, IVec3};
+use sim::Blocks;
+use sim::item::Stack;
+use sim::mob::Kind;
+use sim::player::{GameMode, Keys};
+use std::collections::HashMap;
+use world::{AIR, BlockId, STONE};
+
+#[derive(Default)]
+struct Flat(HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Flat {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.extend(list.iter().copied());
+        !list.is_empty()
+    }
+}
+
+const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+
+fn item(name: &str, n: u8) -> Stack {
+    Stack::named(name, n).unwrap_or_else(|| panic!("应有物品 {name}"))
+}
+
+/// 生存玩家站在平地上，手里拿着装了 n 发的枪。
+fn armed(name: &str, n: u32) -> (Game, Flat) {
+    let mut g = Game::new(FEET, GameMode::Survival);
+    g.player.flying = false;
+    let mut s = item(name, 1);
+    stack::change(&mut s, |b| b.load(n));
+    g.inv.items[0] = Some(s);
+    (g, Flat::default())
+}
+
+fn loaded(g: &Game) -> u32 {
+    stack::build(&g.inv.items[0].expect("手里应有枪")).loaded()
+}
+
+fn count(g: &Game, name: &str) -> u32 {
+    g.inv.items.iter().flatten().filter(|s| s.name() == name).map(|s| s.count as u32).sum()
+}
+
+fn eye(g: &Game) -> DVec3 {
+    g.player.pos + DVec3::Y * g.player.eye_height_target() as f64
+}
+
+/// 从眼睛朝 `to` 打一次，一共 `n` 发。
+fn fire(g: &mut Game, w: &mut Flat, to: DVec3, n: usize, muzzle: DVec3) {
+    let eye = eye(g);
+    let dirs = vec![(to - eye).normalize(); n];
+    g.act(Action::Gun(GunAct::Fire { off: false, aiming: true, eye, muzzle, dirs, target: None, seen: 0.0 }), w);
+}
+
+fn tick(g: &mut Game, w: &mut Flat) -> Ticked {
+    g.tick(w, &mut NoHost::default())
+}
+
+// game-authority / 枪由权威一侧结算 / 打中动物
+#[test]
+fn 打中动物() {
+    let (mut g, mut w) = armed("ak47", 30);
+    g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 8.5), false, false);
+    let before = g.mobs.list[0].health;
+    let muzzle = eye(&g) + DVec3::Z;
+    fire(&mut g, &mut w, DVec3::new(0.5, 64.7, 8.5), 1, muzzle);
+    assert!(g.mobs.list[0].health < before, "牛应掉血");
+    assert_eq!(loaded(&g), 29);
+    assert!(g.shows.iter().any(|s| matches!(s, Show::Sound { sound, .. } if sound.starts_with("guns.") && !sound.starts_with("guns.hit"))), "应有开火声：{:?}", g.shows);
+    assert!(g.shows.iter().any(|s| matches!(s, Show::GunHit { at, .. } if (at.z - 8.0).abs() < 1.5)), "应有弹道，到牛身上为止：{:?}", g.shows);
+}
+
+// game-authority / 枪由权威一侧结算 / 没有弹药
+#[test]
+fn 没有弹药() {
+    let (mut g, mut w) = armed("ak47", 0);
+    g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 8.5), false, false);
+    let before = g.mobs.list[0].health;
+    let muzzle = eye(&g) + DVec3::Z;
+    fire(&mut g, &mut w, DVec3::new(0.5, 64.7, 8.5), 1, muzzle);
+    assert_eq!((g.mobs.list[0].health, loaded(&g)), (before, 0));
+    assert!(g.shows.is_empty(), "{:?}", g.shows);
+}
+
+// game-authority / 枪由权威一侧结算 / 装弹不能凭空来
+#[test]
+fn 装弹不能凭空来() {
+    let (mut g, mut w) = armed("ak47", 5);
+    g.inv.items[9] = Some(item("ammo762", 3));
+    g.act(Action::Gun(GunAct::Load { off: false, count: 30 }), &mut w);
+    assert_eq!((loaded(&g), count(&g, "ammo762")), (8, 0));
+    // 也不会超过弹匣
+    g.inv.items[9] = Some(item("ammo762", 64));
+    let full = stack::build(&g.inv.items[0].unwrap()).capacity();
+    g.act(Action::Gun(GunAct::Load { off: false, count: 1000 }), &mut w);
+    assert_eq!((loaded(&g), count(&g, "ammo762")), (full, 64 - (full - 8)));
+}
+
+// game-authority / 枪由权威一侧结算 / 不合理的开火被拒绝
+#[test]
+fn 不合理的开火被拒绝() {
+    let (mut g, mut w) = armed("ak47", 30);
+    let (at, near) = (DVec3::new(0.5, 65.0, 20.5), eye(&g) + DVec3::Z);
+    fire(&mut g, &mut w, at, 2, near);
+    assert_eq!(loaded(&g), 30, "一次只能打一发");
+    fire(&mut g, &mut w, at, 0, near);
+    assert_eq!(loaded(&g), 30, "一发也没有");
+    let far = eye(&g) + DVec3::Z * 4.5;
+    fire(&mut g, &mut w, at, 1, far);
+    assert_eq!(loaded(&g), 30, "枪口太远");
+    let away = eye(&g) + DVec3::X * 6.0;
+    g.act(Action::Gun(GunAct::Fire { off: false, aiming: true, eye: away, muzzle: away, dirs: vec![DVec3::Z], target: None, seen: 0.0 }), &mut w);
+    assert_eq!(loaded(&g), 30, "眼睛不在玩家身上");
+    let eye = eye(&g);
+    g.act(Action::Gun(GunAct::Fire { off: false, aiming: true, eye, muzzle: near, dirs: vec![DVec3::Z * 3.0], target: None, seen: 0.0 }), &mut w);
+    assert_eq!(loaded(&g), 30, "方向不是单位长度");
+    assert!(g.shows.is_empty(), "{:?}", g.shows);
+    fire(&mut g, &mut w, at, 1, near);
+    assert_eq!(loaded(&g), 29, "对照：合理的打得出去");
+}
+
+// game-authority / 枪由权威一侧结算 / 火箭自己飞
+#[test]
+fn 火箭自己飞() {
+    let (mut g, mut w) = armed("smaw", 1);
+    let wall = world::id_of("oak_planks").expect("应有木板");
+    let cells: Vec<_> = (-3..=3).flat_map(|x| (64..69).map(move |y| ([x, y, 24], wall))).collect();
+    w.apply(&cells);
+    let muzzle = eye(&g) + DVec3::Z;
+    fire(&mut g, &mut w, DVec3::new(0.5, 66.0, 24.0), 1, muzzle);
+    assert_eq!(loaded(&g), 0);
+    assert!(g.shows.iter().any(|s| matches!(s, Show::Launch(_))));
+    let (mut z, mut flew, mut boom) = (muzzle.z, 0, false);
+    for _ in 0..60 {
+        let t = tick(&mut g, &mut w);
+        boom |= t.guns.iter().any(|s| matches!(s, Show::Rumble { .. }));
+        let Some(m) = t.missiles.first() else { break };
+        assert!(m.pos[1].z > z, "应一直往前飞");
+        (z, flew) = (m.pos[1].z, flew + 1);
+    }
+    assert!(flew > 1 && boom && g.arms.missiles.is_empty(), "飞了 {flew} 刻，炸了 {boom}");
+    assert!(cells.iter().any(|(p, _)| w.0[p] == AIR), "墙应炸掉一块");
+}
+
+// game-authority / 枪由权威一侧结算：扔手雷扣一个，瞄着不能疾跑，长枪不进副手
+#[test]
+fn 手雷疾跑和副手() {
+    let (mut g, mut w) = armed("ak47", 30);
+    g.inv.items[1] = Some(item("grenade", 2));
+    let eye = eye(&g);
+    g.act(Action::Gun(GunAct::Throw { eye, dir: DVec3::Z }), &mut w);
+    assert!(g.arms.missiles.is_empty(), "手里不是手雷");
+    g.inv.selected = 1;
+    g.act(Action::Gun(GunAct::Throw { eye, dir: DVec3::Z }), &mut w);
+    assert_eq!((g.arms.missiles.len(), count(&g, "grenade")), (1, 1));
+
+    g.inv.selected = 0;
+    g.act(Action::PlayerInput { keys: Keys { forward: true, sprint: true, ..Default::default() }, aim: None, shift: false, carry: false, look: None }, &mut w);
+    for _ in 0..5 {
+        tick(&mut g, &mut w);
+    }
+    assert!(g.player.sprinting, "前提：在疾跑");
+    g.act(Action::Gun(GunAct::Hold { aiming: true, busy: false }), &mut w);
+    assert!(!g.player.sprinting);
+    tick(&mut g, &mut w);
+    assert!(!g.player.sprinting, "瞄着的时候跑不起来");
+    g.act(Action::Gun(GunAct::Hold { aiming: false, busy: false }), &mut w);
+    tick(&mut g, &mut w);
+    assert!(g.player.sprinting, "不瞄了又能跑");
+
+    g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
+    assert!(g.inv.offhand.is_none() && count(&g, "ak47") == 1, "长枪退回背包");
+}
