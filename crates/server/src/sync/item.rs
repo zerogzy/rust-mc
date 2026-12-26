@@ -107,13 +107,13 @@ impl Seen {
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
             changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
-            Entry { at: Track::new(d.pos, [0.0; 3], d.on_ground), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
+            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
         e.stamp = self.stamp;
         if e.taken {
             return;
         }
-        e.at.follow(id, d.pos, [0.0; 3], d.on_ground, to);
+        e.at.follow(id, d.pos, [0.0; 2], d.on_ground, to);
         if d.picked.is_some() {
             e.taken = true;
             if !changed.is_empty() {
@@ -147,9 +147,9 @@ impl Seen {
         let id = wire(Class::Shot, s.id);
         let e = self.shots.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, SHOT, s.pos.to_array(), s.item as i32));
-            (Track::new(s.pos, [0.0; 3], false), 0)
+            (Track::new(s.pos, [0.0; 2], false), 0)
         });
-        e.0.follow(id, s.pos, [0.0; 3], false, to);
+        e.0.follow(id, s.pos, [0.0; 2], false, to);
         e.1 = self.stamp;
     }
 
@@ -157,9 +157,9 @@ impl Seen {
         let id = wire(Class::Shot, p.id);
         let (at, sent, stamp) = self.pails.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, PAIL, p.pos.to_array(), 0));
-            (Track::new(p.pos, [0.0; 3], false), [0; 2], 0)
+            (Track::new(p.pos, [0.0; 2], false), [0; 2], 0)
         });
-        at.follow(id, p.pos, [0.0; 3], false, to);
+        at.follow(id, p.pos, [0.0; 2], false, to);
         let now = [p.milk as u32, p.spilt as u32];
         let changed: Vec<_> = [MILK, SPILT].into_iter().zip(now).zip(*sent).filter(|((_, a), b)| a != b).map(|((k, a), _)| put_int(k, a)).collect();
         if !changed.is_empty() {
