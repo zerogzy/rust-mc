@@ -115,8 +115,32 @@ impl Eating {
     }
 }
 
+/// 横扫够到正中那一个身体外面多远（Player.sweepAttack）。
+pub(crate) const SWEEP: DVec3 = DVec3::new(1.0, 0.25, 1.0);
+
+/// 打出去的一下。
+#[derive(Clone, Copy)]
+pub(crate) struct Blow {
+    pub damage: f32,
+    strong: bool,
+    dash: bool,
+    pub crit: bool,
+}
+
+impl Blow {
+    pub fn knock(&self) -> f64 {
+        if self.dash { 0.9 } else { 0.4 }
+    }
+
+    pub fn sweeps(&self, p: &Player, name: &str) -> bool {
+        self.strong && !self.crit && !self.dash && p.on_ground && name.ends_with("_sword")
+    }
+}
+
 /// 玩家的手，权威一侧。
 pub struct Interact {
+    /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
+    pub(crate) swept: Option<(sim::Aabb, u32)>,
     /// 按着哪一面在挖（None = 没按着，或者准星挪开了）。
     mining: Option<BlockHit>,
     destroy_delay: i32,
@@ -195,6 +219,7 @@ impl Default for Interact {
             mob: None,
             thing: None,
             out: Outcome::default(),
+            swept: None,
             strength: 100,
             strength_item: None,
             wire: None,
@@ -337,6 +362,8 @@ impl Interact {
                 self.mob = b.mobs.find(id);
                 return self.mob.is_some();
             }
+            // 打玩家由 [`crate::Game::act`] 先拿走；右键玩家没有反应
+            Pointed::Player(_) => false,
             Pointed::Frame(i) => i < lv.frames.len(),
             Pointed::Stand(i) => i < lv.stands.len(),
             Pointed::Knot(_) => true,
@@ -354,7 +381,7 @@ impl Interact {
         if held != self.strength_item {
             (self.strength_item, self.strength) = (held, 0);
         }
-        self.eat(p, inv, w, lv);
+        self.eat(p, inv, w, lv, b.env.who);
         self.tavern_effects(p, inv, w, lv, b);
         // 森罗烧烤 HotFoodExpiryHandler：每秒把凉了的菜的“热”去掉（好和凉的叠在一起）
         if lv.time % 20 == 0 {
@@ -438,7 +465,7 @@ impl Interact {
     }
 
     /// LivingEntity.updateUsingItem / Consumable：松开、换了东西就停；每 4 刻嚼一下；吃完加饱食。
-    fn eat(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level) {
+    fn eat(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, who: u32) {
         let Some(mut e) = self.eating else { return };
         // 拉面团：不嚼，松手结算（RawDoughItem.releaseUsing）
         if e.food.ticks == DOUGH && inv.hand(e.off).is_some_and(|s| s.id == e.id && s.name() == "raw_dough") {
@@ -501,7 +528,7 @@ impl Interact {
             let mut vel = dir * 0.8;
             vel += DVec3::new(p.delta.x, if p.on_ground { 0.0 } else { p.delta.y }, p.delta.z);
             let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64 - 0.1, 0.0);
-            lv.throw_bottle(eye, vel, s, sim::mob::PLAYER);
+            lv.throw_bottle(eye, vel, s, who);
             let pitch = 0.4 / (p.vitals.rand() * 0.4 + 0.8);
             p.sound("entity.snowball.throw", 0.5, pitch, 0.0);
             if p.mode != GameMode::Creative {
@@ -702,7 +729,7 @@ impl Interact {
                         if !(0.0..=32.0).contains(&dot) || (eye + look * dot).distance(c) > 1.0 + m.width() / 2.0 {
                             continue;
                         }
-                        if b.mobs.hurt(&Sight(&*w), k, dmg, sim::mob::PLAYER, None, 0.0) {
+                        if b.mobs.hurt(&Sight(&*w), k, dmg, b.env.who, None, 0.0) {
                             b.mobs.list[k].vel += DVec3::new(flat.x * 0.63, 0.28, flat.z * 0.63);
                         }
                     }
@@ -737,7 +764,7 @@ impl Interact {
         // GrassStealthEffect / ChangeTargetEvent：蹲在草丛里，盯着自己的都放手
         if p.hidden {
             let area = p.bbox().inflate(DVec3::splat(32.0));
-            for m in b.mobs.list.iter_mut().filter(|m| m.target == sim::mob::PLAYER && m.bbox().intersects(&area)) {
+            for m in b.mobs.list.iter_mut().filter(|m| m.target == b.env.who && m.bbox().intersects(&area)) {
                 m.target = 0;
             }
         }
@@ -822,21 +849,12 @@ impl Interact {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
         if p.mode == GameMode::Creative && b.mobs.list[i].kind == sim::mob::Kind::Scarecrow {
-            return b.mobs.hit_crow(i, sim::mob::PLAYER, true, false);
+            return b.mobs.hit_crow(i, b.env.who, true, false);
         }
-        let (damage, speed) = weapon(name);
-        let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
-        self.strength = 0;
-        let strong = k > 0.9;
-        let dash = strong && p.sprinting;
-        let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
-        // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
-        let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
-        // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
-        let damage = (damage - p.vitals.amp(sim::vitals::Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))).max(0.0);
-        let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
+        let blow = self.blow(p, name);
+        let Blow { damage, crit, .. } = blow;
         let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(&Sight(w), i, damage, sim::mob::PLAYER, Some(p.pos), if dash { 0.9 } else { 0.4 }) {
+        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), blow.knock()) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -862,18 +880,46 @@ impl Interact {
             let puff = sim::level::Event::Puff { kind: "crit", pos: m.pos + DVec3::Y * m.height() * 0.6, spread: DVec3::splat(m.width() * 0.5), count: 12 };
             b.mobs.out.events.push(puff);
         }
-        let sweep = strong && !crit && !dash && p.on_ground && name.ends_with("_sword");
-        if sweep {
-            let near = at.inflate(DVec3::new(1.0, 0.25, 1.0));
-            for j in 0..b.mobs.list.len() {
-                let o = &b.mobs.list[j];
-                if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                    if b.mobs.hurt(&Sight(w), j, 1.0, sim::mob::PLAYER, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
-                        b.mobs.list[j].slow = 100;
-                    }
+        if blow.sweeps(p, name) {
+            self.sweep_mobs(p, w, b, &at, id);
+            self.swept = Some((at, id));
+        }
+        self.follow_through(p, inv, &blow, name);
+    }
+
+    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。
+    pub(crate) fn blow(&mut self, p: &Player, name: &str) -> Blow {
+        let (damage, speed) = weapon(name);
+        let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
+        self.strength = 0;
+        let strong = k > 0.9;
+        let dash = strong && p.sprinting;
+        let crit = strong && p.fall_distance > 0.0 && !p.on_ground && p.water <= 0.0 && !p.flying && !p.sprinting;
+        // 力量：每级 +3（加在冷却折算之前，和武器伤害一起算）
+        let damage = damage + p.vitals.amp(sim::vitals::Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0));
+        // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
+        let damage = (damage - p.vitals.amp(sim::vitals::Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))).max(0.0);
+        let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
+        Blow { damage, strong, dash, crit }
+    }
+
+    /// 横扫带到的动物。`at` = 正中那一个的身体，`id` 是它的编号。
+    pub(crate) fn sweep_mobs(&self, p: &Player, w: &impl EditWorld, b: &mut Beasts, at: &sim::Aabb, id: u32) {
+        let near = at.inflate(SWEEP);
+        for j in 0..b.mobs.list.len() {
+            let o = &b.mobs.list[j];
+            if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
+                if b.mobs.hurt(&Sight(w), j, 1.0, b.env.who, Some(p.pos), 0.4) && p.vitals.has(sim::vitals::Effect::Hinder) {
+                    b.mobs.list[j].slow = 100;
                 }
             }
         }
+    }
+
+    /// 打中以后自己这边的：疾跑停下、响声、体力、磨损。
+    pub(crate) fn follow_through(&mut self, p: &mut Player, inv: &mut Inventory, blow: &Blow, name: &str) {
+        let Blow { strong, dash, crit, .. } = *blow;
+        let (tool, sweep) = (inv.selected_stack(), blow.sweeps(p, name));
         if dash {
             p.sound("entity.player.attack.knockback", 1.0, 1.0, 0.0);
             p.sprinting = false;
@@ -2024,7 +2070,7 @@ impl Interact {
             }
             Some((Pointed::Stand(_), _)) => reg().item("armor_stand"),
             Some((Pointed::Knot(_), _)) => reg().item("lead"),
-            Some((Pointed::Mob(_), _)) => None,
+            Some((Pointed::Mob(_) | Pointed::Player(_), _)) => None,
             Some((Pointed::Pail(k), _)) => b.mobs.pails.get(k).and_then(|p| reg().item(sim::farm::bucket_name("milk", p.milk as u32))),
             None => self.hit_block(w).and_then(|h| {
                 let id = at(w, h.pos);
@@ -2156,8 +2202,77 @@ impl crate::Game {
         if self.click_interaction(&a, w) {
             return Outcome { delay: Some(4), instant: true, ..Outcome::default() };
         }
+        if let Action::Attack { entity: Pointed::Player(id) } = a {
+            return self.attack_player(id, w);
+        }
         let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
-        self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b)
+        let out = self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b);
+        if let Some((at, id)) = self.hands_on.swept.take() {
+            self.sweep_players(w, &at, id);
+        }
+        out
+    }
+
+    /// 左键打别的玩家（Player.attack），和 [`Interact::strike`] 打动物同一套算法。
+    fn attack_player(&mut self, id: u32, w: &impl EditWorld) -> Outcome {
+        let mut out = Outcome::default();
+        if id == self.id || self.body_of(id).is_none() {
+            return out;
+        }
+        out.instant = true;
+        if self.player.mode == GameMode::Spectator {
+            return out;
+        }
+        crate::pack_work::swap_for_mob(&mut self.inv, &mut self.lv);
+        let name = self.inv.selected_stack().map_or("", |s| s.name());
+        let blow = self.hands_on.blow(&self.player, name);
+        let at = self.body_of(id).unwrap().bbox();
+        if self.hit_player(id, w, blow.damage, blow.knock()) {
+            if blow.crit {
+                let size = at.max - at.min;
+                self.lv.events.push(sim::level::Event::Puff { kind: "crit", pos: at.min + size * DVec3::new(0.5, 0.6, 0.5), spread: DVec3::splat(size.x * 0.5), count: 12 });
+            }
+            if blow.sweeps(&self.player, name) {
+                let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
+                self.hands_on.sweep_mobs(&self.player, w, &mut b, &at, id);
+                self.sweep_players(w, &at, id);
+            }
+            self.hands_on.follow_through(&mut self.player, &mut self.inv, &blow, name);
+        } else {
+            self.player.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
+        }
+        self.hands_on.events.extend([Event::ResetSwap, Event::Swing]);
+        out
+    }
+
+    /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
+    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
+        use sim::vitals::{Cause, Effect};
+        let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
+        let v = &mut o.player;
+        // ServerPlayer.canHarmPlayer
+        if !self.lv.game_rules.on(sim::gamerules::Rule::PVP) || !v.hurt_in(&Sight(w), Cause::PlayerAttack, damage) {
+            return false;
+        }
+        crate::tick::knock_back(v, self.player.pos, knock);
+        if self.player.vitals.has(Effect::Hinder) {
+            v.affect(Effect::Slowness, 100, 1);
+        }
+        // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
+        if let Some(key) = v.vitals.dead.as_mut().filter(|k| !k.contains(':')) {
+            key.push_str(":@");
+            key.push_str(&self.cmd.me.name);
+        }
+        true
+    }
+
+    /// 横扫带到旁边的玩家（Player.sweepAttack）。
+    fn sweep_players(&mut self, w: &impl EditWorld, at: &sim::Aabb, id: u32) {
+        let (near, from) = (at.inflate(SWEEP), self.player.pos);
+        let hit: Vec<u32> = self.others.iter().filter(|o| o.present && o.id != id && o.player.pos.distance_squared(from) < 9.0 && o.player.bbox().intersects(&near)).map(|o| o.id).collect();
+        for id in hit {
+            self.hit_player(id, w, 1.0, 0.4);
+        }
     }
 
     /// 见 [`Interact::begin`]。

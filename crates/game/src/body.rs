@@ -169,6 +169,11 @@ impl Game {
 
     /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
+        // 别人躺着（原版看床的 occupied，BedBlock.useWithoutItem）
+        if self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
+            self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            return;
+        }
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
         let r = world::blocks::reg();
@@ -217,16 +222,19 @@ impl Game {
                 let gone = sim::level::kind(w.block(head.x, head.y, head.z)) != sim::level::Kind::Bed;
                 let rules = &self.lv.game_rules;
                 let (weather, time) = (rules.on(sim::gamerules::Rule::ADVANCE_WEATHER), rules.on(sim::gamerules::Rule::ADVANCE_TIME));
+                // 几个人一起睡的，天气只算一次：到早上最后一个醒的清，快进由编号最大的那个做
+                let waking = self.others.iter().any(|o| o.morning && o.sleep.is_some());
+                let first = self.others.iter().all(|o| !o.present || o.sleep.is_none() || o.id < self.id);
                 if std::mem::take(&mut self.morning) {
                     // TimeService.handleMorning；规则 `advance_weather` 关着时天气不清（`ServerLevel.tick`）
-                    if weather {
+                    if weather && !waking {
                         self.lv.weather.reset();
                     }
                     self.out.push(Out::Say("Tempus fugit!", Vec::new()));
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 && weather && time && self.enough_sleeping() {
+                } else if n > 1 && first && weather && time && self.enough_sleeping() {
                     self.lv.weather.pass(SLEEP_SPEED as i32 - 1);
                 }
             }
