@@ -313,7 +313,7 @@ impl Controller {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
-        self.local.sync(&self.game, &mut self.replica);
+        self.news();
         if !ready {
             return;
         }
@@ -330,13 +330,13 @@ impl Controller {
             if n < 10 {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
-                self.local.receive(&mut self.game);
+                self.local.receive(&mut self.game, w);
                 let mut ticked = {
                     let Self { game, interact, keys, eff, eff_cfg, eff_clicks, .. } = self;
                     let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                     game.tick(w, &mut host)
                 };
-                self.local.ticked(&self.game, &mut self.replica);
+                self.local.ticked(&mut self.game, &mut self.replica);
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
