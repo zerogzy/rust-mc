@@ -39,7 +39,9 @@
 
 打开时从现值抄一份。类别按 `gamerule.category.minecraft.<类>`、规则按 `gamerule.minecraft.<名>` 的键排（不是译名）。搜索在名字、译名、类别名、说明里找，不分大小写。布尔是只写值的按钮，整数是输入框；读不成数或者超出范围时字变红、"完成"变灰。改回原来的值不算改动。有改动时按"取消"或 Esc 弹确认页。
 
-规则的类别从 `data/gamerules.txt` 的第 6 列来，表里加一项，测试守着和导出一致。
+规则的类别直接查 `data/gamerules.txt` 的第 6 列（`Rule::category`），不在表里再抄一份。
+
+规则的译名在 26.3 的语言文件里还是旧键（`gamerule.keepInventory`），原版读完以后套 `lang/deprecated.json` 改名。这一步以前没做，补在 `Gui::load_lang`，顺带把 `/setworldspawn`、`/spawnpoint` 那几句重写过的反馈也换对了。
 
 ### D4 弹窗
 
