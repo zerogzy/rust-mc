@@ -1,34 +1,47 @@
-//! `time`，照抄原版 26.3 `TimeCommand`、`world/clock/ServerClockManager`、`data/minecraft/timeline/*.json`。只有主世界的钟；
-//! `of`、`pause`、`resume`、`rate` 能解析，列为缺。
+//! `time`，照抄原版 26.3 `TimeCommand`、`world/clock/ServerClockManager`、`data/minecraft/timeline/*.json`。
+//! 两个钟：主世界的就是引擎的时刻，末地的在 `clock.rs`。
 
-use super::{Res, never, undone};
+use super::Res;
 use crate::commands::args::Ty;
+use crate::commands::clock::{Clock, OVERWORLD, THE_END};
 use crate::commands::err;
 use crate::commands::exec::Ctx;
+use crate::commands::nbt::Tag;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 
-const CLOCK: &str = "minecraft:overworld";
 const DAY: i64 = 24000;
-/// 时间标记在一天里的刻数（`timeline/day.json`）。
-const MARKERS: [(&str, i64); 4] = [("minecraft:day", 1000), ("minecraft:noon", 6000), ("minecraft:night", 13000), ("minecraft:midnight", 18000)];
-/// 时间线和它的周期。
+/// 主世界的时间标记在一天里的刻数（`timeline/*.json`）。后两个补全里没有（`show_in_commands`），照样能用。末地没有标记。
+const MARKERS: [(&str, i64); 6] = [
+    ("minecraft:day", 1000),
+    ("minecraft:noon", 6000),
+    ("minecraft:night", 13000),
+    ("minecraft:midnight", 18000),
+    ("minecraft:wake_up_from_sleep", 0),
+    ("minecraft:roll_village_siege", 18000),
+];
+/// 时间线和它的周期，都是主世界的。
 const TIMELINES: [(&str, i64); 3] = [("minecraft:day", DAY), ("minecraft:moon", 8 * DAY), ("minecraft:villager_schedule", DAY)];
 
-pub fn node() -> Node {
-    lit("time")
-        .then(lit("set").then(arg("time", Ty::Time(0)).run(set)).then(arg("timemarker", Ty::Id).run(set_marker)))
+/// `addClockNodes`
+fn clock_nodes(n: Node) -> Node {
+    const NAMES: &[&str] = &[TIMELINES[0].0, TIMELINES[1].0, TIMELINES[2].0];
+    let line = Ty::Resource("minecraft:timeline", NAMES);
+    let mut query = lit("query").then(lit("time").run(query));
+    if n.name == "time" {
+        query = query.then(lit("gametime").run(game_time));
+    }
+    n.then(lit("set").then(arg("time", Ty::Time(0)).run(set)).then(arg("timemarker", Ty::Id).run(set_marker)))
         .then(lit("add").then(arg("time", Ty::Time(i32::MIN)).run(add)))
-        .then(
-            lit("query")
-                .then(lit("time").run(query))
-                .then(lit("gametime").run(game_time))
-                .then(arg("timeline", Ty::Id).run(timeline).then(lit("repetition").run(timeline))),
-        )
-        .then(undone(lit("pause"), "time pause"))
-        .then(undone(lit("resume"), "time resume"))
-        .then(lit("rate").missing("time rate").then(arg("rate", Ty::Float(1e-5, 1000.0)).run(never)))
-        .then(lit("of").missing("time of").then(arg("args", Ty::Rest).run(never)))
+        .then(query.then(arg("timeline", line).run(timeline).then(lit("repetition").run(timeline))))
+        .then(lit("pause").run(pause))
+        .then(lit("resume").run(pause))
+        .then(lit("rate").then(arg("rate", Ty::Float(1e-5, 1000.0)).run(rate)))
+}
+
+pub fn node() -> Node {
+    let clock = arg("clock", Ty::Resource("minecraft:world_clock", &[OVERWORLD, THE_END]));
+    clock_nodes(lit("time")).then(lit("of").then(clock_nodes(clock)))
 }
 
 /// `wrapTime`
@@ -36,40 +49,69 @@ fn wrap(t: i64) -> i32 {
     (t % i32::MAX as i64) as i32
 }
 
-fn set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let t = a.int("time")?;
-    if c.host.clock() == t as i64 {
-        return Err(err("commands.time.set.already_at_time", &[CLOCK, &t.to_string()]));
+/// 说的是哪个钟；没写 `of` 是主世界的。
+fn which(a: &Args) -> &'static str {
+    if a.opt_str("clock") == Some(THE_END) { THE_END } else { OVERWORLD }
+}
+
+fn state<'a>(c: &'a mut Ctx, clock: &str) -> &'a mut Clock {
+    if clock == THE_END { &mut c.cmds.clocks.the_end } else { &mut c.cmds.clocks.overworld }
+}
+
+fn ticks(c: &Ctx, clock: &str) -> i64 {
+    if clock == THE_END { c.cmds.clocks.the_end.ticks } else { c.host.clock() }
+}
+
+/// 拨到 `t`；`exact` 为真时不满一刻的部分也归零。
+fn turn(c: &mut Ctx, clock: &str, t: i64, exact: bool) {
+    if clock != THE_END {
+        return c.host.set_clock(t);
     }
-    c.host.set_clock(t as i64);
-    c.success(s, "commands.time.set.absolute", &[CLOCK, &t.to_string()]);
+    let k = &mut c.cmds.clocks.the_end;
+    k.ticks = t;
+    if exact {
+        k.partial = 0.0;
+    }
+}
+
+fn set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (clock, t) = (which(a), a.int("time")?);
+    if ticks(c, clock) == t as i64 {
+        return Err(err("commands.time.set.already_at_time", &[clock, &t.to_string()]));
+    }
+    turn(c, clock, t as i64, true);
+    c.success(s, "commands.time.set.absolute", &[clock, &t.to_string()]);
     Ok(t)
 }
 
 /// `moveToTimeMarker`：往后走到下一次。
 fn set_marker(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let id = a.str("timemarker")?;
-    let Some((_, at)) = MARKERS.iter().find(|m| m.0 == id) else { return Err(err("commands.time.no_time_marker_found", &[id, CLOCK])) };
-    let now = c.host.clock();
+    let (clock, id) = (which(a), a.str("timemarker")?);
+    let Some((_, at)) = MARKERS.iter().find(|m| m.0 == id && clock == OVERWORLD) else {
+        return Err(err("commands.time.no_time_marker_found", &[id, clock]));
+    };
+    let now = ticks(c, clock);
     let left = (at - now).rem_euclid(DAY);
     if left == 0 {
-        return Err(err("commands.time.set.already_at_time_marker", &[CLOCK, id]));
+        return Err(err("commands.time.set.already_at_time_marker", &[clock, id]));
     }
-    c.host.set_clock(now + left);
-    c.success(s, "commands.time.set.time_marker", &[CLOCK, id]);
+    turn(c, clock, now + left, true);
+    c.success(s, "commands.time.set.time_marker", &[clock, id]);
     Ok(wrap(now + left))
 }
 
 fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let t = (c.host.clock() + a.int("time")? as i64).max(0);
-    c.host.set_clock(t);
-    c.success(s, "commands.time.set.absolute", &[CLOCK, &t.to_string()]);
+    let clock = which(a);
+    let t = (ticks(c, clock) + a.int("time")? as i64).max(0);
+    turn(c, clock, t, false);
+    c.success(s, "commands.time.set.absolute", &[clock, &t.to_string()]);
     Ok(wrap(t))
 }
 
-fn query(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    let t = c.host.clock();
-    c.success(s, "commands.time.query.absolute", &[CLOCK, &t.to_string()]);
+fn query(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let clock = which(a);
+    let t = ticks(c, clock);
+    c.success(s, "commands.time.query.absolute", &[clock, &t.to_string()]);
     Ok(wrap(t))
 }
 
@@ -80,11 +122,11 @@ fn game_time(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
 }
 
 fn timeline(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let id = a.str("timeline")?;
-    let Some((_, period)) = TIMELINES.iter().find(|t| t.0 == id) else {
-        return Err(err("argument.resource.not_found", &[id, "minecraft:timeline"]));
+    let (clock, id) = (which(a), a.str("timeline")?);
+    let Some((_, period)) = TIMELINES.iter().find(|t| t.0 == id && clock == OVERWORLD) else {
+        return Err(err("commands.time.wrong_timeline_for_clock", &[id, clock]));
     };
-    let t = c.host.clock();
+    let t = ticks(c, clock);
     let (key, v) = if a.has("repetition") {
         ("commands.time.query.timeline.repetitions", t.div_euclid(*period))
     } else {
@@ -92,4 +134,27 @@ fn timeline(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     };
     c.success(s, key, &[id, &v.to_string()]);
     Ok(wrap(v))
+}
+
+/// `pause`、`resume`
+fn pause(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (clock, on) = (which(a), a.has("pause"));
+    if std::mem::replace(&mut state(c, clock).paused, on) == on {
+        return Err(err(if on { "commands.time.pause.already_paused" } else { "commands.time.pause.already_running" }, &[clock]));
+    }
+    c.cmds.sync_clock(c.host);
+    c.success(s, if on { "commands.time.pause" } else { "commands.time.resume" }, &[clock]);
+    Ok(1)
+}
+
+fn rate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    let (clock, rate) = (which(a), a.num("rate")? as f32);
+    let shown = Tag::Float(rate).to_string();
+    let shown = shown.trim_end_matches('f');
+    if std::mem::replace(&mut state(c, clock).rate, rate) == rate {
+        return Err(err("commands.time.rate.already_same", &[clock, shown]));
+    }
+    c.cmds.sync_clock(c.host);
+    c.success(s, "commands.time.rate", &[clock, shown]);
+    Ok(1)
 }

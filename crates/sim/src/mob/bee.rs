@@ -263,7 +263,9 @@ impl Mobs {
             m.target = 0;
         }
         if m.target != 0 {
-            let foe = if m.target == env.who {
+            let foe = if self.teams.allied(m.id, m.target) {
+                None
+            } else if m.target == env.who {
                 (self.can_hit(env) && env.pos.distance(m.pos) < 32.0).then_some((env.pos, 0.6, 1.8))
             } else {
                 self.get(m.target).filter(|o| o.alive() && o.pos.distance(m.pos) < 32.0).map(|o| (o.pos, o.width(), o.height()))

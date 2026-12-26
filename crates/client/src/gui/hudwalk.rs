@@ -94,6 +94,7 @@ impl Gui {
                 (_, EFFECTS) => {
                     self.meters_front(cv, p);
                 }
+                (_, SCOREBOARD_SIDEBAR) if !s.no_hotbar => self.hud_sidebar(cv),
                 (_, OVERLAY_MESSAGE) if !s.no_hotbar => self.hud_message(cv, pt),
                 (_, TITLE) if !s.no_hotbar => self.hud_titles(cv, pt),
                 (_, CHAT) if !s.no_chat => {
