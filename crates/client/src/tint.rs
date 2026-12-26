@@ -11,6 +11,8 @@ pub struct ClimateTint {
     map: Option<Arc<gfx::ClimateMap>>,
     center: Option<(f64, f64)>,
     job: Option<Receiver<gfx::ClimateMap>>,
+    /// 算这张图时群系改过几次（`Terrain::biome_version`），变了就重算。
+    version: u32,
 }
 
 impl ClimateTint {
@@ -27,8 +29,11 @@ impl ClimateTint {
         if self.job.is_none()
             && let Some(t) = self.terrain.upgrade()
             && let biomes = t.biome_data().is_some()
-            && self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > if biomes { world::tint::BIOME_MOVE } else { world::tint::MOVE })
+            && let version = t.biome_version()
+            && (version != self.version
+                || self.center.is_none_or(|c| (c.0 - x).abs().max((c.1 - z).abs()) > if biomes { world::tint::BIOME_MOVE } else { world::tint::MOVE }))
         {
+            self.version = version;
             let (tx, rx) = channel();
             (self.job, self.center) = (Some(rx), Some((x, z)));
             std::thread::spawn(move || {

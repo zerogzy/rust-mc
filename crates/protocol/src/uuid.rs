@@ -49,17 +49,28 @@ impl fmt::Debug for Uuid {
     }
 }
 
-/// 玩家档案。原版的 `GameProfile` 另有皮肤等属性，做账号验证时再加。
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// 玩家档案。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GameProfile {
     pub id: Uuid,
     pub name: String,
+    /// 账号服务器给的，皮肤在 `textures` 里。离线模式没有。
+    pub properties: Vec<Property>,
+}
+
+/// 档案的一个属性，照 authlib 的 `Property`。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Property {
+    pub name: String,
+    pub value: String,
+    /// 账号服务器的签名，Base64。
+    pub signature: Option<String>,
 }
 
 impl GameProfile {
     /// 照 `UUIDUtil.createOfflineProfile`。
     pub fn offline(name: &str) -> GameProfile {
-        GameProfile { id: Uuid::offline_player(name), name: name.to_owned() }
+        GameProfile { id: Uuid::offline_player(name), name: name.to_owned(), properties: Vec::new() }
     }
 }
 

@@ -28,6 +28,7 @@ use crate::limit::{charge, ready};
 use crate::link::{CLOSE_TIMEOUT, Link, add};
 use crate::message::Channel;
 use crate::ping::{PING_EVERY, Rtt, Silence};
+use crate::secure::{Key, Secrets, TAG};
 use crate::wire::{BoxFuture, Peer, Wire};
 
 const HANDSHAKE: u8 = 0;
@@ -48,7 +49,7 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 type Socket = WebSocketStream<Box<dyn Io>>;
 
 fn config() -> WebSocketConfig {
-    let max = MAX_LEN.max(CHUNK) + 16;
+    let max = MAX_LEN.max(CHUNK) + 16 + TAG;
     WebSocketConfig::default()
         .read_buffer_size(16 * 1024)
         .write_buffer_size(16 * 1024)
@@ -85,7 +86,7 @@ pub(crate) async fn connect(
     let (socket, _) =
         client_async_with_config(address.to_string(), io, Some(config())).await.map_err(describe)?;
     let peer = Peer { kind: TransportKind::WebSocket, remote: addr, ip: addr.ip().to_canonical() };
-    Ok(Box::new(WsWire { socket, peer, shared: Shared::new() }))
+    Ok(Box::new(WsWire { socket, peer, shared: Shared::new(), keys: None }))
 }
 
 pub(crate) async fn accept(
@@ -111,7 +112,7 @@ pub(crate) async fn accept(
         Ok(resp)
     };
     let socket = accept_hdr_async_with_config(io, check, Some(config())).await.map_err(describe)?;
-    Ok(Box::new(WsWire { socket, peer: Peer { kind: TransportKind::WebSocket, remote, ip }, shared: Shared::new() }))
+    Ok(Box::new(WsWire { socket, peer: Peer { kind: TransportKind::WebSocket, remote, ip }, shared: Shared::new(), keys: None }))
 }
 
 /// 从右往左跳过可信代理，取第一个不可信的。头是客户端能伪造的，右边的才是代理加的。
@@ -137,13 +138,15 @@ struct WsWire {
     socket: Socket,
     peer: Peer,
     shared: Arc<Shared>,
+    /// 握手完才有：（发，收）。
+    keys: Option<(Key, Key)>,
 }
 
-fn frame_of(kind: u8, body: &[u8]) -> Frame {
-    let mut b = BytesMut::with_capacity(1 + body.len());
+fn frame_of(kind: u8, body: &[u8]) -> BytesMut {
+    let mut b = BytesMut::with_capacity(1 + body.len() + TAG);
     b.put_u8(kind);
     b.put_slice(body);
-    Frame::Binary(b.freeze())
+    b
 }
 
 impl Wire for WsWire {
@@ -152,7 +155,7 @@ impl Wire for WsWire {
     }
 
     fn send_handshake(&mut self, data: Bytes) -> BoxFuture<'_, Result<(), String>> {
-        Box::pin(async move { self.socket.send(frame_of(HANDSHAKE, &data)).await.map_err(describe) })
+        Box::pin(async move { self.socket.send(Frame::Binary(frame_of(HANDSHAKE, &data).freeze())).await.map_err(describe) })
     }
 
     fn recv_handshake(&mut self) -> BoxFuture<'_, Result<Bytes, String>> {
@@ -167,6 +170,15 @@ impl Wire for WsWire {
                 }
             }
         })
+    }
+
+    /// `ws://` 没有加密，`wss://` 可能只到 CDN 为止，都不能当两端的密钥。
+    fn exported(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+
+    fn secure(&mut self, s: Secrets) {
+        self.keys = Some((s.send, s.recv));
     }
 
     fn finish(mut self: Box<Self>) -> BoxFuture<'static, ()> {
@@ -185,7 +197,8 @@ impl Wire for WsWire {
     }
 
     fn run(self: Box<Self>, link: Arc<Link>) -> BoxFuture<'static, CloseReason> {
-        Box::pin(run(self.socket, self.shared, link))
+        let keys = self.keys.expect("握手完了才会跑");
+        Box::pin(run(self.socket, self.shared, link, keys))
     }
 }
 
@@ -227,7 +240,7 @@ impl Shared {
     }
 }
 
-async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>) -> CloseReason {
+async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>, (send, recv): (Key, Key)) -> CloseReason {
     let (sink, stream) = socket.split();
     let idle = link.limits.idle_timeout.max(Duration::from_millis(100));
     let mut silence = Silence::new(idle, Instant::now());
@@ -235,7 +248,7 @@ async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>) -> CloseReaso
     let mut closing = None;
     let deadline = tokio::time::sleep(Duration::MAX);
     tokio::pin!(deadline);
-    let (read, write) = (read(stream, &link, &shared), write(sink, &link, &shared, PING_EVERY.min(idle / 3)));
+    let (read, write) = (read(stream, recv, &link, &shared), write(sink, send, &link, &shared, PING_EVERY.min(idle / 3)));
     tokio::pin!(read, write);
     let mut write_done = false;
     loop {
@@ -284,6 +297,7 @@ struct Partial {
 /// `Ok`：要关了，剩下的和再见都写完了；`Err(None)`：写不动了；`Err(Some)`：要发的消息不对。
 async fn write(
     mut sink: SplitSink<Socket, Frame>,
+    mut key: Key,
     link: &Link,
     shared: &Shared,
     ping_every: Duration,
@@ -296,7 +310,7 @@ async fn write(
         ready(&link.send_bucket).await;
         let closed = link.out.is_closed();
         let pong = shared.pong.lock().unwrap().take();
-        let frame = if let Some(n) = pong {
+        let mut frame = if let Some(n) = pong {
             frame_of(PONG, &n.to_le_bytes())
         } else if Instant::now() >= ping_at {
             ping_at = Instant::now() + ping_every;
@@ -322,12 +336,15 @@ async fn write(
             }
             continue;
         };
+        key.seal(&mut frame);
         add(&link.counters.bytes_sent, frame.len());
         charge(&link.send_bucket, frame.len());
-        sink.feed(frame).await.map_err(|_| None)?;
+        sink.feed(Frame::Binary(frame.freeze())).await.map_err(|_| None)?;
     }
     let why = link.close_requested().await;
-    sink.feed(frame_of(BYE, why.as_bytes())).await.map_err(|_| None)?;
+    let mut bye = frame_of(BYE, why.as_bytes());
+    key.seal(&mut bye);
+    sink.feed(Frame::Binary(bye.freeze())).await.map_err(|_| None)?;
     sink.close().await.map_err(|_| None)
 }
 
@@ -336,7 +353,7 @@ fn next_chunk(
     link: &Link,
     partial: &mut [Option<Partial>; Channel::UNRELIABLE_INDEX],
     turn: &mut usize,
-) -> Result<Option<Frame>, String> {
+) -> Result<Option<BytesMut>, String> {
     for i in 0..partial.len() {
         let ch = (*turn + i) % partial.len();
         if partial[ch].is_none()
@@ -348,7 +365,7 @@ fn next_chunk(
         let Some(p) = &mut partial[ch] else { continue };
         let chunk = p.data.split_to(p.data.len().min(CHUNK));
         let last = p.data.is_empty();
-        let mut b = BytesMut::with_capacity(3 + chunk.len());
+        let mut b = BytesMut::with_capacity(3 + chunk.len() + TAG);
         b.put_u8(DATA);
         b.put_u8(ch as u8);
         b.put_u8(if last { LAST } else { 0 } | if p.compressed { COMPRESSED } else { 0 });
@@ -358,16 +375,16 @@ fn next_chunk(
             add(&link.counters.messages_sent, 1);
         }
         *turn = (ch + 1) % partial.len();
-        return Ok(Some(Frame::Binary(b.freeze())));
+        return Ok(Some(b));
     }
     Ok(None)
 }
 
-async fn read(mut stream: SplitStream<Socket>, link: &Link, shared: &Shared) -> CloseReason {
+async fn read(mut stream: SplitStream<Socket>, mut key: Key, link: &Link, shared: &Shared) -> CloseReason {
     let max = link.limits.max_message;
     let mut partial: [Vec<u8>; Channel::UNRELIABLE_INDEX] = std::array::from_fn(|_| Vec::new());
     loop {
-        let mut b = match stream.next().await {
+        let b = match stream.next().await {
             Some(Ok(Frame::Binary(b))) => b,
             Some(Ok(Frame::Ping(_) | Frame::Pong(_))) => {
                 shared.hear();
@@ -385,6 +402,10 @@ async fn read(mut stream: SplitStream<Socket>, link: &Link, shared: &Shared) -> 
         add(&link.counters.bytes_received, b.len());
         charge(&link.recv_bucket, b.len());
         let result = async {
+            // 一般只有这一份引用，就地解；不是的话复制一份
+            let mut b = b.try_into_mut().unwrap_or_else(|b| BytesMut::from(&b[..]));
+            key.open(&mut b)?;
+            let mut b = b.freeze();
             let kind = *b.first().ok_or("空帧")?;
             let mut body = b.split_off(1);
             let number = |b: &Bytes| b[..].try_into().map(u64::from_le_bytes).map_err(|_| "ping 的长度不对");

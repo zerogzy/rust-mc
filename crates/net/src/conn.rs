@@ -75,6 +75,9 @@ pub struct ConnInfo {
     pub game_version: String,
     /// 对端在握手时带的数据：服务端看到的是客户端的 `ClientConfig::payload`，客户端看到的是服务端检查函数返回的。
     pub payload: Bytes,
+    /// 只有这条连接的两端知道的密钥，两端相同；中间有人各和两端建一条连接来转发时，两端的不同。
+    /// 内存通道没有；服务端的握手检查里还没有（那时还没算出来）。
+    pub session: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

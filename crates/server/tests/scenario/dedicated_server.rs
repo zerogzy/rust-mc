@@ -547,7 +547,7 @@ const BANNED_IPS_JSON: &str = r#"[
 ]"#;
 
 fn profile(uuid: &str, name: &str) -> GameProfile {
-    GameProfile { id: uuid.parse().unwrap(), name: name.into() }
+    GameProfile { id: uuid.parse().unwrap(), name: name.into(), properties: Vec::new() }
 }
 
 /// 能力 dedicated-server / 需求「名单文件」 / 场景「读原版写出的文件」

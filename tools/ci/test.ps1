@@ -64,6 +64,8 @@ $localTests = @(
     'scenario_mod_resources'  # sim：窗户 jar
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
     'jar_menu_texture'        # mcwfurnitures：家具 jar 里的界面贴图
+    'scenario_commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
+    'scenario_commands_terrain_edit' # sim：同上，加仓库里的结构测试包
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
@@ -80,6 +82,7 @@ $localUnit = @(
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_spawn::jar_'    # client：同上
+    'scenario_commands_terrain_save::' # client：原版 jar 里的地形和群系
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

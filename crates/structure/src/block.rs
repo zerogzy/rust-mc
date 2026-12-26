@@ -3,7 +3,7 @@
 //!
 //! 状态编号照原版 `StateDefinition`：同一个方块的状态连续，第一个属性变得最慢。
 
-use crate::geom::{Direction, Rotation};
+use crate::geom::{Direction, Mirror, Rotation};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -202,12 +202,53 @@ impl BlockTable {
                 },
                 // 告示牌、旗帜、头颅：16 份一圈
                 "rotation" => value.parse::<usize>().ok().map(|v| ((v + r as usize * 4) % 16).to_string()),
-                "shape" if values.iter().any(|v| v == "north_south") => rail_shape(value, r),
+                "shape" if values.iter().any(|v| v == "north_south") => rail_shape(value, |d| d.rotate(r)),
                 // 四面的连接：转过去以后那一面取原来这一面的值
                 "north" | "east" | "south" | "west" => {
                     let from = Direction::by_name(name).unwrap();
                     let back = Direction::HORIZONTAL.into_iter().find(|d| d.rotate(r) == from).unwrap();
                     self.get(s, back.name()).map(String::from)
+                }
+                _ => None,
+            };
+            if let Some(new) = new {
+                out = self.with(out, name, &new).unwrap_or(out);
+            }
+        }
+        out
+    }
+
+    /// `BlockState.mirror`。只有命令放模板用，不像旋转那样先算好。按属性名算，每个方块都和原版导出的结果核对过
+    /// （tests/scenario_structure_mirror.rs）。
+    pub fn mirror(&self, s: BlockState, m: Mirror) -> BlockState {
+        let def = &self.entry(self.block_of(s)).def;
+        if m == Mirror::None || NOT_ROTATED.contains(&def.id.as_str()) || NOT_MIRRORED.contains(&def.id.as_str()) {
+            return s;
+        }
+        let mut out = s;
+        let turn = |name: &str| Direction::by_name(name).map(|d| m.direction(d).name());
+        let facing = self.get(s, "facing").and_then(Direction::by_name);
+        for (name, values) in &def.properties {
+            let value = self.get(s, name).unwrap();
+            let new: Option<String> = match name.as_str() {
+                "facing" => turn(value).map(String::from),
+                "orientation" => value.split_once('_').and_then(|(f, t)| Some(format!("{}_{}", turn(f)?, turn(t)?))),
+                // `DoorBlock.mirror`：朝向变不变都换合页
+                "hinge" => Some(if value == "left" { "right" } else { "left" }.into()),
+                // `Mirror.mirror(rotation, 16)`
+                "rotation" => value.parse::<i32>().ok().map(|v| if m == Mirror::LeftRight { (24 - v) % 16 } else { (16 - v) % 16 }.to_string()),
+                "shape" if values.iter().any(|v| v == "north_south") => rail_shape(value, |d| m.direction(d)),
+                // `StairBlock.mirror`：只有朝着翻的方向时才变，沿 x 翻时内角不变，照原版
+                "shape" if values.iter().any(|v| v == "inner_left") && facing.is_some_and(|f| m.direction(f) != f) => match value {
+                    "outer_left" => Some("outer_right".into()),
+                    "outer_right" => Some("outer_left".into()),
+                    "inner_left" if m == Mirror::LeftRight => Some("inner_right".into()),
+                    "inner_right" if m == Mirror::LeftRight => Some("inner_left".into()),
+                    _ => None,
+                },
+                "north" | "east" | "south" | "west" => {
+                    let from = m.direction(Direction::by_name(name).unwrap());
+                    self.get(s, from.name()).map(String::from)
                 }
                 _ => None,
             };
@@ -268,12 +309,16 @@ impl BlockTable {
 /// 有上面那些属性、但原版没重写 `rotate` 的方块。由导出数据查出来。
 const NOT_ROTATED: &[&str] = &["minecraft:fire", "minecraft:chorus_plant"];
 
-fn rail_shape(value: &str, r: Rotation) -> Option<String> {
+/// 能转但不能翻的：原版 `AnvilBlock` 重写了 `rotate`，没重写 `mirror`。
+const NOT_MIRRORED: &[&str] = &["minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil"];
+
+/// 铁轨的形状，两头各自转到 `turn` 给的方向。
+fn rail_shape(value: &str, turn: impl Fn(Direction) -> Direction) -> Option<String> {
     if let Some(d) = value.strip_prefix("ascending_") {
-        return Some(format!("ascending_{}", Direction::by_name(d)?.rotate(r).name()));
+        return Some(format!("ascending_{}", turn(Direction::by_name(d)?).name()));
     }
     let (a, b) = value.split_once('_')?;
-    let (a, b) = (Direction::by_name(a)?.rotate(r), Direction::by_name(b)?.rotate(r));
+    let (a, b) = (turn(Direction::by_name(a)?), turn(Direction::by_name(b)?));
     let [n, e, s, w] = Direction::HORIZONTAL;
     // 南北在前；直的只有 north_south、east_west
     let (first, second) = match (a, b) {

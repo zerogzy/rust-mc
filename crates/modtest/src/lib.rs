@@ -315,6 +315,7 @@ impl Game {
         let pos = self.player.pos;
         let name = |s: Slot| s.map(|s| s.name());
         sim::mob::Env {
+            who: sim::mob::PLAYER,
             pos,
             eye: pos + DVec3::new(0.0, 1.62, 0.0),
             bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
@@ -385,7 +386,7 @@ impl Game {
             // 像 client 的 Camera：打中玩家的在这里结算
             for hit in std::mem::take(&mut self.mobs.out.hits) {
                 self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
-                self.struck.push(hit);
+                self.struck.push((hit.0, hit.1, hit.2));
             }
         }
     }
@@ -514,33 +515,44 @@ impl Game {
     /// 每刻开头像 client 那样：受伤、死亡、重生事件 → 客户端消息送达 → 玩家每刻事件（mod-interaction-events D6、D12）。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
-            self.lv.brief(&mut self.player);
-            self.lv.brief_mobs(&mut self.mobs);
-            // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
-            let hurts = std::mem::take(&mut self.player.hurts);
-            let mut cmds = self.player.take_bus_cmds();
-            cmds.extend({
-                let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
-                sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
-            });
-            self.apply(cmds);
-            // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
-            // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）
-            let cmds = {
-                let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
-                sim::hooks::deliver_payloads(&mut self.lv, &self.world, &who)
-            };
-            self.lv.events.extend(cmds.into_iter().map(Ev::Cmd));
-            let f = self.player_tick(self.lv.time);
-            self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
-            // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
-            self.mobs.run_level_cmds(&mut self.lv);
-            let env = self.env();
-            self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
-            let center = self.player.pos.floor().as_ivec3();
-            let l = self.lv.tick(&self.world, center, 2);
-            self.world.write(l);
+            self.before_world();
+            self.lv.begin_tick();
+            self.tick_world();
         }
+    }
+
+    /// 一刻里 `Level::begin_tick` 之前的事。
+    pub(crate) fn before_world(&mut self) {
+        self.lv.brief(&mut self.player);
+        self.lv.brief_mobs(&mut self.mobs);
+        // 像 client 的 hooks::life_tick：这一刻开始时分发受伤、死亡、重生事件（mod-interaction-events D6）
+        let hurts = std::mem::take(&mut self.player.hurts);
+        let mut cmds = self.player.take_bus_cmds();
+        cmds.extend({
+            let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+            sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
+        });
+        self.apply(cmds);
+        // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
+        // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）
+        let cmds = {
+            let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+            sim::hooks::deliver_payloads(&mut self.lv, &self.world, &who)
+        };
+        self.lv.events.extend(cmds.into_iter().map(Ev::Cmd));
+        let f = self.player_tick(self.lv.time);
+        self.lv.events.extend(f.cmds.into_iter().map(Ev::Cmd));
+        // 生物命令最迟在下一刻的生物更新之前生效；tick 不走生物更新，在这里做掉（mod-interaction-events D11）
+        self.mobs.run_level_cmds(&mut self.lv);
+        let env = self.env();
+        self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
+    }
+
+    /// 一刻里 `Level::begin_tick` 之后的事。
+    pub(crate) fn tick_world(&mut self) {
+        let center = self.player.pos.floor().as_ivec3();
+        let l = self.lv.tick_world(&self.world, &[center], 2);
+        self.world.write(l);
     }
 
     /// 把区段 `section`（区段坐标：x、y、z 各除以 16）的 16×16×16 格全部填成 `state`；这个区段算作有随机刻的方块。

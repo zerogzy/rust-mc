@@ -34,6 +34,12 @@ fn mix_stafford13(mut z: u64) -> u64 {
     z ^ z >> 31
 }
 
+/// `RandomSupport.seedFromHashOf`
+fn seed_from_hash_of(name: &str) -> [u64; 2] {
+    let h = u128::from_be_bytes(hash::md5(name.as_bytes()));
+    [(h >> 64) as u64, h as u64]
+}
+
 impl RandomSource {
     pub fn xoroshiro(seed: i64) -> Self {
         let lo = seed as u64 ^ 7640891576956012809;
@@ -44,6 +50,29 @@ impl RandomSource {
     fn xoroshiro_state(lo: u64, hi: u64) -> Self {
         let kind = if lo | hi == 0 { Kind::Xoroshiro(-7046029254386353131i64 as u64, 7640891576956012809) } else { Kind::Xoroshiro(lo, hi) };
         Self { kind, next_gaussian: None }
+    }
+
+    /// 随机序列的开头（`RandomSequence`）：没混过的 128 位种子异或名字的 MD5，再混。
+    pub fn sequence(seed: i64, name: Option<&str>) -> Self {
+        let mut lo = seed as u64 ^ 7640891576956012809;
+        let mut hi = lo.wrapping_add(-7046029254386353131i64 as u64);
+        if let Some(name) = name {
+            let [a, b] = seed_from_hash_of(name);
+            (lo, hi) = (lo ^ a, hi ^ b);
+        }
+        Self::xoroshiro_state(mix_stafford13(lo), mix_stafford13(hi))
+    }
+
+    /// 存档用的状态；旧随机源没有。
+    pub fn state(&self) -> Option<[u64; 2]> {
+        match self.kind {
+            Kind::Xoroshiro(lo, hi) => Some([lo, hi]),
+            Kind::Legacy(_) => None,
+        }
+    }
+
+    pub fn from_state([lo, hi]: [u64; 2]) -> Self {
+        Self::xoroshiro_state(lo, hi)
     }
 
     pub fn legacy(seed: i64) -> Self {
@@ -157,9 +186,8 @@ impl PositionalRandomFactory {
     pub fn from_hash_of(&self, name: &str) -> RandomSource {
         match *self {
             Self::Xoroshiro(lo, hi) => {
-                let h = hash::md5(name.as_bytes());
-                let part = |i: usize| u64::from_be_bytes(h[i..i + 8].try_into().unwrap());
-                RandomSource::xoroshiro_state(part(0) ^ lo, part(8) ^ hi)
+                let [a, b] = seed_from_hash_of(name);
+                RandomSource::xoroshiro_state(a ^ lo, b ^ hi)
             }
             // Java 的 String.hashCode，按 UTF-16 算
             Self::Legacy(s) => RandomSource::legacy(name.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as i64 ^ s),

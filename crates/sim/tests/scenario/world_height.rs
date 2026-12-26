@@ -322,6 +322,7 @@ fn void_hurts_then_kills_pig() {
     // 就算生成了也不影响：下面只按编号看这头猪。
     let near = at + DVec3::X * 3.0;
     let env = Env {
+        who: sim::mob::PLAYER,
         pos: near,
         eye: near + DVec3::new(0.0, 1.62, 0.0),
         bbox: sim::Aabb::at_feet(near, 0.6, 1.8),

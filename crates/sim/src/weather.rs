@@ -52,6 +52,10 @@ impl Weather {
         (self.raining, self.thundering) = (what > 0, what > 1);
         (self.rain_time, self.thunder_time) = (lasts, lasts);
     }
+    /// 地面这一刻湿一点或者干一点。
+    pub fn soak(&mut self) {
+        self.wet = (self.wet + if self.is_raining() { 0.01 * self.rain } else { -0.002 }).clamp(0.0, 1.0);
+    }
     /// 睡着时天气也跟着快进（WeatherSleepEffect）。
     pub fn pass(&mut self, ticks: i32) {
         for t in [&mut self.rain_time, &mut self.thunder_time] {
@@ -110,7 +114,7 @@ impl Level {
         w.thunder = go(w.thunder, w.thundering);
         w.rain = go(w.rain, w.raining);
         w.flash = (w.flash - 1).max(0);
-        w.wet = (w.wet + if w.is_raining() { 0.01 * w.rain } else { -0.002 }).clamp(0.0, 1.0);
+        w.soak();
         self.weather = w;
     }
 
@@ -138,24 +142,21 @@ impl Edits<'_> {
     }
 
     /// 每个区块：积雪、结冰、接雨水，打雷时偶尔劈一下。
-    pub(crate) fn precipitation(&mut self, center: IVec3, radius: i32) {
-        let (cx, cz) = (center.x >> 4, center.z >> 4);
+    pub(crate) fn precipitation(&mut self, centers: &[IVec3], radius: i32) {
         let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for dz in -radius..=radius {
-            for dx in -radius..=radius {
-                let r = self.lv.random();
-                let at = IVec3::new((cx + dx) * 16 + (r & 15) as i32, 0, (cz + dz) * 16 + (r >> 4 & 15) as i32);
-                // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
-                let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
-                if hits > 0 && self.world.loaded(cx + dx, cz + dz) {
-                    (0..hits).for_each(|_| self.precipitate(at));
-                }
-                if thunder && self.int(100_000) == 0 && self.world.loaded(cx + dx, cz + dz) {
-                    let p = self.lightning_target(at);
-                    if self.raining_at(p) {
-                        self.lv.strike(p);
-                    }
+        for (x, z) in crate::grow::columns(centers, radius) {
+            let r = self.lv.random();
+            let at = IVec3::new(x * 16 + (r & 15) as i32, 0, z * 16 + (r >> 4 & 15) as i32);
+            // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
+            let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
+            if hits > 0 && self.world.loaded(x, z) {
+                (0..hits).for_each(|_| self.precipitate(at));
+            }
+            if thunder && self.int(100_000) == 0 && self.world.loaded(x, z) {
+                let p = self.lightning_target(at);
+                if self.raining_at(p) {
+                    self.lv.strike(p);
                 }
             }
         }

@@ -153,9 +153,9 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
     }
 }
 
-/// 戴着的地图、指南针、时钟直接显示在左上角。`game` 不含地图的贴图。
-pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, maps: &mut Maps, top: f32) {
-    let (inv, now, lv, p, home) = (&game.inv, game.time.now(), &game.lv, &game.player, game.home());
+/// 戴着的地图、指南针、时钟直接显示在左上角。`game` 不含地图的贴图，`now` = 世界的时刻。
+pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, now: f64, maps: &mut Maps, top: f32) {
+    let (inv, lv, p, home) = (&game.inv, &game.lv, &game.player, game.home());
     let mut y = top;
     for k in CHARM {
         let Some(s) = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]) else { continue };

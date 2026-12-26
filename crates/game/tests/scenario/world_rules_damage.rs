@@ -156,7 +156,7 @@ fn hit(d: Difficulty, kind: Kind, damage: f32) -> Game {
     assert_eq!(g.player.vitals.health, 20.0, "前提：满血");
     assert!(g.inv.armor.iter().all(Option::is_none), "前提：没穿盔甲");
     // 生物打中玩家记在 `mobs.out.hits` 里，这一刻的 `mob_tick` 取走结算
-    g.mobs.out.hits.push((kind, damage, DVec3::new(2.5, 64.0, 0.5)));
+    g.mobs.out.hits.push((kind, damage, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
     g.world_tick(&mut w, false, None);
     assert!(g.mobs.out.hits.is_empty(), "打中的记录应在这一刻取走");
     g
@@ -203,7 +203,7 @@ fn 改了难度下一下就按新的算() {
         // 过了受伤的无敌时间再打下一下
         g.player.vitals.cooldown = 0;
         let before = g.player.vitals.health;
-        g.mobs.out.hits.push((Kind::Wolf, 4.0, DVec3::new(2.5, 64.0, 0.5)));
+        g.mobs.out.hits.push((Kind::Wolf, 4.0, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
         g.world_tick(&mut w, false, None);
         before - g.player.vitals.health
     };
@@ -225,7 +225,7 @@ fn 爆炸伤害按难度缩放() {
         let (mut g, mut w) = (game(), Flat::default());
         g.lv.difficulty = d;
         // 3 格外一次威力 2 的爆炸，没有东西挡着
-        g.lv.events.push(Lv::Explode { pos: DVec3::new(3.5, 64.0, 0.5), power: 2.0, seen: 1.0, loud: 4.0 });
+        g.lv.events.push(Lv::Explode { pos: DVec3::new(3.5, 64.0, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0 });
         tick(&mut g, &mut w);
         20.0 - g.player.vitals.health
     });
@@ -777,6 +777,66 @@ fn 时间不走_睡觉也不拨钟() {
         quiet_tick(&mut g, &mut w);
         assert_eq!(g.time.now(), 15000.0, "advance_time 关着，睡觉的第 {n} 刻时间动了");
     }
+}
+
+// ---------------- 钟停住、走得慢（`time pause`、`time rate`，openspec 变更 commands-scoreboard） ----------------
+
+// commands-core / 改世界的命令 / 停住和快慢（`pass_time` 那一半：命令引擎把快慢写在 `lv.clock_rate`，停着是 0）
+#[test]
+fn 钟停住时时间不走() {
+    let mut g = game();
+    assert_eq!(g.lv.clock_rate, 1.0, "新世界照常走");
+    g.time.set(1000.0);
+    clock_tick(&mut g);
+    assert_eq!(g.time.now(), 1001.0, "前提：默认一刻走 1");
+    g.lv.clock_rate = 0.0;
+    for n in 1..=20 {
+        clock_tick(&mut g);
+        assert_eq!((g.time.now(), g.time.view(0.5)), (1001.0, 1001.0), "停着，第 {n} 刻时间走了");
+        assert!(!g.time.paused, "面板上的暂停是另一个开关，不能被动到");
+    }
+    g.lv.clock_rate = 1.0;
+    for _ in 0..20 {
+        clock_tick(&mut g);
+    }
+    assert_eq!(g.time.now(), 1021.0, "`time resume` 以后接着走");
+}
+
+// commands-core / 改世界的命令 / 停住和快慢（`time rate 0.5`，和昼夜速度的设置相乘）
+#[test]
+fn 钟走得慢一半() {
+    let mut g = game();
+    g.time.set(1000.0);
+    g.lv.clock_rate = 0.5;
+    for _ in 0..20 {
+        clock_tick(&mut g);
+    }
+    assert_eq!(g.time.now(), 1010.0, "过 20 刻走 10");
+    g.day_speed = [200; 2];
+    for _ in 0..20 {
+        clock_tick(&mut g);
+    }
+    assert_eq!(g.time.now(), 1030.0, "昼夜速度两倍，再过 20 刻走 20");
+}
+
+// commands-core / 改世界的命令 / 停住和快慢（停着时睡觉：时刻不动，睡够 100 刻直接到早上，照 `ServerLevel.tick` 的 moveToTimeMarker）
+#[test]
+fn 钟停住时睡觉照样到早上() {
+    let (mut g, mut w) = asleep(None);
+    g.lv.clock_rate = 0.0;
+    let mut n = 0;
+    while g.time.now() == 15000.0 && n < 200 {
+        quiet_tick(&mut g, &mut w);
+        n += 1;
+    }
+    assert_eq!(g.time.now(), 24000.0, "直接跳到早上，没有中间的时刻（躺了 {n} 刻）");
+    assert!((100..=102).contains(&n), "睡够 100 刻才到早上，现在是第 {n} 刻");
+    for _ in 0..5 {
+        quiet_tick(&mut g, &mut w);
+    }
+    assert!(g.sleep.is_none(), "到早上就醒了");
+    assert_eq!(g.time.now(), 24000.0, "醒了以后钟还是停着的");
+    assert!(!g.time.paused, "面板上的暂停不能被动到");
 }
 
 // ---------------- 冻结 ----------------

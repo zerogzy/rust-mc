@@ -7,6 +7,7 @@
 //!
 //! 传输（内存、QUIC、WebSocket）由 `net` 管，这里不区分，只有内存通道不编码。
 
+mod auth;
 pub mod buf;
 mod client;
 pub mod codec;
@@ -28,10 +29,11 @@ mod uuid;
 /// 内容照哪个版本的原版，服务器列表里显示它。
 pub const GAME_VERSION: &str = "26.3";
 /// 协议的版本，包或者编码改得两边对不上时加一。
-pub const PROTOCOL_VERSION: i32 = 1;
+pub const PROTOCOL_VERSION: i32 = 2;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。
-pub const HANDSHAKE_VERSION: &str = "26.3/1";
+pub const HANDSHAKE_VERSION: &str = "26.3/2";
 
+pub use auth::{SessionJoiner, SessionVerifier, Unavailable};
 pub use buf::{ByteReader, CodecError, FriendlyByteBuf};
 pub use client::{ClientConnection, ClientEvent, ClientHooks, ClientOptions};
 pub use codec::StreamCodec;
@@ -57,4 +59,4 @@ pub use server::{
 };
 pub use status::ServerStatus;
 pub use task::{ConfigurationTask, RegisterConfigurationTasksEvent};
-pub use uuid::{GameProfile, Uuid};
+pub use uuid::{GameProfile, Property, Uuid};
