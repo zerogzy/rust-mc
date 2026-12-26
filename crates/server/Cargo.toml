@@ -5,6 +5,8 @@ edition.workspace = true
 
 [features]
 tracy = ["profile/tracy"]
+# 写、改、看存档的测试辅助（`world::save::testkit`），给 client 的测试用
+testkit = []
 
 [dependencies]
 jobs.workspace = true
@@ -17,7 +19,13 @@ protocol = { path = "../protocol" }
 sim.workspace = true
 world.workspace = true
 glam.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+# 世界的备份
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Time"] }
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }

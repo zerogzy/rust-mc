@@ -1705,8 +1705,8 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
 }
 
 /// 存档测试的公共辅助（场景测试用）：不经过 Streamer 写存档、看区域文件的方块名表。
-#[cfg(test)]
-pub(crate) mod testkit {
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit {
     use super::*;
 
     /// 把方块改动和 `world.json` 写进 `root/name`，和游戏里保存走同一条路（后台线程写区域文件和
@@ -1808,7 +1808,7 @@ pub(crate) mod testkit {
                 if e.path().is_dir() { copy(&e.path(), &t) } else { fs::copy(e.path(), t).unwrap(); }
             }
         }
-        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(sample), &root.join(name));
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../client/tests/data").join(sample), &root.join(name));
     }
 }
 

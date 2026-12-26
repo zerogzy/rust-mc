@@ -251,7 +251,7 @@ mod packs_view;
 mod gui;
 mod fx;
 mod fireworks;
-mod save;
+use server::world::save;
 mod session;
 mod entities;
 mod foliage;
