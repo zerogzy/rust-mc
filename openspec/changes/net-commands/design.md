@@ -72,7 +72,7 @@
 
 死亡那一行原来由客户端塞进 `Game::cmd.chat`，改成直接进聊天栏：它本来就是客户端自己写的。
 
-守护测试：`client` 的非测试代码里不许出现 `engine.suggest`、`suggest_mod`、`game.command(`、`cmd.chat`、`cmd.titles`。
+守护测试：`client` 的非测试代码里不许出现 `engine.suggest`、`suggest_mod`、`game.command(`、`cmd.chat`、`cmd.titles`。例外只有 `tick_rate.rs` 里冲刺结束那一句：补跑世界的循环还在客户端，它是权威那一侧往待发列表里放话，服务端线程化时一起搬走。
 
 ## Risks
 
