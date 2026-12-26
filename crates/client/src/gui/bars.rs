@@ -104,13 +104,15 @@ pub struct Bars {
     /// 谁在定位栏上，每刻换一次。
     pub points: Vec<Waypoint>,
     /// 定位栏上这一帧的点，从远到近；None 是不画定位栏。
-    dots: Option<Vec<Dot>>,
+    pub(super) dots: Option<Vec<Dot>>,
     styles: HashMap<String, Option<Style>>,
+    /// 经验是不是刚变过：和定位栏抢同一个位置。
+    pub recent: super::experience::Recent,
 }
 
 impl Default for Bars {
     fn default() -> Self {
-        Self { list: Vec::new(), slides: HashMap::new(), start: Instant::now(), points: Vec::new(), dots: None, styles: HashMap::new() }
+        Self { list: Vec::new(), slides: HashMap::new(), start: Instant::now(), points: Vec::new(), dots: None, styles: HashMap::new(), recent: Default::default() }
     }
 }
 

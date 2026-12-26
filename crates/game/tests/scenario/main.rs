@@ -22,6 +22,7 @@ mod multi_player;
 mod open_to_lan;
 mod player_attributes;
 mod player_data;
+mod player_experience;
 mod vanilla_spawn;
 mod world_border;
 mod world_options;

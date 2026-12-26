@@ -6,6 +6,7 @@ pub mod bars;
 pub mod canvas;
 pub mod chat;
 pub mod death;
+pub mod experience;
 pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;

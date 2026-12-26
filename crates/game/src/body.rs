@@ -298,6 +298,7 @@ impl Game {
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         let previous_mode = self.player.previous_mode;
         let attrs = self.player.vitals.attrs.after_death();
+        let xp = std::mem::take(&mut self.player.xp);
         self.player = Player::new(at, self.player.mode);
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
@@ -306,6 +307,9 @@ impl Game {
         // 不保留物品栏：新玩家是新的物品栏，全空、选中第 0 格，死着期间进去的东西也没了；
         // 旁观者和规则 `keep_inventory` 开着时整份留着（26.3 `ServerPlayer.restoreFrom`，vanilla-parity design.md D3）
         let keep_inventory = self.lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY);
+        if spectator || keep_inventory {
+            self.player.xp = xp.for_new_body();
+        }
         let inv = &mut self.inv;
         if !spectator && !keep_inventory {
             for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {

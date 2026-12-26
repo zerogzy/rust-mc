@@ -234,6 +234,8 @@ mod scenario_menu_actions;
 #[cfg(test)]
 mod scenario_account_screen;
 #[cfg(test)]
+mod scenario_player_experience;
+#[cfg(test)]
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
@@ -1906,6 +1908,7 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             for _ in ticks_before..self.camera.game.ticks {
                 g.tick(self.camera.game.inv.selected_stack());
+                g.bars.recent.tick(&self.camera.game.player);
                 if let Some((volume, pitch)) = g.meters.tick(&self.camera.game.player) {
                     self.fx.sounds.play(options::SND_PLAYER, "ui.hud.bubble_pop", None, volume, pitch);
                 }
@@ -5002,8 +5005,7 @@ impl App {
                         }
                     }
                     if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
-                        g.hud_locator_back(&mut cv);
-                        g.hud_locator(&mut cv);
+                        g.contextual(&mut cv, p);
                         g.hud_boss_bars(&mut cv);
                         g.hud_sidebar(&mut cv);
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
@@ -6479,8 +6481,9 @@ impl App {
         }
         self.set_grab(false);
         self.center_mouse();
+        let score = self.camera.game.player.xp.score;
         if let Some(g) = self.gui.as_mut() {
-            g.death = Some(gui::death::Death::new(text));
+            g.death = Some(gui::death::Death::new(text, score));
         }
     }
 

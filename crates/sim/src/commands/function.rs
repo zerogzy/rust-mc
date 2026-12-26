@@ -478,7 +478,7 @@ impl Library {
         self.tags.get(id).cloned().unwrap_or_default()
     }
 
-    /// 宏行要代入以后才能解析：拿几个样子的值试着代入，解析得过就按它列缺的；都不行时只看命令名。
+    /// 宏行要代入以后才能解析：拿几个样子的值试着代入，解析得过就按它列缺的；都不行时不列。
     fn guess_missing(&self, t: &Template) -> Vec<String> {
         for v in ["0", "a", "minecraft:stone", "{}", "~ ~ ~", "north"] {
             let line: String = t.parts.iter().flat_map(|(s, i)| [s.as_str(), if i.is_some() { v } else { "" }]).collect();
@@ -486,7 +486,6 @@ impl Library {
                 return p.missing;
             }
         }
-        let first = t.parts[0].0.split(' ').next().unwrap_or_default();
-        if super::cmd::UNDONE.iter().any(|c| c.0 == first) { vec![format!("命令 {first}")] } else { Vec::new() }
+        Vec::new()
     }
 }

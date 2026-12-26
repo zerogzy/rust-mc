@@ -126,15 +126,19 @@ fn help_order_is_vanilla() {
     assert!(rows.is_sorted(), "次序不对：{names:?} 在第 {rows:?} 行");
 }
 
-// commands-chat / help 列出能用的指令 /边界：引擎还没做的命令不列
+// commands-chat / help 列出能用的指令 /边界：引擎还没做的部分不列（整条没做的命令已经没有了，只剩 `data modify … compute`）
 #[test]
 fn help_skips_undone_commands() {
     let mut c = CommandGame::new();
+    let (_, lines) = go(&mut c, OWNER, "help data modify storage a:b c set");
+    assert!(lines.iter().any(|l| l.contains("value <value>")), "前提：列的是 set 往下的来源：{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("compute")), "{lines:?}");
+    // 做完了的 `experience`、`xp` 要列
     let (_, lines) = go(&mut c, OWNER, "help");
     for name in ["experience", "xp"] {
-        assert!(!lines.iter().any(|l| is_command(l, name)), "{name}：{lines:?}");
+        row(&lines, name);
     }
-    // 0 级：没做的照样不列；做完了的 `trigger` 谁都能用，要列
+    // 0 级：没有权限的不列；`trigger` 谁都能用，要列
     let (_, lines) = go(&mut c, ALL, "help");
     assert!(!lines.iter().any(|l| is_command(l, "experience")), "{lines:?}");
     assert!(lines.iter().any(|l| is_command(l, "trigger")), "{lines:?}");

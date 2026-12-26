@@ -16,6 +16,7 @@ mod dialog;
 mod display;
 mod enchant;
 pub(super) mod execute;
+mod experience;
 mod forceload;
 mod function;
 mod item;
@@ -44,23 +45,13 @@ pub(super) use player::hand_over;
 pub use terrain::poi_tags;
 pub(super) use time::registry_names;
 
-use super::args::Ty;
 use super::exec::Ctx;
-use super::tree::{Node, arg, lit};
+use super::tree::Node;
 use super::{coords::Coords, err, source::Source};
 use crate::hooks::command::{CommandError, PermissionLevel};
 use glam::IVec3;
 
 type Res<T> = Result<T, CommandError>;
-
-/// 原版有、引擎还没有的命令：(名字, 权限等级)。只认名字，后面不检查。
-pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
-    use PermissionLevel::*;
-    &[
-        ("experience", Gamemasters),
-        ("xp", Gamemasters),
-    ]
-};
 
 /// 整棵树第一层的节点。
 pub(super) fn commands(dedicated: bool) -> Vec<Node> {
@@ -81,6 +72,7 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.push(terrain::fillbiome_node());
     all.extend([item::node(), loot::node(), enchant::node(), recipe::node(), advancement::node(), damage::node(), ride::node(), attribute::node()]);
     all.extend(player::nodes());
+    all.extend(experience::nodes());
     all.extend(output::nodes());
     all.extend(body::nodes());
     for n in &mut all {
@@ -101,7 +93,6 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     if !dedicated {
         all.extend(publish::nodes());
     }
-    all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all
 }
