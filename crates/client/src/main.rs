@@ -2289,7 +2289,7 @@ impl App {
             ..Default::default()
         };
         let inv = &self.camera.game.inv;
-        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), world::reg().state(h.id).light as i32)));
+        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), shaderpacks::light_of(h.id))));
         s.held = self.packs.held.values(hands);
         shaderpacks::clock(&mut s);
         s
