@@ -1,5 +1,7 @@
 //! 场景测试：mod-entity-ai（openspec 变更 mod-entity-ai，specs/mod-entity-ai/spec.md）里 sim 能断言的场景。
-//! 存档、渲染状态的在 client，Waddles 的在 `mods/waddles/tests/scenario_waddles_ai.rs`。
+//! 存档、渲染状态的在 client，Waddles 的在 `mods/waddles/tests/scenario/waddles_ai.rs`。
+//!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装本文件的 `rmc_test_g`（和 `modtest::testgen::MOD` 同 id、内容不同）。
 //!
 //! 写法：
 //! - 测试模组两个：`modtest::testai::MOD`（`stalker`、`coward`、`brute`、`tinker`）和本文件的 [`TEST_G`]（`rmc_test_g`，
