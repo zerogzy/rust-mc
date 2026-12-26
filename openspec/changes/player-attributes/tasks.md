@@ -4,16 +4,16 @@
 
 ## 2. 属性和命令（sim）
 
-- [ ] 2.1 `attribute.rs`：40 种属性的表、哪种实体有哪些；`Attrs`；生物的基础值能改。
-- [ ] 2.2 `attribute` 命令，从 `UNDONE` 里删掉。
-- [ ] 2.3 `attributes` 的 NBT、存档、重生。
-- [ ] 2.4 场景测试（子代理）：「attribute 命令」「attributes 的 NBT」。验证：`cargo test -p sim --lib`、`cargo test -p sim --test scenario -- commands_attribute::`。
+- [x] 2.1 `attribute.rs`：40 种属性的表、哪种实体有哪些；`Attrs`；生物的基础值能改。
+- [x] 2.2 `attribute` 命令，从 `UNDONE` 里删掉。
+- [x] 2.3 `attributes` 的 NBT、存档、重生。
+- [x] 2.4 场景测试（子代理）：「attribute 命令」「attributes 的 NBT」。验证：`cargo test -p sim --lib`、`cargo test -p sim --test scenario -- commands_attribute::`。
 
 ## 3. 起作用（sim、game、client）
 
-- [ ] 3.1 玩家：生命上限、移动、潜行、跳、台阶、重力、摔落、护甲、击退、憋气、着火。
-- [ ] 3.2 触及距离、挖掘、攻击；第三人称镜头距离。
-- [ ] 3.3 场景测试（子代理）：「玩家的属性」。验证：同 2.4，加 `cargo test -p game --test scenario -- player_attributes::`。
+- [x] 3.1 玩家：生命上限、移动、潜行、跳、台阶、重力、摔落、护甲、击退、憋气、着火。
+- [x] 3.2 触及距离、挖掘、攻击；第三人称镜头距离。
+- [x] 3.3 场景测试（子代理）：「玩家的属性」。验证：同 2.4，加 `cargo test -p game --test scenario -- player_attributes::`。
 
 ## 4. 收尾
 
