@@ -4,7 +4,7 @@ use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Player};
 
-use crate::{Game, Out, SLEEP_SPEED};
+use crate::{Game, Out};
 use crate::access::EditWorld;
 
 /// 坐着的地方：哪件家具、屁股在哪、脸朝哪（None = 随便转）。
@@ -225,17 +225,25 @@ impl Game {
                 // 几个人一起睡的，天气只算一次：到早上最后一个醒的清，快进由编号最大的那个做
                 let waking = self.others.iter().any(|o| o.morning && o.sleep.is_some());
                 let first = self.others.iter().all(|o| !o.present || o.sleep.is_none() || o.id < self.id);
+                let cx = self.time_ctx();
+                let service = self.lv.hooks.time_service();
                 if std::mem::take(&mut self.morning) {
-                    // TimeService.handleMorning；规则 `advance_weather` 关着时天气不清（`ServerLevel.tick`）
-                    if weather && !waking {
+                    // 规则 `advance_weather` 关着时天气不清，本来没下雨也不清（`ServerLevel.tick`）
+                    let clear = weather && !waking && (service.always_clears_weather() || self.lv.weather.is_raining());
+                    if let Some(s) = service.wake_message() {
+                        self.out.push(Out::Say(s, Vec::new()));
+                    }
+                    if clear {
                         self.lv.weather.reset();
                     }
-                    self.out.push(Out::Say("Tempus fugit!", Vec::new()));
                     self.wake(w);
                 } else if gone {
                     self.wake(w);
-                } else if n > 1 && first && weather && time && self.enough_sleeping() {
-                    self.lv.weather.pass(SLEEP_SPEED as i32 - 1);
+                } else if n > 1 && first && weather && time && cx.sleeping {
+                    let more = service.weather_ticks(&cx);
+                    if more > 0 {
+                        self.lv.weather.pass(more);
+                    }
                 }
             }
             None if self.sleep_timer > 0 => {

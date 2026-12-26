@@ -69,7 +69,7 @@ fn game_at(pos: DVec3) -> Game {
     g.player.on_ground = true;
     g.spawned = true;
     g.inv = Default::default();
-    g.cmd.me = Me::new("甲", 1);
+    g.set_me(Me::new("甲", 1));
     g
 }
 
@@ -460,6 +460,54 @@ fn 被狼咬的是乙() {
     assert!(moved > 0.3, "乙应往后退，只退了 {moved}");
     assert_eq!(health(&g, PLAYER), 20.0, "甲不掉血");
     assert!(pos(&g, PLAYER).distance(FEET) < 1e-6, "甲不动，在 {}", pos(&g, PLAYER));
+}
+
+/// 换到这个人身上执行一行命令，得成功；返回命令的结果。
+fn run(g: &mut Game, w: &mut Flat, id: u32, line: &str) -> i32 {
+    let o = on(g, id, |g| g.execute(line, sim::hooks::command::PermissionLevel::Gamemasters, w));
+    assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
+    o.results[0].1
+}
+
+// multi-player / 世界里的事算在对的人头上 / 附身和坐骑
+#[test]
+fn 附身和坐骑各是各的() {
+    let (mut g, mut w) = (game_at(FEET), Flat::default());
+    let yi = join(&mut g, "乙", 2, FEET + DVec3::X * 5.0);
+    let pig = g.mobs.spawn(Kind::Pig, FEET + DVec3::X * 20.0, false, false);
+    let cow = g.mobs.spawn(Kind::Cow, FEET + DVec3::X * 6.0, false, false);
+    g.player.set_mode(GameMode::Spectator);
+    tick(&mut g, &mut w);
+    run(&mut g, &mut w, PLAYER, "spectate @e[type=pig,limit=1]");
+    run(&mut g, &mut w, yi, "ride @s mount @e[type=cow,limit=1]");
+    ticks(&mut g, &mut w, 20);
+    let at = |g: &Game, m: u32| g.mobs.get(m).expect("动物应还在").pos;
+    assert!(pos(&g, PLAYER).distance(at(&g, pig)) < 1.0, "甲附在猪身上，在 {}", pos(&g, PLAYER));
+    assert!((pos(&g, yi) - at(&g, cow)).with_y(0.0).length() < 1.0, "乙骑着牛，在 {}", pos(&g, yi));
+    assert!(pos(&g, yi).distance(at(&g, pig)) > 5.0, "乙没被拖到猪那里");
+    assert!(g.cmd.engine.watching().is_some() && on(&mut g, yi, |g| g.cmd.engine.watching().is_none()), "只有甲附着");
+    let rides = |g: &mut Game, id| on(g, id, |g| g.cmd.engine.rides(sim::commands::EntityId::Player).is_some());
+    assert!(rides(&mut g, yi) && !rides(&mut g, PLAYER), "只有乙骑着");
+    assert!(rides(&mut g, yi), "换来换去以后还骑着");
+}
+
+// multi-player / 世界里的事算在对的人头上 / 谁打死的算谁的
+#[test]
+fn 谁打死的算谁的() {
+    let (mut g, mut w) = (game_at(FEET), Flat::default());
+    let yi = join(&mut g, "乙", 2, FEET + DVec3::X * 5.0);
+    run(&mut g, &mut w, PLAYER, "scoreboard objectives add k totalKillCount");
+    run(&mut g, &mut w, PLAYER, "scoreboard players set @s k 0");
+    run(&mut g, &mut w, yi, "scoreboard players set @s k 0");
+    let hen = g.mobs.spawn(Kind::Chicken, FEET + DVec3::X * 6.0, false, false);
+    let i = g.mobs.find(hen).unwrap();
+    g.mobs.list[i].health = 0.5;
+    tick(&mut g, &mut w);
+    on(&mut g, yi, |g| g.act(Action::Attack { entity: Pointed::Mob(hen) }, &mut w));
+    assert!(!g.mobs.get(hen).unwrap().alive(), "前提：打死了");
+    ticks(&mut g, &mut w, 2);
+    assert_eq!(run(&mut g, &mut w, yi, "scoreboard players get @s k"), 1, "乙的");
+    assert_eq!(run(&mut g, &mut w, PLAYER, "scoreboard players get @s k"), 0, "甲的");
 }
 
 // ---------------- 睡觉按人数跳夜 ----------------

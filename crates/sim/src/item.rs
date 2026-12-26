@@ -16,6 +16,8 @@ pub struct Stack {
     pub tag: u32,
     /// 铁砧起的名字（title_text 的编号，0 = 没起名）。
     pub title: u32,
+    /// 和默认不一样的组件（`components::patch` 的编号，0 = 没有；openspec 变更 commands-items design.md D1）。
+    pub comps: u32,
 }
 
 static TITLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
@@ -111,7 +113,7 @@ pub fn name(id: BlockId) -> &'static str {
 
 impl Stack {
     pub fn new(id: BlockId, count: u8) -> Self {
-        Self { id, count, damage: 0, tag: 0, title: 0 }
+        Self { id, count, damage: 0, tag: 0, title: 0, comps: 0 }
     }
 
     /// 按物品名字造一叠；没有这个物品返回 None。
@@ -126,7 +128,7 @@ impl Stack {
 
     /// 能不能叠在一起。
     pub fn same(&self, o: &Stack) -> bool {
-        self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.title == o.title
+        self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.title == o.title && self.comps == o.comps
     }
 
     pub fn name(&self) -> &'static str {
@@ -134,11 +136,12 @@ impl Stack {
     }
 
     pub fn max(&self) -> u8 {
-        max_stack(self.id)
+        crate::components::max_stack(self.comps).unwrap_or_else(|| max_stack(self.id))
     }
 
+    /// 耐久，0 = 用不坏。
     pub fn durability(&self) -> u16 {
-        reg().item_of(self.id).map_or(0, |i| i.durability)
+        crate::components::durability(self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
     /// 鞘翅坏了：不消失，但飞不起来，要拿皮革修。
@@ -152,10 +155,12 @@ impl Stack {
         if max == 0 {
             return Some(self);
         }
+        // 组件写的耐久可以到 65535
+        let damage = self.damage.saturating_add(n);
         if self.name() == "elytra" {
-            return Some(Self { damage: (self.damage + n).min(max - 1), ..self });
+            return Some(Self { damage: damage.min(max - 1), ..self });
         }
-        (self.damage + n < max).then_some(Self { damage: self.damage + n, ..self })
+        (damage < max).then_some(Self { damage, ..self })
     }
 }
 

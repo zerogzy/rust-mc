@@ -62,6 +62,16 @@
 - **WHEN** 野狼打中乙
 - **THEN** 乙掉血、往后退，甲没有
 
+#### Scenario: 附身和坐骑
+
+- **WHEN** 甲旁观着执行 `spectate` 附在猪身上，乙执行 `ride @s mount` 骑上牛
+- **THEN** 甲跟着猪，乙跟着牛，谁也不被另一个的命令带走
+
+#### Scenario: 谁打死的算谁的
+
+- **WHEN** 有 `totalKillCount` 的记分项，乙打死一只鸡
+- **THEN** 乙加一，甲不变
+
 ### Requirement: 睡觉按人数跳夜
 
 跳过夜晚 SHALL 照原版 `SleepStatus`：不旁观的玩家里睡着的够 `max(1, ⌈人数 × 规则 players_sleeping_percentage ÷ 100⌉)` 个才跳。到早上 SHALL 让所有躺着的一起醒。有几个玩家时，睡着的人数变了 SHALL 给每个人一行提示。

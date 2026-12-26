@@ -52,6 +52,8 @@ pub struct Someone {
     pub me: sim::commands::Me,
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<sim::commands::TitleCmd>,
+    /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
+    pub own: sim::commands::Own,
 }
 
 impl Someone {
@@ -98,6 +100,7 @@ impl Someone {
             me,
             chat: Vec::new(),
             titles: Vec::new(),
+            own: Default::default(),
         }
     }
 }
@@ -146,6 +149,7 @@ impl Game {
             me,
             chat,
             titles,
+            own,
         } = s;
         swap(&mut self.id, id);
         swap(&mut self.present, present);
@@ -189,6 +193,8 @@ impl Game {
         self.cmd.engine.me = self.cmd.me.clone();
         swap(&mut self.cmd.chat, chat);
         swap(&mut self.cmd.titles, titles);
+        self.cmd.engine.trade(own);
+        self.cmd.engine.who = self.id;
     }
 
     /// 在场的人的编号：0 号位的在前，别人按进来的先后。
@@ -244,6 +250,8 @@ impl Game {
 
     /// 走一个人，把他的东西交回来（存档用）。0 号位的走了，下一个人坐过来；一个都不剩就空着。
     pub fn leave(&mut self, id: u32) -> Option<Someone> {
+        // 编号会给下一个进来的人用
+        self.mobs.slain.retain(|s| s.0 != id);
         if self.id == id && self.present {
             let mut s = if self.others.is_empty() {
                 // 空位子当旁观的：世界里的事碰不到它

@@ -340,7 +340,7 @@ fn kill_feedback_names_the_item() {
 fn command_entities_survive_save() {
     let mut g = CommandGame::new();
     g.ok(r#"summon marker 3 70 3 {Tags:["m","k"],data:{k:1}}"#);
-    g.ok(r#"summon block_display 5.25 71 -2.5 {block_state:{Name:"minecraft:stone"},Rotation:[45f,10f],billboard:"center",Tags:["b"],NoGravity:1b}"#);
+    g.ok(r#"summon block_display 5.25 71 -2.5 {block_state:"minecraft:stone",Rotation:[45f,10f],billboard:"center",Tags:["b"],NoGravity:1b}"#);
     g.ok("scoreboard objectives add obj dummy");
     g.ok("scoreboard players set @e[type=marker] obj 9");
     let before: Vec<Thing> = g.commands.things().to_vec();
@@ -727,14 +727,14 @@ fn execute_if_data_entity() {
 #[test]
 fn display_entity_keys() {
     let mut g = CommandGame::new();
-    let line = r#"summon block_display ~ ~ ~ {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#;
+    let line = r#"summon block_display ~ ~ ~ {block_state:"stone",transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#;
     assert_eq!(g.ok(line), 1);
     let sel = "@e[type=block_display,limit=1]";
     let name = "entity.minecraft.block_display";
     assert_eq!(g.ok(&format!("data get entity {sel} transformation.scale[0]")), 2);
     assert_eq!(query(&mut g, sel, "transformation.scale"), entity_query(name, "[2.0f, 2.0f, 2.0f]"));
     assert_eq!(query(&mut g, sel, "transformation.translation"), entity_query(name, "[0.0f, 1.0f, 0.0f]"));
-    assert_eq!(query(&mut g, sel, "block_state.Name"), entity_query(name, "\"minecraft:stone\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:stone\""));
     assert_eq!(query(&mut g, sel, "billboard"), entity_query(name, "\"fixed\""));
     assert_eq!(only_thing(&g).block(), Some(modtest::block("stone")));
     // `Display.addAdditionalSaveData` 的别的键和默认值
@@ -764,11 +764,31 @@ fn display_entity_keys() {
 
     // 没写 block_state 是空气，变换是单位变换（`Transformation.IDENTITY`）
     g.ok("summon block_display ~ ~ ~");
-    assert_eq!(query(&mut g, sel, "block_state.Name"), entity_query(name, "\"minecraft:air\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:air\""));
     assert_eq!(
         query(&mut g, sel, "transformation"),
         entity_query(name, "{left_rotation: [0.0f, 0.0f, 0.0f, 1.0f], right_rotation: [0.0f, 0.0f, 0.0f, 1.0f], scale: [1.0f, 1.0f, 1.0f], translation: [0.0f, 0.0f, 0.0f]}")
     );
+}
+
+/// 能力 commands-entities / 实体的 NBT / 方块状态的写法（`BlockState.CODEC`）
+#[test]
+fn block_state_forms() {
+    let mut g = CommandGame::new();
+    let sel = "@e[type=block_display,limit=1]";
+    let name = "entity.minecraft.block_display";
+    g.ok(r#"summon block_display ~ ~ ~ {block_state:{id:"oak_log",properties:{axis:"x"}}}"#);
+    let r = world::blocks::reg();
+    assert_eq!(only_thing(&g).block(), Some(r.with(modtest::block("oak_log"), "axis", "x")));
+    assert_eq!(query(&mut g, sel, "block_state.id"), entity_query(name, "\"minecraft:oak_log\""));
+    assert_eq!(query(&mut g, sel, "block_state.properties.axis"), entity_query(name, "\"x\""));
+    // 默认状态只写名字
+    g.ok(&format!("data modify entity {sel} block_state.properties.axis set value \"y\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:oak_log\""));
+    g.ok("kill @e[type=block_display]");
+    // 1.21 以前的写法：26.3 不认
+    g.ok(r#"summon block_display ~ ~ ~ {block_state:{Name:"minecraft:stone"}}"#);
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:air\""));
 }
 
 /// 能力 commands-entities / 实体的 NBT / 展示实体的键（`text_display`、`item_display`、`interaction` 自己的键和默认值）
@@ -1011,6 +1031,135 @@ fn furnace_and_hopper_keys() {
     assert_eq!(g.ok("data get block 4 70 2 TransferCooldown"), 6);
     assert_eq!(g.host.game.lv.entities[&IVec3::new(4, 70, 2)].data[0], 6);
     assert_eq!(g.feedback("data get block 4 70 2 id"), ["commands.data.block.query(4, 70, 2, \"minecraft:hopper\")"]);
+}
+
+/// 数据包有表 `t:a`（掉 3 个石头），(2, 70, 2) 放着记了这张表、还没打开的箱子。
+fn loot_chest() -> CommandGame {
+    let mut g = CommandGame::new();
+    g.write(
+        "data/t/loot_table/a.json",
+        r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stone","modifier":{"type":"minecraft:set_count","count":3}}]}]}"#,
+    );
+    g.reload();
+    assert_eq!(g.ok(r#"setblock 2 70 2 chest{LootTable:"t:a",LootTableSeed:5L}"#), 1);
+    g
+}
+
+/// 这些格子里一共几个石头；有别的东西就失败。
+fn stones(slots: &[sim::item::Slot]) -> u32 {
+    assert!(slots.iter().flatten().all(|s| s.name() == "stone"), "不全是石头：{slots:?}");
+    slots.iter().flatten().map(|s| s.count as u32).sum()
+}
+
+/// 能力 commands-entities / 方块的 NBT / 箱子的战利品表
+#[test]
+fn chest_loot_table() {
+    let mut g = loot_chest();
+    // `data get` 不装
+    assert_eq!(g.feedback("data get block 2 70 2 LootTable"), block_query(CHEST, "\"t:a\""));
+    assert_eq!(g.feedback("data get block 2 70 2 LootTableSeed"), block_query(CHEST, "5L"));
+    assert_eq!(stones(&slots(&g, CHEST)), 0, "还没打开就装了");
+    assert_eq!(g.feedback("data get block 2 70 2 LootTable"), block_query(CHEST, "\"t:a\""), "读一次就没了");
+
+    let at = IVec3::from_array(CHEST);
+    g.commands.unpack_loot(&mut g.host, at);
+    assert_eq!(stones(&slots(&g, CHEST)), 3);
+    for key in ["LootTable", "LootTableSeed"] {
+        assert_eq!(g.fail(&format!("data get block 2 70 2 {key}")), "arguments.nbtpath.nothing_found", "{key}");
+    }
+    // 只装一次
+    g.commands.unpack_loot(&mut g.host, at);
+    assert_eq!(stones(&slots(&g, CHEST)), 3);
+}
+
+/// 能力 commands-entities / 方块的 NBT / 箱子的战利品表（表不存在：不装东西，键照样去掉，`unpackLootTable` 先清再掷）
+#[test]
+fn chest_with_unknown_loot_table() {
+    let mut g = CommandGame::new();
+    assert_eq!(g.ok(r#"setblock 2 70 2 chest{LootTable:"t:nosuch"}"#), 1);
+    assert_eq!(g.feedback("data get block 2 70 2 LootTable"), block_query(CHEST, "\"t:nosuch\""));
+    g.commands.unpack_loot(&mut g.host, IVec3::from_array(CHEST));
+    assert_eq!(stones(&slots(&g, CHEST)), 0);
+    assert_eq!(g.fail("data get block 2 70 2 LootTable"), "arguments.nbtpath.nothing_found");
+}
+
+/// 能力 commands-entities / 方块的 NBT / 箱子的战利品表（`item`、`loot`、`execute if items` 碰到时先装）
+#[test]
+fn commands_unpack_chest_loot() {
+    let mut g = loot_chest();
+    assert_eq!(g.ok("execute if items block 2 70 2 container.* stone"), 3);
+    assert_eq!(g.fail("data get block 2 70 2 LootTable"), "arguments.nbtpath.nothing_found");
+
+    let mut g = loot_chest();
+    assert_eq!(g.ok("loot insert 2 70 2 loot t:a"), 1);
+    assert_eq!(stones(&slots(&g, CHEST)), 6, "箱子自己的 3 个，加上塞进去的 3 个");
+    assert_eq!(g.fail("data get block 2 70 2 LootTable"), "arguments.nbtpath.nothing_found");
+
+    let mut g = loot_chest();
+    assert_eq!(g.ok("item override block 2 70 2 container.* with stone"), 27);
+    assert_eq!(stones(&slots(&g, CHEST)), 1);
+    assert_eq!(g.fail("data get block 2 70 2 LootTable"), "arguments.nbtpath.nothing_found", "以后打开不会再装");
+}
+
+/// 能力 commands-entities / 方块的 NBT / 箱子的战利品表（没打开就破坏：里面的东西掉出来）
+#[test]
+fn breaking_unopened_loot_chest() {
+    /// 挖掉箱子，让命令引擎走一刻，掉出来几个石头。
+    fn broken(g: &mut CommandGame) -> u32 {
+        g.events();
+        assert!(g.host.game.dig(IVec3::from_array(CHEST)), "挖不掉");
+        g.commands.tick(&mut g.host);
+        g.host.game.drops().iter().filter(|s| s.name() == "stone").map(|s| s.count as u32).sum()
+    }
+    let mut g = loot_chest();
+    assert_eq!(broken(&mut g), 3);
+    assert!(g.is(2, 70, 2, "air"));
+
+    // 对照：打开过的也是这 3 个，不会再掷一次
+    let mut g = loot_chest();
+    g.commands.unpack_loot(&mut g.host, IVec3::from_array(CHEST));
+    assert_eq!(broken(&mut g), 3);
+}
+
+/// 能力 commands-entities / 方块的 NBT / 换掉带东西的方块（`Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`；`destroy` 是 `Level.destroyBlock`）
+#[test]
+fn setblock_over_chest_drops_nothing() {
+    /// 执行一行，让命令引擎走一刻，掉出来几个石头。
+    fn dropped(g: &mut CommandGame, line: &str) -> u32 {
+        g.events();
+        g.ok(line);
+        g.commands.tick(&mut g.host);
+        g.host.game.drops().iter().filter(|s| s.name() == "stone").map(|s| s.count as u32).sum()
+    }
+    for fresh in [loot_chest, || {
+        let mut g = loot_chest();
+        g.commands.unpack_loot(&mut g.host, IVec3::from_array(CHEST));
+        g
+    }] {
+        assert_eq!(dropped(&mut fresh(), "setblock 2 70 2 dirt"), 0);
+        assert_eq!(dropped(&mut fresh(), "fill 2 70 2 2 70 2 air"), 0);
+        assert_eq!(dropped(&mut fresh(), "setblock 2 70 2 dirt destroy"), 3);
+        assert_eq!(dropped(&mut fresh(), "fill 2 70 2 2 70 2 air destroy"), 3);
+    }
+    // 同一种方块换个状态，里面的东西还在
+    let mut g = loot_chest();
+    g.commands.unpack_loot(&mut g.host, IVec3::from_array(CHEST));
+    g.ok("setblock 2 70 2 chest[facing=east]");
+    assert_eq!(stones(&slots(&g, CHEST)), 3);
+}
+
+/// 能力 commands-entities / 方块的 NBT / 箱子的战利品表（漏斗从下面吸之前先装好）
+#[test]
+fn hopper_unpacks_loot_chest() {
+    let mut g = loot_chest();
+    const HOPPER: [i32; 3] = [2, 69, 2];
+    assert_eq!(g.ok("setblock 2 69 2 hopper"), 1);
+    assert_eq!(stones(&slots(&g, HOPPER)), 0);
+    // 一次一个，每次隔 8 刻
+    g.tick(60);
+    assert_eq!(stones(&slots(&g, HOPPER)), 3);
+    assert_eq!(stones(&slots(&g, CHEST)), 0);
+    assert_eq!(g.fail("data get block 2 70 2 LootTable"), "arguments.nbtpath.nothing_found");
 }
 
 // ---------------- execute on ----------------

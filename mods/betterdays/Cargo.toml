@@ -1,0 +1,16 @@
+[package]
+name = "betterdays"
+version.workspace = true
+edition.workspace = true
+
+# 更好的日子（BetterDays 3.3.6.3，NeoForge 1.21.1 版）的移植（openspec 变更 better-days-mod）。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+game = { path = "../../crates/game" }
+sim = { workspace = true }
+world = { workspace = true }
+glam = { workspace = true }
