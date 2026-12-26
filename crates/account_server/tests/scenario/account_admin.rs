@@ -3,10 +3,6 @@
 //! 多数测试经 [`both`] 做两遍：服务器关着时程序自己开数据目录，开着时转给正在跑的服务器，两遍的要求一样。
 //! 开着时数据目录被占着，程序只有转过去才做得成，所以退出码 0 就说明走了转发。
 
-mod common;
-#[path = "common/web.rs"]
-mod web;
-
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -15,6 +11,7 @@ use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::{common, web};
 use account_server::{Clock, CommandError, Encryption, Mail, Permission, Site, command};
 use common::*;
 use serde_json::{Value, json};
