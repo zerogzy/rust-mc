@@ -309,11 +309,11 @@ fn trees_grow_and_topple() {
         assert!(wood > 8 && leaves > 30, "{sapling}：{wood} {leaves}");
         assert_eq!(s.lv.timber.len(), 0);
         for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
-            // 创造模式砍也要掉
+            // 大树用创造模式砍：砍的那几格不掉东西（原版 ServerPlayerGameMode.destroyBlock）
             s.edit(|e| e.dig_quiet(v([x, 10, z]), None, big));
         }
         let own = s.lv.events.iter().filter(|e| matches!(e, Event::Pop { stack, .. } if stack.name().ends_with("_log") || stack.name() == "stick")).count();
-        assert!(!big || own >= 3, "{sapling}：只掉了 {own} 份");
+        assert!(!big || own == 0, "{sapling}：创造模式砍掉了 {own} 份");
         if sapling != "mangrove_propagule" {
             assert_eq!((count(&s, "_branch"), count(&s, "_leaves")), (0, 0), "{sapling}");
             assert_eq!(s.lv.timber.len(), 1);

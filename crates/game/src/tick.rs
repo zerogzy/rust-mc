@@ -226,6 +226,9 @@ impl Game {
         }
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
+        for (t, d) in out.done {
+            self.lv.notes.add(t, || d);
+        }
         if !out.blocks.is_empty() {
             crate::access::edit(w, &mut self.lv, |e| {
                 for (p, id) in out.blocks {
@@ -308,7 +311,7 @@ impl Game {
         }
         let looks = (!looks.is_empty() || lv.cc.is_some()).then_some(looks);
         let list = lv.tick_world(&crate::access::Sight(&*w), &[p.pos.floor().as_ivec3()], self.sim_radius);
-        crate::cc_jobs::run(lv, p, &self.mobs);
+        crate::cc_jobs::run(lv, p, &self.cmd.me.name, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
         }
@@ -338,6 +341,7 @@ impl Game {
         if !due.is_empty() {
             crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
+        self.answer(w);
         for e in &self.lv.events {
             use sim::level::Event as E;
             use sim::vitals::Cause;
@@ -534,12 +538,13 @@ impl Game {
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();
         self.player.boost = self.lv.rockets.iter().filter(|r| r.rider == PLAYER).count() as u32;
+        let perch = self.perch(w, keys.shift);
         {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
             let chair = self.seat.map(|s| s.at - DVec3::Y * 0.6);
             let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
-            if let Some(seat) = seat.or(chair).filter(|_| alive) {
+            if let Some(seat) = seat.or(chair).or(perch).filter(|_| alive) {
                 self.player.ride(&solid, seat);
             } else if self.sleep.is_none() {
                 self.ride = None;

@@ -61,6 +61,12 @@ pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, Q
 pub use sim::block_entity::{BlockEntityData, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
 // mod-config-commands：配置和指令
+pub use sim::hooks::PlayerLoggedIn;
+pub use sim::hooks::command::ChatFormatting;
+// ftb-essentials-mod：指令要用的服务端接口（design.md D2）
+pub use sim::collide::BlockHit;
+pub use sim::hooks::server::{Abilities, LevelCtx, SavedStacks, ServerView, VanillaMenu};
+pub use sim::player::GameMode;
 pub use sim::hooks::command::{self, ArgumentType, CommandBuilder, CommandContext, CommandDispatcher, CommandError, CommandSource, PermissionLevel, PlayerRef, Text, argument, literal};
 pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSetting, ConfigSpec, ConfigType, ConfigValue};
 /// 往日志里写一条警告（`Logger.warn`）。
@@ -74,6 +80,8 @@ pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // passable-foliage-mod：按标签去掉实体碰撞、实体在方块里的回调（`Registrar::no_collision_blocks`，design.md D1、D2）
 pub use sim::entity_inside::{EntityInsideFn, InsideCtx, InsideEntity};
+// better-days-mod：时间走多快、睡觉怎么过夜（`Registrar::time_service`，design.md D2）
+pub use sim::hooks::{TimeCtx, TimeService};
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 /// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`，老名字用

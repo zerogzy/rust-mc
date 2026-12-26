@@ -16,6 +16,7 @@ use crate::blockitem::{self, Verts};
 use crate::game::drops::{ItemEntity, Rng, move_box};
 use crate::inventory::Stack;
 use world::blocks::reg;
+use world::swap::PerLook;
 use world::visual::visuals;
 
 #[derive(Clone)]
@@ -110,7 +111,7 @@ pub enum Kind {
 }
 
 /// FlareFire 的贴图：flare_0..6，再 big_smoke_0..11。
-static FLARE_ART: std::sync::LazyLock<Vec<Option<(u32, [f32; 2])>>> = std::sync::LazyLock::new(|| {
+static FLARE_ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
     (0..7).map(|i| find(format!("ip/particle/flare_{i}"))).chain((0..12).map(|i| find(format!("particle/big_smoke_{i}")))).collect()
 });
@@ -149,13 +150,13 @@ const INCENSE: [&str; 19] = [
     "pine_large/1", "pine_large/2", "pine_large/3", "ginkgo_large", "catnip_large", "snow_incense_large/1", "snow_incense_large/2",
     "butterfly_large/1", "butterfly_large/2", "butterfly_large/3", "firefly_large",
 ];
-static INCENSE_ART: std::sync::LazyLock<Vec<Option<(u32, [f32; 2])>>> = std::sync::LazyLock::new(|| {
+static INCENSE_ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
     INCENSE.iter().map(|n| find(format!("tavern/particle/{n}"))).chain((0..12).map(|i| find(format!("particle/cherry_{i}")))).collect()
 });
 
-/// 粒子贴图在哪一层、占多大（烘焙完设置一次）。
-pub static SPRITES: std::sync::OnceLock<std::collections::HashMap<String, (u32, [f32; 2])>> = std::sync::OnceLock::new();
+/// 粒子贴图在哪一层、占多大（每次烘焙完换上）。
+pub static SPRITES: world::swap::Swap<std::collections::HashMap<String, (u32, [f32; 2])>> = world::swap::Swap::new();
 
 /// 要烘焙进贴图数组的粒子贴图。
 pub fn sprite_names() -> Vec<String> {
@@ -207,7 +208,7 @@ enum Art {
 }
 
 /// 按编号查贴图：下雨时一帧上万颗粒子，不能每颗都拼名字。
-static ART: std::sync::LazyLock<Vec<Option<(u32, [f32; 2])>>> = std::sync::LazyLock::new(|| {
+static ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     #[rustfmt::skip]
     let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "steam", "bounce", "super_bounce", "stockpot", "vibration"];
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
@@ -254,7 +255,7 @@ impl Particle {
         let (name, k) = match self.kind {
             Kind::Block | Kind::Crumb => return None,
             Kind::Spill => return Some((self.layer, [self.uo, self.vo])),
-            Kind::Flare => return FLARE_ART.get((self.age as usize * 18 / self.lifetime.max(1) as usize).min(18)).copied().flatten(),
+            Kind::Flare => return FLARE_ART.get().get((self.age as usize * 18 / self.lifetime.max(1) as usize).min(18)).copied().flatten(),
             Kind::Smoke | Kind::Dust | Kind::FallDust => (Art::Generic, 7 - at(8)),
             Kind::Portal => (Art::Generic, self.uo as usize % 8),
             Kind::Mote | Kind::SporeAir | Kind::Under => (Art::Generic, 0),
@@ -287,10 +288,10 @@ impl Particle {
             Kind::Stock => (Art::Stock, at(5)),
             Kind::Vibration => (Art::Vibration, 0),
             // 蝴蝶：每 5 刻换一帧翅膀
-            Kind::IncenseBig(4) => return INCENSE_ART.get(15 + (self.age as usize / 5) % 3).copied().flatten(),
-            Kind::Incense(_) | Kind::IncenseBig(_) => return INCENSE_ART.get(self.uo as usize).copied().flatten(),
+            Kind::IncenseBig(4) => return INCENSE_ART.get().get(15+ (self.age as usize / 5) % 3).copied().flatten(),
+            Kind::Incense(_) | Kind::IncenseBig(_) => return INCENSE_ART.get().get(self.uo as usize).copied().flatten(),
         };
-        ART.get(name as usize * 16 + k).copied().flatten()
+        ART.get().get(name as usize * 16 + k).copied().flatten()
     }
 
     /// 半透明的香薰粒子这一刻多不透明（IncenseParticle 最后 1/4 变淡，萤火一闪一闪）；None = 不透明。
@@ -345,6 +346,15 @@ pub struct World {
 }
 
 impl World {
+    /// 贴图层换了（换资源包）：在飞的粒子都记着旧层号，去掉（原版重载贴图时也清）。
+    pub fn looks_changed(&mut self) {
+        self.particles.clear();
+        self.pending.clear();
+        self.shows.clear();
+        self.leaves = Default::default();
+        self.fx = Default::default();
+    }
+
     pub fn new() -> Self {
         Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
     }
@@ -372,6 +382,47 @@ impl World {
     pub fn dust(&mut self, pos: DVec3, v: DVec3, id: BlockId) {
         let q = self.terrain_particle(pos, v.x, v.y, v.z, id);
         self.pending.push(q);
+    }
+
+    /// 刚放出来、还在排队的粒子。
+    #[cfg(test)]
+    pub fn queued(&self) -> &[Particle] {
+        &self.pending
+    }
+
+    /// 执行放粒子的命令：方块、物品的碎屑在这里放，别的归 `fx`。`eye` 是镜头的位置。
+    pub fn put_particles(&mut self, c: &sim::particle::ParticleCmd, eye: DVec3) {
+        let name = c.particle.as_str().strip_prefix("minecraft:").unwrap_or("");
+        let block = matches!(name, "block" | "block_crumble" | "dust_pillar");
+        let Some(id) = c.thing.filter(|_| block || name == "item") else { return self.fx.put(c, eye) };
+        if block && id == world::AIR {
+            return;
+        }
+        // 碎屑没有总数上限，一条命令最多放这么多
+        for (pos, v) in self.fx.scatter(c, 4096) {
+            if eye.distance_squared(pos) > crate::particles::FAR * crate::particles::FAR {
+                continue;
+            }
+            match name {
+                "item" => self.item_crack(pos, v, id),
+                // TerrainParticle.CrumblingProvider：没有速度，寿命 1～10
+                "block_crumble" => {
+                    let mut q = self.terrain_particle(pos, v.x, v.y, v.z, id);
+                    (q.delta, q.lifetime) = (DVec3::ZERO, (self.rng.f() * 10.0) as u32 + 1);
+                    self.pending.push(q);
+                }
+                // DustPillarProvider：往上冲，寿命 20～39
+                "dust_pillar" => {
+                    let mut q = self.terrain_particle(pos, v.x, v.y, v.z, id);
+                    let r = &mut self.rng;
+                    let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
+                    q.delta = DVec3::new(gauss() / 30.0, v.y + gauss() / 2.0, gauss() / 30.0);
+                    q.lifetime = (self.rng.f() * 20.0) as u32 + 20;
+                    self.pending.push(q);
+                }
+                _ => self.dust(pos, v, id),
+            }
+        }
     }
 
     /// 一颗粒子（各粒子类的构造函数）。v = 传进去的速度。

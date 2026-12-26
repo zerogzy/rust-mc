@@ -138,11 +138,11 @@ impl<'a> Ctx<'a> {
         self.tell_success(s, Text::Literal(text));
     }
 
-    fn tell_success(&mut self, s: &Source, t: Text) {
+    pub(super) fn tell_success(&mut self, s: &Source, t: Text) {
         if s.silent || self.traced(s, &t) {
             return;
         }
-        if self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+        if s.console || self.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
             self.feedback.push(Feedback::Success(t));
         }
     }
@@ -253,7 +253,7 @@ impl<'a> Ctx<'a> {
     pub fn holder_optional(&mut self, s: &Source, h: &Holder) -> Res<Vec<String>> {
         Ok(match h {
             Holder::Target(t) => self.find(s, t)?.into_iter().map(|e| self.cmds.scoreboard_name(self.host, e)).collect(),
-            Holder::Name(n) if n.eq_ignore_ascii_case(crate::hooks::command::PLAYER_NAME) => vec![crate::hooks::command::PLAYER_NAME.to_string()],
+            Holder::Name(n) if n.eq_ignore_ascii_case(&self.cmds.me.name) => vec![self.cmds.me.name.clone()],
             Holder::Name(n) => vec![n.clone()],
             Holder::All => vec!["*".into()],
         })
@@ -668,7 +668,7 @@ fn in_function(s: &Source) -> Rc<Source> {
     }))
 }
 
-fn not_yet(what: &str) -> CommandError {
+pub(super) fn not_yet(what: &str) -> CommandError {
     err("command.exception", &[&format!("还没有：{what}")])
 }
 
@@ -696,6 +696,16 @@ impl Tally {
             self.some = (self.some.0 + 1, Some(who.clone()));
         }
         self.any = (self.any.0 + 1, Some(who));
+    }
+
+    /// 没有一个目标的结果不是 0。
+    pub fn none(&self) -> bool {
+        self.some.0 == 0
+    }
+
+    /// 反馈是不是写成一个目标的那种。
+    pub fn only(&self) -> bool {
+        self.some.0 == 1
     }
 
     /// `sendFeedback(NON_ZERO)`：一个有用的都没有时报 `zero`。

@@ -36,11 +36,6 @@ pub fn fits(k: usize, id: BlockId) -> bool {
     game::curio::fits(k, id, gun_fits)
 }
 
-/// 是枪的话能不能放腰带（权威一侧没有枪的数据，把这个函数给它）。
-pub fn gun_fits(id: BlockId) -> Option<bool> {
-    gun_of(id).map(|g| g.dual || g.pistol)
-}
-
 /// 提示里的“栏位: …”。
 pub fn line(gui: &Gui, id: BlockId) -> Option<String> {
     let l: Vec<String> = [BACK, BELT, CHARM.start, ARMS, LEGS, HOOD, TOP, PANTS].into_iter().filter(|&k| fits(k, id)).map(|k| gui.tr(&format!("curios.identifier.{}", name(k)))).collect();
@@ -84,15 +79,16 @@ pub struct Gear {
     pub lights: Option<BlockId>,
     /// 穿着的屠宰工艺衣服（0 脚 1 腿 2 胸 3 头）。
     pub butcher: [Option<BlockId>; 4],
+    /// 穿着胸甲（披风往外让一点）。
+    pub chest: bool,
+    /// 皮肤、披风。
+    pub look: crate::skins::Look,
 }
 
-/// 物品栏里和枪有关的（枪的数据还在 client）。
+/// 身上看得见的东西怎么取。
 pub trait Worn {
     /// 身上看得见的。
     fn gear(&self) -> Gear;
-    /// 手里的和第 k 格的枪对调：拔出来 / 收回去。手里是别的东西就先找个空的快捷格，没有就把它塞回背包。
-    /// 返回 false = 没地方放。
-    fn draw(&mut self, k: usize) -> bool;
 }
 
 impl Worn for Inventory {
@@ -100,28 +96,7 @@ impl Worn for Inventory {
         let c = &self.curios;
         let gun = |k: usize| c.slots[k].filter(|s| !c.hidden[k] && gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
         let back = c.slots[BACK].is_some_and(|s| elytra(&s) && !c.hidden[BACK]);
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)) }
-    }
-
-    fn draw(&mut self, k: usize) -> bool {
-        let held = self.items[self.selected];
-        let gun = held.is_some_and(|s| fits(k, s.id) && gun_of(s.id).is_some());
-        if gun || held.is_none() {
-            std::mem::swap(&mut self.items[self.selected], &mut self.curios.slots[k]);
-            return true;
-        }
-        if self.curios.slots[k].is_none() {
-            return true;
-        }
-        if let Some(n) = (0..9).map(|i| (self.selected + i) % 9).find(|&i| self.items[i].is_none()) {
-            self.selected = n;
-        } else if let Some(n) = (9..36).find(|&i| self.items[i].is_none()) {
-            self.items.swap(self.selected, n);
-        } else {
-            return false;
-        }
-        self.items[self.selected] = self.curios.slots[k].take();
-        true
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
     }
 }
 

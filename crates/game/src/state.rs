@@ -3,14 +3,13 @@
 //! 本地的那一半（相机、按键、手的动画、待打开的界面）在 `camera::Controller`，它拿着一个 `Game`。
 
 use glam::{DVec3, IVec3};
+use sim::hooks::TimeCtx;
 use sim::player::{GameMode, Player};
 use crate::drops::Drops;
 use crate::time::Time;
 
 /// 一刻多少秒。
 pub const TICK: f64 = 0.05;
-/// 睡觉时时间快多少倍（BetterDays 的 sleepSpeedMax）：一整晚大约五秒。
-pub const SLEEP_SPEED: f64 = 110.0;
 
 /// 要本地一侧显示的提示。
 #[derive(Clone, Debug)]
@@ -36,8 +35,6 @@ pub struct Game {
     /// 掉落物。
     pub drops: Drops,
     pub time: Time,
-    /// 白天、夜里时间走多快（百分比，BetterDays；从设置抄来）。
-    pub day_speed: [i32; 2],
     /// 一共跑了多少物理 tick（测试用）。
     pub ticks: u64,
     /// 模拟多远（区块）。
@@ -74,8 +71,6 @@ pub struct Game {
     /// 分流带给玩家定的方向（persistentData conveyorDir）。
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
-    /// FTB Essentials 的存档部分。
-    pub ess: crate::stored::Ess,
     /// 精妙背包升级的冷却。
     pub pack_work: crate::pack_work::Work,
     /// 说过的提示。
@@ -100,7 +95,15 @@ pub struct Game {
     pub ui_out: Vec<crate::menu::UiOut>,
     /// 玩家的名字（寄包裹时写在上面）。
     pub who: String,
-    /// 枪能不能放腰带，由本地一侧给（枪的数据还在那边）。
+    /// 动作当场给出的表现，等本地一侧取走；没取的并进这一刻的 [`crate::Ticked::guns`]。
+    pub shows: Vec<crate::Show>,
+    /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
+    pub arms: crate::guns::Arms,
+    /// 成片放置的撤销、重做（openspec 变更 game-mods D4）。不存档。
+    pub builds: crate::effortless::History,
+    /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
+    pub built: Option<crate::effortless::Built>,
+    /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
     pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
@@ -108,8 +111,6 @@ pub struct Game {
     pub charge: u32,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
-    /// 物品和存档里的写法互换（套件用）；枪的换算还在本地一侧，由它给。
-    pub codec: crate::stored::Codec,
 }
 
 impl Game {
@@ -121,7 +122,6 @@ impl Game {
             mobs: sim::mob::Mobs::new(1),
             drops: Drops::new(),
             time: Time::new(0.0),
-            day_speed: [100; 2],
             ticks: 0,
             sim_radius: 8,
             spawned: false,
@@ -141,7 +141,6 @@ impl Game {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            ess: Default::default(),
             pack_work: Default::default(),
             told: Default::default(),
             absent_mobs: Default::default(),
@@ -154,11 +153,14 @@ impl Game {
             pack: None,
             ui_out: Vec::new(),
             who: String::new(),
+            shows: Vec::new(),
+            arms: Default::default(),
+            builds: Default::default(),
+            built: None,
             guns: |_| None,
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
-            codec: crate::stored::PLAIN,
         }
     }
 
@@ -168,14 +170,9 @@ impl Game {
         if self.allow_commands { L::Owners } else { L::All }
     }
 
-    /// 时间走多快（BetterDays）：睡着了飞快地过，平时看设置。`t` = 世界时间。
-    pub fn time_rate(&self, t: f64, rate: [i32; 2]) -> f64 {
-        if self.sleep.is_some() && self.enough_sleeping() {
-            return SLEEP_SPEED;
-        }
-        // 23500 天亮，12500 天黑
-        let night = (12500.0..23500.0).contains(&t.rem_euclid(24000.0));
-        rate[night as usize] as f64 / 100.0
+    /// 给时间服务看的这一刻。
+    pub(crate) fn time_ctx(&self) -> TimeCtx {
+        TimeCtx { now: self.time.now(), sleeping: self.sleep.is_some() && self.enough_sleeping() }
     }
 
     /// 睡着的玩家够不够跳过夜晚（`SleepStatus.areEnoughSleeping`）：要 max(1, ⌈人数 × 规则 `players_sleeping_percentage` ÷ 100⌉) 个，
@@ -197,14 +194,16 @@ impl Game {
             return;
         }
         let sleeping = self.sleep.filter(|_| self.enough_sleeping()).map(|_| self.sleep_timer);
-        let mut rate = self.time_rate(self.time.now(), self.day_speed);
-        if sleeping.is_none() {
+        let service = self.lv.hooks.time_service();
+        let (mut rate, through) = (service.rate(&self.time_ctx()), service.sleeps_through());
+        // 睡着时走到早上的快慢不受 `time rate` 影响
+        if sleeping.is_none() || !through {
             rate *= self.lv.clock_rate;
         }
         // `time pause` 停着时和面板上的暂停一样：睡够 100 刻照样到早上
         let paused = self.time.paused;
         self.time.paused |= self.lv.clock_rate == 0.0;
-        self.morning |= self.time.step(rate, sleeping);
+        self.morning |= self.time.step(rate, sleeping, through);
         self.time.paused = paused;
     }
 
