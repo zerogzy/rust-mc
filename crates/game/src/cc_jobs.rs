@@ -74,7 +74,7 @@ fn living(p: &Player, me: &str, mobs: &Mobs) -> Vec<Seen> {
                 ("category", Val::s("player")),
                 ("health", Val::n(p.vitals.health)),
                 ("maxHealth", Val::n(p.vitals.max_health())),
-                ("armor", Val::n(p.vitals.guard.armor.floor())),
+                ("armor", Val::n(p.vitals.guard_now().armor.floor())),
                 ("playerName", Val::s(me)),
                 ("creative", Val::Bool(creative)),
                 ("spectator", Val::Bool(p.mode == sim::player::GameMode::Spectator)),

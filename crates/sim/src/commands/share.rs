@@ -191,6 +191,7 @@ fn shared(ty: &Ty) -> SharedArg {
             _ => "loot_table",
         }),
         Ty::Enchantment => of("resource", "enchantment"),
+        Ty::Attribute => of("resource", "attribute"),
         Ty::DamageType => of("resource", "damage_type").asking(),
         Ty::SwingAnimation => plain("swing_animation"),
         Ty::Recipe => of("resource_key", "recipe"),
@@ -271,6 +272,7 @@ impl Shape {
                 let id = std::str::from_utf8(p.0.get(1..)?).ok()?;
                 match super::cmd::registry_names(id) {
                     Some((registry, all)) => Ty::Resource(registry, all),
+                    None if id == "minecraft:attribute" => Ty::Attribute,
                     None => Ty::Id,
                 }
             }
@@ -495,6 +497,8 @@ mod tests {
             "setblock 1 ~ -3 oak_log[axis=x]",
             "scoreboard players operation a b",
             "effect give @s speed 10",
+            "attribute @s",
+            "attribute @s minecraft:luck",
             "time set noon",
             "time of minecraft:overworld",
             r#"tellraw @s {"text":"a b"}"#,
