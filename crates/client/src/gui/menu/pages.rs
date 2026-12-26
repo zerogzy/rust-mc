@@ -647,6 +647,7 @@ impl Menu {
                     b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
                 } else if page == Page::DiscardRules {
                     b.button(Do::DiscardYes, "gui.yes", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
                 } else if page == Page::Confirm {
                     b.button(Do::Yes, "gui.yes", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
