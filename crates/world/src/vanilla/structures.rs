@@ -536,11 +536,13 @@ impl Structures {
 
     /// `/place template`（26.3 `PlaceCommand.placeTemplate`）。`rotation` 是顺时针转几个 90°。模板不存在、放不了的给 `None`。
     /// 给的范围是原版查加载用的那个：`pos` 到 `pos` 加上没转的尺寸。
-    pub fn place_template(&self, g: &Gen, id: &str, pos: BlockPos, rotation: u8, integrity: f32, seed: i64) -> Option<Placed> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_template(&self, g: &Gen, id: &str, pos: BlockPos, mirror: u8, rotation: u8, integrity: f32, seed: i64) -> Option<Placed> {
         let data = &self.loaded.data;
+        let mirror = [structure::Mirror::None, structure::Mirror::LeftRight, structure::Mirror::FrontBack][mirror.min(2) as usize];
         let rotation = [structure::Rotation::None, structure::Rotation::Clockwise90, structure::Rotation::Clockwise180, structure::Rotation::Counterclockwise90][rotation as usize & 3];
         let (x, y, z) = structure::template_size(data, id, structure::Rotation::None)?;
-        let t = structure::place_template(data, &Whole { s: self, g }, id, pos, rotation, integrity, seed).filter(|t| t.placed)?;
+        let t = structure::place_template_mirrored(data, id, pos, mirror, rotation, integrity, seed).filter(|t| t.placed)?;
         let mut out = Self::placed(&BoundingBox::from_corners(pos, pos.offset(x, y, z)));
         self.collect_template(g, t.blocks, &t.entities, &mut out);
         Some(out)

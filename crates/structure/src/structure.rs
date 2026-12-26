@@ -1,6 +1,6 @@
 //! 拼图式结构的定义和生成出来的片（`JigsawStructure`、`StructureStart`、`PoolElementStructurePiece`）。
 
-use crate::geom::{BlockPos, BoundingBox, ChunkPos, Rotation};
+use crate::geom::{BlockPos, BoundingBox, ChunkPos, Mirror, Rotation};
 pub use crate::jigsaw::JigsawJunction;
 use crate::jigsaw::Placement;
 use crate::json::*;
@@ -223,12 +223,17 @@ pub struct PlacedTemplate {
 ///   再照模板里方块的次序（`processBlockInfos` 的遍历次序）每个方块抽一次 `nextFloat`，抽到的数大于 `integrity` 的去掉。
 ///   原版 `seed == 0` 时用当前时间当种子；这里传进来什么就用什么，要这个行为的调用方自己换成时间。
 /// - `integrity >= 1.0` 时没有处理器，调色板按位置挑（`getRandom(pos)` 用 `Mth.getSeed(pos)`），和世界生成那条路一样。
-/// - 不做镜像（`Mirror.NONE`），旋转的轴心在 `pos`。实体也给出（`ignoreEntities` 默认是 false）。
+/// - 不做镜像（要镜像用 [`place_template_mirrored`]），旋转的轴心在 `pos`。实体也给出（`ignoreEntities` 默认是 false）。
 /// - 默认的含水设置是 `APPLY_WATERLOGGING`：原来有水的地方，放下去的方块能含水的要含水，由调用方做。
 /// - 带战利品表的容器，原版放的时候用**另一个** `createRandom(seed)` 逐个抽 `nextLong` 写进 `LootTableSeed`，由调用方做。
 ///
 /// `world` 现在用不到（`BlockRotProcessor` 不读世界），留着是为了以后加别的处理器时签名不变。
 pub fn place_template(data: &StructureData, _world: &dyn WorldView, id: &str, pos: BlockPos, rotation: Rotation, integrity: f32, seed: i64) -> Option<PlacedTemplate> {
+    place_template_mirrored(data, id, pos, Mirror::None, rotation, integrity, seed)
+}
+
+/// 同 [`place_template`]，先镜像、再旋转，轴心都在 `pos`（`PlaceCommand` 不做位置修正，镜像后的模板长在 `pos` 的另一边）。
+pub fn place_template_mirrored(data: &StructureData, id: &str, pos: BlockPos, mirror: Mirror, rotation: Rotation, integrity: f32, seed: i64) -> Option<PlacedTemplate> {
     let template = data.template(&crate::block::identifier(id)?)?;
     let failed = PlacedTemplate { placed: false, blocks: Vec::new(), entities: Vec::new() };
     let mut shared = (integrity < 1.0).then(|| LegacyRandom::new(seed));
@@ -249,9 +254,20 @@ pub fn place_template(data: &StructureData, _world: &dyn WorldView, id: &str, po
         {
             continue;
         }
-        blocks.push(StructureBlockInfo { pos: b.pos.rotate(rotation).add(pos), state: data.blocks().rotate(b.state, rotation), nbt: b.nbt.clone() });
+        let state = data.blocks().rotate(data.blocks().mirror(b.state, mirror), rotation);
+        blocks.push(StructureBlockInfo { pos: mirror.pos(b.pos).rotate(rotation).add(pos), state, nbt: b.nbt.clone() });
     }
-    Some(PlacedTemplate { placed: true, blocks, entities: template.entities.iter().filter_map(|e| place_entity(e, pos, rotation, None)).collect() })
+    // 生物的坐标翻的是 1 − z、1 − x（`transform(Vec3, …)`）
+    let flip = |e: &StructureEntityInfo| {
+        let [x, y, z] = e.pos;
+        let at = match mirror {
+            Mirror::None => e.pos,
+            Mirror::LeftRight => [x, y, 1.0 - z],
+            Mirror::FrontBack => [1.0 - x, y, z],
+        };
+        StructureEntityInfo { pos: at, block_pos: mirror.pos(e.block_pos), nbt: e.nbt.clone() }
+    };
+    Some(PlacedTemplate { placed: true, blocks, entities: template.entities.iter().filter_map(|e| place_entity(&flip(e), pos, rotation, None)).collect() })
 }
 
 /// 模板转了 `rotation` 以后的尺寸 (x, y, z)（`StructureTemplate.getSize(Rotation)`：转 90° 时 x、z 对调）；模板不存在时 `None`。
