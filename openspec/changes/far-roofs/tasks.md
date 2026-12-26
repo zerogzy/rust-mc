@@ -1,9 +1,9 @@
 ## 1. 判断和材质
 
-- [ ] 1.1 `world`：按类的表，`far_visible` 查它，`vanilla/far.rs` 的 `seen` 改用 `far_visible`（D1）
-- [ ] 1.2 `world`、`assets`：外观表加 `roofs`，烘焙时填（D2）
-- [ ] 1.3 `world`：远景网格用它（D3）
-- [ ] 1.4 场景测试「一列最高的方块」（world）、「远景网格」「每种都有材质」（assets，读 jar，登记进 `tools/ci/test.ps1`）；结构测试里"画得出来"的口径跟着规格改
+- [x] 1.1 `world`：按类的表，`far_visible` 查它，`vanilla/far.rs` 的 `seen` 改用 `far_visible`（D1）
+- [x] 1.2 `world`、`assets`：外观表加 `roofs`，烘焙时填（D2）
+- [x] 1.3 `world`：远景网格用它（D3）
+- [x] 1.4 场景测试「一列最高的方块」（world）、「远景网格」「每种都有材质」（assets，读 jar，登记进 `tools/ci/test.ps1`）；结构测试里"画得出来"的口径跟着规格改
 - [ ] 1.5 变异检查：去掉"含水的不算"、去掉"算挡住邻居"；`cargo test -p world -p assets`，提交
 
 ## 2. 视图
