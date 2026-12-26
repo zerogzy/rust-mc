@@ -138,6 +138,16 @@ pub struct MenuKey(pub(crate) u16);
 impl MenuKey {
     /// 注册失败时返回的（启动会失败，不会真用到）。
     pub(crate) const NONE: MenuKey = MenuKey(u16::MAX);
+
+    /// 注册顺序里第几个。走网络用：两端的模组名单一样，编号就一样。
+    pub fn index(self) -> u16 {
+        self.0
+    }
+
+    /// 没有这一个也行，查的时候查不到。
+    pub fn from_index(n: u16) -> MenuKey {
+        MenuKey(n)
+    }
 }
 
 /// 全部菜单类型，按注册顺序。存在事件总线的扩展槽里。

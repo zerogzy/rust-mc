@@ -5,11 +5,16 @@ pub mod block_entity;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod effects;
 pub mod entity;
+pub mod inventory;
+pub mod items;
 pub mod level;
+pub mod position;
 
-use crate::game::Game;
+use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use protocol::game::login::ClientboundLogin;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
 use world::chunks::{Change, ChunkStore};
@@ -21,9 +26,19 @@ pub struct Replica {
     pub entities: entity::Entities,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
+    pub effects: effects::Effects,
+    /// 单人的界面照旧直接读 `Game`，这一份只用来核对。
+    pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
     pub block_entities: block_entity::BlockEntities,
+    /// 网络上的服务器才发：自己是谁、什么模式，在哪。
+    pub login: Option<ClientboundLogin>,
+    pub position: position::Position,
+    /// 断开了：原因，等 `App` 取走。
+    pub lost: Option<Component>,
+    /// 别的类收到物品时交给它读。
+    pub items: items::Items,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -33,6 +48,7 @@ impl Replica {
     pub fn tick(&mut self) {
         self.level.tick();
         self.entities.tick();
+        self.inventory.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -45,8 +61,16 @@ impl Replica {
                 self.block_entities.clear();
             }
             ClientEvent::Reconfiguring => {}
-            ClientEvent::Disconnected { reason, .. } => eprintln!("和服务端断开了：{reason}"),
+            ClientEvent::Disconnected { reason, .. } => {
+                eprintln!("和服务端断开了：{reason}");
+                self.lost = Some(reason);
+            }
         }
+    }
+
+    /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
+    pub fn ready(&self) -> bool {
+        self.chunk.height().is_some() && self.login.is_some() && !self.position.teleports.is_empty()
     }
 
     /// 一个包：哪一类认就归哪一类。
@@ -61,7 +85,14 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        if self.level.packet(p) || self.entities.packet(p) || self.chunk.packet(p) || self.chat.packet(p) || self.commands.packet(p) {
+        if self.level.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+            return;
+        }
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
+            return;
+        }
+        if let Some(l) = p.get::<ClientboundLogin>() {
+            self.login = Some(l.clone());
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
@@ -88,28 +119,44 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     }
 }
 
-/// 单人：同进程的服务端，和本地玩家连上去的那条内存连接。
+/// 本地玩家的连接。单人是连到同进程服务端的内存连接；连着别的服务器时是网络上的，同进程的那个闲着。
 pub struct Local {
     pub server: Server,
     pub connection: ClientConnection,
+    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
+    pub remote: bool,
 }
 
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection })
+        Ok(Local { server, connection, remote: false })
+    }
+
+    /// 换成网络上那个服务器的连接。
+    pub fn join(&mut self, connection: ClientConnection) {
+        (self.connection, self.remote) = (connection, true);
     }
 
     /// 一刻开头，或者两刻之间刚发了东西：收上行包，当场办。
     pub fn receive(&mut self, game: &mut Game, w: &mut impl EditWorld) {
+        if self.remote {
+            return;
+        }
         self.server.receive(game, &mut EmbeddedHooks);
         self.server.requests(game, w);
     }
 
-    /// 一刻走完：发出去，当场写进副本。
-    pub fn ticked(&mut self, game: &mut Game, to: &mut Replica) {
-        self.server.chat(game);
-        self.server.send(game);
+    /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
+    pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+        if self.remote {
+            // 表现照服务器发的放，影子自己出的不要
+            (t.guns, t.shows, t.missiles) = Default::default();
+        } else {
+            self.server.chat(game);
+            self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
+            self.server.send(game);
+        }
         to.tick();
         deliver(&mut self.connection, to);
         to.entities.settle(true);
@@ -117,23 +164,37 @@ impl Local {
 
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
     pub fn chunks(&mut self, store: &mut ChunkStore, to: &mut Replica) -> Vec<Change> {
-        // 单人把加载着的全发给他，视野多大不要紧
-        let all = View { center: (0, 0), radius: 0 };
-        self.server.send_chunks(store, |_| Some(all));
+        if !self.remote {
+            // 单人把加载着的全发给他，视野多大不要紧
+            let all = View { center: (0, 0), radius: 0 };
+            self.server.send_chunks(store, |_| Some(all));
+        }
         deliver(&mut self.connection, to);
         std::mem::take(&mut to.chunk.out)
     }
 
-    /// 方块实体：紧跟在 [`Self::chunks`] 后面，走过一刻或者区块有变化时才要调。
+    /// 方块实体：紧跟在 [`Self::chunks`] 后面，走过一刻或者区块有变化时才要调。连着别的服务器时由它发。
     pub fn block_entities(&mut self, game: &Game, store: &ChunkStore, to: &mut Replica) {
-        self.server.send_block_entities(&game.lv, store);
+        if !self.remote {
+            self.server.send_block_entities(&game.lv, store);
+            deliver(&mut self.connection, to);
+        }
+    }
+
+    /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
+    pub fn effects(&mut self, game: &mut Game, w: &impl EditWorld, to: &mut Replica) {
+        if !self.remote {
+            self.server.effects(game, None, &|p| w.block(p.x, p.y, p.z));
+        }
         deliver(&mut self.connection, to);
     }
 
     /// 两刻之间：有改动才发。
     pub fn sync(&mut self, game: &mut Game, to: &mut Replica) {
-        self.server.chat(game);
-        self.server.send_changes(game);
+        if !self.remote {
+            self.server.chat(game);
+            self.server.send_changes(game);
+        }
         deliver(&mut self.connection, to);
         to.entities.settle(false);
     }

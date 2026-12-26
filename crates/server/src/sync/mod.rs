@@ -5,8 +5,10 @@ pub mod block_entity;
 pub mod chunk;
 pub mod commands;
 pub mod entity;
+pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod position;
 
 use game::Game;
 use protocol::ConnectionHandle;
@@ -18,6 +20,8 @@ pub struct Seen {
     pub commands: commands::Seen,
     pub entity: entity::Seen,
     pub item: item::Seen,
+    /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
+    pub inventory: inventory::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
 }

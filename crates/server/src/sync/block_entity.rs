@@ -4,14 +4,14 @@
 //! 照 `ClientboundLevelChunkPacketData` 和 `ClientboundBlockEntityDataPacket`：列到了跟着给这一列的，之后变了再发。
 //! 世界里没有“改过”的记号，所以记着上次给的是什么，每刻比一遍；一列里变了的合成一个包，所有人共用。
 
-use crate::ServerPlayer;
+use crate::{ServerPlayer, stack};
 use protocol::game::chunk::{ChunkBody, ClientboundBlockEntities};
 use protocol::game::types::{BLOCK_POS, DATA};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use sim::block_entity::{Tag, fresh_extra_of, of_state};
 use sim::furniture::Home;
-use sim::item::{Slot, Stack, title_id, title_text};
+use sim::item::{Slot, title_id, title_text};
 use sim::level::{BlockEntity, Kind, Level, Sign, kind};
 use sim::tech::{Tech, Tk, tk};
 use std::sync::Arc;
@@ -294,19 +294,14 @@ fn read(i: &mut ByteReader) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
     Ok((block, Arc::new(entity)))
 }
 
-/// 一格。`tag`、`title`、`comps` 是本进程表里的编号，另一个进程里是别的东西；`net-id-tables` 合回以后这两个函数换成它的 `stack`。
+/// 一格。只画出来看，所以不带里面装的东西。
 fn put_slot(o: &mut FriendlyByteBuf, s: &Slot) {
-    let Some(Stack { id, count, damage, tag, title, comps }) = *s else { return o.write_var_int(0) };
-    for n in [count as u32, id, damage as u32, tag, title, comps] {
-        o.write_var_int(n as i32);
+    o.write_bool(s.is_some());
+    if let Some(s) = s {
+        o.write_bytes(&stack::encode(&stack::plain(s)));
     }
 }
 
 fn read_slot(i: &mut ByteReader) -> Result<Slot, CodecError> {
-    let mut n = || i.read_var_int().map(|n| n as u32);
-    let count = n()? as u8;
-    if count == 0 {
-        return Ok(None);
-    }
-    Ok(Some(Stack { count, id: n()?, damage: n()? as u16, tag: n()?, title: n()?, comps: n()? }))
+    if i.read_bool()? { stack::read_plain(i).map(Some) } else { Ok(None) }
 }

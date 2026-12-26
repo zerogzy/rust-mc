@@ -19,14 +19,13 @@ use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
 const PENDING: &[(&str, &str)] = &[
-    ("聊天", "remote-world"),
-    ("命令", "remote-world"),
+    // 传送对了，客户端还不知道换了模式
+    ("命令", "player-state"),
     ("互相看得见", "player-sync"),
     ("挖", "prediction-blocks"),
     ("放", "prediction-blocks"),
     ("同一个箱子", "net-inventory"),
     ("互相打得到", "player-state"),
-    ("看到别人离开", "remote-world"),
 ];
 
 /// 一步最多等多久。
@@ -291,7 +290,7 @@ impl Report {
 
 /// 脚下那层地面上面一格的高度。
 const SOLO_FEET: i32 = 64;
-const FLAT_FEET: i32 = -60;
+const FLAT_FEET: i32 = 64;
 
 /// 两个人（单人时是同一个人）站在一起做的几件事。`b` 是 None 时都由 `a` 做。
 fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, feet: i32) {

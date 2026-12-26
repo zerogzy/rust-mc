@@ -201,9 +201,11 @@ impl App {
         let tr = |k: &str| self.gui.as_ref().map_or_else(|| k.to_string(), |g| g.tr(k));
         let link = self.gui.as_ref().and_then(|g| g.multiplayer.as_ref()).map(|mp| &mp.link);
         let (link, reason) = match link {
+            // 世界画出来了才算进来
+            _ if self.in_world && self.camera.remote() => (if self.load_done.is_some() { "joined" } else { "loading" }, None),
             None | Some(Link::None) => ("none", None),
             Some(Link::Connecting(..)) => ("connecting", None),
-            Some(Link::Joined(_)) => ("joined", None),
+            Some(Link::Joined(_)) => ("loading", None),
             Some(Link::Failed(f)) => ("failed", Some((crate::multiplayer::text(&f.reason, &tr), format!("{:?}", f.reason)))),
         };
         let (reason, key) = reason.unzip();

@@ -573,6 +573,18 @@ impl Menu {
         m
     }
 
+    /// 从服务器的世界回来：服务器列表；断开的还盖着断开页（它关掉时列表自己接着查）。
+    pub fn left_server(g: &mut Gui, o: &Options) -> Self {
+        let mut m = Self::title(g, o, false);
+        m.pages.push((Page::Servers, 0.0));
+        if g.multiplayer.as_ref().is_some_and(|mp| matches!(mp.link, crate::multiplayer::Link::Failed(_))) {
+            m.pages.push((Page::Disconnected, 0.0));
+        } else {
+            m.opening = Some(Page::Servers);
+        }
+        m
+    }
+
     pub fn pause() -> Self {
         Self::new(Page::Pause, true)
     }

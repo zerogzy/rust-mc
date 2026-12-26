@@ -14,6 +14,8 @@ use sim::gamerules::{Difficulty, Rule};
 pub enum Action {
     /// ServerboundPlayerActionPacket。放弃、松开时 `pos`、`direction` 不看。
     PlayerAction { action: PlayerAct, pos: IVec3, direction: IVec3 },
+    /// 联机的客户端自己算着进度挖，说到哪一步了（openspec 变更 prediction-blocks）。单人用上面那个。
+    Dig { act: crate::interact::Dig, pos: IVec3, face: IVec3 },
     /// ServerboundUseItemOnPacket：对着方块右键。一次右键一个动作，两只手都在里面处理。
     UseItemOn { hit: BlockHit },
     /// ServerboundUseItemPacket：什么也没指着时右键。
