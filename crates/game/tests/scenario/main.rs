@@ -8,6 +8,8 @@ mod game_authority;
 mod game_mods;
 mod game_tick;
 mod menu_actions;
+mod mod_server_commands;
 mod vanilla_spawn;
+mod world_options;
 mod world_rules_damage;
 mod world_void;
