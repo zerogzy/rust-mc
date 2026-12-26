@@ -346,9 +346,10 @@ impl Level {
             regen: r.on(Rule::NATURAL_HEALTH_REGENERATION),
             difficulty: self.difficulty,
         };
+        p.border = self.border.clone();
     }
 
-    /// 把生物要用的规则和难度抄给 `Mobs`；每刻在生物更新之前调。
+    /// 把生物要用的规则、难度、世界边界和强制加载的区块抄给 `Mobs`；每刻在生物更新之前调。
     pub fn brief_mobs(&self, mobs: &mut crate::mob::Mobs) {
         let r = &self.game_rules;
         mobs.world = ForMobs {
@@ -358,6 +359,8 @@ impl Level {
             drops: r.on(Rule::MOB_DROPS),
             difficulty: self.difficulty,
         };
+        mobs.border = self.border.bounds();
+        mobs.forceloads.clone_from(&self.forceloads);
     }
 }
 

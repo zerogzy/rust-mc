@@ -7,6 +7,7 @@ pub mod attach;
 pub mod backpack;
 pub mod behavior;
 pub mod block_entity;
+pub mod border;
 pub mod collide;
 pub mod commands;
 pub mod effect;

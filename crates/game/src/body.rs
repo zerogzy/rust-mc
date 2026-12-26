@@ -120,14 +120,17 @@ impl Game {
 
     /// 指南针指的地方：世界出生点，没有就是原点。
     pub fn home(&self) -> DVec3 {
-        self.world_spawn.unwrap_or(IVec3::ZERO).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+        crate::spawn::inside(self.world_spawn.unwrap_or(IVec3::ZERO), &self.lv.border).as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
     }
 
     /// 去世界出生点，那里加载好了 [`Self::ready`] 再在周围找落脚的地方。没有世界出生点的去原点，照老规则往外找干地。
     pub fn go_to_spawn(&mut self) {
         let at = if self.world_spawn.is_some() { self.home() } else { DVec3::new(0.5, 150.0, 0.5) };
         let radius = self.lv.game_rules.get(sim::gamerules::Rule::RESPAWN_RADIUS);
-        self.seek = self.world_spawn.map(|p| crate::spawn::Search::within(p, self.lv.int(i32::MAX), radius));
+        self.seek = self.world_spawn.map(|p| {
+            let random = self.lv.int(i32::MAX);
+            crate::spawn::Search::inside(p, random, radius, &self.lv.border)
+        });
         (self.player.pos, self.player.old_pos, self.spawned) = (at, at, false);
     }
 
