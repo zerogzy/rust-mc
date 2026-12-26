@@ -30,6 +30,11 @@ pub fn elytra(s: &Stack) -> bool {
     s.name() == "elytra"
 }
 
+/// 是枪的话能不能放腰带。
+pub fn gun_fits(id: BlockId) -> Option<bool> {
+    crate::guns::data::gun_of(id).map(|g| g.dual || g.pistol)
+}
+
 /// 饰品栏第 `k` 格能不能放 `id`。
 pub fn fits(k: usize, id: BlockId, guns: crate::menu::GunFits) -> bool {
     let n = sim::item::name(id);
@@ -43,6 +48,38 @@ pub fn fits(k: usize, id: BlockId, guns: crate::menu::GunFits) -> bool {
 }
 
 impl Inventory {
+    /// 手里的能不能和第 k 格的枪对调：那格有枪，或者空着而手里的放得进去（背上是鞘翅就不行）。
+    pub fn can_draw(&self, k: usize) -> bool {
+        match self.curios.slots.get(k) {
+            Some(Some(s)) => gun_fits(s.id).is_some(),
+            Some(None) => self.selected_stack().is_some_and(|s| fits(k, s.id, gun_fits)),
+            None => false,
+        }
+    }
+
+    /// 手里的和第 k 格的枪对调：拔出来 / 收回去。手里是别的东西就先找个空的快捷格，没有就把它塞回背包。
+    /// 返回 false = 没地方放。
+    pub fn draw(&mut self, k: usize) -> bool {
+        let held = self.items[self.selected];
+        let gun = held.is_some_and(|s| gun_fits(s.id).is_some() && fits(k, s.id, gun_fits));
+        if gun || held.is_none() {
+            std::mem::swap(&mut self.items[self.selected], &mut self.curios.slots[k]);
+            return true;
+        }
+        if self.curios.slots[k].is_none() {
+            return true;
+        }
+        if let Some(n) = (0..9).map(|i| (self.selected + i) % 9).find(|&i| self.items[i].is_none()) {
+            self.selected = n;
+        } else if let Some(n) = (9..36).find(|&i| self.items[i].is_none()) {
+            self.items.swap(self.selected, n);
+        } else {
+            return false;
+        }
+        self.items[self.selected] = self.curios.slots[k].take();
+        true
+    }
+
     /// 飞的时候用的那副鞘翅：背饰格优先，坏了就看胸口那格。
     pub fn wings(&mut self) -> Option<&mut Slot> {
         let good = |s: &Slot| s.is_some_and(|s| elytra(&s) && !s.broken());

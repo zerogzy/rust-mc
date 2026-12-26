@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::library::{paginate, undress};
 use super::profile::{ban, remove_player, remove_user};
-use super::search::{Cell, Query, Searchable};
+use super::search::{Cell, Query, Searchable, Wrong};
 use super::textures::in_closet;
 use super::users::check_email;
 use super::{Refusal, Site, players};
@@ -157,6 +157,12 @@ impl Site {
             "ip": u.ip, "permission": u.permission, "verified": u.verified, "is_dark_mode": u.is_dark_mode,
             "register_at": self.time_text(u.register_at), "last_sign_at": self.time_text(u.last_sign_at),
         })
+    }
+
+    /// 照搜索语句找出来的用户，不分页。
+    pub(super) fn search_users<'a>(&'a self, d: &'a Data, q: &str) -> Result<Vec<&'a User>, Wrong> {
+        let rows: Vec<Found<User>> = d.users.iter().map(|row| Found { row, site: self, data: d }).collect();
+        Ok(Query::parse(q)?.run(rows.iter())?.into_iter().map(|f| f.row).collect())
     }
 
     pub fn list_users(&self, q: &str, page: usize) -> Value {
