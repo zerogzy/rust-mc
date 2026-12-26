@@ -53,6 +53,7 @@ cargo test -p sim          # 测某个 crate
 | `levelgen` | 原版 26.3 地形的噪声、群系、地表规则，和地表的树、花草等地物（`feature`），读官方 jar；世界预设 `minecraft:normal` 用它生成（`world/src/vanilla.rs`）。对照数据用 `tools/地形导出/导出.sh`、`tools/地物导出/导出.sh` 重新导出。基准：`cargo run --release -p levelgen --bin bench_levelgen -- <官方 jar>`，地物的换成 `bench_features` |
 | `structure` | 原版 26.3 的结构模板、拼图拼接、选址、改地形的密度，读官方 jar 和数据包；原版世界里生成数据包和模组 jar 定义的拼图式结构（`world/src/vanilla/structures.rs`），`/locate structure`、`/place` 用它。基准：`cargo run -p structure --release --example bench_structure` |
 | `shaderpack` | 读 OptiFine / Iris 格式的光影包，把里面的 GLSL 翻译成 SPIR-V，给出每个程序的 uniform、采样器、顶点输入、输出清单；渲染里用它跑选中的光影包（`gfx/src/pack`，在设置里选包、改选项）。看一个包翻译得怎么样：`cargo run -p shaderpack --release --example translate -- <包>` |
+| `account_server` | 账号服务器：账号、角色、皮肤，Yggdrasil 接口（兼容 blessing-skin 加 `yggdrasil-api`），纯 Rust、数据全在一个目录里。`account_server serve <目录>` 单独跑，也能当库嵌进别的程序 |
 | `net` | 联机的传输层：内存通道、QUIC、WebSocket 用同一个接口；还没接进游戏。回显服务器和压测：`cargo run --release -p net --bin net_bench` |
 | `account` | 账号服务器的客户端这一侧（Yggdrasil 接口，authlib-injector 的规范）：登录、令牌、登记和查询会话、皮肤属性。特性 `fake-server` 是测试用的假账号服务器 |
 | `protocol` | 联机的协议框架，在 `net` 上面：阶段、包表、登录、注册表同步、模组消息；还没接进游戏。基准：`cargo run --release -p protocol --bin protocol_bench` |

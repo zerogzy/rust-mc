@@ -5,7 +5,7 @@ edition.workspace = true
 
 [features]
 # 测试用的账号服务器。只由测试打开，`rsa` 不进产品
-fake-server = ["dep:rsa", "dep:sha1"]
+fake-server = ["dep:getrandom", "dep:rsa", "dep:sha1"]
 
 [dependencies]
 base64 = "0.22"
@@ -17,8 +17,9 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 url = "2"
 
 # 纯 Rust。`ring` 只能验 SHA1withRSA，不能签
-rsa = { version = "0.9", optional = true, features = ["sha1"] }
-sha1 = { version = "0.10", optional = true }
+getrandom = { version = "0.4", optional = true, features = ["sys_rng"] }
+rsa = { version = "0.10", optional = true, features = ["pkcs1v15"] }
+sha1 = { version = "0.11", optional = true, features = ["oid"] }
 
 [dev-dependencies]
 account = { path = ".", features = ["fake-server"] }

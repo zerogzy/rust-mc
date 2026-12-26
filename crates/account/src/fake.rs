@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use getrandom::SysRng;
 use protocol::{Property, Uuid};
+use rsa::PrivateKey;
 use rsa::pkcs8::{EncodePublicKey, LineEnding};
-use rsa::{Pkcs1v15Sign, RsaPrivateKey};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
@@ -96,9 +97,9 @@ pub struct FakeServer {
 }
 
 /// 整个进程用一个，生成一次要零点几秒。
-fn key() -> &'static RsaPrivateKey {
-    static KEY: OnceLock<RsaPrivateKey> = OnceLock::new();
-    KEY.get_or_init(|| RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).expect("生成 RSA 密钥"))
+fn key() -> &'static PrivateKey {
+    static KEY: OnceLock<PrivateKey> = OnceLock::new();
+    KEY.get_or_init(|| PrivateKey::new(&mut SysRng, 2048).expect("生成 RSA 密钥"))
 }
 
 impl FakeServer {
@@ -181,8 +182,7 @@ impl FakeServer {
 
     /// 签一个属性。
     pub fn sign(name: &str, value: &str) -> Property {
-        let digest = Sha1::digest(value.as_bytes());
-        let s = key().sign(Pkcs1v15Sign::new::<Sha1>(), &digest).expect("2048 位够签 SHA-1");
+        let s = key().pkcs1v15_sign::<Sha1>(value.as_bytes()).expect("2048 位够签 SHA-1");
         Property { name: name.into(), value: value.into(), signature: Some(STANDARD.encode(s)) }
     }
 }

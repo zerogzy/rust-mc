@@ -1,0 +1,104 @@
+# 照抄 blessing-skin-plugins 的 yggdrasil-api 插件 lang/en/{exceptions,config,dnd,log}.yml，合成一个文件
+
+exceptions:
+  token:
+    invalid: Invalid AccessToken. Please re-login.
+    not-matched: ClientToken isn't matched with AccessToken. Please re-login.
+    missing: No valid credential information.
+    bearer: Bearer token expired or is not correct.
+
+  user:
+    not-existed: The user that the token binds is not found.
+    banned: You're banned.
+    not-verified: Your email isn't verified. Please verify it before logging in.
+
+  player:
+    not-existed: Player is not found.
+    not-matched: The player requested doesn't match with that token.
+    owner: The player requested doesn't belong to that user.
+    query-max: 'You can query up to :count players in one request.'
+
+  auth:
+    empty: Email address and password are required.
+    not-existed: 'User :identification is not found.'
+    not-matched: Invalid credential information.
+
+  uuid: "Invalid Profile UUID [:profile]. It doesn't belong to any players."
+
+config:
+  title: Yggdrasil API Configuration
+
+  url:
+    label: 'Yggdrasil API URL:'
+    notice: Please make sure the URL above is accessible before configuring authlib-injector.
+
+  common:
+    title: Common
+    ygg_uuid_algorithm:
+      title: UUID Algorithm
+      v3: 'Version 3: Keep it same with "Offline Users" (Recommended)'
+      v4: 'Version 4: Generate randomly (DO NOT use this if you expect it can be compatible with "Offline Users")'
+      hint: Use "Version 3" to gather compatibility with offline servers.
+    ygg_token_expire_1:
+      title: Token Temporarily-expired Time
+    ygg_token_expire_2:
+      title: Token Completely-expired Time
+      description: Specify the expiry time of Token "Temporarily Invalid" and "Completely Invalid" in seconds.
+    ygg_tokens_limit:
+      title: Tokens Amount Limitation
+      description: Limit maximum amount of tokens for each user.
+    ygg_rate_limit:
+      title: Log-in/Log-out Rate Limit
+      hint: Time interval between two operations (ms).
+    ygg_skin_domain:
+      title: Additional Skin Domain Names Whitelist
+      description: Only textures from the list here will be loaded. Split them with comma. URL of this site and current access URL are added by default.
+    ygg_search_profile_max:
+      title: Limit Number of Roles for Batch Query
+      hint: How many roles can be queried in one request?
+    ygg_show_config_section:
+      title: Show "Quick Configuartion"
+      label: Show "Quick Configuration" at user center.
+    ygg_enable_ali:
+      title: API Location Indicator
+      label: Enable API Location Indicator (ALI).
+
+  keypair:
+    title: Keypair
+    ygg_private_key:
+      title: OpenSSL Private Key
+      hint: PEM-format private key is required and public key will be generated automatically according to private key.
+      generate: Generate Private Key
+      submit: Submit Private Key
+      message: Click the button below to generate a private key.
+      valid: Valid private key.
+      invalid: Invalid RSA private key. Please check and re-configure it.
+
+  rsa:
+    invalid: Invalid RSA private key. Please re-configure it.
+    length: The length of RSA private key must be greater than 4096. Please re-configure it.
+
+dnd:
+  title: Quick Configuration for Launchers
+  url: 'Our Yggdrasil API Authentication URL: '
+  tip: Click the button below to copy API URL or drag the button to launcher, then the authentication server will be added.
+  button: Drag This Button to Launcher
+  guide: Launchers Configuration Guide
+
+log:
+  title: Yggdrasil Logs
+  header:
+    action: Action
+    params: Parameters
+    time: Time
+  show-details: Show Details
+  no-records: No records.
+  actions:
+    authenticate: Sign In
+    refresh: Refresh Token
+    validate: Validate Token
+    signout: Sign Out
+    invalidate: Invalidate Token
+    join: Attempt to Join Server
+    has_joined: Join Server
+    undefined: Unknown
