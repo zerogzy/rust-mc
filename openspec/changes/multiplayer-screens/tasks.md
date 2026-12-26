@@ -4,15 +4,15 @@
 
 ## 1. 列表、状态、连接（不带界面）
 
-- [ ] 1.1 `client/src/multiplayer/list.rs`：`servers.json`。
-- [ ] 1.2 `client/src/multiplayer/pinger.rs`：状态查询，最多 5 个同时。
-- [ ] 1.3 `client/src/multiplayer/connect.rs`：地址、依次尝试、指纹、登录、取消、`RemoteSession`。
-- [ ] 1.4 场景测试：需求「服务器列表」「服务器状态」「连接服务器」。验证：`cargo test -p client` 里对应的几条过。
+- [x] 1.1 `client/src/multiplayer/list.rs`：`servers.json`。
+- [x] 1.2 `client/src/multiplayer/pinger.rs`：状态查询，最多 5 个同时。`protocol::status` 加图标，专用服务器读 `server-icon.png`。
+- [x] 1.3 `client/src/multiplayer/connect.rs`：地址、依次尝试、指纹、登录、取消、`RemoteSession`。
+- [x] 1.4 场景测试：需求「服务器列表」「服务器状态」「连接服务器」。验证：`cargo test -p client` 里对应的几条过。
 
 ## 2. 界面
 
-- [ ] 2.1 列表页、直接连接页、编辑页、删除确认页。
-- [ ] 2.2 连接页、断开页、已连上页；标题画面的按钮。
+- [x] 2.1 列表页、直接连接页、编辑页、删除确认页。
+- [x] 2.2 连接页、断开页、已连上页；标题画面的按钮。
 - [ ] 2.3 视图 `--ui-test multiplayer:<list|direct|edit|connecting|refused|joined>`，本机起服务器，看截图。
 
 ## 3. 对局域网开放

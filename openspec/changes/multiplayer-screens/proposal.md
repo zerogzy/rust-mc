@@ -20,7 +20,8 @@
 
 ### Modified Capabilities
 
-无。
+- `net-protocol`: 状态查询的回答带服务器图标。
+- `dedicated-server`: 读 `server-icon.png`。
 
 ## Impact
 
