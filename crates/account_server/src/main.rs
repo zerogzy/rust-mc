@@ -44,6 +44,9 @@ fn serve(dir: &Path) -> Result<(), StartError> {
     } else {
         println!("对外地址：{site_url}");
     }
+    if let Some(code) = server.setup_code() {
+        println!("还没安装：打开 {}setup ，安装码 {code}", server.site_root());
+    }
     // 一直跑到进程被结束；写库的每一步都断电安全
     loop {
         std::thread::park();
