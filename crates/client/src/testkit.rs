@@ -185,6 +185,15 @@ pub fn with_mods(test: &str, mods: &[&sim::hooks::ModDef], body: impl FnOnce()) 
     in_child_with(test, install, body);
 }
 
+/// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
+/// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
+pub fn real_earth(stub: real_earth::stub::Stub, table: Option<std::sync::Arc<world::worldgen::Table>>) {
+    let mods = modlist::selected(Some(&["real_earth"])).expect("模组名单里有 real_earth");
+    let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    world::generator::set_for_thread(Some(std::sync::Arc::new(built.generators)));
+    real_earth::stub::set(stub, table);
+}
+
 /// 和 `with_test_mods` 一样在子进程里跑 `body`，但不装测试模组：只要一个干净的进程（比如先 `install_item_visuals`）。
 pub fn in_child(test: &str, body: impl FnOnce()) {
     in_child_with(test, || {}, body);

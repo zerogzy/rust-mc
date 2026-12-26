@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use net::netsim::{Conditions, TcpRelay, UdpRelay};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
+use protocol::game::chunk::{ClientboundChunkBatchFinished, ServerboundChunkBatchReceived};
 use protocol::game::login::ClientboundLogin;
 use protocol::{ClientConnection, ClientEvent, ClientHooks, ClientOptions, HANDSHAKE_VERSION, Protocols};
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -28,15 +29,19 @@ fn main() -> ExitCode {
     };
     let dir = std::env::temp_dir().join(format!("rmc-test-server-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("建临时目录");
-    let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nmax-players=200\n";
+    let jar = assets::find_jar(None);
+    // 有官方 jar 就用原版地形
+    let kind = if jar.is_some() { "minecraft:normal" } else { "minecraft:flat" };
+    println!("地形：{kind}");
+    let config = format!("server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nlevel-type={kind}\nlevel-seed=42\nmax-players=200\npause-when-empty-seconds=0\n");
     std::fs::write(dir.join("server.properties"), config).expect("写配置");
-    bench(&dir, rounds);
+    bench(&dir, rounds, WorldSetup { jar, ..WorldSetup::plain() });
     std::fs::remove_dir_all(&dir).expect("删临时目录");
     ExitCode::SUCCESS
 }
 
-fn bench(dir: &std::path::Path, rounds: usize) {
-    let mut server = DedicatedServer::start(dir, Tuning { log: false, ..Default::default() }).expect("起服务器");
+fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
+    let mut server = DedicatedServer::start(dir, Tuning { log: false, ..Default::default() }, setup).expect("起服务器");
     let net = Net::new(NetConfig::default()).expect("网络");
     let bad = Conditions { delay: Duration::from_millis(100), loss: 0.05, ..Default::default() };
     let quic = server.quic_addr().expect("QUIC");
@@ -58,9 +63,9 @@ fn bench(dir: &std::path::Path, rounds: usize) {
         println!("| {name} | {:.0} | {:.0} |", times[rounds / 2], times[rounds - 1]);
     }
 
-    println!("\n一刻多少微秒，2000 刻：\n\n| 在线 | 中位 | 99% |\n|---|---|---|");
-    let mut clients = Vec::new();
-    for online in [0, 50] {
+    println!("\n一刻多少微秒，2000 刻，各人相隔 1000 格、周围加载好了站着不动：\n\n| 在线 | 中位 | 99% |\n|---|---|---|");
+    let mut clients: Vec<ClientConnection> = Vec::new();
+    for online in [0, 1, 10] {
         while clients.len() < online {
             let name = format!("Bench{}", clients.len());
             clients.push(join(&mut server, &net, Scheme::Quic, quic, &name).0);
@@ -74,15 +79,42 @@ fn bench(dir: &std::path::Path, rounds: usize) {
             settled = if server.online().len() == online { settled + 1 } else { 0 };
             std::thread::sleep(Duration::from_millis(5));
         }
+        let g = server.game_mut();
+        for (n, id) in g.ids().into_iter().enumerate() {
+            g.as_player(id, |g| {
+                g.player.set_mode(sim::player::GameMode::Spectator);
+                let at = glam::DVec3::new(n as f64 * 1000.0, 120.0, 0.0);
+                (g.player.pos, g.player.old_pos) = (at, at);
+                g.moved();
+            });
+        }
+        // 生成、发完区块
+        for _ in 0..400 {
+            server.tick();
+            clients.iter_mut().for_each(listen);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let mut ticks: Vec<f64> = (0..2000)
             .map(|_| {
                 let start = Instant::now();
                 server.tick();
-                start.elapsed().as_secs_f64() * 1e6
+                let spent = start.elapsed().as_secs_f64() * 1e6;
+                clients.iter_mut().for_each(listen);
+                spent
             })
             .collect();
         ticks.sort_by(f64::total_cmp);
         println!("| {online} | {:.1} | {:.1} |", ticks[1000], ticks[1980]);
+    }
+}
+
+/// 收包，区块收完一批就要下一批。
+fn listen(c: &mut ClientConnection) {
+    c.tick(&mut NoHooks);
+    let mut batches = 0;
+    c.process(&mut (), |_, e| batches += matches!(&e, ClientEvent::Packet(p) if p.is::<ClientboundChunkBatchFinished>()) as usize);
+    for _ in 0..batches {
+        let _ = c.send(ServerboundChunkBatchReceived { desired_chunks_per_tick: 64.0 });
     }
 }
 

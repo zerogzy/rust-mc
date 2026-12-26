@@ -9,7 +9,7 @@ use crate::multiplayer::connect::Step;
 use crate::multiplayer::list::{ServerData, ServerList};
 use crate::multiplayer::pinger::Pinged;
 use crate::multiplayer::{Link, Multiplayer};
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -60,16 +60,16 @@ impl TempDir {
         entries(&self.list())
     }
 
-    /// 专用服务器的目录：只听回环上的 QUIC。
+    /// 专用服务器的目录：只听回环上的 QUIC，超平坦（没有官方 jar 只开得了它），视距取最小的，少加载些用不着的。
     fn server(port: u16, white_list: bool) -> TempDir {
         let dir = TempDir::new();
-        let text = format!("server-ip=127.0.0.1\nserver-port={port}\nrmc-websocket-port=-1\nonline-mode=false\nwhite-list={white_list}\n");
+        let text = format!("server-ip=127.0.0.1\nserver-port={port}\nrmc-websocket-port=-1\nonline-mode=false\nwhite-list={white_list}\nlevel-type=minecraft:flat\nview-distance=2\n");
         std::fs::write(dir.0.join("server.properties"), text).unwrap();
         dir
     }
 
     fn try_start(&self) -> Result<DedicatedServer, server::StartError> {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain())
     }
 
     fn start(&self) -> DedicatedServer {

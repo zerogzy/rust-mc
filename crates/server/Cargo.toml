@@ -8,22 +8,33 @@ default = ["embedded-accounts"]
 # 专用服务器能带着账号服务器跑（rmc-account-server=embedded）。客户端只用这个库的其余部分，关着
 embedded-accounts = ["dep:account_server"]
 tracy = ["profile/tracy"]
+# 写、改、看存档的测试辅助（`world::save::testkit`），给 client 的测试用
+testkit = []
 
 [dependencies]
 account_server = { path = "../account_server", optional = true }
 jobs.workspace = true
 profile.workspace = true
 account = { path = "../account" }
-game = { path = "../game" }
+# 只有程序用：装哪些模组、官方 jar 和语言文件在哪。库不认识具体模组
+assets.workspace = true
+modlist = { path = "../modlist" }
+game ={ path = "../game" }
 levelgen = { path = "../levelgen" }
 net = { path = "../net" }
 protocol = { path = "../protocol" }
 sim.workspace = true
 world.workspace = true
 glam.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+# 世界的备份
+zip.workspace = true
 # 局域网广播要让几个客户端共用一个端口，标准库设不了
 socket2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Time"] }
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }

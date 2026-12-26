@@ -25,6 +25,10 @@ pub struct DedicatedServerProperties {
     pub simulation_distance: i32,
     pub level_name: String,
     pub level_seed: String,
+    /// 新世界用哪个世界预设，小写。
+    pub level_type: String,
+    /// 超平坦的设置，JSON。
+    pub generator_settings: String,
     /// `GameType` 的编号，0～3。
     pub gamemode: u8,
     pub force_gamemode: bool,
@@ -90,6 +94,8 @@ impl DedicatedServerProperties {
             simulation_distance: s.int("simulation-distance", 10),
             level_name: s.string("level-name", "world"),
             level_seed: s.string("level-seed", ""),
+            level_type: s.get("level-type", |v| Some(v.to_lowercase()), String::clone, "minecraft:normal".to_owned()),
+            generator_settings: s.string("generator-settings", "{}"),
             // 超出范围的编号：`GameType.byId` 归到 0，`Difficulty.byId` 绕回来
             gamemode: s.named("gamemode", &GAME_TYPES, |n| if (0..4).contains(&n) { n as u8 } else { 0 }, 0),
             force_gamemode: s.boolean("force-gamemode", false),
@@ -396,7 +402,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 35);
+        assert_eq!(keys.len(), 37);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -407,6 +413,9 @@ mod tests {
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",
+            // 值里的冒号写出来带反斜杠，同 `Properties.store`
+            "level-type=minecraft\\:normal",
+            "generator-settings={}",
         ] {
             assert!(has_line(&text, line), "没有 {line}：\n{text}");
         }

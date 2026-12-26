@@ -11,9 +11,9 @@
 
 use crate::gui::menu::NewWorld;
 use crate::options::Options;
-use crate::save::{self, testkit::{real_earth, temp_root}};
+use crate::save::{self, testkit::temp_root};
 use crate::session::{self, Config, Info, Opened};
-use crate::testkit::in_child;
+use crate::testkit::{in_child, real_earth};
 use modtest::{RulesDir, testgen};
 use serde_json::json;
 use std::fs;

@@ -128,7 +128,11 @@ impl Game {
         self.name_people();
         // Minecraft.tick：先处理按键（交互），再跑世界（玩家、掉落物）
         let mut people: Vec<(u32, bool, Ticked)> = Vec::new();
-        for id in self.ids() {
+        let mut ids = self.ids();
+        if self.waits {
+            ids.retain(|&id| self.as_player(id, |g| g.ready(&*w)) == Some(true));
+        }
+        for id in ids {
             let host = hosts.iter_mut().find(|h| h.0 == id);
             let t = self.as_player(id, |g| match host {
                 Some((_, h)) => g.hands_part(w, h, ran),

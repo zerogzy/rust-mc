@@ -94,7 +94,7 @@ fn sample(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         // 全服的消息，不算反馈
         let who = s.name(c.cmds, c.host);
         let text = c.host.translate("commands.random.roll", &[who, v.to_string(), min.to_string(), max.to_string()]);
-        c.host.message(text, None);
+        c.host.broadcast(text, None);
     } else {
         c.success(s, "commands.random.sample.success", &[&v.to_string()]);
     }
