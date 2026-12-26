@@ -306,6 +306,8 @@ fn msg_selector_without_permission() {
     let mut c = CommandGame::new();
     for name in ["msg", "tell", "w"] {
         assert_eq!(key(&mut c, ALL, &format!("{name} @a 你好")), "argument.entity.selector.not_allowed", "{name}");
+        // 解析到 `@` 就报，不看后面写得对不对
+        assert_eq!(key(&mut c, ALL, &format!("{name} @a[nosuch=1] 你好")), "argument.entity.selector.not_allowed", "{name}");
     }
 }
 

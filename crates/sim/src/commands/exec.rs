@@ -301,8 +301,6 @@ impl<'a> Ctx<'a> {
                 q.tasks.push_front(t);
             }
         }
-        // `ExecutionContext.close`
-        self.trace = None;
     }
 
     fn step(&mut self, q: &mut Queue, frame: &Rc<Frame>, task: Task) {
