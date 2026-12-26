@@ -8,14 +8,15 @@ use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{TitleCmd, component, err};
-use crate::level::Event;
+use crate::level::{Event, Level};
 use crate::particle::ParticleCmd;
 use glam::DVec3;
 
 pub fn nodes() -> Vec<Node> {
     let text = |k: &'static str| lit(k).then(arg("title", Ty::Component).run(title));
     let time = |k: &'static str| arg(k, Ty::Time(0));
-    let sources = ["master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"];
+    let sources = Level::SOUND_SOURCES;
+    let stop = |n: Node| n.then(arg("sound", Ty::Id).run(stopsound));
     let sound_args = || {
         let last = arg("pitch", Ty::Float(0.0, 2.0)).run(playsound).then(arg("minVolume", Ty::Float(0.0, 1.0)).run(playsound));
         arg("targets", Ty::PLAYERS).run(playsound).then(arg("pos", Ty::Vec3).run(playsound).then(arg("volume", Ty::Float(0.0, f32::MAX)).run(playsound).then(last)))
@@ -34,6 +35,8 @@ pub fn nodes() -> Vec<Node> {
                 .then(lit("times").then(time("fadeIn").then(time("stay").then(time("fadeOut").run(title))))),
         ),
         lit("playsound").then(arg("sound", Ty::Id).run(playsound).then_all(sources.map(|k| lit(k).run(playsound).then(sound_args())))),
+        // 只写 `*` 不行，后面要有声音
+        lit("stopsound").then(arg("targets", Ty::PLAYERS).run(stopsound).then(stop(lit("*"))).then_all(sources.map(|k| stop(lit(k).run(stopsound))))),
         lit("particle").then(arg("name", Ty::Particle).run(particle).then(arg("pos", Ty::Vec3).run(particle).then(arg("delta", Ty::Delta).then(
             arg("speed", Ty::Float(0.0, f32::MAX)).then(arg("count", Ty::Int(0, i32::MAX)).run(particle).then(view("force")).then(view("normal"))),
         )))),
@@ -102,8 +105,31 @@ fn playsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         (pos, volume) = (me + d.normalize() * 2.0, min);
     }
     let pitch = a.opt_num("pitch").unwrap_or(1.0) as f32;
-    c.host.level_mut().sound_at(pos, sound.strip_prefix("minecraft:").unwrap_or(sound), volume as f32, pitch);
+    let name = sound.strip_prefix("minecraft:").unwrap_or(sound).to_string();
+    // 没写类别是 master
+    let source = source_of(a).unwrap_or(0);
+    c.host.level_mut().events.push(Event::Play { pos, name, volume: volume as f32, pitch, source });
     tell(c, s, ["commands.playsound.success.single", "commands.playsound.success.multiple"], |who| vec![sound.to_string(), who.to_string()])
+}
+
+/// 写了哪个声音类别。
+fn source_of(a: &Args) -> Option<u8> {
+    Level::SOUND_SOURCES.iter().position(|k| a.has(k)).map(|i| i as u8)
+}
+
+/// `StopSoundCommand`
+fn stopsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
+    c.players(s, a.target("targets")?)?;
+    let (source, sound) = (source_of(a), a.opt_str("sound").map(str::to_string));
+    c.host.level_mut().events.push(Event::StopSound { source, name: sound.clone() });
+    let kind = source.map(|i| Level::SOUND_SOURCES[i as usize]);
+    match (kind, &sound) {
+        (Some(k), Some(n)) => c.success(s, "commands.stopsound.success.source.sound", &[n, k]),
+        (Some(k), None) => c.success(s, "commands.stopsound.success.source.any", &[k]),
+        (None, Some(n)) => c.success(s, "commands.stopsound.success.sourceless.sound", &[n]),
+        (None, None) => c.success(s, "commands.stopsound.success.sourceless.any", &[]),
+    }
+    Ok(1)
 }
 
 fn particle(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
