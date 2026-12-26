@@ -16,7 +16,7 @@ pub(crate) fn check_name(d: &Data, name: &str, except: u64) -> Result<(), Refusa
             "utf8" => "user.player.player-name-rule.utf8",
             _ => "user.player.player-name-rule.custom",
         };
-        return Err(Refusal::new(key).status(422));
+        return Err(field(key));
     }
     let length = name.chars().count() as i64;
     if length < min {
@@ -79,6 +79,14 @@ pub(crate) fn rename(d: &mut Data, pid: u64, name: &str, now: i64) {
     let bound: Vec<u64> = d.tokens.find(&TokenKey::Player(pid)).map(|t| t.id).collect();
     for id in bound {
         d.tokens.update(id, |t| t.stale = true);
+    }
+}
+
+/// 吊销绑着这个角色的令牌。
+pub(crate) fn revoke_bound(d: &mut Data, pid: u64) {
+    let bound: Vec<u64> = d.tokens.find(&TokenKey::Player(pid)).map(|t| t.id).collect();
+    for id in bound {
+        d.tokens.remove(id);
     }
 }
 

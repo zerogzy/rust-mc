@@ -1,6 +1,8 @@
 //! 场景测试：试点 Macaw 家具的菜单和柜台（openspec 变更 mod-menus，规格 `mod-menus`「试点 Macaw 家具的菜单和界面」、
 //! `mod-capabilities`「试点 Macaw 家具的柜台」）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装没有 jar 的家具模组（CI 上没有 jar 也要跑）。
+//!
 //! 这里是不读模组 jar 的 5 个场景，和正文里标题不画的那一条；「界面和贴图」要读 jar，在 `jar_menu_texture.rs`。
 //!
 //! 约定：

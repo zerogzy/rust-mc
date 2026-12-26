@@ -69,8 +69,8 @@ impl Modes {
             cv.blit_sub(r, cx - 62.0, cy - 58.0, 125.0, 75.0, 0.0, 0.0, 125.0, 75.0, 0xFFFF_FFFF);
         }
         let mut center = |g: &mut Gui, s: &str, y: f32| {
-            let w = g.text_width(s);
-            g.text(cv, s, cx - (w / 2.0).floor(), y, 0xFFFF_FFFF, true);
+            let w = g.font.width_fmt(s, &mut g.atlas, false);
+            g.font.draw_fmt(cv, &mut g.atlas, s, cx - (w / 2.0).floor(), y, 0xFFFF_FFFF, true, false);
         };
         let name = g.tr(ICONS[self.at].1);
         center(g, &name, cy - 51.0);
