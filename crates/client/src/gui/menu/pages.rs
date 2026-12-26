@@ -222,7 +222,7 @@ impl Menu {
                 // NeoForge PauseScreen 的补丁：这一行最前面加“模组”
                 b.add(Do::Open(Page::Mods), Kind::Button, "模".into(), cx - 58.0, y + 48.0, 20.0, 20.0).tip = Some("模组".into());
                 b.button(Do::Open(Page::Options), "menu.options", cx - 102.0, y + 72.0, 98.0);
-                b.button(Do::None, "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0).active = false;
+                b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0);
                 b.button(Do::QuitToTitle, "menu.returnToMenu", cx - 102.0, y + 96.0, 204.0);
             }
             Page::Options => {
