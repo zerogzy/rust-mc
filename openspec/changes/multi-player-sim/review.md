@@ -37,3 +37,9 @@
 ## 合 main 时的冲突
 
 main 上 `commands-rules` 给同样的几处加了游戏规则和难度的判断。八个文件冲突，都留本分支的结构，把规则判断逐条补进去（`random_tick_speed`、`spawn_mobs`、和平难度的 `can_hit`）。补完把 main 新增的每一行和合并结果比了一遍，剩下的 4 行是同一个判断的不同写法。
+
+第二次合 main（`game-tick`、`commands-entity-data`、`net-tuning`、`account-server`）没有代码冲突，只有 `Cargo.lock`。`game-tick` 把一刻收进 `Game::tick`，里面仍是一个玩家，走的是 `Mobs::tick`、`Level::tick` 两个薄壳。
+
+## 截图
+
+展示清单 16 个视图（2026-12-26 10:37～10:40）全部第一次就退出码 0，逐张看过，没有不对的；`7-penguin-tempt`（跟着拿食物的玩家走）、`7-penguin-hit`（打得到）走的正是这次改的逻辑。用的客户端编自 `a8faf1f1`，之后合进来的 `net-tuning`、`account-server` 不影响这些视图。没有和 main 逐张比。
