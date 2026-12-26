@@ -341,6 +341,8 @@ pub struct Options {
     pub mod_key_modifiers: BTreeMap<String, String>,
     /// 标题画面上的大字。
     pub game_title: String,
+    /// 上次直接连接的地址，照 `Options.lastMpIp`。
+    pub last_mp_ip: String,
 }
 
 impl Default for Options {
@@ -388,6 +390,7 @@ impl Default for Options {
             mod_keys: BTreeMap::new(),
             mod_key_modifiers: BTreeMap::new(),
             game_title: "Minecraft".into(),
+            last_mp_ip: String::new(),
         }
     }
 }

@@ -1,0 +1,251 @@
+//! 多人游戏里不带界面的那些：服务器列表、状态查询、连接（openspec 变更 multiplayer-screens）。界面在 `gui/menu/servers.rs`。
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use net::{FilePins, Net, NetConfig};
+use protocol::{ClientEvent, ClientOptions, Component, Protocols};
+
+use connect::{Connector, Failure, Progress, RemoteSession, Step};
+use list::{ServerData, ServerList};
+use pinger::{Pinged, Pinger};
+
+pub mod connect;
+pub mod list;
+pub mod pinger;
+
+/// 图标最大多少，照 `ServerData.MAX_ICON_SIZE`。
+const MAX_ICON_SIZE: u32 = 1024;
+
+/// 连接到了哪一步，连接页、断开页、已连上页照它切换。
+pub enum Link {
+    None,
+    Connecting(Connector, Step),
+    /// 进了游戏阶段，还没有接上世界（design.md D5）。
+    Joined(Box<RemoteSession>),
+    Failed(Failure),
+}
+
+/// 网络、协议表，第一次用到时才开。
+struct Online {
+    net: Arc<Net>,
+    pins: Arc<FilePins>,
+    protocols: Protocols,
+}
+
+pub struct Multiplayer {
+    /// 放 `servers.json`、`known_servers.txt` 的目录。
+    dir: PathBuf,
+    online: Option<Online>,
+    pub list: ServerList,
+    /// 和 `list.servers()` 一一对应：（编号，状态；还在查是 `None`）。
+    rows: Vec<(usize, Option<Pinged>)>,
+    next: usize,
+    pinger: Option<Pinger>,
+    pub link: Link,
+}
+
+impl Multiplayer {
+    pub fn new(dir: PathBuf) -> Multiplayer {
+        let list = ServerList::load(dir.join("servers.json"));
+        let rows = vec![(0, None); list.servers().len()];
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, link: Link::None }
+    }
+
+    fn online(&mut self) -> Result<&Online, String> {
+        if self.online.is_none() {
+            std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+            self.online = Some(Online {
+                net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
+                pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
+                protocols: Protocols::game(Arc::default()).map_err(|e| e.to_string())?,
+            });
+        }
+        Ok(self.online.as_ref().expect("刚放进去"))
+    }
+
+    // ---- 列表页 ----
+
+    /// 打开列表页，或者按了刷新：重读文件，每个都查一遍。
+    pub fn refresh(&mut self) {
+        self.list = ServerList::load(self.dir.join("servers.json"));
+        self.rows = vec![(0, None); self.list.servers().len()];
+        self.resume();
+    }
+
+    /// 回到列表页：查到过的留着，没查完的重新查。
+    pub fn resume(&mut self) {
+        self.pinger = match self.online() {
+            Ok(o) => Some(Pinger::new(o.net.clone(), o.protocols.clone())),
+            Err(e) => {
+                eprintln!("多人游戏：{e}");
+                None
+            }
+        };
+        for i in 0..self.rows.len() {
+            if self.rows[i].1.is_none() {
+                self.ping(i);
+            }
+        }
+    }
+
+    /// 去连接了，列表页还要回来：没查完的作废，查到过的留着。
+    pub fn pause(&mut self) {
+        self.pinger = None;
+        self.rows.iter_mut().for_each(|r| r.0 = 0);
+    }
+
+    /// 关掉列表页：没查完的作废，查到过的也不留。
+    pub fn close(&mut self) {
+        self.pinger = None;
+        self.rows.fill((0, None));
+    }
+
+    /// 重新查第 `i` 个。
+    fn ping(&mut self, i: usize) {
+        self.next += 1;
+        self.rows[i] = (self.next, None);
+        match &self.pinger {
+            Some(p) => p.ping(self.next, &self.list.servers()[i].ip),
+            // 网络起不来
+            None => self.rows[i].1 = Some(Pinged::Unreachable(Component::translatable("multiplayer.status.cannot_connect"))),
+        }
+    }
+
+    /// 第 `i` 个查到了什么；还在查是 `None`。
+    pub fn status(&self, i: usize) -> Option<&Pinged> {
+        self.rows.get(i)?.1.as_ref()
+    }
+
+    pub fn add(&mut self, server: ServerData) {
+        match self.list.unhide(&server.ip) {
+            // 照 `ServerData.copyNameIconFrom`
+            Some(s) => *s = server,
+            None => self.list.add(server, false),
+        }
+        self.list.save();
+        self.rows.push((0, None));
+        self.ping(self.rows.len() - 1);
+    }
+
+    pub fn edit(&mut self, i: usize, name: String, ip: String) {
+        let Some(s) = self.list.get_mut(i) else { return };
+        (s.name, s.ip) = (name, ip);
+        self.list.save();
+        self.ping(i);
+    }
+
+    pub fn remove(&mut self, i: usize) {
+        if i < self.rows.len() {
+            self.list.remove(i);
+            self.rows.remove(i);
+            self.list.save();
+        }
+    }
+
+    pub fn swap(&mut self, a: usize, b: usize) {
+        self.list.swap(a, b);
+        self.rows.swap(a, b);
+    }
+
+    // ---- 连接 ----
+
+    /// 直接连接：列表里没有的存成隐藏条目。
+    pub fn direct(&mut self, name: String, ip: &str, options: ClientOptions) {
+        if self.list.find(ip).is_none() {
+            self.list.add(ServerData::new(name, ip), true);
+            self.list.save();
+        }
+        self.join(ip, options);
+    }
+
+    pub fn join(&mut self, ip: &str, options: ClientOptions) {
+        self.leave();
+        let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
+        let started = started.and_then(|o| Connector::start(&o.net, o.pins.clone(), ip, o.protocols.clone(), options));
+        self.link = match started {
+            Ok(c) => Link::Connecting(c, Step::Connecting),
+            Err(f) => Link::Failed(f),
+        };
+    }
+
+    /// 取消连接，或者离开服务器，或者看完了断开的原因。
+    pub fn leave(&mut self) {
+        match std::mem::replace(&mut self.link, Link::None) {
+            Link::Connecting(c, _) => c.cancel(),
+            Link::Joined(mut s) => s.connection.disconnect(Component::translatable("disconnect.quitting")),
+            Link::None | Link::Failed(_) => {}
+        }
+    }
+
+    /// 玩家确认服务器真的换了证书。
+    pub fn forget_certificate(&mut self) {
+        let Link::Failed(Failure { changed_certificate: Some(host), .. }) = &self.link else { return };
+        let host = host.clone();
+        if let Ok(o) = self.online()
+            && let Err(e) = o.pins.forget(&host)
+        {
+            eprintln!("多人游戏：known_servers.txt 存不了：{e}");
+        }
+        self.link = Link::None;
+    }
+
+    /// 每帧调一次，不等网络。
+    pub fn poll(&mut self) {
+        while let Some((id, result)) = self.pinger.as_ref().and_then(Pinger::poll) {
+            // 编辑过、删掉的，旧结果不要
+            let Some(i) = self.rows.iter().position(|r| r.0 == id) else { continue };
+            if let Pinged::Successful { status, .. } | Pinged::Incompatible { status: Some(status), .. } = &result {
+                // 没给就留着旧的，给了但是不能用才清掉，照 `ServerStatusPinger`
+                if let Some(png) = &status.favicon {
+                    let icon = is_icon(png).then(|| png.to_vec());
+                    let server = self.list.get_mut(i).expect("和 rows 一一对应");
+                    if server.icon != icon {
+                        server.icon = icon;
+                        self.list.save();
+                    }
+                }
+            }
+            self.rows[i].1 = Some(result);
+        }
+        match &mut self.link {
+            Link::Connecting(c, step) => match c.poll() {
+                Progress::Going(s) => *step = s,
+                Progress::Joined(s) => self.link = Link::Joined(s),
+                Progress::Failed(f) => self.link = Link::Failed(f),
+            },
+            Link::Joined(s) => {
+                s.connection.tick(&mut ());
+                let mut lost = None;
+                // 还没有世界，别的包先丢掉（design.md D5）
+                s.connection.process(&mut (), |_, e| {
+                    if let ClientEvent::Disconnected { reason, .. } = e {
+                        lost = Some(reason);
+                    }
+                });
+                if let Some(reason) = lost {
+                    self.link = Link::Failed(Failure::lost(reason));
+                }
+            }
+            Link::None | Link::Failed(_) => {}
+        }
+    }
+}
+
+/// 照 `ServerData.validateIcon`：是 PNG，而且不超过 1024×1024。
+fn is_icon(png: &[u8]) -> bool {
+    let size = |at: usize| png.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().expect("四个字节")));
+    png.starts_with(b"\x89PNG\r\n\x1a\n") && [16, 20].into_iter().all(|at| size(at).is_some_and(|n| (1..=MAX_ICON_SIZE).contains(&n)))
+}
+
+/// 把 `Component` 变成字。
+pub fn text(c: &Component, tr: &dyn Fn(&str) -> String) -> String {
+    match c {
+        Component::Literal(s) => s.clone(),
+        Component::Translatable { key, args } => {
+            let args: Vec<String> = args.iter().map(|a| text(a, tr)).collect();
+            crate::options::format(&tr(key), &args.iter().map(String::as_str).collect::<Vec<_>>())
+        }
+        Component::Compound(parts) => parts.iter().map(|p| text(p, tr)).collect(),
+    }
+}
