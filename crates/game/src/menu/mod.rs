@@ -134,6 +134,8 @@ enum Fx {
     Out(UiOut),
     /// 铁砧用了一次（有可能变旧）。
     Forged(IVec3),
+    /// 合成了一次：做出来的，和用掉之前的合成格。
+    Crafted(Stack, Vec<Slot>),
     /// 机器自己做的事（工作站做一份、拿蓝图产物）。
     Do(crate::ui::Do),
 }
@@ -737,6 +739,7 @@ impl Container {
             }
             _ => {
                 let n = self.grid_size();
+                self.fx.push(Fx::Crafted(out, inv.craft[..n].to_vec()));
                 for s in rules().consume(&mut inv.craft[..n]) {
                     self.give(inv, s);
                 }
