@@ -2,12 +2,49 @@
 //! 和 `yggdrasil-api` 插件的 `callbacks.php`；不一样的在旁边写明。
 
 use crate::db::Data;
+use crate::lang::LOCALES;
 use crate::model::OptionRow;
 use crate::site::Refusal;
 
 pub const DEFAULTS: &[(&str, &str)] = &[
     ("site_url", ""),
     ("site_name", "rust-mc"),
+    ("site_description", ""),
+    ("register_with_player_name", "true"),
+    ("require_verification", "false"),
+    ("announcement", ""),
+    ("content_policy", ""),
+    ("home_pic_url", ""),
+    ("favicon_url", ""),
+    ("transparent_navbar", "false"),
+    ("hide_intro", "false"),
+    ("fixed_bg", "false"),
+    ("copyright_text", "Copyright © {year} {site_name}."),
+    ("custom_css", ""),
+    ("custom_js", ""),
+    ("navbar_color", "cyan"),
+    ("sidebar_color", "dark-maroon"),
+    ("meta_keywords", ""),
+    ("meta_description", ""),
+    ("meta_extras", ""),
+    ("recaptcha_sitekey", ""),
+    ("recaptcha_secretkey", ""),
+    ("recaptcha_invisible", "false"),
+    ("sign_score", "10,100"),
+    ("sign_gap_time", "24"),
+    ("sign_after_zero", "false"),
+    ("take_back_scores_after_deletion", "true"),
+    ("score_award_per_like", "0"),
+    ("reporter_score_modification", "0"),
+    ("reporter_reward_score", "0"),
+    ("texture_name_regexp", ""),
+    ("auto_del_invalid_texture", "false"),
+    ("status_code_for_private", "403"),
+    ("force_ssl", "false"),
+    ("auto_detect_asset_url", "true"),
+    ("cdn_address", ""),
+    ("enable_avatar_cache", "true"),
+    ("enable_preview_cache", "true"),
     // 插件 `disable-registration` 做的事
     ("allow_registration", "true"),
     ("regs_per_ip", "3"),
@@ -59,9 +96,21 @@ const NUMBERS: &[(&str, i64, i64)] = &[
     ("ygg_login_fails", 1, 1000),
     ("ygg_login_lock", 0, 1 << 32),
     ("ygg_search_profile_max", 2, 1000),
+    ("sign_gap_time", 0, 24 * 365),
+    ("score_award_per_like", 0, 1 << 30),
+    ("reporter_score_modification", -(1 << 30), 1 << 30),
+    ("reporter_reward_score", 0, 1 << 30),
 ];
 
+/// 每种语言各存一份的，名字后面加 `_语言`。
+pub const LOCALIZED: [&str; 5] = ["site_name", "site_description", "announcement", "content_policy", "copyright_text"];
+
 fn default(name: &str) -> Option<&'static str> {
+    let base = LOCALES
+        .iter()
+        .find_map(|l| name.strip_suffix(l)?.strip_suffix('_'))
+        .filter(|base| LOCALIZED.contains(base));
+    let name = base.unwrap_or(name);
     DEFAULTS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
 }
 
@@ -72,6 +121,19 @@ impl Data {
             Some(row) => &row.value,
             None => default(name).unwrap_or_else(|| panic!("没有这个站点设置：{name}")),
         }
+    }
+
+    /// 按语言分的设置：这个语言没单独设过就用不分语言的那份。
+    pub fn opt_localized(&self, name: &str, locale: &str) -> &str {
+        match self.options.one(&format!("{name}_{locale}")) {
+            Some(row) => &row.value,
+            None => self.opt(name),
+        }
+    }
+
+    /// 签到得多少积分，最少和最多。
+    pub fn sign_score(&self) -> (i64, i64) {
+        sign_range(self.opt("sign_score")).expect("存进来时查过")
     }
 
     pub fn opt_int(&self, name: &str) -> i64 {
@@ -97,32 +159,43 @@ impl Data {
 }
 
 fn check(name: &str, value: &str) -> Result<String, Refusal> {
-    let bad = |why: &str| Err(Refusal::text(format!("站点设置 {name}：{why}")));
-    let Some(old) = default(name) else { return bad("没有这一项") };
+    let bad = |key| Err(Refusal::new(key).arg("attribute", name).status(422));
+    let Some(old) = default(name) else { return bad("validation.exists") };
     let value = value.trim();
     if let Some((_, min, max)) = NUMBERS.iter().find(|(n, ..)| *n == name) {
         return match value.parse::<i64>() {
             Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
-            _ => bad(&format!("要 {min} 到 {max} 的整数")),
+            _ => bad("validation.between.numeric").map_err(|e: Refusal| e.arg("min", min).arg("max", max)),
         };
     }
     if matches!(old, "true" | "false") && !matches!(value, "true" | "false") {
-        return bad("要 true 或 false");
+        return bad("validation.boolean");
     }
     match name {
-        "ygg_uuid_algorithm" if !matches!(value, "v3" | "v4") => bad("要 v3 或 v4"),
-        "player_name_rule" if !matches!(value, "official" | "cjk" | "utf8" | "custom") => bad("要 official、cjk、utf8 或 custom"),
-        "custom_player_name_regexp" if !value.is_empty() && php_regex(value).is_none() => bad("正则表达式写错了"),
-        "site_url" => {
-            // 照 OptionsController::options：去掉末尾的斜杠
+        "ygg_uuid_algorithm" if !matches!(value, "v3" | "v4") => bad("validation.in"),
+        "player_name_rule" if !matches!(value, "official" | "cjk" | "utf8" | "custom") => bad("validation.in"),
+        "status_code_for_private" if !matches!(value, "403" | "404") => bad("validation.in"),
+        "sign_score" => match sign_range(value) {
+            Some((min, max)) => Ok(format!("{min},{max}")),
+            None => bad("validation.regex"),
+        },
+        "custom_player_name_regexp" | "texture_name_regexp" if !value.is_empty() && php_regex(value).is_none() => bad("validation.regex"),
+        "site_url" | "cdn_address" => {
+            // 照 OptionsController：去掉末尾的斜杠
             let url = value.trim_end_matches('/');
             if !url.is_empty() && host_of(url).is_none() {
-                return bad("要 http:// 或 https:// 开头的地址");
+                return bad("validation.url");
             }
             Ok(url.into())
         }
         _ => Ok(value.into()),
     }
+}
+
+fn sign_range(text: &str) -> Option<(i64, i64)> {
+    let (min, max) = text.split_once(',')?;
+    let (min, max) = (min.trim().parse().ok()?, max.trim().parse().ok()?);
+    (0 <= min && min <= max && max <= 1 << 30).then_some((min, max))
 }
 
 /// `http://主机[:端口]/…` 里的主机名，不带端口。
@@ -179,9 +252,26 @@ mod tests {
             ("ygg_uuid_algorithm", "v5"),
             ("site_url", "skin.example.com"),
             ("custom_player_name_regexp", "/(/"),
+            ("texture_name_regexp", "/(/"),
+            ("status_code_for_private", "500"),
+            ("sign_score", "10"),
+            ("sign_score", "20,10"),
+            ("regs_per_ip_en", "3"),
+            ("site_name_fr", "x"),
         ] {
             assert!(check(name, value).is_err(), "{name}={value}");
         }
+    }
+
+    #[test]
+    fn localized_values_fall_back() {
+        let mut d = Data::default();
+        d.set_opt("site_name", "总名").unwrap();
+        d.set_opt("site_name_en", "Name").unwrap();
+        assert_eq!(d.opt_localized("site_name", "en"), "Name");
+        assert_eq!(d.opt_localized("site_name", "zh_CN"), "总名");
+        assert_eq!(d.opt_localized("copyright_text", "zh_CN"), default("copyright_text").unwrap());
+        assert_eq!(d.sign_score(), (10, 100));
     }
 
     #[test]

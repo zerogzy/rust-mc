@@ -18,11 +18,11 @@ macro_rules! files {
 }
 
 const FILES: &[(&str, &str, &str)] = files! {
-    "zh_CN": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "skinlib" "user" "validation" "yggdrasil";
-    "zh_TW": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "skinlib" "user" "validation";
-    "en": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "skinlib" "user" "validation" "yggdrasil";
-    "es_ES": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "skinlib" "user" "validation";
-    "ru_RU": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "skinlib" "user" "validation";
+    "zh_CN": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "site" "skinlib" "user" "validation" "yggdrasil";
+    "zh_TW": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "site" "skinlib" "user" "validation";
+    "en": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "site" "skinlib" "user" "validation" "yggdrasil";
+    "es_ES": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "site" "skinlib" "user" "validation";
+    "ru_RU": "admin" "auth" "errors" "front-end" "general" "index" "options" "setup" "site" "skinlib" "user" "validation";
 };
 
 type Lines = HashMap<String, String>;
@@ -56,6 +56,12 @@ fn flatten(prefix: &str, node: &Yaml, out: &mut Lines) {
             }
             return;
         }
+        Yaml::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                flatten(&format!("{prefix}.{i}"), item, out);
+            }
+            return;
+        }
         Yaml::String(s) | Yaml::Real(s) => s.clone(),
         Yaml::Integer(n) => n.to_string(),
         Yaml::Boolean(b) => b.to_string(),
@@ -67,6 +73,20 @@ fn flatten(prefix: &str, node: &Yaml, out: &mut Lines) {
 /// 一条文字，没有这个键返回 `None`。依次找这个语言、英文、默认语言。
 pub fn line(locale: &str, key: &str) -> Option<&'static str> {
     [locale, FALLBACK, LOCALES[0]].iter().find_map(|l| table(l).get(key)).map(String::as_str)
+}
+
+/// 一组的全部文字，键不带组名。
+pub fn group(locale: &str, group: &str) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    // 后面的盖前面的，次序和 `line` 找的相反
+    for l in [LOCALES[0], FALLBACK, locale] {
+        for (key, text) in table(l) {
+            if let Some(key) = key.strip_prefix(group).and_then(|k| k.strip_prefix('.')) {
+                out.insert(key.to_owned(), text.clone());
+            }
+        }
+    }
+    out
 }
 
 /// 填好参数的文字；没有这个键就返回键本身，和 Laravel 的 `trans()` 一样。

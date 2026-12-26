@@ -101,14 +101,41 @@ impl Site {
                 return Err(Refusal::new("admin.users.operations.non-existent"));
             }
             revoke_tokens(d, uid);
+            super::web::drop_sessions(d, uid);
             Ok(())
         })
     }
 
+    /// 给还没有邮箱的账号补上。
+    pub fn fill_email(&self, uid: u64, email: &str) -> Result<(), Refusal> {
+        self.db.write(|d| {
+            check_email(d, email, uid)?;
+            if d.users.get(uid).is_none_or(|u| !u.email.is_empty()) {
+                return Err(Refusal::new("general.illegal-parameters"));
+            }
+            d.users.update(uid, |u| u.email = email.into());
+            Ok(())
+        })
+    }
+
+    pub fn set_locale(&self, uid: u64, locale: &str) -> Result<(), Refusal> {
+        self.db.write(|d| {
+            if d.users.get(uid).is_some_and(|u| u.locale.as_deref() != Some(locale)) {
+                d.users.update(uid, |u| u.locale = Some(locale.into()));
+            }
+            Ok(())
+        })
+    }
+
+    /// 封禁时一起退出网页和游戏。
     pub fn set_permission(&self, uid: u64, permission: Permission) -> Result<(), Refusal> {
         self.db.write(|d| {
             if !d.users.update(uid, |u| u.permission = permission) {
                 return Err(Refusal::new("admin.users.operations.non-existent"));
+            }
+            if permission == Permission::Banned {
+                revoke_tokens(d, uid);
+                super::web::drop_sessions(d, uid);
             }
             Ok(())
         })
