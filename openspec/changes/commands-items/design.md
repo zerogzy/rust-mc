@@ -14,7 +14,7 @@
 
 **D2 默认组件。** 从原版导出每种物品的默认组件（官方 jar 的数据生成报告），存 `crates/sim/data/vanilla_components.txt`，只留和多数物品不同的。补丁里和默认一样的值去掉（`PatchedDataComponentMap`）。引擎自己的物品按 `Stack::max`、`durability` 给 `max_stack_size`、`max_damage`。
 
-**D3 组件的检查。** 组件名照原版注册表认，不认识的报 `arguments.item.component.unknown`。起作用的几个组件和 `enchantments`、`custom_data`、`container` 查写法，不对报 `arguments.item.component.malformed`；其余的只存，不查。附魔认原版 44 个名字：组件只是数据，战利品表的条件看得到（`sfm:saw/action/break/silk_touch` 靠它掷出精准采集的掉落）；`enchant` 命令照“注册表是空的”报错。
+**D3 组件的检查。** 组件名照原版注册表认，不认识的报 `arguments.item.component.unknown`。起作用的几个组件和 `enchantments`、`custom_data`、`container` 查写法，不对报 `arguments.item.component.malformed`；其余的只存，不查。附魔认原版 43 个名字：组件只是数据，战利品表的条件看得到（`sfm:saw/action/break/silk_touch` 靠它掷出精准采集的掉落）；`enchant` 命令照“注册表是空的”报错。
 
 **D4 新的战利品引擎。** 放在 `commands/loot/`，不扩充 `loot.rs`：两边的要求相反，`loot.rs` 的规格要求不支持的写法整张表作废、随机数由调用方给，这里要组件、实体、位置、记分板、随机序列。解析成闭包树（条件、数、函数、条目各一种），解析时就查出写错的。随机数用 `levelgen::RandomSource`，表有 `random_sequence` 时用 D8（`commands-scoreboard`）的随机序列，所以同一个世界种子掷出来和原版一样。两套引擎并存记进 `debt.md`。
 
