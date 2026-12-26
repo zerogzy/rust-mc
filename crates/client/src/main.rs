@@ -257,7 +257,7 @@ mod parkour;
 mod realcam;
 mod guns;
 mod effortless;
-mod essentials;
+mod chat_commands;
 mod backpack;
 mod iedyn;
 mod mekdyn;
