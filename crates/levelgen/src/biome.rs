@@ -76,6 +76,34 @@ impl ChunkBiomes {
         self.biomes[(y + (x + z * 4) * self.height) as usize]
     }
 
+    /// 全部格子，下标 y + (x + z*4)*高（存档用）。
+    pub fn cells(&self) -> &[BiomeKey] {
+        &self.biomes
+    }
+
+    /// 同 [`Self::cells`]，能改。
+    pub fn cells_mut(&mut self) -> &mut [BiomeKey] {
+        &mut self.biomes
+    }
+
+    /// 四分之一格坐标在 `lo..=hi` 里的每一格换成 `f` 给的（`f` 拿到现在的），返回真的变了几格。
+    pub fn replace(&mut self, lo: [i32; 3], hi: [i32; 3], mut f: impl FnMut(BiomeKey) -> BiomeKey) -> usize {
+        let size = [4, self.height, 4];
+        let range = |d: usize| (lo[d] - self.min[d]).max(0)..(hi[d] - self.min[d] + 1).min(size[d]);
+        let mut changed = 0;
+        for z in range(2) {
+            for x in range(0) {
+                for y in range(1) {
+                    let cell = &mut self.biomes[(y + (x + z * 4) * self.height) as usize];
+                    let to = f(*cell);
+                    changed += (to != *cell) as usize;
+                    *cell = to;
+                }
+            }
+        }
+        changed
+    }
+
     /// 这个区块里有的群系，不重复，按第一次出现的先后。
     pub fn distinct(&self) -> Vec<BiomeKey> {
         let mut out: Vec<BiomeKey> = Vec::new();

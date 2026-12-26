@@ -40,6 +40,10 @@ pub trait EditWorld: Blocks {
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         None
     }
+    /// 一整列的方块（命令找兴趣点用）；没加载是 None。
+    fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        None
+    }
 }
 
 /// 这个点在水里还是岩浆里（相机用）。
@@ -142,6 +146,9 @@ impl EditWorld for Any<'_> {
     }
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.0.terrain()
+    }
+    fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.column(cx, cz)
     }
 }
 

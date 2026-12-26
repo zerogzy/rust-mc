@@ -101,6 +101,9 @@ impl<W: EditWorld> Host for Game<'_, W> {
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.w.0.terrain()
     }
+    fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.w.0.column(cx, cz)
+    }
     fn player(&self) -> &Player {
         &self.c.game.player
     }

@@ -17,7 +17,7 @@ use ::world::{AIR, BlockId};
 use glam::{DVec3, IVec3};
 
 /// `gamerule maxBlockModifications` 的默认值。
-const FILL_LIMIT: i64 = 32768;
+pub(super) const FILL_LIMIT: i64 = 32768;
 
 pub fn nodes() -> Vec<Node> {
     let modes = |mut n: Node, list: &[&'static str], f| {

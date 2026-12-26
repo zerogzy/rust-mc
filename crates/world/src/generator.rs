@@ -105,6 +105,20 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// `/fillbiome`：方块坐标 `lo..=hi` 盖到的四分之一格里，`filter` 认的都换成 `to`，返回真的变了几格。
+    /// 只改查出来的群系，不改生成（openspec 变更 commands-terrain，design.md D1）。
+    fn fill_biomes(&self, _lo: [i32; 3], _hi: [i32; 3], _to: &str, _filter: &dyn Fn(BiomeKey) -> bool) -> usize {
+        0
+    }
+
+    /// 放回存档里改过的群系。
+    fn load_biomes(&self, _saved: &crate::biome_edits::BiomeEdits) {}
+
+    /// 改过的群系；没有群系的世界是 None。
+    fn edited_biomes(&self) -> Option<&crate::biome_edits::Edited> {
+        None
+    }
+
     /// 群系的气温、颜色、标签；按气候带的世界没有。
     fn biome_data(&self) -> Option<&Arc<Biomes>> {
         None
@@ -137,10 +151,27 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// `/locate biome`：离 `from` 最近的、`wanted` 认的群系和它的位置（26.3 `BiomeSource.findClosestBiome3d`，
+    /// 半径 6400，水平每 32 格、竖直每 64 格一点）。没有群系的世界是 None。
+    fn locate_biome(&self, _wanted: &dyn Fn(BiomeKey) -> bool, _from: [i32; 3]) -> Option<(BiomeKey, [i32; 3])> {
+        None
+    }
+
     /// `/locate structure`：离 `from` 最近的 `wanted` 里的结构，(结构 id, 报的位置)；最多找 `radius` 圈
     /// （26.3 `ChunkGenerator.findNearestMapStructure`）。
     fn locate_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32) -> Option<(String, [i32; 3])> {
         None
+    }
+
+    /// 有没有这个地物（`/place feature` 的名字，`worldgen/feature`）。
+    fn has_feature(&self, _id: &str) -> bool {
+        false
+    }
+
+    /// `/place feature`：在 `pos` 放地物 `id`，`block` 给现在世界里周围 3×3 个区块的方块。返回放没放成，和要改的方块
+    /// （没放成的也可能已经写了几格，原版不退回）。
+    fn place_feature(&self, _id: &str, _pos: [i32; 3], _seed: i64, _block: &dyn Fn(i32, i32, i32) -> crate::BlockId) -> (bool, Vec<([i32; 3], crate::BlockId)>) {
+        (false, Vec::new())
     }
 
     /// `/place structure`：在 `pos` 所在的区块拼出结构 `id`。None = 拼不出来。
@@ -158,8 +189,9 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
-    /// `/place template`：`rotation` 是顺时针转几个 90°；`integrity` 小于 1 时照种子随机去掉一些方块。
-    fn place_template(&self, _id: &str, _pos: [i32; 3], _rotation: u8, _integrity: f32, _seed: i64) -> Option<Placed> {
+    /// `/place template`：先照 `mirror` 翻（0 = 不翻，1 = 沿 z，2 = 沿 x），再顺时针转 `rotation` 个 90°；
+    /// `integrity` 小于 1 时照种子随机去掉一些方块。
+    fn place_template(&self, _id: &str, _pos: [i32; 3], _mirror: u8, _rotation: u8, _integrity: f32, _seed: i64) -> Option<Placed> {
         None
     }
 
