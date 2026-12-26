@@ -9,3 +9,7 @@ tracy = ["profile/tracy"]
 [dependencies]
 jobs.workspace = true
 profile.workspace = true
+net = { path = "../net" }
+protocol = { path = "../protocol" }
+world.workspace = true
+serde_json.workspace = true

@@ -20,6 +20,22 @@ impl Uuid {
     }
 }
 
+/// 照 `java.util.UUID.fromString` 的写法：五段十六进制，8-4-4-4-12 位。
+impl std::str::FromStr for Uuid {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Uuid, String> {
+        let bad = || format!("不是 UUID：{s}");
+        let mut n = 0u128;
+        let mut parts = s.split('-');
+        for len in [8, 4, 4, 4, 12] {
+            let p = parts.next().filter(|p| p.len() == len && p.bytes().all(|b| b.is_ascii_hexdigit())).ok_or_else(bad)?;
+            n = n << (len * 4) | u128::from_str_radix(p, 16).map_err(|_| bad())?;
+        }
+        if parts.next().is_some() { Err(bad()) } else { Ok(Uuid(n)) }
+    }
+}
+
 impl fmt::Display for Uuid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = format!("{:032x}", self.0);
@@ -102,5 +118,14 @@ mod tests {
         let id = Uuid::offline_player("someone").0;
         assert_eq!(id >> 76 & 0xf, 3);
         assert_eq!(id >> 62 & 0b11, 0b10);
+    }
+
+    #[test]
+    fn parses_what_it_prints() {
+        let id = Uuid::offline_player("Alice");
+        assert_eq!(id.to_string().parse(), Ok(id));
+        for bad in ["", "x", "0-0-0-0-0", &id.to_string()[1..], &format!("{id}-0"), &id.to_string().replace('-', "+")] {
+            assert!(bad.parse::<Uuid>().is_err(), "{bad}");
+        }
     }
 }
