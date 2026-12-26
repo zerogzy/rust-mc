@@ -112,7 +112,7 @@ SHALL 先读装着的模组 jar 的 `data/<命名空间>/function/**.mcfunction`
 
 ### Requirement: schedule
 
-照 `ScheduleCommand`、`TimerQueue`。`schedule function <函数或标签> <时间> [append|replace]` SHALL 在那么多刻以后执行，默认 `replace`（去掉已经排着的同名的）；`schedule clear` 去掉。时间 0 报 `commands.schedule.same_tick`，宏函数报 `commands.schedule.macro`。
+照 `ScheduleCommand`、`TimerQueue`。`schedule function <函数或标签> <时间> [append|replace]` SHALL 在那么多刻以后执行，默认 `replace`（去掉已经排着的同名的）；`schedule clear` 去掉。时间 0 报 `commands.schedule.same_tick`，宏函数报 `commands.schedule.macro`。到点的函数 SHALL 在这一刻的时间和天气推进之后、方块的计划刻之前跑，在 `#minecraft:tick` 之后。
 
 #### Scenario: 到点执行
 
@@ -128,6 +128,11 @@ SHALL 先读装着的模组 jar 的 `data/<命名空间>/function/**.mcfunction`
 
 - **WHEN** 排了 `t:f` 后执行 `schedule clear t:f`，再执行一次
 - **THEN** 第一次返回 1，`t:f` 不会跑；第二次报 `commands.schedule.cleared.failure`
+
+#### Scenario: 在一刻里的位置
+
+- **WHEN** `#minecraft:tick` 的函数每刻把时刻记进 `a`，排期的函数把时刻记进 `b`，并放一个这一刻就该动的计划刻方块
+- **THEN** 同一刻里 `b` 是推进以后的时刻，那个方块在排期的函数跑完以后才动
 
 ### Requirement: 缺口清单
 
