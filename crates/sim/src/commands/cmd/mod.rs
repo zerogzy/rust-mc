@@ -12,8 +12,11 @@ mod scoreboard;
 mod structure;
 mod tag;
 mod team;
+mod terrain;
 mod time;
 mod world;
+
+pub use terrain::poi_tags;
 
 use super::args::Ty;
 use super::exec::Ctx;
@@ -44,7 +47,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
         ("enchant", Gamemasters),
         ("experience", Gamemasters),
         ("fetchprofile", Gamemasters),
-        ("fillbiome", Gamemasters),
         ("forceload", Gamemasters),
         ("help", All),
         ("item", Gamemasters),
@@ -98,6 +100,7 @@ pub(super) fn commands() -> Vec<Node> {
     all.extend(function::nodes());
     all.extend(world::nodes());
     all.extend(structure::nodes());
+    all.push(terrain::fillbiome_node());
     all.extend(player::nodes());
     all.extend(output::nodes());
     for n in &mut all {

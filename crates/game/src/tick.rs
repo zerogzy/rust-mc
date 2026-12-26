@@ -2,6 +2,7 @@
 
 use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
+use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
@@ -43,6 +44,7 @@ impl Game {
         let (p, day) = (&self.player, self.time.now());
         let here = p.alive() && p.mode != GameMode::Spectator;
         sim::mob::Env {
+            who: PLAYER,
             pos: p.pos,
             eye: p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0),
             bbox: p.bbox(),
@@ -250,7 +252,7 @@ impl Game {
                 out.crush.into_iter().for_each(|p| e.crush_egg(p));
             });
         }
-        for (kind, damage, from) in out.hits {
+        for (kind, damage, from, _) in out.hits {
             if self.player.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
                 // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
                 let poison = self.lv.difficulty.bee_poison();
@@ -267,7 +269,7 @@ impl Game {
             }
         }
         if self.ride.is_none() && self.seat.is_none() && !self.player.flying {
-            self.player.delta += out.push.clamp_length_max(0.2);
+            self.player.delta += out.push.iter().map(|p| p.1).sum::<DVec3>().clamp_length_max(0.2);
         }
     }
 
@@ -286,9 +288,9 @@ impl Game {
         lv.clock = day.floor() as i64;
         lv.bodies.clear();
         if p.mode != GameMode::Spectator {
-            lv.bodies.push(Body { bbox: p.bbox(), living: true, shift, on_ground: p.on_ground, hen: false });
+            lv.bodies.push(Body { id: PLAYER, bbox: p.bbox(), living: true, shift, on_ground: p.on_ground, hen: false });
             // 动物排在玩家后面：踩压力板、被活塞推
-            lv.bodies.extend(self.mobs.list.iter().map(|m| Body { bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
+            lv.bodies.extend(self.mobs.list.iter().map(|m| Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
         }
         let items = &mut self.drops.list;
         lv.loose.clear();
@@ -305,7 +307,7 @@ impl Game {
             }
         }
         let looks = (!looks.is_empty() || lv.cc.is_some()).then_some(looks);
-        let list = lv.tick_world(&crate::access::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
+        let list = lv.tick_world(&crate::access::Sight(&*w), &[p.pos.floor().as_ivec3()], self.sim_radius);
         crate::cc_jobs::run(lv, p, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
@@ -531,7 +533,7 @@ impl Game {
         let before = self.player.pos;
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();
-        self.player.boost = self.lv.rockets.iter().filter(|r| r.attached).count() as u32;
+        self.player.boost = self.lv.rockets.iter().filter(|r| r.rider == PLAYER).count() as u32;
         {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）

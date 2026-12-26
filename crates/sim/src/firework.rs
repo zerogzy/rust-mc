@@ -15,18 +15,19 @@ pub struct Rocket {
     pub tag: u32,
     pub life: u32,
     pub lifetime: u32,
-    /// 连在玩家身上。
-    pub attached: bool,
+    /// 连在哪个玩家身上（实体编号，0 = 没连着）。
+    pub rider: u32,
     /// 发射器斜着打出来的：直着飞。
     pub angled: bool,
 }
 
 impl crate::level::Level {
-    pub fn launch(&mut self, pos: DVec3, vel: Option<DVec3>, s: &Stack, attached: bool) {
+    /// `rider` = 连在哪个玩家身上（实体编号，0 = 不连）。
+    pub fn launch(&mut self, pos: DVec3, vel: Option<DVec3>, s: &Stack, rider: u32) {
         let mut g = |k: f64| (self.float() as f64 - self.float() as f64) * k;
         let up = DVec3::new(g(0.0023 * 6.0), 0.05, g(0.0023 * 6.0));
         let lifetime = 10 * (1 + firework(s.tag).flight as u32) + self.int(6) as u32 + self.int(7) as u32;
-        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), tag: s.tag, life: 0, lifetime, attached, angled: vel.is_some() });
+        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), tag: s.tag, life: 0, lifetime, rider, angled: vel.is_some() });
     }
 }
 
@@ -45,9 +46,9 @@ impl Edits<'_> {
             self.lv.events.push(Event::Sound { pos: r.pos, name: "entity.firework_rocket.launch".into(), volume: 3.0, pitch: 1.0 });
         }
         let mut hit = false;
-        if r.attached {
-            // bodies[0] 是玩家；切到旁观就没有了
-            let Some(b) = self.lv.bodies.first() else { return false };
+        if r.rider != 0 {
+            // 切到旁观、退出就没有了
+            let Some(b) = self.lv.bodies.iter().find(|b| b.id == r.rider) else { return false };
             let to = b.bbox.center().with_y(b.bbox.min.y + 0.3);
             (r.vel, r.pos) = (to - r.pos, to);
             if r.life == 0 {
@@ -88,7 +89,7 @@ impl Edits<'_> {
         for body in 0..n {
             let b = self.lv.bodies[body];
             let d = (b.bbox.center().with_y(b.bbox.min.y)).distance(at);
-            let own = r.attached && body == 0;
+            let own = r.rider != 0 && b.id == r.rider;
             if !b.living || d > 5.0 {
                 continue;
             }
@@ -108,6 +109,6 @@ impl Edits<'_> {
     pub(crate) fn shoot_rocket(&mut self, p: IVec3, f: usize, s: &Stack) {
         let v = crate::place::vec(f).as_dvec3();
         debug_assert!(kind(self.get(p)) == Kind::Dispenser);
-        self.lv.launch(p.as_dvec3() + 0.5 + v * 0.7, Some(v * 0.5), s, false);
+        self.lv.launch(p.as_dvec3() + 0.5 + v * 0.7, Some(v * 0.5), s, 0);
     }
 }

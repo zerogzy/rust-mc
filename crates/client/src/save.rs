@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use world::Identifier;
+use world::biome_edits::BiomeEdits;
 use world::generated::Generated;
 use world::generator::{self, DimensionType, GeneratorContext, LevelStem};
 use world::stream::ColumnEdits;
@@ -904,7 +905,7 @@ impl WorldData {
         let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
         let tie = |t: Tie| {
             Some(match t {
-                Tie::Player => TieData::Player,
+                Tie::Hand(_) => TieData::Player,
                 Tie::Post(p) => TieData::Post(p.to_array()),
                 Tie::Mob(id) => TieData::Mob(alive.iter().position(|m| m.id == id)? as u32),
             })
@@ -1086,10 +1087,12 @@ struct Job {
     world: WorldData,
     /// `generated.json` 的内容；上次存档以后没变化是 None。
     generated: Option<Generated>,
+    /// `biomes.json` 的内容；上次存档以后没变化是 None。
+    biomes: Option<BiomeEdits>,
 }
 
-/// 没写成的：区域，和 `generated.json`。
-type Failed = (Vec<Region>, bool);
+/// 没写成的：区域，`generated.json`，`biomes.json`。
+type Failed = (Vec<Region>, bool, bool);
 
 pub struct Save {
     tx: Option<Sender<Job>>,
@@ -1109,6 +1112,8 @@ pub struct Loaded {
     pub old_regions: Vec<(i32, i32)>,
     /// 哪些列生成过（mod-worldgen design.md D6）。
     pub generated: Generated,
+    /// 命令改过的群系（commands-terrain design.md D3）。
+    pub biomes: BiomeEdits,
 }
 
 /// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
@@ -1165,6 +1170,11 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         (None, Some(w)) if w.earth.is_some() || w.generator.is_some() => Generated::legacy(edits.keys().copied()),
         _ => Generated::default(),
     };
+    let bpath = dir.join("biomes.json");
+    let biomes = read(&bpath, |b| BiomeEdits::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
+        world::log::warn(format!("{e}；命令改过的群系没有了，照种子算"));
+        None
+    });
 
     let (tx, rx) = channel::<Job>();
     let (ftx, failed) = channel::<Failed>();
@@ -1180,6 +1190,13 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
                         true
                     }
                 });
+                let unfilled = job.biomes.is_some_and(|b| match write(&bpath, &b.encode()) {
+                    Ok(()) => false,
+                    Err(e) => {
+                        eprintln!("存档失败（biomes.json）：{e}");
+                        true
+                    }
+                });
                 for (r, cols) in job.regions {
                     if let Err(e) = write(&rdir.join(format!("r.{}.{}.bin", r.0, r.1)), &encode(&cols)) {
                         eprintln!("存档失败（区域 {} {}）：{e}", r.0, r.1);
@@ -1190,13 +1207,13 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
                 if let Err(e) = &ok {
                     eprintln!("存档失败（world.json）：{e}");
                 }
-                if !bad.is_empty() || unrecorded || ok.is_err() {
-                    let _ = ftx.send((bad, unrecorded));
+                if !bad.is_empty() || unrecorded || unfilled || ok.is_err() {
+                    let _ = ftx.send((bad, unrecorded, unfilled));
                 }
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions, generated })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions, generated, biomes: biomes.unwrap_or_default() })
 }
 
 impl Save {
@@ -1214,17 +1231,21 @@ impl Save {
             }
         }
         let generated = std::mem::take(&mut store.generated.dirty).then(|| store.generated.clone());
+        let biomes = store.terrain().edited_biomes().and_then(|e| e.take_dirty());
         if let Some(tx) = &self.tx {
-            let _ = tx.send(Job { regions: regions.into_iter().collect(), world, generated });
+            let _ = tx.send(Job { regions: regions.into_iter().collect(), world, generated, biomes });
         }
     }
 
     /// 收上次的写入结果：没写成的区域重新标记，下次再试。
     pub fn poll(&mut self, store: &mut world::chunks::ChunkStore) {
-        while let Ok((bad, unrecorded)) = self.failed.try_recv() {
+        while let Ok((bad, unrecorded, unfilled)) = self.failed.try_recv() {
             self.error = true;
             store.dirty_regions.extend(bad);
             store.generated.dirty |= unrecorded;
+            if unfilled && let Some(e) = store.terrain().edited_biomes() {
+                e.mark_dirty();
+            }
         }
     }
 
@@ -1602,7 +1623,7 @@ pub(crate) mod testkit {
             regions.entry(region_of(c)).or_default().push((c, e.clone()));
         }
         if let Some(tx) = &l.save.tx {
-            tx.send(Job { regions: regions.into_iter().collect(), world, generated: None }).map_err(|e| e.to_string())?;
+            tx.send(Job { regions: regions.into_iter().collect(), world, generated: None, biomes: None }).map_err(|e| e.to_string())?;
         }
         l.save.finish();
         if l.save.failed.try_recv().is_ok() { Err("存档没写成".into()) } else { Ok(()) }

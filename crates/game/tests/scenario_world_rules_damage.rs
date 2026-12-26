@@ -156,7 +156,7 @@ fn hit(d: Difficulty, kind: Kind, damage: f32) -> Game {
     assert_eq!(g.player.vitals.health, 20.0, "前提：满血");
     assert!(g.inv.armor.iter().all(Option::is_none), "前提：没穿盔甲");
     // 生物打中玩家记在 `mobs.out.hits` 里，这一刻的 `mob_tick` 取走结算
-    g.mobs.out.hits.push((kind, damage, DVec3::new(2.5, 64.0, 0.5)));
+    g.mobs.out.hits.push((kind, damage, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
     g.world_tick(&mut w, false, None);
     assert!(g.mobs.out.hits.is_empty(), "打中的记录应在这一刻取走");
     g
@@ -203,7 +203,7 @@ fn 改了难度下一下就按新的算() {
         // 过了受伤的无敌时间再打下一下
         g.player.vitals.cooldown = 0;
         let before = g.player.vitals.health;
-        g.mobs.out.hits.push((Kind::Wolf, 4.0, DVec3::new(2.5, 64.0, 0.5)));
+        g.mobs.out.hits.push((Kind::Wolf, 4.0, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
         g.world_tick(&mut w, false, None);
         before - g.player.vitals.health
     };
@@ -225,7 +225,7 @@ fn 爆炸伤害按难度缩放() {
         let (mut g, mut w) = (game(), Flat::default());
         g.lv.difficulty = d;
         // 3 格外一次威力 2 的爆炸，没有东西挡着
-        g.lv.events.push(Lv::Explode { pos: DVec3::new(3.5, 64.0, 0.5), power: 2.0, seen: 1.0, loud: 4.0 });
+        g.lv.events.push(Lv::Explode { pos: DVec3::new(3.5, 64.0, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0 });
         tick(&mut g, &mut w);
         20.0 - g.player.vitals.health
     });

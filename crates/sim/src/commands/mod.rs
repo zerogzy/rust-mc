@@ -27,6 +27,7 @@ mod source;
 pub mod team;
 mod tree;
 
+pub use cmd::poi_tags;
 pub use component::Line;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
@@ -126,6 +127,10 @@ pub trait Host {
     fn set_respawn(&mut self, _pos: glam::IVec3, _yaw: f32, _pitch: f32) {}
     /// 这个世界的地形（`/locate`、`/place` 要问它结构）；没有的宿主那两条命令报结构不存在。
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
+        None
+    }
+    /// 一整列的方块（`/locate poi` 要整列扫）；没加载是 None。
+    fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
     }
 }

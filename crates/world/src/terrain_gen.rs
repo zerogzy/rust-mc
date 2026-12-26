@@ -153,6 +153,16 @@ impl Terrain {
         self.generator.origin()
     }
 
+    /// 见 [`ChunkGenerator::edited_biomes`]。
+    pub fn edited_biomes(&self) -> Option<&crate::biome_edits::Edited> {
+        self.generator.edited_biomes()
+    }
+
+    /// 改过几次群系；没改过是 0。查过的气候、颜色拿它看过没过时。
+    pub fn biome_version(&self) -> u32 {
+        self.edited_biomes().map_or(0, |e| e.version())
+    }
+
     /// 见 [`ChunkGenerator::surface_biomes`]。
     pub fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<levelgen::BiomeKey>> {
         self.generator.surface_biomes(x0, z0, step, nx, nz)

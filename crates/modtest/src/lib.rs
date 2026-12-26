@@ -305,6 +305,7 @@ impl Game {
         let pos = self.player.pos;
         let name = |s: Slot| s.map(|s| s.name());
         sim::mob::Env {
+            who: sim::mob::PLAYER,
             pos,
             eye: pos + DVec3::new(0.0, 1.62, 0.0),
             bbox: sim::Aabb::at_feet(pos, 0.6, 1.8),
@@ -375,7 +376,7 @@ impl Game {
             // 像 client 的 Camera：打中玩家的在这里结算
             for hit in std::mem::take(&mut self.mobs.out.hits) {
                 self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
-                self.struck.push(hit);
+                self.struck.push((hit.0, hit.1, hit.2));
             }
         }
     }
@@ -540,7 +541,7 @@ impl Game {
     /// 一刻里 `Level::begin_tick` 之后的事。
     pub(crate) fn tick_world(&mut self) {
         let center = self.player.pos.floor().as_ivec3();
-        let l = self.lv.tick_world(&self.world, center, 2);
+        let l = self.lv.tick_world(&self.world, &[center], 2);
         self.world.write(l);
     }
 
