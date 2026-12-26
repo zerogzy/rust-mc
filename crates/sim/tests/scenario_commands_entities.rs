@@ -340,7 +340,7 @@ fn kill_feedback_names_the_item() {
 fn command_entities_survive_save() {
     let mut g = CommandGame::new();
     g.ok(r#"summon marker 3 70 3 {Tags:["m","k"],data:{k:1}}"#);
-    g.ok(r#"summon block_display 5.25 71 -2.5 {block_state:{Name:"minecraft:stone"},Rotation:[45f,10f],billboard:"center",Tags:["b"],NoGravity:1b}"#);
+    g.ok(r#"summon block_display 5.25 71 -2.5 {block_state:"minecraft:stone",Rotation:[45f,10f],billboard:"center",Tags:["b"],NoGravity:1b}"#);
     g.ok("scoreboard objectives add obj dummy");
     g.ok("scoreboard players set @e[type=marker] obj 9");
     let before: Vec<Thing> = g.commands.things().to_vec();
@@ -727,14 +727,14 @@ fn execute_if_data_entity() {
 #[test]
 fn display_entity_keys() {
     let mut g = CommandGame::new();
-    let line = r#"summon block_display ~ ~ ~ {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#;
+    let line = r#"summon block_display ~ ~ ~ {block_state:"stone",transformation:{translation:[0f,1f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#;
     assert_eq!(g.ok(line), 1);
     let sel = "@e[type=block_display,limit=1]";
     let name = "entity.minecraft.block_display";
     assert_eq!(g.ok(&format!("data get entity {sel} transformation.scale[0]")), 2);
     assert_eq!(query(&mut g, sel, "transformation.scale"), entity_query(name, "[2.0f, 2.0f, 2.0f]"));
     assert_eq!(query(&mut g, sel, "transformation.translation"), entity_query(name, "[0.0f, 1.0f, 0.0f]"));
-    assert_eq!(query(&mut g, sel, "block_state.Name"), entity_query(name, "\"minecraft:stone\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:stone\""));
     assert_eq!(query(&mut g, sel, "billboard"), entity_query(name, "\"fixed\""));
     assert_eq!(only_thing(&g).block(), Some(modtest::block("stone")));
     // `Display.addAdditionalSaveData` 的别的键和默认值
@@ -764,11 +764,31 @@ fn display_entity_keys() {
 
     // 没写 block_state 是空气，变换是单位变换（`Transformation.IDENTITY`）
     g.ok("summon block_display ~ ~ ~");
-    assert_eq!(query(&mut g, sel, "block_state.Name"), entity_query(name, "\"minecraft:air\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:air\""));
     assert_eq!(
         query(&mut g, sel, "transformation"),
         entity_query(name, "{left_rotation: [0.0f, 0.0f, 0.0f, 1.0f], right_rotation: [0.0f, 0.0f, 0.0f, 1.0f], scale: [1.0f, 1.0f, 1.0f], translation: [0.0f, 0.0f, 0.0f]}")
     );
+}
+
+/// 能力 commands-entities / 实体的 NBT / 方块状态的写法（`BlockState.CODEC`）
+#[test]
+fn block_state_forms() {
+    let mut g = CommandGame::new();
+    let sel = "@e[type=block_display,limit=1]";
+    let name = "entity.minecraft.block_display";
+    g.ok(r#"summon block_display ~ ~ ~ {block_state:{id:"oak_log",properties:{axis:"x"}}}"#);
+    let r = world::blocks::reg();
+    assert_eq!(only_thing(&g).block(), Some(r.with(modtest::block("oak_log"), "axis", "x")));
+    assert_eq!(query(&mut g, sel, "block_state.id"), entity_query(name, "\"minecraft:oak_log\""));
+    assert_eq!(query(&mut g, sel, "block_state.properties.axis"), entity_query(name, "\"x\""));
+    // 默认状态只写名字
+    g.ok(&format!("data modify entity {sel} block_state.properties.axis set value \"y\""));
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:oak_log\""));
+    g.ok("kill @e[type=block_display]");
+    // 1.21 以前的写法：26.3 不认
+    g.ok(r#"summon block_display ~ ~ ~ {block_state:{Name:"minecraft:stone"}}"#);
+    assert_eq!(query(&mut g, sel, "block_state"), entity_query(name, "\"minecraft:air\""));
 }
 
 /// 能力 commands-entities / 实体的 NBT / 展示实体的键（`text_display`、`item_display`、`interaction` 自己的键和默认值）

@@ -13,6 +13,7 @@ use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::Player;
 use std::collections::HashMap;
+use std::sync::Arc;
 use world::BlockId;
 use world::climate::Climate;
 
@@ -253,6 +254,24 @@ impl Game {
     /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
+        self.limit_crafting();
+    }
+
+    /// 规则 `limited_crafting`：把学会的配方告诉合成格。
+    fn limit_crafting(&mut self) {
+        let on = self.lv.game_rules.on(sim::gamerules::Rule::LIMITED_CRAFTING);
+        let now = on.then(|| self.cmd.engine.recipes());
+        if self.menu.learned.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {
+            // 换了：下次重新算结果
+            (self.menu.learned, self.menu.grid_was) = (now, None);
+        }
+    }
+
+    /// 方块还记着没掷的战利品表时掷一次，装进去。
+    pub(crate) fn unpack_loot(&mut self, p: IVec3, w: &mut impl EditWorld) {
+        if self.lv.entities.get(&p).is_some_and(|b| b.loot.is_some()) {
+            self.with_engine(w, |engine, host| engine.unpack_loot(host, p));
+        }
     }
 
     /// 世界的一刻里，时间加一以后：到点的排期函数。

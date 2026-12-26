@@ -558,6 +558,16 @@ impl Tally {
         self.any = (self.any.0 + 1, Some(who));
     }
 
+    /// 没有一个目标的结果不是 0。
+    pub fn none(&self) -> bool {
+        self.some.0 == 0
+    }
+
+    /// 反馈是不是写成一个目标的那种。
+    pub fn only(&self) -> bool {
+        self.some.0 == 1
+    }
+
     /// `sendFeedback(NON_ZERO)`：一个有用的都没有时报 `zero`。
     pub fn send(self, c: &mut Ctx, s: &Source, zero: Option<&'static str>, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> Res<i32> {
         let (n, who) = &self.some;

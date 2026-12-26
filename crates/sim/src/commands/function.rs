@@ -4,6 +4,7 @@
 use super::args::{KindSet, Members};
 use super::entity::EType;
 use super::ids::{Registry, vanilla};
+use super::loot::Loot;
 use super::nbt::{Compound, Tag};
 use super::tree::Parsed;
 use super::{Commands, err, tree};
@@ -213,6 +214,8 @@ pub(crate) struct TagBook {
     item: HashMap<String, Arc<HashSet<String>>>,
     kind: HashMap<String, Arc<HashSet<String>>>,
     pub particles: HashSet<String>,
+    /// 战利品表、谓词、修饰器、附魔、配方。
+    pub loot: Arc<Loot>,
 }
 
 /// 原版有的标签名：(方块, 物品)。
@@ -271,6 +274,7 @@ impl TagBook {
             item: contents(packs, "item", item),
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
+            loot: Arc::default(),
         }
     }
 }
@@ -344,12 +348,18 @@ pub(crate) struct Library {
     pub gaps: BTreeMap<String, Vec<String>>,
     /// 没载入的函数：(名字, 原因)。
     pub failed: Vec<(String, String)>,
-    pub book: TagBook,
+    pub book: Arc<TagBook>,
 }
 
 impl Library {
-    pub fn load(packs: &[Pack], particles: HashSet<String>) -> Self {
-        let mut lib = Self { book: TagBook::load(packs, particles), ..Default::default() };
+    /// `vanilla` 是官方 jar：只从里面读战利品表这类，标签引擎自己有。
+    pub fn load(vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>) -> Self {
+        let mut book = TagBook::load(&packs, particles);
+        let packs = Arc::new(packs);
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
+        book.loot.check(&book);
+        let packs: &[Pack] = &packs;
+        let mut lib = Self { book: Arc::new(book), ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {

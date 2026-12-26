@@ -123,7 +123,8 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     camera.game.mobs = sim::mob::Mobs::new(seed as u64);
     camera.game.mobs.set_hooks(cfg.hooks.clone());
     // 数据包：世界的 datapacks 目录和模组 jar；不存档的自测世界只有模组的
-    camera.game.cmd.engine = sim::commands::Commands::new(datapacks, &cfg.hooks);
+    // 原版的战利品表、谓词从官方 jar 里读
+    camera.game.cmd.engine = sim::commands::Commands::open(crate::paths::jar().as_deref(), datapacks, &cfg.hooks);
     let mut mob_ids = Vec::new();
     if let Some(w) = &saved {
         // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）

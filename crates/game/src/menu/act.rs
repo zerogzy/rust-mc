@@ -168,6 +168,11 @@ impl Game {
     /// 打开方块的界面（ServerPlayer.openMenu）。`state` = 那个方块；随身界面（位置是 [`HERE`]）= 它像哪个方块。
     pub fn open_menu(&mut self, menu: Menu, state: BlockId, w: &mut impl EditWorld) {
         self.menu_id = self.menu_id % 100 + 1;
+        // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
+        let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };
+        for p in boxes.into_iter().flatten() {
+            self.unpack_loot(p, w);
+        }
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks, self.guns);
         c.viewed = menu.pos() != HERE;

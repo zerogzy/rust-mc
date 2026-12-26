@@ -5,7 +5,7 @@ title @a subtitle [{"text":"羊毛 "},{"score":{"name":"#placed","objective":"de
 title @a title {"text":"demo:done","color":"gold"}
 tellraw @a {"text":"schedule 到点了","color":"green"}
 # 展示实体、掉落物、实体的 NBT（commands-entity-data）：羊毛后面一块缩小的石头、一行朝着镜头的字、三颗钻石
-execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon block_display ~-3 ~1 ~ {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[0.5f,0.5f,0.5f],right_rotation:[0f,0f,0f,1f]},Tags:["demo"]}
+execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon block_display ~-3 ~1 ~ {block_state:"minecraft:stone",transformation:{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[0.5f,0.5f,0.5f],right_rotation:[0f,0f,0f,1f]},Tags:["demo"]}
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon text_display ~2 ~2 ~ {text:{"text":"text_display","color":"aqua"},billboard:"center",Tags:["demo"]}
 execute as @p at @s rotated ~ 0 positioned ^ ^ ^8 run summon item ~-1 ~1 ~ {Item:{id:"minecraft:diamond",count:3},PickupDelay:32767,Tags:["demo"]}
 execute as @e[type=block_display,tag=demo] run data modify entity @s transformation.scale set value [0.75f,0.75f,0.75f]

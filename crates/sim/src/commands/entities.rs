@@ -61,6 +61,8 @@ enum Val {
     /// 文字组件：字符串、列表、复合都行。
     Text,
     Compound,
+    /// 方块状态。
+    Block,
     Transformation,
     /// `Interaction.PlayerAction`
     Action,
@@ -106,8 +108,7 @@ fn keys(kind: ThingKind) -> Vec<(&'static str, Val, Option<Tag>)> {
     match kind {
         ThingKind::Marker => {}
         ThingKind::BlockDisplay => {
-            let air = Compound::from([("Name".to_string(), Tag::String("minecraft:air".into()))]);
-            v.push(("block_state", Val::Compound, Some(Tag::Compound(air))));
+            v.push(("block_state", Val::Block, Some(Tag::String("minecraft:air".into()))));
         }
         ThingKind::ItemDisplay => {
             v.push(("item", Val::Compound, None));
@@ -183,6 +184,7 @@ impl Val {
             Val::Enum(all) => t.as_str().filter(|s| all.contains(s)).map(|s| Tag::String(s.to_string())),
             Val::Text => matches!(t, Tag::String(_) | Tag::List(_) | Tag::Compound(_)).then(|| t.clone()),
             Val::Compound => t.as_compound().map(|_| t.clone()),
+            Val::Block => super::block_nbt::tidy_state(t),
             Val::Transformation => transformation(t),
             Val::Action => {
                 let c = t.as_compound()?;
@@ -275,7 +277,7 @@ impl Thing {
 
     /// `block_display` 的方块；引擎没有这种方块是 None。
     pub fn block(&self) -> Option<BlockId> {
-        super::block_nbt::state(self.data.get("block_state")?.as_compound()?)
+        super::block_nbt::state(self.data.get("block_state")?)
     }
 
     /// `item_display` 的物品。

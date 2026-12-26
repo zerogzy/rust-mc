@@ -148,7 +148,7 @@ fn near(got: Vec3, want: [f32; 3], what: &str) {
 #[test]
 fn collects_block_and_text_displays() {
     let (mut c, mut w) = (controller(&[]), Flat::default());
-    run(&mut c, &mut w, r#"summon block_display 1.5 70 2.25 {block_state:{Name:"minecraft:stone"},transformation:{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#);
+    run(&mut c, &mut w, r#"summon block_display 1.5 70 2.25 {block_state:"minecraft:stone",transformation:{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}}"#);
     run(&mut c, &mut w, "summon marker 2.5 70 2.5");
     run(&mut c, &mut w, "summon interaction 3.5 70 2.5");
     run(&mut c, &mut w, r#"summon text_display -4.5 71 6.75 {text:"hi"}"#);

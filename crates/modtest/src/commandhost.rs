@@ -64,6 +64,13 @@ impl CommandGame {
         Self { commands, host, datapacks, _rules: rules }
     }
 
+    /// 同 [`Self::new`]，原版的战利品表、谓词从官方 jar 里读。
+    pub fn with_jar(jar: &std::path::Path) -> Self {
+        let mut g = Self::new();
+        g.commands = Commands::open(Some(jar), Some(g.datapacks.clone()), &g.host.game.hooks);
+        g
+    }
+
     /// 玩家以 2 级权限执行一行（不带斜杠）。
     pub fn run(&mut self, line: &str) -> Outcome {
         self.run_as(PermissionLevel::Gamemasters, line)

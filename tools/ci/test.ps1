@@ -36,7 +36,8 @@ $localTests = @(
     'jar_waddles_sounds'      # audio：Waddles jar 里的声音
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
     'jar_factory_mechanics'   # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
-    'scenario_levelgen_noise'    # levelgen：原版 jar 里的噪声设置、密度函数
+    'jar_loot_tables'         # sim：原版 jar 里的战利品表、谓词、附魔
+    'scenario_levelgen_noise'   # levelgen：原版 jar 里的噪声设置、密度函数
     'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
     'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
     'scenario_vanilla_terrain'  # world：原版 jar 里的世界生成数据、颜色图

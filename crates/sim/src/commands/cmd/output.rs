@@ -124,7 +124,7 @@ fn particle(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if let Some(t) = a.opt_target("viewers") {
         c.players(s, t)?;
     }
-    let id = a.particle("name")?;
+    let what = a.particle("name")?;
     let pos = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
     // ServerLevel.sendParticles：看得见的距离按玩家所在的格子算
     let far = if a.has("force") { 512.0 } else { 32.0 };
@@ -132,8 +132,9 @@ fn particle(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         return Err(err("commands.particle.failed", &[]));
     }
     let dist = a.opt_coords("delta").map_or(DVec3::ZERO, |p| p.pos(s, c.host));
-    let cmd = ParticleCmd { particle: id, color: None, pos, count: a.opt_int("count").unwrap_or(0) as u32, dist, speed: a.opt_num("speed").unwrap_or(0.0) };
+    let (count, speed) = (a.opt_int("count").unwrap_or(0) as u32, a.opt_num("speed").unwrap_or(0.0));
+    let cmd = ParticleCmd { particle: what.id, color: what.color, scale: what.scale, thing: what.thing, pos, count, dist, speed };
     c.host.level_mut().events.push(Event::Particles(cmd));
-    c.success(s, "commands.particle.success", &[id.as_str()]);
+    c.success(s, "commands.particle.success", &[what.id.as_str()]);
     Ok(1)
 }

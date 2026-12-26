@@ -18,6 +18,7 @@ use glam::IVec3;
 use sim::hooks::Hooks;
 use sim::level::{BlockEntity, Kind, Level, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, PLAYER_SLOTS, SlotAt};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use sim::place::Edits;
 use sim::rules::rules;
@@ -116,6 +117,8 @@ pub struct Container {
     used: u8,
     /// 合成格上次是什么样、那时能合出哪几种、挑了哪一种（Polymorph）。
     pub grid_was: Option<Vec<Slot>>,
+    /// 规则 `limited_crafting` 开着时玩家学会的配方；关着是 None。
+    pub learned: Option<Arc<BTreeSet<String>>>,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
     /// 正拖着平分：哪个键、经过了哪几格。
@@ -163,6 +166,7 @@ impl Container {
             name_for: None,
             used: 0,
             grid_was: None,
+            learned: None,
             outs: Vec::new(),
             chosen: None,
             quick: None,
@@ -363,6 +367,9 @@ impl Container {
                 let n = self.grid_size();
                 if self.grid_was.as_deref() != Some(&inv.craft[..n]) {
                     self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 });
+                    if let Some(known) = &self.learned {
+                        self.outs.retain(|o| sim::commands::may_craft(known, o.name()));
+                    }
                     self.grid_was = Some(inv.craft[..n].to_vec());
                 }
                 self.outs.iter().find(|o| self.chosen == Some(o.id)).or(self.outs.first()).copied()
