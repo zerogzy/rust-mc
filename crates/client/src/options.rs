@@ -17,7 +17,9 @@ pub const SND_PLAYER: usize = 7;
 pub const SND_AMBIENT: usize = 8;
 pub const SND_UI: usize = 10;
 /// 皮肤外层（PlayerModelPart，披风没有）。
-pub const MODEL_PARTS: [&str; 6] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat"];
+pub const MODEL_PARTS: [&str; 7] = ["jacket", "left_sleeve", "right_sleeve", "left_pants_leg", "right_pants_leg", "hat", "cape"];
+/// `cape` 在 [`MODEL_PARTS`] 里的下标。
+pub const CAPE: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Bind {

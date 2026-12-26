@@ -2,7 +2,7 @@
 //!
 //! 只为测试写：一条连接一个线程，只认自己的客户端会发的那种 HTTP。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -63,6 +63,10 @@ struct Data {
     users: Vec<User>,
     profiles: Vec<FakeProfile>,
     tokens: HashMap<String, Token>,
+    /// 暂时失效的访问令牌：只能拿去刷新或者吊销。
+    stale: HashSet<String>,
+    /// 收到的请求的路径，按次序。
+    requests: Vec<String>,
     /// serverId → （角色，登记时的 IP）。
     joined: HashMap<String, (Uuid, String)>,
     /// 材质的 SHA-1 → 内容。
@@ -175,6 +179,22 @@ impl FakeServer {
         self.shared.data.lock().unwrap().asked.clone()
     }
 
+    /// 收到过的请求的路径（不带查询串），按次序。一收到就记，这时还没有处理。
+    pub fn requests(&self) -> Vec<String> {
+        self.shared.data.lock().unwrap().requests.clone()
+    }
+
+    /// 没吊销的令牌有几个，暂时失效的也算。
+    pub fn token_count(&self) -> usize {
+        self.shared.data.lock().unwrap().tokens.len()
+    }
+
+    /// 现有的令牌都变成规范里的「暂时失效」：不能验证、不能登记，还能刷新。
+    pub fn expire_tokens(&self) {
+        let d = &mut *self.shared.data.lock().unwrap();
+        d.stale.extend(d.tokens.keys().cloned());
+    }
+
     /// 签名公钥，PEM。
     pub fn public_key() -> String {
         key().to_public_key().to_public_key_pem(LineEnding::LF).expect("RSA 公钥能写成 PEM")
@@ -248,6 +268,7 @@ impl Shared {
         let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
         let Ok(copy) = c.try_clone() else { return };
         let Some(q) = read_request(&mut BufReader::new(copy)) else { return };
+        self.data.lock().unwrap().requests.push(q.path.clone());
         let ip = c.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default();
         loop {
             let answer = self.data.lock().unwrap().answer.clone();
@@ -300,6 +321,11 @@ impl Shared {
             let t = field("accessToken").and_then(|a| d.tokens.get(a)).ok_or(BAD_TOKEN)?;
             if field("clientToken").is_some_and(|c| c != t.client) { Err(BAD_TOKEN) } else { Ok(t.clone()) }
         };
+        // 除了刷新，暂时失效的也不行
+        let check_live = |d: &Data| match field("accessToken") {
+            Some(a) if d.stale.contains(a) => Err(BAD_TOKEN),
+            _ => check(d),
+        };
         match (q.method.as_str(), path) {
             ("GET", "") => Ok(Some(json!({
                 "meta": {
@@ -335,7 +361,7 @@ impl Shared {
                 d.tokens.remove(field("accessToken").expect("上面查过"));
                 Ok(Some(self.issue(d, t)))
             }
-            ("POST", "authserver/validate") => check(d).map(|_| None),
+            ("POST", "authserver/validate") => check_live(d).map(|_| None),
             ("POST", "authserver/invalidate") => {
                 d.tokens.remove(field("accessToken").unwrap_or_default());
                 Ok(None)
@@ -347,7 +373,7 @@ impl Shared {
                 Ok(None)
             }
             ("POST", "sessionserver/session/minecraft/join") => {
-                let t = check(d)?;
+                let t = check_live(d)?;
                 let id = t.profile.filter(|p| Some(unsigned(*p).as_str()) == field("selectedProfile")).ok_or(BAD_TOKEN)?;
                 let ip = d.join_ip.clone().unwrap_or_else(|| ip.to_owned());
                 d.joined.insert(field("serverId").unwrap_or_default().to_owned(), (id, ip));

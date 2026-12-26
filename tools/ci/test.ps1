@@ -20,45 +20,56 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 if ($Ci -eq $Local) { throw '用法：tools/ci/test.ps1 -Ci 或 -Local（二选一）' }
 
-# 整个集成测试文件（crates/<包>/tests/<名字>.rs、mods/<包>/tests/<名字>.rs）。按名字算，各个包里同名的一起算。
+# 合成一个程序的集成测试（crates/<包>/tests/<程序>/main.rs，mods/<包>/ 下同样）里归本机的模块：程序名 → 模块名（文件名）。
+# 按名字算，各个包里同名的程序、模块一起算。
+$localModules = [ordered]@{
+    'scenario' = @(
+        'mod_resources'         # assets、audio、modjar、modtest、world：原版 jar 和 run/mods/ 里的窗户 jar（sim 的单独成程序，在下面）
+        'mcwwindows'            # mcwwindows：窗户 jar
+        'mcwfurnitures'         # mcwfurnitures：家具 jar
+        'levelgen_noise'        # levelgen：原版 jar 里的噪声设置、密度函数
+        'levelgen_biomes'       # levelgen：原版 jar 里的群系和路由
+        'levelgen_surface'      # levelgen：原版 jar 里的地表规则
+        'vanilla_terrain'       # world：原版 jar 里的世界生成数据、颜色图
+        'chunk_wire_vanilla'    # world：原版 jar 里的世界生成数据（不读 jar 的 chunk_wire 在 CI 上跑）
+        'vanilla_biomes'        # sim：同上
+        'vanilla_features'      # world：原版 jar 里的地形和地物
+        'vanilla_features_far'  # world：同上
+        'vanilla_spawn'         # game：原版 jar 里的地形和地物
+        'vanilla_structures'    # world：原版 jar 里的地形，加仓库里的结构测试包
+        'vanilla_structures_save' # world：同上
+        'commands_structure'    # sim：同上
+        'commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
+        'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
+    )
+    'integration' = @(
+        'mod_asset_errors'      # assets：原版 jar
+        'jar_resource_packs'    # assets：原版 jar（没选资源包时读出来的和官方的一样）
+        'jar_far_roofs'         # assets：原版 jar（半砖、楼梯、玻璃在远景里的材质和网格）
+        'jar_coverage'          # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
+        'jar_compat_bridge'     # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
+        'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
+        'jar_compat_bridge_furniture' # jvmbridge：家具 jar、原版 jar
+        'jar_compat_bridge_waddles' # jvmbridge：run/mods/ 里的 Waddles jar（走桥和移植版逐项比）
+        'jar_waddles'           # waddles：run/mods/ 里的 Waddles jar
+        'jar_waddles_sounds'    # audio：Waddles jar 里的声音
+        'jar_vanilla_structures' # world：原版 jar 里的地形加结构测试包，和原版 26.3 导出的起点、方块逐格比
+        'jar_levelgen_placement' # levelgen：原版 jar 里的地物、放置配置、群系清单
+        'jar_levelgen_features' # levelgen：同上，加结构模板
+        'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
+        'jar_structure_jigsaw'  # structure：同上
+        'jar_shaderpack_pilots' # shaderpack：reference/参考光影 下的 Derivative、iterationT（也可以用环境变量 RMC_SHADERPACKS 指定）
+    )
+    'integration_mods' = @(
+        'jar_factory_mechanics' # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
+        'jar_vanilla_providers' # sim：原版 jar 里的数值提供器、谓词
+    )
+}
+# 单独成一个程序的集成测试（crates/<包>/tests/<名字>.rs，mods/<包>/ 下同样）里归本机的，整个程序都在本机跑。按名字算，同名的一起算。
 $localTests = @(
-    'scenario_mod_resources'  # assets、audio、modjar、modtest、sim、world：原版 jar 和 run/mods/ 里的窗户 jar
-    'mod_asset_errors'        # assets：原版 jar
-    'jar_resource_packs'      # assets：原版 jar（没选资源包时读出来的和官方的一样）
-    'jar_far_roofs'           # assets：原版 jar（半砖、楼梯、玻璃在远景里的材质和网格）
-    'jar_coverage'            # mcwwindows：窗户 jar 和原版 jar；ls_spooky_foods：Spooky Foods jar 和原版 jar；mcwfurnitures：家具 jar 和原版 jar
-    'scenario_mcwwindows'     # mcwwindows：窗户 jar
-    'scenario_mcwfurnitures'  # mcwfurnitures：家具 jar
-    'jar_compat_bridge'       # jvmbridge：run/mods/ 里的 Macaw jar（含家具）
-    'jar_compat_bridge_foods' # jvmbridge：Spooky Foods jar、原版 jar
-    'jar_compat_bridge_furniture' # jvmbridge：家具 jar、原版 jar
-    'jar_compat_bridge_waddles' # jvmbridge：run/mods/ 里的 Waddles jar（走桥和移植版逐项比）
-    'jar_menu_texture'      # mcwfurnitures：家具 jar 里的界面贴图
-    'jar_waddles'             # waddles：run/mods/ 里的 Waddles jar
-    'jar_waddles_sounds'      # audio：Waddles jar 里的声音
+    'scenario_mod_resources'  # sim：窗户 jar
     'jar_recipes_loot'        # sim：run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
-    'jar_vanilla_providers'   # sim：原版 jar 里的数值提供器、谓词
-    'jar_factory_mechanics'   # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
-    'scenario_levelgen_noise'    # levelgen：原版 jar 里的噪声设置、密度函数
-    'scenario_levelgen_biomes'   # levelgen：原版 jar 里的群系和路由
-    'scenario_levelgen_surface'  # levelgen：原版 jar 里的地表规则
-    'scenario_vanilla_terrain'  # world：原版 jar 里的世界生成数据、颜色图
-    'scenario_chunk_wire_vanilla' # world：原版 jar 里的世界生成数据（不读 jar 的 scenario_chunk_wire 在 CI 上跑）
-    'scenario_vanilla_biomes'   # sim：同上
-    'scenario_vanilla_features'     # world：原版 jar 里的地形和地物
-    'scenario_vanilla_features_far' # world：同上
-    'scenario_vanilla_spawn'        # game：原版 jar 里的地形和地物
-    'scenario_vanilla_structures'      # world：原版 jar 里的地形，加仓库里的结构测试包
-    'scenario_vanilla_structures_save' # world：同上
-    'scenario_commands_structure'      # sim：同上
-    'scenario_commands_terrain'        # sim：原版 jar 里的地形、群系、兴趣点标签
-    'scenario_commands_terrain_edit'   # sim：同上，加仓库里的结构测试包
-    'jar_vanilla_structures'           # world：同上，和原版 26.3 导出的起点、方块逐格比
-    'jar_levelgen_placement'    # levelgen：原版 jar 里的地物、放置配置、群系清单
-    'jar_levelgen_features'      # levelgen：同上，加结构模板
-    'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
-    'jar_structure_jigsaw'    # structure：同上
-    'jar_shaderpack_pilots'   # shaderpack：reference/参考光影 下的 Derivative、iterationT（也可以用环境变量 RMC_SHADERPACKS 指定）
+    'jar_menu_texture'        # mcwfurnitures：家具 jar 里的界面贴图
 )
 # 写在 src 里的单元测试：测试名里含这些串的。
 $localUnit = @(
@@ -122,9 +133,32 @@ try {
         }
     }
 
-    $tests = @($targets | Where-Object { @($_.kind) -contains 'test' } | ForEach-Object { $_.name } | Sort-Object -Unique)
-    $missing = @($localTests | Where-Object { $tests -notcontains $_ })
-    if ($missing.Count) { throw "清单里的集成测试在当前代码里没有：$($missing -join '、')（改名或删掉了就同步改清单）" }
+    # 集成测试程序分两种：tests/<程序>/main.rs 合成的，按模块分两半；tests/<名字>.rs 单独的，整个归一半。
+    $testTargets = @($targets | Where-Object { @($_.kind) -contains 'test' })
+    $isMerged = { $_.src_path -match '[\\/]main\.rs$' }
+    $merged = @($testTargets | Where-Object $isMerged | ForEach-Object { $_.name } | Sort-Object -Unique)
+    $alone = @($testTargets | Where-Object { -not (& $isMerged) } | ForEach-Object { $_.name } | Sort-Object -Unique)
+    $both = @($merged | Where-Object { $alone -contains $_ })
+    if ($both.Count) { throw "$($both -join '、') 在有的包里是合成的程序、在有的包里是单独的：--test 按名字选，分不开，改个名字" }
+    $missing = @($localTests | Where-Object { $alone -notcontains $_ })
+    if ($missing.Count) { throw "清单里单独的集成测试程序在当前代码里没有：$($missing -join '、')（改名、删掉或合进 scenario、integration 了就同步改清单）" }
+    $missing = @($localModules.Keys | Where-Object { $merged -notcontains $_ })
+    if ($missing.Count) { throw "清单里合成的集成测试程序在当前代码里没有：$($missing -join '、')（改名或删掉了就同步改清单）" }
+
+    # 合成的程序按"模块名::"过滤。过滤是子串匹配，所以列出测试名核对：每个串至少对上一个，而且对上的都在这个模块里。
+    foreach ($p in $localModules.Keys) {
+        if (-not @($localModules[$p]).Count) { throw "清单里 $p 下面一个模块都没有：不带过滤串会把整个程序都跑了" }
+        Invoke-Cargo "列出 $p 的测试" @('test', '--workspace', '--locked', '--test', $p, '--', '--list') -Must |
+            Tee-Object -Variable listing | Out-Null
+        $names = @($listing | ForEach-Object { "$_" } | Where-Object { $_ -match ': test$' } | ForEach-Object { $_ -replace ': test$', '' })
+        foreach ($m in $localModules[$p]) {
+            $hit = @($names | Where-Object { $_.Contains("${m}::") })
+            if (-not $hit.Count) { throw "清单里 $p 的模块 $m 一个测试都对不上（改名或删掉了就同步改清单）" }
+            $stray = @($hit | Where-Object { -not $_.StartsWith("${m}::") })
+            if ($stray.Count) { throw "清单里 $p 的模块 $m 还会对上别的模块的测试：$($stray -join '、')（改个不互相包含的名字）" }
+            "清单 ${p} 的 ${m} 对上 $($hit.Count) 个测试"
+        }
+    }
 
     # 单元测试的过滤串：先编出所有包的单元测试程序，列出测试名，每个过滤串至少要对上一个。
     Invoke-Cargo '列出单元测试' @('test', '--workspace', '--locked', '--lib', '--bins', '--', '--list') -Must |
@@ -140,14 +174,22 @@ try {
     if ($Ci) {
         $skip = @(); foreach ($u in $localUnit) { $skip += @('--skip', $u) }
         Invoke-Cargo '单元测试' (@('test', '--workspace', '--locked', '--no-fail-fast', '--lib', '--bins', '--') + $skip)
+        foreach ($p in $merged) {
+            $skip = @(); foreach ($m in $localModules[$p]) { $skip += @('--skip', "${m}::") }
+            Invoke-Cargo "集成测试 $p" (@('test', '--workspace', '--locked', '--no-fail-fast', '--test', $p, '--') + $skip)
+        }
         $sel = @('test', '--workspace', '--locked', '--no-fail-fast', '--examples')
-        foreach ($n in $tests) { if ($localTests -notcontains $n) { $sel += @('--test', $n) } }
-        Invoke-Cargo '集成测试和示例' $sel
+        foreach ($n in $alone) { if ($localTests -notcontains $n) { $sel += @('--test', $n) } }
+        Invoke-Cargo '单独的集成测试和示例' $sel
         Invoke-Cargo '文档测试' @('test', '--workspace', '--locked', '--no-fail-fast', '--doc')
     } else {
+        foreach ($p in $localModules.Keys) {
+            $only = @($localModules[$p] | ForEach-Object { "${_}::" })
+            Invoke-Cargo "集成测试 $p（本机）" (@('test', '--workspace', '--locked', '--no-fail-fast', '--test', $p, '--') + $only)
+        }
         $sel = @('test', '--workspace', '--locked', '--no-fail-fast')
         foreach ($n in $localTests) { $sel += @('--test', $n) }
-        Invoke-Cargo '集成测试（本机）' $sel
+        Invoke-Cargo '单独的集成测试（本机）' $sel
         Invoke-Cargo '单元测试（本机）' (@('test', '--workspace', '--locked', '--no-fail-fast', '--lib', '--bins', '--') + $localUnit)
     }
 } finally {
