@@ -5,6 +5,8 @@ use std::sync::Arc;
 use net::{Address, ClientConfig, ConnectError, Net, Pending, Scheme, ServerAuth, Target};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, Protocols, RegistryAccess};
 
+use crate::replica::Replica;
+
 /// 没写端口时用的，和专用服务器的默认值一样。
 pub const DEFAULT_QUIC_PORT: u16 = 25565;
 pub const DEFAULT_WS_PORT: u16 = 25566;
@@ -83,6 +85,8 @@ impl From<ConnectError> for Failure {
 pub struct RemoteSession {
     pub connection: ClientConnection,
     pub registries: Arc<RegistryAccess>,
+    /// 开世界之前收到的都在这里。
+    pub replica: Replica,
 }
 
 pub enum Progress {
@@ -139,7 +143,7 @@ impl Connector {
                 connection.disconnect(reason.clone());
                 return Progress::Failed(Failure::lost(reason));
             }
-            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries }));
+            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries, replica: Replica::default() }));
         }
         if c.protocol() == Some(ConnectionProtocol::Configuration) {
             *step = Step::Configuring;

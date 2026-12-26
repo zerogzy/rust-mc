@@ -1,11 +1,12 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
+use crate::action::{self, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
+use crate::sync::{Seen, position};
 use crate::play::{self, Acks};
-use crate::sync::Seen;
 use crate::sync::chunk::Chunks;
 use game::access::EditWorld;
 use game::drops::Rng;
@@ -17,7 +18,7 @@ use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
 use protocol::game::chunk::ServerboundChunkBatchReceived;
 use protocol::{
-    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, ServerConnectionListener, ServerData,
+    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::commands::ServerHost;
@@ -39,6 +40,8 @@ pub struct ServerPlayer {
     pub id: Option<u32>,
     /// 已经发给他的是什么。
     pub seen: Seen,
+    /// 他以为自己在哪；自己走路的人才用。
+    position: position::Seen,
     /// 等着确认的挖和放。
     acks: Acks,
     /// 他的玩家列表里有谁。
@@ -55,14 +58,20 @@ impl ServerPlayer {
     }
 }
 
+/// 要替玩家办的一件事。聊天、命令和动作排在一个队里：先点了再打字的，不能反过来办。
+enum Incoming {
+    Say(Request),
+    Act(Upstream),
+}
+
 pub struct Server {
     listener: ServerConnectionListener,
     /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
     pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
-    /// 收到还没办的聊天、命令和补全，按收到的先后。
-    inbox: Vec<(ConnectionHandle, Request)>,
+    /// 收到还没办的，按收到的先后。
+    inbox: Vec<(ConnectionHandle, Incoming)>,
     /// 声音的音高这类只管好听的随机数，不动世界的。
     rng: Rng,
     /// 告诉过客户端有东西在飞，没有了要再说一声。
@@ -135,7 +144,7 @@ impl Server {
         for e in &events {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), position: Default::default(), acks: Acks::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -145,8 +154,20 @@ impl Server {
                         }
                         continue;
                     }
+                    match action::read(packet) {
+                        Some(Ok(up)) => {
+                            self.inbox.push((connection.clone(), Incoming::Act(up)));
+                            continue;
+                        }
+                        // 照原版解不开包时断开
+                        Some(Err(e)) => {
+                            connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
+                            continue;
+                        }
+                        None => {}
+                    }
                     match play::read(packet).or_else(|| Request::read(packet).map(|r| r.map(|r| vec![r]))) {
-                        Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), r))),
+                        Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), Incoming::Say(r)))),
                         Some(Err(reason)) => connection.disconnect(reason),
                         None => {}
                     }
@@ -164,9 +185,18 @@ impl Server {
 
     /// 同 [`Self::requests`]，`host` 是专用服务器的名单和连接。
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
-        for (from, request) in std::mem::take(&mut self.inbox) {
+        for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
             let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
+            let request = match incoming {
+                Incoming::Say(request) => request,
+                Incoming::Act(up) => {
+                    if let Some(who) = p.id {
+                        game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                    }
+                    continue;
+                }
+            };
             match (request, p.id) {
                 (Request::Action { action, sequence }, id) => {
                     if let Some(id) = id {
@@ -256,8 +286,8 @@ impl Server {
         self.show(game, shows, &flying, landed, at);
     }
 
-    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。
-    pub fn effects_of(&mut self, game: &mut Game, mut round: Round, at: &dyn Fn(IVec3) -> BlockId) {
+    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。只取走表现，别的留着给后面的人看。
+    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, at: &dyn Fn(IVec3) -> BlockId) {
         let mut shows = Vec::new();
         let mut flying = Vec::new();
         for (_, t) in &mut round.people {
@@ -329,8 +359,33 @@ impl Server {
             if ticked {
                 seen.tick();
             }
-            p.turn(game, |g| seen.send(g, &p.connection, ticked));
+            p.turn(game, |g| {
+                seen.send(g, &p.connection, ticked);
+                if p.id.is_some() {
+                    seen.inventory.send(g, &p.connection, ticked);
+                }
+            });
             p.seen = seen;
+        }
+    }
+
+    /// 收他报的走到哪了、转到哪了。返回动了没有，None = 不是这种包。数不对的断开。
+    pub fn walked(&mut self, game: &mut Game, from: &ConnectionHandle, packet: &Received) -> Option<bool> {
+        let p = self.players.iter_mut().find(|p| p.connection == *from)?;
+        match game.as_player(p.id?, |g| p.position.packet(packet, g))? {
+            Err(reason) => {
+                from.disconnect(reason);
+                Some(false)
+            }
+            Ok(moved) => moved,
+        }
+    }
+
+    /// 一刻走完：被挪走了的人告诉他在哪。
+    pub fn send_positions(&mut self, game: &mut Game) {
+        for p in &mut self.players {
+            let Some(id) = p.id else { continue };
+            game.as_player(id, |g| p.position.send(g, &p.connection));
         }
     }
 

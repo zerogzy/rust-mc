@@ -231,9 +231,13 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_player_sync;
+#[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_effects;
+#[cfg(test)]
+mod scenario_net_inventory;
 #[cfg(test)]
 mod scenario_chunk_sync;
 #[cfg(test)]
@@ -250,6 +254,8 @@ mod scenario_player_experience;
 mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
+#[cfg(test)]
+mod scenario_remote_world;
 #[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
@@ -304,6 +310,8 @@ mod action_play;
 mod play_ai;
 mod worldgen_play;
 mod player_model;
+mod people;
+mod people_view;
 mod parkour;
 mod camctl;
 #[cfg(test)]
@@ -548,6 +556,8 @@ struct App {
     wardrobe: Option<skins::Wardrobe>,
     /// 拿枪的手现在用的皮肤。
     own_skin: Option<Arc<account::Image>>,
+    /// 别的玩家这一帧的外观。
+    looks: people::Looks,
     pools: Arc<jobs::Pools>,
     /// 现在的视距和远景级数（设置里的，命令行可以盖过）。
     view: i32,
@@ -766,7 +776,17 @@ impl App {
     fn deliver_chunks(&mut self) {
         let c = &mut self.camera;
         let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
+        // 服务器的地形这边算不出气候，随整列发来（openspec 变更 remote-world）
+        let mut climates = Vec::new();
+        if c.remote() {
+            climates.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(k, _) = c { Some(*k) } else { None }));
+        }
         self.streamer.receive(changes);
+        for k in climates {
+            if let Some(climate) = self.camera.replica.chunk.climate(k.0, k.1) {
+                self.streamer.store.set_climate(k, climate);
+            }
+        }
     }
 
     fn pump_world(&mut self) {
@@ -1428,6 +1448,7 @@ impl App {
                         (pl.old_pos, pl.y_rot, pl.x_rot, pl.flying) = (pl.pos, 180.0, 0.0, true);
                     }
                 }
+                "people" => people_view::scene(&mut self.camera),
                 m if m.starts_with("things") => self.things_scene(m[6..].trim_start_matches(':')),
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
                 // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
@@ -1970,6 +1991,11 @@ impl App {
             let target = glam::DVec3::new(pp.x, pp.y + p.eye_height_target() as f64 / 2.0, pp.z);
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
+            let eye = people::Eye { pos: cam_pos, turn: glam::Quat::from_mat4(&camera.view).conjugate(), yaw: p.y_rot + if self.camera.camera_type == camera::CameraType::ThirdFront { 180.0 } else { 0.0 }, pt };
+            people::emit(&mut entities, &self.camera.replica, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
+            if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
+                people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
+            }
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
@@ -4841,6 +4867,9 @@ impl App {
     fn dress(&mut self) {
         if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
             mp.poll();
+            if let Some(s) = mp.take_ready() {
+                self.join_world(*s);
+            }
         }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
         let Some(login) = g.login.as_mut() else { return };
@@ -4853,6 +4882,13 @@ impl App {
             guns::look::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
             self.own_skin = Some(i);
         }
+        let r = &self.camera.replica;
+        // 他们开没开着披风还没有发过来，当成开着
+        self.looks.clear();
+        for o in r.entities.people.list().iter().filter_map(|p| r.chat.profiles.get(&p.uuid)) {
+            let skin = w.skin(o, login.server(), true);
+            self.looks.insert(o.id, w.look(&skin, true));
+        }
         for p in w.take_uploads() {
             if let Some(r) = self.renderer.as_mut() {
                 r.put_skin(p);
@@ -4862,6 +4898,7 @@ impl App {
 
     fn frame(&mut self, el: &ActiveEventLoop) {
         self.dress();
+        self.check_lost();
         let now = Instant::now();
         // 用相邻两帧开始时刻的间隔（包含画画面的时间），否则游戏时间会比真实时间慢。
         // 最多补 0.5 秒（物理每帧最多补跑 10 刻，和原版一样）。
@@ -5501,12 +5538,6 @@ impl App {
     /// 地形建不出来时说明原因，留在原来的画面。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) -> Result<(), String> {
         self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
-        self.light_window = 0;
-        self.maps.forget();
-        if let Some(g) = self.gui.as_mut() {
-            g.forget_tips();
-        }
-        self.fx.reset();
         let root = paths::saves();
         let (preset, settings) = self.args.world();
         let cfg = session::Config {
@@ -5525,6 +5556,49 @@ impl App {
             hooks: hooks::shared(),
         };
         let o = session::open(&cfg, loaded, new.as_ref(), dir)?;
+        self.enter_world(o)?;
+        if new.is_some() {
+            self.save_world(); // 马上落盘，世界列表里才看得到
+        }
+        Ok(())
+    }
+
+    /// 进服务器的世界（openspec 变更 remote-world）：地形、区块都等它发，这边不生成、不存档。
+    fn start_remote(&mut self, s: multiplayer::connect::RemoteSession) -> Result<(), String> {
+        let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
+        let view = self.view.min(s.replica.chunk.radius.max(2));
+        let root = paths::saves();
+        let cfg = session::Config {
+            root: &root,
+            view,
+            lod_levels: 0,
+            pools: self.pools.clone(),
+            options: &self.options,
+            seed: 0,
+            preset: "minecraft:flat",
+            settings: None,
+            bench: false,
+            eye: 0.0,
+            start: None,
+            time: None,
+            hooks: hooks::shared(),
+        };
+        let mut o = session::open(&cfg, None, None, "")?;
+        o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
+        o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
+        o.camera.join(s.connection, s.replica);
+        self.map.reset(None);
+        self.enter_world(o)
+    }
+
+    /// 换成打开好的这个世界。
+    fn enter_world(&mut self, o: session::Opened) -> Result<(), String> {
+        self.light_window = 0;
+        self.maps.forget();
+        if let Some(g) = self.gui.as_mut() {
+            g.forget_tips();
+        }
+        self.fx.reset();
         let sv = o.save;
         (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
@@ -5533,10 +5607,12 @@ impl App {
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
-        if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
-            self.camera.set_me(who(login))?;
+        if !self.camera.remote() {
+            if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
+                self.camera.set_me(who(login))?;
+            }
+            self.camera.set_lan(self.lan_options());
         }
-        self.camera.set_lan(self.lan_options());
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
             g.chat.clear();
@@ -5552,10 +5628,39 @@ impl App {
         (self.save, self.last_save) = (sv, Instant::now());
         self.in_world = true;
         self.menu = None;
-        if new.is_some() {
-            self.save_world(); // 马上落盘，世界列表里才看得到
-        }
         Ok(())
+    }
+
+    /// 连上了，开世界要的也到了。
+    fn join_world(&mut self, s: multiplayer::connect::RemoteSession) {
+        let t = Instant::now();
+        let connection = s.connection.handle().clone();
+        match self.start_remote(s) {
+            Ok(()) => {
+                self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
+                self.set_grab(true);
+                self.hold_pressed();
+            }
+            Err(e) => {
+                let why = protocol::Component::literal(e);
+                connection.disconnect(why.clone());
+                if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+                    (mp.link, mp.playing) = (multiplayer::Link::Failed(multiplayer::connect::Failure::lost(why)), false);
+                }
+            }
+        }
+    }
+
+    /// 每帧一次：服务器断开了就回菜单说原因。
+    fn check_lost(&mut self) {
+        if !self.in_world || !self.camera.remote() {
+            return;
+        }
+        let Some(why) = self.camera.replica.lost.take() else { return };
+        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+            mp.link = multiplayer::Link::Failed(multiplayer::connect::Failure::lost(why));
+        }
+        self.close_world();
     }
 
     /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
@@ -5595,6 +5700,10 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 服务器的世界由它存
+        if self.camera.remote() {
+            return self.camera.leave_server();
+        }
         // 先让来客知道，再慢慢存盘
         self.camera.game.unpublish();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
@@ -5628,7 +5737,17 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             (g.sign, g.page, g.screen, g.death, g.modes) = (None, None, None, None, None);
         }
-        self.menu = self.gui.as_mut().map(|g| Menu::title(g, &self.options, false));
+        let remote = self.camera.remote();
+        self.menu = self.gui.as_mut().map(|g| match (remote, &mut g.multiplayer) {
+            (true, Some(mp)) => {
+                mp.playing = false;
+                Menu::left_server(g, &self.options)
+            }
+            _ => Menu::title(g, &self.options, false),
+        });
+        if remote {
+            self.set_grab(false);
+        }
     }
 
     /// 打开暂停菜单。
@@ -7714,6 +7833,7 @@ fn main() {
         packs_play: None,
         wardrobe: None,
         own_skin: None,
+        looks: Default::default(),
         pools,
         view,
         lod_levels,

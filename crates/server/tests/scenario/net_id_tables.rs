@@ -162,6 +162,8 @@ fn component_names(i: &ItemStack) -> Vec<&'static str> {
 
 /// 子进程从这个环境变量拿包的字节（十六进制）。有它就是在子进程里。
 const CHILD: &str = "RMC_TEST_NET_ID_TABLES";
+/// 父进程里枪、名字、烟花的编号。
+const CHILD_IDS: &str = "RMC_TEST_NET_ID_TABLES_IDS";
 /// 子进程全部查完以后印出来，后面是三个编号。
 const DONE: &str = "RMC-CHILD-DONE:";
 
@@ -171,6 +173,16 @@ fn 两个进程的表不一样() {
     if let Ok(hex) = std::env::var(CHILD) {
         let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("十六进制")).collect();
         let r = &mut ByteReader::new(&data);
+        // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那把枪
+        let theirs: Vec<u32> = std::env::var(CHILD_IDS).expect("父进程的编号").split_whitespace().map(|n| n.parse().expect("编号")).collect();
+        let past = |want: u32, make: &dyn Fn(u32) -> u32| assert!((1..=want + 1).any(|n| make(n) > want), "编号错不开");
+        past(theirs[0], &|n| {
+            let mut s = named("ak47");
+            gun::change(&mut s, |b| b.load(n));
+            s.tag
+        });
+        past(theirs[1], &|n| title_id(&format!("别的名字 {n}")));
+        past(theirs[2], &|n| firework_id(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }));
         let mut next = || read(&decode(r)).expect("子进程应读得出来").stack.expect("不是空的");
         let (gun, fire) = (next(), next());
         check_rifle(&gun);
@@ -179,12 +191,6 @@ fn 两个进程的表不一样() {
         return;
     }
 
-    // 先登记几个别的，编号就和什么都没登记的进程错开了
-    for n in 1..=5 {
-        title_id(&format!("别的名字 {n}"));
-        gun::change(&mut named("ak47"), |b| b.load(n));
-        firework_id(&Firework { flight: 10 + n as u8, bursts: vec![] });
-    }
     let gun = rifle();
     check_rifle(&gun);
     let fire = Stack { tag: firework_id(&rocket()), count: 5, ..named("firework_rocket") };
@@ -196,6 +202,7 @@ fn 两个进程的表不一样() {
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
+        .env(CHILD_IDS, format!("{} {} {}", gun.tag, gun.title, fire.tag))
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

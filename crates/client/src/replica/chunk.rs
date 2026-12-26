@@ -80,6 +80,11 @@ impl Chunks {
         self.cols.keys().copied()
     }
 
+    /// 世界从哪一层到哪一层；名字表来了才知道。
+    pub fn height(&self) -> Option<LevelHeight> {
+        self.names.as_ref().map(|n| n.0)
+    }
+
     /// 服务器随整列发来的气候。单人的不带。
     pub fn climate(&self, cx: i32, cz: i32) -> Option<Climate> {
         self.cols.get(&(cx, cz))?.1
@@ -91,11 +96,6 @@ impl Chunks {
         let mut out = std::mem::take(&mut self.out);
         out.extend(self.cols.keys().map(|&c| Change::Unload(c)));
         *self = Self { out, rev: self.rev, pending: self.pending.renewed(), ..Default::default() };
-    }
-
-    /// 世界从哪一层到哪一层；名字表还没来是 None。
-    pub fn height(&self) -> Option<LevelHeight> {
-        self.names.as_ref().map(|n| n.0)
     }
 
     /// 这一格是什么；没有这一列是空气。

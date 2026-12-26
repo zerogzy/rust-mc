@@ -259,8 +259,9 @@ impl DedicatedServer {
 
         let Level { game, edit, round, view, .. } = &mut self.level;
         self.server.chat(game);
-        self.server.effects_of(game, std::mem::take(round), &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.effects_of(game, round,&|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         self.server.send(game);
+        self.server.send_positions(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
 
@@ -288,7 +289,11 @@ impl DedicatedServer {
                 // 客户端自己回的，不是玩家在动
                 ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
-                ServerEvent::Packet { connection, .. } => {
+                ServerEvent::Packet { connection, packet } => {
+                    // 站着不动也隔一阵报一次，不算在玩（空闲踢出）
+                    if self.server.walked(&mut self.level.game, &connection, &packet) == Some(false) {
+                        continue;
+                    }
                     if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
                         p.last_action = Instant::now();
                     }
@@ -368,6 +373,11 @@ impl DedicatedServer {
 
     pub fn game_mut(&mut self) -> &mut Game {
         &mut self.level.game
+    }
+
+    /// 刚走完的那一刻的结果。
+    pub fn round(&self) -> &::game::Round {
+        &self.level.round
     }
 
     /// 那一格是什么；没加载是 None。
