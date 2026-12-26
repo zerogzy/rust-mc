@@ -48,15 +48,6 @@
 - **WHEN** 画坐着的狼、狐狸、猫，睡着的狐狸，躺着的猫，低头吃草的羊
 - **THEN** 坐着的和站着的高度不同，也不陷进地里；睡着的狐狸更矮；躺着的猫侧倒，宽过站着时的一倍半；吃草的羊头低下去
 
-### Requirement: 装上 Better Animal Models
-
-装了 `betteranimalmodels` 时，这七种动物 SHALL 用它的模型和贴图，和这个变更以前一样。
-
-#### Scenario: 用它的模型
-
-- **WHEN** 只装 `betteranimalmodels`，加载动物的模型
-- **THEN** 不登记原版的渲染器，画的是 Better Animal Models 的
-
 ### Requirement: 换资源包时动物跟着换
 
 游戏开着换资源包时，动物的贴图 SHALL 和方块贴图在同一帧换成新选的包里的，不用重启。
