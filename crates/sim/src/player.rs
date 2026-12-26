@@ -202,10 +202,11 @@ pub struct Player {
     pub burden: f32,
     /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
     pub sting: u32,
-    /// /fly 给的飞行、/god 无敌、/speed 的速度倍数（外面每刻填）。
+    /// 模组给的飞行、无敌（`Cmd::SetAbilities`）；不存档，重生后没有。
     pub wings: bool,
     pub god: bool,
-    pub quick: f32,
+    /// 移动速度属性上的修饰符（`Cmd::SetSpeedModifier`，`ADD_MULTIPLIED_BASE`）；不存档，重生后没有。
+    pub speed_modifiers: Vec<(world::Identifier, f32)>,
     /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForPlayer,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
@@ -317,7 +318,7 @@ impl Player {
             sting: 0,
             wings: false,
             god: false,
-            quick: 1.0,
+            speed_modifiers: Vec::new(),
             world: Default::default(),
             scoping: 0,
             shaking: 0,
@@ -630,7 +631,14 @@ impl Player {
         let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
-        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * self.quick * speed
+        let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
+        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
+    }
+
+    /// 换掉移动速度属性上这个 id 的修饰符；None 是去掉。
+    pub fn set_speed_modifier(&mut self, id: world::Identifier, amount: Option<f32>) {
+        self.speed_modifiers.retain(|m| m.0 != id);
+        self.speed_modifiers.extend(amount.map(|a| (id, a)));
     }
 
     /// 原版 Entity.turn：鼠标位移 × 0.15 度。
