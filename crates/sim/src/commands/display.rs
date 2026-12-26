@@ -5,10 +5,9 @@ use super::{Commands, Host};
 use crate::item::Stack;
 use super::component::Line;
 use super::entity::EntityId;
-use super::nbt::{Compound, Tag};
+use super::nbt::Tag;
+use crate::attribute::{WAYPOINT_RECEIVE_RANGE, WAYPOINT_TRANSMIT_RANGE};
 use crate::level::Level;
-use crate::mob::attributes::{AttributeModifier, ModifierOperation, calculate_value};
-use crate::mob::types::Attribute;
 use crate::mob::{Mob, Mobs};
 use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
@@ -17,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::time::Instant;
-use world::Identifier;
 
 /// 血条的颜色：名字和写它的名字时用的字的颜色（`BossEvent.BossBarColor`）。次序也是贴图的次序。
 pub const BAR_COLORS: [(&str, u32); 7] =
@@ -138,9 +136,6 @@ impl From<Saved> for Display {
 /// 图标存在实体 NBT 的这个键里（`LivingEntity.addAdditionalSaveData`）。
 pub(crate) const ICON: &str = "locator_bar_icon";
 pub(crate) const DEFAULT_STYLE: &str = "minecraft:default";
-const RANGE: &str = "minecraft:waypoint_transmit_range";
-/// 玩家的 `waypoint_transmit_range`、`waypoint_receive_range`。
-const PLAYER_RANGE: f64 = 6.0e7;
 
 /// 定位栏上的一个点。
 #[derive(Clone, Debug, PartialEq)]
@@ -153,24 +148,10 @@ pub struct Waypoint {
     pub style: String,
 }
 
-/// 实体 NBT 里 `attributes` 写的这个属性：基础值（没写是 None）和修饰符。
-fn written(extra: Option<&Compound>) -> (Option<f64>, Vec<AttributeModifier>) {
-    let Some(Tag::List(list)) = extra.and_then(|c| c.get("attributes")) else { return (None, Vec::new()) };
-    let full = |t: Option<&Tag>| t.and_then(Tag::as_str).map(super::full_id);
-    let Some(one) = list.iter().filter_map(Tag::as_compound).find(|c| full(c.get("id")).is_some_and(|id| id == RANGE)) else { return (None, Vec::new()) };
-    let modifier = |t: &Tag| {
-        let c = t.as_compound()?;
-        Some(AttributeModifier {
-            id: Identifier::try_parse(&full(c.get("id"))?)?,
-            amount: c.get("amount")?.as_f64()?,
-            operation: ModifierOperation::named(c.get("operation")?.as_str()?)?,
-        })
-    };
-    let modifiers = match one.get("modifiers") {
-        Some(Tag::List(l)) => l.iter().filter_map(modifier).collect(),
-        _ => Vec::new(),
-    };
-    (Some(one.get("base").and_then(Tag::as_f64).unwrap_or(0.0)), modifiers)
+/// 生物的信号传多远；0 是不发。
+fn mob_range(m: &Mob) -> f64 {
+    // 隐身把范围乘 0（`MobEffects.INVISIBILITY`）
+    if m.invisible() { 0.0 } else { m.attribute_value(WAYPOINT_TRANSMIT_RANGE) }
 }
 
 impl Commands {
@@ -184,30 +165,18 @@ impl Commands {
         &self.display.effects
     }
 
-    /// 生物的信号传多远（属性 `waypoint_transmit_range`）；0 是不发。
-    fn mob_range(&self, m: &Mob) -> f64 {
-        // 隐身把范围乘 0（`MobEffects.INVISIBILITY`）
-        if m.invisible() {
-            return 0.0;
-        }
-        let a = Attribute::Other(RANGE);
-        let (base, mut modifiers) = written(self.extra.get(&EntityId::Mob(m.id)));
-        modifiers.extend(m.modifiers(a));
-        calculate_value(a, base.unwrap_or_else(|| m.attribute_base_value(a)), modifiers.iter().copied()).clamp(0.0, PLAYER_RANGE)
-    }
-
     /// 正在发信号的活物，玩家在前（`ServerWaypointManager.transmitters`）。
     /// `hat` 是玩家头上戴的。
     pub(crate) fn transmitters(&self, p: &Player, hat: Option<Stack>, mobs: &Mobs) -> Vec<EntityId> {
         // 蹲着、隐身、戴着南瓜或头颅都不发（`Waypoint.addHideAttribute`）
         let hidden = p.crouching || p.vitals.effects.iter().any(|e| e.0 == Effect::Invisibility) || hat.is_some_and(|s| crate::things::headgear(s.name()));
-        let me = (!hidden).then_some(EntityId::Player);
-        me.into_iter().chain(mobs.list.iter().filter(|m| self.mob_range(m) > 0.0).map(|m| EntityId::Mob(m.id))).collect()
+        let me = (!hidden && p.attribute_value(WAYPOINT_TRANSMIT_RANGE) > 0.0).then_some(EntityId::Player);
+        me.into_iter().chain(mobs.list.iter().filter(|m| mob_range(m) > 0.0).map(|m| EntityId::Mob(m.id))).collect()
     }
 
     /// 发信号的生物都得有 UUID：默认的颜色按它算，中途才给的话颜色会变。
     pub(crate) fn name_transmitters(&mut self, host: &mut dyn Host) {
-        let new = |m: &&Mob| !self.uuids.contains_key(&EntityId::Mob(m.id)) && self.mob_range(m) > 0.0;
+        let new = |m: &&Mob| !self.uuids.contains_key(&EntityId::Mob(m.id)) && mob_range(m) > 0.0;
         let list: Vec<EntityId> = host.mobs().list.iter().filter(new).map(|m| EntityId::Mob(m.id)).collect();
         for id in list {
             self.uuid(host, id);
@@ -220,9 +189,10 @@ impl Commands {
         if !lv.game_rules.on(crate::gamerules::Rule::LOCATOR_BAR) {
             return Vec::new();
         }
+        let receive = p.attribute_value(WAYPOINT_RECEIVE_RANGE);
         let seen = |m: &&Mob| {
-            let r = self.mob_range(m);
-            r > 0.0 && (p.mode == GameMode::Spectator || ride != Some(m.id) && m.pos.distance(p.pos) < r)
+            let r = mob_range(m);
+            r > 0.0 && (p.mode == GameMode::Spectator || ride != Some(m.id) && m.pos.distance(p.pos) < r.min(receive))
         };
         mobs.list.iter().filter(seen).map(|m| self.waypoint(m.id)).collect()
     }

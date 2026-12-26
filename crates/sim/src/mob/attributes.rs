@@ -6,6 +6,7 @@
 
 use super::Mob;
 use super::types::{self, Attribute};
+use crate::attribute::{self, Attrs, TABLE};
 use world::Identifier;
 
 /// 修饰符怎么算（`AttributeModifier.Operation`）。
@@ -67,9 +68,9 @@ impl Attribute {
         }
     }
 
-    /// 引擎用得上的属性，按 id 查（读档用）；别的是 None。
+    /// 原版的属性，按 id 查；别的是 None。
     pub fn from_id(id: &str) -> Option<Attribute> {
-        [
+        let own = [
             Attribute::MaxHealth,
             Attribute::MovementSpeed,
             Attribute::FollowRange,
@@ -78,29 +79,24 @@ impl Attribute {
             Attribute::Armor,
             Attribute::ArmorToughness,
             Attribute::KnockbackResistance,
-        ]
-        .into_iter()
-        .find(|a| a.id() == id)
+        ];
+        let row = TABLE.iter().find(|r| r.0 == id)?;
+        Some(own.into_iter().find(|a| a.id() == id).unwrap_or(Attribute::Other(row.0)))
     }
 
-    /// (默认值, 最小, 最大)，照 `Attributes.java`。别的属性不夹。
-    fn range(self) -> (f64, f64, f64) {
-        match self {
-            Attribute::MaxHealth => (20.0, 1.0, 1024.0),
-            Attribute::MovementSpeed => (0.7, 0.0, 1024.0),
-            Attribute::FollowRange => (32.0, 0.0, 2048.0),
-            Attribute::TemptRange => (10.0, 0.0, 2048.0),
-            Attribute::AttackDamage => (2.0, 0.0, 2048.0),
-            Attribute::Armor => (0.0, 0.0, 30.0),
-            Attribute::ArmorToughness => (0.0, 0.0, 20.0),
-            Attribute::KnockbackResistance => (0.0, -2.0, 1.0),
-            Attribute::Other(_) => (0.0, f64::MIN, f64::MAX),
-        }
+    /// (默认值, 最小, 最大)，照 `Attributes.java`。模组自己的属性不夹。
+    pub(crate) fn range(self) -> (f64, f64, f64) {
+        TABLE.binary_search_by(|r| r.0.cmp(self.id())).map_or((0.0, f64::MIN, f64::MAX), |i| (TABLE[i].1, TABLE[i].2, TABLE[i].3))
     }
 }
 
 /// `AttributeInstance.calculateValue`：基础值和挂着的修饰符算出来的值。
 pub fn calculate_value(attribute: Attribute, base: f64, modifiers: impl Iterator<Item = AttributeModifier> + Clone) -> f64 {
+    calculate(attribute, base, modifiers, 1.0)
+}
+
+/// 同上，最后再乘 `times`（引擎自己的 `add_multiplied_total`，比如效果）。
+pub(crate) fn calculate(attribute: Attribute, base: f64, modifiers: impl Iterator<Item = AttributeModifier> + Clone, times: f64) -> f64 {
     let of = |op| modifiers.clone().filter(move |m| m.operation == op).map(|m| m.amount);
     let base = base + of(ModifierOperation::AddValue).sum::<f64>();
     let mut v = base;
@@ -110,6 +106,7 @@ pub fn calculate_value(attribute: Attribute, base: f64, modifiers: impl Iterator
     for a in of(ModifierOperation::AddMultipliedTotal) {
         v *= 1.0 + a;
     }
+    v *= times;
     let (_, min, max) = attribute.range();
     // RangedAttribute.sanitizeValue：NaN 当最小值
     if v.is_nan() { min } else { v.clamp(min, max) }
@@ -121,8 +118,13 @@ pub fn damage_after_absorb(damage: f32, armor: f32, toughness: f32) -> f32 {
 }
 
 impl Mob {
-    /// 没有修饰符时的值（`getAttributeBaseValue`）。模组类型取登记的，原有种类取数值表。
+    /// 没有修饰符时的值（`getAttributeBaseValue`）。
     pub fn attribute_base_value(&self, a: Attribute) -> f64 {
+        self.attrs().and_then(|t| t.base(a)).unwrap_or_else(|| self.default_base(a))
+    }
+
+    /// 没改过时的基础值。模组类型取登记的，原有种类取数值表。
+    fn default_base(&self, a: Attribute) -> f64 {
         let spec = self.kind.spec();
         match a {
             Attribute::MaxHealth if self.has(super::flag::TAME) => self.kind.tame_hp() as f64,
@@ -132,37 +134,62 @@ impl Mob {
                 Attribute::AttackDamage => spec.damage as f64,
                 // Mob.createMobAttributes
                 Attribute::FollowRange => 16.0,
+                _ if a == attribute::STEP_HEIGHT => spec.step,
+                _ if a == attribute::SAFE_FALL_DISTANCE => spec.safe_fall as f64,
                 _ => a.range().0,
             },
             _ => types::get(self.kind).and_then(|t| t.attributes.get(a)).unwrap_or(a.range().0),
         }
     }
 
+    /// 有没有这种属性（`AttributeSupplier.hasAttribute`）。
+    pub fn has_attribute(&self, a: Attribute) -> bool {
+        let spec = self.kind.spec();
+        attribute::living_has(a)
+            || a == Attribute::FollowRange
+            || match types::get(self.kind).filter(|_| !self.kind.is_builtin()) {
+                Some(t) => t.attributes.get(a).is_some(),
+                None => (a == Attribute::AttackDamage && spec.damage > 0.0) || (a == Attribute::TemptRange && !spec.food.is_empty()),
+            }
+    }
+
+    /// 改过的属性；一种也没改过时可能是 None。
+    pub fn attrs(&self) -> Option<&Attrs> {
+        self.ext.as_ref().map(|e| &e.attrs)
+    }
+
     /// 属性现在的值（`getAttributeValue`）。
     pub fn attribute_value(&self, a: Attribute) -> f64 {
-        let list = self.ext.as_ref().map_or(&[][..], |e| &e.modifiers);
-        calculate_value(a, self.attribute_base_value(a), list.iter().filter(|m| m.attribute == a).map(|m| m.modifier))
+        match self.attrs() {
+            Some(t) => t.value(a, self.default_base(a), 0.0, 1.0),
+            None => calculate_value(a, self.default_base(a), std::iter::empty()),
+        }
     }
 
-    /// 挂在这种属性上的修饰符。
-    pub fn modifiers(&self, a: Attribute) -> impl Iterator<Item = AttributeModifier> + '_ {
-        self.ext.iter().flat_map(|e| &e.modifiers).filter(move |m| m.attribute == a).map(|m| m.modifier)
-    }
-
-    /// 这种属性上有没有修饰符。
+    /// 这种属性改过没有：换过基础值，或者挂着修饰符。
     pub(super) fn modified(&self, a: Attribute) -> bool {
-        self.ext.as_ref().is_some_and(|e| e.modifiers.iter().any(|m| m.attribute == a))
+        self.attrs().is_some_and(|t| t.touched(a))
     }
 
-    /// 移动速度（没有修饰符时就是种类的速度，不绕 f64）。
+    /// 移动速度（没改过时就是种类的速度，不绕 f64）。
     pub(super) fn move_speed(&self) -> f32 {
         if self.modified(Attribute::MovementSpeed) { self.attribute_value(Attribute::MovementSpeed) as f32 } else { self.kind.spec().speed }
+    }
+
+    /// 改过这种属性时是它的值，没改过是引擎原来的 `was`。
+    pub(super) fn attribute_or(&self, a: Attribute, was: f64) -> f64 {
+        if self.modified(a) { self.attribute_value(a) } else { was }
+    }
+
+    /// 能摔多高不受伤。
+    pub(super) fn safe_fall(&self) -> f32 {
+        self.attribute_or(attribute::SAFE_FALL_DISTANCE, self.kind.spec().safe_fall as f64) as f32
     }
 
     /// 护甲挡掉以后剩下的伤害。没有护甲时原样返回。
     pub(super) fn after_armor(&self, damage: f32) -> f32 {
         if self.ext.is_none() {
-            return damage; // 原有种类没加过修饰符：没有护甲
+            return damage; // 原有种类没改过属性：没有护甲
         }
         let armor = self.attribute_value(Attribute::Armor) as f32;
         if armor <= 0.0 { damage } else { damage_after_absorb(damage, armor, self.attribute_value(Attribute::ArmorToughness) as f32) }
@@ -173,28 +200,29 @@ impl Mob {
         if self.ext.is_none() { 1.0 } else { 1.0 - self.attribute_value(Attribute::KnockbackResistance) }
     }
 
+    /// 换基础值；None 是还原（`resetBaseValue`）。
+    pub fn set_attribute_base(&mut self, a: Attribute, v: Option<f64>) {
+        self.ext_mut().attrs.set_base(a, v);
+        self.attribute_updated(a);
+    }
+
     /// 加修饰符，同一个 id 的换掉（`addOrUpdateTransientModifier`、`addOrReplacePermanentModifier`）。
     /// 最大生命变小时血量跟着压下来（`LivingEntity.onAttributeUpdated`）。
     pub fn add_modifier(&mut self, attribute: Attribute, modifier: AttributeModifier, permanent: bool) {
-        let list = &mut self.ext_mut().modifiers;
-        list.retain(|m| m.attribute != attribute || m.modifier.id != modifier.id);
-        list.push(Attached { attribute, modifier, permanent });
+        self.ext_mut().attrs.add(attribute, modifier, permanent);
         self.attribute_updated(attribute);
     }
 
     /// 去掉修饰符；没有这个 id 时返回 false。
     pub fn remove_modifier(&mut self, attribute: Attribute, id: Identifier) -> bool {
-        let Some(e) = &mut self.ext else { return false };
-        let n = e.modifiers.len();
-        e.modifiers.retain(|m| m.attribute != attribute || m.modifier.id != id);
-        let gone = e.modifiers.len() < n;
+        let gone = self.ext.as_mut().is_some_and(|e| e.attrs.remove(attribute, id));
         if gone {
             self.attribute_updated(attribute);
         }
         gone
     }
 
-    fn attribute_updated(&mut self, a: Attribute) {
+    pub(crate) fn attribute_updated(&mut self, a: Attribute) {
         if a == Attribute::MaxHealth {
             self.health = self.health.min(self.max_hp());
         }

@@ -2,6 +2,7 @@
 //!
 //! 难度固定为“普通”：饿死停在半颗心。创造和旁观不受伤（掉出世界除外）。
 
+use crate::attribute::{self, Attribute, Attrs};
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
 use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
@@ -65,11 +66,16 @@ pub enum Cause {
     Generic,
     /// 在世界边界外面（outside_border）。
     OutsideBorder,
+    /// 按数据来的种类（`damage` 命令）：护甲、难度这些照它的标签算。
+    Typed(crate::damage_type::Typed),
 }
 
 impl Cause {
     /// 护甲减不了（damage_type 标签 bypasses_armor）。
     pub fn bypasses_armor(self) -> bool {
+        if let Cause::Typed(t) = self {
+            return t.ty.is("bypasses_armor");
+        }
         matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic | Cause::OutsideBorder)
     }
 
@@ -109,12 +115,55 @@ impl Cause {
             Cause::PlayerAttack => "player",
             Cause::Generic => "generic",
             Cause::OutsideBorder => "outsideBorder",
+            Cause::Typed(t) => &t.ty.message_id,
+        }
+    }
+
+    /// 伤害种类的完整 id（`DamageTypes`），数据包的谓词看它。
+    pub fn kind_id(self) -> &'static str {
+        match self {
+            Cause::Fall => "minecraft:fall",
+            Cause::Stalagmite => "minecraft:stalagmite",
+            Cause::Lava => "minecraft:lava",
+            Cause::InFire => "minecraft:in_fire",
+            Cause::OnFire => "minecraft:on_fire",
+            Cause::Cactus => "minecraft:cactus",
+            Cause::BerryBush => "minecraft:sweet_berry_bush",
+            Cause::Drown => "minecraft:drown",
+            Cause::InWall => "minecraft:in_wall",
+            Cause::Starve => "minecraft:starve",
+            Cause::Freeze => "minecraft:freeze",
+            Cause::Anvil => "minecraft:falling_anvil",
+            Cause::Explosion => "minecraft:explosion",
+            Cause::Lightning => "minecraft:lightning_bolt",
+            Cause::Void => "minecraft:out_of_world",
+            Cause::Magic => "minecraft:magic",
+            Cause::Wall => "minecraft:fly_into_wall",
+            Cause::Firework => "minecraft:fireworks",
+            Cause::Fan => "minecraft:ceiling_fan",
+            Cause::WallSlide => "parcool:wall_slide",
+            Cause::Mob(crate::mob::Kind::Bee) => "minecraft:sting",
+            Cause::Mob(_) => "minecraft:mob_attack",
+            Cause::StoveBurn => "farmersdelight:stove_burn",
+            Cause::WireShock => "immersiveengineering:wire_shock",
+            Cause::Crushed => "immersiveengineering:crushed",
+            Cause::Sawmill => "immersiveengineering:sawmill",
+            Cause::RazorWire => "immersiveengineering:razor_wire",
+            Cause::RazorShock => "immersiveengineering:razor_shock",
+            Cause::Flarestack => "immersivepetroleum:flarestack",
+            Cause::HotFloor => "minecraft:hot_floor",
+            Cause::Fusion => "mekanismgenerators:fusion",
+            Cause::PlayerAttack => "minecraft:player_attack",
+            Cause::Generic => "minecraft:generic",
+            Cause::OutsideBorder => "minecraft:outside_border",
+            Cause::Typed(t) => &t.ty.id,
         }
     }
 
     fn exhaustion(self) -> f32 {
         match self {
             Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
+            Cause::Typed(t) => t.ty.exhaustion,
             _ => 0.0,
         }
     }
@@ -125,6 +174,7 @@ impl Cause {
             Cause::Drown => "entity.player.hurt_drown",
             Cause::BerryBush => "entity.player.hurt_sweet_berry_bush",
             Cause::Freeze => "entity.player.hurt_freeze",
+            Cause::Typed(t) => t.ty.sound,
             _ => "entity.player.hurt",
         }
     }
@@ -591,6 +641,10 @@ pub struct Vitals {
     pub bubbles: bool,
     pub rng: u64,
     pub guard: Guard,
+    /// 手里的东西打一下多疼、每秒能打几下（空手 1、4；和 `guard` 一样每刻按物品栏算好放进来）。
+    pub weapon: (f32, f32),
+    /// 改过的属性。
+    pub attrs: Attrs,
     /// 龙血已经补过的血（dragon_blood_healed）。
     pub dragon: f32,
 }
@@ -621,6 +675,8 @@ impl Default for Vitals {
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
+            weapon: (1.0, 4.0),
+            attrs: Attrs::default(),
             dragon: 0.0,
         }
     }
@@ -659,9 +715,20 @@ impl Vitals {
         }
     }
 
-    /// 生命上限：20，龙血（AdvancedSeasoningHandler）I 级 +6、II 级 +10。
+    /// 生命上限：20，龙血另加，再照改过的属性。
     pub fn max_health(&self) -> f32 {
-        MAX_HEALTH + self.amp(Effect::DragonBlood).map_or(0.0, |a| if a > 0 { 10.0 } else { 6.0 })
+        let blood = self.blood_bonus();
+        self.attribute(Attribute::MaxHealth, blood as f64, 1.0).map_or(MAX_HEALTH + blood, |v| v as f32)
+    }
+
+    /// 龙血（AdvancedSeasoningHandler）给上限加的：I 级 +6、II 级 +10。
+    fn blood_bonus(&self) -> f32 {
+        self.amp(Effect::DragonBlood).map_or(0.0, |a| if a > 0 { 10.0 } else { 6.0 })
+    }
+
+    /// 效果给攻击伤害加的：力量每级 +3，虚弱每级 −4。
+    pub fn attack_bonus(&self) -> f32 {
+        self.amp(Effect::Strength).map_or(0.0, |a| 3.0 * (a as f32 + 1.0)) - self.amp(Effect::Weakness).map_or(0.0, |a| 4.0 * (a as f32 + 1.0))
     }
 
     /// 冻了多少（0..1）。
@@ -767,33 +834,35 @@ impl Player {
 
     /// LivingEntity.hurtServer。返回有没有真的受伤。`view` 给受伤、死亡事件的处理器看（mod-entity-ai design.md D9）。
     pub fn hurt_in(&mut self, view: &dyn View, cause: Cause, damage: f32) -> bool {
-        let safe = !self.mortal() && cause != Cause::Void;
-        if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator {
+        let safe = !self.mortal() && !cause.bypasses_invulnerability();
+        if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator && cause == Cause::Void {
             return false;
         }
         // Player.isInvulnerableTo：溺水、摔落、火、冻伤四类各有一条规则管着（`Level::brief` 抄来的）
         let rules = &self.world;
-        let off = match cause {
-            Cause::Drown => !rules.drowning,
-            Cause::Fall | Cause::Stalagmite => !rules.fall,
-            Cause::InFire | Cause::OnFire | Cause::Lava | Cause::HotFloor => !rules.fire,
-            Cause::Freeze => !rules.freeze,
-            _ => false,
+        let on = if cause.rule_drown() {
+            rules.drowning
+        } else if cause.rule_fall() {
+            rules.fall
+        } else if cause.rule_fire() {
+            rules.fire
+        } else {
+            rules.freeze || !cause.rule_freeze()
         };
-        if off {
+        if !on {
             return false;
         }
         // Player.hurtServer：随难度变的伤害（生物打的、爆炸）；和平难度是 0，不算受伤
-        let damage = if matches!(cause, Cause::Mob(_) | Cause::Explosion) { rules.difficulty.scale(damage) } else { damage };
+        let damage = if cause.scales() { rules.difficulty.scale(damage) } else { damage };
         if damage == 0.0 {
             return false;
         }
         // 抗火：is_fire 的伤害（火里、身上着火、岩浆）全免
-        if self.vitals.has(Effect::FireResistance) && matches!(cause, Cause::InFire | Cause::OnFire | Cause::Lava | Cause::StoveBurn) {
+        if self.vitals.has(Effect::FireResistance) && cause.is_fire() {
             return false;
         }
         // 森罗烧烤 InvincibleHandler：无敌时什么都不吃（/kill 除外），挡一下响盾牌声
-        if self.vitals.has(Effect::Invincible) && cause != Cause::Void {
+        if self.vitals.has(Effect::Invincible) && !cause.bypasses_invulnerability() {
             if self.vitals.cooldown <= 14 {
                 self.vitals.cooldown = 20;
                 self.sound("item.shield.block", 0.7, 1.25, 0.0);
@@ -813,7 +882,7 @@ impl Player {
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
-        let full = v.cooldown <= 10;
+        let full = v.cooldown <= 10 || cause.bypasses_cooldown();
         let mut left = if full {
             v.cooldown = ticks;
             v.hurt_time = 10;
@@ -828,14 +897,14 @@ impl Player {
         v.last_hurt = damage;
         // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签），爆炸再乘防爆倍率
         if !bypass {
-            left = v.guard.absorb(left);
+            left = v.guard_now().absorb(left);
         }
-        if cause == Cause::Explosion {
+        if cause.is_explosion() {
             left *= v.guard.blast.clamp(0.0, 2.0);
         }
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)
-            && cause != Cause::Void
+            && !cause.bypasses_resistance()
         {
             left *= (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0);
         }
@@ -887,7 +956,7 @@ impl Player {
             format!("death.fell.accident.{}", self.climbed.unwrap_or("generic"))
         };
         // 被谁打死的接在冒号后面
-        self.vitals.dead = Some(if let Cause::Mob(k) = cause { format!("{key}:{}", k.spec().name) } else { key });
+        self.vitals.dead = Some(if let Some(k) = cause.mob() { format!("{key}:{}", k.spec().name) } else { key });
         self.vitals.using = false;
         (self.flying, self.sprinting) = (false, false);
         let a = self.y_rot.to_radians();
@@ -934,8 +1003,10 @@ impl Player {
         if self.may_fly() {
             return;
         }
-        // 安全摔落距离 3，跳跃提升每级多 1
-        let safe = 3.0 + self.vitals.amp(Effect::JumpBoost).map_or(0.0, |a| a as f64 + 1.0);
+        // 安全摔落距离 3，跳跃提升每级多 1（calculateFallDamage）
+        let jump = self.vitals.amp(Effect::JumpBoost).map_or(0.0, |a| a as f64 + 1.0);
+        let safe = self.vitals.attribute(attribute::SAFE_FALL_DISTANCE, jump, 1.0).unwrap_or(3.0 + jump);
+        let k = k * self.vitals.attribute(attribute::FALL_DAMAGE_MULTIPLIER, 0.0, 1.0).unwrap_or(1.0);
         let dmg = ((d + 1.0e-6 - safe) * k).floor() as i32;
         if dmg > 0 {
             let p = self.on_pos(w, 0.2f32 as f64);
@@ -982,7 +1053,10 @@ impl Player {
         let eye = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z).floor().as_ivec3();
         if self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column" {
             if self.mortal() && !self.vitals.has(Effect::WaterBreathing) {
-                self.vitals.air -= 1;
+                // decreaseAirSupply：氧气加成越大越可能这一刻不扣
+                let bonus = self.vitals.attribute(attribute::OXYGEN_BONUS, 0.0, 1.0).unwrap_or(0.0);
+                let spared = bonus > 0.0 && self.vitals.rand() as f64 >= 1.0 / (bonus + 1.0);
+                self.vitals.air -= !spared as i32;
                 if self.vitals.air <= -20 {
                     self.vitals.air = 0;
                     self.vitals.bubbles = true;
@@ -1048,6 +1122,8 @@ impl Player {
     }
 
     fn ignite(&mut self, ticks: i32) {
+        // LivingEntity.igniteForTicks
+        let ticks = self.vitals.attribute(attribute::BURNING_TIME, 0.0, 1.0).map_or(ticks, |k| (ticks as f64 * k).ceil() as i32);
         self.vitals.fire = self.vitals.fire.max(ticks);
         self.vitals.frozen = 0;
     }
@@ -1175,8 +1251,9 @@ impl Player {
         if !v.has(Effect::Absorption) {
             v.absorption = 0.0;
         }
+        v.cap_absorption();
         // 龙血（AdvancedSeasoningHandler.onEntityTick）：上限加了多少就补多少血，只补一次；去掉后血不超过上限
-        let bonus = v.max_health() - MAX_HEALTH;
+        let bonus = v.blood_bonus();
         if bonus > v.dragon {
             v.heal(bonus - v.dragon);
         }

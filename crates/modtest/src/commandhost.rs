@@ -4,6 +4,7 @@
 
 use crate::{Game, RulesDir, block};
 use glam::{DVec3, IVec3};
+use sim::commands::packs::Packs;
 use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
 use sim::hooks::command::{Feedback, PermissionLevel};
 use sim::item::{Slot, Stack};
@@ -66,6 +67,14 @@ impl CommandGame {
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
         let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None, debug: datapacks.with_extension("debug"), more_usage: Vec::new() };
         Self { commands, host, datapacks, _rules: rules }
+    }
+
+    /// 同 [`Self::new`]，原版的战利品表、谓词从官方 jar 里读。
+    pub fn with_jar(jar: &std::path::Path) -> Self {
+        let mut g = Self::new();
+        let packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar.to_path_buf()));
+        g.commands = Commands::with_packs(packs, &g.host.game.hooks);
+        g
     }
 
     /// 同 [`Self::new`]，用专用服务器的命令树。
@@ -200,6 +209,7 @@ impl CommandGame {
                 self.host.game.lv.begin_tick();
                 self.commands.tick_schedule(&mut self.host);
                 self.host.game.tick_world();
+                self.commands.ride_tick(&mut self.host);
                 // 时刻走一刻（客户端是 `Game::pass_time`）
                 let lv = &mut self.host.game.lv;
                 if lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {
@@ -341,5 +351,8 @@ impl Host for TestHost {
     }
     fn riding(&self) -> Option<u32> {
         self.riding
+    }
+    fn unmount(&mut self) {
+        self.riding = None;
     }
 }

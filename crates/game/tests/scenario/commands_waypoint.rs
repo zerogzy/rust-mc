@@ -578,8 +578,9 @@ fn icons_survive_save() {
     let (mut g, mut w) = start();
     pig(&mut g, &mut w, [9.5, 64.0, 9.5], "gone", "");
     g.mobs.list.clear();
+    // 发送范围跟着生物自己存，这里照样写上
     for x in [0.5, 3.5, -2.5] {
-        pig(&mut g, &mut w, [x, 64.0, 5.5], "new", "");
+        pig(&mut g, &mut w, [x, 64.0, 5.5], "new", &signal);
     }
     let new = mob_ids(&g);
     assert!(new.iter().zip(&old).all(|(a, b)| a != b), "前提：编号变了，{old:?} → {new:?}");
@@ -607,4 +608,24 @@ fn default_icons_are_not_saved() {
     assert!(!has_icon(&g), "都改回默认的就不写了");
     let icon = format!("data get entity {A} locator_bar_icon");
     assert!(g.execute(&icon, PermissionLevel::Owners, &mut w).error.is_some(), "实体 NBT 里也没有");
+}
+
+// commands-display / 定位栏 / 不发给玩家（玩家自己的接收范围；`WaypointTransmitter.doesSourceIgnoreReceiver` 取两边小的）
+#[test]
+fn receive_range_limits_too() {
+    let (mut g, mut w, id) = with_pig();
+    assert_eq!(shown(&g), [id], "前提：默认看得见");
+    plain(&mut g, &mut w, "attribute @s minecraft:waypoint_receive_range base set 5");
+    assert!(shown(&g).is_empty(), "正好等于也不行");
+    plain(&mut g, &mut w, "attribute @s minecraft:waypoint_receive_range base set 5.01");
+    assert_eq!(shown(&g), [id]);
+}
+
+// commands-display / 路标命令 / 列出（玩家的发送范围改成 0 就不算在发）
+#[test]
+fn player_without_range_is_not_listed() {
+    let (mut g, mut w, _) = with_pig();
+    let before = listed(&mut g, &mut w);
+    plain(&mut g, &mut w, "attribute @s minecraft:waypoint_transmit_range base set 0");
+    assert_eq!(listed(&mut g, &mut w), before - 1);
 }
