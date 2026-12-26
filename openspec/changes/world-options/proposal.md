@@ -28,4 +28,4 @@
 
 - `sim`：`Level` 加 `difficulty_locked`，规则表加类别。
 - `game`：新文件 `world_options.rs`，`Action` 加三种。
-- `client`：`gui/menu` 加 `world.rs`，`main.rs` 接线，视图 `commands:options`。
+- `client`：`gui/menu` 加 `world_opts.rs`，`main.rs` 接线，视图 `commands:options`。
