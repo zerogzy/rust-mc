@@ -1,6 +1,7 @@
 //! 业务规则：账号、角色、材质、令牌。都是同步方法，HTTP 和命令行都调它。
 
 mod admin;
+mod command;
 mod library;
 mod mail;
 mod oauth;
@@ -15,6 +16,7 @@ mod users;
 mod web;
 
 pub use admin::Receiver;
+pub use command::{CommandError, command, command_usage, needs_password};
 pub use library::{Failure, NewTexture, Search};
 pub use mail::ResetLink;
 pub use oauth::{AskError, Asked, SCOPES};
