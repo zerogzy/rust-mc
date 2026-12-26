@@ -34,6 +34,8 @@ pub struct TestHost {
     /// 掉在地上的物品。测试世界里它们不动、不会被捡，每刻只长一岁。
     pub drops: Vec<ItemView>,
     next_drop: u32,
+    /// 时刻不满一刻的部分。
+    clock_part: f64,
     /// 玩家骑着哪只生物。
     pub riding: Option<u32>,
     /// `setworldspawn` 定的世界出生点：(位置, 偏航, 俯仰)。没定过是 None。
@@ -58,7 +60,7 @@ impl CommandGame {
         let rules = RulesDir::new();
         let game = Game::new(&[], rules.path()).expect("建不了测试世界");
         let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
-        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, riding: None, world_spawn: None, respawn: None, terrain: None };
+        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None };
         Self { commands, host, datapacks, _rules: rules }
     }
 
@@ -182,6 +184,13 @@ impl CommandGame {
             self.commands.tick(&mut self.host);
             if self.host.game.lv.tick.runs() {
                 self.host.game.tick(1);
+                // 时刻走一刻（客户端是 `Game::pass_time`）
+                let lv = &mut self.host.game.lv;
+                if lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {
+                    let t = self.host.clock_part + lv.clock_rate;
+                    lv.clock += t.floor() as i64;
+                    self.host.clock_part = t.fract();
+                }
                 for d in &mut self.host.drops {
                     d.age += 1;
                     d.pickup_delay = d.pickup_delay.saturating_sub(1);
@@ -244,7 +253,7 @@ impl Host for TestHost {
         self.game.lv.clock
     }
     fn set_clock(&mut self, t: i64) {
-        self.game.lv.clock = t;
+        (self.game.lv.clock, self.clock_part) = (t, 0.0);
     }
     fn slot(&self, i: usize) -> Slot {
         match i {

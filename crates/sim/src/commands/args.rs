@@ -34,6 +34,8 @@ pub(crate) enum Ty {
     /// 后面整行，不检查（没做的命令用）。
     Rest,
     Id,
+    /// 注册表里的一项：(注册表, 全部的 id)（`ResourceArgument`）。
+    Resource(&'static str, &'static [&'static str]),
     /// 刻数，至少这么多（`TimeArgument`）。
     Time(i32),
     IntRange,
@@ -73,10 +75,10 @@ pub(crate) enum Ty {
     Particle,
     GameMode,
     Component,
-    Tag,
-    Compound,
     /// 文字的样式（`StyleArgument`）；只认颜色，别的照收。
     Style,
+    Tag,
+    Compound,
     /// `summon` 的 NBT。
     EntityNbt,
     /// 谓词等：id 或者写在这里的一段数据（`ResourceOrIdArgument`）。
@@ -627,6 +629,13 @@ impl Ty {
             }
             Ty::Rest => Arg::Str(r.rest()),
             Ty::Id => Arg::Str(read_id(r)?),
+            Ty::Resource(registry, all) => {
+                let id = read_id(r)?;
+                if !all.contains(&id.as_str()) {
+                    return Err(r.error_at(start, "argument.resource.not_found", &[&id, registry]));
+                }
+                Arg::Str(id)
+            }
             Ty::Time(min) => {
                 let v = r.read_number::<f32>("parsing.float.expected", "parsing.float.invalid")?;
                 let unit = r.read_unquoted();
@@ -822,15 +831,6 @@ impl Ty {
                 super::component::check(&t, missing).map_err(|why| r.error_at(start, "argument.component.invalid", &[&why]))?;
                 Arg::Tag(Arc::new(t))
             }
-            Ty::Tag => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
-            Ty::Compound => Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?))),
-            Ty::EntityNbt => {
-                Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?)))
-            }
-            Ty::Inline => match r.peek() {
-                Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
-                _ => Arg::Str(read_id(r)?),
-            },
             Ty::Style => {
                 let t = snbt::read_tag(r)?;
                 let bad = |why: String| r.error_at(start, "argument.style.invalid", &[&why]);
@@ -840,6 +840,15 @@ impl Ty {
                 }
                 Arg::Tag(Arc::new(t))
             }
+            Ty::Tag => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
+            Ty::Compound => Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?))),
+            Ty::EntityNbt => {
+                Arg::Tag(Arc::new(Tag::Compound(snbt::read_compound(r)?)))
+            }
+            Ty::Inline => match r.peek() {
+                Some('{' | '[') => Arg::Tag(Arc::new(snbt::read_tag(r)?)),
+                _ => Arg::Str(read_id(r)?),
+            },
             Ty::Path => Arg::Path(Arc::new(NbtPath::read(r)?)),
             Ty::Message => Arg::Message(Arc::new(message(r, tags, missing)?)),
             Ty::Function => {
@@ -864,6 +873,7 @@ impl Ty {
             Ty::Heightmap => &["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"],
             Ty::Criteria => &["dummy", "trigger"],
             Ty::TeamColor => super::component::COLOR_NAMES,
+            Ty::Resource(_, all) => all,
             _ => &[],
         }
     }

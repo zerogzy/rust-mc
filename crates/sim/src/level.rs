@@ -529,6 +529,8 @@ pub struct Level {
     pub cc_dir: Option<std::path::PathBuf>,
     /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
+    /// 时刻一刻走多少，停着是 0（`time pause`、`time rate`；命令引擎每刻写）。
+    pub clock_rate: f64,
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
@@ -656,6 +658,7 @@ impl Level {
             cc: None,
             cc_dir: None,
             clock: 6000,
+            clock_rate: 1.0,
             hooks: crate::hooks::Hooks::shared_empty(),
             census: Vec::new(),
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
