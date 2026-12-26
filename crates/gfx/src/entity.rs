@@ -26,11 +26,22 @@ impl EntityVertex {
     }
 }
 
-/// 皮肤贴图（RGBA8 sRGB）。
+/// 皮肤大图的边长：所有玩家的皮肤、披风、鞘翅贴图挤在一张里，谁放在哪由 client 定。
+pub const SKIN_SHEET: u32 = 1024;
+/// 一帧最多往大图里传多少，多的下一帧接着。
+const UPLOAD_BYTES: u64 = 1 << 20;
+
+/// 贴图（RGBA8 sRGB）。
 pub struct Skin {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+/// 皮肤大图里的一块，`at` 是左上角。
+pub struct SkinPatch {
+    pub at: [u32; 2],
+    pub image: Skin,
 }
 
 const MAX_VERTICES: u64 = 262_144;
@@ -44,7 +55,11 @@ pub struct EntityRenderer {
     memory: vk::DeviceMemory,
     view: vk::ImageView,
     sampler: vk::Sampler,
-    extent: vk::Extent2D,
+    /// 等着传进大图的，和两帧各自的上传缓冲。
+    waiting: Vec<SkinPatch>,
+    staging: Buffer,
+    /// 大图改过几次，抄了一份去用的（光影包）靠它知道要重抄。
+    version: u64,
     set_layout: vk::DescriptorSetLayout,
     pool: vk::DescriptorPool,
     sets: [vk::DescriptorSet; 2],
@@ -54,21 +69,20 @@ pub struct EntityRenderer {
 }
 
 impl EntityRenderer {
-    pub fn new(gpu: &Gpu, depth_format: vk::Format, skin: &Skin, (blocks, big): ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView), atlas: vk::ImageView) -> Result<Self, vk::Result> {
+    pub fn new(gpu: &Gpu, depth_format: vk::Format, (blocks, big): ([vk::ImageView; crate::textures::MAX_PARTS], vk::ImageView), atlas: vk::ImageView) -> Result<Self, vk::Result> {
         let dev = &gpu.device;
         let vertices = Buffer::new(gpu, MAX_VERTICES * VERTEX_BYTES * 2, vk::BufferUsageFlags::VERTEX_BUFFER, Location::Upload)?;
         let uniforms = Buffer::new(gpu, UNIFORM_STRIDE * 2, vk::BufferUsageFlags::UNIFORM_BUFFER, Location::Upload)?;
 
-        // 皮肤贴图。
-        let staging = Buffer::new(gpu, skin.pixels.len() as u64, vk::BufferUsageFlags::TRANSFER_SRC, Location::Upload)?;
-        staging.write(0, &skin.pixels);
+        // 皮肤大图：先是全透明的，内容由 put_skin 送来。
+        let staging = Buffer::new(gpu, UPLOAD_BYTES * 2, vk::BufferUsageFlags::TRANSFER_SRC, Location::Upload)?;
         let format = vk::Format::R8G8B8A8_SRGB;
         unsafe {
             let image = dev.create_image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
                     .format(format)
-                    .extent(vk::Extent3D { width: skin.width, height: skin.height, depth: 1 })
+                    .extent(vk::Extent3D { width: SKIN_SHEET, height: SKIN_SHEET, depth: 1 })
                     .mip_levels(1)
                     .array_layers(1)
                     .samples(vk::SampleCountFlags::TYPE_1)
@@ -89,24 +103,16 @@ impl EntityRenderer {
                     .old_layout(vk::ImageLayout::UNDEFINED)
                     .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
                     .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .dst_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .dst_stage_mask(vk::PipelineStageFlags2::CLEAR)
                     .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                     .image(image)
                     .subresource_range(range)];
                 dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&b));
-                dev.cmd_copy_buffer_to_image(
-                    cmd,
-                    staging.handle,
-                    image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &[vk::BufferImageCopy::default()
-                        .image_subresource(vk::ImageSubresourceLayers::default().aspect_mask(vk::ImageAspectFlags::COLOR).layer_count(1))
-                        .image_extent(vk::Extent3D { width: skin.width, height: skin.height, depth: 1 })],
-                );
+                dev.cmd_clear_color_image(cmd, image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &vk::ClearColorValue { float32: [0.0; 4] }, &[range]);
                 let b = [vk::ImageMemoryBarrier2::default()
                     .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
                     .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
-                    .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .src_stage_mask(vk::PipelineStageFlags2::CLEAR)
                     .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
                     .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
                     .dst_access_mask(vk::AccessFlags2::SHADER_SAMPLED_READ)
@@ -114,7 +120,6 @@ impl EntityRenderer {
                     .subresource_range(range)];
                 dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&b));
             })?;
-            staging.destroy(gpu);
             let view = dev.create_image_view(
                 &vk::ImageViewCreateInfo::default().image(image).view_type(vk::ImageViewType::TYPE_2D).format(format).subresource_range(range),
                 None,
@@ -171,13 +176,66 @@ impl EntityRenderer {
             let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
             let pipeline = create_pipeline(dev, layout, depth_format, false)?;
             let glass = create_pipeline(dev, layout, depth_format, true)?;
-            Ok(Self { vertices, uniforms, image, memory, view, sampler, extent: vk::Extent2D { width: skin.width, height: skin.height }, set_layout, pool, sets, layout, pipeline, glass })
+            Ok(Self { vertices, uniforms, image, memory, view, sampler, waiting: Vec::new(), staging, version: 0, set_layout, pool, sets, layout, pipeline, glass })
         }
     }
 
-    /// 皮肤贴图。
-    pub fn skin(&self) -> (vk::Image, vk::Extent2D) {
-        (self.image, self.extent)
+    /// 皮肤大图，和它改过几次。
+    pub fn skin(&self) -> (vk::Image, vk::Extent2D, u64) {
+        (self.image, vk::Extent2D { width: SKIN_SHEET, height: SKIN_SHEET }, self.version)
+    }
+
+    /// 往皮肤大图里放一块，下一次 [`Self::upload_skins`] 时传。
+    pub fn put_skin(&mut self, p: SkinPatch) {
+        let s = &p.image;
+        let fits = p.at[0] + s.width <= SKIN_SHEET && p.at[1] + s.height <= SKIN_SHEET;
+        let bytes = s.width as u64 * s.height as u64 * 4;
+        assert!(fits && bytes == s.pixels.len() as u64 && bytes <= UPLOAD_BYTES, "皮肤 {}×{} 放不进大图", s.width, s.height);
+        self.waiting.push(p);
+    }
+
+    /// 把等着的皮肤传进大图。要在这一帧开始画之前。
+    pub fn upload_skins(&mut self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        let (mut used, mut n, mut copies) = (0, 0, Vec::new());
+        let base = frame as u64 * UPLOAD_BYTES;
+        for SkinPatch { at, image: s } in &self.waiting {
+            let bytes = s.pixels.len() as u64;
+            if used + bytes > UPLOAD_BYTES {
+                break;
+            }
+            self.staging.write(base + used, &s.pixels);
+            copies.push(
+                vk::BufferImageCopy::default()
+                    .buffer_offset(base + used)
+                    .image_subresource(vk::ImageSubresourceLayers::default().aspect_mask(vk::ImageAspectFlags::COLOR).layer_count(1))
+                    .image_offset(vk::Offset3D { x: at[0] as i32, y: at[1] as i32, z: 0 })
+                    .image_extent(vk::Extent3D { width: s.width, height: s.height, depth: 1 }),
+            );
+            (used, n) = (used + bytes, n + 1);
+        }
+        self.waiting.drain(..n);
+        self.version += 1;
+        let range = vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::COLOR).level_count(1).layer_count(1);
+        let read = (vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::PipelineStageFlags2::ALL_COMMANDS, vk::AccessFlags2::SHADER_SAMPLED_READ);
+        let write = (vk::ImageLayout::TRANSFER_DST_OPTIMAL, vk::PipelineStageFlags2::COPY, vk::AccessFlags2::TRANSFER_WRITE);
+        let to = |a: (vk::ImageLayout, vk::PipelineStageFlags2, vk::AccessFlags2), b: (vk::ImageLayout, vk::PipelineStageFlags2, vk::AccessFlags2)| {
+            let one = [vk::ImageMemoryBarrier2::default()
+                .old_layout(a.0)
+                .src_stage_mask(a.1)
+                .src_access_mask(a.2)
+                .new_layout(b.0)
+                .dst_stage_mask(b.1)
+                .dst_access_mask(b.2)
+                .image(self.image)
+                .subresource_range(range)];
+            unsafe { dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&one)) };
+        };
+        to(read, write);
+        unsafe { dev.cmd_copy_buffer_to_image(cmd, self.staging.handle, self.image, vk::ImageLayout::TRANSFER_DST_OPTIMAL, &copies) };
+        to(write, read);
     }
 
     /// 不透明物体的深度图换了（窗口尺寸变化）。
@@ -250,6 +308,7 @@ impl EntityRenderer {
         }
         self.vertices.destroy(gpu);
         self.uniforms.destroy(gpu);
+        self.staging.destroy(gpu);
     }
 }
 

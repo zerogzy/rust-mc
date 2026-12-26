@@ -1,4 +1,4 @@
-//! 只看数据，不要世界的部分；掷出来什么在 `tests/scenario_commands_items.rs`。
+//! 只看数据，不要世界的部分；掷出来什么在 `tests/scenario/commands_items.rs`。
 
 use super::*;
 

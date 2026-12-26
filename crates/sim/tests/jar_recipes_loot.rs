@@ -1,5 +1,7 @@
 //! 试点 jar 的切石机配方和方块战利品表（openspec 变更 mod-recipes-loot，任务 6.1，design.md D9）。
 //!
+//! 单独成一个程序：全局注册表一个进程只能装一次，这里要装按各 jar 现场登记的方块和物品。
+//!
 //! 读本机 `run/mods/` 里 8 个 Macaw 的 jar（只读，不进仓库；缺了直接失败，所以在 `tools/ci/test.ps1` 的本机清单里）。这些模组还没有
 //! Rust 移植版，测试按各 jar 的战利品表和配方现场登记同名的方块和物品，再建规则表核对。登记的只是名字，方块长什么样不管；
 //! 表里看 `type` 属性的方块带上台阶的 `type`（bottom、top、double），看 `half` 的带上门的 `half`（lower、upper）。

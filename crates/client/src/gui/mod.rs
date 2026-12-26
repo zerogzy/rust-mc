@@ -97,8 +97,8 @@ pub struct Gui {
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
     pub size: (f32, f32),
-    /// 玩家皮肤的 CPU 副本（预览用）。
-    pub skin: Option<(u32, u32, Vec<u8>)>,
+    /// 账号；测试里没有。
+    pub login: Option<account::Login>,
     pub preview: Option<preview::Preview>,
     /// 鸡笼界面里的鸡：(宽, 高, 在图集哪)。
     hen: Option<(u32, u32, Rect)>,
@@ -154,7 +154,7 @@ impl Gui {
             partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
-            skin: None,
+            login: None,
             preview: Some(preview::Preview::new()),
             hen: None,
             creative_tab: screen::Tab::Items(0),
