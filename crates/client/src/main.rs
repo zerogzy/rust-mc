@@ -168,6 +168,8 @@ mod scenario_carryon_config;
 #[cfg(test)]
 mod scenario_polymorph;
 #[cfg(test)]
+mod scenario_jei;
+#[cfg(test)]
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
@@ -1298,12 +1300,11 @@ impl App {
                         g.screen = Some(sc);
                     }
                 }
-                // JEI（截图检查用）：jei=搜索词、jei:out:物品（怎么做）、jei:in:物品（能做什么）；:craft 结尾 = 在工作台里。
+                // JEI（截图检查用，要带 --mods jei）：jei=搜索词、jei:out:物品（怎么做）、jei:in:物品（能做什么）；:craft 结尾 = 在工作台里。
                 m if m.starts_with("jei") => {
                     self.camera.game.player.set_mode(GameMode::Survival);
                     self.camera.game.inv.items[9] = Stack::named("oak_planks", 12);
                     self.camera.game.inv.items[10] = Stack::named("stick", 12);
-                    self.options.jei = gui::jei::Config { history: true, list: vec!["torch".into()], ..Default::default() };
                     let (m, table) = m.strip_suffix(":craft").map_or((m, false), |m| (m, true));
                     if table {
                         let at = glam::IVec3::new(0, 64, 3);
@@ -1314,9 +1315,7 @@ impl App {
                         self.open_inventory();
                     }
                     if let Some(g) = self.gui.as_mut() {
-                        let mut j = gui::jei::Jei::new(self.options.jei.clone());
-                        j.test(&m[3..]);
-                        g.jei = Some(j);
+                        modapi::client::ClientContent::of(&self.camera.game.lv.hooks).overlays().iter().for_each(|mut o| o.show(&m[3..]));
                         g.mouse = (g.size.0 / 2.0 + 20.0, g.size.1 / 2.0 + 10.0);
                     }
                 }
@@ -5004,18 +5003,14 @@ impl App {
                         let look = [((x0 + x1) / 2.0 - g.mouse.0) / 40.0, ((y0 + y1) / 2.0 - g.mouse.1) / 40.0].map(f32::atan);
                         g.hen(w, h, herd.portrait(w, h, g.scale as f32, look));
                     }
-                    let mut jei = g.jei.take().unwrap_or_else(|| gui::jei::Jei::new(self.options.jei.clone()));
-                    jei.creative = self.camera.game.player.mode == GameMode::Creative;
                     g.partial = self.camera.pt();
-                    sc.draw(g, &mut cv, &self.camera.game, &mut jei, &mut |g2, c, rect, size, mouse| {
+                    sc.draw(g, &mut cv, &self.camera.game, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
                         }
                     });
                     let mouse = g.mouse;
                     gui::modscreen::render(content, &sc, &mut gui::modgfx::ModGfx::new(g, &mut cv), mouse);
-                    // 没装 JEI 时不留着，鼠标键盘就到不了它那里
-                    g.jei = world::old::on("jei").then_some(jei);
                     g.preview = pv;
                     g.screen = Some(sc);
                 }
@@ -5674,7 +5669,10 @@ impl App {
             self.cursor = icon;
             w.set_cursor(icon);
         }
-        let field = self.gui.as_ref().and_then(|g| g.screen.as_ref().and_then(|s| g.jei.as_ref().and_then(|j| j.field()).or(s.typing())));
+        let field = self.gui.as_ref().and_then(|g| g.screen.as_ref()).and_then(|s| {
+            let hooks = &self.camera.game.lv.hooks;
+            gui::overlay::field(modapi::client::ClientContent::of(hooks)).or(s.typing())
+        });
         let field = field.or(self.gui.as_ref().and_then(|g| g.page.as_ref()?.typing()));
         let field = field.or(self.gui.as_ref().filter(|g| g.chat.open.is_some()).map(|g| [2.0, g.size.1 - 14.0, g.size.0 - 4.0, 12.0]));
         let field = self.ui.text_field().or(field);
@@ -6450,16 +6448,9 @@ impl App {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
-            let mut dirty = false;
-            if let Some(j) = &mut g.jei {
-                j.close();
-                dirty = std::mem::take(&mut j.dirty);
-                if dirty {
-                    self.options.jei = j.cfg.clone();
-                }
-            }
+            modapi::client::ClientContent::of(&self.camera.game.lv.hooks).overlays().iter().for_each(|mut o| o.removed());
             self.screen_actions(&mut sc);
-            if books || dirty {
+            if books {
                 self.save_options();
             }
         }
@@ -6507,57 +6498,44 @@ impl App {
             b.hold = self.ctrl;
         }
         let mut close = false;
-        // JEI 先看：在它的地方、或者配方窗口开着，就归它
-        let mut jei = g.jei.take();
-        let ctx = gui::jei::Ctx { mouse: (mx, my), shift: self.shift, ctrl: self.ctrl, under: sc.under(port.inv(), mx, my), typing: sc.typing().is_some() };
-        let mine = jei.as_mut().is_some_and(|j| match event {
-            WindowEvent::MouseInput { state, button, .. } => {
-                let b = match button {
-                    MouseButton::Left => 0,
-                    MouseButton::Right => 1,
-                    MouseButton::Middle => 2,
-                    _ => return j.open(),
-                };
-                if *state == ElementState::Pressed { j.mouse_down(g, &ctx, b) } else { j.mouse_up(&mut port, &ctx, b) }
-            }
-            WindowEvent::MouseWheel { delta, .. } => j.wheel(ctx.mouse, wheel(&self.options, delta) as f32),
-            WindowEvent::KeyboardInput { event: k, .. } => {
-                if let (PhysicalKey::Code(code), ElementState::Pressed) = (k.physical_key, k.state)
-                    && k.logical_key != winit::keyboard::NamedKey::Process
-                {
-                    let shut = self.options.acts(Bind::Key(code)).contains(&Act::Inventory);
-                    let es = &mut self.egui_state;
-                    j.key(code, k.text.as_deref(), &ctx, shut, &mut || es.as_mut().and_then(|s| s.clipboard_text()))
-                } else {
-                    j.open()
-                }
-            }
-            WindowEvent::Ime(winit::event::Ime::Commit(t)) => j.ime(t, true),
-            WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => j.ime(t, false),
-            _ => false,
-        });
-        for d in jei.iter_mut().flat_map(|j| j.out.drain(..)) {
-            match d {
-                gui::jei::Do::Click => sc.actions.push(gui::screen::Action::Click),
-                gui::jei::Do::Place(p, max) => {
-                    sc.jei_place(&mut port, p, max);
-                    sc.actions.push(gui::screen::Action::Click);
-                }
-                gui::jei::Do::Copy(t) => {
-                    if let Some(es) = self.egui_state.as_mut() {
-                        es.set_clipboard_text(t);
-                    }
-                }
-            }
-        }
-        g.jei = jei;
-        // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
-        use gui::modscreen::{MouseIn, dispatch};
         let hooks = port.game().lv.hooks.clone();
         let content = modapi::client::ClientContent::of(&hooks);
+        // 盖在上面的几层先看（jei-mod D1）：在它们的地方、或者整个盖住了，就归它们
+        use gui::overlay::In;
+        let input = match event {
+            WindowEvent::MouseInput { state, button, .. } => {
+                let b = match button {
+                    MouseButton::Left => Some(0),
+                    MouseButton::Right => Some(1),
+                    MouseButton::Middle => Some(2),
+                    _ => None,
+                };
+                Some(b.map_or(In::Other, |b| if *state == ElementState::Pressed { In::Down(b) } else { In::Up(b) }))
+            }
+            WindowEvent::MouseWheel { delta, .. } => Some(In::Wheel(wheel(&self.options, delta) as f32)),
+            WindowEvent::KeyboardInput { event: k, .. } => Some(match (k.physical_key, k.state) {
+                (PhysicalKey::Code(code), ElementState::Pressed) if k.logical_key != winit::keyboard::NamedKey::Process => In::Key {
+                    key: gui::overlay::key_input(code, self.shift, self.ctrl, self.alt, k.repeat),
+                    text: k.text.as_deref(),
+                    inventory: self.options.acts(Bind::Key(code)).contains(&Act::Inventory),
+                },
+                _ => In::Other,
+            }),
+            WindowEvent::Ime(winit::event::Ime::Commit(t)) => Some(In::Text(t)),
+            WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => Some(In::Preedit(t)),
+            _ => None,
+        };
+        let mine = input.is_some_and(|i| {
+            let creative = port.game().player.mode == GameMode::Creative;
+            let at = gui::overlay::Pointer { mouse: (mx, my), shift: self.shift, ctrl: self.ctrl };
+            let es = &mut self.egui_state;
+            gui::overlay::dispatch(content, &mut sc, g, &mut port, creative, at, i, &mut || es.as_mut().and_then(|s| s.clipboard_text()))
+        });
+        // 鼠标先给模组（容器界面的鼠标事件，mod-client-ui D5），见 gui/modscreen.rs
+        use gui::modscreen::{MouseIn, dispatch};
         let used = match event {
             _ if mine => {
-                // 松开被 JEI 拿走时也要清掉模组的拖动键，不然之后每次移动都当成拖动
+                // 松开被盖在上面的拿走时也要清掉模组的拖动键，不然之后每次移动都当成拖动
                 if let WindowEvent::MouseInput { state: ElementState::Released, .. } = event {
                     g.mod_mouse_held = None;
                 }

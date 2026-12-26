@@ -308,7 +308,6 @@ pub struct Options {
     pub cursor_changes: bool,
     /// 配方书（工作台和背包、熔炉、高炉、烟熏炉）：开着没、只看能做的没。
     pub recipe_book: [[bool; 2]; 4],
-    pub jei: crate::gui::jei::Config,
     /// 轻松建造的设置（各模式的选项、被动模式、预览、图案预设、剪贴板收藏）。
     pub effortless: crate::effortless::Config,
     /// 10–260，260 = 不限。
@@ -376,7 +375,6 @@ impl Default for Options {
             invert_y: false,
             cursor_changes: true,
             recipe_book: [[false; 2]; 4],
-            jei: Default::default(),
             effortless: Default::default(),
             framerate_limit: UNLIMITED,
             vsync: false,
@@ -489,13 +487,6 @@ impl Options {
         o.lod_levels = o.lod_levels.min(7);
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
-        // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；
-        // "页/配方"形式的是配方书签，不动；认不得的原样留着（读书签时跳过）。
-        for n in o.jei.list.iter_mut().filter(|n| !n.contains('/')) {
-            if let Some(id) = world::blocks::reg().item(n) {
-                *n = crate::save::item_name(id);
-            }
-        }
         Ok(o)
     }
 

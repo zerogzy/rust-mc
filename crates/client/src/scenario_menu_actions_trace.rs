@@ -7,7 +7,7 @@
 use crate::backpack::{self, Where};
 use crate::game::Game;
 use crate::gui::Gui;
-use crate::gui::jei::recipes::Place;
+use modapi::client::recipe_view::Place;
 use crate::gui::screen::{Action, Screen, SlotKey, SlotRef, Tab};
 use crate::guns::ui::{In, Out};
 use crate::interact::{EditWorld, edit};
@@ -195,7 +195,10 @@ impl Table {
                                 self.g.inv.items[9 + k] = Stack::new(ids[d.below(ids.len())], 1).with(1 + d.below(16) as u8);
                             }
                         }
-                        self.screen(sc, |sc, _, inv| sc.jei_place(inv, p, shift));
+                        self.screen(sc, |sc, _, inv| match p {
+                            Place::Recipe(r) => sc.place_recipe(inv, r, shift),
+                            Place::Fuel(i) => sc.add_fuel(inv, i, shift),
+                        });
                     }
                 }
                 85..=87 => self.screen(sc, |sc, _, _| {

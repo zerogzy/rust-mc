@@ -3,15 +3,12 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::recipes::{Part, Place, Role, table};
-use super::{BAR, GRAY, Hit, Look, R, RED, WHITE, center, item, nine, sprite};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use ::game::menu::recipe::{assign, stock};
-use crate::gui::screen::Station;
-use crate::inventory::{Slot as Cell, Stack};
-use crate::options::format;
-use world::BlockId;
+use crate::overlay::{BAR, GRAY, Hit, Look, R, RED, WHITE, center, fill, item, nine, part, sprite};
+use crate::recipes::table;
+use modapi::client::GuiGraphics;
+use modapi::client::overlay::{RecipeSource, Station};
+use modapi::client::recipe_view::{Part, Place, Role};
+use modapi::{BlockId, Slot, Stack};
 
 const TAB: f32 = 24.0;
 /// 配方底框比内容大一圈。
@@ -44,7 +41,7 @@ pub struct View {
     first: usize,
     /// 这一类排好序的；None = 要重排。
     order: Option<Vec<usize>>,
-    stamp: Vec<Cell>,
+    stamp: Vec<Slot>,
     have: HashMap<BlockId, u32>,
     tab_page: Option<usize>,
     // 下面是排版算出来的
@@ -172,13 +169,13 @@ impl View {
         }
     }
 
-    fn can(&self, e: usize, st: Station) -> Can {
+    fn can(&self, e: usize, st: Station, src: &dyn RecipeSource) -> Can {
         let entry = &table()[self.cats[self.sel].0].list[e];
         let mut have = self.have.clone();
         let mut lack = Vec::new();
         for (i, s) in entry.slots.iter().enumerate().filter(|(_, s)| s.role == Role::In && !s.items.is_empty()) {
             match s.items.iter().find(|i| have.get(&i.id).is_some_and(|&n| n > 0)) {
-                Some(i) => *have.get_mut(&i.id).unwrap() -= 1,
+                Some(i) => *have.entry(i.id).or_default() -= 1,
                 None => lack.push(i),
             }
         }
@@ -186,7 +183,7 @@ impl View {
             Some(Place::Recipe(r)) => {
                 if st == Station::Craft(2) && (r.w > 2 || r.h > 2 || r.key.len() > 4) {
                     Can::TooLarge
-                } else if assign(&r.key, &self.have, 1).is_some() {
+                } else if src.can_craft(r, &self.have) {
                     Can::Yes
                 } else {
                     Can::Missing(lack)
@@ -198,23 +195,23 @@ impl View {
     }
 
     /// RecipesGui.updateLayout。items = 手上有的东西（物品栏和合成格）。
-    pub fn layout(&mut self, gui: &mut Gui, st: Station, items: &[Cell], marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
+    pub fn layout(&mut self, g: &mut dyn GuiGraphics, st: Station, items: &[Slot], src: &dyn RecipeSource, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
         let t = table();
         let ci = self.cats[self.sel].0;
         let cat = &t[ci];
         if self.stamp != items {
             self.stamp = items.to_vec();
-            self.have = stock(items.iter());
+            self.have = src.count(items);
             self.order = None;
         }
         let takes = Self::takes(cat.uid, st);
         if self.order.is_none() {
             let mut l = self.cats[self.sel].1.clone();
-            let rank = |&e: &usize| (!(sort[0] && marked(ci, e)), !(sort[1] && takes && t[ci].list[e].place.is_some() && self.can(e, st) == Can::Yes));
+            let rank = |&e: &usize| (!(sort[0] && marked(ci, e)), !(sort[1] && takes && t[ci].list[e].place.is_some() && self.can(e, st, src) == Can::Yes));
             l.sort_by_cached_key(rank);
             self.order = Some(l);
         }
-        let (gw, gh) = gui.size;
+        let (gw, gh) = (g.gui_width() as f32, g.gui_height() as f32);
         // 窗口：宽 198 起，高 175–350
         let full = (gh - 58.0).max(175.0);
         let h = full.min(350.0);
@@ -223,8 +220,8 @@ impl View {
         self.w = if cat.w > 0.0 {
             cat.w
         } else {
-            let s = format(&gui.tr("jei.count"), &["10000"]);
-            38.0 + gui.text_width(&s)
+            let s = g.translate("jei.count", &["10000"]);
+            38.0 + g.text_width(&s) as f32
         };
         let fit = |w: f32| ((gw - w) / 2.0).floor();
         let box_h = cat.h + 2.0 * EDGE;
@@ -259,7 +256,7 @@ impl View {
                 // 第一个在右下角，往上排
                 let side = |k: usize| R::new(x + body + 2.0 + (k / max_rows) as f32 * 15.0, y + box_h - 13.0 - (k % max_rows) as f32 * 15.0, 13.0, 13.0);
                 let place = takes && cat.list[e].place.is_some();
-                Shown { entry: e, at, put: place.then(|| (side(0), self.can(e, st))), mark: cat.marks().then(|| side(place as usize)) }
+                Shown { entry: e, at, put: place.then(|| (side(0), self.can(e, st, src))), mark: cat.marks().then(|| side(place as usize)) }
             })
             .collect();
         self.shown = shown;
@@ -359,162 +356,157 @@ impl View {
         }
     }
 
-    pub fn draw(&self, gui: &mut Gui, cv: &mut Canvas, look: &Look, time: Duration, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
+    pub fn draw(&self, g: &mut dyn GuiGraphics, look: &Look, time: Duration, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
         let t = table();
         let ci = self.cats[self.sel].0;
         let cat = &t[ci];
-        nine(gui, cv, "gui_background", self.area, 16.0);
+        nine(g, "gui_background", self.area, 16.0);
         for r in [self.title(), R { y: self.nav[2].y, ..self.title() }] {
-            cv.fill(r.x, r.y, r.right(), r.bottom(), BAR);
+            fill(g, r.x, r.y, r.right(), r.bottom(), BAR);
         }
-        let name = gui.tr(&cat.key());
-        center(gui, cv, &name, self.title(), self.title().w - 28.0);
-        center(gui, cv, &format!("{}/{}", self.first / self.per + 1, self.pages()), R { y: self.nav[2].y, ..self.title() }, 999.0);
+        let name = g.translate(&cat.title, &[]);
+        center(g, &name, self.title(), self.title().w - 28.0);
+        center(g, &format!("{}/{}", self.first / self.per + 1, self.pages()), R { y: self.nav[2].y, ..self.title() }, 999.0);
         let many = [self.cats.len() > 1, self.pages() > 1];
         for (i, h) in [Hit::Category(-1), Hit::Category(1), Hit::RecipePage(-1), Hit::RecipePage(1)].into_iter().enumerate() {
-            look.button(gui, cv, self.nav[i], h, if i % 2 == 0 { "arrow_previous" } else { "arrow_next" }, many[i / 2], false);
+            look.button(g, self.nav[i], h, if i % 2 == 0 { "arrow_previous" } else { "arrow_next" }, many[i / 2], false);
         }
 
         let ticks = (time.as_millis() / 50) as u64;
         for (i, s) in self.shown.iter().enumerate() {
             let e = &cat.list[s.entry];
             let (ox, oy) = s.at;
-            nine(gui, cv, "single_recipe_background", R::new(ox, oy, self.w, cat.h).grow(EDGE), 16.0);
+            nine(g, "single_recipe_background", R::new(ox, oy, self.w, cat.h).grow(EDGE), 16.0);
             for p in &e.parts {
-                if let Part::Image(tex, x, y, [u, v, w, h]) = *p
-                    && let Some(r) = gui.tex(tex)
-                {
-                    cv.blit_sub(r, ox + x, oy + y, w, h, u, v, w, h, WHITE);
+                if let Part::Image(tex, x, y, uv) = *p {
+                    image(g, tex, ox + x, oy + y, uv);
                 }
             }
             for (k, slot) in e.slots.iter().enumerate() {
                 let (x, y) = (ox + slot.x, oy + slot.y);
                 let (n, d) = if slot.big { ("output_slot", 5.0) } else { ("slot", 1.0) };
                 if !slot.bare {
-                    sprite(gui, cv, n, x - d, y - d);
+                    sprite(g, n, x - d, y - d);
                 }
                 if let Some(st) = self.now(s.entry, k, time) {
-                    item(gui, cv, st, x, y, look.hover == Some(Hit::Slot(i, k)));
+                    item(g, st, x, y, look.hover == Some(Hit::Slot(i, k)));
                     if slot.items.len() > 1 {
-                        sprite(gui, cv, "list_badge", x + 8.0, y - 1.0);
+                        sprite(g, "list_badge", x + 8.0, y - 1.0);
                     }
                 }
             }
             for p in &e.parts {
-                self.part(gui, cv, p, (ox, oy), cat.h, ticks);
+                self.part(g, p, (ox, oy), cat.h, ticks);
             }
-            if e.shapeless && let Some(r) = gui.tex("jei/shapeless_icon") {
-                cv.blit(r, ox + self.w - 8.0, oy, 8.0, 8.0);
+            if e.shapeless {
+                g.blit_sprite("jei:shapeless_icon", (ox + self.w - 8.0) as i32, oy as i32, 8, 8, WHITE);
             }
             if let Some((r, can)) = &s.put {
-                look.button(gui, cv, *r, Hit::Put(i), "recipe_transfer", *can == Can::Yes, false);
+                look.button(g, *r, Hit::Put(i), "recipe_transfer", *can == Can::Yes, false);
                 if let (Can::Missing(l), true) = (can, look.hover == Some(Hit::Put(i))) {
                     for s in l.iter().map(|&k| &e.slots[k]) {
-                        cv.fill(ox + s.x, oy + s.y, ox + s.x + 16.0, oy + s.y + 16.0, 0x66FF_0000);
+                        fill(g, ox + s.x, oy + s.y, ox + s.x + 16.0, oy + s.y + 16.0, 0x66FF_0000);
                     }
                 }
             }
             if let Some(r) = s.mark {
                 let on = marked(ci, s.entry);
-                look.button(gui, cv, r, Hit::Mark(i), "recipe_bookmark", true, on);
+                look.button(g, r, Hit::Mark(i), "recipe_bookmark", true, on);
                 if on {
-                    cv.fill(r.x, r.y, r.right(), r.bottom(), 0x1100_FF00);
+                    fill(g, r.x, r.y, r.right(), r.bottom(), 0x1100_FF00);
                 }
             }
         }
 
-        nine(gui, cv, "recipe_options_tab", self.options, 8.0);
+        nine(g, "recipe_options_tab", self.options, 8.0);
         for (i, icon) in ["bookmarks_first", "craftable_first"].into_iter().enumerate() {
-            look.button(gui, cv, self.option(i), Hit::First(i), icon, true, sort[i]);
+            look.button(g, self.option(i), Hit::First(i), icon, true, sort[i]);
         }
         if self.stations.w > 0.0 {
-            nine(gui, cv, "catalyst_tab", self.stations, 8.0);
+            nine(g, "catalyst_tab", self.stations, 8.0);
             let r = self.stations;
-            nine(gui, cv, "recipe_catalyst_slot_background", R::new(r.x + 5.0, r.y + 5.0, 18.0, r.h - 10.0), 4.0);
+            nine(g, "recipe_catalyst_slot_background", R::new(r.x + 5.0, r.y + 5.0, 18.0, r.h - 10.0), 4.0);
             for (i, s) in cat.stations.iter().enumerate() {
                 let r = self.station(i);
-                item(gui, cv, *s, r.x, r.y, look.hover == Some(Hit::Station(i)));
+                item(g, *s, r.x, r.y, look.hover == Some(Hit::Station(i)));
             }
         }
         for &(r, k) in &self.tabs {
-            sprite(gui, cv, if k == self.sel { "tab_selected" } else { "tab_unselected" }, r.x, r.y);
+            sprite(g, if k == self.sel { "tab_selected" } else { "tab_unselected" }, r.x, r.y);
             let c = &t[self.cats[k].0];
-            gui.item(cv, c.icon, r.x + 4.0, r.y + 4.0, 0.0);
-            if c.flame && let Some(f) = gui.tex("jei/flame") {
-                cv.blit(f, r.x + 12.0, r.y + 12.0, 7.0, 7.0);
+            g.item(&c.icon, (r.x + 4.0) as i32, (r.y + 4.0) as i32);
+            if c.flame {
+                g.blit_sprite("jei:flame", (r.x + 12.0) as i32, (r.y + 12.0) as i32, 7, 7, WHITE);
             }
         }
         if self.tab_nav.w > 0.0 {
             let (a, b) = self.tab_ends();
-            cv.fill(a.right(), a.y, b.x, a.bottom(), BAR);
-            center(gui, cv, &format!("{}/{}", self.tab_page.unwrap_or(0) + 1, self.cats.len().div_ceil(self.per_tabs)), self.tab_nav, 999.0);
-            look.button(gui, cv, a, Hit::TabPage(-1), "arrow_previous", true, false);
-            look.button(gui, cv, b, Hit::TabPage(1), "arrow_next", true, false);
+            fill(g, a.right(), a.y, b.x, a.bottom(), BAR);
+            center(g, &format!("{}/{}", self.tab_page.unwrap_or(0) + 1, self.cats.len().div_ceil(self.per_tabs)), self.tab_nav, 999.0);
+            look.button(g, a, Hit::TabPage(-1), "arrow_previous", true, false);
+            look.button(g, b, Hit::TabPage(1), "arrow_next", true, false);
         }
     }
 
-    fn part(&self, gui: &mut Gui, cv: &mut Canvas, p: &Part, (ox, oy): (f32, f32), h: f32, ticks: u64) {
-        let text = |gui: &mut Gui, cv: &mut Canvas, s: &str, r: R, bottom: bool| {
-            let w = gui.text_width(s);
+    fn part(&self, g: &mut dyn GuiGraphics, p: &Part, (ox, oy): (f32, f32), h: f32, ticks: u64) {
+        let text = |g: &mut dyn GuiGraphics, s: &str, r: R, bottom: bool| {
+            let w = g.text_width(s) as f32;
             let y = if bottom { r.bottom() - 9.0 } else { r.y + ((r.h - 9.0) / 2.0).round() };
-            gui.text(cv, s, ox + r.x + ((r.w - w) / 2.0).round(), oy + y, DIM, false);
+            g.text(s, (ox + r.x + ((r.w - w) / 2.0).round()) as i32, (oy + y) as i32, DIM, false);
         };
         match *p {
             Part::Image(..) => {}
             Part::Fill(tex, x, y, [u, v, w, h], n, down) => {
                 let k = (ticks % n.max(1) as u64) as f32 / n.max(1) as f32;
                 let (pw, ph) = if down { (w, (h * k).floor()) } else { ((w * k).floor(), h) };
-                if let Some(r) = gui.tex(tex).filter(|_| pw > 0.0 && ph > 0.0) {
-                    cv.blit_sub(r, ox + x, oy + y, pw, ph, u, v, pw, ph, WHITE);
+                if pw > 0.0 && ph > 0.0 {
+                    image(g, tex, ox + x, oy + y, [u, v, pw, ph]);
                 }
             }
-            Part::Fire(x, y) => {
-                if let Some(r) = gui.tex("furniture/gui/jei2") {
-                    cv.blit_sub(r, ox + x, oy + y, 40.0, 40.0, 120.0, (ticks / 2 % 3) as f32 * 40.0, 40.0, 40.0, WHITE);
-                }
+            Part::Frames(tex, x, y, [u, v, w, h], n, each) => {
+                let k = (ticks / each.max(1) as u64 % n.max(1) as u64) as f32;
+                image(g, tex, ox + x, oy + y, [u, v + k * h, w, h]);
             }
             Part::Time(x, y, n) => {
                 let s = format!("{}s", n as f32 / 20.0);
-                let w = gui.text_width(&s);
-                gui.text(cv, &s, ox + x - (w / 2.0).floor(), oy + y, DIM, false);
+                let w = g.text_width(&s) as f32;
+                g.text(&s, (ox + x - (w / 2.0).floor()) as i32, (oy + y) as i32, DIM, false);
             }
-            Part::Icon(x, y, s) => gui.item(cv, s, ox + x, oy + y, 0.0),
-            Part::Arrow(x, y) => sprite(gui, cv, "recipe_arrow", ox + x, oy + y),
-            Part::Plus(x, y) => sprite(gui, cv, "recipe_plus_sign", ox + x, oy + y),
+            Part::Icon(x, y, s) => g.item(&s, (ox + x) as i32, (oy + y) as i32),
+            Part::Arrow(x, y) => sprite(g, "recipe_arrow", ox + x, oy + y),
+            Part::Plus(x, y) => sprite(g, "recipe_plus_sign", ox + x, oy + y),
             Part::Cook(x, y, n) => {
-                sprite(gui, cv, "recipe_arrow", ox + x, oy + y);
+                sprite(g, "recipe_arrow", ox + x, oy + y);
                 let w = (ticks % n as u64 * 22 / n as u64) as f32;
-                if w > 0.0 && let Some(r) = gui.tex("jei/recipe_arrow_filled") {
-                    cv.blit_sub(r, ox + x, oy + y, w, 16.0, 0.0, 0.0, w, 16.0, WHITE);
+                if w > 0.0 {
+                    part(g, "recipe_arrow_filled", ox + x, oy + y, [0.0, 0.0, w, 16.0]);
                 }
             }
             Part::Flame(x, y, n) => {
-                sprite(gui, cv, "flame_empty", ox + x, oy + y);
+                sprite(g, "flame_empty", ox + x, oy + y);
                 let gone = (ticks % n as u64 * 14 / n as u64) as f32;
-                if let Some(r) = gui.tex("jei/flame") {
-                    cv.blit_sub(r, ox + x, oy + y + gone, 14.0, 14.0 - gone, 0.0, gone, 14.0, 14.0 - gone, WHITE);
-                }
+                part(g, "flame", ox + x, oy + y + gone, [0.0, gone, 14.0, 14.0 - gone]);
             }
             Part::Seconds(n) => {
-                let s = format(&gui.tr("jei.seconds"), &[&n.to_string()]);
-                text(gui, cv, &s, R::new(0.0, 0.0, self.w, h), true);
+                let s = g.translate("jei.seconds", &[&n.to_string()]);
+                text(g, &s, R::new(0.0, 0.0, self.w, h), true);
             }
             Part::Count(n) => {
-                let s = format(&gui.tr("jei.count"), &[&((n * 100.0).round() / 100.0).to_string()]);
-                text(gui, cv, &s, R::new(20.0, 0.0, self.w - 20.0, h), false);
+                let s = g.translate("jei.count", &[&((n * 100.0).round() / 100.0).to_string()]);
+                text(g, &s, R::new(20.0, 0.0, self.w - 20.0, h), false);
             }
             Part::Chance(n) => {
-                let s = format(&gui.tr("jei.chance"), &[&n.to_string()]);
-                text(gui, cv, &s, R::new(24.0, 0.0, self.w - 24.0, h), false);
+                let s = g.translate("jei.chance", &[&n.to_string()]);
+                text(g, &s, R::new(24.0, 0.0, self.w - 24.0, h), false);
             }
         }
     }
 
-    pub fn tooltip(&self, gui: &Gui, h: Hit, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) -> Vec<(String, u32)> {
-        let t = |k: &str, c: u32| (gui.tr(k), c);
+    pub fn tooltip(&self, g: &mut dyn GuiGraphics, h: Hit, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) -> Vec<(String, u32)> {
+        let mut t = |k: &str, c: u32| (g.translate(k, &[]), c);
         let ci = self.cats[self.sel].0;
         match h {
-            Hit::Tab(i) => vec![t(&table()[self.cats[i].0].key(), WHITE)],
+            Hit::Tab(i) => vec![t(&table()[self.cats[i].0].title, WHITE)],
             Hit::Title => vec![t("jei.show_all", GRAY)],
             Hit::First(i) => vec![t(&format!("jei.sort{i}.{}", if sort[i] { "on" } else { "off" }), WHITE)],
             Hit::Mark(i) => vec![t(if marked(ci, self.shown[i].entry) { "jei.mark.remove" } else { "jei.mark.add" }, WHITE)],
@@ -532,12 +524,19 @@ impl View {
     }
 }
 
+/// 分类自己的 256×256 贴图里的一块。
+fn image(g: &mut dyn GuiGraphics, tex: &str, x: f32, y: f32, [u, v, w, h]: [f32; 4]) {
+    g.blit(tex, x as i32, y as i32, u, v, w as i32, h as i32, 256, 256, WHITE);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::Fake;
 
     #[test]
     fn lookups() {
+        crate::recipes::init(&Fake);
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
         let uids = |v: &View| v.cats.iter().map(|c| table()[c.0].uid).collect::<Vec<_>>();
         let v = View::of(id("charcoal"), Role::Out).unwrap();
@@ -558,14 +557,15 @@ mod tests {
 
     #[test]
     fn plus_button() {
+        crate::recipes::init(&Fake);
         let s = |n: &str, c: u8| Some(Stack::named(n, c).unwrap());
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
         let mut v = View::of(id("chest"), Role::Out).unwrap();
         let e = v.cats[0].1[0];
-        v.have = stock([s("oak_planks", 5), s("birch_planks", 3)].iter());
-        assert!(v.can(e, Station::Craft(3)) == Can::Yes);
-        assert!(v.can(e, Station::Craft(2)) == Can::TooLarge);
-        v.have = stock([s("oak_planks", 6)].iter());
-        assert!(matches!(v.can(e, Station::Craft(3)), Can::Missing(l) if l.len() == 2));
+        v.have = Fake.count(&[s("oak_planks", 5), s("birch_planks", 3)]);
+        assert!(v.can(e, Station::Craft(3), &Fake) == Can::Yes);
+        assert!(v.can(e, Station::Craft(2), &Fake) == Can::TooLarge);
+        v.have = Fake.count(&[s("oak_planks", 6)]);
+        assert!(matches!(v.can(e, Station::Craft(3), &Fake), Can::Missing(l) if l.len() == 2));
     }
 }

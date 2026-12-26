@@ -9,12 +9,12 @@ pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
 pub mod icons;
-pub mod jei;
 pub mod menu;
 pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
+pub mod overlay;
 pub mod preview;
 pub mod raster;
 pub mod recipe_book;
@@ -97,8 +97,6 @@ pub struct Gui {
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
-    /// 物品列表和配方查看；画的时候暂时拿出去。
-    pub jei: Option<jei::Jei>,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -185,7 +183,6 @@ impl Gui {
             shift: false,
             ctrl: false,
             screen: None,
-            jei: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
             scale: 1,
@@ -255,14 +252,11 @@ impl Gui {
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
+        for t in [crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }
         self.lang = Arc::new(lang);
-        if let Some(j) = &mut self.jei {
-            j.forget_names();
-        }
     }
 
     /// 所有语言：(代码, "名字 (地区)")，按代码排（资源索引的 pack.mcmeta）。
@@ -384,8 +378,7 @@ impl Gui {
     /// 读一张界面贴图。
     fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
-        let img = name.strip_prefix("jei/").and_then(jei::png);
-        let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
+        let img = name.strip_prefix("curios/").and_then(crate::curio::png);
         let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));

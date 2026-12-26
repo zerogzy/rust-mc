@@ -92,7 +92,8 @@ impl App {
         g.chat.open.is_some()
             || g.sign.is_some()
             || g.page.as_ref().is_some_and(|p| p.typing().is_some())
-            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || g.jei.as_ref().is_some_and(|j| j.field().is_some()))    }
+            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || crate::gui::overlay::field(modapi::client::ClientContent::of(&self.camera.game.lv.hooks)).is_some())
+    }
 
     /// 按着的修饰键。
     pub(crate) fn mods(&self) -> Mods {

@@ -9,8 +9,8 @@
 
 ## 2. 搬
 
-- [ ] 2.1 接口：`modapi::client::{overlay,recipe_view}`，画图接口补三个方法。
-- [ ] 2.2 `mods/jei`，引擎去掉 `gui/jei`，改问登记的几层。测试：`jei` 全部，`client` 的 `scenario_jei`、`scenario_mod_recipes`、`scenario_mod_resources`、`scenario_content_registry`、`scenario_menu_actions_trace`、`scenario_client_extensions`，`modapi`、`modlist`、`world` 全跑。
+- [x] 2.1 接口：`modapi::client::{overlay,recipe_view}`，画图接口补三个方法。
+- [x] 2.2 `mods/jei`，引擎去掉 `gui/jei`，改问登记的几层。测试：`jei` 全部，`client` 的 `scenario_jei`、`scenario_mod_recipes`、`scenario_mod_resources`、`scenario_content_registry`、`scenario_menu_actions_trace`、`scenario_client_extensions`，`modapi`、`modlist`、`world` 全跑。
 
 ## 3. 收尾
 
