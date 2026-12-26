@@ -242,6 +242,7 @@ mod weather;
 mod terrain_play;
 mod structure_view;
 mod commands_terrain_view;
+mod roofs_view;
 mod terrain_view;
 mod shader_view;
 mod tint;
@@ -416,6 +417,7 @@ fn parse_args() -> Args {
     }
     structure_view::prepare(&mut a);
     commands_terrain_view::prepare(&mut a);
+    roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
     parity_play::prepare(&a);
@@ -619,6 +621,7 @@ struct App {
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
     commands_terrain: Option<commands_terrain_view::Shown>,
+    roofs: Option<roofs_view::Shown>,
     /// 换光影包的视图（`--ui-test shaderpack:switch`，见 `shader_view.rs`）走到哪一步。
     shader_switch: Option<shader_view::Switch>,
     /// 交互试玩（`--ui-test interaction-play:*`，mod-interaction-events）走到哪一步。
@@ -1373,7 +1376,7 @@ impl App {
                 // 原版地形（vanilla-terrain 4.4，见 terrain_view.rs）：进世界时已经站好
                 m if m.starts_with("terrain:") => self.camera.game.drops.list.clear(), // 只看地形，不要上面撒的掉落物
                 // 拼图式结构（terrain-structures 7.1，见 structure_view.rs）：进世界时已经站好
-                m if m.starts_with("structure:") || m.starts_with("packs:") || m == "commands:terrain" => self.camera.game.drops.list.clear(),
+                m if m.starts_with("structure:") || m.starts_with("packs:") || m == "commands:terrain" || m == "roofs" => self.camera.game.drops.list.clear(),
                 "terrain-play:vanilla" => self.terrain_play_start(),
                 m if m.starts_with("shaderpack:") => self.shader_view_scene(),
                 // 地物试玩（mod-worldgen 6.1）：worldgen:<ore|pillar>
@@ -1541,13 +1544,14 @@ impl App {
         self.worldgen_play();
         self.terrain_play();
         self.commands_terrain_play();
+        self.roofs_play();
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
             || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.roofs_shot()) { t } else if self.args.ui_test.as_deref() == Some("commands:show") { vanilla_commands::SHOW_TICKS } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -5059,6 +5063,7 @@ impl App {
                     || !self.terrain_view_ok()
                     || !self.structure_view_ok()
                     || !self.commands_terrain_ok()
+                    || !self.roofs_ok(&shot)
                     || self.shader_switch.as_ref().is_some_and(|p| p.errors > 0)
                     || self.options_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.packs_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -7574,6 +7579,7 @@ fn main() {
         terrain_play: None,
         structure_view: None,
         commands_terrain: None,
+        roofs: None,
         shader_switch: None,
         inter_play: None,
         cmd_play: None,
@@ -7626,6 +7632,10 @@ fn main() {
         }
         if let Err(e) = app.commands_terrain_start() {
             eprintln!("地形命令视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.roofs_start() {
+            eprintln!("屋顶视图：{e}");
             std::process::exit(1);
         }
         if let Err(e) = app.shader_view_start() {
