@@ -7,7 +7,6 @@ pub mod screen;
 pub mod settings;
 pub mod tabs;
 
-pub use ::game::pack_work as work;
 pub use ::game::pack_work::{Where, first};
 
 /// 物品提示：通用的那些 + 背包 / 升级卡自己的说明（item.*.tooltip，灰色，可以多行）。
