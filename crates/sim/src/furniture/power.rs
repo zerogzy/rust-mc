@@ -44,14 +44,23 @@ pub enum Wired {
     Linked,
 }
 
-impl Level {
+/// 查得到哪一格有什么家具的：世界，和客户端的副本（openspec 变更 block-entity-sync）。
+pub trait Homes {
+    fn home(&self, p: IVec3) -> Option<&Home>;
+
+    /// 没有的话是空的。
+    fn home_at(&self, p: IVec3) -> &Home {
+        static NONE: std::sync::LazyLock<Home> = std::sync::LazyLock::new(Home::default);
+        self.home(p).unwrap_or(&NONE)
+    }
+
     /// 接在电路里的东西。
-    pub fn wired(&self, p: IVec3) -> Option<&Home> {
-        self.entities.get(&p)?.home.as_deref().filter(|h| h.node > 0)
+    fn wired(&self, p: IVec3) -> Option<&Home> {
+        self.home(p).filter(|h| h.node > 0)
     }
 
     /// 从一台发电机出发通得到的电器。
-    pub fn network(&self, start: IVec3) -> Vec<IVec3> {
+    fn network(&self, start: IVec3) -> Vec<IVec3> {
         let mut seen: Set<IVec3> = Default::default();
         let mut queue = VecDeque::from([start]);
         let mut out = Vec::new();
@@ -73,8 +82,8 @@ impl Level {
         out
     }
 
-    /// 跟电脑接在同一张网里的东西（“智能家居”用）。
-    pub fn devices(&self, computer: IVec3) -> Vec<IVec3> {
+    /// 跟电脑接在同一张网里的东西。
+    fn devices(&self, computer: IVec3) -> Vec<IVec3> {
         let mut seen: Set<IVec3> = Default::default();
         let mut queue = VecDeque::from([computer]);
         let mut out = Vec::new();
@@ -92,17 +101,8 @@ impl Level {
         out
     }
 
-    pub fn unlink(&mut self, a: IVec3, b: IVec3) {
-        for (p, q) in [(a, b), (b, a)] {
-            if let Some(h) = self.entities.get_mut(&p).and_then(|e| e.home.as_mut()) {
-                h.links.retain(|l| *l != q.to_array());
-            }
-        }
-        self.power = true;
-    }
-
     /// 这根线能不能接上；不能的话返回为什么（语言文件里的键）。
-    pub fn can_link(&self, a: IVec3, b: IVec3) -> Result<(), &'static str> {
+    fn can_link(&self, a: IVec3, b: IVec3) -> Result<(), &'static str> {
         let (Some(x), Some(y)) = (self.wired(a), self.wired(b)) else { return Err("furniture.link_invalid_node") };
         if y.links.len() >= max_links(y.node) {
             return Err("furniture.link_too_many");
@@ -117,6 +117,41 @@ impl Level {
             return Err("furniture.link_too_long");
         }
         Ok(())
+    }
+}
+
+impl Homes for Level {
+    fn home(&self, p: IVec3) -> Option<&Home> {
+        self.entities.get(&p)?.home.as_deref()
+    }
+}
+
+/// 同名的转发：调用方不用都引入 [`Homes`]。
+impl Level {
+    pub fn wired(&self, p: IVec3) -> Option<&Home> {
+        Homes::wired(self, p)
+    }
+
+    pub fn network(&self, start: IVec3) -> Vec<IVec3> {
+        Homes::network(self, start)
+    }
+
+    pub fn can_link(&self, a: IVec3, b: IVec3) -> Result<(), &'static str> {
+        Homes::can_link(self, a, b)
+    }
+
+    /// 跟电脑接在同一张网里的东西（“智能家居”用）。
+    pub fn devices(&self, computer: IVec3) -> Vec<IVec3> {
+        Homes::devices(self, computer)
+    }
+
+    pub fn unlink(&mut self, a: IVec3, b: IVec3) {
+        for (p, q) in [(a, b), (b, a)] {
+            if let Some(h) = self.entities.get_mut(&p).and_then(|e| e.home.as_mut()) {
+                h.links.retain(|l| *l != q.to_array());
+            }
+        }
+        self.power = true;
     }
 }
 

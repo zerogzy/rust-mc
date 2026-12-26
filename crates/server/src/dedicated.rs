@@ -266,6 +266,7 @@ impl DedicatedServer {
         self.server.send_positions(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
+        self.server.send_block_entities(&game.lv, &edit.store);
 
         self.state.tick();
         self.state.log_list_warnings();
@@ -375,11 +376,6 @@ impl DedicatedServer {
 
     pub fn game_mut(&mut self) -> &mut Game {
         &mut self.level.game
-    }
-
-    /// 刚走完的那一刻的结果。
-    pub fn round(&self) -> &::game::Round {
-        &self.level.round
     }
 
     /// 那一格是什么；没加载是 None。

@@ -5,8 +5,9 @@ use crate::action::{self, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
-use crate::sync::{Seen, position};
 use crate::play::{self, Acks};
+use crate::sync::block_entity::BlockEntities;
+use crate::sync::{Seen, position};
 use crate::sync::chunk::Chunks;
 use game::access::EditWorld;
 use game::drops::Rng;
@@ -78,6 +79,7 @@ pub struct Server {
     flying: bool,
     /// 编好的区块，所有玩家共用。
     pub chunks: Chunks,
+    pub block_entities: BlockEntities,
     /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人）。
     pub broadcast: Option<i32>,
 }
@@ -98,7 +100,8 @@ impl Server {
         crate::stack::init();
         let protocols = Protocols::game(Arc::default())?;
         let listener = ServerConnectionListener::new(listener, protocols, options);
-        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false, chunks: Chunks::default(), broadcast: None })
+        let (rng, chunks, block_entities) = (Rng::new(0x2545_F491_4F6C_DD1D), Chunks::default(), BlockEntities::default());
+        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng, flying: false, chunks, block_entities, broadcast: None })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -429,6 +432,12 @@ impl Server {
         for p in &mut self.players {
             p.acks.send(&p.connection);
         }
+    }
+
+    /// 紧跟在 [`Self::send_chunks`] 后面：各人手里那些列的方块实体，刚到的给全部，别的给变了的
+    /// （openspec 变更 block-entity-sync）。每次都把世界里的全比一遍，一刻一次就够。
+    pub fn send_block_entities(&mut self, lv: &sim::level::Level, store: &ChunkStore) {
+        self.block_entities.send(lv, store, &mut self.players);
     }
 
     pub fn listener(&self)-> &ServerConnectionListener {

@@ -16,7 +16,7 @@ use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
 use protocol::game::chunk::{
-    ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
+    ClientboundBlockEntities, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
 };
 use protocol::game::entity::{ClientboundAddEntity, ClientboundRemoveEntities};
@@ -156,6 +156,8 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    /// 告示牌正面第一行的字。
+    signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
     loads: Vec<Col>,
     /// 用改动的包（不是整列）说的方块，按先后。
@@ -180,6 +182,13 @@ impl Chunks {
             self.inbox.column(at, &mut col);
             self.cols.insert(at, col);
             self.loads.push(at);
+        } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
+            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+                match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
+                    Some(text) => self.signs.insert(at, text),
+                    None => self.signs.remove(&at),
+                };
+            }
         } else if let Some(b) = p.get::<ClientboundBlockUpdate>() {
             self.update(Update::Block { pos: b.pos, state: b.block_state });
         } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {
@@ -418,6 +427,29 @@ fn 新建和再打开() {
     loaded(&mut server, &mut [&mut bob], placed);
     assert_eq!(server.block(placed[0], placed[1], placed[2]), Some(block("gold_block")));
     assert_eq!(server.block(dug[0], dug[1], dug[2]), Some(AIR));
+}
+
+// block-entity-sync / 网络上的玩家看得到方块实体 / 专用服务器
+#[test]
+fn 告示牌的字() {
+    let dir = TempDir::new("level-seed=42");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let at = [5, 100, 5];
+    loaded(&mut server, &mut [&mut bob], at);
+    set_block(&mut server, at, "oak_sign");
+    let write = |server: &mut DedicatedServer, text: &str| {
+        let e = server.game_mut().lv.entities.entry(at.into()).or_default();
+        e.sign.get_or_insert_default().text[0][0] = text.into();
+    };
+    write(&mut server, "欢迎");
+    let sees = |c: &Client, text: &str| c.world.signs.get(&at).is_some_and(|t| t == text);
+    wait(&mut server, &mut [&mut bob], "Bob 看到告示牌的字", |_, c| sees(c[0], "欢迎"));
+    // 后来的人也有；改了两个人都收到
+    let mut ann = join(&mut server, &mut [&mut bob], "Ann", 2);
+    wait(&mut server, &mut [&mut bob, &mut ann], "Ann 看到告示牌的字", |_, c| sees(c[1], "欢迎"));
+    write(&mut server, "改了");
+    wait(&mut server, &mut [&mut bob, &mut ann], "两个人都看到新的字", |_, c| c.iter().all(|c| sees(c, "改了")));
 }
 
 // dedicated-server / 带着世界 / 种子写的是字
