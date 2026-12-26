@@ -196,7 +196,8 @@ fn install_waddles_jar() -> std::path::PathBuf {
         .by_mod("waddles")
         .unwrap_or_else(|| panic!("缺 Waddles 的 jar：把 Waddles-neoforge-26.3-0.15.0.jar 放到仓库的 run/mods 目录里（jar 不随程序分发，找的是 {}）", dir.display()))
         .path
-        .clone();
+        .clone()
+        .expect("从目录里扫出来的 jar 有路径");
     jars.check(&["waddles"], &[]);
     modjar::install(jars).unwrap_or_else(|e| panic!("装模组 jar 表失败：{e}"));
     path

@@ -166,6 +166,8 @@ mod scenario_mod_config;
 #[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
+mod scenario_polymorph;
+#[cfg(test)]
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
@@ -1262,6 +1264,29 @@ impl App {
                         sc.mouse_down(g, &mut port, x + 20.0, y + 40.0, 0, false);
                         sc.mouse_down(g, &mut port, x + 95.0, y + 65.0, 1, false);
                         g.mouse = (x + 45.0, y + 40.0);
+                        g.screen = Some(sc);
+                    }
+                }
+                // 多态合成（截图检查用，要带 --mods polymorph）：配方表里没有一种摆法合出两样的，直接填三样，点开选项。
+                "polymorph" => {
+                    self.camera.game.player.set_mode(GameMode::Survival);
+                    self.open_inventory();
+                    let game = &mut self.camera.game;
+                    game.menu.outs = ["stone", "dirt", "oak_planks"].iter().filter_map(|n| Stack::named(n, 4)).collect();
+                    game.menu.grid_was = Some(game.inv.craft[..4].to_vec());
+                    if let Some(g) = self.gui.as_mut()
+                        && let Some(mut sc) = g.screen.take()
+                    {
+                        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+                        let mut port = Port::new(&mut self.camera.game, &mut w);
+                        sc.c.clone_from(&port.game().menu);
+                        let hooks = port.game().lv.hooks.clone();
+                        if let Some(c) = sc.crafting_results() {
+                            let (x, y) = (c.x as f32, c.y as f32);
+                            gui::modscreen::dispatch(modapi::client::ClientContent::of(&hooks), &mut sc, g, &mut port, x + 8.0, y - 14.0, false, gui::modscreen::MouseIn::Down(0));
+                            g.mod_mouse_held = None;
+                            g.mouse = (x + 30.0, y - 36.0);
+                        }
                         g.screen = Some(sc);
                     }
                 }
@@ -5018,6 +5043,8 @@ impl App {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
                         }
                     });
+                    let mouse = g.mouse;
+                    gui::modscreen::render(content, &sc, &mut gui::modgfx::ModGfx::new(g, &mut cv), mouse);
                     g.jei = Some(jei);
                     g.preview = pv;
                     g.screen = Some(sc);

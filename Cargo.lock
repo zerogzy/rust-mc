@@ -2362,6 +2362,7 @@ dependencies = [
  "modtest",
  "mousetweaks",
  "passablefoliage",
+ "polymorph",
  "real_earth",
  "waddles",
 ]
@@ -3198,6 +3199,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "polymorph"
+version = "0.1.0"
+dependencies = [
+ "modapi",
 ]
 
 [[package]]
