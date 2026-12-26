@@ -4,6 +4,8 @@
 use protocol::game::chat::{ClientboundPlayerInfoUpdate, ClientboundSystemChat, PlayerInfoActions, PlayerInfoEntry, ServerboundChat, ServerboundChatCommand};
 use protocol::game::commands::{ClientboundCommandSuggestions, ClientboundCommands, CommandNode, CommandNodeStub, CommandSuggestion, ServerboundCommandSuggestion};
 use protocol::game::hud::{ClientboundClearTitles, ClientboundSetActionBarText, ClientboundSetSubtitleText, ClientboundSetTitleText, ClientboundSetTitlesAnimation};
+use protocol::game::login::{ClientCommandAction, ServerboundClientCommand};
+use protocol::game::player::ServerboundPlayerAbilities;
 use protocol::{AnyPacket, Component, GameProfile, Received};
 use sim::commands::TitleCmd;
 use sim::commands::share::{SharedArg, SharedNode, SharedTree};
@@ -20,6 +22,10 @@ pub enum Request {
     Command(String),
     /// 问命令写到这里能接什么。`command` 是输入框里光标前的全部，带 `/`。
     Suggestions { id: i32, command: String },
+    /// 死亡界面上点了重生。
+    Respawn,
+    /// 自己开始飞、落下来。
+    Fly(bool),
 }
 
 impl Request {
@@ -29,6 +35,10 @@ impl Request {
             (&p.message, Request::Chat(p.message.clone()))
         } else if let Some(p) = packet.get::<ServerboundChatCommand>() {
             (&p.command, Request::Command(p.command.clone()))
+        } else if let Some(p) = packet.get::<ServerboundClientCommand>() {
+            return (p.action == ClientCommandAction::PerformRespawn).then_some(Ok(Request::Respawn));
+        } else if let Some(p) = packet.get::<ServerboundPlayerAbilities>() {
+            return Some(Ok(Request::Fly(p.is_flying)));
         } else {
             let p = packet.get::<ServerboundCommandSuggestion>()?;
             // 这个不查，同原版：它不会给别人看

@@ -4,6 +4,7 @@
 pub mod chunk;
 pub mod commands;
 pub mod level;
+pub mod own;
 
 use game::Game;
 use protocol::ConnectionHandle;
@@ -15,6 +16,8 @@ pub struct Seen {
     pub commands: commands::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
+    /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。
+    pub own: own::Seen,
 }
 
 impl Seen {

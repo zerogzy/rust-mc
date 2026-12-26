@@ -479,8 +479,8 @@ impl State {
             }
             Some(Ok(Request::Command(command))) => self.player_command(i, &command),
             Some(Ok(Request::Suggestions { id, command })) => self.player_suggestions(i, id, &command),
-            // 其余的包要有世界才有意义
-            None => {}
+            // 这些和其余的包要有世界才有意义
+            Some(Ok(Request::Respawn | Request::Fly(_))) | None => {}
         }
     }
 }

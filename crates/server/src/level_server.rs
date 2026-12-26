@@ -34,6 +34,13 @@ pub struct ServerPlayer {
     listed: Vec<Uuid>,
 }
 
+impl ServerPlayer {
+    /// 他是 `Game` 里的几号；来客还没有身体。
+    fn body(&self, game: &Game) -> Option<u32> {
+        (!self.guest).then_some(game.id)
+    }
+}
+
 pub struct Server {
     listener: ServerConnectionListener,
     /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
@@ -132,8 +139,18 @@ impl Server {
     pub fn requests(&mut self, game: &mut Game, w: &mut impl EditWorld) {
         for (from, request) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
-            let Some(p) = self.players.iter().find(|p| p.connection == from) else { continue };
+            let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
             match request {
+                // 照 `ServerGamePacketListenerImpl.handleClientCommand`、`handlePlayerAbilities`
+                Request::Respawn => {
+                    p.body(game).and_then(|id| game.as_player(id, |g| if !g.player.alive() { g.respawn() }));
+                }
+                Request::Fly(on) => {
+                    let Some(id) = p.body(game) else { continue };
+                    p.seen.own.told_flying(on);
+                    // 不许飞的：下一次比出来不一样，发回去叫他落下来
+                    game.as_player(id, |g| g.player.flying = on && g.player.may_fly());
+                }
                 Request::Chat(message) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     self.send_to_all(chat::system(said));
@@ -209,6 +226,20 @@ impl Server {
             p.seen.tick();
             p.seen.send(game, &p.connection, true);
         }
+        self.send_own(game, true);
+    }
+
+    /// 各人自己的状态；谁刚死了，死亡消息说给所有人（`ServerPlayer.die`）。
+    fn send_own(&mut self, game: &Game, ticked: bool) {
+        let mut said = Vec::new();
+        for p in &mut self.players {
+            if let Some(id) = p.body(game) {
+                said.extend(p.seen.own.send(game, id, &p.connection, ticked));
+            }
+        }
+        for message in said {
+            self.send_to_all(chat::system(message));
+        }
     }
 
     /// 不在一刻里的改动（面板上改时间，等地形时时间照走）：只比，不往前走。
@@ -217,6 +248,7 @@ impl Server {
         for p in &mut self.players {
             p.seen.send(game, &p.connection, false);
         }
+        self.send_own(game, false);
     }
 
     /// 一刻走完、[`Self::send`] 之后：把区块和这一刻的方块改动发给玩家（openspec 变更 chunk-sync D1）。取走 `store.out`，
