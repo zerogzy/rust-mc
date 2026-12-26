@@ -436,6 +436,77 @@ impl Row for YggLog {
     }
 }
 
+/// 用户建的 OAuth2 应用。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OauthClient {
+    #[serde(default)]
+    pub id: u64,
+    pub uid: u64,
+    pub name: String,
+    /// 回调地址，几个的用逗号隔开。
+    pub redirect: String,
+    /// 原文，管理页上要显示。公开应用没有。
+    pub secret: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl Row for OauthClient {
+    const TABLE: &'static str = "oauth_clients";
+    /// 建它的用户。
+    type Key = u64;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<u64> {
+        vec![self.uid]
+    }
+}
+
+/// 发给应用的一对令牌，两个一起过期。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OauthToken {
+    #[serde(default)]
+    pub id: u64,
+    pub client: u64,
+    pub uid: u64,
+    pub scopes: Vec<String>,
+    /// 访问令牌的 SHA-256。
+    pub hash: String,
+    /// 刷新令牌的 SHA-256。
+    pub refresh_hash: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OauthTokenKey {
+    Access(String),
+    Refresh(String),
+    Owner(u64),
+    Client(u64),
+}
+
+impl Row for OauthToken {
+    const TABLE: &'static str = "oauth_tokens";
+    type Key = OauthTokenKey;
+
+    fn set_id(&mut self, id: u64) {
+        self.id = id;
+    }
+
+    fn keys(&self) -> Vec<OauthTokenKey> {
+        vec![
+            OauthTokenKey::Access(self.hash.clone()),
+            OauthTokenKey::Refresh(self.refresh_hash.clone()),
+            OauthTokenKey::Owner(self.uid),
+            OauthTokenKey::Client(self.client),
+        ]
+    }
+}
+
 /// 改过的站点设置。没改过的用 [`crate::options`] 里的默认值。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct OptionRow {
