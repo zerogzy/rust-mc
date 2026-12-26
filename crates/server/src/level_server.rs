@@ -78,6 +78,8 @@ pub struct Server {
     flying: bool,
     /// 编好的区块，所有玩家共用。
     pub chunks: Chunks,
+    /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人）。
+    pub broadcast: Option<i32>,
 }
 
 /// 单人：都放行。
@@ -96,7 +98,7 @@ impl Server {
         crate::stack::init();
         let protocols = Protocols::game(Arc::default())?;
         let listener = ServerConnectionListener::new(listener, protocols, options);
-        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false, chunks: Chunks::default() })
+        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng: Rng::new(0x2545_F491_4F6C_DD1D), flying: false, chunks: Chunks::default(), broadcast: None })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -359,7 +361,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked);
+                seen.send(g, &p.connection, ticked, self.broadcast);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                 }

@@ -34,6 +34,11 @@ impl Seen {
         self.sender.pending()
     }
 
+    /// 他看多远，单位是区块；还没给他发过区块的是 None。
+    pub(super) fn radius(&self) -> Option<i32> {
+        self.view.map(|v| v.radius)
+    }
+
     fn look(&mut self, to: &ConnectionHandle, view: Option<View>) {
         if view == self.view {
             return;

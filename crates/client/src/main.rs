@@ -229,6 +229,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
+mod scenario_interest_management;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;

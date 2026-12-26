@@ -67,6 +67,7 @@ impl People {
     pub(super) fn settle(&mut self, ticked: bool) {
         for p in &mut self.list {
             let b = &mut p.body;
+            b.settle(ticked);
             // 头总是朝着看的方向（`Player::tick` 末尾）
             let turn = [b.turn[0], b.turn[0], b.turn[2]];
             if std::mem::take(&mut b.fresh) {

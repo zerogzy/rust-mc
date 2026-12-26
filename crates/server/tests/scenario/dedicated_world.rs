@@ -19,10 +19,12 @@ use protocol::game::chunk::{
     ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
 };
+use protocol::game::entity::{ClientboundAddEntity, ClientboundRemoveEntities};
 use protocol::game::level::ClientboundLevelEvent;
 use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
+use server::sync::entity::{Class, wire};
 use server::world::StoreEdit;
 use server::world::save;
 use server::world::session::{self, Config, Create, Info, Owner, Place};
@@ -232,6 +234,8 @@ struct Client {
     said: Vec<Component>,
     /// 世界事件：编号、位置、`data`。
     events: Vec<(i32, [i32; 3], i32)>,
+    /// 手里有哪些实体，线上的编号。
+    entities: BTreeSet<i32>,
     world: Chunks,
     /// 收到还没照做的传送，按先后；只有 [`Client::stand`] 会照做。
     teleports: Vec<ClientboundPlayerPosition>,
@@ -253,7 +257,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -274,6 +278,12 @@ impl Client {
             }
             if let Some(e) = p.get::<ClientboundLevelEvent>() {
                 self.events.push((e.ty, e.pos, e.data));
+            }
+            if let Some(e) = p.get::<ClientboundAddEntity>() {
+                self.entities.insert(e.id);
+            }
+            if let Some(e) = p.get::<ClientboundRemoveEntities>() {
+                e.entity_ids.iter().for_each(|id| _ = self.entities.remove(id));
             }
             if let Some(t) = p.get::<ClientboundPlayerPosition>() {
                 self.teleports.push(t.clone());
@@ -868,4 +878,27 @@ fn 表现只发给近的人() {
     steps(&mut server, &mut [&mut carol, &mut bob], 20);
     assert_eq!(bob.events, [(2001, AT, STONE as i32)], "正好一次");
     assert_eq!(carol.events, [], "2000 格外的不发");
+}
+
+// interest-management / 只发够近的实体 / 各看各的：专用服务器默认就限范围
+#[test]
+fn 实体只发给近的人() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut carol = join(&mut server, &mut [], "Carol", 2);
+    let mut bob = join(&mut server, &mut [&mut carol], "Bob", 2);
+    for (name, x) in [("Carol", 2000.5), ("Bob", 0.5)] {
+        on(&mut server, name, |g| {
+            g.player.set_mode(GameMode::Spectator);
+            g.teleport(x, Some(70.0), 0.5);
+        });
+    }
+    loaded(&mut server, &mut [&mut carol, &mut bob], [3, 64, 3]);
+    let mobs = &mut server.game_mut().mobs;
+    mobs.freeze = true;
+    let id = wire(Class::Mob, mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 3.5), false, false));
+    wait(&mut server, &mut [&mut carol, &mut bob], "Bob 收到牛", |_, c| c[1].entities.contains(&id));
+    steps(&mut server, &mut [&mut carol, &mut bob], 20);
+    assert!(bob.entities.contains(&id), "一直在");
+    assert!(!carol.entities.contains(&id), "2000 格外的不发");
 }
