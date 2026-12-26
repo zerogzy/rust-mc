@@ -141,6 +141,8 @@ impl Controller {
 
     /// 联机时手上的一刻：挖、放、打先在自己这边做，要发的发出去（openspec 变更 prediction-blocks）。
     fn predict(&mut self) {
+        // 先换快捷栏再放的，换的包要先到
+        self.send_actions();
         self.interact.keys = self.keys;
         // 轻松建造要服务器一起做，联机时先当平常的左右键
         for c in std::mem::take(&mut self.eff_clicks) {
@@ -178,10 +180,37 @@ impl Controller {
             Some(Move::Status(p)) => to.send(p),
             None => Ok(()),
         };
-        // 挖、放、打在 `predict` 里发了；容器这些由 net-inventory 从这里取了发上去
-        if let Some(out) = &mut self.game.hands_on.outbox {
-            out.clear();
+        self.send_actions();
+    }
+
+    /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Self::predict`] 里发了；
+    /// 还没有包的（老界面、枪）丢掉。
+    fn send_actions(&mut self) {
+        let Some(out) = &mut self.game.hands_on.outbox else { return };
+        let inventory = &mut self.replica.inventory;
+        for a in std::mem::take(out) {
+            // 服务器已经关掉的不再回它，不然会关掉刚打开的下一个
+            if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
+                continue;
+            }
+            if let Some(p) = server::action::write(&a, inventory.state_id, &self.game.lv) {
+                // 发不出去的已经断了
+                let _ = self.local.connection.send_any(p);
+                inventory.sent(&a);
+            }
         }
+    }
+
+    /// 联机时每帧收完包：动作发出去，背包和开着的容器写进影子。返回服务器让开、关的界面。
+    pub fn remote_menus(&mut self) -> Vec<crate::replica::inventory::Screen> {
+        // 单人的界面自己开关，这一份只用来核对
+        let screens = std::mem::take(&mut self.replica.inventory.screens);
+        if !self.local.remote {
+            return Vec::new();
+        }
+        self.send_actions();
+        self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        screens
     }
 
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。

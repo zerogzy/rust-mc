@@ -157,6 +157,7 @@ impl Level {
             }
         }
         self.round = self.game.tick_all::<_, NoHost>(&mut self.edit, &mut []);
+        crate::action::opened(&mut self.game, &mut self.edit, &self.round);
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
         self.edit.update(&centers);
         self.until_save = self.until_save.saturating_sub(1);

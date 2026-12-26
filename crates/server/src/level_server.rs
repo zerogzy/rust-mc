@@ -1,6 +1,7 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
+use crate::action::{self, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
@@ -57,14 +58,20 @@ impl ServerPlayer {
     }
 }
 
+/// 要替玩家办的一件事。聊天、命令和动作排在一个队里：先点了再打字的，不能反过来办。
+enum Incoming {
+    Say(Request),
+    Act(Upstream),
+}
+
 pub struct Server {
     listener: ServerConnectionListener,
     /// 单人世界对局域网开放时来客从这里进来（openspec 变更 open-to-lan）。
     pub lan: Option<Lan>,
     /// 按进来的先后。
     pub players: Vec<ServerPlayer>,
-    /// 收到还没办的聊天、命令和补全，按收到的先后。
-    inbox: Vec<(ConnectionHandle, Request)>,
+    /// 收到还没办的，按收到的先后。
+    inbox: Vec<(ConnectionHandle, Incoming)>,
     /// 声音的音高这类只管好听的随机数，不动世界的。
     rng: Rng,
     /// 告诉过客户端有东西在飞，没有了要再说一声。
@@ -147,8 +154,20 @@ impl Server {
                         }
                         continue;
                     }
+                    match action::read(packet) {
+                        Some(Ok(up)) => {
+                            self.inbox.push((connection.clone(), Incoming::Act(up)));
+                            continue;
+                        }
+                        // 照原版解不开包时断开
+                        Some(Err(e)) => {
+                            connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
+                            continue;
+                        }
+                        None => {}
+                    }
                     match play::read(packet).or_else(|| Request::read(packet).map(|r| r.map(|r| vec![r]))) {
-                        Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), r))),
+                        Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), Incoming::Say(r)))),
                         Some(Err(reason)) => connection.disconnect(reason),
                         None => {}
                     }
@@ -166,9 +185,18 @@ impl Server {
 
     /// 同 [`Self::requests`]，`host` 是专用服务器的名单和连接。
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
-        for (from, request) in std::mem::take(&mut self.inbox) {
+        for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
             let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
+            let request = match incoming {
+                Incoming::Say(request) => request,
+                Incoming::Act(up) => {
+                    if let Some(who) = p.id {
+                        game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                    }
+                    continue;
+                }
+            };
             match (request, p.id) {
                 (Request::Action { action, sequence }, id) => {
                     if let Some(id) = id {
@@ -340,7 +368,12 @@ impl Server {
             if ticked {
                 seen.tick();
             }
-            p.turn(game, |g| seen.send(g, &p.connection, ticked));
+            p.turn(game, |g| {
+                seen.send(g, &p.connection, ticked);
+                if p.id.is_some() {
+                    seen.inventory.send(g, &p.connection, ticked);
+                }
+            });
             p.seen = seen;
         }
         self.send_own(game, ticked);

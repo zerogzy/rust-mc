@@ -4,6 +4,7 @@
 pub mod chunk;
 pub mod commands;
 pub mod entity;
+pub mod inventory;
 pub mod item;
 pub mod level;
 pub mod position;
@@ -21,6 +22,8 @@ pub struct Seen {
     pub entity: entity::Seen,
     pub item: item::Seen,
     pub player: player::Seen,
+    /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
+    pub inventory: inventory::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
     /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。
