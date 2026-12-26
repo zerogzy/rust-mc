@@ -19,6 +19,7 @@ mod content_registry;
 mod interaction_events;
 mod item_behavior;
 mod kaleidoscope_drops;
+mod leaves_vanilla;
 mod mod_attachments;
 mod mod_block_entity;
 mod mod_capabilities;

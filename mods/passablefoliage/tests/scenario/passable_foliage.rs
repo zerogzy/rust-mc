@@ -1,5 +1,5 @@
 //! 场景测试：能力 passable-foliage（openspec 变更 passable-foliage-mod，`specs/passable-foliage/spec.md`）的全部场景。
-//! 没装模组时的对照在 `crates/sim/tests/scenario_leaves_vanilla.rs`。
+//! 没装模组时的对照在 `crates/sim/tests/scenario/leaves_vanilla.rs`。
 
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, block};

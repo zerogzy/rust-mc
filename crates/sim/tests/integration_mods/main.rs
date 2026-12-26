@@ -2,6 +2,7 @@
 //! 跑其中一个文件用 `cargo test -p sim --test integration_mods -- <文件名>::`。不装模组的放 `integration/`。
 
 mod attach_edges;
+mod bee_hives;
 mod behavior_dispatch;
 mod fluid_baseline;
 mod item_tags;
