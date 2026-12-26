@@ -428,16 +428,16 @@ fn 没加载就等() {
     assert_standing(&w, at);
 }
 
-// vanilla-terrain / 玩家在世界出生点附近落地 / 第一次进世界（design.md D3：树叶不算能站的）
+// vanilla-terrain / 玩家在世界出生点附近落地 / 头顶是树叶（装着叶间穿行时落在树下，见 mods/passablefoliage 的场景测试）
 #[test]
-fn 树下落在地面上() {
+fn 头顶是树叶就站在树冠上() {
     let leaves = id_of("minecraft:oak_leaves").unwrap();
-    assert!(reg().state(leaves).flag(flag::PASSABLE), "前提：人会穿过树叶");
+    assert!(!reg().state(leaves).flag(flag::PASSABLE), "前提：没装叶间穿行");
     let w = fake(|x, y, z| if (68..=70).contains(&y) { leaves } else { flat(x, y, z) });
     for k in starts() {
         let at = Search::new(SPAWN, k).run(&w).unwrap();
         assert_standing(&w, at);
-        assert_eq!(at.y, 64.0, "应站在地面上，不是树叶上：{at}");
+        assert_eq!(at.y, 71.0, "应站在树冠上：{at}");
     }
 }
 

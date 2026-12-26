@@ -48,7 +48,8 @@ pub mod flag {
     pub const LAVA_IGNITES: u32 = 16384;
     pub const SIGNAL_SOURCE: u32 = 32768;
     pub const ANALOG: u32 = 65536;
-    /// 身子、掉落物、箭能穿过去（树叶）。碰撞箱还在：雪、水、火把照样认它。
+    /// 身子、掉落物、箭能穿过去：模组按标签去掉了实体碰撞的方块（`Registrar::no_collision_blocks`），没有模组时一个也没有。
+    /// 碰撞箱还在：雪、水、火把照样认它。
     pub const PASSABLE: u32 = 131072;
 }
 
@@ -418,11 +419,6 @@ fn load() -> Registry {
     crate::backpack::append(&mut blocks, &mut states, &mut shapes);
     let tech = crate::tech::append(&mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
-    for s in &mut states {
-        if blocks[s.block as usize].is("LeavesBlock") {
-            s.flags |= flag::PASSABLE;
-        }
-    }
     let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
     for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
         if !crate::extra::hidden(name) {
