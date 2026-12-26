@@ -171,6 +171,68 @@ fn 从底层搬出来的默认不装() {
     }
 }
 
+// ---------------- 还写在引擎里的老模组默认不装（openspec 变更 old-mods-off） ----------------
+
+/// 登记在 `modlist::old` 里的和 `world::old::ALL` 是同一批。
+#[test]
+fn 老模组两张表一致() {
+    let mut listed: Vec<&str> = modlist::ALL.iter().map(|m| m.id).filter(|id| world::old::ALL.contains(id)).collect();
+    let mut all = world::old::ALL.to_vec();
+    (listed.sort(), all.sort());
+    assert_eq!(listed, all);
+}
+
+/// 注册表里归这些老模组的方块和物品（完整 id）。
+fn old_content(ids: &[&str]) -> Vec<String> {
+    let r = modapi::reg();
+    let names = r.blocks.iter().map(|b| b.ident).chain(r.items.iter().map(|i| i.ident));
+    names.filter(|i| ids.contains(&i.namespace())).map(|i| i.to_string()).collect()
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 默认启动
+#[test]
+fn 默认启动没有老模组() {
+    in_child("默认启动没有老模组", || {
+        let rules = RulesDir::new();
+        modlist::start(None, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("默认的模组列表应能启动：{e}"));
+        let mut left = old_content(world::old::ALL);
+        left.sort();
+        assert_eq!(left, ["farmersdelight:fried_egg", "farmersdelight:milk_bottle"], "只该剩农夫琐事2 自带的两样");
+        let r = modapi::reg();
+        let extra: Vec<usize> = (10..r.tabs.len()).filter(|&i| !r.tabs[i].is_empty() && !r.mod_tabs.iter().any(|m| m.index == i)).collect();
+        assert!(extra.is_empty(), "老模组的创造栏页应是空的，还有东西的是 {extra:?}");
+        let book = &modapi::rules().book;
+        assert!(book.len() > 900, "原版的配方应都在，只有 {}", book.len());
+        for x in book {
+            assert!(!x.out.name().is_empty(), "产物不认识");
+            // 随便放的（宽 0）每样原料都要有东西能放；有形状的空格是允许的，那种见 sim 的 `drops_recipes_with_missing_parts`
+            assert!(x.w > 0 || x.key.iter().all(|k| !k.is_empty()), "{} 的配方缺原料", x.out.name());
+        }
+    });
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 只装沉浸工程
+#[test]
+fn 只装沉浸工程() {
+    in_child("只装沉浸工程", || {
+        let rules = RulesDir::new();
+        modlist::start(Some(&["immersiveengineering"]), &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("应能启动：{e}"));
+        assert!(modapi::reg().find("immersiveengineering:cokebrick").is_some(), "应有沉浸工程的焦炉砖");
+        let others: Vec<&str> = world::old::ALL.iter().copied().filter(|id| !["immersiveengineering", "farmersdelight"].contains(id)).collect();
+        assert_eq!(old_content(&others), [""; 0], "别的老模组的东西不应在");
+        assert!(modapi::rules().book.iter().any(|x| x.out.name() == "cokebrick"), "应有焦炉砖的配方");
+    });
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 少写了依赖
+#[test]
+fn 沉浸原油要带着沉浸工程() {
+    let rules = RulesDir::new();
+    let mods = modlist::selected(Some(&["immersivepetroleum"])).expect("名单里有");
+    let e = modapi::build_all(&mods, &Env { rules_dir: rules.path().to_path_buf() }).map(|_| ()).expect_err("少了依赖应启动失败");
+    assert!(e.contains("immersivepetroleum") && e.contains("immersiveengineering"), "{e}");
+}
+
 // trees / 默认不装，真实地球带着它 / 只写真实地球
 #[test]
 fn 真实地球要带着树木() {

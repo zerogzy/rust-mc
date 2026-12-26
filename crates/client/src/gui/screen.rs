@@ -33,8 +33,9 @@ pub enum Tab {
 
 /// 物品页的先后（reg().tabs 的下标）。照 NeoForge 的 CreativeTabsScreenPage 分页：每页 10 个，前 5 个在上排；
 /// 搜索、物品栏每页都有（第 7 列）。第 1 页是原版的 10 页，模组的从第 2 页起（枪械、家具、食物模组）。
+/// 老模组没装时它的页是空的，不画。
 fn order() -> &'static [usize] {
-    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).collect());
+    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).filter(|&i| i < PER_PAGE || !reg().tabs[i].is_empty()).collect());
     &O
 }
 const PER_PAGE: usize = 10;
@@ -561,7 +562,7 @@ impl Screen {
 
     /// 打开 / 关上饰品栏。创造模式的物品栏翻到生存那一面，关上再翻回来。
     pub fn wear(&mut self, on: bool) {
-        if on == self.worn || self.menu.is_some() {
+        if on == self.worn || self.menu.is_some() || !world::old::on("curios") {
             return;
         }
         self.worn = on;
@@ -592,7 +593,7 @@ impl Screen {
             None if self.tab == Tab::Inventory => [75.0, 8.0],
             _ => return None,
         };
-        (!self.hidden()).then_some([self.left + x, self.top + y, 10.0, 10.0])
+        (!self.hidden() && world::old::on("curios")).then_some([self.left + x, self.top + y, 10.0, 10.0])
     }
 
     /// 配方书按钮的位置。
@@ -1292,8 +1293,11 @@ impl Screen {
         self.layout((gw, gh));
         self.refresh_grid(gui);
         cv.gradient(0.0, 0.0, gw, gh, 0xC010_1010, 0xD010_1010);
-        jei.layout(gui, self, inv);
-        jei.draw(gui, cv);
+        let with_jei = world::old::on("jei");
+        if with_jei {
+            jei.layout(gui, self, inv);
+            jei.draw(gui, cv);
+        }
         if jei.open() {
             jei.tooltip(gui, cv, inv);
             return;
@@ -1569,7 +1573,9 @@ impl Screen {
             let s = gui.tr(tab.key());
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, false);
         }
-        jei.tooltip(gui, cv, inv);
+        if with_jei {
+            jei.tooltip(gui, cv, inv);
+        }
     }
 
     /// 方块界面的底图、标题、进度。

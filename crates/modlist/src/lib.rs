@@ -4,10 +4,23 @@
 
 use modapi::{Env, Hooks, ModDef};
 
-pub static ALL: &[&ModDef] = &[&incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD];
+pub mod old;
+
+/// 前面两行是还写在引擎里的（[`old`]）。
+pub static ALL: &[&ModDef] = &[
+    &old::CURIOS, &old::JEI, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
+    &old::BUTCHERCRAFT, &old::SOPHISTICATEDBACKPACKS, &old::WARBORNRENEWED, &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
+    &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
+];
 
 /// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
+/// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
 pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "polymorph", "realcamera", "parcool", "diorama", "trees"];
+
+/// `id` 是不是默认不装的。
+pub fn optional(id: &str) -> bool {
+    OPTIONAL.contains(&id) || world::old::ALL.contains(&id)
+}
 
 /// 模组自带的资源（openspec 变更 polymorph-mod，design.md D1），装 jar 表时加进去（`modjar::Jars::add_bundled`）。没有的是 `None`。
 pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
@@ -29,13 +42,15 @@ pub fn start(only: Option<&[&str]>, env: &Env) -> Result<Hooks, String> {
 /// 同 [`start`]，另外在选中的模组后面接上 `extra`（兼容桥装的 Java 模组，compat-bridge design.md D2）。
 pub fn start_with(only: Option<&[&str]>, extra: &[&'static ModDef], env: &Env) -> Result<Hooks, String> {
     let mut mods = selected(only)?;
+    // 还写在引擎里的老模组：没选中的不进注册表，所以要在建表之前定
+    world::old::choose(&mods.iter().map(|m| m.id).collect::<Vec<_>>())?;
     mods.extend(extra);
     modapi::build_all(&mods, env)?.install()
 }
 
 /// `--mods` 选中的模组：`only` 为 None 时是 [`OPTIONAL`] 以外的全部；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。
 pub fn selected(only: Option<&[&str]>) -> Result<Vec<&'static ModDef>, String> {
-    let Some(ids) = only else { return Ok(ALL.iter().filter(|m| !OPTIONAL.contains(&m.id)).copied().collect()) };
+    let Some(ids) = only else { return Ok(ALL.iter().filter(|m| !optional(m.id)).copied().collect()) };
     if let Some(bad) = ids.iter().find(|id| !ALL.iter().any(|m| m.id == **id)) {
         return Err(format!("--mods 里的模组 {bad} 不在游戏的模组列表里（有 {}）", ALL.iter().map(|m| m.id).collect::<Vec<_>>().join("、")));
     }

@@ -30,6 +30,7 @@ pub mod log;
 pub mod lod;
 pub mod mesh;
 pub mod mesher;
+pub mod old;
 pub mod section;
 pub mod seed;
 pub mod terrain_gen;

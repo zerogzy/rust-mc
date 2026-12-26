@@ -3,7 +3,7 @@
 use super::*;
 use account::Status;
 
-use crate::options::{CAPE, KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
+use crate::options::{CAPE, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
 
 /// 往页面上摆控件。
 struct B<'a> {
@@ -439,7 +439,7 @@ impl Menu {
                 // 表里已经按分类排好；分类里面按译名排（KeyMapping.compareTo）
                 let mut keys: Vec<(usize, String, &crate::options::KeyDef)> = Vec::new();
                 let mut n = 0;
-                for k in KEYS {
+                for k in crate::options::keys() {
                     if k.category != cat {
                         (cat, n) = (k.category, n + 1);
                     }
@@ -650,7 +650,7 @@ fn mod_key_rows(b: &mut B, g: &Gui, capture: Option<u16>, cx: f32, mut y: f32) -
             let bind = crate::modkeys::bind_of(o, k);
             // 内置动作算“只在游戏里”、不带修饰键
             let of = |x: &modapi::client::KeyMapping| (crate::modkeys::bind_of(o, x), crate::modkeys::modifier_of(o, x), x.conflict_context());
-            let acts = crate::options::KEYS.iter().filter(|a| crate::modkeys::clash(of(k), (o.bind(a.act), KeyModifier::None, KeyConflictContext::InGame)));
+            let acts = crate::options::keys().filter(|a| crate::modkeys::clash(of(k), (o.bind(a.act), KeyModifier::None, KeyConflictContext::InGame)));
             let mut others: Vec<String> = acts.map(|a| tr(a.name)).collect();
             others.extend(keys.iter().filter(|x| !x.same(k) && crate::modkeys::clash(of(k), of(x))).map(|x| tr(x.name())));
             let kind = match (capture == Some(i as u16), others.is_empty()) {

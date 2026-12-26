@@ -4979,7 +4979,8 @@ impl App {
                     });
                     let mouse = g.mouse;
                     gui::modscreen::render(content, &sc, &mut gui::modgfx::ModGfx::new(g, &mut cv), mouse);
-                    g.jei = Some(jei);
+                    // 没装 JEI 时不留着，鼠标键盘就到不了它那里
+                    g.jei = world::old::on("jei").then_some(jei);
                     g.preview = pv;
                     g.screen = Some(sc);
                 }

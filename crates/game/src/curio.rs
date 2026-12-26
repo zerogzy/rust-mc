@@ -34,6 +34,7 @@ pub fn elytra(s: &Stack) -> bool {
 pub fn fits(k: usize, id: BlockId, guns: crate::menu::GunFits) -> bool {
     let n = sim::item::name(id);
     match k {
+        _ if !world::old::on("curios") => false,
         BACK => n == "elytra" || guns(id).is_some() || sim::backpack::is_backpack(id) || crate::wear::fits_curio(BACK, id),
         BELT => guns(id) == Some(true),
         ARMS | LEGS | HOOD | TOP | PANTS => crate::wear::fits_curio(k, id),
@@ -59,10 +60,10 @@ impl Inventory {
         pack(&self.armor[2]).map(|s| (s.id, s.tag, -0.3))
     }
 
-    /// 右键穿鞘翅：背上空着（或者就是鞘翅）就戴背上，背着枪就穿胸口。返回换下来的。
+    /// 右键穿鞘翅：有饰品栏时，背上空着（或者就是鞘翅）就戴背上，背着枪就穿胸口；没有时穿胸口。返回换下来的。
     pub fn wear_wings(&mut self, s: Stack) -> Slot {
         let back = &mut self.curios.slots[BACK];
-        let to = if back.is_none_or(|b| elytra(&b)) { back } else { &mut self.armor[2] };
+        let to = if world::old::on("curios") && back.is_none_or(|b| elytra(&b)) { back } else { &mut self.armor[2] };
         to.replace(s)
     }
 }

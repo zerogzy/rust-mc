@@ -226,7 +226,27 @@ pub static KEYS: &[KeyDef] = &[
     eff(Act::KgRack, "key.kaleidoscope_grilling.rack_swap", "key.categories.kaleidoscope_grilling", Bind::Key(KeyCode::CapsLock)),
 ];
 
+/// 有用的按键：老模组（`world::old`）没装时，它的按键不列出来，按了也没反应。
+pub fn keys() -> impl Iterator<Item = &'static KeyDef> {
+    KEYS.iter().filter(|k| k.act.owner().is_none_or(world::old::on))
+}
+
 impl Act {
+    /// 是哪个老模组的按键；原版的和本项目自己的是 None。
+    fn owner(self) -> Option<&'static str> {
+        let category = self.def().category;
+        Some(match self {
+            Act::Curios | Act::DrawBack | Act::DrawBelt => "curios",
+            Act::ProjectorFlip => "immersivepetroleum",
+            Act::KgRack => "kaleidoscope_grilling",
+            _ if category == GUNS => "pointblank",
+            _ if category == EFF || category == CLIP => "effortless",
+            _ if category == SBP => "sophisticatedbackpacks",
+            _ if category == WB => "warbornrenewed",
+            _ => return None,
+        })
+    }
+
     pub fn def(self) -> &'static KeyDef {
         KEYS.iter().find(|k| k.act == self).expect("按键表里缺一项")
     }
@@ -523,7 +543,7 @@ impl Options {
 
     /// 绑了这个键的所有动作。
     pub fn acts(&self, b: Bind) -> Vec<Act> {
-        KEYS.iter().map(|k| k.act).filter(|&a| b != Bind::None && self.bind(a) == b).collect()
+        keys().map(|k| k.act).filter(|&a| b != Bind::None && self.bind(a) == b).collect()
     }
 
     // ---------- 界面 ----------
@@ -812,6 +832,21 @@ mod tests {
         assert_eq!(p.keys, o.keys);
         assert_eq!(p.bind(Act::Right), Bind::Key(KeyCode::KeyD));
         assert_eq!(p.acts(Bind::Mouse(4)), [Act::Forward]);
+    }
+
+    /// mod-loading / 还写在引擎里的老模组默认不装 / 按键不响应
+    #[test]
+    fn keys_of_missing_mods_do_nothing() {
+        let o = Options::default();
+        let (r, g) = (Bind::Key(KeyCode::KeyR), Bind::Key(KeyCode::KeyG));
+        assert_eq!(o.acts(r), [Act::Reload], "对照：都装着时 R 是换弹");
+        assert_eq!(o.acts(g), [Act::Curios, Act::Interact]);
+        crate::testkit::in_child(concat!(module_path!(), "::keys_of_missing_mods_do_nothing"), || {
+            world::old::choose(&[]).unwrap();
+            assert_eq!((o.acts(r), o.acts(g)), (vec![], vec![]));
+            assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
+            assert!(keys().all(|k| k.category != GUNS && k.category != EFF && k.act != Act::Curios), "设置里也不列");
+        });
     }
 
     /// 去掉了的操作（J 自动跳跃、P 停时间）留在旧设置里：只跳过它们，别的设置照读。

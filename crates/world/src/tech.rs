@@ -52,12 +52,12 @@ pub fn split() -> &'static HashMap<&'static str, Vec<[i32; 3]>> {
     })
 }
 
-pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &mut Vec<Vec<Box6>>, tags: &mut HashMap<&'static str, u16>) -> Vec<Placed> {
+pub(crate) fn append(ids: &crate::legacy::Legacy, blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &mut Vec<Vec<Box6>>, tags: &mut HashMap<&'static str, u16>) -> Vec<Placed> {
     let mut r = In::new(DATA);
     let tabs = (0..r.u8()).map(|_| (r.str(), r.str(), r.str(), r.str())).collect();
     let _ = TABS.set(tabs);
     let rest = r.rest();
-    let (names, items) = crate::pack::append(rest, true, blocks, states, shapes, tags);
+    let (names, items) = crate::pack::append(rest, true, ids, blocks, states, shapes, tags);
     let _ = NAMES.set(names);
     items
 }
