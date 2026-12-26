@@ -151,6 +151,8 @@ pub struct PackRenderer {
     entities: entity::Entities,
     /// 引擎的皮肤是 sRGB 格式，读出来是线性的；光影包要原来的数值，各抄一份
     skins: BTreeMap<entity::Skin, Image>,
+    /// 抄的是皮肤大图的第几版。
+    player_version: u64,
     overlay: Texture,
     pool: vk::DescriptorPool,
     frame_sets: [vk::DescriptorSet; FRAMES],
@@ -366,6 +368,7 @@ impl PackRenderer {
             custom,
             entities,
             skins: BTreeMap::new(),
+            player_version: 0,
             overlay,
             pool,
             frame_sets: std::array::from_fn(|i| sets[i]),
@@ -837,6 +840,16 @@ impl PackRenderer {
     fn entity_sets(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, terrain: &Terrain, others: Others, batches: &[entity::Batch]) -> R<()> {
         use entity::Skin;
         let dev = &gpu.device;
+        // 皮肤大图改过：抄来的那份跟着换
+        if let Some((image, extent, version)) = others.entities.map(|e| e.skin())
+            && version != self.player_version
+        {
+            self.player_version = version;
+            if let Some(to) = self.skins.get(&Skin::Player) {
+                barrier(dev, cmd);
+                copy_skin(dev, cmd, (image, extent), (to.handle, GENERAL));
+            }
+        }
         let Some(mut s) = self.sized.take() else { return Ok(()) };
         let mut each = |b: &entity::Batch| -> R<()> {
             let key = (b.geometry, b.skin);
@@ -845,7 +858,7 @@ impl PackRenderer {
             }
             let Some(d) = self.built.geometry.get(&b.geometry) else { return Ok(()) };
             let from = match b.skin {
-                Skin::Player => others.entities.map(|e| e.skin()),
+                Skin::Player => others.entities.map(|e| (e.skin().0, e.skin().1)),
                 Skin::Mobs => {
                     let (image, k) = others.mobs.skins();
                     Some((image, vk::Extent2D { width: (1.0 / k[0]).round() as u32, height: (1.0 / k[1]).round() as u32 }))
@@ -862,13 +875,7 @@ impl PackRenderer {
                     if !self.skins.contains_key(&b.skin) {
                         let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
                         let to = Image::new(gpu, extent, vk::Format::R8G8B8A8_UNORM, usage, COLOR, 1)?;
-                        let (read, src) = (vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
-                        transition(dev, cmd, &[(image, COLOR, read, src), (to.handle, COLOR, vk::ImageLayout::UNDEFINED, GENERAL)]);
-                        let layers = vk::ImageSubresourceLayers::default().aspect_mask(COLOR).layer_count(1);
-                        let whole = vk::ImageCopy::default().src_subresource(layers).dst_subresource(layers).extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 });
-                        unsafe { dev.cmd_copy_image(cmd, image, src, to.handle, GENERAL, &[whole]) };
-                        transition(dev, cmd, &[(image, COLOR, src, read)]);
-                        barrier(dev, cmd);
+                        copy_skin(dev, cmd, (image, extent), (to.handle, vk::ImageLayout::UNDEFINED));
                         self.skins.insert(b.skin, to);
                     }
                     Some(self.skins[&b.skin].view)
@@ -1290,4 +1297,15 @@ fn noise(n: u32) -> Vec<u8> {
         (seed >> 16) as u32
     };
     (0..n * n).flat_map(|_| (next() | 0xff00_0000).to_le_bytes()).collect()
+}
+
+/// 把引擎的一张贴图抄进光影包用的那一份。
+fn copy_skin(dev: &ash::Device, cmd: vk::CommandBuffer, (image, extent): (vk::Image, vk::Extent2D), (to, was): (vk::Image, vk::ImageLayout)) {
+    let (read, src) = (vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, vk::ImageLayout::TRANSFER_SRC_OPTIMAL);
+    transition(dev, cmd, &[(image, COLOR, read, src), (to, COLOR, was, GENERAL)]);
+    let layers = vk::ImageSubresourceLayers::default().aspect_mask(COLOR).layer_count(1);
+    let whole = vk::ImageCopy::default().src_subresource(layers).dst_subresource(layers).extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 });
+    unsafe { dev.cmd_copy_image(cmd, image, src, to, GENERAL, &[whole]) };
+    transition(dev, cmd, &[(image, COLOR, src, read)]);
+    barrier(dev, cmd);
 }
