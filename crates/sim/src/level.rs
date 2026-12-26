@@ -865,8 +865,18 @@ impl Level {
     }
 
     pub fn tick(&mut self, view: &dyn View, center: IVec3, radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.begin_tick();
+        self.tick_world(view, center, radius)
+    }
+
+    /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
+    pub fn begin_tick(&mut self) {
         self.time += 1;
         self.advance_weather();
+    }
+
+    /// [`Self::begin_tick`] 以后余下的。
+    pub fn tick_world(&mut self, view: &dyn View, center: IVec3, radius: i32) -> Vec<([i32; 3], BlockId)> {
         let mut e = Edits::new(view, self);
         e.run_ticks();
         e.bodies();

@@ -274,6 +274,8 @@ impl Game {
     /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格。
     /// 返回身上的口袋电脑现在的样子（编号 → 1 开着、2 光标在闪；没有电脑是 None）。
     pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>) -> Option<Vec<(u32, u8)>> {
+        self.lv.begin_tick();
+        self.schedule_tick(w);
         let day = self.time.now();
         self.mob_tick(w, aim);
         sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
@@ -303,7 +305,7 @@ impl Game {
             }
         }
         let looks = (!looks.is_empty() || lv.cc.is_some()).then_some(looks);
-        let list = lv.tick(&crate::access::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
+        let list = lv.tick_world(&crate::access::Sight(&*w), p.pos.floor().as_ivec3(), self.sim_radius);
         crate::cc_jobs::run(lv, p, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);

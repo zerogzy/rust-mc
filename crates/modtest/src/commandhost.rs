@@ -183,7 +183,10 @@ impl CommandGame {
             self.host.game.lv.tick.tick();
             self.commands.tick(&mut self.host);
             if self.host.game.lv.tick.runs() {
-                self.host.game.tick(1);
+                self.host.game.before_world();
+                self.host.game.lv.begin_tick();
+                self.commands.tick_schedule(&mut self.host);
+                self.host.game.tick_world();
                 // 时刻走一刻（客户端是 `Game::pass_time`）
                 let lv = &mut self.host.game.lv;
                 if lv.game_rules.on(sim::gamerules::Rule::ADVANCE_TIME) {

@@ -131,7 +131,7 @@ impl<'a> Ctx<'a> {
 
     /// 现在是第几刻：到点的排期在这一刻的时间推进之后跑。
     pub fn time(&self) -> u64 {
-        self.host.level().time + self.cmds.ahead
+        self.host.level().time
     }
 
     // ---------------- 目标 ----------------

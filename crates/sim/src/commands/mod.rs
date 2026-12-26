@@ -169,8 +169,6 @@ pub struct Commands {
     datapacks: Option<PathBuf>,
     /// 刚读过数据包，下一刻先跑 `#minecraft:load`。
     fresh: bool,
-    /// 正在跑到点的排期时是 1：这时原版的世界时间已经加过 1（design.md D7）。
-    ahead: u64,
     seen: criteria::Seen,
     clocks: clock::Clocks,
     /// 队伍或成员变过，生物要看的那张表该换了。
@@ -243,7 +241,7 @@ impl Commands {
         tree().suggest(input, level, &self.lib.book)
     }
 
-    /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`，再加这一刻世界更新里的 `TimerQueue.tick`）。
+    /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
     pub fn tick(&mut self, host: &mut dyn Host) {
         self.track(host);
         self.sweep(host);
@@ -256,7 +254,6 @@ impl Commands {
         if host.level().tick.runs() && host.level().game_rules.on(crate::gamerules::Rule::ADVANCE_TIME) {
             self.clocks.the_end.tick();
         }
-        self.run_schedule(host);
         self.sync_teams(host);
     }
 
@@ -265,13 +262,12 @@ impl Commands {
         host.level_mut().clock_rate = self.clocks.overworld.speed();
     }
 
-    /// 到点的排期函数（`TimerQueue.tick`）。
-    fn run_schedule(&mut self, host: &mut dyn Host) {
-        if self.schedule.is_empty() {
+    /// 到点的排期函数（`TimerQueue.tick`）。世界的一刻里，[`Level::begin_tick`] 之后、生物和方块走之前调；冻结着时不调。
+    pub fn tick_schedule(&mut self, host: &mut dyn Host) {
+        let now = host.level().time;
+        if self.schedule.first().is_none_or(|s| s.at > now) {
             return;
         }
-        self.ahead = 1;
-        let now = host.level().time + 1;
         while self.schedule.first().is_some_and(|s| s.at <= now) {
             let s = self.schedule.remove(0);
             let list = match s.id.strip_prefix('#') {
@@ -280,7 +276,8 @@ impl Commands {
             };
             self.run_all(host, list);
         }
-        self.ahead = 0;
+        self.sync_clock(host);
+        self.sync_teams(host);
     }
 
     fn run_all(&mut self, host: &mut dyn Host, list: Vec<std::sync::Arc<function::Function>>) {
