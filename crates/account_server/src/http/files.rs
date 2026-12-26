@@ -51,8 +51,16 @@ pub async fn fallback(State(app): State<App>, caller: Caller, request: Request) 
     let name = path.strip_prefix("/csl/").unwrap_or_else(|| path.trim_start_matches('/'));
     match name.strip_suffix(".json").filter(|n| !n.contains('/')).and_then(percent_decode) {
         Some(player) if request.method().is_safe() => player_json(&app, player, caller.locale).await,
+        _ if request.method().is_safe() && accepts_html(request.headers()) => {
+            super::web::not_found(&app, caller, request.headers()).await
+        }
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// 浏览器打开网页时才说要 HTML；取图片和游戏来取的不说。
+fn accepts_html(headers: &HeaderMap) -> bool {
+    headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("text/html"))
 }
 
 async fn player_json(app: &App, player: String, locale: &'static str) -> Response {
@@ -73,7 +81,7 @@ async fn player_json(app: &App, player: String, locale: &'static str) -> Respons
 }
 
 /// `%XX` 解码，解出来不是 UTF-8 的不要。
-fn percent_decode(text: &str) -> Option<String> {
+pub fn percent_decode(text: &str) -> Option<String> {
     let mut out = Vec::with_capacity(text.len());
     let mut bytes = text.bytes();
     while let Some(b) = bytes.next() {
