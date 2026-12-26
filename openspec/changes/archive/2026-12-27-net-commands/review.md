@@ -21,7 +21,7 @@ S = `server` 的 `scenario` 程序 `net_commands::`，C = `client` 的 `scenario
 ## 单项测试和截图
 
 - `f5a0e9d2`（合了 `8d8f906d`）上 `protocol`、`sim`、`game`、`server`、`client` 全部测试通过，没有忽略的：client 888 条，server 场景 128 条，sim 场景 890 条，game 场景 257 条；`cargo build --workspace` 能过。
-- debug 客户端跑 `commands:chat`、`show`、`spectate`、`rules`，退出码都是 0，没有不认识的包。前三个以前就有，看图和以前一样；`chat` 里有 `<Player> 大家好`，`/datapack disable ` 上面列着问服务端问来的 `mod_data`、`vanilla`。
+- debug 客户端跑 `commands:chat`、`show`、`spectate`、`rules`，退出码都是 0，没有不认识的包。`show`、`spectate`、`rules` 看图和以前一样；`chat` 里有 `<Player> 大家好`，`/datapack disable ` 上面列着问服务端问来的 `mod_data`、`vanilla`。
 - 合进 `player-attributes` 时单元测试抓到一处：`/attribute @s ` 在客户端没有候选，已补。
 
 ## 变异检查
