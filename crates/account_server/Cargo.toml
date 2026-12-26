@@ -9,8 +9,11 @@ argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "multipart", "query", "tokio"] }
 base64 = "0.22"
 getrandom = { version = "0.4", features = ["sys_rng"] }
+hmac = "0.13"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
+# 发信
+lettre = { version = "0.11", default-features = false, features = ["builder", "ring", "rustls", "smtp-transport", "webpki-roots"] }
 png.workspace = true
 # 公告、通知、上传须知的 Markdown
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

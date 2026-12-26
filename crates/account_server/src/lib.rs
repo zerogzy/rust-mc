@@ -16,7 +16,7 @@ mod server;
 mod signing;
 mod site;
 
-pub use config::{Clock, Config, TlsFiles};
+pub use config::{Clock, Config, Encryption, Mail, TlsFiles};
 pub use model::{Permission, TextureKind};
 pub use server::{AccountServer, start};
 pub use site::{NewUser, Refusal, Site};

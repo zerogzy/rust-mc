@@ -41,6 +41,9 @@ fn serve(dir: &Path) -> Result<(), StartError> {
     let site_url = server.site().option("site_url");
     if site_url.is_empty() {
         println!("没有设置 site_url：材质网址跟着每次请求的地址走");
+        if server.site().can_mail() {
+            println!("配了发信但没有 site_url，不会发信：先在管理后台的站点设置里填站点地址");
+        }
     } else {
         println!("对外地址：{site_url}");
     }
