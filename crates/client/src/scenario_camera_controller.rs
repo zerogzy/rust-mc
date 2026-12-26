@@ -31,7 +31,7 @@ fn built(mods: &[&'static ModDef]) -> Hooks {
 }
 
 fn ask(hooks: &Hooks, first: bool, p: &Player) -> Option<CameraView> {
-    update(first, hooks, &Flat, p, 1.0, 0.0, [None; 2], 70.0)
+    update(first, hooks, &Flat::default(), p, 1.0, 0.0, [None; 2], 70.0)
 }
 
 #[test]
@@ -42,24 +42,24 @@ fn vanilla_without_mods() {
     c.game.lv.hooks = Arc::new(built(&[]));
     assert!(!c.shows_body());
     let eye = c.game.player.pos + DVec3::Y * c.game.player.eye_height_at(0.0) as f64;
-    assert!((c.camera(&Flat).0 - eye).length() < 1e-6);
+    assert!((c.camera(&Flat::default()).0 - eye).length() < 1e-6);
 }
 
 #[test]
 fn moved_camera() {
     let hooks = built(&[&A]);
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    let eye = c.camera(&Flat).0;
+    let eye = c.camera(&Flat::default()).0;
     c.view = ask(&hooks, true, &c.game.player);
-    assert!((c.camera(&Flat).0 - eye - DVec3::Y * 0.5).length() < 1e-6, "相机高 0.5 格");
+    assert!((c.camera(&Flat::default()).0 - eye - DVec3::Y * 0.5).length() < 1e-6, "相机高 0.5 格");
     let l = look(c.view.as_ref(), &c.game.player, 1.0).expect("准星从镜头出去");
     assert!((l.shift.y - 0.5).abs() < 1e-6);
     // 第三人称不归它管
     assert_eq!(ask(&hooks, false, &c.game.player), None);
     c.cycle_camera();
-    let behind = c.camera(&Flat).0;
+    let behind = c.camera(&Flat::default()).0;
     c.view = None;
-    assert_eq!(c.camera(&Flat).0, behind);
+    assert_eq!(c.camera(&Flat::default()).0, behind);
     // 准星照旧从眼睛出去
     assert!(look(Some(&CameraView { aim_from_eye: true, ..UP }), &c.game.player, 1.0).is_none());
 }
