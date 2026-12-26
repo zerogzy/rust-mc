@@ -1,7 +1,7 @@
 //! 场景测试：模组自带的文字（openspec 变更 ftb-essentials-mod，`specs/mod-server-commands/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。界面不给原版 jar 和资源索引（`Gui::new(None, None, ..)`），
-//! 语言表里只有游戏自带的和测试模组登记的，不读本机文件。这份规格其余的场景在 `crates/game/tests/scenario_mod_server_commands.rs`。
+//! 语言表里只有游戏自带的和测试模组登记的，不读本机文件。这份规格其余的场景在 `crates/game/tests/scenario/mod_server_commands.rs`。
 
 use crate::gui::Gui;
 use sim::hooks::{Env, ModDef, Registrar, build};

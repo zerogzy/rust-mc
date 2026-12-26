@@ -1,5 +1,5 @@
 //! 场景测试：能力 ftb-essentials（openspec 变更 ftb-essentials-mod，`specs/ftb-essentials/spec.md`）里除「套件」以外的场景。
-//! 「套件」在 `scenario_ftb_kits.rs`；「默认不装 / 没装」要另一个进程，在 `scenario_ftb_not_installed.rs`。
+//! 「套件」在 `kits.rs`；「默认不装 / 没装」要另一个进程，在 `tests/scenario_ftb_not_installed.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。指令走 `Game::command`，走刻用 `Game::tick`。
 //! 冷却看的是墙上时钟，测试里不等：要过冷却时存档再打开（[`reopen`]，冷却不随存档）。

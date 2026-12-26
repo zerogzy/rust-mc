@@ -23,6 +23,6 @@
 ## 4. 视图和收尾
 
 - [x] 4.1 视图 `commands:ftb`（装上模组跑），走真实输入；跑一次看截图
-- [ ] 4.2 自查一次写 `review.md`（场景对照、通读差异、数值对 jar、变异检查）；没做的写 `debt.md`；`bench_hooks` 跑一次写 `bench.md`
+- [x] 4.2 自查一次写 `review.md`（场景对照、通读差异、数值对 jar、变异检查）；没做的写 `debt.md`；`bench_hooks` 跑一次写 `bench.md`
 - [ ] 4.3 合 main，CI 和本机两半在同一个提交上通过
 - [ ] 4.4 拿 `merge.lock` 归档、合回、推送、删分支；收尾说明和留言板

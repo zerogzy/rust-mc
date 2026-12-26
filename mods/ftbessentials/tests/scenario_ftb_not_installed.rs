@@ -1,7 +1,6 @@
 //! 场景测试：能力 ftb-essentials（openspec 变更 ftb-essentials-mod）的「默认不装 / 没装」。
 //!
-//! 装模组是进程级的，所以单独一个文件，里面只有这一个测试：照游戏不带 `--mods` 的启动装模组（`modlist::start(None, ..)`），
-//! 它必须是进程里第一件碰注册表的事。
+//! 单独成一个程序：装模组是进程级的，这里照游戏不带 `--mods` 的启动装（`modlist::start(None, ..)`），它必须是进程里第一件碰注册表的事。
 
 use game::Game;
 use game::access::EditWorld;
