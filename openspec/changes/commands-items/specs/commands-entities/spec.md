@@ -2,7 +2,7 @@
 
 ### Requirement: 方块的 NBT
 
-`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块；换掉的方块里的东西没有了，只有 `destroy` 才掉出来；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 命令碰到时照表装好东西，这两个键去掉；`data get` 不装。
+`data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块，换掉的方块不带 `destroy` 不掉里面的东西；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 碰到时照表装好，键去掉；`data get` 不装。
 
 #### Scenario: 放下带东西的箱子
 
