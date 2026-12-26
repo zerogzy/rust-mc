@@ -522,7 +522,7 @@ pub(crate) struct ItemPart {
     tints: Vec<Value>,
 }
 
-/// 物品定义最外层按显示位置分（display_context）：界面里一种、手上一种（Fresh Ores 的 3D 锭、原版望远镜）。
+/// 物品定义最外层按显示位置分（display_context）：界面里一种、手上一种（原版的望远镜）。
 /// 返回 (界面 / 展示框用的, 手上用的 + 地上是否也用它)；手上和界面一样就没有第二份。
 pub(crate) fn item_contexts(v: &Value) -> (Vec<ItemPart>, Option<(Vec<ItemPart>, bool)>) {
     let mut gui = Vec::new();
@@ -744,10 +744,7 @@ fn pack_texture(name: String, img: Rgba, meta: &Value) -> Packed {
     let t = &meta["texture"];
     let h = if anim.is_object() { anim["height"].as_u64().map_or(img.width.min(img.height), |h| h as u32) } else { img.height };
     let frames = (img.height / h.max(1)).max(1);
-    // Fresh Ores 的物品贴图用透明度做记号（200 不受方向光，252/253 自己发光，entity.wgsl 照它的 item.fsh 处理），
-    // 这几个值算不透明，不然整件东西会当成半透明画
-    let marks = name.starts_with("item/");
-    let alpha = img.pixels.chunks_exact(4).map(|p| if marks && matches!(p[3], 200 | 252 | 253) { 255 } else { p[3] }).collect();
+    let alpha = img.pixels.chunks_exact(4).map(|p| p[3]).collect();
     let mut p = Packed {
         tex: Tex { layer: 0, scale: [1.0; 2], w: img.width, h, frames, alpha },
         small: Vec::new(),

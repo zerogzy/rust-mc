@@ -146,7 +146,7 @@ impl Menu {
                 let name = self.selected.and_then(|i| self.worlds.get(i)).map_or("", |w| w.name.as_str());
                 (g.tr("selectWorld.deleteQuestion"), format(&g.tr("selectWorld.deleteWarning"), &[name]))
             }
-            Page::Message => self.message.clone(),
+            Page::Message | Page::Confirm => self.message.clone(),
             Page::DeleteServer => {
                 let servers = g.multiplayer.as_ref().map_or(&[][..], |mp| mp.list.servers());
                 let name = self.server.and_then(|i| servers.get(i)).map_or("", |s| s.name.as_str());
@@ -158,6 +158,12 @@ impl Menu {
             },
             _ => Default::default(),
         };
+        if page == Page::ResourcePacks
+            && let Some(c) = self.choosing.as_mut()
+        {
+            c.resize((w, h));
+            c.search = self.pack_search.text();
+        }
         let body = if body.is_empty() { Vec::new() } else { g.wrap(&body, w - 50.0) };
         // 登录页：红字，和两个按钮能不能点
         let (mut notes, mut ready, mut site) = (Vec::new(), false, false);
@@ -243,7 +249,7 @@ impl Menu {
                     (Do::Open(Page::Controls), "options.controls"),
                     (Do::Open(Page::Language), "options.language"),
                     (Do::None, "options.chat"),
-                    (Do::None, "options.resourcepack"),
+                    (Do::Open(Page::ResourcePacks), "options.resourcepack"),
                     (Do::Open(Page::Access), "options.accessibility"),
                     (Do::None, "options.telemetry"),
                     (Do::None, "options.credits_and_attribution"),
@@ -692,7 +698,18 @@ impl Menu {
                 b.button(Do::SaveName, "selectWorld.edit.save", cx - 100.0, y, 98.0).active = !self.name.text().trim().is_empty();
                 b.button(Do::Back, "gui.cancel", cx + 2.0, y, 98.0);
             }
-            Page::Delete | Page::DeleteServer | Page::Message => {
+            Page::ResourcePacks => {
+                let t = tr("resourcePack.title");
+                b.text(t, cx, 4.0, WHITE, Align::Center);
+                let t = tr("pack.dropInfo");
+                b.text(t, cx, 17.0, 0xFFAA_AAAA, Align::Center);
+                let hint = tr("gui.packSelection.search");
+                b.add(Do::Field(Field::PackSearch), Kind::Edit(Field::PackSearch), hint, cx - 100.0, 30.0, 200.0, 15.0);
+                let tip = tr("pack.folderInfo");
+                b.button(Do::PackFolder, "pack.openFolder", cx - 154.0, h - 27.0, 150.0).tip = Some(tip);
+                b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
+            }
+            Page::Delete | Page::DeleteServer | Page::Message | Page::Confirm => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();
                 b.text(body_title, cx, y, WHITE, Align::Center);
@@ -708,6 +725,9 @@ impl Menu {
                 } else if page == Page::DeleteServer {
                     b.button(Do::DeleteServer, "selectServer.deleteButton", cx - 152.0, y, 150.0);
                     b.button(Do::Back, "gui.cancel", cx + 2.0, y, 150.0);
+                } else if page == Page::Confirm {
+                    b.button(Do::Yes, "gui.yes", cx - 152.0, y, 150.0);
+                    b.button(Do::Back, "gui.no", cx + 2.0, y, 150.0);
                 } else {
                     b.button(Do::Back, "gui.back", cx - 75.0, y, 150.0);
                 }
