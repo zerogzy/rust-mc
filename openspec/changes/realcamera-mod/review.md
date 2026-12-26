@@ -21,3 +21,7 @@
 ## 测试抓到的
 
 `rules` 新加的断言（拿铁剑比 `#minecraft:planks`）让程序越界崩溃：`#标签` 一直按方块查，拿着不是方块的物品就出界。搬之前的 `realcam.rs` 也是这样写的。改成 `modapi::item_tag`，先查物品标签，是方块物品的再查方块标签。
+
+## 截图
+
+`--mods …,realcamera --ui-test real:look`、`real:feet`（配置里 `enabled` 开）：低头看到自己的身体、手臂和手里的剑，不画第一人称的手。`--ui-test polymorph` 顺带看了 `polymorph-mod` 的：三个候选、选中的绿框、悬停提示、合成格上的切换按钮都在。
