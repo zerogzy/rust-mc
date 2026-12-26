@@ -144,7 +144,8 @@ struct Client {
 impl Client {
     fn start(name: &'static str) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
-        command.args(["--offscreen", "--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        // 专用服务器还不装 Java 模组（net-wiring 的 debt.md），两边要一样才进得去
+        command.args(["--no-java", "--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
         Ok(Client { process: Process::start(command)?, name })
     }
