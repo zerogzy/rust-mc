@@ -3,6 +3,7 @@
 
 use crate::chat::{self, Request};
 use crate::lan::Lan;
+use crate::play::{self, Acks};
 use crate::sync::Seen;
 use crate::sync::chunk::Chunks;
 use game::Game;
@@ -32,6 +33,8 @@ pub struct ServerPlayer {
     pub id: Option<u32>,
     /// 已经发给他的是什么。
     pub seen: Seen,
+    /// 等着确认的挖和放。
+    acks: Acks,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
 }
@@ -119,10 +122,9 @@ impl Server {
         for e in &events {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
-                // 别的上行包还没有接上（动作现在直接调 `Game::act`）
                 ServerEvent::Packet { connection, packet } => {
                     if let Some(r) = packet.get::<ServerboundChunkBatchReceived>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
@@ -130,8 +132,8 @@ impl Server {
                         }
                         continue;
                     }
-                    match Request::read(packet) {
-                        Some(Ok(request)) => self.inbox.push((connection.clone(), request)),
+                    match play::read(packet).or_else(|| Request::read(packet).map(|r| r.map(|r| vec![r]))) {
+                        Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), r))),
                         Some(Err(reason)) => connection.disconnect(reason),
                         None => {}
                     }
@@ -141,7 +143,7 @@ impl Server {
         events
     }
 
-    /// 办收到的聊天、命令和补全，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，
+    /// 办收到的聊天、命令、补全和动作，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，
     /// 照 `MinecraftServer.waitUntilNextTick`。
     pub fn requests(&mut self, game: &mut Game, w: &mut impl EditWorld) {
         self.requests_on(game, w, None);
@@ -151,8 +153,27 @@ impl Server {
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
         for (from, request) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
-            let Some(p) = self.players.iter().find(|p| p.connection == from) else { continue };
+            let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
             match (request, p.id) {
+                (Request::Action { action, sequence }, id) => {
+                    if let Some(id) = id {
+                        game.as_player(id, |g| {
+                            if let Some(action) = play::accept(g, action) {
+                                g.act(action, w);
+                            }
+                        });
+                    }
+                    // 没做的也确认，客户端才会换回去
+                    if let Some(n) = sequence {
+                        p.acks.up_to(n);
+                    }
+                }
+                (Request::Look { y_rot, x_rot }, id) => {
+                    if let Some(id) = id {
+                        game.as_player(id, |g| play::look(&mut g.player, y_rot, x_rot));
+                    }
+                }
+                (Request::Ack(n), _) => p.acks.up_to(n),
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
@@ -261,6 +282,10 @@ impl Server {
     pub fn send_chunks(&mut self, store: &mut ChunkStore, at: impl Fn(&ServerPlayer) -> Option<View>) {
         let views: Vec<_> = self.players.iter().map(at).collect();
         self.chunks.send(store, &mut self.players, &views);
+        // 走同一条通道，所以他先收到改动、后收到确认
+        for p in &mut self.players {
+            p.acks.send(&p.connection);
+        }
     }
 
     pub fn listener(&self)-> &ServerConnectionListener {

@@ -12,14 +12,20 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use world::id::Identifier;
 
-/// 玩家从聊天栏发来的。
-#[derive(Clone, Debug, PartialEq)]
+/// 玩家发来、要按先后办的：聊天栏的和动手的。
+#[derive(Clone, Debug)]
 pub enum Request {
     Chat(String),
     /// 不带 `/`。
     Command(String),
     /// 问命令写到这里能接什么。`command` 是输入框里光标前的全部，带 `/`。
     Suggestions { id: i32, command: String },
+    /// 一个动作（[`crate::play`]）。带序号的办完要确认。
+    Action { action: game::Action, sequence: Option<i32> },
+    /// 转到这个朝向，后面的动作按它算。
+    Look { y_rot: f32, x_rot: f32 },
+    /// 没有要做的，只确认序号。
+    Ack(i32),
 }
 
 impl Request {
