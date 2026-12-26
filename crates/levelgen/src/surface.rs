@@ -8,6 +8,12 @@ use crate::{BiomeKey, BlockState, ChunkGenerator, RandomState, SamplerContext, m
 /// 主世界密度插值格的大小。
 const CELL_XZ: i32 = 4;
 const CELL_Y: i32 = 8;
+/// 预估地面高度的插值格有多宽（`chunk_surface_level` 的 `cell_size_xz`）。
+const LEVEL_CELL: i32 = 16;
+/// 没碰到地面时每次再往下算多深。
+const DEEPER: i32 = 24;
+/// 成片取地面时几乘几个点一块，一块里算同一段高度。量过 2～9，差不到两成，隔得开时小的好。
+const PATCH: usize = 3;
 
 /// 世界最底下的基岩层：主世界地表规则里的 `bedrock_floor`，最低一层全是，往上到第 5 层越来越少。
 pub struct BedrockFloor {
@@ -63,19 +69,74 @@ impl ChunkGenerator {
     /// 从 (x0, z0) 起 n×n 个点、每点隔 step 格的地面，先 x 后 z；坐标和间隔要是 4 的倍数。高度和一个个问
     /// [`Self::surface_point`] 的一样；群系是 [`Self::surface_biomes`] 的，边界上可能差一点。
     pub fn surface_points(&self, x0: i32, z0: i32, step: i32, n: usize) -> Vec<SurfacePoint> {
-        let (min_y, layers) = (self.settings().min_y, self.settings().height / CELL_Y + 1);
-        let volume = DensityVolume::new([n as i32, layers, n as i32], [x0, min_y, z0], [step, CELL_Y, step]);
-        let mut density = vec![0.0; volume.size()];
-        self.sample_density(&mut SamplerContext::cached(), &mut density, &volume);
-        let biomes = self.surface_biomes(x0, z0, step, n, n);
-        let mut line = vec![0.0; layers as usize];
-        (0..n * n).map(|i| {
-            let (x, z) = ((i % n) as i32, (i / n) as i32);
-            for (y, d) in line.iter_mut().enumerate() {
-                *d = density[volume.index(x, y as i32, z)];
+        let mut context = SamplerContext::cached();
+        let highs = self.highs(&mut context, [x0, z0], step, n);
+        let lows = self.lows(&mut context, [x0, z0], step, n);
+        let mut tops = vec![0; n * n];
+        for z in (0..n).step_by(PATCH) {
+            for x in (0..n).step_by(PATCH) {
+                let size = [PATCH.min(n - x), PATCH.min(n - z)];
+                let at: Vec<usize> = (0..size[0] * size[1]).map(|i| (z + i / size[0]) * n + x + i % size[0]).collect();
+                let low = at.iter().map(|&i| lows[i]).min().unwrap();
+                let high = at.iter().map(|&i| highs[i]).max().unwrap();
+                let patch = self.tops_between(&mut context, [x0 + x as i32 * step, z0 + z as i32 * step], step, size, low, high);
+                at.iter().zip(patch).for_each(|(&i, top)| tops[i] = top);
             }
-            self.dressed(biomes[i], x0 + x * step, top_of(&line, min_y), z0 + z * step)
-        }).collect()
+        }
+        let biomes = self.surface_biomes(x0, z0, step, n, n);
+        (0..n * n).map(|i| self.dressed(biomes[i], x0 + (i % n) as i32 * step, tops[i], z0 + (i / n) as i32 * step)).collect()
+    }
+
+    /// 每个点从多高起（插值格点）一定全是空的：那里往上密度的上界都不大于 0。不知道上界时是世界顶。
+    fn highs(&self, context: &mut SamplerContext, [x0, z0]: [i32; 2], step: i32, n: usize) -> Vec<i32> {
+        let (min_y, layers) = (self.settings().min_y, (self.settings().height / CELL_Y + 1) as usize);
+        let volume = DensityVolume::new([n as i32, layers as i32, n as i32], [x0, min_y, z0], [step, CELL_Y, step]);
+        let mut ceiling = context.acquire(volume.size());
+        let known = self.sample_ceiling(context, &mut ceiling, &volume);
+        let empty_from = |line: &[f32]| line.iter().rposition(|&d| d > 0.0).map_or(0, |i| i + 1).min(layers - 1);
+        let highs = ceiling.chunks_exact(layers).map(|line| min_y + if known { empty_from(line) } else { layers - 1 } as i32 * CELL_Y).collect();
+        context.release(ceiling);
+        highs
+    }
+
+    /// 每个点从多高起往上算：预估的地面（没算三维噪声）再低一点。只是估计，没碰到地面会再往下算。
+    ///
+    /// 往下取到预估高度自己的格点上：不在格点上取的话，采样器要把整片逐个方块展开，隔得开时比算密度还慢。
+    fn lows(&self, context: &mut SamplerContext, [x0, z0]: [i32; 2], step: i32, n: usize) -> Vec<i32> {
+        let gap = if step % LEVEL_CELL == 0 { step } else { LEVEL_CELL };
+        let from = [x0, z0].map(|v| v.div_euclid(LEVEL_CELL) * LEVEL_CELL);
+        let cell = |i: usize, axis: usize| ([x0, z0][axis] + i as i32 * step - from[axis]) / gap;
+        let volume = DensityVolume::new([cell(n - 1, 0) + 1, 1, cell(n - 1, 1) + 1], [from[0], 0, from[1]], [gap, 1, gap]);
+        let mut levels = context.acquire(volume.size());
+        self.sample_surface_level(context, &mut levels, &volume);
+        let lows = (0..n * n).map(|i| levels[volume.index(cell(i % n, 0), 0, cell(i / n, 1))] as i32 - CELL_Y).collect();
+        context.release(levels);
+        lows
+    }
+
+    /// 一小块点各自最高的实心方块，先 x 后 z。`high` 往上全是空的；从 `low` 算到 `high`，还有没碰到地面的就再往下算。
+    fn tops_between(&self, context: &mut SamplerContext, [x, z]: [i32; 2], step: i32, [nx, nz]: [usize; 2], low: i32, high: i32) -> Vec<i32> {
+        let min_y = self.settings().min_y;
+        let mut tops = vec![None; nx * nz];
+        // 两头都要是插值格点，而且至少隔一格
+        let mut high = high.max(min_y + CELL_Y);
+        let mut low = (min_y + (low - min_y).div_euclid(CELL_Y) * CELL_Y).clamp(min_y, high - CELL_Y);
+        loop {
+            let layers = ((high - low) / CELL_Y + 1) as usize;
+            let volume = DensityVolume::new([nx as i32, layers as i32, nz as i32], [x, low, z], [step, CELL_Y, step]);
+            let mut density = context.acquire(volume.size());
+            self.sample_density(context, &mut density, &volume);
+            for (top, line) in tops.iter_mut().zip(density.chunks_exact(layers)) {
+                if top.is_none() && line.iter().any(|&d| d > 0.0) {
+                    *top = Some(top_of(line, low));
+                }
+            }
+            context.release(density);
+            if low == min_y || !tops.contains(&None) {
+                return tops.into_iter().map(|t| t.unwrap_or(min_y)).collect();
+            }
+            (low, high) = ((low - DEEPER).max(min_y), low);
+        }
     }
 
     /// 地面在 `top` 的一点，铺上表层。
@@ -156,12 +217,67 @@ mod tests {
     fn jar_surface_points_same_as_one_by_one() {
         let g = generator(12345);
         let mut context = SamplerContext::cached();
-        for (x0, z0, step) in [(-64, 128, 4), (1000, -3000, 16), (-20_000, 5000, 256)] {
+        let (mut low, mut high) = (i32::MAX, i32::MIN);
+        // 间隔大的几片跨好几种地形（(3000, 9000) 那片里有悬空的）；再在每片最低、最高的地方各细看一片
+        let wide = [(-64, 128, 4), (1000, -3000, 16), (-20_000, 5000, 256), (3000, 9000, 64), (12_000, -16_000, 128), (-6000, -6000, 32)];
+        let mut places = wide.to_vec();
+        for (x0, z0, step) in wide {
+            let points = g.surface_points(x0, z0, step, 12);
+            for pick in [points.iter().enumerate().min_by_key(|(_, p)| p.top), points.iter().enumerate().max_by_key(|(_, p)| p.top)] {
+                let i = pick.unwrap().0 as i32;
+                places.push((x0 + i % 12 * step, z0 + i / 12 * step, 4));
+            }
+        }
+        for (x0, z0, step) in places {
             for (i, p) in g.surface_points(x0, z0, step, 12).into_iter().enumerate() {
                 let one = g.surface_point(&mut context, x0 + i as i32 % 12 * step, z0 + i as i32 / 12 * step);
                 assert_eq!(p.top, one.top, "({x0}, {z0}) 起每 {step} 格，第 {i} 点");
                 assert!(p.biome != one.biome || p.block == one.block, "({x0}, {z0}) 起每 {step} 格，第 {i} 点的方块");
+                (low, high) = (low.min(p.top), high.max(p.top));
             }
+        }
+        println!("比到的地面从 {low} 到 {high}");
+        assert!(low < 40 && high > 150, "没比到深海和高山：{low}～{high}");
+    }
+
+    /// 密度哪里都不超过它的上界，而且上界真的省事：多数点顶上一大截不用算。放大化的世界也一样。
+    #[test]
+    fn jar_ceiling_is_above_the_density() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        for name in ["overworld", "amplified"] {
+            let settings = data.noise_settings(name).unwrap().without_caves().unwrap();
+            let g = ChunkGenerator::new(&data, settings, MultiNoiseBiomeSource::overworld(), 12345).unwrap();
+            let mut context = SamplerContext::cached();
+            for (x0, z0, step) in [(-64, 128, 4), (3000, 9000, 64), (-20_000, 5000, 256)] {
+                let layers = g.settings().height / CELL_Y + 1;
+                let volume = DensityVolume::new([24, layers, 24], [x0, g.settings().min_y, z0], [step, CELL_Y, step]);
+                let (mut density, mut ceiling) = (vec![0.0; volume.size()], vec![0.0; volume.size()]);
+                g.sample_density(&mut context, &mut density, &volume);
+                assert!(g.sample_ceiling(&mut context, &mut ceiling, &volume), "{name} 没有上界");
+                if let Some(i) = density.iter().zip(&ceiling).position(|(d, c)| d > c) {
+                    panic!("{name} ({x0}, {z0}) 起每 {step} 格，第 {i} 个：密度 {} 比上界 {} 大", density[i], ceiling[i]);
+                }
+                if name == "overworld" {
+                    let highs = g.highs(&mut context, [x0, z0], step, 24);
+                    let mean = highs.iter().sum::<i32>() / highs.len() as i32;
+                    println!("({x0}, {z0}) 起每 {step} 格：平均从 {mean} 往上不用算");
+                    assert!(mean < 200, "上界太松：平均要算到 {mean}");
+                }
+            }
+        }
+    }
+
+    /// 带洞穴的设置没有上界（洞穴的噪声不单调），退回整列全算，结果照样对。
+    #[test]
+    fn jar_surface_points_with_caves() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let data = WorldgenData::open(&jar).unwrap();
+        let g = ChunkGenerator::new(&data, data.noise_settings("overworld").unwrap(), MultiNoiseBiomeSource::overworld(), 12345).unwrap();
+        let mut context = SamplerContext::cached();
+        assert!(!g.sample_ceiling(&mut context, &mut [0.0], &DensityVolume::blocks(1, 1, 1, 0, 0, 0)), "前提：带洞穴的没有上界");
+        for (i, p) in g.surface_points(-64, 128, 16, 6).into_iter().enumerate() {
+            assert_eq!(p.top, g.surface_point(&mut context, -64 + i as i32 % 6 * 16, 128 + i as i32 / 6 * 16).top, "第 {i} 点");
         }
     }
 

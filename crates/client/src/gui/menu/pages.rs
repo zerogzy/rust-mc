@@ -287,7 +287,7 @@ impl Menu {
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
-                    Row::Small(&[RenderDistance, LodLevels, Blur]),
+                    Row::Small(&[RenderDistance, Blur, FarView, LodLevels]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
@@ -295,6 +295,9 @@ impl Menu {
                     && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
                 {
                     b.tip = Some("进入世界后才能调光影。".into());
+                }
+                if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::Opt(LodLevels)) {
+                    b.active = o.far_view;
                 }
             }
             Page::PackOptions => {
@@ -564,7 +567,8 @@ impl Menu {
                 let servers = g_ref.multiplayer.as_ref().map_or(&[][..], |mp| mp.list.servers());
                 let any = self.server.is_some_and(|i| i < servers.len());
                 let y = h - 52.0;
-                b.button(Do::JoinServer, "selectServer.select", cx - 154.0, y, 100.0).active = any;
+                let lan = g_ref.multiplayer.as_ref().map_or(&[][..], |mp| &mp.lan);
+                b.button(Do::JoinServer, "selectServer.select", cx - 154.0, y, 100.0).active = any || self.lan.is_some_and(|i| i < lan.len());
                 b.button(Do::Open(Page::Direct), "selectServer.direct", cx - 50.0, y, 100.0);
                 b.button(Do::Open(Page::AddServer), "selectServer.add", cx + 54.0, y, 100.0);
                 b.button(Do::Open(Page::EditServer), "selectServer.edit", cx - 154.0, y + 24.0, 74.0).active = any;
@@ -576,6 +580,12 @@ impl Menu {
                 for (i, s) in servers.iter().enumerate() {
                     let tip = server_tip.as_ref().filter(|t| t.0 == i).map(|t| t.1.clone());
                     b.add(Do::Server(i), Kind::Server(i), s.name.clone(), row_left(w), y, ROW, 36.0).tip = tip;
+                    y += 36.0;
+                }
+                b.add(Do::None, Kind::LanHeader, tr("lanServer.scanning"), row_left(w), y, ROW, 36.0).active = false;
+                y += 36.0;
+                for (i, s) in lan.iter().enumerate() {
+                    b.add(Do::Lan(i), Kind::Lan(i), s.motd.clone(), row_left(w), y, ROW, 36.0);
                     y += 36.0;
                 }
                 b.end_list(y);

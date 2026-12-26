@@ -24,6 +24,7 @@ pub(super) mod on;
 mod output;
 mod player;
 mod profile;
+mod publish;
 pub(super) mod random;
 mod recipe;
 mod ride;
@@ -41,6 +42,7 @@ mod worldborder;
 pub(super) use loot::{spilled, unpack as unpack_loot};
 pub(super) use player::hand_over;
 pub use terrain::poi_tags;
+pub(super) use time::registry_names;
 
 use super::args::Ty;
 use super::exec::Ctx;
@@ -56,8 +58,6 @@ pub(super) const UNDONE: &[(&str, PermissionLevel)] = {
     use PermissionLevel::*;
     &[
         ("experience", Gamemasters),
-        ("publish", Owners),
-        ("unpublish", Owners),
         ("xp", Gamemasters),
     ]
 };
@@ -97,6 +97,10 @@ pub(super) fn commands(dedicated: bool) -> Vec<Node> {
     all.extend(team::nodes());
     all.extend([clone::node(), forceload::node(), spread::node(), worldborder::node(), bossbar::node(), dialog::node()]);
     all.extend(display::nodes());
+    // 只在内嵌的服务端注册（`CommandSelection.includeIntegrated`）
+    if !dedicated {
+        all.extend(publish::nodes());
+    }
     all.extend(UNDONE.iter().map(|&(name, level)| undone(lit(name).level(level), format!("命令 {name}")).then(arg("args", Ty::Rest).run(never))));
     all.sort_by_key(|n| ORDER.iter().position(|o| *o == n.name).unwrap_or(ORDER.len()));
     all

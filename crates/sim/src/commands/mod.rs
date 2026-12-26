@@ -35,6 +35,7 @@ mod riding;
 pub mod scoreboard;
 mod selector;
 mod server;
+pub mod share;
 mod slots;
 pub mod snbt;
 mod source;
@@ -191,6 +192,18 @@ pub trait Host {
     /// 专用服务器的名单、连接、存盘（管理命令用）；单人没有。
     fn server(&mut self) -> Option<&mut dyn ServerHost> {
         None
+    }
+    /// 对局域网开放着的端口（`MinecraftServer.getPort`）；没开放是 None（openspec 变更 open-to-lan）。
+    fn published(&self) -> Option<u16> {
+        None
+    }
+    /// 对局域网开放（`IntegratedServer.publishServer`），`port` 是 0 时由系统分配。得到端口；开不了是 None。
+    fn publish(&mut self, _guest_commands: bool, _port: u16) -> Option<u16> {
+        None
+    }
+    /// 不再开放，断开来客；本来就没开放是 false。
+    fn unpublish(&mut self) -> bool {
+        false
     }
     /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
     fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
@@ -521,6 +534,11 @@ impl Commands {
     /// 载入了的对话框。
     pub fn dialogs(&self) -> &std::sync::Arc<dialog::Dialogs> {
         &self.lib.book.dialogs
+    }
+
+    /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
+    pub fn share(&self, level: PermissionLevel, keep: &dyn Fn(&str) -> bool, out: &mut share::SharedTree) {
+        self.tree().share(level, keep, out);
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
