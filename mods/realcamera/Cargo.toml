@@ -1,0 +1,14 @@
+[package]
+name = "realcamera"
+version.workspace = true
+edition.workspace = true
+
+# 真实相机（Real Camera，NeoForge 1.21.1 版）的移植（openspec 变更 realcamera-mod）。引擎里只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

@@ -36,7 +36,6 @@ pub enum Page {
     Access,
     Language,
     Skin,
-    RealCamera,
     Worlds,
     Create,
     Edit,
@@ -64,7 +63,6 @@ impl Page {
             Access => "minecraft:menu/access",
             Language => "minecraft:menu/language",
             Skin => "minecraft:menu/skin",
-            RealCamera => "minecraft:menu/realcamera",
             Worlds => "minecraft:menu/worlds",
             Create => "minecraft:menu/create",
             Edit => "minecraft:menu/edit",
@@ -78,7 +76,7 @@ impl Page {
     /// --ui-test 用的名字。
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
-        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, RealCamera, Worlds, Create, Edit, Delete, Mods, PackOptions];
+        let all = [Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, Worlds, Create, Edit, Delete, Mods, PackOptions];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
 }
