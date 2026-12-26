@@ -18,8 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
-const PENDING: &[(&str, &str)] = &[
-];
+const PENDING: &[(&str, &str)] = &[];
 
 /// 一步最多等多久。
 const PATIENCE: Duration = Duration::from_secs(10);

@@ -34,6 +34,7 @@ pub mod map;
 pub mod menu;
 pub mod capability;
 pub mod mob;
+pub mod object;
 pub mod particle;
 pub mod piston;
 pub mod place;

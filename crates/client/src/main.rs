@@ -229,6 +229,8 @@ mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
+mod scenario_world_objects_sync;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
@@ -2611,7 +2613,7 @@ impl App {
         let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("jpc"), st("gpngv_nato_wood"), st("ghillie_legs_jungle")]];
         for (i, gear) in gear.into_iter().enumerate() {
             let pos = DVec3::new(-6.5 + i as f64 * 1.5, 64.0, 7.5);
-            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true });
+            c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true, key: 0 });
         }
         c.game.mobs = sim::mob::Mobs::new(5);
         c.game.mobs.set_hooks(hooks::shared());

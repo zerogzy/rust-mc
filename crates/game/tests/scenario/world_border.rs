@@ -307,7 +307,7 @@ fn falling_block_stays_inside() {
             run(&mut g, &mut w, "worldborder set 20");
         }
         let pos = DVec3::new(8.0, 100.0, 3.5);
-        g.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: id_of("minecraft:sand").unwrap(), time: 0, fall: 0.0 });
+        g.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: id_of("minecraft:sand").unwrap(), time: 0, fall: 0.0, key: 0 });
         for _ in 0..20 {
             g.lv.falling[0].vel.x = 0.3;
             tick(&mut g, &mut w, 1);
@@ -515,7 +515,7 @@ fn cannot_touch_stand_or_frame_outside() {
         let (mut g, mut w) = game_at(DVec3::new(8.5, 64.0, 0.5));
         run(&mut g, &mut w, "worldborder set 20");
         let pos = DVec3::new(x, 64.0, 1.5);
-        g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true });
+        g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
         g.lv.frames.push(Frame { pos: IVec3::new(x.floor() as i32, 65, 0), dir: 2, glow: false, item: None, rot: 0 });
         let (stand, frame) = (Pointed::Stand(0), Pointed::Frame(0));
 

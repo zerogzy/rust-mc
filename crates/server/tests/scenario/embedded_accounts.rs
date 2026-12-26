@@ -79,13 +79,13 @@ impl TempDir {
         let dir = TempDir::with(&format!("{EMBEDDED}\n{extra}"));
         std::fs::create_dir(dir.path("accounts")).unwrap();
         dir.write(&format!("accounts/{KEY_FILE}"), key());
-        dir.bind_accounts(0);
+        dir.bind_accounts("127.0.0.1:0".parse().unwrap());
         dir
     }
 
-    /// 账号服务器听回环上的哪个端口。
-    fn bind_accounts(&self, port: u16) {
-        self.write("accounts/config.json", &format!(r#"{{"bind": "127.0.0.1:{port}"}}"#));
+    /// 账号服务器听回环上的哪里。
+    fn bind_accounts(&self, at: SocketAddr) {
+        self.write("accounts/config.json", &format!(r#"{{"bind": "{at}"}}"#));
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -139,6 +139,13 @@ fn api_root(log: &[String]) -> String {
         l.get(from..end)
     });
     found.unwrap_or_else(|| panic!("日志里没有接口根地址：{log:#?}")).to_owned()
+}
+
+/// 占着一个端口，等会儿放开给账号服务器用。用只有本进程用的回环地址：`127.0.0.1` 上刚放开的端口，
+/// 会被同时跑的别的程序要走。
+fn hold_port() -> TcpListener {
+    let [_, a, b, c] = std::process::id().to_be_bytes();
+    TcpListener::bind((std::net::Ipv4Addr::new(127, a | 0x80, b, c.clamp(1, 254)), 0)).unwrap()
 }
 
 /// 接口根地址里的 `地址:端口`。
@@ -420,9 +427,10 @@ fn without_an_embedded_account_server() {
 #[test]
 fn broken_account_server_stops_the_start() {
     let dir = TempDir::embedded("");
-    let holder = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = holder.local_addr().unwrap().port();
-    dir.bind_accounts(port);
+    let holder = hold_port();
+    let at = holder.local_addr().unwrap();
+    let port = at.port();
+    dir.bind_accounts(at);
     let why = dir.refuses_to_start();
     assert!(why.contains("账号服务器") && why.contains(&port.to_string()), "{why}");
 
@@ -434,7 +442,7 @@ fn broken_account_server_stops_the_start() {
 
     // 修好了就能起，没有留下占着的东西
     drop(holder);
-    dir.bind_accounts(port);
+    dir.bind_accounts(at);
     let mut server = dir.start();
     assert_eq!(address(&api_root(&server.log_lines())).port(), port);
 }
@@ -516,8 +524,8 @@ fn failed_start_closes_the_account_server() {
     let game = UdpSocket::bind("127.0.0.1:0").unwrap();
     let game_port = game.local_addr().unwrap().port();
     let dir = TempDir::embedded(&format!("server-port={game_port}"));
-    let accounts = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    dir.bind_accounts(accounts.port());
+    let accounts = hold_port().local_addr().unwrap();
+    dir.bind_accounts(accounts);
 
     let why = dir.refuses_to_start();
     assert!(!why.contains("账号服务器起不来"), "起不来的是游戏端口：{why}");
