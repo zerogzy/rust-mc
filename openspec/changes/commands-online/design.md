@@ -33,7 +33,7 @@
 
 ## D5 执行者和听反馈的人
 
-`Source::entity` 是别的玩家时，执行最后那个命令前换上他（`Ctx::execute`），换执行者的那几步（`Modifier::Map`）也一样。`Ctx` 记着开始时是谁（`origin`）：`Ctx::system` 说给他听，不说给换上来的人。照原版 `withEntity` 不换 `source`。
+`Source::entity` 是别的玩家时，执行最后那个命令前换上他（`Ctx::execute`），换执行者的那几步（`Modifier::Map`）也一样。`Ctx` 记着开始时是谁（`origin`）：反馈和报错给他，照原版 `withEntity` 不换 `source`。`sendSystemMessage`、`sendChatMessage` 不一样：执行者是玩家就直接发给执行者，不是才给 `source`（`Ctx::system`）。
 
 ## D6 跟着人走的东西
 
@@ -47,5 +47,5 @@
 
 ## 风险
 
-- `Trigger` 那边在引擎以外记的"玩家亲手打的"（`Hit::player`）不知道是谁：写成 `EntityId::DOER`，`settle` 时换成正在结算的那个人。
+- `Trigger` 那边在引擎以外记的"玩家亲手打的"（`Hit::player`）不知道是谁：写成 `EntityId::DOER`，`settle` 时换成正在结算的那个人。所以命令换人做事（`Ctx::on_settled`）时，换之前、换回去之前各结算一次。
 - 一条 `execute as @a` 里每人换两次，换的是几十个字段的交换，不分配；几十个人的服务器上不是问题。

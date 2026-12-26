@@ -7,7 +7,7 @@
 #### Scenario: 按名字找别人
 
 - **WHEN** 甲、乙在场，甲执行 `tp 乙 10 64 10`（乙的名字大小写不同也行）
-- **THEN** 乙到了 (10, 64, 10)，甲没动
+- **THEN** 乙到了 (10.5, 64, 10.5)，甲没动
 
 #### Scenario: 按远近选
 
@@ -26,7 +26,7 @@
 
 ### Requirement: 对几个玩家做的命令逐人执行
 
-选到几个玩家时，命令 SHALL 对每个人各做一遍，只动那个人的东西。反馈照原版：一个人时写名字，几个人时写人数（`….multiple`）；返回值照原版那条命令。`title`、`tellraw`、`msg` 的话 SHALL 只有选到的人收到，反馈 SHALL 只有发命令的人收到。
+选到几个玩家时，命令 SHALL 对每个人各做一遍，只动那个人的东西。反馈照原版：一个人时写名字，几个人时写人数（`….multiple`）；返回值照原版那条命令。`title`、`tellraw`、`msg` 的话 SHALL 只有选到的人收到，反馈 SHALL 只有发命令的人收到。`tellraw`、`title` 的文字给每个人各算一遍，分数的名字写 `*` 时 SHALL 是收的那个人。
 
 #### Scenario: 给每个人东西
 
@@ -50,7 +50,7 @@
 
 ### Requirement: 换成别的玩家执行
 
-`execute as <玩家>` 之后，执行者 SHALL 是那个人：`@s`、不写目标的命令、用到执行者物品和进度的都是他的。命令的反馈和说给执行者的话 SHALL 仍然给发命令的人（`CommandSourceStack.withEntity` 不换 `source`）。
+`execute as <玩家>` 之后，执行者 SHALL 是那个人：`@s`、不写目标的命令、用到执行者物品和进度的都是他的。命令的反馈和报错 SHALL 仍然给发命令的人（`CommandSourceStack.withEntity` 不换 `source`）；直接说给执行者的话（`sendSystemMessage`、`sendChatMessage`：`msg` 的“你对某某说”、`version`）SHALL 给换成的那个人。
 
 #### Scenario: 每人对自己做
 
@@ -61,6 +61,11 @@
 
 - **WHEN** 甲执行 `execute as 乙 run clear`，乙身上有石头
 - **THEN** 乙的石头没了，甲的物品没变；反馈只有甲收到
+
+#### Scenario: 替别人私聊
+
+- **WHEN** 甲执行 `execute as 乙 run msg 丙 你好`
+- **THEN** `commands.message.display.outgoing` 是乙收到，丙收到 `commands.message.display.incoming`、写的是乙说的，甲什么也没收到
 
 ### Requirement: 标签和进度跟着玩家
 
@@ -82,7 +87,7 @@
 
 #### Scenario: 写进存储
 
-- **WHEN** 依次执行 `data modify storage x:y a set compute default integer 7`、`data modify storage x:y b set compute default float 1.5`
+- **WHEN** 依次执行 `data modify storage x:y a set compute default integer +7`、`data modify storage x:y b set compute default float +1.5`（不带正号会读成名字）
 - **THEN** 存储是 `{a:7,b:1.5f}`
 
 #### Scenario: 算不出来
