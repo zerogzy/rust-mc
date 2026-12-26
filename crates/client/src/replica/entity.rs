@@ -271,6 +271,7 @@ impl Entities {
                     Value::Item(k, d) => self.mobs.states[i][k] = d,
                     Value::Start(x) => self.mobs.of[i].set_start(x),
                     Value::ModData(b) => self.mobs.of[i].read_mod_data(&b),
+                    Value::Head(y) => self.mobs.bodies[i].turn[1] = y,
                 }
             }
             (Class::Drop, id) => {
