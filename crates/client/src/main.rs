@@ -167,6 +167,8 @@ mod scenario_mod_config;
 #[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
+mod scenario_polymorph;
+#[cfg(test)]
 mod scenario_mousetweaks_config;
 #[cfg(test)]
 mod scenario_mod_commands;
@@ -274,7 +276,9 @@ mod play_ai;
 mod worldgen_play;
 mod player_model;
 mod parkour;
-mod realcam;
+mod camctl;
+#[cfg(test)]
+mod scenario_camera_controller;
 mod guns;
 mod effortless;
 mod chat_commands;
@@ -1266,6 +1270,29 @@ impl App {
                         g.screen = Some(sc);
                     }
                 }
+                // 多态合成（截图检查用，要带 --mods polymorph）：配方表里没有一种摆法合出两样的，直接填三样，点开选项。
+                "polymorph" => {
+                    self.camera.game.player.set_mode(GameMode::Survival);
+                    self.open_inventory();
+                    let game = &mut self.camera.game;
+                    game.menu.outs = ["stone", "dirt", "oak_planks"].iter().filter_map(|n| Stack::named(n, 4)).collect();
+                    game.menu.grid_was = Some(game.inv.craft[..4].to_vec());
+                    if let Some(g) = self.gui.as_mut()
+                        && let Some(mut sc) = g.screen.take()
+                    {
+                        let mut w = WorldEdit(&mut self.streamer, &self.lod);
+                        let mut port = Port::new(&mut self.camera.game, &mut w);
+                        sc.c.clone_from(&port.game().menu);
+                        let hooks = port.game().lv.hooks.clone();
+                        if let Some(c) = sc.crafting_results() {
+                            let (x, y) = (c.x as f32, c.y as f32);
+                            gui::modscreen::dispatch(modapi::client::ClientContent::of(&hooks), &mut sc, g, &mut port, x + 8.0, y - 14.0, false, gui::modscreen::MouseIn::Down(0));
+                            g.mod_mouse_held = None;
+                            g.mouse = (x + 30.0, y - 36.0);
+                        }
+                        g.screen = Some(sc);
+                    }
+                }
                 // JEI（截图检查用）：jei=搜索词、jei:out:物品（怎么做）、jei:in:物品（能做什么）；:craft 结尾 = 在工作台里。
                 m if m.starts_with("jei") => {
                     self.camera.game.player.set_mode(GameMode::Survival);
@@ -1480,7 +1507,7 @@ impl App {
                         self.map.test(what);
                     }
                 }
-                // 真实第一人称：real[2|c|d][:look|sneak|crawl|fly]（2 全跟随、c 经典、d 动态准星）。
+                // 真实第一人称：real[:look|feet|sneak|crawl|fly|map]，要带 --mods realcamera，开关和模式在 config/realcamera.json 里先写好。
                 // 工程师手册：manual[:条目[,页]]
                 m if m.starts_with("manual") => {
                     let mut man = Box::new(manual::Manual::new());
@@ -1492,11 +1519,7 @@ impl App {
                     self.open_manual();
                 }
                 m if m.starts_with("real") => {
-                    let (kind, what) = m.split_once(':').unwrap_or((m, ""));
-                    let rc = &mut self.options.real_camera;
-                    (rc.enabled, rc.is_classic, rc.dynamic_crosshair) = (true, kind.contains('c'), kind.contains('d'));
-                    rc.index = if kind.contains('2') { 2 } else { 0 };
-                    self.camera.apply_options(&self.options);
+                    let (_, what) = m.split_once(':').unwrap_or((m, ""));
                     let c = &mut self.camera;
                     c.game.inv.items[1] = Stack::named("iron_sword", 1);
                     c.game.player.set_mode(GameMode::Survival);
@@ -5020,6 +5043,8 @@ impl App {
                             pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
                         }
                     });
+                    let mouse = g.mouse;
+                    gui::modscreen::render(content, &sc, &mut gui::modgfx::ModGfx::new(g, &mut cv), mouse);
                     g.jei = Some(jei);
                     g.preview = pv;
                     g.screen = Some(sc);
@@ -5932,25 +5957,6 @@ impl App {
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
             Act::Perspective => self.camera.cycle_camera(),
             Act::GameMode => self.open_modes(),
-            Act::RealCamera | Act::RealMode | Act::RealAdjust | Act::RealUp | Act::RealDown | Act::RealLeft | Act::RealRight | Act::RealFront | Act::RealBack | Act::RealNext | Act::RealPrev | Act::RealReset => {
-                let c = &mut self.options.real_camera;
-                match a {
-                    Act::RealCamera => c.enabled = !c.enabled,
-                    Act::RealMode => c.is_classic = !c.is_classic,
-                    Act::RealAdjust => c.cycle_adjust(),
-                    Act::RealUp => c.adjust(1, 1.0),
-                    Act::RealDown => c.adjust(1, -1.0),
-                    Act::RealLeft => c.adjust(2, 1.0),
-                    Act::RealRight => c.adjust(2, -1.0),
-                    Act::RealFront => c.adjust(0, 1.0),
-                    Act::RealBack => c.adjust(0, -1.0),
-                    Act::RealNext => c.index = (c.index + 1).min(2),
-                    Act::RealPrev => c.index = c.index.saturating_sub(1),
-                    _ => c.index = 0,
-                }
-                self.camera.apply_options(&self.options);
-                self.save_options();
-            }
             Act::FreezeCull => {
                 self.frozen_cull = match self.frozen_cull {
                     Some(_) => None,

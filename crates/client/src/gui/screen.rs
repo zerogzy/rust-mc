@@ -196,8 +196,6 @@ pub struct Screen {
     /// 从创造物品栏翻过来的：留着配方书，翻回去时换回来。
     spare: Option<Option<Book>>,
     books: [bool; 2],
-    /// 一种摆法合得出好几样时，正开着那排可选的结果（Polymorph）。
-    choosing: bool,
     /// 开着的是模组的菜单（`Menu::Mod`）：格子和界面（mod-menus design.md D3）。
     mod_menu: Option<Box<modmenu::ModMenu>>,
 }
@@ -239,7 +237,6 @@ impl Screen {
             worn: false,
             spare: None,
             books: books[0],
-            choosing: false,
             mod_menu: None,
         };
         s.layout(gui_size);
@@ -302,7 +299,6 @@ impl Screen {
         if self.cut_for != self.c.pick_for {
             (self.cut_for, self.scroll) = (self.c.pick_for, 0.0);
         }
-        self.choosing &= self.c.outs.len() > 1;
         if matches!(self.menu, Some(Menu::Anvil(_))) {
             let s = p.inv().craft[0];
             if self.name_for != s {
@@ -782,23 +778,29 @@ impl Screen {
         })
     }
 
-    // ---------------- 一种摆法能合出好几样时挑一样（Polymorph 的 AbstractRecipesWidget） ----------------
-
-    /// 结果格上面的小按钮。
-    fn choose_button(&self) -> Option<[f32; 4]> {
-        if self.c.outs.len() < 2 || self.creative || self.hidden() || !matches!(self.menu, None | Some(Menu::Craft(_))) {
+    /// 合成格能合出的几样，给模组用（`ContainerScreen::crafting_results`）。
+    pub(crate) fn crafting_results(&self) -> Option<modapi::client::CraftingResults> {
+        if self.creative || self.hidden() || !matches!(self.menu, None | Some(Menu::Craft(_))) {
             return None;
         }
         let &(_, x, y) = self.slots.iter().find(|s| s.0 == SlotRef::Result)?;
-        Some([self.left + x, self.top + y - 22.0, 16.0, 16.0])
+        let now = self.c.result.map(|r| r.id);
+        Some(modapi::client::CraftingResults {
+            x: (self.left + x) as i32,
+            y: (self.top + y) as i32,
+            selected: self.c.outs.iter().position(|o| Some(o.id) == now),
+            list: self.c.outs.clone(),
+        })
     }
 
-    /// 展开后的第 k 个。
-    fn choice(&self, k: usize) -> [f32; 4] {
-        let [x, y, ..] = self.choose_button().unwrap_or_default();
-        let n = self.c.outs.len();
-        let off = -25.0 * (n / 2) as f32 + if n % 2 == 0 { 13.0 } else { 0.0 };
-        [x - 4.0 + off + 25.0 * k as f32, y - 26.0, 25.0, 25.0]
+    pub(super) fn select_crafting_result(&mut self, p: &mut Port, i: usize) {
+        if let Some(o) = self.crafting_results().and_then(|r| r.list.get(i).copied()) {
+            self.ui(p, UiAct::Choose(o.id));
+        }
+    }
+
+    pub(super) fn play_down_sound(&mut self) {
+        self.actions.push(Action::Click);
     }
 
     // ---------------- 点击逻辑（AbstractContainerMenu.doClick） ----------------
@@ -939,18 +941,6 @@ impl Screen {
             }
         }
         let on = |[x, y, w, h]: [f32; 4]| mx >= x && my >= y && mx < x + w && my < y + h;
-        if self.choosing || button == 0 && self.choose_button().is_some_and(on) {
-            // 点了哪个就换成哪个，点别处收起来
-            if self.choosing
-                && let Some(k) = (0..self.c.outs.len()).find(|&k| on(self.choice(k)))
-            {
-                self.ui(p, UiAct::Choose(self.c.outs[k].id));
-            }
-            self.choosing ^= true;
-            self.actions.push(Action::Click);
-            (self.skip_release, self.double, self.last_click) = (true, false, None);
-            return;
-        }
         if button == 0 && self.curio_button().is_some_and(on) {
             self.wear(!self.worn);
             self.actions.push(Action::Click);
@@ -1405,14 +1395,8 @@ impl Screen {
         if let Some(b) = &mut self.book {
             b.draw(gui, cv);
         }
-        if let Some([x, y, w, h]) = self.choose_button() {
-            let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            if let Some(r) = gui.tex(if on { "polymorph/selector_button_highlighted" } else { "polymorph/selector_button" }) {
-                cv.blit(r, x, y, w, h);
-            }
-        }
 
-        let hovered = if self.choosing { None } else { self.hovered(mx, my) };
+        let hovered = self.hovered(mx, my);
         if let Some(i) = hovered
             && let Some(r) = gui.sprite("container/slot_highlight_back")
         {
@@ -1520,26 +1504,8 @@ impl Screen {
                 }
             }
         }
-        let mut choice = None;
-        for k in 0..if self.choosing { self.c.outs.len() } else { 0 } {
-            let [x, y, w, h] = self.choice(k);
-            let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            let o = self.c.outs[k];
-            let now = self.c.result.is_some_and(|r| r.id == o.id);
-            let name = ["output_button", "output_button_highlighted", "current_output", "current_output_highlighted"][now as usize * 2 + on as usize];
-            if let Some(r) = gui.tex(&format!("polymorph/{name}")) {
-                cv.blit(r, x, y, w, h);
-            }
-            gui.item(cv, o, x + 4.0, y + 4.0, 0.0);
-            if on {
-                choice = Some(o);
-            }
-        }
         // 手上拿的
-        if let Some(o) = choice {
-            let lines = stack_lines(gui, &o);
-            tooltip(gui, cv, &lines, mx, my, true);
-        } else if let Some(c) = inv.carried {
+        if let Some(c) = inv.carried {
             if quick_set.len() > 1 {
                 let n = remainder.max(0) as u8;
                 let r = gui.icons.item(c.id, gui.scale, &mut gui.atlas);
@@ -1766,15 +1732,6 @@ impl Screen {
 }
 
 /// 能放东西的家具：界面标题的键。
-/// Polymorph 的几张小图（client/data/polymorph）。
-pub fn choice_png(name: &str) -> Option<assets::Rgba> {
-    macro_rules! pics {
-        ($($n:literal),*) => { match name { $($n => Some(&include_bytes!(concat!("../../data/polymorph/", $n, ".png"))[..]),)* _ => None } };
-    }
-    let b = pics!("selector_button", "selector_button_highlighted", "output_button", "output_button_highlighted", "current_output", "current_output_highlighted")?;
-    assets::decode_png(b).ok()
-}
-
 fn cabinet(block: &str) -> Option<&'static str> {
     const ALL: [(&str, &str); 7] = [
         ("kitchen_drawer", "furniture.container.kitchen_drawer"),
@@ -2215,35 +2172,6 @@ mod tests {
 
     fn own() -> (Screen, Inventory) {
         (Screen::open(false, Tab::Inventory, (640.0, 360.0), &[[false; 2]; 4]), Inventory::default())
-    }
-
-    /// 一种摆法合出好几样的有哪些；挑了哪个就出哪个。
-    #[test]
-    fn polymorph() {
-        let (mut s, mut inv) = own();
-        let mut seen = std::collections::BTreeSet::new();
-        for r in rules().book.iter().filter(|r| r.cook == 0 && !r.key.is_empty()) {
-            let w = r.w.max(if r.w == 0 { 3 } else { 1 });
-            let grid: Vec<Slot> = r.key.iter().map(|k| k.first().map(|&id| Stack::new(id, 1))).collect();
-            let all = rules().craft_all(&grid, w);
-            if all.len() > 1 {
-                seen.insert(all.iter().map(|o| o.name()).collect::<Vec<_>>());
-            }
-        }
-        println!("{} 组：{seen:?}", seen.len());
-        s.c.outs = vec![Stack::named("stone", 1).unwrap(), Stack::named("dirt", 1).unwrap()];
-        s.c.grid_was = Some(inv.craft[..4].to_vec());
-        s.c.calc(&inv);
-        assert_eq!(s.c.result.unwrap().name(), "stone");
-        s.c.chosen = s.c.outs.get(1).map(|o| o.id);
-        s.c.calc(&inv);
-        assert_eq!(s.c.result.unwrap().name(), "dirt");
-        let [x, y, ..] = s.choose_button().unwrap();
-        let [a, b, ..] = s.choice(0);
-        assert_eq!((a - x, b - y), (-4.0 - 25.0 + 13.0, -26.0));
-        inv.craft[0] = Stack::named("oak_log", 1);
-        s.c.calc(&inv);
-        assert!(s.c.outs.len() == 1 && s.choose_button().is_none());
     }
 
     #[test]

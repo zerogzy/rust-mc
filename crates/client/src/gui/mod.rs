@@ -389,7 +389,6 @@ impl Gui {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
         let img = name.strip_prefix("jei/").and_then(jei::png);
         let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
-        let img = img.or_else(|| name.strip_prefix("polymorph/").and_then(screen::choice_png));
         let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
         let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
         let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());

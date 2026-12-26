@@ -182,6 +182,10 @@ pub trait GuiGraphics {
     fn text_width(&mut self, s: &str) -> i32;
     /// 色块，从 (x0, y0) 到 (x1, y1)（照 `fill`）。
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32);
+    /// 一叠物品的图标，16×16，带个数、耐久条这些（照 `renderItem` 加 `renderItemDecorations`）。默认不画。
+    fn item(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
+    /// 一叠物品的提示框，鼠标在 (x, y)（照 `renderTooltip(Font, ItemStack, int, int)`）。默认不画。
+    fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -331,7 +335,38 @@ pub trait ContainerScreen {
     fn click_slot(&mut self, slot: usize, button: i32, shift: bool);
     /// 取消这一次右键拖的"松手才平分"（照 Mouse Tweaks `IGuiScreenHandler.disableRMBDraggingFunctionality`）。
     fn disable_rmb_dragging(&mut self);
+    /// 合成格现在能合出什么（openspec 变更 polymorph-mod，design.md D2）；不是工作台、生存物品栏时是 `None`。
+    fn crafting_results(&self) -> Option<CraftingResults> {
+        None
+    }
+    /// 选 [`CraftingResults::list`] 里的第 `i` 样，结果格变成它；没有这一样时什么也不做。
+    fn select_crafting_result(&mut self, _i: usize) {}
+    /// 按钮按下的声音（照 `AbstractWidget.playDownSound`）。
+    fn play_down_sound(&mut self) {}
 }
+
+/// 合成格现在能合出的东西（本项目自己的口子；1.2.0 的多态合成用 Mixin 和自己的网络包拿）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftingResults {
+    /// 结果格左上角在屏幕上的位置（`leftPos + slot.x`、`topPos + slot.y`）。
+    pub x: i32,
+    pub y: i32,
+    /// 能合出来的几样，不重样；摆的东西合不出时是空的。
+    pub list: Vec<Stack>,
+    /// 现在结果格里的是第几样。
+    pub selected: Option<usize>,
+}
+
+/// 容器界面这一帧画完了（照 NeoForge `ScreenEvent.Render.Post`，界面是 `AbstractContainerScreen` 时）。
+pub struct ContainerRender {
+    pub mouse_x: i32,
+    pub mouse_y: i32,
+    /// 同 [`ContainerScreen::crafting_results`]。
+    pub crafting: Option<CraftingResults>,
+}
+
+/// 容器界面画完以后的处理器。
+pub type ContainerRenderHandler = Box<dyn Fn(&mut dyn GuiGraphics, &ContainerRender) + Send + Sync>;
 
 /// 按下、松开、拖动的处理器。
 pub type MouseButtonHandler = Box<dyn Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync>;
@@ -418,10 +453,12 @@ pub struct ClientContent {
     mouse_released: Vec<MouseButtonHandler>,
     mouse_dragged: Vec<MouseButtonHandler>,
     mouse_scrolled: Vec<MouseScrollHandler>,
+    container_render: Vec<ContainerRenderHandler>,
     gather_tooltip: Vec<TooltipHandler>,
     client_tick: Vec<TickHandler>,
     preset_editors: preset_editor::PresetEditors,
     map_sources: map_source::MapSources,
+    camera: camera::CameraSlot,
 }
 
 impl Default for ClientContent {
@@ -436,10 +473,12 @@ impl Default for ClientContent {
             mouse_released: Vec::new(),
             mouse_dragged: Vec::new(),
             mouse_scrolled: Vec::new(),
+            container_render: Vec::new(),
             gather_tooltip: Vec::new(),
             client_tick: Vec::new(),
             preset_editors: Default::default(),
             map_sources: Default::default(),
+            camera: Default::default(),
         }
     }
 }
@@ -449,6 +488,11 @@ impl ClientContent {
     pub fn of(hooks: &Hooks) -> &ClientContent {
         static EMPTY: std::sync::LazyLock<ClientContent> = std::sync::LazyLock::new(ClientContent::default);
         hooks.ext::<ClientContent>().unwrap_or(&EMPTY)
+    }
+
+    /// 模组登记的第一人称镜头。
+    pub fn camera(&self) -> Option<&dyn camera::CameraController> {
+        self.camera.get()
     }
 
     /// 注册的按键，按注册先后。
@@ -579,6 +623,18 @@ impl ClientContent {
         }
     }
 
+    /// 有没有模组要在容器界面上画东西。
+    pub fn has_container_render(&self) -> bool {
+        !self.container_render.is_empty()
+    }
+
+    /// 容器界面画完了。
+    pub fn fire_container_render(&self, g: &mut dyn GuiGraphics, ev: &ContainerRender) {
+        for f in &self.container_render {
+            f(g, ev);
+        }
+    }
+
     /// 收集提示框组件。
     pub fn fire_gather_tooltip(&self, ev: &mut GatherTooltip) {
         for f in &self.gather_tooltip {
@@ -630,6 +686,8 @@ pub trait ClientRegistrar {
     fn on_mouse_dragged(&mut self, f: impl Fn(&mut MouseButtonEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
     /// 容器界面的滚轮事件（照 `ScreenEvent.MouseScrolled.Post`）。
     fn on_mouse_scrolled(&mut self, f: impl Fn(&mut MouseScrollEvent, &mut dyn ContainerScreen) + Send + Sync + 'static);
+    /// 容器界面画完以后（照 `ScreenEvent.Render.Post`）。
+    fn on_container_render(&mut self, f: impl Fn(&mut dyn GuiGraphics, &ContainerRender) + Send + Sync + 'static);
     /// 物品提示框收集内容（照 `RenderTooltipEvent.GatherComponents`）。
     fn on_gather_tooltip(&mut self, f: impl Fn(&mut GatherTooltip) + Send + Sync + 'static);
     /// 客户端每刻（照 `ClientTickEvent.Post`）。
@@ -638,6 +696,8 @@ pub trait ClientRegistrar {
     fn register_preset_editor(&mut self, preset: world::Identifier, editor: impl preset_editor::PresetEditor + 'static);
     /// 某种生成器的世界，地图的边界、经纬度、底图、地名从哪来（本项目自己的口子）。
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
+    /// 管第一人称的镜头（本项目自己的口子，见 [`camera`]）；登记两次时启动失败。
+    fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -676,6 +736,10 @@ impl ClientRegistrar for Registrar<'_> {
         self.ext::<ClientContent>().mouse_scrolled.push(Box::new(f));
     }
 
+    fn on_container_render(&mut self, f: impl Fn(&mut dyn GuiGraphics, &ContainerRender) + Send + Sync + 'static) {
+        self.ext::<ClientContent>().container_render.push(Box::new(f));
+    }
+
     fn on_gather_tooltip(&mut self, f: impl Fn(&mut GatherTooltip) + Send + Sync + 'static) {
         self.ext::<ClientContent>().gather_tooltip.push(Box::new(f));
     }
@@ -690,6 +754,13 @@ impl ClientRegistrar for Registrar<'_> {
 
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory) {
         self.ext::<ClientContent>().map_sources.register(generator, f);
+    }
+
+    fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
+        let m = self.mod_id();
+        if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
+            self.error(e);
+        }
     }
 }
 
@@ -719,6 +790,8 @@ pub mod level_stage;
 pub mod preset_editor;
 /// 地图的数据来源（earth-mod design.md D5）。
 pub mod map_source;
+/// 第一人称的镜头（realcamera-mod design.md D1）。
+pub mod camera;
 
 #[cfg(test)]
 mod tests {

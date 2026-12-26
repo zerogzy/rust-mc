@@ -37,6 +37,11 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options)
     let bridged = jvmbridge::load(&mut jars, &ported, java);
     ids.extend(bridged.iter().map(|m| m.id));
     jars.check(&ids, &[]);
+    for id in &ported {
+        if let Some(files) = modlist::resources(id) {
+            jars.add_bundled(id, files);
+        }
+    }
     modjar::install(jars)?;
     let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
     // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
