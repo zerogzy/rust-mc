@@ -254,6 +254,10 @@ mod warborn;
 mod options;
 mod multiplayer;
 mod replica;
+#[allow(dead_code)] // `remote-world` 接上以后才有人用
+mod predict;
+#[cfg(test)]
+mod scenario_block_prediction;
 mod paths;
 mod packswap;
 mod packs_view;
