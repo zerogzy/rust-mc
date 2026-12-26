@@ -1,11 +1,14 @@
 //! 联机总验收（openspec 变更 net-acceptance）：起一个专用服务器进程、两个客户端进程，QUIC 和 WebSocket 各走一遍，
 //! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
 //!
-//! 用法：`net_acceptance [solo|quic|ws]`，不写就三样都走。旁边要有同一次编的 `server`、`client`：
+//! `mods` 那一轮三个进程都装着 `run/mods/` 里的 jar，走 QUIC；别的几轮都不装。
+//!
+//! 用法：`net_acceptance [solo|quic|ws|mods]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Write};
@@ -113,8 +116,8 @@ struct Server {
 }
 
 impl Server {
-    /// `dir` 里已经有世界的接着用。
-    fn start(dir: &Path, link: &str) -> Result<Server, String> {
+    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。
+    fn start(dir: &Path, link: &str, mods: bool) -> Result<Server, String> {
         // 两样都开着，客户端走 `link` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), config).map_err(text)?;
@@ -122,11 +125,20 @@ impl Server {
         command.arg(dir);
         let process = Process::start(command)?;
         let mark = if link == "quic" { "QUIC 听 " } else { "WebSocket 听 " };
+        // 兼容桥装完说「装上 N 个」，在开端口之前
+        let bridged = Cell::new(false);
         let port = process.wait(START, |l| {
+            if l.starts_with("兼容桥：装上 ") && !l.contains("装上 0 个") {
+                bridged.set(true);
+            }
             let rest = l.split_once(mark)?.1;
             rest.split('，').next()?.rsplit(':').next()?.trim().parse::<u16>().ok()
         });
         let port = port.inspect_err(|_| process.print_tail("服务器"))?;
+        if bridged.get() != mods {
+            process.print_tail("服务器");
+            return Err(format!("服务器{}装上 Java 模组", if mods { "没有" } else { "不该" }));
+        }
         Ok(Server { process, address: format!("{link}://127.0.0.1:{port}") })
     }
 
@@ -141,10 +153,13 @@ struct Client {
 }
 
 impl Client {
-    fn start(name: &'static str) -> Result<Client, String> {
+    /// `mods` = 装 `run/mods/` 里的 Java 模组。
+    fn start(name: &'static str, mods: bool) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
-        // 专用服务器还不装 Java 模组（net-wiring 的 debt.md），两边要一样才进得去
-        command.args(["--no-java", "--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        if !mods {
+            command.arg("--no-java");
+        }
+        command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
         Ok(Client { process: Process::start(command)?, name })
     }
@@ -358,7 +373,7 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
 
 fn solo() -> Result<u32, String> {
     let mut report = Report { round: "solo", wrong: 0 };
-    let mut a = Client::start("solo")?;
+    let mut a = Client::start("solo", false)?;
     a.until("进世界", [0; 3], START, |v| v["in_world"] == true)?;
     together(&mut report, &mut a, None, SOLO_FEET);
     if report.wrong > 0 {
@@ -367,13 +382,34 @@ fn solo() -> Result<u32, String> {
     Ok(report.wrong)
 }
 
-fn online(link: &'static str) -> Result<u32, String> {
-    let mut report = Report { round: link, wrong: 0 };
-    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{link}", std::process::id())));
+/// 客户端用的 jar 和 Java 的位置，给服务器也放一份。客户端按编译时的源码目录找 `run`，这里照它。
+fn copy_mods(dir: &Path) -> Check {
+    let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run");
+    let copy = |from: PathBuf, to: PathBuf| std::fs::copy(&from, to).map(drop).map_err(|e| format!("复制 {}：{e}", from.display()));
+    for d in ["mods", "run"] {
+        std::fs::create_dir_all(dir.join(d)).map_err(text)?;
+    }
+    for f in std::fs::read_dir(run.join("mods")).map_err(|e| format!("读 run/mods：{e}"))? {
+        let f = f.map_err(text)?;
+        copy(f.path(), dir.join("mods").join(f.file_name()))?;
+    }
+    // 没有这个文件时靠环境变量找
+    let java = run.join("java-home.txt");
+    if java.exists() { copy(java, dir.join("run/java-home.txt")) } else { Ok(()) }
+}
+
+fn online(round:&'static str) -> Result<u32, String> {
+    let mods = round == "mods";
+    let link = if mods { "quic" } else { round };
+    let mut report = Report { round, wrong: 0 };
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
+    if mods {
+        copy_mods(&dir.0)?;
+    }
     // 先开着，和服务器一起等
-    let (mut a, mut b) = (Client::start("Alice")?, Client::start("Bob")?);
-    let mut server = Server::start(&dir.0, link)?;
+    let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
+    let mut server = Server::start(&dir.0, link, mods)?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -405,7 +441,7 @@ fn online(link: &'static str) -> Result<u32, String> {
         // 同一个世界接着开，再突然没掉
         let r = exited(&mut server.process).and_then(|()| {
             drop(server);
-            let again = Server::start(&dir.0, link)?;
+            let again = Server::start(&dir.0, link, mods)?;
             for c in [&mut a, &mut b] {
                 c.act("leave")?;
                 c.join(&again.address)?;
@@ -440,12 +476,13 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "quic", "ws"],
+        (None, _) => vec!["solo", "quic", "ws", "mods"],
         (Some("solo"), None) => vec!["solo"],
         (Some("quic"), None) => vec!["quic"],
+        (Some("mods"), None) => vec!["mods"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|quic|ws]");
+            eprintln!("用法：net_acceptance [solo|quic|ws|mods]");
             return ExitCode::from(2);
         }
     };

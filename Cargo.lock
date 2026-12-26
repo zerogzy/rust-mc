@@ -673,6 +673,7 @@ dependencies = [
  "modapi",
  "modjar",
  "modlist",
+ "modload",
  "modtest",
  "net",
  "phys",
@@ -2368,6 +2369,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "modload"
+version = "0.1.0"
+dependencies = [
+ "jvmbridge",
+ "modjar",
+ "modlist",
+ "sim",
+]
+
+[[package]]
 name = "modtest"
 version = "0.1.0"
 dependencies = [
@@ -3848,6 +3859,7 @@ dependencies = [
  "jobs",
  "levelgen",
  "modlist",
+ "modload",
  "net",
  "profile",
  "protocol",
