@@ -81,7 +81,7 @@ impl crate::App {
             return;
         }
         let switch = what == Some("modes:switch");
-        if switch && self.camera.game.player.previous_mode.is_some() {
+        if switch && self.modes_shot_ready() {
             return;
         }
         self.camera.game.player.previous_mode = None;
