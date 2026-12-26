@@ -5,3 +5,4 @@
 - 展示框、盔甲架、绳结：准星指得到（`world-objects-sync` 带来的），打和右键还没有上行包，`predict::blocks::number` 返回 None。
 - 变异检查只做最要紧的 1 处。
 - 专用服务器不装 `mods/` 里的 Java 模组 jar，客户端装。`net-id-tables` 会比对两边的方块表，所以装了 jar 的客户端进不去。总验收的客户端带 `--no-java`。
+- 换快捷栏和放在同一刻的先后、服务器关掉的容器不再回 `ContainerClose`，这两处没有单独的测试。
