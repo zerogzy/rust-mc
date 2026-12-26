@@ -13,16 +13,10 @@
 
 - [x] 2.1 列表页、直接连接页、编辑页、删除确认页。
 - [x] 2.2 连接页、断开页、已连上页；标题画面的按钮。
-- [ ] 2.3 视图 `--ui-test multiplayer:<list|direct|edit|connecting|refused|joined>`，本机起服务器，看截图。
+- [ ] 2.3 视图 `--ui-test multiplayer:<add|list|delete|direct|connecting|joined|closed|refused>`，本机起服务器，看截图。
 
-## 3. 对局域网开放
+## 3. 收尾
 
-- [ ] 3.1 `server/src/level_server.rs` 另开、关掉网络监听；`server/src/lan.rs` 广播。
-- [ ] 3.2 `client/src/multiplayer/lan.rs` 发现；世界选项页的几行。
-- [ ] 3.3 场景测试：需求「对局域网开放」。视图 `multiplayer:lan`。
-
-## 4. 收尾
-
-- [ ] 4.1 变异检查，自查记 `review.md`，欠的记 `debt.md`，性能记 `bench.md`。
-- [ ] 4.2 合 origin/main；推分支跑 CI；本机跑涉及的 crate 测试加 `tools/ci/test.ps1 -Local`。两半在同一个提交通过。
-- [ ] 4.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\multiplayer-screens收尾说明.md`，留言板。
+- [ ] 3.1 变异检查，自查记 `review.md`，欠的记 `debt.md`，性能记 `bench.md`。
+- [ ] 3.2 合 origin/main；推分支跑 CI；本机跑涉及的 crate 测试加 `tools/ci/test.ps1 -Local`。两半在同一个提交通过。
+- [ ] 3.3 拿 `merge.lock`，归档，合回 main，推，删分支，放锁；`demo\multiplayer-screens收尾说明.md`，留言板。

@@ -2,13 +2,13 @@
 
 ## Context
 
-布局、文字、行为照原版 26.3 的 `JoinMultiplayerScreen`、`ServerSelectionList`、`DirectJoinServerScreen`、`ManageServerScreen`、`ConnectScreen`、`DisconnectedScreen`、`WorldOptionsScreen`、`LanServerPinger`、`LanServerDetection`。26.3 没有 `ShareToLanScreen`，对局域网开放在世界选项页里。
+布局、文字、行为照原版 26.3 的 `JoinMultiplayerScreen`、`ServerSelectionList`、`DirectJoinServerScreen`、`ManageServerScreen`、`ConnectScreen`、`DisconnectedScreen`。
 
 已经有的：`protocol::client::ClientConnection`、状态查询（`protocol::status`）、`net` 的地址解析和依次尝试、`FilePins`、`account::Login::joiner`、`server::Server`。
 
 ## Goals / Non-Goals
 
-**Goals:** 从标题画面能查到、连上一个服务器并走完登录和配置；出错和断开都有原因；单人世界能开放给局域网，别的客户端在列表里看得见、连得上。
+**Goals:** 从标题画面能查到、连上一个服务器并走完登录和配置；出错和断开都有原因。
 
 **Non-Goals:**
 
@@ -44,13 +44,9 @@
 
 `ClientConnection` 交出 `Joined` 后，连接页的任务就完成了：它把连接、注册表和服务器条目放进一个 `RemoteSession` 交给 `App`。这个变更里 `App` 还不会用它开世界，只显示"已连上"和断开按钮，断开、被踢、超时照常进断开页。收口变更把世界接上，换掉这一页。这一点写进 `debt.md`，合回时在留言板说明，不当成已经能联机。
 
-### D6 对局域网开放
+### D6 对局域网开放另开一个变更
 
-内嵌服务端本来只有内存监听。开放时另开一个 QUIC 加 WebSocket 的监听，新连接和内存连接进同一个服务端；关掉开关就关监听并断开来客，本地玩家不受影响。端口照原版：1024～65535，空着用系统分配的，占用时提示。
-
-广播照原版：每 1.5 秒往 `224.0.2.60:4445` 发 `[MOTD]…[/MOTD][AD]端口[/AD]`，格式一样。原版的客户端会在列表里看见它，但连不上，因为协议不兼容。所以我们的多一段 `[RMC]版本[/RMC]`，只列出带这一段的；原版的解析不受影响。
-
-系统防火墙可能在第一次监听时弹窗，程序自己不加规则。
+世界选项页正由 world-options 重写，等它合回后在变更 `open-to-lan` 里做：开关、端口、广播、列表里局域网的几行。
 
 ### D7 测试
 
