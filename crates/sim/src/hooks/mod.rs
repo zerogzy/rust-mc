@@ -540,6 +540,7 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    equipment_change: Vec<Entry<EquipmentChange<'static>>>,
     level_load: Vec<Entry<LevelLoad<'static>>>,
     level_save: Vec<Entry<LevelSave<'static>>>,
     level_unload: Vec<Entry<LevelUnload<'static>>>,
@@ -678,6 +679,7 @@ impl Hooks {
         sort::<MobSpawn>(self);
         sort::<MobDrops>(self);
         sort::<PlayerTick>(self);
+        sort::<EquipmentChange>(self);
         sort::<LevelLoad>(self);
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
@@ -749,6 +751,7 @@ event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
 event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
+event!(equipment_change, EquipmentChange<'_>, |e| Some(e.actor));
 event!(level_load, LevelLoad<'_>, |_e| None);
 event!(level_save, LevelSave<'_>, |_e| None);
 event!(level_unload, LevelUnload<'_>, |_e| None);
@@ -1214,6 +1217,17 @@ pub struct PlayerTick<'a> {
     pub tick: u64,
 }
 
+/// 玩家的盔甲格里换成了另一种东西（NeoForge `LivingEquipmentChangeEvent`，只有玩家、只有盔甲格）。不能取消。
+pub struct EquipmentChange<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 0 脚、1 腿、2 胸、3 头。
+    pub slot: usize,
+    pub from: Slot,
+    pub to: Slot,
+    /// 这个人进世界第几刻（`Entity.tickCount`）：进来时身上本来就穿着的在第 1 刻触发。
+    pub age: u32,
+}
+
 /// 世界打开了（新建或读档）：方块、方块实体、玩家、附件都恢复好以后、第一刻之前（NeoForge `LevelEvent.Load`）。不能取消。
 pub struct LevelLoad<'a> {
     pub level: &'a crate::level::Level,
@@ -1237,6 +1251,7 @@ impl Cancel for BlockDrops<'_> {}
 impl Cancel for BlockBroken<'_> {}
 impl Cancel for MobDrops {}
 impl Cancel for PlayerTick<'_> {}
+impl Cancel for EquipmentChange<'_> {}
 impl Cancel for LevelLoad<'_> {}
 impl Cancel for LevelSave<'_> {}
 impl Cancel for LevelUnload<'_> {}

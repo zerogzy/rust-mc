@@ -58,6 +58,10 @@ impl WorldGraphics for Geometry<'_> {
         self.base.entity(mob, pose);
     }
 
+    fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
+        self.base.geo_model(m, bones, shown, light);
+    }
+
     fn block_tinted(&mut self, state: BlockId, pos: IVec3, pose: Mat4, light: Light, color: [f32; 3]) {
         let out = &mut *self.base.verts;
         let (a, b) = (out.solid.len(), out.glass.len());

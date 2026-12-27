@@ -173,7 +173,7 @@ impl Pose {
     }
 
     /// 头、身体、右臂、左臂、右腿、左腿 → 给模组的姿势。
-    fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
+    pub(crate) fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
         use modapi::client::render::{HumanoidPose, PartPose as P};
         let c = |q: PartPose| P { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
         HumanoidPose { head: c(q[0]), body: c(q[1]), right_arm: c(q[2]), left_arm: c(q[3]), right_leg: c(q[4]), left_leg: c(q[5]) }
@@ -480,10 +480,13 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     if show_body {
         crate::curio::worn(verts, &(root * body.matrix()), &gear, light);
     }
-    // WarBorn 护甲（GeoArmorRenderer）：照着身上各部分的姿势摆
-    let b = crate::warborn::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body, age: Some(gear.nvg_age) };
-    crate::warborn::worn(verts, &b, &gear.warborn, light);
-    crate::warborn::butcher_worn(verts, &b, gear.butcher, light);
+    // 护甲照着身上各部分的姿势摆
+    let b = crate::outfit::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body };
+    crate::outfit::butcher_worn(verts, &b, gear.butcher, light);
+    let model = Pose::parts_to_humanoid(b.parts);
+    let wearer = if gear.other { modapi::client::worn::Wearer::Other } else { modapi::client::worn::Wearer::Me };
+    let ctx = modapi::client::worn::WornCtx { wearer, pose: root, model: &model, head: show != Show::Body, body: show_body, light, armor: gear.armor, extra: &gear.extra };
+    crate::curio::worn_layers(verts, mods.content, cam_pos, ctx);
     // 森罗草帽（getGenericArmorModel：StrawHatModel 的 head 抄玩家头的姿势）
     if let Some(flower) = gear.hat.filter(|_| show != Show::Body)
         && let (Some(m), Some(t)) = (crate::boxes::model("StrawHatModel"), crate::boxes::texture(if flower { "straw_hat_flower" } else { "straw_hat" }))
@@ -507,10 +510,7 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     });
     if let Some(s) = held.filter(|h| show_body && crate::guns::data::gun_of(h.id).is_none()) {
         let (id, tag) = (s.id, s.tag);
-        if crate::warborn::is_binocular(id) {
-            let at = hands[0] * crate::warborn::display("thirdperson_righthand", false);
-            verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
-        } else if crate::guns::view::is_solid(id) {
+        if crate::guns::view::is_solid(id) {
             let at = hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false);
             verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
         } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {

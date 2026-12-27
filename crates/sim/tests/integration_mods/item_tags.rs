@@ -148,3 +148,20 @@ fn jar_recipe_uses_vanilla_tag_without_tag_files() {
     got.sort();
     assert_eq!(got, want);
 }
+
+// mod-recipes / 换成另一种物品的配方 / 附带的数据跟着走
+#[test]
+fn transmute_keeps_the_tag() {
+    use sim::item::{Slot, Stack};
+    modtest::install_test_mods();
+    let log = world::log::Capture::start();
+    let recipe = |out: &str, more: &str| format!(r##"{{"type": "minecraft:crafting_transmute", "input": ["minecraft:iron_axe", "minecraft:stone_axe"], "material": "#minecraft:axes", "result": {{"id": "{out}"}}{more}}}"##);
+    let (good, bad) = (recipe("minecraft:diamond_axe", ""), recipe("minecraft:diamond_axe", r#", "material_count": 2"#));
+    let rules = rules_with(&[("data/rmc_test_a/recipe/better_axe.json", &good), ("data/rmc_test_a/recipe/two.json", &bad)]);
+    let axe: Slot = Stack::named("minecraft:iron_axe", 1).map(|s| Stack { tag: 7, ..s });
+    let gold: Slot = Stack::named("minecraft:golden_axe", 1);
+    let out = rules.craft(&[gold, axe, None, None], 2).expect("左右换过来放也行");
+    assert_eq!((out.name(), out.count, out.tag), ("diamond_axe", 1, 7));
+    let warned = log.lines().iter().filter(|l| l.contains("rmc_test_a:two")).count();
+    assert_eq!(warned, 1, "{:#?}", log.lines());
+}

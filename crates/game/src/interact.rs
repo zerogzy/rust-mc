@@ -504,7 +504,7 @@ impl Interact {
         }
         // 望远镜：松开右键、手里换了东西就放下（LivingEntity.updatingUsingItem）
         if let Some(off) = self.scoping
-            && !(self.use_down && inv.hand(off).is_some_and(|s| crate::wear::is_binocular(s.id)))
+            && !(self.use_down && inv.hand(off).is_some_and(|s| crate::wear::is_spyglass(s.id)))
         {
             self.scoping = None;
         }
@@ -1177,8 +1177,8 @@ impl Interact {
             }
             self.events.push(Event::Swing);
             return true;
-        } else if crate::wear::is_binocular(s.id) {
-            // BinocularItem.use：startUsingItem，按住右键一直举着（UseAnim.SPYGLASS），不挥手
+        } else if crate::wear::is_spyglass(s.id) {
+            // SpyglassItem.use：startUsingItem，按住右键一直举着（UseAnim.SPYGLASS），不挥手
             self.scoping = Some(off);
             return true;
         } else if s.name() == "elytra" {

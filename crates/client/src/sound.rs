@@ -71,7 +71,7 @@ impl Sounds {
     pub fn without_device(index: Option<assets::AssetIndex>) -> Self {
         let mut events = HashMap::new();
         let own = index.as_ref().and_then(|i| i.read("minecraft/sounds.json"));
-        for b in [own.as_deref(), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("warborn_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json")].into_iter().flatten() {
+        for b in [own.as_deref(), assets::extra("gun_sounds.json"), assets::extra("furniture_sounds.json"), assets::extra("food_sounds.json"), assets::extra("tech_sounds.json")].into_iter().flatten() {
             let v = serde_json::from_slice::<Value>(b).unwrap_or_default();
             for (k, ev) in v.as_object().into_iter().flatten() {
                 let mut list = Vec::new();

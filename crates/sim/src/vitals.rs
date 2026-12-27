@@ -562,25 +562,20 @@ fn mod_food(name: &str) -> Option<Food> {
     T.get(name).copied()
 }
 
-/// 身上护甲加起来的数（WarBorn 护甲的属性；客户端每刻按穿着的东西算好放进来）。
+/// 身上护甲加起来的数（每刻按穿着的东西算好放进来）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Guard {
     /// 护甲值、韧性、击退抗性（原版属性 armor / armor_toughness / knockback_resistance）。
     pub armor: f32,
     pub toughness: f32,
     pub knockback: f32,
-    /// 爆炸伤害倍率（blast_damage_multiplier：基础 1，每件减它的防爆率，夹在 0..2）。
-    pub blast: f32,
-    /// 防弹率 0..1、防护等级 0..6。
-    pub bullet: f32,
-    pub class: u8,
     /// 脚、腿两格穿了几件（刀片刺网按这个减伤）。
     pub lower: u8,
 }
 
 impl Default for Guard {
     fn default() -> Self {
-        Self { armor: 0.0, toughness: 0.0, knockback: 0.0, blast: 1.0, bullet: 0.0, class: 0, lower: 0 }
+        Self { armor: 0.0, toughness: 0.0, knockback: 0.0, lower: 0 }
     }
 }
 
@@ -883,12 +878,9 @@ impl Player {
             damage - v.last_hurt
         };
         v.last_hurt = damage;
-        // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签），爆炸再乘防爆倍率
+        // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签）
         if !bypass {
             left = v.guard_now().absorb(left);
-        }
-        if cause.is_explosion() {
-            left *= v.guard.blast.clamp(0.0, 2.0);
         }
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)

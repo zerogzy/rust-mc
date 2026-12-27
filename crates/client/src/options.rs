@@ -75,9 +75,6 @@ pub enum Act {
     Attachments,
     ScopeSwitch,
     Interact,
-    // WarBorn
-    NvgToggle,
-    RebToggle,
     // 森罗烧烤
     KgRack,
 }
@@ -97,7 +94,6 @@ const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
-const WB: &str = "key.categories.warborn";
 
 const fn eff(act: Act, name: &'static str, category: &'static str, default: Bind) -> KeyDef {
     KeyDef { act, name, category, default }
@@ -154,9 +150,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    // 原版是 N / B，这里 N、B 都占了
-    eff(Act::NvgToggle, "key.warborn.nvg_toggle", WB, Bind::Key(KeyCode::KeyO)),
-    eff(Act::RebToggle, "key.warborn.reb_backpack_toggle", WB, Bind::Key(KeyCode::KeyL)),
     // RackKeyHandler.KEY：GLFW 280 = Caps Lock
     eff(Act::KgRack, "key.kaleidoscope_grilling.rack_swap", "key.categories.kaleidoscope_grilling", Bind::Key(KeyCode::CapsLock)),
 ];
@@ -175,7 +168,6 @@ impl Act {
             Act::ProjectorFlip => "immersivepetroleum",
             Act::KgRack => "kaleidoscope_grilling",
             _ if category == GUNS => "pointblank",
-            _ if category == WB => "warbornrenewed",
             _ => return None,
         })
     }

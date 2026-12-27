@@ -1,0 +1,10 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": "warbornrenewed:ratnik_10t_desert",
+ "material": "minecraft:green_dye",
+ "result": {
+  "id": "warbornrenewed:ratnik_10t_wood"
+ },
+ "group": "camo_ratnik"
+}

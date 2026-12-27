@@ -1,11 +1,5 @@
-//! WarBorn Renewed（liko）的护甲、望远镜、电子战背包：物品和数值。
-//! 数值照 setup/WarbornArmorSets.java、registry/ModArmorMaterials.java 抄（PIECES 由 tools\WarBorn导出\生成表.py 从源码抽出来）。
-//! 外观在 assets/data/warborn.bin（tools\WarBorn导出\导出.py）；穿戴、伤害、夜视在 sim/src/vitals.rs 和 client/src/warborn.rs。
-//! 模组作者保留所有权利：只自己用，发布前必须拿到授权或换掉。
-
-/// 创造物品栏：护甲、电子战背包放战斗页（原版盔甲删了，就是它们的位置），望远镜放工具页。
-pub const TAB: usize = 6;
-pub const TOOL_TAB: usize = 5;
+//! 护甲表和材料表：照 setup/WarbornArmorSets.java、registry/ModArmorMaterials.java 抄
+//! （PIECES 由 tools\WarBorn导出\生成表.py 从 护甲表.json 写出来）。
 
 /// 材料（ModArmorMaterials）：名字、护甲值（脚、腿、胸、头）、韧性、击退抗性、穿上的声音。
 pub struct Mat {
@@ -59,6 +53,7 @@ impl Piece {
     pub fn attr(&self, a: Attr) -> f32 {
         self.attrs.iter().rev().find(|x| x.0 == a).map_or(0.0, |x| x.1)
     }
+
     pub fn defense(&self) -> u8 {
         MATS[self.mat].defense[self.slot]
     }
@@ -143,27 +138,6 @@ pub const PIECES: &[Piece] = &[
     Piece { name: "ghillie_legs_autumn", slot: 1, mat: 0, geo: "ghillie-legs", tex: "ghille_autmn", anim: None, vision: 0, rarity: 1, attrs: &[(Bullet, 0.0), (Class, 0.0), (Speed, 0.0)] },
 ];
 
-/// 电子战背包（只有开关和提示，干扰无人机要 wrbdrones，没有）。
+/// 电子战背包的几种迷彩（只有开关和提示，干扰无人机要 wrbdrones，没有）。
 pub const REB: [&str; 5] = ["reb_backpack_desert", "reb_backpack_emr", "reb_backpack_green", "reb_backpack_multicam", "reb_backpack_white"];
 pub const BINOCULAR: &str = "binocular";
-
-pub fn piece(name: &str) -> Option<&'static Piece> {
-    PIECES.iter().find(|p| p.name == name)
-}
-
-pub fn is_reb(name: &str) -> bool {
-    name.starts_with("reb_backpack_")
-}
-
-/// 原版 ArmorMaterial 的“穿上”声音（不是护甲 = None）。
-pub fn equip_sound(name: &str) -> Option<&'static str> {
-    piece(name).map(|p| MATS[p.mat].sound)
-}
-
-/// 防弹（ModAttributes.isPenetrated / calculateDamage）：没打穿按防弹率减，打穿了只减一半。energy = 子弹动能（焦耳）。
-pub fn bullet_damage(damage: f32, resistance: f32, class: u8, energy: f32) -> f32 {
-    const LIMIT: [f32; 7] = [0.0, 600.0, 800.0, 1000.0, 3500.0, 5000.0, 8000.0];
-    let through = LIMIT.get(class as usize).is_none_or(|&l| energy > l);
-    let r = resistance.clamp(0.0, 1.0);
-    damage * (1.0 - if through { r * 0.5 } else { r })
-}

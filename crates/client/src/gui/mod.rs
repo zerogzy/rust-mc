@@ -257,7 +257,7 @@ impl Gui {
         for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }

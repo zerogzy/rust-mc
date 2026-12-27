@@ -302,9 +302,7 @@ fn 开关只改对的东西() {
     *g.inv.extra.slot_mut(game::extra::BACK).expect("应有背饰格") = Some(item("stone", 1));
     let was = wearing(&g);
     let set = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), ..Default::default() };
-    for a in [UiAct::NightVision, UiAct::Jammer, UiAct::Projector { off: false, settings: set.clone() }] {
-        ui(&mut g, &mut w, a);
-    }
+    ui(&mut g, &mut w, UiAct::Projector { off: false, settings: set.clone() });
     assert_eq!(wearing(&g), was);
     g.inv.items[0] = Some(item("projector", 1));
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: Settings { mb: Some("没有这种".into()), ..set.clone() } });

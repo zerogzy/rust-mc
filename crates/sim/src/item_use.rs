@@ -301,6 +301,16 @@ pub enum HoverString {
     Translatable(String, Vec<String>),
     /// 现成的文字（`Component.literal`）。
     Literal(String),
+    /// 同 [`Translatable`](Self::Translatable)，参数里还有要翻译的（warbornrenewed-mod）。
+    With(String, Vec<HoverArg>),
+}
+
+/// 翻译键的参数，照 26.3 `Component.translatable` 里再放组件。`before`、`after` 是不翻译的文字，可以带 `§` 颜色。
+#[derive(Clone, Debug, PartialEq)]
+pub enum HoverArg {
+    Key { before: String, key: String, after: String },
+    /// 翻译键，填一个现成的参数。
+    Nested(String, String),
 }
 
 /// `append_hover_text` 往里加行。
@@ -323,6 +333,10 @@ impl HoverText {
     pub fn translatable_args(&mut self, key: &str, args: &[&str], color: u32) {
         let args = args.iter().map(|a| a.to_string()).collect();
         self.lines.push(HoverLine { text: HoverString::Translatable(key.to_string(), args), color });
+    }
+
+    pub fn translatable_with(&mut self, key: &str, args: Vec<HoverArg>, color: u32) {
+        self.lines.push(HoverLine { text: HoverString::With(key.to_string(), args), color });
     }
 
     pub fn literal(&mut self, text: &str, color: u32) {

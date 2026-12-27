@@ -108,12 +108,11 @@ fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
     // 枪械和别的老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
     use world::old::{FOOD, TECH, any};
-    let files: [(&[&str], &str); 6] = [
+    let files: [(&[&str], &str); 5] = [
         // 后来补的原版配方（指南针、时钟、烟花……）
         (&["minecraft"], include_str!("../data/mob_rules.json")),
         (&["pointblank"], include_str!("../data/gun_rules.json")),
         (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
-        (&["warbornrenewed"], include_str!("../data/warborn_rules.json")),
         (FOOD, include_str!("../data/food_rules.json")),
         (TECH, include_str!("../data/tech_rules.json")),
     ];
@@ -811,30 +810,6 @@ mod tests {
 
     fn id(n: &str) -> BlockId {
         reg().item(n).unwrap()
-    }
-
-    /// WarBorn 配方里的材料名都得是真有的东西（没有的会被悄悄丢掉）。
-    #[test]
-    fn warborn_ingredients() {
-        let j: Value = serde_json::from_str(include_str!("../data/warborn_rules.json")).unwrap();
-        let check = |v: &Value| {
-            for n in v.as_str().unwrap().split('|').filter(|s| !s.is_empty() && !s.starts_with('#')) {
-                assert!(Stack::named(n, 1).is_some(), "WarBorn 配方材料不存在：{n}");
-            }
-        };
-        for r in j["shaped"].as_array().unwrap() {
-            r[1].as_array().unwrap().iter().for_each(check);
-        }
-        for r in j["loose"].as_array().unwrap() {
-            r[0].as_array().unwrap().iter().for_each(check);
-        }
-        for r in j["transmute"].as_array().unwrap() {
-            check(&r[0]);
-            check(&r[1]);
-        }
-        let r = rules();
-        let out = |w, l: &[&str]| r.craft(&grid(w, l), w).map(|s| (s.name(), s.count));
-        assert_eq!(out(3, &["paper", "paper", "paper", "", "string", ""]), Some(("arm_bandage", 1)));
     }
 
     /// 原料或产物不在游戏里的配方要去掉（old-mods-off design.md D2）：有形状的留着的话，缺的那格会变成空格。

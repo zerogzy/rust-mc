@@ -62,6 +62,8 @@ pub trait WorldGraphics {
     /// 一个单色的四边形，全亮（照往 `SubmitNodeCollector.submitCustomGeometry` 写四个顶点）；`color` 是红、绿、蓝、不透明度，
     /// 不透明度小于 1 的进半透明那一遍。默认不画。
     fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
+    /// GeckoLib 模型：`bones[i]` 是第 i 根骨头的变换（单位是格，含父骨头的），`shown[i]` 是假的那根不画。默认不画。
+    fn geo_model(&mut self, _m: &super::geo_model::GeoModel, _bones: &[Mat4], _shown: &[bool], _light: Light) {}
     /// 一行字，横着居中，全亮（照 `submitText`）；`pose` 把字的像素坐标（y 朝下）变到世界里。默认不画。
     fn text(&mut self, _s: &str, _pose: Mat4, _color: u32) {}
     /// 一行字多宽（像素，照 `Font.width`）。默认 0。
@@ -172,6 +174,7 @@ pub struct RenderContent {
     layers: Vec<(String, PlayerLayer)>,
     setup_anim: Vec<SetupAnimHandler>,
     animation: AnimationSlot,
+    pub(super) worn: Vec<super::worn::WornLayer>,
 }
 
 impl RenderContent {

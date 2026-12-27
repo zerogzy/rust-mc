@@ -1,0 +1,1 @@
+{"model":{"type":"select","property":"display_context","cases":[{"when":["gui","ground","fixed"],"model":{"type":"model","model":"warbornrenewed:item/binocular"}}],"fallback":{"type":"model","model":"warbornrenewed:item/binocular_in_hand"}}}

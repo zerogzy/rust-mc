@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "A A",
+  "ABA",
+  "AAA"
+ ],
+ "key": {
+  "A": "minecraft:leather",
+  "B": "minecraft:brick"
+ },
+ "result": {
+  "id": "warbornrenewed:iotv_green"
+ },
+ "group": "iotv"
+}

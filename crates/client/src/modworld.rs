@@ -124,6 +124,19 @@ impl WorldGraphics for ModWorld<'_> {
         }
     }
 
+    fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
+        let Some(look) = crate::guns::look::modded(m) else { return };
+        // 画的时候按骨头的下标取，少给的当没有这根
+        let n = look.model.bones.len();
+        let mats: Vec<Mat4> = (0..n).map(|i| bones.get(i).copied().unwrap_or(Mat4::IDENTITY)).collect();
+        let show = (0..n).map(|i| i < bones.len() && shown.get(i).copied().unwrap_or(true)).collect();
+        let mats = match &self.mode {
+            Mode::Hand { to_world } => mats.into_iter().map(|b| *to_world * b).collect(),
+            Mode::Layer => mats,
+        };
+        self.verts.geos.push(crate::blockitem::Geo { look, mats, show, light });
+    }
+
     /// 记进 `Verts::beasts`，mobs.rs 和世界里的动物一起画（身体朝向按动物自己的转）。
     /// 动物的位置挪到矩阵的平移那里（换回世界坐标），光照和远近按那里算。
     fn entity(&mut self, mob: &Mob, pose: Mat4) {

@@ -308,6 +308,14 @@ pub trait LocalPlayer {
     fn position(&self) -> (crate::DVec3, f32) {
         Default::default()
     }
+    /// 四个盔甲格：0 脚、1 腿、2 胸、3 头（`getItemBySlot`）。默认是空的（假玩家用）。
+    fn armor(&self) -> [Option<Stack>; 4] {
+        [None; 4]
+    }
+    /// 正举着望远镜（`isScoping`）。
+    fn is_scoping(&self) -> bool {
+        false
+    }
     /// 旁观者模式（`isSpectator`）。
     fn is_spectator(&self) -> bool {
         false
@@ -934,6 +942,9 @@ pub mod frame;
 
 pub mod actions;
 pub mod geometry;
+pub mod geo_model;
+pub mod viewport;
+pub mod worn;
 pub mod input;
 
 pub mod texture;
