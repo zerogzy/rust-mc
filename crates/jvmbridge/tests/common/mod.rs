@@ -50,10 +50,10 @@ pub fn copy_test_jar(mods: &Path, name: &str) {
     std::fs::copy(&from, mods.join(&file)).unwrap_or_else(|e| panic!("复制不了测试模组 {}：{e}（编的时候要有 JDK 25）", from.display()));
 }
 
-/// 默认选项：按仓库根目录找 Java。
+/// 默认选项：按仓库的 `run` 找 Java。
 pub fn options() -> jvmbridge::Options {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录").to_path_buf();
-    jvmbridge::Options { root, ..Default::default() }
+    let run = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录").join("run");
+    jvmbridge::Options { java_dir: run, ..Default::default() }
 }
 
 /// 走完启动以后的样子。
