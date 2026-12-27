@@ -4,6 +4,7 @@
 pub mod advancement;
 pub mod block_entity;
 pub mod border;
+pub mod cc;
 pub mod chunk;
 pub mod commands;
 pub mod entity;
@@ -32,6 +33,8 @@ pub struct Seen {
     pub scoreboard: scoreboard::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
+    /// 电脑的屏幕。只给网络上的人发，单人的界面直接读 `Game`，见 `Server::send`。
+    pub cc: cc::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
     /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。

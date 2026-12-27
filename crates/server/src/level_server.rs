@@ -525,8 +525,11 @@ impl Server {
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     // 单人的界面自己从 `Game` 里取
-                    if !p.connection.is_memory_connection() && !g.ui_out.is_empty() {
-                        payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
+                    if !p.connection.is_memory_connection() {
+                        seen.cc.send(g, p.page.as_ref(), &p.connection);
+                        if !g.ui_out.is_empty() {
+                            payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
+                        }
                     }
                 }
             });
@@ -624,8 +627,8 @@ impl Server {
     /// `opened` = 这一刻谁打开了什么（[`action::opened`]），`at` = 那一格是什么方块。走远了、方块换了的页面顺便关掉。
     pub fn open_pages(&mut self, game: &Game, opened: Vec<(u32, Menu)>, at: impl Fn(IVec3) -> BlockId) {
         for p in &mut self.players {
-            let body = p.id.and_then(|id| game.body_of(id));
-            p.page = p.page.filter(|q| body.is_some_and(|b| q.valid(b, at(q.menu.pos()))));
+            let who = p.page.and(p.id).and_then(|id| game.people().find(|q| q.id == id));
+            p.page = p.page.filter(|q| who.as_ref().is_some_and(|b| q.valid(b.player, b.inv, &at)));
         }
         for (id, menu) in opened {
             // 别人正在写的告示牌打不开（`SignBlock.otherPlayerIsEditingSign`）
@@ -634,7 +637,7 @@ impl Server {
                 continue;
             }
             let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { continue };
-            let (page, packet) = Page::open(menu, at(menu.pos())).unzip();
+            let (page, packet) = Page::open(menu, &at).unzip();
             p.page = page;
             if let Some(packet) = packet {
                 // 发不出去的已经断了
