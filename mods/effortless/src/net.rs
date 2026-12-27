@@ -1,14 +1,12 @@
-//! 轻松建造的动作在网络上怎么走（openspec 变更 effortless-net）：客户端点够了发一批（`effortless:build`），服务端照单人的
-//! 规则做；撤销、重做的结果由服务端说（`effortless:reverted`），因为记历史的是它。和枪一样登记成可选的，见 [`crate::payloads`]。
+//! 轻松建造的动作在网络上怎么走（规格 effortless）：客户端点够了发一批（`effortless:build`），服务端照单人的规则做；
+//! 撤销、重做的结果由服务端说（`effortless:reverted`），因为记历史的是它。单人时引擎直接交内容，不经过编解码。
 
-use crate::play;
-use game::access::EditWorld;
-use game::effortless::pattern::{Axis, Order, Pattern, Source, Target, Transformer};
-use game::effortless::shape::{Feature, Features, Hit, MODES};
-use game::effortless::{Build, MAX_VOLUME, Reverted, Snapshot, State, Strategy, Summary};
-use game::{Action, Game};
+use crate::work::pattern::{Axis, Order as Pick, Pattern, Source, Target, Transformer};
+use crate::work::shape::{Feature, Features, Hit, MODES};
+use crate::work::{Build, MAX_VOLUME, Reverted, Snapshot, State, Strategy, Summary};
 use glam::{DVec3, IVec3};
-use protocol::{ByteReader, CodecError, CustomPacketPayload, FriendlyByteBuf};
+use modapi::building::world;
+use modapi::payload::{CodecError, Reader as ByteReader, Writer as FriendlyByteBuf};
 use world::blocks::reg;
 
 /// 图案里最多几个转换器、一个随机器最多几种物品、一条名字最多几个字符。
@@ -32,38 +30,13 @@ pub enum BuildAct {
 
 /// 客户端发的一批，带着他这时的朝向：放出来的方块朝哪看它，和右键一样不能等移动包。
 #[derive(Clone, Debug)]
-pub struct BuildPayload {
+pub struct Order {
     pub y_rot: f32,
     pub x_rot: f32,
     pub act: BuildAct,
 }
 
-impl CustomPacketPayload for BuildPayload {
-    const ID: &'static str = "effortless:build";
-}
-
-/// 撤销、重做的结果。
-#[derive(Clone, Debug)]
-pub struct RevertedPayload(pub Reverted);
-
-impl CustomPacketPayload for RevertedPayload {
-    const ID: &'static str = "effortless:reverted";
-}
-
-/// 替他做。返回要回给他的。
-pub(crate) fn run(g: &mut Game, w: &mut impl EditWorld, p: BuildPayload) -> Option<Reverted> {
-    play::look(&mut g.player, p.y_rot, p.x_rot);
-    let (action, redo) = match p.act {
-        BuildAct::Build(b) => (Action::Build(b), None),
-        BuildAct::History { redo, strategy, reserved, shift } => (Action::BuildHistory { redo, strategy, reserved, shift }, Some(redo)),
-    };
-    // 死了、睡着的不做
-    g.act(play::accept(g, action, 0.0, &*w)?, w);
-    let built = g.built.take();
-    redo.map(|redo| Reverted { redo, what: built.map(|b| Summary::of(&b, &g.player)) })
-}
-
-pub(crate) fn write(o: &mut FriendlyByteBuf, p: &BuildPayload) -> Result<(), CodecError> {
+pub(crate) fn write(o: &mut FriendlyByteBuf, p: &Order) -> Result<(), CodecError> {
     o.write_float(p.y_rot);
     o.write_float(p.x_rot);
     match &p.act {
@@ -96,7 +69,7 @@ pub(crate) fn write(o: &mut FriendlyByteBuf, p: &BuildPayload) -> Result<(), Cod
     Ok(())
 }
 
-pub(crate) fn read(i: &mut ByteReader) -> Result<BuildPayload, CodecError> {
+pub(crate) fn read(i: &mut ByteReader) -> Result<Order, CodecError> {
     let (y_rot, x_rot) = (i.read_float()?, i.read_float()?);
     if !(y_rot.is_finite() && x_rot.is_finite()) {
         return Err(CodecError::new("朝向不是有限数"));
@@ -118,13 +91,13 @@ pub(crate) fn read(i: &mut ByteReader) -> Result<BuildPayload, CodecError> {
         let transformers = (0..i.read_count_max(MAX_PARTS)?).map(|_| read_transformer(i)).collect::<Result<_, _>>()?;
         BuildAct::Build(Box::new(Build { state, mode, features, hits, pattern: Pattern { enabled, transformers }, snapshot: read_snapshot(i)?, seed, strategy, reserved, shift }))
     };
-    Ok(BuildPayload { y_rot, x_rot, act })
+    Ok(Order { y_rot, x_rot, act })
 }
 
-pub(crate) fn write_reverted(o: &mut FriendlyByteBuf, p: &RevertedPayload) -> Result<(), CodecError> {
-    o.write_bool(p.0.redo);
-    o.write_bool(p.0.what.is_some());
-    if let Some(s) = &p.0.what {
+pub(crate) fn write_reverted(o: &mut FriendlyByteBuf, p: &Reverted) -> Result<(), CodecError> {
+    o.write_bool(p.redo);
+    o.write_bool(p.what.is_some());
+    if let Some(s) = &p.what {
         o.write_byte(index(&STATES, s.state));
         o.write_var_int(s.affected as i32);
         o.write_bool(s.broke);
@@ -139,10 +112,10 @@ pub(crate) fn write_reverted(o: &mut FriendlyByteBuf, p: &RevertedPayload) -> Re
     Ok(())
 }
 
-pub(crate) fn read_reverted(i: &mut ByteReader) -> Result<RevertedPayload, CodecError> {
+pub(crate) fn read_reverted(i: &mut ByteReader) -> Result<Reverted, CodecError> {
     let redo = i.read_bool()?;
     if !i.read_bool()? {
-        return Ok(RevertedPayload(Reverted { redo, what: None }));
+        return Ok(Reverted { redo, what: None });
     }
     let (state, affected, broke, distance) = (pick(&STATES, i)?, i.read_var_int()?.max(0) as usize, i.read_bool()?, i.read_double()?);
     let mut sounds = Vec::new();
@@ -153,7 +126,7 @@ pub(crate) fn read_reverted(i: &mut ByteReader) -> Result<RevertedPayload, Codec
             sounds.push((kind, id, n));
         }
     }
-    Ok(RevertedPayload(Reverted { redo, what: Some(Summary { state, affected, broke, distance, sounds }) }))
+    Ok(Reverted { redo, what: Some(Summary { state, affected, broke, distance, sounds }) })
 }
 
 fn index<T: PartialEq>(all: &[T], v: T) -> u8 {
@@ -222,7 +195,7 @@ fn write_transformer(o: &mut FriendlyByteBuf, t: &Transformer) -> Result<(), Cod
         }
         Transformer::Randomizer { order, target, source, chances, .. } => {
             o.write_byte(3);
-            o.write_bool(*order == Order::Random);
+            o.write_bool(*order == Pick::Random);
             o.write_bool(*target == Target::Group);
             o.write_byte(index(&SOURCES, *source));
             o.write_count(chances.len())?;
@@ -245,7 +218,7 @@ fn read_transformer(i: &mut ByteReader) -> Result<Transformer, CodecError> {
         }
         2 => Transformer::Radial { name, position: [number(i)?, number(i)?, number(i)?], axis: pick(&AXES, i)?, slices: i.read_int()?, radius: i.read_int()?, length: i.read_int()? },
         3 => {
-            let order = if i.read_bool()? { Order::Random } else { Order::Sequence };
+            let order = if i.read_bool()? { Pick::Random } else { Pick::Sequence };
             let target = if i.read_bool()? { Target::Group } else { Target::Single };
             let source = pick(&SOURCES, i)?;
             let chances = (0..i.read_count_max(MAX_PARTS)?).map(|_| Ok((i.read_utf_max(MAX_NAME)?, i.read_byte()?))).collect::<Result<_, CodecError>>()?;
@@ -289,8 +262,8 @@ fn read_snapshot(i: &mut ByteReader) -> Result<Snapshot, CodecError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game::effortless::pattern::default_transformers;
-    use game::effortless::shape::Mode;
+    use crate::work::pattern::default_transformers;
+    use crate::work::shape::Mode;
 
     fn one() -> Build {
         let id = |n: &str| reg().parse(n).unwrap();
@@ -310,9 +283,9 @@ mod tests {
         }
     }
 
-    fn there_and_back(b: Build) -> Result<BuildPayload, CodecError> {
+    fn there_and_back(b: Build) -> Result<Order, CodecError> {
         let mut out = FriendlyByteBuf::new();
-        write(&mut out, &BuildPayload { y_rot: -90.0, x_rot: 45.0, act: BuildAct::Build(Box::new(b)) })?;
+        write(&mut out, &Order { y_rot: -90.0, x_rot: 45.0, act: BuildAct::Build(Box::new(b)) })?;
         let bytes = out.into_vec();
         let mut input = ByteReader::new(&bytes);
         let back = read(&mut input)?;
@@ -320,7 +293,7 @@ mod tests {
         Ok(back)
     }
 
-    // mod-payloads / 轻松建造的动作走消息（来回一样；转换器的名字不发）
+    // effortless / 联机时走消息（来回一样；转换器的名字不发）
     #[test]
     fn 一批来回一样() {
         let mut want = one();
@@ -329,10 +302,10 @@ mod tests {
             name.clear();
         }
         let back = there_and_back(one()).unwrap_or_else(|e| panic!("{}", e.0));
-        assert_eq!(format!("{back:?}"), format!("{:?}", BuildPayload { y_rot: -90.0, x_rot: 45.0, act: BuildAct::Build(Box::new(want)) }));
+        assert_eq!(format!("{back:?}"), format!("{:?}", Order { y_rot: -90.0, x_rot: 45.0, act: BuildAct::Build(Box::new(want)) }));
     }
 
-    // mod-payloads / 轻松建造的动作走消息（不对的断开）
+    // effortless / 联机时走消息（不对的断开）
     #[test]
     fn 不对的一批读不出来() {
         let bad = |f: &dyn Fn(&mut Build)| {
@@ -349,15 +322,15 @@ mod tests {
         bad(&|b| b.pattern.transformers = vec![Transformer::array(); MAX_PARTS + 1]);
     }
 
-    // mod-payloads / 轻松建造的动作走消息 / 联机撤销和重做（结果来回一样）
+    // effortless / 联机时走消息 / 联机撤销和重做（结果来回一样）
     #[test]
     fn 结果来回一样() {
         let some = Summary { state: State::Break, affected: 9, broke: true, distance: 2.5, sounds: vec![(2, reg().parse("stone").unwrap(), 7)] };
         for r in [Reverted { redo: true, what: Some(some) }, Reverted { redo: false, what: None }] {
             let mut out = FriendlyByteBuf::new();
-            write_reverted(&mut out, &RevertedPayload(r.clone())).unwrap_or_else(|e| panic!("{}", e.0));
+            write_reverted(&mut out, &r).unwrap_or_else(|e| panic!("{}", e.0));
             let bytes = out.into_vec();
-            assert_eq!(read_reverted(&mut ByteReader::new(&bytes)).unwrap_or_else(|e| panic!("{}", e.0)).0, r);
+            assert_eq!(read_reverted(&mut ByteReader::new(&bytes)).unwrap_or_else(|e| panic!("{}", e.0)), r);
         }
     }
 }

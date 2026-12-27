@@ -3,6 +3,8 @@
 //! 物品随机器 ItemRandomizer（Producer 的顺序 / 随机两种取法）。方块状态跟着转用 RotateContext / MirrorContext 的规则。
 
 use glam::{DVec3, IVec3};
+use modapi::PlayerItems;
+use modapi::building::{sim, world};
 use serde::{Deserialize, Serialize};
 use sim::turn::{mirror_state, rotate_state};
 use world::BlockId;
@@ -413,16 +415,13 @@ impl Producer {
 }
 
 /// 随机器从哪拿东西：(物品, 几个)。只要方块物品（ItemRandomizer.finalize）。
-pub fn chances(source: Source, custom: &[(String, u8)], inv: &crate::inventory::Inventory) -> Vec<(BlockId, u32)> {
+pub fn chances(source: Source, custom: &[(String, u8)], inv: &PlayerItems) -> Vec<(BlockId, u32)> {
     let block = |id: BlockId| reg().as_block(id).is_some();
     let from = |slots: &mut dyn Iterator<Item = &sim::item::Slot>| slots.flatten().filter(|s| block(s.id)).map(|s| (s.id, s.count as u32)).collect();
     match source {
-        Source::Inventory => from(&mut inv.items.iter().chain(std::iter::once(&inv.offhand))),
-        Source::Hotbar => from(&mut inv.items[..9].iter()),
-        Source::Hands => {
-            let main = inv.items[inv.selected];
-            from(&mut [main, inv.offhand].iter())
-        }
+        Source::Inventory => from(&mut inv.slots.iter()),
+        Source::Hotbar => from(&mut inv.slots[..9].iter()),
+        Source::Hands => from(&mut [inv.selected_stack(), inv.slots[PlayerItems::OFFHAND]].iter()),
         Source::Customize => custom.iter().filter_map(|(n, c)| Some((reg().item(n).filter(|&i| block(i))?, *c as u32))).collect(),
     }
 }
@@ -459,7 +458,7 @@ pub struct Build<'a> {
 
 /// 照原版的懒求值：镜像、阵列、径向每复制一份都把里面重新算一遍（里面的随机器接着往下取）。
 /// `refactor(物品, 格子)` = BlockItem.getPlacementState（用玩家自己的视线和这一格的点击）。
-pub fn apply(p: &Pattern, b: &Build, inv: &crate::inventory::Inventory, refactor: &mut dyn FnMut(BlockId, &Op) -> Option<BlockId>) -> Vec<Op> {
+pub fn apply(p: &Pattern, b: &Build, inv: &PlayerItems, refactor: &mut dyn FnMut(BlockId, &Op) -> Option<BlockId>) -> Vec<Op> {
     let mut layers: Vec<Layer> = Vec::new();
     if b.placing {
         layers.push(Layer::Pick { prod: Producer::new(&b.hand.map(|h| vec![(h, 1)]).unwrap_or_default(), Order::Sequence, 0, false), group: false });
@@ -570,7 +569,7 @@ mod tests {
     }
 
     fn run(p: &Pattern, base: &[Op]) -> Vec<Op> {
-        let inv = crate::inventory::Inventory::default();
+        let inv = PlayerItems::new(&[None; 36], None, 0);
         let b = Build { base, placing: false, hand: None, seed: 1, survival: false };
         apply(p, &b, &inv, &mut |_, _| None)
     }

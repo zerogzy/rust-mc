@@ -21,6 +21,8 @@ use world::{BlockId, Identifier};
 mod legacy;
 mod interaction;
 mod payload;
+mod edit_step;
+pub use edit_step::{EditCx, EditStep, PlayerItems};
 pub use payload::{Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
@@ -994,6 +996,8 @@ pub enum Cmd {
     SetInventorySlot { slot: usize, stack: Slot },
     /// 快捷栏上方的一行字（照 `displayClientMessage(text, true)`）；[`Cmd::Message`] 是已经翻译好的。
     Overlay(command::Text),
+    /// 模组拿着能写的世界和玩家的物品栏自己做一批（effortless-mod design.md D4），用 [`Cmd::edit`] 建。玩家命令。
+    Edit(EditStep),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。

@@ -57,6 +57,13 @@ pub trait WorldGraphics {
     /// 实体：`pose` 是原版进 `EntityRenderer.submit` 时的变换（实体的脚底在原点、还没转身体朝向）。
     /// 画的时候按 `mob` 自己的身体朝向转，位置用 `pose` 的平移（光照也在那里取）；`mob` 在世界里的位置不用。
     fn entity(&mut self, mob: &Mob, pose: Mat4);
+    /// 同 [`block`](Self::block)，颜色乘上 `color`（红、绿、蓝）；`pos` 是当它在哪一格（随机变体照它挑）。默认不画。
+    fn block_tinted(&mut self, _state: BlockId, _pos: crate::IVec3, _pose: Mat4, _light: Light, _color: [f32; 3]) {}
+    /// 一个单色的四边形，全亮（照往 `SubmitNodeCollector.submitCustomGeometry` 写四个顶点）；`color` 是红、绿、蓝、不透明度，
+    /// 不透明度小于 1 的进半透明那一遍。默认不画。
+    fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
+    /// 一行字，横着居中，全亮（照 `submitText`）；`pose` 把字的像素坐标（y 朝下）变到世界里。默认不画。
+    fn text(&mut self, _s: &str, _pose: Mat4, _color: u32) {}
 }
 
 // ---------------- 姿势和渲染状态（design.md D5、D6） ----------------

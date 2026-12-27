@@ -234,6 +234,20 @@ pub trait GuiGraphics {
         let _ = args;
         key.to_owned()
     }
+    /// 往后画的都乘上这个不透明度（照 `RenderSystem.setShaderColor` 的 alpha），返回原来的，画完设回去。默认不管。
+    fn set_alpha(&mut self, _alpha: f32) -> f32 {
+        1.0
+    }
+    /// 一个单色的四边形，四个角依次给（照往 `GuiGraphics` 的缓冲里直接写四个顶点）。默认不画。
+    fn fill_quad(&mut self, _corners: [(f32, f32); 4], _color: u32) {}
+    /// 上下渐变的色块，从 (x0, y0) 到 (x1, y1)（照 `fillGradient`）。默认画成上面那种颜色。
+    fn fill_gradient(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, top: u32, _bottom: u32) {
+        self.fill(x0, y0, x1, y1, top);
+    }
+    /// 按宽折行（照 `Font.split`）。默认不折。
+    fn split(&mut self, s: &str, _width: i32) -> Vec<String> {
+        vec![s.to_owned()]
+    }
 }
 
 /// 把 0..1 的不透明度乘进白色（照 `ARGB.white(float)`）。
@@ -908,6 +922,10 @@ pub mod side_panel;
 pub mod cli;
 pub mod foliage;
 pub mod frame;
+
+pub mod actions;
+pub mod geometry;
+pub mod input;
 
 pub mod texture;
 

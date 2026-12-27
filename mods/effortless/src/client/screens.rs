@@ -2,18 +2,20 @@
 //! 剪贴板 → 历史。一层叠一层，只画最上面那层；Esc 退一层。
 //! 原版的“通用设置”（服务器管理员限制）和“分享给在线玩家”没搬：单人游戏里没有这两样东西。
 
-use glam::{Affine2, DVec3, Vec2};
+use glam::DVec3;
+use modapi::Stack;
+use modapi::building::world;
+use modapi::client::GuiGraphics;
+use modapi::client::key::KeyInput;
+use modapi::client::screen::{Screen as ModScreen, ScreenCtx, Screens};
 use std::time::Instant;
-use winit::keyboard::KeyCode;
 use world::BlockId;
 use world::blocks::reg;
 
+use super::app::Shared;
 use super::pattern::{Axis, Order, Pattern, Source, Target, Transformer};
+use super::ui::{Canvas, Clip as Scissor, Edit, Gui, Pen, is_shift};
 use super::{Config, Snapshot};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::gui::menu::edit::{Edit, Reply};
-use crate::guns::ui::{In, Out};
 
 const TITLE: u32 = 0xFF40_4040;
 const SLOT: u32 = 0x9F6C_6C6C;
@@ -28,6 +30,29 @@ pub enum Apply {
     Config(Box<Config>),
     Pattern(Pattern),
     Clip(bool, Snapshot),
+}
+
+/// 一次输入。画界面时才拿得到画图接口（量字、翻译），所以先排着，画之前按顺序处理。
+pub enum In {
+    /// 按着左键拖。
+    Move,
+    /// 左键按下。
+    Down,
+    Up,
+    Wheel(f32),
+    /// 带着按下那时剪贴板里的字（只有 Ctrl+V 才读）。
+    Key(KeyInput, Option<String>),
+    Release(KeyInput),
+    /// 打进来的字。
+    Text(String),
+    Preedit(String),
+}
+
+/// 处理完输入以后要外面做的。
+enum Out {
+    Click,
+    Copy(String),
+    Eff(Box<Apply>),
 }
 
 /// 子界面关掉时交回给上一层的。
@@ -96,10 +121,8 @@ fn swap_center(p: [f64; 3]) -> [f64; 3] {
 fn button(g: &mut Gui, cv: &mut Canvas, label: &str, r: [f32; 4], active: bool, color: u32) {
     let [x, y, w, h] = r;
     let over = active && inside(r, g.mouse);
-    let sprite = if !active { "widget/button_disabled" } else if over { "widget/button_highlighted" } else { "widget/button" };
-    if let Some(s) = g.sprite(sprite) {
-        cv.nine_slice(s, x, y, w, h, [3.0; 4], WHITE, false);
-    }
+    let sprite = if !active { "minecraft:widget/button_disabled" } else if over { "minecraft:widget/button_highlighted" } else { "minecraft:widget/button" };
+    cv.nine_slice(sprite, x, y, w, h, 3.0);
     let tw = g.text_width(label);
     let c = if active { color } else { 0xFFA0_A0A0 };
     let old = cv.clip(x + 2.0, y, x + w - 2.0, y + h);
@@ -107,18 +130,12 @@ fn button(g: &mut Gui, cv: &mut Canvas, label: &str, r: [f32; 4], active: bool, 
     cv.unclip(old);
 }
 
-/// 以 (x, y) 为原点放大 k 倍（裁剪框还按没放大的算，只在边上差一点）。
-fn scaled_at(cv: &Canvas, x: f32, y: f32, k: f32) -> Option<Affine2> {
-    let p = Vec2::new(x, y) * cv.scale;
-    Some(cv.xf.unwrap_or(Affine2::IDENTITY) * Affine2::from_translation(p) * Affine2::from_scale(Vec2::splat(k)) * Affine2::from_translation(-p))
-}
-
 /// 放大 k 倍画字（左上角 x, y）。
+#[allow(clippy::too_many_arguments)]
 fn text_scaled(g: &mut Gui, cv: &mut Canvas, s: &str, x: f32, y: f32, k: f32, color: u32, shadow: bool) {
-    let old = cv.xf;
-    cv.xf = scaled_at(cv, x, y, k);
+    cv.push_scale(x, y, k);
     g.text(cv, s, x, y, color, shadow);
-    cv.xf = old;
+    cv.pop();
 }
 
 /// 原版的浅灰面板（demo_background：黑描边、左上白高光、右下深灰阴影，圆角一格）。
@@ -175,7 +192,7 @@ fn text_slot(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, size: f32, message: &
 fn item_slot(g: &mut Gui, cv: &mut Canvas, id: BlockId, x: f32, y: f32, message: &str) {
     cv.fill(x, y, x + 18.0, y + 18.0, SLOT);
     if id != world::AIR {
-        g.item(cv, sim::item::Stack::new(id, 1), x, y, 0.0);
+        g.item(cv, Stack::new(id, 1), x, y);
     }
     if !message.is_empty() {
         let w = g.text_width(message);
@@ -247,7 +264,7 @@ impl Num {
     fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, r: [f32; 4], focused: bool) {
         let [minus, field, plus] = Self::parts(r);
         button(g, cv, "-", minus, true, WHITE);
-        self.edit.draw(g, cv, field, focused, "");
+        self.edit.draw(g, field, focused, "");
         button(g, cv, "+", plus, true, WHITE);
     }
     /// 点了：返回 true = 点在输入框上（要拿焦点）。
@@ -261,18 +278,16 @@ impl Num {
             self.set(self.value() + k);
             Some(false)
         } else if inside(field, g.mouse) {
-            self.edit.click(g, g.mouse.0 - field[0], false);
+            self.edit.click(g, g.mouse.0 - field[0]);
             self.edit.focus();
             Some(true)
         } else {
             None
         }
     }
-    fn key(&mut self, code: KeyCode, text: Option<&str>, m: &Mods, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    fn key(&mut self, k: &KeyInput, paste: Option<&str>, out: &mut Vec<Out>) {
         let before = self.edit.text();
-        if let Reply::Copy(t) | Reply::Cut(t) = self.edit.key(code, text, m.shift, m.ctrl, paste) {
-            out.push(Out::Copy(t));
-        }
+        out.extend(self.edit.key(k, paste).map(Out::Copy));
         self.check(&before);
     }
     fn commit(&mut self, s: &str) {
@@ -367,7 +382,7 @@ impl List {
         self.rows(heights, r).iter().position(|b| inside(*b, g.mouse))
     }
     /// 底色、悬停 / 选中的框。返回每项的框（画完内容要 finish）。
-    fn begin(&self, g: &Gui, cv: &mut Canvas, heights: &[f32], r: [f32; 4], selection: bool) -> (Vec<[f32; 4]>, Option<[f32; 4]>) {
+    fn begin(&self, g: &Gui, cv: &mut Canvas, heights: &[f32], r: [f32; 4], selection: bool) -> (Vec<[f32; 4]>, Scissor) {
         let [x, y, w, h] = r;
         cv.gradient(x, y, x + w, y + h, LIST_BG, LIST_BG);
         let old = cv.clip(x, y, x + w, y + h);
@@ -387,7 +402,7 @@ impl List {
         (rows, old)
     }
     /// 上下的阴影、滚动条。
-    fn finish(&self, cv: &mut Canvas, heights: &[f32], r: [f32; 4], old: Option<[f32; 4]>, bar: bool) {
+    fn finish(&self, cv: &mut Canvas, heights: &[f32], r: [f32; 4], old: Scissor, bar: bool) {
         cv.unclip(old);
         let [x, y, w, h] = r;
         cv.gradient(x, y, x + w, y + 4.0, 0xFF00_0000, 0);
@@ -960,13 +975,12 @@ fn draw_snapshot(g: &mut Gui, cv: &mut Canvas, s: &Snapshot, [x, y, w, h]: [f32;
     let k = (w / span_x).min(h / span_y).min(4.0);
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    let old = cv.xf;
     for (sx, sy, _, _, id) in cells {
         let px = cx + (sx - mx) * 10.0 * k - 8.0 * k;
         let py = cy - (sy - my) * 10.0 * k - 8.0 * k;
-        cv.xf = scaled_at(cv, px, py, k);
-        g.item(cv, sim::item::Stack::new(id, 1), px, py, 0.0);
-        cv.xf = old;
+        cv.push_scale(px, py, k);
+        g.item(cv, Stack::new(id, 1), px, py);
+        cv.pop();
     }
 }
 
@@ -998,6 +1012,125 @@ fn fake_uuid(t: i64) -> String {
     };
     let (a, b) = (next(), next());
     format!("{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}", a >> 32, (a >> 16) & 0xFFFF, a & 0xFFF, (b >> 48) & 0x3FFF | 0x8000, b & 0xFFFF_FFFF_FFFF)
+}
+
+// ---------------- 接到引擎的界面上 ----------------
+
+/// 打开着的一叠界面。
+pub struct SettingsScreen {
+    app: Shared,
+    screens: Screens,
+    inner: Screen,
+    queue: Vec<((f32, f32), In)>,
+    mouse: (f32, f32),
+    last: Option<Instant>,
+    /// 剪贴板历史看到第几次改动了。
+    history: u32,
+    /// 截图自测要摆的那一页，第一次画时换上。
+    test: Option<String>,
+}
+
+impl SettingsScreen {
+    pub fn new(app: Shared, screens: Screens, inner: Screen, history: u32) -> Self {
+        Self { app, screens, inner, queue: Vec::new(), mouse: (0.0, 0.0), last: None, history, test: None }
+    }
+    pub(super) fn with_test(mut self, what: &str) -> Self {
+        self.test = Some(what.to_owned());
+        self
+    }
+    fn push(&mut self, e: In) -> bool {
+        self.queue.push((self.mouse, e));
+        true
+    }
+    fn at(&mut self, x: f64, y: f64) {
+        self.mouse = (x as f32, y as f32);
+    }
+}
+
+impl ModScreen for SettingsScreen {
+    fn id(&self) -> &str {
+        "effortless:settings"
+    }
+    fn init(&mut self, _: &mut ScreenCtx) {}
+    fn is_pause_screen(&self) -> bool {
+        false
+    }
+    fn render(&mut self, g: &mut dyn GuiGraphics, mx: i32, my: i32, _: f32) {
+        let now = Instant::now();
+        let dt = self.last.replace(now).map_or(0.0, |t| (now - t).as_secs_f64());
+        {
+            let a = self.app.lock();
+            if a.history_version != self.history {
+                self.history = a.history_version;
+                self.inner.set_history(&a.cfg);
+            }
+        }
+        let mut out = Vec::new();
+        let pen = Pen::new(g);
+        let (mut gui, mut cv) = pen.split((mx as f32, my as f32), self.inner.mods.shift);
+        if let Some(what) = self.test.take() {
+            let a = self.app.lock();
+            self.inner = Screen::test(&gui, &what, &a.cfg, &a.eff.pattern, a.at);
+        }
+        let mouse = gui.mouse;
+        for (at, e) in std::mem::take(&mut self.queue) {
+            gui.mouse = at;
+            self.inner.input(&mut gui, e, &mut out);
+        }
+        gui.mouse = mouse;
+        if self.inner.frame(&gui, dt, &mut out) {
+            self.screens.close();
+        } else {
+            self.inner.draw(&mut gui, &mut cv);
+        }
+        for o in out {
+            match o {
+                Out::Click => self.screens.play_down_sound(),
+                Out::Copy(s) => self.screens.set_clipboard(s),
+                Out::Eff(a) => self.app.lock().apply(*a),
+            }
+        }
+    }
+    fn key_pressed(&mut self, k: &KeyInput, cx: &mut ScreenCtx) -> bool {
+        /// V 的键码。
+        const V: i32 = 25;
+        let paste = if k.mods.ctrl && k.key == V { (cx.clipboard)() } else { None };
+        self.push(In::Key(*k, paste))
+    }
+    fn key_released(&mut self, k: &KeyInput) -> bool {
+        self.push(In::Release(*k))
+    }
+    fn char_typed(&mut self, ch: char) -> bool {
+        self.push(In::Text(ch.into()))
+    }
+    fn preedit(&mut self, text: &str) {
+        self.push(In::Preedit(text.into()));
+    }
+    fn text_field(&self) -> Option<[i32; 4]> {
+        self.inner.typing().map(|r| r.map(|v| v as i32))
+    }
+    fn mouse_clicked(&mut self, x: f64, y: f64, button: i32) -> bool {
+        self.at(x, y);
+        button == 1 && self.push(In::Down)
+    }
+    fn mouse_released(&mut self, x: f64, y: f64, _: i32) -> bool {
+        self.at(x, y);
+        self.push(In::Up)
+    }
+    fn mouse_dragged(&mut self, x: f64, y: f64, _: i32, _: f64, _: f64) -> bool {
+        self.at(x, y);
+        self.push(In::Move)
+    }
+    fn mouse_scrolled(&mut self, x: f64, y: f64, d: f64) -> bool {
+        self.at(x, y);
+        self.push(In::Wheel(d as f32))
+    }
+    /// Esc 先退一层，最底下一层才关。
+    fn on_close(&mut self, screens: &Screens) {
+        if !self.inner.back() {
+            screens.close();
+        }
+    }
 }
 
 // ---------------- 整个界面 ----------------
@@ -1291,35 +1424,36 @@ impl Screen {
         }
     }
 
-    pub fn input(&mut self, g: &mut Gui, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
-        match e {
-            In::Key(KeyCode::AltLeft | KeyCode::AltRight, ..) => self.mods.alt = true,
-            In::Release(KeyCode::AltLeft | KeyCode::AltRight) => self.mods.alt = false,
-            In::Key(KeyCode::ControlLeft | KeyCode::ControlRight, ..) => self.mods.ctrl = true,
-            In::Release(KeyCode::ControlLeft | KeyCode::ControlRight) => self.mods.ctrl = false,
-            In::Key(_, _, shift, ctrl) => {
-                self.mods.shift = shift;
-                self.mods.ctrl = ctrl;
+    fn input(&mut self, g: &mut Gui, e: In, out: &mut Vec<Out>) {
+        // 左右 Alt、左右 Ctrl
+        const ALT: [i32; 2] = [226, 230];
+        const CTRL: [i32; 2] = [224, 228];
+        match &e {
+            In::Key(k, _) => self.mods = Mods { shift: k.mods.shift || is_shift(k.key), ctrl: k.mods.ctrl || CTRL.contains(&k.key), alt: k.mods.alt || ALT.contains(&k.key) },
+            In::Release(k) => {
+                self.mods.shift &= !is_shift(k.key);
+                self.mods.ctrl &= !CTRL.contains(&k.key);
+                self.mods.alt &= !ALT.contains(&k.key);
             }
-            In::Down(_, shift) => self.mods.shift = shift,
             _ => {}
         }
+        g.shift = self.mods.shift;
         if self.stack.last().is_none_or(|l| l.leaving.is_some()) {
             return;
         }
         let f = self.frame_of(g);
         let step = match e {
-            In::Down(0, _) => {
+            In::Down => {
                 let hit = self.buttons(g, f).into_iter().find(|b| b.active && inside(b.r, g.mouse)).map(|b| b.id);
                 match hit {
                     Some(id) => {
-                        out.push(Out::Sound("ui.button.click"));
+                        out.push(Out::Click);
                         self.press(g, id, out)
                     }
                     None => self.click(g, f, out),
                 }
             }
-            In::Up(_) => {
+            In::Up => {
                 self.each_list(|l| l.drag = false);
                 Step::Stay
             }
@@ -1331,18 +1465,18 @@ impl Screen {
                 self.wheel(f, d);
                 Step::Stay
             }
-            In::Key(code, text, ..) => self.key(g, code, text, paste, out),
-            In::Commit(s) => {
-                self.commit(g, s, out);
+            In::Key(k, paste) => self.key(g, &k, paste.as_deref(), out),
+            In::Text(s) => {
+                self.commit(g, &s);
                 Step::Stay
             }
             In::Preedit(s) => {
                 if let Some(Panel::Picker(p)) = self.stack.last_mut().map(|l| &mut l.panel) {
-                    p.search.preedit = s.into();
+                    p.search.preedit(&s);
                 }
                 Step::Stay
             }
-            _ => Step::Stay,
+            In::Release(_) => Step::Stay,
         };
         self.step(step);
     }
@@ -1404,7 +1538,7 @@ impl Screen {
             Panel::Builder(b) => {
                 let (r, _) = list.unwrap();
                 if let Some(OptHit::Tab) = b.opts.click(g, r, &mods) {
-                    out.push(Out::Sound("ui.button.click"));
+                    out.push(Out::Click);
                     let items = b.cfg.presets.iter().filter(|t| matches!(t, Transformer::Randomizer { .. })).cloned().collect();
                     return Step::Push(Panel::Presets(Presets { list: List::default(), items, editing: false }));
                 }
@@ -1679,37 +1813,36 @@ impl Screen {
         }
     }
 
-    fn key(&mut self, g: &mut Gui, code: KeyCode, text: Option<&str>, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) -> Step {
-        let mods = self.mods;
+    fn key(&mut self, g: &mut Gui, k: &KeyInput, paste: Option<&str>, out: &mut Vec<Out>) -> Step {
+        /// 回车、小键盘回车。
+        const ENTER: [i32; 2] = [40, 88];
         let Some(top) = self.stack.last_mut() else { return Step::Stay };
         match &mut top.panel {
             Panel::Builder(b) => {
                 if let Some(n) = b.opts.field() {
-                    n.key(code, text, &mods, paste, out);
+                    n.key(k, paste, out);
                 }
             }
             Panel::Edit(e) => {
                 if let Some(n) = e.opts.field() {
-                    n.key(code, text, &mods, paste, out);
+                    n.key(k, paste, out);
                     e.sync();
                 }
             }
             Panel::Random(r) => {
                 if let Some(n) = r.focus.and_then(|i| r.nums.get_mut(i)) {
-                    n.key(code, text, &mods, paste, out);
+                    n.key(k, paste, out);
                     r.sync();
                 }
             }
             Panel::Picker(p) => {
-                if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter)
+                if ENTER.contains(&k.key)
                     && let Some(n) = p.list.sel.and_then(|i| p.items.get(i))
                 {
                     return Step::Back(Some(Ret::Item(n.clone())));
                 }
                 let before = p.search.text();
-                if let Reply::Copy(t) | Reply::Cut(t) = p.search.key(code, text, mods.shift, mods.ctrl, paste) {
-                    out.push(Out::Copy(t));
-                }
+                out.extend(p.search.key(k, paste).map(Out::Copy));
                 if p.search.text() != before {
                     p.refresh(g);
                 }
@@ -1719,7 +1852,7 @@ impl Screen {
         Step::Stay
     }
 
-    fn commit(&mut self, g: &Gui, s: &str, _out: &mut Vec<Out>) {
+    fn commit(&mut self, g: &Gui, s: &str) {
         let Some(top) = self.stack.last_mut() else { return };
         match &mut top.panel {
             Panel::Builder(b) => {
@@ -1741,7 +1874,6 @@ impl Screen {
             }
             Panel::Picker(p) => {
                 p.search.insert(s);
-                p.search.preedit.clear();
                 p.refresh(g);
             }
             _ => {}
@@ -1759,16 +1891,10 @@ impl Screen {
         let k = (top.anim / 4.0).clamp(0.0, 1.0);
         let fac = if top.leaving.is_some() { k * k } else { 1.0 - (1.0 - k) * (1.0 - k) };
         let scale = 0.92 + 0.08 * fac;
-        let s = cv.scale;
-        let (cx, cy) = ((l + w / 2.0) * s, (t + h / 2.0) * s);
-        let (old_xf, old_a) = (cv.xf, cv.alpha);
-        cv.xf = Some(Affine2::from_translation(Vec2::new(cx, cy)) * Affine2::from_scale(Vec2::splat(scale)) * Affine2::from_translation(Vec2::new(-cx, -cy)));
-        cv.alpha = old_a * fac;
-        // 有 demo_background.png 就用它（九宫格边 6），新版资源里没有了就照样子画
-        match g.tex("gui/demo_background") {
-            Some(r) => cv.nine_slice(crate::gui::atlas::Rect { w: 248, h: 166, ..r }, l, t, w, h, [6.0; 4], WHITE, false),
-            None => panel(cv, l, t, w, h),
-        }
+        cv.push_scale(l + w / 2.0, t + h / 2.0, scale);
+        let old_a = cv.set_alpha(fac);
+        // 原模组画的 demo_background.png，26.3 的资源里没有了，照样子画
+        panel(cv, l, t, w, h);
         let title = g.tr(top.panel.title());
         let tw = g.text_width(&title);
         g.text(cv, &title, (l + w / 2.0 - tw / 2.0).floor(), t + 8.0, TITLE, false);
@@ -1784,10 +1910,10 @@ impl Screen {
         if tip.is_empty() {
             tip = self.hover_tip(g, f);
         }
-        cv.xf = old_xf;
-        cv.alpha = old_a;
+        cv.pop();
+        cv.set_alpha(old_a);
         if !tip.is_empty() {
-            crate::gui::screen::tooltip(g, cv, &tip, g.mouse.0, g.mouse.1, false);
+            g.tooltip(&tip);
         }
     }
 
@@ -1891,7 +2017,7 @@ impl Screen {
             }
             Panel::Picker(p) => {
                 let hint = g.tr("effortless.item.picker.search_hint");
-                p.search.draw(g, cv, [l + 6.0, t + 18.0, w - 12.0, 20.0], true, &hint);
+                p.search.draw(g, [l + 6.0, t + 18.0, w - 12.0, 20.0], true, &hint);
                 let (r, hs) = list.unwrap();
                 let (rows, old) = p.list.begin(g, cv, &hs, r, true);
                 for (n, b) in p.items.iter().zip(rows) {

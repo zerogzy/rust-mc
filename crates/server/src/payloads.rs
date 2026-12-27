@@ -1,8 +1,6 @@
-//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的、引擎自己的枪和轻松建造的动作，
+//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的、引擎自己的枪的动作，
 //! 一起登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
 
-use crate::building::{self, BuildAct, BuildPayload, RevertedPayload};
-use game::effortless::Reverted;
 use game::guns::GunAct;
 use glam::DVec3;
 use protocol::codec::of;
@@ -25,7 +23,6 @@ pub(crate) enum Got {
     /// 模组的：第几种，内容。
     Mod(usize, PayloadValue),
     Gun(GunAct),
-    Build(BuildPayload),
 }
 
 /// 收包时处理器拿到的对象：先记下来，和别的包按到的先后排。
@@ -42,12 +39,11 @@ pub fn registry(hooks: &Hooks) -> Result<Arc<NetworkRegistry>, String> {
     NetworkRegistry::setup(|e| register(e, hooks)).map_err(|e| e.0)
 }
 
-/// 客户端的登记表：收到的当场交给模组的处理器。`reverted` 收轻松建造撤销、重做的结果。
-pub fn client_registry(hooks: &Arc<Hooks>, reverted: fn(&Reverted, &mut protocol::PayloadContext)) -> Result<Arc<NetworkRegistry>, String> {
+/// 客户端的登记表：收到的当场交给模组的处理器。
+pub fn client_registry(hooks: &Arc<Hooks>) -> Result<Arc<NetworkRegistry>, String> {
     let done = NetworkRegistry::setup_client(
         |e| register(e, hooks),
         |e| {
-            e.register(move |p: &RevertedPayload, ctx| reverted(&p.0, ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
                 let hooks = hooks.clone();
                 e.register_raw(t.name.as_str(), Arc::new(move |v, _| hooks.handle_client_payload(kind, v)));
@@ -60,9 +56,6 @@ pub fn client_registry(hooks: &Arc<Hooks>, reverted: fn(&Reverted, &mut protocol
 fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
     // 没装枪的一端照样能连，只是开不了枪
     e.registrar("pointblank", "1").optional().play_to_server(of(write_gun, read_gun), |p: &GunPayload, ctx| put(ctx, Got::Gun(p.0.clone())));
-    let building = e.registrar("effortless", "1").optional();
-    building.play_to_server(of(building::write, building::read), |p: &BuildPayload, ctx| put(ctx, Got::Build(p.clone())));
-    building.play_to_client(of(building::write_reverted, building::read_reverted));
     // 编解码在 `Hooks` 里，登记表比它活得久，所以各拿一份 `Arc`
     for (kind, t) in hooks.payload_types().iter().enumerate() {
         let mut r = e.registrar(t.name.namespace(), &t.version);
@@ -97,11 +90,6 @@ pub fn send(connection: &ConnectionHandle, hooks: &Hooks, kind: usize, value: Pa
 /// 客户端：把枪的动作报给服务器。
 pub fn send_gun(connection: &ConnectionHandle, act: GunAct) {
     let _ = connection.send_payloads_filtered(GunPayload(act));
-}
-
-/// 客户端：把轻松建造的一批、撤销、重做报给服务器，带着现在的朝向。
-pub fn send_build(connection: &ConnectionHandle, act: BuildAct, y_rot: f32, x_rot: f32) {
-    let _ = connection.send_payloads_filtered(BuildPayload { y_rot, x_rot, act });
 }
 
 fn put_vec(o: &mut FriendlyByteBuf, v: DVec3) {

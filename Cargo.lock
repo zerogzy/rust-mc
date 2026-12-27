@@ -672,6 +672,7 @@ dependencies = [
  "carryon",
  "computer",
  "curios",
+ "effortless",
  "egui",
  "egui-winit",
  "game",
@@ -1182,6 +1183,17 @@ checksum = "0656a7530b9e2841ee7a5f983965bdd9840c32f4012f759cfd44b912cced6b34"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "effortless"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2401,6 +2413,7 @@ dependencies = [
  "carryon",
  "curios",
  "diorama",
+ "effortless",
  "ftbessentials",
  "incontrol",
  "jei",

@@ -1,17 +1,18 @@
 //! 成片放置的动作：查合不合理，算格子，真做，记历史（BuildSession.commit、服务端的撤销重做）。
+//! 在权威一侧的 `Cmd::Edit` 里跑，见 `crate::server`。
 
 use glam::{DVec3, IVec3};
+use modapi::building::{sim, world};
+use modapi::{EditCx, PlayerItems};
 use sim::place::Edits;
 use sim::player::{GameMode, Player};
+use std::sync::Arc;
 use world::blocks::reg;
 
 use super::build::{self, Who};
 use super::pattern::{self, Op, Pattern, What};
 use super::shape::{self, Features, Hit, Mode};
 use super::{Batch, HISTORY, MAX_REACH, MAX_VOLUME, Res, Snapshot, State, Strategy};
-use crate::Game;
-use crate::access::{EditWorld, Sight, edit};
-use crate::inventory::Inventory;
 
 /// 点够了，要做的一批（Context）。
 #[derive(Clone, Debug)]
@@ -35,12 +36,13 @@ pub struct Build {
 /// 一批做完了。
 #[derive(Clone, Debug)]
 pub struct Built {
-    pub batch: Batch,
+    /// 历史里也留着同一份。
+    pub batch: Arc<Batch>,
     /// 挖坏了工具。
     pub broke: bool,
 }
 
-/// 撤销、重做的结果里客户端用得到的。联机时由服务端发回来（openspec 变更 effortless-net）。
+/// 撤销、重做的结果里客户端用得到的，由权威一侧发回来（记历史的是它）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reverted {
     pub redo: bool,
@@ -68,10 +70,24 @@ impl Summary {
     }
 }
 
-#[derive(Default)]
+/// 一个玩家做过、撤销过的。放在玩家的附件里，不存档。
+#[derive(Clone, Debug, Default)]
 pub struct History {
-    undo: Vec<Batch>,
-    redo: Vec<Batch>,
+    undo: Vec<Arc<Batch>>,
+    redo: Vec<Arc<Batch>>,
+}
+
+// 附件的值要能转成 JSON（引擎拿它比较两份附件）。历史不存档，只写条数，读回来是空的。
+impl serde::Serialize for History {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (self.undo.len(), self.redo.len()).serialize(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for History {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(d).map(|_| Self::default())
+    }
 }
 
 /// 对着几下点击要做什么。预览和真做都从这里算格子。
@@ -115,7 +131,7 @@ impl Plan<'_> {
     }
 
     /// 收集要做的格子（collectInteractions + BatchBuildSession.create）。
-    pub fn ops(&self, inv: &Inventory, who: &Who, e: &mut Edits) -> Vec<Op> {
+    pub fn ops(&self, inv: &PlayerItems, who: &Who, e: &mut Edits) -> Vec<Op> {
         let Some(h0) = self.hits.first().copied() else { return Vec::new() };
         let at = |pos: IVec3, what: What| Op { pos, face: h0.face, at: h0.point + (pos - h0.pos).as_dvec3(), inside: h0.inside, what };
         let base: Vec<Op> = match self.state {
@@ -152,70 +168,56 @@ impl Build {
     /// 谁来做；None = 不让做：点的下数不对、最后一下离得太远、太大。
     fn who(&self, p: &Player) -> Option<Who> {
         let who = Who::of(p, self.strategy, self.reserved, self.shift);
-        let far =|h: &Hit| if h.point.is_finite() { who.eye.distance(h.pos.as_dvec3() + 0.5) } else { f64::INFINITY };
+        let far = |h: &Hit| if h.point.is_finite() { who.eye.distance(h.pos.as_dvec3() + 0.5) } else { f64::INFINITY };
         // 后面几下是视线和平面的交点，比第一下远些；先点的那几下，人可以走开了再点下一下
         let near = far(self.hits.last()?) <= MAX_REACH * 2.0 && self.hits.iter().all(|h| far(h) <= MAX_VOLUME as f64 * 2.0);
         let clicks = if self.state == State::Paste { 1 } else { self.mode.clicks() };
         let sane = self.hits.len() == clicks && near && self.snapshot.ids.len() as i64 <= MAX_VOLUME && self.plan().volume().max(self.plan().work()) <= MAX_VOLUME;
         (p.alive() && !who.spectator && sane).then_some(who)
     }
-}
 
-impl Game {
-    /// 预演一批：和真做走同一条路，世界、背包、撤销的历史都不动。联机时客户端拿它出提示和声音，复制也靠它。
-    pub fn rehearse(&mut self, b: &Build, w: &impl EditWorld) -> Option<Built> {
-        let who = b.who(&self.player)?;
-        let before = self.lv.events.len();
-        let sight = Sight(w);
-        let (done, broke) = {
-            let mut e = Edits::new(&sight, &mut self.lv);
-            let ops = b.plan().ops(&self.inv, &who, &mut e);
-            build::run(&ops, &who, &mut self.inv.clone(), &mut e, false)
-        };
-        self.lv.events.truncate(before);
-        Some(Built { batch: Batch { state: b.state, mode: b.mode, done }, broke })
+    /// 预演一批：和真做走同一条路，世界、背包、撤销的历史都不动。客户端拿它出提示和声音，复制也靠它。
+    pub fn rehearse(&self, p: &Player, items: &PlayerItems, e: &mut Edits) -> Option<Built> {
+        let who = self.who(p)?;
+        let ops = self.plan().ops(items, &who, e);
+        let (done, broke) = build::run(&ops, &who, &mut items.clone(), e, false);
+        Some(Built { batch: Arc::new(Batch { state: self.state, mode: self.mode, done }), broke })
     }
 
     /// 真做一批。None = 不让做，见 [`Build::who`]。
-    pub(crate) fn build(&mut self, b: &Build, w: &mut impl EditWorld) -> Option<Built> {
-        let who = b.who(&self.player)?;
-        let before = self.lv.events.len();
-        let inv = &mut self.inv;
-        let (done, broke) = edit(w, &mut self.lv, |e| {
-            let ops = b.plan().ops(inv, &who, e);
-            build::run(&ops, &who, inv, e, true)
-        });
-        thin_breaks(&mut self.lv.events, before);
-        let batch = Batch { state: b.state, mode: b.mode, done };
-        if batch.affected() > 0 && b.state != State::Copy {
-            let h = &mut self.builds;
+    pub fn commit(&self, h: &mut History, cx: &mut EditCx) -> Option<Built> {
+        let who = self.who(cx.player)?;
+        let ops = self.plan().ops(cx.items, &who, cx.edits);
+        let built = run(&ops, &who, self.state, self.mode, cx);
+        if built.batch.affected() > 0 && self.state != State::Copy {
             h.redo.clear();
-            h.undo.push(batch.clone());
+            h.undo.push(built.batch.clone());
             if h.undo.len() > HISTORY {
                 h.undo.remove(0);
             }
         }
-        Some(Built { batch, broke })
+        Some(built)
     }
+}
 
-    /// 撤销 / 重做：把成功改过的格子改回 before（照样要工具、要物品）。None = 没有可撤的。
-    pub(crate) fn build_back(&mut self, redo: bool, strategy: Strategy, reserved: u16, shift: bool, w: &mut impl EditWorld) -> Option<Built> {
-        if !self.player.alive() || self.player.mode == GameMode::Spectator {
-            return None;
-        }
-        let h = &mut self.builds;
-        let b = if redo { h.redo.pop() } else { h.undo.pop() }?;
-        let ops: Vec<Op> = b.done.iter().rev().filter(|d| d.res == Res::Success && matches!(d.op.what, What::Update(_))).map(|d| Op { what: What::Update(Some(d.before)), ..d.op }).collect();
-        let who = Who::of(&self.player, strategy, reserved, shift);
-        let before = self.lv.events.len();
-        let inv = &mut self.inv;
-        let (done, broke) = edit(w, &mut self.lv, |e| build::run(&ops, &who, inv, e, true));
-        thin_breaks(&mut self.lv.events, before);
-        let back = Batch { state: b.state, mode: b.mode, done };
-        let h = &mut self.builds;
-        if redo { h.undo.push(back.clone()) } else { h.redo.push(back.clone()) }
-        Some(Built { batch: back, broke })
+/// 撤销 / 重做：把成功改过的格子改回 before（照样要工具、要物品）。None = 没有可撤的。
+pub fn revert(redo: bool, strategy: Strategy, reserved: u16, shift: bool, h: &mut History, cx: &mut EditCx) -> Option<Built> {
+    if !cx.player.alive() || cx.player.mode == GameMode::Spectator {
+        return None;
     }
+    let b = if redo { h.redo.pop() } else { h.undo.pop() }?;
+    let ops: Vec<Op> = b.done.iter().rev().filter(|d| d.res == Res::Success && matches!(d.op.what, What::Update(_))).map(|d| Op { what: What::Update(Some(d.before)), ..d.op }).collect();
+    let who = Who::of(cx.player, strategy, reserved, shift);
+    let back = run(&ops, &who, b.state, b.mode, cx);
+    if redo { &mut h.undo } else { &mut h.redo }.push(back.batch.clone());
+    Some(back)
+}
+
+fn run(ops: &[Op], who: &Who, state: State, mode: Mode, cx: &mut EditCx) -> Built {
+    let before = cx.edits.lv.events.len();
+    let (done, broke) = build::run(ops, who, cx.items, cx.edits, true);
+    thin_breaks(&mut cx.edits.lv.events, before);
+    Built { batch: Arc::new(Batch { state, mode, done }), broke }
 }
 
 /// 一批里挖掉的格子：碎屑和破坏声最多留 64 个（均匀挑）。

@@ -1,24 +1,20 @@
-//! 轻松建造（Effortless Building 3.x）：建造模式（线、墙、长方体、圆……）、图案（镜像、阵列、径向、随机方块）、
-//! 替换、复制粘贴、撤销重做，全部做进游戏本体。
-//!
-//! 照原版的流程：EffortlessClientStructureBuilder（点击 → 记一下点 → 点够了就建）、Context（追踪、体积、收集格子）、
-//! BatchBuildSession（格子 → 操作 → 手里物品 → 图案）、BlockStateUpdateOperation（每一格能不能做、做）。
-//! 一个人玩不用发包：客户端那份 BUILD_CLIENT 和服务器那份 BUILD 合成一次真做。
-//!
-//! 许可证：Effortless Building 是 LGPL-3.0（data/effortless/LICENSE.txt），图标和文字随程序带。
+//! 客户端的状态：点过的几下、预览、提示框、设置（EffortlessClientStructureBuilder、Context、TooltipRenderer.Entry）。
 
 pub mod app;
 pub mod draw;
 pub mod screens;
+pub mod ui;
 pub mod wheel;
 
-use crate::inventory::Inventory;
+pub use crate::work::{Batch, Build, Built, Done, MAX_REACH, MAX_VOLUME, Plan, Reverted, Snapshot, State, Strategy, Summary, Transform, bounds, build, pattern, shape};
 use glam::{DVec3, IVec3};
-pub use ::game::effortless::{Batch, Build, Built, Done, MAX_REACH, MAX_VOLUME, Plan, Reverted, Snapshot, State, Strategy, Summary, Transform, bounds, build, pattern, shape};
+use modapi::building::{sim, world};
+use modapi::{PlayerItems, warn};
 use pattern::Pattern;
 use serde::{Deserialize, Serialize};
 pub use shape::MODES;
 use shape::{Eye, Features, First, Hit, Mode, Traced};
+use std::path::Path;
 
 /// 剪贴板历史留几个（存在设置文件里，太多会大）。
 pub const CLIP_HISTORY: usize = 16;
@@ -28,7 +24,9 @@ use sim::player::{GameMode, Player};
 use world::BlockId;
 use world::blocks::reg;
 
-/// 设置（ClientConfig 里要存的那些）。存在 options.json。
+const FILE: &str = "effortless.json";
+
+/// 设置（ClientConfig 里要存的那些）。存在模组配置目录的 `effortless.json`。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -70,6 +68,24 @@ impl Default for Config {
 impl Config {
     pub fn features(&self, m: Mode) -> Features {
         self.features.get(m.index()).copied().unwrap_or_default()
+    }
+
+    /// 没有就用默认的；读不懂的改个名留着。
+    pub fn load(dir: &Path) -> Self {
+        let f = dir.join(FILE);
+        let Ok(b) = std::fs::read(&f) else { return Self::default() };
+        serde_json::from_slice(&b).unwrap_or_else(|e| {
+            warn(format!("轻松建造的设置 {FILE} 读不懂（{e}），用默认的，原文件改名为 {FILE}.damaged"));
+            let _ = std::fs::rename(&f, f.with_extension("json.damaged"));
+            Self::default()
+        })
+    }
+
+    pub fn save(&self, dir: &Path) {
+        let r = serde_json::to_vec_pretty(self).map_err(std::io::Error::other).and_then(|b| std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), b)));
+        if let Err(e) = r {
+            warn(format!("轻松建造的设置没存上：{e}"));
+        }
     }
 }
 
@@ -197,7 +213,7 @@ pub enum Took {
 }
 
 /// 手里那叠是不是方块物品（ItemStack.isBlock）。
-fn is_block(inv: &Inventory) -> bool {
+fn is_block(inv: &PlayerItems) -> bool {
     inv.selected_stack().is_some_and(|s| reg().as_block(s.id).is_some())
 }
 
@@ -222,6 +238,11 @@ impl Eff {
         self.rng ^= self.rng >> 7;
         self.rng ^= self.rng << 17;
         self.rng as i64
+    }
+
+    /// 0..1 的随机数（工具坏掉那一声的音高）。
+    pub fn chance(&mut self) -> f32 {
+        (self.random() as u64 >> 40) as f32 / (1u64 << 24) as f32
     }
 
     pub fn disabled(&self) -> bool {
@@ -274,7 +295,7 @@ impl Eff {
     }
 
     /// Context.trace：下一下会点在哪。
-    fn trace(&self, state: State, cfg: &Config, p: &Player, inv: &Inventory, shift: bool, e: &Edits) -> Traced {
+    fn trace(&self, state: State, cfg: &Config, p: &Player, inv: &PlayerItems, shift: bool, e: &Edits) -> Traced {
         let index = self.hits.len();
         if index >= self.mode.clicks() {
             return Traced::None;
@@ -283,7 +304,7 @@ impl Eff {
         let held = inv.selected_stack();
         let name = held.map_or("", |s| s.name());
         let empty_bucket = name == "bucket";
-        let full_bucket = name.ends_with("_bucket") && name != "bucket" || world::reg().mod_bucket(name).is_some();
+        let full_bucket = name.ends_with("_bucket") && name != "bucket" || reg().mod_bucket(name).is_some();
         let item = held.map_or(world::AIR, |s| s.id);
         let ray = || {
             let h = if empty_bucket { pick_fluid(e, eye.eye, eye.look, MAX_REACH, true) } else { pick_block(e, eye.eye, eye.look, MAX_REACH) };
@@ -304,7 +325,7 @@ impl Eff {
     }
 
     /// 没在建时按手里的东西猜要做什么（getContextTraced）。
-    fn guess(&self, inv: &Inventory) -> State {
+    fn guess(&self, inv: &PlayerItems) -> State {
         if self.state != State::Idle {
             return self.state;
         }
@@ -384,7 +405,7 @@ impl Eff {
     }
 
     /// 每刻（onClientTick）：重新算预览、提示框、快捷栏上面那行字。`e` 只看不写。
-    pub fn tick(&mut self, cfg: &Config, p: &Player, inv: &Inventory, shift: bool, keys_down: bool, e: &mut Edits) {
+    pub fn tick(&mut self, cfg: &Config, p: &Player, inv: &PlayerItems, shift: bool, keys_down: bool, e: &mut Edits) {
         self.tick_tips();
         if self.cooldown > 0 && !keys_down {
             self.cooldown -= 1;
@@ -461,7 +482,7 @@ impl Eff {
     }
 
     /// 点了一下（onPlayerInteract）。点够了的返回要交给权威一侧做的那一批（BuildSession.commit），做完用 [`Self::built`] 收结果。`e` 只看不写。
-    pub fn click(&mut self, c: Click, cfg: &Config, p: &Player, inv: &Inventory, shift: bool, e: &mut Edits) -> Took {
+    pub fn click(&mut self, c: Click, cfg: &Config, p: &Player, inv: &PlayerItems, shift: bool, e: &mut Edits) -> Took {
         if !self.active(cfg) || p.mode == GameMode::Spectator {
             return Took::No;
         }

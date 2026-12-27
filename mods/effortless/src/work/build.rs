@@ -2,9 +2,11 @@
 //! 预演和真做走同一条路：预演用物品栏的一份拷贝、不写回世界；真做在一个 Edits 里做完再一次写回。
 
 use super::{Done, Res, Strategy};
-use crate::inventory::{Inventory, Slot};
 use glam::{DVec3, IVec3};
+use modapi::PlayerItems;
+use modapi::building::{sim, world};
 use sim::Aabb;
+use sim::item::{Slot, Stack};
 use sim::place::{Edits, Use, dir_of};
 use sim::player::{GameMode, Player};
 use sim::rules::{can_harvest, mine_speed};
@@ -57,18 +59,6 @@ struct Storage {
 }
 
 impl Storage {
-    fn of(inv: &Inventory, infinite: bool) -> Self {
-        let mut slots = [None; 37];
-        slots[..36].copy_from_slice(&inv.items);
-        slots[36] = inv.offhand;
-        Self { slots, infinite }
-    }
-
-    fn back(&self, inv: &mut Inventory) {
-        inv.items.copy_from_slice(&self.slots[..36]);
-        inv.offhand = self.slots[36];
-    }
-
     fn count(&self, item: BlockId) -> u32 {
         self.slots.iter().flatten().filter(|s| s.id == item && s.tag == 0).map(|s| s.count as u32).sum()
     }
@@ -94,7 +84,7 @@ impl Storage {
 
     /// 挖这格用哪把工具（findItemStack(isCorrectToolForDrops) 否则任意挖掘工具；都要剩的耐久比保留的多）。
     fn tool(&self, id: BlockId, reserved: u16) -> Option<usize> {
-        let left = |s: &crate::inventory::Stack| s.durability() > 0 && s.durability() - s.damage > reserved;
+        let left = |s: &Stack|s.durability() > 0 && s.durability() - s.damage > reserved;
         let digger = |n: &str| ["_pickaxe", "_axe", "_shovel", "_hoe"].iter().any(|t| n.ends_with(t));
         let correct = |i: usize| self.slots[i].filter(|s| left(s) && digger(s.name()) && can_harvest(Some(*s), id) && mine_speed(Some(*s), id) > 1.0);
         (0..37).find(|&i| correct(i).is_some()).or_else(|| (0..37).find(|&i| self.slots[i].is_some_and(|s| left(&s) && digger(s.name()))))
@@ -108,8 +98,8 @@ fn need(state: BlockId) -> u32 {
 }
 
 /// 这一批在世界里做（real）或者只是看看。返回每格结果；real 时顺带挖坏的工具名单（放声音用）。
-pub fn run(ops: &[Op], who: &Who, inv: &mut Inventory, e: &mut Edits, real: bool) -> (Vec<Done>, bool) {
-    let mut store = Storage::of(inv, who.creative);
+pub fn run(ops: &[Op], who: &Who, inv: &mut PlayerItems, e: &mut Edits, real: bool) -> (Vec<Done>, bool) {
+    let mut store = Storage { slots: inv.slots, infinite: who.creative };
     let hand_item = inv.selected_stack().map_or(AIR, |s| s.id);
     let mut out = Vec::with_capacity(ops.len());
     let mut broke_tool = false;
@@ -129,7 +119,7 @@ pub fn run(ops: &[Op], who: &Who, inv: &mut Inventory, e: &mut Edits, real: bool
         out.push(Done { op: *op, res, before });
     }
     if real {
-        store.back(inv);
+        inv.slots = store.slots;
     }
     (out, broke_tool)
 }

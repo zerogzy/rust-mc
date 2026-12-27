@@ -4,7 +4,7 @@
 use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
-use sim::hooks::{Actor, Cancel, Cmd, Event};
+use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
 use sim::item::Stack;
 use sim::level::{Event as Ev, Level};
 use sim::player::Player;
@@ -107,6 +107,17 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::PlaceBlock { pos, state, entity, hit, sneaking, then, or_else } => {
                 let done = edit(w, lv, |e| e.place_with(pos, state, entity.as_deref(), &hit, sneaking, &actor(p, inv)));
                 apply(if done { then } else { or_else }, p, inv, w, lv, note);
+            }
+            Cmd::Edit(step) => {
+                let mut items = PlayerItems::new(&inv.items, inv.offhand, inv.selected);
+                let next = edit(w, lv, |edits| {
+                    let mut cx = EditCx { edits, player: p, items: &mut items, cmds: Vec::new() };
+                    step.run(&mut cx);
+                    cx.cmds
+                });
+                inv.items.copy_from_slice(&items.slots[..36]);
+                inv.offhand = items.slots[PlayerItems::OFFHAND];
+                apply(next, p, inv, w, lv, note);
             }
             _ => {}
         }

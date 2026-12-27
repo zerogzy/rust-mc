@@ -3,81 +3,13 @@
 //! 和右下角的提示框（TooltipRenderer）。
 
 use super::pattern::{Axis, Transformer};
+use super::ui::{Canvas, Gui};
 use super::{Config, Eff, TIP_FADE, Tip};
-use crate::blockitem::Verts;
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use gfx::EntityVertex;
 use glam::{DVec3, IVec3, Mat4, Vec3};
+use modapi::Stack;
+use modapi::building::world;
+use modapi::client::render::{Light, WorldGraphics};
 use world::fast::{Map, Set};
-
-/// 图标（data/effortless/mode、option，16×16）。
-pub fn png(name: &str) -> Option<assets::Rgba> {
-    let b: &[u8] = match name {
-        "mode/circle" => include_bytes!("../../data/effortless/mode/circle.png"),
-        "mode/cone" => include_bytes!("../../data/effortless/mode/cone.png"),
-        "mode/cuboid" => include_bytes!("../../data/effortless/mode/cuboid.png"),
-        "mode/cylinder" => include_bytes!("../../data/effortless/mode/cylinder.png"),
-        "mode/diagonal_line" => include_bytes!("../../data/effortless/mode/diagonal_line.png"),
-        "mode/diagonal_wall" => include_bytes!("../../data/effortless/mode/diagonal_wall.png"),
-        "mode/disabled" => include_bytes!("../../data/effortless/mode/disabled.png"),
-        "mode/floor" => include_bytes!("../../data/effortless/mode/floor.png"),
-        "mode/line" => include_bytes!("../../data/effortless/mode/line.png"),
-        "mode/pyramid" => include_bytes!("../../data/effortless/mode/pyramid.png"),
-        "mode/single" => include_bytes!("../../data/effortless/mode/single.png"),
-        "mode/slope_floor" => include_bytes!("../../data/effortless/mode/slope_floor.png"),
-        "mode/sphere" => include_bytes!("../../data/effortless/mode/sphere.png"),
-        "mode/wall" => include_bytes!("../../data/effortless/mode/wall.png"),
-        "option/circle_start_center" => include_bytes!("../../data/effortless/option/circle_start_center.png"),
-        "option/circle_start_corner" => include_bytes!("../../data/effortless/option/circle_start_corner.png"),
-        "option/clipboard_disabled" => include_bytes!("../../data/effortless/option/clipboard_disabled.png"),
-        "option/clipboard_enabled" => include_bytes!("../../data/effortless/option/clipboard_enabled.png"),
-        "option/cube_filled" => include_bytes!("../../data/effortless/option/cube_filled.png"),
-        "option/cube_hollow" => include_bytes!("../../data/effortless/option/cube_hollow.png"),
-        "option/cube_skeleton" => include_bytes!("../../data/effortless/option/cube_skeleton.png"),
-        "option/face_both" => include_bytes!("../../data/effortless/option/face_both.png"),
-        "option/face_horizontal" => include_bytes!("../../data/effortless/option/face_horizontal.png"),
-        "option/face_vertical" => include_bytes!("../../data/effortless/option/face_vertical.png"),
-        "option/go_back" => include_bytes!("../../data/effortless/option/go_back.png"),
-        "option/line_direction_all" => include_bytes!("../../data/effortless/option/line_direction_all.png"),
-        "option/line_direction_axis_x" => include_bytes!("../../data/effortless/option/line_direction_axis_x.png"),
-        "option/line_direction_axis_y" => include_bytes!("../../data/effortless/option/line_direction_axis_y.png"),
-        "option/line_direction_axis_z" => include_bytes!("../../data/effortless/option/line_direction_axis_z.png"),
-        "option/line_direction_floor" => include_bytes!("../../data/effortless/option/line_direction_floor.png"),
-        "option/mode_settings" => include_bytes!("../../data/effortless/option/mode_settings.png"),
-        "option/modifier" => include_bytes!("../../data/effortless/option/modifier.png"),
-        "option/open_player_settings" => include_bytes!("../../data/effortless/option/open_player_settings.png"),
-        "option/passive_mode_disabled" => include_bytes!("../../data/effortless/option/passive_mode_disabled.png"),
-        "option/passive_mode_enabled" => include_bytes!("../../data/effortless/option/passive_mode_enabled.png"),
-        "option/pattern_disabled" => include_bytes!("../../data/effortless/option/pattern_disabled.png"),
-        "option/pattern_enabled" => include_bytes!("../../data/effortless/option/pattern_enabled.png"),
-        "option/plane_filled" => include_bytes!("../../data/effortless/option/plane_filled.png"),
-        "option/plane_hollow" => include_bytes!("../../data/effortless/option/plane_hollow.png"),
-        "option/plane_length_equal" => include_bytes!("../../data/effortless/option/plane_length_equal.png"),
-        "option/plane_length_variable" => include_bytes!("../../data/effortless/option/plane_length_variable.png"),
-        "option/raise_long_edge" => include_bytes!("../../data/effortless/option/raise_long_edge.png"),
-        "option/raise_short_edge" => include_bytes!("../../data/effortless/option/raise_short_edge.png"),
-        "option/redo" => include_bytes!("../../data/effortless/option/redo.png"),
-        "option/replace" => include_bytes!("../../data/effortless/option/replace.png"),
-        "option/replace_blocks_and_air" => include_bytes!("../../data/effortless/option/replace_blocks_and_air.png"),
-        "option/replace_blocks_only" => include_bytes!("../../data/effortless/option/replace_blocks_only.png"),
-        "option/replace_custom" => include_bytes!("../../data/effortless/option/replace_custom.png"),
-        "option/replace_disabled" => include_bytes!("../../data/effortless/option/replace_disabled.png"),
-        "option/replace_mode_normal" => include_bytes!("../../data/effortless/option/replace_mode_normal.png"),
-        "option/replace_mode_quick" => include_bytes!("../../data/effortless/option/replace_mode_quick.png"),
-        "option/replace_offhand_only" => include_bytes!("../../data/effortless/option/replace_offhand_only.png"),
-        "option/replace_settings" => include_bytes!("../../data/effortless/option/replace_settings.png"),
-        "option/settings" => include_bytes!("../../data/effortless/option/settings.png"),
-        "option/speed_fast" => include_bytes!("../../data/effortless/option/speed_fast.png"),
-        "option/speed_normal" => include_bytes!("../../data/effortless/option/speed_normal.png"),
-        "option/thickness_1" => include_bytes!("../../data/effortless/option/thickness_1.png"),
-        "option/thickness_3" => include_bytes!("../../data/effortless/option/thickness_3.png"),
-        "option/thickness_5" => include_bytes!("../../data/effortless/option/thickness_5.png"),
-        "option/undo" => include_bytes!("../../data/effortless/option/undo.png"),
-        _ => return None,
-    };
-    assets::decode_png(b).ok()
-}
 
 /// 线宽（stroke 0.03125）。
 const STROKE: f32 = 0.03125;
@@ -86,17 +18,8 @@ fn rgb(c: u32) -> [f32; 3] {
     [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0]
 }
 
-/// 一个白色的四边形（相对相机）。a < 1 进半透明那一份。
-fn quad(out: &mut Verts, q: [Vec3; 4], c: [f32; 4]) {
-    let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or(Vec3::Y).to_array();
-    let list = if c[3] < 1.0 { &mut out.glass } else { &mut out.solid };
-    for i in [0, 1, 2, 2, 3, 0] {
-        list.push(EntityVertex { pos: q[i].to_array(), uv: [0.0, 0.0], normal: n, color: c, light: [1.0, 1.0], info: [4, 0, 3, 0] });
-    }
-}
-
 /// renderAACuboidLine：沿线的一根细方柱（四个长面 + 两头）。
-fn line(out: &mut Verts, a: Vec3, b: Vec3, width: f32, c: [f32; 4]) {
+fn line(out: &mut dyn WorldGraphics,a: Vec3, b: Vec3, width: f32, c: [f32; 4]) {
     let d = b - a;
     let len = d.length();
     if len < 1e-6 {
@@ -110,10 +33,10 @@ fn line(out: &mut Verts, a: Vec3, b: Vec3, width: f32, c: [f32; 4]) {
     let corners = [s + u, -s + u, -s - u, s - u];
     for i in 0..4 {
         let (p, q) = (corners[i], corners[(i + 1) % 4]);
-        quad(out, [a + p, b + p, b + q, a + q], c);
+        out.quad([a + p, b + p, b + q, a + q], c);
     }
-    quad(out, [a + corners[0], a + corners[1], a + corners[2], a + corners[3]], c);
-    quad(out, [b + corners[3], b + corners[2], b + corners[1], b + corners[0]], c);
+    out.quad([a + corners[0], a + corners[1], a + corners[2], a + corners[3]], c);
+    out.quad([b + corners[3], b + corners[2], b + corners[1], b + corners[0]], c);
 }
 
 /// 格子并在一起的外轮廓（BlockClusterOutline）：每条棱只在四周格子是 1 或 3 个、或者斜对着 2 个时画；共线的接起来。
@@ -178,7 +101,7 @@ fn axis_vec(a: usize) -> Vec3 {
 }
 
 /// 一个盒子的 12 条棱。
-fn box_lines(out: &mut Verts, lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
+fn box_lines(out: &mut dyn WorldGraphics,lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
     let (lo, hi) = ((lo - cam).as_vec3(), (hi - cam).as_vec3());
     let p = |x: bool, y: bool, z: bool| Vec3::new(if x { hi.x } else { lo.x }, if y { hi.y } else { lo.y }, if z { hi.z } else { lo.z });
     for i in 0..4 {
@@ -190,7 +113,7 @@ fn box_lines(out: &mut Verts, lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
 }
 
 /// 一个盒子的六个面（renderBoundingBox）。
-fn box_faces(out: &mut Verts, lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
+fn box_faces(out: &mut dyn WorldGraphics,lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
     let (lo, hi) = ((lo - cam).as_vec3(), (hi - cam).as_vec3());
     let p = |x: bool, y: bool, z: bool| Vec3::new(if x { hi.x } else { lo.x }, if y { hi.y } else { lo.y }, if z { hi.z } else { lo.z });
     let (f, t) = (false, true);
@@ -202,7 +125,7 @@ fn box_faces(out: &mut Verts, lo: DVec3, hi: DVec3, cam: DVec3, c: [f32; 4]) {
         [p(f, t, t), p(t, t, t), p(t, t, f), p(f, t, f)],
         [p(f, f, f), p(t, f, f), p(t, f, t), p(f, f, t)],
     ] {
-        quad(out, q, c);
+        out.quad(q, c);
     }
 }
 
@@ -211,8 +134,8 @@ fn argb(c: u32) -> [f32; 4] {
     [r, g, b, ((c >> 24) & 255) as f32 / 255.0]
 }
 
-/// 世界里的全部。cam = 相机位置，look = 视线（阵列旁边的字朝着相机），light(格子) = 那格的 (天光, 方块光)。
-pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, light: &dyn Fn(IVec3) -> [f32; 2], mut gui: Option<&mut Gui>) {
+/// 世界里的全部。cam = 相机位置，look = 视线（阵列旁边的字朝着相机），light(格子) = 那格的光照。
+pub fn world(out: &mut dyn WorldGraphics, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, light: &dyn Fn(IVec3) -> Light) {
     if eff.disabled() || !eff.active(cfg) {
         return;
     }
@@ -226,14 +149,7 @@ pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, l
                 continue;
             }
             let m = Mat4::from_translation((d.op.pos.as_dvec3() - cam).as_vec3() - Vec3::splat((SCALE - 1.0) / 2.0)) * Mat4::from_scale(Vec3::splat(SCALE));
-            let (a, b) = (out.solid.len(), out.glass.len());
-            crate::live::block(out, id, d.op.pos, m, light(d.op.pos), 0.0);
-            let [r, g, bl] = rgb(color);
-            for v in out.solid[a..].iter_mut().chain(&mut out.glass[b..]) {
-                v.color[0] *= r;
-                v.color[1] *= g;
-                v.color[2] *= bl;
-            }
+            out.block_tinted(id, d.op.pos, m, light(d.op.pos), rgb(color));
         }
     }
     // 同色格子的轮廓
@@ -271,7 +187,7 @@ pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, l
                     Axis::Y => [Vec3::new(h.x, l.y, h.z), Vec3::new(l.x, l.y, h.z), Vec3::new(l.x, l.y, l.z), Vec3::new(h.x, l.y, l.z)],
                     Axis::Z => [Vec3::new(h.x, l.y, l.z), Vec3::new(l.x, l.y, l.z), Vec3::new(l.x, h.y, l.z), Vec3::new(h.x, h.y, l.z)],
                 };
-                quad(out, q, plane);
+                out.quad(q, plane);
                 for a in [Axis::X, Axis::Y, Axis::Z].into_iter().filter(|a| a != axis) {
                     let mut s = p;
                     let mut e = p;
@@ -290,9 +206,7 @@ pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, l
                         let v1 = c + (off * i).as_dvec3();
                         let v2 = c + (off * (i + 1)).as_dvec3();
                         line(out, (v1 - cam).as_vec3(), (v2 - cam).as_vec3(), STROKE, white);
-                        if let Some(g) = gui.as_deref_mut() {
-                            label3d(out, g, &label, ((v1 + v2) / 2.0 - cam).as_vec3(), look);
-                        }
+                        label3d(out, &label, ((v1 + v2) / 2.0 - cam).as_vec3(), look);
                     }
                 }
             }
@@ -334,8 +248,8 @@ pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, l
                     let (p10, p20) = (ring(a1), ring(a2));
                     radial_plane(out, p10, p20, len, i, cam, plane);
                     let (p1a, p1b, p2a, p2b) = (along(p10, len), along(p10, -len), along(p20, len), along(p20, -len));
-                    quad(out, [rel(c1), rel(p1a), rel(p2a), rel(c1)], side_plane);
-                    quad(out, [rel(c2), rel(p1b), rel(p2b), rel(c2)], side_plane);
+                    out.quad([rel(c1), rel(p1a), rel(p2a), rel(c1)], side_plane);
+                    out.quad([rel(c2), rel(p1b), rel(p2b), rel(c2)], side_plane);
                     line(out, rel(p10), rel(p20), STROKE, white);
                     line(out, rel(p1a), rel(p2a), STROKE, white);
                     line(out, rel(p1b), rel(p2b), STROKE, white);
@@ -357,7 +271,7 @@ pub fn world(out: &mut Verts, eff: &Eff, cfg: &Config, cam: DVec3, look: Vec3, l
 }
 
 /// renderRadialPlane：从 pos1 到 pos2 的那块面，沿轴两头各伸 length。
-fn radial_plane(out: &mut Verts, p1: DVec3, p2: DVec3, len: f64, i: usize, cam: DVec3, c: [f32; 4]) {
+fn radial_plane(out: &mut dyn WorldGraphics,p1: DVec3, p2: DVec3, len: f64, i: usize, cam: DVec3, c: [f32; 4]) {
     let mut a = p1;
     let mut b = p2;
     a[i] -= len;
@@ -367,30 +281,17 @@ fn radial_plane(out: &mut Verts, p1: DVec3, p2: DVec3, len: f64, i: usize, cam: 
     a2[i] += len;
     b2[i] += len;
     let r = |v: DVec3| (v - cam).as_vec3();
-    quad(out, [r(a), r(b), r(b2), r(a2)], c);
+    out.quad([r(a), r(b), r(b2), r(a2)], c);
 }
 
 /// 朝着相机的一行字（0.025 缩放，全亮）。
-fn label3d(out: &mut Verts, gui: &mut Gui, s: &str, at: Vec3, look: Vec3) {
+fn label3d(out: &mut dyn WorldGraphics, s: &str, at: Vec3, look: Vec3) {
     let fwd = look.normalize_or(Vec3::Z);
     let right = fwd.cross(Vec3::Y).normalize_or(Vec3::X);
     let up = right.cross(fwd);
     let k = 0.025;
     let m = Mat4::from_cols((right * k).extend(0.0), (-up * k).extend(0.0), (-fwd).extend(0.0), at.extend(1.0));
-    let w = gui.text_width(s);
-    let mut cv = Canvas::new(1.0, gui.atlas.white);
-    gui.text(&mut cv, s, -(w / 2.0).floor(), 0.0, 0xFFFF_FFFF, false);
-    let normal = (-fwd).to_array();
-    for v in cv.verts {
-        out.solid.push(EntityVertex {
-            pos: m.transform_point3(Vec3::new(v.pos[0], v.pos[1], 0.0)).to_array(),
-            uv: [v.uv[0] / gfx::ATLAS[0] as f32, v.uv[1] / gfx::ATLAS[1] as f32],
-            normal,
-            color: v.color,
-            light: [1.0, 1.0],
-            info: [3, 0, 2, 0],
-        });
-    }
+    out.text(s, m, 0xFFFF_FFFF);
 }
 
 // ---------------- 右下角提示框 ----------------
@@ -428,7 +329,7 @@ fn parts(gui: &mut Gui, t: &Tip) -> Vec<Part> {
         v.push(Part::Text(gui.tr(n), 0xAAAAAA));
     }
     v.push(Part::Pairs(t.body.rows.iter().map(|(a, b)| (gui.tr(a), gui.tr(b))).collect()));
-    v.push(Part::Icon(format!("effortless/mode/{}", t.body.icon.name())));
+    v.push(Part::Icon(format!("mode/{}", t.body.icon.name())));
     v
 }
 
@@ -459,8 +360,7 @@ pub fn hud(gui: &mut Gui, cv: &mut Canvas, eff: &Eff, pt: f32) {
         let x = (sw - w + dx - 1.0).floor();
         let a = ((0.95 * 0.8 * alpha) * 255.0) as u32;
         cv.fill(x, y - h - 8.0, x + w, y, a << 24);
-        let old = cv.alpha;
-        cv.alpha = alpha.max(0.02);
+        let old = cv.set_alpha(alpha.max(0.02));
         let mut base = y - 4.0;
         for (p, (_, ph)) in ps.iter().zip(&sizes) {
             let px = x + 10.0;
@@ -470,7 +370,7 @@ pub fn hud(gui: &mut Gui, cv: &mut Canvas, eff: &Eff, pt: f32) {
                     for (k, &(id, n)) in items.iter().enumerate() {
                         let (i, j) = ((k % 9) as f32, (k / 9) as f32);
                         let (ix, iy) = (px + i * 18.0, base + j * 18.0 - 18.0 * rows);
-                        gui.item(cv, sim::item::Stack::new(id, 1), ix, iy, 0.0);
+                        gui.item(cv, Stack::new(id, 1), ix, iy);
                         let s = n.to_string();
                         let tw = gui.text_width(&s);
                         gui.text(cv, &s, ix + 19.0 - 2.0 - tw, iy + 9.0, 0xFF00_0000 | color, true);
@@ -489,15 +389,11 @@ pub fn hud(gui: &mut Gui, cv: &mut Canvas, eff: &Eff, pt: f32) {
                         gui.text(cv, r, px + cw - rw, top, 0xFFFF_AA00, true);
                     }
                 }
-                Part::Icon(name) => {
-                    if let Some(r) = gui.tex(name) {
-                        cv.blit(r, px, base - 18.0, 16.0, 16.0);
-                    }
-                }
+                Part::Icon(name) => cv.icon(name, px, base - 18.0),
             }
             base -= ph;
         }
-        cv.alpha = old;
-        y -= h + 8.0 + 10.0;
+        cv.set_alpha(old);
+        y -=h + 8.0 + 10.0;
     }
 }

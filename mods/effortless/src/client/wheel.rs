@@ -2,11 +2,15 @@
 //! 中间一圈是 14 个模式；左边两排：替换 / 重做 / 撤销、剪贴板 / 图案 / 设置；右边是当前模式的各项选项。
 
 use super::Strategy;
+use super::app::Shared;
 use super::pattern::Transformer;
 use super::shape::{Feature, Features, MODES, Mode, tint};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use winit::keyboard::KeyCode;
+use super::ui::{Canvas, Gui, Pen, is_shift};
+use modapi::building::world;
+use modapi::client::key::KeyInput;
+use modapi::client::screen::{Screen, ScreenCtx, Screens};
+use modapi::client::{GuiGraphics, KeyMapping};
+use std::time::Instant;
 
 /// 轮盘上要显示的现状（每帧从游戏里抄一份）。
 #[derive(Clone, Debug, Default)]
@@ -51,10 +55,77 @@ enum Btn {
     Feature(Feature, u8),
 }
 
+/// 打开着的轮盘。输入都当场处理，只有点了什么要交给 [`Shared`]。
+pub struct WheelScreen {
+    app: Shared,
+    /// 打开它的那个键（松开就收）。
+    key: KeyMapping,
+    screens: Screens,
+    wheel: Wheel,
+    last: Option<Instant>,
+}
+
+impl WheelScreen {
+    /// 点一下就松开的，打开时键已经不按着了：出来就收。
+    pub fn new(app: Shared, key: KeyMapping, screens: Screens, view: View) -> Self {
+        let mut wheel = Wheel::new(view);
+        wheel.detached = !key.is_down();
+        Self { app, key, screens, wheel, last: None }
+    }
+
+    fn act(&mut self, d: Option<Do>) -> bool {
+        if let Some(d) = d {
+            self.app.act(d);
+        }
+        d.is_some()
+    }
+}
+
+impl Screen for WheelScreen {
+    fn id(&self) -> &str {
+        "effortless:wheel"
+    }
+    fn init(&mut self, _: &mut ScreenCtx) {}
+    fn is_pause_screen(&self) -> bool {
+        false
+    }
+    fn render(&mut self, g: &mut dyn GuiGraphics, mx: i32, my: i32, _: f32) {
+        let now = Instant::now();
+        let dt = self.last.replace(now).map_or(0.0, |t| (now - t).as_secs_f64());
+        if self.wheel.frame(dt) {
+            self.screens.close();
+            return;
+        }
+        self.wheel.view = self.app.lock().view();
+        let pen = Pen::new(g);
+        let (mut gui, mut cv) = pen.split((mx as f32, my as f32), self.wheel.shift);
+        self.wheel.draw(&mut gui, &mut cv);
+    }
+    fn key_pressed(&mut self, k: &KeyInput, _: &mut ScreenCtx) -> bool {
+        self.wheel.shift = k.mods.shift || is_shift(k.key);
+        false
+    }
+    fn key_released(&mut self, k: &KeyInput) -> bool {
+        if self.key.matches(k) {
+            self.wheel.detached = true;
+        }
+        if is_shift(k.key) {
+            self.wheel.shift = false;
+        }
+        false
+    }
+    fn mouse_clicked(&mut self, _: f64, _: f64, button: i32) -> bool {
+        let d = self.wheel.click(button == 1);
+        self.act(d)
+    }
+    fn mouse_scrolled(&mut self, _: f64, _: f64, y: f64) -> bool {
+        let d = self.wheel.wheel(y as f32);
+        self.act(d)
+    }
+}
+
 pub struct Wheel {
     pub view: View,
-    /// 打开它的那个键（松开就收）。
-    key: KeyCode,
     detached: bool,
     anim: f32,
     anim_scale: f32,
@@ -93,8 +164,8 @@ fn in_triangle(a: (f64, f64), b: (f64, f64), c: (f64, f64), p: (f64, f64)) -> bo
 }
 
 impl Wheel {
-    pub fn new(key: KeyCode, view: View) -> Self {
-        Self { view, key, detached: false, anim: 0.0, anim_scale: 0.0, scroll: 0.0, hovered_slot: None, hovered_btn: None, shift: false }
+    pub fn new(view: View) -> Self {
+        Self { view, detached: false, anim: 0.0, anim_scale: 0.0, scroll: 0.0, hovered_slot: None, hovered_btn: None, shift: false }
     }
 
     fn factor(&self, t: f32) -> f32 {
@@ -108,20 +179,6 @@ impl Wheel {
         self.anim = (self.anim + d).clamp(0.0, ANIM);
         self.anim_scale = (self.anim_scale + d).clamp(0.0, ANIM);
         self.detached && self.anim == 0.0
-    }
-
-    /// 松开了打开它的键。
-    pub fn release(&mut self, code: KeyCode) {
-        if code == self.key {
-            self.detached = true;
-        }
-        if matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
-            self.shift = false;
-        }
-    }
-
-    pub fn key(&mut self, code: KeyCode, shift: bool) {
-        self.shift = shift || matches!(code, KeyCode::ShiftLeft | KeyCode::ShiftRight);
     }
 
     /// 鼠标点了：返回要做的事。left = 左键。
@@ -268,13 +325,8 @@ impl Wheel {
         let (mx, my) = g.mouse;
         let (cx, cy) = ((w / 2.0) as f64, (h / 2.0) as f64);
         let (px, py) = (mx as f64 - cx, my as f64 - cy);
-        let old_xf = cv.xf;
-        let old_alpha = cv.alpha;
-        let k = 0.92 + (1.0 - 0.92) * fs;
-        let s = cv.scale;
-        let (ccx, ccy) = (w / 2.0 * s, h / 2.0 * s);
-        cv.xf = Some(glam::Affine2::from_translation(glam::Vec2::new(ccx, ccy)) * glam::Affine2::from_scale(glam::Vec2::splat(k)) * glam::Affine2::from_translation(glam::Vec2::new(-ccx, -ccy)));
-        cv.alpha = fs;
+        cv.push_scale(w / 2.0, h / 2.0, 0.92 + (1.0 - 0.92) * fs);
+        let old_alpha = cv.set_alpha(fs);
         self.hovered_slot = None;
         self.hovered_btn = None;
         // 两边的按钮
@@ -293,9 +345,7 @@ impl Wheel {
                         self.hovered_btn = Some(b);
                     }
                     cv.fill((cx + x1) as i32 as f32, (cy + y1) as i32 as f32, (cx + x2) as i32 as f32, (cy + y2) as i32 as f32, state_color(active, hover));
-                    if let Some(r) = g.tex(&format!("effortless/option/{icon}")) {
-                        cv.blit(r, (cx + x - 8.0).round() as f32, (cy + y - 8.0).round() as f32, 16.0, 16.0);
-                    }
+                    cv.icon(&format!("option/{icon}"), (cx + x - 8.0).round() as f32, (cy + y - 8.0).round() as f32);
                 }
             }
         }
@@ -331,9 +381,7 @@ impl Wheel {
             let mid = (l.cos() + r.cos()) * 0.5;
             let mid_y = (l.sin() + r.sin()) * 0.5;
             let d = outer * 0.55 + 0.45 * inner;
-            if let Some(t) = g.tex(&format!("effortless/mode/{}", m.name())) {
-                cv.blit(t, (cx + mid * d - 8.0).round() as f32, (cy + mid_y * d - 8.0).round() as f32, 16.0, 16.0);
-            }
+            cv.icon(&format!("mode/{}", m.name()), (cx + mid * d - 8.0).round() as f32, (cy + mid_y * d - 8.0).round() as f32);
         }
         if let Some((m, x, y)) = label {
             let text = g.tr(&format!("effortless.mode.{}", m.name()));
@@ -347,8 +395,8 @@ impl Wheel {
             }
             g.text(cv, &text, cx as i32 as f32 + tx, cy as i32 as f32 + ty, 0xFFFF_FFFF, true);
         }
-        cv.xf = old_xf;
-        cv.alpha = old_alpha;
+        cv.pop();
+        cv.set_alpha(old_alpha);
         // 被动模式的字（右下角，右对齐）
         if self.view.passive {
             let t = g.tr("effortless.option.passive_mode");
@@ -357,7 +405,7 @@ impl Wheel {
         }
         if let Some(b) = self.hovered_btn {
             let lines = self.btn_tip(g, b);
-            crate::gui::screen::tooltip(g, cv, &lines, mx, my, false);
+            g.tooltip(&lines);
         }
     }
 }

@@ -1,12 +1,14 @@
 //! 模组客户端扩展点在 client 这边的事（openspec 变更 mod-client-ui，design.md D7、D8）：只读的玩家数据 [`ClientPlayer`]、
 //! 客户端每刻事件 [`client_tick`]。HUD 层在 `gui/hudlayers.rs`，画图接口在 `gui/modgfx.rs`。
 
-#[cfg(test)]
 use crate::interact::EditWorld;
 use crate::inventory::Inventory;
+use modapi::client::event::{ClientBus, ClientEvent, LevelAccess, TickInfo, UiTest, UiTestView};
+use modapi::client::input::{InteractionKey, InteractionKeyMappingTriggered};
 use modapi::client::{ClientContent, ClientLevel, ClientTick, LocalPlayer};
-use modapi::{Effect, Stack};
+use modapi::{Effect, PlayerItems, Stack};
 use sim::level::Level;
+use sim::place::Edits;
 use sim::player::Player;
 
 /// 只读的本地玩家数据：包着玩家和物品栏，不拷贝、不分配。
@@ -118,14 +120,44 @@ pub fn client_tick(p: &Player, inv: &Inventory, lv: &Level) {
 }
 
 /// 世界里每刻的开头（`ClientTickPre`）、末尾（`ClientTickPost`）的事件（mod-client-events D2）。`camera.rs` 每刻调。
-pub fn world_tick<E>(p: &Player, inv: &Inventory, lv: &Level)
+pub fn world_tick<E>(p: &Player, inv: &Inventory, w: &impl EditWorld, lv: &mut Level, keys_down: [bool; 2])
 where
-    E: for<'a> modapi::client::event::ClientEvent<Of<'a> = modapi::client::event::TickInfo<'a>>,
+    E: for<'a> ClientEvent<Of<'a> = TickInfo<'a>>,
 {
-    let bus = modapi::client::event::ClientBus::of(&lv.hooks);
+    let hooks = lv.hooks.clone();
+    let bus = ClientBus::of(&hooks);
     if bus.has::<E>() {
-        bus.fire::<E>(&mut modapi::client::event::TickInfo { in_world: true, paused: false, player: Some(&ClientPlayer::new(p, inv)) });
+        let mut level = Rehearsal { p, inv, w, lv };
+        bus.fire::<E>(&mut TickInfo { in_world: true, paused: false, player: Some(&ClientPlayer::new(p, inv)), level: Some(&mut level), keys_down });
     }
+}
+
+/// 每刻事件里看世界（effortless-mod design.md D3）：写进 `Edits` 的不取出来，就不会写回去。
+struct Rehearsal<'a, W> {
+    p: &'a Player,
+    inv: &'a Inventory,
+    w: &'a W,
+    lv: &'a mut Level,
+}
+
+impl<W: EditWorld> LevelAccess for Rehearsal<'_, W> {
+    fn rehearse(&mut self, f: &mut dyn FnMut(&mut Edits, &Player, &PlayerItems)) {
+        let before = self.lv.events.len();
+        f(&mut Edits::new(&crate::interact::Sight(self.w), self.lv), self.p, &PlayerItems::new(&self.inv.items, self.inv.offhand, self.inv.selected));
+        self.lv.events.truncate(before);
+    }
+}
+
+/// 按下了攻击键（`attack` 真）或使用键：先问模组，返回这一下是不是被取消了。
+pub fn interaction_key(attack: bool, p: &Player, inv: &Inventory, lv: &Level) -> bool {
+    let bus = ClientBus::of(&lv.hooks);
+    bus.has::<InteractionKeyMappingTriggered>() && bus.fire::<InteractionKeyMappingTriggered>(&mut InteractionKey { attack, player: &ClientPlayer::new(p, inv), cancel: false })
+}
+
+/// 截图自测 `--ui-test <模组 id>:<什么>`：交给那个模组自己摆（`UiTest`）。
+pub fn ui_test(p: &Player, inv: &Inventory, lv: &Level, mode: &str) {
+    let (mod_id, what) = mode.split_once(':').unwrap_or((mode, ""));
+    ClientBus::of(&lv.hooks).fire::<UiTest>(&mut UiTestView { mod_id, what, player: &ClientPlayer::new(p, inv) });
 }
 
 /// 测试视图（design.md D12）：`appleskin:hud` 生存、饥饿 14、饱和度 5、消耗度 2、血量 10，主手先空着（面包由

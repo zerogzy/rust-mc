@@ -75,28 +75,6 @@ pub enum Act {
     Attachments,
     ScopeSwitch,
     Interact,
-    EffRadial,
-    EffSettings,
-    EffPassive,
-    EffUndo,
-    EffRedo,
-    EffToggleClip,
-    EffTogglePattern,
-    EffToggleReplace,
-    EffEditClip,
-    EffEditPattern,
-    EffMoveLeft,
-    EffMoveRight,
-    EffMoveForward,
-    EffMoveBackward,
-    EffMoveUp,
-    EffMoveDown,
-    EffRotateX,
-    EffRotateY,
-    EffRotateZ,
-    EffMirrorX,
-    EffMirrorY,
-    EffMirrorZ,
     // 精妙背包
     PackOpen,
     PackInteract,
@@ -128,8 +106,6 @@ const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
-const EFF: &str = "key.effortless.category.default";
-const CLIP: &str = "key.effortless.category.clipboard";
 const SBP: &str = "key.category.sophisticatedbackpacks.main";
 const WB: &str = "key.categories.warborn";
 
@@ -188,29 +164,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    // 轻松建造（EffortlessKeys）
-    eff(Act::EffSettings, "key.effortless.settings.desc", EFF, Bind::None),
-    eff(Act::EffRadial, "key.effortless.build_mode_radial.desc", EFF, Bind::Key(KeyCode::AltLeft)),
-    eff(Act::EffPassive, "key.effortless.passive_build_modifier.desc", EFF, Bind::None),
-    eff(Act::EffUndo, "key.effortless.undo.desc", EFF, Bind::Key(KeyCode::BracketLeft)),
-    eff(Act::EffRedo, "key.effortless.redo.desc", EFF, Bind::Key(KeyCode::BracketRight)),
-    eff(Act::EffToggleClip, "key.effortless.toggle_clipboard.desc", EFF, Bind::None),
-    eff(Act::EffTogglePattern, "key.effortless.toggle_pattern.desc", EFF, Bind::None),
-    eff(Act::EffToggleReplace, "key.effortless.toggle_replace.desc", EFF, Bind::None),
-    eff(Act::EffEditClip, "key.effortless.edit_clipboard.desc", EFF, Bind::None),
-    eff(Act::EffEditPattern, "key.effortless.edit_pattern.desc", EFF, Bind::None),
-    eff(Act::EffMoveLeft, "key.effortless.move_left.desc", CLIP, Bind::Key(KeyCode::ArrowLeft)),
-    eff(Act::EffMoveRight, "key.effortless.move_right.desc", CLIP, Bind::Key(KeyCode::ArrowRight)),
-    eff(Act::EffMoveForward, "key.effortless.move_forward.desc", CLIP, Bind::Key(KeyCode::ArrowUp)),
-    eff(Act::EffMoveBackward, "key.effortless.move_backward.desc", CLIP, Bind::Key(KeyCode::ArrowDown)),
-    eff(Act::EffMoveUp, "key.effortless.move_up.desc", CLIP, Bind::Key(KeyCode::PageUp)),
-    eff(Act::EffMoveDown, "key.effortless.move_down.desc", CLIP, Bind::Key(KeyCode::PageDown)),
-    eff(Act::EffRotateX, "key.effortless.rotate_x.desc", CLIP, Bind::None),
-    eff(Act::EffRotateY, "key.effortless.rotate_y.desc", CLIP, Bind::None),
-    eff(Act::EffRotateZ, "key.effortless.rotate_z.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorX, "key.effortless.mirror_x.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorY, "key.effortless.mirror_y.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorZ, "key.effortless.mirror_z.desc", CLIP, Bind::None),
     // 精妙背包（SBPKeybinds）：开关升级要同时按着 Alt
     eff(Act::PackOpen, "key.sophisticatedbackpacks.open_backpack", SBP, Bind::Key(KeyCode::KeyK)),
     eff(Act::PackInteract, "key.sophisticatedbackpacks.inventory_interaction", SBP, Bind::Key(KeyCode::KeyC)),
@@ -241,7 +194,6 @@ impl Act {
             Act::ProjectorFlip => "immersivepetroleum",
             Act::KgRack => "kaleidoscope_grilling",
             _ if category == GUNS => "pointblank",
-            _ if category == EFF || category == CLIP => "effortless",
             _ if category == SBP => "sophisticatedbackpacks",
             _ if category == WB => "warbornrenewed",
             _ => return None,
@@ -310,8 +262,6 @@ pub struct Options {
     pub cursor_changes: bool,
     /// 配方书（工作台和背包、熔炉、高炉、烟熏炉）：开着没、只看能做的没。
     pub recipe_book: [[bool; 2]; 4],
-    /// 轻松建造的设置（各模式的选项、被动模式、预览、图案预设、剪贴板收藏）。
-    pub effortless: crate::effortless::Config,
     /// 10–260，260 = 不限。
     pub framerate_limit: u32,
     pub vsync: bool,
@@ -380,7 +330,6 @@ impl Default for Options {
             invert_y: false,
             cursor_changes: true,
             recipe_book: [[false; 2]; 4],
-            effortless: Default::default(),
             framerate_limit: UNLIMITED,
             vsync: false,
             inactivity_afk: true,
@@ -873,7 +822,7 @@ mod tests {
             world::old::choose(&[]).unwrap();
             assert_eq!((o.acts(r), o.acts(h)), (vec![], vec![]));
             assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
-            assert!(keys().all(|k| k.category != GUNS && k.category != EFF && k.act != Act::DrawBack), "设置里也不列");
+            assert!(keys().all(|k| k.category != GUNS && k.act != Act::DrawBack), "设置里也不列");
         });
     }
 

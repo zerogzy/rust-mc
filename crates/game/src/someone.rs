@@ -51,8 +51,6 @@ pub struct Someone {
     pub who: String,
     pub shows: Vec<crate::Show>,
     pub arms: crate::guns::Arms,
-    pub builds: crate::effortless::History,
-    pub built: Option<crate::effortless::Built>,
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
@@ -104,8 +102,6 @@ impl Someone {
             who: me.name.clone(),
             shows: Vec::new(),
             arms: Default::default(),
-            builds: Default::default(),
-            built: None,
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
@@ -156,8 +152,6 @@ impl Game {
             who,
             shows,
             arms,
-            builds,
-            built,
             gear,
             charge,
             client,
@@ -202,8 +196,6 @@ impl Game {
         swap(&mut self.shows, shows);
         swap(&mut self.arms, arms);
         self.arms.keep_numbering(arms);
-        swap(&mut self.builds, builds);
-        swap(&mut self.built, built);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);

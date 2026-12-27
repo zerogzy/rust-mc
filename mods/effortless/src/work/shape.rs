@@ -3,6 +3,7 @@
 //! DiagonalLine、DiagonalWall、SlopeFloor、Circle、Cylinder、Sphere、Pyramid、Cone）一条条抄的算法；只是不建对象，直接算。
 
 use glam::{DVec3, IVec3};
+use modapi::building::world;
 use serde::{Deserialize, Serialize};
 use world::fast::Set;
 

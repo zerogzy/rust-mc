@@ -3,6 +3,7 @@
 
 use crate::screens::{Input, Key};
 use crate::{App, mouse_number, wheel};
+use modapi::client::actions::ClientAction;
 use modapi::client::event::{ClientBus, ClientTickPost, ClientTickPre, TickInfo};
 use modapi::client::key::Mods;
 use winit::event::{ElementState, Ime, WindowEvent};
@@ -58,8 +59,6 @@ impl App {
                 Parts(_) => "rust_mc:gun_parts",
                 Print(_) => "rust_mc:gun_printer",
                 Home(_) => "rust_mc:home",
-                Wheel(_) => "rust_mc:build_wheel",
-                Build(_) => "rust_mc:build",
                 Pack(_) => "rust_mc:backpack",
                 Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
@@ -121,6 +120,9 @@ impl App {
         for _ in 0..std::mem::take(&mut self.ui.clicks) + bus.screens().take_sounds() {
             self.fx.sounds.click();
         }
+        for a in bus.take_actions() {
+            self.client_action(a);
+        }
         if let Some(t) = bus.screens().take_clipboard()
             && let Some(s) = self.egui_state.as_mut()
         {
@@ -175,6 +177,35 @@ impl App {
                 self.set_grab(true);
                 self.hold_pressed();
             }
+        }
+    }
+
+    /// 模组要客户端当场做的一件（effortless-mod）。
+    fn client_action(&mut self, a: ClientAction) {
+        let words = |g: &crate::gui::Gui, t: &modapi::Text| {
+            let text = t.render(&|k: &str, args: &[String]| g.fill(k, &args.iter().map(String::as_str).collect::<Vec<_>>()));
+            (text, 0xFF00_0000 | t.outer_color().unwrap_or(0xFF_FFFF))
+        };
+        match a {
+            ClientAction::Chat(t) => {
+                let now = self.camera.game.ticks;
+                if let Some(g) = self.gui.as_mut() {
+                    let (text, color) = words(g, &t);
+                    g.chat.add(text, color, now);
+                }
+            }
+            ClientAction::Overlay(t) => {
+                if let Some(g) = self.gui.as_mut() {
+                    let text = words(g, &t).0;
+                    let ticks = if text.is_empty() { 0 } else { 60 };
+                    g.message = (text, ticks);
+                }
+            }
+            ClientAction::Sound { category, name, pos, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
+                Some(c) => self.fx.sounds.play(c, &name, pos.map(|p| p.as_vec3()), volume, pitch),
+                None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
+            },
+            ClientAction::Swing => self.camera.hands.swing.start(),
         }
     }
 
@@ -279,7 +310,7 @@ mod tests {
 /// 世界不走刻时的一个客户端刻：之前、模组界面的每刻、之后。`player` 有 = 暂停，没有 = 标题画面。
 pub(crate) fn idle_tick(bus: &ClientBus, player: Option<(&sim::player::Player, &crate::inventory::Inventory)>, ui: &mut crate::screens::Ui) {
     let p = player.map(|(p, inv)| crate::modclient::ClientPlayer::new(p, inv));
-    let mut ev = TickInfo { in_world: p.is_some(), paused: p.is_some(), player: p.as_ref().map(|p| p as _) };
+    let mut ev = TickInfo { in_world: p.is_some(), paused: p.is_some(), player: p.as_ref().map(|p| p as _), ..Default::default() };
     bus.fire::<ClientTickPre>(&mut ev);
     ui.tick();
     bus.fire::<ClientTickPost>(&mut ev);

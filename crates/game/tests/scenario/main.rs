@@ -19,6 +19,7 @@ mod limited_crafting;
 mod menu_actions;
 mod time_service;
 mod riding;
+mod mod_edit;
 mod mod_server_commands;
 mod multi_player;
 mod open_to_lan;

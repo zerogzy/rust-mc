@@ -1,10 +1,9 @@
-//! 场景测试：枪和成片放置走整帧的入口，每一刻的权威状态相同（openspec 变更 game-mods design.md D7）。
+//! 场景测试：枪走整帧的入口，每一刻的权威状态相同（openspec 变更 game-mods design.md D7）。
 //!
 //! 和 `scenario_game_tick_trace.rs` 一样，环境变量 `RMC_TRACE_OUT` 给一个目录就把记录写进去：
 //! 规则从 `client` 搬进 `game` 前后各写一份，逐行比。枪上记的组装是表里的编号，写成内容再记。
 
 use crate::camera::Controller;
-use crate::effortless::shape::Mode;
 use crate::interact::EditWorld;
 use crate::options::Act;
 use crate::testkit::Flat;
@@ -66,33 +65,23 @@ fn reset(c: &mut Controller, w: &mut Flat) {
     }
 }
 
-/// 一份记录，和各种事各发生了几次：花弹药、打到动物、方块变了、有飞行物、成片放了、撤销了。
-fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
+/// 一份记录，和各种事各发生了几次：花弹药、打到动物、方块变了、有飞行物。
+fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 4]) {
     let mut c = Controller::new(FEET, mode);
     c.game.time.set(6000.0);
     (c.game.time.speed, c.game.time.paused) = (1.0, false);
     let mut w = Flat::default();
     let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
     let mut k = Rand(seed);
-    let mut seen = [0; 6];
+    let mut seen = [0; 4];
     let mut out = Vec::new();
     let mut down = [false; 2];
     for t in 0..TICKS {
         if t % 300 == 0 {
-            c.eff.set_mode(Mode::Disabled);
             reset(&mut c, &mut w);
         }
-        // 前 200 刻打枪，后 100 刻成片放置
-        let building = t % 300 >= 200;
-        if t % 300 == 200 {
-            for (i, a) in [Act::Attack, Act::Use].into_iter().enumerate() {
-                down[i] = false;
-                c.act(a, false);
-            }
-            c.eff.set_mode([Mode::Line, Mode::Wall, Mode::Cuboid][k.below(3) as usize]);
-        }
-        if k.chance(3) || t % 300 == 200 {
-            let n = if building { 4 + k.below(4) } else { k.below(4) } as usize;
+        if k.chance(3) {
+            let n = k.below(4) as usize;
             if let Some(n) = { let Controller { guns, game, .. } = &mut c; guns.select(&game.inv, n) } {
                 c.game.inv.selected = n;
             }
@@ -105,13 +94,13 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
             p.x_rot = (-(d.y / d.length().max(1e-6)).asin()).to_degrees() as f32;
         }
         for (i, a) in [Act::Attack, Act::Use].into_iter().enumerate() {
-            if k.chance(if building { 25 } else if i == 0 { 15 } else { 5 }) {
+            if k.chance(if i == 0 { 15 } else { 5 }) {
                 down[i] = !down[i];
                 c.act(a, down[i]);
             }
         }
         for (a, p) in [(Act::Reload, 6), (Act::FireMode, 2), (Act::ScopeSwitch, 2), (Act::Inspect, 1)] {
-            if !building && k.chance(p) {
+            if k.chance(p) {
                 c.act(a, true);
             }
         }
@@ -120,12 +109,6 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
         let ammo = |c: &Controller| c.game.inv.items.iter().flatten().filter(|s| s.name().starts_with("ammo") || s.name() == "smaw_rocket").map(|s| s.count as u32).sum::<u32>();
         let (health, blocks, before) = (c.game.mobs.list.iter().map(|m| m.health).sum::<f32>(), w.0.clone(), ammo(&c));
         c.frame(0.05, &mut w, &mut fx);
-        let mut undone = false;
-        if building && k.chance(6) {
-            let had = w.0.clone();
-            c.eff_history(k.chance(35), &mut w);
-            undone = w.0 != had;
-        }
         let g = &c.game;
         let p = &g.player;
         let mut s = format!("{t} 格{} 疾跑{} 玩家{:?} 血{} 饱{}", g.inv.selected, p.sprinting, p.pos, p.vitals.health, p.vitals.food);
@@ -140,20 +123,18 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
         write!(s, " 方块{:?}", w.0.iter().collect::<std::collections::BTreeMap<_, _>>()).unwrap();
         seen[0] += (ammo(&c) < before) as u32;
         seen[1] += (g.mobs.list.iter().map(|m| m.health).sum::<f32>() < health) as u32;
-        seen[2] += (!building && w.0 != blocks) as u32;
+        seen[2] += (w.0 != blocks) as u32;
         seen[3] += (!c.guns.missiles.is_empty()) as u32;
-        seen[4] += (building && !undone && w.0 != blocks) as u32;
-        seen[5] += undone as u32;
         out.push(s);
     }
     (out, seen)
 }
 
-// game-authority / 枪由权威一侧结算、成片放置由权威一侧结算：和搬之前逐刻相同
+// game-authority / 枪由权威一侧结算：和搬之前逐刻相同
 #[test]
-fn 开枪和成片放置每刻结果相同() {
+fn 开枪每刻结果相同() {
     let dir = std::env::var_os("RMC_TRACE_OUT").map(std::path::PathBuf::from);
-    let mut all = [0; 6];
+    let mut all = [0; 4];
     for (seed, mode) in [(31, GameMode::Survival), (32, GameMode::Survival), (33, GameMode::Creative)] {
         let (a, seen) = trace(seed, mode);
         let (b, _) = trace(seed, mode);
@@ -167,8 +148,8 @@ fn 开枪和成片放置每刻结果相同() {
             std::fs::write(d.join(format!("mods-{seed}.txt")), a.join("\n")).unwrap();
         }
     }
-    println!("弹药 打中 打碎 飞行物 成片 撤销：{all:?}");
-    for (n, what) in all.into_iter().zip(["花弹药", "打到动物", "打坏方块", "飞行物", "成片放置", "撤销"]) {
+    println!("弹药 打中 打碎 飞行物：{all:?}");
+    for (n, what) in all.into_iter().zip(["花弹药", "打到动物", "打坏方块", "飞行物"]) {
         assert!(n > 0, "前提：记录里应有{what}，一次也没有");
     }
 }
