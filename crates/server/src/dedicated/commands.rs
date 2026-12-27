@@ -4,6 +4,7 @@ use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
 use protocol::{GameProfile, Uuid, is_valid_player_name};
 use sim::commands::{Ban, NameAndId, Outcome, ServerHost};
+use sim::gamerules::Rule;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use std::time::{Duration, Instant};
 
@@ -65,6 +66,24 @@ impl DedicatedServer {
             self.state.stop_at = self.state.stop_at.map(|at| at + STOP_NOTICE);
         }
         self.after_commands();
+    }
+
+    /// 冲刺完了：说在日志里，也告诉在线的管理员（`finishTickSprint` 以服务器的名义 `sendSuccess(…, true)`）。
+    pub(super) fn report_sprint(&mut self) {
+        let lv = &mut self.level.game.lv;
+        let Some((per_second, per_tick)) = lv.tick.report.take() else { return };
+        let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];
+        let message = Text::TranslatableWith { key: "commands.tick.sprint.report", args };
+        self.state.log(message.clone());
+        if !self.state.console_informs_admins() || !lv.game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+            return;
+        }
+        let line = chat::component(&Text::TranslatableWith { key: "chat.type.admin", args: vec![Text::Literal("Server".into()), message] });
+        for p in &self.state.online {
+            if self.state.player_list.is_op(&p.profile) {
+                let _ = p.connection.send(chat::system(line.clone()));
+            }
+        }
     }
 
     /// 命令执行时世界和名单各借着一半，对方那一半的事留到这里：改了管理员的换权限，要存盘的存。
