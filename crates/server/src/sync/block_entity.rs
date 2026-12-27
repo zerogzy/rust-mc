@@ -103,7 +103,7 @@ impl BlockEntities {
         for p in players {
             let (seen, local) = (&mut p.seen.chunk, p.connection.is_memory_connection());
             for &c in self.cols.keys().chain(changed.keys().filter(|c| !self.cols.contains_key(*c))) {
-                if !(if local { seen.local() } else { seen.sender.sent(c) }) {
+                if !(if local { seen.local(c) } else { seen.sender.sent(c) }) {
                     continue;
                 }
                 let packet = if seen.entities.insert(c) {

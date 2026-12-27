@@ -1,0 +1,156 @@
+//! 场景测试：联机时骑乘（openspec 变更 net-mounts，`specs/net-mounts/spec.md`）。
+//! 只看服务端怎么检查的在 `crates/game/tests/scenario/net_mounts.rs`。
+
+use crate::options::Act;
+use crate::scenario_player_movement::Pair;
+use crate::scenario_player_sync::Stage;
+use crate::scenario_remote_world::{Remote, TempDir, person};
+use crate::testkit::Flat;
+use glam::DVec3;
+use net::Scheme;
+use protocol::game::player::ServerboundRide;
+use server::DedicatedServer;
+use server::sync::entity::{Class, wire};
+use sim::mob::Kind;
+use sim::player::Keys;
+
+const AT: DVec3 = DVec3::new(4.5, 64.0, 2.5);
+
+/// 乙骑上驯鹿，在哪只上。
+fn rider(s: &mut Stage) -> (u32, u32) {
+    let yi = s.join("乙", AT);
+    let deer = s.g.mobs.spawn(Kind::Reindeer, AT, false, false);
+    s.on(yi, |g, _| g.ride = Some(deer));
+    (yi, deer)
+}
+
+/// 甲看见乙正好在坐骑背上，这一刻插值的两头都是。
+#[track_caller]
+fn seated(s: &Stage, yi: u32, deer: u32, when: &str) {
+    let (p, m) = (&s.copy(yi).expect("看得见乙").player, s.r.entities.mob(deer).expect("看得见驯鹿"));
+    let up = DVec3::Y * Kind::Reindeer.seat();
+    assert!(p.pos.distance(m.pos + up) < 0.001 && p.old_pos.distance(m.old + up) < 0.001, "{when}：人 {} → {}，驯鹿 {} → {}", p.old_pos, p.pos, m.old, m.pos);
+}
+
+// net-mounts / 看得见谁骑着谁 / 别人骑着走、别人下来
+#[test]
+fn 别人骑着走再下来() {
+    let mut s = Stage::new();
+    let (yi, deer) = rider(&mut s);
+    s.tick();
+    s.press(yi, Keys { forward: true, ..Default::default() });
+    for t in 0..40 {
+        s.tick();
+        seated(&s, yi, deer, &format!("第 {t} 刻"));
+    }
+    let far = s.r.entities.mob(deer).unwrap().pos.distance(AT);
+    assert!(far > 3.0, "前提：驯鹿走开了，{far}");
+
+    s.press(yi, Keys { shift: true, ..Default::default() });
+    s.tick();
+    s.press(yi, Keys::default());
+    s.tick();
+    let deer = s.g.mobs.find(deer).unwrap();
+    s.g.mobs.list[deer].pos += DVec3::Z * 5.0;
+    // 位置隔几刻才发一次
+    for _ in 0..8 {
+        s.tick();
+    }
+    let real = s.g.body_of(yi).unwrap().pos;
+    assert_eq!(s.copy(yi).unwrap().player.pos, real, "不再跟着驯鹿");
+}
+
+// net-mounts / 看得见谁骑着谁 / 后来才进来
+#[test]
+fn 后来才进来() {
+    let mut s = Stage::new();
+    let (yi, deer) = rider(&mut s);
+    // 甲还没收到过任何东西
+    for _ in 0..5 {
+        s.g.tick_all(&mut s.w, &mut [] as &mut [(u32, game::NoHost)]);
+    }
+    s.tick();
+    seated(&s, yi, deer, "头一次看见");
+}
+
+/// Alice 在专用服务器里骑上驯鹿，两边都知道了。
+fn mounted(server: &mut DedicatedServer, home: &TempDir) -> (Remote, u32) {
+    let mut a = Remote::enter(server, home, Scheme::Quic);
+    let at = a.settle(server);
+    let deer = person(server, |g| {
+        let deer = g.mobs.spawn(Kind::Reindeer, at, false, false);
+        g.ride = Some(deer);
+        deer
+    });
+    let deer = deer.expect("Alice 在世界里");
+    a.wait(server, "客户端知道自己骑上了", |_, r| r.c.replica.entities.mounts.driving.is_some());
+    assert_eq!(a.c.game.ride, Some(deer));
+    (a, deer)
+}
+
+/// 服务器那边驯鹿在哪。
+fn there(server: &mut DedicatedServer, deer: u32) -> DVec3 {
+    person(server, |g| g.mobs.get(deer).expect("驯鹿还在").pos).expect("Alice 在世界里")
+}
+
+fn here(a: &Remote) -> DVec3 {
+    a.c.replica.entities.mounts.driving.as_ref().expect("骑着").pos
+}
+
+// net-mounts / 自己骑的坐骑在客户端算 / 按下就动
+#[test]
+fn 按下就动() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (mut a, deer) = mounted(&mut server, &home);
+    let from = here(&a);
+    a.c.act(Act::Forward, true);
+    // 服务器一刻也不走
+    for _ in 0..3 {
+        a.alone();
+    }
+    let to = here(&a);
+    assert!(to.distance(from) > 0.1, "从 {from} 只到 {to}");
+    assert_eq!(a.c.replica.entities.mob(deer).unwrap().pos, to, "画面上的也是");
+    assert_eq!(a.pos(), to + DVec3::Y * Kind::Reindeer.seat(), "人在背上");
+}
+
+// net-mounts / 自己骑的坐骑在客户端算 / 走一段两边一样、按潜行下来
+#[test]
+fn 走一段两边一样再下来() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (mut a, deer) = mounted(&mut server, &home);
+    let from = here(&a);
+    a.c.act(Act::Forward, true);
+    let mut high = 0.0f64;
+    for t in 0..100 {
+        a.c.act(Act::Jump, t % 30 > 15);
+        a.c.game.player.y_rot += if t % 10 < 3 { 5.0 } else { 0.0 };
+        a.frame(&mut server);
+        high = high.max(here(&a).y - from.y);
+    }
+    a.c.act(Act::Jump, false);
+    a.c.act(Act::Forward, false);
+    a.wait(&mut server, "停下来两边一样", |s, r| there(s, deer) == here(r));
+    assert!(here(&a).distance(from) > 5.0 && high > 0.5, "前提：走开了、跳过了：{from} → {}，最高 {high}", here(&a));
+    assert_eq!(a.c.replica.entities.mounts.pulls(), 0, "拉回过");
+
+    a.c.act(Act::Sneak, true);
+    a.wait(&mut server, "两边都下来了", |s, r| r.c.game.ride.is_none() && person(s, |g| g.ride) == Some(None));
+    a.c.act(Act::Sneak, false);
+    let beside = person(&mut server, |g| (g.player.pos - g.mobs.get(deer).unwrap().pos).with_y(0.0).length()).unwrap();
+    assert!(beside > 0.5 && beside < 3.0, "在旁边：{beside}");
+    a.walk(&mut server);
+}
+
+// net-mounts / 服务端检查坐骑的移动：不是有限的数就断开
+#[test]
+fn 坐骑的位置不是数() {
+    let mut s = Pair::new(AT, Flat::default());
+    s.conn.send(ServerboundRide { vehicle: wire(Class::Mob, 1), pulls: 0, seq: 1, x: f64::INFINITY, y: 64.0, z: 0.5, y_rot: 0.0, on_ground: true }).unwrap();
+    for _ in 0..3 {
+        s.serve();
+    }
+    assert!(s.lost, "应当断开");
+}
