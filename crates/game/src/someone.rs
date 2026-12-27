@@ -259,6 +259,12 @@ impl Game {
         me.into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| Person { id: o.id, me: &o.me, player: &o.player, inv: &o.inv, swings: o.hands_on.swings }))
     }
 
+    /// 在场的谁骑着哪只生物：(玩家, 生物)。
+    pub fn riders(&self) -> impl Iterator<Item = (u32, u32)> {
+        let me = self.ride.filter(|_| self.present).map(|m| (self.id, m));
+        me.into_iter().chain(self.others.iter().filter(|o| o.present).filter_map(|o| Some((o.id, o.ride?))))
+    }
+
     /// 让 `id` 换到 [`Game::player`]、[`Game::inv`] 这些字段上，跑 `f`，再换回来。不在场就不跑，返回 None。
     /// 里面不能进人、走人。
     pub fn as_player<R>(&mut self, id: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {

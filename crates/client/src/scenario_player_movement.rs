@@ -11,21 +11,21 @@ use server::level_server::{EmbeddedHooks, Server};
 use sim::player::{GameMode, Keys, Options, Player};
 use world::STONE;
 
-struct Pair {
+pub(crate) struct Pair {
     g: Game,
     server: Server,
     /// 服务端的世界，客户端的拿来对着算（方块一样）。
     w: Flat,
-    conn: ClientConnection,
+    pub(crate) conn: ClientConnection,
     me: Player,
     position: Position,
     /// 收到几次 `player_position`。
     corrected: usize,
-    lost: bool,
+    pub(crate) lost: bool,
 }
 
 impl Pair {
-    fn new(pos: DVec3, w: Flat) -> Pair {
+    pub(crate) fn new(pos: DVec3, w: Flat) -> Pair {
         let mut g = Game::new(pos, GameMode::Survival);
         g.player.on_ground = true;
         g.spawned = true;
@@ -39,7 +39,7 @@ impl Pair {
     }
 
     /// 服务端一刻，发来的客户端照做。
-    fn serve(&mut self) {
+    pub(crate) fn serve(&mut self) {
         self.conn.tick(&mut ());
         for e in self.server.receive(&mut self.g, &mut EmbeddedHooks) {
             if let ServerEvent::Packet { connection, packet } = e {

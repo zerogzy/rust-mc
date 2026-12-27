@@ -1,0 +1,10 @@
+[package]
+name = "modload"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jvmbridge = { path = "../jvmbridge" }
+modjar.workspace = true
+modlist = { path = "../modlist" }
+sim.workspace = true
