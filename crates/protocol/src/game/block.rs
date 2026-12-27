@@ -130,7 +130,7 @@ game_packet! {
 
 wire_enum! {
     /// 不是容器的整页界面。
-    PageKind / PageKindCodec { Paint, Name, Text, Config, Print }
+    PageKind / PageKindCodec { Paint, Name, Text, Config, Print, Computer }
 }
 
 game_packet! {
@@ -138,6 +138,17 @@ game_packet! {
     "rmc:open_page" ClientboundOpenPage {
         pos: BlockPos = BLOCK_POS,
         page: PageKind = PageKindCodec,
+    }
+}
+
+game_packet! {
+    /// 打开 CC 电脑的终端（openspec 变更 net-computers D2）。
+    "rmc:open_cc" ClientboundOpenCc {
+        /// 口袋电脑没有方块，这里是 0。
+        pos: BlockPos = BLOCK_POS,
+        /// 第几台电脑。
+        id: u32 = VAR_U32,
+        pocket: bool = BOOL,
     }
 }
 
@@ -175,6 +186,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundBlockChangedAck>(WORLD)
         .add::<ClientboundOpenSignEditor>(CHUNK)
         .add::<ClientboundOpenPage>(CHUNK)
+        .add::<ClientboundOpenCc>(CHUNK)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -195,6 +207,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundBlockChangedAck { sequence: 41 }),
         s2c(ClientboundOpenSignEditor { pos: [8, 64, 8], slot: SignTextSlot::Front }),
         s2c(ClientboundOpenPage { pos: [-8, 64, 8], page: PageKind::Print }),
+        s2c(ClientboundOpenCc { pos: [0; 3], id: 70_000, pocket: true }),
         c2s(ServerboundSignUpdate {
             pos: [8, 64, 8],
             lines: ["第一行".into(), String::new(), "x".repeat(MAX_SIGN_LINE), "end".into()],
