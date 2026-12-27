@@ -26,6 +26,7 @@ pub mod waypoint;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use crate::predict::blocks::Confirmed;
 use ::game::Action;
 use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
@@ -119,6 +120,14 @@ impl Replica {
                 self.lost = Some(reason);
             }
         }
+    }
+
+    /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
+    /// 方块照服务器说的：照自己先挖掉的算，服务器不许的话，掉落物已经陷下去了，服务器那边却没动过，不会来纠正。
+    pub fn fly(&mut self) {
+        let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
+        self.entities.fly(&w, &border);
+        self.objects.fly(&w, &border);
     }
 
     /// 进了游戏阶段，配置阶段收到的是这些。
@@ -300,6 +309,7 @@ impl Local {
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), w);
+            self.server.foresee(game, t.ran, w);
             self.server.send(game);
             self.server.send_positions(game);
             self.payloads(game);
@@ -308,10 +318,14 @@ impl Local {
 
     fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
         to.tick();
+        let ran = to.level.tick_rate.runs();
         if self.remote {
-            t.ran = to.level.tick_rate.runs();
+            t.ran = ran;
         }
         deliver(&mut self.connection, to);
+        if ran {
+            to.fly();
+        }
         to.entities.settle(true);
         if self.remote {
             self.shadow(game, to);
