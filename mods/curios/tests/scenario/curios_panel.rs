@@ -63,7 +63,7 @@ fn g_opens_only_in_world() {
     let opens = |in_world| {
         let k = ClientContent::of(&hooks).keys().iter().find(|k| k.name() == "key.curios.open").expect("应有按键");
         k.press();
-        bus.fire::<ClientTickPost>(&mut TickInfo { in_world, paused: false, player: None });
+        bus.fire::<ClientTickPost>(&mut TickInfo { in_world, ..Default::default() });
         bus.take_screen_cmds().iter().filter(|c| matches!(c, ScreenCmd::OpenSidePanel)).count()
     };
     assert_eq!(opens(true), 1);

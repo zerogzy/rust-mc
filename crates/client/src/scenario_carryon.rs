@@ -313,7 +313,7 @@ impl Rig {
             k.release();
         }
         self.p.keys.shift = shift;
-        crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.p, &self.inv, &self.lv);
+        crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.p, &self.inv, &self.w, &mut self.lv, [false; 2]);
         crate::hooks::payload_tick(&mut self.p, &mut self.inv, &mut self.w, &mut self.lv, &mut None);
         let state = self.lv.hooks.attachment::<carryon::State>("carryon:state").expect("应登记了附件 carryon:state");
         let down = self.p.attachments.get(state).is_some_and(|s| s.key_pressed);

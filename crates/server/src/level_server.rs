@@ -337,11 +337,6 @@ impl Server {
                                     g.act(action, w);
                                 }
                             }
-                            Got::Build(b) => {
-                                if let Some(r) = crate::building::run(g, w, b) {
-                                    let _ = from.send_payloads_filtered(crate::building::RevertedPayload(r));
-                                }
-                            }
                         });
                     }
                     continue;

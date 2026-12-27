@@ -9,7 +9,6 @@ mod click_thing;
 pub mod cmd;
 pub mod command;
 pub mod drops;
-pub mod effortless;
 pub mod extra;
 pub mod gear;
 pub mod guns;

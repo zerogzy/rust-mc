@@ -61,6 +61,51 @@ pub use sim::hooks::{MobSnap, Payload};
 pub use sim::hooks::{BlockSnapshot, Hands};
 // curios-mod：给玩家加格子（design.md D1、D2）
 pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
+// effortless-mod：模组自己做一批改动（design.md D4）
+pub use sim::hooks::{EditCx, PlayerItems};
+/// 在 [`Cmd::Edit`]、每刻事件的预演里照玩家的样子选点、放、挖、用方块用得着的（effortless-mod design.md D4）：
+/// 模块的分法照引擎里的，用的时候 `use modapi::building::{sim, world}`。
+pub mod building {
+    pub mod sim {
+        pub use sim::Aabb;
+        pub mod collide {
+            pub use sim::collide::{pick_block, pick_fluid};
+        }
+        pub mod item {
+            pub use sim::item::{Slot, Stack, put};
+        }
+        pub mod level {
+            pub use sim::level::Event;
+        }
+        pub mod place {
+            pub use sim::place::{Edits, Use, dir_of};
+        }
+        pub mod player {
+            pub use sim::player::{GameMode, Player};
+        }
+        pub mod rules {
+            pub use sim::rules::{can_harvest, mine_speed};
+        }
+        pub mod turn {
+            pub use sim::turn::{mirror_state, rotate_state};
+        }
+        pub mod uses {
+            pub use sim::uses::{Did, Hand};
+        }
+        pub mod vitals {
+            pub use sim::vitals::Cause;
+        }
+    }
+    pub mod world {
+        pub use world::{AIR, BlockId, name_of};
+        pub mod blocks {
+            pub use world::blocks::{flag, reg};
+        }
+        pub mod fast {
+            pub use world::fast::{Map, Set};
+        }
+    }
+}
 /// 地图物品的图（`MapItemSavedData`）。
 pub use sim::level::BlockEntity;
 /// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。

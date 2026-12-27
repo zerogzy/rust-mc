@@ -225,6 +225,18 @@ impl GuiGraphics for ModGfx<'_> {
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         self.gui.fill(key, args)
     }
+    fn set_alpha(&mut self, alpha: f32) -> f32 {
+        std::mem::replace(&mut self.cv.alpha, alpha)
+    }
+    fn fill_quad(&mut self, corners: [(f32, f32); 4], color: u32) {
+        self.cv.poly(corners, color);
+    }
+    fn fill_gradient(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, top: u32, bottom: u32) {
+        self.cv.gradient(x0 as f32, y0 as f32, x1 as f32, y1 as f32, top, bottom);
+    }
+    fn split(&mut self, s: &str, width: i32) -> Vec<String> {
+        self.gui.wrap(s, width as f32)
+    }
 }
 
 #[cfg(test)]

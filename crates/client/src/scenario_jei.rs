@@ -4,7 +4,7 @@
 
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
-use crate::gui::overlay::{In, Pointer, Source, dispatch, view};
+use crate::gui::overlay::{In, Pointer, dispatch, view};
 use crate::gui::screen::{Screen, Tab};
 use crate::testkit::{Flat, recipe_table};
 use ::game::Game;
