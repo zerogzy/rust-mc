@@ -130,6 +130,8 @@ pub struct Renderer {
     pack_scene: pack::Scene,
     ui: egui_ash_renderer::Renderer<egui_ash_renderer::allocator::DefaultAllocator>,
     ui_pool: vk::CommandPool,
+    /// 面板还没用上的贴图增量。窗口最小化、交换链过期的那一帧不画，要留到下一帧。
+    ui_textures: egui::TexturesDelta,
     policy: PresentPolicy,
     size: (u32, u32),
     needs_rebuild: bool,
@@ -227,6 +229,7 @@ impl Renderer {
                 pack_scene: Default::default(),
                 ui,
                 ui_pool,
+                ui_textures: Default::default(),
                 policy,
                 size,
                 needs_rebuild: false,
@@ -470,7 +473,7 @@ impl Renderer {
     pub fn render(
         &mut self,
         world: Option<(&mut FrameInput, &Environment)>,
-        ui: Option<UiFrame>,
+        mut ui: Option<UiFrame>,
         gui: &GuiDraw,
         removals: &mut Vec<[i32; 4]>,
         meshes: &mut VecDeque<TerrainMesh>,
@@ -478,6 +481,9 @@ impl Renderer {
         late: &mut dyn FnMut(&mut FrameInput, &mut pack::Scene),
     ) -> Result<FrameResult, vk::Result> {
         profile::zone!("render");
+        if let Some(u) = &mut ui {
+            self.ui_textures.append(std::mem::take(&mut u.textures));
+        }
         if self.size.0 == 0 || self.size.1 == 0 {
             return Ok(FrameResult { presented: false, gpu_ms: None });
         }
@@ -520,11 +526,9 @@ impl Renderer {
             self.post.poll_changes();
 
             // 面板贴图更新（它自己提交，要在录制之前）。
-            if let Some(u) = &ui {
-                for (id, deltas) in &u.textures.set {
-                    for delta in deltas.iter() {
-                        let _ = self.ui.set_texture(self.gpu.queue, self.ui_pool, *id, delta);
-                    }
+            for (id, deltas) in self.ui_textures.set.drain() {
+                for delta in &deltas {
+                    let _ = self.ui.set_texture(self.gpu.queue, self.ui_pool, id, delta);
                 }
             }
 
@@ -779,10 +783,8 @@ impl Renderer {
             }
             f.queries_written = true;
 
-            if let Some(u) = &ui {
-                for id in &u.textures.free {
-                    let _ = self.ui.free_texture(*id);
-                }
+            for id in std::mem::take(&mut self.ui_textures.free) {
+                let _ = self.ui.free_texture(id);
             }
 
             let swapchains = [self.swapchain.handle];
@@ -810,6 +812,8 @@ pub fn hand_front(proj: glam::Mat4) -> glam::Mat4 {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
+        // egui 不许丢弃没用上的增量（带断言的编译里会 panic）
+        self.ui_textures.clear();
         // 后台还在建光影包的管线：叫停，等它把设备放开（正在编的那一条编完才停得下）
         self.closing.store(true, std::sync::atomic::Ordering::Relaxed);
         while std::sync::Arc::strong_count(&self.closing) > 1 {
