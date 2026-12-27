@@ -201,6 +201,7 @@ impl Game {
     fn hands_part<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, ran: bool) -> (bool, Ticked) {
         let alive = self.player.alive();
         self.player.vitals.asleep = self.sleep.is_some();
+        self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         let awake = alive && self.sleep.is_none();
         host.input(self, w, awake);
         if !alive {
@@ -235,7 +236,7 @@ impl Game {
         if let Some(r) = &mut riders {
             self.vehicle_before(r);
         }
-        crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        crate::bus::player_tick_near(self.ticks, Some(&self.mobs), &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         if let Some(r) = &riders {
             self.vehicle_after(r);
         }
@@ -253,6 +254,7 @@ impl Game {
         let kept = (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead.clone());
         let alive = self.player.alive();
         self.hands_on.mirror(hands);
+        self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         self.after_hands(w, true);
         let mut t = Ticked { events, ran: true, ..Default::default() };
         self.gear_part(w);
@@ -269,9 +271,6 @@ impl Game {
     fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
         crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
-        self.carry_tick(w);
-        // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
         self.steer_tick(w);
         let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);

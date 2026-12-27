@@ -618,6 +618,7 @@ dependencies = [
  "modapi",
  "modload",
  "modtest",
+ "serde",
  "world",
 ]
 
@@ -671,6 +672,7 @@ dependencies = [
  "assets",
  "audio",
  "base64 0.22.1",
+ "carryon",
  "computer",
  "diorama",
  "egui",
@@ -1457,6 +1459,7 @@ dependencies = [
 name = "ftbessentials"
 version = "0.1.0"
 dependencies = [
+ "carryon",
  "game",
  "glam",
  "modapi",

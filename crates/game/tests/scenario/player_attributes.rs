@@ -82,7 +82,7 @@ impl Play {
     }
 
     fn press(&mut self, keys: Keys) {
-        self.g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }, &mut self.w);
+        self.g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, look: None }, &mut self.w);
     }
 
     /// 站着不动，回到原点。

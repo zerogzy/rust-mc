@@ -6,10 +6,12 @@
 //!   文件名是注解里的名字，带 `client` 的是客户端配置，别的是 `LOCAL`
 //!
 //! 照搬的现象：分类的说明先 `push` 再 `comment`，所以落在这个分类第一个配置项的注释最上面，分类自己没有注释。
-//! 引擎里没有对应逻辑的配置项照样写进文件、照样校验，改了没有效果（design.md D5 的清单）。
+//! 没有移植对应逻辑的配置项照样写进文件、照样校验，改了没有效果（design.md D5 的清单）。
 
-use modapi::client::render::HaulRules;
-use modapi::{Cause, Cmd, ConfigBuilder, ConfigSpec, ConfigType, ConfigValue, Ctx, LivingIncomingDamage, Prio, Registrar};
+use crate::data::{Data, State};
+use crate::rules::Rules;
+use modapi::{Cause, ConfigBuilder, ConfigSpec, ConfigType, ConfigValue, Ctx, LivingIncomingDamage, Prio, Registrar};
+use std::sync::Arc;
 
 /// `CarryConfig$Client`
 #[derive(Clone)]
@@ -46,8 +48,8 @@ impl Client {
     }
 }
 
-/// `CarryConfig$Common$Settings` 里引擎有对应逻辑的项。
-struct Settings {
+/// `CarryConfig$Common$Settings` 里有效果的项。
+pub struct Common {
     max_distance: ConfigValue<f64>,
     max_entity_width: ConfigValue<f64>,
     max_entity_height: ConfigValue<f64>,
@@ -58,15 +60,16 @@ struct Settings {
     pickup_all_blocks: ConfigValue<bool>,
     slowness_in_creative: ConfigValue<bool>,
     heavy_entities: ConfigValue<bool>,
-    hit_while_carrying: ConfigValue<bool>,
+    pub hit_while_carrying: ConfigValue<bool>,
     stackable_entities: ConfigValue<bool>,
     entity_size_matters_stacking: ConfigValue<bool>,
     pickup_unbreakable_blocks: ConfigValue<bool>,
 }
 
-impl Settings {
-    fn rules(&self) -> HaulRules {
-        HaulRules {
+impl Common {
+    /// 现在的数值（每次用时现读）。
+    pub fn rules(&self) -> Rules {
+        Rules {
             max_distance: *self.max_distance.get(),
             max_entity_width: *self.max_entity_width.get(),
             max_entity_height: *self.max_entity_height.get(),
@@ -77,7 +80,6 @@ impl Settings {
             pickup_all_blocks: *self.pickup_all_blocks.get(),
             slowness_in_creative: *self.slowness_in_creative.get(),
             heavy_entities: *self.heavy_entities.get(),
-            hit_while_carrying: *self.hit_while_carrying.get(),
             stackable_entities: *self.stackable_entities.get(),
             entity_size_matters_stacking: *self.entity_size_matters_stacking.get(),
             pickup_unbreakable_blocks: *self.pickup_unbreakable_blocks.get(),
@@ -85,8 +87,8 @@ impl Settings {
     }
 }
 
-/// `CarryConfig$Common`：声明整个文件，把引擎有对应逻辑的项交给引擎（遗留衔接：Carry On 的逻辑迁成模组以后删）。
-pub fn register_common(r: &mut Registrar) {
+/// `CarryConfig$Common`：声明整个文件；受伤时放下的那一项当场接上。
+pub fn register_common(r: &mut Registrar, d: Data) -> Arc<Common> {
     let mut b = ConfigSpec::builder();
     let b = &mut b;
 
@@ -158,7 +160,8 @@ pub fn register_common(r: &mut Registrar) {
     b.pop();
 
     r.register_config_as(ConfigType::Local, std::mem::take(b), "carryon-common.toml");
-    let s = Settings {
+    r.on::<LivingIncomingDamage>(Prio::Normal, move |ev, c| player_attack(ev, c, d, *drop_carried_when_hit.get()));
+    Arc::new(Common {
         max_distance,
         max_entity_width,
         max_entity_height,
@@ -173,16 +176,16 @@ pub fn register_common(r: &mut Registrar) {
         stackable_entities,
         entity_size_matters_stacking,
         pickup_unbreakable_blocks,
-    };
-    r.legacy_haul_rules(move || s.rules());
-    r.on::<LivingIncomingDamage>(Prio::Normal, move |ev, c| player_attack(ev, c, *drop_carried_when_hit.get()));
+    })
 }
 
 /// `CommonEvents.playerAttack`（`LivingIncomingDamageEvent`）→ `CarryOnCommon.onPlayerAttacked`：玩家受伤时，配置
-/// `dropCarriedWhenHit` 开着，或者是卡在墙里，把搬着的放下。没搬着东西时引擎不理这条命令。
-fn player_attack(ev: &mut LivingIncomingDamage, c: &mut Ctx, drop_carried_when_hit: bool) {
-    if ev.entity.player().is_some() && (drop_carried_when_hit || ev.source == Cause::InWall) {
-        c.cmd(Cmd::LegacyCarryPlace);
+/// `dropCarriedWhenHit` 开着，或者是卡在墙里，把搬着的放下（下一刻放，没搬着东西时那一刻什么也不做）。
+fn player_attack(ev: &mut LivingIncomingDamage, c: &mut Ctx, d: Data, drop_carried_when_hit: bool) {
+    let Some(p) = ev.entity.player() else { return };
+    if drop_carried_when_hit || ev.source == Cause::InWall {
+        let s = p.player.attachments.get(d.state).copied().unwrap_or_default();
+        c.cmd(d.set_state(State { place: true, ..s }));
     }
 }
 

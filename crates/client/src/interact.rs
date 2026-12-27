@@ -54,7 +54,7 @@ pub struct Interact {
     told: Option<(IVec3, IVec3)>,
     digging: bool,
     using: bool,
-    input: Option<(sim::player::Keys, Option<IVec3>, bool, bool, Option<Look>)>,
+    input: Option<(sim::player::Keys, Option<IVec3>, bool, Option<Look>)>,
     /// 按住的键（每刻由 Controller 给；测试台不给，都是松开的）。
     pub keys: sim::player::Keys,
     /// 画面里别的玩家：编号、身体（联机时每刻由 Controller 给，活着又不旁观的）。
@@ -71,8 +71,6 @@ pub struct Interact {
     pub look: Option<Look>,
     /// 指着动物、展示框时离多远。
     aimed: Option<f64>,
-    /// 遗留：Carry On 的按键按着没有（`modkeys::carry_key_down`，每帧由 main.rs 给）；None 是解绑了，搬起时看潜行（mod-client-render D7）。
-    pub carry_key: Option<bool>,
 }
 
 impl Interact {
@@ -125,10 +123,10 @@ impl Interact {
         }
         self.tick_hit = pick(w, p, 1.0, self.look);
         self.aim(p, lv, b);
-        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, self.carry_key.unwrap_or(shift), self.look);
+        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, self.look);
         if self.input != Some(input) {
             self.input = Some(input);
-            act!(Action::PlayerInput { keys: input.0, aim: input.1, shift: input.2, carry: input.3, look: input.4 });
+            act!(Action::PlayerInput { keys: input.0, aim: input.1, shift: input.2, look: input.3 });
         }
         if self.using && !self.use_down {
             self.using = false;
@@ -159,14 +157,13 @@ impl Interact {
             return;
         }
 
-        // Carry On：抱着东西不能挖、不能打（hitWhileCarrying 开着就能）、不能中键
-        let hit = sim::haul::rules(&lv.hooks).hit_while_carrying;
-        if inv.carry.is_some() {
+        // 手被模组占着（carryon-logic design.md D5）：不能中键，模组不让打的也不能挖、不能打
+        if inv.hands.busy {
             self.pick_clicks = 0;
-            if !hit {
-                self.attack_clicks = 0;
-                abort!();
-            }
+        }
+        if inv.hands.no_attack {
+            self.attack_clicks = 0;
+            abort!();
         }
         let mut instant = false;
         while self.attack_clicks > 0 {
@@ -209,7 +206,7 @@ impl Interact {
             self.used(out);
         }
         // Minecraft.continueAttack
-        let down = !instant && self.attack_down && (inv.carry.is_none() || hit);
+        let down = !instant && self.attack_down && !inv.hands.no_attack;
         if !down {
             self.miss_time = 0;
         }
@@ -234,11 +231,11 @@ impl Interact {
 
     /// 玩家动不了手（死了、睡着）的那一刻：只把按住的键和准星告诉权威一侧，别的照上次说的。
     pub fn keys_only(&mut self) -> Option<Action> {
-        let (_, _, shift, carry, look) = self.input.unwrap_or_default();
-        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, carry, look);
+        let (_, _, shift, look) = self.input.unwrap_or_default();
+        let input = (self.keys, self.tick_hit.map(|h| h.pos), shift, look);
         (self.input != Some(input)).then(|| {
             self.input = Some(input);
-            Action::PlayerInput { keys: input.0, aim: input.1, shift, carry, look }
+            Action::PlayerInput { keys: input.0, aim: input.1, shift, look }
         })
     }
 
@@ -260,9 +257,6 @@ impl Interact {
         self.using = true;
         if let Some(n) = out.delay {
             self.right_click_delay = n;
-        }
-        if out.taken {
-            self.tick_mob = None;
         }
     }
 
@@ -329,7 +323,6 @@ mod tests {
     use crate::testkit::{Flat, Interact, nobody};
     use glam::{DVec3, IVec3};
     use sim::Blocks;
-    use sim::haul::Load;
     use sim::level::{Kind, Level};
     use sim::player::{GameMode, Player};
     use world::AIR;
@@ -344,11 +337,12 @@ mod tests {
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 48.0, true);
         let mut it = Interact::default();
         let mut lv = Level::new(1);
-        // 模组列表里有 carryon 才能搬（mod-client-render D7）
-        let carryon = modlist::ALL.iter().copied().filter(|m| m.id == "carryon").collect::<Vec<_>>();
-        lv.set_hooks(std::sync::Arc::new(sim::hooks::build(&carryon, &sim::hooks::Env::default()).expect("Carry On 应通过启动检查")));
+        let hooks = std::sync::Arc::new(sim::hooks::build(&[&carryon::MOD], &sim::hooks::Env::default()).expect("Carry On 应通过启动检查"));
+        lv.set_hooks(hooks.clone());
+        let load = |p: &Player| crate::testkit::carried(p, &hooks).cloned();
         let mut mobs = sim::mob::Mobs::new(1);
         let mut click = |it: &mut Interact, p: &mut Player, inv: &mut Inventory, w: &mut Flat, lv: &mut Level, shift: bool| {
+            crate::testkit::carry_key(p, &hooks, shift);
             it.press_use();
             it.tick(p, shift, inv, w, lv, &mut nobody(&mut mobs));
             it.ready_use();
@@ -359,27 +353,31 @@ mod tests {
         lv.restore(IVec3::new(0, 64, 1), Kind::Chest, full);
         // 没潜行：打开箱子，不抱
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv, false);
-        assert!(inv.carry.is_none());
+        assert!(load(&p).is_none());
         it.hands.events.clear();
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv, true);
-        assert!(matches!(inv.carry.as_deref(), Some(Load::Block { id, inside: Some(_), .. }) if *id == chest));
+        let held = load(&p).expect("应抱起了箱子");
+        assert!(matches!(&held, carryon::Carry::Block(b) if b.state == chest && b.entity.is_some()));
+        assert!(inv.hands.busy && inv.hands.no_attack);
         assert!(w.block(0, 64, 1) == AIR && !lv.entities.contains_key(&IVec3::new(0, 64, 1)));
         assert!(lv.events.iter().all(|e| !matches!(e, sim::level::Event::Pop { .. })));
-        assert!((inv.carry.as_ref().unwrap().burden() - 0.55).abs() < 1e-5);
+        // 装满的箱子慢 0.45；下一刻加到移动速度上
+        crate::hooks::player_tick(1, &mut p, &mut inv, &mut w, &mut lv, &mut None);
+        assert!(p.speed_modifiers.len() == 1 && (p.speed_modifiers[0].1 + 0.45).abs() < 1e-5, "{:?}", p.speed_modifiers);
         // 抱着时选中格不进东西
         inv.items[0] = None;
         assert_ne!(inv.free_slot(), Some(0));
         // 对着地面放下：东西都还在
         p.x_rot = 60.0;
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv, false);
-        assert!(inv.carry.is_none());
+        assert!(load(&p).is_none() && !inv.hands.busy);
         assert_eq!(r.block(w.block(0, 64, 1)).name, "chest");
         assert_eq!(lv.entities[&IVec3::new(0, 64, 1)].items.iter().flatten().count(), 27);
         // 石头抱不动
         p.x_rot = 48.0;
         w.apply(&[([0, 64, 1], world::STONE)]);
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv, true);
-        assert!(inv.carry.is_none());
+        assert!(load(&p).is_none());
     }
 
     /// 潜行按住左键对着方块：先把饭袋里的东西倒出来，这一格照样接着挖。

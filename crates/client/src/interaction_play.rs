@@ -50,7 +50,7 @@ enum What {
 
 /// 两步之间等几刻。
 const WAIT: u64 = 10;
-/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 `sim::haul::Rules::max_distance`（默认 2.5 格，从玩家脚下量到方块中心），
+/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 Carry On 配置里的 `maxDistance`（默认 2.5 格，从玩家脚下量到方块中心），
 /// 玩家站在 (0.5, 64, 0.5)，箱子中心离它 2.06 格。
 const CHEST: IVec3 = IVec3::new(0, 64, 2);
 const DOWN_ON: IVec3 = IVec3::new(0, 63, -2);
@@ -171,8 +171,8 @@ impl App {
             (What::Clear, 4) => self.type_command("carryon clear", true),
             (What::Place | What::Clear, 5) => {
                 let chests: Vec<_> = self.camera.game.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
-                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.carry.is_some() { "还搬着" } else { "空了" });
-                if self.camera.game.inv.carry.is_some() || chests.len() != (p.what == What::Place) as usize {
+                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.hands.busy { "还搬着" } else { "空了" });
+                if self.camera.game.inv.hands.busy || chests.len() != (p.what == What::Place) as usize {
                     eprintln!("交互试玩：指令的结果不对");
                     p.errors += 1;
                 }
@@ -200,7 +200,7 @@ impl App {
             (What::Carry | What::Place | What::Clear, 3) => {
                 self.hold_carry_keys(false);
                 let c = &mut self.camera;
-                if c.game.inv.carry.is_none() {
+                if !c.game.inv.hands.busy {
                     eprintln!("交互试玩：潜行空手右键箱子没搬起来");
                     p.errors += 1;
                 }
@@ -216,7 +216,7 @@ impl App {
                 c.act(Act::Use, false);
             }
             (What::Carry, 6) => {
-                if self.camera.game.inv.carry.is_some() {
+                if self.camera.game.inv.hands.busy {
                     eprintln!("交互试玩：右键没放下");
                     p.errors += 1;
                 }

@@ -83,7 +83,7 @@ fn load(root: &Path, name: &str) -> Read {
     let l: Loaded = save::open(root, name).unwrap_or_else(|e| panic!("读存档 {name} 失败：{e}"));
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut inv = Inventory::default();
-    w.player.as_ref().expect("应有房主").restore(&mut inv, &crate::hooks::shared());
+    w.player.as_ref().expect("应有房主").restore(&mut inv);
     let mut lv = Level::new(w.seed as u64);
     w.level.restore(&mut lv, &l.edits);
     let seed = w.seed;

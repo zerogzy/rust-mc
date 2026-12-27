@@ -6,7 +6,7 @@
 //! - 事件总线用 `modlist` 里的 `carryon` 建，装到 `Controller` 的 `lv` 和 `mobs` 上。没有加载配置文件，配置是默认值，不碰磁盘；
 //! - 指令走聊天栏的入口 `commands::say`，返回的 `Reply::Lines` 就是聊天栏多出来的几行。翻译是假的，原样返回语言键。
 //!   `say` 里玩家总是最高级，也不给执行结果的数，所以「权限」和要看结果的地方直接用分发器的 `execute`；
-//! - "世界推进 1 刻"调 `Controller::carry_tick`：客户端每刻里和搬运有关的就是这一步；
+//! - "世界推进 1 刻"是触发一次玩家每刻事件（[`tick`]）：每刻里和搬运有关的就是这一步；
 //! - 掉落物是 `Level::events` 里的 `Pop`、`Throw`（客户端每刻收走，变成地上的物品）；
 //! - "3 格以内"按每个轴差几格算（以玩家脚所在的格子为中心，7×7×7）。
 
@@ -14,10 +14,9 @@ use crate::camera::Controller;
 use crate::commands::{Reply, say};
 use crate::gui::chat::WHITE;
 use crate::interact::{EditWorld, Sight};
-use crate::testkit::Flat;
+use crate::testkit::{Flat, block_carry, carried, set_carried};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
-use sim::haul::Load;
 use sim::hooks::command::{CommandOutcome, CommandSource, PermissionLevel};
 use sim::hooks::{Cmd, Ctx, Env, build};
 use sim::item::Stack;
@@ -46,7 +45,7 @@ fn controller() -> Controller {
     c.game.allow_commands = true;
     c.game.lv.set_hooks(hooks.clone());
     c.game.mobs.set_hooks(hooks);
-    assert!(c.game.inv.carry.is_none(), "前提：手上没有搬着东西");
+    assert!(!carrying(&c), "前提：手上没有搬着东西");
     assert!(drops(&c).is_empty(), "前提：没有掉落物");
     c
 }
@@ -56,7 +55,22 @@ fn carry_chest(c: &mut Controller) {
     let mut items = vec![None; 27];
     items[0] = Some(Stack::named("cobblestone", 3).expect("应有圆石"));
     let inside = BlockEntity { items, ..Default::default() };
-    c.game.inv.carry = Some(Box::new(Load::Block { id: chest(), inside: Some(inside), hive: None }));
+    let g = &mut c.game;
+    set_carried(&mut g.player, &mut g.inv, &g.lv.hooks, block_carry(chest(), Some(inside)));
+    assert!(carrying(c), "前提：搬着箱子");
+}
+
+fn carrying(c: &Controller) -> bool {
+    let some = carried(&c.game.player, &c.game.lv.hooks).is_some();
+    assert_eq!(c.game.inv.hands.busy, some, "手占着没有应和搬没搬东西一致");
+    some
+}
+
+/// 走一刻里和搬运有关的那一步。
+fn tick(c: &mut Controller, w: &mut Flat) {
+    let g = &mut c.game;
+    crate::hooks::player_tick_near(g.ticks + 1, Some(&g.mobs), &mut g.player, &mut g.inv, w, &mut g.lv, &mut None);
+    g.mobs.run_level_cmds(&mut g.lv);
 }
 
 fn slow_down(c: &mut Controller) {
@@ -87,7 +101,7 @@ fn run_as(c: &Controller, w: &Flat, level: PermissionLevel, line: &str) -> (Comm
     let source = CommandSource::new(&actor, level);
     let view = Sight(w);
     let mut ctx = Ctx::new(&view, c.game.lv.world_info(), &c.game.lv.census, 1, 1);
-    let out = c.game.lv.hooks.commands().expect("carryon 应注册了指令").execute(line, &source, &mut ctx, c.game.inv.carry.as_deref());
+    let out = c.game.lv.hooks.commands().expect("carryon 应注册了指令").execute(line, &source, &mut ctx);
     (out, ctx.finish().1)
 }
 
@@ -127,13 +141,13 @@ fn clear_removes_carried_chest() {
     slow_down(&mut c);
 
     assert_eq!(chat(&mut c, &mut w, "/carryon clear"), white("Cleared 1 Item!"));
-    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
+    assert!(!carrying(&c), "手上不应再搬着东西");
     assert!(!slowed(&c), "缓慢效果应去掉了");
     // 当时没有，过 1 刻也没有
     for when in ["执行后", "再过 1 刻"] {
         assert!(chests(&w).is_empty(), "{when}：世界里不应有新的箱子：{:?}", chests(&w));
         assert!(drops(&c).is_empty(), "{when}：不应有新的掉落物：{:?}", drops(&c));
-        c.game.carry_tick(&mut w);
+        tick(&mut c, &mut w);
     }
     assert!(chests(&w).is_empty() && drops(&c).is_empty(), "东西应直接消失");
 }
@@ -157,8 +171,8 @@ fn place_puts_chest_near_player() {
     slow_down(&mut c);
 
     assert_eq!(chat(&mut c, &mut w, "/carryon place"), white("Placed 1 Item!"));
-    c.game.carry_tick(&mut w);
-    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
+    tick(&mut c, &mut w);
+    assert!(!carrying(&c), "手上不应再搬着东西");
     assert!(!slowed(&c), "缓慢效果应去掉了");
     let at = chests(&w);
     assert_eq!(at.len(), 1, "世界里应正好有 1 个箱子：{at:?}");
@@ -182,8 +196,8 @@ fn place_without_room_drops_items() {
     carry_chest(&mut c);
 
     chat(&mut c, &mut w, "/carryon place");
-    c.game.carry_tick(&mut w);
-    assert!(c.game.inv.carry.is_none(), "手上不应再搬着东西");
+    tick(&mut c, &mut w);
+    assert!(!carrying(&c), "手上不应再搬着东西");
     assert_eq!(drops(&c), BTreeMap::from([("chest", 1), ("cobblestone", 3)]), "掉落物应是 1 个箱子和 3 个圆石");
     assert!(chests(&w).is_empty(), "掉成了物品就不应再放出箱子：{:?}", chests(&w));
 }
@@ -197,7 +211,7 @@ fn targets_and_place_need_level_2() {
 
     let (out, cmds) = run_as(&c, &w, PermissionLevel::Moderators, "carryon clear");
     assert_eq!(out.result, Ok(1), "1 级应能执行 /carryon clear");
-    assert!(cmds.iter().any(|x| matches!(x, Cmd::LegacyCarryClear)), "/carryon clear 应交出清掉搬着的东西的命令");
+    assert!(cmds.iter().any(|x| matches!(x, Cmd::SetData { key, .. } if key.id().to_string() == "carryon:carry")),"/carryon clear 应交出清掉搬着的东西的命令");
 
     for line in ["carryon clear @s", "carryon place"] {
         let (out, cmds) = run_as(&c, &w, PermissionLevel::Moderators, line);

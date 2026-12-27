@@ -1156,13 +1156,15 @@ impl App {
                 m if m.starts_with("carry:") => {
                     let c = &mut self.camera;
                     (c.game.inv.items[1], c.game.inv.offhand) = (None, None);
-                    c.game.inv.carry = Some(Box::new(if m.contains("beast") {
-                        let id = c.game.mobs.spawn(sim::mob::Kind::Sheep, c.game.player.pos + glam::DVec3::X * 3.0, false, false);
-                        let i = c.game.mobs.find(id).unwrap();
-                        sim::haul::Load::Beast(Box::new(c.game.mobs.lift(i)))
+                    let carry = if m.contains("beast") {
+                        let mut sheep = sim::mob::Mob::default();
+                        sheep.kind = sim::mob::Kind::Sheep;
+                        serde_json::json!({ "Entity": sim::hooks::MobSnap(Arc::new(sheep)) })
                     } else {
-                        sim::haul::Load::Block { id: world::id_of("chest").unwrap(), inside: None, hive: None }
-                    }));
+                        serde_json::json!({ "Block": sim::hooks::BlockSnapshot { state: world::id_of("chest").unwrap(), entity: None } })
+                    };
+                    let all = serde_json::Map::from_iter([("carryon:carry".to_owned(), carry)]);
+                    c.game.player.attachments = sim::hooks::Attachments::load(&all, &c.game.lv.hooks);
                     for _ in 0..[('3', 1), ('5', 2)].iter().find(|x| m.ends_with(x.0)).map_or(0, |x| x.1) {
                         c.cycle_camera();
                     }
@@ -1884,10 +1886,8 @@ impl App {
             self.fx.world.wind = [t, 1.0 + rain * 0.5 + thunder * 0.8];
         }
         let slept = self.camera.game.sleep.is_some();
-        // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
-        self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
-            self.admit();
-            self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        self.admit();
+        self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
         self.deliver_chunks();
         for (p, hide) in self.fx.lids.changes.drain(..) {
@@ -6251,7 +6251,7 @@ impl App {
                     s.wear(true);
                 }
             }
-            Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.carry.is_some() => {}
+            Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.hands.busy => {}
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
@@ -6347,8 +6347,8 @@ impl App {
 
     /// 打开物品栏（生存 InventoryScreen / 创造 CreativeModeInventoryScreen），放开鼠标。
     fn open_inventory(&mut self) {
-        if self.camera.game.inv.carry.is_some() {
-            return; // 抱着东西开不了背包（Carry On 关掉容器界面）
+        if self.camera.game.inv.hands.busy {
+            return; // 手被模组占着，开不了背包（Carry On 关掉容器界面）
         }
         let Some(g) = self.gui.as_mut() else { return };
         let mode = self.camera.game.player.mode;

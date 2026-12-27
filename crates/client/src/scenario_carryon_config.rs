@@ -8,14 +8,14 @@
 //!   把要改的那一行换掉写回去，再用新建的一份 `Hooks` 加载，装到 `Level` 和 `Mobs` 上（[`hooks_with`]）。
 //! - 搬起、摞、打都走 `Interact::tick` 的真实左右键路径（`testkit::Rig`）。
 //! - 每个场景先用默认配置跑一遍同样的摆法和操作当对照，两边只差配置文件里的那一行。
-//! - 移动速度的倍数照客户端每刻给 `player.burden` 赋值的式子算（[`speed`]）。
+//! - 移动速度的倍数是触发一次玩家每刻事件以后，玩家身上的速度修饰符加起来（[`speed`]）。
 
 use crate::inventory::Stack;
 use crate::testkit::Rig;
 use glam::{DVec3, IVec3};
 use modtest::ConfigDir;
 use sim::Blocks;
-use sim::haul::Load;
+use carryon::Carry;
 use sim::hooks::{Env, Hooks, build};
 use sim::level::{BlockEntity, Kind as BeKind};
 use sim::mob::Kind;
@@ -72,19 +72,15 @@ fn sneak_click(r: &mut Rig) {
 }
 
 fn carry_desc(r: &Rig) -> String {
-    match r.inv.carry.as_deref() {
-        None => "没有搬东西".into(),
-        Some(Load::Block { id, .. }) => format!("方块 {}", reg().block(*id).name),
-        Some(Load::Beast(m)) => format!("动物 {:?}", m.kind),
-    }
+    crate::testkit::carry_desc(r.carried())
 }
 
 fn carries_chest(r: &Rig) -> bool {
-    matches!(r.inv.carry.as_deref(), Some(Load::Block { id, .. }) if reg().block(*id).name == "chest")
+    matches!(r.carried(), Some(Carry::Block(b)) if reg().block(b.state).name == "chest")
 }
 
 fn carries(r: &Rig, kind: Kind) -> bool {
-    matches!(r.inv.carry.as_deref(), Some(Load::Beast(m)) if m.kind == kind)
+    matches!(r.carried(), Some(Carry::Entity(m)) if m.0.kind == kind)
 }
 
 /// 箱子放在玩家正前方 2 格：玩家脚底 (0.5, 64, 0.5)，箱子底面中心 (0.5, 64, 2.5)。
@@ -111,16 +107,17 @@ fn speed_with_chest(change: Option<(&str, &str)>, mode: GameMode, full: bool) ->
     let mut r = rig(change, mode);
     sneak_click_chest(&mut r, full);
     assert!(carries_chest(&r), "前提：应搬起了箱子，实际：{}", carry_desc(&r));
-    let Some(Load::Block { inside, .. }) = r.inv.carry.as_deref() else { unreachable!() };
-    let used = inside.as_ref().map_or(0, |b| b.items.iter().flatten().count());
+    let Some(Carry::Block(b)) = r.carried() else { unreachable!() };
+    let used = b.entity.as_ref().map_or(0, |b| b.items.iter().flatten().count());
     assert_eq!(used, if full { 27 } else { 0 }, "前提：搬着的箱子里有东西的格数");
-    speed(&r)
+    speed(&mut r)
 }
 
-/// 移动速度的倍数：客户端每刻给 `player.burden` 赋值的式子。
-fn speed(r: &Rig) -> f32 {
-    let load = r.inv.carry.as_deref().expect("前提：搬着东西");
-    load.burden_by(&sim::haul::rules(&r.lv.hooks), r.p.mode == GameMode::Creative)
+/// 走一次玩家每刻事件以后，移动速度的倍数。
+fn speed(r: &mut Rig) -> f32 {
+    assert!(r.carried().is_some(), "前提：搬着东西");
+    crate::hooks::player_tick_near(1, Some(&r.mobs), &mut r.p, &mut r.inv, &mut r.w, &mut r.lv, &mut None);
+    1.0 + r.p.speed_modifiers.iter().map(|m| m.1).sum::<f32>()
 }
 
 #[track_caller]
@@ -167,7 +164,7 @@ fn max_distance_limits_lifting() {
 
     let mut r = rig(Some(("maxDistance = 2.5", "maxDistance = 1.0")), GameMode::Survival);
     sneak_click_chest(&mut r, false);
-    assert!(r.inv.carry.is_none(), "maxDistance 是 1.0 时不应搬起 2 格外的箱子，实际：{}", carry_desc(&r));
+    assert!(r.carried().is_none(), "maxDistance 是 1.0 时不应搬起 2 格外的箱子，实际：{}", carry_desc(&r));
     assert_eq!(block_name(&r, CHEST), "chest", "箱子应还在原处");
 }
 
@@ -185,7 +182,7 @@ fn max_entity_width_limits_lifting() {
     let sheep = r.mob_ahead(Kind::Sheep, false);
     assert!(!r.mob(sheep).unwrap().baby(), "前提：是成年羊");
     sneak_click(&mut r);
-    assert!(r.inv.carry.is_none(), "maxEntityWidth 是 0.5 时不应搬起成年羊，实际：{}", carry_desc(&r));
+    assert!(r.carried().is_none(), "maxEntityWidth 是 0.5 时不应搬起成年羊，实际：{}", carry_desc(&r));
     assert!(r.mob(sheep).is_some(), "羊应还在世界里");
 }
 
@@ -199,7 +196,7 @@ fn stackable_entities_off_keeps_chicken_in_hand() {
     grab_chicken_behind(&mut c);
     let sheep = c.mob_ahead(Kind::Sheep, false);
     click_mob(&mut c, sheep);
-    assert!(c.inv.carry.is_none(), "对照：默认配置下鸡应摞上去了，实际还搬着：{}", carry_desc(&c));
+    assert!(c.carried().is_none(), "对照：默认配置下鸡应摞上去了，实际还搬着：{}", carry_desc(&c));
     assert_eq!(chickens_on(&c), vec![sheep], "对照：鸡应摞在羊身上");
 
     let mut r = rig(Some(("stackableEntities = true", "stackableEntities = false")), GameMode::Survival);
@@ -215,7 +212,7 @@ fn stack_second_chicken(r: &mut Rig) -> u32 {
     let sheep = r.mob_ahead(Kind::Sheep, false);
     grab_chicken_behind(r);
     click_mob(r, sheep);
-    assert!(r.inv.carry.is_none(), "前提：第一只鸡应摞上去了，实际还搬着：{}", carry_desc(r));
+    assert!(r.carried().is_none(), "前提：第一只鸡应摞上去了，实际还搬着：{}", carry_desc(r));
     assert_eq!(chickens_on(r), vec![sheep], "前提：羊上面摞着一只鸡");
     grab_chicken_behind(r);
     click_mob(r, sheep);
@@ -228,7 +225,7 @@ fn stack_limit_two_keeps_second_chicken_in_hand() {
     // 对照：默认配置
     let mut c = rig(None, GameMode::Survival);
     stack_second_chicken(&mut c);
-    assert!(c.inv.carry.is_none(), "对照：默认配置下第二只鸡应摞上去了，实际还搬着：{}", carry_desc(&c));
+    assert!(c.carried().is_none(), "对照：默认配置下第二只鸡应摞上去了，实际还搬着：{}", carry_desc(&c));
     let on = chickens_on(&c);
     assert!(on.len() == 2 && on.iter().all(|&o| o != 0), "对照：两只鸡都应摞着，不在地上：{on:?}");
 

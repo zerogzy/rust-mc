@@ -24,7 +24,7 @@ fn main() -> ExitCode {
     }
     // 第一件碰方块注册表的事，照客户端
     let hooks = match mods(&dir) {
-        Ok(hooks) => Arc::new(hooks),
+        Ok(hooks) => hooks,
         Err(e) => {
             eprintln!("模组加载失败：{e}");
             return ExitCode::FAILURE;
@@ -45,14 +45,11 @@ fn main() -> ExitCode {
 
 /// 和客户端默认装的一样：两端的方块、物品要对得上。jar 在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
 /// Java 从 `<目录>/run/` 找。
-fn mods(dir: &Path) -> Result<Hooks, String> {
+fn mods(dir: &Path) -> Result<Arc<Hooks>, String> {
     let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
-    let hooks = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[])?;
-    // 模组附件里的物品和存档里的写法一样
-    sim::hooks::server::set_stack_codec((
-        |s| save::pack(Some(s)).and_then(|i| serde_json::to_value(i).ok()),
-        |v| save::unpack(&serde_json::from_value(v.clone()).ok()),
-    ));
+    let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[])?);
+    // 模组附件里的物品、方块、生物和存档里的写法一样
+    save::install_codecs(&hooks);
     hooks.load_configs(&dir.join("config"))?;
     Ok(hooks)
 }

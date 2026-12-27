@@ -1,7 +1,7 @@
-//! client 层的 Carry On 场景测试（openspec 变更 mod-client-render，`specs/carryon/spec.md`，design.md D7、D9）。
+//! client 层的 Carry On 场景测试（openspec 变更 mod-client-render、carryon-logic，`specs/carryon/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。这里放「Carry On 在模组列表里」的
-//! "不放 jar 也能启动"和「不装时搬不起来」的两个场景；画法在 `mods/carryon/tests/scenario/carryon.rs`。
+//! "不放 jar 也能启动"、「不装时没有搬运」、「搬起和放下」的前两个场景和按键；画法在 `mods/carryon/tests/scenario/carryon.rs`。
 //!
 //! 约定：
 //! - 搬起、放下走 `Interact::tick` 的真实右键路径（tick 的 `shift` 参数为真就是潜行）；事件总线用 `modlist` 里的模组
@@ -15,7 +15,7 @@
 use crate::interact::{EditWorld};
 use crate::testkit::Interact;
 use crate::inventory::{Inventory, Stack};
-use crate::testkit::{Flat, in_child, nobody};
+use crate::testkit::{self, Flat, carry_desc, in_child, nobody};
 use glam::{DVec3, IVec3};
 use modtest::RulesDir;
 use sim::Blocks;
@@ -80,6 +80,12 @@ impl Rig {
 
     /// 按下一次右键，走一刻；`shift` 为真是潜行着。
     fn right_click(&mut self, shift: bool) {
+        testkit::carry_key(&mut self.p, &self.lv.hooks, shift);
+        self.click(shift);
+    }
+
+    /// 同上，搬运键照原来的样子。
+    fn click(&mut self, shift: bool) {
         self.it.press_use();
         self.it.tick(&mut self.p, shift, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
         self.it.ready_use();
@@ -102,6 +108,11 @@ impl Rig {
         assert!(self.inv.items.iter().all(|s| s.is_none()) && self.inv.offhand.is_none(), "前提：两手空着");
         self.p.x_rot = 48.0;
         self.right_click(true);
+    }
+
+    /// 搬着什么。
+    fn carried(&self) -> Option<&carryon::Carry> {
+        testkit::carried(&self.p, &self.lv.hooks)
     }
 
     fn is_chest(&self, pos: IVec3) -> bool {
@@ -128,9 +139,9 @@ fn three_cobble() -> Vec<Option<Stack>> {
     items
 }
 
-// ---------------- 不装时搬不起来 ----------------
+// ---------------- 不装时没有搬运 ----------------
 
-// carryon / 不装时搬不起来 / 不装时右键照常
+// carryon / 不装时没有搬运 / 不装时右键照常
 #[test]
 fn without_carryon_sneak_click_does_not_lift() {
     in_child(concat!(module_path!(), "::without_carryon_sneak_click_does_not_lift"), || {
@@ -139,7 +150,7 @@ fn without_carryon_sneak_click_does_not_lift() {
         let mut c = Rig::new(&["incontrol", "carryon"]);
         c.chest_at(three_cobble());
         c.sneak_click_chest();
-        assert!(c.inv.carry.is_some(), "对照：模组列表里有 carryon 时，两手空着潜行右键箱子应搬起来");
+        assert!(c.carried().is_some() && c.inv.hands.busy, "对照：模组列表里有 carryon 时，两手空着潜行右键箱子应搬起来");
         assert_eq!(c.w.block(CHEST.x, CHEST.y, CHEST.z), AIR, "对照：搬起后箱子那一格应空了");
 
         // 模组列表只有 incontrol
@@ -147,37 +158,71 @@ fn without_carryon_sneak_click_does_not_lift() {
         assert!(!g.lv.hooks.has_mod("carryon"), "前提：模组列表里没有 carryon");
         g.chest_at(three_cobble());
         g.sneak_click_chest();
-        assert!(g.inv.carry.is_none(), "模组列表只有 incontrol 时，玩家不应搬着东西：{:?}", g.inv.carry.as_deref().map(|_| "搬着东西"));
+        assert!(!g.inv.hands.busy, "模组列表只有 incontrol 时，玩家的手不应被占着");
+        assert!(g.lv.hooks.attachment_type("carryon:carry").is_none(), "没有搬着东西的数据");
         assert!(g.is_chest(CHEST), "箱子应还在原处 {CHEST}");
         let be = g.lv.entities.get(&CHEST).expect("箱子的方块实体应还在");
         assert_eq!(contents(be), vec![("cobblestone", 3)], "箱子里应还是 3 个圆石");
     });
 }
 
-// carryon / 不装时搬不起来 / 已经搬着的还能放下
-#[test]
-fn without_carryon_carried_chest_can_be_placed() {
-    in_child(concat!(module_path!(), "::without_carryon_carried_chest_can_be_placed"), || {
-        install_incontrol();
-        let mut g = Rig::new(&["incontrol"]);
-        assert!(!g.lv.hooks.has_mod("carryon"), "前提：模组列表里没有 carryon");
-        // 已经搬着一个装着 3 个圆石的箱子（像从存档里读出来的那样）
-        let inside = BlockEntity { items: three_cobble(), ..Default::default() };
-        g.inv.carry = Some(Box::new(sim::haul::Load::Block { id: id("chest"), inside: Some(inside), hive: None }));
-        // 右键地面：点 (0,63,1) 那块石头的顶面中心，不潜行
-        let ground = IVec3::new(0, 63, 1);
+// ---------------- 搬起和放下 ----------------
+
+impl Rig {
+    /// 转到背后（朝 -Z），右键 (0,63,-1) 那块石头顶面的中心，不潜行。返回箱子该放在哪一格。
+    fn place_behind(&mut self) -> IVec3 {
+        let ground = IVec3::new(0, 63, -1);
         let want = ground + IVec3::Y;
-        assert_eq!(g.w.block(ground.x, ground.y, ground.z), STONE, "前提：点的那一格是石头");
-        assert_eq!(g.w.block(want.x, want.y, want.z), AIR, "前提：顶面外的那一格是空的");
-        g.aim(ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
-        g.right_click(false);
-        assert!(g.inv.carry.is_none(), "放下以后玩家不应再搬着东西");
-        assert!(g.is_chest(want), "箱子应放在点的那一格 {ground} 顶面外的 {want}，实际那里是 {}", reg().block(g.w.block(want.x, want.y, want.z)).name);
-        let chests: Vec<_> = g.w.0.iter().filter(|(_, b)| reg().block(**b).name == "chest").map(|(p, _)| *p).collect();
-        assert_eq!(chests, vec![want.to_array()], "世界里应只有放下的这一个箱子");
-        let be = g.lv.entities.get(&want).expect("放下的箱子应有方块实体");
-        assert_eq!(contents(be), vec![("cobblestone", 3)], "放下的箱子里应还是 3 个圆石");
-    });
+        assert_eq!(self.w.block(ground.x, ground.y, ground.z), STONE, "前提：点的那一格是石头");
+        assert_eq!(self.w.block(want.x, want.y, want.z), AIR, "前提：顶面外的那一格是空的");
+        self.p.y_rot = 180.0;
+        self.aim(ground.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
+        self.right_click(false);
+        want
+    }
+
+    fn chests(&self) -> Vec<IVec3> {
+        self.w.0.iter().filter(|(_, b)| reg().block(**b).name == "chest").map(|(p, _)| IVec3::from_array(*p)).collect()
+    }
+}
+
+// carryon / 搬起和放下 / 搬箱子
+#[test]
+fn moves_chest_with_contents() {
+    let mut g = carryon_rig();
+    let facing = |g: &Rig, p: IVec3| reg().get(g.w.block(p.x, p.y, p.z), "facing");
+    g.w.apply(&[(CHEST.to_array(), reg().with(id("chest"), "facing", "east"))]);
+    g.sneak_click_chest();
+    g.assert_lifted("潜行空手右键");
+    assert!(!g.lv.entities.contains_key(&CHEST), "原来那一格不应还有方块实体");
+    let want = g.place_behind();
+    assert!(g.carried().is_none() && !g.inv.hands.busy, "手上不应再搬着东西：{}", carry_desc(g.carried()));
+    assert_eq!(g.chests(), vec![want], "世界里应只有放下的这一个箱子");
+    assert_eq!(facing(&g, want), Some("south"), "朝 -Z 放下的箱子应正面朝着玩家");
+    assert_eq!(contents(g.lv.entities.get(&want).expect("放下的箱子应有方块实体")), vec![("cobblestone", 3)]);
+    let dropped = g.lv.events.iter().any(|e| matches!(e, sim::level::Event::Pop { .. } | sim::level::Event::Throw { .. }));
+    assert!(!dropped, "不应有掉落物");
+}
+
+fn no_place(r: &mut modapi::Registrar) {
+    r.on::<sim::hooks::PlaceBlock>(sim::hooks::Prio::Normal, |ev, _| ev.cancel = true);
+}
+const NO_PLACE: ModDef = ModDef { id: "noplace", deps: &[], init: no_place };
+
+// carryon / 搬起和放下 / 放置被取消
+#[test]
+fn cancelled_place_keeps_chest_in_hand() {
+    let mut g = carryon_rig();
+    let h = Arc::new(build(&[&carryon::MOD, &NO_PLACE], &Env::default()).expect("应能装上 carryon 和 noplace"));
+    g.lv.set_hooks(h.clone());
+    g.mobs.set_hooks(h);
+    g.sneak_click_chest();
+    g.assert_lifted("前提：潜行空手右键");
+    g.place_behind();
+    assert!(g.carries_chest() && g.inv.hands.busy, "箱子应还在手上：{}", carry_desc(g.carried()));
+    assert_eq!(g.chests(), vec![], "世界里不应有箱子");
+    let Some(carryon::Carry::Block(b)) = g.carried() else { unreachable!() };
+    assert_eq!(contents(b.entity.as_ref().expect("手上的箱子里应有东西")), vec![("cobblestone", 3)]);
 }
 
 // ---------------- Carry On 在模组列表里 ----------------
@@ -233,7 +278,7 @@ fn starts_without_carryon_jar() {
 //
 // 按键的句柄每次建事件总线时由 carryon 的 init 新建（`KeyMapping::new`），每个 Rig 各有一个；测试结束前照样 `release()`。
 // 设置是测试自己造的 `Options::default()`（再 `modkeys::apply`），不读写设置文件。
-// 每次右键照客户端每帧的顺序：设好按键状态 → `modkeys::carry_key_down` 赋给 `Interact::carry_key` → 右键走一刻。
+// 每次右键照客户端每刻的顺序：设好按键状态 → 客户端刻开头的事件（模组把按键告诉服务端）→ 消息送达 → 右键走一刻。
 
 use crate::gui::Gui;
 use crate::gui::menu::Menu;
@@ -258,8 +303,8 @@ fn options_for(h: &Hooks) -> Options {
 
 impl Rig {
     /// 两手空着右键 [`CHEST`] 上的箱子（俯仰 48°，和 [`Rig::sneak_click_chest`] 一样）：`key_down` 是 Carry On 按键的句柄按着没有，
-    /// `shift` 是玩家在不在潜行。返回这一刻交给 `Interact` 的 `carry_key`。右键完松开句柄。
-    fn click_chest_keys(&mut self, o: &Options, key_down: bool, shift: bool) -> Option<bool> {
+    /// `shift` 是玩家在不在潜行。返回服务端记着的搬运键按着没有。右键完松开句柄。
+    fn click_chest_keys(&mut self, key_down: bool, shift: bool) -> bool {
         assert!(self.inv.items.iter().all(|s| s.is_none()) && self.inv.offhand.is_none(), "前提：两手空着");
         let k = carry_key_of(&self.lv.hooks);
         if key_down {
@@ -267,39 +312,34 @@ impl Rig {
         } else {
             k.release();
         }
-        let ck = modkeys::carry_key_down(o, ClientContent::of(&self.lv.hooks));
-        self.it.carry_key = ck;
+        self.p.keys.shift = shift;
+        crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.p, &self.inv, &self.lv);
+        crate::hooks::payload_tick(&mut self.p, &mut self.inv, &mut self.w, &mut self.lv, &mut None);
+        let state = self.lv.hooks.attachment::<carryon::State>("carryon:state").expect("应登记了附件 carryon:state");
+        let down = self.p.attachments.get(state).is_some_and(|s| s.key_pressed);
         self.p.x_rot = 48.0;
-        self.right_click(shift);
+        self.click(shift);
         k.release();
-        ck
+        down
     }
 
     /// 玩家搬着的是不是一个箱子。
     fn carries_chest(&self) -> bool {
-        matches!(self.inv.carry.as_deref(), Some(sim::haul::Load::Block { id: b, .. }) if *b == id("chest"))
+        matches!(self.carried(), Some(carryon::Carry::Block(b)) if reg().block(b.state).name == "chest")
     }
 
     /// 搬起来了：箱子那一格空了，玩家搬着一个箱子。
     fn assert_lifted(&self, what: &str) {
         assert_eq!(self.w.block(CHEST.x, CHEST.y, CHEST.z), AIR, "{what}：箱子那一格 {CHEST} 应空了，实际是 {}", reg().block(self.w.block(CHEST.x, CHEST.y, CHEST.z)).name);
-        assert!(self.carries_chest(), "{what}：玩家应搬着一个箱子，实际搬着：{}", self.carry_desc());
+        assert!(self.carries_chest(), "{what}：玩家应搬着一个箱子，实际搬着：{}", carry_desc(self.carried()));
     }
 
     /// 没搬起来：箱子还在原处（方块实体和里面的东西都在），玩家没有搬着东西。
     fn assert_not_lifted(&self, what: &str) {
-        assert!(self.inv.carry.is_none(), "{what}：玩家不应搬着东西，实际搬着：{}", self.carry_desc());
+        assert!(self.carried().is_none(), "{what}：玩家不应搬着东西，实际搬着：{}", carry_desc(self.carried()));
         assert!(self.is_chest(CHEST), "{what}：箱子应还在原处 {CHEST}，实际那里是 {}", reg().block(self.w.block(CHEST.x, CHEST.y, CHEST.z)).name);
         let be = self.lv.entities.get(&CHEST).expect("箱子的方块实体应还在");
         assert_eq!(contents(be), vec![("cobblestone", 3)], "{what}：箱子里应还是 3 个圆石");
-    }
-
-    fn carry_desc(&self) -> String {
-        match self.inv.carry.as_deref() {
-            None => "没有".into(),
-            Some(sim::haul::Load::Block { id: b, .. }) => format!("方块 {}", reg().block(*b).name),
-            Some(sim::haul::Load::Beast(_)) => "一只动物".into(),
-        }
     }
 }
 
@@ -314,8 +354,8 @@ fn carryon_rig() -> Rig {
 /// 对照：默认设置下按住左 Shift（句柄按着、潜行着）右键，同样的环境能搬起来。
 fn control_default_sneak_lifts(what: &str) {
     let mut c = carryon_rig();
-    let o = options_for(&c.lv.hooks);
-    assert_eq!(c.click_chest_keys(&o, true, true), Some(true), "对照：默认设置下按住左 Shift 时 carry_key 应是 Some(true)");
+    options_for(&c.lv.hooks);
+    assert!(c.click_chest_keys(true, true), "对照：默认设置下按住左 Shift 时搬运键应是按着的");
     c.assert_lifted(&format!("对照（{what}）：默认设置下潜行右键"));
 }
 
@@ -359,7 +399,7 @@ fn default_sneak_click_lifts() {
     let key = carry_key_of(&r.lv.hooks);
     assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::ShiftLeft), "前提：默认设置下 {CARRY_KEY} 绑在左 Shift");
     // 按住左 Shift：Carry On 的按键按着，玩家在潜行
-    assert_eq!(r.click_chest_keys(&o, true, true), Some(true), "按住左 Shift 时 carry_key 应是 Some(true)");
+    assert!(r.click_chest_keys(true, true), "按住左 Shift 时搬运键应是按着的");
     r.assert_lifted("默认设置下按住左 Shift 右键箱子");
     key.release();
 }
@@ -369,10 +409,10 @@ fn default_sneak_click_lifts() {
 fn no_key_click_does_not_lift() {
     control_default_sneak_lifts("不按键搬不起来");
     let mut r = carryon_rig();
-    let o = options_for(&r.lv.hooks);
+    options_for(&r.lv.hooks);
     let key = carry_key_of(&r.lv.hooks);
     // 不按任何键：句柄没按着，不潜行
-    assert_eq!(r.click_chest_keys(&o, false, false), Some(false), "不按键时 carry_key 应是 Some(false)");
+    assert!(!r.click_chest_keys(false, false), "不按键时搬运键应是没按着的");
     r.assert_not_lifted("不按任何键右键箱子");
     key.release();
 }
@@ -387,7 +427,7 @@ fn rebound_sneak_only_does_not_lift() {
     modkeys::set_bind(&mut o, &key, Bind::Key(KeyCode::KeyR));
     assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::KeyR), "前提：{CARRY_KEY} 改绑到了 R");
     // 潜行着（按着左 Shift），但 Carry On 的键绑在 R，句柄没按着
-    assert_eq!(r.click_chest_keys(&o, false, true), Some(false), "改绑到 R 后只潜行时 carry_key 应是 Some(false)");
+    assert!(!r.click_chest_keys(false, true), "改绑到 R 后只潜行时搬运键应是没按着的");
     r.assert_not_lifted("改绑到 R 以后潜行着右键箱子");
     key.release();
 }
@@ -401,7 +441,7 @@ fn rebound_new_key_lifts() {
     modkeys::set_bind(&mut o, &key, Bind::Key(KeyCode::KeyR));
     assert_eq!(modkeys::bind_of(&o, &key), Bind::Key(KeyCode::KeyR), "前提：{CARRY_KEY} 改绑到了 R");
     // 按住 R：句柄按着，不潜行
-    assert_eq!(r.click_chest_keys(&o, true, false), Some(true), "改绑到 R 后按住 R 时 carry_key 应是 Some(true)");
+    assert!(r.click_chest_keys(true, false), "改绑到 R 后按住 R 时搬运键应是按着的");
     r.assert_lifted("改绑到 R 以后不潜行、按住 R 右键箱子");
     key.release();
 }
@@ -415,7 +455,7 @@ fn unbound_sneak_click_lifts() {
     modkeys::set_bind(&mut o, &key, Bind::None);
     assert_eq!(modkeys::bind_of(&o, &key), Bind::None, "前提：{CARRY_KEY} 解绑了");
     // 潜行着；解绑的键不会被按下，句柄没按着
-    assert_eq!(r.click_chest_keys(&o, false, true), None, "解绑以后 carry_key 应是 None（改看潜行）");
+    assert!(r.click_chest_keys(false, true), "解绑以后改看潜行，潜行着就算按着搬运键");
     r.assert_lifted("解绑以后潜行着右键箱子");
     key.release();
 }

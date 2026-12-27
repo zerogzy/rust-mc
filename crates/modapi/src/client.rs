@@ -42,6 +42,8 @@ struct KeyInner {
     context: KeyConflictContext,
     /// 现在绑着的键码和修饰键；鼠标键和不绑都是 `KEY_UNBOUND`。
     bound: std::sync::Mutex<(i32, KeyModifier)>,
+    /// 什么都没绑（绑着鼠标键时 `bound` 也是 `KEY_UNBOUND`，靠它分开）。
+    unbound: AtomicBool,
 }
 
 /// 不绑的键码（照 26.3 `InputConstants.UNKNOWN`）。
@@ -82,6 +84,7 @@ impl KeyMapping {
             default_modifier,
             context,
             bound: std::sync::Mutex::new((default_key, default_modifier)),
+            unbound: AtomicBool::new(default_key == KEY_UNBOUND && default_mouse == 0),
         }))
     }
 
@@ -100,9 +103,15 @@ impl KeyMapping {
         self.0.context
     }
 
-    /// 客户端用：玩家改绑以后告诉按键现在绑着什么；鼠标键和不绑给 [`KEY_UNBOUND`]。
-    pub fn set_bound(&self, key: i32, m: KeyModifier) {
+    /// 客户端用：玩家改绑以后告诉按键现在绑着什么；鼠标键和不绑给 [`KEY_UNBOUND`]，不绑时 `unbound` 是真。
+    pub fn set_bound(&self, key: i32, m: KeyModifier, unbound: bool) {
         *self.0.bound.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (key, m);
+        self.0.unbound.store(unbound, Ordering::Relaxed);
+    }
+
+    /// 玩家把它解绑了（照 `KeyMapping.isUnbound`）。
+    pub fn is_unbound(&self) -> bool {
+        self.0.unbound.load(Ordering::Relaxed)
     }
 
     /// 界面里的这次按键是不是这个按键（照 `isActiveAndMatches`）：键和修饰键都对，而且不是只在游戏里用的。
@@ -260,9 +269,9 @@ pub trait LocalPlayer {
     fn attachments(&self) -> &crate::Attachments {
         render::no_attachments()
     }
-    /// 遗留：现在搬着什么（Carry On 的逻辑还在引擎里，mod-client-render D7）。逻辑迁成模组以后删，改读模组自己的数据附件。默认没搬东西。
-    fn legacy_carry(&self) -> Option<&render::Load> {
-        None
+    /// 按着潜行（照 `LocalPlayer.isShiftKeyDown`）。
+    fn is_shift_key_down(&self) -> bool {
+        false
     }
     /// 玩家身上的扩展（`Registrar::player_extension`），模组转成自己的类型读。默认没有（假玩家用）。
     fn extension(&self) -> Option<&dyn crate::player::PlayerExt> {

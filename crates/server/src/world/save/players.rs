@@ -85,7 +85,7 @@ impl PlayerData {
     pub fn hand_back(&self, g: &mut Game) {
         let hooks = g.lv.hooks.clone();
         self.restore_attachments(&mut g.player, &hooks);
-        for s in self.restore(&mut g.inv, &hooks) {
+        for s in self.restore(&mut g.inv) {
             g.drops.spawn_item(self.pos.into(), glam::DVec3::ZERO, s, 10);
         }
     }
