@@ -29,6 +29,7 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod camera;
+mod far;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -242,6 +243,8 @@ mod scenario_entity_sync;
 mod scenario_world_objects_sync;
 #[cfg(test)]
 mod scenario_gen_delta;
+#[cfg(test)]
+mod scenario_remote_far;
 #[cfg(test)]
 mod scenario_gen_handshake;
 #[cfg(test)]
@@ -663,6 +666,8 @@ struct App {
     /// 卸载了但画面上还留着的列：剩下哪些区段。
     linger: world::fast::Map<(i32, i32), Vec<i32>>,
     last_col: (i32, i32),
+    /// 连着别的服务器时的远处。
+    far: far::Far,
     /// 方块实体递到第几刻了。
     shown_tick: u64,
     pending_lights: VecDeque<gfx::LightColumn>,
@@ -827,6 +832,10 @@ impl App {
         let mut climates = Vec::new();
         if c.remote() {
             climates.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(k, _) = c { Some(*k) } else { None }));
+            if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
+                self.tint = tint::ClimateTint::new(&terrain);
+                self.map.looks_changed();
+            }
         }
         self.streamer.receive(changes);
         for k in climates {
@@ -954,7 +963,7 @@ impl App {
                 None => *game.absent_mobs.entry(m.id).or_default() += 1,
             }
         }
-        if self.lod_levels > 0 || self.lod.tile_count() > 0 {
+        if self.far_levels() > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
             for ev in self.lod.events.drain(..) {
                 match ev {
@@ -2032,7 +2041,7 @@ impl App {
             self.save_world();
         }
 
-        let base = ((self.view - 1) * 16) as f32;
+        let base = self.lod.base;
         let mut lod_radii = [0f32; 8];
         for (l, r) in lod_radii.iter_mut().enumerate() {
             *r = world::lod::radius(base, l as u32);
@@ -2292,7 +2301,7 @@ impl App {
             occlusion: self.occlusion,
             sky: SKY,
             lod_radii,
-            lod_levels: self.lod_levels,
+            lod_levels: self.far_levels(),
             cover: self.lod.cover(),
             gaps: self.lod.gaps(),
             hand_proj: {
@@ -5391,7 +5400,7 @@ impl App {
             println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
         }
         let from = *self.load_from.get_or_insert(now);
-        if self.load_done.is_none() && self.streamer.settled() && (self.lod_levels == 0 || self.lod.settled()) && self.pending_meshes.is_empty() {
+        if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.pending_meshes.is_empty() {
             let ms = (now - from).as_secs_f32() * 1000.0;
             self.load_done = Some(ms);
             println!(
@@ -5602,7 +5611,12 @@ impl App {
 
     /// 远景画到多远（格），没有远景是 0。
     fn lod_reach(&self) -> f32 {
-        if self.lod_levels == 0 { 0.0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) }
+        if self.far_levels() == 0 { 0.0 } else { world::lod::radius(self.lod.base, self.lod_levels) }
+    }
+
+    /// 远景画几级。连着别的服务器、手里还没有它的地形时没有远景（openspec 变更 remote-far）。
+    fn far_levels(&self) -> u32 {
+        if self.in_world && self.camera.remote() && !self.far.ready() { 0 } else { self.lod_levels }
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
@@ -5675,7 +5689,7 @@ impl App {
         let sv = o.save;
         (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
-        (self.streamer, self.lod) = (o.streamer, o.lod);
+        (self.streamer, self.lod, self.far) = (o.streamer, o.lod, far::Far::default());
         self.streamer.wired = true; // 见 deliver_chunks
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
@@ -5939,7 +5953,7 @@ impl App {
             Opt::RenderDistance | Opt::FarView | Opt::LodLevels => {
                 (self.view, self.lod_levels) = (self.options.render_distance, self.options.levels());
                 self.streamer.set_view(self.view);
-                self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
+                self.lod.configure(((self.view - 1) * 16) as f32, self.far_levels());
                 self.packs.set_distant(self.lod_levels > 0);
             }
             Opt::Vsync => {
@@ -8014,6 +8028,7 @@ fn main() {
         pending_removals: Vec::new(),
         linger: Default::default(),
         last_col: (i32::MIN, 0),
+        far: far::Far::default(),
         shown_tick: u64::MAX,
         pending_lights: VecDeque::new(),
         light_window: 0,
