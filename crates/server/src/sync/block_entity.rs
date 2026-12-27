@@ -34,7 +34,7 @@ const MAX_LIST: usize = 1 << 16;
 enum Show {
     /// 关着的容器，外面什么也看不出来：不发。
     Nothing,
-    /// 别的看得到，里面的东西看不到：只发有几格。
+    /// 别的看得到，里面的东西看不到：只发有几格。模组自己的数据也不发。
     Outside,
     All,
 }
@@ -44,6 +44,7 @@ fn show(id: BlockId) -> Show {
         Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Furnace => Show::Nothing,
         Kind::Drawer | Kind::Cupboard | Kind::MailBox | Kind::PostBox | Kind::Recycle | Kind::Freezer => Show::Outside,
         Kind::Tech if matches!(tk(id), Tk::Crate { .. }) => Show::Outside,
+        Kind::Mod if !of_state(id).is_some_and(|t| t.ty.synced) => Show::Outside,
         _ => Show::All,
     }
 }
@@ -56,6 +57,7 @@ fn shown(show: Show, b: &BlockEntity) -> BlockEntity {
     }
     if show == Show::Outside {
         b.items.fill(None);
+        b.extra = Default::default();
     }
     b
 }
@@ -67,8 +69,8 @@ fn same(show: Show, b: &BlockEntity, sent: &BlockEntity) -> bool {
         (Some(a), Some(b)) => Home { queue: Vec::new(), ..(**a).clone() } == **b,
         (a, b) => a.is_none() && b.is_none(),
     };
-    let items = if show == Show::Outside { b.items.len() == sent.items.len() } else { b.items == sent.items };
-    home && items && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech && b.extra == sent.extra
+    let inside = if show == Show::Outside { b.items.len() == sent.items.len() } else { b.items == sent.items && b.extra == sent.extra };
+    home && inside && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech
 }
 
 struct Shown {
