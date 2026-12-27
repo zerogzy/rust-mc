@@ -5,7 +5,9 @@
 //!
 //! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
 //!
-//! 用法：`net_acceptance [solo|lan|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! `quic-bad`、`ws-bad` 两轮中间隔着一个中继，有延迟、会丢包（[`BAD`]）。
+//!
+//! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
@@ -14,12 +16,14 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use net::netsim::{Conditions, TcpRelay, UdpRelay};
 use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
@@ -111,22 +115,49 @@ impl Drop for Process {
     }
 }
 
+/// 一轮里客户端怎么连服务器。
+#[derive(Clone, Copy)]
+struct Way {
+    ws: bool,
+    /// 装着 `run/mods/` 里的 Java 模组。
+    mods: bool,
+    /// 中间隔着坏线路。
+    bad: bool,
+}
+
+impl Way {
+    fn of(round: &str) -> Way {
+        Way { ws: round.contains("ws"), mods: round.starts_with("mods"), bad: round.ends_with("-bad") }
+    }
+}
+
+/// 坏线路，两个方向各是这样。
+const BAD: Conditions = Conditions { delay: Duration::from_millis(50), jitter: Duration::from_millis(10), loss: 0.02, reorder: 0.0, bandwidth: None, seed: 27 };
+
+/// 丢掉时停。
+enum Relay {
+    Udp(UdpRelay),
+    Tcp(TcpRelay),
+}
+
 struct Server {
     process: Process,
-    /// `quic://…` 或者 `ws://…`。
+    /// `quic://…` 或者 `ws://…`；坏线路的是中继的。
     address: String,
+    _relay: Option<Relay>,
 }
 
 impl Server {
-    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。`more` = 另加的配置，每行带换行。
-    fn start(dir: &Path, link: &str, mods: bool, more: &str) -> Result<Server, String> {
-        // 两样都开着，客户端走 `link` 那一样
+    /// `dir` 里已经有世界的接着用。`more` = 另加的配置，每行带换行。
+    fn start(dir: &Path, way: Way, more: &str) -> Result<Server, String> {
+        let Way { ws, mods, bad } = way;
+        // 两样都开着，客户端走 `way` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
         command.arg(dir);
         let process = Process::start(command)?;
-        let mark = if link == "quic" { "QUIC 听 " } else { "WebSocket 听 " };
+        let mark = if ws { "WebSocket 听 " } else { "QUIC 听 " };
         // 兼容桥装完说「装上 N 个」，在开端口之前
         let bridged = Cell::new(false);
         let port = process.wait(START, |l| {
@@ -141,7 +172,18 @@ impl Server {
             process.print_tail("服务器");
             return Err(format!("服务器{}装上 Java 模组", if mods { "没有" } else { "不该" }));
         }
-        Ok(Server { process, address: format!("{link}://127.0.0.1:{port}") })
+        let mut at = SocketAddr::from(([127, 0, 0, 1], port));
+        let relay = match (bad, ws) {
+            (false, _) => None,
+            (true, false) => Some(Relay::Udp(UdpRelay::start(at, BAD).map_err(text)?)),
+            (true, true) => Some(Relay::Tcp(TcpRelay::start(at, BAD).map_err(text)?)),
+        };
+        match &relay {
+            Some(Relay::Udp(r)) => at = r.addr(),
+            Some(Relay::Tcp(r)) => at = r.addr(),
+            None => {}
+        }
+        Ok(Server { process, address: format!("{}://{at}", if ws { "ws" } else { "quic" }), _relay: relay })
     }
 
     fn console(&mut self, line: &str) -> Check {
@@ -603,8 +645,8 @@ fn copy_mods(dir: &Path) -> Check {
 }
 
 fn online(round:&'static str) -> Result<u32, String> {
-    let mods = round.starts_with("mods");
-    let link = if matches!(round, "quic" | "mods") { "quic" } else { "ws" };
+    let way = Way::of(round);
+    let mods = way.mods;
     let mut report = Report { round, wrong: 0 };
     let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
@@ -613,7 +655,7 @@ fn online(round:&'static str) -> Result<u32, String> {
     }
     // 先开着，和服务器一起等
     let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
-    let mut server = Server::start(&dir.0, link, mods, "")?;
+    let mut server = Server::start(&dir.0, way, "")?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -627,6 +669,12 @@ fn online(round:&'static str) -> Result<u32, String> {
         server.console("op Bob")?;
         together(&mut report, &mut a, Some(&mut b), FLAT_FEET);
 
+        if mods {
+            let t = Instant::now();
+            let r = trapdoor(&mut a, &mut b);
+            report.note("放和用 Java 模组的方块", t, r);
+        }
+
         let t = Instant::now();
         let r = server.console("kick Bob 验收踢人").and_then(|()| b.told_lost(&["验收踢人"], PATIENCE));
         report.note("断线有提示", t, r);
@@ -638,7 +686,7 @@ fn online(round:&'static str) -> Result<u32, String> {
         report.note("重新连上", t, r);
 
         let t = Instant::now();
-        let r = transferred(&mut server, &mut b, link, mods, round);
+        let r = transferred(&mut server, &mut b, way, round);
         report.note("换到另一个服务器", t, r);
 
         let t = Instant::now();
@@ -649,7 +697,7 @@ fn online(round:&'static str) -> Result<u32, String> {
         // 同一个世界接着开，再突然没掉
         let r = exited(&mut server.process).and_then(|()| {
             drop(server);
-            let again = Server::start(&dir.0, link, mods, "")?;
+            let again = Server::start(&dir.0, way, "")?;
             for c in [&mut a, &mut b] {
                 c.act("leave")?;
                 c.join(&again.address)?;
@@ -668,14 +716,34 @@ fn online(round:&'static str) -> Result<u32, String> {
     Ok(report.wrong)
 }
 
+/// `a` 放一个走兼容桥的活板门，`b` 空手打开它。
+fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
+    const NAME: &str = "mcwtrpdoors:oak_barn_trapdoor";
+    let (y, at) = (FLAT_FEET as f64, [32, FLAT_FEET, 2]);
+    a.stand([30.5, y, 0.5], "creative")?;
+    b.stand([32.5, y, 4.5], "creative")?;
+    a.hold(3, NAME)?;
+    // 点地面那一格的顶
+    a.click([32.5, y, 2.5], "use")?;
+    a.sees_block(at, NAME)?;
+    b.sees_block(at, NAME)?;
+    b.act("slot 8")?;
+    // 关着的贴着地
+    b.click([32.5, y + 0.1, 2.5], "use")?;
+    for c in [b, a] {
+        c.until("活板门开着", at, PATIENCE, |v| v["block"] == NAME && v["open"] == "true")?;
+    }
+    Ok(())
+}
+
 /// `one` 把 `b` 转到一个收人的服务器，那边再把他转回来，`one` 不收；最后他自己连回来（openspec 变更 server-transfer）。
-fn transferred(one: &mut Server, b: &mut Client, link: &str, mods: bool, round: &str) -> Check {
+fn transferred(one: &mut Server, b: &mut Client, way: Way, round: &str) -> Check {
     let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}-two", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
-    if mods {
+    if way.mods {
         copy_mods(&dir.0)?;
     }
-    let mut two = Server::start(&dir.0, link, mods, "accepts-transfers=true\n")?;
+    let mut two = Server::start(&dir.0, way, "accepts-transfers=true\n")?;
     let host_port = |s: &Server| s.address.rsplit('/').next().unwrap_or_default().replace(':', " ");
     one.console(&format!("transfer {} Bob", host_port(&two)))?;
     two.process.wait(PATIENCE, |l| (l.contains("Bob") && l.contains("multiplayer.player.joined")).then_some(())).map_err(|e| format!("Bob 没进第二个服务器：{e}"))?;
@@ -702,7 +770,9 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "lan", "quic", "ws", "mods", "mods-ws"],
+        (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
+        (Some("quic-bad"), None) => vec!["quic-bad"],
+        (Some("ws-bad"), None) => vec!["ws-bad"],
         (Some("solo"), None) => vec!["solo"],
         (Some("lan"), None) => vec!["lan"],
         (Some("quic"), None) => vec!["quic"],
@@ -710,7 +780,7 @@ fn main() -> ExitCode {
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|lan|quic|ws|mods|mods-ws]");
+            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]");
             return ExitCode::from(2);
         }
     };
