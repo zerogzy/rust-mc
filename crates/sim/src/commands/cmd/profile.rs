@@ -3,10 +3,10 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::component::color;
 use crate::commands::entities::uuid_text;
 use crate::commands::entity::EntityId;
-use crate::commands::err;
+use crate::commands::err_with;
+use crate::hooks::command::{ChatFormatting, Text};
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -27,9 +27,8 @@ fn by_id(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 }
 
 /// 命令先成功，后台查完再给失败的那一行。
-fn unknown(c: &mut Ctx, s: &Source, key: &str, what: &str) -> Res<i32> {
-    let line = c.host.translate(key, &[what.to_string()]);
-    c.tell_sender(s, line, color("red"));
+fn unknown(c: &mut Ctx, s: &Source, key: &'static str, what: &str) -> Res<i32> {
+    c.tell_sender(s, Text::translatable(key, &[what]).color(ChatFormatting::Red));
     Ok(1)
 }
 
@@ -40,9 +39,10 @@ fn by_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         EntityId::Player(n) => c.cmds.person(n),
         _ => None,
     };
-    let Some(who) = who else { return Err(err("commands.fetchprofile.no_profile", &[&name])) };
+    let Some(who) = who else { return Err(err_with("commands.fetchprofile.no_profile", vec![name])) };
     let head = format!("[{} {}]", who.name, uuid_text(who.uuid));
-    let parts = ["copy_component", "give_item", "summon_mannequin", "copy_text"].map(|k| format!("[{}]", c.host.translate(&format!("commands.fetchprofile.{k}"), if k == "copy_text" { std::slice::from_ref(&head) } else { &[] })));
-    c.success(s, "commands.fetchprofile.entity.success", &[&name, &parts.join(" ")]);
+    let parts = ["copy_component", "give_item", "summon_mannequin", "copy_text"]
+        .map(|k| Text::with(format!("commands.fetchprofile.{k}"), if k == "copy_text" { texts![&head] } else { Vec::new() }).bracketed());
+    c.success_with(s, "commands.fetchprofile.entity.success", vec![name, Text::separated(parts, &" ".into())]);
     Ok(1)
 }

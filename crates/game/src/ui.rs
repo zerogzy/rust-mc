@@ -2,11 +2,16 @@
 
 use crate::inventory::Inventory;
 use glam::{DVec3, IVec3};
+use serde::{Deserialize, Serialize};
+use sim::level::{Kind, kind};
 use sim::place::Edits;
+use sim::tech::machine::{Mb, mb_of};
+use sim::tech::{Tk, logic, mek, mif, tk};
 use world::BlockId;
+use world::blocks::reg;
 
 /// 界面上点了什么，要对世界做的事。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Do {
     /// 电器的总开关。
     Toggle(IVec3),
@@ -59,6 +64,67 @@ pub enum Do {
     DerrickGrid(IVec3, Vec<(i32, u8)>),
     /// 通用机械的界面按钮。
     Mek(IVec3, sim::tech::mek::io::GuiAct),
+}
+
+impl Do {
+    /// 对着哪一格；只在本地画的没有。
+    pub fn pos(&self) -> Option<IVec3> {
+        use Do::*;
+        Some(match *self {
+            Toggle(p) | Pick(p, _) | Alone(p) | Make(p, _) | Mail(p, ..) | Name(p, _) | Text(p, ..) | Paint(p, _) => p,
+            RackDeposit(p) | RackForget(p, _) | RackSwap(p, _) => p,
+            IeRs(p, ..) | IeMif(p, ..) | IeMifInput(p, _) | IeBoard(p, ..) | IeMixer(p, _) | IeArcDistribute(p) | IeAssembler(p, _) => p,
+            IeBlueprint(p, ..) | IeCircuit(p, ..) | IeAutoWorkbench(p, _) | IeRadioFreq(p, _) | IeRadioSave(p, _) => p,
+            IeSorterCfg(p, ..) | IeSorterTag(p, ..) | IeFluidFilter(p, ..) | IeBatcherMode(p, _) | IeBatcherColor(p, ..) => p,
+            DerrickGrid(p, _) | Mek(p, _) => p,
+            IeVibrate(..) => return None,
+        })
+    }
+}
+
+/// 最长的标签名；原版没有限制，这里只防乱写。
+const MAX_TAG: usize = 256;
+/// 按编号选的那几种（蓝图的产物、自动工作台的配方、机器接口的设置）最多到几。
+const MAX_PICK: usize = 1024;
+
+/// 这个动作能不能对 `id` 这种方块做，里面的编号有没有越界。别人发来的先问它：下面各个函数原来只有
+/// 自己的界面调，不少不查（openspec 变更 net-screens D3）。
+pub fn fits(d: &Do, id: BlockId) -> bool {
+    let k = kind(id);
+    match d {
+        Do::Toggle(_) => sim::furniture::node(k) != 0,
+        Do::Pick(..) | Do::Alone(_) | Do::Make(..) => k == Kind::Workbench,
+        Do::Mail(..) => k == Kind::PostBox,
+        Do::Name(..) => matches!(k, Kind::MailBox | Kind::Doorbell),
+        Do::Text(..) => matches!(k, Kind::KtChalk | Kind::KtSandwich),
+        Do::Paint(..) => k == Kind::Mat,
+        Do::RackDeposit(_) => k == Kind::KgRack,
+        Do::RackForget(_, i) | Do::RackSwap(_, i) => k == Kind::KgRack && *i < sim::food::kg::RACK,
+        Do::IeRs(_, to, _) => matches!(tk(id), Tk::Rs(_)) && (*to as usize) < reg().states.len(),
+        Do::IeMif(_, i, _) => tk(id) == Tk::MachineInterface && *i < MAX_PICK,
+        Do::IeMifInput(_, c) => tk(id) == Tk::MachineInterface && *c < mif::OUTS,
+        Do::IeBoard(_, o, set) => tk(id) == Tk::Rs(sim::tech::Rs::Board) && *o < 16 && set.is_none_or(|s| s.0 < 16),
+        Do::IeMixer(..) => mb_of(id) == Some(Mb::Mixer),
+        Do::IeArcDistribute(_) => mb_of(id) == Some(Mb::ArcFurnace),
+        Do::IeAssembler(_, i) => mb_of(id) == Some(Mb::Assembler) && *i <= 3,
+        Do::IeBlueprint(_, i, _) => matches!(tk(id), Tk::Desk | Tk::CircuitTable | Tk::CraftTable) && *i < MAX_PICK,
+        Do::IeCircuit(_, i, _) => {
+            let known = |i: &logic::Instr| logic::Instr::new(i.op.into(), i.out.into(), &i.ins.iter().map(|&r| r.into()).collect::<Vec<_>>()).is_some();
+            tk(id) == Tk::CircuitTable && i.as_ref().is_none_or(known)
+        }
+        Do::IeAutoWorkbench(_, i) => mb_of(id) == Some(Mb::AutoWorkbench) && *i < MAX_PICK,
+        // 粒子只在自己那边画，不该发来
+        Do::IeVibrate(..) => false,
+        Do::IeRadioFreq(..) => mb_of(id) == Some(Mb::RadioTower),
+        Do::IeRadioSave(_, i) => mb_of(id) == Some(Mb::RadioTower) && *i < 16,
+        Do::IeSorterCfg(_, side, _) => matches!(tk(id), Tk::Sorter | Tk::FluidSorter) && *side < 6,
+        Do::IeSorterTag(_, _, tag) => tk(id) == Tk::Sorter && tag.chars().count() <= MAX_TAG,
+        // 没有这种流体的编号名字是空的
+        Do::IeFluidFilter(_, side, i, f) => tk(id) == Tk::FluidSorter && *side < 6 && *i < 8 && (*f == 0 || !sim::tech::fluid::fluid_name(*f).is_empty()),
+        Do::IeBatcherMode(..) | Do::IeBatcherColor(..) => tk(id) == Tk::Batcher,
+        Do::DerrickGrid(..) => mb_of(id) == Some(Mb::Derrick),
+        Do::Mek(..) => mek::kind(id).is_some(),
+    }
 }
 
 /// 家具和机器的界面上点了什么，照着做。`at` = 玩家在哪，`sender` = 寄包裹时写的名字，`say` = 要显示的提示。寄包裹时返回成没成。

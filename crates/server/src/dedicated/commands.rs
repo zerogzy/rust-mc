@@ -4,11 +4,12 @@ use protocol::game::commands::ClientboundTransfer;
 use protocol::game::entity::ClientboundEntityEvent;
 use protocol::{GameProfile, Uuid, is_valid_player_name};
 use sim::commands::{Ban, NameAndId, Outcome, ServerHost};
+use sim::gamerules::Rule;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use std::time::{Duration, Instant};
 
 use super::accounts::Accounts;
-use super::{DedicatedServer, Online, State};
+use super::{DedicatedServer, Online, State, query};
 use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
 use crate::properties::DedicatedServerProperties;
@@ -50,6 +51,7 @@ impl DedicatedServer {
         if let Some(args) = line.strip_prefix("account").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
             return self.state.account_command(args);
         }
+        self.progress.command(line);
         let out = self.level.game.execute_console(line, &mut self.level.edit, &mut self.state);
         self.after_commands();
         self.server.chat(&mut self.level.game);
@@ -57,14 +59,72 @@ impl DedicatedServer {
         console_lines(&self.state.words, &out)
     }
 
+    /// 执行远程控制台的一行，返回要回给它的字：几条反馈直接接在一起，中间不加东西（`RconConsoleSource`）。
+    fn execute_rcon(&mut self, line: &str) -> String {
+        let line = line.strip_prefix('/').unwrap_or(line);
+        self.progress.command(line);
+        let out = self.level.game.execute_rcon(line, &mut self.level.edit, &mut self.state);
+        self.after_commands();
+        self.server.chat(&mut self.level.game);
+        out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| words::show(&self.state.words, t)).collect()
+    }
+
+    /// 远程控制台和查询协议，每刻收发一次。
+    pub(super) fn remote(&mut self) {
+        // 执行命令要借整个服务器，先拿出来
+        if let Some(mut rcon) = self.rcon.take() {
+            rcon.poll(|line| self.execute_rcon(line));
+            self.rcon = Some(rcon);
+        }
+        if let Some(query) = &self.query {
+            let p = &self.state.properties;
+            query.poll(|| query::Info {
+                motd: p.motd.clone(),
+                world: p.level_name.clone(),
+                players: self.state.online.iter().map(|p| p.profile.name.clone()).collect(),
+                max_players: p.max_players,
+                port: self.quic_addr().map_or(p.server_port, |a| a.port()),
+            });
+        }
+    }
+
     /// 办玩家发来的聊天、命令和补全。
     pub(super) fn requests(&mut self) {
         let was_stopping = self.state.stop_at.is_some();
+        self.guard_spawn();
         self.server.requests_on(&mut self.level.game, &mut self.level.edit, Some(&mut self.state));
         if !was_stopping {
             self.state.stop_at = self.state.stop_at.map(|at| at + STOP_NOTICE);
         }
         self.after_commands();
+    }
+
+    /// 出生点附近谁不能动（`isUnderSpawnProtection`）：一个管理员也没有时不保护。
+    fn guard_spawn(&mut self) {
+        let radius = self.state.properties.spawn_protection;
+        let game = &mut self.level.game;
+        let area = game.world_spawn.map(|at| (at, radius)).filter(|_| radius > 0 && !self.state.player_list.ops.is_empty());
+        for p in &self.state.online {
+            let guard = area.filter(|_| !self.state.player_list.ops.contains(&p.profile));
+            game.as_player(p.id, |g| g.hands_on.guard = guard);
+        }
+    }
+
+    /// 冲刺完了：说在日志里，也告诉在线的管理员（`finishTickSprint` 以服务器的名义 `sendSuccess(…, true)`）。
+    pub(super) fn report_sprint(&mut self) {
+        let lv = &mut self.level.game.lv;
+        let Some((per_second, per_tick)) = lv.tick.report.take() else { return };
+        let message = Text::with("commands.tick.sprint.report", vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)]);
+        self.state.log(message.clone());
+        if !self.state.console_informs_admins() || !lv.game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
+            return;
+        }
+        let line = chat::component(&Text::with("chat.type.admin", vec![Text::literal("Server"), message]));
+        for p in &self.state.online {
+            if self.state.player_list.is_op(&p.profile) {
+                let _ = p.connection.send(chat::system(line.clone()));
+            }
+        }
     }
 
     /// 命令执行时世界和名单各借着一半，对方那一半的事留到这里：改了管理员的换权限，要存盘的存。
@@ -274,6 +334,10 @@ impl ServerHost for State {
 
     fn console_informs_admins(&self) -> bool {
         self.properties.broadcast_console_to_ops
+    }
+
+    fn rcon_informs_admins(&self) -> bool {
+        self.properties.broadcast_rcon_to_ops
     }
 }
 

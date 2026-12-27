@@ -9,6 +9,39 @@ use serde::{Deserialize, Serialize};
 /// 隐藏条目最多几个，照 `ServerList.MAX_HIDDEN_SERVERS`。
 pub const MAX_HIDDEN_SERVERS: usize = 16;
 
+/// 这个服务器要装资源包时怎么办，照 `ServerData.ServerPackStatus`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackStatus {
+    Enabled,
+    Disabled,
+    /// 问一句。
+    #[default]
+    Prompt,
+}
+
+impl PackStatus {
+    pub fn next(self) -> PackStatus {
+        match self {
+            PackStatus::Enabled => PackStatus::Disabled,
+            PackStatus::Disabled => PackStatus::Prompt,
+            PackStatus::Prompt => PackStatus::Enabled,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            PackStatus::Enabled => "manageServer.resourcePack.enabled",
+            PackStatus::Disabled => "manageServer.resourcePack.disabled",
+            PackStatus::Prompt => "manageServer.resourcePack.prompt",
+        }
+    }
+
+    fn is_prompt(&self) -> bool {
+        *self == PackStatus::Prompt
+    }
+}
+
 /// 一个服务器里要存的部分，照 `ServerData`。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerData {
@@ -17,11 +50,12 @@ pub struct ServerData {
     pub ip: String,
     /// 图标，PNG。
     pub icon: Option<Vec<u8>>,
+    pub packs: PackStatus,
 }
 
 impl ServerData {
     pub fn new(name: impl Into<String>, ip: impl Into<String>) -> ServerData {
-        ServerData { name: name.into(), ip: ip.into(), icon: None }
+        ServerData { name: name.into(), ip: ip.into(), icon: None, packs: PackStatus::Prompt }
     }
 }
 
@@ -33,6 +67,8 @@ struct Saved {
     ip: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+    #[serde(default, skip_serializing_if = "PackStatus::is_prompt")]
+    resource_packs: PackStatus,
     #[serde(default)]
     hidden: bool,
 }
@@ -63,7 +99,7 @@ impl ServerList {
                 for s in all {
                     let icon = s.icon.and_then(|i| STANDARD.decode(i).ok());
                     let to = if s.hidden { &mut list.hidden } else { &mut list.servers };
-                    to.push(ServerData { name: s.name, ip: s.ip, icon });
+                    to.push(ServerData { name: s.name, ip: s.ip, icon, packs: s.resource_packs });
                 }
                 list.hidden.truncate(MAX_HIDDEN_SERVERS);
             }
@@ -84,6 +120,7 @@ impl ServerList {
                 name: s.name.clone(),
                 ip: s.ip.clone(),
                 icon: s.icon.as_ref().map(|i| STANDARD.encode(i)),
+                resource_packs: s.packs,
                 hidden,
             }
         };
@@ -109,6 +146,10 @@ impl ServerList {
     /// 按地址找，先找显示的，再找隐藏的。
     pub fn find(&self, ip: &str) -> Option<&ServerData> {
         self.servers.iter().chain(&self.hidden).find(|s| s.ip == ip)
+    }
+
+    pub fn find_mut(&mut self, ip: &str) -> Option<&mut ServerData> {
+        self.servers.iter_mut().chain(&mut self.hidden).find(|s| s.ip == ip)
     }
 
     /// 把隐藏的转成显示的，放在最后。没有这个地址就返回 `None`。

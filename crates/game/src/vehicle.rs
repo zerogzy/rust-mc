@@ -4,7 +4,9 @@
 use crate::Game;
 use crate::body::Seat;
 
-/// 管这种实体的一方。真的那个连着兼容桥，在 client 的 `java_mods.rs`（这里不依赖 jvmbridge）。
+use std::sync::Arc;
+
+/// 管这种实体的一方。真的那个是兼容桥登记的 [`sim::hooks::Riders`]。
 pub trait Vehicles {
     /// 这一刻开始时玩家坐着哪个；和上一刻不一样的话，原来那个就知道乘客走了。
     fn set_riding(&mut self, entity: Option<i32>);
@@ -12,7 +14,23 @@ pub trait Vehicles {
     fn riding(&self) -> Option<i32>;
 }
 
+impl Vehicles for Arc<dyn sim::hooks::Riders> {
+    fn set_riding(&mut self, entity: Option<i32>) {
+        (**self).set_riding(entity)
+    }
+    fn riding(&self) -> Option<i32> {
+        (**self).riding()
+    }
+}
+
 impl Game {
+    /// 告诉自己记着每个玩家的模组：接下来办的是 [`Game::player`] 这个人的事（openspec 变更 bridge-players）。
+    pub(crate) fn turned(&self) {
+        if let Some(r) = self.lv.hooks.riders() {
+            r.turn(self.id, &self.cmd.me.name, self.player.pos);
+        }
+    }
+
     /// 触发玩家每刻事件之前调（实体在那个事件里走一刻）。
     pub fn vehicle_before(&self, v: &mut impl Vehicles) {
         v.set_riding(self.seat.and_then(|s| s.entity));

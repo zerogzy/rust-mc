@@ -94,7 +94,8 @@ pub fn with_ours(mut official: Words) -> Words {
 }
 
 pub fn show(words: &Words, text: &Text) -> String {
-    text.render(&|key, args| translate(words, key, args))
+    let has = |key: &str, args: &[String]| words.get(key).map_or_else(|| key.to_owned(), |s| fill(s.clone(), args));
+    text.clone().named(&has).render(&|key, args| translate(words, key, args))
 }
 
 /// 表里没有的写成 `键[参数, 参数]`，和日志里别的文字一样。
@@ -113,7 +114,7 @@ mod tests {
     #[test]
     fn fills_arguments_in_order() {
         let reason = Text::translatable("multiplayer.disconnect.banned.reason.default", &[]);
-        let ban = Text::TranslatableWith { key: "commands.ban.success", args: vec![Text::literal("{}"), reason] };
+        let ban = Text::with("commands.ban.success", vec![Text::literal("{}"), reason]);
         let words = with_ours(Words::new());
         assert_eq!(show(&words, &ban), "封禁了 {}：被管理员封禁");
         assert_eq!(translate(&words, "no.such.key",&["1".into(), "2".into()]), "no.such.key[1, 2]");
