@@ -552,6 +552,20 @@ fn 单人的存档拿来开服() {
     assert_eq!(kept, before, "房主没来过，他的文件不该变");
 }
 
+// commands-world-rules / 强制加载的区块 / 远处照样走：专用服务器上离人 40 个区块的列加载着，去掉以后卸掉
+#[test]
+fn 强制加载的列() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let far = [40 * 16 + 3, 63, 3];
+    assert_eq!(server.block(far[0], far[1], far[2]), None, "前提：太远，平常不加载");
+    server.game_mut().lv.forceloads.insert((40, 0));
+    loaded(&mut server, &mut [&mut alice], far);
+    server.game_mut().lv.forceloads.clear();
+    wait(&mut server, &mut [&mut alice], "去掉以后卸掉", |s, _| s.block(far[0], far[1], far[2]).is_none());
+}
+
 // dedicated-server / 带着世界 / 没有人时停下
 #[test]
 fn 没有人时停下() {

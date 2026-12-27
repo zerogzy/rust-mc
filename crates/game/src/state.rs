@@ -304,6 +304,21 @@ impl Game {
         }
     }
 
+    /// 刚生成的列里结构带的生物（`ChunkStore::spawned`）：引擎有的放一只，不会走远就消失；没有的跳过、计数
+    /// （规格 vanilla-structures「结构里的生物」）。
+    pub fn settle_structure_mobs(&mut self, mobs: impl IntoIterator<Item = world::generator::Mob>) {
+        for m in mobs {
+            let Some(kind) = world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) else {
+                *self.absent_mobs.entry(m.id).or_default() += 1;
+                continue;
+            };
+            self.mobs.spawn(kind, m.pos.into(), false, false);
+            if let Some(mob) = self.mobs.list.last_mut() {
+                mob.set(sim::mob::flag::KEEP, true);
+            }
+        }
+    }
+
     /// 等地形加载，这一帧不跑刻：世界时间照走。
     pub fn wait(&mut self, dt: f64) {
         for _ in 0..self.time.wait(dt, TICK) {

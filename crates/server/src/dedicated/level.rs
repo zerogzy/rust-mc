@@ -170,7 +170,9 @@ impl Level {
         self.catch_up();
         self.opened = crate::action::opened(&mut self.game, &mut self.edit, &self.round);
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
+        self.edit.store.set_forced(self.game.lv.forced_columns());
         self.edit.update(&centers);
+        self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
         // 刻速改小了，等着的那次也提前（`onTickRateChanged`）
         let interval = autosave_interval(self.game.lv.tick.rate());
         self.until_save = self.until_save.min(interval).saturating_sub(1);
@@ -260,4 +262,33 @@ fn create(p: &DedicatedServerProperties, warnings: &mut Vec<String>) -> Create {
             None
         });
     Create { name: p.level_name.clone(), seed: save::seed_of(&p.level_seed), mode: mode(p.gamemode), allow_commands: false, preset, settings }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // vanilla-structures / 结构里的生物 / 放一次：专用服务器上由服务端自己放。超平坦没有结构，队列里的由测试排
+    #[test]
+    fn 结构带的生物由服务端放() {
+        let dir = std::env::temp_dir().join(format!("rmc-test-level-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("server.properties");
+        std::fs::write(&file, format!("level-type={FLAT}")).unwrap();
+        let (p, _) = DedicatedServerProperties::load(&file).unwrap();
+        let (mut level, _) = Level::open(&dir, &p, &WorldSetup::plain()).unwrap();
+        assert!(level.game.mobs.list.is_empty(), "前提：世界里没有生物");
+        for id in ["minecraft:cat", "minecraft:no_such_mob"] {
+            level.edit.store.spawned.push(world::generator::Mob { id: id.into(), pos: [3.5, 64.0, 5.5] });
+        }
+        level.tick(0, false);
+        let found: Vec<_> = level.game.mobs.list.iter().map(|m| (m.kind, m.has(sim::mob::flag::KEEP))).collect();
+        let absent = level.game.absent_mobs.clone();
+        level.close();
+        drop(level);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, [(sim::mob::kind_of(world::Identifier::parse("minecraft:cat").unwrap()).unwrap(), true)]);
+        assert_eq!(absent, [("minecraft:no_such_mob".to_string(), 1)].into());
+    }
 }
