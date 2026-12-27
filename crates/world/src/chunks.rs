@@ -94,6 +94,8 @@ pub struct ChunkStore {
     view: i32,
     /// 围着谁加载：每个玩家一个（openspec 变更 multi-player D8）。
     centers: Vec<Focus>,
+    /// 上次告诉生成器的：在几处加载、各几列远（[`Terrain::crowd`]）。
+    crowd: (usize, i32),
     /// 以 (0,0) 为中心、半径 view+2 以内按距离排好的偏移。
     offsets: Vec<(i32, i32)>,
     cols: crate::fast::Map<(i32, i32), Col>,
@@ -231,6 +233,7 @@ impl ChunkStore {
             terrain,
             view,
             centers: Vec::new(),
+            crowd: (0, 0),
             offsets: offsets(view),
             cols: Default::default(),
             forced: Default::default(),
@@ -317,6 +320,7 @@ impl ChunkStore {
                 f.order = route(&self.offsets, f.heading, view);
             }
             self.unload_far();
+            self.tell_crowd();
         }
     }
 
@@ -424,6 +428,7 @@ impl ChunkStore {
         }
         if moved {
             self.unload_far();
+            self.tell_crowd();
         }
 
         // 收结果（不阻塞）。
@@ -506,6 +511,22 @@ impl ChunkStore {
                 break;
             }
             self.generate(key, now);
+        }
+    }
+
+    /// 告诉生成器现在在几处加载：聚在一起的几个人算一处。变了才说。
+    fn tell_crowd(&mut self) {
+        if self.receives {
+            return;
+        }
+        let radius = self.view + 2;
+        let mut places: Vec<(i32, i32)> = self.centers.iter().map(|f| (f.col.0.div_euclid(radius), f.col.1.div_euclid(radius))).collect();
+        places.sort_unstable();
+        places.dedup();
+        let crowd = (places.len(), radius);
+        if self.crowd != crowd {
+            self.crowd = crowd;
+            self.terrain.crowd(crowd.0, crowd.1);
         }
     }
 
