@@ -77,6 +77,12 @@ impl Aim {
         let to = rotation(yaw + dx + ey, (pitch + dy).clamp(-90.0, 90.0) + ep, roll);
         Some(Mat4::from_quat(rotation(yaw + ey, pitch + ep, roll) * to.conjugate()))
     }
+
+    /// 赶上现在的鼠标：要补的旋转，和用上的最后一次鼠标事件。来回动、合起来没动的，画面也已经是最新的，照样算用上了。
+    pub fn catch_up(&self, mouse: &Mouse) -> (Option<Mat4>, Option<Instant>) {
+        let (total, at) = mouse.read();
+        (self.turn(total), at)
+    }
 }
 
 /// 这一帧的相机转过去；手上的枪跟着相机走，看上去不动。实体那套手的顶点本来就在相机空间，不用转。
@@ -148,6 +154,19 @@ mod tests {
         assert!(!steering(true, true, true), "开着物品栏");
         assert!(!steering(true, false, false), "鼠标没抓着");
         assert!(!steering(false, true, false), "不在世界里");
+    }
+
+    // 跑分的假鼠标就是一左一右来回动：累计回到原处的那一帧不用转，但延迟要按最后那次算
+    #[test]
+    fn 来回动了也算用上() {
+        let (m, t) = (Mouse::default(), Instant::now());
+        let aim = Aim { used: m.total(), ..AIM };
+        assert_eq!(aim.catch_up(&m), (None, None));
+        m.add(1.0, 0.0, t + Duration::from_millis(1));
+        let (turn, at) = aim.catch_up(&m);
+        assert!(turn.is_some() && at == Some(t + Duration::from_millis(1)));
+        m.add(-1.0, 0.0, t + Duration::from_millis(2));
+        assert_eq!(aim.catch_up(&m), (None, Some(t + Duration::from_millis(2))));
     }
 
     #[test]

@@ -137,10 +137,10 @@ impl Draw for Canvas {
         let (mut input, aim, mouse) = (p.input, p.aim, &self.mouse);
         let mut late = |i: &mut FrameInput, s: &mut Scene| {
             let Some(aim) = &aim else { return };
-            let (total, at) = mouse.read();
-            if let Some(turn) = aim.turn(total) {
+            let (turn, at) = aim.catch_up(mouse);
+            input = at.or(input);
+            if let Some(turn) = turn {
                 apply(&turn, i, s);
-                input = at;
             }
         };
         let u = &mut self.held;
