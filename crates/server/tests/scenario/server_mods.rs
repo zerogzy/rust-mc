@@ -92,7 +92,7 @@ const JAVAC: &str = if cfg!(windows) { "bin/javac.exe" } else { "bin/javac" };
 /// 有 `javac` 的 Java 25，也用它跑。
 static JDK: LazyLock<PathBuf> = LazyLock::new(|| {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录");
-    java_home::find(&java_home::places(root), JAVAC).unwrap_or_else(|why| panic!("这个测试要 JDK 25 编模组。找过：{why}"))
+    java_home::find(&java_home::places(&root.join("run")), JAVAC).unwrap_or_else(|why| panic!("这个测试要 JDK 25 编模组。找过：{why}"))
 });
 
 /// 测试模组的 jar，做法照 `crates/jvmbridge/build.rs`：编译时要的原版和 NeoForge 的类用桥自己的那一份源码，不放进 jar。
@@ -238,7 +238,7 @@ fn play(test: &str, server: &TempDir) {
 
 /// 装好 `dir` 里的模组，连上去，直到进了游戏（Ok）或者断开（Err，原因）。先断言本机的方块表里有测试模组的方块。
 fn enter(dir: &Path, addr: SocketAddr) -> Result<(), Component> {
-    let java = modload::Java { root: dir.to_path_buf(), ..Default::default() };
+    let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
     let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[]).expect("模组装得上"));
     let blocks = reg().blocks.iter().filter(|b| b.ident.namespace() == MOD).count();
     assert!(blocks > 0, "前提：客户端的方块表里有 {MOD} 的方块（没有的话，上面的日志说了桥为什么没装上它）");

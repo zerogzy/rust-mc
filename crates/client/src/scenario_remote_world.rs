@@ -144,11 +144,17 @@ impl Remote {
     /// 从连接到进世界：`Multiplayer::join` 到 `take_ready`，再照 `App::start_remote`。`home` 放证书的指纹。
     #[track_caller]
     pub(crate) fn enter(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
+        Remote::enter_as("Alice", server, home, scheme)
+    }
+
+    /// [`Self::enter`]，换一个名字。
+    #[track_caller]
+    pub(crate) fn enter_as(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
         };
-        let mut options = ClientOptions::new("Alice");
+        let mut options = ClientOptions::new(name);
         options.information.view_distance = 4;
         options.timeouts.read = Duration::from_secs(600);
         let mut online_ = Multiplayer::new(home.0.clone());
@@ -234,6 +240,11 @@ impl Remote {
 
     pub(crate) fn pos(&self) -> DVec3 {
         self.c.game.player.pos
+    }
+
+    /// 镜头在哪。
+    pub(crate) fn view(&self) -> DVec3 {
+        self.c.camera(&crate::WorldView(&self.st)).0
     }
 
     /// 等人停稳，再等两边的位置一致。返回停在哪。
