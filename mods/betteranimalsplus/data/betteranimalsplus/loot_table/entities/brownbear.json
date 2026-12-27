@@ -1,0 +1,39 @@
+{
+ "type": "minecraft:entity",
+ "pools": [
+  {
+   "rolls": 1.0,
+   "entries": [
+    {
+     "type": "minecraft:item",
+     "name": "minecraft:salmon",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 0.0,
+       "max": 2.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "rolls": 1.0,
+   "entries": [
+    {
+     "type": "minecraft:item",
+     "name": "betteranimalsplus:bear_skin_brown",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 0.0,
+       "max": 2.0
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

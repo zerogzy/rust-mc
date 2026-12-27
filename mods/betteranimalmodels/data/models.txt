@@ -1,4 +1,4 @@
-# tools/生物导出/导出.py 从 ModelNew*.java 生成，不要手改；格式见 src/model.rs
+# tools/生物导出/导出.py 从 Model*.java 生成，不要手改；格式见 src/model.rs
 layer cow 128 128
 part chest - 0 0.5 -7.5 -0.0456 0 0
 box 0 0 -5.5 -4.5 -7.5 11 15 9 0 0

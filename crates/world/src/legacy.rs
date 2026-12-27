@@ -73,7 +73,7 @@ mod tests {
         assert!(r.blocks[..first].iter().all(|b| b.ident.namespace() == crate::id::MINECRAFT && b.ident.path() == b.name));
     }
 
-    /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面（中间夹着一段 betteranimalsplus 的），老模块的从
+    /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面，老模块的从
     /// farmers_dislikes 的成熟堆肥开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
     /// 生成 legacy_ids.tsv，`ident` 会悄悄给出 `minecraft:<旧名字>`，这里会失败。
     #[test]

@@ -1,35 +1,22 @@
-# 把 来源/模型 里的模型代码和 来源/皮肤 的贴图压成引擎用的 mobs.bin（骨骼 + 烘好的顶点 + 动作姿势）和 mobs.png（图集），
-# 顺便做出 来源/物品 里那些物品的外观文件。用法：python -I 导出.py
-# 不会动的零件直接烘进离它最近的、会动的那根骨头里，一只动物只剩十几根骨头要算。
-import re, os, math, struct, json, colorsys
+# 把 来源/模型 里的模型代码做成两种东西：农夫琐事2 的压成引擎用的 mobs.bin（骨骼 + 烘好的顶点 + 动作姿势）和 mobs.png（来源/皮肤 的图集）；
+# Better Animal Models、Better Animals Plus 是模组，零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里）。
+# 顺便画出 Better Animals Plus 的刷怪蛋图。用法：python -I 导出.py
+# 进 mobs.bin 的：不会动的零件直接烘进离它最近的、会动的那根骨头里，一只动物只剩十几根骨头要算。
+import re, os, math, struct
 from PIL import Image
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 OUT = "../../crates/client/data"
-ITEMS = "../../crates/assets/data"
-# Better Animal Models 是模组：零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里，不进图集）
-MOD = "../../mods/betteranimalmodels/data/models.txt"
-MOD_MODELS = ["Cow", "Pig", "Sheep", "Chicken", "Wolf", "Fox", "Cat"]
+PLUS = "../../mods/betteranimalsplus"
+# 模组: (写到哪, [(名字, 文件, 取哪个函数)])
+MODS = {
+    "betteranimalmodels": ("../../mods/betteranimalmodels/data/models.txt", [(n.lower(), "ModelNew" + n, "createBodyLayer") for n in ("Cow", "Pig", "Sheep", "Chicken", "Wolf", "Fox", "Cat")]),
+    "betteranimalsplus": (PLUS + "/data/models.txt",
+        [(n.lower(), "Model" + n, "createBodyLayer") for n in ("Badger", "Boar", "BlackBear", "BrownBear", "Deer", "Reindeer", "FeralWolf", "Coyote", "Squirrel", "Pheasant", "Turkey")]
+        + [(n.lower(), "ModelGazelle", "create" + n) for n in ("Blackbuck", "Chinkara", "Erlanger", "Springbok")]),
+}
 
 # 名字: (文件, 取哪个函数, 会动的零件, 会藏起来的零件)
-Q = "lLeg01 lArm01 rLeg01 rArm01"
-H = "lHindLeg01 lForeleg01 rHindLeg01 rForeleg01"
-WING = "lWing01 rWing01 lLeg01 rLeg01"
 MODELS = {
-    "badger": ("ModelBadger", "createBodyLayer", Q, ""),
-    "boar": ("ModelBoar", "createBodyLayer", f"head {Q}", ""),
-    "blackbear": ("ModelBlackBear", "createBodyLayer", f"chest neck head lowerJaw {Q}", "upperTeeth"),
-    "brownbear": ("ModelBrownBear", "createBodyLayer", f"chest neck head lowerJaw {Q}", "upperTeeth"),
-    "deer": ("ModelDeer", "createBodyLayer", f"chest neck head lowerJaw {H}", ""),
-    "reindeer": ("ModelReindeer", "createBodyLayer", f"body lowerNeck snout lowerJawBack {H}", ""),
-    "blackbuck": ("ModelGazelle", "createBlackbuck", f"chest neck head lowerJaw tail {H}", ""),
-    "chinkara": ("ModelGazelle", "createChinkara", f"chest neck head lowerJaw tail {H}", ""),
-    "erlanger": ("ModelGazelle", "createErlanger", f"chest neck head lowerJaw tail {H}", ""),
-    "springbok": ("ModelGazelle", "createSpringbok", f"chest neck head lowerJaw tail {H}", ""),
-    "feralwolf": ("ModelFeralWolf", "createBodyLayer", f"head tail01 {H}", ""),
-    "coyote": ("ModelCoyote", "createBodyLayer", "body head tail01 lowerJaw lHindLeg01 lArm01 rHindLeg01 rArm01 lForePaw rForePaw", "rUpperFang_r1 lUpperFang_r1"),
-    "squirrel": ("ModelSquirrel", "createBodyLayer", "lowerBody head tail01 lLeg01 lArm rLeg01 rArm", ""),
-    "pheasant": ("ModelPheasant", "createBodyLayer", f"neck01 {WING}", "lWingFeathers rWingFeathers"),
-    "turkey": ("ModelTurkey", "createBodyLayer", f"neck head {WING}", "lWingFeathers rWingFeathers"),
     # 农夫琐事2（tools\\农夫导出 先跑一遍）
     "rat": ("ModelRat", "createBodyLayer", "rat head mouth main_body front_legs left_legs left_leg right_leg tail", ""),
     "sparrow": ("ModelSparrow", "createBodyLayer", "bird body head tail left_wing right_wing left_leg right_leg", ""),
@@ -153,23 +140,23 @@ def load(name, file, fn):
         idx[k]["rot"] = [a if b is None else b for a, b in zip(idx[k]["rot"], v)]
     return ps, idx, po, src
 
-# ---- Better Animal Models 的模型 ----
+# ---- 模组的模型 ----
 def words(*v): return " ".join(x if isinstance(x, str) else f"{x:.9g}" for x in v)
-lines = ["# tools/生物导出/导出.py 从 ModelNew*.java 生成，不要手改；格式见 src/model.rs"]
-for n in MOD_MODELS:
-    name = n.lower()
-    ps, idx, po, src = load(name, "ModelNew" + n, "createBodyLayer")
-    tex = re.search(r"LayerDefinition\.create\(\w+, (\d+), (\d+)\)", src)
-    lines.append(words("layer", name, tex[1], tex[2]))
-    for p in ps:
-        lines.append(words("part", p["name"], p["parent"] or "-", *p["pivot"], *p["rot"]))
-        for (o, s, g, uv, mir) in p["boxes"]: lines.append(words("box", *uv, *o, *s, g, int(mir)))
-    for pose_name, turns in po.items():
-        lines.append(words("pose", pose_name))
-        for k, r in turns.items():
-            lines.append(words("rot", k, *[a if b is None else b for a, b in zip(idx[k]["rot"], r)]))
-open(MOD, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
-print("模组的模型", len(MOD_MODELS), "行", len(lines))
+for path, models in MODS.values():
+    lines = ["# tools/生物导出/导出.py 从 Model*.java 生成，不要手改；格式见 src/model.rs"]
+    for name, file, fn in models:
+        ps, idx, po, src = load(name, file, fn)
+        tex = re.compile(r"LayerDefinition\.create\(\w+, (\d+), (\d+)\)").search(src, src.index(f"LayerDefinition {fn}("))
+        lines.append(words("layer", name, tex[1], tex[2]))
+        for p in ps:
+            lines.append(words("part", p["name"], p["parent"] or "-", *p["pivot"], *p["rot"]))
+            for (o, s, g, uv, mir) in p["boxes"]: lines.append(words("box", *uv, *o, *s, g, int(mir)))
+        for pose_name, turns in po.items():
+            lines.append(words("pose", pose_name))
+            for k, r in turns.items():
+                lines.append(words("rot", k, *[a if b is None else b for a, b in zip(idx[k]["rot"], r)]))
+    open(path, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
+    print("模组的模型", len(models), "行", len(lines))
 
 u16(len(MODELS))
 tot = [0, 0]
@@ -213,24 +200,7 @@ for name, (file, fn, moving, hidden) in MODELS.items():
 open(OUT + "/mobs.bin", "wb").write(out)
 print("骨头", tot[0], "面", tot[1], "字节", len(out), "图集", W, HT)
 
-# ---- 物品外观（叠在 jar 上的文件） ----
-files = {}
-def flat(n):
-    files[f"items/{n}.json"] = json.dumps({"model": {"type": "model", "model": f"item/{n}"}}).encode()
-    files[f"models/item/{n}.json"] = json.dumps({"parent": "item/generated", "textures": {"layer0": f"item/{n}"}}).encode()
-def png(im):
-    import io
-    b = io.BytesIO(); im.save(b, "PNG", optimize=True); return b.getvalue()
-for f in sorted(os.listdir("来源/物品")):
-    if f.endswith(".png") and "block" not in f:
-        flat(f[:-4]); files[f"textures/item/{f}"] = open("来源/物品/" + f, "rb").read()
-for k in ("raw", "cooked"):
-    j = json.load(open(f"来源/物品/turkey_whole_{k}.json", encoding="utf8"))
-    j["textures"] = {"particle": f"item/turkey_{k}"}
-    files[f"models/item/turkey_{k}.json"] = json.dumps(j).encode()
-    files[f"items/turkey_{k}.json"] = json.dumps({"model": {"type": "model", "model": f"item/turkey_{k}"}}).encode()
-    files[f"textures/item/turkey_{k}.png"] = open(f"来源/物品/turkey_block_whole_{k}.png", "rb").read()
-# 刷怪蛋：自己画的蛋形，底色 + 斑点用模组给的两种颜色
+# ---- Better Animals Plus 的刷怪蛋：自己画的蛋形，底色 + 斑点用模组给的两种颜色 ----
 EGG = {"pheasant": (0x8e6b0b, 0xd8af3c), "squirrel": (0x89806f, 0xb2a489), "badger": (0x0c0c0c, 0xd3d3d3), "turkey": (0x857445, 0x5099ba), "brownbear": (0x4F2900, 0x8E500E),
        "blackbear": (0x000000, 0x333333), "deer": (0x8e510b, 0xc6863b), "feralwolf": (0xbababa, 0x232323), "coyote": (0x866a31, 0xb69762), "reindeer": (0x8e510b, 0x017700),
        "boar": (0x3d3c3b, 0xbca895), "gazelle": (0x593306, 0xedc391)}
@@ -245,9 +215,4 @@ for n, (a, b) in EGG.items():
             edge = x in (x0, x1) or y in (1, 14)
             k = 0.62 if edge else 1.15 if x + y < 11 else 0.85 if x + y > 20 else 1.0
             im.putpixel((x, y), tuple(min(255, int(v*k + (10 if not edge else 0))) for v in c) + (255,))
-    flat(n + "_spawn_egg"); files[f"textures/item/{n}_spawn_egg.png"] = png(im)
-os.makedirs(ITEMS, exist_ok=True)
-o = bytearray(struct.pack("<H", len(files)))
-for k, v in files.items(): o += struct.pack("<H", len(k)) + k.encode() + struct.pack("<I", len(v)) + v
-open(ITEMS + "/extra.bin", "wb").write(o)
-print("物品文件", len(files), "字节", len(o))
+    im.save(f"{PLUS}/assets/betteranimalsplus/textures/item/{n}_spawn_egg.png", "PNG", optimize=True)

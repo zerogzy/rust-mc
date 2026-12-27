@@ -6,11 +6,11 @@
 //! - 修改器的文件名每个测试各不相同：警告按"有一条含这个文件名"查，并行的测试互相不影响。
 //! - "名单删空"要全局装着删空了的名单，而全局注册表一个进程只能装一次，所以在子进程里跑：父进程拼好 jar，把同一个
 //!   测试二进制当子进程再跑两遍（只跑这一个测试，[`CHILD`] 标明是哪一遍，[`CHILD_DIR`] 是 jar 所在的目录）。
-//!   第一遍是对照：jar 里没有修改器，同样的种子、世界、玩家位置，必须生成出动物；第二遍删掉干旱带的两种，走 2000 刻。
+//!   第一遍是对照：jar 里没有修改器，同样的种子、世界、玩家位置，必须生成出动物；第二遍删掉寒冷带的两种，走 2000 刻。
 //!   哪些区块放一群只由种子和区块坐标定，所以第二遍一定也走到了"从空名单里挑一种"那一步，不会空跑通过。
 //!
 //! 场景"Waddles 的修改器不受影响"不在这里重复写：`mods/waddles/tests/integration/jar_waddles.rs` 的 `cold_band_list_gains_penguin`
-//! 读真实的 0.15.0 jar，查了寒冷带是原有 5 项加企鹅权重 10、一群 1～4 只、另外四个带没有企鹅
+//! 读真实的 0.15.0 jar，查了寒冷带是原有的加企鹅权重 10、一群 1～4 只、另外四个带没有企鹅
 //! （它没有查"没有关于这个修改器的警告"）。
 
 use glam::IVec3;
@@ -70,9 +70,9 @@ fn add_spawns_without_code() {
     let critter = critter_in(&b);
     let t = b.spawns.as_ref().expect("修改器加了生成项，应有自然生成名单");
     let mut want = builtin_locals(Band::Cold).to_vec();
-    assert_eq!(want.len(), 5, "前提：寒冷带原有 5 项");
+    assert_eq!(want.len(), 2, "前提：寒冷带原有 2 项");
     want.push((critter, 7));
-    assert_eq!(t.list(Band::Cold), &want[..], "寒冷带的名单是原有 5 项后面多一项 critter 权重 7");
+    assert_eq!(t.list(Band::Cold), &want[..], "寒冷带的名单是原有 2 项后面多一项 critter 权重 7");
     assert_eq!(t.herd(critter), Some([2, 3]), "critter 一群 2～3 只");
     for band in [Band::Dry, Band::Cool, Band::Temperate, Band::Hot] {
         assert_eq!(t.list(band), builtin_locals(band), "{band:?} 的名单应不变");
@@ -140,15 +140,15 @@ const CHILD: &str = "RMC_TEST_WORLDGEN_SPAWNS_CHILD";
 const CHILD_DIR: &str = "RMC_TEST_WORLDGEN_SPAWNS_DIR";
 /// 对照：没有修改器。
 const KEPT: &str = "kept";
-/// 干旱带的两种都删掉。
+/// 寒冷带的两种都删掉。
 const EMPTIED: &str = "emptied";
 /// 走多少刻（规格的数字）。
 const TICKS: u32 = 2000;
 
-/// 干旱带的测试世界：方块、光照照 [`Flat`]，气候换成不下雨的。
-struct Dry<'a>(&'a Flat);
+/// 寒冷带的测试世界：方块、光照照 [`Flat`]，气候换成冷的。
+struct Cold<'a>(&'a Flat);
 
-impl View for Dry<'_> {
+impl View for Cold<'_> {
     fn block(&self, p: IVec3) -> world::BlockId {
         View::block(self.0, p)
     }
@@ -165,23 +165,23 @@ impl View for Dry<'_> {
         View::roof(self.0, x, z)
     }
     fn climate(&self, _x: i32, _z: i32) -> Climate {
-        Climate { temp: 2.0, rain: false, lapse: 0.0, from: 0 }
+        Climate { temp: 0.0, rain: true, lapse: 0.0, from: 0 }
     }
 }
 
-/// 在干旱带的草地上让 `Mobs` 走 [`TICKS`] 刻（真实的自然生成入口），第一次有生物时停下，返回 (第几刻, 生成的种类)；
+/// 在寒冷带的草地上让 `Mobs` 走 [`TICKS`] 刻（真实的自然生成入口），第一次有生物时停下，返回 (第几刻, 生成的种类)；
 /// 走完也没有是 None。种子固定（1），玩家不动。
 fn first_spawn() -> Option<(u32, Vec<Kind>)> {
     let rules = RulesDir::new();
     let mut g = Game::new(&[], rules.path()).expect("建一局");
     g.world.grass = true;
-    let dry = Dry(&g.world);
-    assert_eq!(Band::of(&dry.climate(0, 0), dry.roof(0, 0)), Band::Dry, "前提：测试世界是干旱带");
+    let cold = Cold(&g.world);
+    assert_eq!(Band::of(&cold.climate(0, 0), cold.roof(0, 0)), Band::Cold, "前提：测试世界是寒冷带");
     // 半径 8：少于 24 只时每 400 刻在远处补一群（半径不到 5 不补），刚进范围时放一群和后来补一群两条路都走到
     let mut env = g.env();
     env.radius = 8;
     for t in 1..=TICKS {
-        g.mobs.tick(&dry, &env);
+        g.mobs.tick(&cold, &env);
         if !g.mobs.list.is_empty() {
             return Some((t, g.mobs.list.iter().map(|m| m.kind).collect()));
         }
@@ -198,16 +198,16 @@ fn child(mode: &str, dir: &Path) {
     testgen::install();
     match mode {
         KEPT => {
-            let (tick, kinds) = first_spawn().expect("对照：没删时干旱带应自然生成动物，结果 2000 刻一只也没有");
+            let (tick, kinds) = first_spawn().expect("对照：没删时寒冷带应自然生成动物，结果 2000 刻一只也没有");
             println!("对照：第 {tick} 刻生成了 {kinds:?}");
-            assert!(kinds.iter().all(|k| [Kind::Coyote, Kind::Gazelle].contains(k)), "对照：干旱带生成的应是郊狼或瞪羚，实际 {kinds:?}");
+            assert!(kinds.iter().all(|k| [Kind::Fox, Kind::Sheep].contains(k)), "对照：寒冷带生成的应是狐狸或羊，实际 {kinds:?}");
         }
         EMPTIED => {
             let t = spawns().expect("删了生成项，应装上了自然生成名单");
-            assert!(t.list(Band::Dry).is_empty(), "干旱带的名单应删空了，实际 {:?}", t.list(Band::Dry));
-            assert_no_warning(&log, "empty_dry");
+            assert!(t.list(Band::Cold).is_empty(), "寒冷带的名单应删空了，实际 {:?}", t.list(Band::Cold));
+            assert_no_warning(&log, "empty_cold");
             let got = first_spawn();
-            assert!(got.is_none(), "干旱带的名单删空后 {TICKS} 刻里一只也不应生成，实际（第几刻, 种类）：{got:?}");
+            assert!(got.is_none(), "寒冷带的名单删空后 {TICKS} 刻里一只也不应生成，实际（第几刻, 种类）：{got:?}");
         }
         m => panic!("不认识的子进程模式 {m}"),
     }
@@ -237,13 +237,10 @@ fn emptied_band_spawns_nothing() {
         child(&mode, Path::new(&dir));
         return;
     }
-    let mut dry: Vec<Kind> = builtin_locals(Band::Dry).iter().map(|l| l.0).collect();
-    dry.sort_by_key(|k| k.index());
-    let mut want = vec![Kind::Coyote, Kind::Gazelle];
-    want.sort_by_key(|k| k.index());
-    assert_eq!(dry, want, "前提：干旱带原有的就是郊狼和瞪羚");
+    let cold: Vec<Kind> = builtin_locals(Band::Cold).iter().map(|l| l.0).collect();
+    assert_eq!(cold, [Kind::Fox, Kind::Sheep], "前提：寒冷带原有的就是狐狸和羊");
 
     run_child("emptied_band_spawns_nothing", KEPT, &Pack::new());
-    let remove = remove_spawns("#minecraft:is_overworld", json!(["minecraft:coyote", "minecraft:gazelle"]));
-    run_child("emptied_band_spawns_nothing", EMPTIED, &Pack::new().modifier("empty_dry", remove));
+    let remove = remove_spawns("#minecraft:is_overworld", json!(["minecraft:fox", "minecraft:sheep"]));
+    run_child("emptied_band_spawns_nothing", EMPTIED, &Pack::new().modifier("empty_cold", remove));
 }

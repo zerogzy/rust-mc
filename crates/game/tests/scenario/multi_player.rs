@@ -3,7 +3,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。区块那一条需求在 `crates/world/tests/scenario/multi_player.rs`。
 //! 走刻都用 `Game::tick_all`，没有宿主：输入由测试直接交动作。甲是 0 号位的 `PLAYER`，乙、丙、丁后进来。
 
-use game::access::{EditWorld, edit};
+use game::access::{EditWorld, Sight, edit};
 use game::body::Seat;
 use game::interact::Event;
 use game::menu::{ContainerInput, SlotRef};
@@ -445,7 +445,10 @@ fn 铁砧砸到第二个人() {
 fn 被狼咬的是乙() {
     let (mut g, mut w) = (game_at(FEET), Flat::default());
     let yi = join(&mut g, "乙", 2, FEET + DVec3::X * 40.0);
-    let wolf = g.mobs.spawn(Kind::FeralWolf, FEET + DVec3::X * 45.0, false, false);
+    let wolf = g.mobs.spawn(Kind::Wolf, FEET + DVec3::X * 43.0, false, false);
+    // 没驯服的狼挨了打才还手
+    let i = g.mobs.find(wolf).unwrap();
+    assert!(g.mobs.hurt(&Sight(&w), i, 1.0, yi, None, 0.0), "前提：乙打中了狼");
     let (mut n, mut before, mut from) = (0, DVec3::ZERO, DVec3::ZERO);
     while health(&g, yi) == 20.0 && n < 400 {
         (before, from) = (pos(&g, yi), g.mobs.get(wolf).expect("狼应还在").pos);

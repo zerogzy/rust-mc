@@ -1,0 +1,10 @@
+{
+ "type": "minecraft:smelting",
+ "category": "food",
+ "ingredient": "betteranimalsplus:turkey_raw",
+ "result": {
+  "id": "betteranimalsplus:turkey_cooked"
+ },
+ "experience": 0.35,
+ "cookingtime": 200
+}

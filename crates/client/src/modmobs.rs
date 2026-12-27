@@ -34,6 +34,9 @@ mod scenario_vanilla_animal_models;
 #[cfg(test)]
 #[path = "scenario_better_animal_models.rs"]
 mod scenario_better_animal_models;
+#[cfg(test)]
+#[path = "scenario_better_animals_plus.rs"]
+mod scenario_better_animals_plus;
 
 /// 一个层最多多少个零件（含根）：顶点里骨头号只占一个字节。
 pub const MAX_JOINTS: usize = 256;
@@ -221,7 +224,7 @@ impl ModMobs {
         let Entry { entity, renderer, models, .. } = e;
         let mut count = 0;
         // 画一遍：摆姿势、写骨头、实例进这个层的桶。身体和外加的层（羊毛、项圈）都走这里
-        let mut put = |model: &mut dyn EntityModel, tex: Identifier, color: [f32; 3]| {
+        let mut put = |model: &mut dyn EntityModel, tex: Identifier, color: [f32; 3], glow: bool| {
             let Some(uv) = textures.get(&tex).copied().or(*missing) else { return };
             // EntityModel.setupAnim 开头的 resetPose：所有零件回到初始姿势
             model.root_mut().reset_all();
@@ -249,12 +252,15 @@ impl ModMobs {
             }
             let first_bone = bones.len() as u32;
             bones.extend(mats.iter().map(rows));
-            let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, 0, 0, 0] };
+            let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, glow as u32, 0, 0] };
             layers[li].bucket[!near as usize].push(inst);
             count += 1;
         };
-        put(renderer.model(&state), tex, [1.0; 3]);
-        renderer.submit_layers(&state, &mut put);
+        put(renderer.model(&state), tex, [1.0; 3], false);
+        renderer.submit_layers(&state, &mut |model, tex, color| put(model, tex, color, false));
+        if let Some(eyes) = renderer.eyes_layer(&state) {
+            put(renderer.model(&state), eyes, [1.0; 3], true);
+        }
         count
     }
 

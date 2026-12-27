@@ -1,4 +1,4 @@
-//! 模组生物的 Goal 系统（openspec 变更 mod-entity-ai，design.md D1～D4）。原有 23 种生物不走这里，照旧走 `brain.rs`。
+//! 模组生物的 Goal 系统（openspec 变更 mod-entity-ai，design.md D1～D4）。原有 11 种生物和登记了 `Wild` 的模组类型不走这里，走 `brain.rs`。
 //!
 //! 照原版 26.3 `world/entity/ai/goal/Goal.java`、`GoalSelector.java` 和 `Mob.serverAiStep`：
 //!
