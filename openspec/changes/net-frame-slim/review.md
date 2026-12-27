@@ -13,4 +13,9 @@
 
 ## 变异检查
 
-待做。
+`ws.rs` 的 `take_record` 去掉"小的复制出来"，一律直接切片：`ws::tests::small_record_does_not_keep_the_frame` 失败（"小的还占着那一帧"），别的单元测试都过。在 CI 上跑的（`52172379110`），临时分支已删。
+
+## 实施中改过的
+
+- 合入 main 时用 `git checkout --ours` 解版本号的冲突，连 main 新加的导出一起丢了，CI 编译不过才发现。改成拿 main 的那份、只改版本号的两行。
+- `content_is_not_visible_on_the_wire` 要每条消息各有一帧，改成收到一条再发下一条，断言没动；一帧两条的情况另加了 `packed_content_is_not_visible_on_the_wire`，先断言两条真的在同一帧。
