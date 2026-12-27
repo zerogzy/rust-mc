@@ -22,7 +22,8 @@ use protocol::game::chunk::{
 };
 use protocol::game::entity::{ClientboundAddEntity, ClientboundRemoveEntities};
 use protocol::game::level::ClientboundLevelEvent;
-use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
+use protocol::game::player::{ClientboundPlayerPosition, Input, ServerboundAcceptTeleportation, ServerboundWalk};
+use protocol::game::types::Relative;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
 use server::sync::entity::{Class, wire};
@@ -256,6 +257,10 @@ struct Client {
     teleports: Vec<ClientboundPlayerPosition>,
     /// 自己在哪；照做过传送才知道。
     pos: Option<DVec3>,
+    /// 朝着哪、照做过的最后一次传送、报到第几个。
+    rot: [f32; 2],
+    teleport: i32,
+    seq: i32,
 }
 
 impl Client {
@@ -272,7 +277,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None, rot: [0.0; 2], teleport: 0, seq: 0 }
     }
 
     fn step(&mut self) {
@@ -315,23 +320,40 @@ impl Client {
 
     /// 像真的客户端那样：照做收到的传送、回执，再报自己在哪、着没着地。着不着地看自己手里的世界，
     /// 脚下那一列还没收到就先不报。
+    ///
+    /// 报的和真的客户端一样是 `ServerboundWalk`：移动走不可靠通道，会乱序，靠里面的传送编号和序号认出晚到的。
     fn stand(&mut self) {
         for t in std::mem::take(&mut self.teleports) {
             let [x, y, z] = t.change.position;
             self.pos = Some(DVec3::new(x, y, z));
-            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+            self.rot = turned(self.rot, &t);
+            self.teleport = t.id;
+            let [y_rot, x_rot] = self.rot;
+            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot, x_rot });
         }
         let Some(p) = self.pos else { return };
         // 紧挨着脚底下的那一格
         let below = (p - DVec3::Y * 1.0e-5).floor().as_ivec3().to_array();
         let Some(under) = self.world.block(below) else { return };
-        let _ = self.inner.send(ServerboundMovePlayerPos { x: p.x, y: p.y, z: p.z, on_ground: under != AIR, horizontal_collision: false });
+        self.seq += 1;
+        let _ = self.inner.send(walk(self.teleport, self.seq, p, self.rot, under != AIR));
     }
 
     /// 发一条命令，不带 `/`。
     fn command(&self, command: &str) {
         self.inner.send(ServerboundChatCommand { command: command.into() }).unwrap_or_else(|e| panic!("命令发不出去：{e:?}"));
     }
+}
+
+/// 照做传送以后朝着哪：标了相对的，加在原来的上面。
+pub(super) fn turned([y_rot, x_rot]: [f32; 2], t: &ClientboundPlayerPosition) -> [f32; 2] {
+    let base = |f: Relative, v: f32| if t.relatives.contains(f) { v } else { 0.0 };
+    [base(Relative::Y_ROT, y_rot) + t.change.y_rot, base(Relative::X_ROT, x_rot) + t.change.x_rot]
+}
+
+/// 真的客户端每刻报的那个包，没按键。
+pub(super) fn walk(teleport: i32, seq: i32, p: DVec3, [y_rot, x_rot]: [f32; 2], on_ground: bool) -> ServerboundWalk {
+    ServerboundWalk { teleport, seq, x: p.x, y: p.y, z: p.z, y_rot, x_rot, on_ground, horizontal_collision: false, input: Input::default(), crawl: false }
 }
 
 // ---------------------------------------------------------------- 推进
