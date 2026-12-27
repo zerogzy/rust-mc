@@ -70,7 +70,7 @@ impl App {
 impl App {
     pub(crate) fn post_effects(&mut self) {
         let (Some(r), Some(jar)) = (self.renderer.as_mut(), self.gui.as_mut().and_then(|g| g.jar.as_mut())) else { return };
-        let ids = if self.in_world { self.camera.game.cmd.engine.post_effects() } else { &[] };
+        let ids = if self.in_world { &self.camera.replica.display.effects[..] } else { &[] };
         if let Err(e) = r.set_post_effects(ids, self.options.blur as f32, &mut |name| jar.read(name).ok()) {
             eprintln!("后处理效果开不了：{e}");
         }

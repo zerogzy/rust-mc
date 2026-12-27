@@ -40,6 +40,10 @@
 - **WHEN** `allow-flight=true`，客户端一直停在空中
 - **THEN** 没有因为浮空被踢
 
+#### Scenario: 传送以后重新数
+- **WHEN** 停在空中快满 80 刻的人被命令传送到空中的别处，或者传送到原地
+- **THEN** 刻数从头数，再停过 80 刻才踢
+
 ### Requirement: 发包太快踢出
 `rate-limit` 大于 0 时，专用服务器 SHALL 踢出平均每秒发的包超过它的人，原因是 `disconnect.exceeded_packet_rate`。0 是不限。
 

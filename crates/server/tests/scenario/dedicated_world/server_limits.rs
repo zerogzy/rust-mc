@@ -254,11 +254,18 @@ fn 正常玩不踢() {
         assert!(is_online(&server, "Bob"), "{name}");
         set_block(&mut server, [5, 100, 5], "air");
     }
-    // 滑翔
+    // 滑翔。这里的服务端不按 50 毫秒等，机器慢时一来一回能走掉 80 刻，所以张开以后才换回生存
+    on(&mut server, "Bob", |g| g.player.set_mode(GameMode::Creative));
     go(&mut server, &mut all, 0, [10.5, 110.0, 5.5]);
     on(&mut server, "Bob", |g| g.inv.armor[2] = Stack::named("elytra", 1));
     play(&mut server, &mut all, 2);
     all[0].inner.send(ServerboundPlayerCommand { id: 0, action: PlayerCommandAction::StartFallFlying, data: 0 }).unwrap();
+    let end = Instant::now() + LONG;
+    while on(&mut server, "Bob", |g| g.player.gliding) == 0 {
+        assert!(Instant::now() < end, "鞘翅没有张开");
+        play(&mut server, &mut all, 1);
+    }
+    on(&mut server, "Bob", |g| g.player.set_mode(GameMode::Survival));
     play(&mut server, &mut all, 120);
     assert!(on(&mut server, "Bob", |g| g.player.gliding) > 100, "前提：一直张着");
     assert!(is_online(&server, "Bob"));

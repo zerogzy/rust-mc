@@ -6,7 +6,7 @@ use crate::game::Game;
 use crate::replica::{Local, Replica};
 use crate::testkit::Flat;
 use glam::DVec3;
-use protocol::game::entity::ClientboundHurtAnimation;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::login::ClientboundLogin;
 use protocol::{Component, GameProfile};
 use server::sync::entity::{Class, wire};
@@ -130,6 +130,37 @@ fn 进来时的模式() {
     crate::replica::deliver(&mut r.local.connection, &mut r.replica);
     r.local.shadow(&mut r.shadow, &mut r.replica);
     assert_eq!(r.shadow.player.mode, GameMode::Spectator);
+}
+
+// commands-admin / 管理员 / 把新等级告诉本人（客户端这一半）
+#[test]
+fn 自己是几级() {
+    use sim::hooks::command::PermissionLevel::*;
+    let mut r = Remote::new();
+    r.shadow.allow_commands = true;
+    r.tick();
+    assert_eq!(r.shadow.command_level(), All, "服务器没说过就是没有，不看影子自己的");
+    let me = r.replica.own.id();
+    let tell = |r: &mut Remote, id: u32, event_id: u8| {
+        r.local.server.players[0].connection.send(ClientboundEntityEvent { entity_id: id as i32, event_id }).unwrap();
+        r.tick();
+        r.shadow.command_level()
+    };
+    for (event, level) in [(25, Moderators), (26, Gamemasters), (27, Admins), (28, Owners), (24, All), (26, Gamemasters)] {
+        assert_eq!(tell(&mut r, me, event), level, "事件 {event}");
+    }
+    assert_eq!(tell(&mut r, me - 1, 28), Gamemasters, "别人的不关自己的事");
+    for event in [0, 3, 18, 22, 23, 29, 255] {
+        assert_eq!(tell(&mut r, me, event), Gamemasters, "事件 {event} 和权限没关系，也不算没人认的包");
+    }
+
+    r.game.player.vitals.health = 0.0;
+    r.game.player.vitals.dead = Some("death.attack.drown".into());
+    r.tick();
+    r.local.ask_respawn();
+    r.tick();
+    assert!(r.shadow.player.alive() && r.replica.own.respawned, "前提：重生了");
+    assert_eq!(r.shadow.command_level(), Gamemasters, "重生以后还在");
 }
 
 // player-state / 影子玩家照收到的状态 / 影子重生
