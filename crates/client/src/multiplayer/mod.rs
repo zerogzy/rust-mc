@@ -79,10 +79,15 @@ impl Multiplayer {
     fn online(&mut self) -> Result<&Online, String> {
         if self.online.is_none() {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+            let registry = server::payloads::client_registry(&self.mods, |r, ctx| {
+                if let Some(to) = ctx.host::<crate::replica::Replica>() {
+                    to.reverted.push(r.clone());
+                }
+            })?;
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
-                protocols: Protocols::game(server::payloads::client_registry(&self.mods)?).map_err(|e| e.to_string())?,
+                protocols: Protocols::game(registry).map_err(|e| e.to_string())?,
             });
         }
         Ok(self.online.as_ref().expect("刚放进去"))
