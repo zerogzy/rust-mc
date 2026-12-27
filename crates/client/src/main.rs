@@ -815,7 +815,7 @@ impl App {
         let mut climates = Vec::new();
         if c.remote() {
             climates.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(k, _) = c { Some(*k) } else { None }));
-            if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, self.lod_levels) {
+            if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
                 self.tint = tint::ClimateTint::new(&terrain);
                 self.map.looks_changed();
             }

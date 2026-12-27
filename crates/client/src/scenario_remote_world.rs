@@ -185,7 +185,7 @@ impl Remote {
         let c = &mut self.c;
         let changes = c.local.chunks(&mut self.st.store, &mut c.replica);
         let loads: Vec<_> = changes.iter().filter_map(|c| if let Change::Load(k, _) = c { Some(*k) } else { None }).collect();
-        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, 0);
+        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, &changes, 0);
         self.st.receive(changes);
         for k in loads {
             if let Some(climate) = self.c.replica.chunk.climate(k.0, k.1) {

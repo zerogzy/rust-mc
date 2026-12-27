@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use protocol::game::chunk::ServerboundLevelFar;
+use world::chunks::{Change, Learned};
 use world::lod::{LodStreamer, radius};
 use world::stream::Streamer;
 use world::terrain_gen::Terrain;
@@ -26,15 +27,21 @@ impl Far {
         self.ready
     }
 
-    /// 每次收完包、区块的变化交给 `streamer` 之前调。`levels` = 设置里的远景级数。刚换上地形的那一次返回它，
-    /// 颜色和地图要跟着换。
-    pub fn frame(&mut self, streamer: &mut Streamer, lod: &mut LodStreamer, replica: &mut Replica, levels: u32) -> Option<Arc<Terrain>> {
+    /// 每次收完包、区块的变化 `changes` 交给 `streamer` 之前调。`levels` = 设置里的远景级数。刚换上地形的那一次
+    /// 返回它，颜色和地图要跟着换。
+    pub fn frame(&mut self, streamer: &mut Streamer, lod: &mut LodStreamer, replica: &mut Replica, changes: &[Change], levels: u32) -> Option<Arc<Terrain>> {
         let mut new = None;
         if !self.ready
             && let Some(terrain) = replica.generator.terrain()
         {
             streamer.store.set_terrain(terrain.clone());
             lod.set_terrain(terrain.clone());
+            // 和地形同一次到的整列：收它的时候还没有地形，现在也还没进 `streamer`
+            for change in changes {
+                if let Change::Load(at, col) = change {
+                    streamer.store.learn(Learned::Whole(*at, col.clone()));
+                }
+            }
             self.ready = true;
             new = Some(terrain.clone());
         }

@@ -89,12 +89,18 @@ impl Rig {
 
     fn step(&mut self) {
         self.s.tick();
+        self.show();
+    }
+
+    /// 画面那一半的一帧。
+    fn show(&mut self) {
         let (center, c) = (self.s.center, &mut self.s.clients[0]);
         assert!(c.replica.chunk.fault.is_none(), "{:?}", c.replica.chunk.fault);
         assert!(!c.replica.unknown.keys().any(|n| n.contains("Far")), "有不认的包：{:?}", c.replica.unknown);
         self.st.update_data(center, STILL);
-        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, self.levels);
-        self.st.receive(c.log.drain(..));
+        let changes = std::mem::take(&mut c.log);
+        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, &changes, self.levels);
+        self.st.receive(changes);
         self.st.update_view(center, STILL);
         self.st.store.far_tops(256);
         for (x, z, y, id) in self.st.store.top_changes.drain(..) {
@@ -111,11 +117,30 @@ impl Rig {
 
     #[track_caller]
     fn wait(&mut self, what: &str, mut done: impl FnMut(&mut Rig) -> bool) {
-        let start = Instant::now();
+        let (start, mut steps) = (Instant::now(), 0);
         while !done(self) {
-            assert!(start.elapsed() < WAIT, "等不到：{what}");
+            assert!(start.elapsed() < WAIT, "等不到：{what}，走了 {steps} 步，{}", self.state());
             self.step();
+            steps += 1;
         }
+    }
+
+    /// 等不到时说明停在哪。
+    fn state(&self) -> String {
+        let c = &self.s.clients[0].replica.chunk;
+        format!(
+            "列 {} 正在生成 {} 正在比 {}；远景 {} 块 {} 段，做完了 {}，级数 {}；改过的列：他知道 {:?}，服务端 {:?}，补发过 {:?}",
+            c.columns().count(),
+            c.making(),
+            self.st.store.comparing(),
+            self.lod.tile_count(),
+            self.tiles.len(),
+            self.lod.settled(),
+            self.lod.levels,
+            self.st.edits().iter().map(|(c, e)| (*c, e.len())).collect::<BTreeMap<_, _>>(),
+            self.s.store.edits().iter().map(|(c, e)| (*c, e.len())).collect::<BTreeMap<_, _>>(),
+            c.received_far,
+        )
     }
 
     /// 视野里的列都有了，比完了。
@@ -146,7 +171,16 @@ impl Rig {
     fn like_single(&mut self) {
         let want = self.single();
         assert!(want.len() > 100, "前提：有远景，只有 {} 块", want.len());
-        self.wait("远景和单人的一样", |r| want.iter().all(|(k, faces)| r.tiles.get(k) == Some(faces)));
+        let wrong = |r: &Rig| want.iter().filter(|(k, faces)| r.tiles.get(*k) != Some(*faces)).map(|(k, _)| *k).collect::<Vec<_>>();
+        let mut left = Vec::new();
+        let start = Instant::now();
+        self.wait("远景和单人的一样", |r| {
+            left = wrong(r);
+            if start.elapsed() > WAIT - QUIET && !left.is_empty() {
+                eprintln!("和单人不一样的有 {} 段，头几段 {:?}", left.len(), &left[..left.len().min(8)]);
+            }
+            left.is_empty()
+        });
     }
 
     /// 单人：同一份地形，知道全部改动。
@@ -216,6 +250,25 @@ fn 地形比进世界晚到() {
     assert!(!r.st.mesh.events.iter().any(|e| matches!(e, Event::Mesh(_))), "近处的又做了一遍");
 }
 
+// remote-far / 有地形就画得出远处 / 地形和区块同一次到
+#[test]
+fn 地形和区块同一次到() {
+    let all: Vec<Col> = view((0, 0), RADIUS).columns().collect();
+    let mut r = Rig::new(flat(), saved(&all, 90), RADIUS + 2);
+    let start = Instant::now();
+    while r.s.clients[0].log.is_empty() {
+        assert!(start.elapsed() < WAIT, "一直没收到区块");
+        r.s.tick();
+        nap();
+    }
+    // 收包的时候还没有地形，收完就有了
+    r.s.clients[0].replica.generator.set(Arc::new(flat()));
+    r.show();
+    assert!(r.far.ready() && r.st.store.comparing() > 0, "前提：就是这一次换上的");
+    r.settle();
+    assert!(all.iter().all(|c| r.knows(*c)), "有几列改过却不知道");
+}
+
 // remote-far / 有地形就画得出远处 / 服务器没给种子
 #[test]
 fn 服务器没给种子() {
@@ -227,6 +280,9 @@ fn 服务器没给种子() {
     r.steps(100);
     assert!(!r.far.ready() && r.tiles.is_empty() && r.lod.tile_count() == 0);
     assert!(r.s.clients[0].replica.chunk.received_far.is_empty() && r.st.edits().is_empty());
+    // 地图照样会来问占位的地形，什么高度的世界都要答得上
+    let blank = Terrain::elsewhere(world::LevelHeight::new(-64, 384).unwrap()).unwrap();
+    assert!(blank.column(0, 0, 0).is_none() && blank.grounds(0, 0, 1, 4).is_none());
 }
 
 // remote-far / 有地形就画得出远处：真的原版地形，有树、有水、有结构

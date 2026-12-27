@@ -56,6 +56,8 @@ struct Host {
     address: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// 让服务器的控制台执行的命令。
+    console: std::sync::mpsc::Sender<String>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
 }
@@ -87,15 +89,19 @@ impl Host {
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
+        let (console, typed) = std::sync::mpsc::channel::<String>();
         let thread = std::thread::spawn(move || {
             while !asked.load(Ordering::Relaxed) {
+                for line in typed.try_iter() {
+                    println!("{line}：{:?}", server.execute_console(&line));
+                }
                 server.tick();
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), silent, announcer: None })
+        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None })
     }
 
     fn halt(&mut self) {
@@ -282,7 +288,18 @@ impl App {
                 if let Some(why) = self.camera.replica.generator.refused() {
                     return Err(format!("自己生成不了地形：{why}"));
                 }
-                if !self.far.ready() || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.pending_meshes.is_empty() {
+                if !self.far.ready() {
+                    return Ok(Go::Again);
+                }
+                // 到高处往远处看
+                for line in ["gamemode spectator @a", "execute as @a at @s run tp @s ~ 150 ~ 200 15"] {
+                    host.console.send(line.into()).map_err(|_| "服务器停了")?;
+                }
+            }
+            6 if view == "far" => {
+                let there = self.camera.game.player.pos.y > 140.0;
+                // 小地图一帧画两块，也等一等
+                if p.tried < 400 || !there || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.pending_meshes.is_empty() {
                     return Ok(Go::Again);
                 }
                 println!("远景 {} 块瓦片，最远 {:.0} 格", self.lod.tile_count(), self.lod_reach());
