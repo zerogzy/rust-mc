@@ -19,6 +19,10 @@
 - **WHEN** 执行 `tick rate 100`，过 1 秒
 - **THEN** 世界走了 75 到 125 刻
 
+#### Scenario: 冲刺完了说结果
+- **WHEN** 冲刺 200 刻走完
+- **THEN** 本地玩家的聊天栏收到一次 `commands.tick.sprint.report`
+
 #### Scenario: 开不了
 - **WHEN** 要开的存档读不了
 - **THEN** 返回原因，没有留下线程

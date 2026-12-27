@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use game::Game;
 use protocol::{ClientConnection, Component, GameProfile, NetworkRegistry};
 use sim::hooks::PayloadValue;
+use sim::hooks::command::Text;
 use sim::mob::PLAYER;
 use sim::player::GameMode;
 use world::BlockId;
@@ -22,6 +23,7 @@ use world::lights::{LIGHT_WINDOW, Lit, in_light_window};
 use world::terrain_gen::Terrain;
 use world::wire::View;
 
+use crate::chat;
 use crate::dedicated::WorldSetup;
 use crate::dedicated::level::Level;
 use crate::lan::{Lan, MAX_PLAYERS};
@@ -342,6 +344,14 @@ impl World {
     fn tick(&mut self) {
         self.arrive();
         self.level.tick(0, true);
+        // 冲刺完了说结果（`ServerTickRateManager.finishTickSprint`）
+        if let Some((per_second, per_tick)) = self.level.game.lv.tick.report.take() {
+            let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];
+            let line = chat::system(chat::component(&Text::TranslatableWith { key: "commands.tick.sprint.report", args }));
+            for p in self.server.players.iter().filter(|p| p.connection.is_memory_connection()) {
+                let _ = p.connection.send(line.clone());
+            }
+        }
         let failed = self.level.save_failed();
         if failed && !self.save_failed {
             eprintln!("世界没有存成，下次存盘再写");

@@ -15,6 +15,7 @@ use game::Game;
 use game::access::EditWorld;
 use glam::{DVec3, IVec3};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
+use protocol::game::chat::ClientboundSystemChat;
 use protocol::game::chunk::{ClientboundChunkBatchFinished, ServerboundChunkBatchReceived};
 use protocol::game::inventory::{ClientboundContainerSetContent, ClientboundSetCursorItem, ContainerInput, ServerboundContainerClick};
 use protocol::game::login::ClientboundLogin;
@@ -304,6 +305,21 @@ fn 刻速() {
     std::thread::sleep(Duration::from_secs(1));
     let p = pace(a, r.clock(), 100.0);
     assert!((0.75..=1.25).contains(&p), "是每秒 100 刻的 {p:.2} 倍");
+}
+
+// integrated-server / 世界在自己的线程上走 / 冲刺完了说结果
+#[test]
+fn 冲刺完了说结果() {
+    let mut r = Rig::new();
+    let said = |r: &Rig| r.c.packets.iter().filter_map(|p| p.get::<ClientboundSystemChat>()).filter(|c| format!("{:?}", c.content).contains("commands.tick.sprint.report")).count();
+    assert_eq!(said(&r), 0, "前提：还没冲刺过");
+    let time = r.with(|g, _| {
+        g.lv.tick.request_sprint(200);
+        g.lv.time as i64
+    });
+    r.wait("结果说在聊天栏里", |r| said(r) > 0);
+    assert!(r.with(|g, _| g.lv.time as i64) >= time + 200, "200 刻都走了");
+    assert_eq!(said(&r), 1, "只说一次");
 }
 
 // integrated-server / 世界在自己的线程上走 / 开不了
