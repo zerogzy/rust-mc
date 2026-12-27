@@ -18,10 +18,6 @@ pub struct Uploads {
 }
 
 impl Uploads {
-    pub fn is_empty(&self) -> bool {
-        self.removals.is_empty() && self.meshes.is_empty() && self.lights.is_empty()
-    }
-
     /// 这些区段还没传的网格不要了。
     fn drop_meshes(&mut self, gone: &HashSet<Key>) {
         if gone.is_empty() {

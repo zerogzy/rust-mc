@@ -11,7 +11,8 @@ use gfx::{Environment, FrameInput, GuiDraw, PostSystem, PresentPolicy, Renderer,
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+use winit::platform::windows::WindowExtWindows;
+use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle, RawWindowHandle};
 
 /// 一帧要画的，整个交给渲染线程。
 #[derive(Default)]
@@ -198,16 +199,20 @@ impl Painter {
     /// 开渲染线程、在那边建渲染器，等它建好；方块贴图用完还回来。`wake` 从渲染线程调。
     pub fn new(window: &winit::window::Window, s: Setup, mouse: Arc<Mouse>, wake: impl Fn() + Send + 'static) -> Result<(Self, gfx::TerrainAssets), String> {
         let say = |e: &dyn std::fmt::Display| e.to_string();
+        // 窗口是窗口线程建的，别的线程上 `window_handle` 不给。SAFETY：句柄只拿来建交换链，窗口在渲染器销毁以后才关（D7）
+        let handle = unsafe { window.window_handle_any_thread() };
         // 句柄里是整数，可以交给别的线程（D1）
-        let handles = (window.display_handle().map_err(|e| say(&e))?.as_raw(), window.window_handle().map_err(|e| say(&e))?.as_raw());
+        let handles = (window.display_handle().map_err(|e| say(&e))?.as_raw(), handle.map_err(|e| say(&e))?.as_raw());
         let (RawDisplayHandle::Windows(display), RawWindowHandle::Win32(window)) = handles else { return Err("只会在 Windows 的窗口上画".into()) };
         let back = Arc::<Mutex<Back>>::default();
         let (b, size, policy) = (back.clone(), s.size, s.policy);
         let make = move || {
+            let topo = jobs::topology();
+            jobs::pin_current_thread(&topo, &topo.performance);
             let r = Renderer::new(display.into(), window.into(), s.size, s.policy, &s.assets, s.skins, &s.mobs, s.shaders).map_err(|e| e.to_string())?;
             Ok(Canvas { r, held: Uploads::default(), seq: 0, back: b, mouse, assets: Some(s.assets) })
         };
-        let thread = RenderHandle::spawn(make, wake, pump).map_err(|e| format!("开不了渲染线程：{e}"))?;
+        let thread = RenderHandle::spawn(make, wake).map_err(|e| format!("开不了渲染线程：{e}"))?;
         let mut p = Self {
             thread,
             back,
@@ -400,30 +405,5 @@ impl Painter {
     /// 各段平均几毫秒，和开着的光影模块各几毫秒。
     pub fn timings(&mut self) -> Result<([f32; STAGES.len()], Vec<(String, f32)>), String> {
         self.call(|c| (c.r.stages(), c.r.post().modules.iter().filter(|m| m.enabled).map(|m| (m.header.name.clone(), m.gpu_ms)).collect()))
-    }
-}
-
-/// 等渲染线程的时候处理别的线程发给窗口的消息：Vulkan 会对窗口 `SendMessage`，窗口线程不理就两边互等（D4）。
-fn pump() {
-    #[cfg(windows)]
-    {
-        #[repr(C)]
-        struct Msg {
-            hwnd: isize,
-            message: u32,
-            wparam: usize,
-            lparam: isize,
-            time: u32,
-            point: [i32; 2],
-            private: u32,
-        }
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn PeekMessageW(msg: *mut Msg, hwnd: isize, first: u32, last: u32, remove: u32) -> i32;
-        }
-        // PM_NOREMOVE | PM_QS_SENDMESSAGE：只把发来的消息当场办掉，排着队的一条不取
-        const SENT_ONLY: u32 = 0x0040 << 16;
-        let mut m = Msg { hwnd: 0, message: 0, wparam: 0, lparam: 0, time: 0, point: [0; 2], private: 0 };
-        unsafe { PeekMessageW(&mut m, 0, 0, 0, SENT_ONLY) };
     }
 }

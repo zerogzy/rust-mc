@@ -489,7 +489,7 @@ const FRAMES: u64 = 15;
 
 impl App {
     /// 世界选项的试玩（openspec 变更 world-options 第 3 组）：每帧调，点击、打字都造成窗口事件。
-    pub(crate) fn command_play_options(&mut self, el: &winit::event_loop::ActiveEventLoop) {
+    pub(crate) fn command_play_options(&mut self, el: &crate::front::Quit) {
         let Some(mut p) = self.cmd_play.take_if(|p| p.what.in_menu()) else { return };
         if self.renderer.is_some() && self.load_done.is_some() && !p.shot {
             p.next += 1;
@@ -505,10 +505,9 @@ impl App {
         self.cmd_play = Some(p);
     }
 
-    fn play_dialog(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &mut Play) -> Result<(), String> {
+    fn play_dialog(&mut self, el: &crate::front::Quit, p: &mut Play) -> Result<(), String> {
         use crate::gui::menu::{Do, Field, Page, dialog::Answer};
         use sim::gamerules::Difficulty;
-        use winit::application::ApplicationHandler;
         match p.step {
             0 => self.type_command(
                 r#"dialog show @s {type:multi_action,title:"试玩",inputs:[{type:text,key:a,label:"名字"},{type:single_option,key:d,label:"难度",options:[easy,hard]}],actions:[{label:"换难度",action:{type:"dynamic/run_command",template:"difficulty $(d)"}}]}"#,
@@ -519,7 +518,7 @@ impl App {
                 self.click_do(el, Do::Field(Field::Dialog(0)))?;
             }
             2 => {
-                self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("小明".into())));
+                self.window_event(el,winit::event::WindowEvent::Ime(winit::event::Ime::Commit("小明".into())));
                 self.click_do(el, Do::DialogInput(1))?;
             }
             3 => self.click_do(el, Do::Dialog(0))?,
@@ -546,11 +545,10 @@ impl App {
         Ok(())
     }
 
-    fn play_options(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &mut Play) -> Result<(), String> {
+    fn play_options(&mut self, el: &crate::front::Quit, p: &mut Play) -> Result<(), String> {
         use crate::gui::menu::world_opts::WorldOpt::*;
         use crate::gui::menu::{Do, Field, Page};
         use sim::gamerules::{Difficulty, Rule};
-        use winit::application::ApplicationHandler;
         let g = &self.camera.game;
         match (p.what, p.step) {
             (_, 0) => {
@@ -595,7 +593,7 @@ impl App {
             (What::OptionsLan, 10) => self.click_do(el, Do::WorldOpt(GuestCommands))?,
             (What::OptionsRules, 7) => self.click_do(el, Do::Open(Page::GameRules))?,
             // 搜索框一打开就能打字
-            (What::OptionsRules, 8) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("KEEP_INV".into()))),
+            (What::OptionsRules, 8) => self.window_event(el,winit::event::WindowEvent::Ime(winit::event::Ime::Commit("KEEP_INV".into()))),
             (What::OptionsRules, 9) => self.click_do(el, Do::Rule(Rule::KEEP_INVENTORY))?,
             (What::OptionsRules, 10) => self.click_do(el, Do::RulesDone)?,
             (What::OptionsRules, 11) => {
@@ -604,9 +602,9 @@ impl App {
                 self.click_do(el, Do::Open(Page::GameRules))?;
             }
             // 搜出几条整数的，写一个错的数，留着红字
-            (What::OptionsRules, 12) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("max_".into()))),
+            (What::OptionsRules, 12) => self.window_event(el,winit::event::WindowEvent::Ime(winit::event::Ime::Commit("max_".into()))),
             (What::OptionsRules, 13) => self.click_do(el, Do::Field(Field::Rule(Rule::MAX_BLOCK_MODIFICATIONS)))?,
-            (What::OptionsRules, 14) => self.window_event(el, winit::window::WindowId::dummy(), winit::event::WindowEvent::Ime(winit::event::Ime::Commit("x".into()))),
+            (What::OptionsRules, 14) => self.window_event(el,winit::event::WindowEvent::Ime(winit::event::Ime::Commit("x".into()))),
             (What::Options, 7) => self.click_do(el, Do::WorldOpt(Difficulty))?,
             _ => self.command_play_finish(p),
         }

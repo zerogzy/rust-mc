@@ -4,13 +4,9 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
-
-/// 等回话时隔多久处理一次窗口消息。
-const PUMP: Duration = Duration::from_millis(1);
 
 /// 画帧包的一方。不要求 `Send`：它从头到尾只在渲染线程上。
 pub trait Draw: 'static {
@@ -48,13 +44,11 @@ pub struct RenderHandle<D: Draw> {
     to: Option<Sender<Msg<D>>>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-    /// 等渲染线程的时候反复调：处理别的线程发给窗口的消息，不然两边互等（D4）。
-    pump: Box<dyn Fn()>,
 }
 
 impl<D: Draw> RenderHandle<D> {
     /// `make` 在渲染线程上建渲染器。`wake` 在取走一包、出错的时候从渲染线程调。
-    pub fn spawn(make: impl FnOnce() -> Result<D, String> + Send + 'static, wake: impl Fn() + Send + 'static, pump: impl Fn() + 'static) -> std::io::Result<Self> {
+    pub fn spawn(make: impl FnOnce() -> Result<D, String> + Send + 'static, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let shared = Arc::<Shared>::default();
         let (to, from) = channel();
         let s = shared.clone();
@@ -62,7 +56,7 @@ impl<D: Draw> RenderHandle<D> {
             run(make, from, &s, &wake);
             wake();
         })?;
-        Ok(Self { to: Some(to), shared, thread: Some(thread), pump: Box::new(pump) })
+        Ok(Self { to: Some(to), shared, thread: Some(thread) })
     }
 
     /// 能不能发下一包：没有包在等。
@@ -86,6 +80,7 @@ impl<D: Draw> RenderHandle<D> {
     }
 
     /// 在渲染线程上做 `f`，等它做完；排在已经发出的帧包后面。渲染线程停了时返回原因。
+    /// 不能从窗口线程调：Vulkan 会对窗口 `SendMessage`，窗口线程不收消息就两边互等（D4）。
     pub fn call<R: Send + 'static>(&self, f: impl FnOnce(&mut D) -> R + Send + 'static) -> Result<R, String> {
         let (back, answer) = channel();
         if let Some(to) = &self.to {
@@ -94,13 +89,7 @@ impl<D: Draw> RenderHandle<D> {
         } else {
             drop(back);
         }
-        loop {
-            match answer.recv_timeout(PUMP) {
-                Ok(r) => return Ok(r),
-                Err(RecvTimeoutError::Timeout) => (self.pump)(),
-                Err(RecvTimeoutError::Disconnected) => return Err(self.fault().unwrap_or_else(|| "渲染线程已经停了".into())),
-            }
-        }
+        answer.recv().map_err(|_| self.fault().unwrap_or_else(|| "渲染线程已经停了".into()))
     }
 
     /// 停下：等着的不画了，返回时渲染器已经销毁。
@@ -108,10 +97,6 @@ impl<D: Draw> RenderHandle<D> {
         self.shared.stop.store(true, Ordering::Release);
         self.to = None;
         let Some(t) = self.thread.take() else { return };
-        while !t.is_finished() {
-            (self.pump)();
-            std::thread::sleep(PUMP);
-        }
         // 里面的 panic 都接住了，记在 `fault` 里
         let _ = t.join();
     }
@@ -175,6 +160,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
     use std::thread::ThreadId;
+    use std::time::Duration;
 
     /// 等一件应当发生的事最多等多久；正常是几毫秒。
     const PATIENCE: Duration = Duration::from_secs(10);
@@ -237,7 +223,7 @@ mod tests {
             f.note("建");
             Ok(f)
         };
-        let r = RenderHandle::spawn(make, move || _ = w.fetch_add(1, Ordering::SeqCst), || {}).unwrap();
+        let r = RenderHandle::spawn(make, move || _ = w.fetch_add(1, Ordering::SeqCst)).unwrap();
         Stage { r, log, open, begun, woken }
     }
 
@@ -329,7 +315,7 @@ mod tests {
             assert_eq!(s.r.call(|_| ()), Err(why.to_string()), "马上返回，不会一直等");
             until(|| s.names().last().unwrap() == "销毁");
         }
-        let r = RenderHandle::<Fake>::spawn(|| Err("没有显卡".into()), || {}, || {}).unwrap();
+        let r = RenderHandle::<Fake>::spawn(|| Err("没有显卡".into()), || {}).unwrap();
         assert_eq!(r.call(|_| ()), Err("没有显卡".to_string()), "建不起来也一样");
     }
 

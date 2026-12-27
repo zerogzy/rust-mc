@@ -310,6 +310,7 @@ use server::world::save;
 mod session;
 mod entities;
 mod foliage;
+mod front;
 mod glass;
 mod outline;
 mod hand;
@@ -371,12 +372,11 @@ use sim::player::GameMode;
 use gfx::{FrameInput, PresentPolicy, TerrainMesh};
 use profile::FrameStats;
 use serde::Serialize;
-use winit::application::ApplicationHandler;
+use front::Quit;
 use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{CursorGrabMode, Window};
 use world::lod::{LodEvent, LodStreamer};
 use world::stream::{Event, Streamer};
 
@@ -655,10 +655,10 @@ struct App {
     grabbed: bool,
     /// 还没发给渲染线程的地形改动。
     pending: uploads::Uploads,
-    /// 鼠标一共动了多少，渲染线程录制前会看（render-thread D5）。
-    mouse: Arc<late::Mouse>,
-    /// 渲染线程用它叫醒事件循环。
-    proxy: Option<winit::event_loop::EventLoopProxy<latency::Wake>>,
+    /// 和主线程的交接（render-thread D8）。
+    line: front::Line,
+    /// 收到的鼠标位移加起来：`line.mouse` 里比它多的是还没轮到的，渲染线程录制前补上（render-thread D5）。
+    moved: [f64; 2],
     /// 船（phys）：物理线程、网格、每帧变换。
     ships: ships::Ships,
     /// 放了船的基准：什么时候放的、几艘（都出好网格再开始测）。
@@ -989,7 +989,7 @@ impl App {
     }
 
     /// 飞行测试：匀速往前飞，记下前方加载到多远、脚下没加载的时间、帧时间。
-    fn fly_test(&mut self, el: &ActiveEventLoop, now: Instant, dt: f32) {
+    fn fly_test(&mut self, el: &Quit, now: Instant, dt: f32) {
         let Some(speed) = self.args.fly.filter(|_| self.load_done.is_some()) else { return };
         let p = &mut self.camera.game.player;
         let f = self.flight.get_or_insert_with(|| Flight { from: now, ahead: 0.0, blind: 0.0, frames: Vec::new() });
@@ -1040,7 +1040,7 @@ impl App {
     }
 
     /// 推进世界一帧（菜单打开时停住），算出要画的东西。
-    fn world_frame(&mut self, el: &ActiveEventLoop, now: Instant, dt: f32) -> (FrameInput, gfx::Environment) {
+    fn world_frame(&mut self, el: &Quit, now: Instant, dt: f32) -> (FrameInput, gfx::Environment) {
         let dt = if self.frozen() { 0.0 } else { dt };
         // 基准：加载完以后原地转视角（旁观模式，不受重力）。
         if let BenchPhase::Measuring(since) = self.bench {
@@ -4939,7 +4939,7 @@ impl App {
         }
     }
 
-    fn frame(&mut self, el: &ActiveEventLoop) {
+    fn frame(&mut self, el: &Quit) {
         if !self.drawn(el) {
             return;
         }
@@ -5256,7 +5256,7 @@ impl App {
 
         self.page_shot();
         let steering = late::steering(scene.is_some(), self.grabbed || self.args.test_mouse, self.menu.is_some() || self.screen_open());
-        let aim = steering.then(|| self.camera.aim(self.mouse.total())).flatten();
+        let aim = steering.then(|| self.camera.aim(self.moved)).flatten();
         let Some(renderer) = self.renderer.as_mut() else { return };
         // 在菜单里也接着编光影包（在世界里的在 stream 那边换）
         if scene.is_none() && self.packs.poll(renderer, false) {
@@ -5304,7 +5304,7 @@ impl App {
     }
 
     /// 上次以后画完的帧和截图。返回假是该退出了。
-    fn drawn(&mut self, el: &ActiveEventLoop) -> bool {
+    fn drawn(&mut self, el: &Quit) -> bool {
         let Some(renderer) = self.renderer.as_mut() else { return true };
         if let Some(e) = renderer.fault() {
             self.error = Some(format!("渲染失败：{e}"));
@@ -5378,7 +5378,7 @@ impl App {
     }
 
     /// 一帧提交了：启动、加载、跑分的计时和标题栏。返回假是该退出了。
-    fn presented(&mut self, el: &ActiveEventLoop, done: painter::Done) -> bool {
+    fn presented(&mut self, el: &Quit, done: painter::Done) -> bool {
         let (now, st) = (done.at, done.stats);
         self.latency.submitted(done.input, now, matches!(self.bench, BenchPhase::Measuring(_)));
 
@@ -5979,7 +5979,7 @@ impl App {
     }
 
     /// 菜单打开时截住输入。返回 true = 用掉了。
-    fn menu_input(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
+    fn menu_input(&mut self, el: &Quit, event: &WindowEvent) -> bool {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return false };
         m.world = m.in_world.then(|| self.camera.game.world_options());
         let o = &mut self.options;
@@ -6031,7 +6031,7 @@ impl App {
         true
     }
 
-    fn menu_cmd(&mut self, el: &ActiveEventLoop, c: Cmd) {
+    fn menu_cmd(&mut self, el: &Quit, c: Cmd) {
         match c {
             Cmd::Click => self.fx.sounds.click(),
             Cmd::Resume => self.close_menu(),
@@ -7160,22 +7160,92 @@ impl App {
     }
 }
 
-impl ApplicationHandler<latency::Wake> for App {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.window.is_some() {
-            return;
+/// 逻辑线程接下来做什么。
+enum Due {
+    /// 渲染线程还没取走上一包：等事件。
+    Event,
+    /// 限帧，还没到时候。
+    At(Instant),
+    Frame,
+}
+
+impl App {
+    /// 逻辑线程的循环：开窗口、收事件、做帧，直到该退出（openspec 变更 render-thread，design.md D8）。
+    fn run(&mut self) {
+        let quit = Quit::default();
+        self.open(&quit);
+        while !quit.asked() {
+            match self.due() {
+                Due::Event => {
+                    let Ok(e) = self.line.from.recv() else { break };
+                    self.take(&quit, e);
+                }
+                // 一小段一小段地睡：标准库的 sleep 用高精度定时器，通道带超时的等待差得多，跟不上限帧
+                Due::At(t) => std::thread::sleep(t.saturating_duration_since(Instant::now()).min(std::time::Duration::from_millis(4))),
+                Due::Frame => {
+                    self.frame(&quit);
+                    let record = matches!(self.bench, BenchPhase::Measuring(_));
+                    self.latency.busy(self.line.take_busy(), record);
+                }
+            }
+            // 已经到了的都算进下一帧
+            while !quit.asked()
+                && let Ok(e) = self.line.from.try_recv()
+            {
+                self.take(&quit, e);
+            }
         }
+        self.leave();
+    }
+
+    fn take(&mut self, quit: &Quit, e: front::Event) {
+        match e {
+            front::Event::Window(e) => self.window_event(quit, e),
+            front::Event::Moved([dx, dy], at) => {
+                self.moved = [self.moved[0] + dx, self.moved[1] + dy];
+                if self.grabbed || self.args.test_mouse {
+                    self.last_input = at;
+                    self.latency.input(at);
+                    self.camera.mouse(dx, dy);
+                }
+            }
+            // 只为了叫醒：接着会走到 `due`
+            front::Event::Drawn => {}
+        }
+    }
+
+    fn due(&mut self) -> Due {
+        if !self.can_draw() {
+            return Due::Event;
+        }
+        if let Some(n) = self.frame_limit() {
+            let now = Instant::now();
+            // 最后一小段自己等：系统的定时唤醒会晚一点
+            let spin = std::time::Duration::from_micros(1500);
+            if self.next_frame > now + spin {
+                return Due::At(self.next_frame - spin);
+            }
+            while Instant::now() < self.next_frame {
+                std::hint::spin_loop();
+            }
+            self.next_frame = (self.next_frame + std::time::Duration::from_secs_f64(1.0 / n as f64)).max(now);
+        }
+        Due::Frame
+    }
+
+    /// 开窗口、建渲染器和界面。
+    fn open(&mut self, quit: &Quit) {
         let attrs = Window::default_attributes().with_title(&self.options.game_title).with_inner_size(PhysicalSize::new(self.args.size.0, self.args.size.1));
         let attrs = if self.args.offscreen {
             attrs.with_active(false).with_decorations(false).with_position(winit::dpi::PhysicalPosition::new(-5000, 100))
         } else {
             attrs.with_fullscreen((self.options.fullscreen && !self.automated).then_some(winit::window::Fullscreen::Borderless(None)))
         };
-        let window = match el.create_window(attrs) {
+        let window = match self.line.open_window(attrs) {
             Ok(w) => w,
             Err(e) => {
                 self.error = Some(format!("创建窗口失败：{e}"));
-                el.exit();
+                quit.exit();
                 return;
             }
         };
@@ -7231,13 +7301,7 @@ impl ApplicationHandler<latency::Wake> for App {
             mobs: models,
             shaders: paths::shaders(),
         };
-        let proxy = self.proxy.clone();
-        let wake = move || {
-            if let Some(p) = &proxy {
-                let _ = p.send_event(latency::Wake::Drawn);
-            }
-        };
-        match painter::Painter::new(&window, setup, self.mouse.clone(), wake) {
+        match painter::Painter::new(&window, setup, self.line.mouse.clone(), self.line.waker()) {
             Ok((mut r, assets)) => {
                 if let Some(g) = self.gui.as_mut() {
                     g.icons.set_textures(assets.layers, assets.big);
@@ -7286,12 +7350,12 @@ impl ApplicationHandler<latency::Wake> for App {
             }
             Err(e) => {
                 self.error = Some(e);
-                el.exit();
+                quit.exit();
             }
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &Quit, event: WindowEvent) {
         // 记下按着哪些键（不管现在谁在用输入）。
         match &event {
             WindowEvent::KeyboardInput { event: k, is_synthetic, .. } => {
@@ -7374,12 +7438,6 @@ impl ApplicationHandler<latency::Wake> for App {
                     g.resize(size.width.max(1), size.height.max(1));
                 }
             }
-            WindowEvent::RedrawRequested if self.can_draw() => {
-                let from = Instant::now();
-                self.frame(el);
-                let record = matches!(self.bench, BenchPhase::Measuring(_));
-                self.latency.busy(from.elapsed(), record);
-            }
             WindowEvent::Focused(false) => {
                 self.set_grab(false);
                 self.camera.release_all();
@@ -7428,54 +7486,8 @@ impl ApplicationHandler<latency::Wake> for App {
         }
     }
 
-    fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
-        if let DeviceEvent::MouseMotion { delta } = event
-            && self.grabbed
-        {
-            self.last_input = Instant::now();
-            self.latency.input(self.last_input);
-            self.mouse.add(delta.0, delta.1, self.last_input);
-            self.camera.mouse(delta.0, delta.1);
-        }
-    }
-
-    fn user_event(&mut self, _el: &ActiveEventLoop, event: latency::Wake) {
-        match event {
-            latency::Wake::Mouse(dx, at) => {
-                self.latency.input(at);
-                self.mouse.add(dx, 0.0, at);
-                self.camera.mouse(dx, 0.0);
-            }
-            // 只为了把循环叫醒：接着会走到 `about_to_wait`
-            latency::Wake::Drawn => {}
-        }
-    }
-
-    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        let Some(w) = &self.window else { return };
-        // 上一包还没取走：不堵着，等渲染线程叫醒（render-thread D4）
-        if !self.can_draw() {
-            el.set_control_flow(ControlFlow::Wait);
-            return;
-        }
-        if let Some(n) = self.frame_limit() {
-            let now = Instant::now();
-            // 最后一小段自己等：系统的定时唤醒会晚一点
-            let spin = std::time::Duration::from_micros(1500);
-            if self.next_frame > now + spin {
-                el.set_control_flow(ControlFlow::WaitUntil(self.next_frame - spin));
-                return;
-            }
-            while Instant::now() < self.next_frame {
-                std::hint::spin_loop();
-            }
-            self.next_frame = (self.next_frame + std::time::Duration::from_secs_f64(1.0 / n as f64)).max(now);
-        }
-        el.set_control_flow(ControlFlow::Poll);
-        w.request_redraw();
-    }
-
-    fn exiting(&mut self, _el: &ActiveEventLoop) {
+    /// 退出时收尾。
+    fn leave(&mut self) {
         // 存档，等后台写完再走。物品栏开着就先关掉（手上拿的东西放回去）。
         if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
             self.close_screen();
@@ -7923,6 +7935,17 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
 
 fn main() {
     let process_start = Instant::now();
+    // 收输入的线程也不能落到小核上
+    let topo = jobs::topology();
+    jobs::pin_current_thread(&topo, &topo.performance);
+    if let Err(e) = front::run(move |line| client(line, process_start)) {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+/// 整个客户端，在逻辑线程上（openspec 变更 render-thread，design.md D8）：`thread_local!` 存的东西、JVM、声音都只在这一条线程上用。
+fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
     // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
@@ -7941,7 +7964,7 @@ fn main() {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
     }) {
-        return;
+        return Ok(());
     }
     let args = parse_args();
     paths::set_jar(args.jar.clone());
@@ -8048,8 +8071,8 @@ fn main() {
         occlusion,
         grabbed: false,
         pending: Default::default(),
-        mouse: Default::default(),
-        proxy: None,
+        line,
+        moved: [0.0; 2],
         linger: Default::default(),
         last_col: (i32::MIN, 0),
         shown_tick: u64::MAX,
@@ -8165,20 +8188,13 @@ fn main() {
     app.account_play_start();
     app.multiplayer_play_start();
     app.accept_play_start();
-    let event_loop = EventLoop::with_user_event().build().expect("创建事件循环失败");
-    event_loop.set_control_flow(ControlFlow::Poll);
-    app.proxy = Some(event_loop.create_proxy());
-    if app.args.test_mouse {
-        latency::test_mouse(event_loop.create_proxy());
+    if app.args.test_mouse
+        && let Some(p) = app.line.proxy()
+    {
+        latency::test_mouse(p);
     }
-    if let Err(e) = event_loop.run_app(&mut app) {
-        eprintln!("事件循环出错：{e}");
-        std::process::exit(1);
-    }
-    if let Some(e) = app.error {
-        eprintln!("{e}");
-        std::process::exit(1);
-    }
+    app.run();
+    app.error.take().map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

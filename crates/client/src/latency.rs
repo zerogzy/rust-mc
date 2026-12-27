@@ -3,17 +3,9 @@
 //! 延迟：一帧用上的最后一次鼠标事件，从到达到这一帧提交完。跑分没有真鼠标，`--test-mouse` 开一条线程
 //! 每毫秒往事件循环里送一次来回的小位移，和真的鼠标事件走同一个队列。
 
+use crate::front::Ask;
 use std::time::{Duration, Instant};
 use winit::event_loop::EventLoopProxy;
-
-/// 别的线程送进事件循环的事。
-#[derive(Debug, Clone, Copy)]
-pub enum Wake {
-    /// 测试用的鼠标位移，和发出的时刻。
-    Mouse(f64, Instant),
-    /// 渲染线程取走了一包，或者停了。
-    Drawn,
-}
 
 #[derive(Default)]
 pub struct Meter {
@@ -66,10 +58,10 @@ impl Meter {
 }
 
 /// `--test-mouse`：每毫秒一次，左右来回各一个单位，视角不会越转越偏。事件循环没了就停。
-pub fn test_mouse(proxy: EventLoopProxy<Wake>) {
+pub fn test_mouse(proxy: EventLoopProxy<Ask>) {
     std::thread::spawn(move || {
         let mut dx = 1.0;
-        while proxy.send_event(Wake::Mouse(dx, Instant::now())).is_ok() {
+        while proxy.send_event(Ask::Mouse(dx, Instant::now())).is_ok() {
             dx = -dx;
             std::thread::sleep(Duration::from_millis(1));
         }
