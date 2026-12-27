@@ -1,0 +1,42 @@
+{
+ "type": "betteranimalsplus:climate_spawns",
+ "spawners": {
+  "cold": [
+   {"type": "betteranimalsplus:reindeer", "weight": 10, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:feralwolf", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}},
+   {"type": "betteranimalsplus:blackbear", "weight": 2, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}}
+  ],
+  "dry": [
+   {"type": "betteranimalsplus:coyote", "weight": 5, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}},
+   {"type": "betteranimalsplus:gazelle", "weight": 5, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}}
+  ],
+  "cool": [
+   {"type": "betteranimalsplus:deer", "weight": 16, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:brownbear", "weight": 7, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:blackbear", "weight": 5, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:feralwolf", "weight": 7, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}},
+   {"type": "betteranimalsplus:squirrel", "weight": 8, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}},
+   {"type": "betteranimalsplus:badger", "weight": 7, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:pheasant", "weight": 8, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}}
+  ],
+  "temperate": [
+   {"type": "betteranimalsplus:pheasant", "weight": 12, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}},
+   {"type": "betteranimalsplus:squirrel", "weight": 8, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}},
+   {"type": "betteranimalsplus:badger", "weight": 7, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:turkey", "weight": 11, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}},
+   {"type": "betteranimalsplus:deer", "weight": 16, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:boar", "weight": 9, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:blackbear", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:brownbear", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:feralwolf", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}},
+   {"type": "betteranimalsplus:coyote", "weight": 3, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}}
+  ],
+  "hot": [
+   {"type": "betteranimalsplus:gazelle", "weight": 14, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:boar", "weight": 9, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}},
+   {"type": "betteranimalsplus:pheasant", "weight": 8, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}},
+   {"type": "betteranimalsplus:badger", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 2}},
+   {"type": "betteranimalsplus:coyote", "weight": 4, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 6}}
+  ]
+ }
+}

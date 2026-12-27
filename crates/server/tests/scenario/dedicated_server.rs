@@ -180,12 +180,16 @@ struct Client {
 
 impl Client {
     fn new(connection: Box<dyn net::Connection>, name: &str) -> Client {
+        Client::with(connection, name, protocols())
+    }
+
+    fn with(connection: Box<dyn net::Connection>, name: &str, protocols: Protocols) -> Client {
         let mut options = ClientOptions::new(name);
         // 客户端自己的读超时也报 `disconnect.timeout`，放长，免得和服务端给的原因分不清
         options.timeouts.read = secs(600);
         // 协议的默认值是假（照 `ClientInformation.createDefault`），那样状态的样本里不显示名字；原版客户端的设置默认是真
         options.information.allows_listing = true;
-        let inner = ClientConnection::new(connection, protocols(), options);
+        let inner = ClientConnection::new(connection, protocols, options);
         Client { inner, playing: false, packets: Vec::new(), reason: None }
     }
 
@@ -1371,8 +1375,9 @@ fn closed_input_does_not_stop_the_program() {
     const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
     if let Ok(addr) = std::env::var(CHILD) {
         let dir = TempDir::with("");
-        modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上");
-        let mut alice = Client::new(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice");
+        let hooks = Arc::new(modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
+        let payloads = server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上");
+        let mut alice = Client::with(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice", Protocols::game(payloads).unwrap());
         alice.wait("Alice 进游戏", Client::joined);
         let end = Instant::now() + secs(1);
         alice.wait("再过一秒", |_| Instant::now() >= end);
@@ -1408,4 +1413,45 @@ fn program_starts_and_stops() {
     for name in LISTS.into_iter().chain(["server.properties", "rmc-identity.pem"]) {
         assert!(dir.path(name).is_file(), "没有 {name}");
     }
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」：带着 `more` 起服务器程序，执行 `commands` 再停，返回退出码和说过的话。
+fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
+    let dir = TempDir::with("");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_server"))
+        .arg(&dir.0)
+        .args(more)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("服务器程序起不来");
+    // 参数不对时它已经退出，写不进去
+    let _ = write!(child.stdin.take().unwrap(), "{commands}\nstop\n");
+    let out = child.wait_with_output().expect("等进程");
+    (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」
+#[test]
+fn mods_argument_adds_an_optional_mod() {
+    // 不认识这种生物时整条命令读不懂，后面的 say 不会执行。读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过
+    const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
+    let known = |said: &str| said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["));
+    let (with, without) = std::thread::scope(|s| {
+        let with = s.spawn(|| run_with(&["--mods", "betteranimalsplus"], ASK));
+        let without = run_with(&[], ASK);
+        (with.join().unwrap(), without)
+    });
+    assert!(with.0 == Some(0) && known(&with.1), "装了还不认识：{with:?}");
+    assert!(without.0 == Some(0) && !known(&without.1) && without.1.contains("<--["), "没装也认识：{without:?}");
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「写错了」
+#[test]
+fn bad_mods_argument_stops_the_program() {
+    let (code, said) = run_with(&["--mods", "rmc_no_such_mod"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("rmc_no_such_mod"), "{code:?} {said}");
+    let (code, said) = run_with(&["--mods"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("--mods"), "{code:?} {said}");
 }

@@ -80,8 +80,8 @@ pub struct Hands {
     pub height_o: f32,
     /// 手上画的物品（换物品时等手落到底才换）。
     pub shown: Option<BlockId>,
-    /// 手上那件的 tag（背包的颜色、储罐）。
-    pub shown_tag: u32,
+    /// 手上那一叠（按内容选模型的要看它），和 `shown` 是同一种。
+    pub shown_stack: Option<sim::item::Stack>,
     /// Player.itemSwapTicker。
     pub swap_ticker: u32,
     pub x_bob: f32,
@@ -102,6 +102,12 @@ pub struct Hands {
 }
 
 impl Hands {
+    /// 手上那件画成什么样。`shown` 被直接改过（测试）时按没有附加内容的画。
+    fn paint(&self, id: BlockId) -> Option<crate::blockitem::Paint> {
+        let s = self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1));
+        crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand)
+    }
+
     /// 玩家换了不同种物品（Player.tick 里 !isSameItem）或挥空 / 停止挖掘：重置换物计时。
     pub fn reset_swap(&mut self) {
         self.swap_ticker = 0;
@@ -113,7 +119,8 @@ impl Hands {
     }
 
     /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
-    pub fn tick(&mut self, p: &Player, held: Option<BlockId>, tag: u32) {
+    pub fn tick(&mut self, p: &Player, stack: Option<sim::item::Stack>) {
+        let held = stack.map(|s| s.id);
         // LocalPlayer.aiStep：视角滞后
         self.x_bob_o = self.x_bob;
         self.y_bob_o = self.y_bob;
@@ -134,7 +141,7 @@ impl Hands {
             self.shown = held;
         }
         if self.shown == held {
-            self.shown_tag = tag;
+            self.shown_stack = stack;
         }
     }
 
@@ -243,7 +250,7 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg(-28.0 + arc * 42.0));
                     m *= Mat4::from_rotation_y(deg(180.0 + i * wave * 18.0));
                     m *= Mat4::from_rotation_z(deg(i * (22.0 + wave * 25.0)));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
+                    let Some(look) = self.paint(id) else { return };
                     m *= crate::blockitem::display(&look.first[0], false);
                     crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
                     return;
@@ -261,7 +268,7 @@ impl Hands {
                     }
                     m *= Mat4::from_translation(Vec3::new(0.0, 0.0, f12 * 0.2)) * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + f12 * 0.2));
                     m *= Mat4::from_rotation_y(deg(-i * 45.0));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
+                    let Some(look) = self.paint(id) else { return };
                     m *= crate::blockitem::display(&look.first[0], false);
                     crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
                     return;
@@ -271,7 +278,7 @@ impl Hands {
                     let o = ((used as f32 + pt) * 1.5).sin() * 0.25;
                     m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - o * 0.6, -0.72));
                     m *= Mat4::from_rotation_x(deg(15.0));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
+                    let Some(look) = self.paint(id) else { return };
                     m *= crate::blockitem::display(&look.first[0], false);
                     crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
                     return;
@@ -299,14 +306,8 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg((s * pi).sin() * -80.0));
                     m *= Mat4::from_rotation_y(deg(i * -45.0));
                 }
-                if crate::warborn::is_binocular(id) {
-                    // BinocularRenderer：举着看的时候第一人称不画
-                    if self.scoping {
-                        return;
-                    }
-                    let left = i < 0.0;
-                    let at = to_world * m * crate::warborn::display(if left { "firstperson_lefthand" } else { "firstperson_righthand" }, left);
-                    verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
+                // 举着看的时候第一人称不画
+                if self.scoping && ::game::wear::is_spyglass(id) {
                     return;
                 }
                 if crate::guns::view::is_solid(id) {
@@ -314,7 +315,7 @@ impl Hands {
                     verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
                     return;
                 }
-                let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
+                let Some(look) = self.paint(id) else { return };
                 m *= crate::blockitem::display(&look.first[0], false);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }

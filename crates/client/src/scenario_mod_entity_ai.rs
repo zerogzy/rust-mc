@@ -91,7 +91,7 @@ impl TempWorld {
     /// 把带着 `mobs` 的世界写进存档，等写完。
     fn write(&self, mobs: &Mobs) {
         let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
-        let w = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::default(), mobs, &Default::default());
+        let w = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::default(), mobs);
         save::testkit::write(&self.root, NAME, &HashMap::new(), w).unwrap_or_else(|e| panic!("写存档失败：{e}"));
     }
 
@@ -244,7 +244,7 @@ fn 渲染状态读得到() {
         assert!(SEEN.lock().unwrap().is_empty(), "前提：还没画过");
         // 相机在原点、视线朝 −Z，带影子（近处不做视锥剔除），亮度满
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-        let f = herd.frame(mobs.list.iter(), &[], DVec3::ZERO, &cam, 1.0, 1.0, false, true, |_, _, _| (15, 0));
+        let f = herd.frame(mobs.list.iter(), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0));
         assert_eq!(f.mobs.len(), 1, "前提：这一帧画了它");
         assert_eq!(*SEEN.lock().unwrap(), [Some(42)], "setup_anim 收到的渲染状态里 charge 应是 42");
     });

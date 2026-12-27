@@ -4,6 +4,8 @@
 //!   `far`、`sea` 看视距外的山和海（视距 8，远景开着）。
 //!   `test` 是仓库里自己写的小包（`crates/shaderpack/tests/data/测试包`），截图存好以后照 [`check`] 断言像素，不对就以退出码 1 退出。
 //!   另两个从 `run/shaderpacks/` 读。
+//! - `--ui-test shaderpack:image[:empty]`（openspec shaderpack-images）：测试包「图像包」，阴影写体素图、计算着色器扩散；`empty` 不摆萤石。
+//!   截图存好以后照 [`check_images`] 断言像素。
 //! - `--ui-test shaderpack:switch`：运行中换包：没选 → Derivative → 有语法错误的包 → 测试包 → 关掉，量后台编译时每帧多久。
 //! - `--ui-test shaderpack:options[:apply|cancel]`（openspec shaderpack-options）：测试包复制到临时目录，走真实输入点进选项界面。
 //!   不带场景：界面开着截一张。`apply`：点「上半边反色」、应用、等换上、回到世界截一张，断言换上之前画面照画、换上以后上面变了。
@@ -18,8 +20,9 @@ use std::path::PathBuf;
 use std::time::Instant;
 use world::{AIR, BlockId};
 
-/// 从仓库根目录算，找法见 [`crate::paths::Dirs::test_data`]。
+/// 两个测试包都从仓库根目录算，找法见 [`crate::paths::Dirs::test_data`]。
 const TEST_PACK: &str = "crates/shaderpack/tests/data/测试包";
+const IMAGE_PACK: &str = "crates/shaderpack/tests/data/图像包";
 /// 后台编译时，一帧最多这么久（毫秒）：换包前自己量的最长一帧的倍数，和不管多快都允许的。
 const SLOWER: f32 = 4.0;
 const ALLOWED: f32 = 100.0;
@@ -36,12 +39,12 @@ fn split(test: &str) -> Option<(&str, &str)> {
 pub(crate) fn prepare(a: &mut Args) {
     let Some(test) = a.ui_test.clone() else { return };
     let Some((pack, scene)) = split(&test) else { return };
-    a.minimap = false;
     a.fov.get_or_insert(70.0);
     a.time.get_or_insert(if matches!(scene, "night" | "dig") { 17000.0 } else { 6000.0 });
     match pack {
         "switch" => return,
         "test" => a.shaderpack = Some(crate::paths::test_data(TEST_PACK).to_string_lossy().into_owned()),
+        "image" => a.shaderpack = Some(crate::paths::test_data(IMAGE_PACK).to_string_lossy().into_owned()),
         "options" => {
             // 选项文件写在包的旁边，不能写进仓库：复制一份出来用
             let to = options_dir().join("测试包");
@@ -62,7 +65,7 @@ pub(crate) fn prepare(a: &mut Args) {
         a.lod.get_or_insert(5);
     }
     // 屋里的在平地上盖一间；测试包要固定的画面，也用平地
-    if scene == "sea" || !matches!(pack, "test" | "options") && !matches!(scene, "indoor" | "dig") {
+    if scene == "sea" || !matches!(pack, "test" | "image" | "options") && !matches!(scene, "indoor" | "dig") {
         a.world_preset.get_or_insert(terrain_view::PRESET.into());
     }
 }
@@ -72,7 +75,7 @@ pub(crate) fn shot_after(test: Option<&str>) -> Option<u64> {
     let (pack, scene) = split(test?)?;
     Some(match pack {
         _ if scene == "options" => u64::MAX,
-        "test" => 60,
+        "test" | "image" => 60,
         "switch" | "options" => u64::MAX,
         _ => 260,
     })
@@ -122,6 +125,9 @@ impl App {
         if pack == "options" {
             return if ["day", "apply", "cancel"].contains(&scene) { Ok(()) } else { Err(format!("shaderpack:options 后面只能跟 apply、cancel，不认得 {scene}")) };
         }
+        if pack == "image" {
+            return if ["day", "empty"].contains(&scene) { Ok(()) } else { Err(format!("shaderpack:image 后面只能跟 empty，不认得 {scene}")) };
+        }
         if !["day", "night", "water", "indoor", "dig", "far", "sea", "options"].contains(&scene) {
             return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig、far、sea、options）"));
         }
@@ -167,7 +173,11 @@ impl App {
         if pack == "options" || scene == "options" {
             self.options_play = Some(OptionsPlay { step: 0, wait: 40, last: Instant::now(), idle: 0.0, busy: 0.0, old_frames: 0, dropped: 0, waited: 0, errors: 0 });
         }
-        if matches!(pack, "test" | "options") {
+        if pack == "image" {
+            if scene != "empty" {
+                list.push(((feet + IVec3::new(0, 0, 4)).to_array(), block(&["glowstone", "sea_lantern"])));
+            }
+        } else if matches!(pack, "test" | "options") {
             // 正前方（朝南）3 到 9 格一池水，低头看着池子中间
             let water = block(&["water"]);
             for x in -3..=3 {
@@ -284,6 +294,7 @@ impl App {
     pub(crate) fn shader_view_ok(&self, shot: &gfx::Shot) -> bool {
         let wrong = match self.args.ui_test.as_deref().and_then(split) {
             Some(("test", "day")) => check(shot),
+            Some(("image", scene)) => check_images(shot, scene != "empty"),
             Some(("test", scene @ ("far" | "sea"))) => check_far(shot, scene == "sea"),
             // 取消：和没动过一样；应用：上面三成反过来了，别处不变
             Some(("options", "cancel")) => check(shot),
@@ -296,6 +307,27 @@ impl App {
         }
         wrong.is_empty()
     }
+}
+
+/// 图像包（`final.fsh`）的四条竖色块：各看中间一点。
+fn check_images(s: &gfx::Shot, block: bool) -> Vec<String> {
+    let want = [
+        ("萤石旁边的格子", if block { [255, 102, 0] } else { [0, 0, 0] }),
+        ("离萤石远的格子", [0, 0, 255]),
+        ("留到下一帧的图像和缓冲", [0, 255, 0]),
+        ("每帧清的图像", [0, 255, 255]),
+    ];
+    let (w, h) = (s.width as usize, s.height as usize);
+    let mut out = Vec::new();
+    for (i, (what, c)) in want.into_iter().enumerate() {
+        let at = (h / 2 * w + (i * 2 + 1) * w / 8) * 3;
+        let got = &s.rgb[at..at + 3];
+        println!("图像包 {what}：{got:?}");
+        if got.iter().zip(c).any(|(a, b)| a.abs_diff(b) > 3) {
+            out.push(format!("{what}是 {got:?}，应当是 {c:?}"));
+        }
+    }
+    out
 }
 
 /// 一间 9×9、高 4 的屋子，人站在里面靠北：石砖墙、木地板、南墙有窗，里面有灯笼、箱子、工作台、书架。

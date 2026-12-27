@@ -8,8 +8,10 @@ use game::inventory::Inventory;
 use protocol::game::entity::{ClientboundAddEntity, DataValue};
 use protocol::{CodecError, Uuid};
 use server::sync::player::{Value, read, wear};
+use sim::hooks::{ExtraSlots, SlotTable};
 use sim::player::shown::{Items, coast};
 use sim::player::{GameMode, Player};
+use std::sync::Arc;
 
 pub struct Person {
     pub id: u32,
@@ -23,9 +25,16 @@ pub struct Person {
     pub(super) body: Body,
 }
 
-#[derive(Default)]
 pub struct People {
     list: Vec<Person>,
+    /// 模组加的格子有哪些。
+    pub slots: Arc<SlotTable>,
+}
+
+impl Default for People {
+    fn default() -> Self {
+        Self { list: Vec::new(), slots: SlotTable::of(&crate::hooks::shared()) }
+    }
 }
 
 impl People {
@@ -44,7 +53,7 @@ impl People {
     pub(super) fn add(&mut self, id: u32, p: &ClientboundAddEntity, body: Body) {
         self.remove(id);
         let player = Player::new(p.pos.into(), GameMode::Survival);
-        self.list.push(Person { id, uuid: p.uuid, player, inv: Inventory::default(), swing: Swing::default(), items: Items::default(), body });
+        self.list.push(Person { id, uuid: p.uuid, player, inv: Inventory { extra: ExtraSlots::new(self.slots.clone()), ..Default::default() }, swing: Swing::default(), items: Items::default(), body });
     }
 
     pub(super) fn remove(&mut self, id: u32) {

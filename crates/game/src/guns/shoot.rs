@@ -4,7 +4,7 @@ use glam::{DQuat, DVec3, IVec3};
 use sim::Aabb;
 use sim::collide::{BlockHit, Blocks, cast};
 use sim::level::Level;
-use sim::mob::{Kind, Mobs, is_player};
+use sim::mob::{Mobs, is_player};
 use sim::player::Player;
 use std::f64::consts::FRAC_PI_2;
 use world::blocks::reg;
@@ -168,7 +168,7 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage
     let id = body.id;
     let mob = f.mobs.list.iter().position(|m| m.id == id && m.alive());
     let (pos, size, gore) = match (mob, f.rivals.get(id)) {
-        (Some(i), _) => (f.mobs.list[i].pos, f.mobs.list[i].bbox(), f.mobs.list[i].kind != Kind::Scarecrow),
+        (Some(i), _) => (f.mobs.list[i].pos, f.mobs.list[i].bbox(), f.mobs.list[i].kind.struck().is_none()),
         (None, Some(p)) => (p.pos, p.bbox(), true),
         (None, None) => return,
     };

@@ -29,7 +29,11 @@ const LANG: &str = "option.D=档位\noption.D.comment=说明文字\nscreen.SUB=�
 static ONE: Mutex<()> = Mutex::new(());
 
 fn pack_of(props: &str, changed: &[(&str, &str)]) -> Arc<Pack> {
-    let files = [("composite.vsh", VSH), ("composite.fsh", FSH), ("shaders.properties", props), ("lang/zh_cn.lang", LANG)];
+    pack_with(props, LANG, changed)
+}
+
+fn pack_with(props: &str, lang: &str, changed: &[(&str, &str)]) -> Arc<Pack> {
+    let files = [("composite.vsh", VSH), ("composite.fsh", FSH), ("shaders.properties", props), ("lang/zh_cn.lang", lang)];
     let changed = changed.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     Arc::new(Pack::load(&Source::from_files("测试", files), &changed, &Env::default()).unwrap_or_else(|e| panic!("包应该读得进：{e}")))
 }
@@ -95,6 +99,26 @@ impl Stage {
         self.g.mouse = self.m.test_center(&mut self.g, &self.o, id);
         self.m.mouse_down(&mut self.g, &mut self.o, button, shift);
         self.m.mouse_up();
+    }
+
+    /// 鼠标挪到 `id` 上，`now` 那一刻的说明面板。
+    fn point(&mut self, id: &str, now: Instant) -> Option<(String, Vec<String>, [f32; 4])> {
+        self.g.mouse = self.m.test_center(&mut self.g, &self.o, id);
+        self.m.test_panel(&mut self.g, &self.o, now)
+    }
+
+    /// 从别处挪到 `id` 上，停 `ms` 毫秒以后的说明面板。
+    fn rest(&mut self, id: &str, ms: u64) -> Option<(String, Vec<String>, [f32; 4])> {
+        let t = Instant::now();
+        self.g.mouse = (0.0, 0.0);
+        assert_eq!(self.m.test_panel(&mut self.g, &self.o, t), None, "鼠标不在格子上");
+        assert_eq!(self.point(id, t), None, "刚停上去");
+        self.point(id, t + std::time::Duration::from_millis(ms))
+    }
+
+    /// 过了 `ms` 毫秒，标题下面的提示。
+    fn notice(&mut self, ms: u64) -> Option<String> {
+        self.m.test_notice(&mut self.g, &self.o, Instant::now() + std::time::Duration::from_millis(ms))
     }
 
     /// 交给 main 的「应用选项」，取走。
@@ -272,15 +296,151 @@ fn 点预设() {
     assert_eq!(s.cell("预设: ").1, "自定义");
 }
 
-// shaderpack-options / 显示的文字 / 前后缀和说明（提示框）
+// shaderpack-options / 显示的文字 / 前后缀和说明（面板里）
 #[test]
-fn 提示里有名字和说明() {
+fn 说明里有名字和说明() {
     let mut s = Stage::options(pack_of("screen = D A\n", &[]));
     let (d, _) = s.cell("档位: ");
-    let tip = s.detail(&d).tip.expect("有说明的选项要有提示");
-    assert!(tip.contains("档位") && tip.contains("说明文字"), "{tip}");
+    let (title, body, _) = s.rest(&d, 600).expect("有说明的选项要有说明面板");
+    assert_eq!((title.as_str(), body), ("档位", vec!["说明文字".to_string()]));
     let (a, _) = s.cell("A: ");
-    assert_eq!(s.detail(&a).tip, None, "没有说明的不出提示");
+    assert_eq!(s.rest(&a, 5000), None, "没有说明的不出面板");
+}
+
+// ---------------------------------------------------------------- 说明面板
+
+// shaderpack-options / 说明面板 / 停够了才出
+#[test]
+fn 停够了才出说明() {
+    let mut s = Stage::options(pack_of("screen = D A\n", &[]));
+    let (d, _) = s.cell("档位: ");
+    assert_eq!(s.rest(&d, 400), None, "0.4 秒还不出");
+    let (title, body, [x, y, w, h]) = s.rest(&d, 600).expect("0.6 秒该出了");
+    assert_eq!(title, "档位");
+    assert_eq!(body.len(), 1);
+    let (sw, sh) = s.g.size;
+    assert_eq!((x, w), ((sw / 2.0).floor() - 157.0, 314.0), "底部居中");
+    assert_eq!((y + h, h), (sh - 4.0, 50.0), "说明短的面板高 50");
+}
+
+// shaderpack-options / 说明面板 / 换了格子重新计时
+#[test]
+fn 换格子重新计时() {
+    let lang = "option.D=档位\noption.D.comment=说明文字\noption.E=另一个\noption.E.comment=别的说明\n";
+    let mut s = Stage::options(pack_with("screen = D E\n", lang, &[]));
+    let ((d, _), (e, _)) = (s.cell("档位: "), s.cell("另一个: "));
+    let t = Instant::now();
+    let at = |ms: u64| t + std::time::Duration::from_millis(ms);
+    assert_eq!(s.point(&d, at(0)), None);
+    assert!(s.point(&d, at(600)).is_some(), "前提：第一格的出来了");
+    assert_eq!(s.point(&e, at(600)), None, "刚换过来不出");
+    assert_eq!(s.point(&e, at(1000)), None, "从换过来的时候算起");
+    assert_eq!(s.point(&e, at(1200)).map(|p| (p.0, p.1)), Some(("另一个".into(), vec!["别的说明".into()])));
+}
+
+// shaderpack-options / 说明面板 / 按句子断行
+#[test]
+fn 说明按句子断行() {
+    // 没有官方字体时一个字的宽度不同，写得足够长，哪种都折成三行以上
+    let long = "很长的一句".repeat(60);
+    let lang = format!("option.D=档位\noption.D.comment=First. Second sentence.\noption.E=另一个\noption.E.comment=§c{long}\n");
+    let mut s = Stage::options(pack_with("screen = D E\n", &lang, &[]));
+    let ((d, _), (e, _)) = (s.cell("档位: "), s.cell("另一个: "));
+    assert_eq!(s.rest(&d, 600).expect("有说明").1, ["First", "Second sentence"]);
+    let (_, body, r) = s.rest(&e, 600).expect("有说明");
+    assert!(body.len() > 2, "太长的折行：{body:?}");
+    assert!(body.iter().all(|l| l.starts_with("§c")), "折下去的还是红的：{body:?}");
+    assert_eq!(body.concat().replace("§c", ""), long, "一个字不丢");
+    assert_eq!(r[3], (18.0 + body.len() as f32 * 10.0).max(50.0));
+}
+
+// ---------------------------------------------------------------- 导入和导出
+
+/// 选文件窗口的替身：不管一开始指着哪，选它旁边的 `换着用.txt`。
+fn pick_beside(_save: bool, start: PathBuf, done: Box<dyn FnOnce(PathBuf) + Send>) {
+    done(start.with_file_name("换着用.txt"));
+}
+
+fn never(_: bool, _: PathBuf, _: Box<dyn FnOnce(PathBuf) + Send>) {
+    panic!("不该弹选文件窗口");
+}
+
+// shaderpack-options / 导入和导出 / 导入
+#[test]
+fn 导入() {
+    let d = temp("import");
+    let pack = pack_of("screen = D A\n", &[("A", "false"), ("D", "4")]);
+    let config = d.0.join("测试.txt");
+    std::fs::write(&config, "A=false\nD=4\n").unwrap();
+    std::fs::write(d.0.join("换着用.txt"), "D=1\nX=9\n").unwrap();
+    let mut s = Stage::options(pack.clone());
+    s.o.fullscreen = false;
+    s.m.test_pack_files(&d.0, pick_beside);
+    assert_eq!((s.cell("A: ").1, s.cell("档位: ").1), ("关".into(), "4".into()), "前提：现在是应用过的值");
+    s.click("PackImport", 0, false);
+    assert_eq!((s.cell("A: ").1, s.cell("档位: ").1), ("开".into(), "1".into()));
+    assert_eq!(s.notice(0).as_deref(), Some("§e§o已从“换着用.txt”导入光影设置"));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "A=false\nD=4\n", "没应用，选项文件不变");
+    assert!(s.applied().is_empty(), "导入不自动应用");
+    s.click("PackApply", 0, false);
+    let cmds = s.applied();
+    let [(edits, false)] = cmds.as_slice() else { panic!("应该应用一次：{cmds:?}") };
+    let mut l = loader(pack);
+    l.apply_options_in(&d.0, edits, false);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "D=1\n");
+}
+
+// shaderpack-options / 导入和导出 / 导出
+#[test]
+fn 导出再导入() {
+    let d = temp("export");
+    std::fs::write(d.0.join("测试.txt"), "D=4\n").unwrap();
+    let mut s = Stage::options(pack_of("screen = D A\n", &[("D", "4")]));
+    s.o.fullscreen = false;
+    s.m.test_pack_files(&d.0, pick_beside);
+    let (a, _) = s.cell("A: ");
+    s.click(&a, 0, false);
+    assert_eq!(s.cell("A: ").1, "关", "前提：改了没应用");
+    s.click("PackExport", 0, false);
+    assert_eq!(std::fs::read_to_string(d.0.join("换着用.txt")).unwrap(), "D=4\n", "只有应用过的");
+    s.click("PackImport", 0, false);
+    assert_eq!((s.cell("A: ").1, s.cell("档位: ").1), ("开".into(), "4".into()));
+}
+
+// shaderpack-options / 导入和导出 / 读不了的文件
+#[test]
+fn 导入失败() {
+    let d = temp("bad");
+    let mut s = Stage::options(pack_of("screen = D A\n", &[]));
+    s.o.fullscreen = false;
+    s.m.test_pack_files(&d.0, pick_beside);
+    let (a, _) = s.cell("A: ");
+    s.click(&a, 0, false);
+    s.click("PackImport", 0, false);
+    assert_eq!(s.notice(0).as_deref(), Some("§c§o导入光影设置文件“换着用.txt”失败"), "没有这个文件");
+    assert_eq!(s.cell("A: ").1, "关", "攒着的改动还在");
+    assert_eq!(s.notice(5000), None, "5 秒后没了");
+    for name in ["一.txt", "二.txt"] {
+        let f = d.0.join(name);
+        std::fs::write(&f, "D=1\n").unwrap();
+        s.m.drop_file(&s.g, f);
+    }
+    assert_eq!(s.notice(0).as_deref(), Some("§c§o无法导入多个光影设置文件！"));
+    assert_eq!((s.cell("A: ").1, s.cell("档位: ").1), ("关".into(), "2".into()), "选项都没变");
+    s.m.drop_file(&s.g, d.0.join("一.txt"));
+    assert_eq!((s.cell("A: ").1, s.cell("档位: ").1), ("开".into(), "1".into()), "拖一个就是导入它");
+}
+
+// shaderpack-options / 导入和导出 / 全屏
+#[test]
+fn 全屏时不弹窗口() {
+    let mut s = Stage::options(pack_of("screen = D A\n", &[]));
+    s.o.fullscreen = true;
+    s.m.test_pack_files(Path::new("没有这个目录"), never);
+    for id in ["PackImport", "PackExport"] {
+        s.click(id, 0, false);
+        assert_eq!(s.notice(0).as_deref(), Some("§c§l请先禁用全屏！"));
+    }
 }
 
 // ---------------------------------------------------------------- 应用、取消、重置
@@ -403,7 +563,7 @@ fn 手改的选项文件() {
     std::fs::write(shaders.join("composite.vsh"), VSH).unwrap();
     std::fs::write(shaders.join("composite.fsh"), FSH).unwrap();
     std::fs::write(dir.0.join("包.txt"), "# 手写的\nD = 4\nA:false\nX=1\n").unwrap();
-    let (_, pack) = read(&dir.0, "包", "", true).unwrap_or_else(|e| panic!("{e}"));
+    let (_, pack) = read(&dir.0, "包", "", true, true).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((pack.options.value("D").as_deref(), pack.options.value("A").as_deref()), (Some("4"), Some("false")));
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut l = Loader { chosen: Some("包".into()), ..Loader::default() };

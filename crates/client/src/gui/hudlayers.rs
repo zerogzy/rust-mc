@@ -7,14 +7,13 @@
 use super::Gui;
 use super::canvas::Canvas;
 use super::modgfx::ModGfx;
-use crate::inventory::Inventory;
 use crate::modclient::ClientPlayer;
 use modapi::client::{ClientContent, FOOD_LEVEL, LayerCtx, PLAYER_HEALTH};
-use sim::player::Player;
 
 impl Gui {
     /// 画一帧 HUD 的血、饥饿、氧气、效果和模组的层。`hidden`（F1 隐藏界面）为真时什么都不画、模组的层也不调。
-    pub fn draw_hud_layers(&mut self, cv: &mut Canvas, p: &Player, inv: &Inventory, content: &ClientContent, partial_tick: f32, hidden: bool) {
+    pub fn draw_hud_layers(&mut self, cv: &mut Canvas, player: &ClientPlayer, content: &ClientContent, partial_tick: f32, hidden: bool) {
+        let p = player.player;
         if hidden {
             return;
         }
@@ -25,8 +24,7 @@ impl Gui {
         }
         let mortal = self.meters_front(cv, p);
         let mut rng = self.meters_rng();
-        let player = ClientPlayer::new(p, inv);
-        let mut ctx = LayerCtx { partial_tick, gui_ticks: self.meters_tick(), player: &player, left_height: 39, right_height: 39 };
+        let mut ctx = LayerCtx { partial_tick, gui_ticks: self.meters_tick(), player, left_height: 39, right_height: 39 };
         for l in content.layers() {
             match &l.layer {
                 Some(f) => f(&mut ModGfx::new(self, cv), &mut ctx),
@@ -40,7 +38,8 @@ impl Gui {
             }
         }
         if mortal {
-            self.meters_back(cv, p, &mut rng);
+            let right_height = ctx.right_height as f32;
+            self.meters_back(cv, p, &mut rng, right_height);
         }
     }
 }

@@ -57,7 +57,6 @@ struct Shot {
     spawn_forced: Option<f32>,
     health: f32,
     food: i32,
-    told: Vec<String>,
 }
 
 /// 正换在上面的那个人。
@@ -73,7 +72,6 @@ fn shot(g: &Game) -> Shot {
         spawn_forced: g.spawn_forced,
         health: g.player.vitals.health,
         food: g.player.vitals.food,
-        told: g.told.iter().cloned().collect(),
     }
 }
 
@@ -86,7 +84,6 @@ fn put(g: &mut Game, s: &Shot) {
     g.lv.ender = s.ender.clone();
     (g.spawn, g.spawn_forced) = (s.spawn, s.spawn_forced);
     (g.player.vitals.health, g.player.vitals.food) = (s.health, s.food);
-    g.told = s.told.iter().cloned().collect();
     assert_eq!(shot(g), *s, "前提：摆好了");
 }
 
@@ -112,7 +109,6 @@ fn jia() -> Shot {
         spawn_forced: None,
         health: 13.0,
         food: 15,
-        told: vec!["rmc-test-told-a".into()],
     }
 }
 
@@ -129,7 +125,6 @@ fn yi() -> Shot {
         spawn_forced: Some(25.0),
         health: 7.0,
         food: 9,
-        told: vec!["rmc-test-told-b".into()],
     }
 }
 
@@ -371,7 +366,7 @@ fn two_players_keep_their_own() {
     assert_eq!(v["singleplayer_uuid"], Uuid(JIA).to_string());
     assert!(v["player"].is_null() && v["level"]["spawn"].is_null() && v["spawn_forced"].is_null(), "world.json 里不该有玩家和重生点");
     let (world, own) = (v.to_string(), [JIA, YI].map(|id| String::from_utf8(read(&r.file(id))).unwrap()).concat());
-    for s in ["diamond", "emerald", "gold_ingot", "lapis_lazuli", "rmc-test-told-a", "rmc-test-told-b"] {
+    for s in ["diamond", "emerald", "gold_ingot", "lapis_lazuli"] {
         assert!(own.contains(s), "前提：玩家文件里写着 {s}");
         assert!(!world.contains(s), "world.json 里不该有 {s}");
     }
@@ -430,7 +425,7 @@ fn newcomer_starts_at_world_spawn() {
     let s = r.shot(b);
     assert_eq!(s.mode, GameMode::Survival, "世界的默认模式");
     assert!(s.items.iter().chain(&s.ender).chain([&s.offhand]).all(|s| s.is_none()), "物品栏、末影箱是空的：{s:?}");
-    assert_eq!((s.spawn, s.spawn_forced, s.told.len()), (None, None, 0), "没有自己的重生点，什么提示也没说过");
+    assert_eq!((s.spawn, s.spawn_forced), (None, None), "没有自己的重生点");
     assert_eq!((s.health, s.food), (20.0, 20));
     r.assert_at_spawn(b, spawn);
 }

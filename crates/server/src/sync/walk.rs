@@ -27,7 +27,7 @@ pub fn packet(p: &Received, g: &mut Game) -> Result<Option<bool>, Component> {
     let mut keys = None;
     let (seq, teleport, pos, turn, on_ground, horizontal_collision) = if let Some(m) = p.get::<ServerboundWalk>() {
         let i = m.input;
-        keys = Some(Keys { forward: i.forward, backward: i.backward, left: i.left, right: i.right, jump: i.jump, shift: i.shift, sprint: i.sprint, crawl: m.crawl, ..Default::default() });
+        keys = Some((Keys { forward: i.forward, backward: i.backward, left: i.left, right: i.right, jump: i.jump, shift: i.shift, sprint: i.sprint }, m.crawl));
         (Some(m.seq), Some(m.teleport), Some([m.x, m.y, m.z]), Some([m.y_rot, m.x_rot]), m.on_ground, m.horizontal_collision)
     } else if let Some(m) = p.get::<ServerboundMovePlayerPos>() {
         (None, None, Some([m.x, m.y, m.z]), None, m.on_ground, m.horizontal_collision)
@@ -60,11 +60,12 @@ pub fn packet(p: &Received, g: &mut Game) -> Result<Option<bool>, Component> {
     if !walk.report(Report { teleport, seq, pos, turn, on_ground, horizontal_collision }) {
         return Ok(Some(false));
     }
-    if let Some(keys) = keys {
+    if let Some((keys, crawl)) = keys {
         walk.off |= keys.shift;
         let h = &mut g.hands_on;
-        active |= h.keys != keys;
+        active |= h.keys != keys || g.player.forced_crawl != crawl;
         (h.keys, h.shift) = (keys, keys.shift);
+        g.player.forced_crawl = crawl;
     }
     Ok(Some(active))
 }

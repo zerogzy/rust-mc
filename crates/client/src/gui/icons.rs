@@ -13,6 +13,7 @@ use world::visual::{BIG, qflag, visuals};
 use super::atlas::{Atlas, Rect};
 use super::raster::{Canvas, Texture, V};
 use crate::blockitem;
+use crate::inventory::Stack;
 
 const L0: Vec3 = Vec3::new(-0.933_439, -0.262_695, -0.244_300);
 const L1: Vec3 = Vec3::new(-0.103_571, -0.976_607, 0.188_446);
@@ -78,19 +79,21 @@ impl Icons {
         self.cached(id as u64 | (alt as u64) << 16, scale, atlas, &|me: &Self, s| me.render(id, alt, s))
     }
 
-    /// 精妙背包：颜色、储罐每个背包不一样，按样子单独存一格。
-    pub fn backpack(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
-        let l = super::pack_look(tag);
-        let tanks = l.tanks.map(|t| t.map_or(0u64, |(f, r)| 1 + f as u64 * 16 + (r * 10.0) as u64));
-        // 正面展示的东西：(编号, 转, 挪) 混成 19 位
-        let shown = l.shown.map_or(0u64, |(s, r, z)| {
-            let h = (s.id as u64 ^ (s.tag as u64).wrapping_mul(0x9E37_79B9)).wrapping_mul(31).wrapping_add(r as u64 * 33 + (z as i64 + 16) as u64);
-            (h ^ h >> 19 ^ h >> 38) & 0x7FFFF | 1
-        });
-        let key = id as u64 | (tag as u64 >> 20) << 16 | (tanks[0] | tanks[1] << 8) << 28 | shown << 44 | 1 << 63;
-        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(id, tag, false) {
-            Some(p) => me.render_look(&p, s),
-            None => Canvas::new(s, s).px,
+    /// 模组按内容选模型的（规格 mod-item-models）：按选出来的样子单独存一格。
+    pub fn modded(&mut self, s: &Stack, look: &modapi::client::item_model::ItemLook, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        s.id.hash(&mut h);
+        for p in &look.parts {
+            (p.model, p.tints, p.fill.to_bits()).hash(&mut h);
+        }
+        if let Some((s, m)) = &look.shown {
+            (s.id, s.tag, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+        }
+        let s = *s;
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
+            Some(p) => me.render_look(&p, n),
+            None => Canvas::new(n, n).px,
         })
     }
 
@@ -154,7 +157,7 @@ impl Icons {
                 let Some(t) = self.texture(layer) else { continue };
                 // 记号色换成这件东西自己的颜色（森罗酒馆特调鸡尾酒）
                 let tint = match p.colors {
-                    Some([c, _]) if tint & 0xFF_FFFF == world::backpack::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
+                    Some([c, _]) if tint & 0xFF_FFFF == world::visual::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
                     _ => tint,
                 };
                 let c = [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0);

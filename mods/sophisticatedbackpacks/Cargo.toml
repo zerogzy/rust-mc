@@ -1,0 +1,23 @@
+[package]
+name = "sophisticatedbackpacks"
+version.workspace = true
+edition.workspace = true
+
+# 精妙背包（Sophisticated Backpacks）的移植（openspec 变更 sophisticatedbackpacks-mod）。只依赖 modapi。
+# 贴图、模型、文字在 assets/，配方在 data/，都由 tools/背包导出/导出.py 生成。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+world = { workspace = true }
+modjar = { workspace = true }
+# 每刻的升级、捡东西、存档要在整局游戏里跑
+game = { path = "../../crates/game" }
+# 「没装」照游戏默认的启动选模组
+modlist = { path = "../../crates/modlist" }

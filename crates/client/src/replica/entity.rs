@@ -1,4 +1,4 @@
-//! 生物、掉落物、飞着的东西、奶桶的副本。照 `ClientPacketListener` 的 `handleAddEntity`、`handleMoveEntity`、
+//! 生物、掉落物、飞着的东西的副本。照 `ClientPacketListener` 的 `handleAddEntity`、`handleMoveEntity`、
 //! `handleSetEntityData`、`handleTakeItemEntity`（openspec 变更 entity-sync D2～D5）。
 //! 画法拿到的仍是 [`Mob`]、[`ItemEntity`]、[`Shot`]，画面用不到的字段是默认值。
 
@@ -10,7 +10,6 @@ use protocol::{CodecError, Received};
 use server::sync::entity::{Class, Value, read, unwire};
 use server::sync::item;
 use sim::commands::EntityId;
-use sim::mob::farm::Pail;
 use sim::mob::shown::{Items, blank, coast};
 use sim::mob::{Kind, Mob, Shot, Tie};
 use std::collections::VecDeque;
@@ -137,11 +136,6 @@ impl Own for Shot {
         self.id
     }
 }
-impl Own for Pail {
-    fn own(&self) -> u32 {
-        self.id
-    }
-}
 
 /// 一类实体，按编号排；三个数组一一对应。
 struct List<T, S> {
@@ -187,7 +181,6 @@ pub struct Entities {
     /// 状态是"停着没走"。
     drops: List<ItemEntity, bool>,
     shots: List<Shot, ()>,
-    pails: List<Pail, ()>,
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
@@ -217,10 +210,6 @@ impl Entities {
 
     pub fn shots(&self) -> &[Shot] {
         &self.shots.of
-    }
-
-    pub fn pails(&self) -> &[Pail] {
-        &self.pails.of
     }
 
     /// 编号 → 哪一只。
@@ -260,9 +249,6 @@ impl Entities {
             }
         }
         done.into_iter().for_each(|id| self.drops.remove(id));
-        for p in &mut self.pails.of {
-            p.spilt = p.spilt.saturating_add((p.spilt > 0) as u16);
-        }
     }
 
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
@@ -303,19 +289,13 @@ impl Entities {
         for (s, b) in self.shots.of.iter_mut().zip(&mut self.shots.bodies) {
             (s.old, s.pos) = step(s.old, s.pos, b, ticked);
         }
-        for (p, b) in self.pails.of.iter_mut().zip(&mut self.pails.bodies) {
-            (p.old, p.pos) = step(p.old, p.pos, b, ticked);
-        }
     }
 
     fn body(&mut self, id: i32) -> Option<&mut Body> {
         match unwire(id) {
             (Class::Mob, id) => self.mobs.find(id).ok().map(|i| &mut self.mobs.bodies[i]),
             (Class::Drop, id) => self.drops.find(id).ok().map(|i| &mut self.drops.bodies[i]),
-            (Class::Shot, id) => match self.shots.find(id) {
-                Ok(i) => Some(&mut self.shots.bodies[i]),
-                Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
-            },
+            (Class::Shot, id) => self.shots.find(id).ok().map(|i| &mut self.shots.bodies[i]),
             // 物件归 `replica::object`，展示实体归 `replica::display`
             (Class::Object | Class::Knot | Class::Display, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
@@ -369,10 +349,7 @@ impl Entities {
                         self.mounts.gone(id);
                     }
                     (Class::Drop, id) => self.drops.remove(id),
-                    (Class::Shot, id) => {
-                        self.shots.remove(id);
-                        self.pails.remove(id);
-                    }
+                    (Class::Shot, id) => self.shots.remove(id),
                     (Class::Object | Class::Knot | Class::Display, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
@@ -414,7 +391,6 @@ impl Entities {
             (Class::Mob, id) => self.mobs.put(Mob::replica(id, Kind::from_index(p.ty as usize), pos, p.y_rot, p.y_head_rot, p.x_rot), body, blank()),
             // 是什么物品跟着在 `set_entity_data` 里
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
-            (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
             (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
@@ -446,15 +422,8 @@ impl Entities {
                     n => return Err(CodecError(format!("掉落物没有第 {n} 项状态"))),
                 }
             }
-            (Class::Shot, id) => {
-                let Ok(i) = self.pails.find(id) else { return Ok(()) };
-                match v.id {
-                    item::MILK => self.pails.of[i].milk = item::read_int(v)? as u8,
-                    item::SPILT => self.pails.of[i].spilt = item::read_int(v)? as u16,
-                    n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
-                }
-            }
-            (Class::Object | Class::Knot | Class::Display, _) => {}
+            // 飞着的东西没有状态
+            (Class::Shot | Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())

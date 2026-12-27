@@ -1,0 +1,10 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": "warbornrenewed:6b45_desert",
+ "material": "minecraft:green_dye",
+ "result": {
+  "id": "warbornrenewed:6b45_wood"
+ },
+ "group": "camo_6b45"
+}

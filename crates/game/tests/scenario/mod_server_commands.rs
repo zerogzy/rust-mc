@@ -307,7 +307,7 @@ fn pace(lines: &[&str]) -> f64 {
         run(&mut g, &mut w, l);
     }
     let keys = Keys { forward: true, ..Default::default() };
-    g.act(Action::PlayerInput { keys, aim: None, shift: false, carry: false, look: None }, &mut w);
+    g.act(Action::PlayerInput { keys, aim: None, shift: false, look: None }, &mut w);
     ticks(&mut g, &mut w, 30);
     let from = g.player.pos;
     ticks(&mut g, &mut w, 1);

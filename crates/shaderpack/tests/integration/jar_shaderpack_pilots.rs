@@ -225,6 +225,44 @@ fn pilot_uniforms_are_all_in_the_table() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
+/// shaderpack-glsl / 图像和 SSBO / 原子操作：naga 翻不了，要官方 shaderc；返回值用两次也只执行一次。
+#[test]
+fn atomics_run_once() {
+    let home = PathBuf::from(std::env::var_os("USERPROFILE").expect("USERPROFILE"));
+    let client = home.join("horizon-tools/minecraft-26.3/versions/26.3/26.3.jar");
+    let cache = std::env::temp_dir().join(format!("rmc-test-shaderc-atomic-{}", std::process::id()));
+    let lib = shaderpack::Shaderc::load(&client, &cache, false).unwrap_or_else(|e| panic!("{e}"));
+    let vsh = "#version 430 compatibility
+uniform uimage3D vox;
+layout(std430, binding = 0) buffer B { uint n; uint list[]; } b;
+out float v;
+void main() {
+    uint old = imageAtomicMax(vox, ivec3(gl_Vertex.xyz), 3u);
+    v = float(old + old) + float(atomicAdd(b.list[2], 1u));
+    gl_Position = ftransform();
+}
+";
+    let fsh = "#version 430 compatibility
+in float v;
+void main() { gl_FragData[0] = vec4(v); }
+";
+    let props = "image.vox = none red_integer r32ui unsigned_int true false 8 8 8\nbufferObject.0 = 64\n";
+    let files = [("shaders.properties", props), ("composite.vsh", vsh), ("composite.fsh", fsh)].map(|(n, s)| (n, s.as_bytes().to_vec()));
+    let pack = Pack::load(&Source::from_files("t", files), &BTreeMap::new(), &Env::default()).unwrap_or_else(|e| panic!("{e}"));
+    let t = shaderpack::translate_with(&pack, 1, Some(&lib));
+    let Outcome::Ok(p) = &t.programs["composite"] else { panic!("{:?}", t.programs["composite"]) };
+    let (mut at, mut max, mut add) = (5, 0, 0);
+    while at < p.vertex.len() {
+        // OpAtomicUMax、OpAtomicIAdd
+        max += (p.vertex[at] & 0xffff == 239) as u32;
+        add += (p.vertex[at] & 0xffff == 234) as u32;
+        at += (p.vertex[at] >> 16).max(1) as usize;
+    }
+    assert_eq!((max, add), (1, 1), "{}", p.vertex_glsl);
+    drop(lib);
+    std::fs::remove_dir_all(&cache).unwrap();
+}
+
 /// iterationT 的地形和太阳月亮带几何着色器：有官方 shaderc 时翻得过，没有时算不支持。
 #[test]
 fn geometry_programs_need_the_official_shaderc() {

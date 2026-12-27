@@ -70,7 +70,7 @@ fn click_side(u: &Use, pos: IVec3, f: usize) -> f64 {
 }
 
 /// 一件占两格的（浴缸、冰箱）。
-pub(crate) fn many(id: BlockId) -> bool {
+pub fn many(id: BlockId) -> bool {
     matches!(form(id), Form::Bath | Form::Freezer | Form::Fridge)
 }
 

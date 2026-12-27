@@ -7,16 +7,14 @@
 mod act;
 pub mod cc;
 pub mod device;
-pub mod pack;
 pub mod recipe;
 
 pub use act::{Port, UiAct, UiOut};
 pub use device::Device;
 
-use crate::curio;
 use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
-use sim::hooks::Hooks;
+use sim::hooks::{Hooks, SlotTable};
 use sim::level::{BlockEntity, Kind, Level, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, PLAYER_SLOTS, SlotAt};
 use std::collections::BTreeSet;
@@ -49,8 +47,8 @@ pub enum SlotRef {
     Box(usize),
     /// 合成器的结果：只看不能拿
     Show,
-    /// 饰品栏第 k 格
-    Curio(usize),
+    /// 模组给玩家加的第 k 格
+    Extra(usize),
 }
 
 /// 怎么点的（26.3 `ContainerInput`）。
@@ -70,9 +68,6 @@ pub enum ContainerInput {
     PickupAll,
 }
 
-/// 是不是枪；是的话能不能放腰带。枪的数据还在 `client`，由它给这个函数。
-pub type GunFits = fn(BlockId) -> Option<bool>;
-
 #[derive(Clone)]
 pub struct Container {
     /// 编号（containerId）；0 = 自己的物品栏。
@@ -86,7 +81,7 @@ pub struct Container {
     pub slots: Vec<SlotRef>,
     /// 创造模式的物品栏（CreativeModeInventoryScreen）。
     pub creative: bool,
-    /// 开着饰品栏（CuriosMenu）。
+    /// 开着旁边那块模组的面板（CuriosMenu），加的格子点得到。
     pub worn: bool,
     /// 手上拿着开的（工具箱）：快捷栏这一格动不了（ToolboxMenu.setBlockedSlot）。
     pub held: Option<usize>,
@@ -126,7 +121,8 @@ pub struct Container {
     pub chosen: Option<BlockId>,
     /// 正拖着平分：哪个键、经过了哪几格。
     quick: Option<(u8, Vec<usize>)>,
-    guns: GunFits,
+    /// 模组加的格子：几格、放得进什么。
+    extra: Arc<SlotTable>,
     fx: Vec<Fx>,
 }
 
@@ -145,7 +141,7 @@ enum Fx {
 
 impl Container {
     /// 自己的物品栏（InventoryMenu；创造模式的也用它的格子编号）。
-    pub fn own(creative: bool, guns: GunFits) -> Self {
+    pub fn own(creative: bool, extra: &Arc<SlotTable>) -> Self {
         let mut c = Self {
             id: 0,
             menu: None,
@@ -176,7 +172,7 @@ impl Container {
             outs: Vec::new(),
             chosen: None,
             quick: None,
-            guns,
+            extra: extra.clone(),
             fx: Vec::new(),
         };
         c.slots = c.list();
@@ -184,8 +180,8 @@ impl Container {
     }
 
     /// 打开一个方块。`state` = 那个方块（随身界面 = 它像哪个方块）。
-    pub fn block(id: i32, menu: Menu, state: BlockId, hooks: &Hooks, guns: GunFits) -> Self {
-        let mut c = Self::own(false, guns);
+    pub fn block(id: i32, menu: Menu, state: BlockId, hooks: &Hooks) -> Self {
+        let mut c = Self::own(false, &SlotTable::of(hooks));
         (c.id, c.menu, c.state, c.block) = (id, Some(menu), state, reg().block(state).name);
         if let Menu::Mod(_, key) = menu {
             c.ty = MenuTypes::of(hooks).get(key).cloned();
@@ -215,7 +211,7 @@ impl Container {
     fn boxes(&self) -> Vec<IVec3> {
         match self.menu {
             Some(Menu::Chest(a, b)) => [Some(a), b].into_iter().flatten().collect(),
-            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Cage(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
+            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
     }
@@ -237,20 +233,20 @@ impl Container {
             return t.slots.iter().map(of).collect();
         }
         let Some(menu) = self.menu else {
-            // InventoryMenu 的槽号顺序：0 结果，1–4 合成，5–8 头胸腿脚，9–35 背包，36–44 快捷栏，45 副手；后面是饰品栏
+            // InventoryMenu 的槽号顺序：0 结果，1–4 合成，5–8 头胸腿脚，9–35 背包，36–44 快捷栏，45 副手；后面是模组加的
             let mut v = vec![Result];
             v.extend((0..4).map(Craft));
             v.extend((0..4).map(|i| Armor(3 - i)));
             v.extend((9..36).chain(0..9).map(Inv));
             v.push(Offhand);
             if self.worn && !self.creative {
-                v.extend((0..curio::COUNT).map(Curio));
+                v.extend((0..self.extra.len()).map(Extra));
             }
             return v;
         };
         let mut v: Vec<SlotRef> = match menu {
             Menu::Chest(..) | Menu::Ender(_) => (0..self.bag.len()).map(Box).collect(),
-            Menu::Furnace(_) | Menu::Cage(_) => (0..3).map(Box).collect(),
+            Menu::Furnace(_) => (0..3).map(Box).collect(),
             Menu::Craft(_) => [Result].into_iter().chain((0..9).map(Craft)).collect(),
             Menu::Cutter(_) => vec![Craft(0), Result],
             Menu::Hopper(_) => (0..5).map(Box).collect(),
@@ -439,7 +435,7 @@ impl Container {
         match r {
             SlotRef::Inv(i) => inv.items[i],
             SlotRef::Armor(i) => inv.armor[i],
-            SlotRef::Curio(i) => inv.curios.slots[i],
+            SlotRef::Extra(i) => inv.extra.slots.get(i).copied().flatten(),
             SlotRef::Offhand => inv.offhand,
             SlotRef::Craft(i) => inv.craft[i],
             SlotRef::Box(i) => self.bag.get(i).copied().flatten(),
@@ -452,8 +448,8 @@ impl Container {
         match r {
             SlotRef::Inv(i) => inv.items[i] = s,
             SlotRef::Armor(i) => inv.armor[i] = s,
-            SlotRef::Curio(i) => {
-                let old = std::mem::replace(&mut inv.curios.slots[i], s);
+            SlotRef::Extra(i) => {
+                let old = std::mem::replace(&mut inv.extra.slots[i], s);
                 if let Some(s) = s.filter(|s| old.is_none_or(|o| !o.same(s))) {
                     self.sound(if s.name() == "elytra" { "item.armor.equip_elytra" } else { "item.armor.equip_generic" }, 0.5);
                 }
@@ -530,7 +526,7 @@ impl Container {
     /// 这一格最多放几个（Slot.getMaxStackSize：格子的上限和物品的上限取小的）。
     pub fn max_for(&self, r: SlotRef, s: &Stack) -> u8 {
         let own = match r {
-            SlotRef::Armor(_) | SlotRef::Curio(_) => return 1,
+            SlotRef::Armor(_) | SlotRef::Extra(_) => return 1,
             SlotRef::Box(k) if self.ty.is_some() => match self.logic() {
                 Some(l) => self.index(k).map(|i| l.max(i, &Stack { count: 1, ..*s })),
                 None => self.rule(k).and_then(|s| s.max),
@@ -545,9 +541,9 @@ impl Container {
     pub fn may_place(&self, r: SlotRef, id: BlockId) -> bool {
         match r {
             SlotRef::Inv(_) | SlotRef::Offhand | SlotRef::Craft(_) => true,
-            SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::backpack::is_backpack(id) => true,
+            SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::item_behavior::of(id).is_some_and(|b| b.can_equip(sim::item_behavior::CHEST)) => true,
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
-            SlotRef::Curio(k) => curio::fits(k, id, self.guns),
+            SlotRef::Extra(k) => crate::extra::fits(&self.extra, k, id),
             // 菜单比方块实体多写的格子什么也不收（收了就丢了）
             SlotRef::Box(k) if self.ty.is_some() => {
                 let s = Stack::new(id, 1);
@@ -561,7 +557,6 @@ impl Container {
                 Some(Menu::Furnace(_)) => k == 0 || k == 1 && (rules().fuel(id) > 0 || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
                 Some(Menu::Device(_)) => self.device.as_ref().is_some_and(|d| d.may_place(k, id)),
-                Some(Menu::Cage(_)) => k == 0 && sim::farm::SEEDS.contains(&sim::item::name(id)),
                 _ => !(self.shulker() && sim::item::name(id).ends_with("shulker_box")),
             },
             _ => false,
@@ -789,7 +784,7 @@ impl Container {
         }
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
-            let mut v: Vec<_> = crate::wear::piece(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|p| (8 - p.slot, 9 - p.slot, false)).into_iter().collect();
+            let mut v: Vec<_> = crate::wear::armor_slot(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|k| (8 - k, 9 - k, false)).into_iter().collect();
             if (9..45).contains(&i) && all > 46 {
                 v.push((46, all, false));
             }
@@ -820,7 +815,6 @@ impl Container {
                     vec![shuffle]
                 }
             }
-            Some(Menu::Cage(_)) => if sim::farm::SEEDS.contains(&sim::item::name(id)) { vec![(0, 1, false), shuffle] } else { vec![shuffle] },
             Some(Menu::Cutter(_)) if rules().cut(id).is_empty() => vec![shuffle],
             Some(Menu::Craft(_) | Menu::Cutter(_) | Menu::Anvil(_)) => vec![(0, n, false), shuffle],
             _ => vec![(0, n, false)],
@@ -1198,7 +1192,7 @@ mod tests {
     /// 开着这种菜单的容器；方块实体只有 `len` 格。
     fn open(to: usize, len: usize) -> Container {
         let l = Fake { to };
-        let mut c = Container::own(false, |_| None);
+        let mut c = Container::own(false, &SlotTable::empty());
         let mut ty = MenuType::of_logic(Arc::new(l));
         ty.slots = ty.logic.as_ref().unwrap().slots().unwrap();
         (c.menu, c.ty, c.bag) = (Some(Menu::Chest(IVec3::ZERO, None)), Some(ty), vec![None; len]);

@@ -16,11 +16,11 @@ use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, t
 use sim::level::Level;
 use sim::tech::mek::{Mek, storage::Carried};
 use sim::tech::{ItemData, data_tag, item_data};
-use sim::{backpack, components, furniture};
+use sim::{components, furniture};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use world::Identifier;
@@ -82,33 +82,11 @@ fn specials() -> Vec<(Stack, Vec<&'static str>)> {
         (Stack { tag: firework_id(&star()), ..named("firework_star") }, vec!["firework"]),
         (rifle(), vec!["title", "gun"]),
         (Stack { tag: furniture::mat_id(&mat_image()), ..named("door_mat") }, vec!["door_mat"]),
-        (Stack { tag: backpack::with_colors(500, [0x123456, 0x654321]), ..named("backpack") }, vec!["pack_colors", "tag"]),
         (Stack { tag: data_tag(&ItemData::Joules(1234)), ..named("energy_tablet") }, vec!["tech"]),
         (Stack { comps: components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#), ..named("stick") }, vec!["patch"]),
         (Stack { damage: 300, title: title_id("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
         (Stack { tag: 41, ..named("filled_map") }, vec!["tag"]),
     ]
-}
-
-/// 一个装着储罐的背包，返回 (背包, 第几个背包, 第几张升级卡)。外观的表是整个进程共用的，所以每次用不同的编号。
-fn tank_backpack(lv: &mut Level) -> (Stack, usize, usize) {
-    static NEXT: AtomicUsize = AtomicUsize::new(100);
-    let at = NEXT.fetch_add(1, Ordering::Relaxed);
-    lv.backpacks.resize_with(at, Default::default);
-    let mut s = named("backpack");
-    assert_eq!(lv.pack_of(&mut s), Some(at));
-    let mut card = named("tank_upgrade");
-    let u = lv.upgrade_of(&mut card).expect("前提：储罐是升级卡");
-    lv.backpacks[at].upgrades[0] = Some(card);
-    lv.upgrades[u].text = "water".into();
-    (s, at, u)
-}
-
-/// 储罐里装上几成水。
-fn fill(lv: &mut Level, pack: usize, upgrade: usize, tenths: i64) {
-    let amount = lv.tank_capacity(pack) / 10 * tenths;
-    lv.upgrades[upgrade].set_num(backpack::num::TANK, amount);
-    lv.refresh_look(pack);
 }
 
 // ---------------- 编码 ----------------
@@ -224,15 +202,14 @@ fn 每一种内容都到() {
     for (s, want) in specials() {
         assert_eq!(component_names(&write(&s, &lv)), want, "{} 的组件（design.md D1）", s.name());
         let r = sent(&s, &lv);
-        assert!(r.inside.is_empty() && r.look.is_none(), "{} 没有别的内容：{r:?}", s.name());
+        assert!(r.inside.is_empty(), "{} 没有别的内容：{r:?}", s.name());
         got.push(r.stack.expect("不是空的"));
     }
-    let [fire, burst, gun, mat, pack, tablet, stick, pickaxe, map]: [Stack; 9] = got.try_into().expect("九件");
+    let [fire, burst, gun, mat, tablet, stick, pickaxe, map]: [Stack; 8] = got.try_into().expect("八件");
     assert_eq!((fire.name(), fire.count, firework(fire.tag)), ("firework_rocket", 5, &rocket()));
     assert_eq!((burst.name(), firework(burst.tag)), ("firework_star", &star()));
     check_rifle(&gun);
     assert_eq!((mat.name(), furniture::mat_image(mat.tag)), ("door_mat", mat_image()));
-    assert_eq!((pack.name(), backpack::colors(pack.tag), backpack::pack_index(pack.tag)), ("backpack", [0x123456, 0x654321], Some(499)));
     assert_eq!((tablet.name(), item_data(tablet.tag)), ("energy_tablet", Some(&ItemData::Joules(1234))));
     assert_eq!((stick.name(), stick.max()), ("stick", 7));
     assert!(matches!(components::patch(stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(stick.comps));
@@ -341,23 +318,6 @@ fn 盒子里的盒子() {
     assert_eq!(inside, [(small, tools), (big, boxes)]);
 }
 
-// net-id-tables / 装着东西的物品带着内容 / 背包外观变了
-#[test]
-fn 背包外观变了() {
-    let mut lv = Level::new(1);
-    let (s, pack, upgrade) = tank_backpack(&mut lv);
-    fill(&mut lv, pack, upgrade, 3);
-    let before = write(&s, &lv);
-    assert_eq!(write(&s, &lv), before, "前提：没变时写出来的一样");
-    assert_eq!(sent(&s, &lv).look.expect("带着外观").tanks, [Some((1, 0.3)), None]);
-
-    fill(&mut lv, pack, upgrade, 4);
-    assert_ne!(write(&s, &lv), before, "同一个物品堆，水多了一成");
-    let r = sent(&s, &lv);
-    assert_eq!(r.stack, Some(s));
-    assert_eq!(r.look.expect("带着外观").tanks, [Some((1, 0.4)), None]);
-}
-
 /// 带着 `n` 份内容的潜影盒，每份一个空格子。
 fn with_inside(n: usize) -> Result<Read, CodecError> {
     let data = raw(|o| {
@@ -393,13 +353,11 @@ fn 写的时候最多_64_份() {
 /// 每一种组件都有的一批物品。
 fn every_component() -> Vec<ItemStack> {
     let mut lv = Level::new(1);
-    let (pack, i, u) = tank_backpack(&mut lv);
-    fill(&mut lv, i, u, 3);
     let tag = lv.pack(vec![Some(named("diamond"))]);
     let mut all: Vec<ItemStack> = specials().iter().map(|(s, _)| write(s, &lv)).collect();
-    all.extend([write(&pack, &lv), write(&Stack { tag, ..named("shulker_box") }, &lv)]);
+    all.push(write(&Stack { tag, ..named("shulker_box") }, &lv));
     let have: BTreeSet<&str> = all.iter().flat_map(component_names).collect();
-    let want = ["damage", "title", "patch", "firework", "gun", "door_mat", "tech", "pack_colors", "pack_look", "tag", "inside"];
+    let want = ["damage", "title", "patch", "firework", "gun", "door_mat", "tech", "tag", "inside"];
     assert_eq!(have, BTreeSet::from(want), "前提：每一种组件都有");
     for i in &all {
         read(i).unwrap_or_else(|e| panic!("前提：没改过的读得出来：{i:?} {e:?}"));
@@ -473,13 +431,13 @@ fn 组件放错了物品() {
     let mut tried = BTreeSet::new();
     for good in every_component() {
         for (name, data) in &good.components {
-            if ["firework", "gun", "door_mat", "tech", "pack_colors", "pack_look"].contains(&name.path()) {
+            if ["firework", "gun", "door_mat", "tech"].contains(&name.path()) {
                 tried.insert(name.path());
                 assert!(read_with("stone", name.path(), data.clone()).is_err(), "石头带着 {name}");
             }
         }
     }
-    assert_eq!(tried.len(), 6, "前提：六种都试了");
+    assert_eq!(tried.len(), 4, "前提：四种都试了");
     // 这几种的 `tag` 是进程内的编号，不许直接写数字
     for item in ["firework_rocket", "m16a1", "door_mat", "energy_tablet"] {
         assert!(read_with(item, "tag", raw(|o| o.write_var_int(1))).is_err(), "{item} 带着编号");
@@ -524,7 +482,6 @@ fn 读不懂的内容() {
     }
 
     let number = |n: i32| raw(|o| o.write_var_int(n));
-    assert!(read_with("backpack", "tag", number(1 << 20)).is_err(), "占了颜色的那几位");
     assert!(read_with("stone", "damage", number(65536)).is_err());
     assert!(read_with("stone", "title", vec![2, 0xFF, 0xFF].into()).is_err(), "不是 UTF-8");
 }
@@ -729,7 +686,6 @@ fn 物品的编号不自己写进包() {
     }
     let good = [
         "put_stack(&mut o, &Stack { tag, ..rocket() });",
-        "backpack::show_look(s.tag, r.look.unwrap_or_default());",
         "Show::Firework { pos, vel, tag: s.tag }",
         "o.write_var_int(n as i32);",
         "// 以前是 o.write_var_int(s.tag as i32);",

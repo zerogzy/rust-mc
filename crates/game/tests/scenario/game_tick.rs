@@ -61,7 +61,7 @@ fn tr(key: &str, _: &[String]) -> String {
 }
 
 fn input(keys: Keys) -> Action {
-    Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }
+    Action::PlayerInput { keys, aim: None, shift: keys.shift, look: None }
 }
 
 /// 放一个箱子并打开。

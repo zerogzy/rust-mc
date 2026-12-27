@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "model",
+    "model": "farmers_dislikes:item/sugar_syrup",
+    "tints": [
+      {
+        "type": "constant",
+        "value": 15247418
+      }
+    ]
+  }
+}

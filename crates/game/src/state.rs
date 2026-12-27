@@ -18,8 +18,6 @@ pub enum Out {
     Say(&'static str, Vec<sim::uses::Arg>),
     /// 带参数的提示。
     Note(&'static str, Vec<String>),
-    /// 头一次遇到某件事的提示。
-    Tip(&'static str),
     /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
     Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<sim::hooks::command::Text> },
     /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
@@ -84,9 +82,6 @@ pub struct Game {
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
     /// 精妙背包升级的冷却。
-    pub pack_work: crate::pack_work::Work,
-    /// 说过的提示。
-    pub told: std::collections::BTreeSet<String>,
     /// 结构模板里带的、引擎没有的实体种类，各跳过了几只（openspec 变更 terrain-structures，design.md D7；不存档）。
     pub absent_mobs: std::collections::BTreeMap<String, u32>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
@@ -104,7 +99,6 @@ pub struct Game {
     /// 上一个容器的编号（ServerPlayer.nextContainerCounter：1..=100 循环）。
     pub menu_id: i32,
     /// 开着的背包界面。
-    pub pack: Option<crate::menu::pack::PackMenu>,
     /// 等界面取走的声音、虚影、提示。
     pub ui_out: Vec<crate::menu::UiOut>,
     /// 玩家的名字（寄包裹时写在上面）。
@@ -113,12 +107,6 @@ pub struct Game {
     pub shows: Vec<crate::Show>,
     /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
     pub arms: crate::guns::Arms,
-    /// 成片放置的撤销、重做（openspec 变更 game-mods D4）。不存档。
-    pub builds: crate::effortless::History,
-    /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
-    pub built: Option<crate::effortless::Built>,
-    /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
-    pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
     /// 骑着的时候空格按了几刻。
@@ -168,25 +156,19 @@ impl Game {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            pack_work: Default::default(),
-            told: Default::default(),
             absent_mobs: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
             allow_commands: mode == GameMode::Creative,
             lan: Default::default(),
             out: Vec::new(),
-            menu: crate::menu::Container::own(false, |_| None),
+            menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
-            pack: None,
             ui_out: Vec::new(),
             who: String::new(),
             shows: Vec::new(),
             arms: Default::default(),
             past: Default::default(),
-            builds: Default::default(),
-            built: None,
-            guns: |_| None,
             gear: Default::default(),
             charge: 0,
             looks: None,

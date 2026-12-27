@@ -1,15 +1,15 @@
-//! 地形的入口 [`Terrain`]，和超平坦（原版的在 vanilla.rs，接口在 generator.rs）：y 0 基岩，1..=59 石头，60..=62 泥土，
-//! 63 草方块（人站在 y = 64 上）。
+//! 地形的入口 [`Terrain`]，和厚平地（原版的主世界在 vanilla.rs，原版的超平坦在 flat.rs，接口在 generator.rs）：
+//! y 0 基岩，1..=59 石头，60..=62 泥土，63 草方块（人站在 y = 64 上）。旧存档的超平坦、测试和自测视图用厚平地。
 //!
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
-//! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
+//! 生成器自带的矿、模组的矿只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
 use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, flat_id};
 use crate::*;
 use glam::IVec3;
 use std::sync::LazyLock;
 
-/// 超平坦最上面那层方块的 y。
+/// 厚平地最上面那层方块的 y。
 pub const SURFACE: i32 = 63;
 /// 表层方块下面垫几层。
 const FILL: i32 = 3;
@@ -93,11 +93,11 @@ pub mod biome {
     pub const WARM_OCEAN: u16 = 256;
 }
 
-/// 超平坦。
+/// 厚平地：以前的超平坦。
 struct Flat;
 
 /// 只会生成 0 到 2047 的世界。
-pub(crate) fn flat_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+pub(crate) fn thick_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
     if c.dimension.height == LevelHeight::TALL { Ok(Box::new(Flat)) } else { Err(format!("维度类型 {} 的高度不对：这种地形只能是 0 到 2047", c.dimension.id)) }
 }
 
@@ -131,7 +131,7 @@ impl Terrain {
         Self { preset, stem, generator }
     }
 
-    /// 超平坦，不经过注册表（测试、地图工具、标题画面用）。
+    /// 厚平地，不经过注册表（测试、地图工具、标题画面用）。
     pub fn flat() -> Self {
         Self::new(flat_id(), LevelStem { dimension: DimensionType::tall(), generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat))
     }

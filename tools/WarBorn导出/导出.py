@@ -1,12 +1,13 @@
-# WarBorn Renewed 的素材 → 引擎用的文件。
+# WarBorn Renewed 的素材 → mods/warbornrenewed 自带的资源和配方。
 # 用法：python -I 导出.py <资源库\warborn\资源>（里面有 assets\warbornrenewed、assets\minecraft）
-# - assets/data/warborn.bin：骨骼模型、动画、护甲贴图、物品图标、声音、文字（叠在 jar 上的文件，格式同 extra.bin）
-# - sim/data/warborn_rules.json：配方（原版没有配方，按用户定的方案写；换迷彩 = 护甲 + 染料）
+# - assets/：骨骼模型、动画、护甲贴图、物品图标、声音、文字；data/：配方（原模组没有配方，按用户定的方案写；换迷彩 = 护甲 + 染料）
+# - src/resources.in：打包清单
 # 模组作者 liko，保留所有权利：只自己用，发布前必须拿到授权或换掉。
-import json, os, struct, sys
+import json, os, shutil, struct, sys
 SRC = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
+MOD = "../../mods/warbornrenewed"
+NS = "warbornrenewed"
 A = SRC + "/assets/warbornrenewed"
 files = {}
 def load(p): return json.load(open(p, encoding="utf8"))
@@ -18,13 +19,12 @@ ours = lambda n: n.replace("-", "_")
 # ---- 骨骼模型、动画、护甲贴图 ----
 for f in os.listdir(A + "/geo"):
     if f.endswith(".geo.json"):
-        put("warborn/geo/" + f[:-9] + ".json", load(f"{A}/geo/{f}"))
-put("warborn/geo/binocular.json", load(f"{A}/geo/item/binocular.geo.json"))
+        put("geo/" + f[:-9] + ".json", load(f"{A}/geo/{f}"))
 for f in os.listdir(A + "/animations"):
-    put("warborn/anim/" + f.replace(".animation.json", ".json"), load(f"{A}/animations/{f}"))
+    put("animations/" + f.replace(".animation.json", ".json"), load(f"{A}/animations/{f}"))
 texs = {p["tex"] for p in T} | {f"reb-backpack-{v}" for v in ("desert", "emr", "green", "multicam", "white")} | {"binocol"}
 for t in sorted(texs):
-    put(f"warborn/textures/{t}.png", raw(f"{A}/textures/{t}.png"))
+    put(f"textures/armor/{t}.png", raw(f"{A}/textures/{t}.png"))
 
 # ---- 物品图标：照 models/item/<名字>.json 的 layer0（望远镜是 gui 那个视角的） ----
 names = [p["name"] for p in T] + [f"reb-backpack-{v}" for v in ("desert", "emr", "green", "multicam", "white")] + ["binocular"]
@@ -37,8 +37,57 @@ for n in names:
         missing.append((n, layer))
         continue
     put(f"textures/item/{ours(n)}.png", raw(p))
-    put(f"models/item/{ours(n)}.json", {"parent": "item/generated", "textures": {"layer0": f"minecraft:item/{ours(n)}"}})
-    put(f"items/{ours(n)}.json", {"model": {"type": "model", "model": f"item/{ours(n)}"}})
+    put(f"models/item/{ours(n)}.json", {"parent": "item/generated", "textures": {"layer0": f"{NS}:item/{ours(n)}"}})
+    put(f"items/{ours(n)}.json", {"model": {"type": "model", "model": f"{NS}:item/{ours(n)}"}})
+# 望远镜拿在手里是立体的（GeoItemRenderer：模型挪到 (0.5, 0.51, 0.5)）：每块方块换算成原版物品模型的一个元素，
+# 转动合成一个 Rz·Ry·Rx；物品定义照原版的望远镜按显示位置分，手里用立体的，别处用平面图标
+def binocular(g):
+    from math import radians, degrees, sin, cos, asin, atan2
+    d = g["description"]
+    ku, kv = 16 / d["texture_width"], 16 / d["texture_height"]
+    mul = lambda a, b: [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    at = lambda m, v: [sum(m[i][k] * v[k] for k in range(3)) for i in range(3)]
+    def turn(r):
+        # GeckoLib：x、y 取反，先 X 再 Y 再 Z
+        x, y, z = -radians(r[0]), -radians(r[1]), radians(r[2])
+        rx = [[1, 0, 0], [0, cos(x), -sin(x)], [0, sin(x), cos(x)]]
+        ry = [[cos(y), 0, sin(y)], [0, 1, 0], [-sin(y), 0, cos(y)]]
+        rz = [[cos(z), -sin(z), 0], [sin(z), cos(z), 0], [0, 0, 1]]
+        return mul(rz, mul(ry, rx))
+    flip = lambda v: [-v[0], v[1], v[2]]
+    (bone,) = g["bones"]
+    group, gp = turn(bone["rotation"]), flip(bone["pivot"])
+    out = []
+    for c in bone["cubes"]:
+        about = flip(c["pivot"])
+        o = [p + q for p, q in zip(at(group, [p - q for p, q in zip(about, gp)]), gp)]
+        o = [o[0] + 8, o[1] + 8.16, o[2] + 8]
+        lo = [-(c["origin"][0] + c["size"][0]), c["origin"][1], c["origin"][2]]
+        lo = [p + q - r for p, q, r in zip(lo, o, about)]
+        m = mul(group, turn(c["rotation"]))
+        y = asin(max(-1, min(1, -m[2][0])))
+        if abs(m[2][0]) < 0.999999:
+            x, z = atan2(m[2][1], m[2][2]), atan2(m[1][0], m[0][0])
+        else:
+            x, z = 0.0, atan2(-m[0][1], m[1][1])
+        faces = {}
+        for n, f in c["uv"].items():
+            (u, v), (du, dv) = f["uv"], f["uv_size"]
+            q = [u * ku, v * kv, (u + du) * ku, (v + dv) * kv]
+            faces[n] = {"uv": [q[2], q[3], q[0], q[1]] if n in ("up", "down") else q, "texture": "#0"}
+        r5 = lambda v: [round(t, 5) for t in v]
+        out.append({"from": r5(lo), "to": r5([p + q for p, q in zip(lo, c["size"])]), "faces": faces,
+                    "rotation": {"origin": r5(o), "x": round(degrees(x), 5), "y": round(degrees(y), 5), "z": round(degrees(z), 5)}})
+    return out
+third = {"rotation": [0, -90, 55], "translation": [0, 4, 0.5], "scale": [0.85] * 3}
+first = {"rotation": [0, -90, 25], "translation": [1.13, 3.2, 1.13], "scale": [0.68] * 3}
+put("models/item/binocular_in_hand.json", {
+    "textures": {"0": f"{NS}:armor/binocol", "particle": f"{NS}:item/binocular"},
+    "elements": binocular(load(f"{A}/geo/item/binocular.geo.json")["minecraft:geometry"][0]),
+    "display": {f"{p}_{h}hand": v for p, v in (("thirdperson", third), ("firstperson", first)) for h in ("right", "left")}})
+put("items/binocular.json", {"model": {"type": "select", "property": "display_context",
+    "cases": [{"when": ["gui", "ground", "fixed"], "model": {"type": "model", "model": f"{NS}:item/binocular"}}],
+    "fallback": {"type": "model", "model": f"{NS}:item/binocular_in_hand"}}})
 # 原版就缺图的：原版显示成紫黑格子（缺图贴图），这里给它们一张一样的 16×16 紫黑格
 def missing_png():
     import zlib
@@ -47,8 +96,8 @@ def missing_png():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 for n, layer in missing:
     put(f"textures/item/{ours(n)}.png", missing_png())
-    put(f"items/{ours(n)}.json", {"model": {"type": "model", "model": f"item/{ours(n)}"}})
-    put(f"models/item/{ours(n)}.json", {"parent": "item/generated", "textures": {"layer0": f"minecraft:item/{ours(n)}"}})
+    put(f"items/{ours(n)}.json", {"model": {"type": "model", "model": f"{NS}:item/{ours(n)}"}})
+    put(f"models/item/{ours(n)}.json", {"parent": "item/generated", "textures": {"layer0": f"{NS}:item/{ours(n)}"}})
 
 # ---- 声音 ----
 snd = load(A + "/sounds.json")
@@ -57,10 +106,10 @@ for k, v in snd.items():
     out = []
     for s in v["sounds"]:
         f = s["name"].split(":")[-1]
-        put(f"sounds/warborn/{f}.ogg", raw(f"{A}/sounds/{f}.ogg"))
-        out.append({"name": "warborn/" + f, "volume": s.get("volume", 1.0), "pitch": s.get("pitch", 1.0)})
-    ev["warborn." + k] = {"sounds": out}
-put("warborn_sounds.json", ev)
+        put(f"sounds/{f}.ogg", raw(f"{A}/sounds/{f}.ogg"))
+        out.append({"name": f"{NS}:{f}", "volume": s.get("volume", 1.0), "pitch": s.get("pitch", 1.0)})
+    ev[k] = {"subtitle": v["subtitle"], "sounds": out} if "subtitle" in v else {"sounds": out}
+put("sounds.json", ev)
 
 # ---- 文字（原版只有英文、俄文：中文我写） ----
 en = {k: v for k, v in load(A + "/lang/en_us.json").items() if not k.startswith("_")}
@@ -111,6 +160,7 @@ zh.update({
     "key.warbornrenewed.nvg_toggle": "开关夜视仪", "key.warbornrenewed.reb_backpack_toggle": "开关电子战背包", "key.categories.warbornrenewed": "WarBorn",
     "attribute.warbornrenewed.bullet_resistance": "防弹", "attribute.warbornrenewed.protection_class": "防护等级",
     "attribute.warbornrenewed.blast_damage_multiplier": "爆炸伤害倍率", "attribute.warbornrenewed.armor_movement_speed": "护甲移速",
+    "itemGroup.warbornrenewed": "WarBorn", "itemGroup.warbornrenewed.armor": "WarBorn",
     "curios.identifier.arms": "手臂", "curios.identifier.legs": "腿部", "curios.identifier.ghillie_hood": "吉利服兜帽",
     "curios.identifier.ghillie_top": "吉利服上衣", "curios.identifier.ghillie_pants": "吉利服裤子",
     "tooltip.warbornrenewed.reb.status": "电子战：%s", "tooltip.warbornrenewed.reb.enabled": "开启", "tooltip.warbornrenewed.reb.disabled": "关闭",
@@ -120,10 +170,11 @@ zh.update({
     "subtitle.warbornrenewed.vision.nvg_enable": "夜视仪开启", "subtitle.warbornrenewed.vision.nvg_disable": "夜视仪关闭",
 })
 def key(k):
-    return k.replace("item.warbornrenewed.", "item.minecraft.").replace("-", "_") if k.startswith("item.") else k.replace("warbornrenewed.", "warborn.")
-keep = ("item.", "material.", "tooltip.", "key.", "attribute.warbornrenewed.", "curios.identifier.", "subtitle.", "protection_class.")
+    return k.replace("-", "_") if k.startswith("item.") else k
+keep = ("item.", "material.", "tooltip.", "key.", "attribute.warbornrenewed.", "curios.identifier.", "subtitle.", "protection_class.", "itemGroup.")
 lang = {key(k): [zh.get(k, v), v] for k, v in en.items() if k.startswith(keep) and "pack_id" not in k and "wrbdrones" not in k}
-put("warborn_lang.json", lang)
+put("lang/zh_cn.json", {k: v[0] for k, v in lang.items()})
+put("lang/en_us.json", {k: v[1] for k, v in lang.items()})
 lost = [k for k in en if k.startswith("item.") and k not in zh]
 if lost: print("没写中文：", lost)
 
@@ -192,12 +243,37 @@ for f, members in FAMS.items():
         assert camo, m
         others = [x for x in members if x != m]
         transmute.append([I(*others), DYE[camo], m, "equipment", "camo_" + f])
-rules = {"shaped": shaped, "loose": loose, "transmute": transmute}
-json.dump(rules, open(ENG + "/sim/data/warborn_rules.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
 
-o = bytearray(struct.pack("<H", len(files)))
-for k, v in files.items():
-    o += struct.pack("<H", len(k.encode())) + k.encode() + struct.pack("<I", len(v)) + v
-open(ENG + "/assets/data/warborn.bin", "wb").write(o)
-print("文件", len(files), "字节", len(o), "配方", len(shaped), "+", len(loose), "+", len(transmute))
+MINE = {ours(n) for n in names}
+def full(k): return ("#minecraft:" + k[1:]) if k[0] == "#" else (NS if k in MINE else "minecraft") + ":" + k
+def ing(k):
+    l = [full(x) for x in k.split("|")]
+    return l[0] if len(l) == 1 else l
+recipes = {}
+def recipe(name, j, group):
+    assert name not in recipes, name
+    recipes[name] = {**j, **({"group": group} if group else {})}
+for w, cells, out, n, cat, group in shaped:
+    key = {}
+    for c in cells:
+        if c and c not in key:
+            key[c] = "ABCDEFGH"[len(key)]
+    rows = ["".join(key.get(c, " ") for c in cells[i:i + w]) for i in range(0, len(cells), w)]
+    recipe(out, {"type": "minecraft:crafting_shaped", "category": cat, "pattern": rows, "key": {v: ing(k) for k, v in key.items()}, "result": {"id": full(out)}}, group)
+for cells, out, n, cat, group in loose:
+    recipe(out, {"type": "minecraft:crafting_shapeless", "category": cat, "ingredients": [ing(c) for c in cells], "result": {"id": full(out)}}, group)
+for src, dye, out, cat, group in transmute:
+    recipe(out + "_from_dye", {"type": "minecraft:crafting_transmute", "category": cat, "input": ing(src), "material": ing(dye), "result": {"id": full(out)}}, group)
+
+out = {f"assets/{NS}/{k}": v for k, v in files.items()}
+out.update({f"data/{NS}/recipe/{k}.json": json.dumps(v, indent=1, ensure_ascii=False).encode() for k, v in recipes.items()})
+for d in ("assets", "data"):
+    shutil.rmtree(f"{MOD}/{d}", ignore_errors=True)
+os.makedirs(f"{MOD}/src", exist_ok=True)
+for k, v in out.items():
+    os.makedirs(os.path.dirname(f"{MOD}/{k}"), exist_ok=True)
+    open(f"{MOD}/{k}", "wb").write(v)
+with open(f"{MOD}/src/resources.in", "w", encoding="utf8", newline="\n") as f:
+    f.write("[\n" + "".join(f'    ("{k}", include_bytes!("../{k}")),\n' for k in sorted(out)) + "]\n")
+print("文件", len(files), "配方", len(shaped), "+", len(loose), "+", len(transmute))
 print("原版就缺图标：", missing)

@@ -588,7 +588,7 @@ sliders = D
 
 // ---------------------------------------------------------------- shaders.properties 的指令
 
-// shaderpack-loader / shaders.properties 的指令 / 渲染指令
+// shaderpack-loader / shaders.properties 里的指令 / 渲染指令
 #[test]
 fn render_directives() {
     let pack = load_props(
@@ -634,7 +634,7 @@ notARealKey = 1
     assert_eq!(warnings_about(&pack, "notARealKey").len(), 1, "{:?}", pack.warnings);
 }
 
-// shaderpack-loader / shaders.properties 的指令 / 条件里的指令
+// shaderpack-loader / shaders.properties 里的指令 / 条件里的指令
 #[test]
 fn conditional_directives() {
     let props = "sun = true
@@ -659,7 +659,7 @@ moon = false
     assert_eq!(flags(&[("A", "false")]), [Some(false), Some(true), Some(true)]);
 }
 
-// shaderpack-loader / shaders.properties 的指令 / 关掉程序
+// shaderpack-loader / shaders.properties 里的指令 / 关掉程序
 #[test]
 fn disabled_programs() {
     let props = "program.composite3.enabled = A && !B\nprogram.world-1/final.enabled = false\n";
@@ -702,7 +702,7 @@ const PNG: [u8; 70] = [
     0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
-// shaderpack-loader / shaders.properties 的指令 / 自定义贴图
+// shaderpack-loader / shaders.properties 里的指令 / 自定义贴图
 #[test]
 fn custom_textures() {
     let props = "texture.noise = tex/n.png
@@ -757,19 +757,37 @@ texture.composite.depthtex0 = tex/no.png
     assert_eq!(warnings_about(&pack, "tex/no.png").len(), 1, "{:?}", pack.warnings);
 }
 
-// shaderpack-loader / shaders.properties 的指令 / 不支持的标出来
+// shaderpack-loader / shaders.properties 里的指令 / 自定义图像和 SSBO 的声明
+#[test]
+fn images_and_buffers_are_read() {
+    use shaderpack::shader_props::{BufferObject, CustomImage, ImageSize};
+    let text = "image.vox = voxtex red_integer r8ui unsigned_int true false 32 16 32\nimage.half = none rgba rgba16f half_float false true 0.5 0.5\n\
+        bufferObject.0 = 256\nbufferObject.1 = 16 true 1 0.5\nbufferObject.3 = 0\niris.features.required = SSBO CUSTOM_IMAGES\n";
+    let pack = load_props(text);
+    let p = &pack.properties;
+    let vox = CustomImage { sampler: Some("voxtex".into()), dim: 3, format: "R8UI".into(), clear: true, size: ImageSize::Pixels([32, 16, 32]) };
+    let half = CustomImage { sampler: None, dim: 2, format: "RGBA16F".into(), clear: false, size: ImageSize::Relative([0.5, 0.5]) };
+    assert_eq!(p.images, [("half".to_string(), half.clone()), ("vox".to_string(), vox)].into());
+    assert_eq!(half.size.pixels([1601, 900]), [800, 450, 1]);
+    // 写 0 的是关掉
+    let two = [(0, BufferObject { bytes: 256, relative: None }), (1, BufferObject { bytes: 16, relative: Some([1.0, 0.5]) })];
+    assert_eq!(p.buffer_objects, two.into());
+    assert_eq!(two.map(|b| b.1.size([1600, 900])), [256, 16 * 1600 * 450]);
+    assert!(pack.unsupported.is_empty(), "{:?}", pack.unsupported);
+}
+
+// shaderpack-loader / shaders.properties 里的指令 / 还不支持的标出来
 #[test]
 fn unsupported_features_are_listed() {
-    let image = "voxelSampler RGBA RGBA8 UNSIGNED_BYTE true false 64 64 64";
-    let pack = load_props(&format!("image.voxelImg = {image}\nbufferObject.1 = 1024\niris.features.required = SSBO\n"));
+    let pack = load_props("bufferObject.2 = 64 data/init.bin\nindirect.composite = 0 0\niris.features.required = TESSELLATION_SHADERS\n");
     let p = &pack.properties;
-    assert_eq!(p.images, map(&[("voxelImg", image)]));
-    assert_eq!(p.buffer_objects, map(&[("1", "1024")]));
-    assert_eq!(p.features_required, ["SSBO"]);
-    for word in ["voxelImg", "bufferObject", "SSBO"] {
+    assert_eq!(p.filled_buffers, [(2, "64 data/init.bin".to_string())].into());
+    assert_eq!(p.indirect, map(&[("composite", "0 0")]));
+    assert_eq!(p.features_required, ["TESSELLATION_SHADERS"]);
+    for word in ["bufferObject.2", "indirect.composite", "TESSELLATION_SHADERS"] {
         assert!(pack.unsupported.iter().any(|u| u.contains(word)), "清单里没有 {word}：{:?}", pack.unsupported);
     }
-    assert!(pack.unsupported.len() >= 3, "三样各占一条：{:?}", pack.unsupported);
+    assert_eq!(pack.unsupported.len(), 3, "三样各占一条：{:?}", pack.unsupported);
 
     assert!(load_props("sun = true\n").unsupported.is_empty());
 }

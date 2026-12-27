@@ -42,6 +42,8 @@ struct KeyInner {
     context: KeyConflictContext,
     /// 现在绑着的键码和修饰键；鼠标键和不绑都是 `KEY_UNBOUND`。
     bound: std::sync::Mutex<(i32, KeyModifier)>,
+    /// 什么都没绑（绑着鼠标键时 `bound` 也是 `KEY_UNBOUND`，靠它分开）。
+    unbound: AtomicBool,
 }
 
 /// 不绑的键码（照 26.3 `InputConstants.UNKNOWN`）。
@@ -82,6 +84,7 @@ impl KeyMapping {
             default_modifier,
             context,
             bound: std::sync::Mutex::new((default_key, default_modifier)),
+            unbound: AtomicBool::new(default_key == KEY_UNBOUND && default_mouse == 0),
         }))
     }
 
@@ -100,9 +103,15 @@ impl KeyMapping {
         self.0.context
     }
 
-    /// 客户端用：玩家改绑以后告诉按键现在绑着什么；鼠标键和不绑给 [`KEY_UNBOUND`]。
-    pub fn set_bound(&self, key: i32, m: KeyModifier) {
+    /// 客户端用：玩家改绑以后告诉按键现在绑着什么；鼠标键和不绑给 [`KEY_UNBOUND`]，不绑时 `unbound` 是真。
+    pub fn set_bound(&self, key: i32, m: KeyModifier, unbound: bool) {
         *self.0.bound.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (key, m);
+        self.0.unbound.store(unbound, Ordering::Relaxed);
+    }
+
+    /// 玩家把它解绑了（照 `KeyMapping.isUnbound`）。
+    pub fn is_unbound(&self) -> bool {
+        self.0.unbound.load(Ordering::Relaxed)
     }
 
     /// 界面里的这次按键是不是这个按键（照 `isActiveAndMatches`）：键和修饰键都对，而且不是只在游戏里用的。
@@ -186,10 +195,65 @@ pub trait GuiGraphics {
     fn item(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 一叠物品的提示框，鼠标在 (x, y)（照 `renderTooltip(Font, ItemStack, int, int)`）。默认不画。
     fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
+    /// 几行字的提示框，鼠标在 (x, y)，每行 (字, 颜色)（照 `setComponentTooltipForNextFrame`）。默认不画。
+    fn tooltip(&mut self, _lines: &[(String, u32)], _x: i32, _y: i32) {}
+    /// 一叠物品提示框里的几行，第一行是名字；`§o` 开头的是斜体（照 `Screen.getTooltipFromItem`）。默认只有名字。
+    fn tooltip_lines(&mut self, stack: &Stack) -> Vec<(String, u32)> {
+        vec![(self.item_name(stack), 0xFFFF_FFFF)]
+    }
+    /// 一件物品的立体样子，画在 `[x, y, 边长, 边长]` 里，物品本身 `size` 像素大，先绕 y 再绕 x 转 `rot`（[绕 x, 绕 y]，度）
+    /// （照 `submitPictureInPictureRenderState`）。`id` 是这个控件的名字：一个名字只留一张图。默认不画。
+    fn item_preview(&mut self, _id: &str, _stack: &Stack, _rect: [i32; 3], _size: f32, _rot: [f32; 2]) {}
+    /// 精灵按九宫格画：四边 `border` 像素不拉伸（照 `blitNineSlicedSprite`，边框宽原版写在 `.mcmeta` 里）。默认整张拉伸。
+    #[allow(clippy::too_many_arguments)]
+    fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, _border: f32, color: u32) {
+        self.blit_sprite(sprite, x, y, width, height, color);
+    }
+    /// 物品现在的语言里的名字（照 `ItemStack.getHoverName`）。默认是它的 id。
+    fn item_name(&mut self, stack: &Stack) -> String {
+        stack.name().to_owned()
+    }
+    /// 界面缩放：一个界面像素是几个屏幕像素（照 `Window.getGuiScale`）。
+    fn gui_scale(&self) -> f32 {
+        1.0
+    }
+    /// 记下现在的变换（照 `pose().pushMatrix()`）；之后的画图都带着变换，[`pop_pose`](Self::pop_pose) 回到记下的。
+    fn push_pose(&mut self) {}
+    /// 照 `pose().popMatrix()`。
+    fn pop_pose(&mut self) {}
+    /// 往后画的都挪 (x, y)（照 `pose().translate(float, float)`）。
+    fn pose_translate(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都放大（照 `pose().scale(float, float)`）。
+    fn pose_scale(&mut self, _x: f32, _y: f32) {}
+    /// 往后画的都顺时针转（弧度，照 `pose().rotate(float)`）。转过的不受裁剪框管。
+    fn pose_rotate(&mut self, _angle: f32) {}
+    /// 只画框里的（照 `enableScissor`），一层一层套，和外面的取交集。
+    fn enable_scissor(&mut self, _x0: i32, _y0: i32, _x1: i32, _y1: i32) {}
+    /// 照 `disableScissor`。
+    fn disable_scissor(&mut self) {}
+    /// 画地图图块第 `layer` 层的一块：`r` 是画在哪（界面像素 x0 y0 x1 y1），`uv` 是取图块的哪块（像素 x0 y0 x1 y1）。
+    /// 图块由 [`frame::RenderFrame::map_tiles`] 传上去。默认不画。
+    fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
+    /// 一张地图物品（`id` 是它的编号）和上面玩家的箭头，边长 `size`（照 `map(MapRenderState)`）。默认不画。
+    fn map(&mut self, _id: u32, _map: &dyn MapData, _x: i32, _y: i32, _size: i32) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
         key.to_owned()
+    }
+    /// 往后画的都乘上这个不透明度（照 `RenderSystem.setShaderColor` 的 alpha），返回原来的，画完设回去。默认不管。
+    fn set_alpha(&mut self, _alpha: f32) -> f32 {
+        1.0
+    }
+    /// 一个单色的四边形，四个角依次给（照往 `GuiGraphics` 的缓冲里直接写四个顶点）。默认不画。
+    fn fill_quad(&mut self, _corners: [(f32, f32); 4], _color: u32) {}
+    /// 上下渐变的色块，从 (x0, y0) 到 (x1, y1)（照 `fillGradient`）。默认画成上面那种颜色。
+    fn fill_gradient(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, top: u32, _bottom: u32) {
+        self.fill(x0, y0, x1, y1, top);
+    }
+    /// 按宽折行（照 `Font.split`）。默认不折。
+    fn split(&mut self, s: &str, _width: i32) -> Vec<String> {
+        vec![s.to_owned()]
     }
 }
 
@@ -228,10 +292,69 @@ pub trait LocalPlayer {
     fn attachments(&self) -> &crate::Attachments {
         render::no_attachments()
     }
-    /// 遗留：现在搬着什么（Carry On 的逻辑还在引擎里，mod-client-render D7）。逻辑迁成模组以后删，改读模组自己的数据附件。默认没搬东西。
-    fn legacy_carry(&self) -> Option<&render::Load> {
+    /// 按着潜行（照 `LocalPlayer.isShiftKeyDown`）。
+    fn is_shift_key_down(&self) -> bool {
+        false
+    }
+    /// 玩家身上的扩展（`Registrar::player_extension`），模组转成自己的类型读。默认没有（假玩家用）。
+    fn extension(&self) -> Option<&dyn crate::player::PlayerExt> {
         None
     }
+    /// 模组给玩家加的格子（`Registrar::player_slots`）。默认没有（假玩家用）。
+    fn extra_slots(&self) -> Option<&crate::ExtraSlots> {
+        None
+    }
+    /// 在哪、朝哪（`position`、`getYRot`）。默认是原点（假玩家用）。
+    fn position(&self) -> (crate::DVec3, f32) {
+        Default::default()
+    }
+    /// 四个盔甲格：0 脚、1 腿、2 胸、3 头（`getItemBySlot`）。默认是空的（假玩家用）。
+    fn armor(&self) -> [Option<Stack>; 4] {
+        [None; 4]
+    }
+    /// 正举着望远镜（`isScoping`）。
+    fn is_scoping(&self) -> bool {
+        false
+    }
+    /// 旁观者模式（`isSpectator`）。
+    fn is_spectator(&self) -> bool {
+        false
+    }
+    /// 世界的情况：不在世界里、调用的地方拿不到时是 `None`。
+    fn level(&self) -> Option<&dyn ClientLevel> {
+        None
+    }
+}
+
+/// 只读的客户端世界（方法名照原版 `ClientLevel`）。
+pub trait ClientLevel {
+    /// 世界的时刻，第 0 刻是早上 6 点（`getDayTime`）。
+    fn day_time(&self) -> f64;
+    /// 世界出生点（`getSharedSpawnPos`）。
+    fn shared_spawn_pos(&self) -> crate::DVec3;
+    /// 一张地图物品的图（`MapItem.getSavedData`）；`id` 是 [`Stack::tag`](crate::Stack)。
+    fn map_data(&self, id: u32) -> Option<&dyn MapData>;
+}
+
+/// 服务端发来的一张地图物品的图（照 `MapItemSavedData` 客户端那份）。只交给 [`GuiGraphics::map`] 画。
+pub trait MapData {
+    /// 128×128，一个字节一个像素。
+    fn pixels(&self) -> &[u8];
+    /// 改过几次。
+    fn version(&self) -> u32;
+    fn decorations(&self) -> Vec<MapDecoration>;
+}
+
+/// 地图上的一个标记（照 `MapDecoration`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapDecoration {
+    /// 种类的编号。
+    pub ty: u32,
+    /// -128～127 对应地图的一边到另一边。
+    pub x: i8,
+    pub y: i8,
+    /// 朝向，0～15，一格 22.5 度。
+    pub rot: u8,
 }
 
 pub mod render;
@@ -459,6 +582,8 @@ pub struct ClientContent {
     preset_editors: preset_editor::PresetEditors,
     map_sources: map_source::MapSources,
     camera: camera::CameraSlot,
+    overlays: overlay::Overlays,
+    side_panel: side_panel::Panel,
 }
 
 impl Default for ClientContent {
@@ -479,6 +604,8 @@ impl Default for ClientContent {
             preset_editors: Default::default(),
             map_sources: Default::default(),
             camera: Default::default(),
+            overlays: Default::default(),
+            side_panel: Default::default(),
         }
     }
 }
@@ -530,6 +657,16 @@ impl ClientContent {
     /// 世界预设的选项（earth-mod design.md D4）。
     pub fn preset_editors(&self) -> &preset_editor::PresetEditors {
         &self.preset_editors
+    }
+
+    /// 盖在容器界面上的几层（jei-mod design.md D1）。
+    pub fn overlays(&self) -> &overlay::Overlays {
+        &self.overlays
+    }
+
+    /// 物品栏旁边的面板（curios-mod design.md D4）。
+    pub fn side_panel(&self) -> Option<&dyn side_panel::SidePanel> {
+        self.side_panel.get()
     }
 
     /// 地图的数据来源（earth-mod design.md D5）。
@@ -698,6 +835,10 @@ pub trait ClientRegistrar {
     fn register_map_source(&mut self, generator: world::Identifier, f: map_source::MapSourceFactory);
     /// 管第一人称的镜头（本项目自己的口子，见 [`camera`]）；登记两次时启动失败。
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
+    /// 盖在容器界面上的一层（本项目自己的口子，见 [`overlay`]）。
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static);
+    /// 物品栏旁边的面板（本项目自己的口子，见 [`side_panel`]）；登记两次时启动失败。
+    fn register_side_panel(&mut self, p: impl side_panel::SidePanel + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -756,6 +897,17 @@ impl ClientRegistrar for Registrar<'_> {
         self.ext::<ClientContent>().map_sources.register(generator, f);
     }
 
+    fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static) {
+        self.ext::<ClientContent>().overlays.add(Box::new(o));
+    }
+
+    fn register_side_panel(&mut self, p: impl side_panel::SidePanel + 'static) {
+        let m = self.mod_id();
+        if let Err(e) = self.ext::<ClientContent>().side_panel.register(m, Box::new(p)) {
+            self.error(e);
+        }
+    }
+
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
         let m = self.mod_id();
         if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
@@ -790,8 +942,33 @@ pub mod level_stage;
 pub mod preset_editor;
 /// 地图的数据来源（earth-mod design.md D5）。
 pub mod map_source;
+/// 玩家模型的动作（parcool-mod design.md D2）。
+pub mod animation;
 /// 第一人称的镜头（realcamera-mod design.md D1）。
 pub mod camera;
+
+pub mod edit_box;
+/// 盖在容器界面上的一层（jei-mod design.md D1）。
+pub mod overlay;
+/// 配方查看里的一类配方怎么摆（jei-mod design.md D2）。
+pub mod recipe_view;
+/// 按一叠物品的内容选模型和颜色（规格 mod-item-models）。
+pub mod item_model;
+/// 物品栏旁边的面板（curios-mod design.md D4）。
+pub mod side_panel;
+
+pub mod cli;
+pub mod foliage;
+pub mod frame;
+
+pub mod actions;
+pub mod geometry;
+pub mod geo_model;
+pub mod viewport;
+pub mod worn;
+pub mod input;
+
+pub mod texture;
 
 #[cfg(test)]
 mod tests {

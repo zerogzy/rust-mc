@@ -190,6 +190,7 @@ impl Stage {
 
     /// 按下一个键，`text` 是它打出来的字。
     pub fn key(&mut self, code: KeyCode, text: Option<&str>) {
+        self.ui.inventory_key = crate::uiwire::inventory_key(&self.o, code);
         self.input(Input::Key { code: crate::modkeys::hid_code(code), text, repeat: false }, |s| match s.menu.as_mut() {
             Some(m) => m.key(&mut s.g, &mut s.o, code, text, s.mods.shift, s.mods.ctrl, false, &mut || None),
             None if code == KeyCode::Escape => s.container = None,

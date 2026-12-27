@@ -20,6 +20,8 @@ pub struct Env {
     /// 有没有远景：`DISTANT_HORIZONS`
     pub distant_horizons: bool,
     pub mipmap_level: u32,
+    /// 顶点、片元着色器能不能写图像和缓冲：`CUSTOM_IMAGES`、`SSBO`
+    pub storage: bool,
     /// 群系 id（`minecraft:plains`）按编号排，给 `BIOME_*`
     pub biomes: Vec<String>,
 }
@@ -53,11 +55,11 @@ pub const DH_BLOCKS: &[&str] = &[
     "GRASS", "AIR", "ILLUMINATED",
 ];
 
-/// Iris 认得的特性，和翻译器支不支持。
+/// Iris 认得的特性，和翻译器支不支持；显卡支不支持另看 [`Env::supports`]。
 pub const FEATURES: &[(&str, bool)] = &[
     ("SEPARATE_HARDWARE_SAMPLERS", true),
     ("HIGHER_SHADOWCOLOR", true),
-    ("CUSTOM_IMAGES", false),
+    ("CUSTOM_IMAGES", true),
     ("PER_BUFFER_BLENDING", true),
     ("COMPUTE_SHADERS", true),
     ("TESSELLATION_SHADERS", false),
@@ -65,7 +67,7 @@ pub const FEATURES: &[(&str, bool)] = &[
     ("REVERSED_CULLING", true),
     ("BLOCK_EMISSION_ATTRIBUTE", true),
     ("CAN_DISABLE_WEATHER", true),
-    ("SSBO", false),
+    ("SSBO", true),
     ("FADE_VARIABLE", true),
     ("TEXTURE_FILTERING", true),
 ];
@@ -80,12 +82,18 @@ impl Default for Env {
             renderer: "NVIDIA".into(),
             distant_horizons: true,
             mipmap_level: 4,
+            storage: true,
             biomes: BIOMES.split_whitespace().map(|b| format!("minecraft:{b}")).collect(),
         }
     }
 }
 
 impl Env {
+    /// [`FEATURES`] 里的一项这块显卡能不能用。
+    pub fn supports(&self, f: &(&str, bool)) -> bool {
+        f.1 && (self.storage || !["CUSTOM_IMAGES", "SSBO"].contains(&f.0))
+    }
+
     /// 全部环境宏，没有值的给空串。
     pub fn defines(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();

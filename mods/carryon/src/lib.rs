@@ -1,27 +1,31 @@
-//! Carry On（`carryon`）：照 26.3 NeoForge 版 2.12.4 的 jar 移植（openspec 变更 mod-client-render，`specs/carryon`）。
+//! Carry On（`carryon`）：照 26.3 NeoForge 版 2.12.4 的 jar 移植（`openspec/specs/carryon`）。
 //!
-//! 这次只移植客户端的画法（[`client`]）：第一人称的画手事件、第三人称玩家模型的层、端着的手臂姿势。
-//! 搬起、放下、搬着时的限制还在引擎里（`sim/src/haul.rs`、`client/src/interact.rs`），模组靠
-//! `LocalPlayer::legacy_carry` 知道搬着什么（遗留：逻辑迁成模组以后改读模组自己的数据附件 `carryon:carry_on_data`）。
-//! 配置文件（[`config`]）由模组声明，搬运的数值经 `legacy_haul_rules` 交给引擎（mod-config-commands design.md D5）。
-//! 语言文件从 `run/mods/` 里的 jar 读。
+//! 搬起、放下、摞、搬着时的减速在 [`handler`]，搬得动什么在 [`rules`]，手上搬着什么存在玩家的附件里（[`data`]）；
+//! 客户端的画法和按键在 [`client`]，配置文件在 [`config`]，指令在 [`command`]。语言文件从 `run/mods/` 里的 jar 读。
+//! 搬着时不能换快捷栏、丢东西这些限制，原模组靠一串 mixin，这里用引擎的 `Registrar::hands_busy`（carryon-logic design.md D5）。
 
 pub mod client;
 pub mod command;
 pub mod config;
+pub mod data;
+mod handler;
+pub mod rules;
 
+pub use data::{Carry, Data, State};
 use modapi::{ModDef, Registrar};
 
 /// Carry On。
 pub static MOD: ModDef = ModDef { id: "carryon", deps: &[], init };
 
-/// 资源从 jar 读；登记配置；注册客户端的画法。
+/// 资源从 jar 读；登记附件、配置、事件、指令；注册客户端的画法和按键。
 pub fn init(r: &mut Registrar) {
     // 移植时对照的是 2.12.4
     r.resources_from_jar("2.12.4");
+    let d = Data::register(r);
     // ConfigLoader.registerConfig：先 Constants.COMMON_CONFIG 还是 CLIENT_CONFIG 不影响，文件各是各的
-    config::register_common(r);
+    let common = config::register_common(r, d);
     let cfg = config::Client::register(r);
-    client::init(r, cfg);
-    command::register(r);
+    handler::register(r, d, common);
+    client::init(r, cfg, d);
+    command::register(r, d);
 }

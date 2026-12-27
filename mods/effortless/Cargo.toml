@@ -1,0 +1,15 @@
+[package]
+name = "effortless"
+version.workspace = true
+edition.workspace = true
+
+# 轻松建造（Effortless Structure 3.4.0）的移植（openspec 变更 effortless-mod）。引擎里只依赖 modapi。图标、文字在 assets/，许可见 LICENSE-*.txt。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
