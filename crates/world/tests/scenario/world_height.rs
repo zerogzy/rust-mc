@@ -23,6 +23,17 @@ fn snapshot(c: &Column) -> (Vec<BlockId>, Vec<bool>) {
     (blocks, c.sections.iter().map(|s| s.is_some()).collect())
 }
 
+/// 连着别的服务器时占位的地形：小地图照样会来问，什么高度的世界都不能出错。
+#[test]
+fn 占位的地形什么都不给() {
+    for h in [overworld(), LevelHeight::new(0, 2048).unwrap()] {
+        let t = Terrain::elsewhere(h).unwrap();
+        assert_eq!(t.height(), h);
+        assert!(t.column(3, -4, 0).is_none());
+        assert!(t.grounds(0, 0, 8, 16).is_none());
+    }
+}
+
 /// 中间是 `center`，周围 8 列是同样高度的空列。
 fn alone(center: Column) -> Neighborhood {
     let empty = Arc::new(Column::with_height(center.height));

@@ -66,7 +66,7 @@ impl Crown {
 }
 
 /// n×n 格上的树冠，cell = 一格宽 2^cell。
-fn crowns(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<Crown> {
+pub(crate) fn crowns(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0: i32, z0: i32, overrides: &TopOverrides) -> Vec<Crown> {
     terrain.cover(x0, z0, 1 << cell, n, ground, overrides).unwrap_or_else(|| vec![Crown::NONE; n * n])
 }
 
@@ -77,6 +77,23 @@ pub fn canopy(terrain: &Terrain, n: usize, ground: &mut [Ground], cell: u32, x0:
 
 pub fn is_leaf(id: BlockId) -> bool {
     crate::visual::visuals().skip[id as usize] == 4
+}
+
+/// 取样点上最高的方块被改成了 h 处的 id：换掉地面或树冠。
+pub(crate) fn put_top(g: &mut Ground, c: &mut Crown, h: i32, id: BlockId) {
+    if is_leaf(id) {
+        // 树冠：地面还是原来的，上面盖几格叶子（自然长的树已经有了）
+        if c.is_none() && h > g.top {
+            *c = Crown { lo: (h - 3).max(g.top + 1), hi: h, leaf: id, trunk: AIR };
+        }
+        return;
+    }
+    c.trunk = AIR;
+    *g = if reg().states[id as usize].fluid != 0 {
+        Ground { top: g.top.min(h - 1), water: h, ..*g }
+    } else {
+        Ground { top: h, id, fill: if id == GRASS { DIRT } else { id }, water: -1, ..*g }
+    };
 }
 
 /// 生成一块瓦片的全部非空区段，和这一块最高到哪。None = 地形数据还在下载。
@@ -96,21 +113,7 @@ pub fn mesh_tile(terrain: &Terrain, level: u32, tx: i32, tz: i32, overrides: &To
             let wx = x0 + (i as i32 - 1) * s + s / 2;
             let wz = z0 + (j as i32 - 1) * s + s / 2;
             if let Some(&(h, id)) = overrides.get(&(wx, wz)) {
-                let g = &mut ground[j * P + i];
-                if is_leaf(id) {
-                    // 树冠：地面还是原来的，上面盖几格叶子（自然长的树已经有了）
-                    let c = &mut crowns[j * P + i];
-                    if c.is_none() && h > g.top {
-                        *c = Crown { lo: (h - 3).max(g.top + 1), hi: h, leaf: id, trunk: AIR };
-                    }
-                    continue;
-                }
-                crowns[j * P + i] = Crown { trunk: AIR, ..crowns[j * P + i] };
-                *g = if reg().states[id as usize].fluid != 0 {
-                    Ground { top: g.top.min(h - 1), water: h, ..*g }
-                } else {
-                    Ground { top: h, id, fill: if id == GRASS { DIRT } else { id }, water: -1, ..*g }
-                };
+                put_top(&mut ground[j * P + i], &mut crowns[j * P + i], h, id);
             }
         }
     }
@@ -315,6 +318,14 @@ impl LodStreamer {
         self.near_dirty = true;
     }
 
+    /// 换上真的地形（连着别的服务器，地形比进世界晚到，openspec 变更 remote-far）。还没做过远景的瓦片时才能换；
+    /// 已经在显卡上的完整区块照旧记着。
+    pub fn set_terrain(&mut self, terrain: Arc<Terrain>) {
+        assert!(self.idle() && self.tile_count() == 0, "已经照旧的地形做过瓦片");
+        self.terrain = terrain;
+        self.last = [None; LEVELS];
+    }
+
     /// 运行中改视距或远景级数：下一次 update 重新算需要哪些瓦片。
     pub fn configure(&mut self, base: f32, levels: u32) {
         if base != self.base || levels != self.levels {
@@ -349,14 +360,36 @@ impl LodStreamer {
             }
             for &tx in &txs {
                 for &tz in &tzs {
-                    let key = (level, tx, tz);
-                    if let Some(t) = self.tiles[level as usize].get_mut(&(tx, tz)) {
-                        t.generation += 1;
-                        t.scheduled = false;
-                        if !self.redo.contains(&key) {
-                            self.redo.push(key);
-                        }
-                    }
+                    self.again(level, tx, tz);
+                }
+            }
+        }
+    }
+
+    /// 这块瓦片重做。
+    fn again(&mut self, level: u32, tx: i32, tz: i32) {
+        let key = (level, tx, tz);
+        if let Some(t) = self.tiles[level as usize].get_mut(&(tx, tz)) {
+            t.generation += 1;
+            t.scheduled = false;
+            if !self.redo.contains(&key) {
+                self.redo.push(key);
+            }
+        }
+    }
+
+    /// 粗的地形（[`crate::sketch`]）换了一块：重做取样取到它的瓦片，含把它当边框的。
+    pub fn sheet_changed(&mut self, piece: &crate::sketch::Piece) {
+        let ([x0, z0], size) = (piece.origin(), piece.size());
+        for level in 1..=self.levels {
+            if horizontal_log2(level).max(crate::sketch::FINEST as u32) != piece.log as u32 {
+                continue;
+            }
+            let s = 1i32 << horizontal_log2(level);
+            let range = |a: i32| (a - s).div_euclid(16 * s)..=(a + size - 1 + s).div_euclid(16 * s);
+            for tz in range(z0) {
+                for tx in range(x0) {
+                    self.again(level, tx, tz);
                 }
             }
         }

@@ -156,9 +156,9 @@ impl Level {
         self.cc.get_or_insert_with(|| Box::new(Cc::new(dir, temp)))
     }
 
-    /// 屏幕上画的东西（拷一份）。
+    /// 屏幕上画的东西（拷一份）。联机时看服务端发来的，本机的主机里就算有同一个编号也不是那一台。
     pub fn cc_out(&self, id: u32) -> Option<computer::Out> {
-        self.cc.as_ref()?.host.get(id)
+        self.cc_seen.get(&id).cloned().or_else(|| self.cc.as_ref().and_then(|c| c.host.get(id)))
     }
 
     /// 口袋电脑在背包里（PocketComputerItem.inventoryTick → getOrCreateBrain + keepAlive + updateItem）。

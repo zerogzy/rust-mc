@@ -209,8 +209,7 @@ impl Env<'_, '_> {
         let Some(e) = entity::get(self.c.cmds, self.c.host, who) else { return t.clone() };
         let s = Source::server(self.c.host).at(&e).with(|s| s.entity = Some(who));
         match component::resolve(self.c, &s, t) {
-            Ok((text, None)) => Tag::String(text),
-            Ok((text, Some(c))) => Tag::Compound(Compound::from([("text".to_string(), Tag::String(text)), ("color".to_string(), Tag::String(format!("#{c:06X}")))])),
+            Ok(text) => components::of_json(&text.to_json()),
             Err(_) => {
                 world::log::warn(format!("战利品里的文字算不出来：{t}"));
                 t.clone()

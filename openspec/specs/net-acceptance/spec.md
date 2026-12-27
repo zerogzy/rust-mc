@@ -45,3 +45,30 @@
 #### Scenario: 走一遍
 - **WHEN** 跑 `net_acceptance lan`
 - **THEN** 每一项都过，结束时没有留下进程和端口
+
+### Requirement: 换服务器一项
+
+总验收的 `quic`、`ws`、`mods`、`mods-ws` 四轮 SHALL 核对换服务器：另起一个 `accepts-transfers=true` 的服务器，把 Bob 转过去，再转回来。
+
+#### Scenario: 转过去，转不回来
+
+- **WHEN** 第一个服务器把 Bob 转到第二个，第二个又把他转回第一个，第一个没有开 `accepts-transfers`
+- **THEN** Bob 进了第二个服务器；转回来时停在断开页，原因是 `multiplayer.disconnect.transfers_disabled`；他自己再连第一个进得去
+
+### Requirement: 坏线路的两轮
+
+总验收 SHALL 有 `quic-bad`、`ws-bad` 两轮：两个客户端经中继连服务器，每个方向延迟 50 毫秒、抖动 10 毫秒、丢 2%，逐项核对同 `quic`、`ws`，等待的时限也一样。
+
+#### Scenario: 丢包时一起玩
+
+- **WHEN** 跑 `net_acceptance quic-bad` 和 `net_acceptance ws-bad`
+- **THEN** 每一项都过，走路和边跑边跳都没有被服务器挪过，退出码是 0
+
+### Requirement: 用 Java 模组的方块
+
+`mods`、`mods-ws` 两轮 SHALL 核对一个人放下 Java 模组的方块、另一个人用它。
+
+#### Scenario: 活板门
+
+- **WHEN** Alice 放一个 `mcwtrpdoors:oak_barn_trapdoor`，Bob 空手右键它
+- **THEN** 两个人都看到那一格是它，然后都看到它开着

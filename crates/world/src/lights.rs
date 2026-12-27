@@ -63,6 +63,10 @@ pub struct Lights {
     pools: Arc<jobs::Pools>,
     /// 算好的光照，按先后；网格那一半每帧取走。
     pub out: Vec<Lit>,
+    /// 改过方块，重算的还没都回来。
+    relighting: bool,
+    /// 光照由别处算好了给（[`Self::accept`]），自己不算（openspec 变更 server-thread）。
+    pub given: bool,
 }
 
 fn neighborhood(src: &impl Columns, (x, z): (i32, i32)) -> Option<Neighborhood> {
@@ -76,7 +80,19 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new() }
+        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new(), relighting: false, given: false }
+    }
+
+    /// 改过方块以后重算的还没都回来。
+    pub fn relighting(&self) -> bool {
+        self.relighting
+    }
+
+    /// 收别处算好的一列。那一列要先到了，见 [`Self::given`]。
+    pub fn accept(&mut self, lit: Lit) {
+        let s = self.cols.entry(lit.col).or_default();
+        (s.lit, s.dirty, s.light) = (true, lit.rev, Some(lit.light.clone()));
+        self.out.push(lit);
     }
 
     /// 在哪一个窗口里。
@@ -93,6 +109,7 @@ impl Lights {
                 // 在途的结果回来时找不到这一列，会被丢弃
                 self.cols.remove(k);
             }
+            Change::Blocks { .. } if self.given => {}
             Change::Blocks { rev, blocks, .. } => {
                 // 光最多传 15 格：自己和周围 8 列。
                 let mut around: Vec<(i32, i32)> = Vec::new();
@@ -112,6 +129,7 @@ impl Lights {
                     s.dirty = *rev;
                     if near && src.column(k.0, k.1).is_some() {
                         s.lit = false;
+                        self.relighting = true;
                         self.spawn(k, src);
                     }
                 }
@@ -126,6 +144,10 @@ impl Lights {
 
     /// 同 [`Self::update`]，几个玩家各在一处（专用服务器）。
     pub fn update_all(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
+        if self.given {
+            centers.clone_into(&mut self.centers);
+            return;
+        }
         if centers != self.centers {
             self.centers = centers.to_vec();
             // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。
@@ -169,6 +191,7 @@ impl Lights {
                 self.spawn(key, src);
             }
         }
+        self.relighting &= self.inflight > 0;
     }
 
     fn spawn(&mut self, key: (i32, i32), src: &impl Columns) {

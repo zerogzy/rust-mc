@@ -8,9 +8,10 @@ use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
-use crate::commands::{ALL_SLOTS, err};
+use crate::commands::{ALL_SLOTS, err, err_with};
 use crate::effect::MobEffectInstance;
 use crate::gamerules::Rule;
+use crate::hooks::command::Text;
 use crate::item::take;
 use crate::level::Event;
 use crate::player::GameMode;
@@ -74,7 +75,7 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let count = a.opt_int("count").unwrap_or(1);
     let max = one.map_or(1, |o| o.max().max(1) as i32);
     if count > max * 100 {
-        return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
+        return Err(err_with("commands.give.failed.toomanyitems", texts![max * 100, name]));
     }
     // 给空气：照样报成功，什么也没有
     let tally = c.each(&who, |c| {
@@ -86,8 +87,7 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
         Ok(1)
     })?;
-    let count = count.to_string();
-    tally.send(c, s, None, ["commands.give.success.single", "commands.give.success.multiple"], |who, _| vec![count.clone(), name.clone(), who.to_string()])
+    tally.send(c, s, None, ["commands.give.success.single", "commands.give.success.multiple"], |who, _| texts![count, &name, who])
 }
 
 /// `Inventory.clearOrCountMatchingItems`
@@ -113,7 +113,7 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     })?;
     if tally.none() {
         return Err(match who.as_slice() {
-            [one] => err("clear.failed.single", &[&c.name(*one)]),
+            [one] => err_with("clear.failed.single", vec![c.name(*one)]),
             many => err("clear.failed.multiple", &[&many.len().to_string()]),
         });
     }
@@ -122,7 +122,7 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     } else {
         ["commands.clear.success.single", "commands.clear.success.multiple"]
     };
-    tally.send(c, s, None, keys, |who, total| vec![total.to_string(), who.to_string()])
+    tally.send(c, s, None, keys, |who, total| texts![total, who])
 }
 
 // ---------------- 传送 ----------------
@@ -238,7 +238,7 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let at = pos.to_array().map(|v| format!("{v:.6}"));
     let keys = ["commands.teleport.success.location.single", "commands.teleport.success.location.multiple"];
-    tally.send(c, s, None, keys, |who, _| std::iter::once(who.to_string()).chain(at.iter().cloned()).collect())
+    tally.send(c, s, None, keys, |who, _| std::iter::once(who.clone()).chain(at.iter().map(Text::from)).collect())
 }
 
 fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -253,7 +253,7 @@ fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let dest = c.name(to);
     let keys = ["commands.teleport.success.entity.single", "commands.teleport.success.entity.multiple"];
-    tally.send(c, s, None, keys, |who, _| vec![who.to_string(), dest.clone()])
+    tally.send(c, s, None, keys, |who, _| texts![who, &dest])
 }
 
 // ---------------- 模式 ----------------
@@ -266,7 +266,7 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         GameMode::Creative => "gameMode.creative",
         GameMode::Spectator => "gameMode.spectator",
     };
-    let name = c.host.translate(name, &[]);
+    let name = Text::key(name);
     let tell = c.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK);
     // 返回的是模式变了的有几个
     let mut n = 0;
@@ -281,8 +281,7 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             }
             c.host.player_mut().set_mode(mode);
             if s.entity != Some(e) && tell {
-                let text = c.host.translate("gameMode.changed", &[name.clone()]);
-                c.host.message(text, None);
+                c.host.message(Text::with("gameMode.changed", texts![&name]));
             }
             true
         });
@@ -291,10 +290,10 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
         n += 1;
         if s.entity == Some(e) {
-            c.success(s, "commands.gamemode.success.self", &[&name]);
+            c.success_with(s, "commands.gamemode.success.self", texts![&name]);
         } else {
             let who = c.name(e);
-            c.success(s, "commands.gamemode.success.other", &[&who, &name]);
+            c.success_with(s, "commands.gamemode.success.other", texts![who, &name]);
         }
     }
     Ok(n)
@@ -336,10 +335,10 @@ fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
         tally.add(Who::Entity(e), changed as i32);
     }
-    let name = c.host.translate(&effect.key(), &[]);
-    let time = if ticks == FOREVER { 0 } else { ticks / 20 }.to_string();
+    let name = Text::key(effect.key());
+    let time = if ticks == FOREVER { 0 } else { ticks / 20 };
     let keys = ["commands.effect.give.success.single", "commands.effect.give.success.multiple"];
-    tally.send(c, s, Some("commands.effect.give.failed"), keys, |who, _| vec![name.clone(), who.to_string(), time.clone()])
+    tally.send(c, s, Some("commands.effect.give.failed"), keys, |who, _| texts![&name, who, time])
 }
 
 fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -366,13 +365,13 @@ fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     match only {
         Some(e) => {
-            let name = c.host.translate(&e.key(), &[]);
+            let name = Text::key(e.key());
             let keys = ["commands.effect.clear.specific.success.single", "commands.effect.clear.specific.success.multiple"];
-            tally.send(c, s, Some("commands.effect.clear.specific.failed"), keys, |who, _| vec![name.clone(), who.to_string()])
+            tally.send(c, s, Some("commands.effect.clear.specific.failed"), keys, |who, _| texts![&name, who])
         }
         None => {
             let keys = ["commands.effect.clear.everything.success.single", "commands.effect.clear.everything.success.multiple"];
-            tally.send(c, s, Some("commands.effect.clear.everything.failed"), keys, |who, _| vec![who.to_string()])
+            tally.send(c, s, Some("commands.effect.clear.everything.failed"), keys, |who, _| vec![who.clone()])
         }
     }
 }
