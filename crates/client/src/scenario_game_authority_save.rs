@@ -20,7 +20,13 @@ fn 旧存档读进来再存不变() {
     let root = temp_root("authority-save");
     copy_sample("save-authority", &root, WORLD);
     let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(root.join(WORLD).join("world.json")).unwrap()).unwrap();
-    let before = read();
+    let mut before = read();
+    // 饰品格归了模组（openspec 变更 curios-mod），没装时不写这两项；样本里全是空的，没丢东西
+    let player = before["player"].as_object_mut().unwrap();
+    for (k, empty) in [("curios", serde_json::Value::Null), ("hidden", false.into())] {
+        let v = player.remove(k).unwrap_or_else(|| panic!("前提：样本里有 {k}"));
+        assert!(v.as_array().unwrap().iter().all(|x| *x == empty), "前提：样本里的 {k} 全空：{v}");
+    }
     assert_eq!(before["drops"].as_array().map(Vec::len), Some(2), "前提：样本里有两样掉落物");
     assert_eq!(before["mobs"].as_array().map(Vec::len), Some(1), "前提：样本里有一头牛");
     assert_eq!(before["time"], 13000.375, "前提：样本里的时刻带小数");

@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod advancement_triggers;
+mod extra_slots;
 mod commands_bossbar;
 mod commands_dialog;
 mod commands_online;

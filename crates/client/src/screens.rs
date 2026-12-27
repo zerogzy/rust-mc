@@ -92,6 +92,8 @@ pub struct Ui {
     drag: (f64, f64),
     /// 要放几次点击声。
     pub clicks: u32,
+    /// 模组要打开物品栏旁边的面板，调用方取走。
+    pub side_panel: bool,
     /// 剪贴板里的字，调用方在 Ctrl+V 之前填。
     pub clipboard: Option<String>,
     queue: VecDeque<ScreenCmd>,
@@ -183,6 +185,7 @@ impl Ui {
                     self.push(bus, g, s);
                     fresh = true;
                 }
+                ScreenCmd::OpenSidePanel => self.side_panel = true,
                 ScreenCmd::Close if self.modal() => {
                     self.pop(bus, g);
                     fresh = true;

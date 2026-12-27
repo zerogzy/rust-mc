@@ -8,7 +8,7 @@ use world::BlockId;
 use world::warborn::{self as wb, Attr, MATS};
 
 use crate::blockitem::{Geo, Verts};
-use crate::curio;
+use ::game::extra;
 pub use ::game::wear::*;
 use ::game::menu::{Port, UiAct};
 use crate::guns::look;
@@ -85,11 +85,10 @@ pub fn wear(inv: &Inventory) -> Wear {
     for k in [3, 2, 1] {
         add(inv.armor[k].filter(|s| fits_armor(k, s.id)).map(|s| (s.id, s.tag, k as u8)));
     }
-    let c = &inv.curios;
-    for k in [curio::ARMS, curio::LEGS, curio::HOOD, curio::TOP, curio::PANTS] {
-        add(c.slots[k].filter(|_| !c.hidden[k]).and_then(|s| piece(s.id).map(|p| (s.id, s.tag, p.slot as u8))));
+    for id in [extra::ARMS, extra::LEGS, extra::HOOD, extra::TOP, extra::PANTS] {
+        add(inv.extra.shown(id).and_then(|s| piece(s.id).map(|p| (s.id, s.tag, p.slot as u8))));
     }
-    add(c.slots[curio::BACK].filter(|s| !c.hidden[curio::BACK] && wb::is_reb(sim::item::name(s.id))).map(|s| (s.id, s.tag, 2)));
+    add(inv.extra.shown(extra::BACK).filter(|s| wb::is_reb(sim::item::name(s.id))).map(|s| (s.id, s.tag, 2)));
     w
 }
 

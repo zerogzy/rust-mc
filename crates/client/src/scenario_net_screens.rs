@@ -11,7 +11,6 @@ use std::any::Any;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use ::game::curio::BACK;
 use ::game::guns::{bench, data::data, stack};
 use ::game::inventory::Inventory;
 use ::game::menu::{ContainerInput, SlotRef, UiAct, UiOut};
@@ -25,6 +24,7 @@ use protocol::game::player::{ServerboundSetCarriedItem, ServerboundUseItemOn};
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use protocol::{AnyPacket, AnyPayload, ClientConnection, ClientEvent, ClientOptions, CodecError, HANDSHAKE_VERSION, NetworkRegistry, PacketFlow, Protocols, Received};
 use server::{DedicatedServer, Tuning, WorldSetup, payloads};
+use sim::hooks::SlotTable;
 use sim::item::{Slot, Stack};
 use sim::level::{BlockEntity, Sign, kind, slot_count};
 use sim::player::GameMode;
@@ -50,8 +50,14 @@ const BOB: DVec3 = DVec3::new(-2.5, 64.0, 0.5);
 
 // ---------------------------------------------------------------- 服务器
 
+/// 饰品栏的背饰是格子表里的第几格。
+const BACK: usize = 0;
+
+/// 两端都装着饰品栏。
 pub(crate) fn start(dir: &TempDir) -> DedicatedServer {
-    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    let hooks = crate::testkit::curios();
+    assert_eq!(SlotTable::of(&hooks).index(::game::extra::BACK), Some(BACK), "前提：第 {BACK} 格是背饰");
+    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup { hooks, ..WorldSetup::plain() }).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
 }
 
 /// 服务器那边的这个人。
@@ -155,7 +161,11 @@ impl Guest {
             nap();
         };
         let mut c = Controller::new(at, GameMode::Survival);
-        c.join(s.connection, s.replica);
+        let mut replica = s.replica;
+        c.game.lv.set_hooks(crate::testkit::curios());
+        c.game.inv = crate::testkit::curios_inv();
+        replica.inventory.install_slots(c.game.inv.extra.table());
+        c.join(s.connection, replica);
         let mut g = Guest { name, c, w: Flat::default(), pages: Vec::new(), outs: Vec::new(), sequence: 0, _online: link, _home: home };
         g.wait(server, "进了服务器的世界", |s, _| person(s, name, |g| g.player.pos.y) > 0.0);
         let out = server.execute_console(&format!("tp {name} {:?} {:?} {:?}", at.x, at.y, at.z));
@@ -441,18 +451,18 @@ fn 创造模式清空() {
     let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.curios.slots).all(Option::is_none);
+    let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.extra.slots).all(Option::is_none);
     // 没有原版的盔甲（内容取舍），戴一件有的
     let helmet = world::warborn::PIECES.iter().find(|p| p.vision > 0 && Stack::named(p.name, 1).is_some()).expect("前提：有戴在头上的").name;
     person(&mut server, "Alice", |g| {
         g.inv.items = [st("stone", 64); 36];
         g.inv.armor[3] = st(helmet, 1);
         g.inv.offhand = st("torch", 1);
-        g.inv.curios.slots[BACK] = st("elytra", 1);
+        g.inv.extra.slots[BACK] = st("elytra", 1);
     });
     alice.wait(&mut server, "甲看到东西", |_, g| {
         let i = &g.c.replica.inventory.inv;
-        i.items.iter().all(Option::is_some) && i.armor[3].is_some() && i.offhand.is_some() && i.curios.slots[BACK].is_some()
+        i.items.iter().all(Option::is_some) && i.armor[3].is_some() && i.offhand.is_some() && i.extra.slots[BACK].is_some()
     });
     alice.ui(UiAct::CreativeClear);
     alice.wait(&mut server, "服务端空了", |s, _| person(s, "Alice", |g| empty(&g.inv)));
@@ -567,10 +577,10 @@ fn 只动自己身上的() {
     person(&mut server, "Alice", |g| {
         g.inv.items[0] = st("projector", 1);
         g.inv.armor[3] = st(goggles, 1);
-        g.inv.curios.slots[BACK] = st(reb, 1);
+        g.inv.extra.slots[BACK] = st(reb, 1);
     });
     let settings = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), mirror: true, ..Default::default() };
-    let worn = |i: &Inventory| (i.items, i.armor, i.curios.slots, i.curios.hidden);
+    let worn = |i: &Inventory| (i.items, i.armor, i.extra.slots.clone(), i.extra.hidden.clone());
     for a in [UiAct::Projector { off: false, settings }, UiAct::NightVision, UiAct::Jammer, UiAct::Hidden(BACK)] {
         let before = person(&mut server, "Alice", |g| g.inv.clone());
         let want = worn(&single(&before, a.clone()));
@@ -698,7 +708,7 @@ fn 旁观和死了() {
     let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let hidden = |s: &mut DedicatedServer| person(s, "Alice", |g| g.inv.curios.hidden[BACK]);
+    let hidden = |s: &mut DedicatedServer| person(s, "Alice", |g| g.inv.extra.hidden[BACK]);
     alice.forge(UiAct::Hidden(BACK));
     alice.fence(&mut server);
     assert!(hidden(&mut server), "前提：平常办得成");
@@ -932,7 +942,7 @@ impl Raw {
     /// 点一下饰品栏的眼睛，等服务端办到：写的格式是对的，人也还连着。
     #[track_caller]
     fn works(&mut self, server: &mut DedicatedServer, name: &str) {
-        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.curios.hidden[0]);
+        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.extra.hidden[0]);
         let was = hidden(server);
         self.send(br#"{"Hidden":0}"#.to_vec());
         let end = Instant::now() + LONG;
@@ -964,9 +974,9 @@ fn rejected(list: &[(&'static str, Vec<u8>)]) {
         }
         // 别的人不受影响：动作照办
         bob.forge(UiAct::Hidden(BACK));
-        let was = person(&mut server, "Bob", |g| g.inv.curios.hidden[BACK]);
+        let was = person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]);
         bob.fence(&mut server);
-        assert_ne!(person(&mut server, "Bob", |g| g.inv.curios.hidden[BACK]), was, "{what}：Bob 的动作照办");
+        assert_ne!(person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]), was, "{what}：Bob 的动作照办");
     }
 }
 

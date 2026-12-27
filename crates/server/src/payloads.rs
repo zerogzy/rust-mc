@@ -4,7 +4,7 @@
 use crate::building::{self, BuildAct, BuildPayload, RevertedPayload};
 use crate::stack;
 use crate::sync::cc::ScreenDown;
-use game::curio::COUNT;
+use crate::sync::inventory::MAX_EXTRA;
 use game::effortless::Reverted;
 use game::guns::GunAct;
 use game::menu::{UiAct, UiOut};
@@ -57,11 +57,11 @@ impl CustomPacketPayload for OutPayload {
     const ID: &'static str = "rmc:ui_out";
 }
 
-/// 饰品栏每格藏不藏起来。
-struct HiddenPayload([bool; COUNT]);
+/// 模组加的格子各自藏不藏起来，照格子表的次序。
+struct HiddenPayload(Vec<bool>);
 
 impl CustomPacketPayload for HiddenPayload {
-    const ID: &'static str = "rmc:curios_hidden";
+    const ID: &'static str = "rmc:extra_hidden";
 }
 
 /// CC 电脑的屏幕（openspec 变更 net-computers D2）。
@@ -75,7 +75,7 @@ impl CustomPacketPayload for ScreenPayload {
 pub enum Down {
     Screen(ScreenDown),
     Out(Vec<UiOut>),
-    Hidden([bool; COUNT]),
+    Hidden(Vec<bool>),
     /// 轻松建造撤销、重做的结果。
     Reverted(Reverted),
 }
@@ -111,7 +111,7 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
             let (hidden, reverted, screen) = (down.clone(), down.clone(), down.clone());
             e.register(move |p: &ScreenPayload, ctx| screen(Down::Screen(p.0.clone()), ctx));
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
-            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0), ctx));
+            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             e.register(move |p: &RevertedPayload, ctx| reverted(Down::Reverted(p.0.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
                 let hooks = hooks.clone();
@@ -136,15 +136,16 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
         .play_to_client(of(|o, p: &ScreenPayload| p.0.write(o), |i| ScreenDown::read(i).map(ScreenPayload)))
         .play_to_client(of(
             |o, p: &HiddenPayload| {
+                o.write_var_int(p.0.len() as i32);
                 p.0.iter().for_each(|h| o.write_bool(*h));
                 Ok(())
             },
             |i| {
-                let mut all = [false; COUNT];
-                for h in &mut all {
-                    *h = i.read_bool()?;
+                let n = i.read_var_int()?;
+                if !(0..=MAX_EXTRA as i32).contains(&n) {
+                    return Err(CodecError(format!("模组加的格子有 {n} 个，最多 {MAX_EXTRA}")));
                 }
-                Ok(HiddenPayload(all))
+                (0..n).map(|_| i.read_bool()).collect::<Result<_, _>>().map(HiddenPayload)
             },
         ));
     let building = e.registrar("effortless", "1").optional();
@@ -211,7 +212,7 @@ pub(crate) fn send_screen(connection: &ConnectionHandle, screen: ScreenDown) {
     let _ = connection.send_payloads_filtered(ScreenPayload(screen));
 }
 
-pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: [bool; COUNT]) {
+pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
     let _ = connection.send_payloads_filtered(HiddenPayload(hidden));
 }
 

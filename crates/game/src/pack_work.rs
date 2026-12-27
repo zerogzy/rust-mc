@@ -30,7 +30,7 @@ impl Where {
             Where::Main(i) => &mut inv.items[i],
             Where::Off => &mut inv.offhand,
             Where::Chest => &mut inv.armor[2],
-            Where::Back => &mut inv.curios.slots[crate::curio::BACK],
+            Where::Back => return inv.extra.slot_mut(crate::extra::BACK),
             Where::Block(_) => return None,
         })
     }
@@ -40,7 +40,7 @@ impl Where {
             Where::Main(i) => inv.items[i],
             Where::Off => inv.offhand,
             Where::Chest => inv.armor[2],
-            Where::Back => inv.curios.slots[crate::curio::BACK],
+            Where::Back => inv.extra.get(crate::extra::BACK),
             Where::Block(_) => None,
         }
     }

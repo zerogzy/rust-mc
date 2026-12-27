@@ -19,8 +19,10 @@ use sim::level::Level;
 use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
-use crate::curio;
 use modapi::client::overlay::Station;
+use modapi::client::side_panel::{PanelAction, PanelView, SidePanel};
+use sim::hooks::{Hooks, SlotTable};
+use std::sync::Arc;
 use world::blocks::reg;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -182,8 +184,10 @@ pub struct Screen {
     /// 家具的机器：格子以外的东西。
     pub panel: Option<Panel>,
     gui: (f32, f32),
-    /// 开着饰品栏（CuriosScreen）。
+    /// 旁边那块模组的面板开着（CuriosScreen）。
     pub worn: bool,
+    /// 从哪里找面板、加的格子。
+    hooks: Arc<Hooks>,
     /// 从创造物品栏翻过来的：留着配方书，翻回去时换回来。
     spare: Option<Option<Book>>,
     books: [bool; 2],
@@ -195,6 +199,11 @@ mod modmenu;
 
 impl Screen {
     pub fn open(creative: bool, tab: Tab, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Self {
+        Self::open_with(crate::hooks::shared(), creative, tab, gui_size, books)
+    }
+
+    /// 同 [`open`](Self::open)，面板和加的格子从 `hooks` 找。
+    pub fn open_with(hooks: Arc<Hooks>, creative: bool, tab: Tab, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Self {
         let mut s = Self {
             creative,
             tab,
@@ -216,7 +225,7 @@ impl Screen {
             page: tab.page().unwrap_or(0),
             actions: Vec::new(),
             menu: None,
-            c: Container::own(creative, curio::gun_fits),
+            c: Container::own(creative, &SlotTable::of(&hooks)),
             cut_for: None,
             name: Edit::new("", 50),
             name_for: None,
@@ -226,6 +235,7 @@ impl Screen {
             panel: None,
             gui: gui_size,
             worn: false,
+            hooks,
             spare: None,
             books: books[0],
             mod_menu: None,
@@ -239,7 +249,7 @@ impl Screen {
         let mut s = Self::open(true, Tab::Inventory, gui_size, books);
         s.creative = false;
         s.menu = Some(menu);
-        s.c = Container::block(0, menu, block, &crate::hooks::shared(), curio::gun_fits);
+        s.c = Container::block(0, menu, block, &crate::hooks::shared());
         s.c.peek(lv);
         let k = match (menu, s.c.block) {
             (Menu::Craft(_), _) => Some(0),
@@ -275,10 +285,10 @@ impl Screen {
         self.c.bag.len() / 9
     }
 
-    /// 抄一份权威那边现在的样子，重算名字框、配方书。界面上改了、权威那边要知道的（翻开饰品栏、名字、货架看哪面）在这里告诉它。
+    /// 抄一份权威那边现在的样子，重算名字框、配方书。界面上改了、权威那边要知道的（打开旁边的面板、名字、货架看哪面）在这里告诉它。
     pub fn update(&mut self, gui: &Gui, p: &mut Port) {
         self.refresh(p);
-        let (worn, creative) = (self.curios(), self.creative);
+        let (worn, creative) = (self.side().is_some(), self.creative);
         if self.menu.is_none() && (self.c.worn, self.c.creative) != (worn, creative) {
             self.ui(p, UiAct::View { creative, worn });
         }
@@ -483,8 +493,7 @@ impl Screen {
                 let x = Book::origin(self.gui).0;
                 (l.min(x - 32.0), r.max(x + 149.0))
             }
-            _ if self.curios() => (l - 33.0, r),
-            _ => (l, r),
+            _ => (self.side().map_or(l, |p| l.min(l + p.area()[0] as f32)), r),
         }
     }
 
@@ -553,14 +562,25 @@ impl Screen {
         }
     }
 
-    /// 饰品栏现在看得见吗（配方书打开时让位）。
-    fn curios(&self) -> bool {
-        self.worn && self.menu.is_none() && !self.creative && !self.book.as_ref().is_some_and(|b| b.open)
+    /// 模组登记的旁边那块面板，不管开没开。
+    fn any_side(&self) -> Option<&dyn SidePanel> {
+        modapi::client::ClientContent::of(&self.hooks).side_panel()
     }
 
-    /// 打开 / 关上饰品栏。创造模式的物品栏翻到生存那一面，关上再翻回来。
+    /// 旁边的面板，现在看得见才有（配方书打开时让位）。
+    fn side(&self) -> Option<&dyn SidePanel> {
+        let open = self.worn && self.menu.is_none() && !self.creative && !self.book.as_ref().is_some_and(|b| b.open);
+        self.any_side().filter(|_| open)
+    }
+
+    /// 面板开着时这个键关掉界面。
+    pub fn side_closes(&self, key: &modapi::client::key::KeyInput) -> bool {
+        self.worn && self.any_side().is_some_and(|p| p.closes(key))
+    }
+
+    /// 打开 / 关上旁边的面板。创造模式的物品栏翻到生存那一面，关上再翻回来。
     pub fn wear(&mut self, on: bool) {
-        if on == self.worn || self.menu.is_some() || !world::old::on("curios") {
+        if on == self.worn || self.menu.is_some() || self.any_side().is_none() {
             return;
         }
         self.worn = on;
@@ -578,20 +598,18 @@ impl Screen {
         self.layout(self.gui);
     }
 
-    /// 第 k 格右上角的小圆点（RenderButton）：显不显示。
-    fn eye(&self, k: usize) -> [f32; 4] {
-        let (x, y) = curio::spot(k);
-        [self.left + x + 12.0, self.top + y - 1.0, 8.0, 8.0]
+    /// 面板的开关按钮（CuriosButton，左上角）。
+    fn side_button(&self) -> Option<[f32; 4]> {
+        if self.menu.is_some() || self.creative && self.tab != Tab::Inventory || self.hidden() {
+            return None;
+        }
+        let [x, y, w, h] = self.any_side()?.button(self.creative).map(|v| v as f32);
+        Some([self.left + x, self.top + y, w, h])
     }
 
-    /// 饰品栏按钮（CuriosButton，左上角）。
-    fn curio_button(&self) -> Option<[f32; 4]> {
-        let [x, y] = match self.menu {
-            None if !self.creative => [28.0, 10.0],
-            None if self.tab == Tab::Inventory => [75.0, 8.0],
-            _ => return None,
-        };
-        (!self.hidden() && world::old::on("curios")).then_some([self.left + x, self.top + y, 10.0, 10.0])
+    /// 给面板看的样子。
+    fn side_view<'a>(&self, inv: &'a Inventory, mouse: (f32, f32)) -> PanelView<'a> {
+        PanelView { left: self.left as i32, top: self.top as i32, mouse, slots: &inv.extra }
     }
 
     /// 配方书按钮的位置。
@@ -667,10 +685,10 @@ impl Screen {
             v.push((SlotRef::Offhand, if ci { 35.0 } else { 77.0 }, if ci { 20.0 } else { 62.0 }));
             if ci {
                 v.push((SlotRef::Bin, 173.0, 112.0));
-            } else if self.curios() {
-                (0..curio::COUNT).for_each(|k| {
-                    let (x, y) = curio::spot(k);
-                    v.push((SlotRef::Curio(k), x, y));
+            } else if let Some(side) = self.side() {
+                (0..SlotTable::of(&self.hooks).len()).for_each(|k| {
+                    let (x, y) = side.slot_at(k);
+                    v.push((SlotRef::Extra(k), x as f32, y as f32));
                 });
             }
         } else {
@@ -764,7 +782,10 @@ impl Screen {
         if self.panel.as_ref().is_some_and(|p| p.covers(x, y)) {
             return false;
         }
-        if self.curios() && (curio::left()..0.0).contains(&x) && (0.0..14.0 + 18.0 * curio::ROWS as f32).contains(&y) {
+        if let Some([x0, y0, w, h]) = self.side().map(|p| p.area().map(|v| v as f32))
+            && (x0..x0 + w).contains(&x)
+            && (y0..y0 + h).contains(&y)
+        {
             return false;
         }
         out && !self.book.as_ref().is_some_and(|b| b.covers(self.gui, (mx, my))) && !(self.creative && self.tab_at(mx, my) == Some(self.tab))
@@ -945,16 +966,17 @@ impl Screen {
             }
         }
         let on = |[x, y, w, h]: [f32; 4]| mx >= x && my >= y && mx < x + w && my < y + h;
-        if button == 0 && self.curio_button().is_some_and(on) {
-            self.wear(!self.worn);
-            self.actions.push(Action::Click);
-            (self.skip_release, self.double, self.last_click) = (true, false, None);
-            return;
-        }
-        if button == 0 && self.curios()
-            && let Some(k) = (0..curio::COUNT).find(|&k| on(self.eye(k)))
+        let side = match self.side_button().is_some_and(on) {
+            true => Some(PanelAction::Toggle),
+            false => self.side().and_then(|s| s.mouse_pressed(mx - self.left, my - self.top)),
+        };
+        if button == 0
+            && let Some(a) = side
         {
-            self.ui(p, UiAct::Hidden(k));
+            match a {
+                PanelAction::Toggle => self.wear(!self.worn),
+                PanelAction::ToggleVisible(k) => self.ui(p, UiAct::Hidden(k)),
+            }
             self.actions.push(Action::Click);
             (self.skip_release, self.double, self.last_click) = (true, false, None);
             return;
@@ -1363,38 +1385,13 @@ impl Screen {
             preview(gui, cv, [l + 26.0, t + 8.0, l + 75.0, t + 78.0], 30.0, (mx, my));
             let title = gui.tr("container.crafting");
             gui.text(cv, &title, l + 97.0, t + 6.0, 0xFF40_4040, false);
-            if self.curios()
-                && let Some(r) = gui.tex("curios/inventory")
-            {
-                // CuriosScreen：每列一块背板（第一列带左边框），一列的时候再盖一块右边框；然后每列的格子底
-                let cols = curio::COLUMNS;
-                let n = 18.0 * curio::ROWS as f32;
-                let mut x = l + curio::left();
-                for c in 0..cols {
-                    let u = if c == 0 { 91.0 } else { 98.0 };
-                    let mut strips = vec![(x, u)];
-                    if cols == 1 {
-                        strips.push((x + 7.0, 98.0));
-                    }
-                    for (x, u) in strips {
-                        cv.blit_sub(r, x, t, 25.0, 7.0 + n, u, 0.0, 25.0, 7.0 + n, 0xFFFF_FFFF);
-                        cv.blit_sub(r, x, t + 7.0 + n, 25.0, 7.0, u, 159.0, 25.0, 7.0, 0xFFFF_FFFF);
-                    }
-                    x += if c == 0 { 25.0 } else { 18.0 };
-                }
-                x -= cols as f32 * 18.0;
-                for c in 0..cols {
-                    let h = 18.0 * (curio::COUNT - c).div_ceil(cols) as f32;
-                    cv.blit_sub(r, x, t + 7.0, 18.0, h, 7.0, 7.0, 18.0, h, 0xFFFF_FFFF);
-                    x += 18.0;
-                }
+            if let Some(side) = self.side() {
+                side.render(&mut super::modgfx::ModGfx::new(gui, cv), &self.side_view(inv, (mx, my)));
             }
         }
-        if let Some([x, y, w, h]) = self.curio_button() {
+        if let (Some([x, y, w, h]), Some(side)) = (self.side_button(), self.any_side()) {
             let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            if let Some(r) = gui.tex(if on { "curios/button_highlighted" } else { "curios/button" }) {
-                cv.blit(r, x, y, w, h);
-            }
+            side.render_button(&mut super::modgfx::ModGfx::new(gui, cv), x as i32, y as i32, on);
         }
         if self.book.is_some() && !self.hidden() {
             let [x, y, w, h] = self.book_button();
@@ -1465,10 +1462,10 @@ impl Screen {
                         SlotRef::Offhand => Some("container/slot/shield"),
                         _ => None,
                     };
-                    if let SlotRef::Curio(k) = r
-                        && let Some(rr) = gui.tex(&format!("curios/{}", curio::name(k)))
+                    if let SlotRef::Extra(k) = r
+                        && let Some(side) = self.side()
                     {
-                        cv.blit(rr, px, py, 16.0, 16.0);
+                        side.render_slot_icon(&mut super::modgfx::ModGfx::new(gui, cv), &inv.extra, k, px as i32, py as i32);
                     }
                     if let Some(n) = icon
                         && let Some(rr) = gui.sprite(n)
@@ -1503,18 +1500,12 @@ impl Screen {
             let (_, x, y) = self.slots[i];
             cv.blit(r, l + x - 4.0, t + y - 4.0, 24.0, 24.0);
         }
-        let mut dot = None;
-        if self.curios()
-            && let Some(r) = gui.tex("curios/inventory")
-        {
-            for k in 0..curio::COUNT {
-                let [x, y, w, h] = self.eye(k);
-                cv.blit_sub(r, x, y, w, h, if inv.curios.hidden[k] { 83.0 } else { 75.0 }, 0.0, w, h, 0xFFFF_FFFF);
-                if mx >= x && my >= y && mx < x + w && my < y + h {
-                    dot = Some(());
-                }
-            }
-        }
+        let side_tip = self.side().and_then(|side| {
+            let (g, v) = (&mut super::modgfx::ModGfx::new(gui, cv), self.side_view(inv, (mx, my)));
+            side.render_over(g, &v);
+            let empty = hovered.map(|i| self.slots[i].0).filter(|&r| self.get(inv, r).is_none());
+            side.tooltip(g, &v, if let Some(SlotRef::Extra(k)) = empty { Some(k) } else { None })
+        });
         // 手上拿的
         if let Some(c) = inv.carried {
             if quick_set.len() > 1 {
@@ -1530,8 +1521,7 @@ impl Screen {
             } else {
                 gui.item(cv, c, mx - 8.0, my - 8.0, 0.0);
             }
-        } else if dot.is_some() {
-            let s = gui.tr("gui.curios.toggle");
+        } else if let Some(s) = side_tip {
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, true);
         } else if let Some(i) = hovered
             && let Some(s) = self.get(inv, self.slots[i].0)
@@ -1559,11 +1549,6 @@ impl Screen {
                 }
             }
             item_tooltip(gui, cv, &s, &lines, mx, my);
-        } else if let Some(i) = hovered
-            && let SlotRef::Curio(k) = self.slots[i].0
-        {
-            let s = gui.tr(&format!("curios.identifier.{}", curio::name(k)));
-            tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, true);
         } else if let Some(i) = hovered
             && self.slots[i].0 == SlotRef::Bin
         {
@@ -1936,7 +1921,11 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     crate::home::lines(gui, s, &mut lines);
     crate::guns::ui::lines(gui, s, &mut lines);
     crate::warborn::lines(gui, s, &mut lines);
-    lines.extend(curio::line(gui, s.id).map(|l| (l, 0xFFFF_FFFF)));
+    let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+    if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {
+        let t = SlotTable::of(&hooks);
+        lines.extend(p.item_lines(&|k| gui.tr(k), &t, &|k| ::game::extra::fits(&t, k, s.id)));
+    }
     lines
 }
 

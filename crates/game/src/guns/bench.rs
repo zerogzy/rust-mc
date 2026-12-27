@@ -9,7 +9,7 @@ use super::stack::{self, Build};
 use crate::access::EditWorld;
 use crate::inventory::{Inventory, Stack};
 use crate::still_valid::REACH;
-use crate::{Game, curio, wear};
+use crate::{Game, extra, wear};
 
 /// 能不能放上工作台改。
 pub fn stands(s: &Stack) -> bool {
@@ -154,7 +154,7 @@ impl Game {
 
     /// RebBackpackToggleHandler：背上的电子战背包开关。
     pub(crate) fn toggle_reb(&mut self) {
-        if let Some(s) = self.inv.curios.slots[curio::BACK].as_mut().filter(|s| world::warborn::is_reb(sim::item::name(s.id))) {
+        if let Some(s) = self.inv.extra.slot_mut(extra::BACK).and_then(Option::as_mut).filter(|s| world::warborn::is_reb(sim::item::name(s.id))) {
             s.tag ^= 1;
         }
     }

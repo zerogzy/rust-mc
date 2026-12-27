@@ -12,7 +12,8 @@ use world::visual::{COMPASS, FRAMES, visuals};
 use crate::blockitem::{self, Verts, tex_info};
 use crate::gui::{Gui, atlas::Rect};
 use crate::player_model::{Cube, PartPose, emit_cube};
-use crate::replica::maps::{Picture, Pictures};
+use crate::replica::maps::Pictures;
+use modapi::client::MapData;
 
 /// 地图标记的种类，见 [`sim::map::MarkKind`]。
 pub const PLAYER: u32 = sim::map::MarkKind::Player as u32;
@@ -134,14 +135,14 @@ pub struct Maps {
 const POOL: usize = 48;
 
 impl Maps {
-    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &Picture) -> Option<Rect> {
+    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &dyn MapData) -> Option<Rect> {
         self.clock += 1;
-        let paint = || m.pixels.iter().flat_map(|&p| sim::map::rgba(p)).collect::<Vec<u8>>();
+        let paint = || m.pixels().iter().flat_map(|&p| sim::map::rgba(p)).collect::<Vec<u8>>();
         if let Some(s) = self.pool.iter_mut().find(|s| s.0 == tag) {
             s.2 = self.clock;
             // 正在画的那张改得勤，隔几帧传一次就够
-            if s.1 != m.version && self.clock % 4 == 0 {
-                s.1 = m.version;
+            if s.1 != m.version() && self.clock % 4 == 0 {
+                s.1 = m.version();
                 gui.atlas.update(s.3, paint());
             }
             return Some(s.3);
@@ -150,12 +151,12 @@ impl Maps {
         if self.pool.len() < POOL {
             let r = gui.atlas.add_raw(n, n, paint());
             if r.w > 0 {
-                self.pool.push((tag, m.version, self.clock, r));
+                self.pool.push((tag, m.version(), self.clock, r));
                 return Some(r);
             }
         }
         let s = self.pool.iter_mut().min_by_key(|s| s.2)?;
-        (s.0, s.1, s.2) = (tag, m.version, self.clock);
+        (s.0, s.1, s.2) = (tag, m.version(), self.clock);
         gui.atlas.update(s.3, paint());
         Some(s.3)
     }

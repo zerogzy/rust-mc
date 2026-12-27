@@ -14,6 +14,18 @@ pub struct Picture {
     pub marks: Vec<MapDecoration>,
 }
 
+impl modapi::client::MapData for Picture {
+    fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+    fn version(&self) -> u32 {
+        self.version
+    }
+    fn decorations(&self) -> Vec<modapi::client::MapDecoration> {
+        self.marks.iter().map(|d| modapi::client::MapDecoration { ty: d.ty, x: d.x, y: d.y, rot: d.rot }).collect()
+    }
+}
+
 /// 编号 → 图。不再带着的留着最后的样子。
 #[derive(Default)]
 pub struct Pictures {

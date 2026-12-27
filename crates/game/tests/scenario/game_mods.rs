@@ -12,6 +12,7 @@ use game::menu::UiAct;
 use game::{Action, Game, NoHost, PlayerAct, Show, Ticked};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
+use sim::hooks::{ModDef, SlotTable, SlotType};
 use sim::item::Stack;
 use sim::mob::Kind;
 use sim::player::{GameMode, Keys};
@@ -392,9 +393,13 @@ fn 材料不够不能打印() {
 #[test]
 fn 开关只改对的东西() {
     use sim::tech::projector::Settings;
+    // 只有背饰格的饰品栏
+    static CURIOS: ModDef = ModDef { id: "curios", deps: &[], init: |r| r.player_slots(SlotType::new("back")) };
     let (mut g, mut w) = stones(1);
-    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.curios.slots);
-    (g.inv.armor[3], g.inv.curios.slots[game::curio::BACK]) = (Some(item("stone", 1)), Some(item("stone", 1)));
+    g.inv.extra.install(&SlotTable::of(&sim::hooks::build(&[&CURIOS], &Default::default()).unwrap()));
+    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.extra.slots.clone());
+    g.inv.armor[3] = Some(item("stone", 1));
+    *g.inv.extra.slot_mut(game::extra::BACK).expect("应有背饰格") = Some(item("stone", 1));
     let was = wearing(&g);
     let set = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), ..Default::default() };
     for a in [UiAct::NightVision, UiAct::Jammer, UiAct::Projector { off: false, settings: set.clone() }] {

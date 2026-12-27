@@ -188,6 +188,24 @@ impl GuiGraphics for ModGfx<'_> {
         self.cv.quad_px(x0, y0, x1, y1, uv[0], uv[1], uv[2], uv[3], super::canvas::argb(color));
         self.cv.layer = old;
     }
+    fn map(&mut self, id: u32, map: &dyn modapi::client::MapData, x: i32, y: i32, size: i32) {
+        let mut maps = std::mem::take(&mut self.gui.maps);
+        let r = maps.rect(self.gui, id, map);
+        self.gui.maps = maps;
+        let Some(r) = r else { return };
+        let (x, y, size) = (x as f32, y as f32, size as f32);
+        self.cv.blit(r, x, y, size, size);
+        let Some(arrow) = self.gui.tex("map/decorations/player") else { return };
+        for d in map.decorations().into_iter().filter(|d| matches!(d.ty, crate::things::PLAYER | crate::things::OFF_MAP)) {
+            // 出了图的标在边上，小一点
+            let k = if d.ty == crate::things::OFF_MAP { 2.0 } else { 3.0 };
+            let [mx, my] = [d.x, d.y].map(|v| (v as f32 / 2.0 + 64.0) * size / 128.0);
+            let old = self.cv.xf;
+            self.transform(Affine2::from_angle_translation((d.rot as f32 * 22.5).to_radians(), Vec2::new(x + mx, y + my)));
+            self.cv.blit(arrow, -k, -k, 2.0 * k, 2.0 * k);
+            self.cv.xf = old;
+        }
+    }
     fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool) {
         self.gui.text(self.cv, s, x as f32, y as f32, color, shadow);
     }

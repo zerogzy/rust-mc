@@ -204,7 +204,7 @@ impl Guest {
     #[track_caller]
     fn settle(&mut self, server: &mut DedicatedServer) {
         let name = self.name;
-        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.curios.hidden[0]);
+        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.extra.hidden[0]);
         let was = hidden(server);
         self.forge(UiAct::Hidden(0));
         self.wait(server, "前面的都办过了", |s, _| hidden(s) != was);

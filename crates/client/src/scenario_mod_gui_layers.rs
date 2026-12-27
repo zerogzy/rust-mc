@@ -109,7 +109,7 @@ fn stack(name: &str, count: u8) -> Stack {
 fn walk(g: &mut Gui, hooks: &Hooks, p: &Player, inv: &Inventory, hidden: bool) -> (Canvas, bool) {
     let (content, bus) = (ClientContent::of(hooks), ClientBus::of(hooks));
     assert!(wanted(content, bus), "前提：有新的层或层事件的处理器，照完整的层顺序画");
-    let s = HudState { player: p, inv, partial_tick: 0.5, hidden, scoped: false, first_person: true, no_hotbar: false, no_chat: false, ticks: 0, sleep: Sleep::default() };
+    let s = HudState { player: p, inv, level: None, partial_tick: 0.5, hidden, scoped: false, first_person: true, no_hotbar: false, no_chat: false, ticks: 0, sleep: Sleep::default() };
     g.icons.frame();
     let mut cv = Canvas::new(1.0, g.atlas.white);
     let crosshair = g.walk_hud(&mut cv, content, bus, &s);

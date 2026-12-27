@@ -4,7 +4,7 @@
 #[cfg(test)]
 use crate::interact::EditWorld;
 use crate::inventory::Inventory;
-use modapi::client::{ClientContent, ClientTick, LocalPlayer};
+use modapi::client::{ClientContent, ClientLevel, ClientTick, LocalPlayer};
 use modapi::{Effect, Stack};
 use sim::level::Level;
 use sim::player::Player;
@@ -13,11 +13,32 @@ use sim::player::Player;
 pub struct ClientPlayer<'a> {
     pub player: &'a Player,
     pub inv: &'a Inventory,
+    /// 拿不到世界的地方是 `None`。
+    pub level: Option<&'a dyn ClientLevel>,
 }
 
 impl<'a> ClientPlayer<'a> {
     pub fn new(player: &'a Player, inv: &'a Inventory) -> Self {
-        Self { player, inv }
+        Self { player, inv, level: None }
+    }
+}
+
+/// 客户端的世界给模组看的：地图、出生点、画面上的时刻。
+pub struct ClientWorld<'a> {
+    pub maps: &'a crate::replica::maps::Pictures,
+    pub home: glam::DVec3,
+    pub now: f64,
+}
+
+impl ClientLevel for ClientWorld<'_> {
+    fn day_time(&self) -> f64 {
+        self.now
+    }
+    fn shared_spawn_pos(&self) -> glam::DVec3 {
+        self.home
+    }
+    fn map_data(&self, id: u32) -> Option<&dyn modapi::client::MapData> {
+        self.maps.get(id).map(|m| m as _)
     }
 }
 
@@ -71,6 +92,18 @@ impl LocalPlayer for ClientPlayer<'_> {
     }
     fn is_shift_key_down(&self) -> bool {
         self.player.keys.shift
+    }
+    fn extra_slots(&self) -> Option<&modapi::ExtraSlots> {
+        Some(&self.inv.extra)
+    }
+    fn position(&self) -> (glam::DVec3, f32) {
+        (self.player.pos, self.player.y_rot)
+    }
+    fn is_spectator(&self) -> bool {
+        self.player.mode == sim::player::GameMode::Spectator
+    }
+    fn level(&self) -> Option<&dyn ClientLevel> {
+        self.level
     }
 }
 

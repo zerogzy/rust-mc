@@ -187,7 +187,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
-        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::Reverted(r) => to.reverted.push(r),
         Down::Screen(s) => to.screens.0.push(s),
     }
