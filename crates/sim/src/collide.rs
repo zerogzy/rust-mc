@@ -282,9 +282,9 @@ fn facing_back(d: DVec3) -> glam::IVec3 {
     n
 }
 
-/// 线段打盒子：返回 (比例 0..1, 法线)。
+/// 线段打盒子：返回 (比例 0..1, 法线)。终点正好在面上不算打中（`AABB.clipPoint` 的 `s < scaleReference[0]`，开头是 1）。
 fn clip_box(b: &Aabb, from: DVec3, d: DVec3) -> Option<(f64, glam::IVec3)> {
-    let (mut best, mut normal) = (1.0 + 1e-9, None);
+    let (mut best, mut normal) = (1.0, None);
     for i in 0..3 {
         if d[i].abs() < 1e-12 {
             continue;
@@ -422,6 +422,11 @@ mod tests {
         assert_eq!((h.normal, h.point.y), (glam::IVec3::Y, 0.5));
         // 平着从上半格穿过去。
         assert!(pick_block(&slab, DVec3::new(-2.0, 0.75, 0.5), DVec3::X, 5.0).is_none());
+        // 终点正好在面上：没打中；再往里一点就打中了。
+        let stone = One(r.default_of("stone").unwrap());
+        let above = DVec3::new(0.2, 2.8, 0.3);
+        assert!(raycast(&stone, above, DVec3::new(0.5, 1.0, 0.5)).is_none());
+        assert!(raycast(&stone, above, DVec3::new(0.5, 0.99, 0.5)).is_some());
         // 栅栏高一格半：站在上面一格也会被挡住。
         let fence = One(r.default_of("oak_fence").unwrap());
         assert!(!no_collision(&fence, &Aabb::at_feet(DVec3::new(0.5, 1.2, 0.5), 0.6, 1.8), Ctx::default()));
