@@ -386,6 +386,11 @@ impl DedicatedServer {
         self.level.edit.store.block(x, y, z)
     }
 
+    /// 每个人周围的列都有了，光照也算好了（跑分等它）。
+    pub fn loaded(&self) -> bool {
+        self.level.edit.lit()
+    }
+
     pub fn seed(&self) -> i64 {
         self.level.seed()
     }

@@ -63,7 +63,7 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
         println!("| {name} | {:.0} | {:.0} |", times[rounds / 2], times[rounds - 1]);
     }
 
-    println!("\n一刻多少微秒，2000 刻，各人相隔 1000 格、周围加载好了站着不动：\n\n| 在线 | 中位 | 99% |\n|---|---|---|");
+    println!("\n一刻多少微秒，2000 刻，各人相隔 1000 格、周围加载好了站着不动：\n\n| 在线 | 中位 | 99% | 加载用了几秒 |\n|---|---|---|---|");
     let mut clients: Vec<ClientConnection> = Vec::new();
     for online in [0, 1, 10] {
         while clients.len() < online {
@@ -88,12 +88,16 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
                 g.moved();
             });
         }
-        // 生成、发完区块
-        for _ in 0..400 {
+        // 生成、算光照、发完区块；再走 100 刻，让最后几批发出去
+        let (start, mut after) = (Instant::now(), 0);
+        while after < 100 {
             server.tick();
             clients.iter_mut().for_each(listen);
+            after = if server.loaded() { after + 1 } else { 0 };
+            assert!(start.elapsed() < Duration::from_secs(180), "在线 {online}：三分钟还没加载好");
             std::thread::sleep(Duration::from_millis(10));
         }
+        let loading = start.elapsed().as_secs_f64();
         let mut ticks: Vec<f64> = (0..2000)
             .map(|_| {
                 let start = Instant::now();
@@ -104,7 +108,7 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
             })
             .collect();
         ticks.sort_by(f64::total_cmp);
-        println!("| {online} | {:.1} | {:.1} |", ticks[1000], ticks[1980]);
+        println!("| {online} | {:.1} | {:.1} | {loading:.0} |", ticks[1000], ticks[1980]);
     }
 }
 
