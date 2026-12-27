@@ -179,3 +179,62 @@ fn 生物的名字() {
     let tr = |key: &str, _: &[String]| if key == "item.minecraft.waddle_spawn_egg" { "摇摆企鹅刷怪蛋".into() } else { key.to_string() };
     assert_eq!(crate::component::text(&who, &tr), "摇摆企鹅");
 }
+
+// player-state / 本人的属性 / 改了移动速度
+#[test]
+fn 改了移动速度() {
+    use sim::mob::types::Attribute;
+    let w = Flat::default();
+    let far = |p: &Player| {
+        let mut p = p.clone();
+        p.on_ground = true;
+        for _ in 0..40 {
+            p.tick(&w, sim::player::Keys { forward: true, ..Default::default() }, &Default::default());
+        }
+        p.pos
+    };
+    let mut r = Remote::new();
+    let (from, slow) = (r.shadow.player.pos, far(&r.shadow.player));
+    r.game.player.set_attribute_base(Attribute::MovementSpeed, Some(0.2));
+    r.tick();
+    let fast = far(&r.shadow.player);
+    assert_eq!(fast, far(&r.game.player));
+    assert!(fast.distance(from) > slow.distance(from) * 1.5, "前提：真的快了：{slow}、{fast}");
+}
+
+// player-state / 本人的属性 / 改了又还原
+#[test]
+fn 属性改了又还原() {
+    use sim::attribute::BLOCK_INTERACTION_RANGE;
+    use sim::mob::attributes::{AttributeModifier, ModifierOperation};
+    let mut r = Remote::new();
+    let id = Identifier::parse("rmc:test").unwrap();
+    r.game.player.add_attribute_modifier(BLOCK_INTERACTION_RANGE, AttributeModifier { id, amount: 1.0, operation: ModifierOperation::AddMultipliedTotal }, true);
+    r.tick();
+    assert_eq!(r.shadow.player.block_range(), 9.0);
+    r.game.player.remove_attribute_modifier(BLOCK_INTERACTION_RANGE, id);
+    r.tick();
+    assert_eq!(r.shadow.player.block_range(), 4.5);
+    assert!(r.shadow.player.vitals.attrs.is_empty(), "和没改过一样");
+}
+
+// player-state / 本人的属性 / 进来以前就改过
+#[test]
+fn 进来以前就改过属性() {
+    use sim::mob::types::Attribute;
+    let mut r = Remote::new();
+    // 另一个客户端这时才进来
+    r.game.player.set_attribute_base(Attribute::MaxHealth, Some(30.0));
+    (r.local, r.replica) = (Local::new(GameProfile::offline("Player")).unwrap(), Replica::default());
+    r.tick();
+    assert_eq!(r.shadow.player.vitals.max_health(), 30.0, "进来");
+
+    r.game.player.vitals.health = 0.0;
+    r.game.player.vitals.dead = Some("death.attack.generic".into());
+    r.tick();
+    r.game.respawn();
+    assert_eq!(r.game.player.vitals.max_health(), 30.0, "前提：重生留着基础值");
+    r.tick();
+    assert!(r.shadow.player.alive());
+    assert_eq!(r.shadow.player.vitals.max_health(), 30.0, "重生");
+}

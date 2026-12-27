@@ -6,11 +6,13 @@ use game::Game;
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
-use protocol::game::misc::ClientboundSetExperience;
+use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
 use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
+use sim::attribute::{Attrs, number, player_base};
 use sim::gamerules::Rule;
+use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
 use std::borrow::Cow;
 use world::id::Identifier;
@@ -27,6 +29,7 @@ pub struct Seen {
     abilities: Option<ClientboundPlayerAbilities>,
     body: Option<ClientboundPlayerBody>,
     effects: Vec<PlayerEffect>,
+    attrs: Attrs,
     immediate_respawn: bool,
     /// None = 还没比过：一进来就是死的，不算刚死。
     dead: Option<bool>,
@@ -67,6 +70,23 @@ fn same_effects(a: &[PlayerEffect], b: &[PlayerEffect]) -> bool {
         && a.iter().zip(b).all(|(a, b)| {
             (&a.name, a.amplifier, a.visible, a.show_icon) == (&b.name, b.amplifier, b.visible, b.show_icon) && (a.duration - b.duration).abs() < EFFECT_DRIFT
         })
+}
+
+/// `now` 和上次发的 `was` 不一样的属性。
+fn attributes(now: &Attrs, was: &Attrs) -> Vec<AttributeSnapshot> {
+    let one = |a| {
+        let modifiers = now.modifiers(a).take(MAX_ATTRIBUTE_MODIFIERS).map(|m| AttributeModifier {
+            id: m.id,
+            amount: m.amount,
+            operation: match m.operation {
+                ModifierOperation::AddValue => AttributeOperation::AddValue,
+                ModifierOperation::AddMultipliedBase => AttributeOperation::AddMultipliedBase,
+                ModifierOperation::AddMultipliedTotal => AttributeOperation::AddMultipliedTotal,
+            },
+        });
+        Some(AttributeSnapshot { attribute: number(a)?, base: now.base(a).unwrap_or(player_base(a)), modifiers: modifiers.collect() })
+    };
+    now.differs(was).into_iter().filter_map(one).collect()
 }
 
 /// 死亡消息。`dead` 是 `Vitals::dead`：语言键，冒号后面是谁打死的（生物种类；`@` 开头是玩家名，`=` 开头是名字本身）。
@@ -145,6 +165,14 @@ impl Seen {
         if !same_effects(&self.effects, &list) {
             let _ = to.send(ClientboundPlayerEffects { effects: list.clone() });
             self.effects = list;
+        }
+        // 在血量前面：上限先到
+        if self.attrs != v.attrs {
+            let attributes = attributes(&v.attrs, &self.attrs);
+            self.attrs = v.attrs.clone();
+            if !attributes.is_empty() {
+                let _ = to.send(ClientboundUpdateAttributes { entity_id: wire(Class::Player, me), attributes });
+            }
         }
         let health = (v.health, v.food, v.saturation == 0.0);
         if self.health != Some(health) {
