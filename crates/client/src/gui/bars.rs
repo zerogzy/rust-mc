@@ -3,9 +3,11 @@
 
 use super::Gui;
 use super::canvas::Canvas;
+use crate::replica::Replica;
+use crate::replica::waypoint::color;
 use glam::DVec3;
-use sim::commands::display::{BAR_COLORS, BAR_STYLES, BossBar, Waypoint, bearing};
-use sim::mob::Mobs;
+use sim::commands::EntityId;
+use sim::commands::display::{BAR_COLORS, BAR_STYLES, BossBar, bearing};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -101,8 +103,6 @@ pub struct Bars {
     list: Vec<BossBar>,
     slides: HashMap<String, Slide>,
     start: Instant,
-    /// 谁在定位栏上，每刻换一次。
-    pub points: Vec<Waypoint>,
     /// 定位栏上这一帧的点，从远到近；None 是不画定位栏。
     pub(super) dots: Option<Vec<Dot>>,
     styles: HashMap<String, Option<Style>>,
@@ -112,7 +112,7 @@ pub struct Bars {
 
 impl Default for Bars {
     fn default() -> Self {
-        Self { list: Vec::new(), slides: HashMap::new(), start: Instant::now(), points: Vec::new(), dots: None, styles: HashMap::new(), recent: Default::default() }
+        Self { list: Vec::new(), slides: HashMap::new(), start: Instant::now(), dots: None, styles: HashMap::new(), recent: Default::default() }
     }
 }
 
@@ -143,17 +143,23 @@ impl Bars {
         }
     }
 
-    /// 换成这一帧的点。
-    pub fn track(&mut self, mobs: &Mobs, eye: Eye, pt: f64) {
-        self.dots = (!self.points.is_empty()).then(|| {
-            let found = self.points.iter().filter_map(|w| Some((w, mobs.list.iter().find(|m| m.id == w.mob)?)));
-            let mut dots: Vec<Dot> = found.map(|(w, m)| {
-                let (angle, side) = bearing(eye.pos, eye.yaw, eye.pitch, eye.fov, m.eye_at(pt));
-                Dot { angle, side, distance: m.pos.distance(eye.body), color: w.color, style: w.style.clone() }
+    /// 换成这一帧的点。`inside` = 镜头跟着谁，它自己的不画。
+    pub fn track(&mut self, replica: &Replica, inside: Option<EntityId>, eye: Eye, pt: f64) {
+        self.dots = (!replica.waypoints.is_empty()).then(|| {
+            let others = replica.waypoints.iter().filter(|w| inside.is_none() || replica.marked(&w.id) != inside);
+            let mut dots: Vec<Dot> = others.filter_map(|w| {
+                let (at, distance) = replica.place(w, eye.pos, eye.body, pt)?;
+                let (angle, side) = bearing(eye.pos, eye.yaw, eye.pitch, eye.fov, at);
+                Some(Dot { angle, side, distance, color: color(w), style: w.icon.style.to_string() })
             }).collect();
             dots.sort_by(|a, b| b.distance.total_cmp(&a.distance));
             dots
         });
+    }
+
+    #[cfg(test)]
+    pub fn dots(&self) -> &[Dot] {
+        self.dots.as_deref().unwrap_or_default()
     }
 
     /// 屏幕有这么高时画前面几条、各在哪（`extractRenderState`）。

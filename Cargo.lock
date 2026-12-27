@@ -607,8 +607,11 @@ dependencies = [
 name = "carryon"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "modapi",
+ "modload",
  "modtest",
+ "world",
 ]
 
 [[package]]
@@ -690,6 +693,7 @@ dependencies = [
  "shaderpack",
  "sim",
  "ureq",
+ "windows-sys 0.61.2",
  "winit",
  "world",
  "zip",
@@ -2412,8 +2416,11 @@ dependencies = [
  "mcwwindows",
  "modapi",
  "modjar",
+ "modlist",
  "png 0.17.16",
  "serde_json",
+ "sha1",
+ "sha2 0.11.3",
  "sim",
  "waddles",
  "world",
@@ -2425,6 +2432,9 @@ name = "mousetweaks"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modload",
+ "modtest",
+ "world",
 ]
 
 [[package]]
