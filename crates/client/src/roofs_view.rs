@@ -85,7 +85,7 @@ impl App {
 
     /// 第几刻截图；不是这个视图时是 None，远景没重做完时等着。
     pub(crate) fn roofs_shot(&self) -> Option<u64> {
-        let done = self.streamer.settled() && self.lod.settled() && self.pending_meshes.is_empty();
+        let done = self.streamer.settled() && self.lod.settled() && self.meshes_landed();
         self.roofs.as_ref().map(|s| s.left.filter(|_| done).map_or(u64::MAX, |t| t + WAIT))
     }
 

@@ -292,6 +292,9 @@ async fn run(socket: Socket, shared: Arc<Shared>, link: Arc<Link>, (send, recv):
 struct Partial {
     data: Bytes,
     compressed: bool,
+    /// 发过一块了没有。
+    started: bool,
+    big: bool,
 }
 
 /// `Ok`：要关了，剩下的和再见都写完了；`Err(None)`：写不动了；`Err(Some)`：要发的消息不对。
@@ -348,7 +351,7 @@ async fn write(
     sink.close().await.map_err(|_| None)
 }
 
-/// 各通道轮流，每次一块。
+/// 各通道轮流，每次一块。大的一次只切一条，别的大的等着：对方攒着的半条消息就不会多（[`frame::SMALL`]）。
 fn next_chunk(
     link: &Link,
     partial: &mut [Option<Partial>; Channel::UNRELIABLE_INDEX],
@@ -360,9 +363,14 @@ fn next_chunk(
             && let Some(m) = link.out.pop(ch)
         {
             let (compressed, data) = frame::encode(m, link.limits.compress_over, link.max_send)?;
-            partial[ch] = Some(Partial { data, compressed });
+            partial[ch] = Some(Partial { big: data.len() > frame::SMALL, data, compressed, started: false });
         }
+        let busy = partial.iter().flatten().any(|p| p.big && p.started);
         let Some(p) = &mut partial[ch] else { continue };
+        if p.big && !p.started && busy {
+            continue;
+        }
+        p.started = true;
         let chunk = p.data.split_to(p.data.len().min(CHUNK));
         let last = p.data.is_empty();
         let mut b = BytesMut::with_capacity(3 + chunk.len() + TAG);
@@ -414,6 +422,10 @@ async fn read(mut stream: SplitStream<Socket>, mut key: Key, link: &Link, shared
                     let &[ch, flags] = body.first_chunk::<2>().ok_or("可靠块太短")?;
                     let chunk = body.split_off(2);
                     let ch = ch as usize;
+                    let held: usize = partial.iter().map(Vec::len).sum();
+                    if held + chunk.len() > max + partial.len() * frame::SMALL {
+                        return Err("没发完的消息加起来太多".into());
+                    }
                     let p = partial.get_mut(ch).ok_or_else(|| format!("没有通道 {ch}"))?;
                     if p.len() + chunk.len() > max {
                         return Err(format!("一条消息超过上限 {max} 字节"));

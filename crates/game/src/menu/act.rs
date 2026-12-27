@@ -1,5 +1,6 @@
 //! 界面发来的动作怎么办，和界面手里的口子（openspec 变更 menu-actions D2、D3、D5）。
 
+use super::cc::CcInput;
 use super::pack::{self, PackAct, PackMenu};
 use super::{Container, Fx, HERE, SlotRef};
 use crate::access::{Any, EditWorld, Sight, edit};
@@ -9,6 +10,7 @@ use crate::ui::Do;
 use crate::{Game, bus};
 use crate::pack_work::{self, Where};
 use glam::{DVec3, IVec3};
+use serde::{Deserialize, Serialize};
 use sim::backpack::Refusal;
 use sim::level::{BlockEntity, Level};
 use sim::place::Edits;
@@ -18,11 +20,14 @@ use sim::uses::Menu;
 use world::BlockId;
 
 /// 还没有逐个设计包的老界面的动作。每样以后换成什么见 design.md D5。
-#[derive(Clone, Debug)]
+///
+/// 联机时整个写成 JSON（openspec 变更 net-screens D2）；标着 `skip` 的写不进去，也读不出来。
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum UiAct {
     /// 家具、沉浸工程、通用机械的面板和整页界面。
     Home(Do),
     /// 精妙背包的界面。
+    #[serde(skip)]
     Pack(PackAct),
     /// 身上的背包对着这个方块存取（精妙背包的 InventoryInteractionPayload）。
     PackInteract { pos: IVec3, face: usize },
@@ -46,7 +51,8 @@ pub enum UiAct {
     Jammer,
     /// 手上拿着的放回物品栏，放不下的丢出去。
     PutBack,
-    /// 创造模式的物品页：手上换成什么。
+    /// 创造模式的物品页：手上换成什么。物品的编号两端不一样，另有一种消息。
+    #[serde(skip)]
     CreativeCarried(Slot),
     /// 创造模式按着 Shift 点摧毁格：物品栏全清空。
     CreativeClear,
@@ -60,6 +66,10 @@ pub enum UiAct {
     Fuel { item: BlockId, max: bool },
     /// 按着 Caps Lock 把手上的热食并到这一格上（HotFoodMerge）。
     HotMerge(i16),
+    /// 对编号是 `id` 的 CC 电脑做的。
+    Cc { id: u32, input: CcInput },
+    /// 整页的界面关了。只有联机时发，服务端记着的那一页跟着清掉。
+    ClosePage,
 }
 
 /// 动作处理完，要界面一侧做的。
@@ -305,6 +315,14 @@ impl Game {
                 self.menu_effects(std::mem::take(&mut p.fx), w);
                 self.pack = Some(p).filter(|_| !close);
             }
+            UiAct::Cc { id, input } => {
+                if let Some(cc) = self.lv.cc.as_ref()
+                    && let Some(a) = cc.alive.get(&id)
+                {
+                    input.run(&cc.host, id, a.kind);
+                }
+            }
+            UiAct::ClosePage => {}
             UiAct::PackInteract { pos, face } => {
                 let mut any = false;
                 for at in pack_work::worn(&self.inv) {
@@ -363,6 +381,9 @@ impl Game {
     }
 
     fn home_do(&mut self, d: Do, w: &mut impl EditWorld) {
+        if !d.pos().is_some_and(|p| crate::ui::fits(&d, w.block(p.x, p.y, p.z))) {
+            return;
+        }
         let mail = matches!(d, Do::Mail(..));
         let (inv, at, who) = (&mut self.inv, self.player.pos, &self.who);
         let mut say = None;
