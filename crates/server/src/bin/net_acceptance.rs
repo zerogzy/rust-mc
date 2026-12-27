@@ -305,6 +305,10 @@ impl Client {
         self.act("command item replace entity @s weapon.offhand with air")?;
         self.act("command give @s ammo556 64")?;
         self.act("command give @s ammo556 64")?;
+        // 这一格可能还拿着上一项用剩的同一种枪：先等它没了，不然线路慢时看到的「拿着枪、有弹」是旧的，新的空枪后到
+        self.act("slot 2")?;
+        self.act("command item replace entity @s hotbar.2 with air")?;
+        self.until("旧枪没了", [0; 3], PATIENCE, |v| v["held"].is_null())?;
         self.hold(2, "m249")?;
         // 刚拿出来、正在换的时候按键不算，所以按到做成为止
         self.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))
