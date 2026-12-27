@@ -16,6 +16,7 @@ use crate::gui::menu::NewWorld;
 use crate::options::Options;
 use crate::save::{self, testkit::temp_root};
 use crate::session::{self, Config, Info, Opened};
+use modapi::payload::{RegisterPayloads, byte_buf_codecs::VAR_INT};
 use modtest::RulesDir;
 use sim::hooks::{Env, Hooks, ModDef, Payload, Registrar, build};
 use std::cell::RefCell;
@@ -49,7 +50,7 @@ fn ping() -> Payload<i32> {
 
 /// 注册消息 `ping`（内容是一个整数），处理器把内容记下来。
 fn register_ping(r: &mut Registrar) {
-    let h = r.play_to_server::<i32>("ping", |v, _, _| GOT.with(|g| g.borrow_mut().push(v)));
+    let h = r.payloads("1").play_to_server("ping", VAR_INT, |v, _, _| GOT.with(|g| g.borrow_mut().push(v)));
     PING.with(|p| *p.borrow_mut() = Some(h));
 }
 const PING_MOD: ModDef = ModDef { id: "rmc_test_payload", deps: &[], init: register_ping };

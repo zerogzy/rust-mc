@@ -279,6 +279,8 @@ pub struct Falling {
     pub time: u32,
     /// 一共掉了多远。
     pub fall: f64,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +291,8 @@ pub struct Tnt {
     pub fuse: i32,
     /// 沉浸工程的火药桶（GunpowderBarrelEntity）：画成桶，炸法是 DirectionalMiningExplosion。
     pub barrel: bool,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 /// 正在被活塞推的一格（原版 PistonMovingBlockEntity）。
@@ -479,6 +483,10 @@ pub struct Level {
     pub bolts: Vec<crate::weather::Bolt>,
     /// 区块加载器强制加载的区块：主方块 → [x0, x1) × [z0, z1)。
     pub forced: HashMap<IVec3, [i32; 4]>,
+    /// `/forceload` 强制加载的区块；里面随机刻、降水、生物也照常走（区块加载器的不走）。
+    pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 世界边界。
+    pub border: crate::border::Border,
     /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
     pub radios: HashMap<IVec3, IVec3>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
@@ -510,6 +518,8 @@ pub struct Level {
     pub cut: Vec<IVec3>,
     /// 树苗长成的树从哪读（打开世界时换成有 jar 的；不存档）。
     pub plants: std::sync::Arc<world::vanilla::Plants>,
+    /// 展示框、落沙这些的编号（同步给玩家用）。
+    pub objects: crate::object::Keys,
     /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
     pub(crate) loot_wanted: Vec<IVec3>,
     pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
@@ -651,6 +661,8 @@ impl Level {
             weather: Default::default(),
             bolts: Vec::new(),
             forced: HashMap::new(),
+            forceloads: Default::default(),
+            border: Default::default(),
             radios: HashMap::new(),
             packs: Vec::new(),
             backpacks: Vec::new(),
@@ -668,6 +680,7 @@ impl Level {
             frames: Vec::new(),
             stands: Vec::new(),
             timber: Vec::new(),
+            objects: Default::default(),
             next_timber: 0,
             cut: Vec::new(),
             plants: Default::default(),
@@ -911,9 +924,10 @@ impl Level {
         self.packs.len() as u32
     }
 
-    /// 区块加载器要一直加载的列。
+    /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
-        self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z)))).collect()
+        let loaders = self.forced.values().flat_map(|&[x0, x1, z0, z1]| (x0..x1).flat_map(move |x| (z0..z1).map(move |z| (x, z))));
+        loaders.chain(self.forceloads.iter().copied()).collect()
     }
 
     /// 只有一个玩家时走一刻（[`Self::tick_all`]）。
@@ -930,6 +944,7 @@ impl Level {
     /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
     pub fn begin_tick(&mut self) {
         self.time += 1;
+        self.border.tick();
         self.advance_weather();
     }
 
@@ -1462,14 +1477,16 @@ impl Edits<'_> {
         let left = self.leftover(id);
         self.set(p, left);
         let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0 });
+        self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0, key: 0 });
     }
 
     /// 实体的简单移动：返回 (落地了, 实际移动后的位置)。
     fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
         let bb = Aabb::at_feet(pos, w, w);
         let mut boxes = Vec::new();
-        collect(self, &bb.expand_towards(*vel), Ctx::default(), &mut boxes);
+        let reach = bb.expand_towards(*vel);
+        collect(self, &reach, Ctx::default(), &mut boxes);
+        self.lv.border.bounds().walls(pos, &reach, &mut boxes);
         let m = collide_with_shapes(*vel, &bb, &boxes);
         let ground = m.y != vel.y && vel.y < 0.0;
         for a in 0..3 {
@@ -1579,7 +1596,7 @@ impl Edits<'_> {
             let a = self.float() as f64 * std::f64::consts::TAU;
             (p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), DVec3::new(-a.sin() * 0.02, 0.2, -a.cos() * 0.02))
         };
-        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel });
+        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel, key: 0 });
         self.lv.sound(p, "entity.tnt.primed", 1.0, 1.0);
         true
     }
@@ -1766,8 +1783,10 @@ impl Edits<'_> {
         }
         let mut list: Vec<IVec3> = self.lv.tickers.iter().copied().collect();
         list.sort_by_key(|p| (p.y, p.x, p.z));
+        let border = self.lv.border.bounds();
         for p in list {
-            if !self.loaded_at(p) {
+            // 世界边界外面的不走（`LevelChunk.isTicking`）
+            if !self.loaded_at(p) || !border.has_block(p) {
                 continue;
             }
             let id = self.get(p);

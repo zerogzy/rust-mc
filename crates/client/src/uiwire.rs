@@ -250,7 +250,8 @@ impl App {
 
     /// 世界是不是停着（菜单开着，或者模组界面要暂停）。
     pub(crate) fn frozen(&self) -> bool {
-        self.menu.is_some() || self.ui.pauses()
+        // 服务器的世界不等人
+        !(self.in_world && self.camera.remote()) && (self.menu.is_some() || self.ui.pauses())
     }
 }
 

@@ -8,7 +8,6 @@ pub(super) use track::Watch;
 pub use trigger::{Done, Frame, Hit, Notes, Trigger};
 use trigger::{Criterion, Display, Rewards};
 
-use super::entity::EntityId;
 use super::exec::Ctx;
 use super::function::TagBook;
 use super::item_test::item_bit;
@@ -261,6 +260,7 @@ impl Commands {
 
     /// 换了数据包、读了存档：重新算谁在听（`PlayerAdvancements.reload`）。
     pub(super) fn relisten(&mut self) {
+        self.listening = self.loads;
         self.progress.open.clear();
         self.progress.fresh.clear();
         for a in self.lib.advancements.all.values() {
@@ -344,7 +344,7 @@ impl Ctx<'_> {
         if taken {
             p.listen(a);
             // 这一刻后面的事就要听得到
-            self.host.level_mut().notes.on = p.on();
+            self.host.level_mut().notes.on |= p.on();
         }
         taken
     }
@@ -372,13 +372,15 @@ impl Ctx<'_> {
         !have.is_empty()
     }
 
-    /// `AdvancementRewards.grant`。引擎没有经验（design.md D4）。
+    /// `AdvancementRewards.grant`。
     fn reward(&mut self, a: &Arc<Advancement>) {
         let r = &a.rewards;
+        let me = self.cmds.myself();
+        self.host.player_mut().give_xp(r.experience);
         let book = self.cmds.lib.book.clone();
         for id in &r.loot {
             let Some(t) = book.loot.table(id, &book) else { continue };
-            let p = Params { origin: self.host.player().pos, this: Some(EntityId::Player), ..Params::default() };
+            let p = Params { origin: self.host.player().pos, this: Some(me), ..Params::default() };
             for s in self.roll(&t, p, 0) {
                 super::cmd::hand_over(self, s);
             }
@@ -386,7 +388,7 @@ impl Ctx<'_> {
         self.learn(&r.recipes);
         let f = r.function.as_ref().and_then(|f| self.cmds.lib.find(false, f).ok());
         for f in f.into_iter().flatten() {
-            let s = Source::player(self.host, PermissionLevel::Gamemasters).with(|s| s.silent = true);
+            let s = Source::player(self.host, me, PermissionLevel::Gamemasters).with(|s| s.silent = true);
             self.run_function(&f, s);
         }
     }
@@ -412,9 +414,9 @@ impl Ctx<'_> {
         if !self.host.level().game_rules.on(Rule::SHOW_ADVANCEMENT_MESSAGES) {
             return;
         }
-        let args = [self.name(EntityId::Player), self.title(a)];
+        let args = [self.name(self.cmds.myself()), self.title(a)];
         let text = self.host.translate(&format!("chat.type.advancement.{}", d.frame.name()), &args);
-        self.host.message(text, None);
+        self.host.broadcast(text, None);
     }
 
     /// `Advancement.name`：有画面的是 `[标题]`，没有的是 id。

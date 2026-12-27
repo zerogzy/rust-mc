@@ -1506,6 +1506,8 @@ pub struct Thrown {
     pub life: u32,
     /// 哪个玩家扔的（实体编号，0 = 不是人扔的）：刚出手那几刻不砸自己。
     pub by: u32,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 impl Thrown {
@@ -1517,7 +1519,7 @@ impl Thrown {
 impl crate::level::Level {
     /// `by` = 哪个玩家扔的（实体编号，0 = 不是人扔的）。
     pub fn throw_bottle(&mut self, pos: DVec3, vel: DVec3, item: Stack, by: u32) {
-        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, by });
+        self.thrown.push(Thrown { pos, old: pos, vel, item: item.with(1).unwrap_or(item), life: 0, by, key: 0 });
     }
 }
 
@@ -1538,11 +1540,13 @@ impl Edits<'_> {
         t.life += 1;
         let to = t.pos + t.vel;
         let block = crate::collide::cast(self, t.pos, to, |_, _| false);
-        let (a, b) = (t.pos, block.as_ref().map_or(to, |h| h.point));
+        // 飞到世界边界也算撞上（`clipIncludingBorder`）
+        let edge = self.lv.border.bounds().clip(t.pos, block.as_ref().map_or(to, |h| h.point));
+        let block = block.filter(|_| edge.is_none());
+        let (a, b) = (t.pos, block.as_ref().map(|h| h.point).or(edge).unwrap_or(to));
         let body = self.lv.bodies.iter().position(|x| x.living && !(t.by != 0 && x.id == t.by && t.life < 5) && x.bbox.inflate(DVec3::splat(0.125)).intersects_segment(a, b));
-        if body.is_some() || block.is_some() {
-            let at = if body.is_some() { b } else { block.as_ref().map_or(b, |h| h.point) };
-            t.pos = at;
+        if body.is_some() || block.is_some() || edge.is_some() {
+            t.pos = b;
             if let Some(h) = block.filter(|_| body.is_none()) {
                 self.bottle_hit_block(h.pos, t);
             }

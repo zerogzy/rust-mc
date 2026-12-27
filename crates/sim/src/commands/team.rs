@@ -5,7 +5,6 @@ use super::component::{self, Line};
 use super::entity::EntityId;
 use super::scoreboard::Scoreboard;
 use super::{Commands, Host};
-use crate::mob::PLAYER;
 use crate::mob::teams::CollisionRule;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -127,17 +126,9 @@ impl Commands {
         let mut table = Vec::new();
         for (i, t) in self.scoreboard.teams.values().enumerate() {
             for name in &t.members {
-                let id = if *name == self.me.name {
-                    EntityId::Player
-                } else if let Some(id) = super::entities::parse_uuid(name).and_then(|u| self.by_uuid(u)) {
-                    id
-                } else {
-                    continue;
-                };
-                match id {
-                    EntityId::Player => table.push((PLAYER, (i as u32, t.collision))),
-                    EntityId::Mob(n) => table.push((n, (i as u32, t.collision))),
-                    _ => {}
+                let id = self.named(name).or_else(|| super::entities::parse_uuid(name).and_then(|u| self.by_uuid(u)));
+                if let Some(EntityId::Player(n) | EntityId::Mob(n)) = id {
+                    table.push((n, (i as u32, t.collision)));
                 }
             }
         }

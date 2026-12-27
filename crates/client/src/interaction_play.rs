@@ -131,8 +131,17 @@ impl App {
 
     /// 按指令键打开聊天栏，把 `text` 逐个字打进去（开头的 `/` 指令键已经打好）；`send` 时按回车发出去。
     pub(crate) fn type_command(&mut self, text: &str, send: bool) {
+        self.type_line(Act::Command, text, send);
+    }
+
+    /// 按聊天键打开聊天栏，把 `text` 打进去发出去。
+    pub(crate) fn type_chat(&mut self, text: &str) {
+        self.type_line(Act::Chat, text, true);
+    }
+
+    fn type_line(&mut self, open: Act, text: &str, send: bool) {
         use winit::keyboard::KeyCode;
-        self.do_act(Act::Command);
+        self.do_act(open);
         let Some(g) = self.gui.as_mut() else { return };
         let c = &self.camera;
         let names = |b: &str| crate::commands::hints(b, c);

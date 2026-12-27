@@ -113,12 +113,9 @@ fn reads(line: &str) -> bool {
     ["game.time.", "lv.weather"].iter().any(|k| code.contains(k))
 }
 
-// embedded-server / 画面读由包更新的副本 / 渲染代码不直接读
-#[test]
-fn 渲染代码不直接读() {
-    assert!(reads("let t = self.camera.game.time.view(pt);") && reads("let r = lv.weather.levels(pt);"));
-    assert!(!reads("let t = self.camera.replica.level.clock.view(pt);"));
-    let mut bad = Vec::new();
+/// 渲染一侧的源码，(文件名, 第几行, 内容)。测试和测试视图要摆场景、直接改，不算；文件末尾的单元测试也不算。
+pub fn sources() -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
     let mut files = 0;
     let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
     while let Some(d) = dirs.pop() {
@@ -129,21 +126,28 @@ fn 渲染代码不直接读() {
                 dirs.push(p);
                 continue;
             }
-            // 测试和测试视图要摆场景，直接改
-            if !name.ends_with(".rs") || name.starts_with("scenario_") || name.ends_with("_play.rs") || name.ends_with("_view.rs") || name == "testkit.rs" || ALLOWED.contains(&name.as_str()) {
+            if !name.ends_with(".rs") || name.starts_with("scenario_") || name.ends_with("_play.rs") || name.ends_with("_view.rs") || name == "testkit.rs" {
                 continue;
             }
             files += 1;
             let text = std::fs::read_to_string(&p).unwrap();
-            // 文件末尾的单元测试不算
             let text = text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
-            for (i, l) in text.lines().enumerate() {
-                if reads(l) && !l.contains("权威的那一份") {
-                    bad.push(format!("{name}:{}: {}", i + 1, l.trim()));
-                }
-            }
+            out.extend(text.lines().enumerate().map(|(i, l)| (name.clone(), i + 1, l.to_string())));
         }
     }
     assert!(files > 50, "前提：扫到了源码，只有 {files} 个文件");
+    out
+}
+
+// embedded-server / 画面读由包更新的副本 / 渲染代码不直接读
+#[test]
+fn 渲染代码不直接读() {
+    assert!(reads("let t = self.camera.game.time.view(pt);") && reads("let r = lv.weather.levels(pt);"));
+    assert!(!reads("let t = self.camera.replica.level.clock.view(pt);"));
+    let bad: Vec<_> = sources()
+        .into_iter()
+        .filter(|(name, _, l)| !ALLOWED.contains(&name.as_str()) && reads(l) && !l.contains("权威的那一份"))
+        .map(|(name, i, l)| format!("{name}:{i}: {}", l.trim()))
+        .collect();
     assert!(bad.is_empty(), "时间和天气要从 Controller::replica 读；确实要改权威的，行尾注明「权威的那一份」：\n{}", bad.join("\n"));
 }

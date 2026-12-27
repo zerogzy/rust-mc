@@ -177,3 +177,5 @@ pub use sim::rules::{Ids, rules};
 pub use sim::rules::Recipe as BookRecipe;
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
+/// 模组消息（mod-payloads）。
+pub mod payload;

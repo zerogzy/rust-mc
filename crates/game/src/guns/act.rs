@@ -16,7 +16,8 @@ use crate::{Game, Show, Source, Ticked};
 #[derive(Clone, Debug)]
 pub enum GunAct {
     /// 打一次。`eye` = 本地这一帧的眼睛；`muzzle` = 枪口（弹道从这画，火箭从这出去）；`dirs` = 散布以后每一发往哪；
-    /// `target` = 锁定的动物；`seen` = 本地画面上这时显示的是第几刻（插值以后的；留给延迟补偿，现在不用）。
+    /// `target` = 锁定的动物；`seen` = 本地画面上的生物这时在服务器的第几刻
+    /// （`Mobs::tick_count`，插值以后的，带小数），0 = 没说。
     Fire { off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: Vec<DVec3>, target: Option<u32>, seen: f64 },
     /// 装进去几发。
     Load { off: bool, count: u32 },
@@ -41,6 +42,13 @@ pub struct Arms {
     busy: bool,
     /// 下一个飞行物的编号。
     next: u32,
+}
+
+impl Arms {
+    /// 换了人以后（`Game::as_player`）：飞行物的编号大家接着同一个数往下编，本地按编号认它们。
+    pub(crate) fn keep_numbering(&mut self, other: &mut Arms) {
+        std::mem::swap(&mut self.next, &mut other.next);
+    }
 }
 
 /// 眼睛、枪口离玩家最远多少格。
@@ -83,7 +91,7 @@ impl Game {
             return;
         }
         match a {
-            GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen: _ } => self.gun_fire(off, aiming, eye, muzzle, &dirs, target, w),
+            GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen } => self.gun_fire(off, aiming, eye, muzzle, &dirs, target, seen, w),
             GunAct::Load { off, count } => {
                 let Some(b) = self.gun_in(off).map(|s| stack::build(s)).filter(|b| !b.endless()) else { return };
                 let creative = self.player.mode == GameMode::Creative;
@@ -123,11 +131,14 @@ impl Game {
                     self.inv.draw(slot);
                 }
             }
-            GunAct::Hold { aiming, busy } => {
-                (self.arms.aiming, self.arms.busy) = (aiming, busy);
-                self.player.sprinting &= !aiming;
-            }
+            GunAct::Hold { aiming, busy } => self.hold_gun(aiming, busy),
         }
+    }
+
+    /// 主手的枪瞄着、忙着没有。影子的 `Game` 也要知道：自己的身体能不能疾跑看它。
+    pub fn hold_gun(&mut self, aiming: bool, busy: bool) {
+        (self.arms.aiming, self.arms.busy) = (aiming, busy);
+        self.player.sprinting &= !aiming;
     }
 
     /// 这只手里的枪。
@@ -150,7 +161,7 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn gun_fire(&mut self, off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: &[DVec3], target: Option<u32>, w: &mut impl EditWorld) {
+    fn gun_fire(&mut self, off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: &[DVec3], target: Option<u32>, seen: f64, w: &mut impl EditWorld) {
         let Some(b) = self.gun_in(off).map(|s| stack::build(s)) else { return };
         let (g, loaded) = (b.gun(), b.loaded());
         let Some(mode) = b.mode() else { return };
@@ -180,8 +191,12 @@ impl Game {
             return;
         }
         let range = mode.range.min(self.client.view_distance as f64 * 16.0).min(if aiming { f64::MAX } else { 100.0 });
-        // 延迟补偿（以后）：这里换成 `seen` 那一刻的
         let mut bodies = shoot::bodies(&self.mobs, self.ride, eye, range);
+        if let Some(then) = self.past.seen_by(self.id, seen) {
+            for b in &mut bodies {
+                b.bbox = then.of(b.id).unwrap_or(b.bbox);
+            }
+        }
         let effects = b.effects(When::Hit);
         for &dir in dirs {
             let hit = shoot::trace(w, &bodies, eye, dir, range, true);

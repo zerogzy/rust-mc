@@ -90,6 +90,32 @@ fn 打中动物() {
     assert!(g.shows.iter().any(|s| matches!(s, Show::GunHit { at, .. } if (at.z - 8.0).abs() < 1.5)), "应有弹道，到牛身上为止：{:?}", g.shows);
 }
 
+// lag-compensation / 即时命中的枪同样倒回 / 枪打跑动的生物
+#[test]
+fn 枪打跑动的生物() {
+    let (mut g, mut w) = armed("ak47", 30);
+    g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 8.5), false, false);
+    let full = g.mobs.list[0].health;
+    // 每刻横着跑两格
+    let at = |t: u64| DVec3::new(0.5 + 2.0 * t as f64, 64.0, 8.5);
+    for t in 1..=4 {
+        tick(&mut g, &mut w);
+        assert_eq!(g.mobs.tick_count(), t, "前提：生物走了一刻");
+        g.mobs.list[0].pos = at(t);
+        g.past.record(&g.mobs);
+    }
+    g.past.set_rtt([(g.id, std::time::Duration::from_millis(50))].into_iter());
+    let eye = eye(&g);
+    let mut shoot = |g: &mut Game, seen: f64| {
+        let dirs = vec![(at(2) + DVec3::Y * 0.7 - eye).normalize()];
+        g.act(Action::Gun(GunAct::Fire { off: false, aiming: true, eye, muzzle: eye + DVec3::Z, dirs, target: None, seen }), &mut w);
+        g.mobs.list[0].health
+    };
+    assert_eq!(shoot(&mut g, 0.0), full, "对照：没说时刻的按现在算，打空");
+    assert!(shoot(&mut g, 2.0) < full, "应打中画面上的那一只");
+    assert_eq!(g.mobs.list[0].pos, at(4), "它留在现在的位置上");
+}
+
 // game-authority / 枪由权威一侧结算 / 没有弹药
 #[test]
 fn 没有弹药() {

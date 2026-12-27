@@ -9,6 +9,7 @@ use world::visual::{Look, qflag, visuals};
 
 use crate::blockitem::{self, Verts};
 use crate::gui::{Gui, canvas, sign::text_color};
+use crate::replica::block_entity::BlockEntities;
 
 /// 告示牌的字、小物件最远画到多少格（原版方块实体 64 格）。
 const FAR: f64 = 64.0;
@@ -191,7 +192,8 @@ fn board_text(out: &mut Verts, gui: &mut Gui, s: &Sign, m: Mat4, max_w: f32, max
     }
 }
 
-pub fn emit(out: &mut Verts, lv: &Level, lids: &crate::lids::Lids, home: &crate::home::Rig, gui: &mut Gui, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, seat: Option<(IVec3, f32)>, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+/// `seen` = 副本里的方块实体；别的（下落的方块、活塞、时间）还从 `lv` 读。
+pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lids::Lids, home: &crate::home::Rig, gui: &mut Gui, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, seat: Option<(IVec3, f32)>, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     let l = |p: DVec3| {
         let (s, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         [s as f32 / 15.0, b as f32 / 15.0]
@@ -199,7 +201,7 @@ pub fn emit(out: &mut Verts, lv: &Level, lids: &crate::lids::Lids, home: &crate:
     let place = |p: DVec3| Mat4::from_translation((p - cam).as_vec3());
     let turn = |yaw: f32| Mat4::from_rotation_y(yaw.to_radians());
     let shift = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z));
-    for (&p, be) in &lv.entities {
+    for (p, be) in seen.iter() {
         let full = be.sign.as_ref().is_some_and(|s| s.text.iter().flatten().any(|t| !t.is_empty()));
         let c = p.as_dvec3() + 0.5;
         let far = c.distance_squared(cam);
@@ -216,7 +218,7 @@ pub fn emit(out: &mut Verts, lv: &Level, lids: &crate::lids::Lids, home: &crate:
             Kind::IeMultiblock => crate::iedyn::emit(out, gui, &get, p, id, be, base, l(c), pt, far),
             Kind::Tech if matches!(sim::tech::tk(id), sim::tech::Tk::Mek(_)) => crate::mekdyn::emit(out, gui, p, id, be, base, l(c), pt),
             Kind::Tech => {
-                let v0 = |q: IVec3| lv.entities.get(&q).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[0]);
+                let v0 = |q: IVec3| seen.get(q).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[0]);
                 let around = crate::conveyor::Around { get: &get, v0: &v0 };
                 crate::iedyn::emit_tech(out, p, id, be, base, l(c), pt, &around, far)
             }
@@ -1063,7 +1065,7 @@ pub fn emit(out: &mut Verts, lv: &Level, lids: &crate::lids::Lids, home: &crate:
                     blockitem::emit(out, look, &at, &Mat4::IDENTITY, lit, false);
                 }
             }
-            _ if be.home.is_some() => crate::home::draw::emit(out, lv, home, p, id, be, base, l(c), pt),
+            _ if be.home.is_some() => crate::home::draw::emit(out, seen, home, p, id, be, base, l(c), pt),
             _ => {}
         }
     }

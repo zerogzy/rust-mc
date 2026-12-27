@@ -2,15 +2,15 @@
 
 use gfx::EntityVertex;
 use glam::{DVec3, IVec3, Vec3};
-use sim::furniture::power::{MAX_LENGTH, RADIUS, max_links, node_half};
+use sim::furniture::power::{Homes, MAX_LENGTH, RADIUS, max_links, node_half};
 use sim::furniture::{Home, SOURCE};
-use sim::level::Level;
 use std::collections::{HashMap, HashSet};
 
 use super::draw::quad;
 use crate::blockitem::{Verts, tex_info};
 use crate::gui::{Gui, canvas::Canvas};
 use crate::interact::Wire;
+use crate::replica::block_entity::BlockEntities;
 
 /// 多远的接线点还画。
 const FAR: f64 = 48.0;
@@ -74,37 +74,37 @@ fn inside(z: &[DVec3; 2], p: DVec3) -> bool {
 struct Nets(HashMap<IVec3, HashSet<IVec3>>);
 
 impl Nets {
-    fn of(&self, lv: &Level, p: IVec3) -> HashSet<IVec3> {
-        if lv.wired(p).is_some_and(|h| h.node == SOURCE) {
+    fn of(&self, seen: &BlockEntities, p: IVec3) -> HashSet<IVec3> {
+        if seen.wired(p).is_some_and(|h| h.node == SOURCE) {
             return HashSet::from([p]);
         }
         self.0.iter().filter(|(_, n)| n.contains(&p)).map(|n| *n.0).collect()
     }
 
     /// 两头归不同的发电机管，而且有一头出了其中一台的范围。
-    fn crossing(&self, lv: &Level, a: IVec3, b: IVec3) -> bool {
-        let (x, y) = (self.of(lv, a), self.of(lv, b));
+    fn crossing(&self, seen: &BlockEntities, a: IVec3, b: IVec3) -> bool {
+        let (x, y) = (self.of(seen,a), self.of(seen,b));
         x != y && x.symmetric_difference(&y).any(|s| !inside(&zone(*s), mid(a)) || !inside(&zone(*s), mid(b)))
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn emit(out: &mut Verts, lv: &Level, wire: Option<Wire>, linking: Option<IVec3>, cam: DVec3, eye: DVec3, look: DVec3, secs: f64) {
-    let near: Vec<(IVec3, &Home)> = lv.entities.iter().filter(|(p, _)| mid(**p).distance_squared(cam) < FAR * FAR).filter_map(|(&p, b)| Some((p, b.home.as_deref().filter(|h| h.node > 0)?))).collect();
-    let nets = Nets(lv.entities.iter().filter(|(_, b)| b.home.as_ref().is_some_and(|h| h.node == SOURCE)).map(|(&p, _)| (p, lv.network(p).into_iter().collect())).collect());
+pub fn emit(out: &mut Verts, seen: &BlockEntities, wire: Option<Wire>, linking: Option<IVec3>, cam: DVec3, eye: DVec3, look: DVec3, secs: f64) {
+    let near: Vec<(IVec3, &Home)> = seen.iter().filter(|(p, _)| mid(*p).distance_squared(cam) < FAR * FAR).filter_map(|(p, b)|Some((p, b.home.as_deref().filter(|h| h.node > 0)?))).collect();
+    let nets = Nets(seen.iter().filter(|(_, b)| b.home.as_ref().is_some_and(|h| h.node == SOURCE)).map(|(p, _)|(p, seen.network(p).into_iter().collect())).collect());
     let target = match wire {
         Some(Wire::Node(p)) => Some(p),
         _ => None,
     };
-    let can = |to: IVec3| linking.is_some_and(|from| from != to && lv.can_link(from, to).is_ok());
+    let can = |to: IVec3| linking.is_some_and(|from| from != to && seen.can_link(from, to).is_ok());
     let end = linking.map(|_| target.filter(|&t| can(t)).map_or(eye + look * 1.5, mid));
     // 这根线、这个点归哪几台发电机
     let mut sources: Vec<IVec3> = match (linking, wire) {
         (Some(from), _) => {
-            let s = nets.of(lv, from);
-            if s.is_empty() { target.map(|t| nets.of(lv, t)).unwrap_or_default() } else { s }.into_iter().collect()
+            let s = nets.of(seen,from);
+            if s.is_empty() { target.map(|t| nets.of(seen,t)).unwrap_or_default() } else { s }.into_iter().collect()
         }
-        (None, Some(Wire::Link(a, b))) if !nets.crossing(lv, a, b) => nets.of(lv, a).symmetric_difference(&nets.of(lv, b)).copied().take(1).collect(),
+        (None, Some(Wire::Link(a, b))) if !nets.crossing(seen,a, b) => nets.of(seen,a).symmetric_difference(&nets.of(seen,b)).copied().take(1).collect(),
         _ => Vec::new(),
     };
     sources.sort_by_key(|p| p.to_array());
@@ -138,9 +138,9 @@ pub fn emit(out: &mut Verts, lv: &Level, wire: Option<Wire>, linking: Option<IVe
             if p.to_array() > q.to_array() && mid(q).distance_squared(cam) < FAR * FAR {
                 continue;
             }
-            let c = if nets.crossing(lv, p, q) {
+            let c = if nets.crossing(seen,p, q) {
                 BAD
-            } else if h.powered && lv.wired(q).is_some_and(|o| o.powered) {
+            } else if h.powered && seen.wired(q).is_some_and(|o| o.powered) {
                 POWERED
             } else {
                 PLAIN
@@ -222,12 +222,12 @@ fn cut(r: [f64; 4], c: [f64; 4]) -> Vec<[f64; 4]> {
 }
 
 /// 准星下面的小字：拿着扳手看接线点有几根线、为什么接不上；空手看电器是不是没电。
-pub fn hud(gui: &mut Gui, cv: &mut Canvas, lv: &Level, held: bool, wire: Option<Wire>, linking: Option<IVec3>, aimed: Option<IVec3>) {
+pub fn hud(gui: &mut Gui, cv: &mut Canvas, seen: &BlockEntities, held: bool, wire: Option<Wire>, linking: Option<IVec3>, aimed: Option<IVec3>) {
     if held {
         let Some(Wire::Node(t)) = wire else { return };
-        let Some(h) = lv.wired(t) else { return };
+        let Some(h) = seen.wired(t) else { return };
         if let Some(from) = linking.filter(|f| *f != t)
-            && let Err(k) = lv.can_link(from, t)
+            && let Err(k) = seen.can_link(from, t)
             && k != "furniture.link_already_connected"
         {
             let s = gui.tr(k);
@@ -236,16 +236,16 @@ pub fn hud(gui: &mut Gui, cv: &mut Canvas, lv: &Level, held: bool, wire: Option<
         let s = format!("{}/{}", h.links.len(), max_links(h.node));
         return label(gui, cv, &s, [0.0, 10.0]);
     }
-    if let Some(s) = aimed.and_then(|p| lv.entities.get(&p)).filter(|b| b.items.len() == 18).and_then(|b| b.items[0]) {
+    if let Some(s) = aimed.and_then(|p| seen.get(p)).filter(|b| b.items.len() == 18).and_then(|b| b.items[0]) {
         // 储物罐：里面是什么、几个
-        let n = aimed.and_then(|p| lv.entities.get(&p)).map_or(0, |b| b.items.iter().flatten().count());
+        let n = aimed.and_then(|p| seen.get(p)).map_or(0, |b| b.items.iter().flatten().count());
         let s = format!("{} × {n}", gui.stack_name(&s));
         let w = gui.text_width(&s);
         let (x, y) = (((gui.size.0 - w) / 2.0).floor(), (gui.size.1 / 2.0).floor() + 14.0);
         cv.fill(x - 3.0, y - 3.0, x + w + 3.0, y + 11.0, 0x7700_0000);
         return gui.text(cv, &s, x, y, 0xFFFF_FFFF, true);
     }
-    if aimed.and_then(|p| lv.wired(p)).is_some_and(|h| h.node != SOURCE && !h.powered) {
+    if aimed.and_then(|p| seen.wired(p)).is_some_and(|h| h.node != SOURCE && !h.powered) {
         let s = gui.tr("furniture.no_power");
         label(gui, cv, &s, [20.0, 20.0]);
     }

@@ -6,6 +6,7 @@
 
 mod advancement;
 mod args;
+mod attribute_nbt;
 mod block_nbt;
 mod clock;
 mod cmd;
@@ -13,6 +14,8 @@ mod component;
 mod conditions;
 mod coords;
 mod criteria;
+pub mod dialog;
+pub mod display;
 pub mod entities;
 mod entity;
 mod entity_nbt;
@@ -24,6 +27,7 @@ mod item_test;
 mod loot;
 pub mod nbt;
 mod numbers;
+mod own;
 pub mod packs;
 mod particle_args;
 pub mod path;
@@ -31,6 +35,7 @@ mod riding;
 pub mod scoreboard;
 mod selector;
 mod server;
+pub mod share;
 mod slots;
 pub mod snbt;
 mod source;
@@ -42,10 +47,11 @@ mod usage;
 
 pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
 pub use cmd::poi_tags;
-pub use component::Line;
+pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use own::Own;
 pub use spectating::Watching;
 pub use scoreboard::Sidebar;
 pub use server::{Ban, NameAndId, ServerHost};
@@ -55,7 +61,7 @@ use crate::hooks::Hooks;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use crate::item::Slot;
 use crate::level::{Level, View};
-use crate::mob::Mobs;
+use crate::mob::{Mobs, PLAYER};
 use crate::place::Edits;
 use crate::player::Player;
 use glam::DVec3;
@@ -112,9 +118,11 @@ pub trait Host {
     fn give(&mut self, s: crate::item::Stack) -> u8;
     /// 玩家被传送了：位置已经改好。
     fn teleported(&mut self) {}
-    /// 聊天栏多一行。
+    /// 玩家的聊天栏多一行。
     fn message(&mut self, text: String, color: Option<u32>);
     fn title(&mut self, t: TitleCmd);
+    /// 给玩家打开这个对话框，None 是关掉。没有界面的宿主不用管。
+    fn dialog(&mut self, _d: Option<std::sync::Arc<dialog::Dialog>>) {}
     /// 语言键和参数变成字；没有这个键时返回键本身。
     fn translate(&self, key: &str, args: &[String]) -> String;
     /// 物品显示的名字。
@@ -157,8 +165,33 @@ pub trait Host {
     fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
         None
     }
+    /// 同 [`Self::column`]，没加载就当场生成一份只读的（`/spreadplayers` 看远处的地面）；生成不了是 None。
+    fn peek(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.column(cx, cz)
+    }
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
+
+    /// 在场的玩家的实体编号，按进来的先后。[`Self::player`] 这些没写是谁的方法，说的都是正换在上面的那个人
+    /// （openspec 变更 commands-online design.md D2）。
+    fn ids(&self) -> Vec<u32> {
+        vec![PLAYER]
+    }
+    /// 这个人的身体；不在场是 None。
+    fn body(&self, id: u32) -> Option<&Player> {
+        (id == PLAYER).then(|| self.player())
+    }
+    fn body_mut(&mut self, id: u32) -> Option<&mut Player> {
+        (id == PLAYER).then(|| self.player_mut())
+    }
+    /// 这个人骑着哪只生物（[`Self::riding`]）。
+    fn ride_of(&self, id: u32) -> Option<u32> {
+        (id == PLAYER).then(|| self.riding()).flatten()
+    }
+    /// 把 `id` 换到上面来，`engine`（正在执行的引擎）里一人一份的东西一起换。已经在上面、不在场的不动，是 false。
+    fn turn(&mut self, _id: u32, _engine: &mut Commands) -> bool {
+        false
+    }
 
     /// 在线的玩家，按进来的先后：(UUID, 名字)。默认只有自己。
     fn players(&self) -> Vec<(u128, String)> {
@@ -173,6 +206,11 @@ pub trait Host {
         }
         here
     }
+    /// 在线的每个人聊天栏加一行（`PlayerList.broadcastSystemMessage`）。[`Self::message`] 只给轮到的那个人；
+    /// 只有一个人的宿主两样一样。
+    fn broadcast(&mut self, text: String, color: Option<u32>) {
+        self.message(text, color);
+    }
     /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
     fn player_limit(&self) -> i32 {
         8
@@ -180,6 +218,18 @@ pub trait Host {
     /// 专用服务器的名单、连接、存盘（管理命令用）；单人没有。
     fn server(&mut self) -> Option<&mut dyn ServerHost> {
         None
+    }
+    /// 对局域网开放着的端口（`MinecraftServer.getPort`）；没开放是 None（openspec 变更 open-to-lan）。
+    fn published(&self) -> Option<u16> {
+        None
+    }
+    /// 对局域网开放（`IntegratedServer.publishServer`），`port` 是 0 时由系统分配。得到端口；开不了是 None。
+    fn publish(&mut self, _guest_commands: bool, _port: u16) -> Option<u16> {
+        None
+    }
+    /// 不再开放，断开来客；本来就没开放是 false。
+    fn unpublish(&mut self) -> bool {
+        false
     }
     /// 不在这棵命令树里的指令（FTB 的、模组的）：(名字, 用法各一行)，`/help` 接在后面。只给有权限的。
     fn more_usage(&self, _level: PermissionLevel) -> Vec<(String, Vec<String>)> {
@@ -225,10 +275,10 @@ struct Scheduled {
 }
 
 /// 玩家的名字和 UUID：登录了是账号的角色，没登录是离线的 `Player`。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Me(std::sync::Arc<Who>);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Who {
     pub name: String,
     /// 从高到低四段，和 NBT 里的写法一样。
@@ -265,8 +315,12 @@ impl std::ops::Deref for Me {
 /// 命令引擎。
 #[derive(Default)]
 pub struct Commands {
-    /// 本地玩家是谁。
+    /// 正换在上面的玩家是谁；只有一个人时就是他。
     pub me: Me,
+    /// 他的实体编号；0 是 0 号位的 [`crate::mob::PLAYER`]。读用 [`Commands::myself`]。
+    pub who: u32,
+    /// 在场的人，按进来的先后；没有告诉过引擎时是空的，只认得 `me`。
+    people: Vec<(u32, Me)>,
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
@@ -303,6 +357,11 @@ pub struct Commands {
     /// 玩家的进度，和上一刻的玩家（advancements）。
     progress: advancement::Progress,
     watch: advancement::Watch,
+    /// 读过几次数据包；`progress` 照第几次的听的。
+    loads: u32,
+    listening: u32,
+    /// 血条、秒表、后处理效果（commands-display）。
+    display: display::Display,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
@@ -362,6 +421,39 @@ impl Commands {
         c
     }
 
+    /// 正换在上面的那个玩家。
+    pub fn myself(&self) -> EntityId {
+        EntityId::Player(if self.who == 0 { PLAYER } else { self.who })
+    }
+
+    /// 告诉引擎在场的各是谁，按进来的先后；每刻都会说一遍。
+    pub fn set_people<'a>(&mut self, people: impl Iterator<Item = (u32, &'a Me)> + Clone) {
+        let mut new = people.clone();
+        let same = self.people.iter().all(|old| new.next().is_some_and(|n| n.0 == old.0 && *n.1 == old.1));
+        if same && new.next().is_none() {
+            return;
+        }
+        self.people = people.map(|p| (p.0, p.1.clone())).collect();
+        // 队伍的成员按名字记，名字对着的编号变了
+        self.teams_changed = true;
+    }
+
+    /// 认得的玩家：正换在上面的在前。
+    fn known(&self) -> impl Iterator<Item = (EntityId, &Me)> {
+        let me = self.myself();
+        std::iter::once((me, &self.me)).chain(self.people.iter().map(|p| (EntityId::Player(p.0), &p.1)).filter(move |p| p.0 != me))
+    }
+
+    /// 这个编号的玩家是谁。
+    pub(crate) fn person(&self, id: u32) -> Option<&Me> {
+        self.known().find(|p| p.0 == EntityId::Player(id)).map(|p| p.1)
+    }
+
+    /// 叫这个名字的玩家。
+    pub(crate) fn named(&self, name: &str) -> Option<EntityId> {
+        self.known().find(|p| p.1.name == name).map(|p| p.0)
+    }
+
     pub fn packs(&self) -> &Packs {
         &self.packs
     }
@@ -384,7 +476,8 @@ impl Commands {
     /// 打开容器前调：方块还记着战利品表时掷一次，把东西装进去（`RandomizableContainer.unpackLootTable`）。
     pub fn unpack_loot(&mut self, host: &mut dyn Host, at: glam::IVec3) {
         if host.level().entities.get(&at).is_some_and(|b| b.loot.is_some()) {
-            cmd::unpack_loot(&mut exec::Ctx::new(self, host), at, Some(EntityId::Player));
+            let me = self.myself();
+            cmd::unpack_loot(&mut exec::Ctx::new(self, host), at, Some(me));
         }
     }
 
@@ -410,6 +503,7 @@ impl Commands {
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
         self.fresh = true;
+        self.loads += 1;
         self.relisten();
     }
 
@@ -437,7 +531,8 @@ impl Commands {
 
     /// 玩家执行一行（不带斜杠）。
     pub fn execute(&mut self, host: &mut dyn Host, line: &str, level: PermissionLevel) -> Outcome {
-        self.execute_as(host, line, level, |host| Source::player(host, level))
+        let me = self.myself();
+        self.execute_as(host, line, level, |host| Source::player(host, me, level))
     }
 
     /// 服务器的控制台执行一行（不带斜杠），4 级。
@@ -492,7 +587,21 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
-        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name)
+        self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name, &|n| match n {
+            args::Named::BossBar => self.display.bars.iter().map(|b| b.id.clone()).collect(),
+            args::Named::Stopwatch => self.display.watches.keys().cloned().collect(),
+            args::Named::PostEffect => display::POST_EFFECTS.map(str::to_string).to_vec(),
+        })
+    }
+
+    /// 载入了的对话框。
+    pub fn dialogs(&self) -> &std::sync::Arc<dialog::Dialogs> {
+        &self.lib.book.dialogs
+    }
+
+    /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
+    pub fn share(&self, level: PermissionLevel, keep: &dyn Fn(&str) -> bool, out: &mut share::SharedTree) {
+        self.tree().share(level, keep, out);
     }
 
     /// 每刻一次，在世界更新之前（`ServerFunctionManager.tick`）。
@@ -511,6 +620,7 @@ impl Commands {
         if host.level().tick.runs() && host.level().game_rules.on(crate::gamerules::Rule::ADVANCE_TIME) {
             self.clocks.the_end.tick();
         }
+        self.name_transmitters(host);
         self.sync_teams(host);
     }
 
@@ -595,12 +705,15 @@ impl Commands {
     // ---------------- 存档（vanilla-commands design.md D8、commands-entity-data「Migration Plan」） ----------------
 
     /// 存成 json。`mobs`、`items` 是一起存进存档的生物、掉落物的编号，按存的次序：编号读档后会变，它们的 UUID、标签、
-    /// 多出来的 NBT 记的是第几个。`now` 是世界时间。
+    /// 多出来的 NBT 记的是第几个。`now` 是世界时间。玩家只写正换在上面的那个人（房主）；专用服务器没有房主，一个也不写，
+    /// 各人的在 [`Self::save_own`]。
     pub fn save(&self, mobs: &[u32], items: &[u32], now: u64) -> Value {
         let nth = |list: &[u32], id: u32| list.iter().position(|x| *x == id);
+        let hosted = !self.lib.setup.dedicated;
         let key = |id: &EntityId| {
             Some(match *id {
-                EntityId::Player => "player".to_string(),
+                EntityId::Player(_) if hosted && *id == self.myself() => "player".to_string(),
+                EntityId::Player(_) => return None,
                 EntityId::Mob(n) => format!("mob:{}", nth(mobs, n)?),
                 EntityId::Item(n) => format!("item:{}", nth(items, n)?),
                 EntityId::Thing(n) => format!("thing:{n}"),
@@ -631,10 +744,10 @@ impl Commands {
         if !riding.is_empty() {
             v["riding"] = json!(riding);
         }
-        if !self.recipes.is_empty() {
+        if hosted && !self.recipes.is_empty() {
             v["recipes"] = json!(*self.recipes);
         }
-        if let Some(p) = self.save_progress() {
+        if let Some(p) = self.save_progress().filter(|_| hosted) {
             v["advancements"] = p;
         }
         if self.clocks != Default::default() {
@@ -642,6 +755,9 @@ impl Commands {
         }
         if !things.is_empty() {
             v["things"] = json!(things);
+        }
+        if let Some(d) = self.display.save(hosted) {
+            v["display"] = json!(d);
         }
         v
     }
@@ -662,8 +778,12 @@ impl Commands {
         self.scoreboard = part(v, "scoreboard");
         self.teams_changed = true;
         self.clocks = part(v, "clocks");
-        self.recipes = Arc::new(part(v, "recipes"));
-        self.restore_progress(v.get("advancements"));
+        // 专用服务器的旧存档里写着的是当时 0 号位那个人的，不知道是谁
+        let hosted = !self.lib.setup.dedicated;
+        if hosted {
+            self.recipes = Arc::new(part(v, "recipes"));
+            self.restore_progress(v.get("advancements"));
+        }
         self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
@@ -684,12 +804,13 @@ impl Commands {
         }
         self.things.sort_by_key(|t| t.id);
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
+        let me = self.myself();
         let find = |key: &str| {
             let (kind, n) = key.split_once(':').unwrap_or((key, "0"));
             let n = n.parse::<usize>().ok()?;
             let live = |list: &[u32]| list.get(n).copied().filter(|id| *id != u32::MAX);
             match kind {
-                "player" => Some(EntityId::Player),
+                "player" => hosted.then_some(me),
                 "mob" => live(mobs).map(EntityId::Mob),
                 "item" => live(items).map(EntityId::Item),
                 "thing" => Some(EntityId::Thing(n as u32)),
@@ -713,5 +834,9 @@ impl Commands {
         self.schedule = part::<Vec<(String, u64)>>(v, "schedule").into_iter().map(|(id, left)| Scheduled { at: now + left, id }).collect();
         self.schedule.sort_by_key(|s| s.at);
         self.sequences = part(v, "random");
+        self.display = part::<display::Saved>(v, "display").into();
+        if !hosted {
+            self.display.effects.clear();
+        }
     }
 }

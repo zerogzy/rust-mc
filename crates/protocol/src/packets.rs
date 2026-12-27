@@ -581,7 +581,8 @@ impl Protocols {
             .add_packet("neoforge:feature_flags", list(IDENTIFIER).map(FeatureFlagData, |f| f.0.clone()), CONTROL);
 
         let modded = PacketSpec::on(PacketChannel::Payload);
-        let play_in = payload(new(Play, Serverbound), Play, modded)
+        // 客户端发的和它的动作走一条通道：先换快捷栏再发消息的，到了也是这个次序（原版只有一条连接，本来就是）
+        let play_in = payload(new(Play, Serverbound), Play, PacketSpec::on(PacketChannel::PlayerAction))
             .add_packet("minecraft:configuration_acknowledged", unit(ConfigurationAcknowledged), CONTROL.terminal())
             .add_packet("minecraft:client_information", client_information(), CONTROL)
             .add_packet("minecraft:keep_alive", keep_alive(), CONTROL)
