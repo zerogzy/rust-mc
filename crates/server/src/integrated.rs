@@ -1,0 +1,339 @@
+//! 单人的服务端在自己的线程上（openspec 变更 server-thread）。照 26.3 `IntegratedServer`、`MinecraftServer.runServer`。
+//!
+//! 世界（`Game`、区块、光照、存档）都在那个线程里，外面只有句柄 [`IntegratedServer`]；本地玩家经内存连接进来，和连别人的
+//! 服务器走同一条路。
+
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use game::Game;
+use protocol::{ClientConnection, Component, GameProfile};
+use sim::mob::PLAYER;
+use sim::player::GameMode;
+use world::terrain_gen::Terrain;
+use world::wire::View;
+
+use crate::dedicated::WorldSetup;
+use crate::dedicated::level::Level;
+use crate::lan::{Lan, LanOptions, MAX_PLAYERS};
+use crate::level_server::Server;
+use crate::play;
+use crate::world::StoreEdit;
+use crate::world::session::{Create, Place};
+
+/// 落后超过这么久就跳过去，不追。和专用服务器一样。
+const MAX_BEHIND: Duration = Duration::from_secs(2);
+/// 停着的时候多久看一次有没有局域网的包。本地玩家的由 [`IntegratedServer::wake`] 叫醒。
+const IDLE: Duration = Duration::from_millis(50);
+
+/// 开世界要的。
+pub struct Opening {
+    pub setup: WorldSetup,
+    /// 放存档的目录；None = 不读写存档。
+    pub saves: Option<PathBuf>,
+    /// 世界的目录名。
+    pub dir_name: String,
+    /// 没有存档时照它新建。
+    pub new: Create,
+    /// 结构另外从这些包读。
+    pub extra_packs: Vec<PathBuf>,
+    /// `debug` 命令写报告的目录。
+    pub debug: Option<PathBuf>,
+    /// 房主站在哪。
+    pub place: Place,
+    /// 一天里的时刻；None = 存档里的。
+    pub time: Option<f64>,
+    /// 加载多远（区块）。
+    pub view: i32,
+    pub sim_radius: i32,
+    pub me: GameProfile,
+    /// 对局域网开放时用的；None = 开放不了。
+    pub lan: Option<LanOptions>,
+}
+
+/// 开好的世界，客户端那边要的。
+pub struct Started {
+    pub server: IntegratedServer,
+    /// 已经在游戏阶段，`login` 和第一次传送在路上。
+    pub connection: ClientConnection,
+    pub terrain: Arc<Terrain>,
+    pub seed: i64,
+    pub name: String,
+}
+
+type Job = Box<dyn FnOnce(&mut Game, &mut StoreEdit) + Send>;
+
+enum Order {
+    /// 本地玩家发了包。
+    Wake,
+    Pause(bool),
+    /// 加载多远、模拟多远。
+    View(i32, i32),
+    Save,
+    Run(Job),
+    Stop,
+}
+
+/// 服务端线程的句柄。丢掉等于 [`Self::close`]。
+pub struct IntegratedServer {
+    orders: Sender<Order>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl IntegratedServer {
+    /// 在新的线程上开世界，等它开好。开不了时返回原因，线程已经结束。
+    pub fn start(opening: Opening) -> Result<Started, String> {
+        let (orders, inbox) = channel();
+        let (tell, opened) = channel();
+        let thread = std::thread::Builder::new()
+            .name("server".into())
+            .spawn(move || {
+                let (mut world, first) = match World::open(opening) {
+                    Ok(x) => x,
+                    Err(why) => {
+                        let _ = tell.send(Err(why));
+                        return;
+                    }
+                };
+                // 等的人不在了就不用跑
+                if tell.send(Ok(first)).is_ok() {
+                    world.run(&inbox);
+                }
+            })
+            .map_err(|e| format!("服务端的线程起不来：{e}"))?;
+        let first = opened.recv().unwrap_or_else(|_| Err("开世界时出错了，见日志".into()));
+        match first {
+            Ok(First { connection, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread) }, connection, terrain, seed, name }),
+            Err(why) => {
+                let _ = thread.join();
+                Err(why)
+            }
+        }
+    }
+
+    /// 线程出错结束了的，说什么都没有用；客户端从连接断开知道。
+    fn order(&self, order: Order) {
+        let _ = self.orders.send(order);
+    }
+
+    /// 本地玩家发了包，叫它马上办，不等下一刻。每帧发完一次调一次就够。
+    pub fn wake(&self) {
+        self.order(Order::Wake);
+    }
+
+    /// 菜单开着，停不停。对局域网开放着的不停。
+    pub fn pause(&self, on: bool) {
+        self.order(Order::Pause(on));
+    }
+
+    /// 改了视距：加载多远、模拟多远。
+    pub fn set_view(&self, view: i32, sim_radius: i32) {
+        self.order(Order::View(view, sim_radius));
+    }
+
+    pub fn save(&self) {
+        self.order(Order::Save);
+    }
+
+    /// 在服务端线程上跑一段，等结果。只给测试视图、摆场景和试玩用：要等那边手上的一刻走完，平常的一帧里不许调。
+    /// None = 那边已经出错结束了。
+    pub fn with<R: Send + 'static>(&self, f: impl FnOnce(&mut Game, &mut StoreEdit) -> R + Send + 'static) -> Option<R> {
+        let (tell, result) = channel();
+        self.order(Order::Run(Box::new(move |g, w| _ = tell.send(f(g, w)))));
+        result.recv().ok()
+    }
+
+    /// 断开来客、存盘、结束线程，都做完了才返回。
+    pub fn close(mut self) {
+        self.stop();
+    }
+
+    fn stop(&mut self) {
+        self.order(Order::Stop);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for IntegratedServer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+struct First {
+    connection: ClientConnection,
+    terrain: Arc<Terrain>,
+    seed: i64,
+    name: String,
+}
+
+struct World {
+    level: Level,
+    server: Server,
+    /// 客户端要停。
+    asked: bool,
+    /// 真的停着。
+    paused: bool,
+    save_failed: bool,
+}
+
+impl World {
+    fn open(o: Opening) -> Result<(World, First), String> {
+        let mut level = Level::host(&o)?;
+        let (mut server, connection) = Server::embedded(o.me)?;
+        if let Some(options) = o.lan {
+            let lan = Lan::new(options);
+            server.lan = Some(lan.clone());
+            level.game.lan.host = Some(Box::new(lan));
+        }
+        let mode = level.game.body_of(PLAYER).map_or(GameMode::Survival, |p| p.mode);
+        for p in &server.players {
+            let _ = p.connection.send(play::login(PLAYER, mode, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
+        }
+        let first = First { connection, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
+        Ok((World { level, server, asked: false, paused: false, save_failed: false }, first))
+    }
+
+    /// 跑到叫停或者出错。
+    fn run(&mut self, inbox: &Receiver<Order>) {
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            self.serve(inbox);
+            self.finish();
+        }));
+        if let Err(e) = ended {
+            // 世界可能只改了一半，不再存；上一次交给后台写的让它写完
+            let why = format!("单人的服务端出错了：{}", message(&*e));
+            eprintln!("{why}");
+            for p in &self.server.players {
+                p.connection.disconnect(Component::literal(why.clone()));
+            }
+            self.level.abandon();
+        }
+    }
+
+    fn serve(&mut self, inbox: &Receiver<Order>) {
+        let mut next = Instant::now();
+        loop {
+            // 没到点就等，等的时候来了包当场办（`MinecraftServer.waitUntilNextTick`）
+            let wait = if self.paused { IDLE } else { next.saturating_duration_since(Instant::now()) };
+            let mut order = match inbox.recv_timeout(wait) {
+                Ok(o) => Some(o),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            let mut between = order.is_some() || self.paused;
+            while let Some(o) = order {
+                match o {
+                    Order::Wake => {}
+                    Order::Pause(on) => self.asked = on,
+                    Order::View(view, sim_radius) => self.level.set_view(view, sim_radius),
+                    Order::Save => self.level.save(),
+                    Order::Run(f) => f(&mut self.level.game, &mut self.level.edit),
+                    Order::Stop => return,
+                }
+                order = inbox.try_recv().ok();
+            }
+            let now = Instant::now();
+            let stop = self.asked && self.level.game.lan.port().is_none();
+            if stop != self.paused {
+                self.paused = stop;
+                if stop {
+                    self.level.save();
+                } else {
+                    // 停着的那些刻不补
+                    next = now;
+                }
+            }
+            if !self.paused && now >= next {
+                self.tick();
+                between = false;
+                next += Duration::from_secs_f64(self.level.game.lv.tick.seconds_per_tick());
+                let now = Instant::now();
+                if now > next + MAX_BEHIND {
+                    eprintln!("世界跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis());
+                    next = now;
+                }
+            }
+            if between {
+                self.between();
+            }
+        }
+    }
+
+    /// 收包、进出、办请求。
+    fn arrive(&mut self) {
+        self.server.receive_embedded(&mut self.level.game);
+        self.level.admit(&mut self.server);
+        self.server.requests_embedded(&mut self.level.game, &mut self.level.edit);
+    }
+
+    /// 两刻之间：办掉到了的包，改了什么当场发回去。
+    fn between(&mut self) {
+        self.arrive();
+        let Level { game, edit, .. } = &mut self.level;
+        self.server.chat(game);
+        self.server.effects(game, None, &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.send_changes(game);
+        self.send_chunks(false);
+    }
+
+    fn tick(&mut self) {
+        self.arrive();
+        self.level.tick(0, true);
+        let failed = self.level.save_failed();
+        if failed && !self.save_failed {
+            eprintln!("世界没有存成，下次存盘再写");
+        }
+        self.save_failed = failed;
+        let Level { game, edit, round, .. } = &mut self.level;
+        self.server.chat(game);
+        self.server.effects_of(game, round, &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.send(game);
+        self.server.send_positions(game);
+        self.send_chunks(true);
+        let Level { game, edit, opened, .. } = &mut self.level;
+        self.server.send_block_entities(&game.lv, &edit.store);
+        self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+    }
+
+    /// `due` = 走过一刻了，来客这一刻还能再收一批。
+    fn send_chunks(&mut self, due: bool) {
+        let Level { game, edit, .. } = &mut self.level;
+        let guests = self.server.guest_views(game, guest_view(edit.store.view()));
+        let mine = match edit.store.center().filter(|_| !guests.is_empty()) {
+            // 半径 0 = 加载着的全给他
+            None => View { center: (0, 0), radius: 0 },
+            // 加载着的不会更远
+            Some(center) => View { center, radius: edit.store.view() + 2 },
+        };
+        self.server.chunks.due = due;
+        self.server.send_chunks(&mut edit.store, |p| match p.connection.is_memory_connection() {
+            true => Some(mine),
+            false => guests.iter().find(|g| Some(g.0) == p.id).map(|g| g.1),
+        });
+    }
+
+    /// 来客先走（写好各自的存档），再存盘，等写完。
+    fn finish(&mut self) {
+        self.level.game.unpublish();
+        self.server.receive_embedded(&mut self.level.game);
+        self.level.admit(&mut self.server);
+        self.level.close();
+    }
+}
+
+/// 来客最多看多远：仓库按圆加载，圆角的方要比它小一圈。
+pub(crate) fn guest_view(view: i32) -> i32 {
+    (view - 1).max(2)
+}
+
+fn message(e: &(dyn Any + Send)) -> &str {
+    e.downcast_ref::<String>().map(String::as_str).or_else(|| e.downcast_ref::<&str>().copied()).unwrap_or("原因不明")
+}
