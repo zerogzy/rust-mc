@@ -320,6 +320,25 @@ fn 来客挖和放() {
     r.wait("房主放上的那格两边都有了", |r| r.all_see(at, gold));
 }
 
+// open-to-lan / 来客进房主的世界（互相打得到）：房主的准星指得着来客，左键打得疼他
+#[test]
+fn 房主打来客() {
+    let mut r = Rig::new(Terrain::flat());
+    let id_ = r.guest.as_ref().unwrap().1;
+    r.c.game.as_player(id_, |g| g.player.set_mode(GameMode::Survival)).unwrap();
+    r.put(HOST + DVec3::new(0.0, 0.0, 2.0));
+    r.wait("来客站到房主面前，房主的画面里也是", |r| {
+        let people = r.c.replica.entities.people.list();
+        people.len() == 1 && people[0].player.mode == GameMode::Survival && people[0].player.pos.distance(HOST + DVec3::new(0.0, 0.0, 2.0)) < 0.1
+    });
+    let health = |r: &Rig| r.c.game.body_of(id_).unwrap().vitals.health;
+    assert_eq!(health(&r), 20.0, "前提：没受伤");
+    // 朝南平视
+    (r.c.game.player.y_rot, r.c.game.player.x_rot) = (0.0, 0.0);
+    r.c.interact.press_attack();
+    r.wait("来客掉血", |r| health(r) < 20.0);
+}
+
 // open-to-lan / 来客进房主的世界 / 离得很远
 #[test]
 fn 离得很远() {

@@ -139,6 +139,12 @@ impl Controller {
         }
     }
 
+    /// 准星指得着的别的玩家，照画面上的位置。
+    fn see_people(&mut self) {
+        self.interact.people.clear();
+        self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
+    }
+
     /// 联机时手上的一刻：挖、放、打先在自己这边做，要发的发出去（openspec 变更 prediction-blocks）。
     fn predict(&mut self) {
         // 先换快捷栏再放的，换的包要先到
@@ -155,8 +161,6 @@ impl Controller {
         // 准星指着画面上的生物
         g.mobs.list.clear();
         g.mobs.list.extend_from_slice(self.replica.entities.mobs());
-        self.interact.people.clear();
-        self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
         if !g.player.alive() {
             return;
         }
@@ -486,6 +490,7 @@ impl Controller {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
                 self.local.receive(&mut self.game, w);
+                self.see_people();
                 if self.local.remote {
                     self.predict();
                 }
