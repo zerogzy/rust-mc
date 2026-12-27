@@ -77,6 +77,19 @@ impl StoreEdit {
     pub fn lit(&self) -> bool {
         self.lights.settled(&self.store)
     }
+
+    /// `center` 周围 `radius` 列都有了，光照窗口里的都算过一次。和 [`Self::lit`] 不一样：草、水一直在改方块，
+    /// 人多时总有几列正在重算，等不到一件不剩的时候。
+    pub fn filled(&self, center: (i32, i32), radius: i32) -> bool {
+        // 光照窗口往正方向少一列
+        let near = radius.min(world::lights::LIGHT_WINDOW / 2 - 1);
+        // 列是按圆形加载的，四个角上本来就没有
+        let mut around = (-radius..=radius).flat_map(|dz| (-radius..=radius).map(move |dx| (dx, dz))).filter(|&(dx, dz)| dx * dx + dz * dz <= radius * radius);
+        around.all(|(dx, dz)| {
+            let (x, z) = (center.0 + dx, center.1 + dz);
+            self.store.column_loaded(x * 16, z * 16) && (dx.abs().max(dz.abs()) > near || self.lights.column(x, z).is_some())
+        })
+    }
 }
 
 impl Blocks for StoreEdit {
@@ -108,6 +121,10 @@ impl EditWorld for StoreEdit {
 
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.store.growing(cx, cz)
+    }
+
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.store.growing_cells(cx, cz)
     }
 
     fn terrain(&self) -> Option<&Terrain> {
