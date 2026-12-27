@@ -38,7 +38,7 @@ const MAX_ROUNDS: usize = 64;
 pub struct ServerPlayer {
     pub connection: ConnectionHandle,
     pub profile: GameProfile,
-    /// 他在 `Game` 里的编号，`Game::join` 以后由调用方填。None = 不在 `Game` 里（局域网来客现在就是）：
+    /// 他在 `Game` 里的编号，`Game::join` 以后由调用方填。None = 不在 `Game` 里（只有测试里有）：
     /// 那时 `Game` 执行的命令都算房主的，所以不替他执行。
     pub id: Option<u32>,
     /// 已经发给他的是什么。
@@ -87,6 +87,8 @@ pub struct Server {
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
+    /// 局域网来客（openspec 变更 lan-guests）。
+    pub(crate) guests: crate::guests::Guests,
 }
 
 /// 单人：都放行。
@@ -121,6 +123,7 @@ impl Server {
             block_entities: BlockEntities::default(),
             embedded: false,
             to_local: Vec::new(),
+            guests: Default::default(),
         })
     }
 
@@ -374,7 +377,7 @@ impl Server {
 
     fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
         self.flying |= shows.iter().any(|s| matches!(s, Show::Launch(_)));
-        // 不在 `Game` 里的（局域网来客）听到的和房主一样
+        // 不在 `Game` 里的听到的和房主一样
         let ears: Vec<_> = self.players.iter().map(|p| p.turn(game, |g| g.player.pos)).collect();
         for s in shows {
             let Some(out) = effects::write(s, &mut self.rng, at) else { continue };
@@ -392,7 +395,7 @@ impl Server {
         }
     }
 
-    fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
+    pub(crate) fn send_to_all<T:std::any::Any + Send + Sync>(&self, packet: T) {
         let packet: AnyPacket = Arc::new(packet);
         for p in &self.players {
             let _ = p.connection.send_any(packet.clone());

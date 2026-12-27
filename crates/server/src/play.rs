@@ -7,12 +7,14 @@ use crate::sync::entity::{Class, unwire};
 use game::{Action, PlayerAct, Pointed};
 use glam::{DVec3, IVec3};
 use protocol::game::block::ClientboundBlockChangedAck;
+use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::player::*;
-use protocol::game::types::{Direction, InteractionHand};
+use protocol::game::types::{Direction, GameType, InteractionHand};
 use protocol::{Component, ConnectionHandle, Received};
 use sim::collide::{BlockHit, cast};
 use sim::{Aabb, Blocks};
-use sim::player::Player;
+use sim::player::{GameMode, Player};
+use world::id::Identifier;
 
 /// 方块够得着的距离放宽多少（`isWithinBlockInteractionRange(pos, 1.0)`）。
 const SLACK: f64 = 1.0;
@@ -20,6 +22,40 @@ const SLACK: f64 = 1.0;
 const ENTITY_SLACK: f64 = 3.0;
 /// 点中的那一点离方块中心最多多远。
 const LIMIT: f64 = 1.000_000_1;
+
+/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。
+pub(crate) fn login(id: u32, mode: GameMode, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
+    let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
+    ClientboundLogin {
+        player_id: id as i32,
+        hardcore,
+        levels: vec![overworld],
+        max_players,
+        chunk_radius,
+        simulation_distance,
+        reduced_debug_info: false,
+        show_death_screen: true,
+        do_limited_crafting: false,
+        common_player_spawn_info: CommonPlayerSpawnInfo {
+            dimension_type: overworld,
+            dimension: overworld,
+            seed: 0,
+            game_type: match mode {
+                GameMode::Survival => GameType::Survival,
+                GameMode::Creative => GameType::Creative,
+                GameMode::Spectator => GameType::Spectator,
+            },
+            previous_game_type: None,
+            is_debug: false,
+            is_flat: false,
+            last_death_location: None,
+            portal_cooldown: 0,
+            sea_level: 63,
+        },
+        online_mode,
+        enforces_secure_chat: false,
+    }
+}
 
 pub fn normal(d: Direction) -> IVec3 {
     match d {

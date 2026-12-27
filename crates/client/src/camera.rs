@@ -413,6 +413,28 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
+    /// 局域网来客进出世界，每帧一次，在 [`Self::frame`] 之前；离开的要写存档，所以由拿着存档的调
+    /// （openspec 变更 lan-guests）。`view` = 来客最多看多远。
+    pub fn admit(&mut self, save: Option<&mut crate::save::Save>, w: &mut impl crate::interact::EditWorld, view: i32) {
+        if !self.local.remote {
+            self.local.server.admit(&mut self.game, save, w, view);
+        }
+    }
+
+    /// 自己脚下的地形还没到，世界里还有来客：世界照走，自己不动。
+    fn without_me(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        self.acc += dt;
+        let tick = self.game.lv.tick.seconds_per_tick();
+        let n = ((self.acc / tick) as u32).min(10);
+        for _ in 0..n {
+            self.local.receive(&mut self.game, w);
+            let mut t = self.game.tick(w, &mut ::game::NoHost::default());
+            self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
+            self.world_ticked(&mut t, w, fx);
+        }
+        self.acc %= tick;
+    }
+
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         // MouseHandler.turnPlayer
@@ -437,12 +459,16 @@ impl Controller {
             self.game.ready(w)
         };
         self.take_out();
-        if !ready && !self.local.remote {
+        let guests = self.local.server.has_guests();
+        if !ready && !self.local.remote && !guests {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
         self.news();
         if !ready {
+            if guests {
+                self.without_me(dt, w, fx);
+            }
             return;
         }
         self.acc += dt;

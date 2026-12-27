@@ -28,12 +28,61 @@ pub struct Seen {
     pub sender: Sender,
     /// 他手里哪些列的方块实体已经给过（[`super::block_entity`]）。他那边列没了，方块实体也跟着没。
     pub(super) entities: Set<Col>,
+    /// 同进程的、只给他自己周围的时，他手里有哪些列；None = 加载着的都给他。
+    held: Option<Set<Col>>,
 }
 
 impl Seen {
-    /// 单人：加载着的全部列都递过了。
-    pub(super) fn local(&self) -> bool {
-        self.named
+    /// 单人：这一列递过了。
+    pub(super) fn local(&self, c: Col) -> bool {
+        self.named && self.held.as_ref().is_none_or(|h| h.contains(&c))
+    }
+
+    /// 世界里还有别人（局域网来客）：别人周围的列不给他（openspec 变更 lan-guests）。`list` 是要递给他的，
+    /// `near` = 他周围，None 是又只剩他一个，把差的补上。
+    fn limit(&mut self, store: &ChunkStore, near: Option<View>, list: &mut Vec<Change>) {
+        if near.is_none() && self.held.is_none() {
+            return;
+        }
+        let wants = |c: Col| near.is_none_or(|v| v.contains(c));
+        // 以前全给他的，这一次照旧全给，下面再拿掉多的
+        let mut held = match self.held.take() {
+            None => store.columns().map(|(c, _)| c).collect(),
+            Some(mut held) => {
+                list.retain_mut(|change| match change {
+                    Change::Load(c, _) if wants(*c) => {
+                        held.insert(*c);
+                        true
+                    }
+                    Change::Load(c, _) | Change::Unload(c) => {
+                        let c = *c;
+                        *change = Change::Unload(c);
+                        held.remove(&c)
+                    }
+                    Change::Blocks { cols, blocks, .. } => {
+                        cols.retain(|(c, _)| held.contains(c));
+                        blocks.retain(|(p, _)| held.contains(&(p[0] >> 4, p[2] >> 4)));
+                        !cols.is_empty() || !blocks.is_empty()
+                    }
+                });
+                held
+            }
+        };
+        if near != self.view {
+            self.view = near;
+            held.retain(|&c| {
+                if !wants(c) {
+                    list.push(Change::Unload(c));
+                }
+                wants(c)
+            });
+            for (c, col) in store.columns() {
+                if wants(c) && held.insert(c) {
+                    list.push(Change::Load(c, col.clone()));
+                }
+            }
+        }
+        self.held = near.is_some().then_some(held);
     }
 
     /// 他手里有的、等着发的一共几列还没发完。
@@ -122,6 +171,8 @@ pub struct Chunks {
     inflight: usize,
     /// 编过几列。
     pub encoded: u64,
+    /// 这一次给网络上的人发下一批列。限速按一刻一批算，一刻里调几次的（单人每帧调）只有一次是真。
+    pub due: bool,
     tx: Tx<(Col, u64, Vec<u8>)>,
     rx: Receiver<(Col, u64, Vec<u8>)>,
 }
@@ -137,6 +188,7 @@ impl Default for Chunks {
             serial: 0,
             inflight: 0,
             encoded: 0,
+            due: true,
             tx,
             rx,
         }
@@ -204,7 +256,9 @@ impl Chunks {
                     seen.update(to, u);
                 }
             }
-            seen.batch(to, self);
+            if self.due {
+                seen.batch(to, self);
+            }
             if let Some(v) = view {
                 waiting.push(seen.sender.waiting(v.center));
             }
@@ -213,19 +267,22 @@ impl Chunks {
     }
 
     /// 同一个进程里的玩家：变化原样递过去，不编码、不限速（openspec 变更 chunk-replica D1）。
+    /// 视野半径是 0 的给加载着的全部列。
     fn send_local(&self, store: &ChunkStore, players: &mut [ServerPlayer], views: &[Option<View>], changes: &[Change]) {
-        for (p, _) in players.iter_mut().zip(views).filter(|(p, v)| v.is_some() && p.connection.is_memory_connection()) {
-            for change in changes {
-                if let Change::Unload(c) = change {
-                    p.seen.chunk.entities.remove(c);
-                }
-            }
+        for (p, view) in players.iter_mut().zip(views).filter(|(p, _)| p.connection.is_memory_connection()) {
+            let Some(view) = view else { continue };
             // 第一次递现在有的全部列：之前的变化可能让别人取走了
-            let list: Vec<Change> = if std::mem::replace(&mut p.seen.chunk.named, true) {
+            let mut list: Vec<Change> = if std::mem::replace(&mut p.seen.chunk.named, true) {
                 changes.to_vec()
             } else {
                 store.columns().map(|(c, col)| Change::Load(c, col.clone())).collect()
             };
+            p.seen.chunk.limit(store, Some(*view).filter(|v| v.radius > 0), &mut list);
+            for change in &list {
+                if let Change::Unload(c) = change {
+                    p.seen.chunk.entities.remove(c);
+                }
+            }
             if !list.is_empty() {
                 let _ = p.connection.send(ClientboundLevelChanges { changes: ChunkBody::local(Arc::new(list), |_| Vec::new()) });
             }

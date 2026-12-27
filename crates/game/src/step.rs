@@ -114,11 +114,22 @@ impl Ticked {
 }
 
 impl Game {
-    /// 走一刻，只有 0 号位的人有输入。
+    /// 走一刻，只有 0 号位的人有输入。返回他的；别人（局域网来客）的枪和飞行物的表现也并在里面。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
         let id = self.id;
         let r = self.tick_all(w, &mut [(id, host)]);
-        let mine = r.people.into_iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or_default();
+        let mut mine = Ticked::default();
+        let (mut guns, mut missiles) = (Vec::new(), Vec::new());
+        for (who, t) in r.people {
+            if who == id {
+                mine = t;
+            } else {
+                guns.extend(t.guns);
+                missiles.extend(t.missiles);
+            }
+        }
+        mine.guns.append(&mut guns);
+        mine.missiles.append(&mut missiles);
         Ticked { shows: r.shows, ran: r.ran, ..mine }
     }
 
