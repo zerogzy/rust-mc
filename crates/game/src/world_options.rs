@@ -174,7 +174,7 @@ impl Game {
     }
 
     /// 没有 2 级权限的玩家换成默认模式；`forceGameMode` 关着时不管。
-    pub(crate) fn update_game_mode_based_on_permission(&mut self) {
+    pub fn update_game_mode_based_on_permission(&mut self) {
         if self.lan.force_mode && !self.is_gamemaster() {
             self.set_personal_game_type(self.lv.default_mode);
         }

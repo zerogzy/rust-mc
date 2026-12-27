@@ -198,7 +198,7 @@ impl Level {
 }
 
 /// 他在哪一列、看多远：自己要的和服务器给的（`most`）取小的。
-pub(super) fn view_of(game: &Game, id: u32, most: i32) -> Option<View> {
+pub(crate) fn view_of(game: &Game, id: u32, most: i32) -> Option<View> {
     let asked = match game.id == id {
         true => game.client.view_distance,
         false => game.others.iter().find(|o| o.id == id)?.client.view_distance,

@@ -3,7 +3,9 @@
 //!
 //! `mods`（QUIC）、`mods-ws`（WebSocket）两轮三个进程都装着 `run/mods/` 里的 jar，别的几轮都不装。
 //!
-//! 用法：`net_acceptance [solo|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
+//!
+//! 用法：`net_acceptance [solo|lan|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
@@ -468,6 +470,55 @@ fn solo() -> Result<u32, String> {
     Ok(report.wrong)
 }
 
+/// 一个客户端开单人世界、对局域网开放，另一个连进来（openspec 变更 lan-guests）。
+fn lan() -> Result<u32, String> {
+    let mut report = Report { round: "lan", wrong: 0 };
+    let (mut a, mut b) = (Client::start("solo", false)?, Client::start("Bob", false)?);
+    // 单人没登录时用的名字
+    a.name = "Player";
+    a.until("进世界", [0; 3], START, |v| v["in_world"] == true).inspect_err(|_| a.process.print_tail(a.name))?;
+    b.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| b.process.print_tail(b.name))?;
+
+    let t = Instant::now();
+    let mut address = String::new();
+    let r = a.act("command publish true").and_then(|()| a.until("开放的端口", [0; 3], PATIENCE, |v| v["port"].is_u64()));
+    let r = r.and_then(|()| a.ask("state 0 0 0", PATIENCE)).and_then(|v| {
+        address = format!("quic://127.0.0.1:{}", v["port"]);
+        b.join(&address)
+    });
+    let r = r.and_then(|()| a.hears("Bob"));
+    if report.note("来客进来", t, r) {
+        together(&mut report, &mut a, Some(&mut b), SOLO_FEET);
+
+        let t = Instant::now();
+        let hole = [-2, SOLO_FEET - 1, 1];
+        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| a.act("pause"));
+        let r = r.and_then(|()| a.until("地面", hole, PATIENCE, |v| v["page"] == "minecraft:menu/pause" && v["block"].is_string() && v["block"] != "air"));
+        let r = r.and_then(|()| b.click([-1.5, SOLO_FEET as f64 - 0.5, 1.5], "attack")).and_then(|()| a.sees_block(hole, "air"));
+        let r = r.and_then(|()| a.act("resume"));
+        report.note("房主开着菜单也不停", t, r);
+
+        let t = Instant::now();
+        let r = a.act("command kick Bob 验收踢人").and_then(|()| b.told_lost(&["验收踢人"], PATIENCE));
+        report.note("断线有提示", t, r);
+        let gone = |a: &mut Client| a.until("Bob 不在了", [0; 3], PATIENCE, |v| v["others"].as_array().is_some_and(Vec::is_empty));
+        let t = Instant::now();
+        let r = gone(&mut a);
+        report.note("看到别人离开", t, r);
+        let t = Instant::now();
+        let r = b.act("leave").and_then(|()| b.join(&address)).and_then(|()| b.act("exit")).and_then(|()| gone(&mut a)).and_then(|()| b.join(&address));
+        report.note("重新连上", t, r);
+        let t = Instant::now();
+        let r = a.act("exit").and_then(|()| b.told_lost(&["server_shutdown"], PATIENCE));
+        report.note("房主关闭世界有提示", t, r);
+    }
+    if report.wrong > 0 {
+        a.process.print_tail("房主");
+        b.process.print_tail("Bob");
+    }
+    Ok(report.wrong)
+}
+
 /// 客户端用的 jar 和 Java 的位置，给服务器也放一份。客户端按编译时的源码目录找 `run`，这里照它。
 fn copy_mods(dir: &Path) -> Check {
     let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run");
@@ -562,21 +613,27 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "quic", "ws", "mods", "mods-ws"],
+        (None, _) => vec!["solo", "lan", "quic", "ws", "mods", "mods-ws"],
         (Some("solo"), None) => vec!["solo"],
+        (Some("lan"), None) => vec!["lan"],
         (Some("quic"), None) => vec!["quic"],
         (Some("mods"), None) => vec!["mods"],
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|quic|ws|mods|mods-ws]");
+            eprintln!("用法：net_acceptance [solo|lan|quic|ws|mods|mods-ws]");
             return ExitCode::from(2);
         }
     };
     let start = Instant::now();
     let mut wrong = 0;
     for r in rounds {
-        wrong += match if r == "solo" { solo() } else { online(r) } {
+        let result = match r {
+            "solo" => solo(),
+            "lan" => lan(),
+            _ => online(r),
+        };
+        wrong += match result {
             Ok(n) => n,
             Err(e) => {
                 println!("{r} 走不下去：{e}");

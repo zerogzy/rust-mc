@@ -328,17 +328,21 @@ impl Game {
     /// 骑着：移动键给坐骑，`jump` = 这一刻松开空格跳多高，潜行下来。
     pub fn steer(&mut self, k: Keys, jump: f32) {
         let Some(id) = self.ride else { return };
-        let rod = [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick");
+        let rod = self.holds_rod();
         let axis = |a: bool, b: bool| a as i32 as f32 - b as i32 as f32;
         if k.shift || !self.player.alive() || !self.mobs.steer(id, self.player.y_rot, axis(k.left, k.right), axis(k.forward, k.backward), jump, rod) {
-            self.ride = None;
-            // 下来站在旁边，别卡在坐骑身体里
-            if let Some(m) = self.mobs.get(id) {
-                let a = (self.player.y_rot as f64).to_radians();
-                let side = DVec3::new(a.cos(), 0.0, a.sin()) * (m.width() / 2.0 + 0.4);
-                self.player.pos = m.pos + side + DVec3::Y * 0.1;
-                self.player.old_pos = self.player.pos;
-            }
+            self.get_off(id);
+        }
+    }
+
+    /// 下来站在旁边，别卡在坐骑身体里。
+    pub(crate) fn get_off(&mut self, id: u32) {
+        self.ride = None;
+        if let Some(m) = self.mobs.get(id) {
+            let a = (self.player.y_rot as f64).to_radians();
+            let side = DVec3::new(a.cos(), 0.0, a.sin()) * (m.width() / 2.0 + 0.4);
+            self.player.pos = m.pos + side + DVec3::Y * 0.1;
+            self.player.old_pos = self.player.pos;
         }
     }
 
