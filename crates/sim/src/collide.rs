@@ -219,6 +219,21 @@ pub fn no_collision(w: &impl Blocks, b: &Aabb, ctx: Ctx) -> bool {
     v.is_empty()
 }
 
+/// 身边和脚下一点都是空气，没有东西托着（`ServerGamePacketListenerImpl.noBlocksAround`）。没加载的地方不算空。
+pub fn only_air_around(w: &impl Blocks, b: &Aabb) -> bool {
+    let lo = (b.min - 0.0625 - DVec3::Y * 0.55).floor().as_ivec3();
+    let hi = (b.max + 0.0625).floor().as_ivec3();
+    (lo.x..=hi.x).all(|x| {
+        (lo.z..=hi.z).all(|z| {
+            w.column_loaded(x, z)
+                && (lo.y..=hi.y).all(|y| {
+                    let id = w.block(x, y, z);
+                    id == AIR || matches!(reg().block(id).name, "cave_air" | "void_air")
+                })
+        })
+    })
+}
+
 /// 沿一个轴扫掠，返回能走的距离（原版 Shapes.collide / VoxelShape.collideX）。
 pub fn collide_axis(axis: usize, moving: &Aabb, boxes: &[Aabb], mut dist: f64) -> f64 {
     let (b, c) = ((axis + 1) % 3, (axis + 2) % 3);

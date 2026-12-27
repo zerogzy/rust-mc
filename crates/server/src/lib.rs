@@ -13,6 +13,7 @@ mod hands;
 pub mod lan;
 pub mod lan_ping;
 pub mod level_server;
+pub mod limits;
 pub mod lists;
 mod name_cache;
 pub mod payloads;

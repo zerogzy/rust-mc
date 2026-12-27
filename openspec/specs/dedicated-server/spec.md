@@ -134,7 +134,7 @@
 
 ### Requirement: 加入、离开和聊天
 
-玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。
+玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。说得太快的照 `server-limits` 的刷屏限制处理。
 
 #### Scenario: 加入的广播
 
@@ -153,7 +153,7 @@
 
 #### Scenario: 坏网络上的聊天不丢不乱
 
-- **WHEN** 经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
+- **WHEN** 服务器关了聊天的刷屏限制（`chat-spam-threshold-seconds=0`），经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
 - **THEN** Bob 按次序收到全部 20 句
 
 ### Requirement: 超时
