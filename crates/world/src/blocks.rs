@@ -425,7 +425,9 @@ fn load() -> Registry {
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
     let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
-    for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
+    // 煎蛋、奶瓶的 id 归农夫乐事，这里的是农夫琐事2 自带的那份
+    let owned = |name: &str| if matches!(name, "fried_egg" | "milk_bottle") { on("farmers_dislikes") } else { crate::old::keeps(crate::legacy::ident(&legacy.items, name)) };
+    for &(name, max_stack, tab, ..) in crate::extra::ITEMS.iter().filter(|i| owned(i.0)) {
         if !crate::extra::hidden(name) {
             tabs[tab].push(items.len() as u16);
         }
@@ -526,8 +528,9 @@ fn load() -> Registry {
         }
     }
     // 下的蛋收起来还是鸡蛋
-    let at = |n: &str| blocks.iter().position(|b| b.name == n).unwrap();
-    item_of[at("laid_chicken_egg")] = items.iter().position(|i| i.name == "egg").unwrap() as u16;
+    if let Some(b) = blocks.iter().position(|b| b.name == "laid_chicken_egg") {
+        item_of[b] = items.iter().position(|i| i.name == "egg").unwrap() as u16;
+    }
     for (i, b) in blocks.iter().enumerate() {
         if let Some(k) = crate::furniture::item_of(b.name, &items) {
             item_of[i] = k as u16;

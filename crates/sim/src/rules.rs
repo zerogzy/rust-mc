@@ -111,7 +111,8 @@ fn base() -> Value {
     // 动物模组、农夫琐事、枪械带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
     use world::old::{FOOD, TECH, any};
     let files: [(&[&str], &str); 7] = [
-        (&["farmers_dislikes"], include_str!("../data/mob_rules.json")),
+        // 这份里还有后来补的原版配方（指南针、时钟、烟花……），总要；动物模组、农夫琐事2 没装时它们的由 `drop_missing` 去掉
+        (&["minecraft"], include_str!("../data/mob_rules.json")),
         (&["pointblank"], include_str!("../data/gun_rules.json")),
         (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
         (&["sophisticatedbackpacks"], include_str!("../data/backpack_rules.json")),
