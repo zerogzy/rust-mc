@@ -88,14 +88,14 @@ fn ids_follow_builtin() {
     setup();
     let critter = Kind::named("rmc_test_e:critter").expect("critter 已注册");
     let beast = Kind::named("rmc_test_e:beast").expect("beast 已注册");
-    assert_eq!(critter.index(), 11, "critter 的编号");
-    assert_eq!(beast.index(), 12, "beast 的编号");
+    assert_eq!(critter.index(), 8, "critter 的编号");
+    assert_eq!(beast.index(), 9, "beast 的编号");
     assert!(!critter.is_builtin() && !beast.is_builtin());
-    assert_eq!(Kind::count(), 13, "生物种类一共 13 种（原有 11 + rmc_test_e 的 2 种）");
-    assert_eq!(Kind::all().count(), 13);
+    assert_eq!(Kind::count(), 10, "生物种类一共 10 种（原有 8 + rmc_test_e 的 2 种）");
+    assert_eq!(Kind::all().count(), 10);
     let keys = KEYS.get().expect("rmc_test_e 初始化过");
-    assert_eq!(keys[0].kind.index(), 11, "注册 critter 返回的键里的编号");
-    assert_eq!(keys[1].kind.index(), 12, "注册 beast 返回的键里的编号");
+    assert_eq!(keys[0].kind.index(), 8, "注册 critter 返回的键里的编号");
+    assert_eq!(keys[1].kind.index(), 9, "注册 beast 返回的键里的编号");
     assert_eq!(keys[1].id.to_string(), "rmc_test_e:beast");
 }
 

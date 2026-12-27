@@ -64,6 +64,14 @@ pub trait WorldGraphics {
     fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
     /// 一行字，横着居中，全亮（照 `submitText`）；`pose` 把字的像素坐标（y 朝下）变到世界里。默认不画。
     fn text(&mut self, _s: &str, _pose: Mat4, _color: u32) {}
+    /// 一行字多宽（像素，照 `Font.width`）。默认 0。
+    fn text_width(&mut self, _s: &str) -> i32 {
+        0
+    }
+    /// 按语言文件翻译再填上参数（照 `Component.translatable`）。默认原样返回键。
+    fn translate(&mut self, key: &str, _args: &[&str]) -> String {
+        key.to_owned()
+    }
 }
 
 // ---------------- 姿势和渲染状态（design.md D5、D6） ----------------

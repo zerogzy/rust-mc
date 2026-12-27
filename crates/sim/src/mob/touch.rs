@@ -15,8 +15,6 @@ pub enum Used {
     Trade(&'static str),
     /// 得到一个（手里空着）。
     Give(&'static str),
-    /// 手里的空笼子装上了鸡（物品的 tag）。
-    Cage(u32),
     /// 磨损工具。
     Wear,
     /// 什么都没用掉，但有动作。
@@ -51,18 +49,14 @@ impl Mobs {
             b.set(flag::KEEP, true);
             return Used::Spend;
         }
-        if matches!(kind, Kind::Rat | Kind::Sparrow | Kind::Scarecrow) {
-            return Used::Pass;
-        }
         match self.touch_leash(i, h, env) {
             Used::Pass => {}
             u => return u,
         }
-        if self.ranch {
-            if let Some(u) = self.tend(i, h, env, get) {
-                return u;
-            }
-        } else if kind == Kind::Cow && h == "bucket" && !baby {
+        if let Some(u) = self.ask(&|p: IVec3| get(p), |x, herd| x.interact(herd, i, held, env)) {
+            return u;
+        }
+        if kind == Kind::Cow && h == "bucket" && !baby {
             // 原版 AbstractCow.mobInteract：空桶直接换成一桶奶
             self.list[i].set(flag::KEEP, true);
             self.out.cry(pos, "entity.cow.milk", 1.0, 1.0);
@@ -105,10 +99,7 @@ impl Mobs {
                 let wool = format!("{}_wool", DYES[m.color as usize & 15]);
                 out.cry(pos, "entity.sheep.shear", 1.0, 1.0);
                 let n = 1 + (r * 3.0) as u32;
-                out.drop(pos + DVec3::Y, &wool, if m.robust() { n + 1 } else if m.thin() { (n - 1).max(1) } else { n });
-                if m.trusted() {
-                    out.events.push(crate::level::Event::Tip { key: "farm.msg.first_sheep_wool", pos: None });
-                }
+                out.drop(pos + DVec3::Y, &wool, n);
                 return Used::Wear;
             }
             Kind::Sheep if let Some(c) = dye(h) => {

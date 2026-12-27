@@ -87,7 +87,7 @@ pub enum PlayerAct {
     SwapItemWithOffhand,
 }
 
-/// 准星指着的、不是方块的东西。展示框、盔甲架、绳结、奶桶在原版是实体，在引擎里不是，没有实体编号，各用各的。
+/// 准星指着的、不是方块的东西。展示框、盔甲架、绳结在原版是实体，在引擎里不是，没有实体编号，各用各的。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointed {
     Mob(u32),
@@ -96,8 +96,6 @@ pub enum Pointed {
     Frame(usize),
     Stand(usize),
     Knot(IVec3),
-    /// 牛肚子下面的桶。
-    Pail(usize),
 }
 
 /// 动作处理完，本地一侧要知道的。以后走网络时由客户端预测或者等状态包。

@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  " A ",
+  "BCB",
+  " B "
+ ],
+ "key": {
+  "A": "minecraft:carved_pumpkin",
+  "B": "minecraft:oak_fence",
+  "C": "minecraft:hay_block"
+ },
+ "result": {
+  "id": "farmers_dislikes:scarecrow"
+ }
+}

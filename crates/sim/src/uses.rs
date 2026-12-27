@@ -24,7 +24,6 @@ pub enum Menu {
     Crafter(IVec3),
     Anvil(IVec3),
     /// 鸡笼。
-    Cage(IVec3),
     /// 武器打印机。
     Print(IVec3),
     /// 告示牌（反面？）。
@@ -50,7 +49,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Cage(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -486,7 +485,6 @@ impl Edits<'_> {
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
-            Kind::Trough | Kind::Cage | Kind::Feeder | Kind::Bucket => self.use_farm(p, id, u, h),
             k if crate::food::is_food(k) => self.use_fd(p, id, u, h),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
             // CircuitTableMenu.instruction 只在界面里：每回打开都是空的
@@ -763,10 +761,32 @@ impl Edits<'_> {
         Did::Done
     }
 
+    /// `p` 那个堆满的堆肥桶出什么：骨粉，模组能换。
+    pub(crate) fn composted(&mut self, p: IVec3) -> Option<Stack> {
+        let mut ev = crate::hooks::ComposterExtract { pos: p, result: Stack::named("bone_meal", 1)? };
+        self.fire::<crate::hooks::ComposterExtract>(&mut ev);
+        Some(ev.result)
+    }
+
+    /// 漏斗从堆肥桶下面抽。
+    pub(crate) fn pull_compost(&mut self, hopper: IVec3, q: IVec3) -> bool {
+        let id = self.get(q);
+        if kind(id) != Kind::Composter || num(id, "level") != 8 {
+            return false;
+        }
+        let Some(s) = self.composted(q) else { return false };
+        if crate::item::insert(&mut self.entity(hopper).items, s) != 0 {
+            return false;
+        }
+        self.set(q, with(id, "level", "0"));
+        self.lv.sound(q, "block.composter.empty", 1.0, 1.0);
+        true
+    }
+
     fn use_composter(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let n = num(id, "level");
         if n == 8 {
-            if let Some(s) = crate::farm::compost() {
+            if let Some(s) = self.composted(p) {
                 self.pop(p, s);
             }
             self.set(p, with(id, "level", "0"));
@@ -927,9 +947,6 @@ impl Edits<'_> {
             }
             _ => {}
         }
-        if self.farm_item(u, held, h) {
-            return true;
-        }
         let Some((_, tool)) = held.split_once('_') else { return false };
         if h.held.is_none_or(|s| s.durability() == 0) {
             return false;
@@ -993,8 +1010,8 @@ impl Edits<'_> {
             }
             // 玻璃瓶从水里装一瓶（水不会少）
             "glass_bottle" => {
-                // 水瓶是农夫琐事2 的；原版的药水还没有，没装时瓶子留着
-                let full = Stack::named("water_bottle", 1);
+                // 原版的药水还没有：装着农夫琐事2 时给它的水瓶，没装时瓶子留着
+                let full = Stack::named(crate::item::WATER_BOTTLE, 1);
                 let ok = full.is_some() && kind(self.get(hit)) == Kind::Liquid && self.water_at(hit);
                 if ok {
                     h.trade(full);
@@ -1149,10 +1166,7 @@ impl Edits<'_> {
             || creative && crate::tech::tk(id) == crate::tech::Tk::Computer && self.lv.entities.get(&p).is_some_and(|b| b.title != 0 || b.tech.as_ref().is_some_and(|t| t.v[0] > 0));
         let harvest = !creative && can_harvest(tool, id);
         if self.get(p) != AIR {
-            if matches!(k, Kind::TurtleEgg | Kind::LaidEgg) && num(id, "eggs") > 1 {
-                if k == Kind::LaidEgg && harvest {
-                    self.pop(p, Stack::named("egg", 1).unwrap());
-                }
+            if k == Kind::TurtleEgg && num(id, "eggs") > 1 {
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id });
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
@@ -1162,9 +1176,6 @@ impl Edits<'_> {
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {
                     self.set(p, base("water"));
-                }
-                if harvest {
-                    self.reaped(p, id);
                 }
             }
         }

@@ -65,7 +65,7 @@ fn click_entity(e: &mut EntityInteract, ctx: &mut Ctx, d: Data, r: &Rules) {
     let (who, m) = (e.actor, e.target);
     match ctx.data(Holder::Player, d.carry) {
         Carry::None => {
-            if can_carry(who, ctx, d) && m.alive() && m.invul == 0 && m.kind != modapi::Kind::Scarecrow && who.player.pos.distance(m.pos) < r.max_distance && light_enough(m, who.creative(), r) {
+            if can_carry(who, ctx, d) && m.alive() && m.invul == 0 && who.player.pos.distance(m.pos) < r.max_distance && light_enough(m, who.creative(), r) {
                 let mut taken = m.clone();
                 taken.leash = None;
                 taken.set_down();

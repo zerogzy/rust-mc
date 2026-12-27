@@ -377,8 +377,8 @@ impl Game {
 
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
-        let (shift, aim) = (self.hands_on.keys.shift, self.hands_on.aim);
-        self.looks = self.world_tick(w, shift, aim);
+        let shift = self.hands_on.keys.shift;
+        self.looks = self.world_tick(w, shift);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
         t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子

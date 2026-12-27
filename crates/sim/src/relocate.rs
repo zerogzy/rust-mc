@@ -10,11 +10,6 @@ use glam::{DVec3, IVec3};
 use world::BlockId;
 use world::blocks::reg;
 
-/// 动物记着在哪的两种方块：蜂箱（里面的蜜蜂）、喂食器。
-fn is_home(k: Kind) -> bool {
-    matches!(k, Kind::Beehive | Kind::Feeder)
-}
-
 impl Edits<'_> {
     /// `Cmd::RemoveBlock`（mod-interaction-events D9）：整格拿走，照 `removeBlockEntity` 加 `removeBlock(pos, false)`，
     /// 先拿掉方块实体（解开连线、通知比较器），再换成流体留下的方块。不掉东西、不触发破坏和掉落事件，蜂箱里的蜜蜂跟着没了、不惹。
@@ -28,7 +23,8 @@ impl Edits<'_> {
         self.analog_changed(p);
         let left = self.leftover(id);
         self.set(p, left);
-        if is_home(kind(id)) {
+        // 蜂箱里的蜜蜂记在动物那边
+        if kind(id) == Kind::Beehive {
             self.lv.mob_cmds.push(Cmd::Homes { pos: p, state: world::AIR, hive: None });
         }
     }
@@ -56,10 +52,10 @@ impl Edits<'_> {
             _ if has => _ = self.entity(p),
             _ => {}
         }
-        if crate::furniture::ticks(kind(state)) || matches!(kind(state), Kind::Cage) {
+        if crate::furniture::ticks(kind(state)) {
             self.lv.schedule(p, 100, 0, false);
         }
-        if is_home(kind(state)) {
+        if kind(state) == Kind::Beehive {
             self.lv.mob_cmds.push(Cmd::Homes { pos: p, state, hive });
         }
     }
@@ -123,14 +119,12 @@ impl Mobs {
         }
     }
 
-    /// 蜂箱、喂食器被整格拿走或摆上（`Cmd::Homes`）。
+    /// 蜂箱被整格拿走或摆上（`Cmd::Homes`）。
     fn home_changed(&mut self, p: IVec3, state: BlockId, hive: Option<Box<Hive>>) {
         self.hives.remove(&p);
-        self.feeders.remove(&p);
         match (kind(state), hive) {
             (Kind::Beehive, Some(h)) => _ = self.hives.insert(p, *h),
             (Kind::Beehive, None) => self.add_hive(p),
-            (Kind::Feeder, _) => _ = self.feeders.insert(p),
             _ => {}
         }
     }

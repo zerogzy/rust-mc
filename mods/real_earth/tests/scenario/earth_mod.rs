@@ -6,7 +6,7 @@
 use real_earth::stub::{self, Stub};
 use sim::hooks::{Env, build_all};
 use std::sync::Arc;
-use world::{Column, GRASS, STONE};
+use world::{BlockId, Column, GRASS, STONE};
 
 /// earth-mod / 真实地球是模组 / 登记的预设
 #[test]
@@ -25,6 +25,12 @@ fn registered_presets() {
     assert_eq!(r.resolve_generator(old).as_str(), "real_earth:earth", "老名字查到的生成器");
 }
 
+/// 记哈希那时候的编号：枪械的工作台前面当时还有农夫琐事2 的 290 个方块状态，搬成模组以后后面的都往前移了这么多。
+fn recorded(b: BlockId) -> BlockId {
+    let first = world::blocks::reg().default_of("workstation").expect("测试里老模组都装着");
+    if b >= first { b + 290 } else { b }
+}
+
 /// 从 y = 0 到 2047 逐格的 FNV-1a（和搬家之前 crates/world/tests/terrain_unchanged.rs 里的一样）。
 fn hash(cols: &[Arc<Column>]) -> u64 {
     let mut h = 0xCBF2_9CE4_8422_2325u64;
@@ -32,7 +38,7 @@ fn hash(cols: &[Arc<Column>]) -> u64 {
         for y in 0..2048 {
             for z in 0..16 {
                 for x in 0..16 {
-                    for b in c.get(x, y, z).to_le_bytes() {
+                    for b in recorded(c.get(x, y, z)).to_le_bytes() {
                         h = (h ^ b as u64).wrapping_mul(0x100_0000_01B3);
                     }
                 }

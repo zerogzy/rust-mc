@@ -78,9 +78,8 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
         Menu::Dispenser(_) => (6, None, 0),
         Menu::Crafter(_) => (7, None, 0),
         Menu::Anvil(_) => (8, None, 0),
-        Menu::Cage(_) => (9, None, 0),
-        Menu::Device(_) => (10, None, 0),
-        Menu::Mod(_, key) => (11, None, key.index()),
+        Menu::Device(_) => (9, None, 0),
+        Menu::Mod(_, key) => (10, None, key.index()),
         _ => return None,
     };
     let mut o = FriendlyByteBuf::new();
@@ -136,9 +135,8 @@ pub fn read_menu(data: &[u8]) -> Result<(Menu, BlockId, Vec<SlotRef>), CodecErro
         6 => Menu::Dispenser(p),
         7 => Menu::Crafter(p),
         8 => Menu::Anvil(p),
-        9 => Menu::Cage(p),
-        10 => Menu::Device(p),
-        11 => Menu::Mod(p, MenuKey::from_index(key)),
+        9 => Menu::Device(p),
+        10 => Menu::Mod(p, MenuKey::from_index(key)),
         n => return Err(CodecError::new(format!("没有第 {n} 种容器"))),
     };
     let n = i.read_count_max(MAX_CONTAINER_SLOTS)?;

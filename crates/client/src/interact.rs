@@ -282,9 +282,8 @@ impl Interact {
             Target::Stand(i) => (Pointed::Stand(i), d),
         });
         let knots = b.mobs.pick_knot(eye, dir, range).map(|(k, d)| (Pointed::Knot(k), d));
-        let pails = b.mobs.pick_pail(eye, dir, range).map(|(k, d)| (Pointed::Pail(k), d));
         let people = self.people.iter().filter_map(|(id, b)| Some((Pointed::Player(*id), b.ray(eye, eye + dir * range)? * range))).min_by(|a, b| a.1.total_cmp(&b.1));
-        for (t, d) in things.into_iter().chain(knots).chain(pails).chain(people) {
+        for (t, d) in things.into_iter().chain(knots).chain(people) {
             if d < near {
                 (self.tick_thing, self.tick_mob, self.tick_hit, near) = (Some((t, eye + dir * d)), None, None, d);
             }

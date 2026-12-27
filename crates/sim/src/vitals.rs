@@ -480,7 +480,6 @@ pub fn bite_food(name: &str) -> Option<Food> {
 /// Foods + Consumables。
 pub fn food(name: &str) -> Option<Food> {
     let f = |nutrition, modifier| Food { nutrition, modifier, always: false, ticks: 32, drink: false, left: None, effects: &[] };
-    let milk = Food { always: true, drink: true, ..f(1, 0.2) };
     Some(match name {
         "apple" => f(4, 0.3),
         "baked_potato" | "bread" | "cooked_cod" | "cooked_rabbit" => f(5, 0.6),
@@ -502,14 +501,10 @@ pub fn food(name: &str) -> Option<Food> {
         "suspicious_stew" => Food { left: Some("bowl"), always: true, ..f(6, 0.6) },
         "rabbit_stew" => Food { left: Some("bowl"), ..f(10, 0.6) },
         "honey_bottle" => Food { left: Some("glass_bottle"), always: true, ticks: 40, drink: true, ..f(6, 0.1) },
-        // 农夫琐事2：桶里的奶分三份喝，一瓶是一份
-        "milk_bucket" if crate::farm::installed() => Food { left: Some("partial_milk_bucket_2"), ..milk },
         // 原版 Consumables.MILK_BUCKET：不顶饿，一口喝完还个空桶
         "milk_bucket" => Food { left: Some("bucket"), always: true, drink: true, ..f(0, 0.0) },
-        "partial_milk_bucket_2" => Food { left: Some("partial_milk_bucket_1"), ..milk },
-        "partial_milk_bucket_1" => Food { left: Some("bucket"), ..milk },
-        "milk_bottle" => Food { left: Some("glass_bottle"), ..milk },
-        "water_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(0, 0.0) },
+        // 农夫乐事
+        "milk_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(1, 0.2) },
         "fried_egg" => f(4, 0.4),
         // 重制版家具
         "bread_slice" => f(1, 0.2),
@@ -520,7 +515,6 @@ pub fn food(name: &str) -> Option<Food> {
         "cheese_toastie" => f(6, 0.7),
         "vegetable_pizza_slice" => f(5, 0.8),
         "meatlovers_pizza_slice" => f(8, 0.8),
-        "truffle" => f(3, 0.6),
         "golden_apple" => Food { always: true, effects: &[(Effect::Regeneration, 100, 1, 1.0), (Effect::Absorption, 2400, 0, 1.0)], ..f(4, 1.2) },
         "poisonous_potato" => Food { effects: &[(Effect::Poison, 100, 0, 0.6)], ..f(2, 0.3) },
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },

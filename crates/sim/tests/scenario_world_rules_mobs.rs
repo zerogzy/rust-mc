@@ -434,98 +434,7 @@ fn mob_griefing_off_mob_explosion_keeps_blocks() {
     assert!(n > 0, "mob_griefing 是 false 时方块的爆炸照样炸掉方块");
 }
 
-// ---------------- mob_griefing：老鼠、麻雀、狐狸 ----------------
-
-/// 只留要看的那只（自然生成关掉），玩家站远一点（30 格外，不吓着它们）。
-fn pest_game(griefing: bool) -> (Game, RulesDir) {
-    let (mut g, rules) = game(true);
-    turn_off(&mut g, Rule::SPAWN_MOBS);
-    if !griefing {
-        turn_off(&mut g, Rule::MOB_GRIEFING);
-    } else {
-        assert!(g.lv.game_rules.on(Rule::MOB_GRIEFING), "前提：mob_griefing 默认是 true");
-    }
-    g.player.pos = DVec3::new(30.5, 64.0, 0.5);
-    (g, rules)
-}
-
-/// 一只老鼠、5 格外一个有它想吃的东西的箱子，过 900 刻。返回被翻过的箱子。
-fn rat_and_chest(griefing: bool) -> Vec<IVec3> {
-    let (mut g, _rules) = pest_game(griefing);
-    let chest = IVec3::new(0, 64, 0);
-    g.world.set(chest, modtest::block("chest"));
-    // 像 client 隔一阵填的：这个箱子里有老鼠想吃的
-    g.mobs.stores.push(chest);
-    let rat = g.mobs.spawn(Kind::Rat, DVec3::new(5.5, 64.0, 3.5), false, false);
-    run(&mut g, 900);
-    assert!(g.mobs.get(rat).is_some_and(|m| m.alive()), "900 刻后老鼠还在");
-    assert_eq!(world::blocks::reg().block(View::block(&g.world, chest)).name, "chest", "箱子还在");
-    std::mem::take(&mut g.mobs.out.pilfer)
-}
-
-/// 能力 commands-world-rules / 需求：关于生物的规则起作用 / "老鼠不翻箱子"
-#[test]
-fn mob_griefing_off_rat_leaves_chest() {
-    let chest = IVec3::new(0, 64, 0);
-    assert_eq!(rat_and_chest(true), [chest], "前提：默认规则下老鼠 900 刻里翻了这个箱子");
-    assert_eq!(rat_and_chest(false), [], "mob_griefing 是 false 时老鼠不应翻箱子");
-}
-
-/// 一只麻雀、几格外三格熟了的小麦（长在耕地上），过 1500 刻。返回还是原样（age 7）的小麦有几格。
-fn sparrow_and_wheat(griefing: bool) -> usize {
-    let (mut g, _rules) = pest_game(griefing);
-    let r = world::blocks::reg();
-    let ripe = r.with(modtest::block("wheat"), "age", "7");
-    assert_ne!(ripe, modtest::block("wheat"), "前提：熟了的小麦和刚种的不是一个状态");
-    for x in 0..3 {
-        g.world.set(IVec3::new(x, 63, 0), modtest::block("farmland"));
-        g.world.set(IVec3::new(x, 64, 0), ripe);
-    }
-    assert!(!g.env().night(), "前提：是白天（麻雀夜里不啄）");
-    let bird = g.mobs.spawn(Kind::Sparrow, DVec3::new(8.5, 64.0, 3.5), false, false);
-    let changed = run(&mut g, 1500);
-    assert!(g.mobs.get(bird).is_some_and(|m| m.alive()), "1500 刻后麻雀还在");
-    let kept = (0..3).filter(|&x| View::block(&g.world, IVec3::new(x, 64, 0)) == ripe).count();
-    if !griefing {
-        assert!(changed.is_empty(), "mob_griefing 是 false 时麻雀不应改任何方块，实际改了 {changed:?}");
-    }
-    kept
-}
-
-/// 能力 commands-world-rules / 需求：关于生物的规则起作用 / "动物不吃庄稼"
-#[test]
-fn mob_griefing_off_sparrow_leaves_wheat() {
-    let kept = sparrow_and_wheat(true);
-    assert!(kept < 3, "前提：默认规则下麻雀 1500 刻里啄了熟了的小麦，结果三格都没动");
-    assert_eq!(sparrow_and_wheat(false), 3, "mob_griefing 是 false 时三格小麦都应是原样");
-}
-
-/// 一只老鼠、几格外三格熟了的胡萝卜，过 900 刻。返回还在的胡萝卜有几格。
-fn rat_and_carrots(griefing: bool) -> usize {
-    let (mut g, _rules) = pest_game(griefing);
-    let r = world::blocks::reg();
-    let ripe = r.with(modtest::block("carrots"), "age", "7");
-    assert_ne!(ripe, modtest::block("carrots"), "前提：熟了的胡萝卜和刚种的不是一个状态");
-    for x in 0..3 {
-        g.world.set(IVec3::new(x, 63, 0), modtest::block("farmland"));
-        g.world.set(IVec3::new(x, 64, 0), ripe);
-    }
-    let rat = g.mobs.spawn(Kind::Rat, DVec3::new(5.5, 64.0, 3.5), false, false);
-    let changed = run(&mut g, 900);
-    assert!(g.mobs.get(rat).is_some_and(|m| m.alive()), "900 刻后老鼠还在");
-    if !griefing {
-        assert!(changed.is_empty(), "mob_griefing 是 false 时老鼠不应改任何方块，实际改了 {changed:?}");
-    }
-    (0..3).filter(|&x| View::block(&g.world, IVec3::new(x, 64, 0)) == ripe).count()
-}
-
-/// 能力 commands-world-rules / 需求：关于生物的规则起作用 / "动物不吃庄稼"
-#[test]
-fn mob_griefing_off_rat_leaves_crops() {
-    let kept = rat_and_carrots(true);
-    assert!(kept < 3, "前提：默认规则下老鼠 900 刻里啃掉了熟了的胡萝卜，结果三格都还在");
-    assert_eq!(rat_and_carrots(false), 3, "mob_griefing 是 false 时三格胡萝卜都应还在");
-}
+// ---------------- 难度：和平时不打玩家 ----------------
 
 /// 夜里生存模式的玩家旁边一只野狼，过 200 刻。返回咬了几下。
 fn wolf_bites(difficulty: Difficulty) -> usize {
@@ -547,26 +456,4 @@ fn wolf_bites(difficulty: Difficulty) -> usize {
 fn peaceful_wolf_leaves_player_alone() {
     assert!(wolf_bites(Difficulty::Normal) > 0, "前提：普通难度下野狼 200 刻里咬了玩家");
     assert_eq!(wolf_bites(Difficulty::Peaceful), 0, "和平难度下野狼不应打玩家");
-}
-
-/// 夜里一只狐狸、几格外干草块上一窝蛋，过 300 刻。返回被踩的蛋在哪。
-fn fox_and_eggs(griefing: bool) -> Vec<IVec3> {
-    let (mut g, _rules) = pest_game(griefing);
-    g.lv.clock = 15000;
-    assert!(g.env().night(), "前提：是夜里");
-    let egg = IVec3::new(4, 65, 1);
-    g.world.set(egg - IVec3::Y, modtest::block("hay_block"));
-    g.world.set(egg, modtest::block("laid_chicken_egg"));
-    let fox = g.mobs.spawn(Kind::Fox, DVec3::new(1.5, 64.0, 6.5), false, false);
-    run(&mut g, 300);
-    assert!(g.mobs.get(fox).is_some_and(|m| m.alive()), "300 刻后狐狸还在");
-    std::mem::take(&mut g.mobs.out.crush)
-}
-
-/// 能力 commands-world-rules / 需求：关于生物的规则起作用 / "狐狸不踩蛋"
-#[test]
-fn mob_griefing_off_fox_leaves_eggs() {
-    let egg = IVec3::new(4, 65, 1);
-    assert!(fox_and_eggs(true).contains(&egg), "前提：默认规则下狐狸 300 刻里踩了这窝蛋");
-    assert_eq!(fox_and_eggs(false), [], "mob_griefing 是 false 时狐狸不应踩蛋");
 }

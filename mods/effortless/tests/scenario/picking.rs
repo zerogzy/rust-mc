@@ -39,6 +39,9 @@ fn no_mode_leaves_keys_alone() {
 #[test]
 fn first_click_previews_second_builds() {
     let (mut r, app) = looking_down(Mode::Line);
+    // 低头 60 度，第一格就在身前（0, 64, 1）：离得再远一点，抬头以后选中的是竖着的那根轴
+    r.g.player.x_rot = 60.0;
+    r.tick();
     assert!(r.press(false), "选了模式就接管");
     r.tick();
     {
@@ -58,8 +61,8 @@ fn first_click_previews_second_builds() {
 
     r.items.selected = 0;
     (0..3).for_each(|_| r.tick());
-    // 抬头一点，指到前面第二、三格
-    r.g.player.x_rot = 15.0;
+    // 抬头一点，看着第一格顶面往前第三格（0, 64, 4）
+    r.g.player.x_rot = 8.8;
     assert!(r.press(false));
     r.tick();
     assert!(placed(&r) > 1 && placed(&r) + r.count("stone") as usize == 10, "换回石头，第二下照样放：{} 格", placed(&r));

@@ -18,7 +18,7 @@ pub struct Animal {
     wild: Wild,
 }
 
-const WILD: Wild = Wild { spec: Spec::WILD, prey: &[], loot: None };
+const WILD: Wild = Wild::DEFAULT;
 /// 没有自己的叫声，只有受伤的闷响。
 const QUIET: Sounds = sounds("", "entity.generic.hurt", "entity.generic.hurt");
 const BIRD: Sounds = sounds("", "entity.chicken.hurt", "entity.chicken.death");
@@ -127,6 +127,7 @@ pub static ANIMALS: [Animal; 12] = [
             },
             prey: &["minecraft:chicken", "betteranimalsplus:pheasant", "minecraft:fox"],
             loot: Some(bear_loot),
+            ..WILD
         },
     },
     Animal {
@@ -138,6 +139,7 @@ pub static ANIMALS: [Animal; 12] = [
             },
             prey: &["minecraft:sheep", "minecraft:chicken", "betteranimalsplus:deer"],
             loot: Some(wolf_loot),
+            ..WILD
         },
     },
     Animal {

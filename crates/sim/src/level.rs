@@ -87,7 +87,7 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    Weed, Dung, Trough, Cage, LaidEgg, Feeder, Bucket, Printer,
+    Printer,
     // 精妙背包放在地上
     Backpack,
     // 重制版家具
@@ -129,8 +129,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("SaplingBlock", Sapling), ("CocoaBlock", Cocoa), ("SweetBerryBushBlock", Berry), ("MushroomBlock", Mushroom), ("ChorusFlowerBlock", Chorus),
         ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
-        ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch), ("WeedBlock", Weed), ("DungBlock", Dung), ("TroughBlock", Trough),
-        ("ChickenCageBlock", Cage), ("LaidEggBlock", LaidEgg), ("BeeFeederBlock", Feeder), ("PlacedBucketBlock", Bucket), ("PrinterBlock", Printer), ("WorkstationBlock", Printer), ("BackpackBlock", Backpack),
+        ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
+        ("PrinterBlock", Printer), ("WorkstationBlock", Printer), ("BackpackBlock", Backpack),
         ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
         ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
         ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
@@ -215,7 +215,7 @@ pub fn slots(k: Kind) -> usize {
         Kind::Books => 6,
         Kind::Hopper => 5,
         Kind::Campfire => 4,
-        Kind::Furnace | Kind::Shelf | Kind::Cage => 3,
+        Kind::Furnace | Kind::Shelf => 3,
         // 放着那件背包物品
         Kind::Backpack => 1,
         _ => crate::furniture::slots(k),
@@ -335,8 +335,6 @@ pub struct Body {
     pub living: bool,
     pub shift: bool,
     pub on_ground: bool,
-    /// 鸡：踩不碎蛋。
-    pub hen: bool,
 }
 
 impl Body {
@@ -398,13 +396,8 @@ pub enum Event {
     Firework { pos: DVec3, vel: DVec3, tag: u32 },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },
-    /// 放出一只养着的鸡、孵出一只小鸡。
-    Hen { pos: DVec3, food: u8, health: f32 },
-    Chick { pos: DVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
     Note { key: &'static str, args: Vec<String> },
-    /// 头一次遇到某件事的提示，一个世界只说一次。pos = 玩家离这儿多近才说。
-    Tip { key: &'static str, pos: Option<(IVec3, f64)> },
     /// 烟花炸到了第几个 Body。
     Burst { body: usize, damage: f32 },
     /// 吊扇打到了第几个 Body。
@@ -549,8 +542,6 @@ pub struct Level {
     /// 最近 60 刻里灭过的红石火把。
     pub(crate) toggles: Vec<(IVec3, u64)>,
     pub(crate) wires_off: bool,
-    /// 施过熟肥的耕地。
-    pub fertile: Set<IVec3>,
     /// 电线、开关、发电机变了，电网要重算；没加载所以还没改亮灭的电器。
     pub power: bool,
     pub(crate) unlit: Vec<IVec3>,
@@ -711,7 +702,6 @@ impl Level {
             handling: false,
             toggles: Vec::new(),
             wires_off: false,
-            fertile: Default::default(),
             power: false,
             unlit: Vec::new(),
             wirenet: Default::default(),
@@ -1097,11 +1087,13 @@ impl Edits<'_> {
                 }
                 self.lv.wirenet.touch();
             }
+            if kind(was) == Kind::Mod
+                && let Some(f) = crate::block_entity::of_state(was).and_then(|t| t.ty.pre_remove)
+            {
+                f(&mut crate::behavior::BlockCtx { e: self }, p, was);
+            }
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
-                if kind(was) == Kind::Cage && on(was, "occupied") {
-                    self.free_hen(p, &be);
-                }
                 if let Some(t) = be.loot {
                     // 没打开过的战利品箱：掷出来再撒
                     self.lv.loot_spill.push((p, t));
@@ -1151,11 +1143,6 @@ impl Edits<'_> {
             }
             if has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some() {
                 self.entity(p);
-            }
-            match k {
-                Kind::Cage => self.lv.schedule(p, 100, 0, false),
-                Kind::LaidEgg => self.lv.schedule(p, 24000, 0, false),
-                _ => {}
             }
             // 枝干断了，或者树根底下的地没了：交给管树的模组
             if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) && self.lv.hooks.tree_rules().is_some() {
@@ -1261,10 +1248,6 @@ impl Edits<'_> {
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
             let tag = self.lv.pack(items);
             return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
-        }
-        if let Some((c, n)) = crate::farm::placed(id) {
-            // 连桶带里面的一起
-            return Stack::named(crate::farm::bucket_name(c, n), 1).into_iter().collect();
         }
         // RiceCropBlock.getDrops：三格的森罗水稻只有最下格掉东西
         // 多格的菜只有一格掉东西（FoodBiteOneByTwoBlock / ThreeByThree.getDrops）
@@ -1967,7 +1950,6 @@ impl Edits<'_> {
     // ---------------- 踩上去 ----------------
 
     fn bodies(&mut self) {
-        self.trample();
         let mut cells: Vec<(IVec3, usize)> = Vec::new();
         for (i, b) in self.lv.bodies.iter().enumerate() {
             let (lo, hi) = ((b.bbox.min + 1e-7).floor().as_ivec3(), (b.bbox.max - 1e-7).floor().as_ivec3());
@@ -2028,9 +2010,6 @@ impl Edits<'_> {
                 }
                 self.lv.puff("campfire", p.as_dvec3() + 0.5, glam::DVec3::splat(0.1), 10);
             }
-        }
-        if self.int(3) == 0 {
-            self.crush_egg(p);
         }
         self.flush();
         sit

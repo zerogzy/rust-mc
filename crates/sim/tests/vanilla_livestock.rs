@@ -69,7 +69,7 @@ fn dropped(g: &Game) -> Vec<&'static str> {
 }
 
 fn hints(g: &Game) -> usize {
-    g.lv.events.iter().chain(&g.mobs.out.events).filter(|e| matches!(e, Event::Tip { .. } | Event::Note { .. })).count()
+    g.lv.events.iter().chain(&g.mobs.out.events).filter(|e| matches!(e, Event::Note { .. })).count()
 }
 
 fn touch(g: &mut Game, i: usize, held: &'static str) -> Used {

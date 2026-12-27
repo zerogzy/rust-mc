@@ -128,9 +128,9 @@ fn caged_chicken() {
         m.stand = 1.0;
         let hi = span(&points(&draw(&mut herd, &m), &models, 0)).1.y * 16.0;
         assert!((hi - 18.381 * 0.7).abs() < 0.02, "笼里的缩成七成，高 {hi}");
-        let px = herd.portrait(64, 64, 1.0, [0.0; 2]);
+        let px = herd.portrait(Kind::Chicken, 64, 64, 29.0, [0.0; 2]);
         let drawn = px.chunks_exact(4).filter(|p| p[3] != 0).count();
         assert!((100..64 * 64).contains(&drawn), "界面里应画出一只鸡，{drawn} 个像素");
-        assert!(px != herd.portrait(64, 64, 1.0, [1.0, 0.0]), "跟着鼠标转");
+        assert!(px != herd.portrait(Kind::Chicken, 64, 64, 29.0, [1.0, 0.0]), "跟着鼠标转");
     });
 }

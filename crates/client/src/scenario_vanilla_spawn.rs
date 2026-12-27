@@ -38,7 +38,7 @@ struct Rig {
 impl Rig {
     /// 用这个预设（None = 超平坦）新建世界并打开。
     fn create(tag: &str, preset: Option<&str>) -> Self {
-        assert!(preset.is_none() || crate::paths::jar().is_some(), "找不到原版 26.3 的官方 jar，这个测试要用它");
+        assert!(preset != Some(NORMAL) || crate::paths::jar().is_some(), "找不到原版 26.3 的官方 jar，这个测试要用它");
         let topo = jobs::Topology { performance: vec![0, 1, 2], efficiency: Vec::new(), detected: false };
         let mut g = Self {
             o: None,

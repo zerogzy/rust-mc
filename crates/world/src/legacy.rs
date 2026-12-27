@@ -12,10 +12,8 @@ static DATA: &str = include_str!("../data/legacy_ids.tsv");
 pub(crate) const MERGED: &[(&str, &str)] = &[
     // 沉浸工程的铜粒并进原版的（26.3 有铜粒了）
     ("immersiveengineering:nugget_copper", "minecraft:copper_nugget"),
-    // 煎蛋、牛奶瓶归农夫乐事
+    // 煎蛋归农夫乐事
     ("kaleidoscope_cookery:fried_egg", "farmersdelight:fried_egg"),
-    ("farmers_dislikes:fried_egg", "farmersdelight:fried_egg"),
-    ("farmers_dislikes:milk_bottle", "farmersdelight:milk_bottle"),
 ];
 
 /// 旧名字 → 完整 id，方块、物品各一张。
@@ -74,12 +72,12 @@ mod tests {
     }
 
     /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面，老模块的从
-    /// farmers_dislikes 的成熟堆肥开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
+    /// pointblank 的第一把枪开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
     /// 生成 legacy_ids.tsv，`ident` 会悄悄给出 `minecraft:<旧名字>`，这里会失败。
     #[test]
     fn non_vanilla_items_have_mod_ids() {
         let r = reg();
-        let first = r.items.iter().position(|i| i.ident.as_str() == "farmers_dislikes:mature_compost").expect("没有 farmers_dislikes:mature_compost");
+        let first = r.items.iter().position(|i| i.ident.as_str() == "pointblank:glock17").expect("没有 pointblank:glock17");
         let bad: Vec<_> = r.items[first..].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).map(|i| i.name).collect();
         assert!(bad.is_empty(), "老模块的物品没在 legacy_ids.tsv 里：{bad:?}");
         assert!(r.items[..first].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).all(|i| i.ident.path() == i.name));
@@ -112,10 +110,9 @@ mod tests {
         assert!(r.default_of("immersiveengineering:workbench").is_some());
         let egg = r.item("farmersdelight:fried_egg");
         assert!(egg.is_some());
-        for a in ["fried_egg", "kaleidoscope_cookery:fried_egg", "farmers_dislikes:fried_egg"] {
+        for a in ["fried_egg", "kaleidoscope_cookery:fried_egg"] {
             assert_eq!(r.item(a), egg, "{a}");
         }
-        assert_eq!(r.item("farmers_dislikes:milk_bottle"), r.item("farmersdelight:milk_bottle"));
         assert_eq!(r.item("immersiveengineering:nugget_copper"), r.item("minecraft:copper_nugget"));
         assert!(r.item("copper_nugget").is_some());
     }

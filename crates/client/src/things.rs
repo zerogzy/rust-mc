@@ -3,7 +3,6 @@
 use gfx::EntityVertex;
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use sim::level::Level;
-use sim::mob::farm::Pail;
 use sim::mob::{Kind, Mob, Tie, flag, leash};
 use sim::player::Player;
 use sim::things::{CHEST, Frame, HEAD, Stand};
@@ -39,7 +38,6 @@ pub fn textures() -> Vec<String> {
         "entity/bee/bee_angry_baby",
         "entity/bee/bee_nectar_baby",
         "entity/bee/bee_angry_nectar_baby",
-        "block/bucket_milk",
         "map/map_background",
         "map/map_background_checkerboard",
         "map/decorations/player",
@@ -240,10 +238,6 @@ pub struct Scene<'a> {
     pub maps: &'a Pictures,
     pub player: &'a Player,
     pub first_person: bool,
-    /// 相机的朝向（字对着镜头）、准星指着哪只动物、两只手里拿着什么。
-    pub turn: Quat,
-    pub aimed: u32,
-    pub held: [Option<&'static str>; 2],
     /// 指南针指哪。
     pub home: DVec3,
 }
@@ -292,9 +286,6 @@ impl Scene<'_> {
                 self.stand(out, s, l(s.pos + DVec3::Y));
             }
         }
-        for p in self.entities.pails().iter().filter(|p| self.sees(p.pos, FAR)) {
-            self.pail(out, p, l(p.pos + DVec3::Y * 0.3));
-        }
         let mut posts = Vec::new();
         for m in self.entities.mobs() {
             if !self.sees(m.pos, FAR) {
@@ -302,9 +293,6 @@ impl Scene<'_> {
             }
             let p = m.at(self.pt as f64);
             let yaw = m.yaw_o + (m.yaw - m.yaw_o + 180.0).rem_euclid(360.0) * self.pt - 180.0 * self.pt;
-            if m.kept() && m.alive() {
-                self.hunger(out, gui, m, p, l(p + DVec3::Y * m.height()));
-            }
             if m.kind == Kind::Bee {
                 self.bee(&mut out.solid, m, p, yaw, l(p + DVec3::Y * 0.3));
             }
@@ -338,64 +326,6 @@ impl Scene<'_> {
             let p = leash::knot(k);
             let m = Mat4::from_translation((p - self.cam).as_vec3()) * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
             cubes(&mut out.solid, &m, &[cube(0.0, 0.0, [-3.0, -8.0, -3.0], [6.0, 8.0, 6.0], 0.0)], tex, l(p), [1.0; 4]);
-        }
-    }
-
-    /// 牛肚子下面的桶（MilkingBucketRenderer）：踢翻了就横过来，洒一地奶，100 刻干掉。
-    fn pail(&self, out: &mut Verts, p: &Pail, light: [f32; 2]) {
-        let at = p.old.lerp(p.pos, self.pt as f64);
-        let base = Mat4::from_translation((at - self.cam).as_vec3());
-        let alpha = if p.spilt > 0 { (1.0 - (p.spilt as f32 + self.pt) / 100.0).clamp(0.0, 1.0) * 0.85 } else { 0.0 };
-        if alpha > 0.0
-            && let Some((tex, s)) = sprite("block/bucket_milk")
-        {
-            const SPILL: [[f32; 4]; 6] =
-                [[-0.3, -0.6, 0.25, -0.42], [-0.56, -0.42, 0.4, -0.24], [-0.7, -0.24, 0.57, 0.05], [-0.6, 0.05, 0.63, 0.25], [-0.42, 0.25, 0.49, 0.44], [-0.2, 0.44, 0.26, 0.6]];
-            for [x0, z0, x1, z1] in SPILL {
-                let c = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)].map(|(x, z)| base.transform_point3(Vec3::new(x, 0.012, z)));
-                quad(&mut out.glass, c, [[0.0, 0.0], [0.0, s[1]], s, [s[0], 0.0]], Vec3::Y, light, [1.0, 1.0, 1.0, alpha], [tex[0], tex[1], 2, 0]);
-            }
-        }
-        let tip = if p.spilt > 0 { shift(0.0, 0.25, 0.0) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2) * shift(0.0, -0.25, 0.0) } else { Mat4::IDENTITY };
-        crate::live::block(out, sim::farm::placed_id("milk", p.milk as u32), glam::IVec3::ZERO, base * tip * shift(-0.5, 0.0, -0.5), light, 0.0);
-    }
-
-    /// 头顶的饥饿值：拿着它爱吃的，或者准星指着它，12 格内才有（LivingEntityRendererMixin）。
-    fn hunger(&self, out: &mut Verts, gui: &mut Gui, m: &Mob, p: DVec3, light: [f32; 2]) {
-        let likes = || self.held.iter().flatten().any(|h| m.kind.spec().food.contains(h));
-        if p.distance_squared(self.player.pos) > 144.0 || m.id != self.aimed && !likes() {
-            return;
-        }
-        let (food, full) = (m.care.food as u32, m.kind.full() as u32);
-        let left = m.milk_left();
-        let key = match m.kind {
-            Kind::Cow if left > 0 => "hunger_milk_ready_numeric",
-            Kind::Cow if m.care.milk > 0 => "hunger_milk_cooldown_numeric",
-            Kind::Cow => "hunger_milk_needs_feeding_numeric",
-            _ => "hunger_numeric",
-        };
-        let mut s = gui.fill(&format!("farm.gui.{key}"), &[&food.to_string(), &full.to_string(), &left.to_string()]);
-        if m.robust() || m.thin() {
-            s += " · ";
-            s += &gui.tr(if m.robust() { "farm.gui.body_condition.robust" } else { "farm.gui.body_condition.underweight" });
-        }
-        let w = gui.text_width(&s);
-        let x = -(w / 2.0).floor();
-        let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
-        cv.fill(x - 1.0, -1.0, x + w + 1.0, 9.0, 0x4000_0000);
-        let back = cv.verts.len();
-        gui.text(&mut cv, &s, x, 0.0, crate::gui::hunger_color(food, full), false);
-        let k = 0.025;
-        let at = Mat4::from_translation((p - self.cam).as_vec3() + Vec3::Y * (m.height() as f32 + 0.5)) * Mat4::from_quat(self.turn) * Mat4::from_scale(Vec3::new(k, -k, k));
-        for (i, v) in cv.verts.iter().enumerate() {
-            out.glass.push(EntityVertex {
-                pos: at.transform_point3(Vec3::new(v.pos[0], v.pos[1], if i < back { 0.0 } else { 0.3 })).to_array(),
-                uv: [v.uv[0] / gfx::ATLAS[0] as f32, v.uv[1] / gfx::ATLAS[1] as f32],
-                normal: [0.0, 1.0, 0.0],
-                color: v.color,
-                light,
-                info: [3, 0, 2, 0],
-            });
         }
     }
 

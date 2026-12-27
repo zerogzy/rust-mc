@@ -326,7 +326,7 @@ impl Game {
             held: name(self.held),
             off: name(self.offhand),
             worn: self.armor.map(name),
-            staff: false,
+            aim: None,
             day: self.lv.clock.rem_euclid(24000) as f64,
             radius: 4,
             rain: self.lv.weather.is_raining(),

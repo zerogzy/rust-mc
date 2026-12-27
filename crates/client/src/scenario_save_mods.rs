@@ -111,9 +111,9 @@ fn carried_things_keep_their_data() {
         let (_, same) = inside(round(block_carry(id("beehive"), Some(BlockEntity { hive: Some(Box::new(hive.clone())), ..Default::default() })), &|t| t));
         assert_eq!(same.hive.as_deref(), Some(&hive), "蜂箱里应还是那 2 只蜜蜂");
         let mut cow = Mob::default();
-        (cow.kind, cow.health, cow.care.milk) = (sim::mob::Kind::Cow, 7.0, 4);
+        (cow.kind, cow.health, cow.love) = (sim::mob::Kind::Cow, 7.0, 4);
         match round(carryon::Carry::Entity(sim::hooks::MobSnap(Arc::new(cow))), &|t| t) {
-            carryon::Carry::Entity(m) => assert_eq!((m.0.kind, m.0.health, m.0.care.milk), (sim::mob::Kind::Cow, 7.0, 4)),
+            carryon::Carry::Entity(m) => assert_eq!((m.0.kind, m.0.health, m.0.love), (sim::mob::Kind::Cow, 7.0, 4)),
             c => panic!("应搬着牛：{c:?}"),
         }
     });

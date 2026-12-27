@@ -10,6 +10,7 @@ use modapi::client::event::ClientBus;
 use modapi::client::geometry::{SubmitCustomGeometry, SubmitGeometry};
 use modapi::client::render::{ItemDisplayContext, Light, Mob, WorldGraphics};
 use modapi::{BlockId, Stack};
+use sim::player::Player;
 
 struct Geometry<'a> {
     base: ModWorld<'a>,
@@ -17,13 +18,33 @@ struct Geometry<'a> {
     gui: Option<&'a mut Gui>,
 }
 
+/// 事件里给模组看的。
+pub struct Seen<'a> {
+    pub mobs: &'a [Mob],
+    pub aimed: u32,
+    pub hit: Option<(IVec3, BlockId)>,
+    pub player: &'a Player,
+    pub held: [Option<Stack>; 2],
+}
+
 /// 发一次事件，画的东西加进 `verts`；没有处理器时什么都不做。
-pub fn submit(bus: &ClientBus, verts: &mut Verts, gui: Option<&mut Gui>, (cam, look): (DVec3, Vec3), partial_tick: f32, light: &dyn Fn(IVec3) -> Light) {
+pub fn submit(bus: &ClientBus, verts: &mut Verts, gui: Option<&mut Gui>, cam: DVec3, partial_tick: f32, light: &dyn Fn(IVec3) -> Light, seen: Seen) {
     if !bus.has::<SubmitCustomGeometry>() {
         return;
     }
     let mut g = Geometry { base: ModWorld { verts, mode: Mode::Layer, cam_pos: cam }, gui };
-    bus.fire::<SubmitCustomGeometry>(&mut SubmitGeometry { camera: cam, look, partial_tick, light, graphics: &mut g });
+    bus.fire::<SubmitCustomGeometry>(&mut SubmitGeometry {
+        camera: cam,
+        look: seen.player.look_vector(),
+        partial_tick,
+        light,
+        mobs: seen.mobs,
+        aimed: seen.aimed,
+        hit: seen.hit,
+        player: seen.player,
+        held: seen.held,
+        graphics: &mut g,
+    });
 }
 
 impl WorldGraphics for Geometry<'_> {
@@ -53,6 +74,14 @@ impl WorldGraphics for Geometry<'_> {
         let out = &mut *self.base.verts;
         let list = if color[3] < 1.0 { &mut out.glass } else { &mut out.solid };
         list.extend([0, 1, 2, 2, 3, 0].map(|i| EntityVertex { pos: q[i].to_array(), uv: [0.0, 0.0], normal, color, light: [1.0, 1.0], info: [4, 0, 3, 0] }));
+    }
+
+    fn text_width(&mut self, s: &str) -> i32 {
+        self.gui.as_deref_mut().map_or(0, |g| g.text_width(s) as i32)
+    }
+
+    fn translate(&mut self, key: &str, args: &[&str]) -> String {
+        self.gui.as_deref_mut().map_or_else(|| key.to_owned(), |g| g.fill(key, args))
     }
 
     fn text(&mut self, s: &str, pose: Mat4, color: u32) {
@@ -96,7 +125,9 @@ mod tests {
     fn translucent_quads_go_to_the_glass_pass() {
         let hooks = build(&[&PAINTER], &Env::default()).unwrap();
         let mut v = Verts::default();
-        submit(ClientBus::of(&hooks), &mut v, None, (DVec3::new(9.0, 64.0, 0.0), Vec3::Z), 0.0, &|_| [1.0, 1.0]);
+        let player = Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        let seen = Seen { mobs: &[], aimed: 0, hit: None, player: &player, held: [None; 2] };
+        submit(ClientBus::of(&hooks), &mut v, None, DVec3::new(9.0, 64.0, 0.0), 0.0, &|_| [1.0, 1.0], seen);
         assert_eq!((v.glass.len(), v.solid.len()), (6, 6));
         assert_eq!((v.glass[0].color, v.glass[0].pos), ([1.0, 0.0, 0.0, 0.5], [1.0, 0.0, 0.0]));
         assert_eq!(v.solid[0].color, [0.0, 1.0, 0.0, 1.0]);

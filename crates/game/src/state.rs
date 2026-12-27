@@ -18,8 +18,6 @@ pub enum Out {
     Say(&'static str, Vec<sim::uses::Arg>),
     /// 带参数的提示。
     Note(&'static str, Vec<String>),
-    /// 头一次遇到某件事的提示。
-    Tip(&'static str),
     /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
     Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<sim::hooks::command::Text> },
     /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
@@ -85,8 +83,6 @@ pub struct Game {
     pub belt_chute: (Option<IVec3>, u64, u64),
     /// 精妙背包升级的冷却。
     pub pack_work: crate::pack_work::Work,
-    /// 说过的提示。
-    pub told: std::collections::BTreeSet<String>,
     /// 结构模板里带的、引擎没有的实体种类，各跳过了几只（openspec 变更 terrain-structures，design.md D7；不存档）。
     pub absent_mobs: std::collections::BTreeMap<String, u32>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
@@ -163,7 +159,6 @@ impl Game {
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
             pack_work: Default::default(),
-            told: Default::default(),
             absent_mobs: Default::default(),
             life: Default::default(),
             cmd: Default::default(),

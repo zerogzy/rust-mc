@@ -687,6 +687,7 @@ dependencies = [
  "effortless",
  "egui",
  "egui-winit",
+ "farmers_dislikes",
  "game",
  "geo",
  "gfx",
@@ -1375,6 +1376,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "farmers_dislikes"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -2435,6 +2451,7 @@ dependencies = [
  "curios",
  "diorama",
  "effortless",
+ "farmers_dislikes",
  "ftbessentials",
  "incontrol",
  "jei",

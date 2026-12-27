@@ -79,7 +79,7 @@ fn person(n: u16, pos: DVec3) -> Env {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 8,
         rain: false,
@@ -143,12 +143,9 @@ fn click(m: &mut Mobs, w: &Flat, id: u32, env: &Env) -> Used {
     m.interact(i, env.held, env, &|p| View::block(w, p))
 }
 
-/// 一头养过的牛。
-fn kept_cow(m: &mut Mobs, pos: DVec3) -> u32 {
-    let id = m.spawn(Kind::Cow, pos, false, false);
-    let i = index(m, id);
-    m.list[i].trust();
-    id
+/// 一头牛。
+fn a_cow(m: &mut Mobs, pos: DVec3) -> u32 {
+    m.spawn(Kind::Cow, pos, false, false)
 }
 
 // ---------------- 辅助：方块 ----------------
@@ -224,7 +221,7 @@ impl Field {
 
 /// 站在 pos 的 n 号玩家的身子。
 fn body(n: u16, pos: DVec3) -> Body {
-    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true, hen: false }
+    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true }
 }
 
 /// 按编号排好的两个身子（0 号在前）。
@@ -356,7 +353,7 @@ fn 跟拿着吃的那个人走() {
     setup();
     for (ja, yi) in BOTH {
         let (w, mut m) = (Flat::default(), Mobs::new(3));
-        let cow = kept_cow(&mut m, at(0.5, 0.5));
+        let cow = a_cow(&mut m, at(0.5, 0.5));
         let a = person(ja, at(3.5, 0.5));
         let b = Env { held: Some("wheat"), ..person(yi, at(-6.5, 0.5)) };
         let from = mob(&m, cow).pos;
@@ -464,7 +461,7 @@ fn 两个人各牵一头() {
     for (ja, yi) in BOTH {
         let (w, mut m) = (Flat::default(), Mobs::new(11));
         let walk = |n: u16, dir: f64, t: u32| person(n, at(0.5 + dir * (1.0 + t as f64 * 0.15), 0.5));
-        let cows = [kept_cow(&mut m, at(-0.5, 2.5)), kept_cow(&mut m, at(1.5, 2.5))];
+        let cows = [a_cow(&mut m, at(-0.5, 2.5)), a_cow(&mut m, at(1.5, 2.5))];
         // 甲往西、乙往东；各牵离自己远的那头，免得牛本来就在那边
         let owners = [(yi, 1.0), (ja, -1.0)];
         for (&cow, &(n, dir)) in cows.iter().zip(&owners) {
@@ -491,7 +488,7 @@ fn 别人牵着的() {
         let (w, mut m) = (Flat::default(), Mobs::new(13));
         let post = IVec3::new(2, 64, 3);
         w.set(post, block("oak_fence"));
-        let cow = kept_cow(&mut m, at(0.5, 2.5));
+        let cow = a_cow(&mut m, at(0.5, 2.5));
         let (a, b) = (person(ja, at(-1.5, 0.5)), person(yi, at(2.5, 0.5)));
         let lead = |e: Env| Env { held: Some("lead"), ..e };
         assert_eq!(click(&mut m, &w, cow, &lead(a)), Used::Spend, "前提：甲牵上了");
@@ -530,7 +527,7 @@ fn 拿刀的是另一个人() {
             DROPS.with(|l| l.borrow_mut().clear());
             let (w, mut m) = (Flat::default(), Mobs::new(17));
             m.set_hooks(hooks.clone());
-            let cow = kept_cow(&mut m, at(0.5, 0.5));
+            let cow = a_cow(&mut m, at(0.5, 0.5));
             step(&mut m, &w, &group(a, b));
             let i = index(&m, cow);
             assert!(m.hurt(&w, i, 999.0, by, None, 0.0) && !m.list[i].alive(), "前提：打死了");

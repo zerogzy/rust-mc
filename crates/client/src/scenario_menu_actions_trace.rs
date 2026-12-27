@@ -313,7 +313,7 @@ fn blocks(pool: &[BlockId]) -> (Vec<String>, Seen, Vec<String>) {
         let books = [[d.chance(30), false]; 4];
         let Some(mut sc) = Screen::try_block(m, id, &t.g.lv, GUI, &books) else { continue };
         t.g.menu = sc.c.clone();
-        if !matches!(m, Menu::Chest(..) | Menu::Ender(_) | Menu::Furnace(_) | Menu::Craft(_) | Menu::Cutter(_) | Menu::Hopper(_) | Menu::Dispenser(_) | Menu::Crafter(_) | Menu::Anvil(_) | Menu::Cage(_) | Menu::Device(_) | Menu::Mod(..)) {
+        if !matches!(m, Menu::Chest(..) | Menu::Ender(_) | Menu::Furnace(_) | Menu::Craft(_) | Menu::Cutter(_) | Menu::Hopper(_) | Menu::Dispenser(_) | Menu::Crafter(_) | Menu::Anvil(_) | Menu::Device(_) | Menu::Mod(..)) {
             continue;
         }
         opened.push(b.name.to_string());

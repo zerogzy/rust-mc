@@ -133,13 +133,6 @@ fn main_hand(r: &Rig) -> Option<Stack> {
     r.inv.items[r.inv.selected]
 }
 
-/// 养熟这只羊（农场模块信任过、喂饱了）：野羊第一次喂小麦是变信任，养熟的才进求偶（规格「不订阅时喂食照常」的前提）。
-fn tame(r: &mut Rig, id: u32) {
-    let i = r.mobs.find(id).expect("羊应在");
-    r.mobs.list[i].trust();
-    assert!(r.mobs.list[i].kept(), "前提：羊应是养熟了的");
-}
-
 /// 攻击冷却蓄满（新建 `Rig` 时就是满的，这里守一下前提）。
 fn assert_full_strength(r: &Rig) {
     assert!(r.it.hands.attack_strength() >= 20, "前提：攻击冷却应是蓄满的，实际 {}", r.it.hands.attack_strength());
@@ -165,7 +158,6 @@ fn 不订阅时喂食照常() {
     let mut r = Rig::new(incontrol_only(), GameMode::Survival);
     hold(&mut r, Some(stack("wheat", 2)));
     let sheep = r.mob_ahead(Kind::Sheep, false);
-    tame(&mut r, sheep);
     assert_eq!(r.mob(sheep).unwrap().love, 0, "前提：羊开始不在求偶状态");
     r.right_click();
     let left = main_hand(&r).expect("手里应还有小麦");
@@ -222,7 +214,6 @@ fn 右键实体_取消后生物不反应() {
     let mut r = Rig::new(hooks_of(&[&CANCEL_INTERACT]), GameMode::Survival);
     hold(&mut r, Some(stack("wheat", 2)));
     let sheep = r.mob_ahead(Kind::Sheep, false);
-    tame(&mut r, sheep);
     r.right_click();
     assert_eq!(interacts().len(), 1, "取消的处理器应收到 1 次（事件要先触发，取消才有意义）");
     let left = main_hand(&r).expect("手里应还有小麦");

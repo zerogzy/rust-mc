@@ -7,8 +7,8 @@ use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
 use glam::IVec3;
 use modapi::client::GuiGraphics;
-use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens};
-use sim::level::Level;
+use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens, MenuView};
+use sim::level::{BlockEntity, Level};
 use ::game::menu::Container;
 use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
@@ -19,6 +19,8 @@ use world::BlockId;
 pub(super) struct ModMenu {
     ty: MenuType,
     look: MenuScreen,
+    /// 对着的方块实体（服务端发来的那份），每帧更新。
+    seen: Option<BlockEntity>,
 }
 
 impl ModMenu {
@@ -26,7 +28,7 @@ impl ModMenu {
     /// 它说打不开时容器里没有类型，这里也不打开）。
     fn of(key: MenuKey, c: &Container) -> Option<Self> {
         let hooks = crate::hooks::shared();
-        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone() };
+        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone(), seen: None };
         if let Some(p) = &m.look.painter {
             m.look.size = p.open()?;
         }
@@ -74,6 +76,31 @@ impl Screen {
         Some(Self::block(menu, block, lv, gui_size, books)).filter(|s| s.mod_menu.is_some())
     }
 
+    /// 开着的模组菜单对着哪一格。
+    pub fn mod_menu_at(&self) -> Option<IVec3> {
+        match self.menu {
+            Some(Menu::Mod(p, _)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// 画之前给它看那一格的方块实体。
+    pub fn watch(&mut self, b: Option<BlockEntity>) {
+        if let Some(m) = &mut self.mod_menu {
+            m.seen = b;
+        }
+    }
+
+    /// 模组菜单里的动物：画在哪（左、上、右、下）、哪一种、一格几像素。
+    pub(super) fn mod_portrait(&self) -> Option<([f32; 4], sim::mob::Kind, f32)> {
+        let m = self.mod_menu.as_ref()?;
+        let (e, b) = (m.look.entity.as_ref()?, m.seen.as_ref()?);
+        let (l, t) = (self.left, self.top);
+        let [x, y, w, h] = e.at.map(|v| v as f32);
+        let view = MenuView { left: l as i32, top: t as i32, items: &b.items, extra: &b.extra };
+        (e.show)(&view).then_some(([l + x, t + y, l + x + w, t + y + h], e.kind, e.size as f32))
+    }
+
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
         match self.c.title {
@@ -107,9 +134,21 @@ impl Screen {
         let (l, t) = (self.left as i32, self.top as i32);
         let title = self.mod_menu_title(gui);
         let own = gui.tr("container.inventory");
+        let hen = gui.hen.as_ref().map(|h| h.2);
         let mut g = ModGfx::new(gui, cv);
         g.blit(&look.texture, l, t, 0.0, 0.0, look.size.0, look.size.1, look.texture_size.0, look.texture_size.1, 0xFFFF_FFFF);
         g.text(&title, l + look.title.0, t + look.title.1, look.label_color, false);
         g.text(&own, l + look.inventory_label.0, t + look.inventory_label.1, look.label_color, false);
+        if let (Some(f), Some(b)) = (look.labels, &m.seen) {
+            f(&mut g, &MenuView { left: l, top: t, items: &b.items, extra: &b.extra });
+        }
+        drop(g);
+        if self.mod_portrait().is_some()
+            && let Some(e) = &look.entity
+            && let Some(r) = hen
+        {
+            let [x, y, w, h] = e.at.map(|v| v as f32);
+            cv.blit(r, self.left + x, self.top + y, w, h);
+        }
     }
 }

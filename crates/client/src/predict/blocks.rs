@@ -203,7 +203,6 @@ fn number(entity: Pointed, lv: &Level, b: &Beasts) -> Option<i32> {
         Pointed::Player(id) => Some(wire(Class::Player, id)),
         Pointed::Frame(i) => object(lv.frame_key(lv.frames.get(i)?)),
         Pointed::Stand(i) => object(lv.stands.get(i)?.key),
-        Pointed::Pail(i) => Some(wire(Class::Shot, b.mobs.pails.get(i)?.id)),
         // 绳结自己没有编号，说是谁拴在上面
         Pointed::Knot(p) => b.mobs.list.iter().find(|m| m.leash == Some(Tie::Post(p))).map(|m| wire(Class::Knot, m.id)),
     }
@@ -215,7 +214,6 @@ fn place(entity: Pointed, lv: &Level, b: &Beasts) -> Option<DVec3> {
         Pointed::Mob(id) => b.mobs.find(id).map(|i| b.mobs.list[i].pos),
         Pointed::Frame(i) => lv.frames.get(i).map(|f| f.pos.as_dvec3()),
         Pointed::Stand(i) => lv.stands.get(i).map(|s| s.pos),
-        Pointed::Pail(i) => b.mobs.pails.get(i).map(|p| p.pos),
         Pointed::Knot(p) => Some(leash::knot(p)),
         _ => None,
     }

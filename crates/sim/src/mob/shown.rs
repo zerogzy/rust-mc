@@ -29,24 +29,20 @@ pub mod item {
     pub const ANGRY: usize = 11;
     pub const GLOW: usize = 12;
     pub const COOLDOWN: usize = 13;
-    pub const FOOD: usize = 14;
-    pub const BODY: usize = 15;
-    pub const MILK: usize = 16;
-    pub const TAKEN: usize = 17;
-    pub const CHEW: usize = 18;
-    pub const MILL: usize = 19;
-    pub const MILL_ROT: usize = 20;
+    pub const CHEW: usize = 14;
+    pub const MILL: usize = 15;
+    pub const MILL_ROT: usize = 16;
     /// 摞在谁头上（生物自己的编号）。
-    pub const ON: usize = 21;
-    pub const POST: usize = 22;
-    pub const WET: usize = 23;
+    pub const ON: usize = 17;
+    pub const POST: usize = 18;
+    pub const WET: usize = 19;
     /// 腾空时往上的速度（扑起来的姿势）。
-    pub const RISE: usize = 24;
+    pub const RISE: usize = 20;
     /// 服务端这一刻没让它走。
-    pub const STILL: usize = 25;
+    pub const STILL: usize = 21;
     /// 猪听着胡萝卜钓竿快跑，一共跑几刻；跑了几刻由骑手的客户端自己数。
-    pub const SPUR: usize = 26;
-    pub const COUNT: usize = 27;
+    pub const SPUR: usize = 22;
+    pub const COUNT: usize = 23;
 }
 
 pub type Items = [Datum; item::COUNT];
@@ -77,7 +73,7 @@ pub fn coast(kind: Kind, items: &mut Items) {
     [item::HURT, item::COOLDOWN, item::CHEW].into_iter().for_each(&mut down);
     if alive {
         down(item::EAT);
-        if kind == Kind::Sparrow || kind.spec().egg.is_some() {
+        if kind.spec().egg.is_some() {
             down(item::PECK);
         }
     }
@@ -96,7 +92,7 @@ impl Mob {
         #[rustfmt::skip]
         let Mob {
             // 要发的
-            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, care, mill, mill_rot, on, leash, wet, still, spur,
+            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, chew, mill, mill_rot, on, leash, wet, still, spur,
             // 走移动的包
             id: _, kind: _, pos: _, yaw: _, head: _, pitch: _, on_ground, vel,
             // 客户端自己算（[`Mob::limbs`]），刚出现时发一次起点（[`Mob::start`]）
@@ -105,7 +101,7 @@ impl Mob {
             ext: _,
             // 不发：画面和声音用不到（驯服了没有看 `flags`）
             owner: _, slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
-            moved: _, next_step: _, ride: _, led: _, mating: _, bee: _, order: _, menace: _, struck: _, effects: _,
+            moved: _, next_step: _, ride: _, led: _, mating: _, bee: _, order: _, effects: _,
             // 只有副本有
             seen_max: _,
         } = self;
@@ -125,11 +121,7 @@ impl Mob {
         i[item::ANGRY] = Int((*target != 0) as i32);
         i[item::GLOW] = Int((*glow > 0) as i32);
         i[item::COOLDOWN] = Int(*cooldown as i32);
-        i[item::FOOD] = Int(care.food as i32);
-        i[item::BODY] = Int(care.body as i32);
-        i[item::MILK] = Int((care.milk > 0) as i32);
-        i[item::TAKEN] = Int(care.taken as i32);
-        i[item::CHEW] = Int(care.anim as i32);
+        i[item::CHEW] = Int(*chew as i32);
         i[item::MILL] = Cell(*mill);
         i[item::MILL_ROT] = Float(*mill_rot);
         i[item::ON] = Int(*on as i32);
@@ -170,11 +162,7 @@ impl Mob {
         self.target = int(item::ANGRY) as u32;
         self.glow = int(item::GLOW) as u16;
         self.cooldown = int(item::COOLDOWN) as u8;
-        self.care.food = int(item::FOOD) as u8;
-        self.care.body = int(item::BODY) as i8;
-        self.care.milk = int(item::MILK) as u16;
-        self.care.taken = int(item::TAKEN) as u8;
-        self.care.anim = int(item::CHEW) as u8;
+        self.chew = int(item::CHEW) as u8;
         self.mill = cell(item::MILL);
         self.mill_rot = float(item::MILL_ROT);
         self.on = int(item::ON) as u32;
