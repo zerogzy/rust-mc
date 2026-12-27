@@ -123,6 +123,12 @@ impl Terrain {
         Self::new(flat_id(), LevelStem { dimension: DimensionType::tall(), generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat))
     }
 
+    /// 连着别的服务器时占位的：高度是服务器说的，自己不生成（[`crate::chunks::ChunkStore::receives`]）。
+    pub fn elsewhere(height: LevelHeight) -> Result<Self, String> {
+        let dimension = DimensionType::new(flat_id(), height.min_y(), height.height())?;
+        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat)))
+    }
+
     /// 从哪个预设建的。
     pub fn preset(&self) -> Identifier {
         self.preset

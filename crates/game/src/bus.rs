@@ -249,6 +249,20 @@ pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld,
     }
 }
 
+impl crate::Game {
+    /// 联机时到的一条（openspec 变更 mod-payloads），轮到发它的人时调；处理器回的写上他的名字。
+    pub fn payload(&mut self, kind: usize, value: &sim::hooks::PayloadValue, sender: &str, w: &mut impl EditWorld) {
+        let cmds = {
+            let who = actor(&self.player, &self.inv);
+            sim::hooks::deliver_payload(&mut self.lv, &Sight(&*w), &who, kind, value)
+        };
+        if !cmds.is_empty() {
+            apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        }
+        self.lv.hooks.address_replies(sender);
+    }
+}
+
 /// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup`。调用方先判过有人订阅。
 pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: Stack) -> sim::hooks::TriState {
     let who = actor(p, inv);

@@ -1,7 +1,7 @@
 //! 命令树和解析，照抄 brigadier 1.3.10 `CommandDispatcher.parseNodes`、`Commands.finishParsing`（design.md D1、D3）。
 //! 改动：节点写成表，参数类型是枚举（`args.rs`）；经过的字面量也记下来，一个执行函数能管一条命令的几种写法。
 
-use super::args::{Arg, Ty};
+use super::args::{Arg, Named, Ty};
 use super::exec::{Exec, Map, Modifier, Run};
 use super::function::TagBook;
 use super::loot::{Kind, Made};
@@ -27,12 +27,10 @@ pub(crate) struct Node {
     pub modifier: Option<Modifier>,
     pub forks: bool,
     pub level: PermissionLevel,
-    /// 引擎还没有这部分。
-    pub missing: Option<String>,
 }
 
 fn node(name: &'static str, ty: Option<Ty>) -> Node {
-    Node { name, ty, children: Vec::new(), exec: None, to: None, modifier: None, forks: false, level: PermissionLevel::All, missing: None }
+    Node { name, ty, children: Vec::new(), exec: None, to: None, modifier: None, forks: false, level: PermissionLevel::All }
 }
 
 pub(crate) fn lit(name: &'static str) -> Node {
@@ -82,10 +80,6 @@ impl Node {
         self.level = l;
         self
     }
-    pub fn missing(mut self, what: impl Into<String>) -> Self {
-        self.missing = Some(what.into());
-        self
-    }
 }
 
 /// 一个阶段（`CommandContext`）里读到的参数和经过的字面量。
@@ -128,6 +122,11 @@ impl Parsed {
     /// 用到了哪些引擎还没有的东西。
     pub fn missing(&self) -> &[String] {
         &self.missing
+    }
+
+    /// 里面有以玩家名义说的话，原版要签名（`SignableCommand.hasSignableArguments`）。
+    pub fn signable(&self) -> bool {
+        self.stages.iter().flat_map(|s| &s.args.args).any(|a| matches!(a.1, Arg::Message(_)))
     }
 }
 
@@ -224,9 +223,6 @@ impl Tree {
                 errors.push(r.error("command.expected.separator", &[]));
                 continue;
             }
-            if let Some(m) = &c.missing {
-                missing.fatal.push(m.clone());
-            }
             if stage.missing.is_none() {
                 stage.missing = missing.fatal.first().cloned();
             } else {
@@ -266,7 +262,9 @@ impl Tree {
     }
 
     /// 补全：最后一个空格后面那个词能是什么（只列字面量和少数有固定写法的参数）。
-    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook, packs: &Packs, me: &str) -> Vec<String> {
+    /// `named`：现有的血条、秒表这些各叫什么。
+    #[allow(clippy::too_many_arguments)]
+    pub fn suggest(&self, input: &str, level: PermissionLevel, tags: &TagBook, packs: &Packs, me: &str, named: &dyn Fn(Named) -> Vec<String>) -> Vec<String> {
         let (done, word) = input.rsplit_once(' ').unwrap_or(("", input));
         let text: Vec<char> = done.chars().collect();
         let mut at = Vec::new();
@@ -277,10 +275,13 @@ impl Tree {
                 match &c.ty {
                     None => out.push(c.name.to_string()),
                     Some(Ty::Provider(k)) => out.extend(tags.numbers.names(*k).into_iter().map(str::to_string)),
+                    Some(Ty::Named(n)) => out.extend(named(*n)),
+                    Some(Ty::Dialog) => out.extend(tags.dialogs.names().cloned()),
                     Some(Ty::Pack { enabled: true }) => out.extend(packs.enabled().iter().map(|id| quoted(id))),
                     Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),
                     Some(Ty::Advancement) => out.extend(tags.loot.ids(Kind::Advancement).into_iter().map(str::to_string)),
                     Some(Ty::DamageType) => out.extend(tags.loot.damage_types().into_iter().map(str::to_string)),
+                    Some(Ty::Attribute) => out.extend(crate::attribute::TABLE.iter().map(|r| r.0.to_string())),
                     // 前一个词是哪个进度
                     Some(Ty::Criterion) => {
                         let id = super::full_id(done.rsplit(' ').next().unwrap_or(""));

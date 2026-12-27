@@ -4,7 +4,8 @@ use gfx::EntityVertex;
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use sim::furniture::{CHANNELS, MAT_COLORS, MAT_H, MAT_W, front, kitchen, water};
 use sim::item::Stack;
-use sim::level::{BlockEntity, Kind as K, Level, kind};
+use sim::furniture::power::Homes;
+use sim::level::{BlockEntity, Kind as K, kind};
 use sim::place::{DOWN, E, N, S, UP, W, facing_of, vec};
 use world::BlockId;
 use world::blocks::reg;
@@ -12,6 +13,7 @@ use world::visual::{Display, visuals};
 
 use super::{FLUSH, Rig};
 use crate::blockitem::{self, Solid, Verts};
+use crate::replica::block_entity::BlockEntities;
 
 /// 要烘焙进贴图数组的：电视频道、发电机范围的墙。
 pub fn textures() -> Vec<String> {
@@ -117,7 +119,7 @@ pub fn picture(out: &mut Vec<EntityVertex>, image: &[u8], m: &Mat4, light: [f32;
 }
 
 /// 一件家具。base = 方块角 → 相对相机。
-pub fn emit(out: &mut Verts, lv: &Level, rig: &Rig, p: IVec3, id: BlockId, be: &BlockEntity, base: Mat4, light: [f32; 2], pt: f32) {
+pub fn emit(out: &mut Verts, seen: &BlockEntities, rig: &Rig, p: IVec3, id: BlockId, be: &BlockEntity, base: Mat4, light: [f32; 2], pt: f32) {
     let Some(h) = be.home.as_deref() else { return };
     let f = facing_of(id);
     let has = |i: usize| be.items.get(i).and_then(|s| s.as_ref());
@@ -176,7 +178,7 @@ pub fn emit(out: &mut Verts, lv: &Level, rig: &Rig, p: IVec3, id: BlockId, be: &
             }
         }
         K::Tank | K::Toilet => {
-            let h = lv.home_at(water::tank_at(p, id));
+            let h = seen.home_at(water::tank_at(p, id));
             if h.amount == 0 {
                 return;
             }

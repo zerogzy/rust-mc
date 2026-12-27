@@ -1,8 +1,6 @@
 //! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
 //! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
 
-mod online;
-
 use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
 use super::exec::Ctx;
@@ -406,17 +404,18 @@ impl Selector {
         }
         if let Some(n) = &self.name {
             // PlayerList.getPlayerByName 不分大小写
-            return Ok(if n.eq_ignore_ascii_case(&c.me.name) { vec![EntityId::Player] } else { Vec::new() });
+            let id = host.ids().into_iter().find(|id| c.person(*id).is_some_and(|m| m.name.eq_ignore_ascii_case(n)));
+            return Ok(id.map(EntityId::Player).into_iter().collect());
         }
         if let Some(u) = self.uuid {
-            let id = c.by_uuid(u).filter(|id| (!players || *id == EntityId::Player) && entity::get(c, host, *id).is_some());
+            let id = c.by_uuid(u).filter(|id| (!players || id.is_player()) && entity::get(c, host, *id).is_some());
             return Ok(id.into_iter().collect());
         }
         let players = players || !self.entities;
         let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
         let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
         if self.current {
-            let e = s.entity.filter(|e| !players || *e == EntityId::Player).and_then(|e| entity::get(c, host, e));
+            let e = s.entity.filter(|e| !players || e.is_player()).and_then(|e| entity::get(c, host, e));
             return Ok(match e {
                 Some(e) if self.fits(c, host, &e, at, &area) => vec![e.id],
                 _ => Vec::new(),
@@ -424,7 +423,7 @@ impl Selector {
         }
         let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
         let mut found: Vec<(EntityId, f64)> = Vec::new();
-        let list = if players { vec![entity::player(host.player())] } else { entity::all(c, host) };
+        let list = if players { entity::players(host) } else { entity::all(c, host) };
         for e in list {
             if found.len() >= stop {
                 break;
@@ -451,9 +450,15 @@ impl Selector {
     }
 
     fn fits(&self, c: &mut Commands, host: &mut dyn Host, e: &Entity, at: DVec3, area: &Option<Aabb>) -> bool {
+        // 位置不用换人就看得到，先比
         self.distance.is_none_or(|b| b.has_square(e.pos.distance_squared(at)))
             && area.as_ref().is_none_or(|a| a.intersects(&e.bbox))
-            && self.test(c, host, e)
+            && entity::on(c, host, e.id, |c, host| self.own(c, host, e))
+    }
+
+    /// 看实体自己的那些条件；是玩家的话他已经换在上面。
+    fn own(&self, c: &mut Commands, host: &mut dyn Host, e: &Entity) -> bool {
+        self.test(c, host, e)
             && self.nbt.iter().all(|(pattern, not)| {
                 // NbtUtils.compareNbt(pattern, 实体的, true)
                 let got = super::entity_nbt::for_test(c, host, e.id);
@@ -479,8 +484,7 @@ impl Selector {
                 if min > max { v >= min || v <= max } else { v >= min && v <= max }
             })
         };
-        // 引擎没有经验等级，玩家总是 0 级
-        self.level.is_none_or(|b| e.ty == EType::Player && b.has(0))
+        self.level.is_none_or(|b| e.ty == EType::Player && b.has(host.player().xp.level))
             && turned(&self.rot[0], e.pitch)
             && turned(&self.rot[1], e.yaw)
             && self.names.iter().all(|(n, not)| (entity::plain_name(c, host, e.id) == *n) != *not)

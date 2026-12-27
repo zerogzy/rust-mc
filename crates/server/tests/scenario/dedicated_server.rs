@@ -25,7 +25,7 @@ use serde_json::Value;
 use server::console::Console;
 use server::lists::{BanDetails, Date, IpBanListEntry, ServerOpListEntry, UserBanListEntry, UserWhiteListEntry};
 use server::properties::DedicatedServerProperties;
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -60,11 +60,12 @@ impl TempDir {
         TempDir(path)
     }
 
-    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单；`extra` 里写了的键以它为准。
+    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单、超平坦（没有官方 jar 只开得了它）；
+    /// 视距取最小的，少加载些用不着的；`extra` 里写了的键以它为准。
     fn with(extra: &str) -> TempDir {
         let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
         let mut text = format!("{extra}\n");
-        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false"] {
+        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=0", "white-list=false", "level-type=minecraft:flat", "view-distance=2"] {
             if !extra.lines().any(|l| key(l) == key(line)) {
                 text.push_str(line);
                 text.push('\n');
@@ -101,7 +102,7 @@ impl TempDir {
     }
 
     fn start_with(&self, tuning: Tuning) -> DedicatedServer {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning }, WorldSetup::plain())
             .unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }
@@ -406,11 +407,11 @@ fn check_layout(text: &str) -> Vec<&str> {
 
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「首次启动生成」
 ///
-/// 端口的默认值会和开着的服务器撞，这里写成 0，由下一条测试单独查。
+/// 端口的默认值会和开着的服务器撞，这里写成 0，由下一条测试单独查。默认的普通地形要官方 jar，写成超平坦。
 #[test]
 fn first_start_fills_in_properties() {
     let dir = TempDir::empty();
-    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\n");
+    dir.write("server.properties", "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nlevel-type=minecraft:flat\n");
     let server = dir.start();
     let text = dir.read("server.properties");
     let lines = check_layout(&text);
@@ -443,6 +444,7 @@ fn defaults_in_an_empty_directory() {
     assert_eq!((p.motd.as_str(), p.max_players), ("A Minecraft Server", 20));
     assert_eq!((p.server_port, p.rmc_websocket_port), (25565, Some(25566)));
     assert!(p.white_list, "白名单默认是开的");
+    assert_eq!(p.entity_broadcast_range_percentage, 100);
 
     let text = dir.read("server.properties");
     let lines = check_layout(&text);
@@ -460,9 +462,10 @@ fn defaults_in_an_empty_directory() {
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「读已有的值」
 #[test]
 fn reads_existing_properties() {
-    let dir = TempDir::with("motd=\\u4f60\\u597d world\nmax-players=3\nwhite-list=true");
+    let dir = TempDir::with("motd=\\u4f60\\u597d world\nmax-players=3\nwhite-list=true\nentity-broadcast-range-percentage=5000");
     let mut server = dir.start();
     let p = server.properties();
+    assert_eq!(p.entity_broadcast_range_percentage, 1000, "收到 10～1000");
     assert_eq!((p.motd.as_str(), p.max_players, p.white_list), ("你好 world", 3, true));
     assert!(server.player_list().using_whitelist, "白名单没有开");
 
@@ -1356,15 +1359,32 @@ impl Drop for ServerProcess {
 }
 
 /// 能力 dedicated-server / 需求「控制台和关闭」 / 场景「输入关了不退出」
+///
+/// 服务器程序装着默认的模组，两边模组一样才进得去（net-id-tables）。模组要在碰方块表之前装，这个进程里别的测试
+/// 已经碰过了，所以客户端是再起一次测试程序。
 #[test]
 fn closed_input_does_not_stop_the_program() {
+    const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
+    if let Ok(addr) = std::env::var(CHILD) {
+        let dir = TempDir::with("");
+        modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上");
+        let mut alice = Client::new(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice");
+        alice.wait("Alice 进游戏", Client::joined);
+        let end = Instant::now() + secs(1);
+        alice.wait("再过一秒", |_| Instant::now() >= end);
+        assert_eq!(alice.reason, None);
+        return;
+    }
     let dir = TempDir::with("");
     let mut process = ServerProcess::start(&dir.0, Stdio::null());
-    let mut alice = Client::new(finish(dial(Line::Quic, process.quic_addr())), "Alice");
-    alice.wait("Alice 进游戏", Client::joined);
-    let end = Instant::now() + secs(1);
-    alice.wait("再过一秒", |_| Instant::now() >= end);
-    assert_eq!(alice.reason, None);
+    let module = module_path!().split_once("::").expect("在模块里").1;
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([format!("{module}::closed_input_does_not_stop_the_program").as_str(), "--exact", "--test-threads=1"])
+        .env(CHILD, process.quic_addr().to_string())
+        .output()
+        .expect("起不了客户端的进程");
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && stdout.contains("1 passed"), "客户端那个进程：\n{stdout}\n{stderr}");
     assert!(process.child.try_wait().unwrap().is_none(), "服务器自己退出了");
 }
 

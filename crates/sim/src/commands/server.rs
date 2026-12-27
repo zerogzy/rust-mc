@@ -70,6 +70,10 @@ pub trait ServerHost {
     /// 停服务器，执行完命令再停。
     fn halt(&mut self);
 
+    /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
+    fn player_limit(&self) -> i32 {
+        8
+    }
     /// 控制台执行的命令要不要告诉管理员（`shouldInformAdmins`）。
     fn console_informs_admins(&self) -> bool;
     /// 别人连不连得进来；单人没有对局域网开放时是假（`isPublished`）。
@@ -91,7 +95,7 @@ impl Ctx<'_> {
             return;
         }
         let from = s.name(self.cmds, self.host);
-        let me = (!s.console).then(|| self.cmds.me.id());
+        let me = self.sender().filter(|_| !s.console);
         let rules = &self.host.level().game_rules;
         let (feedback, log) = (rules.on(Rule::SEND_COMMAND_FEEDBACK), rules.on(Rule::LOG_ADMIN_COMMANDS));
         let players = if feedback { self.host.players() } else { Vec::new() };

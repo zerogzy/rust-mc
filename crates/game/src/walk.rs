@@ -1,0 +1,146 @@
+//! 移动由客户端算的玩家：收他报来的位置，检查，不对就拉回（openspec 变更 prediction-move）。
+//! 照 `ServerGamePacketListenerImpl.handleMovePlayer`。单人不走这里（[`Game::walks`] 是 None）。
+//!
+//! 和原版不同：
+//! - 移动的包走不可靠通道，会丢会乱，所以每刻都发，每个带递增的序号，旧的扔掉；还带客户端照做过的最后一次传送的编号，
+//!   传送之前发的就认得出来。原版靠 TCP 的先后。
+//! - 传送走可靠通道，一定会到，所以不像原版那样 20 刻没回就重发。
+//! - 一刻里收到几个位置都照走；原版第二个就断开，那是因为它的客户端一刻只发一个，我们这里网络一抖就会挤在一起。
+
+use crate::Game;
+use glam::DVec3;
+use sim::collide::Blocks;
+use sim::player::remote::REST;
+use sim::player::{Keys, Player};
+
+/// 一刻里最多留多少步，多的扔掉旧的。
+const MOST: usize = 40;
+/// 一刻走多远算太快（距离的平方），张着鞘翅的另算。
+const FAST: f64 = 100.0;
+const FAST_GLIDING: f64 = 300.0;
+
+/// 客户端报来的一步。数都是有限的，收包的地方查过。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Report {
+    /// 他照做过的最后一次传送；None = 原版的移动包，没有写，按收到过的回执算。
+    pub teleport: Option<i32>,
+    /// 传送的回执和原版的移动包没有序号。
+    pub seq: Option<i32>,
+    /// None = 没动。
+    pub pos: Option<DVec3>,
+    /// (yRot, xRot)，None = 没转。
+    pub turn: Option<[f32; 2]>,
+    pub on_ground: bool,
+    pub horizontal_collision: bool,
+}
+
+/// 要告诉客户端的：到这里来，速度清零。`turn` 是 None 就保持他自己的朝向。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub id: i32,
+    pub pos: DVec3,
+    pub turn: Option<[f32; 2]>,
+}
+
+#[derive(Default)]
+pub struct Walk {
+    /// (他照做过的最后一次传送, 这一步)
+    queue: Vec<(i32, Report)>,
+    /// 最后一次传送的编号。
+    id: i32,
+    seq: i32,
+    /// 收到过的最后一次回执。
+    accepted: i32,
+    /// 上一刻走完他在哪、朝哪；对不上就是服务端自己挪了他。None = 刚进来。
+    at: Option<(DVec3, [f32; 2])>,
+    pub out: Vec<Place>,
+}
+
+impl Walk {
+    /// 收下一步。晚到的旧包不要，返回 false。
+    pub fn report(&mut self, r: Report) -> bool {
+        if let Some(seq) = r.seq {
+            if seq.wrapping_sub(self.seq) <= 0 {
+                return false;
+            }
+            self.seq = seq;
+        }
+        if self.queue.len() >= MOST {
+            self.queue.remove(0);
+        }
+        let teleport = r.teleport.unwrap_or(self.accepted);
+        self.accepted = teleport;
+        self.queue.push((teleport, r));
+        true
+    }
+
+    fn place(&mut self, pos: DVec3, turn: Option<[f32; 2]>) {
+        self.id = self.id.wrapping_add(1);
+        self.out.push(Place { id: self.id, pos, turn });
+    }
+
+    /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
+    pub fn looked(&mut self, turn: [f32; 2]) {
+        if let Some((_, was)) = &mut self.at {
+            *was = turn;
+        }
+    }
+
+    /// 身体的一刻之前：上一刻以后服务端挪过他没有。`carried` = 骑着、坐着，跟着坐骑走的不算。
+    pub(crate) fn begin(&mut self, p: &Player, carried: bool) {
+        let now = (p.pos, [p.y_rot, p.x_rot]);
+        if self.at.is_none() || !carried && self.at != Some(now) {
+            self.place(now.0, Some(now.1));
+        }
+    }
+
+    /// 自己走的一刻。`check` = (查不查走得太快, 张着鞘翅时查不查)。
+    pub(crate) fn step(&mut self, p: &mut Player, w: &impl Blocks, keys: Keys, check: (bool, bool)) {
+        p.remote_tick(w, keys, |p| {
+            let first = p.pos;
+            let mut n = 0;
+            for (teleport, r) in std::mem::take(&mut self.queue) {
+                if !self.turn(p, teleport, &r) {
+                    continue;
+                }
+                let to = r.pos.unwrap_or(p.pos).clamp(DVec3::new(-3.0e7, -2.0e7, -3.0e7), DVec3::new(3.0e7, 2.0e7, 3.0e7));
+                n += 1;
+                let (checked, most) = if p.gliding > 0 { (check.0 && check.1, FAST_GLIDING) } else { (check.0, FAST) };
+                let steps = if n > 5 { 1 } else { n };
+                let fast = checked && (to - first).length_squared() - p.delta.length_squared() > most * steps as f64;
+                if fast || !p.moved_to(w, to, r.on_ground, r.horizontal_collision) {
+                    self.place(p.pos, None);
+                }
+            }
+        });
+    }
+
+    /// 身体的一刻之后。骑着、坐着、睡着、死了的位置不归他，报来的只取朝向。
+    pub(crate) fn end(&mut self, p: &mut Player) {
+        for (teleport, r) in std::mem::take(&mut self.queue) {
+            self.turn(p, teleport, &r);
+        }
+        p.delta = REST;
+        self.at = Some((p.pos, [p.y_rot, p.x_rot]));
+    }
+
+    /// 照着转头。返回这一步算不算数：传送之前发的不算，朝向也不要，传送可能换了朝向。
+    fn turn(&self, p: &mut Player, teleport: i32, r: &Report) -> bool {
+        if teleport != self.id {
+            return false;
+        }
+        if let Some([y, x]) = r.turn {
+            (p.y_rot, p.x_rot) = (y, x.clamp(-90.0, 90.0));
+        }
+        true
+    }
+}
+
+impl Game {
+    /// 走得太快查不查：规则，加上世界停着的时候不查。
+    pub(crate) fn walk_check(&self) -> (bool, bool) {
+        use sim::gamerules::Rule;
+        let rules = &self.lv.game_rules;
+        (rules.on(Rule::PLAYER_MOVEMENT_CHECK) && self.lv.tick.runs(), rules.on(Rule::ELYTRA_MOVEMENT_CHECK))
+    }
+}

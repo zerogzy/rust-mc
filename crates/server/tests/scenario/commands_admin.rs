@@ -20,7 +20,7 @@ use protocol::{
 };
 use serde_json::Value;
 use server::lists::{BanDetails, IpBanListEntry, UserBanListEntry, UserWhiteListEntry};
-use server::{DedicatedServer, Tuning};
+use server::{DedicatedServer, Tuning, WorldSetup};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -36,7 +36,8 @@ static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwr
 struct TempDir(PathBuf);
 
 impl TempDir {
-    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单；`extra` 里写了的键以它为准。
+    /// 写好 `server.properties`：只听回环、端口由系统分配、关着白名单、超平坦（没有官方 jar 只开得了它）；
+    /// 视距取最小的，少加载些用不着的；`extra` 里写了的键以它为准。
     fn with(extra: &str) -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -48,7 +49,7 @@ impl TempDir {
 
         let key = |line: &str| line.split('=').next().unwrap_or_default().to_owned();
         let mut text = format!("{extra}\n");
-        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=-1", "white-list=false"] {
+        for line in ["server-ip=127.0.0.1", "server-port=0", "rmc-websocket-port=-1", "white-list=false", "level-type=minecraft:flat", "view-distance=2"] {
             if !extra.lines().any(|l| key(l) == key(line)) {
                 text.push_str(line);
                 text.push('\n');
@@ -96,7 +97,7 @@ impl TempDir {
     }
 
     fn start_with(&self, tuning: Tuning) -> DedicatedServer {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning })
+        DedicatedServer::start(&self.0, Tuning { log: false, ..tuning }, WorldSetup::plain())
             .unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }
@@ -722,15 +723,29 @@ fn kicking_someone_offline_fails() {
 
 /// 能力 commands-admin / 需求「kick 命令」 / 场景「要看位置的条件」
 #[test]
-fn kick_does_not_guess_positions() {
+fn kick_by_distance() {
     let dir = TempDir::with("");
     let mut server = dir.start();
     op(&mut server, "Bob", 4);
     let mut clients = enter(&mut server, ["Alice", "Bob"]);
-    let out = run(&mut server, &mut clients, 1, "kick @a[distance=..5]");
-    assert_eq!(out.len(), 1, "要有一行报错：{out:?}");
-    assert_ne!(out[0].key(), Some("commands.kick.success"));
-    all_still_here(&mut server, &mut clients);
+    // 还在找落脚点的，找到时会换地方
+    wait(&mut server, &mut clients, "两个人都落了脚", |s, _| {
+        let g = s.game();
+        g.others.len() == 1 && g.spawned && g.others.iter().all(|o| o.spawned)
+    });
+    // 旁观的不会掉下去
+    server.execute_console("gamemode spectator @a");
+    server.execute_console("tp Alice 100 80 0");
+    server.execute_console("tp Bob 0 80 0");
+    let g = server.game();
+    let at: Vec<_> = g.ids().into_iter().map(|id| g.body_of(id).expect("应在场").pos).collect();
+    assert_eq!(at[0].distance(at[1]), 100.0, "前提：相隔 100 格");
+
+    let out = run(&mut server, &mut clients, 1, "kick @a[distance=1..]");
+    assert_eq!(keys(&out), ["commands.kick.success"]);
+    assert_eq!(args(&out[0])[0], "Alice");
+    assert_eq!(key(&kicked(&mut server, &mut clients, 0)), "multiplayer.disconnect.kicked");
+    all_still_here(&mut server, &mut clients[1..]);
 }
 
 // ---------------------------------------------------------------- whitelist
@@ -1135,13 +1150,34 @@ fn leading_slash_is_optional() {
 
 /// 能力 commands-admin / 需求「控制台执行命令」 / 场景「用到世界的命令」
 #[test]
-fn world_commands_wait_for_the_world() {
+fn world_commands_act_on_the_world() {
     let dir = TempDir::with("");
     let mut server = dir.start();
-    let line = console_line(&mut server, "time set day");
-    assert!(line.contains("世界"), "要说得等世界接进来：{line}");
-    enter(&mut server, ["Alice"]);
-    assert!(server.running());
+    assert_ne!(server.game().time.now(), 1000.0, "前提：原来不是 1000");
+    let line = console_line(&mut server, "time set 1000");
+    // 当场看，走一刻时间就往前走了
+    assert_eq!(server.game().time.now(), 1000.0);
+    assert!(line.contains("1000"), "要说改成了多少：{line}");
+}
+
+/// 能力 commands-admin / 需求「控制台执行命令」 / 场景「说给所有人的话」
+#[test]
+fn console_say_reaches_everyone_and_the_log() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut clients = enter(&mut server, ["Alice", "Bob"]);
+    all_still_here(&mut server, &mut clients);
+    let from = [clients[0].packets.len(), clients[1].packets.len()];
+    server.log_lines();
+    server.execute_console("say 你好");
+    all_still_here(&mut server, &mut clients);
+    for (c, from) in clients.iter().zip(from) {
+        let out = c.messages(from);
+        assert_eq!(out.len(), 1, "{} 要正好收到一行：{out:?}", c.name);
+        assert!(out[0].to_string().contains("你好"), "{}：{out:?}", c.name);
+    }
+    let log = server.log_lines();
+    assert!(log.iter().any(|l| l.contains("你好")), "日志里也要有：{log:#?}");
 }
 
 /// 能力 commands-admin / 需求「控制台执行命令」 / 场景「写错了」
