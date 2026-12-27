@@ -1,4 +1,4 @@
 # 留下的事
 
-- **对焦快慢随帧率变**（早就有，这次变得更明显）：`shaders/derivative_dof.wgsl` 的 `focus` 每帧走 `exp(-0.1 / (dt × 速度))`，帧间隔短于约 17 ms 时，帧率越高每秒对焦反而越慢。渲染和逻辑并行后帧率变高，换目标以后画面糊的时间更长：`interaction-play:carry` 改前 4 次截图都清楚，改后 4 次都偏糊；两边都带 `--vsync` 各跑 3 次，图一样。改它会改画面，要用户定。
+- **对焦快慢随帧率变，照原样留着**：这是 Derivative 自己的公式（`program/Post/Temporal.vert:70`，`exp(-0.1 / (frameTime * FOCUSING_SPEED))`），`shaders/derivative_dof.wgsl` 照抄，在 Iris 上也一样；帧间隔短于约 17 ms 时，帧率越高每秒对焦越慢。光影包用的 `centerDepthSmooth`（`crates/gfx/src/pack/mod.rs`）按时间衰减，和 Iris 的 `CenterDepthSampler` 一致。渲染和逻辑并行后帧率变高，所以 `interaction-play:carry` 改前 4 次截图都清楚、改后 4 次都偏糊；两边都带 `--vsync` 各跑 3 次，图一样。规划会话 2026-12-27 11:25 定：公式在 Derivative 自己的着色器里就不改。
 - 枪在世界里的特效是 CPU 投影好的，补视角时不跟着转，差几个像素、一帧（design.md D5）。
