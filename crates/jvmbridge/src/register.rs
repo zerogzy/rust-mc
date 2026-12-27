@@ -81,6 +81,7 @@ pub fn init(r: &mut Registrar) {
         world::log::error(format!("模组 {id} 的事件监听装不上：{e}"));
     }
     if first {
+        crate::payload::keep(r.late_payloads());
         r.on_config_dir(|_| {
             if let Err(e) = crate::event::lifecycle() {
                 world::log::error(format!("兼容桥：启动阶段的事件出错：{e}"));
