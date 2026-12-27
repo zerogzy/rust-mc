@@ -23,3 +23,8 @@
 ## 变异检查
 
 - 计算着色器翻不过时跳过不报：`unsupported_compute_only_pass_rejects_the_pack` 失败。
+
+## 视图
+
+- `shaderpack:image`、`shaderpack:image:empty`：退出码 0（像素断言过）。有灯时体素图那一条是橙色，没灯时是黑的，其余三条颜色不变。
+- BSL v10.1.10 夜里的石屋，关和开 `MULTICOLORED_BLOCKLIGHT` 各截一张：打开以后海晶灯把附近的墙和地板照成青色，灯笼那边仍是暖色；关着时全是一种暖色。
