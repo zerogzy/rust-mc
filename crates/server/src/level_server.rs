@@ -4,6 +4,7 @@
 use crate::action::{self, Page, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
+use crate::hands::Heard;
 use crate::lan::Lan;
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
@@ -14,6 +15,7 @@ use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
 use game::guns::shoot::Flying;
+use game::interact::Event;
 use game::show::Show;
 use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
@@ -24,6 +26,7 @@ use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
+use sim::collide::Blocks;
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
 use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
@@ -54,6 +57,8 @@ pub struct ServerPlayer {
     aimed: f64,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
+    /// 他的脚步声和裂纹，告诉别人用。
+    heard: Heard,
 }
 
 impl ServerPlayer {
@@ -190,7 +195,7 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -367,31 +372,48 @@ impl Server {
     }
 
     /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
-    /// `at` = 那一格是什么方块。
-    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, at: &dyn Fn(IVec3) -> BlockId) {
+    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, w: &impl Blocks) {
         let mut shows = std::mem::take(&mut game.shows);
         let mut flying = Vec::new();
         if let Some(t) = t {
+            self.hands(game, game.id, &t.events, w);
+            for (id, t) in &t.others.people {
+                self.hands(game, *id, &t.events, w);
+            }
             shows.append(&mut t.guns);
             shows.append(&mut t.shows);
             flying = std::mem::take(&mut t.missiles);
         }
         // 只走世界的一刻不推进飞行物，`missiles` 也是空的，所以再看一眼是不是真没有了
         let landed = game.arms.missiles.is_empty();
-        self.show(game, shows, &flying, landed, at);
+        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
     }
 
     /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。只取走表现，别的留着给后面的人看。
-    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, at: &dyn Fn(IVec3) -> BlockId) {
+    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, w: &impl Blocks) {
         let mut shows = Vec::new();
         let mut flying = Vec::new();
-        for (_, t) in &mut round.people {
+        for (id, t) in &mut round.people {
+            self.hands(game, *id, &t.events, w);
             shows.append(&mut t.guns);
             flying.append(&mut t.missiles);
         }
         shows.append(&mut round.shows);
         let landed = flying.is_empty();
-        self.show(game, shows, &flying, landed, at);
+        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
+    }
+
+    /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
+    fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
+        let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        for (out, all) in out {
+            for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
+                if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {
+                    let _ = p.connection.send_any(out.packet.clone());
+                }
+            }
+        }
     }
 
     fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
