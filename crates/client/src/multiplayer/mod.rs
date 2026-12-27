@@ -79,11 +79,7 @@ impl Multiplayer {
     fn online(&mut self) -> Result<&Online, String> {
         if self.online.is_none() {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-            let registry = server::payloads::client_registry(&self.mods, |r, ctx| {
-                if let Some(to) = ctx.host::<crate::replica::Replica>() {
-                    to.reverted.push(r.clone());
-                }
-            })?;
+            let registry = server::payloads::client_registry(&self.mods, crate::replica::down)?;
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
@@ -202,6 +198,17 @@ impl Multiplayer {
         }
     }
 
+    /// 正在玩的服务器叫换到这里来，照 `handleTransfer`。不进服务器列表。
+    pub fn transfer(&mut self, host: &str, port: u16, options: ClientOptions) {
+        self.leave();
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+        let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
+        let started = started.and_then(|o| {
+            Connector::transfer(&o.net, ServerAuth::Pinned(o.pins.clone()), &format!("{host}:{port}"), o.protocols.clone(), options)
+        });
+        self.link = started.map_or_else(Link::Failed, |c| Link::Connecting(c, Step::Connecting));
+    }
+
     fn start(&mut self, address: &str, options: ClientOptions, any_certificate: bool) {
         self.leave();
         let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
@@ -268,11 +275,22 @@ impl Multiplayer {
             Link::Joined(s) => {
                 // 世界还没开起来，先收进副本
                 crate::replica::deliver(&mut s.connection, &mut s.replica);
-                if let Some(reason) = s.replica.lost.take() {
+                // 叫完换过去就断开的，等 `take_transfer`
+                if s.replica.transfer.is_none()
+                    && let Some(reason) = s.replica.lost.take()
+                {
                     self.link = Link::Failed(Failure::lost(reason));
                 }
             }
             Link::None | Link::Failed(_) => {}
+        }
+    }
+
+    /// 世界还没开起来就叫换服务器的（分流用的服务器），调用方接着调 [`Self::transfer`]。
+    pub fn take_transfer(&mut self) -> Option<(String, u16)> {
+        match &mut self.link {
+            Link::Joined(s) => s.replica.transfer.take(),
+            _ => None,
         }
     }
 

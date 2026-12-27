@@ -563,7 +563,8 @@ fn toast_content() {
     g.tick(1);
     assert!(done(&g, "a") && done(&g, "quiet") && done(&g, "plain"));
     let toasts = g.commands.take_toasts();
-    let seen: Vec<_> = toasts.iter().map(|t| (t.icon.map(|s| (s.name(), s.count)), t.title.as_str(), t.frame)).collect();
+    let titles: Vec<String> = toasts.iter().map(|t| t.title.render(&|key, _| key.to_string())).collect();
+    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.icon.map(|s| (s.name(), s.count)), title.as_str(), t.frame)).collect();
     assert_eq!(seen, [(Some(("diamond", 1)), "甲", Frame::Goal)]);
     g.tick(1);
     assert_eq!(g.commands.take_toasts(), [], "只弹一次");

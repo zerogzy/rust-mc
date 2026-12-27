@@ -294,6 +294,7 @@ fn upcall_with<R>(
     out: impl for<'e> FnOnce(&mut jni::JNIEnv<'e>, jni::objects::JValueOwned<'e>) -> jni::errors::Result<R>,
 ) -> Result<R, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
+    let _held = crate::people::sync(vm)?;
     let m = methods_of(vm)?;
     if !matches!(which, Call::Drop) {
         flush(vm, m);
@@ -342,6 +343,7 @@ fn flush(vm: &Vm, m: &Methods) {
 
 /// 现在就把掉了的副本告诉 Java（测试用；平时跟着下一次回调走）。
 pub fn flush_dropped() {
+    let _held = vm::hold();
     if let Some(vm) = vm::get()
         && let Ok(m) = methods_of(vm)
     {

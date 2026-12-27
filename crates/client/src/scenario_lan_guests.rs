@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec3, IVec3};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
+use protocol::game::block::{ServerboundSignUpdate, SignTextSlot};
 use protocol::game::player::{PlayerActionAction, ServerboundPlayerAction, ServerboundUseItemOn};
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use protocol::{ClientConnection, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols};
@@ -22,6 +23,7 @@ use sim::Blocks;
 use sim::item::Stack;
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys, Player};
+use sim::uses::Menu;
 use world::chunks::{Center, Columns};
 use world::generator::{ChunkGenerator, DimensionType, LevelStem};
 use world::lod::LodStreamer;
@@ -444,6 +446,26 @@ fn 来客开箱子() {
     let opened = r.c.game.as_player(id_, |g| g.menu.id).unwrap();
     assert_ne!(opened, 0, "世界里也算他开着");
     assert_eq!(r.c.game.menu.id, 0, "房主没有跟着打开");
+}
+
+// net-screens / 服务端打开页面 / 局域网的来客
+#[test]
+fn 来客写告示牌() {
+    let mut r = Rig::new(Terrain::flat());
+    let (sign, at) = ([6, 64, 0], IVec3::new(6, 64, 0));
+    r.set(sign, id("oak_sign"));
+    let old = sim::level::Sign { text: [["旧的".into(), String::new(), String::new(), String::new()], Default::default()], ..Default::default() };
+    r.c.game.lv.restore(at, sim::level::Kind::Sign, sim::level::BlockEntity { sign: Some(Box::new(old)), ..Default::default() });
+    r.wait("两边都看到告示牌", |r| r.all_see(sign, id("oak_sign")));
+    r.guest().use_on(sign, Direction::West, [6.0, 64.5, 0.5], 1);
+    r.wait("来客那边打开了编辑界面", |r| !r.guest().replica.inventory.pages.is_empty());
+    let pages = r.guest().replica.inventory.pages.clone();
+    let [Menu::Sign(p, back)] = pages[..] else { panic!("打开的是 {pages:?}") };
+    assert_eq!(p, at);
+    assert_eq!(r.guest().replica.block_entities.get(at).and_then(|b| b.sign.as_ref()).expect("字先到了").text[0][0], "旧的");
+    let slot = if back { SignTextSlot::Back } else { SignTextSlot::Front };
+    r.guest().send(ServerboundSignUpdate { pos: sign, slot, lines: ["来客写的".into(), String::new(), String::new(), String::new()] });
+    r.wait("房主的世界里是来客写的字", |r| r.c.game.lv.entities[&at].sign.as_ref().is_some_and(|s| s.text[back as usize][0] == "来客写的"));
 }
 
 // ---------------------------------------------------------------- 开放时世界不停

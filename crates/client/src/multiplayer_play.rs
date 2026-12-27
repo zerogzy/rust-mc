@@ -7,6 +7,7 @@
 //! - `connecting`：直接连接一个不出声的地址，截连接页。
 //! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
+//! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
 //! - `far`（openspec 变更 remote-far）：直接连接一个原版地形、给种子的服务器，等远景画齐，截图。要官方 jar。
 //! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
@@ -18,22 +19,35 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
 use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 use crate::App;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 11] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan"];
+const VIEWS: [&str; 12] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
 /// 看远处的两个：服务器给种子的，和不给的。
 const FAR: [&str; 2] = ["far", "sketch"];
+/// `hud` 视图里服务器控制台做的。
+const HUD: [&str; 11] = [
+    "scoreboard objectives add kills dummy \"击杀榜\"",
+    "scoreboard objectives setdisplay sidebar kills",
+    "scoreboard players set Alice kills 12",
+    "scoreboard players set Bob kills 7",
+    "scoreboard players set Carol kills 3",
+    "bossbar add rmc:boss \"末影龙\"",
+    "bossbar set rmc:boss color pink",
+    "bossbar set rmc:boss value 65",
+    "bossbar set rmc:boss players @a",
+    "execute at @p run worldborder center ~ ~",
+    "worldborder set 12",
+];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -58,8 +72,8 @@ struct Host {
     address: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    /// 让服务器的控制台执行的命令。
-    console: std::sync::mpsc::Sender<String>,
+    /// 在服务器控制台打一行。
+    console: Sender<String>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
 }
@@ -95,11 +109,11 @@ impl Host {
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
-        let (console, typed) = std::sync::mpsc::channel::<String>();
+        let (console, lines) = channel::<String>();
         let thread = std::thread::spawn(move || {
             while !asked.load(Ordering::Relaxed) {
-                for line in typed.try_iter() {
-                    println!("{line}：{:?}", server.execute_console(&line));
+                for line in lines.try_iter() {
+                    println!("控制台 {line}：{}", server.execute_console(&line).join("；"));
                 }
                 server.tick();
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -172,7 +186,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn multiplayer_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn multiplayer_play(&mut self, el: &Quit) {
         let Some(mut p) = self.multiplayer_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked {
             if p.wait > 0 {
@@ -212,9 +226,9 @@ impl App {
         }
     }
 
-    fn type_in(&mut self, el: &ActiveEventLoop, field: Field, text: &str) -> Result<(), String> {
+    fn type_in(&mut self, el: &Quit, field: Field, text: &str) -> Result<(), String> {
         self.click_do(el, Do::Field(field))?;
-        self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text.into())));
+        self.window_event(el,WindowEvent::Ime(Ime::Commit(text.into())));
         Ok(())
     }
 
@@ -231,7 +245,7 @@ impl App {
         }
     }
 
-    fn multiplayer_step(&mut self, el: &ActiveEventLoop, p: &mut MultiplayerPlay) -> Result<Go, String> {
+    fn multiplayer_step(&mut self, el: &Quit, p: &mut MultiplayerPlay) -> Result<Go, String> {
         let Some(host) = &mut p.host else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         if p.step == 0 {
@@ -289,6 +303,19 @@ impl App {
             // 进了服务器的世界，看得见的都画出来了
             4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
             4 => return self.wait_link(|_| false),
+            5 if view == "hud" => {
+                for line in HUD {
+                    host.console.send(line.into()).map_err(|_| "服务器没了")?;
+                }
+            }
+            // 走不同的通道，不保证先后，都到了才截
+            6 if view == "hud" => {
+                let hud = &self.camera.replica.hud;
+                let rows = hud.board.sidebar("").map_or(0, |s| s.lines.len());
+                if self.camera.game.lv.border.size() != 12.0 || hud.bars.is_empty() || rows != 3 {
+                    return self.wait_link(|_| false);
+                }
+            }
             // 地形要在后台建，比进世界晚
             5 if FAR.contains(&view) => {
                 if let Some(why) = self.camera.replica.generator.refused() {
@@ -306,7 +333,7 @@ impl App {
                 let there = self.camera.game.player.pos.y > 140.0;
                 // 小地图没开就不等它
                 let map = self.map.complete() || !self.options.map.minimap;
-                if !there || !map || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.pending_meshes.is_empty() {
+                if !there || !map || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.meshes_landed() {
                     return Ok(Go::Again);
                 }
                 println!("远景 {} 块瓦片，最远 {:.0} 格", self.lod.tile_count(), self.lod_reach());

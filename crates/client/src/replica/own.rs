@@ -7,11 +7,13 @@
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
-use protocol::game::misc::ClientboundSetExperience;
+use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
 use protocol::game::player::*;
 use protocol::{Component, Received};
 use server::sync::entity::{Class, wire};
+use sim::attribute::{Attrs, numbered};
 use sim::effect::EffectFlags;
+use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
 
@@ -30,6 +32,7 @@ pub struct Own {
     xp: Option<ClientboundSetExperience>,
     body: Option<ClientboundPlayerBody>,
     effects: Option<Vec<(Effect, i32, u8, EffectFlags)>>,
+    attrs: Attrs,
     can_fly: bool,
     invulnerable: bool,
     // 到了才写一次的
@@ -53,6 +56,7 @@ impl Default for Own {
             xp: None,
             body: None,
             effects: None,
+            attrs: Attrs::default(),
             can_fly: false,
             invulnerable: false,
             new_body: false,
@@ -89,6 +93,23 @@ impl Own {
             // 这边没有的效果（少装了模组）跳过
             let one = |e: &PlayerEffect| Some((Effect::parse(&e.name)?, e.duration, e.amplifier, EffectFlags { visible: e.visible, show_icon: e.show_icon }));
             self.effects = Some(e.effects.iter().filter_map(one).collect());
+        } else if let Some(u) = p.get::<ClientboundUpdateAttributes>() {
+            if u.entity_id != wire(Class::Player, self.me) {
+                return false;
+            }
+            for s in &u.attributes {
+                let Some(a) = numbered(s.attribute) else { continue };
+                let modifiers = s.modifiers.iter().map(|m| AttributeModifier {
+                    id: m.id,
+                    amount: m.amount,
+                    operation: match m.operation {
+                        AttributeOperation::AddValue => ModifierOperation::AddValue,
+                        AttributeOperation::AddMultipliedBase => ModifierOperation::AddMultipliedBase,
+                        AttributeOperation::AddMultipliedTotal => ModifierOperation::AddMultipliedTotal,
+                    },
+                });
+                self.attrs.replace(a, s.base, modifiers);
+            }
         } else if let Some(a) = p.get::<ClientboundPlayerAbilities>() {
             (self.can_fly, self.invulnerable, self.flying) = (a.can_fly, a.invulnerable, Some(a.is_flying));
             self.told_flying = a.is_flying;
@@ -149,6 +170,9 @@ impl Own {
             p.vitals.effects = list.iter().map(|e| (e.0, e.1, e.2)).collect();
             p.vitals.flags = list.iter().filter(|e| e.3 != EffectFlags::default()).map(|e| (e.0, e.3)).collect();
             list.iter_mut().filter(|e| e.1 > 0).for_each(|e| e.1 -= 1);
+        }
+        if p.vitals.attrs != self.attrs {
+            p.vitals.attrs = self.attrs.clone();
         }
         if let Some(h) = &self.health {
             let v = &mut p.vitals;

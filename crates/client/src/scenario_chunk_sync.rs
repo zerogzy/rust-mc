@@ -12,7 +12,7 @@ use glam::DVec3;
 use net::{Address, ClientConfig, Identity, Net, NetConfig, QuicBind, Scheme, ServerAuth, ServerConfig, Target, WsBind};
 use protocol::game::block::ClientboundBlockUpdate;
 use protocol::game::chunk::{ChunkBody, ClientboundChunkBatchStart, ClientboundLevelChunk, ClientboundLevelChunkWithLight, ClientboundLevelNames};
-use protocol::game::misc::{ClientboundDebugSample, RemoteDebugSampleType};
+use protocol::game::misc::{ClientboundDebugSample, ClientboundProjectilePower, RemoteDebugSampleType};
 use protocol::{ClientConnection, ClientOptions, ConnectionHandle, HANDSHAKE_VERSION, Protocols, ServerOptions};
 use server::{EmbeddedHooks, Server};
 use sim::player::GameMode;
@@ -202,7 +202,7 @@ impl Client {
 
     /// 收到过几个栅栏（[`Stage::finish`]）。
     fn fences(&self) -> u32 {
-        self.replica.unknown.iter().filter(|(n, _)| n.contains("debug_sample") || n.contains("level_chunk_with_light")).map(|(_, n)| n).sum()
+        self.replica.unknown.iter().filter(|(n, _)| ["debug_sample", "level_chunk_with_light", "projectile_power"].iter().any(|f| n.contains(f))).map(|(_, n)| n).sum()
     }
 }
 
@@ -315,13 +315,14 @@ impl Stage {
     /// 等到已经发出去的包客户端都收完了。
     pub(crate) fn fence(&mut self) {
         let start = Instant::now();
-        // 栅栏：整列和方块改动走两条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
+        // 栅栏：整列、方块改动、实体走三条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
         let before: Vec<u32> = self.clients.iter().map(Client::fences).collect();
         for p in &self.server.players {
             p.connection.send(ClientboundDebugSample { sample: Vec::new(), debug_sample_type: RemoteDebugSampleType::TickTime }).unwrap();
             p.connection.send(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }).unwrap();
+            p.connection.send(ClientboundProjectilePower { id: 0, acceleration_power: 0.0 }).unwrap();
         }
-        while !self.clients.iter().zip(&before).all(|(c, b)| c.fences() == b + 2) {
+        while !self.clients.iter().zip(&before).all(|(c, b)| c.fences() == b + 3) {
             assert!(start.elapsed() < WAIT, "发出去的包一直没收完");
             self.receive();
             self.clients.iter().for_each(Client::healthy);
@@ -723,6 +724,42 @@ fn 属性对不上或者高度不合法() {
 fn 没有名字表就来了列() {
     let why = refused(send_column);
     assert!(why.contains("名字表"), "原因里要写明没有名字表：{why}");
+}
+
+// chunk-sync / 服务器乱发时不多占内存 / 区块一直发不卸
+#[test]
+fn 区块一直发不卸() {
+    let max = crate::replica::chunk::MAX_COLUMNS;
+    let widest = View { center: (0, 0), radius: 32 }.columns().count();
+    assert!(max >= widest, "前提：最大视距要 {widest} 列，上限只有 {max}");
+    let mut s = Stage::new(2);
+    s.load([(0, 0)]);
+    s.join("A", Scheme::Quic);
+    let to = s.connection();
+    let names = Names::local(None);
+    let body: Vec<u8> = encode(s.store.terrain(), (0, 0), &s.store.column(0, 0).unwrap(), &Outgoing::new(&names)).into();
+    let body = ChunkBody::received(body.into());
+    to.send(level_names(&names, MIN_Y, ROWS)).unwrap();
+    to.send(ClientboundChunkBatchStart { seq: 0 }).unwrap();
+    for i in 0..max as i32 + 50 {
+        // 队列有上限，边发边收；已经断开的不用再发
+        if to.send(ClientboundLevelChunk { x: i, z: 0, body: body.clone() }).is_err() {
+            break;
+        }
+        if i % 50 == 0 {
+            s.receive();
+        }
+    }
+    let start = Instant::now();
+    while s.clients[0].connection.closed().is_none() {
+        assert!(start.elapsed() < WAIT, "客户端没有断开");
+        s.receive();
+        nap();
+    }
+    let c = &s.clients[0];
+    let why = c.connection.closed().unwrap().to_string();
+    assert!(why.contains(&max.to_string()), "原因里要写明区块太多：{why}");
+    assert_eq!(c.replica.chunk.columns().count(), max);
 }
 
 // ---------------- 改过的群系重发 ----------------

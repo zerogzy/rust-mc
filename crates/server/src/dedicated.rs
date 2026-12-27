@@ -159,6 +159,8 @@ impl DedicatedServer {
         if let Some(port) = properties.rmc_websocket_port {
             let mut ws = WsBind::new(address(port)?);
             ws.path = properties.rmc_websocket_path.clone();
+            ws.trusted_proxies = properties.rmc_trusted_proxies.clone();
+            ws.real_ip_header = properties.rmc_real_ip_header.clone();
             config.ws = Some(ws);
         }
         if config.quic.is_none() && config.ws.is_none() {
@@ -174,6 +176,7 @@ impl DedicatedServer {
         let options = ServerOptions {
             verifier: account_server.clone().map(|a| a as Arc<dyn SessionVerifier>),
             prevent_proxy_connections: properties.prevent_proxy_connections,
+            accepts_transfers: properties.accepts_transfers,
             max_players: properties.max_players.max(0) as usize,
             timeouts: tuning.timeouts,
             ..Default::default()
@@ -261,20 +264,22 @@ impl DedicatedServer {
         if self.level.tick(pause, self.state.auto_save) == Step::Paused {
             self.state.info(format!("{pause} 秒没有人，世界停下了"));
         }
+        self.report_sprint();
         let failed = self.level.save_failed();
         if failed && !self.state.save_failed {
             self.state.warn("世界没有存成，下次存盘再写".into());
         }
         self.state.save_failed = failed;
 
-        let Level { game, edit, round, view, .. } = &mut self.level;
+        let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
-        self.server.effects_of(game, round,&|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.effects_of(game, round, edit);
         self.server.send(game);
         self.server.send_positions(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
         self.server.send_block_entities(&game.lv, &edit.store);
+        self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
 
         self.state.tick();
         self.state.log_list_warnings();
@@ -349,7 +354,8 @@ impl DedicatedServer {
                 }
             }
             self.tick();
-            next += self.tick;
+            // 刻速低于 20 时一刻拉长；高于 20 的在 `Level::tick` 里补跑
+            next += self.tick.mul_f64(self.level.game.lv.tick.seconds_per_tick() / 0.05);
             let now = Instant::now();
             if now > next + MAX_BEHIND {
                 self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));

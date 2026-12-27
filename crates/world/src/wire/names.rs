@@ -142,7 +142,9 @@ impl Incoming {
     /// 照服务器的名字表建换算表。缺方块、属性对不上时返回错误，写明是哪些：两端装的内容不一样，不能进。
     pub fn new(server: &Names) -> Result<Self, WireError> {
         let mine = Names::local(None);
-        let biomes: Vec<BiomeKey> = server.biomes.iter().map(|n| BiomeKey::of(n)).collect();
+        let Some(biomes) = server.biomes.iter().map(|n| BiomeKey::of_foreign(n)).collect::<Option<Vec<BiomeKey>>>() else {
+            return bad("服务器们给过的群系名太多了，重开游戏再连");
+        };
         let wire_biomes = biomes.iter().enumerate().map(|(i, k)| (*k, i as u32)).collect();
         let end = server.blocks.iter().map(|b| b.base + b.count).max().unwrap_or(0);
         if server.blocks == mine.blocks {

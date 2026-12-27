@@ -18,10 +18,8 @@ use crate::options::Act;
 use account::Status;
 use std::any::Any;
 use std::path::PathBuf;
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 const VIEWS: [&str; 7] = ["form", "choose", "done", "skin", "front", "hand", "bag"];
 /// 两步之间等几帧。
@@ -112,7 +110,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn account_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn account_play(&mut self, el: &Quit) {
         let Some(mut p) = self.account_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked && (!self.in_world || self.load_done.is_some()) {
             if p.wait > 0 {
@@ -161,7 +159,7 @@ impl App {
         Some(self.gui.as_ref()?.login.as_ref()?.status())
     }
 
-    fn account_step(&mut self, el: &ActiveEventLoop, p: &AccountPlay) -> Result<Go, String> {
+    fn account_step(&mut self, el: &Quit, p: &AccountPlay) -> Result<Go, String> {
         let Some((address, _)) = &p.server else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         match p.step {
@@ -170,7 +168,7 @@ impl App {
                 let (field, text) = [(Field::Address, address.as_str()), (Field::Email, EMAIL), (Field::Password, PASSWORD)][step as usize - 1];
                 self.expect(Page::Account.id())?;
                 self.click_do(el, Do::Field(field))?;
-                self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text.into())));
+                self.window_event(el,WindowEvent::Ime(Ime::Commit(text.into())));
             }
             4 if view == "form" => return Ok(Go::Shot),
             4 => self.click_do(el, Do::SignIn)?,

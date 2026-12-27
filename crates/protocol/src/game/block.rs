@@ -12,6 +12,8 @@ use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
 /// 不和整列区块走一条通道：改动和挖放的确认不能排在几十 KB 的区块后面。哪个新哪个旧看 `chunk_batch_start` 的 `seq`。
 const WORLD: PacketSpec = PacketSpec::on(PacketChannel::World);
 const ACTION: PacketSpec = PacketSpec::on(PacketChannel::PlayerAction);
+/// 打开编辑界面的和方块实体走一条通道：上面原来的字要先到。
+const CHUNK: PacketSpec = PacketSpec::on(PacketChannel::Chunk);
 
 game_packet! {
     /// 一格方块变了。
@@ -126,6 +128,19 @@ game_packet! {
     }
 }
 
+wire_enum! {
+    /// 不是容器的整页界面。
+    PageKind / PageKindCodec { Paint, Name, Text, Config, Print }
+}
+
+game_packet! {
+    /// 打开一个整页的界面：门垫画画、起名、黑板写字、螺丝刀设置、武器打印机（openspec 变更 net-screens D1）。
+    "rmc:open_page" ClientboundOpenPage {
+        pos: BlockPos = BLOCK_POS,
+        page: PageKind = PageKindCodec,
+    }
+}
+
 /// 告示牌一行最多多少个字符，照 `ServerboundSignUpdatePacket.MAX_STRING_LENGTH`。
 pub const MAX_SIGN_LINE: usize = 384;
 
@@ -158,7 +173,8 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundBlockEntityData>(WORLD)
         .add::<ClientboundBlockEvent>(WORLD)
         .add::<ClientboundBlockChangedAck>(WORLD)
-        .add::<ClientboundOpenSignEditor>(WORLD)
+        .add::<ClientboundOpenSignEditor>(CHUNK)
+        .add::<ClientboundOpenPage>(CHUNK)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -178,6 +194,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundBlockEvent { pos: [1, -60, 3], b0: 1, b1: 255, block: 181 }),
         s2c(ClientboundBlockChangedAck { sequence: 41 }),
         s2c(ClientboundOpenSignEditor { pos: [8, 64, 8], slot: SignTextSlot::Front }),
+        s2c(ClientboundOpenPage { pos: [-8, 64, 8], page: PageKind::Print }),
         c2s(ServerboundSignUpdate {
             pos: [8, 64, 8],
             lines: ["第一行".into(), String::new(), "x".repeat(MAX_SIGN_LINE), "end".into()],
