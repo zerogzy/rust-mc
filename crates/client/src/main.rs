@@ -332,6 +332,7 @@ mod worldgen_play;
 mod player_model;
 mod people;
 mod people_view;
+mod cracks_view;
 mod parkour;
 mod camctl;
 #[cfg(test)]
@@ -1478,6 +1479,7 @@ impl App {
                     }
                 }
                 "people" => people_view::scene(&mut self.camera),
+                "cracks" => cracks_view::scene(self),
                 m if m.starts_with("things") => self.things_scene(m[6..].trim_start_matches(':')),
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
                 // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
