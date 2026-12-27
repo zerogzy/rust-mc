@@ -24,8 +24,8 @@ use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
 use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::{
-    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, NetworkRegistry, ProtocolError, Protocols, Received, ServerConnectionListener,
-    ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
+    AnyPacket, ClientConnection, ClientEvent, ClientInformation, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, NetworkRegistry, ProtocolError, Protocols, Received,
+    ServerConnectionListener, ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::collide::Blocks;
 use sim::commands::{NameAndId, ServerHost};
@@ -227,6 +227,8 @@ impl Server {
                     self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
+                // 这时他可能还没有编号，由拿到事件的一方在他进来以后办（[`Self::update_options`]）
+                ServerEvent::InformationChanged { .. } => {}
                 ServerEvent::Packet { connection, packet } => {
                     if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                         p.load.packet();
@@ -282,6 +284,12 @@ impl Server {
             }
         }
         events
+    }
+
+    /// 他在游戏里改了设置（`ServerPlayer.updateOptions`）。给他的区块每刻照 `Client::view_distance` 算，下次发的时候就跟着变。
+    pub(crate) fn update_options(&self, game: &mut Game, connection: &ConnectionHandle, information: ClientInformation) {
+        let Some(id) = self.players.iter().find(|p| p.connection == *connection).and_then(|p| p.id) else { return };
+        game.as_player(id, |g| (g.client.language, g.client.view_distance) = (information.language, information.view_distance.into()));
     }
 
     /// 办收到的聊天、命令、补全和动作，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，

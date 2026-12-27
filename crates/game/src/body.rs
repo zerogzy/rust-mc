@@ -46,6 +46,9 @@ impl Game {
     pub fn moved(&mut self) {
         (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
         (self.spawned, self.settle) = (true, false);
+        if let Some(walk) = &mut self.walks {
+            walk.moved();
+        }
     }
 
     /// 等重生点、落脚点、脚下的列加载好。返回 false = 还不能跑刻。

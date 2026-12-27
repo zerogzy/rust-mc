@@ -184,6 +184,11 @@ impl Walk {
         self.out.push(Place { id: self.id, pos, turn });
     }
 
+    /// 被命令传送了。传到原地的也算，光看位置认不出来：照样告诉他，浮空的刻数清零（`ServerPlayer.teleportTo`）。
+    pub(crate) fn moved(&mut self) {
+        self.at = None;
+    }
+
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
     pub fn looked(&mut self, turn: [f32; 2]) {
         if let Some((_, was)) = &mut self.at {

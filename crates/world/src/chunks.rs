@@ -4,6 +4,7 @@
 //! 发生的事（列到了、改了方块、列卸了）按先后放进 [`ChunkStore::out`]，光照（lights.rs）和网格（mesher.rs）
 //! 只靠这条队列跟上：同进程里递的是 `Arc`，不拷贝。
 
+use crate::growing::Growing;
 use crate::height::{cell, uncell};
 use crate::terrain_gen::Terrain;
 use crate::*;
@@ -54,8 +55,8 @@ struct Col {
     gen_pending: bool,
     /// 数据没下到，这时候再试。
     retry: Option<Instant>,
-    /// 哪些区段里有会随机长的方块（按位）；改过方块就重算。
-    growing: std::cell::Cell<Option<u128>>,
+    /// 哪些格子会随机变化；改方块时跟着改，整列换了就重算。
+    growing: std::cell::OnceCell<Growing>,
     /// 每一格最上面那个挡东西的方块（或水面）上面一格的 y；改过方块就重算。
     roof: std::cell::OnceCell<Box<[i16; 256]>>,
     /// 第几次改群系时查的（[`Terrain::biome_version`]），和查到的。
@@ -279,7 +280,7 @@ impl ChunkStore {
                 for (k, col) in cols {
                     let Some(s) = self.cols.get_mut(k) else { continue };
                     s.data = Some(col.clone());
-                    s.growing.set(None);
+                    s.growing.take();
                     s.roof.take();
                     if !self.told {
                         self.touched.insert(*k);
@@ -457,7 +458,7 @@ impl ChunkStore {
                             }
                         }
                         s.data = Some(col.clone());
-                        s.growing.set(None);
+                        s.growing.take();
                         s.roof.take();
                         self.out.push(Change::Load((x, z), col));
                     }
@@ -536,6 +537,7 @@ impl ChunkStore {
             {
                 let done = unearth(&self.terrain, data, c, new);
                 if done != 0 {
+                    s.growing.take();
                     let b = Arc::make_mut(base);
                     for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
                         b.sections[i] = data.sections[i].clone();
@@ -614,8 +616,13 @@ impl ChunkStore {
             if data.get(lx, y, lz) == id {
                 continue;
             }
+            let Some(i) = h.index(y >> 4) else { continue };
+            let buried = crate::terrain_gen::buried(&data.sections[i]);
             Arc::make_mut(data).set(lx, y, lz, id);
-            col.growing.set(None);
+            if let Some(g) = col.growing.get_mut() {
+                // 埋着的那些没逐格看过
+                if buried { g.rescan(i, &data.sections[i]) } else { g.set(i, idx(lx, (y & 15) as usize, lz), id) }
+            }
             col.roof.take();
             let top = data.top(lx, lz);
             // 改回原样的格子不用记。
@@ -790,17 +797,13 @@ impl ChunkStore {
     /// 这一列哪些区段里有会随机变化的方块（庄稼、草、树苗……），按列里的下标的位（[`LevelHeight::section_y`] 换成
     /// 区段 y）。没加载 = 0。
     pub fn growing(&self, cx: i32, cz: i32) -> u128 {
-        let Some(s) = self.cols.get(&(cx, cz)) else { return 0 };
-        let Some(d) = &s.data else { return 0 };
-        if let Some(m) = s.growing.get() {
-            return m;
-        }
-        let r = blocks::reg();
-        let ticks = |id: BlockId| id != AIR && id != STONE && r.state(id).flag(blocks::flag::RANDOM_TICK);
-        // 调色板里没有会变的就不用逐格看（调色板可能留着已经没人用的旧项，所以有的话再逐格确认）
-        let any = |b: &SectionBlocks| b.palette().iter().any(|&id| ticks(id)) && b.iter().any(|&id| ticks(id));
-        let m = d.sections.iter().enumerate().fold(0, |m, (i, b)| m | ((!crate::terrain_gen::buried(b) && b.as_ref().is_some_and(any)) as u128) << i);
-        s.growing.set(Some(m));
-        m
+        self.growing_cells(cx, cz).map_or(0, |g| g.mask)
+    }
+
+    /// 这一列哪些格子会随机变化。没加载是 None。
+    pub fn growing_cells(&self, cx: i32, cz: i32) -> Option<&Growing> {
+        let s = self.cols.get(&(cx, cz))?;
+        let d = s.data.as_ref()?;
+        Some(s.growing.get_or_init(|| Growing::of(d)))
     }
 }

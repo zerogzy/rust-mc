@@ -182,7 +182,7 @@ impl DedicatedServer {
         if config.quic.is_none() && config.ws.is_none() {
             return Err(StartError("rmc-quic 和 rmc-websocket-port 都关了，没有办法连进来".into()));
         }
-        let net = Net::new(NetConfig::default()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
+        let net = Net::new(NetConfig::server()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
         let listener = net.listen(config).map_err(|e| {
             StartError(format!("端口绑不上（是不是已经开着一个服务器？）：{e}"))
         })?;
@@ -335,6 +335,12 @@ impl DedicatedServer {
                         self.level.leave(id);
                     }
                 }
+                ServerEvent::InformationChanged { connection, information } => {
+                    if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
+                        p.allows_listing = information.allows_listing;
+                    }
+                    self.server.update_options(&mut self.level.game, &connection, information);
+                }
                 // 客户端自己回的，不是玩家在动
                 ServerEvent::Packet { packet, .. }
                     if packet.get::<ServerboundChunkBatchReceived>().is_some()
@@ -447,6 +453,15 @@ impl DedicatedServer {
     /// 那一格是什么；没加载是 None。
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
         self.level.edit.store.block(x, y, z)
+    }
+
+    /// 每个人周围会走一刻的列都有了，光照也算过了（跑分等它）。
+    pub fn loaded(&self) -> bool {
+        let g = &self.level.game;
+        g.ids().into_iter().filter_map(|id| g.body_of(id)).all(|p| {
+            let at = p.pos.floor().as_ivec3();
+            self.level.edit.filled((at.x >> 4, at.z >> 4), g.sim_radius)
+        })
     }
 
     pub fn seed(&self) -> i64 {

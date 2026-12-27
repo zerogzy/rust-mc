@@ -4,15 +4,17 @@
 //! 单人的 `Game::player` 就是权威的那一个，这里只取死亡、重生这些事件；连着别人的服务器时 `Game` 是影子，
 //! 收到的由 [`Own::apply`] 写进影子的 `player`，界面照旧读它。
 
-use protocol::game::entity::ClientboundHurtAnimation;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
 use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
 use protocol::game::player::*;
 use protocol::{Component, Received};
 use server::sync::entity::{Class, wire};
+use server::sync::own::permission_of;
 use sim::attribute::{Attrs, numbered};
 use sim::effect::EffectFlags;
+use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
@@ -26,6 +28,8 @@ pub struct Own {
     pub died: Option<Component>,
     /// 刚重生；等本地一侧取走。
     pub respawned: bool,
+    /// 服务器说自己有几级命令权限；没说过就是没有（`LocalPlayer.permissions`）。
+    pub level: PermissionLevel,
 
     // 影子一直照着的
     health: Option<ClientboundSetHealth>,
@@ -52,6 +56,7 @@ impl Default for Own {
             immediate_respawn: false,
             died: None,
             respawned: false,
+            level: PermissionLevel::All,
             health: None,
             xp: None,
             body: None,
@@ -127,12 +132,18 @@ impl Own {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
             // 旧身体的都不算了，新的跟在后面
-            *self = Own { me: self.me, immediate_respawn: self.immediate_respawn, respawned: true, new_body: true, mode: Some(mode(r.common_player_spawn_info.game_type as i32 as f32)), ..Default::default() };
+            *self = Own { me: self.me, immediate_respawn: self.immediate_respawn, level: self.level, respawned: true, new_body: true, mode: Some(mode(r.common_player_spawn_info.game_type as i32 as f32)), ..Default::default() };
         } else if let Some(l) = p.get::<ClientboundLogin>() {
             // 只看自己的编号和进来时的模式，其余的归别人
             self.me = l.player_id as u32;
             self.mode = Some(mode(l.common_player_spawn_info.game_type as i32 as f32));
             return false;
+        } else if let Some(e) = p.get::<ClientboundEntityEvent>() {
+            // 只认说自己权限的（`LocalPlayer.handleEntityEvent`）。受伤、死亡、爱心、吃草这些走实体状态和粒子的包，
+            // 服务端不发它们的事件；别的编号照原版不理
+            if let Some(level) = permission_of(e.event_id).filter(|_| e.entity_id == self.me as i32) {
+                self.level = level;
+            }
         } else if let Some(e) = p.get::<ClientboundGameEvent>() {
             match e.event {
                 GameEventType::ChangeGameMode => self.mode = Some(mode(e.param)),
