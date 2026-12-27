@@ -48,6 +48,11 @@ impl<'a> Interest<'a> {
         (pos - n.at).with_y(0.0).length_squared() <= reach * reach && n.chunk.sender.sent(column)
     }
 
+    /// 这一列他那边有没有。
+    pub(super) fn has_column(&self, column: (i32, i32)) -> bool {
+        self.0.as_ref().is_none_or(|n| n.chunk.sender.sent(column))
+    }
+
     pub(super) fn every(&self, ticks: u32) -> u32 {
         if self.0.is_some() { ticks } else { 1 }
     }

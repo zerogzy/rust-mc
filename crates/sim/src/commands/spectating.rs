@@ -6,15 +6,10 @@ use super::{Commands, Host};
 use crate::player::GameMode;
 use glam::DVec3;
 
-/// 附着的对象，和画面要的两刻之间的视角。
+/// 附着的对象。画面从哪看是客户端的事（`client/src/camera.rs`）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Watching {
     pub target: EntityId,
-    /// 对象的眼睛比脚高多少。
-    pub eye: f64,
-    /// (偏航, 俯仰)：上一刻、这一刻。
-    pub from: (f32, f32),
-    pub to: (f32, f32),
 }
 
 impl Commands {
@@ -37,8 +32,7 @@ impl Commands {
         let p = host.player_mut();
         (p.pos, p.old_pos, p.delta) = (e.pos, e.pos, DVec3::ZERO);
         host.teleported();
-        let rot = (e.yaw, e.pitch);
-        self.watching = Some(Watching { target: t, eye: e.eye, from: rot, to: rot });
+        self.watching = Some(Watching { target: t });
     }
 
     /// 每刻玩家的身体走之前：跟着对象转，返回身体该在哪。对象没了、不再旁观、按了潜行就看回自己（返回 None）。
@@ -49,11 +43,9 @@ impl Commands {
             self.watching = None;
             return None;
         };
-        let to = (e.yaw, e.pitch);
         // absSnapTo
         let p = host.player_mut();
-        (p.y_rot, p.x_rot) = to;
-        self.watching = Some(Watching { eye: e.eye, from: w.to, to, ..w });
+        (p.y_rot, p.x_rot) = (e.yaw, e.pitch);
         Some(e.pos)
     }
 }
