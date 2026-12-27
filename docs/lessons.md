@@ -634,6 +634,7 @@
 - 现象：terrain-structures 在 `levelgen/src/chunk.rs` 加了两个 `jar_` 开头的单元测试。本机那一半"全部通过"，CI 却因为没有官方 jar 失败。等 CI 用的是 `gh run watch … --exit-status | tail -4`，后台任务退出码 0，就当成通过报了，还拿了合回锁；拿锁时顺手查 `conclusion` 才发现是 `failure`。
 - 原因：清单里早有一条 `chunk::tests::jar_band`，看着像已经登记了这个文件，其实只对上名字以 `jar_band` 开头的两个。本机那一半只跑清单里的，漏登记的测试在本机不会报错，也不会出现在输出里，所以"本机全部通过"说明不了新测试跑过。退出码是管道最后一个命令 `tail` 的，不是 `gh` 的。
 - 做法：过滤串写到 `模块::tests::jar_` 为止，不写到具体测试名。加了读 jar 的测试以后，在本机全量的输出里按测试名搜一遍，确认新测试真的跑了（单元测试也要搜，不只看集成测试文件）。CI 过没过一律用 `gh run view <id> --json conclusion,headSha` 看，等 CI 的命令后面不接管道。
+- 又犯了一次（2026-12-27，gen-handshake）：本机用 `cargo test -p client` 跑全部，新的 `scenario_gen_handshake::jar_…` 过了，就没想起清单；CI 跑了 27 分钟才报失败，已经报了头。用 `cargo test -p` 代替本机那一半时，"新测试跑过"说明不了登记过。写下 `fn jar_` 的那次提交里就改 `tools/ci/test.ps1`，推之前搜一遍新加的 `jar_` 测试的模块名在不在清单里。
 
 ## 2026-12-26 新建文件前没看有没有同名的，把别人的文件整个盖掉了
 
