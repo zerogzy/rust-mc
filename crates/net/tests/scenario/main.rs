@@ -6,5 +6,6 @@ mod common;
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod net_bench;
 mod net_connect;
 mod net_session;

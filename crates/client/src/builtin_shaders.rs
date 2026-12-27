@@ -2,19 +2,16 @@
 //! 命令行带 `--preset` 时这次运行当作开着。
 
 use crate::{App, LAST_PRESET, options, paths, save_last_preset};
-use gfx::post::PostSystem;
 
 /// 开着没有。
 pub(crate) fn on(preset: Option<&str>, options: &options::Options) -> bool {
     preset.is_some() || options.builtin_shaders
 }
 
-/// 读 `presets/<名字>.json`，没有这个文件或读不懂时不动。
-pub(crate) fn load(post: &mut PostSystem, preset: Option<&str>) {
+/// `presets/<名字>.json` 里存的，没有这个文件或读不懂时是 None。
+pub(crate) fn last(preset: Option<&str>) -> Option<serde_json::Value> {
     let file = paths::presets().join(format!("{}.json", preset.unwrap_or(LAST_PRESET)));
-    if let Some(v) = std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str(&s).ok()) {
-        post.load_json(&v);
-    }
+    std::fs::read_to_string(file).ok().and_then(|s| serde_json::from_str(&s).ok())
 }
 
 impl App {
@@ -34,13 +31,21 @@ impl App {
             self.panel_open = false;
         }
         let Some(r) = self.renderer.as_mut() else { return };
-        if on { load(r.post(), None) } else { r.post().reset() }
+        let last = if on { last(None) } else { None };
+        // 渲染线程停了的话，下一帧会报
+        let _ = r.post(move |p| match last {
+            Some(v) => {
+                p.load_json(&v);
+            }
+            None if !on => p.reset(),
+            None => {}
+        });
     }
 
     /// 把现在的光影存成“上次”。`was_on` = 现在画着的是内置光影；关着的时候画的是原版，存下去会盖掉用户调好的。
     pub(crate) fn keep_shaders(&mut self, was_on: bool) {
         if let Some(r) = self.renderer.as_mut()
-            && let Ok(s) = serde_json::to_string_pretty(&r.post().to_json())
+            && let Ok(Ok(s)) = r.post(|p| serde_json::to_string_pretty(&p.to_json()))
         {
             save_last_preset(&paths::presets(), self.automated, self.args.preset.as_deref(), was_on, &s);
         }

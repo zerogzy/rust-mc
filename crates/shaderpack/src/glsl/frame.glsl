@@ -11,7 +11,7 @@ layout(std140, set = 2, binding = 0) uniform rmc_frame_block {
     uvec4 params;
     vec4 sky;
     vec4 radii[2];
-    ivec4 crack;
+    ivec4 cracks[8];
     ivec4 climate;
     vec4 wind;
 } rmc_frame;

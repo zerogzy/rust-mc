@@ -12,7 +12,7 @@ use super::nbt::{Compound, Tag};
 use super::tree::Missing;
 use super::{Host, err, full_id, snbt, stack_name};
 use crate::components::{self, Patch};
-use crate::hooks::command::CommandError;
+use crate::hooks::command::{CommandError, Text};
 use crate::hooks::command::reader::Reader;
 use crate::item::{Slot, Stack};
 use world::{AIR, BlockId};
@@ -49,9 +49,9 @@ impl ItemInput {
     }
 
     /// 反馈里的名字（`ItemStack.getDisplayName`）。
-    pub fn shown(&self, host: &dyn Host) -> String {
-        let name = if self.id == AIR { host.translate("block.minecraft.air", &[]) } else { stack_name(host, &self.stack(1)) };
-        format!("[{name}]")
+    pub fn shown(&self, host: &dyn Host) -> Text {
+        let name = if self.id == AIR { Text::key("block.minecraft.air") } else { stack_name(host, &self.stack(1)) };
+        name.bracketed()
     }
 }
 

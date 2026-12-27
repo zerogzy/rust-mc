@@ -6,7 +6,7 @@
 
 use crate::access::EditWorld;
 use crate::{Action, Game};
-use crate::command::{WHITE, fill};
+use sim::hooks::command::Text;
 use sim::gamerules::{Difficulty, GameRules, Rule};
 use sim::hooks::command::PermissionLevel;
 use sim::player::GameMode;
@@ -137,9 +137,8 @@ impl Game {
     }
 
     /// 往聊天栏加一行。
-    fn say(&mut self, key: &str, args: &[String]) {
-        let words = self.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string());
-        self.cmd.chat.push((fill(words, args), WHITE));
+    fn say(&mut self, key: &'static str, args: &[String]) {
+        self.cmd.chat.push(Text::with(key, args.iter().map(Text::from).collect()));
     }
 
     /// `WorldOptionsScreen.changeMultiplayerScope`：换端口是先关再开。
