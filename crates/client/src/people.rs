@@ -11,6 +11,7 @@ use crate::skins::Look;
 use game::Game;
 use glam::{DVec3, Mat4, Quat};
 use protocol::Uuid;
+use sim::commands::EntityId;
 use sim::player::GameMode;
 use std::collections::HashMap;
 
@@ -34,8 +35,9 @@ pub struct Eye {
     pub pt: f32,
 }
 
-pub fn emit(out: &mut Verts, replica: &Replica, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
-    for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden) {
+/// `unseen` = 镜头在他脑袋里的那个人，不画。
+pub fn emit(out: &mut Verts, replica: &Replica, unseen: Option<u32>, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden && unseen != Some(p.id)) {
         let head = (p.player.pos_at(eye.pt as f64) + DVec3::Y * p.player.eye_height_target() as f64).floor().as_ivec3();
         let (sky, block) = light(head.x, head.y, head.z);
         person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, [sky as f32 / 15.0, block as f32 / 15.0]);
@@ -57,13 +59,13 @@ fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light:
     }
 }
 
-/// 要显示的名字：(名字, 字的下沿在哪, 不透明度)。
+/// 要显示的名字：(名字, 字的下沿在哪, 不透明度)。镜头跟着的那个人的不显示（`shouldShowName`）。
 pub fn names(replica: &Replica, eye: DVec3, pt: f32) -> Vec<(String, DVec3, u8)> {
     let shown = |p: &Person| {
         let b = &p.player;
         let at = b.pos_at(pt as f64);
         let far = if b.crouching { NAME_FAR_CROUCHING } else { NAME_FAR };
-        if b.hidden || at.distance_squared(eye) >= far * far {
+        if b.hidden || replica.camera == Some(EntityId::Player(p.id)) || at.distance_squared(eye) >= far * far {
             return None;
         }
         let name = replica.chat.players.iter().find(|o| o.0 == p.uuid)?.1.clone();
