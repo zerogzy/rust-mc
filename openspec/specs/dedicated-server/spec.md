@@ -134,7 +134,7 @@
 
 ### Requirement: 加入、离开和聊天
 
-玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。
+玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。说得太快的照 `server-limits` 的刷屏限制处理。
 
 #### Scenario: 加入的广播
 
@@ -153,7 +153,7 @@
 
 #### Scenario: 坏网络上的聊天不丢不乱
 
-- **WHEN** 经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
+- **WHEN** 服务器关了聊天的刷屏限制（`chat-spam-threshold-seconds=0`），经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
 - **THEN** Bob 按次序收到全部 20 句
 
 ### Requirement: 超时
@@ -379,3 +379,84 @@
 #### Scenario: 服务器没有客户端的 jar
 - **WHEN** 客户端装着一个有方块的 jar，服务器的 `mods` 目录里没有
 - **THEN** 客户端进不去，断开的原因里有这个模组的 id
+
+### Requirement: 远程控制台
+`enable-rcon=true` 时服务器 SHALL 在 `rcon.port` 上听 RCON，报对 `rcon.password` 的连接能执行命令，权限和控制台一样，来源的名字是 `Rcon`，反馈回给它。`broadcast-rcon-to-ops` 管这些命令告不告诉管理员、记不记日志。没有密码、端口不对或被占着时 SHALL 警告并不开，服务器照常跑。连接数 SHALL 有上限，一直不报密码的 SHALL 断开。
+
+#### Scenario: 报对密码以后执行命令
+- **WHEN** 远程控制台报对密码，发 `list`、`/list`、不认识的命令、不认识的请求、`ban-ip 10.1.2.3`
+- **THEN** 回答带着请求的编号，内容和控制台执行的一样；不认识的说明原因；封禁的来源是 `Rcon`
+
+#### Scenario: 密码不对
+- **WHEN** 没报密码、报错密码、报对以后又报错，再发命令
+- **THEN** 回编号 -1，命令不执行
+
+#### Scenario: 包拆开了或连着到
+- **WHEN** 几个请求连着发，中间断成两段到
+- **THEN** 按次序一个个回答
+
+#### Scenario: 回答很长
+- **WHEN** 命令的反馈超过 4096 个字
+- **THEN** 分成几条回，编号一样，接起来是完整的
+
+#### Scenario: 乱发
+- **WHEN** 对方发来的长度不对
+- **THEN** 断开它，别的连接照常能用
+
+#### Scenario: 告诉管理员
+- **WHEN** `broadcast-rcon-to-ops` 开着或关着，远程控制台执行一条会告诉管理员的命令
+- **THEN** 开着时在线的管理员收到、日志里有；关着时都没有
+
+#### Scenario: 开不了
+- **WHEN** 没写密码、端口是 0 或超出范围、端口被占着
+- **THEN** 日志里警告，远程控制台不开，玩家照样能进
+
+#### Scenario: 远程停服务器
+- **WHEN** 远程控制台发 `stop`
+- **THEN** 先收到回答，再断开，服务器停下
+
+### Requirement: 查询协议
+`enable-query=true` 时服务器 SHALL 在 `query.port` 的 UDP 上照 GS4 回答说明、世界名、人数、上限、端口和玩家名单。对方 SHALL 先要到令牌才能问，令牌只对要它的地址有效。端口用不了时 SHALL 警告并不开。
+
+#### Scenario: 问简单的
+- **WHEN** 拿着令牌问简单的状态
+- **THEN** 收到说明、`SMP`、世界名、人数、上限、端口、地址，次序和写法照原版
+
+#### Scenario: 问全部
+- **WHEN** 拿着令牌问全部状态
+- **THEN** 收到照原版次序的键值和在线玩家的名字
+
+#### Scenario: 没有令牌
+- **WHEN** 没有令牌、令牌不对或用别的地址要来的令牌问
+- **THEN** 不回答；之后正常的请求照样回答
+
+#### Scenario: 端口和 QUIC 撞了
+- **WHEN** `query.port` 和 `server-port` 一样，QUIC 开着
+- **THEN** 日志里警告要换一个端口，查询协议不开，玩家照样能进
+
+### Requirement: 看门狗
+服务器程序跑着时，一刻比该开始的时候晚了超过 `max-tick-time` 毫秒，SHALL 写 `crash-reports/crash-<时间>-server.txt`、记日志、以退出码 1 结束程序，不再存世界。不大于 0 时 SHALL 不管。正常关服时的存盘 SHALL 不算。
+
+#### Scenario: 一刻卡住
+- **WHEN** 一刻走的时间超过 `max-tick-time`
+- **THEN** 程序以退出码 1 结束，有一份报告，写着卡在哪
+
+#### Scenario: 关掉
+- **WHEN** `max-tick-time=-1`，执行一条很慢的命令再 `stop`
+- **THEN** 程序正常停下，没有报告
+
+### Requirement: 要玩家装资源包
+
+`resource-pack` 写了网址时，服务器 SHALL 在配置阶段把它推给客户端，收到最后的回答（装好、不要、下载失败、网址不对、换不上、丢弃）才让进游戏。UUID 没写 SHALL 由网址算。`require-resource-pack=true` 时回答不要的 SHALL 断开；别的失败照样让进。SHA-1、UUID、提示写错的 SHALL 记警告；UUID 写错的不推。
+
+#### Scenario: 等玩家装好
+- **WHEN** 客户端回了接受、下载好了，过一会儿才回装好
+- **THEN** 装好之前不在在线名单里，之后进游戏；推的包带着网址、SHA-1 和有颜色的提示
+
+#### Scenario: 不要这个包
+- **WHEN** 客户端回答不要
+- **THEN** 没写必须装的照样进游戏，写了的被断开；必须装的包下载失败时照样进
+
+#### Scenario: 配置写错
+- **WHEN** SHA-1 不是 40 位十六进制、提示不是 JSON，或者 UUID 写错
+- **THEN** 日志有警告；前两样照样推包，UUID 写错的不推、直接让进

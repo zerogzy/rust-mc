@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::wire::View;
 
 pub use crate::chunks::{Center, Change, ChunkStore, ColumnEdits, Columns, RETRY, opened};
-pub use crate::lights::{LIGHT_WINDOW, Lights, in_light_window};
+pub use crate::lights::{LIGHT_WINDOW, Lights, Lit, in_light_window};
 pub use crate::mesher::{Event, Mesher};
 
 pub struct Streamer {
@@ -61,6 +61,24 @@ impl Streamer {
         s.store.receives = true;
         s.wired = true;
         s
+    }
+
+    /// 单人的服务端在另一条线程上：同 [`Self::receiver`]，但地形是真的，光照、改动和地表变化由它给（[`Self::give`]），
+    /// 自己不算（openspec 变更 server-thread）。
+    pub fn beside(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
+        let mut s = Self::receiver(terrain, view, pools);
+        (s.store.told, s.lights.given) = (true, true);
+        s
+    }
+
+    /// 收服务端算好的。它说的那些列要已经用 [`Self::receive`] 收过了。
+    pub fn give(&mut self, lights: Vec<Lit>, tops: Vec<(i32, i32, i32, BlockId)>, edits: Vec<((i32, i32), Arc<ColumnEdits>)>) {
+        for lit in lights {
+            self.lights.accept(lit);
+        }
+        self.relay_lights();
+        self.store.top_changes.extend(tops);
+        self.store.accept_edits(edits);
     }
 
     fn relay(&mut self) {
@@ -181,6 +199,11 @@ impl Streamer {
     /// 这一格先别画进网格（true），或者放回去。
     pub fn hide(&mut self, p: [i32; 3], hide: bool) {
         self.mesh.hide(p, hide);
+    }
+
+    /// 这一格画成别的方块，见 [`Mesher::cover`](crate::mesher::Mesher::cover)。
+    pub fn cover(&mut self, p: [i32; 3], id: Option<BlockId>) {
+        self.mesh.cover(p, id);
     }
 
     /// 换一批强制加载的列；不再强制、又在视距外的卸掉。

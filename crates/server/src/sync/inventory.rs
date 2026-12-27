@@ -178,6 +178,8 @@ pub struct Seen {
     data: [u16; 4],
     own: Vec<ItemStack>,
     selected: usize,
+    /// 饰品栏每格藏不藏起来。
+    hidden: [bool; game::curio::COUNT],
     /// 不管变没变都整份重发。
     full: bool,
     /// 两刻之间办过他的动作，马上就比，不等这一刻走完。
@@ -195,6 +197,7 @@ impl Default for Seen {
             data: [0; 4],
             own: vec![ItemStack::EMPTY; OWN],
             selected: 0,
+            hidden: Default::default(),
             full: true,
             touched: false,
         }
@@ -267,6 +270,10 @@ impl Seen {
             }
         }
         self.data = c.data;
+        if self.hidden != inv.curios.hidden {
+            self.hidden = inv.curios.hidden;
+            crate::payloads::send_hidden(to, self.hidden);
+        }
         if self.selected != inv.selected {
             self.selected = inv.selected;
             let _ = to.send(ClientboundSetHeldSlot { slot: inv.selected as i32 });

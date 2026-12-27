@@ -66,26 +66,9 @@ fn 内容的编号太大() {
     assert_eq!(replica.items.packs.len(), 5);
 }
 
-/// 有这个环境变量就是在子进程里。
-const CHILD: &str = "RMC_TEST_NET_ID_TABLES_LOOK";
-const DONE: &str = "RMC-CHILD-DONE";
-
 // net-id-tables / 装着东西的物品带着内容（精妙背包带着外观）：外观变回默认时包里没有这个组件，客户端也要变回去
-// 外观的表是整个进程共用的，别的测试读存档时会清空它，所以在只跑这一条的子进程里查。
 #[test]
 fn 背包的外观变回默认() {
-    if std::env::var_os(CHILD).is_none() {
-        let module = module_path!().split_once("::").expect("在模块里").1;
-        let out = std::process::Command::new(std::env::current_exe().expect("找不到测试程序"))
-            .args([format!("{module}::背包的外观变回默认").as_str(), "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "1")
-            .output()
-            .expect("起不了子进程");
-        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert!(out.status.success() && stdout.contains(DONE), "子进程失败了，或者没有真的跑：\n{stdout}\n{stderr}");
-        return;
-    }
-
     let mut lv = Level::new(1);
     let mut s = named("backpack");
     let pack = lv.pack_of(&mut s).expect("前提：是背包");
@@ -102,12 +85,11 @@ fn 背包的外观变回默认() {
     let without = over_the_wire(&s, &lv);
     let has_look = |i: &ItemStack| i.components.iter().any(|c| c.0.path() == "pack_look");
     assert!(has_look(&with) && !has_look(&without), "前提：默认的外观不写");
-    assert_eq!(backpack::look(s.tag), Look::default(), "前提：收到之前是默认的");
 
     let mut replica = Replica::default();
+    assert_eq!(backpack::look(&replica.items.looks, s.tag), Look::default(), "前提：收到之前是默认的");
     assert_eq!(replica.items.read(&with).expect("读得出来"), Some(s));
-    assert_eq!(backpack::look(s.tag).tanks, [Some((1, 0.3)), None]);
+    assert_eq!(backpack::look(&replica.items.looks, s.tag).tanks, [Some((1, 0.3)), None]);
     assert_eq!(replica.items.read(&without).expect("读得出来"), Some(s));
-    assert_eq!(backpack::look(s.tag), Look::default());
-    println!("{DONE}");
+    assert_eq!(backpack::look(&replica.items.looks, s.tag), Look::default());
 }

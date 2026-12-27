@@ -3,7 +3,9 @@
 
 use super::Gui;
 use super::canvas::Canvas;
+use ::game::command::fill;
 use sim::commands::{Line, Sidebar};
+use sim::text::Text;
 
 /// 一行的高。
 const ROW: f32 = 9.0;
@@ -41,22 +43,39 @@ impl Gui {
         }
     }
 
+    /// 带 § 码的字有多宽。
+    pub(super) fn coded_width(&mut self, s: &str) -> f32 {
+        self.font.width_fmt(s, &mut self.atlas, false)
+    }
+
+    /// 画带 § 码的字。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn coded(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32, shadow: bool) {
+        self.font.draw_fmt(cv, &mut self.atlas, s, x, y, color, shadow, false);
+    }
+
+    /// 用现在的语言翻译好，变成要画的字和底色。
+    pub(super) fn shown(&self, t: &Text) -> (String, u32) {
+        crate::component::shown(t.clone(), &|key, args| fill(self.tr(key), args))
+    }
+
     pub fn hud_sidebar(&mut self, cv: &mut Canvas) {
-        let Some(Sidebar { title, lines }) = self.sidebar.1.take() else { return };
-        let title_width = self.line_width(&title);
+        let Some(Sidebar { title, lines }) = &self.sidebar.1 else { return };
+        let title = self.shown(title);
+        let lines: Vec<_> = lines.iter().map(|(name, score)| (self.shown(name), self.shown(score))).collect();
+        let title_width = self.coded_width(&title.0);
         let spacer = self.text_width(": ");
-        let widths: Vec<[f32; 2]> = lines.iter().map(|(name, score)| [self.line_width(name), self.line_width(score)]).collect();
+        let widths: Vec<[f32; 2]> = lines.iter().map(|(name, score)| [self.coded_width(&name.0), self.coded_width(&score.0)]).collect();
         let widest = widths.iter().map(|[n, s]| n + if *s > 0.0 { spacer + s } else { 0.0 }).fold(title_width, f32::max);
         let p = place([self.size.0, self.size.1], widest, lines.len());
         cv.fill(p.left - 2.0, p.top - ROW - 1.0, p.right, p.top - 1.0, HEADER);
         cv.fill(p.left - 2.0, p.top - 1.0, p.right, p.bottom, BACK);
-        self.line(cv, &title, p.left + (widest / 2.0).floor() - (title_width / 2.0).floor(), p.top - ROW, false);
+        self.coded(cv, &title.0, p.left + (widest / 2.0).floor() - (title_width / 2.0).floor(), p.top - ROW, title.1, false);
         for (i, ((name, score), [_, w])) in lines.iter().zip(widths).enumerate() {
             let y = p.top + i as f32 * ROW;
-            self.line(cv, name, p.left, y, false);
-            self.line(cv, score, p.right - w, y, false);
+            self.coded(cv, &name.0, p.left, y, name.1, false);
+            self.coded(cv, &score.0, p.right - w, y, score.1, false);
         }
-        self.sidebar.1 = Some(Sidebar { title, lines });
     }
 }
 

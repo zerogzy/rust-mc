@@ -202,7 +202,7 @@ pub fn slot_data_types(k: Kind, slot: usize) -> Vec<u8> {
 }
 
 /// 界面上的操作（PacketGuiInteract / PacketSideData / PacketBatchConfiguration / PacketEjectConfiguration）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GuiAct {
     /// 红石控制：下一个（左键）/ 上一个（右键）。
     Redstone(bool),

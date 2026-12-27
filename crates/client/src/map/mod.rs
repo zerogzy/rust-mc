@@ -23,6 +23,8 @@ use tiles::{Tiles, View};
 use waypoints::Points;
 use world::stream::Streamer;
 
+#[cfg(test)]
+pub(crate) use bake::tint_grid;
 pub use pins::picture;
 
 /// 记在 options.json 里的。
@@ -131,6 +133,11 @@ impl Map {
     pub fn input(&mut self, g: &mut Gui, config: &mut Config, e: screen::In) -> Vec<screen::Cmd> {
         let Some(s) = &mut self.screen else { return Vec::new() };
         s.input(g, &mut Parts { points: &mut self.points, config, tiles: self.tiles.as_ref() }, e)
+    }
+
+    /// 截图检查用：上一帧画的地图一块都不缺。
+    pub fn complete(&self) -> bool {
+        self.tiles.as_ref().is_some_and(|t| t.missing == 0)
     }
 
     /// 截图检查用：停在某个样子。
