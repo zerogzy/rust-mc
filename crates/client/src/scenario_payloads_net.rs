@@ -343,7 +343,7 @@ fn armed(dir: &TempDir, n: u32) -> (DedicatedServer, Guest) {
         g.player.mode = GameMode::Survival;
         g.inv.items[0] = Some(ak);
     });
-    alice.wait(&mut server, "脚下的区块到了", |s| person(s, "Alice", |g| g.player.pos.y) > 0.0);
+    alice.wait(&mut server, "脚下的区块到了", |s| person(s, "Alice", |g| g.spawned));
     (server, alice)
 }
 
