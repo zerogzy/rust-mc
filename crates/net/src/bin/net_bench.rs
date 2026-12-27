@@ -15,7 +15,7 @@ use net::{
 const USAGE: &str = "用法：net_bench <命令> [--选项 值]...
   echo        回显服务器，一直跑到 Ctrl+C
                 --quic 地址（127.0.0.1:7777） --ws 地址（127.0.0.1:7778） --path /路径（/） --max 连接数（1000）
-                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息） --threads 网络线程数（不写就用默认的）
+                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息） --threads 网络线程数（不写就和专用服务器一样，按核数 2～4 个）
   bots        机器人：连上去，每秒 20 次发可靠和不可靠消息，量往返
                 --addr quic://127.0.0.1:7777 --count 个数（100） --seconds 秒（10）
   latency     丢包 0、1、5、10% 时两种消息的单程延迟
@@ -96,7 +96,7 @@ fn echo(a: &Args) -> Res<()> {
     ws.path = a.get("path", "/".to_owned())?;
     c.ws = Some(ws);
     let push: usize = a.get("push", 0)?;
-    let net = NetConfig { threads: a.get("threads", NetConfig::default().threads)? };
+    let net = NetConfig { threads: a.get("threads", NetConfig::server().threads)? };
     let net = Net::new(net).map_err(|e| format!("网络线程起不来：{e}"))?;
     let l = net.listen(c).map_err(|e| format!("监听不了：{e}"))?;
     println!("quic://{}", l.quic_addr().expect("上面开了"));
