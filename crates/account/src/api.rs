@@ -130,7 +130,7 @@ pub(crate) fn unsigned(id: Uuid) -> String {
 }
 
 /// 规范里是不带 `-` 的，带的也认。
-fn parse_uuid(s: &str) -> Option<Uuid> {
+pub(crate) fn parse_uuid(s: &str) -> Option<Uuid> {
     if s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return u128::from_str_radix(s, 16).ok().map(Uuid);
     }
