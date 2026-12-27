@@ -6,7 +6,7 @@ pub mod build;
 pub mod pattern;
 pub mod shape;
 
-pub use act::{Build, Built, History, Plan, bounds};
+pub use act::{Build, Built, History, Plan, Reverted, Summary, bounds};
 
 use glam::{DVec3, IVec3};
 use pattern::{Op, What};

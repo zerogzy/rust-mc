@@ -4,7 +4,7 @@
 //! 只用回环地址，端口由系统分配；文件都在自己的临时目录里。
 
 use std::collections::BTreeMap;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -634,13 +634,27 @@ fn login_goes_all_the_way() {
 
 /// 只听 WebSocket 的服务器。同一个号的 UDP 端口占着，别的测试的 QUIC 服务器不会正好在那里。
 ///
-/// 先占 UDP 再听同号的 TCP：系统给 TCP 的号常是挨着的，反过来找会一直撞在同一段不能用的 UDP 端口里。
+/// 号轮流按 UDP、TCP 要：系统给的号是挨着的，两种协议各有几百个连着的保留端口，
+/// 只按一种要，会一直撞在另一种的同一段保留端口里。
 fn websocket_only() -> (UdpSocket, TempDir, DedicatedServer) {
     // 不能用的也先占着，下一次才换别的号
-    let mut taken = Vec::new();
+    let (mut taken, mut taken_tcp) = (Vec::new(), Vec::new());
     let mut why = String::new();
-    for _ in 0..20 {
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for i in 0..20 {
+        let socket = if i % 2 == 0 {
+            UdpSocket::bind("127.0.0.1:0").unwrap()
+        } else {
+            let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+            match UdpSocket::bind(tcp.local_addr().unwrap()) {
+                // `tcp` 到这里放掉，服务器才听得了
+                Ok(socket) => socket,
+                Err(e) => {
+                    why = e.to_string();
+                    taken_tcp.push(tcp);
+                    continue;
+                }
+            }
+        };
         let address = socket.local_addr().unwrap();
         let dir = TempDir::server(&format!("rmc-quic=false\nrmc-websocket-port={}", address.port()));
         match dir.try_start() {
