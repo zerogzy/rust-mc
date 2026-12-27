@@ -77,7 +77,16 @@
 - **WHEN** 测试 jar 里有一个修改器文件，`type` 是 `nobody:thing`
 - **THEN** 启动成功，日志里有一条警告，里面有 `nobody:thing` 和这个文件的路径；各气候带的名单不变
 
+## REMOVED Requirements
+
 ### Requirement: 引擎原有的生物
+
+**Reason**: 老鼠、麻雀、稻草人搬进 `farmers_dislikes`，引擎自带的从 11 种变成 8 种，场景「原有 11 种的编号和数值」不再成立。
+**Migration**: 见「引擎自带的生物」，四个场景按 8 种重写。
+
+## ADDED Requirements
+
+### Requirement: 引擎自带的生物
 
 生物种类 SHALL 是运行时的编号：引擎原有 8 种占编号 0～7，都是原版的，`Kind::Cow` 到 `Kind::Bee`。没有模组注册实体类型时，这 8 种的存档名、尺寸、生命、速度、行为、掉落、自然生成的名单和生物计数 SHALL 不受模组接口影响。
 
@@ -100,4 +109,3 @@
 
 - **WHEN** 模组列表只有 `incontrol`，世界里放 2 头牛、1 只鸡，数一遍生物
 - **THEN** 计数表有 8 项，牛那一项是 2，鸡那一项是 1，总数是 3
-

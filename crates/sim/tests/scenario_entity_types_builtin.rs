@@ -1,4 +1,4 @@
-//! 场景测试：entity-types 的需求「引擎原有的生物」（openspec 变更 mod-entities，
+//! 场景测试：entity-types 的需求「引擎自带的生物」（openspec 变更 mod-entities，
 //! specs/entity-types/spec.md；design.md D1、D14）。
 //!
 //! 单独成一个程序：全局注册表一个进程只能装一次，这里要的是没有任何模组注册实体类型的那种。
@@ -101,7 +101,7 @@ fn check(k: Kind, name: &str, w: f64, h: f64, hp: f32, speed: Option<f32>) {
 
 // ---------------- 场景 ----------------
 
-// entity-types / 引擎原有的生物 / 原有各种的编号和数值
+// entity-types / 引擎自带的生物 / 原有各种的编号和数值
 #[test]
 fn builtin_ids_and_values() {
     setup();
@@ -131,7 +131,7 @@ fn builtin_ids_and_values() {
     assert_eq!(names, NAMES, "按编号排的存档名");
 }
 
-// entity-types / 引擎原有的生物 / 按短名查原有的种类
+// entity-types / 引擎自带的生物 / 按短名查原有的种类
 #[test]
 fn builtin_lookup_by_short_name() {
     setup();
@@ -142,7 +142,7 @@ fn builtin_lookup_by_short_name() {
     assert_eq!(Kind::named("Sheep"), None, "按 Sheep 查不到");
 }
 
-// entity-types / 引擎原有的生物 / 自然生成的名单不变
+// entity-types / 引擎自带的生物 / 自然生成的名单不变
 #[test]
 fn builtin_cold_spawn_list() {
     setup();
@@ -154,7 +154,7 @@ fn builtin_cold_spawn_list() {
     assert_eq!(got, want, "寒冷带名单：狐狸 4、羊 3，顺序和权重都一样");
 }
 
-// entity-types / 引擎原有的生物 / 生物计数的长度
+// entity-types / 引擎自带的生物 / 生物计数的长度
 #[test]
 fn builtin_census_length() {
     let (_rules, h) = hooks();
