@@ -708,6 +708,7 @@ dependencies = [
  "server",
  "shaderpack",
  "sim",
+ "windows-sys 0.61.2",
  "winit",
  "world",
  "zip",

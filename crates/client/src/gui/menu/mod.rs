@@ -7,6 +7,7 @@ pub mod area;
 pub mod dialog;
 pub mod edit;
 pub mod packs;
+mod pack_files;
 mod pages;
 mod servers;
 pub mod world_opts;
@@ -218,6 +219,8 @@ pub enum Do {
     PackCell(u16),
     /// 从子屏回上一屏。
     PackBack,
+    PackImport,
+    PackExport,
     PackReset,
     PackApply,
     PackCancel,
@@ -315,6 +318,8 @@ enum Kind {
     /// 「正在扫描」那一行。
     LanHeader,
     Pack(PackLook),
+    /// 光影包选项的导入（假）、导出（真）
+    PackFile(bool),
     /// 难度的锁（`LockIconButton`）：锁着没有。
     Lock(bool),
     /// 什么也不画，只为了整行都有提示。
@@ -502,6 +507,7 @@ pub struct Menu {
     /// 光影包选项：攒着没应用的改动，和一路点进来的子屏。
     pack_edits: shaderpack::menu::Edits,
     pack_nav: Vec<String>,
+    pack_files: pack_files::PackFiles,
     /// 资源包选择界面；开着那一页才有。
     choosing: Option<Box<packs::Packs>>,
     pack_search: Edit,
@@ -608,6 +614,7 @@ impl Menu {
             packs: Vec::new(),
             pending: None,
             pack_edits: Default::default(),
+            pack_files: Default::default(),
             pack_nav: Vec::new(),
             choosing: None,
             pack_search: Edit::new("", 32),
@@ -690,6 +697,7 @@ impl Menu {
                 files.push(file);
                 self.message.1 = packs::names(files);
             }
+            (Page::PackOptions, _) => self.pack_files.drop_file(file),
             (Page::ResourcePacks, _) => self.ask(g.tr("pack.dropConfirm"), packs::names(std::slice::from_ref(&file)), Asking::Drop(vec![file])),
             _ => {}
         }
@@ -745,7 +753,10 @@ impl Menu {
                 self.focus = Some(Do::Field(Field::Name));
             }
             Page::Video => self.packs = crate::shaderpacks::list(),
-            Page::PackOptions => (self.pack_edits, self.pack_nav) = Default::default(),
+            Page::PackOptions => {
+                (self.pack_edits, self.pack_nav) = Default::default();
+                self.pack_files.reopen();
+            }
             Page::World => self.open_world_options(),
             Page::GameRules => self.open_rules(),
             Page::ResourcePacks => {
@@ -1645,6 +1656,11 @@ impl Menu {
                 self.pack_nav.pop();
                 self.pack_top();
             }
+            Do::PackImport | Do::PackExport => {
+                if let Some(name) = o.shader_pack.clone().filter(|_| crate::shaderpacks::current().is_some()) {
+                    self.pack_files.press(id == Do::PackExport, &name, o.fullscreen);
+                }
+            }
             // 不按 Shift 没反应（HeaderEntry.resetButtonClicked）；攒着的改动一起丢掉
             Do::PackReset if shift => {
                 self.pack_edits.clear();
@@ -1908,6 +1924,12 @@ impl Menu {
             self.draw_widget(g, cv, wd, wd.r, hover == Some(i));
         }
         cv.alpha = 1.0;
+        // 光影包选项的说明不跟着鼠标，在底部的面板里
+        if page == Page::PackOptions
+            && let Some(p) = self.pack_panel(g, o, hover.map(|i| widgets[i].id), Instant::now())
+        {
+            pack_files::draw_panel(g, cv, &p);
+        }
         // 提示框：鼠标下面的；没有就看键盘选中的
         let tip = hover.map(|i| (&widgets[i], g.mouse)).filter(|t| t.0.tip.is_some()).or_else(|| {
             let wd = widgets.iter().find(|wd| Some(wd.id) == self.focus && self.slider_edit)?;
@@ -1995,6 +2017,8 @@ impl Menu {
             }
         };
         match wd.kind {
+            // 有宽度的：在这么宽里居中，放不下就滚（光影包选项的标题）
+            Kind::Text(c, _) if w > 0.0 => fmt_scrolling(g, cv, &wd.label, x, x + w, y, c, self.opened.elapsed().as_secs_f64()),
             // 光影包选项的子屏名字可能带 § 格式码
             Kind::Text(c, a) if wd.label.contains('§') => {
                 let x = if a == Align::Center { x - (fmt_width(g, &wd.label) / 2.0).floor() } else { x };
@@ -2023,6 +2047,10 @@ impl Menu {
                     let o = ((20.0 - pages::ICON) / 2.0).floor();
                     cv.blit_c(s, x + o, y + o, pages::ICON, pages::ICON, if wd.active { 0xFFFF_FFFF } else { 0x80FF_FFFF });
                 }
+            }
+            Kind::PackFile(export) => {
+                button(g, cv);
+                pack_files::draw_icon(cv, x + ((w - 7.0) / 2.0).floor(), y + ((h - 8.0) / 2.0).floor(), export, lit);
             }
             Kind::Row => {}
             Kind::Lock(on) => {

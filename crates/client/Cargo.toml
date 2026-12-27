@@ -51,6 +51,10 @@ rayon.workspace = true
 # `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
 
+[target.'cfg(windows)'.dependencies]
+# 光影设置导入导出的选文件窗口（openspec 变更 shader-option-files）
+windows-sys = { workspace = true, features = ["Win32_UI_Controls_Dialogs"] }
+
 [dev-dependencies]
 # 测试用的假账号服务器
 account = { path = "../account", features = ["fake-server"] }
