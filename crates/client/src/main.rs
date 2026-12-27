@@ -78,6 +78,8 @@ mod testkit;
 #[cfg(test)]
 mod scenario_world_rules;
 #[cfg(test)]
+mod scenario_net_display;
+#[cfg(test)]
 mod scenario_net_hud;
 #[cfg(test)]
 mod scenario_net_text;
@@ -2142,8 +2144,7 @@ impl App {
             let to = levels[0] * ((eye_light[0] * 15.0 - 8.0) / 7.0).clamp(0.0, 1.0) * if c.rain { 1.0 } else { 0.5 };
             self.rain_fog += (to - self.rain_fog) * (dt * 4.0).min(1.0);
             weather::tint(&mut attrs, levels, self.rain_fog);
-            // 闪电还没同步（embedded-server 的 debt.md），直接读权威的那一份
-            if self.camera.game.lv.weather.flash > 0 { // 权威的那一份
+            if w.flash > 0 {
                 // 闪电照亮天空
                 for (i, f) in [0.8, 0.8, 1.0].into_iter().enumerate() {
                     attrs[0][i] += (f - attrs[0][i]) * 0.22;
