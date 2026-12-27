@@ -8,6 +8,9 @@
 //! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
 //! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
+//! - `pack`（openspec 变更 server-resource-pack）：直接连接要装资源包的服务器，截确认页。
+//! - `packed`：接着答应，下载、换上、进世界，地面是红的，截图。
+//! - `edit`：在列表页打开添加页，把「服务器资源包」换到启用，截图。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
 //! - `far`（openspec 变更 remote-far）：直接连接一个原版地形、给种子的服务器，等远景画齐，截图。要官方 jar。
 //! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
@@ -15,12 +18,14 @@
 //! 服务器是真的专用服务器，在本机自己起，端口由系统分配。文件都在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
 
-use std::net::UdpSocket;
+use std::io::{Read, Write};
+use std::net::{TcpListener, UdpSocket};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
@@ -28,10 +33,11 @@ use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
 
 use crate::App;
+use crate::gui::menu::dialog::Answer;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 12] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
+const VIEWS: [&str; 15] = ["pack", "packed", "edit", "add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
 /// 看远处的两个：服务器给种子的，和不给的。
 const FAR: [&str; 2] = ["far", "sketch"];
 /// `hud` 视图里服务器控制台做的。
@@ -66,6 +72,82 @@ pub(crate) fn is_view(what: Option<&str>) -> bool {
     what.is_some_and(|m| m.starts_with("multiplayer:"))
 }
 
+/// 只给一个文件的网站，在回环地址上。
+pub(crate) struct WebFile {
+    pub url: String,
+    /// 被要过几次。
+    pub asked: Arc<AtomicU32>,
+    /// 每次的请求行和请求头。
+    pub heads: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl WebFile {
+    /// `status` 是 `200 OK` 这样的；`length` 是说自己多长，不写照实说。
+    pub(crate) fn start(status: &'static str, body: Vec<u8>, length: Option<u64>) -> std::io::Result<WebFile> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let url = format!("http://{}/pack.zip", listener.local_addr()?);
+        let (asked, stop) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+        let heads = Arc::<Mutex<Vec<String>>>::default();
+        let (count, stopped, log) = (asked.clone(), stop.clone(), heads.clone());
+        let thread = std::thread::spawn(move || {
+            while !stopped.load(Ordering::Relaxed) {
+                let Ok((mut c, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(2));
+                    continue;
+                };
+                count.fetch_add(1, Ordering::Relaxed);
+                // 对方中途走了就算了
+                let _ = (|| {
+                    c.set_nonblocking(false)?;
+                    c.set_read_timeout(Some(Duration::from_secs(5)))?;
+                    let (mut got, mut buf) = (Vec::new(), [0; 1024]);
+                    while !got.ends_with(b"\r\n\r\n") {
+                        match c.read(&mut buf)? {
+                            0 => break,
+                            n => got.extend_from_slice(&buf[..n]),
+                        }
+                    }
+                    log.lock().unwrap_or_else(|e| e.into_inner()).push(String::from_utf8_lossy(&got).into_owned());
+                    let length = length.unwrap_or(body.len() as u64);
+                    write!(c, "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n")?;
+                    c.write_all(&body)
+                })();
+            }
+        });
+        Ok(WebFile { url, asked, heads, stop, thread: Some(thread) })
+    }
+}
+
+impl Drop for WebFile {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// 一个资源包：草方块的顶面和侧面、泥土都是纯红的。
+pub(crate) fn red_pack() -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut e = png::Encoder::new(&mut png, 16, 16);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().and_then(|mut w| w.write_image_data(&[255, 0, 0, 255].repeat(256))).expect("写在内存里");
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut put = |name: &str, data: &[u8]| {
+        z.start_file(name, zip::write::SimpleFileOptions::default()).expect("写在内存里");
+        z.write_all(data).expect("写在内存里");
+    };
+    put("pack.mcmeta", br#"{"pack":{"description":"rmc-test","min_format":97,"max_format":97}}"#);
+    for name in ["grass_block_top", "grass_block_side", "dirt"] {
+        put(&format!("assets/minecraft/textures/block/{name}.png"), &png);
+    }
+    z.finish().expect("写在内存里").into_inner()
+}
+
 /// 在自己的线程上跑的专用服务器，和一个收了不回的端口。
 struct Host {
     dir: PathBuf,
@@ -76,6 +158,8 @@ struct Host {
     console: Sender<String>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
+    /// 放资源包的。
+    _web: Option<WebFile>,
 }
 
 impl Host {
@@ -100,8 +184,12 @@ impl Host {
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
         std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
+        let web = matches!(what, "pack" | "packed").then(|| WebFile::start("200 OK", red_pack(), None)).transpose().map_err(|e| error(&e))?;
+        let pack = web.as_ref().map_or_else(String::new, |w| {
+            format!("resource-pack={}\nresource-pack-prompt={{\"text\":\"把地面换成红的，测试用\",\"color\":\"aqua\"}}\n", w.url)
+        });
         let text = format!(
-            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\n{world}\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\n{world}\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n{pack}"
         );
         std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
         std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
@@ -121,7 +209,7 @@ impl Host {
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None })
+        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None, _web: web })
     }
 
     fn halt(&mut self) {
@@ -266,6 +354,15 @@ impl App {
             }
             return Ok(Go::Next);
         }
+        if view == "edit" {
+            match p.step {
+                1 => self.click_do(el, Do::Open(Page::AddServer))?,
+                2 => self.type_in(el, Field::ServerIp, "play.example.test")?,
+                3 => self.click_do(el, Do::ServerPacks)?,
+                _ => return Ok(Go::Shot),
+            }
+            return Ok(Go::Next);
+        }
         if matches!(view, "add" | "list" | "delete") {
             let second = if p.step > 4 { 4 } else { 0 };
             match p.step - second {
@@ -298,6 +395,25 @@ impl App {
             4 if view == "connecting" => {
                 self.expect(Page::Connecting.id())?;
                 return Ok(Go::Shot);
+            }
+            4 if matches!(view, "pack" | "packed") => {
+                if self.menu.as_ref().is_none_or(|m| m.page() != Page::ServerPack) {
+                    return self.wait_link(|_| false);
+                }
+                if view == "pack" {
+                    return Ok(Go::Shot);
+                }
+                self.click_do(el, Do::Answer(Answer::Yes))?;
+            }
+            5 if view == "packed" => {
+                if !(self.in_world && self.camera.remote() && self.load_done.is_some() && self.meshes_landed()) {
+                    return self.wait_link(|_| false);
+                }
+                let above = &assets::packs::active().above;
+                if above.len() != 1 {
+                    return Err(format!("服务器的包没有装上：{above:?}"));
+                }
+                host.console.send("execute as @a at @s run tp @s ~ ~ ~ 0 40".into()).map_err(|_| "服务器停了")?;
             }
             4 if view == "refused" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
             // 进了服务器的世界，看得见的都画出来了

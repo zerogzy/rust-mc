@@ -291,6 +291,8 @@ mod scenario_multiplayer;
 #[cfg(test)]
 mod scenario_beside;
 #[cfg(test)]
+mod scenario_server_packs;
+#[cfg(test)]
 mod scenario_remote_world;
 #[cfg(test)]
 mod scenario_payloads_net;
@@ -5004,6 +5006,7 @@ impl App {
         }
         self.last_sim = Some(now);
         self.packs_play_frame(el);
+        self.server_pack_frame();
         self.packs_frame();
 
         if let Ok(p) = self.panorama.try_recv()
