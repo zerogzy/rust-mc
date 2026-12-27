@@ -607,6 +607,9 @@ impl Menu {
                 b.add(Do::Field(Field::ServerName), Kind::Edit(Field::ServerName), hint, cx - 100.0, 66.0, 200.0, 20.0);
                 b.text(tr("manageServer.enterIp"), cx - 99.0, 94.0, GRAY, Align::Left);
                 b.add(Do::Field(Field::ServerIp), Kind::Edit(Field::ServerIp), String::new(), cx - 100.0, 106.0, 200.0, 20.0);
+                let y = (h / 4.0).floor() + 72.0;
+                let t = format(&tr("options.generic_value"), &[&tr("manageServer.resourcePack"), &tr(self.server_packs.key())]);
+                b.add(Do::ServerPacks, Kind::Button, t, cx - 100.0, y, 200.0, 20.0);
                 let y = (h / 4.0).floor() + 114.0;
                 b.button(Do::SaveServer, "gui.done", cx - 100.0, y, 200.0).active = valid(&self.server_ip.text());
                 b.button(Do::Back, "gui.cancel", cx - 100.0, y + 24.0, 200.0);
@@ -617,6 +620,15 @@ impl Menu {
                     _ => "connect.connecting",
                 };
                 b.text(tr(step), cx, (h / 2.0).floor() - 50.0, WHITE, Align::Center);
+                // 原版在右上角弹提示
+                if let Some((got, total)) = g_ref.multiplayer.as_ref().and_then(|mp| mp.pack_progress()) {
+                    let t = match total {
+                        Some(n) => format(&tr("download.pack.progress.percent"), &[&(got * 100 / n).to_string()]),
+                        None => format(&tr("download.pack.progress.bytes"), &[&format!("{:.1} MB", got as f64 / 1e6)]),
+                    };
+                    b.text(format(&tr("download.pack.title"), &["1", "1"]), cx, (h / 2.0).floor() - 30.0, WHITE, Align::Center);
+                    b.text(t, cx, (h / 2.0).floor() - 18.0, GRAY, Align::Center);
+                }
                 b.button(Do::LeaveServer, "gui.cancel", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
             }
             Page::Joined => {
@@ -721,7 +733,7 @@ impl Menu {
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
             // 上面摆过了
-            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::Waiting(_) => {}
+            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::ServerPack | Page::Waiting(_) => {}
             Page::Delete | Page::DeleteServer | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();

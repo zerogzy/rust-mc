@@ -12,10 +12,12 @@
 
 use modapi::payload::{RegisterPayloads, byte_buf_codecs::VAR_INT};
 use modtest::{Game, RulesDir, stack};
-use sim::hooks::{Actor, Cmd, Ctx, ModDef, Payload, PlayerTick, Prio, Registrar};
+use sim::hooks::{Actor, Cmd, Ctx, LatePayloads, ModDef, Payload, PayloadFlow, PayloadType, PayloadValue, PlayerTick, Prio, Registrar};
 use sim::item::Stack;
 use sim::level::Event;
 use std::cell::RefCell;
+use std::sync::Arc;
+use world::Identifier;
 
 // ---------------- 测试模组 ----------------
 
@@ -111,6 +113,93 @@ fn duplicate_name_fails_startup() {
         Err(e) => e,
     };
     assert!(e.contains("rmc_test_a:ping"), "报错里应含有重名的消息名 rmc_test_a:ping，实际是：{e}");
+}
+
+// ---------------- 事件总线建好以后再登记（openspec 变更 bridge-payloads：走桥的模组在加载配置时才登记） ----------------
+
+thread_local! {
+    /// `init` 里留下的，建好以后登记用。
+    static LATE: RefCell<Option<LatePayloads>> = const { RefCell::new(None) };
+}
+
+static LATE_MOD: ModDef = ModDef {
+    id: "rmc_test_a",
+    deps: &[],
+    init: |r| {
+        init_ping(r);
+        LATE.with(|l| *l.borrow_mut() = Some(r.late_payloads()));
+    },
+};
+
+/// 装着 [`LATE_MOD`] 的一局和留下的登记口，消息表还没读过。
+fn late_game(rules: &RulesDir) -> (Game, LatePayloads) {
+    reset();
+    let g = Game::new(&[&LATE_MOD], rules.path()).expect("建得起来");
+    (g, LATE.with(|l| l.borrow_mut().take()).expect("init 里应已留下"))
+}
+
+/// 名字是 `name` 的往服务端发的消息，处理器记下内容加 1000。
+fn late_type(name: &str) -> PayloadType {
+    PayloadType {
+        name: Identifier::parse(name).unwrap_or_else(|_| panic!("{name} 应是合法的名字")),
+        version: "3".into(),
+        optional: true,
+        flow: PayloadFlow::ToServer,
+        encode: Arc::new(|_| Err("用不到".into())),
+        decode: Arc::new(|_| Err("用不到".into())),
+        on_server: Some(Box::new(|v: &PayloadValue, _: &Actor, _: &mut Ctx| log(Rec::Ping(1000 + v.downcast_ref::<i32>().expect("是整数"))))),
+        on_client: None,
+    }
+}
+
+fn names(g: &Game) -> Vec<String> {
+    g.hooks.payload_types().iter().map(|t| t.name.to_string()).collect()
+}
+
+// 第一次读消息表之前都能登记，不管哪个命名空间；登记的和 init 里登记的一样送得到
+#[test]
+fn late_registration_before_first_read_works() {
+    let rules = RulesDir::new();
+    let (mut g, late) = late_game(&rules);
+    let p = late.register::<i32>(late_type("other_space:late")).expect("还没读过，应能登记");
+    assert_eq!(p.name().to_string(), "other_space:late");
+    assert_eq!(names(&g), ["rmc_test_a:ping", "other_space:late"]);
+    let t = &g.hooks.payload_types()[1];
+    assert_eq!((t.version.as_str(), t.optional, t.flow), ("3", true, PayloadFlow::ToServer));
+    p.send_to_server(7);
+    ping().send_to_server(8);
+    g.tick(1);
+    assert_eq!(take_log(), [Rec::Ping(1007), Rec::Ping(8), Rec::Tick], "各送到各的处理器，按发出的先后");
+}
+
+// 读过以后再登记是错误，表不变
+#[test]
+fn late_registration_after_first_read_is_an_error() {
+    let rules = RulesDir::new();
+    let (g, late) = late_game(&rules);
+    assert_eq!(names(&g), ["rmc_test_a:ping"]);
+    let e = late.register::<i32>(late_type("other_space:late")).err().expect("读过以后应登记不了");
+    assert!(e.contains("other_space:late"), "报错里应有消息的名字：{e}");
+    assert_eq!(names(&g), ["rmc_test_a:ping"]);
+}
+
+// 和 init 里登记的、和后来登记的重名都是错误，先登记的留着
+#[test]
+fn late_registration_of_a_taken_name_is_an_error() {
+    let rules = RulesDir::new();
+    let (mut g, late) = late_game(&rules);
+    late.register::<i32>(late_type("other_space:late")).expect("第一次应能登记");
+    for name in ["rmc_test_a:ping", "other_space:late"] {
+        let e = late.register::<i32>(late_type(name)).err().unwrap_or_else(|| panic!("{name} 重名应是错误"));
+        assert!(e.contains(name), "报错里应有重名的消息名 {name}：{e}");
+    }
+    // 出错以后没读过，照样能登记别的，序号也对得上
+    let next = late.register::<i32>(late_type("other_space:next")).expect("应能接着登记");
+    assert_eq!(names(&g), ["rmc_test_a:ping", "other_space:late", "other_space:next"]);
+    ping().send_to_server(1);
+    next.send_to_server(2);
+    g.tick(1);
+    assert_eq!(take_log(), [Rec::Ping(1), Rec::Ping(1002), Rec::Tick], "ping 还是先登记的那个处理器");
 }
 
 // ---------------- 发送和送达 ----------------

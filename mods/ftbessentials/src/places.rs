@@ -22,12 +22,14 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
         to_saved(c, k, Teleporter::Warp, to)
     })));
     d.register(literal("setwarp").requires(gamemaster).then(name().executes(move |c| {
+        let here = TeleportPos::of(c.source.player()?);
         let mut warps = level_warps(c, k);
-        warps.insert(lower(c), TeleportPos::of(c.source.actor));
+        warps.insert(lower(c), here);
         c.ctx.cmd(k.save_warps(warps));
         Ok(tell(c, "ftbessentials.warp.set", 1))
     })));
     d.register(literal("delwarp").requires(gamemaster).then(warp_name().executes(move |c| {
+        c.source.player()?;
         let mut warps = level_warps(c, k);
         if warps.remove(&lower(c)).is_none() {
             return Ok(tell(c, "ftbessentials.warp.not_found", 0));
@@ -45,23 +47,27 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
     }));
 
     d.register(literal("back").executes(move |c| {
+        c.source.player()?;
         let Some(last) = k.player(c.ctx).teleport_history.last().copied() else {
             c.send_success(Text::translatable("ftbessentials.teleport.history_empty", &[]).color(ChatFormatting::Red));
             return Ok(0);
         };
-        Ok(teleport(c, k, Teleporter::Back, |c| safe_for_player(c.ctx, last)))
+        teleport(c, k, Teleporter::Back, |c| safe_for_player(c.ctx, last))
     }));
     d.register(literal("spawn").executes(move |c| {
         let (pos, yaw) = c.source.server.shared_spawn();
-        Ok(teleport(c, k, Teleporter::Spawn, |_| TeleportPos { pos, rot: Some([yaw, 0.0]) }))
+        teleport(c, k, Teleporter::Spawn, |_| TeleportPos { pos, rot: Some([yaw, 0.0]) })
     }));
     d.register(literal("playerspawn").executes(move |c| {
         let s = c.source.server;
         let (pos, yaw) = s.respawn_position().unwrap_or_else(|| (s.shared_spawn().0, 0.0));
-        Ok(teleport(c, k, Teleporter::Spawn, |_| TeleportPos { pos, rot: Some([yaw, 0.0]) }))
+        teleport(c, k, Teleporter::Spawn, |_| TeleportPos { pos, rot: Some([yaw, 0.0]) })
     }));
     // 自定距离的两种写法默认配置里关着（allow_custom_max_distance、allow_custom_min_max_distance）
-    d.register(literal("rtp").executes(move |c| Ok(teleport(c, k, Teleporter::Rtp, find_block_pos))));
+    d.register(literal("rtp").executes(move |c| {
+        let here = TeleportPos::of(c.source.player()?);
+        teleport(c, k, Teleporter::Rtp, |c| find_block_pos(c).unwrap_or(here))
+    }));
     d.register(literal("jump").requires(gamemaster).executes(jump));
 }
 
@@ -83,12 +89,13 @@ fn tell(c: &mut CommandContext, key: &'static str, result: i32) -> i32 {
 // ---------------- 传送 ----------------
 
 /// `WarmupCooldownTeleporter.teleport`：冷却没到就报还剩多久；预热默认是 0，马上走。
-fn teleport(c: &mut CommandContext, k: Keys, which: Teleporter, to: impl FnOnce(&mut CommandContext) -> TeleportPos) -> i32 {
+fn teleport(c: &mut CommandContext, k: Keys, which: Teleporter, to: impl FnOnce(&mut CommandContext) -> TeleportPos) -> Result<i32, CommandError> {
+    let here = TeleportPos::of(c.source.player()?);
     let mut last_run = c.ctx.data(Holder::Player, k.last_run);
     let left = last_run[which as usize] + which.cooldown() * 1000 - now();
     if left > 0 {
         c.send_success(Text::translatable("ftbessentials.teleport.on_cooldown", &[&duration::pretty(left / 1000)]));
-        return 0;
+        return Ok(0);
     }
     let to = to(c);
     last_run[which as usize] = now();
@@ -97,20 +104,21 @@ fn teleport(c: &mut CommandContext, k: Keys, which: Teleporter, to: impl FnOnce(
     if which == Teleporter::Back {
         data.teleport_history.pop();
     } else {
-        data.add_history(TeleportPos::of(c.source.actor));
+        data.add_history(here);
     }
     c.ctx.cmd(k.save_player(data));
     // TeleportPos.actuallyTeleport
     c.ctx.cmd(Cmd::Teleport { pos: to.pos.as_dvec3() + DVec3::new(0.5, 0.1, 0.5), rot: to.rot });
-    1
+    Ok(1)
 }
 
 /// `SavedTeleportManager.teleportTo`
 fn to_saved(c: &mut CommandContext, k: Keys, which: Teleporter, to: Option<TeleportPos>) -> Result<i32, CommandError> {
-    Ok(match to {
+    c.source.player()?;
+    match to {
         Some(p) => teleport(c, k, which, |_| p),
-        None => tell(c, "ftbessentials.unknown_dest", 0),
-    })
+        None => Ok(tell(c, "ftbessentials.unknown_dest", 0)),
+    }
 }
 
 /// `FTBEEventHandler.onPlayerDeath`：死的地方记进历史，不带朝向。冷却抄到新玩家身上：原件的数据按玩家编号存，死了不清，
@@ -165,16 +173,18 @@ fn home(c: &mut CommandContext, k: Keys, name: String) -> Result<i32, CommandErr
 fn set_home(c: &mut CommandContext, k: Keys, name: String) -> Result<i32, CommandError> {
     // FTBEConfig.MAX_HOMES
     const MAX: usize = 1;
+    let here = TeleportPos::of(c.source.player()?);
     let mut data = k.player(c.ctx);
     if data.homes.len() >= MAX && !data.homes.contains_key(&name) {
         return Ok(tell(c, "ftbessentials.home.too_many", 0));
     }
-    data.homes.insert(name, TeleportPos::of(c.source.actor));
+    data.homes.insert(name, here);
     c.ctx.cmd(k.save_player(data));
     Ok(tell(c, "ftbessentials.home.set", 1))
 }
 
 fn delete_home(c: &mut CommandContext, k: Keys, name: String) -> Result<i32, CommandError> {
+    c.source.player()?;
     let mut data = k.player(c.ctx);
     if data.homes.remove(&name).is_none() {
         return Ok(tell(c, "ftbessentials.home.not_found", 0));
@@ -184,6 +194,7 @@ fn delete_home(c: &mut CommandContext, k: Keys, name: String) -> Result<i32, Com
 }
 
 fn list_homes(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
+    c.source.player()?;
     let homes = k.player(c.ctx).homes;
     if homes.is_empty() {
         return Ok(tell(c, "ftbessentials.none", 1));
@@ -194,19 +205,19 @@ fn list_homes(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
     Ok(1)
 }
 
-/// 每个地方一行：名字、水平距离。
+/// 每个地方一行：名字、水平距离。控制台在世界出生点（`CommandSourceStack.getPosition`）。
 fn list(c: &mut CommandContext, places: &Places) {
-    let origin = block_pos(c.source.actor.player.pos);
+    let origin = c.source.actor.map_or_else(|| c.source.server.shared_spawn().0, |a| block_pos(a.player.pos));
     for (name, p) in places {
         let args = vec![Text::literal(name.as_str()).color(ChatFormatting::Aqua), Text::Literal(p.distance(origin))];
-        c.send_success(Text::TranslatableWith { key: "ftbessentials.home.show_home", args });
+        c.send_success(Text::with("ftbessentials.home.show_home", args));
     }
 }
 
 // ---------------- 随机传送、跳 ----------------
 
-/// `TeleportingCommands.findBlockPos`：绕原点随机找；都不行就是玩家现在的地方。
-fn find_block_pos(c: &mut CommandContext) -> TeleportPos {
+/// `TeleportingCommands.findBlockPos`：绕原点随机找；都不行是 None，留在现在的地方。
+fn find_block_pos(c: &mut CommandContext) -> Option<TeleportPos> {
     // FTBEConfig.RTP
     const TRIES: i32 = 100;
     const MIN: f64 = 500.0;
@@ -222,15 +233,15 @@ fn find_block_pos(c: &mut CommandContext) -> TeleportPos {
         }
         let Some(y) = c.source.server.surface(x, z).filter(|y| *y > 0) else { continue };
         c.send_success(Text::translatable("ftbessentials.rtp.found", &[&attempt.to_string(), &format!(" @ [x {x}, y {y}, z {z}]")]));
-        return TeleportPos { pos: IVec3::new(x, y + 1, z), rot: None };
+        return Some(TeleportPos { pos: IVec3::new(x, y + 1, z), rot: None });
     }
     c.send_success(Text::translatable("ftbessentials.rtp.failed", &[]).color(ChatFormatting::Red));
-    TeleportPos::of(c.source.actor)
+    None
 }
 
 /// 看着的方块（`BlockUtil.getFocusedBlock`）；没有时是 `NOT_LOOKING_AT_BLOCK`。返回那一格和点中的面。
 pub fn focused_block(c: &CommandContext, range: f64) -> Result<(IVec3, IVec3), CommandError> {
-    let p = c.source.actor.player;
+    let p = c.source.player()?.player;
     let eye = p.pos + DVec3::Y * f64::from(p.eye_height);
     let hit = c.ctx.pick_block(eye, p.look_vector().as_dvec3(), range);
     hit.map(|h| (h.pos, h.normal)).ok_or_else(|| CommandError::new(Text::translatable("ftbessentials.kit.not_looking_at_block", &[])))

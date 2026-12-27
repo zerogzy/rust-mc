@@ -18,6 +18,11 @@ impl Names {
         RwLock::new(n)
     }
 
+    /// 对面给的名字：已经登记了 `max` 个就不再加新的。
+    fn add_foreign(&mut self, name: &str, max: usize) -> Option<u16> {
+        (self.ids.contains_key(name) || self.list.len() < max).then(|| self.add(name))
+    }
+
     fn add(&mut self, name: &str) -> u16 {
         if let Some(&id) = self.ids.get(name) {
             return id;
@@ -35,6 +40,9 @@ static BIOMES: LazyLock<RwLock<Names>> = LazyLock::new(|| Names::with(&[]));
 /// 次序对应 [`BlockState`] 里的常量。
 static BLOCKS: LazyLock<RwLock<Names>> = LazyLock::new(|| Names::with(&["minecraft:air", "minecraft:water", "minecraft:lava"]));
 
+/// 对面给的群系名最多把登记表用到一半，剩下的留给自己：登记了就不会删，反复连乱报名字的服务器会用完。
+const FOREIGN: usize = 1 << 15;
+
 fn intern(names: &RwLock<Names>, name: &str) -> u16 {
     let known = names.read().unwrap().ids.get(name).copied();
     known.unwrap_or_else(|| names.write().unwrap().add(name))
@@ -47,6 +55,11 @@ pub struct BiomeKey(u16);
 impl BiomeKey {
     pub fn of(name: &str) -> Self {
         Self(intern(&BIOMES, name))
+    }
+
+    /// 服务器给的名字；见过的新名字太多了是 None。
+    pub fn of_foreign(name: &str) -> Option<Self> {
+        BIOMES.write().unwrap().add_foreign(name, FOREIGN).map(Self)
     }
 
     pub fn name(self) -> &'static str {
@@ -109,5 +122,21 @@ impl std::fmt::Debug for BiomeKey {
 impl std::fmt::Debug for BlockState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// chunk-sync / 服务器乱发时不多占内存 / 群系名太多
+    #[test]
+    fn foreign_names_leave_room() {
+        let mut n = Names::default();
+        let first = n.add("a");
+        assert_eq!((n.add_foreign("b", 3), n.add_foreign("c", 3)), (Some(1), Some(2)));
+        assert_eq!(n.add_foreign("d", 3), None);
+        assert_eq!(n.add_foreign("a", 3), Some(first), "登记过的照样认");
+        assert_eq!(n.add("自己的"), 3, "自己的不受限");
     }
 }

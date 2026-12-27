@@ -10,7 +10,7 @@ use game::access::EditWorld;
 use game::{Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
-use sim::commands::{Commands, Me, Outcome, TitleCmd};
+use sim::commands::{Commands, Me, Outcome, Titled};
 use sim::hooks::command::{Feedback, PermissionLevel};
 use sim::item::{Slot, Stack};
 use sim::mob::PLAYER;
@@ -82,6 +82,9 @@ const WORDS: [(&str, &str); 6] = [
 ];
 
 fn plain(key: &str, args: &[String]) -> String {
+    if let Some((_, said)) = WORDS.iter().find(|w| w.0 == key) {
+        return game::command::fill(said.to_string(), args);
+    }
     if args.is_empty() { key.to_string() } else { format!("{key}({})", args.join(", ")) }
 }
 
@@ -159,7 +162,7 @@ impl Crowd {
         let o = self.run(who, line);
         assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
         assert!(!o.results.is_empty() && o.results.iter().all(|r| r.0), "{line} 没有成功：{:?}", o.results);
-        let said = o.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| t.render(&plain)).collect();
+        let said = o.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| t.clone().named(&plain).render(&plain)).collect();
         (o.results.iter().map(|r| r.1).sum(), said)
     }
 
@@ -171,7 +174,7 @@ impl Crowd {
 
     /// 取走这个人聊天栏里的话。
     fn said(&mut self, who: u32) -> Vec<String> {
-        self.on(who, |g| std::mem::take(&mut g.cmd.chat)).into_iter().map(|l| l.0).collect()
+        self.on(who, |g| std::mem::take(&mut g.cmd.chat)).into_iter().map(|t| t.render(&plain)).collect()
     }
 
     /// `who` 用这个选择器选到谁，按选到的次序，逗号隔开。
@@ -414,7 +417,7 @@ fn 只有选到的人收到() {
     assert_eq!(c.ok(PLAYER, r#"title Bob actionbar "x""#), one(1, "commands.title.show.actionbar.single(Bob)"));
     assert_eq!(c.ok(PLAYER, "title @a[distance=1..] clear"), one(2, "commands.title.cleared.multiple(2)"));
     let titles = [PLAYER, bob, carol].map(|who| c.on(who, |g| std::mem::take(&mut g.cmd.titles)));
-    assert_eq!(titles, [vec![], vec![TitleCmd::Actionbar("x".into(), None), TitleCmd::Clear], vec![TitleCmd::Clear]]);
+    assert_eq!(titles, [vec![], vec![Titled::Actionbar("x".into()), Titled::Clear], vec![Titled::Clear]]);
     assert_eq!((c.said(PLAYER), c.said(bob), c.said(carol)), (vec![], vec![], vec![]), "反馈不进聊天栏");
 }
 

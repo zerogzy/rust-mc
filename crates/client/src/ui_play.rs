@@ -13,10 +13,8 @@ use modapi::client::event::{ClientBus, ClientEvents, GuiLayerPost};
 use modapi::client::gui_layer::{CROSSHAIR, GuiLayers, HOTBAR, LayerAt};
 use modapi::client::level_stage::{RenderLevelStage, Stage};
 use modapi::{ModDef, Prio, Registrar};
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 /// 界面试玩的进度。
 pub(crate) struct Play {
@@ -45,7 +43,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn ui_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn ui_play(&mut self, el: &Quit) {
         let Some(mut p) = self.ui_play.take() else { return };
         if self.renderer.is_some() && (!p.in_world || self.load_done.is_some()) && !self.shot_asked {
             if p.wait > 0 {
@@ -63,7 +61,7 @@ impl App {
         self.ui_play = Some(p);
     }
 
-    fn ui_play_step(&mut self, el: &ActiveEventLoop, p: &Play) -> Result<(), String> {
+    fn ui_play_step(&mut self, el: &Quit, p: &Play) -> Result<(), String> {
         match p.step {
             0 => {
                 if p.in_world {
@@ -114,7 +112,7 @@ impl App {
         at.map(|i| Do::ModConfig(i as u16)).ok_or("Mouse Tweaks 没有登记设置界面".into())
     }
 
-    pub(crate) fn click_do(&mut self, el: &ActiveEventLoop, id: Do) -> Result<(), String> {
+    pub(crate) fn click_do(&mut self, el: &Quit, id: Do) -> Result<(), String> {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return Err("菜单没开着".into()) };
         let (x, y) = m.center_of(g, &self.options, id).ok_or_else(|| format!("菜单里没有 {id:?}"))?;
         self.click_at(el, x, y);
@@ -135,7 +133,7 @@ impl App {
         if all.contains(&want) { Ok(()) } else { Err(format!("界面上应有“{want}”，实际是 {all:?}")) }
     }
 
-    fn click_label(&mut self, el: &ActiveEventLoop, start: &str) -> Result<(), String> {
+    fn click_label(&mut self, el: &Quit, start: &str) -> Result<(), String> {
         let done = self.gui.as_ref().map_or(String::new(), |g| g.tr("gui.done"));
         let start = if start == "Done" { &done } else { start };
         let (_, x, y) = self.mod_labels().into_iter().find(|l| l.0.starts_with(start)).ok_or_else(|| format!("界面上没有“{start}”"))?;
@@ -144,12 +142,12 @@ impl App {
     }
 
     /// 鼠标移到 (x, y)（界面像素），按下松开左键，照窗口事件走。
-    pub(crate) fn click_at(&mut self, el: &ActiveEventLoop, x: f32, y: f32) {
+    pub(crate) fn click_at(&mut self, el: &Quit, x: f32, y: f32) {
         let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
-        let (window, device_id) = (WindowId::dummy(), DeviceId::dummy());
-        self.window_event(el, window, WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
+        let device_id = DeviceId::dummy();
+        self.window_event(el,WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
         for state in [ElementState::Pressed, ElementState::Released] {
-            self.window_event(el, window, WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
+            self.window_event(el,WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
         }
     }
 
