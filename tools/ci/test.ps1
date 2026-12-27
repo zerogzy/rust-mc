@@ -62,6 +62,7 @@ $localModules = [ordered]@{
         'jar_shaderpack_verified' # shaderpack：BSL、Complementary 两个光影包（找法见 crates/shaderpack/tests/integration/jar_shaderpack_verified.rs）
         'jar_carryon'           # carryon：Carry On jar 和原版 jar（找法见 mods/carryon/tests/integration/jar_carryon.rs）
         'jar_mousetweaks'       # mousetweaks：Mouse Tweaks jar（找法见 mods/mousetweaks/tests/integration/jar_mousetweaks.rs）
+        'jar_verified_files'    # modtest：兼容清单 compat/verified.json 里的全部文件（找法见 crates/modtest/tests/integration/jar_verified_files.rs）
     )
     'integration_mods' = @(
         'jar_factory_mechanics' # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
