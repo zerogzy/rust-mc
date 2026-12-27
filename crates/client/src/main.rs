@@ -269,6 +269,8 @@ mod scenario_remote_world;
 #[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
+mod scenario_net_screens;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -1951,6 +1953,10 @@ impl App {
         for s in self.camera.remote_menus() {
             self.remote_screen(s);
         }
+        for m in std::mem::take(&mut self.camera.replica.inventory.pages) {
+            self.open_block(m);
+        }
+        self.remote_outs();
         if let Some(w) = self.camera.pack.take() {
             self.open_backpack(w);
         }
@@ -6081,16 +6087,37 @@ impl App {
         let mut port = Port::new(&mut self.camera.game, &mut w);
         port.ui(a);
         for o in port.take_out() {
-            match o {
-                UiOut::Swing => self.camera.hands.swing.start(),
-                UiOut::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
-                UiOut::Switched(key, s) => {
-                    if let Some(g) = self.gui.as_mut() {
-                        let name = g.stack_name(&s);
-                        g.message = (g.fill(key, &[&name]), 60);
-                    }
+            self.key_out(o);
+        }
+    }
+
+    fn key_out(&mut self, o: UiOut) {
+        match o {
+            UiOut::Swing => self.camera.hands.swing.start(),
+            UiOut::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
+            UiOut::Switched(key, s) => {
+                if let Some(g) = self.gui.as_mut() {
+                    let name = g.stack_name(&s);
+                    g.message = (g.fill(key, &[&name]), 60);
                 }
-                _ => {}
+            }
+            _ => {}
+        }
+    }
+
+    /// 联机时服务端办完动作发回来的：开着容器界面的交给它，别的和单人时按键、整页界面的一样。
+    fn remote_outs(&mut self) {
+        for o in std::mem::take(&mut self.camera.replica.inventory.outs) {
+            if matches!(o, UiOut::Sound { .. } | UiOut::Ghost(_) | UiOut::Mail(_))
+                && let Some(mut sc) = self.gui.as_mut().and_then(|g| g.screen.take())
+            {
+                sc.out(&self.camera.game.inv, o);
+                self.screen_actions(&mut sc);
+                if let Some(g) = self.gui.as_mut() {
+                    g.screen = Some(sc);
+                }
+            } else {
+                self.key_out(o);
             }
         }
     }
