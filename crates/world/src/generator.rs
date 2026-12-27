@@ -130,6 +130,16 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 这一片的 [`Self::climate_tint`] 问得到了。false = 还没到，过一会儿再来（`climate_tint` 的 None 是「到处一样」）。
+    fn tint_ready(&self, _origin: [i32; 2], _texel: i32, _size: usize) -> bool {
+        true
+    }
+
+    /// 相机周围那张颜色图用 [`Self::climate_tint`] 时，一个点多少格。
+    fn tint_texel(&self) -> i32 {
+        crate::tint::TEXEL
+    }
+
     /// 这一列里的结构：有结构和没结构差在哪些格子、结构带来哪些生物（openspec 变更 terrain-structures，design.md D1、D2）。
     /// [`Self::column`] 给的是没结构的；一列第一次生成时把这里的差别当改动记下。None = 这一列碰不到结构。
     fn structures(&self, _cx: i32, _cz: i32) -> Option<Baked> {

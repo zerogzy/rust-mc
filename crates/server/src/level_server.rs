@@ -22,7 +22,7 @@ use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, NetworkRegistry, ProtocolError, Protocols, Received, ServerConnectionListener,
     ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
@@ -246,6 +246,12 @@ impl Server {
                     if let Some(f) = packet.get::<ServerboundLevelFar>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.look_far(f.distance);
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelSketchWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.ask_sketch(&w.pieces);
                         }
                         continue;
                     }

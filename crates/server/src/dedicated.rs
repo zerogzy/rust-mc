@@ -18,7 +18,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -338,6 +338,7 @@ impl DedicatedServer {
                     if packet.get::<ServerboundChunkBatchReceived>().is_some()
                         || packet.get::<ServerboundLevelGeneratorReady>().is_some()
                         || packet.get::<ServerboundLevelFar>().is_some()
+                        || packet.get::<ServerboundLevelSketchWanted>().is_some()
                         || packet.get::<ServerboundLevelChunkWanted>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
                 ServerEvent::Packet { connection, packet } => {
