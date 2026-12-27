@@ -232,6 +232,10 @@ pub trait LocalPlayer {
     fn legacy_carry(&self) -> Option<&render::Load> {
         None
     }
+    /// 玩家身上的扩展（`Registrar::player_extension`），模组转成自己的类型读。默认没有（假玩家用）。
+    fn extension(&self) -> Option<&dyn crate::player::PlayerExt> {
+        None
+    }
 }
 
 pub mod render;
@@ -790,6 +794,8 @@ pub mod level_stage;
 pub mod preset_editor;
 /// 地图的数据来源（earth-mod design.md D5）。
 pub mod map_source;
+/// 玩家模型的动作（parcool-mod design.md D2）。
+pub mod animation;
 /// 第一人称的镜头（realcamera-mod design.md D1）。
 pub mod camera;
 

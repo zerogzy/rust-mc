@@ -22,6 +22,9 @@ impl<'a> ClientPlayer<'a> {
 }
 
 impl LocalPlayer for ClientPlayer<'_> {
+    fn extension(&self) -> Option<&dyn modapi::player::PlayerExt> {
+        self.player.ext.0.as_deref()
+    }
     fn food_level(&self) -> i32 {
         self.player.vitals.food
     }

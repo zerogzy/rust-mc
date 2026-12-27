@@ -38,7 +38,6 @@ pub enum Act {
     Jump,
     Sneak,
     Sprint,
-    Crawl,
     Perspective,
     Screenshot,
     /// 打开数据包给的快捷操作对话框。
@@ -81,18 +80,6 @@ pub enum Act {
     Attachments,
     ScopeSwitch,
     Interact,
-    FastRun,
-    Dodge,
-    Breakfall,
-    HWallRun,
-    Cling,
-    Vault,
-    HangDown,
-    WallSlide,
-    WallJump,
-    HideInBlock,
-    QuickTurn,
-    Flipping,
     EffRadial,
     EffSettings,
     EffPassive,
@@ -146,7 +133,6 @@ const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
-const PK: &str = "跑酷（ParCool）";
 const EFF: &str = "key.effortless.category.default";
 const CLIP: &str = "key.effortless.category.clipboard";
 const SBP: &str = "key.category.sophisticatedbackpacks.main";
@@ -156,15 +142,11 @@ const fn eff(act: Act, name: &'static str, category: &'static str, default: Bind
     KeyDef { act, name, category, default }
 }
 
-const fn pk(act: Act, name: &'static str, default: Bind) -> KeyDef {
-    KeyDef { act, name, category: PK, default }
-}
-
 const fn k(act: Act, name: &'static str, category: &'static str, key: KeyCode) -> KeyDef {
     KeyDef { act, name, category, default: Bind::Key(key) }
 }
 
-/// 默认键位。和原版不同的地方是用户定的：Ctrl = 趴下，疾跑靠双击前进（疾跑键默认不绑）。
+/// 默认键位，原版有的照原版。
 pub static KEYS: &[KeyDef] = &[
     k(Act::Forward, "key.forward", MOVE, KeyCode::KeyW),
     k(Act::Left, "key.left", MOVE, KeyCode::KeyA),
@@ -172,8 +154,7 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Right, "key.right", MOVE, KeyCode::KeyD),
     k(Act::Jump, "key.jump", MOVE, KeyCode::Space),
     k(Act::Sneak, "key.sneak", MOVE, KeyCode::ShiftLeft),
-    KeyDef { act: Act::Sprint, name: "key.sprint", category: MOVE, default: Bind::None },
-    k(Act::Crawl, "趴下", MOVE, KeyCode::ControlLeft),
+    k(Act::Sprint, "key.sprint", MOVE, KeyCode::ControlLeft),
     k(Act::Screenshot, "key.screenshot", MISC, KeyCode::F2),
     k(Act::Perspective, "key.togglePerspective", MISC, KeyCode::F5),
     k(Act::QuickActions, "key.quickActions", MISC, KeyCode::KeyG),
@@ -216,18 +197,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    pk(Act::Breakfall, "受身（落地缓冲）", Bind::Key(KeyCode::KeyR)),
-    pk(Act::Cling, "猫挂（边缘悬挂）", Bind::Mouse(1)),
-    pk(Act::Dodge, "躲闪", Bind::Key(KeyCode::KeyR)),
-    pk(Act::FastRun, "疾跑", Bind::Key(KeyCode::KeyZ)),
-    pk(Act::Flipping, "空翻", Bind::None),
-    pk(Act::HWallRun, "横向跑墙", Bind::Key(KeyCode::KeyR)),
-    pk(Act::QuickTurn, "快速转向", Bind::None),
-    pk(Act::HangDown, "挂杠（吊挂）", Bind::Mouse(1)),
-    pk(Act::HideInBlock, "方块藏匿（干草或树叶块）", Bind::Key(KeyCode::KeyC)),
-    pk(Act::Vault, "撑越（撑手跳）", Bind::Mouse(1)),
-    pk(Act::WallJump, "蹬墙跳", Bind::Key(KeyCode::Space)),
-    pk(Act::WallSlide, "滑墙（贴墙滑降）", Bind::Mouse(1)),
     // 轻松建造（EffortlessKeys）
     eff(Act::EffSettings, "key.effortless.settings.desc", EFF, Bind::None),
     eff(Act::EffRadial, "key.effortless.build_mode_radial.desc", EFF, Bind::Key(KeyCode::AltLeft)),
@@ -306,7 +275,6 @@ pub enum Opt {
     MusicFrequency,
     ToggleSneak,
     ToggleSprint,
-    ToggleCrawl,
     ToggleAttack,
     ToggleUse,
     AutoJump,
@@ -366,7 +334,6 @@ pub struct Options {
     pub music_frequency: u8,
     pub toggle_sneak: bool,
     pub toggle_sprint: bool,
-    pub toggle_crawl: bool,
     pub toggle_attack: bool,
     pub toggle_use: bool,
     pub auto_jump: bool,
@@ -422,7 +389,6 @@ impl Default for Options {
             music_frequency: 0,
             toggle_sneak: false,
             toggle_sprint: false,
-            toggle_crawl: false,
             toggle_attack: false,
             toggle_use: false,
             auto_jump: false,
@@ -598,7 +564,6 @@ impl Options {
             Opt::Fullscreen => &mut self.fullscreen,
             Opt::ToggleSneak => &mut self.toggle_sneak,
             Opt::ToggleSprint => &mut self.toggle_sprint,
-            Opt::ToggleCrawl => &mut self.toggle_crawl,
             Opt::ToggleAttack => &mut self.toggle_attack,
             Opt::ToggleUse => &mut self.toggle_use,
             Opt::AutoJump => &mut self.auto_jump,
@@ -749,7 +714,6 @@ impl Options {
             }
             Opt::ToggleSneak => hold("key.sneak", self.toggle_sneak),
             Opt::ToggleSprint => hold("key.sprint", self.toggle_sprint),
-            Opt::ToggleCrawl => hold("趴下", self.toggle_crawl),
             Opt::ToggleAttack => hold("key.attack", self.toggle_attack),
             Opt::ToggleUse => hold("key.use", self.toggle_use),
             Opt::AutoJump => on("options.autoJump", self.auto_jump),
