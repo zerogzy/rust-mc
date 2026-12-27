@@ -13,6 +13,7 @@ use world::blocks::reg;
 
 use crate::entities::World;
 use crate::options::SND_BLOCK;
+use crate::replica::block_entity::BlockEntities;
 use crate::sound::Sounds;
 
 /// 一台机器的客户端状态（只在客户端，不存档）。
@@ -54,10 +55,10 @@ fn key(p: IVec3, k: u64) -> u64 {
 }
 
 /// 每刻：走动画、报还在响的循环声音、冒粒子。
-pub fn tick(lv: &Level, get: impl Fn(IVec3) -> BlockId, out: &mut World, snd: &mut Sounds, ear: DVec3) {
+pub fn tick(lv: &Level, seen: &BlockEntities, get: impl Fn(IVec3) -> BlockId, out: &mut World, snd: &mut Sounds, ear: DVec3) {
     let mut all = ANIM.lock().unwrap();
     all.values_mut().for_each(|a| a.seen = false);
-    for (&p, be) in &lv.entities {
+    for (p, be) in seen.iter() {
         if (p.as_dvec3() - ear).abs().max_element() > 128.0 {
             continue;
         }
@@ -353,7 +354,7 @@ pub fn tick(lv: &Level, get: impl Fn(IVec3) -> BlockId, out: &mut World, snd: &m
             _ => {}
         }
         if matches!(m, Mb::Pumpjack | Mb::Crusher | Mb::Excavator) {
-            lube_client(lv, &get, out, a, p, id, m, t);
+            lube_client(seen, &get, out, a, p, id, m, t);
         }
     }
     all.retain(|_, a| a.seen);
@@ -362,7 +363,7 @@ pub fn tick(lv: &Level, get: impl Fn(IVec3) -> BlockId, out: &mut World, snd: &m
 /// 沉浸原油的润滑（客户端那半）：AutoLubricatorTileEntity.tickClient 每 ~50 刻在管子口滴三滴蜂蜜状的油；
 /// CommonEventHandler.handleLubricatingMachines：润滑剂罐抹过的机器每格每刻 1/10 往一个空着的侧面滴一滴。
 #[allow(clippy::too_many_arguments)]
-fn lube_client(lv: &Level, get: &impl Fn(IVec3) -> BlockId, out: &mut World, a: &mut Anim, p: IVec3, id: BlockId, m: Mb, t: &sim::tech::Tech) {
+fn lube_client(seen: &BlockEntities, get: &impl Fn(IVec3) -> BlockId, out: &mut World, a: &mut Anim, p: IVec3, id: BlockId, m: Mb, t: &sim::tech::Tech) {
     use sim::place::{E, N, S, W};
     use sim::tech::ipsmall::{lube_amount, lube_ghost};
     let honey = |out: &mut World, at: DVec3| out.spark(crate::entities::Kind::HoneyFall, at, DVec3::ZERO, crate::entities::HONEY_FALL);
@@ -371,7 +372,7 @@ fn lube_client(lv: &Level, get: &impl Fn(IVec3) -> BlockId, out: &mut World, a: 
         && sim::tech::tk(get(lp)) == sim::tech::Tk::AutoLube
         && !reg().is(get(lp), "slave", "true")
         && sim::place::facing_of(get(lp)) == facing
-        && lv.entities.get(&lp).and_then(|b| b.tech.as_deref()).and_then(|x| x.tanks.first()).is_some_and(|k| lube_amount(k.fluid) > 0 && k.amount >= lube_amount(k.fluid))
+        && seen.get(lp).and_then(|b| b.tech.as_deref()).and_then(|x| x.tanks.first()).is_some_and(|k| lube_amount(k.fluid) > 0 && k.amount >= lube_amount(k.fluid))
     {
         let c = a.lube_count;
         a.lube_count += 1;

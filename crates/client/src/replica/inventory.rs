@@ -1,0 +1,183 @@
+//! 客户端手里的背包和开着的容器：只由收到的包更新（openspec 变更 net-inventory D3）。照 26.3 `ClientPacketListener`。
+//! 服务端的那一半在 `server/src/sync/inventory.rs`。
+
+use super::items::Items as Stacks;
+use crate::game::Game;
+use crate::inventory::{Inventory, Slot};
+use ::game::Action;
+use ::game::menu::{Container, GunFits, SlotRef};
+use protocol::game::inventory::*;
+use protocol::game::player::ClientboundSetHeldSlot;
+use protocol::game::types::ItemStack;
+use protocol::{Component, Received};
+use server::sync::inventory::{own_slot, read_menu};
+
+const GUNS: GunFits = crate::curio::gun_fits;
+
+/// 服务端让打开、关掉界面。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Open,
+    Close,
+}
+
+pub struct Items {
+    pub inv: Inventory,
+    /// 开着的容器；`id` 是 0 就是自己的物品栏。
+    pub menu: Container,
+    /// 最近一份容器内容的编号，点击时带回去。
+    pub state_id: i32,
+    /// 还没交给界面的，按收到的先后。
+    pub screens: Vec<Screen>,
+}
+
+impl Default for Items {
+    fn default() -> Self {
+        Self { inv: Inventory::default(), menu: Container::own(false, GUNS), state_id: 0, screens: Vec::new() }
+    }
+}
+
+impl Items {
+    /// 自己往前走一刻：图标的弹跳。
+    pub fn tick(&mut self) {
+        self.inv.tick();
+    }
+
+    /// 自己发出去的动作里不等服务端就该变的：关掉界面、换快捷栏格子（`LocalPlayer.closeContainer`、
+    /// `MultiPlayerGameMode.ensureHasSentCarriedItem`）。
+    pub fn sent(&mut self, a: &Action) {
+        match *a {
+            Action::ContainerClose { .. } => self.close(),
+            Action::SetCarriedItem { slot: slot @ 0..9 } => self.inv.selected = slot as usize,
+            _ => {}
+        }
+    }
+
+    /// 是这一类的包就办，返回 true。物品交给 `stacks` 读，读不懂的当空格子。
+    pub fn packet(&mut self, p: &Received, stacks: &mut Stacks) -> bool {
+        let mut read = |i: &ItemStack| stacks.read(i).inspect_err(|e| eprintln!("读不懂服务端发来的物品：{}", e.0)).unwrap_or_default();
+        if let Some(p) = p.get::<ClientboundAdvancedOpenScreen>() {
+            self.open(p);
+        } else if p.get::<ClientboundContainerClose>().is_some() {
+            // 照原版不看编号
+            self.close();
+            self.screens.push(Screen::Close);
+        } else if let Some(p) = p.get::<ClientboundContainerSetContent>() {
+            if p.container_id == self.menu.id {
+                self.state_id = p.state_id;
+                for (k, i) in p.items.iter().enumerate() {
+                    let s = read(i);
+                    if let Some(&r) = self.menu.slots.get(k) {
+                        self.put(r, s);
+                    }
+                }
+                self.inv.carried = read(&p.carried_item);
+            }
+        } else if let Some(p) = p.get::<ClientboundContainerSetSlot>() {
+            if p.container_id == self.menu.id
+                && let Some(&r) = usize::try_from(p.slot).ok().and_then(|k| self.menu.slots.get(k))
+            {
+                self.state_id = p.state_id;
+                let s = read(&p.item_stack);
+                if p.container_id == 0 {
+                    self.pop(r, s);
+                }
+                self.put(r, s);
+            }
+        } else if let Some(p) = p.get::<ClientboundContainerSetData>() {
+            if p.container_id == self.menu.id
+                && let Some(v) = usize::try_from(p.id).ok().and_then(|k| self.menu.data.get_mut(k))
+            {
+                *v = p.value as u16;
+            }
+        } else if let Some(p) = p.get::<ClientboundSetCursorItem>() {
+            self.inv.carried = read(&p.contents);
+        } else if let Some(p) = p.get::<ClientboundSetPlayerInventory>() {
+            let s = read(&p.contents);
+            if let Some(slot) = own_slot(&mut self.inv, p.slot) {
+                *slot = s;
+            }
+        } else if let Some(p) = p.get::<ClientboundSetHeldSlot>() {
+            if let Some(k) = usize::try_from(p.slot).ok().filter(|k| *k < 9) {
+                self.inv.selected = k;
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// 回到自己的物品栏。合成格跟着容器走，关掉时服务端已经退回去了；自己的那 4 格随后会整份发来。
+    fn close(&mut self) {
+        self.menu = Container::own(false, GUNS);
+        self.inv.craft = Default::default();
+    }
+
+    fn open(&mut self, p: &ClientboundAdvancedOpenScreen) {
+        let (menu, state, slots) = match read_menu(&p.data) {
+            Ok(r) => r,
+            Err(e) => return eprintln!("打不开服务端给的界面：{}", e.0),
+        };
+        // 编号没变 = 开着的机器换了几个格子，界面不用重开
+        if self.menu.id != p.container_id {
+            self.menu = Container::block(p.container_id, menu, state, &crate::hooks::shared(), GUNS);
+            self.screens.push(Screen::Open);
+        }
+        let boxes = slots.iter().filter_map(|r| if let SlotRef::Box(k) = r { Some(k + 1) } else { None }).max().unwrap_or(0);
+        self.menu.bag.resize(boxes, None);
+        self.menu.slots = slots;
+        if let Component::Literal(s) = &p.title
+            && !s.is_empty()
+        {
+            self.menu.title = sim::item::title_id(s);
+        }
+    }
+
+    fn put(&mut self, r: SlotRef, s: Slot) {
+        match r {
+            SlotRef::Inv(i) => self.inv.items[i] = s,
+            SlotRef::Armor(i) => self.inv.armor[i] = s,
+            SlotRef::Offhand => self.inv.offhand = s,
+            SlotRef::Curio(i) => self.inv.curios.slots[i] = s,
+            SlotRef::Craft(i) => self.inv.craft[i] = s,
+            SlotRef::Box(i) => {
+                if let Some(b) = self.menu.bag.get_mut(i) {
+                    *b = s;
+                }
+            }
+            SlotRef::Result | SlotRef::Show => self.menu.result = s,
+            SlotRef::Grid(_) | SlotRef::Bin => {}
+        }
+    }
+
+    /// 照 `handleContainerSetSlot`：快捷栏里原来是空的、或者变多了，图标弹一下。
+    fn pop(&mut self, r: SlotRef, s: Slot) {
+        if let (SlotRef::Inv(i @ 0..9), Some(s)) = (r, s)
+            && self.inv.items[i].is_none_or(|was| was.count < s.count)
+        {
+            self.inv.pop[i] = 5;
+        }
+    }
+
+    /// 连着别人的服务器时，收完包调：写进影子 `Game`，界面照旧读它（openspec 变更 remote-world）。
+    pub fn shadow(&self, game: &mut Game, stacks: &Stacks) {
+        // 照服务端的编号放，物品里记的就是它
+        if game.lv.packs != stacks.packs {
+            game.lv.packs.clone_from(&stacks.packs);
+        }
+        let (inv, to) = (&self.inv, &mut game.inv);
+        (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items, inv.armor, inv.offhand, inv.carried, inv.craft, inv.pop);
+        (to.curios.slots, to.selected) = (inv.curios.slots, inv.selected);
+        if game.menu.id != self.menu.id {
+            game.menu = self.menu.clone();
+        } else {
+            let (from, to) = (&self.menu, &mut game.menu);
+            to.bag.clone_from(&from.bag);
+            (to.data, to.result) = (from.data, from.result);
+            if from.id != 0 {
+                to.slots.clone_from(&from.slots);
+            }
+        }
+        game.menu.remote = true;
+    }
+}

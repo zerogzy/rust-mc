@@ -3,7 +3,7 @@
 use glam::IVec3;
 use sim::furniture::bench::NAME;
 use sim::furniture::{MAT_COLORS, MAT_H, MAT_W};
-use sim::level::{Kind, Level, kind};
+use sim::level::{Kind, kind};
 use winit::keyboard::KeyCode;
 use world::BlockId;
 
@@ -14,6 +14,7 @@ use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
+use crate::replica::block_entity::BlockEntities;
 
 const WHITE: u32 = 0xFFFF_FFFF;
 
@@ -74,11 +75,11 @@ impl HomePage {
         }
     }
 
-    pub fn frame(&mut self, lv: &Level, get: &dyn Fn(IVec3) -> BlockId, time: f64, dt: f64, out: &mut Vec<Out>) {
+    pub fn frame(&mut self, seen: &BlockEntities, get: &dyn Fn(IVec3) -> BlockId, time: f64, dt: f64, out: &mut Vec<Out>) {
         match self {
-            HomePage::Computer(c) => c.frame(lv, get, time, dt, out),
-            HomePage::IeRs(r) => r.frame(lv, get),
-            HomePage::IeMif(m) => m.frame(lv),
+            HomePage::Computer(c) => c.frame(seen, get, time, dt, out),
+            HomePage::IeRs(r) => r.frame(seen, get),
+            HomePage::IeMif(m) => m.frame(seen),
             HomePage::Cc(c) => c.frame(dt),
             _ => {}
         }

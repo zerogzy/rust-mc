@@ -421,6 +421,11 @@ pub struct BlendedNoise {
 const LIMIT_FACTOR: f64 = 0.99998474f32 as f64;
 
 impl BlendedNoise {
+    /// 取值不会超过这么多。每层的角上是两个分量之和，涂抹后每个分量的绝对值仍不超过 1；按插值的权重平均，
+    /// x、z 里大的那个不超过 0.52，另一个分量不超过 1，合起来 1.52。各层幅度加起来不到 1，再在两份之间插值也不会更大。
+    /// [`Self::range`] 照原版，把涂抹算得很宽（几十），只用来选特化。
+    pub(crate) const CEILING: f32 = 1.6;
+
     fn smear(&self) -> f64 {
         684.412 * self.y_scale * self.smear_scale_multiplier
     }

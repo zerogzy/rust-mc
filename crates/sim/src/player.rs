@@ -4,8 +4,11 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod ext;
+pub mod remote;
+pub mod shown;
 mod fluids;
 
+use crate::attribute;
 use crate::collide::{self, Aabb, Blocks, Ctx, EPS};
 use ext::DynBlocks;
 use glam::{DVec2, DVec3, IVec3};
@@ -177,6 +180,8 @@ pub struct Player {
     /// 要冒的粒子：(名字, 位置, 散开, 个数)。
     pub puffs: Vec<(&'static str, DVec3, DVec3, u32)>,
     pub vitals: crate::vitals::Vitals,
+    /// 经验和分数。
+    pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
     /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
@@ -196,6 +201,8 @@ pub struct Player {
     pub speed_modifiers: Vec<(world::Identifier, f32)>,
     /// 世界的规则和难度里玩家要用的（`Level::brief` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForPlayer,
+    /// 世界边界（`Level::brief` 每刻抄来）。
+    pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
     /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
@@ -219,6 +226,8 @@ pub struct Player {
     pub aim: Option<IVec3>,
     /// 这一刻的位置被扩展定死了，不碰撞。
     pinned: bool,
+    /// 自己在客户端走路的人报来的：他那边强制趴着（扩展只在他那边跑）。
+    pub forced_crawl: bool,
     /// 受伤时当场触发事件要用的东西（mod-entity-ai design.md D9）；没人订阅时是 None。
     pub bus: Option<Box<crate::hooks::DamageBus>>,
     /// 这次死亡的死亡事件已经在 `hurt_in` 里触发过了。
@@ -229,6 +238,10 @@ pub struct Player {
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
+    /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
+    pub knocks: u32,
+    /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
+    pub knock: DVec3,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -311,6 +324,7 @@ impl Player {
             god: false,
             speed_modifiers: Vec::new(),
             world: Default::default(),
+            border: Default::default(),
             scoping: 0,
             shaking: 0,
             throwing: 0,
@@ -326,16 +340,26 @@ impl Player {
             sounds: Vec::new(),
             puffs: Vec::new(),
             vitals: Default::default(),
+            xp: Default::default(),
             landed: None,
             climbed: None,
             ext: Default::default(),
             aim: None,
             pinned: false,
+            forced_crawl: false,
             bus: None,
             death_told: false,
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
+            knocks: 0,
+            knock: DVec3::ZERO,
         }
+    }
+
+    /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
+    pub fn knocked(&mut self, delta: DVec3) {
+        (self.delta, self.knock) = (delta, delta);
+        self.knocks = self.knocks.wrapping_add(1);
     }
 
     pub fn may_fly(&self) -> bool {
@@ -546,12 +570,22 @@ impl Player {
                 return 1.1 + (1.0 - b.friction).max(0.0) * 0.5;
             }
         }
-        self.block_factor(w, |b| b.speed)
+        let k = self.block_factor(w, |b| b.speed);
+        // LivingEntity.getBlockSpeedFactor：lerp(movement_efficiency, k, 1)
+        match self.vitals.attribute(attribute::MOVEMENT_EFFICIENCY, 0.0, 1.0) {
+            Some(e) => k + e as f32 * (1.0 - k),
+            None => k,
+        }
     }
 
     /// getEffectiveGravity：缓降往下掉时最多 0.01。
     fn gravity(&self) -> f64 {
-        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) { GRAVITY.min(0.01) } else { GRAVITY }
+        if self.delta.y <= 0.0 && self.vitals.has(crate::vitals::Effect::SlowFalling) { self.pull().min(0.01) } else { self.pull() }
+    }
+
+    /// 重力属性（`LivingEntity.getDefaultGravity`）。
+    fn pull(&self) -> f64 {
+        self.vitals.attribute(attribute::GRAVITY, 0.0, 1.0).unwrap_or(GRAVITY)
     }
 
     /// 挖掘速度的效果倍数（Player.getDestroySpeed）：急迫每级 +20%，挖掘疲劳 0.3 / 0.09 / 0.0027 / 0.00081。
@@ -624,12 +658,17 @@ impl Player {
     /// 同上，属性的基础值另加 `add`（扩展在自己手里算的时候用）。
     pub fn movement_speed_with(&self, add: f32) -> f32 {
         // LivingEntity.tryAddFrost：冻着走得慢
-        let base = WALKING_SPEED - 0.05 * self.vitals.frost() + add;
+        let add = add - 0.05 * self.vitals.frost();
         // 迅捷：ADD_MULTIPLIED_TOTAL 每级 +20%
         let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
         let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
+        let times = if self.sprinting { SPRINT_MULTIPLIER } else { 1.0 } * self.burden * more * speed;
+        if let Some(v) = self.vitals.attribute(attribute::Attribute::MovementSpeed, add as f64, times as f64) {
+            return v as f32;
+        }
+        let base = WALKING_SPEED + add;
         (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
     }
 
@@ -679,23 +718,11 @@ impl Player {
 
         self.update_fluids(w);
 
-        // LivingEntity.updateSwimAmount
-        self.swim_amount_o = self.swim_amount;
-        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+        self.move_swim();
 
         self.local_ai_step(w, keys, opts);
 
-        // LivingEntity.tick：身体朝向
-        let xd = self.pos.x - self.old_pos.x;
-        let zd = self.pos.z - self.old_pos.z;
-        let side = (xd * xd + zd * zd) as f32;
-        let mut body_target = self.y_body_rot;
-        if side > 0.002_500_000_2 {
-            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
-            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
-            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
-        }
-        self.tick_head_turn(body_target);
+        self.turn_body();
 
         // Player.tick 末尾
         self.update_pose(w);
@@ -784,12 +811,17 @@ impl Player {
     }
 
     /// 原版 Player.updatePlayerPose。
+    /// 强制趴着：扩展说的，或者他自己那边报来的。
+    pub fn crawls(&self) -> bool {
+        self.forced_crawl || self.ask_ext(false, |e| e.forced_crawl())
+    }
+
     /// 挤不下想要的姿势时：能潜行就潜行，否则趴下（原版一格高的空间里自动爬行）。
     fn update_pose(&mut self, w: &impl Blocks) {
         if !self.can_fit(w, Pose::Crawling) {
             return;
         }
-        let desired = if self.ask_ext(false, |e| e.forced_crawl()) {
+        let desired = if self.crawls() {
             Pose::Crawling
         } else if self.flying {
             Pose::Standing
@@ -1025,7 +1057,7 @@ impl Player {
             v *= 0.2;
         }
         if self.moving_slowly() {
-            v *= SNEAKING_SPEED;
+            v *= self.vitals.attribute(attribute::SNEAKING_SPEED, 0.0, 1.0).map_or(SNEAKING_SPEED, |v| v as f32);
         }
         // modifyInputSpeedForSquareMovement
         let len = v.length();
@@ -1055,9 +1087,13 @@ impl Player {
             None => self.block_factor(w, |b| b.jump),
         };
         // 跳跃提升：每级 +0.1（getJumpBoostPower）
-        let power = JUMP_STRENGTH * factor + self.vitals.amp(crate::vitals::Effect::JumpBoost).map_or(0.0, |a| 0.1 * (a as f32 + 1.0));
-        self.delta.y = self.delta.y.max(power as f64);
+        let strength = self.vitals.attribute(attribute::JUMP_STRENGTH, 0.0, 1.0).map_or(JUMP_STRENGTH, |v| v as f32);
+        let power = strength * factor + self.vitals.amp(crate::vitals::Effect::JumpBoost).map_or(0.0, |a| 0.1 * (a as f32 + 1.0));
         self.tire(if self.sprinting { 0.2 } else { 0.05 });
+        if power <= 1.0e-5 {
+            return;
+        }
+        self.delta.y = self.delta.y.max(power as f64);
         if self.sprinting {
             let a = self.y_rot.to_radians();
             self.delta.x += -(a.sin() as f64) * 0.2;
@@ -1087,21 +1123,27 @@ impl Player {
     /// 原版 LivingEntity.travelInWater / travelInLava。`falling`：移动之前在往下落。
     fn travel_in_water_or_lava(&mut self, w: &impl Blocks, input: DVec3, opts: &Options, falling: bool) {
         let water = self.wet();
+        let pull = self.pull();
         // getFluidFallingAdjustedMovement
         let sink = |s: &Self, y: f64| {
-            if s.sprinting {
+            if s.sprinting || pull == 0.0 {
                 y
-            } else if falling && (y - 0.005).abs() >= 0.003 && (y - GRAVITY / 16.0).abs() < 0.003 {
+            } else if falling && (y - 0.005).abs() >= 0.003 && (y - pull / 16.0).abs() < 0.003 {
                 -0.003
             } else {
-                y - GRAVITY / 16.0
+                y - pull / 16.0
             }
         };
-        self.move_relative(if water { 0.02 * self.ask_ext(1.0, |e| e.swim_speed()) } else { 0.02 }, input);
+        // 在水里走得多快（water_movement_efficiency）：越大越像在地上，悬着只有一半
+        let walk = if water { self.vitals.attribute(attribute::WATER_MOVEMENT_EFFICIENCY, 0.0, 1.0).map_or(0.0, |v| v as f32) } else { 0.0 };
+        let walk = if self.on_ground { walk } else { walk * 0.5 };
+        let push = if water { 0.02 * self.ask_ext(1.0, |e| e.swim_speed()) } else { 0.02 };
+        self.move_relative(if walk > 0.0 { push + (self.speed - push) * walk } else { push }, input);
         self.do_move(w, self.delta, opts);
         let drag = 0.8f32 as f64;
         if water {
-            let slow = if self.sprinting { 0.9f32 as f64 } else { drag };
+            let slow = if self.sprinting { 0.9f32 } else { 0.8f32 };
+            let slow = if walk > 0.0 { slow + (0.546_000_06 - slow) * walk } else { slow } as f64;
             if self.horizontal_collision && self.on_climbable(w) {
                 self.delta.y = 0.2;
             }
@@ -1114,7 +1156,7 @@ impl Player {
             } else {
                 self.delta *= 0.5;
             }
-            self.delta.y -= GRAVITY / 4.0;
+            self.delta.y -= pull / 4.0;
         }
     }
 
@@ -1278,10 +1320,11 @@ impl Player {
                 }
                 if self.vertical_collision {
                     let cur = self.delta.y;
+                    let pull = self.pull();
                     let under = self.block_on(w, 0.2f32 as f64);
                     let on = reg().block(under);
-                    let spring = below && -cur > GRAVITY && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
-                    let bounce = if !below || -cur <= GRAVITY || self.keys.shift {
+                    let spring = below && -cur > pull && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let bounce = if !below || -cur <= pull || self.keys.shift {
                         0.0
                     } else if on.is("SlimeBlock") {
                         1.0
@@ -1301,24 +1344,13 @@ impl Player {
                         crate::furniture::spring_bounce(under, fell)
                     } else if bounce > 0.0 {
                         let part = movement.y / cur;
-                        (part * GRAVITY - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
+                        (part * pull - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
                     } else {
                         0.0
                     };
                 }
             }
-            // AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-            if self.on_ground && !self.keys.shift {
-                let on = (self.pos - DVec3::Y * 0.2).floor();
-                let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-                if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                    let b = self.bbox();
-                    let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                    if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                        self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                    }
-                }
-            }
+            self.step_on_stove(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1343,6 +1375,21 @@ impl Player {
         self.walk_dist += dx.hypot(dz) * 0.6;
     }
 
+    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
+    fn step_on_stove(&mut self, w: &impl Blocks) {
+        if self.on_ground && !self.keys.shift {
+            let on = (self.pos - DVec3::Y * 0.2).floor();
+            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
+            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
+                let b = self.bbox();
+                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
+                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
+                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
+                }
+            }
+        }
+    }
+
     /// 这一刻按着跳（LivingEntity.jumping）。
     pub(crate) fn jumping(&self) -> bool {
         self.jumping
@@ -1355,7 +1402,9 @@ impl Player {
         let step = if movement.length_squared() == 0.0 {
             movement
         } else {
-            collide::collect(w, &aabb.expand_towards(movement), self.ctx(), &mut boxes);
+            let reach = aabb.expand_towards(movement);
+            collide::collect(w, &reach, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &reach, &mut boxes);
             collide::collide_with_shapes(movement, &aabb, &boxes)
         };
         let x_col = movement.x != step.x;
@@ -1371,6 +1420,7 @@ impl Player {
                 up = up.expand_towards(DVec3::new(0.0, -1.0e-5, 0.0));
             }
             collide::collect(w, &up, self.ctx(), &mut boxes);
+            self.border.bounds().walls(self.pos, &up, &mut boxes);
             let skip = step.y as f32;
             // collectCandidateStepUpHeights：碰撞盒的 Y 坐标里，相对脚底在 [0, 0.6] 内的。
             let mut cands: Vec<f32> = Vec::new();
@@ -1399,7 +1449,8 @@ impl Player {
 
     /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
     pub fn step_height(&self) -> f32 {
-        STEP_HEIGHT + if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 }
+        let heels = if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 };
+        self.vitals.attribute(attribute::STEP_HEIGHT, heels as f64, 1.0).map_or(STEP_HEIGHT + heels, |v| v as f32)
     }
 
     /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。
