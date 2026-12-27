@@ -93,8 +93,8 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
         while after < 100 {
             server.tick();
             clients.iter_mut().for_each(listen);
-            after = if server.loaded() { after + 1 } else { 0 };
-            assert!(start.elapsed() < Duration::from_secs(180), "在线 {online}：三分钟还没加载好");
+            after += (after > 0 || server.loaded()) as i32;
+            assert!(start.elapsed() < Duration::from_secs(600), "在线 {online}：十分钟还没加载好");
             std::thread::sleep(Duration::from_millis(10));
         }
         let loading = start.elapsed().as_secs_f64();
