@@ -36,6 +36,13 @@ impl Clock {
     fn set(&mut self, now: f64, rate: f64) {
         *self = Self { now, old: now - rate, rate };
     }
+
+    /// 世界的刻数和自己数的差几刻（服务器忙时少走了、包晚到了），时刻也跟着差这么多，补回来（`ClientClockManager.tick`）。
+    fn shift(&mut self, ticks: i64) {
+        if ticks != 0 {
+            self.set(self.now + ticks as f64 * self.rate, self.rate);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +78,7 @@ impl Level {
     /// 认不认这个包。
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(t) = p.get::<ClientboundSetTime>() {
+            self.clock.shift(t.game_time.saturating_sub(self.game_time));
             self.game_time = t.game_time;
             if let Some(c) = t.clock_updates.get(&OVERWORLD_CLOCK) {
                 self.clock.set(join(c.total_ticks, c.partial_tick), c.rate as f64);
