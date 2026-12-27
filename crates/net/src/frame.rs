@@ -17,6 +17,12 @@ fn heavy<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
     if bytes > HEAVY && in_runtime { tokio::task::block_in_place(f) } else { f() }
 }
 
+/// 一条可靠消息照默认的压缩门槛压完有多少字节，不含帧头。跑分按包的种类拆流量用。
+pub fn packed_len(raw: Vec<u8>) -> usize {
+    let n = raw.len();
+    encode(Message::Bytes(raw.into()), crate::Limits::default().compress_over, usize::MAX).map_or(n, |m| m.1.len())
+}
+
 /// 编码一条可靠消息，返回（要不要标"压缩过"，内容）。
 pub(crate) fn encode(m: Message, compress_over: Option<usize>, max: usize) -> Result<(bool, Bytes), String> {
     let precompressed = matches!(&m, Message::Packet(p) if p.precompressed());
