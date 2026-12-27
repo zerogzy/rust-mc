@@ -69,18 +69,18 @@ mod tests {
     #[test]
     fn settle_death_once() {
         let mut p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        let mut inv = Inventory::default();
+        let mut inv = crate::testkit::curios_inv();
         let mut lv = Level::new(1);
         inv.items[3] = Some(diamonds(3));
         inv.armor[0] = Some(diamonds(1));
-        inv.curios.slots[0] = Some(diamonds(2));
+        inv.extra.slots[0] = Some(diamonds(2));
         settle_death(&p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 0, "活着不掉");
         p.hurt(sim::vitals::Cause::Magic, f32::MAX);
         assert!(!p.alive());
         settle_death(&p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 6, "主栏、盔甲、饰品格都掉");
-        assert!(inv.death_dropped && inv.items[3].is_none() && inv.armor[0].is_none() && inv.curios.slots[0].is_none());
+        assert!(inv.death_dropped && inv.items[3].is_none() && inv.armor[0].is_none() && inv.extra.slots[0].is_none());
         // 死着时又给了东西：不再掉（重生时清掉）
         inv.items[0] = Some(diamonds(1));
         settle_death(&p, &mut inv, &mut lv);
@@ -149,8 +149,8 @@ mod tests {
     fn settle_death_order() {
         let mut p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
         p.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        let mut inv = Inventory::default();
-        inv.curios.slots[0] = Some(diamonds(9));
+        let mut inv = crate::testkit::curios_inv();
+        inv.extra.slots[0] = Some(diamonds(9));
         inv.craft[0] = Some(diamonds(8));
         inv.carried = Some(diamonds(7));
         inv.armor[3] = Some(diamonds(6));
@@ -193,7 +193,7 @@ mod tests {
         c.game.inv.craft[1] = Some(diamonds(1));
         c.respawn();
         let inv = &c.game.inv;
-        assert!(inv.items.iter().chain(&inv.armor).chain([&inv.offhand, &inv.carried]).chain(&inv.craft).chain(&inv.curios.slots).all(Option::is_none));
+        assert!(inv.items.iter().chain(&inv.armor).chain([&inv.offhand, &inv.carried]).chain(&inv.craft).chain(&inv.extra.slots).all(Option::is_none));
         assert!(!inv.death_dropped);
         assert_eq!(inv.selected, 0);
     }

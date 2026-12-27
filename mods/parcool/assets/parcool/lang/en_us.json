@@ -1,0 +1,17 @@
+{
+  "death.attack.parcool.wall_slide": "%1$s couldn't bear the burns caused by the frictional heat.",
+  "key.category.parcool.parcool": "ParCool",
+  "key.parcool.Breakfall": "Breakfall",
+  "key.parcool.ClingToCliff": "Cling to Cliff",
+  "key.parcool.Crawl": "Crawl",
+  "key.parcool.Dodge": "Dodge",
+  "key.parcool.FastRun": "Fast Run",
+  "key.parcool.Flipping": "Flip",
+  "key.parcool.HorizontalWallRun": "Horizontal Wall-Run",
+  "key.parcool.QuickTurn": "Quick Turn",
+  "key.parcool.HangDown": "Hang Down",
+  "key.parcool.HideInBlock": "Hide In Block",
+  "key.parcool.Vault": "Vault",
+  "key.parcool.WallJump": "Wall Jump",
+  "key.parcool.WallSlide": "Wall Slide"
+}

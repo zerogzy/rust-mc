@@ -286,4 +286,9 @@ impl Streamer {
     pub fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.store.growing(cx, cz)
     }
+
+    /// 同 [`crate::chunks::ChunkStore::growing_cells`]。
+    pub fn growing_cells(&self, cx: i32, cz: i32) -> Option<&crate::growing::Growing> {
+        self.store.growing_cells(cx, cz)
+    }
 }

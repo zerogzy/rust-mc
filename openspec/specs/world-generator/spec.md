@@ -30,20 +30,6 @@
 - **WHEN** 一个模组的预设用生成器 `nobody:gen`
 - **THEN** 启动报错，报错里有 `nobody:gen` 和这个预设的 id
 
-### Requirement: 现有两种世界不变
-
-真实地球和超平坦 SHALL 经过生成器接口生成，每一格和改动前一样。
-
-#### Scenario: 超平坦
-
-- **WHEN** 按预设 `minecraft:flat` 建地形，生成区块 (0, 0) 和 (−3, 7)
-- **THEN** y = 0 是基岩，1 到 59 是石头，60 到 62 是泥土，63 是草方块，64 往上是空气
-
-#### Scenario: 真实地球的代码
-
-- **WHEN** 用平地代替地球数据（地面 y = 200、石头、气候 `Cfb`），生成区块 (0, 0) 并把地底全放出来
-- **THEN** 逐方块的哈希和改动前记下的一样
-
 ### Requirement: 新建世界时选预设
 
 新建世界界面的地图类型按钮 SHALL 按登记的顺序轮换所有预设。默认 SHALL 是 `minecraft:normal`。
@@ -77,6 +63,11 @@
 - **WHEN** 打开一个生成器写着 `gone_mod:gen` 的存档
 - **THEN** 打不开，报错里有 `gone_mod:gen`；`world.json` 的内容不变
 
+#### Scenario: 新的超平坦
+
+- **WHEN** 建 `minecraft:flat` 的世界，存档，再打开
+- **THEN** 存档里有预设 `minecraft:flat` 和三种层；再打开高度是 −64 到 319，y = −64 是基岩，−61 是草方块
+
 ### Requirement: 预设和生成器的别名
 
 模组 SHALL 能给生成器类型和世界预设登记别名，规矩照 NeoForge `BaseMappedRegistry.addAlias`、`resolve`：名字本身登记过就用它，没有才看别名，可以接好几层；同一个别名指向两个不同的名字、绕成圈，SHALL 在启动时报错。
@@ -100,3 +91,36 @@
 
 - **WHEN** `old:a` 指向 `old:b`，`old:b` 指向 `old:a`
 - **THEN** 启动报错，报错里有 `old:a` 和 `old:b`
+
+### Requirement: 超平坦照原版
+
+预设 `minecraft:flat` SHALL 照 26.3 `FlatLevelSource`：维度类型是 `minecraft:overworld`，从世界最低一层往上铺设置里 `layers` 写的方块，默认是 1 层基岩、2 层泥土、1 层草方块。层里有不认识的方块、层数比世界还高时 SHALL 报错。
+
+#### Scenario: 默认的层
+
+- **WHEN** 按预设 `minecraft:flat` 建地形，生成区块 (0, 0) 和 (−3, 7)
+- **THEN** y = −64 是基岩，−63 和 −62 是泥土，−61 是草方块，往上到 319 都是空气
+
+#### Scenario: 设置里的层
+
+- **WHEN** 把 `layers` 换成 17 层石头、3 层沙子，建地形
+- **THEN** y = −64 到 −48 是石头，−47 到 −45 是沙子，往上是空气
+
+#### Scenario: 不对的层
+
+- **WHEN** `layers` 里写 `nobody:block`，或者写 385 层石头
+- **THEN** 建不出地形，报错里分别有 `nobody:block` 和 385
+
+### Requirement: 厚平地和真实地球不变
+
+真实地球和厚平地（`rmc:thick_flat`，自测和测试用）SHALL 每一格和以前一样。厚平地 SHALL 按名字找得到，但不在新建世界界面里列出。
+
+#### Scenario: 厚平地
+
+- **WHEN** 按预设 `rmc:thick_flat` 建地形，生成区块 (0, 0) 和 (−3, 7)
+- **THEN** 世界是 0 到 2047，y = 0 是基岩，1 到 59 是石头，60 到 62 是泥土，63 是草方块，64 往上是空气
+
+#### Scenario: 真实地球的代码
+
+- **WHEN** 用平地代替地球数据（地面 y = 200、石头、气候 `Cfb`），生成区块 (0, 0) 并把地底全放出来
+- **THEN** 逐方块的哈希和改动前记下的一样

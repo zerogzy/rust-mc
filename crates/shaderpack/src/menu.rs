@@ -134,6 +134,15 @@ pub fn slide(pack: &Pack, edits: &mut Edits, name: &str, at: f32) {
     }
 }
 
+/// 导入一张「选项名 → 值」的表：改过的先当成回到默认，再盖上表里的（Iris.queueShaderPackOptionsFromProperties）。
+/// 包里没有的名字、不合法的布尔值不理。
+pub fn import(pack: &Pack, values: &BTreeMap<String, String>) -> Edits {
+    let mut edits: Edits = pack.options.changed.keys().filter_map(|k| Some((k.clone(), pack.options.default_value(k)?))).collect();
+    let mut probe = pack.options.clone();
+    edits.extend(values.iter().filter(|(k, v)| probe.set(k, v)).map(|(k, v)| (k.clone(), v.clone())));
+    edits
+}
+
 /// 点预设：换到下一个（`dir` 1）、上一个（−1），预设里写了的选项都记进改动。没有预设时返回假。
 pub fn profile(pack: &Pack, edits: &mut Edits, dir: i32) -> bool {
     let found = scan(&pack.profiles, &pack.options.with(edits));

@@ -27,8 +27,8 @@ pub fn models() -> impl Iterator<Item = String> {
     WOODS.iter().flat_map(|w| ["light", "dark"].map(|c| format!("furniture/extra/{w}_{c}_ceiling_fan_blade")))
 }
 
-pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &mut Vec<Vec<Box6>>, tags: &mut HashMap<&'static str, u16>) -> Vec<Placed> {
-    let (names, items) = crate::pack::append(DATA, false, blocks, states, shapes, tags);
+pub(crate) fn append(ids: &crate::legacy::Legacy, blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &mut Vec<Vec<Box6>>, tags: &mut HashMap<&'static str, u16>) -> Vec<Placed> {
+    let (names, items) = crate::pack::append(DATA, false, ids, blocks, states, shapes, tags);
     let _ = NAMES.set(names);
     items
 }

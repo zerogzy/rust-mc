@@ -128,7 +128,7 @@ impl Game {
                 }
             }
             GunAct::Holster { slot } => {
-                if self.inv.carry.is_none() && self.inv.can_draw(slot) {
+                if !self.inv.hands.busy && self.inv.can_draw(slot) {
                     self.inv.draw(slot);
                 }
             }

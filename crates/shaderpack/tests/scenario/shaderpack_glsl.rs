@@ -8,7 +8,7 @@ use shaderpack::directives::Target;
 use shaderpack::glsl::VERTEX_INPUTS;
 use shaderpack::include::{Line, Text};
 use shaderpack::translate::{
-    BlockLayout, DepthMode, FRAME_BINDING, FRAME_SET, FragmentOutput, SAMPLER_SET, SamplerKind, TRANSFORM_BINDING, push_layout,
+    BlockLayout, DepthMode, FRAME_BINDING, FRAME_SET, FragmentOutput, ImageSource, SAMPLER_SET, SamplerKind, TRANSFORM_BINDING, push_layout,
     transform_layout,
 };
 use shaderpack::{CacheStatus, Env, Os, Outcome, Pack, Source, Stage, Translated, TranslatedProgram};
@@ -1182,39 +1182,26 @@ void main() {
     EndPrimitive();
 }
 ";
-    let csh = "#version 430 compatibility
-layout(local_size_x = 8, local_size_y = 8) in;
-const ivec3 workGroups = ivec3(1, 1, 1);
-layout(rgba16f) uniform image2D voxels;
-void main() { imageStore(voxels, ivec2(0), vec4(1.0)); }
-";
-    let ssbo = frag(
-        "430 compatibility",
-        "0",
-        "layout(std430, binding = 0) buffer Data { float values[]; } data;",
-        "    gl_FragData[0] = vec4(data.values[0]);",
-    );
-    let image = frag(
-        "430 compatibility",
-        "0",
-        "layout(rgba8) uniform image2D colorimg0;",
-        "    imageStore(colorimg0, ivec2(0), vec4(1.0));\n    gl_FragData[0] = vec4(1.0);",
-    );
+    let counter = frag("430 compatibility", "0", "layout(binding = 0) uniform atomic_uint hits;", "    gl_FragData[0] = vec4(atomicCounter(hits));");
+    let block = frag("430 compatibility", "0", "uniform Data { float value; } data;", "    gl_FragData[0] = vec4(data.value);");
     let files = [
         ("gbuffers_terrain.vsh", VSH),
         ("gbuffers_terrain.gsh", gsh),
         ("gbuffers_terrain.fsh", &*good),
-        ("composite1.csh", csh),
+        ("composite1.vsh", VSH),
+        ("composite1.fsh", &*good),
+        ("composite1.tcs", "void main() {}"),
+        ("composite1.tes", "void main() {}"),
         ("composite2.vsh", VSH),
-        ("composite2.fsh", &*ssbo),
+        ("composite2.fsh", &*counter),
         ("composite3.vsh", VSH),
-        ("composite3.fsh", &*image),
+        ("composite3.fsh", &*block),
         ("composite.vsh", VSH),
         ("composite.fsh", &*good),
     ];
     let t = shaderpack::translate(&load(&files));
     for (path, feature) in
-        [("gbuffers_terrain", "几何着色器"), ("composite2", "SSBO"), ("composite3", "自定义图像")]
+        [("gbuffers_terrain", "几何着色器"), ("composite1", "曲面细分着色器"), ("composite2", "atomic_uint"), ("composite3", "自定义 uniform 块 Data")]
     {
         match t.programs.get(path) {
             Some(Outcome::Unsupported(v)) => {
@@ -1223,10 +1210,124 @@ void main() { imageStore(voxels, ivec2(0), vec4(1.0)); }
             o => panic!("{path} 应该标成不支持，得到 {o:?}"),
         }
     }
-    let why = t.computes["composite1"].as_ref().expect_err("自定义图像应该不支持");
-    assert!(why.contains("不支持") && why.contains("自定义图像 voxels") && why.contains("composite1.csh"), "{why}");
     let p = prog(&t, "composite");
     p.check(&p.draw(&Run::default()), 0, [0.25, 0.75, 0.0, 1.0]);
+}
+
+// ───────────────────────── 图像和 SSBO ─────────────────────────
+
+/// SPIR-V 里的指令：操作码和后面的字。
+fn ops(code: &[u32]) -> Vec<(u32, &[u32])> {
+    let (mut at, mut out) = (5, Vec::new());
+    while at < code.len() {
+        let n = (code[at] >> 16).max(1) as usize;
+        out.push((code[at] & 0xffff, &code[at + 1..(at + n).min(code.len())]));
+        at += n;
+    }
+    out
+}
+
+/// 绑在 set 1 某个号上的存储图像的维数（1D 是 0，2D 是 1，3D 是 2）。
+fn image_dim(code: &[u32], binding: u32) -> Option<u32> {
+    let ops = ops(code);
+    let decorated = |kind: u32, value: u32| ops.iter().filter(move |o| o.0 == 71 && o.1[1] == kind && o.1.get(2) == Some(&value)).map(|o| o.1[0]);
+    // Binding 33、DescriptorSet 34
+    let id = decorated(33, binding).find(|i| decorated(34, SAMPLER_SET).any(|x| x == *i))?;
+    let pointer = ops.iter().find(|o| o.0 == 59 && o.1[1] == id)?.1[0];
+    let image = ops.iter().find(|o| o.0 == 32 && o.1[0] == pointer)?.1[2];
+    // OpTypeImage 的第 7 个字是 2：直接读写的
+    let ty = ops.iter().find(|o| o.0 == 25 && o.1[0] == image)?.1;
+    (ty[6] == 2).then_some(ty[2])
+}
+
+const VOXELS: &str = "image.vox = voxtex red_integer r8ui unsigned_int true false 32 32 32
+image.sum = sumtex red_integer r32ui unsigned_int false false 16
+bufferObject.0 = 1024
+";
+
+/// shaderpack-glsl / 图像和 SSBO / 顶点着色器写图像
+#[test]
+fn a_vertex_shader_writes_a_custom_image() {
+    let vsh = "#version 430 compatibility
+writeonly uniform uimage3D vox;
+layout(r32ui) uniform coherent uimage1D sum;
+out vec2 uv;
+void put(writeonly uimage3D to, ivec3 at, uint v) { if (all(lessThan(at, imageSize(to)))) imageStore(to, at, uvec4(v)); }
+void main() {
+    put(vox, ivec3(gl_Vertex.xyz), 7u);
+    uv = vec2(imageLoad(sum, 3).x);
+    gl_Position = ftransform();
+}
+";
+    let fsh = "#version 430 compatibility
+in vec2 uv;
+uniform usampler3D voxtex;
+uniform sampler2D colortex1;
+void main() { gl_FragData[0] = vec4(texelFetch(voxtex, ivec3(uv, 1), 0).x) + texture(colortex1, uv); }
+";
+    let pack = load(&[("shaders.properties", VOXELS), ("composite.vsh", vsh), ("composite.fsh", fsh)]);
+    let t = shaderpack::translate(&pack);
+    let Outcome::Ok(p) = &t.programs["composite"] else { panic!("{:?}", t.programs["composite"]) };
+    let images: Vec<_> = p.manifest.images.iter().map(|i| (i.source.clone(), i.binding)).collect();
+    // 两个采样器占 0～3
+    let custom = |n: &str| ImageSource::Custom(n.into());
+    assert_eq!(images, [(custom("sum"), 4), (custom("vox"), 5)], "{}", p.vertex_glsl);
+    assert_eq!((image_dim(&p.vertex, 4), image_dim(&p.vertex, 5)), (Some(0), Some(2)), "{}", p.vertex_glsl);
+    // 格式是实际建的，不是写的
+    assert!(p.vertex_glsl.contains("r8ui") && p.vertex_glsl.contains("r32ui"), "{}", p.vertex_glsl);
+    assert_eq!(p.manifest.samplers.iter().find(|s| s.name == "voxtex").map(|s| (s.dim, s.kind)), Some((3, SamplerKind::Uint)));
+}
+
+/// shaderpack-glsl / 图像和 SSBO / 原子操作（没有官方 shaderc 的那一半；有的在 `jar_shaderpack_pilots`）
+#[test]
+fn image_atomics_need_the_right_format() {
+    let program = |body: &str| {
+        let fsh = frag("430 compatibility", "0", "uniform uimage3D vox;\nuniform uimage1D sum;", body);
+        let t = shaderpack::translate(&load(&[("shaders.properties", VOXELS), ("composite.vsh", VSH), ("composite.fsh", &fsh)]));
+        t.programs["composite"].clone()
+    };
+    let o = program("    gl_FragData[0] = vec4(imageAtomicMax(vox, ivec3(0), 1u));");
+    assert!(matches!(&o, Outcome::Error(e) if e.contains("vox") && e.contains("r32ui")), "{o:?}");
+    let o = program("    gl_FragData[0] = vec4(imageAtomicMax(sum, 0, 1u));");
+    assert!(matches!(&o, Outcome::Unsupported(v) if v[0].contains("原子操作")), "{o:?}");
+}
+
+/// shaderpack-glsl / 图像和 SSBO / std430 的块
+#[test]
+fn std430_blocks_keep_their_layout() {
+    let csh = "#version 430 compatibility
+layout(local_size_x = 4) in;
+const ivec3 workGroups = ivec3(1, 1, 1);
+struct Cell { vec3 at; float light; };
+layout(std430, binding = 0) buffer B { uint n; vec4 list[]; } b;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i < b.n) b.list[i].xy += vec2(1.0);
+}
+";
+    let t = shaderpack::translate(&load(&[("shaders.properties", VOXELS), ("composite.csh", csh)]));
+    let c = t.computes["composite"].as_ref().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(c.buffers.iter().map(|b| (b.number, b.binding)).collect::<Vec<_>>(), [(0, 0)]);
+    let ops = ops(&c.code);
+    // OpMemberDecorate Offset、OpDecorate ArrayStride
+    assert!(ops.iter().any(|o| o.0 == 72 && o.1[1..] == [1, 35, 16]), "list 的偏移要是 16：{}", c.glsl);
+    assert!(ops.iter().any(|o| o.0 == 71 && o.1[1..] == [6, 16]), "list 的步长要是 16：{}", c.glsl);
+}
+
+/// shaderpack-glsl / 图像和 SSBO / 没声明的
+#[test]
+fn undeclared_images_and_buffers_are_errors() {
+    for (decl, body, name) in [
+        ("uniform image2D nowhere;", "imageStore(nowhere, ivec2(0), vec4(1.0));", "nowhere"),
+        ("layout(std430, binding = 5) buffer B { float v[4]; };", "v[1] = 1.0;", "bufferObject.5"),
+        ("uniform uimage2D vox;", "imageStore(vox, ivec2(0), uvec4(1));", "vox"),
+        ("uniform image3D vox;", "imageStore(vox, ivec3(0), vec4(1.0));", "vox"),
+    ] {
+        let fsh = frag("430 compatibility", "0", decl, &format!("    {body}\n    gl_FragData[0] = vec4(1.0);"));
+        let t = shaderpack::translate(&load(&[("shaders.properties", VOXELS), ("composite.vsh", VSH), ("composite.fsh", &fsh)]));
+        let o = &t.programs["composite"];
+        assert!(matches!(o, Outcome::Error(e) if e.contains(name)), "{decl}：{o:?}");
+    }
 }
 
 /// 在另一个线程里翻译一份片元源码，5 秒内要有结果。

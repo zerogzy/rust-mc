@@ -62,6 +62,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
     let hooks = sim::hooks::build(&modlist::selected(Some(&["carryon"])).unwrap(), &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap();
     let hooks = std::sync::Arc::new(hooks);
     let mut c = Controller::new(FEET, mode);
+    let carry = modapi::client::ClientContent::of(&hooks).keys().iter().find(|k| k.name() == "key.carry.desc").cloned().expect("应注册了搬运键");
     c.game.lv.set_hooks(hooks.clone());
     c.game.mobs.set_hooks(hooks);
     c.game.time.set(6000.0);
@@ -106,6 +107,12 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
             if k.chance(p) {
                 down[i] = !down[i];
                 c.act(a, down[i]);
+                // 搬运键和潜行默认是同一个键
+                match (a, down[i]) {
+                    (Act::Sneak, true) => carry.press(),
+                    (Act::Sneak, false) => carry.release(),
+                    _ => {}
+                }
             }
         }
         if k.chance(1) {
@@ -122,7 +129,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
         let p = &g.player;
         let mut s = format!("{t} 刻{} 时{} 格{}", g.ticks, g.time.now(), g.inv.selected);
         write!(s, " 玩家{:?}{:?} 朝{},{} 地{} 血{} 饱{} 用{} 火{}", p.pos, p.delta, p.y_rot, p.x_rot, p.on_ground, p.vitals.health, p.vitals.food, p.vitals.using, p.vitals.fire).unwrap();
-        write!(s, " 背包{:?} 副手{:?} 甲{:?} 手上{:?} 抱{}", g.inv.items, g.inv.offhand, g.inv.armor, g.inv.carried, g.inv.carry.is_some()).unwrap();
+        write!(s, " 背包{:?} 副手{:?} 甲{:?} 手上{:?} 抱{}", g.inv.items, g.inv.offhand, g.inv.armor, g.inv.carried, g.inv.hands.busy).unwrap();
         write!(s, " 裂纹{:?} 吃{:?} 骑{:?} 睡{:?} 容器{}", g.hands_on.crack(), g.hands_on.eating.map(|e| (e.off, e.left)), g.ride, g.sleep, g.menu_id).unwrap();
         for m in &g.mobs.list {
             write!(s, " {:?}{:?}{:?}血{}", m.kind, m.pos, m.old, m.health).unwrap();

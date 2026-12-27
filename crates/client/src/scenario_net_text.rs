@@ -405,7 +405,7 @@ fn write_pack(dir: &TempDir) {
 // net-text / 服务端不替玩家翻译 / 语言不同
 #[test]
 fn 语言不同() {
-    let dir = TempDir::server("level-name=world");
+    let dir = TempDir::thick("level-name=world");
     write_pack(&dir);
     let mut server = start(&dir, Hooks::shared_empty());
     assert!(server.game().cmd.engine.packs().is_enabled("file/rmc-test-pack"), "前提：数据包启用了");
@@ -469,7 +469,7 @@ fn tellraw的语言键() {
 // net-text / 服务端不替玩家翻译 / 记分项的名字
 #[test]
 fn 记分项的名字() {
-    let dir = TempDir::server("level-name=world");
+    let dir = TempDir::thick("level-name=world");
     let mut server = start(&dir, Hooks::shared_empty());
     let (alice, bob) = two(&mut server);
     for l in [r#"scoreboard objectives add a dummy {"translate":"item.minecraft.stick"}"#, "scoreboard objectives setdisplay sidebar a", "scoreboard players set x a 1"] {
@@ -602,7 +602,7 @@ fn 队伍的颜色() {
 #[test]
 fn 床用不了() {
     let head = IVec3::new(0, 64, 3);
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir, Hooks::shared_empty());
     let (mut alice, mut bob) = two(&mut server);
     server.execute_console("time set 1000");
@@ -644,7 +644,7 @@ static NOTE: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_note };
 #[test]
 fn 模组的提示() {
     let hooks = build(&[&NOTE], &Env::default()).unwrap_or_else(|e| panic!("建事件总线应当成功，却报错：{e}"));
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir, Arc::new(hooks));
     let (mut alice, mut bob) = two(&mut server);
     fence(&mut server, &mut alice, &mut bob);

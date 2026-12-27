@@ -29,6 +29,7 @@ use server::world::{StoreEdit, save};
 use server::{IntegratedServer, Lan, LanOptions, WorldSetup};
 use sim::Blocks;
 use sim::gamerules::Difficulty;
+use sim::hooks::command::Text;
 use sim::hooks::{Env, ModDef, Payload, PayloadFlow, PayloadType, Registrar, build};
 use sim::item::Stack;
 use sim::level::{BlockEntity, kind, slot_count};
@@ -159,7 +160,6 @@ struct Rig {
     payloads: Vec<(usize, i32)>,
     /// 递过来的每一张电线网里有几根。
     wires: Vec<usize>,
-    tips: Vec<&'static str>,
     speakers: Option<Speakers>,
     _ears: UdpSocket,
     dir: TempDir,
@@ -200,7 +200,7 @@ impl Rig {
     fn open_with(dir: TempDir, setup: WorldSetup) -> Rig {
         let ears = UdpSocket::bind((HOME, 0)).unwrap();
         let Started { server, connection, extras, .. } = IntegratedServer::start(Opening { setup, ..opening(&dir, &ears) }).unwrap_or_else(|e| panic!("开不了：{e}"));
-        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), tips: Vec::new(), speakers: None, _ears: ears, dir };
+        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), speakers: None, _ears: ears, dir };
         r.with(|g, _| g.lv.difficulty = Difficulty::Peaceful);
         r.wait("房主进到世界里", |r| r.c.has::<ClientboundLogin>() && r.c.has::<ClientboundPlayerPosition>() && r.with(|g, w| g.ready(&*w) && w.lit()));
         r
@@ -233,7 +233,6 @@ impl Rig {
             }
             self.tops.extend(e.tops);
             self.edits.extend(e.edits);
-            self.tips.extend(e.tips);
             self.speakers = e.speakers.or(self.speakers.take());
             self.wires.extend(e.wires.map(|n| n.iter().count()));
             self.payloads.extend(e.payloads.iter().map(|(kind, v)| (*kind, *v.downcast_ref::<i32>().unwrap())));
@@ -596,8 +595,11 @@ fn facing(r: &Rig, name: &'static str, held: Stack) -> [i32; 3] {
 #[test]
 fn 提示() {
     let mut r = Rig::new();
-    r.with(|g, _| g.out.extend([Out::Say("block.minecraft.set_spawn", Vec::new()), Out::Tip("rmc.test")]));
-    r.wait("话和首次提示", |r| overlays(r).contains(&"block.minecraft.set_spawn".to_string()) && r.tips == ["rmc.test"]);
+    r.with(|g, _| {
+        g.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
+        g.hands_on.note = Some(Text::translatable("rmc.test", &[]));
+    });
+    r.wait("引擎的和模组的都到了", |r| ["block.minecraft.set_spawn", "rmc.test"].iter().all(|k| overlays(r).contains(&k.to_string())));
 
     // 手里的东西自己说的话
     let at = facing(&r, "pot", Stack::named("stone", 1).unwrap());

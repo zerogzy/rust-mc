@@ -236,7 +236,7 @@ fn labels_fall_back_to_english_then_the_name() {
     assert_eq!(option(&menu::view(&pack, None, &Edits::new(), "en_us"), "A").label, "Alpha");
 }
 
-// shaderpack-options / 显示的文字 / 前后缀和说明（提示框在 client 的测试里）
+// shaderpack-options / 显示的文字 / 前后缀和说明（面板在 client 的测试里）
 #[test]
 fn prefix_suffix_and_comment() {
     let lang = "prefix.D=约\nsuffix.D=倍\noption.D.comment=说明文字\nscreen.SUB.comment=子屏的说明\nprofile.comment=预设的说明\nvalue.D.4=四\n";
@@ -349,4 +349,29 @@ fn a_cache_hit_counts_as_use() {
     assert!(old[0].exists(), "刚命中过的被删了");
     assert!(!old[1].exists(), "该删的是最久没用的那一份");
     assert!(old[2].exists());
+}
+
+// ---------------------------------------------------------------- 导入和导出
+
+// shaderpack-options / 导入和导出 / 导入（界面上的在 client 的测试里）
+#[test]
+fn import_starts_from_defaults() {
+    let pack = load(&[], &[("A", "false"), ("D", "4")]);
+    // 改过的先回到默认；没有的名字、不合法的布尔值不理；没改过、文件里也没有的不记
+    let edits = menu::import(&pack, &map(&[("D", "1"), ("X", "9"), ("A", "yes")]));
+    assert_eq!(edits, map(&[("A", "true"), ("D", "1")]));
+    assert_eq!(menu::import(&pack, &map(&[])), map(&[("A", "true"), ("D", "2")]), "空文件就是全部回默认");
+}
+
+// shaderpack-options / 导入和导出 / 导出
+#[test]
+fn export_copies_the_applied_options() {
+    let dir = TempDir::new("export");
+    let (from, to) = (dir.0.join("包.txt"), dir.0.join("另存.txt"));
+    std::fs::write(&from, "# 手写的\nD = 4\n").unwrap();
+    shaderpack::options::export_config(&from, &to).unwrap();
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "D=4\n");
+    // 全是默认值时没有选项文件，导出一个空的
+    shaderpack::options::export_config(&dir.0.join("没有.txt"), &to).unwrap();
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "");
 }

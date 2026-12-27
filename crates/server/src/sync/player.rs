@@ -3,6 +3,7 @@
 
 use super::entity::{Class, Track, remove, wire};
 use super::interest::{self, Interest};
+use super::inventory::MAX_EXTRA;
 use super::item::put_stack;
 use game::Game;
 use game::inventory::Inventory;
@@ -17,32 +18,30 @@ use sim::player::GameMode;
 use sim::player::shown::{Items, coast, item};
 use std::collections::HashMap;
 
-/// 手里、身上的东西从这个编号起：主手、副手、护甲四格、饰品栏。在 [`item`] 后面。
+/// 手里、身上的东西从这个编号起：主手、副手、护甲四格、模组加的格子。在 [`item`] 后面。
 const WORN: usize = 16;
-/// 手里和身上一共几格。
-pub const WORN_COUNT: usize = 6 + game::curio::COUNT;
+/// 手里和身上最多几格。
+const WORN_MAX: usize = 6 + MAX_EXTRA;
 
-pub type Worn = [Slot; WORN_COUNT];
-
-/// 别人看得见的几格；饰品栏里关掉显示的当成没有。
-pub fn worn(inv: &Inventory) -> Worn {
-    let mut w = [None; WORN_COUNT];
-    w[0] = inv.selected_stack();
-    w[1] = inv.offhand;
-    w[2..6].copy_from_slice(&inv.armor);
-    for (k, slot) in w[6..].iter_mut().enumerate() {
-        *slot = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]);
-    }
+/// 别人看得见的几格；模组加的格子里关掉显示的当成没有。
+pub fn worn(inv: &Inventory) -> Vec<Slot> {
+    let mut w = vec![inv.selected_stack(), inv.offhand];
+    w.extend(inv.armor);
+    w.extend(inv.extra.slots.iter().zip(&inv.extra.hidden).take(MAX_EXTRA).map(|(s, hidden)| s.filter(|_| !hidden)));
     w
 }
 
-/// 副本里的物品栏第 `k` 格换成 `s`，次序同 [`worn`]。
+/// 副本里的物品栏第 `k` 格换成 `s`，次序同 [`worn`]；没有这一格就不动。
 pub fn wear(inv: &mut Inventory, k: usize, s: Slot) {
     match k {
         0 => inv.items[inv.selected] = s,
         1 => inv.offhand = s,
         2..6 => inv.armor[k - 2] = s,
-        _ => inv.curios.slots[k - 6] = s,
+        _ => {
+            if let Some(slot) = inv.extra.slots.get_mut(k - 6) {
+                *slot = s;
+            }
+        }
     }
 }
 
@@ -70,7 +69,7 @@ pub fn read(v: &DataValue) -> Result<Value, CodecError> {
         return Ok(Value::Item(id, ByteReader::new(&v.value).read_var_int()?));
     }
     match id.checked_sub(WORN) {
-        Some(k) if k < WORN_COUNT => Ok(Value::Worn(k, if v.value.is_empty() { None } else { Some(super::item::read_stack(v)?) })),
+        Some(k) if k < WORN_MAX => Ok(Value::Worn(k, if v.value.is_empty() { None } else { Some(super::item::read_stack(v)?) })),
         _ => Err(CodecError(format!("玩家没有第 {id} 项状态"))),
     }
 }
@@ -80,7 +79,7 @@ struct Entry {
     uuid: Uuid,
     at: Track,
     items: Items,
-    worn: Worn,
+    worn: Vec<Slot>,
     swings: u32,
     stamp: u32,
 }
@@ -141,10 +140,11 @@ impl Seen {
                 y_head_rot: b.y_head_rot,
                 data: b.on_ground as i32,
             });
-            Entry { uuid, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: [None; WORN_COUNT], swings: p.swings.0, stamp }
+            Entry { uuid, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: Vec::new(), swings: p.swings.0, stamp }
         });
         let (items, worn) = (b.shown(), worn(p.inv));
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
+        e.worn.resize(worn.len(), None);
         changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a, lv)));
         (e.items, e.worn) = (items, worn);
         e.at.follow(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);

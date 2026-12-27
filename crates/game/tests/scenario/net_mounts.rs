@@ -1,5 +1,6 @@
 //! 场景测试：服务端怎么检查骑手报来的坐骑（openspec 变更 net-mounts，`specs/net-mounts/spec.md`）。
 //! 经连接、两边一起走的在 `crates/client/src/scenario_net_mounts.rs`。
+//! 能骑着走的（驯鹿）是模组的动物，这里直接把人放到一头牛背上：除了猪，骑上去都是一样走。
 
 use crate::player_movement::Walled;
 use game::walk::Rein;
@@ -12,7 +13,7 @@ const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 
 struct Stage {
     g: Game,
-    deer: u32,
+    cow: u32,
     pulls: i32,
     seq: i32,
 }
@@ -22,9 +23,9 @@ impl Stage {
         let mut g = Game::new(FEET, GameMode::Survival);
         (g.player.on_ground, g.spawned) = (true, true);
         g.walks = Some(Default::default());
-        let deer = g.mobs.spawn(Kind::Reindeer, FEET, false, false);
-        g.ride = riding.then_some(deer);
-        let mut s = Stage { g, deer, pulls: 0, seq: 0 };
+        let cow = g.mobs.spawn(Kind::Cow, FEET, false, false);
+        g.ride = riding.then_some(cow);
+        let mut s = Stage { g, cow, pulls: 0, seq: 0 };
         for _ in 0..5 {
             s.tick();
         }
@@ -34,7 +35,7 @@ impl Stage {
     /// 报坐骑走到了 `x`，走一刻，返回拉回到哪些地方。
     fn to(&mut self, x: f64) -> Vec<DVec3> {
         self.seq += 1;
-        let r = Rein { vehicle: self.deer, pulls: self.pulls, seq: self.seq, pos: FEET.with_x(x), yaw: 0.0, on_ground: true };
+        let r = Rein { vehicle: self.cow, pulls: self.pulls, seq: self.seq, pos: FEET.with_x(x), yaw: 0.0, on_ground: true };
         self.g.walks.as_mut().unwrap().rein(r);
         self.tick()
     }
@@ -45,7 +46,7 @@ impl Stage {
     }
 
     fn at(&self) -> DVec3 {
-        self.g.mobs.get(self.deer).unwrap().pos
+        self.g.mobs.get(self.cow).unwrap().pos
     }
 }
 
@@ -90,9 +91,9 @@ fn 坐骑晚到的旧包() {
 fn 没骑着却报() {
     let mut s = Stage::new(false);
     s.g.mobs.freeze = true;
-    let (deer, me) = (s.at(), s.g.player.pos);
+    let (cow, me) = (s.at(), s.g.player.pos);
     assert_eq!(s.to(3.0), []);
-    assert_eq!((s.at(), s.g.player.pos), (deer, me));
+    assert_eq!((s.at(), s.g.player.pos), (cow, me));
 }
 
 // net-mounts / 服务端检查坐骑的移动：下来以后才到的，再骑上同一只时不算
@@ -103,7 +104,7 @@ fn 下来以后才到的不算() {
     s.g.mobs.freeze = true;
     s.g.ride = None;
     assert_eq!(s.to(2.5), []);
-    s.g.ride = Some(s.deer);
+    s.g.ride = Some(s.cow);
     assert_eq!(s.tick(), []);
     assert_eq!(s.at(), FEET.with_x(1.5));
 }

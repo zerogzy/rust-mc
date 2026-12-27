@@ -1,0 +1,10 @@
+{
+ "type": "minecraft:campfire_cooking",
+ "category": "food",
+ "ingredient": "betteranimalsplus:turkey_leg_raw",
+ "result": {
+  "id": "betteranimalsplus:turkey_leg_cooked"
+ },
+ "experience": 0.35,
+ "cookingtime": 600
+}

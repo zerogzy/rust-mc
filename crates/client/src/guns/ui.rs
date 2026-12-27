@@ -32,9 +32,6 @@ pub enum Out {
     /// 家具的界面要做的事；电脑里的电子音。
     Home(Do),
     Retro(&'static str),
-    /// 轻松建造的轮盘、设置界面上点了什么。
-    Build(crate::effortless::wheel::Do),
-    Eff(Box<crate::effortless::screens::Apply>),
     Close,
     /// 快捷栏上面的提示（翻译键）。
     Say(&'static str),
@@ -45,12 +42,7 @@ pub enum Page {
     Print(Box<Print>),
     /// 家具的（起名、画门垫、电脑）。
     Home(Box<HomePage>),
-    /// 轻松建造的轮盘。
-    Wheel(Box<crate::effortless::wheel::Wheel>),
-    /// 轻松建造的设置、图案、剪贴板界面。
-    Build(Box<crate::effortless::screens::Screen>),
     /// 精妙背包的界面（要 Level，输入 / 每帧 / 画 / 关在 main.rs 里单独转给它）。
-    Pack(Box<crate::backpack::screen::Screen>),
     /// 森罗烧烤高级厨具架的快捷界面（按住 Caps Lock）。
     Rack(Box<crate::kgrack::Shortcut>),
     /// 沉浸工程的工程师手册。
@@ -80,18 +72,6 @@ impl Page {
             Page::Parts(p) => p.input(g, port, e, now, out),
             Page::Print(p) => p.input(g, port.inv(), e, now, paste, out),
             Page::Home(p) => p.input(g, e, paste, out),
-            Page::Wheel(w) => match e {
-                In::Down(b, shift) => {
-                    w.key(KeyCode::F24, shift);
-                    out.extend(w.click(b == 0).map(Out::Build));
-                }
-                In::Wheel(d) => out.extend(w.wheel(d).map(Out::Build)),
-                In::Key(code, _, shift, _) => w.key(code, shift),
-                In::Release(code) => w.release(code),
-                _ => {}
-            },
-            Page::Build(b) => b.input(g, e, paste, out),
-            Page::Pack(_) => {}
             Page::Rack(r) => r.input(g, e, out),
             Page::Manual(m) => m.input(g, e, paste, out),
             Page::Survey(_) => {}
@@ -104,9 +84,7 @@ impl Page {
             Page::Parts(_) => None,
             Page::Print(p) => Some(p.field),
             Page::Home(p) => p.typing(),
-            Page::Wheel(_) | Page::Rack(_) | Page::Survey(_) => None,
-            Page::Build(b) => b.typing(),
-            Page::Pack(p) => p.typing(),
+            Page::Rack(_) | Page::Survey(_) => None,
             Page::Manual(m) => m.typing(),
             Page::Projector(p) => p.typing(),
         }
@@ -132,13 +110,7 @@ impl Page {
                 }
             }
             Page::Print(p) => p.frame(port, now, dt, at, out),
-            Page::Home(_) => {}
-            Page::Build(_) | Page::Pack(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
-            Page::Wheel(w) => {
-                if w.frame(dt) {
-                    out.push(Out::Close);
-                }
-            }
+            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
         }
     }
 
@@ -148,7 +120,7 @@ impl Page {
         match self {
             Page::Parts(p) => p.draw_model(g, inv, paint, size, now),
             Page::Print(p) => p.draw_model(g, paint, size, now),
-            Page::Home(_) | Page::Wheel(_) | Page::Build(_) | Page::Pack(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
+            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
         }
     }
 
@@ -157,9 +129,6 @@ impl Page {
             Page::Parts(p) => p.draw(g, cv, inv),
             Page::Print(p) => p.draw(g, cv, inv, now, at),
             Page::Home(p) => p.draw(g, cv),
-            Page::Wheel(w) => w.draw(g, cv),
-            Page::Build(b) => b.draw(g, cv),
-            Page::Pack(_) => {}
             Page::Rack(r) => r.draw(g, cv),
             Page::Manual(m) => m.draw(g, cv, inv),
             Page::Survey(p) => p.draw(g, cv),

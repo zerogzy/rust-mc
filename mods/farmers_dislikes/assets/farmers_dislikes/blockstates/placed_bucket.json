@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "content=empty,level=0": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=empty,level=1": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=empty,level=2": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=empty,level=3": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=milk,level=0": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=milk,level=1": {
+      "model": "farmers_dislikes:block/placed_bucket_milk_1"
+    },
+    "content=milk,level=2": {
+      "model": "farmers_dislikes:block/placed_bucket_milk_2"
+    },
+    "content=milk,level=3": {
+      "model": "farmers_dislikes:block/placed_bucket_milk_3"
+    },
+    "content=water,level=0": {
+      "model": "farmers_dislikes:block/placed_bucket_empty"
+    },
+    "content=water,level=1": {
+      "model": "farmers_dislikes:block/placed_bucket_water_1"
+    },
+    "content=water,level=2": {
+      "model": "farmers_dislikes:block/placed_bucket_water_2"
+    },
+    "content=water,level=3": {
+      "model": "farmers_dislikes:block/placed_bucket_water_3"
+    },
+    "content=lava,level=0": {
+      "model": "farmers_dislikes:block/placed_bucket_lava_3"
+    },
+    "content=lava,level=1": {
+      "model": "farmers_dislikes:block/placed_bucket_lava_3"
+    },
+    "content=lava,level=2": {
+      "model": "farmers_dislikes:block/placed_bucket_lava_3"
+    },
+    "content=lava,level=3": {
+      "model": "farmers_dislikes:block/placed_bucket_lava_3"
+    },
+    "content=powder_snow,level=0": {
+      "model": "farmers_dislikes:block/placed_bucket_powder_snow_3"
+    },
+    "content=powder_snow,level=1": {
+      "model": "farmers_dislikes:block/placed_bucket_powder_snow_3"
+    },
+    "content=powder_snow,level=2": {
+      "model": "farmers_dislikes:block/placed_bucket_powder_snow_3"
+    },
+    "content=powder_snow,level=3": {
+      "model": "farmers_dislikes:block/placed_bucket_powder_snow_3"
+    }
+  }
+}

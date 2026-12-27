@@ -96,7 +96,7 @@ pub fn emit(out: &mut Verts, shown: &[Shown], gui: &mut Gui, cam_pos: DVec3, lig
         match &s.shape {
             Shape::Block(id) => crate::live::block(out, *id, p, m, lit, 0.0),
             Shape::Item(stack, how) => {
-                let Some(paint) = blockitem::paint_at(stack.id, stack.tag, false, blockitem::At::Ground) else { continue };
+                let Some(paint) = blockitem::paint_stack(stack, false, blockitem::At::Ground) else { continue };
                 let look = paint.look;
                 // ItemTransform：`none` 不变换；引擎的物品模型没有头上、架子上的摆法，按不变换画
                 let place = match how.as_str() {

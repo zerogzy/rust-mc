@@ -143,20 +143,6 @@
 - **WHEN** 拿改动之前导出的全部方块状态名和物品名（测试数据，见 design.md）逐个查
 - **THEN** 每个都查得到；方块状态的属性和值、物品的最大堆叠数和改动之前导出的一样
 
-### Requirement: 项目自己的内容
-
-原版和模组里都没有、本项目自己做的内容 SHALL 用 `rustmc` 命名空间；为某个模组补的内容 SHALL 挂在那个模组的命名空间下。旧名字 SHALL 登记成别名。
-
-#### Scenario: 圆枝干
-
-- **WHEN** 查方块 `oak_branch`
-- **THEN** 查到的 id 是 `rustmc:oak_branch`
-
-#### Scenario: 为农夫琐事补的水瓶
-
-- **WHEN** 查物品 `water_bottle`
-- **THEN** 查到的 id 是 `farmers_dislikes:water_bottle`
-
 ### Requirement: 标签按命名空间
 
 方块和物品的标签 SHALL 用 `命名空间:路径` 命名，不写命名空间的当 `minecraft`。
@@ -206,7 +192,7 @@
 
 #### Scenario: 旧设置里的物品名
 
-- **WHEN** 读一份设置文件，JEI 书签里有物品 `cookery_tomato`
+- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `cookery_tomato`
 - **THEN** 书签里是 `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`
 
 ### Requirement: 认不得的名字
@@ -227,3 +213,12 @@
 
 - **WHEN** 玩家物品栏第 0 格的 id 是 `rmc_test_missing:thing`，第 1 格是 1 个 `minecraft:stone`
 - **THEN** 读完后第 0 格是空的，第 1 格是 1 个石头，日志里有一条含 `rmc_test_missing:thing` 的警告
+
+### Requirement: 项目自己做的内容
+
+原版和模组里都没有、本项目自己做的内容 SHALL 用 `rustmc` 命名空间，旧名字 SHALL 登记成别名；为某个模组补的内容 SHALL 由那个模组登记，用它的命名空间。
+
+#### Scenario: 圆枝干
+
+- **WHEN** 查方块 `oak_branch`
+- **THEN** 查到的 id 是 `rustmc:oak_branch`

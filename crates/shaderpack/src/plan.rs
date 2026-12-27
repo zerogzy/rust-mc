@@ -6,7 +6,7 @@
 
 use crate::directives::Target;
 use crate::programs::{ProgramSet, Stage, numbered};
-use crate::translate::TranslatedCompute;
+use crate::translate::{ImageSource, TranslatedCompute};
 use crate::{BlendMode, BufferDirectives, Error, Extent, Outcome, Pack, ParticleOrdering, Result, ShaderProperties, Translated};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -231,7 +231,9 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
     let mut p = FramePlan::default();
 
     let mut flip = Flipped::new();
-    p.setup = b.numbered("setup").into_iter().filter_map(|n| b.only_computes(n)).collect();
+    for n in b.numbered("setup") {
+        p.setup.extend(b.only_computes(n)?);
+    }
     p.begin = b.stage("begin", &mut flip)?;
     p.prepare = b.stage("prepare", &mut flip)?;
     p.opaque = flip.clone();
@@ -263,7 +265,7 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
     p.late = late(props, !p.deferred.is_empty());
     let mut shadow_flip = Flipped::new();
     if p.shadow {
-        p.shadow_first = b.only_computes("shadow").into_iter().collect();
+        p.shadow_first = b.only_computes("shadow")?.into_iter().collect();
         p.shadowcomp = b.stage("shadowcomp", &mut shadow_flip)?;
     }
 
@@ -294,10 +296,10 @@ pub fn plan(pack: &Pack, set: &ProgramSet, translated: &Translated, screen: [u32
         }
     }
     for i in computes.iter().flat_map(|c| &c.images) {
-        match i.target {
-            Target::Color(n) => _ = color.insert(n),
-            Target::ShadowColor(n) => _ = shadow_color.insert(n),
-            Target::Screen => {}
+        match i.source {
+            ImageSource::Target(Target::Color(n)) => _ = color.insert(n),
+            ImageSource::Target(Target::ShadowColor(n)) => _ = shadow_color.insert(n),
+            ImageSource::Target(Target::Screen) | ImageSource::Custom(_) => {}
         }
     }
     let full = [Extent::Relative(1.0); 2];
@@ -403,26 +405,28 @@ impl<'a> Builder<'a> {
         names.into_iter().map(|n| n.1).collect()
     }
 
-    /// 程序的计算着色器里能用的；不能用的单独跳过，写日志。
-    fn computes(&mut self, name: &str) -> Vec<String> {
+    /// 程序的计算着色器；有一个不能用，整个包就不能用（Iris 编译时直接抛错）。
+    fn computes(&self, name: &str) -> Result<Vec<String>> {
         let program = &self.set.programs[name];
         let mut out = Vec::new();
         for suffix in program.compute.keys() {
             let key = format!("{}{suffix}", program.path());
             match self.computes.get(&key) {
                 Some(Ok(_)) => out.push(key),
-                Some(Err(why)) => self.notes.push(format!("跳过计算着色器 {key}：{why}")),
-                None => self.notes.push(format!("跳过计算着色器 {key}：没有翻译")),
+                Some(Err(why)) => return Err(Error(format!("计算着色器 {key}：{why}"))),
+                None => return Err(Error(format!("计算着色器 {key} 没有翻译"))),
             }
         }
-        out
+        Ok(out)
     }
 
     /// 只跑计算的一遍，目标都没翻过。
-    fn only_computes(&mut self, name: &str) -> Option<Pass> {
-        self.set.programs.get(name).filter(|p| p.enabled)?;
-        let computes = self.computes(name);
-        (!computes.is_empty()).then(|| self.compute_pass(name, computes, Flipped::new(), BTreeSet::new()))
+    fn only_computes(&self, name: &str) -> Result<Option<Pass>> {
+        if !self.set.programs.get(name).is_some_and(|p| p.enabled) {
+            return Ok(None);
+        }
+        let computes = self.computes(name)?;
+        Ok((!computes.is_empty()).then(|| self.compute_pass(name, computes, Flipped::new(), BTreeSet::new())))
     }
 
     fn compute_pass(&self, name: &str, computes: Vec<String>, reads: Flipped, turned: BTreeSet<u32>) -> Pass {
@@ -440,11 +444,11 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// 计算着色器不能用的单独跳过；全屏程序有错的整个包都不能用。
+    /// 计算着色器、全屏程序有错的整个包都不能用。
     fn pass(&mut self, name: &str, flip: &Flipped) -> Result<Option<Pass>> {
         let program = &self.set.programs[name];
         let path = program.path();
-        let computes = self.computes(name);
+        let computes = self.computes(name)?;
         if !program.stages.contains_key(&Stage::Fragment) {
             return Ok((!computes.is_empty()).then(|| self.compute_pass(name, computes, flip.clone(), self.turned.clone())));
         }

@@ -87,8 +87,6 @@ pub struct Extras {
     pub payloads: Vec<(usize, PayloadValue)>,
     /// 沉浸工程的电线变了：现在的整张网，画线用。
     pub wires: Option<Net>,
-    /// 首次提示。
-    pub tips: Vec<&'static str>,
     /// 开着的电脑变了、挪了地方。
     pub speakers: Option<Speakers>,
 }
@@ -111,7 +109,7 @@ impl Speakers {
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty() && self.wires.is_none() && self.tips.is_empty() && self.speakers.is_none()
+        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty() && self.wires.is_none() && self.speakers.is_none()
     }
 }
 
@@ -406,7 +404,6 @@ impl World {
             lights: edit.take_lit(),
             tops: std::mem::take(&mut edit.store.top_changes),
             payloads: std::mem::take(&mut self.server.to_local),
-            tips: std::mem::take(&mut self.server.tips),
             ..Default::default()
         };
         let net = &self.level.game.lv.wirenet;

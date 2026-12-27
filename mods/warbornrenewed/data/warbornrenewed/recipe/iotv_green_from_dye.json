@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:iotv_black",
+  "warbornrenewed:iotv_desert",
+  "warbornrenewed:iotv_multicam",
+  "warbornrenewed:iotv_ucp",
+  "warbornrenewed:iotv_white"
+ ],
+ "material": "minecraft:green_dye",
+ "result": {
+  "id": "warbornrenewed:iotv_green"
+ },
+ "group": "camo_iotv"
+}

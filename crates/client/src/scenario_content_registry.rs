@@ -83,7 +83,7 @@ fn load(root: &Path, name: &str) -> Read {
     let l: Loaded = save::open(root, name).unwrap_or_else(|e| panic!("读存档 {name} 失败：{e}"));
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut inv = Inventory::default();
-    w.player.as_ref().expect("应有房主").restore(&mut inv, &crate::hooks::shared());
+    w.player.as_ref().expect("应有房主").restore(&mut inv);
     let mut lv = Level::new(w.seed as u64);
     w.level.restore(&mut lv, &l.edits);
     let seed = w.seed;
@@ -400,15 +400,15 @@ fn 旧存档再保存() {
 }
 
 // content-registry / 旧存档能读 / 旧设置里的物品名
-/// 设置文件的 JEI 书签里有物品 `cookery_tomato`，读出来书签是
+/// JEI 的设置文件书签里有物品 `cookery_tomato`，读出来书签是
 /// `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`。
 #[test]
 fn 旧设置里的物品名() {
-    let o = crate::options::Options::parse(r#"{"jei":{"list":["cookery_tomato"]}}"#).expect("设置应该能读");
-    assert_eq!(o.jei.list, vec!["kaleidoscope_cookery:tomato".to_string()], "读出来的书签");
+    let o = jei::Config::parse(br#"{"list":["cookery_tomato"]}"#).expect("设置应该能读");
+    assert_eq!(o.list, vec!["kaleidoscope_cookery:tomato".to_string()], "读出来的书签");
     let out = serde_json::to_string(&o).unwrap();
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["jei"]["list"], serde_json::json!(["kaleidoscope_cookery:tomato"]), "写出来的书签：{out}");
+    assert_eq!(v["list"], serde_json::json!(["kaleidoscope_cookery:tomato"]), "写出来的书签：{out}");
 }
 
 // ---------------- 认不得的名字 ----------------

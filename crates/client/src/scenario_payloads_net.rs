@@ -401,7 +401,7 @@ fn until(g: &mut Guest, server: &mut DedicatedServer, last: i32) -> Vec<i32> {
 // mod-payloads / 发给一部分玩家 / 离得近的
 #[test]
 fn 离得近的() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let (hooks, h) = mods(&[&ONE]);
     let mut server = start(&dir, hooks);
     let (near, far) = (SPOT + DVec3::X * 5.0, SPOT + DVec3::X * 100.0);
@@ -417,7 +417,7 @@ fn 离得近的() {
 // mod-payloads / 发给一部分玩家（没有单独的场景，需求里写着"手里有某一列区块的玩家"）
 #[test]
 fn 手里有那一列的() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let (hooks, h) = mods(&[&ONE]);
     let mut server = start(&dir, hooks);
     let (near, far) = (SPOT + DVec3::X * 5.0, SPOT + DVec3::X * 200.0);
@@ -441,7 +441,7 @@ fn 手里有那一列的() {
 // mod-payloads / 发给一部分玩家 / 除了自己
 #[test]
 fn 除了自己() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let (hooks, h) = mods(&[&ONE]);
     let mut server = start(&dir, hooks);
     // 站在一起，不挨着：挨着会互相挤开
@@ -467,7 +467,7 @@ fn 除了自己() {
 // 换成她右键就看不出来。
 #[test]
 fn 事件里发给正在处理的玩家() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let (hooks, h) = mods(&[&CLICK]);
     let mut server = start(&dir, hooks);
     let beside = SPOT + DVec3::X;
@@ -503,7 +503,7 @@ fn armed(dir: &TempDir, n: u32) -> (DedicatedServer, Guest) {
         g.player.mode = GameMode::Survival;
         g.inv.items[0] = Some(ak);
     });
-    alice.wait(&mut server, "脚下的区块到了", |s| person(s, "Alice", |g| g.player.pos.y) > 0.0);
+    alice.wait(&mut server, "脚下的区块到了", |s| person(s, "Alice", |g| g.spawned));
     (server, alice)
 }
 

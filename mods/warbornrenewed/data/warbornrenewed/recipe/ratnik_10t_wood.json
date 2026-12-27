@@ -1,0 +1,19 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "equipment",
+ "ingredients": [
+  [
+   "warbornrenewed:6b47_green",
+   "warbornrenewed:6b47_emr",
+   "warbornrenewed:6b47_winteremr"
+  ],
+  "minecraft:glass",
+  "minecraft:glass",
+  "minecraft:redstone",
+  "minecraft:gold_ingot"
+ ],
+ "result": {
+  "id": "warbornrenewed:ratnik_10t_wood"
+ },
+ "group": "nvg"
+}

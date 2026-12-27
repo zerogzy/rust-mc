@@ -7,6 +7,7 @@ pub mod chat;
 pub mod chunk;
 pub mod commands;
 pub mod cracks;
+pub mod dialog;
 pub mod display;
 pub mod effects;
 pub mod entity;
@@ -21,6 +22,7 @@ pub mod object;
 pub mod own;
 pub mod player;
 pub mod position;
+pub mod waypoint;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
@@ -30,10 +32,12 @@ use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::misc::ClientboundSetCamera;
 use protocol::game::motion::Poses;
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received, RegistryAccess};
 use server::Server;
 use server::payloads::Down;
+use sim::commands::EntityId;
 use sim::firework::Rocket;
 use sim::uses::Menu;
 use std::sync::Arc;
@@ -73,9 +77,11 @@ pub struct Replica {
     /// CC 电脑的屏幕。单人没有人发。
     pub screens: cc::Screens,
     pub own: own::Own,
-    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
-    pub reverted: Vec<::game::effortless::Reverted>,
     pub hud: hud::Hud,
+    pub dialogs: dialog::Dialogs,
+    pub waypoints: waypoint::Waypoints,
+    /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
+    pub camera: Option<EntityId>,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -95,7 +101,7 @@ impl Replica {
             ClientEvent::Packet(p) => self.packet(&p),
             ClientEvent::Bundle(list) => list.iter().for_each(|p| self.packet(p)),
             // 重新进配置阶段以后服务端会从头发一遍
-            ClientEvent::Joined { .. } => {
+            ClientEvent::Joined { registries, .. } => {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
@@ -105,6 +111,9 @@ impl Replica {
                 self.cracks.clear();
                 self.maps.clear();
                 self.hud = Default::default();
+                self.waypoints = Default::default();
+                self.camera = None;
+                self.joined(&registries);
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -112,6 +121,11 @@ impl Replica {
                 self.lost = Some(reason);
             }
         }
+    }
+
+    /// 进了游戏阶段，配置阶段收到的是这些。
+    pub fn joined(&mut self, registries: &RegistryAccess) {
+        self.dialogs = dialog::Dialogs::new(server::sync::dialog::joined(registries));
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -142,6 +156,13 @@ impl Replica {
         if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
+        if self.dialogs.packet(p) || self.waypoints.packet(p) {
+            return;
+        }
+        if let Some(c) = p.get::<ClientboundSetCamera>() {
+            self.camera = server::sync::entity::who(c.camera_id);
+            return;
+        }
         if let Some(l) = p.get::<ClientboundLogin>() {
             self.login = Some(l.clone());
             return;
@@ -166,8 +187,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
-        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
-        Down::Reverted(r) => to.reverted.push(r),
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::Screen(s) => to.screens.0.push(s),
     }
 }
@@ -303,6 +323,8 @@ impl Local {
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
         to.own.apply(&mut game.player);
+        // 影子自己的 `allow_commands` 不算数
+        game.op = Some(to.own.level);
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
         game.lv.border.clone_from(&to.level.border);

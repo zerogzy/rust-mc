@@ -162,9 +162,9 @@ fn critter_in(b: &sim::hooks::Built) -> Kind {
 /// 寒冷带是原有的再接 `(critter, 7)`。
 fn assert_cold_has_critter(t: &SpawnTable, critter: Kind) {
     let mut want = builtin_locals(Band::Cold).to_vec();
-    assert_eq!(want.len(), 5, "寒冷带原有 5 项");
+    assert_eq!(want.len(), 2, "寒冷带原有 2 项");
     want.push((critter, 7));
-    assert_eq!(t.list(Band::Cold), &want[..], "寒冷带的名单是原有 5 项后面多一项 critter 权重 7");
+    assert_eq!(t.list(Band::Cold), &want[..], "寒冷带的名单是原有 2 项后面多一项 critter 权重 7");
 }
 
 /// 除寒冷带以外的四个带名单不变。

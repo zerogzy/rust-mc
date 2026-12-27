@@ -357,7 +357,7 @@ fn 进来() {
     assert!(told(&r.heard, "multiplayer.player.joined"), "房主听到有人进来：{:?}", said(&r.heard));
     r.wait(&mut c, "来客落在超平坦的地面上，两边说的一样", |r, c| {
         let there = r.g.body_of(id).unwrap().pos;
-        there.y == 64.0 && c.pos.is_some_and(|p| p.distance(there) < 1e-6)
+        there.y == -60.0 && c.pos.is_some_and(|p| p.distance(there) < 1e-6)
     });
 }
 

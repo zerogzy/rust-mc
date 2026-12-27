@@ -6,7 +6,6 @@
 use crate::replica::Replica;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, FriendlyByteBuf, StreamCodec};
-use sim::backpack::{self, Look};
 use sim::item::{Slot, Stack};
 use sim::level::Level;
 use world::Identifier;
@@ -64,32 +63,4 @@ fn 内容的编号太大() {
     }
     replica.items.read(&packet(5)).expect("前提：编号不大的收得下");
     assert_eq!(replica.items.packs.len(), 5);
-}
-
-// net-id-tables / 装着东西的物品带着内容（精妙背包带着外观）：外观变回默认时包里没有这个组件，客户端也要变回去
-#[test]
-fn 背包的外观变回默认() {
-    let mut lv = Level::new(1);
-    let mut s = named("backpack");
-    let pack = lv.pack_of(&mut s).expect("前提：是背包");
-    let mut card = named("tank_upgrade");
-    let upgrade = lv.upgrade_of(&mut card).expect("前提：储罐是升级卡");
-    lv.backpacks[pack].upgrades[0] = Some(card);
-    lv.upgrades[upgrade].text = "water".into();
-    let amount = lv.tank_capacity(pack) / 10 * 3;
-    lv.upgrades[upgrade].set_num(backpack::num::TANK, amount);
-    lv.refresh_look(pack);
-    let with = over_the_wire(&s, &lv);
-    lv.backpacks[pack].upgrades[0] = None;
-    lv.refresh_look(pack);
-    let without = over_the_wire(&s, &lv);
-    let has_look = |i: &ItemStack| i.components.iter().any(|c| c.0.path() == "pack_look");
-    assert!(has_look(&with) && !has_look(&without), "前提：默认的外观不写");
-
-    let mut replica = Replica::default();
-    assert_eq!(backpack::look(&replica.items.looks, s.tag), Look::default(), "前提：收到之前是默认的");
-    assert_eq!(replica.items.read(&with).expect("读得出来"), Some(s));
-    assert_eq!(backpack::look(&replica.items.looks, s.tag).tanks, [Some((1, 0.3)), None]);
-    assert_eq!(replica.items.read(&without).expect("读得出来"), Some(s));
-    assert_eq!(backpack::look(&replica.items.looks, s.tag), Look::default());
 }

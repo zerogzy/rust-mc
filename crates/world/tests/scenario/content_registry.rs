@@ -228,12 +228,6 @@ fn 圆枝干() {
     assert_eq!(block_id_of("oak_branch"), "rustmc:oak_branch");
 }
 
-// content-registry / 项目自己的内容 / 为农夫琐事补的水瓶
-#[test]
-fn 为农夫琐事补的水瓶() {
-    assert_eq!(item_id_of("water_bottle"), "farmers_dislikes:water_bottle");
-}
-
 // content-registry / 标签按命名空间 / 原版标签
 #[test]
 fn 原版标签() {

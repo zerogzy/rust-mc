@@ -480,7 +480,6 @@ pub fn bite_food(name: &str) -> Option<Food> {
 /// Foods + Consumables。
 pub fn food(name: &str) -> Option<Food> {
     let f = |nutrition, modifier| Food { nutrition, modifier, always: false, ticks: 32, drink: false, left: None, effects: &[] };
-    let milk = Food { always: true, drink: true, ..f(1, 0.2) };
     Some(match name {
         "apple" => f(4, 0.3),
         "baked_potato" | "bread" | "cooked_cod" | "cooked_rabbit" => f(5, 0.6),
@@ -496,26 +495,16 @@ pub fn food(name: &str) -> Option<Food> {
         "cooked_chicken" => f(6, 0.6),
         "pumpkin_pie" => f(8, 0.3),
         "golden_carrot" => f(6, 1.2),
-        // Better Animals Plus 的肉（整只火鸡在模组里是能切的方块，这里直接吃）
-        "venison_raw" => f(4, 0.0),
-        "venison_cooked" => f(8, 1.2),
-        "pheasant_raw" | "turkey_raw" => f(3, 0.0),
-        "pheasant_cooked" => f(7, 1.2),
-        "turkey_leg_raw" => Food { ticks: 16, ..f(2, 0.0) },
-        "turkey_leg_cooked" => Food { ticks: 16, ..f(4, 1.2) },
-        "turkey_cooked" => f(12, 1.2),
         "chorus_fruit" => Food { always: true, ..f(4, 0.3) },
         "dried_kelp" => Food { ticks: 16, ..f(1, 0.3) },
         "beetroot_soup" | "mushroom_stew" => Food { left: Some("bowl"), ..f(6, 0.6) },
         "suspicious_stew" => Food { left: Some("bowl"), always: true, ..f(6, 0.6) },
         "rabbit_stew" => Food { left: Some("bowl"), ..f(10, 0.6) },
         "honey_bottle" => Food { left: Some("glass_bottle"), always: true, ticks: 40, drink: true, ..f(6, 0.1) },
-        // 农夫琐事2：桶里的奶分三份喝，一瓶是一份
-        "milk_bucket" => Food { left: Some("partial_milk_bucket_2"), ..milk },
-        "partial_milk_bucket_2" => Food { left: Some("partial_milk_bucket_1"), ..milk },
-        "partial_milk_bucket_1" => Food { left: Some("bucket"), ..milk },
-        "milk_bottle" => Food { left: Some("glass_bottle"), ..milk },
-        "water_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(0, 0.0) },
+        // 原版 Consumables.MILK_BUCKET：不顶饿，一口喝完还个空桶
+        "milk_bucket" => Food { left: Some("bucket"), always: true, drink: true, ..f(0, 0.0) },
+        // 农夫乐事
+        "milk_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(1, 0.2) },
         "fried_egg" => f(4, 0.4),
         // 重制版家具
         "bread_slice" => f(1, 0.2),
@@ -526,7 +515,6 @@ pub fn food(name: &str) -> Option<Food> {
         "cheese_toastie" => f(6, 0.7),
         "vegetable_pizza_slice" => f(5, 0.8),
         "meatlovers_pizza_slice" => f(8, 0.8),
-        "truffle" => f(3, 0.6),
         "golden_apple" => Food { always: true, effects: &[(Effect::Regeneration, 100, 1, 1.0), (Effect::Absorption, 2400, 0, 1.0)], ..f(4, 1.2) },
         "poisonous_potato" => Food { effects: &[(Effect::Poison, 100, 0, 0.6)], ..f(2, 0.3) },
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },
@@ -574,25 +562,20 @@ fn mod_food(name: &str) -> Option<Food> {
     T.get(name).copied()
 }
 
-/// 身上护甲加起来的数（WarBorn 护甲的属性；客户端每刻按穿着的东西算好放进来）。
+/// 身上护甲加起来的数（每刻按穿着的东西算好放进来）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Guard {
     /// 护甲值、韧性、击退抗性（原版属性 armor / armor_toughness / knockback_resistance）。
     pub armor: f32,
     pub toughness: f32,
     pub knockback: f32,
-    /// 爆炸伤害倍率（blast_damage_multiplier：基础 1，每件减它的防爆率，夹在 0..2）。
-    pub blast: f32,
-    /// 防弹率 0..1、防护等级 0..6。
-    pub bullet: f32,
-    pub class: u8,
     /// 脚、腿两格穿了几件（刀片刺网按这个减伤）。
     pub lower: u8,
 }
 
 impl Default for Guard {
     fn default() -> Self {
-        Self { armor: 0.0, toughness: 0.0, knockback: 0.0, blast: 1.0, bullet: 0.0, class: 0, lower: 0 }
+        Self { armor: 0.0, toughness: 0.0, knockback: 0.0, lower: 0 }
     }
 }
 
@@ -828,7 +811,7 @@ impl Player {
     }
 
     /// 同 [`Self::hurt_in`]，世界是碰撞用的那种（只有方块）。
-    pub(crate) fn harm(&mut self, w: &impl Blocks, cause: Cause, damage: f32) -> bool {
+    pub fn harm(&mut self, w: &impl Blocks, cause: Cause, damage: f32) -> bool {
         self.hurt_in(&|p: IVec3| w.block(p.x, p.y, p.z), cause, damage)
     }
 
@@ -874,9 +857,9 @@ impl Player {
             }
             return false;
         }
-        // ParCool 躲闪的无敌帧：不穿甲的伤害躲得掉（PlayerDamageHandler.onAttack）
+        // 扩展说躲着：不穿甲的伤害躲得掉
         let bypass = cause.bypasses_armor();
-        if !bypass && self.pk_dodging() {
+        if !bypass && self.ask_ext(false, |e| e.dodging()) {
             return false;
         }
         let original = damage;
@@ -895,12 +878,9 @@ impl Player {
             damage - v.last_hurt
         };
         v.last_hurt = damage;
-        // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签），爆炸再乘防爆倍率
+        // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签）
         if !bypass {
             left = v.guard_now().absorb(left);
-        }
-        if cause.is_explosion() {
-            left *= v.guard.blast.clamp(0.0, 2.0);
         }
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)
@@ -975,8 +955,8 @@ impl Player {
         if self.may_fly() || wet || !self.alive() {
             return;
         }
-        // ParCool：受身、钻进干草/树叶（LivingFallEvent）
-        let Some(m) = self.pk_fall(w, d) else { return };
+        // LivingFallEvent
+        let Some(m) = self.with_ext(Some(1.0), |e, p| e.fall(p, &crate::player::ext::DynBlocks(w), d)) else { return };
         let spike = b.name == "pointed_dripstone" && reg().is(id, "vertical_direction", "up") && reg().is(id, "thickness", "tip");
         let (d, k, cause) = match b.name {
             "hay_block" | "honey_block" => (d, 0.2, Cause::Fall),
@@ -1088,7 +1068,7 @@ impl Player {
 
     /// Entity.isInWall：眼睛周围的小方块和会窒息的方块撞上了。
     fn in_wall(&self, w: &impl Blocks) -> bool {
-        if self.pk_no_suffocate() {
+        if self.ask_ext(false, |e| e.no_suffocate()) {
             return false;
         }
         let c = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z);

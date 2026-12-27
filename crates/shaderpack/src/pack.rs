@@ -74,12 +74,12 @@ impl Pack {
         }
         options.apply(&mut files);
 
-        let feature = |name: &str| FEATURES.iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1);
+        let feature = |name: &str| FEATURES.iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| env.supports(f));
         let mut with_features = defines.clone();
-        with_features.extend(FEATURES.iter().filter(|f| f.1).map(|f| (format!("IRIS_FEATURE_{}", f.0), String::new())));
+        with_features.extend(FEATURES.iter().filter(|f| env.supports(f)).map(|f| (format!("IRIS_FEATURE_{}", f.0), String::new())));
         let original = source.latin1("shaders.properties").unwrap_or_default();
         let processed = read("shaders.properties", &with_features, &options, &mut warnings).unwrap_or_default();
-        let properties = ShaderProperties::parse(&original, &processed, source, &mut warnings);
+        let mut properties = ShaderProperties::parse(&original, &processed, source, &mut warnings);
 
         let mut unsupported = Vec::new();
         for f in &properties.features_required {
@@ -89,8 +89,14 @@ impl Pack {
                 None => unsupported.push(format!("包要求的特性 {f}（不认识）")),
             }
         }
-        unsupported.extend(properties.images.keys().map(|n| format!("自定义图像 image.{n}")));
-        unsupported.extend(properties.buffer_objects.keys().map(|n| format!("SSBO bufferObject.{n}")));
+        if !env.storage {
+            unsupported.extend(properties.images.keys().map(|n| format!("自定义图像 image.{n}")));
+            unsupported.extend(properties.buffer_objects.keys().map(|n| format!("SSBO bufferObject.{n}")));
+            // 用到的程序翻译时报「没有声明」
+            properties.images.clear();
+            properties.buffer_objects.clear();
+        }
+        unsupported.extend(properties.filled_buffers.keys().map(|n| format!("从文件给初值的 SSBO bufferObject.{n}")));
         unsupported.extend(properties.indirect.keys().map(|n| format!("间接派发 indirect.{n}")));
         if properties.flag("supportsColorCorrection", false) {
             let spaces = ["SRGB", "DCI_P3", "DISPLAY_P3", "REC2020", "ADOBE_RGB"];

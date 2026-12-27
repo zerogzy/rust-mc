@@ -3,7 +3,7 @@
 use crate::context::Gpu;
 use crate::mem::{Image, immediate};
 use ash::vk;
-use shaderpack::translate::{DepthMode, SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
+use shaderpack::translate::{BufferBinding, DepthMode, ImageBinding, SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
 use shaderpack::{BlendFactor, BlendMode};
 
 pub type R<T> = Result<T, vk::Result>;
@@ -163,6 +163,15 @@ pub struct Texture {
 impl Texture {
     /// `dim` 照 [`SamplerBinding::dim`]：1、2、3，6 是 cube；`bytes` 空着就全是 0。
     pub fn new(gpu: &Gpu, dim: u32, array: bool, size: [u32; 3], format: vk::Format, bytes: &[u8]) -> R<Texture> {
+        Self::with(gpu, dim, array, size, format, bytes, vk::ImageUsageFlags::empty())
+    }
+
+    /// 着色器直接读写的，一开始全是 0。
+    pub fn storage(gpu: &Gpu, dim: u32, size: [u32; 3], format: vk::Format) -> R<Texture> {
+        Self::with(gpu, dim, false, size, format, &[], vk::ImageUsageFlags::STORAGE)
+    }
+
+    fn with(gpu: &Gpu, dim: u32, array: bool, size: [u32; 3], format: vk::Format, bytes: &[u8], more: vk::ImageUsageFlags) -> R<Texture> {
         use vk::ImageViewType as V;
         let layers = if dim == 6 { 6 } else { 1 };
         let (kind, view) = match (dim, array) {
@@ -187,7 +196,7 @@ impl Texture {
                     .array_layers(layers)
                     .samples(vk::SampleCountFlags::TYPE_1)
                     .tiling(vk::ImageTiling::OPTIMAL)
-                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST),
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST | more),
                 None,
             )?;
             let req = dev.get_image_memory_requirements(image);
@@ -324,6 +333,18 @@ pub struct Program {
     pub layout: vk::PipelineLayout,
     pub set_layout: vk::DescriptorSetLayout,
     pub samplers: Vec<SamplerBinding>,
+    pub images: Vec<ImageBinding>,
+    pub buffers: Vec<BufferBinding>,
+}
+
+/// set 1：采样器，后面接着图像、SSBO。
+fn bindings(samplers: &[SamplerBinding], images: &[ImageBinding], buffers: &[BufferBinding], stages: vk::ShaderStageFlags) -> Vec<vk::DescriptorSetLayoutBinding<'static>> {
+    use vk::DescriptorType as T;
+    let samplers = samplers.iter().flat_map(|s| [(s.binding, T::SAMPLED_IMAGE), (s.binding + 1, T::SAMPLER)]);
+    let images = images.iter().map(|i| (i.binding, T::STORAGE_IMAGE));
+    let buffers = buffers.iter().map(|b| (b.binding, T::STORAGE_BUFFER));
+    let all = samplers.chain(images).chain(buffers);
+    all.map(|(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(stages)).collect()
 }
 
 fn attribute_format(ty: &str) -> vk::Format {
@@ -345,12 +366,7 @@ fn attribute_format(ty: &str) -> vk::Format {
 impl Program {
     pub fn new(dev: &ash::Device, cache: vk::PipelineCache, r: &Recipe) -> R<Program> {
         let m = &r.program.manifest;
-        let bindings: Vec<_> = m
-            .samplers
-            .iter()
-            .flat_map(|s| [(s.binding, vk::DescriptorType::SAMPLED_IMAGE), (s.binding + 1, vk::DescriptorType::SAMPLER)])
-            .map(|(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL_GRAPHICS))
-            .collect();
+        let bindings = bindings(&m.samplers, &m.images, &m.buffers, vk::ShaderStageFlags::ALL_GRAPHICS);
         let mut attributes = Vec::new();
         let mut buffers = Vec::new();
         let vertex = match &r.vertices {
@@ -432,18 +448,13 @@ impl Program {
             if let Some(gs) = gs {
                 dev.destroy_shader_module(gs, None);
             }
-            Ok(Program { pipeline: made?[0], layout, set_layout, samplers: m.samplers.clone() })
+            Ok(Program { pipeline: made?[0], layout, set_layout, samplers: m.samplers.clone(), images: m.images.clone(), buffers: m.buffers.clone() })
         }
     }
 
-    /// 计算着色器：set 0 同上，set 1 是采样器，后面接着图像。
+    /// 计算着色器：set 0、set 1 同上。
     pub fn compute(dev: &ash::Device, cache: vk::PipelineCache, frame: vk::DescriptorSetLayout, c: &TranslatedCompute) -> R<Program> {
-        use vk::DescriptorType as T;
-        let samplers = c.samplers.iter().flat_map(|s| [(s.binding, T::SAMPLED_IMAGE), (s.binding + 1, T::SAMPLER)]);
-        let bindings: Vec<_> = samplers
-            .chain(c.images.iter().map(|i| (i.binding, T::STORAGE_IMAGE)))
-            .map(|(b, t)| vk::DescriptorSetLayoutBinding::default().binding(b).descriptor_type(t).descriptor_count(1).stage_flags(vk::ShaderStageFlags::COMPUTE))
-            .collect();
+        let bindings = bindings(&c.samplers, &c.images, &c.buffers, vk::ShaderStageFlags::COMPUTE);
         unsafe {
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let push = [vk::PushConstantRange { stage_flags: vk::ShaderStageFlags::COMPUTE, offset: 0, size: super::PUSH_BYTES }];
@@ -452,7 +463,7 @@ impl Program {
             let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
             let made = dev.create_compute_pipelines(cache, &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(layout)], None).map_err(|(_, e)| e);
             dev.destroy_shader_module(module, None);
-            Ok(Program { pipeline: made?[0], layout, set_layout, samplers: c.samplers.clone() })
+            Ok(Program { pipeline: made?[0], layout, set_layout, samplers: c.samplers.clone(), images: c.images.clone(), buffers: c.buffers.clone() })
         }
     }
 

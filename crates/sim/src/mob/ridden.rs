@@ -93,7 +93,7 @@ impl Mobs {
             if on_ground {
                 let fall = std::mem::take(&mut m.fall);
                 if fall > m.safe_fall() {
-                    let k = fall_scale(m.kind);
+                    let k = m.kind.spec().fall;
                     self.fall_damage(v, &mut m, fall, k);
                 }
             }

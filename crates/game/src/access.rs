@@ -36,6 +36,10 @@ pub trait EditWorld: Blocks {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
+    /// 细到每一格的，见 `sim::level::View::growing_cells`。
+    fn growing_cells(&self, _cx: i32, _cz: i32) -> Option<&world::growing::Growing> {
+        None
+    }
     /// 这个世界的地形（命令找结构、放结构用）。
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         None
@@ -75,6 +79,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
+    }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
     }
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
@@ -148,6 +155,9 @@ impl EditWorld for Any<'_> {
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
+    }
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.0.terrain()
     }
@@ -174,28 +184,4 @@ pub fn edit<R>(w: &mut impl EditWorld, lv: &mut Level, f: impl FnOnce(&mut Edits
     r
 }
 
-/// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
-pub fn weapon(name: &str) -> (f32, f32) {
-    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
-    let k = match mat {
-        "wooden" | "golden" => 0,
-        "stone" | "copper" => 1,
-        "iron" => 2,
-        "diamond" => 3,
-        "netherite" => 4,
-        _ => return (1.0, 4.0),
-    };
-    let f = k as f32;
-    match tool {
-        "sword" => (4.0 + f, 1.6),
-        "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
-            "wooden" | "stone" | "copper" => 0.8,
-            "iron" => 0.9,
-            _ => 1.0,
-        }),
-        "pickaxe" => (2.0 + f, 1.2),
-        "shovel" => (2.5 + f, 1.0),
-        "hoe" => (1.0, (1 + k) as f32),
-        _ => (1.0, 4.0),
-    }
-}
+pub use sim::item::weapon;

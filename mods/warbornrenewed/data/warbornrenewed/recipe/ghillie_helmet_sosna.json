@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "AAA",
+  "ABA"
+ ],
+ "key": {
+  "A": "minecraft:spruce_leaves",
+  "B": "minecraft:string"
+ },
+ "result": {
+  "id": "warbornrenewed:ghillie_helmet_sosna"
+ },
+ "group": "ghillie_helmet"
+}

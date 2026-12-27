@@ -11,6 +11,7 @@ use crate::skins::Look;
 use game::Game;
 use glam::{DVec3, Mat4, Quat};
 use protocol::Uuid;
+use sim::commands::EntityId;
 use sim::player::GameMode;
 use std::collections::HashMap;
 
@@ -34,8 +35,9 @@ pub struct Eye {
     pub pt: f32,
 }
 
-pub fn emit(out: &mut Verts, replica: &Replica, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
-    for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden) {
+/// `unseen` = 镜头在他脑袋里的那个人，不画。
+pub fn emit(out: &mut Verts, replica: &Replica, unseen: Option<u32>, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden && unseen != Some(p.id)) {
         let head = (p.player.pos_at(eye.pt as f64) + DVec3::Y * p.player.eye_height_target() as f64).floor().as_ivec3();
         let (sky, block) = light(head.x, head.y, head.z);
         person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, [sky as f32 / 15.0, block as f32 / 15.0]);
@@ -45,25 +47,26 @@ pub fn emit(out: &mut Verts, replica: &Replica, game: &Game, looks: &Looks, eye:
 fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light: [f32; 2]) {
     use crate::curio::Worn;
     let show = if p.player.mode == GameMode::Spectator { Show::Head } else { Show::All };
-    let held = p.inv.selected_stack().map(|s| (s.id, s.tag));
-    let gear = crate::curio::Gear { look, ..p.inv.gear() };
+    let held = p.inv.selected_stack();
+    let gear = crate::curio::Gear { look, other: true, ..p.inv.gear() };
     let seen = crate::modclient::ClientPlayer::new(&p.player, &p.inv);
     let mods = ModRender { content: modapi::client::render::RenderContent::of(&game.lv.hooks), player: &seen, layers: show == Show::All };
     let attack = if p.swing.active || p.swing.old > 0.0 { p.swing.get(eye.pt) } else { 0.0 };
     let hands = build(out, &p.player, eye.pt, eye.pos, show, attack, held, None, gear, light, eye.yaw, true, &mods);
     // 手里的枪：自己的由 `guns` 画，别人的在这里
-    if let Some((id, tag)) = held.filter(|h| show == Show::All && crate::guns::data::gun_of(h.0).is_some()) {
+    if let Some(s) = held.filter(|h| show == Show::All && crate::guns::data::gun_of(h.id).is_some()) {
+        let (id, tag) = (s.id, s.tag);
         out.solids.push(Solid { id, tag, at: hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false), light });
     }
 }
 
-/// 要显示的名字：(名字, 字的下沿在哪, 不透明度)。
+/// 要显示的名字：(名字, 字的下沿在哪, 不透明度)。镜头跟着的那个人的不显示（`shouldShowName`）。
 pub fn names(replica: &Replica, eye: DVec3, pt: f32) -> Vec<(String, DVec3, u8)> {
     let shown = |p: &Person| {
         let b = &p.player;
         let at = b.pos_at(pt as f64);
         let far = if b.crouching { NAME_FAR_CROUCHING } else { NAME_FAR };
-        if b.hidden || at.distance_squared(eye) >= far * far {
+        if b.hidden || replica.camera == Some(EntityId::Player(p.id)) || at.distance_squared(eye) >= far * far {
             return None;
         }
         let name = replica.chat.players.iter().find(|o| o.0 == p.uuid)?.1.clone();

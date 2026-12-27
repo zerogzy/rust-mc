@@ -17,9 +17,9 @@ use sim::uses::Menu;
 use world::chunks::Center;
 use world::wire::View;
 
-use super::commands::permission;
 use crate::integrated::{Opening, guest_view};
 use crate::level_server::Server;
+use crate::sync::own::permission;
 use crate::properties::DedicatedServerProperties;
 use crate::words;
 use crate::world::StoreEdit;
@@ -119,7 +119,7 @@ impl Level {
         let view = p.view_distance.clamp(*VIEW.start(), *VIEW.end());
         // 仓库按圆加载，半径 n + 2；玩家的视野是圆角的方，最远的一角差不到 r + 2.83
         let mut edit = StoreEdit::new(prepared.terrain.clone(), view + 1, setup.pools.clone());
-        let mut game = Game { guns: game::curio::gun_fits, waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
+        let mut game = Game { waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
         game.cmd.words = Arc::new(words::with_ours(setup.words.clone()));
         let session::Opened { save, seed, name, bare, host, recipe } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
         game.sim_radius = p.simulation_distance.clamp(*VIEW.start(), *VIEW.end());
@@ -158,7 +158,7 @@ impl Level {
         let created = prepared.created();
         let mut edit = StoreEdit::new(prepared.terrain.clone(), o.view, o.setup.pools.clone());
         edit.screen = true;
-        let mut game = Game { guns: game::curio::gun_fits, ..Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode) };
+        let mut game = Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode);
         game.cmd.words = Arc::new(words::with_ours(o.setup.words.clone()));
         let session::Opened { save, seed, name, bare, recipe, .. } = prepared.restore(&cfg, o.place, o.time, &mut edit.store, &mut game);
         game.set_me(Me::new(&o.me.name, o.me.id.0));

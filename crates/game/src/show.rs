@@ -71,6 +71,8 @@ pub enum Show {
     Flushed { pos: DVec3, stack: Stack },
     /// 蹦床：起跳的一大圈（high），落地弹起来的一小圈。
     Bounce { pos: DVec3, high: bool },
+    /// 玩家扩展要冒的粒子。
+    Ext(sim::player::ext::ExtParticle),
     /// 枪的弹道或激光（openspec 变更 game-mods D3，下面几样也是）：从枪口画到 `at`。
     GunHit { off: bool, muzzle: DVec3, at: DVec3, effects: Vec<&'static str> },
     /// 一次性的特效：血、爆炸。
@@ -81,8 +83,6 @@ pub enum Show {
     Rumble { pos: DVec3, power: f32 },
     /// 刚打出去一个榴弹、火箭、手雷。
     Launch(crate::guns::shoot::Flying),
-    /// 跑酷动作的粒子。
-    Parkour(sim::player::parkour::Fx),
 }
 
 fn center(p: IVec3) -> DVec3 {
@@ -227,8 +227,8 @@ impl Game {
                     let gone = drops.list.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
                     out.extend(gone.map(|i| Show::Flushed { pos: i.pos, stack: i.stack }));
                 }
-                // 动物的那几样在 `Game::hear` 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Cmd(_) => {}
+                // `Game::hear` 里已经挑走了
+                Lv::Note { .. } | Lv::Cmd(_) => {}
             }
         }
         for (_, p) in crowd {
@@ -243,7 +243,9 @@ impl Game {
             out.extend(std::mem::take(&mut p.puffs).into_iter().map(|(name, pos, dist, count)| Show::LevelParticles { particle: Particle::Named(name), pos, dist, count }));
             let at = p.pos;
             out.extend(std::mem::take(&mut p.sounds).into_iter().map(|(sound, volume, pitch, spread)| Show::Sound { sound, source: Source::Players, pos: at, volume, pitch, spread }));
-            out.extend(std::mem::take(&mut p.pk.fx).into_iter().map(Show::Parkour));
+            if let Some(e) = &mut p.ext.0 {
+                out.extend(e.take_particles().into_iter().map(Show::Ext));
+            }
         }
         out
     }

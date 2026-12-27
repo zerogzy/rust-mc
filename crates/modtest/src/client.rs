@@ -2,12 +2,12 @@
 //!
 //! - [`Recorded`]：画图接口的测试实现，把每次调用按顺序记成 [`Draw`]；`text_width` 按每个字符 6 像素算。
 //! - [`FakePlayer`]：只读玩家数据的测试实现，字段直接填。默认是生存模式、满血满饥饿、饱和度 5、手上是空的。
-//! - [`RecordedWorld`]：世界画图接口的测试实现（mod-client-render D3），按顺序记成 [`WorldDraw`]。`FakePlayer` 的 `carry`、`attachments` 是那个变更加的。
+//! - [`RecordedWorld`]：世界画图接口的测试实现（mod-client-render D3），按顺序记成 [`WorldDraw`]。`FakePlayer` 的 `attachments` 是那个变更加的。
 //! - [`draw_hud`]：照客户端的规矩把层的顺序表画一遍（原版层只记一个 [`DrawKind::Vanilla`] 标记，并照 NeoForge `Hud` 加左右高度）。
 
-use modapi::client::render::{ItemDisplayContext, Light, Load, Mat4, Mob, WorldGraphics};
-use modapi::client::{ClientContent, GuiGraphics, LayerCtx, LocalPlayer};
-use modapi::{Attachments, BlockId, Effect, Kind, Stack};
+use modapi::client::render::{ItemDisplayContext, Light, Mat4, Mob, WorldGraphics};
+use modapi::client::{ClientContent, ClientLevel, GuiGraphics, LayerCtx, LocalPlayer};
+use modapi::{Attachments, BlockId, DVec3, Effect, ExtraSlots, Kind, Stack};
 
 /// 一次画图调用的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +114,37 @@ impl GuiGraphics for Recorded {
     fn item_tooltip(&mut self, stack: &Stack, x: i32, y: i32) {
         self.push(DrawKind::Tooltip, stack.name(), x, y, 0.0, 0.0, 0, 0, 0, 0, u32::MAX, false);
     }
+    /// 一行一条，`name` 是字。
+    fn tooltip(&mut self, lines: &[(String, u32)], x: i32, y: i32) {
+        for (s, c) in lines {
+            self.push(DrawKind::Tooltip, s, x, y, 0.0, 0.0, 0, 0, 0, 0, *c, false);
+        }
+    }
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
+    }
+    /// 没有语言文件：返回键，有参数时写成 `键(参数, 参数)`。
+    fn translate(&mut self, key: &str, args: &[&str]) -> String {
+        if args.is_empty() { key.to_owned() } else { format!("{key}({})", args.join(", ")) }
+    }
+}
+
+/// 只读世界情况的测试实现，没有地图。
+#[derive(Clone, Copy, Debug)]
+pub struct FakeLevel {
+    pub day_time: f64,
+    pub spawn: DVec3,
+}
+
+impl ClientLevel for FakeLevel {
+    fn day_time(&self) -> f64 {
+        self.day_time
+    }
+    fn shared_spawn_pos(&self) -> DVec3 {
+        self.spawn
+    }
+    fn map_data(&self, _: u32) -> Option<&dyn modapi::client::MapData> {
+        None
     }
 }
 
@@ -135,10 +164,13 @@ pub struct FakePlayer {
     pub effects: Vec<Effect>,
     pub peaceful: bool,
     pub natural_regeneration: bool,
-    /// 遗留：搬着的东西（mod-client-render D7，[`LocalPlayer::legacy_carry`]）。
-    pub carry: Option<Load>,
     /// 身上的数据附件（[`LocalPlayer::attachments`]）。
     pub attachments: FakeAttachments,
+    /// 模组加的格子（[`LocalPlayer::extra_slots`]）。
+    pub extra: Option<ExtraSlots>,
+    /// 在哪、朝哪。
+    pub position: (DVec3, f32),
+    pub level: Option<FakeLevel>,
 }
 
 /// 假玩家身上的数据附件：包一层 `Arc`，让 [`FakePlayer`] 能克隆、能打印。
@@ -167,8 +199,10 @@ impl Default for FakePlayer {
             effects: Vec::new(),
             peaceful: false,
             natural_regeneration: true,
-            carry: None,
             attachments: FakeAttachments::default(),
+            extra: None,
+            position: Default::default(),
+            level: None,
         }
     }
 }
@@ -217,8 +251,14 @@ impl LocalPlayer for FakePlayer {
     fn attachments(&self) -> &Attachments {
         &self.attachments.0
     }
-    fn legacy_carry(&self) -> Option<&Load> {
-        self.carry.as_ref()
+    fn extra_slots(&self) -> Option<&ExtraSlots> {
+        self.extra.as_ref()
+    }
+    fn position(&self) -> (DVec3, f32) {
+        self.position
+    }
+    fn level(&self) -> Option<&dyn ClientLevel> {
+        self.level.as_ref().map(|l| l as _)
     }
 }
 
@@ -299,20 +339,22 @@ mod world_tests {
 /// 照客户端的规矩画一帧 HUD 的层（design.md D4）：左右高度从 39 开始，按顺序表走；
 /// 轮到原版层时记一个 [`DrawKind::Vanilla`] 标记（玩家不会受伤时不记），血条之后左边加 (行数 − 1) × 行高 + 10、饥饿条之后右边加 10
 /// （行数、行高照原版 `Gui.extractPlayerHealth`）；轮到模组层时把 `rec.layer` 设成它的 id 再调它。
+/// 走的是完整的顺序表（用 `add_gui_layer` 插的层也在里面）；原版层只记 [`ClientContent::layers`] 里有的那些。
 pub fn draw_hud(content: &ClientContent, player: &dyn LocalPlayer, rec: &mut Recorded, partial_tick: f32, gui_ticks: u32) {
     let mut ctx = LayerCtx { partial_tick, gui_ticks, player, left_height: 39, right_height: 39 };
-    for l in content.layers() {
-        rec.layer = Some(l.id.clone());
-        match &l.layer {
+    let marked = |id: &str| content.layers().iter().any(|l| l.id == id);
+    for (id, layer) in content.full_layers() {
+        rec.layer = Some(id.to_owned());
+        match layer {
             Some(f) => f(rec, &mut ctx),
-            None if !player.can_hurt() => {}
+            None if !player.can_hurt() || !marked(id) => {}
             None => {
-                rec.push(DrawKind::Vanilla, &l.id, 0, 0, 0.0, 0.0, 0, 0, 0, 0, 0, false);
-                if l.id == modapi::client::PLAYER_HEALTH {
+                rec.push(DrawKind::Vanilla, id, 0, 0, 0.0, 0.0, 0, 0, 0, 0, 0, false);
+                if id == modapi::client::PLAYER_HEALTH {
                     let rows = ((player.max_health() + player.absorption().ceil()) / 2.0 / 10.0).ceil() as i32;
                     let row = (10 - (rows - 2)).max(3);
                     ctx.left_height += (rows - 1) * row + 10;
-                } else if l.id == modapi::client::FOOD_LEVEL {
+                } else if id == modapi::client::FOOD_LEVEL {
                     ctx.right_height += 10;
                 }
             }

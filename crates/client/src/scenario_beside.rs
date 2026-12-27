@@ -125,7 +125,7 @@ fn 进到自己的世界() {
     s.wait("脚下的光照到了", |s| s.st.lights.column(col.0, col.1).is_some());
     let theirs = s.beside().on_server(move |_, w| w.lights().column(col.0, col.1)).flatten().unwrap();
     assert!(std::sync::Arc::ptr_eq(&theirs, &s.st.lights.column(col.0, col.1).unwrap()), "同一份光照");
-    assert_eq!(s.st.block(col.0 * 16, 63, col.1 * 16), s.there([col.0 * 16, 63, col.1 * 16]), "地面一样");
+    assert_eq!(s.st.block(col.0 * 16, -61, col.1 * 16), s.there([col.0 * 16, -61, col.1 * 16]), "地面一样");
 }
 
 // integrated-server / 世界在自己的线程上走 / 挖一格：当场没了，服务端也认
@@ -285,8 +285,8 @@ fn 烟花的推力() {
 fn 指南针() {
     let dir = TempDir::new();
     let mut s = Single::open(&dir);
-    assert_eq!(s.beside().on_server(|g, _| g.world_spawn), Some(None), "前提：超平坦世界一开始没有出生点");
-    assert_eq!(s.c.game.world_spawn, None, "没有就不发，两边都当原点");
+    let first = s.beside().on_server(|g, _| g.world_spawn).flatten().expect("前提：超平坦世界有出生点");
+    s.wait("进来就知道", |s| s.c.game.world_spawn == Some(first));
     for at in [glam::IVec3::new(20, 64, 20), glam::IVec3::new(300, 70, -40)] {
         s.beside().post(move |g, _| g.world_spawn = Some(at));
         s.wait("设了、改了都知道", |s| s.c.game.world_spawn == Some(at));

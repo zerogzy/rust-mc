@@ -1,0 +1,38 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "feed": "minecraft:block/hay_block_side",
+    "particle": "#feed"
+  },
+  "elements": [
+    {
+      "from": [
+        1.5,
+        1.75,
+        5.25
+      ],
+      "to": [
+        14.5,
+        3.75,
+        10.75
+      ],
+      "faces": {
+        "up": {
+          "texture": "#feed"
+        },
+        "north": {
+          "texture": "#feed"
+        },
+        "south": {
+          "texture": "#feed"
+        },
+        "west": {
+          "texture": "#feed"
+        },
+        "east": {
+          "texture": "#feed"
+        }
+      }
+    }
+  ]
+}

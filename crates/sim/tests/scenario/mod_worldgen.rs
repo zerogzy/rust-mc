@@ -2,7 +2,7 @@
 //! （openspec 变更 mod-worldgen，specs/mod-worldgen/spec.md，design.md D1～D5、D7、D8）。
 //!
 //! 每个场景一个测试，例外：
-//! - 「结果确定」的「不装模组时不变」在 world 的单元测试里（crates/world/src/ore.rs 的 `unchanged_without_mods`）；
+//! - 「结果确定」的「不装模组时不变」在真实地球模组的单元测试里（mods/real_earth/src/ore.rs 的 `unchanged_without_mods`）；
 //! - 「生成项的群系修改器」「已生成的区块不动」「看得见模组的矿和地物」在别的测试文件和端到端里。
 //!
 //! 写法：
