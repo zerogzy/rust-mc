@@ -19,7 +19,7 @@ pub enum Out {
     /// 带参数的提示。
     Note(&'static str, Vec<String>),
     /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
-    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<String> },
+    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<sim::hooks::command::Text> },
     /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
     Close,
 }
@@ -287,6 +287,21 @@ impl Game {
         self.time.paused = paused;
         if dawn {
             self.call_morning();
+        }
+    }
+
+    /// 刚生成的列里结构带的生物（`ChunkStore::spawned`）：引擎有的放一只，不会走远就消失；没有的跳过、计数
+    /// （规格 vanilla-structures「结构里的生物」）。
+    pub fn settle_structure_mobs(&mut self, mobs: impl IntoIterator<Item = world::generator::Mob>) {
+        for m in mobs {
+            let Some(kind) = world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) else {
+                *self.absent_mobs.entry(m.id).or_default() += 1;
+                continue;
+            };
+            self.mobs.spawn(kind, m.pos.into(), false, false);
+            if let Some(mob) = self.mobs.list.last_mut() {
+                mob.set(sim::mob::flag::KEEP, true);
+            }
         }
     }
 

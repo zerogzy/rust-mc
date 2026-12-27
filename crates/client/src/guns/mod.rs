@@ -770,7 +770,9 @@ impl Guns {
             self.lock.max = (g.lock_ms / 50.0) as u32;
         }
         if aiming && m.m.st.idle() && g.lock_ms > 0.0 {
-            let bodies = shoot::bodies(&l.g.mobs, l.g.ride, l.eye, 400.0);
+            let mut bodies = shoot::bodies(&l.g.mobs, l.g.ride, l.eye, 400.0);
+            let people = l.replica.entities.people.list().iter().filter(|p| p.player.alive() && p.player.mode != GameMode::Spectator);
+            bodies.extend(shoot::people(people.map(|p| (p.id, &p.player)), l.eye, 400.0));
             let id = shoot::trace(&*l.w, &bodies, l.eye, l.g.player.look_vector().as_dvec3(), 400.0, false).mob;
             match id.map(|i| self.lock.up(i)) {
                 Some(Ok(ring)) => {

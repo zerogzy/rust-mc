@@ -2,47 +2,52 @@
 
 use game::command::{Tr, WHITE};
 use protocol::Component;
+use sim::text::{Style, Text};
+use std::fmt::Write;
 
-/// 变成字；`tr` 给语言键和参数，返回翻译好的字，没有这个键时返回键。
+/// 变成字，不管样式；`tr` 给语言键和参数，返回翻译好的字，没有这个键时返回键。
 pub fn text(c: &Component, tr: Tr) -> String {
-    match c {
-        Component::Literal(s) => s.clone(),
-        Component::Translatable { key, args } => {
-            let args: Vec<String> = args.iter().map(|a| text(a, tr)).collect();
-            let s = tr(key, &args);
-            if s != **key {
-                return s;
-            }
-            if let Some(name) = key.strip_prefix("item.") {
-                block_name(name, tr)
-            } else if let Some(name) = key.strip_prefix("entity.") {
-                mob_name(name, tr).unwrap_or(s)
-            } else {
-                s
-            }
-        }
-        Component::Compound(parts) => parts.iter().map(|p| text(p, tr)).collect(),
-        Component::Styled { text: t, .. } => text(t, tr),
-    }
+    server::chat::text(c).named(tr).render(tr)
 }
 
-/// 服务端不知道一种物品是不是方块，都发 `item.<命名空间>.<路径>`：没有这一条时是方块；也没有就写它的名字。
-fn block_name(name: &str, tr: Tr) -> String {
-    let key = format!("block.{name}");
-    let s = tr(&key, &[]);
-    if s != key { s } else { name.strip_prefix("minecraft.").unwrap_or(name).to_string() }
-}
-
-/// 有的生物没有自己的名字，用刷怪蛋的（同 `Gui::mob_name`）。
-fn mob_name(name: &str, tr: Tr) -> Option<String> {
-    let key = format!("item.{name}_spawn_egg");
-    let egg = tr(&key, &[]);
-    (egg != key).then(|| egg.trim_end_matches("刷怪蛋").trim_end_matches(" Spawn Egg").into())
-}
-
-/// 聊天栏的一行：字，和最外面那层的颜色（0xAARRGGBB）。
+/// 要画的一行：字，和最外面那层的颜色（0xAARRGGBB）。里面和它不一样的样式写成 § 码，由 `Font::draw_fmt` 画。
 pub fn line(c: &Component, tr: Tr) -> (String, u32) {
-    (text(c, tr), c.color().map_or(WHITE, |c| 0xFF00_0000 | c))
+    shown(server::chat::text(c), tr)
+}
+
+/// 同 [`line`]。
+pub fn shown(t: Text, tr: Tr) -> (String, u32) {
+    let color = t.outer_color();
+    let plain = Style { color, ..Style::default() };
+    let mut out = String::new();
+    // 前面的码还管着后面
+    let mut coded = false;
+    let mut last = plain;
+    for (s, style) in t.named(tr).runs(tr) {
+        if style != last || coded {
+            codes(&mut out, style, color);
+            last = style;
+        }
+        coded = s.contains('§');
+        out.push_str(&s);
+    }
+    (out, color.map_or(WHITE, |c| 0xFF00_0000 | c))
+}
+
+/// 从头写一种样式；颜色和 `base` 一样的不写。
+fn codes(out: &mut String, s: Style, base: Option<u32>) {
+    // 没写颜色的是白的
+    let or_white = |c: Option<u32>| c.unwrap_or(WHITE & 0xFF_FFFF);
+    if or_white(s.color) == or_white(base) {
+        out.push_str("§r");
+    } else {
+        let _ = write!(out, "§#{:06X}", or_white(s.color) & 0xFF_FFFF);
+    }
+    for (on, code) in [(s.bold, 'l'), (s.italic, 'o'), (s.underlined, 'n'), (s.strikethrough, 'm'), (s.obfuscated, 'k')] {
+        if on == Some(true) {
+            out.extend(['§', code]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -66,7 +71,20 @@ mod tests {
         assert_eq!(text(&c("item.minecraft.nope"), &tr), "nope");
         assert_eq!(text(&c("item.some_mod.nope"), &tr), "some_mod.nope");
         let given = Component::translatable_with("give", [c("item.minecraft.stone").with_color(1), "x".into()]);
-        assert_eq!(line(&given, &tr), ("给了 石头 x".to_string(), WHITE));
-        assert_eq!(line(&given.append("!").with_color(0xFF5555), &tr), ("给了 石头 x!".to_string(), 0xFFFF_5555));
+        assert_eq!(text(&given, &tr), "给了 石头 x");
+        assert_eq!(line(&given, &tr), ("给了 §#000001石头§r x".to_string(), WHITE));
+        // 有自己颜色的那一段写成 § 码，完了换回来
+        assert_eq!(line(&given.append("!").with_color(0xFF5555), &tr), ("给了 §#000001石头§r x!".to_string(), 0xFFFF_5555));
+    }
+
+    #[test]
+    fn styles_become_codes() {
+        let lit = |s: &str| Component::literal(s);
+        let bold = protocol::Style { bold: Some(true), obfuscated: Some(true), ..Default::default() };
+        let c = lit("a").append(lit("b").with_style(bold)).append(lit("c").with_color(0xABCDEF)).append("d");
+        assert_eq!(line(&c, &tr).0, "a§r§l§kb§#ABCDEFc§rd");
+        // 字里自己写的 § 码只管到那一段完
+        assert_eq!(line(&lit("§c红").append("白"), &tr).0, "§c红§r白");
+        assert_eq!(line(&lit("x"), &tr).0, "x");
     }
 }

@@ -4,5 +4,6 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod console;
 mod essentials;
 mod kits;

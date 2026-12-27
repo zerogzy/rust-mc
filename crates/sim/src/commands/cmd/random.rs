@@ -7,7 +7,7 @@ use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use levelgen::RandomSource;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -93,8 +93,7 @@ fn sample(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if a.has("roll") {
         // 全服的消息，不算反馈
         let who = s.name(c.cmds, c.host);
-        let text = c.host.translate("commands.random.roll", &[who, v.to_string(), min.to_string(), max.to_string()]);
-        c.host.broadcast(text, None);
+        c.host.broadcast(Text::with("commands.random.roll", texts![who, v, min, max]));
     } else {
         c.success(s, "commands.random.sample.success", &[&v.to_string()]);
     }

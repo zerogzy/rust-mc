@@ -6,11 +6,14 @@ use game::Game;
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
-use protocol::game::misc::ClientboundSetExperience;
+use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
 use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
+use sim::attribute::{Attrs, number, player_base};
+use sim::text::Text;
 use sim::gamerules::Rule;
+use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
 use std::borrow::Cow;
 use world::id::Identifier;
@@ -27,6 +30,7 @@ pub struct Seen {
     abilities: Option<ClientboundPlayerAbilities>,
     body: Option<ClientboundPlayerBody>,
     effects: Vec<PlayerEffect>,
+    attrs: Attrs,
     immediate_respawn: bool,
     /// None = 还没比过：一进来就是死的，不算刚死。
     dead: Option<bool>,
@@ -69,12 +73,32 @@ fn same_effects(a: &[PlayerEffect], b: &[PlayerEffect]) -> bool {
         })
 }
 
-/// 死亡消息。`dead` 是 `Vitals::dead`：语言键，冒号后面是谁打死的（生物种类；`@` 开头是玩家名，`=` 开头是名字本身）。
+/// `now` 和上次发的 `was` 不一样的属性。
+fn attributes(now: &Attrs, was: &Attrs) -> Vec<AttributeSnapshot> {
+    let one = |a| {
+        let modifiers = now.modifiers(a).take(MAX_ATTRIBUTE_MODIFIERS).map(|m| AttributeModifier {
+            id: m.id,
+            amount: m.amount,
+            operation: match m.operation {
+                ModifierOperation::AddValue => AttributeOperation::AddValue,
+                ModifierOperation::AddMultipliedBase => AttributeOperation::AddMultipliedBase,
+                ModifierOperation::AddMultipliedTotal => AttributeOperation::AddMultipliedTotal,
+            },
+        });
+        Some(AttributeSnapshot { attribute: number(a)?, base: now.base(a).unwrap_or(player_base(a)), modifiers: modifiers.collect() })
+    };
+    now.differs(was).into_iter().filter_map(one).collect()
+}
+
+/// 死亡消息。`dead` 是 `Vitals::dead`：语言键，冒号后面是谁打死的（生物种类；`@` 开头是玩家名，`=` 开头是名字本身，
+/// `~` 开头是文字组件）。
 pub fn death_message(dead: &str, victim: &str) -> Component {
     let (key, who) = dead.split_once(':').unwrap_or((dead, ""));
     let mut args = vec![Component::literal(victim)];
     if let Some(name) = who.strip_prefix(['@', '=']) {
         args.push(Component::literal(name));
+    } else if let Some(json) = who.strip_prefix('~') {
+        args.push(crate::chat::component(&serde_json::from_str::<Text>(json).unwrap_or_default()));
     } else if !who.is_empty() {
         let (ns, path) = who.split_once(':').unwrap_or(("minecraft", who));
         args.push(Component::Translatable { key: Cow::Owned(format!("entity.{ns}.{}", path.replace('/', "."))), args: Vec::new() });
@@ -145,6 +169,14 @@ impl Seen {
         if !same_effects(&self.effects, &list) {
             let _ = to.send(ClientboundPlayerEffects { effects: list.clone() });
             self.effects = list;
+        }
+        // 在血量前面：上限先到
+        if self.attrs != v.attrs {
+            let attributes = attributes(&v.attrs, &self.attrs);
+            self.attrs = v.attrs.clone();
+            if !attributes.is_empty() {
+                let _ = to.send(ClientboundUpdateAttributes { entity_id: wire(Class::Player, me), attributes });
+            }
         }
         let health = (v.health, v.food, v.saturation == 0.0);
         if self.health != Some(health) {

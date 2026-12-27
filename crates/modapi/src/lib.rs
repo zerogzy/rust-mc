@@ -116,7 +116,6 @@ pub mod building {
     }
 }
 /// 地图物品的图（`MapItemSavedData`）。
-pub use sim::map::Map as MapData;
 pub use sim::level::BlockEntity;
 /// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。
 pub use sim::level::has_entity_at as has_block_entity;
@@ -206,7 +205,7 @@ pub mod mapping {
         pub use world::terrain_gen::{Ground, Terrain};
     }
     pub mod tint {
-        pub use world::tint::biome_area;
+        pub use world::tint::{BIOME_TEXEL, PLAIN_WATER, biome_area};
     }
     pub mod trees {
         pub use world::trees::{Kind, STAGES, shape};

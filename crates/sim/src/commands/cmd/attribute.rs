@@ -4,7 +4,8 @@ use super::Res;
 use crate::attribute::Attribute;
 use crate::commands::args::Ty;
 use crate::commands::attribute_nbt::{Living, with_living};
-use crate::commands::err;
+use crate::commands::{err, err_with};
+use crate::hooks::command::Text;
 use crate::commands::exec::Ctx;
 use crate::commands::nbt::java_float;
 use crate::commands::source::Source;
@@ -33,9 +34,9 @@ pub fn node() -> Node {
 struct Aim {
     who: crate::commands::entity::EntityId,
     a: Attribute,
-    name: String,
+    name: Text,
     /// 属性的名字（`attribute.name.…`）。
-    title: String,
+    title: Text,
 }
 
 /// 不是活物、没有这种属性的报错（`getEntityWithAttribute`）。
@@ -44,10 +45,10 @@ fn aim(c: &mut Ctx, s: &Source, args: &Args) -> Res<Aim> {
     let id = args.str("attribute")?;
     let a = Attribute::from_id(id).ok_or_else(|| err("argument.resource.not_found", &[id, "minecraft:attribute"]))?;
     let name = c.name(who);
-    let title = c.host.translate(&format!("attribute.name.{}", id.strip_prefix("minecraft:").unwrap_or(id)), &[]);
+    let title = Text::key(format!("attribute.name.{}", id.strip_prefix("minecraft:").unwrap_or(id)));
     match with_living(c.host, who, |l| l.has(a)) {
-        None => Err(err("commands.attribute.failed.entity", &[&name])),
-        Some(false) => Err(err("commands.attribute.failed.no_attribute", &[&name, &title])),
+        None => Err(err_with("commands.attribute.failed.entity", vec![name])),
+        Some(false) => Err(err_with("commands.attribute.failed.no_attribute", vec![name, title])),
         Some(true) => Ok(Aim { who, a, name, title }),
     }
 }
@@ -71,14 +72,14 @@ fn id_of(a: &Args) -> Res<Identifier> {
 fn value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let v = t.on(c, |l| l.value(t.a));
-    c.success(s, "commands.attribute.value.get.success", &[&t.title, &t.name, &java_float(v)]);
+    c.success_with(s, "commands.attribute.value.get.success", texts![t.title, t.name, java_float(v)]);
     Ok(scaled(v, a))
 }
 
 fn base_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let v = t.on(c, |l| l.base(t.a));
-    c.success(s, "commands.attribute.base_value.get.success", &[&t.title, &t.name, &java_float(v)]);
+    c.success_with(s, "commands.attribute.base_value.get.success", texts![t.title, t.name, java_float(v)]);
     Ok(scaled(v, a))
 }
 
@@ -86,7 +87,7 @@ fn set_base(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let v = a.num("value")?;
     t.on(c, |l| l.set_base(t.a, Some(v)));
-    c.success(s, "commands.attribute.base_value.set.success", &[&t.title, &t.name, &java_float(v)]);
+    c.success_with(s, "commands.attribute.base_value.set.success", texts![t.title, t.name, java_float(v)]);
     Ok(1)
 }
 
@@ -96,7 +97,7 @@ fn reset_base(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         l.set_base(t.a, None);
         l.base(t.a)
     });
-    c.success(s, "commands.attribute.base_value.reset.success", &[&t.title, &t.name, &java_float(v)]);
+    c.success_with(s, "commands.attribute.base_value.reset.success", texts![t.title, t.name, java_float(v)]);
     Ok(1)
 }
 
@@ -106,10 +107,10 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let op = [ModifierOperation::AddValue, ModifierOperation::AddMultipliedBase].into_iter().find(|o| a.has(o.name())).unwrap_or(ModifierOperation::AddMultipliedTotal);
     let modifier = AttributeModifier { id, amount: a.num("value")?, operation: op };
     if t.on(c, |l| l.modifier(t.a, id)).is_some() {
-        return Err(err("commands.attribute.failed.modifier_already_present", &[&id.to_string(), &t.title, &t.name]));
+        return Err(err_with("commands.attribute.failed.modifier_already_present", texts![id.to_string(), t.title, t.name]));
     }
     t.on(c, |l| l.add(t.a, modifier));
-    c.success(s, "commands.attribute.modifier.add.success", &[&id.to_string(), &t.title, &t.name]);
+    c.success_with(s, "commands.attribute.modifier.add.success", texts![id.to_string(), t.title, t.name]);
     Ok(1)
 }
 
@@ -117,9 +118,9 @@ fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let id = id_of(a)?;
     if !t.on(c, |l| l.remove(t.a, id)) {
-        return Err(err("commands.attribute.failed.no_modifier", &[&t.title, &t.name, &id.to_string()]));
+        return Err(err_with("commands.attribute.failed.no_modifier", texts![t.title, t.name, id.to_string()]));
     }
-    c.success(s, "commands.attribute.modifier.remove.success", &[&id.to_string(), &t.title, &t.name]);
+    c.success_with(s, "commands.attribute.modifier.remove.success", texts![id.to_string(), t.title, t.name]);
     Ok(1)
 }
 
@@ -127,8 +128,8 @@ fn modifier_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let id = id_of(a)?;
     let Some(m) = t.on(c, |l| l.modifier(t.a, id)) else {
-        return Err(err("commands.attribute.failed.no_modifier", &[&t.title, &t.name, &id.to_string()]));
+        return Err(err_with("commands.attribute.failed.no_modifier", texts![t.title, t.name, id.to_string()]));
     };
-    c.success(s, "commands.attribute.modifier.value.get.success", &[&id.to_string(), &t.title, &t.name, &java_float(m.amount)]);
+    c.success_with(s, "commands.attribute.modifier.value.get.success", texts![id.to_string(), t.title, t.name, java_float(m.amount)]);
     Ok(scaled(m.amount, a))
 }

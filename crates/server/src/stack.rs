@@ -84,7 +84,7 @@ pub fn write(s: &Stack, lv: &Level) -> ItemStack {
     let n = &*NAMES;
     let mut out = plain(s);
     if kind(s) == TagKind::Backpack {
-        let look = backpack::look(s.tag);
+        let look = lv.pack_look(s.tag);
         if look != Look::default() {
             put(&mut out, n.pack_look, |o| write_look(o, &look));
         }

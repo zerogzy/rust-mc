@@ -2,7 +2,8 @@
 //!
 //! 照抄 Carry On 2.12.4（carryon-neoforge-26.3-2.12.4.jar）的字节码 `tschipp/carryon/common/command/CommandCarryOn`。
 //! 改动：`place` 到下一刻才放；`debug` 的 NBT 写内部数据的调试文字，模型替换和自定义条件没有实现，所以没有那两行；不写进日志。
-//! 照搬的现象：`clear`、`place` 数的是目标玩家的人数，空着手也算。
+//! 照搬的现象：`clear`、`place` 空着手也算一件。
+//! 和原件不一样：选到几个人时一人说一行「1 Item」，原件合成一行说人数。
 
 use crate::data::{Carry, Data};
 use modapi::{ArgumentType, CommandSource};
@@ -18,46 +19,38 @@ pub fn register(r: &mut Registrar, d: Data) {
         disp.register(
             literal("carryon")
                 .then(literal("debug").executes(move |c| debug(c, d)))
-                .then(literal("clear").executes(move |c| clear(c, d, 1)))
-                .then(literal("clear").then(argument("target", ArgumentType::Players).requires(gamemaster).executes(move |c| {
-                    let n = c.get_players("target")?.len();
-                    clear(c, d, n)
-                })))
-                .then(literal("place").requires(gamemaster).executes(move |c| place(c, d, 1)))
-                .then(literal("place").then(argument("target", ArgumentType::Players).requires(gamemaster).executes(move |c| {
-                    let n = c.get_players("target")?.len();
-                    place(c, d, n)
-                }))),
+                .then(literal("clear").executes(move |c| clear(c, d)))
+                .then(literal("clear").then(argument("target", ArgumentType::Players).requires(gamemaster).executes_on("target", move |c| clear(c, d))))
+                .then(literal("place").requires(gamemaster).executes(move |c| place(c, d)))
+                .then(literal("place").then(argument("target", ArgumentType::Players).requires(gamemaster).executes_on("target", move |c| place(c, d)))),
         );
     });
 }
 
-/// `Cleared 1 Item!`、`Cleared 2 Items!`
-fn counted(verb: &str, n: usize) -> Text {
-    Text::literal(if n == 1 { format!("{verb} 1 Item!") } else { format!("{verb} {n} Items!") })
-}
-
-/// `handleClear`：搬着的东西直接没了；缓慢只在搬着东西时去掉。单人游戏里目标玩家就是执行者。
-fn clear(c: &mut CommandContext, d: Data, n: usize) -> Result<i32, CommandError> {
+/// `handleClear`：搬着的东西直接没了；缓慢只在搬着东西时去掉。
+fn clear(c: &mut CommandContext, d: Data) -> Result<i32, CommandError> {
+    c.source.player()?;
     if !c.ctx.data(Holder::Player, d.carry).is_none() {
         c.ctx.cmd(Cmd::RemoveEffect(Effect::Slowness));
     }
     c.ctx.cmd(d.set_carry(Carry::None));
-    c.send_success(counted("Cleared", n));
+    c.send_success(Text::literal("Cleared 1 Item!"));
     Ok(1)
 }
 
 /// `handlePlace`、`PlacementHandler.placeCarried`：缓慢总是去掉。
-fn place(c: &mut CommandContext, d: Data, n: usize) -> Result<i32, CommandError> {
+fn place(c: &mut CommandContext, d: Data) -> Result<i32, CommandError> {
+    c.source.player()?;
     let s = c.ctx.data(Holder::Player, d.state);
     c.ctx.cmd(d.set_state(crate::data::State { place: true, ..s }));
     c.ctx.cmd(Cmd::RemoveEffect(Effect::Slowness));
-    c.send_success(counted("Placed", n));
+    c.send_success(Text::literal("Placed 1 Item!"));
     Ok(1)
 }
 
 /// `handleDebug`
 fn debug(c: &mut CommandContext, d: Data) -> Result<i32, CommandError> {
+    c.source.player()?;
     let lines = match c.ctx.data(Holder::Player, d.carry) {
         Carry::None => return Ok(0),
         Carry::Block(b) => {

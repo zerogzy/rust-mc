@@ -206,7 +206,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
     let b = r.block("chicken_cage", p, Cage(menu));
     all.push(r.block_item_with(b, ItemProps::of().stacks_to(1), crate::items::Hint(&["chicken_cage.capture", "chicken_cage.care", "chicken_cage.automation", "chicken_cage.starvation"])).item);
     // 引擎的方块实体最少 9 格，只用前三格
-    let ty = BlockEntityType::new(vec![b], 9, "farmers_dislikes.gui.chicken_cage").data::<Hen>().not_container().pre_remove_side_effects(|c, p, state| {
+    let ty = BlockEntityType::new(vec![b], 9, "farmers_dislikes.gui.chicken_cage").data::<Hen>().synced().not_container().pre_remove_side_effects(|c, p, state| {
         let Some(hen) = c.data::<Hen>(p).cloned() else { return };
         if reg().is(state, "occupied", "true") && hen.health > 0 {
             c.cmd(crate::animals::freed(p.as_dvec3() + DVec3::new(0.5, 0.05, 0.5), hen.food, hen.health as f32 / 2.0));

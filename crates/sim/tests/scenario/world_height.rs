@@ -11,8 +11,8 @@
 use glam::{DVec3, IVec3};
 use modtest::block;
 use modtest::commandhost::{CommandGame, TestHost};
-use sim::commands::{Host, Outcome, TitleCmd};
-use sim::hooks::command::PermissionLevel;
+use sim::commands::{Host, Outcome, Titled};
+use sim::hooks::command::{PermissionLevel, Text};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::{Env, Kind, Land, Mobs};
@@ -98,16 +98,16 @@ impl Host for DeepHost<'_> {
     fn give(&mut self, s: Stack) -> u8 {
         self.rest.give(s)
     }
-    fn message(&mut self, text: String, color: Option<u32>) {
-        self.rest.message(text, color)
+    fn message(&mut self, text: Text) {
+        self.rest.message(text)
     }
-    fn title(&mut self, t: TitleCmd) {
+    fn title(&mut self, t: Titled) {
         self.rest.title(t)
     }
     fn translate(&self, key: &str, args: &[String]) -> String {
         self.rest.translate(key, args)
     }
-    fn item_name(&self, id: BlockId) -> String {
+    fn item_name(&self, id: BlockId) -> Text {
         self.rest.item_name(id)
     }
     fn spawn_point(&self) -> DVec3 {

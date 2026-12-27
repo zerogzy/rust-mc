@@ -195,11 +195,14 @@ impl Tiles {
             self.touched_at = Instant::now();
             self.baker.set_edits(Edits { version: self.version, map: level.edits().clone() }, &changed);
             for &(cx, cz) in &changed {
-                let keys = level.edits().get(&(cx, cz));
-                let (lo, hi) = keys.into_iter().flat_map(|e| e.keys()).fold((256, 0), |(a, b), &k| {
-                    let y = world::height::uncell(k).1;
-                    (a.min(y), b.max(y))
-                });
+                let (lo, hi) = match level.edits().get(&(cx, cz)).filter(|e| !e.is_empty()) {
+                    Some(e) => e.keys().fold((256, 0), |(a, b), &k| {
+                        let y = world::height::uncell(k).1;
+                        (a.min(y), b.max(y))
+                    }),
+                    // 只知道变了：照粗的数据画的时候不记改过哪里（openspec 变更 remote-sketch）
+                    None => (terrain.height().min_y(), terrain.height().min_y() + terrain.height().height()),
+                };
                 self.spoil(cx, cz, lo - 16, hi + 16);
             }
         }

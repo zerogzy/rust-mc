@@ -19,18 +19,18 @@ pub fn draw(g: &mut dyn GuiGraphics, p: &dyn LocalPlayer) {
     let mut y = TOP;
     for s in charms.filter_map(|(_, (s, _))| *s) {
         y += match s.name() {
-            "filled_map" => map(g, p, level, &s, y),
+            "filled_map" => map(g, level, &s, y),
             _ => line(g, p, level, &s, y),
         };
     }
 }
 
 /// 一张地图和自己的箭头，返回占多高；没有这张图不占。
-fn map(g: &mut dyn GuiGraphics, p: &dyn LocalPlayer, level: &dyn ClientLevel, s: &Stack, y: i32) -> i32 {
+fn map(g: &mut dyn GuiGraphics, level: &dyn ClientLevel, s: &Stack, y: i32) -> i32 {
     let Some(m) = level.map_data(s.tag) else { return 0 };
     g.fill(3, y, MAP + 7, y + MAP + 4, 0xFF5B_4632);
     g.fill(4, y + 1, MAP + 6, y + MAP + 3, 0xFFD6_BE96);
-    g.map(s.tag, m, 5, y + 2, MAP, Some(p.position()));
+    g.map(s.tag, m, 5, y + 2, MAP);
     MAP + 7
 }
 
