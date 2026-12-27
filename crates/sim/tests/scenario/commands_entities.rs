@@ -17,6 +17,9 @@ use sim::mob::{Kind, Mob, flag};
 
 // ---------------- 辅助 ----------------
 
+/// 只有一个玩家时他的实体。
+const ME: EntityId = EntityId::Player(sim::mob::PLAYER);
+
 /// 离线模式下 `Player` 的 UUID（`UUID.nameUUIDFromBytes("OfflinePlayer:Player")`）。
 const PLAYER_UUID: &str = "a01e3843-e521-3998-958a-f459800e4d11";
 const PLAYER_UUID_INTS: [i32; 4] = [-1608632253, -450807400, -1786055591, -2146546415];
@@ -118,12 +121,12 @@ fn player_uuid_is_offline_uuid() {
     let mut g = CommandGame::new();
     assert_eq!(PLAYER_NAME, "Player", "前提：玩家叫 Player");
     assert_eq!(query(&mut g, "@s", "UUID"), entity_query("Player", "[I; -1608632253, -450807400, -1786055591, -2146546415]"));
-    assert_eq!(g.commands.uuid_of(EntityId::Player), Some(PLAYER_UUID_INTS));
+    assert_eq!(g.commands.uuid_of(ME), Some(PLAYER_UUID_INTS));
     // 四个数的数组，读数返回长度
     assert_eq!(g.ok("data get entity @s UUID"), 4);
     // 写成字符串能选到玩家自己
     assert_eq!(g.ok(&format!("tag {PLAYER_UUID} add me")), 1);
-    assert!(has_tag(&g, EntityId::Player, "me"));
+    assert!(has_tag(&g, ME, "me"));
 }
 
 /// 能力 commands-entities / 实体的 UUID / 用 UUID 选实体
@@ -147,7 +150,7 @@ fn select_by_uuid() {
     assert_eq!(g.ok(&format!("tag {u} add x")), 1);
     assert!(has_tag(&g, EntityId::Mob(pig), "x"));
     assert!(!has_tag(&g, EntityId::Mob(other), "x"));
-    assert!(!has_tag(&g, EntityId::Player, "x"));
+    assert!(!has_tag(&g, ME, "x"));
     assert_eq!(g.ok("execute if entity @e[tag=x]"), 1);
     // NBT 里的 UUID 是同一个
     assert_eq!(query(&mut g, &u, "UUID"), entity_query("entity.minecraft.pig", &ints(ints_of)));
@@ -1173,12 +1176,12 @@ fn on_owner() {
     let o = g.run("execute as @e[type=wolf] on owner run tag @s add o");
     assert!(o.error.is_none(), "{:?}", o.error);
     assert!(o.results.is_empty(), "{:?}", o.results);
-    assert!(!has_tag(&g, EntityId::Player, "o"));
+    assert!(!has_tag(&g, ME, "o"));
     assert_eq!(g.fail("data get entity @e[type=wolf,limit=1] Owner"), "arguments.nbtpath.nothing_found");
 
     g.host.game.mobs.list.iter_mut().find(|m| m.id == wolf).unwrap().set(flag::TAME, true);
     assert_eq!(g.ok("execute as @e[type=wolf] on owner run tag @s add o"), 1);
-    assert!(has_tag(&g, EntityId::Player, "o"));
+    assert!(has_tag(&g, ME, "o"));
     assert!(!has_tag(&g, EntityId::Mob(wolf), "o"), "标签加到了狼身上");
     // `TamableAnimal` 的 Owner 是主人的 UUID
     assert_eq!(query(&mut g, "@e[type=wolf,limit=1]", "Owner"), entity_query("entity.minecraft.wolf", &ints(PLAYER_UUID_INTS)));
@@ -1192,7 +1195,7 @@ fn on_owner() {
     g.mob(Kind::Pig, DVec3::new(-3.5, 64.0, 0.5));
     let o = g.run("execute as @e[type=pig] on owner run tag @s add p");
     assert!(o.error.is_none() && o.results.is_empty(), "{o:?}");
-    assert!(!has_tag(&g, EntityId::Player, "p"));
+    assert!(!has_tag(&g, ME, "p"));
 }
 
 /// 能力 commands-entities / execute on / 骑着
@@ -1209,12 +1212,12 @@ fn on_vehicle_passengers_controller() {
 
     assert_eq!(g.ok("execute on vehicle run tag @s add v"), 1);
     assert!(has_tag(&g, EntityId::Mob(pig), "v"));
-    assert!(!has_tag(&g, EntityId::Mob(other), "v") && !has_tag(&g, EntityId::Player, "v"));
+    assert!(!has_tag(&g, EntityId::Mob(other), "v") && !has_tag(&g, ME, "v"));
 
     assert_eq!(g.ok("execute as @e[type=pig] on passengers run tag @s add p"), 1);
-    assert!(has_tag(&g, EntityId::Player, "p"));
+    assert!(has_tag(&g, ME, "p"));
     assert_eq!(g.ok("execute as @e[type=pig] on controller run tag @s add c"), 1);
-    assert!(has_tag(&g, EntityId::Player, "c"));
+    assert!(has_tag(&g, ME, "c"));
     for pig in [pig, other] {
         assert!(!has_tag(&g, EntityId::Mob(pig), "p") && !has_tag(&g, EntityId::Mob(pig), "c"));
     }
@@ -1224,7 +1227,7 @@ fn on_vehicle_passengers_controller() {
     g.host.game.held = None;
     let o = g.run("execute as @e[type=pig] on controller run tag @s add c2");
     assert!(o.error.is_none() && o.results.is_empty(), "{o:?}");
-    assert!(!has_tag(&g, EntityId::Player, "c2"));
+    assert!(!has_tag(&g, ME, "c2"));
     assert_eq!(g.ok("execute as @e[type=pig] on passengers run tag @s add p2"), 1);
 
     // 下来以后都没有了
@@ -1233,7 +1236,7 @@ fn on_vehicle_passengers_controller() {
         let o = g.run(line);
         assert!(o.error.is_none() && o.results.is_empty(), "{line}：{o:?}");
     }
-    assert!(g.commands.tags(EntityId::Player).is_some_and(|t| !t.contains("x")));
+    assert!(g.commands.tags(ME).is_some_and(|t| !t.contains("x")));
 }
 
 /// 能力 commands-entities / execute on / 没有这个关系
@@ -1277,15 +1280,15 @@ fn on_leasher_and_target() {
     let wolf = g.mob(Kind::Wolf, DVec3::new(-3.5, 64.0, 0.5));
     g.host.game.mobs.list.iter_mut().find(|m| m.id == cow).unwrap().leash = Some(sim::mob::Tie::Player);
     assert_eq!(g.ok("execute as @e[type=cow] on leasher run tag @s add l"), 1);
-    assert!(has_tag(&g, EntityId::Player, "l"));
+    assert!(has_tag(&g, ME, "l"));
 
     g.host.game.mobs.list.iter_mut().find(|m| m.id == wolf).unwrap().target = cow;
     assert_eq!(g.ok("execute as @e[type=wolf] on target run tag @s add t"), 1);
     assert!(has_tag(&g, EntityId::Mob(cow), "t"));
-    assert!(!has_tag(&g, EntityId::Player, "t") && !has_tag(&g, EntityId::Mob(wolf), "t"));
+    assert!(!has_tag(&g, ME, "t") && !has_tag(&g, EntityId::Mob(wolf), "t"));
     g.host.game.mobs.list.iter_mut().find(|m| m.id == wolf).unwrap().target = sim::mob::PLAYER;
     assert_eq!(g.ok("execute as @e[type=wolf] on target run tag @s add t2"), 1);
-    assert!(has_tag(&g, EntityId::Player, "t2"));
+    assert!(has_tag(&g, ME, "t2"));
 }
 
 // ---------------- 原版的实体类型标签 ----------------

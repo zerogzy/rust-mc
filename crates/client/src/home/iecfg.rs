@@ -3,7 +3,6 @@
 //! 都是 ClientBlockEntityScreen：没有底图，只有按钮；点了就把新的方块状态发回去（MessageBlockEntitySync → ie_configure_rs）。
 
 use glam::IVec3;
-use sim::level::Level;
 use sim::tech::ie::{DYES, board_setting, has_config, rs_rx, rs_tx, timer_setting};
 use sim::tech::{Rs, Tk, tk};
 use world::BlockId;
@@ -14,6 +13,7 @@ use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
+use crate::replica::block_entity::BlockEntities;
 
 /// DyeColor.getTextColor。
 const DYE_TEXT: [u32; 16] = [0xFFFFFF, 0xFF681F, 0xFF00FF, 0x9AC0CD, 0xFFFF00, 0xBFFF00, 0xFF69B4, 0x808080, 0xD3D3D3, 0x00FFFF, 0xA020F0, 0x0000FF, 0x8B4513, 0x00FF00, 0xFF0000, 0x000000];
@@ -58,9 +58,9 @@ const FIREWORK: [u32; 16] = [0xF0F0F0, 0xEB8844, 0xC354CD, 0x6689D3, 0xDECF2A, 0
 const SOUNDS: [&str; 3] = ["siren", "klaxon", "buzzer"];
 
 impl RsConfig {
-    pub fn new(pos: IVec3, id: BlockId, lv: &Level) -> Self {
+    pub fn new(pos: IVec3, id: BlockId, seen: &BlockEntities) -> Self {
         let kind = if let Tk::Rs(k) = tk(id) { k } else { Rs::Conn };
-        let v = lv.entities.get(&pos).and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
+        let v = seen.get(pos).and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
         // init：settings 里各输出的反相
         let invert = std::array::from_fn(|o| board_setting(&v, o).is_some_and(|s| s.1));
         Self { pos, id, kind, v, drag: false, open: false, invert, plug: None, sel_text: 0.0 }
@@ -180,12 +180,12 @@ impl RsConfig {
         reg().is(self.id, "io", "out")
     }
 
-    pub fn frame(&mut self, lv: &Level, get: &dyn Fn(IVec3) -> BlockId) {
+    pub fn frame(&mut self, seen: &BlockEntities, get: &dyn Fn(IVec3) -> BlockId) {
         let id = get(self.pos);
         if has_config(id) {
             self.id = id;
         }
-        let now = lv.entities.get(&self.pos).and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
+        let now = seen.get(self.pos).and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
         let k = self.slider_range().3;
         let keep = self.v[k];
         self.v = now;

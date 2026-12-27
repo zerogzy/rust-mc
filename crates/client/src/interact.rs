@@ -17,6 +17,18 @@ use sim::level::Level;
 use sim::player::{GameMode, Player};
 use sim::things::Target;
 
+/// 谁来做这些动作：单人是权威的一半，当场做；联机是 `predict::blocks::Predictor`，先在副本上做、再发上去。
+pub trait Takes<W> {
+    #[allow(clippy::too_many_arguments)]
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) -> ::game::Outcome;
+}
+
+impl<W: EditWorld> Takes<W> for Hands {
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) -> ::game::Outcome {
+        Hands::act(self, a, p, inv, w, lv, b)
+    }
+}
+
 #[derive(Default)]
 pub struct Interact {
     attack_clicks: u32,
@@ -33,6 +45,8 @@ pub struct Interact {
     input: Option<(sim::player::Keys, Option<IVec3>, bool, bool, Option<Look>)>,
     /// 按住的键（每刻由 Controller 给；测试台不给，都是松开的）。
     pub keys: sim::player::Keys,
+    /// 画面里别的玩家：编号、身体（联机时每刻由 Controller 给，活着又不旁观的）。
+    pub people: Vec<(u32, sim::Aabb)>,
     /// 这一刻 pick 的结果（动作用）。
     tick_hit: Option<BlockHit>,
     /// 准星指着的动物（编号）。
@@ -88,7 +102,7 @@ impl Interact {
 
     /// 一刻里的前一半：看准星，把变了的输入、松开的右键告诉权威一侧。
     #[allow(clippy::too_many_arguments)]
-    pub fn input(&mut self, hands: &mut Hands, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+    pub fn input<W: EditWorld>(&mut self, hands: &mut impl Takes<W>, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) {
         macro_rules! act {
             ($a:expr) => {
                 hands.act($a, p, inv, w, lv, b)
@@ -112,7 +126,7 @@ impl Interact {
 
     /// 一刻里的后一半：权威一侧手上的事开了头以后交点击。`busy` = 手上正忙，这一刻的点击不算数。
     #[allow(clippy::too_many_arguments)]
-    pub fn clicks(&mut self, busy: bool, hands: &mut Hands, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
+    pub fn clicks<W: EditWorld>(&mut self, busy: bool, hands: &mut impl Takes<W>, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) {
         macro_rules! act {
             ($a:expr) => {
                 hands.act($a, p, inv, w, lv, b)
@@ -250,8 +264,7 @@ impl Interact {
         if p.mode == GameMode::Spectator {
             return;
         }
-        let long = if p.vitals.has(sim::vitals::Effect::LongReach) { 3.0 } else { 0.0 };
-        let (eye, dir, range) = ray(p, 1.0, if p.mode == GameMode::Creative { 5.0 } else { 3.0 } + long, self.look);
+        let (eye, dir, range) = ray(p, 1.0, p.entity_range(), self.look);
         let mut near = self.tick_hit.map_or(f64::MAX, |h| h.point.distance(eye));
         if let Some((i, d)) = b.mobs.pick(eye, dir, range, b.ride)
             && d < near
@@ -264,7 +277,8 @@ impl Interact {
         });
         let knots = b.mobs.pick_knot(eye, dir, range).map(|(k, d)| (Pointed::Knot(k), d));
         let pails = b.mobs.pick_pail(eye, dir, range).map(|(k, d)| (Pointed::Pail(k), d));
-        for (t, d) in things.into_iter().chain(knots).chain(pails) {
+        let people = self.people.iter().filter_map(|(id, b)| Some((Pointed::Player(*id), b.ray(eye, eye + dir * range)? * range))).min_by(|a, b| a.1.total_cmp(&b.1));
+        for (t, d) in things.into_iter().chain(knots).chain(pails).chain(people) {
             if d < near {
                 (self.tick_thing, self.tick_mob, self.tick_hit, near) = (Some((t, eye + dir * d)), None, None, d);
             }

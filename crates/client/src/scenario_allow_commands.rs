@@ -11,14 +11,14 @@
 //! - 断言"没有"的地方都有对照：只把 `allow_commands` 打开，同样的操作就有。
 
 use crate::camera::Controller;
-use crate::commands::{Reply, hints, say};
+use crate::commands::{Reply, say};
 use crate::gui::Gui;
 use crate::gui::chat::{RED, WHITE};
 use crate::gui::menu::{Cmd, Menu, NewWorld, world_line};
 use crate::options::Options;
 use crate::save::{self, testkit::temp_root};
 use crate::session::{self, Config, Info, Opened};
-use crate::testkit::{Flat, in_child};
+use crate::testkit::{Flat, hints, in_child};
 use glam::DVec3;
 use sim::Blocks;
 use sim::hooks::command::{PermissionLevel, Text, literal};
@@ -275,7 +275,7 @@ fn denied_command_is_unknown() {
 #[test]
 fn denied_commands_are_not_suggested() {
     let mut c = controller(&[], false);
-    let list = hints("", &c);
+    let list = hints("", &mut c);
     for name in ["setblock", "gamemode"] {
         assert!(!has(&list, name), "不允许作弊时不应列出 {name}：{list:?}");
     }
@@ -283,7 +283,7 @@ fn denied_commands_are_not_suggested() {
 
     // 对照：只打开开关，两条都有
     c.game.allow_commands = true;
-    let list = hints("", &c);
+    let list = hints("", &mut c);
     for name in ["setblock", "gamemode", "random"] {
         assert!(has(&list, name), "对照：允许作弊时应列出 {name}：{list:?}");
     }
@@ -326,7 +326,7 @@ fn denied_mod_command_is_unknown() {
     assert_eq!(lines(&mut c, &mut w, "/rmcopen"), vec![("open ok".to_string(), WHITE)], "要 0 级的应照常执行");
     assert_eq!(take_calls(), ["open"], "要 0 级的应正好执行 1 次");
     // 需求正文：模组指令的补全也看它
-    let list = hints("", &c);
+    let list = hints("", &mut c);
     assert!(!has(&list, "rmcadmin") && has(&list, "rmcopen"), "补全里应只有要 0 级的那条：{list:?}");
 
     // 对照：只打开开关，要 2 级的也执行

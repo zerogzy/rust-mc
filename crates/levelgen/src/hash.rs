@@ -24,7 +24,7 @@ pub fn md5(input: &[u8]) -> [u8; 16] {
                 2 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let k = (((i + 1) as f64).sin().abs() * 4294967296.0) as u32;
+            let k = (libm::sin((i + 1) as f64).abs() * 4294967296.0) as u32;
             let t = a.wrapping_add(f).wrapping_add(k).wrapping_add(w[g]).rotate_left(S[i / 16][i % 4]);
             (a, d, c, b) = (d, c, b, b.wrapping_add(t));
         }

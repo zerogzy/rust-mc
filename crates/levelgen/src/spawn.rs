@@ -42,8 +42,8 @@ impl Finder {
         let (mut angle, mut radius) = (0.0f32, step);
         let from = self.best.0;
         while radius <= max_radius {
-            let x = from[0] + ((angle as f64).sin() * radius as f64) as i32;
-            let z = from[1] + ((angle as f64).cos() * radius as f64) as i32;
+            let x = from[0] + (libm::sin(angle as f64) * radius as f64) as i32;
+            let z = from[1] + (libm::cos(angle as f64) * radius as f64) as i32;
             let candidate = self.fitness(x, z);
             if candidate.1 < self.best.1 {
                 self.best = candidate;

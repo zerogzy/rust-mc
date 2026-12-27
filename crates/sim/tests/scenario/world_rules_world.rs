@@ -602,7 +602,7 @@ fn sand_on_slab(drops: Option<i32>) -> (usize, Vec<(&'static str, u8)>, bool) {
     g.world.set(slab, block("stone_slab"));
     assert_eq!(reg().get(g.world.block(slab), "type"), Some("bottom"), "前提：(8,64,8) 是下半砖");
     let pos = DVec3::new(8.5, 67.0, 8.5);
-    g.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: block("sand"), time: 0, fall: 0.0 });
+    g.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: block("sand"), time: 0, fall: 0.0, key: 0 });
     assert_eq!(g.lv.falling.len(), 1, "前提：有一格下落的沙子");
     assert!(dropped(&g).is_empty(), "前提：地上没有掉落物");
     g.tick(60);

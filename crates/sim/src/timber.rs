@@ -40,6 +40,12 @@ impl Timber {
 }
 
 impl Timber {
+    /// 联机的副本：只用来画，不走。
+    #[allow(clippy::too_many_arguments)]
+    pub fn replica(id: u32, pos: DVec3, dir: DVec3, angle: f64, cells: Arc<Vec<(IVec3, BlockId)>>, branches: usize, origin: IVec3, hinge: DVec3) -> Timber {
+        Timber { id, pos, old: pos, dir, angle, angle_o: angle, spin: 0.0, fall: 0.0, cells, branches, origin, hinge, height: 1.0, age: 0 }
+    }
+
     /// 存档时还没倒完：当成已经散开的原木（落下的方块）。
     pub fn logs(&self) -> Vec<(DVec3, BlockId)> {
         let n = (self.cells[..self.branches].iter().map(|c| volume(branch::of(c.1).unwrap())).sum::<f32>().round() as usize).clamp(1, 64);
