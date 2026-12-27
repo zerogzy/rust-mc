@@ -40,7 +40,6 @@ impl Mounts {
     }
 
     /// 被拉回过几次。
-    #[cfg(test)]
     pub fn pulls(&self) -> i32 {
         self.pulls
     }

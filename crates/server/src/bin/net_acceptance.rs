@@ -2,7 +2,7 @@
 //! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
 //!
 //! `mods`（QUIC）、`mods-ws`（WebSocket）两轮三个进程都装着 `run/mods/` 里的 jar，别的几轮都不装。
-//! 每一轮的每个进程都另外装上默认不装的枪（[`installed`]）。
+//! 每一轮的每个进程都另外装上默认不装的枪和驯鹿（[`installed`]）。
 //!
 //! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
 //!
@@ -194,10 +194,10 @@ impl Server {
     }
 }
 
-/// `--mods` 写什么：默认装的，加上默认不装的枪，两项开枪的要用。它只装写上的，所以默认的也要写。
+/// `--mods` 写什么：默认装的，加上默认不装的枪和驯鹿：两项开枪的、骑乘的几项要用。它只装写上的，所以默认的也要写。
 fn installed() -> String {
     let default = modload::selected(None).expect("默认的列表里没有错的 id");
-    default.iter().map(|m| m.id).chain(["pointblank"]).collect::<Vec<_>>().join(",")
+    default.iter().map(|m| m.id).chain(["pointblank", "betteranimalsplus"]).collect::<Vec<_>>().join(",")
 }
 
 struct Client {
@@ -221,6 +221,11 @@ impl Client {
 
     fn ask(&mut self, line: &str, limit: Duration) -> Result<Value, String> {
         self.process.write(line)?;
+        self.answer(line, limit)
+    }
+
+    /// 等 `line` 的回答。
+    fn answer(&mut self, line: &str, limit: Duration) -> Result<Value, String> {
         let answer = self.process.wait(limit, |l| l.strip_prefix("@@").map(str::to_string)).map_err(|e| format!("{} {line}：{e}", self.name))?;
         let v: Value = serde_json::from_str(&answer).map_err(text)?;
         match v["error"].as_str() {
@@ -527,7 +532,6 @@ fn fire(a: &mut Client, b: &mut Client, at: [f64; 3]) -> Check {
 
 /// `a` 从 `from` 往南按住 `keys` 走三秒：服务器一次都没有挪过他，走出去了，`b` 看到他停在同一处。
 fn walk(a: &mut Client, b: &mut Client, from: [f64; 3], keys: &str) -> Check {
-    const STATE: &str = "state 0 0 0";
     a.stand(from, "survival")?;
     a.act(&format!("look {} {} {}", from[0], from[1] + 1.62, from[2] + 40.0))?;
     let before = a.ask(STATE, PATIENCE)?;
@@ -716,6 +720,8 @@ fn online(round:&'static str) -> Result<u32, String> {
     // 先开着，和服务器一起等
     let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
     let mut server = Server::start(&dir.0, way, "")?;
+    // 人还没进来就关：开局刷出来的棕熊会咬死人，后面全跟着败
+    server.console("gamerule spawn_mobs false")?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -728,6 +734,8 @@ fn online(round:&'static str) -> Result<u32, String> {
         server.console("op Alice")?;
         server.console("op Bob")?;
         together(&mut report, &mut a, Some(&mut b), FLAT_FEET);
+
+        riding(&mut report, &mut a, &mut b, &address);
 
         if mods {
             let t = Instant::now();
@@ -774,6 +782,196 @@ fn online(round:&'static str) -> Result<u32, String> {
         b.process.print_tail("Bob");
     }
     Ok(report.wrong)
+}
+
+const STATE: &str = "state 0 0 0";
+
+fn place(v: &Value) -> Option<[f64; 3]> {
+    serde_json::from_value(v.clone()).ok()
+}
+
+/// 画面里编号是 `id` 的驯鹿在哪。
+fn deer_at(v: &Value, id: u64) -> Option<[f64; 3]> {
+    v["deer"].as_array()?.iter().find(|d| d["id"] == id).and_then(|d| place(&d["pos"]))
+}
+
+fn deer_count(v: &Value) -> usize {
+    v["deer"].as_array().map_or(0, Vec::len)
+}
+
+/// 画面里的 `name`。
+fn other<'a>(v: &'a Value, name: &str) -> Option<&'a Value> {
+    v["others"].as_array()?.iter().find(|o| o["name"] == name)
+}
+
+/// 水平方向差多远。
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).hypot(a[2] - b[2])
+}
+
+/// 骑乘的几项（openspec 变更 acceptance-ride）。没有原版的马，用骑法一样的驯鹿（模组 `betteranimalsplus`）。
+fn riding(report: &mut Report, a: &mut Client, b: &mut Client, address: &str) {
+    let y = FLAT_FEET as f64;
+    let (one, two) = ([80.5, y, 0.5], [86.5, y, 0.5]);
+    let (mut first, mut second) = (0, 0);
+
+    let t = Instant::now();
+    let r = saddle_up(a, b, one, true).map(|id| first = id);
+    if !report.note("骑上坐骑，别人看得到", t, r) {
+        return;
+    }
+    for (item, keys) in [("骑着走不被拉回", "forward"), ("骑着按疾跑不被拉回", "forward+sprint"), ("骑着边走边跳不被拉回", "jump")] {
+        let t = Instant::now();
+        let r = ride(a, b, first, keys);
+        report.note(item, t, r);
+    }
+    let t = Instant::now();
+    let r = get_off(a, b, first);
+    report.note("下坐骑，别人看得到", t, r);
+
+    let t = Instant::now();
+    let r = saddle_up(a, b, one, true).map(|id| first = id).and_then(|()| saddle_up(b, a, two, false).map(|id| second = id));
+    let r = r.and_then(|()| {
+        let (mine, theirs) = (first, second);
+        a.until("自己和 Bob 各骑一只", [0; 3], PATIENCE, |v| v["ride"] == mine && on_back(v, "Bob", theirs))?;
+        b.until("自己和 Alice 各骑一只", [0; 3], PATIENCE, |v| v["ride"] == theirs && on_back(v, "Alice", mine))?;
+        ride(b, a, theirs, "forward")
+    });
+    if !report.note("两个人都骑着", t, r) {
+        return;
+    }
+
+    let t = Instant::now();
+    let left = b.ask(STATE, PATIENCE).map(|v| place(&v["pos"]).unwrap_or_default());
+    let r = b.act("exit").and_then(|()| a.until("Bob 和他的坐骑都没了，自己还骑着", [0; 3], PATIENCE, |v| {
+        other(v, "Bob").is_none() && deer_at(v, second).is_none() && deer_count(v) == 1 && v["ride"] == first && deer_at(v, first).is_some()
+    }));
+    report.note("骑着断线，坐骑跟着走", t, r);
+
+    let t = Instant::now();
+    let r = b.join(address).and_then(|()| left).and_then(|left| {
+        b.until("重进时骑在自己的坐骑背上", [0; 3], PATIENCE, |v| v["ride"].is_u64() && place(&v["pos"]).is_some_and(|p| apart(p, left) < 1.0) && deer_count(v) == 2 && on_back(v, "Alice", first))?;
+        // 放回来的是新的编号
+        let theirs = b.ask(STATE, PATIENCE)?["ride"].as_u64().ok_or("又下来了")?;
+        a.until("Bob 骑着回来了", [0; 3], PATIENCE, |v| on_back(v, "Bob", theirs) && deer_count(v) == 2 && v["ride"] == first)?;
+        ride(b, a, theirs, "forward")?;
+        get_off(b, a, theirs)?;
+        get_off(a, b, first)
+    });
+    report.note("重进时还骑着", t, r);
+}
+
+/// `v` 的画面里 `name` 正在编号 `id` 的驯鹿背上。
+fn on_back(v: &Value, name: &str, id: u64) -> bool {
+    let at = other(v, name).filter(|o| o["ride"] == id).and_then(|o| place(&o["pos"]));
+    at.zip(deer_at(v, id)).is_some_and(|(p, d)| apart(p, d) < 0.05 && p[1] > d[1])
+}
+
+/// `a` 在 `at` 叫出一只驯鹿，空手右键骑上去，`b` 看到了。返回它的编号。`alone` = 先清掉附近原有的，`b` 也站过来。
+fn saddle_up(a: &mut Client, b: &mut Client, at: [f64; 3], alone: bool) -> Result<u64, String> {
+    a.act("slot 8")?;
+    a.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    if alone {
+        // 趁还在旧的那只旁边清掉它：走远了看不见，分不清是没了还是没看到
+        a.act("command kill @e[type=betteranimalsplus:reindeer]")?;
+        a.until("没有驯鹿", [0; 3], PATIENCE, |v| deer_count(v) == 0)?;
+        b.stand([at[0] - 6.0, at[1], at[2]], "survival")?;
+    }
+    a.stand(at, "survival")?;
+    let before: Vec<u64> = a.ask(STATE, PATIENCE)?["deer"].as_array().into_iter().flatten().filter_map(|d| d["id"].as_u64()).collect();
+    a.act(&format!("command summon betteranimalsplus:reindeer {} {} {}", at[0], at[1], at[2] + 2.0))?;
+    let fresh = |v: &Value| v["deer"].as_array().into_iter().flatten().filter_map(|d| d["id"].as_u64()).find(|id| !before.contains(id));
+    a.until("叫出来的驯鹿", [0; 3], PATIENCE, |v| fresh(v).is_some())?;
+    // 它自己会走动，点空了就走过去再点
+    let end = Instant::now() + 2 * PATIENCE;
+    loop {
+        let v = a.ask(STATE, PATIENCE)?;
+        let id = fresh(&v).ok_or("驯鹿不见了")?;
+        if v["ride"] == id {
+            let name = a.name;
+            b.until(&format!("{name} 在驯鹿 {id} 背上"), [0; 3], PATIENCE, |v| on_back(v, name, id))?;
+            return Ok(id);
+        }
+        if Instant::now() >= end {
+            return Err(format!("{} 点了二十秒也没骑上，现在是 {v}", a.name));
+        }
+        let d = deer_at(&v, id).ok_or("驯鹿不见了")?;
+        if place(&v["pos"]).is_none_or(|p| apart(p, d) > 2.5) {
+            a.act(&format!("command tp {} {} {}", d[0], d[1], d[2] - 2.0))?;
+        }
+        a.click([d[0], d[1] + 1.0, d[2]], "use")?;
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// `a` 骑着 `id` 往南走三秒，`keys` 是 `jump` 时蓄力跳三次：服务器一次也没拉回。`b` 每次看都看到人在坐骑背上，
+/// 看到它一路在动，最后停在同一处。`b` 没骑着时先跟过来，走出视距就看不到了。
+fn ride(a: &mut Client, b: &mut Client, id: u64, keys: &str) -> Check {
+    let before = a.ask(STATE, PATIENCE)?;
+    let from = deer_at(&before, id).ok_or("自己的画面里没有坐骑")?;
+    let p = place(&before["pos"]).ok_or("没有位置")?;
+    if b.ask(STATE, PATIENCE)?["ride"].is_null() {
+        let name = a.name;
+        b.stand([from[0] - 6.0, from[1].round(), from[2]], "survival")?;
+        b.until(&format!("{name} 在坐骑背上"), [0; 3], PATIENCE, |v| on_back(v, name, id))?;
+    }
+    a.act(&format!("look {} {} {}", p[0], p[1] + 1.62, p[2] + 40.0))?;
+    let jump = keys == "jump";
+    // 松开空格才跳
+    let presses = if jump { ["press forward+jump 12", "press forward 16"].repeat(3).into_iter().map(String::from).collect() } else { vec![format!("press {keys} 60")] };
+    let (name, mut seen, mut high) = (a.name, Vec::<[f64; 3]>::new(), 0.0f64);
+    for press in presses {
+        a.process.write(&press)?;
+        // 按着的时候看 `b` 的画面。一次按多久是定的，20 刻一秒
+        let ticks: u64 = press.rsplit(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let end = Instant::now() + Duration::from_millis(ticks * 50);
+        let mut watch = || -> Check {
+            while Instant::now() < end {
+                let v = b.ask(STATE, PATIENCE)?;
+                if !on_back(&v, name, id) {
+                    return Err(format!("路上 {} 看到 {name} 不在坐骑背上：{v}", b.name));
+                }
+                let d = deer_at(&v, id).ok_or("看不到坐骑")?;
+                high = high.max(d[1] - from[1]);
+                seen.push(d);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(())
+        };
+        let watched = watch();
+        // 没看到的也先收走这句回话再报，不然后面的回话都错开一位
+        a.answer(&press, PATIENCE)?;
+        watched?;
+    }
+    // 停稳，也等得到迟来的拉回
+    std::thread::sleep(Duration::from_secs(1));
+    let after = a.ask(STATE, PATIENCE)?;
+    let to = deer_at(&after, id).ok_or("自己的画面里没有坐骑")?;
+    if to[2] - from[2] < 5.0 {
+        return Err(format!("只走了 {:.2} 格", to[2] - from[2]));
+    }
+    if before["pulls"] != after["pulls"] || before["teleport"] != after["teleport"] {
+        return Err(format!("路上被拉回过：坐骑 {} → {}，人 {} → {}", before["pulls"], after["pulls"], before["teleport"], after["teleport"]));
+    }
+    if after["ride"] != id {
+        return Err(format!("走着走着下来了：{after}"));
+    }
+    seen.dedup();
+    if seen.len() < 5 {
+        return Err(format!("{} 只看到坐骑在 {} 个地方", b.name, seen.len()));
+    }
+    if jump && high < 0.5 {
+        return Err(format!("{} 看到坐骑最高只离地 {high:.2} 格", b.name));
+    }
+    b.until(&format!("{name} 和坐骑停在 {to:?}"), [0; 3], PATIENCE, |v| on_back(v, name, id) && v["deer"].as_array().is_some_and(|l| l.iter().any(|d| d["id"] == id && near(&d["pos"], to))))
+}
+
+/// `a` 按潜行下来，`b` 看到坐骑还在、背上没有人。
+fn get_off(a: &mut Client, b: &mut Client, id: u64) -> Check {
+    a.act("press sneak 5")?;
+    a.until("下来了", [0; 3], PATIENCE, |v| v["ride"].is_null())?;
+    let name = a.name;
+    b.until(&format!("{name} 从 {id} 上下来"), [0; 3], PATIENCE, |v| other(v, name).is_some_and(|o| o["ride"].is_null()) && deer_at(v, id).is_some())
 }
 
 /// `a` 放一个走兼容桥的活板门，`b` 空手打开它。
