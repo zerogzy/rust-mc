@@ -29,6 +29,7 @@ pub struct Position {
     pub teleport: i32,
     seq: i32,
     keys: Keys,
+    crawl: bool,
     sprinting: bool,
     gliding: bool,
     /// 上次有变化以后还要报几刻。
@@ -82,12 +83,13 @@ impl Position {
     pub fn walk(&mut self, p: &Player, keys: Keys) -> Option<ServerboundWalk> {
         // 每刻都问，它自己数着刻
         let told = self.walked(p).is_some();
-        if told || self.keys != keys {
-            (self.keys, self.again) = (keys, REPEAT);
+        let crawl = p.crawls();
+        if told || (self.keys, self.crawl) != (keys, crawl) {
+            (self.keys, self.crawl, self.again) = (keys, crawl, REPEAT);
         }
         self.again = self.again.checked_sub(1)?;
         self.seq = self.seq.wrapping_add(1);
-        let Keys { forward, backward, left, right, jump, shift, sprint, crawl, .. } = keys;
+        let Keys { forward, backward, left, right, jump, shift, sprint } = keys;
         let [x, y, z] = p.pos.to_array();
         Some(ServerboundWalk {
             teleport: self.teleport,

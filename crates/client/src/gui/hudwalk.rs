@@ -89,7 +89,7 @@ impl Gui {
                     self.meters_food(cv, p, &mut rng);
                     ctx.right_height += 10;
                 }
-                (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng),
+                (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng, ctx.right_height as f32),
                 (_, CONTEXTUAL_INFO_BAR_BACKGROUND) if !s.no_hotbar => self.contextual_back(cv, p),
                 (_, EXPERIENCE_LEVEL) if !s.no_hotbar => self.experience_level(cv, p),
                 (_, CONTEXTUAL_INFO_BAR) if !s.no_hotbar => self.contextual_front(cv, p),

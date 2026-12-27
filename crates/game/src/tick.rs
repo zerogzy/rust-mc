@@ -630,6 +630,7 @@ impl Game {
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
+        self.player.install_ext(&self.lv.hooks);
         // 自己在客户端走路的人（prediction-move）
         let mut walk = self.walks.take();
         let remote = walk.is_some();
@@ -655,7 +656,7 @@ impl Game {
             } else if self.sleep.is_none() {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
-                self.player.pk.look_at = aim;
+                self.player.aim = aim;
                 match &mut walk {
                     Some(k) => k.step(&mut self.player, &solid, keys, check),
                     None => self.player.tick(&solid, keys, opts),
