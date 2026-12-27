@@ -28,3 +28,7 @@
 - 对着方块搬起以后不取消那一下右键：`carry_on_lift_before_use_on`、`use_on_not_fired_when_carry_on_lifts` 失败（别的模组又收到了一次）。
 - 搬着东西时照样能打：`hit_while_carrying_hurts_sheep`、`interact` 的 `carry_on` 失败。
 - 放回箱子、蜂箱时不带里面的数据：`moves_chest_with_contents`、`hive_keeps_its_bees`、`interact` 的 `carry_on` 失败。
+
+## 视图
+
+调试客户端在平地上跑 `interaction-play:carry`：0 处出错，箱子搬走、放下，里面的圆石和铁剑都在；`carry:block` 手里捧着箱子。
