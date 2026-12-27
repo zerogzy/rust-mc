@@ -14,6 +14,7 @@ use common::*;
 use glam::IVec3;
 use modtest::Game;
 use sim::hooks::{Actor, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload};
+use sim::level::View;
 use sim::place::UP;
 use world::blocks::reg;
 use world::log::Capture;

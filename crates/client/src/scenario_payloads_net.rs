@@ -307,7 +307,7 @@ fn 只发给一个人() {
     h.note.send_to_player(&PlayerRef { name: "Alice".into() }, 1);
     h.note.send_to_all_players(2);
     // 一个一个收，各自收到了什么分得开
-    let mut collect = |g: &mut Guest, server: &mut DedicatedServer| {
+    let collect = |g: &mut Guest, server: &mut DedicatedServer| {
         let mut got = Vec::new();
         g.wait(server, "发给全部的到了", |_| {
             got.append(&mut at_client());
