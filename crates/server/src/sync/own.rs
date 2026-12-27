@@ -3,7 +3,7 @@
 
 use super::entity::{Class, wire};
 use game::Game;
-use protocol::game::entity::ClientboundHurtAnimation;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
 use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
@@ -13,6 +13,7 @@ use protocol::{Component, ConnectionHandle};
 use sim::attribute::{Attrs, number, player_base};
 use sim::text::Text;
 use sim::gamerules::Rule;
+use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
 use std::borrow::Cow;
@@ -20,6 +21,25 @@ use world::id::Identifier;
 
 /// 效果剩下的刻数两边各自往下数，差到这么多才重发。
 const EFFECT_DRIFT: i32 = 20;
+
+/// `entity_event` 里 0 级的编号，后面依次是 1～4 级（`EntityEvent.PERMISSION_LEVEL_ALL`）。
+const PERMISSION_EVENT: u8 = 24;
+
+/// 几级命令权限；比 4 大的算 4。
+pub fn permission(level: u8) -> PermissionLevel {
+    use PermissionLevel::*;
+    [All, Moderators, Gamemasters, Admins, Owners][level.min(4) as usize]
+}
+
+/// 告诉 `id` 号玩家他是几级（`PlayerList.sendPlayerPermissionLevel`）。编号和 `login` 里的一样，要在 `login` 之后发。
+pub fn permission_event(id: u32, level: PermissionLevel) -> ClientboundEntityEvent {
+    ClientboundEntityEvent { entity_id: id as i32, event_id: PERMISSION_EVENT + level as u8 }
+}
+
+/// [`permission_event`] 的反面；别的事件是 None。
+pub fn permission_of(event_id: u8) -> Option<PermissionLevel> {
+    (PERMISSION_EVENT..=PERMISSION_EVENT + 4).contains(&event_id).then(|| permission(event_id - PERMISSION_EVENT))
+}
 
 #[derive(Default)]
 pub struct Seen {

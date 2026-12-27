@@ -79,6 +79,8 @@ mod testkit;
 #[cfg(test)]
 mod scenario_world_rules;
 #[cfg(test)]
+mod scenario_net_display;
+#[cfg(test)]
 mod scenario_net_hud;
 #[cfg(test)]
 mod scenario_net_text;
@@ -309,6 +311,8 @@ mod scenario_payloads_net;
 mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_computers;
+#[cfg(test)]
+mod scenario_cc_typing;
 #[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
@@ -2013,8 +2017,7 @@ impl App {
             let to = levels[0] * ((eye_light[0] * 15.0 - 8.0) / 7.0).clamp(0.0, 1.0) * if c.rain { 1.0 } else { 0.5 };
             self.rain_fog += (to - self.rain_fog) * (dt * 4.0).min(1.0);
             weather::tint(&mut attrs, levels, self.rain_fog);
-            // 闪电还没同步（embedded-server 的 debt.md），直接读权威的那一份
-            if self.camera.game.lv.weather.flash > 0 { // 权威的那一份
+            if w.flash > 0 {
                 // 闪电照亮天空
                 for (i, f) in [0.8, 0.8, 1.0].into_iter().enumerate() {
                     attrs[0][i] += (f - attrs[0][i]) * 0.22;
@@ -5772,6 +5775,7 @@ impl App {
                 if let Some(b) = &self.camera.local.beside {
                     b.set_view(self.view, self.lod_reach() as i32);
                 }
+                self.camera.apply_options(&self.options); // 连着的服务器照它给区块
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -7365,6 +7369,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.growing(cx, cz)
     }
 
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
+    }
+
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         Some(self.0.terrain())
     }
@@ -7461,7 +7469,7 @@ fn celestial_dir(angle_deg: f32) -> [f32; 3] {
 }
 
 /// CC 电脑的界面这一帧做的事交出去。
-fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut WorldEdit) {
+fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut dyn interact::EditWorld) {
     let mut port = Port::new(game, w);
     for input in std::mem::take(&mut c.sent) {
         port.ui(UiAct::Cc { id: c.id, input });

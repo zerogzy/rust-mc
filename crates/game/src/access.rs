@@ -36,6 +36,10 @@ pub trait EditWorld: Blocks {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
+    /// 细到每一格的，见 `sim::level::View::growing_cells`。
+    fn growing_cells(&self, _cx: i32, _cz: i32) -> Option<&world::growing::Growing> {
+        None
+    }
     /// 这个世界的地形（命令找结构、放结构用）。
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         None
@@ -75,6 +79,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
+    }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
     }
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
@@ -147,6 +154,9 @@ impl EditWorld for Any<'_> {
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
+    }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
     }
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.0.terrain()
