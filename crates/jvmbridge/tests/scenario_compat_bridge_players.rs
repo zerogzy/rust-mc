@@ -6,11 +6,13 @@
 //! `Game::act`，走刻是没有宿主的 `Game::tick_all`（和专用服务器一样）。打开界面照 `server::action::opened`（[`Party::tick`]）。
 //! 不经过网络，"谁的客户端收到"看消息写的收件人。
 //!
+//! 最后几条是两条线程的（openspec 变更 bridge-threads）：每条线程一局自己的 `Game`，各在一个子进程里跑（[`both`]）。
+//!
 //! 测试模组说的话的写法见它的 `PlayersMod.java`：玩家对象写成 `p3`、菜单写成 `m2`，同一个对象总是同一个号。
 
 mod common;
 
-use common::{Started, said, shared};
+use common::{Started, TURN, in_child, said, shared};
 use game::access::{EditWorld, Sight, edit};
 use game::interact::Event;
 use game::menu::{ContainerInput, SlotRef};
@@ -24,6 +26,10 @@ use sim::item::{Slot, Stack};
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys, Player};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 use world::blocks::reg;
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
@@ -616,4 +622,239 @@ fn the_excluded_player_is_the_given_one() {
         assert!(now.distance(new_pos) < 1e-6, "前提：{name} 应在 {new_pos}，在 {now}");
         tracking(&mut p, new_pos);
     }
+}
+
+// ---------------- 两条线程 ----------------
+
+/// 两条线程的一条测试最多跑多久。比子进程的上限（`common::in_child`）短，互相等住时先由这里说清楚。
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// 一条线程手里的，用来和另一条碰头。
+struct Peer {
+    tx: Sender<()>,
+    rx: Receiver<()>,
+}
+
+impl Peer {
+    /// 两条都走到这里才往下走。另一条 panic 了就不会来，这边马上跟着失败。
+    #[track_caller]
+    fn meet(&self, what: &str) {
+        let _ = self.tx.send(());
+        self.rx.recv_timeout(LIMIT).unwrap_or_else(|e| panic!("另一条线程没有走到「{what}」：{e}"));
+    }
+}
+
+/// 各在一条线程上跑，都做完才返回；有一条 panic 就失败，到时候没做完（互相等住了）也失败。
+///
+/// 等住的线程结束不了，还会拿着进 Java 的锁，所以只在 [`in_child`] 里用：子进程退出，它们跟着没。
+fn both<R: Send + 'static>(one: impl FnOnce(&Peer) -> R + Send + 'static, two: impl FnOnce(&Peer) -> R + Send + 'static) -> [R; 2] {
+    let ((one_tx, two_rx), (two_tx, one_rx)) = (channel(), channel());
+    let one = std::thread::spawn(move || one(&Peer { tx: one_tx, rx: one_rx }));
+    let two = std::thread::spawn(move || two(&Peer { tx: two_tx, rx: two_rx }));
+    let end = Instant::now() + LIMIT;
+    while !(one.is_finished() && two.is_finished()) {
+        assert!(Instant::now() < end, "{LIMIT:?} 还没做完，是不是互相等住了：第一条做完 {}，第二条做完 {}", one.is_finished(), two.is_finished());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    [one.join(), two.join()].map(|r| r.unwrap_or_else(|e| std::panic::resume_unwind(e)))
+}
+
+/// 每条线程至少点几次。
+const CLICKS: u32 = 500;
+/// 两条线程至少轮换几次，才算真的同时在点。
+const SWITCHES: u32 = 100;
+
+/// 两条线程共用的：上一次点的是谁，换了几次人。
+#[derive(Default)]
+struct Turns {
+    last: AtomicU32,
+    switches: AtomicU32,
+}
+
+impl Turns {
+    /// `id` 反复点 `at`，直到自己点够了、两边也轮换够了。返回点了几次。
+    fn click(&self, p: &mut Party, id: u32, at: IVec3, held: &str) -> usize {
+        let end = Instant::now() + LIMIT / 2;
+        let mut n = 0;
+        while n < CLICKS || self.switches.load(Ordering::Relaxed) < SWITCHES {
+            assert!(Instant::now() < end, "{id} 点了 {n} 次，两条线程只轮换了 {} 次，没有真的同时在点", self.switches.load(Ordering::Relaxed));
+            p.click(id, at, Some(held));
+            n += 1;
+            if self.last.swap(id, Ordering::Relaxed) == id {
+                // 锁不保证先来先得：连着两次都是自己，就让一让
+                std::thread::sleep(Duration::from_micros(100));
+            } else {
+                self.switches.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        n as usize
+    }
+}
+
+// compat-bridge-players / 两条线程各办各的 / 同时处理两个人
+//
+// 点 lens 时，监听和方块回调各在开头、磨蹭一下以后看一次是谁、开着哪个菜单、手里是什么。方块回调中间还换了一格方块，
+// 引出 echo 的 onPlace：同一条线程在回调里又进了一次 Java，出来以后外面那次也不能被插队。
+#[test]
+fn two_threads_each_see_their_own_player() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    in_child("two_threads_each_see_their_own_player", |_| {
+        let (s, _g) = shared(MOD);
+        let log = Capture::start();
+        let turns = Arc::new(Turns::default());
+        let theirs = turns.clone();
+        // 后开的世界会清掉先开的那边的菜单，所以两边都开好了再开柜子；柜子一个一个开，才分得清话是谁的
+        let done = both(
+            move |peer| {
+                let mut p = Party::new(s);
+                peer.meet("甲的世界开了");
+                peer.meet("乙的世界开了");
+                p.set(STOOL_JIA, "lens");
+                p.set(NEAR_JIA, "cabinet");
+                let seen = p.open(PLAYER, NEAR_JIA);
+                peer.meet("甲开了柜子");
+                peer.meet("乙开了柜子");
+                let n = turns.click(&mut p, PLAYER, STOOL_JIA, "stick");
+                peer.meet("都点完了");
+                (seen, n)
+            },
+            move |peer| {
+                peer.meet("甲的世界开了");
+                let mut p = Party::new(s);
+                peer.meet("乙的世界开了");
+                peer.meet("甲开了柜子");
+                let yi = p.yi;
+                p.set(STOOL_YI, "lens");
+                p.set(NEAR_YI, "cabinet");
+                let seen = p.open(yi, NEAR_YI);
+                peer.meet("乙开了柜子");
+                let n = theirs.click(&mut p, yi, STOOL_YI, "bowl");
+                peer.meet("都点完了");
+                (seen, n)
+            },
+        );
+        let lines = said(&log.lines());
+        let mut people = Vec::new();
+        for ((seen, n), x, held) in done.iter().zip([(STOOL_JIA.x, "stick"), (STOOL_YI.x, "bowl")]).map(|(d, (x, held))| (d, x, held)) {
+            let (menu, who) = seen.split_once(' ').unwrap_or_else(|| panic!("看不懂：{seen}"));
+            people.push((menu, who));
+            let look = format!("{who} {menu} minecraft:{held}");
+            for word in ["peek", "lens"] {
+                let head = format!("{word} {x} ");
+                let want = format!("{head}{look} {look}");
+                let got: Vec<&String> = lines.iter().filter(|l| l.starts_with(&head)).collect();
+                let wrong: Vec<&&String> = got.iter().filter(|l| ***l != want).collect();
+                assert!(wrong.is_empty(), "{} 次里有 {} 次看到的不是点的那个人，应是「{want}」，头一次是「{}」", got.len(), wrong.len(), wrong[0]);
+                assert_eq!(got.len(), *n, "{word} {x}：每次点击说一句");
+            }
+            let echo = format!("echo {x}");
+            assert_eq!(lines.iter().filter(|l| **l == echo).count(), *n, "{x}：每次方块回调里都又进来一次");
+        }
+        assert!(people[0].0 != people[1].0 && people[0].1 != people[1].1, "前提：两个人、两个菜单：{people:?}");
+    });
+}
+
+// compat-bridge-players / 同一个进程里跟着服务端的客户端 / 一刻只走一次
+//
+// 跟着的那条不知道甲坐着，像客户端的世界里没有这个实体。它的每刻事件不交给模组，所以走没走看它那局自己的刻数。
+#[test]
+fn a_following_thread_does_not_tick_the_world_again() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    in_child("a_following_thread_does_not_tick_the_world_again", |_| {
+        let (s, _g) = shared(MOD);
+        let [got, _] = both(
+            move |peer| {
+                let mut p = Party::new(s);
+                p.set(MIDDLE, "meter");
+                assert_eq!(p.ask(PLAYER, MIDDLE, Some("stick")), ["probe true"], "前提：场上有一个走桥的实体");
+                p.set(STOOL_JIA, "stool");
+                p.click(PLAYER, STOOL_JIA, None);
+                p.tick();
+                let seat = p.vehicle(PLAYER);
+                assert!(seat.is_some(), "前提：甲坐下了");
+                peer.meet("服务端的世界开了");
+                peer.meet("客户端的世界开了");
+                p.click(PLAYER, MIDDLE, Some("bowl"));
+                peer.meet("计数归零了");
+                p.ticks(5);
+                peer.meet("都走完了");
+                let got = p.ask(PLAYER, MIDDLE, Some("diamond"));
+                assert_eq!(p.vehicle(PLAYER), seat, "甲还坐着");
+                assert_eq!(p.ask(PLAYER, STOOL_JIA, Some("stick")), ["seats=1 passengers=1"], "椅子的实体还在，甲在上面");
+                // 跟着的那条最后才走的话，服务端要再走一刻才对得出来
+                p.tick();
+                assert_eq!(p.vehicle(PLAYER), seat, "再过一刻甲也还坐着");
+                got
+            },
+            move |peer| {
+                peer.meet("服务端的世界开了");
+                jvmbridge::follows(true);
+                let mut p = Party::new(s);
+                peer.meet("客户端的世界开了");
+                peer.meet("计数归零了");
+                let before = p.g.ticks;
+                p.ticks(5);
+                assert_eq!((p.g.ticks - before, p.g.ids().len()), (5, 2), "前提：跟着的那条真的走了 5 刻，甲、乙都在");
+                peer.meet("都走完了");
+                Vec::new()
+            },
+        );
+        assert_eq!(got[0], "server 5 5 level 5 5 probe 5", "世界和实体只跟着服务端那条走");
+        let people = &got[1..];
+        assert!(people.len() == 2 && people.iter().all(|l| l.ends_with(" 5 5")), "甲、乙的每刻事件 Pre、Post 各 5 次，跟着的那条的不算：{people:?}");
+    });
+}
+
+// compat-bridge-players / 同一个进程里跟着服务端的客户端 / 客户端那边换世界
+//
+// 需求里还写着重生、有人离开，一起查。甲开着柜子：换了世界的话菜单也会没。
+#[test]
+fn a_following_thread_does_not_replace_the_players() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    in_child("a_following_thread_does_not_replace_the_players", |_| {
+        let (s, _g) = shared(MOD);
+        let [jia, clones] = both(
+            move |peer| {
+                let mut p = Party::new(s);
+                let yi = p.yi;
+                p.set(MIDDLE, "marker");
+                p.set(NEAR_JIA, "cabinet");
+                p.open(PLAYER, NEAR_JIA);
+                let first = [mark(&mut p, PLAYER, "stick"), mark(&mut p, yi, "bowl")];
+                assert_eq!((first[0].menu, first[1].menu), (true, false), "前提：甲开着柜子");
+                for what in ["换了世界", "重生了", "有人走了"] {
+                    peer.meet("该客户端了");
+                    peer.meet(what);
+                    let again = [mark(&mut p, PLAYER, "stick"), mark(&mut p, yi, "bowl")];
+                    assert_eq!(again, first, "跟着的线程{what}以后，还是原来的玩家对象和菜单");
+                }
+                vec![first[0].who.clone()]
+            },
+            move |peer| {
+                jvmbridge::follows(true);
+                peer.meet("该客户端了");
+                // 触发载入世界，再走一刻：要换的话这时就换了
+                let mut p = Party::new(s);
+                let yi = p.yi;
+                peer.meet("换了世界");
+
+                peer.meet("该客户端了");
+                let log = Capture::start();
+                p.on(PLAYER, |g, _| {
+                    g.respawn();
+                    (g.spawned, g.respawning) = (true, false);
+                });
+                p.ticks(2);
+                let clones = said(&log.lines());
+                peer.meet("重生了");
+
+                peer.meet("该客户端了");
+                p.g.leave(yi).expect("乙应在场");
+                p.tick();
+                peer.meet("有人走了");
+                clones
+            },
+        );
+        assert_eq!(clones, [format!("clone {}", jia[0])], "前提：客户端那边真的触发了重生，甲还是原来的对象");
+    });
 }
