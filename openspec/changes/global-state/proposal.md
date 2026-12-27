@@ -8,13 +8,14 @@
 
 - 只属于一个世界的搬进 `Level`：传送带这一刻处理过的掉落物、背包的外观、穿墙接线器中间那格画成什么。
 - 只属于一个玩家的搬进玩家那一份：背包工具切换记着的上次挖的方块。
-- 画物品要看的几样合成客户端的一份，放在副本里，画的时候传进去，不再是全局量：袋子里的东西、背包外观、口袋电脑的样子、吃到第几口、面团拉到哪、游戏时间、指南针和时钟的帧。
+- 画背包读客户端自己的一份外观，由客户端从世界（单人）或收到的包（联机）更新，模拟一侧不再写它。
 - 穿墙接线器的外观作为世界的变化递给网格那一半，网格自己留一份。
 - 加一条扫源码的测试：再有会变的全局量，要写进名单、说明为什么不要紧。
 
 不做：
 
 - `HOOKS` 留着。它启动时装一次、以后不变（NeoForge 的事件总线也是两端共用一份）；会变的只有客户端发给服务端的消息队列，本来就带锁。
+- 袋子里的东西、口袋电脑的样子、吃到第几口、面团拉到哪、游戏时间、指南针和时钟的帧，画面读的这几份已经只有客户端写，留着。
 - 背包颜色表 `COLORS` 和第 6.2 节的编号表是一类，归 `net-id-tables`。
 - 这些数据经包发给客户端：袋子里的东西归 `net-inventory`，方块实体归后面的 `block-entity-sync`。
 
@@ -32,6 +33,7 @@
 
 - `crates/sim`：`backpack.rs`、`tech/conveyor.rs`、`tech/feedthrough.rs`、`level.rs`。
 - `crates/game`：`pack_work.rs`、`interact.rs`、`drops.rs`。
-- `crates/world`：`mesh.rs`、`mesher.rs`、`stream.rs`、`visual.rs`。
-- `crates/client`：新文件 `item_view.rs`，画物品的各处多传一个参数。
+- `crates/world`：`mesh.rs`、`mesher.rs`、`stream.rs`。
+- `crates/server`：`stack.rs`、`sync/item.rs`。
+- `crates/client`：`main.rs`、`replica/items.rs`、`gui/mod.rs`、`blockitem.rs`。
 - 玩家看到的不变，只有一处例外：两个世界或两个玩家不再互相串。存档不变。
