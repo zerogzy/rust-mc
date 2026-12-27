@@ -139,6 +139,7 @@ impl Menu {
         let (w, h) = g.size;
         let server_tip = self.server_tip(g, w);
         self.follow_link(g, o);
+        self.poll_pack_files();
         let page = self.page();
         if let Some((out, list)) = self.dialog_layout(g) {
             (self.widgets, self.list, self.popup, self.under) = (out, list, None, 0);
@@ -304,6 +305,9 @@ impl Menu {
             Page::PackOptions => {
                 use shaderpack::menu::{Cell, Control};
                 b.text("光影包选项".into(), cx, 12.0, WHITE, Align::Center);
+                if let Some(n) = self.pack_files.notice(std::time::Instant::now()) {
+                    b.text(n.into(), cx, 22.0, WHITE, Align::Center);
+                }
                 // 页脚要在开始列表之前摆，不然会算成列表里的、跟着滚
                 b.button(Do::Back, "gui.done", cx - 154.0, h - 27.0, 100.0);
                 b.add(Do::PackApply, Kind::Button, "应用".into(), cx - 50.0, h - 27.0, 100.0, 20.0).active = !self.pack_edits.is_empty();
@@ -319,11 +323,14 @@ impl Menu {
                         y += 24.0;
                     }
                     Some((_, view)) => {
-                        // 标题栏：返回、这一屏的名字、重置（HeaderEntry）
+                        // 标题栏：返回、这一屏的名字、导入、导出、重置（HeaderEntry）
                         if view.back {
                             b.add(Do::PackBack, Kind::Button, "< 返回".into(), x0, y, 50.0, 16.0);
                         }
-                        b.text(view.title.clone(), cx, y + 4.0, WHITE, Align::Center);
+                        // 两边让开按钮，放不下就来回滚
+                        b.add(Do::None, Kind::Text(WHITE, Align::Center), view.title.clone(), x0 + 80.0, y + 4.0, rw - 160.0, 9.0);
+                        b.add(Do::PackImport, Kind::PackFile(false), String::new(), x0 + rw - 77.0, y, 15.0, 16.0).tip = Some("从文件导入设置".into());
+                        b.add(Do::PackExport, Kind::PackFile(true), String::new(), x0 + rw - 61.0, y, 15.0, 16.0).tip = Some("将应用的设置导出至文件".into());
                         b.add(Do::PackReset, Kind::Button, "重置".into(), x0 + rw - 45.0, y, 42.0, 16.0).tip = Some("按住 Shift 点：这个光影包的全部选项回到默认值。".into());
                         y += 24.0;
                         let n = view.columns as usize;
@@ -331,14 +338,13 @@ impl Menu {
                         const WHITE_TEXT: u32 = 0xFFFF_FFFF;
                         for (k, cell) in view.cells.iter().enumerate() {
                             let (x, cy) = (x0 + ((cw + 2.0) * (k % n) as f32).floor(), y + (k / n) as f32 * 24.0);
-                            let tip = |label: &str, comment: &Option<String>| comment.as_ref().map(|c| format!("{label}\n{c}"));
                             let plain = PackLook { name: WHITE_TEXT, value: WHITE_TEXT, min: 0.0, slider: false, knob: -1.0, link: false };
-                            let (label, aux, look, tip) = match cell {
+                            let (label, aux, look) = match cell {
                                 Cell::Empty => continue,
-                                Cell::Link { label, comment, .. } => (label.clone(), String::new(), PackLook { link: true, ..plain }, tip(label, comment)),
-                                Cell::Profile { label, comment } => {
+                                Cell::Link { label, .. } => (label.clone(), String::new(), PackLook { link: true, ..plain }),
+                                Cell::Profile { label, .. } => {
                                     let look = PackLook { value: if label.is_some() { WHITE_TEXT } else { 0xFFFF_FF55 }, min: -1.0, ..plain };
-                                    ("预设: ".into(), label.clone().unwrap_or_else(|| "自定义".into()), look, tip("预设", comment))
+                                    ("预设: ".into(), label.clone().unwrap_or_else(|| "自定义".into()), look)
                                 }
                                 Cell::Option(c) => {
                                     // 改了没应用的名字标成橙色；开关不是默认值时开绿关红；取值是蓝的（Iris 的颜色）
@@ -358,11 +364,10 @@ impl Menu {
                                             (text.clone(), PackLook { name, value: 0xFF66_88FF, min: 35.0, slider: true, knob, ..plain })
                                         }
                                     };
-                                    (format!("{}: ", c.label), aux, look, tip(&c.label, &c.comment))
+                                    (format!("{}: ", c.label), aux, look)
                                 }
                             };
-                            let wd = b.add(Do::PackCell(k as u16), Kind::Pack(look), label, x, cy, cw.floor(), 20.0);
-                            (wd.aux, wd.tip) = (aux, tip);
+                            b.add(Do::PackCell(k as u16), Kind::Pack(look), label, x, cy, cw.floor(), 20.0).aux = aux;
                         }
                         y += view.rows().count() as f32 * 24.0;
                     }
