@@ -24,13 +24,13 @@ use ring::hkdf::{HKDF_SHA256, Salt};
 use ring::rand::SystemRandom;
 use tokio_tungstenite::tungstenite::{self, WebSocket};
 
-// ---- 自己拼字节的 WebSocket 客户端（线路格式见 design.md D12） ----
+// ---- 自己拼字节的 WebSocket 客户端（线路格式见 net-frame-slim 的 design.md，握手见 net-transport 的 D12） ----
 
 const FRAME_HANDSHAKE: u8 = 0;
-const FRAME_RELIABLE: u8 = 1;
+const UNRELIABLE: u8 = 28;
 /// 可靠块的标志位：这条消息的最后一块、这条消息压缩过。
-const LAST: u8 = 1;
-const COMPRESSED: u8 = 2;
+const LAST: u8 = 1 << 5;
+const COMPRESSED: u8 = 1 << 6;
 /// 可靠块的内容最多这么长。
 const CHUNK: usize = 16 * 1024;
 
@@ -134,7 +134,13 @@ fn client_key(private: EphemeralPrivateKey, hello: &[u8], welcome: &[u8]) -> Les
 }
 
 fn reliable_frame(channel: u8, flags: u8, body: &[u8]) -> Vec<u8> {
-    let mut f = vec![FRAME_RELIABLE, channel, flags];
+    let mut f = vec![channel | flags];
+    let mut n = body.len();
+    while n >= 0x80 {
+        f.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    f.push(n as u8);
     f.extend_from_slice(body);
     f
 }
@@ -484,6 +490,105 @@ fn recv_rate_quic() {
 #[test]
 fn recv_rate_ws() {
     check_rate(Kind::Ws, recv_limited(), Limits::default());
+}
+
+/// net-transport / 小消息的帧头有上限 / 小消息多花的字节
+#[test]
+fn small_messages_have_small_heads() {
+    const BIG: usize = 1 << 20;
+    const COUNT: usize = 20_000;
+    const SIZE: usize = 20;
+    for kind in NETWORK {
+        let p = pair_limits(kind, Limits { send_rate: Some(1_000_000), ..Limits::default() });
+        let sent = || p.client.stats().bytes_sent;
+        let start = sent();
+        // 大的让限速欠下约 1 秒，这期间小的全都排好了，才一起发
+        send(&*p.client, Channel::Reliable(1), random_bytes(1, BIG));
+        for i in 0..COUNT {
+            let mut m = [0; SIZE];
+            m[..4].copy_from_slice(&(i as u32).to_le_bytes());
+            send(&*p.client, Channel::Reliable(2), m.to_vec());
+        }
+        let (mut next, mut big) = (0u32, false);
+        while !big || next < COUNT as u32 {
+            match recv(&*p.server) {
+                (Channel::Reliable(1), m) => {
+                    assert!(!big && m == random_bytes(1, BIG), "{kind:?} 大的不对");
+                    big = true;
+                }
+                (Channel::Reliable(2), m) => {
+                    assert_eq!((m.len(), &m[..4]), (SIZE, &next.to_le_bytes()[..]), "{kind:?}");
+                    next += 1;
+                }
+                (ch, _) => panic!("{kind:?} 没在 {ch:?} 上发过"),
+            }
+        }
+        let extra = (sent() - start) as f64 - (BIG + COUNT * SIZE) as f64;
+        // 大的那条自己的包头也算进来了：QUIC 约 900 个包，每包约 30 字节；从里面扣掉，免得盖住小消息的
+        let big = if kind == Kind::Quic { (BIG / 1150 * 40) as f64 } else { (BIG / (16 * 1024) * 40) as f64 };
+        let each = (extra - big) / COUNT as f64;
+        println!("{kind:?}：平均每条小消息多花 {each:.2} 字节");
+        assert!(extra > 0.0 && each < 3.0, "{kind:?}：平均每条小消息多花 {each:.2} 字节");
+    }
+}
+
+/// net-transport / 小消息的帧头有上限 / 各种长度都对
+#[test]
+fn every_length_arrives() {
+    let max = 1 << 20;
+    let sizes = [0, 1, 63, 64, 127, 128, 8191, 8192, 16384, 65536, max];
+    for kind in NETWORK {
+        let p = pair_limits(kind, Limits { max_message: max, compress_over: None, ..Limits::default() });
+        for (i, n) in sizes.into_iter().enumerate() {
+            send(&*p.client, Channel::Reliable(5), random_bytes(i as u64 + 1, n));
+        }
+        for (i, n) in sizes.into_iter().enumerate() {
+            let (ch, m) = recv(&*p.server);
+            assert_eq!((ch, m.len()), (Channel::Reliable(5), n), "{kind:?}");
+            assert!(m == random_bytes(i as u64 + 1, n), "{kind:?} 长度 {n} 的内容变了");
+        }
+        for n in [0, 1, 127, 128, net::MAX_UNRELIABLE] {
+            send(&*p.client, Channel::Unreliable, random_bytes(9, n));
+            let (ch, m) = recv(&*p.server);
+            assert!(ch == Channel::Unreliable && m == random_bytes(9, n), "{kind:?} 不可靠的 {n} 字节不对");
+        }
+    }
+}
+
+/// net-transport / 小消息的帧头有上限 / WebSocket 上的坏帧头
+#[test]
+fn bad_heads_ws() {
+    let other = pair(Kind::Ws);
+    let l = &other.listener;
+    let head = LAST; // 通道 0
+    let good = || reliable_frame(0, LAST, b"ok");
+    let cases = [
+        ("只有头没有长度", vec![head]),
+        ("长度没有写完", vec![head, 0x80]),
+        ("长度写了 6 个字节", vec![head, 0x80, 0x80, 0x80, 0x80, 0x80, 1, 0]),
+        ("长度不是最短的写法", vec![head, 0x81, 0, 7]),
+        ("长度比剩下的多", vec![head, 3, 1, 2]),
+        ("长度大得离谱", vec![head, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 1]),
+        ("第二条的头不对", [good(), vec![0x80 | head, 0]].concat()),
+        ("第二条没有长度", [good(), vec![head]].concat()),
+        ("不可靠消息带着标志", vec![UNRELIABLE | LAST, 1, 7]),
+        ("没有这个种类", vec![27, 1, 7]),
+    ];
+    for (what, frame) in cases {
+        let mut raw = Raw::connect(ws_port(l));
+        let server = accept(l);
+        // 一帧两条好的，确认断开只因为后面那一帧
+        raw.send([good(), vec![UNRELIABLE, 1, 7], reliable_frame(1, LAST, b"two")].concat());
+        let mut got: Vec<_> = (0..3).map(|_| recv(&*server).1.to_vec()).collect();
+        got.sort();
+        assert_eq!(got, [&[7][..], b"ok", b"two"], "{what}");
+        raw.send(frame);
+        let reason = wait_closed(&*server);
+        assert!(matches!(reason, CloseReason::Protocol(_)), "{what}：原因应该是 Protocol，得到 {reason:?}");
+        raw.wait_disconnected(Instant::now() + LONG, what);
+        check_alive(&*other.client, &*other.server, what);
+        check_new_client(l, Kind::Ws, what);
+    }
 }
 
 /// net-transport / 保护 / 坏帧
