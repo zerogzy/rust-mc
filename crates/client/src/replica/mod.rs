@@ -172,8 +172,8 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
     }
-    if to.generator.poll(to.chunk.height()) {
-        let _ = connection.send(ServerboundLevelGeneratorReady {});
+    if let Some(built) = to.generator.poll(to.chunk.height()) {
+        let _ = connection.send(ServerboundLevelGeneratorReady { built });
     }
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);

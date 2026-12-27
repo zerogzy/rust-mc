@@ -303,8 +303,11 @@ game_packet! {
 }
 
 game_packet! {
-    /// 客户端的指纹一样，地形也建好了。
-    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {}
+    /// 客户端收到 `level_generator` 以后有结果了。
+    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {
+        /// 指纹一样，地形也建好了；false = 建不了，别等（openspec 变更 share-seed-default）。
+        built: bool = BOOL,
+    }
 }
 
 fn sequence() -> impl StreamCodec<Value = u64> {
@@ -419,7 +422,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundSetChunkCacheCenter { x: -100, z: 100 }),
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),
         s2c(ClientboundLevelGenerator { fingerprint: Bytes::from_static(b"0123456789abcdef"), seed: i64::MIN, generator: "{\"type\":\"minecraft:noise\"}".into() }),
-        c2s(ServerboundLevelGeneratorReady {}),
+        c2s(ServerboundLevelGeneratorReady { built: true }),
         s2c(ClientboundLevelChunkDelta { x: 5, z: -6, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00delta")) }),
         c2s(ServerboundLevelChunkWanted { pos: [5, -6] }),
         c2s(ServerboundLevelFar { distance: 512 }),

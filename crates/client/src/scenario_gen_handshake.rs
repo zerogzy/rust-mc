@@ -51,7 +51,7 @@ fn wait(s: &mut Stage, what: &str, done: impl Fn(&Stage) -> bool) {
     }
 }
 
-/// 不能用：说了为什么，没有地形，没有回信，仍然连着，区块照收。
+/// 不能用：说了为什么，没有地形，没有说建好了，仍然连着，区块照收。
 #[track_caller]
 fn refused(s: &mut Stage, why: &str) {
     wait(s, "客户端说为什么不能用", |s| s.clients[0].replica.generator.refused().is_some());
@@ -61,7 +61,7 @@ fn refused(s: &mut Stage, why: &str) {
     assert!(said.contains(why), "原因是：{said}");
     assert!(c.replica.generator.terrain().is_none());
     assert!(c.connection.closed().is_none(), "断开了");
-    assert!(!s.server.players[0].seen.chunk.generates, "不能用却回了信");
+    assert!(!s.server.players[0].seen.chunk.generates, "不能用却说建好了");
     s.same(0);
 }
 
@@ -147,6 +147,8 @@ fn 一直没说建好() {
     let terrain = Terrain::flat();
     let recipe = Recipe::new(77, &terrain, mods(&["a", "b"])).unwrap();
     let mut s = stage(terrain, mods(&["a"]));
+    // 已经有地形的不理服务器给的种子，也就一直不回话
+    s.clients[0].replica.generator.set(Arc::new(Terrain::flat()));
     s.server.chunks.offer = Some(Offer::new(recipe));
     let [all, outer] = around();
     for _ in 0..MAX_WAIT - 1 {
@@ -154,8 +156,23 @@ fn 一直没说建好() {
         nap();
         assert!(received(&s)[0].is_disjoint(&outer), "没等够就发了远处的");
     }
-    refused(&mut s, "不一样");
+    s.finish();
+    assert!(!s.server.players[0].seen.chunk.generates, "前提：他没说建好了");
     assert_eq!(received(&s), [all, BTreeSet::new()], "过后全是整列");
+    s.same(0);
+}
+
+// gen-delta / 进服时等他建好地形 / 说了建不了
+#[test]
+fn 说了建不了() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a", "b"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    // 到点那条路关掉：远处的能来，只能是因为他说了
+    s.server.chunks.patience = u32::MAX;
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    refused(&mut s, "不一样");
+    assert_eq!(received(&s), [around()[0].clone(), BTreeSet::new()], "全是整列");
 }
 
 // gen-handshake / 一样才用 / 原版地形逐格相同

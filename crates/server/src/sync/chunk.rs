@@ -42,7 +42,7 @@ pub struct Seen {
     offered: bool,
     /// 他说地形建好了，自己能算：没动过的列只发改动（openspec 变更 gen-delta）。
     pub generates: bool,
-    /// 从给他发区块起等了几刻（[`Self::holds`]）；他说过建好了就不用再等。
+    /// 从给他发区块起等了几刻（[`Self::holds`]）；他说过建好了、建不了就不用再等。
     waited: u32,
     /// 他手里哪些列发的是改动。
     deltas: Set<Col>,
@@ -155,6 +155,12 @@ impl Seen {
     /// 这一列给他发哪一种。
     fn form(&self, c: Col, chunks: &Chunks) -> Form {
         if self.generates && !self.whole.contains(&c) && !chunks.odd.contains(&c) { Form::Delta } else { Form::Whole }
+    }
+
+    /// 他说地形建好了没有。建不了的马上照旧发整列。
+    pub(crate) fn answered(&mut self, built: bool) {
+        self.generates = built;
+        self.waited = u32::MAX;
     }
 
     /// 这一列先不发：他多半很快就能自己算，那时只发改动。刚进服时整个视野一起要，不等的话全都发了整列。
