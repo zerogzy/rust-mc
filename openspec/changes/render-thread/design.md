@@ -54,6 +54,13 @@ Vulkan 规范对 `VkWin32SurfaceCreateInfoKHR` 的说明：有的函数在交换
 
 winit 0.30.13 在 Windows 上的窗口调用从别的线程发时会转到窗口线程执行（`EventLoopThreadExecutor::execute_in_thread`），`Window` 可以放在 `Arc` 里共用。`App` 整个在逻辑线程上建，主线程只留 winit 的处理函数：收事件、打时间戳、发给逻辑线程。建窗口、退出事件循环要在主线程做，逻辑线程发消息请它做。限帧挪到逻辑线程。
 
+查过的（任务 4.1，winit 0.30.13、egui-winit 0.38.0 的源码）：
+
+- egui-winit 的 `State` 放在逻辑线程。它收事件、取输入都只借 `&Window`，和窗口线程没有绑定；剪贴板也在它里面，跟着走。
+- 标题、光标、输入法、全屏、尺寸这些窗口调用从逻辑线程直接调，winit 用 `PostMessageW` 转到窗口线程。`set_cursor_grab` 和 `set_cursor_position` 会等窗口线程做完再返回，所以主线程任何时候都不能等逻辑线程，否则互等。退出也一样：逻辑线程先收完尾，再请主线程结束事件循环。
+- 重画不再经过 `RedrawRequested`：逻辑线程自己循环，等的是事件通道、渲染线程取走一包、限帧到点这三样。
+- 试玩直接调 `window_event` 送假输入，那些函数的 `&ActiveEventLoop` 参数只用来退出和建窗口，换成逻辑线程自己的一个句柄。
+
 `thread_local!` 存的东西要跟着 `App` 走：`App` 在逻辑线程上建，从头到尾只在那一条线程上用，不会有一半在主线程上。
 
 ### D9 怎么量延迟
