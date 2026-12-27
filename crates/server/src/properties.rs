@@ -51,7 +51,17 @@ pub struct DedicatedServerProperties {
     pub accepts_transfers: bool,
     pub log_ips: bool,
     pub broadcast_console_to_ops: bool,
+    pub broadcast_rcon_to_ops: bool,
+    /// 远程控制台（TCP）。没写密码或端口不对就不开。
+    pub enable_rcon: bool,
+    pub rcon_port: i32,
+    pub rcon_password: String,
+    /// 查询协议（UDP）。
+    pub enable_query: bool,
+    /// 和原版不同，不写时是 25566：25565 的 UDP 已经给了 QUIC，原版的游戏端口是 TCP 才能共用。
+    pub query_port: i32,
     pub enforce_secure_profile: bool,
+    /// 一刻最多走多少毫秒，超过就当死机、结束程序；不大于 0 不管。
     pub max_tick_time: i64,
     pub network_compression_threshold: i32,
     pub rate_limit: i32,
@@ -128,6 +138,12 @@ impl DedicatedServerProperties {
             accepts_transfers: s.boolean("accepts-transfers", false),
             log_ips: s.boolean("log-ips", true),
             broadcast_console_to_ops: s.boolean("broadcast-console-to-ops", true),
+            broadcast_rcon_to_ops: s.boolean("broadcast-rcon-to-ops", true),
+            enable_rcon: s.boolean("enable-rcon", false),
+            rcon_port: s.int("rcon.port", 25575),
+            rcon_password: s.string("rcon.password", ""),
+            enable_query: s.boolean("enable-query", false),
+            query_port: s.int("query.port", 25566),
             enforce_secure_profile: s.boolean("enforce-secure-profile", true),
             max_tick_time: s.get("max-tick-time", |v| v.parse::<i64>().ok(), i64::to_string, 60_000),
             network_compression_threshold: s.int("network-compression-threshold", 256),
@@ -434,7 +450,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 41);
+        assert_eq!(keys.len(), 47);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
