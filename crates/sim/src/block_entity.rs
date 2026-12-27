@@ -37,6 +37,8 @@ pub struct BlockEntityType {
     pub on_open: Option<OpenerFn>,
     /// 最后一个开着的人关上（`ContainerOpenersCounter.onClose`）。
     pub on_close: Option<OpenerFn>,
+    /// 有人关上，还有别人开着；关上的是正在处理的那个玩家。
+    pub on_leave: Option<OpenerFn>,
     /// 每刻回调（`EntityBlock.getTicker`，mod-menus design.md D5）。
     pub ticker: Option<TickerFn>,
     /// 自己的数据刚建出来时的样子（mod-menus design.md D4）。
@@ -53,7 +55,7 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, ticker: None, data: None, container: true, copies_name: false }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false }
     }
 
     /// 加上每刻回调。
@@ -89,6 +91,12 @@ impl BlockEntityType {
     /// 加上"关上"回调。
     pub fn closed(mut self, f: OpenerFn) -> Self {
         self.on_close = Some(f);
+        self
+    }
+
+    /// 加上"关上了，还有别人开着"回调。
+    pub fn left(mut self, f: OpenerFn) -> Self {
+        self.on_leave = Some(f);
         self
     }
 }
@@ -221,6 +229,8 @@ impl crate::place::Edits<'_> {
             t.ty.on_open
         } else if was > 0 && now == 0 {
             t.ty.on_close
+        } else if !open && now > 0 {
+            t.ty.on_leave
         } else {
             None
         };

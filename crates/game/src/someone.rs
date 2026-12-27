@@ -285,6 +285,7 @@ impl Game {
         let mut others = std::mem::take(&mut self.others);
         self.trade(&mut others[k]);
         self.others = others;
+        self.turned();
     }
 
     /// 进来一个人，返回给他的编号。没人的时候坐 0 号位。
@@ -298,6 +299,7 @@ impl Game {
             self.others.push(s);
         } else {
             self.trade(&mut s);
+            self.turned();
         }
         self.name_people();
         id
@@ -316,6 +318,9 @@ impl Game {
     /// 走一个人，把他的东西交回来（存档用）。0 号位的走了，下一个人坐过来；一个都不剩就空着。
     pub fn leave(&mut self, id: u32) -> Option<Someone> {
         self.mobs.forget(id);
+        if let Some(r) = self.lv.hooks.riders() {
+            r.left(id);
+        }
         if self.id == id && self.present {
             let mut s = if self.others.is_empty() {
                 // 空位子当旁观的：世界里的事碰不到它
@@ -324,6 +329,7 @@ impl Game {
                 self.others.remove(0)
             };
             self.trade(&mut s);
+            self.turned();
             self.cmd.engine.part(id, &mut s.own);
             self.name_people();
             return Some(s);
