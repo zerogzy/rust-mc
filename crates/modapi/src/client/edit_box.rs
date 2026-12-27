@@ -27,13 +27,15 @@ pub struct EditBox {
     focused_at: Instant,
     /// 输入法正在拼的字，由界面的 [`preedit`](super::screen::Screen::preedit) 填进来。
     pub preedit: String,
+    /// 字的颜色（照 `setTextColor`）。
+    pub color: u32,
 }
 
 impl EditBox {
     /// `max` 照 `setMaxLength`。
     pub fn new(text: &str, max: usize) -> Self {
         let text: Vec<char> = text.chars().take(max).collect();
-        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new() }
+        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0 }
     }
 
     /// 照 `getValue`。
@@ -154,9 +156,14 @@ impl EditBox {
         self.move_to(i, false);
     }
 
-    /// 画在 `[x, y, w, h]`；没选中又没有字时写 `hint`（照 `setHint`）。
+    /// 画在 `[x, y, w, h]`，带底框；没选中又没有字时写 `hint`（照 `setHint`）。
     pub fn render(&mut self, g: &mut dyn GuiGraphics, [x, y, w, h]: [i32; 4], focused: bool, hint: &str) {
         g.blit_sprite(if focused { "minecraft:widget/text_field_highlighted" } else { "minecraft:widget/text_field" }, x, y, w, h, 0xFFFF_FFFF);
+        self.render_bare(g, [x, y, w, h], focused, hint);
+    }
+
+    /// 同 [`render`](Self::render)，不画底框（照 `setBordered(false)`，字的位置不变）。
+    pub fn render_bare(&mut self, g: &mut dyn GuiGraphics, [x, y, w, h]: [i32; 4], focused: bool, hint: &str) {
         // 让光标总在框里
         let inner = w - 10;
         self.first = self.first.min(self.cursor);
@@ -173,7 +180,7 @@ impl EditBox {
         }
         g.enable_scissor(x + 1, y, x + w - 1, y + h);
         let s: String = self.text[self.first..].iter().collect();
-        g.text(&s, tx, ty, 0xFFE0_E0E0, true);
+        g.text(&s, tx, ty, self.color, true);
         if focused {
             let (a, b) = self.selection();
             if a != b {

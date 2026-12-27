@@ -1,0 +1,155 @@
+//! 所有配方摆成一条条能画的样子（尺寸、位置照 JEI 的 VanillaPlugin）。和语言无关，第一次排版时才建。
+
+use modapi::client::overlay::RecipeSource;
+use modapi::client::recipe_view::{Category, Entry, Part, Place, RecipeSlot, Role};
+use modapi::{BlockId, BookRecipe, Stack, rules};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+static TABLE: OnceLock<Vec<Category>> = OnceLock::new();
+
+/// 全部分类；还没 [`init`] 时是空的。
+pub fn table() -> &'static [Category] {
+    TABLE.get().map_or(&[], |t| t)
+}
+
+/// 第一次调时建。规则表和物品表启动以后不变，所以一个进程只建一份。
+pub fn init(src: &dyn RecipeSource) {
+    TABLE.get_or_init(|| build(src));
+}
+
+/// 书签里的“类/配方”是哪一类的第几条。
+pub fn find(key: &str) -> Option<(usize, usize)> {
+    let uid = key.split('/').next()?;
+    let c = table().iter().position(|c| c.uid == uid)?;
+    Some((c, table()[c].list.iter().position(|e| e.key(uid) == key)?))
+}
+
+fn slot(x: f32, y: f32, role: Role, items: Vec<Stack>) -> RecipeSlot {
+    RecipeSlot { x, y, role, big: role == Role::Out, bare: false, items }
+}
+
+fn entry(slots: Vec<RecipeSlot>, parts: Vec<Part>, place: Option<Place>) -> Entry {
+    Entry { slots, parts, shapeless: false, place, nth: 0 }
+}
+
+fn stacks(ids: &[BlockId]) -> Vec<Stack> {
+    ids.iter().map(|&i| Stack::new(i, 1)).collect()
+}
+
+/// 第 i 个原料放 3×3 的哪一格（CraftingGridHelper.getCraftingIndex）。
+fn cell(i: usize, w: usize, h: usize) -> usize {
+    match (w, h) {
+        (1, 2 | 3) => i * 3 + 1,
+        (1, _) => 4,
+        (_, 1) => i + 3,
+        (2, _) => i / 2 * 3 + i % 2,
+        (_, 2) => i + 3,
+        _ => i,
+    }
+}
+
+fn crafting(r: &'static BookRecipe, out: Vec<Stack>) -> Entry {
+    let mut slots: Vec<RecipeSlot> = (0..9).map(|i| slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, vec![])).collect();
+    let size = match r.key.len() {
+        _ if r.w > 0 => (r.w, r.h),
+        5.. => (3, 3),
+        2.. => (2, 2),
+        _ => (1, 1),
+    };
+    for (i, k) in r.key.iter().enumerate() {
+        if let Some(s) = slots.get_mut(cell(i, size.0, size.1)) {
+            s.items = stacks(k);
+        }
+    }
+    slots.push(slot(95.0, 19.0, Role::Out, out));
+    // 地图要的是那一张，没法自动摆
+    let place = (!r.key.iter().any(|k| k.iter().any(|&i| ["filled_map", "firework_star"].contains(&Stack::new(i, 1).name())))).then_some(Place::Recipe(r));
+    Entry { shapeless: r.w == 0, ..entry(slots, vec![Part::Arrow(61.0, 19.0)], place) }
+}
+
+fn build(src: &dyn RecipeSource) -> Vec<Category> {
+    let r = rules();
+    let all = src.items();
+    let mut fuels: Vec<(u16, BlockId)> = all.iter().map(|&i| (r.fuel(i), i)).filter(|f| f.0 > 0).collect();
+    fuels.sort_by_key(|f| f.0);
+    let any_fuel: Vec<Stack> = fuels.iter().map(|f| Stack::new(f.1, 1)).collect();
+    let mut out = Vec::new();
+    let mut add = |uid: &'static str, icon: &str, w: f32, h: f32, stations: &[&str], list: Vec<Entry>| {
+        if let Some(icon) = Stack::named(icon, 1) {
+            let stations = stations.iter().filter_map(|n| Stack::named(n, 1)).collect();
+            out.push(Category { uid, title: format!("jei.{uid}"), icon, flame: uid.ends_with("_fuel"), w, h, stations, list });
+        }
+    };
+
+    let list = r.book.iter().filter(|b| b.cook == 0).map(|b| crafting(b, vec![b.out])).chain(src.special().into_iter().map(|(b, o)| crafting(b, o))).collect();
+    add("crafting", "crafting_table", 116.0, 54.0, &["crafting_table", "crafter"], list);
+
+    let cut = |&i: &BlockId| r.cut(i).iter().map(move |&o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o])], vec![Part::Arrow(26.0, 9.0)], None));
+    add("stonecutting", "stonecutter", 82.0, 34.0, &["stonecutter"], all.iter().flat_map(cut).collect());
+
+    let furnaces = [("smelting", "furnace", 116.0), ("smoking", "smoker", 82.0), ("blasting", "blast_furnace", 82.0)];
+    for (uid, block, w) in furnaces {
+        let list = r.book.iter().filter(|b| b.cook > 0).filter_map(|b| {
+            // 模组 jar 的只归写明的那种炉子（mod-recipes-loot design.md D2）
+            let time = match b.station {
+                Some(s) if s == block => b.cook,
+                Some(_) => return None,
+                None => r.smelt_in(block, *b.key[0].first()?)?.1,
+            };
+            let time = time as u32;
+            Some(entry(
+                vec![slot(1.0, 1.0, Role::In, stacks(&b.key[0])), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out])],
+                vec![Part::Cook(if w == 82.0 { 26.0 } else { (w - 24.0) / 2.0 }, 17.0, time), Part::Flame(1.0, 20.0, 300), Part::Seconds(time / 20)],
+                Some(Place::Recipe(b)),
+            ))
+        });
+        add(uid, block, w, 54.0, &[block], list.collect());
+    }
+
+    let camp = |&i: &BlockId| {
+        let (o, time) = r.campfire_cook(i)?;
+        Some(entry(
+            vec![slot(1.0, 1.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o])],
+            vec![Part::Cook(26.0, 7.0, time as u32), Part::Flame(1.0, 20.0, 300), Part::Seconds(time as u32 / 20)],
+            None,
+        ))
+    };
+    add("campfire", "campfire", 82.0, 44.0, &["campfire", "soul_campfire"], all.iter().filter_map(camp).collect());
+
+    let compost = |&i: &BlockId| {
+        let p = r.compost(i).filter(|&p| p > 0)?;
+        Some(entry(vec![slot(1.0, 1.0, Role::In, stacks(&[i]))], vec![Part::Chance(p)], None))
+    };
+    add("compost", "composter", 120.0, 18.0, &["composter"], all.iter().filter_map(compost).collect());
+
+    for (uid, block, speed) in [("smelting_fuel", "furnace", 1), ("smoking_fuel", "smoker", 2), ("blasting_fuel", "blast_furnace", 2)] {
+        let list = fuels.iter().map(|&(burn, i)| {
+            entry(
+                vec![slot(1.0, 17.0, Role::In, stacks(&[i]))],
+                vec![Part::Flame(1.0, 0.0, (burn as u32 / speed).max(1)), Part::Count(burn as f32 / 200.0)],
+                Some(Place::Fuel(i)),
+            )
+        });
+        add(uid, block, 0.0, 34.0, &[block], list.collect());
+    }
+
+    let anvil = src.anvil().into_iter().map(|(a, b, o)| {
+        let mut slots = vec![slot(1.0, 1.0, Role::In, vec![a]), slot(50.0, 1.0, Role::In, b), slot(108.0, 1.0, Role::Out, vec![o])];
+        slots[2].big = false;
+        entry(slots, vec![Part::Plus(27.0, 3.0), Part::Arrow(76.0, 1.0)], None)
+    });
+    add("anvil", "anvil", 125.0, 18.0, &["anvil"], anvil.collect());
+
+    out.extend(src.categories());
+    out.retain(|c| !c.list.is_empty());
+    for c in &mut out {
+        let mut seen: HashMap<String, u8> = HashMap::new();
+        for e in &mut c.list {
+            let n = seen.entry(e.key(c.uid)).or_insert(0);
+            e.nth = *n;
+            *n += 1;
+        }
+    }
+    out
+}

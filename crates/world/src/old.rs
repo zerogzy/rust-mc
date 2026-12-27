@@ -16,7 +16,6 @@ pub const ALL: &[&str] = &[
     "betteranimalsplus",
     "farmers_dislikes",
     "curios",
-    "jei",
     "effortless",
     "pointblank",
     "refurbished_furniture",

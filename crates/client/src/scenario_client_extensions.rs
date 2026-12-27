@@ -907,7 +907,6 @@ fn vanilla_only_keybinds_count() {
 
 // ---------------- 容器界面的鼠标事件、容器界面接口（design.md D5） ----------------
 
-use crate::gui::jei::{Config as JeiConfig, Jei};
 use crate::testkit::with_inv;
 use crate::gui::modscreen::{ModScreen, MouseIn, dispatch};
 use crate::gui::screen::{Screen, SlotRef, Tab};
@@ -1035,8 +1034,7 @@ fn wheel_used_by_screen_not_fired() {
     let (mut g, mut sc, mut inv) = inventory_screen(true, Tab::Items(0));
     // 物品网格的内容在画界面时才算出来，先画一帧
     let mut cv = Canvas::new(1.0, g.atlas.white);
-    let mut jei = Jei::new(JeiConfig::default());
-    sc.draw(&mut g, &mut cv, &::game::Game::new(Default::default(), sim::player::GameMode::Creative), &mut jei, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+    sc.draw(&mut g, &mut cv, &::game::Game::new(Default::default(), sim::player::GameMode::Creative), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
     let first = sc.test_slot_of(SlotRef::Grid(0)).expect("物品页有物品网格");
     let last = sc.test_slot_of(SlotRef::Grid(44)).expect("物品网格一屏 45 格");
     let grid_first = |sc: &mut Screen, inv: &mut Inventory| with_inv(sc, inv, |sc, port| ModScreen { sc, port }.stack(first));
