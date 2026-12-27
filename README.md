@@ -54,6 +54,7 @@ cargo test -p sim          # 测某个 crate
 | `sim` | 客户端和服务器共用的模拟：移动、碰撞、方块更新、红石、流体、机器 |
 | `modapi` | 模组的统一开发接口：模组只依赖它，它只重新导出模组能用的类型和函数（事件、命令、上下文等，实现在 `sim::hooks`） |
 | `modlist` | 游戏装载的模组列表（手写），客户端和服务器共用；顺序就是初始化顺序 |
+| `modload` | 启动时装模组：`modlist` 里的，加上模组目录里的 jar（客户端 `run\mods\`，专用服务器 `<目录>\mods\`）；两端走同一个函数 |
 | `modtest` | 模组测试用的辅助（测试世界、建好的一局、临时规则目录），只给 `mods\*` 做 dev-dependency |
 | `bench_hooks` | 事件总线的基准程序（`cargo run --release -p bench_hooks`），不进 `cargo test` |
 | `world` | 方块、区块、地形生成、网格化、光照、区块流式加载 |

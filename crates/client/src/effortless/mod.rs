@@ -14,7 +14,7 @@ pub mod wheel;
 
 use crate::inventory::Inventory;
 use glam::{DVec3, IVec3};
-pub use ::game::effortless::{Batch, Build, Built, Done, MAX_REACH, MAX_VOLUME, Plan, Snapshot, State, Strategy, Transform, bounds, build, pattern, shape};
+pub use ::game::effortless::{Batch, Build, Built, Done, MAX_REACH, MAX_VOLUME, Plan, Reverted, Snapshot, State, Strategy, Summary, Transform, bounds, build, pattern, shape};
 use pattern::Pattern;
 use serde::{Deserialize, Serialize};
 pub use shape::MODES;
@@ -560,20 +560,20 @@ impl Eff {
         self.out.push(Out::Swing);
     }
 
-    /// 撤销、重做做完了；None = 没有可撤的。
-    pub fn reverted(&mut self, redo: bool, built: Option<Built>, p: &Player) {
-        let Some(Built { batch: back, broke }) = built else {
+    /// 撤销、重做做完了。
+    pub fn reverted(&mut self, r: Reverted, p: &Player) {
+        let redo = r.redo;
+        let Some(back) = r.what else {
             let key = if redo { "effortless.history.nothing_to_redo" } else { "effortless.history.nothing_to_undo" };
             self.chat(Line::tr(key, 0xFFFFFF));
             return;
         };
-        let at = sound_at(p, back.done.iter().map(|d| d.op.pos), 12.0);
-        self.out.push(Out::Sounds(build::sounds(&back.done), at));
-        if broke {
+        self.out.push(Out::Sounds(back.sounds, along(p, back.distance, 12.0)));
+        if back.broke {
             self.out.push(Out::ToolBroke);
         }
         let key = if redo { "effortless.message.history.server.redo" } else { "effortless.message.history.server.undo" };
-        self.chat(Line::tr_args(key, 0xFFFFFF, vec![format!("effortless.state.{}", back.state.key()), back.affected().to_string()]));
+        self.chat(Line::tr_args(key, 0xFFFFFF, vec![format!("effortless.state.{}", back.state.key()), back.affected.to_string()]));
     }
 
     pub fn toggle_clip(&mut self) {
@@ -657,8 +657,13 @@ fn outlines(done: &[Done]) -> Vec<(u32, Vec<(IVec3, usize, i32)>)> {
 
 /// 声音在哪响：视线上，离眼睛 min(到最近那格的距离, max)。
 fn sound_at(p: &Player, cells: impl Iterator<Item = IVec3>, max: f64) -> DVec3 {
+    let eye = Eff::eye(p).eye;
+    along(p, cells.map(|c| eye.distance(c.as_dvec3() + 0.5)).fold(f64::INFINITY, f64::min), max)
+}
+
+/// 视线上离眼睛 min(`d`, `max`) 的地方；`d` 是无穷（一格也没有）时就在眼睛那里。
+fn along(p: &Player, d: f64, max: f64) -> DVec3 {
     let e = Eff::eye(p);
-    let d = cells.map(|c| e.eye.distance(c.as_dvec3() + 0.5)).fold(f64::INFINITY, f64::min);
     e.eye + e.look * if d.is_finite() { d.min(max) } else { 0.0 }
 }
 
