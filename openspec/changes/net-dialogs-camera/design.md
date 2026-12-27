@@ -4,9 +4,11 @@
 
 ## Decisions
 
-### D1 对话框的内容用 SNBT 传
+### D1 对话框的内容用 NBT 传
 
-原版发的是 NBT。协议层不看内容，这里发 `Tag` 写成的 SNBT 文字：现成的写和读都有，不用再写一份二进制的编码。`Dialog` 读进来时把原来的 `Tag` 留着，发的就是它，两端用同一个 `Dialog::read`。
+同原版。编码用 `net-display` 写好的 `sim/src/commands/nbt_bytes.rs`，原样拿来，两边合到一起时是同一份。`Dialog` 读进来时把原来的 `Tag` 留着，发的就是它，两端用同一个 `Dialog::read`。
+
+连着服务器时，画面只看副本里的对话框，不读影子世界的 `engine.dialogs()`：`server-thread-default` 要让影子世界不再读数据包。
 
 ### D2 注册表怎么给
 
