@@ -27,6 +27,7 @@
 ## D3 分工
 
 - `prediction-move`、`player-state` 只管自己，不经过这里。
+- `lag-compensation` 说的是画面上的时刻，要减掉 D2 晚的两刻：`Entities::shown` 减，服务端算倒回上限时把同样两刻加进插值延迟，250 毫秒的总上限不动。
 - `world-objects-sync` 的 `Class::Object` 也只限范围、不隔刻：展示框、盔甲架、落沙、TNT、倒下的树 10，扔出去的瓶子 4，闪电 16，活塞推着的方块原版跟着区块走，用 32（等于只受视距限）。
 
 ## D4 验证
