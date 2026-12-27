@@ -274,9 +274,17 @@ fn shares_the_place_with_the_locator_bar() {
         (0..n).for_each(|_| g.bars.recent.tick(&p));
     };
     // 有谁在发信号；背后的也算，所以不用真有这只生物
-    g.bars.points = vec![sim::commands::display::Waypoint { mob: 1, color: 0, style: "minecraft:default".into() }];
+    use protocol::game::scoreboard::{ClientboundTrackedWaypoint, WaypointIcon, WaypointOperation, WaypointTarget};
+    let mut signal = ClientboundTrackedWaypoint {
+        operation: WaypointOperation::Track,
+        id: protocol::codec::byte_buf_codecs::Either::Left(protocol::Uuid(8)),
+        icon: WaypointIcon { style: world::Identifier::parse("minecraft:default").unwrap(), color: Some(0) },
+        target: WaypointTarget::Empty,
+    };
+    let mut replica = crate::replica::Replica::default();
+    replica.waypoints.apply(&signal);
     let eye = crate::gui::bars::Eye { pos: glam::DVec3::ZERO, yaw: 0.0, pitch: 0.0, fov: 70.0, body: glam::DVec3::ZERO };
-    g.bars.track(&sim::mob::Mobs::new(1), eye, 1.0);
+    g.bars.track(&replica, None, eye, 1.0);
 
     // 刚进世界，读档读到的进度不算变
     step(&mut g, 0.5, 7, 1);
@@ -292,8 +300,9 @@ fn shares_the_place_with_the_locator_bar() {
     step(&mut g, 0.6, 9, 1);
     check_bar(&mut g, GameMode::Survival, false, true, "只加了整级");
     // 没有谁发信号：照旧画经验条
-    g.bars.points.clear();
-    g.bars.track(&sim::mob::Mobs::new(1), eye, 1.0);
+    signal.operation = WaypointOperation::Untrack;
+    replica.waypoints.apply(&signal);
+    g.bars.track(&replica, None, eye, 1.0);
     check_bar(&mut g, GameMode::Survival, true, true, "没有路径点");
 }
 

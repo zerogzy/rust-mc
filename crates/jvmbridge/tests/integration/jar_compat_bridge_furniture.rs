@@ -49,7 +49,7 @@ const EXAMPLE_CHEST: &str = "mcwfurnitures:example_chest";
 
 /// `run/mods/` 里的模组 jar，只读。
 fn mod_jar(file: &str) -> PathBuf {
-    let p = options().root.join("run").join("mods").join(file);
+    let p = options().java_dir.join("mods").join(file);
     assert!(p.is_file(), "缺模组 jar：把 {file} 放到仓库的 run/mods 目录里（找的是 {}）", p.display());
     p
 }
