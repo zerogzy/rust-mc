@@ -366,7 +366,8 @@ pub enum Event {
     /// 活塞推到了第几个 Body。
     Push { body: usize, delta: DVec3, launch: Option<usize> },
     /// seen = 各个玩家有多少露在爆炸面前（0..1），次序和 `Level::bodies` 开头的玩家一样。
-    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32 },
+    /// by = 哪个玩家弄炸的（实体编号，0 = 不是人弄的，或者不知道）。
+    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32 },
     /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
     Mine { pos: DVec3, intensity: f32 },
     /// 铁砧砸到了第几个 Body（只算玩家）。
@@ -1651,16 +1652,16 @@ impl Edits<'_> {
 
     /// ServerExplosion：从中心往 16×16×16 的外壳各打一条线，威力沿途被方块削弱。
     pub fn explode(&mut self, c: DVec3, power: f32) {
-        self.explode_loud(c, power, 4.0);
+        self.explode_by(c, power, 4.0, 0);
     }
 
-    /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。
-    pub fn explode_loud(&mut self, c: DVec3, power: f32, loud: f32) {
-        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt);
+    /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。by：哪个玩家弄炸的，0 = 不是人弄的。
+    pub fn explode_by(&mut self, c: DVec3, power: f32, loud: f32, by: u32) {
+        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by);
     }
 
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
-    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction) {
+    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32) {
         use crate::hooks::ExplosionInteraction as I;
         // 哪种爆炸掉的东西会少看规则（`ServerLevel.explode` 的 `getDestroyType`）；生物的爆炸在 `mob_griefing` 关着时不动方块
         let gr = &self.lv.game_rules;
@@ -1711,7 +1712,7 @@ impl Edits<'_> {
             }
         }
         let seen = self.lv.bodies.iter().take_while(|b| b.is_player()).map(|b| self.seen_percent(c, &b.bbox)).collect();
-        self.lv.events.push(Event::Explode { pos: c, power, seen, loud });
+        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by });
         self.blast_things(c, power as f64 * 1.5);
         let mut hit: Vec<IVec3> = hit.into_iter().collect();
         hit.sort_by_key(|p| (p.y, p.x, p.z));
