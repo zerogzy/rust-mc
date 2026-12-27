@@ -7,7 +7,9 @@
 //!
 //! `quic-bad`、`ws-bad` 两轮中间隔着一个中继，有延迟、会丢包（[`BAD`]）。
 //!
-//! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! `ride`（QUIC）、`ride-ws`（WebSocket）两轮（和隔着坏线路的 `ride-bad`、`ride-ws-bad`）只核对骑乘，三个进程都另装 [`ANIMALS`]：能骑着走的动物在那个模组里。
+//!
+//! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws|ride|ride-ws|ride-bad|ride-ws-bad]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
@@ -123,13 +125,18 @@ struct Way {
     mods: bool,
     /// 中间隔着坏线路。
     bad: bool,
+    /// 只核对骑乘，装着 [`ANIMALS`]。
+    ride: bool,
 }
 
 impl Way {
     fn of(round: &str) -> Way {
-        Way { ws: round.contains("ws"), mods: round.starts_with("mods"), bad: round.ends_with("-bad") }
+        Way { ws: round.contains("ws"), mods: round.starts_with("mods"), bad: round.ends_with("-bad"), ride: round.starts_with("ride") }
     }
 }
+
+/// 有驯鹿的模组，默认不装。
+const ANIMALS: &str = "betteranimalsplus";
 
 /// 坏线路，两个方向各是这样。
 const BAD: Conditions = Conditions { delay: Duration::from_millis(50), jitter: Duration::from_millis(10), loss: 0.02, reorder: 0.0, bandwidth: None, seed: 27 };
@@ -150,12 +157,15 @@ struct Server {
 impl Server {
     /// `dir` 里已经有世界的接着用。`more` = 另加的配置，每行带换行。
     fn start(dir: &Path, way: Way, more: &str) -> Result<Server, String> {
-        let Way { ws, mods, bad } = way;
+        let Way { ws, mods, bad, ride } = way;
         // 两样都开着，客户端走 `way` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
         command.arg(dir);
+        if ride {
+            command.args(["--mods", ANIMALS]);
+        }
         let process = Process::start(command)?;
         let mark = if ws { "WebSocket 听 " } else { "QUIC 听 " };
         // 兼容桥装完说「装上 N 个」，在开端口之前
@@ -197,11 +207,14 @@ struct Client {
 }
 
 impl Client {
-    /// `mods` = 装 `run/mods/` 里的 Java 模组。
-    fn start(name: &'static str, mods: bool) -> Result<Client, String> {
+    /// `mods` = 装 `run/mods/` 里的 Java 模组，`ride` = 只装 [`ANIMALS`]。
+    fn start(name: &'static str, mods: bool, ride: bool) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
         if !mods {
             command.arg("--no-java");
+        }
+        if ride {
+            command.args(["--mods", ANIMALS]);
         }
         command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
@@ -608,7 +621,7 @@ fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
 
 fn solo() -> Result<u32, String> {
     let mut report = Report { round: "solo", wrong: 0 };
-    let mut a = Client::start("solo", false)?;
+    let mut a = Client::start("solo", false, false)?;
     a.until("进世界", [0; 3], START, |v| v["in_world"] == true)?;
     together(&mut report, &mut a, None, SOLO_FEET);
     if report.wrong > 0 {
@@ -620,7 +633,7 @@ fn solo() -> Result<u32, String> {
 /// 一个客户端开单人世界、对局域网开放，另一个连进来（openspec 变更 lan-guests）。
 fn lan() -> Result<u32, String> {
     let mut report = Report { round: "lan", wrong: 0 };
-    let (mut a, mut b) = (Client::start("solo", false)?, Client::start("Bob", false)?);
+    let (mut a, mut b) = (Client::start("solo", false, false)?, Client::start("Bob", false, false)?);
     // 单人没登录时用的名字
     a.name = "Player";
     a.until("进世界", [0; 3], START, |v| v["in_world"] == true).inspect_err(|_| a.process.print_tail(a.name))?;
@@ -694,7 +707,7 @@ fn online(round:&'static str) -> Result<u32, String> {
         copy_mods(&dir.0)?;
     }
     // 先开着，和服务器一起等
-    let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
+    let (mut a, mut b) = (Client::start("Alice", mods, way.ride)?, Client::start("Bob", mods, way.ride)?);
     let mut server = Server::start(&dir.0, way, "")?;
     // 人还没进来就关：开局刷出来的棕熊会咬死人，后面全跟着败
     server.console("gamerule spawn_mobs false")?;
@@ -709,9 +722,11 @@ fn online(round:&'static str) -> Result<u32, String> {
     if joined {
         server.console("op Alice")?;
         server.console("op Bob")?;
+        if way.ride {
+            riding(&mut report, &mut a, &mut b, &address);
+            return Ok(done(report, &a, &b));
+        }
         together(&mut report, &mut a, Some(&mut b), FLAT_FEET);
-
-        riding(&mut report, &mut a, &mut b, &address);
 
         if mods {
             let t = Instant::now();
@@ -753,11 +768,16 @@ fn online(round:&'static str) -> Result<u32, String> {
     } else {
         server.process.print_tail("服务器");
     }
+    Ok(done(report, &a, &b))
+}
+
+/// 一轮做完，不对的有几处；有就打出两个客户端最后说的话。
+fn done(report: Report, a: &Client, b: &Client) -> u32 {
     if report.wrong > 0 {
         a.process.print_tail("Alice");
         b.process.print_tail("Bob");
     }
-    Ok(report.wrong)
+    report.wrong
 }
 
 const STATE: &str = "state 0 0 0";
@@ -849,13 +869,13 @@ fn saddle_up(a: &mut Client, b: &mut Client, at: [f64; 3], alone: bool) -> Resul
     a.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())?;
     if alone {
         // 趁还在旧的那只旁边清掉它：走远了看不见，分不清是没了还是没看到
-        a.act("command kill @e[type=betteranimals:reindeer]")?;
+        a.act("command kill @e[type=betteranimalsplus:reindeer]")?;
         a.until("没有驯鹿", [0; 3], PATIENCE, |v| deer_count(v) == 0)?;
         b.stand([at[0] - 6.0, at[1], at[2]], "survival")?;
     }
     a.stand(at, "survival")?;
     let before: Vec<u64> = a.ask(STATE, PATIENCE)?["deer"].as_array().into_iter().flatten().filter_map(|d| d["id"].as_u64()).collect();
-    a.act(&format!("command summon betteranimals:reindeer {} {} {}", at[0], at[1], at[2] + 2.0))?;
+    a.act(&format!("command summon betteranimalsplus:reindeer {} {} {}", at[0], at[1], at[2] + 2.0))?;
     let fresh = |v: &Value| v["deer"].as_array().into_iter().flatten().filter_map(|d| d["id"].as_u64()).find(|id| !before.contains(id));
     a.until("叫出来的驯鹿", [0; 3], PATIENCE, |v| fresh(v).is_some())?;
     // 它自己会走动，点空了就走过去再点
@@ -1008,7 +1028,7 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
+        (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws", "ride", "ride-ws", "ride-bad", "ride-ws-bad"],
         (Some("quic-bad"), None) => vec!["quic-bad"],
         (Some("ws-bad"), None) => vec!["ws-bad"],
         (Some("solo"), None) => vec!["solo"],
@@ -1017,8 +1037,12 @@ fn main() -> ExitCode {
         (Some("mods"), None) => vec!["mods"],
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
+        (Some("ride"), None) => vec!["ride"],
+        (Some("ride-ws"), None) => vec!["ride-ws"],
+        (Some("ride-bad"), None) => vec!["ride-bad"],
+        (Some("ride-ws-bad"), None) => vec!["ride-ws-bad"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]");
+            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws|ride|ride-ws|ride-bad|ride-ws-bad]");
             return ExitCode::from(2);
         }
     };

@@ -1414,3 +1414,44 @@ fn program_starts_and_stops() {
         assert!(dir.path(name).is_file(), "没有 {name}");
     }
 }
+
+/// 能力 dedicated-server / 需求「挑自带的模组」：带着 `more` 起服务器程序，执行 `commands` 再停，返回退出码和说过的话。
+fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
+    let dir = TempDir::with("");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_server"))
+        .arg(&dir.0)
+        .args(more)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("服务器程序起不来");
+    // 参数不对时它已经退出，写不进去
+    let _ = write!(child.stdin.take().unwrap(), "{commands}\nstop\n");
+    let out = child.wait_with_output().expect("等进程");
+    (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」
+#[test]
+fn mods_argument_adds_an_optional_mod() {
+    // 不认识这种生物时整条命令读不懂，后面的 say 不会执行。读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过
+    const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
+    let known = |said: &str| said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["));
+    let (with, without) = std::thread::scope(|s| {
+        let with = s.spawn(|| run_with(&["--mods", "betteranimalsplus"], ASK));
+        let without = run_with(&[], ASK);
+        (with.join().unwrap(), without)
+    });
+    assert!(with.0 == Some(0) && known(&with.1), "装了还不认识：{with:?}");
+    assert!(without.0 == Some(0) && !known(&without.1) && without.1.contains("<--["), "没装也认识：{without:?}");
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「写错了」
+#[test]
+fn bad_mods_argument_stops_the_program() {
+    let (code, said) = run_with(&["--mods", "rmc_no_such_mod"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("rmc_no_such_mod"), "{code:?} {said}");
+    let (code, said) = run_with(&["--mods"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("--mods"), "{code:?} {said}");
+}
