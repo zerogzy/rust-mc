@@ -26,6 +26,7 @@ mod content_registry;
 mod datapacks;
 mod debug_commands;
 mod farming_events;
+mod global_state;
 mod interaction_events;
 mod item_behavior;
 mod kaleidoscope_drops;

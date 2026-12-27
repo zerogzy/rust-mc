@@ -27,7 +27,7 @@ impl<'a> ClientPlayer<'a> {
 
 /// 客户端的世界给模组看的：地图、出生点、画面上的时刻。
 pub struct ClientWorld<'a> {
-    pub lv: &'a Level,
+    pub maps: &'a crate::replica::maps::Pictures,
     pub home: glam::DVec3,
     pub now: f64,
 }
@@ -39,8 +39,8 @@ impl ClientLevel for ClientWorld<'_> {
     fn shared_spawn_pos(&self) -> glam::DVec3 {
         self.home
     }
-    fn map_data(&self, id: u32) -> Option<&modapi::MapData> {
-        self.lv.map(id)
+    fn map_data(&self, id: u32) -> Option<&dyn modapi::client::MapData> {
+        self.maps.get(id).map(|m| m as _)
     }
 }
 
@@ -186,7 +186,7 @@ pub fn ui_test_appleskin_tick(inv: &mut Inventory, ticks: u64) {
 /// 世界每走一刻、这一刻的世界更新做完以后：先玩家每刻事件（`hooks::player_tick`），再客户端每刻事件。
 /// 只给测试用：整帧走的时候前一半在 `Game::tick` 里，后一半在 `Controller::ticked` 里。
 #[cfg(test)]
-pub fn after_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn after_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<sim::text::Text>) {
     crate::hooks::player_tick(n, p, inv, w, lv, note);
     client_tick(p, inv, lv);
 }

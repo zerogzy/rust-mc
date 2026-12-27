@@ -264,9 +264,11 @@ impl Entities {
         if !input.outline.is_empty() {
             extra(lines(&input.outline, input.camera.fov_y, screen), Geometry::Line);
         }
-        if let Some((block, layer)) = input.crack {
+        if !input.cracks.is_empty() {
             let cam = &input.camera;
-            extra(crack((glam::IVec3::from(block) - cam.block).as_vec3() - cam.frac, layer, &input.outline), Geometry::DamagedBlock);
+            let at = |block| (glam::IVec3::from(block) - cam.block).as_vec3() - cam.frac;
+            let list = input.cracks.iter().take(crate::terrain::MAX_CRACKS).flat_map(|&(block, layer)| crack(at(block), layer, &input.outline));
+            extra(list.collect(), Geometry::DamagedBlock);
         }
         let mut casters = BTreeMap::new();
         // 粒子、雨雪不投影子；别处另给的（自己的身体）只进阴影

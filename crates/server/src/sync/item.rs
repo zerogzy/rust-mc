@@ -34,8 +34,8 @@ pub fn read_stack(v: &DataValue) -> Result<ItemStack, CodecError> {
 }
 
 /// 背包的外观会自己变，物品堆不变，要另外比。
-fn look(s: &Stack) -> Option<Look> {
-    backpack::is_backpack(s.id).then(|| backpack::look(s.tag))
+fn look(s: &Stack, lv: &Level) -> Option<Look> {
+    backpack::is_backpack(s.id).then(|| lv.pack_look(s.tag))
 }
 
 fn put_int(id: u8, n: u32) -> DataValue {
@@ -94,7 +94,7 @@ impl Seen {
 
     fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool) {
         let id = wire(Class::Drop, d.id);
-        let look = look(&d.stack);
+        let look = look(&d.stack, lv);
         let mut changed = Vec::new();
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));

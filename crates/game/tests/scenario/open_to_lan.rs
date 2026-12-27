@@ -6,7 +6,7 @@
 
 use game::Game;
 use game::access::EditWorld;
-use game::command::{Lines, RED, WHITE};
+use game::command::{Lines, RED};
 use game::lan::LanHost;
 use game::world_options::{Values, WorldEdits};
 use glam::DVec3;
@@ -140,8 +140,9 @@ fn apply(g: &mut Game, change: impl FnOnce(&mut Values)) -> Vec<String> {
     change(&mut want);
     WorldEdits { from, want }.apply(g, &mut Flat::default());
     let chat = std::mem::take(&mut g.cmd.chat);
-    assert!(chat.iter().all(|l| l.1 == WHITE), "{chat:?}");
-    chat.into_iter().map(|l| l.0).collect()
+    assert!(chat.iter().all(|t| t.outer_color().is_none()), "{chat:?}");
+    let words = g.cmd.words.clone();
+    chat.into_iter().map(|t| t.render(&|key, args| game::command::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))).collect()
 }
 
 // ---------------- publish 和 unpublish 命令 ----------------

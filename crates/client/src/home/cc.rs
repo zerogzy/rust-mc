@@ -12,8 +12,8 @@ use crate::gui::atlas::Rect;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
+use ::game::menu::cc::CcInput;
 use computer::term::{Term, colour_of, decode_pair};
-use computer::{Host, Val};
 
 const FONT_W: f32 = 6.0;
 const FONT_H: f32 = 9.0;
@@ -285,7 +285,8 @@ pub struct CcPage {
     pub id: u32,
     /// 口袋电脑（没有那格方块；拿着的那格换了就关）。
     pub pocket: bool,
-    host: Host,
+    /// 对电脑做了什么，等 `App` 交给 `Game`（联机时发给服务端）。
+    pub sent: Vec<CcInput>,
     kind: computer::Kind,
     out: Option<computer::Out>,
     keys: HashSet<i32>,
@@ -298,10 +299,10 @@ pub struct CcPage {
 }
 
 impl CcPage {
-    pub fn new(pos: IVec3, id: u32, pocket: bool, host: Host) -> Self {
+    /// `out` = 那台现在的样子，还不知道是 None。
+    pub fn new(pos: IVec3, id: u32, pocket: bool, out: Option<computer::Out>) -> Self {
         let kind = if pocket { computer::Kind::Pocket } else { computer::Kind::Computer };
-        let out = host.get(id);
-        Self { pos, id, pocket, host, kind, out, keys: HashSet::new(), last: (1, 1), down: -1, timers: [-1.0; 3], tick_acc: 0.0, ticks: 0 }
+        Self { pos, id, pocket, sent: Vec::new(), kind, out, keys: HashSet::new(), last: (1, 1), down: -1, timers: [-1.0; 3], tick_acc: 0.0, ticks: 0 }
     }
 
     fn size(&self) -> (usize, usize) {
@@ -341,33 +342,25 @@ impl CcPage {
         ((x + 1).clamp(1, w as i32), (y + 1).clamp(1, h as i32))
     }
 
-    fn queue(&self, name: &str, args: Vec<Val>) {
-        self.host.queue(self.id, name, args);
-    }
-
     fn key_down(&mut self, k: i32) {
         let repeat = !self.keys.insert(k);
-        self.queue("key", vec![Val::n(k), Val::Bool(repeat)]);
+        self.sent.push(CcInput::Key(k, repeat));
     }
 
     fn key_up(&mut self, k: i32) {
         self.keys.remove(&k);
-        self.queue("key_up", vec![Val::n(k)]);
+        self.sent.push(CcInput::KeyUp(k));
     }
 
     /// UserComputerInput.releaseInputs（界面关了）。
     pub fn release(&mut self) {
         for k in std::mem::take(&mut self.keys) {
-            self.queue("key_up", vec![Val::n(k)]);
+            self.sent.push(CcInput::KeyUp(k));
         }
         if self.down != -1 {
-            self.queue("mouse_up", vec![Val::n(self.down), Val::n(self.last.0), Val::n(self.last.1)]);
+            self.sent.push(CcInput::Up { button: self.down as u8, x: self.last.0, y: self.last.1 });
             self.down = -1;
         }
-    }
-
-    fn turn_on(&self) {
-        self.host.turn_on(self.id, self.kind, None);
     }
 
     pub fn input(&mut self, g: &Gui, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
@@ -377,7 +370,7 @@ impl CcPage {
                 if code == KeyCode::KeyV && ctrl && !shift {
                     let b = paste().map(|s| clipboard(&s)).unwrap_or_default();
                     if !b.is_empty() {
-                        self.queue("paste", vec![Val::Str(b)]);
+                        self.sent.push(CcInput::Paste(b));
                     }
                     return;
                 }
@@ -399,7 +392,7 @@ impl CcPage {
                     for ch in t.chars() {
                         let c = to_terminal(ch as u32);
                         if typable(c) && c >= 32 {
-                            self.queue("char", vec![Val::Str(vec![c as u8])]);
+                            self.sent.push(CcInput::Char(c as u8));
                         }
                     }
                 }
@@ -408,7 +401,7 @@ impl CcPage {
                 for ch in t.chars() {
                     let c = to_terminal(ch as u32);
                     if typable(c) && c >= 32 {
-                        self.queue("char", vec![Val::Str(vec![c as u8])]);
+                        self.sent.push(CcInput::Char(c as u8));
                     }
                 }
             }
@@ -430,11 +423,11 @@ impl CcPage {
                 for (i, [x, y]) in self.buttons(g).into_iter().enumerate() {
                     if mx >= x && my >= y && mx < x + 12.0 && my < y + 12.0 && b == 0 {
                         out.push(Out::Sound("ui.button.click"));
-                        match (i, on) {
-                            (0, true) => self.host.shutdown(self.id),
-                            (0, false) => self.turn_on(),
-                            _ => self.queue("terminate", vec![]),
-                        }
+                        self.sent.push(match (i, on) {
+                            (0, true) => CcInput::Shutdown,
+                            (0, false) => CcInput::TurnOn,
+                            _ => CcInput::Terminate,
+                        });
                         return;
                     }
                 }
@@ -444,7 +437,7 @@ impl CcPage {
                 {
                     let (x, y) = self.clamp(c);
                     self.last = (x, y);
-                    self.queue("mouse_click", vec![Val::n(button), Val::n(x), Val::n(y)]);
+                    self.sent.push(CcInput::Click { button: button as u8, x, y });
                     self.down = button;
                 }
             }
@@ -456,7 +449,7 @@ impl CcPage {
                     let (x, y) = self.clamp(c);
                     self.last = (x, y);
                     if self.down == button {
-                        self.queue("mouse_up", vec![Val::n(button), Val::n(x), Val::n(y)]);
+                        self.sent.push(CcInput::Up { button: button as u8, x, y });
                         self.down = -1;
                     }
                 }
@@ -467,7 +460,7 @@ impl CcPage {
                 {
                     let (x, y) = self.clamp(c);
                     if (x, y) != self.last {
-                        self.queue("mouse_drag", vec![Val::n(self.down), Val::n(x), Val::n(y)]);
+                        self.sent.push(CcInput::Drag { button: self.down as u8, x, y });
                         self.last = (x, y);
                     }
                 }
@@ -478,16 +471,16 @@ impl CcPage {
                 {
                     let (x, y) = self.clamp(c);
                     self.last = (x, y);
-                    self.queue("mouse_scroll", vec![Val::n(if d < 0.0 { 1 } else { -1 }), Val::n(x), Val::n(y)]);
+                    self.sent.push(CcInput::Scroll { down: d < 0.0, x, y });
                 }
             }
             In::Preedit(_) => {}
         }
     }
 
-    /// 每帧：拿最新的屏幕；每刻走一下 Ctrl+T / S / R 的计时（TerminalWidget.update）。
-    pub fn frame(&mut self, dt: f64) {
-        if let Some(o) = self.host.get(self.id) {
+    /// 每帧：`now` = 最新的屏幕；每刻走一下 Ctrl+T / S / R 的计时（TerminalWidget.update）。
+    pub fn frame(&mut self, now: Option<computer::Out>, dt: f64) {
+        if let Some(o) = now {
             self.out = Some(o);
         }
         self.tick_acc += dt;
@@ -499,11 +492,11 @@ impl CcPage {
                 if *t >= 0.0 && *t < TERMINATE_TIME {
                     *t += 0.05;
                     if *t > TERMINATE_TIME {
-                        match i {
-                            0 => self.queue("terminate", vec![]),
-                            1 => self.host.shutdown(self.id),
-                            _ => self.host.reboot(self.id),
-                        }
+                        self.sent.push(match i {
+                            0 => CcInput::Terminate,
+                            1 => CcInput::Shutdown,
+                            _ => CcInput::Reboot,
+                        });
                     }
                 }
             }

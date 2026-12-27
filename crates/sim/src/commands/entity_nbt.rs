@@ -489,7 +489,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
 }
 
 /// 记分板、反馈里把 UUID 的名字换成实体的名字。
-pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> String {
+pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> crate::text::Text {
     let thing = super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)).filter(|id| !id.is_player());
-    thing.or_else(|| cmds.named(name)).map_or_else(|| name.to_string(), |id| entity::display_name(cmds, host, id))
+    thing.or_else(|| cmds.named(name)).map_or_else(|| name.into(), |id| entity::display_name(cmds, host, id))
 }

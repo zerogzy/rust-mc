@@ -422,8 +422,8 @@ fn bad_rule_values_fall_back_to_defaults() {
 fn difficulty_survives_reopen() {
     let mut g = Rig::new("rules-difficulty");
     g.create();
-    assert_eq!(g.ok("difficulty"), ("<commands.difficulty.query:options.difficulty.normal>".to_string(), 2), "前提：新世界是普通");
-    assert_eq!(g.ok("difficulty easy"), ("<commands.difficulty.success:options.difficulty.easy>".to_string(), 0));
+    assert_eq!(g.ok("difficulty"), ("<commands.difficulty.query:<options.difficulty.normal>>".to_string(), 2), "前提：新世界是普通");
+    assert_eq!(g.ok("difficulty easy"), ("<commands.difficulty.success:<options.difficulty.easy>>".to_string(), 0));
     g.close();
     g.reopen();
     assert_eq!(g.game().lv.difficulty, Difficulty::Easy, "再打开以后的难度");
@@ -451,7 +451,7 @@ fn new_world_default_mode_is_the_chosen_mode() {
 fn default_mode_survives_reopen() {
     let mut g = Rig::new("rules-mode-reopen");
     g.create();
-    assert_eq!(g.ok("defaultgamemode spectator"), ("<commands.defaultgamemode.success:gameMode.spectator>".to_string(), 0));
+    assert_eq!(g.ok("defaultgamemode spectator"), ("<commands.defaultgamemode.success:<gameMode.spectator>>".to_string(), 0));
     assert_eq!(g.game().lv.default_mode, GameMode::Spectator, "世界的默认模式应改成旁观");
     assert_eq!(g.game().player.mode, GameMode::Survival, "已经在世界里的玩家模式不变");
     g.close();

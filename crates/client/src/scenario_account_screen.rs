@@ -325,7 +325,7 @@ fn check(c: &mut Controller, line: &str, want: &str, color: u32) {
 fn assert_plays_as(c: &mut Controller, me: &GameProfile, other: &str) {
     let name = &me.name;
     // 命令跑到一半引擎不在 `Game` 里，这时也要拿得到
-    check(c, "/list uuids", &format!("<commands.list.players:1,8,{name} ({})>", me.id), WHITE);
+    check(c, "/list uuids", &format!("<commands.list.players:1,8,<commands.list.nameAndId:{name},{}>>", me.id), WHITE);
     let [a, b, d, e] = [96, 64, 32, 0].map(|n| (me.id.0 >> n) as i32);
     check(c, "/data get entity @s UUID", &format!("<commands.data.entity.query:{name},[I; {a}, {b}, {d}, {e}]>"), WHITE);
 

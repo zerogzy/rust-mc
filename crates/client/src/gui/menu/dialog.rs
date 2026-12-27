@@ -484,6 +484,30 @@ fn lay_confirm(g: &mut Gui, [w, h]: [f32; 2], title: &str, body: &Line, warning:
     (p.out, None)
 }
 
+/// 要不要装服务器的资源包（`ClientCommonPacketListenerImpl.PackConfirmScreen`）。
+fn lay_pack(g: &mut Gui, size: [f32; 2]) -> Option<Laid> {
+    let push = g.multiplayer.as_ref()?.asked_pack()?.clone();
+    let (kind, color, yes, no) = match push.required {
+        true => ("requiredTexturePrompt", Some(0xFF_FF55), "gui.proceed", "menu.disconnect"),
+        false => ("texturePrompt", None, "gui.yes", "gui.no"),
+    };
+    let mut body = Line(vec![(g.tr(&format!("multiplayer.{kind}.line2")), color)]);
+    if let Some(p) = &push.prompt {
+        let tr = |key: &str, args: &[String]| fill(g.tr(key), args);
+        let runs = server::chat::text(p).named(&tr).runs(&tr);
+        let said = Line(runs.into_iter().map(|(s, style)| (s, style.color)).collect());
+        body = compose(&g.tr("multiplayer.texturePrompt.serverPrompt"), &[&body, &said]);
+    }
+    let buttons = [(Answer::Yes, g.tr(yes)), (Answer::No, g.tr(no))];
+    Some(lay_confirm(g, size, &format!("multiplayer.{kind}.line1"), &body, None, &buttons))
+}
+
+fn answer_pack(g: &mut Gui, a: Answer) {
+    if let Some(mp) = &mut g.multiplayer {
+        mp.answer_pack(a == Answer::Yes);
+    }
+}
+
 /// 等回应的界面开了 `n` 刻：显示着几秒（`WaitingForResponseScreen.tick`）。
 fn waited(n: u8) -> u8 {
     n.saturating_sub(1) / 20
@@ -649,6 +673,7 @@ impl Menu {
                 }
             }
             Some(Page::DialogWarning | Page::DialogAsk) => self.answer(Answer::No),
+            Some(Page::ServerPack) => answer_pack(g, Answer::No),
             Some(Page::Waiting(n)) => {
                 if waited(n) >= 5 {
                     self.leave();
@@ -678,6 +703,7 @@ impl Menu {
                 }
             }
             Do::DialogInfo => self.enter(Page::DialogWarning),
+            Do::Answer(a) if self.top() == Some(Page::ServerPack) => answer_pack(g, a),
             Do::Answer(a) => self.answer(a),
             Do::Waited => {
                 self.leave();
@@ -704,6 +730,7 @@ impl Menu {
                 let buttons = [(Answer::Yes, g.tr("menu.returnToMenu")), (Answer::No, g.tr("gui.back"))];
                 lay_confirm(g, size, "menu.custom_screen_info.title", &body, None, &buttons)
             }
+            Page::ServerPack => lay_pack(g, size)?,
             Page::DialogAsk => match self.asks.last()? {
                 Ask::Link(url) => {
                     let buttons = [(Answer::Yes, g.tr("gui.yes")), (Answer::Copy, g.tr("chat.copy")), (Answer::No, g.tr("gui.no"))];
@@ -837,7 +864,8 @@ impl Menu {
                     cv.blit(s, x, y, CHECK, CHECK);
                 }
                 if let Some(l) = wd.lines.first() {
-                    let l = l.clone().tinted(Some(LABEL & 0xFF_FFFF));
+                    let mut l = l.clone();
+                    l.0.iter_mut().for_each(|r| r.1 = r.1.or(Some(LABEL & 0xFF_FFFF)));
                     g.line(cv, &l, x + CHECK + 4.0, y + 4.0, true);
                 }
             }

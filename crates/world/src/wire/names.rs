@@ -131,6 +131,9 @@ pub struct Incoming {
     /// 服务器的编号都小于它。
     end: u32,
     pub(super) biomes: Vec<BiomeKey>,
+    /// 反过来：自己的编号 → 线上的。`blocks` 是 None 时是空的。
+    wire_blocks: Vec<u32>,
+    wire_biomes: HashMap<BiomeKey, u32>,
 }
 
 const GAP: BlockId = BlockId::MAX;
@@ -139,10 +142,13 @@ impl Incoming {
     /// 照服务器的名字表建换算表。缺方块、属性对不上时返回错误，写明是哪些：两端装的内容不一样，不能进。
     pub fn new(server: &Names) -> Result<Self, WireError> {
         let mine = Names::local(None);
-        let biomes = server.biomes.iter().map(|n| BiomeKey::of(n)).collect();
+        let Some(biomes) = server.biomes.iter().map(|n| BiomeKey::of_foreign(n)).collect::<Option<Vec<BiomeKey>>>() else {
+            return bad("服务器们给过的群系名太多了，重开游戏再连");
+        };
+        let wire_biomes = biomes.iter().enumerate().map(|(i, k)| (*k, i as u32)).collect();
         let end = server.blocks.iter().map(|b| b.base + b.count).max().unwrap_or(0);
         if server.blocks == mine.blocks {
-            return Ok(Self { blocks: None, end, biomes });
+            return Ok(Self { blocks: None, end, biomes, wire_blocks: Vec::new(), wire_biomes });
         }
         let known: HashMap<&str, &BlockName> = mine.blocks.iter().map(|b| (b.id.as_str(), b)).collect();
         let (mut missing, mut differ, mut same) = (Vec::new(), Vec::new(), Vec::new());
@@ -174,7 +180,22 @@ impl Incoming {
                 *slot = to + k;
             }
         }
-        Ok(Self { blocks: Some(map), end, biomes })
+        let most = map.iter().max().map_or(0, |m| *m as usize + 1);
+        let mut wire_blocks = vec![GAP; most];
+        map.iter().enumerate().for_each(|(wire, &id)| wire_blocks[id as usize] = wire as u32);
+        Ok(Self { blocks: Some(map), end, biomes, wire_blocks, wire_biomes })
+    }
+
+    /// 自己的一个方块编号换成线上的；服务器没有的是 [`GAP`]。
+    pub(super) fn wire_block(&self, id: BlockId) -> u32 {
+        match &self.blocks {
+            None => id,
+            Some(_) => self.wire_blocks.get(id as usize).copied().unwrap_or(GAP),
+        }
+    }
+
+    pub(super) fn wire_biome(&self, key: BiomeKey) -> u32 {
+        self.wire_biomes.get(&key).copied().unwrap_or(GAP)
     }
 
     /// 线上的一个方块编号换成自己的。
@@ -202,6 +223,18 @@ mod tests {
             base += b.count;
         }
         names
+    }
+
+    /// 算哈希时要把自己的编号换回线上的（openspec 变更 gen-delta）。
+    #[test]
+    fn numbers_turn_back() {
+        let mut server = turned();
+        server.biomes = vec!["rmc_test:b".into(), "rmc_test:a".into()];
+        let i = Incoming::new(&server).unwrap();
+        assert!((0..i.end).any(|w| i.block(w).unwrap() != w), "前提：两端的编号不一样");
+        assert!((0..i.end).all(|w| i.wire_block(i.block(w).unwrap()) == w));
+        assert_eq!([0, 1].map(|k| i.wire_biome(i.biomes[k])), [0, 1]);
+        assert_eq!(i.wire_biome(BiomeKey::of("rmc_test:c")), GAP);
     }
 
     #[test]

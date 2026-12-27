@@ -11,8 +11,8 @@
 
 use glam::DVec3;
 use modtest::commandhost::{CommandGame, text};
-use sim::commands::{Line, Sidebar};
-use sim::hooks::command::{PLAYER_NAME, PermissionLevel};
+use sim::commands::Line;
+use sim::hooks::command::{PLAYER_NAME, PermissionLevel, Text};
 use sim::mob::{Kind, PLAYER};
 use sim::vitals::Cause;
 
@@ -32,9 +32,21 @@ fn run_all(g: &mut CommandGame, lines: &[&str]) {
     }
 }
 
+/// 看到的侧边栏：各段字和颜色。
+#[derive(Debug, PartialEq)]
+struct Seen {
+    title: Line,
+    lines: Vec<(Line, Line)>,
+}
+
+fn line(t: &Text) -> Line {
+    Line(t.runs(&|key, args| if args.is_empty() { key.to_string() } else { format!("{key}({})", args.join(", ")) }).into_iter().map(|(s, style)| (s, style.color)).collect())
+}
+
 /// 有侧边栏时的那一份。
-fn sidebar(g: &CommandGame) -> Sidebar {
-    g.commands.sidebar().expect("应该有侧边栏")
+fn sidebar(g: &CommandGame) -> Seen {
+    let s = g.commands.sidebar().expect("应该有侧边栏");
+    Seen { title: line(&s.title), lines: s.lines.iter().map(|(n, v)| (line(n), line(v))).collect() }
 }
 
 /// 侧边栏各行的字：(名字, 分数)。

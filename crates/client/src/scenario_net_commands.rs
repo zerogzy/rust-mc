@@ -251,15 +251,12 @@ fn 函数说的话当刻收到一次() {
         &[("data/minecraft/tags/function/tick.json", r#"{"values":["t:tick"]}"#), ("data/t/function/tick.mcfunction", "say rmc-hi\n")],
     );
     assert_eq!(s.c.game.cmd.engine.functions(), ["t:tick"], "前提：每刻的函数载入了");
-    // `say` 的字是权威一侧写好的，给它一份语言表
-    s.c.game.cmd.words = Arc::new([("chat.type.announcement".to_string(), "[%s] %s".to_string())].into());
     s.c.news();
     assert!(s.received().is_empty(), "前提：还没走刻，没有话");
     for i in 0..3 {
         s.tick();
         let got: Vec<String> = s.c.take_lines(&tr).into_iter().map(|l| l.0).collect();
-        assert_eq!(got.len(), 1, "第 {i} 刻走完应正好收到一行：{got:?}");
-        assert!(got[0].ends_with("] rmc-hi"), "应是函数里 say 的那一行：{got:?}");
+        assert_eq!(got, ["<chat.type.announcement:Server,rmc-hi>"], "第 {i} 刻走完应正好收到一行，是函数里 say 的");
         // 两刻之间不会再来一次
         s.c.news();
         assert!(s.received().is_empty(), "第 {i} 刻的话只该收到一次");
@@ -467,7 +464,7 @@ const DIRECT: &[&str] = &["engine.suggest", "suggest_mod", ".completions(", "gam
 
 /// 允许的（文件，那一行里的字）。冲刺结束时把结果往权威的话里放：每帧循环里这一段是权威一侧的，还没搬走；
 /// 放进去以后照样由服务端发包，客户端不从这里读。
-const ALLOWED: &[(&str, &str)] = &[("tick_rate.rs", "self.game.cmd.chat.push((text, ")];
+const ALLOWED: &[(&str, &str)] = &[("tick_rate.rs", "self.game.cmd.chat.push(Text::with(")];
 
 /// `file` 的这一行直接碰命令引擎吗。
 fn direct(file: &str, line: &str) -> bool {
@@ -480,7 +477,7 @@ fn direct(file: &str, line: &str) -> bool {
 fn 客户端不碰命令引擎() {
     assert!(direct("a.rs", "let l = self.camera.game.command(line, w, tr);"));
     assert!(!direct("a.rs", "let l = c.replica.commands.hints(before, &names); // 不用 engine.suggest"));
-    let sprint = "self.game.cmd.chat.push((text, crate::gui::chat::WHITE));";
+    let sprint = "self.game.cmd.chat.push(Text::with(key, args));";
     assert!(!direct("tick_rate.rs", sprint) && direct("main.rs", sprint), "例外只给那个文件");
     assert!(direct("tick_rate.rs", "for l in self.game.cmd.chat.drain(..) {"), "例外只给往里放的那一行");
 

@@ -11,7 +11,8 @@ use crate::commands::loot::{Kind, Params};
 use crate::commands::slots::{MAIN_HAND, OFF_HAND, Place, entity_item};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{Done, Trigger, err, stack_name};
+use crate::commands::{Done, Trigger, err, err_with, stack_name};
+use crate::text::{Text, item_key};
 use crate::item::{Slot, Stack};
 use crate::level;
 use glam::{DVec3, IVec3};
@@ -48,7 +49,7 @@ struct Used {
 
 impl Used {
     fn track(&mut self, s: Slot) {
-        self.tally.add(Who::Shown(String::new()), 1);
+        self.tally.add(Who::Shown(Text::default()), 1);
         self.last = s;
     }
 }
@@ -57,16 +58,16 @@ fn run(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (drops, table) = roll(c, s, a)?;
     let mut used = Used::default();
     place(c, s, a, &drops, &mut used)?;
-    let item = used.last.as_ref().map_or_else(|| c.host.translate("block.minecraft.air", &[]), |i| stack_name(c.host, i));
-    let count = used.last.map_or(0, |i| i.count).to_string();
+    let item = used.last.as_ref().map_or_else(|| Text::key("block.minecraft.air"), |i| stack_name(c.host, i)).bracketed();
+    let count = i32::from(used.last.map_or(0, |i| i.count));
     let keys = match table {
         None => ["commands.drop.success.single", "commands.drop.success.multiple"],
         Some(_) => ["commands.drop.success.single_with_table", "commands.drop.success.multiple_with_table"],
     };
     let one = used.tally.only();
     Ok(used.tally.send_any(c, s, keys, |_, n| {
-        let mut v = if one { vec![count.clone(), format!("[{item}]")] } else { vec![n.to_string()] };
-        v.extend(table.clone());
+        let mut v = if one { texts![count, &item] } else { texts![n] };
+        v.extend(table.as_ref().map(Text::from));
         v
     }))
 }
@@ -109,7 +110,7 @@ fn tool(c: &mut Ctx, s: &Source, a: &Args) -> Res<Slot> {
     let who = s.entity.ok_or_else(|| err("permissions.requires.entity", &[]))?;
     match who {
         EntityId::Player(_) | EntityId::Mob(_) => Ok(entity_item(c, who, hand).flatten()),
-        _ => Err(err("commands.drop.no_held_items", &[&c.name(who)])),
+        _ => Err(err_with("commands.drop.no_held_items", vec![c.name(who)])),
     }
 }
 
@@ -134,8 +135,7 @@ fn mine(c: &mut Ctx, at: IVec3, mut p: Params) -> Res<(Vec<Stack>, String)> {
     // 没有表的原版方块（`noLootTable`）；没给官方 jar 时分不出来，看引擎掉不掉东西
     let no_table = found.is_none() && vanilla(Registry::Block, &ident);
     if no_table && (book.loot.official() || reg().item_id(id).is_none()) {
-        let name = c.host.translate(&format!("block.{}", ident.replace([':', '/'], ".")), &[]);
-        return Err(err("commands.drop.no_loot_table.block", &[&name]));
+        return Err(err_with("commands.drop.no_loot_table.block", vec![Text::key(item_key("block", &ident))]));
     }
     // 引擎自己的方块照引擎挖的那样掉；潜影盒的表不会把里面的东西写到物品上，也用引擎的
     let mut drops = Vec::new();
@@ -157,7 +157,7 @@ fn kill(c: &mut Ctx, s: &Source, target: EntityId) -> Res<(Vec<Stack>, String)> 
         Some(EType::Player) => "minecraft:player".to_string(),
         Some(EType::Mob(k)) => kind_id(k),
         // 掉落物、标记、展示实体、交互实体都没有表
-        _ => return Err(err("commands.drop.no_loot_table.entity", &[&c.name(target)])),
+        _ => return Err(err_with("commands.drop.no_loot_table.entity", vec![c.name(target)])),
     };
     let own = |k: &str| c.cmds.extra.get(&target).and_then(|e| e.get(k)).cloned();
     // `DeathLootTableSeed` 只在真死的时候用，命令掷的时候不看
