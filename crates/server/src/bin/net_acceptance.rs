@@ -9,6 +9,8 @@
 //!
 //! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
+//! CI 编的也行（`tools/ci/fetch-exe.ps1` 取下来）：编译时的源码目录本机没有，用环境变量 `RMC_GAME_DIR` 指着 worktree 的 `run`，
+//! 客户端用它当游戏目录，模组 jar 也从那里复制。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
 
@@ -205,6 +207,7 @@ impl Client {
         }
         command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
+        command.arg("--game-dir").arg(game_dir()?);
         Ok(Client { process: Process::start(command)?, name })
     }
 
@@ -329,6 +332,15 @@ fn near(v: &Value, to: [f64; 3]) -> bool {
 fn beside(name: &str) -> Result<PathBuf, String> {
     let p = std::env::current_exe().map_err(text)?.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if p.exists() { Ok(p) } else { Err(format!("没有 {}，先编出来", p.display())) }
+}
+
+/// 客户端的游戏目录：`RMC_GAME_DIR` 指的，没设就是编译时源码目录的 `run`（客户端默认也用它）。
+fn game_dir() -> Result<PathBuf, String> {
+    let (dir, from) = match std::env::var_os("RMC_GAME_DIR") {
+        Some(d) => (std::path::absolute(d).map_err(text)?, "RMC_GAME_DIR 指的"),
+        None => (Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run"), "编译时的"),
+    };
+    if dir.is_dir() { Ok(dir) } else { Err(format!("没有{from}游戏目录 {}，用环境变量 RMC_GAME_DIR 指定", dir.display())) }
 }
 
 /// 临时目录，丢掉时删。
@@ -664,9 +676,9 @@ fn lan() -> Result<u32, String> {
     Ok(report.wrong)
 }
 
-/// 客户端用的 jar 和 Java 的位置，给服务器也放一份。客户端按编译时的源码目录找 `run`，这里照它。
+/// 客户端用的 jar 和 Java 的位置，给服务器也放一份。
 fn copy_mods(dir: &Path) -> Check {
-    let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run");
+    let run = game_dir()?;
     let copy = |from: PathBuf, to: PathBuf| std::fs::copy(&from, to).map(drop).map_err(|e| format!("复制 {}：{e}", from.display()));
     for d in ["mods", "run"] {
         std::fs::create_dir_all(dir.join(d)).map_err(text)?;
