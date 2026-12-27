@@ -496,6 +496,8 @@ fn gun(server: &mut DedicatedServer) -> stack::Build {
 /// Alice 在服务器上，生存，手里一把装了 `n` 发的枪；等她站稳。
 fn armed(dir: &TempDir, n: u32) -> (DedicatedServer, Guest) {
     let mut server = start(dir, Hooks::shared_empty());
+    // 种子是随机的，自然刷的羊、猪可能正好站在枪口前面。要在有人进来以前关：人一进来就刷
+    server.execute_console("gamerule spawn_mobs false");
     let mut alice = Guest::enter(&mut server, "Alice", Scheme::Quic, &EXTRA);
     let mut ak = Stack::named("ak47", 1).expect("应有 ak47");
     stack::change(&mut ak, |b| b.load(n));
@@ -512,20 +514,21 @@ fn armed(dir: &TempDir, n: u32) -> (DedicatedServer, Guest) {
 fn 联机开火() {
     let dir = TempDir::server("");
     let (mut server, mut alice) = armed(&dir, 30);
+    // 牛躲人，子弹晚到几刻它就跑出了瞄的地方。世界停着，人照样开枪，打没打中照样由服务器判
+    server.execute_console("tick freeze");
     let feet = person(&mut server, "Alice", |g| g.player.pos);
     let at = feet + DVec3::Z * 4.0;
-    let cows = |s: &mut DedicatedServer| s.game_mut().mobs.list.iter().filter(|m| m.kind.spec().name == "cow").map(|m| (m.id, m.bbox(), m.health)).collect::<Vec<_>>();
-    // 草地上可能有自然刷出来的，只认召唤的这只
-    let wild = cows(&mut server);
+    let mobs = |s: &mut DedicatedServer| s.game_mut().mobs.list.iter().map(|m| (m.id, m.kind.spec().name, m.bbox(), m.health)).collect::<Vec<_>>();
     let out = server.execute_console(&format!("summon minecraft:cow {} {} {}", at.x, at.y, at.z));
-    let (id, body, full) = cows(&mut server).into_iter().find(|c| wild.iter().all(|w| w.0 != c.0)).unwrap_or_else(|| panic!("前提：有一只牛：{out:?}"));
+    let all = mobs(&mut server);
+    let [(id, "cow", body, full)] = all[..] else { panic!("前提：只有召唤出来的那只牛，没有别的挡着：{out:?}，{all:?}") };
     let eye = person(&mut server, "Alice", |g| g.player.pos + DVec3::Y * g.player.eye_height_target() as f64);
     let dir = ((body.min + body.max) * 0.5 - eye).normalize();
     alice.gun(GunAct::Fire { off: false, aiming: true, eye, muzzle: eye + dir * 0.5, dirs: vec![dir], target: None, seen: 12.5 });
     alice.wait(&mut server, "打出去了", |s| gun(s).loaded() == 29);
     // 打死了就不在了
-    let now = cows(&mut server);
-    assert!(now.iter().all(|c| c.0 != id || c.2 < full), "牛 {id} 应当掉血：从 {eye} 往 {dir} 打，召唤前 {wild:?}，现在 {now:?}");
+    let now = mobs(&mut server);
+    assert!(now.iter().all(|c| c.0 != id || c.3 < full), "牛 {id} 应当掉血：从 {eye} 往 {dir} 打，现在 {now:?}");
 }
 
 // mod-payloads / 枪的动作走消息 / 联机装弹和换模式
