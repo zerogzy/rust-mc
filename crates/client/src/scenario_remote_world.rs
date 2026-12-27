@@ -709,3 +709,17 @@ fn 轻松建造转身就放() {
     let at = there(&mut server).floor().as_ivec3();
     alice.wait(&mut server, "放出来的朝西", |s, _| (-4..0).any(|x| s.block(at.x + x, at.y, at.z) == west));
 }
+
+// remote-world / 进服务器的世界：时间由服务器说。客户端停了一阵（等区块、卡住），之后对得回来
+#[test]
+fn 停了一阵时间补得回来() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let behind = |s: &DedicatedServer, r: &Remote| s.game().time.now() - r.c.replica.level.clock.now();
+    alice.wait(&mut server, "先对上", |s, r| behind(s, r).abs() <= 5.0);
+    // 不到下一次对时，客户端不知道
+    (0..100).for_each(|_| server.tick());
+    assert!(behind(&server, &alice) > 50.0, "前提：落下了一截");
+    alice.wait(&mut server, "又对上了", |s, r| behind(s, r).abs() <= 5.0);
+}
