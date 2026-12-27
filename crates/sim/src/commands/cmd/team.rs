@@ -235,30 +235,32 @@ fn affix(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn message(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let from = s.entity.ok_or_else(|| err("permissions.requires.entity", &[]))?;
     let Some((name, t)) = c.cmds.team_of(from) else { return Err(err("commands.teammsg.failed.noteam", &[])) };
-    let shown = t.shown();
-    // 收得到的：自己和同队的玩家。现在只有一个玩家
-    if from != EntityId::Player && c.cmds.team_of(EntityId::Player).is_none_or(|p| p.0 != name) {
+    let (name, shown) = (name.clone(), t.shown());
+    // 收得到的：自己和同队的玩家
+    let mut to: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
+    to.retain(|e| *e == from || c.cmds.team_of(*e).is_some_and(|p| *p.0 == name));
+    if to.is_empty() {
         return Ok(0);
     }
-    let key = if from == EntityId::Player { "chat.type.team.sent" } else { "chat.type.team.text" };
     let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
-    let line = c.host.translate(key, &[shown, who, text]);
-    c.host.message(line, None);
-    Ok(1)
+    for &e in &to {
+        let key = if e == from { "chat.type.team.sent" } else { "chat.type.team.text" };
+        let line = c.host.translate(key, &[shown.clone(), who.clone(), text.clone()]);
+        c.on(e, |c| c.host.message(line, None));
+    }
+    Ok(to.len() as i32)
 }
 
 // ---------------- trigger ----------------
 
 fn trigger(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    if s.entity != Some(EntityId::Player) {
-        return Err(err("permissions.requires.player", &[]));
-    }
+    let Some(me) = s.entity.filter(|e| e.is_player()) else { return Err(err("permissions.requires.player", &[])) };
     let o = objective(c, a, "objective")?;
     if c.cmds.scoreboard.objective(&o).is_none_or(|o| o.criteria != "trigger") {
         return Err(err("commands.trigger.failed.invalid", &[]));
     }
-    let who = c.cmds.scoreboard_name(c.host, EntityId::Player);
+    let who = c.cmds.scoreboard_name(c.host, me);
     if !c.cmds.scoreboard.lock(&who, &o) {
         return Err(err("commands.trigger.failed.unprimed", &[]));
     }

@@ -3,7 +3,7 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::entity::EntityId;
+use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -43,13 +43,6 @@ pub fn nodes() -> Vec<Node> {
     ]
 }
 
-/// 只有一个玩家时的反馈。
-fn tell(c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&str) -> Vec<String>) -> Res<i32> {
-    let mut tally = Tally::default();
-    tally.add(Who::Entity(EntityId::Player), 1);
-    tally.send(c, s, None, keys, |who, _| args(who))
-}
-
 fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
@@ -59,57 +52,79 @@ fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 }
 
 fn tellraw(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
-    let (text, color) = component::resolve(c, s, a.tag("message")?)?;
-    c.host.message(text, color);
-    Ok(1)
+    let who = c.players(s, a.target("targets")?)?;
+    // 每个人各算一遍：执行者不变，分数里的 `*` 是收的人
+    for &e in &who {
+        let (text, color) = component::resolve_for(c, s, a.tag("message")?, e)?;
+        c.on(e, |c| c.host.message(text, color));
+    }
+    Ok(who.len() as i32)
 }
 
 fn title(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
-    let (cmd, keys) = if let Some(t) = a.opt_tag("title") {
-        let (text, color) = component::resolve(c, s, t)?;
-        if a.has("subtitle") {
-            (TitleCmd::Subtitle(text, color), ["commands.title.show.subtitle.single", "commands.title.show.subtitle.multiple"])
-        } else if a.has("actionbar") {
-            (TitleCmd::Actionbar(text, color), ["commands.title.show.actionbar.single", "commands.title.show.actionbar.multiple"])
+    let who = c.players(s, a.target("targets")?)?;
+    let mut tally = Tally::default();
+    let mut said = ["", ""];
+    for &e in &who {
+        let (cmd, keys) = if let Some(t) = a.opt_tag("title") {
+            let (text, color) = component::resolve_for(c, s, t, e)?;
+            if a.has("subtitle") {
+                (TitleCmd::Subtitle(text, color), ["commands.title.show.subtitle.single", "commands.title.show.subtitle.multiple"])
+            } else if a.has("actionbar") {
+                (TitleCmd::Actionbar(text, color), ["commands.title.show.actionbar.single", "commands.title.show.actionbar.multiple"])
+            } else {
+                (TitleCmd::Title(text, color), ["commands.title.show.title.single", "commands.title.show.title.multiple"])
+            }
+        } else if a.has("clear") {
+            (TitleCmd::Clear, ["commands.title.cleared.single", "commands.title.cleared.multiple"])
+        } else if a.has("reset") {
+            (TitleCmd::Reset, ["commands.title.reset.single", "commands.title.reset.multiple"])
         } else {
-            (TitleCmd::Title(text, color), ["commands.title.show.title.single", "commands.title.show.title.multiple"])
-        }
-    } else if a.has("clear") {
-        (TitleCmd::Clear, ["commands.title.cleared.single", "commands.title.cleared.multiple"])
-    } else if a.has("reset") {
-        (TitleCmd::Reset, ["commands.title.reset.single", "commands.title.reset.multiple"])
-    } else {
-        (TitleCmd::Times(a.int("fadeIn")?, a.int("stay")?, a.int("fadeOut")?), ["commands.title.times.single", "commands.title.times.multiple"])
-    };
-    c.host.title(cmd);
-    tell(c, s, keys, |who| vec![who.to_string()])
+            (TitleCmd::Times(a.int("fadeIn")?, a.int("stay")?, a.int("fadeOut")?), ["commands.title.times.single", "commands.title.times.multiple"])
+        };
+        c.on(e, |c| c.host.title(cmd));
+        said = keys;
+        tally.add(Who::Entity(e), 1);
+    }
+    tally.send(c, s, None, said, |who, _| vec![who.to_string()])
 }
 
 fn playsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.player_or_self(s, a, "targets")?;
+    let who = c.players_or_self(s, a, "targets")?;
     let sound = a.str("sound")?;
-    let mut pos = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
-    let mut volume = a.opt_num("volume").unwrap_or(1.0);
+    let at = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
+    let loud = a.opt_num("volume").unwrap_or(1.0);
     // SoundEvent.getRange
-    let range = if volume > 1.0 { 16.0 * volume } else { 16.0 };
-    let me = c.host.player().pos;
-    let d = pos - me;
-    if d.length_squared() > range * range {
-        // 太远：没写最小音量就听不到，写了的放在两格以外
-        let min = a.opt_num("minVolume").unwrap_or(0.0);
-        if min <= 0.0 {
-            return Err(err("commands.playsound.failed", &[]));
+    let range = if loud > 1.0 { 16.0 * loud } else { 16.0 };
+    let min = a.opt_num("minVolume").unwrap_or(0.0);
+    let mut tally = Tally::default();
+    // 引擎的声音没有收的人，附近都听得到：同一处的只放一遍
+    let mut plays: Vec<(DVec3, f64)> = Vec::new();
+    for e in who {
+        let Some(me) = entity::get(c.cmds, c.host, e).map(|e| e.pos) else { continue };
+        let d = at - me;
+        let play = if d.length_squared() <= range * range {
+            (at, loud)
+        } else if min > 0.0 {
+            // 太远：写了最小音量的放在两格以外
+            (me + d.normalize() * 2.0, min)
+        } else {
+            continue;
+        };
+        if !plays.contains(&play) {
+            plays.push(play);
         }
-        (pos, volume) = (me + d.normalize() * 2.0, min);
+        tally.add(Who::Entity(e), 1);
     }
     let pitch = a.opt_num("pitch").unwrap_or(1.0) as f32;
-    let name = sound.strip_prefix("minecraft:").unwrap_or(sound).to_string();
+    let name = sound.strip_prefix("minecraft:").unwrap_or(sound);
     // 没写类别是 master
     let source = source_of(a).unwrap_or(0);
-    c.host.level_mut().events.push(Event::Play { pos, name, volume: volume as f32, pitch, source });
-    tell(c, s, ["commands.playsound.success.single", "commands.playsound.success.multiple"], |who| vec![sound.to_string(), who.to_string()])
+    for (pos, volume) in plays {
+        c.host.level_mut().events.push(Event::Play { pos, name: name.to_string(), volume: volume as f32, pitch, source });
+    }
+    let keys = ["commands.playsound.success.single", "commands.playsound.success.multiple"];
+    tally.send(c, s, Some("commands.playsound.failed"), keys, |who, _| vec![sound.to_string(), who.to_string()])
 }
 
 /// 写了哪个声音类别。
@@ -119,7 +134,7 @@ fn source_of(a: &Args) -> Option<u8> {
 
 /// `StopSoundCommand`
 fn stopsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
+    let who = c.players(s, a.target("targets")?)?;
     let (source, sound) = (source_of(a), a.opt_str("sound").map(str::to_string));
     c.host.level_mut().events.push(Event::StopSound { source, name: sound.clone() });
     let kind = source.map(|i| Level::SOUND_SOURCES[i as usize]);
@@ -129,18 +144,21 @@ fn stopsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         (None, Some(n)) => c.success(s, "commands.stopsound.success.sourceless.sound", &[n]),
         (None, None) => c.success(s, "commands.stopsound.success.sourceless.any", &[]),
     }
-    Ok(1)
+    Ok(who.len() as i32)
 }
 
 fn particle(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    if let Some(t) = a.opt_target("viewers") {
-        c.players(s, t)?;
-    }
+    let viewers = match a.opt_target("viewers") {
+        Some(t) => c.players(s, t)?,
+        None => c.host.ids().into_iter().map(EntityId::Player).collect(),
+    };
     let what = a.particle("name")?;
     let pos = a.opt_coords("pos").map_or(s.pos, |p| p.pos(s, c.host));
     // ServerLevel.sendParticles：看得见的距离按玩家所在的格子算
     let far = if a.has("force") { 512.0 } else { 32.0 };
-    if (c.host.player().pos.floor() + 0.5).distance_squared(pos) >= far * far {
+    let sees = |e: &&EntityId| entity::get(c.cmds, c.host, **e).is_some_and(|e| (e.pos.floor() + 0.5).distance_squared(pos) < far * far);
+    let seen = viewers.iter().filter(sees).count() as i32;
+    if seen == 0 {
         return Err(err("commands.particle.failed", &[]));
     }
     let dist = a.opt_coords("delta").map_or(DVec3::ZERO, |p| p.pos(s, c.host));
@@ -148,5 +166,5 @@ fn particle(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let cmd = ParticleCmd { particle: what.id, color: what.color, scale: what.scale, thing: what.thing, pos, count, dist, speed };
     c.host.level_mut().events.push(Event::Particles(cmd));
     c.success(s, "commands.particle.success", &[what.id.as_str()]);
-    Ok(1)
+    Ok(seen)
 }

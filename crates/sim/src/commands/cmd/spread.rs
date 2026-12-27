@@ -98,7 +98,7 @@ fn spread(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         if !teams {
             return i;
         }
-        let team = if e == EntityId::Player { c.cmds.team_of(e).map(|t| t.0.clone()) } else { None };
+        let team = if e.is_player() { c.cmds.team_of(e).map(|t| t.0.clone()) } else { None };
         groups.iter().position(|g| *g == team).unwrap_or_else(|| {
             groups.push(team);
             groups.len() - 1
