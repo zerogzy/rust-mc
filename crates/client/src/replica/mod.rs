@@ -10,6 +10,7 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod mount;
 pub mod object;
 pub mod own;
 pub mod player;
@@ -47,6 +48,8 @@ pub struct Replica {
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
     pub own: own::Own,
+    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
+    pub reverted: Vec<::game::effortless::Reverted>,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }

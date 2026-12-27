@@ -9,9 +9,11 @@ use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
+use crate::effortless::{Click, Reverted, State, Summary, Took};
 use crate::game::{Game, Out};
 use crate::guns::{Link, Press};
 use crate::options::Act;
+use server::building::BuildAct;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraType {
@@ -150,24 +152,30 @@ impl Controller {
         // 先换快捷栏再放的，换的包要先到
         self.send_actions();
         self.interact.keys = self.keys;
-        // 轻松建造要服务器一起做，联机时先当平常的左右键
-        for c in std::mem::take(&mut self.eff_clicks) {
-            match c {
-                crate::effortless::Click::Attack => self.interact.press_attack(),
-                crate::effortless::Click::Use => self.interact.press_use(),
-            }
+        for r in std::mem::take(&mut self.replica.reverted) {
+            self.eff.reverted(r, &self.game.player);
         }
+        let shift = self.keys.shift && self.game.ride.is_none() && self.game.seat.is_none();
+        self.remote_build(shift);
         let g = &mut self.game;
         // 准星指着画面上的生物
         g.mobs.list.clear();
         g.mobs.list.extend_from_slice(self.replica.entities.mobs());
+        g.mobs.pails.clear();
+        g.mobs.pails.extend_from_slice(self.replica.entities.pails());
+        // 骑没骑着只听服务器的
+        g.ride = self.replica.entities.mounts.of(self.replica.own.id());
         if !g.player.alive() {
             return;
         }
-        let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
         self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        if let Some(was) = &self.replica.entities.mounts.driving
+            && let Some(m) = g.mobs.get_mut(was.id)
+        {
+            m.resume(was);
+        }
         for p in self.predictor.out.drain(..) {
             // 发不出去的已经断了
             let _ = self.local.connection.send_any(p);
@@ -182,6 +190,10 @@ impl Controller {
         }
         if let Some(w) = self.replica.position.walk(p, keys) {
             let _ = to.send(w);
+        }
+        let mount = self.game.driving().and_then(|id| self.game.mobs.get(id)); // 自己驾驶的坐骑，这边算的才是权威的那一份
+        if let Some(r) = self.replica.entities.mounts.drove(mount) {
+            let _ = to.send(r);
         }
         self.send_actions();
     }
@@ -934,8 +946,43 @@ impl Controller {
     /// 轻松建造的撤销 / 重做（会写回世界）。
     pub fn eff_history(&mut self, redo: bool, w: &mut impl crate::interact::EditWorld) {
         let (strategy, reserved, shift) = (self.eff.strategy, self.eff_cfg.reserved, self.keys.shift);
+        // 联机时历史在服务器上，做没做成由它说（`effortless:reverted`）
+        if self.local.remote {
+            return self.send_build(BuildAct::History { redo, strategy, reserved, shift });
+        }
         self.game.act(::game::Action::BuildHistory { redo, strategy, reserved, shift }, w);
-        self.eff.reverted(redo, self.game.built.take(), &self.game.player);
+        let what = self.game.built.take().map(|b| Summary::of(&b, &self.game.player));
+        self.eff.reverted(Reverted { redo, what }, &self.game.player);
+    }
+
+    fn send_build(&mut self, act: BuildAct) {
+        // 先换快捷栏再建的，换的包要先到
+        self.send_actions();
+        let p = &self.game.player;
+        server::payloads::send_build(self.local.connection.handle(), act, p.y_rot, p.x_rot);
+    }
+
+    /// 联机时轻松建造的点击：点够了的发给服务器做，提示、声音和复制按自己这边预演的来，照原模组的 `BUILD_CLIENT`。
+    fn remote_build(&mut self, shift: bool) {
+        for c in std::mem::take(&mut self.eff_clicks) {
+            let took = {
+                let g = &mut self.game;
+                let v = crate::interact::Sight(&self.replica.chunk);
+                self.eff.click(c, &self.eff_cfg, &g.player, &g.inv, shift, &mut sim::place::Edits::new(&v, &mut g.lv))
+            };
+            match (took, c) {
+                (Took::Yes, _) => {}
+                (Took::No, Click::Attack) => self.interact.press_attack(),
+                (Took::No, Click::Use) => self.interact.press_use(),
+                (Took::Build(id, b), _) => {
+                    let built = self.game.rehearse(&b, &self.replica.chunk);
+                    self.eff.built(id, &b.hits, built, &self.eff_cfg, &self.game.player);
+                    if b.state != State::Copy {
+                        self.send_build(BuildAct::Build(b));
+                    }
+                }
+            }
+        }
     }
 
     /// 轻松建造的预览（只看不写）。

@@ -13,6 +13,7 @@ use protocol::game::types::{Direction, GameType, InteractionHand};
 use protocol::{Component, ConnectionHandle, Received};
 use sim::collide::{BlockHit, cast};
 use sim::{Aabb, Blocks};
+use sim::mob::{Tie, leash};
 use sim::player::{GameMode, Player};
 use world::id::Identifier;
 
@@ -138,26 +139,34 @@ pub fn read(packet: &Received) -> Option<Result<Vec<Request>, Component>> {
     Some(Ok(list))
 }
 
-/// 线上的编号指着谁；掉落物、飞着的东西点不着。
+/// 线上的编号指着谁；掉落物点不着。物件、奶桶、绳结里先放编号，到 [`thing`] 里才看得到是哪一个。
 fn pointed(id: i32) -> Option<Pointed> {
     match unwire(id) {
         (Class::Mob, id) => Some(Pointed::Mob(id)),
         (Class::Player, id) => Some(Pointed::Player(id)),
-        // 是展示框还是盔甲架、第几个，到 [`accept`] 里才看得到
         (Class::Object, key) => Some(Pointed::Frame(key as usize)),
-        _ => None,
+        (Class::Shot, id) => Some(Pointed::Pail(id as usize)),
+        (Class::Knot, mob) => Some(Pointed::Knot(IVec3::new(mob as i32, 0, 0))),
+        (Class::Drop, _) => None,
     }
 }
 
-/// [`pointed`] 里的物件换成第几个展示框、盔甲架。
+/// [`pointed`] 里的编号换成第几个展示框、盔甲架、奶桶，哪根柱子上的绳结。飞着的东西也在奶桶那一类里，点不着。
 fn thing(g: &game::Game, entity: Pointed) -> Option<Pointed> {
-    let Pointed::Frame(key) = entity else { return Some(entity) };
-    let key = key as u32;
-    if key == 0 {
-        return None;
+    match entity {
+        Pointed::Frame(0) | Pointed::Pail(0) => None,
+        Pointed::Frame(key) => {
+            let key = key as u32;
+            let frame = g.lv.frames.iter().position(|f| g.lv.frame_key(f) == key).map(Pointed::Frame);
+            frame.or_else(|| g.lv.stands.iter().position(|s| s.key == key).map(Pointed::Stand))
+        }
+        Pointed::Pail(id) => g.mobs.pails.iter().position(|p| p.id == id as u32).map(Pointed::Pail),
+        Pointed::Knot(mob) => match g.mobs.list[g.mobs.find(mob.x as u32)?].leash {
+            Some(Tie::Post(p)) => Some(Pointed::Knot(p)),
+            _ => None,
+        },
+        _ => Some(entity),
     }
-    let frame = g.lv.frames.iter().position(|f| g.lv.frame_key(f) == key).map(Pointed::Frame);
-    frame.or_else(|| g.lv.stands.iter().position(|s| s.key == key).map(Pointed::Stand))
 }
 
 /// 照 `ServerPlayer.absSnapRotationTo`。
@@ -204,6 +213,8 @@ fn body(g: &game::Game, entity: Pointed) -> Option<(DVec3, Aabb)> {
         Pointed::Player(id) => g.body_of(id).map(|p| (p.pos, p.bbox())),
         Pointed::Frame(i) => g.lv.frames.get(i).map(|f| (f.pos.as_dvec3(), f.bbox())),
         Pointed::Stand(i) => g.lv.stands.get(i).map(|s| (s.pos, s.bbox())),
+        Pointed::Pail(i) => g.mobs.pails.get(i).map(|p| (p.pos, p.bbox())),
+        Pointed::Knot(p) => Some((leash::knot(p), leash::knot_box(p))),
         _ => None,
     }
 }

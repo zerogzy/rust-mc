@@ -152,6 +152,8 @@ mod scenario_player_data;
 #[cfg(test)]
 mod scenario_player_movement;
 #[cfg(test)]
+mod scenario_net_mounts;
+#[cfg(test)]
 mod scenario_save_mods;
 #[cfg(test)]
 mod scenario_mod_effects;
