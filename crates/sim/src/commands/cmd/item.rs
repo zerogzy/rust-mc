@@ -8,7 +8,8 @@ use crate::commands::loot::{Kind, Params, SlotsArg};
 use crate::commands::slots::{Place, SlotRef};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::err;
+use crate::commands::{err, err_with};
+use crate::hooks::command::Text;
 use crate::item::Slot;
 use glam::IVec3;
 
@@ -149,26 +150,26 @@ fn shown(c: &Ctx, p: Place) -> Who {
     match p {
         Place::Entity(e @ EntityId::Item(_)) => Who::Shown(c.name(e)),
         Place::Entity(e) => Who::Entity(e),
-        Place::Block(_) => Who::Shown(String::new()),
+        Place::Block(_) => Who::Shown(Text::default()),
     }
 }
 
 /// `getReplaceSuccess`、`getModifySuccess`
-fn report(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, what: &str, item: Option<String>) -> Res<i32> {
+fn report(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, what: &str, item: Option<Text>) -> Res<i32> {
     if tally.none() {
         return Err(match &item {
-            Some(i) => err("commands.item.target.failed.known_item", &[i]),
+            Some(i) => err_with("commands.item.target.failed.known_item", texts![i]),
             None => err("commands.item.target.failed", &[]),
         });
     }
     if a.opt_target("target").is_none() {
-        let p = a.coords("target")?.block(s, c.host).to_array().map(|v| v.to_string());
+        let p = a.coords("target")?.block(s, c.host).to_array().map(Text::from);
         let key = match (what, &item) {
             ("modify", _) => "commands.item.block.modify.success",
             (_, None) => "commands.item.block.replace.success",
             _ => "commands.item.block.replace.success.known_item",
         };
-        return tally.send(c, s, None, [key, key], |_, n| [vec![n.to_string()], p.to_vec(), item.clone().into_iter().collect()].concat());
+        return tally.send(c, s, None, [key, key], |_, n| [texts![n], p.to_vec(),item.clone().into_iter().collect()].concat());
     }
     let one = tally.only();
     let keys = match (what, &item) {
@@ -178,7 +179,7 @@ fn report(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, what: &str, item: Opt
     };
     // 一个时是（格数, 名字），几个时只有（几个）
     tally.send(c, s, None, keys, |who, n| {
-        let mut v = if one { vec![n.to_string(), who.to_string()] } else { vec![who.to_string()] };
+        let mut v = if one { texts![n, who] } else { texts![who] };
         v.extend(item.clone());
         v
     })

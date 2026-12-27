@@ -13,10 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glam::IVec3;
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 use crate::gui::menu::{Do, Page};
 use crate::options::Options;
@@ -149,18 +147,18 @@ fn is_red(c: [f32; 3]) -> bool {
 }
 
 impl App {
-    fn move_mouse(&mut self, el: &ActiveEventLoop, (x, y): (f32, f32)) {
+    fn move_mouse(&mut self, el: &Quit, (x, y): (f32, f32)) {
         let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
-        self.window_event(el, WindowId::dummy(), WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
+        self.window_event(el,WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
     }
 
     /// 点一个包图标的左上角（选中，或者取消）。
-    fn click_pack(&mut self, el: &ActiveEventLoop, id: &str) -> Result<(), String> {
+    fn click_pack(&mut self, el: &Quit, id: &str) -> Result<(), String> {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_ref()) else { return Err("菜单没开着".into()) };
         let at = m.packs().ok_or("资源包界面没开着")?.spot(g, id).ok_or_else(|| format!("界面里没有 {id}"))?;
         self.move_mouse(el, at);
         for state in [ElementState::Pressed, ElementState::Released] {
-            self.window_event(el, WindowId::dummy(), WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button: MouseButton::Left });
+            self.window_event(el,WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button: MouseButton::Left });
         }
         Ok(())
     }
@@ -172,7 +170,7 @@ impl App {
     }
 
     /// 每帧调一次。
-    pub(crate) fn packs_play_frame(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn packs_play_frame(&mut self, el: &Quit) {
         let Some(scene) = split(self.args.ui_test.as_deref()).map(str::to_string) else { return };
         if !self.in_world || self.shot_asked {
             return;
@@ -212,9 +210,9 @@ impl App {
         }
     }
 
-    fn packs_step(&mut self, el: &ActiveEventLoop, scene: &str, p: &mut Play) -> Result<bool, String> {
+    fn packs_step(&mut self, el: &Quit, scene: &str, p: &mut Play) -> Result<bool, String> {
         let page = self.menu.as_ref().map(|m| m.page());
-        let settled = self.streamer.settled() && self.pending_meshes.is_empty() && !self.swap.busy();
+        let settled = self.streamer.settled() && self.meshes_landed() && !self.swap.busy();
         // 从世界点进资源包界面的三步，和从界面一路退回世界
         let into = |me: &mut Self, k: u32| -> Result<bool, String> {
             match k {

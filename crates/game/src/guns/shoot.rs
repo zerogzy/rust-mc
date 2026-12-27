@@ -4,14 +4,16 @@ use glam::{DQuat, DVec3, IVec3};
 use sim::Aabb;
 use sim::collide::{BlockHit, Blocks, cast};
 use sim::level::Level;
-use sim::mob::Mobs;
+use sim::mob::{Mobs, is_player};
+use sim::player::Player;
 use std::f64::consts::FRAC_PI_2;
 use world::blocks::reg;
 use world::{AIR, BlockId};
 
 use super::data::Shot;
 use crate::access::{EditWorld, Sight, edit, fluid_at};
-use crate::{Particle, Show, Source};
+use crate::rivals::{self, Rivals};
+use crate::{Particle, Show, Someone, Source};
 
 /// 打枪要碰到的外面的东西。
 pub struct Field<'a, W> {
@@ -19,11 +21,26 @@ pub struct Field<'a, W> {
     pub lv: &'a mut Level,
     pub mobs: &'a mut Mobs,
     pub ride: Option<u32>,
+    /// 开枪的人和他能打到的别人。
+    pub rivals: Rivals<'a>,
     /// 发生的事怎么表现。
     pub out: &'a mut Vec<Show>,
 }
 
 impl<W> Field<'_, W> {
+    /// 离 `from` 不到 `reach` 的动物和别的玩家。
+    fn near(&self, from: DVec3, reach: f64) -> Vec<Body> {
+        let mut v = bodies(self.mobs, self.ride, from, reach);
+        v.extend(people(self.rivals.all(), from, reach));
+        v
+    }
+    /// 活着的动物或玩家现在在哪。
+    fn place(&self, id: u32) -> Option<DVec3> {
+        place(self.mobs, self.rivals.others, id)
+    }
+    pub(super) fn alive(&self, id: u32) -> bool {
+        self.mobs.get(id).is_some_and(|m| m.alive()) || self.rivals.get(id).is_some()
+    }
     fn sound(&mut self, sound: impl Into<String>, source: Source, pos: DVec3, volume: f32) {
         self.out.push(Show::Sound { sound: sound.into(), source, pos, volume, pitch: 1.0, spread: 0.0 });
     }
@@ -32,12 +49,26 @@ impl<W> Field<'_, W> {
     }
 }
 
-/// 一只动物打得到的地方。命中只看交进来的这份，不去 `Mobs` 里取：以后做延迟补偿，交的是倒回去那一刻的。
+impl<W: EditWorld> Field<'_, W> {
+    /// 中弹：不管刚才有没有挨过打。
+    fn shoot(&mut self, id: u32, damage: f32, from: DVec3) {
+        if is_player(id) {
+            self.rivals.shoot(id, &*self.w, self.lv, self.mobs, from, damage);
+        } else if let Some(i) = self.mobs.list.iter().position(|m| m.id == id) {
+            self.mobs.shoot(&Sight(&*self.w), i, damage, from);
+        }
+    }
+}
+
+/// 一只动物或一个玩家打得到的地方。命中只看交进来的这份，不去 `Mobs` 里取：联机打动物，交的是倒回去那一刻的。
 #[derive(Clone, Debug)]
 pub struct Body {
+    /// 实体编号，是不是玩家看 `sim::mob::is_player`。
     pub id: u32,
     pub bbox: Aabb,
     pub height: f64,
+    /// 眼睛离脚多高。
+    pub eye: f64,
     pub baby: bool,
 }
 
@@ -45,7 +76,22 @@ pub struct Body {
 pub fn bodies(mobs: &Mobs, ride: Option<u32>, from: DVec3, reach: f64) -> Vec<Body> {
     let reach = reach + 4.0;
     let near = mobs.list.iter().filter(|m| m.alive() && Some(m.id) != ride && m.pos.distance_squared(from) < reach * reach);
-    near.map(|m| Body { id: m.id, bbox: m.bbox(), height: m.height(), baby: m.baby() }).collect()
+    // 眼睛大概在身高的 85 %
+    near.map(|m| Body { id: m.id, bbox: m.bbox(), height: m.height(), eye: m.height() * 0.85, baby: m.baby() }).collect()
+}
+
+/// 离 `from` 不到 `reach` 的玩家现在在哪。`all` 里只有打得到的。
+pub fn people<'a>(all: impl Iterator<Item = (u32, &'a Player)>, from: DVec3, reach: f64) -> impl Iterator<Item = Body> {
+    let reach = reach + 4.0;
+    all.filter(move |(_, p)| p.pos.distance_squared(from) < reach * reach).map(|(id, p)| {
+        let bbox = p.bbox();
+        Body { id, height: bbox.max.y - bbox.min.y, bbox, eye: p.eye_height_target() as f64, baby: false }
+    })
+}
+
+/// 活着的动物或别的玩家现在在哪。
+pub(super) fn place(mobs: &Mobs, others: &[Someone], id: u32) -> Option<DVec3> {
+    if is_player(id) { rivals::all(others).find(|p| p.0 == id).map(|p| p.1.pos) } else { mobs.get(id).map(|m| m.pos) }
 }
 
 pub struct Hit {
@@ -92,9 +138,7 @@ pub fn trace(w: &impl Blocks, bodies: &[Body], from: DVec3, dir: DVec3, range: f
 }
 
 fn headshot(m: &Body, at: DVec3) -> bool {
-    let (b, h) = (m.bbox, m.height);
-    // 眼睛大概在身高的 85 %
-    let eye = h * 0.85;
+    let (b, h, eye) = (m.bbox, m.height, m.eye);
     let top = b.max.y + h * 0.1 + if m.baby { 0.5 } else { 0.0 };
     let lo = DVec3::new(b.min.x - 0.301, b.min.y + eye - h * 0.12, b.min.z - 0.301);
     let hi = DVec3::new(b.max.x + 0.301, top, b.max.z + 0.301);
@@ -121,21 +165,25 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage
         f.smoke(hit.at);
     }
     let Some(body) = hit.mob.and_then(|id| bodies.iter().find(|b| b.id == id)) else { return };
-    let Some(i) = f.mobs.list.iter().position(|m| m.id == body.id && m.alive()) else { return };
+    let id = body.id;
+    let mob = f.mobs.list.iter().position(|m| m.id == id && m.alive());
+    let (pos, size, gore) = match (mob, f.rivals.get(id)) {
+        (Some(i), _) => (f.mobs.list[i].pos, f.mobs.list[i].bbox(), f.mobs.list[i].kind.struck().is_none()),
+        (None, Some(p)) => (p.pos, p.bbox(), true),
+        (None, None) => return,
+    };
     let head = headshot(body, hit.at);
     let far = hit.at.distance(eye);
     let damage = damage * if head { 3.0 } else { 1.0 } * (1.0 - (far / 200.0 * 0.5).powi(6)).clamp(0.0, 1.0);
-    let m = &f.mobs.list[i];
-    let (id, pos, size, gore) = (m.id, m.pos, m.bbox(), m.kind.struck().is_none());
     heard.retain(|h| tick.saturating_sub(h.1) <= HIT_SOUND);
     if gore && !heard.iter().any(|h| h.0 == id) {
         heard.push((id, tick));
         f.sound(if head { "guns.hit_headshot" } else if damage < 15.0 { "guns.hit_light" } else { "guns.hit_heavy" }, Source::Players, pos, 3.0);
     }
-    f.mobs.shoot(&Sight(&*f.w), i, damage as f32, eye);
+    f.shoot(id, damage as f32, eye);
     if gore {
         f.out.push(Show::Burst { name: "blood", pos: hit.at, size: damage as f32 });
-        if f.mobs.get(id).is_none_or(|m| !m.alive()) {
+        if !f.alive(id) {
             let s = size.max - size.min;
             f.out.push(Show::Burst { name: "blood_mist", pos: size.center(), size: ((s.x + s.y + s.z) / 3.0) as f32 });
         }
@@ -143,7 +191,8 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage
 }
 
 fn blast<W: EditWorld>(f: &mut Field<W>, at: DVec3, s: &'static Shot) {
-    edit(f.w, f.lv, |e| e.explode_loud(at, s.power, s.volume.max(4.01)));
+    let by = f.rivals.me;
+    edit(f.w, f.lv, |e| e.explode_by(at, s.power, s.volume.max(4.01), by));
     f.out.extend(s.blasts.iter().map(|b| Show::Burst { name: b, pos: at, size: 1.0 }));
     if s.power > 0.0 {
         f.out.push(Show::Rumble { pos: at, power: s.power });
@@ -202,8 +251,8 @@ impl Missile {
             if d.tick() {
                 f.sound("guns.ignite", Source::Players, d.end, 4.0);
             }
-            if let Some(m) = self.target.and_then(|t| f.mobs.get(t)) {
-                d.aim(m.pos);
+            if let Some(at) = self.target.and_then(|t| f.place(t)) {
+                d.aim(at);
             }
             if d.phase == Leg::Over {
                 blast(f, d.end, self.shot);
@@ -219,8 +268,7 @@ impl Missile {
         }
         let wall = cast(&*f.w, from, to, |_, _| false);
         let k = wall.as_ref().map_or(1.0, |h| h.point.distance(from) / (to - from).length());
-        if let Some(m) = at_mob(&bodies(f.mobs, f.ride, from, (to - from).length()), from, to, 1.0, k).and_then(|h| f.mobs.get(h.0)) {
-            let at = m.pos;
+        if let Some(at) = at_mob(&f.near(from, (to - from).length()), from, to, 1.0, k).and_then(|h| f.place(h.0)) {
             blast(f, at, self.shot);
             return false;
         }
@@ -256,11 +304,9 @@ impl Missile {
             self.vel = v;
         };
         let v = to - from;
-        if let Some((id, _)) = at_mob(&bodies(f.mobs, f.ride, from, v.length()), from, to, 0.3, k) {
-            if v.length_squared() > 0.01
-                && let Some(i) = f.mobs.list.iter().position(|m| m.id == id)
-            {
-                f.mobs.shoot(&Sight(&*f.w), i, 0.5, from);
+        if let Some((id, _)) = at_mob(&f.near(from, v.length()), from, to, 0.3, k) {
+            if v.length_squared() > 0.01 {
+                f.shoot(id, 0.5, from);
             }
             let a = v.abs();
             let axis = if a.x >= a.y && a.x >= a.z { IVec3::X } else if a.y >= a.z { IVec3::Y } else { IVec3::Z };

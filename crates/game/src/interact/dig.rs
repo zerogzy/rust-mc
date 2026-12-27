@@ -55,6 +55,7 @@ impl Interact {
                     self.destroy(p, inv, w, lv, pos);
                 } else if at(w, pos) != AIR && self.check.late.is_none() {
                     self.check.late = Some((pos, since));
+                    self.progress = done;
                 }
             }
         }
@@ -73,9 +74,14 @@ impl Interact {
         self.check.clock += 1;
         if let Some((pos, since)) = self.check.late {
             let gone = at(w, pos) == AIR;
-            let done = !gone && self.dug(pos, since, p, inv, w, lv) >= 1.0;
+            let progress = self.dug(pos, since, p, inv, w, lv);
+            let done = !gone && progress >= 1.0;
             if gone || done {
                 self.check.late = None;
+            }
+            // 已经在挖下一格的，进度是那一格的
+            if self.check.now.is_none() {
+                self.progress = if gone || done { 0.0 } else { progress };
             }
             if done {
                 self.destroy(p, inv, w, lv, pos);
@@ -91,6 +97,12 @@ impl Interact {
             self.events.push(Event::Swing);
             self.destroy_ticks += 1;
         }
+    }
+
+    /// 给别人看的裂纹：挖的哪一格、第几阶段（`incrementDestroyProgress`），0 也算。没在挖是 None。
+    pub fn cracking(&self) -> Option<(IVec3, u8)> {
+        let pos = if self.destroying { self.destroy_pos } else { self.check.late?.0 };
+        Some((pos, ((self.progress * 10.0) as u8).min(9)))
     }
 
     // 下面是客户端那一半：照旧跑 [`Interact::continue_destroy`]，记下每一步，由 `client` 的 `predict` 发出去。

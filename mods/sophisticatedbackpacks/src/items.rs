@@ -7,10 +7,9 @@ use crate::work::Where;
 use modapi::building::sim::item::name;
 use modapi::building::sim::place::Use;
 use modapi::{
-    AIR, Actor, BlockBehaviour, BlockCtx, BlockEntityType, BlockId, BlockProps, Box6, Cmd, CreativeTab, FluidState, GRAY, Hit, HoverText, IVec3, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse,
+    AIR, Actor, BlockBehaviour, BlockCtx, BlockEntityType, BlockId, BlockProps, Box6, Cmd, CreativeTab, FluidState, GRAY, Hit, HoverText, IVec3, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Level,
     PlaceCtx, Property, Push, Registrar, Slot, SoundType, Stack, StateView, reg,
 };
-use std::sync::PoisonError;
 
 /// 放在地上的背包（BackpackBlock）。
 struct Backpack(Host);
@@ -54,7 +53,7 @@ struct BackpackItem(Host);
 
 impl ItemBehaviour for BackpackItem {
     /// 潜行时先对着箱子存取（存放、补货升级），不然放下。
-    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, hit: Hit) -> InteractionResult {
+    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, Level, hit: Hit) -> InteractionResult {
         if !u.sneaking() {
             return InteractionResult::Pass;
         }
@@ -89,9 +88,9 @@ impl ItemBehaviour for BackpackItem {
         InteractionResult::Success
     }
 
-    fn entity_lifespan(&self, s: &Stack) -> i32 {
-        let f = self.0.forever.read().unwrap_or_else(PoisonError::into_inner);
-        if bp::pack_index(s.tag).is_some_and(|i| f.contains(&(i as u32))) { i32::MAX } else { 6000 }
+    fn entity_lifespan(&self, s: &Stack, lv: &Level) -> i32 {
+        let forever = |i: usize| lv.attachments.get(self.0.store).is_some_and(|p| p.lock().looks.get(i).is_some_and(|l| l.forever));
+        if bp::pack_index(s.tag).is_some_and(forever) { i32::MAX } else { 6000 }
     }
 
     fn can_equip(&self, slot: usize) -> bool {

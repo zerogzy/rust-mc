@@ -38,5 +38,5 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     } else {
         ("commands.recipe.take.failed", ["commands.recipe.take.success.single", "commands.recipe.take.success.multiple"])
     };
-    tally.send(c, s, Some(zero), keys, |who, total| vec![total.to_string(), who.to_string()])
+    tally.send(c, s, Some(zero), keys, |who, total| texts![total, who])
 }

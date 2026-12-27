@@ -438,7 +438,7 @@ const INVERT: u16 = 1;
 
 impl App {
     /// 每帧调：选项视图走一步。点、按都照窗口事件走。
-    pub(crate) fn options_play_frame(&mut self, el: &winit::event_loop::ActiveEventLoop) {
+    pub(crate) fn options_play_frame(&mut self, el: &crate::front::Quit) {
         let Some(mut p) = self.options_play.take() else { return };
         let ms = p.last.elapsed().as_secs_f32() * 1000.0;
         p.last = Instant::now();
@@ -478,7 +478,7 @@ impl App {
     }
 
     /// 走一步；返回假是这一步还要等。
-    fn options_play_step(&mut self, el: &winit::event_loop::ActiveEventLoop, p: &OptionsPlay) -> Result<bool, String> {
+    fn options_play_step(&mut self, el: &crate::front::Quit, p: &OptionsPlay) -> Result<bool, String> {
         use crate::gui::menu::{Do, Page};
         // 别的包（`shaderpack:<包>:options`）只打开界面截一张
         let scene = self.args.ui_test.as_deref().and_then(split).map_or("day", |s| if s.0 == "options" { s.1 } else { "day" }).to_string();
@@ -501,10 +501,9 @@ impl App {
                 on(Page::PackOptions)?;
                 if scene == "day" {
                     // 鼠标还停在刚点过的地方，挪开，提示框别挡着格子
-                    use winit::application::ApplicationHandler;
                     use winit::event::{DeviceId, WindowEvent};
                     let position = winit::dpi::PhysicalPosition::new(2.0, 2.0);
-                    self.window_event(el, winit::window::WindowId::dummy(), WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+                    self.window_event(el,WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
                     return Ok(true);
                 }
                 self.click_do(el, Do::PackCell(INVERT))?;

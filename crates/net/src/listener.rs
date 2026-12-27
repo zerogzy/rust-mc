@@ -10,7 +10,7 @@ use tokio::time::timeout;
 
 use crate::config::{ClientConfig, ServerConfig, WsBind};
 use crate::conn::{ConnectError, Connection};
-use crate::link::Slot;
+use crate::link::{Slot, Taken};
 use crate::wire::Wire;
 use crate::{handshake, quic, runtime, ws};
 
@@ -28,7 +28,7 @@ struct Shared {
     /// 握手完、等上层来取的。
     ready: Mutex<VecDeque<Box<dyn Connection>>>,
     arrived: Condvar,
-    connections: Arc<AtomicUsize>,
+    connections: Taken,
     handshakes: Arc<AtomicUsize>,
     closed: AtomicBool,
 }
@@ -39,7 +39,7 @@ impl Shared {
             config,
             ready: Mutex::default(),
             arrived: Condvar::new(),
-            connections: Arc::default(),
+            connections: Taken::default(),
             handshakes: Arc::default(),
             closed: AtomicBool::new(false),
         })
@@ -152,7 +152,7 @@ impl Listener {
 
     /// 现在有多少条连接（含还没取走的）。
     pub fn connection_count(&self) -> usize {
-        self.shared.connections.load(Ordering::Acquire)
+        self.shared.connections.all.load(Ordering::Acquire)
     }
 }
 

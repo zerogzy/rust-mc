@@ -250,7 +250,7 @@ fn damage_fire_potion_message() {
     assert!(g.p.vitals.fire >= 60, "着火剩余刻数 {} 应不少于 60", g.p.vitals.fire);
     let speed: Vec<_> = g.p.vitals.effects.iter().filter(|e| e.0 == Effect::Speed).map(|e| (e.1, e.2)).collect();
     assert_eq!(speed, vec![(100, 1)], "速度效果：剩余 100 刻，等级 1（从 0 数）");
-    assert_eq!(g.it.hands.note.as_deref(), Some("不许砍"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note, Some("不许砍".into()), "快捷栏上方的提示");
 }
 
 // ---------------- 没有处理器时行为不变 ----------------
@@ -902,7 +902,7 @@ fn inventory_add_partial_runs_or_else() {
     let s = snapshot(&g.inv);
     assert_eq!(s[EMPTY], Some(("diamond", 64)), "空着的那一格应是 64 个钻石：{s:?}");
     assert!(s.iter().enumerate().filter(|(i, _)| *i != EMPTY).all(|(_, x)| *x == Some(("stone", 64))), "其余格应还是石头：{s:?}");
-    assert_eq!(g.it.hands.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note, Some("满了".into()), "快捷栏上方的提示");
     assert_eq!(on_ground(&log, "diamond"), 0, "地上不应有钻石");
 }
 
@@ -913,7 +913,7 @@ fn inventory_add_zero_fails() {
     let mut g = empty_rig(&[&ADD_0]);
     run_add(&mut g);
     assert!(inv_contents(&g.inv).is_empty(), "物品栏应还是空的：{:?}", inv_contents(&g.inv));
-    assert_eq!(g.it.hands.note.as_deref(), Some("满了"), "快捷栏上方的提示");
+    assert_eq!(g.it.hands.note, Some("满了".into()), "快捷栏上方的提示");
 }
 
 // mod-events / 往玩家物品栏里加物品的命令 / 创造模式放不下也算成功

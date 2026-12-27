@@ -20,6 +20,7 @@ mod mod_host;
 pub mod show;
 pub mod someone;
 pub mod past;
+pub mod rivals;
 pub mod spawn;
 mod state;
 pub mod step;

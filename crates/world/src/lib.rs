@@ -33,6 +33,7 @@ pub mod mesher;
 pub mod old;
 pub mod section;
 pub mod seed;
+pub mod sketch;
 pub mod terrain_gen;
 pub mod tint;
 pub mod trees;

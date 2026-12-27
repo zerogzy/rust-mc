@@ -9,9 +9,9 @@ use crate::commands::exec::{Ctx, Run};
 use crate::commands::nbt::java_fixed;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::err;
+use crate::commands::{err, err_with};
 use crate::gamerules::{Difficulty, Kind, Rule, mode_name};
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use glam::IVec3;
 
 pub fn nodes() -> Vec<Node> {
@@ -85,16 +85,15 @@ fn rule_set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn difficulty(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(to) = a.lits.get(1).and_then(|n| Difficulty::by_name(n)) else {
         let now = c.host.level().difficulty;
-        let name = c.host.translate(now.key(), &[]);
-        c.success(s, "commands.difficulty.query", &[&name]);
+        c.success_with(s, "commands.difficulty.query", vec![Text::key(now.key())]);
         return Ok(now.id());
     };
-    let name = c.host.translate(to.key(), &[]);
+    let name = vec![Text::key(to.key())];
     if c.host.level().difficulty == to {
-        return Err(err("commands.difficulty.failure", &[&name]));
+        return Err(err_with("commands.difficulty.failure", name));
     }
     c.host.level_mut().difficulty = to;
-    c.success(s, "commands.difficulty.success", &[&name]);
+    c.success_with(s, "commands.difficulty.success", name);
     Ok(0)
 }
 
@@ -102,8 +101,7 @@ fn default_mode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mode = a.mode("gamemode")?;
     c.host.level_mut().default_mode = mode;
     // `GameType.getLongDisplayName`
-    let name = c.host.translate(&format!("gameMode.{}", mode_name(mode)), &[]);
-    c.success(s, "commands.defaultgamemode.success", &[&name]);
+    c.success_with(s, "commands.defaultgamemode.success", vec![Text::key(format!("gameMode.{}", mode_name(mode)))]);
     // 单人时 `getForcedGameType` 是 null：在世界里的玩家不跟着改，`enforceGameTypeForPlayers` 是 0
     Ok(0)
 }
@@ -243,7 +241,7 @@ fn spawnpoint(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     })?;
     let at = [p.x.to_string(), p.y.to_string(), p.z.to_string(), float(yaw), float(pitch), "minecraft:overworld".to_string()];
     let keys = ["commands.spawnpoint.success.single", "commands.spawnpoint.success.multiple"];
-    tally.send(c, s, None, keys, |who, _| at.iter().cloned().chain([who.to_string()]).collect())
+    tally.send(c, s, None, keys, |who, _| at.iter().map(Text::from).chain([who.clone()]).collect())
 }
 
 /// `Mth.wrapDegrees`

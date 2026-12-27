@@ -4,7 +4,7 @@
 //! 按钮、弹窗、输入框的表现由界面那一侧的测试管，这里只测动作和 `Game` 的几个入口。
 
 use game::access::EditWorld;
-use game::command::{Lines, RED, WHITE};
+use game::command::{Lines, RED};
 use game::{Action, Game};
 use glam::DVec3;
 use sim::Blocks;
@@ -135,8 +135,10 @@ fn 改两条规则() {
     let mut g = game(true);
     rules(&mut g, &[(Rule::KEEP_INVENTORY, 1), (Rule::RANDOM_TICK_SPEED, 7)]);
     assert_eq!(changed(&g.lv.game_rules), [("keep_inventory", 1), ("random_tick_speed", 7)], "只有这两条变了");
-    let line = |s: &str| (s.to_string(), WHITE);
-    assert_eq!(g.cmd.chat, [line("Game rule keep_inventory is now set to true"), line("Game rule random_tick_speed is now set to 7")]);
+    let tr = |key: &str, args: &[String]| game::command::fill(g.cmd.words[key].clone(), args);
+    let said: Vec<_> = g.cmd.chat.iter().map(|t| (t.render(&tr), t.outer_color())).collect();
+    let line = |s: &str| (s.to_string(), None);
+    assert_eq!(said, [line("Game rule keep_inventory is now set to true"), line("Game rule random_tick_speed is now set to 7")]);
 }
 
 // world-options / 游戏规则页（需求正文：玩家有 2 级权限才能改；design.md D1：没有就不理）

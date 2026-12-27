@@ -434,7 +434,7 @@ struct TickRig {
     inv: Inventory,
     w: crate::testkit::Flat,
     lv: sim::level::Level,
-    note: Option<String>,
+    note: Option<sim::text::Text>,
 }
 
 impl TickRig {

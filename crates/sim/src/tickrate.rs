@@ -82,6 +82,11 @@ impl TickRate {
         self.steps
     }
 
+    /// `setFrozenTicksToRun`：客户端照服务端说的。
+    pub fn set_steps(&mut self, steps: i32) {
+        self.steps = steps;
+    }
+
     pub fn is_frozen(&self) -> bool {
         self.frozen
     }

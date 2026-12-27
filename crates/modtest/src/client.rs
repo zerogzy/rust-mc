@@ -7,7 +7,7 @@
 
 use modapi::client::render::{ItemDisplayContext, Light, Mat4, Mob, WorldGraphics};
 use modapi::client::{ClientContent, ClientLevel, GuiGraphics, LayerCtx, LocalPlayer};
-use modapi::{Attachments, BlockId, DVec3, Effect, ExtraSlots, Kind, MapData, Stack};
+use modapi::{Attachments, BlockId, DVec3, Effect, ExtraSlots, Kind, Stack};
 
 /// 一次画图调用的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +143,7 @@ impl ClientLevel for FakeLevel {
     fn shared_spawn_pos(&self) -> DVec3 {
         self.spawn
     }
-    fn map_data(&self, _: u32) -> Option<&MapData> {
+    fn map_data(&self, _: u32) -> Option<&dyn modapi::client::MapData> {
         None
     }
 }

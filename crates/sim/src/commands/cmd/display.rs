@@ -11,7 +11,7 @@ use crate::commands::exec::{Ctx, Run};
 use crate::commands::nbt::{Compound, Tag};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 
 pub fn nodes() -> [Node; 3] {
     [stopwatch(), waypoint(), post_effect()].map(|n| n.level(PermissionLevel::Gamemasters))
@@ -86,9 +86,9 @@ fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
         c.success(s, "commands.waypoint.list.empty", &[DIMENSION]);
         return Ok(0);
     }
-    let names: Vec<String> = all.iter().map(|e| c.name(*e)).collect();
-    c.success(s, "commands.waypoint.list.success", &[&names.len().to_string(), DIMENSION, &names.join(", ")]);
-    Ok(names.len() as i32)
+    let names = Text::list(all.iter().map(|e| c.name(*e)));
+    c.success_with(s, "commands.waypoint.list.success", texts![all.len(), DIMENSION, names]);
+    Ok(all.len() as i32)
 }
 
 /// 改这个活物的图标（`mutateIcon`）；改回默认的样子就不留这个键。
@@ -157,7 +157,7 @@ fn post_effect() -> Node {
 fn change(c: &mut Ctx, s: &Source, a: &Args, failed: &'static str, keys: [&'static str; 2], id: Option<&str>, f: impl Fn(&mut Vec<String>) -> bool) -> Res<i32> {
     let who = c.players(s, a.target("targets")?)?;
     let tally = c.each(&who, |c| Ok(f(&mut c.cmds.display.effects) as i32))?;
-    tally.send(c, s, Some(failed), keys, |who, _| id.map(str::to_string).into_iter().chain([who.to_string()]).collect())
+    tally.send(c, s, Some(failed), keys, |who, _| id.map(Text::from).into_iter().chain([who.clone()]).collect())
 }
 
 fn add_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -191,9 +191,9 @@ fn list_effects(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.player(s, a.target("target")?)?;
     let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone()));
     if all.is_empty() {
-        c.success(s, "commands.posteffect.list.empty", &[&me]);
+        c.success_with(s, "commands.posteffect.list.empty", vec![me]);
     } else {
-        c.success(s, "commands.posteffect.list.success", &[&me, &all.len().to_string(), &all.join(", ")]);
+        c.success_with(s, "commands.posteffect.list.success", texts![me, all.len(), all.join(", ")]);
     }
     Ok(all.len() as i32)
 }
