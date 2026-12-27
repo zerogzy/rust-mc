@@ -4,13 +4,12 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::component::color;
 use crate::commands::entities::{split, uuid_text};
 use crate::commands::err;
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
-use crate::hooks::command::{PermissionLevel, Text};
+use crate::hooks::command::{ChatFormatting, PermissionLevel, Style, Text};
 
 /// 官方 26.3 jar 的 `version.json`。
 pub mod version {
@@ -66,21 +65,18 @@ fn help_one(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let players = c.host.players();
-    let names: Vec<String> = players
-        .iter()
-        .map(|(id, name)| if a.has("uuids") { c.host.translate("commands.list.nameAndId", &[name.clone(), uuid_text(split(*id))]) } else { name.clone() })
-        .collect();
-    let max = c.host.player_limit().to_string();
-    c.success(s, "commands.list.players", &[&players.len().to_string(), &max, &names.join(", ")]);
+    let names = players.iter().map(|(id, name)| if a.has("uuids") { Text::with("commands.list.nameAndId", texts![name, uuid_text(split(*id))]) } else { name.into() });
+    let max = c.host.player_limit();
+    c.success_with(s, "commands.list.players", texts![players.len(), max, Text::list(names)]);
     Ok(players.len() as i32)
 }
 
 fn me(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let text = c.message_text(s, a.message("action")?)?;
-    let line = c.host.translate("chat.type.emote", &[s.name(c.cmds, c.host), text]);
+    let line = Text::with("chat.type.emote", vec![s.name(c.cmds, c.host), text]);
     // `PlayerList.broadcastChatMessage`：每个在线的人一行
     for (id, _) in c.host.players() {
-        c.host.send_to(id, line.clone(), None);
+        c.host.send_to(id, line.clone());
     }
     Ok(1)
 }
@@ -88,14 +84,13 @@ fn me(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn msg(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.players(s, a.target("targets")?)?;
     let text = c.message_text(s, a.message("message")?)?;
-    let gray = color("gray");
-    let from = s.name(c.cmds, c.host);
-    let line = c.host.translate("commands.message.display.incoming", &[from, text.clone()]);
+    // `ChatTypeDecoration.incomingDirectMessage`：灰的斜体
+    let whisper = |key: &'static str, who: Text| Text::with(key, vec![who, text.clone()]).styled(Style { italic: Some(true), ..Style::color(ChatFormatting::Gray.rgb()) });
+    let line = whisper("commands.message.display.incoming", s.name(c.cmds, c.host));
     for &e in &who {
-        let to = c.name(e);
-        let out = c.host.translate("commands.message.display.outgoing", &[to, text.clone()]);
-        c.system(s, out, gray);
-        c.on(e, |c| c.host.message(line.clone(), gray));
+        let out = whisper("commands.message.display.outgoing", c.name(e));
+        c.system(s, out);
+        c.on(e, |c| c.host.message(line.clone()));
     }
     Ok(who.len() as i32)
 }
@@ -116,8 +111,7 @@ fn show_version(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
         ("commands.version.stable.yes", &[]),
     ];
     for (key, args) in lines {
-        let line = Text::translatable(key, args).render(&|k, a| c.host.translate(k, a));
-        c.system(s, line, None);
+        c.system(s, Text::translatable(key, args));
     }
     Ok(1)
 }

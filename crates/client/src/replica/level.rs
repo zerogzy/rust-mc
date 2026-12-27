@@ -1,9 +1,10 @@
-//! 时间、天气和刻速的副本。照 `ClientClockManager`、`ClientLevel.setTimeFromServer`、`ClientPacketListener.handleGameEvent`。
+//! 时间、天气、刻速和边界的副本。照 `ClientClockManager`、`ClientLevel.setTimeFromServer`、`ClientPacketListener.handleGameEvent`。
 
 use protocol::Received;
 use protocol::game::commands::{ClientboundTickingState, ClientboundTickingStep};
 use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, GameEventType};
 use server::sync::level::{OVERWORLD_CLOCK, join};
+use sim::border::Border;
 use sim::tickrate::TickRate;
 use sim::weather::Weather;
 
@@ -52,6 +53,8 @@ pub struct Level {
     pub weather: Weather,
     /// 只用刻速、冻结没有、还要走几刻。冲刺客户端不知道，只看到世界走得快。
     pub tick_rate: TickRate,
+    /// 不知道它怎么伤人：受伤由服务端算。
+    pub border: Border,
 }
 
 /// 雨、雷的强度平常一刻只变 0.01；一下变了这么多就是跳过去的（刚进世界、测试视图），画面不从原来的强度过渡。
@@ -67,6 +70,7 @@ impl Level {
         w.old = [w.rain, w.thunder];
         if runs {
             w.soak();
+            self.border.tick();
         }
     }
 
@@ -74,7 +78,7 @@ impl Level {
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(t) = p.get::<ClientboundSetTime>() {
             // 钟的读数平常不发：这边少走、多走的几刻（等区块时不走刻、卡了一下）靠世界的刻数补回来（`handleUpdates`）
-            self.clock.skip(t.game_time - self.game_time);
+            self.clock.skip(t.game_time.saturating_sub(self.game_time));
             self.game_time = t.game_time;
             if let Some(c) = t.clock_updates.get(&OVERWORLD_CLOCK) {
                 self.clock.set(join(c.total_ticks, c.partial_tick), c.rate as f64);
@@ -88,6 +92,9 @@ impl Level {
         }
         if let Some(t) = p.get::<ClientboundTickingStep>() {
             self.tick_rate.set_steps(t.tick_steps);
+            return true;
+        }
+        if server::sync::border::read(p, &mut self.border) {
             return true;
         }
         let Some(e) = p.get::<ClientboundGameEvent>() else { return false };

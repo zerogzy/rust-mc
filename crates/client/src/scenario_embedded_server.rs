@@ -57,6 +57,21 @@ fn 时间跟着走() {
     s.known();
 }
 
+// embedded-server / 时间按走速同步 / 两边走的刻数不一样
+#[test]
+fn 多走了几刻补回来() {
+    for speed in [1.0, 10.0] {
+        let mut s = Stage::new();
+        s.c.game.time.speed = speed;
+        s.tick();
+        // 服务器忙，少走了几刻
+        (0..7).for_each(|_| s.c.replica.level.tick());
+        assert!((s.drift() - 7.0 * speed).abs() < 0.001, "前提：客户端快了 7 刻，却差 {}", s.drift());
+        (0..20).for_each(|_| s.tick());
+        assert!(s.drift() < 0.001, "倍速 {speed}：说过世界刻数以后还差 {}", s.drift());
+    }
+}
+
 // embedded-server / 时间按走速同步 / 跳到某一刻
 // embedded-server / 画面读由包更新的副本 / 不晚一刻
 #[test]

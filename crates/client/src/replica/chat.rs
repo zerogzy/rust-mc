@@ -21,7 +21,10 @@ pub enum Title {
 
 impl Title {
     pub fn shown(&self, tr: Tr) -> TitleCmd {
-        let text = |c: &Component| (crate::component::text(c, tr), c.color());
+        let text = |c: &Component| {
+            let (s, color) = crate::component::line(c, tr);
+            (s, (color != game::command::WHITE || c.color().is_some()).then_some(color & 0xFF_FFFF))
+        };
         match self {
             Title::Title(c) => {
                 let (s, color) = text(c);

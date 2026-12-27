@@ -55,7 +55,7 @@ pub(crate) fn id(name: &str) -> BlockId {
 }
 
 /// 固定种子的随机数（SplitMix64）。
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -227,7 +227,7 @@ impl Stage {
         Self { gate: gate.clone(), ..Self::with(Arc::new(varied(threads.clone(), gate)), loaded, threads) }
     }
 
-    fn with(terrain: Arc<Terrain>, loaded: i32, threads: Arc<Mutex<Vec<ThreadId>>>) -> Self {
+    pub(crate) fn with(terrain: Arc<Terrain>, loaded: i32, threads: Arc<Mutex<Vec<ThreadId>>>) -> Self {
         let any = "127.0.0.1:0".parse().unwrap();
         let mut c = ServerConfig::new(HANDSHAKE_VERSION);
         c.quic = Some(QuicBind { addr: any, identity: IDENTITY.clone() });
@@ -382,7 +382,7 @@ fn standing(scheme: Scheme) -> Stage {
 }
 
 /// 在视野里随机改一格，返回有没有真的改。`hot` 里的格子常常被改到。
-fn scribble(s: &mut Stage, r: &mut Random, cols: &[Col], hot: &[[i32; 3]]) -> bool {
+pub(crate) fn scribble(s: &mut Stage, r: &mut Random, cols: &[Col], hot: &[[i32; 3]]) -> bool {
     let kinds = [AIR, STONE, SAND, id("glass"), id("torch"), id("gold_block")];
     let p = if r.below(4) == 0 {
         hot[r.below(hot.len())]
@@ -724,6 +724,42 @@ fn 属性对不上或者高度不合法() {
 fn 没有名字表就来了列() {
     let why = refused(send_column);
     assert!(why.contains("名字表"), "原因里要写明没有名字表：{why}");
+}
+
+// chunk-sync / 服务器乱发时不多占内存 / 区块一直发不卸
+#[test]
+fn 区块一直发不卸() {
+    let max = crate::replica::chunk::MAX_COLUMNS;
+    let widest = View { center: (0, 0), radius: 32 }.columns().count();
+    assert!(max >= widest, "前提：最大视距要 {widest} 列，上限只有 {max}");
+    let mut s = Stage::new(2);
+    s.load([(0, 0)]);
+    s.join("A", Scheme::Quic);
+    let to = s.connection();
+    let names = Names::local(None);
+    let body: Vec<u8> = encode(s.store.terrain(), (0, 0), &s.store.column(0, 0).unwrap(), &Outgoing::new(&names)).into();
+    let body = ChunkBody::received(body.into());
+    to.send(level_names(&names, MIN_Y, ROWS)).unwrap();
+    to.send(ClientboundChunkBatchStart { seq: 0 }).unwrap();
+    for i in 0..max as i32 + 50 {
+        // 队列有上限，边发边收；已经断开的不用再发
+        if to.send(ClientboundLevelChunk { x: i, z: 0, body: body.clone() }).is_err() {
+            break;
+        }
+        if i % 50 == 0 {
+            s.receive();
+        }
+    }
+    let start = Instant::now();
+    while s.clients[0].connection.closed().is_none() {
+        assert!(start.elapsed() < WAIT, "客户端没有断开");
+        s.receive();
+        nap();
+    }
+    let c = &s.clients[0];
+    let why = c.connection.closed().unwrap().to_string();
+    assert!(why.contains(&max.to_string()), "原因里要写明区块太多：{why}");
+    assert_eq!(c.replica.chunk.columns().count(), max);
 }
 
 // ---------------- 改过的群系重发 ----------------

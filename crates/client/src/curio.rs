@@ -10,7 +10,8 @@ use crate::gui::{Gui, canvas::Canvas};
 use crate::guns::data::gun_of;
 use crate::inventory::Inventory;
 pub use ::game::curio::*;
-use crate::things::Maps;
+use crate::replica::maps::Pictures;
+use crate::things::{Maps, OFF_MAP, PLAYER};
 
 /// 格子的名字（贴图、文字都用它）。
 pub fn name(k: usize) -> &'static str {
@@ -129,22 +130,23 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
 }
 
 /// 戴着的地图、指南针、时钟直接显示在左上角。`game` 不含地图的贴图，`now` = 世界的时刻。
-pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, now: f64, maps: &mut Maps, top: f32) {
-    let (inv, lv, p, home) = (&game.inv, &game.lv, &game.player, game.home());
+pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, now: f64, maps: &mut Maps, seen: &Pictures, top: f32) {
+    let (inv, p, home) = (&game.inv, &game.player, game.home());
     let mut y = top;
     for k in CHARM {
         let Some(s) = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]) else { continue };
         if s.name() == "filled_map" {
             const N: f32 = 64.0;
-            let Some(m) = lv.map(s.tag) else { continue };
+            let Some(m) = seen.get(s.tag) else { continue };
             let Some(r) = maps.rect(g, s.tag, m) else { continue };
             cv.fill(3.0, y, N + 7.0, y + N + 4.0, 0xFF5B_4632);
             cv.fill(4.0, y + 1.0, N + 6.0, y + N + 3.0, 0xFFD6_BE96);
             cv.blit(r, 5.0, y + 2.0, N, N);
-            if let Some(([mx, my], _, off)) = m.marker(p.pos, p.y_rot) {
-                let [x, v] = [5.0 + (mx + 64.0) * N / 128.0, y + 2.0 + (my + 64.0) * N / 128.0].map(|v| v * cv.scale);
-                let k = if off { 0.5 } else { 0.75 } * cv.scale;
-                crate::map::arrow(g, cv, x, v, p.y_rot, k);
+            for d in m.marks.iter().filter(|d| matches!(d.ty, PLAYER | OFF_MAP)) {
+                let [mx, my] = [d.x, d.y].map(|v| v as f32 / 2.0 + 64.0);
+                let [x, v] = [5.0 + mx * N / 128.0, y + 2.0 + my * N / 128.0].map(|v| v * cv.scale);
+                let k = if d.ty == OFF_MAP { 0.5 } else { 0.75 } * cv.scale;
+                crate::map::arrow(g, cv, x, v, d.rot as f32 * 22.5, k);
             }
             y += N + 7.0;
             continue;

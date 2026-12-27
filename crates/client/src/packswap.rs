@@ -260,21 +260,23 @@ impl App {
         packs::set_active((*self.swap.chosen).clone());
         let (terrain, animations) = l.install(false);
         self.animations = animations;
-        if let Err(e) = r.set_assets(&terrain) {
-            self.error = Some(format!("新的方块贴图传不上显卡：{e}"));
-            return;
-        }
-        if let Some(c) = CROSSHAIR.get()
-            && let Err(e) = r.post().set_overlay(c.width, c.height, &c.pixels)
+        let terrain = match r.set_assets(terrain) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(format!("新的方块贴图传不上显卡：{e}"));
+                return;
+            }
+        };
+        if let Some((w, h, px)) = CROSSHAIR.get().map(|c| (c.width, c.height, c.pixels.clone()))
+            && let Ok(Err(e)) = r.post(move |p| p.set_overlay(w, h, &px))
         {
             eprintln!("界面叠加层编译失败：{e}");
         }
-        r.post().chain.forget();
+        r.forget_effects();
         self.streamer.mesh.restart();
         self.lod.restart();
         self.ships.restart();
-        self.pending_meshes.clear();
-        self.pending_removals.clear();
+        self.pending.clear_terrain();
         self.linger.clear();
         self.glass.clear();
         self.fells = Default::default();

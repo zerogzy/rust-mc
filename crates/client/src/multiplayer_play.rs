@@ -7,7 +7,9 @@
 //! - `connecting`：直接连接一个不出声的地址，截连接页。
 //! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
+//! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
+//! - `far`（openspec 变更 remote-far）：直接连接一个原版地形、给种子的服务器，等远景画齐，截图。要官方 jar。
 //! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
 //!
 //! 服务器是真的专用服务器，在本机自己起，端口由系统分配。文件都在临时目录（`rmc-test-` 开头），做完就删。
@@ -17,20 +19,33 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
 use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 use crate::App;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 9] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "lan"];
+const VIEWS: [&str; 11] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "lan", "hud"];
+/// `hud` 视图里服务器控制台做的。
+const HUD: [&str; 11] = [
+    "scoreboard objectives add kills dummy \"击杀榜\"",
+    "scoreboard objectives setdisplay sidebar kills",
+    "scoreboard players set Alice kills 12",
+    "scoreboard players set Bob kills 7",
+    "scoreboard players set Carol kills 3",
+    "bossbar add rmc:boss \"末影龙\"",
+    "bossbar set rmc:boss color pink",
+    "bossbar set rmc:boss value 65",
+    "bossbar set rmc:boss players @a",
+    "execute at @p run worldborder center ~ ~",
+    "worldborder set 12",
+];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -55,6 +70,8 @@ struct Host {
     address: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// 在服务器控制台打一行。
+    console: Sender<String>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
 }
@@ -69,28 +86,36 @@ impl Host {
         Ok(Box::new(move || Detector::listen(socket.try_clone()?)))
     }
 
-    fn start(whitelist: bool) -> Result<Host, String> {
+    fn start(what: &str) -> Result<Host, String> {
+        let (whitelist, far) = (what == "refused", what == "far");
+        let world = if far { "level-type=minecraft:normal\nlevel-seed=20261227\nrmc-share-seed=true\nview-distance=6\ngamemode=creative" } else { "level-type=minecraft:flat" };
+        // 两边装的东西一样，才给得了种子
+        let setup = if far { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
         std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
         let text = format!(
-            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\nlevel-type=minecraft:flat\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\n{world}\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n"
         );
         std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
         std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
-        let mut server = DedicatedServer::start(&dir, Tuning::default(), WorldSetup::plain()).map_err(|e| error(&e))?;
+        let mut server = DedicatedServer::start(&dir, Tuning::default(), setup).map_err(|e| error(&e))?;
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
+        let (console, lines) = channel::<String>();
         let thread = std::thread::spawn(move || {
             while !asked.load(Ordering::Relaxed) {
+                for line in lines.try_iter() {
+                    println!("控制台 {line}：{}", server.execute_console(&line).join("；"));
+                }
                 server.tick();
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), silent, announcer: None })
+        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None })
     }
 
     fn halt(&mut self) {
@@ -143,7 +168,7 @@ impl App {
     pub(crate) fn multiplayer_play_start(&mut self) {
         let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("multiplayer:")) else { return };
         let mut p = MultiplayerPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, host: None, errors: 0 };
-        let host = if VIEWS.contains(&what) { Host::start(what == "refused") } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
+        let host = if VIEWS.contains(&what) { Host::start(what) } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
         match host {
             Ok(h) => p.host = Some(h),
             Err(e) => {
@@ -155,7 +180,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn multiplayer_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn multiplayer_play(&mut self, el: &Quit) {
         let Some(mut p) = self.multiplayer_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked {
             if p.wait > 0 {
@@ -195,9 +220,9 @@ impl App {
         }
     }
 
-    fn type_in(&mut self, el: &ActiveEventLoop, field: Field, text: &str) -> Result<(), String> {
+    fn type_in(&mut self, el: &Quit, field: Field, text: &str) -> Result<(), String> {
         self.click_do(el, Do::Field(field))?;
-        self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text.into())));
+        self.window_event(el,WindowEvent::Ime(Ime::Commit(text.into())));
         Ok(())
     }
 
@@ -214,7 +239,7 @@ impl App {
         }
     }
 
-    fn multiplayer_step(&mut self, el: &ActiveEventLoop, p: &mut MultiplayerPlay) -> Result<Go, String> {
+    fn multiplayer_step(&mut self, el: &Quit, p: &mut MultiplayerPlay) -> Result<Go, String> {
         let Some(host) = &mut p.host else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         if p.step == 0 {
@@ -272,6 +297,41 @@ impl App {
             // 进了服务器的世界，看得见的都画出来了
             4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
             4 => return self.wait_link(|_| false),
+            5 if view == "hud" => {
+                for line in HUD {
+                    host.console.send(line.into()).map_err(|_| "服务器没了")?;
+                }
+            }
+            // 走不同的通道，不保证先后，都到了才截
+            6 if view == "hud" => {
+                let hud = &self.camera.replica.hud;
+                let rows = hud.board.sidebar("").map_or(0, |s| s.lines.len());
+                if self.camera.game.lv.border.size() != 12.0 || hud.bars.is_empty() || rows != 3 {
+                    return self.wait_link(|_| false);
+                }
+            }
+            // 地形要在后台建，比进世界晚
+            5 if view == "far" => {
+                if let Some(why) = self.camera.replica.generator.refused() {
+                    return Err(format!("自己生成不了地形：{why}"));
+                }
+                if !self.far.ready() {
+                    return Ok(Go::Again);
+                }
+                // 到高处往远处看
+                for line in ["gamemode spectator @a", "execute as @a at @s run tp @s ~ 150 ~ 200 15"] {
+                    host.console.send(line.into()).map_err(|_| "服务器停了")?;
+                }
+            }
+            6 if view == "far" => {
+                let there = self.camera.game.player.pos.y > 140.0;
+                // 小地图没开就不等它
+                let map = self.map.complete() || !self.options.map.minimap;
+                if !there || !map || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.meshes_landed() {
+                    return Ok(Go::Again);
+                }
+                println!("远景 {} 块瓦片，最远 {:.0} 格", self.lod.tile_count(), self.lod_reach());
+            }
             5 if view == "closed" => host.halt(),
             6 if view == "closed" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
             _ => return Ok(Go::Shot),
