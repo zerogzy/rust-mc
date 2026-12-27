@@ -58,6 +58,16 @@ pub fn start_with(only: Option<&[&str]>, extra: &[&'static ModDef], env: &Env) -
     modapi::build_all(&mods, env)?.install()
 }
 
+/// `--mods` 后面的模组 id 列表（逗号分隔）。一个 id 都没有（参数在命令行末尾、写成 `--mods ""`）时报错：
+/// 什么都不装又不提示，跑分对照时容易测错对象。
+pub fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
+    let v: Vec<&str> = s.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    if v.is_empty() {
+        return Err("--mods 后面要跟模组 id，用逗号分隔（例如 --mods incontrol）".into());
+    }
+    Ok(v)
+}
+
 /// `--mods` 选中的模组：`only` 为 None 时是 [`OPTIONAL`] 以外的全部；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。
 pub fn selected(only: Option<&[&str]>) -> Result<Vec<&'static ModDef>, String> {
     let Some(ids) = only else { return Ok(ALL.iter().filter(|m| !optional(m.id)).copied().collect()) };
