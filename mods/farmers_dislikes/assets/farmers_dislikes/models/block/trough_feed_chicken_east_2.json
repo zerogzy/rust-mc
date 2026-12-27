@@ -1,0 +1,38 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "feed": "farmers_dislikes:block/trough_feed_chicken",
+    "particle": "#feed"
+  },
+  "elements": [
+    {
+      "from": [
+        14.5,
+        1.75,
+        5.25
+      ],
+      "to": [
+        16,
+        2.75,
+        10.75
+      ],
+      "faces": {
+        "up": {
+          "texture": "#feed"
+        },
+        "north": {
+          "texture": "#feed"
+        },
+        "south": {
+          "texture": "#feed"
+        },
+        "west": {
+          "texture": "#feed"
+        },
+        "east": {
+          "texture": "#feed"
+        }
+      }
+    }
+  ]
+}

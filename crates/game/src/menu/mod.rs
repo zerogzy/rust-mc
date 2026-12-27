@@ -212,7 +212,7 @@ impl Container {
     fn boxes(&self) -> Vec<IVec3> {
         match self.menu {
             Some(Menu::Chest(a, b)) => [Some(a), b].into_iter().flatten().collect(),
-            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Cage(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
+            Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
     }
@@ -247,7 +247,7 @@ impl Container {
         };
         let mut v: Vec<SlotRef> = match menu {
             Menu::Chest(..) | Menu::Ender(_) => (0..self.bag.len()).map(Box).collect(),
-            Menu::Furnace(_) | Menu::Cage(_) => (0..3).map(Box).collect(),
+            Menu::Furnace(_) => (0..3).map(Box).collect(),
             Menu::Craft(_) => [Result].into_iter().chain((0..9).map(Craft)).collect(),
             Menu::Cutter(_) => vec![Craft(0), Result],
             Menu::Hopper(_) => (0..5).map(Box).collect(),
@@ -558,7 +558,6 @@ impl Container {
                 Some(Menu::Furnace(_)) => k == 0 || k == 1 && (rules().fuel(id) > 0 || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
                 Some(Menu::Device(_)) => self.device.as_ref().is_some_and(|d| d.may_place(k, id)),
-                Some(Menu::Cage(_)) => k == 0 && sim::farm::SEEDS.contains(&sim::item::name(id)),
                 _ => !(self.shulker() && sim::item::name(id).ends_with("shulker_box")),
             },
             _ => false,
@@ -817,7 +816,6 @@ impl Container {
                     vec![shuffle]
                 }
             }
-            Some(Menu::Cage(_)) => if sim::farm::SEEDS.contains(&sim::item::name(id)) { vec![(0, 1, false), shuffle] } else { vec![shuffle] },
             Some(Menu::Cutter(_)) if rules().cut(id).is_empty() => vec![shuffle],
             Some(Menu::Craft(_) | Menu::Cutter(_) | Menu::Anvil(_)) => vec![(0, n, false), shuffle],
             _ => vec![(0, n, false)],

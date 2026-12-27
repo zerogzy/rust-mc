@@ -4,6 +4,7 @@
 //! 夜里和下雨天待在巢里。惹了就一起来蜇，蜇完自己活不久。
 //! 蜂巢不单独存成方块实体：Mobs.hives 记着每个巢里有几只、什么时候出来，离得远的不算。
 
+use super::animal::Moment;
 use super::{Act, Env, Kind, Land, Mob, Mobs, flag, flat2, nearest, turn};
 use crate::collide::{self, Blocks, Ctx};
 use crate::level::{self, View};
@@ -17,6 +18,8 @@ pub const ROOM: usize = 3;
 /// 去多远以内找巢、离巢多远就往回飞。
 const SEARCH: f64 = 20.0;
 const ROAM: f64 = 22.0;
+/// 出来这么多刻还没采到就回去。
+const HOMESICK: u16 = 3600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Bee {
@@ -35,11 +38,6 @@ pub struct Bee {
     lost: u16,
     /// 蜇完多久了。
     sting: u16,
-    /// 去哪个喂食器；带着糖浆往回飞；过多久再找喂食器；吸了多久。
-    feeder: Option<IVec3>,
-    pub syrup: bool,
-    thirst: u16,
-    drink: u16,
 }
 
 /// 巢里的一只。
@@ -54,37 +52,20 @@ pub struct Guest {
     pub flower: Option<IVec3>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hive {
     pub bees: Vec<Guest>,
-    /// 蜂箱里的口粮 0..5，还有多少刻吃掉一份。天然的蜂巢不管这个。
-    pub ration: u8,
-    pub meal: u16,
-    /// 上次看到的蜜（被割了就扣一份口粮）。
-    honey: u8,
 }
 
-impl Default for Hive {
-    fn default() -> Self {
-        Self { bees: Vec::new(), ration: RATION, meal: MEAL, honey: 0 }
-    }
-}
-
-/// 口粮最多几份、多久吃一份。
-pub const RATION: u8 = 5;
-const MEAL: u16 = 12000;
-/// 采过的花多久才又有蜜，最多记多少朵。
-const REFILL: u64 = 6000;
-const FLOWERS: usize = 8192;
-
-/// 人放的蜂箱（要喂）。农夫琐事2 的，没装时蜂箱和蜂巢一样。
-pub fn managed(id: world::BlockId) -> bool {
-    id != world::AIR && reg().block(id).name == "beehive" && crate::farm::installed()
-}
 
 impl Mob {
     pub fn angry(&self) -> bool {
         self.kind == Kind::Bee && self.target != 0
+    }
+
+    /// 蜜蜂：这就回巢，不再找花。
+    pub fn go_home(&mut self) {
+        (self.bee.idle, self.bee.out, self.bee.lost) = (HOMESICK + 1, 0, 0);
     }
 }
 
@@ -167,12 +148,6 @@ impl Mobs {
                 continue;
             }
             let mut ready = false;
-            if !h.bees.is_empty() || h.meal < MEAL {
-                h.meal = h.meal.saturating_sub(1);
-                if h.meal == 0 {
-                    (h.meal, h.ration) = (MEAL, h.ration.saturating_sub(1));
-                }
-            }
             for g in &mut h.bees {
                 g.ticks += 1;
                 ready |= g.ticks > g.min;
@@ -192,16 +167,8 @@ impl Mobs {
                 self.hives.remove(&p);
                 continue;
             }
-            let own = managed(id);
-            let h = self.hives.get_mut(&p).unwrap();
-            let honey = num(id, "honey_level") as u8;
-            if !own {
-                h.ration = RATION;
-            } else if honey < h.honey {
-                h.ration = h.ration.saturating_sub(1);
-            }
-            h.honey = honey;
-            let starved = own && h.ration == 0;
+            let n = self.hives[&p].bees.len();
+            let starved = self.ask(w.0, |x, h| (!x.hive(h, p, id, n)).then_some(())).is_some();
             if !self.hives[&p].bees.is_empty() && self.n(20) == 0 && self.reach2(p.as_dvec3()) < 256.0 {
                 self.out.cry(p.as_dvec3() + 0.5, "block.beehive.work", 1.0, 1.0);
             }
@@ -222,10 +189,9 @@ impl Mobs {
     }
 
     /// 回巢。
-    fn enter(&mut self, p: IVec3, m: &mut Mob) {
+    fn enter(&mut self, v: &dyn View, p: IVec3, m: &mut Mob) {
         if self.move_in(p, m, if m.has(flag::NECTAR) { 2400 } else { 600 }) {
-            let h = self.hives.get_mut(&p).unwrap();
-            h.ration = (h.ration + m.has(flag::NECTAR) as u8 + 2 * std::mem::take(&mut m.bee.syrup) as u8).min(RATION);
+            self.tell_exts(v, |x, h| x.came_home(h, p, m));
             self.out.cry(p.as_dvec3() + 0.5, "block.beehive.enter", 1.0, 1.0);
             m.death = 20; // 收进巢里，这刻末尾拿掉
         }
@@ -311,14 +277,14 @@ impl Mobs {
             return;
         }
         let inside = env.night() || env.rain;
-        if self.sip_syrup(w, m, step, inside) {
+        if self.step_in(w.0, Moment::Herd, env, m, step) {
             return;
         }
         // 带着粉飞过庄稼：往下一两格催熟
         if nectar && m.bee.crops < 10 && self.n(30) < step as u32 {
             self.pollinate(w, m);
         }
-        if (nectar || inside || m.bee.idle > 3600 || m.bee.syrup) && m.bee.out == 0 && !m.has(flag::STUNG) && m.leash.is_none() {
+        if (nectar || inside || m.bee.idle > HOMESICK) && m.bee.out == 0 && !m.has(flag::STUNG) && m.leash.is_none() {
             let near = |p: &IVec3| p.as_dvec3().distance_squared(m.pos);
             let room = |p: &IVec3| self.hives.get(p).is_some_and(|h| h.bees.len() < ROOM);
             if !m.bee.hive.is_some_and(|p| room(&p) && near(&p) < 48.0 * 48.0) {
@@ -330,7 +296,7 @@ impl Mobs {
                 let c = p.as_dvec3() + 0.5;
                 let door = c + if is_hive(id) { vec(facing_of(id)).as_dvec3() * 0.85 } else { DVec3::ZERO };
                 if m.pos.distance_squared(door) < 0.5 || m.pos.distance_squared(c) < 1.2 {
-                    self.enter(p, m);
+                    self.enter(w.0, p, m);
                     return;
                 }
                 m.bee.lost = m.bee.lost.saturating_add(step);
@@ -341,7 +307,7 @@ impl Mobs {
                 (m.bee.lost, m.bee.hive, m.bee.out) = (0, None, 400);
             }
         }
-        if !nectar && !inside && m.bee.rest == 0 && self.forage_fresh(w, m, step) {
+        if !nectar && !inside && m.bee.rest == 0 && self.forage(w, m, step) {
             return;
         }
         if m.goal.is_none() && self.n(if inside { 60 } else { 12 }) < step as u32 {
@@ -350,92 +316,16 @@ impl Mobs {
         }
     }
 
-    /// 这朵花还有没有蜜。
-    pub fn nectar(&self, id: world::BlockId, p: IVec3) -> bool {
-        blooming(id) && self.spent.get(&p).is_none_or(|t| *t <= self.tick)
-    }
-
     /// 现在是哪一刻（存档记花的时候用）。
     pub fn now(&self) -> u64 {
         self.tick
     }
 
-    fn forage_fresh(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16) -> bool {
-        let spent = std::mem::take(&mut self.spent);
-        let had = m.has(flag::NECTAR);
-        let busy = self.forage(w, m, step, &spent);
-        self.spent = spent;
-        if !had
-            && m.has(flag::NECTAR)
-            && let Some(p) = m.bee.flower.take()
-        {
-            let now = self.tick;
-            if self.spent.len() >= FLOWERS {
-                self.spent.retain(|_, t| *t > now);
-            }
-            if self.spent.len() < FLOWERS {
-                self.spent.insert(p, now + REFILL);
-            }
-        }
-        busy
-    }
-
-    /// 蜂箱缺口粮：去 16 格内的喂食器吸一份糖浆带回去。
-    fn sip_syrup(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16, inside: bool) -> bool {
-        m.bee.thirst = m.bee.thirst.saturating_sub(step);
-        let Some(home) = m.bee.hive.filter(|_| !m.bee.syrup && !m.has(flag::NECTAR | flag::STUNG) && !m.baby() && !inside && m.leash.is_none()) else {
-            m.bee.feeder = None;
-            return false;
-        };
-        let lack = |s: &Self| s.hives.get(&home).is_some_and(|h| h.ration < RATION) && managed(w.block(home.x, home.y, home.z));
-        let fill = |p: IVec3| {
-            let id = w.block(p.x, p.y, p.z);
-            if level::kind(id) == level::Kind::Feeder { num(id, "fill") } else { 0 }
-        };
-        if m.bee.feeder.is_none() {
-            if m.bee.thirst > 0 || self.feeders.is_empty() {
-                return false;
-            }
-            m.bee.thirst = 200 + (m.id % 40) as u16;
-            if !lack(self) {
-                return false;
-            }
-            // 拆掉的顺手忘了
-            self.feeders.retain(|p| !w.column_loaded(p.x, p.z) || level::kind(w.block(p.x, p.y, p.z)) == level::Kind::Feeder);
-            let near = self.feeders.iter().filter(|p| p.as_dvec3().distance_squared(home.as_dvec3()) <= 256.0 && fill(**p) > 0);
-            m.bee.feeder = near.min_by(|a, b| a.as_dvec3().distance_squared(m.pos).total_cmp(&b.as_dvec3().distance_squared(m.pos)).then(a.to_array().cmp(&b.to_array()))).copied();
-            (m.bee.lost, m.bee.drink) = (0, 0);
-        }
-        let Some(p) = m.bee.feeder else { return false };
-        m.bee.lost += step;
-        let n = fill(p);
-        if n == 0 || m.bee.lost > 600 || !lack(self) {
-            (m.bee.feeder, m.bee.lost, m.bee.thirst) = (None, 0, 40);
-            return false;
-        }
-        m.act = Act::Follow;
-        let hover = p.as_dvec3() + DVec3::new(0.5, 1.05, 0.5);
-        if m.pos.distance_squared(hover) > 0.64 {
-            m.bee.drink = 0;
-            self.head_for(w, m, hover, 1.0);
-            return true;
-        }
-        (m.goal, m.pace) = (Some(hover), 0.3);
-        m.bee.drink += step;
-        if m.bee.drink >= 40 {
-            let id = w.block(p.x, p.y, p.z);
-            self.out.blocks.push((p.to_array(), with(id, "fill", &(n - 1).to_string())));
-            self.out.puff("happy", m, 3);
-            (m.bee.syrup, m.bee.feeder, m.bee.out, m.bee.lost) = (true, None, 0, 0);
-            m.stop();
-        }
-        true
-    }
-
     /// 找花、飞过去、在上面转。返回 true = 在忙。
-    fn forage(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16, spent: &std::collections::HashMap<IVec3, u64>) -> bool {
-        let now = self.tick;
-        let good = |p: IVec3| blooming(w.block(p.x, p.y, p.z)) && spent.get(&p).is_none_or(|t| *t <= now);
+    fn forage(&mut self, w: &Land<impl View>, m: &mut Mob, step: u16) -> bool {
+        // 取出来：下面还要用整个 `Mobs`
+        let exts = std::mem::take(&mut self.exts);
+        let good = |p: IVec3| blooming(w.block(p.x, p.y, p.z)) && exts.iter().all(|x| x.flower(p));
         if !m.bee.flower.is_some_and(good) {
             (m.bee.flower, m.bee.sip) = (None, 0);
             // 看一圈很费，所有蜜蜂合起来一刻最多看一次
@@ -462,6 +352,7 @@ impl Mobs {
                 }
             }
         }
+        self.exts = exts;
         let Some(p) = m.bee.flower else { return false };
         let top = p.as_dvec3() + DVec3::new(0.5, 0.6, 0.5);
         if m.pos.distance_squared(top) >= 1.0 {
@@ -483,14 +374,15 @@ impl Mobs {
         }
         if m.bee.sip > 600 || m.bee.sip > 400 && self.n(20) < step as u32 {
             m.set(flag::NECTAR, true);
-            m.bee = Bee { hive: m.bee.hive, flower: Some(p), rest: 200, ..Bee::default() };
+            m.bee = Bee { hive: m.bee.hive, rest: 200, ..Bee::default() };
             m.stop();
+            self.tell_exts(w.0, |x, h| x.pollinated(h, p));
         }
         true
     }
 
     /// 飞向 p：挡住了就先飞到旁边高一点的地方绕过去。
-    fn head_for(&mut self, w: &Land<impl View>, m: &mut Mob, p: DVec3, pace: f32) {
+    pub(super) fn head_for(&mut self, w: &Land<impl View>, m: &mut Mob, p: DVec3, pace: f32) {
         m.pace = pace;
         if m.goal.is_some() && (self.tick + m.id as u64) % 10 != 0 {
             return;
@@ -579,7 +471,7 @@ impl Mobs {
             if far < 0.25 {
                 m.stop();
             } else {
-                let want = d / far * (far * 0.35).min(if m.kind == Kind::Sparrow { 0.4 } else { 0.19 } * m.pace as f64);
+                let want = d / far * (far * 0.35).min(if m.has(flag::FLY) { 0.4 } else { 0.19 } * m.pace as f64);
                 m.vel += (want - m.vel) * 0.3;
                 if d.with_y(0.0).length() > 0.3 {
                     m.yaw = turn(m.yaw, (-d.x).atan2(d.z).to_degrees() as f32, 18.0);

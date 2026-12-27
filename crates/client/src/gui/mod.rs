@@ -257,12 +257,9 @@ impl Gui {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
-        let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
-        for t in [farm, guns] {
-            let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
-            lang.extend(own);
-        }
+        let own: HashMap<String, String> = serde_json::from_str(guns).expect("自带的文字坏了");
+        lang.extend(own);
         self.lang = Arc::new(lang);
     }
 
@@ -556,17 +553,6 @@ impl Gui {
         }
     }
 
-    /// 指着蜂箱时准星下面的三行（BeeHiveTargetHudMixin）。
-    pub fn hive_care(&mut self, cv: &mut Canvas, [bees, honey, ration]: [u32; 3]) {
-        let y = (self.size.1 / 2.0).floor() + 14.0;
-        let rows = [("bee_count", bees, WHITE), ("bee_honey", honey, WHITE), ("bee_colony_hunger", ration, hunger_color(ration, 5))];
-        for (k, (key, n, c)) in rows.into_iter().enumerate() {
-            let s = self.fill(&format!("farm.gui.{key}"), &[&n.to_string()]);
-            let w = self.text_width(&s);
-            self.text(cv, &s, (self.size.0 / 2.0).floor() - (w / 2.0).floor(), y + k as f32 * 12.0, c, true);
-        }
-    }
-
     /// 语言文件里的一句，按顺序填上参数（%s、%1$s）。
     pub fn fill(&self, key: &str, args: &[&str]) -> String {
         let mut s = self.tr(key);
@@ -587,6 +573,7 @@ impl Gui {
     }
 
     /// 排一条头一次的提示。字多的多留一会。
+    #[allow(dead_code)] // 眼下只有场景测试用：头一次遇到的事的提示随农夫琐事搬走了
     pub fn tip(&mut self, key: &str) {
         let s = self.tr(key);
         let ticks = 80 + s.chars().count() as i32 * 3;

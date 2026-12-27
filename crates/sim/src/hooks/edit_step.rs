@@ -59,6 +59,13 @@ impl std::fmt::Debug for EditStep {
     }
 }
 
+impl<'a> EditCx<'_, 'a> {
+    /// 当 `Level` 用（同方块行为拿到的那个）。
+    pub fn level(&mut self) -> crate::behavior::BlockCtx<'_, 'a> {
+        crate::behavior::BlockCtx { e: self.edits }
+    }
+}
+
 impl PartialEq for EditStep {
     fn eq(&self, o: &Self) -> bool {
         Arc::ptr_eq(&self.0, &o.0)

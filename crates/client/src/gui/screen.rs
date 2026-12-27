@@ -530,10 +530,9 @@ impl Screen {
         self.ui(p, UiAct::Fuel { item, max });
     }
 
-    /// 鸡笼里有鸡：画在哪。
-    pub fn hen(&self) -> Option<[f32; 4]> {
-        let (l, t) = (self.left, self.top);
-        (matches!(self.menu, Some(Menu::Cage(_))) && self.c.data[1] > 0).then_some([l + 108.0, t, l + 174.0, t + 62.0])
+    /// 界面里站着的动物：画在哪、哪一种、一格几像素。
+    pub fn portrait(&self) -> Option<([f32; 4], sim::mob::Kind, f32)> {
+        self.mod_portrait()
     }
 
     /// 方块自己的格子摆在哪（各个 Menu 类的 addSlot）和界面高度。
@@ -548,7 +547,6 @@ impl Screen {
             Some(Menu::Hopper(_)) => (grid(5, 5, 44.0, 20.0, Box), 133.0),
             Some(Menu::Dispenser(_)) => (grid(9, 3, 62.0, 17.0, Box), 166.0),
             Some(Menu::Crafter(_)) => ([grid(9, 3, 26.0, 17.0, Box), vec![(Show, 134.0, 35.0)]].concat(), 166.0),
-            Some(Menu::Cage(_)) => (grid(3, 3, 0.0, 31.0, Box).into_iter().enumerate().map(|(k, s)| (s.0, 24.0 + k as f32 * 36.0, s.2)).collect(), 156.0),
             Some(Menu::Anvil(_)) => (vec![(Craft(0), 27.0, 47.0), (Craft(1), 76.0, 47.0), (Result, 134.0, 47.0)], 166.0),
             _ => (vec![], 166.0),
         }
@@ -1598,7 +1596,6 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Cage(_) => ("chicken_cage", "farm.gui.chicken_cage"),
             Menu::Print(_) | Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Pack(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
@@ -1645,27 +1642,6 @@ impl Screen {
                     && let Some(r) = gui.sprite("container/anvil/error")
                 {
                     cv.blit(r, l + 99.0, t + 45.0, 28.0, 21.0);
-                }
-            }
-            Menu::Cage(_) => {
-                cv.fill(l + 15.0, t + 17.0, l + 115.0, t + 50.0, 0xFFC6_C6C6);
-                for (k, key) in ["feed", "egg", "dung"].into_iter().enumerate() {
-                    let (x, y) = (l + 24.0 + k as f32 * 36.0, t + 31.0);
-                    cv.fill(x - 1.0, y - 1.0, x + 17.0, y + 17.0, 0xFF37_3737);
-                    cv.fill(x, y, x + 17.0, y + 17.0, WHITE);
-                    cv.fill(x, y, x + 16.0, y + 16.0, 0xFF8B_8B8B);
-                    let s = gui.tr(&format!("farm.gui.cage_{key}_slot"));
-                    let w = gui.text_width(&s);
-                    gui.text(cv, &s, x + 8.0 - (w / 2.0).floor(), t + 20.0, WHITE, true);
-                }
-                if self.c.data[1] > 0 {
-                    if let Some((_, _, r)) = gui.hen {
-                        cv.blit(r, l + 108.0, t, 66.0, 62.0);
-                    }
-                    let (food, full) = (self.c.data[0] as u32, sim::farm::CHICKEN_FULL as u32);
-                    let key = ["empty", "hungry", "normal", "full"][super::hunger_band(food, full)];
-                    let s = gui.tr(&format!("farm.gui.hunger_{key}"));
-                    gui.text(cv, &s, l + 8.0, t + 50.0, super::hunger_color(food, full), true);
                 }
             }
             Menu::Cutter(_) => {
@@ -1915,7 +1891,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     if let Some(k) = sim::food::bc::tooltip(s.id) {
         lines.push((gui.tr(k), 0xFFAA_00AA));
     }
-    farm_lines(gui, s, &mut lines);
     crate::grilling::lines(gui, s, &mut lines);
     crate::tavern::lines(gui, s, &mut lines);
     crate::home::lines(gui, s, &mut lines);
@@ -1927,42 +1902,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         lines.extend(p.item_lines(&|k| gui.tr(k), &t, &|k| ::game::extra::fits(&t, k, s.id)));
     }
     lines
-}
-
-/// 农夫琐事2 的说明（FarmItemTooltips、各个物品的 appendHoverText）。
-fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
-    if !sim::farm::installed() {
-        return;
-    }
-    let n = s.name();
-    let mut range = String::new();
-    let bucket = sim::farm::bucket_of(n);
-    let full = bucket.map_or(0, |b| b.1).to_string();
-    let keys: &[&str] = match n {
-        "egg" => &["egg.place", "egg.hatch"],
-        "hay_block" => &["whole_roughage"],
-        "trough" => &["trough.feed_types", "trough.automatic", "trough.connection"],
-        "chicken_cage" => &["chicken_cage.capture", "chicken_cage.care", "chicken_cage.automation", "chicken_cage.starvation"],
-        "mature_compost" => &["mature_compost"],
-        "scarecrow" => &["scarecrow"],
-        "shepherd_staff" => &["shepherd_staff.held", "shepherd_staff.use", "shepherd_staff.guard"],
-        "bee_feeder" => &["bee_feeder.support", "bee_feeder.feed"],
-        "milk_bottle" => &["milk_bottle"],
-        _ if n.starts_with("partial_milk") => &["partial_milk_bucket", "placed_bucket"],
-        _ if n.starts_with("partial_water") => &["partial_water_bucket", "placed_bucket"],
-        _ if bucket.is_some() => &["placed_bucket"],
-        _ => match sim::farm::sickle(n) {
-            Some(r) => {
-                range = r.to_string();
-                &["sickle.range", "sickle.inventory"]
-            }
-            None => return,
-        },
-    };
-    for k in keys {
-        let args: &[&str] = if *k == "sickle.range" { &[&range, &range] } else if k.starts_with("partial") { &[&full, "3"] } else { &[] };
-        out.push((gui.fill(&format!("farm.tip.{k}"), args), 0xFFAA_AAAA));
-    }
 }
 
 /// 给模组的容器界面接口用的（mod-client-ui D5，实现在 `gui/modscreen.rs`）。

@@ -71,6 +71,8 @@ carryon = { path = "../../mods/carryon" }
 curios = { path = "../../mods/curios" }
 # 连着服务器时成片放（openspec 变更 effortless-mod）
 effortless = { path = "../../mods/effortless" }
+# 奶桶走包、鸡笼界面（openspec 变更 farmers-dislikes-mod）
+farmers_dislikes = { path = "../../mods/farmers_dislikes" }
 # 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里只经 modlist 装它
 diorama = { path = "../../mods/diorama" }
 server = { path = "../server", default-features = false, features = ["testkit"] }

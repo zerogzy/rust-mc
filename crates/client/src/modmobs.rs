@@ -193,6 +193,12 @@ impl ModMobs {
         self.textures.get(&id).copied()
     }
 
+    /// 图集里每块的位置和大小，紫黑格子也算。
+    #[cfg(test)]
+    pub fn sizes(&self) -> &[([f32; 2], [u32; 2])] {
+        &self.sizes
+    }
+
     /// 这个种类有没有渲染器。
     pub fn has_renderer(&self, kind: sim::mob::Kind) -> bool {
         self.by_kind.get(kind.index()).is_some_and(|e| e.is_some())

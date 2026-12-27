@@ -326,7 +326,7 @@ fn egg(g: &mut Game, w: &mut Flat, eye: DVec3, dir: DVec3) -> DVec3 {
     assert!(g.mobs.throw_egg("egg", eye, dir), "前提：扔得出鸡蛋");
     for _ in 0..100 {
         // 只走世界这一步：碎的事件留在 `lv.events` 里
-        g.world_tick(w, false, None);
+        g.world_tick(w, false);
         if g.mobs.shots.is_empty() {
             let bits = g.lv.events.iter().find_map(|e| if let Lv::Bits { pos, .. } = e { Some(*pos) } else { None });
             return bits.expect("碎了应有碎屑");
@@ -372,7 +372,7 @@ fn thrown_bottle_does_not_break_block_outside() {
         w.apply(&[([11, 69, 3], STONE), ([11, 70, 3], bottle)]);
         // 一刻飞 2 格：9.6 → 11.6，从瓶子中间穿过
         g.lv.throw_bottle(DVec3::new(9.6, 70.2, 3.5), DVec3::X * 2.0, stack("molotov", 1), 0);
-        g.world_tick(&mut w, false, None);
+        g.world_tick(&mut w, false);
         assert!(g.lv.thrown.is_empty(), "这一刻就该碎");
         w.block(11, 70, 3) == bottle
     };

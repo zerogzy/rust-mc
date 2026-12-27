@@ -107,6 +107,9 @@ pub fn max_stack(id: BlockId) -> u8 {
     reg().item_of(id).map_or(64, |i| i.max_stack)
 }
 
+/// 农夫琐事2 的水瓶：原版的药水还没有，装着那个模组时从水里装瓶、家具的水箱、酒馆的摇酒壶都用它。
+pub const WATER_BOTTLE: &str = "farmers_dislikes:water_bottle";
+
 pub fn name(id: BlockId) -> &'static str {
     reg().item_of(id).map_or("", |i| i.name)
 }

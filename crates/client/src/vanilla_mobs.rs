@@ -369,7 +369,7 @@ fn extract(m: &Mob, x_rot: f32, pt: f32) -> AnimalState {
     let mix = |a: f32, b: f32| a + (b - a) * pt;
     let (tame, angry) = (m.has(flag::TAME), m.target != 0 && !m.has(flag::TAME));
     // 喂的草料和地上的草共用一套低头动作
-    let eat = m.eat.max(m.care.anim) as f32;
+    let eat = m.eat.max(m.chew) as f32;
     let head_eat_position = if eat <= 0.0 {
         0.0
     } else if (4.0..=36.0).contains(&eat) {

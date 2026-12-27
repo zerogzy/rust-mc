@@ -217,7 +217,7 @@ fn mob_env(pos: DVec3) -> sim::mob::Env {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 4,
         rain: false,

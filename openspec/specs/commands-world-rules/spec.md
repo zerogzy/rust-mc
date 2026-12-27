@@ -172,7 +172,7 @@
 
 ### Requirement: 关于生物的规则起作用
 
-下面的规则 SHALL 照原版 26.3 起作用：`spawn_mobs` 是 `false` 时不自然生成生物；`spawn_monsters` 是 `false` 时不自然生成怪物分类的生物；`mob_drops` 是 `false` 时生物死了不掉东西；`mob_griefing` 是 `false` 时生物不改方块（羊不吃掉草、动物不吃庄稼、老鼠不翻箱子、狐狸不踩蛋），并且生物引起的爆炸不炸掉方块。
+下面的规则 SHALL 照原版 26.3 起作用：`spawn_mobs` 是 `false` 时不自然生成生物；`spawn_monsters` 是 `false` 时不自然生成怪物分类的生物；`mob_drops` 是 `false` 时生物死了不掉东西；`mob_griefing` 是 `false` 时生物不改方块（羊不吃掉草；模组的动物也照这条，农夫琐事2 的见 `farmers-dislikes`），并且生物引起的爆炸不炸掉方块。
 
 #### Scenario: 不生成生物
 - **WHEN** `spawn_mobs` 是 `false`，玩家走进一片新的区块并过 800 刻

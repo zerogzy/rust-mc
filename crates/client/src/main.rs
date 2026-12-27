@@ -309,6 +309,8 @@ mod scenario_remote_world;
 #[cfg(test)]
 mod scenario_effortless_net;
 #[cfg(test)]
+mod scenario_farmers_dislikes;
+#[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
 mod scenario_net_screens;
@@ -358,7 +360,6 @@ mod live;
 mod display_entities;
 mod lids;
 mod home;
-mod clips;
 mod mobs;
 mod modmobs;
 mod vanilla_mobs;
@@ -376,6 +377,7 @@ mod things;
 mod blockitem;
 mod builtin_shaders;
 mod be_play;
+mod farm_play;
 mod fluid_play;
 mod action_play;
 mod play_ai;
@@ -1473,14 +1475,14 @@ impl App {
                         g.mouse = (g.size.0 / 2.0 + 20.0, g.size.1 / 2.0 + 10.0);
                     }
                 }
-                // 所有动物排成几排（都按住不动）：一种一只，再来小的、坐着的、扇翅膀的。
+                // 所有动物（连同模组的）排成几排（都按住不动）：一种一只，再来小的、坐着的、扇翅膀的。
                 m if m.starts_with("mobs") => {
-                    use sim::mob::{flag, kind::ALL};
+                    use sim::mob::{Kind, flag};
                     let c = &mut self.camera;
                     c.game.mobs = sim::mob::Mobs::new(5);
                     c.game.mobs.set_hooks(hooks::shared());
                     c.game.mobs.freeze = true;
-                    for (i, k) in ALL.into_iter().enumerate() {
+                    for (i, k) in Kind::all().enumerate() {
                         for row in 0..4 {
                             let at = glam::DVec3::new(i as f64 * 2.6 - 23.0, 64.0, 6.0 + row as f64 * 4.0);
                             let id = c.game.mobs.spawn(k, at, row == 1, false);
@@ -1503,11 +1505,11 @@ impl App {
                         }
                     }
                 }
-                // 农夫琐事那些方块、动物各摆一份；farm:cage 打开鸡笼，farm:hive 对着蜂箱，farm:tip 冒提示。
                 m if m.starts_with("home") => self.home_scene(m.split_once(':').map_or("", |x| x.1)),
+                // 农夫琐事2（要带 --mods farmers_dislikes）：farm 方块、动物各摆一份，farm:cage 打开鸡笼。
+                m if m.starts_with("farm") => self.farm_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 饰品栏：curio:gui、creative、hud、back（背枪挂枪）、wings、side。
                 m if m.starts_with("curio") => self.curio_scene(m.split_once(':').map_or("", |x| x.1)),
-                m if m.starts_with("farm") => self.farm_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 脚前挖一个很深的坑，停在地面下 N 格看坑壁上的矿（ores:N，要配 --earth）。
                 m if m.starts_with("ores:") => {
                     let deep: f64 = m[5..].parse().unwrap_or(40.0);
@@ -1562,7 +1564,7 @@ impl App {
                     if let Some(i) = c.game.mobs.find(id).filter(|_| mount == sim::mob::Kind::Pig) {
                         c.game.mobs.list[i].flags |= sim::mob::flag::SADDLE;
                     }
-                    for k in sim::mob::Kind::all().filter(|k| k.installed()) {
+                    for k in sim::mob::Kind::all() {
                         c.game.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
                     }
                     c.game.ride = Some(id);
@@ -1964,7 +1966,6 @@ impl App {
             if let Some((k, args)) = self.camera.note.take() {
                 g.note(k, &args);
             }
-            self.camera.tips.drain(..).for_each(|k| g.tip(k));
         }
         if let Some(m) = self.camera.open.take() {
             self.open_block(m);
@@ -2081,7 +2082,7 @@ impl App {
                     iedyn::lube_ghosts(&mut entities, &self.camera.replica.block_entities, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
                 let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, maps: &self.camera.replica.maps, player: p, first_person: first_person && !body,
-                    turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
+                    home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
                     let i = &self.camera.game.hands_on;
@@ -2095,7 +2096,13 @@ impl App {
                 let (s, b) = st.light_at(c.x, c.y, c.z);
                 [s as f32 / 15.0, b as f32 / 15.0]
             };
-            modgeom::submit(modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks), &mut entities, self.gui.as_mut(), (cam_pos, self.camera.game.player.look_vector()), pt, &light);
+            modgeom::submit(modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks), &mut entities, self.gui.as_mut(), cam_pos, pt, &light, modgeom::Seen {
+                mobs: self.camera.replica.entities.mobs(),
+                aimed: self.camera.interact.mob(),
+                hit: self.camera.interact.hit().map(|h| (h.pos, sim::Blocks::block(&WorldView(st), h.pos.x, h.pos.y, h.pos.z))),
+                player: &self.camera.game.player,
+                held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand],
+            });
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
             self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
@@ -2229,11 +2236,10 @@ impl App {
         let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
         let st = &self.streamer;
         mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
-        let hens = mobs::caged(&self.camera.replica.block_entities, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -3072,92 +3078,6 @@ impl App {
             }
             println!("窗户试玩 做完 {} 步（共 {} 步），模式 {:?}，出错 {} 处（方块只写和默认值不同的属性）", p.at, p.script.len(), self.camera.game.player.mode, p.errors);
             self.renderer.as_mut().unwrap().want_shot();
-        }
-    }
-
-    fn farm_scene(&mut self, what: &str) {
-        use glam::{DVec3, IVec3};
-        use inventory::Stack;
-        use sim::mob::{Kind, flag, farm::Pail};
-        let r = world::blocks::reg();
-        let mut list = Vec::new();
-        let mut put = |x: i32, y: i32, z: i32, n: &str, props: &[(&str, &str)]| {
-            list.push(([x, y, z], props.iter().fold(r.default_of(n).unwrap_or(world::STONE), |id, (k, v)| r.with(id, k, v))));
-        };
-        for (k, feed) in ["hay", "pig", "chicken"].into_iter().enumerate() {
-            let (x, n) = (-8 + k as i32 * 3, (k + 2).to_string());
-            put(x, 64, 5, "trough", &[("facing", "north"), ("feed_type", feed), ("level", &n), ("connection", "left")]);
-            put(x + 1, 64, 5, "trough", &[("facing", "north"), ("feed_type", feed), ("level", "1"), ("connection", "right")]);
-        }
-        for (k, c) in ["empty", "milk", "water", "lava", "powder_snow"].into_iter().enumerate() {
-            put(2 + k as i32, 64, 5, "placed_bucket", &[("content", c), ("level", if k == 0 { "0" } else { "3" })]);
-        }
-        for k in 0..4 {
-            put(-8 + k * 2, 64, 3, "hay_block", &[]);
-            put(-8 + k * 2, 65, 3, "laid_chicken_egg", &[("eggs", &(k + 1).to_string()), ("hatch", &(k % 3).to_string())]);
-            put(1 + k, 64, 3, "bee_feeder", &[("fill", &k.to_string())]);
-        }
-        put(6, 64, 3, "dung_block", &[]);
-        put(7, 64, 3, "chicken_cage", &[("occupied", "true"), ("facing", "north")]);
-        put(8, 64, 3, "chicken_cage", &[("facing", "north")]);
-        for x in 0..8 {
-            put(x, 63, 8, "farmland", &[]);
-            put(x, 64, 8, ["wheat", "short_weeds", "fern_weeds"][x as usize % 3], &[]);
-        }
-        put(0, 65, 1, "beehive", &[("facing", "north"), ("honey_level", "3")]);
-        self.streamer.set_blocks(&list);
-        let c = &mut self.camera;
-        for p in [IVec3::new(7, 64, 3), IVec3::new(8, 64, 3)] {
-            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
-        }
-        if let Some(b) = c.game.lv.entities.get_mut(&IVec3::new(7, 64, 3)) {
-            (b.data[0], b.data[1]) = (3, 8);
-            (b.items[0], b.items[1], b.items[2]) = (Stack::named("wheat_seeds", 12), Stack::named("egg", 3), Stack::named("dung_block", 5));
-        }
-        c.game.mobs = sim::mob::Mobs::new(5);
-        c.game.mobs.set_hooks(hooks::shared());
-        c.game.mobs.freeze = true;
-        c.game.mobs.add_hive(IVec3::new(0, 65, 1));
-        let kinds = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Rat, Kind::Rat, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Sparrow, Kind::Scarecrow];
-        for (i, k) in kinds.into_iter().enumerate() {
-            let pos = DVec3::new(-9.0 + i as f64 * 1.8, 64.0, 11.0);
-            let id = c.game.mobs.spawn(k, pos, false, false);
-            let n = c.game.mobs.find(id).unwrap();
-            let m = &mut c.game.mobs.list[n];
-            (m.yaw, m.yaw_o, m.head, m.head_o, m.on_ground) = (160.0, 160.0, 160.0, 160.0, true);
-            if k.farm() {
-                m.trust();
-                (m.care.body, m.care.anim, m.peck) = (3, 20, 200);
-            }
-            if k == Kind::Cow {
-                c.game.mobs.pails.push(Pail::new(pos, 2));
-                c.game.mobs.pails.push(Pail { spilt: 20, ..Pail::new(pos + DVec3::new(0.0, 0.0, -2.0), 0) });
-            }
-            let m = &mut c.game.mobs.list[n];
-            match i {
-                5 | 7 => (m.stride, m.stride_o, m.walk) = (0.8, 0.8, 3.0),
-                8 => m.set(flag::FLY, true),
-                9 => m.peck = 55,
-                _ if i > 3 => m.peck = 0,
-                _ => {}
-            }
-        }
-        let st = |n: &str| Stack::named(n, 1);
-        c.game.inv.items[..9].copy_from_slice(&[st("wheat"), st("carrot"), st("wheat_seeds"), st("iron_sickle"), st("shepherd_staff"), st("scarecrow"), st("partial_milk_bucket_2"), st("milk_bottle"), st("bee_feeder")]);
-        for (i, n) in ["mature_compost", "truffle", "fried_egg", "sugar_syrup", "chicken_cage", "trough", "dung_block", "rat_spawn_egg", "sparrow_spawn_egg", "wooden_sickle", "stone_sickle", "copper_sickle", "golden_sickle", "diamond_sickle", "partial_water_bucket_1"].into_iter().enumerate() {
-            c.game.inv.items[9 + i] = st(n);
-        }
-        (c.game.inv.selected, c.game.inv.offhand) = (0, st("carrot"));
-        match what {
-            "cage" => {
-                c.game.player.pos = DVec3::new(7.5, 64.0, 1.0);
-                self.open_block(sim::uses::Menu::Cage(IVec3::new(7, 64, 3)));
-            }
-            "tip" => {
-                c.tips = vec!["farm.msg.first_trusted_cow"];
-                c.note = Some(("farm.msg.herding_returned", vec!["@entity.minecraft.wolf".into()]));
-            }
-            _ => {}
         }
     }
 
@@ -5127,11 +5047,6 @@ impl App {
                 g.ctrl = self.ctrl;
                 let scoped = self.camera.camera_type == camera::CameraType::FirstPerson && guns::ui::through_scope(&self.camera.guns);
                 if self.in_world && !self.hide_gui && !scoped {
-                    if g.screen.is_none()
-                        && let Some(care) = self.camera.hive_care(&WorldView(&self.streamer))
-                    {
-                        g.hive_care(&mut cv, care);
-                    }
                     if !walk {
                         let me = modclient::ClientPlayer { level: Some(&level), ..modclient::ClientPlayer::new(p, &self.camera.game.inv) };
                         g.draw_hud_layers(&mut cv, &me, content, self.camera.pt(), self.hide_gui);
@@ -5211,14 +5126,16 @@ impl App {
                     g.page = Some(s);
                 }
                 if let Some(mut sc) = g.screen.take() {
+                    let watched = sc.mod_menu_at().and_then(|p| self.camera.replica.block_entities.get(p)).cloned();
+                    sc.watch(watched);
                     let mut pv = g.preview.take();
                     let held = self.camera.game.inv.selected_stack().map(|s| s.id);
                     let gear = self.camera.gear();
-                    if let (Some([x0, y0, x1, y1]), Some(herd)) = (sc.hen(), &mut self.herd) {
-                        // 鸡笼里的鸡跟着鼠标转
+                    if let (Some(([x0, y0, x1, y1], kind, size)), Some(herd)) = (sc.portrait(), &mut self.herd) {
+                        // 界面里的动物跟着鼠标转
                         let (w, h) = (((x1 - x0) * g.scale as f32) as u32, ((y1 - y0) * g.scale as f32) as u32);
                         let look = [((x0 + x1) / 2.0 - g.mouse.0) / 40.0, ((y0 + y1) / 2.0 - g.mouse.1) / 40.0].map(f32::atan);
-                        g.hen(w, h, herd.portrait(w, h, g.scale as f32, look));
+                        g.hen(w, h, herd.portrait(kind, w, h, g.scale as f32 * size, look));
                     }
                     g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game, &mut |g2, c, rect, size, mouse| {

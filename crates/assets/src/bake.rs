@@ -103,9 +103,12 @@ impl Colors {
         if index & model::FIXED_TINT != 0 {
             return fixed_tint(index);
         }
+        if r.state(id).flag(world::blocks::flag::GRASS_TINT) {
+            return self.grass | GRASS_TINT;
+        }
         let num = |p: &str| r.get(id, p).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         match r.block(id).name {
-            "large_fern" | "tall_grass" | "fern" | "short_grass" | "potted_fern" | "bush" | "short_weeds" | "fern_weeds" | "grass_block" | "sugar_cane" => self.grass | GRASS_TINT,
+            "large_fern" | "tall_grass" | "fern" | "short_grass" | "potted_fern" | "bush" | "grass_block" | "sugar_cane" => self.grass | GRASS_TINT,
             "pink_petals" | "wildflowers" if index > 0 => self.grass | GRASS_TINT,
             "spruce_leaves" => from_argb(-10380959),
             "birch_leaves" => from_argb(-8345771),

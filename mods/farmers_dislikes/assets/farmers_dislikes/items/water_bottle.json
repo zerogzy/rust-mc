@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "model",
+    "model": "farmers_dislikes:item/milk_bottle",
+    "tints": [
+      {
+        "type": "constant",
+        "value": 3694022
+      }
+    ]
+  }
+}

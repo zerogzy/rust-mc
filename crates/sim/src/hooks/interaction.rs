@@ -5,7 +5,7 @@
 
 use super::{Actor, Attachments, Cancel, Cmd, DeathSource, Living, LivingDamagePost, LivingDeath};
 use crate::commands::{Done, Hit, Trigger};
-use crate::item::Stack;
+use crate::item::{Slot, Stack};
 use crate::level::{Level, View};
 use crate::mob::Mob;
 use crate::vitals::Cause;
@@ -95,10 +95,21 @@ pub struct ItemToss<'a> {
     pub cancel: bool,
 }
 
+/// 玩家吃完、喝完手里的东西，默认结算（饥饿值、数量、换成的容器）做完以后（NeoForge `LivingEntityUseItemEvent.Finish`）。
+/// 改 `result_stack` 就是换掉手里剩下的。不能取消。
+pub struct UseItemFinish<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 吃之前手里的那叠。
+    pub item: Stack,
+    /// 吃完手里是什么。
+    pub result_stack: Slot,
+}
+
 macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
 cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
+impl Cancel for UseItemFinish<'_> {}
 impl Cancel for PlayerClone<'_> {}
 impl Cancel for PlayerLoggedIn<'_> {}
 impl Cancel for ItemEntityPickupPre<'_> {}

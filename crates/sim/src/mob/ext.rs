@@ -130,6 +130,8 @@ pub struct Ext {
     pub(super) last_damage: Option<(Cause, u32)>,
     /// 要看的点和还看几刻（`LookControl`）。
     pub(super) look: Option<(DVec3, u8)>,
+    /// 副本：服务端发来的附件（id、内容）。
+    pub(super) seen: Vec<(String, Vec<u8>)>,
 }
 
 /// Goal 的运行状态不复制：副本第一次想的时候重新建。
@@ -145,6 +147,7 @@ impl Clone for Ext {
             last_hurt_by: self.last_hurt_by,
             last_damage: self.last_damage,
             look: self.look,
+            seen: self.seen.clone(),
         }
     }
 }
@@ -223,17 +226,52 @@ impl Mob {
         types::get(self.kind)?.builder.class.fields.as_ref()?.sync.as_ref()
     }
 
-    /// 模组声明了要发给客户端的字段，写在 `out` 后面。
+    /// 模组要发给客户端的，写在 `out` 后面：先是实体类声明的字段，再是一个个要同步的附件（id、内容），各带长度。
+    /// 一样也没有时什么都不写。
     pub fn mod_data(&self, out: &mut Vec<u8>) {
-        if let (Some((write, _)), Some(f)) = (self.synced(), self.ext.as_ref().and_then(|e| e.fields.as_ref())) {
+        let Some(e) = &self.ext else { return };
+        let from = out.len();
+        out.extend([0; 2]);
+        if let (Some((write, _)), Some(f)) = (self.synced(), &e.fields) {
             write((**f).as_any(), out);
+        }
+        let n = (out.len() - from - 2).min(u16::MAX as usize);
+        out.truncate(from + 2 + n);
+        out[from..from + 2].copy_from_slice(&(n as u16).to_le_bytes());
+        e.attachments.synced(|id, v| {
+            let id = id.to_string();
+            // 太长的不发：都是几个数，长到这样是模组写错了
+            if let (Ok(a), Ok(b)) = (u16::try_from(id.len()), u16::try_from(v.len())) {
+                out.extend(a.to_le_bytes());
+                out.extend(id.bytes());
+                out.extend(b.to_le_bytes());
+                out.extend(v);
+            }
+        });
+        if out.len() == from + 2 {
+            out.truncate(from);
         }
     }
 
-    /// [`Mob::mod_data`] 的反面，客户端用。
-    pub fn read_mod_data(&mut self, data: &[u8]) {
-        if let (Some((_, read)), Some(f)) = (self.synced(), self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
-            read((**f).as_any_mut(), data);
+    /// [`Mob::mod_data`] 的反面，客户端用。附件先原样留着，[`Mob::get_data`] 时才知道是什么类型。
+    pub fn read_mod_data(&mut self, mut data: &[u8]) {
+        let mut part = || {
+            let (n, rest) = data.split_first_chunk::<2>()?;
+            let (part, rest) = rest.split_at_checked(u16::from_le_bytes(*n) as usize)?;
+            data = rest;
+            Some(part)
+        };
+        if let Some(fields) = part()
+            && let (Some((_, read)), Some(f)) = (self.synced(), self.ext.as_mut().and_then(|e| e.fields.as_mut()))
+        {
+            read((**f).as_any_mut(), fields);
+        }
+        let mut seen = Vec::new();
+        while let (Some(id), Some(v)) = (part(), part()) {
+            seen.push((String::from_utf8_lossy(id).into_owned(), v.to_vec()));
+        }
+        if !seen.is_empty() || self.ext.is_some() {
+            self.ext_mut().seen = seen;
         }
     }
 
@@ -244,7 +282,23 @@ impl Mob {
 
     /// 读附件，没有时是默认值（只读，不存下默认值）。
     pub fn get_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
-        self.attachments().and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+        let own = self.attachments().and_then(|a| a.get(key)).cloned();
+        own.or_else(|| self.seen_data(key)).unwrap_or_else(|| key.default_value())
+    }
+
+    /// 副本上服务端发来的那份。
+    fn seen_data<T: AttachData>(&self, key: AttachKey<T>) -> Option<T> {
+        let seen = &self.ext.as_ref()?.seen;
+        if seen.is_empty() {
+            return None;
+        }
+        let id = key.id().to_string();
+        key.read_sync(&seen.iter().find(|s| s.0 == id)?.1)
+    }
+
+    /// 改附件，没有时先存下默认值（`getData` 返回的那份在 Java 里就能改）。
+    pub fn data_of<T: AttachData>(&mut self, key: AttachKey<T>) -> &mut T {
+        self.ext_mut().attachments.get_data(key)
     }
 
     pub fn has_data<T>(&self, key: AttachKey<T>) -> bool {

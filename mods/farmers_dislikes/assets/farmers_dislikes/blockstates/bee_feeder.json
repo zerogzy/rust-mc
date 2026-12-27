@@ -1,0 +1,33 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "farmers_dislikes:block/bee_feeder_0"
+      }
+    },
+    {
+      "when": {
+        "fill": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/bee_feeder_1"
+      }
+    },
+    {
+      "when": {
+        "fill": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/bee_feeder_2"
+      }
+    },
+    {
+      "when": {
+        "fill": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/bee_feeder_3"
+      }
+    }
+  ]
+}

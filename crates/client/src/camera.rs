@@ -73,9 +73,8 @@ pub struct Controller {
     pub say: Option<&'static str>,
     /// say 里 %s / %d 依次填的东西。
     pub say_args: Vec<sim::uses::Arg>,
-    /// 带参数的提示（后来的盖掉前面的）、头一次遇到的事的提示（排队）。
+    /// 带参数的提示（后来的盖掉前面的）。
     pub note: Option<(&'static str, Vec<String>)>,
-    pub tips: Vec<&'static str>,
     /// 权威一侧开了随身的界面、要关掉开着的界面，等 `App` 取走。
     pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<sim::text::Text>)>,
     pub close: bool,
@@ -155,8 +154,6 @@ impl Controller {
         // 准星指着画面上的生物
         g.mobs.list.clear();
         g.mobs.list.extend_from_slice(self.replica.entities.mobs());
-        g.mobs.pails.clear();
-        g.mobs.pails.extend_from_slice(self.replica.entities.pails());
         // 骑没骑着只听服务器的
         g.ride = self.replica.entities.mounts.of(self.replica.own.id());
         if !g.player.alive() {
@@ -269,7 +266,6 @@ impl Controller {
             say: None,
             say_args: Vec::new(),
             note: None,
-            tips: Vec::new(),
             open_here: None,
             close: false,
             needle: [(0.5, 0.0), (0.0, 0.0)],
@@ -605,17 +601,6 @@ impl Controller {
         }
     }
 
-    /// 准星指着要喂的蜂箱：(几只蜜蜂, 几格蜜, 几份口粮)。
-    pub fn hive_care(&self, w: &impl Blocks) -> Option<[u32; 3]> {
-        let p = self.interact.hit().filter(|h| h.point.distance_squared(self.game.player.pos) <= 144.0)?.pos;
-        let id = w.block(p.x, p.y, p.z);
-        if !sim::mob::bee::managed(id) {
-            return None;
-        }
-        let h = self.game.mobs.hives.get(&p); // 权威的那一份：蜂箱里的数归背包和容器那一批
-        Some([h.map_or(0, |h| h.bees.len() as u32), sim::place::num(id, "honey_level"), h.map_or(sim::mob::bee::RATION, |h| h.ration) as u32])
-    }
-
     /// 点了床。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
         self.game.lie_down(head, w);
@@ -628,7 +613,6 @@ impl Controller {
             match o {
                 Out::Say(key, args) => (self.say, self.say_args) = (Some(key), args),
                 Out::Note(key, args) => self.note = Some((key, args)),
-                Out::Tip(key) => self.tips.push(key),
                 Out::Open { menu, state, label } => self.open_here = Some((menu, state, label)),
                 Out::Close => self.close = true,
             }

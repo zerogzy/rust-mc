@@ -1,11 +1,9 @@
-# 把 来源/模型 里的模型代码做成两种东西：农夫琐事2 的压成引擎用的 mobs.bin（骨骼 + 烘好的顶点 + 动作姿势）和 mobs.png（来源/皮肤 的图集）；
-# Better Animal Models、Better Animals Plus 是模组，零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里）。
+# 把 来源/模型 里的模型代码（Better Animal Models、Better Animals Plus）的零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里）。
 # 顺便画出 Better Animals Plus 的刷怪蛋图。用法：python -I 导出.py
-# 进 mobs.bin 的：不会动的零件直接烘进离它最近的、会动的那根骨头里，一只动物只剩十几根骨头要算。
-import re, os, math, struct
+# 农夫琐事2 的老鼠、麻雀、稻草人在 ..\农夫导出\模型.py。
+import re, os, math
 from PIL import Image
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-OUT = "../../crates/client/data"
 PLUS = "../../mods/betteranimalsplus"
 # 模组: (写到哪, [(名字, 文件, 取哪个函数)])
 MODS = {
@@ -15,23 +13,7 @@ MODS = {
         + [(n.lower(), "ModelGazelle", "create" + n) for n in ("Blackbuck", "Chinkara", "Erlanger", "Springbok")]),
 }
 
-# 名字: (文件, 取哪个函数, 会动的零件, 会藏起来的零件)
-MODELS = {
-    # 农夫琐事2（tools\\农夫导出 先跑一遍）
-    "rat": ("ModelRat", "createBodyLayer", "rat head mouth main_body front_legs left_legs left_leg right_leg tail", ""),
-    "sparrow": ("ModelSparrow", "createBodyLayer", "bird body head tail left_wing right_wing left_leg right_leg", ""),
-    "scarecrow": ("ModelScarecrow", "createBodyLayer", "scarecrow", ""),
-}
-
 def num(s): return float(s.strip().rstrip("Ff"))
-def mat(r, p):
-    """Rz·Ry·Rx，再平移（原版 ModelPart.translateAndRotate）"""
-    cx, sx, cy, sy, cz, sz = [f(a) for a in r for f in (math.cos, math.sin)]
-    return [[cz*cy, cz*sy*sx - sz*cx, cz*sy*cx + sz*sx, p[0]], [sz*cy, sz*sy*sx + cz*cx, sz*sy*cx - cz*sx, p[1]], [-sy, cy*sx, cy*cx, p[2]]]
-def mul(a, b): return [[sum(a[i][k]*b[k][j] for k in range(3)) + (a[i][3] if j == 3 else 0) for j in range(4)] for i in range(3)]
-def apply(m, v, w): return [sum(m[i][k]*v[k] for k in range(3)) + m[i][3]*w for i in range(3)]
-I = mat((0, 0, 0), (0, 0, 0))
-
 def body(src, fn):
     s = src[src.index(f"LayerDefinition {fn}("):]
     return s[:s.index("LayerDefinition.create(")]
@@ -56,24 +38,6 @@ def parts(code):
     assert len(r) == code.count("addOrReplaceChild"), (len(r), code.count("addOrReplaceChild"))
     assert sum(len(p["boxes"]) for p in r) == code.count("addBox(")
     return r
-
-def cube(b):
-    (x, y, z), (w, h, d), g, (u, v), mir = b
-    x0, y0, z0, x1, y1, z1 = x-g, y-g, z-g, x+w+g, y+h+g, z+d+g
-    if mir: x0, x1 = x1, x0
-    c = [(x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (x0, y0, z0)]
-    a = [u, u+d, u+d+w, u+d+w+w, u+d+w+d, u+d+w+d+w]; t = [v, v+d, v+d+h]
-    F = [((4, 3, 7, 0), a[1], t[0], a[2], t[1], (0, -1, 0)), ((1, 2, 6, 5), a[2], t[1], a[3], t[0], (0, 1, 0)), ((7, 3, 6, 2), a[0], t[1], a[1], t[2], (-1, 0, 0)),
-         ((0, 7, 2, 1), a[1], t[1], a[2], t[2], (0, 0, -1)), ((4, 0, 1, 5), a[2], t[1], a[4], t[2], (1, 0, 0)), ((3, 4, 5, 6), a[4], t[1], a[5], t[2], (0, 0, 1))]
-    for q, u1, v1, u2, v2, n in F:
-        p = [c[i] for i in q]
-        # 薄片（某一维是 0）的侧面没有面积，不要
-        e = lambda i, j: [p[j][k]-p[i][k] for k in range(3)]
-        A, B = e(0, 1), e(1, 2)
-        cr = [A[1]*B[2]-A[2]*B[1], A[2]*B[0]-A[0]*B[2], A[0]*B[1]-A[1]*B[0]]
-        if sum(k*k for k in cr) < 1e-9: continue
-        uv = [(u2, v1), (u1, v1), (u1, v2), (u2, v2)]
-        yield p, uv, ((-n[0] if mir else n[0]), n[1], n[2])
 
 ROT = re.compile(r"setRotat(?:e|ion)Angle(Deg)?\((?:this\.)?(\w+), ([^,()]+), ([^,()]+), ([^,()]+)\);|(?:this\.)?(\w+)\.([xyz])Rot = (-?[\d.]+)F?;")
 def pose(text):
@@ -103,29 +67,6 @@ def poses(name, s):
     if name == "turkey":
         return {"stand": pose(between(a, "isTailUp()) {", "ageInTicks > 0").split("} else {")[1]), "fan": pose(between(a, "isTailUp()) {", "} else {"))}
     return {}
-
-out = bytearray()
-def s8(t): out.append(len(t)); out.extend(t.encode())
-def f32(*v): out.extend(struct.pack(f"<{len(v)}f", *v))
-def u16(v): out.extend(struct.pack("<H", v))
-
-# ---- 皮肤图集 ----
-skins = []
-for f in sorted(os.listdir("来源/皮肤")):
-    skins.append((f[:-4], Image.open("来源/皮肤/" + f).convert("RGBA")))
-skins.sort(key=lambda s: (-s[1].height, -s[1].width, s[0]))
-W = 1024
-x = y = row = 0; at = []
-for n, im in skins:
-    if x + im.width > W: x, y, row = 0, y + row, 0
-    at.append((n, x, y, im.width, im.height)); x += im.width; row = max(row, im.height)
-HT = y + row
-atlas = Image.new("RGBA", (W, HT))
-for (n, x, y, w, h), (_, im) in zip(at, skins): atlas.paste(im, (x, y))
-os.makedirs(OUT, exist_ok=True)
-atlas.save(OUT + "/mobs.png", optimize=True)
-u16(len(at))
-for n, x, y, w, h in at: s8(n); u16(x); u16(y); u16(w); u16(h)
 
 def load(name, file, fn):
     """零件（转角是站着的）、按名字查的零件、别的姿势、源码"""
@@ -157,48 +98,6 @@ for path, models in MODS.values():
                 lines.append(words("rot", k, *[a if b is None else b for a, b in zip(idx[k]["rot"], r)]))
     open(path, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
     print("模组的模型", len(models), "行", len(lines))
-
-u16(len(MODELS))
-tot = [0, 0]
-for name, (file, fn, moving, hidden) in MODELS.items():
-    ps, idx, po, src = load(name, file, fn)
-    move = set(moving.split()) | set(hidden.split())
-    for v in po.values():
-        for k, r in v.items():
-            r[:] = [a if b is None else b for a, b in zip(idx[k]["rot"], r)]
-            if max(abs(a-b) for a, b in zip(r, idx[k]["rot"])) > 1e-4: move.add(k)
-    assert move <= set(idx), (name, move - set(idx))
-    bones, verts, where = [("root", -1, I, [0, 0, 0])], [[]], {None: (0, I)}
-    for p in ps:
-        b, m = where[p["parent"]]
-        if p["name"] in move:
-            bones.append((p["name"], b, mul(m, mat((0, 0, 0), p["pivot"])), p["rot"]))
-            verts.append([])
-            where[p["name"]] = b, m = len(bones) - 1, I
-        else:
-            m = mul(m, mat(p["rot"], p["pivot"]))
-            where[p["name"]] = b, m
-        for c in p["boxes"]:
-            for q, uv, n in cube(c): verts[b].append(([apply(m, v, 1) for v in q], uv, apply(m, n, 0)))
-    s8(name)
-    out.append(len(bones))
-    for n, par, m, r in bones:
-        s8(n); out.append(par & 255); f32(*[v for row in m for v in row]); f32(*r)
-    out.append(len(po))
-    bi = {b[0]: i for i, b in enumerate(bones)}
-    for n, v in po.items():
-        l = [(bi[k], r) for k, r in v.items() if k in bi]
-        s8(n); out.append(len(l))
-        for k, r in l: out.append(k); f32(*r)
-    quads = [(b, q) for b in range(len(bones)) for q in verts[b]]
-    u16(len(quads))
-    for b, (q, uv, n) in quads:
-        for v, t in zip(q, uv):
-            f32(*v, *t); out.extend(struct.pack("<4b", *[round(k*127) for k in n], b))
-    tot[0] += len(bones); tot[1] += len(quads)
-    print(name, "零件", len(ps), "骨头", len(bones), "面", len(quads))
-open(OUT + "/mobs.bin", "wb").write(out)
-print("骨头", tot[0], "面", tot[1], "字节", len(out), "图集", W, HT)
 
 # ---- Better Animals Plus 的刷怪蛋：自己画的蛋形，底色 + 斑点用模组给的两种颜色 ----
 EGG = {"pheasant": (0x8e6b0b, 0xd8af3c), "squirrel": (0x89806f, 0xb2a489), "badger": (0x0c0c0c, 0xd3d3d3), "turkey": (0x857445, 0x5099ba), "brownbear": (0x4F2900, 0x8E500E),
