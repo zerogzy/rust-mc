@@ -277,6 +277,8 @@ impl Game {
     /// 进来一个人，返回给他的编号。没人的时候坐 0 号位。
     pub fn join(&mut self, mut s: Someone) -> u32 {
         s.present = true;
+        // 头一刻还没走就可能收到他的动作：模组加的格子先装上
+        s.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
         let used = self.ids();
         s.id = (0..).map(player_id).find(|id| !used.contains(id)).unwrap();
         let id = s.id;
