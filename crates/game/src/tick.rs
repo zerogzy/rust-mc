@@ -643,6 +643,9 @@ impl Game {
         self.player.elytra = self.inv.wings().is_some();
         self.player.boost = self.lv.rockets.iter().filter(|r| r.rider == self.id).count() as u32;
         let perch = self.perch(w, keys.shift);
+        if let Some(k) = walk.as_mut().filter(|_| self.spawned) {
+            k.watch(&self.player, self.cmd.engine.watching().is_some());
+        }
         {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
