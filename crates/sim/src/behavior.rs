@@ -215,7 +215,7 @@ pub struct BlockCtx<'e, 'a> {
     pub(crate) e: &'e mut Edits<'a>,
 }
 
-impl BlockCtx<'_, '_> {
+impl<'a> BlockCtx<'_, 'a> {
     /// 这一格现在是什么。
     pub fn get(&self, p: IVec3) -> BlockId {
         self.e.get(p)
@@ -262,6 +262,11 @@ impl BlockCtx<'_, '_> {
     /// 在格子里扔出一叠物品（26.3 `Block.popResource`）。
     pub fn drop(&mut self, p: IVec3, stack: Stack) {
         self.e.lv.events.push(crate::level::Event::Pop { pos: p, stack });
+    }
+
+    /// 底下那批改动（引擎自己放、挖、往容器里塞走的那条路）。
+    pub fn edits(&mut self) -> &mut Edits<'a> {
+        self.e
     }
 
     /// 世界上的附件（NeoForge `level.getData(..)`），没有时先放默认值。

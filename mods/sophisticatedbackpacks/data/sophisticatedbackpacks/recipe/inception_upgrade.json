@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "ESE",
+  "DBD",
+  "EDE"
+ ],
+ "key": {
+  "B": "sophisticatedbackpacks:upgrade_base",
+  "D": "minecraft:diamond",
+  "E": "minecraft:echo_shard",
+  "S": "minecraft:heart_of_the_sea"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:inception_upgrade"
+ }
+}

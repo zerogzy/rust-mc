@@ -6,9 +6,9 @@
 // 排在最前面：里面的宏 `texts!` 后面的模块要用
 #[macro_use]
 pub mod text;
+pub mod anvil;
 pub mod attach;
 pub mod attribute;
-pub mod backpack;
 pub mod behavior;
 pub mod block_entity;
 pub mod border;

@@ -11,7 +11,7 @@ use crate::gui::modgfx::ModGfx;
 use crate::gui::modui;
 use modapi::client::event::*;
 use modapi::client::key::{KeyInput, Mods};
-use modapi::client::screen::{Screen, ScreenCmd, ScreenCtx, Widget, WidgetKind};
+use modapi::client::screen::{InventoryKey, Screen, ScreenCmd, ScreenCtx, Widget, WidgetKind};
 use std::collections::VecDeque;
 
 /// 一个内置界面：名字，加一个区分用的数（菜单的页栈深度、容器的位置）。
@@ -96,6 +96,8 @@ pub struct Ui {
     pub side_panel: bool,
     /// 剪贴板里的字，调用方在 Ctrl+V 之前填。
     pub clipboard: Option<String>,
+    /// 这次按键绑着物品栏的哪个动作，进来以前客户端填。
+    pub inventory_key: Option<InventoryKey>,
     queue: VecDeque<ScreenCmd>,
     /// 打开事件里换成的模组界面，等内置界面关掉以后打开。
     replacement: Option<Box<dyn Screen>>,
@@ -264,7 +266,7 @@ impl Ui {
         if let Some(o) = self.stack.last_mut() {
             o.focus = None;
             if go {
-                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), clipboard: &mut || None });
+                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), inventory_key: None, clipboard: &mut || None });
             }
         }
         bus.fire::<ScreenInitPost>(&mut InitPost { screen, widgets: &mut widgets });
@@ -422,7 +424,7 @@ impl Ui {
             let n = usable.len();
             // 没有控件的界面自己管 Tab
             if n == 0 {
-                return Self::give_key(&self.clipboard, o, bus, g, key, (width, height));
+                return Self::give_key((&self.clipboard, self.inventory_key), o, bus, g, key, (width, height));
             }
             let at = o.focus.and_then(|f| usable.iter().position(|&i| i == f));
             let next = match (at, key.mods.shift) {
@@ -434,12 +436,12 @@ impl Ui {
             o.focus = Some(usable[next]);
             return true;
         }
-        Self::give_key(&self.clipboard, o, bus, g, key, (width, height))
+        Self::give_key((&self.clipboard, self.inventory_key), o, bus, g, key, (width, height))
     }
 
-    fn give_key(clipboard: &Option<String>, o: &mut Open, bus: &ClientBus, g: &mut Gui, key: &KeyInput, (width, height): (i32, i32)) -> bool {
+    fn give_key((clipboard, inventory_key): (&Option<String>, Option<InventoryKey>), o: &mut Open, bus: &ClientBus, g: &mut Gui, key: &KeyInput, (width, height): (i32, i32)) -> bool {
         let Open { screen, widgets, .. } = o;
-        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), clipboard: &mut || clipboard.clone() })
+        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), inventory_key, clipboard: &mut || clipboard.clone() })
     }
 
     /// 模组界面正在打字的输入框在哪。
@@ -536,7 +538,9 @@ impl Ui {
             modui::draw_all(g, cv, &self.extra, None);
             return;
         };
-        modui::background(g, cv, in_world);
+        if !o.screen.draws_background() {
+            modui::background(g, cv, in_world);
+        }
         modui::draw_all(g, cv, &o.widgets, o.focus);
         let (mx, my) = (g.mouse.0 as i32, g.mouse.1 as i32);
         o.screen.render(&mut ModGfx::new(g, cv), mx, my, pt);

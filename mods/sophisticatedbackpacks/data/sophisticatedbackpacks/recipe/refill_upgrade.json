@@ -1,0 +1,22 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  " E ",
+  "IBI",
+  "RCR"
+ ],
+ "key": {
+  "B": "sophisticatedbackpacks:upgrade_base",
+  "C": [
+   "minecraft:chest",
+   "minecraft:trapped_chest"
+  ],
+  "E": "minecraft:amethyst_shard",
+  "I": "minecraft:iron_ingot",
+  "R": "minecraft:redstone"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:refill_upgrade"
+ }
+}

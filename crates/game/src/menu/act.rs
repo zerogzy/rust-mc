@@ -1,17 +1,14 @@
 //! 界面发来的动作怎么办，和界面手里的口子（openspec 变更 menu-actions D2、D3、D5）。
 
 use super::cc::CcInput;
-use super::pack::{self, PackAct, PackMenu};
 use super::{Container, Fx, HERE, SlotRef};
 use crate::access::{Any, EditWorld, Sight, edit};
 use crate::action::{Action, Outcome, PlayerAct};
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::ui::Do;
 use crate::{Game, bus};
-use crate::pack_work::{self, Where};
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
-use sim::backpack::Refusal;
 use sim::level::{BlockEntity, Level};
 use sim::place::Edits;
 use sim::player::GameMode;
@@ -26,15 +23,6 @@ use world::BlockId;
 pub enum UiAct {
     /// 家具、沉浸工程、通用机械的面板和整页界面。
     Home(Do),
-    /// 精妙背包的界面。
-    #[serde(skip)]
-    Pack(PackAct),
-    /// 身上的背包对着这个方块存取（精妙背包的 InventoryInteractionPayload）。
-    PackInteract { pos: IVec3, face: usize },
-    /// 照这个方块从背包里换合用的工具。
-    PackSwap(IVec3),
-    /// 开关身上第一个背包的第几张升级卡（UpgradeTogglePayload）。
-    PackSwitch(usize),
     /// 写好的告示牌（ServerboundSignUpdatePacket）。
     Sign { pos: IVec3, back: bool, lines: [String; 4] },
     /// 枪的工作台：点了一格配件，`path` = 装在哪件东西上，`at` = 那格现在装着哪一类；手上有就装，没有就拆。
@@ -83,12 +71,8 @@ pub enum UiOut {
     Say(&'static str),
     /// 寄包裹成没成。
     Mail(Result<(), &'static str>),
-    /// 换升级卡：成了，或者为什么不让换（离不开堆叠升级、装不下……）。
-    Upgrade(Result<(), Refusal>),
     /// 挥一下手。
     Swing,
-    /// 背包的这张升级卡开了、关了：提示的语言键，哪张卡。
-    Switched(&'static str, Stack),
 }
 
 /// 界面手里的口子：看随便看，改只能发动作。
@@ -121,11 +105,6 @@ impl<'a> Port<'a> {
     /// 见 [`Game::menu_still_valid`]。
     pub fn menu_still_valid(&mut self) -> bool {
         self.game.menu_still_valid(&mut self.world)
-    }
-
-    /// 见 [`Game::pack_frame`]。
-    pub fn pack_frame(&mut self) -> bool {
-        self.game.pack_frame()
     }
 
     /// 玩家身上响一声。
@@ -192,42 +171,6 @@ impl Game {
         self.lv.entities.insert(HAND, BlockEntity { items, title: s.title, ..Default::default() });
         self.open_menu(Menu::Device(HAND), id, w);
         (self.menu.viewed, self.menu.hand, self.menu.held) = (false, slot, Some(self.inv.selected));
-        true
-    }
-
-    /// 打开背包：没编过号的现在编上。返回第几个背包和那个物品，不在那儿时 None。
-    pub fn open_pack(&mut self, at: Where) -> Option<(usize, Stack)> {
-        let mut s = match at {
-            Where::Block(p) => self.lv.backpack_block(p),
-            w => w.get(&self.inv),
-        }?;
-        let pack = self.lv.pack_of(&mut s)?;
-        match at {
-            Where::Block(p) => {
-                if let Some(e) = self.lv.entities.get_mut(&p) {
-                    e.items = vec![Some(s)];
-                }
-            }
-            w => {
-                if let Some(slot) = w.slot(&mut self.inv) {
-                    *slot = Some(s);
-                }
-            }
-        }
-        pack::prepare(&mut self.lv, pack);
-        self.pack = Some(PackMenu::new(at, pack));
-        Some((pack, s))
-    }
-
-    /// 每帧：开着的背包还在原处的话，新装上的卡补上设置、正面展示的东西跟着格子变
-    /// （ItemDisplaySettingsCategory.itemChanged）。不在了返回 false，界面该关掉。
-    pub fn pack_frame(&mut self) -> bool {
-        let Some(p) = self.pack.as_ref() else { return false };
-        if !p.still_there(&self.inv, &self.lv) {
-            return false;
-        }
-        pack::prepare(&mut self.lv, p.pack);
-        self.lv.refresh_look(p.pack);
         true
     }
 
@@ -308,13 +251,6 @@ impl Game {
                 self.home_do(d, w);
                 self.menu_do(w, |_, _, _| {});
             }
-            UiAct::Pack(a) => {
-                let Some(mut p) = self.pack.take() else { return };
-                let close = a == PackAct::Close;
-                p.act(a, creative, &mut self.inv, &mut self.lv);
-                self.menu_effects(std::mem::take(&mut p.fx), w);
-                self.pack = Some(p).filter(|_| !close);
-            }
             UiAct::Cc { id, input } => {
                 if let Some(cc) = self.lv.cc.as_ref()
                     && let Some(a) = cc.alive.get(&id)
@@ -323,28 +259,6 @@ impl Game {
                 }
             }
             UiAct::ClosePage => {}
-            UiAct::PackInteract { pos, face } => {
-                let mut any = false;
-                for at in pack_work::worn(&self.inv) {
-                    let Some(mut s) = at.get(&self.inv) else { continue };
-                    any |= edit(w, &mut self.lv, |e| e.pack_interact(pos, face, &mut s));
-                    if let Some(slot) = at.slot(&mut self.inv) {
-                        *slot = Some(s);
-                    }
-                }
-                self.ui_out.extend(any.then_some(UiOut::Swing));
-            }
-            UiAct::PackSwap(p) => {
-                let id = w.block(p.x, p.y, p.z);
-                if pack_work::swap_key(&mut self.inv, &mut self.lv, id) {
-                    self.ui_out.push(UiOut::Swing);
-                }
-            }
-            UiAct::PackSwitch(k) => {
-                if let Some((key, s)) = pack_work::toggle(&self.inv, &mut self.lv, k) {
-                    self.ui_out.push(UiOut::Switched(key, s));
-                }
-            }
             UiAct::Sign { pos, back, lines } => edit(w, &mut self.lv, |e| e.write_sign(pos, back, lines)),
             UiAct::GunPart { path, at, shift } => self.gun_part(&path, at.as_deref(), shift),
             UiAct::GunPartQuick { from, path } => self.gun_part_quick(from, &path),

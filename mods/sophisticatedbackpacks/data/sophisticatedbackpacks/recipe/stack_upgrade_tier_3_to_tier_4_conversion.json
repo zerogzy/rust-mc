@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "NNN",
+  "NLN",
+  "NNN"
+ ],
+ "key": {
+  "L": "minecraft:leather",
+  "N": "minecraft:emerald_block"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:stack_upgrade_tier_3_to_tier_4_conversion"
+ }
+}

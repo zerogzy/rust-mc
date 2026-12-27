@@ -45,7 +45,7 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
             block(out, t.item.id, IVec3::ZERO, m, lit, 0.0);
             continue;
         }
-        let Some(look) = blockitem::paint_at(t.item.id, t.item.tag, false, blockitem::At::Ground) else { continue };
+        let Some(look) = blockitem::paint_stack(&t.item, false, blockitem::At::Ground) else { continue };
         let d = (cam - pos).normalize_or_zero();
         let m = at * Mat4::from_rotation_y(d.x.atan2(d.z) as f32) * Mat4::from_rotation_x(-(d.y.asin() as f32)) * blockitem::display(&look.ground, false);
         blockitem::emit_paint(out, &look, &m, &Mat4::IDENTITY, lit, false);
@@ -241,18 +241,6 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                         text(out, gui, s, side, m, 10.0, lit, far < 256.0, canvas, if canvas { 1.0 } else { 0.0 });
                     }
                 }
-            }
-            // 放在地上的精妙背包：按物品的颜色、储罐画（BackpackBlock 的模型 + 方块颜色）
-            Kind::Backpack => {
-                let Some(look) = be.items[0].and_then(|s| blockitem::paint(s.id, s.tag, false)) else { continue };
-                let k = match reg().get(id, "facing") {
-                    Some("east") => 1.0,
-                    Some("south") => 2.0,
-                    Some("west") => 3.0,
-                    _ => 0.0,
-                };
-                let m = base * shift(0.5, 0.0, 0.5) * turn(-90.0 * k) * shift(-0.5, 0.0, -0.5);
-                blockitem::emit_paint(out, &look, &m, &Mat4::IDENTITY, l(c), false);
             }
             Kind::Campfire => {
                 let lit = l(c);

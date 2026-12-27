@@ -145,7 +145,7 @@ fn closed(hooks: &Hooks) -> bool {
 
 fn key(hooks: &Hooks, s: &mut dyn Screen, code: i32) {
     let screens = ClientBus::of(hooks).screens();
-    let mut cx = ScreenCtx { width: 640, height: 360, widgets: &mut Vec::new(), font_width: &mut |s| s.chars().count() as i32 * 6, screens, clipboard: &mut || None };
+    let mut cx = ScreenCtx { width: 640, height: 360, widgets: &mut Vec::new(), font_width: &mut |s| s.chars().count() as i32 * 6, screens, inventory_key: None, clipboard: &mut || None };
     s.key_pressed(&KeyInput::new(code, Mods::default()), &mut cx);
 }
 

@@ -178,11 +178,10 @@ pub fn send_gun(connection: &ConnectionHandle, act: GunAct) {
     let _ = connection.send_payloads_filtered(GunPayload(act));
 }
 
-/// 客户端：把界面的动作报给服务器。没有对应消息的（精妙背包的界面）不发。物品里面装的东西不带。
+/// 客户端：把界面的动作报给服务器。物品里面装的东西不带。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
         UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.map_or(ItemStack::EMPTY, |s| stack::plain(&s)))),
-        UiAct::Pack(_) => Ok(()),
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }
@@ -224,7 +223,7 @@ fn read_ui(i: &mut ByteReader) -> Result<UiPayload, CodecError> {
     serde_json::from_slice(i.read_bytes(n)?).map(UiPayload).map_err(|e| CodecError(format!("界面的动作：{e}")))
 }
 
-/// [`UiOut`] 在网络上的样子。换升级卡的结果只有精妙背包的界面有，它还不走网络。
+/// [`UiOut`] 在网络上的样子。
 #[derive(Serialize, Deserialize)]
 enum Out {
     Sound(String, f32, bool),
@@ -233,23 +232,18 @@ enum Out {
     /// 没寄成的原因；None = 寄成了。
     Mail(Option<String>),
     Swing,
-    Switched(String, Vec<u8>),
 }
 
 fn write_out(o: &mut FriendlyByteBuf, p: &OutPayload) -> Result<(), CodecError> {
     let list: Vec<Out> = p
         .0
         .iter()
-        .filter_map(|x| {
-            Some(match x {
-                UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
-                UiOut::Ghost(id) => Out::Ghost(*id),
-                UiOut::Say(k) => Out::Say(k.to_string()),
-                UiOut::Mail(r) => Out::Mail(r.err().map(str::to_string)),
-                UiOut::Swing => Out::Swing,
-                UiOut::Switched(k, s) => Out::Switched(k.to_string(), stack::encode(&stack::plain(s))),
-                UiOut::Upgrade(_) => return None,
-            })
+        .map(|x| match x {
+            UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
+            UiOut::Ghost(id) => Out::Ghost(*id),
+            UiOut::Say(k) => Out::Say(k.to_string()),
+            UiOut::Mail(r) => Out::Mail(r.err().map(str::to_string)),
+            UiOut::Swing => Out::Swing,
         })
         .collect();
     o.write_bytes(&serde_json::to_vec(&list).map_err(|e| CodecError(e.to_string()))?);
@@ -265,7 +259,6 @@ fn read_out(i: &mut ByteReader) -> Result<OutPayload, CodecError> {
             Out::Say(k) => UiOut::Say(word(k)),
             Out::Mail(r) => UiOut::Mail(r.map_or(Ok(()), |k| Err(word(k)))),
             Out::Swing => UiOut::Swing,
-            Out::Switched(k, s) => UiOut::Switched(word(k), stack::read_plain(&mut ByteReader::new(&s))?),
         })
     };
     list.into_iter().map(one).collect::<Result<_, _>>().map(OutPayload)
@@ -443,7 +436,6 @@ mod tests {
     // net-screens / 结果发回界面
     #[test]
     fn 界面的结果来回一样() {
-        let card = sim::item::Stack::named("diamond", 3).unwrap();
         let all = vec![
             UiOut::Sound { name: "ui.button.click", volume: 0.5, vary: true },
             UiOut::Ghost(u32::MAX),
@@ -451,7 +443,6 @@ mod tests {
             UiOut::Mail(Ok(())),
             UiOut::Mail(Err("")),
             UiOut::Swing,
-            UiOut::Switched("某个键", card),
         ];
         let mut out = FriendlyByteBuf::new();
         write_out(&mut out, &OutPayload(all.clone())).unwrap();

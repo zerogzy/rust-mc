@@ -815,7 +815,7 @@ impl Edits<'_> {
     }
 
     /// 漏斗、投掷器能存取的格子：[(位置, 第几格)]。`side` = 从哪一面碰它。
-    pub(crate) fn ports(&self, p: IVec3, side: usize) -> Vec<(IVec3, usize)> {
+    pub fn ports(&self, p: IVec3, side: usize) -> Vec<(IVec3, usize)> {
         let id = self.get(p);
         match kind(id) {
             Kind::Chest | Kind::TrappedChest => {
@@ -834,7 +834,7 @@ impl Edits<'_> {
             Kind::Freezer | Kind::Microwave => vec![(p, (side == DOWN) as usize)],
             Kind::Stove => (0..3).map(|i| (p, i + if side == DOWN { 3 } else { 0 })).collect(),
             Kind::PostBox if side == DOWN => Vec::new(),
-            Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish | Kind::Backpack => Vec::new(),
+            Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish => Vec::new(),
             Kind::KgRack => (0..crate::food::kg::RACK).map(|i| (p, i)).collect(),
             Kind::IeMultiblock => self.mb_ports(p, side),
             Kind::Tech if crate::tech::crates::is_crate(id) => (0..crate::tech::crates::SLOTS).map(|i| (p, i)).collect(),
@@ -921,7 +921,7 @@ impl Edits<'_> {
         Some(s)
     }
 
-    pub(crate) fn is_container(&self, p: IVec3) -> bool {
+    pub fn is_container(&self, p: IVec3) -> bool {
         let k = kind(self.get(p));
         if k == Kind::IeMultiblock {
             return self.mb_has_items(p);
@@ -932,7 +932,7 @@ impl Edits<'_> {
         if k == Kind::Tech {
             return crate::tech::crates::is_crate(self.get(p)) || crate::tech::conveyor::touches(self.get(p)) || matches!(crate::tech::tk(self.get(p)), crate::tech::Tk::Sorter | crate::tech::Tk::Batcher | crate::tech::Tk::Cloche | crate::tech::Tk::CraftTable) || crate::tech::mek::kind(self.get(p)).is_some_and(|k| crate::tech::mek::slots(k) > 0 || crate::tech::mek::logistic::is_transporter(k));
         }
-        slots(k) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish | Kind::Backpack)
+        slots(k) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish)
     }
 
     /// 里面的东西变了：比较器重算、书架的样子跟着变。
@@ -1209,10 +1209,6 @@ impl Edits<'_> {
 
     /// 潜影盒放下去：东西装回来。起过名的容器记住名字。
     pub fn unpack(&mut self, p: IVec3, s: Stack) {
-        if kind(self.get(p)) == Kind::Backpack {
-            self.entity(p).items = vec![Some(s)];
-            return;
-        }
         if kind(self.get(p)) == Kind::Tech {
             return self.ie_unpack(p, s);
         }

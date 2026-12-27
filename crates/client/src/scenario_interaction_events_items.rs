@@ -13,7 +13,7 @@ use crate::hooks;
 use crate::inventory::Stack;
 use crate::testkit::{Flat, Rig};
 use glam::DVec3;
-use sim::hooks::{Env, Hooks, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, ModDef, Prio, Registrar, TriState, build};
+use sim::hooks::{Env, Hooks, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, ModDef, NearbyItems, Prio, Registrar, TriState, build};
 use sim::player::GameMode;
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -79,6 +79,28 @@ fn allow_pickup(r: &mut Registrar) {
     record_post(r);
 }
 const ALLOW_PICKUP: ModDef = ModDef { id: "allowpickup", deps: &[], init: allow_pickup };
+
+/// 捡之前留下 4 个，别的拿走；火把的话还说这一刻不捡。
+fn keep_four(r: &mut Registrar) {
+    r.on::<ItemEntityPickupPre>(Prio::Normal, |ev, _| {
+        ev.stack.count = ev.stack.count.min(4);
+        if ev.stack.name() == "torch" {
+            ev.can_pickup = TriState::False;
+        }
+    });
+}
+const KEEP_FOUR: ModDef = ModDef { id: "keepfour", deps: &[], init: keep_four };
+
+/// 附近的掉落物全吸走，记下看到了哪些。
+fn magnet(r: &mut Registrar) {
+    r.on::<NearbyItems>(Prio::Normal, |ev, _| {
+        for it in &mut ev.items {
+            TOSSED.with(|l| l.borrow_mut().push(it.stack));
+            it.stack.count = 0;
+        }
+    });
+}
+const MAGNET: ModDef = ModDef { id: "magnet", deps: &[], init: magnet };
 
 /// 丢出物品事件记下来，不取消。
 fn watch_toss(r: &mut Registrar) {
@@ -202,6 +224,40 @@ fn pickup_partial_when_full() {
     let (before, after) = post[0];
     assert_eq!((before.name(), before.count), ("cobblestone", 5), "捡之前应是 5 个圆石");
     assert_eq!(after.count, 3, "地上应剩 3 个");
+}
+
+// interaction-events / 捡之前拿走一部分 / 拿走一半
+#[test]
+fn pickup_handler_takes_some() {
+    clear_all();
+    let mut g = rig(&[&KEEP_FOUR]);
+    drop_at_feet(&mut g, stack("stone", 10), 0);
+    tick_items(&mut g);
+    assert_eq!((held_total(&g, "stone"), on_ground(&g, "stone")), (4, 0));
+}
+
+// interaction-events / 捡之前拿走一部分 / 拿走以后不让捡
+#[test]
+fn pickup_handler_takes_some_and_denies() {
+    clear_all();
+    let mut g = rig(&[&KEEP_FOUR]);
+    drop_at_feet(&mut g, stack("torch", 10), 0);
+    tick_items(&mut g);
+    assert_eq!((held_total(&g, "torch"), on_ground(&g, "torch")), (0, 4));
+}
+
+// interaction-events / 附近的掉落物 / 隔着几格吸走
+// interaction-events / 附近的掉落物 / 太远的没有
+#[test]
+fn nearby_items_are_offered_and_taken() {
+    clear_all();
+    let mut g = rig(&[&MAGNET]);
+    let at = g.p.pos;
+    g.items.spawn_item(at + DVec3::X * 5.0, DVec3::ZERO, stack("stone", 10), 0);
+    g.items.spawn_item(at + DVec3::X * 20.0, DVec3::ZERO, stack("torch", 10), 0);
+    tick_items(&mut g);
+    assert_eq!(names(&tossed()), vec![("stone".to_string(), 10)], "只看得到 5 格外的");
+    assert_eq!((on_ground(&g, "stone"), on_ground(&g, "torch"), held_total(&g, "stone")), (0, 10, 0));
 }
 
 // ---------------- 丢出物品事件 ----------------

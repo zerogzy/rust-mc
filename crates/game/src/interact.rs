@@ -100,8 +100,6 @@ pub enum Event {
     Sit(Seat),
     /// 嘴边掉渣。
     Crumbs { id: BlockId, count: u32 },
-    /// 右键背包：打开它（BackpackItem.use）。
-    Backpack(crate::pack_work::Where),
     /// 拿着工具箱右键：开它的界面（None = 副手）。
     Toolbox(Option<usize>),
     /// 拿着工程师手册右键：翻开（ManualItem.use）。
@@ -239,8 +237,6 @@ pub struct Interact {
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
     pub pull: u8,
     pub bite: u32,
-    /// 精妙背包工具切换：上次挖的方块（lastMinedBlock）。
-    last_mined: BlockId,
     /// 联机玩家的挖掘，自己这边算到哪了。
     check: dig::Check,
     /// 挖掘的每一步（[`Interact::record_digs`]）。None = 不记。
@@ -301,7 +297,6 @@ impl Default for Interact {
             note: None,
             pull: 0,
             bite: 0,
-            last_mined: AIR,
             check: Default::default(),
             told: None,
         }
@@ -1289,10 +1284,11 @@ impl Interact {
             return true;
         }
         if let Some(i) = self.mob {
-            // 精妙背包工具切换：拿着工具打生物换成剑
-            crate::pack_work::swap_for_mob(inv, lv);
             // 攻击实体事件（mod-interaction-events D4）：取消了这一下不生效，冷却照样重置（MultiPlayerGameMode.attack）
-            if crate::bus::attack_entity(lv, &*w, p, inv, &b.mobs.list[i]) {
+            let from = lv.events.len();
+            let stopped = crate::bus::attack_entity(lv, &*w, p, inv, &b.mobs.list[i]);
+            crate::bus::edits_now(from, p, inv, w, lv);
+            if stopped {
                 self.strength = 0;
             } else {
                 self.strike(p, inv, &*w, b, i);
@@ -1403,7 +1399,7 @@ impl Interact {
         }
     }
 
-    fn start_destroy(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) {
+    fn start_destroy(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) {
         let pos = h.pos;
         let fresh = !self.destroying || !self.same_target(inv, pos);
         if p.mode == GameMode::Creative || fresh {
@@ -1416,7 +1412,10 @@ impl Interact {
         if fresh {
             // 左键方块事件：取消了就不开始挖
             let mut ev = sim::hooks::LeftClickBlock { pos, state: at(w, pos), actor: &crate::bus::actor(p, inv), cancel: false };
-            if crate::bus::fire::<sim::hooks::LeftClickBlock>(lv, w, &mut ev) {
+            let from = lv.events.len();
+            let stopped = crate::bus::fire::<sim::hooks::LeftClickBlock>(lv, w, &mut ev);
+            crate::bus::edits_now(from, p, inv, w, lv);
+            if stopped {
                 return;
             }
         }
@@ -1430,8 +1429,6 @@ impl Interact {
         } else if !self.destroying || !self.same_target(inv, pos) {
             edit(w, lv, |e| e.attack(pos));
             let id = at(w, pos);
-            // 精妙背包工具切换：开始挖时换成背包里最合适的工具
-            crate::pack_work::swap_for_block(p, inv, lv, id, &mut self.last_mined);
             if id != AIR && self.destroy_progress(p, inv, id, lv, &*w, pos) >= 1.0 {
                 self.destroy(p, inv, w, lv, pos);
             } else {
@@ -1453,7 +1450,7 @@ impl Interact {
     }
 
     /// 返回 true 表示这一刻有动作（原版 continueDestroyBlock 返回 true 时挥手）。
-    fn continue_destroy(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) -> bool {
+    fn continue_destroy(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, h: BlockHit) -> bool {
         let pos = h.pos;
         if self.destroy_delay > 0 {
             self.destroy_delay -= 1;
@@ -1589,7 +1586,6 @@ impl Interact {
             let mut hand = Hand { held: &mut held, creative, hungry: p.can_eat(false), ate: None, eye, give: Vec::new(), hotbar: (!off).then_some(bar), seated, meal: None, bag: (!off).then_some(inv.items), shift, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: inv.selected, effects: Vec::new() };
             let mut placed = None;
             let mut meal = None;
-            let mut open_pack = false;
             let mut open_toolbox = false;
             let mut open_manual = false;
             let mut open_pocket = false;
@@ -1651,25 +1647,6 @@ impl Interact {
                             hand.spend();
                             return Some(Did::Done);
                         }
-                    }
-                    // BackpackItem.useOn：潜行时先对着箱子存取（存放 / 补货升级），不然放下背包
-                    if shift
-                        && let Some(mut s) = *hand.held
-                        && sim::backpack::is_backpack(s.id)
-                    {
-                        if e.pack_interact(u.pos, u.face, &mut s) {
-                            *hand.held = Some(s);
-                            return Some(Did::Done);
-                        }
-                        placed = reg().default_of(s.name()).and_then(|b| e.place_as(b, u, &who));
-                        let (pos, _) = placed?;
-                        // 创造模式手上的不少：放下的是复制的一份（getBackpackCopy）
-                        if creative {
-                            e.lv.copy_pack(&mut s);
-                        }
-                        e.unpack(pos, s);
-                        hand.spend();
-                        return Some(Did::Done);
                     }
                     // ToolboxItem.useOn：潜行放成工具箱方块（东西带进去）
                     if shift
@@ -1814,10 +1791,6 @@ impl Interact {
                         return Some(Did::Done);
                     }
                     return Some(Did::Pass);
-                }
-                if sim::backpack::is_backpack(s.id) {
-                    open_pack = true;
-                    return Some(Did::Done);
                 }
                 // ToolboxItem.use：开界面
                 if s.name() == "toolbox" {
@@ -2024,10 +1997,6 @@ impl Interact {
                     *inv.hand(off) = held;
                 }
                 self.eating = meal;
-                return;
-            }
-            if open_pack {
-                self.events.push(Event::Backpack(if off { crate::pack_work::Where::Off } else { crate::pack_work::Where::Main(inv.selected) }));
                 return;
             }
             if open_toolbox {
@@ -2314,7 +2283,6 @@ impl crate::Game {
         if self.player.mode == GameMode::Spectator {
             return out;
         }
-        crate::pack_work::swap_for_mob(&mut self.inv, &mut self.lv);
         let name = self.inv.selected_stack().map_or("", |s| s.name());
         let blow = self.hands_on.blow(&self.player, name);
         let at = self.body_of(id).unwrap().bbox();

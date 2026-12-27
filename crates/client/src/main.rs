@@ -96,6 +96,8 @@ mod scenario_mod_client_events;
 #[cfg(test)]
 mod scenario_mod_screens;
 #[cfg(test)]
+mod scenario_mod_item_models;
+#[cfg(test)]
 mod scenario_mod_client_tick;
 #[cfg(test)]
 mod scenario_mod_gui_layers;
@@ -398,7 +400,6 @@ mod chat_commands;
 mod dialogs;
 #[cfg(test)]
 mod scenario_dialog;
-mod backpack;
 mod iedyn;
 mod mekdyn;
 mod iewire;
@@ -1188,103 +1189,6 @@ impl App {
                         self.eff_test = Some(c.game.ticks);
                     }
                 }
-                // 背包：pack:<背包名>[:<升级卡名>…][:set<页>]，装些东西打开；有卡就点开第一张卡的页；
-                // set<页> = 进存储设置界面并打开第几页（1 主设置 2 物品展示 3 不整理 4 记忆），顺便标几格
-                m if m.starts_with("pack:") => {
-                    let all: Vec<&str> = m[5..].split(':').collect();
-                    let set = all.iter().find_map(|p| p.strip_prefix("set")).and_then(|v| v.parse::<usize>().ok());
-                    let parts: Vec<&str> = all.into_iter().filter(|p| !p.starts_with("set")).collect();
-                    let c = &mut self.camera;
-                    if let Some(mut s) = Stack::named(parts[0], 1)
-                        && let Some(i) = c.game.lv.pack_of(&mut s)
-                    {
-                        let mut cards = Vec::new();
-                        for n in &parts[1..] {
-                            if let Some(mut u) = Stack::named(n, 1) {
-                                c.game.lv.upgrade_of(&mut u);
-                                cards.push(u);
-                            }
-                        }
-                        let p = &mut c.game.lv.backpacks[i];
-                        for (k, u) in cards.into_iter().enumerate().take(p.upgrades.len()) {
-                            p.upgrades[k] = Some(u);
-                        }
-                        p.tab = (parts.len() > 1) as u8;
-                        for (k, (n, cnt)) in [("cobblestone", 64), ("iron_ingot", 30), ("oak_log", 12), ("bread", 5), ("torch", 64), ("diamond", 3)].into_iter().enumerate() {
-                            if let Some(st) = Stack::named(n, 1) {
-                                p.items[k * 2] = Some((st, cnt));
-                            }
-                        }
-                        if set.is_some() {
-                            p.no_sort = vec![0, 1];
-                            p.memory = vec![(4, Stack::named("oak_log", 1).unwrap()), (7, Stack::named("apple", 1).unwrap())];
-                            p.display = vec![2];
-                            p.display_rot = 1;
-                        }
-                        c.game.inv.items[2] = Some(s);
-                        c.game.lv.refresh_look(i);
-                        self.open_backpack(backpack::Where::Main(2));
-                        if let (Some(t), Some(g)) = (set, self.gui.as_mut())
-                            && let Some(guns::ui::Page::Pack(scr)) = g.page.as_mut()
-                        {
-                            scr.test_settings(&self.camera.game.lv, t);
-                        }
-                    }
-                }
-                // 地上的背包：五档摆一排（钻石的装两个储罐、染成红黄）
-                m if m == "packs" || m == "packs:near" => {
-                    let near = m == "packs:near";
-                    let c = &mut self.camera;
-                    c.game.player.y_rot = 0.0;
-                    c.game.player.x_rot = 30.0;
-                    let at = c.game.player.pos.floor().as_ivec3() + glam::IVec3::new(-2, 0, 3);
-                    for (k, (n, ..)) in world::backpack::TIERS.iter().enumerate() {
-                        let Some(mut s) = Stack::named(n, 1) else { continue };
-                        // 正面展示：皮革草方块、铜剑转 45°、铁苹果往外挪、金空格记住的火把
-                        let shown = [("grass_block", 0, 0), ("diamond_sword", 1, 0), ("apple", 0, 8), ("torch", 0, 0)];
-                        if let Some(&(what, rot, z)) = shown.get(k)
-                            && let Some(i) = c.game.lv.pack_of(&mut s)
-                            && let Some(w) = Stack::named(what, 1)
-                        {
-                            let p = &mut c.game.lv.backpacks[i];
-                            if k == 3 {
-                                p.memory.push((0, w));
-                            } else {
-                                p.items[0] = Some((w, 1));
-                            }
-                            p.display = vec![0];
-                            (p.display_rot, p.display_z) = (rot, z);
-                            c.game.lv.refresh_look(i);
-                        }
-                        if k == 4 {
-                            s.tag = sim::backpack::with_colors(s.tag, [0xB02E26, 0xFED83D]);
-                            if let Some(i) = c.game.lv.pack_of(&mut s) {
-                                for slot in 0..2 {
-                                    if let Some(mut t) = Stack::named("tank_upgrade", 1) {
-                                        let u = c.game.lv.upgrade_of(&mut t).unwrap();
-                                        c.game.lv.upgrades[u].text = if slot == 0 { "water" } else { "lava" }.into();
-                                        c.game.lv.upgrades[u].set_num(sim::backpack::num::TANK, 3000);
-                                        c.game.lv.backpacks[i].upgrades[slot] = Some(t);
-                                    }
-                                }
-                                c.game.lv.refresh_look(i);
-                            }
-                        }
-                        let id = world::reg().with(world::reg().default_of(n).unwrap(), "facing", "north");
-                        let q = at + glam::IVec3::X * k as i32;
-                        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
-                            e.set(q, id);
-                            e.unpack(q, s);
-                        });
-                    }
-                    // 凑近看皮革和铜的两个（正面展示的东西）
-                    if near {
-                        let c = &mut self.camera;
-                        c.game.player.pos = (at.as_dvec3() + glam::DVec3::new(1.0, 0.0, -0.6)).with_y(c.game.player.pos.y - 0.6);
-                        c.game.player.old_pos = c.game.player.pos;
-                        c.game.player.x_rot = 25.0;
-                    }
-                }
                 // 指令：chat:<一串用 ; 隔开的指令>，最后一条留在输入框里
                 m if m.starts_with("chat:") => {
                     let lines: Vec<String> = m[5..].split(';').map(String::from).collect();
@@ -1700,7 +1604,12 @@ impl App {
                             m.open(p, g, &self.options);
                         }
                     }
-                    None => self.camera.game.player.set_mode(GameMode::Survival),
+                    // 剩下的 `<模组 id>:<什么>` 由那个模组自己摆
+                    None => {
+                        let g = &mut self.camera.game;
+                        g.player.set_mode(GameMode::Survival);
+                        modclient::ui_test(&g.player, &g.inv, &g.lv, &mode);
+                    }
                 },
             }
         }
@@ -1915,7 +1824,6 @@ impl App {
                 }
                 let n = packs.len();
                 packs.extend_from_slice(&lv[n..]);
-                gui::show_looks(&self.camera.game.lv.pack_looks);
             }
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
@@ -1977,9 +1885,6 @@ impl App {
             self.open_block(m);
         }
         self.remote_outs();
-        if let Some(w) = self.camera.pack.take() {
-            self.open_backpack(w);
-        }
         if let Some(w) = self.camera.toolbox.take() {
             self.open_toolbox(w);
         }
@@ -5119,9 +5024,6 @@ impl App {
                         guns::ui::Page::Print(p) => self.camera.guns.printers.at(p.pos),
                         _ => None,
                     };
-                    if let guns::ui::Page::Pack(p) = &mut s {
-                        p.draw(g, &mut cv, &self.camera.game.inv, &self.camera.game.lv);
-                    }
                     s.draw(g, &mut cv, &self.camera.game.inv, self.camera.guns.now, at);
                     g.page = Some(s);
                 }
@@ -5129,7 +5031,7 @@ impl App {
                     let watched = sc.mod_menu_at().and_then(|p| self.camera.replica.block_entities.get(p)).cloned();
                     sc.watch(watched);
                     let mut pv = g.preview.take();
-                    let held = self.camera.game.inv.selected_stack().map(|s| s.id);
+                    let held = self.camera.game.inv.selected_stack();
                     let gear = self.camera.gear();
                     if let (Some(([x0, y0, x1, y1], kind, size)), Some(herd)) = (sc.portrait(), &mut self.herd) {
                         // 界面里的动物跟着鼠标转
@@ -6074,12 +5976,6 @@ impl App {
         match o {
             UiOut::Swing => self.camera.hands.swing.start(),
             UiOut::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
-            UiOut::Switched(key, s) => {
-                if let Some(g) = self.gui.as_mut() {
-                    let name = g.stack_name(&s);
-                    g.message = (g.fill(key, &[&name]), 60);
-                }
-            }
             _ => {}
         }
     }
@@ -6123,25 +6019,6 @@ impl App {
                 if let Some(d) = self.camera.replica.dialogs.library.quick_actions() {
                     self.show_dialog(d);
                 }
-            }
-            Act::PackOpen => {
-                if let Some(w) = backpack::first(&self.camera.game.inv) {
-                    self.open_backpack(w);
-                }
-            }
-            // C 键：身上每个背包都对着准星指的箱子存取（InventoryInteractionPayload）
-            Act::PackInteract if playing => {
-                let Some(h) = self.camera.interact.hit().copied() else { return };
-                self.key_ui(UiAct::PackInteract { pos: h.pos, face: sim::place::dir_of(h.normal) });
-            }
-            // 换工具键（高级工具切换）
-            Act::PackToolSwap if playing => {
-                if let Some(h) = self.camera.interact.hit().copied() {
-                    self.key_ui(UiAct::PackSwap(h.pos));
-                }
-            }
-            Act::PackToggle1 | Act::PackToggle2 | Act::PackToggle3 | Act::PackToggle4 | Act::PackToggle5 if self.alt => {
-                self.key_ui(UiAct::PackSwitch(a as usize - Act::PackToggle1 as usize));
             }
             Act::NvgToggle if playing => {
                 let now = self.camera.game.ticks;
@@ -6307,9 +6184,6 @@ impl App {
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
-        if let sim::uses::Menu::Pack(p) = m {
-            return self.open_backpack(backpack::Where::Block(p));
-        }
         if let sim::uses::Menu::Print(p) = m {
             // 还没打开好：按了没反应（原版也是）
             if self.camera.guns.printers.at(p) == Some(guns::printer::At::Idle) {
@@ -6391,22 +6265,9 @@ impl App {
         self.open_page(guns::ui::Page::Manual(m));
     }
 
-    fn open_backpack(&mut self, at: backpack::Where) {
-        let game = &mut self.camera.game;
-        let Some((pack, s)) = game.open_pack(at) else { return };
-        let Some(g) = self.gui.as_ref() else { return };
-        let title = g.stack_name(&s);
-        let creative = game.player.mode == GameMode::Creative;
-        let screen = backpack::screen::Screen::new(at, pack, title, creative, &game.lv);
-        self.open_page(guns::ui::Page::Pack(Box::new(screen)));
-    }
-
     fn close_page(&mut self) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let mut out = Vec::new();
-        if let guns::ui::Page::Pack(s) = &mut p {
-            s.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
-        }
         p.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
         if let guns::ui::Page::Home(h) = &mut p
             && let home::page::HomePage::Cc(c) = &mut **h
@@ -6434,9 +6295,6 @@ impl App {
             _ => None,
         };
         let mut out = Vec::new();
-        if let guns::ui::Page::Pack(s) = &mut p {
-            s.frame(&mut Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
-        }
         if let guns::ui::Page::Rack(r) = &mut p {
             let q = r.pos;
             let here = sim::level::kind(sim::Blocks::block(&WorldView(&self.streamer), q.x, q.y, q.z)) == sim::level::Kind::KgRack;
@@ -6539,37 +6397,8 @@ impl App {
                         return true;
                     }
                     let shut = matches!(page, Page::Parts(_)) && !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::Attachments));
-                    // 背包界面：没在打字时 E / K 关掉，数字键、丢、副手对着格子用
-                    if let Page::Pack(s) = &mut page
-                        && s.typing().is_none()
-                        && code != KeyCode::Escape
-                    {
-                        let mut out = Vec::new();
-                        let slot_key = if acts.contains(&Act::Drop) {
-                            Some(gui::screen::SlotKey::Drop)
-                        } else if acts.contains(&Act::SwapHands) {
-                            Some(gui::screen::SlotKey::Offhand)
-                        } else {
-                            acts.iter().find_map(|a| a.hotbar()).map(gui::screen::SlotKey::Hotbar)
-                        };
-                        let shut = !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::PackOpen));
-                        if let Some(key) = slot_key.filter(|_| !shut) {
-                            s.key_slot(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), key, self.ctrl, &mut out);
-                        }
-                        g.page = Some(page);
-                        self.page_out(out);
-                        if shut {
-                            self.close_page();
-                        }
-                        return true;
-                    }
-                    let back = code == KeyCode::Escape
-                        && match &mut page {
-                            Page::Pack(s) => s.back(),
-                            _ => false,
-                        };
-                    close = (code == KeyCode::Escape && !back) || shut;
-                    Some(if close || back { In::Move } else { In::Key(code, k.text.as_deref(), self.shift, self.ctrl) })
+                    close = code == KeyCode::Escape || shut;
+                    Some(if close { In::Move } else { In::Key(code, k.text.as_deref(), self.shift, self.ctrl) })
                 }
                 PhysicalKey::Code(code) if k.state == ElementState::Released => Some(In::Release(code)),
                 _ => Some(In::Move),
@@ -6582,9 +6411,6 @@ impl App {
         if let Some(e) = e {
             let es = &mut self.egui_state;
             let paste = &mut || es.as_mut().and_then(|s| s.clipboard_text());
-            if let Page::Pack(s) = &mut page {
-                s.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, paste, &mut out);
-            }
             page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, self.camera.guns.now, paste, &mut out);
         }
         g.page = Some(page);

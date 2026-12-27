@@ -218,7 +218,7 @@ mod tests {
         let screens = Screens::default();
         let mut widgets = Vec::new();
         let mut paste = || Some("粘\n贴".to_owned());
-        let mut cx = ScreenCtx { width: 320, height: 240, widgets: &mut widgets, font_width: &mut |s| s.chars().count() as i32 * 6, screens: &screens, clipboard: &mut paste };
+        let mut cx = ScreenCtx { width: 320, height: 240, widgets: &mut widgets, font_width: &mut |s| s.chars().count() as i32 * 6, screens: &screens, inventory_key: None, clipboard: &mut paste };
         let ctrl = Mods { ctrl: true, ..Default::default() };
         let shift = Mods { shift: true, ..Default::default() };
         let mut e = EditBox::new("ab cd", 8);

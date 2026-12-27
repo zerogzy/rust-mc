@@ -2466,6 +2466,7 @@ dependencies = [
  "polymorph",
  "real_earth",
  "realcamera",
+ "sophisticatedbackpacks",
  "trees",
  "waddles",
  "world",
@@ -4199,6 +4200,22 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sophisticatedbackpacks"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "sim",
+ "world",
 ]
 
 [[package]]
