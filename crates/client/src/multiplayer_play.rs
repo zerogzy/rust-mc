@@ -298,8 +298,9 @@ impl App {
             }
             6 if view == "far" => {
                 let there = self.camera.game.player.pos.y > 140.0;
-                // 小地图一帧画两块，也等一等
-                if p.tried < 400 || !there || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.pending_meshes.is_empty() {
+                // 小地图没开就不等它
+                let map = self.map.complete() || !self.options.map.minimap;
+                if !there || !map || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.pending_meshes.is_empty() {
                     return Ok(Go::Again);
                 }
                 println!("远景 {} 块瓦片，最远 {:.0} 格", self.lod.tile_count(), self.lod_reach());
