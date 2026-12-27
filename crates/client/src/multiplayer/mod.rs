@@ -279,11 +279,22 @@ impl Multiplayer {
             Link::Joined(s) => {
                 // 世界还没开起来，先收进副本
                 crate::replica::deliver(&mut s.connection, &mut s.replica);
-                if let Some(reason) = s.replica.lost.take() {
+                // 叫完换过去就断开的，等 `take_transfer`
+                if s.replica.transfer.is_none()
+                    && let Some(reason) = s.replica.lost.take()
+                {
                     self.link = Link::Failed(Failure::lost(reason));
                 }
             }
             Link::None | Link::Failed(_) => {}
+        }
+    }
+
+    /// 世界还没开起来就叫换服务器的（分流用的服务器），调用方接着调 [`Self::transfer`]。
+    pub fn take_transfer(&mut self) -> Option<(String, u16)> {
+        match &mut self.link {
+            Link::Joined(s) => s.replica.transfer.take(),
+            _ => None,
         }
     }
 

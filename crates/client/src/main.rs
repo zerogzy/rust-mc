@@ -4901,9 +4901,13 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
-        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+        if let Some(g) = self.gui.as_mut()
+            && let Some(mp) = g.multiplayer.as_mut()
+        {
             mp.poll();
-            if let Some(s) = mp.take_ready() {
+            if let Some((host, port)) = mp.take_transfer() {
+                Menu::transfer(g, &self.options, &host, port);
+            } else if let Some(s) = mp.take_ready() {
                 self.join_world(*s);
             }
         }

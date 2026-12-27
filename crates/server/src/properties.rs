@@ -431,7 +431,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 38);
+        assert_eq!(keys.len(), 40);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -439,6 +439,8 @@ mod tests {
             "server-port=25565",
             "white-list=true",
             "rmc-websocket-port=25566",
+            "rmc-trusted-proxies=",
+            "rmc-real-ip-header=X-Forwarded-For",
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",

@@ -764,3 +764,52 @@ fn forgetting_the_old_fingerprint_lets_the_player_in() {
     ui.until(&mut new, Page::Joined);
     ui.click(Do::LeaveServer);
 }
+
+// ---------------------------------------------------------------- 服务器叫换到别处
+
+impl Ui {
+    /// 正在玩的服务器叫换到这里去：照 `App::check_lost`、`App::close_world` 的次序换菜单。
+    fn transfer(&mut self, host: &str, port: u16) {
+        Menu::transfer(&mut self.g, &self.o, host, port);
+        self.m = Menu::left_server(&mut self.g, &self.o);
+    }
+
+    /// 断开页写着转服没成的标题，和 `link` 里的原因；点返回回到列表页。
+    #[track_caller]
+    fn check_transfer_failed(&mut self) {
+        assert_eq!(self.page(), Page::Disconnected);
+        let Link::Failed(f) = &self.mp().link else { panic!("前提：没连上") };
+        let reason = f.reason.to_string();
+        assert!(!reason.trim().is_empty(), "要有原因");
+        // 折行时去掉了空格
+        let squeeze = |s: &str| s.split_whitespace().collect::<String>();
+        let text = self.text();
+        assert_eq!(squeeze(&text), squeeze(&format!("connect.failed.transfer{reason}")), "标题和原因");
+        self.click(Do::LeaveServer);
+        assert_eq!(self.page(), Page::Servers);
+    }
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」 / 场景「那边连不上」：先是连接页，连不上换成断开页
+///
+/// 要几秒：先等 QUIC 的时限，再试 WebSocket。
+#[test]
+fn transfer_shows_connecting_then_the_failure() {
+    let (socket, _) = silent();
+    let dir = TempDir::new();
+    let mut ui = Ui::new(&dir);
+    ui.transfer("127.0.0.1", socket.local_addr().unwrap().port());
+    assert_eq!(ui.page(), Page::Connecting);
+    assert!(ui.text().contains(Step::Connecting.key()), "要写着进行到哪一步：{}", ui.text());
+    wait("连不上", || ui.page() != Page::Connecting);
+    ui.check_transfer_failed();
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」：地址不对，马上就是断开页
+#[test]
+fn transfer_to_a_bad_address_shows_the_failure_at_once() {
+    let dir = TempDir::new();
+    let mut ui = Ui::new(&dir);
+    ui.transfer(BAD, 25565);
+    ui.check_transfer_failed();
+}

@@ -14,6 +14,11 @@
 - **WHEN** `transfer` 给的端口没有服务器在听
 - **THEN** 甲离开了服务器一，看到断开页，写着连不上的原因
 
+#### Scenario: 刚进去就被转走
+
+- **WHEN** 甲刚登录服务器一、世界还没开起来，服务器一就发 `transfer`，接着断开
+- **THEN** 甲照样去连服务器二，不停在断开页
+
 ### Requirement: 收不收转来的人
 
 `accepts-transfers=false` 时专用服务器 SHALL 不让转过来的客户端进，断开原因是 `multiplayer.disconnect.transfers_disabled`；直接连来的不受影响。
