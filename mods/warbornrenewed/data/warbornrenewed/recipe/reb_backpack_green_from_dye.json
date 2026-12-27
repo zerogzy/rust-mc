@@ -1,0 +1,15 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:reb_backpack_desert",
+  "warbornrenewed:reb_backpack_emr",
+  "warbornrenewed:reb_backpack_multicam",
+  "warbornrenewed:reb_backpack_white"
+ ],
+ "material": "minecraft:green_dye",
+ "result": {
+  "id": "warbornrenewed:reb_backpack_green"
+ },
+ "group": "camo_reb"
+}

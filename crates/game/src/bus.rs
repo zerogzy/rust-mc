@@ -47,7 +47,7 @@ pub fn edits_now(from: usize, p: &mut Player, inv: &mut Inventory, w: &mut impl 
     }
     let mut note = None;
     apply(now, p, inv, w, lv, &mut note);
-    lv.events.extend(note.map(|m| Ev::Cmd(Cmd::Message(m))));
+    lv.events.extend(note.map(|m| Ev::Cmd(Cmd::Overlay(m))));
 }
 
 /// 按顺序执行命令：方块命令（换方块、拆方块、扔物品）交给 `Edits::run`，玩家命令改玩家、物品栏和快捷栏上方的提示。

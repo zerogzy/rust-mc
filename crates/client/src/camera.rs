@@ -55,10 +55,8 @@ pub struct Controller {
     pub hands: crate::hand::Hands,
     /// 这一刻要打开的界面、要显示的提示。
     pub open: Option<sim::uses::Menu>,
-    /// WarBorn：护甲换装声音、夜视仪动画。
-    pub warborn: crate::warborn::State,
-    /// 望远镜拉近的倍数（1 = 没拉）。
-    scope_zoom: f32,
+    /// 模组把视野乘了多少（1 = 没改）。
+    mod_fov: f32,
     /// 要开手上工具箱的界面（None = 副手）。
     pub toolbox: Option<Option<usize>>,
     /// 要翻开工程师手册。
@@ -258,8 +256,7 @@ impl Controller {
             pocket: None,
             survey: None,
             projector: None,
-            warborn: Default::default(),
-            scope_zoom: 1.0,
+            mod_fov: 1.0,
             say: None,
             say_args: Vec::new(),
             note: None,
@@ -508,7 +505,7 @@ impl Controller {
             self.rate_frame(dt, n.min(10), w, fx);
         }
         self.pt = (self.acc / tick) as f32;
-        crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
+        self.compute_fov();
         self.game.player.ext_frame(self.pt);
         // 模组要求从背后看（藏在方块里）
         if RenderContent::of(&self.game.lv.hooks).animation().is_some_and(|a| a.detached(&self.game.player)) {
@@ -696,7 +693,6 @@ impl Controller {
         }
         // 客户端每刻事件（mod-client-ui），在玩家每刻事件之后
         crate::modclient::client_tick(&self.game.player, &self.game.inv, &self.game.lv);
-        self.warborn.tick(&self.game.inv, now);
         self.hands.swing.tick();
         self.world_ticked(&mut t, w, fx);
         self.hold_things(fx);
@@ -776,6 +772,15 @@ impl Controller {
     }
 
     /// 相机位置（世界坐标）和渲染用的相机。
+    /// 每帧问一次模组要多大的视野（mod-client-frame）。
+    pub fn compute_fov(&mut self) {
+        let bus = modapi::client::event::ClientBus::of(&self.game.lv.hooks);
+        let player = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
+        let mut ev = modapi::client::viewport::Fov { player: &player, partial_tick: self.pt, fov: self.fov };
+        bus.fire::<modapi::client::viewport::ComputeFov>(&mut ev);
+        self.mod_fov = (ev.fov / self.fov).clamp(0.01, 3.0);
+    }
+
     pub fn camera(&self, w: &impl Blocks) -> (DVec3, gfx::Camera) {
         let p = &self.game.player;
         let pt = self.pt;
@@ -815,7 +820,7 @@ impl Controller {
             view,
             fov_y: {
                 let wet = if crate::interact::fluid_at(w, pos).is_some() { 1.0 - self.fov_effect * (1.0 - 0.857_142_87) } else { 1.0 };
-                let fov = self.fov * wet * (1.0 + (p.fov_modifier_at(pt) - 1.0) * self.fov_effect) * self.scope_zoom;
+                let fov = self.fov * wet * (1.0 + (p.fov_modifier_at(pt) - 1.0) * self.fov_effect) * self.mod_fov;
                 (if first { self.guns.fov(fov) } else { fov }).to_radians()
             },
         };
@@ -964,7 +969,6 @@ impl Controller {
     /// 背上看得见的：鞘翅、枪。
     pub fn gear(&self) -> crate::curio::Gear {
         let mut g = self.game.inv.gear();
-        g.nvg_age = self.warborn.age(self.game.ticks) + self.pt;
         g.look = self.hands.look;
         g
     }

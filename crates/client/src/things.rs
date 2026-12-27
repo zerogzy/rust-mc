@@ -376,7 +376,7 @@ impl Scene<'_> {
     }
 
     /// ArmorStandRenderer + ArmorStandModel（没有手臂）。
-    fn stand(&self, out: &mut Verts, s: &Stand, light: [f32; 2]) {
+    pub(crate) fn stand(&self, out: &mut Verts, s: &Stand, light: [f32; 2]) {
         let Some(tex) = skin("entity/armorstand/armorstand") else { return };
         let since = self.lv.time as f32 - s.hit as f32 + self.pt;
         let wiggle = if s.hit > 0 && since < 5.0 { (since / 1.5 * std::f32::consts::PI).sin() * 3.0 } else { 0.0 };
@@ -396,14 +396,13 @@ impl Scene<'_> {
         if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
-        // WarBorn 护甲：头 / 胸 / 腿按 GeoArmorRenderer 摆在盔甲架的姿势上
-        let mut wear: crate::warborn::Wear = Default::default();
-        for (i, (k, slot)) in [(HEAD, 3u8), (CHEST, 2), (sim::things::LEGS, 1)].into_iter().enumerate() {
-            wear[i] = s.gear[k].filter(|g| crate::warborn::fits_armor(slot as usize, g.id)).map(|g| (g.id, g.tag, slot));
-        }
-        crate::warborn::worn(out, &crate::warborn::stand_body(root), &wear, light);
-        crate::warborn::butcher_worn(out, &crate::warborn::stand_body(root), [None, s.gear[sim::things::LEGS].map(|g| g.id), s.gear[CHEST].map(|g| g.id), s.gear[HEAD].map(|g| g.id)], light);
-        if let Some(look) = s.gear[HEAD].filter(|g| crate::warborn::piece(g.id).is_none() && sim::food::bc::armor(g.id).is_none()).and_then(|g| visuals().item(g.id)) {
+        crate::outfit::butcher_worn(out, &crate::outfit::stand_body(root), [None, s.gear[sim::things::LEGS].map(|g| g.id), s.gear[CHEST].map(|g| g.id), s.gear[HEAD].map(|g| g.id)], light);
+        let b = crate::outfit::stand_body(root);
+        let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
+        let armor = [None, s.gear[sim::things::LEGS], s.gear[CHEST], s.gear[HEAD]];
+        let ctx = modapi::client::worn::WornCtx { wearer: modapi::client::worn::Wearer::ArmorStand, pose: b.root, model: &model, head: b.head, body: b.body, light, armor, extra: &[] };
+        crate::curio::worn_layers(out, modapi::client::render::RenderContent::of(&self.lv.hooks), self.cam, ctx);
+        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none()) && sim::food::bc::armor(g.id).is_none()).and_then(|g| visuals().item(g.id)) {
             let skull = s.gear[HEAD].is_some_and(|g| g.name() != "carved_pumpkin");
             let m = if skull {
                 // CustomHeadLayer：头颅比头大一点

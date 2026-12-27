@@ -7,6 +7,7 @@
 #[macro_use]
 pub mod text;
 pub mod anvil;
+pub mod armor;
 pub mod attach;
 pub mod attribute;
 pub mod behavior;

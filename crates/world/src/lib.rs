@@ -42,7 +42,6 @@ pub mod turn;
 pub mod vanilla;
 pub mod visual;
 pub mod wire;
-pub mod warborn;
 pub mod stream;
 pub mod swap;
 pub mod worldgen;

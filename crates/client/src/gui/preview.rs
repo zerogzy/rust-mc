@@ -22,8 +22,7 @@ fn geo_texture(path: &str) -> Option<std::sync::Arc<(u32, u32, Vec<u8>)>> {
     let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
     c.entry(path.to_string())
         .or_insert_with(|| {
-            let png = assets::extra(path)?;
-            let img = assets::decode_png(png).ok()?;
+            let img = assets::decode_png(&crate::guns::look::file(path)?).ok()?;
             Some(Arc::new((img.width, img.height, img.pixels)))
         })
         .clone()
@@ -98,7 +97,7 @@ impl Preview {
                 r.tri(&t, vs[0], vs[1], vs[2], k * 3 >= solid);
             }
         }
-        // WarBorn 护甲（GeckoLib 模型）：每根骨头的四边形按骨头矩阵摆好，贴自己的图
+        // 身上的 GeckoLib 模型：每根骨头的四边形按骨头矩阵摆好，贴自己的图
         for g in &verts.geos {
             let Some(t) = g.look.path.as_deref().and_then(geo_texture) else { continue };
             let t = Texture { w: t.0, h: t.1, px: &t.2 };

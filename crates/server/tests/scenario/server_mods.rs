@@ -251,7 +251,7 @@ fn enter(dir: &Path, addr: SocketAddr) -> Result<(), Component> {
     // 比客户端自己的时限多留一点，让它先报出原因
     let result = pending.wait_timeout(LONG + Duration::from_secs(5)).expect("连接一直没有结果");
     let connection = result.unwrap_or_else(|e| panic!("连不上：{e}"));
-    let mut client = ClientConnection::new(connection, Protocols::game(server::payloads::client_registry(&hooks).expect("模组消息登记得上")).expect("协议建得起来"), ClientOptions::new("Alice"));
+    let mut client = ClientConnection::new(connection, Protocols::game(server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上")).expect("协议建得起来"), ClientOptions::new("Alice"));
 
     let end = Instant::now() + LONG;
     let (mut registries, mut login, mut reason) = (None, false, None);

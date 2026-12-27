@@ -19,7 +19,6 @@ pub const ALL: &[&str] = &[
     "kaleidoscope_grilling",
     "kaleidoscope_tavern",
     "butchercraft",
-    "warbornrenewed",
     "immersiveengineering",
     "immersivepetroleum",
     "mekanism",

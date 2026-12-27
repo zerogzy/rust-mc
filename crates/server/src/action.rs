@@ -236,8 +236,6 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         | UiAct::GunPart { .. }
         | UiAct::GunPartQuick { .. }
         | UiAct::Projector { .. }
-        | UiAct::NightVision
-        | UiAct::Jammer
         | UiAct::PutBack
         | UiAct::CreativeCarried(_)
         | UiAct::CreativeClear

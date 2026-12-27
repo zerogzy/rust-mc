@@ -328,7 +328,7 @@ mod modkeys;
 mod sound;
 use game::inventory;
 mod curio;
-mod warborn;
+mod outfit;
 mod options;
 mod multiplayer;
 mod replica;
@@ -395,6 +395,8 @@ mod scenario_mod_client_frame;
 mod scenario_camera_controller;
 #[cfg(test)]
 mod scenario_player_extension;
+#[cfg(test)]
+mod scenario_mod_worn;
 mod guns;
 mod chat_commands;
 mod dialogs;
@@ -892,7 +894,6 @@ impl App {
                 c.replica.chunk.learned.clear();
             } else if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
                 self.tint = tint::ClimateTint::new(&terrain);
-                self.map.looks_changed();
             }
         }
         self.streamer.receive(changes);
@@ -2108,7 +2109,7 @@ impl App {
             for s in shadow_entities.solids.drain(..) {
                 guns::view::solid(&mut paint, Layer::Shadow, s.id, s.tag, &s.at, s.light);
             }
-            // 身上的 WarBorn 护甲
+            // 身上的护甲（模组画的 GeckoLib 模型）
             let white = [1.0, 1.0, 1.0, 0.0];
             for g in entities.geos.drain(..).filter(|g| g.mats.first().is_some_and(|m| m.w_axis.truncate().length_squared() < 4096.0)) {
                 paint.piece(Layer::World, &g.look, g.look.texture, &glam::Mat4::IDENTITY, &g.mats, &g.show, g.light, white, false);
@@ -2239,8 +2240,11 @@ impl App {
             if !back.vanilla_light {
                 flags |= 4;
             }
-            // 位 8..10 WarBorn 屏幕效果（夜视仪 / 望远镜；原版不分第几人称）
-            flags |= crate::warborn::vision(&self.camera.game.inv, self.camera.game.hands_on.scoping.is_some()) << 8;
+            // 位 8..10 模组的整屏效果第几种、11..13 哪一个（不分第几人称）
+            let me = modclient::ClientPlayer::new(&self.camera.game.player, &self.camera.game.inv);
+            if let Some((i, mode)) = modapi::client::viewport::ScreenEffects::pick(&self.camera.game.lv.hooks, &me) {
+                flags |= mode << 8 | (i as u32) << 11;
+            }
             let mut wide = None;
             if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
                 if self.camera.guns.operable().is_some() {
@@ -2570,7 +2574,7 @@ impl App {
         for (k, item) in [st("iron_sword"), chart].into_iter().enumerate() {
             c.game.lv.frames.push(Frame { pos: IVec3::new(k as i32 * 2, 64, 6), dir: 2, glow: false, item, rot: 0 });
         }
-        let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("jpc"), st("gpngv_nato_wood"), st("ghillie_legs_jungle")]];
+        let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("warbornrenewed:jpc"), st("warbornrenewed:gpngv_nato_wood"), st("warbornrenewed:ghillie_legs_jungle")]];
         for (i, gear) in gear.into_iter().enumerate() {
             let pos = DVec3::new(-6.5 + i as f64 * 1.5, 64.0, 7.5);
             c.game.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 180.0 + i as f32 * 45.0, gear, hit: 0, on_ground: true, key: 0 });
@@ -2661,20 +2665,21 @@ impl App {
         c.game.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
         c.game.player.flying = false;
         c.game.inv.selected = 4;
-        // wb-…：穿一身 WarBorn（wb-nvg… 夜视仪放下）
+        // wb-…：穿一身 WarBorn（wb-nvg… 夜视仪放下），要 `--mods warbornrenewed`
         let what = if let Some(rest) = what.strip_prefix("wb-") {
             let nvg = rest.starts_with("nvg");
             let rest = rest.trim_start_matches("nvg").trim_start_matches('-');
-            let tagged = |n: &str, t: u32| st(n).map(|s| Stack { tag: t, ..s });
+            let own = |n: &str| st(&format!("warbornrenewed:{n}"));
+            let tagged = |n: &str, t: u32| own(n).map(|s| Stack { tag: t, ..s });
             c.game.inv.armor[3] = tagged("gpngv_nato_wood", nvg as u32);
-            c.game.inv.armor[2] = st("jpc");
-            c.game.inv.armor[1] = st("ghillie_legs_jungle");
-            for (id, s) in [(::game::extra::BACK, tagged("reb_backpack_green", 1)), (::game::extra::ARMS, st("arm_bandage"))] {
+            c.game.inv.armor[2] = own("jpc");
+            c.game.inv.armor[1] = own("ghillie_legs_jungle");
+            for (id, s) in [(::game::extra::BACK, tagged("reb_backpack_green", 1)), ("curios:arms", own("arm_bandage"))] {
                 if let Some(d) = c.game.inv.extra.slot_mut(id) {
                     *d = s;
                 }
             }
-            c.game.inv.items[4] = st("binocular");
+            c.game.inv.items[4] = own("binocular");
             rest
         } else {
             what
@@ -5042,7 +5047,7 @@ impl App {
                     g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
-                            pp.draw(g2, c, rect, size, mouse, p, held, gear, self.wardrobe.as_ref());
+                            pp.draw(g2, c, rect, size, mouse, p, held, gear.clone(), self.wardrobe.as_ref());
                         }
                     });
                     let mouse = g.mouse;
@@ -6020,11 +6025,6 @@ impl App {
                     self.show_dialog(d);
                 }
             }
-            Act::NvgToggle if playing => {
-                let now = self.camera.game.ticks;
-                self.camera.warborn.toggle_nvg(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), now);
-            }
-            Act::RebToggle if playing => crate::warborn::toggle_reb(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod))),
             // RackKeyHandler.beginHold → /kgrack：8 格内最近的高级厨具架，打开它的快捷界面
             Act::KgRack if playing && self.camera.game.player.mode != GameMode::Spectator => {
                 let Bind::Key(key) = self.options.bind(Act::KgRack) else { return };
@@ -7031,6 +7031,7 @@ impl App {
                     if let Err(e) = post.set_overlay(cw, ch, &cpx) {
                         eprintln!("界面叠加层编译失败：{e}");
                     }
+                    post.set_effects(modapi::client::viewport::ScreenEffects::of(&hooks::shared()).iter().map(|e| (e.id.as_str(), e.wgsl)));
                     if let Some(v) = last {
                         post.load_json(&v);
                     }

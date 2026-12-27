@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "A A",
+  "BAB",
+  "AAA"
+ ],
+ "key": {
+  "A": "minecraft:leather",
+  "B": "minecraft:brick"
+ },
+ "result": {
+  "id": "warbornrenewed:press_vest"
+ }
+}

@@ -9,7 +9,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
@@ -223,6 +223,12 @@ pub struct Item {
     pub food: Option<ItemFood>,
     /// 模组物品自己带的燃烧刻数（mod-item-actions design.md D6），0 = 不当燃料；原版和老模块的是 0（它们查 `rules.json`）。
     pub fuel: u16,
+    /// 模组物品自己带的护甲数值（mod-armor）。
+    pub armor: Option<ArmorProps>,
+    /// 举着看的（望远镜）。
+    pub spyglass: bool,
+    /// 稀有度，名字的颜色。
+    pub rarity: Rarity,
 }
 
 #[derive(Clone)]
@@ -411,6 +417,9 @@ fn load() -> Registry {
                 durability: r.u16(),
                 food: None,
                 fuel: 0,
+                armor: None,
+                spyglass: false,
+                rarity: Rarity::Common,
             }
         })
         .collect();
@@ -430,17 +439,17 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     for &(name, max_stack, ..) in crate::guns::ITEMS.iter().filter(|_| on("pointblank")) {
         tabs[10].push(items.len() as u16);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     for (name, max_stack, tab) in crate::farm::PLACED {
         let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
         tabs[tab].push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     for p in furniture {
         tabs[crate::furniture::TAB].push(items.len() as u16);
@@ -452,7 +461,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
     let mut own = vec![false; crate::food::own_tab_count()];
@@ -472,19 +481,11 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     // 没装的模组，页签里可能还剩几样借来的原版物品
     for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
         tabs[crate::food::FIRST_TAB + tab].clear();
-    }
-    // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
-    let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
-    let wb = wb.chain(crate::warborn::REB.iter().map(|&n| (n, "Item", crate::warborn::TAB))).chain([(crate::warborn::BINOCULAR, "Item", crate::warborn::TOOL_TAB)]);
-    for (name, class, tab) in wb.filter(|_| on("warbornrenewed")) {
-        tabs[tab].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0, food: None, fuel: 0 });
     }
     // 科技模组：页签接在食物模组后面
     let tech_tab = crate::food::FIRST_TAB + crate::food::own_tab_count();
@@ -498,7 +499,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {

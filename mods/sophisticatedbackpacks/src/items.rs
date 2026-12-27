@@ -53,7 +53,7 @@ struct BackpackItem(Host);
 
 impl ItemBehaviour for BackpackItem {
     /// 潜行时先对着箱子存取（存放、补货升级），不然放下。
-    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, Level, hit: Hit) -> InteractionResult {
+    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, hit: Hit) -> InteractionResult {
         if !u.sneaking() {
             return InteractionResult::Pass;
         }

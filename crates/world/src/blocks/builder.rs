@@ -301,6 +301,46 @@ pub struct ItemProps {
     pub using_converts_to: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
+    /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
+    pub armor: Option<ArmorProps>,
+    /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
+    pub spyglass: bool,
+    /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
+    pub rarity: Rarity,
+}
+
+/// 照 26.3 `Rarity`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rarity {
+    #[default]
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+}
+
+impl Rarity {
+    /// 名字的颜色（`Rarity.color`，ARGB）：白、黄、青、粉。
+    pub fn color(self) -> u32 {
+        match self {
+            Self::Common => 0xFFFF_FFFF,
+            Self::Uncommon => 0xFFFF_FF55,
+            Self::Rare => 0xFF55_FFFF,
+            Self::Epic => 0xFFFF_55FF,
+        }
+    }
+}
+
+/// 护甲的数值，照 26.3 `ArmorMaterial.humanoidProperties`。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArmorProps {
+    /// 穿在第几个盔甲格：0 脚、1 腿、2 胸、3 头。
+    pub slot: usize,
+    pub defense: f32,
+    pub toughness: f32,
+    pub knockback_resistance: f32,
+    /// 穿上的声音，没有是不出声。
+    pub equip_sound: Option<&'static str>,
 }
 
 /// 食物数值，照 26.3 `FoodProperties`（`FoodProperties.Builder` 的 `nutrition`、`saturationModifier`、`alwaysEdible`）。
@@ -337,7 +377,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0 }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
     }
 }
 
@@ -392,6 +432,25 @@ impl ItemProps {
     /// 当不当燃料只看这个组件（mod-item-actions design.md D6）。
     pub fn cooking_fuel(mut self, ticks: u16) -> Self {
         self.fuel = ticks;
+        self
+    }
+
+    /// `ItemUseAnimation.SPYGLASS`：按住右键一直举着，走路变慢，第一人称不画手里的它；堆叠数变成 1。
+    /// 拉近、镜框由模组自己做（`ComputeFov`、整屏效果）。
+    pub fn spyglass(mut self) -> Self {
+        (self.spyglass, self.max_stack) = (true, 1);
+        self
+    }
+
+    pub fn rarity(mut self, rarity: Rarity) -> Self {
+        self.rarity = rarity;
+        self
+    }
+
+    /// `humanoidArmor`：能穿的，同时堆叠数变成 1。
+    pub fn armor(mut self, a: ArmorProps) -> Self {
+        assert!(a.slot < 4, "盔甲格只有 0～3：{}", a.slot);
+        (self.armor, self.max_stack) = (Some(a), 1);
         self
     }
 }
@@ -847,7 +906,7 @@ impl Builder {
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

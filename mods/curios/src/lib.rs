@@ -4,7 +4,7 @@
 //! `common/inventory/container/CuriosMenu`，代码按本项目的接口写。
 //! 和原件不同：格子写死这十格，不读数据包；没有属性加成、装饰格；护符里的指南针、时钟、地图直接显示在左上角（[`hud`]）。
 //!
-//! 别的模组的东西放得进哪一格由它们用 `Registrar::slot_items` 声明；枪、背包、WarBorn 还写在引擎里，按格子的 id 认
+//! 别的模组的东西放得进哪一格由它们用 `Registrar::slot_items` 声明；枪还写在引擎里，按格子的 id 认
 //! （`game::extra::fits`），搬成模组时改成声明。
 
 mod hud;
