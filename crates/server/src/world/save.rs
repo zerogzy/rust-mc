@@ -67,7 +67,7 @@ pub struct GeneratorData {
 }
 
 impl GeneratorData {
-    fn new(preset: Identifier, stem: &LevelStem) -> Self {
+    pub(super) fn new(preset: Identifier, stem: &LevelStem) -> Self {
         let mut generator = stem.settings.as_object().cloned().unwrap_or_default();
         generator.insert("type".into(), stem.generator.as_str().into());
         let d = stem.dimension;
@@ -100,6 +100,11 @@ impl GeneratorData {
         let mut settings = self.generator.clone();
         let ty = settings.remove("type").and_then(|t| Some(t.as_str()?.to_string())).ok_or("存档的 generator 里没有写生成器类型")?;
         Ok(LevelStem { dimension: DimensionType::new(id(&self.dimension)?, self.min_y, self.height)?, generator: id(&ty)?, settings: settings.into() })
+    }
+
+    /// 生成器类型的 id，可能是别名。
+    pub(super) fn generator(&self) -> Result<Identifier, String> {
+        Ok(self.stem()?.generator)
     }
 
     /// 能不能打开：名字、高度对不对，生成器类型有没有登记。
@@ -1617,7 +1622,7 @@ fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, Fail>) -> Result<Option<
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut c = !0u32;
     for &b in data {
         c ^= b as u32;

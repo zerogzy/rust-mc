@@ -19,6 +19,7 @@ use super::commands::permission;
 use crate::properties::DedicatedServerProperties;
 use crate::words;
 use crate::world::StoreEdit;
+use crate::world::recipe::Recipe;
 use crate::world::save::{self, Save};
 use crate::world::session::{self, Config, Create, Info, Owner, Place};
 
@@ -71,6 +72,8 @@ pub(super) struct Level {
     bare: Vec<(i32, i32)>,
     /// 存档里记着的单人房主，照留。
     host: Option<Uuid>,
+    /// 客户端照着能算出一样的地形，见 [`session::Opened::recipe`]。
+    pub recipe: Option<Recipe>,
     empty_ticks: u32,
     until_save: u32,
 }
@@ -102,7 +105,7 @@ impl Level {
         let mut edit = StoreEdit::new(prepared.terrain.clone(), view + 1, setup.pools.clone());
         let mut game = Game { guns: game::curio::gun_fits, waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
         game.cmd.words = Arc::new(words::with_ours(setup.words.clone()));
-        let session::Opened { save, seed, name, bare, host } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
+        let session::Opened { save, seed, name, bare, host, recipe } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
         game.sim_radius = p.simulation_distance.clamp(*VIEW.start(), *VIEW.end());
         // 这两样每次开服都照配置（`DedicatedServer.initServer`、`forceDifficulty`）
         game.lv.default_mode = mode(p.gamemode);
@@ -113,7 +116,7 @@ impl Level {
         engine.set_function_level(permission(p.function_permission_level));
         engine.reload(&setup.hooks);
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
+        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, recipe, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
         if created {
             level.save();
         }

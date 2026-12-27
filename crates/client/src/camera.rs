@@ -229,7 +229,9 @@ impl Controller {
     }
 
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
-    pub fn set_lan(&mut self, options: server::LanOptions) {
+    /// `recipe` = 地形怎么来的，发给来客；None 是不给。
+    pub fn set_lan(&mut self, options: server::LanOptions, recipe: Option<server::world::recipe::Recipe>) {
+        self.local.server.chunks.offer = recipe.map(server::world::recipe::Offer::new);
         let lan = server::Lan::new(options);
         self.local.server.lan = Some(lan.clone());
         self.game.lan.host = Some(Box::new(lan));
