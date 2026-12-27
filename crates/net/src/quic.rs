@@ -246,6 +246,7 @@ impl Wire for QuicWire {
             s.loss = Some(st.path.lost_packets as f32 / st.path.sent_packets.max(1) as f32);
             s.bytes_sent = st.udp_tx.bytes;
             s.bytes_received = st.udp_rx.bytes;
+            (s.datagrams_sent, s.datagrams_received) = (st.udp_tx.datagrams, st.udp_rx.datagrams);
         });
     }
 
