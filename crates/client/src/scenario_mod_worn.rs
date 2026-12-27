@@ -106,7 +106,7 @@ fn people_and_stands() {
     let mut c = crate::camera::Controller::new(p.pos, GameMode::Survival);
     c.game.lv.hooks = hooks.clone();
     let s = sim::things::Stand { pos: p.pos, old: p.pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None, helmet, None], hit: 0, on_ground: true, key: 7 };
-    let scene = crate::things::Scene { cam: p.pos, forward: Vec3::Z, pt: 1.0, lv: &c.game.lv, entities: &c.replica.entities, player: &p, first_person: false, home: DVec3::ZERO };
+    let scene = crate::things::Scene { cam: p.pos, forward: Vec3::Z, pt: 1.0, lv: &c.game.lv, entities: &c.replica.entities, maps: &c.replica.maps, player: &p, first_person: false, home: DVec3::ZERO };
     scene.stand(&mut v, &s, [1.0, 0.0]);
     let back = vec!["mymod:back".to_owned()];
     let hat = Some("stone");
