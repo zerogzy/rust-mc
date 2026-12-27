@@ -137,8 +137,8 @@ fn jar_原版地形逐格相同() {
 
 // ---------------------------------------------------------------- 专用服务器
 
-/// 开着 `extra` 配置的服务器，Alice 进来走 60 刻，返回她收没收到种子。
-fn offered(extra: &str) -> bool {
+/// 开着 `extra` 配置的服务器，Alice 进来走 60 刻，返回她收没收到种子、服务器有没有提醒发不了。
+fn offered(extra: &str) -> (bool, bool) {
     let (dir, home) = (TempDir::server(extra), TempDir::new());
     let mut server = dir.start();
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
@@ -151,15 +151,20 @@ fn offered(extra: &str) -> bool {
         assert!(Instant::now() < end);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    alice.c.replica.generator.offered()
+    let warned = server.log_lines().iter().any(|l| l.contains("种子不发"));
+    (alice.c.replica.generator.offered(), warned)
 }
 
-// gen-handshake / 服务器决定给不给种子 / 专用服务器默认不给
+// gen-handshake / 服务器默认把种子给客户端 / 专用服务器默认给
 #[test]
-fn 专用服务器默认不给() {
-    assert!(!offered(""), "默认配置却给了种子");
-    // 上面那条不是因为等得不够久
-    assert!(offered("rmc-share-seed=true"), "开了却没给");
+fn 专用服务器默认给() {
+    assert_eq!(offered(""), (true, false), "默认配置没给种子，或者多提醒了一句");
+}
+
+// gen-handshake / 服务器默认把种子给客户端 / 专用服务器关掉就不给
+#[test]
+fn 专用服务器关掉就不给() {
+    assert_eq!(offered("rmc-share-seed=false"), (false, false), "关掉了却给了种子，或者多提醒了一句");
 }
 
 /// 模组登记的一个生成器，生成出来和超平坦一样。
@@ -180,11 +185,11 @@ fn far() -> Registry {
     r
 }
 
-// gen-handshake / 服务器决定给不给种子 / 别的生成器
+// gen-handshake / 服务器默认把种子给客户端 / 别的生成器
 #[test]
 fn 别的生成器() {
     generator::set_for_thread(Some(Arc::new(far())));
     let got = offered("rmc-share-seed=true\nlevel-type=rmc_test:far");
     generator::set_for_thread(None);
-    assert!(!got, "模组的生成器不该给");
+    assert_eq!(got, (false, true), "模组的生成器不该给，要提醒一句");
 }

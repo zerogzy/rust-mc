@@ -531,7 +531,7 @@ impl ChunkGenerator for Late {
     }
 }
 
-// gen-handshake / 服务器决定给不给种子 / 局域网来客
+// gen-handshake / 服务器默认把种子给客户端 / 局域网来客
 #[test]
 fn 来客收到种子() {
     let mut r = Rig::new(Terrain::flat());

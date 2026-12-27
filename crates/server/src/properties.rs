@@ -181,7 +181,7 @@ impl DedicatedServerProperties {
             rmc_quic: s.boolean("rmc-quic", true),
             rmc_max_connections_per_ip: s.int("rmc-max-connections-per-ip", 0),
             rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
-            rmc_share_seed: s.boolean("rmc-share-seed", false),
+            rmc_share_seed: s.boolean("rmc-share-seed", true),
         }
     }
 }
@@ -473,7 +473,7 @@ mod tests {
             "difficulty=easy",
             "level-seed=",
             "entity-broadcast-range-percentage=100",
-            "rmc-share-seed=false",
+            "rmc-share-seed=true",
             "chat-spam-threshold-seconds=10",
             "command-spam-threshold-seconds=10",
             "rmc-max-connections-per-ip=0",
