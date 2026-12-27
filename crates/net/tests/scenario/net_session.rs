@@ -383,12 +383,11 @@ fn content_is_not_visible_on_the_wire() {
     let reliable = [&b"reliable "[..], TEXT].concat();
     let unreliable = [&b"unreliable "[..], TEXT].concat();
     for (from, to) in [(&*client, &*server), (&*server, &*client)] {
-        send(from, Channel::Reliable(0), reliable.clone());
-        send(from, Channel::Unreliable, unreliable.clone());
-        // 两条通道之间不保证先后。
-        let got = [recv(to), recv(to)];
+        // 收到一条再发下一条：一起排着的会装进同一帧，下面要每条各有一帧。
         for (ch, want) in [(Channel::Reliable(0), &reliable), (Channel::Unreliable, &unreliable)] {
-            assert!(got.iter().any(|(c, m)| *c == ch && m[..] == want[..]), "{ch:?} 的消息没有原样收到：{got:?}");
+            send(from, ch, want.clone());
+            let got = recv(to);
+            assert!(got.0 == ch && got.1[..] == want[..], "{ch:?} 的消息没有原样收到：{got:?}");
         }
     }
 
