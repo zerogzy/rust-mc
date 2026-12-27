@@ -42,36 +42,36 @@ use crate::scenario_remote_world::{LONG, TempDir, nap};
 use crate::testkit::Flat;
 
 /// 被点的方块在哪：Alice 正前方，够得着。
-const AT: IVec3 = IVec3::new(0, 64, 3);
+pub(crate) const AT: IVec3 = IVec3::new(0, 64, 3);
 /// 另一格，也够得着。
-const NEXT: IVec3 = IVec3::new(2, 64, 3);
-const ALICE: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+pub(crate) const NEXT: IVec3 = IVec3::new(2, 64, 3);
+pub(crate) const ALICE: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 const BOB: DVec3 = DVec3::new(-2.5, 64.0, 0.5);
 
 // ---------------------------------------------------------------- 服务器
 
-fn start(dir: &TempDir) -> DedicatedServer {
+pub(crate) fn start(dir: &TempDir) -> DedicatedServer {
     DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
 }
 
 /// 服务器那边的这个人。
 #[track_caller]
-fn person<R>(server: &mut DedicatedServer, name: &str, f: impl FnOnce(&mut Game) -> R) -> R {
+pub(crate) fn person<R>(server: &mut DedicatedServer, name: &str, f: impl FnOnce(&mut Game) -> R) -> R {
     let g = server.game_mut();
     let id = g.ids().into_iter().find(|&id| g.as_player(id, |g| g.cmd.me.name == name) == Some(true)).unwrap_or_else(|| panic!("{name} 不在"));
     g.as_player(id, f).expect("在")
 }
 
-fn online(server: &DedicatedServer) -> Vec<String> {
+pub(crate) fn online(server: &DedicatedServer) -> Vec<String> {
     server.online().into_iter().map(|p| p.name).collect()
 }
 
-fn st(name: &str, n: u8) -> Slot {
+pub(crate) fn st(name: &str, n: u8) -> Slot {
     Some(Stack::named(name, n).unwrap_or_else(|| panic!("应有物品 {name}")))
 }
 
 /// 这种方块的空的方块实体，先放好 `items`。
-fn filled(name: &str, items: &[(usize, Slot)]) -> BlockEntity {
+pub(crate) fn filled(name: &str, items: &[(usize, Slot)]) -> BlockEntity {
     let id = world::id_of(name).unwrap_or_else(|| panic!("应有方块 {name}"));
     let mut b = BlockEntity { items: vec![None; slot_count(id)], ..Default::default() };
     for &(i, s) in items {
@@ -82,7 +82,7 @@ fn filled(name: &str, items: &[(usize, Slot)]) -> BlockEntity {
 
 /// 控制台放一个方块，再换上这份方块实体。`strict`：不照周围改形状。
 #[track_caller]
-fn place(server: &mut DedicatedServer, p: IVec3, name: &str, b: BlockEntity) {
+pub(crate) fn place(server: &mut DedicatedServer, p: IVec3, name: &str, b: BlockEntity) {
     let id = world::id_of(name).unwrap_or_else(|| panic!("应有方块 {name}"));
     let state = name.find('[').map_or("", |i| &name[i..]);
     let out = server.execute_console(&format!("setblock {} {} {} {}{state} strict", p.x, p.y, p.z, reg().block_ident(id)));
@@ -95,7 +95,7 @@ fn entity(server: &DedicatedServer, p: IVec3) -> BlockEntity {
     server.game().lv.entities.get(&p).unwrap_or_else(|| panic!("服务端 {p} 应有方块实体")).clone()
 }
 
-fn enabled(server: &DedicatedServer, p: IVec3) -> bool {
+pub(crate) fn enabled(server: &DedicatedServer, p: IVec3) -> bool {
     server.game().lv.home_at(p).enabled
 }
 
@@ -117,13 +117,13 @@ fn front(server: &DedicatedServer, p: IVec3) -> [String; 4] {
 // ---------------------------------------------------------------- 客户端
 
 /// 一个客户端：真的 `Controller`，没有窗口。
-struct Guest {
-    name: &'static str,
-    c: Controller,
+pub(crate) struct Guest {
+    pub(crate) name: &'static str,
+    pub(crate) c: Controller,
     w: Flat,
     /// 服务端让打开的页面、发回的结果，按收到的先后。
-    pages: Vec<Menu>,
-    outs: Vec<UiOut>,
+    pub(crate) pages: Vec<Menu>,
+    pub(crate) outs: Vec<UiOut>,
     sequence: i32,
     /// 网络线程在它手里，要比连接后丢。
     _online: Multiplayer,
@@ -133,7 +133,7 @@ struct Guest {
 impl Guest {
     /// 连进去，站到 `at`，等到两边都有那里的地面。
     #[track_caller]
-    fn enter(server: &mut DedicatedServer, name: &'static str, at: DVec3) -> Guest {
+    pub(crate) fn enter(server: &mut DedicatedServer, name: &'static str, at: DVec3) -> Guest {
         let address = format!("quic://{}", server.quic_addr().expect("没有听 QUIC"));
         let mut options = ClientOptions::new(name);
         options.information.view_distance = 4;
@@ -168,7 +168,7 @@ impl Guest {
 
     /// 收包，把页面和结果取走。
     #[track_caller]
-    fn receive(&mut self) {
+    pub(crate) fn receive(&mut self) {
         deliver(&mut self.c.local.connection, &mut self.c.replica);
         assert_eq!(self.c.replica.lost, None, "{} 断开了", self.name);
         self.pages.append(&mut self.c.replica.inventory.pages);
@@ -177,7 +177,7 @@ impl Guest {
 
     /// 服务器走，自己收，直到 `done`。
     #[track_caller]
-    fn wait(&mut self, server: &mut DedicatedServer, what: &str, mut done: impl FnMut(&mut DedicatedServer, &mut Guest) -> bool) {
+    pub(crate) fn wait(&mut self, server: &mut DedicatedServer, what: &str, mut done: impl FnMut(&mut DedicatedServer, &mut Guest) -> bool) {
         let end = Instant::now() + LONG;
         loop {
             server.tick();
@@ -191,23 +191,23 @@ impl Guest {
     }
 
     /// 界面里做了几件事，一起发出去：正常玩时的那条路。
-    fn act(&mut self, list: impl IntoIterator<Item = Action>) {
+    pub(crate) fn act(&mut self, list: impl IntoIterator<Item = Action>) {
         for a in list {
             self.c.game.act(a, &mut self.w);
         }
         self.c.remote_menus();
     }
 
-    fn ui(&mut self, a: UiAct) {
+    pub(crate) fn ui(&mut self, a: UiAct) {
         self.act([Action::Ui(a)]);
     }
 
     /// 绕过自己这边的一切直接发。
-    fn forge(&self, a: UiAct) {
+    pub(crate) fn forge(&self, a: UiAct) {
         payloads::send_ui(self.c.local.connection.handle(), a);
     }
 
-    fn send<T: Any + Send + Sync>(&self, p: T) {
+    pub(crate) fn send<T: Any + Send + Sync>(&self, p: T) {
         self.c.local.connection.send(p).unwrap_or_else(|e| panic!("{} 的包发不出去：{e:?}", self.name));
     }
 
@@ -216,7 +216,7 @@ impl Guest {
     }
 
     /// 右键一格的一面，点在正中。
-    fn click(&mut self, p: IVec3, direction: Direction) {
+    pub(crate) fn click(&mut self, p: IVec3, direction: Direction) {
         let normal = match direction {
             Direction::Up => DVec3::Y,
             Direction::North => DVec3::NEG_Z,
@@ -230,7 +230,7 @@ impl Guest {
 
     /// 右键朝着自己的那一面，等到打开了这个页面。
     #[track_caller]
-    fn open_page(&mut self, server: &mut DedicatedServer, p: IVec3, want: Menu) {
+    pub(crate) fn open_page(&mut self, server: &mut DedicatedServer, p: IVec3, want: Menu) {
         self.pages.clear();
         self.click(p, Direction::North);
         self.wait(server, "打开页面", |_, g| !g.pages.is_empty());
@@ -246,7 +246,7 @@ impl Guest {
 
     /// 等到之前发的都办过了：换一次快捷栏再换回来。
     #[track_caller]
-    fn fence(&mut self, server: &mut DedicatedServer) {
+    pub(crate) fn fence(&mut self, server: &mut DedicatedServer) {
         let name = self.name;
         let was = person(server, name, |g| g.inv.selected);
         for slot in [if was == 8 { 7 } else { 8 }, was] {
@@ -256,7 +256,7 @@ impl Guest {
     }
 
     /// 副本里的方块实体。
-    fn seen(&mut self, p: IVec3) -> Option<BlockEntity> {
+    pub(crate) fn seen(&mut self, p: IVec3) -> Option<BlockEntity> {
         self.c.replica.block_entities.get(p).cloned()
     }
 
@@ -267,7 +267,7 @@ impl Guest {
     }
 }
 
-fn two(server: &mut DedicatedServer) -> (Guest, Guest) {
+pub(crate) fn two(server: &mut DedicatedServer) -> (Guest, Guest) {
     (Guest::enter(server, "Alice", ALICE), Guest::enter(server, "Bob", BOB))
 }
 

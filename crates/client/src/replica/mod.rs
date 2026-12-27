@@ -2,6 +2,7 @@
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
 pub mod block_entity;
+pub mod cc;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
@@ -60,6 +61,8 @@ pub struct Replica {
     pub transfer: Option<(String, u16)>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
+    /// CC 电脑的屏幕。单人没有人发。
+    pub screens: cc::Screens,
     pub own: own::Own,
     /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
     pub reverted: Vec<::game::effortless::Reverted>,
@@ -152,6 +155,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
         Down::Out(list) => to.inventory.outs.extend(list),
         Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
         Down::Reverted(r) => to.reverted.push(r),
+        Down::Screen(s) => to.screens.0.push(s),
     }
 }
 
