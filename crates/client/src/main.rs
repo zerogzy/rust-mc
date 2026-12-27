@@ -5979,6 +5979,7 @@ impl App {
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.far_levels());
                 self.packs.set_distant(self.lod_levels > 0);
+                self.camera.apply_options(&self.options); // 连着的服务器照它给区块
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {

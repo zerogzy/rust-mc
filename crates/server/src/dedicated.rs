@@ -302,6 +302,12 @@ impl DedicatedServer {
                         self.level.leave(id);
                     }
                 }
+                ServerEvent::InformationChanged { connection, information } => {
+                    if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
+                        p.allows_listing = information.allows_listing;
+                    }
+                    self.server.update_options(&mut self.level.game, &connection, information);
+                }
                 // 客户端自己回的，不是玩家在动
                 ServerEvent::Packet { packet, .. }
                     if packet.get::<ServerboundChunkBatchReceived>().is_some()

@@ -172,6 +172,20 @@ impl ClientConnection {
         self.handle().send_any(packet)
     }
 
+    /// 上次告诉服务器的设置。
+    pub fn information(&self) -> &ClientInformation {
+        &self.options.information
+    }
+
+    /// 设置改了，和上次说的不一样才发；进了游戏以后才能调（`ClientPacketListener.broadcastClientInformation`）。
+    pub fn broadcast_client_information(&mut self, information: ClientInformation) -> Result<(), SendError> {
+        if self.options.information != information {
+            self.send(information.clone())?;
+            self.options.information = information;
+        }
+        Ok(())
+    }
+
     /// 照 NeoForge `ClientPacketDistributor.sendToServer`。
     pub fn send_payload(&self, payloads: impl Into<Payloads>) -> Result<(), SendError> {
         self.handle().send_payload(payloads)

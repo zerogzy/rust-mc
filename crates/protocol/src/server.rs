@@ -147,6 +147,8 @@ pub enum LeaveReason {
 pub enum ServerEvent {
     PlayerJoined { connection: ConnectionHandle, profile: GameProfile, information: ClientInformation },
     PlayerLeft { connection: ConnectionHandle, reason: LeaveReason },
+    /// 在游戏里改了设置，`information` 是新的。
+    InformationChanged { connection: ConnectionHandle, information: ClientInformation },
     /// 游戏阶段的一个包。
     Packet { connection: ConnectionHandle, packet: Received },
 }
@@ -396,6 +398,11 @@ impl Client {
             return Ok(());
         }
         if let Some(i) = r.get::<ClientInformation>() {
+            // 配置阶段收到的随 `PlayerJoined` 交出去
+            if self.information != *i && matches!(self.phase, Phase::Play) {
+                let event = ServerEvent::InformationChanged { connection: self.connection.handle().clone(), information: i.clone() };
+                shared.queue.push(Item::Event(Event::Server(event)));
+            }
             self.information = i.clone();
             return Ok(());
         }
