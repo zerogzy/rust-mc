@@ -490,7 +490,6 @@ impl LevelData {
         lv.refresh_looks();
         lv.fertile = self.fertile.iter().map(|&p| p.into()).collect();
         lv.wirenet = sim::tech::wire::Net::load(&self.wires);
-        world::mesh::clear_skins();
         lv.veins = self.veins.clone();
         lv.vein_chunks = self.vein_chunks.iter().map(|&[x, z]| (x, z)).collect();
         lv.reservoirs = self.reservoirs.clone();

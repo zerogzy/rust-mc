@@ -403,11 +403,6 @@ fn gui_work(work: &mut Work, lv: &mut Level, a: &Active) {
 
 // ------------------------------------------------------------ 工具切换（ToolSwapperUpgradeWrapper）
 
-thread_local! {
-    /// lastMinedBlock：同一种方块接着挖、手上的又好用，就不换。
-    static LAST: std::cell::Cell<world::BlockId> = const { std::cell::Cell::new(world::AIR) };
-}
-
 fn is_sword(s: &Stack) -> bool {
     s.name().ends_with("_sword")
 }
@@ -450,7 +445,8 @@ fn swap_in(inv: &mut Inventory, lv: &mut Level, pack: usize, c: usize, main: Sta
 }
 
 /// 开始挖方块（onBlockClick）：手上是工具或剑时，换成背包里挖这个最快的工具。
-pub fn swap_for_block(p: &Player, inv: &mut Inventory, lv: &mut Level, id: world::BlockId) {
+/// `last` = 这个玩家上次挖的方块（lastMinedBlock）：同一种方块接着挖、手上的又好用，就不换。
+pub fn swap_for_block(p: &Player, inv: &mut Inventory, lv: &mut Level, id: world::BlockId, last: &mut world::BlockId) {
     use sim::player::GameMode;
     if matches!(p.mode, GameMode::Creative | GameMode::Spectator) || inv.carry.is_some() || id == world::AIR {
         return;
@@ -468,12 +464,12 @@ pub fn swap_for_block(p: &Player, inv: &mut Inventory, lv: &mut Level, id: world
         }
         let mut best = 0.0;
         if good_at(Some(main), id) {
-            if LAST.get() == id || b.hardness == 0.0 {
+            if *last == id || b.hardness == 0.0 {
                 return;
             }
             best = sim::rules::mine_speed(Some(main), id);
         }
-        LAST.set(id);
+        *last = id;
         let mut pick = None;
         for (c, cell) in lv.backpacks[a.pack].items.iter().enumerate() {
             let Some((s, _)) = *cell else { continue };
