@@ -36,6 +36,7 @@ pub use bytes::Bytes;
 pub use cert::{CertError, FilePins, Fingerprint, Identity, MemoryPins, PinStore, ServerAuth, fingerprint};
 pub use config::{ClientConfig, Congestion, HandshakeCheck, IpRange, Limits, NetConfig, QuicBind, ServerConfig, WsBind};
 pub use conn::{CloseReason, ConnInfo, ConnectError, Connection, RejectCode, SendError, Stats, TransportKind};
+pub use frame::packed_len;
 pub use listener::Listener;
 pub use message::{Channel, Message, Packet};
 pub use runtime::{Net, Pending, Target};
