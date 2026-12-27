@@ -28,10 +28,10 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    /// 玩家发的命令。
-    pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
+    /// 正换在上面的玩家（`me`，[`super::Commands::myself`]）发的命令。
+    pub fn player(host: &dyn Host, me: EntityId, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
+        Self { entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
@@ -117,6 +117,8 @@ pub(crate) enum Callback {
     /// `store … storage`
     /// `execute store … entity|block|storage`
     Data { place: Rc<super::cmd::data::Place>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
+    /// `execute store … bossbar`：存成上限还是值。
+    Bar { id: Rc<str>, max: bool, result: bool },
     /// 记进 `Outcome::results`。
     Top,
     /// 几个函数的结果加起来（`FunctionCommand` 的 `Accumulator`）。

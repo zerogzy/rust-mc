@@ -23,10 +23,19 @@ const MARKERS: [(&str, i64); 6] = [
 /// 时间线和它的周期，都是主世界的。
 const TIMELINES: [(&str, i64); 3] = [("minecraft:day", DAY), ("minecraft:moon", 8 * DAY), ("minecraft:villager_schedule", DAY)];
 
+/// 命令的参数用到的注册表：(名字, 里面全部的 id)。
+type Names = (&'static str, &'static [&'static str]);
+const TIMELINE: Names = ("minecraft:timeline", &[TIMELINES[0].0, TIMELINES[1].0, TIMELINES[2].0]);
+const WORLD_CLOCK: Names = ("minecraft:world_clock", &[OVERWORLD, THE_END]);
+
+/// [`Ty::Resource`] 列得出名字的注册表；客户端照名字找回来。
+pub fn registry_names(registry: &str) -> Option<Names> {
+    [TIMELINE, WORLD_CLOCK].into_iter().find(|n| n.0 == registry)
+}
+
 /// `addClockNodes`
 fn clock_nodes(n: Node) -> Node {
-    const NAMES: &[&str] = &[TIMELINES[0].0, TIMELINES[1].0, TIMELINES[2].0];
-    let line = Ty::Resource("minecraft:timeline", NAMES);
+    let line = Ty::Resource(TIMELINE.0, TIMELINE.1);
     let mut query = lit("query").then(lit("time").run(query));
     if n.name == "time" {
         query = query.then(lit("gametime").run(game_time));
@@ -40,7 +49,7 @@ fn clock_nodes(n: Node) -> Node {
 }
 
 pub fn node() -> Node {
-    let clock = arg("clock", Ty::Resource("minecraft:world_clock", &[OVERWORLD, THE_END]));
+    let clock = arg("clock", Ty::Resource(WORLD_CLOCK.0, WORLD_CLOCK.1));
     clock_nodes(lit("time")).then(lit("of").then(clock_nodes(clock)))
 }
 

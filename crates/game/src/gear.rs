@@ -49,9 +49,10 @@ pub struct Gear {
 }
 
 impl Gear {
-    /// 每刻：算护甲、换了护甲出声。
+    /// 每刻：算护甲和手里的武器、换了护甲出声。
     pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory) {
         p.vitals.guard = guard(inv);
+        p.vitals.weapon = crate::access::weapon(inv.selected_stack().map_or("", |s| s.name()));
         self.ticks += 1;
         for k in 0..4 {
             let now = inv.armor[k].map(|s| s.id);

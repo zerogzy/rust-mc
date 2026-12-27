@@ -271,3 +271,99 @@
 
 - **WHEN** `prevent-proxy-connections=true`，账号服务器记下的登记 IP 和服务器看到的不同
 - **THEN** 被断开，原因是 `multiplayer.disconnect.unverified_username`；IP 相同时能进
+
+### Requirement: 带着账号服务器
+
+`online-mode=true` 并且 `rmc-account-server=embedded` 时，专用服务器 SHALL 在自己进程里启动一个账号服务器，用它验证玩家，数据和配置放在服务器目录的 `accounts/` 里。账号服务器起不来时服务器 MUST NOT 启动，MUST NOT 退回离线模式。控制台的 `account <命令…>` SHALL 能管理它的账号，不卡住游戏。
+
+#### Scenario: 第一次启动
+- **WHEN** 服务器目录是空的，`rmc-account-server=embedded`，启动
+- **THEN** 建好 `accounts/`，日志里有账号服务器的网址和安装码，接口根地址能连
+
+#### Scenario: 从建账号到进游戏
+- **WHEN** 控制台先后执行 `account install`、`account register <邮箱> Alice`，用回答里的密码登录，再连这个服务器
+- **THEN** 进了游戏，UUID 和账号服务器上 Alice 的一样
+
+#### Scenario: 没登录的人
+- **WHEN** 有人不登录账号，用 Alice 的名字连进来
+- **THEN** 被拒绝
+
+#### Scenario: 命令写错
+- **WHEN** 控制台执行 `account`、`account nothing`，或者封一个不存在的用户
+- **THEN** 前两个给出用法，后一个说没有这个用户；服务器照常跑
+
+#### Scenario: 参数里有空格
+- **WHEN** 执行 `account option site_name "我的 服务器"`，再执行 `account option site_name`
+- **THEN** 回答里是 `我的 服务器`；引号没有配对的命令不执行，说明原因
+
+#### Scenario: 没有带账号服务器
+- **WHEN** `rmc-account-server` 空着或者写的是网址，控制台执行 `account list`
+- **THEN** 说明现在没有带账号服务器、怎么打开
+
+#### Scenario: 起不来
+- **WHEN** 账号服务器的端口被占用，或者 `accounts/config.json` 写坏了，启动
+- **THEN** 服务器起不来，原因里说是账号服务器和具体为什么
+
+#### Scenario: 关服再开
+- **WHEN** 关掉服务器，在同一个目录再开
+- **THEN** 关掉以后账号服务器的端口连不上；再开能起来，原来的账号还在
+
+#### Scenario: 玩家发命令
+- **WHEN** 4 级管理员在聊天栏发 `/account list`
+- **THEN** 当成不认得的命令，不执行
+
+### Requirement: 带着世界
+
+专用服务器 SHALL 在启动时打开 `level-name` 目录里的世界，没有就照 `level-seed`、`level-type`、`generator-settings`、`gamemode`、`difficulty` 新建；已经有存档时种子和世界类型 MUST 以存档为准。世界 SHALL 每刻推进；没有玩家超过 `pause-when-empty-seconds` 秒时 SHALL 停下，有人进来马上继续。关服、`save-all` 和定时 SHALL 存档，`save-off` 之后不定时存。存档格式和单人的一样。世界打不开时服务器 MUST NOT 启动，写明原因。
+
+#### Scenario: 新建和再打开
+- **WHEN** 空目录里 `level-seed=42` 启动，关服，把 `level-seed` 改成 43 再启动
+- **THEN** 两次的种子都是 42，第一次改过的方块还在
+
+#### Scenario: 种子写的是字
+- **WHEN** `level-seed=hello`
+- **THEN** 种子是原版给 `hello` 算出来的那个数
+
+#### Scenario: 单人的存档拿来开服
+- **WHEN** 把单人存档的目录当 `level-name`
+- **THEN** 打得开，方块、动物、时间和单人里一样
+
+#### Scenario: 没有人时停下
+- **WHEN** `pause-when-empty-seconds=1`，没有人，过了 2 秒
+- **THEN** 游戏刻不再增加；有人进来以后接着增加
+
+#### Scenario: 世界坏了
+- **WHEN** `world.json` 是更新版本的游戏写的
+- **THEN** 服务器起不来，说明原因，文件没有动
+
+### Requirement: 玩家在世界里
+
+玩家进来时 SHALL 读他自己的存档，放到上次的位置和模式；新来的 SHALL 在世界出生点、用 `gamemode` 的模式，`force-gamemode=true` 时每次进来都换成它。SHALL 发给他视距以内的区块，视距取 `view-distance` 和他自己报的小的那个。离开时 SHALL 马上存。在 `ops.json` 里的 SHALL 有那一级的命令权限，在线时改名单马上生效。
+
+#### Scenario: 离开再进来
+- **WHEN** Alice 被传送到 (100, 80, 100)、拿着 5 个钻石离开，再进来
+- **THEN** 还在那里，还拿着 5 个钻石；另一个玩家 Bob 的东西没有变
+
+#### Scenario: 新来的站在地面上
+- **WHEN** `gamemode=survival` 的超平坦世界，没来过的 Alice 进来
+- **THEN** 她是生存模式，站在地面上，没有掉血
+
+#### Scenario: 没落脚就走了
+- **WHEN** 同样的世界，没来过的 Alice 刚进来、周围的区块还没加载就离开，再进来等到落脚
+- **THEN** 她站在地面上，没有掉血
+
+#### Scenario: 强制模式
+- **WHEN** Alice 用创造模式离开，配置改成 `gamemode=survival`、`force-gamemode=true` 重启，她再进来
+- **THEN** 她是生存模式；`force-gamemode=false` 时还是创造
+
+#### Scenario: 收到区块
+- **WHEN** Alice 进来，`view-distance=4`，客户端报 10
+- **THEN** 收到她周围 4 圈以内的全部列，内容和服务端的一样，圈外的不发
+
+#### Scenario: 管理员的命令
+- **WHEN** 控制台 `op Alice`，Alice 执行 `time set noon`；`deop Alice` 以后再执行
+- **THEN** 第一次时间变了，第二次报没有这条命令，时间没变
+
+#### Scenario: 控制台的命令作用在世界上
+- **WHEN** 控制台执行 `setblock 0 100 0 stone`
+- **THEN** 世界里那一格是石头，在线、看得到那一列的玩家收到这个改动

@@ -15,6 +15,8 @@ const MAX_BIOMES: usize = 1 << 12;
 const MAX_STATES: u32 = 1 << 24;
 const MAX_PROPS: usize = 64;
 const MAX_VALUES: usize = 4096;
+/// 整张表解压以后最多多少字节；现在两百多 KB。
+const MAX_PACKED: usize = 16 << 20;
 
 /// 一种方块的状态怎么排：两端这几样都一样，状态的次序才一样。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,15 @@ impl Names {
         let mut biomes: Vec<String> = biomes.iter().flat_map(|b| b.keys()).map(|k| k.name().to_string()).collect();
         biomes.sort();
         Self { blocks: blocks.collect(), biomes }
+    }
+
+    /// 编好再压过，[`Self::unpack`] 还原。
+    pub fn pack(&self) -> Vec<u8> {
+        lz4_flex::compress_prepend_size(&self.encode())
+    }
+
+    pub fn unpack(bytes: &[u8]) -> Result<Self, WireError> {
+        Self::decode(&super::inflate(bytes, MAX_PACKED)?)
     }
 
     pub fn encode(&self) -> Vec<u8> {

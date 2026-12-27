@@ -744,6 +744,11 @@ impl Screen {
         self.c.may_place(r, id)
     }
 
+    /// 一格的中心（界面像素），试玩时照它点。
+    pub fn center_of(&self, r: SlotRef) -> Option<(f32, f32)> {
+        self.slots.iter().find(|s| s.0 == r && s.1 > -1000.0).map(|&(_, x, y)| (self.left + x + 8.0, self.top + y + 8.0))
+    }
+
     fn hovered(&self, mx: f32, my: f32) -> Option<usize> {
         if self.hidden() {
             return None;

@@ -1,5 +1,5 @@
 //! 自己会变的记分准则（openspec 变更 commands-scoreboard design.md D4），照原版 26.3 `ServerPlayer.doTick`、`die`、
-//! `awardKillScore`。改动：没有经验，`xp`、`level` 恒为 0；统计类准则没有。
+//! `awardKillScore`。改动：统计类准则没有。
 
 use super::entity::{self, EntityId};
 use super::{Commands, Host};
@@ -28,11 +28,21 @@ impl Commands {
     /// 每刻一次：玩家的值变了才写；死亡、击杀的次数加上。
     pub(super) fn track(&mut self, host: &mut dyn Host) {
         let me = self.me.clone();
+        let who = self.myself();
         let mut slain = Vec::new();
-        host.with_mobs(&mut |mobs, _| slain = std::mem::take(&mut mobs.slain));
+        host.with_mobs(&mut |mobs, _| {
+            mobs.slain.retain(|s| {
+                let mine = EntityId::Player(s.0) == who;
+                if mine {
+                    slain.push(s.1);
+                }
+                !mine
+            })
+        });
+        let xp = [host.player().xp.total, host.player().xp.level];
         let v = &host.player().vitals;
         let (health, dead) = (v.health + v.absorption, v.dead.is_some());
-        let rest = [v.food, v.air, v.guard.armor.floor() as i32, 0, 0];
+        let rest = [v.food, v.air, v.guard_now().armor.floor() as i32, xp[0], xp[1]];
         if std::mem::replace(&mut self.seen.health, Some(health)) != Some(health) {
             self.score_all(host, "health", &me.name, |_| health.ceil() as i32);
         }
@@ -60,7 +70,7 @@ impl Commands {
         if let Some(c) = color(self.team_of(victim)) {
             self.score_all(host, &format!("teamkill.{c}"), &me.name, one);
         }
-        if let Some(c) = color(self.team_of(EntityId::Player)) {
+        if let Some(c) = color(self.team_of(self.myself())) {
             let criteria = format!("killedByTeam.{c}");
             if self.scoreboard.objectives().any(|o| o.1.criteria == criteria) {
                 let name = self.scoreboard_name(host, victim);
@@ -91,7 +101,7 @@ impl Commands {
         if !self.scoreboard.objective(objective).is_some_and(|o| o.auto_update) {
             return;
         }
-        let who = if holder == self.me.name { Some(EntityId::Player) } else { super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)) };
+        let who = self.named(holder).or_else(|| super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)));
         // 只是名字的没有显示名，不换
         if let Some(id) = who {
             let name = entity::plain_name(self, host, id).into();

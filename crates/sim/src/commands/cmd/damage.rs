@@ -12,7 +12,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::damage_type::{By, Typed};
 use crate::gamerules::Rule;
-use crate::mob::{Kind, PLAYER};
+use crate::mob::Kind;
 use crate::vitals::{Cause, Effect};
 use glam::DVec3;
 
@@ -41,7 +41,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let by = a.opt_target("cause").map(|t| c.entity(s, t)).transpose()?.or(direct);
     let at = a.opt_coords("location").map(|p| p.pos(s, c.host)).or_else(|| Some(entity::get(c.cmds, c.host, direct?)?.pos));
     let who = match by {
-        Some(EntityId::Player) => By::Player,
+        Some(EntityId::Player(_)) => By::Player,
         Some(EntityId::Mob(n)) => c.host.mobs().get(n).map_or(By::Nobody, |m| By::Mob(m.kind)),
         _ => By::Nobody,
     };
@@ -68,7 +68,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
     let Cause::Typed(t) = from.cause else { return false };
     let push = !t.ty.is("no_knockback");
     match target {
-        EntityId::Player => hurt_player(c, from, amount, push),
+        EntityId::Player(_) => c.on_settled(target, |c| hurt_player(c, from, amount, push)),
         EntityId::Mob(n) => {
             // 没说从哪来的往随便一个方向退（`LivingEntity.knockback`）
             let side = f64::from(c.host.level_mut().int(3600)) / 1800.0 * std::f64::consts::PI;
@@ -89,8 +89,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                 let at = from.at.unwrap_or(m.pos + DVec3::new(side.cos(), 0.0, side.sin()));
                 let crow = m.kind == Kind::Scarecrow;
                 let by = match from.by {
-                    Some(EntityId::Player) => PLAYER,
-                    Some(EntityId::Mob(n)) => n,
+                    Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
                     _ => 0,
                 };
                 // 稻草人挨打不算受伤，自己处理
@@ -130,11 +129,11 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
         // dealDefaultKnockback、indicateDamage
         let away = from.at.map_or(DVec3::ZERO, |at| (at - p.pos).with_y(0.0));
         p.vitals.hurt_dir = away.z.atan2(away.x).to_degrees() as f32 - p.y_rot;
-        let k = 0.4 * (1.0 - p.vitals.guard.knockback.clamp(0.0, 1.0) as f64);
+        let k = 0.4 * (1.0 - p.vitals.guard_now().knockback as f64);
         if k > 0.0 {
             let d = if away.length_squared() < 1.0e-5 { DVec3::new(side.cos(), 0.0, side.sin()) } else { away.normalize() } * k;
             let v = p.delta;
-            p.delta = DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z);
+            p.knocked(DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z));
         }
     }
     let dead = p.vitals.dead.clone();

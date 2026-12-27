@@ -96,7 +96,7 @@ struct Host {
 
 impl CliHost for Host {
     fn terrain(&self, preset: &str, settings: &serde_json::Value) -> Result<Arc<Terrain>, String> {
-        crate::save::GeneratorData::of_preset(preset, Some(settings)).and_then(|g| g.terrain(0, &[], &Default::default(), &[]))
+        crate::save::GeneratorData::of_preset(preset, Some(settings)).and_then(|g| g.terrain(0, &[], &Default::default(), &[], crate::paths::jar().as_deref()))
     }
     fn map_source(&self, terrain: &Terrain) -> Option<Arc<dyn MapSource>> {
         map_source(&crate::hooks::shared(), terrain)

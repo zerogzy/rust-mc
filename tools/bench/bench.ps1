@@ -160,6 +160,9 @@ function Split-Args([string]$Which, [string]$Text) {
             if ($x -in '--preset', '--out', '--bench', '--offscreen') { Stop-Usage "-$Which 里不要写 $x：脚本自己加，两边要一样" }
             if ($x -eq '--world') { Stop-Usage "-$Which 里不要写 --world：跑分不读写存档" }
         }
+        # 远景默认是关的（以前默认 16 + 7 级）：没写就补上，两边负载才一样，也能和以前的数字比
+        if ('--view' -notin $a) { $a += '--view', '16' }
+        if ('--lod' -notin $a) { $a += '--lod', '7' }
     }
     , $a
 }
