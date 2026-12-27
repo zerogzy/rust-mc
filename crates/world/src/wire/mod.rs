@@ -4,11 +4,13 @@
 
 mod buf;
 mod changes;
+mod delta;
 mod names;
 mod track;
 
 pub use buf::WireError;
 pub use changes::{Changes, Inbox, Update};
+pub use delta::{Delta, MAX_DELTA, encode_delta};
 pub use names::{BlockName, Incoming, Names, Outgoing};
 pub use track::{BatchPace, Sender, View};
 

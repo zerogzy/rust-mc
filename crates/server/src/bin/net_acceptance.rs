@@ -557,7 +557,9 @@ fn lan() -> Result<u32, String> {
 
         let t = Instant::now();
         let hole = [-2, SOLO_FEET - 1, 1];
-        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| a.act("pause"));
+        // 前面互相打的时候拿着枪，左键是开枪，换成空手才挖得动；枪收好了才真的换过去
+        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| b.act("slot 8"));
+        let r = r.and_then(|()| b.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())).and_then(|()| a.act("pause"));
         let r = r.and_then(|()| a.until("地面", hole, PATIENCE, |v| v["page"] == "minecraft:menu/pause" && v["block"].is_string() && v["block"] != "air"));
         let r = r.and_then(|()| b.click([-1.5, SOLO_FEET as f64 - 0.5, 1.5], "attack")).and_then(|()| a.sees_block(hole, "air"));
         let r = r.and_then(|()| a.act("resume"));
