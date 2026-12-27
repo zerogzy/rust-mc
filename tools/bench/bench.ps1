@@ -15,7 +15,8 @@
 #                    多了、少了、有读不懂的行都报错。
 #   client.exe       客户端：脚本自己加 --offscreen --bench <Seconds> --preset 上次 --out <临时文件>，读报告里的启动、进世界、
 #                    平均帧、p99 帧时间、平均 GPU 时间；还读输出里的"分段 GPU ms"，两边负载不一样（某段中位数差 10% 以上
-#                    且超过 0.05 ms）时照样输出表，但以退出码 2 结束，表里写明数字不能比。
+#                    且超过 0.05 ms）时照样输出表，但以退出码 2 结束，表里写明数字不能比。参数里有 --test-mouse 时
+#                    另外比鼠标到提交的中位数和 p99、主线程每帧忙的时间（两边都要带）。
 #   别的 exe 名字一律报错：不知道输出怎么读。
 #
 # 每一次运行：
@@ -463,6 +464,14 @@ function Invoke-Once([string]$Exe, [string[]]$ExeArgs, [string]$Root, [int]$Inde
             $v = & $f[1]
             if ($null -eq $v -or "$v" -notmatch '^[0-9.eE+-]+$') { [Console]::Error.WriteLine("bench.ps1：报告里读不出 $($f[0])"); exit 1 }
             $m[$f[0]] = [double]$v
+        }
+        # 带了 --test-mouse：另比输入延迟和主线程忙的时间（render-thread design.md D9）
+        if (" $($ExeArgs -join ' ') " -like '* --test-mouse *') {
+            $l = if ($j.PSObject.Properties['latency']) { $j.latency } else { $null }
+            if (-not $l -or $l.input.samples -lt 100) { [Console]::Error.WriteLine('bench.ps1：带了 --test-mouse，报告里却没有够数的鼠标延迟（latency.input 至少 100 帧）'); exit 1 }
+            $m['鼠标到提交中位数（ms）'] = [double]$l.input.p50
+            $m['鼠标到提交 p99（ms）'] = [double]$l.input.p99
+            $m['主线程每帧忙（ms）'] = [double]$l.main_busy.avg
         }
         $gpuName = "$($j.gpu)，驱动 $($j.driver)"
         $line = @($stdout -split "`r?`n" | Where-Object { $_ -like '分段 GPU ms：*' })
