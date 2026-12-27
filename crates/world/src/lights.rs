@@ -149,15 +149,22 @@ impl Lights {
             return;
         }
         if centers != self.centers {
-            self.centers = centers.to_vec();
-            // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。
-            self.cols.retain(|k, s| {
-                let near = centers.iter().any(|&c| in_light_window(c, *k));
-                if !near {
+            let old = std::mem::replace(&mut self.centers, centers.to_vec());
+            // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。只看走开的中心原来的窗口：
+            // 把全部的列和全部的中心都比一遍，人多时每刻都要好几毫秒（openspec 变更 spread-load）。
+            for c in old.iter().filter(|c| !centers.contains(c)) {
+                for &(dx, dz) in &self.window {
+                    let k = (c.0 + dx, c.1 + dz);
+                    let Some(s) = self.cols.get_mut(&k) else { continue };
+                    if centers.iter().any(|&c| in_light_window(c, k)) {
+                        continue;
+                    }
                     s.lit = false;
+                    if !s.pending && s.light.is_none() && src.column(k.0, k.1).is_none() {
+                        self.cols.remove(&k);
+                    }
                 }
-                s.pending || s.light.is_some() || near || src.column(k.0, k.1).is_some()
-            });
+            }
         }
         while let Ok((x, z, rev, light)) = self.rx.try_recv() {
             self.inflight -= 1;
