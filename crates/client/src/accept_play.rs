@@ -9,6 +9,7 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
+//! - `tap <键>`：按下马上松开，不管这一帧走了几刻都只算一下。`use` 要按住两刻，卡住的那一帧会连着右键几次。
 //! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`，同时按几个用 `+` 连着写。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
@@ -198,6 +199,14 @@ impl App {
                     self.camera.act(*a, true);
                 }
                 p.held = Some((acts, self.camera.game.ticks + ticks));
+                return Ok(None);
+            }
+            "tap" => {
+                let a = key(rest)?;
+                self.camera.act(a, true);
+                self.camera.act(a, false);
+                // 点的这一下下一刻才处理
+                p.held = Some((Vec::new(), self.camera.game.ticks + HOLD));
                 return Ok(None);
             }
             "store" => {

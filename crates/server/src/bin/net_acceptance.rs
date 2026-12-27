@@ -992,12 +992,20 @@ fn beat(server: &mut Server, people: &mut [Client], n: usize, serial: &mut u32) 
     let mut build = || -> Check {
         people[one].act("slot 0")?;
         people[one].until("手里的石头", [0; 3], PATIENCE, |v| v["held"] == "stone")?;
-        people[one].click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "use")?;
+        people[one].click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "tap use")?;
         both(people, "stone")?;
-        people[two].click([x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5], "attack")?;
+        people[two].click([x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5], "tap attack")?;
         both(people, "air")
     };
-    [said, build()]
+    let built = build();
+    [said, built.map_err(|e| format!("{e}；周围不是空的：{:?}", around(server, serial)))]
+}
+
+/// 放和挖的那一格周围，服务器里不是空气的有哪些。
+fn around(server: &mut Server, serial: &mut u32) -> Vec<[i32; 3]> {
+    let [x, y, z] = BUILD;
+    let cells = (0..2).flat_map(|dy| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dz| [x + dx, y + dy, z + dz])));
+    cells.filter(|[x, y, z]| !server.is(&format!("block {x} {y} {z} air"), serial).unwrap_or(false)).collect()
 }
 
 /// 第 `n` 次开箱子（从 1 数起）：头两个人一起开着，一个放一颗钻石进去，箱子里正好有 `n` 颗。
@@ -1045,7 +1053,7 @@ fn far_and_back(server: &mut Server, a: &mut Client, b: &mut Client, serial: &mu
 
     let [x, y, z] = LEFT;
     a.act("slot 0")?;
-    a.click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "use")?;
+    a.click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "tap use")?;
     a.sees_block(LEFT, "stone")?;
 
     stride(b, -1.0)?;
