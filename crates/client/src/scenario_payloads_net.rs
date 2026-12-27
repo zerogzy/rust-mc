@@ -354,14 +354,18 @@ fn 联机开火() {
     let (mut server, mut alice) = armed(&dir, 30);
     let feet = person(&mut server, "Alice", |g| g.player.pos);
     let at = feet + DVec3::Z * 4.0;
+    let cows = |s: &mut DedicatedServer| s.game_mut().mobs.list.iter().filter(|m| m.kind.spec().name == "cow").map(|m| (m.id, m.bbox(), m.health)).collect::<Vec<_>>();
+    // 草地上可能有自然刷出来的，只认召唤的这只
+    let wild = cows(&mut server);
     let out = server.execute_console(&format!("summon minecraft:cow {} {} {}", at.x, at.y, at.z));
-    let cow = |s: &mut DedicatedServer| s.game_mut().mobs.list.iter().find(|m| m.kind.spec().name == "cow").map(|m| (m.id, m.bbox(), m.health));
-    let (_, body, full) = cow(&mut server).unwrap_or_else(|| panic!("前提：有一只牛：{out:?}"));
+    let (id, body, full) = cows(&mut server).into_iter().find(|c| wild.iter().all(|w| w.0 != c.0)).unwrap_or_else(|| panic!("前提：有一只牛：{out:?}"));
     let eye = person(&mut server, "Alice", |g| g.player.pos + DVec3::Y * g.player.eye_height_target() as f64);
     let dir = ((body.min + body.max) * 0.5 - eye).normalize();
     alice.gun(GunAct::Fire { off: false, aiming: true, eye, muzzle: eye + dir * 0.5, dirs: vec![dir], target: None, seen: 12.5 });
     alice.wait(&mut server, "打出去了", |s| gun(s).loaded() == 29);
-    assert!(cow(&mut server).is_none_or(|(_, _, hp)| hp < full), "牛应当掉血");
+    // 打死了就不在了
+    let now = cows(&mut server);
+    assert!(now.iter().all(|c| c.0 != id || c.2 < full), "牛 {id} 应当掉血：从 {eye} 往 {dir} 打，召唤前 {wild:?}，现在 {now:?}");
 }
 
 // mod-payloads / 枪的动作走消息 / 联机装弹和换模式

@@ -152,6 +152,8 @@ mod scenario_player_data;
 #[cfg(test)]
 mod scenario_player_movement;
 #[cfg(test)]
+mod scenario_net_mounts;
+#[cfg(test)]
 mod scenario_save_mods;
 #[cfg(test)]
 mod scenario_mod_effects;
@@ -284,6 +286,8 @@ mod predict;
 mod scenario_block_prediction;
 #[cfg(test)]
 mod scenario_lag_compensation;
+#[cfg(test)]
+mod scenario_lan_guests;
 #[cfg(test)]
 mod scenario_net_wiring;
 mod paths;
@@ -799,6 +803,8 @@ impl App {
     /// 区块数据的变化经连接到副本，再交给光照和网格：画面从这里往后只看到副本有的（openspec 变更 chunk-replica D2）。
     fn deliver_chunks(&mut self) {
         let c = &mut self.camera;
+        self.streamer.light_others();
+        c.local.look(&c.game, self.streamer.near(), guest_view(&self.streamer));
         let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
         // 要把世界里的方块实体全比一遍，所以一帧里没走刻、区块也没变就不比
         if !changes.is_empty() || std::mem::replace(&mut self.shown_tick, c.game.ticks) != c.game.ticks {
@@ -839,6 +845,7 @@ impl App {
             self.streamer.remesh();
         }
         self.shader_switch_frame();
+        self.streamer.others = self.camera.local.server.guest_views(&self.camera.game, guest_view(&self.streamer)).iter().map(|g| world::stream::Center { col: g.1.center, speed: (0.0, 0.0) }).collect();
         self.streamer.update_data(cam_col, speed);
         self.deliver_chunks();
         self.streamer.update_view(cam_col, speed);
@@ -1817,6 +1824,7 @@ impl App {
         let slept = self.camera.game.sleep.is_some();
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
+            self.admit();
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
         self.deliver_chunks();
@@ -5703,6 +5711,12 @@ impl App {
         }
     }
 
+    /// 局域网来客进出世界，离开的写他的存档（openspec 变更 lan-guests）。
+    fn admit(&mut self) {
+        let view = guest_view(&self.streamer);
+        self.camera.admit(self.save.as_mut(), &mut WorldEdit(&mut self.streamer, &self.lod), view);
+    }
+
     /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
     fn end_session(&mut self) {
         if !self.in_world {
@@ -5714,6 +5728,9 @@ impl App {
         }
         // 先让来客知道，再慢慢存盘
         self.camera.game.unpublish();
+        // 来客走了：关掉他开着的容器，存他的文件
+        self.camera.local.receive(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod));
+        self.admit();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
@@ -7342,6 +7359,11 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
 /// 画面用的世界视图（准星、相机碰撞、方块实体的模型）：只读副本递过来的那一份，服务端刚改的要等
 /// [`App::deliver_chunks`] 之后才看得到。
 struct WorldView<'a>(&'a Streamer);
+
+/// 局域网来客最多看多远：仓库按圆加载，圆角的方要比它小一圈，同 `server::dedicated`。
+fn guest_view(s: &Streamer) -> i32 {
+    (s.view() - 1).max(2)
+}
 
 /// 能改方块的世界视图（交互用）。
 pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodStreamer);
