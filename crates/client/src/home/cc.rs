@@ -288,7 +288,8 @@ pub struct CcPage {
     /// 对电脑做了什么，等 `App` 交给 `Game`（联机时发给服务端）。
     pub sent: Vec<CcInput>,
     kind: computer::Kind,
-    out: Option<computer::Out>,
+    /// 画在界面上的屏幕。
+    pub(crate) out: Option<computer::Out>,
     keys: HashSet<i32>,
     last: (i32, i32),
     down: i32,
