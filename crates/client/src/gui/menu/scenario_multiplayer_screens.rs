@@ -241,6 +241,15 @@ impl Ui {
     }
 }
 
+/// 连服务器时报的是玩家自己的设置，不是协议的默认值（视距默认 2）。
+#[test]
+fn joining_tells_the_players_own_settings() {
+    let mut ui = Ui::new(&TempDir::new());
+    (ui.o.render_distance, ui.o.language) = (17, "ja_jp".into());
+    let told = super::servers::client_options(&ui.g, &ui.o).information;
+    assert_eq!((told.view_distance, told.language.as_str()), (17, "ja_jp"));
+}
+
 /// 要选中一行才能点的按钮。
 const NEED_ROW: [Do; 3] = [Do::JoinServer, Do::Open(Page::EditServer), Do::Open(Page::DeleteServer)];
 
