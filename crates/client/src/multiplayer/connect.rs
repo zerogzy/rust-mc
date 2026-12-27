@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
-use net::{Address, ClientConfig, ConnectError, FilePins, Net, Pending, Scheme, ServerAuth, Target};
+use net::{Address, ClientConfig, ConnectError, Net, Pending, Scheme, ServerAuth, Target};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, Protocols, RegistryAccess};
+
+use crate::replica::Replica;
 
 /// 没写端口时用的，和专用服务器的默认值一样。
 pub const DEFAULT_QUIC_PORT: u16 = 25565;
@@ -83,6 +85,8 @@ impl From<ConnectError> for Failure {
 pub struct RemoteSession {
     pub connection: ClientConnection,
     pub registries: Arc<RegistryAccess>,
+    /// 开世界之前收到的都在这里。
+    pub replica: Replica,
 }
 
 pub enum Progress {
@@ -103,9 +107,8 @@ enum State {
 pub struct Connector(State);
 
 impl Connector {
-    pub fn start(net: &Net, pins: Arc<FilePins>, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+    pub fn start(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
         let targets = addresses(address).map_err(|e| Failure::connect(Component::literal(e.to_string())))?;
-        let auth = ServerAuth::Pinned(pins);
         let targets = targets.into_iter().map(|address| Target { address, auth: auth.clone() }).collect();
         let pending = net.connect(targets, ClientConfig::new(protocol::HANDSHAKE_VERSION));
         Ok(Connector(State::Dialing(pending, protocols, Box::new(options))))
@@ -134,8 +137,13 @@ impl Connector {
             joined.is_some()
         });
         if let Some(registries) = joined {
-            let State::LoggingIn(connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
-            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries }));
+            let State::LoggingIn(mut connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
+            // 编号对不上的话，后面的方块和物品全是错的
+            if let Err(reason) = protocol::content::check(&registries) {
+                connection.disconnect(reason.clone());
+                return Progress::Failed(Failure::lost(reason));
+            }
+            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries, replica: Replica::default() }));
         }
         if c.protocol() == Some(ConnectionProtocol::Configuration) {
             *step = Step::Configuring;

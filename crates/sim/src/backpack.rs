@@ -156,6 +156,15 @@ pub fn look(tag: u32) -> Look {
     pack_index(tag).and_then(|i| LOOKS.read().unwrap().get(i).copied()).unwrap_or_default()
 }
 
+/// 联机的客户端没有背包里面的东西，外观是服务器告诉它的。
+pub fn show_look(tag: u32, l: Look) {
+    if let Some(i) = pack_index(tag)
+        && look(tag) != l
+    {
+        set_look(i, l);
+    }
+}
+
 fn set_look(i: usize, l: Look) {
     let mut t = LOOKS.write().unwrap();
     if t.len() <= i {

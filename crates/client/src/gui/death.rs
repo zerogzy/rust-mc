@@ -1,4 +1,4 @@
-//! 死亡界面（原版 DeathScreen 和它的确认页）。没有经验，所以不显示分数。
+//! 死亡界面（原版 DeathScreen 和它的确认页）。
 
 use super::Gui;
 use super::canvas::Canvas;
@@ -10,6 +10,8 @@ pub enum Choice {
 
 pub struct Death {
     message: String,
+    /// 死的时候的分数。
+    score: i32,
     /// 按钮前 20 刻按不动，免得误点。
     pub ticks: u32,
     /// 点了“标题画面”，正在问“确定退出吗”。
@@ -17,8 +19,8 @@ pub struct Death {
 }
 
 impl Death {
-    pub fn new(message: String) -> Self {
-        Self { message, ticks: 0, confirm: false }
+    pub fn new(message: String, score: i32) -> Self {
+        Self { message, score, ticks: 0, confirm: false }
     }
 
     /// 两个按钮：(文字, 位置)。第一个是重生。
@@ -48,6 +50,23 @@ impl Death {
         true
     }
 
+    /// 分数那一行（`deathScreen.score.value`）：(文字, 颜色)，数字是黄色。
+    pub fn score_line(&self, g: &Gui) -> Vec<(String, u32)> {
+        let t = g.tr("deathScreen.score.value");
+        let (before, after) = t.split_once("%s").unwrap_or((&t, ""));
+        vec![(before.to_string(), 0xFFFF_FFFF), (self.score.to_string(), 0xFFFF_FF55), (after.to_string(), 0xFFFF_FFFF)]
+    }
+
+    fn draw_score(&self, g: &mut Gui, cv: &mut Canvas) {
+        let line = self.score_line(g);
+        let w: f32 = line.iter().map(|(s, _)| g.text_width(s)).sum();
+        let mut x = (g.size.0 / 2.0).floor() - (w / 2.0).floor();
+        for (s, color) in &line {
+            g.text(cv, s, x, 100.0, *color, true);
+            x += g.text_width(s);
+        }
+    }
+
     pub fn draw(&self, g: &mut Gui, cv: &mut Canvas) {
         use glam::{Affine2, Vec2};
         let (w, h) = g.size;
@@ -68,6 +87,7 @@ impl Death {
             cv.xf = Some(Affine2::from_scale_angle_translation(Vec2::splat(2.0), 0.0, Vec2::new((cx - tw) * s, 60.0 * s)));
             g.text(cv, &t, 0.0, 0.0, 0xFFFF_FFFF, true);
             cv.xf = None;
+            self.draw_score(g, cv);
         }
         for (label, rect) in self.buttons(g) {
             let t = g.tr(label);

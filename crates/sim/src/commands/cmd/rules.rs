@@ -1,12 +1,12 @@
 //! 改世界规则的命令：`gamerule`、`difficulty`、`defaultgamemode`、`seed`、`tick`、`setworldspawn`、`spawnpoint`，照抄原版 26.3
 //! `GameRuleCommand`、`DifficultyCommand`、`DefaultGameModeCommands`、`SeedCommand`、`TickCommand`、`SetWorldSpawnCommand`、
 //! `SetSpawnCommand`（openspec 变更 commands-rules）。
-//! 改动：规则、难度、刻速在 `Level` 里（`gamerules.rs`、`tickrate.rs`）；只有一个玩家，`spawnpoint` 选到他就是他。
+//! 改动：规则、难度、刻速在 `Level` 里（`gamerules.rs`、`tickrate.rs`）。
 
 use super::{Res, spawnable};
 use crate::commands::args::Ty;
-use crate::commands::entity::EntityId;
 use crate::commands::exec::{Ctx, Run};
+use crate::commands::nbt::java_fixed;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
@@ -118,19 +118,19 @@ fn seed(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
 
 /// `nanosToMilisString`
 fn millis(nanos: u64) -> String {
-    format!("{:.1}", nanos as f32 / 1.0e6)
+    java_fixed((nanos as f32 / 1.0e6) as f64, 1)
 }
 
 fn tick_rate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let rate = a.num("rate")? as f32;
     c.host.level_mut().tick.set_rate(rate);
-    c.success(s, "commands.tick.rate.success", &[&format!("{rate:.1}")]);
+    c.success(s, "commands.tick.rate.success", &[&java_fixed(rate as f64, 1)]);
     Ok(rate as i32)
 }
 
 fn tick_query(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
     let t = c.host.level().tick.clone();
-    let (busy, rate) = (millis(t.average_nanos()), format!("{:.1}", t.rate()));
+    let (busy, rate) = (millis(t.average_nanos()), java_fixed(t.rate() as f64, 1));
     if t.is_sprinting() {
         c.success(s, "commands.tick.status.sprinting", &[]);
         c.success(s, "commands.tick.query.rate.sprinting", &[&rate, &busy]);
@@ -234,13 +234,16 @@ fn set_world_spawn(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 }
 
 fn spawnpoint(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.player_or_self(s, a, "targets")?;
+    let who = c.players_or_self(s, a, "targets")?;
     let (p, yaw, pitch) = place(c, s, a)?;
     let (yaw, pitch) = (wrap_degrees(yaw), pitch.clamp(-90.0, 90.0));
-    c.host.set_respawn(p, yaw, pitch);
-    let who = c.name(EntityId::Player);
-    c.success(s, "commands.spawnpoint.success.single", &[&p.x.to_string(), &p.y.to_string(), &p.z.to_string(), &float(yaw), &float(pitch), "minecraft:overworld", &who]);
-    Ok(1)
+    let tally = c.each(&who, |c| {
+        c.host.set_respawn(p, yaw, pitch);
+        Ok(1)
+    })?;
+    let at = [p.x.to_string(), p.y.to_string(), p.z.to_string(), float(yaw), float(pitch), "minecraft:overworld".to_string()];
+    let keys = ["commands.spawnpoint.success.single", "commands.spawnpoint.success.multiple"];
+    tally.send(c, s, None, keys, |who, _| at.iter().cloned().chain([who.to_string()]).collect())
 }
 
 /// `Mth.wrapDegrees`

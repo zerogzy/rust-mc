@@ -25,6 +25,10 @@ pub struct DedicatedServerProperties {
     pub simulation_distance: i32,
     pub level_name: String,
     pub level_seed: String,
+    /// 新世界用哪个世界预设，小写。
+    pub level_type: String,
+    /// 超平坦的设置，JSON。
+    pub generator_settings: String,
     /// `GameType` 的编号，0～3。
     pub gamemode: u8,
     pub force_gamemode: bool,
@@ -37,6 +41,8 @@ pub struct DedicatedServerProperties {
     pub player_idle_timeout: i32,
     pub enable_status: bool,
     pub hide_online_players: bool,
+    /// 实体的跟踪范围打几折，百分比，10～1000。
+    pub entity_broadcast_range_percentage: i32,
     pub pause_when_empty_seconds: i32,
     pub spawn_protection: i32,
     pub allow_flight: bool,
@@ -51,7 +57,7 @@ pub struct DedicatedServerProperties {
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
     pub rmc_quic: bool,
-    /// 账号服务器的地址；空的没有，`online-mode=true` 也验证不了。
+    /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
 }
 
@@ -90,6 +96,8 @@ impl DedicatedServerProperties {
             simulation_distance: s.int("simulation-distance", 10),
             level_name: s.string("level-name", "world"),
             level_seed: s.string("level-seed", ""),
+            level_type: s.get("level-type", |v| Some(v.to_lowercase()), String::clone, "minecraft:normal".to_owned()),
+            generator_settings: s.string("generator-settings", "{}"),
             // 超出范围的编号：`GameType.byId` 归到 0，`Difficulty.byId` 绕回来
             gamemode: s.named("gamemode", &GAME_TYPES, |n| if (0..4).contains(&n) { n as u8 } else { 0 }, 0),
             force_gamemode: s.boolean("force-gamemode", false),
@@ -100,6 +108,12 @@ impl DedicatedServerProperties {
             player_idle_timeout: s.int("player-idle-timeout", 0),
             enable_status: s.boolean("enable-status", true),
             hide_online_players: s.boolean("hide-online-players", false),
+            entity_broadcast_range_percentage: s.get(
+                "entity-broadcast-range-percentage",
+                |v| v.parse::<i32>().ok().map(|n| n.clamp(10, 1000)),
+                i32::to_string,
+                100,
+            ),
             pause_when_empty_seconds: s.int("pause-when-empty-seconds", 60),
             spawn_protection: s.int("spawn-protection", 16),
             allow_flight: s.boolean("allow-flight", false),
@@ -396,7 +410,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 35);
+        assert_eq!(keys.len(), 38);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -407,6 +421,10 @@ mod tests {
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",
+            "entity-broadcast-range-percentage=100",
+            // 值里的冒号写出来带反斜杠，同 `Properties.store`
+            "level-type=minecraft\\:normal",
+            "generator-settings={}",
         ] {
             assert!(has_line(&text, line), "没有 {line}：\n{text}");
         }

@@ -52,7 +52,7 @@ impl ClientOptions {
             brand: "rust-mc".into(),
             mods: Vec::new(),
             known_packs: Vec::new(),
-            registries: Arc::default(),
+            registries: crate::content::registries(),
             modded_features: Vec::new(),
             timeouts: Timeouts::default(),
             connection: ConnectionOptions::default(),
@@ -165,6 +165,11 @@ impl ClientConnection {
 
     pub fn send<T: Any + Send + Sync>(&self, packet: T) -> Result<(), SendError> {
         self.handle().send(packet)
+    }
+
+    /// 发一个已经包好的，见 [`ConnectionHandle::send_any`]。
+    pub fn send_any(&self, packet: crate::AnyPacket) -> Result<(), SendError> {
+        self.handle().send_any(packet)
     }
 
     /// 照 NeoForge `ClientPacketDistributor.sendToServer`。
