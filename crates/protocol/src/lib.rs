@@ -30,9 +30,9 @@ mod uuid;
 /// 内容照哪个版本的原版，服务器列表里显示它。
 pub const GAME_VERSION: &str = "26.3";
 /// 协议的版本，包或者编码改得两边对不上时加一。
-pub const PROTOCOL_VERSION: i32 = 23;
+pub const PROTOCOL_VERSION: i32 = 25;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。
-pub const HANDSHAKE_VERSION: &str = "26.3/23";
+pub const HANDSHAKE_VERSION: &str = "26.3/25";
 /// 客户端是别的服务器用 `transfer` 转过来的，照 `ClientIntent.TRANSFER`：握手时自带的数据（`net::ClientConfig::payload`）写它，
 /// 平常是空的。
 pub const TRANSFER_INTENT: &[u8] = b"transfer";
@@ -49,7 +49,7 @@ pub use info::{
     ProtocolError, ProtocolInfo, ProtocolInfoBuilder, Received, UnboundProtocol,
 };
 pub use negotiation::{ModDifference, ModInfo, NegotiableNetworkComponent, NegotiationFailure, negotiate};
-pub use packets::{ClientInformation, Protocols};
+pub use packets::{ClientInformation, Protocols, ResourcePackAction, ResourcePackPush, ResourcePackResponse};
 pub use payload::{
     AnyPayload, CustomPacketPayload, HandlerFn, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
     RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError,
