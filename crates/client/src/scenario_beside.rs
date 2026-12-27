@@ -15,7 +15,7 @@ use world::lod::LodStreamer;
 use world::stream::Streamer;
 
 use crate::WorldEdit;
-use crate::beside::{Beside, wait_login};
+use crate::beside::{Beside, PanelWorld, wait_login};
 use crate::camera::Controller;
 use crate::options::Act;
 use crate::replica::{Replica, chunk};
@@ -129,6 +129,7 @@ fn 进到自己的世界() {
 }
 
 // integrated-server / 世界在自己的线程上走 / 挖一格：当场没了，服务端也认
+// chunk-replica / 单人的区块经内存连接当场送到 / 在自己的线程上挖一格
 #[test]
 fn 挖一格() {
     let dir = TempDir::new();
@@ -190,6 +191,189 @@ fn 停住() {
     assert_eq!(ticks(&s), stopped, "停着");
     s.c.local.beside.as_mut().unwrap().pause(false);
     s.wait("接着走", |s| ticks(s) > stopped);
+}
+
+// integrated-server / 手里的世界照抄刻数和天色 / 夜里下雨
+#[test]
+fn 影子的刻数和天色() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    assert_eq!(s.c.game.lv.sky_darken(), 0, "前提：中午");
+    s.beside().post(|g, _| {
+        g.time.set(18_000.0);
+        g.lv.weather.set(1, 100_000);
+    });
+    s.wait("天黑了、下雨了", |s| s.c.game.lv.is_night() && s.c.game.lv.weather.is_raining());
+    let from = s.c.game.lv.time;
+    s.wait("刻数在走", |s| s.c.game.lv.time > from + 5);
+    let there = s.beside().on_server(|g, _| g.lv.time).unwrap();
+    let here = s.c.game.lv.time;
+    assert!(here.abs_diff(there) < 100, "和服务端的是同一个数：这边 {here}，那边 {there}");
+}
+
+// integrated-server / 开发面板改服务端的世界 / 拖时刻、改倍速、换天气
+#[test]
+fn 面板() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    // 画了一帧，什么也没动：服务端的不变
+    let old = PanelWorld::of(&s.c);
+    old.clone().apply(&old, &mut s.c);
+    let look = |s: &Single| s.beside().on_server(|g, _| (g.time.now(), g.time.speed, g.time.paused, g.lv.weather.raining)).unwrap();
+    let (t, speed, paused, raining) = look(&s);
+    assert!((6000.0..7000.0).contains(&t) && speed == 1.0 && !paused && !raining, "{t} {speed} {paused} {raining}");
+
+    let old = PanelWorld::of(&s.c);
+    let mut new = old.clone();
+    new.time.set(13_000.0);
+    (new.time.speed, new.time.paused) = (50.0, true);
+    new.weather.set(2, 18_000);
+    new.apply(&old, &mut s.c);
+    assert_eq!(look(&s), (13_000.0, 50.0, true, true));
+    s.wait("画面上也是", |s| s.c.replica.level.clock.now() == 13_000.0 && s.c.replica.level.weather.raining);
+
+    // 只松开暂停：时刻从停着的地方接着走，不倒回去
+    let old = PanelWorld::of(&s.c);
+    assert!(old.time.speed == 50.0 && old.time.paused, "面板记得上次改的");
+    let mut new = old.clone();
+    new.time.paused = false;
+    new.apply(&old, &mut s.c);
+    s.wait("按 50 倍走", |s| s.c.replica.level.clock.now() > 13_500.0);
+    assert!(look(&s).3, "天气没动");
+}
+
+// player-state / 睡觉由服务端说 / 躺下，点起床
+#[test]
+fn 睡觉() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let head = s.c.game.player.pos.floor().as_ivec3() + glam::IVec3::X * 2;
+    let r = world::blocks::reg();
+    let bed = |part| r.with(r.with(id("red_bed"), "facing", "north"), "part", part);
+    let cells = [(head.to_array(), bed("head")), ((head + glam::IVec3::Z).to_array(), bed("foot"))];
+    s.beside().post(move |g, w| {
+        w.apply(&cells);
+        g.time.set(18_000.0);
+        g.sleep = Some((head, 0));
+    });
+    s.wait("躺下了，屏幕在变黑", |s| s.c.game.sleep.is_some_and(|b| b.0 == head) && s.c.game.sleep_timer > 5);
+    s.c.get_up(&mut WorldEdit(&mut s.st, &s.lod));
+    assert!(s.c.game.sleep.is_some(), "服务端说了才起来");
+    s.wait("起来了", |s| s.c.game.sleep.is_none());
+    assert_eq!(s.beside().on_server(|g, _| g.sleep), Some(None));
+    s.wait("站到服务端说的床边", |s| {
+        let there = s.beside().on_server(|g, _| g.player.pos).unwrap();
+        there.distance(s.c.game.player.pos) < 0.5
+    });
+}
+
+// player-state / 烟花的推力 / 两枚
+#[test]
+fn 烟花的推力() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    s.beside().post(|g, _| {
+        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 40, rider: g.id, angled: false };
+        g.lv.rockets.extend([rocket; 2]);
+    });
+    s.wait("两枚在推", |s| s.c.game.player.boost == 2);
+    s.wait("烧完了", |s| s.c.game.player.boost == 0);
+}
+
+// integrated-server / 指南针指向世界出生点 / 改出生点
+#[test]
+fn 指南针() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    assert_eq!(s.beside().on_server(|g, _| g.world_spawn), Some(None), "前提：超平坦世界一开始没有出生点");
+    assert_eq!(s.c.game.world_spawn, None, "没有就不发，两边都当原点");
+    for at in [glam::IVec3::new(20, 64, 20), glam::IVec3::new(300, 70, -40)] {
+        s.beside().post(move |g, _| g.world_spawn = Some(at));
+        s.wait("设了、改了都知道", |s| s.c.game.world_spawn == Some(at));
+        assert_eq!(s.beside().on_server(|g, _| g.home()), Some(s.c.game.home()), "指南针指的地方一样");
+    }
+}
+
+// net-commands / 聊天栏的一行走上行包 / 在自己的线程上执行命令
+#[test]
+fn 执行命令() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    s.c.send_line("/setblock 3 100 3 minecraft:gold_block");
+    s.wait("放上了，画面上也看得到", |s| s.st.store.block(3, 100, 3) == Some(id("gold_block")));
+    s.wait("说了结果", |s| s.c.take_lines(&|k, _| k.to_string()).iter().any(|l| l.0.contains("commands.setblock.success")));
+}
+
+// net-commands / 补全读收到的命令树 / 在自己的线程上问服务端
+#[test]
+fn 补全问服务端() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let pack = dir.0.join("World").join("datapacks").join("rmc-test-pack");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#).unwrap();
+    let enabled = |s: &Single| s.beside().on_server(|g, _| g.cmd.engine.packs().is_enabled("file/rmc-test-pack")).unwrap();
+    s.c.send_line("/reload");
+    s.wait("数据包启用了", |s| enabled(s));
+    s.c.send_line("/datapack disable \"file/rmc-test-pack\"");
+    s.wait("数据包停用了", |s| !enabled(s));
+
+    let hints = |s: &Single| crate::commands::hints("datapack enable", &s.c);
+    let has = |s: &Single| hints(s).iter().any(|h| h == "\"file/rmc-test-pack\"");
+    assert!(!has(&s), "还没问");
+    assert!(s.c.replica.commands.ask().is_some_and(|p| s.c.local.connection.send(p).is_ok()), "有要问的");
+    s.wait("回答到了", |s| has(s));
+    assert!(s.c.replica.commands.ask().is_none(), "只问一次");
+}
+
+// block-entity-sync / 单人的方块实体同一刻送到 / 在自己的线程上
+#[test]
+fn 方块实体() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let at = glam::IVec3::new(3, 100, 3);
+    s.put(at.to_array(), "oak_sign");
+    s.beside().post(move |g, _| _ = g.lv.entities.insert(at, crate::scenario_block_entity_sync::sign("你好")));
+    s.wait("字到了", |s| s.c.replica.block_entities.get(at) == Some(&crate::scenario_block_entity_sync::sign("你好")));
+}
+
+// integrated-server / 占位的世界不读数据包 / 没读
+#[test]
+fn 占位的世界不读数据包() {
+    let o = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared());
+    let engine = &o.camera.game.cmd.engine;
+    assert!(engine.functions().is_empty() && engine.gaps().is_empty() && engine.failed().is_empty());
+    assert!(engine.packs().jar().is_none(), "官方 jar 也没打开");
+    assert!(o.save.is_none(), "不碰存档");
+}
+
+// integrated-server / 单人默认在自己的线程上 / 平常玩、跑分、老的测试视图
+#[test]
+fn 默认() {
+    let args = crate::Args::default;
+    assert!(args().beside(&["appleskin"]), "平常玩");
+    assert!(crate::Args { world: Some("甲".into()), ..args() }.beside(&[]));
+    assert!(crate::Args { bench: Some(10.0), offscreen: true, ..args() }.beside(&[]), "跑分量的是玩家用的那条路");
+    let old = [
+        crate::Args { ui_test: Some("thunder".into()), ..args() },
+        crate::Args { test_walk: true, ..args() },
+        crate::Args { test_edit: true, ..args() },
+        crate::Args { fly: Some(30.0), ..args() },
+        crate::Args { phys_ships: Some(8), ..args() },
+    ];
+    assert!(old.iter().all(|a| !a.beside(&[])), "直接改手里的世界的那些");
+    assert!(crate::Args { server_thread: Some(true), test_walk: true, ..args() }.beside(&[]), "写了的照写的");
+    assert!(!crate::Args { server_thread: Some(false), ..args() }.beside(&[]));
+}
+
+// integrated-server / 单人默认在自己的线程上 / 装着联机时还缺功能的模组
+#[test]
+fn 有缺口的模组() {
+    let args = crate::Args::default;
+    for (id, what) in crate::beside::GAPS {
+        assert!(!args().beside(&["appleskin", id]), "{id} 还缺{what}");
+        assert!(crate::Args { server_thread: Some(true), ..args() }.beside(&[id]), "写了的照写的");
+    }
 }
 
 // integrated-server / 平常的一帧不进服务端线程 / 源码里没有

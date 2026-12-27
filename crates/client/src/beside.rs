@@ -1,8 +1,9 @@
-//! 单人的服务端在自己的线程上（`--server-thread`，openspec 变更 server-thread D7）：进世界、每帧的来往、退世界。
+//! 单人的服务端在自己的线程上（openspec 变更 server-thread D7、server-thread-default）：进世界、每帧的来往、退世界。
 //!
 //! 这时单人走的就是连别人服务器的那条路：`Game` 是影子，挖、放、移动先预测，画面从副本读。只有这里写的几样不一样：
 //! 光照、远景、地图的数据由服务端直接递过来（[`Extras`]），能暂停，退出时等它存完。
 
+use crate::camera::Controller;
 use crate::gui::menu::NewWorld;
 use crate::replica::{Replica, chunk, deliver, down};
 use crate::{App, hooks, paths, session, who};
@@ -10,11 +11,12 @@ use ::game::Game;
 use ::game::access::Any;
 use glam::DVec3;
 use protocol::ClientConnection;
-use server::integrated::{Extras, Opening, Started};
+use server::integrated::{Extras, Opening, Speakers, Started};
 use server::world::StoreEdit;
 use server::world::session::Place;
 use server::{IntegratedServer, Lan, WorldSetup};
 use sim::player::GameMode;
+use sim::weather::Weather;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use world::lod::LodStreamer;
@@ -23,16 +25,50 @@ use world::stream::Streamer;
 /// 服务端开好以后，等它说自己是谁、在哪，最多多久。只是防止卡死。
 const LOGIN: Duration = Duration::from_secs(60);
 
+/// 联机时还缺功能的模组：（编号，缺什么）。装着其中任何一个，单人就还在同一条线程上走，谁都不丢功能。
+/// 补好一条就删一条；一个模组的几条都删了，装着它也走新路。细节在 `docs/待办.md`「模组联机时缺的」。
+pub const GAPS: &[(&str, &str)] = &[
+    // 椅子、沙发、马桶坐上去没有坐姿，人还能走
+    ("refurbished_furniture", "坐姿"),
+    // 扳手指着接线点不高亮，也没有连线预览
+    ("refurbished_furniture", "接线点"),
+    // 凳子、长椅、垃圾桶
+    ("kaleidoscope_cookery", "坐姿"),
+    // 厨具架快捷键总说找不到
+    ("kaleidoscope_cookery", "厨具架"),
+    // 酒馆的座位
+    ("kaleidoscope_tavern", "坐姿"),
+    // 工具箱、工程师手册、勘测结果右键打不开
+    ("immersiveengineering", "随身界面"),
+    // 电压表没有读数
+    ("immersiveengineering", "电压表"),
+    // 投影仪右键打不开
+    ("immersivepetroleum", "随身界面"),
+    // 指着蜂箱时的三行字总说 0 只
+    ("farmers_dislikes", "蜂箱"),
+    // 右键和按键打开的背包。debase 说已经做了，复查过再删
+    ("sophisticatedbackpacks", "背包"),
+    // 搬不起来。debase 说已经做了，复查过再删
+    ("carryon", "搬东西"),
+];
+
+/// `mods` 里有没有联机时还缺功能的。
+pub fn has_gap(mods: &[&str]) -> bool {
+    GAPS.iter().any(|(id, _)| mods.contains(id))
+}
+
 /// 同进程、在自己线程上的服务端。丢掉时存盘、关掉。
 pub struct Beside {
     server: IntegratedServer,
     extras: Receiver<Extras>,
     paused: bool,
+    /// 世界里开着的电脑，放它们的声音用。
+    pub speakers: Option<Speakers>,
 }
 
 impl Beside {
     pub fn new(server: IntegratedServer, extras: Receiver<Extras>) -> Beside {
-        Beside { server, extras, paused: false }
+        Beside { server, extras, paused: false, speakers: None }
     }
 
     /// 要不要停；变了才说。对局域网开放着的由服务端自己决定不停。
@@ -69,6 +105,59 @@ impl Beside {
     /// 存好、关掉，都做完了才返回。
     pub fn close(self) {
         self.server.close();
+    }
+}
+
+/// 开发面板能改的时刻和天气。
+#[derive(Clone)]
+pub(crate) struct PanelWorld {
+    pub time: ::game::time::Time,
+    pub weather: Weather,
+}
+
+impl PanelWorld {
+    /// 面板上显示、给它改的。
+    pub fn of(c: &Controller) -> PanelWorld {
+        let mut w = PanelWorld { time: c.game.time.clone(), weather: c.game.lv.weather.clone() }; // 权威的那一份
+        if c.local.beside.is_some() {
+            // 倍速和停没停只有面板改，影子里记着；别的看副本
+            w.time.set(c.replica.level.clock.now());
+            w.weather = c.replica.level.weather.clone();
+        }
+        w
+    }
+
+    /// 面板画完了，`old` 是画之前的。
+    pub fn apply(self, old: &PanelWorld, c: &mut Controller) {
+        if let Some(b) = &c.local.beside
+            && let Some(f) = self.changes(old)
+        {
+            b.post(move |g, _| f(g));
+        }
+        (c.game.time, c.game.lv.weather) = (self.time, self.weather); // 权威的那一份
+    }
+
+    /// 和 `old` 比改了什么，照着改服务端的；没动过的不碰（画的时候服务端那边还在走）。没改是 None。
+    fn changes(&self, old: &PanelWorld) -> Option<impl FnOnce(&mut Game) + Send + 'static> {
+        let now = (self.time.now() != old.time.now()).then(|| self.time.now());
+        let (speed, paused) = (self.time.speed, self.time.paused);
+        let pace = (speed, paused) != (old.time.speed, old.time.paused);
+        let sky = |w: &Weather| (w.raining, w.thundering, w.rain_time, w.thunder_time);
+        let weather = (sky(&self.weather) != sky(&old.weather)).then(|| sky(&self.weather));
+        (now.is_some() || pace || weather.is_some()).then(|| {
+            move |g: &mut Game| {
+                if let Some(t) = now {
+                    g.time.set(t);
+                }
+                if pace {
+                    (g.time.speed, g.time.paused) = (speed, paused);
+                }
+                if let Some((raining, thundering, rain_time, thunder_time)) = weather {
+                    let w = &mut g.lv.weather; // 权威的那一份
+                    (w.raining, w.thundering, w.rain_time, w.thunder_time) = (raining, thundering, rain_time, thunder_time);
+                }
+            }
+        })
     }
 }
 
@@ -145,10 +234,13 @@ impl App {
         // 面板上的倍速换世界不变
         let (speed, still) = (self.camera.game.time.speed, self.args.time.is_some()); // 权威的那一份
         server.post(move |g, _| (g.time.speed, g.time.paused) = (speed, still));
+        if new.is_some() {
+            server.save(); // 马上落盘，世界列表里才看得到
+        }
         let mut replica = Replica { chunk: chunk::Chunks::beside(terrain.height()), ..Default::default() };
         wait_login(&server, &mut connection, &mut replica)?;
 
-        let mut o = self.shadow_world(self.view)?;
+        let mut o = session::shadow(self.view, &self.pools, &self.options, hooks);
         (o.seed, o.name) = (seed, name);
         o.streamer = Streamer::beside(terrain.clone(), self.view, self.pools.clone());
         o.lod = LodStreamer::new(terrain.clone(), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());
@@ -170,6 +262,10 @@ impl App {
             }
             if let Some(net) = e.wires {
                 self.camera.game.lv.wirenet = net;
+            }
+            self.camera.tips.extend(e.tips);
+            if let Some(b) = self.camera.local.beside.as_mut().filter(|_| e.speakers.is_some()) {
+                b.speakers = e.speakers;
             }
         }
     }

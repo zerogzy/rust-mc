@@ -22,7 +22,7 @@ const SIGN: IVec3 = IVec3::new(3, 40, 3);
 const FIRE: IVec3 = IVec3::new(5, 40, 3);
 const MACHINE: IVec3 = IVec3::new(7, 40, 3);
 
-fn sign(text: &str) -> BlockEntity {
+pub(crate) fn sign(text: &str) -> BlockEntity {
     let mut s = Sign { color: [3, 0], glow: [true, false], ..Default::default() };
     s.text[0][1] = text.into();
     s.text[1][3] = "背面".into();

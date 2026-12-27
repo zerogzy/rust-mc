@@ -60,7 +60,7 @@ fn saves() -> PathBuf {
 pub(crate) fn prepare(a: &mut crate::Args) {
     if a.ui_test.as_deref().is_some_and(|m| m.starts_with("beside:")) {
         a.world = Some(WORLD.into());
-        a.server_thread = true;
+        a.server_thread = Some(true);
         if a.ui_test.as_deref() == Some("beside:far") {
             (a.view, a.lod) = (Some(8), Some(5));
         }
