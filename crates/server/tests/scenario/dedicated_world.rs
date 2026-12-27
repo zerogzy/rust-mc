@@ -159,6 +159,7 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    entities: server::sync::block_entity::Reader,
     /// 告示牌正面第一行的字。
     signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
@@ -186,7 +187,7 @@ impl Chunks {
             self.cols.insert(at, col);
             self.loads.push(at);
         } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
-            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+            for (at, entity) in self.entities.read(b.body.bytes()).unwrap() {
                 match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
                     Some(text) => self.signs.insert(at, text),
                     None => self.signs.remove(&at),
@@ -558,6 +559,20 @@ fn 单人的存档拿来开服() {
     let kept = read_json(&host_file);
     assert_eq!(diamonds(&kept), (json!("minecraft:diamond"), json!(7)));
     assert_eq!(kept, before, "房主没来过，他的文件不该变");
+}
+
+// commands-world-rules / 强制加载的区块 / 远处照样走：专用服务器上离人 40 个区块的列加载着，去掉以后卸掉
+#[test]
+fn 强制加载的列() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let far = [40 * 16 + 3, 63, 3];
+    assert_eq!(server.block(far[0], far[1], far[2]), None, "前提：太远，平常不加载");
+    server.game_mut().lv.forceloads.insert((40, 0));
+    loaded(&mut server, &mut [&mut alice], far);
+    server.game_mut().lv.forceloads.clear();
+    wait(&mut server, &mut [&mut alice], "去掉以后卸掉", |s, _| s.block(far[0], far[1], far[2]).is_none());
 }
 
 // dedicated-server / 带着世界 / 没有人时停下

@@ -28,16 +28,20 @@ use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
 use server::payloads::Down;
 use sim::uses::Menu;
+use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    /// 各实体上次发来在哪：网络上的只说差多少。
+    pub(crate) poses: Poses,
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
@@ -90,6 +94,7 @@ impl Replica {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
+                self.poses.clear();
                 self.objects = Default::default();
                 self.cracks.clear();
                 self.maps.clear();
@@ -120,6 +125,8 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
+        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+        let p = moved.as_ref().unwrap_or(p);
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
@@ -178,6 +185,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);
     }
+    if let Some(a) = to.chunk.ask.take() {
+        let _ = connection.send(a);
+    }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()
     {
@@ -189,8 +199,11 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
 pub struct Local {
     pub server: Server,
     pub connection: ClientConnection,
-    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
+    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。单人的服务端在自己的
+    /// 线程上时也是。
     pub remote: bool,
+    /// 单人的服务端在自己的线程上（openspec 变更 server-thread），`remote` 也是 true。
+    pub beside: Option<crate::beside::Beside>,
     /// 有局域网来客时：自己周围的那一片，来客各自的视野（openspec 变更 lan-guests）。没有来客时加载着的都是自己的。
     near: Option<View>,
     guests: Vec<(u32, View)>,
@@ -203,7 +216,7 @@ pub struct Local {
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
+        Ok(Local { server, connection, remote: false, beside: None, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
     }
 
     /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
@@ -245,6 +258,10 @@ impl Local {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            // 同进程的服务端自己从队列里取
+            if self.beside.is_some() {
+                return;
+            }
             for (kind, value) in game.lv.hooks.take_payloads_to_server() {
                 server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
             }

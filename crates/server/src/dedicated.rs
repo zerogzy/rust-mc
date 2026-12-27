@@ -5,6 +5,7 @@ mod commands;
 pub(crate) mod level;
 mod query;
 mod rcon;
+mod resource_pack;
 mod watchdog;
 
 use std::fmt;
@@ -18,7 +19,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -200,9 +201,10 @@ impl DedicatedServer {
         // 端口绑上了才碰世界，照原版的次序：同一个目录开第二个服务器时不会动到它
         let (level, level_warnings) =
             Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
+        let (resource_pack, pack_warnings) = resource_pack::info(&properties);
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), resource_pack, ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -222,7 +224,7 @@ impl DedicatedServer {
             properties,
         };
         state.info(format!("启动服务器，版本 {GAME_VERSION}"));
-        warnings.into_iter().chain(level_warnings).for_each(|w| state.warn(w));
+        warnings.into_iter().chain(level_warnings).chain(pack_warnings).for_each(|w| state.warn(w));
         state.info(format!("打开世界 {}，种子 {}", state.properties.level_name, level.seed()));
         match load_icon(&dir.join("server-icon.png")) {
             Ok(icon) => state.favicon = icon,
@@ -338,6 +340,7 @@ impl DedicatedServer {
                     if packet.get::<ServerboundChunkBatchReceived>().is_some()
                         || packet.get::<ServerboundLevelGeneratorReady>().is_some()
                         || packet.get::<ServerboundLevelFar>().is_some()
+                        || packet.get::<ServerboundLevelSketchWanted>().is_some()
                         || packet.get::<ServerboundLevelChunkWanted>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
                 ServerEvent::Packet { connection, packet } => {

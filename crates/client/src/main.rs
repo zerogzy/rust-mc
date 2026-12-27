@@ -28,6 +28,8 @@ mod cc_audio;
 mod bplines;
 mod ieanim;
 mod ieoverlay;
+mod beside;
+mod beside_play;
 mod camera;
 mod far;
 mod conveyor;
@@ -287,6 +289,10 @@ mod scenario_player_skin;
 #[cfg(test)]
 mod scenario_multiplayer;
 #[cfg(test)]
+mod scenario_beside;
+#[cfg(test)]
+mod scenario_server_packs;
+#[cfg(test)]
 mod scenario_remote_world;
 #[cfg(test)]
 mod scenario_payloads_net;
@@ -434,6 +440,8 @@ struct Args {
     normal: bool,
     /// 世界名（saves/<名字>）；自动测试默认不读写存档，除非明确给了名字。
     world: Option<String>,
+    /// 单人的服务端在自己的线程上（openspec 变更 server-thread）；还不是默认的。
+    server_thread: bool,
     /// 测试、基准：加载完后在相机周围放这么多艘随机船（phys）；phys_sea = 放在相机脚下的水面上，否则从空中落下。
     phys_ships: Option<usize>,
     phys_sea: bool,
@@ -477,7 +485,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: false, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -501,6 +509,7 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
+            "--server-thread" => a.server_thread = true,
             // 启动时 mods_arg、modconfig 已经读过
             "--mods" | "--config" => drop(it.next()),
             // 启动时 java_mods::options 已经读过
@@ -530,6 +539,7 @@ fn parse_args() -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
     shader_view::prepare(&mut a);
@@ -748,6 +758,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 单人的服务端在自己的线程上时的试玩（`--ui-test beside:<哪一个>`，见 `beside_play.rs`）。
+    beside_play: Option<beside_play::BesidePlay>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -837,6 +849,8 @@ impl App {
         for (p, id) in c.game.lv.cover_changes.drain() {
             self.streamer.cover(p.to_array(), id);
         }
+        // 要在收包之前取，见 `server::integrated::Extras`
+        let extras = c.local.beside.as_ref().map(|b| b.take()).unwrap_or_default();
         let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
         // 要把世界里的方块实体全比一遍，所以一帧里没走刻、区块也没变就不比
         if !changes.is_empty() || std::mem::replace(&mut self.shown_tick, c.game.ticks) != c.game.ticks {
@@ -846,7 +860,10 @@ impl App {
         let mut climates = Vec::new();
         if c.remote() {
             climates.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(k, _) = c { Some(*k) } else { None }));
-            if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
+            if c.local.beside.is_some() {
+                // 改过哪里由 `extras` 说
+                c.replica.chunk.learned.clear();
+            } else if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
                 self.tint = tint::ClimateTint::new(&terrain);
                 self.map.looks_changed();
             }
@@ -856,6 +873,11 @@ impl App {
             if let Some(climate) = self.camera.replica.chunk.climate(k.0, k.1) {
                 self.streamer.store.set_climate(k, climate);
             }
+        }
+        self.use_extras(extras);
+        // 这一帧到这里发的包，叫它现在就办
+        if let Some(b) = &self.camera.local.beside {
+            b.wake();
         }
     }
 
@@ -1062,7 +1084,11 @@ impl App {
 
     /// 推进世界一帧（菜单打开时停住），算出要画的东西。
     fn world_frame(&mut self, el: &Quit, now: Instant, dt: f32) -> (FrameInput, gfx::Environment) {
-        let dt = if self.frozen() { 0.0 } else { dt };
+        let frozen = self.frozen();
+        if let Some(b) = self.camera.local.beside.as_mut() {
+            b.pause(frozen);
+        }
+        let dt = if frozen { 0.0 } else { dt };
         // 基准：加载完以后原地转视角（旁观模式，不受重力）。
         if let BenchPhase::Measuring(since) = self.bench {
             let t = (now - since).as_secs_f32();
@@ -1071,7 +1097,7 @@ impl App {
             self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
         }
         // 界面自测：加载完以后塞些东西、打开界面（给截图检查用）。
-        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none())
+        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none() && !m.starts_with("beside:"))
             && self.load_done.is_some()
             && self.edit_test.0 == 0
         {
@@ -1734,7 +1760,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none() && self.beside_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
@@ -4980,6 +5006,7 @@ impl App {
         }
         self.last_sim = Some(now);
         self.packs_play_frame(el);
+        self.server_pack_frame();
         self.packs_frame();
 
         if let Ok(p) = self.panorama.try_recv()
@@ -5001,6 +5028,7 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.beside_play();
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
@@ -5352,6 +5380,11 @@ impl App {
                     eprintln!("截图没存上：{e}");
                     std::process::exit(1);
                 }
+                if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) {
+                    self.end_session();
+                    beside_play::clean();
+                    std::process::exit(1);
+                }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
                 if self.win_play.as_ref().is_some_and(|p| p.errors > 0)
                     || self.ent_play.as_ref().is_some_and(|p| p.errors > 0)
@@ -5642,9 +5675,11 @@ impl App {
         if self.far_levels() == 0 { 0.0 } else { world::lod::radius(self.lod.base, self.lod_levels) }
     }
 
-    /// 远景画几级。连着别的服务器、手里还没有它的地形时没有远景（openspec 变更 remote-far）。
+    /// 远景画几级。连着别的服务器、手里什么地形也没有时没有远景（openspec 变更 remote-far、remote-sketch）。
     fn far_levels(&self) -> u32 {
-        if self.in_world && self.camera.remote() && !self.far.ready() { 0 } else { self.lod_levels }
+        // 单人的服务端在自己的线程上：地形一开始就有
+        let waiting = self.in_world && self.camera.remote() && self.camera.local.beside.is_none() && !self.far.ready();
+        if waiting { 0 } else { self.lod_levels }
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
@@ -5680,6 +5715,18 @@ impl App {
     fn start_remote(&mut self, s: multiplayer::connect::RemoteSession) -> Result<(), String> {
         let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
         let view = self.view.min(s.replica.chunk.radius.max(2));
+        let mut o = self.shadow_world(view)?;
+        o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
+        o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
+        let mut replica = s.replica;
+        replica.generator.pools = Some(self.pools.clone());
+        o.camera.join(s.connection, replica);
+        self.map.reset(None);
+        self.enter_world(o)
+    }
+
+    /// 世界在服务端那边时，这边占位的：不读写存档，地形、区块由调用的人换上。
+    pub(crate) fn shadow_world(&self, view: i32) -> Result<session::Opened, String> {
         let root = paths::saves();
         let cfg = session::Config {
             root: &root,
@@ -5696,14 +5743,7 @@ impl App {
             time: None,
             hooks: hooks::shared(),
         };
-        let mut o = session::open(&cfg, None, None, "")?;
-        o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
-        o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
-        let mut replica = s.replica;
-        replica.generator.pools = Some(self.pools.clone());
-        o.camera.join(s.connection, replica);
-        self.map.reset(None);
-        self.enter_world(o)
+        session::open(&cfg, None, None, "")
     }
 
     /// 换成打开好的这个世界。
@@ -5778,6 +5818,16 @@ impl App {
             return self.close_world();
         }
         let Some(why) = self.camera.replica.lost.take() else { return };
+        // 单人的服务端出错停了：它能存的已经存了，回标题画面说原因
+        if self.camera.local.beside.is_some() {
+            self.close_world();
+            self.set_grab(false);
+            let (title, why) = self.gui.as_ref().map(|g| (g.tr("disconnect.lost"), multiplayer::text(&why, &|k| g.tr(k)))).unwrap_or_default();
+            if let Some(m) = self.menu.as_mut() {
+                m.say(title, why);
+            }
+            return;
+        }
         if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
             mp.link = multiplayer::Link::Failed(multiplayer::connect::Failure::lost(why));
         }
@@ -5785,7 +5835,7 @@ impl App {
     }
 
     /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
-    fn lan_options(&self) -> server::LanOptions {
+    pub(crate) fn lan_options(&self) -> server::LanOptions {
         let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
         let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
         let mut o = server::LanOptions::new(owner, self.world_name.clone());
@@ -5801,8 +5851,13 @@ impl App {
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
         let t = Instant::now();
-        let ready = new.as_ref().map_or(Ok(()), session::check_new).and_then(|_| save::open(&paths::saves(), dir));
-        match ready.and_then(|l| self.start_world(Some(l), new, dir)) {
+        let ready = new.as_ref().map_or(Ok(()), session::check_new);
+        let opened = if self.args.server_thread {
+            ready.and_then(|_| self.start_beside(new.as_ref(), Some(dir)))
+        } else {
+            ready.and_then(|_| save::open(&paths::saves(), dir)).and_then(|l| self.start_world(Some(l), new, dir))
+        };
+        match opened {
             Ok(()) => {
                 self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
@@ -5828,6 +5883,10 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 服务端在自己的线程上：来客由它断开，存好了才回来
+        if let Some(b) = self.camera.local.beside.take() {
+            return b.close();
+        }
         // 服务器的世界由它存
         if self.camera.remote() {
             return self.camera.leave_server();
@@ -5845,6 +5904,8 @@ impl App {
     fn close_world(&mut self) {
         self.map.close();
         self.map.reset(None);
+        // 别人的服务器；单人的服务端在自己的线程上时，退出来和以前一样回标题画面
+        let remote = self.camera.remote() && self.camera.local.beside.is_none();
         self.end_session();
         let old = (
             std::mem::replace(&mut self.streamer, Streamer::new(Arc::new(world::terrain_gen::Terrain::flat()), self.view, self.pools.clone())),
@@ -5866,7 +5927,6 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             (g.sign, g.page, g.screen, g.death, g.modes) = (None, None, None, None, None);
         }
-        let remote = self.camera.remote();
         self.menu = self.gui.as_mut().map(|g| match (remote, &mut g.multiplayer) {
             (true, Some(mp)) => {
                 mp.playing = false;
@@ -5981,6 +6041,9 @@ impl App {
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.far_levels());
                 self.packs.set_distant(self.lod_levels > 0);
+                if let Some(b) = &self.camera.local.beside {
+                    b.set_view(self.view, self.lod_reach() as i32);
+                }
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -6018,8 +6081,13 @@ impl App {
 
     /// 菜单打开时截住输入。返回 true = 用掉了。
     fn menu_input(&mut self, el: &Quit, event: &WindowEvent) -> bool {
+        // 服务端在自己的线程上时要等它答，只在按下的时候问，鼠标移动不问
+        let ask = self.camera.local.beside.is_none() || matches!(event, WindowEvent::MouseInput { .. } | WindowEvent::KeyboardInput { .. });
+        let world = (ask && self.menu.as_ref().is_some_and(|m| m.in_world)).then(|| self.world_options());
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return false };
-        m.world = m.in_world.then(|| self.camera.game.world_options());
+        if ask {
+            m.world = world;
+        }
         let o = &mut self.options;
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -6097,8 +6165,8 @@ impl App {
                 }
             }
             Cmd::PackOptions { edits, reset } => self.packs.apply_options(&edits, reset),
-            Cmd::World(edits) => edits.apply(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)),
-            Cmd::GameRules(entries) => drop(self.camera.game.act(::game::Action::SetGameRules { entries }, &mut WorldEdit(&mut self.streamer, &self.lod))),
+            Cmd::World(edits) => self.on_world(move |g, w| edits.apply(g, w)),
+            Cmd::GameRules(entries) => self.on_world(move |g, w| drop(g.act(::game::Action::SetGameRules { entries }, w))),
             Cmd::ResourcePacks(chosen) => self.choose_packs(&chosen),
             Cmd::Copy(t) => {
                 if let Some(s) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
@@ -7546,6 +7614,7 @@ impl App {
         }
         self.close_page();
         self.end_session();
+        beside_play::clean();
         self.save_options();
         // 退出时自动保存光影设置。
         if let Some(r) = self.renderer.as_mut()
@@ -8172,6 +8241,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        beside_play: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,
@@ -8201,7 +8271,10 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     if direct {
         let enter_t = Instant::now();
         let name = app.args.world.clone().unwrap_or_else(|| DEFAULT_WORLD.into());
-        let loaded = if app.args.world.is_some() || !automated {
+        let saved = app.args.world.is_some() || !automated;
+        let loaded = if app.args.server_thread {
+            None
+        } else if saved {
             let t = Instant::now();
             match save::open(&paths::saves(),&name) {
                 Ok(l) => {
@@ -8217,7 +8290,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         } else {
             None
         };
-        if let Err(e) = app.start_world(loaded, None, &name) {
+        let opened = if app.args.server_thread { app.start_beside(None, saved.then_some(name.as_str())) } else { app.start_world(loaded, None, &name) };
+        if let Err(e) = opened {
             eprintln!("世界打不开：{e}");
             std::process::exit(1);
         }
@@ -8246,6 +8320,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
 
     app.ui_play_start();
     app.parity_play_start();
+    app.beside_play_start();
     app.account_play_start();
     app.multiplayer_play_start();
     app.accept_play_start();

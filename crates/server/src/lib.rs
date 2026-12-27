@@ -10,6 +10,7 @@ pub mod dedicated;
 pub mod effects;
 pub mod guests;
 mod hands;
+pub mod integrated;
 pub mod lan;
 pub mod lan_ping;
 pub mod level_server;
@@ -26,5 +27,6 @@ mod words;
 pub mod world;
 
 pub use dedicated::{DedicatedServer, StartError, Tuning, WorldSetup};
+pub use integrated::IntegratedServer;
 pub use lan::{Lan, LanOptions};
 pub use level_server::{EmbeddedHooks, Server, ServerPlayer};
