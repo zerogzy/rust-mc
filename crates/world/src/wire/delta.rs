@@ -71,18 +71,35 @@ fn hash(col: &Column, climate: Climate, block: impl Fn(BlockId) -> u32, biome: i
 pub fn encode_delta(terrain: &Terrain, at: (i32, i32), col: &Arc<Column>, edits: Option<&ColumnEdits>, names: &Outgoing) -> Vec<u8> {
     profile::zone!("chunk_encode_delta");
     let col = settle(terrain, at, col);
+    let mut o = Vec::with_capacity(16 + edits.map_or(0, |e| e.len()) * 4);
+    o.extend(hash(&col, terrain.climate(at.0, at.1), |id| id, |k| names.biome(k)).to_be_bytes());
+    put_edits(&mut o, edits);
+    lz4_flex::compress_prepend_size(&o)
+}
+
+/// 一列的改动，按位置排。
+pub(super) fn put_edits(o: &mut Vec<u8>, edits: Option<&ColumnEdits>) {
     let mut cells: Vec<(u32, BlockId)> = edits.into_iter().flatten().map(|(k, id)| (*k, *id)).collect();
     cells.sort_unstable();
-    let mut o = Vec::with_capacity(16 + cells.len() * 4);
-    o.extend(hash(&col, terrain.climate(at.0, at.1), |id| id, |k| names.biome(k)).to_be_bytes());
-    put_var(&mut o, cells.len() as u32);
+    put_var(o, cells.len() as u32);
     let mut last = 0;
     for (k, id) in cells {
-        put_var(&mut o, k - last);
-        put_var(&mut o, id);
+        put_var(o, k - last);
+        put_var(o, id);
         last = k;
     }
-    lz4_flex::compress_prepend_size(&o)
+}
+
+/// 读 [`put_edits`] 写的，最多 `max` 格。
+pub(super) fn read_edits(i: &mut Reader, max: usize, height: LevelHeight, names: &Incoming) -> Result<Vec<(u32, BlockId)>, WireError> {
+    let mut cells = Vec::new();
+    let mut last = 0u32;
+    for _ in 0..i.count(max)? {
+        let Some(k) = last.checked_add(i.var()?).filter(|&k| height.contains(uncell(k).1)) else { return bad("改动在世界外面") };
+        cells.push((k, names.block(i.var()?)?));
+        last = k;
+    }
+    Ok(cells)
 }
 
 impl Delta {
@@ -90,13 +107,7 @@ impl Delta {
         let raw = inflate(bytes, MAX_BYTES)?;
         let mut i = Reader(&raw);
         let hash = u64::from_be_bytes(i.array()?);
-        let mut cells = Vec::new();
-        let mut last = 0u32;
-        for _ in 0..i.count(MAX_DELTA)? {
-            let Some(k) = last.checked_add(i.var()?).filter(|&k| height.contains(uncell(k).1)) else { return bad("改动在世界外面") };
-            cells.push((k, names.block(i.var()?)?));
-            last = k;
-        }
+        let cells = read_edits(&mut i, MAX_DELTA, height, names)?;
         i.end()?;
         Ok(Delta { hash, cells })
     }
