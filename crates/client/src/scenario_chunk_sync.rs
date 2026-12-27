@@ -726,6 +726,42 @@ fn 没有名字表就来了列() {
     assert!(why.contains("名字表"), "原因里要写明没有名字表：{why}");
 }
 
+// chunk-sync / 服务器乱发时不多占内存 / 区块一直发不卸
+#[test]
+fn 区块一直发不卸() {
+    let max = crate::replica::chunk::MAX_COLUMNS;
+    let widest = View { center: (0, 0), radius: 32 }.columns().count();
+    assert!(max >= widest, "前提：最大视距要 {widest} 列，上限只有 {max}");
+    let mut s = Stage::new(2);
+    s.load([(0, 0)]);
+    s.join("A", Scheme::Quic);
+    let to = s.connection();
+    let names = Names::local(None);
+    let body: Vec<u8> = encode(s.store.terrain(), (0, 0), &s.store.column(0, 0).unwrap(), &Outgoing::new(&names)).into();
+    let body = ChunkBody::received(body.into());
+    to.send(level_names(&names, MIN_Y, ROWS)).unwrap();
+    to.send(ClientboundChunkBatchStart { seq: 0 }).unwrap();
+    for i in 0..max as i32 + 50 {
+        // 队列有上限，边发边收；已经断开的不用再发
+        if to.send(ClientboundLevelChunk { x: i, z: 0, body: body.clone() }).is_err() {
+            break;
+        }
+        if i % 50 == 0 {
+            s.receive();
+        }
+    }
+    let start = Instant::now();
+    while s.clients[0].connection.closed().is_none() {
+        assert!(start.elapsed() < WAIT, "客户端没有断开");
+        s.receive();
+        nap();
+    }
+    let c = &s.clients[0];
+    let why = c.connection.closed().unwrap().to_string();
+    assert!(why.contains(&max.to_string()), "原因里要写明区块太多：{why}");
+    assert_eq!(c.replica.chunk.columns().count(), max);
+}
+
 // ---------------- 改过的群系重发 ----------------
 
 /// 预设 `minecraft:normal` 的地形，不放地物。

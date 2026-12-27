@@ -93,6 +93,7 @@ $localUnit = @(
     'scenario_chunk_sync::jar_'     # client：原版 jar 里的世界生成数据，改群系（读 jar 的测试都以 jar_ 开头）
     'scenario_gen_handshake::jar_'  # client：原版 jar 里的地形，两端逐格相同（读 jar 的测试都以 jar_ 开头）
     'scenario_gen_delta::jar_'      # client：同上，只发改动
+    'scenario_remote_far::jar_'     # client：同上，联机时的远景
     'chunk::tests::jar_'            # levelgen：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'surface::tests::jar_'          # levelgen：同上
     'vanilla::tests::jar_'          # world：同上

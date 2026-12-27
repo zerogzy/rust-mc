@@ -14,6 +14,7 @@ pub mod hud;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod maps;
 pub mod mount;
 pub mod object;
 pub mod own;
@@ -44,6 +45,7 @@ pub struct Replica {
     pub commands: commands::Commands,
     pub effects: effects::Effects,
     pub cracks: cracks::Cracks,
+    pub maps: maps::Pictures,
     /// 单人的界面照旧直接读 `Game`，这一份只用来核对。
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
@@ -90,6 +92,7 @@ impl Replica {
                 self.block_entities.clear();
                 self.objects = Default::default();
                 self.cracks.clear();
+                self.maps.clear();
                 self.hud = Default::default();
             }
             ClientEvent::Reconfiguring => {}
@@ -120,7 +123,7 @@ impl Replica {
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
-        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) {
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
         if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
@@ -171,6 +174,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     }
     if to.generator.poll(to.chunk.height()) {
         let _ = connection.send(ServerboundLevelGeneratorReady {});
+    }
+    if let Some(f) = to.chunk.far.take() {
+        let _ = connection.send(f);
     }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()

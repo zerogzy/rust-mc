@@ -452,6 +452,10 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
         let t = Instant::now();
         let r = cracks(a, b, [40, feet, 0]);
         report.note("别人挖的裂纹看得到", t, r);
+
+        let t = Instant::now();
+        let r = wall_map(a, b, [50, feet, 0]);
+        report.note("墙上的地图两个人都看得到", t, r);
     }
 
     let t = Instant::now();
@@ -537,6 +541,33 @@ fn cracks(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
     b.until("石头上的裂纹", at, PATIENCE, |v| stage(v).is_some_and(|s| s >= 3))?;
     a.process.wait(PATIENCE, |l| l.strip_prefix("@@").map(drop)).map_err(|e| format!("{} 按住左键：{e}", a.name))?;
     b.until("裂纹没了、石头还在", at, PATIENCE, |v| stage(v).is_none() && v["block"] == "stone")
+}
+
+/// `a` 站在 `feet` 展开一张地图，画出地面以后挂到面前的墙上：没拿过它的 `b` 看到的和 `a` 一样，带着展示框的标记。
+fn wall_map(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
+    let [x, y, z] = feet;
+    let wall = [x, y + 1, z + 2];
+    let face = [x as f64 + 0.5, y as f64 + 1.5, z as f64 + 2.0];
+    a.stand([x as f64 + 0.5, y as f64, z as f64 + 0.5], "survival")?;
+    b.stand([x as f64 + 3.5, y as f64, z as f64 + 0.5], "survival")?;
+    a.act(&format!("command setblock {} {} {} stone", wall[0], wall[1], wall[2]))?;
+    a.sees_block(wall, "stone")?;
+    let map = |v: &Value, f: &dyn Fn(&Value) -> bool| v["maps"].as_array().is_some_and(|l| l.iter().any(f));
+    a.hold(3, "map")?;
+    a.act("use")?;
+    a.until("手里展开的地图", [0; 3], PATIENCE, |v| v["held"] == "filled_map")?;
+    a.until("画出地面的地图", [0; 3], PATIENCE, |v| map(v, &|m| m["painted"].as_u64().is_some_and(|n| n > 1000)))?;
+    a.hold(4, "item_frame")?;
+    a.click(face, "use")?;
+    a.until("展示框挂上了", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    a.act("slot 3")?;
+    a.click(face, "use")?;
+    a.until("地图放进了展示框", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    let framed = |m: &Value| m["frames"] == 1;
+    a.until("地图上展示框的标记", [0; 3], PATIENCE, |v| map(v, &framed))?;
+    let v = a.ask("state 0 0 0", PATIENCE)?;
+    let print = v["maps"].as_array().and_then(|l| l.iter().find(|m| framed(m))).map(|m| m["print"].clone()).ok_or("地图没了")?;
+    b.until(&format!("墙上的地图 {print}"), [0; 3], PATIENCE, |v| map(v, &|m| framed(m) && m["print"] == print))
 }
 
 /// `a` 装好弹，朝六格外站着的牛开枪，直到两个人（单人时是他自己）都看不到活的牛。
@@ -720,6 +751,11 @@ fn online(round:&'static str) -> Result<u32, String> {
 fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
     const NAME: &str = "mcwtrpdoors:oak_barn_trapdoor";
     let (y, at) = (FLAT_FEET as f64, [32, FLAT_FEET, 2]);
+    // 前面对着打的时候拿着枪：剩下的几发会把站好的人打退，枪没收好时右键也不是点方块。都收好了再站过去
+    for c in [&mut *b, &mut *a] {
+        c.act("slot 8")?;
+        c.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    }
     a.stand([30.5, y, 0.5], "creative")?;
     b.stand([32.5, y, 4.5], "creative")?;
     a.hold(3, NAME)?;
@@ -727,7 +763,6 @@ fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
     a.click([32.5, y, 2.5], "use")?;
     a.sees_block(at, NAME)?;
     b.sees_block(at, NAME)?;
-    b.act("slot 8")?;
     // 关着的贴着地
     b.click([32.5, y + 0.1, 2.5], "use")?;
     for c in [b, a] {

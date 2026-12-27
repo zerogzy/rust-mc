@@ -1,6 +1,7 @@
 //! 区块和方块改动发给网络上的玩家（openspec 变更 chunk-sync，design.md D1～D4、D6）。
 //! 编解、发送的快慢在 `world::wire`，客户端的那一半在 `client/src/replica/chunk.rs`。
 
+use super::far;
 use crate::ServerPlayer;
 use crate::world::recipe::Offer;
 use levelgen::ChunkBiomes;
@@ -41,6 +42,8 @@ pub struct Seen {
     deltas: Set<Col>,
     /// 他算出来不一样、要整列的。到了 [`MAX_WRONG`] 列就不再给他发改动，不会一直长。
     whole: Set<Col>,
+    /// 看不见的地方他知道多少（openspec 变更 remote-far）。
+    far: far::Seen,
 }
 
 impl Seen {
@@ -136,6 +139,13 @@ impl Seen {
         self.sender.resend(c);
     }
 
+    /// 他说要画到多远。没给过种子的不理：给了种子才能把远处改过哪里告诉他。
+    pub(crate) fn look_far(&mut self, distance: i32) {
+        if self.offered {
+            self.far.look(distance);
+        }
+    }
+
     /// 这一列给他发哪一种。
     fn form(&self, c: Col, chunks: &Chunks) -> Form {
         if self.generates && !self.whole.contains(&c) && !chunks.odd.contains(&c) { Form::Delta } else { Form::Whole }
@@ -145,6 +155,7 @@ impl Seen {
         self.entities.remove(&c);
         self.deltas.remove(&c);
         if self.sender.leave(c) {
+            self.far.leave(c);
             let _ = to.send(ClientboundForgetLevelChunk { pos: [c.0, c.1] });
         }
     }
@@ -225,6 +236,7 @@ pub struct Chunks {
     /// 上次看到群系改过几次，和那时改过的列。
     biome_version: u32,
     biomes: Map<Col, Arc<ChunkBiomes>>,
+    edited: far::Edited,
     serial: u64,
     inflight: usize,
     /// 编过几列。
@@ -246,6 +258,7 @@ impl Default for Chunks {
             odd: Default::default(),
             biome_version: 0,
             biomes: Default::default(),
+            edited: Default::default(),
             serial: 0,
             inflight: 0,
             encoded: 0,
@@ -281,6 +294,7 @@ impl Chunks {
     pub fn send(&mut self, store: &mut ChunkStore, players: &mut [ServerPlayer], views: &[Option<View>]) {
         profile::zone!("send_chunks");
         self.collect();
+        self.edited.begin();
         let mut updates = Changes::default();
         let (mut gone, mut again) = (Vec::new(), Vec::new());
         let changes = std::mem::take(&mut store.out);
@@ -309,6 +323,7 @@ impl Chunks {
                         }
                         if last != Some(c) {
                             last = Some(c);
+                            self.edited.changed(c);
                             self.judge(store, c);
                         }
                     }
@@ -350,8 +365,12 @@ impl Chunks {
                     seen.update(to, u);
                 }
             }
+            seen.far.remember(&self.edited, store);
             if self.due {
                 seen.batch(to, self);
+                if let Some(view) = view {
+                    seen.far.tick(to, &self.edited, store, *view);
+                }
             }
             if let Some(v) = view {
                 waiting.push(seen.sender.waiting(v.center).into_iter().map(|c| (c, seen.form(c, self))).collect::<Vec<_>>());

@@ -89,14 +89,18 @@ impl Raw {
     }
 
     /// 握手完以后加密了再发，所以坏的是帧的内容，不是校验。
-    fn send(&mut self, mut frame: Vec<u8>) {
+    fn send(&mut self, frame: Vec<u8>) {
+        self.try_send(frame).expect("发不出去");
+    }
+
+    fn try_send(&mut self, mut frame: Vec<u8>) -> tungstenite::Result<()> {
         if let Some((key, count)) = &mut self.1 {
             let mut nonce = [0; 12];
             nonce[..8].copy_from_slice(&count.to_le_bytes());
             *count += 1;
             key.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut frame).unwrap();
         }
-        self.0.send(tungstenite::Message::Binary(frame.into())).expect("发不出去");
+        self.0.send(tungstenite::Message::Binary(frame.into()))
     }
 
     /// 读到连接断开为止，中间收到的帧（ping、bye）不管。
@@ -180,6 +184,52 @@ fn check_new_client(l: &Listener, kind: Kind, what: &str) {
 }
 
 // ---- 保护 ----
+
+/// net-transport / 没收完的消息占的内存有上限 / WebSocket 上几条通道都发一半就停
+#[test]
+fn half_messages_on_every_channel() {
+    const MAX: usize = 256 * 1024;
+    let mut c = server_config();
+    c.limits.max_message = MAX;
+    let other = pair_with(Kind::Ws, c, client_config());
+    let mut raw = Raw::connect(ws_port(&other.listener));
+    let server = accept(&other.listener);
+    // 每条都没到单条上限，只是加起来太多
+    let part = vec![7; CHUNK];
+    let chunks = MAX / CHUNK - 1;
+    assert!(chunks * CHUNK * net::RELIABLE_CHANNELS as usize > MAX + 64 * 1024 * net::RELIABLE_CHANNELS as usize, "前提：加起来超了");
+    'all: for ch in 0..net::RELIABLE_CHANNELS {
+        for _ in 0..chunks {
+            if raw.try_send(reliable_frame(ch, 0, &part)).is_err() {
+                break 'all; // 服务端已经断开了，原因在下面看
+            }
+        }
+    }
+    let reason = wait_closed(&*server);
+    assert!(matches!(&reason, CloseReason::Protocol(why) if why.contains("加起来")), "原因不对：{reason:?}");
+    check_alive(&*other.client, &*other.server, "别的连接");
+}
+
+/// net-transport / 没收完的消息占的内存有上限 / 正常的一方同时发大消息
+#[test]
+fn big_messages_on_every_channel_arrive() {
+    const MAX: usize = 1 << 20;
+    let limits = Limits { max_message: MAX, send_queue: 64 << 20, recv_queue: 64 << 20, ..Default::default() };
+    for kind in NETWORK {
+        let p = pair_limits(kind, limits.clone());
+        let body = |ch: u8| random_bytes(ch as u64 + 1, MAX);
+        for ch in 0..net::RELIABLE_CHANNELS {
+            send(&*p.client, Channel::Reliable(ch), body(ch));
+        }
+        let mut got = std::collections::BTreeSet::new();
+        for _ in 0..net::RELIABLE_CHANNELS {
+            let (Channel::Reliable(ch), m) = recv(&*p.server) else { panic!("{kind:?} 收到了不可靠的") };
+            assert!(m == body(ch), "{kind:?} 通道 {ch} 的内容变了");
+            assert!(got.insert(ch), "{kind:?} 通道 {ch} 收到两次");
+        }
+        check_alive(&*p.client, &*p.server, "大消息以后");
+    }
+}
 
 /// net-transport / 保护 / 握手超时
 #[test]

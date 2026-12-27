@@ -8,10 +8,12 @@ pub mod cc;
 pub mod chunk;
 pub mod commands;
 pub mod entity;
+pub mod far;
 pub mod interest;
 pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod map;
 pub mod object;
 pub mod own;
 pub mod player;
@@ -33,6 +35,8 @@ pub struct Seen {
     pub scoreboard: scoreboard::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
+    /// 同上。
+    pub map: map::Seen,
     /// 电脑的屏幕。只给网络上的人发，单人的界面直接读 `Game`，见 `Server::send`。
     pub cc: cc::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
