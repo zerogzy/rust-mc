@@ -127,8 +127,10 @@ fn pistons() {
     s.set([2, 10, 0], "oak_planks");
     s.set([0, 10, 1], "lever[face=floor]");
     s.click([0, 10, 1]);
+    assert_eq!(s.block([1, 10, 0]), "stone", "活塞走方块事件，下一刻才动");
+    s.run(1);
     assert_eq!(s.block([1, 10, 0]), "moving_piston");
-    s.run(4);
+    s.run(3);
     assert_eq!((s.block([1, 10, 0]), s.block([2, 10, 0]), s.block([3, 10, 0])), ("piston_head", "stone", "oak_planks"));
     assert_eq!(s.prop([0, 10, 0], "extended"), "true");
     s.click([0, 10, 1]);
