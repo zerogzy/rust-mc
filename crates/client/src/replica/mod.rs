@@ -20,7 +20,8 @@ use crate::interact::EditWorld;
 use ::game::Action;
 use ::game::guns::GunAct;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
+use server::payloads::Down;
 use server::{EmbeddedHooks, Server};
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
@@ -110,6 +111,15 @@ impl Replica {
         if *n == 1 {
             eprintln!("没有处理的包：{p:?}");
         }
+    }
+}
+
+/// 引擎自己的模组消息（openspec 变更 net-screens D4）：处理器拿到的对象是 [`deliver`] 传的副本。
+pub fn down(d: Down, ctx: &mut PayloadContext) {
+    let Some(to) = ctx.host::<Replica>() else { return };
+    match d {
+        Down::Out(list) => to.inventory.outs.extend(list),
+        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
     }
 }
 

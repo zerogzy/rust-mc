@@ -82,7 +82,7 @@ impl Multiplayer {
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
-                protocols: Protocols::game(server::payloads::client_registry(&self.mods)?).map_err(|e| e.to_string())?,
+                protocols: Protocols::game(server::payloads::client_registry(&self.mods, crate::replica::down)?).map_err(|e| e.to_string())?,
             });
         }
         Ok(self.online.as_ref().expect("刚放进去"))

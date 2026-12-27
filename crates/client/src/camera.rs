@@ -182,7 +182,7 @@ impl Controller {
     }
 
     /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Self::predict`] 里发了；
-    /// 还没有包的（老界面、枪）丢掉。
+    /// 老界面的走 `rmc:ui_act`；还没有包的（精妙背包的界面）丢掉。
     fn send_actions(&mut self) {
         let Some(out) = &mut self.game.hands_on.outbox else { return };
         let inventory = &mut self.replica.inventory;
@@ -194,6 +194,9 @@ impl Controller {
             if let Some(p) = server::action::write(&a, inventory.state_id, &self.game.lv) {
                 // 发不出去的已经断了
                 let _ = self.local.connection.send_any(p);
+                inventory.sent(&a);
+            } else if let ::game::Action::Ui(u) = &a {
+                server::payloads::send_ui_from(self.local.connection.handle(), u.clone(), &self.game.lv);
                 inventory.sent(&a);
             }
         }
@@ -208,6 +211,7 @@ impl Controller {
         }
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }
 
