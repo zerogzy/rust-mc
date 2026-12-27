@@ -8,6 +8,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
+import rmc.bridge.People;
 
 public abstract class ContainerOpenersCounter {
     private int openCount;
@@ -42,10 +43,9 @@ public abstract class ContainerOpenersCounter {
         this.openerCountChanged(level, pos, blockState, previous, this.openCount);
     }
 
-    /** 只有一个玩家；原版还看离得多远，界面走远了自己会关。 */
+    /** 原版还看离得多远，界面走远了自己会关。 */
     public List<ContainerUser> getEntitiesWithContainerOpen(Level level, BlockPos pos) {
-        Player player = Player.rmcCurrent();
-        return !player.isSpectator() && player.hasContainerOpen(this, pos) ? List.of(player) : List.of();
+        return People.all().stream().filter(p -> !p.isSpectator() && p.hasContainerOpen(this, pos)).map(p -> (ContainerUser) p).toList();
     }
 
     public void recheckOpeners(Level level, BlockPos pos, BlockState blockState) {

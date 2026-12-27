@@ -3,7 +3,6 @@ package net.minecraft.world.entity.player;
 import java.util.OptionalInt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
@@ -22,14 +21,14 @@ import net.rmc.Extra;
 import rmc.bridge.Ids;
 import rmc.bridge.Menus;
 import rmc.bridge.Native;
+import rmc.bridge.People;
 
 /**
  * 玩家。手里的东西、模式、潜行、位置每次现问；朝向由回调的入口先设好。重生、进世界时换一个新对象，旧的作废：
- * 对它的改动什么也不做，读到的是作废以前最后一次的数（compat-bridge-2 design.md D6）。
+ * 对它的改动什么也不做，读到的是作废以前最后一次的数（compat-bridge-2 design.md D6）。每人一个，引擎在办别人的事时，
+ * 他的也像作废的那样（openspec 变更 bridge-players）。
  */
 public abstract class Player extends LivingEntity implements ContainerUser {
-    private static Player current = new ServerPlayer();
-
     private final Abilities abilities = new Abilities();
     private final Inventory inventory = new Inventory(this);
     /** 没开界面时 containerMenu 是它。 */
@@ -40,43 +39,46 @@ public abstract class Player extends LivingEntity implements ContainerUser {
     /** 最近一次问到的数，见 Native.playerNums。 */
     private double[] nums = new double[12];
 
+    /** 这个对象是谁的，重生以后的新对象还是他的。 */
+    private final People.Person person = People.person();
+
     @Extra
     protected Player() {}
 
     /** 现在的玩家。 */
     @Extra
     public static Player rmcCurrent() {
-        return current;
+        return People.current();
     }
 
-    private static Player previous = current;
-
-    /** 换一个新的玩家对象，旧的停在给的位置。 */
-    @Extra
-    public static void rmcReplace(double x, double y, double z) {
-        previous = current;
-        previous.rmcLeave();
-        previous.nums = previous.nums.clone();
-        previous.nums[0] = x;
-        previous.nums[1] = y;
-        previous.nums[2] = z;
-        current = new ServerPlayer();
+    /** 引擎现在办的就是他的事，而且他没有换过新对象：只有这时读得到、改得动。 */
+    private boolean live() {
+        return this == People.current();
     }
 
-    /** 上一个玩家对象（PlayerEvent.Clone 的 getOriginal）。 */
     @Extra
-    public static Player rmcPrevious() {
-        return previous;
+    public People.Person rmcPerson() {
+        return this.person;
+    }
+
+    /** 作废，停在给的位置。 */
+    @Extra
+    public void rmcPark(double x, double y, double z) {
+        this.rmcLeave();
+        this.nums = this.nums.clone();
+        this.nums[0] = x;
+        this.nums[1] = y;
+        this.nums[2] = z;
     }
 
     @Extra
     @Override
     public int rmcTarget() {
-        return this == current ? PLAYER_TARGET : NO_TARGET;
+        return this.live() ? PLAYER_TARGET : NO_TARGET;
     }
 
     private double num(int i) {
-        if (this == current) {
+        if (this.live()) {
             double[] now = Native.playerNums();
             if (now == null) {
                 throw new IllegalStateException("方块的回调里还拿不到玩家的位置和状态");
@@ -93,6 +95,10 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     @Override
     public Vec3 position() {
+        Vec3 at = this.live() ? null : People.at(this);
+        if (at != null) {
+            return at;
+        }
         double x = this.num(0);
         return new Vec3(x, this.nums[1], this.nums[2]);
     }
@@ -130,7 +136,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
     }
 
     public boolean isCreative() {
-        return this == current && Native.creative();
+        return this.live() && Native.creative();
     }
 
     @Override
@@ -140,7 +146,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     @Override
     public boolean isShiftKeyDown() {
-        return this == current && Native.sneaking();
+        return this.live() && Native.sneaking();
     }
 
     public boolean isSecondaryUseActive() {
@@ -149,7 +155,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     @Override
     public ItemStack getItemInHand(InteractionHand hand) {
-        if (this != current) {
+        if (!this.live()) {
             return ItemStack.EMPTY;
         }
         int[] held = Native.held(hand.ordinal());
@@ -158,7 +164,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     @Override
     public void setItemInHand(InteractionHand hand, ItemStack itemStack) {
-        if (this != current) {
+        if (!this.live()) {
             return;
         }
         if (itemStack.isEmpty()) {
@@ -172,7 +178,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     /** 打不开时是空的。 */
     public OptionalInt openMenu(MenuProvider provider) {
-        return provider == null || this != current ? OptionalInt.empty() : Menus.open(this, provider);
+        return provider == null || !this.live() ? OptionalInt.empty() : Menus.open(this, provider);
     }
 
     public boolean hasContainerOpen() {
@@ -215,7 +221,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     /** 引擎只有快捷栏上方的提示，聊天栏的也放那里。 */
     public void sendSystemMessage(Component message) {
-        if (this == current) {
+        if (this.live()) {
             Native.message(message.getString());
         }
     }

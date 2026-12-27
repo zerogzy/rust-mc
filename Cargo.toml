@@ -15,7 +15,7 @@ world = { path = "crates/world" }
 assets = { path = "crates/assets" }
 sim = { path = "crates/sim" }
 modjar = { path = "crates/modjar" }
-glam = "0.30"
+glam = { version = "0.30", features = ["serde"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 png = "0.17"
 ash = "0.38"

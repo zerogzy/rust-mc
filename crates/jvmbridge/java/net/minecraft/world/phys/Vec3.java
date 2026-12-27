@@ -1,8 +1,13 @@
 package net.minecraft.world.phys;
 
+import io.netty.buffer.ByteBuf;
 import net.minecraft.core.Vec3i;
+import net.minecraft.network.codec.StreamCodec;
 
 public class Vec3 {
+    public static final StreamCodec<ByteBuf, Vec3> STREAM_CODEC = StreamCodec.of(
+            (output, value) -> output.writeDouble(value.x).writeDouble(value.y).writeDouble(value.z),
+            input -> new Vec3(input.readDouble(), input.readDouble(), input.readDouble()));
     public static final Vec3 ZERO = new Vec3(0.0, 0.0, 0.0);
     public static final Vec3 X_AXIS = new Vec3(1.0, 0.0, 0.0);
     public static final Vec3 Y_AXIS = new Vec3(0.0, 1.0, 0.0);

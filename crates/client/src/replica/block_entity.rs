@@ -4,15 +4,15 @@
 use glam::IVec3;
 use protocol::Received;
 use protocol::game::chunk::{ClientboundBlockEntities, ClientboundForgetLevelChunk, ClientboundLevelChanges};
-use server::sync::block_entity::{List, decode};
+use server::sync::block_entity::{List, Reader};
 use sim::furniture::Home;
 use sim::furniture::power::Homes;
-use sim::level::BlockEntity;
+use sim::level::{BlockEntity, Level};
 use std::sync::Arc;
 use world::BlockId;
 use world::blocks::reg;
 use world::chunks::{Change, Columns};
-use world::fast::Map;
+use world::fast::{Map, Set};
 
 struct Held {
     /// 哪种方块的。
@@ -26,6 +26,12 @@ struct Held {
 #[derive(Default)]
 pub struct BlockEntities {
     map: Map<IVec3, Held>,
+    /// 网络上来的由它读；单人的不用。
+    reader: Reader,
+    /// 影子 `Level` 里现在有哪些是从这里抄的；没抄着是 None。
+    shown: Option<Set<IVec3>>,
+    /// 抄过以后又变了的。没抄着时不记。
+    dirty: Set<IVec3>,
 }
 
 fn fits(chunks: &impl Columns, p: IVec3, block: BlockId) -> bool {
@@ -43,7 +49,40 @@ impl BlockEntities {
     }
 
     pub fn clear(&mut self) {
+        self.mark(self.map.keys().copied().collect());
         self.map.clear();
+        self.reader = Reader::default();
+    }
+
+    fn mark(&mut self, changed: Vec<IVec3>) {
+        if self.shown.is_some() {
+            self.dirty.extend(changed);
+        }
+    }
+
+    /// 连着别人的服务器时，收完包调：机器面板读的是影子 `Level` 里的方块实体，开着容器时抄进去，关了拿走
+    /// （openspec 变更 net-screens D5）。平时不抄：地图上可能有几千个在变的。
+    pub fn shadow(&mut self, open: bool, lv: &mut Level) {
+        if !open {
+            for p in self.shown.take().into_iter().flatten() {
+                lv.entities.remove(&p);
+            }
+            self.dirty.clear();
+            return;
+        }
+        let changed: Vec<IVec3> = if self.shown.is_some() { self.dirty.drain().collect() } else { self.map.keys().copied().collect() };
+        let mut shown = self.shown.take().unwrap_or_default();
+        for p in changed {
+            match self.get(p) {
+                Some(b) => {
+                    lv.entities.insert(p, b.clone());
+                    shown.insert(p);
+                }
+                None if shown.remove(&p) => _ = lv.entities.remove(&p),
+                None => {}
+            }
+        }
+        self.shown = Some(shown);
     }
 
     /// 只看不拿：列没了，那一列的方块实体跟着没。
@@ -59,7 +98,12 @@ impl BlockEntities {
     }
 
     fn forget(&mut self, gone: impl Fn((i32, i32)) -> bool) {
-        self.map.retain(|p, _| !gone((p.x >> 4, p.z >> 4)));
+        let list: Vec<IVec3> = self.map.keys().copied().filter(|p| gone((p.x >> 4, p.z >> 4))).collect();
+        for p in &list {
+            self.map.remove(p);
+        }
+        self.mark(list);
+        self.reader.forget(gone);
     }
 
     /// 收一个包：不认的返回 `Ok(false)`，内容不对的返回原因。
@@ -67,13 +111,14 @@ impl BlockEntities {
         let Some(b) = p.get::<ClientboundBlockEntities>() else { return Ok(false) };
         let list = match b.body.value::<List>() {
             Some(list) => list,
-            None => Arc::new(decode(b.body.bytes()).map_err(|e| e.0)?),
+            None => Arc::new(self.reader.read(b.body.bytes()).map_err(|e| e.0)?),
         };
         for (at, entity) in list.iter() {
             if (at[0] >> 4, at[2] >> 4) != (b.x, b.z) {
                 return Err(format!("方块实体 {at:?} 不在列 ({}, {}) 里", b.x, b.z));
             }
             let at = IVec3::from(*at);
+            self.mark(vec![at]);
             match entity {
                 Some((block, data)) => _ = self.map.insert(at, Held { block: *block, data: data.clone(), fits: fits(chunks, at, *block) }),
                 None => _ = self.map.remove(&at),
@@ -85,11 +130,22 @@ impl BlockEntities {
     /// 方块改了：再看一遍那几格对不对得上。
     pub fn changed(&mut self, changes: &[Change], chunks: &impl Columns) {
         for change in changes {
-            let Change::Blocks { blocks, .. } = change else { continue };
+            let blocks = match change {
+                Change::Blocks { blocks, .. } => blocks,
+                // 自己生成的列到得比它的方块实体晚（openspec 变更 gen-delta）
+                Change::Load(c, _) => {
+                    for (p, h) in self.map.iter_mut().filter(|(p, _)| (p.x >> 4, p.z >> 4) == *c) {
+                        h.fits = fits(chunks, *p, h.block);
+                    }
+                    continue;
+                }
+                Change::Unload(_) => continue,
+            };
             for (p, _) in blocks {
                 let p = IVec3::from(*p);
                 if let Some(h) = self.map.get_mut(&p) {
                     h.fits = fits(chunks, p, h.block);
+                    self.mark(vec![p]);
                 }
             }
         }

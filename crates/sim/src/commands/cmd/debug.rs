@@ -9,7 +9,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{Commands, Host, err};
 use crate::gamerules::Rule;
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -126,8 +126,7 @@ impl Commands {
         });
         if host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
             for (key, args) in lines {
-                let line = host.translate(key, &args);
-                host.message(line, None);
+                host.message(Text::Translatable { key: key.into(), args });
             }
         }
     }

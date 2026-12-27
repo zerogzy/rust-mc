@@ -40,6 +40,7 @@ import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -278,6 +279,8 @@ public final class ModLoading {
         configs.forEach(c -> ((ModConfigSpec) c.getSpec()).rmcLoad());
         stage(m -> new RegisterCapabilitiesEvent());
         stage(m -> new RegisterPayloadHandlersEvent());
+        stage(m -> new RegisterClientPayloadHandlersEvent());
+        Payloads.done();
         for (ModConfig c : configs) {
             fire(MODS.get(c.getModId()), new ModConfigEvent.Loading(c));
         }

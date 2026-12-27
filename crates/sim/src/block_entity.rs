@@ -37,6 +37,8 @@ pub struct BlockEntityType {
     pub on_open: Option<OpenerFn>,
     /// 最后一个开着的人关上（`ContainerOpenersCounter.onClose`）。
     pub on_close: Option<OpenerFn>,
+    /// 有人关上，还有别人开着；关上的是正在处理的那个玩家。
+    pub on_leave: Option<OpenerFn>,
     /// 每刻回调（`EntityBlock.getTicker`，mod-menus design.md D5）。
     pub ticker: Option<TickerFn>,
     /// 自己的数据刚建出来时的样子（mod-menus design.md D4）。
@@ -45,6 +47,8 @@ pub struct BlockEntityType {
     pub container: bool,
     /// 挖掉时掉的方块物品带着自定义名字（战利品表里 `copy_components` 带 `custom_name`）。
     pub copies_name: bool,
+    /// 格子里的东西和自己的数据给看得到它的客户端（`BlockEntity.getUpdateTag`，原版默认是空的）。
+    pub synced: bool,
 }
 
 /// 每刻回调（`BlockEntityTicker.tick`）：方块实体所在的格子、方块状态。
@@ -53,7 +57,13 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, ticker: None, data: None, container: true, copies_name: false }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, synced: false }
+    }
+
+    /// 画面要用格子里的东西或者自己的数据：给看得到它的客户端。不加的只给有几格，改过的客户端也看不到里面。
+    pub fn synced(mut self) -> Self {
+        self.synced = true;
+        self
     }
 
     /// 加上每刻回调。
@@ -89,6 +99,12 @@ impl BlockEntityType {
     /// 加上"关上"回调。
     pub fn closed(mut self, f: OpenerFn) -> Self {
         self.on_close = Some(f);
+        self
+    }
+
+    /// 加上"关上了，还有别人开着"回调。
+    pub fn left(mut self, f: OpenerFn) -> Self {
+        self.on_leave = Some(f);
         self
     }
 }
@@ -221,6 +237,8 @@ impl crate::place::Edits<'_> {
             t.ty.on_open
         } else if was > 0 && now == 0 {
             t.ty.on_close
+        } else if !open && now > 0 {
+            t.ty.on_leave
         } else {
             None
         };
