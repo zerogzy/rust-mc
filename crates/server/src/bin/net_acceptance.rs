@@ -2,6 +2,7 @@
 //! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
 //!
 //! `mods`（QUIC）、`mods-ws`（WebSocket）两轮三个进程都装着 `run/mods/` 里的 jar，别的几轮都不装。
+//! 每一轮的每个进程都另外装上默认不装的枪（[`installed`]）。
 //!
 //! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
 //!
@@ -155,7 +156,7 @@ impl Server {
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
-        command.arg(dir);
+        command.arg(dir).args(["--mods", &installed()]);
         let process = Process::start(command)?;
         let mark = if ws { "WebSocket 听 " } else { "QUIC 听 " };
         // 兼容桥装完说「装上 N 个」，在开端口之前
@@ -191,6 +192,12 @@ impl Server {
     }
 }
 
+/// `--mods` 写什么：默认装的，加上默认不装的枪，两项开枪的要用。它只装写上的，所以默认的也要写。
+fn installed() -> String {
+    let default = modload::selected(None).expect("默认的列表里没有错的 id");
+    default.iter().map(|m| m.id).chain(["pointblank"]).collect::<Vec<_>>().join(",")
+}
+
 struct Client {
     process: Process,
     name: &'static str,
@@ -200,6 +207,7 @@ impl Client {
     /// `mods` = 装 `run/mods/` 里的 Java 模组。
     fn start(name: &'static str, mods: bool) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
+        command.args(["--mods", &installed()]);
         if !mods {
             command.arg("--no-java");
         }
