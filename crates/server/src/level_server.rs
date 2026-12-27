@@ -10,7 +10,7 @@ use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, walk};
+use crate::sync::{Seen, dialog, walk};
 use crate::sync::chunk::Chunks;
 use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
@@ -22,10 +22,10 @@ use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::{
-    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
-    ServerEvent, ServerHooks, ServerOptions, Uuid,
+    AnyPacket, ClientConnection, ClientEvent, ClientInformation, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, NetworkRegistry, ProtocolError, Protocols, Received,
+    ServerConnectionListener, ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::collide::Blocks;
 use sim::commands::{NameAndId, ServerHost};
@@ -102,6 +102,8 @@ pub struct Server {
     pub chunks: Chunks,
     /// 单人的服务端：房主和它在一个进程里，模组消息不编码。
     embedded: bool,
+    /// 房主的客户端有自己的 `Game`，不和服务端共用一个（[`Server::embedded_apart`]）。
+    apart: bool,
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
@@ -144,6 +146,7 @@ impl Server {
             chunks: Chunks::default(),
             block_entities: BlockEntities::default(),
             embedded: false,
+            apart: false,
             to_local: Vec::new(),
             guests: Default::default(),
             broadcast: None,
@@ -153,12 +156,24 @@ impl Server {
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
     pub fn embedded(profile: GameProfile) -> Result<(Server, ClientConnection), String> {
+        Server::connect_local(profile, &Hooks::default(), Arc::default())
+    }
+
+    /// 同 [`Self::embedded`]，但房主的客户端有自己的 `Game`，服务端在另一条线程上（openspec 变更 server-thread）：枪、
+    /// 界面这些动作和结果也走连接。`client` = 客户端的登记表（[`payloads::client_registry`]）。
+    pub fn embedded_apart(profile: GameProfile, mods: &Hooks, client: Arc<NetworkRegistry>) -> Result<(Server, ClientConnection), String> {
+        let (mut server, connection) = Server::connect_local(profile, mods, client)?;
+        server.apart = true;
+        Ok((server, connection))
+    }
+
+    fn connect_local(profile: GameProfile, mods: &Hooks, client: Arc<NetworkRegistry>) -> Result<(Server, ClientConnection), String> {
         let name = profile.name.clone();
         let options = ServerOptions { max_players: 1, singleplayer_profile: Some(profile), ..Default::default() };
-        let mut server = Server::new(Listener::memory(ServerConfig::new(HANDSHAKE_VERSION)), options).map_err(|e| e.to_string())?;
+        let mut server = Server::with_mods(Listener::memory(ServerConfig::new(HANDSHAKE_VERSION)), options, mods).map_err(|e| e.to_string())?;
         server.embedded = true;
         let connection = server.listener.listener().connect_local(ClientConfig::new(HANDSHAKE_VERSION)).map_err(|e| e.to_string())?;
-        let protocols = Protocols::game(Arc::default()).map_err(|e| e.to_string())?;
+        let protocols = Protocols::game(client).map_err(|e| e.to_string())?;
         let mut client = ClientConnection::new(connection, protocols, ClientOptions::new(&name));
         // 客户端先进游戏，服务端下一轮才收到它的确认，所以记着
         let mut joined: Result<bool, String> = Ok(false);
@@ -208,10 +223,13 @@ impl Server {
             };
             events.push(e);
             match events.last().expect("刚放进去") {
-                ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
+                ServerEvent::PlayerJoined { connection, profile, registries, .. } => {
+                    let seen = Seen { dialog: dialog::Seen::new(registries), ..Default::default() };
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen, acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
+                // 这时他可能还没有编号，由拿到事件的一方在他进来以后办（[`Self::update_options`]）
+                ServerEvent::InformationChanged { .. } => {}
                 ServerEvent::Packet { connection, packet } => {
                     if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                         p.load.packet();
@@ -231,6 +249,12 @@ impl Server {
                     if let Some(f) = packet.get::<ServerboundLevelFar>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.look_far(f.distance);
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelSketchWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.ask_sketch(&w.pieces);
                         }
                         continue;
                     }
@@ -261,6 +285,12 @@ impl Server {
             }
         }
         events
+    }
+
+    /// 他在游戏里改了设置（`ServerPlayer.updateOptions`）。给他的区块每刻照 `Client::view_distance` 算，下次发的时候就跟着变。
+    pub(crate) fn update_options(&self, game: &mut Game, connection: &ConnectionHandle, information: ClientInformation) {
+        let Some(id) = self.players.iter().find(|p| p.connection == *connection).and_then(|p| p.id) else { return };
+        game.as_player(id, |g| (g.client.language, g.client.view_distance) = (information.language, information.view_distance.into()));
     }
 
     /// 办收到的聊天、命令、补全和动作，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，
@@ -563,7 +593,7 @@ impl Server {
         if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
             game.past.record(&game.mobs);
         }
-        let (mine, others) = (self.range(true), self.range(false));
+        let (mine, others, apart) = (self.range(true), self.range(false), self.apart);
         for p in self.players.iter_mut().filter(|p| !extra || p.connection.is_memory_connection()) {
             let range = if p.connection.is_memory_connection() { mine } else { others };
             let mut seen = std::mem::take(&mut p.seen);
@@ -577,8 +607,8 @@ impl Server {
                     if ticked {
                         seen.map.send(g, &p.connection);
                     }
-                    // 单人的界面自己从 `Game` 里取
-                    if !p.connection.is_memory_connection() {
+                    // 共用一个 `Game` 的界面自己从里面取
+                    if apart || !p.connection.is_memory_connection() {
                         seen.cc.send(g, p.page.as_ref(), &p.connection);
                         if !g.ui_out.is_empty() {
                             payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));

@@ -311,6 +311,11 @@ impl Text {
         }
     }
 
+    /// 同 [`Self::of_tag`]，从 JSON 读。
+    pub fn of_json(v: &Value) -> Self {
+        Self::of_tag(&crate::components::of_json(v))
+    }
+
     /// 写成文字组件的 JSON，[`Self::of_tag`] 的反面。
     pub fn to_json(&self) -> Value {
         match self {

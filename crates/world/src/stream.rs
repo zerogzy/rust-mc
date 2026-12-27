@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::wire::View;
 
 pub use crate::chunks::{Center, Change, ChunkStore, ColumnEdits, Columns, RETRY, opened};
-pub use crate::lights::{LIGHT_WINDOW, Lights, in_light_window};
+pub use crate::lights::{LIGHT_WINDOW, Lights, Lit, in_light_window};
 pub use crate::mesher::{Event, Mesher};
 
 pub struct Streamer {
@@ -61,6 +61,24 @@ impl Streamer {
         s.store.receives = true;
         s.wired = true;
         s
+    }
+
+    /// 单人的服务端在另一条线程上：同 [`Self::receiver`]，但地形是真的，光照、改动和地表变化由它给（[`Self::give`]），
+    /// 自己不算（openspec 变更 server-thread）。
+    pub fn beside(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
+        let mut s = Self::receiver(terrain, view, pools);
+        (s.store.told, s.lights.given) = (true, true);
+        s
+    }
+
+    /// 收服务端算好的。它说的那些列要已经用 [`Self::receive`] 收过了。
+    pub fn give(&mut self, lights: Vec<Lit>, tops: Vec<(i32, i32, i32, BlockId)>, edits: Vec<((i32, i32), Arc<ColumnEdits>)>) {
+        for lit in lights {
+            self.lights.accept(lit);
+        }
+        self.relay_lights();
+        self.store.top_changes.extend(tops);
+        self.store.accept_edits(edits);
     }
 
     fn relay(&mut self) {
@@ -267,5 +285,10 @@ impl Streamer {
     /// 区段 y）。没加载 = 0。
     pub fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.store.growing(cx, cz)
+    }
+
+    /// 同 [`crate::chunks::ChunkStore::growing_cells`]。
+    pub fn growing_cells(&self, cx: i32, cz: i32) -> Option<&crate::growing::Growing> {
+        self.store.growing_cells(cx, cz)
     }
 }

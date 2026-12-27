@@ -3,9 +3,11 @@
 use super::interest::{self, Interest};
 use game::Game;
 use protocol::game::entity::*;
+use protocol::game::motion::{ClientboundEntityMove, Pose};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
 use std::collections::HashMap;
@@ -41,6 +43,8 @@ pub enum Class {
     Object = 4,
     /// 柱子上的绳结，编号是拴在上面的随便哪只生物的。只用在客户端点它的包里。
     Knot = 5,
+    /// 命令实体：展示实体、`interaction`、标记这些（`sim::commands::Thing`）。
+    Display = 6,
 }
 
 /// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
@@ -58,7 +62,29 @@ pub fn unwire(id: i32) -> (Class, u32) {
         2 => (Class::Shot, n),
         3 => (Class::Player, PLAYER.wrapping_sub(n)),
         5 => (Class::Knot, n),
+        6 => (Class::Display, n),
         _ => (Class::Object, n),
+    }
+}
+
+/// 命令认得的实体在线上的编号。
+pub fn whose(id: EntityId) -> i32 {
+    match id {
+        EntityId::Player(n) => wire(Class::Player, n),
+        EntityId::Mob(n) => wire(Class::Mob, n),
+        EntityId::Item(n) => wire(Class::Drop, n),
+        EntityId::Thing(n) => wire(Class::Display, n),
+    }
+}
+
+/// [`whose`] 的反面；命令不认的是 None。
+pub fn who(id: i32) -> Option<EntityId> {
+    match unwire(id) {
+        (Class::Player, n) => Some(EntityId::Player(n)),
+        (Class::Mob, n) => Some(EntityId::Mob(n)),
+        (Class::Drop, n) => Some(EntityId::Item(n)),
+        (Class::Display, n) => Some(EntityId::Thing(n)),
+        (Class::Shot | Class::Object | Class::Knot, _) => None,
     }
 }
 
@@ -152,8 +178,9 @@ impl Track {
 
     /// 挪了、转了就发，`every` 刻发一次，中间几刻的位置一起带上；`hurry` = 有别的状态要发，不等了（`ServerEntity.sendChanges`）。
     /// 返回这一刻轮没轮到发。
-    /// 发绝对的，走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着
-    /// （openspec 变更 entity-drift）。头朝哪不在这里，见 [`HEAD`]。
+    /// 走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着（openspec 变更 entity-drift）。
+    /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2）；单人的不编码，发绝对的。
+    /// 头朝哪不在这里，见 [`HEAD`]。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
         let stale = self.since >= RESYNC;
         if self.path.is_empty() && !stale && (self.pos, self.turn, self.on_ground) == (pos, turn, on_ground) {
@@ -164,9 +191,15 @@ impl Track {
             return false;
         }
         let path = std::mem::take(&mut self.path);
-        let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
-        let [y_rot, x_rot] = turn;
-        let _ = to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground });
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
+        let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::between(id, from, &path, turn, on_ground) };
+        let _ = if let Some(short) = short {
+            to.send(short)
+        } else {
+            let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
+            let [y_rot, x_rot] = turn;
+            to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
+        };
         *self = Track::new(pos, turn, on_ground);
         true
     }

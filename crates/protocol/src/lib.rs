@@ -49,7 +49,7 @@ pub use info::{
     ProtocolError, ProtocolInfo, ProtocolInfoBuilder, Received, UnboundProtocol,
 };
 pub use negotiation::{ModDifference, ModInfo, NegotiableNetworkComponent, NegotiationFailure, negotiate};
-pub use packets::{ClientInformation, Protocols};
+pub use packets::{ClientInformation, Protocols, ResourcePackAction, ResourcePackPush, ResourcePackResponse};
 pub use payload::{
     AnyPayload, CustomPacketPayload, HandlerFn, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
     RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError,

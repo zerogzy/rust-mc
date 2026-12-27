@@ -5,6 +5,7 @@ mod commands;
 pub(crate) mod level;
 mod query;
 mod rcon;
+mod resource_pack;
 mod watchdog;
 
 use std::fmt;
@@ -18,7 +19,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -181,7 +182,7 @@ impl DedicatedServer {
         if config.quic.is_none() && config.ws.is_none() {
             return Err(StartError("rmc-quic 和 rmc-websocket-port 都关了，没有办法连进来".into()));
         }
-        let net = Net::new(NetConfig::default()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
+        let net = Net::new(NetConfig::server()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
         let listener = net.listen(config).map_err(|e| {
             StartError(format!("端口绑不上（是不是已经开着一个服务器？）：{e}"))
         })?;
@@ -200,9 +201,10 @@ impl DedicatedServer {
         // 端口绑上了才碰世界，照原版的次序：同一个目录开第二个服务器时不会动到它
         let (level, level_warnings) =
             Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
+        let (resource_pack, pack_warnings) = resource_pack::info(&properties);
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::dialog::registries(level.game.cmd.engine.dialogs()), resource_pack, ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -222,7 +224,7 @@ impl DedicatedServer {
             properties,
         };
         state.info(format!("启动服务器，版本 {GAME_VERSION}"));
-        warnings.into_iter().chain(level_warnings).for_each(|w| state.warn(w));
+        warnings.into_iter().chain(level_warnings).chain(pack_warnings).for_each(|w| state.warn(w));
         state.info(format!("打开世界 {}，种子 {}", state.properties.level_name, level.seed()));
         match load_icon(&dir.join("server-icon.png")) {
             Ok(icon) => state.favicon = icon,
@@ -327,17 +329,24 @@ impl DedicatedServer {
     fn receive(&mut self) {
         for event in self.server.receive(&mut self.level.game, &mut self.state) {
             match event {
-                ServerEvent::PlayerJoined { connection, profile, information } => self.joined(connection, profile, information),
+                ServerEvent::PlayerJoined { connection, profile, information, .. } => self.joined(connection, profile, information),
                 ServerEvent::PlayerLeft { connection, reason } => {
                     if let Some(id) = self.state.left(&connection, &reason) {
                         self.level.leave(id);
                     }
+                }
+                ServerEvent::InformationChanged { connection, information } => {
+                    if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
+                        p.allows_listing = information.allows_listing;
+                    }
+                    self.server.update_options(&mut self.level.game, &connection, information);
                 }
                 // 客户端自己回的，不是玩家在动
                 ServerEvent::Packet { packet, .. }
                     if packet.get::<ServerboundChunkBatchReceived>().is_some()
                         || packet.get::<ServerboundLevelGeneratorReady>().is_some()
                         || packet.get::<ServerboundLevelFar>().is_some()
+                        || packet.get::<ServerboundLevelSketchWanted>().is_some()
                         || packet.get::<ServerboundLevelChunkWanted>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
                 ServerEvent::Packet { connection, packet } => {
@@ -444,6 +453,15 @@ impl DedicatedServer {
     /// 那一格是什么；没加载是 None。
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
         self.level.edit.store.block(x, y, z)
+    }
+
+    /// 每个人周围会走一刻的列都有了，光照也算过了（跑分等它）。
+    pub fn loaded(&self) -> bool {
+        let g = &self.level.game;
+        g.ids().into_iter().filter_map(|id| g.body_of(id)).all(|p| {
+            let at = p.pos.floor().as_ivec3();
+            self.level.edit.filled((at.x >> 4, at.z >> 4), g.sim_radius)
+        })
     }
 
     pub fn seed(&self) -> i64 {
