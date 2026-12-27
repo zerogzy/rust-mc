@@ -66,7 +66,7 @@ impl Stored for crate::WorldEdit<'_> {
     }
 }
 
-fn create(n: &NewWorld) -> Create {
+pub(crate) fn create(n: &NewWorld) -> Create {
     let mode = if n.creative { GameMode::Creative } else { GameMode::Survival };
     Create { name: n.name.clone(), seed: n.seed, mode, allow_commands: n.allow_commands, preset: n.preset.clone(), settings: n.settings.clone() }
 }
