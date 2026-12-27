@@ -5,13 +5,15 @@ use super::items::Items as Stacks;
 use crate::game::Game;
 use crate::inventory::{Inventory, Slot};
 use ::game::Action;
-use ::game::menu::{Container, SlotRef};
+use ::game::menu::{Container, HERE, SlotRef, UiAct, UiOut};
+use protocol::game::block::{ClientboundOpenCc, ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, SignTextSlot};
 use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::{Component, Received};
 use server::sync::inventory::{own_slot, read_menu};
 use sim::hooks::{ExtraSlots, SlotTable};
+use sim::uses::Menu;
 
 /// 服务端让打开、关掉界面。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,12 +30,16 @@ pub struct Items {
     pub state_id: i32,
     /// 还没交给界面的，按收到的先后。
     pub screens: Vec<Screen>,
+    /// 服务端让打开的、不是容器的界面，等 `App` 取走（openspec 变更 net-screens D1）。
+    pub pages: Vec<Menu>,
+    /// 服务端办完动作，要界面一侧做的，等 `App` 取走。
+    pub outs: Vec<UiOut>,
 }
 
 impl Default for Items {
     fn default() -> Self {
         let table = SlotTable::of(&crate::hooks::shared());
-        Self { menu: Container::own(false, &table), inv: Inventory { extra: ExtraSlots::new(table), ..Default::default() }, state_id: 0, screens: Vec::new() }
+        Self { menu: Container::own(false, &table), inv: Inventory { extra: ExtraSlots::new(table), ..Default::default() }, state_id: 0, screens: Vec::new(), pages: Vec::new(), outs: Vec::new() }
     }
 }
 
@@ -56,6 +62,8 @@ impl Items {
         match *a {
             Action::ContainerClose { .. } => self.close(),
             Action::SetCarriedItem { slot: slot @ 0..9 } => self.inv.selected = slot as usize,
+            // 格子跟着多了、少了，服务端随后整份重发
+            Action::Ui(UiAct::View { creative, worn }) if self.menu.id == 0 => self.menu.turn(creative, worn),
             _ => {}
         }
     }
@@ -65,6 +73,20 @@ impl Items {
         let mut read = |i: &ItemStack| stacks.read(i).inspect_err(|e| eprintln!("读不懂服务端发来的物品：{}", e.0)).unwrap_or_default();
         if let Some(p) = p.get::<ClientboundAdvancedOpenScreen>() {
             self.open(p);
+        } else if let Some(p) = p.get::<ClientboundOpenSignEditor>() {
+            self.pages.push(Menu::Sign(p.pos.into(), p.slot == SignTextSlot::Back));
+        } else if let Some(p) = p.get::<ClientboundOpenPage>() {
+            let of = match p.page {
+                PageKind::Paint => Menu::Paint,
+                PageKind::Name => Menu::Name,
+                PageKind::Text => Menu::Text,
+                PageKind::Config => Menu::Config,
+                PageKind::Print => Menu::Print,
+                PageKind::Computer => Menu::Computer,
+            };
+            self.pages.push(of(p.pos.into()));
+        } else if let Some(p) = p.get::<ClientboundOpenCc>() {
+            self.pages.push(Menu::Cc(if p.pocket { HERE } else { p.pos.into() }, p.id));
         } else if p.get::<ClientboundContainerClose>().is_some() {
             // 照原版不看编号
             self.close();
@@ -184,6 +206,7 @@ impl Items {
         (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items, inv.armor, inv.offhand, inv.carried, inv.craft, inv.pop);
         to.extra.install(inv.extra.table());
         to.extra.slots.clone_from(&inv.extra.slots);
+        to.extra.hidden.clone_from(&inv.extra.hidden);
         to.selected = inv.selected;
         if game.menu.id != self.menu.id {
             game.menu = self.menu.clone();
@@ -193,6 +216,8 @@ impl Items {
             (to.data, to.result) = (from.data, from.result);
             if from.id != 0 {
                 to.slots.clone_from(&from.slots);
+            } else if (to.creative, to.worn) != (from.creative, from.worn) {
+                to.turn(from.creative, from.worn);
             }
         }
         game.menu.remote = true;

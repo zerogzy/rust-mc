@@ -7,7 +7,7 @@ use crate::commands::args::Ty;
 use crate::commands::coords::{Anchor, anchored, look};
 use crate::commands::entities::ThingKind;
 use crate::commands::entity::{self, EType, EntityId};
-use crate::commands::err;
+use crate::commands::{err, err_with};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -47,7 +47,7 @@ fn rotate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         turn(c, who, rot);
     }
     let name = c.name(who);
-    c.success(s, "commands.rotate.success", &[&name]);
+    c.success_with(s, "commands.rotate.success", vec![name]);
     Ok(1)
 }
 
@@ -64,7 +64,7 @@ fn swing(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
         tally.add(Who::Entity(e), 1);
     }
-    tally.send(c, s, Some("commands.swing.failed.notliving"), ["commands.swing.success.single", "commands.swing.success.multiple"], |who, _| vec![who.to_string()])
+    tally.send(c, s, Some("commands.swing.failed.notliving"), ["commands.swing.success.single", "commands.swing.success.multiple"], |who, _| vec![who.clone()])
 }
 
 fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -78,7 +78,7 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     if c.on(me, |c| c.host.player().mode) != GameMode::Spectator {
         let me = c.name(me);
-        return Err(err("commands.spectate.not_spectator", &[&me]));
+        return Err(err_with("commands.spectate.not_spectator", vec![me]));
     }
     let Some(t) = target else {
         c.on(me, |c| c.cmds.watch_from(c.host, None));
@@ -88,9 +88,9 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let name = c.name(t);
     // 不发给客户端的种类（`clientTrackingRange` 是 0）
     if entity::get(c.cmds, c.host, t).is_some_and(|e| e.ty == EType::Thing(ThingKind::Marker)) {
-        return Err(err("commands.spectate.cannot_spectate", &[&name]));
+        return Err(err_with("commands.spectate.cannot_spectate", vec![name]));
     }
     c.on(me, |c| c.cmds.watch_from(c.host, Some(t)));
-    c.success(s, "commands.spectate.success.started", &[&name]);
+    c.success_with(s, "commands.spectate.success.started", vec![name]);
     Ok(1)
 }

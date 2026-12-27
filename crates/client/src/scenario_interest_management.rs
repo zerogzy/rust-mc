@@ -9,7 +9,8 @@ use game::Someone;
 use glam::DVec3;
 use net::Scheme;
 use protocol::game::entity::{ClientboundEntityPositionSync, PositionPath};
-use protocol::game::misc::{ClientboundDebugSample, RemoteDebugSampleType};
+use protocol::game::misc::ClientboundProjectilePower;
+use protocol::game::motion::ClientboundEntityMove;
 use protocol::{ClientEvent, Received, Uuid};
 use sim::commands::Me;
 use sim::item::Stack;
@@ -183,13 +184,13 @@ fn 单人不变() {
     }
 }
 
-/// 收甲的包，收到栅栏为止。
+/// 收甲的包，收到栅栏为止。栅栏和位置的包走同一条通道，别的通道的不一定收完了。
 fn raw(s: &mut Stage) -> Vec<Received> {
-    let fence = ClientboundDebugSample { sample: Vec::new(), debug_sample_type: RemoteDebugSampleType::TickTime };
+    let fence = ClientboundProjectilePower { id: 0, acceleration_power: 0.0 };
     s.server.players[0].connection.send(fence).unwrap();
     let start = Instant::now();
     let mut out: Vec<Received> = Vec::new();
-    while !out.iter().any(|p| p.get::<ClientboundDebugSample>().is_some()) {
+    while !out.iter().any(|p| p.get::<ClientboundProjectilePower>().is_some()) {
         assert!(start.elapsed() < WAIT, "发出去的包一直没收完");
         s.clients[0].connection.tick(&mut ());
         s.clients[0].connection.process(&mut out, |out: &mut Vec<Received>, e| match e {
@@ -230,10 +231,15 @@ fn 走着的牛() {
         s.server.send(&mut s.game);
     }
     let got = raw(&mut s);
-    let syncs: Vec<_> = got.iter().filter_map(|p| p.get::<ClientboundEntityPositionSync>()).collect();
+    // 绝对的和说差多少的都算
+    let steps = |p: &Received| match p.get::<ClientboundEntityPositionSync>().map(|p| &p.position) {
+        Some(PositionPath::Stepped(s)) => Some(s.len()),
+        Some(_) => Some(1),
+        None => p.get::<ClientboundEntityMove>().map(|m| m.steps.len()),
+    };
+    let syncs: Vec<usize> = got.iter().filter_map(steps).collect();
     assert!((20..=21).contains(&syncs.len()), "60 刻发了 {} 个位置的包", syncs.len());
-    let steps: usize = syncs.iter().map(|p| if let PositionPath::Stepped(s) = &p.position { s.len() } else { 1 }).sum();
-    assert_eq!(steps, 60, "一刻一步，一步不少");
+    assert_eq!(syncs.iter().sum::<usize>(), 60, "一刻一步，一步不少");
 }
 
 // interest-management / 隔几刻发一次位置 / 挨打马上看见

@@ -405,7 +405,7 @@ fn blast(g: &mut Game, interaction: ExplosionInteraction) -> usize {
     }
     let list = {
         let mut e = Edits::new(&g.world, &mut g.lv);
-        e.explode_with(c, 3.0, 4.0, interaction);
+        e.explode_with(c, 3.0, 4.0, interaction, 0);
         e.flush();
         e.finish()
     };

@@ -6,7 +6,8 @@ use crate::commands::exec::{Ctx, Run, Tally, Who};
 use crate::commands::scoreboard::{NumberFormat, Objective};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{component, err};
+use crate::commands::{component, err, err_with};
+use crate::hooks::command::Text;
 
 pub fn node() -> Node {
     let objective = |f: Run| arg("objective", Ty::Objective).run(f);
@@ -67,39 +68,40 @@ fn writable(c: &Ctx, a: &Args, name: &str) -> Res<String> {
 }
 
 /// `getFormattedDisplayName`
-pub fn shown(c: &Ctx, name: &str) -> String {
-    c.cmds.scoreboard.objective(name).map_or_else(|| format!("[{name}]"), |o| format!("[{}]", o.display))
+pub fn shown(c: &Ctx, name: &str) -> Text {
+    c.cmds.scoreboard.objective(name).map_or_else(|| name.into(), |o| o.display.clone()).bracketed()
 }
 
 /// 名字在反馈里的样子（`getFeedbackDisplayName`）。
-fn holder_name(c: &Ctx, name: &str) -> String {
+fn holder_name(c: &Ctx, name: &str) -> Text {
     crate::commands::entity_nbt::holder_name(c.cmds, c.host, name)
 }
 
 // ---------------- 记分项 ----------------
 
 fn list_objectives(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    let names: Vec<String> = c.cmds.scoreboard.objectives().map(|o| format!("[{}]", o.1.display)).collect();
+    let names: Vec<Text> = c.cmds.scoreboard.objectives().map(|o| o.1.display.clone().bracketed()).collect();
+    let n = names.len();
     if names.is_empty() {
         c.success(s, "commands.scoreboard.objectives.list.empty", &[]);
     } else {
-        c.success(s, "commands.scoreboard.objectives.list.success", &[&names.len().to_string(), &names.join(", ")]);
+        c.success_with(s, "commands.scoreboard.objectives.list.success", texts![n, Text::list(names)]);
     }
-    Ok(names.len() as i32)
+    Ok(n as i32)
 }
 
 fn add_objective(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (name, criteria) = (a.str("objective")?, a.str("criteria")?);
     let display = match a.opt_tag("displayName") {
-        Some(t) => component::resolve_line(c, s, t)?,
-        None => name.to_string().into(),
+        Some(t) => component::resolve(c, s, t)?,
+        None => name.into(),
     };
     let render = if criteria == "health" { "hearts" } else { "integer" };
     let o = Objective { criteria: criteria.to_string(), display, auto_update: false, render: render.into(), format: None };
     if !c.cmds.scoreboard.add_objective(name, o) {
         return Err(err("commands.scoreboard.objectives.add.duplicate", &[]));
     }
-    c.success(s, "commands.scoreboard.objectives.add.success", &[&shown(c, name)]);
+    c.success_with(s, "commands.scoreboard.objectives.add.success", vec![shown(c, name)]);
     Ok(c.cmds.scoreboard.objectives().count() as i32)
 }
 
@@ -107,17 +109,17 @@ fn remove_objective(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let name = objective(c, a, "objective")?;
     let display = shown(c, &name);
     c.cmds.scoreboard.remove_objective(&name);
-    c.success(s, "commands.scoreboard.objectives.remove.success", &[&display]);
+    c.success_with(s, "commands.scoreboard.objectives.remove.success", vec![display]);
     Ok(c.cmds.scoreboard.objectives().count() as i32)
 }
 
 fn display_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let name = objective(c, a, "objective")?;
-    let display = component::resolve_line(c, s, a.tag("displayName")?)?;
+    let display = component::resolve(c, s, a.tag("displayName")?)?;
     let Some(o) = c.cmds.scoreboard.objective_mut(&name) else { return Ok(0) };
     if o.display != display {
         o.display = display;
-        c.success(s, "commands.scoreboard.objectives.modify.displayname", &[&name, &shown(c, &name)]);
+        c.success_with(s, "commands.scoreboard.objectives.modify.displayname", texts![&name, shown(c, &name)]);
     }
     Ok(0)
 }
@@ -128,7 +130,7 @@ fn render_type(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(o) = c.cmds.scoreboard.objective_mut(&name) else { return Ok(0) };
     if o.render != kind {
         o.render = kind.into();
-        c.success(s, "commands.scoreboard.objectives.modify.rendertype", &[&shown(c, &name)]);
+        c.success_with(s, "commands.scoreboard.objectives.modify.rendertype", vec![shown(c, &name)]);
     }
     Ok(0)
 }
@@ -140,7 +142,7 @@ fn auto_update(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if o.auto_update != on {
         o.auto_update = on;
         let key = if on { "commands.scoreboard.objectives.modify.displayAutoUpdate.enable" } else { "commands.scoreboard.objectives.modify.displayAutoUpdate.disable" };
-        c.success(s, key, &[&name, &shown(c, &name)]);
+        c.success_with(s, key, texts![&name, shown(c, &name)]);
     }
     Ok(0)
 }
@@ -150,7 +152,7 @@ fn number_format(c: &mut Ctx, s: &Source, a: &Args) -> Res<Option<NumberFormat>>
     Ok(if a.has("blank") {
         Some(NumberFormat::Blank)
     } else if a.has("fixed") {
-        Some(NumberFormat::Fixed(component::resolve_line(c, s, a.tag("contents")?)?))
+        Some(NumberFormat::Fixed(component::resolve(c, s, a.tag("contents")?)?))
     } else if a.has("styled") {
         let color = a.compound("style")?.get("color").and_then(|t| t.as_str()).and_then(component::color);
         Some(NumberFormat::Styled(color))
@@ -184,8 +186,8 @@ fn set_display(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         return Err(err("commands.scoreboard.objectives.display.alreadySet", &[]));
     }
     c.cmds.scoreboard.slots.insert(slot.to_string(), name.clone());
-    let display = c.cmds.scoreboard.objective(&name).map_or(String::new(), |o| o.display.to_string());
-    c.success(s, "commands.scoreboard.objectives.display.set", &[slot, &display]);
+    let display = c.cmds.scoreboard.objective(&name).map(|o| o.display.clone()).unwrap_or_default();
+    c.success_with(s, "commands.scoreboard.objectives.display.set", texts![slot, display]);
     Ok(0)
 }
 
@@ -205,13 +207,13 @@ fn list_holders(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
 fn list_scores(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let holder = c.holder(s, a.holder("target")?)?;
     let who = holder_name(c, &holder);
-    let list: Vec<(String, i32)> = c.cmds.scoreboard.scores_of(&holder).into_iter().map(|(o, v)| (shown(c, o), v)).collect();
+    let list: Vec<(Text, i32)> = c.cmds.scoreboard.scores_of(&holder).into_iter().map(|(o, v)| (shown(c, o), v)).collect();
     if list.is_empty() {
-        c.success(s, "commands.scoreboard.players.list.entity.empty", &[&who]);
+        c.success_with(s, "commands.scoreboard.players.list.entity.empty", vec![who]);
     } else {
-        c.success(s, "commands.scoreboard.players.list.entity.success", &[&who, &list.len().to_string()]);
+        c.success_with(s, "commands.scoreboard.players.list.entity.success", texts![who, list.len()]);
         for (o, v) in &list {
-            c.success(s, "commands.scoreboard.players.list.entity.entry", &[o, &v.to_string()]);
+            c.success_with(s, "commands.scoreboard.players.list.entity.entry", texts![o, *v]);
         }
     }
     Ok(list.len() as i32)
@@ -221,8 +223,8 @@ fn get(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let holder = c.holder(s, a.holder("target")?)?;
     let o = objective(c, a, "objective")?;
     let who = holder_name(c, &holder);
-    let v = c.cmds.scoreboard.get(&holder, &o).ok_or_else(|| err("commands.scoreboard.players.get.null", &[&o, &who]))?;
-    c.success(s, "commands.scoreboard.players.get.success", &[&who, &v.to_string(), &shown(c, &o)]);
+    let v = c.cmds.scoreboard.get(&holder, &o).ok_or_else(|| err_with("commands.scoreboard.players.get.null", texts![&o, &who]))?;
+    c.success_with(s, "commands.scoreboard.players.get.success", texts![who, v, shown(c, &o)]);
     Ok(v)
 }
 
@@ -245,17 +247,16 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         c.cmds.set_score(c.host, &n, &o, new);
         tally.add(Who::Name(n), new);
     }
-    let v = v.to_string();
     if a.has("set") {
         let keys = ["commands.scoreboard.players.set.success.single", "commands.scoreboard.players.set.success.multiple"];
-        return tally.send(c, s, None, keys, |who, _| vec![display.clone(), who.to_string(), v.clone()]);
+        return tally.send(c, s, None, keys, |who, _| texts![&display, who, v]);
     }
     let keys = if a.has("add") {
         ["commands.scoreboard.players.add.success.single", "commands.scoreboard.players.add.success.multiple"]
     } else {
         ["commands.scoreboard.players.remove.success.single", "commands.scoreboard.players.remove.success.multiple"]
     };
-    Ok(tally.send_any(c, s, keys, |who, total| vec![v.clone(), display.clone(), who.to_string(), total.to_string()]))
+    Ok(tally.send_any(c, s, keys, |who, total| texts![v, &display, who, total]))
 }
 
 fn reset(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -269,12 +270,12 @@ fn reset(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     match o {
         None => {
             let keys = ["commands.scoreboard.players.reset.all.single", "commands.scoreboard.players.reset.all.multiple"];
-            tally.send(c, s, None, keys, |who, _| vec![who.to_string()])
+            tally.send(c, s, None, keys, |who, _| vec![who.clone()])
         }
         Some(o) => {
             let display = shown(c, &o);
             let keys = ["commands.scoreboard.players.reset.specific.single", "commands.scoreboard.players.reset.specific.multiple"];
-            tally.send(c, s, None, keys, |who, _| vec![display.clone(), who.to_string()])
+            tally.send(c, s, None, keys, |who, _| texts![&display, who])
         }
     }
 }
@@ -293,7 +294,7 @@ fn enable(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         }
     }
     let keys = ["commands.scoreboard.players.enable.success.single", "commands.scoreboard.players.enable.success.multiple"];
-    tally.send(c, s, Some("commands.scoreboard.players.enable.failed"), keys, |who, _| vec![display.clone(), who.to_string()])
+    tally.send(c, s, Some("commands.scoreboard.players.enable.failed"), keys, |who, _| texts![&display, who])
 }
 
 /// `players display name`：不写名字是清掉。
@@ -301,7 +302,7 @@ fn score_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let names = c.holders(s, a.holder("targets")?, true)?;
     let o = objective(c, a, "objective")?;
     let name = match a.opt_tag("name") {
-        Some(t) => Some(component::resolve_line(c, s, t)?),
+        Some(t) => Some(component::resolve(c, s, t)?),
         None => None,
     };
     let display = shown(c, &o);
@@ -313,11 +314,11 @@ fn score_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     match name {
         None => {
             let keys = ["commands.scoreboard.players.display.name.clear.success.single", "commands.scoreboard.players.display.name.clear.success.multiple"];
-            tally.send(c, s, None, keys, |who, _| vec![who.to_string(), display.clone()])
+            tally.send(c, s, None, keys, |who, _| texts![who, &display])
         }
         Some(name) => {
             let keys = ["commands.scoreboard.players.display.name.set.success.single", "commands.scoreboard.players.display.name.set.success.multiple"];
-            tally.send(c, s, None, keys, |who, _| vec![name.to_string(), who.to_string(), display.clone()])
+            tally.send(c, s, None, keys, |who, _| texts![&name, who, &display])
         }
     }
 }
@@ -338,7 +339,7 @@ fn score_format(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     } else {
         ["commands.scoreboard.players.display.numberFormat.set.success.single", "commands.scoreboard.players.display.numberFormat.set.success.multiple"]
     };
-    tally.send(c, s, None, keys, |who, _| vec![who.to_string(), display.clone()])
+    tally.send(c, s, None, keys, |who, _| texts![who, &display])
 }
 
 fn operation(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -381,5 +382,5 @@ fn operation(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         tally.add(Who::Name(t), v);
     }
     let keys = ["commands.scoreboard.players.operation.success.single", "commands.scoreboard.players.operation.success.multiple"];
-    Ok(tally.send_any(c, s, keys, |who, total| vec![display.clone(), who.to_string(), total.to_string()]))
+    Ok(tally.send_any(c, s, keys, |who, total| texts![&display, who, total]))
 }

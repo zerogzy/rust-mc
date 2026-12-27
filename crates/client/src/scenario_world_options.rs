@@ -811,7 +811,8 @@ fn 改两条规则() {
     assert_eq!(ui.c.game.lv.game_rules, want, "只有这两条变了");
     let mut chat = ui.chat();
     chat.sort();
-    assert_eq!(chat, ["SET keep_inventory=true", "SET random_tick_speed=7"]);
+    // 服务端的语言表里是「SET」，收到的是语言键
+    assert_eq!(chat, ["<commands.gamerule.set:keep_inventory,true>", "<commands.gamerule.set:random_tick_speed,7>"]);
     assert!(ui.m.page() == Page::World, "应回到世界选项");
 }
 

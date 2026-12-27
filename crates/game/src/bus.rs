@@ -4,6 +4,7 @@
 use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
+use sim::hooks::command::Text;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
 use sim::item::Stack;
 use sim::level::{Event as Ev, Level};
@@ -34,7 +35,7 @@ pub fn fire_near<E: Event>(lv: &mut Level, w: &impl EditWorld, mobs: Option<&sim
 /// 给的物品放不下的掉在玩家脚下；扣血按魔法伤害；着火取较长的；药水是（效果，刻，等级）。
 /// 玩家死着时命令照常执行在他身上；执行任何命令之前、每条扣血之后先 [`settle_death`]，命令看到的是已经掉空的物品栏
 /// （vanilla-parity design.md D3）。
-pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     settle_death(p, inv, lv);
     let mut blocks = Vec::new();
     for c in cmds {
@@ -60,7 +61,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
-            Cmd::Message(m) => *note = Some(m),
+            Cmd::Message(m) => *note = Some(Text::Literal(m)),
             Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
                 p.attachments.set_any(key, &*value.0);
             }
@@ -174,7 +175,7 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
 }
 
 /// 把 `lv.events` 里的命令取出来执行，别的事件留着、顺序不变。
-pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     // 玩家受伤、死亡事件交出的命令（mod-entity-ai design.md D9）
     let hurt = p.take_bus_cmds();
     if !hurt.is_empty() {
@@ -197,12 +198,12 @@ pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &m
 
 /// 玩家每刻事件：每刻触发一次，死着、睡着时也照常触发（26.3 `ServerPlayer.doTick` 每刻都调 `Player.tick()`，
 /// vanilla-parity design.md D2），交出的命令当场执行。`n` 是游戏刻。
-pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     player_tick_near(n, None, p, inv, w, lv, note);
 }
 
 /// 同 [`player_tick`]，处理器还能看世界里的生物（carryon-logic design.md D1）。
-pub fn player_tick_near(n: u64, mobs: Option<&sim::mob::Mobs>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn player_tick_near(n: u64, mobs: Option<&sim::mob::Mobs>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     if !lv.hooks.has::<sim::hooks::PlayerTick>() {
         return;
     }
@@ -246,7 +247,7 @@ pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inven
 
 /// 受伤、死亡、重生事件（design.md D6）：每刻在玩家每刻事件之前调一次。取走 `p.hurts`，经 `sim::hooks::life_events`
 /// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
-pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     let hurts = std::mem::take(&mut p.hurts);
     // 受伤时当场触发的事件（受伤前、扣血前、死亡）交出的命令排在前面（mod-entity-ai design.md D9）
     let mut cmds = p.take_bus_cmds();
@@ -263,7 +264,7 @@ pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventor
 
 /// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经
 /// `sim::hooks::deliver_payloads` 按发出的先后交给处理器，交出的命令当场执行。队列空时什么也不做。
-pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<String>) {
+pub fn payload_tick(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     let cmds = {
         let who = actor(p, inv);
         sim::hooks::deliver_payloads(lv, &Sight(&*w), &who)

@@ -507,7 +507,7 @@ fn decaying_explosion_drops_fewer_than_destroyed() {
             g.world.set(p, b);
         }
         let mut e = Edits::new(&g.world, &mut g.lv);
-        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block);
+        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
         e.flush();
         let changed = e.finish();
         drop(e);

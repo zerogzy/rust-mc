@@ -3,7 +3,7 @@
 
 use super::{Commands, Host};
 use crate::item::Stack;
-use super::component::Line;
+use crate::text::Text;
 use super::entity::EntityId;
 use super::nbt::Tag;
 use crate::attribute::{WAYPOINT_RECEIVE_RANGE, WAYPOINT_TRANSMIT_RANGE};
@@ -33,7 +33,7 @@ const WHITE: usize = 6;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BossBar {
     pub id: String,
-    pub name: Line,
+    pub name: Text,
     /// [`BAR_COLORS`]、[`BAR_STYLES`] 里的第几个。
     pub color: usize,
     pub style: usize,
@@ -45,7 +45,7 @@ pub struct BossBar {
 }
 
 impl BossBar {
-    pub(crate) fn new(id: &str, name: Line) -> Self {
+    pub(crate) fn new(id: &str, name: Text) -> Self {
         Self { id: id.into(), name, color: WHITE, style: 0, value: 0, max: 100, visible: true, players: Vec::new() }
     }
 
@@ -54,9 +54,9 @@ impl BossBar {
         (self.value as f32 / self.max as f32).clamp(0.0, 1.0)
     }
 
-    /// `getDisplayName`：带方括号的名字。
-    pub(crate) fn shown(&self) -> String {
-        format!("[{}]", self.name)
+    /// `getDisplayName`：带方括号的名字，血条的颜色。
+    pub(crate) fn shown(&self) -> Text {
+        self.name.clone().bracketed().tinted(BAR_COLORS.get(self.color).map(|c| c.1))
     }
 
     /// 存档里的写坏了的不要。

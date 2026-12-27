@@ -22,5 +22,7 @@ libloading = "0.8"
 zip.workspace = true
 
 [dev-dependencies]
+# 几个玩家的场景测试（scenario_compat_bridge_players）要真的 Game；它不依赖这个 crate
+game = { path = "../game" }
 modtest = { path = "../modtest" }
 modlist = { path = "../modlist" }
