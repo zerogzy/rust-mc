@@ -39,6 +39,8 @@ pub enum Class {
     Player = 3,
     /// 展示框、落沙这些，编号见 `sim::object`。
     Object = 4,
+    /// 柱子上的绳结，编号是拴在上面的随便哪只生物的。只用在客户端点它的包里。
+    Knot = 5,
 }
 
 /// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
@@ -55,6 +57,7 @@ pub fn unwire(id: i32) -> (Class, u32) {
         1 => (Class::Drop, n),
         2 => (Class::Shot, n),
         3 => (Class::Player, PLAYER.wrapping_sub(n)),
+        5 => (Class::Knot, n),
         _ => (Class::Object, n),
     }
 }

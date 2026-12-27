@@ -535,3 +535,16 @@ fn 看得见展示框和盔甲架() {
         });
     }
 }
+
+// world-objects-sync / 点绳结和奶桶走包 / 连着服务器时指得到奶桶
+#[test]
+fn 指得到奶桶() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let at = there(&mut server) + DVec3::X * 2.0;
+    server.game_mut().mobs.pails.push(sim::mob::farm::Pail::new(at, 2));
+    alice.wait(&mut server, "准星读的那份里有奶桶", |_, r| r.c.game.mobs.pails.iter().any(|p| p.milk == 2 && p.id != 0));
+    server.game_mut().mobs.pails.clear();
+    alice.wait(&mut server, "拿掉以后没了", |_, r| r.c.game.mobs.pails.is_empty());
+}

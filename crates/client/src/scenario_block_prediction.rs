@@ -526,3 +526,144 @@ fn 点没有的物件() {
     assert!(d.s.game.lv.frames.iter().all(|f| f.item.is_none()));
     assert!(d.s.clients[0].connection.closed().is_none());
 }
+
+// ---------------- 绳结、奶桶（openspec 变更 knots-and-pails） ----------------
+
+impl Duo {
+    /// 手里只有 `held`（空串是空手），看着前面两格、离脚底 `up` 高的那一点。
+    fn face(&mut self, held: &str, up: f64) {
+        let stack = (!held.is_empty()).then(|| Stack::named(held, 1).unwrap());
+        (self.inv.items[0], self.s.game.inv.items[0]) = (stack, stack);
+        self.p.x_rot = (1.62 - up).atan2(2.0).to_degrees() as f32;
+    }
+
+    /// 服务端的生物和奶桶发过来，放进客户端准星读的那份，和 `Controller::predict` 一样。
+    fn see(&mut self) {
+        self.s.server.send(&mut self.s.game);
+        self.publish();
+        let start = Instant::now();
+        loop {
+            self.hear();
+            self.s.clients[0].replica.entities.settle(true);
+            let (real, copy) = (&self.s.game.mobs, &self.s.clients[0].replica.entities);
+            let ties = |l: &[sim::mob::Mob]| l.iter().map(|m| (m.id, m.leash)).collect::<Vec<_>>();
+            let pails = |l: &[sim::mob::farm::Pail]| l.iter().map(|p| (p.id, p.milk)).collect::<Vec<_>>();
+            if ties(&real.list) == ties(copy.mobs()) && pails(&real.pails) == pails(copy.pails()) {
+                (self.mobs.list, self.mobs.pails) = (copy.mobs().to_vec(), copy.pails().to_vec());
+                return;
+            }
+            assert!(start.elapsed() < WAIT, "生物、奶桶一直没到");
+        }
+    }
+
+    /// 玩家前面两格立一根栅栏，旁边一头牛拴在上面；返回牛的编号。
+    fn tied(&mut self) -> u32 {
+        let post = self.p.pos.floor().as_ivec3() + IVec3::Z * 2;
+        self.s.store.set_blocks(&[(post.to_array(), id("oak_fence"))]);
+        let cow = self.s.game.mobs.spawn(sim::mob::Kind::Cow, self.p.pos + DVec3::new(2.0, 0.0, 2.0), false, false);
+        self.real(cow).leash = Some(sim::mob::Tie::Post(post));
+        self.see();
+        cow
+    }
+
+    /// 玩家前面两格放一桶两份的奶。
+    fn pail(&mut self) {
+        let mut p = sim::mob::farm::Pail::new(self.p.pos + DVec3::Z * 2.0, 2);
+        p.id = 77;
+        self.s.game.mobs.pails.push(p);
+        self.see();
+    }
+
+    fn real(&mut self, id: u32) -> &mut sim::mob::Mob {
+        let mobs = &mut self.s.game.mobs;
+        let i = mobs.find(id).unwrap();
+        &mut mobs.list[i]
+    }
+
+    fn dropped(&self) -> Vec<&'static str> {
+        self.s.game.drops.list.iter().map(|d| d.stack.name()).collect()
+    }
+
+    /// 右键线上编号是 `entity_id` 的，服务端走一刻。
+    fn touch(&mut self, entity_id: i32) {
+        self.send(Arc::new(protocol::game::player::ServerboundInteract { entity_id, hand: InteractionHand::MainHand, location: [0.0; 3], using_secondary_action: false }));
+        self.serve();
+    }
+}
+
+// world-objects-sync / 点绳结和奶桶走包 / 解下绳结
+#[test]
+fn 解下绳结() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.face("", 0.6);
+    let cow = d.tied();
+    d.click_use();
+    assert_eq!(d.sent, 1);
+    d.serve();
+    assert_eq!(d.real(cow).leash, Some(sim::mob::Tie::Player));
+}
+
+// world-objects-sync / 点绳结和奶桶走包 / 打掉绳结
+#[test]
+fn 打掉绳结() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.face("", 0.6);
+    let cow = d.tied();
+    d.click_attack();
+    assert_eq!(d.sent, 1);
+    d.serve();
+    assert_eq!((d.real(cow).leash, d.dropped()), (None, vec!["lead"]));
+}
+
+// world-objects-sync / 点绳结和奶桶走包 / 从奶桶里装瓶
+#[test]
+fn 从奶桶里装瓶() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.face("glass_bottle", 0.25);
+    d.pail();
+    d.click_use();
+    assert_eq!(d.sent, 1);
+    d.serve();
+    assert_eq!(d.s.game.mobs.pails[0].milk, 1);
+    assert_eq!(d.s.game.inv.items[0].map(|s| s.name()), Some("milk_bottle"));
+}
+
+// world-objects-sync / 点绳结和奶桶走包 / 打掉奶桶
+#[test]
+fn 打掉奶桶() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.face("", 0.25);
+    d.pail();
+    d.click_attack();
+    assert_eq!(d.sent, 1);
+    d.serve();
+    assert!(d.s.game.mobs.pails.is_empty());
+    assert_eq!(d.dropped(), ["partial_milk_bucket_2"]);
+}
+
+// world-objects-sync / 点绳结和奶桶走包 / 绳结和奶桶的编号不对
+#[test]
+fn 点没有的绳结和奶桶() {
+    use server::sync::entity::{Class, wire};
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stick");
+    d.face("", 0.6);
+    let cow = d.tied();
+    let post = d.real(cow).leash;
+    let loose = d.s.game.mobs.spawn(sim::mob::Kind::Cow, d.p.pos - DVec3::Z, false, false);
+    d.pail();
+    assert!(d.s.game.mobs.throw_egg("egg", d.p.pos + DVec3::Y * 1.5, DVec3::Y));
+    let egg = d.s.game.mobs.shots[0].id;
+    for wrong in [wire(Class::Knot, 0), wire(Class::Knot, 9999), wire(Class::Knot, loose), wire(Class::Shot, 0), wire(Class::Shot, 9999), wire(Class::Shot, egg)] {
+        d.touch(wrong);
+        assert_eq!((d.real(cow).leash, d.real(loose).leash, d.s.game.mobs.pails.len()), (post, None, 1), "点了 {wrong}");
+    }
+    // 编号对，但是离得远
+    d.s.game.player.pos.x += 30.0;
+    d.touch(wire(Class::Knot, cow));
+    assert_eq!(d.real(cow).leash, post);
+    d.s.game.player.pos.x -= 30.0;
+    d.touch(wire(Class::Knot, cow));
+    assert_eq!(d.real(cow).leash, Some(sim::mob::Tie::Player), "前提：够得着就解得下来");
+    d.hear();
+    assert!(d.s.clients[0].connection.closed().is_none());
+}

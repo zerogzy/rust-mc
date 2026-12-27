@@ -155,6 +155,8 @@ impl Controller {
         // 准星指着画面上的生物
         g.mobs.list.clear();
         g.mobs.list.extend_from_slice(self.replica.entities.mobs());
+        g.mobs.pails.clear();
+        g.mobs.pails.extend_from_slice(self.replica.entities.pails());
         self.interact.people.clear();
         self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
         if !g.player.alive() {
