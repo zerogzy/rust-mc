@@ -198,7 +198,7 @@ impl Local {
     /// 刻速超过 20 或冲刺时补跑的一刻，只有单人有。局域网进来的人每秒只走 20 刻，等下一个整的一刻一起告诉他们。
     pub fn world_only_ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         self.server.chat(game);
-        self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
+        self.server.effects(game, Some(t), w);
         self.server.send_extra(game);
         self.payloads(game);
         self.heard(game, t, to);
