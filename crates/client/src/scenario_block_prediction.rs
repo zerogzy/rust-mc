@@ -657,6 +657,15 @@ fn 点没有的绳结和奶桶() {
         d.touch(wrong);
         assert_eq!((d.real(cow).leash, d.real(loose).leash, d.s.game.mobs.pails.len()), (post, None, 1), "点了 {wrong}");
     }
+    // 拿着瓶子：点中桶的话会装走一份
+    d.s.game.inv.items[0] = sim::item::Stack::named("glass_bottle", 1);
+    for wrong in [wire(Class::Shot, 0), wire(Class::Shot, 9999), wire(Class::Shot, egg)] {
+        d.touch(wrong);
+        assert_eq!(d.s.game.mobs.pails[0].milk, 2, "拿着瓶子点了 {wrong}");
+    }
+    d.touch(wire(Class::Shot, 77));
+    assert_eq!(d.s.game.mobs.pails[0].milk, 1, "前提：编号对就装得到");
+    d.s.game.inv.items[0] = None;
     // 编号对，但是离得远
     d.s.game.player.pos.x += 30.0;
     d.touch(wire(Class::Knot, cow));
