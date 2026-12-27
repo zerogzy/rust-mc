@@ -739,7 +739,8 @@ fn 世界停住时都不动() {
     fall(&mut f, 20, "放开以后");
 }
 
-// interest-management / 掉落物和飞着的自己走：单人照旧每刻发（需求正文，没有单独的场景）。不限范围的就是单人那一路
+// interest-management / 掉落物和飞着的自己走：单人照旧每刻发（需求正文，没有单独的场景）。
+// 不限范围时发的节奏和单人一样；位置不一样：台子走的是 QUIC，会取整，真的单人走内存连接，不取整
 #[test]
 fn 不限范围的掉落物照旧每刻发() {
     let mut f = Flying::new();
@@ -751,7 +752,7 @@ fn 不限范围的掉落物照旧每刻发() {
         let now = told(&packets, wire(Class::Drop, real.id), item::MOTION);
         // 头一刻的位置在出现的包里
         assert_eq!((now.places, now.motions), ((t > 0) as usize, 0), "第 {t} 刻");
-        assert_eq!(mine.pos, real.pos, "第 {t} 刻");
+        assert!(near(mine.pos, real.pos), "第 {t} 刻：副本在 {}，应在 {}", mine.pos, real.pos);
     }
 }
 
