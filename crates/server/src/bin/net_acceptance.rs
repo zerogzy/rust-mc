@@ -10,6 +10,8 @@
 //! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
+//! `net_acceptance long|long-ws [分钟]`：三个人待二十分钟以上（[`long`]），要点名才跑。
+//!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
 
 use std::cell::Cell;
@@ -789,6 +791,450 @@ fn transferred(one: &mut Server, b: &mut Client, way: Way, round: &str) -> Check
     b.join(&one.address)
 }
 
+// ---------------- 长时间在线（openspec 变更 net-acceptance-long） ----------------
+
+/// 至少在线多少分钟才算验收。
+const LONG: u64 = 20;
+/// 三个人各站在哪。
+const SPOTS: [[f64; 3]; 3] = [[0.5, FLAT_FEET as f64, 0.5], [0.5, FLAT_FEET as f64, 3.5], [4.5, FLAT_FEET as f64, 0.5]];
+/// 三个人够得到的一格，和一个箱子。
+const BUILD: [i32; 3] = [2, FLAT_FEET, 2];
+const CHEST: [i32; 3] = [-2, FLAT_FEET, 2];
+/// 走远的人不在时改的一格。
+const LEFT: [i32; 3] = [3, FLAT_FEET, 3];
+/// 一直关在笼子里的牛，和放动物、掉东西的地方。
+const COW: [f64; 3] = [-9.5, FLAT_FEET as f64, 10.5];
+const PASTURE: [i32; 3] = [16, FLAT_FEET, 10];
+/// 走到这么远：视距 4 个区块以外再多 300 格还有余。
+const FAR: f64 = 400.0;
+/// 离这么近的实体才比：再远的刚好在跟踪距离边上。
+const CLOSE: f64 = 24.0;
+/// 画面比服务器晚几刻，动物又在走：差这么多以内算同一个。
+const SLACK: f64 = 2.5;
+/// 一个客户端手里最多几列区块、几个实体。视距 4 是 9×9 列，边上留的和卸得慢的算进去也到不了这么多。
+const MAX_COLUMNS: u64 = 200;
+const MAX_ENTITIES: usize = 120;
+/// 服务器的内存，后半段最多涨这么多。
+const MAX_GROWTH: f64 = 64.0;
+
+/// 反复做的一项：做了几次、没过几次、头一次没过是什么时候、为什么。
+struct Tally {
+    item: &'static str,
+    began: Instant,
+    done: u32,
+    bad: u32,
+    first: String,
+}
+
+impl Tally {
+    fn new(item: &'static str) -> Tally {
+        Tally { item, began: Instant::now(), done: 0, bad: 0, first: String::new() }
+    }
+
+    fn add(&mut self, r: Check) {
+        self.done += 1;
+        if let Err(e) = r {
+            self.bad += 1;
+            if self.bad == 1 {
+                self.first = format!("第 {:.0} 秒：{e}", self.began.elapsed().as_secs_f64());
+            }
+        }
+    }
+
+    fn finish(self, report: &mut Report) {
+        println!("{} {}做了 {} 次", report.round, self.item, self.done);
+        let r = match (self.done, self.bad) {
+            (0, _) => Err("一次都没做".into()),
+            (_, 0) => Ok(()),
+            (n, bad) => Err(format!("{n} 次里 {bad} 次不对，头一次在{}", self.first)),
+        };
+        report.note(self.item, self.began, r);
+    }
+}
+
+/// 进程的私有内存，MB。
+#[cfg(windows)]
+fn memory(p: &Child) -> Result<f64, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+    // SAFETY: 全是整数字段，零是合法值。
+    let mut mem: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    mem.cb = size;
+    // SAFETY: 句柄是自己起的子进程的，还没丢掉；指针指向上面的局部变量，大小如实给了；EX 版本的前半和普通版本布局相同。
+    let ok = unsafe { K32GetProcessMemoryInfo(p.as_raw_handle(), (&raw mut mem).cast::<PROCESS_MEMORY_COUNTERS>(), size) };
+    if ok == 0 { Err(format!("问不到服务器的内存：{}", std::io::Error::last_os_error())) } else { Ok(mem.PrivateUsage as f64 / 1048576.0) }
+}
+
+#[cfg(not(windows))]
+fn memory(p: &Child) -> Result<f64, String> {
+    let status = std::fs::read_to_string(format!("/proc/{}/status", p.id())).map_err(text)?;
+    let kb = status.lines().find_map(|l| l.strip_prefix("RssAnon:")?.trim().strip_suffix("kB")?.trim().parse::<f64>().ok());
+    kb.map(|k| k / 1024.0).ok_or_else(|| "问不到服务器的内存".into())
+}
+
+impl Server {
+    /// 在控制台执行一条命令，拿回它打印的几行。后面跟一条不存在的命令，看到它的回话就是前面的说完了。
+    fn answers(&mut self, line: &str, serial: &mut u32) -> Result<Vec<String>, String> {
+        *serial += 1;
+        let mark = format!("rmcmark{serial}");
+        self.console(line)?;
+        self.console(&mark)?;
+        let lines = std::cell::RefCell::new(Vec::new());
+        self.process
+            .wait(PATIENCE, |l| {
+                if l.contains(&mark) {
+                    return Some(());
+                }
+                lines.borrow_mut().push(l.to_string());
+                None
+            })
+            .map_err(|e| format!("服务器 {line}：{e}"))?;
+        Ok(lines.into_inner())
+    }
+
+    /// 条件成不成立。成立时才执行后面的 `data get`，它的回话带着 `[I;`。
+    fn is(&mut self, condition: &str, serial: &mut u32) -> Result<bool, String> {
+        Ok(self.answers(&format!("execute if {condition} run data get entity Alice UUID"), serial)?.iter().any(|l| l.contains("[I;")))
+    }
+
+    fn check(&mut self, what: &str, condition: &str, want: bool, serial: &mut u32) -> Check {
+        let end = Instant::now() + PATIENCE;
+        while self.is(condition, serial)? != want {
+            if Instant::now() >= end {
+                return Err(format!("服务器里{what}不对：{condition} 应当{}", if want { "成立" } else { "不成立" }));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(())
+    }
+
+    /// 选中的实体各在哪。
+    fn places(&mut self, who: &str, serial: &mut u32) -> Result<Vec<[f64; 3]>, String> {
+        Ok(self.answers(&format!("execute {who} run data get entity @s Pos"), serial)?.iter().filter_map(|l| doubles(l)).collect())
+    }
+}
+
+/// 一行里的 `[1.0d, 2.0d, 3.0d]`。
+fn doubles(line: &str) -> Option<[f64; 3]> {
+    let (_, rest) = line.rsplit_once('[')?;
+    let v: Vec<f64> = rest.split(']').next()?.split(',').map(|n| n.trim().strip_suffix('d')?.parse().ok()).collect::<Option<_>>()?;
+    v.try_into().ok()
+}
+
+fn points(v: &Value) -> Vec<[f64; 3]> {
+    v.as_array().into_iter().flatten().filter_map(|p| serde_json::from_value(p.clone()).ok()).collect()
+}
+
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// `some` 里的每一个在 `all` 里都有自己的一个，差得不远。返回找不到的。
+fn unmatched(some: &[[f64; 3]], all: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let mut left = all.to_vec();
+    let mut lost = Vec::new();
+    for &p in some {
+        match (0..left.len()).min_by(|&i, &j| apart(left[i], p).total_cmp(&apart(left[j], p))) {
+            Some(i) if apart(left[i], p) <= SLACK => _ = left.swap_remove(i),
+            _ => lost.push(p),
+        }
+    }
+    lost
+}
+
+/// `c` 的画面和服务器一样：自己和别人站在哪，近处有哪些实体，一个不多一个不少；手里的东西不超过上限。
+/// 返回看到几个实体、有几列区块。
+fn same_view(server: &mut Server, c: &mut Client, names: &[&str], serial: &mut u32) -> Result<(usize, u64), String> {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let near = server.places(&format!("at {} as @e[type=!player,distance=..{CLOSE}]", c.name), serial)?;
+        let wide = server.places(&format!("at {} as @e[type=!player,distance=..{}]", c.name, CLOSE + 2.0 * SLACK), serial)?;
+        let mut people = Vec::new();
+        for n in names {
+            let at = server.places(&format!("as {n}"), serial)?;
+            people.push((*n, *at.first().ok_or_else(|| format!("服务器里没有 {n}"))?));
+        }
+        let v = c.ask("state 0 0 0", PATIENCE)?;
+        let me: [f64; 3] = serde_json::from_value(v["pos"].clone()).map_err(text)?;
+        let seen: Vec<[f64; 3]> = [points(&v["mobs"]), points(&v["drops"])].concat();
+        let columns = v["columns"].as_u64().unwrap_or(u64::MAX);
+        if seen.len() > MAX_ENTITIES || columns > MAX_COLUMNS {
+            return Err(format!("{} 手里有 {} 个实体、{columns} 列区块，太多了", c.name, seen.len()));
+        }
+        let missing = unmatched(&near, &seen);
+        let close: Vec<_> = seen.iter().copied().filter(|p| apart(*p, me) < CLOSE).collect();
+        let ghosts = unmatched(&close, &wide);
+        // 别人：名字一个不多一个不少，各在自己的地方
+        let others: Vec<(String, [f64; 3])> =
+            v["others"].as_array().into_iter().flatten().filter_map(|o| Some((o["name"].as_str().unwrap_or("没有名字的").to_string(), serde_json::from_value(o["pos"].clone()).ok()?))).collect();
+        let wrong: Vec<_> = people.iter().filter(|(n, at)| if *n == c.name { apart(me, *at) > SLACK } else { others.iter().filter(|o| o.0 == *n && apart(o.1, *at) <= SLACK).count() != 1 }).collect();
+        if missing.is_empty() && ghosts.is_empty() && wrong.is_empty() && others.len() + 1 == names.len() {
+            return Ok((seen.len(), columns));
+        }
+        if Instant::now() >= end {
+            return Err(format!("{} 的画面和服务器不一样：少了 {missing:?}，多了 {ghosts:?}，人不对 {wrong:?}，他看到的人 {others:?}", c.name));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// 第 `n` 拍：一个人说话，一个人放一格，另一个人挖掉，每次三个人都看得到，服务器也是。
+fn beat(server: &mut Server, people: &mut [Client], n: usize, serial: &mut u32) -> [Check; 2] {
+    let (one, two) = (n % people.len(), (n + 1) % people.len());
+    let words = format!("第{n}拍");
+    let said = people[one].act(&format!("chat {words}")).and_then(|()| people.iter_mut().try_for_each(|c| c.hears(&format!("> {words}"))));
+    let [x, y, z] = BUILD;
+    let mut both = |people: &mut [Client], name: &str| -> Check {
+        people.iter_mut().try_for_each(|c| c.sees_block(BUILD, name))?;
+        server.check("的方块", &format!("block {x} {y} {z} {name}"), true, serial)
+    };
+    let mut build = || -> Check {
+        people[one].act("slot 0")?;
+        people[one].until("手里的石头", [0; 3], PATIENCE, |v| v["held"] == "stone")?;
+        people[one].click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "use")?;
+        both(people, "stone")?;
+        people[two].click([x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5], "attack")?;
+        both(people, "air")
+    };
+    [said, build()]
+}
+
+/// 第 `n` 次开箱子（从 1 数起）：头两个人一起开着，一个放一颗钻石进去，箱子里正好有 `n` 颗。
+fn chest(server: &mut Server, people: &mut [Client], n: u32, serial: &mut u32) -> Check {
+    let [x, y, z] = CHEST;
+    let at = [x as f64 + 0.5, y as f64 + 0.4, z as f64 + 0.5];
+    let mut r = people[0].hold(1, "diamond 1");
+    for c in &mut people[..2] {
+        r = r.and_then(|()| c.click(at, "use")).and_then(|()| c.sees_in_box(None));
+    }
+    let r = r.and_then(|()| people[0].act("store 1")).and_then(|()| people[..2].iter_mut().try_for_each(|c| c.sees_in_box(Some("diamond"))));
+    // 没做成也关上，不耽误后面
+    people[..2].iter_mut().for_each(|c| _ = c.act("close"));
+    r?;
+    server.check("箱子里的钻石", &format!("items block {x} {y} {z} container.* diamond[count={n}]"), true, serial)
+}
+
+/// 换一批动物和掉落物：旧的清掉一些，新的放出来。
+fn stir(server: &mut Server, n: u32) -> Check {
+    let [x, y, z] = PASTURE;
+    server.console("kill @e[type=pig,limit=2,sort=random]")?;
+    for i in 0..3 {
+        server.console(&format!("summon pig {} {y} {}", x + i, z - 2 * i))?;
+    }
+    // 打碎一格，掉一个东西在地上
+    server.console(&format!("setblock {} {y} {} stone", -10 - (n % 4) as i32, -8))?;
+    server.console(&format!("setblock {} {y} {} air destroy", -10 - (n % 4) as i32, -8))
+}
+
+/// `b` 走到 [`FAR`]，`a` 趁他不在放一格，`b` 走回来。
+fn far_and_back(server: &mut Server, a: &mut Client, b: &mut Client, serial: &mut u32) -> Check {
+    let home = [LEFT[0], LEFT[1], LEFT[2]];
+    let start = [12.5, FLAT_FEET as f64, 0.5];
+    b.stand(start, "creative")?;
+    let cow = |v: &Value| points(&v["cows"]).iter().any(|p| apart(*p, COW) < 3.0);
+    let sees = |v: &Value, who: &str| v["others"].as_array().is_some_and(|l| l.iter().any(|o| o["name"] == who));
+    b.until("关着的牛", home, PATIENCE, cow)?;
+    let before = b.ask("state 0 0 0", PATIENCE)?["teleport"].clone();
+    stride(b, 1.0)?;
+    b.until("看不到出生点了", home, PATIENCE, |v| v["here"] == false && !cow(v) && v["others"].as_array().is_some_and(Vec::is_empty))?;
+    let gone = b.name;
+    a.until("走远的人不见了", home, PATIENCE, |v| !sees(v, gone))?;
+    let chunk = format!("loaded {} {FLAT_FEET} {}", start[0] as i32, FAR as i32);
+    server.check("走远的人脚下的区块", &chunk, true, serial)?;
+
+    let [x, y, z] = LEFT;
+    a.act("slot 0")?;
+    a.click([x as f64 + 0.5, y as f64, z as f64 + 0.5], "use")?;
+    a.sees_block(LEFT, "stone")?;
+
+    stride(b, -1.0)?;
+    b.until("回来以后的区块和改过的那一格", home, PATIENCE, |v| v["here"] == true && v["block"] == "stone")?;
+    let who = a.name;
+    b.until("回来以后的人和牛", home, PATIENCE, |v| sees(v, who) && cow(v))?;
+    a.until("回来的人", home, PATIENCE, |v| sees(v, gone))?;
+    let after = b.ask("state 0 0 0", PATIENCE)?["teleport"].clone();
+    if before != after {
+        return Err(format!("路上被服务器挪过：传送编号 {before} → {after}"));
+    }
+    server.check("走过的远处", &chunk, false, serial)?;
+    a.click([x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5], "attack")?;
+    b.sees_block(LEFT, "air")
+}
+
+/// 朝南（`way` 是 1）走到 [`FAR`]，或者朝北走回来。
+fn stride(c: &mut Client, way: f64) -> Check {
+    let mut last = f64::NAN;
+    // 疾跑一趟大约一分半
+    let end = Instant::now() + Duration::from_secs(240);
+    loop {
+        let v = c.ask("state 0 0 0", PATIENCE)?;
+        let p: [f64; 3] = serde_json::from_value(v["pos"].clone()).map_err(text)?;
+        if v["columns"].as_u64().is_none_or(|n| n > MAX_COLUMNS) {
+            return Err(format!("{} 走到 {p:?} 时手里有 {} 列区块", c.name, v["columns"]));
+        }
+        if way > 0.0 && p[2] >= FAR || way < 0.0 && p[2] <= 2.0 {
+            return Ok(());
+        }
+        if Instant::now() >= end || (p[2] - last).abs() < 1.0 {
+            return Err(format!("{} 走不动了，停在 {p:?}", c.name));
+        }
+        last = p[2];
+        // 稳住方向；回来快到了走慢一点，别冲过头
+        c.act(&format!("look {} {} {}", 12.5, p[1] + 1.62, p[2] + way * 40.0))?;
+        let ticks = if way < 0.0 && p[2] < 40.0 { 10 } else { 80 };
+        c.act(&format!("press forward+sprint {ticks}"))?;
+    }
+}
+
+/// `c` 退回标题，再连进来。
+fn rejoin(server: &mut Server, people: &mut [Client], address: &str, serial: &mut u32) -> Check {
+    let (rest, c) = people.split_at_mut(2);
+    let c = &mut c[0];
+    let at = [6.5, FLAT_FEET as f64, 5.5];
+    c.stand(at, "creative")?;
+    c.act("command item replace entity @s hotbar.5 with diamond 7")?;
+    c.act("command item replace entity @s inventory.3 with bread 11")?;
+    let bag = |v: &Value| v["inv"].as_array().is_some_and(|l| [serde_json::json!([5, "diamond", 7]), serde_json::json!([12, "bread", 11])].iter().all(|w| l.contains(w)));
+    c.until("背包里的钻石和面包", [0; 3], PATIENCE, bag)?;
+    let before = c.ask("state 0 0 0", PATIENCE)?;
+    c.act("exit")?;
+    let name = c.name;
+    for o in rest.iter_mut() {
+        o.until(&format!("{name} 不在了"), [0; 3], PATIENCE, |v| v["others"].as_array().is_some_and(|l| l.len() == 1 && l[0]["name"] != name))?;
+    }
+    // 原版从服务器退出回到多人游戏列表
+    c.until("多人游戏列表", [0; 3], PATIENCE, |v| v["page"] == "minecraft:menu/join_multiplayer")?;
+    c.join(address)?;
+    c.until("和退出前一样的位置、模式、背包", [0; 3], PATIENCE, |v| near(&v["pos"], at) && v["mode"] == before["mode"] && v["inv"] == before["inv"])?;
+    for c in people.iter_mut() {
+        same_view(server, c, &["Alice", "Bob", "Carol"], serial)?;
+    }
+    people[2].stand(SPOTS[2], "creative")
+}
+
+/// 一个服务器、三个客户端，待 `minutes` 分钟，再加退出再进来和后面两分钟。
+fn long(round: &'static str, minutes: u64) -> Result<u32, String> {
+    let way = Way::of(round);
+    let mut report = Report { round, wrong: 0 };
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).map_err(text)?;
+    let mut people = [Client::start("Alice", false)?, Client::start("Bob", false)?, Client::start("Carol", false)?];
+    // 一进来就是创造模式：野狼不咬人
+    let mut server = Server::start(&dir.0, way, "gamemode=creative\n")?;
+    let address = server.address.clone();
+    for c in &mut people {
+        c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
+    }
+    let names = ["Alice", "Bob", "Carol"];
+    let t = Instant::now();
+    let r = people.iter_mut().try_for_each(|c| c.join(&address)).and_then(|()| settle(&mut server, &mut people));
+    if report.note("三个人都进来", t, r) {
+        long_play(&mut report, &mut server, &mut people, &names, &address, minutes);
+        let t = Instant::now();
+        let r = server.console("stop").and_then(|()| people.iter_mut().try_for_each(|c| c.told_lost(&["server_shutdown"], PATIENCE))).and_then(|()| exited(&mut server.process));
+        report.note("服务器正常关闭", t, r);
+    }
+    if report.wrong > 0 {
+        server.process.print_tail("服务器");
+        people.iter().for_each(|c| c.process.print_tail(c.name));
+    }
+    if minutes < LONG {
+        println!("{round} 只跑了 {minutes} 分钟，不满 {LONG} 分钟，不算验收");
+    }
+    Ok(report.wrong)
+}
+
+/// 搭好场地，三个人站好。围一圈玻璃，动物走不进来挡着手。
+fn settle(server: &mut Server, people: &mut [Client]) -> Check {
+    let y = FLAT_FEET;
+    for name in ["Alice", "Bob", "Carol"] {
+        server.console(&format!("op {name}"))?;
+    }
+    server.console(&format!("fill -4 {} -3 8 {} 8 glass hollow", y - 1, y + 4))?;
+    server.console(&format!("setblock {} {} {} chest", CHEST[0], CHEST[1], CHEST[2]))?;
+    let cow = COW.map(|v| v.floor() as i32);
+    server.console(&format!("fill {} {} {} {} {} {} glass hollow", cow[0] - 1, y - 1, cow[2] - 1, cow[0] + 1, y + 2, cow[2] + 1))?;
+    server.console(&format!("summon cow {} {} {}", COW[0], COW[1], COW[2]))?;
+    for (c, at) in people.iter_mut().zip(SPOTS) {
+        c.stand(at, "creative")?;
+        c.hold(0, "stone")?;
+        c.sees_block(CHEST, "chest")?;
+    }
+    Ok(())
+}
+
+fn long_play(report: &mut Report, server: &mut Server, people: &mut [Client; 3], names: &[&str], address: &str, minutes: u64) {
+    let round = report.round;
+    let (mut talk, mut build, mut boxes, mut views) = (Tally::new("说话都听得到"), Tally::new("放和挖都看得到"), Tally::new("箱子里的东西对"), Tally::new("画面和服务器一样"));
+    let mut serial = 0;
+    let (start, whole) = (Instant::now(), Duration::from_secs(minutes * 60));
+    // （第几秒，MB）
+    let mut mem: Vec<(f64, f64)> = Vec::new();
+    let (mut peak, mut n, mut minute) = ((0, 0), 0, 0);
+    let (mut walked, mut back) = (false, None);
+    // 退出再进来以后再玩两分钟
+    while back.is_none_or(|t: Instant| t.elapsed() < Duration::from_secs(120)) {
+        let beat_start = Instant::now();
+        let [said, built] = beat(server, people, n, &mut serial);
+        talk.add(said);
+        build.add(built);
+        n += 1;
+        if start.elapsed().as_secs() / 60 >= minute {
+            minute = start.elapsed().as_secs() / 60 + 1;
+            boxes.add(chest(server, people, boxes.done + 1, &mut serial));
+            let r = stir(server, boxes.done);
+            for c in people.iter_mut() {
+                let r = r.clone().and_then(|()| same_view(server, c, names, &mut serial));
+                if let Ok((e, k)) = r {
+                    peak = (peak.0.max(e), peak.1.max(k));
+                }
+                views.add(r.map(drop));
+            }
+            match memory(&server.process.child) {
+                Ok(m) => mem.push((start.elapsed().as_secs_f64(), m)),
+                Err(e) => println!("{round} {e}"),
+            }
+        }
+        if !walked && start.elapsed() > whole / 3 {
+            walked = true;
+            let t = Instant::now();
+            let [a, b, _] = people;
+            let r = far_and_back(server, a, b, &mut serial);
+            // 没走成也站回来
+            let r = r.and(b.stand(SPOTS[1], "creative"));
+            report.note("走远再回来", t, r);
+        }
+        if back.is_none() && start.elapsed() >= whole {
+            let t = Instant::now();
+            let r = rejoin(server, people, address, &mut serial);
+            report.note("退出再进来", t, r);
+            back = Some(Instant::now());
+        }
+        // 进程没了就不用再等
+        if !matches!(server.process.child.try_wait(), Ok(None)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(5).saturating_sub(beat_start.elapsed()));
+    }
+    println!("{round} 在线 {:.1} 分钟；一个客户端最多看到 {} 个实体、有 {} 列区块", start.elapsed().as_secs_f64() / 60.0, peak.0, peak.1);
+    [talk, build, boxes, views].into_iter().for_each(|t| t.finish(report));
+    report.note("服务器的内存不一直涨", start, steady(round, &mem));
+}
+
+/// 最后四分之一的平均不比第二个四分之一高出太多。头四分之一还在加载，不算。
+fn steady(round: &str, mem: &[(f64, f64)]) -> Check {
+    let k = mem.len() / 4;
+    if k == 0 {
+        return Err(format!("只量了 {} 次内存，看不出来", mem.len()));
+    }
+    let say = |i: usize| format!("第 {:.0} 秒 {:.0} MB", mem[i].0, mem[i].1);
+    println!("{round} 服务器的内存：开头{}，中间{}，结尾{}", say(0), say(mem.len() / 2), say(mem.len() - 1));
+    let mean = |m: &[(f64, f64)]| m.iter().map(|x| x.1).sum::<f64>() / m.len() as f64;
+    let grown = mean(&mem[mem.len() - k..]) - mean(&mem[k..2 * k]);
+    if grown > MAX_GROWTH { Err(format!("后半段涨了 {grown:.0} MB")) } else { Ok(()) }
+}
+
 /// 等它自己退出，退出码是 0。
 fn exited(p: &mut Process) -> Check {
     let end = Instant::now() + PATIENCE;
@@ -803,7 +1249,17 @@ fn exited(p: &mut Process) -> Check {
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if let Some(round) = args.next_if(|a| a == "long" || a == "long-ws") {
+        let minutes = args.next().map_or(Ok(LONG), |m| m.parse::<u64>());
+        let (Ok(minutes @ 1..), None) = (minutes, args.next()) else {
+            eprintln!("用法：net_acceptance long|long-ws [分钟]");
+            return ExitCode::from(2);
+        };
+        let r = long(if round == "long" { "long" } else { "long-ws" }, minutes).inspect_err(|e| println!("{round} 走不下去：{e}"));
+        println!("总验收做完，不对的 {} 处", r.as_ref().copied().unwrap_or(1));
+        return if r == Ok(0) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
         (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
         (Some("quic-bad"), None) => vec!["quic-bad"],
@@ -815,7 +1271,7 @@ fn main() -> ExitCode {
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]");
+            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]，或者 net_acceptance long|long-ws [分钟]");
             return ExitCode::from(2);
         }
     };

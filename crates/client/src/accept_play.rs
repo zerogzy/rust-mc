@@ -271,6 +271,14 @@ impl App {
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪
             "cows": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Cow && m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
+            // 画面里活着的动物、地上的东西各在哪
+            "mobs": self.camera.replica.entities.mobs().iter().filter(|m| m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
+            "drops": self.camera.replica.entities.drops().iter().map(|d| d.pos.to_array()).collect::<Vec<_>>(),
+            // 手里有几列区块，有没有 `at` 那一列
+            "columns": self.camera.replica.chunk.columns().count(),
+            "here": self.camera.replica.chunk.columns().any(|c| c == (at.x >> 4, at.z >> 4)),
+            // 快捷栏和背包：第几格、什么、几个
+            "inv": g.inv.items.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| json!([i, s.name(), s.count]))).collect::<Vec<_>>(),
             "others": self.accept_others(),
             // 画面里别人挖的裂纹：哪一格、第几阶段
             "cracks": self.camera.replica.cracks.list(None, g.player.pos, gfx::terrain::MAX_CRACKS).into_iter().map(|(p, stage)| (p.to_array(), stage)).collect::<Vec<_>>(),
