@@ -103,7 +103,7 @@ impl Guest {
 
     /// 手里的副本这一格是什么；没有那一列是 None。
     fn block(&self, [x, y, z]: [i32; 3]) -> Option<BlockId> {
-        Some(self.replica.chunk.column(x >> 4, z >> 4)?.get((x & 15) as usize, y, (z & 15) as usize))
+        Some(Columns::column(&self.replica.chunk, x >> 4, z >> 4)?.get((x & 15) as usize, y, (z & 15) as usize))
     }
 
     fn columns(&self) -> BTreeSet<Col> {
