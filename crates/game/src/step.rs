@@ -214,6 +214,7 @@ impl Game {
         } else if awake {
             let busy = self.hands_begin(w);
             host.clicks(self, w, busy);
+            self.strike_people(w);
             if !busy {
                 self.hands_end(w);
             }
