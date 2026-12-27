@@ -4,6 +4,7 @@
 //! 打开分两步，中间调用方照地形建自己的区块仓库：[`prepare`] 定下种子和地形，[`Prepared::restore`] 把存档放进去。
 
 use super::edit::Stored;
+use super::recipe::{Here, Recipe};
 use super::save::{self, GeneratorData, Loaded, PlayerData, PlayerFile, Save, UuidText, WorldData};
 use game::Game;
 use game::access::{EditWorld, Sight};
@@ -79,6 +80,7 @@ pub struct Prepared {
     old_regions: Vec<(i32, i32)>,
     generated: Generated,
     packs: Packs,
+    recipe: Option<Recipe>,
 }
 
 /// 读出来的和要新建的定下种子、地形。`new` 在没有存档时才用。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
@@ -108,6 +110,8 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
     if !biomes.is_empty() {
         terrain.generator().load_biomes(&biomes);
     }
+    let mods = cfg.hooks.mod_ids().iter().map(|id| id.to_string()).collect();
+    let recipe = Recipe::new(seed, &terrain, Here { jar: cfg.jar.clone(), packs: sources, mods });
     // 从现在起新生成的列算现在这组地物；超平坦没有地物，不记（mod-worldgen design.md D6）
     if terrain.stem().generator != world::generator::flat_id() {
         generated.set_current(terrain.feature_set());
@@ -130,6 +134,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         old_regions,
         generated,
         packs,
+        recipe,
     })
 }
 
@@ -146,13 +151,15 @@ pub struct Opened {
     pub bare: Vec<(i32, i32)>,
     /// `world.json` 里记的房主。
     pub host: Option<Uuid>,
+    /// 客户端照着能算出一样的地形；None = 这个世界不能只凭种子算。
+    pub recipe: Option<Recipe>,
 }
 
 impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, packs } = self;
+        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
@@ -229,7 +236,7 @@ impl Prepared {
             }
         }
         g.time.set(time.or(saved.as_ref().map(|w| w.time)).unwrap_or(0.0));
-        Opened { save, seed, name, bare, host }
+        Opened { save, seed, name, bare, host, recipe }
     }
 
     /// 是不是新建的。

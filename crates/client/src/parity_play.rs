@@ -22,10 +22,8 @@ use modapi::client::{ClientContent, ClientRegistrar, KeyMapping};
 use modapi::{ModDef, Registrar};
 use sim::player::GameMode;
 use std::path::PathBuf;
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{DeviceId, Ime, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 use world::AIR;
 
 const VIEWS: [&str; 7] = ["create", "seed", "seed-text", "keys", "f1", "void-fall", "void"];
@@ -83,7 +81,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn parity_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn parity_play(&mut self, el: &Quit) {
         let Some(mut p) = self.parity_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked && (!self.in_world || self.load_done.is_some()) {
             if p.wait > 0 {
@@ -130,7 +128,7 @@ impl App {
         }
     }
 
-    fn parity_menu(&mut self, el: &ActiveEventLoop, p: &ParityPlay) -> Result<Go, String> {
+    fn parity_menu(&mut self, el: &Quit, p: &ParityPlay) -> Result<Go, String> {
         match (p.what.as_str(), p.step) {
             // 临时目录里一个世界都没有，直接到新建世界
             (_, 0) => self.click_do(el, Do::Open(Page::Worlds))?,
@@ -153,7 +151,7 @@ impl App {
                     return Ok(Go::Again);
                 }
                 let text = if p.what == "seed" { SEED.to_string() } else { "原版 parity".into() };
-                self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text)));
+                self.window_event(el,WindowEvent::Ime(Ime::Commit(text)));
             }
             ("seed-text", _) => return Ok(Go::Shot),
             (_, 3) => self.click_do(el, Do::Create)?,
@@ -176,7 +174,7 @@ impl App {
         Ok(Go::Next)
     }
 
-    fn parity_keys(&mut self, el: &ActiveEventLoop, p: &ParityPlay) -> Result<Go, String> {
+    fn parity_keys(&mut self, el: &Quit, p: &ParityPlay) -> Result<Go, String> {
         match p.step {
             0 => {
                 let h = modapi::build(&[&MOD], &modapi::Env::default()).map_err(|e| e.to_string())?;
@@ -196,7 +194,7 @@ impl App {
             4 => {
                 self.expect(Page::Keys.id())?;
                 let (device_id, phase) = (DeviceId::dummy(), TouchPhase::Moved);
-                self.window_event(el, WindowId::dummy(), WindowEvent::MouseWheel { device_id, delta: MouseScrollDelta::LineDelta(0.0, -1000.0), phase });
+                self.window_event(el,WindowEvent::MouseWheel { device_id, delta: MouseScrollDelta::LineDelta(0.0, -1000.0), phase });
             }
             // 停在第一个上面，看提示里写的是另一个
             5 => {
@@ -277,12 +275,12 @@ impl App {
     }
 
     /// 鼠标停在菜单的一个控件上。
-    fn hover_do(&mut self, el: &ActiveEventLoop, id: Do) -> Result<(), String> {
+    fn hover_do(&mut self, el: &Quit, id: Do) -> Result<(), String> {
         let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_mut()) else { return Err("菜单没开着".into()) };
         let (x, y) = m.center_of(g, &self.options, id).ok_or_else(|| format!("菜单里没有 {id:?}"))?;
         let k = g.scale as f64;
         let position = winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k);
-        self.window_event(el, WindowId::dummy(), WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
+        self.window_event(el,WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position });
         Ok(())
     }
 

@@ -4,9 +4,10 @@ use crate::classes;
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JThrowable, JValue};
 use jni::sys::{JNI_OK, JavaVMInitArgs, JavaVMOption, jint};
 use jni::{JNIEnv, JavaVM, NativeMethod};
+use std::cell::Cell;
 use std::ffi::{CString, c_void};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// JVM 要的 `jvm.dll`，相对 Java 目录。
 pub const JVM_DLL: &str = if cfg!(windows) { "bin/server/jvm.dll" } else { "lib/server/libjvm.so" };
@@ -27,6 +28,33 @@ static VM: OnceLock<Vm> = OnceLock::new();
 /// 启动好的 JVM；没启动是 None。
 pub fn get() -> Option<&'static Vm> {
     VM.get()
+}
+
+/// 谁在 Java 里。桥在 Java 那边的静态量（现在的玩家、菜单、实体表）只有一份，两条线程轮着用（openspec 变更 bridge-threads）。
+static JAVA: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    /// 这条线程拿了几层：Java 调回来、再进去的不再等。
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// 拿着的时候别的线程进不了 Java。拿着它不能等别的线程。
+pub struct Held {
+    _lock: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        DEPTH.set(DEPTH.get() - 1);
+    }
+}
+
+/// 等别的线程出来。要看 `OnceLock` 里的类、方法的，先拿它再看，不然会和正在找类的线程互相等。
+pub fn hold() -> Held {
+    let first = DEPTH.get() == 0;
+    let lock = first.then(|| JAVA.lock().unwrap_or_else(|e| e.into_inner()));
+    DEPTH.set(DEPTH.get() + 1);
+    Held { _lock: lock }
 }
 
 /// 参数（design.md D3）：堆最多 64 MB、串行回收、只用 C1、代码缓存 16 MB、不接管控制台信号、崩溃时不写内存转储。
@@ -202,6 +230,7 @@ impl Vm {
     /// 在当前线程上跑一段（没附着的先附着成守护线程，之后一直附着），局部引用用完就放。
     /// Java 抛的异常清掉，换成含类名、信息和调用栈的文字。
     pub fn run<R>(&self, f: impl FnOnce(&mut JNIEnv) -> jni::errors::Result<R>) -> Result<R, String> {
+        let _held = hold();
         let mut env = match self.vm.get_env() {
             Ok(e) => e,
             Err(_) => self.attach()?,

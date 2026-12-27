@@ -10,7 +10,7 @@ use super::selector::Selector;
 use super::source::{Callback, Source};
 use super::trace::Tracer;
 use super::tree::{Args, Parsed, Stage};
-use super::{Commands, Host, err};
+use super::{Commands, Host, err, err_with};
 use crate::gamerules::Rule;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use std::cell::{Cell, RefCell};
@@ -187,6 +187,11 @@ impl<'a> Ctx<'a> {
         self.tell_success(s, Text::translatable(key, args));
     }
 
+    /// 同 [`Self::success`]，参数是文字。
+    pub fn success_with(&mut self, s: &Source, key: &'static str, args: Vec<Text>) {
+        self.tell_success(s, Text::with(key, args));
+    }
+
     /// 同 [`Self::success`]，不翻译的字。
     pub fn literal(&mut self, s: &Source, text: String) {
         self.tell_success(s, Text::Literal(text));
@@ -213,41 +218,40 @@ impl<'a> Ctx<'a> {
     }
 
     /// `sendSystemMessage`、`sendChatMessage`：不看规则。执行者是玩家就说给他，不是才说给发命令的人。
-    pub fn system(&mut self, s: &Source, text: String, color: Option<u32>) {
+    pub fn system(&mut self, s: &Source, text: Text) {
         match s.entity.filter(|e| e.is_player() && !s.silent && !(s.traced && self.trace.is_some())) {
-            Some(e) => self.on(e, |c| c.host.message(text, color)),
-            None => self.tell_sender(s, text, color),
+            Some(e) => self.on(e, |c| c.host.message(text)),
+            None => self.tell_sender(s, text),
         }
     }
 
     /// 说给发命令的人，不管执行者换成了谁（`sendFailure` 用的 `CommandSource`）。
-    pub fn tell_sender(&mut self, s: &Source, text: String, color: Option<u32>) {
-        if s.silent {
+    pub fn tell_sender(&mut self, s: &Source, text: Text) {
+        if s.silent || self.traced(s, &text) {
             return;
         }
-        match self.trace.as_mut().filter(|_| s.traced) {
-            Some(trace) => trace.message(&text),
+        if s.console {
             // 控制台没有聊天栏
-            None if s.console => self.feedback.push(Feedback::Success(Text::Literal(text))),
-            None => self.on(self.origin, |c| c.host.message(text, color)),
+            self.feedback.push(Feedback::Success(text));
+        } else {
+            self.on(self.origin, |c| c.host.message(text));
         }
     }
 
     /// 消息参数，里面的选择器换成名字（`MessageArgument.Message.toComponent`）。
-    pub fn message_text(&mut self, s: &Source, m: &Message) -> Res<String> {
-        let mut text = String::new();
+    pub fn message_text(&mut self, s: &Source, m: &Message) -> Res<Text> {
+        let mut parts = Vec::new();
         let mut from = 0;
         for (start, end, sel) in &m.parts {
-            text.extend(&m.text[from..*start]);
-            let names: Vec<String> = self.find(s, sel)?.into_iter().map(|e| self.name(e)).collect();
-            text.push_str(&names.join(", "));
+            parts.push(Text::Literal(m.text[from..*start].iter().collect()));
+            parts.push(Text::list(self.find(s, sel)?.into_iter().map(|e| self.name(e))));
             from = *end;
         }
-        text.extend(&m.text[from..]);
-        Ok(text)
+        parts.push(Text::Literal(m.text[from..].iter().collect()));
+        Ok(Text::joined(parts))
     }
 
-    pub fn name(&self, e: EntityId) -> String {
+    pub fn name(&self, e: EntityId) -> Text {
         entity::display_name(self.cmds, self.host, e)
     }
 
@@ -404,7 +408,7 @@ impl<'a> Ctx<'a> {
             }
             Task::TraceDone { source, tally, file } => {
                 let keys = ["commands.debug.function.success.single", "commands.debug.function.success.multiple"];
-                tally.send_any(self, &source, keys, |who, total| vec![total.to_string(), who.to_string(), file.clone()]);
+                tally.send_any(self, &source, keys, |who, total| texts![total, who, &file]);
             }
             Task::Call { id, lines, source, result, from_parent } => {
                 q.cost();
@@ -633,10 +637,7 @@ impl<'a> Ctx<'a> {
             result.extend(frame.result.iter().cloned());
         }
         for f in &list {
-            let lines = f.instantiate(given.as_ref(), self.cmds).map_err(|why| {
-                let why = why.render(&|k, a| self.host.translate(k, a));
-                err("commands.function.instantiationFailure", &[&f.id, &why])
-            })?;
+            let lines = f.instantiate(given.as_ref(), self.cmds).map_err(|why| err_with("commands.function.instantiationFailure", texts![&f.id, why]))?;
             let mut result = result.clone();
             if !s.silent {
                 result.insert(0, Callback::FunctionResult(f.id.as_str().into(), original.clone()));
@@ -662,10 +663,7 @@ impl<'a> Ctx<'a> {
         }
         let mut bodies = Vec::new();
         for f in &list {
-            bodies.push(f.instantiate(None, self.cmds).map_err(|why| {
-                let why = why.render(&|k, a| self.host.translate(k, a));
-                err("commands.execute.function.instantiationFailure", &[&f.id, &why])
-            })?);
+            bodies.push(f.instantiate(None, self.cmds).map_err(|why| err_with("commands.execute.function.instantiationFailure", texts![&f.id, why]))?);
         }
         let passed: Sources = Rc::default();
         for s in now {
@@ -764,7 +762,7 @@ pub(crate) enum Who {
     Entity(EntityId),
     Name(String),
     /// 已经取好的名字：要显示时实体可能已经没了（`kill`）。
-    Shown(String),
+    Shown(Text),
 }
 
 impl Tally {
@@ -787,7 +785,7 @@ impl Tally {
     }
 
     /// `sendFeedback(NON_ZERO)`：一个有用的都没有时报 `zero`。
-    pub fn send(self, c: &mut Ctx, s: &Source, zero: Option<&'static str>, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> Res<i32> {
+    pub fn send(self, c: &mut Ctx, s: &Source, zero: Option<&'static str>, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> Res<i32> {
         let (n, who) = &self.some;
         if let (0, Some(key)) = (n, zero) {
             return Err(err(key, &[]));
@@ -796,22 +794,20 @@ impl Tally {
     }
 
     /// `sendFeedback(ANY)`
-    pub fn send_any(self, c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> i32 {
+    pub fn send_any(self, c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> i32 {
         self.show(c, s, self.any.0, &self.any.1, keys, args)
     }
 
-    fn show(&self, c: &mut Ctx, s: &Source, n: usize, who: &Option<Who>, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> i32 {
+    fn show(&self, c: &mut Ctx, s: &Source, n: usize, who: &Option<Who>, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> i32 {
         if !s.silent {
             let one = who.as_ref().filter(|_| n == 1);
             let shown = match one {
                 Some(Who::Entity(e)) => c.name(*e),
                 Some(Who::Name(n)) => super::entity_nbt::holder_name(c.cmds, c.host, n),
                 Some(Who::Shown(n)) => n.clone(),
-                None => n.to_string(),
+                None => n.into(),
             };
-            let args = args(&shown, self.total);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            c.success(s, keys[one.is_none() as usize], &args);
+            c.success_with(s, keys[one.is_none() as usize], args(&shown, self.total));
         }
         self.total
     }

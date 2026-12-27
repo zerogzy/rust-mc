@@ -495,6 +495,11 @@ impl Commands {
 
     // ---------------- 多出来的 NBT ----------------
 
+    /// 起的名字（`CustomName`）。
+    pub fn named_as(&self, id: EntityId) -> Option<crate::text::Text> {
+        Some(crate::text::Text::of_tag(self.extra.get(&id)?.get("CustomName")?))
+    }
+
     /// 起的名字（`CustomName`）写成字。
     pub fn custom_name(&self, id: EntityId) -> Option<String> {
         let mut out = (String::new(), None);

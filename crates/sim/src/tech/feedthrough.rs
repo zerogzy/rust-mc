@@ -3,7 +3,7 @@
 //! 一个接线器贴着一块整方块、方块另一面有个对着的同种接线器：拿锤子敲 → 三格都变成穿墙接线器，
 //! 两头的线挪到中间那格的两个接头上（正方向那头 = 接头 0，反方向 = 接头 1），两个接头内部连通。
 //! 偏移（-1 / 0 / 1）和线种放在方块状态里（原版在方块实体里），被穿过的方块存在方块实体的 names[0]。
-//! 中间那格画被穿过的方块：world::mesh 的“皮”（set_skin），网格化时这一格当那块方块画。
+//! 中间那格画被穿过的方块：记进 `Level::cover_changes`，由画面一侧交给 `world::mesher::Mesher::cover`，网格化时当那块方块画。
 
 use super::wire::{Conn, Cp, Wire};
 use super::{Rs, Tk, Volt, tk};
@@ -93,11 +93,9 @@ pub fn targeted(id: BlockId, offset: IVec3) -> Option<u8> {
     }
 }
 
-/// 中间那格画成什么（给 world::mesh 的皮）。
-pub fn skin(p: IVec3, id: BlockId, t: Option<&super::Tech>) {
-    if tk(id) == Tk::Feedthrough && offset_of(id) == 0 {
-        world::mesh::set_skin(p.to_array(), Some(middle_of(t)));
-    }
+/// 这一格要画成哪个方块：中间那格画被穿过的，别的照自己的（`None`）。
+pub fn cover(id: BlockId, t: Option<&super::Tech>) -> Option<BlockId> {
+    (tk(id) == Tk::Feedthrough && offset_of(id) == 0).then(|| middle_of(t))
 }
 
 impl Edits<'_> {
@@ -157,8 +155,9 @@ impl Edits<'_> {
     fn feedthrough_set(&mut self, p: IVec3, state: BlockId, middle: &str) {
         self.set(p, state);
         self.tech(p).names = vec![middle.to_string()];
-        let t = self.tech_ref(p).cloned();
-        skin(p, state, t.as_ref());
+        if let Some(c) = cover(state, self.tech_ref(p)) {
+            self.lv.cover_changes.insert(p, Some(c));
+        }
     }
 
     /// WireUtils.moveConnectionEnd。
@@ -180,7 +179,7 @@ impl Edits<'_> {
         let wire = wire_of(was);
         let middle = middle_of(self.tech_ref(p));
         if off == 0 {
-            world::mesh::set_skin(p.to_array(), None);
+            self.lv.cover_changes.insert(p, None);
         }
         for o in [-1, 1, 0] {
             if o == off {
@@ -191,7 +190,7 @@ impl Edits<'_> {
                 continue;
             }
             if o == 0 {
-                world::mesh::set_skin(q.to_array(), None);
+                self.lv.cover_changes.insert(q, None);
                 self.set(q, middle);
             } else {
                 let Some(conn) = reg().default_of(info(wire).0) else { continue };

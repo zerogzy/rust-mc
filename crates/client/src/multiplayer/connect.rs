@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use net::{Address, ClientConfig, ConnectError, Net, Pending, Scheme, ServerAuth, Target};
-use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, Protocols, RegistryAccess};
+use protocol::{
+    ClientConnection, ClientEvent, ClientHooks, ClientOptions, Component, ConnectionHandle, ConnectionProtocol, Protocols, RegistryAccess, ResourcePackAction,
+    ResourcePackPush, ResourcePackResponse, Uuid,
+};
 
 use crate::replica::Replica;
 
@@ -60,6 +63,12 @@ impl Failure {
         Failure { title: "connect.failed", reason, changed_certificate: None }
     }
 
+    /// 转过来没连上的，标题另有一句；连上以后断开的不变。
+    fn transferred(self) -> Failure {
+        let title = if self.title == "connect.failed" { "connect.failed.transfer" } else { self.title };
+        Failure { title, ..self }
+    }
+
     /// 连上以后断开的。
     pub fn lost(reason: Component) -> Failure {
         Failure { title: "disconnect.lost", reason, changed_certificate: None }
@@ -103,19 +112,48 @@ enum State {
     Done,
 }
 
-/// 正在连的一个服务器。丢掉就取消。
-pub struct Connector(State);
+/// 服务器要装的资源包，还没处理的。
+#[derive(Default)]
+struct Pushed(Vec<ResourcePackPush>);
+
+impl ClientHooks for Pushed {
+    fn resource_pack(&mut self, _: &ConnectionHandle, push: &ResourcePackPush) {
+        self.0.push(push.clone());
+    }
+}
+
+/// 正在连的一个服务器；第二项是不是别的服务器转过来的。丢掉就取消。
+pub struct Connector(State, bool, Pushed);
 
 impl Connector {
     pub fn start(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+        Self::open(net, auth, address, protocols, options, false)
+    }
+
+    /// 别的服务器用 `transfer` 转过来的：握手时说明，没连上的标题也不同（`ConnectScreen` 的 `transferState`）。
+    pub fn transfer(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+        Self::open(net, auth, address, protocols, options, true).map_err(Failure::transferred)
+    }
+
+    fn open(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions, transferred: bool) -> Result<Connector, Failure> {
         let targets = addresses(address).map_err(|e| Failure::connect(Component::literal(e.to_string())))?;
         let targets = targets.into_iter().map(|address| Target { address, auth: auth.clone() }).collect();
-        let pending = net.connect(targets, ClientConfig::new(protocol::HANDSHAKE_VERSION));
-        Ok(Connector(State::Dialing(pending, protocols, Box::new(options))))
+        let mut config = ClientConfig::new(protocol::HANDSHAKE_VERSION);
+        if transferred {
+            config.payload = net::Bytes::from_static(protocol::TRANSFER_INTENT);
+        }
+        Ok(Connector(State::Dialing(net.connect(targets, config), protocols, Box::new(options)), transferred, Pushed::default()))
     }
 
     /// 每帧调一次，不等网络。`Joined`、`Failed` 只给一次。
     pub fn poll(&mut self) -> Progress {
+        match self.advance() {
+            Progress::Failed(f) if self.1 => Progress::Failed(f.transferred()),
+            p => p,
+        }
+    }
+
+    fn advance(&mut self) -> Progress {
         if let State::Dialing(pending, ..) = &mut self.0 {
             let Some(result) = pending.try_take() else { return Progress::Going(Step::Connecting) };
             let State::Dialing(_, protocols, options) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
@@ -125,7 +163,7 @@ impl Connector {
             }
         }
         let State::LoggingIn(c, step) = &mut self.0 else { return Progress::Going(Step::Connecting) };
-        c.tick(&mut ());
+        c.tick(&mut self.2);
         let (mut joined, mut lost) = (None, None);
         // 停在 `Joined`：后面的包留给游戏自己取
         c.process_until(&mut (), |_, e| {
@@ -157,10 +195,27 @@ impl Connector {
         Progress::Going(step)
     }
 
+    /// 服务器要装的下一个资源包；要用 [`Self::answer`] 回。
+    pub fn take_pack(&mut self) -> Option<ResourcePackPush> {
+        (!self.2.0.is_empty()).then(|| self.2.0.remove(0))
+    }
+
+    pub fn answer(&self, id: Uuid, action: ResourcePackAction) {
+        if let State::LoggingIn(c, _) = &self.0 {
+            // 发不出去的是已经断开了，`poll` 会说
+            let _ = c.send(ResourcePackResponse { id, action });
+        }
+    }
+
     /// 告诉服务器不连了。
-    pub fn cancel(mut self) {
+    pub fn cancel(self) {
+        self.refuse(Component::translatable("connect.aborted"));
+    }
+
+    /// 同 [`Self::cancel`]，说明原因。
+    pub fn refuse(mut self, reason: Component) {
         if let State::LoggingIn(c, _) = &mut self.0 {
-            c.disconnect(Component::translatable("connect.aborted"));
+            c.disconnect(reason);
         }
     }
 }

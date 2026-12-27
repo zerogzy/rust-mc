@@ -26,6 +26,8 @@ use crate::uuid::{GameProfile, Uuid};
 
 pub struct ClientOptions {
     pub name: String,
+    /// 玩家自己的 UUID：登录了账号的是账号选的角色的，没登录的由名字算。服务端不用它，下载资源包时发给网站。
+    pub id: Uuid,
     /// 服务端要验证账号时用它去登记；空的是没有登录账号。`name` 要是这个账号选的角色的名字。
     pub joiner: Option<Arc<dyn SessionJoiner>>,
     pub information: ClientInformation,
@@ -47,6 +49,7 @@ impl ClientOptions {
     pub fn new(name: &str) -> ClientOptions {
         ClientOptions {
             name: name.to_owned(),
+            id: Uuid::offline_player(name),
             joiner: None,
             information: ClientInformation::default(),
             brand: "rust-mc".into(),
@@ -71,6 +74,13 @@ pub trait ClientHooks {
     /// 收到服务端的一个同步类配置文件，照 `ConfigSync.receiveSyncedConfig`。
     fn receive_synced_config(&mut self, file_name: &str, contents: &Bytes) {
         let _ = (file_name, contents);
+    }
+
+    /// 服务端要装一个资源包。用 `connection` 回 [`ResourcePackResponse`]，现在回、以后回都行；
+    /// 回了 [`ResourcePackAction::is_terminal`] 的，服务端才往下走。默认不要。
+    fn resource_pack(&mut self, connection: &ConnectionHandle, push: &ResourcePackPush) {
+        // 发不出去的是已经断开了
+        let _ = connection.send(ResourcePackResponse { id: push.id, action: ResourcePackAction::Declined });
     }
 }
 
@@ -379,6 +389,8 @@ impl ClientConnection {
                 return Err(Component::translatable("neoforge.network.feature_flags.entry_mismatch"));
             }
             handle.send(FeatureFlagAcknowledge)?;
+        } else if let Some(p) = r.get::<ResourcePackPush>() {
+            hooks.resource_pack(&handle, p);
         } else if !r.is::<Brand>() {
             return Err(generic(format!("Unexpected {}", r.packet_type.id)));
         }

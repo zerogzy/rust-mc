@@ -101,7 +101,7 @@ pub fn kind(id: BlockId) -> Option<Kind> {
 // ---------------- 面配置 ----------------
 
 /// TransmissionType（GUI 里的顺序由各机器的 supported 列表定）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trans {
     Energy = 0,
     Fluid = 1,
