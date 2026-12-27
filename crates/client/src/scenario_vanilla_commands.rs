@@ -283,6 +283,29 @@ fn clicking_interaction_records_player_and_time() {
     assert_eq!(run(&mut c, &mut w, "data get entity @e[type=interaction,limit=1] attack.timestamp"), [(true, 1300)]);
 }
 
+// commands-entities / 展示实体的画面 / 点 interaction（从按键走整帧，不直接调 `Game::act`）
+#[test]
+fn pressing_buttons_in_a_frame_records_too() {
+    let (mut c, mut w) = facing_interaction(2.5, "");
+    let mut fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
+    let mut frame = |c: &mut Controller, w: &mut Flat| {
+        let before = c.game.ticks;
+        c.frame(0.05, w, &mut fx);
+        assert_eq!(c.game.ticks, before + 1, "前提：走了一刻");
+    };
+    frame(&mut c, &mut w);
+    assert_eq!(clicks(&c), (None, None), "前提：没按就没有记");
+    c.interact.press_use();
+    frame(&mut c, &mut w);
+    let (used, hit) = clicks(&c);
+    assert!(used.is_some() && hit.is_none(), "右键：{used:?}、{hit:?}");
+    c.interact.press_attack();
+    frame(&mut c, &mut w);
+    let (still, hit) = clicks(&c);
+    assert!(hit.is_some(), "左键没有记");
+    assert_eq!(still, used, "左键不动右键记的");
+}
+
 // commands-entities / 展示实体的画面 / 点 interaction
 #[test]
 fn execute_on_selects_who_clicked() {

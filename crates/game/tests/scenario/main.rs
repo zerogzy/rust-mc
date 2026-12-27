@@ -23,6 +23,7 @@ mod multi_player;
 mod open_to_lan;
 mod player_attributes;
 mod player_data;
+mod net_mounts;
 mod player_movement;
 mod player_experience;
 mod vanilla_spawn;

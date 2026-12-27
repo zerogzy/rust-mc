@@ -10,6 +10,8 @@
 use crate::Game;
 use glam::DVec3;
 use sim::collide::Blocks;
+use sim::mob::Mobs;
+use sim::level::View;
 use sim::player::remote::REST;
 use sim::player::{Keys, Player};
 
@@ -42,6 +44,18 @@ pub struct Place {
     pub turn: Option<[f32; 2]>,
 }
 
+/// 骑手报来的坐骑的一步（openspec 变更 net-mounts）。数都是有限的，收包的地方查过。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rein {
+    pub vehicle: u32,
+    /// 他一共收到过几次拉回。
+    pub pulls: i32,
+    pub seq: i32,
+    pub pos: DVec3,
+    pub yaw: f32,
+    pub on_ground: bool,
+}
+
 #[derive(Default)]
 pub struct Walk {
     /// (他照做过的最后一次传送, 这一步)
@@ -54,6 +68,14 @@ pub struct Walk {
     /// 上一刻走完他在哪、朝哪；对不上就是服务端自己挪了他。None = 刚进来。
     at: Option<(DVec3, [f32; 2])>,
     pub out: Vec<Place>,
+    reins: Vec<Rein>,
+    rein_seq: i32,
+    /// 坐骑一共拉回过几次。
+    pulls: i32,
+    /// 要告诉他的拉回：坐骑在哪，(yRot, xRot)。
+    pub pulled: Vec<(DVec3, [f32; 2])>,
+    /// 按过潜行，坐骑还没看。按一下就松开的，两个包会挤在一刻里。
+    pub off: bool,
 }
 
 impl Walk {
@@ -72,6 +94,48 @@ impl Walk {
         self.accepted = teleport;
         self.queue.push((teleport, r));
         true
+    }
+
+    /// 收坐骑的下一步。晚到的旧包不要，返回 false。
+    pub fn rein(&mut self, r: Rein) -> bool {
+        if r.seq.wrapping_sub(self.rein_seq) <= 0 {
+            return false;
+        }
+        self.rein_seq = r.seq;
+        if self.reins.len() >= MOST {
+            self.reins.remove(0);
+        }
+        self.reins.push(r);
+        true
+    }
+
+    /// 没骑着的一刻：晚到的坐骑位置、按过的潜行不留给下一次骑。
+    pub(crate) fn afoot(&mut self) {
+        self.reins.clear();
+        self.off = false;
+    }
+
+    /// 坐骑的一刻：照他报的走，不对就拉回。`check` = 查不查走得太快。
+    fn lead(&mut self, mobs: &mut Mobs, v: &impl View, id: u32, check: bool) {
+        let Some(first) = mobs.get(id).map(|m| m.pos) else { return };
+        mobs.hold(id);
+        let mut n = 0;
+        for r in std::mem::take(&mut self.reins) {
+            // 换坐骑之前、拉回之前发的
+            if r.vehicle != id || r.pulls != self.pulls {
+                continue;
+            }
+            n += 1;
+            let steps = if n > 5 { 1 } else { n };
+            let to = r.pos.clamp(DVec3::new(-3.0e7, -2.0e7, -3.0e7), DVec3::new(3.0e7, 2.0e7, 3.0e7));
+            let fast = check && (to - first).length_squared() > FAST * steps as f64;
+            if (fast || !mobs.led_to(v, id, to, r.yaw, r.on_ground))
+                && let Some(m) = mobs.get(id)
+            {
+                self.pulls = self.pulls.wrapping_add(1);
+                self.pulled.push((m.pos, [m.yaw, m.pitch]));
+            }
+        }
     }
 
     fn place(&mut self, pos: DVec3, turn: Option<[f32; 2]>) {
@@ -137,6 +201,31 @@ impl Walk {
 }
 
 impl Game {
+    /// 手里有胡萝卜钓竿。
+    pub(crate) fn holds_rod(&self) -> bool {
+        [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
+    }
+
+    /// 自己正驾驶着的坐骑：往哪走听自己的。
+    pub fn driving(&self) -> Option<u32> {
+        self.ride.filter(|&id| self.mobs.driven(id, self.holds_rod()))
+    }
+
+    /// 坐骑由他的客户端走的人，骑着的一刻。
+    pub(crate) fn lead_tick(&mut self, id: u32, v: &impl View) {
+        let check = self.walk_check().0;
+        let (shift, alive, driven) = (self.hands_on.keys.shift, self.player.alive(), self.driving().is_some());
+        let Some(walk) = &mut self.walks else { return };
+        if std::mem::take(&mut walk.off) || shift || !alive || !self.mobs.seats(id) {
+            walk.reins.clear();
+            self.get_off(id);
+        } else if driven {
+            walk.lead(&mut self.mobs, v, id, check);
+        } else {
+            walk.reins.clear();
+        }
+    }
+
     /// 走得太快查不查：规则，加上世界停着的时候不查。
     pub(crate) fn walk_check(&self) -> (bool, bool) {
         use sim::gamerules::Rule;

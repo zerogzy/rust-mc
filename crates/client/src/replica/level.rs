@@ -29,6 +29,12 @@ impl Clock {
         self.now += self.rate;
     }
 
+    /// 补上 `ticks` 刻，画面不扫过去。
+    fn skip(&mut self, ticks: i64) {
+        let d = ticks as f64 * self.rate;
+        (self.now, self.old) = (self.now + d, self.old + d);
+    }
+
     /// 跳到某一刻时画面不从原来的时刻扫过去：插值的起点按走速倒推。
     fn set(&mut self, now: f64, rate: f64) {
         *self = Self { now, old: now - rate, rate };
@@ -59,6 +65,8 @@ impl Level {
     /// 认不认这个包。
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(t) = p.get::<ClientboundSetTime>() {
+            // 钟的读数平常不发：这边少走、多走的几刻（等区块时不走刻、卡了一下）靠世界的刻数补回来（`handleUpdates`）
+            self.clock.skip(t.game_time - self.game_time);
             self.game_time = t.game_time;
             if let Some(c) = t.clock_updates.get(&OVERWORLD_CLOCK) {
                 self.clock.set(join(c.total_ticks, c.partial_tick), c.rate as f64);

@@ -11,7 +11,7 @@ use sim::player::GameMode;
 use world::{AIR, BlockId, STONE};
 
 /// y < 64 是石头；x = 5 是一堵 3 格高的墙。
-struct Walled;
+pub(crate) struct Walled;
 
 impl Blocks for Walled {
     fn block(&self, x: i32, y: i32, _: i32) -> BlockId {
