@@ -7560,6 +7560,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.growing(cx, cz)
     }
 
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
+    }
+
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         Some(self.0.terrain())
     }

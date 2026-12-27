@@ -96,6 +96,10 @@ impl EditWorld for StoreEdit {
         self.store.growing(cx, cz)
     }
 
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.store.growing_cells(cx, cz)
+    }
+
     fn terrain(&self) -> Option<&Terrain> {
         Some(self.store.terrain())
     }

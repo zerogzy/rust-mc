@@ -38,8 +38,8 @@ pub trait View {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
-    /// 一整列，要连着读很多格时用；内容和 [`Self::block`] 一样。None = 拿不出来，一格一格问。
-    fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
+    /// 同 [`Self::growing`]，细到每一格，和 [`Self::block`] 对得上。None = 没有这份，随机刻一格一格问。
+    fn growing_cells(&self, _cx: i32, _cz: i32) -> Option<&world::growing::Growing> {
         None
     }
     /// 从天上往下第一个挡东西的方块（或水面）上面一格的 y。

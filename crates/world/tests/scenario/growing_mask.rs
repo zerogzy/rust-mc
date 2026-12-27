@@ -1,8 +1,9 @@
-//! 等价测试：改方块以后 `ChunkStore::growing`（哪些区段里有会随机变化的方块）只重看改到的那一段，
-//! 要和从头把整列看一遍一样。
+//! 等价测试：改方块以后 `ChunkStore::growing`（哪些区段里有会随机变化的方块）和 `growing_cells`（细到每一格）
+//! 只跟着改那一格，要和从头把整列看一遍一样。
 //!
-//! - `mask_matches_a_full_scan_after_every_edit`：很长一串随机改动，每一步之后比附近每一列
-//! - `mask_reaches_the_highest_section`：0 到 2047 的世界，最低和最高一段（第 127 位）
+//! - `cells_match_a_full_scan_after_every_edit`：很长一串随机改动，每一步之后比附近每一列的每一格
+//! - `sections_come_and_go`：0 到 2047 的世界，照写好的次序改：夹在中间的段出现和消失、埋着的段、最低和最高一段
+//!   （第 127 位）
 //!
 //! 期望值照方块的 `RANDOM_TICK` 标志自己算。地形是测试自己的 [`Ores`]（地底埋着还没放的红石矿），不读本机的 jar。
 
@@ -12,9 +13,10 @@ use std::time::{Duration, Instant};
 use world::blocks::flag;
 use world::chunks::ChunkStore;
 use world::generator::{ChunkGenerator, DimensionType, LevelStem};
+use world::growing::has;
 use world::section::Section;
 use world::terrain_gen::{Ground, Terrain, buried};
-use world::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, Identifier, LevelHeight, STONE, SectionBlocks, id_of, reg};
+use world::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, Identifier, LevelHeight, STONE, SectionBlocks, id_of, idx, reg};
 
 type Key = (i32, i32);
 type Edit = ([i32; 3], BlockId);
@@ -141,32 +143,78 @@ fn store(terrain: Terrain, view: i32, need: &[Key]) -> ChunkStore {
 
 // ---------------- 期望值 ----------------
 
-/// 从头把一列逐格看一遍。
-fn scan(col: &Column) -> u128 {
-    col.sections.iter().enumerate().fold(0, |m, (i, s)| m | (s.as_ref().is_some_and(|s| s.iter().any(|&b| ticks(b))) as u128) << i)
+/// 一段里哪些格子会随机变化，第 `k` 格在第 `k / 64` 个数的第 `k % 64` 位。
+type Bits = [u64; 64];
+
+const NONE: Bits = [0; 64];
+
+/// 从头把一段逐格看一遍。
+fn scan(s: &SectionBlocks) -> Bits {
+    let mut v = NONE;
+    for (k, _) in s.iter().enumerate().filter(|c| ticks(*c.1)) {
+        v[k / 64] |= 1 << (k % 64);
+    }
+    v
 }
 
-/// 同 [`scan`]，看过、没变的区段不再看。手里一直拿着看过的那份 `Arc`，它的内容就不会原地被改，指针一样就是没变。
+/// 看过、没变的区段不再看。手里一直拿着看过的那份 `Arc`，它的内容就不会原地被改，指针一样就是没变。
 #[derive(Default)]
-struct Scan(HashMap<(Key, usize), (SectionBlocks, bool)>);
+struct Scan(HashMap<(Key, usize), (SectionBlocks, Bits)>);
 
 impl Scan {
-    fn mask(&mut self, store: &ChunkStore, key: Key) -> u128 {
+    /// 这一列有会变的格子的各段，从低到高。
+    fn sections(&mut self, store: &ChunkStore, key: Key) -> Vec<(usize, Bits)> {
         let col = store.column(key.0, key.1).unwrap();
-        let mut m = 0;
+        let mut v = Vec::new();
         for (i, s) in col.sections.iter().enumerate() {
             let Some(s) = s else { continue };
-            let hit = match self.0.get(&(key, i)) {
-                Some((old, hit)) if Arc::ptr_eq(old, s) => *hit,
+            let bits = match self.0.get(&(key, i)) {
+                Some((old, bits)) if Arc::ptr_eq(old, s) => *bits,
                 _ => {
-                    let hit = s.iter().any(|&b| ticks(b));
-                    self.0.insert((key, i), (s.clone(), hit));
-                    hit
+                    let bits = scan(s);
+                    self.0.insert((key, i), (s.clone(), bits));
+                    bits
                 }
             };
-            m |= (hit as u128) << i;
+            if bits != NONE {
+                v.push((i, bits));
+            }
         }
-        m
+        v
+    }
+
+    /// 记着的和从头算的比：哪些段、每一段的每一格。返回哪些段（按位）。
+    fn agree(&mut self, store: &ChunkStore, key: Key, what: &str) -> u128 {
+        let want = self.sections(store, key);
+        let mask = want.iter().fold(0u128, |m, w| m | 1u128 << w.0);
+        let got = store.growing(key.0, key.1);
+        assert_eq!(got, mask, "{what}，列 {key:?} 的各段：记着的 {got:b}，从头算 {mask:b}");
+        let g = store.growing_cells(key.0, key.1).expect("加载了的列");
+        assert_eq!(g.mask, mask, "{what}，列 {key:?}");
+        let mut left = want.iter();
+        for (i, cells) in g.sections() {
+            let (j, bits) = left.next().unwrap_or_else(|| panic!("{what}，列 {key:?} 多出第 {i} 段"));
+            assert_eq!(i, *j, "{what}，列 {key:?}：段的次序");
+            if let Some(k) = (0..4096).find(|&k| has(cells, k) != (bits[k / 64] >> (k % 64) & 1 != 0)) {
+                panic!("{what}，列 {key:?} 第 {i} 段第 {k} 格：记着的是 {}", has(cells, k));
+            }
+        }
+        assert_eq!(left.next(), None, "{what}，列 {key:?} 少了一段");
+        mask
+    }
+}
+
+/// 不用记着的、也不照区段里的次序，按坐标把一列每一格再比一遍。
+fn every_cell(store: &ChunkStore, key: Key) {
+    let col = store.column(key.0, key.1).unwrap();
+    let sections: HashMap<usize, _> = store.growing_cells(key.0, key.1).unwrap().sections().collect();
+    for y in col.height.ys() {
+        let cells = sections.get(&col.height.index(y >> 4).unwrap());
+        for i in 0..256usize {
+            let (x, z) = (i & 15, i >> 4);
+            let got = cells.is_some_and(|c| has(c, idx(x, (y & 15) as usize, z)));
+            assert_eq!(got, ticks(col.get(x, y, z)), "最后，列 {key:?} 的 ({x}, {y}, {z})");
+        }
     }
 }
 
@@ -242,7 +290,7 @@ struct Seen {
 }
 
 #[test]
-fn mask_matches_a_full_scan_after_every_edit() {
+fn cells_match_a_full_scan_after_every_edit() {
     let live = ["grass_block", ORE, "wheat[age=3]", "oak_leaves[distance=7,persistent=false]"].map(id).to_vec();
     let still = vec![AIR, DIRT, STONE, id("redstone_ore[lit=false]"), id("wheat[age=7]"), id("oak_leaves[distance=3,persistent=false]")];
     assert!(live.iter().all(|&b| ticks(b)), "前提：这些都会随机变化");
@@ -262,9 +310,7 @@ fn mask_matches_a_full_scan_after_every_edit() {
     // 先问一遍：记着的值从这里起只靠改动更新
     let mut before: HashMap<Key, u128> = HashMap::new();
     for &k in &keys {
-        let m = s.growing(k.0, k.1);
-        assert_eq!(m, check.mask(&s, k), "还没改时，列 {k:?}");
-        before.insert(k, m);
+        before.insert(k, check.agree(&s, k, "还没改时"));
     }
     for step in 0..3000 {
         let mut list = vec![edit(&mut r, &s, &kinds)];
@@ -279,12 +325,8 @@ fn mask_matches_a_full_scan_after_every_edit() {
         let was = at(&s, list[0].0);
         s.set_blocks(&list);
 
-        let mut after = HashMap::new();
-        for &k in &keys {
-            let (got, want) = (s.growing(k.0, k.1), check.mask(&s, k));
-            assert_eq!(got, want, "第 {step} 步改了 {list:?} 以后，列 {k:?}：记着的 {got:b}，从头算 {want:b}，改之前 {:b}", before[&k]);
-            after.insert(k, want);
-        }
+        let what = format!("第 {step} 步改了 {list:?} 以后");
+        let after: HashMap<Key, u128> = keys.iter().map(|&k| (k, check.agree(&s, k, &what))).collect();
 
         // 只改一格的步子好认是哪种情形
         if let [([x, y, z], id)] = list[..]
@@ -307,27 +349,59 @@ fn mask_matches_a_full_scan_after_every_edit() {
     let Seen { first, last, some_left, swapped, ore_here, ore_beside, undone } = seen;
     assert!([first, last, some_left, swapped, ore_here, ore_beside, undone].iter().all(|&n| n > 0), "前提：每种情形都出现过：{seen:?}");
 
-    // 最后不靠记着的，全部再看一遍
-    for k in keys {
-        assert_eq!(s.growing(k.0, k.1), scan(&s.column(k.0, k.1).unwrap()), "最后，列 {k:?}");
-    }
+    keys.into_iter().for_each(|k| every_cell(&s, k));
 }
 
 #[test]
-fn mask_reaches_the_highest_section() {
-    let mut s = store(Terrain::flat(), 1, &[(0, 0)]);
+fn sections_come_and_go() {
+    const KEY: Key = (0, 0);
+    let mut s = store(Terrain::flat(), 1, &[KEY]);
     let top = s.height().max_y();
     assert_eq!(top, 2047, "前提：最高一段是第 127 位");
+    // 超平坦没有矿，挖到旁边也不会先换掉埋着的段：改的时候它还埋着
+    let is_buried = |s: &ChunkStore, i: usize| buried(&s.column(0, 0).unwrap().sections[i]);
+    assert!((0..3).all(|i| is_buried(&s, i)), "前提：最低三段是埋着的");
+    let mut check = Scan::default();
     // 地面的草在第 3 段
-    assert_eq!(s.growing(0, 0), 1 << 3);
-    for (p, id, want) in [
-        ([4, top, 4], GRASS, 1 << 127 | 1 << 3),
-        ([5, 0, 5], GRASS, 1 << 127 | 1 << 3 | 1),
-        ([4, top, 4], AIR, 1 << 3 | 1),
-        ([5, 0, 5], DIRT, 1 << 3),
-    ] {
+    assert_eq!(check.agree(&s, KEY, "还没改时"), 1 << 3);
+
+    // 改哪里、改成什么、以后哪几段里有
+    let steps: [([i32; 3], BlockId, &[usize]); 16] = [
+        // 最高一段的最后一格
+        ([15, top, 15], GRASS, &[3, 127]),
+        // 夹在中间的一段：放上第一格和最后一格，再一格一格拿掉
+        ([0, 992, 0], GRASS, &[3, 62, 127]),
+        ([15, 1007, 15], GRASS, &[3, 62, 127]),
+        ([0, 992, 0], AIR, &[3, 62, 127]),
+        ([15, 1007, 15], AIR, &[3, 127]),
+        // 埋着的段：放上会变的；放上不会变的，之后它就不算埋着了，再放会变的
+        ([5, 20, 5], GRASS, &[1, 3, 127]),
+        ([6, 40, 6], DIRT, &[1, 3, 127]),
+        ([6, 41, 6], GRASS, &[1, 2, 3, 127]),
+        ([5, 0, 5], GRASS, &[0, 1, 2, 3, 127]),
+        // 原来是空气、一格都没有的段，紧挨着最高一段
+        ([7, 2031, 7], GRASS, &[0, 1, 2, 3, 126, 127]),
+        // 从中间、最高、最低各拿掉一段，别的段不能跟着错位
+        ([5, 20, 5], STONE, &[0, 2, 3, 126, 127]),
+        ([15, top, 15], AIR, &[0, 2, 3, 126]),
+        ([5, 0, 5], DIRT, &[2, 3, 126]),
+        ([6, 41, 6], STONE, &[3, 126]),
+        ([7, 2031, 7], AIR, &[3]),
+        // 又放回来
+        ([15, top, 15], GRASS, &[3, 127]),
+    ];
+    let bits = |v: &[usize]| v.iter().fold(0u128, |m, &i| m | 1u128 << i);
+    for (p, id, want) in steps {
         assert!(s.set_blocks(&[(p, id)]), "{p:?} 真的改了");
-        assert_eq!(s.growing(0, 0), want, "改了 {p:?} 以后");
-        assert_eq!(scan(&s.column(0, 0).unwrap()), want, "从头算，改了 {p:?} 以后");
+        assert_eq!(check.agree(&s, KEY, &format!("改了 {p:?} 以后")), bits(want), "改了 {p:?} 以后");
     }
+    assert!(!(0..3).any(|i| is_buried(&s, i)), "改过的段不再埋着");
+
+    // 地面 256 格草一批全换掉：这一段从满的变成一格都没有；再放回一格
+    let grass: Vec<Edit> = (0..256).map(|i| ([i & 15, 63, i >> 4], DIRT)).collect();
+    assert!(s.set_blocks(&grass));
+    assert_eq!(check.agree(&s, KEY, "地面的草全没了以后"), bits(&[127]));
+    assert!(s.set_blocks(&[([9, 63, 2], GRASS)]));
+    assert_eq!(check.agree(&s, KEY, "放回一格草以后"), bits(&[3, 127]));
+    every_cell(&s, KEY);
 }
