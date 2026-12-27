@@ -786,3 +786,9 @@
 - 现象：net-dialogs-camera 给新包写的样例用了 `rmc_test:甲` 当标识符，本机点名的都过，CI 上 `protocol_packets` 六条全败：标识符只能用 `a-z 0-9 _ . - /`。
 - 原因：样例在 `crates/protocol/src/game/`，读它的测试却在 `protocol` 的 `--test scenario` 里，点名时只跑了 `--lib` 和自己的场景。
 - 做法：加了或改了包，点名时带上 `protocol_packets`。
+
+## 2026-12-28 用 `git checkout --ours` 解版本号的冲突，把 main 新加的代码一起丢了
+
+- 现象：net-frame-slim 合入 main 时 `crates/protocol/src/lib.rs` 只在协议版本号上冲突，解完推上去，CI 报 `unresolved import protocol::ResourcePackPush`，release 和测试都编不过。
+- 原因：`git checkout --ours <文件>` 拿的是自己那边的整个文件，不是只选冲突的那几行；main 在同一个文件别处加的导出没有冲突，也一起没了。`rerere` 还会把这个错的结果记下来，下次自动用上。
+- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_VERSION`、`HANDSHAKE_VERSION` 两行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
