@@ -26,7 +26,7 @@ use world::chunks::ChunkStore;
 use world::{AIR, BlockId, STONE};
 
 /// 服务端的世界。
-struct Stored<'a>(&'a mut ChunkStore);
+pub(crate) struct Stored<'a>(pub(crate) &'a mut ChunkStore);
 
 impl Blocks for Stored<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -46,14 +46,14 @@ impl EditWorld for Stored<'_> {
     }
 }
 
-struct Duo {
-    s: Stage,
-    p: Player,
+pub(crate) struct Duo {
+    pub(crate) s: Stage,
+    pub(crate) p: Player,
     inv: Inventory,
     it: Interact,
-    hand: Predictor,
+    pub(crate) hand: Predictor,
     lv: Level,
-    mobs: sim::mob::Mobs,
+    pub(crate) mobs: sim::mob::Mobs,
     /// 客户端发出去几个动作了，服务端收到几个了。
     sent: usize,
     got: usize,
@@ -61,7 +61,7 @@ struct Duo {
 
 impl Duo {
     /// 两边都站在一块平地中间，手里拿着 `held`，服务端是同一个位置同样的东西。
-    fn new(scheme: Scheme, mode: GameMode, held: &str) -> Self {
+    pub(crate) fn new(scheme: Scheme, mode: GameMode, held: &str) -> Self {
         let mut s = Stage::new(5);
         s.load(view((0, 0), 2).columns());
         s.views.insert("A".into(), view((0, 0), 2));
@@ -82,7 +82,7 @@ impl Duo {
         Self { s, p, inv, it: Interact::default(), hand: Predictor::default(), lv: Level::new(1), mobs: sim::mob::Mobs::new(1), sent: 0, got: 0 }
     }
 
-    fn send(&mut self, packet: AnyPacket) {
+    pub(crate) fn send(&mut self, packet: AnyPacket) {
         self.s.clients[0].connection.send_any(packet).unwrap();
         self.sent += 1;
     }
@@ -101,13 +101,13 @@ impl Duo {
         self.act();
     }
 
-    fn click_attack(&mut self) {
+    pub(crate) fn click_attack(&mut self) {
         self.it.press_attack();
         self.act();
     }
 
     /// 服务端等到发给它的都到了，还不办。
-    fn arrive(&mut self) {
+    pub(crate) fn arrive(&mut self) {
         let start = Instant::now();
         loop {
             for e in self.s.server.receive(&mut self.s.game, &mut EmbeddedHooks) {
@@ -140,7 +140,7 @@ impl Duo {
     }
 
     /// 客户端收到服务端发的全部。
-    fn hear(&mut self) {
+    pub(crate) fn hear(&mut self) {
         // 等的时候两端都在收：先数清上行的，不然数漏
         self.arrive();
         self.s.fence();

@@ -10,8 +10,8 @@ use protocol::game::block::ClientboundBlockChangedAck;
 use protocol::game::player::*;
 use protocol::game::types::{Direction, InteractionHand};
 use protocol::{Component, ConnectionHandle, Received};
-use sim::Aabb;
-use sim::collide::BlockHit;
+use sim::collide::{BlockHit, cast};
+use sim::{Aabb, Blocks};
 use sim::player::Player;
 
 /// 方块够得着的距离放宽多少（`isWithinBlockInteractionRange(pos, 1.0)`）。
@@ -82,6 +82,8 @@ pub fn read(packet: &Received) -> Option<Result<Vec<Request>, Component>> {
         (vec![Request::Look { y_rot: p.y_rot, x_rot: p.x_rot }], 0)
     } else if packet.get::<ServerboundPunch>().is_some() {
         (vec![act(Action::Punch)], 0)
+    } else if let Some(p) = packet.get::<ServerboundAttackTime>() {
+        (vec![Request::Aimed(p.tick as f64 + p.partial as f64 / 256.0)], 0)
     } else if let Some(p) = packet.get::<ServerboundAttack>() {
         (pointed(p.entity_id).map(|entity| act(Action::Attack { entity })).into_iter().collect(), 0)
     } else if let Some(p) = packet.get::<ServerboundInteract>() {
@@ -130,7 +132,10 @@ pub fn look(p: &mut Player, y_rot: f32, x_rot: f32) {
 }
 
 /// 这个动作做不做：活着、醒着、够得着。指着实体的那一点在包里是相对它的，这里换成世界里的。
-pub fn accept(g: &game::Game, mut a: Action) -> Option<Action> {
+///
+/// `seen` = 画面上的生物在第几刻，0 = 没说。打生物照那一刻的位置查，另外查视线（原版只在客户端查；
+/// openspec 变更 lag-compensation）。
+pub fn accept(g: &game::Game, mut a: Action, seen: f64, w: &impl Blocks) -> Option<Action> {
     let p = &g.player;
     if !p.alive() || g.sleep.is_some() {
         return None;
@@ -142,6 +147,10 @@ pub fn accept(g: &game::Game, mut a: Action) -> Option<Action> {
         Action::Dig { act: Dig::Abort, .. } => true,
         Action::Dig { pos, .. } | Action::PickItemFromBlock { pos } => in_reach(p, *pos),
         Action::UseItemOn { hit } => in_reach(p, hit.pos),
+        Action::Attack { entity: Pointed::Mob(id) } => body(g, Pointed::Mob(*id)).is_some_and(|(_, now)| {
+            let b = g.past.seen_by(g.id, seen).and_then(|then| then.of(*id)).unwrap_or(now);
+            touches(p, &b) && sees(p, &b, w)
+        }),
         Action::Attack { entity } | Action::PickItemFromEntity { entity } => body(g, *entity).is_some_and(|(_, b)| touches(p, &b)),
         Action::Interact { entity, location } => body(g, *entity).is_some_and(|(at, b)| {
             *location += at;
@@ -167,6 +176,14 @@ fn body(g: &game::Game, entity: Pointed) -> Option<(DVec3, Aabb)> {
 fn touches(p: &Player, b: &Aabb) -> bool {
     let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
     eye.distance_squared(eye.clamp(b.min, b.max)) < (p.entity_range() + ENTITY_SLACK).powi(2)
+}
+
+/// 眼睛看不看得到它的一部分：最近的一点、中心、八个角（往里收一点）有一处没被挡住就算。
+fn sees(p: &Player, b: &Aabb, w: &impl Blocks) -> bool {
+    let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
+    let (mid, half) = (b.center(), (b.max - b.min) * 0.45);
+    let corners = (0..8).map(|i| mid + half * DVec3::new((i & 1) as f64, (i >> 1 & 1) as f64, (i >> 2) as f64).map(|k| k * 2.0 - 1.0));
+    [eye.clamp(b.min, b.max), mid].into_iter().chain(corners).any(|to| cast(w, eye, to, |_, _| false).is_none())
 }
 
 /// 照 `Player.isWithinBlockInteractionRange`：眼睛到这一格最近的地方。
