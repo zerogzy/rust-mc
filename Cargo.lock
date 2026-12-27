@@ -607,8 +607,11 @@ dependencies = [
 name = "carryon"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "modapi",
+ "modload",
  "modtest",
+ "world",
 ]
 
 [[package]]
@@ -2405,6 +2408,9 @@ name = "mousetweaks"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modload",
+ "modtest",
+ "world",
 ]
 
 [[package]]
