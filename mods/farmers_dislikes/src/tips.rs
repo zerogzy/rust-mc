@@ -17,7 +17,7 @@ pub fn say(key: &'static str, args: &[&str]) -> Cmd {
 
 /// 参数本身也要翻译的一句。
 pub fn say_with(key: &'static str, args: Vec<Text>) -> Cmd {
-    Cmd::Overlay(Text::TranslatableWith { key, args })
+    Cmd::Overlay(Text::TranslatableWith { key: key.into(), args })
 }
 
 /// 每个玩家只说一次的。

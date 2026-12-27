@@ -139,8 +139,8 @@ impl Shared {
             }
             Tell::Upgrade(r) => a.upgraded.push(r),
             Tell::Say(key, args) => {
-                let word = |s: &String| s.strip_prefix('@').map_or_else(|| Text::literal(s.clone()), |k| Text::TranslatableWith { key: known(k), args: Vec::new() });
-                a.actions.overlay_message(Text::TranslatableWith { key: known(&key), args: args.iter().map(word).collect() });
+                let word = |s: &String| s.strip_prefix('@').map_or_else(|| Text::literal(s.clone()), |k| Text::TranslatableWith { key: known(k).into(), args: Vec::new() });
+                a.actions.overlay_message(Text::TranslatableWith { key: known(&key).into(), args: args.iter().map(word).collect() });
             }
             Tell::Close => a.port = None,
             Tell::Looks { reset, looks } => a.looks.update(reset, looks),
