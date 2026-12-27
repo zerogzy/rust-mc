@@ -4930,9 +4930,13 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
-        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+        if let Some(g) = self.gui.as_mut()
+            && let Some(mp) = g.multiplayer.as_mut()
+        {
             mp.poll();
-            if let Some(s) = mp.take_ready() {
+            if let Some((host, port)) = mp.take_transfer() {
+                Menu::transfer(g, &self.options, &host, port);
+            } else if let Some(s) = mp.take_ready() {
                 self.join_world(*s);
             }
         }
@@ -5718,10 +5722,16 @@ impl App {
         }
     }
 
-    /// 每帧一次：服务器断开了就回菜单说原因。
+    /// 每帧一次：服务器断开了就回菜单说原因，叫换服务器就换过去。
     fn check_lost(&mut self) {
         if !self.in_world || !self.camera.remote() {
             return;
+        }
+        // 叫完换过去就断开的，照换
+        if let (Some((host, port)), Some(g)) = (self.camera.replica.transfer.take(), self.gui.as_mut()) {
+            self.camera.leave_server();
+            Menu::transfer(g, &self.options, &host, port);
+            return self.close_world();
         }
         let Some(why) = self.camera.replica.lost.take() else { return };
         if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {

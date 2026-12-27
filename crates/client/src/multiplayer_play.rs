@@ -7,6 +7,7 @@
 //! - `connecting`：直接连接一个不出声的地址，截连接页。
 //! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
+//! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
 //! - `refused`：直接连接开着白名单的服务器，截断开页。
 //! - `lan`（openspec 变更 open-to-lan）：听到局域网里的一个世界，选中它，截列表页。广播只在本机回环地址上发。
 //!
@@ -17,6 +18,7 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 
 use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
@@ -30,7 +32,21 @@ use crate::App;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 9] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "lan"];
+const VIEWS: [&str; 10] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "lan", "hud"];
+/// `hud` 视图里服务器控制台做的。
+const HUD: [&str; 11] = [
+    "scoreboard objectives add kills dummy \"击杀榜\"",
+    "scoreboard objectives setdisplay sidebar kills",
+    "scoreboard players set Alice kills 12",
+    "scoreboard players set Bob kills 7",
+    "scoreboard players set Carol kills 3",
+    "bossbar add rmc:boss \"末影龙\"",
+    "bossbar set rmc:boss color pink",
+    "bossbar set rmc:boss value 65",
+    "bossbar set rmc:boss players @a",
+    "execute at @p run worldborder center ~ ~",
+    "worldborder set 12",
+];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -55,6 +71,8 @@ struct Host {
     address: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// 在服务器控制台打一行。
+    console: Sender<&'static str>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
 }
@@ -82,15 +100,19 @@ impl Host {
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
+        let (console, lines) = channel();
         let thread = std::thread::spawn(move || {
             while !asked.load(Ordering::Relaxed) {
+                for line in lines.try_iter() {
+                    println!("控制台 {line}：{}", server.execute_console(line).join("；"));
+                }
                 server.tick();
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), silent, announcer: None })
+        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None })
     }
 
     fn halt(&mut self) {
@@ -272,6 +294,19 @@ impl App {
             // 进了服务器的世界，看得见的都画出来了
             4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
             4 => return self.wait_link(|_| false),
+            5 if view == "hud" => {
+                for line in HUD {
+                    host.console.send(line).map_err(|_| "服务器没了")?;
+                }
+            }
+            // 走不同的通道，不保证先后，都到了才截
+            6 if view == "hud" => {
+                let hud = &self.camera.replica.hud;
+                let rows = hud.board.sidebar("").map_or(0, |s| s.lines.len());
+                if self.camera.game.lv.border.size() != 12.0 || hud.bars.is_empty() || rows != 3 {
+                    return self.wait_link(|_| false);
+                }
+            }
             5 if view == "closed" => host.halt(),
             6 if view == "closed" => return self.wait_link(|l| matches!(l, Link::Failed(_))),
             _ => return Ok(Go::Shot),
