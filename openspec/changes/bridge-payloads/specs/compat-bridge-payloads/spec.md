@@ -35,7 +35,7 @@
 
 ### Requirement: 包的内容
 
-`StreamCodec`、`ByteBufCodecs`、`FriendlyByteBuf` 写出的字节 SHALL 和原版 26.3 一样，读回来和写的相同；物品叠只带种类、数量、磨损。联机时收到的内容解不开、或者解完还有剩的字节，SHALL 断开连接，不交给处理器。
+`StreamCodec`、`ByteBufCodecs`、`FriendlyByteBuf` 写出的字节 SHALL 和原版 26.3 一样，读回来和写的相同；物品和注册表里的东西除外：按名字写，物品叠只带种类、数量、磨损。联机时收到的内容解不开、或者解完还有剩的字节，SHALL 断开连接，不交给处理器。
 
 #### Scenario: 字节和原版一样
 

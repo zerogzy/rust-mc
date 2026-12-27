@@ -12,6 +12,13 @@ public final class Native {
     /** level：0 信息，1 警告，2 错误。 */
     public static native void log(int level, String message);
 
+    // ---- 网络包（openspec 变更 bridge-payloads） ----
+    /** flow：0 发往服务端，1 发往客户端，2 两个方向。返回编号，从 0 起挨着排。 */
+    static native int registerPayload(String name, String version, boolean optional, int flow);
+
+    /** to：收件人，见 Payloads；r 是附近的距离。 */
+    static native void sendPayload(int kind, int to, byte[] bytes, double x, double y, double z, double r);
+
     // ---- 查注册表（收集阶段和游戏里都能调） ----
     /** 方块 id（minecraft:stone）的方块下标，没有是 -1。 */
     public static native int blockByName(String id);

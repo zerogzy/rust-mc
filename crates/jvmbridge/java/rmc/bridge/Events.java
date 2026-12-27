@@ -33,6 +33,7 @@ import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -109,7 +110,8 @@ public final class Events {
 
     /** 启动阶段触发的，都在模组总线上。 */
     private static final Set<Class<?>> STARTUP = new HashSet<>(Set.of(
-            RegisterCapabilitiesEvent.class, RegisterPayloadHandlersEvent.class, ModConfigEvent.Loading.class, RegisterMenuScreensEvent.class,
+            RegisterCapabilitiesEvent.class, RegisterPayloadHandlersEvent.class, RegisterClientPayloadHandlersEvent.class,
+            ModConfigEvent.Loading.class, RegisterMenuScreensEvent.class,
             EntityRenderersEvent.RegisterRenderers.class, FMLCommonSetupEvent.class, FMLClientSetupEvent.class, FMLLoadCompleteEvent.class,
             // 走桥的生物（compat-bridge-4）：模组提交内容时对它发，见 ModLoading.commit
             EntityRenderersEvent.RegisterLayerDefinitions.class, net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent.class,

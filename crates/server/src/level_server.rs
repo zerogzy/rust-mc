@@ -26,7 +26,7 @@ use protocol::{
 };
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
-use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
+use sim::hooks::{But, Hooks, PayloadTarget, PayloadValue};
 use std::sync::Arc;
 use std::time::Duration;
 use world::BlockId;
@@ -462,19 +462,28 @@ impl Server {
             p.seen = seen;
         }
         self.send_own(game, ticked);
-        self.send_payloads(&game.lv.hooks);
+        self.send_payloads(game);
     }
 
     /// 模组攒着的消息发出去。对端没有这一种（可选的）就不发给他。
-    fn send_payloads(&mut self, hooks: &Hooks) {
+    fn send_payloads(&mut self, game: &Game) {
+        let hooks = &game.lv.hooks;
+        // 换人之前就写上了名字，剩下的是现在这个人的
+        hooks.address_replies(&game.cmd.me.name);
         for (kind, to, value) in hooks.take_payloads_to_client() {
             for p in &self.players {
                 let local = self.embedded && p.id == Some(sim::mob::PLAYER);
+                let named = |name: &String| p.profile.name == *name || local && game.cmd.me.name == *name;
                 let his = match &to {
                     PayloadTarget::All => true,
-                    PayloadTarget::Player(name) => p.profile.name == *name,
-                    // 网络上来的办完就写上了名字，剩下的是房主自己发的
-                    PayloadTarget::Sender => local,
+                    PayloadTarget::Player(name) => named(name),
+                    PayloadTarget::Sender | PayloadTarget::Around { but: Some(But::Sender), .. } => unreachable!("上面都写上了名字"),
+                    PayloadTarget::Around { but: Some(But::Player(name)), .. } if named(name) => false,
+                    PayloadTarget::Around { at, radius: Some(r), .. } => {
+                        p.id.and_then(|id| game.body_of(id)).is_some_and(|b| b.pos.distance_squared(*at) < r * r)
+                    }
+                    // 房主手里的比他看得到的多，多收不要紧
+                    PayloadTarget::Around { at, radius: None, .. } => local || p.seen.chunk.sender.sent(((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4)),
                 };
                 if his && local {
                     self.to_local.push((kind, value.clone()));
