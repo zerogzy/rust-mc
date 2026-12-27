@@ -18,7 +18,10 @@ use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
 use protocol::game::chunk::{ClientboundChunkBatchFinished, ClientboundLevelChanges, ClientboundLevelChunk, ServerboundChunkBatchReceived};
 use protocol::game::entity::ClientboundAddEntity;
 use protocol::game::login::ClientboundLogin;
-use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
+use protocol::game::level::ClientboundLevelEvent;
+use protocol::game::misc::ClientboundBlockDestruction;
+use protocol::game::player::{ClientboundPlayerPosition, PlayerActionAction, ServerboundAcceptTeleportation, ServerboundMovePlayerPos, ServerboundPlayerAction};
+use protocol::game::types::Direction;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
 use server::sync::entity::{Class, wire};
 use server::world::StoreEdit;
@@ -250,7 +253,7 @@ impl Rig {
             let mut t = self.g.tick(&mut self.w, &mut NoHost::default());
             self.s.chat(&mut self.g);
             let w = &self.w;
-            self.s.effects(&mut self.g, Some(&mut t), &|p| w.block(p.x, p.y, p.z));
+            self.s.effects(&mut self.g, Some(&mut t), w);
             self.s.send(&mut self.g);
             self.s.send_positions(&mut self.g);
         }
@@ -387,6 +390,22 @@ fn 再来() {
     // 出生时可能挨着，会互相挤一点
     assert!(r.g.player.pos.distance(host) < 1.0, "房主从 {host} 被挪到了 {}", r.g.player.pos);
     assert!(r.g.inv.items[3].is_none(), "来客的东西没有到房主手里");
+}
+
+// net-effects / 别人挖的裂纹 / 看别人挖：来客挖，房主看见
+#[test]
+fn 来客挖方块房主看见裂纹() {
+    let mut r = Rig::new(GameMode::Survival);
+    let port = r.publish();
+    let mut c = r.join(port);
+    let id = wire(Class::Player, r.guest());
+    let pos = (c.pos.unwrap() - DVec3::Y).floor().as_ivec3().to_array();
+    c.inner.send(ServerboundPlayerAction { action: PlayerActionAction::StartDestroyBlock, pos, direction: Direction::Up, sequence: 1 }).unwrap_or_else(|e| panic!("发不出去：{e:?}"));
+    r.wait(&mut c, "房主收到来客挖的裂纹和碎屑", |r, _| {
+        let crack = r.heard.iter().filter_map(|p| p.get::<ClientboundBlockDestruction>()).any(|p| (p.id, p.pos) == (id, pos) && p.progress < 10);
+        crack && r.heard.iter().filter_map(|p| p.get::<ClientboundLevelEvent>()).any(|p| p.ty == 2020 && p.pos == pos)
+    });
+    assert!(c.packets.iter().all(|p| p.get::<ClientboundBlockDestruction>().is_none()), "自己的裂纹不发给自己");
 }
 
 /// 走 `n` 刻，每刻记下房主的样子和收到了哪些包。整列到得早晚看后台线程，不记。

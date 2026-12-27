@@ -23,8 +23,8 @@ struct Frame {
     sky: vec4<f32>,
     // 每一级负责的外半径（格），radii[L/4][L%4]
     radii: array<vec4<f32>, 2>,
-    // 正在挖的方块（世界坐标）和裂纹贴图层（w < 0 = 没有）
-    crack: vec4<i32>,
+    // 正在挖的方块（世界坐标）和裂纹贴图层；排在前面，w < 0 = 后面没有了
+    cracks: array<vec4<i32>, 8>,
     // 气候颜色图左上角的方块坐标 x z，z = 有没有图；w = 太阳光走阴影贴图（水要自己吸光）
     climate: vec4<i32>,
     // 秒、风力
@@ -848,10 +848,16 @@ fn surface0(v: VOut) -> Surface {
 
     // 挖掘裂纹（原版 crumbling：destroy_stage_N 按方块面贴，混合 DST_COLOR × SRC_COLOR，即 2 × 贴图 × 底色，
     // 在 sRGB 数值上；贴图 alpha < 0.1 的地方不画）。
-    if frame.crack.w >= 0 && level == 0u && g_body == 0u && all(block == frame.crack.xyz) {
-        let k = sample_nearest(fract(std_uv), u32(frame.crack.w), gx, gy);
-        if k.a >= 0.1 {
-            s.color = vec4(to_linear(to_srgb(s.color.rgb) * 2.0 * to_srgb(k.rgb)), s.color.a);
+    if frame.cracks[0].w >= 0 && level == 0u && g_body == 0u {
+        for (var i = 0u; i < 8u && frame.cracks[i].w >= 0; i++) {
+            if !all(block == frame.cracks[i].xyz) {
+                continue;
+            }
+            let k = sample_nearest(fract(std_uv), u32(frame.cracks[i].w), gx, gy);
+            if k.a >= 0.1 {
+                s.color = vec4(to_linear(to_srgb(s.color.rgb) * 2.0 * to_srgb(k.rgb)), s.color.a);
+            }
+            break;
         }
     }
 

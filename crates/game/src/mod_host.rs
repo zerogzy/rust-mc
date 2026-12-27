@@ -2,11 +2,11 @@
 
 use crate::Game;
 use crate::access::{EditWorld, Sight, edit};
-use crate::command::{RED, Tr, WHITE};
 use crate::menu::HERE;
 use crate::state::Out;
 use glam::IVec3;
-use sim::hooks::command::{CommandSource, Feedback, PermissionLevel};
+use sim::commands::Outcome;
+use sim::hooks::command::{CONSOLE_NAME, CommandError, CommandSource, Feedback, PermissionLevel, Who};
 use sim::hooks::server::{ServerView, VanillaMenu};
 use sim::hooks::{Cmd, Ctx};
 use sim::item::Slot;
@@ -69,45 +69,87 @@ impl Game {
         (at, self.world_spawn_angle[0])
     }
 
-    /// 执行一行模组指令（不带 `/`）。交出的命令、改世界的几步都当场做完才返回。
-    pub(crate) fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld, tr: Tr) -> Vec<Feedback> {
+    /// 执行一行模组指令（不带 `/`）：`console` = 控制台发的，不然是换在上面的玩家。对选到的玩家做的逐个换成他再跑。
+    pub(crate) fn run_mod(&mut self, cmd: &str, w: &mut impl EditWorld, console: bool) -> Outcome {
+        let level = if console { PermissionLevel::Owners } else { self.command_level() };
         let hooks = self.lv.hooks.clone();
-        let Some(d) = hooks.commands() else { return Vec::new() };
-        let level = self.command_level();
-        let (mut out, cmds) = {
+        let who = hooks.commands().and_then(|d| {
+            let actor = crate::bus::actor(&self.player, &self.inv);
+            let source = CommandSource { name: &self.cmd.me.name, ..CommandSource::new(&actor, level) };
+            d.targets(cmd, &source)
+        });
+        let Some(who) = who else { return self.run_mod_once(cmd, w, level, !console) };
+        let mut all = Outcome::default();
+        for id in self.pick(&who, console, w) {
+            let Some(one) = self.as_player(id, |g| g.run_mod_once(cmd, w, level, true)) else { continue };
+            all.results.extend(one.results);
+            all.feedback.extend(one.feedback);
+            // 原件一个人出错就整条停下，前面做了的留着
+            if one.error.is_some() {
+                all.error = one.error;
+                break;
+            }
+        }
+        if all.results.is_empty() && all.error.is_none() {
+            let e = CommandError::no_player();
+            all.feedback.push(Feedback::Failure(e.message.clone()));
+            all.error = Some(e);
+        }
+        all
+    }
+
+    /// 玩家参数选到在场的哪几个，按进来的先后。选择器里只有 `@a` 选得到死着的（`EntitySelectorParser`）。
+    fn pick(&mut self, who: &Who, console: bool, w: &impl EditWorld) -> Vec<u32> {
+        let order = self.join_order();
+        let alive: Vec<u32> = order.iter().copied().filter(|id| self.body_of(*id).is_some_and(|p| p.alive())).collect();
+        match who {
+            Who::Name(name) => self.people().filter(|p| p.me.name.eq_ignore_ascii_case(name)).map(|p| p.id).collect(),
+            Who::Me => (!console).then_some(self.id).into_iter().collect(),
+            Who::All => order,
+            Who::Random if alive.is_empty() => Vec::new(),
+            Who::Random => vec![alive[self.lv.int(alive.len() as i32) as usize]],
+            Who::Nearest => {
+                let from = if console { self.shared_spawn(w).0.as_dvec3() } else { self.player.pos };
+                let far = |id: &u32| self.body_of(*id).map_or(f64::MAX, |p| p.pos.distance_squared(from));
+                alive.into_iter().min_by(|a, b| far(a).total_cmp(&far(b))).into_iter().collect()
+            }
+        }
+    }
+
+    /// 换在上面的玩家跑一行；`player` 是 false 时没有执行者（控制台）。交出的命令、改世界的几步都当场做完才返回。
+    fn run_mod_once(&mut self, cmd: &str, w: &mut impl EditWorld, level: PermissionLevel, player: bool) -> Outcome {
+        let hooks = self.lv.hooks.clone();
+        let Some(d) = hooks.commands() else { return Outcome::default() };
+        let (out, cmds) = {
             let server = Server { inv: &self.inv, w: &*w, spawn: self.shared_spawn(w), respawn: self.spawn, view_distance: self.client.view_distance };
             let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { actor: &actor, name: &self.cmd.me.name, level, server: &server, level_data: None };
-            self.lv.with_ctx(&Sight(&*w), &actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, self.inv.carry.as_deref()))
+            let actor = player.then_some(&actor);
+            let name = if player { self.cmd.me.name.as_str() } else { CONSOLE_NAME };
+            let source = CommandSource { actor, name, level, server: &server, level_data: None };
+            let carry = self.inv.carry.as_deref().filter(|_| player);
+            self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, carry))
         };
-        self.run_cmds(cmds, w, tr);
-        for step in std::mem::take(&mut out.steps) {
+        self.run_cmds(cmds, w);
+        let mut feedback = out.feedback;
+        for step in out.steps {
             let (r, cmds) = edit(w, &mut self.lv, |e| step.run(e));
             match r {
-                Ok(lines) => out.feedback.extend(lines.into_iter().map(Feedback::Success)),
-                Err(e) => out.feedback.push(Feedback::Failure(e.message)),
+                Ok(lines) => feedback.extend(lines.into_iter().map(Feedback::Success)),
+                Err(e) => feedback.push(Feedback::Failure(e.message)),
             }
-            self.run_cmds(cmds, w, tr);
+            self.run_cmds(cmds, w);
         }
-        out.feedback
+        let results = vec![out.result.as_ref().map_or((false, 0), |n| (true, *n))];
+        Outcome { error: out.result.err(), results, feedback }
     }
 
-    fn run_cmds(&mut self, cmds: Vec<Cmd>, w: &mut impl EditWorld, tr: Tr) {
+    fn run_cmds(&mut self, cmds: Vec<Cmd>, w: &mut impl EditWorld) {
         crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
-        self.answer_with(w, tr);
-    }
-
-    /// 同 [`Self::answer_with`]，标题用权威一侧自己的语言表翻译（每刻里用）。
-    pub(crate) fn answer(&mut self, w: &mut impl EditWorld) {
-        if self.lv.asks.is_empty() {
-            return;
-        }
-        let words = self.cmd.words.clone();
-        self.answer_with(w, &|key, args| crate::command::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args));
+        self.answer(w);
     }
 
     /// 落实模组要的传送和菜单（`Level::asks`）。
-    fn answer_with(&mut self, w: &mut impl EditWorld, tr: Tr) {
+    pub(crate) fn answer(&mut self, w: &mut impl EditWorld) {
         for c in std::mem::take(&mut self.lv.asks) {
             match c {
                 Cmd::Teleport { pos, rot } => {
@@ -129,9 +171,9 @@ impl Game {
                     };
                     let Some(state) = world::id_of(block) else { continue };
                     self.open_menu(menu, state, w);
-                    self.out.push(Out::Open { menu, state, label: title.map(|t| t.render(tr)) });
+                    self.out.push(Out::Open { menu, state, label: title });
                 }
-                Cmd::Overlay(t) => self.hands_on.note = Some(t.render(tr)),
+                Cmd::Overlay(t) => self.hands_on.note = Some(t),
                 _ => {}
             }
         }
@@ -160,13 +202,4 @@ impl Game {
         let actor = crate::bus::actor(&self.player, &self.inv);
         d.usage(&CommandSource { name: &self.cmd.me.name, ..CommandSource::new(&actor, level) })
     }
-}
-
-/// 反馈在聊天栏里的颜色：文字自己有颜色就用它的，没有时成功白、失败红。
-pub(crate) fn line(f: &Feedback, tr: Tr) -> (String, u32) {
-    let (t, plain) = match f {
-        Feedback::Success(t) => (t, WHITE),
-        Feedback::Failure(t) => (t, RED),
-    };
-    (t.render(tr), t.outer_color().map_or(plain, |c| 0xFF00_0000 | c))
 }
