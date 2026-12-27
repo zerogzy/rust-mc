@@ -63,4 +63,6 @@ windows-sys = { workspace = true, features = ["Win32_System_Console"] }
 account = { path = "../account", features = ["fake-server"] }
 # 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
 real_earth = { path = "../../mods/real_earth" }
+# 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里只经 modlist 装它
+diorama = { path = "../../mods/diorama" }
 server = { path = "../server", default-features = false, features = ["testkit"] }

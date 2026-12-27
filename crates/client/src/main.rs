@@ -12,7 +12,6 @@
 //!   client --vsync              垂直同步
 //!   client --bench 10           基准：等视距内全部加载完，原地快速转视角 10 秒（含瞬间 180° 转身），写报告后退出
 //!   client --no-java            不跑没有移植版的 Java 模组 jar（兼容桥）
-//!   client --no-minimap         不画小地图（对比用）
 //!   client --no-occlusion       关掉遮挡剔除（对比用）
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
@@ -50,6 +49,7 @@ mod hooks;
 mod java_mods;
 mod modclient;
 mod modconfig;
+mod modframe;
 mod screens;
 mod spectate;
 mod stagelines;
@@ -222,8 +222,6 @@ mod scenario_world_generator;
 #[cfg(test)]
 mod scenario_earth_mod;
 #[cfg(test)]
-mod scenario_earth_map;
-#[cfg(test)]
 mod scenario_vanilla_features;
 #[cfg(test)]
 mod scenario_vanilla_spawn;
@@ -350,7 +348,6 @@ mod outline;
 mod hand;
 mod live;
 mod display_entities;
-mod map;
 mod lids;
 mod home;
 mod clips;
@@ -379,6 +376,8 @@ mod people;
 mod people_view;
 mod cracks_view;
 mod camctl;
+#[cfg(test)]
+mod scenario_mod_client_frame;
 #[cfg(test)]
 mod scenario_camera_controller;
 #[cfg(test)]
@@ -425,7 +424,6 @@ struct Args {
     view: Option<i32>,
     seed: i64,
     occlusion: bool,
-    minimap: bool,
     lod: Option<u32>,
     jar: Option<PathBuf>,
     /// 起始位置和朝向（度）：x y z yaw pitch
@@ -500,7 +498,7 @@ fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, minimap: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: false, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: false, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -514,7 +512,8 @@ fn parse_args() -> Args {
             "--earth" => a.earth = it.next().and_then(|s| s.split_once(',').and_then(|(a, o)| Some((a.parse().ok()?, o.parse().ok()?)))),
             "--world-preset" => a.world_preset = it.next(),
             "--seed" => a.seed = it.next().and_then(|s| s.parse().ok()).unwrap_or(12345),
-            "--no-minimap" => a.minimap = false,
+            // 小地图搬成模组 diorama 以后不用了；自测脚本里还带着，收下不管
+            "--no-minimap" => {}
             "--no-occlusion" => a.occlusion = false,
             "--test-walk" => a.test_walk = true,
             "--fly" => a.fly = it.next().and_then(|v| v.parse().ok()),
@@ -669,8 +668,6 @@ struct App {
     bare: Vec<(i32, i32)>,
     herd: Option<mobs::Herd>,
     maps: things::Maps,
-    /// 世界地图、小地图、路标。
-    map: map::Map,
     last_save: Instant,
     lod: LodStreamer,
     /// 后台线程在烘焙方块和物品；开窗口以后来取。
@@ -808,6 +805,8 @@ struct App {
     debug_used: bool,
     /// `--ui-test modkey:…` 在第几刻按下去的。
     modkey_at: Option<u64>,
+    /// 现在这个世界的存档目录；没有存档的（自动测试）、标题画面上是 None。
+    save_dir: Option<std::path::PathBuf>,
     fps_shown: f32,
     gpu_shown: f32,
 }
@@ -1654,26 +1653,6 @@ impl App {
                         g.mouse = if mode == "survival" { ((gw - 176.0) / 2.0 + 8.0 + 18.0 + 8.0, (gh - 166.0) / 2.0 + 142.0 + 8.0) } else { ((gw - 195.0) / 2.0 + 9.0 + 18.0 + 8.0, (gh - 136.0) / 2.0 + 18.0 + 8.0) };
                     }
                 }
-                // 世界地图：map:纬度,经度,一格几个像素（或 map:x,z,像素,）；map:search、map:points、map:settings、map:new、map:pins。
-                m if m.starts_with("map") => {
-                    let here = self.camera.game.player.pos.floor().as_ivec3();
-                    for (i, (n, icon, dx, dz)) in [("家", "home", 12, 8), ("矿洞入口", "mine", -60, 30), ("Farm", "", 40, -35), ("远山", "danger", -800, -1200)].into_iter().enumerate() {
-                        self.map.points.list.push(map::waypoints::Point { name: n.into(), pos: [here.x + dx, here.y, here.z + dz], icon: icon.into(), color: map::waypoints::COLORS[i * 2], hidden: false });
-                    }
-                    self.map.points.died(self.camera.game.player.pos + glam::DVec3::new(-20.0, 0.0, -14.0), self.streamer.height().min_y());
-                    let what = m.split_once(':').map_or("", |m| m.1);
-                    if what == "live" {
-                        self.live_scene();
-                        self.camera.game.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
-                        self.map.points.list.clear();
-                    }
-                    if what == "go" {
-                        self.camera.game.teleport(-4_090_000.0, None, -220_000.0);
-                    } else if what != "pins" {
-                        self.open_map();
-                        self.map.test(what);
-                    }
-                }
                 // 真实第一人称：real[:look|feet|sneak|crawl|fly|map]，要带 --mods realcamera，开关和模式在 config/realcamera.json 里先写好。
                 // 工程师手册：manual[:条目[,页]]
                 m if m.starts_with("manual") => {
@@ -1786,7 +1765,7 @@ impl App {
             self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, 0);
         }
         // 有界面开着时模组按键都算松开（照 Minecraft.setScreen 里的 KeyMapping.releaseAll，mod-client-ui D3）
-        if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
+        if self.ui.modal() || self.menu.is_some() ||self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
             modkeys::release_all(modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
         }
         // 容器界面关着时没有拖动（界面开着时松开的键可能没送到，mod-client-ui D5）
@@ -5051,15 +5030,28 @@ impl App {
         }
 
         // 游戏界面：快捷栏 + 打开的物品栏。
-        if self.in_world
-            && self.map.wanted(&self.options.map, self.hide_gui)
-            && let Some(Err(e)) = self.renderer.as_mut().map(|r| r.enable_map())
-        {
-            self.error = Some(format!("地图用的显存开不了：{e}"));
-            el.exit();
-            return;
-        }
         let modes_key = self.modes_key_name();
+        // 每帧事件（diorama-mod D1）：给模组看这一帧的世界
+        let frame_event = modapi::client::frame::wanted(bus);
+        let frame_view = scene.as_ref().filter(|_| frame_event).zip(self.gui.as_ref()).map(|((input, _), g)| {
+            let c = &input.camera;
+            (c.block.as_dvec3() + c.frac.as_dvec3(), c.view_proj(g.size.0 / g.size.1.max(1.0)))
+        });
+        // 两处都是同样的几个字段；写成宏是因为别的字段正借着
+        macro_rules! frame_level {
+            ($g:expr) => {
+                self.in_world.then(|| modframe::Level {
+                    camera: &mut self.camera,
+                    streamer: &mut self.streamer,
+                    hooks: &hooks,
+                    pools: &self.pools,
+                    textures: $g.icons.textures(),
+                    save_dir: self.save_dir.as_deref(),
+                    loading: self.load_done.is_none(),
+                    view: frame_view,
+                })
+            };
+        }
         if let (Some((input, _)), Some(g)) = (scene.as_ref(), self.gui.as_mut()) {
             let (c, cam) = (&self.camera, &input.camera);
             let (yaw, pitch) = c.facing();
@@ -5068,7 +5060,11 @@ impl App {
         }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
-                let mut map_tiles = Vec::new();
+                let covered = self.hide_gui || g.page.is_some() || self.camera.camera_type == camera::CameraType::FirstPerson && guns::ui::through_scope(&self.camera.guns);
+                if frame_event {
+                    let mut l = frame_level!(g);
+                    modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
+                }
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
                 g.icons.frame();
                 if let Some(mut sc) = g.screen.take() {
@@ -5181,18 +5177,6 @@ impl App {
                         guns::ui::hud(&self.camera.guns, g, &mut cv, &self.camera.game.inv, key.as_deref());
                     }
                 }
-                if self.in_world {
-                    let mut s = map::Scene {
-                        pos: p.pos_at(self.camera.pt() as f64),
-                        yaw: p.y_rot,
-                        creative,
-                        dt,
-                        config: &mut self.options.map,
-                        camera: scene.as_ref().map(|s| &s.0.camera).filter(|_| g.screen.is_none() && g.page.is_none()),
-                        busy: self.load_done.is_none(),
-                    };
-                    map_tiles = self.map.draw(g, &mut cv, &mut s, &mut self.streamer, &self.pools, self.hide_gui || scoped || g.page.is_some());
-                }
                 if self.in_world && !walk {
                     g.sleep_overlay(&mut cv, sleep);
                 }
@@ -5292,11 +5276,23 @@ impl App {
                     cv.fill(1.0, 1.0, w + 3.0, 10.0 + 1.0, 0x9050_5050);
                     g.text(&mut cv, &t, 2.0, 2.0, 0xFFE0_E0E0, false);
                 }
-                (out.verts, out.uploads, out.map) = (cv.verts, g.atlas.take_uploads(), map_tiles);
+                if frame_event {
+                    let mut l = frame_level!(g);
+                    out.map = modframe::fire::<modapi::client::frame::RenderFramePost>(bus, l.as_mut().map(|l| l as _), dt, covered);
+                }
+                (out.verts, out.uploads) = (cv.verts, g.atlas.take_uploads());
                 out
             }
             None => gfx::GuiDraw::default(),
         };
+        // 地图图块用的显存第一次有图要传时才开
+        if !gui_draw.map.is_empty()
+            && let Some(Err(e)) = self.renderer.as_mut().map(|r| r.enable_map())
+        {
+            self.error = Some(format!("地图用的显存开不了：{e}"));
+            el.exit();
+            return;
+        }
 
         self.page_shot();
         let steering = late::steering(scene.is_some(), self.grabbed || self.args.test_mouse, self.menu.is_some() || self.screen_open());
@@ -5339,7 +5335,7 @@ impl App {
 
     /// 世界里开着什么界面（菜单另算）。
     fn screen_open(&self) -> bool {
-        self.ui.modal() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some() || g.modes.is_some())
+        self.ui.modal() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.death.is_some() || g.modes.is_some())
     }
 
     /// 渲染线程还没取走上一包时先不做下一帧（出错停了的要做，好报出来）。
@@ -5676,7 +5672,7 @@ impl App {
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
     /// 地形建不出来时说明原因，留在原来的画面。
     fn start_world(&mut self, loaded: Option<save::Loaded>, new: Option<NewWorld>, dir: &str) -> Result<(), String> {
-        self.map.reset(loaded.is_some().then(|| paths::saves().join(dir)).as_deref());
+        self.save_dir = loaded.is_some().then(|| paths::saves().join(dir));
         let root = paths::saves();
         let (preset, settings) = self.args.world();
         let cfg = session::Config {
@@ -5712,7 +5708,7 @@ impl App {
         let mut replica = s.replica;
         replica.generator.pools = Some(self.pools.clone());
         o.camera.join(s.connection, replica);
-        self.map.reset(None);
+        self.save_dir = None;
         self.enter_world(o)
     }
 
@@ -5893,8 +5889,7 @@ impl App {
 
     /// 存好并退出世界，回标题画面。
     fn close_world(&mut self) {
-        self.map.close();
-        self.map.reset(None);
+        self.save_dir = None;
         // 别人的服务器；单人的服务端在自己的线程上时，退出来和以前一样回标题画面
         let remote = self.camera.remote() && self.camera.local.beside.is_none();
         self.end_session();
@@ -5939,80 +5934,6 @@ impl App {
         self.camera.release_all();
         self.set_grab(false);
         self.center_mouse();
-    }
-
-    /// 打开世界地图。
-    fn open_map(&mut self) -> Option<&mut map::screen::Screen> {
-        let g = self.gui.as_ref().filter(|g| g.screen.is_none() && g.sign.is_none() && g.page.is_none() && g.death.is_none())?;
-        let w = g.size.0 * g.scale as f32;
-        self.map.open(self.camera.game.player.pos, w);
-        self.camera.release_all();
-        self.set_grab(false);
-        self.center_mouse();
-        self.update_cursor();
-        self.map.screen.as_mut()
-    }
-
-    fn close_map(&mut self) {
-        self.map.close();
-        self.save_options();
-        self.update_cursor();
-        self.set_grab(true);
-        self.hold_pressed();
-    }
-
-    /// 世界地图的输入。返回 true = 用掉了。
-    fn map_input(&mut self, event: &WindowEvent) -> bool {
-        use map::screen::{Cmd, In};
-        let (Some(g), Some(s)) = (self.gui.as_mut(), self.map.screen.as_ref()) else { return false };
-        let mut paste = || self.egui_state.as_mut().and_then(|s| s.clipboard_text());
-        let e = match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                g.mouse = (position.x as f32 / g.scale as f32, position.y as f32 / g.scale as f32);
-                In::Move
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let b = mouse_number(*button);
-                if *state == ElementState::Pressed { In::Down(b) } else { In::Up }
-            }
-            WindowEvent::MouseWheel { delta, .. } => In::Wheel(wheel(&self.options, delta)),
-            WindowEvent::KeyboardInput { event: k, .. } => {
-                let PhysicalKey::Code(code) = k.physical_key else { return true };
-                if k.state != ElementState::Pressed || k.logical_key == winit::keyboard::NamedKey::Process {
-                    return true;
-                }
-                if !s.busy() && !k.repeat && self.options.bind(Act::Map) == Bind::Key(code) {
-                    self.close_map();
-                    return true;
-                }
-                In::Key { code, text: k.text.as_deref(), shift: self.shift, ctrl: self.ctrl, paste: &mut paste }
-            }
-            WindowEvent::Ime(winit::event::Ime::Commit(t)) => In::Commit(t),
-            WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => In::Preedit(t),
-            _ => return false,
-        };
-        for c in self.map.input(g, &mut self.options.map, e) {
-            match c {
-                Cmd::Close => {
-                    self.close_map();
-                    return true;
-                }
-                Cmd::Teleport(x, y, z) => {
-                    self.camera.game.teleport(x, y, z);
-                    self.close_map();
-                    return true;
-                }
-                Cmd::Copy(t) => {
-                    if let Some(s) = self.egui_state.as_mut() {
-                        s.set_clipboard_text(t);
-                    }
-                }
-                Cmd::Click => self.fx.sounds.click(),
-                Cmd::SaveOptions => self.save_options(),
-            }
-        }
-        self.update_cursor();
-        true
     }
 
     /// 关掉界面后补上还按着的移动键。
@@ -6177,8 +6098,8 @@ impl App {
             return; // 面板自己管
         }
         let icon = match (&self.menu, &self.gui) {
+            _ if self.ui.modal() => if self.options.cursor_changes && self.ui.pointing() { winit::window::CursorIcon::Pointer } else { Default::default() },
             (Some(m), Some(g)) if self.options.cursor_changes => m.cursor(g),
-            (None, Some(g)) if self.options.cursor_changes && self.map.screen.as_ref().is_some_and(|s| s.pointing(g)) => winit::window::CursorIcon::Pointer,
             _ => Default::default(),
         };
         if icon != self.cursor {
@@ -6186,9 +6107,9 @@ impl App {
             w.set_cursor(icon);
         }
         let field = self.gui.as_ref().and_then(|g| g.screen.as_ref().and_then(|s| g.jei.as_ref().and_then(|j| j.field()).or(s.typing())));
-        let field = field.or(self.map.screen.as_ref().and_then(|s| s.typing()));
         let field = field.or(self.gui.as_ref().and_then(|g| g.page.as_ref()?.typing()));
         let field = field.or(self.gui.as_ref().filter(|g| g.chat.open.is_some()).map(|g| [2.0, g.size.1 - 14.0, g.size.0 - 4.0, 12.0]));
+        let field = self.ui.text_field().or(field);
         let sign = self.gui.as_ref().is_some_and(|g| g.sign.is_some());
         let ime = field.is_some() || sign || self.menu.as_ref().is_some_and(|m| m.typing());
         if ime != self.ime_on {
@@ -6213,7 +6134,7 @@ impl App {
             if !self.camera.act(a, down) && down {
                 self.do_act(a);
             }
-            if self.ui.modal() || self.menu.is_some() || self.map.screen.is_some() || self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
+            if self.ui.modal() || self.menu.is_some() ||self.gui.as_ref().is_some_and(|g| g.screen.is_some() || g.sign.is_some() || g.page.is_some() || g.chat.open.is_some() || g.modes.is_some()) {
                 break;
             }
         }
@@ -6367,30 +6288,10 @@ impl App {
                     self.camera.release_all();
                 }
             }
-            Act::Map => {
-                // 沉浸原油的“镜像投影”默认也是 M：拿着选好多方块的投影仪时按 M 是镜像，不开地图
+            Act::ProjectorFlip => {
                 if let Some(k) = projector::flip(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod))) {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
-                } else {
-                    self.open_map();
                 }
-            }
-            // 拿着枪的时候 B 是切换射击模式
-            Act::NewPoint if self.camera.guns.main.is_none() => {
-                let pos = self.camera.game.player.pos.floor().as_ivec3().to_array();
-                if self.open_map().is_some() {
-                    self.map.new_point(pos);
-                    self.update_cursor();
-                }
-            }
-            Act::PointList => {
-                if let Some(s) = self.open_map() {
-                    s.show_points();
-                }
-            }
-            Act::MinimapIn | Act::MinimapOut => {
-                self.options.map.zoom_by(if a == Act::MinimapIn { 1 } else { -1 });
-                self.save_options();
             }
             Act::ToggleGui => self.hide_gui = !self.hide_gui,
             Act::Perspective => self.camera.cycle_camera(),
@@ -6839,12 +6740,6 @@ impl App {
             return;
         }
         let Some(message) = self.camera.replica.own.died.take() else { return };
-        if self.map.screen.is_some() {
-            self.close_map();
-        }
-        if self.options.map.deaths {
-            self.map.points.died(self.camera.game.player.pos, self.streamer.height().min_y());
-        }
         if self.gui.as_ref().is_some_and(|g| g.sign.is_some()) {
             self.close_sign();
         }
@@ -7537,7 +7432,7 @@ impl App {
             }
         }
         // 界面事件和模组界面在前（mod-client-events D3）
-        if self.ui_input(&event, |a| a.menu_input(el, &event) || a.death_input(&event) || a.modes_input(&event) || a.chat_input(&event) || a.sign_input(&event) || a.page_input(&event) || a.screen_input(&event) || a.map_input(&event)) {
+        if self.ui_input(&event, |a| a.menu_input(el, &event) || a.death_input(&event) || a.modes_input(&event) || a.chat_input(&event) || a.sign_input(&event) || a.page_input(&event) || a.screen_input(&event)) {
             return;
         }
         match event {
@@ -8091,11 +7986,19 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);
     }
-    if map::tool::run(|| {
+    // 模组的命令行工具
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let tool = modframe::run_cli(&words, || {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
-    }) {
-        return Ok(());
+    });
+    match tool {
+        Some(Err(e)) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        Some(Ok(())) => return Ok(()),
+        None => {}
     }
     let args = parse_args();
     paths::set_jar(args.jar.clone());
@@ -8125,7 +8028,6 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         std::thread::spawn(move || load_assets(jar.as_deref()))
     };
     modkeys::apply(&mut options, modapi::client::ClientContent::of(&hooks::shared()));
-    options.map.minimap &= args.minimap;
     if let Some(f) = args.fov {
         options.fov = f as i32;
     }
@@ -8182,7 +8084,6 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         bare: Vec::new(),
         herd: None,
         maps: Default::default(),
-        map: Default::default(),
         last_save: Instant::now(),
         lod,
         assets: Some(assets),
@@ -8267,6 +8168,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         show_fps: false,
         debug_used: false,
         modkey_at: None,
+        save_dir: None,
         fps_shown: 0.0,
         gpu_shown: 0.0,
     };

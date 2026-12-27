@@ -1,0 +1,18 @@
+[package]
+name = "diorama"
+version.workspace = true
+edition.workspace = true
+
+# 世界地图和小地图（照 Diorama 的画法；openspec 变更 diorama-mod）。引擎里只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+glam.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+# 地名、经纬度的场景用它登记的数据来源
+real_earth = { path = "../real_earth" }

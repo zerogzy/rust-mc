@@ -1,7 +1,7 @@
 //! 路标的图钉（照 Diorama 的 PinArt：深色描边、左上亮右下暗的一圈、图标外面一圈白边），按像素算出来放进图集。
-//! 贴图名：map/pin/<图标>/<颜色>（立着的）、map/badge/<图标>/<颜色>（圆牌）、map/icon/<图标>、map/frame/<边框>。
+//! 贴图名：diorama:pin/<图标>/<颜色>（立着的）、diorama:badge/<图标>/<颜色>（圆牌）。
 
-use assets::Rgba;
+use modapi::client::texture::NativeImage;
 
 /// 图标（文件名, 中文）。空 = 不用图标，钉上写名字的第一个字。
 pub const ICONS: [(&str, &str); 11] =
@@ -16,12 +16,12 @@ pub const TIP: u32 = 6;
 
 const HEADSTONE: [&str; 7] = ["..gWg..", ".gWWWg.", ".WgdgW.", ".WWWWW.", ".WgdgW.", "ggggggg", "gWWWWWg"];
 
-fn icon(name: &str) -> Option<Rgba> {
-    macro_rules! png {
-        ($($n:literal),*) => { match name { $($n => Some(&include_bytes!(concat!("../../data/map/", $n, ".png"))[..]),)* _ => None } };
-    }
-    let b = png!("home", "bed", "farm", "mine", "animals", "villagers", "storage", "treasure", "portal", "danger");
-    assets::decode_png(b?).ok()
+/// 图标贴图的边长。
+pub const ICON: u32 = 11;
+
+/// 图标的贴图名。
+pub fn icon(name: &str) -> String {
+    format!("diorama:textures/icon/{name}.png")
 }
 
 /// 头有多大（像素）。
@@ -77,7 +77,7 @@ impl Img {
     }
 
     /// 图标贴在 (cx, cy) 正中，外面一圈白边。
-    fn sticker(&mut self, t: &Rgba, cx: f32, cy: f32, edge: bool) {
+    fn sticker(&mut self, t: &NativeImage, cx: f32, cy: f32, edge: bool) {
         let (ix, iy) = ((cx - t.width as f32 / 2.0).round() as i32, (cy - t.height as f32 / 2.0).round() as i32);
         let get = |x: i32, y: i32| {
             let (u, v) = (x - ix, y - iy);
@@ -97,26 +97,22 @@ impl Img {
     }
 }
 
-fn headstone() -> Rgba {
+fn headstone() -> NativeImage {
     let px = HEADSTONE.iter().flat_map(|r| r.bytes()).flat_map(|c| match c {
         b'W' => [0xC2, 0xC2, 0xD1, 255],
         b'g' => [0x7E, 0x7E, 0x8F, 255],
         b'd' => [0x60, 0x60, 0x70, 255],
         _ => [0; 4],
     });
-    Rgba { width: 7, height: 7, pixels: px.collect() }
+    NativeImage { width: 7, height: 7, pixels: px.collect() }
 }
 
-pub fn picture(name: &str) -> Option<Rgba> {
+/// `read` 按贴图名读模组自带的 png。
+pub fn picture(name: &str, read: &dyn Fn(&str) -> Option<NativeImage>) -> Option<NativeImage> {
     let mut it = name.split('/');
     let (kind, what) = (it.next()?, it.next()?);
-    match kind {
-        "icon" => return icon(what),
-        "frame" => {
-            let b: &[u8] = if what == "classic" { include_bytes!("../../data/map/classic_square.png") } else { include_bytes!("../../data/map/minecraft_square.png") };
-            return assets::decode_png(b).ok();
-        }
-        _ => {}
+    if !matches!(kind, "pin" | "badge") {
+        return None;
     }
     let color = u32::from_str_radix(it.next()?, 16).ok()?;
     let death = what == DEATH;
@@ -138,10 +134,10 @@ pub fn picture(name: &str) -> Option<Rgba> {
     img.face(&m, if death { DEATH_FACE } else { color });
     if death {
         img.sticker(&headstone(), cx, r, false);
-    } else if let Some(t) = icon(what) {
+    } else if let Some(t) = Some(icon(what)).filter(|_| !what.is_empty()).and_then(|n| read(&n)) {
         img.sticker(&t, cx, r, true);
     }
-    Some(Rgba { width: img.w as u32, height: img.h as u32, pixels: img.px.concat() })
+    Some(NativeImage { width: img.w as u32, height: img.h as u32, pixels: img.px.concat() })
 }
 
 /// 浅色的牌子上写深色字（Diorama 的规则）。

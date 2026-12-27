@@ -1,8 +1,8 @@
 //! 路标：存在 saves/<世界>/waypoints.json，不联网、不进世界数据。
 
-use super::pins;
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
+use crate::pen::Pen;
+use crate::pins;
+use modapi::warn;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -34,22 +34,20 @@ impl Point {
     }
 
     /// 在 (x, y)（GUI 坐标）画图钉：standing = 尖指着这一点，否则圆牌以它为中心。返回占的范围。
-    pub fn draw(&self, g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, standing: bool, k: f32, alpha: f32) -> [f32; 4] {
+    pub fn draw(&self, g: &mut Pen, x: f32, y: f32, standing: bool, k: f32, alpha: f32) -> [f32; 4] {
         let d = pins::head(&self.icon) as f32;
         let kind = if standing { "pin" } else { "badge" };
         let (w, h) = if standing { (d + 4.0, d + pins::TIP as f32 + 3.0) } else { (d, d) };
         let (x0, y0) = if standing { (x - w * k / 2.0, y - (d + pins::TIP as f32) * k) } else { (x - w * k / 2.0, y - h * k / 2.0) };
         let a = (alpha * 255.0) as u32;
-        if let Some(r) = g.tex(&format!("map/{kind}/{}/{:06x}", self.icon, self.color)) {
-            cv.blit_c(r, x0, y0, w * k, h * k, a << 24 | 0xFF_FFFF);
-        }
+        g.blit(&format!("diorama:{kind}/{}/{:06x}", self.icon, self.color), (w as u32, h as u32), [x0, y0, w * k, h * k], a << 24 | 0xFF_FFFF);
         if self.icon.is_empty()
             && k == 1.0
             && let Some(c) = self.name.chars().next()
         {
             let t = c.to_uppercase().next().unwrap_or(c).to_string();
             let tw = g.text_width(&t);
-            g.text(cv, &t, x0 + ((w - tw + 1.0) / 2.0).floor(), y0 + 3.5 + if standing { 0.0 } else { 0.5 }, pins::ink(self.color) & 0xFF_FFFF | a << 24, false);
+            g.text(&t, x0 + ((w - tw + 1.0) / 2.0).floor(), y0 + 3.5 + if standing { 0.0 } else { 0.5 }, pins::ink(self.color) & 0xFF_FFFF | a << 24, false);
         }
         [x0, y0, w * k, d * k]
     }
@@ -68,7 +66,7 @@ impl Points {
         let list = file.as_ref().and_then(|f| std::fs::read(f).ok()).map(|b| {
             serde_json::from_slice(&b).unwrap_or_else(|e| {
                 let f = file.as_ref().unwrap();
-                eprintln!("路标读不了（{e}），原文件改名为 waypoints.json.damaged");
+                warn(format!("路标读不了（{e}），原文件改名为 waypoints.json.damaged"));
                 let _ = std::fs::rename(f, f.with_extension("json.damaged"));
                 Vec::new()
             })
@@ -81,7 +79,7 @@ impl Points {
         let tmp = f.with_extension("json.tmp");
         let r = serde_json::to_vec_pretty(&self.list).map_err(std::io::Error::other).and_then(|b| std::fs::write(&tmp, b)).and_then(|()| std::fs::rename(&tmp, f));
         if let Err(e) = r {
-            eprintln!("路标没存上：{e}");
+            warn(format!("路标没存上：{e}"));
         }
     }
 
