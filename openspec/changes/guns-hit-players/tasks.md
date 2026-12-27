@@ -2,17 +2,17 @@
 
 ## 1. 实现
 
-- [ ] 1.1 `game::rivals`：近战和枪共用的"玩家伤到玩家"。命中判定、锁定、飞行物都带上别的玩家。验证：`cargo test -p game`。
-- [ ] 1.2 `Event::Explode` 记谁弄炸的，`pvp` 和死亡消息看它。验证：`cargo test -p sim -p game -p server`。
-- [ ] 1.3 客户端锁定带上别的玩家。验证：`cargo test -p client`。
+- [x] 1.1 `game::rivals`：近战和枪共用的"玩家伤到玩家"。命中判定、锁定、飞行物都带上别的玩家。验证：`cargo test -p game`。
+- [x] 1.2 `Event::Explode` 记谁弄炸的，`pvp` 和死亡消息看它。验证：`cargo test -p sim -p game -p server`。
+- [x] 1.3 客户端锁定带上别的玩家。验证：`cargo test -p client`。
 
 ## 2. 测试
 
-- [ ] 2.1 场景测试：规格里的全部场景。
-- [ ] 2.2 变异检查：子弹不看 `pvp`，「规则关着时的枪」应失败。写进 `review.md`。
+- [x] 2.1 场景测试：规格里的全部场景。
+- [x] 2.2 变异检查：子弹不看 `pvp`，「规则关着时的枪」应失败。写进 `review.md`。
 
 ## 3. 收尾
 
-- [ ] 3.1 自查，写 `review.md`、`debt.md`。
-- [ ] 3.2 合最新的车头或 main，单项测试过。
-- [ ] 3.3 归档，推送，报头；写收尾说明。
+- [x] 3.1 自查，写 `review.md`、`debt.md`。
+- [x] 3.2 合最新的车头或 main，单项测试过。
+- [x] 3.3 归档，推送，报头；写收尾说明。
