@@ -2,7 +2,7 @@
 
 ### Requirement: 发给一部分玩家
 
-照 NeoForge `PacketDistributor.sendToPlayersNear`、`sendToPlayersTrackingChunk`。服务端 SHALL 能把一条消息发给离某处不超过一段距离的玩家，或者手里有某一列区块的玩家，都能除掉正在处理的那个玩家。正在处理一个玩家的事时（事件、消息）发给"正在处理的玩家"的，SHALL 只送到他那里。
+照 NeoForge `PacketDistributor.sendToPlayersNear`、`sendToPlayersTrackingChunk`。服务端 SHALL 能把一条消息发给离某处不到一段距离的玩家，或者手里有某一列区块的玩家，都能除掉正在处理的那个玩家。正在处理一个玩家的事时（事件、消息）发给"正在处理的玩家"的，SHALL 只送到他那里。
 
 #### Scenario: 离得近的
 

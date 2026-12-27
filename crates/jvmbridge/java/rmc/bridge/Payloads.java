@@ -82,7 +82,7 @@ public final class Payloads {
         if (BY_NAME.containsKey(id)) {
             throw new UnsupportedOperationException("Cannot register payload " + id + " as it is already registered.");
         }
-        int kind = Native.registerPayload(id.toString(), version, optional, flow == null ? 2 : flow.ordinal());
+        int kind = Native.registerPayload(id.toString(), version.strip(),optional, flow == null ? 2 : flow.ordinal());
         KINDS.add(new Kind(id, (StreamCodec<RegistryFriendlyByteBuf, CustomPacketPayload>) (StreamCodec<?, ?>) codec, flow,
                 (IPayloadHandler<CustomPacketPayload>) server, (IPayloadHandler<CustomPacketPayload>) client));
         BY_NAME.put(id, kind);

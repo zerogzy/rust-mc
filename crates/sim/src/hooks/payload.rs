@@ -57,26 +57,37 @@ pub enum But {
 }
 
 /// 注册过的消息。第一次读之前都还能登记：走桥的模组在配置加载以后才登记（openspec 变更 bridge-payloads），那时 `Hooks` 已经建好。
-#[derive(Default)]
 pub(crate) struct Types {
-    draft: Mutex<Vec<PayloadType>>,
+    /// 读过以后是 None。
+    draft: Mutex<Option<Vec<PayloadType>>>,
     done: OnceLock<Vec<PayloadType>>,
 }
 
+impl Default for Types {
+    fn default() -> Self {
+        Self { draft: Mutex::new(Some(Vec::new())), done: OnceLock::new() }
+    }
+}
+
 impl Types {
-    fn get(&self) -> &[PayloadType] {
-        self.done.get_or_init(|| std::mem::take(&mut *self.draft.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+    fn draft(&self) -> std::sync::MutexGuard<'_, Option<Vec<PayloadType>>> {
+        self.draft.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// 返回它的序号，和名字有没有重。
-    fn add(&self, t: PayloadType) -> Result<(usize, bool), String> {
-        let mut draft = self.draft.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.done.get().is_some() {
-            return Err(format!("消息 {} 登记得太晚，消息表已经在用了", t.name));
+    fn get(&self) -> &[PayloadType] {
+        self.done.get_or_init(|| self.draft().take().unwrap_or_default())
+    }
+
+    /// 返回它的序号，和名字有没有重；`strict` 时重名是错误，不登记。
+    fn add(&self, t: PayloadType, strict: bool) -> Result<(usize, bool), String> {
+        let mut draft = self.draft();
+        let Some(all) = &mut *draft else { return Err(format!("消息 {} 登记得太晚，消息表已经在用了", t.name)) };
+        let again = all.iter().any(|p| p.name == t.name);
+        if strict && again {
+            return Err(format!("消息 {} 已经注册过了", t.name));
         }
-        let again = draft.iter().any(|p| p.name == t.name);
-        draft.push(t);
-        Ok((draft.len() - 1, again))
+        all.push(t);
+        Ok((all.len() - 1, again))
     }
 }
 
@@ -91,10 +102,7 @@ impl LatePayloads {
     /// 名字用 `t.name`，不管是哪个命名空间。重名、登记得太晚时是错误，什么也不登记。
     pub fn register<T: Send + Sync + 'static>(&self, t: PayloadType) -> Result<Payload<T>, String> {
         let name = t.name;
-        if self.types.draft.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|p| p.name == name) {
-            return Err(format!("消息 {name} 已经注册过了"));
-        }
-        let (kind, _) = self.types.add(t)?;
+        let (kind, _) = self.types.add(t, true)?;
         Ok(Payload { name, kind, queue: self.queue.clone(), _t: std::marker::PhantomData })
     }
 }
@@ -191,7 +199,7 @@ impl Registrar<'_> {
         }
         t.name = id;
         // 重名时也占一个序号（build 会报错，不会真用到），句柄和处理器的序号总是对得上
-        let (kind, again) = self.hooks.payloads.add(t).expect("注册期间没有人读消息表");
+        let (kind, again) = self.hooks.payloads.add(t, false).expect("注册期间没有人读消息表");
         if id != Identifier::AIR && again {
             self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
         }

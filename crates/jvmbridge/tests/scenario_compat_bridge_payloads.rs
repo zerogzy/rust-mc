@@ -1,0 +1,242 @@
+//! 场景测试：compat-bridge-payloads（openspec 变更 bridge-payloads，specs/compat-bridge-payloads/spec.md）。
+//!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的是 `rmc_test_payloads`，和别的 `scenario_compat_bridge*` 不同。
+//!
+//! 测试模组的处理器收到什么、登记错时抛了什么、编解码的结果都写进日志，各行的写法见它的 `PayloadsMod.java`、`Codecs.java`。
+//! 包由模组自己在左键、右键的监听里发。服务端的处理器由 `modtest::Game::tick` 送达；发往客户端的 `modtest` 不管，
+//! 这里照单人客户端的做法从 `Hooks` 取走再交给处理器（[`at_client`]）。
+//!
+//! 消息表第一次读过以后就不能再登记，所以都在 [`shared`]（里面加载了配置）以后才读。
+
+mod common;
+
+use common::*;
+use glam::IVec3;
+use modtest::Game;
+use sim::hooks::{Actor, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload};
+use sim::place::UP;
+use world::blocks::reg;
+use world::log::Capture;
+use world::{AIR, BlockId, STONE};
+
+const PAYLOADS: &str = "rmc_test_payloads";
+
+// ---------------- 辅助 ----------------
+//
+// 测试世界 y < 64 是石头，玩家站在 (0.5, 64, 0.5)。
+
+/// 点的方块，不碰到玩家。
+const P: IVec3 = IVec3::new(5, 64, 5);
+
+fn state(name: &str) -> BlockId {
+    reg().default_of(name).unwrap_or_else(|| panic!("注册表里没有方块 {name}"))
+}
+
+/// 开一局，[`P`] 放着 `name`；别的测试没送完的包不带过来。
+fn game_with(s: &Started, name: &str) -> Game {
+    s.hooks.clear_payloads();
+    let g = game(s);
+    g.world.set(P, state(name));
+    g
+}
+
+/// 走一刻，再像 client 那样执行这一刻里交出的命令。
+fn step(g: &mut Game) {
+    g.tick(1);
+    let cmds = g.take_cmds();
+    g.apply(cmds);
+}
+
+/// 服务端发的交给客户端的处理器。单人只有一个玩家，回的、发给点的人的都是他。
+fn at_client(g: &Game) {
+    for (kind, to, value) in g.hooks.take_payloads_to_client() {
+        assert_eq!(to, PayloadTarget::Sender, "应发给正在处理的玩家");
+        g.hooks.handle_client_payload(kind, &value);
+    }
+}
+
+/// 照联机的做法：写成字节，对面再解出来。
+fn over_the_wire(t: &PayloadType, value: &PayloadValue) -> PayloadValue {
+    let bytes = (t.encode)(&**value).unwrap_or_else(|e| panic!("{} 写不出来：{e}", t.name));
+    (t.decode)(&bytes).unwrap_or_else(|e| panic!("{} 解不开：{e}", t.name))
+}
+
+fn kind<'a>(g: &'a Game, name: &str) -> &'a PayloadType {
+    g.hooks.payload_types().iter().find(|t| t.name.to_string() == name).unwrap_or_else(|| panic!("消息表里没有 {name}"))
+}
+
+/// 启动时说的话里以 `prefix` 开头的，去掉前缀。
+fn at_start(s: &Started, prefix: &str) -> Vec<String> {
+    said(&s.log).iter().filter_map(|l| l.strip_prefix(prefix)).map(str::to_string).collect()
+}
+
+/// 左键绿宝石块以后服务端、客户端的处理器应该说的。
+const AT_SERVER: [&str; 4] = ["ping 300 你好，世界 5 65 5 SERVERBOUND", "placed Block{minecraft:stone}", "replying", "both server 8 SERVERBOUND"];
+const AT_CLIENT: [&str; 2] = ["pong 301 CLIENTBOUND", "both client 9 CLIENTBOUND"];
+
+// ---------------- 登记网络包 ----------------
+
+// compat-bridge-payloads / 登记网络包 / 登记的都在表里
+#[test]
+fn registered_payloads_are_in_the_table() {
+    let (s, _g) = shared(PAYLOADS);
+    let row = |name: &str| {
+        let all: Vec<_> = s.hooks.payload_types().iter().filter(|t| t.name.to_string() == name).collect();
+        assert_eq!(all.len(), 1, "{name} 在表里应正好有一个");
+        (all[0].flow, all[0].version.as_str(), all[0].optional)
+    };
+    assert_eq!(row("rmc_test_payloads:ping"), (PayloadFlow::ToServer, "1", false));
+    assert_eq!(row("rmc_test_payloads:pong"), (PayloadFlow::ToClient, "2", true));
+    assert_eq!(row("other_space:both"), (PayloadFlow::Both, "1", false));
+    // 需求的说明：登记完以后触发 RegisterClientPayloadHandlersEvent
+    assert_eq!(at_start(s, "stage "), ["common", "client"]);
+}
+
+// compat-bridge-payloads / 登记网络包 / 登记错的
+#[test]
+fn wrong_registrations_throw_and_leave_the_rest() {
+    let (s, _g) = shared(PAYLOADS);
+    // 异常的种类照 NeoForge 26.3 `NetworkRegistry.register`
+    let want = ["minecraft UnsupportedOperationException", "blank UnsupportedOperationException", "again UnsupportedOperationException", "no-handler IllegalArgumentException"];
+    assert_eq!(at_start(s, "bad "), want);
+    // 前面登记的还在，后面登记的（boom）照常，登记错的一个也没有
+    let names: Vec<String> = s.hooks.payload_types().iter().map(|t| t.name.to_string()).collect();
+    assert_eq!(names, ["rmc_test_payloads:ping", "rmc_test_payloads:pong", "other_space:both", "rmc_test_payloads:boom"]);
+}
+
+// ---------------- 收发 ----------------
+
+// compat-bridge-payloads / 收发 / 发到服务端再回来（单人）
+#[test]
+fn ping_reaches_the_server_and_pong_comes_back() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut g = game_with(s, "emerald_block");
+    let up = P + IVec3::Y;
+    assert_eq!(g.world.block(up), AIR, "前提：上面一格是空的");
+    let log = Capture::start();
+    assert!(!g.left_click(P).cancelled);
+    assert_eq!(said(&log.lines()), [""; 0], "发出时不当场处理");
+    step(&mut g);
+    // 内容和发的一样；两种按发出的先后；enqueueWork 当场执行
+    assert_eq!(said(&log.lines()), AT_SERVER);
+    at_client(&g);
+    step(&mut g);
+    at_client(&g);
+    assert_eq!(said(&log.lines()), [&AT_SERVER[..], &AT_CLIENT[..]].concat(), "回来的各一次");
+    assert_eq!(g.world.block(up), STONE, "处理器放的石头");
+}
+
+// compat-bridge-payloads / 收发 / 发到服务端再回来（联机：两头都写成字节再解）
+#[test]
+fn ping_and_pong_survive_the_wire() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut g = game_with(s, "emerald_block");
+    let log = Capture::start();
+    assert!(!g.left_click(P).cancelled);
+    let sent = g.hooks.take_payloads_to_server();
+    assert_eq!(sent.len(), 2, "ping 和 both");
+    let mut cmds = Vec::new();
+    for (kind, value) in sent {
+        let value = over_the_wire(&s.hooks.payload_types()[kind], &value);
+        let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+        cmds.extend(deliver_payload(&mut g.lv, &g.world, &who, kind, &value));
+    }
+    g.apply(cmds);
+    assert_eq!(said(&log.lines()), AT_SERVER);
+    assert_eq!(g.world.block(P + IVec3::Y), STONE);
+    for (kind, _, value) in g.hooks.take_payloads_to_client() {
+        g.hooks.handle_client_payload(kind, &over_the_wire(&s.hooks.payload_types()[kind], &value));
+    }
+    assert_eq!(said(&log.lines()), [&AT_SERVER[..], &AT_CLIENT[..]].concat());
+}
+
+// compat-bridge-payloads / 收发 / 处理事件时发给玩家
+#[test]
+fn an_event_handler_sends_to_the_player() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut g = game_with(s, "gold_block");
+    let log = Capture::start();
+    assert!(!g.right_click(P, UP, P.as_dvec3() + glam::DVec3::new(0.5, 1.0, 0.5)).cancelled);
+    at_client(&g);
+    step(&mut g);
+    at_client(&g);
+    assert_eq!(said(&log.lines()), ["pong 7 CLIENTBOUND"], "收到一次");
+}
+
+// compat-bridge-payloads / 收发 / 处理器抛异常
+//
+// 要看日志的级别，`Capture` 不分，所以在子进程里跑、看它的 stderr。
+#[test]
+fn a_throwing_handler_is_logged_and_the_next_one_runs() {
+    let stderr = in_child("a_throwing_handler_is_logged_and_the_next_one_runs", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), PAYLOADS);
+        let s = start(dir);
+        let mut g = game_with(&s, "iron_block");
+        let log = Capture::start();
+        assert!(!g.left_click(P).cancelled);
+        // 不往外抛，游戏照常走
+        step(&mut g);
+        step(&mut g);
+        assert_eq!(said(&log.lines()), ["boom 2"], "第二条照常处理");
+        assert_eq!(count_lines(&log.lines(), &["rmc_test_payloads:boom"]), 1, "只有一条说到它：{:#?}", log.lines());
+    });
+    let Some(lines) = stderr else { return };
+    let errors: Vec<&String> = lines.iter().filter(|l| l.starts_with("错误：") && l.contains("rmc_test_payloads:boom")).collect();
+    assert_eq!(errors.len(), 1, "应有一条错误写着这种包的名字，子进程的 stderr：{lines:#?}");
+}
+
+// ---------------- 包的内容 ----------------
+
+// compat-bridge-payloads / 包的内容 / 字节和原版一样
+#[test]
+fn bytes_are_the_same_as_vanilla() {
+    let (s, _g) = shared(PAYLOADS);
+    assert_eq!(at_start(s, "bytes "), ["VAR_INT AC 02", "STRING_UTF8 02 C3 A9", "BlockPos 00 00 00 40 00 00 30 02"]);
+}
+
+// compat-bridge-payloads / 包的内容 / 都读得回来
+#[test]
+fn everything_reads_back() {
+    let (s, _g) = shared(PAYLOADS);
+    assert_eq!(at_start(s, "differs "), [""; 0], "读出来的都应和写的相同");
+    // 真的比过了哪些、各几个值
+    #[rustfmt::skip]
+    let want = [
+        // 数、字
+        ("BOOL", 2), ("BYTE", 3), ("ROTATION_BYTE", 3), ("SHORT", 3), ("UNSIGNED_SHORT", 3), ("INT", 3), ("VAR_INT", 6), ("OPTIONAL_VAR_INT", 3),
+        ("LONG", 3), ("VAR_LONG", 5), ("FLOAT", 4), ("DOUBLE", 4), ("BYTE_ARRAY", 2), ("byteArray", 1), ("LONG_ARRAY", 2), ("BIT_SET", 2),
+        ("fixedBitSet", 2), ("STRING_UTF8", 3), ("stringUtf8", 1), ("PLAYER_NAME", 1), ("CONTAINER_ID", 1), ("RGB_COLOR", 3), ("INSTANT", 2),
+        // 一组的
+        ("list", 2), ("list-max", 1), ("fixedSizeList", 1), ("collection", 2), ("map", 2), ("optional", 2), ("either", 2), ("lengthPrefixed", 2),
+        // 游戏里的东西
+        ("BlockPos", 3), ("ChunkPos", 2), ("Vec3", 1), ("Identifier", 2), ("ResourceKey", 1), ("Direction", 6), ("InteractionHand", 2),
+        ("DyeColor", 16), ("UUID", 2), ("registry", 2), ("ItemStack", 2), ("ItemStack-optional", 2),
+        // FriendlyByteBuf 自己的方法
+        ("writeUtf", 1), ("writeEnum", 6), ("writeEnumSet", 2), ("writeVarIntArray", 2), ("writeOptional", 2), ("writeNullable", 2),
+        ("writeUUID", 1), ("writeIdentifier", 1),
+    ];
+    assert_eq!(at_start(s, "back "), want.map(|(name, n)| format!("{name} {n} ok")));
+    assert_eq!(at_start(s, "sword "), ["5"], "前提：比过的剑是磨损过的");
+}
+
+// compat-bridge-payloads / 包的内容 / 解不开
+#[test]
+fn broken_bytes_are_errors_and_never_handled() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut g = game_with(s, "emerald_block");
+    let log = Capture::start();
+    assert!(!g.left_click(P).cancelled);
+    let ping = kind(&g, "rmc_test_payloads:ping");
+    let (i, value) = g.hooks.take_payloads_to_server().into_iter().next().expect("发了 ping");
+    assert_eq!(g.hooks.payload_types()[i].name, ping.name, "前提：先发的是 ping");
+    let whole = (ping.encode)(&*value).expect("写得出来");
+    assert!((ping.decode)(&whole).is_ok(), "前提：完整的解得开");
+
+    assert!((ping.decode)(&whole[..whole.len() / 2]).is_err(), "少了一半的应是错误");
+    let mut longer = whole.clone();
+    longer.push(0);
+    assert!((ping.decode)(&longer).is_err(), "后面多一个字节的应是错误");
+    step(&mut g);
+    at_client(&g);
+    assert_eq!(said(&log.lines()), [""; 0], "处理器没有被调");
+}
