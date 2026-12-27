@@ -366,9 +366,9 @@ impl Report {
     }
 }
 
-/// 脚下那层地面上面一格的高度。
+/// 脚下那层地面上面一格的高度。单人自测的世界是厚平地，专用服务器开的是超平坦。
 const SOLO_FEET: i32 = 64;
-const FLAT_FEET: i32 = 64;
+const FLAT_FEET: i32 = -60;
 
 /// 两个人（单人时是同一个人）站在一起做的几件事。`b` 是 None 时都由 `a` 做。
 fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, feet: i32) {

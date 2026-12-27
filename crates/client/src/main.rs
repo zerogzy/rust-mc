@@ -469,12 +469,12 @@ struct Args {
 }
 
 impl Args {
-    /// 不读存档、也不是新建时的世界预设和它的设置：`--world-preset`，其次 `--earth`，都没有是超平坦。
+    /// 不读存档、也不是新建时的世界预设和它的设置：`--world-preset`，其次 `--earth`，都没有是厚平地（草面 y = 63）。
     fn world(&self) -> (&str, Option<serde_json::Value>) {
         match (&self.world_preset, self.earth) {
             (Some(id), _) => (id, None),
             (None, Some((lat, lon))) => ("rmc:earth", Some(serde_json::json!({ "lat": lat, "lon": lon, "scale": 5.0 }))),
-            (None, None) => ("minecraft:flat", None),
+            (None, None) => ("rmc:thick_flat", None),
         }
     }
 }
