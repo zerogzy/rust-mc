@@ -227,7 +227,7 @@ impl Stage {
         Self { gate: gate.clone(), ..Self::with(Arc::new(varied(threads.clone(), gate)), loaded, threads) }
     }
 
-    fn with(terrain: Arc<Terrain>, loaded: i32, threads: Arc<Mutex<Vec<ThreadId>>>) -> Self {
+    pub(crate) fn with(terrain: Arc<Terrain>, loaded: i32, threads: Arc<Mutex<Vec<ThreadId>>>) -> Self {
         let any = "127.0.0.1:0".parse().unwrap();
         let mut c = ServerConfig::new(HANDSHAKE_VERSION);
         c.quic = Some(QuicBind { addr: any, identity: IDENTITY.clone() });

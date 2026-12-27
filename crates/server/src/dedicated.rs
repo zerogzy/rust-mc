@@ -15,7 +15,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::ServerboundChunkBatchReceived;
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelGeneratorReady};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -35,6 +35,7 @@ use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
 use crate::words::Words;
+use crate::world::recipe::Offer;
 
 /// 证书和私钥，两段 PEM 写在一个文件里。
 const IDENTITY_FILE: &str = "rmc-identity.pem";
@@ -234,6 +235,13 @@ impl DedicatedServer {
         }
         let mut server = Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?;
         server.broadcast = Some(state.properties.entity_broadcast_range_percentage);
+        let mut level = level;
+        if state.properties.rmc_share_seed {
+            server.chunks.offer = level.recipe.take().map(Offer::new);
+            if server.chunks.offer.is_none() {
+                state.warn("rmc-share-seed=true，但是这个世界不能只凭种子算出来：种子不发，区块都由服务器发".into());
+            }
+        }
         Ok(DedicatedServer {
             server,
             level,
@@ -292,7 +300,7 @@ impl DedicatedServer {
                     }
                 }
                 // 客户端自己回的，不是玩家在动
-                ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() => {}
+                ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() || packet.get::<ServerboundLevelGeneratorReady>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
                 ServerEvent::Packet { connection, packet } => {
                     // 站着不动也隔一阵报一次，不算在玩（空闲踢出）

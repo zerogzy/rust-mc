@@ -326,6 +326,14 @@ pub fn flat_id() -> Identifier {
     vanilla("flat")
 }
 
+/// 决定生成结果的源码和数据算成的一个数（`build.rs`，openspec 变更 gen-handshake，design.md D1）。
+pub const ENGINE: &str = env!("RMC_GENERATOR_ENGINE");
+
+/// 只凭种子、设置、官方 jar 和数据包就算得出来的生成器。模组的不知道靠什么，都不算（真实地球要下载地图数据）。
+pub fn by_seed(id: Identifier) -> bool {
+    id == flat_id() || id == vanilla("noise")
+}
+
 /// 登记的生成器类型和预设，按登记的先后。
 #[derive(Clone)]
 pub struct Registry {

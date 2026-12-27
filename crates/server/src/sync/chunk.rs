@@ -2,6 +2,7 @@
 //! 编解、发送的快慢在 `world::wire`，客户端的那一半在 `client/src/replica/chunk.rs`。
 
 use crate::ServerPlayer;
+use crate::world::recipe::Offer;
 use levelgen::ChunkBiomes;
 use protocol::ConnectionHandle;
 use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
@@ -30,6 +31,10 @@ pub struct Seen {
     pub(super) entities: Set<Col>,
     /// 同进程的、只给他自己周围的时，他手里有哪些列；None = 加载着的都给他。
     held: Option<Set<Col>>,
+    /// 种子发过了（openspec 变更 gen-handshake）。
+    offered: bool,
+    /// 他说地形建好了，自己能算。
+    pub generates: bool,
 }
 
 impl Seen {
@@ -178,6 +183,8 @@ pub struct Chunks {
     pub encoded: u64,
     /// 这一次给网络上的人发下一批列。限速按一刻一批算，一刻里调几次的（单人每帧调）只有一次是真。
     pub due: bool,
+    /// 网络上的玩家每人发一次的种子；None = 不给。
+    pub offer: Option<Offer>,
     tx: Tx<(Col, u64, Vec<u8>)>,
     rx: Receiver<(Col, u64, Vec<u8>)>,
 }
@@ -194,6 +201,7 @@ impl Default for Chunks {
             inflight: 0,
             encoded: 0,
             due: true,
+            offer: None,
             tx,
             rx,
         }
@@ -247,6 +255,13 @@ impl Chunks {
             if view.is_some() && !seen.named {
                 seen.named = true;
                 let _ = to.send(self.names(store).0.clone());
+            }
+            if view.is_some()
+                && !seen.offered
+                && let Some(offer) = self.offer.as_mut().and_then(Offer::get)
+            {
+                seen.offered = true;
+                let _ = to.send_any(offer);
             }
             seen.look(to, *view);
             for &c in &gone {

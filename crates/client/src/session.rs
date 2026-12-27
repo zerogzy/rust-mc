@@ -58,6 +58,8 @@ pub struct Opened {
     pub streamer: Streamer,
     pub lod: LodStreamer,
     pub camera: Controller,
+    /// 对局域网开放时发给来客，让他们自己生成地形（openspec 变更 gen-handshake）。
+    pub recipe: Option<server::world::recipe::Recipe>,
 }
 
 impl Stored for crate::WorldEdit<'_> {
@@ -105,9 +107,9 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     let lod = LodStreamer::new(terrain.clone(), ((cfg.view - 1) * 16) as f32, cfg.lod_levels, cfg.pools.clone());
     let mut camera = Controller::new(DVec3::new(0.5, 150.0, 0.5), p.mode);
     camera.apply_options(cfg.options);
-    let half::Opened { save, seed, name, bare, .. } = p.restore(&half_cfg, place, time, &mut streamer.store, &mut camera.game);
+    let half::Opened { save, seed, name, bare, recipe, .. } = p.restore(&half_cfg, place, time, &mut streamer.store, &mut camera.game);
     half::fire_load(&mut camera.game, &mut crate::WorldEdit(&mut streamer, &lod));
-    Ok(Opened { save, seed, name, bare, terrain, streamer, lod, camera })
+    Ok(Opened { save, seed, name, bare, terrain, streamer, lod, camera, recipe })
 }
 
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。

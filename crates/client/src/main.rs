@@ -239,6 +239,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_gen_handshake;
+#[cfg(test)]
 mod scenario_interest_management;
 #[cfg(test)]
 mod scenario_player_sync;
@@ -5670,7 +5672,7 @@ impl App {
             if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
                 self.camera.set_me(who(login))?;
             }
-            self.camera.set_lan(self.lan_options());
+            self.camera.set_lan(self.lan_options(), o.recipe);
         }
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
