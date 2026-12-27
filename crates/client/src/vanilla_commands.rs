@@ -25,7 +25,7 @@ pub const SHOW_TICKS: u64 = 200;
 impl crate::App {
     /// 装上仓库里的测试数据包，玩家浮在平地上朝前看。数据包自己搭台子、放羊毛、出标题。
     pub(crate) fn commands_show(&mut self) {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/datapacks");
+        let dir = crate::paths::test_data("crates/client/testdata/datapacks");
         let c = &mut self.camera;
         c.game.cmd.engine = Commands::with_packs(Packs::open(Some(dir), None).with_jar(crate::paths::jar()), &c.game.lv.hooks);
         for (id, why) in c.game.cmd.engine.failed() {

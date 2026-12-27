@@ -28,9 +28,9 @@ pub(crate) struct Target {
     center: (i32, i32),
 }
 
-/// 测试数据包在哪（按编译时的源码目录找，和 `run\` 一样）。
+/// 测试数据包在哪（[`crate::paths::Dirs::test_data`]）。
 pub(crate) fn test_pack() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../world/tests/data/structures-pack"))
+    crate::paths::test_data("crates/world/tests/data/structures-pack")
 }
 
 fn kind(a: &crate::Args) -> Option<&str> {
