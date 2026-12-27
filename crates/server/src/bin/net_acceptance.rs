@@ -196,6 +196,21 @@ impl Client {
         }
     }
 
+    /// 反复做 `line`，做到现在的样子合要求，最多二十秒。
+    fn repeat(&mut self, line: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Check {
+        let end = Instant::now() + 2 * PATIENCE;
+        loop {
+            self.act(line)?;
+            let v = self.ask("state 0 0 0", PATIENCE)?;
+            if ok(&v) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(format!("{} 一直做 {line}，没等到{what}，现在是 {v}", self.name));
+            }
+        }
+    }
+
     fn sees_block(&mut self, at: [i32; 3], name: &str) -> Check {
         self.until(&format!(" {at:?} 变成 {name}"), at, PATIENCE, |v| v["block"] == name)
     }
@@ -370,7 +385,78 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
         let r = a.stand(here, "survival").and_then(|()| b.stand(close, "survival"));
         let r = r.and_then(|()| hit(a, b, close)).and_then(|()| hit(b, a, here));
         report.note("互相打得到", t, r);
+
+        // 后面要在野外待一阵，别让怪打死
+        let _ = a.act("command gamerule spawn_mobs false").and_then(|()| a.act("command difficulty peaceful"));
+        // 离前面挖的坑、放的箱子远一点
+        let start = [10.5, y, 0.5];
+        for (item, keys) in [("走路不被拉回", "forward"), ("边跑边跳不被拉回", "forward+sprint+jump")] {
+            let t = Instant::now();
+            let r = walk(a, b, start, keys);
+            report.note(item, t, r);
+        }
     }
+
+    let t = Instant::now();
+    let r = shoot(a, b, [20.5, y, 0.5]);
+    report.note("开枪打得到", t, r);
+}
+
+/// `a` 从 `from` 往南按住 `keys` 走三秒：服务器一次都没有挪过他，走出去了，`b` 看到他停在同一处。
+fn walk(a: &mut Client, b: &mut Client, from: [f64; 3], keys: &str) -> Check {
+    const STATE: &str = "state 0 0 0";
+    a.stand(from, "survival")?;
+    a.act(&format!("look {} {} {}", from[0], from[1] + 1.62, from[2] + 40.0))?;
+    let before = a.ask(STATE, PATIENCE)?;
+    a.act(&format!("press {keys} 60"))?;
+    // 停稳，也等得到迟来的拉回
+    std::thread::sleep(Duration::from_secs(1));
+    let after = a.ask(STATE, PATIENCE)?;
+    let at = |v: &Value| -> Option<[f64; 3]> { serde_json::from_value(v["pos"].clone()).ok() };
+    let (Some(p), Some(q)) = (at(&before), at(&after)) else { return Err(format!("没有位置：{before} {after}")) };
+    if q[2] - p[2] < 10.0 {
+        return Err(format!("三秒只走了 {:.2} 格", q[2] - p[2]));
+    }
+    if before["teleport"] != after["teleport"] {
+        return Err(format!("路上被服务器挪过：传送编号 {} → {}，走到 {q:?}", before["teleport"], after["teleport"]));
+    }
+    let name = a.name;
+    b.until(&format!("停在 {q:?} 的 {name}"), [0; 3], PATIENCE, |v| {
+        v["others"].as_array().is_some_and(|l| l.iter().any(|o| o["name"] == name && near(&o["pos"], q)))
+    })
+}
+
+/// `a` 装好弹，朝六格外站着的牛开枪，直到两个人（单人时是他自己）都看不到活的牛。
+fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
+    let [x, y, z] = from;
+    a.stand(from, "survival")?;
+    a.act("command kill @e[type=cow]")?;
+    let cows = |n: usize| move |v: &Value| v["cows"].as_array().is_some_and(|l| l.len() == n);
+    a.until("没有牛", [0; 3], PATIENCE, cows(0))?;
+    a.act(&format!("command summon cow {x} {y} {}", z + 6.0))?;
+    a.until("一头牛", [0; 3], PATIENCE, cows(1))?;
+    if let Some(b) = &mut b {
+        b.until("一头牛", [0; 3], PATIENCE, cows(1))?;
+    }
+    // 副手拿着东西换不了弹；单人的测试世界里拿着
+    a.act("command item replace entity @s weapon.offhand with air")?;
+    a.act("command give @s ammo556 64")?;
+    a.act("command give @s ammo556 64")?;
+    a.hold(2, "m249")?;
+    // 刚拿出来、正在换的时候按键不算，所以按到做成为止
+    a.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))?;
+    // 牛挨了打会跑，每次对着它现在的位置
+    let end = Instant::now() + 2 * PATIENCE;
+    loop {
+        let v = a.ask("state 0 0 0", PATIENCE)?;
+        let Some(at) = v["cows"].get(0).and_then(|c| serde_json::from_value::<[f64; 3]>(c.clone()).ok()) else { break };
+        if Instant::now() >= end {
+            return Err(format!("开了二十秒枪，牛还活着，现在是 {v}"));
+        }
+        a.act(&format!("look {} {} {}", at[0], at[1] + 0.8, at[2]))?;
+        a.act("press attack 4")?;
+    }
+    b.map_or(Ok(()), |b| b.until("牛没了", [0; 3], PATIENCE, cows(0)))
 }
 
 fn solo() -> Result<u32, String> {
