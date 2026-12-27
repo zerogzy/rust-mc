@@ -51,6 +51,7 @@ mod java_mods;
 mod modclient;
 mod modconfig;
 mod screens;
+mod spectate;
 mod stagelines;
 mod ui_play;
 mod parity_play;
@@ -78,7 +79,11 @@ mod testkit;
 #[cfg(test)]
 mod scenario_world_rules;
 #[cfg(test)]
+mod scenario_net_display;
+#[cfg(test)]
 mod scenario_net_hud;
+#[cfg(test)]
+mod scenario_net_view;
 #[cfg(test)]
 mod scenario_net_text;
 #[cfg(test)]
@@ -186,6 +191,10 @@ mod scenario_mod_block_entity;
 mod scenario_mod_block_entity_renderer;
 #[cfg(test)]
 mod scenario_mod_config;
+#[cfg(test)]
+mod scenario_game_directory;
+#[cfg(test)]
+mod scenario_log_file;
 #[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
@@ -301,6 +310,8 @@ mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_computers;
 #[cfg(test)]
+mod scenario_cc_typing;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -321,6 +332,7 @@ mod scenario_lag_compensation;
 mod scenario_lan_guests;
 #[cfg(test)]
 mod scenario_net_wiring;
+mod logfile;
 mod paths;
 mod packswap;
 mod packs_view;
@@ -510,8 +522,8 @@ fn parse_args() -> Args {
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
             "--server-thread" => a.server_thread = true,
-            // 启动时 mods_arg、modconfig 已经读过
-            "--mods" | "--config" => drop(it.next()),
+            // 启动时 mods_arg、modconfig、paths、logfile 已经读过
+            "--mods" | "--config" | "--game-dir" | "--log" => drop(it.next()),
             // 启动时 java_mods::options 已经读过
             "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
@@ -1954,7 +1966,6 @@ impl App {
                 let game = &self.camera.game;
                 g.sidebar = (game.ticks, self.camera.replica.hud.board.sidebar(&game.cmd.me.name));
                 g.bars.set(self.camera.replica.hud.bars.iter());
-                g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
             g.toasts.add(std::mem::take(&mut self.camera.replica.hud.toasts));
             for s in g.toasts.update() {
@@ -2078,7 +2089,8 @@ impl App {
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
             let eye = people::Eye { pos: cam_pos, turn: glam::Quat::from_mat4(&camera.view).conjugate(), yaw: p.y_rot + if self.camera.camera_type == camera::CameraType::ThirdFront { 180.0 } else { 0.0 }, pt };
-            people::emit(&mut entities, &self.camera.replica, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
+            let inside = self.camera.unseen().and_then(|w| if let sim::commands::EntityId::Player(n) = w { Some(n) } else { None });
+            people::emit(&mut entities, &self.camera.replica, inside, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
                 people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
             }
@@ -2140,8 +2152,7 @@ impl App {
             let to = levels[0] * ((eye_light[0] * 15.0 - 8.0) / 7.0).clamp(0.0, 1.0) * if c.rain { 1.0 } else { 0.5 };
             self.rain_fog += (to - self.rain_fog) * (dt * 4.0).min(1.0);
             weather::tint(&mut attrs, levels, self.rain_fog);
-            // 闪电还没同步（embedded-server 的 debt.md），直接读权威的那一份
-            if self.camera.game.lv.weather.flash > 0 { // 权威的那一份
+            if w.flash > 0 {
                 // 闪电照亮天空
                 for (i, f) in [0.8, 0.8, 1.0].into_iter().enumerate() {
                     attrs[0][i] += (f - attrs[0][i]) * 0.22;
@@ -5068,12 +5079,10 @@ impl App {
         }
         let modes_key = self.modes_key_name();
         if let (Some((input, _)), Some(g)) = (scene.as_ref(), self.gui.as_mut()) {
-            let (c, p) = (&self.camera, &self.camera.game.player);
-            // 正面的第三人称视角转过身来看（`Camera.setup`）
-            let (yaw, pitch) = if c.camera_type == camera::CameraType::ThirdFront { (p.y_rot + 180.0, -p.x_rot) } else { (p.y_rot, p.x_rot) };
-            let cam = &input.camera;
-            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: p.pos };
-            g.bars.track(&c.game.mobs, eye, c.pt() as f64);
+            let (c, cam) = (&self.camera, &input.camera);
+            let (yaw, pitch) = c.facing();
+            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: c.camera_feet() };
+            g.bars.track(&c.replica, c.watching(), eye, c.pt() as f64);
         }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
@@ -5942,7 +5951,7 @@ impl App {
     /// 打开暂停菜单。
     fn pause(&mut self) {
         let mut m = Menu::pause();
-        m.library = self.camera.game.cmd.engine.dialogs().clone();
+        m.library = self.camera.replica.dialogs.library.clone();
         self.menu = Some(m);
         self.fx.sounds.end_loops();
         self.camera.release_all();
@@ -6044,6 +6053,7 @@ impl App {
                 if let Some(b) = &self.camera.local.beside {
                     b.set_view(self.view, self.lod_reach() as i32);
                 }
+                self.camera.apply_options(&self.options); // 连着的服务器照它给区块
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -6289,7 +6299,7 @@ impl App {
             Act::Inventory => self.open_inventory(),
             Act::Chat | Act::Command => self.open_chat(if a == Act::Command { "/" } else { "" }),
             Act::QuickActions => {
-                if let Some(d) = self.camera.game.cmd.engine.dialogs().quick_actions() {
+                if let Some(d) = self.camera.replica.dialogs.library.quick_actions() {
                     self.show_dialog(d);
                 }
             }
@@ -7783,6 +7793,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.growing(cx, cz)
     }
 
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
+    }
+
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         Some(self.0.terrain())
     }
@@ -7879,7 +7893,7 @@ fn celestial_dir(angle_deg: f32) -> [f32; 3] {
 }
 
 /// CC 电脑的界面这一帧做的事交出去。
-fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut WorldEdit) {
+fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut dyn interact::EditWorld) {
     let mut port = Port::new(game, w);
     for input in std::mem::take(&mut c.sent) {
         port.ui(UiAct::Cc { id: c.id, input });
@@ -7945,9 +7959,12 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             let p = out_dir.join(dst);
             if !p.exists()
                 && let Ok(bytes) = jar.read(&format!("assets/minecraft/textures/{src}"))
-                && std::fs::write(&p, bytes).is_ok()
             {
-                extracted += 1;
+                match std::fs::write(&p, bytes) {
+                    Ok(()) => extracted += 1,
+                    // 程序装在不能写的目录里时会这样，天空会是黑的
+                    Err(e) => world::log::warn(format!("天空贴图写不进 {}：{e}", p.display())),
+                }
             }
         }
         if extracted > 0 {
@@ -8064,6 +8081,10 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
 
 fn main() {
     let process_start = Instant::now();
+    if let Err(e) = logfile::init() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
     // 收输入的线程也不能落到小核上
     let topo = jobs::topology();
     jobs::pin_current_thread(&topo, &topo.performance);
@@ -8076,6 +8097,8 @@ fn main() {
 /// 整个客户端，在逻辑线程上（openspec 变更 render-thread，design.md D8）：`thread_local!` 存的东西、JVM、声音都只在这一条线程上用。
 fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
+    // 目录要在读模组之前定下来
+    paths::init()?;
     // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
     let only: Option<Vec<&str>> = match only.as_deref().map(parse_mods).transpose() {
