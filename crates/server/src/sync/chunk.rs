@@ -1,7 +1,7 @@
 //! 区块和方块改动发给网络上的玩家（openspec 变更 chunk-sync，design.md D1～D4、D6）。
 //! 编解、发送的快慢在 `world::wire`，客户端的那一半在 `client/src/replica/chunk.rs`。
 
-use super::far;
+use super::{far, sketch};
 use crate::ServerPlayer;
 use crate::world::recipe::Offer;
 use levelgen::ChunkBiomes;
@@ -50,6 +50,8 @@ pub struct Seen {
     whole: Set<Col>,
     /// 看不见的地方他知道多少（openspec 变更 remote-far）。
     far: far::Seen,
+    /// 要过哪些粗的地面（openspec 变更 remote-sketch）。
+    sketch: sketch::Seen,
 }
 
 impl Seen {
@@ -149,6 +151,13 @@ impl Seen {
     pub(crate) fn look_far(&mut self, distance: i32) {
         if self.offered {
             self.far.look(distance);
+        }
+    }
+
+    /// 他要几块粗的地面。读不懂的不理。
+    pub(crate) fn ask_sketch(&mut self, bytes: &[u8]) {
+        if let Ok(list) = world::wire::decode_ask(bytes) {
+            self.sketch.ask(list);
         }
     }
 
@@ -326,6 +335,9 @@ impl Chunks {
                     self.forget(c);
                     self.judge(store, c);
                     again.push(c);
+                    if store.edits().contains_key(&c) {
+                        self.edited.loaded(c);
+                    }
                 }
                 Change::Unload(c) => {
                     self.forget(c);
@@ -387,10 +399,12 @@ impl Chunks {
                 }
             }
             seen.far.remember(&self.edited, store);
+            seen.sketch.changed(&self.edited);
             if self.due {
                 seen.batch(to, self);
                 if let Some(view) = view {
                     seen.far.tick(to, &self.edited, store, *view);
+                    seen.sketch.tick(to, store, *view);
                 }
             }
             if let Some(v) = view {

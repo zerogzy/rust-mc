@@ -139,8 +139,13 @@ impl Terrain {
     /// 连着别的服务器时占位的：高度是服务器说的，自己不生成（[`crate::chunks::ChunkStore::receives`]），问它要什么都是
     /// 「还没到」。地图照样会来问，所以不能拿平地充数。
     pub fn elsewhere(height: LevelHeight) -> Result<Self, String> {
+        Self::sketched(height, Box::new(Unknown))
+    }
+
+    /// 同 [`Self::elsewhere`]，有粗的数据可以答（[`crate::sketch::Sketched`]）。
+    pub(crate) fn sketched(height: LevelHeight, generator: Box<dyn ChunkGenerator>) -> Result<Self, String> {
         let dimension = DimensionType::new(flat_id(), height.min_y(), height.height())?;
-        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Unknown)))
+        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, generator))
     }
 
     /// 从哪个预设建的。
@@ -261,6 +266,16 @@ impl Terrain {
     /// 见 [`ChunkGenerator::climate_tint`]。
     pub fn climate_tint(&self, origin: [i32; 2], texel: i32, size: usize) -> Option<Vec<[f32; 9]>> {
         self.generator.climate_tint(origin, texel, size)
+    }
+
+    /// 见 [`ChunkGenerator::tint_ready`]。
+    pub fn tint_ready(&self, origin: [i32; 2], texel: i32, size: usize) -> bool {
+        self.generator.tint_ready(origin, texel, size)
+    }
+
+    /// 见 [`ChunkGenerator::tint_texel`]。
+    pub fn tint_texel(&self) -> i32 {
+        self.generator.tint_texel()
     }
 
     /// 叫人先去准备这一片完整方块要用的数据（边长 n 格）。
