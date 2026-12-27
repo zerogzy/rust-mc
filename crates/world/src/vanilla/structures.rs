@@ -212,6 +212,14 @@ impl Structures {
         &self.loaded.data
     }
 
+    pub fn work(&self) -> [crate::generator::Work; 3] {
+        [
+            self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
+            self.built.work("structure_built", |b| b.chunk.bytes()),
+            self.lists.work("structure_lists", Lists::bytes),
+        ]
+    }
+
     /// 启用的结构集，照注册表的次序。
     pub fn sets(&self) -> &[String] {
         &self.loaded.sets
