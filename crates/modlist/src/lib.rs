@@ -8,14 +8,15 @@ pub mod old;
 
 /// 前面两行是还写在引擎里的（[`old`]）。
 pub static ALL: &[&ModDef] = &[
-    &old::BETTERANIMALMODELS, &old::BETTERANIMALSPLUS,&old::FARMERS_DISLIKES, &old::CURIOS, &old::JEI, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
+    &old::BETTERANIMALSPLUS, &old::FARMERS_DISLIKES, &old::CURIOS, &old::JEI, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
     &old::BUTCHERCRAFT, &old::SOPHISTICATEDBACKPACKS, &old::WARBORNRENEWED, &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
     &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
+    &betteranimalmodels::MOD,
 ];
 
 /// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees"];
+pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {
@@ -29,6 +30,7 @@ pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
         "realcamera" => Some(realcamera::RESOURCES),
         "parcool" => Some(parcool::RESOURCES),
         "diorama" => Some(diorama::RESOURCES),
+        "betteranimalmodels" => Some(betteranimalmodels::RESOURCES),
         _ => None,
     }
 }

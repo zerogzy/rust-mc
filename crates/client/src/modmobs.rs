@@ -31,9 +31,12 @@ mod scenario_entity_pose;
 #[cfg(test)]
 #[path = "scenario_vanilla_animal_models.rs"]
 mod scenario_vanilla_animal_models;
+#[cfg(test)]
+#[path = "scenario_better_animal_models.rs"]
+mod scenario_better_animal_models;
 
-/// 一个层最多多少个零件（含根）：和内置模型一样，`gfx` 一只生物的骨头数上限。
-pub const MAX_JOINTS: usize = 40;
+/// 一个层最多多少个零件（含根）：顶点里骨头号只占一个字节。
+pub const MAX_JOINTS: usize = 256;
 
 /// 加载好的模组生物：渲染器、层的面范围、贴图在图集里的位置。
 pub struct ModMobs {
@@ -43,11 +46,22 @@ pub struct ModMobs {
     by_kind: Vec<Option<usize>>,
     /// 声明过的贴图在图集里的位置（读不到的指向紫黑格子）。
     textures: HashMap<Identifier, [f32; 2]>,
+    /// 图集里每块（紫黑格子也算）的位置和大小。
+    sizes: Vec<([f32; 2], [u32; 2])>,
     /// 紫黑格子的位置（有读不到的贴图、渲染器一张贴图都没声明时才有）。
     missing: Option<[f32; 2]>,
     /// 只警告一次的事（回答了没声明的贴图、模型对不上层）。
     warned: HashSet<String>,
     mats: Vec<Mat4>,
+}
+
+/// [`ModMobs::still`] 摆好的一只：面的范围、贴图在图集里的位置和大小、整只的摆放（不含位置和朝向）、骨头。
+pub struct Still {
+    pub quads: std::ops::Range<u32>,
+    pub uv: [f32; 2],
+    pub size: [u32; 2],
+    pub root: Mat4,
+    pub bones: Vec<Mat4>,
 }
 
 /// 一个登记的层：烘焙结果和它的面在顶点数组里的范围、这一帧的实例 [近的（也投影子）, 远的]。
@@ -69,7 +83,7 @@ struct Entry {
 
 impl ModMobs {
     /// 烘焙、造渲染器、读贴图。`vertices` 是内置模型的面（往后接），`skin` 是内置图集（宽不变、往下长）。
-    /// 要的层没登记、层里的零件多于 39 个时返回错误（带层名和类型全名）。注册了类型却没有渲染器的，写一条含类型全名的警告。
+    /// 要的层没登记、层里的零件多于 255 个时返回错误（带层名和类型全名）。注册了类型却没有渲染器的，写一条含类型全名的警告。
     /// 读不到的贴图写一条含贴图名的警告，用 16×16 的紫黑格子代替。
     /// `jar` 是原版的 jar（带着资源包），`minecraft` 命名空间的贴图从那里读。
     pub fn load(content: &EntityRenderContent, vertices: &mut Vec<u8>, skin: &mut gfx::Skin, mut jar: Option<&mut assets::Jar>) -> Result<Self, String> {
@@ -142,8 +156,26 @@ impl ModMobs {
             };
             textures.insert(id, at);
         }
+        let sizes = atlas.blits.iter().map(|(x, y, img)| ([*x as f32, *y as f32], [img.width, img.height])).collect();
         atlas.apply(skin);
-        Ok(Self { layers, entries, by_kind, textures, missing, warned: HashSet::new(), mats: Vec::new() })
+        Ok(Self { layers, entries, by_kind, textures, sizes, missing, warned: HashSet::new(), mats: Vec::new() })
+    }
+
+    /// 单独摆一只（界面里的小像），只要身体那一层。两帧之间调：借用桶，用完清空。没有渲染器时是 None。
+    pub fn still(&mut self, m: &Mob, clock: f32) -> Option<Still> {
+        let mut bones = Vec::new();
+        self.push(m, Vec3::ZERO, Some(Mat4::IDENTITY), 0.0, clock, false, [1.0; 2], &mut bones);
+        let mat = |r: &gfx::mobs::Rows| Mat4::from_cols_array_2d(&[r[0], r[1], r[2], [0.0, 0.0, 0.0, 1.0]]).transpose();
+        let mut out = None;
+        for l in &mut self.layers {
+            // 身体最先画，骨头从 0 开始
+            if let Some(i) = l.bucket[1].iter().find(|i| i.info[0] == 0) {
+                let size = self.sizes.iter().find(|s| s.0 == i.uv).map_or([16; 2], |s| s.1);
+                out = Some(Still { quads: l.first_quad..l.first_quad + l.quads, uv: i.uv, size, root: mat(&i.root), bones: bones.iter().map(mat).collect() });
+            }
+            l.bucket.iter_mut().for_each(Vec::clear);
+        }
+        out
     }
 
     /// 加载出来的层的面数（每个面 4 个顶点）；没有这个层时是 None。

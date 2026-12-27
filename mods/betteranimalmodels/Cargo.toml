@@ -1,0 +1,10 @@
+[package]
+name = "betteranimalmodels"
+version.workspace = true
+edition.workspace = true
+
+# Better Animal Models 的移植（openspec 变更 better-animal-models-mod）。只依赖 modapi。
+# 贴图在 assets/，模型和姿势在 data/models.txt（tools/生物导出/导出.py 从来源的 Java 生成）。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
