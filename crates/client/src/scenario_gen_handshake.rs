@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use net::Scheme;
-use protocol::game::chunk::ClientboundLevelGenerator;
+use protocol::game::chunk::{ClientboundLevelGenerator, ServerboundLevelGeneratorReady};
 use server::sync::chunk::MAX_WAIT;
 use server::world::recipe::{Here, Offer, Recipe};
 use world::chunks::Columns;
@@ -130,14 +130,21 @@ fn 刚进服() {
     let mut s = stage(terrain, mods(&["a"]));
     let [all, outer] = around();
     assert!(outer.len() > 10, "前提：视野比 7×7 大不少");
-    // 台子一刻只有一两毫秒，等多久不能看机器快慢
+    let near: BTreeSet<_> = all.difference(&outer).copied().collect();
+    // 什么时候说建好由测试定：超平坦一两毫秒就建好了，由他自己说，不等也轮不到远处的列。先给他地形，他就不理服务器给的种子
+    s.clients[0].replica.generator.set(Arc::new(Terrain::flat()));
     s.server.chunks.patience = u32::MAX;
     s.server.chunks.offer = Some(Offer::new(recipe));
+    wait(&mut s, "身边的列", |s| received(s)[0].is_superset(&near));
+    for _ in 0..100 {
+        s.tick();
+        nap();
+    }
+    assert_eq!(received(&s), [near.clone(), BTreeSet::new()], "还没说建好，只该有身边的整列");
+    s.clients[0].connection.send(ServerboundLevelGeneratorReady { built: true }).unwrap();
     wait(&mut s, "服务器知道他准备好了", |s| s.server.players[0].seen.chunk.generates);
     settle(&mut s);
-    let [whole, delta] = received(&s);
-    assert!(whole.is_disjoint(&outer), "远处的列发了整列：{:?}", whole.intersection(&outer));
-    assert!(delta.is_superset(&outer) && whole.union(&delta).count() == all.len(), "没齐：整列 {whole:?}，改动 {delta:?}");
+    assert_eq!(received(&s), [near, outer], "说了以后，远处的都只发改动");
     s.same(0);
 }
 
