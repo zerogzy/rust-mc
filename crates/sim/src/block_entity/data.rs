@@ -110,6 +110,11 @@ pub fn fresh_extra(state: world::BlockId) -> Extra {
     super::of_state(state).and_then(|t| t.ty.data).map_or_else(Extra::default, |f| f())
 }
 
+/// 类型 `id`（完整 id）的方块实体刚建出来时的数据；没有这种类型时是空的。
+pub fn fresh_extra_of(id: &str) -> Extra {
+    super::named(id).and_then(|t| t.ty.data).map_or_else(Extra::default, |f| f())
+}
+
 /// 模组给的方块实体放到方块状态 `state` 上之前配齐：格子数照类型，没带自己的数据的补上默认值。别的方块不动。
 pub(crate) fn fit(state: world::BlockId, b: &mut crate::level::BlockEntity) {
     let Some(t) = super::of_state(state) else { return };

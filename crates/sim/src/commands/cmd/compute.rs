@@ -21,7 +21,7 @@ pub fn node() -> Node {
 }
 
 /// 算一个数；外面那层错是选不到目标，里面那层是算不出来。
-fn eval<T>(c: &mut Ctx, s: &Source, a: &Args, f: impl for<'x> FnOnce(&mut NumCtx<'x>, &'x Ref<numbers::Num>) -> Result<T, Bad>) -> Res<Result<T, Bad>> {
+pub(super) fn eval<T>(c: &mut Ctx, s: &Source, a: &Args, f: impl for<'x> FnOnce(&mut NumCtx<'x>, &'x Ref<numbers::Num>) -> Result<T, Bad>) -> Res<Result<T, Bad>> {
     let block = match a.opt_coords("computePos") {
         Some(p) => {
             let p = loaded_pos(c, s, p)?;

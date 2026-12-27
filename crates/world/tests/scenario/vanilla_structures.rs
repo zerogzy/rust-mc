@@ -747,19 +747,21 @@ fn far_cell(t: &Terrain, x: i32, z: i32, cell: u32) -> FarCell {
 
 /// (x, z) 这一列最高的方块 y：(有结构的列, 没结构的列)。全是空气是 None。
 ///
-/// 口径照规格：远景画得出来的方块，即整格的方块（`SOLID_RENDER`）或树叶；半砖、玻璃、花草不算。
+/// 口径照规格：远景画得出来的方块，即整格的方块（`SOLID_RENDER`）、树叶，和不含水的半砖、楼梯、玻璃；花草不算。
 fn tops(w: &World, x: i32, z: i32) -> (Option<i32>, Option<i32>) {
     let plain = &w.col(x, z).0;
-    let seen = |id: BlockId| id != AIR && (reg().state(id).flag(world::blocks::flag::SOLID_RENDER) || ident(id).ends_with("_leaves"));
+    let roof = |id: BlockId| reg().state(id).fluid == 0 && ["_slab", "_stairs", "glass"].iter().any(|e| ident(id).ends_with(e));
+    let seen = |id: BlockId| id != AIR && (reg().state(id).flag(world::blocks::flag::SOLID_RENDER) || ident(id).ends_with("_leaves") || roof(id));
     let high = |get: &dyn Fn(i32) -> BlockId| (MIN_Y..=MAX_Y).rev().find(|&y| seen(get(y)));
     (high(&|y| w.get(x, y, z)), high(&|y| plain.get((x & 15) as usize, y, (z & 15) as usize)))
 }
 
-/// 这一列是不是墙而且比得出差别：屋顶（`roof` 那一层，小屋是半砖、小间是玻璃，远景都不画）下面一格就是有结构时
-/// 最高的画得出来的方块（墙顶），没结构时最高的比它低。
+/// 这一列是不是墙而且比得出差别：屋顶（`roof` 那一层，小屋是半砖、小间是玻璃）是有结构时最高的画得出来的方块，
+/// 下面一格是整格的（墙顶），没结构时最高的比墙顶低。
 fn roofed(w: &World, x: i32, z: i32, roof: i32) -> bool {
     let (with, without) = tops(w, x, z);
-    with == Some(roof - 1) && without.is_some_and(|y| y < roof - 1)
+    let wall = reg().state(w.get(x, roof - 1, z)).flag(world::blocks::flag::SOLID_RENDER);
+    wall && with == Some(roof) && without.is_some_and(|y| y < roof - 1)
 }
 
 /// 远景场景用的小屋：不和别的结构相交的 hut 结构（先找 `ws:thin`）的起点、它盖到的列（放地物、带结构的差别），
@@ -791,7 +793,8 @@ static FAR_HUT: LazyLock<(Arc<StructureStart>, World, At, At)> = LazyLock::new(|
 // `FULL` 的生成记录是空的，每一列都没去过。一格宽 1 格那一级问墙上的一列；规格正文说一格宽 2 格那一级也用有结构的列，
 // 所以再问它取样到的一列（那一列也在屋顶底下）。一格宽 4 格及以上不要求有结构，不比。
 //
-// 期望照规格："有结构的列在那里最高的远景画得出来的方块"（整格的或树叶）。两列都在墙上：屋顶的半砖远景不画，画到墙顶。
+// 期望照规格："有结构的列在那里最高的远景画得出来的方块"。两列都在墙上，墙上面是屋顶：
+// 一列是半砖，一列是玻璃，远景都画（openspec 变更 far-roofs）。
 #[test]
 fn far_fine_levels_show_structure() {
     let (s, w, one, two) = &*FAR_HUT;
@@ -802,7 +805,7 @@ fn far_fine_levels_show_structure() {
         assert_eq!(f.at, (x, z), "前提：一格宽 {step} 格那一级取样的正是 ({x}, {z}) 这一列");
         let (with, without) = tops(w, x, z);
         let with = with.expect("前提：有结构的列不是空的");
-        assert_eq!((with, ident(w.get(x, roof, z))), (roof - 1, roofing), "前提：({x}, {z}) 在 {} 第 {piece} 片的墙上，墙顶上面是屋顶（远景不画）", s.structure);
+        assert_eq!((with, ident(w.get(x, roof, z))), (roof, roofing), "前提：({x}, {z}) 在 {} 第 {piece} 片的墙上，最高的是屋顶", s.structure);
         assert!(without.is_some_and(|y| y < with), "前提：({x}, {z}) 有结构时最高的方块（y = {with}）高于没结构时的（{without:?}）");
         assert_eq!(
             f.height(),

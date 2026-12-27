@@ -95,6 +95,7 @@ pub struct Looks {
     pub crosshair: Option<assets::Rgba>,
     /// 动物的模型和贴图。只有换包时、动物照原版画时才有；启动时另外加载。
     pub mobs: Option<(crate::mobs::Herd, gfx::MobModels)>,
+    pub forcefield: Option<assets::Rgba>,
 }
 
 impl Looks {
@@ -124,7 +125,7 @@ impl Looks {
         let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
-        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), mobs: None })
+        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), forcefield: jar.texture("misc/forcefield").ok(), mobs: None })
     }
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。
@@ -133,6 +134,9 @@ impl Looks {
         particles::install(self.kinds);
         if let Some(c) = self.crosshair {
             CROSSHAIR.replace(c);
+        }
+        if let Some(c) = self.forcefield {
+            crate::border::TEXTURE.replace(c);
         }
         if first {
             entities::SPRITES.first(b.extra);
@@ -277,6 +281,7 @@ impl App {
         {
             eprintln!("界面叠加层编译失败：{e}");
         }
+        r.post().chain.forget();
         self.streamer.mesh.restart();
         self.lod.restart();
         self.ships.restart();

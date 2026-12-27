@@ -23,7 +23,7 @@ SAVES = os.path.join(ROOT, "run", "saves")
 
 
 def names_in_region(path):
-    """区域文件（crates/client/src/save.rs 的 encode）：MCSV、版本 u32、名表个数 u32、每个名字 u16 长度 + UTF-8。"""
+    """区域文件（crates/server/src/world/save.rs 的 encode）：MCSV、版本 u32、名表个数 u32、每个名字 u16 长度 + UTF-8。"""
     b = open(path, "rb").read()
     if b[:4] != b"MCSV":
         raise ValueError("不是存档文件")
