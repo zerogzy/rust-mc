@@ -39,6 +39,10 @@ pub trait View {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
+    /// 同 [`Self::growing`]，细到每一格，和 [`Self::block`] 对得上。None = 没有这份，随机刻一格一格问。
+    fn growing_cells(&self, _cx: i32, _cz: i32) -> Option<&world::growing::Growing> {
+        None
+    }
     /// 从天上往下第一个挡东西的方块（或水面）上面一格的 y。
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.height()

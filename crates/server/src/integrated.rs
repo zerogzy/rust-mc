@@ -17,6 +17,7 @@ use sim::hooks::PayloadValue;
 use sim::hooks::command::Text;
 use sim::mob::PLAYER;
 use sim::player::GameMode;
+use sim::tech::wire::Net;
 use world::BlockId;
 use world::chunks::ColumnEdits;
 use world::lights::{LIGHT_WINDOW, Lit, in_light_window};
@@ -83,11 +84,13 @@ pub struct Extras {
     pub edits: Vec<((i32, i32), Arc<ColumnEdits>)>,
     /// 模组发给本人的消息：第几种、内容。
     pub payloads: Vec<(usize, PayloadValue)>,
+    /// 沉浸工程的电线变了：现在的整张网，画线用。
+    pub wires: Option<Net>,
 }
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty()
+        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty() && self.wires.is_none()
     }
 }
 
@@ -224,6 +227,8 @@ struct World {
     window: Option<(i32, i32)>,
     /// 上一次递改过的列是什么时候。
     edits_at: Instant,
+    /// 递过第几版电线（[`Net::version`]）；0 是一根都没有，和客户端开头的一样。
+    wires: u64,
     /// 客户端要停。
     asked: bool,
     /// 真的停着。
@@ -250,7 +255,7 @@ impl World {
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
         let _ = extras.send(Extras { edits, ..Default::default() });
         let first = First { connection, extras: inlet, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
-        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), asked: false, paused: false, save_failed: false }, first))
+        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), wires: 0, asked: false, paused: false, save_failed: false }, first))
     }
 
     /// 跑到叫停或者出错。
@@ -375,7 +380,11 @@ impl World {
     /// 要在这一轮的包都发完以后调，见 [`Extras`]。
     fn send_extras(&mut self) {
         let edit = &mut self.level.edit;
-        let mut e = Extras { lights: edit.take_lit(), tops: std::mem::take(&mut edit.store.top_changes), edits: Vec::new(), payloads: std::mem::take(&mut self.server.to_local) };
+        let mut e = Extras { lights: edit.take_lit(), tops: std::mem::take(&mut edit.store.top_changes), edits: Vec::new(), payloads: std::mem::take(&mut self.server.to_local), wires: None };
+        let net = &self.level.game.lv.wirenet;
+        if std::mem::replace(&mut self.wires, net.version) != net.version {
+            e.wires = Some(net.clone());
+        }
         if let Some(center) = edit.store.center() {
             // 来客那边的不要
             e.lights.retain(|l| in_light_window(center, l.col));

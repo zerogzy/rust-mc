@@ -12,6 +12,7 @@ use server::sync::flight::{self, Fly};
 use server::sync::item;
 use sim::border::Bounds;
 use sim::collide::Blocks;
+use sim::commands::EntityId;
 use sim::mob::farm::Pail;
 use sim::mob::shown::{Items, blank, coast};
 use sim::mob::{Kind, Mob, Shot, Tie};
@@ -19,6 +20,17 @@ use std::collections::VecDeque;
 
 /// 被捡起以后飞向玩家几刻（`ItemPickupParticle.LIFE_TIME`）。
 const PICKUP: u32 = 3;
+
+/// 从一个实体看出去。
+#[derive(Clone, Copy, Debug)]
+pub struct Gaze {
+    /// 这一刻走完时脚在哪。
+    pub now: DVec3,
+    /// 这一帧的眼睛。
+    pub eye: DVec3,
+    /// 偏航、俯仰，这一刻走完时的。
+    pub turn: (f32, f32),
+}
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
 pub(super) struct Body {
@@ -248,6 +260,20 @@ impl Entities {
         self.mobs.find(id).ok().map(|i| &self.mobs.of[i])
     }
 
+    /// 这个实体在哪、从哪看、朝哪看；手里没有它是 None。
+    pub fn gaze(&self, id: EntityId, pt: f64) -> Option<Gaze> {
+        match id {
+            EntityId::Mob(n) => self.mob(n).map(|m| Gaze { now: m.pos, eye: m.eye_at(pt), turn: (m.head, m.pitch) }),
+            EntityId::Player(n) => {
+                let p = &self.people.list().iter().find(|p| p.id == n)?.player;
+                Some(Gaze { now: p.pos, eye: p.pos_at(pt) + DVec3::Y * p.eye_height_at(pt as f32) as f64, turn: (p.y_rot, p.x_rot) })
+            }
+            // 掉落物高 0.25
+            EntityId::Item(n) => self.drops.find(n).ok().map(|i| &self.drops.of[i]).map(|d| Gaze { now: d.pos, eye: d.old.lerp(d.pos, pt) + DVec3::Y * 0.25 * 0.85, turn: (0.0, 0.0) }),
+            EntityId::Thing(_) => None,
+        }
+    }
+
     pub fn tick(&mut self) {
         self.people.tick();
         for (m, items) in self.mobs.of.iter().zip(&mut self.mobs.states) {
@@ -346,8 +372,8 @@ impl Entities {
                 Ok(i) => Some(&mut self.shots.bodies[i]),
                 Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
             },
-            // 物件归 `replica::object`
-            (Class::Object | Class::Knot, _) => None,
+            // 物件归 `replica::object`，展示实体归 `replica::display`
+            (Class::Object | Class::Knot | Class::Display, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
@@ -375,7 +401,8 @@ impl Entities {
             self.shift(p.entity_id, [0.0; 3], Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundRotateHead>() {
             if let Some(b) = self.body(p.entity_id) {
-                b.look(p.y_head_rot);
+                // 收到的在 ±180 以内；挑离现在最近的一圈，转过去时数接得上
+                b.look(b.turn[1] + wrap(p.y_head_rot - b.turn[1]));
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
@@ -403,7 +430,7 @@ impl Entities {
                         self.shots.remove(id);
                         self.pails.remove(id);
                     }
-                    (Class::Object | Class::Knot, _) => {}
+                    (Class::Object | Class::Knot | Class::Display, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
             }
@@ -446,7 +473,7 @@ impl Entities {
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, DropState::default()),
             (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, Glide::default()),
-            (Class::Object | Class::Knot, _) => {}
+            (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
     }
@@ -497,7 +524,7 @@ impl Entities {
                     n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
                 }
             }
-            (Class::Object | Class::Knot, _) => {}
+            (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())

@@ -168,6 +168,9 @@ impl App {
             for (kind, value) in &e.payloads {
                 self.camera.game.lv.hooks.handle_client_payload(*kind, value);
             }
+            if let Some(net) = e.wires {
+                self.camera.game.lv.wirenet = net;
+            }
         }
     }
 

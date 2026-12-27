@@ -23,9 +23,14 @@ struct Kept {
     /// 收到了位置还没放。
     news: bool,
     glide: Glide,
+    /// 出现以后走过几刻，数到 [`FLASH`] 为止。
+    age: u8,
     /// 状态跟着在后面的包里。
     thing: Option<Thing>,
 }
+
+/// 一道闪电亮几刻。再闪一次换了种子，是新的一个。
+const FLASH: u8 = 2;
 
 #[derive(Default)]
 pub struct Objects {
@@ -86,6 +91,16 @@ impl Objects {
         }
     }
 
+    /// 走完一刻、包收完以后：这一刻有没有闪电照亮天空（`LightningBolt.tick` 的 `setSkyFlashTime`）。
+    pub fn flash(&mut self) -> bool {
+        let mut lit = false;
+        for o in self.of.values_mut().filter(|o| matches!(o.thing, Some(Thing::Bolt(_))) && o.age < FLASH) {
+            o.age += 1;
+            lit = true;
+        }
+        lit
+    }
+
     /// 一刻开头，在收这一刻的包之前：这一刻没再歪的树，画的时候不能又歪一遍。
     pub fn tick(&mut self) {
         for o in self.of.values_mut() {
@@ -100,7 +115,7 @@ impl Objects {
         let mine = |id: i32| if let (Class::Object, k) = unwire(id) { Some(k) } else { None };
         if let Some(p) = p.get::<ClientboundAddEntity>() {
             let Some(k) = mine(p.id) else { return false };
-            self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, news: false, glide: Glide::default(), thing: None });
+            self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, news: false, glide: Glide::default(), age: 0, thing: None });
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             let Some(k) = mine(p.id) else { return false };
             for v in &p.packed_items {

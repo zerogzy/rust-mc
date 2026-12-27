@@ -3,10 +3,11 @@
 use super::interest::{self, Interest};
 use game::Game;
 use protocol::game::entity::*;
-use protocol::game::motion::{ClientboundEntityMove, Pose};
+use protocol::game::motion::{ClientboundEntityMove, Pose, is_near, pack};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
 use std::collections::HashMap;
@@ -17,7 +18,7 @@ const RESYNC: u32 = 400;
 /// 不在 [`item`] 里的两项。
 pub const START: u8 = 100;
 pub const MOD_DATA: u8 = 101;
-/// 头朝哪。`rotate_head` 走不可靠通道又只在变了时发，丢了就一直歪着，所以放进状态里。
+/// 头朝哪，单人和发绝对位置时用，别的时候在移动的包里。`rotate_head` 走不可靠通道又只在变了时发，丢了就一直歪着，所以放进状态里。
 pub const HEAD: u8 = 102;
 
 /// 值怎么编（原版的 `EntityDataSerializers`，编号是自己的）。
@@ -42,6 +43,8 @@ pub enum Class {
     Object = 4,
     /// 柱子上的绳结，编号是拴在上面的随便哪只生物的。只用在客户端点它的包里。
     Knot = 5,
+    /// 命令实体：展示实体、`interaction`、标记这些（`sim::commands::Thing`）。
+    Display = 6,
 }
 
 /// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
@@ -59,7 +62,29 @@ pub fn unwire(id: i32) -> (Class, u32) {
         2 => (Class::Shot, n),
         3 => (Class::Player, PLAYER.wrapping_sub(n)),
         5 => (Class::Knot, n),
+        6 => (Class::Display, n),
         _ => (Class::Object, n),
+    }
+}
+
+/// 命令认得的实体在线上的编号。
+pub fn whose(id: EntityId) -> i32 {
+    match id {
+        EntityId::Player(n) => wire(Class::Player, n),
+        EntityId::Mob(n) => wire(Class::Mob, n),
+        EntityId::Item(n) => wire(Class::Drop, n),
+        EntityId::Thing(n) => wire(Class::Display, n),
+    }
+}
+
+/// [`whose`] 的反面；命令不认的是 None。
+pub fn who(id: i32) -> Option<EntityId> {
+    match unwire(id) {
+        (Class::Player, n) => Some(EntityId::Player(n)),
+        (Class::Mob, n) => Some(EntityId::Mob(n)),
+        (Class::Drop, n) => Some(EntityId::Item(n)),
+        (Class::Display, n) => Some(EntityId::Thing(n)),
+        (Class::Shot | Class::Object | Class::Knot, _) => None,
     }
 }
 
@@ -143,29 +168,46 @@ pub(super) struct Track {
     pub(super) since: u32,
     /// 动了还没发的，一刻一步。
     path: Vec<PositionStep>,
+    /// 头：告诉过他的、现在的。头不单独转的（玩家、东西）一直是 0。
+    head: [f32; 2],
 }
 
 impl Track {
     /// 刚用 `add_entity` 发过去的。
     pub(super) fn new(pos: DVec3, turn: [f32; 2], on_ground: bool) -> Track {
-        Track { pos, turn, on_ground, since: 0, path: Vec::new() }
+        Track { pos, turn, on_ground, since: 0, path: Vec::new(), head: [0.0; 2] }
+    }
+
+    /// 头也另转的，刚发过去时朝 `head`。
+    fn with_head(self, head: f32) -> Track {
+        Track { head: [head; 2], ..self }
+    }
+
+    fn is_head_turned(&self) -> bool {
+        pack(self.head[0]) != pack(self.head[1])
     }
 
     /// 挪了、转了就发，`every` 刻发一次，中间几刻的位置一起带上；`hurry` = 有别的状态要发，不等了（`ServerEntity.sendChanges`）。
     /// 返回这一刻轮没轮到发。
     /// 走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着（openspec 变更 entity-drift）。
-    /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2）；单人的不编码，发绝对的。
-    /// 头朝哪不在这里，见 [`HEAD`]。
+    /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2），照原版取整，头也在里面
+    /// （openspec 变更 net-vanilla-precision）；单人的不编码，发绝对的，一位不差。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
         let stale = self.is_stale();
-        if self.path.is_empty() && !stale && (self.pos, self.turn, self.on_ground) == (pos, turn, on_ground) {
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
+        let still = if to.is_memory_connection() {
+            (self.pos, self.turn) == (pos, turn)
+        } else {
+            is_near(&from, &Pose { pos: pos.to_array(), turn }) && !self.is_head_turned()
+        };
+        if self.path.is_empty() && !stale && still && self.on_ground == on_ground {
             return hurry || self.since.is_multiple_of(every);
         }
         self.path.push(PositionStep { position: pos.to_array(), tick_offset: self.path.len() as i32 + 1 });
         if (self.path.len() as u32) < every && !hurry && !stale {
             return false;
         }
-        self.ship(id, pos, turn, on_ground, to);
+        self.ship(id, pos, turn, on_ground, false, to);
         true
     }
 
@@ -184,27 +226,47 @@ impl Track {
         self.since >= RESYNC
     }
 
-    /// 不管变没变都发，只发现在的。
+    /// 不管变没变都发，只发现在的，一位不差：客户端从这里自己往前算。
     pub(super) fn put(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
         self.path.clear();
         self.path.push(PositionStep { position: pos.to_array(), tick_offset: 1 });
-        self.ship(id, pos, turn, on_ground, to);
+        self.ship(id, pos, turn, on_ground, true, to);
     }
 
-    /// 攒着的路发出去，最后一步就是 `pos`。
-    fn ship(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
-        let stale = self.is_stale();
-        let path = std::mem::take(&mut self.path);
+    /// 攒着的路发出去，最后一步就是 `pos`。`exact` = 不取整，头不带在里面。
+    fn ship(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, exact: bool, to: &ConnectionHandle) {
         let from = Pose { pos: self.pos.to_array(), turn: self.turn };
-        let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::between(id, from, &path, turn, on_ground) };
+        let path = std::mem::take(&mut self.path);
+        let head = (!exact && self.is_head_turned()).then(|| pack(self.head[1]));
+        let short = if self.is_stale() || to.is_memory_connection() {
+            None
+        } else if exact {
+            ClientboundEntityMove::between(id, from, &path, turn, on_ground)
+        } else {
+            ClientboundEntityMove::near(id, from, &path, turn, head, on_ground)
+        };
+        let mut told = self.head[0];
         let _ = if let Some(short) = short {
+            if head.is_some() {
+                told = self.head[1];
+            }
             to.send(short)
         } else {
             let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
             let [y_rot, x_rot] = turn;
             to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
         };
-        *self = Track::new(pos, turn, on_ground);
+        *self = Track { head: [told, self.head[1]], ..Track::new(pos, turn, on_ground) };
+    }
+
+    /// 轮到发了，移动的包里又没带上头的：返回头朝哪，写进状态（[`HEAD`]）。
+    fn untold_head(&mut self, to: &ConnectionHandle) -> Option<f32> {
+        let [told, now] = self.head;
+        let turned = if to.is_memory_connection() { told != now } else { self.is_head_turned() };
+        turned.then(|| {
+            self.head[0] = now;
+            now
+        })
     }
 }
 
@@ -221,7 +283,6 @@ struct Entry {
     own: u32,
     kind: Kind,
     at: Track,
-    head: f32,
     items: Items,
     link: i32,
     /// 背上坐着的玩家，线上的编号。
@@ -311,7 +372,7 @@ impl Seen {
                 if start != Start::default() {
                     changed.push(put_start(start));
                 }
-                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, riders: Vec::new(), data: Vec::new(), start, stamp })
+                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground).with_head(m.head), items: blank(), link: NO_LINK, riders: Vec::new(), data: Vec::new(), start, stamp })
             }
         };
         e.stamp = stamp;
@@ -331,10 +392,12 @@ impl Seen {
             changed.push(DataValue { id: MOD_DATA, serializer: serializer::BYTES, value: self.buf.clone().into() });
         }
         // 转头不算状态变了，跟着位置的间隔发
-        if e.at.follow(id, m.pos, turn, m.on_ground, (every, !changed.is_empty()), to) && e.head != m.head {
-            e.head = m.head;
+        e.at.head[1] = m.head;
+        if e.at.follow(id, m.pos, turn, m.on_ground, (every, !changed.is_empty()), to)
+            && let Some(head) = e.at.untold_head(to)
+        {
             let mut o = FriendlyByteBuf::new();
-            o.write_float(m.head);
+            o.write_float(head);
             changed.push(DataValue { id: HEAD, serializer: serializer::FLOAT, value: o.into_vec().into() });
         }
         if !changed.is_empty() {
