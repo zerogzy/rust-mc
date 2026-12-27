@@ -156,6 +156,7 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    entities: server::sync::block_entity::Reader,
     /// 告示牌正面第一行的字。
     signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
@@ -183,7 +184,7 @@ impl Chunks {
             self.cols.insert(at, col);
             self.loads.push(at);
         } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
-            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+            for (at, entity) in self.entities.read(b.body.bytes()).unwrap() {
                 match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
                     Some(text) => self.signs.insert(at, text),
                     None => self.signs.remove(&at),

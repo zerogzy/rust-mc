@@ -11,6 +11,7 @@ pub mod item;
 pub mod level;
 pub mod object;
 pub mod own;
+mod patch;
 pub mod player;
 pub mod walk;
 
