@@ -18,6 +18,7 @@ pub mod java_home;
 mod menu;
 mod mob;
 mod native;
+mod payload;
 mod register;
 mod render;
 mod seat;

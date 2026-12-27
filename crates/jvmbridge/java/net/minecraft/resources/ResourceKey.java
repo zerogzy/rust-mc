@@ -1,8 +1,10 @@
 package net.minecraft.resources;
 
+import io.netty.buffer.ByteBuf;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.StreamCodec;
 
 /** 同一个注册表、同一个名字总是同一个对象，可以用 == 比。 */
 public class ResourceKey<T> {
@@ -22,6 +24,10 @@ public class ResourceKey<T> {
     private static <T> ResourceKey<T> create(Identifier registryName, Identifier identifier) {
         return (ResourceKey<T>) ALL.computeIfAbsent(
                 new Pair(registryName, identifier), pair -> new ResourceKey<>(pair.registry, pair.identifier));
+    }
+
+    public static <T> StreamCodec<ByteBuf, ResourceKey<T>> streamCodec(ResourceKey<? extends Registry<T>> registryName) {
+        return Identifier.STREAM_CODEC.map(name -> create(registryName, name), ResourceKey::identifier);
     }
 
     public static <T> ResourceKey<T> create(ResourceKey<? extends Registry<T>> registryName, Identifier location) {

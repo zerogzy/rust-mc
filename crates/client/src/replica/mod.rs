@@ -211,6 +211,8 @@ impl Local {
             for (kind, value) in game.lv.hooks.take_payloads_to_server() {
                 server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
             }
+            // 影子这边的事件里模组以为自己是服务端，发给客户端的不算
+            game.lv.hooks.take_payloads_to_client();
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), w);
