@@ -45,6 +45,8 @@ pub struct ServerPlayer {
     pub seen: Seen,
     /// 等着确认的挖和放。
     acks: Acks,
+    /// 他说的，下一次攻击时画面上的生物在第几刻；0 = 没说。
+    aimed: f64,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
 }
@@ -177,7 +179,7 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), aimed: 0.0, listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -218,6 +220,11 @@ impl Server {
 
     /// 同 [`Self::requests`]，`host` 是专用服务器的名单和连接。
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
+        if !self.inbox.is_empty() {
+            // 用传输层量的：保活 15 秒才量一次，还要慢慢平均。WebSocket 头一次 ping 回来之前当 0
+            let rtt = |p: &ServerPlayer| p.connection.transport().stats().rtt.unwrap_or_default();
+            game.past.set_rtt(self.players.iter().filter(|p| !p.connection.is_memory_connection()).filter_map(|p| Some((p.id?, rtt(p)))));
+        }
         for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
             let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
@@ -244,10 +251,13 @@ impl Server {
                 }
             };
             match (request, p.id) {
+                (Request::Aimed(tick), _) => p.aimed = tick,
                 (Request::Action { action, sequence }, id) => {
+                    // 只管紧跟着的那一个动作
+                    let seen = std::mem::take(&mut p.aimed);
                     if let Some(id) = id {
                         game.as_player(id, |g| {
-                            if let Some(action) = play::accept(g, action) {
+                            if let Some(action) = play::accept(g, action, seen, &*w) {
                                 g.act(action, w);
                             }
                         });
@@ -416,6 +426,10 @@ impl Server {
     fn compare(&mut self, game: &mut Game, ticked: bool) {
         self.player_list();
         game.lv.name_objects();
+        // 单人的攻击不经过网络，不用记
+        if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
+            game.past.record(&game.mobs);
+        }
         for p in &mut self.players {
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {

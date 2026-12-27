@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use game::{Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
-use protocol::game::player::{PlayerActionAction, ServerboundAttack, ServerboundPlayerAction};
+use protocol::game::player::{PlayerActionAction, ServerboundAttack, ServerboundAttackTime, ServerboundPlayerAction};
 use protocol::{GameProfile, ServerEvent, Uuid};
 use server::sync::entity::{Class, wire};
 use server::{EmbeddedHooks, Server};
@@ -48,6 +48,8 @@ struct Stage {
     yi: u32,
     /// 服务器收到的：打了谁；挖方块的动作。
     attacks: Vec<i32>,
+    /// 每次攻击前说的画面上是第几刻（openspec 变更 lag-compensation）。
+    times: Vec<u32>,
     digs: Vec<(PlayerActionAction, [i32; 3])>,
 }
 
@@ -85,7 +87,7 @@ impl Stage {
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
 
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
-        let mut stage = Stage { g, w: flat(), store, s, c, ground: flat(), fx, yi, attacks: Vec::new(), digs: Vec::new() };
+        let mut stage = Stage { g, w: flat(), store, s, c, ground: flat(), fx, yi, attacks: Vec::new(), times: Vec::new(), digs: Vec::new() };
         // 收到以后的下一刻才对着他算准星，所以多走几刻
         stage.run(5);
         stage
@@ -97,6 +99,9 @@ impl Stage {
             let ServerEvent::Packet { packet, .. } = e else { continue };
             if let Some(a) = packet.get::<ServerboundAttack>() {
                 self.attacks.push(a.entity_id);
+            }
+            if let Some(t) = packet.get::<ServerboundAttackTime>() {
+                self.times.push(t.tick);
             }
             if let Some(a) = packet.get::<ServerboundPlayerAction>() {
                 self.digs.push((a.action, a.pos));
@@ -177,6 +182,26 @@ fn 指着别的玩家() {
     s.change(|g| g.player.set_mode(GameMode::Spectator));
     s.assert_between();
     s.assert_through("乙旁观");
+}
+
+// lag-compensation / 近战按玩家看到的那一刻判定：真的客户端打生物之前说画面上是第几刻，打玩家不说
+#[test]
+fn 打生物之前说第几刻() {
+    let mut s = Stage::new();
+    // 内存连接的服务器不说刻号，这里替它说
+    s.s.players[0].connection.send(protocol::game::entity::ClientboundMobTick { tick: 777 }).unwrap();
+    s.run(2);
+    s.hold_attack();
+    assert_eq!((s.attacks.len(), s.times.len()), (1, 0), "前提：打的是乙");
+
+    s.change(|g| g.player.pos.x += 20.0);
+    let cow = s.g.mobs.spawn(sim::mob::Kind::Cow, BETWEEN, false, false);
+    s.g.mobs.freeze = true;
+    s.c.game.player.x_rot = 25.0;
+    s.run(3);
+    s.hold_attack();
+    assert_eq!(s.attacks, [wire(Class::Mob, cow)], "前提：打的是牛");
+    assert_eq!(s.times, [777]);
 }
 
 // remote-world / 和别人一起玩：旁观的玩家不被指到，客户端自己也守着
