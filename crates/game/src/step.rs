@@ -264,7 +264,7 @@ impl Game {
         self.carry_tick(w);
         // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
         self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
-        self.steer_tick();
+        self.steer_tick(w);
         let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);
         self.own_events(w);
@@ -341,9 +341,15 @@ impl Game {
     }
 
     /// 骑着：按住空格蓄力、松开起跳。
-    fn steer_tick(&mut self) {
-        if self.ride.is_none() {
+    fn steer_tick<W: EditWorld>(&mut self, w: &W) {
+        let Some(id) = self.ride else {
+            if let Some(walk) = &mut self.walks {
+                walk.afoot();
+            }
             return;
+        };
+        if self.walks.is_some() {
+            return self.lead_tick(id, &Sight(w));
         }
         let k = self.hands_on.keys;
         let jump = if k.jump {
@@ -355,6 +361,15 @@ impl Game {
             let p = if n < 10.0 { n * 0.1 } else { 0.8 + 2.0 / (n - 9.0) * 0.1 };
             if n == 0.0 { 0.0 } else if p >= 0.9 { 1.0 } else { 0.4 + 0.4 * p / 0.9 }
         };
+        // 影子：只有听自己的才在这边走；下来等服务器说（原版的客户端也不自己下来）
+        if self.hands_on.outbox.is_some() {
+            if self.driving().is_some() {
+                let axis = |a: bool, b: bool| a as i32 as f32 - b as i32 as f32;
+                self.mobs.steer(id, self.player.y_rot, axis(k.left, k.right), axis(k.forward, k.backward), jump, true);
+                self.mobs.tick_ridden(&Sight(w), id);
+            }
+            return;
+        }
         self.steer(k, jump);
     }
 }

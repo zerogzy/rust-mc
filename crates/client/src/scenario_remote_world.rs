@@ -81,7 +81,7 @@ impl TempDir {
         dir
     }
 
-    fn start(&self) -> DedicatedServer {
+    pub(crate) fn start(&self) -> DedicatedServer {
         DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }
@@ -99,7 +99,7 @@ impl Drop for TempDir {
 }
 
 /// 服务器那边的 Alice；不在世界里是 None。
-fn person<R>(server: &mut DedicatedServer, f: impl FnOnce(&mut game::Game) -> R) -> Option<R> {
+pub(crate) fn person<R>(server: &mut DedicatedServer, f: impl FnOnce(&mut game::Game) -> R) -> Option<R> {
     let g = server.game_mut();
     let id = g.ids().into_iter().find(|&id| g.as_player(id, |g| g.cmd.me.name == "Alice") == Some(true))?;
     g.as_player(id, f)
@@ -125,8 +125,8 @@ fn set_block(server: &mut DedicatedServer, [x, y, z]: [i32; 3], name: &str) {
 // ---------------------------------------------------------------- 客户端
 
 /// Alice 的客户端，进了服务器的世界。
-struct Remote {
-    c: Controller,
+pub(crate) struct Remote {
+    pub(crate) c: Controller,
     st: Streamer,
     lod: LodStreamer,
     fx: crate::fx::Fx,
@@ -137,7 +137,7 @@ struct Remote {
 impl Remote {
     /// 从连接到进世界：`Multiplayer::join` 到 `take_ready`，再照 `App::start_remote`。`home` 放证书的指纹。
     #[track_caller]
-    fn enter(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
+    pub(crate) fn enter(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
@@ -194,7 +194,7 @@ impl Remote {
     }
 
     /// 只走客户端的一帧，正好一刻。
-    fn alone(&mut self) {
+    pub(crate) fn alone(&mut self) {
         // 自己不该生成，所以照 `App` 那样每帧都问一遍
         self.st.update_data(self.c.column(), (0.0, 0.0));
         self.deliver();
@@ -205,14 +205,14 @@ impl Remote {
     }
 
     /// 服务器一刻，客户端一帧。
-    fn frame(&mut self, server: &mut DedicatedServer) {
+    pub(crate) fn frame(&mut self, server: &mut DedicatedServer) {
         server.tick();
         self.alone();
         assert_eq!(self.c.replica.lost, None, "客户端断开了");
     }
 
     #[track_caller]
-    fn wait(&mut self, server: &mut DedicatedServer, what: &str, mut done: impl FnMut(&mut DedicatedServer, &Remote) -> bool) {
+    pub(crate) fn wait(&mut self, server: &mut DedicatedServer, what: &str, mut done: impl FnMut(&mut DedicatedServer, &Remote) -> bool) {
         let end = Instant::now() + LONG;
         loop {
             self.frame(server);
@@ -225,13 +225,13 @@ impl Remote {
         }
     }
 
-    fn pos(&self) -> DVec3 {
+    pub(crate) fn pos(&self) -> DVec3 {
         self.c.game.player.pos
     }
 
     /// 等人停稳，再等两边的位置一致。返回停在哪。
     #[track_caller]
-    fn settle(&mut self, server: &mut DedicatedServer) -> DVec3 {
+    pub(crate) fn settle(&mut self, server: &mut DedicatedServer) -> DVec3 {
         let (mut last, mut still) = (self.pos(), 0);
         // 比隔 20 刻报一次长，停下以后至少又报过一次
         self.wait(server, "客户端停稳", |_, r| {
@@ -245,7 +245,7 @@ impl Remote {
 
     /// 按住前进走出 3 格以上，松开。返回停在哪。
     #[track_caller]
-    fn walk(&mut self, server: &mut DedicatedServer) -> DVec3 {
+    pub(crate) fn walk(&mut self, server: &mut DedicatedServer) -> DVec3 {
         let from = self.settle(server);
         self.c.act(Act::Forward, true);
         self.wait(server, "往前走出 3 格", |_, r| r.pos().distance(from) > 3.0);

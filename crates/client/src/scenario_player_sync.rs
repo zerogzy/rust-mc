@@ -18,12 +18,12 @@ use sim::vitals::Cause;
 
 const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 
-struct Stage {
-    g: Game,
-    w: Flat,
+pub(crate) struct Stage {
+    pub(crate) g: Game,
+    pub(crate) w: Flat,
     s: Server,
     c: ClientConnection,
-    r: Replica,
+    pub(crate) r: Replica,
 }
 
 fn st(name: &str) -> Slot {
@@ -38,7 +38,7 @@ fn uuid(name: &str) -> Uuid {
 
 impl Stage {
     /// 甲站在原点。
-    fn new() -> Stage {
+    pub(crate) fn new() -> Stage {
         let mut g = Game::new(FEET, GameMode::Survival);
         (g.player.on_ground, g.spawned) = (true, true);
         g.set_me(Me::new("甲", uuid("甲").0));
@@ -47,7 +47,7 @@ impl Stage {
         Stage { g, w: Flat::default(), s, c, r: Replica::default() }
     }
 
-    fn join(&mut self, name: &str, pos: DVec3) -> u32 {
+    pub(crate) fn join(&mut self, name: &str, pos: DVec3) -> u32 {
         let mut s = Someone::new(Me::new(name, uuid(name).0), GameMode::Survival);
         s.player = Player::new(pos, GameMode::Survival);
         (s.player.on_ground, s.spawned) = (true, true);
@@ -57,7 +57,7 @@ impl Stage {
     }
 
     /// 所有人走一刻，发给甲，收进副本。
-    fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
         self.s.send(&mut self.g);
@@ -67,16 +67,16 @@ impl Stage {
         assert!(self.r.unknown.is_empty(), "有没人认的包：{:?}", self.r.unknown);
     }
 
-    fn on<R>(&mut self, id: u32, f: impl FnOnce(&mut Game, &mut Flat) -> R) -> R {
+    pub(crate) fn on<R>(&mut self, id: u32, f: impl FnOnce(&mut Game, &mut Flat) -> R) -> R {
         let w = &mut self.w;
         self.g.as_player(id, |g| f(g, w)).unwrap_or_else(|| panic!("{id} 应在场"))
     }
 
-    fn press(&mut self, id: u32, keys: Keys) {
+    pub(crate) fn press(&mut self, id: u32, keys: Keys) {
         self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }, w));
     }
 
-    fn copy(&self, id: u32) -> Option<&Person> {
+    pub(crate) fn copy(&self, id: u32) -> Option<&Person> {
         self.r.entities.people.list().iter().find(|p| p.id == id)
     }
 

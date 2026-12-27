@@ -157,6 +157,8 @@ impl Controller {
         g.mobs.list.extend_from_slice(self.replica.entities.mobs());
         g.mobs.pails.clear();
         g.mobs.pails.extend_from_slice(self.replica.entities.pails());
+        // 骑没骑着只听服务器的
+        g.ride = self.replica.entities.mounts.of(self.replica.own.id());
         self.interact.people.clear();
         self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
         if !g.player.alive() {
@@ -165,6 +167,11 @@ impl Controller {
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
         self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        if let Some(was) = &self.replica.entities.mounts.driving
+            && let Some(m) = g.mobs.get_mut(was.id)
+        {
+            m.resume(was);
+        }
         for p in self.predictor.out.drain(..) {
             // 发不出去的已经断了
             let _ = self.local.connection.send_any(p);
@@ -179,6 +186,10 @@ impl Controller {
         }
         if let Some(w) = self.replica.position.walk(p, keys) {
             let _ = to.send(w);
+        }
+        let mount = self.game.driving().and_then(|id| self.game.mobs.get(id)); // 自己驾驶的坐骑，这边算的才是权威的那一份
+        if let Some(r) = self.replica.entities.mounts.drove(mount) {
+            let _ = to.send(r);
         }
         self.send_actions();
     }
