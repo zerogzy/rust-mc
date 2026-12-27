@@ -220,6 +220,13 @@ impl Thing {
         t
     }
 
+    /// 客户端照收到的做一个，`rot` 是偏航、俯仰。
+    pub fn replica(id: u32, kind: ThingKind, pos: DVec3, rot: (f32, f32), data: &Compound) -> Self {
+        let mut t = Thing { yaw: rot.0, pitch: rot.1, ..Thing::new(id, kind, pos) };
+        t.load(data);
+        t
+    }
+
     /// 照种类和 SNBT 做一个命令实体，不放进世界（给画面的测试和预览用）。SNBT 读不懂时全用默认值。
     pub fn from_nbt(kind: ThingKind, pos: DVec3, nbt: &str) -> Self {
         let mut t = Thing::new(0, kind, pos);
@@ -390,6 +397,11 @@ impl Commands {
 
     pub fn things(&self) -> &[Thing] {
         &self.things
+    }
+
+    /// 联机的影子：整份换成收到的，按编号排好的。
+    pub fn show_things(&mut self, things: Vec<Thing>) {
+        self.things = things;
     }
 
     pub fn thing(&self, id: u32) -> Option<&Thing> {

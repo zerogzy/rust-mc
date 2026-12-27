@@ -7,6 +7,8 @@
 //! - `reopen`：接着退出世界再打开，箱子和石柱都在，截图。
 //! - `far`：接着在视距以外常加载的地方堆一座方塔，取消常加载，等那几列卸掉，远景里看得见，截图。
 //! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
+//! - `display`：接着召唤三种展示实体，改掉文字的那个，截图（openspec 变更 net-display）。
+//! - `posteffect`：再加上反色的后处理效果，截图。
 //!
 //! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
@@ -18,7 +20,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use world::AIR;
 
-const VIEWS: [&str; 6] = ["world", "chest", "dig", "reopen", "far", "lan"];
+const VIEWS: [&str; 8] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect"];
 const WORLD: &str = "rmc-test-beside";
 /// 一步最多等多久。
 const LIMIT: Duration = Duration::from_secs(60);
@@ -225,6 +227,29 @@ impl App {
             (5, "far") if self.seen(FAR) != "没加载" => Ok(Go::Again),
             (5, "far") => Ok(Go::Next),
             (6, "far") if p.since.elapsed() < SETTLE => Ok(Go::Again),
+            (2, "display" | "posteffect") => {
+                for line in [
+                    "/time set noon",
+                    "/summon text_display 1.5 66 5 {text:{text:\"没改过\",color:red},billboard:\"center\"}",
+                    "/summon item_display -1.5 66 5 {item:{id:\"minecraft:diamond_sword\",count:1},billboard:\"center\"}",
+                    "/summon block_display 3 64 5 {block_state:\"minecraft:diamond_block\"}",
+                    "/data merge entity @e[type=text_display,limit=1] {text:{text:\"改过的字\",color:gold}}",
+                ] {
+                    self.say_line(line);
+                }
+                if p.what == "posteffect" {
+                    self.say_line("/posteffect add @s minecraft:invert");
+                }
+                Ok(Go::Next)
+            }
+            (3, "display" | "posteffect") => {
+                let shown = &self.camera.replica.display;
+                let effects = (p.what == "posteffect") as usize;
+                match self.camera.game.cmd.engine.things().len() == 3 && shown.effects.len() == effects {
+                    true => Ok(Go::Next),
+                    false => Ok(Go::Again),
+                }
+            }
             (2, "lan") => {
                 self.say_line("/publish");
                 Ok(Go::Next)
