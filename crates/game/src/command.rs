@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, TitleCmd};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -42,35 +42,7 @@ pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
     k.cloned().unwrap_or_else(|| it.name.to_string())
 }
 
-/// 填参数：`%s` 依次换，`%1$s` 换第几个，`%%` 是 `%`；没有那个参数时原样留着（`TranslatableContents.decomposeTemplate`）。
-pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut next = 0;
-    let mut rest = s.as_str();
-    while let Some(i) = rest.find('%') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i + 1..];
-        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s"));
-        let (arg, len) = if rest.starts_with('%') {
-            (Some("%"), 1)
-        } else if rest.starts_with('s') {
-            next += 1;
-            (args.get(next - 1).map(AsRef::as_ref), 1)
-        } else if let Some(n) = nth {
-            (n.checked_sub(1).and_then(|n| args.get(n)).map(AsRef::as_ref), digits + 2)
-        } else {
-            (None, 0)
-        };
-        out.push_str(arg.unwrap_or("%"));
-        rest = &rest[if arg.is_some() { len } else { 0 }..];
-    }
-    out + rest
-}
-
-fn chat_color(color: Option<u32>) -> u32 {
-    color.map_or(WHITE, |c| 0xFF00_0000 | c)
-}
+pub use sim::text::fill;
 
 fn view(i: &crate::drops::ItemEntity) -> ItemView {
     ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
@@ -208,10 +180,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn teleported(&mut self) {
         self.g.moved();
     }
-    fn message(&mut self, text: String, color: Option<u32>) {
-        self.g.cmd.chat.push((text, chat_color(color)));
+    fn message(&mut self, text: Text) {
+        self.g.cmd.chat.push(text);
     }
-    fn title(&mut self, t: TitleCmd) {
+    fn title(&mut self, t: Titled) {
         self.g.cmd.titles.push(t);
     }
     fn dialog(&mut self, d: Option<std::sync::Arc<sim::commands::dialog::Dialog>>) {
@@ -220,8 +192,8 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn translate(&self, key: &str, args: &[String]) -> String {
         fill(self.g.cmd.words.get(key).cloned().unwrap_or_else(|| key.to_string()), args)
     }
-    fn item_name(&self, id: BlockId) -> String {
-        item_name_in(&self.g.cmd.words, id)
+    fn item_name(&self, id: BlockId) -> Text {
+        world::blocks::reg().item_of(id).map_or_else(Text::default, |it| Text::key(lang_key("item", it.name)))
     }
     fn more_usage(&self, level: PermissionLevel) -> Vec<(String, Vec<String>)> {
         self.g.mod_usage(level).into_iter().map(|(n, u)| (n, vec![u])).collect()
@@ -235,20 +207,20 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         };
         self.ids().into_iter().filter_map(who).map(|m| (m.id(), m.name.clone())).collect()
     }
-    fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
+    fn send_to(&mut self, id: u128, text: Text) -> bool {
         let chat = if self.g.present && self.g.cmd.me.id() == id {
             Some(&mut self.g.cmd.chat)
         } else {
             self.g.others.iter_mut().find(|o| o.present && o.me.id() == id).map(|o| &mut o.chat)
         };
-        chat.map(|c| c.push((text, chat_color(color)))).is_some()
+        chat.map(|c| c.push(text)).is_some()
     }
-    fn broadcast(&mut self, text: String, color: Option<u32>) {
+    fn broadcast(&mut self, text: Text) {
         for (id, _) in self.players() {
-            self.send_to(id, text.clone(), color);
+            self.send_to(id, text.clone());
         }
         if let Some(s) = &mut self.server {
-            s.log(Text::Literal(text));
+            s.log(text);
         }
     }
     fn player_limit(&self) -> i32 {
@@ -442,17 +414,11 @@ impl Game {
 
     /// 同 [`Self::run_line`]，`server` 是专用服务器的名单和连接。
     pub fn run_line_on(&mut self, line: &str, w: &mut impl EditWorld, server: Option<&mut dyn ServerHost>) -> Vec<Feedback> {
-        let words = self.cmd.words.clone();
-        self.run_line_with(line, w, server, &|key, args| fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args))
-    }
-
-    /// `tr` 翻译模组开的界面的标题。
-    fn run_line_with(&mut self, line: &str, w: &mut impl EditWorld, server: Option<&mut dyn ServerHost>, tr: Tr) -> Vec<Feedback> {
         let cmd = line.strip_prefix('/').unwrap_or(line).trim_start();
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
         let level = self.command_level();
         if self.mod_command(name) {
-            self.run_mod(cmd, w, tr)
+            self.run_mod(cmd, w)
         } else if self.cmd.engine.has_command(name, level) {
             self.with_server(w, server, |engine, host| engine.execute(host, cmd, level)).feedback
         } else {
@@ -464,10 +430,15 @@ impl Game {
     /// 同 [`Self::run_line`]，变成要显示的几行。`line` 是带 `/` 的原文，`tr` 给语言键和参数、返回翻译好的字。
     /// 给没有连接的地方用（只有 `Game` 的测试）；玩家发的走包，见 `server::Server::requests`。
     pub fn command(&mut self, line: &str, w: &mut impl EditWorld, tr: Tr) -> Lines {
-        let feedback = self.run_line_with(line, w, None, tr);
-        let mut lines = std::mem::take(&mut self.cmd.chat);
-        lines.extend(feedback.iter().map(|f| crate::mod_host::line(f, tr)));
-        lines
+        let feedback = self.run_line(line, w);
+        let said = std::mem::take(&mut self.cmd.chat).into_iter().map(|t| (t, WHITE));
+        let answers = feedback.into_iter().map(|f| match f {
+            Feedback::Success(t) => (t, WHITE),
+            Feedback::Failure(t) => (t, RED),
+        });
+        // 颜色：文字自己有就用它的，没有时成功白、失败红
+        let shown = |(t, plain): (Text, u32)| (t.outer_color().map_or(plain, |c| 0xFF00_0000 | c), t.named(tr).render(tr));
+        said.chain(answers).map(shown).map(|(color, s)| (s, color)).collect()
     }
 
     /// 是不是模组指令。

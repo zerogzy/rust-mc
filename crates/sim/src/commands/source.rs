@@ -5,7 +5,7 @@ use super::entity::{self, Entity, EntityId};
 use super::nbt::Tag;
 use super::path::NbtPath;
 use super::Host;
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use glam::DVec3;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -79,8 +79,8 @@ impl Source {
     }
 
     /// `getDisplayName`
-    pub fn name(&self, c: &super::Commands, host: &dyn Host) -> String {
-        self.entity.map_or_else(|| "Server".to_string(), |e| entity::display_name(c, host, e))
+    pub fn name(&self, c: &super::Commands, host: &dyn Host) -> Text {
+        self.entity.map_or_else(|| "Server".into(), |e| entity::display_name(c, host, e))
     }
 }
 

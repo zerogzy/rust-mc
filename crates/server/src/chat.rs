@@ -6,11 +6,13 @@ use protocol::game::commands::{ClientboundCommandSuggestions, ClientboundCommand
 use protocol::game::hud::{ClientboundClearTitles, ClientboundSetActionBarText, ClientboundSetSubtitleText, ClientboundSetTitleText, ClientboundSetTitlesAnimation};
 use protocol::game::login::{ClientCommandAction, ServerboundClientCommand};
 use protocol::game::player::ServerboundPlayerAbilities;
-use protocol::{AnyPacket, Component, GameProfile, Received};
-use sim::commands::TitleCmd;
+use game::Out;
+use protocol::{AnyPacket, Component, GameProfile, MAX_DEPTH, Received, Style};
+use sim::commands::Titled;
 use sim::commands::share::{SharedArg, SharedNode, SharedTree};
 use sim::hooks::command::{ChatFormatting, Feedback, Text};
-use std::borrow::Cow;
+use sim::text::{fill, item_key};
+use sim::uses::Arg;
 use std::sync::Arc;
 use world::id::Identifier;
 
@@ -63,20 +65,52 @@ pub fn is_allowed_chat_character(c: char) -> bool {
 
 /// 发给客户端的写法，语言键留给客户端翻译。
 pub fn component(text: &Text) -> Component {
-    match text {
-        Text::Literal(s) => Component::literal(s.clone()),
-        Text::Translatable { key, args } => Component::translatable_with(key, args.clone()),
-        Text::TranslatableWith { key, args } => Component::translatable_with(key, args.iter().map(component)),
-        Text::Joined(parts) => parts.iter().map(component).reduce(Component::append).unwrap_or_else(|| Component::literal("")),
-        Text::Styled { color, text } => component(text).with_color(color.rgb()),
-        Text::ItemName(stack) => match sim::item::title_text(stack.title) {
-            // 注册表不记是不是方块物品，都发 `item.`，客户端没有这一条时改查 `block.`（design.md D3）
-            "" => {
-                let (ns, path) = stack.name().split_once(':').unwrap_or(("minecraft", stack.name()));
-                Component::Translatable { key: Cow::Owned(format!("item.{ns}.{}", path.replace('/', "."))), args: Vec::new() }
-            }
-            title => Component::literal(title),
+    fn at(text: &Text, depth: u32) -> Component {
+        // 收的一方只认 MAX_DEPTH 层，再里面的写成原文；外面可能还要套一层颜色，多留一层
+        if depth + 2 >= MAX_DEPTH {
+            return Component::literal(text.render(&|key, args| fill(key.to_string(), args)));
+        }
+        let inner = |t: &Text| at(t, depth + 1);
+        match text {
+            Text::Literal(s) => Component::literal(s.clone()),
+            Text::Translatable { key, args } => Component::Translatable { key: key.clone(), args: args.iter().map(|s| inner(&Text::from(s))).collect() },
+            Text::TranslatableWith { key, args } => Component::Translatable { key: key.clone(), args: args.iter().map(inner).collect() },
+            Text::Joined(parts) if parts.is_empty() => Component::literal(""),
+            Text::Joined(parts) => Component::Compound(parts.iter().map(inner).collect()),
+            Text::Styled { style: s, text } => inner(text).with_style(Style {
+                color: s.color,
+                bold: s.bold,
+                italic: s.italic,
+                underlined: s.underlined,
+                strikethrough: s.strikethrough,
+                obfuscated: s.obfuscated,
+            }),
+            Text::OrElse { text, fallback } => Component::OrElse { text: Box::new(inner(text)), fallback: fallback.clone() },
+            // 注册表不记是不是方块物品，都发 `item.`，客户端没有这一条时改查 `block.`（net-commands design.md D3）
+            Text::ItemName(stack) => at(&sim::components::name_text(stack).unwrap_or_else(|| Text::key(item_key("item", stack.name()))), depth),
+        }
+    }
+    at(text, 0)
+}
+
+/// [`component`] 的反面，客户端用。
+pub fn text(c: &Component) -> Text {
+    match c {
+        Component::Literal(s) => Text::literal(s.clone()),
+        Component::Translatable { key, args } => Text::with(key.clone(), args.iter().map(text).collect()),
+        Component::Compound(parts) => Text::Joined(parts.iter().map(text).collect()),
+        Component::Styled { style: s, text: t } => Text::Styled {
+            style: sim::text::Style {
+                color: s.color,
+                bold: s.bold,
+                italic: s.italic,
+                underlined: s.underlined,
+                strikethrough: s.strikethrough,
+                obfuscated: s.obfuscated,
+            },
+            text: Box::new(text(t)),
         },
+        Component::OrElse { text: t, fallback } => Text::OrElse { text: Box::new(text(t)), fallback: fallback.clone() },
     }
 }
 
@@ -89,29 +123,36 @@ pub fn feedback(f: &Feedback) -> Component {
     }
 }
 
-/// 权威一侧已经写成字的一行，颜色是 0xAARRGGBB；白的不写颜色。
-pub fn line(text: String, color: u32) -> Component {
-    let c = Component::literal(text);
-    if color == game::command::WHITE { c } else { c.with_color(color & 0xFF_FFFF) }
-}
-
 pub fn system(content: Component) -> ClientboundSystemChat {
     ClientboundSystemChat { content, overlay: false }
 }
 
 /// 照 `TitleCommand`。
-pub fn title(t: TitleCmd) -> AnyPacket {
-    let text = |s: String, color: Option<u32>| match color {
-        Some(c) => Component::literal(s).with_color(c),
-        None => Component::literal(s),
-    };
+pub fn title(t: &Titled) -> AnyPacket {
     match t {
-        TitleCmd::Title(s, c) => Arc::new(ClientboundSetTitleText { text: text(s, c) }),
-        TitleCmd::Subtitle(s, c) => Arc::new(ClientboundSetSubtitleText { text: text(s, c) }),
-        TitleCmd::Actionbar(s, c) => Arc::new(ClientboundSetActionBarText { text: text(s, c) }),
-        TitleCmd::Times(fade_in, stay, fade_out) => Arc::new(ClientboundSetTitlesAnimation { fade_in, stay, fade_out }),
-        TitleCmd::Clear => Arc::new(ClientboundClearTitles { reset_times: false }),
-        TitleCmd::Reset => Arc::new(ClientboundClearTitles { reset_times: true }),
+        Titled::Title(t) => Arc::new(ClientboundSetTitleText { text: component(t) }),
+        Titled::Subtitle(t) => Arc::new(ClientboundSetSubtitleText { text: component(t) }),
+        Titled::Actionbar(t) => Arc::new(ClientboundSetActionBarText { text: component(t) }),
+        &Titled::Times(fade_in, stay, fade_out) => Arc::new(ClientboundSetTitlesAnimation { fade_in, stay, fade_out }),
+        Titled::Clear => Arc::new(ClientboundClearTitles { reset_times: false }),
+        Titled::Reset => Arc::new(ClientboundClearTitles { reset_times: true }),
+    }
+}
+
+/// 快捷栏上方的一句提示；不是提示的返回 None。
+pub fn hint(out: &Out) -> Option<Text> {
+    let arg = |a: &Arg| match a {
+        Arg::Item(id) => world::blocks::reg().item_of(*id).map_or_else(Text::default, |it| Text::key(item_key("item", it.name))),
+        Arg::Num(n) => Text::from(*n),
+        Arg::Tenths(n) => Text::Literal(format!("{}.{}", n / 10, n % 10)),
+        Arg::Key(k) => Text::key(*k),
+        Arg::Text(s) => Text::from(s),
+    };
+    match out {
+        Out::Say(key, args) => Some(Text::with(*key, args.iter().map(arg).collect())),
+        // `@` 开头的是语言键
+        Out::Note(key, args) => Some(Text::with(*key, args.iter().map(|a| a.strip_prefix('@').map_or_else(|| Text::from(a), |k| Text::key(k.to_string()))).collect())),
+        _ => None,
     }
 }
 
@@ -197,8 +238,35 @@ mod tests {
         let gold = t.color(ChatFormatting::Gold);
         assert_eq!(feedback(&Feedback::Failure(gold.clone())).color(), Some(0xFFAA00));
         assert_eq!(feedback(&Feedback::Success(gold)).color(), Some(0xFFAA00));
-        assert_eq!(line("x".into(), 0xFFFF_FFFF), Component::literal("x"));
-        assert_eq!(line("x".into(), 0xFF12_3456).color(), Some(0x12_3456));
+        assert_eq!(component(&Text::literal("x")), Component::literal("x"));
+        assert_eq!(component(&Text::literal("x").tinted(Some(0x12_3456))).color(), Some(0x12_3456));
+    }
+
+    #[test]
+    fn text_survives_the_trip() {
+        let style = sim::text::Style { color: Some(1), bold: Some(true), italic: Some(false), ..Default::default() };
+        let parts = Text::Joined(vec![Text::literal("a").styled(style), Text::with("k", vec![Text::key("b"), "c".into()])]);
+        let t = Text::OrElse { text: Box::new(Text::with("top", vec![parts])), fallback: "%s".into() };
+        assert_eq!(text(&component(&t)), t);
+    }
+
+    /// 套得太深的，收的一方也读得了：里面的写成原文。
+    #[test]
+    fn deep_text_is_cut_to_what_the_client_reads() {
+        fn depth(c: &Component) -> u32 {
+            let inner = match c {
+                Component::Literal(_) => return 1,
+                Component::Translatable { args, .. } => args.iter().map(depth).max(),
+                Component::Compound(parts) => parts.iter().map(depth).max(),
+                Component::Styled { text, .. } | Component::OrElse { text, .. } => Some(depth(text)),
+            };
+            1 + inner.unwrap_or(0)
+        }
+        let deep = (0..40).fold(Text::literal("芯"), |t, _| Text::with("k %s", vec![t]));
+        let c = feedback(&Feedback::Failure(deep.clone()));
+        assert!(depth(&c) <= MAX_DEPTH, "{}", depth(&c));
+        let tr = |key: &str, args: &[String]| fill(key.to_string(), args);
+        assert_eq!(text(&c).render(&tr), deep.render(&tr), "字一个不少");
     }
 
     /// 整棵树换成包再换回来不变，而且包能编码。

@@ -72,6 +72,8 @@ mod scenario_world_rules;
 #[cfg(test)]
 mod scenario_net_hud;
 #[cfg(test)]
+mod scenario_net_text;
+#[cfg(test)]
 mod scenario_tick_rate;
 #[cfg(test)]
 mod ui_stage;
@@ -1952,7 +1954,7 @@ impl App {
             g.message = (t, 60);
         }
         if let (Some(t), Some(g)) = (self.camera.game.hands_on.note.take(), self.gui.as_mut()) {
-            g.message = (t, 60);
+            g.message = (t.named(&|k, a| commands::fill(g.tr(k), a)).render(&|k, a| commands::fill(g.tr(k), a)), 60);
         }
         if let Some(g) = self.gui.as_mut() {
             if let Some((k, args)) = self.camera.note.take() {

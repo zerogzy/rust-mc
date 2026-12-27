@@ -78,7 +78,7 @@ pub struct Controller {
     pub note: Option<(&'static str, Vec<String>)>,
     pub tips: Vec<&'static str>,
     /// 权威一侧开了随身的界面、要关掉开着的界面，等 `App` 取走。
-    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<String>)>,
+    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<sim::text::Text>)>,
     pub close: bool,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],

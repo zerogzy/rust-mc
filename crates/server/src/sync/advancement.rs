@@ -1,6 +1,7 @@
 //! 刚完成的进度（openspec 变更 net-scoreboard）。照 `PlayerAdvancements.flushDirty`，只发要弹提示的：
 //! 客户端还没有进度界面，整棵树用不上。
 
+use crate::chat::{component, text};
 use protocol::game::recipes::*;
 use protocol::game::types::ItemStack;
 use protocol::{CodecError, Component};
@@ -22,7 +23,7 @@ pub fn write(list: Vec<Toast>, lv: &Level) -> ClientboundUpdateAdvancements {
         .filter_map(named)
         .map(|(id, t)| {
             let display = AdvancementDisplay {
-                title: Component::literal(t.title),
+                title: component(&t.title),
                 description: Component::literal(""),
                 icon: t.icon.map_or(ItemStack::EMPTY, |s| crate::stack::write(&s, lv)),
                 ty: AdvancementType::ALL[t.frame as usize],
@@ -45,8 +46,7 @@ pub fn read(p: &ClientboundUpdateAdvancements, mut icon: impl FnMut(&ItemStack) 
         let Some((_, got)) = p.progress.iter().find(|(id, _)| *id == a.id) else { continue };
         let met = |name: &String| got.iter().any(|(n, at)| n == name && at.is_some());
         if a.requirements.iter().all(|any| any.iter().any(met)) {
-            let title = super::scoreboard::line(&d.title).to_string();
-            out.push(Toast { id: a.id.to_string(), icon: icon(&d.icon)?, title, frame: FRAMES[d.ty as usize] });
+            out.push(Toast { id: a.id.to_string(), icon: icon(&d.icon)?, title: text(&d.title), frame: FRAMES[d.ty as usize] });
         }
     }
     Ok(out)

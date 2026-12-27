@@ -72,13 +72,12 @@ impl DedicatedServer {
     pub(super) fn report_sprint(&mut self) {
         let lv = &mut self.level.game.lv;
         let Some((per_second, per_tick)) = lv.tick.report.take() else { return };
-        let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];
-        let message = Text::TranslatableWith { key: "commands.tick.sprint.report", args };
+        let message = Text::with("commands.tick.sprint.report", vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)]);
         self.state.log(message.clone());
         if !self.state.console_informs_admins() || !lv.game_rules.on(Rule::SEND_COMMAND_FEEDBACK) {
             return;
         }
-        let line = chat::component(&Text::TranslatableWith { key: "chat.type.admin", args: vec![Text::Literal("Server".into()), message] });
+        let line = chat::component(&Text::with("chat.type.admin", vec![Text::literal("Server"), message]));
         for p in &self.state.online {
             if self.state.player_list.is_op(&p.profile) {
                 let _ = p.connection.send(chat::system(line.clone()));

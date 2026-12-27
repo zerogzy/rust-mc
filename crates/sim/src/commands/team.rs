@@ -1,11 +1,12 @@
 //! 队伍，照原版 26.3 `world/scores/PlayerTeam`、`Scoreboard` 里和队伍有关的部分（openspec 变更 commands-scoreboard design.md D2）。
 //! 成员按记分板里的名字记：玩家是名字，别的实体是 UUID。
 
-use super::component::{self, Line};
+use super::component;
 use super::entity::EntityId;
 use super::scoreboard::Scoreboard;
 use super::{Commands, Host};
 use crate::mob::teams::CollisionRule;
+use crate::text::Text;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -35,11 +36,11 @@ impl Visibility {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Team {
-    pub display: Line,
+    pub display: Text,
     /// `TeamColor` 的名字。
     pub color: Option<String>,
-    pub prefix: Line,
-    pub suffix: Line,
+    pub prefix: Text,
+    pub suffix: Text,
     pub friendly_fire: bool,
     pub see_friendly_invisibles: bool,
     pub nametag_visibility: Visibility,
@@ -51,10 +52,10 @@ pub struct Team {
 impl Default for Team {
     fn default() -> Self {
         Self {
-            display: Line::default(),
+            display: Text::default(),
             color: None,
-            prefix: Line::default(),
-            suffix: Line::default(),
+            prefix: Text::default(),
+            suffix: Text::default(),
             friendly_fire: true,
             see_friendly_invisibles: true,
             nametag_visibility: Visibility::Always,
@@ -89,17 +90,14 @@ impl Team {
         self.color.as_deref().and_then(component::color)
     }
 
-    /// `getFormattedDisplayName`：`[显示名]`
-    pub fn shown(&self) -> String {
-        format!("[{}]", self.display)
+    /// `getFormattedDisplayName`：`[显示名]`，队伍的颜色。
+    pub fn shown(&self) -> Text {
+        self.display.clone().bracketed().tinted(self.rgb())
     }
 
     /// `getFormattedName`：前缀、名字、后缀，没有颜色的用队伍的颜色。
-    pub fn format(&self, name: &Line) -> Line {
-        let mut l = self.prefix.clone();
-        l.append(name);
-        l.append(&self.suffix);
-        l.tinted(self.rgb())
+    pub fn format(&self, name: Text) -> Text {
+        Text::joined(vec![self.prefix.clone(), name, self.suffix.clone()]).tinted(self.rgb())
     }
 }
 

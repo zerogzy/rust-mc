@@ -1,10 +1,10 @@
 //! 记分板和血条（openspec 变更 net-scoreboard）。照 `ServerScoreboard`、`ServerBossEvent`：只发有显示位置的记分项。
 //! 两个方向的转换都在这里，客户端的那一半在 `client/src/replica/hud.rs`。
 
+use crate::chat::{component, text};
 use game::Game;
 use protocol::game::scoreboard as wire;
-use protocol::{Component, ConnectionHandle, Uuid};
-use sim::commands::Line;
+use protocol::{ConnectionHandle, Uuid};
 use sim::commands::display::BossBar;
 use sim::commands::scoreboard::{Change, NumberFormat, ObjectiveShown, ScoreShown, Scoreboard};
 use sim::commands::team::{Team, Visibility};
@@ -78,31 +78,6 @@ fn look(b: &BossBar) -> wire::BossBar {
     wire::BossBar { name: component(&b.name), progress: b.progress(), color: wire::BossBarColor::ALL[b.color], overlay: wire::BossBarOverlay::ALL[b.style], properties: 0 }
 }
 
-/// 一行带颜色的字。
-pub fn component(l: &Line) -> Component {
-    let one = |(s, color): &(String, Option<u32>)| {
-        let c = Component::literal(s.clone());
-        color.map_or(c.clone(), |rgb| c.with_color(rgb))
-    };
-    l.0.iter().map(one).reduce(Component::append).unwrap_or_else(|| Component::literal(""))
-}
-
-/// [`component`] 的反面。
-pub fn line(c: &Component) -> Line {
-    fn walk(c: &Component, color: Option<u32>, out: &mut Line) {
-        match c {
-            Component::Literal(s) if s.is_empty() => {}
-            Component::Literal(s) => out.0.push((s.clone(), color)),
-            Component::Translatable { key, .. } => out.0.push((key.to_string(), color)),
-            Component::Compound(parts) => parts.iter().for_each(|p| walk(p, color, out)),
-            Component::Styled { color, text } => walk(text, Some(*color), out),
-        }
-    }
-    let mut out = Line::default();
-    walk(c, None, &mut out);
-    out
-}
-
 /// 样式里只有颜色：没有是空的，有是三个字节。
 fn format_out(f: &NumberFormat) -> wire::NumberFormat {
     match f {
@@ -115,7 +90,7 @@ fn format_out(f: &NumberFormat) -> wire::NumberFormat {
 fn format_in(f: &wire::NumberFormat) -> NumberFormat {
     match f {
         wire::NumberFormat::Blank => NumberFormat::Blank,
-        wire::NumberFormat::Fixed(c) => NumberFormat::Fixed(line(c)),
+        wire::NumberFormat::Fixed(c) => NumberFormat::Fixed(text(c)),
         wire::NumberFormat::Styled(b) => NumberFormat::Styled(if let [r, g, b] = b[..] { Some(u32::from_be_bytes([0, r, g, b])) } else { None }),
     }
 }
@@ -155,9 +130,9 @@ fn team_out(t: &Team) -> wire::TeamParameters {
 
 fn team_in(p: &wire::TeamParameters) -> Team {
     Team {
-        display: line(&p.display_name),
-        prefix: line(&p.player_prefix),
-        suffix: line(&p.player_suffix),
+        display: text(&p.display_name),
+        prefix: text(&p.player_prefix),
+        suffix: text(&p.player_suffix),
         nametag_visibility: VISIBILITY[p.name_tag_visibility as usize],
         collision: COLLISION[p.collision_rule as usize],
         color: p.color.map(|c| COLORS[c as usize].into()),
@@ -224,7 +199,7 @@ pub fn read(p: &protocol::Received) -> Option<Vec<Change>> {
             ObjectiveMethod::Change(o) => (Some(o), false),
         };
         let to = to.map(|o| ObjectiveShown {
-            display: line(&o.display_name),
+            display: text(&o.display_name),
             render: if o.render_type == ObjectiveRenderType::Hearts { "hearts" } else { "integer" }.into(),
             format: o.number_format.as_ref().map(format_in),
         });
@@ -234,7 +209,7 @@ pub fn read(p: &protocol::Received) -> Option<Vec<Change>> {
         return Some(vec![Change::Slot(slot_in(p.slot), p.objective_name.clone())]);
     }
     if let Some(p) = p.get::<wire::ClientboundSetScore>() {
-        let to = ScoreShown { value: p.score, display: p.display.as_ref().map(line), format: p.number_format.as_ref().map(format_in) };
+        let to = ScoreShown { value: p.score, display: p.display.as_ref().map(text), format: p.number_format.as_ref().map(format_in) };
         return Some(vec![Change::Score { holder: p.owner.clone(), objective: p.objective_name.clone(), to: Some(to) }]);
     }
     if let Some(p) = p.get::<wire::ClientboundResetScore>() {

@@ -110,9 +110,9 @@ fn show_speed(c: &mut CommandContext, amount: Option<f32>) -> i32 {
             // 原件先变成 double 再乘 100、去掉小数：29% 显示 28
             let percent = (f64::from(m) * 100.0) as i32;
             let args = vec![name, Text::translatable("attribute.name.movement_speed", &[]), Text::Literal(percent.to_string())];
-            Text::TranslatableWith { key: "ftbessentials.speed_boost", args }
+            Text::with("ftbessentials.speed_boost", args)
         }
-        None => Text::TranslatableWith { key: "ftbessentials.speed_boost.none", args: vec![name] },
+        None => Text::with("ftbessentials.speed_boost.none", vec![name]),
     });
     1
 }

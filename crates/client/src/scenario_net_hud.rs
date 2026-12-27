@@ -5,7 +5,6 @@ use crate::camera::Controller;
 use crate::testkit::Flat;
 use glam::DVec3;
 use sim::border::Border;
-use sim::commands::Line;
 use sim::hooks::command::PermissionLevel;
 use sim::player::GameMode;
 
@@ -103,7 +102,7 @@ fn 血条跟着变() {
     for (line, n) in steps {
         p.run(line);
         let look = |b: &sim::commands::display::BossBar| (b.name.clone(), b.color, b.style, (b.progress() * 1000.0).round());
-        let theirs: Vec<(Line, usize, usize, f32)> = p.c.game.cmd.engine.boss_bars().map(look).collect();
+        let theirs: Vec<(sim::text::Text, usize, usize, f32)> = p.c.game.cmd.engine.boss_bars().map(look).collect();
         let mine: Vec<_> = p.c.replica.hud.bars.iter().map(look).collect();
         assert_eq!(theirs.len(), n, "前提：`{line}` 以后几条");
         assert_eq!(mine, theirs, "`{line}` 以后");
@@ -128,7 +127,8 @@ fn 进度提示弹一次() {
     p.run("advancement grant @s only t:a");
     p.tick();
     let toasts = std::mem::take(&mut p.c.replica.hud.toasts);
-    let seen: Vec<_> = toasts.iter().map(|t| (t.id.as_str(), t.icon.map(|s| s.name()), t.title.as_str(), t.frame)).collect();
+    let titles: Vec<String> = toasts.iter().map(|t| t.title.render(&|key, _| key.to_string())).collect();
+    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.id.as_str(), t.icon.map(|s| s.name()), title.as_str(), t.frame)).collect();
     assert_eq!(seen, [("t:a", Some("diamond"), "头一个", sim::commands::Frame::Goal)]);
     (0..5).for_each(|_| p.tick());
     assert_eq!(p.c.replica.hud.toasts, [], "只弹一次");
