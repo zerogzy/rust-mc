@@ -3513,6 +3513,7 @@ dependencies = [
  "assets",
  "earth",
  "image-webp",
+ "libm",
  "modapi",
  "sim",
  "trees",
