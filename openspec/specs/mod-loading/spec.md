@@ -164,7 +164,7 @@
 #### Scenario: 只装沉浸工程
 
 - **WHEN** 带 `--mods immersiveengineering` 启动
-- **THEN** 注册表里有 `immersiveengineering:coke_oven_brick` 之类沉浸工程的方块，没有枪械、家具、通用机械的
+- **THEN** 注册表里有 `immersiveengineering:coke_oven_brick` 之类沉浸工程的方块，没有家具、通用机械的
 
 #### Scenario: 少写了依赖
 
@@ -173,5 +173,5 @@
 
 #### Scenario: 按键不响应
 
-- **WHEN** 没装枪械和饰品栏，按默认绑给它们的 R 和 G
+- **WHEN** 没装枪械和饰品栏，按它们默认用的 R 和 G
 - **THEN** 查这两个键绑了哪些动作，都是空的
