@@ -17,11 +17,9 @@ pub struct Watch {
 impl Controller {
     /// 附着的实体这一帧在哪。手里没有它是 None。
     fn watched(&self, id: EntityId, pt: f64) -> Option<Gaze> {
-        // 命令实体还没有包，单人直接读世界
-        if let EntityId::Thing(n) = id
-            && !self.remote()
-        {
-            let t = self.game.cmd.engine.thing(n)?;
+        // 单人直接读世界，联机读收到的
+        if let EntityId::Thing(n) = id {
+            let t = if self.remote() { self.replica.display.things().find(|t| t.id == n) } else { self.game.cmd.engine.thing(n) }?;
             return Some(Gaze { now: t.pos, eye: t.pos + DVec3::Y * t.size().1 * 0.85, turn: (t.yaw, t.pitch) });
         }
         self.replica.entities.gaze(id, pt)
