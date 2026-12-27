@@ -29,6 +29,18 @@ impl<W: EditWorld> Takes<W> for Hands {
     }
 }
 
+/// 单人整帧走的时候的权威一半：点击也点得着 `interaction` 实体。
+pub struct Whole<'a> {
+    pub hands: &'a mut Hands,
+    pub engine: &'a mut sim::commands::Commands,
+}
+
+impl<W: EditWorld> Takes<W> for Whole<'_> {
+    fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut W, lv: &mut Level, b: &mut Beasts) -> ::game::Outcome {
+        self.hands.click(self.engine, a, p, inv, w, lv, b)
+    }
+}
+
 #[derive(Default)]
 pub struct Interact {
     attack_clicks: u32,

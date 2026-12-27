@@ -346,6 +346,8 @@ fn 摔十格掉七点血() {
     // 不用和平：和平每 20 刻回一点血
     let dir = TempDir::new("gamemode=survival\ndifficulty=easy");
     let mut server = dir.start();
+    // 掉的血只能是摔的，不能是怪打的
+    server.execute_console("gamerule spawn_mobs false");
     let (mut alice, home) = enter(&mut server, "Alice");
     let health = |server: &mut DedicatedServer| on(server, "Alice", |g| g.player.vitals.health);
     assert_eq!(on(&mut server, "Alice", |g| g.player.mode), GameMode::Survival, "前提：生存");
