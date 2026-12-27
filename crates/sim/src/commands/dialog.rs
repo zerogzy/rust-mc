@@ -43,6 +43,8 @@ pub struct Dialog {
     pub body: Vec<Body>,
     pub inputs: Vec<Input>,
     pub kind: Kind,
+    /// 读进来时的原文，发给客户端的就是它（openspec 变更 net-dialogs-camera design.md D1）。
+    source: Tag,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -472,7 +474,17 @@ impl Dialog {
             body: bodies,
             inputs: list(c, "inputs")?.unwrap_or_default().iter().map(input).collect::<Read<_>>()?,
             kind,
+            source: t.clone(),
         })
+    }
+
+    /// 写成网络上的 NBT，[`Dialog::from_bytes`] 读得回来。
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.source.to_bytes()
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Read<Self> {
+        Self::read(&Tag::from_bytes(data)?)
     }
 
     /// 在别处的按钮上叫什么（`computeExternalTitle`）。
@@ -595,6 +607,21 @@ impl Dialogs {
         }
         let tags = tags(&all);
         Self { all, tags }
+    }
+
+    /// 客户端照服务端给的拼一份：名字和内容、标签。
+    pub fn received(all: BTreeMap<String, Arc<Dialog>>, tags: HashMap<String, Vec<String>>) -> Self {
+        Self { all, tags }
+    }
+
+    /// 全部对话框，按名字排。
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Arc<Dialog>)> {
+        self.all.iter()
+    }
+
+    /// 标签的名字和成员。
+    pub fn tags(&self) -> impl Iterator<Item = (&String, &Vec<String>)> {
+        self.tags.iter()
     }
 
     pub fn get(&self, id: &str) -> Option<&Arc<Dialog>> {
