@@ -105,6 +105,12 @@ impl WorldGraphics for ModWorld<'_> {
     /// 物品自己的摆法里已经含了 -0.5（`blockitem::display`）。
     fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
         use crate::blockitem::{At, display as transform, emit_paint, paint_stack};
+        if crate::modmodels::is_solid(stack.id) {
+            let at = pose * crate::modmodels::display(stack, display);
+            let at = if let Mode::Hand { to_world } = &self.mode { *to_world * at } else { at };
+            self.verts.solids.push(crate::blockitem::Solid { stack: *stack, at, light });
+            return;
+        }
         let Some(look) = paint_stack(stack, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
         let d = match display {
             ItemDisplayContext::ThirdPersonRightHand => Some((&look.third[0], false)),
@@ -125,7 +131,7 @@ impl WorldGraphics for ModWorld<'_> {
     }
 
     fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
-        let Some(look) = crate::guns::look::modded(m) else { return };
+        let Some(look) = crate::bones::modded(m) else { return };
         // 画的时候按骨头的下标取，少给的当没有这根
         let n = look.model.bones.len();
         let mats: Vec<Mat4> = (0..n).map(|i| bones.get(i).copied().unwrap_or(Mat4::IDENTITY)).collect();

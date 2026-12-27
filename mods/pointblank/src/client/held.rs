@@ -1,15 +1,14 @@
 //! 拿在一只手里的枪：状态机、骨骼动画、程序动画合在一起。
 
-use geo::{Controller, Loop, Play, Rigged, Stage, State, Transition};
-use glam::{DVec3, Mat4, Quat, Vec3};
-use sim::item::Stack;
+use crate::geo::{self, Controller, Loop, Play, Rigged, Stage, State, Transition};
+use glam::Quat;
+use modapi::{BlockId, DVec3, Mat4, Stack, Vec3};
 use std::sync::Arc;
-use world::BlockId;
 
-use super::data::{Shell, pick};
+use crate::data::{Shell, gun_of, pick};
+use crate::stack::{self, Build};
 use super::look::{self, Look};
 use super::motion::{Climb, Kick, Rumble, Shake, Slide, Spin, Sway, rand};
-use super::stack::{self, Build};
 use super::state::{Env, Ev, Machine, St};
 use super::walk::{self, At, Foot, Walk};
 
@@ -93,7 +92,7 @@ type Next = Option<(String, Loop, Option<f64>)>;
 
 pub struct Held {
     pub id: BlockId,
-    pub tag: u32,
+    pub comps: u32,
     pub off: bool,
     pub b: Arc<Build>,
     pub look: Arc<Look>,
@@ -122,7 +121,7 @@ pub struct Held {
 impl Held {
     pub fn new(s: &Stack, off: bool, now: f64) -> Option<Self> {
         let b = stack::build(s);
-        let g = super::data::gun_of(s.id)?;
+        let g = gun_of(s.id)?;
         let look = look::look(&g.name)?;
         let mut ctls = vec![Ctl::Walk];
         ctls.extend((0..g.steps.len()).map(Ctl::Reload));
@@ -137,7 +136,7 @@ impl Held {
         m.ammo = b.loaded();
         Some(Self {
             id: s.id,
-            tag: s.tag,
+            comps: s.comps,
             off,
             look,
             m,
@@ -164,7 +163,7 @@ impl Held {
     /// 枪还是那把，装的东西变了。
     pub fn refresh(&mut self, s: &Stack) {
         let mode = self.b.mode.clone();
-        (self.tag, self.b) = (s.tag, stack::build(s));
+        (self.comps, self.b) = (s.comps, stack::build(s));
         if self.b.mode != mode || self.m.ammo != self.b.loaded() {
             self.m.ammo = self.b.loaded();
         }
@@ -215,7 +214,7 @@ impl Held {
         let b = self.b.clone();
         let g = b.gun();
         let c = self.m.ctx(&b);
-        let name = |list: &[super::data::Clip], or: &str| pick(list, &c).map_or(or, |x| x.name.as_str()).to_string();
+        let name = |list: &[crate::data::Clip], or: &str| pick(list, &c).map_or(or, |x| x.name.as_str()).to_string();
         match ev {
             Ev::Draw => self.play(Ctl::Draw, &name(&g.draw, "animation.model.draw"), None),
             Ev::Hide => self.play(Ctl::Hide, "animation.model.hide", Some(self.m.hide_ticks)),

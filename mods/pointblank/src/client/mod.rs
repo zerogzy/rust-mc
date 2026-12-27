@@ -1,33 +1,30 @@
-//! 枪（Point Blank 2.2.0 搬过来的；只自己用，不能发布）。
-//! `Guns` 管着手里的枪：按键、换枪、瞄准、锁定、什么时候该打该装，和特效；`view` 负责画出来。
-//! 打中谁、弹药扣多少、火箭怎么飞在 `game::guns`，这里到时候交一个 [`GunAct`] 过去（openspec 变更 game-mods）。
+//! 枪的客户端一侧。[`Guns`] 管着手里的枪：按键、换枪、瞄准、锁定、什么时候该打该装，和特效；`view` 负责画出来。
+//! 打中谁、弹药扣多少、火箭怎么飞由服务端算（[`crate::act`]），这里到时候发一个 [`Ask`] 过去。
 
+pub mod app;
 pub mod body;
 pub mod effects;
 pub mod held;
 pub mod look;
 pub mod motion;
+mod pen;
 pub mod printer;
 pub mod state;
 pub mod ui;
 pub mod view;
 pub mod walk;
 
-pub use ::game::guns::{data, off_ok, stack};
+use modapi::client::actions::ClientActions;
+use modapi::client::client_frame::{FrameAccess, Ticked};
+use modapi::player::{GameMode, Keys, Player};
+use modapi::{BlockId, DVec3, Payload, PlayerItems, Slot, Text};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use geo::{Controller, Loop, Play, Rigged, Stage};
-use glam::{DVec3, IVec3};
-use ::game::guns::{GunAct, shoot, spare};
-use ::game::{Action, Game, PlayerAct, Show, Ticked};
-use sim::item::Slot;
-use sim::player::{GameMode, Keys, Player};
-use std::sync::Arc;
-use world::BlockId;
-
-use crate::interact::EditWorld;
-use crate::inventory::Inventory;
-use crate::options::SND_PLAYER;
-use data::{When, gun_of};
+use crate::act::{BACK, BELT, can_draw, off_ok, spare};
+use crate::data::{When, full, gun_of};
+use crate::geo::{self, Controller, Loop, Play, Rigged, Stage};
+use crate::net::{Ask, Flying, Tell};
+use crate::shoot;
 use effects::Effects;
 use held::Held;
 use motion::{Ease, Lean, Leap, Rumble, Slide};
@@ -53,8 +50,8 @@ pub enum Press {
 enum Want {
     Slot(usize),
     Hands,
-    /// 收到饰品栏第几格（那里有枪就换出来）。
-    Holster(usize),
+    /// 收到背上（真）、腰上（那里有枪就换出来）。
+    Holster(bool),
 }
 
 /// 标枪的锁定。
@@ -197,11 +194,9 @@ pub struct Guns {
     wide: f32,
     seen: [f32; 2],
     pub fx: Effects,
-    /// 飞着的榴弹、火箭、手雷：权威一侧每刻交过来的样子。
-    pub missiles: Vec<shoot::Flying>,
+    /// 飞着的榴弹、火箭、手雷：服务端每刻发来的样子。
+    pub missiles: Vec<Flying>,
     pub printers: printer::Printers,
-    /// 上次告诉权威一侧的：瞄着、忙着。
-    told: (bool, bool),
     /// 上一帧画出来的枪口在世界哪里（主手、副手）。
     pub muzzles: [Option<DVec3>; 2],
     /// 枪口的火光等贴在枪上的特效。
@@ -241,7 +236,6 @@ impl Default for Guns {
             fx: Effects::default(),
             missiles: Vec::new(),
             printers: Default::default(),
-            told: (false, false),
             muzzles: [None; 2],
             flashes: Vec::new(),
             view: view::View::default(),
@@ -254,8 +248,8 @@ fn gun_id(s: Slot) -> Option<BlockId> {
     s.filter(|s| gun_of(s.id).is_some()).map(|s| s.id)
 }
 
-fn is_bomb(s: Slot) -> bool {
-    s.is_some_and(|s| s.name() == "grenade")
+pub fn is_bomb(s: Slot) -> bool {
+    s.is_some_and(|s| s.name() == "pointblank:grenade")
 }
 
 /// 打偏一点。
@@ -264,31 +258,50 @@ fn scatter(dir: DVec3, k: f64) -> DVec3 {
 }
 
 /// 枪这一帧（一刻）要用的外面的东西。
-pub struct Link<'a, W> {
-    pub g: &'a mut Game,
-    pub w: &'a mut W,
-    pub fx: &'a mut crate::fx::Fx,
-    pub local: &'a mut crate::replica::Local,
-    pub replica: &'a mut crate::replica::Replica,
+pub struct Link<'a> {
+    pub level: &'a mut dyn FrameAccess,
+    pub ask: &'a Payload<Ask>,
+    /// 服务端发来还没看的。
+    pub inbox: &'a Mutex<Vec<Tell>>,
+    pub actions: &'a ClientActions,
+    /// 物品栏，办完一件事就重新拿。
+    pub items: PlayerItems,
     /// 画面上现在的眼睛。
     pub eye: DVec3,
     /// 画面上现在显示的是第几刻（插值以后的）。
     pub seen: f64,
+    /// 服务端说打开打印机。
+    pub open: Option<[i32; 3]>,
 }
+
+impl Link<'_> {
+    fn play(&self, name: &str, volume: f32) {
+        self.actions.play_sound("player", full(name), Some(self.eye), volume, 1.0);
+    }
+
+    fn turn(&self) -> [f64; 2] {
+        let p = self.level.player();
+        [p.x_rot as f64, p.y_rot as f64]
+    }
+}
+
+/// 再远的看不见，不画（格）。
+const FAR: f64 = 512.0;
+/// 激光贴在枪口上：枪口离自己这么近才当是自己打的（格）。
+const OWN: f64 = 4.0;
 
 /// 枪口离眼睛再远就不认（人瞬移了，枪口还是上一帧的）。
 const MUZZLE: f64 = 3.5;
 
 impl Guns {
     /// 左右键归枪管。
-    pub fn armed(&self, inv: &Inventory) -> bool {
-        let s = inv.selected_stack();
-        gun_id(s).is_some() || is_bomb(s) || s.is_none() && gun_id(inv.offhand).is_some()
+    pub fn armed(main: Slot, off: Slot) -> bool {
+        gun_id(main).is_some() || is_bomb(main) || main.is_none() && gun_id(off).is_some()
     }
 
     /// 换世界、死了重来。
     pub fn reset(&mut self) {
-        *self = Self { now: self.now, told: self.told, ..Self::default() };
+        *self = Self { now: self.now, ..Self::default() };
     }
 
     pub fn press(&mut self, k: Press) {
@@ -320,18 +333,15 @@ impl Guns {
         if off { &mut self.off } else { &mut self.main }
     }
 
-    /// 要换到快捷栏第几格：先把手里的枪收好。现在就能换的返回第几格，由调用方发动作。
-    pub fn select(&mut self, inv: &Inventory, n: usize) -> Option<usize> {
-        if inv.hands.busy {
-            return None; // 手被模组占着，换不了
-        }
+    /// 要换到快捷栏第几格，现在选着 `selected`、拿着 `held`：先把手里的枪收好。返回真 = 现在就能换。
+    pub fn select(&mut self, selected: usize, held: Slot, n: usize) -> bool {
         let now = self.now;
-        let same = self.slot == inv.selected && self.main.as_ref().map(|m| m.id) == gun_id(inv.selected_stack());
+        let same = self.slot == selected && self.main.as_ref().map(|m| m.id) == gun_id(held);
         let Some(m) = self.main.as_mut().filter(|_| same) else {
-            return Some(n);
+            return true;
         };
         let leaving = matches!(self.want, Some((Want::Slot(_), _)));
-        if n == inv.selected {
+        if n == selected {
             if leaving {
                 m.act(now, 0, false, [0.0; 2], &mut Vec::new(), |m, e, o| m.unstow(e, o));
                 m.walk = walk::Walk::new(now);
@@ -344,20 +354,20 @@ impl Guns {
                 self.want = Some((Want::Slot(n), now));
             } else {
                 // 正在打：直接换走
-                return Some(n);
+                return true;
             }
         }
-        None
+        false
     }
 
-    /// 背上 / 腰上的枪：拔出来、收回去。返回 true = 现在就能换，由调用方发动作；手里有枪就先收好再换。
-    pub fn holster(&mut self, inv: &Inventory, k: usize) -> bool {
-        if self.want.is_some() || !inv.can_draw(k) {
+    /// 背上 / 腰上的枪：拔出来、收回去。返回 true = 现在就能换，由调用方发；手里有枪就先收好再换。
+    pub fn holster(&mut self, items: &PlayerItems, back: bool) -> bool {
+        if self.want.is_some() || items.hands_busy || !can_draw(items, if back { BACK } else { BELT }) {
             return false;
         }
         if self.main.is_some() {
             if self.stow(false) {
-                self.want = Some((Want::Holster(k), self.now));
+                self.want = Some((Want::Holster(back), self.now));
             }
             return false;
         }
@@ -365,10 +375,10 @@ impl Guns {
     }
 
     /// 滚轮：从正要换去的那格接着算。
-    pub fn heading(&self, inv: &Inventory) -> usize {
+    pub fn heading(&self, selected: usize) -> usize {
         match self.want {
             Some((Want::Slot(n), _)) => n,
-            _ => inv.selected,
+            _ => selected,
         }
     }
 
@@ -384,11 +394,11 @@ impl Guns {
     }
 
     /// 手里的东西变了没有。
-    fn sync(&mut self, p: &Player, inv: &Inventory) {
+    fn sync(&mut self, p: &Player, inv: &PlayerItems) {
         let now = self.now;
         let quiet = std::mem::take(&mut self.fresh);
         let here = p.alive() && p.mode != GameMode::Spectator;
-        let (hand, side) = (inv.selected_stack().filter(|_| here), inv.offhand.filter(|_| here && off_ok(inv.offhand)));
+        let (hand, side) = (inv.selected_stack().filter(|_| here), inv.slots[PlayerItems::OFFHAND].filter(|s| here && off_ok(Some(*s))));
         let moved = self.slot != inv.selected;
         self.slot = inv.selected;
         if moved {
@@ -419,7 +429,7 @@ impl Guns {
         }
         for (off, s) in [(false, hand), (true, side)] {
             if let (Some(h), Some(s)) = (self.hand(off), s)
-                && h.tag != s.tag
+                && h.comps != s.comps
             {
                 h.refresh(&s);
             }
@@ -430,79 +440,85 @@ impl Guns {
         }
     }
 
-    /// 交一个动作给权威一侧，当场收它发来的表现，放出来。
-    fn act<W: EditWorld>(&mut self, l: &mut Link<W>, a: GunAct) {
-        l.local.gun(a, l.g, l.w);
-        l.local.effects(l.g, &*l.w, l.replica);
-        self.show(l.replica.effects.take(), &l.g.player, l.fx);
+    /// 告诉服务端一件事，已经回来的表现当场放出来（单人时就是这件事的结果）。
+    pub fn act(&mut self, l: &mut Link, a: Ask) {
+        l.ask.send_to_server(a);
+        l.level.send_now();
+        l.items = l.level.items();
+        self.receive(l);
     }
 
-    /// 放枪的表现。
-    fn show(&mut self, list: Vec<Show>, p: &Player, fx: &mut crate::fx::Fx) {
-        let now = self.now;
-        let mut rest = Vec::new();
-        for s in list {
-            match s {
-                Show::GunHit { off, muzzle, at, effects } => {
+    /// 放服务端发来的表现。
+    pub fn receive(&mut self, l: &mut Link) {
+        let list = std::mem::take(&mut *l.inbox.lock().unwrap_or_else(PoisonError::into_inner));
+        let (now, feet) = (self.now, l.level.player().pos);
+        for t in list {
+            if t.place().is_some_and(|p| p.distance(feet) > FAR) {
+                continue;
+            }
+            match t {
+                Tell::Hit { off, muzzle, at, effects } => {
+                    let (muzzle, at) = (DVec3::from(muzzle), DVec3::from(at));
                     for t in effects {
-                        if t == "laser" {
-                            self.flash(t, off, at.distance(muzzle) as f32);
-                        } else {
-                            self.fx.tracer(now, t, muzzle, at);
+                        if t != "laser" {
+                            self.fx.tracer(now, &t, muzzle, at);
+                        } else if muzzle.distance(l.eye) <= OWN {
+                            self.flash("laser", off, at.distance(muzzle) as f32);
                         }
                     }
                 }
-                Show::Burst { name, pos, size } => self.fx.burst(now, name, pos, size),
-                Show::Smoke { trails, from, to } => {
-                    if let Some(kind) = trails.iter().find_map(|t| effects::trail(t)) {
-                        self.fx.puff(now, kind, from, to);
+                Tell::Burst { name, pos, size } => self.fx.burst(now, &name, pos.into(), size),
+                Tell::Smoke { trail, from, to } => {
+                    if let Some(kind) = effects::trail(&trail) {
+                        let at = |[p, v]: [crate::net::V; 2]| (p.into(), v.into());
+                        self.fx.puff(now, kind, at(from), at(to));
                     }
                 }
-                Show::Rumble { pos, power } => {
-                    let far = pos.distance(p.pos).max(1.0);
+                Tell::Rumble { pos, power } => {
+                    let far = DVec3::from(pos).distance(feet).max(1.0);
                     self.rumble.go(now, power as f64 * (-0.2 * far).exp(), 0.5, 1.5, 0.01, 500.0);
                 }
-                Show::Launch(m) => self.missiles.push(m),
-                s => rest.push(s),
+                Tell::Sound { name, pos, volume } => l.actions.play_sound("player", name, Some(pos.into()), volume, 1.0),
+                Tell::Launch(m) => self.missiles.push(m),
+                Tell::Flying(list) => self.missiles = list,
+                Tell::Open(at) => l.open = Some(at),
+                Tell::Full => l.actions.overlay_message(Text::translatable("curios.full", &[])),
             }
         }
-        fx.show(rest, p.pos + DVec3::Y * p.eye_height_target() as f64);
     }
 
-    /// 瞄着、忙着没有变，变了告诉权威一侧。
-    fn tell<W: EditWorld>(&mut self, l: &mut Link<W>) {
-        let now = self.main.as_ref().map_or((false, false), |m| (m.m.aiming, !m.m.st.idle() && m.m.st != St::Draw));
-        if now != self.told {
-            self.told = now;
-            self.act(l, GunAct::Hold { aiming: now.0, busy: now.1 });
+    /// 瞄着、忙着的时候不能疾跑。
+    fn walk_only(&self, l: &mut Link) {
+        if self.main.as_ref().is_some_and(|m| m.m.aiming || !m.m.st.idle() && m.m.st != St::Draw) {
+            l.level.prevent_sprint();
         }
     }
 
     /// 手里那把装的东西变了：照格子里的来。
-    fn again(&mut self, off: bool, inv: &Inventory) {
-        let s = if off { inv.offhand } else { inv.selected_stack() };
+    fn again(&mut self, off: bool, inv: &PlayerItems) {
+        let s = if off { inv.slots[PlayerItems::OFFHAND] } else { inv.selected_stack() };
         if let (Some(h), Some(s)) = (self.hand(off), s)
             && h.id == s.id
-            && !(h.tag == s.tag && (h.b.endless() || h.m.ammo == h.b.loaded()))
+            && !(h.comps == s.comps && (h.b.endless() || h.m.ammo == h.b.loaded()))
         {
             h.refresh(&s);
         }
     }
 
     /// 每帧。keys = 现在按着的键；first = 第一人称。
-    pub fn frame<W: EditWorld>(&mut self, dt: f64, keys: Keys, l: &mut Link<W>, first: bool) {
+    pub fn frame(&mut self, dt: f64, keys: Keys, l: &mut Link, first: bool) {
         let dt = (dt * 1000.0).min(250.0);
         self.now += dt;
         let now = self.now;
         self.finish(l);
-        self.sync(&l.g.player, &l.g.inv);
+        self.sync(l.level.player(), &l.items);
         self.rumble.frame(now);
         if self.main.is_none() && self.off.is_none() && self.bomb.is_none() {
             self.press.clear();
             (self.down, self.zoomed) = ([false; 2], 0.0);
-            return self.tell(l);
+            return;
         }
-        let creative = l.g.player.mode == GameMode::Creative;
+        let creative = l.level.player().mode == GameMode::Creative;
         for k in std::mem::take(&mut self.press) {
             self.key(k, l, creative);
         }
@@ -514,8 +530,8 @@ impl Guns {
             let t = now - self.acc - (steps - 1 - i) as f64 * 5.0;
             for off in [false, true] {
                 let Some(mut h) = self.hand(off).take() else { continue };
-                let left = if h.m.st == St::Prep { spare(&h.b, &l.g.inv, creative) } else { 0 };
-                let p = &l.g.player;
+                let left = if h.m.st == St::Prep { spare(&h.b, &l.items, creative) } else { 0 };
+                let p = l.level.player();
                 let mut out = Vec::new();
                 h.step(t, left, p.sprinting, [p.x_rot as f64, p.y_rot as f64], &mut out);
                 self.done(&mut h, &out, l);
@@ -525,18 +541,19 @@ impl Guns {
             let aiming = main.is_some_and(|m| m.m.aiming);
             let shooting = aiming && main.is_some_and(|m| m.m.st.firing() && m.b.gun().scope_overlay.is_some());
             self.scope_lean.modify(t, if shooting { 0.01 } else { 1.0 });
-            let look = [l.g.player.y_rot as f64, l.g.player.x_rot as f64];
+            let [pitch, yaw] = l.turn();
+            let look = [yaw, pitch];
             for lean in [&mut self.lean, &mut self.scope_lean, &mut self.spot_lean] {
                 lean.step(t, 5.0, look, aiming);
             }
             if self.bomb.as_mut().is_some_and(|b| b.step(t)) {
-                let (eye, dir) = (l.eye, l.g.player.look_vector().as_dvec3());
-                self.act(l, GunAct::Throw { eye, dir });
+                let dir = l.level.player().look_vector().as_dvec3();
+                self.act(l, Ask::Throw { eye: l.eye.into(), dir: dir.into() });
             }
         }
-        self.tell(l);
+        self.walk_only(l);
         self.leap.frame(now);
-        let p = &mut l.g.player;
+        let p = l.level.player();
         if p.sprinting || keys.sprint && keys.forward && !keys.backward {
             self.sprint = now;
         }
@@ -564,16 +581,16 @@ impl Guns {
             let foot = Foot { firing: h.m.st.firing(), drawing: h.m.st == St::Draw, ..foot };
             h.frame(now, &foot, &mut look, &mut heard);
         }
-        (p.x_rot, p.y_rot) = (look[0].clamp(-90.0, 90.0) as f32, look[1] as f32);
+        l.level.set_rotation(look[0].clamp(-90.0, 90.0) as f32, look[1] as f32);
         if let Some(b) = &mut self.bomb {
             b.frame(now, first, &mut heard);
         }
         for (name, volume) in heard {
-            l.fx.sounds.play(SND_PLAYER, &format!("guns.{name}"), Some(l.eye.as_vec3()), volume, 1.0);
+            l.play(&name, volume);
         }
         // 弹药以格子里的为准
         for off in [false, true] {
-            self.again(off, &l.g.inv);
+            self.again(off, &l.items);
         }
         let dual = self.dual();
         self.spread.set(now, dual);
@@ -585,29 +602,31 @@ impl Guns {
     }
 
     /// 收枪收完了：换格子、换手。
-    fn finish<W: EditWorld>(&mut self, l: &mut Link<W>) {
+    fn finish(&mut self, l: &mut Link) {
         let Some((want, since)) = self.want else { return };
         let gone = |h: &Option<Held>| h.as_ref().is_none_or(|h| h.m.st == St::Hidden);
         let late = self.now - since > 12_000.0;
         match want {
             Want::Slot(n) if gone(&self.main) || late => {
-                l.g.act(Action::SetCarriedItem { slot: n as i16 }, l.w);
+                l.level.select_slot(n);
+                l.items = l.level.items();
                 self.want = None;
             }
             Want::Hands if gone(&self.main) && gone(&self.off) || late => {
-                l.g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO }, l.w);
+                l.level.swap_hands();
+                l.items = l.level.items();
                 // 换完手，两边都重新掏出来
                 (self.main, self.off, self.want) = (None, None, None);
             }
-            Want::Holster(k) if gone(&self.main) || late => {
-                self.act(l, GunAct::Holster { slot: k });
+            Want::Holster(back) if gone(&self.main) || late => {
+                self.act(l, Ask::Holster { back });
                 (self.main, self.want) = (None, None);
             }
             _ => {}
         }
     }
 
-    fn key<W: EditWorld>(&mut self, k: Press, l: &mut Link<W>, creative: bool) {
+    fn key(&mut self, k: Press, l: &mut Link, creative: bool) {
         let busy = self.want.is_some();
         let dual = self.dual();
         let now = self.now;
@@ -637,7 +656,7 @@ impl Guns {
                     }
                 } else if self.main.as_ref().is_some_and(|m| !d || !busy && m.b.sight().can_aim()) {
                     self.main.as_mut().unwrap().set_aim(now, d);
-                    self.tell(l);
+                    self.walk_only(l);
                 }
             }
             Press::Reload if !busy => {
@@ -650,24 +669,24 @@ impl Guns {
                 if !m.act(now, 0, false, [0.0; 2], &mut Vec::new(), |m, e, o| m.switch(e, o)) {
                     return;
                 }
-                self.act(l, GunAct::NextMode);
-                self.again(false, &l.g.inv);
+                self.act(l, Ask::NextMode);
+                self.again(false, &l.items);
                 self.main.as_mut().unwrap().mode_clip();
             }
-            Press::Inspect if !busy && l.g.inv.offhand.is_none() => {
+            Press::Inspect if !busy && l.items.slots[PlayerItems::OFFHAND].is_none() => {
                 if let Some(m) = &mut self.main {
                     m.act(now, 0, false, [0.0; 2], &mut Vec::new(), |m, e, o| m.inspect(e, o));
                 }
             }
             Press::Scope if !busy => {
                 if self.main.as_ref().is_some_and(|m| m.m.aiming) {
-                    self.act(l, GunAct::NextScope);
-                    self.again(false, &l.g.inv);
+                    self.act(l, Ask::NextScope);
+                    self.again(false, &l.items);
                 }
             }
             Press::Swap if !busy => {
                 // 主手的枪不能双持就不让放到副手去
-                if off_ok(l.g.inv.selected_stack()) && self.stow(false) && self.stow(true) {
+                if off_ok(l.items.selected_stack()) && self.stow(false) && self.stow(true) {
                     self.want = Some((Want::Hands, now));
                 }
             }
@@ -675,16 +694,16 @@ impl Guns {
         }
     }
 
-    fn reload<W: EditWorld>(&mut self, off: bool, key: bool, l: &mut Link<W>, creative: bool) {
+    fn reload(&mut self, off: bool, key: bool, l: &mut Link, creative: bool) {
         let now = self.now;
         let Some(mut h) = self.hand(off).take() else { return };
-        if !off && !h.b.gun().dual && l.g.inv.offhand.is_some() {
+        if !off && !h.b.gun().dual && l.items.slots[PlayerItems::OFFHAND].is_some() {
             if key {
                 h.m.say = Some((Say::FreeHand, now + 2000.0));
             }
         } else {
             let mut out = Vec::new();
-            let (left, p) = (spare(&h.b, &l.g.inv, creative), &l.g.player);
+            let (left, p) = (spare(&h.b, &l.items, creative), l.level.player());
             h.act(now, left, p.sprinting, [p.x_rot as f64, p.y_rot as f64], &mut out, |m, e, o| m.reload(e, o));
             self.done(&mut h, &out, l);
         }
@@ -692,11 +711,11 @@ impl Guns {
     }
 
     /// 扣扳机。
-    fn fire<W: EditWorld>(&mut self, off: bool, l: &mut Link<W>) {
+    fn fire(&mut self, off: bool, l: &mut Link) {
         let now = self.now;
         let Some(mut h) = self.hand(off).take() else { return };
         if h.b.gun().lock_ms == 0.0 || self.lock.full() {
-            let p = &l.g.player;
+            let p = l.level.player();
             let mut out = Vec::new();
             h.act(now, 0, p.sprinting, [p.x_rot as f64, p.y_rot as f64], &mut out, |m, e, o| m.fire(e, o));
             self.done(&mut h, &out, l);
@@ -705,21 +724,21 @@ impl Guns {
     }
 
     /// 状态机说发生了什么：该打、该装了，告诉权威一侧。
-    fn done<W: EditWorld>(&mut self, h: &mut Held, out: &[Ev], l: &mut Link<W>) {
+    fn done(&mut self, h: &mut Held, out: &[Ev], l: &mut Link) {
         for e in out {
             match e {
-                Ev::Load(n) => self.act(l, GunAct::Load { off: h.off, count: *n }),
+                Ev::Load(n) => self.act(l, Ask::Load { off: h.off, count: *n }),
                 Ev::Fire => self.shoot(h, l),
                 _ => {}
             }
         }
     }
 
-    fn shoot<W: EditWorld>(&mut self, h: &mut Held, l: &mut Link<W>) {
+    fn shoot(&mut self, h: &mut Held, l: &mut Link) {
         let b = h.b.clone();
         let g = b.gun();
         let Some(mode) = b.mode() else { return };
-        let p = &l.g.player;
+        let p = l.level.player();
         let aiming = h.m.aiming;
         let dir = p.look_vector().as_dvec3();
         let [plain, steady, run] = g.inaccuracy;
@@ -733,9 +752,9 @@ impl Guns {
         let locks = g.lock_ms > 0.0;
         let count = if b.shot().is_some() { 1 } else { mode.pellets.max(1) };
         // 锁定了的火箭直着出去；散布在这掷，画的弹道和打中的是同一条
-        let dirs = (0..count).map(|_| if locks { dir } else { scatter(dir, loose) }).collect();
+        let dirs = (0..count).map(|_| if locks { dir } else { scatter(dir, loose) }.into()).collect();
         let target = if locks { self.lock.target } else { None };
-        self.act(l, GunAct::Fire { off: h.off, aiming, eye, muzzle, dirs, target, seen });
+        self.act(l, Ask::Fire { off: h.off, aiming, eye: eye.into(), muzzle: muzzle.into(), dirs, target, seen });
         for e in b.effects(When::Firing) {
             self.flash(e, h.off, 0.0);
         }
@@ -746,17 +765,18 @@ impl Guns {
     }
 
     /// 每刻（20 Hz，权威一侧走完以后）。
-    pub fn tick<W: EditWorld>(&mut self, t: &mut Ticked, l: &mut Link<W>) {
+    pub fn tick(&mut self, t: Ticked, l: &mut Link) {
         let now = self.now;
         self.fx.tick(now);
-        self.show(l.replica.effects.take(), &l.g.player, l.fx);
-        if let Some(m) = l.replica.effects.take_missiles() {
-            self.missiles = m;
+        self.receive(l);
+        self.printers.tick(now, l.level, l.level.player());
+        if self.printers.working() {
+            l.actions.hold_sound("player", full("crafting_in_progress"), 1.0, 1.0);
         }
         for h in [&mut self.main, &mut self.off].into_iter().flatten() {
             h.tick();
         }
-        self.measure(&l.g.player, t.sprinting);
+        self.measure(l.level.player(), t.sprinting);
         let Some(m) = &self.main else {
             return self.lock.down(None);
         };
@@ -770,14 +790,13 @@ impl Guns {
             self.lock.max = (g.lock_ms / 50.0) as u32;
         }
         if aiming && m.m.st.idle() && g.lock_ms > 0.0 {
-            let mut bodies = shoot::bodies(&l.g.mobs, l.g.ride, l.eye, 400.0);
-            let people = l.replica.entities.people.list().iter().filter(|p| p.player.alive() && p.player.mode != GameMode::Spectator);
-            bodies.extend(shoot::people(people.map(|p| (p.id, &p.player)), l.eye, 400.0));
-            let id = shoot::trace(&*l.w, &bodies, l.eye, l.g.player.look_vector().as_dvec3(), 400.0, false).mob;
+            let mut bodies = shoot::bodies(l.level.mobs(), l.level.vehicle(), l.eye, 400.0);
+            bodies.extend(l.level.others().into_iter().filter_map(|(id, p)| shoot::person(id, p, l.eye, 400.0)));
+            let id = shoot::trace(&l.level.blocks(), &bodies, l.eye, l.level.player().look_vector().as_dvec3(), 400.0, false).mob;
             match id.map(|i| self.lock.up(i)) {
                 Some(Ok(ring)) => {
                     if let Some(s) = ring.and_then(|i| g.lock_sounds[i].as_ref()) {
-                        l.fx.sounds.play(SND_PLAYER, &format!("guns.{s}"), Some(l.eye.as_vec3()), 1.0, 1.0);
+                        l.play(s, 1.0);
                     }
                 }
                 _ => self.lock.down(id),
@@ -786,13 +805,13 @@ impl Guns {
             self.lock.down(None);
         }
         // 创造模式打空了自动换弹
-        if l.g.player.mode == GameMode::Creative && self.want.is_none() {
+        if l.level.player().mode == GameMode::Creative && self.want.is_none() {
             for off in if self.dual() { vec![true, false] } else { vec![false] } {
                 if self.hand(off).as_ref().is_some_and(|h| h.m.ammo == 0 && h.m.st.idle()) {
                     self.reload(off, false, l, true);
                 }
             }
-            self.tell(l);
+            self.walk_only(l);
         }
     }
 

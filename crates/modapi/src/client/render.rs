@@ -98,6 +98,8 @@ pub struct HumanoidPose {
     pub left_arm: PartPose,
     pub right_leg: PartPose,
     pub left_leg: PartPose,
+    /// 整个人另外怎么动：脚底在原点、朝向是身体的、y 朝上，单位是格；默认不动。
+    pub root: Mat4,
 }
 
 /// 画玩家时能读的状态（字段名照 26.3 `HumanoidRenderState`），加上只读的玩家数据。

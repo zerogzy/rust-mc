@@ -87,7 +87,6 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    Printer,
     // 重制版家具
     Chair, Stool, Sofa, Toilet, Tank, Drawer, Cupboard, MailBox, PostBox, Dish, Jar, Trampoline, Fan, Light, Switch, Doorbell, Mat,
     Generator, Workbench, Stove, Freezer, Microwave, Toaster, Pan, Grill, Board, Recycle, Tv, Computer,
@@ -128,7 +127,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
-        ("PrinterBlock", Printer), ("WorkstationBlock", Printer),
+        
         ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
         ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
         ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
@@ -243,7 +242,7 @@ pub fn slot_count(id: BlockId) -> usize {
 
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
-    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Printer | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech) || crate::furniture::has_entity(k)
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech) || crate::furniture::has_entity(k)
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。

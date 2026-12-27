@@ -1,6 +1,6 @@
 //! 第一人称走、跑、跳时枪的动作（FirstPersonWalkingAnimationHandler 的状态机）。
 
-use geo::{Controller, State};
+use crate::geo::{Controller, State};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum At {

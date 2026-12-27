@@ -1266,7 +1266,7 @@ impl<'a> Edits<'a> {
                     face(id, front)
                 }
                 "AbstractFurnaceBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock" | "CopperGolemStatueBlock" | "DiodeBlock" | "EnderChestBlock" | "GlazedTerracottaBlock"
-                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" => face(id, back),
+                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" => face(id, back),
                 "SkullBlock" => with(id, "rotation", segment(c.u.yaw)),
                 "WallSkullBlock" => {
                     let d = look.iter().copied().find(|&d| horizontal(d) && !self.replaceable(self.get(p + vec(d)), c))?;

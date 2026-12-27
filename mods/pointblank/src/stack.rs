@@ -1,10 +1,10 @@
 //! 一把枪（或一个配件）现在的样子：装了什么、剩几发、选了哪种射击模式、用哪个瞄具。
-//! 一样的样子只存一份，物品格子里只记编号（Stack.tag）；0 = 刚做出来的样子。
+//! 写成一行字（[`write`]）存在物品的 `minecraft:custom_data` 组件里；刚做出来的样子不写。读过的按补丁编号记着，不用每帧拆字。
 
-use sim::item::Stack;
+use modapi::components::{Patch, Tag, apply, patch};
+use modapi::{BlockId, Stack};
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, RwLock};
-use world::BlockId;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use super::data::{Cond, Ctx, Def, Feats, Gun, Mode, Part, Pip, Shell, Shot, When, def, gun_of, named};
 
@@ -19,56 +19,60 @@ pub struct Build {
     pub scope: String,
 }
 
-#[derive(Default)]
-struct Table {
-    list: Vec<Arc<Build>>,
-    find: HashMap<Arc<Build>, u32>,
-    fresh: HashMap<BlockId, Arc<Build>>,
-}
+/// 按 (物品, 组件补丁编号) 记着的；补丁 0 就是刚做出来的样子。
+static SEEN: LazyLock<RwLock<HashMap<(BlockId, u32), Arc<Build>>>> = LazyLock::new(Default::default);
 
-static TABLE: LazyLock<RwLock<Table>> = LazyLock::new(Default::default);
+const DATA: &str = "minecraft:custom_data";
+/// 自己在 `custom_data` 里的那一项。
+const KEY: &str = "pointblank_build";
+/// 配件最多套几层：再深的是坏数据。
+const DEPTH: usize = 16;
+
+fn seen(id: BlockId, comps: u32, make: impl FnOnce() -> Build) -> Arc<Build> {
+    let key = (id, comps);
+    if let Some(b) = SEEN.read().unwrap_or_else(PoisonError::into_inner).get(&key) {
+        return b.clone();
+    }
+    // 做的时候会再进来（出厂配件），不能拿着锁
+    let b = Arc::new(make());
+    SEEN.write().unwrap_or_else(PoisonError::into_inner).entry(key).or_insert(b).clone()
+}
 
 /// 刚做出来的样子：没子弹、带着出厂配件。
 pub fn fresh(id: BlockId) -> Arc<Build> {
-    if let Some(b) = TABLE.read().unwrap().fresh.get(&id) {
-        return b.clone();
-    }
-    let mut b = Build { id, ..Build::default() };
-    if let Some(d) = def(id) {
-        let list = d.gun.as_ref().map(|g| &g.defaults).or(d.part.as_ref().map(|p| &p.defaults));
-        b.parts = list.into_iter().flatten().filter_map(|n| named(n)).map(|p| (*fresh(p.id)).clone()).collect();
-        b.settle();
-    }
-    let b = Arc::new(b);
-    TABLE.write().unwrap().fresh.insert(id, b.clone());
-    b
+    seen(id, 0, || {
+        let mut b = Build { id, ..Build::default() };
+        if let Some(d) = def(id) {
+            let list = d.gun.as_ref().map(|g| &g.defaults).or(d.part.as_ref().map(|p| &p.defaults));
+            b.parts = list.into_iter().flatten().filter_map(|n| named(n)).map(|p| (*fresh(p.id)).clone()).collect();
+            b.settle();
+        }
+        b
+    })
 }
 
-/// 物品格子里那件东西的样子。
+/// 物品格子里那件东西的样子；没写、写坏了的当刚做出来的。
 pub fn build(s: &Stack) -> Arc<Build> {
-    if let Some(i) = (s.tag as usize).checked_sub(1)
-        && let Some(b) = TABLE.read().unwrap().list.get(i)
-        && b.id == s.id
-    {
-        return b.clone();
+    if s.comps == 0 {
+        return fresh(s.id);
     }
-    fresh(s.id)
+    seen(s.id, s.comps, || {
+        let data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()?.get(KEY));
+        let b = if let Some(Tag::String(t)) = data { read(t) } else { None };
+        b.filter(|b| b.id == s.id).unwrap_or_else(|| (*fresh(s.id)).clone())
+    })
 }
 
-/// 样子 → 编号。
-pub fn tag(b: &Build) -> u32 {
+/// 把样子写到这件东西上；`custom_data` 里别人的不动。
+pub fn put(s: &mut Stack, b: &Build) {
+    let mut data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     if *fresh(b.id) == *b {
-        return 0;
+        data.remove(KEY);
+    } else {
+        data.insert(KEY.into(), Tag::String(write(b)));
     }
-    let mut t = TABLE.write().unwrap();
-    if let Some(&i) = t.find.get(b) {
-        return i;
-    }
-    let a = Arc::new(b.clone());
-    t.list.push(a.clone());
-    let i = t.list.len() as u32;
-    t.find.insert(a, i);
-    i
+    let more: Patch = [(DATA.to_string(), (!data.is_empty()).then_some(Tag::Compound(data)))].into();
+    apply(s, &more);
 }
 
 /// 改一改格子里那把枪。
@@ -76,10 +80,10 @@ pub fn change(s: &mut Stack, f: impl FnOnce(&mut Build)) {
     let mut b = (*build(s)).clone();
     f(&mut b);
     b.settle();
-    s.tag = tag(&b);
+    put(s, &b);
 }
 
-/// 存档里写成一行字：名字{配件,…|弹药:几发,…|模式|瞄具}。
+/// 写成一行字：名字{配件,…|弹药:几发,…|模式|瞄具}。
 pub fn write(b: &Build) -> String {
     let parts: Vec<String> = b.parts.iter().map(write).collect();
     let ammo: Vec<String> = b.ammo.iter().map(|(n, c)| format!("{n}:{c}")).collect();
@@ -88,13 +92,16 @@ pub fn write(b: &Build) -> String {
 
 /// 读回来；不认识的东西扔掉。
 pub fn read(s: &str) -> Option<Build> {
-    fn one(s: &str) -> Option<(Option<Build>, &str)> {
+    fn one(s: &str, depth: usize) -> Option<(Option<Build>, &str)> {
+        if depth > DEPTH {
+            return None;
+        }
         let i = s.find('{')?;
         let name = &s[..i];
         let mut rest = &s[i + 1..];
         let mut b = Build::default();
         while !rest.starts_with('|') {
-            let (p, r) = one(rest)?;
+            let (p, r) = one(rest, depth + 1)?;
             b.parts.extend(p);
             rest = r.strip_prefix(',').unwrap_or(r);
         }
@@ -109,7 +116,7 @@ pub fn read(s: &str) -> Option<Build> {
         let known = named(name).map(|d| Build { id: d.id, ..b });
         Some((known, &rest[end + 1..]))
     }
-    let mut b = one(s)?.0?;
+    let mut b = one(s, 0)?.0?;
     b.settle();
     Some(b)
 }
@@ -363,7 +370,13 @@ impl Build {
 mod tests {
     use super::*;
 
-    fn put(b: &mut Build, n: &str) {
+    fn stack(b: &Build) -> Stack {
+        let mut s = Stack::new(b.id, 1);
+        super::put(&mut s, b);
+        s
+    }
+
+    fn fit(b: &mut Build, n: &str) {
         let d = named(n).unwrap();
         assert!(b.fits(d), "{} 装不上 {n}", b.name());
         b.parts.push((*fresh(d.id)).clone());
@@ -372,18 +385,19 @@ mod tests {
 
     #[test]
     fn builds() {
+        crate::testkit::install();
         // 每把枪都能造出来、都有射击模式和弹药。
         for d in super::super::data::data().defs.iter().filter(|d| d.gun.is_some()) {
             let b = fresh(d.id);
             assert!(b.mode().is_some() && !b.rounds().is_empty(), "{}", d.name);
-            assert_eq!(tag(&b), 0);
+            assert_eq!(stack(&b).comps, 0);
         }
         let mut b = (*fresh(named("m16a1").unwrap().id)).clone();
         assert_eq!(b.scope, "/");
-        put(&mut b, "m16a3kit");
+        fit(&mut b, "m16a3kit");
         let kit = b.at_mut("//m16a3kit").unwrap();
-        put(kit, "acog");
-        put(kit, "m203launcher");
+        fit(kit, "acog");
+        fit(kit, "m203launcher");
         b.settle();
         b.next_scope();
         assert_eq!(b.scope, "//m16a3kit/acog");
@@ -396,10 +410,32 @@ mod tests {
         }
         assert_eq!((b.capacity(), b.rounds()), (1, vec!["grenade40mm"]));
         b.load(1);
-        let t = tag(&b);
-        assert!(t > 0 && tag(&b) == t);
+        let s = stack(&b);
+        assert!(s.comps > 0 && stack(&b).comps == s.comps);
+        assert_eq!(*build(&s), b);
         assert_eq!(read(&write(&b)), Some(b.clone()));
         assert_eq!(b.fire_sound(), Some(("mgl_shoot", 6.0)));
         assert_eq!(b.effects(When::Firing), vec!["launcher_muzzle"]);
+    }
+
+    /// 套得太深、断了一半的都是坏数据，当刚做出来的；别的模组写在 `custom_data` 里的不动。
+    #[test]
+    fn bad_data() {
+        crate::testkit::install();
+        let deep = "m16a1{".repeat(100_000);
+        for bad in [deep.as_str(), "", "m16a1", "m16a1{", "m16a1{|||", "m16a1{||x}", "m16a1{|ammo:-1||}"] {
+            assert_eq!(read(bad), None, "{}", &bad[..bad.len().min(30)]);
+        }
+        let id = named("m16a1").unwrap().id;
+        let mut s = Stack::new(id, 1);
+        let data = |k: &str, v: &str| -> Patch { [(DATA.to_string(), Some(Tag::Compound([(k.to_string(), Tag::String(v.into()))].into())))].into() };
+        apply(&mut s, &data(KEY, &deep));
+        assert_eq!(build(&s), fresh(id));
+        apply(&mut s, &data("someone", "else"));
+        let old = s.comps;
+        change(&mut s, |b| b.load(3));
+        assert_eq!(build(&s).loaded(), 3);
+        change(&mut s, |b| b.load(0));
+        assert_eq!(s.comps, old);
     }
 }

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-模组登记两个方向的联机消息：照 NeoForge `PayloadRegistrar` 写编解码和处理器，客户端发的在下一个世界刻交给服务端的处理器。单人不编码、不走网络；联机走 `custom_payload`，进服时按版本协商。枪和轻松建造的动作走它。
+模组登记两个方向的联机消息：照 NeoForge `PayloadRegistrar` 写编解码和处理器，客户端发的在下一个世界刻交给服务端的处理器。单人不编码、不走网络；联机走 `custom_payload`，进服时按版本协商。也能登记成收到就处理、不等下一刻的。枪、轻松建造这些模组的动作走它。
 
 ## Requirements
 

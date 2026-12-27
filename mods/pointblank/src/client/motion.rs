@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::f64::consts::{FRAC_PI_2, PI, SQRT_2};
 
-use super::data::{Climb as Rise, Gun};
+use crate::data::{Climb as Rise, Gun};
 use super::state::St;
 
 thread_local!(static SEED: Cell<u64> = const { Cell::new(0x9E37_79B9_7F4A_7C15) });
@@ -30,7 +30,7 @@ fn next(s: &Cell<u64>) -> f64 {
 }
 
 /// 从头定种子（逐刻对照的测试用）。
-#[cfg(test)]
+#[doc(hidden)]
 pub fn reseed(s: u64) {
     SEED.with(|c| c.set(s.max(1)));
     LOOK.with(|c| c.set(s.max(1)));

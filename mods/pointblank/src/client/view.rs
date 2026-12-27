@@ -1,16 +1,14 @@
 //! 画枪：第一人称（姿势、瞄准对齐、手臂、镜片、火光、弹壳）、别人看到的、地上的、飞着的。
 
-use gfx::FxVertex;
-use glam::{DVec3, EulerRot, Mat3, Mat4, Quat, Vec3};
-use sim::item::Stack;
-use std::collections::HashSet;
-use std::sync::LazyLock;
+use glam::{EulerRot, Mat3, Quat};
+use modapi::client::models::{QuadVertex as FxVertex, hand_projection};
+use modapi::{BlockId, DVec3, Mat4, Stack, Vec3};
 
-use super::data::{self, Ctx, Show, show};
+use crate::data::{self, Ctx, Show, show};
+use crate::stack;
 use super::effects::{Eye, cell, ease_out, once};
 use super::held::Held;
 use super::look::{self, CENTER, Layer, Paint, Piece, assemble, bones, hidden, place, texture};
-use super::stack;
 use super::state::St;
 use super::Guns;
 
@@ -204,7 +202,7 @@ impl Guns {
     /// 第一人称手里的枪和手臂。
     pub fn draw_first(&mut self, paint: &mut Paint, cam: &Cam) {
         self.muzzles = [None; 2];
-        let hands = gfx::hand_front(Mat4::perspective_infinite_reverse_rh(cam.hand_fov, cam.aspect, 0.05));
+        let hands = hand_projection(cam.hand_fov, cam.aspect);
         let both = self.main.is_some() && self.off.is_some();
         for off in [true, false] {
             let Some(mut h) = (if off { self.off.take() } else { self.main.take() }) else { continue };
@@ -238,7 +236,7 @@ impl Guns {
                 }
             }
             let pieces = assemble(&build, b.look.clone(), mats);
-            paint.whole(Layer::Hands, &pieces, &c, &root, cam.light, None);
+            look::whole(paint, Layer::Hands, &pieces, &c, &root, cam.light, None);
         }
     }
 
@@ -287,8 +285,8 @@ impl Guns {
         let sight = pieces.iter().find(|p| std::ptr::eq(p.build, b.sight()));
         let lens = b.pip().zip(sight).and_then(|(f, p)| p.look.pip.map(|i| (f, p, i)));
         if !overlay {
-            let first = paint.f.instances.len();
-            paint.whole(Layer::Hands, &pieces, &c, &root, cam.light, None);
+            let first = paint.mark();
+            look::whole(paint, Layer::Hands, &pieces, &c, &root, cam.light, None);
             for (i, arm) in h.look.arms.iter().enumerate() {
                 let left = i == 1;
                 if let Some(a) = arm
@@ -361,7 +359,7 @@ impl Guns {
                     v.flags = 2;
                     v
                 });
-                paint.fx(texture(tex), Some(texture(&f.mask)), false, &v);
+                paint.fx(texture(tex), Some(&f.mask), false, &v);
             }
         }
         // 枪口
@@ -386,7 +384,7 @@ impl Guns {
                 let uv = cell(1, 9, f.roll as u32 % 9);
                 let a = ease_out(0.6, ((self.now - f.at) / 50.0).clamp(0.0, 1.0) as f32);
                 for &i in p.look.flashes.iter().filter(|i| !gone[**i as usize]) {
-                    paint.fx(texture("guns/textures/effect/flashes.png"), None, true, &card(&(clip * p.mats[i as usize]), p.look.center(i), w, uv, a));
+                    paint.fx(texture("pointblank:textures/effect/flashes.png"), None, true, &card(&(clip * p.mats[i as usize]), p.look.center(i), w, uv, a));
                 }
             }
         }
@@ -413,10 +411,10 @@ impl Guns {
             let pieces = assemble(&b, h.look.clone(), h.look.rest.clone());
             let c = h.m.ctx(&b);
             if seen {
-                paint.whole(Layer::World, &pieces, &c, &m, light, None);
+                look::whole(paint, Layer::World, &pieces, &c, &m, light, None);
             }
             if cast {
-                paint.whole(Layer::Shadow, &pieces, &c, &m, light, None);
+                look::whole(paint, Layer::Shadow, &pieces, &c, &m, light, None);
             }
             if !seen {
                 continue;
@@ -435,7 +433,7 @@ impl Guns {
                 for f in self.flashes.iter().filter(|f| f.off == off && f.name.starts_with("muzzle_flash")) {
                     let a = ease_out(0.6, ((now - f.at) / 50.0).clamp(0.0, 1.0) as f32);
                     for &i in p.look.flashes.iter().filter(|i| !gone[**i as usize]) {
-                        paint.fx(texture("guns/textures/effect/flashes.png"), None, true, &card(&(clip * p.mats[i as usize]), p.look.center(i), 1.0, cell(1, 9, f.roll as u32 % 9), a));
+                        paint.fx(texture("pointblank:textures/effect/flashes.png"), None, true, &card(&(clip * p.mats[i as usize]), p.look.center(i), 1.0, cell(1, 9, f.roll as u32 % 9), a));
                     }
                 }
             }
@@ -458,15 +456,15 @@ impl Guns {
         self.fx.draw(self.now, cam.pt, &eye, paint, bright);
         self.printers.draw(paint, cam.pos, cast, |p| light(p.as_dvec3() + DVec3::new(0.5, 1.2, 0.5)));
         for m in &self.missiles {
-            let Some(d) = data::named(m.item) else { continue };
-            let at = m.pos[0].lerp(m.pos[1], cam.pt as f64);
-            let v = m.vel;
+            let Some(d) = data::named(&m.item) else { continue };
+            let at = DVec3::from(m.pos[0]).lerp(m.pos[1].into(), cam.pt as f64);
+            let v = DVec3::from(m.vel);
             let (ry, rx) = (v.x.atan2(v.z) as f32, v.y.atan2(v.x.hypot(v.z)) as f32);
             let pose = Mat4::from_translation((at - cam.pos).as_vec3()) * Mat4::from_rotation_y(ry) * Mat4::from_rotation_x(std::f32::consts::PI - rx);
-            let root = pose * place(&shown(m.item, "ground"), false) * shift(-0.5, -0.5, -0.5);
-            solid(paint, Layer::World, d.id, 0, &root, light(at));
+            let root = pose * place(&shown(&m.item, "ground"), false) * shift(-0.5, -0.5, -0.5);
+            solid(paint, Layer::World, &Stack::new(d.id, 1), &root, light(at));
             if m.burning {
-                let l = look::look(m.item);
+                let l = look::look(&m.item);
                 let nozzle = l.as_ref().and_then(|l| l.model.find("nozzle").map(|b| l.model.bones[b as usize].pivot / 16.0)).unwrap_or_default();
                 let p = (root * Mat4::from_translation(CENTER)).transform_point3(nozzle);
                 self.fx.plume(paint, &eye, cam.pos + p.as_dvec3(), (-v).as_vec3().normalize_or(Vec3::Y), (m.id as f32 * 137.5) % 360.0);
@@ -520,7 +518,7 @@ fn attached(paint: &mut Paint, m: &Mat4, f: &Flash, now: f64) {
                 quads.extend([v(b, 0.4, u1, 1.0), v(a, 0.4, u0, 1.0), v(a, -0.4, u0, 0.0), v(b, -0.4, u1, 0.0)]);
             }
         }
-        paint.fx(texture("guns/textures/effect/laser_yellow.png"), None, true, &quads);
+        paint.fx(texture("pointblank:textures/effect/laser_yellow.png"), None, true, &quads);
         return;
     }
     let (tex, rows, fps, size) = match f.name {
@@ -531,35 +529,29 @@ fn attached(paint: &mut Paint, m: &Mat4, f: &Flash, now: f64) {
     };
     if let Some(uv) = once(rows, rows, fps, ms) {
         let m = *m * Mat4::from_rotation_z(f.roll.to_radians());
-        paint.fx(texture(&format!("guns/textures/effect/{tex}.png")), None, true, &card(&m, Vec3::ZERO, size * 0.5, uv, 1.0));
+        paint.fx(texture(&format!("pointblank:textures/effect/{tex}.png")), None, true, &card(&m, Vec3::ZERO, size * 0.5, uv, 1.0));
     }
 }
 
 /// 默认姿势的一件东西（地上的、展示框里的、飞着的）。root 已经含摆放和 −0.5。
-pub fn solid(paint: &mut Paint, layer: Layer, id: world::BlockId, tag: u32, root: &Mat4, light: [f32; 2]) {
-    let Some(d) = data::def(id) else { return };
+pub fn solid(paint: &mut Paint, layer: Layer, s: &Stack, root: &Mat4, light: [f32; 2]) {
+    let Some(d) = data::def(s.id) else { return };
     let Some(l) = look::look(&d.name) else { return };
-    let b = stack::build(&Stack { tag, ..Stack::new(id, 1) });
+    let b = stack::build(s);
     let rest = l.rest.clone();
     let pieces = assemble(&b, l, rest);
     let c = Ctx::of(&b);
-    paint.whole(layer, &pieces, &c, &(*root * Mat4::from_translation(CENTER)), light, None);
-}
-
-/// 有没有立体模型可画。
-pub fn is_solid(id: world::BlockId) -> bool {
-    static SOLID: LazyLock<HashSet<world::BlockId>> = LazyLock::new(|| data::data().defs.iter().filter(|d| look::solid(&d.name)).map(|d| d.id).collect());
-    SOLID.contains(&id)
+    look::whole(paint, layer, &pieces, &c, &(*root * Mat4::from_translation(CENTER)), light, None);
 }
 
 /// 背着、挂着：侧面朝外，和拿在手里一样大。
-pub fn side(id: world::BlockId) -> Mat4 {
+pub fn side(id: BlockId) -> Mat4 {
     let Some(d) = data::def(id) else { return Mat4::IDENTITY };
     let (f, t) = (shown(&d.name, "fixed"), shown(&d.name, "thirdperson_righthand"));
     Mat4::from_scale(Vec3::splat(t[2].x / f[2].x.max(0.01))) * place(&f, false) * shift(-0.5, -0.5, -0.5)
 }
 
 /// 摆放矩阵（含 −0.5）；没写的是原样。
-pub fn display(id: world::BlockId, at: &str, left: bool) -> Mat4 {
+pub fn display(id: BlockId, at: &str, left: bool) -> Mat4 {
     data::def(id).map_or(Mat4::IDENTITY, |d| place(&shown(&d.name, at), left)) * shift(-0.5, -0.5, -0.5)
 }

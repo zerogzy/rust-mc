@@ -1125,13 +1125,13 @@ impl World {
 /// 一个掉落物的样子（ItemEntityRenderer.render）：origin = 实体所在位置（可以带缩放，物流管道里的东西按 0.75 画）。
 pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, spin: f32, l: [f32; 2]) {
     use glam::Mat4;
-    if crate::guns::view::is_solid(stack.id) {
-        let ground = crate::guns::view::display(stack.id, "ground", false);
+    if crate::modmodels::is_solid(stack.id) {
+        let ground = crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::Ground);
         let at = origin * Mat4::from_translation(Vec3::Y * (bob + 0.25 * ground.y_axis.length())) * Mat4::from_rotation_y(spin);
         let mut r = Rng::new(stack.id as u64 * 2_654_435_761 + 1);
         for k in 0..rendered_amount(stack.count) {
             let o = if k > 0 { Vec3::new(r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0) * 0.15 } else { Vec3::ZERO };
-            out.solids.push(blockitem::Solid { id: stack.id, tag: stack.tag, at: at * Mat4::from_translation(o) * ground, light: l });
+            out.solids.push(blockitem::Solid { stack, at: at * Mat4::from_translation(o) * ground, light: l });
         }
         return;
     }

@@ -1,13 +1,12 @@
 //! 武器打印机：人走近了自己打开，走远了合上，做东西时有动作（PrinterBlockEntity）。军火商工作台只是个摆设，一起画。
 
-use geo::{Controller, Loop, Play, Rigged, Stage};
-use glam::{DVec3, IVec3, Mat4, Vec3};
-use sim::collide::Blocks;
-use sim::level::{Kind, kind};
-use sim::player::Player;
+use crate::geo::{self, Controller, Loop, Play, Rigged, Stage};
+use crate::items::{PRINTER, WORKSTATION};
+use modapi::client::client_frame::FrameAccess;
+use modapi::player::Player;
+use modapi::trees::Map;
+use modapi::{DVec3, IVec3, Mat4, Vec3, reg};
 use std::sync::Arc;
-use world::blocks::reg;
-use world::fast::Map;
 
 use super::look::{self, Layer, Look, Paint};
 
@@ -42,19 +41,15 @@ fn center(p: IVec3) -> DVec3 {
 
 impl Printers {
     /// 每刻。
-    pub fn tick(&mut self, now: f64, seen: &crate::replica::block_entity::BlockEntities, w: &impl Blocks, p: &Player) {
+    pub fn tick(&mut self, now: f64, l: &dyn FrameAccess, p: &Player) {
         self.ticks += 1;
         if self.ticks % 10 == 1 {
-            for at in seen.iter().map(|b| b.0).filter(|at| center(*at).distance_squared(p.pos) < 128.0 * 128.0) {
-                let id = w.block(at.x, at.y, at.z);
-                if kind(id) != Kind::Printer {
-                    continue;
-                }
+            for (at, id) in l.block_entities(p.pos, 128.0, &|id| matches!(reg().block(id).name, PRINTER | WORKSTATION)) {
                 let name = reg().block(id).name;
                 let yaw = ["north", "west", "south", "east"].iter().position(|f| reg().is(id, "facing", f)).unwrap_or(0) as f32 * 90.0;
                 if !self.list.contains_key(&at) {
-                    let Some(look) = look::look(name) else { continue };
-                    let rig = (name == "printer").then(|| Rigged::new(look.model.clone(), look.anims.clone(), vec![Controller::new("body", 0.0)]));
+                    let Some(look) = look::look(name.trim_start_matches("pointblank:")) else { continue };
+                    let rig = (name == PRINTER).then(|| Rigged::new(look.model.clone(), look.anims.clone(), vec![Controller::new("body", 0.0)]));
                     self.list.insert(at, Machine { look, rig, at: At::Closed, since: now - 1e6, yaw, seen: 0 });
                 }
                 let m = self.list.get_mut(&at).unwrap();
@@ -132,9 +127,9 @@ impl Printers {
             }
             let show: Vec<bool> = m.look.blank.iter().map(|b| !b).collect();
             let l = light(p);
-            paint.piece(Layer::World, &m.look, m.look.texture, &root, &mats, &show, l, [1.0, 1.0, 1.0, 0.0], false);
+            paint.piece(Layer::World, &m.look, look::Texture::Own, &root, &mats, &show, l, [1.0, 1.0, 1.0, 0.0], false);
             if cast {
-                paint.piece(Layer::Shadow, &m.look, m.look.texture, &root, &mats, &show, l, [1.0, 1.0, 1.0, 0.0], false);
+                paint.piece(Layer::Shadow, &m.look, look::Texture::Own, &root, &mats, &show, l, [1.0, 1.0, 1.0, 0.0], false);
             }
         }
     }

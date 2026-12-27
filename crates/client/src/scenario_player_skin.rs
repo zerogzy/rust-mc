@@ -125,7 +125,7 @@ fn near(got: f32, want: f32, tolerance: f32, what: &str) {
 /// 第三人称画一个人，坐标相对他的脚。
 fn third(p: &Player, gear: Gear, pt: f32) -> Verts {
     let mut v = Verts::default();
-    build(&mut v, p, pt, p.pos_at(pt as f64), Show::All, 0.0, None, None, gear, LIGHT, p.y_rot, false, &ModRender::none());
+    build(&mut v, p, pt, p.pos_at(pt as f64), Show::All, 0.0, None, gear, LIGHT, p.y_rot, false, &ModRender::none());
     v
 }
 

@@ -69,9 +69,9 @@ fn way(rot: u8) -> usize {
 
 /// 一个物品：m 里先走完摆法，再画模型。
 fn item(out: &mut Verts, s: &Stack, m: Mat4, place: Option<fn(&world::visual::ItemLook) -> &Display>, light: [f32; 2]) {
-    if crate::guns::view::is_solid(s.id) {
-        let at = m * if place.is_some() { crate::guns::view::display(s.id, "fixed", false) } else { shift(-0.5, -0.5, -0.5) };
-        out.solids.push(Solid { id: s.id, tag: s.tag, at, light });
+    if crate::modmodels::is_solid(s.id) {
+        let at = m * if place.is_some() { crate::modmodels::display(s, modapi::client::render::ItemDisplayContext::Fixed) } else { shift(-0.5, -0.5, -0.5) };
+        out.solids.push(Solid { stack: *s, at, light });
         return;
     }
     let Some(look) = visuals().item(s.id) else { return };

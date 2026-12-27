@@ -1,150 +1,79 @@
 //! 枪的两个界面：改枪（AttachmentManagerScreen）和武器打印机（CraftingScreen），以及手里有枪时快捷栏旁边的弹药数、
-//! 标枪的瞄准镜画面、说明文字。立体的枪画在 `Paint` 的 panel 层，别的画在它上面的界面画布。
+//! 标枪的瞄准镜画面、配方查看里打印机的那一类。立体的枪画在界面下面那层，别的画在它上面。
 
-use gfx::FxVertex;
 use glam::{EulerRot, IVec3, Mat4, Quat, Vec3, Vec4};
+use modapi::building::sim::level::slot_count;
+use modapi::trees::{BlockKind as Kind, kind};
+use modapi::client::key::{KeyInput, Mods};
+use modapi::client::models::{ModelCanvas, QuadVertex};
+use modapi::client::recipe_view::{Category, Entry, Part, RecipeSlot, Role};
+use modapi::client::screen::{InventoryKey, Screen, ScreenCtx, Screens};
+use modapi::client::{GuiGraphics, KeyMapping};
+use modapi::{BlockId, PlayerItems, Stack, reg, rules};
 use std::collections::{BTreeSet, HashMap};
-use winit::keyboard::KeyCode;
-use world::BlockId;
 
-use super::data::{self, Cond, Ctx, data, def, gun_of};
+use super::app::Shared;
 use super::look::{self, Layer, Paint, assemble, vert};
-use super::printer::At;
-use super::stack::{self, Build};
+use super::pen::{Canvas, Edit, Gui, Pen, Spot, Tex};
+use super::printer::{At, Printers};
 use super::{Guns, view};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::gui::menu::edit::{Edit, Reply};
-use crate::gui::screen::{stack_lines, tooltip};
-use crate::home::{Do, page::HomePage};
-use crate::inventory::{Inventory, Stack};
-use ::game::Action;
-use ::game::guns::bench::{category, enough, find, item_of, takes};
-pub use ::game::guns::bench::stands;
-use ::game::menu::{ContainerInput, Port, UiAct};
+use crate::bench::{category, enough, find, item_of, stands, takes};
+use crate::data::{Ctx, data, def, full, short};
+use crate::items::PRINTER;
+use crate::net::Ask;
+use crate::stack::{self, Build};
 
-/// 界面要外面办的事。
-pub enum Out {
-    Sound(&'static str),
-    /// 打印机开始 / 停下。
-    Craft(IVec3, bool),
-    Copy(String),
-    /// 家具的界面要做的事；电脑里的电子音。
-    Home(Do),
-    Retro(&'static str),
-    Close,
-    /// 快捷栏上面的提示（翻译键）。
-    Say(&'static str),
+/// 界面用的那份物品栏，和枪的时刻（毫秒）。
+pub struct Snap {
+    pub items: PlayerItems,
+    pub now: f64,
 }
 
-pub enum Page {
-    Parts(Parts),
-    Print(Box<Print>),
-    /// 家具的（起名、画门垫、电脑）。
-    Home(Box<HomePage>),
-    /// 精妙背包的界面（要 Level，输入 / 每帧 / 画 / 关在 main.rs 里单独转给它）。
-    /// 森罗烧烤高级厨具架的快捷界面（按住 Caps Lock）。
-    Rack(Box<crate::kgrack::Shortcut>),
-    /// 沉浸工程的工程师手册。
-    Manual(Box<crate::manual::Manual>),
-    /// 沉浸原油的勘测图。
-    Survey(Box<crate::survey::SurveyPage>),
-    /// 沉浸原油的投影仪。
-    Projector(Box<crate::projector::ProjectorPage>),
+impl Default for Snap {
+    fn default() -> Self {
+        Self { items: PlayerItems::new(&[None; 36], None, 0), now: 0.0 }
+    }
 }
 
-/// 点一下、松开、滚轮、按键。
-#[derive(Clone, Copy)]
-pub enum In<'a> {
+/// 界面上发生的一件事。
+pub enum In {
+    /// 鼠标动了（每帧也来一次）。
     Move,
+    /// 0 左、1 右、2 中；真 = 按着 Shift。
     Down(u16, bool),
     Up(u16),
     Wheel(f32),
-    Key(KeyCode, Option<&'a str>, bool, bool),
-    Release(KeyCode),
-    Commit(&'a str),
-    Preedit(&'a str),
+    /// 按键，和按下那时剪贴板里的字（只有 Ctrl+V 时有）。
+    Key(KeyInput, Option<String>),
+    Text(String),
+    Preedit(String),
 }
 
-impl Page {
-    pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
-        match self {
-            Page::Parts(p) => p.input(g, port, e, now, out),
-            Page::Print(p) => p.input(g, port.inv(), e, now, paste, out),
-            Page::Home(p) => p.input(g, e, paste, out),
-            Page::Rack(r) => r.input(g, e, out),
-            Page::Manual(m) => m.input(g, e, paste, out),
-            Page::Survey(_) => {}
-            Page::Projector(p) => p.input(g, port, e, paste, out),
-        }
-    }
-
-    pub fn typing(&self) -> Option<[f32; 4]> {
-        match self {
-            Page::Parts(_) => None,
-            Page::Print(p) => Some(p.field),
-            Page::Home(p) => p.typing(),
-            Page::Rack(_) | Page::Survey(_) => None,
-            Page::Manual(m) => m.typing(),
-            Page::Projector(p) => p.typing(),
-        }
-    }
-
-    /// 关掉之前：手上拿的放回去，打印机停下。
-    pub fn close(&mut self, port: &mut Port, out: &mut Vec<Out>) {
-        port.ui(UiAct::PutBack);
-        if let Page::Print(p) = self
-            && let St::Make(_) = p.st
-        {
-            out.push(Out::Craft(p.pos, false));
-        }
-    }
-
-    /// 每帧。at：打印机现在怎么样。
-    pub fn frame(&mut self, port: &mut Port, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
-        match self {
-            Page::Parts(p) => {
-                p.blink.retain(|b| now - b.1 < 750.0);
-                if !port.inv().selected_stack().is_some_and(|s| stands(&s)) {
-                    out.push(Out::Close);
-                }
-            }
-            Page::Print(p) => p.frame(port, now, dt, at, out),
-            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
-        }
-    }
-
-    /// 背景和立体的东西。size：界面坐标下屏幕多大（不取整）。
-    pub fn draw_model(&mut self, g: &Gui, inv: &Inventory, paint: &mut Paint, size: (f32, f32), now: f64) {
-        paint.f.panel_mat = flat(size);
-        match self {
-            Page::Parts(p) => p.draw_model(g, inv, paint, size, now),
-            Page::Print(p) => p.draw_model(g, paint, size, now),
-            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
-        }
-    }
-
-    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, now: f64, at: Option<At>) {
-        match self {
-            Page::Parts(p) => p.draw(g, cv, inv),
-            Page::Print(p) => p.draw(g, cv, inv, now, at),
-            Page::Home(p) => p.draw(g, cv),
-            Page::Rack(r) => r.draw(g, cv),
-            Page::Manual(m) => m.draw(g, cv, inv),
-            Page::Survey(p) => p.draw(g, cv),
-            Page::Projector(p) => p.draw(g, cv),
-        }
-    }
+/// 界面处理完要外面做的。
+#[derive(Debug, PartialEq)]
+pub enum Out {
+    Sound(&'static str),
+    Copy(String),
+    Close,
+    Send(Ask),
+    /// 哪台打印机开始、停下。
+    Craft(IVec3, bool),
 }
 
-/// 这件东西能往上装配件。
+const ATTACHMENTS: Tex = Tex("pointblank:textures/gui/attachments4.png", 256, 256);
+const CRAFT: Tex = Tex("pointblank:textures/gui/craftnew.png", 328, 328);
+const BUTTONS: Tex = Tex("pointblank:textures/gui/buttons.png", 256, 256);
+const AMMO: Tex = Tex("pointblank:textures/gui/ammo.png", 256, 256);
+const BLUEPRINT: &str = "pointblank:textures/gui/blueprint-background-2.png";
+const GLOW: &str = "pointblank:textures/gui/glow_outline.png";
+
 /// 界面坐标 → 裁剪坐标；z 越大越靠前。
-fn flat((w, h): (f32, f32)) -> Mat4 {
+pub fn flat((w, h): (f32, f32)) -> Mat4 {
     Mat4::from_cols(Vec4::new(2.0 / w, 0.0, 0.0, 0.0), Vec4::new(0.0, -2.0 / h, 0.0, 0.0), Vec4::new(0.0, 0.0, 1.0 / 4000.0, 0.0), Vec4::new(-1.0, 1.0, 0.5, 1.0))
 }
 
 /// 一块矩形（x0, y0, x1, y1），上下可以不同颜色。
-fn quad([x0, y0, x1, y1]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], size: (f32, f32), top: [f32; 4], bottom: [f32; 4]) -> [FxVertex; 4] {
+fn quad([x0, y0, x1, y1]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], size: (f32, f32), top: [f32; 4], bottom: [f32; 4]) -> [QuadVertex; 4] {
     let at = |x: f32, y: f32, u, v, c| vert(Vec4::new(x * 2.0 / size.0 - 1.0, 1.0 - y * 2.0 / size.1, 0.5, 1.0), [u, v], c, false);
     [at(x0, y0, u0, v0, top), at(x0, y1, u0, v1, bottom), at(x1, y1, u1, v1, bottom), at(x1, y0, u1, v0, top)]
 }
@@ -165,15 +94,11 @@ fn show(paint: &mut Paint, s: &Stack, root: Mat4, hot: Option<&dyn Fn(&str) -> b
     let rest = l.rest.clone();
     let pieces = assemble(&b, l, rest);
     let root = root * view::display(s.id, "ground", false) * Mat4::from_translation(look::CENTER);
-    paint.whole(Layer::Panel, &pieces, &Ctx::of(&b), &root, [1.0, 1.0], hot);
+    look::whole(paint, Layer::Panel, &pieces, &Ctx::of(&b), &root, [1.0, 1.0], hot);
 }
 
 fn spin(pitch: f32, yaw: f32) -> Mat4 {
     Mat4::from_quat(Quat::from_euler(EulerRot::XYZ, pitch.to_radians(), yaw.to_radians(), 0.0))
-}
-
-fn tex(g: &mut Gui, n: &str) -> Option<crate::gui::atlas::Rect> {
-    g.tex(&format!("guns/textures/gui/{n}"))
 }
 
 // ---- 改枪 ----
@@ -205,11 +130,21 @@ pub struct Parts {
     drag: Option<(u16, f32, f32)>,
     /// 刚装上、拆下的：(名字, 什么时候)，闪几下。
     blink: Vec<(&'static str, f64)>,
+    /// 刚点过哪件东西上的第几格，那时它装着什么。
+    asked: Option<(String, usize, Vec<BlockId>)>,
 }
 
 impl Parts {
     pub fn new() -> Self {
         Self { zoom: 1.0, ..Self::default() }
+    }
+
+    pub fn frame(&mut self, inv: &PlayerItems, now: f64, out: &mut Vec<Out>) {
+        self.settle(inv, now, out);
+        self.blink.retain(|b| now - b.1 < 750.0);
+        if !inv.selected_stack().is_some_and(|s| stands(&s)) {
+            out.push(Out::Close);
+        }
     }
 
     /// 能装哪几类。
@@ -262,7 +197,7 @@ impl Parts {
         out
     }
 
-    fn corner(g: &Gui) -> [f32; 2] {
+    fn corner(g: Spot) -> [f32; 2] {
         [((g.size.0 - 370.0) / 2.0).floor(), ((g.size.1 - 250.0) / 2.0).floor()]
     }
 
@@ -274,7 +209,7 @@ impl Parts {
         [6.0 + c as f32 * 22.0, 11.0 + (i + 1) as f32 * 18.0]
     }
 
-    fn hover(g: &Gui, cols: &[Col]) -> Option<Hover> {
+    fn hover(g: Spot, cols: &[Col]) -> Option<Hover> {
         let [l, t] = Self::corner(g);
         let (x, y) = (g.mouse.0 - l, g.mouse.1 - t);
         let on = |[sx, sy]: [f32; 2]| x >= sx - 1.0 && y >= sy - 1.0 && x < sx + 17.0 && y < sy + 17.0;
@@ -288,7 +223,7 @@ impl Parts {
     }
 
     /// 鼠标在空地方（拖着转、挪枪），不在背包和配件列上。
-    fn open_air(g: &Gui, cols: &[Col]) -> bool {
+    fn open_air(g: Spot, cols: &[Col]) -> bool {
         let [l, t] = Self::corner(g);
         let (x, y) = (g.mouse.0 - l, g.mouse.1 - t);
         let bag = (97.0..=273.0).contains(&x) && (154.0..=244.0).contains(&y);
@@ -303,38 +238,42 @@ impl Parts {
         find(root, &col.path).is_some_and(|h| takes(h, id))
     }
 
-    /// 发一个改配件的动作，再看这件东西上少了什么、多了什么：闪一下、响一声，新装的记在第 `i` 格。
-    fn change(&mut self, port: &mut Port, a: UiAct, path: &str, i: usize, now: f64, out: &mut Vec<Out>) {
-        let parts = |port: &Port| -> Vec<BlockId> {
-            let b = port.inv().selected_stack().filter(stands).map(|s| stack::build(&s));
-            b.and_then(|b| Some(find(&b, path)?.parts.iter().map(|p| p.id).collect())).unwrap_or_default()
-        };
-        let was = parts(port);
-        port.ui(a);
-        let is = parts(port);
+    /// `path` 那件东西上现在装着的。
+    fn parts_at(inv: &PlayerItems, path: &str) -> Vec<BlockId> {
+        let b = inv.selected_stack().filter(stands).map(|s| stack::build(&s));
+        b.and_then(|b| Some(find(&b, path)?.parts.iter().map(|p| p.id).collect())).unwrap_or_default()
+    }
+
+    /// 要改 `path` 那件东西的第 `i` 格了，记下现在的样子。
+    fn ask(&mut self, inv: &PlayerItems, path: &str, i: usize) {
+        self.asked = Some((path.into(), i, Self::parts_at(inv, path)));
+    }
+
+    /// 刚点过的那件东西上少了什么、多了什么（服务端改好了）：闪一下、响一声，新装的记在点的那格。
+    fn settle(&mut self, inv: &PlayerItems, now: f64, out: &mut Vec<Out>) {
+        let Some((path, i, was)) = self.asked.take() else { return };
+        let is = Self::parts_at(inv, &path);
+        if is == was {
+            self.asked = Some((path, i, was));
+            return;
+        }
         for id in was.iter().filter(|p| !is.contains(p)) {
-            self.blink.push((sim::item::name(*id), now));
-            out.push(Out::Sound("guns.attachment_removed"));
+            self.blink.push((short_name(*id), now));
+            out.push(Out::Sound("attachment_removed"));
         }
         for id in is.iter().filter(|p| !was.contains(p)) {
-            if let Some(c) = self.places.get_mut(path).and_then(|m| m.get_mut(i)) {
+            if let Some(c) = self.places.get_mut(&path).and_then(|m| m.get_mut(i)) {
                 *c = category(*id).map(String::from);
             }
-            self.blink.push((sim::item::name(*id), now));
-            out.push(Out::Sound("guns.attachment_added"));
+            self.blink.push((short_name(*id), now));
+            out.push(Out::Sound("attachment_added"));
         }
     }
 
-    /// 点背包的第 `i` 格：和自己的物品栏是同一个容器，快捷栏排在后面。
-    fn click(port: &mut Port, i: usize, button_num: u8, input: ContainerInput) {
-        let slot_num = if i < 9 { 36 + i } else { i } as i16;
-        let container_id = port.game().menu.id;
-        port.send(Action::ContainerClick { container_id, slot_num, button_num, input });
-    }
-
-    fn input(&mut self, g: &Gui, port: &mut Port, e: In, now: f64, out: &mut Vec<Out>) {
-        let selected = port.inv().selected;
-        let Some(held) = port.inv().selected_stack() else { return };
+    pub fn input(&mut self, g: Spot, inv: &PlayerItems, e: In, now: f64, out: &mut Vec<Out>) {
+        self.settle(inv, now, out);
+        let selected = inv.selected;
+        let Some(held) = inv.selected_stack() else { return };
         let cols = self.cols(&held);
         let (mx, my) = g.mouse;
         match e {
@@ -351,35 +290,37 @@ impl Parts {
                 match h {
                     Hover::Inv(i) if i == selected => {}
                     Hover::Inv(i) if shift => {
-                        let Some(s) = port.inv().items[i] else { return };
+                        let Some(s) = inv.slots[i] else { return };
                         let fit = |col: &Col| col.cells.iter().position(|x| x.is_none()).filter(|_| Self::accepts(&root, col, s.id));
                         if let Some((k, path)) = cols.iter().find_map(|col| Some((fit(col)?, &col.path))) {
-                            self.change(port, UiAct::GunPartQuick { from: i, path: path.clone() }, path, k, now, out);
+                            self.ask(inv, path, k);
+                            out.push(Out::Send(Ask::PartQuick { from: i as u8, path: path.clone() }));
                         }
                     }
-                    Hover::Inv(i) => Self::click(port, i, (b == 1) as u8, ContainerInput::Pickup),
+                    Hover::Inv(i) => out.push(Out::Send(Ask::Click { slot: i as u8, right: b == 1, swap: None })),
                     Hover::Cell(c, i) => {
                         let (path, at) = (&cols[c].path, cols[c].cells[i].as_ref().map(|x| x.0.clone()));
-                        self.change(port, UiAct::GunPart { path: path.clone(), at, shift }, path, i, now, out);
+                        self.ask(inv, path, i);
+                        out.push(Out::Send(Ask::Part { path: path.clone(), at, shift }));
                     }
                     Hover::Head(_) => {}
                 }
             }
-            In::Key(code, ..) => {
-                // 数字键：和快捷栏那格对调
-                let n = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9];
-                if let (Some(n), Some(Hover::Inv(i))) = (n.iter().position(|k| *k == code), Self::hover(g, &cols))
+            In::Key(k, _) => {
+                // 数字键：和快捷栏那格对调；1 的键码是 30
+                let n = (30..39).contains(&k.key).then(|| (k.key - 30) as usize);
+                if let (Some(n), Some(Hover::Inv(i))) = (n, Self::hover(g, &cols))
                     && n != selected
                     && i != selected
                 {
-                    Self::click(port, i, n as u8, ContainerInput::Swap);
+                    out.push(Out::Send(Ask::Click { slot: i as u8, right: false, swap: Some(n as u8) }));
                 }
             }
             _ => {}
         }
     }
 
-    fn moved(&self, g: &Gui) -> [f32; 2] {
+    fn moved(&self, g: Spot) -> [f32; 2] {
         match self.drag {
             Some((0, x, y)) => [g.mouse.0 - x, -(g.mouse.1 - y)],
             Some((_, x, y)) => [g.mouse.0 - x, g.mouse.1 - y],
@@ -387,9 +328,9 @@ impl Parts {
         }
     }
 
-    fn draw_model(&mut self, g: &Gui, inv: &Inventory, paint: &mut Paint, size: (f32, f32), now: f64) {
+    pub fn draw_model(&mut self, g: Spot, inv: &PlayerItems, paint: &mut Paint, size: (f32, f32), now: f64) {
         darken(paint, size);
-        paint.back(look::texture("guns/textures/gui/blueprint-background-2"), true, &quad([0.0, 0.0, size.0, size.1], ALL, size, WHITE, WHITE));
+        paint.back(look::texture(BLUEPRINT), true, &quad([0.0, 0.0, size.0, size.1], ALL, size, WHITE, WHITE));
         let Some(s) = inv.selected_stack() else { return };
         let (mut at, mut turn) = (self.at, self.turn);
         let d = self.moved(g);
@@ -415,18 +356,13 @@ impl Parts {
         show(paint, &s, root, Some(&lit));
     }
 
-    fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory) {
+    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems) {
         let Some(held) = inv.selected_stack() else { return };
         let cols = self.cols(&held);
         let root = stack::build(&held);
-        let hover = Self::hover(g, &cols);
-        let [l, t] = Self::corner(g);
-        let sheet = tex(g, "attachments4");
-        let sub = |cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32| {
-            if let Some(r) = sheet {
-                cv.blit_sub(r, x, y, w, h, u, v, w, h, 0xFFFF_FFFF);
-            }
-        };
+        let hover = Self::hover(g.spot(), &cols);
+        let [l, t] = Self::corner(g.spot());
+        let sub = |cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32| cv.blit(ATTACHMENTS, x, y, w, h, u, v, 0xFFFF_FFFF);
         sub(cv, l + 97.0, t + 154.0, 176.0, 90.0, 0.0, 0.0);
         if let Some(Hover::Cell(c, i)) = hover
             && let Some((_, _, Some(k))) = &cols[c].cells[i]
@@ -441,13 +377,13 @@ impl Parts {
         for (c, col) in cols.iter().enumerate() {
             let x = l + 5.0 + c as f32 * 22.0;
             sub(cv, x, t + 8.0, 18.0, 18.0, 176.0, 54.0);
-            g.item(cv, col.head, x + 1.0, t + 9.0, 0.0);
+            g.item(cv, col.head, x + 1.0, t + 9.0);
             let shut = inv.carried.is_some_and(|s| !Self::accepts(&root, col, s.id));
             for (i, cell) in col.cells.iter().enumerate() {
                 let [cx, cy] = Self::cell_at(c, i);
                 sub(cv, l + cx - 1.0, t + cy - 1.0, 18.0, 18.0, 176.0, if shut { 36.0 } else if c == 0 { 0.0 } else { 18.0 });
                 if let Some((_, s, _)) = cell {
-                    g.item(cv, *s, l + cx, t + cy, 0.0);
+                    g.item(cv, *s, l + cx, t + cy);
                 }
             }
         }
@@ -457,18 +393,18 @@ impl Parts {
             if i == inv.selected {
                 cv.fill(x, y, x + 16.0, y + 16.0, 1_348_235_500);
             }
-            if let Some(s) = inv.items[i] {
+            if let Some(s) = inv.slots[i] {
                 if cols.iter().any(|c| !c.cells.is_empty() && Self::accepts(&root, c, s.id)) {
                     cv.fill(x, y, x + 16.0, y + 16.0, -1_605_328_816i32 as u32);
                 }
-                g.item(cv, s, x, y, 0.0);
+                g.item(cv, s, x, y);
             }
         }
         let name = g.stack_name(&held);
         let w = g.text_width(&name);
         g.text(cv, &name, l + 180.0 - (w / 2.0).floor(), t + 15.0, 0xFFFF_FF00, true);
         let (under, at) = match hover {
-            Some(Hover::Inv(i)) => (inv.items[i], Self::inv_at(i)),
+            Some(Hover::Inv(i)) => (inv.slots[i], Self::inv_at(i)),
             Some(Hover::Head(c)) => (Some(cols[c].head), [6.0 + c as f32 * 22.0, 9.0]),
             Some(Hover::Cell(c, i)) => (cols[c].cells[i].as_ref().map(|x| x.1), Self::cell_at(c, i)),
             None => (None, [0.0; 2]),
@@ -478,15 +414,13 @@ impl Parts {
         }
         let (mx, my) = g.mouse;
         if let Some(s) = inv.carried {
-            g.item(cv, s, mx - 8.0, my - 8.0, 0.0);
+            g.item(cv, s, mx - 8.0, my - 8.0);
         } else if let Some(s) = under.filter(|_| self.drag.is_none()) {
-            let lines = stack_lines(g, &s);
-            tooltip(g, cv, &lines, mx, my, true);
+            g.tooltip(&g.lines(&s));
         }
     }
 }
 
-/// 普通格子：左键整叠，右键一半或一个。
 // ---- 打印机 ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -507,16 +441,31 @@ pub struct Print {
     hold: bool,
     /// 材料够、机器也打开着。
     ready: bool,
-    angle: f32,
-    field: [f32; 4],
+    /// 打开的时刻，立体的样品从这时开始转。
+    born: Option<f64>,
+    /// 搜索词变了，还没重新找。
+    stale: bool,
+    /// 截图自测：材料一认出来就按住制作。
+    want: bool,
+    pub field: [f32; 4],
+}
+
+/// 有没有立体的模型。
+fn solid(id: BlockId) -> bool {
+    def(id).is_some_and(|d| look::solid(&d.name))
+}
+
+fn short_name(id: BlockId) -> &'static str {
+    let n = Stack::new(id, 1).name();
+    short(n).unwrap_or(n)
 }
 
 /// 写着这个名字的材料可以是哪些东西。
 pub fn choices(need: &str) -> Vec<Stack> {
     match need.strip_prefix('#') {
         Some("forge:ingots/copper") => Stack::named("copper_ingot", 1).into_iter().collect(),
-        Some(t) => sim::rules::rules().tag(t).iter().map(|&i| Stack::new(i, 1)).collect(),
-        None => Stack::named(need, 1).into_iter().collect(),
+        Some(t) => rules().tag(t).iter().map(|&i| Stack::new(i, 1)).collect(),
+        None => Stack::named(&full(need), 1).or_else(|| Stack::named(need, 1)).into_iter().collect(),
     }
 }
 
@@ -532,21 +481,25 @@ fn making(id: BlockId) -> f64 {
 const COOL: f64 = 600.0;
 
 impl Print {
-    pub fn new(pos: IVec3, g: &Gui) -> Self {
-        let mut p = Self { pos, search: Edit::new("", 50), list: Vec::new(), scroll: 0.0, scrolling: false, pick: None, st: St::Idle, hold: false, ready: false, angle: 0.0, field: [0.0; 4] };
+    pub fn new(pos: IVec3) -> Self {
+        let mut p = Self { pos, search: Edit::new("", 50), list: Vec::new(), scroll: 0.0, scrolling: false, pick: None, st: St::Idle, hold: false, ready: false, born: None, stale: true, want: false, field: [0.0; 4] };
         p.search.focus();
-        p.refresh(g);
         p
+    }
+
+    /// 截图自测：选好第 `i` 条，`craft` 是按着制作。
+    pub fn test(&mut self, i: usize, craft: bool) {
+        (self.pick, self.want) = (Some(i), craft);
     }
 
     fn refresh(&mut self, g: &Gui) {
         let want = self.search.text().to_lowercase();
-        let ok = |id: BlockId| want.is_empty() || g.item_name(id).to_lowercase().contains(&want) || sim::item::name(id).contains(&want);
+        let ok = |id: BlockId| want.is_empty() || g.item_name(id).to_lowercase().contains(&want) || Stack::new(id, 1).name().contains(&want);
         self.list = (0..data().prints.len()).filter(|&i| ok(data().prints[i].id)).collect();
         self.scroll = 0.0;
     }
 
-    fn corner(g: &Gui) -> [f32; 2] {
+    pub fn corner(g: Spot) -> [f32; 2] {
         [((g.size.0 - 312.0) / 2.0).floor(), ((g.size.1 - 151.0) / 2.0).floor()]
     }
 
@@ -559,7 +512,7 @@ impl Print {
         (self.scroll * self.rows() as f32 + 0.5) as usize * 6
     }
 
-    fn hover(&self, g: &Gui) -> Option<usize> {
+    fn hover(&self, g: Spot) -> Option<usize> {
         let [l, t] = Self::corner(g);
         let (x, y) = (g.mouse.0 - l - 8.0, g.mouse.1 - t - 17.0);
         if !(0.0..108.0).contains(&x) || !(0.0..126.0).contains(&y) {
@@ -568,18 +521,18 @@ impl Print {
         self.list.get(self.first() + (y / 18.0) as usize * 6 + (x / 18.0) as usize).copied()
     }
 
-    fn on_button(g: &Gui) -> bool {
+    fn on_button(g: Spot) -> bool {
         let [l, t] = Self::corner(g);
         let (x, y) = (g.mouse.0 - l - 256.0, g.mouse.1 - t - 115.0);
         (0.0..46.0).contains(&x) && (0.0..20.0).contains(&y)
     }
 
-    fn slide(&mut self, g: &Gui) {
+    fn slide(&mut self, g: Spot) {
         let top = Self::corner(g)[1] + 18.0;
         self.scroll = ((g.mouse.1 - top - 7.5) / (112.0 - 15.0)).clamp(0.0, 1.0);
     }
 
-    fn input(&mut self, g: &Gui, inv: &Inventory, e: In, now: f64, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    pub fn input(&mut self, g: Spot, inv: &PlayerItems, e: In, now: f64, out: &mut Vec<Out>) {
         let [l, t] = Self::corner(g);
         let was = self.search.text();
         match e {
@@ -593,7 +546,7 @@ impl Print {
                     if !matches!(self.st, St::Make(_)) {
                         self.pick = Some(i);
                         self.ready = data().prints[i].need.iter().all(|n| enough(inv, n));
-                        out.push(Out::Sound("guns.crafting_item_selected"));
+                        out.push(Out::Sound("crafting_item_selected"));
                     }
                 } else if Self::on_button(g) && self.ready && self.st == St::Idle && self.pick.is_some() {
                     (self.st, self.hold) = (St::Make(now), true);
@@ -601,40 +554,44 @@ impl Print {
                 }
             }
             In::Up(0) => (self.scrolling, self.hold) = (false, false),
-            In::Key(code, text, shift, ctrl) => {
-                if let Reply::Copy(s) | Reply::Cut(s) = self.search.key(code, text, shift, ctrl, paste) {
-                    out.push(Out::Copy(s));
-                }
+            In::Key(k, paste) => out.extend(self.search.key(&k, paste.as_deref()).map(Out::Copy)),
+            In::Text(s) => {
+                self.search.preedit(String::new());
+                self.search.insert(&s);
             }
-            In::Commit(s) => {
-                self.search.preedit.clear();
-                self.search.insert(s);
-            }
-            In::Preedit(s) => self.search.preedit = s.into(),
+            In::Preedit(s) => self.search.preedit(s),
             _ => {}
         }
-        if self.search.text() != was {
-            self.refresh(g);
+        self.stale |= self.search.text() != was;
+    }
+
+    /// 关掉之前：正在做的停下。
+    pub fn close(&self, out: &mut Vec<Out>) {
+        if let St::Make(_) = self.st {
+            out.push(Out::Craft(self.pos, false));
         }
     }
 
-    fn frame(&mut self, port: &mut Port, now: f64, dt: f64, at: Option<At>, out: &mut Vec<Out>) {
-        self.angle = (self.angle + dt as f32 * 36.0) % 3600.0;
+    pub fn frame(&mut self, inv: &PlayerItems, now: f64, at: Option<At>, out: &mut Vec<Out>) {
         if !matches!(at, Some(At::Idle | At::Crafting)) {
             out.push(Out::Close);
         }
         let p = self.pick.map(|i| &data().prints[i]);
-        self.ready = p.is_some_and(|p| p.need.iter().all(|n| enough(port.inv(), n)));
+        self.ready = p.is_some_and(|p| p.need.iter().all(|n| enough(inv, n)));
+        if self.ready && std::mem::take(&mut self.want) {
+            (self.st, self.hold) = (St::Make(now), true);
+            out.push(Out::Craft(self.pos, true));
+        }
         match self.st {
             St::Make(_) if !self.hold || !self.ready => {
                 self.st = St::Idle;
                 out.push(Out::Craft(self.pos, false));
             }
             St::Make(t) if now - t >= making(p.unwrap().id) => {
-                port.ui(UiAct::GunPrint { pos: self.pos, recipe: self.pick.unwrap() });
+                out.push(Out::Send(Ask::Print { pos: self.pos.to_array(), recipe: self.pick.unwrap() as u32 }));
                 (self.st, self.hold) = (St::Done(now), false);
                 out.push(Out::Craft(self.pos, false));
-                out.push(Out::Sound("guns.crafting_completed"));
+                out.push(Out::Sound("crafting_completed"));
             }
             St::Done(t) if now - t >= COOL => self.st = St::Idle,
             _ => {}
@@ -648,50 +605,51 @@ impl Print {
         }
     }
 
-    fn draw_model(&mut self, g: &Gui, paint: &mut Paint, size: (f32, f32), now: f64) {
+    pub fn draw_model(&mut self, g: Spot, paint: &mut Paint, size: (f32, f32), now: f64) {
         darken(paint, size);
+        let angle = ((now - *self.born.get_or_insert(now)) * 0.036 % 3600.0) as f32;
         let [l, t] = Self::corner(g);
         let k = 1.0 / 328.0;
         let window = [l + 151.0, t + 23.0, l + 300.0, t + 98.0];
-        paint.back(look::texture("guns/textures/gui/craftnew"), false, &quad(window, [151.0 * k, 23.0 * k, 300.0 * k, 98.0 * k], size, WHITE, WHITE));
+        paint.back(look::texture(CRAFT.0), false, &quad(window, [151.0 * k, 23.0 * k, 300.0 * k, 98.0 * k], size, WHITE, WHITE));
         let cool = self.cooling(now);
         if let Some(c) = cool {
             let green = |a: f32| [0.0, 1.0, 0.0, 1.0 - (1.0 - a / 255.0 * (1.0 - c)).powf(1.6)];
             paint.back(look::white(), false, &quad(window, ALL, size, green(32.0), green(96.0)));
             let i = (c * 36.0).min(35.0) as u32;
             let (u, v) = ((i % 6) as f32 / 6.0, (i / 6) as f32 / 6.0);
-            paint.back(look::texture("guns/textures/gui/glow_outline"), false, &quad([l + 139.0, t - 30.0, l + 314.0, t + 145.0], [u, v, u + 1.0 / 6.0, v + 1.0 / 6.0], size, WHITE, WHITE));
+            paint.back(look::texture(GLOW), false, &quad([l + 139.0, t - 30.0, l + 314.0, t + 145.0], [u, v, u + 1.0 / 6.0, v + 1.0 / 6.0], size, WHITE, WHITE));
         }
-        let Some(p) = self.pick.map(|i| &data().prints[i]).filter(|p| view::is_solid(p.id)) else { return };
+        let Some(p) = self.pick.map(|i| &data().prints[i]).filter(|p| solid(p.id)) else { return };
         let zoom = 1.0 + cool.map_or(0.0, |c| 0.2 * ((c * 2.0 + 1.0) * std::f32::consts::PI).sin());
-        let root = Mat4::from_translation(Vec3::new(l + 230.0, (g.size.1 / 2.0).floor() - 18.0 + (self.angle * std::f32::consts::PI * 0.02).cos() * 2.0, 100.0))
+        let root = Mat4::from_translation(Vec3::new(l + 230.0, (g.size.1 / 2.0).floor() - 18.0 + (angle * std::f32::consts::PI * 0.02).cos() * 2.0, 100.0))
             * spin(-30.0, 150.0)
             * Mat4::from_scale(Vec3::splat(zoom))
-            * Mat4::from_rotation_y((self.angle - 90.0).to_radians())
+            * Mat4::from_rotation_y((angle - 90.0).to_radians())
             * Mat4::from_scale(Vec3::new(80.0, -80.0, 80.0));
         show(paint, &Stack::new(p.id, 1), root, None);
     }
 
-    fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, now: f64, at: Option<At>) {
-        let [l, t] = Self::corner(g);
-        let sheet = tex(g, "craftnew");
-        let hover = self.hover(g);
-        if let Some(r) = sheet {
+    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, now: f64, at: Option<At>) {
+        if std::mem::take(&mut self.stale) {
+            self.refresh(g);
+        }
+        let [l, t] = Self::corner(g.spot());
+        let hover = self.hover(g.spot());
+        {
             // 中间空出预览窗：立体的枪在下面
             for [x0, y0, x1, y1] in [[0.0, 0.0, 312.0, 23.0], [0.0, 23.0, 151.0, 98.0], [300.0, 23.0, 312.0, 98.0], [0.0, 98.0, 312.0, 151.0]] {
-                cv.blit_sub(r, l + x0, t + y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0, 0xFFFF_FFFF);
+                cv.blit(CRAFT, l + x0, t + y0, x1 - x0, y1 - y0, x0, y0, 0xFFFF_FFFF);
             }
         }
         self.field = [l + 46.0, t + 6.0, 89.0, 9.0];
-        self.search.draw_bare(g, cv, [l + 42.0, t + 6.0, 89.0, 9.0], true, "");
+        self.search.draw_bare(g, [l + 42.0, t + 6.0, 89.0, 9.0], true);
         let s = if self.rows() > 0 { "scroller" } else { "scroller_disabled" };
-        if let Some(r) = g.sprite(&format!("container/creative_inventory/{s}")) {
-            cv.blit(r, l + 121.0, t + 18.0 + (109.0 * self.scroll).floor(), 12.0, 15.0);
-        }
+        cv.sprite(&format!("minecraft:container/creative_inventory/{s}"), l + 121.0, t + 18.0 + (109.0 * self.scroll).floor(), 12, 15);
         let first = self.first();
         for (k, &i) in self.list.iter().skip(first).take(42).enumerate() {
             let (x, y) = (l + 9.0 + (k % 6) as f32 * 18.0, t + 18.0 + (k / 6) as f32 * 18.0);
-            g.item(cv, Stack::new(data().prints[i].id, 1), x, y, 0.0);
+            g.item(cv, Stack::new(data().prints[i].id, 1), x, y);
             if hover == Some(i) {
                 cv.fill(x, y, x + 16.0, y + 16.0, 0x80FF_FFFF);
             }
@@ -700,24 +658,20 @@ impl Print {
         let mut tip = hover.map(|i| Stack::new(data().prints[i].id, 1));
         for (k, n) in pick.iter().flat_map(|p| &p.need).enumerate() {
             let (x, y) = (l + 151.0 + (k % 5) as f32 * 18.0, t + 108.0 + (k / 5) as f32 * 18.0);
-            if !enough(inv, n)
-                && let Some(r) = sheet
-            {
-                cv.blit_sub(r, x - 1.0, y - 1.0, 18.0, 18.0, 48.0, 151.0, 18.0, 18.0, 0xFFFF_FFFF);
+            if !enough(inv, n) {
+                cv.blit(CRAFT, x - 1.0, y - 1.0, 18.0, 18.0, 48.0, 151.0, 0xFFFF_FFFF);
             }
             let all = choices(&n.0);
             let Some(s) = all.get((now / 1000.0) as usize % all.len().max(1)) else { continue };
-            g.item(cv, Stack { count: 1, ..*s }, x, y, 0.0);
-            g.count(cv, n.1.min(255) as u8, x, y, 0xFFFF_FFFF);
+            g.item(cv, Stack { count: n.1.min(255) as u8, ..*s }, x, y);
             let (mx, my) = (g.mouse.0 - x, g.mouse.1 - y);
             if (-1.0..17.0).contains(&mx) && (-1.0..17.0).contains(&my) {
                 cv.fill(x, y, x + 16.0, y + 16.0, 0x80FF_FFFF);
                 tip = Some(*s);
             }
         }
-        if let Some(p) = pick.filter(|p| !view::is_solid(p.id)) {
-            let r = g.icons.item(p.id, g.scale * 3, &mut g.atlas);
-            cv.blit(r, l + 201.0, t + 36.0, 48.0, 48.0);
+        if let Some(p) = pick.filter(|p| !solid(p.id)) {
+            cv.scaled(3.0, |cv| g.item(cv, Stack::new(p.id, 1), (l + 201.0) / 3.0, (t + 36.0) / 3.0));
         }
         let done = match self.st {
             St::Make(s) => ((now - s) / making(pick.unwrap().id)).clamp(0.0, 1.0) as f32,
@@ -730,36 +684,32 @@ impl Print {
         let w = g.text_width(&name);
         g.text(cv, &name, l + 225.0 - (w / 2.0).floor(), t + 8.0, 0xFFFF_FF00, true);
 
-        let over = Self::on_button(g);
+        let over = Self::on_button(g.spot());
         let making = matches!(self.st, St::Make(_));
         let live = self.ready && (self.st == St::Idle || making) && matches!(at, Some(At::Idle | At::Crafting));
         let v = if !live { 72.0 } else if making { 52.0 } else if over { 92.0 } else { 32.0 };
         let (x, y) = (l + 256.0, t + 115.0);
-        if let Some(r) = tex(g, "buttons") {
-            // 九宫格压成两半：46 宽正好不用拉
-            cv.blit_sub(r, x, y, 23.0, 20.0, 0.0, v, 23.0, 20.0, 0xFFFF_FFFF);
-            cv.blit_sub(r, x + 23.0, y, 23.0, 20.0, 25.0, v, 23.0, 20.0, 0xFFFF_FFFF);
-        }
+        // 九宫格压成两半：46 宽正好不用拉
+        cv.blit(BUTTONS, x, y, 23.0, 20.0, 0.0, v, 0xFFFF_FFFF);
+        cv.blit(BUTTONS, x + 23.0, y, 23.0, 20.0, 25.0, v, 0xFFFF_FFFF);
         if done > 0.0 {
             cv.fill(x, y + 20.0 - (20.0 * done).floor(), x + 46.0, y + 20.0, -2_147_434_496i32 as u32);
         }
         let text = g.tr("label.pointblank.craft");
         let w = g.text_width(&text);
         g.text(cv, &text, x + 23.0 - (w / 2.0).floor(), y + 6.0, if live { 0xFFFF_FFFF } else { 0xFFA0_A0A0 }, true);
-        let (mx, my) = g.mouse;
         if let Some(s) = tip {
-            let lines = stack_lines(g, &s);
-            tooltip(g, cv, &lines, mx, my, true);
+            g.tooltip(&g.lines(&s));
         } else if over && !making {
             let line = g.tr("message.pointblank.press_and_hold_to_craft");
-            tooltip(g, cv, &[(line, 0xFFFF_FFFF)], mx, my, false);
+            g.tooltip(&[(line, 0xFFFF_FFFF)]);
         }
     }
 }
 
 // ---- 拿着枪时的画面 ----
 
-fn outlined(g: &mut Gui, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32) {
+fn outlined(g: &Gui, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32) {
     for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
         g.text(cv, s, x + dx, y + dy, 0xFF00_0000, false);
     }
@@ -767,7 +717,10 @@ fn outlined(g: &mut Gui, cv: &mut Canvas, s: &str, x: f32, y: f32, color: u32) {
 }
 
 /// 快捷栏旁边的弹药数；target = 准星指着能右键的方块，提示按哪个键。
-pub fn hud(guns: &Guns, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, use_key: Option<&str>) {
+pub fn hud(guns: &Guns, g: &mut dyn GuiGraphics, inv: &PlayerItems, use_key: Option<&str>) {
+    let pen = Pen::new(g);
+    let (g, mut cv) = pen.split((0.0, 0.0), false, false);
+    let (g, cv) = (&g, &mut cv);
     let both = guns.main.is_some() && guns.off.is_some();
     for h in [&guns.main, &guns.off].into_iter().flatten() {
         let Some(mode) = h.b.mode() else { continue };
@@ -782,10 +735,8 @@ pub fn hud(guns: &Guns, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, use_key: 
         let cx = (g.size.0 / 2.0).floor();
         let y = g.size.1 - 22.0;
         let left = both && h.off;
-        let x = if left { cx - 97.0 - w - if inv.offhand.is_some() { 29.0 } else { 0.0 } } else { cx + 97.0 };
-        if let Some(r) = tex(g, "ammo") {
-            panel(cv, r, x, y, w, 22.0);
-        }
+        let x = if left { cx - 97.0 - w - if inv.slots[PlayerItems::OFFHAND].is_some() { 29.0 } else { 0.0 } } else { cx + 97.0 };
+        panel(cv, x, y, w, 22.0);
         let at = |tw: f32| if left { x + w - 5.0 - tw } else { x + 5.0 };
         outlined(g, cv, &count, at(a), y - 5.0, 0xFFFF_FFFF);
         outlined(g, cv, &mode, at(b), y + 7.0, 0xFF7A_AF20);
@@ -798,41 +749,39 @@ pub fn hud(guns: &Guns, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, use_key: 
 }
 
 /// ammo.png 左上 160×32 那块，边 18×4，中间拉开。
-fn panel(cv: &mut Canvas, r: crate::gui::atlas::Rect, x: f32, y: f32, w: f32, h: f32) {
+fn panel(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
     let bx = 18f32.min((w / 2.0).floor());
     let xs = [(0.0, bx, 0.0, bx), (bx, w - 2.0 * bx, 18.0, 124.0), (w - bx, bx, 160.0 - bx, bx)];
     let ys = [(0.0, 4.0, 0.0, 4.0), (4.0, h - 8.0, 4.0, 24.0), (h - 4.0, 4.0, 28.0, 4.0)];
     for (dx, dw, u, uw) in xs {
         for (dy, dh, v, vh) in ys {
             if dw > 0.0 {
-                cv.blit_sub(r, x + dx, y + dy, dw, dh, u, v, uw, vh, 0xFFFF_FFFF);
+                cv.stretch(AMMO, x + dx, y + dy, dw, dh, [u, v, uw, vh]);
             }
         }
     }
 }
 
 /// 能双持的枪图标右上角的小 A。
-pub fn badge(g: &mut Gui, cv: &mut Canvas, id: BlockId, x: f32, y: f32) {
-    if !gun_of(id).is_some_and(|g| g.dual) {
-        return;
-    }
+pub fn badge(g: &mut dyn GuiGraphics, x: i32, y: i32) {
+    let (x, y) = (x as f32, y as f32);
+    let pen = Pen::new(g);
+    let (g, mut cv) = pen.split((0.0, 0.0), false, false);
     cv.fill(x + 10.0, y, x + 16.0, y + 6.0, -736_178i32 as u32);
     cv.fill(x + 10.5, y + 0.5, x + 15.5, y + 5.5, -652_994_528i32 as u32);
     // 半大的字：画布缩一半再画
-    cv.scale *= 0.5;
-    g.text(cv, "A", (x + 11.6) * 2.0, (y + 1.2) * 2.0, -3_656i32 as u32, false);
-    cv.scale *= 2.0;
+    cv.scaled(0.5, |cv| g.text(cv, "A", (x + 11.6) * 2.0, (y + 1.2) * 2.0, -3_656i32 as u32, false));
 }
 
 /// 拿着枪时要按交互键才能用的方块。
 pub fn usable(id: BlockId) -> bool {
-    use sim::level::{Kind, kind};
     let k = kind(id);
-    let tag = |t: &str| world::blocks::reg().tag(id, t);
-    sim::level::slot_count(id) > 0
+    let tag = |t: &str| reg().tag(id, t);
+    let name = reg().block(id).name;
+    slot_count(id) > 0
         || matches!(k, Kind::CraftingTable | Kind::Stonecutter | Kind::Anvil | Kind::EnderChest | Kind::Sign | Kind::Bed)
-        || world::blocks::reg().block(id).name == "printer"
-        || world::blocks::reg().block(id).name == "lever"
+        || name == PRINTER
+        || name == "lever"
         || ["doors", "trapdoors", "fence_gates", "buttons"].iter().any(|t| tag(t))
 }
 
@@ -865,115 +814,260 @@ pub fn scope(guns: &Guns, paint: &mut Paint, size: (f32, f32), pt: f32) {
     }
 }
 
-// ---- 说明文字 ----
+// ---- 接到引擎的界面上 ----
 
-/// 物品说明（GunItem / AttachmentItem 的 appendHoverText）。
-pub fn lines(g: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
-    const GOLD: u32 = 0xFFFF_AA00;
-    const AQUA: u32 = 0xFF00_AAAA;
-    const RED: u32 = 0xFFFF_5555;
-    const GRAY: u32 = 0xFFAA_AAAA;
-    let Some(d) = def(s.id) else { return };
-    let tr = |k: &str| g.tr(k);
-    if let Some(gun) = &d.gun {
-        let b = stack::build(s);
-        if let Some(m) = b.mode() {
-            let dmg = b.shot().map_or(m.damage, |(_, s)| s.power as f64);
-            out.push((format!("{}: {dmg:.2}", tr("label.pointblank.damage")), GRAY));
-            out.push((format!("{}: {:.0}", tr("label.pointblank.rpm"), m.rpm), GRAY));
-        }
-        let ammo: Vec<String> = b.rounds().into_iter().filter_map(data::named).map(|d| g.item_name(d.id)).collect();
-        out.push((format!("{}: ", tr("label.pointblank.ammo")), GRAY));
-        out.extend(ammo.into_iter().map(|n| (format!("§o  {n}"), RED)));
-        if gun.dual {
-            out.push((format!("§o{}", tr("label.pointblank.akimbo")), GOLD));
-            out.push((format!("§o{}", tr("label.pointblank.offhandCapable")), AQUA));
-        }
+pub enum Page {
+    Parts(Box<Parts>),
+    Print(Box<Print>),
+}
+
+/// 输入先排着，画的时候才有字宽可量，那时处理。
+pub struct GunScreen {
+    app: Shared,
+    page: Page,
+    /// 再按一次关掉的键。
+    shut: Option<KeyMapping>,
+    queue: Vec<((f32, f32), Mods, In)>,
+    at: (f32, f32),
+    mods: Mods,
+}
+
+pub fn screen(app: Shared, page: Page, shut: Option<KeyMapping>) -> GunScreen {
+    GunScreen { app, page, shut, queue: Vec::new(), at: (0.0, 0.0), mods: Mods::default() }
+}
+
+impl GunScreen {
+    fn push(&mut self, e: In) -> bool {
+        self.queue.push((self.at, self.mods, e));
+        true
     }
-    if let Some(p) = &d.part {
-        if let Some(a) = &p.about {
-            out.push((tr(a), GRAY));
-        }
-        feature_lines(g, d, out);
-    }
-    if stands(s) {
-        if g.shift {
-            let b = stack::build(s);
-            let fit: Vec<&data::Def> = data().defs.iter().filter(|d| b.fits(d)).collect();
-            out.push((format!("{}:", tr("label.pointblank.compatibleAttachments")), AQUA));
-            // 太多就几个一行
-            for l in fit.chunks(fit.len().div_ceil(14).max(1)) {
-                let l: Vec<String> = l.iter().map(|d| g.item_name(d.id)).collect();
-                out.push((format!("  {}", l.join("、")), GRAY));
+
+    fn does(&self, printers: &mut Printers, now: f64, list: Vec<Out>, ask: Option<&modapi::Payload<Ask>>) {
+        for o in list {
+            match o {
+                Out::Sound(n) => self.app.actions.play_sound("player", full(n), None, 1.0, 1.0),
+                Out::Copy(s) => self.app.screens.set_clipboard(s),
+                Out::Close => self.app.screens.close(),
+                Out::Craft(p, on) => printers.craft(p, now, on),
+                Out::Send(a) => {
+                    if let Some(ask) = ask {
+                        ask.send_to_server(a);
+                    }
+                }
             }
-        } else {
-            out.push((format!("§o{}", tr("message.pointblank.holdShiftForCompatibleAttachments")), AQUA));
         }
     }
 }
 
-fn feature_lines(g: &Gui, d: &data::Def, out: &mut Vec<(String, u32)>) {
-    const GREEN: u32 = 0xFF55_FF55;
-    let f = &d.feats;
-    let mut add = |key: &str, rest: String| out.push((format!("{} {rest}", g.tr(&format!("description.pointblank.{key}"))), GREEN));
-    if let Some(p) = &f.pip {
-        add("enablesPipWithZoom", format!("{:.0}%", p.zoom * 100.0));
-    } else if let Some((_, a)) = &f.aiming {
-        add("enablesAimingWithZoom", format!("{:.0}%", a.0 * 100.0));
+fn button(b: i32) -> Option<u16> {
+    match b {
+        modapi::client::MOUSE_LEFT => Some(0),
+        modapi::client::MOUSE_RIGHT => Some(1),
+        modapi::client::MOUSE_MIDDLE => Some(2),
+        _ => None,
     }
-    let percent = |v: f64| format!("{:.0}%", (v - 1.0).abs() * 100.0);
-    let of = |x: &Option<(Cond, f64)>| x.as_ref().map(|x| x.1).filter(|v| (v - 1.0).abs() > 1e-6);
-    if let Some(v) = of(&f.recoil) {
-        add(if v < 1.0 { "reducesRecoil" } else { "increasesRecoil" }, percent(v));
+}
+
+impl Screen for GunScreen {
+    fn id(&self) -> &str {
+        match self.page {
+            Page::Parts(_) => "pointblank:attachments",
+            Page::Print(_) => "pointblank:printer",
+        }
     }
-    if let Some(v) = of(&f.accuracy) {
-        add(if v < 1.0 { "reducesAccuracy" } else { "increasesAccuracy" }, percent(v));
+    fn init(&mut self, _: &mut ScreenCtx) {}
+    fn is_pause_screen(&self) -> bool {
+        false
+    }
+    fn draws_background(&self) -> bool {
+        true
+    }
+    fn render_models(&mut self, g: &mut dyn ModelCanvas, width: f32, height: f32) {
+        let a = self.app.clone();
+        let a = a.lock();
+        g.panel(flat((width, height)));
+        let spot = Spot { size: (width.floor(), height.floor()), mouse: self.at };
+        let mut paint = Paint(g);
+        match &mut self.page {
+            Page::Parts(p) => p.draw_model(spot, &a.snap.items, &mut paint, (width, height), a.snap.now),
+            Page::Print(p) => p.draw_model(spot, &mut paint, (width, height), a.snap.now),
+        }
+    }
+    fn render(&mut self, g: &mut dyn GuiGraphics, mx: i32, my: i32, _: f32) {
+        let app = self.app.clone();
+        let mut a = app.lock();
+        let a = &mut *a;
+        let (inv, now) = (&a.snap.items, a.snap.now);
+        self.at = (mx as f32, my as f32);
+        let pen = Pen::new(g);
+        let (mut gui, mut cv) = pen.split(self.at, self.mods.shift, self.mods.ctrl);
+        let mut out = Vec::new();
+        let list = std::mem::take(&mut self.queue);
+        for (at, e) in list.into_iter().map(|(at, _, e)| (at, e)).chain([(self.at, In::Move)]) {
+            let spot = Spot { size: gui.size, mouse: at };
+            match &mut self.page {
+                Page::Parts(p) => p.input(spot, inv, e, now, &mut out),
+                Page::Print(p) => p.input(spot, inv, e, now, &mut out),
+            }
+        }
+        match &mut self.page {
+            Page::Parts(p) => {
+                p.frame(inv, now, &mut out);
+                p.draw(&mut gui, &mut cv, inv);
+            }
+            Page::Print(p) => {
+                let at = a.guns.printers.at(p.pos);
+                p.frame(inv, now, at, &mut out);
+                p.draw(&mut gui, &mut cv, inv, now, at);
+            }
+        }
+        self.does(&mut a.guns.printers, now, out, a.ask.as_ref());
+    }
+    fn key_pressed(&mut self, k: &KeyInput, cx: &mut ScreenCtx) -> bool {
+        /// V 的键码。
+        const V: i32 = 25;
+        self.mods = k.mods;
+        let parts = matches!(self.page, Page::Parts(_));
+        if parts && (cx.inventory_key == Some(InventoryKey::Inventory) || self.shut.as_ref().is_some_and(|o| o.matches(k))) {
+            cx.screens.close();
+            return true;
+        }
+        let paste = if k.mods.ctrl && k.key == V { (cx.clipboard)() } else { None };
+        self.push(In::Key(*k, paste))
+    }
+    fn key_released(&mut self, k: &KeyInput) -> bool {
+        self.mods = k.mods;
+        true
+    }
+    fn char_typed(&mut self, ch: char) -> bool {
+        self.push(In::Text(ch.into()))
+    }
+    fn preedit(&mut self, text: &str) {
+        self.push(In::Preedit(text.into()));
+    }
+    fn text_field(&self) -> Option<[i32; 4]> {
+        if let Page::Print(p) = &self.page { Some(p.field.map(|v| v as i32)) } else { None }
+    }
+    fn mouse_clicked(&mut self, x: f64, y: f64, b: i32) -> bool {
+        self.at = (x as f32, y as f32);
+        let shift = self.mods.shift;
+        button(b).is_some_and(|b| self.push(In::Down(b, shift)))
+    }
+    fn mouse_released(&mut self, x: f64, y: f64, b: i32) -> bool {
+        self.at = (x as f32, y as f32);
+        button(b).is_some_and(|b| self.push(In::Up(b)))
+    }
+    fn mouse_dragged(&mut self, x: f64, y: f64, _: i32, _: f64, _: f64) -> bool {
+        self.at = (x as f32, y as f32);
+        self.push(In::Move)
+    }
+    fn mouse_scrolled(&mut self, x: f64, y: f64, d: f64) -> bool {
+        self.at = (x as f32, y as f32);
+        self.push(In::Wheel(d as f32))
+    }
+    fn on_close(&mut self, screens: &Screens) {
+        screens.close();
+    }
+    /// 正在做的停下；手上拿着的放回物品栏，服务端记着开着的那台也清掉。
+    fn removed(&mut self) {
+        let app = self.app.clone();
+        let mut a = app.lock();
+        let a = &mut *a;
+        let mut out = Vec::new();
+        if let Page::Print(p) = &self.page {
+            p.close(&mut out);
+        }
+        out.push(Out::Send(Ask::Closed));
+        self.does(&mut a.guns.printers, a.snap.now, out, a.ask.as_ref());
+    }
+}
+
+// ---- 配方查看 ----
+
+/// 打印机的配方。
+pub fn printing() -> Category {
+    let printer = Stack::named(PRINTER, 1);
+    let list = data().prints.iter().map(|p| {
+        let slot = |x, y, role, items| RecipeSlot { x, y, role, big: role == Role::Out, bare: false, items };
+        let mut slots: Vec<RecipeSlot> = p
+            .need
+            .iter()
+            .enumerate()
+            .map(|(i, (n, c))| {
+                let items = choices(n).into_iter().map(|s| Stack { count: *c as u8, ..s }).collect();
+                slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, items)
+            })
+            .collect();
+        slots.push(slot(95.0, 10.0, Role::Out, vec![Stack { count: p.count as u8, ..Stack::new(p.id, 1) }]));
+        Entry { slots, parts: vec![Part::Arrow(61.0, 10.0)], shapeless: false, place: None, nth: 0 }
+    });
+    Category {
+        uid: "printing",
+        title: "pointblank.printing".into(),
+        icon: printer.unwrap_or(Stack::new(data().prints[0].id, 1)),
+        flame: false,
+        w: 116.0,
+        h: 36.0,
+        stations: printer.into_iter().collect(),
+        list: list.collect(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench;
+    use modapi::Slot;
+
+    fn own(n: &str) -> Slot {
+        crate::testkit::install();
+        Stack::named(&full(n), 1)
+    }
 
     /// 装上、拆下配件，列跟着变；拆下来的东西原样回来。
     #[test]
     fn swap_parts() {
-        let gun = Stack::named("m16a1", 1).unwrap();
-        let (mut g, mut w) = (::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative), crate::testkit::Flat::default());
-        g.inv.items[g.inv.selected] = Some(gun);
-        let mut port = Port::new(&mut g, &mut w);
-        let held = |port: &Port| port.inv().selected_stack().unwrap();
+        let gun = own("m16a1").unwrap();
+        let mut inv = PlayerItems::new(&[None; 36], None, 0);
+        inv.slots[inv.selected] = Some(gun);
+        let held = |inv: &PlayerItems| inv.selected_stack().unwrap();
         let mut p = Parts::new();
-        let cols = p.cols(&held(&port));
+        let cols = p.cols(&held(&inv));
         assert_eq!(cols.len(), 1);
         let mut out = Vec::new();
-        // 点第 c 列第 i 格，手上拿着 `s`
-        let mut hit = |p: &mut Parts, port: &mut Port, cols: &[Col], c: usize, i: usize, s: Option<Stack>| {
-            port.ui(UiAct::CreativeCarried(s));
+        // 点第 c 列第 i 格，手上拿着 `s`；中间是服务端做的
+        let mut hit = |p: &mut Parts, inv: &mut PlayerItems, cols: &[Col], c: usize, i: usize, s: Slot| {
+            inv.carried = s;
             let at = cols[c].cells[i].as_ref().map(|x| x.0.clone());
-            p.change(port, UiAct::GunPart { path: cols[c].path.clone(), at, shift: false }, &cols[c].path, i, 0.0, &mut out);
-            port.inv().carried
+            p.ask(inv, &cols[c].path, i);
+            p.settle(inv, 0.0, &mut out);
+            assert!(p.asked.is_some(), "服务端还没改好，接着等");
+            bench::part(inv, &cols[c].path, at.as_deref(), false);
+            p.settle(inv, 0.0, &mut out);
+            assert!(p.asked.is_none());
+            inv.carried
         };
-        let kit = Stack::named("m16a3kit", 1).unwrap();
-        assert!(Parts::accepts(&stack::build(&held(&port)), &cols[0], kit.id));
-        assert_eq!(hit(&mut p, &mut port, &cols, 0, 0, Some(kit)), None);
-        let cols = p.cols(&held(&port));
+        let kit = own("m16a3kit").unwrap();
+        assert!(Parts::accepts(&stack::build(&held(&inv)), &cols[0], kit.id));
+        assert_eq!(hit(&mut p, &mut inv, &cols, 0, 0, Some(kit)), None);
+        let cols = p.cols(&held(&inv));
         assert!(cols.len() > 1 && cols[0].cells[0].as_ref().is_some_and(|c| c.2 == Some(1)));
-        let acog = Stack::named("acog", 1).unwrap();
-        assert!(Parts::accepts(&stack::build(&held(&port)), &cols[1], acog.id));
-        assert_eq!(hit(&mut p, &mut port, &cols, 1, 1, Some(acog)), None);
-        let cols = p.cols(&held(&port));
-        assert!(!Parts::accepts(&stack::build(&held(&port)), &cols[1], acog.id));
-        assert_eq!(hit(&mut p, &mut port, &cols, 1, 1, None).map(|s| s.name()), Some("acog"));
-        let cols = p.cols(&held(&port));
-        hit(&mut p, &mut port, &cols, 0, 0, None);
-        assert_eq!(held(&port), gun);
+        let acog = own("acog").unwrap();
+        assert!(Parts::accepts(&stack::build(&held(&inv)), &cols[1], acog.id));
+        assert_eq!(hit(&mut p, &mut inv, &cols, 1, 1, Some(acog)), None);
+        let cols = p.cols(&held(&inv));
+        assert!(!Parts::accepts(&stack::build(&held(&inv)), &cols[1], acog.id));
+        assert_eq!(hit(&mut p, &mut inv, &cols, 1, 1, None).map(|s| s.name()), Some("pointblank:acog"));
+        let cols = p.cols(&held(&inv));
+        hit(&mut p, &mut inv, &cols, 0, 0, None);
+        assert_eq!(held(&inv), gun);
         assert_eq!(out.len(), 4, "装两次、拆两次，各响一声");
     }
 
-    /// 打印机的每条配方都认得出材料。
+    /// 打印机的每条配方都认得出材料，配方查看里也列着。
     #[test]
     fn prints() {
+        crate::testkit::install();
         assert!(data().prints.len() > 100);
         for p in &data().prints {
             assert!(!p.need.is_empty() && p.need.len() <= 10);
@@ -981,5 +1075,8 @@ mod tests {
                 assert!(!choices(n).is_empty(), "{n}");
             }
         }
+        let c = printing();
+        assert_eq!((c.uid, c.list.len(), c.stations.len()), ("printing", data().prints.len(), 1));
+        assert!(c.list.iter().all(|e| e.slots.iter().all(|s| !s.items.is_empty())));
     }
 }

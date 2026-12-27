@@ -7,18 +7,12 @@
 
 use crate::camera::Controller;
 use crate::entities::Kind;
-use crate::game::Game;
-use crate::guns::effects::{Effects, Eye};
-use crate::guns::look::Paint;
 use crate::interact::{EditWorld, edit};
-use crate::options::Act;
 use crate::testkit::Flat;
 use ::game::drops::Rng;
-use ::game::guns::shoot::Flying;
-use ::game::guns::{GunAct, stack};
 use ::game::show::{DESTROY_BLOCK, POTION_SPLASH};
 use ::game::{Action, NoHost, Particle, Show, Source, Ticked};
-use glam::{DVec3, IVec3, Mat4, Quat};
+use glam::{DVec3, IVec3};
 use protocol::game::level::ClientboundSound;
 use protocol::game::show::ClientboundShow;
 use protocol::game::types::{SoundHolder, SoundSource};
@@ -30,7 +24,6 @@ use sim::player::GameMode;
 use sim::player::ext::ExtParticle as Fx;
 use sim::uses::Menu;
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 use world::blocks::{DIR_NAMES, reg};
 use world::{AIR, BlockId, Identifier, STONE};
 
@@ -50,24 +43,6 @@ impl Stage {
         let mut s = Self { c, w: Flat::default(), fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)) };
         s.c.news();
         s
-    }
-
-    /// 生存玩家手里拿着装满 30 发的步枪，枪已经拿好，准星朝 +Z 往上一点（打不到东西）。
-    fn armed() -> Self {
-        let mut s = Self::new(GameMode::Survival);
-        let mut gun = Stack::named("ak47", 1).expect("应有 ak47");
-        stack::change(&mut gun, |b| b.load(30));
-        s.c.game.inv.items[0] = Some(gun);
-        for _ in 0..10 {
-            s.frame();
-        }
-        assert!(s.c.guns.main.is_some(), "前提：枪拿在手里");
-        (s.c.game.player.y_rot, s.c.game.player.x_rot) = (0.0, -10.0);
-        s
-    }
-
-    fn loaded(&self) -> u32 {
-        stack::build(&self.c.game.inv.items[0].expect("手里应有枪")).loaded()
     }
 
     fn set(&mut self, pos: IVec3, name: &str) -> BlockId {
@@ -101,13 +76,6 @@ impl Stage {
         replica.effects.take()
     }
 
-    /// 两刻之间收一次开枪的表现，返回客户端拿到的。
-    fn between(&mut self) -> Vec<Show> {
-        let Controller { game, local, replica, .. } = &mut self.c;
-        local.effects(game, &self.w, replica);
-        replica.effects.take()
-    }
-
     /// 服务端直接发一个包给玩家。
     fn send<T: std::any::Any + Send + Sync>(&self, packet: T) {
         self.c.local.server.players[0].connection.send(packet).unwrap_or_else(|e| panic!("包应发得出去：{e:?}"));
@@ -116,10 +84,6 @@ impl Stage {
     fn known(&self) {
         assert!(self.c.replica.unknown.is_empty(), "有没人认的包：{:?}", self.c.replica.unknown);
     }
-}
-
-fn eye(g: &Game) -> DVec3 {
-    g.player.pos + DVec3::Y * g.player.eye_height_target() as f64
 }
 
 /// 声音类别在 `SOUND_SOURCES` 里第几个。
@@ -176,7 +140,7 @@ fn 挖掉一个方块当刻拿到() {
 }
 
 /// 一共几种表现。加了新的一种，下面的 [`kind`] 编译不过，补上以后这里和 [`every`] 也要补。
-const KINDS: usize = 22;
+const KINDS: usize = 17;
 
 fn kind(s: &Show) -> usize {
     match s {
@@ -196,20 +160,8 @@ fn kind(s: &Show) -> usize {
         Show::Tap { .. } => 13,
         Show::Flushed { .. } => 14,
         Show::Bounce { .. } => 15,
-        Show::GunHit { .. } => 16,
-        Show::Burst { .. } => 17,
-        Show::Smoke { .. } => 18,
-        Show::Rumble { .. } => 19,
-        Show::Launch(_) => 20,
-        Show::Ext(_) => 21,
+        Show::Ext(_) => 16,
     }
-}
-
-static TRAILS: LazyLock<Vec<String>> = LazyLock::new(|| vec!["grenade_trail".to_string()]);
-
-fn flying(id: u32) -> Flying {
-    let shot = ::game::guns::data::data().defs.iter().find(|d| d.shot.is_some()).expect("前提：有会飞的");
-    Flying { id, item: &shot.name, pos: [DVec3::new(1.5, 65.0, 3.0), DVec3::new(1.5, 65.25, 4.0)], vel: DVec3::new(0.0, 0.25, 1.0), burning: true }
 }
 
 /// 每一种表现，都在玩家身边。小数都是二进制里写得准的。
@@ -231,7 +183,7 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         sound(Source::Weather, "entity.lightning_bolt.thunder"),
         sound(Source::Blocks, "block.anvil.land"),
         sound(Source::Neutral, "entity.pig.ambient"),
-        sound(Source::Players, "guns.ak47"),
+        sound(Source::Players, "entity.player.levelup"),
         sound(Source::Of(9), "rmc_test:ding"),
         Show::StopSound { source: Some(6), sound: Some("entity.pig.ambient".into()) },
         Show::StopSound { source: None, sound: None },
@@ -252,11 +204,6 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title, comps, id: diamond } },
         Show::Bounce { pos: a, high: true },
         Show::Bounce { pos: a, high: false },
-        Show::GunHit { off: true, muzzle: a, at: b, effects: vec!["laser", "tracer"] },
-        Show::Burst { name: "blood_mist", pos: a, size: 1.5 },
-        Show::Smoke { trails: &TRAILS, from: (a, b), to: (b, a) },
-        Show::Rumble { pos: a, power: 3.0 },
-        Show::Launch(flying(4)),
         Show::Ext(Fx::Dust { pos: a, v: b, id: STONE, at }),
         Show::Ext(Fx::EndRod { pos: a, v: b }),
         Show::Ext(Fx::Destroy(at, STONE)),
@@ -279,18 +226,6 @@ fn 每一种表现都到() {
     }
     assert_eq!(got.len(), sent.len());
     assert!(s.show(Vec::new()).is_empty(), "只来一次");
-    s.known();
-}
-
-// net-effects / 世界的表现走下行包 / 每一种表现都到（飞着的榴弹、火箭每刻换一份，没有了也要说一声）
-#[test]
-fn 飞着的东西每刻换一份() {
-    let mut s = Stage::new(GameMode::Creative);
-    let list = vec![flying(1), flying(2)];
-    s.arrive(&mut Ticked { missiles: list.clone(), ran: true, ..Default::default() });
-    assert_eq!(s.c.replica.effects.take_missiles(), Some(list));
-    s.show(Vec::new());
-    assert_eq!(s.c.replica.effects.take_missiles(), Some(Vec::new()), "没有了，换成空的");
     s.known();
 }
 
@@ -351,7 +286,8 @@ fn explode(loud: f32) -> (Vec<Show>, usize) {
     let mut s = Stage::new(GameMode::Creative);
     s.c.game.lv.events.push(Event::Explode { pos: FEET + DVec3::X * 10.0, power: 3.0, seen: vec![0.0], loud, by: 0 });
     let list = s.step();
-    let eye = eye(&s.c.game);
+    let p = &s.c.game.player;
+    let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
     s.fx.show(list.clone(), eye);
     s.known();
     let about = list.into_iter().filter(|e| matches!(e, Show::Explode { .. }) || matches!(e, Show::Sound { sound, .. } if sound.contains("explode"))).collect();
@@ -416,88 +352,14 @@ fn 开箱子和敲钟分得清() {
     s.known();
 }
 
-// ---------------- 开枪当场有反应 ----------------
-
-/// 枪声和弹道各几件。
-fn shots(list: &[Show]) -> (usize, usize) {
-    let bang = |e: &&Show| matches!(e, Show::Sound { sound, .. } if sound.starts_with("guns."));
-    (list.iter().filter(bang).count(), list.iter().filter(|e| matches!(e, Show::GunHit { .. })).count())
-}
-
-// net-effects / 开枪当场有反应 / 帧里开枪（客户端拿到什么）
-#[test]
-fn 两刻之间开枪当场拿到() {
-    let mut s = Stage::armed();
-    let ticks = s.c.game.ticks;
-    let from = eye(&s.c.game);
-    let muzzle = from + DVec3::Z;
-    s.c.game.act(Action::Gun(GunAct::Fire { off: false, aiming: true, eye: from, muzzle, dirs: vec![DVec3::Z], target: None, seen: 0.0 }), &mut s.w);
-    assert_eq!(s.loaded(), 29, "前提：真的打出去一发");
-
-    let list = s.between();
-    assert_eq!(s.c.game.ticks, ticks, "没有走刻");
-    assert_eq!(shots(&list), (1, 1), "枪声和弹道各一件：{list:?}");
-    let hit = list.iter().find_map(|e| if let Show::GunHit { muzzle, at, .. } = e { Some((*muzzle, *at)) } else { None });
-    let (start, end) = hit.unwrap();
-    assert!(start == muzzle && end.z > 20.0, "弹道从枪口往前画：{start} → {end}");
-
-    assert!(s.between().is_empty(), "没再开枪就没有");
-    for _ in 0..3 {
-        assert_eq!(shots(&s.step()), (0, 0), "后面的刻里不再来一遍");
-    }
-    s.known();
-}
-
-/// 这些特效现在画出多少个顶点。
-fn drawn(fx: &Effects, now: f64, from: DVec3) -> usize {
-    let mut paint = Paint::default();
-    fx.draw(now, 0.0, &Eye { pos: from, clip: Mat4::IDENTITY, q: Quat::IDENTITY }, &mut paint, |_| 1.0);
-    paint.f.fx_vertices.len()
-}
-
-// net-effects / 开枪当场有反应 / 帧里开枪（整帧走一遍：按左键，同一帧就画出弹道，正好一条）
-#[test]
-fn 帧里开枪同一帧画出弹道() {
-    let one = {
-        let mut fx = Effects::default();
-        fx.tracer(0.0, "tracer", FEET, FEET + DVec3::Z * 90.0);
-        drawn(&fx, 0.0, FEET)
-    };
-    assert!(one > 0, "前提：一条弹道画得出来");
-
-    let mut s = Stage::armed();
-    let tracers = |s: &Stage| drawn(&s.c.guns.fx, s.c.guns.now, eye(&s.c.game));
-    assert_eq!((s.loaded(), tracers(&s)), (30, 0), "前提：还没开枪");
-    let ticks = s.c.game.ticks;
-    s.c.act(Act::Attack, true);
-    // 枪的状态机 5 毫秒一步，按下以后要几帧才真的打出去；都在一刻以内
-    for _ in 0..7 {
-        s.c.frame(0.006, &mut s.w, &mut s.fx);
-        if s.loaded() < 30 {
-            break;
-        }
-        assert_eq!(tracers(&s), 0, "还没打出去就没有弹道");
-    }
-    assert_eq!((s.loaded(), s.c.game.ticks), (29, ticks), "前提：打出去一发，没有走刻");
-    assert_eq!(tracers(&s), one, "打出去的那一帧就有弹道，正好一条");
-    assert!(s.c.replica.effects.take().is_empty(), "已经放掉了，不留到下一刻");
-
-    s.c.act(Act::Attack, false);
-    s.frame();
-    assert_eq!(s.loaded(), 29, "前提：没有再打");
-    assert_eq!(tracers(&s), one, "走完下一刻还是那一条，没有再来一遍");
-    s.known();
-}
-
 // ---------------- 烟花一刻走一步 ----------------
 
-/// 放一个三颗星、不闪烁的烟花，之后每一刻新冒出几个闪光（炸一颗星一个）。`each` 在每刻之前调。
-fn bursts(s: &mut Stage, mut each: impl FnMut(&mut Stage, u32)) -> Vec<usize> {
+/// 放一个三颗星、不闪烁的烟花，之后每一刻新冒出几个闪光（炸一颗星一个）。
+fn bursts(s: &mut Stage) -> Vec<usize> {
     let star = Burst { shape: 0, colors: vec![0xB3312C], fade: Vec::new(), trail: false, twinkle: false };
     let tag = firework_id(&Firework { flight: 1, bursts: vec![star; 3] });
     s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, tag });
-    let flashes = (0..8).map(|i| {
-        each(s, i);
+    let flashes = (0..8).map(|_| {
         s.frame();
         // 新粒子在这一刻末尾才加进去，加进去的那一刻年龄是 0
         s.fx.world.particles.iter().filter(|p| p.kind == Kind::Flash && p.age == 0).count()
@@ -507,31 +369,13 @@ fn bursts(s: &mut Stage, mut each: impl FnMut(&mut Stage, u32)) -> Vec<usize> {
 
 const EACH_TICK: [usize; 8] = [1, 0, 1, 0, 1, 0, 0, 0];
 
-// net-effects / 烟花一刻走一步 / 几颗星的烟花（手里没有枪）
+// net-effects / 烟花一刻走一步 / 几颗星的烟花
 #[test]
 fn 三颗星隔两刻炸一颗() {
     let mut s = Stage::new(GameMode::Creative);
     s.frame();
-    assert!(s.c.guns.main.is_none(), "前提：手里没有枪");
-    assert_eq!(bursts(&mut s, |_, _| {}), EACH_TICK);
+    assert_eq!(bursts(&mut s), EACH_TICK);
     assert!(s.fx.world.shows.is_empty(), "放完了");
-}
-
-// net-effects / 烟花一刻走一步 / 几颗星的烟花（手里有枪，还在开火）
-#[test]
-fn 开着枪烟花也一刻走一步() {
-    let mut s = Stage::armed();
-    assert_eq!(bursts(&mut s, |_, _| {}), EACH_TICK, "只拿着");
-
-    let mut s = Stage::armed();
-    // 从第 0 刻起一直按着；按一下就松，枪还没打出去就收了
-    let got = bursts(&mut s, |s, i| {
-        if i == 0 {
-            s.c.act(Act::Attack, true);
-        }
-    });
-    assert!(s.loaded() < 30, "前提：开了枪");
-    assert_eq!(got, EACH_TICK, "开着火");
 }
 
 // ---------------- 坏的包不影响游戏 ----------------

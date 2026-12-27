@@ -72,7 +72,6 @@ fn key(name: &str) -> Result<Act, String> {
         "jump" => Act::Jump,
         "attack" => Act::Attack,
         "use" => Act::Use,
-        "reload" => Act::Reload,
         _ => return Err(format!("不认得键 {name}")),
     })
 }
@@ -200,6 +199,13 @@ impl App {
                 p.held = Some((acts, self.camera.game.ticks + ticks));
                 return Ok(None);
             }
+            // 模组登记的按键，写名字
+            "tap" => {
+                let hooks = self.camera.game.lv.hooks.clone();
+                let k = modapi::client::ClientContent::of(&hooks).keys().iter().find(|k| k.name() == rest).ok_or("没有这个按键")?;
+                k.press();
+                return done;
+            }
             "store" => {
                 let k = rest.parse().map_err(|_| "要格子的编号")?;
                 let g = self.gui.as_ref().ok_or("没有界面")?;
@@ -265,8 +271,8 @@ impl App {
             "open": world::blocks::reg().get(block, "open"),
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
-            // 手里的枪有几发，不是枪是 0
-            "loaded": g.inv.selected_stack().map_or(0, |s| ::game::guns::stack::build(&s).loaded()),
+            // 手里的东西带的组件
+            "components": g.inv.selected_stack().map(|s| sim::components::save(s.comps)),
             // 服务器挪过人（传送、拉回）就变
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪

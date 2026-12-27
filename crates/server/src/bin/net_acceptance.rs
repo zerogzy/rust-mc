@@ -29,6 +29,9 @@ use serde_json::Value;
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
 const PENDING: &[(&str, &str)] = &[];
 
+/// 两端都装的：默认的加上枪（要有开枪的一项）。
+const MODS: &str = "incontrol,mcwwindows,ls_spooky_foods,mcwfurnitures,appleskin,mousetweaks,waddles,carryon,pointblank";
+
 /// 一步最多等多久。
 const PATIENCE: Duration = Duration::from_secs(10);
 /// 客户端开起来、服务器起来。
@@ -155,7 +158,7 @@ impl Server {
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
-        command.arg(dir);
+        command.arg(dir).args(["--mods", MODS]);
         let process = Process::start(command)?;
         let mark = if ws { "WebSocket 听 " } else { "QUIC 听 " };
         // 兼容桥装完说「装上 N 个」，在开端口之前
@@ -203,7 +206,7 @@ impl Client {
         if !mods {
             command.arg("--no-java");
         }
-        command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--mods", MODS, "--ui-test"]);
         command.arg(format!("accept:{name}"));
         Ok(Client { process: Process::start(command)?, name })
     }
@@ -292,11 +295,11 @@ impl Client {
     fn load_gun(&mut self) -> Check {
         // 副手拿着东西换不了弹；单人的测试世界里拿着
         self.act("command item replace entity @s weapon.offhand with air")?;
-        self.act("command give @s ammo556 64")?;
-        self.act("command give @s ammo556 64")?;
-        self.hold(2, "m249")?;
+        self.act("command give @s pointblank:ammo556 64")?;
+        self.act("command give @s pointblank:ammo556 64")?;
+        self.hold(2, "pointblank:m249")?;
         // 刚拿出来、正在换的时候按键不算，所以按到做成为止
-        self.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))
+        self.repeat("tap key.pointblack.reload", "装上弹", |v| v["components"].as_str().is_some_and(|c| c.contains("|:")))
     }
 
     fn click(&mut self, at: [f64; 3], key: &str) -> Check {

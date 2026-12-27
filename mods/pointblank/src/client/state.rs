@@ -1,8 +1,8 @@
 //! 一把拿在手里的枪在干什么（GunClientState 的状态机）。
 //! 原版每种状态都分“刚进入”和“等时间到”两个，这里合成一个：`since` 起等 `ms` 毫秒。
 
-use super::data::{Clip, Ctx, Fire, Phase, pick};
-use super::stack::Build;
+use crate::data::{Clip, Ctx, Fire, Phase, pick};
+use crate::stack::Build;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum St {
@@ -329,8 +329,8 @@ fn step_again(b: &Build, m: &Machine, p: Phase) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::data::named;
-    use super::super::stack::{change, fresh};
+    use crate::data::named;
+    use crate::stack::{change, fresh};
     use super::*;
 
     fn run(m: &mut Machine, b: &Build, t: &mut f64, ms: f64, spare: u32) -> Vec<Ev> {
@@ -345,12 +345,13 @@ mod tests {
 
     #[test]
     fn shooting() {
+        crate::testkit::install();
         let id = named("ak47").unwrap().id;
-        let mut s = sim::item::Stack::new(id, 1);
+        let mut s = modapi::Stack::new(id, 1);
         change(&mut s, |b| {
             b.mode = "AUTOMATIC".into();
         });
-        let b = super::super::stack::build(&s);
+        let b = crate::stack::build(&s);
         assert_eq!(b.mode().unwrap().fire, Fire::Auto);
         let (mut m, mut t) = (Machine::new(0.0), 0.0);
         let env = |t: f64| Env { now: t, b: &b, spare: 100, held: true, sprinting: false, running: false, hide_ms: 400.0 };

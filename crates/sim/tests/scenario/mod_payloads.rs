@@ -144,6 +144,7 @@ fn late_type(name: &str) -> PayloadType {
         name: Identifier::parse(name).unwrap_or_else(|_| panic!("{name} 应是合法的名字")),
         version: "3".into(),
         optional: true,
+        at_once: false,
         flow: PayloadFlow::ToServer,
         encode: Arc::new(|_| Err("用不到".into())),
         decode: Arc::new(|_| Err("用不到".into())),

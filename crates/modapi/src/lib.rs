@@ -73,6 +73,7 @@ pub use sim::hooks::{BlockSnapshot, Hands};
 pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
 // effortless-mod：模组自己做一批改动（design.md D4）
 pub use sim::hooks::{EditCx, PlayerItems};
+pub use sim::hooks::{LevelTick, MobsCx};
 /// 在 [`Cmd::Edit`]、每刻事件的预演里照玩家的样子选点、放、挖、用方块用得着的（effortless-mod design.md D4）：
 /// 模块的分法照引擎里的，用的时候 `use modapi::building::{sim, world}`。
 pub mod building {
@@ -85,7 +86,7 @@ pub mod building {
             pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, weapon};
         }
         pub mod level {
-            pub use sim::level::Event;
+            pub use sim::level::{Event, slot_count};
         }
         pub mod place {
             pub use sim::place::{Edits, Use, dir_of};
@@ -118,6 +119,15 @@ pub mod building {
             pub use world::fast::{Map, Set};
         }
     }
+}
+/// 自己算命中用得着的（pointblank-mod）：射线、碰撞箱、生物、能写的世界。用在 [`Cmd::EditMobs`]、每刻末尾的 [`LevelTick`] 里。
+pub mod combat {
+    pub use sim::Aabb;
+    pub use sim::collide::{BlockHit, Blocks, cast};
+    pub use sim::fluid::{fluid_of, height as fluid_height};
+    pub use sim::hooks::Players;
+    pub use sim::mob::{Mobs, is_player};
+    pub use sim::place::Edits;
 }
 /// 地图物品的图（`MapItemSavedData`）。
 pub use sim::level::BlockEntity;

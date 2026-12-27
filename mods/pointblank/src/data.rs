@@ -3,9 +3,8 @@
 use glam::Vec3;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
-use world::BlockId;
-use world::blocks::reg;
+use std::sync::{LazyLock, OnceLock};
+use modapi::{BlockId, reg};
 
 use super::stack::Build;
 
@@ -226,7 +225,7 @@ fn num(v: &Value, k: &str, d: f64) -> f64 {
 }
 
 fn texture(p: &str) -> String {
-    format!("guns/{}", p.trim_start_matches("pointblank:"))
+    full(p.trim_start_matches("pointblank:"))
 }
 
 fn names(v: &Value, k: &str) -> Vec<String> {
@@ -550,13 +549,22 @@ fn gun(v: &Value) -> (Gun, Feats) {
 
 static DATA: OnceLock<Data> = OnceLock::new();
 
+static TABLES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../tables/guns.json")).expect("枪的数据坏了"));
+
+/// 登记的时候用：表里有没有这个名字，是枪的话能不能双持。那时物品还没有编号，[`data`] 不能用——它只建一次，建出来是空的。
+pub fn listed(name: &str) -> Option<bool> {
+    let find = |k: &str| TABLES[k].as_array().unwrap().iter().find(|x| x["name"] == name);
+    find("guns").map(|g| gun(g).0.dual).or_else(|| find("attachments").or_else(|| find("ammo")).map(|_| false))
+}
+
+/// 全部枪械的数据，按物品编号查。模组登记期间不能调，见 [`listed`]。
 pub fn data() -> &'static Data {
     DATA.get_or_init(|| {
-        let v: Value = serde_json::from_str(include_str!("../../data/guns/guns.json")).expect("枪的数据坏了");
+        let v = &*TABLES;
         let r = reg();
         let mut d = Data { defs: Vec::new(), by_id: HashMap::new(), by_name: HashMap::new(), show: HashMap::new(), prints: Vec::new() };
         let mut add = |name: String, feats, gun, part, shot| {
-            let Some(id) = r.item(&name) else { return };
+            let Some(id) = r.item(&full(&name)) else { return };
             d.by_id.insert(id, d.defs.len());
             d.by_name.insert(name.clone(), d.defs.len());
             d.defs.push(Def { id, name, feats, gun, part, shot });
@@ -596,15 +604,25 @@ pub fn data() -> &'static Data {
             let m = s.as_object().unwrap().iter().map(|(k, x)| (k.clone(), [v3(&x[0]), v3(&x[1]), v3(&x[2])])).collect();
             d.show.insert(n.clone(), m);
         }
-        let made: BTreeMap<String, Value> = serde_json::from_str(include_str!("../../data/guns/recipes.json")).expect("打印机配方坏了");
-        for &(n, ..) in world::guns::ITEMS {
-            if let (Some(m), Some(id)) = (made.get(n), r.item(n)) {
+        let made: BTreeMap<String, Value> = serde_json::from_str(include_str!("../tables/recipes.json")).expect("打印机配方坏了");
+        for &(n, ..) in super::table::ITEMS {
+            if let (Some(m), Some(id)) = (made.get(n), r.item(&full(n))) {
                 let need = m["need"].as_array().unwrap().iter().map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_u64().unwrap() as u32));
                 d.prints.push(Print { id, count: m["count"].as_u64().unwrap_or(1) as u32, need: need.collect() });
             }
         }
         d
     })
+}
+
+/// 登记的名字。
+pub fn full(name: &str) -> String {
+    format!("pointblank:{name}")
+}
+
+/// 物品名去掉命名空间；不是这个模组的是 None。
+pub fn short(name: &'static str) -> Option<&'static str> {
+    name.strip_prefix("pointblank:")
 }
 
 pub fn def(id: BlockId) -> Option<&'static Def> {

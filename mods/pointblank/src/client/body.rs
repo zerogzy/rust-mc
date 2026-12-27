@@ -1,8 +1,8 @@
 //! 第三人称拿枪的身体动作（PlayerAnimator 那套）：上半身看枪在干什么，下半身看怎么走，换动作时慢慢过渡。
 
-use geo::{AnimSet, Model};
-use glam::Vec3;
-use sim::player::Player;
+use crate::geo::{AnimSet, Model};
+use modapi::Vec3;
+use modapi::player::Player;
 use std::sync::LazyLock;
 
 use super::held::Held;
@@ -16,7 +16,7 @@ static SETS: LazyLock<[AnimSet; 2]> = LazyLock::new(|| {
     let bones: Vec<String> = BONES.iter().map(|b| format!(r#"{{"name":"{b}","pivot":[0,0,0]}}"#)).collect();
     let json = format!(r#"{{"minecraft:geometry":[{{"description":{{}},"bones":[{}]}}]}}"#, bones.join(","));
     let model = Model::parse(json.as_bytes()).unwrap_or_default();
-    ["rifle", "pistol"].map(|n| assets::extra(&format!("guns/player/{n}.json")).and_then(|j| AnimSet::parse(j, &model).ok()).unwrap_or_default())
+    ["rifle", "pistol"].map(|n| crate::file(&format!("assets/pointblank/player_animations/{n}.json")).and_then(|j| AnimSet::parse(j, &model).ok()).unwrap_or_default())
 });
 
 /// 一个部位：位置、转动（弧度 pitch yaw roll）。

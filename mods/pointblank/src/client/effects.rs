@@ -1,8 +1,9 @@
 //! 世界里的特效：曳光、爆炸、碎屑、血、烟迹（EffectRegistry 的那张表）。
 //! 时间是枪的钟（毫秒）；粒子每秒走 20 步，画的时候插值。
 
-use gfx::FxVertex;
-use glam::{DVec3, Mat4, Quat, Vec3, Vec4};
+use glam::{Quat, Vec4};
+use modapi::client::models::QuadVertex as FxVertex;
+use modapi::{DVec3, Mat4, Vec3};
 
 use super::look::{Paint, texture};
 use super::motion::rand_look;
@@ -194,7 +195,7 @@ impl Effects {
                 let (sa, sz) = (side(av), side(zv));
                 quads.extend([vert(z + sz, 1.0, 1.0, c), vert(z - sz, 1.0, 0.0, c), vert(a - sa, 0.0, 0.0, c), vert(a + sa, 0.0, 1.0, c)]);
             }
-            paint.fx(texture("guns/textures/effect/chem_trail.png"), None, false, &quads);
+            paint.fx(texture("pointblank:textures/effect/chem_trail.png"), None, false, &quads);
         }
         for add in [false, true] {
             for s in self.sparks.iter().filter(|s| s.kind.add == add) {
@@ -209,7 +210,7 @@ impl Effects {
                 let (sin, cos) = (-(s.roll + k.turns * 360.0 * p)).to_radians().sin_cos();
                 let (x, y) = ((right * cos + up * sin) * s.size, (up * cos - right * sin) * s.size);
                 let quad = [vert(at - x - y, u1, v1, c), vert(at - x + y, u1, v0, c), vert(at + x + y, u0, v0, c), vert(at + x - y, u0, v1, c)];
-                paint.fx(texture(&format!("guns/textures/effect/{}.png", k.texture)), None, add, &quad);
+                paint.fx(texture(&format!("pointblank:textures/effect/{}.png", k.texture)), None, add, &quad);
             }
         }
         let mut quads = Vec::new();
@@ -234,7 +235,7 @@ impl Effects {
             }
         }
         if !quads.is_empty() {
-            paint.fx(texture("guns/textures/effect/tracers2.png"), None, true, &quads);
+            paint.fx(texture("pointblank:textures/effect/tracers2.png"), None, true, &quads);
         }
     }
 
@@ -248,7 +249,7 @@ impl Effects {
         let (x, y) = (q * Vec3::X * 0.35, q * Vec3::Y * 0.35);
         let (m, c) = (at + back * 0.65, [1.0; 4]);
         quads.extend([vert(m + x - y, 1.0, 1.0, c), vert(m - x - y, 0.75, 1.0, c), vert(m - x + y, 0.75, 0.0, c), vert(m + x + y, 1.0, 0.0, c)]);
-        paint.fx(texture("guns/textures/effect/tracers2.png"), None, true, &quads);
+        paint.fx(texture("pointblank:textures/effect/tracers2.png"), None, true, &quads);
     }
 }
 
