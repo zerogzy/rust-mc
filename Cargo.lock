@@ -665,6 +665,7 @@ dependencies = [
  "audio",
  "base64 0.22.1",
  "computer",
+ "diorama",
  "egui",
  "egui-winit",
  "game",
@@ -1083,6 +1084,19 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
  "zeroize",
+]
+
+[[package]]
+name = "diorama"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "rayon",
+ "real_earth",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2342,6 +2356,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "jobs",
  "protocol",
  "serde_json",
  "sim",
@@ -2364,6 +2379,7 @@ dependencies = [
  "appleskin",
  "betterdays",
  "carryon",
+ "diorama",
  "ftbessentials",
  "incontrol",
  "ls_spooky_foods",

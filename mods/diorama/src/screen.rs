@@ -2,18 +2,31 @@
 //!
 //! 能点的东西画的时候顺便记下来（hot），点击按后画的优先去找，不用另外算一遍位置。
 
-use super::bake::{BASE, K, KINDS};
-use super::places::{self, Hit};
-use super::tiles::{Tiles, View};
-use super::waypoints::{COLORS, Point, Points};
-use super::{Config, Scene, arrow, distance, pins};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::gui::menu::edit::{Edit, Reply};
+use crate::bake::{BASE, K, KINDS};
+use crate::config::Config;
+use crate::map::{Parts, Scene, distance};
+use crate::pen::Pen;
+use crate::pins;
+use crate::places::{self, Hit};
+use crate::tiles::{Tiles, View};
+use crate::waypoints::{COLORS, Point, Points};
 use glam::DVec3;
+use modapi::client::edit_box::EditBox;
+use modapi::client::key::KeyInput;
 use modapi::client::map_source::{MapSource, PlaceKind};
+use modapi::client::screen::ScreenCtx;
 use std::sync::Arc;
-use winit::keyboard::KeyCode;
+
+// USB HID 用法码
+const KEY_F: i32 = 9;
+const KEY_ENTER: i32 = 40;
+const KEY_ESC: i32 = 41;
+const KEY_TAB: i32 = 43;
+const KEY_MINUS: i32 = 45;
+const KEY_EQUAL: i32 = 46;
+const KEY_PAD_MINUS: i32 = 86;
+const KEY_PAD_PLUS: i32 = 87;
+const KEY_PAD_ENTER: i32 = 88;
 
 /// 最近：一格 16 个像素。
 const NEAREST: f64 = 16.0;
@@ -24,18 +37,20 @@ const ROW: f32 = 22.0;
 
 type Rect = [f32; 4];
 
-pub enum In<'a> {
-    Move,
+/// 位置都是界面坐标。
+pub enum In<'a, 'b> {
+    /// 按着键拖。
+    Move((f32, f32)),
     /// 0 左 1 右 2 中。
-    Down(u16),
+    Down(u16, (f32, f32)),
     Up,
-    Wheel(f64),
-    Key { code: KeyCode, text: Option<&'a str>, shift: bool, ctrl: bool, paste: &'a mut dyn FnMut() -> Option<String> },
-    Commit(&'a str),
+    Wheel(f64, (f32, f32)),
+    Key(&'a KeyInput, &'a mut ScreenCtx<'b>),
+    Char(char),
     Preedit(&'a str),
 }
 
-/// 要主程序去做的事。
+/// 要外面去做的事。
 pub enum Cmd {
     Close,
     /// 去哪；y = None 落在地面上。
@@ -119,8 +134,8 @@ struct Menu {
 struct Form {
     /// 改的是哪个；None = 新的。
     index: Option<usize>,
-    name: Edit,
-    xyz: [Edit; 3],
+    name: EditBox,
+    xyz: [EditBox; 3],
     icon: String,
     color: u32,
 }
@@ -134,8 +149,13 @@ pub struct Screen {
     goal: Option<[f64; 2]>,
     /// 按住拖：(上次的位置, 一共挪了多少)。
     drag: Option<([f32; 2], f32)>,
+    /// 鼠标在哪（屏幕像素）、一个界面像素几个屏幕像素、界面多大。
     mouse: [f32; 2],
-    search: Edit,
+    scale: f32,
+    size: (f32, f32),
+    /// 刚点进输入框：离框左边多远。字宽要画的时候才有，光标到那时再挪。
+    caret: Option<f64>,
+    search: EditBox,
     results: Vec<Hit>,
     focus: Option<Field>,
     field: Option<Rect>,
@@ -171,7 +191,10 @@ impl Screen {
             goal: None,
             drag: None,
             mouse: [-1.0; 2],
-            search: Edit::new("", 40),
+            scale: 1.0,
+            size: (0.0, 0.0),
+            caret: None,
+            search: EditBox::new("", 40),
             results: Vec::new(),
             focus: None,
             field: None,
@@ -193,46 +216,32 @@ impl Screen {
         self.target
     }
 
-    /// 测试用：直接跳到某处、某个缩放。
-    pub fn look(&mut self, x: f64, z: f64, zoom: f64) {
-        (self.view.u, self.view.v, self.view.zoom, self.target) = (x, z, zoom, zoom);
-    }
-
-    pub fn test(&mut self, what: &str) {
-        match what {
-            "settings" => self.panel = Panel::Settings,
-            "menu" => self.menu = Some(Menu { at: (200.0, 120.0), point: None, pos: [0, 64, 0], known: true }),
-            s => {
-                self.focus = Some(Field::Search);
-                self.search = Edit::new(s, 40);
-                self.results = places::search(s, &[], self.source.as_deref(), 8);
-            }
-        }
-    }
-
     /// 测试用：换成这个世界的数据来源（平时画的时候从图块那里拿）。
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn test_source(&mut self, s: Option<Arc<dyn MapSource>>) {
         self.source = s;
     }
 
     /// 测试用：在搜索框里打上 `q`，返回结果每一行的字。
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn test_search(&mut self, q: &str) -> Vec<String> {
-        self.test(q);
+        self.focus = Some(Field::Search);
+        self.search = EditBox::new("", 40);
+        self.search.insert_text(q);
+        self.searched(&Points::default());
         self.results.iter().map(|h| self.row(h, &[]).0).collect()
     }
 
     /// 测试用：[`Self::test_search`] 的结果每一行右边写的种类。
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn test_kinds(&mut self) -> Vec<&'static str> {
         self.results.iter().map(|h| self.row(h, &[]).1).collect()
     }
 
     /// 测试用：打开设置，返回底下写的数据出处。
-    #[cfg(test)]
+    #[doc(hidden)]
     pub fn test_settings(&mut self) -> Vec<String> {
-        self.test("settings");
+        self.panel = Panel::Settings;
         self.credits().into_iter().map(String::from).collect()
     }
 
@@ -274,14 +283,14 @@ impl Screen {
     }
 
     pub fn new_point(&mut self, points: &Points, pos: [i32; 3], name: &str) {
-        self.form = Some(Form { index: None, name: Edit::new(name, 40), xyz: pos.map(|v| Edit::new(&v.to_string(), 9)), icon: String::new(), color: points.next_color() });
+        self.form = Some(Form { index: None, name: EditBox::new(name, 40), xyz: pos.map(|v| EditBox::new(&v.to_string(), 9)), icon: String::new(), color: points.next_color() });
         self.focus = Some(Field::Name);
         self.menu = None;
     }
 
     fn edit_point(&mut self, points: &Points, i: usize) {
         let Some(p) = points.list.get(i) else { return };
-        self.form = Some(Form { index: Some(i), name: Edit::new(&p.name, 40), xyz: p.pos.map(|v| Edit::new(&v.to_string(), 9)), icon: p.icon.clone(), color: p.color });
+        self.form = Some(Form { index: Some(i), name: EditBox::new(&p.name, 40), xyz: p.pos.map(|v| EditBox::new(&v.to_string(), 9)), icon: p.icon.clone(), color: p.color });
         self.focus = Some(Field::Name);
         self.menu = None;
     }
@@ -361,9 +370,18 @@ impl Screen {
 
     // ---------- 画 ----------
 
-    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &mut Tiles, points: &mut Points, s: &mut Scene) {
+    pub fn draw(&mut self, g: &mut Pen, tiles: &mut Tiles, points: &mut Points, s: &Scene, config: &Config) {
         let (w, h) = g.size;
-        let k = cv.scale;
+        let k = g.scale;
+        (self.scale, self.size) = (k, g.size);
+        if self.drag.is_none() {
+            self.mouse = [g.mouse.0 * k, g.mouse.1 * k];
+        }
+        if let Some(x) = self.caret.take()
+            && let Some(e) = self.edit()
+        {
+            e.click(&mut |t| g.g.text_width(t), x);
+        }
         self.view.rect = [0.0, 0.0, w * k, h * k];
         (self.me, self.creative) = (s.pos, s.creative);
         if self.source.is_none()
@@ -371,16 +389,16 @@ impl Screen {
         {
             self.source = Some(src.clone());
             // 第一次画之前就搜过的，补上地名
-            self.results = places::search(&self.search.text(), &points.list, self.source.as_deref(), 8);
+            self.searched(points);
         }
         self.step(s.dt);
         self.hot.clear();
         self.field = None;
-        tiles.draw(cv, &self.view, true);
+        tiles.draw(g, &self.view, true);
         let [u, v] = self.view.to_map(self.mouse[0], self.mouse[1]);
         self.under = tiles.pick(&self.view, u, v);
-        if s.config.places && let Some(src) = self.source.clone() {
-            self.draw_places(g, cv, tiles, &*src);
+        if config.places && let Some(src) = self.source.clone() {
+            self.draw_places(g,tiles, &*src);
         }
         // 路标：下面的盖住上面的
         let mut order: Vec<usize> = (0..points.list.len()).filter(|&i| !points.list[i].hidden).collect();
@@ -391,34 +409,34 @@ impl Screen {
             if x < -20.0 || x > w + 20.0 || y < -10.0 || y > h + 40.0 {
                 continue;
             }
-            let r = p.draw(g, cv, x, y, true, 1.0, 1.0);
+            let r = p.draw(g,x, y, true, 1.0, 1.0);
             self.hot.push((r, Spot::Pin(i)));
             if inside(r, g.mouse) || self.view.zoom * 8.0 > k as f64 {
                 let tw = g.text_width(&p.name);
                 let (tx, ty) = (x - (tw / 2.0).floor(), y + 3.0);
-                cv.fill(tx - 2.0, ty - 1.0, tx + tw + 1.0, ty + 9.0, 0x8000_0000);
-                g.text(cv, &p.name, tx, ty, 0xFFFF_FFFF, true);
+                g.fill(tx - 2.0, ty - 1.0, tx + tw + 1.0, ty + 9.0, 0x8000_0000);
+                g.text(&p.name, tx, ty, 0xFFFF_FFFF, true);
             }
         }
         let [x, y] = self.view.project(s.pos);
-        arrow(g, cv, x, y, s.yaw, 2.0);
+        g.arrow(x, y, s.yaw, 2.0);
 
-        self.draw_bar(g, cv, tiles);
-        self.draw_corner(g, cv, tiles);
+        self.draw_bar(g,tiles);
+        self.draw_corner(g,tiles);
         match self.panel {
             Panel::None => {}
-            Panel::Points => self.draw_points(g, cv, points),
-            Panel::Settings => self.draw_settings(g, cv, s.config),
+            Panel::Points => self.draw_points(g,points),
+            Panel::Settings => self.draw_settings(g, config),
         }
-        self.draw_results(g, cv, points);
-        self.draw_menu(g, cv);
-        self.draw_form(g, cv);
-        self.draw_hint(g, cv, points);
+        self.draw_results(g,points);
+        self.draw_menu(g);
+        self.draw_form(g);
+        self.draw_hint(g,points);
     }
 
-    fn draw_places(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &Tiles, src: &dyn MapSource) {
+    fn draw_places(&mut self, g: &mut Pen, tiles: &Tiles, src: &dyn MapSource) {
         let e = src.edges();
-        let k = cv.scale;
+        let k = g.scale;
         // 相当于网络地图的第几级
         let z = ((e[2] - e[0]) * self.view.zoom / k as f64 / 256.0).log2() as f32;
         let (w, h) = g.size;
@@ -462,11 +480,11 @@ impl Screen {
             };
             if dot {
                 let (a, c) = (1.5, if p.kind == PlaceKind::Peak { 0xFFFF_E2B8 } else { 0xFFFF_FFFF });
-                cv.fill(x - a - 0.5, y - a - 0.5, x + a + 0.5, y + a + 0.5, 0xFF10_1418);
-                cv.fill(x - a + 0.5, y - a + 0.5, x + a - 0.5, y + a - 0.5, c);
-                g.text(cv, &p.name, x + 5.0,y - 4.0, color, true);
+                g.fill(x - a - 0.5, y - a - 0.5, x + a + 0.5, y + a + 0.5, 0xFF10_1418);
+                g.fill(x - a + 0.5, y - a + 0.5, x + a - 0.5, y + a - 0.5, c);
+                g.text(&p.name, x + 5.0,y - 4.0, color, true);
             } else {
-                g.text(cv, &p.name, r[0],y - 4.0, color, true);
+                g.text(&p.name, r[0],y - 4.0, color, true);
             }
             if used.len() > 160 {
                 break;
@@ -486,22 +504,22 @@ impl Screen {
         h
     }
 
-    fn draw_bar(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &Tiles) {
+    fn draw_bar(&mut self, g: &mut Pen, tiles: &Tiles) {
         let w = g.size.0;
-        cv.fill(0.0, 0.0, w, BAR, 0x9000_0000);
+        g.fill(0.0, 0.0, w, BAR, 0x9000_0000);
         self.hot.push(([0.0, 0.0, w, BAR], Spot::Wall));
         let r = [5.0, 4.0, 124.0, 18.0];
         let on = self.focus == Some(Field::Search) && self.form.is_none();
-        self.search.draw(g, cv, r, on, if self.source.is_some() { "搜索地名、坐标" } else { "搜索路标、坐标" });
+        g.edit_box(&mut self.search, r, on, if self.source.is_some() { "搜索地名、坐标" } else { "搜索路标、坐标" });
         self.hot.push((r, Spot::Field(Field::Search)));
         if on {
             self.field = Some(r);
         }
         for (i, (t, spot, open)) in [("路标", Spot::Points, self.panel == Panel::Points), ("设置", Spot::Settings, self.panel == Panel::Settings)].into_iter().enumerate() {
             let r = [w - 94.0 + 46.0 * i as f32, 3.0, 44.0, 20.0];
-            g.button(cv, t, r);
+            g.button(t, r);
             if open {
-                cv.fill(r[0] + 3.0, r[1] + 17.0, r[0] + 41.0, r[1] + 18.0, 0xFFFF_FFFF);
+                g.fill(r[0] + 3.0, r[1] + 17.0, r[0] + 41.0, r[1] + 18.0, 0xFFFF_FFFF);
             }
             self.hot.push((r, spot));
         }
@@ -529,26 +547,26 @@ impl Screen {
             let below = parts.pop().unwrap();
             let tw = g.text_width(&below);
             let x = ((w - tw) / 2.0).floor();
-            cv.fill(x - 4.0, BAR, x + tw + 4.0, BAR + 13.0, 0x9000_0000);
-            g.text(cv, &below, x, BAR + 2.0, 0xFFFF_FFFF, true);
+            g.fill(x - 4.0, BAR, x + tw + 4.0, BAR + 13.0, 0x9000_0000);
+            g.text(&below, x, BAR + 2.0, 0xFFFF_FFFF, true);
             t = parts.join("  ");
         }
         let tw = g.text_width(&t);
-        g.text(cv, &t, (132.0 + (room - tw) / 2.0).floor(), 9.0, 0xFFFF_FFFF, true);
+        g.text(&t, (132.0 + (room - tw) / 2.0).floor(), 9.0, 0xFFFF_FFFF, true);
     }
 
-    fn draw_corner(&mut self, g: &mut Gui, cv: &mut Canvas, tiles: &Tiles) {
+    fn draw_corner(&mut self, g: &mut Pen, tiles: &Tiles) {
         let (w, h) = g.size;
         for (i, (t, spot)) in [("+", Spot::ZoomIn), ("-", Spot::ZoomOut), ("", Spot::Home)].into_iter().enumerate() {
             let r = [w - 26.0 - if self.panel == Panel::None { 0.0 } else { PANEL }, h - 90.0 + [0.0, 22.0, 48.0][i], 20.0, 20.0];
-            g.button(cv, t, r);
+            g.button(t, r);
             if spot == Spot::Home {
-                arrow(g, cv, (r[0] + 10.0) * cv.scale, (r[1] + 10.0) * cv.scale, 180.0, 1.5);
+                g.arrow((r[0] + 10.0) * g.scale, (r[1] + 10.0) * g.scale, 180.0, 1.5);
             }
             self.hot.push((r, spot));
         }
         // 比例尺
-        let per = cv.scale as f64 / self.view.zoom; // 一个 GUI 像素多少格
+        let per = g.scale as f64 / self.view.zoom; // 一个 GUI 像素多少格
         let (unit, word, far) = match &self.source {
             Some(s) => {
                 let m = s.ground_meters(self.view.u, self.view.v);
@@ -561,13 +579,13 @@ impl Screen {
         let nice = [5.0, 2.0, 1.0].into_iter().map(|n| n * ten).find(|n| *n <= most).unwrap_or(ten);
         let len = (nice / per / unit) as f32;
         let (x, y) = (8.0, h - 12.0);
-        cv.fill(x - 1.0, y - 1.0, x + len + 1.0, y + 3.0, 0xA010_1418);
-        cv.fill(x, y, x + len, y + 2.0, 0xFFFF_FFFF);
+        g.fill(x - 1.0, y - 1.0, x + len + 1.0, y + 3.0, 0xA010_1418);
+        g.fill(x, y, x + len, y + 2.0, 0xFFFF_FFFF);
         let mut t = format!("{nice} {word}");
         if far {
             t += &format!("（{}）", distance(nice / unit));
         }
-        g.text(cv, &t, x, y - 11.0, 0xFFFF_FFFF, true);
+        g.text(&t, x, y - 11.0, 0xFFFF_FFFF, true);
         // 提示、加载情况
         let t = if tiles.missing == 0 {
             "拖动平移 · 滚轮缩放 · 右键查看选项".to_string()
@@ -577,58 +595,58 @@ impl Screen {
             "正在加载细节…".into()
         };
         let tw = g.text_width(&t);
-        g.text(cv, &t, ((w - tw) / 2.0).floor(), h - 14.0, 0xE0FF_FFFF, true);
+        g.text(&t, ((w - tw) / 2.0).floor(), h - 14.0, 0xE0FF_FFFF, true);
     }
 
-    fn draw_results(&mut self, g: &mut Gui, cv: &mut Canvas, points: &Points) {
-        if self.focus != Some(Field::Search) || self.form.is_some() || self.search.text().trim().is_empty() {
+    fn draw_results(&mut self, g: &mut Pen, points: &Points) {
+        if self.focus != Some(Field::Search) || self.form.is_some() || self.search.value().trim().is_empty() {
             return;
         }
         let (x, y, w) = (5.0, 24.0, 195.0);
         let n = self.results.len().max(1);
-        cv.fill(x, y, x + w, y + n as f32 * 14.0 + 2.0, 0xF010_1418);
+        g.fill(x, y, x + w, y + n as f32 * 14.0 + 2.0, 0xF010_1418);
         self.hot.push(([x, y, w, n as f32 * 14.0 + 2.0], Spot::Wall));
         if self.results.is_empty() {
-            g.text(cv, "没找到", x + 5.0, y + 4.0, 0xFF9B_A3AE, false);
+            g.text("没找到", x + 5.0, y + 4.0, 0xFF9B_A3AE, false);
         }
         for (i, hit) in self.results.iter().enumerate() {
             let r = [x, y + 1.0 + i as f32 * 14.0, w, 14.0];
             if inside(r, g.mouse) {
-                cv.fill(r[0] + 1.0, r[1], r[0] + w - 1.0, r[1] + 14.0, 0xFF2D_3A4E);
+                g.fill(r[0] + 1.0, r[1], r[0] + w - 1.0, r[1] + 14.0, 0xFF2D_3A4E);
             }
             let (name, kind) = self.row(hit, &points.list);
             let kw = g.text_width(kind);
-            let old = cv.clip(x, r[1], x + w - kw - 10.0, r[1] + 14.0);
-            g.text(cv, &name, x + 5.0, r[1] + 3.0, 0xFFFF_FFFF, false);
-            cv.unclip(old);
-            g.text(cv, kind, x + w - kw - 5.0, r[1] + 3.0, 0xFF9B_A3AE, false);
+            g.clip(x, r[1], x + w - kw - 10.0, r[1] + 14.0);
+            g.text(&name, x + 5.0, r[1] + 3.0, 0xFFFF_FFFF, false);
+            g.unclip();
+            g.text(kind, x + w - kw - 5.0, r[1] + 3.0, 0xFF9B_A3AE, false);
             self.hot.push((r, Spot::Result(i)));
         }
     }
 
-    fn panel_box(&mut self, g: &mut Gui, cv: &mut Canvas, title: &str) -> Rect {
+    fn panel_box(&mut self, g: &mut Pen, title: &str) -> Rect {
         let (w, h) = g.size;
         let r = [w - PANEL, BAR, PANEL, h - BAR];
-        cv.fill(r[0], r[1], w, h, 0xE010_1418);
+        g.fill(r[0], r[1], w, h, 0xE010_1418);
         self.hot.push((r, Spot::Wall));
-        g.text(cv, title, r[0] + 8.0, r[1] + 7.0, 0xFFFF_FFFF, true);
+        g.text(title, r[0] + 8.0, r[1] + 7.0, 0xFFFF_FFFF, true);
         [r[0] + 6.0, r[1] + 22.0, PANEL - 12.0, r[3] - 22.0]
     }
 
-    fn draw_points(&mut self, g: &mut Gui, cv: &mut Canvas, points: &Points) {
-        let [x, y, w, h] = self.panel_box(g, cv, &format!("路标（{}）", points.list.len()));
+    fn draw_points(&mut self, g: &mut Pen, points: &Points) {
+        let [x, y, w, h] = self.panel_box(g,&format!("路标（{}）", points.list.len()));
         let r = [x, y, w, 20.0];
-        g.button(cv, "在我这里新建", r);
+        g.button("在我这里新建", r);
         self.hot.push((r, Spot::New));
         let (y, h) = (y + 24.0, h - 28.0);
         let most = (points.list.len() as f32 * ROW - h).max(0.0);
         self.scroll = self.scroll.clamp(0.0, most);
         if points.list.is_empty() {
-            g.text(cv, "还没有路标", x + 2.0, y + 4.0, 0xFF9B_A3AE, false);
+            g.text("还没有路标", x + 2.0, y + 4.0, 0xFF9B_A3AE, false);
         }
         let mut order: Vec<usize> = (0..points.list.len()).collect();
         order.sort_by(|&a, &b| (points.list[a].center() - self.me).length().total_cmp(&(points.list[b].center() - self.me).length()));
-        let old = cv.clip(x, y, x + w, y + h);
+        g.clip(x, y, x + w, y + h);
         for (n, i) in order.into_iter().enumerate() {
             let p = &points.list[i];
             let r = [x, y + n as f32 * ROW - self.scroll, w, ROW];
@@ -638,27 +656,27 @@ impl Screen {
             // 只有露在外面的部分能点
             let seen = [r[0], r[1].max(y), w, (r[1] + ROW).min(y + h) - r[1].max(y)];
             if inside(seen, g.mouse) {
-                cv.fill(x, r[1], x + w, r[1] + ROW, 0xFF2D_3A4E);
+                g.fill(x, r[1], x + w, r[1] + ROW, 0xFF2D_3A4E);
             }
             self.hot.push((seen, Spot::Row(i)));
             let a = if p.hidden { 0.4 } else { 1.0 };
-            p.draw(g, cv, x + 11.0, r[1] + 11.0, false, if pins::head(&p.icon) > 15 { 0.85 } else { 1.0 }, a);
+            p.draw(g,x + 11.0, r[1] + 11.0, false, if pins::head(&p.icon) > 15 { 0.85 } else { 1.0 }, a);
             let c = if p.hidden { 0xFF80_8080 } else { 0xFFFF_FFFF };
-            let clip = cv.clip(x, y, x + w - 32.0, y + h);
-            g.text(cv, &p.name, x + 24.0, r[1] + 2.0, c, true);
-            cv.unclip(clip);
-            g.text(cv, &format!("{} {} {} · {}", p.pos[0], p.pos[1], p.pos[2], distance((p.center() - self.me).length())), x + 24.0, r[1] + 12.0, 0xFF9B_A3AE, false);
+            g.clip(x, y, x + w - 32.0, y + h);
+            g.text(&p.name, x + 24.0, r[1] + 2.0, c, true);
+            g.unclip();
+            g.text(&format!("{} {} {} · {}", p.pos[0], p.pos[1], p.pos[2], distance((p.center() - self.me).length())), x + 24.0, r[1] + 12.0, 0xFF9B_A3AE, false);
             let eye = [x + w - 28.0, seen[1], 28.0, seen[3].min(11.0)];
             let t = if p.hidden { "隐藏" } else { "显示" };
             let tw = g.text_width(t);
-            g.text(cv, t, x + w - 4.0 - tw, r[1] + 2.0, if inside(eye, g.mouse) { 0xFFFF_FF55 } else { 0xFF9B_A3AE }, false);
+            g.text(t, x + w - 4.0 - tw, r[1] + 2.0, if inside(eye, g.mouse) { 0xFFFF_FF55 } else { 0xFF9B_A3AE }, false);
             self.hot.push((eye, Spot::Eye(i)));
         }
-        cv.unclip(old);
+        g.unclip();
     }
 
-    fn draw_settings(&mut self, g: &mut Gui, cv: &mut Canvas, c: &Config) {
-        let [x, mut y, w, _] = self.panel_box(g, cv, "地图设置");
+    fn draw_settings(&mut self, g: &mut Pen, c: &Config) {
+        let [x, mut y, w, _] = self.panel_box(g,"地图设置");
         let on = |b: bool| if b { "开" } else { "关" };
         let size = Config::SIZES.iter().find(|s| s.0 == c.size).map_or("自定", |s| s.1);
         let zoom = if c.zoom >= 0 { format!("{}×", 1 << c.zoom) } else { format!("1/{}×", 1 << -c.zoom) };
@@ -673,12 +691,12 @@ impl Screen {
             ("自动标记死亡点", on(c.deaths).into(), Set::Deaths),
         ] {
             let r = [x, y, w, 20.0];
-            g.button(cv, &format!("{t}：{v}"), r);
+            g.button(&format!("{t}：{v}"), r);
             self.hot.push((r, Spot::Set(s)));
             y += 23.0;
         }
         for t in self.credits() {
-            g.text(cv, t, x, y + 4.0, 0xFF6C_747E, false);
+            g.text(t, x, y + 4.0, 0xFF6C_747E, false);
             y += 10.0;
         }
     }
@@ -696,81 +714,82 @@ impl Screen {
         v
     }
 
-    fn draw_menu(&mut self, g: &mut Gui, cv: &mut Canvas) {
+    fn draw_menu(&mut self, g: &mut Pen) {
         let items = self.items();
         let Some(m) = &self.menu else { return };
         let (w, h) = (92.0, items.len() as f32 * 15.0 + 2.0);
         let (x, y) = (m.at.0.min(g.size.0 - w - 2.0).floor(), m.at.1.min(g.size.1 - h - 2.0).floor());
-        cv.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, 0xFF3A_4048);
-        cv.fill(x, y, x + w, y + h, 0xF010_1418);
+        g.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, 0xFF3A_4048);
+        g.fill(x, y, x + w, y + h, 0xF010_1418);
         self.hot.push(([x, y, w, h], Spot::Wall));
         for (i, (t, d)) in items.into_iter().enumerate() {
             let r = [x + 1.0, y + 1.0 + i as f32 * 15.0, w - 2.0, 15.0];
             if inside(r, g.mouse) {
-                cv.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], 0xFF2D_3A4E);
+                g.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], 0xFF2D_3A4E);
             }
-            g.text(cv, t, x + 6.0, r[1] + 4.0, 0xFFFF_FFFF, false);
+            g.text(t, x + 6.0, r[1] + 4.0, 0xFFFF_FFFF, false);
             self.hot.push((r, Spot::Item(d)));
         }
     }
 
-    fn draw_form(&mut self, g: &mut Gui, cv: &mut Canvas) {
+    fn draw_form(&mut self, g: &mut Pen) {
         let Some(f) = &mut self.form else { return };
         let (sw, sh) = g.size;
-        cv.fill(0.0, 0.0, sw, sh, 0x8000_0000);
+        g.fill(0.0, 0.0, sw, sh, 0x8000_0000);
         self.hot.push(([0.0, 0.0, sw, sh], Spot::Wall));
         let (w, h) = (250.0, 176.0);
         let (x, y) = (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).floor());
-        cv.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, 0xFF3A_4048);
-        cv.fill(x, y, x + w, y + h, 0xFF16_1B20);
-        g.text(cv, if f.index.is_some() { "编辑路标" } else { "新路标" }, x + 8.0, y + 8.0, 0xFFFF_FFFF, true);
-        let mut put = |g: &mut Gui, cv: &mut Canvas, e: &mut Edit, r: Rect, id: Field, hint: &str| {
+        g.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, 0xFF3A_4048);
+        g.fill(x, y, x + w, y + h, 0xFF16_1B20);
+        g.text(if f.index.is_some() { "编辑路标" } else { "新路标" }, x + 8.0, y + 8.0, 0xFFFF_FFFF, true);
+        let mut put = |g: &mut Pen, e: &mut EditBox, r: Rect, id: Field, hint: &str| {
             let on = self.focus == Some(id);
-            e.draw(g, cv, r, on, hint);
+            g.edit_box(e, r, on, hint);
             self.hot.push((r, Spot::Field(id)));
             if on {
                 self.field = Some(r);
             }
         };
-        put(g, cv, &mut f.name, [x + 8.0, y + 22.0, w - 16.0, 18.0], Field::Name, "名字");
+        put(g,&mut f.name, [x + 8.0, y + 22.0, w - 16.0, 18.0], Field::Name, "名字");
         for (i, (id, t)) in [(Field::X, "X"), (Field::Y, "Y"), (Field::Z, "Z")].into_iter().enumerate() {
             let x = x + 8.0 + i as f32 * 79.0;
-            g.text(cv, t, x, y + 51.0, 0xFF9B_A3AE, true);
-            put(g, cv, &mut f.xyz[i], [x + 10.0, y + 46.0, 66.0, 18.0], id, "");
+            g.text(t, x, y + 51.0, 0xFF9B_A3AE, true);
+            put(g,&mut f.xyz[i], [x + 10.0, y + 46.0, 66.0, 18.0], id, "");
         }
         let death = f.icon == pins::DEATH;
         for (i, (icon, name)) in pins::ICONS.iter().enumerate().filter(|_| !death) {
             let r = [x + 8.0 + i as f32 * 21.3, y + 72.0, 20.0, 20.0];
             let (on, over) = (f.icon == *icon, inside(r, g.mouse));
-            cv.fill(r[0], r[1], r[0] + 20.0, r[1] + 20.0, if on { 0xFFFF_FFFF } else if over { 0xFF80_8890 } else { 0xFF3A_4048 });
-            cv.fill(r[0] + 1.0, r[1] + 1.0, r[0] + 19.0, r[1] + 19.0, 0xFF24_292F);
-            match g.tex(&format!("map/icon/{icon}")) {
-                Some(t) if !icon.is_empty() => cv.blit(t, r[0] + ((20.0 - t.w as f32) / 2.0).floor(), r[1] + ((20.0 - t.h as f32) / 2.0).floor(), t.w as f32, t.h as f32),
-                _ => {
-                    let tw = g.text_width(name);
-                    g.text(cv, name, r[0] + ((21.0 - tw) / 2.0).floor(), r[1] + 6.0, 0xFF9B_A3AE, false);
-                }
+            g.fill(r[0], r[1], r[0] + 20.0, r[1] + 20.0, if on { 0xFFFF_FFFF } else if over { 0xFF80_8890 } else { 0xFF3A_4048 });
+            g.fill(r[0] + 1.0, r[1] + 1.0, r[0] + 19.0, r[1] + 19.0, 0xFF24_292F);
+            if icon.is_empty() {
+                let tw = g.text_width(name);
+                g.text(name, r[0] + ((21.0 - tw) / 2.0).floor(), r[1] + 6.0, 0xFF9B_A3AE, false);
+            } else {
+                let n = pins::ICON as f32;
+                let m = ((20.0 - n) / 2.0).floor();
+                g.blit(&pins::icon(icon), (pins::ICON, pins::ICON), [r[0] + m, r[1] + m, n, n], 0xFFFF_FFFF);
             }
             self.hot.push((r, Spot::Icon(i)));
         }
         for (i, &c) in COLORS.iter().enumerate().filter(|_| !death) {
             let r = [x + 8.0 + (i % 8) as f32 * 29.4, y + 98.0 + (i / 8) as f32 * 18.0, 28.0, 16.0];
-            cv.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], if f.color == c { 0xFFFF_FFFF } else { 0xFF10_1418 });
-            cv.fill(r[0] + 2.0, r[1] + 2.0, r[0] + r[2] - 2.0, r[1] + r[3] - 2.0, 0xFF00_0000 | c);
+            g.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], if f.color == c { 0xFFFF_FFFF } else { 0xFF10_1418 });
+            g.fill(r[0] + 2.0, r[1] + 2.0, r[0] + r[2] - 2.0, r[1] + r[3] - 2.0, 0xFF00_0000 | c);
             self.hot.push((r, Spot::Color(c)));
         }
         let buttons: &[(&str, Spot)] = if f.index.is_some() { &[("完成", Spot::Done), ("删除", Spot::Delete), ("取消", Spot::Cancel)] } else { &[("完成", Spot::Done), ("取消", Spot::Cancel)] };
         let bw = (w - 16.0 - 4.0 * (buttons.len() - 1) as f32) / buttons.len() as f32;
         for (i, (t, s)) in buttons.iter().enumerate() {
             let r = [(x + 8.0 + i as f32 * (bw + 4.0)).floor(), y + h - 28.0, bw.floor(), 20.0];
-            g.button(cv, t, r);
+            g.button(t, r);
             self.hot.push((r, *s));
         }
     }
 
     /// 悬停提示。
-    fn draw_hint(&self, g: &mut Gui, cv: &mut Canvas, points: &Points) {
-        let t = match self.spot(g) {
+    fn draw_hint(&self, g: &mut Pen, points: &Points) {
+        let t = match self.spot() {
             Some(Spot::ZoomIn) => "放大".to_string(),
             Some(Spot::ZoomOut) => "缩小".into(),
             Some(Spot::Home) => "回到自己".into(),
@@ -785,22 +804,28 @@ impl Screen {
         let tw = g.text_width(&t);
         let x = (g.mouse.0 + 10.0).min(g.size.0 - tw - 8.0).floor();
         let y = (g.mouse.1 - 14.0).max(2.0).floor();
-        cv.fill(x - 3.0, y - 3.0, x + tw + 3.0, y + 11.0, 0xF010_1418);
-        g.text(cv, &t, x, y, 0xFFFF_FFFF, false);
+        g.fill(x - 3.0, y - 3.0, x + tw + 3.0, y + 11.0, 0xF010_1418);
+        g.text(&t, x, y, 0xFFFF_FFFF, false);
     }
 
     // ---------- 操作 ----------
 
-    fn spot(&self, g: &Gui) -> Option<Spot> {
-        self.hot.iter().rev().find(|h| inside(h.0, g.mouse)).map(|h| h.1)
+    /// 鼠标的界面坐标。
+    fn at(&self) -> (f32, f32) {
+        (self.mouse[0] / self.scale, self.mouse[1] / self.scale)
+    }
+
+    fn spot(&self) -> Option<Spot> {
+        let m = self.at();
+        self.hot.iter().rev().find(|h| inside(h.0, m)).map(|h| h.1)
     }
 
     /// 鼠标移到能点的东西上（换手形）。
-    pub fn pointing(&self, g: &Gui) -> bool {
-        !matches!(self.spot(g), None | Some(Spot::Wall | Spot::Field(_)))
+    pub fn pointing(&self) -> bool {
+        !matches!(self.spot(), None | Some(Spot::Wall | Spot::Field(_)))
     }
 
-    fn edit(&mut self) -> Option<&mut Edit> {
+    fn edit(&mut self) -> Option<&mut EditBox> {
         match (self.focus?, &mut self.form) {
             (Field::Search, _) => Some(&mut self.search),
             (f, Some(form)) => Some(match f {
@@ -814,14 +839,18 @@ impl Screen {
     }
 
     fn searched(&mut self, points: &Points) {
-        self.results = places::search(&self.search.text(), &points.list, self.source.as_deref(), 8);
+        self.results = places::search(&self.search.value(), &points.list, self.source.as_deref(), 8);
     }
 
-    pub fn input(&mut self, g: &mut Gui, map: &mut super::Parts, e: In) -> Vec<Cmd> {
+    pub fn input(&mut self, map: &mut Parts, e: In) -> Vec<Cmd> {
         let points = &mut *map.points;
+        if let In::Down(_, m) | In::Wheel(_, m) = e {
+            self.mouse = [m.0 * self.scale, m.1 * self.scale];
+        }
+        let at = self.at();
         match e {
-            In::Move => {
-                let now = [g.mouse.0 * g.scale as f32, g.mouse.1 * g.scale as f32];
+            In::Move(m) => {
+                let now = [m.0 * self.scale, m.1 * self.scale];
                 if let Some((from, moved)) = &mut self.drag {
                     *moved += (now[0] - from[0]).abs() + (now[1] - from[1]).abs();
                     let (a, b) = (self.view.to_map(from[0], from[1]), self.view.to_map(now[0], now[1]));
@@ -833,27 +862,27 @@ impl Screen {
                 }
                 self.mouse = now;
             }
-            In::Down(0) => self.click(g, points, map.config),
-            In::Down(1) if self.form.is_none() => {
+            In::Down(0, _) => self.click(points, map.config),
+            In::Down(1, _) if self.form.is_none() => {
                 self.focus = None;
                 self.menu = None;
-                match self.spot(g) {
-                    Some(Spot::Pin(i) | Spot::Row(i)) => self.menu = Some(Menu { at: g.mouse, point: Some(i), pos: points.list[i].pos, known: true }),
+                match self.spot() {
+                    Some(Spot::Pin(i) | Spot::Row(i)) => self.menu = Some(Menu { at, point: Some(i), pos: points.list[i].pos, known: true }),
                     None => {
                         if let Some(t) = map.tiles {
                             let (pos, known) = self.ground(t, self.mouse[0], self.mouse[1]);
                             if self.within(pos[0], pos[2]) {
-                                self.menu = Some(Menu { at: g.mouse, point: None, pos, known });
+                                self.menu = Some(Menu { at, point: None, pos, known });
                             }
                         }
                     }
                     _ => {}
                 }
             }
-            In::Down(2) if self.form.is_none() && self.spot(g).is_none() => self.drag = Some((self.mouse, 0.0)),
+            In::Down(2, _) if self.form.is_none() && self.spot().is_none() => self.drag = Some((self.mouse, 0.0)),
             In::Up => self.drag = None,
-            In::Wheel(n) if self.form.is_none() => {
-                let on_panel = self.panel == Panel::Points && g.mouse.0 > g.size.0 - PANEL && g.mouse.1 > BAR;
+            In::Wheel(n, _) if self.form.is_none() => {
+                let on_panel = self.panel == Panel::Points && at.0 > self.size.0 - PANEL && at.1 > BAR;
                 if on_panel {
                     self.scroll -= n as f32 * ROW;
                 } else {
@@ -861,10 +890,10 @@ impl Screen {
                     self.zoom_at(n, Some(self.mouse));
                 }
             }
-            In::Key { code, text, shift, ctrl, paste } => self.key(g, points, map.config, code, text, shift, ctrl, paste),
-            In::Commit(t) => {
+            In::Key(k, cx) => self.key(points, map.config, k, cx),
+            In::Char(c) => {
                 if let Some(e) = self.edit() {
-                    e.insert(t);
+                    e.insert_text(c.encode_utf8(&mut [0; 4]));
                     self.searched(points);
                 }
             }
@@ -878,10 +907,9 @@ impl Screen {
         std::mem::take(&mut self.cmds)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn key(&mut self, g: &mut Gui, points: &mut Points, config: &mut Config, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool, paste: &mut dyn FnMut() -> Option<String>) {
-        match code {
-            KeyCode::Escape => {
+    fn key(&mut self, points: &mut Points, config: &mut Config, k: &KeyInput, cx: &mut ScreenCtx) {
+        match k.key {
+            KEY_ESC => {
                 if self.form.take().is_some() || self.focus.is_some() {
                     self.focus = None;
                 } else if self.menu.take().is_some() {
@@ -891,34 +919,29 @@ impl Screen {
                     self.cmds.push(Cmd::Close);
                 }
             }
-            KeyCode::Enter | KeyCode::NumpadEnter if self.form.is_some() => self.act(g, points, config, Spot::Done),
-            KeyCode::Enter | KeyCode::NumpadEnter if self.focus == Some(Field::Search) => self.act(g, points, config, Spot::Result(0)),
-            KeyCode::Tab if self.form.is_some() => {
+            KEY_ENTER | KEY_PAD_ENTER if self.form.is_some() => self.act(points, config, Spot::Done),
+            KEY_ENTER | KEY_PAD_ENTER if self.focus == Some(Field::Search) => self.act(points, config, Spot::Result(0)),
+            KEY_TAB if self.form.is_some() => {
                 let all = [Field::Name, Field::X, Field::Y, Field::Z];
-                let i = all.iter().position(|f| Some(*f) == self.focus).map_or(0, |i| (i + if shift { 3 } else { 1 }) % 4);
+                let i = all.iter().position(|f| Some(*f) == self.focus).map_or(0, |i| (i + if k.mods.shift { 3 } else { 1 }) % 4);
                 self.focus = Some(all[i]);
             }
             _ if self.focus.is_some() => {
                 let Some(e) = self.edit() else { return };
-                let r = e.key(code, text, shift, ctrl, paste);
-                if let Reply::Copy(s) | Reply::Cut(s) = r
-                    && !s.is_empty()
-                {
-                    self.cmds.push(Cmd::Copy(s));
-                }
+                e.key_pressed(k, cx);
                 if self.focus == Some(Field::Search) {
                     self.searched(points);
                 }
             }
-            KeyCode::Equal | KeyCode::NumpadAdd => self.zoom_at(2.0, None),
-            KeyCode::Minus | KeyCode::NumpadSubtract => self.zoom_at(-2.0, None),
-            KeyCode::KeyF if ctrl => self.focus = Some(Field::Search),
+            KEY_EQUAL | KEY_PAD_PLUS => self.zoom_at(2.0, None),
+            KEY_MINUS | KEY_PAD_MINUS => self.zoom_at(-2.0, None),
+            KEY_F if k.mods.ctrl => self.focus = Some(Field::Search),
             _ => {}
         }
     }
 
-    fn click(&mut self, g: &mut Gui, points: &mut Points, config: &mut Config) {
-        let spot = self.spot(g);
+    fn click(&mut self, points: &mut Points, config: &mut Config) {
+        let spot = self.spot();
         let was = self.menu.is_some();
         if !matches!(spot, Some(Spot::Item(_))) {
             self.menu = None;
@@ -932,19 +955,19 @@ impl Screen {
             Some(Spot::Field(f)) => {
                 self.focus = Some(f);
                 let x = self.hot.iter().rev().find(|h| h.1 == Spot::Field(f)).map_or(0.0, |h| h.0[0]);
+                self.caret = Some((self.at().0 - x) as f64);
                 if let Some(e) = self.edit() {
-                    e.click(g, g.mouse.0 - x - 4.0, false);
                     e.focus();
                 }
             }
             Some(s) => {
                 self.cmds.push(Cmd::Click);
-                self.act(g, points, config, s);
+                self.act(points, config, s);
             }
         }
     }
 
-    fn act(&mut self, g: &mut Gui, points: &mut Points, config: &mut Config, s: Spot) {
+    fn act(&mut self, points: &mut Points, config: &mut Config, s: Spot) {
         match s {
             Spot::Points | Spot::Settings => {
                 let p = if s == Spot::Points { Panel::Points } else { Panel::Settings };
@@ -953,7 +976,7 @@ impl Screen {
             Spot::ZoomIn => self.zoom_at(3.0, None),
             Spot::ZoomOut => self.zoom_at(-3.0, None),
             Spot::Home => {
-                let near = g.size.0 as f64 * g.scale as f64 / 500.0;
+                let near = (self.size.0 * self.scale) as f64 / 500.0;
                 let z = (self.target < 0.25).then_some(near);
                 self.fly(self.me.x, Some(self.me.y), self.me.z, z);
             }
@@ -972,7 +995,7 @@ impl Screen {
                 self.focus = None;
                 let to = |s: &Self, a, b| s.source.as_ref().map_or((b, a), |s| s.block_of(a, b));
                 match hit {
-                    Hit::Point(i) => return self.act(g, points, config, Spot::Row(i)),
+                    Hit::Point(i) => return self.act(points, config, Spot::Row(i)),
                     Hit::Block(x, z) => self.fly(x, None, z, Some(self.target.max(0.5))),
                     Hit::Degrees(a, b) => {
                         let (x, z) = to(self, a, b);
@@ -987,7 +1010,7 @@ impl Screen {
                             PlaceKind::Metropolis | PlaceKind::City | PlaceKind::Peak => 10.0,
                             _ => (rank + 2.0).clamp(2.0, 8.0),
                         };
-                        self.fly(x, None, z, Some(256.0 * g.scale as f64 * (z0 as f64).exp2() / size));
+                        self.fly(x, None, z, Some(256.0 * self.scale as f64 * (z0 as f64).exp2() / size));
                     }
                 }
             }
@@ -1042,14 +1065,14 @@ impl Screen {
             }
             Spot::Done => {
                 let Some(f) = &self.form else { return };
-                let v: Vec<Option<i32>> = f.xyz.iter().map(|e| e.text().trim().parse().ok()).collect();
+                let v: Vec<Option<i32>> = f.xyz.iter().map(|e| e.value().trim().parse().ok()).collect();
                 // 坐标写错了：光标跳过去，不关
                 if let Some(i) = v.iter().position(|v| v.is_none()) {
                     self.focus = Some([Field::X, Field::Y, Field::Z][i]);
                     return;
                 }
                 let f = self.form.take().unwrap();
-                let name = f.name.text().trim().to_string();
+                let name = f.name.value().trim().to_string();
                 let name = match pins::ICONS.iter().find(|i| i.0 == f.icon && !i.0.is_empty()) {
                     _ if !name.is_empty() => name,
                     Some(i) => i.1.into(),

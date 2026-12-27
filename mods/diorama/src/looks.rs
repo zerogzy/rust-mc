@@ -1,5 +1,6 @@
 //! 地图上每种方块的样子：顶面、南面的平均颜色，形状，发不发光。进世界后第一次要画地图时算一次。
 
+use modapi::mapping as world;
 use std::sync::Arc;
 use world::blocks::{Box6, flag};
 use world::visual::{BIG, Look, Quad, Visuals, mflag, qflag, visuals};

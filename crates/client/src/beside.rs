@@ -157,7 +157,7 @@ impl App {
         // 界面和暂停看它现在开没开放
         o.camera.game.lan.host = Some(Box::new(lan));
         o.camera.local.beside = Some(Beside::new(server, extras));
-        self.map.reset(dir.map(|d| paths::saves().join(d)).as_deref());
+        self.save_dir = dir.map(|d| paths::saves().join(d));
         self.enter_world(o)
     }
 

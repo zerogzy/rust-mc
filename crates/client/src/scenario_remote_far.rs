@@ -364,10 +364,10 @@ fn jar_颜色对得上() {
     // 地图取得和单人一样细，不然群系的边界是糊的
     let mut grid = None;
     r.wait("地图的颜色到了", |_| {
-        grid = crate::map::tint_grid(&mine);
+        grid = diorama::tint_grid(&mine);
         grid.is_some()
     });
-    assert_eq!(grid, crate::map::tint_grid(&real));
+    assert_eq!(grid, diorama::tint_grid(&real));
     let (at, got) = world::tint::build(&mine, x, z).unwrap();
     assert_eq!((at, mine.tint_texel()), (origin, world::tint::BIOME_TEXEL));
     // 服务端是 16×16 个点一块地算的。两种群系一样近时照原版取上一个点的那种，整张一起算在这种点上会不同，所以也按块比
