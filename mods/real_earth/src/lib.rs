@@ -2,6 +2,7 @@
 //!
 //! - [`planet`]：区块生成器。数据来自 `earth`（下载、河湖海、地面高度）。
 //! - [`flora`]：哪里长什么树和花草；[`cover`]：远景和地图上的树冠。
+//! - [`ore`]：矿，按离地面多深放。
 //! - [`koppen`]：柯本气候 → 气温、草木颜色、水色；[`tint`]：颜色图。
 //! - [`places`]：新建世界时选地点。
 //! - [`map`]：地图的边界、底图、地名。
@@ -11,6 +12,7 @@ mod cover;
 mod flora;
 pub mod koppen;
 pub mod map;
+mod ore;
 pub mod places;
 pub mod planet;
 #[doc(hidden)]

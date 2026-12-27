@@ -92,7 +92,7 @@ impl Planet {
     pub(crate) fn new(earth: Earth,bare: HashSet<(i32, i32)>, table: Option<Arc<Table>>, generated: &Generated, stub: Option<Stub>) -> Self {
         // 矿脉的种子：一个地方一套
         let lode = earth.p.lat.to_bits().rotate_left(17) ^ earth.p.lon.to_bits();
-        Self { earth, bare, plots: Default::default(), features: BandFeatures::new(table, generated, lode), stub }
+        Self { earth, bare, plots: Default::default(), features: BandFeatures::new(&crate::ore::Ores, table, generated, lode), stub }
     }
 
     /// n×n 个格子的地面，每格 step 宽。None = 数据还在下载。
