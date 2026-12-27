@@ -118,3 +118,5 @@ pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
 pub use sim::rules::{Ids, rules};
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
+/// 模组消息（mod-payloads）。
+pub mod payload;

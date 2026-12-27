@@ -5,6 +5,7 @@ use crate::action::{self, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
+use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
 use crate::sync::{Seen, position};
@@ -13,7 +14,7 @@ use game::access::EditWorld;
 use game::drops::Rng;
 use game::guns::shoot::Flying;
 use game::show::Show;
-use game::{Game, Round, Ticked};
+use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
@@ -24,6 +25,7 @@ use protocol::{
 };
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
+use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
 use std::sync::Arc;
 use world::BlockId;
 use world::chunks::ChunkStore;
@@ -63,6 +65,7 @@ impl ServerPlayer {
 enum Incoming {
     Say(Request),
     Act(Upstream),
+    Payload(Got),
 }
 
 pub struct Server {
@@ -79,6 +82,10 @@ pub struct Server {
     flying: bool,
     /// 编好的区块，所有玩家共用。
     pub chunks: Chunks,
+    /// 单人的服务端：房主和它在一个进程里，模组消息不编码。
+    embedded: bool,
+    /// 发给房主的模组消息，等他取走。
+    pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
 }
 
@@ -94,12 +101,27 @@ impl ServerHooks for EmbeddedHooks {
 impl Server {
     /// `listener` 由调用方给：专用服务器给开了端口的，单人给内存的（[`Server::embedded`]）。
     pub fn new(listener: Listener, options: ServerOptions) -> Result<Server, ProtocolError> {
+        Server::with_mods(listener, options, &Hooks::default())
+    }
+
+    /// 同 [`Self::new`]，`mods` 里登记的消息在网络上走得了：客户端要装着一样的才进得来。
+    pub fn with_mods(listener: Listener, options: ServerOptions, mods: &Hooks) -> Result<Server, ProtocolError> {
         // 物品组件的名字要先登记，读客户端发来的东西时只认登记过的
         crate::stack::init();
-        let protocols = Protocols::game(Arc::default())?;
+        let protocols = Protocols::game(payloads::registry(mods).map_err(ProtocolError)?)?;
         let listener = ServerConnectionListener::new(listener, protocols, options);
-        let (rng, chunks, block_entities) = (Rng::new(0x2545_F491_4F6C_DD1D), Chunks::default(), BlockEntities::default());
-        Ok(Server { listener, lan: None, players: Vec::new(), inbox: Vec::new(), rng, flying: false, chunks, block_entities })
+        Ok(Server {
+            listener,
+            lan: None,
+            players: Vec::new(),
+            inbox: Vec::new(),
+            rng: Rng::new(0x2545_F491_4F6C_DD1D),
+            flying: false,
+            chunks: Chunks::default(),
+            block_entities: BlockEntities::default(),
+            embedded: false,
+            to_local: Vec::new(),
+        })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
@@ -107,13 +129,14 @@ impl Server {
         let name = profile.name.clone();
         let options = ServerOptions { max_players: 1, singleplayer_profile: Some(profile), ..Default::default() };
         let mut server = Server::new(Listener::memory(ServerConfig::new(HANDSHAKE_VERSION)), options).map_err(|e| e.to_string())?;
+        server.embedded = true;
         let connection = server.listener.listener().connect_local(ClientConfig::new(HANDSHAKE_VERSION)).map_err(|e| e.to_string())?;
         let protocols = Protocols::game(Arc::default()).map_err(|e| e.to_string())?;
         let mut client = ClientConnection::new(connection, protocols, ClientOptions::new(&name));
         // 客户端先进游戏，服务端下一轮才收到它的确认，所以记着
         let mut joined: Result<bool, String> = Ok(false);
         for _ in 0..MAX_ROUNDS {
-            server.poll(&mut (), &mut EmbeddedHooks);
+            server.poll(&mut EmbeddedHooks);
             client.tick(&mut ());
             client.process(&mut joined, |joined, e| match e {
                 ClientEvent::Joined { .. } => *joined = Ok(true),
@@ -132,20 +155,29 @@ impl Server {
 
     /// 收连接上的事：新连接、登录、配置、包。`players` 已经照着改好；事件原样交回去，调用方还要用
     /// （专用服务器在玩家进出时发列表、转发聊天）。
-    pub fn receive(&mut self, game: &mut Game, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
-        self.poll(game, hooks)
+    pub fn receive(&mut self, _: &mut Game, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
+        self.poll(hooks)
     }
 
-    /// `host` 是模组消息的处理器拿到的对象。
-    fn poll<H: std::any::Any>(&mut self, host: &mut H, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
+    fn poll(&mut self, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
         self.listener.tick(hooks);
-        let mut events = Vec::new();
-        self.listener.process(host, |_, e| events.push(e));
+        let mut inlet = Inlet::default();
+        self.listener.process(&mut inlet, |inlet, e| inlet.0.push(Inbound::Event(e)));
         if let Some(lan) = &self.lan {
-            lan.poll(host, &mut events);
+            lan.poll(&mut inlet);
         }
-        for e in &events {
-            match e {
+        let mut events = Vec::new();
+        for got in inlet.0 {
+            // 模组消息和别的包排在一条队里，按到的先后办
+            let e = match got {
+                Inbound::Event(e) => e,
+                Inbound::Payload(from, got) => {
+                    self.inbox.push((from, Incoming::Payload(got)));
+                    continue;
+                }
+            };
+            events.push(e);
+            match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
                     self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), position: Default::default(), acks: Acks::default(), listed: Vec::new() });
                 }
@@ -196,6 +228,19 @@ impl Server {
                 Incoming::Act(up) => {
                     if let Some(who) = p.id {
                         game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                    }
+                    continue;
+                }
+                Incoming::Payload(got) => {
+                    if let Some(who) = p.id {
+                        game.as_player(who, |g| match got {
+                            Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
+                            Got::Gun(act) => {
+                                if let Some(action) = play::accept(g, Action::Gun(act)) {
+                                    g.act(action, w);
+                                }
+                            }
+                        });
                     }
                     continue;
                 }
@@ -381,6 +426,27 @@ impl Server {
             p.seen = seen;
         }
         self.send_own(game, ticked);
+        self.send_payloads(&game.lv.hooks);
+    }
+
+    /// 模组攒着的消息发出去。对端没有这一种（可选的）就不发给他。
+    fn send_payloads(&mut self, hooks: &Hooks) {
+        for (kind, to, value) in hooks.take_payloads_to_client() {
+            for p in &self.players {
+                let local = self.embedded && p.id == Some(sim::mob::PLAYER);
+                let his = match &to {
+                    PayloadTarget::All => true,
+                    PayloadTarget::Player(name) => p.profile.name == *name,
+                    // 网络上来的办完就写上了名字，剩下的是房主自己发的
+                    PayloadTarget::Sender => local,
+                };
+                if his && local {
+                    self.to_local.push((kind, value.clone()));
+                } else if his {
+                    payloads::send(&p.connection, hooks, kind, value.clone());
+                }
+            }
+        }
     }
 
     /// 各人自己的状态；谁刚死了，死亡消息说给所有人（`ServerPlayer.die`）。

@@ -17,6 +17,8 @@ pub mod position;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use ::game::Action;
+use ::game::guns::GunAct;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
@@ -160,10 +162,14 @@ impl Local {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            for (kind, value) in game.lv.hooks.take_payloads_to_server() {
+                server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
+            }
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
             self.server.send(game);
+            self.payloads(game);
         }
         to.tick();
         deliver(&mut self.connection, to);
@@ -219,10 +225,30 @@ impl Local {
         if !self.remote {
             self.server.chat(game);
             self.server.send_changes(game);
+            self.payloads(game);
         }
         deliver(&mut self.connection, to);
         to.entities.settle(false);
         self.objects(false, game, to);
+    }
+
+    /// 同进程的服务端发给房主的模组消息，当场交给处理器。
+    fn payloads(&mut self, game: &Game) {
+        for (kind, value) in self.server.to_local.drain(..) {
+            game.lv.hooks.handle_client_payload(kind, &value);
+        }
+    }
+
+    /// 枪的一个动作：单人当场办，联机时报给服务器（`pointblank:gun_act`），打没打中由它说。
+    pub fn gun(&mut self, a: GunAct, game: &mut Game, w: &mut impl EditWorld) {
+        if !self.remote {
+            game.act(Action::Gun(a), w);
+            return;
+        }
+        if let GunAct::Hold { aiming, busy } = a {
+            game.hold_gun(aiming, busy);
+        }
+        server::payloads::send_gun(self.connection.handle(), a);
     }
 
     /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。

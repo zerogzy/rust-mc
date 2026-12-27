@@ -2331,6 +2331,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "protocol",
  "serde_json",
  "sim",
  "world",
@@ -3933,6 +3934,7 @@ dependencies = [
  "glam",
  "incontrol",
  "levelgen",
+ "modapi",
  "modjar",
  "modtest",
  "real_earth",
