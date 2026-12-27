@@ -157,7 +157,7 @@
 
 ### Requirement: kick 命令
 
-`kick <玩家> [原因]` SHALL 断开选中的在线玩家，返回踢了几个。
+`kick <玩家> [原因]` SHALL 断开选中的在线玩家，返回踢了几个。选择器的条件照 `commands-core`「命令够得着每个在线的玩家」。
 
 #### Scenario: 带原因
 
@@ -181,8 +181,8 @@
 
 #### Scenario: 要看位置的条件
 
-- **WHEN** Alice、Bob 在线，管理员 Bob 发 `kick @a[distance=..5]`
-- **THEN** 他收到一行报错，没有人被踢
+- **WHEN** Alice、Bob 在线，相隔 100 格，管理员 Bob 发 `kick @a[distance=1..]`
+- **THEN** Alice 被断开，Bob 还在线
 
 ### Requirement: whitelist 命令
 
