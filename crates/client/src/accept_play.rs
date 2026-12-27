@@ -288,6 +288,8 @@ impl App {
             "here": self.camera.replica.chunk.columns().any(|c| c == (at.x >> 4, at.z >> 4)),
             // 快捷栏和背包：第几格、什么、几个
             "inv": g.inv.items.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| json!([i, s.name(), s.count]))).collect::<Vec<_>>(),
+            // 看得到的展示框在哪一格
+            "hung": g.lv.frames.iter().map(|f| f.pos.to_array()).collect::<Vec<_>>(),
             "others": self.accept_others(),
             // 画面里别人挖的裂纹：哪一格、第几阶段
             "cracks": self.camera.replica.cracks.list(None, g.player.pos, gfx::terrain::MAX_CRACKS).into_iter().map(|(p, stage)| (p.to_array(), stage)).collect::<Vec<_>>(),

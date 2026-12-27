@@ -497,7 +497,8 @@ fn fire(a: &mut Client, b: &mut Client, at: [f64; 3]) -> Check {
             return Ok(());
         }
         if Instant::now() >= end {
-            return Err(format!("{} 开了二十秒枪，{} 没掉血，现在是 {v}", a.name, b.name));
+            let own = a.ask("state 0 0 0", PATIENCE)?;
+            return Err(format!("{} 开了二十秒枪，{} 没掉血，现在是 {v}；开枪的是 {own}", a.name, b.name));
         }
     }
 }
@@ -540,8 +541,10 @@ fn cracks(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
     let stage = |v: &Value| v["cracks"].as_array().and_then(|l| l.iter().find(|c| c[0] == serde_json::json!(at))?[1].as_u64());
     // 空手挖石头要 150 刻，按住 80 刻挖不完；按着的时候就要看到，不等它回话
     a.process.write("press attack 80")?;
-    b.until("石头上的裂纹", at, PATIENCE, |v| stage(v).is_some_and(|s| s >= 3))?;
+    let seen = b.until("石头上的裂纹", at, PATIENCE, |v| stage(v).is_some_and(|s| s >= 3));
     a.process.wait(PATIENCE, |l| l.strip_prefix("@@").map(drop)).map_err(|e| format!("{} 按住左键：{e}", a.name))?;
+    // 没看到的也先收走上面那句回话再报，不然后面的回话都错开一位
+    seen?;
     b.until("裂纹没了、石头还在", at, PATIENCE, |v| stage(v).is_none() && v["block"] == "stone")
 }
 
@@ -562,6 +565,8 @@ fn wall_map(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
     a.hold(4, "item_frame")?;
     a.click(face, "use")?;
     a.until("展示框挂上了", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    // 手里先空，展示框后到；没到就点会点在墙上
+    a.until("看得到展示框", [0; 3], PATIENCE, |v| v["hung"].as_array().is_some_and(|l| !l.is_empty()))?;
     a.act("slot 3")?;
     a.click(face, "use")?;
     a.until("地图放进了展示框", [0; 3], PATIENCE, |v| v["held"].is_null())?;
