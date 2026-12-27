@@ -74,6 +74,8 @@ pub enum Page {
     EditServer,
     DeleteServer,
     Connecting,
+    /// 问要不要装服务器的资源包（server-resource-pack）。
+    ServerPack,
     /// 连上了，还没有接上世界。
     Joined,
     Disconnected,
@@ -129,6 +131,7 @@ impl Page {
             AddServer | EditServer => "minecraft:menu/manage_server",
             DeleteServer => "minecraft:menu/delete_server",
             Connecting | Joined => "minecraft:menu/connect",
+            ServerPack => "minecraft:menu/server_resource_pack",
             Disconnected => "minecraft:menu/disconnected",
             Dialog => "minecraft:menu/dialog",
             DialogWarning => "minecraft:menu/dialog_warning",
@@ -261,6 +264,8 @@ pub enum Do {
     JoinServer,
     DirectJoin,
     SaveServer,
+    /// 换一种对待服务器资源包的办法。
+    ServerPacks,
     DeleteServer,
     RefreshServers,
     /// 取消连接、断开、看完断开的原因。
@@ -528,6 +533,8 @@ pub struct Menu {
     password: Edit,
     server_name: Edit,
     server_ip: Edit,
+    /// 添加、编辑页上选的。
+    server_packs: crate::multiplayer::list::PackStatus,
     /// 选中服务器列表的第几个。
     server: Option<usize>,
     /// 选中局域网里的第几个；和 `server` 最多有一个。
@@ -639,6 +646,7 @@ impl Menu {
             password: Edit::secret(PASSWORD_MAX),
             server_name: Edit::new("", servers::SERVER_NAME_MAX),
             server_ip: Edit::new("", servers::IP_MAX),
+            server_packs: Default::default(),
             server: None,
             lan: None,
             port: Edit::new("", 32),
@@ -1595,7 +1603,7 @@ impl Menu {
         self.capture_mod = None;
         match self.page() {
             // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
-            Page::Title | Page::Connecting | Page::Joined | Page::Disconnected => {}
+            Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Disconnected => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
             // 有没交的改动先问要不要丢（InWorldGameRulesScreen.onClose）
             Page::GameRules if self.rules_changed() => {
@@ -1710,6 +1718,7 @@ impl Menu {
             | Do::JoinServer
             | Do::DirectJoin
             | Do::SaveServer
+            | Do::ServerPacks
             | Do::DeleteServer
             | Do::RefreshServers
             | Do::LeaveServer

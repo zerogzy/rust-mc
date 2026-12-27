@@ -61,6 +61,17 @@ pub struct DedicatedServerProperties {
     /// 和原版不同，不写时是 25566：25565 的 UDP 已经给了 QUIC，原版的游戏端口是 TCP 才能共用。
     pub query_port: i32,
     pub enforce_secure_profile: bool,
+    /// 要玩家装的资源包：网址，空的没有。
+    pub resource_pack: String,
+    /// 它的 UUID；空的由网址算。
+    pub resource_pack_id: String,
+    pub resource_pack_sha1: String,
+    /// 旧的键 `resource-pack-hash`，写了才有。
+    pub resource_pack_hash: Option<String>,
+    /// 给玩家看的一句，文字组件的 JSON。
+    pub resource_pack_prompt: String,
+    /// 不装就不让进。
+    pub require_resource_pack: bool,
     /// 一刻最多走多少毫秒，超过就当死机、结束程序；不大于 0 不管。
     pub max_tick_time: i64,
     pub network_compression_threshold: i32,
@@ -151,6 +162,12 @@ impl DedicatedServerProperties {
             enable_query: s.boolean("enable-query", false),
             query_port: s.int("query.port", 25566),
             enforce_secure_profile: s.boolean("enforce-secure-profile", true),
+            resource_pack: s.string("resource-pack", ""),
+            resource_pack_id: s.string("resource-pack-id", ""),
+            resource_pack_sha1: s.string("resource-pack-sha1", ""),
+            resource_pack_hash: s.values.get("resource-pack-hash").cloned(),
+            resource_pack_prompt: s.string("resource-pack-prompt", ""),
+            require_resource_pack: s.boolean("require-resource-pack", false),
             max_tick_time: s.get("max-tick-time", |v| v.parse::<i64>().ok(), i64::to_string, 60_000),
             network_compression_threshold: s.int("network-compression-threshold", 256),
             rate_limit: s.int("rate-limit", 0),
@@ -459,7 +476,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 50);
+        assert_eq!(keys.len(), 55);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",

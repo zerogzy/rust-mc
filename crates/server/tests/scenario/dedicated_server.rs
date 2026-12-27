@@ -28,6 +28,7 @@ use server::properties::DedicatedServerProperties;
 use server::{DedicatedServer, Tuning, WorldSetup};
 
 mod remote;
+mod resource_pack;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
