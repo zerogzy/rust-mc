@@ -10,6 +10,7 @@ use quinn::congestion::{BbrConfig, Controller, ControllerFactory, ControllerMetr
 use quinn_proto::RttEstimator;
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{ConnectionError, Endpoint, RecvStream, SendDatagramError, SendStream, VarInt};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::MAX_UNRELIABLE;
@@ -386,10 +387,12 @@ async fn write_channel(conn: quinn::Connection, link: Arc<Link>, ch: usize) -> R
 async fn read_all(conn: &quinn::Connection, link: &Arc<Link>) -> Result<(), String> {
     let mut tasks = JoinSet::new();
     let seen = Arc::new(AtomicU32::new(0));
+    // 没收完的大消息一共能占多少字节
+    let room = Arc::new(Semaphore::new(link.limits.max_message.min(u32::MAX as usize)));
     loop {
         tokio::select! {
             s = conn.accept_uni() => match s {
-                Ok(s) => { tasks.spawn(read_channel(s, link.clone(), seen.clone())); }
+                Ok(s) => { tasks.spawn(read_channel(s, link.clone(), seen.clone(), room.clone())); }
                 Err(_) => break,
             },
             Some(r) = tasks.join_next() => r.map_err(|e| e.to_string())??,
@@ -401,7 +404,7 @@ async fn read_all(conn: &quinn::Connection, link: &Arc<Link>) -> Result<(), Stri
     Ok(())
 }
 
-async fn read_channel(mut s: RecvStream, link: Arc<Link>, seen: Arc<AtomicU32>) -> Result<(), String> {
+async fn read_channel(mut s: RecvStream, link: Arc<Link>, seen: Arc<AtomicU32>, room: Arc<Semaphore>) -> Result<(), String> {
     let mut id = [0];
     if s.read_exact(&mut id).await.is_err() {
         return Ok(()); // 连接断了，由外面报原因
@@ -415,6 +418,7 @@ async fn read_channel(mut s: RecvStream, link: Arc<Link>, seen: Arc<AtomicU32>) 
     }
     let max = link.limits.max_message;
     let mut buf = BytesMut::new();
+    let mut taken = None;
     while let Ok(Some(chunk)) = s.read_chunk(BATCH, true).await {
         ready(&link.recv_bucket).await; // 不读，流控就会让对方停下
         charge(&link.recv_bucket, chunk.bytes.len());
@@ -426,10 +430,16 @@ async fn read_channel(mut s: RecvStream, link: Arc<Link>, seen: Arc<AtomicU32>) 
                 return Err(format!("一条消息有 {len} 字节，超过上限 {max}"));
             }
             if buf.len() < 4 + len {
+                // 一次占下整条，占到的总收得完，几条通道不会互相等死；没占到就不读，流控会让对方停下
+                if len > frame::SMALL && taken.is_none() {
+                    taken = Some(room.acquire_many(len as u32).await.map_err(|e| e.to_string())?);
+                }
                 break;
             }
             buf.advance(4);
             let m = frame::decode(head & COMPRESSED != 0, buf.split_to(len).freeze(), max)?;
+            // 先放掉再排队：上层可能一直不取
+            taken = None;
             if !link.inn.push_wait(ch, m.into()).await {
                 return Ok(());
             }
@@ -471,6 +481,67 @@ async fn datagrams_in(conn: &quinn::Connection, link: &Link) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// net-transport / 没收完的消息占的内存有上限 / QUIC 上几条通道都发一半就停
+    #[test]
+    fn big_messages_take_turns() {
+        use crate::cert::ServerAuth;
+        use crate::conn::ConnInfo;
+        const BIG: usize = 4 << 20;
+        const PART: usize = BIG / 4 * 3;
+        const LONG: Duration = Duration::from_secs(20);
+        let all = Channel::UNRELIABLE_INDEX;
+        let limits = Limits { max_message: BIG, ..Default::default() };
+        let work = async {
+            let any = "127.0.0.1:0".parse().unwrap();
+            let server = listen(any, &Identity::self_signed(&["localhost"]).unwrap(), &limits).unwrap();
+            let client = client_endpoint(false).unwrap();
+            let tls = Verifier::new(&ServerAuth::Insecure, "x".into()).unwrap().tls(&[ALPN]);
+            let mut c = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()));
+            c.transport_config(transport(&limits));
+            let to = client.connect_with(c, server.local_addr().unwrap(), "localhost").unwrap();
+            let (to, from) = tokio::join!(to, async { server.accept().await.unwrap().await });
+            let (to, from) = (to.unwrap(), from.unwrap());
+            let info = ConnInfo { transport: TransportKind::Quic, remote: None, ip: None, game_version: String::new(), payload: Bytes::new(), session: None };
+            let link = Link::new(info, limits.clone(), BIG, None);
+            let reader = link.clone();
+            tokio::spawn(async move { read_all(&from, &reader).await });
+
+            let parts = Arc::new(AtomicU32::new(0));
+            let go = tokio::sync::watch::Sender::new(false);
+            for ch in 0..all {
+                let (to, parts, mut go) = (to.clone(), parts.clone(), go.subscribe());
+                tokio::spawn(async move {
+                    let mut s = to.open_uni().await.unwrap();
+                    s.write_all(&[ch as u8]).await.unwrap();
+                    s.write_all(&(BIG as u32).to_le_bytes()).await.unwrap();
+                    s.write_all(&vec![ch as u8; PART]).await.unwrap();
+                    parts.fetch_add(1, Ordering::Relaxed);
+                    go.wait_for(|g| *g).await.unwrap();
+                    s.write_all(&vec![ch as u8; BIG - PART]).await.unwrap();
+                    let _ = s.stopped().await;
+                });
+            }
+            while parts.load(Ordering::Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(parts.load(Ordering::Relaxed), 1, "只该收下一条的四分之三");
+            go.send_replace(true);
+            let mut got = vec![false; all];
+            while got.contains(&false) {
+                for (ch, got) in got.iter_mut().enumerate() {
+                    if let Some(m) = link.inn.pop(ch) {
+                        assert!(!*got && m.into_bytes() == vec![ch as u8; BIG], "通道 {ch} 的消息不对");
+                        *got = true;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async { tokio::time::timeout(LONG, work).await }).expect("一直没有收完");
+    }
 
     /// `quinn` 的空闲时限和自己的 `Silence` 谁先到看机器，两条路给的原因要一样。
     #[test]

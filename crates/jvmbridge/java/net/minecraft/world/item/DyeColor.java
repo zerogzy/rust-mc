@@ -1,5 +1,8 @@
 package net.minecraft.world.item;
 
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.material.MapColor;
 
@@ -21,6 +24,7 @@ public enum DyeColor implements StringRepresentable {
     RED("red", 11546150, MapColor.COLOR_RED, MapColor.TERRACOTTA_RED, 11743532, 16711680),
     BLACK("black", 1908001, MapColor.COLOR_BLACK, MapColor.TERRACOTTA_BLACK, 1973019, 0);
 
+    public static final StreamCodec<ByteBuf, DyeColor> STREAM_CODEC = ByteBufCodecs.idMapper(DyeColor::byId, DyeColor::getId);
     private static final int OPAQUE = 0xFF000000;
 
     private final String name;

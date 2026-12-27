@@ -80,7 +80,7 @@ impl Icons {
 
     /// 精妙背包：颜色、储罐每个背包不一样，按样子单独存一格。
     pub fn backpack(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
-        let l = sim::backpack::look(tag);
+        let l = super::pack_look(tag);
         let tanks = l.tanks.map(|t| t.map_or(0u64, |(f, r)| 1 + f as u64 * 16 + (r * 10.0) as u64));
         // 正面展示的东西：(编号, 转, 挪) 混成 19 位
         let shown = l.shown.map_or(0u64, |(s, r, z)| {

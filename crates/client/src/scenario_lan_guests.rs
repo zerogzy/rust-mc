@@ -13,14 +13,17 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec3, IVec3};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
+use protocol::game::block::{ServerboundSignUpdate, SignTextSlot};
 use protocol::game::player::{PlayerActionAction, ServerboundPlayerAction, ServerboundUseItemOn};
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use protocol::{ClientConnection, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols};
 use server::LanOptions;
+use server::world::recipe::{Here, Recipe};
 use sim::Blocks;
 use sim::item::Stack;
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys, Player};
+use sim::uses::Menu;
 use world::chunks::{Center, Columns};
 use world::generator::{ChunkGenerator, DimensionType, LevelStem};
 use world::lod::LodStreamer;
@@ -44,6 +47,8 @@ const NEAR: DVec3 = DVec3::new(4.5, 64.0, 0.5);
 /// 离房主一千格的地方，和它在哪一列。
 const FAR: DVec3 = DVec3::new(1000.5, 64.0, 0.5);
 const FAR_COL: Col = (62, 0);
+/// 房主的世界的种子，会发给来客（openspec 变更 gen-handshake）。
+const SEED: i64 = 77;
 
 /// 来客用的网络线程，各条测试共用。
 static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwrap());
@@ -72,7 +77,10 @@ impl Guest {
         options.information.view_distance = 12;
         let connection = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
         assert!(!connection.handle().is_memory_connection(), "前提：来客走网络");
-        Guest { connection, replica: Replica::default(), me: Player::new(DVec3::ZERO, GameMode::Creative), goal: None }
+        let mut replica = Replica::default();
+        // 和房主的一样，不读这台机器上装着的
+        replica.generator.here = Some(Here::default());
+        Guest { connection, replica, me: Player::new(DVec3::ZERO, GameMode::Creative), goal: None }
     }
 
     /// 客户端的一刻：收包进副本，照做传送，报自己走到哪了。
@@ -153,7 +161,7 @@ impl Rig {
         let ears = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let mut options = LanOptions::new(GameProfile::offline(sim::hooks::command::PLAYER_NAME), "World".into());
         (options.ip, options.announce) = (Ipv4Addr::LOCALHOST.into(), ears.local_addr().unwrap());
-        c.set_lan(options);
+        c.set_lan(options, Recipe::new(SEED, st.terrain(), Here::default()));
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut r = Rig { c, st, lod, fx, drawn: Meshes::default(), forced: HashSet::new(), guest: None, frames: 0, _ears: ears };
         r.wait("房主的世界加载好、开始走刻", |r| r.c.game.ticks > 0);
@@ -440,6 +448,26 @@ fn 来客开箱子() {
     assert_eq!(r.c.game.menu.id, 0, "房主没有跟着打开");
 }
 
+// net-screens / 服务端打开页面 / 局域网的来客
+#[test]
+fn 来客写告示牌() {
+    let mut r = Rig::new(Terrain::flat());
+    let (sign, at) = ([6, 64, 0], IVec3::new(6, 64, 0));
+    r.set(sign, id("oak_sign"));
+    let old = sim::level::Sign { text: [["旧的".into(), String::new(), String::new(), String::new()], Default::default()], ..Default::default() };
+    r.c.game.lv.restore(at, sim::level::Kind::Sign, sim::level::BlockEntity { sign: Some(Box::new(old)), ..Default::default() });
+    r.wait("两边都看到告示牌", |r| r.all_see(sign, id("oak_sign")));
+    r.guest().use_on(sign, Direction::West, [6.0, 64.5, 0.5], 1);
+    r.wait("来客那边打开了编辑界面", |r| !r.guest().replica.inventory.pages.is_empty());
+    let pages = r.guest().replica.inventory.pages.clone();
+    let [Menu::Sign(p, back)] = pages[..] else { panic!("打开的是 {pages:?}") };
+    assert_eq!(p, at);
+    assert_eq!(r.guest().replica.block_entities.get(at).and_then(|b| b.sign.as_ref()).expect("字先到了").text[0][0], "旧的");
+    let slot = if back { SignTextSlot::Back } else { SignTextSlot::Front };
+    r.guest().send(ServerboundSignUpdate { pos: sign, slot, lines: ["来客写的".into(), String::new(), String::new(), String::new()] });
+    r.wait("房主的世界里是来客写的字", |r| r.c.game.lv.entities[&at].sign.as_ref().is_some_and(|s| s.text[back as usize][0] == "来客写的"));
+}
+
 // ---------------------------------------------------------------- 开放时世界不停
 
 /// 走到来客走到 `to` 为止，每一帧先跑 `check`；世界要一帧一刻地走，时刻也一刻走 1。
@@ -501,6 +529,35 @@ impl ChunkGenerator for Late {
     fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         self.flat.grounds(x0, z0, step, n)
     }
+}
+
+// gen-handshake / 服务器决定给不给种子 / 局域网来客
+#[test]
+fn 来客收到种子() {
+    let mut r = Rig::new(Terrain::flat());
+    r.wait("来客的地形建好了，房主知道", |r| r.c.local.server.players.iter().any(|p| p.seen.chunk.generates));
+    assert!(r.guest().replica.generator.terrain().is_some());
+    assert!(!r.c.replica.generator.offered(), "房主自己收到了种子");
+
+    // 游戏里的那一份是打开世界时给的
+    let options = crate::options::Options::default();
+    let cfg = crate::session::Config {
+        root: std::path::Path::new(""),
+        view: 2,
+        lod_levels: 0,
+        pools: POOLS.clone(),
+        options: &options,
+        seed: SEED,
+        preset: "minecraft:flat",
+        settings: None,
+        bench: false,
+        eye: 0.0,
+        start: None,
+        time: None,
+        hooks: sim::hooks::Hooks::shared_empty(),
+    };
+    let o = crate::session::open(&cfg, None, None, "").unwrap_or_else(|e| panic!("{e}"));
+    assert!(o.recipe.is_some(), "超平坦的世界能给");
 }
 
 // open-to-lan / 开放时世界不停 / 房主在等地形

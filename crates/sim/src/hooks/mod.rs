@@ -21,7 +21,9 @@ use world::{BlockId, Identifier};
 mod legacy;
 mod interaction;
 mod payload;
-pub use payload::{Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
+mod riders;
+pub use riders::Riders;
+pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
@@ -558,9 +560,11 @@ pub struct Hooks {
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
     /// 注册过的消息，按注册顺序（design.md D12）。
-    payloads: Vec<payload::PayloadType>,
+    payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
     payload_queue: payload::Queue,
+    /// 自己记着每个玩家的模组（兼容桥）。
+    riders: Option<std::sync::Arc<dyn Riders>>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时

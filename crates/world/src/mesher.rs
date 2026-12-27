@@ -87,6 +87,8 @@ pub struct Mesher {
     pub urgent: Vec<Event>,
     /// 正在动的方块（箱盖、钟）：不进网格，由实体那边画。
     hidden: HashSet<[i32; 3]>,
+    /// 画成别的方块的格子，见 [`Mesher::cover`]。
+    covers: HashMap<[i32; 3], BlockId>,
     epoch: u64,
     held: Vec<Held>,
     /// 不派新的整列任务，等在途的收完（换资源包前）。
@@ -118,6 +120,7 @@ impl Mesher {
             events: Vec::new(),
             urgent: Vec::new(),
             hidden: Default::default(),
+            covers: Default::default(),
             epoch: 0,
             held: Vec::new(),
             hold: false,
@@ -390,6 +393,26 @@ impl Mesher {
         }
     }
 
+    /// 这一格画成 `id` 的样子（穿墙接线器的中间那格画被穿过的方块）；`None` = 照它自己的画。
+    ///
+    /// 要在这一格的方块变化之前调：重做网格由方块变化引起，这里只作废在途的。
+    pub fn cover(&mut self, p: [i32; 3], id: Option<BlockId>) {
+        let old = match id {
+            Some(id) => self.covers.insert(p, id),
+            None => self.covers.remove(&p),
+        };
+        if old == id {
+            return;
+        }
+        self.epoch += 1;
+        // 在边上的话隔壁列的网格也看得到它
+        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if let Some(s) = self.cols.get_mut(&((p[0] + dx) >> 4, (p[2] + dz) >> 4)).filter(|s| s.mesh_pending) {
+                s.dirty = self.epoch;
+            }
+        }
+    }
+
     /// 把光照已经到位（或等太久）的改动网格放出去。按改动顺序放。
     fn release_held(&mut self, all: bool) {
         while let Some(h) = self.held.first() {
@@ -410,9 +433,16 @@ impl Mesher {
         Some(Neighborhood([row(-1)?, row(0)?, row(1)?]))
     }
 
-    /// 网格要看的样子：正在动的方块当空气（泡在水里的当水）。
+    /// 网格要看的样子：画成别的方块的换掉，正在动的方块当空气（泡在水里的当水）。
     fn visible(&self, k: (i32, i32)) -> Option<Neighborhood> {
         let mut n = self.neighborhood(k)?;
+        for (&[x, y, z], &id) in &self.covers {
+            // 网格往外看一格
+            if (-1..=16).contains(&(x - k.0 * 16)) && (-1..=16).contains(&(z - k.1 * 16)) {
+                let (dx, dz) = ((x >> 4) - k.0 + 1, (z >> 4) - k.1 + 1);
+                Arc::make_mut(&mut n.0[dz as usize][dx as usize]).set((x & 15) as usize, y, (z & 15) as usize, id);
+            }
+        }
         for &[x, y, z] in self.hidden.iter().filter(|p| (p[0] >> 4, p[2] >> 4) == k) {
             let c = Arc::make_mut(&mut n.0[1][1]);
             let wet = blocks::reg().state(c.get((x & 15) as usize, y, (z & 15) as usize)).water();

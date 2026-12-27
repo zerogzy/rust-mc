@@ -8,7 +8,7 @@
 //! 位置从 0 数，整行不带斜杠。
 
 use glam::{DVec3, IVec3};
-use modtest::commandhost::{CommandGame, text};
+use modtest::commandhost::{CommandGame, error_args, text};
 use modtest::stack;
 use sim::commands::nbt::Tag;
 use sim::commands::snbt;
@@ -241,7 +241,8 @@ fn error(g: &mut CommandGame, line: &str) -> CommandError {
 
 /// 错误的语言键和参数。
 fn key_args(e: &CommandError) -> (&str, Vec<&str>) {
-    (e.key().unwrap_or(""), e.args().iter().map(String::as_str).collect())
+    // 一个测试程序里漏掉几十个短字符串，换来断言好写
+    (e.key().unwrap_or(""), error_args(e).into_iter().map(|s| &*s.leak()).collect())
 }
 
 /// 执行一行，要成功，得到（返回值，反馈）。

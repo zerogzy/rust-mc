@@ -372,7 +372,8 @@ pub enum Event {
     /// 活塞推到了第几个 Body。
     Push { body: usize, delta: DVec3, launch: Option<usize> },
     /// seen = 各个玩家有多少露在爆炸面前（0..1），次序和 `Level::bodies` 开头的玩家一样。
-    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32 },
+    /// by = 哪个玩家弄炸的（实体编号，0 = 不是人弄的，或者不知道）。
+    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32 },
     /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
     Mine { pos: DVec3, intensity: f32 },
     /// 铁砧砸到了第几个 Body（只算玩家）。
@@ -489,10 +490,16 @@ pub struct Level {
     pub border: crate::border::Border,
     /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
     pub radios: HashMap<IVec3, IVec3>,
+    /// 这一刻传送带带过的实体。不存档。
+    pub(crate) conveyed: crate::tech::conveyor::Handled,
+    /// 哪些格子换成画别的方块了（穿墙接线器的中间那格）；`None` = 照自己的画。画面一侧收区块变化之前取走。
+    pub cover_changes: Map<IVec3, Option<BlockId>>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
     pub packs: Vec<Vec<Slot>>,
     /// 精妙背包：背包物品的 tag 指这里（sim::backpack）。
     pub backpacks: Vec<crate::backpack::Pack<Stack>>,
+    /// 每个背包现在的样子，下标和 `backpacks` 一样。算出来的，不存档。
+    pub pack_looks: Vec<crate::backpack::Look>,
     /// 升级卡的设置：升级卡的 tag 指这里。
     pub upgrades: Vec<crate::backpack::Upgrade<Stack>>,
     pub ender: Vec<Slot>,
@@ -572,6 +579,8 @@ pub struct Level {
     /// CC 电脑（第一次用到才开线程）；存电脑文件的目录（<世界>/computercraft，客户端填）。
     pub cc: Option<Box<crate::tech::cc::Cc>>,
     pub cc_dir: Option<std::path::PathBuf>,
+    /// 连着别人的服务器时，服务端发来的电脑屏幕（编号 → 样子）；这时没有 [`Self::cc`]。
+    pub cc_seen: std::collections::HashMap<u32, computer::Out>,
     /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
     /// 时刻一刻走多少，停着是 0（`time pause`、`time rate`；命令引擎每刻写）。
@@ -664,8 +673,11 @@ impl Level {
             forceloads: Default::default(),
             border: Default::default(),
             radios: HashMap::new(),
+            conveyed: Default::default(),
+            cover_changes: Default::default(),
             packs: Vec::new(),
             backpacks: Vec::new(),
+            pack_looks: Vec::new(),
             upgrades: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
@@ -714,6 +726,7 @@ impl Level {
             attachments: Default::default(),
             res_none: Default::default(),
             cc: None,
+            cc_seen: Default::default(),
             cc_dir: None,
             clock: 6000,
             clock_rate: 1.0,
@@ -784,8 +797,9 @@ impl Level {
     }
 
     /// 给 `f` 一个事件上下文（执行模组指令用，mod-config-commands design.md D8），返回它的结果和交出的命令，命令由调用方执行。
-    pub fn with_ctx<R>(&mut self, view: &dyn View, actor: &crate::hooks::Actor, f: impl FnOnce(&mut crate::hooks::Ctx) -> R) -> (R, Vec<crate::hooks::Cmd>) {
-        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(self.sources(Some(actor)));
+    /// `actor` 是 None 时读不到玩家身上的附件，都是默认值。
+    pub fn with_ctx<'a, R>(&mut self, view: &dyn View, actor: impl Into<Option<&'a crate::hooks::Actor<'a>>>, f: impl FnOnce(&mut crate::hooks::Ctx) -> R) -> (R, Vec<crate::hooks::Cmd>) {
+        let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(self.sources(actor.into()));
         let out = f(&mut ctx);
         let (rng, cmds) = ctx.finish();
         self.hook_rng = rng;
@@ -879,8 +893,10 @@ impl Level {
             self.rods.insert(pos);
         }
         // 穿墙接线器的中间那格：网格化时画被穿过的方块
-        if k == Kind::Tech && crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
-            crate::tech::feedthrough::skin(pos, id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()));
+        if k == Kind::Tech
+            && let Some(c) = crate::tech::feedthrough::cover(id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()))
+        {
+            self.cover_changes.insert(pos, Some(c));
         }
         if has_entity_at(id) && !self.entities.contains_key(&pos) {
             self.restore(pos, k, fresh(id));
@@ -1666,16 +1682,16 @@ impl Edits<'_> {
 
     /// ServerExplosion：从中心往 16×16×16 的外壳各打一条线，威力沿途被方块削弱。
     pub fn explode(&mut self, c: DVec3, power: f32) {
-        self.explode_loud(c, power, 4.0);
+        self.explode_by(c, power, 4.0, 0);
     }
 
-    /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。
-    pub fn explode_loud(&mut self, c: DVec3, power: f32, loud: f32) {
-        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt);
+    /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。by：哪个玩家弄炸的，0 = 不是人弄的。
+    pub fn explode_by(&mut self, c: DVec3, power: f32, loud: f32, by: u32) {
+        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by);
     }
 
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
-    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction) {
+    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32) {
         use crate::hooks::ExplosionInteraction as I;
         // 哪种爆炸掉的东西会少看规则（`ServerLevel.explode` 的 `getDestroyType`）；生物的爆炸在 `mob_griefing` 关着时不动方块
         let gr = &self.lv.game_rules;
@@ -1726,7 +1742,7 @@ impl Edits<'_> {
             }
         }
         let seen = self.lv.bodies.iter().take_while(|b| b.is_player()).map(|b| self.seen_percent(c, &b.bbox)).collect();
-        self.lv.events.push(Event::Explode { pos: c, power, seen, loud });
+        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by });
         self.blast_things(c, power as f64 * 1.5);
         let mut hit: Vec<IVec3> = hit.into_iter().collect();
         hit.sort_by_key(|p| (p.y, p.x, p.z));

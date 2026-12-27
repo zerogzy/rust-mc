@@ -75,39 +75,6 @@ impl Neighborhood {
     }
 }
 
-/// 按别的方块画的格子（穿墙接线器的中间那格画被穿过的方块）：世界坐标 → 当成哪个状态网格化。
-static SKINS: std::sync::RwLock<Option<std::collections::HashMap<[i32; 3], BlockId>>> = std::sync::RwLock::new(None);
-static SKIN_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub fn set_skin(p: [i32; 3], id: Option<BlockId>) {
-    let mut g = SKINS.write().unwrap();
-    let m = g.get_or_insert_with(Default::default);
-    match id {
-        Some(id) => m.insert(p, id),
-        None => m.remove(&p),
-    };
-    SKIN_N.store(m.len(), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// 换存档时清掉。
-pub fn clear_skins() {
-    *SKINS.write().unwrap() = None;
-    SKIN_N.store(0, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn apply_skins(padded: &mut [BlockId], origin: [i32; 3]) {
-    if SKIN_N.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        return;
-    }
-    let g = SKINS.read().unwrap();
-    for (p, &id) in g.iter().flatten() {
-        let l = [p[0] - origin[0] + 1, p[1] - origin[1] + 1, p[2] - origin[2] + 1];
-        if l.iter().all(|&v| (0..P as i32).contains(&v)) {
-            padded[pidx(l[0] as usize, l[1] as usize, l[2] as usize)] = id;
-        }
-    }
-}
-
 /// 给光影包用的网格：近处的面一格一个，叠加层另出一个面（[`OVERLAY_BIT`]），树叶当镂空的画、不出树叶片。
 static SPLIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// 整格方块的面画的是材质的叠加层，只在光影包的网格里有。
@@ -167,7 +134,6 @@ fn mesh_one(n: &Neighborhood, cx: i32, i: usize, cz: i32, fine: bool, padded: &m
             }
         }
     }
-    apply_skins(padded, [cx * 16, y0, cz * 16]);
     mesh_section(padded, [cx, sy, cz], false, fine)
 }
 

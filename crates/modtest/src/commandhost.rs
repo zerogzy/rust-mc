@@ -5,8 +5,8 @@
 use crate::{Game, RulesDir, block};
 use glam::{DVec3, IVec3};
 use sim::commands::packs::Packs;
-use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd};
-use sim::hooks::command::{Feedback, PermissionLevel};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, MAIN_SLOTS, OFFHAND_SLOT, Outcome, TitleCmd, Titled};
+use sim::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
 use sim::level::{Level, View};
 use sim::mob::{Kind, Mobs};
@@ -248,6 +248,19 @@ pub fn text(f: &Feedback) -> String {
     t.render(&plain)
 }
 
+/// 错误的各个参数，不翻译；要翻译的写成 `键(参数, 参数)`。
+pub fn error_args(e: &CommandError) -> Vec<String> {
+    fn of(t: &Text) -> Vec<String> {
+        match t {
+            Text::Translatable { args, .. } => args.clone(),
+            Text::TranslatableWith { args, .. } => args.iter().map(|a| a.render(&plain)).collect(),
+            Text::Styled { text, .. } => of(text),
+            _ => Vec::new(),
+        }
+    }
+    of(&e.message)
+}
+
 impl Host for TestHost {
     fn level(&self) -> &Level {
         &self.game.lv
@@ -306,17 +319,17 @@ impl Host for TestHost {
         self.game.held = self.items[0];
         left
     }
-    fn message(&mut self, text: String, color: Option<u32>) {
-        self.chat.push((text, color));
+    fn message(&mut self, text: Text) {
+        self.chat.push((text.render(&plain), text.outer_color()));
     }
-    fn title(&mut self, t: TitleCmd) {
-        self.titles.push(t);
+    fn title(&mut self, t: Titled) {
+        self.titles.push(t.shown(|t| (t.render(&plain), t.outer_color())));
     }
     fn translate(&self, key: &str, args: &[String]) -> String {
         plain(key, args)
     }
-    fn item_name(&self, id: BlockId) -> String {
-        world::blocks::reg().item_ident(id).map_or(String::new(), |i| i.as_str().to_string())
+    fn item_name(&self, id: BlockId) -> Text {
+        Text::Literal(world::blocks::reg().item_ident(id).map_or(String::new(), |i| i.as_str().to_string()))
     }
     fn more_usage(&self, _: PermissionLevel) -> Vec<(String, Vec<String>)> {
         self.more_usage.clone()
