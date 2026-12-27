@@ -15,7 +15,7 @@ use net::{
 const USAGE: &str = "用法：net_bench <命令> [--选项 值]...
   echo        回显服务器，一直跑到 Ctrl+C
                 --quic 地址（127.0.0.1:7777） --ws 地址（127.0.0.1:7778） --path /路径（/） --max 连接数（1000）
-                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息）
+                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息） --threads 网络线程数（不写就和专用服务器一样，按核数 2～4 个）
   bots        机器人：连上去，每秒 20 次发可靠和不可靠消息，量往返
                 --addr quic://127.0.0.1:7777 --count 个数（100） --seconds 秒（10）
   latency     丢包 0、1、5、10% 时两种消息的单程延迟
@@ -59,7 +59,7 @@ fn main() -> ExitCode {
     let mut it = std::env::args().skip(1);
     let cmd = it.next().unwrap_or_default();
     let r = match cmd.as_str() {
-        "echo" => Args::parse(&["quic", "ws", "path", "max", "push", "child"], it).and_then(|a| echo(&a)),
+        "echo" => Args::parse(&["quic", "ws", "path", "max", "push", "threads", "child"], it).and_then(|a| echo(&a)),
         "bots" => Args::parse(&["addr", "count", "seconds"], it).and_then(|a| bots(&a)),
         "latency" => Args::parse(&["rtt", "seconds", "conns", "bulk", "bandwidth", "wire", "kind", "bind"], it).and_then(|a| latency(&a)),
         "throughput" => Args::parse(&["rtt", "seconds", "wire", "kind", "bind"], it).and_then(|a| throughput(&a)),
@@ -99,7 +99,8 @@ fn echo(a: &Args) -> Res<()> {
     ws.path = a.get("path", "/".to_owned())?;
     c.ws = Some(ws);
     let push: usize = a.get("push", 0)?;
-    let net = new_net()?;
+    let net = NetConfig { threads: a.get("threads", NetConfig::server().threads)? };
+    let net = Net::new(net).map_err(|e| format!("网络线程起不来：{e}"))?;
     let l = net.listen(c).map_err(|e| format!("监听不了：{e}"))?;
     println!("quic://{}", l.quic_addr().expect("上面开了"));
     println!("ws://{}{}", l.ws_addr().expect("上面开了"), a.get("path", "/".to_owned())?);
@@ -190,6 +191,8 @@ struct BotResult {
     reliable: Samples,
     unreliable: Samples,
     sent: usize,
+    /// 停止发送时已经收回的可靠消息；其余的那时还在路上。
+    in_time: usize,
 }
 
 /// 每 50 个机器人一个 `Net`（各有自己的线程和 UDP 套接字），免得瓶颈在压测这头。一个线程带全部机器人：每 50 毫秒各发一条可靠（100 字节）、一条不可靠（60 字节），收回显。
@@ -210,7 +213,7 @@ fn run_bots(addr: &Address, count: usize, time: Duration, mut measure: impl FnMu
             conns.push(p.wait_timeout(WAIT * 2).ok_or("一直连不上")?.map_err(|e| e.to_string())?);
         }
     }
-    let mut r = BotResult { reliable: Samples::default(), unreliable: Samples::default(), sent: 0 };
+    let mut r = BotResult { reliable: Samples::default(), unreliable: Samples::default(), sent: 0, in_time: 0 };
     let start = Instant::now();
     let ticks = (time.as_millis() / TICK.as_millis()) as usize;
     for tick in 0..ticks {
@@ -228,23 +231,38 @@ fn run_bots(addr: &Address, count: usize, time: Duration, mut measure: impl FnMu
             r.sent += 1;
         }
         while Instant::now() < end {
-            for c in &conns {
-                while let Some((ch, m)) = c.try_recv().map_err(|e| e.to_string())? {
-                    let b = m.into_bytes();
-                    let Some(t) = b.first_chunk::<8>() else { continue };
-                    let lat = micros(start).saturating_sub(u64::from_le_bytes(*t));
-                    match ch {
-                        Channel::Reliable(0) => r.reliable.0.push(lat),
-                        Channel::Unreliable => r.unreliable.0.push(lat),
-                        _ => {}
-                    }
-                }
-            }
+            r.take(&conns, start)?;
             std::thread::sleep(Duration::from_millis(1));
         }
     }
     measure(); // 连接还在的时候
+    // 到点时还在路上的不算丢：可靠消息等到收齐，等满了还没有才是真的没送到。
+    r.in_time = r.reliable.0.len();
+    let end = Instant::now() + WAIT;
+    while r.reliable.0.len() < r.sent && Instant::now() < end {
+        r.take(&conns, start)?;
+        std::thread::sleep(Duration::from_millis(1));
+    }
     Ok(r)
+}
+
+impl BotResult {
+    /// 收下已经到了的。
+    fn take(&mut self, conns: &[Box<dyn Connection>], start: Instant) -> Res<()> {
+        for c in conns {
+            while let Some((ch, m)) = c.try_recv().map_err(|e| e.to_string())? {
+                let b = m.into_bytes();
+                let Some(t) = b.first_chunk::<8>() else { continue };
+                let lat = micros(start).saturating_sub(u64::from_le_bytes(*t));
+                match ch {
+                    Channel::Reliable(0) => self.reliable.0.push(lat),
+                    Channel::Unreliable => self.unreliable.0.push(lat),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn bots(a: &Args) -> Res<()> {
@@ -252,7 +270,7 @@ fn bots(a: &Args) -> Res<()> {
     let (count, secs) = (a.get("count", 100)?, a.get("seconds", 10)?);
     let mut r = run_bots(&addr, count, Duration::from_secs(secs), || {})?;
     println!("{count} 个机器人，{secs} 秒，每种发了 {} 条", r.sent);
-    println!("可靠：收回 {} 条，往返中位数 / p99 {} 毫秒", r.reliable.0.len(), r.reliable.text());
+    println!("可靠：收回 {} 条（停止发送时 {} 条），往返中位数 / p99 {} 毫秒", r.reliable.0.len(), r.in_time, r.reliable.text());
     println!("不可靠：收回 {} 条，往返中位数 / p99 {} 毫秒", r.unreliable.0.len(), r.unreliable.text());
     Ok(())
 }
