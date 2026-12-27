@@ -161,7 +161,7 @@ impl Drops {
     pub fn tick(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, player_alive: bool, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
         self.drift(w, &lv.border.bounds());
         let picked = if player_alive { self.pick_up(w, p, inv, lv, infinite) } else { Vec::new() };
-        self.sweep();
+        self.sweep(lv);
         picked
     }
 
@@ -312,8 +312,8 @@ impl Drops {
     }
 
     /// 一刻的末尾：没了的、放太久的收走。
-    pub(crate) fn sweep(&mut self) {
+    pub(crate) fn sweep(&mut self, lv: &sim::level::Level) {
         // 精妙背包的永恒升级：背包掉在地上不消失
-        self.list.retain(|it| it.stack.count > 0 && (it.age < 6000 || sim::backpack::is_backpack(it.stack.id) && sim::backpack::look(it.stack.tag).forever) && it.picked.is_none_or(|t| t < 3));
+        self.list.retain(|it| it.stack.count > 0 && (it.age < 6000 || sim::backpack::is_backpack(it.stack.id) && lv.pack_look(it.stack.tag).forever) && it.picked.is_none_or(|t| t < 3));
     }
 }

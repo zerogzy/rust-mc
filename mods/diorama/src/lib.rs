@@ -27,6 +27,8 @@ use modapi::client::{ClientRegistrar, KeyMapping};
 use modapi::{ModDef, Prio, Registrar};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+#[doc(hidden)]
+pub use bake::tint_grid;
 pub use config::Config;
 /// 场景测试用。
 pub use screen::Screen as MapView;

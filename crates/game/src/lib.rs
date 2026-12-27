@@ -22,6 +22,7 @@ pub mod pack_work;
 pub mod show;
 pub mod someone;
 pub mod past;
+pub mod rivals;
 pub mod spawn;
 mod state;
 pub mod step;

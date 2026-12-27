@@ -132,10 +132,15 @@ impl Inbox {
 
     /// 批里的一列到了：补上比它新的改动。
     pub fn column(&mut self, at: (i32, i32), col: &mut Column) {
-        self.have.insert(at, self.seq);
-        for (&[x, y, z], &(_, id)) in self.log.get(&at).into_iter().flatten() {
+        for ([x, y, z], id) in self.arrived(at) {
             col.set((x & 15) as usize, y, (z & 15) as usize, id);
         }
+    }
+
+    /// 同 [`Self::column`]，列还没做好时用：返回要补上的格子，由调用方留着。
+    pub fn arrived(&mut self, at: (i32, i32)) -> Vec<([i32; 3], BlockId)> {
+        self.have.insert(at, self.seq);
+        self.log.get(&at).into_iter().flatten().map(|(&p, &(_, id))| (p, id)).collect()
     }
 
     /// 这一列撤掉了。

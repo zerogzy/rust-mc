@@ -114,6 +114,8 @@ pub fn methods() -> Vec<NativeMethod> {
     all.extend(crate::mob::methods());
     all.extend(crate::spawn::methods());
     all.extend(crate::render::methods());
+    all.extend(crate::payload::methods());
+    all.extend(crate::people::methods());
     all.extend([
         method("registerSpawnEgg", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_spawn_egg as *mut c_void),
         method("tabAccept", "(Ljava/lang/String;[I)V", tab_accept as *mut c_void),

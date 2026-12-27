@@ -1,9 +1,13 @@
 package net.minecraft.resources;
 
+import io.netty.buffer.ByteBuf;
 import java.util.function.UnaryOperator;
 import net.minecraft.IdentifierException;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 
 public final class Identifier implements Comparable<Identifier> {
+    public static final StreamCodec<ByteBuf, Identifier> STREAM_CODEC = ByteBufCodecs.STRING_UTF8.map(Identifier::parse, Identifier::toString);
     public static final char NAMESPACE_SEPARATOR = ':';
     public static final String DEFAULT_NAMESPACE = "minecraft";
 

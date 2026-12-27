@@ -317,7 +317,7 @@ fn 说话在反馈前面() {
     assert_eq!(a.g.cmd.engine.functions(), ["t:f"], "前提：函数载入了");
     a.pump();
     let out = said(&a.command("function t:f"));
-    assert_eq!(out.first(), Some(&Component::literal("[Alice] hi")), "{out:?}");
+    assert_eq!(out.first(), Some(&Component::translatable_with("chat.type.announcement", ["Alice", "hi"])), "{out:?}");
     let feedback: Vec<_> = out[1..].iter().map(|c| c.key().unwrap_or_default()).collect();
     assert!(feedback.contains(&"commands.function.result"), "要有执行完的反馈：{out:?}");
     assert!(feedback.iter().all(|k| k.starts_with("commands.function.")), "say 只有一行，后面都是反馈：{out:?}");
@@ -341,7 +341,7 @@ fn 函数说的话() {
     dir.write("a/data/t/function/tick.mcfunction", "say hi\n");
     let mut a = Single::with_packs(&dir);
     assert_eq!(said(&a.pump()), [], "前提：没走刻就没有话");
-    let line = Component::literal("[Server] hi");
+    let line = Component::translatable_with("chat.type.announcement", ["Server", "hi"]);
     assert_eq!(said(&a.tick()), [line.clone()], "这一刻走完就收到，只有一次");
     assert_eq!(said(&a.pump()), [], "两刻之间不再发一遍");
     assert_eq!(said(&a.tick()), [line], "下一刻又跑一次函数，又是一行");
