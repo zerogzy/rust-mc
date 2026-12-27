@@ -5,6 +5,7 @@ pub mod block_entity;
 pub mod chunk;
 pub mod commands;
 pub mod entity;
+pub mod far;
 pub mod interest;
 pub mod inventory;
 pub mod item;

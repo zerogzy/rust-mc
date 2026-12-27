@@ -272,6 +272,21 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 客户端的地形换上了，要画到多远（区块数）；改了再说一次（openspec 变更 remote-far）。
+    "rust_mc:level_far" ServerboundLevelFar {
+        distance: i32 = VAR_INT,
+    }
+}
+
+game_packet! {
+    /// 没给他看过的几列里，和生成结果不同的格子（`world::wire::encode_far`）。
+    "rust_mc:level_far_edits" ClientboundLevelFarEdits {
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
+}
+
 /// 生成器的设置最长多少个字符。
 const MAX_GENERATOR: usize = 32767;
 
@@ -359,10 +374,14 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundSetChunkCacheRadius>(CHUNK)
         .add::<ClientboundLevelGenerator>(CHUNK)
         .add::<ClientboundLevelChunkDelta>(CHUNK.precompressed())
+        .add::<ClientboundLevelFarEdits>(CHUNK.precompressed())
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b.add::<ServerboundChunkBatchReceived>(CHUNK).add::<ServerboundLevelGeneratorReady>(CHUNK).add::<ServerboundLevelChunkWanted>(CHUNK)
+    b.add::<ServerboundChunkBatchReceived>(CHUNK)
+        .add::<ServerboundLevelGeneratorReady>(CHUNK)
+        .add::<ServerboundLevelChunkWanted>(CHUNK)
+        .add::<ServerboundLevelFar>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -403,5 +422,7 @@ pub(super) fn samples() -> Vec<Sample> {
         c2s(ServerboundLevelGeneratorReady {}),
         s2c(ClientboundLevelChunkDelta { x: 5, z: -6, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00delta")) }),
         c2s(ServerboundLevelChunkWanted { pos: [5, -6] }),
+        c2s(ServerboundLevelFar { distance: 512 }),
+        s2c(ClientboundLevelFarEdits { body: ChunkBody::received(Bytes::from_static(b"\x03\x00\x00\x00far")) }),
     ]
 }

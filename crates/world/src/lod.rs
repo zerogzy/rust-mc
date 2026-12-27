@@ -315,6 +315,14 @@ impl LodStreamer {
         self.near_dirty = true;
     }
 
+    /// 换上真的地形（连着别的服务器，地形比进世界晚到，openspec 变更 remote-far）。还没做过远景的瓦片时才能换；
+    /// 已经在显卡上的完整区块照旧记着。
+    pub fn set_terrain(&mut self, terrain: Arc<Terrain>) {
+        assert!(self.idle() && self.tile_count() == 0, "已经照旧的地形做过瓦片");
+        self.terrain = terrain;
+        self.last = [None; LEVELS];
+    }
+
     /// 运行中改视距或远景级数：下一次 update 重新算需要哪些瓦片。
     pub fn configure(&mut self, base: f32, levels: u32) {
         if base != self.base || levels != self.levels {
