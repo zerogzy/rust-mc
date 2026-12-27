@@ -87,10 +87,10 @@ fn fake_jar(mods: &Path, file: &str, mod_id: &str, toml_tail: &str) {
 
 // ---------------- 启动 ----------------
 
-/// 默认选项：按仓库根目录找 Java。
+/// 默认选项：按仓库的 `run` 找 Java。
 fn options() -> jvmbridge::Options {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录").to_path_buf();
-    jvmbridge::Options { root, ..Default::default() }
+    let run = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录").join("run");
+    jvmbridge::Options { java_dir: run, ..Default::default() }
 }
 
 /// 启动的前两步：扫模组目录、桥挑 jar 并让它们注册。`ported` 是有 Rust 移植版的模组 id。
@@ -373,6 +373,33 @@ fn jvm_args_are_tight() {
         gc.sort();
         assert_eq!(gc, ["Copy", "MarkSweepCompact"], "应只用串行垃圾回收");
         assert!(i.args.iter().any(|a| a == "-XX:TieredStopAtLevel=1"), "应只用 C1 编译，参数是 {:?}", i.args);
+    });
+}
+
+// game-directory / 兼容桥的 Java 跟着游戏目录 / 游戏目录里写了 Java（openspec 变更 launcher-support）
+#[test]
+fn java_is_found_in_the_game_dir() {
+    // 要改环境变量，所以在子进程里：那里只跑这一个测试
+    in_child("java_is_found_in_the_game_dir", |dir| {
+        let (game, j) = (subdir(dir, "game"), dir.join("J"));
+        std::fs::write(game.join("java-home.txt"), format!("{}\n", j.display())).unwrap();
+        let found = || -> Vec<PathBuf> { jvmbridge::java_home::places(&game).into_iter().map(|p| p.dir).collect() };
+
+        // SAFETY: 子进程里只有这个测试，没有别的线程在读写环境变量
+        unsafe {
+            std::env::remove_var("RMC_JAVA_HOME");
+            std::env::remove_var("JAVA_HOME");
+        }
+        assert_eq!(found(), [j.clone(), game.join("jre")], "先是 java-home.txt 里写的，再是游戏目录里的 jre");
+
+        // 需求正文：四处的先后次序
+        let (first, last) = (dir.join("R"), dir.join("H"));
+        // SAFETY: 同上
+        unsafe {
+            std::env::set_var("RMC_JAVA_HOME", &first);
+            std::env::set_var("JAVA_HOME", &last);
+        }
+        assert_eq!(found(), [first, j, game.join("jre"), last]);
     });
 }
 
@@ -919,7 +946,7 @@ fn missing_class_in_right_click() {
 /// 源文件复制成临时目录再用：原来的目录名有中文，系统编码不是中文时 java 的命令行认不得。
 fn java_self_test(files: &[&str], with_bridge: bool, args: &[&Path]) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录");
-    let home = jvmbridge::java_home::find(&jvmbridge::java_home::places(root), "bin/javac.exe").unwrap_or_else(|e| panic!("要 JDK 25，找过：{e}"));
+    let home = jvmbridge::java_home::find(&jvmbridge::java_home::places(&root.join("run")), "bin/javac.exe").unwrap_or_else(|e| panic!("要 JDK 25，找过：{e}"));
     let dir = TempDir::new();
     let run = |exe: &str, args: &[&std::ffi::OsStr]| {
         let out = Command::new(home.join("bin").join(exe)).args(["-J-Dstdout.encoding=UTF-8", "-J-Dstderr.encoding=UTF-8"].iter().filter(|_| exe == "javac.exe")).args(args).stdin(Stdio::null()).output();

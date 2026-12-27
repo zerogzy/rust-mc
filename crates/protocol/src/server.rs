@@ -147,8 +147,11 @@ pub enum LeaveReason {
 /// 按发生的次序从 [`ServerConnectionListener::process`] 交出来。
 #[derive(Clone, Debug)]
 pub enum ServerEvent {
-    PlayerJoined { connection: ConnectionHandle, profile: GameProfile, information: ClientInformation },
+    /// `registries` 是配置阶段给他的那些。
+    PlayerJoined { connection: ConnectionHandle, profile: GameProfile, information: ClientInformation, registries: Arc<RegistryAccess> },
     PlayerLeft { connection: ConnectionHandle, reason: LeaveReason },
+    /// 在游戏里改了设置，`information` 是新的。
+    InformationChanged { connection: ConnectionHandle, information: ClientInformation },
     /// 游戏阶段的一个包。
     Packet { connection: ConnectionHandle, packet: Received },
 }
@@ -400,6 +403,11 @@ impl Client {
             return Ok(());
         }
         if let Some(i) = r.get::<ClientInformation>() {
+            // 配置阶段收到的随 `PlayerJoined` 交出去
+            if self.information != *i && matches!(self.phase, Phase::Play) {
+                let event = ServerEvent::InformationChanged { connection: self.connection.handle().clone(), information: i.clone() };
+                shared.queue.push(Item::Event(Event::Server(event)));
+            }
             self.information = i.clone();
             return Ok(());
         }
@@ -672,8 +680,8 @@ impl Client {
     /// 客户端配置完了：再查一次能不能进，然后进游戏。照 `handleConfigurationFinished`。
     fn join(&mut self, shared: &mut Shared, hooks: &mut dyn ServerHooks) -> Step {
         let Phase::Configuration(config) = &self.phase else { unreachable!("调用前查过") };
-        let registries = Some(config.data.registries.clone());
-        let bind = |flow| shared.protocols.get(ConnectionProtocol::Play, flow).bind(registries.clone());
+        let registries = config.data.registries.clone();
+        let bind = |flow| shared.protocols.get(ConnectionProtocol::Play, flow).bind(Some(registries.clone()));
         let handle = self.connection.handle().clone();
         handle.setup_outbound_protocol(bind(PacketFlow::Clientbound));
         let profile = handle.profile().expect("登录时设的").clone();
@@ -686,7 +694,7 @@ impl Client {
         self.keep_alive = KeepAliveState::new();
         shared.players.insert(profile.id, handle.clone());
         let information = self.information.clone();
-        let event = ServerEvent::PlayerJoined { connection: handle, profile, information };
+        let event = ServerEvent::PlayerJoined { connection: handle, profile, information, registries };
         shared.queue.push(Item::Event(Event::Server(event)));
         Ok(())
     }

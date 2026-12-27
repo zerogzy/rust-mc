@@ -32,6 +32,7 @@ use sim::hooks::{Env, ModDef, Payload, PayloadFlow, PayloadType, Registrar, buil
 use sim::item::Stack;
 use sim::level::{BlockEntity, kind, slot_count};
 use sim::player::GameMode;
+use sim::tech::wire::{Conn, Cp, Wire};
 use sim::uses::Menu;
 use world::chunks::ColumnEdits;
 use world::light::ColumnLight;
@@ -155,6 +156,8 @@ struct Rig {
     tops: Vec<(i32, i32, i32, BlockId)>,
     edits: HashMap<(i32, i32), Arc<ColumnEdits>>,
     payloads: Vec<(usize, i32)>,
+    /// 递过来的每一张电线网里有几根。
+    wires: Vec<usize>,
     _ears: UdpSocket,
     dir: TempDir,
 }
@@ -194,7 +197,7 @@ impl Rig {
     fn open_with(dir: TempDir, setup: WorldSetup) -> Rig {
         let ears = UdpSocket::bind((HOME, 0)).unwrap();
         let Started { server, connection, extras, .. } = IntegratedServer::start(Opening { setup, ..opening(&dir, &ears) }).unwrap_or_else(|e| panic!("开不了：{e}"));
-        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), _ears: ears, dir };
+        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), _ears: ears, dir };
         r.with(|g, _| g.lv.difficulty = Difficulty::Peaceful);
         r.wait("房主进到世界里", |r| r.c.has::<ClientboundLogin>() && r.c.has::<ClientboundPlayerPosition>() && r.with(|g, w| g.ready(&*w) && w.lit()));
         r
@@ -227,6 +230,7 @@ impl Rig {
             }
             self.tops.extend(e.tops);
             self.edits.extend(e.edits);
+            self.wires.extend(e.wires.map(|n| n.iter().count()));
             self.payloads.extend(e.payloads.iter().map(|(kind, v)| (*kind, *v.downcast_ref::<i32>().unwrap())));
         }
     }
@@ -510,6 +514,24 @@ fn 远处看得到改动() {
     let mut r = Rig::open(dir);
     assert!(known(&r), "再开时一开始就给");
     r.wait("存档里的石柱的地表变化", |r| r.tops.contains(&(3, 3, 85, block("stone"))));
+}
+
+// integrated-server / 单人的电线 / 接上和拆掉一根
+#[test]
+fn 接上和拆掉一根() {
+    let mut r = Rig::new();
+    assert!(r.wires.is_empty(), "一根都没有，不用递");
+    let end = |x| Cp::new(IVec3::new(x, 70, 0), 0);
+    let wire = r.with(move |g, _| g.lv.wirenet.add(Conn::new(Wire::Copper, end(0), end(5), DVec3::splat(0.5), DVec3::splat(0.5))));
+    r.wait("有一根的网", |r| !r.wires.is_empty());
+    assert_eq!(r.wires, [1]);
+    // 没变的几刻里收不到
+    let (from, _) = r.clock();
+    r.wait("再走 5 刻", |r| r.clock().0 >= from + 5);
+    assert_eq!(r.wires, [1]);
+    assert!(r.with(move |g, _| g.lv.wirenet.remove(wire).is_some()), "前提：拆得掉");
+    r.wait("没有线的网", |r| r.wires.len() > 1);
+    assert_eq!(r.wires, [1, 0]);
 }
 
 static PING: OnceLock<Payload<i32>> = OnceLock::new();
