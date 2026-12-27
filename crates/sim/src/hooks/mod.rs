@@ -47,6 +47,8 @@ pub mod command;
 mod placement;
 mod snapshot;
 pub use snapshot::{BlockSnapshot, Hands, SnapshotCodec, set_snapshot_codec};
+mod slots;
+pub use slots::{ExtraSlots, SlotAt, SlotTable, SlotType};
 mod data;
 pub use data::DataTypes;
 pub(crate) use data::installed as installed_data;
@@ -366,6 +368,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             (m.init)(&mut r);
         }
         entity::finish(&mut r);
+        slots::finish(&mut r);
     });
     // 方块实体类型等全部模组注册完再查（类型里的方块可以是别的模组后注册的）
     if !r.block_entities.is_empty() {

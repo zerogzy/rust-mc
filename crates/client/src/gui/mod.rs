@@ -130,6 +130,8 @@ pub struct Gui {
     pub mod_mouse_held: Option<u8>,
     /// 这次滚轮内置界面用掉没有（滚轮的之后事件用，mod-client-events D4）。
     pub wheel_used: bool,
+    /// 模组画的地图物品放在图集哪。
+    pub maps: crate::things::Maps,
 }
 
 /// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
@@ -203,6 +205,7 @@ impl Gui {
             mod_hooks: None,
             mod_mouse_held: None,
             wheel_used: false,
+            maps: Default::default(),
         };
         g.load_lang(lang);
         g
@@ -257,7 +260,7 @@ impl Gui {
         let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
         let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
+        for t in [farm, guns, eff] {
             let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
             lang.extend(own);
         }
@@ -413,8 +416,7 @@ impl Gui {
     /// 读一张界面贴图。
     fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
-        let img = name.strip_prefix("curios/").and_then(crate::curio::png);
-        let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
+        let img = name.strip_prefix("effortless/").and_then(crate::effortless::draw::png);
         let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
         let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));

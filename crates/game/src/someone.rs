@@ -97,7 +97,7 @@ impl Someone {
             told: Default::default(),
             life: Default::default(),
             out: Vec::new(),
-            menu: crate::menu::Container::own(false, |_| None),
+            menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
             pack: None,
             ui_out: Vec::new(),

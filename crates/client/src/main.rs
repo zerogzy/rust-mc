@@ -198,6 +198,8 @@ mod scenario_log_file;
 #[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
+mod scenario_curios;
+#[cfg(test)]
 mod scenario_polymorph;
 #[cfg(test)]
 mod scenario_jei;
@@ -2746,7 +2748,11 @@ impl App {
         (0..16).for_each(|_| paper.update(&interact::Sight(&edit), c.game.player.pos));
         let tag = c.game.lv.add_map(paper);
         let map = st("filled_map").map(|s| Stack { tag, ..s });
-        c.game.inv.curios.slots = [if what == "wings" { st("elytra") } else { gun("ak47") }, gun("glock17"), map, st("compass"), st("clock"), None, None, None, None, None];
+        // 要 `--mods curios`，没装时没有这些格子
+        c.game.inv.extra.install(&sim::hooks::SlotTable::of(&hooks::shared()));
+        for (d, s) in c.game.inv.extra.slots.iter_mut().zip([if what == "wings" { st("elytra") } else { gun("ak47") }, gun("glock17"), map, st("compass"), st("clock")]) {
+            *d = s;
+        }
         c.game.inv.items[..5].copy_from_slice(&[st("elytra"), gun("m1911a1"), gun("awm"), st("clock"), st("stone")]);
         c.game.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
         c.game.player.flying = false;
@@ -2759,8 +2765,11 @@ impl App {
             c.game.inv.armor[3] = tagged("gpngv_nato_wood", nvg as u32);
             c.game.inv.armor[2] = st("jpc");
             c.game.inv.armor[1] = st("ghillie_legs_jungle");
-            c.game.inv.curios.slots[crate::curio::BACK] = tagged("reb_backpack_green", 1);
-            c.game.inv.curios.slots[crate::curio::ARMS] = st("arm_bandage");
+            for (id, s) in [(::game::extra::BACK, tagged("reb_backpack_green", 1)), (::game::extra::ARMS, st("arm_bandage"))] {
+                if let Some(d) = c.game.inv.extra.slot_mut(id) {
+                    *d = s;
+                }
+            }
             c.game.inv.items[4] = st("binocular");
             rest
         } else {
@@ -5081,6 +5090,7 @@ impl App {
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
+                let level = modclient::ClientWorld { maps: &self.camera.replica.maps, home: self.camera.game.home(), now: self.camera.replica.level.clock.now() };
                 let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
@@ -5088,6 +5098,7 @@ impl App {
                     let state = gui::hudwalk::HudState {
                         player: p,
                         inv: &self.camera.game.inv,
+                        level: Some(&level),
                         partial_tick: self.camera.pt(),
                         hidden: self.hide_gui,
                         scoped,
@@ -5129,7 +5140,8 @@ impl App {
                         g.hive_care(&mut cv, care);
                     }
                     if !walk {
-                        g.draw_hud_layers(&mut cv, p, &self.camera.game.inv, content, self.camera.pt(), self.hide_gui);
+                        let me = modclient::ClientPlayer { level: Some(&level), ..modclient::ClientPlayer::new(p, &self.camera.game.inv) };
+                        g.draw_hud_layers(&mut cv, &me, content, self.camera.pt(), self.hide_gui);
                     }
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.game.hands_on;
@@ -5168,10 +5180,6 @@ impl App {
                         let mut chat = std::mem::take(&mut g.chat);
                         chat.draw(g, &mut cv, self.camera.game.ticks, self.camera.pt());
                         g.chat = chat;
-                    }
-                    if !spectator && g.page.is_none() && g.screen.is_none() {
-                        let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, &self.camera.replica.maps, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
@@ -5740,6 +5748,7 @@ impl App {
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
+            g.maps.forget();
         }
         self.fx.reset();
         let sv = o.save;
@@ -6245,16 +6254,11 @@ impl App {
                     None => (c.say, c.say_args) = (Some("message.kaleidoscope_grilling.rack_not_found"), Vec::new()),
                 }
             }
-            Act::Curios => {
-                self.open_inventory();
-                if let Some(s) = self.gui.as_mut().and_then(|g| g.screen.as_mut()) {
-                    s.wear(true);
-                }
-            }
             Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.hands.busy => {}
             Act::DrawBack | Act::DrawBelt if playing => {
                 let c = &mut self.camera;
-                let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
+                let slot = if a == Act::DrawBack { ::game::extra::BACK } else { ::game::extra::BELT };
+                let Some(k) = c.game.inv.extra.table().index(slot) else { return };
                 if c.guns.holster(&c.game.inv, k) {
                     if c.game.inv.clone().draw(k) {
                         c.local.gun(::game::guns::GunAct::Holster { slot: k }, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
@@ -6361,6 +6365,14 @@ impl App {
         self.set_grab(false);
         self.center_mouse();
         self.update_cursor();
+    }
+
+    /// 打开物品栏，旁边那块模组的面板也开着。
+    pub(crate) fn open_side_panel(&mut self) {
+        self.open_inventory();
+        if let Some(s) = self.gui.as_mut().and_then(|g| g.screen.as_mut()) {
+            s.wear(true);
+        }
     }
 
     /// 打开方块的界面（箱子、工作台……）或告示牌。
@@ -7078,7 +7090,7 @@ impl App {
                             sc.circuit_flush();
                         }
                         KeyCode::Enter | KeyCode::NumpadEnter if sc.again(&mut port, self.shift) => {}
-                        _ if has(Act::Inventory) || has(Act::Curios) && sc.worn => close = true,
+                        _ if has(Act::Inventory) || sc.side_closes(&gui::overlay::key_input(code, self.shift, self.ctrl, self.alt, k.repeat)) => close = true,
                         KeyCode::Backspace if searching => {
                             sc.search.pop();
                         }

@@ -6,8 +6,8 @@
 //! - [`draw_hud`]：照客户端的规矩把层的顺序表画一遍（原版层只记一个 [`DrawKind::Vanilla`] 标记，并照 NeoForge `Hud` 加左右高度）。
 
 use modapi::client::render::{ItemDisplayContext, Light, Mat4, Mob, WorldGraphics};
-use modapi::client::{ClientContent, GuiGraphics, LayerCtx, LocalPlayer};
-use modapi::{Attachments, BlockId, Effect, Kind, Stack};
+use modapi::client::{ClientContent, ClientLevel, GuiGraphics, LayerCtx, LocalPlayer};
+use modapi::{Attachments, BlockId, DVec3, Effect, ExtraSlots, Kind, Stack};
 
 /// 一次画图调用的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +123,29 @@ impl GuiGraphics for Recorded {
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
     }
+    /// 没有语言文件：返回键，有参数时写成 `键(参数, 参数)`。
+    fn translate(&mut self, key: &str, args: &[&str]) -> String {
+        if args.is_empty() { key.to_owned() } else { format!("{key}({})", args.join(", ")) }
+    }
+}
+
+/// 只读世界情况的测试实现，没有地图。
+#[derive(Clone, Copy, Debug)]
+pub struct FakeLevel {
+    pub day_time: f64,
+    pub spawn: DVec3,
+}
+
+impl ClientLevel for FakeLevel {
+    fn day_time(&self) -> f64 {
+        self.day_time
+    }
+    fn shared_spawn_pos(&self) -> DVec3 {
+        self.spawn
+    }
+    fn map_data(&self, _: u32) -> Option<&dyn modapi::client::MapData> {
+        None
+    }
 }
 
 /// 只读玩家数据的测试实现。
@@ -143,6 +166,11 @@ pub struct FakePlayer {
     pub natural_regeneration: bool,
     /// 身上的数据附件（[`LocalPlayer::attachments`]）。
     pub attachments: FakeAttachments,
+    /// 模组加的格子（[`LocalPlayer::extra_slots`]）。
+    pub extra: Option<ExtraSlots>,
+    /// 在哪、朝哪。
+    pub position: (DVec3, f32),
+    pub level: Option<FakeLevel>,
 }
 
 /// 假玩家身上的数据附件：包一层 `Arc`，让 [`FakePlayer`] 能克隆、能打印。
@@ -172,6 +200,9 @@ impl Default for FakePlayer {
             peaceful: false,
             natural_regeneration: true,
             attachments: FakeAttachments::default(),
+            extra: None,
+            position: Default::default(),
+            level: None,
         }
     }
 }
@@ -219,6 +250,15 @@ impl LocalPlayer for FakePlayer {
     }
     fn attachments(&self) -> &Attachments {
         &self.attachments.0
+    }
+    fn extra_slots(&self) -> Option<&ExtraSlots> {
+        self.extra.as_ref()
+    }
+    fn position(&self) -> (DVec3, f32) {
+        self.position
+    }
+    fn level(&self) -> Option<&dyn ClientLevel> {
+        self.level.as_ref().map(|l| l as _)
     }
 }
 

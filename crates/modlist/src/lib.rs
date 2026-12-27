@@ -6,9 +6,10 @@ use modapi::{Env, Hooks, ModDef};
 
 pub mod old;
 
-/// 前面两行是还写在引擎里的（[`old`]）。
+/// `old::` 开头的是还写在引擎里的（[`old`]）；`curios` 排在前面，因为 `warbornrenewed` 依赖它。
 pub static ALL: &[&ModDef] = &[
-    &old::BETTERANIMALSPLUS, &old::FARMERS_DISLIKES, &old::CURIOS, &old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
+    &curios::MOD,
+    &old::BETTERANIMALSPLUS, &old::FARMERS_DISLIKES,&old::EFFORTLESS, &old::POINTBLANK, &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
     &old::BUTCHERCRAFT, &old::SOPHISTICATEDBACKPACKS, &old::WARBORNRENEWED, &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
     &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
     &betteranimalmodels::MOD, &jei::MOD,
@@ -16,7 +17,7 @@ pub static ALL: &[&ModDef] = &[
 
 /// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei"];
+pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {
@@ -32,6 +33,7 @@ pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
         "diorama" => Some(diorama::RESOURCES),
         "betteranimalmodels" => Some(betteranimalmodels::RESOURCES),
         "jei" => Some(jei::RESOURCES),
+        "curios" => Some(curios::RESOURCES),
         _ => None,
     }
 }

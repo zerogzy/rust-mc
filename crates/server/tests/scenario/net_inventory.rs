@@ -11,7 +11,7 @@ use protocol::game::inventory::*;
 use protocol::game::player::{ClientboundSetHeldSlot, ServerboundPickItemFromBlock};
 use protocol::game::types::ItemStack;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, ServerOptions};
-use server::sync::inventory::{read_menu, write_menu};
+use server::sync::inventory::{MAX_EXTRA, read_menu, write_menu};
 use server::{EmbeddedHooks, Server, stack};
 use sim::Blocks;
 use sim::collide::BlockHit;
@@ -104,7 +104,7 @@ struct View {
 
 /// 自己的物品栏有哪些格子。
 fn own_layout() -> Vec<SlotRef> {
-    Container::own(false, |_| None).slots
+    Container::own(false, &sim::hooks::SlotTable::empty()).slots
 }
 
 /// 这一格是背包自己的第几格。
@@ -590,7 +590,7 @@ fn 打开时带的数据读写一样() {
         Menu::Mod(AT, MenuKey::from_index(300)),
     ];
     use SlotRef::*;
-    let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Curio(game::curio::COUNT - 1)];
+    let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Extra(MAX_EXTRA - 1)];
     let state = world::id_of("chest").unwrap();
     for menu in menus {
         for slots in [&slots[..], &[]] {
@@ -607,7 +607,7 @@ fn 打开时带的数据读写一样() {
     }
 
     // 编号超出范围的格子
-    for r in [Inv(36), Armor(4), Craft(9), Box(MAX_CONTAINER_SLOTS), Curio(game::curio::COUNT)] {
+    for r in [Inv(36), Armor(4), Craft(9), Box(MAX_CONTAINER_SLOTS), Extra(MAX_EXTRA)] {
         assert!(read_menu(&write_menu(&chest(AT), state, &[r]).unwrap()).is_err(), "{r:?}");
     }
     let good = write_menu(&chest(AT), state, &[Inv(0)]).unwrap();

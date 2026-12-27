@@ -73,6 +73,8 @@ pub enum ScreenCmd {
     Open(Box<dyn Screen>),
     /// 关掉现在的界面，回到它下面的那个。
     Close,
+    /// 打开物品栏，旁边的面板开着。
+    OpenSidePanel,
 }
 
 /// 打开、关闭界面的句柄（照 `Minecraft.setScreen`）。克隆出来的是同一个队列。
@@ -88,6 +90,11 @@ impl Screens {
     /// 关掉现在的界面，回到它下面的那个，没有就回到游戏。
     pub fn close(&self) {
         self.push(ScreenCmd::Close);
+    }
+
+    /// 打开物品栏，连同旁边那块面板（[`side_panel`](super::side_panel)）。没有面板时就是打开物品栏。
+    pub fn open_side_panel(&self) {
+        self.push(ScreenCmd::OpenSidePanel);
     }
 
     /// 放一声按钮的声音（照 `AbstractWidget.playDownSound`），自己画、自己认点击的界面用。

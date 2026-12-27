@@ -52,7 +52,6 @@ pub enum Act {
     Chat,
     Command,
     SwapHands,
-    Curios,
     DrawBack,
     DrawBelt,
     Drop,
@@ -167,7 +166,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Command, "key.command", TALK, KeyCode::Slash),
     k(Act::SwapHands, "key.swapOffhand", INV, KeyCode::KeyF),
     k(Act::Drop, "key.drop", INV, KeyCode::KeyQ),
-    k(Act::Curios, "打开/关闭饰品栏", INV, KeyCode::KeyG),
     k(Act::DrawBack, "拔出/收起背上的枪", INV, KeyCode::KeyH),
     k(Act::DrawBelt, "拔出/收起腰上的枪", INV, KeyCode::KeyN),
     k(Act::Hotbar1, "key.hotbar.1", INV, KeyCode::Digit1),
@@ -239,7 +237,7 @@ impl Act {
     fn owner(self) -> Option<&'static str> {
         let category = self.def().category;
         Some(match self {
-            Act::Curios | Act::DrawBack | Act::DrawBelt => "curios",
+            Act::DrawBack | Act::DrawBelt => "pointblank",
             Act::ProjectorFlip => "immersivepetroleum",
             Act::KgRack => "kaleidoscope_grilling",
             _ if category == GUNS => "pointblank",
@@ -868,14 +866,14 @@ mod tests {
     #[test]
     fn keys_of_missing_mods_do_nothing() {
         let o = Options::default();
-        let (r, g) = (Bind::Key(KeyCode::KeyR), Bind::Key(KeyCode::KeyG));
+        let (r, h) = (Bind::Key(KeyCode::KeyR), Bind::Key(KeyCode::KeyH));
         assert_eq!(o.acts(r), [Act::Reload], "对照：都装着时 R 是换弹");
-        assert_eq!(o.acts(g), [Act::Curios, Act::Interact]);
+        assert_eq!(o.acts(h), [Act::DrawBack]);
         crate::testkit::in_child(concat!(module_path!(), "::keys_of_missing_mods_do_nothing"), || {
             world::old::choose(&[]).unwrap();
-            assert_eq!((o.acts(r), o.acts(g)), (vec![], vec![]));
+            assert_eq!((o.acts(r), o.acts(h)), (vec![], vec![]));
             assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
-            assert!(keys().all(|k| k.category != GUNS && k.category != EFF && k.act != Act::Curios), "设置里也不列");
+            assert!(keys().all(|k| k.category != GUNS && k.category != EFF && k.act != Act::DrawBack), "设置里也不列");
         });
     }
 

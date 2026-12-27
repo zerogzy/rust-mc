@@ -69,8 +69,7 @@ impl Table {
     fn new(creative: bool) -> Self {
         let mode = if creative { GameMode::Creative } else { GameMode::Survival };
         let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
-        g.inv = Default::default();
-        g.guns = crate::curio::gun_fits;
+        g.inv = crate::testkit::curios_inv();
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = GUI;
         Self { g, w: Flat::default(), gui, out: Vec::new(), sounds: Vec::new(), seen: Seen::default(), creative }
@@ -91,7 +90,7 @@ impl Table {
     /// 记一行，丢出去的从地上清掉。
     fn log(&mut self, what: &str, more: &str) {
         let i = &self.g.inv;
-        let mut s = format!("{what}\n 手上 {:?} 物品栏 {:?} 盔甲 {:?} 副手 {:?} 饰品 {:?} {:?} 合成格 {:?}", i.carried, i.items, i.armor, i.offhand, i.curios.slots, i.curios.hidden, i.craft);
+        let mut s = format!("{what}\n 手上 {:?} 物品栏 {:?} 盔甲 {:?} 副手 {:?} 饰品 {:?} {:?} 合成格 {:?}", i.carried, i.items, i.armor, i.offhand, i.extra.slots, i.extra.hidden, i.craft);
         let _ = write!(s, "\n 方块 {:?}", self.g.lv.entities.get(&AT));
         let drops: Vec<Stack> = self.g.drops.list.drain(..).map(|e| e.stack).collect();
         self.seen.thrown += drops.len() as u32;
@@ -328,7 +327,7 @@ fn own(creative: bool, pool: &[BlockId]) -> (Vec<String>, Seen) {
     let mut t = Table::new(creative);
     let mut d = Dice(if creative { 7003 } else { 7002 });
     for k in 0..12 {
-        let mut sc = Screen::open(creative, Tab::Inventory, GUI, &[[k % 3 == 0, false]; 4]);
+        let mut sc = Screen::open_with(crate::testkit::curios(), creative, Tab::Inventory, GUI, &[[k % 3 == 0, false]; 4]);
         t.g.menu = sc.c.clone();
         t.play(&mut d, &mut sc, "own", 120, pool);
     }
@@ -346,7 +345,7 @@ fn packs() -> (Vec<String>, Seen) {
     pool.extend(["stone", "oak_log", "coal", "bucket", "iron_ingot"].iter().filter_map(|n| reg().item(n)));
     for round in 0..14 {
         t.g.lv = sim::level::Level::new(1);
-        t.g.inv = Default::default();
+        t.g.inv = crate::testkit::curios_inv();
         let name = ["backpack", "iron_backpack", "diamond_backpack", "copper_backpack"][round % 4];
         let mut s = Stack::named(name, 1).unwrap_or_else(|| panic!("应有 {name}"));
         let pack = t.g.lv.pack_of(&mut s).unwrap();
@@ -455,13 +454,14 @@ fn 每种方块界面两边格子顺序相同() {
     }
     assert!(seen > 100, "前提：应开到很多种界面，只有 {seen}");
     for worn in [false, true] {
-        let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
+        let mut sc = Screen::open_with(crate::testkit::curios(), false, Tab::Inventory, GUI, &[[false; 2]; 4]);
         t.g.open_own();
         if worn {
             sc.wear(true);
         }
         sc.update(&t.gui, &mut Port::new(&mut t.g, &mut t.w));
         assert_eq!(sc.test_slots(), sc.c.slots, "自己的物品栏，饰品栏开着 = {worn}");
+        assert_eq!(sc.c.slots.contains(&SlotRef::Extra(9)), worn, "前提：开着时有饰品格");
     }
 }
 

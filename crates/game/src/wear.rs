@@ -1,6 +1,6 @@
 //! 只按物品名就能知道的穿戴规则：穿哪一格、能不能放进饰品格。画法和姿态在 `client` 的 `warborn`。
 
-use crate::curio;
+use crate::extra;
 use world::BlockId;
 use world::warborn::{self as wb, Piece};
 
@@ -37,15 +37,15 @@ pub fn fits_armor(k: usize, id: BlockId) -> bool {
 }
 
 /// WarBorn 新加的饰品格各放什么（data/curios/tags/item/*.json）；背上还能放电子战背包。
-pub fn fits_curio(k: usize, id: BlockId) -> bool {
+pub fn fits_extra(slot: &str, id: BlockId) -> bool {
     let n = sim::item::name(id);
-    match k {
-        curio::BACK => wb::is_reb(n),
-        curio::ARMS => n == "arm_bandage",
-        curio::LEGS => n == "leg_bandage",
-        curio::HOOD => n.starts_with("ghillie_helmet_"),
-        curio::TOP => n.starts_with("ghillie_body_"),
-        curio::PANTS => n.starts_with("ghillie_legs_"),
+    match slot {
+        extra::BACK => wb::is_reb(n),
+        extra::ARMS => n == "arm_bandage",
+        extra::LEGS => n == "leg_bandage",
+        extra::HOOD => n.starts_with("ghillie_helmet_"),
+        extra::TOP => n.starts_with("ghillie_body_"),
+        extra::PANTS => n.starts_with("ghillie_legs_"),
         _ => false,
     }
 }

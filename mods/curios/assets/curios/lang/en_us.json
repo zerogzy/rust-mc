@@ -7,5 +7,7 @@
   "curios.day": "Day %s %s",
   "curios.home": "%s  Spawn %s m",
   "curios.full": "Inventory is full",
-  "curios.dirs": "S,SW,W,NW,N,NE,E,SE"
+  "curios.dirs": "S,SW,W,NW,N,NE,E,SE",
+  "key.category.curios.curios": "Curios",
+  "key.curios.open": "Open/Close Curios"
 }

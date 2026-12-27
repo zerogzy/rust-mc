@@ -231,7 +231,7 @@ fn install_mod_jar(dir: &Path) {
 /// 按真的 HUD 入口画一帧，返回画布。
 fn draw(g: &mut Gui, p: &Player) -> Canvas {
     let mut cv = Canvas::new(2.0, g.atlas.white);
-    g.draw_hud_layers(&mut cv, p, &Inventory::default(), ClientContent::of(&Hooks::empty()), 0.0, false);
+    g.draw_hud_layers(&mut cv, &crate::modclient::ClientPlayer::new(p, &Inventory::default()),ClientContent::of(&Hooks::empty()), 0.0, false);
     cv
 }
 

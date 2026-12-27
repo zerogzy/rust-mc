@@ -2,7 +2,7 @@
 //!
 //! 只有模组用新方法插了层、或订阅了层事件时才走这里（[`wanted`]），否则 `main.rs` 走原来的画法，画面不变。
 //! 每一层先发画之前，没取消就画、再发画之后。本项目没有的原版层只发事件。
-//! 老模块自己的叠加（建造、枪、饰品、地图等）不是层，仍由 `main.rs` 在这之后画。
+//! 老模块自己的叠加（建造、枪等）不是层，仍由 `main.rs` 在这之后画。
 
 use super::Gui;
 use super::canvas::Canvas;
@@ -11,13 +11,15 @@ use crate::inventory::Inventory;
 use crate::modclient::ClientPlayer;
 use modapi::client::event::{ClientBus, GuiLayerPost, GuiLayerPre};
 use modapi::client::gui_layer::*;
-use modapi::client::{ClientContent, FOOD_LEVEL, LayerCtx, PLAYER_HEALTH};
+use modapi::client::{ClientContent, ClientLevel, FOOD_LEVEL, LayerCtx, PLAYER_HEALTH};
 use sim::player::{GameMode, Player};
 
 /// 画一帧 HUD 要的状态。
 pub struct HudState<'a> {
     pub player: &'a Player,
     pub inv: &'a Inventory,
+    /// 给模组的层看的世界。
+    pub level: Option<&'a dyn ClientLevel>,
     pub partial_tick: f32,
     /// 隐藏界面（F1）：事件照发，原版的层只画睡觉遮罩，旧方法插的层不调用（vanilla-parity-2 D2）。
     pub hidden: bool,
@@ -60,7 +62,7 @@ impl Gui {
         let spectator = p.mode == GameMode::Spectator;
         let mortal = p.mortal();
         let mut rng = self.meters_rng();
-        let player = ClientPlayer::new(p, s.inv);
+        let player = ClientPlayer { level: s.level, ..ClientPlayer::new(p, s.inv) };
         let mut ctx = LayerCtx { partial_tick: pt, gui_ticks: self.meters_tick(), player: &player, left_height: 39, right_height: 39 };
         let hidden = s.hidden || s.scoped;
         let mut crosshair = !hidden;

@@ -1,0 +1,12 @@
+[package]
+name = "curios"
+version.workspace = true
+edition.workspace = true
+
+# 饰品栏（Curios API 18.0.0-beta.2）的移植（openspec 变更 curios-mod）。引擎里只依赖 modapi。贴图、文字在 assets/，许可见 LICENSE-*.txt。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

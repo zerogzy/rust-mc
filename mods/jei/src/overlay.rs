@@ -8,7 +8,7 @@ use crate::view::View;
 use crate::{Dir, sprite_size};
 use modapi::client::edit_box::EditBox;
 use modapi::client::key::KeyInput;
-use modapi::client::overlay::{ContainerOverlay, ContainerView, OverlayCtx, RecipeSource, Station};
+use modapi::client::overlay::{ContainerOverlay, ContainerView, OverlayCtx, RecipeSource};
 use modapi::client::recipe_view::Role;
 use modapi::client::screen::{ScreenCtx, Screens};
 use modapi::client::{GuiGraphics, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
@@ -804,6 +804,7 @@ mod tests {
     use super::*;
     use crate::fake::Fake;
     use modapi::client::key::Mods;
+    use modapi::client::overlay::Station;
     use modapi::{BookRecipe, Slot};
     use modtest::client::Recorded;
 
