@@ -93,8 +93,8 @@ pub const NAMES: [(&str, &str, &str); 10] = [
 ];
 
 pub(crate) fn append(blocks: &mut Vec<Block>, states: &mut Vec<State>, shapes: &mut Vec<Vec<Box6>>, tags: &HashMap<&'static str, u16>) {
-    // 枪械的两个工作台跟着枪械走
-    for n in ALL.into_iter().filter(|n| crate::old::on("pointblank") || !matches!(n.name, "workstation" | "printer")) {
+    // 枪械的两个工作台跟着枪械走，其余跟着农夫琐事2
+    for n in ALL.into_iter().filter(|n| crate::old::on(if matches!(n.name, "workstation" | "printer") { "pointblank" } else { "farmers_dislikes" })) {
         let like = blocks.iter().find(|b| b.name == n.like).unwrap_or_else(|| panic!("没有 {}", n.like)).clone();
         let (at, base) = (blocks.len() as u16, states.len() as BlockId);
         let mut count: BlockId = 1;

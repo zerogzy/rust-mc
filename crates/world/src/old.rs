@@ -11,8 +11,10 @@ use std::sync::OnceLock;
 
 /// 能选的老模组。搬走一个就从这里和 `modlist::old` 去掉一个。
 ///
-/// `farmers_dislikes`（农夫琐事2）、`betteranimalsplus` 和原版动物的代码缠在一起，还不在这里，照旧一直装着。
+/// `farmers_dislikes`（农夫琐事2）改的是原版的动物、庄稼、桶：没装时那些地方走原版的写法（openspec 变更 vanilla-livestock）。
 pub const ALL: &[&str] = &[
+    "betteranimalsplus",
+    "farmers_dislikes",
     "curios",
     "jei",
     "effortless",
