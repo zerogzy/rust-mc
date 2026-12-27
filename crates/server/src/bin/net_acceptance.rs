@@ -751,6 +751,11 @@ fn online(round:&'static str) -> Result<u32, String> {
 fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
     const NAME: &str = "mcwtrpdoors:oak_barn_trapdoor";
     let (y, at) = (FLAT_FEET as f64, [32, FLAT_FEET, 2]);
+    // 前面对着打的时候拿着枪：剩下的几发会把站好的人打退，枪没收好时右键也不是点方块。都收好了再站过去
+    for c in [&mut *b, &mut *a] {
+        c.act("slot 8")?;
+        c.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    }
     a.stand([30.5, y, 0.5], "creative")?;
     b.stand([32.5, y, 4.5], "creative")?;
     a.hold(3, NAME)?;
@@ -758,7 +763,6 @@ fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
     a.click([32.5, y, 2.5], "use")?;
     a.sees_block(at, NAME)?;
     b.sees_block(at, NAME)?;
-    b.act("slot 8")?;
     // 关着的贴着地
     b.click([32.5, y + 0.1, 2.5], "use")?;
     for c in [b, a] {
