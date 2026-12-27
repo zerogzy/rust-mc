@@ -41,6 +41,10 @@ pub struct Chunks {
     /// 自己先改了、服务器还没确认的格子（openspec 变更 prediction-blocks）。
     pub pending: Pending,
     rev: u64,
+    /// 同进程的服务端改到第几次了；网络上的没有。
+    theirs: Option<u64>,
+    /// 同进程的世界多高（[`Self::beside`]）。
+    given: Option<LevelHeight>,
     /// 服务器说的中心和半径。
     pub center: Col,
     pub radius: i32,
@@ -104,6 +108,8 @@ impl Default for Chunks {
             edited: Vec::new(),
             pending: Pending::default(),
             rev: 0,
+            theirs: None,
+            given: None,
             center: (0, 0),
             radius: 0,
             out: Vec::new(),
@@ -120,6 +126,11 @@ impl Columns for Chunks {
 }
 
 impl Chunks {
+    /// 服务端在同一个进程的另一条线程上（openspec 变更 server-thread）：列原样递过来，没有名字表，高度从地形知道。
+    pub fn beside(height: LevelHeight) -> Self {
+        Self { given: Some(height), theirs: Some(0), ..Default::default() }
+    }
+
     /// 有哪些列。
     pub fn columns(&self) -> impl Iterator<Item = Col> + '_ {
         self.cols.keys().copied()
@@ -132,7 +143,7 @@ impl Chunks {
 
     /// 世界从哪一层到哪一层；名字表来了才知道。
     pub fn height(&self) -> Option<LevelHeight> {
-        self.names.as_ref().map(|n| n.0)
+        self.names.as_ref().map(|n| n.0).or(self.given)
     }
 
     /// 服务器随整列发来的气候。单人的不带。
@@ -145,7 +156,7 @@ impl Chunks {
         self.flush();
         let mut out = std::mem::take(&mut self.out);
         out.extend(self.cols.keys().map(|&c| Change::Unload(c)));
-        *self = Self { out, rev: self.rev, pending: self.pending.renewed(), ..Default::default() };
+        *self = Self { out, rev: self.rev, theirs: self.theirs, given: self.given, pending: self.pending.renewed(), ..Default::default() };
     }
 
     /// 这一格是什么；没有这一列是空气。
@@ -239,10 +250,15 @@ impl Chunks {
     fn local(&mut self, c: &ClientboundLevelChanges) -> Result<(), WireError> {
         let Some(list) = c.changes.value::<Vec<Change>>() else { return Err(WireError("level_changes 不能走网络".into())) };
         for change in list.iter() {
-            match change {
+            let change = if self.pending.is_empty() { change.clone() } else { self.kept(change) };
+            match &change {
                 Change::Load(at, col) => _ = self.cols.insert(*at, (col.clone(), None)),
-                Change::Unload(at) => _ = self.cols.remove(at),
-                Change::Blocks { cols, .. } => {
+                Change::Unload(at) => {
+                    self.pending.forget(*at);
+                    self.cols.remove(at);
+                }
+                Change::Blocks { cols, rev, .. } => {
+                    self.theirs = self.theirs.map(|_| *rev);
                     for (at, col) in cols {
                         if let Some(c) = self.cols.get_mut(at) {
                             c.0 = col.clone();
@@ -250,9 +266,42 @@ impl Chunks {
                     }
                 }
             }
-            self.out.push(change.clone());
+            self.out.push(change);
         }
         Ok(())
+    }
+
+    /// 自己改过、还没确认的格子：记下服务端说的，画面上还是自己改的（openspec 变更 server-thread）。
+    fn kept(&mut self, change: &Change) -> Change {
+        // 先改的先放进去，不然下面整列换掉时会丢
+        self.flush();
+        let (cols, pending) = (&self.cols, &mut self.pending);
+        let mut keep = |at: Col, col: &Arc<Column>| {
+            let mut col = col.clone();
+            for ([x, y, z], known) in pending.of_column(at) {
+                let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+                *known = col.get(lx, y, lz);
+                if let Some((mine, _)) = cols.get(&at)
+                    && mine.get(lx, y, lz) != *known
+                {
+                    Arc::make_mut(&mut col).set(lx, y, lz, mine.get(lx, y, lz));
+                }
+            }
+            col
+        };
+        match change {
+            Change::Load(at, col) => Change::Load(*at, keep(*at, col)),
+            Change::Unload(at) => Change::Unload(*at),
+            Change::Blocks { rev, cols, blocks } => {
+                let cols: Vec<_> = cols.iter().map(|(at, col)| (*at, keep(*at, col))).collect();
+                let now = |&([x, y, z], id): &([i32; 3], BlockId)| {
+                    let col = cols.iter().find(|c| c.0 == (x >> 4, z >> 4));
+                    ([x, y, z], col.map_or(id, |c| c.1.get((x & 15) as usize, y, (z & 15) as usize)))
+                };
+                let blocks = blocks.iter().map(now).collect();
+                Change::Blocks { rev: *rev, cols, blocks }
+            }
+        }
     }
 
     fn named(&mut self, n: &ClientboundLevelNames) -> Result<(), WireError> {
@@ -434,8 +483,12 @@ impl Chunks {
                 cols.push((at, c.0.clone()));
             }
         }
-        self.rev += 1;
-        self.out.push(Change::Blocks { rev: self.rev, cols, blocks });
+        // 光照由同进程的服务端给时，网格等的是它办完这次改动以后的那一份，编号接在它的后面
+        let rev = self.theirs.map(|r| r + 1).unwrap_or_else(|| {
+            self.rev += 1;
+            self.rev
+        });
+        self.out.push(Change::Blocks { rev, cols, blocks });
     }
 }
 

@@ -189,8 +189,11 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
 pub struct Local {
     pub server: Server,
     pub connection: ClientConnection,
-    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
+    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。单人的服务端在自己的
+    /// 线程上时也是。
     pub remote: bool,
+    /// 单人的服务端在自己的线程上（openspec 变更 server-thread），`remote` 也是 true。
+    pub beside: Option<crate::beside::Beside>,
     /// 有局域网来客时：自己周围的那一片，来客各自的视野（openspec 变更 lan-guests）。没有来客时加载着的都是自己的。
     near: Option<View>,
     guests: Vec<(u32, View)>,
@@ -203,7 +206,7 @@ pub struct Local {
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
+        Ok(Local { server, connection, remote: false, beside: None, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
     }
 
     /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
@@ -245,6 +248,10 @@ impl Local {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            // 同进程的服务端自己从队列里取
+            if self.beside.is_some() {
+                return;
+            }
             for (kind, value) in game.lv.hooks.take_payloads_to_server() {
                 server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
             }
