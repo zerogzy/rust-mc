@@ -625,6 +625,9 @@ impl Parser {
         }
         let name = self.ident()?;
         if !is_builtin_type(&name) && !self.structs.contains(&name) {
+            if &*name == "atomic_uint" {
+                return Err(Fail { pos: Some(pos), message: "原子计数器 atomic_uint".into(), unsupported: true });
+            }
             return fail(pos, format!("不认识的类型 {name}"));
         }
         Ok(TypeRef { name, dims: self.dims()?, pos })
