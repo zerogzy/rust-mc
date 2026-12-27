@@ -304,6 +304,25 @@ impl Drop for Rig {
     }
 }
 
+// ---------------------------------------------------------------- 来客的命令和模式
+
+// open-to-lan / 来客的命令和模式 / 打开以后（来客那边也知道自己几级：F3 + F4 打不打得开）
+#[test]
+fn 来客知道自己的权限() {
+    let mut r = Rig::new(Terrain::flat());
+    let opens = |r: &Rig| {
+        let g = r.guest();
+        assert!(g.replica.unknown.is_empty(), "有没人认的包：{:?}", g.replica.unknown);
+        crate::gui::modes::Modes::open(&g.me, g.replica.own.level).is_some()
+    };
+    assert_eq!(r.guest().me.mode, GameMode::Creative, "前提：创造模式也不等于有权限");
+    assert!(!r.c.game.lan.guest_commands && !opens(&r), "默认没有权限");
+    r.c.game.set_guest_commands(true);
+    r.wait("打开以后来客打得开切模式的界面", |r| opens(r));
+    r.c.game.set_guest_commands(false);
+    r.wait("关掉以后又打不开", |r| !opens(r));
+}
+
 // ---------------------------------------------------------------- 来客进房主的世界
 
 // open-to-lan / 来客进房主的世界 / 来客挖和放（反过来，房主放的来客也看得到）
