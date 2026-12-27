@@ -12,6 +12,7 @@ mod dedicated_world;
 mod embedded_accounts;
 mod embedded_server;
 mod entity_sync;
+mod lan_guests;
 mod net_commands;
 mod net_effects;
 mod net_id_tables;
