@@ -8,6 +8,7 @@ use protocol::game::chat::ClientboundSystemChat;
 use protocol::game::entity::ClientboundHurtAnimation;
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientCommandAction, ClientboundRespawn, ServerboundClientCommand};
+use protocol::game::misc::ClientboundUpdateAttributes;
 use protocol::game::player::*;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::{EmbeddedHooks, Server};
@@ -241,4 +242,18 @@ fn 立即重生的规则() {
     assert!(events(&s.tick(), GameEventType::ImmediateRespawn).is_empty());
     s.g.lv.game_rules.set(Rule::IMMEDIATE_RESPAWN, 0);
     assert_eq!(events(&s.tick(), GameEventType::ImmediateRespawn), [0.0]);
+}
+
+// player-state / 本人的属性 / 不该发的不发
+#[test]
+fn 不该发的属性不发() {
+    use sim::attribute::GRAVITY;
+    use sim::mob::types::Attribute;
+    let sent = |got: &[Received]| all::<ClientboundUpdateAttributes>(got).iter().map(|u| u.attributes.len()).collect::<Vec<_>>();
+    let mut s = Stage::new(GameMode::Survival);
+    s.g.player.set_attribute_base(Attribute::AttackDamage, Some(9.0));
+    assert_eq!(sent(&s.tick()), [0usize; 0], "只改了攻击伤害");
+    s.g.player.set_attribute_base(GRAVITY, Some(0.04));
+    assert_eq!(sent(&s.tick()), [1], "只发改了的那一种");
+    assert_eq!(sent(&s.tick()), [0usize; 0], "没再变");
 }
