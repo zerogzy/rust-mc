@@ -147,7 +147,7 @@ fn pointed(id: i32) -> Option<Pointed> {
         (Class::Object, key) => Some(Pointed::Frame(key as usize)),
         (Class::Shot, id) => Some(Pointed::Pail(id as usize)),
         (Class::Knot, mob) => Some(Pointed::Knot(IVec3::new(mob as i32, 0, 0))),
-        (Class::Drop, _) => None,
+        (Class::Drop | Class::Thing, _) => None,
     }
 }
 

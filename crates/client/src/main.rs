@@ -49,6 +49,7 @@ mod java_mods;
 mod modclient;
 mod modconfig;
 mod screens;
+mod spectate;
 mod stagelines;
 mod ui_play;
 mod parity_play;
@@ -77,6 +78,8 @@ mod testkit;
 mod scenario_world_rules;
 #[cfg(test)]
 mod scenario_net_hud;
+#[cfg(test)]
+mod scenario_net_view;
 #[cfg(test)]
 mod scenario_net_text;
 #[cfg(test)]
@@ -1926,7 +1929,6 @@ impl App {
                 let game = &self.camera.game;
                 g.sidebar = (game.ticks, self.camera.replica.hud.board.sidebar(&game.cmd.me.name));
                 g.bars.set(self.camera.replica.hud.bars.iter());
-                g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
             g.toasts.add(std::mem::take(&mut self.camera.replica.hud.toasts));
             for s in g.toasts.update() {
@@ -2050,7 +2052,8 @@ impl App {
             let q = glam::Quat::from_euler(glam::EulerRot::YXZ, std::f32::consts::PI - p.y_rot.to_radians(), -p.x_rot.to_radians(), 0.0);
             let st = &self.streamer;
             let eye = people::Eye { pos: cam_pos, turn: glam::Quat::from_mat4(&camera.view).conjugate(), yaw: p.y_rot + if self.camera.camera_type == camera::CameraType::ThirdFront { 180.0 } else { 0.0 }, pt };
-            people::emit(&mut entities, &self.camera.replica, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
+            let inside = self.camera.unseen().and_then(|w| if let sim::commands::EntityId::Player(n) = w { Some(n) } else { None });
+            people::emit(&mut entities, &self.camera.replica, inside, &self.camera.game, &self.looks, eye, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
                 people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
             }
@@ -5038,12 +5041,10 @@ impl App {
         }
         let modes_key = self.modes_key_name();
         if let (Some((input, _)), Some(g)) = (scene.as_ref(), self.gui.as_mut()) {
-            let (c, p) = (&self.camera, &self.camera.game.player);
-            // 正面的第三人称视角转过身来看（`Camera.setup`）
-            let (yaw, pitch) = if c.camera_type == camera::CameraType::ThirdFront { (p.y_rot + 180.0, -p.x_rot) } else { (p.y_rot, p.x_rot) };
-            let cam = &input.camera;
-            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: p.pos };
-            g.bars.track(&c.game.mobs, eye, c.pt() as f64);
+            let (c, cam) = (&self.camera, &input.camera);
+            let (yaw, pitch) = c.facing();
+            let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: c.camera_feet() };
+            g.bars.track(&c.replica, c.watching(), eye, c.pt() as f64);
         }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
@@ -5880,7 +5881,7 @@ impl App {
     /// 打开暂停菜单。
     fn pause(&mut self) {
         let mut m = Menu::pause();
-        m.library = self.camera.game.cmd.engine.dialogs().clone();
+        m.library = self.camera.replica.dialogs.library.clone();
         self.menu = Some(m);
         self.fx.sounds.end_loops();
         self.camera.release_all();
@@ -6219,7 +6220,7 @@ impl App {
             Act::Inventory => self.open_inventory(),
             Act::Chat | Act::Command => self.open_chat(if a == Act::Command { "/" } else { "" }),
             Act::QuickActions => {
-                if let Some(d) = self.camera.game.cmd.engine.dialogs().quick_actions() {
+                if let Some(d) = self.camera.replica.dialogs.library.quick_actions() {
                     self.show_dialog(d);
                 }
             }

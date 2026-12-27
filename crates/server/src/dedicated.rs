@@ -187,7 +187,7 @@ impl DedicatedServer {
             Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::dialog::registries(level.game.cmd.engine.dialogs()), ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -296,7 +296,7 @@ impl DedicatedServer {
     fn receive(&mut self) {
         for event in self.server.receive(&mut self.level.game, &mut self.state) {
             match event {
-                ServerEvent::PlayerJoined { connection, profile, information } => self.joined(connection, profile, information),
+                ServerEvent::PlayerJoined { connection, profile, information, .. } => self.joined(connection, profile, information),
                 ServerEvent::PlayerLeft { connection, reason } => {
                     if let Some(id) = self.state.left(&connection, &reason) {
                         self.level.leave(id);

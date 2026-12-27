@@ -76,6 +76,8 @@ pub struct Walk {
     pub pulled: Vec<(DVec3, [f32; 2])>,
     /// 按过潜行，坐骑还没看。按一下就松开的，两个包会挤在一刻里。
     pub off: bool,
+    /// 附在别的实体上看（openspec 变更 net-dialogs-camera design.md D3）。
+    watching: bool,
 }
 
 impl Walk {
@@ -155,6 +157,17 @@ impl Walk {
         let now = (p.pos, [p.y_rot, p.x_rot]);
         if self.at.is_none() || !carried && self.at != Some(now) {
             self.place(now.0, Some(now.1));
+        }
+    }
+
+    /// 身体的一刻里，看过还附不附着以后调。附着时位置和朝向都照对象，他报的不要；看回自己的那一刻告诉他人在哪，
+    /// 不然他接着报附身之前的地方（`ServerPlayer.setCamera` 也传送一次）。
+    pub(crate) fn watch(&mut self, p: &Player, now: bool) {
+        if std::mem::replace(&mut self.watching, now) && !now {
+            self.place(p.pos, Some([p.y_rot, p.x_rot]));
+        }
+        if now {
+            self.queue.clear();
         }
     }
 

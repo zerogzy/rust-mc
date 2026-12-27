@@ -168,7 +168,9 @@ impl Connector {
                 connection.disconnect(reason.clone());
                 return Progress::Failed(Failure::lost(reason));
             }
-            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries, replica: Replica::default() }));
+            let mut replica = Replica::default();
+            replica.joined(&registries);
+            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries, replica }));
         }
         if c.protocol() == Some(ConnectionProtocol::Configuration) {
             *step = Step::Configuring;

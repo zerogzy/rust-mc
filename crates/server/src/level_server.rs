@@ -9,7 +9,7 @@ use crate::lan::Lan;
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, walk};
+use crate::sync::{Seen, dialog, walk};
 use crate::sync::chunk::Chunks;
 use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
@@ -194,8 +194,9 @@ impl Server {
             };
             events.push(e);
             match events.last().expect("刚放进去") {
-                ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), heard: Heard::default() });
+                ServerEvent::PlayerJoined { connection, profile, registries, .. } => {
+                    let seen = Seen { dialog: dialog::Seen::new(registries), ..Default::default() };
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen, acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
