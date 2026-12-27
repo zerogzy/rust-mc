@@ -78,7 +78,7 @@ impl Level {
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(t) = p.get::<ClientboundSetTime>() {
             // 钟的读数平常不发：这边少走、多走的几刻（等区块时不走刻、卡了一下）靠世界的刻数补回来（`handleUpdates`）
-            self.clock.skip(t.game_time - self.game_time);
+            self.clock.skip(t.game_time.saturating_sub(self.game_time));
             self.game_time = t.game_time;
             if let Some(c) = t.clock_updates.get(&OVERWORLD_CLOCK) {
                 self.clock.set(join(c.total_ticks, c.partial_tick), c.rate as f64);
