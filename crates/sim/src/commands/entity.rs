@@ -12,13 +12,23 @@ use world::Identifier;
 /// 哪个实体。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EntityId {
-    Player,
+    /// 玩家的实体编号（[`crate::mob::player_id`]）。
+    Player(u32),
     /// 生物的编号（`Mob::id`）。
     Mob(u32),
     /// 掉落物的编号（[`ItemView::id`]）。
     Item(u32),
     /// 命令实体的编号（[`Thing::id`]）。
     Thing(u32),
+}
+
+impl EntityId {
+    /// 做这件事的玩家。记的地方不知道是哪个人时先写它，`Commands::settle` 换成正在结算的那个（commands-online design.md「风险」）。
+    pub const DOER: EntityId = EntityId::Player(0);
+
+    pub fn is_player(self) -> bool {
+        matches!(self, EntityId::Player(_))
+    }
 }
 
 /// 实体的种类（`EntityType`）。
@@ -88,8 +98,8 @@ pub(crate) fn kind_id(k: Kind) -> String {
     format!("{}:{name}", if vanilla { "minecraft" } else { "betteranimals" })
 }
 
-pub(crate) fn player(p: &Player) -> Entity {
-    Entity { id: EntityId::Player, pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, eye: p.eye_height_target() as f64, bbox: p.bbox(), ty: EType::Player, mode: Some(p.mode) }
+pub(crate) fn player(id: u32, p: &Player) -> Entity {
+    Entity { id: EntityId::Player(id), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, eye: p.eye_height_target() as f64, bbox: p.bbox(), ty: EType::Player, mode: Some(p.mode) }
 }
 
 pub(crate) fn mob(m: &crate::mob::Mob) -> Entity {
@@ -123,7 +133,7 @@ pub(crate) fn thing(t: &Thing) -> Entity {
 /// 找一个实体；已经没有了是 None。
 pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity> {
     match id {
-        EntityId::Player => Some(player(host.player())),
+        EntityId::Player(n) => host.body(n).map(|p| player(n, p)),
         EntityId::Mob(n) => host.mobs().get(n).map(mob),
         EntityId::Item(n) => host.item(n).as_ref().map(item),
         EntityId::Thing(n) => c.thing(n).map(thing),
@@ -133,16 +143,42 @@ pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity>
 /// 眼睛的高度（`getEyeHeight`），给 `anchored eyes` 用。命令实体的不算（只有 `interaction` 不是 0）。
 pub(crate) fn eye(host: &dyn Host, id: EntityId) -> f64 {
     match id {
-        EntityId::Player => player(host.player()).eye,
+        EntityId::Player(n) => host.body(n).map_or(0.0, |p| player(n, p).eye),
         EntityId::Mob(n) => host.mobs().get(n).map_or(0.0, |m| mob(m).eye),
         EntityId::Item(n) => host.item(n).map_or(0.0, |v| item(&v).eye),
         EntityId::Thing(_) => 0.0,
     }
 }
 
+/// 在场的玩家，按进来的先后（`PlayerList.getPlayers`）。
+pub(crate) fn players(host: &dyn Host) -> Vec<Entity> {
+    host.ids().into_iter().filter_map(|n| host.body(n).map(|p| player(n, p))).collect()
+}
+
+/// 让 `e` 换到上面来（[`Host::turn`]），返回要换回去的那个人；本来就是他、不是玩家、不在场时是 None。
+/// 平时用 [`on`]。
+pub(super) fn turn(c: &mut Commands, host: &mut dyn Host, e: EntityId) -> Option<EntityId> {
+    let now = c.myself();
+    match e {
+        EntityId::Player(n) if e != now && host.turn(n, c) => Some(now),
+        _ => None,
+    }
+}
+
+/// `e` 是玩家时让他换到上面来跑 `f`，跑完换回去。[`Host::player`]、[`Host::slot`]、引擎里一人一份的东西（[`super::Own`]）
+/// 都是换在上面的那个人的，碰之前要先换（commands-online design.md D2）。
+pub(crate) fn on<R>(c: &mut Commands, host: &mut dyn Host, e: EntityId, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+    let back = turn(c, host, e);
+    let r = f(c, host);
+    if let Some(b) = back {
+        turn(c, host, b);
+    }
+    r
+}
+
 /// 现在有的全部实体：玩家、生物、掉落物、命令实体（`ServerLevel.getEntities` 的次序引擎里没有对应，照这个次序）。
 pub(crate) fn all(c: &Commands, host: &dyn Host) -> Vec<Entity> {
-    let mut v = vec![player(host.player())];
+    let mut v = players(host);
     v.extend(host.mobs().list.iter().map(mob));
     v.extend(host.items().iter().map(item));
     v.extend(c.things().iter().map(thing));
@@ -152,7 +188,7 @@ pub(crate) fn all(c: &Commands, host: &dyn Host) -> Vec<Entity> {
 /// 实体还活着没有（`Entity.isAlive`）；没有这个实体是 false。
 pub(crate) fn alive(c: &Commands, host: &dyn Host, id: EntityId) -> bool {
     match id {
-        EntityId::Player => host.player().alive(),
+        EntityId::Player(n) => host.body(n).is_some_and(|p| p.alive()),
         EntityId::Mob(n) => host.mobs().get(n).is_some_and(|m| m.alive()),
         EntityId::Item(n) => host.item(n).is_some(),
         EntityId::Thing(n) => c.thing(n).is_some(),
@@ -174,7 +210,7 @@ pub(crate) fn plain_name(c: &Commands, host: &dyn Host, id: EntityId) -> String 
         return n;
     }
     match id {
-        EntityId::Player => c.me.name.clone(),
+        EntityId::Player(n) => c.person(n).map_or_else(String::new, |m| m.name.clone()),
         // ItemEntity.getName：里面那种物品的名字
         EntityId::Item(n) if host.item(n).is_some() => host.item(n).map_or_else(String::new, |v| super::stack_name(host, &v.stack)),
         id => match get(c, host, id) {

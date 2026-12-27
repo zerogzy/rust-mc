@@ -33,6 +33,8 @@ impl Mobs {
     pub fn interact(&mut self, i: usize, held: Option<&'static str>, env: &Env, get: &dyn Fn(IVec3) -> BlockId) -> Used {
         let (r, r2) = (self.f(), self.f());
         let chew = 1.0 + (r - r2) * 0.2;
+        let mine = self.owned_by(&self.list[i], env.who);
+        let me = self.people.iter().find(|p| p.0 == env.who).map(|p| p.1);
         let m = &mut self.list[i];
         if !m.alive() {
             return Used::Pass;
@@ -127,6 +129,7 @@ impl Mobs {
             out.cry(pos, if kind == Kind::Cat { "entity.cat.eat" } else { "entity.generic.eat" }, 1.0, chew);
             if r < chance {
                 m.set(flag::TAME | flag::SIT, true);
+                m.owner = me;
                 (m.health, m.color) = (kind.tame_hp(), 14);
                 m.stop();
                 out.puff("heart", m, 7);
@@ -139,12 +142,14 @@ impl Mobs {
         if tame {
             if let Some(c) = dye(h)
                 && matches!(kind, Kind::Wolf | Kind::Cat)
+                && mine
                 && m.color != c
             {
                 m.color = c;
                 return Used::Spend;
             }
-            if likes && m.health < m.max_hp() {
+            // 狼谁喂都行，猫只认主人（`Wolf.mobInteract`、`Cat.mobInteract`）
+            if likes && (mine || kind != Kind::Cat) && m.health < m.max_hp() {
                 m.health = (m.health + 2.0 * crate::vitals::food(h).map_or(1.0, |f| f.nutrition as f32)).min(m.max_hp());
                 out.cry(pos, "entity.generic.eat", 1.0, chew);
                 out.puff("heart", m, 1);
@@ -186,7 +191,7 @@ impl Mobs {
             out.puff("heart", m, 7);
             return Used::Spend;
         }
-        if tame && !likes {
+        if mine && !likes {
             let sit = !m.has(flag::SIT);
             m.set(flag::SIT, sit);
             m.set(flag::LIE, false);

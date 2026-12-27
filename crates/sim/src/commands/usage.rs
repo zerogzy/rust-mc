@@ -1,5 +1,4 @@
 //! `/help` 要的用法（openspec 变更 commands-chat，design.md D2）；算法在 `hooks::command::usage`。
-//! 改动：引擎还没有的部分（`Node::missing`）不列。
 
 use super::function::TagBook;
 use super::tree::{Missing, Node, To, Tree};
@@ -29,7 +28,7 @@ impl Usage for Node {
 }
 
 fn shown(n: &Node, level: PermissionLevel) -> bool {
-    level >= n.level && n.missing.is_none()
+    level >= n.level
 }
 
 impl Tree {

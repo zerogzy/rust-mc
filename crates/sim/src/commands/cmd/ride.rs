@@ -2,7 +2,6 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::entity::EntityId;
 use crate::commands::err;
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
@@ -19,7 +18,7 @@ fn mount(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if let Some(now) = c.cmds.vehicle(c.host, who) {
         return Err(err("commands.ride.already_riding", &[&name, &c.name(now)]));
     }
-    if on == EntityId::Player {
+    if on.is_player() {
         return Err(err("commands.ride.mount.failure.cant_ride_players", &[]));
     }
     if c.cmds.carries(c.host, who, on) {
