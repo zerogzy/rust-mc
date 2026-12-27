@@ -1122,7 +1122,8 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
     fn clicks(&mut self, g: &mut Game, w: &mut W, busy: bool) {
         let env = self.env.take().unwrap_or_else(|| g.mob_env());
         let mut b = crate::interact::Beasts { mobs: &mut g.mobs, env, ride: g.ride };
-        self.interact.clicks(busy, &mut g.hands_on, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
+        let mut whole = crate::interact::Whole { hands: &mut g.hands_on, engine: &mut g.cmd.engine };
+        self.interact.clicks(busy, &mut whole, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
     }
 
 }
