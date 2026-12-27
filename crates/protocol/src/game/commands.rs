@@ -419,6 +419,31 @@ game_packet! {
     "minecraft:clear_dialog" ClientboundClearDialog {}
 }
 
+wire_struct! {
+    DialogEntry / dialog_entry {
+        id: Identifier = IDENTIFIER,
+        data: Bytes = DATA,
+    }
+}
+
+wire_struct! {
+    DialogTag / dialog_tag {
+        id: Identifier = IDENTIFIER,
+        /// 在 [`ClientboundDialogs::entries`] 里的第几个。
+        members: Vec<u32> = list(VAR_U32),
+    }
+}
+
+game_packet! {
+    /// 换掉整个 `dialog` 注册表和它的标签（openspec 变更 net-dialogs-camera design.md D2）。原版只在配置阶段给，
+    /// 单人的内存连接进游戏阶段时世界还没打开，我们的 `/reload` 又会重读对话框。
+    "rmc:dialogs" ClientboundDialogs {
+        entries: Vec<DialogEntry> = list(dialog_entry()),
+        tags: Vec<DialogTag> = list(dialog_tag()),
+    }
+    size(p) { 64 + p.entries.iter().map(|e| 64 + e.data.len()).sum::<usize>() + p.tags.iter().map(|t| 64 + t.members.len() * 5).sum::<usize>() }
+}
+
 game_packet! {
     /// 点了文字或对话框里的自定义动作。
     "minecraft:custom_click_action" ServerboundCustomClickAction {
@@ -484,6 +509,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundTransfer>(CONTROL)
         .add::<ClientboundShowDialog>(WORLD)
         .add::<ClientboundClearDialog>(WORLD)
+        .add::<ClientboundDialogs>(WORLD.compress())
         // 照原版 `isSkippable`：编不出来只丢这一条。
         .add::<ClientboundDisguisedChat>(CHAT.skippable())
         .add::<ClientboundPlayerChat>(CHAT.skippable())
@@ -570,6 +596,11 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundShowDialog { dialog: Dialog::Registered(id("minecraft:server_links")) }),
         s2c(ClientboundShowDialog { dialog: Dialog::Inline(Bytes::from_static(&[10, 0])) }),
         s2c(ClientboundClearDialog {}),
+        s2c(ClientboundDialogs {
+            entries: vec![DialogEntry { id: id("rmc_test:a"), data: Bytes::from_static(b"{}") }, DialogEntry { id: id("rmc_test:b"), data: Bytes::new() }],
+            tags: vec![DialogTag { id: id("minecraft:quick_actions"), members: vec![1, 0] }],
+        }),
+        s2c(ClientboundDialogs { entries: vec![], tags: vec![] }),
         s2c(ClientboundDisguisedChat { message: Component::literal("你好"), chat_type: bound(None) }),
         chat("好".repeat(20), Some(Component::literal("改过的")), Some(Component::literal("爱丽丝"))),
         chat(String::new(), None, None),
