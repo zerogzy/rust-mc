@@ -103,6 +103,31 @@ fn 一个人走动不影响另一个() {
     }
 }
 
+// multi-player / 区块在每个玩家周围加载（走开又回来，前面的人走了、后面的往前挪，改视距：该有的都补上，远的都卸了）
+#[test]
+fn 走来走去不漏也不多留() {
+    let mut s = store();
+    let stages: [(i32, &[(i32, i32)]); 8] = [
+        (VIEW, &[A, B]),
+        (VIEW, &[(A.0 + 3, A.1), B]),
+        (VIEW, &[(A.0 + 40, A.1 + 40), B]),
+        (VIEW, &[A, B]),
+        (VIEW, &[B]),
+        (VIEW, &[B, A]),
+        (VIEW - 2, &[B, A]),
+        (VIEW, &[B, A]),
+    ];
+    for (n, (view, at)) in stages.into_iter().enumerate() {
+        s.set_view(view);
+        load(&mut s, at);
+        // 铺好以后站着的，和刚铺好时一样
+        load(&mut s, at);
+        let near = |k| at.iter().any(|&c| dist2(k, c) <= (view + 4).pow(2));
+        let stray: Vec<(i32, i32)> = s.columns().map(|(k, _)| k).filter(|&k| !near(k)).collect();
+        assert!(stray.is_empty(), "第 {n} 步：离谁都远的还在：{stray:?}");
+    }
+}
+
 // multi-player / 区块在每个玩家周围加载 / 走了一个
 #[test]
 fn 走了一个() {

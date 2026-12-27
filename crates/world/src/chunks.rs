@@ -84,6 +84,9 @@ struct Focus {
     col: (i32, i32),
     /// 同 `ChunkStore::offsets`，飞得快时先铺前方要经过的那一条，身后的先不管。
     order: Vec<(i32, i32)>,
+    /// `order` 里前面这么多个都有数据了，不用再查：人多时每刻把每个人的几百列都查一遍，光这个就超过一刻的时间
+    /// （openspec 变更 spread-load）。中心不动、次序不换时，视距以内的列不会卸，所以只增不减。
+    done: usize,
     /// 中心的速度（列/秒），order 是按它排的。
     heading: (f32, f32),
 }
@@ -318,6 +321,7 @@ impl ChunkStore {
             self.offsets = offsets(view);
             for f in &mut self.centers {
                 f.order = route(&self.offsets, f.heading, view);
+                f.done = 0;
             }
             self.unload_far();
             self.tell_crowd();
@@ -413,21 +417,28 @@ impl ChunkStore {
     pub fn update_all(&mut self, centers: &[Center]) {
         profile::zone!("stream_update");
         let mut moved = centers.len() != self.centers.len();
+        // 走开的、走了的中心原来在哪
+        let mut left: Vec<(i32, i32)> = self.centers.iter().skip(centers.len()).map(|f| f.col).collect();
+        left.extend(self.centers.iter().zip(centers).filter(|(f, c)| f.col != c.col).map(|(f, _)| f.col));
         self.centers.truncate(centers.len());
         for (i, c) in centers.iter().enumerate() {
             if i == self.centers.len() {
-                self.centers.push(Focus { col: c.col, order: self.offsets.clone(), heading: (0.0, 0.0) });
+                self.centers.push(Focus { col: c.col, order: self.offsets.clone(), done: 0, heading: (0.0, 0.0) });
             }
             let f = &mut self.centers[i];
             if let Some(h) = turn(f.heading, c.speed) {
                 f.heading = h;
                 f.order = route(&self.offsets, h, self.view);
+                f.done = 0;
             }
-            moved |= f.col != c.col;
+            if f.col != c.col {
+                moved = true;
+                f.done = 0;
+            }
             f.col = c.col;
         }
         if moved {
-            self.unload_far();
+            self.unload_around(&left);
             self.tell_crowd();
         }
 
@@ -491,13 +502,21 @@ impl ChunkStore {
 
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
         let now = Instant::now();
+        for f in &mut self.centers {
+            let has = |&(dx, dz): &(i32, i32)| self.cols.get(&(f.col.0 + dx, f.col.1 + dz)).is_some_and(|s| s.data.is_some());
+            f.done += f.order[f.done..].iter().take_while(|o| has(o)).count();
+        }
+        let first = self.centers.iter().map(|f| f.done).min().unwrap_or(0);
         let longest = self.centers.iter().map(|f| f.order.len()).max().unwrap_or(0);
-        'fill: for i in 0..longest {
+        'fill: for i in first..longest {
             for k in 0..self.centers.len() {
                 if self.gen_inflight >= self.gen_limit {
                     break 'fill;
                 }
                 let f = &self.centers[k];
+                if i < f.done {
+                    continue;
+                }
                 if let Some(&(dx, dz)) = f.order.get(i) {
                     let key = (f.col.0 + dx, f.col.1 + dz);
                     self.generate(key, now);
@@ -686,8 +705,30 @@ impl ChunkStore {
         if self.receives {
             return;
         }
-        let keep = self.view + 4;
-        let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| !self.in_view(k, keep) && !self.forced.contains(&k)).collect();
+        let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| self.too_far(k)).collect();
+        self.unload(far);
+    }
+
+    /// 离谁都远了，也不是强制加载的。
+    fn too_far(&self, k: (i32, i32)) -> bool {
+        !self.in_view(k, self.view + 4) && !self.forced.contains(&k)
+    }
+
+    /// 同 [`Self::unload_far`]，只看这几处周围：视距和强制加载的没变时，别处没有要卸的。把全部的列和全部的中心都比一遍，
+    /// 人多时每刻都要好几毫秒（openspec 变更 spread-load）。
+    fn unload_around(&mut self, left: &[(i32, i32)]) {
+        if self.receives {
+            return;
+        }
+        let r = self.view + 4;
+        for &(cx, cz) in left {
+            let around = (-r..=r).flat_map(|z| (-r..=r).map(move |x| (cx + x, cz + z)));
+            let far: Vec<(i32, i32)> = around.filter(|k| self.cols.contains_key(k) && self.too_far(*k)).collect();
+            self.unload(far);
+        }
+    }
+
+    fn unload(&mut self, far: Vec<(i32, i32)>) {
         for k in far {
             // 在途的生成结果回来时找不到这一列，会被丢弃；计数在收结果时照常减。
             let s = self.cols.remove(&k).unwrap();
