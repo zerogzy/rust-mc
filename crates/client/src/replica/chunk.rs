@@ -6,12 +6,14 @@ use crate::predict::pending::Pending;
 use glam::DVec3;
 use protocol::game::block::{ClientboundBlockChangedAck, ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chunk::*;
+use super::generator::Generator;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
-use world::chunks::{Change, Columns};
+use world::chunks::{Change, Columns, Learned};
 use world::climate::Climate;
 use world::fast::Map;
-use world::wire::{BatchPace, Inbox, Incoming, Names, Update, WireError, decode};
+use world::wire::{BatchPace, Delta, Inbox, Incoming, Names, Update, WireError, decode, decode_far};
 use world::{BlockId, Column, LevelHeight};
 
 /// 区块坐标最大多少：乘 16 不溢出。
@@ -19,11 +21,14 @@ const MAX_CHUNK: u32 = 1 << 26;
 /// 名字表来之前最多存几条改动。
 const MAX_EARLY: usize = 1 << 16;
 
+/// 最多留着几列：视距最大 32，算上外面多发的一圈（`View::contains`）再放宽一点。服务器离开视野的先卸再发新的，碰不到。
+pub(crate) const MAX_COLUMNS: usize = 71 * 71;
+
 type Col = (i32, i32);
 
 pub struct Chunks {
     /// 名字表来了才有。
-    names: Option<(LevelHeight, Incoming)>,
+    names: Option<(LevelHeight, Arc<Incoming>)>,
     /// 比名字表先到的改动，方块还是服务器的编号。
     early: Vec<Update>,
     inbox: Inbox,
@@ -41,15 +46,55 @@ pub struct Chunks {
     pub radius: i32,
     /// 发生了什么，和 `ChunkStore::out` 一样；网格和光照取走。
     pub out: Vec<Change>,
+    /// 正在自己生成的列（openspec 变更 gen-delta）。
+    making: Map<Col, Making>,
+    serial: u64,
+    tx: Sender<Made>,
+    rx: Receiver<Made>,
+    /// 自己生成的和服务器的不一样，要整列的。
+    pub wanted: Vec<ServerboundLevelChunkWanted>,
+    /// 得知哪里和自己生成的不同，按先后；有了地形才记（openspec 变更 remote-far）。要在 [`Self::out`] 前面交给 `ChunkStore`。
+    pub learned: Vec<Learned>,
+    /// 要告诉服务器画到多远。
+    pub far: Option<ServerboundLevelFar>,
+    /// 收到过的：哪一列，是不是只有改动，多少字节。
+    #[cfg(test)]
+    pub received: Vec<(Col, bool, usize)>,
+    /// 补发过改动的列（[`ClientboundLevelFarEdits`]）。
+    #[cfg(test)]
+    pub received_far: Vec<Col>,
     /// 要回给服务器的。
     pub replies: Vec<ServerboundChunkBatchReceived>,
     /// 服务器发的不对，要断开：原因。
     pub fault: Option<String>,
 }
 
+/// 哪一列，第几次，生成好的；None = 和服务器的不一样。
+type Made = (Col, u64, Option<(Column, Climate)>);
+
+struct Making {
+    serial: u64,
+    /// 没了就是不要了。
+    _alive: Arc<()>,
+    /// 比这一份新的改动，生成好了补上。
+    later: Vec<([i32; 3], BlockId)>,
+}
+
 impl Default for Chunks {
     fn default() -> Self {
+        let (tx, rx) = channel();
         Self {
+            making: Default::default(),
+            serial: 0,
+            tx,
+            rx,
+            wanted: Vec::new(),
+            learned: Vec::new(),
+            far: None,
+            #[cfg(test)]
+            received: Vec::new(),
+            #[cfg(test)]
+            received_far: Vec::new(),
             names: None,
             early: Vec::new(),
             inbox: Inbox::default(),
@@ -78,6 +123,11 @@ impl Chunks {
     /// 有哪些列。
     pub fn columns(&self) -> impl Iterator<Item = Col> + '_ {
         self.cols.keys().copied()
+    }
+
+    /// 正在自己生成的有几列。
+    pub fn making(&self) -> usize {
+        self.making.len()
     }
 
     /// 世界从哪一层到哪一层；名字表来了才知道。
@@ -142,13 +192,17 @@ impl Chunks {
     }
 
     /// 收一个包；不认的返回 false。
-    pub fn packet(&mut self, p: &Received) -> bool {
+    pub fn packet(&mut self, p: &Received, generator: &Generator) -> bool {
         let done = if let Some(c) = p.get::<ClientboundLevelChanges>() {
             self.local(c)
         } else if let Some(n) = p.get::<ClientboundLevelNames>() {
             self.named(n)
         } else if let Some(c) = p.get::<ClientboundLevelChunk>() {
-            self.load(c)
+            self.load(c, generator)
+        } else if let Some(d) = p.get::<ClientboundLevelChunkDelta>() {
+            self.delta(d, generator)
+        } else if let Some(f) = p.get::<ClientboundLevelFarEdits>() {
+            self.far_edits(f)
         } else if let Some(b) = p.get::<ClientboundBlockUpdate>() {
             self.update(Update::Block { pos: b.pos, state: b.block_state })
         } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {
@@ -206,23 +260,107 @@ impl Chunks {
             return Err(WireError("名字表发了两次".into()));
         }
         let height = LevelHeight::new(n.min_y, n.height).map_err(WireError)?;
-        self.names = Some((height, Incoming::new(&Names::unpack(&n.names)?)?));
+        self.names = Some((height, Arc::new(Incoming::new(&Names::unpack(&n.names)?)?)));
         std::mem::take(&mut self.early).into_iter().try_for_each(|u| self.update(u))
     }
 
-    fn load(&mut self, c: &ClientboundLevelChunk) -> Result<(), WireError> {
+    fn load(&mut self, c: &ClientboundLevelChunk, generator: &Generator) -> Result<(), WireError> {
         let at = (c.x, c.z);
         let Some((height, names)) = &self.names else { return Err(WireError("没有名字表就来了区块".into())) };
         near(at)?;
+        if self.cols.len() >= MAX_COLUMNS && !self.cols.contains_key(&at) {
+            return Err(WireError(format!("服务器发来的区块超过 {MAX_COLUMNS} 列")));
+        }
         let (mut col, climate) = decode(c.body.bytes(), at, *height, names)?;
         self.inbox.column(at, &mut col);
+        #[cfg(test)]
+        self.received.push((at, false, c.body.bytes().len()));
+        // 同一列正在自己生成的作废
+        self.making.remove(&at);
+        let col = self.place(at, col, climate);
+        if generator.terrain().is_some() {
+            self.learned.push(Learned::Whole(at, col));
+        }
+        Ok(())
+    }
+
+    /// 没看过的几列被改过哪里（openspec 变更 remote-far，design.md D4）。
+    fn far_edits(&mut self, f: &ClientboundLevelFarEdits) -> Result<(), WireError> {
+        let Some((height, names)) = &self.names else { return Err(WireError("没有名字表就来了远处的改动".into())) };
+        for (at, cells) in decode_far(f.body.bytes(), *height, names)? {
+            near(at)?;
+            #[cfg(test)]
+            self.received_far.push(at);
+            // 发的时候刚好走近了：手里的更新
+            if !self.cols.contains_key(&at) && !self.making.contains_key(&at) {
+                self.learned.push(Learned::Edits(at, cells.into_iter().collect()));
+            }
+        }
+        Ok(())
+    }
+
+    /// 服务器只发了改动：在后台自己生成其余的（openspec 变更 gen-delta，design.md D3）。
+    fn delta(&mut self, d: &ClientboundLevelChunkDelta, generator: &Generator) -> Result<(), WireError> {
+        let at = (d.x, d.z);
+        let Some((height, names)) = &self.names else { return Err(WireError("没有名字表就来了区块".into())) };
+        near(at)?;
+        let Some(terrain) = generator.terrain().cloned() else { return Err(WireError("没有地形就只发了改动".into())) };
+        let delta = Delta::decode(d.body.bytes(), *height, names)?;
+        #[cfg(test)]
+        self.received.push((at, true, d.body.bytes().len()));
+        self.serial += 1;
+        let alive = Arc::new(());
+        let (names, wanted, tx, serial) = (names.clone(), Arc::downgrade(&alive), self.tx.clone(), self.serial);
+        let later = self.inbox.arrived(at);
+        // 列还没生成好，改过哪里已经知道了：没等到就走开也记得
+        self.learned.push(Learned::Edits(at, delta.cells.iter().copied().collect()));
+        self.learned.push(Learned::Cells(later.clone()));
+        // 换掉的那一份没人要了
+        self.making.insert(at, Making { serial, _alive: alive, later });
+        generator.spawn(move || {
+            // 还没开始就没人要了：不做
+            if wanted.strong_count() > 0 {
+                let _ = tx.send((at, serial, delta.build(&terrain, at, &names)));
+            }
+        });
+        Ok(())
+    }
+
+    /// 自己生成好的放进来；和服务器的不一样的记进 [`Self::wanted`]。
+    pub fn collect(&mut self) {
+        while let Ok((at, serial, made)) = self.rx.try_recv() {
+            if self.making.get(&at).is_none_or(|m| m.serial != serial) {
+                continue;
+            }
+            let Some(m) = self.making.remove(&at) else { continue };
+            match made {
+                Some((mut col, climate)) => {
+                    for ([x, y, z], id) in m.later {
+                        col.set((x & 15) as usize, y, (z & 15) as usize, id);
+                    }
+                    self.place(at, col, climate);
+                }
+                // 地形和服务器的对不上，记下的改动照样是真的；整列来了再比
+                None => self.wanted.push(ServerboundLevelChunkWanted { pos: [at.0, at.1] }),
+            }
+        }
+    }
+
+    /// 整列有了：换上，说有了这一列。返回换上的样子。
+    fn place(&mut self, at: Col, mut col: Column, climate: Climate) -> Arc<Column> {
         // 没确认的格子：记下新的，画面上还是自己改的
+        let mut mine = Vec::new();
         for (p @ [x, y, z], known) in self.pending.of_column(at) {
             let (x, z) = ((x & 15) as usize, (z & 15) as usize);
             *known = col.get(x, y, z);
             if let Some((old, _)) = self.cols.get(&at) {
-                col.set(p[0] as usize & 15, y, z, old.get(x, y, z));
+                let id = old.get(x, y, z);
+                col.set(p[0] as usize & 15, y, z, id);
+                mine.push((p, id));
             }
+        }
+        if !mine.is_empty() {
+            self.learned.push(Learned::Cells(mine));
         }
         self.flush();
         let col = Arc::new(col);
@@ -231,7 +369,7 @@ impl Chunks {
             self.edited = differences(at, &old, &col);
             self.flush();
         }
-        Ok(())
+        col
     }
 
     fn update(&mut self, u: Update) -> Result<(), WireError> {
@@ -255,6 +393,13 @@ impl Chunks {
             }
         };
         let blocks = self.inbox.update(&u)?;
+        if let Some(m) = self.making.get_mut(&at) {
+            m.later.extend(&blocks);
+        }
+        // 手里还没有这一列：不会从 `out` 里出来
+        if !self.cols.contains_key(&at) && !blocks.is_empty() {
+            self.learned.push(Learned::Cells(blocks.clone()));
+        }
         for (p, id) in blocks {
             // 自己改过、还没确认的只记下来
             if !self.pending.update(p, id) {
@@ -266,6 +411,7 @@ impl Chunks {
 
     fn forget(&mut self, at: Col) {
         self.inbox.forget(at);
+        self.making.remove(&at);
         self.pending.forget(at);
         self.flush();
         if self.cols.remove(&at).is_some() {

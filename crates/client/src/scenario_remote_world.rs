@@ -129,6 +129,7 @@ pub(crate) struct Remote {
     pub(crate) c: Controller,
     st: Streamer,
     lod: LodStreamer,
+    pub(crate) far: crate::far::Far,
     fx: crate::fx::Fx,
     /// 网络线程在它手里，要比连接后丢。
     _online: Multiplayer,
@@ -174,7 +175,7 @@ impl Remote {
         // 占位的位置和模式都和服务器的不同，要由服务器改过来
         let mut c = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Survival);
         c.join(s.connection, s.replica);
-        let mut r = Remote { c, st, lod, fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
+        let mut r = Remote { c, st, lod, far: Default::default(), fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
         r.wait(server, "脚下的区块到了，开始走刻", |_, r| r.c.replica.position.placed && r.st.column_loaded(r.pos().x.floor() as i32, r.pos().z.floor() as i32));
         r
     }
@@ -184,6 +185,7 @@ impl Remote {
         let c = &mut self.c;
         let changes = c.local.chunks(&mut self.st.store, &mut c.replica);
         let loads: Vec<_> = changes.iter().filter_map(|c| if let Change::Load(k, _) = c { Some(*k) } else { None }).collect();
+        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, &changes, 0);
         self.st.receive(changes);
         for k in loads {
             if let Some(climate) = self.c.replica.chunk.climate(k.0, k.1) {
@@ -787,4 +789,27 @@ fn 冻结以后才进来() {
     assert_eq!((t.rate(), t.is_frozen()), (10.0, true));
     let (a, b) = times(&server, &alice);
     assert_eq!(a, b);
+}
+
+// ---------------------------------------------------------------- 世界边界
+
+// net-hud / 世界边界发给客户端 / 联机时被挡住
+#[test]
+fn 边界挡住自己() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let from = alice.settle(&mut server);
+    server.execute_console(&format!("worldborder center {} {}", from.x, from.z));
+    // 他站在一格正中，这么宽四条边都落在整格上：墙是往外取整的
+    server.execute_console("worldborder set 9");
+    alice.wait(&mut server, "边界到了", |_, r| r.c.game.lv.border.size() == 9.0);
+    let told = alice.c.replica.position.teleport;
+    alice.c.act(Act::Forward, true);
+    (0..60).for_each(|_| alice.frame(&mut server));
+    let at = alice.pos();
+    let away = (at - from).abs().max_element();
+    assert!((3.0..5.0).contains(&away), "走到边上停下，走了 {away}");
+    assert!(alice.c.game.lv.border.bounds().has(at.x, at.z), "还在里面：{at}");
+    assert_eq!(alice.c.replica.position.teleport, told, "没有被拉回");
 }

@@ -1,9 +1,10 @@
-//! 时间、天气和刻速。照 `ServerClockManager`、`ServerLevel.advanceWeatherCycle`、`ServerTickRateManager`。
+//! 时间、天气、刻速和边界。照 `ServerClockManager`、`ServerLevel.advanceWeatherCycle`、`ServerTickRateManager`。
 
 use game::Game;
 use protocol::ConnectionHandle;
 use protocol::game::commands::{ClientboundTickingState, ClientboundTickingStep};
 use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, ClockNetworkState, GameEventType};
+use sim::border::Border;
 use sim::tickrate::TickRate;
 use std::collections::BTreeMap;
 
@@ -29,6 +30,8 @@ pub struct Seen {
     ran: bool,
     /// 他那边世界的刻数。
     game_time: i64,
+    /// 他那边的边界，None = 还没发过。
+    border: Option<Border>,
 }
 
 /// 包里的时刻拆成整数和小数两段。
@@ -48,13 +51,17 @@ impl Seen {
             *now += *rate as f64;
         }
         self.tick_rate.tick();
-        self.game_time += self.tick_rate.runs() as i64;
+        if self.tick_rate.runs() {
+            self.game_time += 1;
+            self.border.iter_mut().for_each(Border::tick);
+        }
     }
 
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
         let stopped = self.rate(game, to);
         self.time(game, to, ticked, stopped);
         self.weather(game, to);
+        super::border::send(&mut self.border, &game.lv.border, to);
     }
 
     /// 返回世界是不是刚停下（冻结了，或者要走的几刻走完了）。

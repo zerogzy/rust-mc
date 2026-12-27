@@ -2015,6 +2015,7 @@ dependencies = [
 name = "jvmbridge"
 version = "0.1.0"
 dependencies = [
+ "game",
  "glam",
  "jni 0.21.1",
  "libloading",

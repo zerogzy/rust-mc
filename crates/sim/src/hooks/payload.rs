@@ -9,9 +9,10 @@
 use super::command::PlayerRef;
 use super::{Actor, Cmd, Ctx, Hooks, Registrar};
 use crate::level::{Level, View};
+use glam::DVec3;
 use std::any::Any;
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use world::Identifier;
 
 /// 一条消息的内容，类型已经擦掉。
@@ -36,13 +37,74 @@ impl PayloadFlow {
 }
 
 /// 服务端发的给谁。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PayloadTarget {
     /// 玩家的名字。
     Player(String),
-    /// 处理器正在处理的那条消息是谁发来的，就给谁。
+    /// 正在处理谁的事（他发来的消息、他引起的事件），就给谁。
     Sender,
     All,
+    /// 离 `at` 比 `radius` 近的（`PacketDistributor.sendToPlayersNear`）；`radius` 是 None 时是手里有 `at` 那一列区块的
+    /// （`sendToPlayersTrackingChunk`）。`but` = 除了谁。
+    Around { at: DVec3, radius: Option<f64>, but: Option<But> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum But {
+    /// 同 [`PayloadTarget::Sender`]。
+    Sender,
+    Player(String),
+}
+
+/// 注册过的消息。第一次读之前都还能登记：走桥的模组在配置加载以后才登记（openspec 变更 bridge-payloads），那时 `Hooks` 已经建好。
+pub(crate) struct Types {
+    /// 读过以后是 None。
+    draft: Mutex<Option<Vec<PayloadType>>>,
+    done: OnceLock<Vec<PayloadType>>,
+}
+
+impl Default for Types {
+    fn default() -> Self {
+        Self { draft: Mutex::new(Some(Vec::new())), done: OnceLock::new() }
+    }
+}
+
+impl Types {
+    fn draft(&self) -> std::sync::MutexGuard<'_, Option<Vec<PayloadType>>> {
+        self.draft.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn get(&self) -> &[PayloadType] {
+        self.done.get_or_init(|| self.draft().take().unwrap_or_default())
+    }
+
+    /// 返回它的序号，和名字有没有重；`strict` 时重名是错误，不登记。
+    fn add(&self, t: PayloadType, strict: bool) -> Result<(usize, bool), String> {
+        let mut draft = self.draft();
+        let Some(all) = &mut *draft else { return Err(format!("消息 {} 登记得太晚，消息表已经在用了", t.name)) };
+        let again = all.iter().any(|p| p.name == t.name);
+        if strict && again {
+            return Err(format!("消息 {} 已经注册过了", t.name));
+        }
+        all.push(t);
+        Ok((all.len() - 1, again))
+    }
+}
+
+/// `Hooks` 建好以后还能登记消息，到消息表第一次被读为止（[`Registrar::late_payloads`]）。
+#[derive(Clone)]
+pub struct LatePayloads {
+    types: Arc<Types>,
+    queue: Queue,
+}
+
+impl LatePayloads {
+    /// 名字用 `t.name`，不管是哪个命名空间。重名、登记得太晚时是错误，什么也不登记。
+    pub fn register<T: Send + Sync + 'static>(&self, t: PayloadType) -> Result<Payload<T>, String> {
+        let name = t.name;
+        let (kind, _) = self.types.add(t, true)?;
+        Ok(Payload { name, kind, queue: self.queue.clone(), _t: std::marker::PhantomData })
+    }
 }
 
 /// 发出、还没送走的消息：第一个数是这种消息在 `Hooks` 里的序号。不同种类之间也按发出的先后。
@@ -118,7 +180,12 @@ impl<T: Send + Sync + 'static> Payload<T> {
 
     /// 服务端发给所有玩家（`PacketDistributor.sendToAllPlayers`）。
     pub fn send_to_all_players(&self, value: T) {
-        lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::All, Arc::new(value)));
+        self.send_to(PayloadTarget::All, value);
+    }
+
+    /// 服务端发给 `to`。
+    pub fn send_to(&self, to: PayloadTarget, value: T) {
+        lock(&self.queue).to_client.push_back((self.kind, to, Arc::new(value)));
     }
 }
 
@@ -127,30 +194,34 @@ impl Registrar<'_> {
     /// 同一个名字登记两次由 `build` 报错，报错里含有这个名字；`t.name` 不用填。
     pub fn payload_type<T: Send + Sync + 'static>(&mut self, path: &str, mut t: PayloadType) -> Payload<T> {
         let id = self.own_id("消息", path).unwrap_or(Identifier::AIR);
-        if id != Identifier::AIR && self.hooks.payloads.iter().any(|p| p.name == id) {
-            self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
-        }
         if t.version.trim().is_empty() {
             self.errors.push(format!("模组 {} 注册消息 {id}：没有写版本", self.mod_id));
         }
         t.name = id;
         // 重名时也占一个序号（build 会报错，不会真用到），句柄和处理器的序号总是对得上
-        let kind = self.hooks.payloads.len();
-        self.hooks.payloads.push(t);
+        let (kind, again) = self.hooks.payloads.add(t, false).expect("注册期间没有人读消息表");
+        if id != Identifier::AIR && again {
+            self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
+        }
         Payload { name: id, kind, queue: self.hooks.payload_queue.clone(), _t: std::marker::PhantomData }
+    }
+
+    /// 留到 `Hooks` 建好以后再登记消息用（加载配置时，[`Self::on_config_dir`]）。
+    pub fn late_payloads(&self) -> LatePayloads {
+        LatePayloads { types: self.hooks.payloads.clone(), queue: self.hooks.payload_queue.clone() }
     }
 }
 
 impl Hooks {
-    /// 注册过的消息，按注册顺序；下标就是序号。
+    /// 注册过的消息，按注册顺序；下标就是序号。读过以后不能再登记。
     pub fn payload_types(&self) -> &[PayloadType] {
-        &self.payloads
+        self.payloads.get()
     }
 
     /// 取走客户端发出的（联机时由客户端编码以后发给服务器）。
     pub fn take_payloads_to_server(&self) -> Vec<(usize, PayloadValue)> {
         // 每刻都调，平常是空的
-        if self.payloads.is_empty() {
+        if self.payload_types().is_empty() {
             return Vec::new();
         }
         lock(&self.payload_queue).to_server.drain(..).collect()
@@ -158,24 +229,29 @@ impl Hooks {
 
     /// 取走服务端发出的。
     pub fn take_payloads_to_client(&self) -> Vec<(usize, PayloadTarget, PayloadValue)> {
-        if self.payloads.is_empty() {
+        if self.payload_types().is_empty() {
             return Vec::new();
         }
         lock(&self.payload_queue).to_client.drain(..).collect()
     }
 
-    /// 刚处理完 `sender` 发来的一条：处理器回的写上是给谁。单进程里只有一个人，不用调。
+    /// 刚处理完 `sender` 的事：给"正在处理的玩家"的写上是给谁。换人之前调（`Game::as_player`）。
     pub fn address_replies(&self, sender: &str) {
+        if self.payload_types().is_empty() {
+            return;
+        }
         for (_, to, _) in &mut lock(&self.payload_queue).to_client {
-            if *to == PayloadTarget::Sender {
-                *to = PayloadTarget::Player(sender.to_owned());
+            match to {
+                PayloadTarget::Sender => *to = PayloadTarget::Player(sender.to_owned()),
+                PayloadTarget::Around { but: Some(but), .. } if *but == But::Sender => *but = But::Player(sender.to_owned()),
+                _ => {}
             }
         }
     }
 
     /// 客户端收到一条：交给它的处理器。
     pub fn handle_client_payload(&self, kind: usize, value: &PayloadValue) {
-        if let Some(t) = self.payloads.get(kind)
+        if let Some(t) = self.payload_types().get(kind)
             && let Some(h) = &t.on_client
         {
             let _blame = Blame(t.name);
@@ -214,7 +290,7 @@ pub fn deliver_payloads(lv: &mut Level, view: &dyn View, actor: &Actor) -> Vec<C
 /// 送达一条：建上下文（和 `Level::fire` 一样带世界、玩家、方块实体的附件）、调处理器。
 pub fn deliver_payload(lv: &mut Level, view: &dyn View, actor: &Actor, kind: usize, value: &PayloadValue) -> Vec<Cmd> {
     let hooks = lv.hooks.clone();
-    let Some(t) = hooks.payloads.get(kind) else { return Vec::new() };
+    let Some(t) = hooks.payload_types().get(kind) else { return Vec::new() };
     let Some(handler) = &t.on_server else { return Vec::new() };
     let (rng, out) = {
         let mut ctx = Ctx::new(view, lv.world_info(), &lv.census, lv.hook_rng, 1).with_data(lv.sources(Some(actor)));

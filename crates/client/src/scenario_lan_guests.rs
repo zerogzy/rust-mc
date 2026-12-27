@@ -18,6 +18,7 @@ use protocol::game::player::{PlayerActionAction, ServerboundPlayerAction, Server
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use protocol::{ClientConnection, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols};
 use server::LanOptions;
+use server::world::recipe::{Here, Recipe};
 use sim::Blocks;
 use sim::item::Stack;
 use sim::mob::PLAYER;
@@ -46,6 +47,8 @@ const NEAR: DVec3 = DVec3::new(4.5, 64.0, 0.5);
 /// 离房主一千格的地方，和它在哪一列。
 const FAR: DVec3 = DVec3::new(1000.5, 64.0, 0.5);
 const FAR_COL: Col = (62, 0);
+/// 房主的世界的种子，会发给来客（openspec 变更 gen-handshake）。
+const SEED: i64 = 77;
 
 /// 来客用的网络线程，各条测试共用。
 static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).unwrap());
@@ -74,7 +77,10 @@ impl Guest {
         options.information.view_distance = 12;
         let connection = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
         assert!(!connection.handle().is_memory_connection(), "前提：来客走网络");
-        Guest { connection, replica: Replica::default(), me: Player::new(DVec3::ZERO, GameMode::Creative), goal: None }
+        let mut replica = Replica::default();
+        // 和房主的一样，不读这台机器上装着的
+        replica.generator.here = Some(Here::default());
+        Guest { connection, replica, me: Player::new(DVec3::ZERO, GameMode::Creative), goal: None }
     }
 
     /// 客户端的一刻：收包进副本，照做传送，报自己走到哪了。
@@ -155,7 +161,7 @@ impl Rig {
         let ears = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let mut options = LanOptions::new(GameProfile::offline(sim::hooks::command::PLAYER_NAME), "World".into());
         (options.ip, options.announce) = (Ipv4Addr::LOCALHOST.into(), ears.local_addr().unwrap());
-        c.set_lan(options);
+        c.set_lan(options, Recipe::new(SEED, st.terrain(), Here::default()));
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut r = Rig { c, st, lod, fx, drawn: Meshes::default(), forced: HashSet::new(), guest: None, frames: 0, _ears: ears };
         r.wait("房主的世界加载好、开始走刻", |r| r.c.game.ticks > 0);
@@ -523,6 +529,35 @@ impl ChunkGenerator for Late {
     fn grounds(&self, x0: i32, z0: i32, step: i32, n: usize) -> Option<Vec<Ground>> {
         self.flat.grounds(x0, z0, step, n)
     }
+}
+
+// gen-handshake / 服务器决定给不给种子 / 局域网来客
+#[test]
+fn 来客收到种子() {
+    let mut r = Rig::new(Terrain::flat());
+    r.wait("来客的地形建好了，房主知道", |r| r.c.local.server.players.iter().any(|p| p.seen.chunk.generates));
+    assert!(r.guest().replica.generator.terrain().is_some());
+    assert!(!r.c.replica.generator.offered(), "房主自己收到了种子");
+
+    // 游戏里的那一份是打开世界时给的
+    let options = crate::options::Options::default();
+    let cfg = crate::session::Config {
+        root: std::path::Path::new(""),
+        view: 2,
+        lod_levels: 0,
+        pools: POOLS.clone(),
+        options: &options,
+        seed: SEED,
+        preset: "minecraft:flat",
+        settings: None,
+        bench: false,
+        eye: 0.0,
+        start: None,
+        time: None,
+        hooks: sim::hooks::Hooks::shared_empty(),
+    };
+    let o = crate::session::open(&cfg, None, None, "").unwrap_or_else(|e| panic!("{e}"));
+    assert!(o.recipe.is_some(), "超平坦的世界能给");
 }
 
 // open-to-lan / 开放时世界不停 / 房主在等地形

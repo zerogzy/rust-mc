@@ -192,8 +192,9 @@ impl Gui {
                     }
                 }
             }
-            let w = self.line_width(&bar.name);
-            self.line(cv, &bar.name, mid - (w / 2.0).floor(), y - 9.0, true);
+            let (name, color) = self.shown(&bar.name);
+            let w = self.coded_width(&name);
+            self.coded(cv, &name, mid - (w / 2.0).floor(), y - 9.0, color, true);
         }
         self.bars = b;
     }

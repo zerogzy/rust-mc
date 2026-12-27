@@ -1,18 +1,23 @@
 //! 每一类状态怎么同步给玩家，一类一个文件，文件名和 `protocol::game` 的一样（openspec 变更 embedded-server D3）。
 //! 接一类：在这里加一个文件、[`Seen`] 加一个字段；客户端的那一半在 `client/src/replica/`。
 
+pub mod advancement;
 pub mod block_entity;
+pub mod border;
 pub mod chunk;
 pub mod commands;
 pub mod entity;
+pub mod far;
 pub mod interest;
 pub mod inventory;
 pub mod item;
 pub mod level;
+pub mod map;
 pub mod object;
 pub mod own;
 mod patch;
 pub mod player;
+pub mod scoreboard;
 pub mod walk;
 
 use game::Game;
@@ -27,8 +32,11 @@ pub struct Seen {
     pub item: item::Seen,
     pub object: object::Seen,
     pub player: player::Seen,
+    pub scoreboard: scoreboard::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
+    /// 同上。
+    pub map: map::Seen,
     /// 不在 [`Self::send`] 里发：要区块数据，见 `Server::send_chunks`。
     pub chunk: chunk::Seen,
     /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。
@@ -55,5 +63,6 @@ impl Seen {
         self.item.send(game, to, ticked, &near);
         self.object.send(game, to, &near);
         self.player.send(game, to, &near);
+        self.scoreboard.send(game, to);
     }
 }

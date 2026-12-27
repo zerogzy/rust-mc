@@ -113,6 +113,19 @@ impl ChunkGenerator for Flat {
     }
 }
 
+/// 不知道是什么样：什么都说还没到。
+struct Unknown;
+
+impl ChunkGenerator for Unknown {
+    fn column(&self, _cx: i32, _cz: i32, _open: u128) -> Option<Arc<Column>> {
+        None
+    }
+
+    fn grounds(&self, _x0: i32, _z0: i32, _step: i32, _n: usize) -> Option<Vec<Ground>> {
+        None
+    }
+}
+
 impl Terrain {
     pub fn new(preset: Identifier, stem: LevelStem, generator: Box<dyn ChunkGenerator>) -> Self {
         Self { preset, stem, generator }
@@ -123,10 +136,11 @@ impl Terrain {
         Self::new(flat_id(), LevelStem { dimension: DimensionType::tall(), generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat))
     }
 
-    /// 连着别的服务器时占位的：高度是服务器说的，自己不生成（[`crate::chunks::ChunkStore::receives`]）。
+    /// 连着别的服务器时占位的：高度是服务器说的，自己不生成（[`crate::chunks::ChunkStore::receives`]），问它要什么都是
+    /// 「还没到」。地图照样会来问，所以不能拿平地充数。
     pub fn elsewhere(height: LevelHeight) -> Result<Self, String> {
         let dimension = DimensionType::new(flat_id(), height.min_y(), height.height())?;
-        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat)))
+        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Unknown)))
     }
 
     /// 从哪个预设建的。

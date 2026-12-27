@@ -23,10 +23,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use glam::{DVec3, IVec3};
 use serde_json::{Value, json};
 use sim::player::GameMode;
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 use crate::App;
 use crate::gui::menu::{Do, Field, Page};
@@ -98,7 +96,7 @@ impl App {
     }
 
     /// 每帧调。
-    pub(crate) fn accept_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn accept_play(&mut self, el: &Quit) {
         let ready = self.renderer.is_some() && self.gui.is_some() && (self.menu.is_some() || self.in_world && self.load_done.is_some());
         let Some(mut p) = self.accept_play.take_if(|_| ready) else { return };
         if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut())
@@ -140,7 +138,7 @@ impl App {
     }
 
     /// 返回 None = 还要几帧，做完再回。
-    fn accept_line(&mut self, el: &ActiveEventLoop, p: &mut AcceptPlay, line: &str) -> Result<Option<Value>, String> {
+    fn accept_line(&mut self, el: &Quit, p: &mut AcceptPlay, line: &str) -> Result<Option<Value>, String> {
         let (what, rest) = line.split_once(' ').unwrap_or((line, ""));
         let done = Ok(Some(json!({})));
         match what {
@@ -216,7 +214,7 @@ impl App {
         done
     }
 
-    fn accept_step(&mut self, el: &ActiveEventLoop, s: &Step) -> Result<(), String> {
+    fn accept_step(&mut self, el: &Quit, s: &Step) -> Result<(), String> {
         match s {
             Step::Open(page) => {
                 // 直连页会填好上次的地址，这里每次重新填
@@ -225,7 +223,7 @@ impl App {
             }
             Step::Address(a) => {
                 self.click_do(el, Do::Field(Field::ServerIp))?;
-                self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(a.clone())));
+                self.window_event(el,WindowEvent::Ime(Ime::Commit(a.clone())));
                 Ok(())
             }
             Step::Click(id) => self.click_do(el, *id),
@@ -255,13 +253,16 @@ impl App {
         }
         let g = &self.camera.game;
         let screen = self.gui.as_ref().and_then(|g| g.screen.as_ref());
+        let block = sim::Blocks::block(&crate::WorldView(&self.streamer), at.x, at.y, at.z);
         let world = json!({
             "said": self.gui.iter().flat_map(|g| g.chat.said().take(50)).collect::<Vec<_>>(),
             "pos": g.player.pos.to_array(),
             "health": g.player.vitals.health,
             "mode": match g.player.mode { GameMode::Survival => "survival", GameMode::Creative => "creative", GameMode::Spectator => "spectator" },
             "held": g.inv.selected_stack().map(|s| s.name()),
-            "block": world::blocks::reg().block(sim::Blocks::block(&crate::WorldView(&self.streamer), at.x, at.y, at.z)).name,
+            "block": world::blocks::reg().block(block).name,
+            // 门、活板门开着没有，别的是 null
+            "open": world::blocks::reg().get(block, "open"),
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
             // 手里的枪有几发，不是枪是 0
@@ -273,6 +274,13 @@ impl App {
             "others": self.accept_others(),
             // 画面里别人挖的裂纹：哪一格、第几阶段
             "cracks": self.camera.replica.cracks.list(None, g.player.pos, gfx::terrain::MAX_CRACKS).into_iter().map(|(p, stage)| (p.to_array(), stage)).collect::<Vec<_>>(),
+            // 收到过的地图：画面的指纹、画了几个像素、有几个展示框的标记
+            "maps": self.camera.replica.maps.all().map(|m| {
+                let mut h = std::hash::DefaultHasher::new();
+                std::hash::Hash::hash(&m.pixels, &mut h);
+                let print = format!("{:016x}", std::hash::Hasher::finish(&h));
+                json!({ "print": print, "painted": m.pixels.iter().filter(|p| **p != 0).count(), "frames": m.marks.iter().filter(|d| d.ty == crate::things::FRAME).count() })
+            }).collect::<Vec<_>>(),
             // 对局域网开放着的端口
             "port": g.lan.port(),
         });

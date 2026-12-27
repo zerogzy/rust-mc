@@ -12,6 +12,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+mod known;
+
+use known::Known;
+pub use known::Learned;
+
 /// 一列里改过的方块：列内下标（x | z<<4 | y<<8）→ 方块。
 pub type ColumnEdits = HashMap<u32, BlockId>;
 
@@ -62,6 +67,8 @@ enum Done {
     Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>),
     /// 远处改过的列：地表变化。
     Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
+    /// 接收方比完了一列：哪一列，第几次，全部改动。
+    Known((i32, i32), u64, Option<ColumnEdits>),
 }
 
 /// 一个加载中心：在哪一列，水平速度（格/秒）。
@@ -123,6 +130,7 @@ pub struct ChunkStore {
     pub spawned: Vec<crate::generator::Mob>,
     /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
     pub receives: bool,
+    known: Known,
 }
 
 /// 半径 view+2 以内的列偏移，按距离排好（网格化和光照要用到四周 8 列，所以多留两圈）。
@@ -242,6 +250,7 @@ impl ChunkStore {
             tops_at: None,
             spawned: Vec::new(),
             receives: false,
+            known: Known::default(),
         }
     }
 
@@ -264,6 +273,7 @@ impl ChunkStore {
                     self.touched.insert(*k);
                 }
                 self.changed.extend(blocks.iter().map(|([x, y, z], _)| [x >> 4, y >> 4, z >> 4]));
+                self.changed_here(blocks);
             }
         }
     }
@@ -384,9 +394,6 @@ impl ChunkStore {
     /// 前面有人走了、后面的往前挪也只是重排一次先后。
     pub fn update_all(&mut self, centers: &[Center]) {
         profile::zone!("stream_update");
-        if self.receives {
-            return;
-        }
         let mut moved = centers.len() != self.centers.len();
         self.centers.truncate(centers.len());
         for (i, c) in centers.iter().enumerate() {
@@ -445,11 +452,22 @@ impl ChunkStore {
                 Done::Tops(x, z, tops) => {
                     self.tops_inflight -= 1;
                     match tops {
-                        Some(v) => self.top_changes.extend(v),
+                        // 算的时候又改了：手里有这一列就以它为准
+                        Some(v) => self.top_changes.extend(v.into_iter().map(|(bx, bz, y, id)| match self.cols.get(&(x, z)).and_then(|s| s.data.as_ref()) {
+                            Some(d) => {
+                                let (y, id) = d.top((bx & 15) as usize, (bz & 15) as usize);
+                                (bx, bz, y, id)
+                            }
+                            None => (bx, bz, y, id),
+                        })),
                         None => self.tops.push((x, z)),
                     }
                 }
+                Done::Known(c, serial, edits) => self.compared(c, serial, edits),
             }
+        }
+        if self.receives {
+            return;
         }
 
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
@@ -649,6 +667,11 @@ impl ChunkStore {
     /// 一列的方块（带玩家改动和挖开后露出来的矿）。None = 还没加载（不是空气）。给物理线程读地形用。
     pub fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
+    }
+
+    /// 这一列是不是用现在这组地物生成的：拿到同一个种子的人自己生成，得到的一样。
+    pub fn is_current(&self, c: (i32, i32)) -> bool {
+        self.generated.is_current(c)
     }
 
     /// 有数据的全部列。

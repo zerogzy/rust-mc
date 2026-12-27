@@ -20,8 +20,8 @@ use game::show::Show;
 use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
-use protocol::game::chat::ClientboundPlayerInfoRemove;
-use protocol::game::chunk::ServerboundChunkBatchReceived;
+use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
 use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
@@ -29,7 +29,7 @@ use protocol::{
 use sim::collide::Blocks;
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
-use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
+use sim::hooks::{But, Hooks, PayloadTarget, PayloadValue};
 use sim::uses::Menu;
 use std::sync::Arc;
 use std::time::Duration;
@@ -205,6 +205,24 @@ impl Server {
                         }
                         continue;
                     }
+                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.generates = true;
+                        }
+                        continue;
+                    }
+                    if let Some(f) = packet.get::<ServerboundLevelFar>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.look_far(f.distance);
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelChunkWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.wanted((w.pos[0], w.pos[1]));
+                        }
+                        continue;
+                    }
                     match action::read(packet) {
                         Some(Ok(up)) => {
                             self.inbox.push((connection.clone(), Incoming::Act(up)));
@@ -356,9 +374,25 @@ impl Server {
     pub fn chat(&mut self, game: &mut Game) {
         let mut lines = Vec::new();
         let mut titles = Vec::new();
+        let mut hints = Vec::new();
         for p in self.players.iter().filter(|p| p.id.is_some()) {
-            p.turn(game, |g| (lines.append(&mut g.cmd.chat), titles.append(&mut g.cmd.titles)));
-            let packets = lines.drain(..).map(|(text, color)| Arc::new(chat::system(chat::line(text, color))) as AnyPacket).chain(titles.drain(..).map(chat::title));
+            p.turn(game, |g| {
+                lines.append(&mut g.cmd.chat);
+                titles.append(&mut g.cmd.titles);
+                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
+                if !p.connection.is_memory_connection() {
+                    hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
+                    hints.extend(g.hands_on.note.take());
+                }
+                let toasts = g.cmd.engine.take_toasts();
+                if !toasts.is_empty() {
+                    let _ = p.connection.send(crate::sync::advancement::write(toasts, &g.lv));
+                }
+            });
+            for h in hints.drain(..) {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&h), overlay: true });
+            }
+            let packets = lines.drain(..).map(|t| Arc::new(chat::system(chat::component(&t))) as AnyPacket).chain(titles.drain(..).map(|t| chat::title(&t)));
             for packet in packets {
                 // 发不出去的已经断了，下一刻会收到他离开的事件；下同
                 let _ = p.connection.send_any(packet.clone());
@@ -496,6 +530,9 @@ impl Server {
                 seen.send(g, &p.connection, ticked, range);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
+                    if ticked {
+                        seen.map.send(g, &p.connection);
+                    }
                     // 单人的界面自己从 `Game` 里取
                     if !p.connection.is_memory_connection() && !g.ui_out.is_empty() {
                         payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
@@ -505,19 +542,28 @@ impl Server {
             p.seen = seen;
         }
         self.send_own(game, ticked);
-        self.send_payloads(&game.lv.hooks);
+        self.send_payloads(game);
     }
 
     /// 模组攒着的消息发出去。对端没有这一种（可选的）就不发给他。
-    fn send_payloads(&mut self, hooks: &Hooks) {
+    fn send_payloads(&mut self, game: &Game) {
+        let hooks = &game.lv.hooks;
+        // 换人之前就写上了名字，剩下的是现在这个人的
+        hooks.address_replies(&game.cmd.me.name);
         for (kind, to, value) in hooks.take_payloads_to_client() {
             for p in &self.players {
                 let local = self.embedded && p.id == Some(sim::mob::PLAYER);
+                let named = |name: &String| p.profile.name == *name || local && game.cmd.me.name == *name;
                 let his = match &to {
                     PayloadTarget::All => true,
-                    PayloadTarget::Player(name) => p.profile.name == *name,
-                    // 网络上来的办完就写上了名字，剩下的是房主自己发的
-                    PayloadTarget::Sender => local,
+                    PayloadTarget::Player(name) => named(name),
+                    PayloadTarget::Sender | PayloadTarget::Around { but: Some(But::Sender), .. } => unreachable!("上面都写上了名字"),
+                    PayloadTarget::Around { but: Some(But::Player(name)), .. } if named(name) => false,
+                    PayloadTarget::Around { at, radius: Some(r), .. } => {
+                        p.id.and_then(|id| game.body_of(id)).is_some_and(|b| b.pos.distance_squared(*at) < r * r)
+                    }
+                    // 房主手里的比他看得到的多，多收不要紧
+                    PayloadTarget::Around { at, radius: None, .. } => local || p.seen.chunk.sender.sent(((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4)),
                 };
                 if his && local {
                     self.to_local.push((kind, value.clone()));
