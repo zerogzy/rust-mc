@@ -1,7 +1,7 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
-use crate::action::{self, Upstream};
+use crate::action::{self, Page, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::lan::Lan;
@@ -27,6 +27,7 @@ use protocol::{
 use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
 use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
+use sim::uses::Menu;
 use std::sync::Arc;
 use std::time::Duration;
 use world::BlockId;
@@ -47,6 +48,8 @@ pub struct ServerPlayer {
     pub seen: Seen,
     /// 等着确认的挖和放。
     acks: Acks,
+    /// 替他打开的、不是容器的界面。
+    page: Option<Page>,
     /// 他说的，下一次攻击时画面上的生物在第几刻；0 = 没说。
     aimed: f64,
     /// 他的玩家列表里有谁。
@@ -187,7 +190,7 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), aimed: 0.0, listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -242,7 +245,10 @@ impl Server {
                 Incoming::Say(request) => request,
                 Incoming::Act(up) => {
                     if let Some(who) = p.id {
-                        game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                        game.as_player(who, |g| match up.action {
+                            Action::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
+                            _ => action::handle(up, g, w, &mut p.seen.inventory),
+                        });
                     }
                     continue;
                 }
@@ -250,6 +256,7 @@ impl Server {
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
+                            Got::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
                             // 枪的时刻写在 `GunAct::Fire` 里，`accept` 的只管近战
                             Got::Gun(act) => {
                                 if let Some(action) = play::accept(g, Action::Gun(act), 0.0, &*w) {
@@ -462,6 +469,10 @@ impl Server {
                 seen.send(g, &p.connection, ticked, range);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
+                    // 单人的界面自己从 `Game` 里取
+                    if !p.connection.is_memory_connection() && !g.ui_out.is_empty() {
+                        payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
+                    }
                 }
             });
             p.seen = seen;
@@ -543,6 +554,29 @@ impl Server {
     /// （openspec 变更 block-entity-sync）。每次都把世界里的全比一遍，一刻一次就够。
     pub fn send_block_entities(&mut self, lv: &sim::level::Level, store: &ChunkStore) {
         self.block_entities.send(lv, store, &mut self.players);
+    }
+
+    /// 紧跟在 [`Self::send_block_entities`] 后面，走同一条通道：告示牌上原来的字先到（`ServerPlayer.openTextEdit`）。
+    /// `opened` = 这一刻谁打开了什么（[`action::opened`]），`at` = 那一格是什么方块。走远了、方块换了的页面顺便关掉。
+    pub fn open_pages(&mut self, game: &Game, opened: Vec<(u32, Menu)>, at: impl Fn(IVec3) -> BlockId) {
+        for p in &mut self.players {
+            let body = p.id.and_then(|id| game.body_of(id));
+            p.page = p.page.filter(|q| body.is_some_and(|b| q.valid(b, at(q.menu.pos()))));
+        }
+        for (id, menu) in opened {
+            // 别人正在写的告示牌打不开（`SignBlock.otherPlayerIsEditingSign`）
+            let taken = |p: &ServerPlayer| p.id != Some(id) && p.page.is_some_and(|q| matches!((q.menu, menu), (Menu::Sign(a, _), Menu::Sign(b, _)) if a == b));
+            if self.players.iter().any(taken) {
+                continue;
+            }
+            let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { continue };
+            let (page, packet) = Page::open(menu, at(menu.pos())).unzip();
+            p.page = page;
+            if let Some(packet) = packet {
+                // 发不出去的已经断了
+                let _ = p.connection.send_any(packet);
+            }
+        }
     }
 
     pub fn listener(&self)-> &ServerConnectionListener {

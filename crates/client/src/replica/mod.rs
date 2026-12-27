@@ -21,8 +21,10 @@ use crate::interact::EditWorld;
 use ::game::Action;
 use ::game::guns::GunAct;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
+use server::payloads::Down;
+use sim::uses::Menu;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
@@ -116,6 +118,16 @@ impl Replica {
     }
 }
 
+/// 引擎自己的模组消息（openspec 变更 net-screens D4）：处理器拿到的对象是 [`deliver`] 传的副本。
+pub fn down(d: Down, ctx: &mut PayloadContext) {
+    let Some(to) = ctx.host::<Replica>() else { return };
+    match d {
+        Down::Out(list) => to.inventory.outs.extend(list),
+        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
+        Down::Reverted(r) => to.reverted.push(r),
+    }
+}
+
 /// 收这条连接上的包写进副本，该回的回掉；服务器发的不对就断开。单人和联机都用它。
 pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     connection.tick(&mut ());
@@ -143,12 +155,14 @@ pub struct Local {
     guests: Vec<(u32, View)>,
     /// 上次给来客发区块是第几刻。
     paced: Option<u64>,
+    /// 来客打开了什么界面（`server::action::opened`），等 [`Self::block_entities`] 告诉他们。
+    pub opened: Vec<(u32, Menu)>,
 }
 
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None })
+        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
     }
 
     /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
@@ -227,6 +241,7 @@ impl Local {
     pub fn block_entities(&mut self, game: &Game, store: &ChunkStore, to: &mut Replica) {
         if !self.remote {
             self.server.send_block_entities(&game.lv, store);
+            self.server.open_pages(game, std::mem::take(&mut self.opened), |p| store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
             deliver(&mut self.connection, to);
         }
     }

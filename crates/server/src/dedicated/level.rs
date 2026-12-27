@@ -12,6 +12,7 @@ use sim::gamerules::Difficulty;
 use sim::hooks::Hooks;
 use sim::hooks::command::PermissionLevel;
 use sim::player::GameMode;
+use sim::uses::Menu;
 use world::chunks::Center;
 use world::wire::View;
 
@@ -63,6 +64,8 @@ pub(super) struct Level {
     pub edit: StoreEdit,
     /// 刚走完的一刻里的声音、粒子和枪的表现，等 [`crate::Server::effects_of`] 取走。
     pub round: Round,
+    /// 这一刻里谁打开了什么界面，等 [`crate::Server::open_pages`] 取走。
+    pub opened: Vec<(u32, Menu)>,
     /// 玩家最多看多远（`view-distance`）。
     pub view: i32,
     save: Option<Save>,
@@ -113,7 +116,7 @@ impl Level {
         engine.set_function_level(permission(p.function_permission_level));
         engine.reload(&setup.hooks);
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
+        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
         if created {
             level.save();
         }
@@ -157,7 +160,7 @@ impl Level {
             }
         }
         self.round = self.game.tick_all::<_, NoHost>(&mut self.edit, &mut []);
-        crate::action::opened(&mut self.game, &mut self.edit, &self.round);
+        self.opened = crate::action::opened(&mut self.game, &mut self.edit, &self.round);
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
         self.edit.update(&centers);
         self.until_save = self.until_save.saturating_sub(1);
