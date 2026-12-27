@@ -232,7 +232,7 @@ impl DedicatedServer {
         if let Some(a) = listener.ws_addr() {
             state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
         }
-        let mut server = Server::new(listener, options).map_err(|e| StartError(e.to_string()))?;
+        let mut server = Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?;
         server.broadcast = Some(state.properties.entity_broadcast_range_percentage);
         Ok(DedicatedServer {
             server,

@@ -432,7 +432,7 @@ impl Guns {
 
     /// 交一个动作给权威一侧，当场收它发来的表现，放出来。
     fn act<W: EditWorld>(&mut self, l: &mut Link<W>, a: GunAct) {
-        l.g.act(Action::Gun(a), l.w);
+        l.local.gun(a, l.g, l.w);
         l.local.effects(l.g, &*l.w, l.replica);
         self.show(l.replica.effects.take(), &l.g.player, l.fx);
     }

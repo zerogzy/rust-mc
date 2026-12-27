@@ -631,7 +631,7 @@ fn 离开再进来() {
     assert_eq!(person(&mut server, "Alice").mode, GameMode::Creative, "新来的用 gamemode 的模式");
 
     server.execute_console("give Alice minecraft:diamond 5");
-    // 控制台的选择器现在只认先进来的那个人（认得每个人的是 `commands-players`），Bob 的东西直接放
+    // Bob 的东西直接放，不经过命令
     on(&mut server, "Bob", |g| {
         let i = g.inv.selected;
         g.inv.items[i] = Stack::named("dirt", 3);
@@ -670,8 +670,95 @@ fn 离开再进来() {
     assert_eq!((now.items, now.mode), (others.items, others.mode), "Alice 回来了，Bob 的东西不变");
 }
 
+/// 命令引擎里跟着 `name` 走的三样：有没有标签 `x`、会不会做木棍、完成了进度 `t:done` 没有。
+#[track_caller]
+fn carries(server: &mut DedicatedServer, name: &str) -> [bool; 3] {
+    on(server, name, |g| {
+        let e = &g.cmd.engine;
+        let tagged = e.tags(e.myself()).is_some_and(|t| t.contains("x"));
+        [tagged, e.knows_recipe("minecraft:stick"), e.advancement_done("t:done").expect("数据包没有读进来")]
+    })
+}
+
+// commands-core / 标签和进度跟着玩家 / 存盘（和「离开再进来」：走了马上存）
+#[test]
+fn 标签配方进度存盘() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let world = dir.0.join("world");
+    let pack = world.join("datapacks/test");
+    let list = pack.join("data/t/advancement");
+    std::fs::create_dir_all(&list).unwrap();
+    std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#).unwrap();
+    std::fs::write(list.join("done.json"), r#"{"criteria":{"x":{"trigger":"minecraft:impossible"}}}"#).unwrap();
+    server.execute_console("reload");
+
+    let bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(carries(&mut server, "Bob"), [false; 3], "前提：新来的什么也没有");
+    for line in ["tag Bob add x", "recipe give Bob stick", "advancement grant Bob only t:done"] {
+        server.execute_console(line);
+    }
+    assert_eq!(carries(&mut server, "Bob"), [true; 3], "前提：都给上了");
+
+    // 他走了，进来的 Alice 用他空出来的编号
+    let number = |server: &mut DedicatedServer, name: &str| on(server, name, |g| g.id);
+    let was = number(&mut server, "Bob");
+    leave(&mut server, &mut [], bob);
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    assert_eq!(number(&mut server, "Alice"), was, "前提：编号是 Bob 用过的");
+    assert_eq!(carries(&mut server, "Alice"), [false; 3], "Alice 是新来的");
+    let bob = join(&mut server, &mut [&mut alice], "Bob", 2);
+    assert_eq!((carries(&mut server, "Bob"), carries(&mut server, "Alice")), ([true; 3], [false; 3]), "Bob 回来了");
+
+    // 两个人都在的时候关服，再开。这次 Alice 先进来
+    server.halt();
+    drop((server, alice, bob));
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let bob = join(&mut server, &mut [&mut alice], "Bob", 2);
+    assert_eq!((carries(&mut server, "Bob"), carries(&mut server, "Alice")), ([true; 3], [false; 3]), "重开以后");
+    server.halt();
+    drop((server, alice, bob));
+
+    // 没有这一项的旧存档照旧能读
+    let file = save::players::path(&world, Uuid::offline_player("Bob"));
+    let mut old = read_json(&file);
+    assert!(old.as_object_mut().unwrap().remove("commands").is_some(), "前提：存在 commands 里");
+    std::fs::write(&file, old.to_string()).unwrap();
+    let mut server = dir.start();
+    let _bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(carries(&mut server, "Bob"), [false; 3], "旧存档里没有");
+}
+
+// commands-core / 命令够得着每个在线的玩家 / 没有人在场
+#[test]
+fn 没有人在场时选不到人() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    // 先写成 5，看得出是命令写的
+    let found = |server: &mut DedicatedServer| {
+        server.execute_console("scoreboard players set found t 5");
+        server.execute_console("execute store success score found t if entity @a");
+        server.game().cmd.engine.scoreboard.get("found", "t")
+    };
+    server.execute_console("scoreboard objectives add t dummy");
+    assert_eq!(found(&mut server), Some(0), "没有人，不成立");
+    let bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(found(&mut server), Some(1), "有人就成立");
+    leave(&mut server, &mut [], bob);
+    assert_eq!(found(&mut server), Some(0), "人走了，又不成立");
+}
+
 /// 生存的超平坦世界。不用和平：那样掉了血会自己回，看不出来。
 const SURVIVAL: &str = "gamemode=survival\ndifficulty=easy";
+
+/// 开一个不刷怪的生存世界：超平坦的夜里、史莱姆区块里刷出来的会打人，掉的血就分不清是不是摔的。
+fn no_mobs(dir: &TempDir) -> DedicatedServer {
+    let mut server = dir.start();
+    let out = server.execute_console("gamerule spawn_mobs false");
+    assert!(!server.game().lv.game_rules.on(sim::gamerules::Rule::SPAWN_MOBS), "前提：不刷怪了：{out:?}");
+    server
+}
 
 /// 等刚进来的 `c` 落地：是生存模式，站在地面上，一路没有掉过血。
 #[track_caller]
@@ -706,7 +793,7 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
 #[test]
 fn 新来的站在地面上() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let mut alice = join(&mut server, &mut [], "Alice", 2);
     lands_unhurt(&mut server, &mut alice);
 }
@@ -715,7 +802,7 @@ fn 新来的站在地面上() {
 #[test]
 fn 没落脚就走了() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let alice = join(&mut server, &mut [], "Alice", 2);
     // 由服务器断开：下一刻一开头就算离开，先于落脚。客户端自己断开要在路上走几刻，其间可能就落脚了
     assert!(server.kick(Uuid::offline_player("Alice"), Component::literal("走了")), "前提：她在线");
@@ -864,7 +951,7 @@ fn 控制台的命令作用在世界上() {
     let mut server = dir.start();
     let mut bob = join(&mut server, &mut [], "Bob", 2);
     let mut carol = join(&mut server, &mut [&mut bob], "Carol", 2);
-    // Carol 去看不到那一列的地方。不用 `tp`：控制台的选择器现在只认先进来的那个人（见 `commands-players`）
+    // Carol 去看不到那一列的地方，直接挪，不经过命令
     on(&mut server, "Carol", |g| {
         g.player.set_mode(GameMode::Spectator);
         g.teleport(2000.5, Some(100.0), 2000.5);

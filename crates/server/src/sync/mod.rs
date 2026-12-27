@@ -12,7 +12,7 @@ pub mod level;
 pub mod object;
 pub mod own;
 pub mod player;
-pub mod position;
+pub mod walk;
 
 use game::Game;
 use protocol::ConnectionHandle;

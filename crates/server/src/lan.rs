@@ -1,7 +1,6 @@
 //! 单人世界对局域网开放：开了端口的第二个监听（openspec 变更 open-to-lan D1、D2）。
 //! 照 26.3 `IntegratedServer.{publishServer,unpublishServer}`。
 
-use std::any::Any;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -12,6 +11,7 @@ use protocol::status::{StatusPlayers, StatusVersion};
 use protocol::*;
 
 use crate::lan_ping::{Announcer, GROUP, Ping};
+use crate::payloads::{self, Inbound, Inlet};
 
 /// 连房主在内最多几个人（`IntegratedServer.getMaxPlayers`）。
 pub const MAX_PLAYERS: usize = 8;
@@ -29,11 +29,13 @@ pub struct LanOptions {
     pub ip: IpAddr,
     /// 往哪广播。
     pub announce: SocketAddr,
+    /// 房主装的模组：来客要有一样的消息才进得来。
+    pub mods: Arc<sim::hooks::Hooks>,
 }
 
 impl LanOptions {
     pub fn new(owner: GameProfile, world: String) -> LanOptions {
-        LanOptions { owner, world, verifier: None, timeouts: Timeouts::default(), ip: Ipv4Addr::UNSPECIFIED.into(), announce: GROUP.into() }
+        LanOptions { owner, world, mods: sim::hooks::Hooks::shared_empty(),verifier: None, timeouts: Timeouts::default(), ip: Ipv4Addr::UNSPECIFIED.into(), announce: GROUP.into() }
     }
 }
 
@@ -67,25 +69,25 @@ impl Lan {
         self.0.lock().unwrap()
     }
 
-    /// 接新连接、收包，事件接在 `events` 后面。`host` 是模组消息的处理器拿到的对象。
-    pub(crate) fn poll<H: Any>(&self, host: &mut H, events: &mut Vec<ServerEvent>) {
+    /// 接新连接、收包，事件和模组消息接在 `inlet` 后面。
+    pub(crate) fn poll(&self, inlet: &mut Inlet) {
         // 处理器里可能执行 `unpublish`，所以不拿着锁调它们
         let (open, mut hooks) = {
             let mut s = self.state();
-            events.append(&mut s.left);
+            inlet.0.extend(s.left.drain(..).map(Inbound::Event));
             let Some(open) = s.open.take() else { return };
             let online = open.listener.players().map(|c| c.profile().expect("在游戏里的都登录过").clone()).collect();
             (open, Hooks { owner: s.options.owner.clone(), motd: s.options.motd(), online })
         };
         let mut open = open;
         open.listener.tick(&mut hooks);
-        open.listener.process(host, |_, e| events.push(e));
+        open.listener.process(inlet, |inlet, e| inlet.0.push(Inbound::Event(e)));
         let mut s = self.state();
         if s.port.is_some() && s.open.is_none() {
             s.open = Some(open);
         } else {
             drop(s);
-            events.append(&mut close(open));
+            inlet.0.extend(close(open).into_iter().map(Inbound::Event));
         }
     }
 }
@@ -123,7 +125,7 @@ impl LanOptions {
             timeouts: self.timeouts,
             ..Default::default()
         };
-        let protocols = Protocols::game(Arc::default()).map_err(|e| e.to_string())?;
+        let protocols = Protocols::game(payloads::registry(&self.mods)?).map_err(|e| e.to_string())?;
         let ping = Ping { motd: self.motd(), port, version: GAME_VERSION.into() };
         // 广播不了照样能手动填地址连
         let announcer = Announcer::start(&ping, self.announce).inspect_err(|e| eprintln!("局域网广播发不出去：{e}")).ok();

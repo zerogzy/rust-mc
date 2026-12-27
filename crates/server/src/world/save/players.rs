@@ -22,6 +22,9 @@ pub struct PlayerFile {
     /// 还在等落脚点就走了：位置只是个占位，可能在半空，下次进来重新找。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     landing: bool,
+    /// 命令引擎里跟着他走的：标签、学会的配方、进度（openspec 变更 commands-online design.md D6）。房主的还在 `world.json` 里。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    commands: Option<serde_json::Value>,
 }
 
 /// 重生点（`ServerPlayer.RespawnConfig`）。
@@ -44,6 +47,7 @@ impl PlayerFile {
             ender: g.lv.ender.iter().map(|&s| pack(s)).collect(),
             told: g.told.clone(),
             landing: !g.spawned,
+            commands: g.cmd.engine.save_own(),
         }
     }
 
@@ -57,6 +61,9 @@ impl PlayerFile {
             *to = unpack(s);
         }
         g.told = self.told.clone();
+        if let Some(v) = &self.commands {
+            g.cmd.engine.restore_own(v);
+        }
         if self.landing {
             (g.spawned, g.respawning) = (false, g.spawn.is_some());
             if !g.respawning {
@@ -92,7 +99,7 @@ impl WorldData {
         let pitch = self.spawn_forced.take();
         let respawn = self.level.spawn.take().map(|(pos, yaw)| Respawn { pos, yaw, pitch });
         let (ender, told) = (std::mem::take(&mut self.level.ender), std::mem::take(&mut self.ranch.told));
-        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, told, landing: false }))
+        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, told, landing: false, commands: None }))
     }
 
     /// 拼回来，成了旧存档读出来的样子。

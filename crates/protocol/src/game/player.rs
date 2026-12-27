@@ -288,6 +288,27 @@ fn read_move_flags(i: &mut ByteReader) -> Result<(bool, bool), CodecError> {
     Ok((f & MOVE_PLAYER_FLAG_ON_GROUND != 0, f & MOVE_PLAYER_FLAG_HORIZONTAL_COLLISION != 0))
 }
 
+game_packet! {
+    /// 自己走到哪了、按着什么（openspec 变更 prediction-move）。原版没有：它是 [`ServerboundMovePlayerPosRot`]
+    /// 那几个加 [`ServerboundPlayerInput`]，变了才发，靠 TCP 不丢不乱；这里走不可靠通道，要带序号，丢了靠下一刻的补上。
+    "rmc:walk" ServerboundWalk {
+        /// 照做过的最后一次 [`ClientboundPlayerPosition`]。
+        teleport: i32 = VAR_INT,
+        /// 第几个，从 1 数。
+        seq: i32 = VAR_INT,
+        x: f64 = DOUBLE,
+        y: f64 = DOUBLE,
+        z: f64 = DOUBLE,
+        y_rot: f32 = FLOAT,
+        x_rot: f32 = FLOAT,
+        on_ground: bool = BOOL,
+        horizontal_collision: bool = BOOL,
+        input: Input = INPUT,
+        /// 按住趴下，原版没有这个键。
+        crawl: bool = BOOL,
+    }
+}
+
 /// 玩家这一刻只动了位置。照 `ServerboundMovePlayerPacket.Pos`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerboundMovePlayerPos {
@@ -605,6 +626,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundPunch>(ACTION)
         .add::<ServerboundPickItemFromBlock>(ACTION)
         .add::<ServerboundPickItemFromEntity>(ACTION)
+        .add::<ServerboundWalk>(UNRELIABLE)
         .add::<ServerboundPlayerAbilities>(ACTION)
         .add::<ServerboundPlayerAction>(ACTION)
         .add::<ServerboundPlayerCommand>(ACTION)
@@ -692,6 +714,19 @@ pub(super) fn samples() -> Vec<Sample> {
             on_ground: false,
         }),
         c2s(ServerboundPlayerInput { input: all_keys }),
+        c2s(ServerboundWalk {
+            teleport: 3,
+            seq: 70_000,
+            x: -0.5,
+            y: -64.0,
+            z: 1e7,
+            y_rot: 720.5,
+            x_rot: -90.0,
+            on_ground: true,
+            horizontal_collision: false,
+            input: all_keys,
+            crawl: true,
+        }),
         c2s(ServerboundPlayerInput { input: Input::EMPTY }),
         c2s(ServerboundPlayerInput { input: Input { jump: true, sprint: true, ..Input::EMPTY } }),
         c2s(ServerboundAttackTime { tick: u32::MAX, partial: 255 }),

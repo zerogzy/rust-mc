@@ -33,24 +33,6 @@ impl Default for Client {
     }
 }
 
-/// 客户端自己走路的人报来的位置，下一刻的身体那一步用（openspec 变更 remote-world）。
-#[derive(Default)]
-pub struct Walk {
-    /// 报的时候他在这里的哪，报的位置，着地没有。
-    report: Option<(DVec3, DVec3, bool)>,
-}
-
-impl Walk {
-    pub fn report(&mut self, now: DVec3, to: DVec3, on_ground: bool) {
-        self.report = Some((now, to, on_ground));
-    }
-
-    /// 报了以后又被传送走的，报的不算。
-    pub(crate) fn take(&mut self, now: DVec3) -> Option<(DVec3, bool)> {
-        self.report.take().filter(|r| r.0 == now).map(|r| (r.1, r.2))
-    }
-}
-
 /// 没有宿主：没有输入，没有模组载具。
 #[derive(Default)]
 pub struct NoHost(Option<i32>);
@@ -236,15 +218,17 @@ impl Game {
         for e in &events {
             self.hands_event(e, w);
         }
-        self.after_hands(w, host);
+        self.after_hands(w, host, false);
         (alive, Ticked { events, ran, ..Default::default() })
     }
 
-    fn after_hands<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) {
+    fn after_hands<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, shadow: bool) {
         // 受伤、死亡、重生事件（mod-interaction-events D6），排在玩家每刻事件之前
         crate::bus::life_tick(&mut self.life, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
-        // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前
-        crate::bus::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        // 客户端发给服务端的消息（mod-interaction-events D12），也在玩家每刻事件之前；影子的留着发给服务器
+        if !shadow {
+            crate::bus::payload_tick(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        }
         self.vehicle_before(host);
         crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.vehicle_after(host);
@@ -261,7 +245,7 @@ impl Game {
         let kept = (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead.clone());
         let alive = self.player.alive();
         self.hands_on.mirror(hands);
-        self.after_hands(w, host);
+        self.after_hands(w, host, true);
         let mut t = Ticked { events, ran: true, ..Default::default() };
         self.gear_part(w);
         self.body_part(w, alive, &mut t);

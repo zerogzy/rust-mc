@@ -486,7 +486,7 @@ fn 附身和坐骑各是各的() {
     assert!((pos(&g, yi) - at(&g, cow)).with_y(0.0).length() < 1.0, "乙骑着牛，在 {}", pos(&g, yi));
     assert!(pos(&g, yi).distance(at(&g, pig)) > 5.0, "乙没被拖到猪那里");
     assert!(g.cmd.engine.watching().is_some() && on(&mut g, yi, |g| g.cmd.engine.watching().is_none()), "只有甲附着");
-    let rides = |g: &mut Game, id| on(g, id, |g| g.cmd.engine.rides(sim::commands::EntityId::Player).is_some());
+    let rides = |g: &mut Game, id| on(g, id, |g| g.cmd.engine.rides(sim::commands::EntityId::Player(id)).is_some());
     assert!(rides(&mut g, yi) && !rides(&mut g, PLAYER), "只有乙骑着");
     assert!(rides(&mut g, yi), "换来换去以后还骑着");
 }

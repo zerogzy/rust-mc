@@ -76,7 +76,7 @@ impl Living for Mob {
 /// 对着一个活物做一件事；不是活物、没有这个实体是 None。
 pub(crate) fn with_living<R>(host: &mut dyn Host, id: EntityId, f: impl FnOnce(&mut dyn Living) -> R) -> Option<R> {
     match id {
-        EntityId::Player => Some(f(host.player_mut())),
+        EntityId::Player(n) => host.body_mut(n).map(|p| f(p)),
         EntityId::Mob(n) => {
             let (mut f, mut out) = (Some(f), None);
             host.with_mobs(&mut |mobs, _| {

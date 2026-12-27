@@ -31,6 +31,7 @@ mod tick;
 pub mod time;
 pub mod ui;
 pub mod vehicle;
+pub mod walk;
 pub mod wear;
 pub mod world_options;
 
