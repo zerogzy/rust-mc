@@ -240,8 +240,9 @@ impl Server {
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
+                            // 枪的时刻写在 `GunAct::Fire` 里，`accept` 的只管近战
                             Got::Gun(act) => {
-                                if let Some(action) = play::accept(g, Action::Gun(act)) {
+                                if let Some(action) = play::accept(g, Action::Gun(act), 0.0, &*w) {
                                     g.act(action, w);
                                 }
                             }
