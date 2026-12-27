@@ -254,6 +254,26 @@ game_packet! {
     size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
 }
 
+/// 生成器的设置最长多少个字符。
+const MAX_GENERATOR: usize = 32767;
+
+game_packet! {
+    /// 世界的种子和生成器。服务器愿意给、客户端算得出来时才有，和区块不分先后（openspec 变更 gen-handshake）。
+    "rust_mc:level_generator" ClientboundLevelGenerator {
+        /// 见 `server::world::recipe::Here::fingerprint`。
+        fingerprint: Bytes = bytes(16),
+        seed: i64 = LONG,
+        /// 预设、维度类型和生成器的设置，json，和存档 `world.json` 的 `generator` 一样。
+        generator: String = string_utf8(MAX_GENERATOR),
+    }
+    size(p) { 32 + p.generator.len() }
+}
+
+game_packet! {
+    /// 客户端的指纹一样，地形也建好了。
+    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {}
+}
+
 fn sequence() -> impl StreamCodec<Value = u64> {
     of(
         |o, v: &u64| {
@@ -319,10 +339,11 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundForgetLevelChunk>(CHUNK)
         .add::<ClientboundSetChunkCacheCenter>(CHUNK)
         .add::<ClientboundSetChunkCacheRadius>(CHUNK)
+        .add::<ClientboundLevelGenerator>(CHUNK)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b.add::<ServerboundChunkBatchReceived>(CHUNK)
+    b.add::<ServerboundChunkBatchReceived>(CHUNK).add::<ServerboundLevelGeneratorReady>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -359,5 +380,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundForgetLevelChunk { pos: [-1, 2] }),
         s2c(ClientboundSetChunkCacheCenter { x: -100, z: 100 }),
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),
+        s2c(ClientboundLevelGenerator { fingerprint: Bytes::from_static(b"0123456789abcdef"), seed: i64::MIN, generator: "{\"type\":\"minecraft:noise\"}".into() }),
+        c2s(ServerboundLevelGeneratorReady {}),
     ]
 }

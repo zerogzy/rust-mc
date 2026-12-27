@@ -66,7 +66,7 @@ fn world(name: &str, announce: SocketAddr) -> Controller {
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     let mut options = LanOptions::new(GameProfile::offline("Host"), name.into());
     (options.ip, options.announce) = (Ipv4Addr::LOCALHOST.into(), announce);
-    c.set_lan(options);
+    c.set_lan(options, None);
     let words = [
         ("menu.multiplayerOptions.publish.started.lan", "opened on %s"),
         ("menu.multiplayerOptions.publish.stopped", "closed"),

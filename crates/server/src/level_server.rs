@@ -21,7 +21,7 @@ use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
-use protocol::game::chunk::ServerboundChunkBatchReceived;
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelGeneratorReady};
 use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
@@ -202,6 +202,12 @@ impl Server {
                     if let Some(r) = packet.get::<ServerboundChunkBatchReceived>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.sender.acknowledged(r.desired_chunks_per_tick);
+                        }
+                        continue;
+                    }
+                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.generates = true;
                         }
                         continue;
                     }

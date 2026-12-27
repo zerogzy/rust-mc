@@ -59,6 +59,8 @@ pub struct DedicatedServerProperties {
     pub rmc_quic: bool,
     /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
+    /// 把世界的种子发给客户端，让他们自己生成地形（openspec 变更 gen-handshake）。
+    pub rmc_share_seed: bool,
 }
 
 impl DedicatedServerProperties {
@@ -138,6 +140,7 @@ impl DedicatedServerProperties {
             ),
             rmc_quic: s.boolean("rmc-quic", true),
             rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
+            rmc_share_seed: s.boolean("rmc-share-seed", false),
         }
     }
 }
@@ -410,7 +413,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 38);
+        assert_eq!(keys.len(), 39);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -422,6 +425,7 @@ mod tests {
             "difficulty=easy",
             "level-seed=",
             "entity-broadcast-range-percentage=100",
+            "rmc-share-seed=false",
             // 值里的冒号写出来带反斜杠，同 `Properties.store`
             "level-type=minecraft\\:normal",
             "generator-settings={}",

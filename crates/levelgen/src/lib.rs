@@ -31,6 +31,7 @@ pub use chunk::{Chunk, ChunkGenerator, Neighborhood};
 pub use climate::{MultiNoiseBiomeSource, ParameterPoint};
 pub use data::WorldgenData;
 pub use density::DensityFunction;
+pub use hash::md5;
 pub use material::MaterialRule;
 pub use names::{BiomeKey, BlockState};
 pub use noise::{BlendedNoise, Noise, NormalNoise, SimplexNoise};

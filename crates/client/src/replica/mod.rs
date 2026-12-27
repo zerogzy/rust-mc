@@ -8,6 +8,7 @@ pub mod commands;
 pub mod cracks;
 pub mod effects;
 pub mod entity;
+pub mod generator;
 pub mod hud;
 pub mod inventory;
 pub mod items;
@@ -22,6 +23,7 @@ use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use ::game::Action;
 use ::game::guns::GunAct;
+use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
@@ -44,6 +46,7 @@ pub struct Replica {
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
+    pub generator: generator::Generator,
     pub block_entities: block_entity::BlockEntities,
     /// 网络上的服务器才发：自己是谁、什么模式，在哪。
     pub login: Option<ClientboundLogin>,
@@ -77,6 +80,7 @@ impl Replica {
             // 重新进配置阶段以后服务端会从头发一遍
             ClientEvent::Joined { .. } => {
                 self.chunk.reset();
+                self.generator.reset();
                 self.block_entities.clear();
                 self.objects = Default::default();
                 self.cracks.clear();
@@ -113,7 +117,7 @@ impl Replica {
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) {
             return;
         }
-        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) {
+        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
@@ -146,6 +150,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     to.block_entities.changed(&to.chunk.out, &to.chunk);
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
+    }
+    if to.generator.poll(to.chunk.height()) {
+        let _ = connection.send(ServerboundLevelGeneratorReady {});
     }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()
