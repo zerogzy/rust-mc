@@ -136,8 +136,15 @@ impl Lists {
             entries[i].plant = on;
         }
         let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default() };
+        // 留得多、留得久：先数好，不多占
+        let slot = |e: &Entry| (((e.pos.x >> 4) - cx + 1) + ((e.pos.z >> 4) - cz + 1) * 3) as usize;
+        let mut sizes = [0; 9];
+        entries.iter().for_each(|e| sizes[slot(e)] += 1);
+        for (list, n) in out.by_chunk.iter_mut().zip(sizes) {
+            list.reserve_exact(n);
+        }
         for e in entries {
-            let i = (((e.pos.x >> 4) - cx + 1) + ((e.pos.z >> 4) - cz + 1) * 3) as usize;
+            let i = slot(&e);
             out.by_chunk[i].push(Listed { cell: cell(e.pos.x, e.pos.y, e.pos.z), block: e.block, step: e.step, plant: e.plant });
             if e.blocks && i >= 5 {
                 let top = &mut out.cover[i - 5].get_or_insert_with(|| Box::new([i16::MIN; 256]))[((e.pos.x & 15) + (e.pos.z & 15) * 16) as usize];
@@ -145,6 +152,12 @@ impl Lists {
             }
         }
         out
+    }
+
+    /// 占多少内存。
+    pub fn bytes(&self) -> usize {
+        let listed: usize = self.by_chunk.iter().map(Vec::capacity).sum();
+        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.cover.iter().flatten().count() * 512
     }
 
     /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块。
@@ -194,6 +207,9 @@ pub(super) struct Decor {
 
 const UNKNOWN: u32 = u32::MAX;
 
+/// 一两个人时留多少张清单。
+const LISTS: usize = 4096;
+
 impl Decor {
     pub fn new(data: &Data) -> Result<Self, String> {
         let mut biomes = Vec::new();
@@ -204,7 +220,16 @@ impl Decor {
             }
         }
         let decorator = Decorator::new(data.features.clone(), &biomes).map_err(|e| e.0)?;
-        Ok(Self { decorator, lists: Cache::new(4096), blocks: State::all().map(|_| AtomicU32::new(UNKNOWN)).collect() })
+        Ok(Self { decorator, lists: Cache::new(LISTS), blocks: State::all().map(|_| AtomicU32::new(UNKNOWN)).collect() })
+    }
+
+    /// 同时在几处加载（见 [`super::Need`]）。
+    pub fn crowd(&self, need: super::Need) {
+        self.lists.set_keep(need.keep(LISTS, 1, super::MOST));
+    }
+
+    pub fn work(&self) -> crate::generator::Work {
+        self.lists.work("lists", Lists::bytes)
     }
 
     /// 地物用的方块状态 → 引擎的方块。
