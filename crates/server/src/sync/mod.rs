@@ -16,6 +16,7 @@ pub mod level;
 pub mod map;
 pub mod object;
 pub mod own;
+mod patch;
 pub mod player;
 pub mod scoreboard;
 pub mod walk;
