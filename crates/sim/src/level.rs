@@ -484,10 +484,16 @@ pub struct Level {
     pub border: crate::border::Border,
     /// 无线电塔登记表（WirelessRedstoneHandler）：发射点 → 主方块。不存档，塔走刻时自己登记。
     pub radios: HashMap<IVec3, IVec3>,
+    /// 这一刻传送带带过的实体。不存档。
+    pub(crate) conveyed: crate::tech::conveyor::Handled,
+    /// 哪些格子换成画别的方块了（穿墙接线器的中间那格）；`None` = 照自己的画。画面一侧收区块变化之前取走。
+    pub cover_changes: Map<IVec3, Option<BlockId>>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
     pub packs: Vec<Vec<Slot>>,
     /// 精妙背包：背包物品的 tag 指这里（sim::backpack）。
     pub backpacks: Vec<crate::backpack::Pack<Stack>>,
+    /// 每个背包现在的样子，下标和 `backpacks` 一样。算出来的，不存档。
+    pub pack_looks: Vec<crate::backpack::Look>,
     /// 升级卡的设置：升级卡的 tag 指这里。
     pub upgrades: Vec<crate::backpack::Upgrade<Stack>>,
     pub ender: Vec<Slot>,
@@ -651,8 +657,11 @@ impl Level {
             forceloads: Default::default(),
             border: Default::default(),
             radios: HashMap::new(),
+            conveyed: Default::default(),
+            cover_changes: Default::default(),
             packs: Vec::new(),
             backpacks: Vec::new(),
+            pack_looks: Vec::new(),
             upgrades: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
@@ -860,8 +869,10 @@ impl Level {
             self.rods.insert(pos);
         }
         // 穿墙接线器的中间那格：网格化时画被穿过的方块
-        if k == Kind::Tech && crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
-            crate::tech::feedthrough::skin(pos, id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()));
+        if k == Kind::Tech
+            && let Some(c) = crate::tech::feedthrough::cover(id, self.entities.get(&pos).and_then(|b| b.tech.as_deref()))
+        {
+            self.cover_changes.insert(pos, Some(c));
         }
         if has_entity_at(id) && !self.entities.contains_key(&pos) {
             self.restore(pos, k, fresh(id));
