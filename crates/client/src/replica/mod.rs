@@ -5,6 +5,7 @@ pub mod block_entity;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod cracks;
 pub mod effects;
 pub mod entity;
 pub mod inventory;
@@ -37,6 +38,7 @@ pub struct Replica {
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
+    pub cracks: cracks::Cracks,
     /// 单人的界面照旧直接读 `Game`，这一份只用来核对。
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
@@ -63,6 +65,7 @@ impl Replica {
         self.entities.tick();
         self.objects.tick();
         self.inventory.tick();
+        self.cracks.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -74,6 +77,7 @@ impl Replica {
                 self.chunk.reset();
                 self.block_entities.clear();
                 self.objects = Default::default();
+                self.cracks.clear();
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -103,7 +107,7 @@ impl Replica {
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
-        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
@@ -209,7 +213,7 @@ impl Local {
             }
         } else {
             self.server.chat(game);
-            self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
+            self.server.effects(game, Some(t), w);
             self.server.send(game);
             self.server.send_positions(game);
             self.payloads(game);
@@ -271,7 +275,7 @@ impl Local {
     /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
     pub fn effects(&mut self, game: &mut Game, w: &impl EditWorld, to: &mut Replica) {
         if !self.remote {
-            self.server.effects(game, None, &|p| w.block(p.x, p.y, p.z));
+            self.server.effects(game, None, w);
         }
         deliver(&mut self.connection, to);
     }

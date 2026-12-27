@@ -243,6 +243,8 @@ mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
+mod scenario_net_block_effects;
+#[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_player_state;
@@ -334,6 +336,7 @@ mod worldgen_play;
 mod player_model;
 mod people;
 mod people_view;
+mod cracks_view;
 mod parkour;
 mod camctl;
 #[cfg(test)]
@@ -1484,6 +1487,7 @@ impl App {
                     }
                 }
                 "people" => people_view::scene(&mut self.camera),
+                "cracks" => cracks_view::scene(self),
                 m if m.starts_with("things") => self.things_scene(m[6..].trim_start_matches(':')),
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
                 // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
@@ -2285,7 +2289,11 @@ impl App {
                 let (w, h) = self.renderer.as_ref().map(|r| r.extent()).unwrap_or((16, 9));
                 glam::Mat4::perspective_infinite_reverse_rh(hand_fov, w as f32 / h.max(1) as f32, 0.05)
             },
-            crack: self.camera.game.hands_on.crack().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)),
+            cracks: {
+                let g = &self.camera.game;
+                let list = self.camera.replica.cracks.list(g.hands_on.crack(), g.player.pos, gfx::terrain::MAX_CRACKS);
+                list.into_iter().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)).collect()
+            },
             bodies,
             dry_uploads,
             point_lights,

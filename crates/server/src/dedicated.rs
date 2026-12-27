@@ -262,7 +262,7 @@ impl DedicatedServer {
 
         let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
-        self.server.effects_of(game, round,&|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.effects_of(game, round, edit);
         self.server.send(game);
         self.server.send_positions(game);
         let (game, view) = (&*game, *view);
