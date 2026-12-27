@@ -25,6 +25,8 @@ pub struct Generator {
     state: State,
     /// 本机生成地形用的东西；None = 这个客户端装着的。测试换成自己的。
     pub here: Option<Here>,
+    /// 生成区块放在哪里做；None = 公共的线程池。
+    pub pools: Option<Arc<jobs::Pools>>,
 }
 
 /// 这个客户端装着的：官方 jar、模组 jar 里的数据、模组。
@@ -71,6 +73,14 @@ impl Generator {
         self.state = State::None;
     }
 
+    /// 在后台做一件生成区块的事，先交的先做。
+    pub fn spawn(&self, job: impl FnOnce() + Send + 'static) {
+        match &self.pools {
+            Some(p) => p.background.spawn_fifo(job),
+            None => rayon::spawn_fifo(job),
+        }
+    }
+
     /// 和服务器一样的地形；还没建好、不能用的是 None。
     pub fn terrain(&self) -> Option<&Arc<Terrain>> {
         if let State::Ready(t) = &self.state { Some(t) } else { None }
@@ -79,6 +89,12 @@ impl Generator {
     /// 给了种子但不能用：为什么。
     pub fn refused(&self) -> Option<&str> {
         if let State::Refused(why) = &self.state { Some(why) } else { None }
+    }
+
+    /// 当作地形已经建好了。
+    #[cfg(test)]
+    pub fn set(&mut self, terrain: Arc<Terrain>) {
+        self.state = State::Ready(terrain);
     }
 
     /// 服务器给过种子没有。

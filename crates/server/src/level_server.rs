@@ -19,7 +19,7 @@ use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::ClientboundPlayerInfoRemove;
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelGeneratorReady};
 use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
     ServerEvent, ServerHooks, ServerOptions, Uuid,
@@ -200,6 +200,12 @@ impl Server {
                     if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.generates = true;
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelChunkWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.wanted((w.pos[0], w.pos[1]));
                         }
                         continue;
                     }

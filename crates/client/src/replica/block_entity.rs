@@ -85,7 +85,17 @@ impl BlockEntities {
     /// 方块改了：再看一遍那几格对不对得上。
     pub fn changed(&mut self, changes: &[Change], chunks: &impl Columns) {
         for change in changes {
-            let Change::Blocks { blocks, .. } = change else { continue };
+            let blocks = match change {
+                Change::Blocks { blocks, .. } => blocks,
+                // 自己生成的列到得比它的方块实体晚（openspec 变更 gen-delta）
+                Change::Load(c, _) => {
+                    for (p, h) in self.map.iter_mut().filter(|(p, _)| (p.x >> 4, p.z >> 4) == *c) {
+                        h.fits = fits(chunks, *p, h.block);
+                    }
+                    continue;
+                }
+                Change::Unload(_) => continue,
+            };
             for (p, _) in blocks {
                 let p = IVec3::from(*p);
                 if let Some(h) = self.map.get_mut(&p) {

@@ -55,7 +55,7 @@ pub(crate) fn id(name: &str) -> BlockId {
 }
 
 /// 固定种子的随机数（SplitMix64）。
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -381,7 +381,7 @@ fn standing(scheme: Scheme) -> Stage {
 }
 
 /// 在视野里随机改一格，返回有没有真的改。`hot` 里的格子常常被改到。
-fn scribble(s: &mut Stage, r: &mut Random, cols: &[Col], hot: &[[i32; 3]]) -> bool {
+pub(crate) fn scribble(s: &mut Stage, r: &mut Random, cols: &[Col], hot: &[[i32; 3]]) -> bool {
     let kinds = [AIR, STONE, SAND, id("glass"), id("torch"), id("gold_block")];
     let p = if r.below(4) == 0 {
         hot[r.below(hot.len())]

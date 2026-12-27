@@ -15,7 +15,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelGeneratorReady};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelGeneratorReady};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -298,7 +298,10 @@ impl DedicatedServer {
                     }
                 }
                 // 客户端自己回的，不是玩家在动
-                ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() || packet.get::<ServerboundLevelGeneratorReady>().is_some() => {}
+                ServerEvent::Packet { packet, .. }
+                    if packet.get::<ServerboundChunkBatchReceived>().is_some()
+                        || packet.get::<ServerboundLevelGeneratorReady>().is_some()
+                        || packet.get::<ServerboundLevelChunkWanted>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
                 ServerEvent::Packet { connection, packet } => {
                     // 站着不动也隔一阵报一次，不算在玩（空闲踢出）

@@ -102,7 +102,7 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.generator.packet(p) {
@@ -124,8 +124,12 @@ impl Replica {
 pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     connection.tick(&mut ());
     connection.process(to, Replica::event);
+    to.chunk.collect();
     to.chunk.flush();
     to.block_entities.changed(&to.chunk.out, &to.chunk);
+    for w in to.chunk.wanted.drain(..) {
+        let _ = connection.send(w);
+    }
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
     }

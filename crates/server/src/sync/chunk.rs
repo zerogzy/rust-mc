@@ -12,13 +12,15 @@ use std::sync::mpsc::{Receiver, Sender as Tx, channel};
 use world::BlockId;
 use world::chunks::{Change, ChunkStore};
 use world::fast::{Map, Set};
-use world::wire::{Changes, Names, Outgoing, Sender, Update, View, encode};
+use world::wire::{Changes, MAX_DELTA, Names, Outgoing, Sender, Update, View, encode, encode_delta};
 
 type Col = (i32, i32);
 type Cells = Map<[i32; 3], BlockId>;
 
 /// 编好以后又改了这么多格，下次有人等着时就重编。
 const MAX_CHANGED: usize = 512;
+/// 一个玩家算错这么多列，以后都给他发整列。
+const MAX_WRONG: usize = 8;
 
 /// 一个玩家那边有哪些列。
 #[derive(Default)]
@@ -33,8 +35,12 @@ pub struct Seen {
     held: Option<Set<Col>>,
     /// 种子发过了（openspec 变更 gen-handshake）。
     offered: bool,
-    /// 他说地形建好了，自己能算。
+    /// 他说地形建好了，自己能算：没动过的列只发改动（openspec 变更 gen-delta）。
     pub generates: bool,
+    /// 他手里哪些列发的是改动。
+    deltas: Set<Col>,
+    /// 他算出来不一样、要整列的。到了 [`MAX_WRONG`] 列就不再给他发改动，不会一直长。
+    whole: Set<Col>,
 }
 
 impl Seen {
@@ -118,8 +124,26 @@ impl Seen {
         new.into_iter().for_each(|c| self.sender.enter(c));
     }
 
+    /// 他说这一列算出来不一样：改发整列。没给他发过改动的不理。
+    pub(crate) fn wanted(&mut self, c: Col) {
+        if !self.deltas.remove(&c) {
+            return;
+        }
+        self.whole.insert(c);
+        if self.whole.len() >= MAX_WRONG {
+            self.generates = false;
+        }
+        self.sender.resend(c);
+    }
+
+    /// 这一列给他发哪一种。
+    fn form(&self, c: Col, chunks: &Chunks) -> Form {
+        if self.generates && !self.whole.contains(&c) && !chunks.odd.contains(&c) { Form::Delta } else { Form::Whole }
+    }
+
     fn leave(&mut self, to: &ConnectionHandle, c: Col) {
         self.entities.remove(&c);
+        self.deltas.remove(&c);
         if self.sender.leave(c) {
             let _ = to.send(ClientboundForgetLevelChunk { pos: [c.0, c.1] });
         }
@@ -143,22 +167,44 @@ impl Seen {
             let _ = to.send(ClientboundChunkBatchFinished { batch_size: 0 });
         }
         let Some(view) = self.view else { return };
-        let batch = self.sender.next(view.center, to.queued_bytes(), |c| chunks.body(c).is_some());
+        let mut sender = std::mem::take(&mut self.sender);
+        let batch = sender.next(view.center, to.queued_bytes(), |c| chunks.body((c, self.form(c, chunks))).is_some());
+        self.sender = sender;
         if batch.is_empty() {
             return;
         }
         let _ = to.send(ClientboundChunkBatchStart { seq: self.sender.seq() });
         let mut later = Changes::default();
         for &c in &batch {
-            let Some(e) = chunks.cols.get(&c) else { continue };
+            let form = self.form(c, chunks);
+            let Some(e) = chunks.cols.get(&(c, form)) else { continue };
             let Some(body) = &e.body else { continue };
-            let _ = to.send(ClientboundLevelChunk { x: c.0, z: c.1, body: body.clone() });
+            let _ = match form {
+                Form::Whole => {
+                    self.deltas.remove(&c);
+                    to.send(ClientboundLevelChunk { x: c.0, z: c.1, body: body.clone() })
+                }
+                Form::Delta => {
+                    self.deltas.insert(c);
+                    to.send(ClientboundLevelChunkDelta { x: c.0, z: c.1, body: body.clone() })
+                }
+            };
             later.add(&e.changed.iter().map(|(p, id)| (*p, *id)).collect::<Vec<_>>());
         }
         let _ = to.send(ClientboundChunkBatchFinished { batch_size: batch.len() as i32 });
         later.take().iter().for_each(|u| self.update(to, u));
     }
 }
+
+/// 一列怎么发。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Form {
+    Whole,
+    /// 只有和生成结果不同的格子（openspec 变更 gen-delta）。
+    Delta,
+}
+
+const FORMS: [Form; 2] = [Form::Whole, Form::Delta];
 
 /// 一列编好的样子。
 #[derive(Default)]
@@ -173,7 +219,9 @@ struct Encoded {
 /// 编好的列，所有玩家共用。
 pub struct Chunks {
     names: Option<(ClientboundLevelNames, Arc<Outgoing>)>,
-    cols: Map<Col, Encoded>,
+    cols: Map<(Col, Form), Encoded>,
+    /// 加载着的列里，拿着种子也算不出来的：改过群系，用别的地物名单生成，或者改得太多。只发整列。
+    odd: Set<Col>,
     /// 上次看到群系改过几次，和那时改过的列。
     biome_version: u32,
     biomes: Map<Col, Arc<ChunkBiomes>>,
@@ -185,8 +233,8 @@ pub struct Chunks {
     pub due: bool,
     /// 网络上的玩家每人发一次的种子；None = 不给。
     pub offer: Option<Offer>,
-    tx: Tx<(Col, u64, Vec<u8>)>,
-    rx: Receiver<(Col, u64, Vec<u8>)>,
+    tx: Tx<((Col, Form), u64, Vec<u8>)>,
+    rx: Receiver<((Col, Form), u64, Vec<u8>)>,
 }
 
 impl Default for Chunks {
@@ -195,6 +243,7 @@ impl Default for Chunks {
         Self {
             names: None,
             cols: Default::default(),
+            odd: Default::default(),
             biome_version: 0,
             biomes: Default::default(),
             serial: 0,
@@ -209,8 +258,23 @@ impl Default for Chunks {
 }
 
 impl Chunks {
-    fn body(&self, c: Col) -> Option<&ChunkBody> {
-        self.cols.get(&c)?.body.as_ref()
+    fn body(&self, key: (Col, Form)) -> Option<&ChunkBody> {
+        self.cols.get(&key)?.body.as_ref()
+    }
+
+    fn forget(&mut self, c: Col) {
+        for form in FORMS {
+            self.cols.remove(&(c, form));
+        }
+        self.odd.remove(&c);
+    }
+
+    /// 这一列（变了的、刚加载的）能不能只发改动。
+    fn judge(&mut self, store: &ChunkStore, c: Col) {
+        let many = store.edits().get(&c).is_some_and(|e| e.len() > MAX_DELTA);
+        if many || !store.is_current(c) || store.terrain().edited_biomes().is_some_and(|e| e.get(c).is_some()) {
+            self.odd.insert(c);
+        }
     }
 
     /// 一刻一次。`views` 和 `players` 一一对应。
@@ -224,19 +288,28 @@ impl Chunks {
         for change in changes {
             match change {
                 Change::Load(c, _) => {
-                    self.cols.remove(&c);
+                    self.forget(c);
+                    self.judge(store, c);
                     again.push(c);
                 }
                 Change::Unload(c) => {
-                    self.cols.remove(&c);
+                    self.forget(c);
                     gone.push(c);
                 }
                 Change::Blocks { blocks, .. } => {
+                    let mut last = None;
                     for &(p, id) in &blocks {
-                        let Some(e) = self.cols.get_mut(&(p[0] >> 4, p[2] >> 4)) else { continue };
-                        e.changed.insert(p, id);
-                        if let Some((_, since)) = &mut e.coding {
-                            since.insert(p, id);
+                        let c = (p[0] >> 4, p[2] >> 4);
+                        for form in FORMS {
+                            let Some(e) = self.cols.get_mut(&(c, form)) else { continue };
+                            e.changed.insert(p, id);
+                            if let Some((_, since)) = &mut e.coding {
+                                since.insert(p, id);
+                            }
+                        }
+                        if last != Some(c) {
+                            last = Some(c);
+                            self.judge(store, c);
                         }
                     }
                     updates.add(&blocks);
@@ -244,7 +317,8 @@ impl Chunks {
             }
         }
         for c in self.edited_biomes(store) {
-            self.cols.remove(&c);
+            self.forget(c);
+            self.judge(store, c);
             again.push(c);
         }
         let updates = updates.take();
@@ -280,7 +354,7 @@ impl Chunks {
                 seen.batch(to, self);
             }
             if let Some(v) = view {
-                waiting.push(seen.sender.waiting(v.center));
+                waiting.push(seen.sender.waiting(v.center).into_iter().map(|c| (c, seen.form(c, self))).collect::<Vec<_>>());
             }
         }
         self.encode(store, &waiting);
@@ -319,11 +393,11 @@ impl Chunks {
 
     /// 收编好的。
     fn collect(&mut self) {
-        while let Ok((c, serial, bytes)) = self.rx.try_recv() {
+        while let Ok((key, serial, bytes)) = self.rx.try_recv() {
             self.inflight -= 1;
             self.encoded += 1;
             // 编的时候卸了、换了：不要
-            let Some(e) = self.cols.get_mut(&c) else { continue };
+            let Some(e) = self.cols.get_mut(&key) else { continue };
             if let Some((_, since)) = e.coding.take_if(|(s, _)| *s == serial) {
                 (e.body, e.changed) = (Some(ChunkBody::received(bytes.into())), since);
             }
@@ -331,14 +405,14 @@ impl Chunks {
     }
 
     /// 编玩家等着的列：几个玩家轮着来，各自由近到远。
-    fn encode(&mut self, store: &ChunkStore, waiting: &[Vec<Col>]) {
+    fn encode(&mut self, store: &ChunkStore, waiting: &[Vec<(Col, Form)>]) {
         let limit = store.pools().fast_threads * 4;
         let longest = waiting.iter().map(Vec::len).max().unwrap_or(0);
-        for c in (0..longest).flat_map(|i| waiting.iter().filter_map(move |w| w.get(i).copied())) {
+        for key @ (c, form) in (0..longest).flat_map(|i| waiting.iter().filter_map(move |w| w.get(i).copied())) {
             if self.inflight >= limit {
                 return;
             }
-            if self.cols.get(&c).is_some_and(|e| e.coding.is_some() || e.body.is_some() && e.changed.len() <= MAX_CHANGED) {
+            if self.cols.get(&key).is_some_and(|e| e.coding.is_some() || e.body.is_some() && e.changed.len() <= MAX_CHANGED) {
                 continue;
             }
             let Some(col) = store.column(c.0, c.1) else { continue };
@@ -346,9 +420,14 @@ impl Chunks {
             self.serial += 1;
             self.inflight += 1;
             let (serial, tx, terrain) = (self.serial, self.tx.clone(), store.terrain().clone());
-            self.cols.entry(c).or_default().coding = Some((serial, Cells::default()));
+            self.cols.entry(key).or_default().coding = Some((serial, Cells::default()));
+            let edits = store.edits().get(&c).filter(|_| form == Form::Delta).cloned();
             store.pools().fast.spawn(move || {
-                let _ = tx.send((c, serial, encode(&terrain, c, &col, &names)));
+                let bytes = match form {
+                    Form::Whole => encode(&terrain, c, &col, &names),
+                    Form::Delta => encode_delta(&terrain, c, &col, edits.as_deref(), &names),
+                };
+                let _ = tx.send((key, serial, bytes));
             });
         }
     }
