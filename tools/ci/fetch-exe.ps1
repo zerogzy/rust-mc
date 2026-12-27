@@ -89,7 +89,8 @@ function Find-Artifact([string]$Name) {
         foreach ($r in $runs) {
             $id = $r.databaseId
             $found = @((Invoke-GhJson @('api', "repos/$repo/actions/runs/$id/artifacts?per_page=100")).artifacts | Where-Object { $_.name -eq $Name })
-            if (@($found | Where-Object { -not $_.expired }).Count) { return $r }
+            $good = @($found | Where-Object { -not $_.expired })
+            if ($good.Count) { return [pscustomobject]@{ Run = $r; File = $good[0] } }
             if ($found.Count) { $why.Add("运行 $id（$($r.headBranch)）上传的已经过期"); continue }
             $jobs = @((Invoke-GhJson @('run', 'view', "$id", '-R', $repo, '--json', 'jobs')).jobs | Where-Object { $_.name -eq $job })
             if ($r.status -ne 'completed' -and (-not $jobs.Count -or $jobs[0].status -ne 'completed')) {
@@ -113,14 +114,60 @@ function Find-Artifact([string]$Name) {
     }
 }
 
+# 上传的 zip 的下载地址：GitHub 用一次跳转给出，带签名，几分钟就过期。令牌只发给 api.github.com，不跟着跳转走
+function Get-SignedUrl([long]$Id) {
+    $token = gh auth token
+    if ($LASTEXITCODE -ne 0) { Stop-Fetch 'gh 没有登录（gh auth login）' }
+    $h = [Net.Http.HttpClientHandler]::new()
+    $h.AllowAutoRedirect = $false
+    $c = [Net.Http.HttpClient]::new($h)
+    try {
+        $q = [Net.Http.HttpRequestMessage]::new('Get', "https://api.github.com/repos/$repo/actions/artifacts/$Id/zip")
+        $q.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $token)
+        $q.Headers.UserAgent.ParseAdd('fetch-exe')
+        $a = $c.SendAsync($q).GetAwaiter().GetResult()
+        if (-not $a.Headers.Location) { throw "没有给下载地址（HTTP $([int]$a.StatusCode)）" }
+        $a.Headers.Location.AbsoluteUri
+    } finally { $c.Dispose() }
+}
+
+# 分块同时下。每条连接只有 0.3～0.4 MB/s（2026-12-28 实测），gh run download 只用一条，两百多 MB 要 11 分钟
+function Save-Zip($File, [string]$Zip) {
+    $size = [long]$File.size_in_bytes
+    $chunk = 8MB
+    $todo = @(for ($at = 0L; $at -lt $size; $at += $chunk) { [pscustomobject]@{ At = $at; Len = [math]::Min($chunk, $size - $at); Path = "$Zip.$at" } })
+    $all = $todo
+    for ($try = 1; $todo.Count; $try++) {
+        if ($try -gt 5) { Stop-Fetch "下载了五遍还缺 $($todo.Count) 块" }
+        $url = Get-SignedUrl $File.id
+        $todo | ForEach-Object -ThrottleLimit 16 -Parallel {
+            curl.exe -s -f --connect-timeout 20 --max-time 240 -r "$($_.At)-$($_.At + $_.Len - 1)" -o $_.Path $using:url
+        }
+        $todo = @($todo | Where-Object { -not (Test-Path -LiteralPath $_.Path) -or (Get-Item -LiteralPath $_.Path).Length -ne $_.Len })
+    }
+    $o = [IO.File]::Create($Zip)
+    try {
+        foreach ($p in $all) {
+            $i = [IO.File]::OpenRead($p.Path)
+            try { $i.CopyTo($o) } finally { $i.Dispose() }
+            Remove-Item -LiteralPath $p.Path
+        }
+    } finally { $o.Dispose() }
+    $is = 'sha256:' + (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($is -ne $File.digest) { Stop-Fetch "下载的 zip 坏了：是 $is，GitHub 上是 $($File.digest)" }
+}
+
 function Save-Artifact([string]$Name, [string]$To) {
-    $run = Find-Artifact $Name
+    $found = Find-Artifact $Name
+    $run = $found.Run
     Write-Status "从运行 $($run.databaseId)（$($run.headBranch)）下载 $Name"
     if ($run.status -ne 'completed') { Write-Status '注意：这次运行的测试还没跑完' }
     elseif ($run.conclusion -ne 'success') { Write-Status "注意：这次运行的结论是 $($run.conclusion)，测试那一半没过" }
     $t = Get-Date
-    gh run download $run.databaseId -R $repo -n $Name -D $To
-    if ($LASTEXITCODE -ne 0) { Stop-Fetch "下载 $Name 失败" }
+    $zip = Join-Path $To 'artifact.zip'
+    Save-Zip $found.File $zip
+    Expand-Archive -LiteralPath $zip -DestinationPath $To
+    Remove-Item -LiteralPath $zip
     $mb = (Get-ChildItem -LiteralPath $To -File | Measure-Object Length -Sum).Sum / 1MB
     Write-Status ('下载完，解开后 {0:F0} MB，{1:F0} 秒' -f $mb, ((Get-Date) - $t).TotalSeconds)
 }
