@@ -12,6 +12,7 @@ fn clock(t: f64) -> String {
     format!("{h:02}:{m:02}")
 }
 
+#[derive(Default)]
 pub struct PanelState {
     pub preset_name: String,
     pub message: String,

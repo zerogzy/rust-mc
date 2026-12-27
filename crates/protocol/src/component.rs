@@ -1,12 +1,12 @@
-//! 给人看的文字：原文，或者翻译键加参数。只有断开原因和协商失败用得到的那部分 `Component`。
+//! 给人看的文字：原文，或者翻译键加参数，和它们的样式。照 `network/chat/Component`，没有点击、悬停、插入。
 
 use std::borrow::Cow;
 use std::fmt;
 
 use crate::buf::{ByteReader, CodecError, FriendlyByteBuf};
 
-/// 参数最多嵌套几层。
-const MAX_DEPTH: u32 = 16;
+/// 最多嵌套几层，再深的收的一方不认。
+pub const MAX_DEPTH: u32 = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Component {
@@ -14,8 +14,54 @@ pub enum Component {
     Translatable { key: Cow<'static, str>, args: Vec<Component> },
     /// 几段接在一起，照 `MutableComponent.append`。至少一段。
     Compound(Vec<Component>),
-    /// 有颜色的（`0xRRGGBB`），照 `MutableComponent.withColor`。样式里别的（粗体、点击事件）还没有。
-    Styled { color: u32, text: Box<Component> },
+    /// 有样式的，照 `MutableComponent.withStyle`。
+    Styled { style: Style, text: Box<Component> },
+    /// `text` 是翻译键；客户端没有这个键时拿 `fallback` 当译文，照样填参数（`TranslatableContents.fallback`）。
+    OrElse { text: Box<Component>, fallback: String },
+}
+
+/// 样式（`Style`）；None 是没写，跟着外面的。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Style {
+    /// `0xRRGGBB`。
+    pub color: Option<u32>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underlined: Option<bool>,
+    pub strikethrough: Option<bool>,
+    /// 随机字。
+    pub obfuscated: Option<bool>,
+}
+
+impl Style {
+    /// 每项两位（0 没写、1 是、2 否），颜色在最低两位，有时跟在后面。
+    fn encode(&self, out: &mut FriendlyByteBuf) {
+        let flags = [self.color.map(|_| true), self.bold, self.italic, self.underlined, self.strikethrough, self.obfuscated];
+        let two = |v: &Option<bool>| v.map_or(0, |on| if on { 1 } else { 2 });
+        out.write_short(flags.iter().enumerate().map(|(i, v)| two(v) << (i * 2)).sum());
+        if let Some(c) = self.color {
+            out.write_int(c as i32);
+        }
+    }
+
+    fn decode(input: &mut ByteReader) -> Result<Style, CodecError> {
+        let bits = input.read_short()?;
+        let flag = |i: usize| match bits >> (i * 2) & 3 {
+            0 => Ok(None),
+            1 => Ok(Some(true)),
+            2 => Ok(Some(false)),
+            _ => Err(CodecError::new("样式里没有这种值")),
+        };
+        if bits >> 12 != 0 {
+            return Err(CodecError::new("样式里有不认识的项"));
+        }
+        let color = match flag(0)? {
+            None => None,
+            Some(true) => Some(input.read_int()? as u32),
+            Some(false) => return Err(CodecError::new("样式里没有这种值")),
+        };
+        Ok(Style { color, bold: flag(1)?, italic: flag(2)?, underlined: flag(3)?, strikethrough: flag(4)?, obfuscated: flag(5)? })
+    }
 }
 
 impl Component {
@@ -43,12 +89,16 @@ impl Component {
     }
 
     pub fn with_color(self, color: u32) -> Component {
-        Component::Styled { color, text: Box::new(self) }
+        self.with_style(Style { color: Some(color), ..Style::default() })
+    }
+
+    pub fn with_style(self, style: Style) -> Component {
+        Component::Styled { style, text: Box::new(self) }
     }
 
     /// 最外面那层的颜色。
     pub fn color(&self) -> Option<u32> {
-        if let Component::Styled { color, .. } = self { Some(*color) } else { None }
+        if let Component::Styled { style, .. } = self { style.color } else { None }
     }
 
     /// 各段；不是接起来的就只有自己。
@@ -65,7 +115,7 @@ impl Component {
             Component::Literal(_) => None,
             Component::Translatable { key, .. } => Some(key),
             Component::Compound(parts) => parts.first()?.key(),
-            Component::Styled { text, .. } => text.key(),
+            Component::Styled { text, .. } | Component::OrElse { text, .. } => text.key(),
         }
     }
 
@@ -74,7 +124,7 @@ impl Component {
             Component::Literal(_) => &[],
             Component::Translatable { args, .. } => args,
             Component::Compound(parts) => parts.first().map_or(&[], Component::args),
-            Component::Styled { text, .. } => text.args(),
+            Component::Styled { text, .. } | Component::OrElse { text, .. } => text.args(),
         }
     }
 
@@ -98,9 +148,14 @@ impl Component {
                 out.write_count(parts.len())?;
                 parts.iter().try_for_each(|p| p.encode(out))
             }
-            Component::Styled { color, text } => {
+            Component::Styled { style, text } => {
                 out.write_byte(3);
-                out.write_int(*color as i32);
+                style.encode(out);
+                text.encode(out)
+            }
+            Component::OrElse { text, fallback } => {
+                out.write_byte(4);
+                out.write_utf(fallback)?;
                 text.encode(out)
             }
         }
@@ -125,7 +180,8 @@ impl Component {
                 parts if parts.is_empty() => Err(CodecError::new("接起来的文字一段也没有")),
                 parts => Ok(Component::Compound(parts)),
             },
-            3 => Ok(Component::Styled { color: input.read_int()? as u32, text: Box::new(Self::decode_at(input, depth + 1)?) }),
+            3 => Ok(Component::Styled { style: Style::decode(input)?, text: Box::new(Self::decode_at(input, depth + 1)?) }),
+            4 => Ok(Component::OrElse { fallback: input.read_utf()?, text: Box::new(Self::decode_at(input, depth + 1)?) }),
             n => Err(CodecError(format!("没有第 {n} 种文字"))),
         }
     }
@@ -156,7 +212,7 @@ impl fmt::Display for Component {
                 if args.is_empty() { Ok(()) } else { f.write_str("]") }
             }
             Component::Compound(parts) => parts.iter().try_for_each(|p| write!(f, "{p}")),
-            Component::Styled { text, .. } => write!(f, "{text}"),
+            Component::Styled { text, .. } | Component::OrElse { text, .. } => write!(f, "{text}"),
         }
     }
 }
@@ -199,6 +255,30 @@ mod tests {
         let mut out = FriendlyByteBuf::new();
         deep.encode(&mut out).unwrap();
         assert!(Component::decode(&mut ByteReader::new(&out.into_vec())).is_err());
+    }
+
+    #[test]
+    fn styles_and_fallbacks_round_trip() {
+        let round = |c: &Component| {
+            let mut out = FriendlyByteBuf::new();
+            c.encode(&mut out).unwrap();
+            Component::decode(&mut ByteReader::new(&out.into_vec()))
+        };
+        let values = [None, Some(true), Some(false)];
+        // 每项各种值，配上有没有颜色
+        for n in 0..3usize.pow(5) {
+            let at = |i: u32| values[n / 3usize.pow(i) % 3];
+            let style = Style { color: (n % 2 == 0).then_some(0xFF_FFFF), bold: at(0), italic: at(1), underlined: at(2), strikethrough: at(3), obfuscated: at(4) };
+            let c = Component::literal("x").with_style(style);
+            assert_eq!(round(&c).unwrap(), c);
+        }
+        let c = Component::OrElse { text: Box::new(Component::translatable_with("k", ["x"])), fallback: "备用 %s".into() }.with_color(1);
+        assert_eq!((round(&c).unwrap(), c.key(), c.args().len()), (c.clone(), Some("k"), 1));
+        // 不认识的写法：颜色是“否”、值是 3、多出来的项
+        for bits in [2u16, 3 << 2, 1 << 12, 1 << 15] {
+            let [a, b] = bits.to_be_bytes();
+            assert!(Component::decode(&mut ByteReader::new(&[3, a, b, 0, 1, b'x'])).is_err(), "{bits:#x}");
+        }
     }
 
     #[test]

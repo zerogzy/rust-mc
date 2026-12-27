@@ -137,7 +137,7 @@ pub fn paint(id: world::BlockId, tag: u32, worn: bool) -> Option<Paint> {
 /// 同 paint，按显示位置取样子（物品定义的 display_context：背包里和手上可以不一样）。
 pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint> {
     let mut p = paint_base(id, tag, worn, at)?;
-    if let Some((s, rot, z)) = sim::backpack::look(tag).shown.filter(|_| p.colors.is_some())
+    if let Some((s, rot, z)) = crate::gui::pack_look(tag).shown.filter(|_| p.colors.is_some())
         && let Some(item) = paint_base(s.id, s.tag, false, At::Gui)
     {
         // DisplayItemAnchor（backpack_display_item.json：北面 x 4..12、y 5.6..13.6、z 4.01 像素）：
@@ -192,7 +192,7 @@ fn paint_base(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint>
     }
     let Some(tier) = sim::backpack::tier(id) else { return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() }) };
     let start = backpack_alt();
-    let l = sim::backpack::look(tag);
+    let l = crate::gui::pack_look(tag);
     let look = v.alts.get(start + world::backpack::model_index(tier, l.tanks[0].is_some(), l.tanks[1].is_some(), !worn))?;
     let fluids = (0..2)
         .filter_map(|k| {

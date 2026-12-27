@@ -20,8 +20,8 @@ pub fn nodes() -> [Node; 2] {
 
 /// 反馈，返回改了几个玩家。keys = 一个人、几个人的语言键。
 fn done(c: &mut Ctx, s: &Source, a: &Args, tally: Tally, zero: Option<&'static str>, keys: [&'static str; 2]) -> Res<i32> {
-    let amount = a.int("amount")?.to_string();
-    tally.send(c, s, zero, keys, |who, _| vec![amount.clone(), who.to_string()])
+    let amount = a.int("amount")?;
+    tally.send(c, s, zero, keys, |who, _| texts![amount, who])
 }
 
 fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -71,6 +71,6 @@ fn query(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         if levels { x.level } else { x.points() }
     });
     let who = c.name(who);
-    c.success(s, if a.has("levels") { "commands.experience.query.levels" } else { "commands.experience.query.points" }, &[&who, &n.to_string()]);
+    c.success_with(s, if a.has("levels") { "commands.experience.query.levels" } else { "commands.experience.query.points" }, texts![who, n]);
     Ok(n)
 }

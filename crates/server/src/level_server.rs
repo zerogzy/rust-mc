@@ -1,10 +1,12 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
-use crate::action::{self, Upstream};
+use crate::action::{self, Page, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
+use crate::hands::Heard;
 use crate::lan::Lan;
+use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
@@ -14,19 +16,22 @@ use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
 use game::guns::shoot::Flying;
+use game::interact::Event;
 use game::show::Show;
 use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
-use protocol::game::chat::ClientboundPlayerInfoRemove;
-use protocol::game::chunk::ServerboundChunkBatchReceived;
+use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady, ServerboundLevelSketchWanted};
 use protocol::{
-    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
-    ServerEvent, ServerHooks, ServerOptions, Uuid,
+    AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, NetworkRegistry, ProtocolError, Protocols, Received, ServerConnectionListener,
+    ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
-use sim::commands::ServerHost;
-use sim::hooks::command::{Feedback, Text};
-use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
+use sim::collide::Blocks;
+use sim::commands::{NameAndId, ServerHost};
+use sim::hooks::command::{ChatFormatting, Feedback, Text};
+use sim::hooks::{But, Hooks, PayloadTarget, PayloadValue};
+use sim::uses::Menu;
 use std::sync::Arc;
 use std::time::Duration;
 use world::BlockId;
@@ -47,13 +52,24 @@ pub struct ServerPlayer {
     pub seen: Seen,
     /// 等着确认的挖和放。
     acks: Acks,
+    /// 替他打开的、不是容器的界面。
+    page: Option<Page>,
     /// 他说的，下一次攻击时画面上的生物在第几刻；0 = 没说。
     aimed: f64,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
+    /// 说得多快、发包多快。
+    load: Load,
+    /// 他的脚步声和裂纹，告诉别人用。
+    heard: Heard,
 }
 
 impl ServerPlayer {
+    fn kick(&mut self, reason: &'static str) {
+        self.load.kicked = true;
+        self.connection.disconnect(Component::translatable(reason));
+    }
+
     /// 轮到他时跑 `f`；不在 `Game` 里的就按房主跑。
     fn turn<R>(&self, game: &mut Game, f: impl FnOnce(&mut Game) -> R) -> Option<R> {
         match self.id {
@@ -86,6 +102,8 @@ pub struct Server {
     pub chunks: Chunks,
     /// 单人的服务端：房主和它在一个进程里，模组消息不编码。
     embedded: bool,
+    /// 房主的客户端有自己的 `Game`，不和服务端共用一个（[`Server::embedded_apart`]）。
+    apart: bool,
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
@@ -93,6 +111,8 @@ pub struct Server {
     pub(crate) guests: crate::guests::Guests,
     /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人；局域网来客照 100）。
     pub broadcast: Option<i32>,
+    /// 刷屏、发包的上限（openspec 变更 server-limits），只有专用服务器设。
+    pub limits: Limits,
 }
 
 /// 单人：都放行。
@@ -126,20 +146,34 @@ impl Server {
             chunks: Chunks::default(),
             block_entities: BlockEntities::default(),
             embedded: false,
+            apart: false,
             to_local: Vec::new(),
             guests: Default::default(),
             broadcast: None,
+            limits: Limits::default(),
         })
     }
 
     /// 单人：只收内存连接的服务端，加上已经连好、进了游戏阶段的本地玩家。不起线程，不开端口。
     pub fn embedded(profile: GameProfile) -> Result<(Server, ClientConnection), String> {
+        Server::connect_local(profile, &Hooks::default(), Arc::default())
+    }
+
+    /// 同 [`Self::embedded`]，但房主的客户端有自己的 `Game`，服务端在另一条线程上（openspec 变更 server-thread）：枪、
+    /// 界面这些动作和结果也走连接。`client` = 客户端的登记表（[`payloads::client_registry`]）。
+    pub fn embedded_apart(profile: GameProfile, mods: &Hooks, client: Arc<NetworkRegistry>) -> Result<(Server, ClientConnection), String> {
+        let (mut server, connection) = Server::connect_local(profile, mods, client)?;
+        server.apart = true;
+        Ok((server, connection))
+    }
+
+    fn connect_local(profile: GameProfile, mods: &Hooks, client: Arc<NetworkRegistry>) -> Result<(Server, ClientConnection), String> {
         let name = profile.name.clone();
         let options = ServerOptions { max_players: 1, singleplayer_profile: Some(profile), ..Default::default() };
-        let mut server = Server::new(Listener::memory(ServerConfig::new(HANDSHAKE_VERSION)), options).map_err(|e| e.to_string())?;
+        let mut server = Server::with_mods(Listener::memory(ServerConfig::new(HANDSHAKE_VERSION)), options, mods).map_err(|e| e.to_string())?;
         server.embedded = true;
         let connection = server.listener.listener().connect_local(ClientConfig::new(HANDSHAKE_VERSION)).map_err(|e| e.to_string())?;
-        let protocols = Protocols::game(Arc::default()).map_err(|e| e.to_string())?;
+        let protocols = Protocols::game(client).map_err(|e| e.to_string())?;
         let mut client = ClientConnection::new(connection, protocols, ClientOptions::new(&name));
         // 客户端先进游戏，服务端下一轮才收到它的确认，所以记着
         let mut joined: Result<bool, String> = Ok(false);
@@ -180,6 +214,9 @@ impl Server {
             let e = match got {
                 Inbound::Event(e) => e,
                 Inbound::Payload(from, got) => {
+                    if let Some(p) = self.players.iter_mut().find(|p| p.connection == from) {
+                        p.load.packet();
+                    }
                     self.inbox.push((from, Incoming::Payload(got)));
                     continue;
                 }
@@ -187,13 +224,40 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), aimed: 0.0, listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
+                    if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                        p.load.packet();
+                    }
                     if let Some(r) = packet.get::<ServerboundChunkBatchReceived>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.sender.acknowledged(r.desired_chunks_per_tick);
+                        }
+                        continue;
+                    }
+                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.generates = true;
+                        }
+                        continue;
+                    }
+                    if let Some(f) = packet.get::<ServerboundLevelFar>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.look_far(f.distance);
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelSketchWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.ask_sketch(&w.pieces);
+                        }
+                        continue;
+                    }
+                    if let Some(w) = packet.get::<ServerboundLevelChunkWanted>() {
+                        if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                            p.seen.chunk.wanted((w.pos[0], w.pos[1]));
                         }
                         continue;
                     }
@@ -237,12 +301,19 @@ impl Server {
         }
         for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
-            let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
+            let Some(p) = self.players.iter_mut().find(|p| p.connection == from).filter(|p| !p.load.kicked) else { continue };
             let request = match incoming {
                 Incoming::Say(request) => request,
                 Incoming::Act(up) => {
+                    // 往外丢得太快的不理（`handleSetCreativeModeSlot`）
+                    if matches!(up.action, Action::SetCreativeModeSlot { slot_num: ..0, item: Some(_) }) && !p.load.drop_item() {
+                        continue;
+                    }
                     if let Some(who) = p.id {
-                        game.as_player(who, |g| action::handle(up, g, w, &mut p.seen.inventory));
+                        game.as_player(who, |g| match up.action {
+                            Action::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
+                            _ => action::handle(up, g, w, &mut p.seen.inventory),
+                        });
                     }
                     continue;
                 }
@@ -250,6 +321,7 @@ impl Server {
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
+                            Got::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
                             // 枪的时刻写在 `GunAct::Fire` 里，`accept` 的只管近战
                             Got::Gun(act) => {
                                 if let Some(action) = play::accept(g, Action::Gun(act), 0.0, &*w) {
@@ -275,6 +347,11 @@ impl Server {
                         game.as_player(id, |g| {
                             if let Some(action) = play::accept(g, action, seen, &*w) {
                                 g.act(action, w);
+                            }
+                            if let Some(at) = g.hands_on.refused.take() {
+                                let at = format!("{}, {}, {}", at.x, at.y, at.z);
+                                let content = Component::translatable_with("build.spawn_protection", [at]).with_color(ChatFormatting::Red.rgb());
+                                let _ = from.send(ClientboundSystemChat { content, overlay: true });
                             }
                         });
                     }
@@ -310,7 +387,9 @@ impl Server {
                     if let Some(h) = &mut host {
                         h.log(Text::literal(&said.to_string()));
                     }
+                    let ok = p.load.chat(self.limits);
                     self.send_to_all(chat::system(said));
+                    self.spammed(ok, &from, &mut host);
                 }
                 (Request::Command(_), None) => {
                     let _ = from.send(chat::system(chat::feedback(&Feedback::Failure(Text::translatable("command.unknown.command", &[])))));
@@ -319,6 +398,7 @@ impl Server {
                     let _ = from.send(chat::suggestions(id, &command, Vec::new()));
                 }
                 (Request::Command(line), Some(who)) => {
+                    let ok = p.load.command(self.limits);
                     // 之前函数说的话不能排到这条命令后面
                     self.chat(game);
                     let server: Option<&mut dyn ServerHost> = match &mut host {
@@ -330,6 +410,7 @@ impl Server {
                     for f in &feedback {
                         let _ = from.send(chat::system(chat::feedback(f)));
                     }
+                    self.spammed(ok, &from, &mut host);
                 }
                 (Request::Suggestions { id, command }, Some(who)) => {
                     let list = game.as_player(who, |g| g.completions(command.strip_prefix('/').unwrap_or(&command)));
@@ -339,14 +420,39 @@ impl Server {
         }
     }
 
+    /// `ok` 是假的就踢了他，管理员不踢（`detectRateSpam`）。
+    fn spammed(&mut self, ok: bool, who: &ConnectionHandle, host: &mut Option<&mut dyn ServerHost>) {
+        let Some(p) = self.players.iter_mut().find(|p| !ok && p.connection == *who) else { return };
+        let me = NameAndId { id: p.profile.id.0, name: p.profile.name.clone() };
+        if !host.as_mut().is_some_and(|h| h.is_op(&me)) {
+            p.kick("disconnect.spam");
+        }
+    }
+
     /// 权威一侧给各人攒着的话和标题发出去，在 [`Self::send`]、[`Self::send_changes`] 之前调。不在 `Game` 里的
     /// 听到的和房主一样。
     pub fn chat(&mut self, game: &mut Game) {
         let mut lines = Vec::new();
         let mut titles = Vec::new();
+        let mut hints = Vec::new();
         for p in self.players.iter().filter(|p| p.id.is_some()) {
-            p.turn(game, |g| (lines.append(&mut g.cmd.chat), titles.append(&mut g.cmd.titles)));
-            let packets = lines.drain(..).map(|(text, color)| Arc::new(chat::system(chat::line(text, color))) as AnyPacket).chain(titles.drain(..).map(chat::title));
+            p.turn(game, |g| {
+                lines.append(&mut g.cmd.chat);
+                titles.append(&mut g.cmd.titles);
+                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
+                if !p.connection.is_memory_connection() {
+                    hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
+                    hints.extend(g.hands_on.note.take());
+                }
+                let toasts = g.cmd.engine.take_toasts();
+                if !toasts.is_empty() {
+                    let _ = p.connection.send(crate::sync::advancement::write(toasts, &g.lv));
+                }
+            });
+            for h in hints.drain(..) {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&h), overlay: true });
+            }
+            let packets = lines.drain(..).map(|t| Arc::new(chat::system(chat::component(&t))) as AnyPacket).chain(titles.drain(..).map(|t| chat::title(&t)));
             for packet in packets {
                 // 发不出去的已经断了，下一刻会收到他离开的事件；下同
                 let _ = p.connection.send_any(packet.clone());
@@ -360,31 +466,48 @@ impl Server {
     }
 
     /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
-    /// `at` = 那一格是什么方块。
-    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, at: &dyn Fn(IVec3) -> BlockId) {
+    pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, w: &impl Blocks) {
         let mut shows = std::mem::take(&mut game.shows);
         let mut flying = Vec::new();
         if let Some(t) = t {
+            self.hands(game, game.id, &t.events, w);
+            for (id, t) in &t.others.people {
+                self.hands(game, *id, &t.events, w);
+            }
             shows.append(&mut t.guns);
             shows.append(&mut t.shows);
             flying = std::mem::take(&mut t.missiles);
         }
         // 只走世界的一刻不推进飞行物，`missiles` 也是空的，所以再看一眼是不是真没有了
         let landed = game.arms.missiles.is_empty();
-        self.show(game, shows, &flying, landed, at);
+        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
     }
 
     /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。只取走表现，别的留着给后面的人看。
-    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, at: &dyn Fn(IVec3) -> BlockId) {
+    pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, w: &impl Blocks) {
         let mut shows = Vec::new();
         let mut flying = Vec::new();
-        for (_, t) in &mut round.people {
+        for (id, t) in &mut round.people {
+            self.hands(game, *id, &t.events, w);
             shows.append(&mut t.guns);
             flying.append(&mut t.missiles);
         }
         shows.append(&mut round.shows);
         let landed = flying.is_empty();
-        self.show(game, shows, &flying, landed, at);
+        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
+    }
+
+    /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
+    fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
+        let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        for (out, all) in out {
+            for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
+                if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {
+                    let _ = p.connection.send_any(out.packet.clone());
+                }
+            }
+        }
     }
 
     fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
@@ -436,7 +559,12 @@ impl Server {
 
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &mut Game) {
-        self.compare(game, true);
+        for p in &mut self.players {
+            if !p.load.tick(self.limits) {
+                p.kick("disconnect.exceeded_packet_rate");
+            }
+        }
+        self.compare(game, true, false);
     }
 
     /// 跟踪范围打几折：房主自己（`local`）不限，局域网来客照原版的 100%。
@@ -444,15 +572,20 @@ impl Server {
         self.broadcast.or((self.embedded && !local).then_some(100))
     }
 
-    fn compare(&mut self, game: &mut Game, ticked: bool) {
+    /// 补跑的一刻走完（刻速超过 20、冲刺）：只告诉同进程的，网络上的客户端没有多走这一刻。
+    pub fn send_extra(&mut self, game: &mut Game) {
+        self.compare(game, true, true);
+    }
+
+    fn compare(&mut self, game: &mut Game, ticked: bool, extra: bool) {
         self.player_list();
         game.lv.name_objects();
         // 单人的攻击不经过网络，不用记
         if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
             game.past.record(&game.mobs);
         }
-        let (mine, others) = (self.range(true), self.range(false));
-        for p in &mut self.players {
+        let (mine, others, apart) = (self.range(true), self.range(false), self.apart);
+        for p in self.players.iter_mut().filter(|p| !extra || p.connection.is_memory_connection()) {
             let range = if p.connection.is_memory_connection() { mine } else { others };
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {
@@ -462,24 +595,43 @@ impl Server {
                 seen.send(g, &p.connection, ticked, range);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
+                    if ticked {
+                        seen.map.send(g, &p.connection);
+                    }
+                    // 共用一个 `Game` 的界面自己从里面取
+                    if apart || !p.connection.is_memory_connection() {
+                        seen.cc.send(g, p.page.as_ref(), &p.connection);
+                        if !g.ui_out.is_empty() {
+                            payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
+                        }
+                    }
                 }
             });
             p.seen = seen;
         }
         self.send_own(game, ticked);
-        self.send_payloads(&game.lv.hooks);
+        self.send_payloads(game);
     }
 
     /// 模组攒着的消息发出去。对端没有这一种（可选的）就不发给他。
-    fn send_payloads(&mut self, hooks: &Hooks) {
+    fn send_payloads(&mut self, game: &Game) {
+        let hooks = &game.lv.hooks;
+        // 换人之前就写上了名字，剩下的是现在这个人的
+        hooks.address_replies(&game.cmd.me.name);
         for (kind, to, value) in hooks.take_payloads_to_client() {
             for p in &self.players {
                 let local = self.embedded && p.id == Some(sim::mob::PLAYER);
+                let named = |name: &String| p.profile.name == *name || local && game.cmd.me.name == *name;
                 let his = match &to {
                     PayloadTarget::All => true,
-                    PayloadTarget::Player(name) => p.profile.name == *name,
-                    // 网络上来的办完就写上了名字，剩下的是房主自己发的
-                    PayloadTarget::Sender => local,
+                    PayloadTarget::Player(name) => named(name),
+                    PayloadTarget::Sender | PayloadTarget::Around { but: Some(But::Sender), .. } => unreachable!("上面都写上了名字"),
+                    PayloadTarget::Around { but: Some(But::Player(name)), .. } if named(name) => false,
+                    PayloadTarget::Around { at, radius: Some(r), .. } => {
+                        p.id.and_then(|id| game.body_of(id)).is_some_and(|b| b.pos.distance_squared(*at) < r * r)
+                    }
+                    // 房主手里的比他看得到的多，多收不要紧
+                    PayloadTarget::Around { at, radius: None, .. } => local || p.seen.chunk.sender.sent(((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4)),
                 };
                 if his && local {
                     self.to_local.push((kind, value.clone()));
@@ -519,13 +671,19 @@ impl Server {
     pub fn send_positions(&mut self, game: &mut Game) {
         for p in &mut self.players {
             let Some(id) = p.id else { continue };
-            game.as_player(id, |g| walk::send(g, &p.connection));
+            let over = game.as_player(id, |g| {
+                walk::send(g, &p.connection);
+                g.walks.as_ref().is_some_and(|w| w.floated_too_long())
+            });
+            if over == Some(true) && !p.load.kicked {
+                p.kick("multiplayer.disconnect.flying");
+            }
         }
     }
 
     /// 不在一刻里的改动（面板上改时间，等地形时时间照走）：只比，不往前走。
     pub fn send_changes(&mut self, game: &mut Game) {
-        self.compare(game, false);
+        self.compare(game, false, false);
     }
 
     /// 一刻走完、[`Self::send`] 之后：把区块和这一刻的方块改动发给玩家（openspec 变更 chunk-sync D1）。取走 `store.out`，
@@ -543,6 +701,29 @@ impl Server {
     /// （openspec 变更 block-entity-sync）。每次都把世界里的全比一遍，一刻一次就够。
     pub fn send_block_entities(&mut self, lv: &sim::level::Level, store: &ChunkStore) {
         self.block_entities.send(lv, store, &mut self.players);
+    }
+
+    /// 紧跟在 [`Self::send_block_entities`] 后面，走同一条通道：告示牌上原来的字先到（`ServerPlayer.openTextEdit`）。
+    /// `opened` = 这一刻谁打开了什么（[`action::opened`]），`at` = 那一格是什么方块。走远了、方块换了的页面顺便关掉。
+    pub fn open_pages(&mut self, game: &Game, opened: Vec<(u32, Menu)>, at: impl Fn(IVec3) -> BlockId) {
+        for p in &mut self.players {
+            let who = p.page.and(p.id).and_then(|id| game.people().find(|q| q.id == id));
+            p.page = p.page.filter(|q| who.as_ref().is_some_and(|b| q.valid(b.player, b.inv, &at)));
+        }
+        for (id, menu) in opened {
+            // 别人正在写的告示牌打不开（`SignBlock.otherPlayerIsEditingSign`）
+            let taken = |p: &ServerPlayer| p.id != Some(id) && p.page.is_some_and(|q| matches!((q.menu, menu), (Menu::Sign(a, _), Menu::Sign(b, _)) if a == b));
+            if self.players.iter().any(taken) {
+                continue;
+            }
+            let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { continue };
+            let (page, packet) = Page::open(menu, &at).unzip();
+            p.page = page;
+            if let Some(packet) = packet {
+                // 发不出去的已经断了
+                let _ = p.connection.send_any(packet);
+            }
+        }
     }
 
     pub fn listener(&self)-> &ServerConnectionListener {

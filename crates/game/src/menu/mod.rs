@@ -5,6 +5,7 @@
 //! 界面（`client` 的 `gui/screen.rs`）拿着一份副本用来画、用来判断能不能放，改东西只能发动作。
 
 mod act;
+pub mod cc;
 pub mod device;
 pub mod pack;
 pub mod recipe;
@@ -217,6 +218,12 @@ impl Container {
             Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Cage(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
+    }
+
+    /// 自己的物品栏换一面看：创造模式的、开着饰品栏的。
+    pub fn turn(&mut self, creative: bool, worn: bool) {
+        (self.creative, self.worn) = (creative, worn);
+        self.slots = self.list();
     }
 
     /// 格子的先后（各个 Menu 类的 addSlot）。

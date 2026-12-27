@@ -1,6 +1,7 @@
 //! 世界时间：每刻推进一次，画面在两刻之间插值（openspec 变更 authority-split D3）。
 
 /// 一天 24000 刻，20 分钟；0 = 日出 6:00。
+#[derive(Clone)]
 pub struct Time {
     now: f64,
     /// 上一刻的时刻（插值用）。

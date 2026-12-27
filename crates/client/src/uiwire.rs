@@ -250,7 +250,8 @@ impl App {
     /// 世界是不是停着（菜单开着，或者模组界面要暂停）。
     pub(crate) fn frozen(&self) -> bool {
         // 服务器的世界不等人；对局域网开放着的也不停（`Minecraft.isPaused` 看 `isPublished`）
-        !(self.in_world && (self.camera.remote() || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
+        let theirs = self.camera.remote() && self.camera.local.beside.is_none();
+        !(self.in_world && (theirs || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
     }
 }
 
