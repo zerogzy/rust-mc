@@ -19,5 +19,5 @@
 
 ## Impact
 
-- 新文件 `server/src/sync/{scoreboard,border}.rs`、`client/src/replica/scoreboard.rs`；改 `sim/src/commands/scoreboard.rs`、`sim/src/border.rs`、`client/src/main.rs`。包早就登记了，协议版本不变。
+- 新文件 `server/src/sync/{scoreboard,border,advancement}.rs`、`client/src/replica/hud.rs`；改 `sim/src/commands/{scoreboard,team}.rs`、`client/src/replica/level.rs`、`client/src/main.rs`。包早就登记了，协议版本不变。
 - 不做：定位栏的路径点；进度界面（还没有这个界面），所以只发刚完成的、要弹提示的，不发整棵树。
