@@ -301,6 +301,8 @@ mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_computers;
 #[cfg(test)]
+mod scenario_cc_typing;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -7879,7 +7881,7 @@ fn celestial_dir(angle_deg: f32) -> [f32; 3] {
 }
 
 /// CC 电脑的界面这一帧做的事交出去。
-fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut WorldEdit) {
+fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut dyn interact::EditWorld) {
     let mut port = Port::new(game, w);
     for input in std::mem::take(&mut c.sent) {
         port.ui(UiAct::Cc { id: c.id, input });
