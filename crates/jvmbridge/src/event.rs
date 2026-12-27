@@ -1,8 +1,8 @@
 //! 引擎的事件交给走桥模组的监听（compat-bridge-2 design.md D2）。只订阅模组真的在听的，没人听的不进 JVM。
 
 use crate::context::{self, EventWorld, Frame, LAST_TICK};
-use crate::vm;
-use glam::{DVec3, IVec3};
+use crate::{people, vm};
+use glam::IVec3;
 use jni::objects::{GlobalRef, JClass, JIntArray, JObject, JValue};
 use sim::hooks::{
     Actor, AttackEntity, BlockDrops, BreakBlock, BreakSpeed, Ctx, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LeftClickBlock, LevelLoad, LevelSave,
@@ -11,7 +11,7 @@ use sim::hooks::{
 use sim::item::Stack;
 use sim::mob::Mob;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use world::BlockId;
 
@@ -65,46 +65,20 @@ const KINDS: [Kind; 19] = [
 /// `EventPriority` 的先后。
 const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Prio::Last];
 
-// ---------------- 玩家换对象（D6） ----------------
-
-/// 重生、进世界以后还没换的玩家对象：旧玩家停在哪。下一次进 JVM 之前换，没有回调就不为它进 JVM。
-static REPLACE: Mutex<Option<DVec3>> = Mutex::new(None);
-
-fn replace_later(at: DVec3) {
-    *REPLACE.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
-}
-
-/// 换了世界，Java 那边上一个世界的方块实体、菜单、实体还没清（compat-bridge-3 design.md D3）。
-static NEW_WORLD: AtomicBool = AtomicBool::new(false);
-
-/// 每次回调 Java 之前调。
-pub fn sync_player(vm: &vm::Vm) -> Result<(), String> {
-    if NEW_WORLD.swap(false, Ordering::Relaxed) {
-        vm.run(|env| {
-            let c = vm.class(env, "rmc.bridge.Callbacks")?;
-            env.call_static_method(&c, "newWorld", "()V", &[])?;
-            Ok(())
-        })?;
-    }
-    let Some(p) = REPLACE.lock().unwrap_or_else(|e| e.into_inner()).take() else { return Ok(()) };
-    vm.run(|env| {
-        let c = vm.class(env, "net.minecraft.world.entity.player.Player")?;
-        env.call_static_method(&c, "rmcReplace", "(DDD)V", &[JValue::Double(p.x), JValue::Double(p.y), JValue::Double(p.z)])?;
-        Ok(())
-    })
-}
-
-/// 不管有没有监听都要的：记刻数、记住要换玩家对象。只在 Rust 这边，不进 JVM；第一个走桥的模组登记一次。
+/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6）。只在 Rust 这边，不进 JVM；第一个走桥的模组登记一次。
 fn bookkeeping(r: &mut Registrar) {
+    r.riders(people::Bridge);
     r.on::<LevelLoad>(Prio::First, |ev, _| {
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
-        replace_later(DVec3::ZERO);
-        NEW_WORLD.store(true, Ordering::Relaxed);
+        people::new_world();
         crate::seat::clear();
     });
     crate::seat::listen(r);
-    r.on::<PlayerTick>(Prio::First, |ev, _| LAST_TICK.store(ev.tick, Ordering::Relaxed));
-    r.on::<PlayerClone>(Prio::First, |ev, _| replace_later(ev.original_pos));
+    r.on::<PlayerTick>(Prio::First, |ev, _| {
+        LAST_TICK.store(ev.tick, Ordering::Relaxed);
+        people::tick(ev.tick);
+    });
+    r.on::<PlayerClone>(Prio::First, |ev, _| people::replace_later(ev.original_pos));
 }
 
 // ---------------- 进 JVM ----------------
@@ -152,7 +126,7 @@ impl Sub {
         let mut w = EventWorld::new(ctx, actor);
         let r = vm::get().ok_or("JVM 没有启动".to_string()).and_then(|vm| {
             let c = class(vm)?;
-            sync_player(vm)?;
+            people::sync(vm)?;
             crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
             let _in = context::enter(Frame::event(&mut w));
             // SAFETY：这个全局引用就是一个类，一直有效
@@ -196,7 +170,8 @@ impl Sub {
 
     fn tick(&self, ctx: &mut Ctx, actor: &Actor, tick: u64) {
         self.enter(ctx, Some(actor), |env, c, look| {
-            env.call_static_method(c, "tick", "(Ljava/lang/String;IFF)V", &[JValue::Object(self.name.as_obj()), JValue::Int(tick as i32), JValue::Float(look[0]), JValue::Float(look[1])])?;
+            let args = [JValue::Object(self.name.as_obj()), JValue::Int(tick as i32), JValue::Bool(people::leads() as u8), JValue::Float(look[0]), JValue::Float(look[1])];
+            env.call_static_method(c, "tick", "(Ljava/lang/String;IZFF)V", &args)?;
             Ok(())
         });
     }

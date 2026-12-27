@@ -56,7 +56,7 @@ fn class(vm: &vm::Vm) -> Result<&'static GlobalRef, String> {
 pub fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -> jni::errors::Result<R>) -> Result<R, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
     let c = class(vm)?;
-    crate::event::sync_player(vm)?;
+    crate::people::sync(vm)?;
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
     let _in = frame.map(context::enter);
     // SAFETY：这个全局引用就是一个类，一直有效

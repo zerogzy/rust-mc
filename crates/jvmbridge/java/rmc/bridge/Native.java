@@ -16,8 +16,8 @@ public final class Native {
     /** flow：0 发往服务端，1 发往客户端，2 两个方向。返回编号，从 0 起挨着排。 */
     static native int registerPayload(String name, String version, boolean optional, int flow);
 
-    /** to：收件人，见 Payloads；r 是附近的距离。 */
-    static native void sendPayload(int kind, int to, byte[] bytes, double x, double y, double z, double r);
+    /** to：收件人，见 Payloads；who：给哪个玩家或者除了哪个，是他的编号；r 是附近的距离。 */
+    static native void sendPayload(int kind, int to, int who, byte[] bytes, double x, double y, double z, double r);
 
     // ---- 查注册表（收集阶段和游戏里都能调） ----
     /** 方块 id（minecraft:stone）的方块下标，没有是 -1。 */
@@ -229,6 +229,9 @@ public final class Native {
 
     /** 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里是 null。 */
     public static native double[] playerNums();
+
+    /** 编号是 who 的玩家的 [x, y, z]，最多晚一刻；不在场的是 null。 */
+    static native double[] playerAt(int who);
 
     // ---- 配置（compat-bridge-2 design.md D4） ----
     /** 注册时依次重放一份声明：注释、进分类、退分类、一项，最后 configDone。 */

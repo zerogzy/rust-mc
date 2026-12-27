@@ -35,8 +35,8 @@ public final class Payloads {
     public static final int ALL = 2;
     public static final int NEAR = 3;
     public static final int TRACKING = 4;
-    /** 除了正在处理的那个玩家，和 NEAR、TRACKING 合用。 */
-    public static final int OTHERS = 8;
+    /** 除了一个玩家，和 NEAR、TRACKING 合用。 */
+    private static final int OTHERS = 8;
 
     private static final class Kind {
         final String mod = ModLoading.current();
@@ -113,14 +113,15 @@ public final class Payloads {
         }
     }
 
-    public static void send(int to, double x, double y, double z, double r, CustomPacketPayload payload, CustomPacketPayload... more) {
-        send(to, x, y, z, r, payload);
+    /** who：PLAYER 是发给谁，NEAR、TRACKING 是除了谁（可以没有），别的不用。 */
+    public static void send(int to, Player who, double x, double y, double z, double r, CustomPacketPayload payload, CustomPacketPayload... more) {
+        send(to, who, x, y, z, r, payload);
         for (CustomPacketPayload p : more) {
-            send(to, x, y, z, r, p);
+            send(to, who, x, y, z, r, p);
         }
     }
 
-    private static void send(int to, double x, double y, double z, double r, CustomPacketPayload payload) {
+    private static void send(int to, Player who, double x, double y, double z, double r, CustomPacketPayload payload) {
         Objects.requireNonNull(payload, "Cannot send null payload");
         PacketFlow way = to == SERVER ? PacketFlow.SERVERBOUND : PacketFlow.CLIENTBOUND;
         Identifier id = payload.type().id();
@@ -128,11 +129,20 @@ public final class Payloads {
         if (kind == null || !KINDS.get(kind).goes(way)) {
             throw new UnsupportedOperationException("Payload " + id + " may not be sent to the " + (to == SERVER ? "server" : "client") + "!");
         }
+        // 走了的人：发给他的不发，除了他的没有人要除
+        People.Person p = to == PLAYER || who != null ? who.rmcPerson() : null;
+        if (p != null && p.gone()) {
+            if (to == PLAYER) {
+                return;
+            }
+            p = null;
+        }
         RegistryFriendlyByteBuf out = new RegistryFriendlyByteBuf(Unpooled.buffer(), REGISTRIES);
         KINDS.get(kind).codec.encode(out, payload);
         byte[] bytes = new byte[out.readableBytes()];
         out.readBytes(bytes);
-        Native.sendPayload(kind, to, bytes, x, y, z, r);
+        boolean others = p != null && (to == NEAR || to == TRACKING);
+        Native.sendPayload(kind, others ? to | OTHERS : to, p == null ? 0 : p.id, bytes, x, y, z, r);
     }
 
     /** 引擎调：解不开的、解完还有剩的抛异常。 */
@@ -171,7 +181,7 @@ public final class Payloads {
     private record Context(Kind kind, boolean server, Player player) implements IPayloadContext {
         @Override
         public void reply(CustomPacketPayload payload) {
-            send(this.server ? PLAYER : SERVER, 0, 0, 0, 0, payload);
+            send(this.server ? PLAYER : SERVER, this.server ? this.player : null, 0, 0, 0, 0, payload);
         }
 
         @Override

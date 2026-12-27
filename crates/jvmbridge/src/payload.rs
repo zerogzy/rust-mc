@@ -36,7 +36,7 @@ pub fn keep(late: LatePayloads) {
 pub fn methods() -> Vec<NativeMethod> {
     vec![
         method("registerPayload", "(Ljava/lang/String;Ljava/lang/String;ZI)I", register as *mut c_void),
-        method("sendPayload", "(II[BDDDD)V", send as *mut c_void),
+        method("sendPayload", "(III[BDDDD)V", send as *mut c_void),
     ]
 }
 
@@ -73,14 +73,15 @@ fn decode(kind: i32, bytes: &[u8]) -> Result<PayloadValue, String> {
 fn handle(kind: i32, name: Identifier, server: bool, value: &PayloadValue, look: [f32; 2]) {
     let Some(m) = value.downcast_ref::<Message>() else { return };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let done = enter(|env, c| {
+    let ready = vm::get().ok_or("JVM 没有启动".to_string()).and_then(crate::people::sync);
+    let done = ready.and_then(|()| enter(|env, c| {
         let null = JObject::null();
         let object = m.object.as_ref().map_or(&null, |o| o.as_obj());
         let bytes = env.byte_array_from_slice(&m.bytes)?;
         let args = [JValue::Int(kind), JValue::Bool(server as jboolean), JValue::Object(object), JValue::Object(&bytes), JValue::Float(look[0]), JValue::Float(look[1])];
         env.call_static_method(c, "handle", "(IZLnet/minecraft/network/protocol/common/custom/CustomPacketPayload;[BFF)V", &args)?;
         Ok(())
-    });
+    }));
     if let Err(e) = done {
         world::log::error(format!("兼容桥：处理网络包 {name} 出错：{e}"));
     }
@@ -88,12 +89,6 @@ fn handle(kind: i32, name: Identifier, server: bool, value: &PayloadValue, look:
 
 fn on_server(kind: i32, name: Identifier, value: &PayloadValue, actor: &Actor, ctx: &mut Ctx) {
     let mut w = EventWorld::new(ctx, Some(actor));
-    if let Some(vm) = vm::get()
-        && let Err(e) = crate::event::sync_player(vm)
-    {
-        world::log::error(format!("兼容桥：处理网络包 {name} 出错：{e}"));
-        return;
-    }
     let _in = context::enter(Frame::event(&mut w));
     handle(kind, name, true, value, [actor.player.y_rot, actor.player.x_rot]);
 }
@@ -126,17 +121,24 @@ extern "system" fn register<'a>(mut env: Env<'a>, _: Class<'a>, name: JString<'a
     })
 }
 
-/// `to` 的编号和 `Payloads` 里的一致；加 8 是除了正在处理的那个玩家。`r` 只有附近用。
-extern "system" fn send<'a>(mut env: Env<'a>, _: Class<'a>, kind: jint, to: jint, bytes: JByteArray<'a>, x: jdouble, y: jdouble, z: jdouble, r: jdouble) {
+/// `to` 的编号和 `Payloads` 里的一致；加 8 是除了 `who`。`r` 只有附近用。
+#[allow(clippy::too_many_arguments)]
+extern "system" fn send<'a>(mut env: Env<'a>, _: Class<'a>, kind: jint, to: jint, who: jint, bytes: JByteArray<'a>, x: jdouble, y: jdouble, z: jdouble, r: jdouble) {
     guard(&mut env, |env| {
         let bytes = env.convert_byte_array(&bytes).map_err(err)?;
         let p = usize::try_from(kind).ok().and_then(|k| kinds().get(k).cloned()).ok_or_else(|| format!("没有编号是 {kind} 的网络包"))?;
         let m = Message { bytes, object: None };
-        let but = (to & 8 != 0).then_some(But::Sender);
+        // 不在场的人：发给他的不发，除了他的没有人要除
+        let who = crate::people::name_of(who as u32);
+        let but = who.clone().ok().filter(|_| to & 8 != 0).map(|n| n.map_or(But::Sender, But::Player));
         let around = |radius| PayloadTarget::Around { at: DVec3::new(x, y, z), radius, but: but.clone() };
         match to & 7 {
             0 => p.send_to_server(m),
-            1 => p.send_to(PayloadTarget::Sender, m),
+            1 => {
+                if let Ok(n) = who {
+                    p.send_to(n.map_or(PayloadTarget::Sender, PayloadTarget::Player), m);
+                }
+            }
             2 => p.send_to_all_players(m),
             3 => p.send_to(around(Some(r)), m),
             4 => p.send_to(around(None), m),
