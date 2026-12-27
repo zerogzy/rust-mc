@@ -44,7 +44,9 @@ pub mod item {
     pub const RISE: usize = 24;
     /// 服务端这一刻没让它走。
     pub const STILL: usize = 25;
-    pub const COUNT: usize = 26;
+    /// 猪听着胡萝卜钓竿快跑，一共跑几刻；跑了几刻由骑手的客户端自己数。
+    pub const SPUR: usize = 26;
+    pub const COUNT: usize = 27;
 }
 
 pub type Items = [Datum; item::COUNT];
@@ -94,7 +96,7 @@ impl Mob {
         #[rustfmt::skip]
         let Mob {
             // 要发的
-            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, care, mill, mill_rot, on, leash, wet, still,
+            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, care, mill, mill_rot, on, leash, wet, still, spur,
             // 走移动的包
             id: _, kind: _, pos: _, yaw: _, head: _, pitch: _, on_ground, vel,
             // 客户端自己算（[`Mob::limbs`]），刚出现时发一次起点（[`Mob::start`]）
@@ -103,7 +105,7 @@ impl Mob {
             ext: _,
             // 不发：画面和声音用不到（驯服了没有看 `flags`）
             owner: _, slow: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
-            moved: _, next_step: _, ride: _, mating: _, spur: _, bee: _, order: _, menace: _, struck: _, effects: _,
+            moved: _, next_step: _, ride: _, led: _, mating: _, bee: _, order: _, menace: _, struck: _, effects: _,
             // 只有副本有
             seen_max: _,
         } = self;
@@ -138,6 +140,7 @@ impl Mob {
         i[item::WET] = Int(*wet as i32);
         i[item::RISE] = Float(if *on_ground { 0.0 } else { vel.y as f32 });
         i[item::STILL] = Int((frozen || *still) as i32);
+        i[item::SPUR] = Int(spur.1 as i32);
         i
     }
 
@@ -183,6 +186,7 @@ impl Mob {
         self.wet = int(item::WET) != 0;
         self.vel = DVec3::Y * float(item::RISE) as f64;
         self.still = int(item::STILL) != 0;
+        self.spur = (0, int(item::SPUR) as u16);
     }
 
     /// 动作现在到哪了。

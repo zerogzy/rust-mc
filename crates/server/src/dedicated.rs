@@ -2,7 +2,7 @@
 
 mod accounts;
 mod commands;
-mod level;
+pub(crate) mod level;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -521,36 +521,7 @@ impl State {
 
     fn login_packet(&self, id: u32, mode: GameMode) -> ClientboundLogin {
         let p = &self.properties;
-        let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
-        ClientboundLogin {
-            player_id: id as i32,
-            hardcore: p.hardcore,
-            levels: vec![overworld],
-            max_players: p.max_players,
-            chunk_radius: p.view_distance,
-            simulation_distance: p.simulation_distance,
-            reduced_debug_info: false,
-            show_death_screen: true,
-            do_limited_crafting: false,
-            common_player_spawn_info: CommonPlayerSpawnInfo {
-                dimension_type: overworld,
-                dimension: overworld,
-                seed: 0,
-                game_type: match mode {
-                    GameMode::Survival => GameType::Survival,
-                    GameMode::Creative => GameType::Creative,
-                    GameMode::Spectator => GameType::Spectator,
-                },
-                previous_game_type: None,
-                is_debug: false,
-                is_flat: false,
-                last_death_location: None,
-                portal_cooldown: 0,
-                sea_level: 63,
-            },
-            online_mode: self.properties.online_mode && !self.properties.rmc_account_server.is_empty(),
-            enforces_secure_chat: false,
-        }
+        crate::play::login(id, mode, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
     }
 
     /// 返回走了的是几号；没进成世界的是 None。
