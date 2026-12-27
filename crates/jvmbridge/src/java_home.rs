@@ -11,20 +11,20 @@ pub struct Place {
     pub dir: PathBuf,
 }
 
-/// 按顺序找的位置：`RMC_JAVA_HOME` → `run/java-home.txt` 里写的 → `run/jre/` → `JAVA_HOME`。`root` 是仓库根目录。
-pub fn places(root: &Path) -> Vec<Place> {
+/// 按顺序找的位置：`RMC_JAVA_HOME` → `java-home.txt` 里写的 → `jre/` → `JAVA_HOME`。`dir` 是放 `java-home.txt`、`jre` 的目录。
+pub fn places(dir: &Path) -> Vec<Place> {
     let mut v = Vec::new();
     let mut add = |what: &str, dir: PathBuf| v.push(Place { what: what.to_string(), dir });
     if let Some(d) = std::env::var_os("RMC_JAVA_HOME").filter(|d| !d.is_empty()) {
         add("环境变量 RMC_JAVA_HOME", d.into());
     }
-    if let Some(d) = std::fs::read_to_string(root.join("run/java-home.txt")).ok().and_then(|s| {
+    if let Some(d) = std::fs::read_to_string(dir.join("java-home.txt")).ok().and_then(|s| {
         let s = s.trim_start_matches('\u{feff}').lines().next().unwrap_or("").trim().trim_matches('"').to_string();
         (!s.is_empty()).then_some(s)
     }) {
-        add("run/java-home.txt", d.into());
+        add("java-home.txt", d.into());
     }
-    add("run/jre", root.join("run").join("jre"));
+    add("jre", dir.join("jre"));
     if let Some(d) = std::env::var_os("JAVA_HOME").filter(|d| !d.is_empty()) {
         add("环境变量 JAVA_HOME", d.into());
     }

@@ -15,7 +15,7 @@ use std::process::Command;
 fn main() {
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let root = here.ancestors().nth(2).unwrap().to_path_buf();
+    let run = here.ancestors().nth(2).unwrap().join("run");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/java_home.rs");
     println!("cargo:rerun-if-changed=java");
@@ -23,7 +23,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RMC_JAVA_HOME");
     println!("cargo:rerun-if-env-changed=JAVA_HOME");
     // 只在文件有的时候盯着它：盯一个不存在的文件，cargo 每次都会重编
-    let hint = root.join("run/java-home.txt");
+    let hint = run.join("java-home.txt");
     if hint.is_file() {
         println!("cargo:rerun-if-changed={}", hint.display());
     }
@@ -31,7 +31,7 @@ fn main() {
 
     let zip = out.join("bridge.zip");
     let javac = if cfg!(windows) { "bin/javac.exe" } else { "bin/javac" };
-    let places: Vec<_> = java_home::places(&root).into_iter().filter(|p| p.what != "run/jre").collect();
+    let places: Vec<_> = java_home::places(&run).into_iter().filter(|p| p.what != "jre").collect();
     let jdk = match java_home::find(&places, javac) {
         Ok(d) => d,
         Err(why) => {

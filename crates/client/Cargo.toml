@@ -51,6 +51,10 @@ rayon.workspace = true
 # `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
 
+[target.'cfg(windows)'.dependencies]
+# --log：换标准输出的句柄
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # 测试用的假账号服务器
 account = { path = "../account", features = ["fake-server"] }

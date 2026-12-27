@@ -42,8 +42,8 @@ pub use vm::Info;
 pub struct Options {
     /// 不跑 Java 模组（`--no-java`）。
     pub no_java: bool,
-    /// 仓库根目录（`run/java-home.txt`、`run/jre/` 按它找）。
-    pub root: PathBuf,
+    /// 放 `java-home.txt`、`jre/` 的目录：客户端是游戏目录，专用服务器是 `<目录>/run`。
+    pub java_dir: PathBuf,
     /// 给了就只在这些目录里找 Java 25，不看环境变量和 `run/`（测试用）。
     pub homes: Option<Vec<PathBuf>>,
 }
@@ -173,7 +173,7 @@ fn boot(o: &Options) -> Result<&'static vm::Vm, String> {
     }
     let places = match &o.homes {
         Some(h) => h.iter().map(|d| java_home::Place { what: "指定的目录".into(), dir: d.clone() }).collect(),
-        None => java_home::places(&o.root),
+        None => java_home::places(&o.java_dir),
     };
     let home = java_home::find(&places, vm::JVM_DLL).map_err(|e| format!("没有找到能用的 Java。找过：{e}"))?;
     vm::start(&home)
