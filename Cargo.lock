@@ -3859,6 +3859,7 @@ dependencies = [
  "account",
  "account_server",
  "assets",
+ "computer",
  "game",
  "glam",
  "jobs",

@@ -5,15 +5,15 @@ use crate::stack;
 use crate::sync::entity::{Class, unwire, wire};
 use crate::sync::inventory::{Seen, write_menu};
 use game::action::{Action, PlayerAct, Pointed};
-use game::inventory::Slot;
-use game::menu::{ContainerInput as Input, UiAct};
+use game::inventory::{Inventory, Slot};
+use game::menu::{ContainerInput as Input, HERE, UiAct};
 use game::ui::Do;
 use game::Game;
 use game::access::EditWorld;
 use game::interact::Event;
 use game::step::Round;
 use glam::{DVec3, IVec3};
-use protocol::game::block::{ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, ServerboundSignUpdate, SignTextSlot};
+use protocol::game::block::{ClientboundOpenCc, ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, ServerboundSignUpdate, SignTextSlot};
 use protocol::game::inventory::*;
 use protocol::game::misc::ServerboundContainerSlotStateChanged;
 use protocol::game::player::*;
@@ -144,16 +144,21 @@ pub fn opened(game: &mut Game, w: &mut impl EditWorld, round: &Round) -> Vec<(u3
     let mut all = Vec::new();
     for (id, t) in &round.people {
         for e in &t.events {
-            let Event::Open(menu) = e else { continue };
+            let menu = match e {
+                Event::Open(menu) => menu,
+                Event::Pocket(cc) => &Menu::Cc(HERE, *cc),
+                _ => continue,
+            };
             all.push((*id, *menu));
+            if matches!(menu, Menu::Cc(..)) {
+                game.as_player(*id, |g| leave(g, w));
+                continue;
+            }
             let p = menu.pos();
             let state = w.block(p.x, p.y, p.z);
             if write_menu(menu, state, &[]).is_some() {
                 game.as_player(*id, |g| {
-                    // 先关掉开着的，不然那个箱子一直算有人在看
-                    if g.menu.id != 0 {
-                        g.close_container(w);
-                    }
+                    leave(g, w);
                     g.open_menu(*menu, state, w);
                 });
             }
@@ -171,9 +176,11 @@ pub struct Page {
 }
 
 impl Page {
-    /// 打开它的包；容器和还没有包的（精妙背包、电脑）返回 None。
-    pub fn open(menu: Menu, block: BlockId) -> Option<(Page, AnyPacket)> {
-        let pos = menu.pos().to_array();
+    /// 打开它的包；容器和还没有包的（精妙背包）返回 None。`at` = 那一格是什么方块。
+    pub fn open(menu: Menu, at: impl Fn(IVec3) -> BlockId) -> Option<(Page, AnyPacket)> {
+        // 口袋电脑没有方块
+        let pocket = menu.pos() == HERE;
+        let pos = if pocket { [0; 3] } else { menu.pos().to_array() };
         let page = |page| -> AnyPacket { Arc::new(ClientboundOpenPage { pos, page }) };
         let packet = match menu {
             Menu::Sign(_, back) => Arc::new(ClientboundOpenSignEditor { pos, slot: if back { SignTextSlot::Back } else { SignTextSlot::Front } }),
@@ -182,25 +189,32 @@ impl Page {
             Menu::Text(_) => page(PageKind::Text),
             Menu::Config(_) => page(PageKind::Config),
             Menu::Print(_) => page(PageKind::Print),
+            Menu::Computer(_) => page(PageKind::Computer),
+            Menu::Cc(_, id) => Arc::new(ClientboundOpenCc { pos, id, pocket }),
             _ => return None,
         };
-        Some((Page { menu, block: reg().block(block).name }, packet))
+        let block = if pocket { "" } else { reg().block(at(menu.pos())).name };
+        Some((Page { menu, block }, packet))
     }
 
-    /// 还开着：没死，没走远，那一格还是那种方块。
-    pub fn valid(&self, p: &Player, block: BlockId) -> bool {
-        p.alive() && near_block(p, self.menu.pos(), OPEN_SLACK) && reg().block(block).name == self.block
+    /// 还开着：没死，没走远，那一格还是那种方块；口袋电脑要还拿在手上（`PocketHolder.isValid`）。
+    pub fn valid(&self, p: &Player, inv: &Inventory, at: impl Fn(IVec3) -> BlockId) -> bool {
+        let there = match self.menu {
+            Menu::Cc(HERE, id) => crate::sync::cc::held(inv).any(|h| h == id),
+            m => near_block(p, m.pos(), OPEN_SLACK) && reg().block(at(m.pos())).name == self.block,
+        };
+        p.alive() && there
     }
 }
 
-/// 界面的动作（openspec 变更 net-screens D3），轮到这个人时办。不合规矩的不理：界面刚被关掉时，晚到的一下是正常的。
+/// 界面的动作（openspec 变更 net-screens D3、net-computers），轮到这个人时办。不合规矩的不理：界面刚被关掉时，晚到的一下是正常的。
 pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Option<Page>, seen: &mut Seen) {
     seen.touch();
     if game.player.mode == GameMode::Spectator || !game.player.alive() {
         return;
     }
     let at = |p: IVec3| w.block(p.x, p.y, p.z);
-    let now = page.filter(|q| q.valid(&game.player, at(q.menu.pos())));
+    let now = page.filter(|q| q.valid(&game.player, &game.inv, at));
     let page_at = |p: IVec3| now.is_some_and(|q| q.menu.pos() == p);
     let open_at = |p: IVec3| page_at(p) || game.menu.menu.is_some_and(|m| m.pos() == p) && near_block(&game.player, p, OPEN_SLACK);
     let near = |p: IVec3| near_block(&game.player, p, SLACK);
@@ -209,6 +223,8 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         UiAct::Home(d) => d.pos().is_some_and(|p| match d {
             // 高级厨具架的快捷界面不用打开架子
             Do::RackSwap(..) | Do::RackDeposit(_) => near_block(&game.player, p, OPEN_SLACK),
+            // 智能家居：开着的是电脑，电器在它那张网里
+            Do::Toggle(_) => open_at(p) || now.is_some_and(|q| matches!(q.menu, Menu::Computer(c) if game.lv.devices(c).contains(&p))),
             _ => open_at(p),
         }),
         UiAct::GunPrint { pos, .. } => page_at(*pos),
@@ -218,8 +234,10 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         UiAct::PackInteract { pos, face } => *face < 6 && near(*pos),
         UiAct::PackSwap(p) => near(*p),
         UiAct::Pack(_) => false,
+        UiAct::Cc { id, .. } => now.is_some_and(|q| matches!(q.menu, Menu::Cc(_, open) if open == *id)),
         // 只动自己身上的，和模式有关的 `Game` 自己查
-        UiAct::PackSwitch(_)
+        UiAct::ClosePage
+        | UiAct::PackSwitch(_)
         | UiAct::GunPart { .. }
         | UiAct::GunPartQuick { .. }
         | UiAct::Projector { .. }
@@ -237,12 +255,23 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
     if !ok {
         return;
     }
-    if let UiAct::Sign { lines, .. } = &mut act {
-        lines.iter_mut().for_each(|l| *l = strip(l));
-        // 写完一次就不再是他在写（`SignBlockEntity.updateSignText`）
-        *page = None;
+    match &mut act {
+        UiAct::Sign { lines, .. } => {
+            lines.iter_mut().for_each(|l| *l = strip(l));
+            // 写完一次就不再是他在写（`SignBlockEntity.updateSignText`）
+            *page = None;
+        }
+        UiAct::ClosePage => return *page = None,
+        _ => {}
     }
     game.act(Action::Ui(act), w);
+}
+
+/// 打开别的之前，把开着的容器照正常的关法关掉，不然那个箱子一直算有人在看。
+fn leave(game: &mut Game, w: &mut impl EditWorld) {
+    if game.menu.id != 0 {
+        game.close_container(w);
+    }
 }
 
 /// 去掉格式符号（`ChatFormatting.stripFormatting`）。

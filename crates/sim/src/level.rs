@@ -565,6 +565,8 @@ pub struct Level {
     /// CC 电脑（第一次用到才开线程）；存电脑文件的目录（<世界>/computercraft，客户端填）。
     pub cc: Option<Box<crate::tech::cc::Cc>>,
     pub cc_dir: Option<std::path::PathBuf>,
+    /// 连着别人的服务器时，服务端发来的电脑屏幕（编号 → 样子）；这时没有 [`Self::cc`]。
+    pub cc_seen: std::collections::HashMap<u32, computer::Out>,
     /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
     /// 时刻一刻走多少，停着是 0（`time pause`、`time rate`；命令引擎每刻写）。
@@ -708,6 +710,7 @@ impl Level {
             attachments: Default::default(),
             res_none: Default::default(),
             cc: None,
+            cc_seen: Default::default(),
             cc_dir: None,
             clock: 6000,
             clock_rate: 1.0,
