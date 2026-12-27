@@ -97,6 +97,10 @@ impl Game {
         let ids: Vec<u32> = self.lv.bodies.iter().take(n).filter(|b| b.is_player()).map(|b| b.id).collect();
         let me = self.id;
         let index = |id: u32| ids.iter().position(|&i| i == id).or((ids.is_empty() && id == me).then_some(0));
+        // 这一刻有人弄炸的：谁、叫什么
+        let bomber = |e: &Lv| if let Lv::Explode { by, .. } = e { (*by != 0).then(|| (*by, self.name_of(*by).to_string())) } else { None };
+        let bombers: Vec<(u32, String)> = self.lv.events.iter().filter_map(bomber).collect();
+        let pvp = self.lv.game_rules.on(sim::gamerules::Rule::PVP);
         let mut crowd: Vec<(Option<usize>, &mut sim::player::Player)> = Vec::new();
         if self.present {
             crowd.push((index(self.id), &mut self.player));
@@ -165,7 +169,8 @@ impl Game {
                     }
                 }
                 Lv::Squash { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Anvil, damage)),
-                Lv::Explode { pos, power, seen, loud } => {
+                Lv::Explode { pos, power, seen, loud, by } => {
+                    let bomber = bombers.iter().find(|b| b.0 == by);
                     out.push(Show::Explode { center: pos, radius: power, volume: loud });
                     // ServerExplosion.hurtEntities：受伤、被炸飞
                     for (i, p) in crowd.iter_mut().filter(|c| c.1.mode != GameMode::Spectator) {
@@ -173,7 +178,15 @@ impl Game {
                         let dir = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0) - pos;
                         if d <= 1.0 {
                             let k = (1.0 - d) * i.and_then(|i| seen.get(i)).copied().unwrap_or(0.0) as f64;
-                            p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
+                            // 规则 `pvp` 关着时人弄炸的谁都伤不到，连自己（`ServerPlayer.hurtServer`、`canHarmPlayer`）
+                            if (pvp || bomber.is_none())
+                                && p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32)
+                                && let (Some((_, name)), Some(key)) = (bomber, p.vitals.dead.as_mut())
+                                && *key == "death.attack.explosion"
+                            {
+                                // `DamageTypes.PLAYER_EXPLOSION`
+                                *key = format!("{key}.player:@{name}");
+                            }
                             if !p.flying {
                                 p.knocked(p.delta + dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
                             }

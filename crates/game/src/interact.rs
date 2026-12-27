@@ -2443,26 +2443,16 @@ impl crate::Game {
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
     fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
-        use sim::vitals::{Cause, Effect};
-        let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
-        let v = &mut o.player;
-        // ServerPlayer.canHarmPlayer
-        if !self.lv.game_rules.on(sim::gamerules::Rule::PVP) || !v.hurt_in(&Sight(w), Cause::PlayerAttack, damage) {
-            return false;
+        use sim::vitals::Effect;
+        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+        let hit = rivals.hurt(id, w, &self.lv, &mut self.mobs, self.player.pos, damage, knock);
+        if hit
+            && self.player.vitals.has(Effect::Hinder)
+            && let Some(o) = self.others.iter_mut().find(|o| o.id == id)
+        {
+            o.player.affect(Effect::Slowness, 100, 1);
         }
-        crate::tick::knock_back(v, self.player.pos, knock);
-        // 两边的狗各帮各的主人
-        self.mobs.quarrel(self.id, id);
-        self.mobs.quarrel(id, self.id);
-        if self.player.vitals.has(Effect::Hinder) {
-            v.affect(Effect::Slowness, 100, 1);
-        }
-        // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
-        if let Some(key) = v.vitals.dead.as_mut().filter(|k| !k.contains(':')) {
-            key.push_str(":@");
-            key.push_str(&self.cmd.me.name);
-        }
-        true
+        hit
     }
 
     /// 横扫带到旁边的玩家（Player.sweepAttack）。
