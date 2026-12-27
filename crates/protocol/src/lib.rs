@@ -33,6 +33,9 @@ pub const GAME_VERSION: &str = "26.3";
 pub const PROTOCOL_VERSION: i32 = 21;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。
 pub const HANDSHAKE_VERSION: &str = "26.3/21";
+/// 客户端是别的服务器用 `transfer` 转过来的，照 `ClientIntent.TRANSFER`：握手时自带的数据（`net::ClientConfig::payload`）写它，
+/// 平常是空的。
+pub const TRANSFER_INTENT: &[u8] = b"transfer";
 
 pub use auth::{SessionJoiner, SessionVerifier, Unavailable};
 pub use buf::{ByteReader, CodecError, FriendlyByteBuf};
