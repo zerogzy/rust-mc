@@ -217,7 +217,6 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
     let now = page.filter(|q| q.valid(&game.player, &game.inv, at));
     let page_at = |p: IVec3| now.is_some_and(|q| q.menu.pos() == p);
     let open_at = |p: IVec3| page_at(p) || game.menu.menu.is_some_and(|m| m.pos() == p) && near_block(&game.player, p, OPEN_SLACK);
-    let near = |p: IVec3| near_block(&game.player, p, SLACK);
     let ok = match &act {
         // 方块对不对得上、编号越没越界由 `Game` 查（`game::ui::fits`）
         UiAct::Home(d) => d.pos().is_some_and(|p| match d {
@@ -231,13 +230,9 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         UiAct::Sign { pos, back, .. } => {
             now.is_some_and(|q| q.menu == Menu::Sign(*pos, *back)) && !game.lv.entities.get(pos).and_then(|b| b.sign.as_ref()).is_some_and(|s| s.waxed)
         }
-        UiAct::PackInteract { pos, face } => *face < 6 && near(*pos),
-        UiAct::PackSwap(p) => near(*p),
-        UiAct::Pack(_) => false,
         UiAct::Cc { id, .. } => now.is_some_and(|q| matches!(q.menu, Menu::Cc(_, open) if open == *id)),
         // 只动自己身上的，和模式有关的 `Game` 自己查
         UiAct::ClosePage
-        | UiAct::PackSwitch(_)
         | UiAct::GunPart { .. }
         | UiAct::GunPartQuick { .. }
         | UiAct::Projector { .. }

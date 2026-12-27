@@ -1438,13 +1438,14 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
         "grass" => colors.grass,
         _ => v["default"].as_i64().map_or(WHITE, from_argb),
     };
-    // 精妙背包拼好的模型：tintindex 0/1 先烘成记号色，画的时候换成每个背包自己的颜色
-    let marks = |m: &str| {
-        if m.starts_with("block/sophisticated/") && !m.ends_with("_fluid") {
-            [world::backpack::MAIN_MARK, world::backpack::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
+    // 模组按内容选的模型：tintindex 0、1 先烘成记号色，画的时候换成那件物品自己的颜色
+    let modded: HashSet<&String> = visual::modded().iter().collect();
+    let marks = |m: &String| {
+        if modded.contains(m) {
+            [visual::MAIN_MARK, visual::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
         } else if m == "tavern/block/mixology/signature_cocktail" {
             // 森罗酒馆特调鸡尾酒：tintindex 0 烘成记号色，画的时候换成调出来的颜色
-            vec![serde_json::json!({ "type": "constant", "value": world::backpack::MAIN_MARK })]
+            vec![serde_json::json!({ "type": "constant", "value": visual::MAIN_MARK })]
         } else if m.starts_with("cc/item/pocket_computer_advanced_") {
             // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
             vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]

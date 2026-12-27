@@ -88,8 +88,6 @@ pub enum Kind {
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
     Printer,
-    // 精妙背包放在地上
-    Backpack,
     // 重制版家具
     Chair, Stool, Sofa, Toilet, Tank, Drawer, Cupboard, MailBox, PostBox, Dish, Jar, Trampoline, Fan, Light, Switch, Doorbell, Mat,
     Generator, Workbench, Stove, Freezer, Microwave, Toaster, Pan, Grill, Board, Recycle, Tv, Computer,
@@ -130,7 +128,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
-        ("PrinterBlock", Printer), ("WorkstationBlock", Printer), ("BackpackBlock", Backpack),
+        ("PrinterBlock", Printer), ("WorkstationBlock", Printer),
         ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
         ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
         ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
@@ -216,8 +214,6 @@ pub fn slots(k: Kind) -> usize {
         Kind::Hopper => 5,
         Kind::Campfire => 4,
         Kind::Furnace | Kind::Shelf => 3,
-        // 放着那件背包物品
-        Kind::Backpack => 1,
         _ => crate::furniture::slots(k),
     }
 }
@@ -493,12 +489,6 @@ pub struct Level {
     pub cover_changes: Map<IVec3, Option<BlockId>>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
     pub packs: Vec<Vec<Slot>>,
-    /// 精妙背包：背包物品的 tag 指这里（sim::backpack）。
-    pub backpacks: Vec<crate::backpack::Pack<Stack>>,
-    /// 每个背包现在的样子，下标和 `backpacks` 一样。算出来的，不存档。
-    pub pack_looks: Vec<crate::backpack::Look>,
-    /// 升级卡的设置：升级卡的 tag 指这里。
-    pub upgrades: Vec<crate::backpack::Upgrade<Stack>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
     pub moving: Map<IVec3, Moving>,
@@ -671,9 +661,6 @@ impl Level {
             conveyed: Default::default(),
             cover_changes: Default::default(),
             packs: Vec::new(),
-            backpacks: Vec::new(),
-            pack_looks: Vec::new(),
-            upgrades: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
             moving: Default::default(),

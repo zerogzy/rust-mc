@@ -18,6 +18,7 @@ pub mod modscreen;
 pub mod modui;
 pub mod overlay;
 pub mod preview;
+mod item_preview;
 pub mod raster;
 pub mod recipe_book;
 pub mod screen;
@@ -132,6 +133,8 @@ pub struct Gui {
     pub wheel_used: bool,
     /// 模组画的地图物品放在图集哪。
     pub maps: crate::things::Maps,
+    /// 模组画的立体预览（[`item_preview`]）：控件的名字 → 边长、在图集里的位置。
+    pub previews: std::collections::HashMap<String, (u32, atlas::Rect)>,
 }
 
 /// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
@@ -206,6 +209,7 @@ impl Gui {
             mod_mouse_held: None,
             wheel_used: false,
             maps: Default::default(),
+            previews: Default::default(),
         };
         g.load_lang(lang);
         g
@@ -253,7 +257,7 @@ impl Gui {
         for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("backpack_lang.json", "精妙背包"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
@@ -385,6 +389,13 @@ impl Gui {
         r
     }
 
+    /// 测试里没有原版 jar 时，给一张纯白的贴图。
+    #[cfg(test)]
+    pub(crate) fn stub_tex(&mut self, name: &str, w: u32, h: u32) {
+        let r = self.atlas.add_raw(w, h, vec![255; (w * h * 4) as usize]);
+        self.sprites.insert(name.into(), Some(r));
+    }
+
     /// 资源包换了：读过的界面贴图、位图字、语言都重读。大小没变的贴图留在图集原来的地方——好些界面自己记着位置。
     pub fn reload(&mut self, lang: &str) {
         for (name, old) in std::mem::take(&mut self.sprites) {
@@ -502,8 +513,8 @@ impl Gui {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
-        } else if sim::backpack::is_backpack(s.id) {
-            self.icons.backpack(s.id, s.tag, self.scale, &mut self.atlas)
+        } else if let Some(look) = crate::blockitem::look_of(&s, false) {
+            self.icons.modded(&s, &look, self.scale, &mut self.atlas)
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
         };
@@ -694,20 +705,6 @@ pub static PULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(
 pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
-
-/// 精妙背包的外观，和 [`PACKS`] 一起更新。只有画面一侧用，世界里的是 `Level::pack_looks`。
-static PACK_LOOKS: std::sync::RwLock<Vec<sim::backpack::Look>> = std::sync::RwLock::new(Vec::new());
-
-pub fn show_looks(looks: &[sim::backpack::Look]) {
-    if *PACK_LOOKS.read().unwrap() != looks {
-        *PACK_LOOKS.write().unwrap() = looks.to_vec();
-    }
-}
-
-/// 背包物品画成什么样。
-pub fn pack_look(tag: u32) -> sim::backpack::Look {
-    sim::backpack::look(&PACK_LOOKS.read().unwrap(), tag)
-}
 
 /// 物品的烧烤数据（串、调料瓶、热菜）。
 pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {

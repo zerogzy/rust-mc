@@ -5,10 +5,11 @@ use real_earth::stub::{self, Stub};
 use world::terrain_gen::Terrain;
 use world::{BlockId, Column, GRASS, STONE};
 
-/// 记哈希那时候的编号：枪械的工作台前面当时还有农夫琐事2 的 290 个方块状态，搬成模组以后后面的都往前移了这么多。
+/// 记哈希那时候的编号：枪械的工作台前面当时还有农夫琐事2 的 290 个方块状态，搬成模组以后后面的都往前移了这么多；
+/// 锇矿前面还有精妙背包的 40 个，也搬走了。
 fn recorded(b: BlockId) -> BlockId {
-    let first = world::blocks::reg().default_of("workstation").expect("测试里老模组都装着");
-    if b >= first { b + 290 } else { b }
+    let first = |name| world::blocks::reg().default_of(name).expect("测试里老模组都装着");
+    b + if b >= first("workstation") { 290 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
 }
 
 /// 从 y = 0 到 2047 逐格的 FNV-1a。

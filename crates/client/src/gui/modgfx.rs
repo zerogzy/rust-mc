@@ -136,6 +136,14 @@ impl GuiGraphics for ModGfx<'_> {
     fn tooltip(&mut self, lines: &[(String, u32)], x: i32, y: i32) {
         super::screen::tooltip(self.gui, self.cv, lines, x as f32, y as f32, true);
     }
+    fn tooltip_lines(&mut self, stack: &modapi::Stack) -> Vec<(String, u32)> {
+        super::screen::stack_lines(self.gui, stack)
+    }
+    fn item_preview(&mut self, id: &str, stack: &modapi::Stack, [x, y, side]: [i32; 3], size: f32, rot: [f32; 2]) {
+        if let Some(r) = super::item_preview::image(self.gui, id, stack, side as f32 * self.cv.scale, size * self.cv.scale, rot) {
+            self.cv.blit(r, x as f32, y as f32, side as f32, side as f32);
+        }
+    }
     fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, border: f32, color: u32) {
         if let Some(r) = self.gui.mod_sprite(sprite) {
             let [x, y, w, h] = [x, y, width, height].map(|v| v as f32);

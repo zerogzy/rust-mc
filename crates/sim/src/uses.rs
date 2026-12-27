@@ -35,7 +35,6 @@ pub enum Menu {
     Paint(IVec3),
     Name(IVec3),
     /// 放在地上的精妙背包。
-    Pack(IVec3),
     /// 森罗酒馆的黑板、立牌：写字（存字的那格）。
     Text(IVec3),
     /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
@@ -49,7 +48,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Pack(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -342,17 +341,6 @@ impl Edits<'_> {
                 Did::Open(Menu::Chest(a, b))
             }
             Kind::Barrel => Did::Open(Menu::Chest(p, None)),
-            // BackpackBlock.useWithoutItem：潜行空手收回手上，不然打开
-            Kind::Backpack => {
-                if u.shift && h.held.is_none() {
-                    let s = self.lv.entities.remove(&p).and_then(|b| b.items.first().copied().flatten());
-                    let rest = if r.state(id).water() { reg().default_of("water").unwrap_or(world::AIR) } else { world::AIR };
-                    self.set(p, rest);
-                    *h.held = s;
-                    return Did::Done;
-                }
-                Did::Open(Menu::Pack(p))
-            }
             Kind::Shulker => {
                 // 盖子那边得有半格空
                 let q = p + vec(facing_of(id));

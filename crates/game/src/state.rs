@@ -82,7 +82,6 @@ pub struct Game {
     pub belt_split: Vec<(IVec3, u8)>,
     pub belt_chute: (Option<IVec3>, u64, u64),
     /// 精妙背包升级的冷却。
-    pub pack_work: crate::pack_work::Work,
     /// 结构模板里带的、引擎没有的实体种类，各跳过了几只（openspec 变更 terrain-structures，design.md D7；不存档）。
     pub absent_mobs: std::collections::BTreeMap<String, u32>,
     /// 受伤、死亡、重生事件的每刻分发用：上一刻活没活着、刚重生留下的旧玩家（mod-interaction-events design.md D6；不存档）。
@@ -100,7 +99,6 @@ pub struct Game {
     /// 上一个容器的编号（ServerPlayer.nextContainerCounter：1..=100 循环）。
     pub menu_id: i32,
     /// 开着的背包界面。
-    pub pack: Option<crate::menu::pack::PackMenu>,
     /// 等界面取走的声音、虚影、提示。
     pub ui_out: Vec<crate::menu::UiOut>,
     /// 玩家的名字（寄包裹时写在上面）。
@@ -158,7 +156,6 @@ impl Game {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            pack_work: Default::default(),
             absent_mobs: Default::default(),
             life: Default::default(),
             cmd: Default::default(),
@@ -167,7 +164,6 @@ impl Game {
             out: Vec::new(),
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
-            pack: None,
             ui_out: Vec::new(),
             who: String::new(),
             shows: Vec::new(),

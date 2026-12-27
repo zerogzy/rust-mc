@@ -30,6 +30,12 @@ fn 旧存档读进来再存不变() {
     // 农夫琐事2 也归了模组（openspec 变更 farmers-dislikes-mod）：动物过日子的账、说过的提示引擎不再写
     before.as_object_mut().unwrap().remove("ranch").expect("前提：样本里有说过的提示");
     before["mobs"][0].as_object_mut().unwrap().remove("care").expect("前提：样本里的牛记着饿不饿");
+    // 背包也归了模组（openspec 变更 sophisticatedbackpacks-mod），世界里不再单列这两项；样本里是空的，没丢东西
+    let level = before["level"].as_object_mut().unwrap();
+    for k in ["backpacks", "upgrades"] {
+        let v = level.remove(k).unwrap_or_else(|| panic!("前提：样本里有 {k}"));
+        assert!(v.as_array().unwrap().is_empty(), "前提：样本里的 {k} 是空的：{v}");
+    }
     assert_eq!(before["drops"].as_array().map(Vec::len), Some(2), "前提：样本里有两样掉落物");
     assert_eq!(before["mobs"].as_array().map(Vec::len), Some(1), "前提：样本里有一头牛");
     assert_eq!(before["time"], 13000.375, "前提：样本里的时刻带小数");

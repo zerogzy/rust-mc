@@ -104,8 +104,8 @@ impl WorldGraphics for ModWorld<'_> {
     /// 照 `ItemStackRenderState.submit` → `ItemRenderer`：先套显示场合的摆法（`None` 不套），再平移 -0.5 让模型以原点为中心。
     /// 物品自己的摆法里已经含了 -0.5（`blockitem::display`）。
     fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
-        use crate::blockitem::{At, display as transform, emit_paint, paint_at};
-        let Some(look) = paint_at(stack.id, stack.tag, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
+        use crate::blockitem::{At, display as transform, emit_paint, paint_stack};
+        let Some(look) = paint_stack(stack, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
         let d = match display {
             ItemDisplayContext::ThirdPersonRightHand => Some((&look.third[0], false)),
             ItemDisplayContext::ThirdPersonLeftHand => Some((&look.third[1], true)),

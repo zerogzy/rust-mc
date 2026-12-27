@@ -96,7 +96,9 @@ fn fill(e: &mut Edits, p: IVec3, id: BlockId, mut be: BlockEntity) {
         t.ext.clear();
     }
     for s in be.items.iter_mut().flatten() {
-        e.lv.copy_pack(s);
+        if let Some(b) = crate::item_behavior::of(s.id) {
+            b.duplicated(&mut crate::behavior::BlockCtx { e }, s);
+        }
     }
     crate::block_entity::fit(id, &mut be);
     e.lv.restore(p, kind(id), be);

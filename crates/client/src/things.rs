@@ -365,11 +365,11 @@ impl Scene<'_> {
             let yaw = 180.0 + face_yaw(f.dir) + f.rot as f32 * 45.0 + step;
             visuals().alts.get(COMPASS + compass_frame(compass(f.pos.as_dvec3() + 0.5, yaw, self.home)) as usize)
         } else {
-            blockitem::paint(item.id, item.tag, false).map(|p| p.look)
+            blockitem::paint_stack(&item, false, blockitem::At::Gui).map(|p| p.look)
         };
         let Some(look) = look else { return };
         let m = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * blockitem::display(&look.fixed, false);
-        match blockitem::paint(item.id, item.tag, false).filter(|p| p.colors.is_some()) {
+        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some()) {
             Some(p) => blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, lit, false),
             None => blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false),
         }

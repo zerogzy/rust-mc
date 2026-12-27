@@ -75,15 +75,6 @@ pub enum Act {
     Attachments,
     ScopeSwitch,
     Interact,
-    // 精妙背包
-    PackOpen,
-    PackInteract,
-    PackToolSwap,
-    PackToggle1,
-    PackToggle2,
-    PackToggle3,
-    PackToggle4,
-    PackToggle5,
     // WarBorn
     NvgToggle,
     RebToggle,
@@ -106,7 +97,6 @@ const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
-const SBP: &str = "key.category.sophisticatedbackpacks.main";
 const WB: &str = "key.categories.warborn";
 
 const fn eff(act: Act, name: &'static str, category: &'static str, default: Bind) -> KeyDef {
@@ -164,15 +154,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    // 精妙背包（SBPKeybinds）：开关升级要同时按着 Alt
-    eff(Act::PackOpen, "key.sophisticatedbackpacks.open_backpack", SBP, Bind::Key(KeyCode::KeyK)),
-    eff(Act::PackInteract, "key.sophisticatedbackpacks.inventory_interaction", SBP, Bind::Key(KeyCode::KeyC)),
-    eff(Act::PackToolSwap, "key.sophisticatedbackpacks.tool_swap", SBP, Bind::None),
-    eff(Act::PackToggle1, "key.sophisticatedbackpacks.toggle_upgrade_1", SBP, Bind::Key(KeyCode::KeyZ)),
-    eff(Act::PackToggle2, "key.sophisticatedbackpacks.toggle_upgrade_2", SBP, Bind::Key(KeyCode::KeyX)),
-    eff(Act::PackToggle3, "key.sophisticatedbackpacks.toggle_upgrade_3", SBP, Bind::None),
-    eff(Act::PackToggle4, "key.sophisticatedbackpacks.toggle_upgrade_4", SBP, Bind::None),
-    eff(Act::PackToggle5, "key.sophisticatedbackpacks.toggle_upgrade_5", SBP, Bind::None),
     // 原版是 N / B，这里 N、B 都占了
     eff(Act::NvgToggle, "key.warborn.nvg_toggle", WB, Bind::Key(KeyCode::KeyO)),
     eff(Act::RebToggle, "key.warborn.reb_backpack_toggle", WB, Bind::Key(KeyCode::KeyL)),
@@ -194,7 +175,6 @@ impl Act {
             Act::ProjectorFlip => "immersivepetroleum",
             Act::KgRack => "kaleidoscope_grilling",
             _ if category == GUNS => "pointblank",
-            _ if category == SBP => "sophisticatedbackpacks",
             _ if category == WB => "warbornrenewed",
             _ => return None,
         })

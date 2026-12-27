@@ -83,7 +83,7 @@ pub fn craft(items: &[Stack]) -> Option<Stack> {
         if target.is_none() && s.name() == "strip_curtain" {
             target = Some(*s);
         } else {
-            dyes.push(crate::backpack::dye_color(s.name())?);
+            dyes.push(crate::item::dye_color(s.name())?);
         }
     }
     let t = target?;

@@ -157,16 +157,13 @@ pub fn pack(s: Slot) -> Option<Item> {
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
         let gun = if is(TagKind::Gun) { guns::stack::write(&guns::stack::build(&s)) } else { String::new() };
         let mat: String = if is(TagKind::Mat) { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
-        let colors = (is(TagKind::Backpack) && s.tag >> 20 != 0).then(|| sim::backpack::colors(s.tag));
         let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
         let tag = if f.is_some() || !gun.is_empty() || !mat.is_empty() || !tech.is_empty() {
             0
-        } else if colors.is_some() {
-            s.tag & sim::backpack::PACK_MASK
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, colors, tech, components: sim::components::save(s.comps) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -182,9 +179,6 @@ fn tag_of(i: &Item) -> u32 {
     }
     if let Some(f) = &i.firework {
         return firework_tag(f);
-    }
-    if let Some(c) = i.colors {
-        return sim::backpack::with_colors(i.tag, c);
     }
     if !i.mat.is_empty() {
         return sim::furniture::mat_id(&i.mat.chars().filter_map(|c| Some(c.to_digit(16)? as u8)).collect::<Vec<_>>());
@@ -253,9 +247,6 @@ pub struct LevelData {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_unknown: Vec<usize>,
     packs: Vec<Vec<Option<Item>>>,
-    /// 精妙背包：每个背包装的东西和设置、每张升级卡的设置（物品的 tag 指这里）。
-    backpacks: Vec<sim::backpack::Pack<Item>>,
-    upgrades: Vec<sim::backpack::Upgrade<Item>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ender: Vec<Option<Item>>,
     /// (位置, 速度, 方块, 落了几刻)
@@ -446,8 +437,6 @@ impl LevelData {
             tick_blocks: waiting.iter().enumerate().filter(|(_, t)| t.4 < TICK_UNKNOWN).map(|(i, t)| (i, world::reg().blocks[t.4 as usize].ident.as_str().to_string())).collect(),
             tick_unknown: waiting.iter().enumerate().filter(|(_, t)| t.4 == TICK_UNKNOWN).map(|(i, _)| i).collect(),
             packs: lv.packs.iter().map(|v| items(v)).collect(),
-            backpacks: lv.backpacks.iter().map(|p| p.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
-            upgrades: lv.upgrades.iter().map(|u| u.map(&mut |s| pack(Some(*s)).unwrap())).collect(),
             ender: items(&lv.ender),
             falling: {
                 let logs = lv.timber.iter().flat_map(|t| t.logs()).map(|(p, id)| (p.to_array(), [0.0; 3], world::name_of(id), 0));
@@ -487,11 +476,6 @@ impl LevelData {
             w.old = [w.rain, w.thunder];
         }
         lv.packs = self.packs.iter().map(|v| items(v)).collect();
-        // 认不得的东西（删掉的物品）变成空气，再清掉
-        let one = |i: &Item| unpack(&Some(Item { count: 1, ..i.clone() })).unwrap_or(Stack::new(world::AIR, 1));
-        lv.backpacks = self.backpacks.iter().map(|p| sim::backpack::clean(p.map(&mut |i| one(i)))).collect();
-        lv.upgrades = self.upgrades.iter().map(|u| sim::backpack::clean_upgrade(u.map(&mut |i| one(i)))).collect();
-        lv.refresh_looks();
         lv.wirenet = sim::tech::wire::Net::load(&self.wires);
         lv.veins = self.veins.clone();
         lv.vein_chunks = self.vein_chunks.iter().map(|&[x, z]| (x, z)).collect();
