@@ -25,7 +25,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装（`--mods` 里写上才装），`real_earth` 要它一起装 | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装（`--mods` 里写上才装），不装时树叶照原版站得住人 | 进 |
-| （还在 `crates\` 里的老模组） | 枪械、家具、食物、WarBorn、科技等 14 个，代码还没搬出来，但装不装已经由模组列表决定：默认不装，`--mods` 里写上 id 才有。id 列在 `crates\modlist\src\old.rs` | 进 |
+| （还在 `crates\` 里的老模组） | 枪械、家具、食物、科技等 12 个，代码还没搬出来，但装不装已经由模组列表决定：默认不装，`--mods` 里写上 id 才有。id 列在 `crates\modlist\src\old.rs` | 进 |
 | `mods\ftbessentials` | FTB Essentials 的指令：家、路径点、返回、随机传送、治疗飞行无敌速度、随身界面、套件；默认不装（`--mods` 里写上才装），不装时只有原版命令 | 进 |
 | `mods\betteranimalmodels` | Better Animal Models：牛、猪、羊、鸡、狼、狐狸、猫换成它的模型和贴图；默认不装（`--mods` 里写上才装），不装时照原版画 | 进 |
 | `mods\betteranimalsplus` | Better Animals Plus：鹿、驯鹿、瞪羚、野猪、棕熊、黑熊、野狼、郊狼、獾、松鼠、雉鸡、火鸡十二种动物，和它们的肉、皮毛、鹿角、蛋；默认不装（`--mods` 里写上才装），不装时只有原版的动物 | 进 |
@@ -34,6 +34,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\effortless` | 轻松建造（Effortless Structure）：左 Alt 轮盘选线、墙、长方体、圆等 14 种模式，成片放、拆、复制粘贴，能撤销；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\farmers_dislikes` | 农夫琐事2（Farmers Dislikes）：牛猪羊鸡要养熟、要喂，会饿会拉，饲料槽、鸡笼、镰刀、熟肥、牧羊、蜂箱口粮、分份的奶桶，老鼠、麻雀和稻草人；默认不装（`--mods` 里写上才装），不装时动物和种田照原版 | 进 |
 | `mods\sophisticatedbackpacks` | 精妙背包（Sophisticated Backpacks）：五档背包、四十八张升级卡、背包界面和存储设置；默认不装（`--mods` 里写上才装） | 进 |
+| `mods\warbornrenewed` | WarBorn Renewed：头盔、防弹衣、吉利服、夜视仪、望远镜、电子战背包；要和 `curios` 一起装，默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

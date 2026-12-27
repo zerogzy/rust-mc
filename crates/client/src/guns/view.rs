@@ -537,9 +537,6 @@ fn attached(paint: &mut Paint, m: &Mat4, f: &Flash, now: f64) {
 
 /// 默认姿势的一件东西（地上的、展示框里的、飞着的）。root 已经含摆放和 −0.5。
 pub fn solid(paint: &mut Paint, layer: Layer, id: world::BlockId, tag: u32, root: &Mat4, light: [f32; 2]) {
-    if crate::warborn::is_binocular(id) {
-        return crate::warborn::draw_binocular(paint, layer, root, light);
-    }
     let Some(d) = data::def(id) else { return };
     let Some(l) = look::look(&d.name) else { return };
     let b = stack::build(&Stack { tag, ..Stack::new(id, 1) });

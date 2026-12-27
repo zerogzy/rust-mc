@@ -5,6 +5,7 @@ use crate::access::{EditWorld, Sight};
 use crate::interact::Event;
 use crate::{Game, Show};
 use glam::DVec3;
+use sim::hooks::EquipmentChange;
 use sim::player::GameMode;
 use std::time::Instant;
 
@@ -157,7 +158,7 @@ impl Game {
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
         for (id, ..) in &people {
-            self.as_player(*id, |g| g.gear_part(w));
+            self.as_player(*id, |g| g.gear_part(w, true));
         }
         let mut world = Ticked::default();
         if ran {
@@ -261,7 +262,7 @@ impl Game {
         self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         self.after_hands(w, true);
         let mut t = Ticked { events, ran: true, ..Default::default() };
-        self.gear_part(w);
+        self.gear_part(w, false);
         self.body_part(w, alive, &mut t);
         self.inv.tick();
         t.shows = self.settle(&Sight(&*w));
@@ -272,8 +273,15 @@ impl Game {
     }
 
     /// 一个人的第二段，在世界走之前：护甲、抱着的东西、骑、坐。
-    fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
-        self.gear.tick(&mut self.player, &self.inv);
+    /// 换护甲的事件只在权威一侧（`real`）触发。
+    fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
+        let changes = self.gear.tick(&mut self.player, &self.inv);
+        if real {
+            let who = crate::bus::actor(&self.player, &self.inv);
+            for (slot, from, to, age) in changes {
+                crate::bus::fire::<EquipmentChange>(&mut self.lv, w, &mut EquipmentChange { actor: &who, slot, from, to, age });
+            }
+        }
         self.steer_tick(w);
         let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);

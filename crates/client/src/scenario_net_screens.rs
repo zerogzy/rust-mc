@@ -452,11 +452,9 @@ fn 创造模式清空() {
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.extra.slots).all(Option::is_none);
-    // 没有原版的盔甲（内容取舍），戴一件有的
-    let helmet = world::warborn::PIECES.iter().find(|p| p.vision > 0 && Stack::named(p.name, 1).is_some()).expect("前提：有戴在头上的").name;
     person(&mut server, "Alice", |g| {
         g.inv.items = [st("stone", 64); 36];
-        g.inv.armor[3] = st(helmet, 1);
+        g.inv.armor[3] = st("carved_pumpkin", 1);
         g.inv.offhand = st("torch", 1);
         g.inv.extra.slots[BACK] = st("elytra", 1);
     });
@@ -566,22 +564,18 @@ fn single(inv: &Inventory, a: UiAct) -> Inventory {
     g.inv
 }
 
-// net-screens / 界面动作由服务端结算（饰品栏的显示、夜视仪、电子战背包、投影仪）
+// net-screens / 界面动作由服务端结算（饰品栏的显示、投影仪；夜视仪、电子战背包在 `mods/warbornrenewed`）
 #[test]
 fn 只动自己身上的() {
     let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let goggles = world::warborn::PIECES.iter().find(|p| p.vision > 0 && Stack::named(p.name, 1).is_some()).expect("前提：有夜视仪").name;
-    let reb = reg().items.iter().find(|i| world::warborn::is_reb(i.name)).expect("前提：有电子战背包").name;
     person(&mut server, "Alice", |g| {
         g.inv.items[0] = st("projector", 1);
-        g.inv.armor[3] = st(goggles, 1);
-        g.inv.extra.slots[BACK] = st(reb, 1);
     });
     let settings = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), mirror: true, ..Default::default() };
     let worn = |i: &Inventory| (i.items, i.armor, i.extra.slots.clone(), i.extra.hidden.clone());
-    for a in [UiAct::Projector { off: false, settings }, UiAct::NightVision, UiAct::Jammer, UiAct::Hidden(BACK)] {
+    for a in [UiAct::Projector { off: false, settings }, UiAct::Hidden(BACK)] {
         let before = person(&mut server, "Alice", |g| g.inv.clone());
         let want = worn(&single(&before, a.clone()));
         assert_ne!(want, worn(&before), "前提：单人时 {a:?} 有变化");

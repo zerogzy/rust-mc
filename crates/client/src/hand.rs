@@ -306,14 +306,8 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg((s * pi).sin() * -80.0));
                     m *= Mat4::from_rotation_y(deg(i * -45.0));
                 }
-                if crate::warborn::is_binocular(id) {
-                    // BinocularRenderer：举着看的时候第一人称不画
-                    if self.scoping {
-                        return;
-                    }
-                    let left = i < 0.0;
-                    let at = to_world * m * crate::warborn::display(if left { "firstperson_lefthand" } else { "firstperson_righthand" }, left);
-                    verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
+                // 举着看的时候第一人称不画
+                if self.scoping && ::game::wear::is_spyglass(id) {
                     return;
                 }
                 if crate::guns::view::is_solid(id) {

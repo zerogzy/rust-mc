@@ -101,6 +101,12 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn position(&self) -> (glam::DVec3, f32) {
         (self.player.pos, self.player.y_rot)
     }
+    fn armor(&self) -> [Option<Stack>; 4] {
+        self.inv.armor
+    }
+    fn is_scoping(&self) -> bool {
+        self.player.scoping != 0
+    }
     fn is_spectator(&self) -> bool {
         self.player.mode == sim::player::GameMode::Spectator
     }

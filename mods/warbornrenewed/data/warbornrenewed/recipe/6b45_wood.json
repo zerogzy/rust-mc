@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "A A",
+  "BAB",
+  "AAA"
+ ],
+ "key": {
+  "A": "minecraft:iron_ingot",
+  "B": "minecraft:diamond"
+ },
+ "result": {
+  "id": "warbornrenewed:6b45_wood"
+ },
+ "group": "6b45"
+}

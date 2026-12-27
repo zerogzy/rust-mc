@@ -9,7 +9,7 @@ use super::stack::{self, Build};
 use crate::access::EditWorld;
 use crate::inventory::{Inventory, Stack};
 use crate::still_valid::REACH;
-use crate::{Game, extra, wear};
+use crate::Game;
 
 /// 能不能放上工作台改。
 pub fn stands(s: &Stack) -> bool {
@@ -143,19 +143,5 @@ impl Game {
         }
         (set.pos, set.mode, set.rot) = (Settings::of(s.tag).pos, set.mode.min(1), set.rot % 4);
         s.tag = set.tag();
-    }
-
-    /// NVGToggleHandler：头上的夜视仪放下 / 翻起。
-    pub(crate) fn toggle_nvg(&mut self) {
-        if let Some(h) = self.inv.armor[3].as_mut().filter(|h| wear::piece(h.id).is_some_and(|p| p.vision > 0)) {
-            h.tag ^= 1;
-        }
-    }
-
-    /// RebBackpackToggleHandler：背上的电子战背包开关。
-    pub(crate) fn toggle_reb(&mut self) {
-        if let Some(s) = self.inv.extra.slot_mut(extra::BACK).and_then(Option::as_mut).filter(|s| world::warborn::is_reb(sim::item::name(s.id))) {
-            s.tag ^= 1;
-        }
     }
 }

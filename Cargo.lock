@@ -2422,8 +2422,10 @@ dependencies = [
 name = "modapi"
 version = "0.1.0"
 dependencies = [
+ "geo",
  "glam",
  "jobs",
+ "modjar",
  "protocol",
  "serde_json",
  "sim",
@@ -2469,6 +2471,7 @@ dependencies = [
  "sophisticatedbackpacks",
  "trees",
  "waddles",
+ "warbornrenewed",
  "world",
 ]
 
@@ -4865,6 +4868,21 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "warbornrenewed"
+version = "0.1.0"
+dependencies = [
+ "curios",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]

@@ -1726,12 +1726,29 @@ pub enum SlotKey {
     Drop,
 }
 
+/// 模组护甲的「穿在头上时：+N 盔甲值」（`ItemStack.addAttributeTooltips`）：空一行、“穿在 X 时：”、蓝色的 +N（击退抗性 ×10）。
+fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
+    const GRAY: u32 = 0xFFAA_AAAA;
+    let Some(a) = world::reg().item_of(s.id).and_then(|i| i.armor) else { return };
+    let mods = [(a.defense as f64, "attribute.name.armor"), (a.toughness as f64, "attribute.name.armor_toughness"), (a.knockback_resistance as f64 * 10.0, "attribute.name.knockback_resistance")];
+    if mods.iter().all(|m| m.0 <= 0.0) {
+        return;
+    }
+    out.push((String::new(), GRAY));
+    out.push((gui.tr(&format!("item.modifiers.{}", ["feet", "legs", "chest", "head"][a.slot])), GRAY));
+    for (v, k) in mods.into_iter().filter(|m| m.0 > 0.0) {
+        let n = format!("{v:.2}");
+        let n = n.trim_end_matches('0').trim_end_matches('.');
+        out.push((gui.fill("attribute.modifier.plus.0", &[n, &gui.tr(k)]), 0xFF55_55FF));
+    }
+}
+
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let package = s.name() == "package";
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
     let own = if package { None } else { sim::components::name(s, &words) };
-    let color = own.as_ref().and_then(|n| n.1).map_or(0xFFFF_FFFFu32, |c| 0xFF00_0000 | c);
+    let color = own.as_ref().and_then(|n| n.1).map_or_else(|| world::reg().item_of(s.id).map_or(0xFFFF_FFFF, |i| i.rarity.color()), |c| 0xFF00_0000 | c);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
     let mut lines = vec![(if s.title != 0 && !package { format!("§o{name}") } else { name }, color)];
     // SurveyResultItem.getName：金色
@@ -1747,10 +1764,17 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     }
     // 模组物品的 appendHoverText：名字下面、耐久上面（mod-item-actions design.md D6）
     for l in sim::item_use::hover_text(s, gui.shift) {
-        use sim::item_use::HoverString::{Literal, Translatable};
+        use sim::item_use::{HoverArg, HoverString::{Literal, Translatable, With}};
         let text = match l.text {
             Literal(t) => t,
             Translatable(k, args) => gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>()),
+            With(k, args) => {
+                let args: Vec<String> = args.iter().map(|a| match a {
+                    HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
+                    HoverArg::Nested(key, arg) => gui.fill(key, &[arg]),
+                }).collect();
+                gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>())
+            }
         };
         lines.push((text, l.color));
     }
@@ -1895,7 +1919,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     crate::tavern::lines(gui, s, &mut lines);
     crate::home::lines(gui, s, &mut lines);
     crate::guns::ui::lines(gui, s, &mut lines);
-    crate::warborn::lines(gui, s, &mut lines);
+    armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {
         let t = SlotTable::of(&hooks);

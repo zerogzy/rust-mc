@@ -85,7 +85,7 @@ impl Builder {
     fn chat(&mut self) -> Vec<String> {
         fn keys(t: Text, out: &mut Vec<String>) {
             match t {
-                Text::Translatable { key, .. } | Text::TranslatableWith { key, .. } => out.push(key.to_owned()),
+                Text::Translatable { key, .. } | Text::TranslatableWith { key, .. } => out.push(key.into_owned()),
                 Text::Joined(l) => l.into_iter().for_each(|t| keys(t, out)),
                 _ => {}
             }

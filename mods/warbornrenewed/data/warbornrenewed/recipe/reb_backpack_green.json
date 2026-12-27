@@ -1,0 +1,19 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "ABA",
+  "CDC",
+  "CCC"
+ ],
+ "key": {
+  "A": "minecraft:iron_ingot",
+  "B": "minecraft:redstone",
+  "C": "minecraft:leather",
+  "D": "minecraft:copper_ingot"
+ },
+ "result": {
+  "id": "warbornrenewed:reb_backpack_green"
+ },
+ "group": "reb"
+}

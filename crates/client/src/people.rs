@@ -48,7 +48,7 @@ fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light:
     use crate::curio::Worn;
     let show = if p.player.mode == GameMode::Spectator { Show::Head } else { Show::All };
     let held = p.inv.selected_stack();
-    let gear = crate::curio::Gear { look, ..p.inv.gear() };
+    let gear = crate::curio::Gear { look, other: true, ..p.inv.gear() };
     let seen = crate::modclient::ClientPlayer::new(&p.player, &p.inv);
     let mods = ModRender { content: modapi::client::render::RenderContent::of(&game.lv.hooks), player: &seen, layers: show == Show::All };
     let attack = if p.swing.active || p.swing.old > 0.0 { p.swing.get(eye.pt) } else { 0.0 };

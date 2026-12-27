@@ -4,21 +4,16 @@ use crate::inventory::{Inventory, Slot, Stack};
 use sim::hooks::SlotTable;
 use world::BlockId;
 
-/// 枪、精妙背包、WarBorn 还在引擎里，放得进饰品栏的东西收在 [`old`]。它们各自搬成模组时换成
+/// 枪还在引擎里，放得进饰品栏的收在 [`old`]。它搬成模组时换成
 /// `Registrar::slot_items`，这里的几行跟着删。
 pub const BACK: &str = "curios:back";
 pub const BELT: &str = "curios:belt";
-pub const ARMS: &str = "curios:arms";
-pub const LEGS: &str = "curios:legs";
-pub const HOOD: &str = "curios:ghillie_hood";
-pub const TOP: &str = "curios:ghillie_top";
-pub const PANTS: &str = "curios:ghillie_pants";
 
 fn old(slot: &str, id: BlockId) -> bool {
     match slot {
-        BACK => gun(id).is_some() || crate::wear::fits_extra(slot, id),
+        BACK => gun(id).is_some(),
         BELT => gun(id) == Some(true),
-        _ => crate::wear::fits_extra(slot, id),
+        _ => false,
     }
 }
 

@@ -35,7 +35,6 @@ PREFIX = {
 JARS = [
     (f"{MODDIR}/*refurbished_furniture-neoforge-1.21.1-*.jar", "refurbished_furniture"),
     (f"{LIB}/pointblank/原始文件/pointblank-neoforge-1.21-*.jar", "pointblank"),
-    (f"{LIB}/warborn/原始文件/warborn.jar", "warbornrenewed"),
     (f"{LIB}/farmers_dislikes/原始文件/farmers_dislikes.jar", "farmers_dislikes"),
 ]
 

@@ -1,4 +1,4 @@
-//! 玩家身上看得见的：背上的鞘翅、背上腰上的枪、背包、WarBorn 的护甲这些，从物品栏和模组加的格子（`game::extra`）里取。
+//! 玩家身上看得见的：背上的鞘翅、背上腰上的枪、背包、护甲这些，从物品栏和模组加的格子（`game::extra`）里取。
 
 use glam::{Mat4, Vec3};
 use world::BlockId;
@@ -9,17 +9,13 @@ use crate::inventory::Inventory;
 use ::game::extra::{BACK, BELT, elytra};
 
 /// 身上看得见的。
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Gear {
     pub wings: bool,
     /// 背上、腰上的枪。
     pub guns: [Option<(BlockId, u32)>; 2],
     /// 背后画着的物品（模组的背包之类）和离背多远。
     pub back_item: Option<(sim::item::Stack, f32)>,
-    /// 穿着的 WarBorn 护甲、绷带、吉利服、电子战背包。
-    pub warborn: crate::warborn::Wear,
-    /// 夜视仪动画放了几刻。
-    pub nvg_age: f32,
     /// 戴着森罗的草帽：Some(带花)。
     pub hat: Option<bool>,
     /// 胸口挂着森罗酒馆的彩灯串（StringLightsLayer）。
@@ -28,6 +24,11 @@ pub struct Gear {
     pub butcher: [Option<BlockId>; 4],
     /// 穿着胸甲（披风往外让一点）。
     pub chest: bool,
+    /// 盔甲格里的（0 脚 1 腿 2 胸 3 头）和额外格子里露在外面的，给模组画。
+    pub armor: [Option<sim::item::Stack>; 4],
+    pub extra: Vec<(String, sim::item::Stack)>,
+    /// 联机时的别人。
+    pub other: bool,
     /// 皮肤、披风。
     pub look: crate::skins::Look,
 }
@@ -43,7 +44,27 @@ impl Worn for Inventory {
         let c = &self.extra;
         let gun = |id: &str| c.shown(id).filter(|s| gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
         let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], back_item: self.worn_on_back(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| ::game::wear::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
+    }
+}
+
+/// 额外格子里露在外面的。
+fn exposed(c: &sim::hooks::ExtraSlots) -> Vec<(String, sim::item::Stack)> {
+    let shown = c.table().slots().iter().zip(c.slots.iter().zip(&c.hidden));
+    shown.filter_map(|(at, (s, hidden))| Some((at.id.to_string(), (*s)?)).filter(|_| !hidden)).collect()
+}
+
+/// 模组画穿着的东西（mod-armor）：`parts` 是头、身体、右臂、左臂、右腿、左腿。
+pub fn worn_layers(verts: &mut Verts, content: &modapi::client::render::RenderContent, cam_pos: glam::DVec3, ctx: modapi::client::worn::WornCtx) {
+    if ctx.armor.iter().all(Option::is_none) && ctx.extra.is_empty() {
+        return;
+    }
+    let mut g = crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Layer, cam_pos };
+    if content.has_worn() {
+        content.fire_worn(&mut g, &ctx);
+    } else {
+        // 物品栏里的小人、盔甲架没带着模组内容来
+        modapi::client::render::RenderContent::of(&crate::hooks::shared()).fire_worn(&mut g, &ctx);
     }
 }
 

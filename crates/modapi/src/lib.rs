@@ -54,7 +54,8 @@ pub use sim::level::Level;
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
 pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
-pub use world::blocks::FoodProps;
+pub use world::blocks::{ArmorProps, FoodProps, Rarity};
+pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
 pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
@@ -145,7 +146,7 @@ pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSett
 /// 往日志里写一条警告（`Logger.warn`）。
 pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
-pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
+pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
 pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};

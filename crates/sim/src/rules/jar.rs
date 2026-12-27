@@ -1,4 +1,4 @@
-//! 模组 jar 里的数据转成规则表的内部写法（design.md D9）：`data/<ns>/recipe/` 的 `crafting_shaped`、`crafting_shapeless`，
+//! 模组 jar 里的数据转成规则表的内部写法（design.md D9）：`data/<ns>/recipe/` 的 `crafting_shaped`、`crafting_shapeless`、`crafting_transmute`，
 //! `data/<ns>/tags/item/` 的物品标签。格式照 26.3：
 //! - 配方：`ShapedRecipe`、`ShapelessRecipe` 的 codec；材料（`Ingredient`）是 id、`#标签` 或 id 的列表；产出 `{id, count}`；
 //!   `category` 缺省 `misc`，`group` 缺省空。材料或产出的物品不存在时整条配方不加载（26.3 解析失败，记错误跳过）。
@@ -230,6 +230,7 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
         let made = match ty {
             "minecraft:crafting_shaped" => shaped(j, &v).map(|(w, key, out, n)| ("shaped", json!([w, key, out, n, page, group]))),
             "minecraft:crafting_shapeless" => shapeless(j, &v).map(|(key, out, n)| ("loose", json!([key, out, n, page, group]))),
+            "minecraft:crafting_transmute" => transmute(j, &v).map(|(from, with, out)| ("transmute", json!([from, with, out, page, group]))),
             _ => {
                 // 没有这种炉子的方块（高炉、烟熏炉没有收进来）：照旧跳过、写警告
                 let station = match ty {
@@ -263,8 +264,8 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
         };
         match made {
             Ok((list, r)) => {
-                // 材料（shaped 的第 2 项、loose 的第 1 项，是列表）用到的没写回的原版标签挪进规则表（design.md D9）
-                let used: Vec<String> = r.as_array().into_iter().flatten().filter_map(Value::as_array).flatten().filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
+                // 材料（shaped 的第 2 项、loose 的第 1 项，是列表；transmute 的前两项，是字符串）用到的没写回的原版标签挪进规则表（design.md D9）
+                let used: Vec<String> = r.as_array().into_iter().flatten().flat_map(|v| v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice)).filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
                 for t in used {
                     if let Some(v) = j[SPARE].as_object_mut().and_then(|m| m.remove(&t)) {
                         j["tags"].as_object_mut().expect("规则表没有 tags").insert(t, v);
@@ -295,6 +296,19 @@ fn shaped(j: &Value, v: &Value) -> Result<(usize, Vec<String>, String, u64), Fai
     }
     let (out, n) = result(&v["result"])?;
     Ok((w, cells, out, n))
+}
+
+/// `TransmuteRecipe`：一件 `input` 加一件 `material` 换成 `result`，附带的数据跟着走。几件材料、产出几个的写法还不支持。
+fn transmute(j: &Value, v: &Value) -> Result<(String, String, String), Fail> {
+    let one = v.get("material_count").is_none_or(|c| c.as_u64() == Some(1) || c["min"].as_u64() == Some(1) && c["max"].as_u64() == Some(1));
+    if !one || v["add_material_count_to_result"].as_bool() == Some(true) {
+        return Err("material_count 不是 1 的写法还不支持".into());
+    }
+    let (from, with) = (ingredient(j, &v["input"])?, ingredient(j, &v["material"])?);
+    match result(&v["result"])? {
+        (out, 1) => Ok((from, with, out)),
+        (_, n) => Err(format!("产出 {n} 个的写法还不支持").into()),
+    }
 }
 
 fn shapeless(j: &Value, v: &Value) -> Result<(Vec<String>, String, u64), Fail> {

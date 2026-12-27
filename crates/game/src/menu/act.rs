@@ -33,10 +33,6 @@ pub enum UiAct {
     GunPrint { pos: IVec3, recipe: usize },
     /// 投影仪的设置（沉浸原油的 MessageProjectorSync）。
     Projector { off: bool, settings: sim::tech::projector::Settings },
-    /// 夜视仪放下、翻起。
-    NightVision,
-    /// 电子战背包开关。
-    Jammer,
     /// 手上拿着的放回物品栏，放不下的丢出去。
     PutBack,
     /// 创造模式的物品页：手上换成什么。物品的编号两端不一样，另有一种消息。
@@ -264,8 +260,6 @@ impl Game {
             UiAct::GunPartQuick { from, path } => self.gun_part_quick(from, &path),
             UiAct::GunPrint { pos, recipe } => self.gun_print(pos, recipe, w),
             UiAct::Projector { off, settings } => self.set_projector(off, settings),
-            UiAct::NightVision => self.toggle_nvg(),
-            UiAct::Jammer => self.toggle_reb(),
             UiAct::PutBack => {
                 if let Some(s) = self.inv.carried.take() {
                     let left = self.inv.add(s, false);

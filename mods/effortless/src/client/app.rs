@@ -455,10 +455,10 @@ fn shift(p: &Player) -> bool {
 
 /// 要翻译的一行 → 文字。片段以 \0 开头的是原文；参数以 effortless.、key. 开头的也翻译。
 fn text(l: &Line) -> Text {
-    let word = |s: &str| if s.starts_with("effortless.") || s.starts_with("key.") { Text::TranslatableWith { key: known(s), args: Vec::new() } } else { Text::literal(s) };
+    let word = |s: &str| if s.starts_with("effortless.") || s.starts_with("key.") { Text::TranslatableWith { key: known(s).into(), args: Vec::new() } } else { Text::literal(s) };
     Text::Joined(l.0.iter().map(|(k, _, args)| match k.strip_prefix('\u{0}') {
         Some(raw) => Text::literal(raw),
-        None => Text::TranslatableWith { key: known(k), args: args.iter().map(|a| word(a)).collect() },
+        None => Text::TranslatableWith { key: known(k).into(), args: args.iter().map(|a| word(a)).collect() },
     }).collect())
 }
 

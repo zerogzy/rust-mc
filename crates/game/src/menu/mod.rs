@@ -784,7 +784,7 @@ impl Container {
         }
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
-            let mut v: Vec<_> = crate::wear::piece(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|p| (8 - p.slot, 9 - p.slot, false)).into_iter().collect();
+            let mut v: Vec<_> = crate::wear::armor_slot(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|k| (8 - k, 9 - k, false)).into_iter().collect();
             if (9..45).contains(&i) && all > 46 {
                 v.push((46, all, false));
             }

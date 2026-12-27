@@ -48,8 +48,6 @@ const MAX_LINES: usize = 96;
 /// 半透明物体用的两个系统模块，见 glass.rs。
 const GLASS_RESOLVE: &str = include_str!("glass_resolve.wgsl");
 const GLASS_OVER: &str = include_str!("glass_over.wgsl");
-/// 夜视仪、望远镜的整屏效果（WarBorn），见 vision.wgsl。
-const VISION: &str = include_str!("vision.wgsl");
 const PARAMS_PER_FRAME: u64 = 64 * 1024;
 const PARAM_ALIGN: u64 = 256;
 
@@ -241,7 +239,8 @@ pub struct PostSystem {
     glass_over_sets: [[vk::DescriptorSet; 2]; 2],
     glass_resolve: Vec<Entry>,
     glass_over: Vec<Entry>,
-    vision: Vec<Entry>,
+    /// 模组的整屏效果（编不过的是空的，不跑），见 [`Self::set_effects`]。
+    effects: Vec<Vec<Entry>>,
     /// 原版的后处理效果；装着光影包时渲染器在它画完以后跑。
     pub chain: chain::PostChain,
     /// [奇偶]
@@ -520,7 +519,7 @@ impl PostSystem {
                 glass_over_sets: [[s0[8], s0[9]], [s0[10], s0[11]]],
                 glass_resolve: Vec::new(),
                 glass_over: Vec::new(),
-                vision: Vec::new(),
+                effects: Vec::new(),
                 chain: chain::PostChain::new(gpu)?,
                 sets1,
                 frame_buf,
@@ -548,7 +547,6 @@ impl PostSystem {
             };
             s.glass_resolve = builtin(s.compile(GLASS_RESOLVE))?;
             s.glass_over = builtin(s.compile(GLASS_OVER))?;
-            s.vision = builtin(s.compile(VISION))?;
             for f in DEFAULT_CHAIN {
                 s.add_module(f);
             }
@@ -592,6 +590,17 @@ impl PostSystem {
             return Some((s, m));
         }
         BUILTIN.iter().find(|b| b.0 == file).map(|b| (b.1.to_string(), None))
+    }
+
+    /// 装上模组的整屏效果，启动时调一次；编不过的写错误，那一个不跑。
+    pub fn set_effects<'a>(&mut self, list: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        for (id, src) in list {
+            let e = self.compile(src).map(|v| v.1).unwrap_or_else(|e| {
+                eprintln!("整屏效果 {id} 编译失败：{e}");
+                Vec::new()
+            });
+            self.effects.push(e);
+        }
     }
 
     /// 编译一个模块的源码，返回 (声明, 入口)。
@@ -1126,9 +1135,12 @@ impl PostSystem {
         if self.ran.is_empty() {
             return None;
         }
-        // 夜视仪 / 望远镜：整屏换一遍（env[11].w 第 8..10 位），准星画在它上面
-        if (env.attrs[11][3] as u32 >> 8) & 7 != 0 {
-            self.run_full(cmd, &self.vision, self.sets0[frame][dir], parity, 0);
+        // 模组的整屏效果：env[11].w 第 8..10 位是第几种（0 不开），第 11..13 位是哪一个；准星画在它上面
+        let flags = env.attrs[11][3] as u32;
+        if flags >> 8 & 7 != 0
+            && let Some(e) = self.effects.get((flags >> 11 & 7) as usize).filter(|e| !e.is_empty())
+        {
+            self.run_full(cmd, e, self.sets0[frame][dir], parity, 0);
             dir = 1 - dir;
         }
         self.chain.record(&dev, cmd, dir);
@@ -1267,7 +1279,7 @@ impl PostSystem {
             for (_, p) in self.retired.drain(..) {
                 dev.destroy_pipeline(p, None);
             }
-            for e in self.overlay.iter().chain(&self.glass_resolve).chain(&self.glass_over).chain(&self.vision) {
+            for e in self.overlay.iter().chain(&self.glass_resolve).chain(&self.glass_over).chain(self.effects.iter().flatten()) {
                 dev.destroy_pipeline(e.pipeline, None);
             }
             dev.destroy_pipeline_layout(self.layout, None);

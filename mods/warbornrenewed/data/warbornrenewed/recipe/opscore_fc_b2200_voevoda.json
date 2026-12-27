@@ -1,0 +1,25 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "equipment",
+ "ingredients": [
+  [
+   "warbornrenewed:opscore_standard",
+   "warbornrenewed:opscore_atacsfg",
+   "warbornrenewed:opscore_black",
+   "warbornrenewed:opscore_desert",
+   "warbornrenewed:opscore_emr",
+   "warbornrenewed:opscore_green",
+   "warbornrenewed:opscore_mm14",
+   "warbornrenewed:opscore_multicam",
+   "warbornrenewed:opscore_white"
+  ],
+  "minecraft:glass",
+  "minecraft:glass",
+  "minecraft:redstone",
+  "minecraft:gold_ingot"
+ ],
+ "result": {
+  "id": "warbornrenewed:opscore_fc_b2200_voevoda"
+ },
+ "group": "nvg"
+}

@@ -1,0 +1,19 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:opscore_atacsfg",
+  "warbornrenewed:opscore_black",
+  "warbornrenewed:opscore_desert",
+  "warbornrenewed:opscore_emr",
+  "warbornrenewed:opscore_green",
+  "warbornrenewed:opscore_mm14",
+  "warbornrenewed:opscore_multicam",
+  "warbornrenewed:opscore_white"
+ ],
+ "material": "minecraft:cyan_dye",
+ "result": {
+  "id": "warbornrenewed:opscore_standard"
+ },
+ "group": "camo_opscore"
+}
