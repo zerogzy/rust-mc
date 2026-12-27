@@ -118,11 +118,11 @@ struct Server {
 }
 
 impl Server {
-    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。
-    fn start(dir: &Path, link: &str, mods: bool) -> Result<Server, String> {
+    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。`more` = 另加的配置，每行带换行。
+    fn start(dir: &Path, link: &str, mods: bool, more: &str) -> Result<Server, String> {
         // 两样都开着，客户端走 `link` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
-        std::fs::write(dir.join("server.properties"), config).map_err(text)?;
+        std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
         command.arg(dir);
         let process = Process::start(command)?;
@@ -546,7 +546,7 @@ fn online(round:&'static str) -> Result<u32, String> {
     }
     // 先开着，和服务器一起等
     let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
-    let mut server = Server::start(&dir.0, link, mods)?;
+    let mut server = Server::start(&dir.0, link, mods, "")?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -571,6 +571,10 @@ fn online(round:&'static str) -> Result<u32, String> {
         report.note("重新连上", t, r);
 
         let t = Instant::now();
+        let r = transferred(&mut server, &mut b, link, mods, round);
+        report.note("换到另一个服务器", t, r);
+
+        let t = Instant::now();
         let r = server.console("stop").and_then(|()| [&mut a, &mut b].into_iter().try_for_each(|c| c.told_lost(&["server_shutdown"], PATIENCE)));
         report.note("服务器关闭有提示", t, r);
 
@@ -578,7 +582,7 @@ fn online(round:&'static str) -> Result<u32, String> {
         // 同一个世界接着开，再突然没掉
         let r = exited(&mut server.process).and_then(|()| {
             drop(server);
-            let again = Server::start(&dir.0, link, mods)?;
+            let again = Server::start(&dir.0, link, mods, "")?;
             for c in [&mut a, &mut b] {
                 c.act("leave")?;
                 c.join(&again.address)?;
@@ -595,6 +599,24 @@ fn online(round:&'static str) -> Result<u32, String> {
         b.process.print_tail("Bob");
     }
     Ok(report.wrong)
+}
+
+/// `one` 把 `b` 转到一个收人的服务器，那边再把他转回来，`one` 不收；最后他自己连回来（openspec 变更 server-transfer）。
+fn transferred(one: &mut Server, b: &mut Client, link: &str, mods: bool, round: &str) -> Check {
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}-two", std::process::id())));
+    std::fs::create_dir_all(&dir.0).map_err(text)?;
+    if mods {
+        copy_mods(&dir.0)?;
+    }
+    let mut two = Server::start(&dir.0, link, mods, "accepts-transfers=true\n")?;
+    let host_port = |s: &Server| s.address.rsplit('/').next().unwrap_or_default().replace(':', " ");
+    one.console(&format!("transfer {} Bob", host_port(&two)))?;
+    two.process.wait(PATIENCE, |l| (l.contains("Bob") && l.contains("multiplayer.player.joined")).then_some(())).map_err(|e| format!("Bob 没进第二个服务器：{e}"))?;
+    b.until("进了第二个服务器", [0; 3], PATIENCE, |v| v["link"] == "joined" && v["others"].as_array().is_some_and(Vec::is_empty))?;
+    two.console(&format!("transfer {} Bob", host_port(one)))?;
+    b.told_lost(&["transfers_disabled"], PATIENCE)?;
+    b.act("leave")?;
+    b.join(&one.address)
 }
 
 /// 等它自己退出，退出码是 0。

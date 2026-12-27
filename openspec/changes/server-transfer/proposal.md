@@ -21,8 +21,8 @@
 
 ### Modified Capabilities
 
-无。
+- `net-acceptance`：四轮里各加一项，真的服务器和客户端走一遍换服务器。
 
 ## Impact
 
-`protocol`（`ServerOptions`、`ConnectionHandle`）、`client`（`multiplayer`、`replica`、`main.rs`）、`server`（`properties.rs`、`dedicated.rs`）。转服的意图放在传输层握手自带的数据里，包格式和协议版本不变。没有新依赖。
+`protocol`（`ServerOptions`、登录）、`client`（`multiplayer`、`replica`、`main.rs`）、`server`（`properties.rs`、`dedicated.rs`）。转服的意图放在传输层握手自带的数据里，包格式和协议版本不变。没有新依赖。
