@@ -188,6 +188,8 @@ struct Entry {
     head: f32,
     items: Items,
     link: i32,
+    /// 背上坐着的玩家，线上的编号。
+    riders: Vec<i32>,
     data: Vec<u8>,
     /// 上次发的动作起点；只有冻住的才比。
     start: Start,
@@ -203,6 +205,8 @@ pub struct Seen {
     ticks: u64,
     /// 装模组字段用，省得每只都分配。
     buf: Vec<u8>,
+    /// 这一次谁骑着谁，见 [`Game::riders`]。
+    riders: Vec<(u32, u32)>,
 }
 
 impl Seen {
@@ -226,6 +230,8 @@ impl Seen {
         }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
+        self.riders.clear();
+        self.riders.extend(game.riders());
         for m in game.mobs.list.iter().filter(|m| near.sees(interest::mob(m.kind), m.pos)) {
             self.mob(m, frozen, near.every(interest::MOB_EVERY), to);
         }
@@ -269,7 +275,7 @@ impl Seen {
                 if start != Start::default() {
                     changed.push(put_start(start));
                 }
-                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, data: Vec::new(), start, stamp })
+                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, riders: Vec::new(), data: Vec::new(), start, stamp })
             }
         };
         e.stamp = stamp;
@@ -297,6 +303,11 @@ impl Seen {
         }
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
+        }
+        let riders = self.riders.iter().filter(|r| r.1 == m.id).map(|r| wire(Class::Player, r.0));
+        if !riders.clone().eq(e.riders.iter().copied()) {
+            e.riders = riders.collect();
+            let _ = to.send(ClientboundSetPassengers { vehicle: id, passengers: e.riders.clone() });
         }
         let l = link(m);
         if e.link != l {

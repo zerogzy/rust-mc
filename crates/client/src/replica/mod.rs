@@ -10,6 +10,7 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod mount;
 pub mod object;
 pub mod own;
 pub mod player;

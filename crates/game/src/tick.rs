@@ -7,11 +7,6 @@ use sim::player::{GameMode, Keys, Options};
 use crate::{Game, Out};
 use crate::access::EditWorld;
 
-/// 骑在驯鹿、猪背上，脚比它的脚高多少。
-fn seat(k: sim::mob::Kind) -> f64 {
-    if k == sim::mob::Kind::Pig { 0.27 } else { 1.0 }
-}
-
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
 struct Solid<'a, W> {
     w: &'a W,
@@ -651,7 +646,7 @@ impl Game {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
             let chair = self.seat.map(|s| s.at - DVec3::Y * 0.6);
-            let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
+            let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * m.kind.seat());
             if let Some(seat) = seat.or(chair).or(perch).filter(|_| alive) {
                 self.player.ride(&solid, seat);
             } else if self.sleep.is_none() {
