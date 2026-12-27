@@ -366,6 +366,11 @@ impl Game {
         self.with_server(w, Some(server), |engine, host| engine.execute_console(host, cmd))
     }
 
+    /// 专用服务器的远程控制台执行一行（不带 `/`），4 级。
+    pub fn execute_rcon(&mut self, cmd: &str, w: &mut impl EditWorld, server: &mut dyn ServerHost) -> Outcome {
+        self.with_server(w, Some(server), |engine, host| engine.execute_rcon(host, cmd))
+    }
+
     /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。
     pub fn command_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.tick(host));
