@@ -50,6 +50,7 @@ mod java_mods;
 mod modclient;
 mod modconfig;
 mod modframe;
+mod modgeom;
 mod screens;
 mod spectate;
 mod stagelines;
@@ -256,6 +257,8 @@ mod scenario_global_state;
 #[cfg(test)]
 mod scenario_embedded_server;
 #[cfg(test)]
+mod scenario_mod_input;
+#[cfg(test)]
 mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
@@ -288,8 +291,6 @@ mod scenario_chunk_replica;
 #[cfg(test)]
 mod scenario_block_entity_sync;
 #[cfg(test)]
-mod scenario_effortless;
-#[cfg(test)]
 mod scenario_menu_actions;
 #[cfg(test)]
 mod scenario_account_screen;
@@ -305,6 +306,8 @@ mod scenario_beside;
 mod scenario_server_packs;
 #[cfg(test)]
 mod scenario_remote_world;
+#[cfg(test)]
+mod scenario_effortless_net;
 #[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
@@ -389,7 +392,6 @@ mod scenario_camera_controller;
 #[cfg(test)]
 mod scenario_player_extension;
 mod guns;
-mod effortless;
 mod chat_commands;
 mod dialogs;
 #[cfg(test)]
@@ -1171,28 +1173,17 @@ impl App {
                         c.cycle_camera();
                     }
                 }
-                // 轻松建造：eff:wheel / eff:world（预览）/ eff:build（接着点第二下，真放）/ eff:<界面>（settings、builder、presets、pattern、add、mirror、random、picker、clip、history）
-                m if m.starts_with("eff:") => {
-                    let what = &m[4..];
+                // 轻松建造（要带 --mods effortless）：effortless:wheel / world（预览）/ build（接着点第二下，真放）/ <界面>
+                // （settings、builder、presets、pattern、add、mirror、random、picker、clip、history）。状态和界面由模组自己摆
+                m if m.starts_with("effortless:") => {
                     let c = &mut self.camera;
                     c.game.player.set_mode(GameMode::Creative);
-                    c.eff.set_mode(effortless::shape::Mode::Floor);
-                    c.eff.pattern = effortless::pattern::Pattern {
-                        enabled: true,
-                        transformers: vec![effortless::pattern::Transformer::Mirror { name: String::new(), position: [c.game.player.pos.x.floor() + 0.5, c.game.player.pos.y.floor(), c.game.player.pos.z.floor() + 0.5], axis: effortless::pattern::Axis::X, size: 16 }, effortless::pattern::Transformer::Array { name: String::new(), offset: [0, 2, 0], count: 2 }],
-                    };
-                    if what == "world" || what == "build" {
+                    modclient::ui_test(&c.game.player, &c.game.inv, &c.game.lv, &m);
+                    if m.ends_with(":world") || m.ends_with(":build") {
                         c.game.player.x_rot = 40.0;
                         c.act(Act::Use, true);
                         c.act(Act::Use, false);
                         self.eff_test = Some(c.game.ticks);
-                    } else if what == "wheel" {
-                        let view = self.eff_view();
-                        self.open_page(guns::ui::Page::Wheel(Box::new(effortless::wheel::Wheel::new(KeyCode::AltLeft, view))));
-                    } else if let Some(g) = self.gui.as_ref() {
-                        let e = &self.camera.eff;
-                        let s = effortless::screens::Screen::test(g, what, &self.options.effortless, &e.pattern, self.camera.game.player.pos);
-                        self.open_page(guns::ui::Page::Build(Box::new(s)));
                     }
                 }
                 // 背包：pack:<背包名>[:<升级卡名>…][:set<页>]，装些东西打开；有卡就点开第一张卡的页；
@@ -1713,7 +1704,7 @@ impl App {
             self.eff_test = None;
             self.camera.game.player.y_rot += 30.0;
             self.camera.game.player.x_rot = 55.0;
-            if self.args.ui_test.as_deref() == Some("eff:build") {
+            if self.args.ui_test.as_deref() == Some("effortless:build") {
                 self.camera.act(Act::Use, true);
                 self.camera.act(Act::Use, false);
             }
@@ -1905,7 +1896,6 @@ impl App {
                 self.center_mouse();
             }
         }
-        self.eff_out();
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
             if self.camera.remote() {
@@ -2101,7 +2091,7 @@ impl App {
                 let (s, b) = st.light_at(c.x, c.y, c.z);
                 [s as f32 / 15.0, b as f32 / 15.0]
             };
-            effortless::draw::world(&mut entities, &self.camera.eff, &self.camera.eff_cfg, cam_pos, self.camera.game.player.look_vector(), &light, self.gui.as_mut());
+            modgeom::submit(modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks), &mut entities, self.gui.as_mut(), (cam_pos, self.camera.game.player.look_vector()), pt, &light);
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
             self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
@@ -3030,7 +3020,7 @@ impl App {
                     c.game.player.flying = false;
                     p.at += 1;
                 }
-                // 点下面那格的顶面正中（BlockItem.useOn）。右键在同一次里按下松开（照 eff:world），点击排进下一刻处理，
+                // 点下面那格的顶面正中（BlockItem.useOn）。右键在同一次里按下松开（照 effortless:world），点击排进下一刻处理，
                 // 不留着按住的状态：一帧追好几刻时也不会过了右键间隔又点一次
                 PlayDo::Place(slot, at) => {
                     c.game.inv.selected = slot;
@@ -5173,9 +5163,6 @@ impl App {
                         g.hud(&mut cv, &self.camera.game.inv, creative, spectator, self.camera.pt());
                         g.hud_titles(&mut cv, self.camera.pt());
                     }
-                    if !spectator && g.screen.is_none() {
-                        effortless::draw::hud(g, &mut cv, &self.camera.eff, self.camera.pt());
-                    }
                     if !walk && g.screen.is_none() && g.page.is_none() {
                         let mut chat = std::mem::take(&mut g.chat);
                         chat.draw(g, &mut cv, self.camera.game.ticks, self.camera.pt());
@@ -6208,9 +6195,6 @@ impl App {
 
     /// 按一下就做的事。
     fn do_act(&mut self, a: Act) {
-        if self.eff_act(a) {
-            return;
-        }
         let playing = self.camera.game.player.mode != GameMode::Spectator;
         match a {
             Act::Inventory => self.open_inventory(),
@@ -6524,9 +6508,6 @@ impl App {
 
     fn page_frame(&mut self, dt: f64) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
-        if let guns::ui::Page::Wheel(w) = &mut p {
-            w.view = self.eff_view();
-        }
         let c = &mut self.camera;
         let at = match &p {
             guns::ui::Page::Print(p) => c.guns.printers.at(p.pos),
@@ -6544,11 +6525,6 @@ impl App {
             }
         }
         p.frame(&mut Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)), c.guns.now, dt, at, &mut out);
-        if let (guns::ui::Page::Build(b), Some(g)) = (&mut p, self.gui.as_ref())
-            && b.frame(g, dt, &mut out)
-        {
-            out.push(guns::ui::Out::Close);
-        }
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
             h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
@@ -6582,8 +6558,6 @@ impl App {
                 Out::Home(d) => {
                     self.home_do(d);
                 }
-                Out::Build(d) => self.eff_do(d),
-                Out::Eff(a) => self.eff_apply(*a),
                 Out::Close => self.close_page(),
                 Out::Say(k) => (self.camera.say, self.camera.say_args) = (Some(k), Vec::new()),
             }
@@ -6621,8 +6595,6 @@ impl App {
         let Some(g) = self.gui.as_mut() else { return false };
         let Some(mut page) = g.page.take() else { return false };
         let mut close = false;
-        // 按着 Alt 时轻松建造的轮盘开着，Alt + Z / X 开关背包升级也要能用
-        let mut pack_toggle = None;
         let e = match event {
             WindowEvent::CursorMoved { position, .. } => {
                 g.mouse = (position.x as f32 / g.scale as f32, position.y as f32 / g.scale as f32);
@@ -6645,9 +6617,6 @@ impl App {
                         g.page = Some(page);
                         self.page_out(out);
                         return true;
-                    }
-                    if matches!(page, Page::Wheel(_)) && self.alt && !k.repeat {
-                        pack_toggle = acts.iter().find(|a| (Act::PackToggle1..=Act::PackToggle5).contains(a)).map(|&a| a as usize - Act::PackToggle1 as usize);
                     }
                     let shut = matches!(page, Page::Parts(_)) && !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::Attachments));
                     // 背包界面：没在打字时 E / K 关掉，数字键、丢、副手对着格子用
@@ -6676,7 +6645,6 @@ impl App {
                     }
                     let back = code == KeyCode::Escape
                         && match &mut page {
-                            Page::Build(b) => b.back(),
                             Page::Pack(s) => s.back(),
                             _ => false,
                         };
@@ -6703,9 +6671,6 @@ impl App {
         self.page_out(out);
         if close {
             self.close_page();
-        }
-        if let Some(k) = pack_toggle {
-            self.key_ui(UiAct::PackSwitch(k));
         }
         e.is_some()
     }
@@ -7477,7 +7442,6 @@ impl App {
                 let down = event.state == ElementState::Pressed;
                 if code == KeyCode::Escape {
                     if down && !event.repeat && self.in_world {
-                        self.camera.eff.reset();
                         self.pause();
                         self.update_cursor();
                     }

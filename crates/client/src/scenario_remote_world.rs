@@ -16,6 +16,7 @@ use protocol::game::player::ClientboundPlayerPosition;
 use protocol::game::types::{PositionMoveRotation, Relative};
 use protocol::{ClientOptions, Component};
 use server::{DedicatedServer, Tuning, WorldSetup};
+use sim::hooks::Hooks;
 use sim::player::{GameMode, Player};
 use world::chunks::Change;
 use world::lod::LodStreamer;
@@ -87,7 +88,12 @@ impl TempDir {
     }
 
     pub(crate) fn start(&self) -> DedicatedServer {
-        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+        self.start_with(Hooks::shared_empty())
+    }
+
+    /// 装着这些模组的服务器。
+    pub(crate) fn start_with(&self, hooks: Arc<Hooks>) -> DedicatedServer {
+        DedicatedServer::start(&self.0, Tuning { log: false, ..Tuning::default() }, WorldSetup { hooks, ..WorldSetup::plain() }).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
     }
 }
 
@@ -112,7 +118,7 @@ pub(crate) fn person<R>(server: &mut DedicatedServer, f: impl FnOnce(&mut game::
 
 /// 服务器那边她在哪。
 #[track_caller]
-fn there(server: &mut DedicatedServer) -> DVec3 {
+pub(crate) fn there(server: &mut DedicatedServer) -> DVec3 {
     person(server, |g| g.player.pos).expect("Alice 不在服务器的世界里")
 }
 
@@ -144,12 +150,23 @@ impl Remote {
     /// 从连接到进世界：`Multiplayer::join` 到 `take_ready`，再照 `App::start_remote`。`home` 放证书的指纹。
     #[track_caller]
     pub(crate) fn enter(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
-        Remote::enter_as("Alice", server, home, scheme)
+        Remote::enter_with(server, home, scheme, Hooks::shared_empty())
     }
 
-    /// [`Self::enter`]，换一个名字。
+    /// 同 [`Remote::enter`]，这个客户端装着 `hooks` 里的模组。
+    #[track_caller]
+    pub(crate) fn enter_with(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
+        Remote::start("Alice", server, home, scheme, hooks)
+    }
+
+    /// 同 [`Remote::enter`]，换一个名字。
     #[track_caller]
     pub(crate) fn enter_as(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
+        Remote::start(name, server, home, scheme, Hooks::shared_empty())
+    }
+
+    #[track_caller]
+    fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
@@ -158,6 +175,7 @@ impl Remote {
         options.information.view_distance = 4;
         options.timeouts.read = Duration::from_secs(600);
         let mut online_ = Multiplayer::new(home.0.clone());
+        online_.mods = hooks.clone();
         online_.join(&address, options);
         let end = Instant::now() + LONG;
         let s = loop {
@@ -185,6 +203,8 @@ impl Remote {
         let lod = LodStreamer::new(Arc::new(Terrain::flat()), ((view - 1) * 16) as f32, 0, POOLS.clone());
         // 占位的位置和模式都和服务器的不同，要由服务器改过来
         let mut c = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Survival);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
         c.join(s.connection, s.replica);
         let mut r = Remote { c, st, lod, far: Default::default(), fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
         r.wait(server, "脚下的区块到了，开始走刻", |_, r| r.c.replica.position.placed && r.st.column_loaded(r.pos().x.floor() as i32, r.pos().z.floor() as i32));
@@ -298,7 +318,7 @@ impl Remote {
         }
     }
 
-    fn block(&self, [x, y, z]: [i32; 3]) -> Option<BlockId> {
+    pub(crate) fn block(&self, [x, y, z]: [i32; 3]) -> Option<BlockId> {
         self.st.block(x, y, z)
     }
 }
@@ -600,165 +620,6 @@ fn 指得到奶桶() {
     alice.wait(&mut server, "准星读的那份里有奶桶", |_, r| r.c.game.mobs.pails.iter().any(|p| p.milk == 2 && p.id != 0));
     server.game_mut().mobs.pails.clear();
     alice.wait(&mut server, "拿掉以后没了", |_, r| r.c.game.mobs.pails.is_empty());
-}
-
-// ---------------------------------------------------------------- 轻松建造（openspec 变更 effortless-net）
-
-impl Remote {
-    /// 看着 `x_rot` 那么低的地方按一下 `act`，走几刻让它点完、发出去。
-    fn eff_click(&mut self, server: &mut DedicatedServer, act: Act, x_rot: f32) {
-        self.eff_click_at(server, act, [0.0, x_rot]);
-    }
-
-    fn eff_click_at(&mut self, server: &mut DedicatedServer, act: Act, turn: [f32; 2]) {
-        [self.c.game.player.y_rot, self.c.game.player.x_rot] = turn;
-        self.frame(server);
-        self.c.act(act, true);
-        self.c.act(act, false);
-        (0..3).for_each(|_| self.frame(server));
-    }
-
-    /// 准备好的 Alice：服务器上这个模式，手里拿着 `n` 个石头，两边都看见了。
-    fn builder(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, mode: GameMode, n: u8) -> Remote {
-        let mut alice = Remote::enter(server, home, scheme);
-        alice.settle(server);
-        server.execute_console(&format!("gamemode {} Alice", if mode == GameMode::Creative { "creative" } else { "survival" }));
-        let stone = sim::item::Stack::named("stone", n);
-        person(server, |g| (g.inv.items, g.inv.selected) = ({ let mut i = [None; 36]; i[0] = stone; i }, 0));
-        alice.wait(server, "模式和石头都到了", |_, r| r.c.game.player.mode == mode && r.c.game.inv.items[0] == stone && r.c.game.inv.selected == 0);
-        // 直线，只沿着地面（不然会照视线选成竖着的）
-        let line = crate::effortless::shape::Mode::Line;
-        alice.c.eff_cfg.features[line.index()].line_direction = 1;
-        alice.c.eff.set_mode(line);
-        alice
-    }
-
-    /// 聊天栏里要出的那几行的语言键。
-    fn eff_chat(&mut self) -> Vec<String> {
-        let out = std::mem::take(&mut self.c.eff.out);
-        out.into_iter().filter_map(|o| if let crate::effortless::Out::Chat(l) = o { Some(l) } else { None }).flat_map(|l| l.0.into_iter().map(|p| p.0)).collect()
-    }
-}
-
-/// 服务器上脚下附近的石头。
-fn stones(server: &DedicatedServer, around: DVec3) -> Vec<[i32; 3]> {
-    let c = around.floor().as_ivec3();
-    let all = (-3..=3).flat_map(|x| (0..3).flat_map(move |y| (-12..=12).map(move |z| [c.x + x, c.y + y, c.z + z])));
-    all.filter(|p| server.block(p[0], p[1], p[2]) == Some(id("stone"))).collect()
-}
-
-fn 联机放一排(scheme: Scheme) {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
-    let mut server = dir.start();
-    let mut alice = Remote::builder(&mut server, &home, scheme, GameMode::Survival, 20);
-    let at = there(&mut server);
-    assert!(stones(&server, at).is_empty(), "前提：周围没有石头");
-
-    alice.eff_click(&mut server, Act::Use, 45.0);
-    assert!(alice.c.eff.building(), "前提：点了第一下");
-    assert!(stones(&server, at).is_empty(), "点第一下不放");
-    // 往侧面看着拉开，沿 x 放一排
-    alice.eff_click_at(&mut server, Act::Use, [60.0, 20.0]);
-    alice.wait(&mut server, "服务器放好了", |s, _| !stones(s, at).is_empty());
-    let row = stones(&server, at);
-    assert!(row.len() >= 3 && row.iter().all(|p| p[1..] == row[0][1..]), "应是一排：{row:?}");
-    let left = 20 - row.len() as u8;
-    assert_eq!(person(&mut server, |g| g.inv.items[0].map(|s| s.count)), Some(Some(left)), "放几个用几个");
-    alice.wait(&mut server, "客户端看见了，手里也少了", |_, r| {
-        row.iter().all(|&p| r.block(p) == Some(id("stone"))) && r.c.game.inv.items[0].map(|s| s.count) == Some(left)
-    });
-}
-
-// mod-payloads / 轻松建造的动作走消息 / 联机放一排
-#[test]
-fn 联机放一排_quic() {
-    联机放一排(Scheme::Quic);
-}
-
-// mod-payloads / 轻松建造的动作走消息 / 联机放一排
-#[test]
-fn 联机放一排_ws() {
-    联机放一排(Scheme::Ws);
-}
-
-// mod-payloads / 轻松建造的动作走消息 / 联机撤销和重做
-#[test]
-fn 联机撤销和重做() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
-    let mut server = dir.start();
-    let mut alice = Remote::builder(&mut server, &home, Scheme::Quic, GameMode::Creative, 1);
-    let at = there(&mut server);
-    alice.eff_click(&mut server, Act::Use, 45.0);
-    alice.eff_click(&mut server, Act::Use, 20.0);
-    alice.wait(&mut server, "放好了", |s, _| !stones(s, at).is_empty());
-    let row = stones(&server, at);
-    alice.eff_chat();
-
-    let history = |alice: &mut Remote, server: &mut DedicatedServer, redo: bool| {
-        let Remote { c, st, lod, .. } = alice;
-        c.eff_history(redo, &mut WorldEdit(st, lod));
-        let mut said = Vec::new();
-        alice.wait(server, "服务器说了结果", |_, _| true);
-        while said.is_empty() {
-            said = alice.eff_chat();
-            alice.wait(server, "再走一刻", |_, _| true);
-        }
-        said
-    };
-    let said = history(&mut alice, &mut server, false);
-    assert!(said.iter().any(|k| k == "effortless.message.history.server.undo"), "{said:?}");
-    assert!(stones(&server, at).is_empty(), "撤掉了");
-    let said = history(&mut alice, &mut server, false);
-    assert!(said.iter().any(|k| k == "effortless.history.nothing_to_undo"), "{said:?}");
-    let said = history(&mut alice, &mut server, true);
-    assert!(said.iter().any(|k| k == "effortless.message.history.server.redo"), "{said:?}");
-    assert_eq!(stones(&server, at), row, "又放回来了");
-}
-
-// mod-payloads / 轻松建造的动作走消息 / 联机复制和粘贴
-#[test]
-fn 联机复制和粘贴() {
-    use crate::effortless::Snapshot;
-    let (dir, home) = (TempDir::server(""), TempDir::new());
-    let mut server = dir.start();
-    let mut alice = Remote::builder(&mut server, &home, Scheme::Quic, GameMode::Creative, 1);
-    let at = there(&mut server);
-    alice.c.eff.set_clip(true);
-    let stairs = world::blocks::reg().parse("oak_stairs[facing=west]").expect("应有朝西的楼梯");
-    alice.c.eff.snapshot = Snapshot::new(String::new(), 0, vec![(glam::IVec3::ZERO, id("stone")), (glam::IVec3::Y, stairs), (glam::IVec3::X * 2, id("gold_block"))]);
-    alice.eff_click(&mut server, Act::Use, 45.0);
-    alice.wait(&mut server, "贴上了", |s, _| stones(s, at).len() == 1);
-    let p = stones(&server, at)[0];
-    assert_eq!((server.block(p[0], p[1] + 1, p[2]), server.block(p[0] + 2, p[1], p[2])), (Some(stairs), Some(id("gold_block"))));
-
-    // 复制在自己这边做：看着刚贴的那一块点两下，剪贴板里有它；服务器的历史里还是只有粘贴那一次
-    alice.wait(&mut server, "自己也看见了", |_, r| r.block(p) == Some(id("stone")));
-    alice.c.eff.snapshot = Snapshot::default();
-    alice.eff_click(&mut server, Act::Attack, 45.0);
-    alice.eff_click(&mut server, Act::Attack, 45.0);
-    assert!(!alice.c.eff.snapshot.is_empty(), "复制到了");
-    let Remote { c, st, lod, .. } = &mut alice;
-    c.eff_history(false, &mut WorldEdit(st, lod));
-    alice.wait(&mut server, "撤掉的是粘贴", |s, _| stones(s, at).is_empty());
-}
-
-// mod-payloads / 轻松建造的动作走消息 / 转身就放
-#[test]
-fn 轻松建造转身就放() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
-    let mut server = dir.start();
-    let mut alice = Remote::builder(&mut server, &home, Scheme::Quic, GameMode::Creative, 1);
-    let stairs = sim::item::Stack::named("oak_stairs", 1);
-    person(&mut server, |g| g.inv.items[0] = stairs);
-    alice.wait(&mut server, "手里换成楼梯", |_, r| r.c.game.inv.items[0] == stairs);
-    alice.c.eff.set_mode(crate::effortless::shape::Mode::Single);
-    (alice.c.game.player.y_rot, alice.c.game.player.x_rot) = (90.0, 45.0);
-    alice.c.act(Act::Use, true);
-    alice.c.act(Act::Use, false);
-    assert_eq!(person(&mut server, |g| g.player.y_rot), Some(0.0), "前提：服务器还不知道转身了");
-    let west = world::blocks::reg().parse("oak_stairs[facing=west]");
-    let at = there(&mut server).floor().as_ivec3();
-    alice.wait(&mut server, "放出来的朝西", |s, _| (-4..0).any(|x| s.block(at.x + x, at.y, at.z) == west));
 }
 
 // remote-world / 进服务器的世界：时间由服务器说。客户端停了一阵（等区块、卡住），之后对得回来

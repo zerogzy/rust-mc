@@ -120,7 +120,7 @@ fn press(hooks: &Hooks, name: &str) {
 }
 
 fn tick(hooks: &Hooks, in_world: bool) {
-    ClientBus::of(hooks).fire::<ClientTickPost>(&mut TickInfo { in_world, paused: false, player: None });
+    ClientBus::of(hooks).fire::<ClientTickPost>(&mut TickInfo { in_world, ..Default::default() });
 }
 
 /// 一帧：之前的事件、HUD、之后的事件。返回 HUD 上的字。

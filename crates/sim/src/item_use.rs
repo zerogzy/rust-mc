@@ -9,7 +9,6 @@ use crate::level::{Event, Level};
 use crate::mob::Mob;
 use crate::place::{Edits, Use};
 use crate::player::{GameMode, Player};
-use glam::IVec3;
 
 // ---------------- 使用（D1～D4） ----------------
 
