@@ -444,6 +444,7 @@ fn defaults_in_an_empty_directory() {
     assert_eq!((p.motd.as_str(), p.max_players), ("A Minecraft Server", 20));
     assert_eq!((p.server_port, p.rmc_websocket_port), (25565, Some(25566)));
     assert!(p.white_list, "白名单默认是开的");
+    assert_eq!(p.entity_broadcast_range_percentage, 100);
 
     let text = dir.read("server.properties");
     let lines = check_layout(&text);
@@ -461,9 +462,10 @@ fn defaults_in_an_empty_directory() {
 /// 能力 dedicated-server / 需求「配置文件」 / 场景「读已有的值」
 #[test]
 fn reads_existing_properties() {
-    let dir = TempDir::with("motd=\\u4f60\\u597d world\nmax-players=3\nwhite-list=true");
+    let dir = TempDir::with("motd=\\u4f60\\u597d world\nmax-players=3\nwhite-list=true\nentity-broadcast-range-percentage=5000");
     let mut server = dir.start();
     let p = server.properties();
+    assert_eq!(p.entity_broadcast_range_percentage, 1000, "收到 10～1000");
     assert_eq!((p.motd.as_str(), p.max_players, p.white_list), ("你好 world", 3, true));
     assert!(server.player_list().using_whitelist, "白名单没有开");
 
