@@ -28,16 +28,20 @@ use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
 use server::payloads::Down;
 use sim::uses::Menu;
+use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    /// 各实体上次发来在哪：网络上的只说差多少。
+    pub(crate) poses: Poses,
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
@@ -90,6 +94,7 @@ impl Replica {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
+                self.poses.clear();
                 self.objects = Default::default();
                 self.cracks.clear();
                 self.maps.clear();
@@ -120,6 +125,8 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
+        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+        let p = moved.as_ref().unwrap_or(p);
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
