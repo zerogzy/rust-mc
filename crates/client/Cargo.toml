@@ -60,4 +60,6 @@ real_earth = { path = "../../mods/real_earth" }
 jei = { path = "../../mods/jei" }
 # 手上搬着什么在它的附件里（openspec 变更 carryon-logic）
 carryon = { path = "../../mods/carryon" }
+# 饰品栏的格子和面板（openspec 变更 curios-mod）
+curios = { path = "../../mods/curios" }
 server = { path = "../server", default-features = false, features = ["testkit"] }

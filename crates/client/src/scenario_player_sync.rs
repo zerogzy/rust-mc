@@ -232,26 +232,30 @@ fn 受伤和死亡() {
 #[test]
 fn 换手里的东西和护甲() {
     let mut s = Stage::new();
+    // 装着饰品栏
+    s.g.lv.set_hooks(crate::testkit::curios());
+    s.r.entities.people.slots = crate::testkit::curios_inv().extra.table().clone();
     let yi = s.join("乙", DVec3::new(4.5, 64.0, 2.5));
     s.on(yi, |g, _| {
+        g.inv = crate::testkit::curios_inv();
         g.inv.items[0] = st("iron_sword");
         g.inv.items[3] = st("poppy");
-        g.inv.curios.slots[0] = st("elytra");
+        g.inv.extra.slots[0] = st("elytra");
     });
     s.tick();
     let p = s.copy(yi).unwrap();
-    assert_eq!((p.inv.selected_stack(), p.inv.curios.slots[0]), (st("iron_sword"), st("elytra")));
+    assert_eq!((p.inv.selected_stack(), p.inv.extra.slots[0]), (st("iron_sword"), st("elytra")));
     s.on(yi, |g, _| {
         g.inv.selected = 3;
         g.inv.offhand = st("torch");
         g.inv.armor = [None, st("ghillie_legs_jungle"), st("nato_wood_chestplate"), None];
-        g.inv.curios.hidden[0] = true;
+        g.inv.extra.hidden[0] = true;
     });
     s.tick();
     let p = s.copy(yi).unwrap();
     assert_eq!((p.inv.selected_stack(), p.inv.offhand), (st("poppy"), st("torch")));
     assert_eq!(p.inv.armor, [None, st("ghillie_legs_jungle"), st("nato_wood_chestplate"), None]);
-    assert_eq!(p.inv.curios.slots[0], None, "藏起来的看不见");
+    assert_eq!(p.inv.extra.slots[0], None, "藏起来的看不见");
 }
 
 // player-sync / 别的玩家由包更新 / 骑乘

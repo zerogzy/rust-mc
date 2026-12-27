@@ -117,8 +117,6 @@ pub struct Game {
     pub builds: crate::effortless::History,
     /// 刚做的一批成片放置的结果，等本地一侧取走；None = 没让做，或者没有可撤的。
     pub built: Option<crate::effortless::Built>,
-    /// 枪能不能放腰带，见 [`crate::curio::gun_fits`]。
-    pub guns: crate::menu::GunFits,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
     /// 骑着的时候空格按了几刻。
@@ -176,7 +174,7 @@ impl Game {
             allow_commands: mode == GameMode::Creative,
             lan: Default::default(),
             out: Vec::new(),
-            menu: crate::menu::Container::own(false, |_| None),
+            menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
             pack: None,
             ui_out: Vec::new(),
@@ -186,7 +184,6 @@ impl Game {
             past: Default::default(),
             builds: Default::default(),
             built: None,
-            guns: |_| None,
             gear: Default::default(),
             charge: 0,
             looks: None,

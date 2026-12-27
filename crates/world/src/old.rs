@@ -15,7 +15,6 @@ use std::sync::OnceLock;
 pub const ALL: &[&str] = &[
     "betteranimalsplus",
     "farmers_dislikes",
-    "curios",
     "effortless",
     "pointblank",
     "refurbished_furniture",

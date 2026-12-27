@@ -631,6 +631,7 @@ impl Game {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
         self.player.install_ext(&self.lv.hooks);
+        self.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
         // 自己在客户端走路的人（prediction-move）
         let mut walk = self.walks.take();
         let remote = walk.is_some();
@@ -766,10 +767,10 @@ impl Game {
 
     /// 手里、身上的地图接着画。
     pub fn tick_maps(&mut self, w: &impl EditWorld) {
-        for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.curios.slots) {
+        for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.extra.slots) {
             self.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.curios.slots).flatten().filter(|s| s.name() == "filled_map") {
+        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
                 m.update(&crate::access::Sight(w), self.player.pos);
             }

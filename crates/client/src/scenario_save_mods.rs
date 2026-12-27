@@ -118,3 +118,32 @@ fn carried_things_keep_their_data() {
         }
     });
 }
+
+/// 饰品栏的东西和小眼睛存得下、读得回；格号变了也按 id 认，没装的丢掉并说一声（curios-mod design.md D1）。
+#[test]
+fn extra_slots_round_trip() {
+    use sim::hooks::{Env, ExtraSlots, ModDef, SlotTable, SlotType, build};
+    // 饰品栏前面多一个模组的格子：格号变了，东西还在原来那一格
+    static BEFORE: ModDef = ModDef { id: "rmc_test_before", deps: &[], init: |r| r.player_slots(SlotType::new("ring")) };
+    let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+    let mut inv = crate::testkit::curios_inv();
+    inv.extra.slots[0] = Stack::named("ak47", 1);
+    inv.extra.slots[3] = Stack::named("clock", 1);
+    inv.extra.hidden[1] = true;
+    inv.items[5] = Stack::named("stone", 2);
+    let v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
+    let load = |table| {
+        let mut back = Inventory { extra: ExtraSlots::new(table), ..Default::default() };
+        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
+        assert_eq!(back.items, inv.items, "别的照常读出来");
+        back.extra
+    };
+    let back = load(inv.extra.table().clone());
+    assert_eq!((&back.slots, &back.hidden), (&inv.extra.slots, &inv.extra.hidden));
+    let back = load(SlotTable::of(&build(&[&BEFORE, &curios::MOD], &Env::default()).unwrap()));
+    assert_eq!((&back.slots[1..], &back.hidden[1..], back.slots[0]), (&inv.extra.slots[..], &inv.extra.hidden[..], None));
+    // 没装：丢掉
+    let log = world::log::Capture::start();
+    assert!(load(SlotTable::empty()).slots.is_empty());
+    assert!(log.has("curios:back"));
+}

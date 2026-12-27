@@ -238,7 +238,7 @@ fn hud_gui(tmp: &Temp) -> Gui {
 fn draw_frame(gui: &mut Gui, p: &Player, content: &ClientContent, hidden: bool) -> Canvas {
     let inv = Inventory::default();
     let mut cv = Canvas::new(1.0, gui.atlas.white);
-    gui.draw_hud_layers(&mut cv, p, &inv, content, 0.5, hidden);
+    gui.draw_hud_layers(&mut cv, &crate::modclient::ClientPlayer::new(p, &inv),content, 0.5, hidden);
     cv
 }
 

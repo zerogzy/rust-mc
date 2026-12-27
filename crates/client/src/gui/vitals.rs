@@ -507,16 +507,17 @@ mod split_tests {
         let mut p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
         set(&mut p, &mut g);
         let inv = Inventory::default();
-        let mut a = Canvas::new(2.0, g.atlas.white);
+        let me = crate::modclient::ClientPlayer::new(&p, &inv);
+        let mut a =Canvas::new(2.0, g.atlas.white);
         g.draw_meters_before(&mut a, &p);
         let mut b = Canvas::new(2.0, g.atlas.white);
-        g.draw_hud_layers(&mut b, &p, &inv, ClientContent::of(&modapi::Hooks::empty()), 0.0, false);
+        g.draw_hud_layers(&mut b, &me,ClientContent::of(&modapi::Hooks::empty()), 0.0, false);
         let mut c = Canvas::new(2.0, g.atlas.white);
         g.draw_meters(&mut c, &p);
         // 有一个什么都不画的模组层：走按顺序表分段画的路径
         let hooks = modapi::build(&[&NOP_MOD], &modapi::Env::default()).unwrap();
         let mut d = Canvas::new(2.0, g.atlas.white);
-        g.draw_hud_layers(&mut d, &p, &inv, ClientContent::of(&hooks), 0.0, false);
+        g.draw_hud_layers(&mut d, &me,ClientContent::of(&hooks), 0.0, false);
         let _ = std::fs::remove_dir_all(dir);
         assert!(!verts(&a).is_empty() || p.mode == GameMode::Creative, "{tag}：应该画了东西");
         assert_eq!(verts(&a), verts(&b), "{tag}：新入口和拆之前的不一样");

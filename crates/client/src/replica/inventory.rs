@@ -5,14 +5,13 @@ use super::items::Items as Stacks;
 use crate::game::Game;
 use crate::inventory::{Inventory, Slot};
 use ::game::Action;
-use ::game::menu::{Container, GunFits, SlotRef};
+use ::game::menu::{Container, SlotRef};
 use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::{Component, Received};
 use server::sync::inventory::{own_slot, read_menu};
-
-const GUNS: GunFits = crate::curio::gun_fits;
+use sim::hooks::{ExtraSlots, SlotTable};
 
 /// 服务端让打开、关掉界面。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,11 +32,19 @@ pub struct Items {
 
 impl Default for Items {
     fn default() -> Self {
-        Self { inv: Inventory::default(), menu: Container::own(false, GUNS), state_id: 0, screens: Vec::new() }
+        let table = SlotTable::of(&crate::hooks::shared());
+        Self { menu: Container::own(false, &table), inv: Inventory { extra: ExtraSlots::new(table), ..Default::default() }, state_id: 0, screens: Vec::new() }
     }
 }
 
 impl Items {
+    /// 测试用：背包里有这张表的格子（平时照启动时那份总线）。
+    #[cfg(test)]
+    pub fn install_slots(&mut self, table: &std::sync::Arc<SlotTable>) {
+        self.inv.extra.install(table);
+        self.menu = Container::own(false, table);
+    }
+
     /// 自己往前走一刻：图标的弹跳。
     pub fn tick(&mut self) {
         self.inv.tick();
@@ -109,7 +116,7 @@ impl Items {
 
     /// 回到自己的物品栏。合成格跟着容器走，关掉时服务端已经退回去了；自己的那 4 格随后会整份发来。
     fn close(&mut self) {
-        self.menu = Container::own(false, GUNS);
+        self.menu = Container::own(false, self.inv.extra.table());
         self.inv.craft = Default::default();
     }
 
@@ -118,9 +125,13 @@ impl Items {
             Ok(r) => r,
             Err(e) => return eprintln!("打不开服务端给的界面：{}", e.0),
         };
+        let extra = self.inv.extra.slots.len();
+        if let Some(r) = slots.iter().find(|r| matches!(r, SlotRef::Extra(k) if *k >= extra)) {
+            return eprintln!("打不开服务端给的界面：没有 {r:?} 这一格");
+        }
         // 编号没变 = 开着的机器换了几个格子，界面不用重开
         if self.menu.id != p.container_id {
-            self.menu = Container::block(p.container_id, menu, state, &crate::hooks::shared(), GUNS);
+            self.menu = Container::block(p.container_id, menu, state, &crate::hooks::shared());
             self.screens.push(Screen::Open);
         }
         let boxes = slots.iter().filter_map(|r| if let SlotRef::Box(k) = r { Some(k + 1) } else { None }).max().unwrap_or(0);
@@ -138,7 +149,11 @@ impl Items {
             SlotRef::Inv(i) => self.inv.items[i] = s,
             SlotRef::Armor(i) => self.inv.armor[i] = s,
             SlotRef::Offhand => self.inv.offhand = s,
-            SlotRef::Curio(i) => self.inv.curios.slots[i] = s,
+            SlotRef::Extra(i) => {
+                if let Some(slot) = self.inv.extra.slots.get_mut(i) {
+                    *slot = s;
+                }
+            }
             SlotRef::Craft(i) => self.inv.craft[i] = s,
             SlotRef::Box(i) => {
                 if let Some(b) = self.menu.bag.get_mut(i) {
@@ -167,7 +182,9 @@ impl Items {
         }
         let (inv, to) = (&self.inv, &mut game.inv);
         (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items, inv.armor, inv.offhand, inv.carried, inv.craft, inv.pop);
-        (to.curios.slots, to.selected) = (inv.curios.slots, inv.selected);
+        to.extra.install(inv.extra.table());
+        to.extra.slots.clone_from(&inv.extra.slots);
+        to.selected = inv.selected;
         if game.menu.id != self.menu.id {
             game.menu = self.menu.clone();
         } else {

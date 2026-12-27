@@ -576,11 +576,9 @@ pub struct PlayerData {
     items: Vec<Option<Item>>,
     armor: Vec<Option<Item>>,
     offhand: Option<Item>,
-    /// 饰品栏和它们显不显示；老存档没有。
-    #[serde(default)]
-    curios: Vec<Option<Item>>,
-    #[serde(default)]
-    hidden: Vec<bool>,
+    /// 模组加的格子，只写放着东西的和关掉显示的。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra: Vec<ExtraData>,
     /// 存的那一刻鼠标上拿着的、合成格里的；读回来时放进物品栏。
     loose: Vec<Item>,
     /// 老存档没有：满血满饱食。
@@ -592,6 +590,17 @@ pub struct PlayerData {
     /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attachments: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// 玩家身上模组加的一格（curios-mod design.md D1）：按 id 认，不按格号，模组增减时别的格子不错位。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct ExtraData {
+    slot: String,
+    /// 同一种里的第几个。
+    nth: usize,
+    item: Option<Item>,
+    #[serde(default)]
+    hidden: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -853,8 +862,10 @@ impl PlayerData {
             items: inv.items.iter().map(|&s| pack(s)).collect(),
             armor: inv.armor.iter().map(|&s| pack(s)).collect(),
             offhand: pack(inv.offhand),
-            curios: inv.curios.slots.iter().map(|&s| pack(s)).collect(),
-            hidden: inv.curios.hidden.to_vec(),
+            extra: {
+                let at = inv.extra.table().slots().iter().zip(&inv.extra.slots).zip(&inv.extra.hidden);
+                at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, &s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s), hidden }).collect()
+            },
             loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
             rack: inv.rack.iter().enumerate().filter_map(|(i, m)| m.map(|(p, k)| (i, p.to_array(), k))).collect(),
             vitals: Some({
@@ -927,11 +938,12 @@ impl PlayerData {
             *d = unpack(s);
         }
         inv.offhand = unpack(&self.offhand);
-        for (d, s) in inv.curios.slots.iter_mut().zip(&self.curios) {
-            *d = unpack(s);
-        }
-        for (d, &s) in inv.curios.hidden.iter_mut().zip(&self.hidden) {
-            *d = s;
+        for e in &self.extra {
+            let k = inv.extra.table().slots().iter().position(|a| a.id.as_str() == e.slot && a.nth == e.nth);
+            match k {
+                Some(k) => (inv.extra.slots[k], inv.extra.hidden[k]) = (unpack(&e.item), e.hidden),
+                None => world::log::warn(format!("存档里玩家的格子 {} 没有模组登记，里面的东西丢掉", e.slot)),
+            }
         }
         inv.selected = self.selected.min(8);
         inv.rack = [None; 9];
@@ -1894,24 +1906,6 @@ mod tests {
         delete(&root, "旧世界").unwrap();
         assert!(list(&root).is_empty());
         fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn curios_round_trip() {
-        let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
-        let mut inv = Inventory::default();
-        inv.curios.slots[0] = Stack::named("ak47", 1);
-        inv.curios.slots[3] = Stack::named("clock", 1);
-        inv.curios.hidden[1] = true;
-        let mut v = serde_json::to_value(PlayerData::capture(&p, &inv)).unwrap();
-        let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v.clone()).unwrap().restore(&mut back);
-        assert_eq!((back.curios.slots, back.curios.hidden), (inv.curios.slots, inv.curios.hidden));
-        // 老存档没有：空的
-        v.as_object_mut().unwrap().retain(|k, _| k != "curios" && k != "hidden");
-        let mut back = Inventory::default();
-        serde_json::from_value::<PlayerData>(v).unwrap().restore(&mut back);
-        assert!(back.curios.slots.iter().all(|s| s.is_none()));
     }
 
     #[test]

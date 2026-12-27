@@ -25,6 +25,7 @@ trees = { path = "../../mods/trees" }
 ftbessentials = { path = "../../mods/ftbessentials" }
 betteranimalmodels = { path = "../../mods/betteranimalmodels" }
 jei = { path = "../../mods/jei" }
+curios = { path = "../../mods/curios" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

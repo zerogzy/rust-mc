@@ -227,6 +227,8 @@ pub trait GuiGraphics {
     /// 画地图图块第 `layer` 层的一块：`r` 是画在哪（界面像素 x0 y0 x1 y1），`uv` 是取图块的哪块（像素 x0 y0 x1 y1）。
     /// 图块由 [`frame::RenderFrame::map_tiles`] 传上去。默认不画。
     fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
+    /// 一张地图物品（`id` 是它的编号），边长 `size`；`marker` 是自己的位置和朝向，太远了不画（照 `map(MapRenderState)`）。默认不画。
+    fn map(&mut self, _id: u32, _map: &crate::MapData, _x: i32, _y: i32, _size: i32, _marker: Option<(crate::DVec3, f32)>) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -277,6 +279,32 @@ pub trait LocalPlayer {
     fn extension(&self) -> Option<&dyn crate::player::PlayerExt> {
         None
     }
+    /// 模组给玩家加的格子（`Registrar::player_slots`）。默认没有（假玩家用）。
+    fn extra_slots(&self) -> Option<&crate::ExtraSlots> {
+        None
+    }
+    /// 在哪、朝哪（`position`、`getYRot`）。默认是原点（假玩家用）。
+    fn position(&self) -> (crate::DVec3, f32) {
+        Default::default()
+    }
+    /// 旁观者模式（`isSpectator`）。
+    fn is_spectator(&self) -> bool {
+        false
+    }
+    /// 世界的情况：不在世界里、调用的地方拿不到时是 `None`。
+    fn level(&self) -> Option<&dyn ClientLevel> {
+        None
+    }
+}
+
+/// 只读的客户端世界（方法名照原版 `ClientLevel`）。
+pub trait ClientLevel {
+    /// 世界的时刻，第 0 刻是早上 6 点（`getDayTime`）。
+    fn day_time(&self) -> f64;
+    /// 世界出生点（`getSharedSpawnPos`）。
+    fn shared_spawn_pos(&self) -> crate::DVec3;
+    /// 一张地图物品的图（`MapItem.getSavedData`）；`id` 是 [`Stack::tag`](crate::Stack)。
+    fn map_data(&self, id: u32) -> Option<&crate::MapData>;
 }
 
 pub mod render;
@@ -505,6 +533,7 @@ pub struct ClientContent {
     map_sources: map_source::MapSources,
     camera: camera::CameraSlot,
     overlays: overlay::Overlays,
+    side_panel: side_panel::Panel,
 }
 
 impl Default for ClientContent {
@@ -526,6 +555,7 @@ impl Default for ClientContent {
             map_sources: Default::default(),
             camera: Default::default(),
             overlays: Default::default(),
+            side_panel: Default::default(),
         }
     }
 }
@@ -582,6 +612,11 @@ impl ClientContent {
     /// 盖在容器界面上的几层（jei-mod design.md D1）。
     pub fn overlays(&self) -> &overlay::Overlays {
         &self.overlays
+    }
+
+    /// 物品栏旁边的面板（curios-mod design.md D4）。
+    pub fn side_panel(&self) -> Option<&dyn side_panel::SidePanel> {
+        self.side_panel.get()
     }
 
     /// 地图的数据来源（earth-mod design.md D5）。
@@ -752,6 +787,8 @@ pub trait ClientRegistrar {
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static);
     /// 盖在容器界面上的一层（本项目自己的口子，见 [`overlay`]）。
     fn register_container_overlay(&mut self, o: impl overlay::ContainerOverlay + 'static);
+    /// 物品栏旁边的面板（本项目自己的口子，见 [`side_panel`]）；登记两次时启动失败。
+    fn register_side_panel(&mut self, p: impl side_panel::SidePanel + 'static);
 }
 
 impl ClientRegistrar for Registrar<'_> {
@@ -814,6 +851,13 @@ impl ClientRegistrar for Registrar<'_> {
         self.ext::<ClientContent>().overlays.add(Box::new(o));
     }
 
+    fn register_side_panel(&mut self, p: impl side_panel::SidePanel + 'static) {
+        let m = self.mod_id();
+        if let Err(e) = self.ext::<ClientContent>().side_panel.register(m, Box::new(p)) {
+            self.error(e);
+        }
+    }
+
     fn register_camera_controller(&mut self, c: impl camera::CameraController + 'static) {
         let m = self.mod_id();
         if let Err(e) = self.ext::<ClientContent>().camera.register(m, Box::new(c)) {
@@ -858,6 +902,8 @@ pub mod edit_box;
 pub mod overlay;
 /// 配方查看里的一类配方怎么摆（jei-mod design.md D2）。
 pub mod recipe_view;
+/// 物品栏旁边的面板（curios-mod design.md D4）。
+pub mod side_panel;
 
 pub mod cli;
 pub mod foliage;

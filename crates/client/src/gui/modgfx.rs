@@ -188,6 +188,22 @@ impl GuiGraphics for ModGfx<'_> {
         self.cv.quad_px(x0, y0, x1, y1, uv[0], uv[1], uv[2], uv[3], super::canvas::argb(color));
         self.cv.layer = old;
     }
+    fn map(&mut self, id: u32, map: &modapi::MapData, x: i32, y: i32, size: i32, marker: Option<(glam::DVec3, f32)>) {
+        let mut maps = std::mem::take(&mut self.gui.maps);
+        let r = maps.rect(self.gui, id, map);
+        self.gui.maps = maps;
+        let Some(r) = r else { return };
+        let (x, y, size) = (x as f32, y as f32, size as f32);
+        self.cv.blit(r, x, y, size, size);
+        let Some((yaw, ([mx, my], _, off))) = marker.and_then(|(at, yaw)| Some((yaw, map.marker(at, yaw)?))) else { return };
+        let Some(arrow) = self.gui.tex("map/decorations/player") else { return };
+        // 出了图的标在边上，小一点
+        let k = if off { 2.0 } else { 3.0 };
+        let old = self.cv.xf;
+        self.transform(Affine2::from_angle_translation((yaw + 180.0).to_radians(), Vec2::new(x + (mx + 64.0) * size / 128.0, y + (my + 64.0) * size / 128.0)));
+        self.cv.blit(arrow, -k, -k, 2.0 * k, 2.0 * k);
+        self.cv.xf = old;
+    }
     fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool) {
         self.gui.text(self.cv, s, x as f32, y as f32, color, shadow);
     }

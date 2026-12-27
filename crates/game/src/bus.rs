@@ -142,7 +142,7 @@ pub fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mu
     }
 }
 
-/// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、饰品格）取出来，
+/// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、模组加的格子）取出来，
 /// 每一叠交一个 `Event::Scatter` 掉出去，并记下"掉过了"（照 26.3 `ServerPlayer.die` 当场 `dropAllDeathLoot`，
 /// openspec 变更 vanilla-parity 的 design.md D3）。活着或已经掉过时什么也不做。旁观者不掉（`die` 里 `!isSpectator()`）。
 pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
@@ -156,7 +156,7 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
     }
     let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
     // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
-    let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
+    let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots);
     for stack in all.filter_map(Option::take) {
         lv.events.push(Ev::Scatter { pos, stack });
     }

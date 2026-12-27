@@ -139,7 +139,7 @@ impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
         let learned = self.menu.learned.take();
-        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.guns) };
+        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
         self.menu.calc(&self.inv);
     }
 
@@ -152,7 +152,7 @@ impl Game {
             self.unpack_loot(p, w);
         }
         let hooks = self.lv.hooks.clone();
-        let mut c = Container::block(self.menu_id, menu, state, &hooks, self.guns);
+        let mut c = Container::block(self.menu_id, menu, state, &hooks);
         c.viewed = menu.pos() != HERE;
         c.learned = self.menu.learned.clone();
         edit(w, &mut self.lv, |e| {
@@ -272,7 +272,7 @@ impl Game {
                         bus::toss(&mut self.drops, &mut self.lv, w, &self.player, &self.inv, s);
                     }
                 } else if (1..46).contains(&slot_num) {
-                    let r = Container::own(true, self.guns).slots[slot_num as usize];
+                    let r = Container::own(true, self.inv.extra.table()).slots[slot_num as usize];
                     self.menu_do(w, |c, inv, _| c.set(inv, r, item));
                 }
             }
@@ -341,10 +341,13 @@ impl Game {
                 }
             }
             UiAct::CreativeCarried(s) if creative => self.inv.carried = s.filter(|s| s.count > 0),
-            UiAct::CreativeClear if creative => self.inv = Inventory { selected: self.inv.selected, ..Default::default() },
+            UiAct::CreativeClear if creative => {
+                self.inv.extra.clear();
+                self.inv = Inventory { selected: self.inv.selected, extra: self.inv.extra.clone(), ..Default::default() };
+            }
             UiAct::View { creative: view, worn } => self.menu_do(w, |c, _, _| (c.creative, c.worn) = (view && creative, worn)),
             UiAct::Hidden(k) => {
-                if let Some(h) = self.inv.curios.hidden.get_mut(k) {
+                if let Some(h) = self.inv.extra.hidden.get_mut(k) {
                     *h ^= true;
                 }
             }
@@ -372,7 +375,7 @@ impl Game {
 
     /// 照现在的样子抄一份，动一动，把变了的格子写回去，再办要办的事。
     fn menu_do(&mut self, w: &mut impl EditWorld, f: impl FnOnce(&mut Container, &mut Inventory, &mut Level)) {
-        let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
+        let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         let block = edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             c.menu.map_or(world::AIR, |m| if m.pos() == HAND { c.state } else { e.get(m.pos()) })
@@ -431,7 +434,7 @@ impl Game {
     }
 
     fn close_menu(&mut self, w: &mut impl EditWorld) {
-        let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.guns));
+        let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         self.menu.learned = c.learned.take();
         c.removed(&mut self.inv);
         if c.menu.is_some_and(|m| m.pos() == HAND) {

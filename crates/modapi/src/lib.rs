@@ -59,6 +59,10 @@ pub use sim::vitals::Cause;
 pub use sim::hooks::{MobSnap, Payload};
 // carryon-logic：把方块、生物带走再放回来（design.md D1～D5）
 pub use sim::hooks::{BlockSnapshot, Hands};
+// curios-mod：给玩家加格子（design.md D1、D2）
+pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
+/// 地图物品的图（`MapItemSavedData`）。
+pub use sim::map::Map as MapData;
 pub use sim::level::BlockEntity;
 /// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。
 pub use sim::level::has_entity_at as has_block_entity;

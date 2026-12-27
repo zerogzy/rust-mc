@@ -115,6 +115,9 @@ impl App {
                 self.ui.accept(now);
             }
         }
+        if std::mem::take(&mut self.ui.side_panel) && self.in_world && self.builtin_screen().is_none() {
+            self.open_side_panel();
+        }
         for _ in 0..std::mem::take(&mut self.ui.clicks) + bus.screens().take_sounds() {
             self.fx.sounds.click();
         }

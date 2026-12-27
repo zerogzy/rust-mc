@@ -312,7 +312,7 @@ impl Game {
         }
         let inv = &mut self.inv;
         if !spectator && !keep_inventory {
-            for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
+            for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots) {
                 *s = None;
             }
             inv.selected = 0;

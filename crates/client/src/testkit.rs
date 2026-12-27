@@ -26,6 +26,18 @@ impl EditWorld for Flat {
     }
 }
 
+/// 装着饰品栏的事件总线，每次给的是同一份。不碰全局注册表（它不加方块和物品）。
+pub fn curios() -> std::sync::Arc<sim::hooks::Hooks> {
+    static HOOKS: std::sync::LazyLock<std::sync::Arc<sim::hooks::Hooks>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(sim::hooks::build(&[&curios::MOD], &sim::hooks::Env::default()).expect("饰品栏应通过启动检查")));
+    HOOKS.clone()
+}
+
+/// 有饰品格的空物品栏。
+pub fn curios_inv() -> crate::inventory::Inventory {
+    crate::inventory::Inventory { extra: sim::hooks::ExtraSlots::new(sim::hooks::SlotTable::of(&curios())), ..Default::default() }
+}
+
 /// 输入框里最后看到的候选：收到服务端发来的，要问的也问到了。
 pub fn hints(before: &str, c: &mut crate::camera::Controller) -> Vec<String> {
     c.news();
@@ -328,7 +340,7 @@ pub fn with_port<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::invent
 /// 同 [`with_port`]，玩家是不是创造模式另给。
 pub fn with_mode<R>(creative: bool, sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, lv: &mut sim::level::Level, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
     let mode = if creative { sim::player::GameMode::Creative } else { sim::player::GameMode::Survival };
-    let mut g = ::game::Game { guns: crate::curio::gun_fits, ..::game::Game::new(DVec3::ZERO, mode) };
+    let mut g = ::game::Game::new(DVec3::ZERO, mode);
     let mut w = Flat::default();
     if let Some(m) = sc.menu {
         w.apply(&[(m.pos().to_array(), sc.c.state)]);
