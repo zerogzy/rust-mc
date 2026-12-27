@@ -440,6 +440,8 @@ fn 摔下来() {
     // 不用和平：和平每 20 刻回一点血
     let (dir, home) = (TempDir::server("gamemode=survival\ndifficulty=easy"), TempDir::new());
     let mut server = dir.start();
+    // 掉的血只能是摔的，不能是怪打的
+    server.execute_console("gamerule spawn_mobs false");
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
     assert_eq!(alice.c.game.player.mode, GameMode::Survival, "前提：生存");
     let ground = alice.settle(&mut server);
