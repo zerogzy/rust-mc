@@ -5,6 +5,7 @@
 //!
 //! - `join <地址>`：从标题或者服务器列表点进「直接连接」，填地址，点加入。点完就回，连没连上看 `state`。
 //! - `leave`：点断开页、「已连上」页上的按钮。
+//! - `pause`、`resume`：打开暂停菜单，点「回到游戏」。`exit`：暂停菜单里点退回标题。
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
@@ -52,6 +53,7 @@ enum Step {
     Open(Page),
     Address(String),
     Click(Do),
+    Pause,
 }
 
 /// 在标题画面开始的。
@@ -148,6 +150,15 @@ impl App {
             _ => {}
         }
         match what {
+            "pause" | "resume" | "exit" => {
+                let steps = match what {
+                    "pause" => vec![Step::Pause],
+                    "resume" => vec![Step::Click(Do::Resume)],
+                    _ => vec![Step::Pause, Step::Click(Do::QuitToTitle)],
+                };
+                p.doing = Some((steps, 0));
+                return Ok(None);
+            }
             "chat" => self.type_chat(rest),
             "command" => self.type_command(rest, true),
             "look" => {
@@ -194,6 +205,10 @@ impl App {
                 Ok(())
             }
             Step::Click(id) => self.click_do(el, *id),
+            Step::Pause => {
+                self.pause();
+                Ok(())
+            }
         }
     }
 
@@ -226,6 +241,8 @@ impl App {
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
             "others": self.accept_others(),
+            // 对局域网开放着的端口
+            "port": g.lan.port(),
         });
         v.as_object_mut().expect("上面写的").extend(world.as_object().expect("上面写的").clone());
         v
