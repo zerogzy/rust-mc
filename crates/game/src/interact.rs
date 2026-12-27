@@ -188,6 +188,10 @@ impl Blow {
 pub struct Interact {
     /// 连着别的服务器：动作不在这里办，按先后攒着发给服务器。None = 当场办（openspec 变更 remote-world）。
     pub outbox: Option<Vec<Action>>,
+    /// 出生点保护（openspec 变更 server-limits D1）：(出生点, 半径)。专用服务器每刻写，管理员和不保护时是 None。
+    pub guard: Option<(IVec3, i32)>,
+    /// 刚对着受保护的这一格右键，要告诉他（`sendSpawnProtectionMessage`）。
+    pub refused: Option<IVec3>,
     /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
     pub(crate) swept: Option<(sim::Aabb, u32)>,
     /// 左键打的别的玩家。同进程的点击直接交到这里，够不着别的玩家，由 [`crate::Game::strike_people`] 接着办。
@@ -265,6 +269,8 @@ impl Default for Interact {
     fn default() -> Self {
         Self {
             outbox: None,
+            guard: None,
+            refused: None,
             mining: None,
             destroy_delay: 0,
             destroying: false,
@@ -377,6 +383,11 @@ impl Interact {
         }
     }
 
+    /// 这一格在出生点保护里，他不能动（`DedicatedServer.isUnderSpawnProtection`）。
+    fn guarded(&self, p: IVec3) -> bool {
+        self.guard.is_some_and(|(spawn, radius)| (p.x - spawn.x).abs().max((p.z - spawn.z).abs()) <= radius)
+    }
+
     /// 收到一个动作，当场处理。指着的动物、展示框已经没了就什么也不做。
     #[allow(clippy::too_many_arguments)]
     pub fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> Outcome {
@@ -393,13 +404,21 @@ impl Interact {
         // 世界边界外面的方块不能挖、不能点（`Level.mayInteract`、`MultiPlayerGameMode`）
         let border = lv.border.bounds();
         match &a {
-            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) => {
+            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) || self.guarded(*pos) => {
                 self.mining = None;
                 self.stop_destroy();
                 return self.out;
             }
-            Action::Dig { act, pos, .. } if *act != Dig::Abort && !border.has_block(*pos) => return self.out,
+            Action::Dig { act, pos, .. } if *act != Dig::Abort && (!border.has_block(*pos) || self.guarded(*pos)) => return self.out,
+            Action::UseItemOn { hit } if self.guarded(hit.pos) => {
+                self.refused = Some(hit.pos);
+                return self.out;
+            }
             Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
+            // 挂着的东西和盔甲架打不动，右键照样能点；生物不归保护管（`skipAttackInteraction`）
+            Action::Attack { entity: Pointed::Frame(i) } if lv.frames.get(*i).is_some_and(|f| self.guarded(f.pos)) => return self.out,
+            Action::Attack { entity: Pointed::Stand(i) } if lv.stands.get(*i).is_some_and(|s| self.guarded(s.pos.floor().as_ivec3())) => return self.out,
+            Action::Attack { entity: Pointed::Knot(p) } if self.guarded(*p) => return self.out,
             // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
             Action::Attack { entity } | Action::Interact { entity, .. } => {
                 let at = match *entity {
@@ -2000,7 +2019,7 @@ impl Interact {
                 }
                 if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
                     // `Level.mayInteract`
-                    if !e.lv.border.bounds().has_block(h.pos) {
+                    if !e.lv.border.bounds().has_block(h.pos) || self.guarded(h.pos) {
                         return Some(Did::Pass);
                     }
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });

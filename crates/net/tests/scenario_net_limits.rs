@@ -326,6 +326,44 @@ fn connection_limit() {
     }
 }
 
+/// server-limits / 每个地址的连接数 / 第三条连接
+#[test]
+fn connection_limit_per_address() {
+    for kind in NETWORK {
+        let mut c = server_config();
+        c.max_connections_per_ip = Some(2);
+        let l = listen(c);
+        let open = || {
+            let c = connect(&l, kind, client_config()).unwrap_or_else(|e| panic!("{kind:?} 连不上：{e}"));
+            (c, accept(&l))
+        };
+        let check_full = || match connect(&l, kind, client_config()) {
+            Err(ConnectError::Rejected { code, .. }) => assert_eq!(code, RejectCode::Full, "{kind:?}"),
+            Err(e) => panic!("{kind:?} 应该得到 Full 拒绝，得到的是：{e}"),
+            Ok(_) => panic!("{kind:?} 超过上限还连上了"),
+        };
+
+        let (c1, s1) = open();
+        let (c2, s2) = open();
+        check_full();
+        assert_eq!(l.connection_count(), 2, "{kind:?} 被拒绝的不占总数");
+        check_alive(&*c2, &*s2, "拒绝第三个以后");
+        // 内存通道没有地址，不算在里面
+        let local = connect(&l, Kind::Memory, client_config()).unwrap_or_else(|e| panic!("内存通道连不上：{e}"));
+        let served = accept(&l);
+        check_alive(&*local, &*served, "内存通道");
+        drop((local, served));
+
+        c1.close("走了");
+        wait_closed(&*s1);
+        drop((c1, s1));
+        wait_until("第一条的名额还回来", LONG, || l.connection_count() == 1);
+        let (c3, s3) = open();
+        check_alive(&*c3, &*s3, "空出位置后新连的");
+        check_full();
+    }
+}
+
 const SMALL_LIMIT: usize = 64 * 1024;
 
 fn small_message_server() -> net::ServerConfig {

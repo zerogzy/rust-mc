@@ -1,5 +1,7 @@
 //! 网络连接的公共部分：两组队列、统计、关闭。QUIC 和 WebSocket 共用。
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,20 +21,59 @@ pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_REASON: usize = 512;
 
 /// 占着一个连接名额，丢掉时还回去。
-pub(crate) struct Slot(Arc<AtomicUsize>);
+pub(crate) struct Slot {
+    count: Arc<AtomicUsize>,
+    /// 同时占着这个地址的一个名额。
+    ip: Option<(Arc<PerIp>, IpAddr)>,
+}
+
+/// 占着的连接名额：一共几个，每个地址几个。
+#[derive(Default)]
+pub(crate) struct Taken {
+    pub all: Arc<AtomicUsize>,
+    pub per_ip: Arc<PerIp>,
+}
+
+/// 每个地址占着几个名额，没有的不在里面。
+#[derive(Default)]
+pub(crate) struct PerIp(Mutex<HashMap<IpAddr, usize>>);
 
 impl Slot {
     pub fn take(count: &Arc<AtomicUsize>, max: usize) -> Option<Slot> {
         count
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < max).then_some(n + 1))
             .ok()
-            .map(|_| Slot(count.clone()))
+            .map(|_| Slot { count: count.clone(), ip: None })
+    }
+
+    /// 再占这个地址的一个名额，一个地址最多 `max` 个；满了返回 None，原来的也还回去。
+    pub fn with_ip(mut self, per_ip: &Arc<PerIp>, ip: IpAddr, max: usize) -> Option<Slot> {
+        // 双栈套接字上 IPv4 会写成 ::ffff:a.b.c.d
+        let ip = ip.to_canonical();
+        let mut of = per_ip.0.lock().unwrap();
+        let n = of.entry(ip).or_default();
+        if *n >= max {
+            return None;
+        }
+        *n += 1;
+        drop(of);
+        self.ip = Some((per_ip.clone(), ip));
+        Some(self)
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        self.count.fetch_sub(1, Ordering::AcqRel);
+        if let Some((per_ip, ip)) = self.ip.take() {
+            let mut of = per_ip.0.lock().unwrap();
+            if let Some(n) = of.get_mut(&ip) {
+                *n -= 1;
+                if *n == 0 {
+                    of.remove(&ip);
+                }
+            }
+        }
     }
 }
 

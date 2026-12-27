@@ -624,3 +624,22 @@ fn real_ip() {
         assert_eq!(server.info().remote.map(|a| a.ip()), Some(localhost), "直接连过来的地址不该变");
     }
 }
+
+// server-limits / 每个地址的连接数：隔着受信的代理时按真地址算
+#[test]
+fn per_address_limit_uses_real_ip() {
+    let mut ws = WsBind::new("127.0.0.1:0".parse().unwrap());
+    ws.trusted_proxies = vec!["127.0.0.0/8".parse().unwrap()];
+    let mut s = server_config();
+    s.ws = Some(ws);
+    s.max_connections_per_ip = Some(1);
+    let l = listen(s);
+    let port = l.ws_addr().unwrap().port();
+    let mut kept = Vec::new();
+    // 都从 127.0.0.1 这个代理来：不同的人各算各的，同一个人的第二条不行（1 = Welcome，2 = Reject）
+    for (ip, want) in [("203.0.113.7", 1), ("203.0.113.8", 1), ("203.0.113.7", 2)] {
+        let mut raw = raw_upgrade(port, "/", &[("X-Forwarded-For", ip)]).unwrap();
+        assert_eq!(raw_handshake(&mut raw, hello(TRANSPORT_VERSION)).0, want, "{ip}");
+        kept.push(raw);
+    }
+}
