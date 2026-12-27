@@ -8,6 +8,7 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
+//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`，同时按几个用 `+` 连着写。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
@@ -44,7 +45,7 @@ pub(crate) struct AcceptPlay {
     doing: Option<(Vec<Step>, usize)>,
     wait: u32,
     /// 按着的键，到第几刻松开。
-    held: Option<(Act, u64)>,
+    held: Option<(Vec<Act>, u64)>,
 }
 
 /// 一条指令拆成的几步，一帧一步。
@@ -62,6 +63,18 @@ pub(crate) fn is_menu_view(what: Option<&str>) -> bool {
 fn point<T: std::str::FromStr>(s: &str) -> Result<[T; 3], String> {
     let v: Vec<T> = s.split_whitespace().filter_map(|n| n.parse().ok()).collect();
     v.try_into().map_err(|_| format!("要三个数，给的是「{s}」"))
+}
+
+fn key(name: &str) -> Result<Act, String> {
+    Ok(match name {
+        "forward" => Act::Forward,
+        "sprint" => Act::Sprint,
+        "jump" => Act::Jump,
+        "attack" => Act::Attack,
+        "use" => Act::Use,
+        "reload" => Act::Reload,
+        _ => return Err(format!("不认得键 {name}")),
+    })
 }
 
 impl App {
@@ -91,9 +104,11 @@ impl App {
         {
             mp.name = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix(PREFIX)).map(str::to_string);
         }
-        if let Some((a, until)) = p.held {
-            if self.camera.game.ticks >= until {
-                self.camera.act(a, false);
+        if let Some((acts, until)) = &p.held {
+            if self.camera.game.ticks >= *until {
+                for a in acts {
+                    self.camera.act(*a, false);
+                }
                 p.held = None;
                 reply(Ok(json!({})));
             }
@@ -161,10 +176,19 @@ impl App {
                 let keys = [Hotbar1, Hotbar2, Hotbar3, Hotbar4, Hotbar5, Hotbar6, Hotbar7, Hotbar8, Hotbar9];
                 self.do_act(*rest.parse().ok().and_then(|k: usize| keys.get(k)).ok_or("快捷栏只有 0 到 8")?);
             }
-            "attack" | "use" => {
-                let act = if what == "attack" { Act::Attack } else { Act::Use };
-                self.camera.act(act, true);
-                p.held = Some((act, self.camera.game.ticks + HOLD));
+            "attack" | "use" | "press" => {
+                let (keys, ticks) = match what {
+                    "press" => {
+                        let (keys, n) = rest.split_once(' ').ok_or("要键和刻数")?;
+                        (keys, n.parse().map_err(|_| "刻数要是整数")?)
+                    }
+                    _ => (what, HOLD),
+                };
+                let acts = keys.split('+').map(key).collect::<Result<Vec<_>, _>>()?;
+                for a in &acts {
+                    self.camera.act(*a, true);
+                }
+                p.held = Some((acts, self.camera.game.ticks + ticks));
                 return Ok(None);
             }
             "store" => {
@@ -225,6 +249,12 @@ impl App {
             "block": world::blocks::reg().block(sim::Blocks::block(&crate::WorldView(&self.streamer), at.x, at.y, at.z)).name,
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
+            // 手里的枪有几发，不是枪是 0
+            "loaded": g.inv.selected_stack().map_or(0, |s| ::game::guns::stack::build(&s).loaded()),
+            // 服务器挪过人（传送、拉回）就变
+            "teleport": self.camera.replica.position.last_teleport(),
+            // 画面里活着的牛在哪
+            "cows": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Cow && m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
             "others": self.accept_others(),
         });
         v.as_object_mut().expect("上面写的").extend(world.as_object().expect("上面写的").clone());
