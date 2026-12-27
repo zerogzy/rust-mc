@@ -7,6 +7,7 @@ pub mod chat;
 pub mod chunk;
 pub mod commands;
 pub mod cracks;
+pub mod display;
 pub mod effects;
 pub mod entity;
 pub mod generator;
@@ -45,6 +46,8 @@ pub struct Replica {
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
+    /// 命令的展示实体和后处理效果。展示实体单人还是直接读引擎，联机时用 [`display::Display::shadow`]。
+    pub display: display::Display,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -96,6 +99,7 @@ impl Replica {
                 self.block_entities.clear();
                 self.poses.clear();
                 self.objects = Default::default();
+                self.display.reset();
                 self.cracks.clear();
                 self.maps.clear();
                 self.hud = Default::default();
@@ -127,7 +131,7 @@ impl Replica {
         }
         let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
         let p = moved.as_ref().unwrap_or(p);
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
@@ -370,11 +374,16 @@ impl Local {
         server::payloads::send_gun(self.connection.handle(), a);
     }
 
-    /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。
+    /// 展示框、落沙、展示实体这些。联机时世界在服务器上，把收到的放进影子，画面和准星从那里读。
     fn objects(&self, ticked: bool, game: &mut Game, to: &mut Replica) {
         to.objects.settle(ticked);
+        to.display.settle(ticked);
+        if ticked && to.level.tick_rate.runs() && to.objects.flash() {
+            to.level.weather.flash = 2;
+        }
         if self.remote {
             to.objects.shadow(&mut game.lv);
+            to.display.shadow(&mut game.cmd.engine);
         }
     }
 }
