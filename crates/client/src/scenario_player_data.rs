@@ -618,3 +618,35 @@ fn wolf_knows_owner_after_reopen() {
     r.click(b, id, None);
     assert!(!sits(&mut r), "乙叫得动");
 }
+
+// net-mounts / 坐骑跟着骑手走 / 骑着时保存，再从存档打开（openspec 变更 acceptance-ride）
+#[test]
+fn 骑着时保存坐骑不多不少() {
+    let mut r = Rig::new("mounts");
+    r.create();
+    let host = r.game().ids()[0];
+    let guest = r.join(YI);
+    let at = DVec3::new(0.5, 64.0, 0.5);
+    let deer = sim::mob::Kind::Reindeer;
+    // 前面、中间各夹一只没人骑的，次序不能乱
+    let kinds = [sim::mob::Kind::Cow, deer, sim::mob::Kind::Pig, deer];
+    let ids = kinds.map(|k| r.game().mobs.spawn(k, at, false, false));
+    r.on(host, |g| g.ride = Some(ids[1]));
+    r.on(guest, |g| g.ride = Some(ids[3]));
+    r.save();
+    assert_eq!(r.game().mobs.list.iter().map(|m| m.id).collect::<Vec<_>>(), ids, "存完世界里照旧");
+    r.close();
+    let mobs = r.world_json()["mobs"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!(mobs, [sim::mob::Kind::Cow, sim::mob::Kind::Pig].map(|k| k.spec().name), "世界里只写没人骑的");
+
+    r.reopen(JIA);
+    let count = |r: &mut Rig| r.game().mobs.list.iter().filter(|m| m.kind == deer).count();
+    assert_eq!(count(&mut r), 1, "房主的那只");
+    let host = r.game().ids()[0];
+    let mine = r.on(host, |g| g.ride).expect("房主骑着");
+    let guest = r.join(YI);
+    let theirs = r.on(guest, |g| g.ride).expect("来客骑着");
+    assert_ne!(mine, theirs);
+    assert_eq!(count(&mut r), 2);
+    r.close();
+}

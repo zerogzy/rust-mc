@@ -42,7 +42,7 @@ impl PlayerFile {
     pub fn of(g: &Game) -> Self {
         Self {
             version: VERSION,
-            data: PlayerData::capture(&g.player, &g.inv),
+            data: PlayerData::of(g),
             respawn: g.spawn.map(|(p, yaw)| Respawn { pos: p.to_array(), yaw, pitch: g.spawn_forced }),
             ender: g.lv.ender.iter().map(|&s| pack(s)).collect(),
             told: g.told.clone(),
@@ -55,6 +55,7 @@ impl PlayerFile {
     pub fn place(&self, g: &mut Game) {
         self.data.stand(g);
         self.data.hand_back(g);
+        self.data.remount(g);
         g.spawn = self.respawn.as_ref().map(|r| (r.pos.into(), r.yaw));
         g.spawn_forced = self.respawn.as_ref().and_then(|r| r.pitch);
         for (to, s) in g.lv.ender.iter_mut().zip(&self.ender) {
@@ -74,6 +75,23 @@ impl PlayerFile {
 }
 
 impl PlayerData {
+    /// 正换在 `Game` 上面的那个人，连他骑着的坐骑。
+    pub fn of(g: &Game) -> Self {
+        let vehicle = g.ride.and_then(|id| g.mobs.get(id)).filter(|m| m.alive());
+        Self { root_vehicle: vehicle.map(|m| Box::new(MobData::of(m))), ..Self::capture(&g.player, &g.inv) }
+    }
+
+    /// 把跟着他走的坐骑放回世界，让他骑上（`ServerPlayer.loadAndSpawnParentVehicle`）。在 [`Self::stand`] 之后调。
+    pub fn remount(&self, g: &mut Game) {
+        let Some(d) = &self.root_vehicle else { return };
+        let Some(m) = MobData::back(d, g.mobs.hooks()) else {
+            world::log::warn(format!("玩家骑着的 {} 没有注册（模组卸掉了？），丢掉", d.kind));
+            return;
+        };
+        g.mobs.restore(vec![m]);
+        g.ride = g.mobs.list.last().map(|m| m.id);
+    }
+
     /// 站回存档时的地方，血和饥饿照旧。
     pub fn stand(&self, g: &mut Game) {
         g.place(self.pos.into(), self.yaw, self.pitch);

@@ -266,6 +266,13 @@ impl Mobs {
         m
     }
 
+    /// 编号是 `id` 的跟着骑手离开世界（`Entity.RemovalReason.UNLOADED_WITH_PLAYER`）。
+    pub fn depart(&mut self, id: u32) {
+        if let Some(i) = self.find(id) {
+            self.take_out(i);
+        }
+    }
+
     /// 放到 at。
     pub fn set_beast(&mut self, mut m: Mob, at: DVec3) -> u32 {
         (m.pos, m.old) = (at, at);

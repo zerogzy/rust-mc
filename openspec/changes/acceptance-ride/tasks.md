@@ -1,6 +1,6 @@
 ## 1. 坐骑跟着骑手走
 
-- [ ] 1.1 离开、进来、保存、打开；场景测试 `scenario_net_mounts::`（断线重进、下来以后离开）、`scenario_player_data::`（骑着时保存）
+- [x] 1.1 离开、进来、保存、打开；场景测试 `scenario_net_mounts::`（断线重进、下来以后离开）、`scenario_player_data::`（骑着时保存）
 - [ ] 1.2 一组的全部单项测试：推 `change/acceptance-ride-ci`，CI 过
 
 ## 2. 总验收
