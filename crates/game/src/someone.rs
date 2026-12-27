@@ -225,6 +225,12 @@ impl Game {
         self.present.then_some(self.id).into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| o.id)).collect()
     }
 
+    /// 在场的人，按进来的先后，换人时不变；[`Self::ids`] 会把换上来的排到前面。
+    pub(crate) fn join_order(&self) -> Vec<u32> {
+        let people = &self.mobs.people;
+        if people.is_empty() { self.ids() } else { people.iter().map(|p| p.0).collect() }
+    }
+
     /// 在场几个人。
     pub fn crowd(&self) -> usize {
         self.present as usize + self.others.iter().filter(|o| o.present).count()

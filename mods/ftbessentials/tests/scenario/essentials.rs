@@ -24,7 +24,7 @@ use world::{AIR, BlockId, STONE};
 
 /// y < 64 是石头，改过的格子记在表里；`ocean` = 到处是海洋群系。
 #[derive(Default)]
-struct Flat {
+pub(super) struct Flat {
     over: HashMap<[i32; 3], BlockId>,
     ocean: bool,
 }
@@ -67,7 +67,7 @@ fn hooks() -> Arc<Hooks> {
         .clone()
 }
 
-const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+pub(super) const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 
 fn start(pos: DVec3, mode: GameMode) -> Game {
     let hooks = hooks();
@@ -89,7 +89,7 @@ fn tick(g: &mut Game, w: &mut Flat) {
 }
 
 /// 假翻译：没有参数时是键，有参数时是 `键(参数, 参数)`。
-fn tr(key: &str, args: &[String]) -> String {
+pub(super) fn tr(key: &str, args: &[String]) -> String {
     if args.is_empty() { key.to_string() } else { format!("{key}({})", args.join(", ")) }
 }
 
@@ -148,7 +148,7 @@ fn die_and_respawn(g: &mut Game, w: &mut Flat) {
     tick(g, w);
 }
 
-fn st(name: &str) -> Slot {
+pub(super) fn st(name: &str) -> Slot {
     let s = Stack::named(name, 1);
     assert!(s.is_some(), "物品表里应有 {name}");
     s

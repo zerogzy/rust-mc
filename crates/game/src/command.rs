@@ -118,9 +118,7 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         &mut self.g.player
     }
     fn ids(&self) -> Vec<u32> {
-        // 名单按进来的先后，换人时不变；[`Game::ids`] 会把换上来的排到前面
-        let people = &self.g.mobs.people;
-        if people.is_empty() { self.g.ids() } else { people.iter().map(|p| p.0).collect() }
+        self.g.join_order()
     }
     fn body(&self, id: u32) -> Option<&Player> {
         self.g.body_of(id)
@@ -333,8 +331,11 @@ impl Game {
         self.with_engine(w, |engine, host| engine.execute(host, cmd, level))
     }
 
-    /// 专用服务器的控制台执行一行（不带 `/`），4 级，只有原版的命令。
+    /// 专用服务器的控制台执行一行（不带 `/`），4 级。重名时模组的优先，同玩家发的。
     pub fn execute_console(&mut self, cmd: &str, w: &mut impl EditWorld, server: &mut dyn ServerHost) -> Outcome {
+        if cmd.split_whitespace().next().is_some_and(|name| self.mod_command(name)) {
+            return self.run_mod(cmd.trim_start(), w, true);
+        }
         self.with_server(w, Some(server), |engine, host| engine.execute_console(host, cmd))
     }
 
@@ -418,7 +419,7 @@ impl Game {
         let Some(name) = cmd.split_whitespace().next() else { return Vec::new() };
         let level = self.command_level();
         if self.mod_command(name) {
-            self.run_mod(cmd, w)
+            self.run_mod(cmd, w, false).feedback
         } else if self.cmd.engine.has_command(name, level) {
             self.with_server(w, server, |engine, host| engine.execute(host, cmd, level)).feedback
         } else {
