@@ -43,6 +43,8 @@ pub use sim::mob::types::{
     Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
 };
+/// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
+pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）

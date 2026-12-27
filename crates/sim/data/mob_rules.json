@@ -1,32 +1,13 @@
 {
  "loose": [
-  [["bear_skin_brown|bear_skin_black|bear_skin_kermode|wolf_pelt_snowy|wolf_pelt_timber|wolf_pelt_black|wolf_pelt_arctic|wolf_pelt_brown|wolf_pelt_red", "bear_skin_brown|bear_skin_black|bear_skin_kermode|wolf_pelt_snowy|wolf_pelt_timber|wolf_pelt_black|wolf_pelt_arctic|wolf_pelt_brown|wolf_pelt_red"], "leather", 2, "misc", "leather"],
-  [["bear_skin_brown"], "brown_wool", 1, "building", "wool"],
-  [["bear_skin_black"], "black_wool", 1, "building", "wool"],
-  [["bear_skin_kermode"], "white_wool", 1, "building", "wool"],
-  [["wolf_pelt_snowy"], "white_wool", 1, "building", "wool"],
-  [["wolf_pelt_timber"], "light_gray_wool", 1, "building", "wool"],
-  [["wolf_pelt_black"], "black_wool", 1, "building", "wool"],
-  [["wolf_pelt_arctic"], "white_wool", 1, "building", "wool"],
-  [["wolf_pelt_brown"], "brown_wool", 1, "building", "wool"],
-  [["wolf_pelt_red"], "red_wool", 1, "building", "wool"],
-  [["antler"], "bone_meal", 3, "misc", "bonemeal"],
   [["gunpowder", "paper"], "firework_rocket", 3, "misc", ""],
   [["item_frame", "glow_ink_sac"], "glow_item_frame", 1, "misc", ""],
   [["sugar", "water_bottle"], "sugar_syrup", 1, "misc", ""]
  ],
  "smelt": [
-  ["venison_raw", "venison_cooked", 200, "food", ""],
-  ["pheasant_raw", "pheasant_cooked", 200, "food", ""],
-  ["turkey_leg_raw", "turkey_leg_cooked", 200, "food", ""],
-  ["turkey_raw", "turkey_cooked", 200, "food", ""],
   ["egg", "fried_egg", 200, "food", ""]
  ],
  "campfire": [
-  ["venison_raw", "venison_cooked", 600, "food", ""],
-  ["pheasant_raw", "pheasant_cooked", 600, "food", ""],
-  ["turkey_leg_raw", "turkey_leg_cooked", 600, "food", ""],
-  ["turkey_raw", "turkey_cooked", 600, "food", ""]
  ],
  "shaped": [
   [3, ["", "iron_ingot", "", "iron_ingot", "redstone", "iron_ingot", "", "iron_ingot", ""], "compass", 1, "equipment", ""],

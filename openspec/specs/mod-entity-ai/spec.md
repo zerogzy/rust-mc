@@ -8,7 +8,7 @@
 
 ### Requirement: Goal 选择器
 
-模组类型的生物 SHALL 由行为选择器驱动，语义照 26.3 `GoalSelector`：优先级数字小的先；两条 Goal 占同一个标志（移动、看、跳、目标）时，只有优先级数字更小、而且对方可以打断时才换下对方；每条 Goal 按 `canUse` → `start` → `tick`…… → `canContinueToUse` 为假 → `stop` 走。节拍照 `Mob.serverAiStep`：每 2 刻完整走一次，标了每刻更新的 Goal 每刻 `tick`。原有 23 种生物的行为 SHALL 和本变更之前一样。
+模组类型的生物 SHALL 由行为选择器驱动，语义照 26.3 `GoalSelector`：优先级数字小的先；两条 Goal 占同一个标志（移动、看、跳、目标）时，只有优先级数字更小、而且对方可以打断时才换下对方；每条 Goal 按 `canUse` → `start` → `tick`…… → `canContinueToUse` 为假 → `stop` 走。节拍照 `Mob.serverAiStep`：每 2 刻完整走一次，标了每刻更新的 Goal 每刻 `tick`。引擎原有的种类和登记了 `Wild` 的类型不走这里，行为 SHALL 不受它影响。
 
 #### Scenario: 优先级高的换下低的
 

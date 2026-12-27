@@ -8,7 +8,7 @@ use crate::vitals::{Cause, Effect};
 use glam::{DVec3, IVec3};
 use world::Identifier;
 
-/// 原有种类里 id 是 `minecraft:` 开头的；其余是 `betteranimals:`（和电脑雷达报的一样，`client/src/cc_jobs.rs`）。
+/// 原有种类里 id 是 `minecraft:` 开头的；其余是农夫琐事2 的。
 const VANILLA: [Kind; 8] = [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken, Kind::Wolf, Kind::Fox, Kind::Cat, Kind::Bee];
 
 /// 实体 id → 种类；引擎没有的是 None。
@@ -18,7 +18,7 @@ pub fn kind_of(id: Identifier) -> Option<Kind> {
     }
     let vanilla = match id.namespace() {
         "minecraft" => true,
-        "betteranimals" => false,
+        "farmers_dislikes" => false,
         _ => return None,
     };
     Kind::named(id.path()).filter(|k| k.is_builtin() && VANILLA.contains(k) == vanilla)
@@ -236,8 +236,8 @@ mod tests {
     fn ids() {
         let k = |s: &str| kind_of(Identifier::parse(s).unwrap());
         assert_eq!(k("minecraft:chicken"), Some(Kind::Chicken));
-        assert_eq!(k("betteranimals:deer"), Some(Kind::Deer));
-        assert_eq!(k("minecraft:deer"), None);
+        assert_eq!(k("farmers_dislikes:rat"), Some(Kind::Rat));
+        assert_eq!(k("minecraft:rat"), None);
         assert_eq!(k("minecraft:warden"), None);
         assert_eq!(k("othermod:cow"), None);
     }

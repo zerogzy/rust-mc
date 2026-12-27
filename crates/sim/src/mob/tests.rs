@@ -51,9 +51,11 @@ fn stays_on_the_ground_and_wanders() {
     for _ in 0..1200 {
         m.tick(&v, &e);
     }
-    assert_eq!(m.list.len(), 23);
+    let all = kind::ALL.len();
+    assert_eq!(m.list.len(), all);
     let moved = m.list.iter().zip(&from).filter(|(a, b)| a.pos.distance(**b) > 1.0).count();
-    assert!(moved >= 14, "只有 {moved} 只动过");
+    // 23 种时要 14 只以上，照这个比例
+    assert!(moved * 23 >= all * 14, "{all} 只里只有 {moved} 只动过");
     assert!(m.list.iter().all(|m| (m.pos.y - 64.0).abs() < 1.0 || m.kind == Kind::Bee && m.pos.y < 74.0), "{:?}", m.list.iter().map(|m| m.pos.y).collect::<Vec<_>>());
 }
 
@@ -123,7 +125,7 @@ fn breeding_shearing_taming() {
 fn fights_back_and_drops() {
     let (v, mut m) = (Flat::default(), empty());
     let e = env(at(0.5, 0.5));
-    m.spawn(Kind::Boar, at(3.5, 0.5), false, false);
+    m.spawn(Kind::Wolf, at(3.5, 0.5), false, false);
     m.tick(&v, &e);
     m.hurt(&v, 0, 2.0, PLAYER, Some(e.pos), 0.4);
     let mut hits = 0;
@@ -132,8 +134,10 @@ fn fights_back_and_drops() {
         hits += std::mem::take(&mut m.out.hits).len();
     }
     assert!(hits >= 3, "只咬了 {hits} 下");
-    m.out.events.clear();
     m.hurt(&v, 0, 99.0, PLAYER, Some(e.pos), 0.4);
+    m.spawn(Kind::Pig, at(5.5, 0.5), false, false);
+    m.out.events.clear();
+    m.hurt(&v, 1, 99.0, PLAYER, Some(e.pos), 0.4);
     assert!(m.out.events.iter().any(|e| matches!(e, Event::Throw { stack, .. } if stack.name() == "porkchop")));
     for _ in 0..25 {
         m.tick(&v, &e);
@@ -163,7 +167,7 @@ fn herds_are_repeatable_and_leave() {
 fn thousand_is_cheap() {
     let (v, mut m) = (Flat::default(), empty());
     for i in 0..1000 {
-        m.spawn(kind::ALL[i % 23], at((i % 40) as f64 * 5.0 - 100.0, (i / 40) as f64 * 8.0 - 100.0), false, false);
+        m.spawn(kind::ALL[i % kind::ALL.len()], at((i % 40) as f64 * 5.0 - 100.0, (i / 40) as f64 * 8.0 - 100.0), false, false);
     }
     let e = env(at(0.5, 0.5));
     for _ in 0..40 {

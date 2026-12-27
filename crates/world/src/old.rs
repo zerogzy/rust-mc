@@ -13,7 +13,6 @@ use std::sync::OnceLock;
 ///
 /// `farmers_dislikes`（农夫琐事2）改的是原版的动物、庄稼、桶：没装时那些地方走原版的写法（openspec 变更 vanilla-livestock）。
 pub const ALL: &[&str] = &[
-    "betteranimalsplus",
     "farmers_dislikes",
     "pointblank",
     "refurbished_furniture",
