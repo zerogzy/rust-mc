@@ -383,12 +383,11 @@ fn content_is_not_visible_on_the_wire() {
     let reliable = [&b"reliable "[..], TEXT].concat();
     let unreliable = [&b"unreliable "[..], TEXT].concat();
     for (from, to) in [(&*client, &*server), (&*server, &*client)] {
-        send(from, Channel::Reliable(0), reliable.clone());
-        send(from, Channel::Unreliable, unreliable.clone());
-        // 两条通道之间不保证先后。
-        let got = [recv(to), recv(to)];
+        // 收到一条再发下一条：一起排着的会装进同一帧，下面要每条各有一帧。
         for (ch, want) in [(Channel::Reliable(0), &reliable), (Channel::Unreliable, &unreliable)] {
-            assert!(got.iter().any(|(c, m)| *c == ch && m[..] == want[..]), "{ch:?} 的消息没有原样收到：{got:?}");
+            send(from, ch, want.clone());
+            let got = recv(to);
+            assert!(got.0 == ch && got.1[..] == want[..], "{ch:?} 的消息没有原样收到：{got:?}");
         }
     }
 
@@ -403,6 +402,52 @@ fn content_is_not_visible_on_the_wire() {
 
         assert!(!contains(raw, TEXT), "方向 {way}：线上的字节里有原文");
         // 客户端发的帧有掩码，但掩码就写在帧头里，不算加密，要去掉再找。
+        assert!(!payloads.iter().any(|p| contains(p, TEXT)), "方向 {way}：去掉掩码就看到了原文");
+    }
+}
+
+/// net-transport / 小消息的帧头有上限 / 合在一帧里的也看不到内容
+#[test]
+fn packed_content_is_not_visible_on_the_wire() {
+    const TEXT: &[u8] = b"rmc-test: this text must not be visible";
+    let limits = net::Limits { send_rate: Some(20_000), ..Default::default() };
+    let mut s = server_config();
+    s.limits = limits.clone();
+    let mut c = client_config();
+    c.limits = limits;
+    let l = listen(s);
+    let relay = Relay::start(port(&l, Scheme::Ws), None);
+    let client = connect_to(vec![target(Scheme::Ws, relay.port)], c).unwrap_or_else(|e| panic!("连不上：{e}"));
+    let server = l.accept_timeout(LONG).expect("服务端没有接到连接");
+
+    let reliable = [&b"reliable "[..], TEXT].concat();
+    let unreliable = [&b"unreliable "[..], TEXT].concat();
+    // 刚好一块，压不动：它装好一帧以后限速要欠约 0.6 秒，后面两条在这期间都排好了，装进同一帧。
+    // 看发送的计数，不等它到对端：它的尾巴留在发送缓冲里，还清了才发完，那时后面两条就各发各的了。
+    let first = random_bytes(3, 16 * 1024);
+    for (from, to) in [(&*client, &*server), (&*server, &*client)] {
+        let before = from.stats().messages_sent;
+        send(from, Channel::Reliable(1), first.clone());
+        wait_until("第一条装好一帧", LONG, || from.stats().messages_sent > before);
+        send(from, Channel::Reliable(0), reliable.clone());
+        send(from, Channel::Unreliable, unreliable.clone());
+        let got = [recv(to), recv(to), recv(to)];
+        for (ch, want) in [(Channel::Reliable(1), &first), (Channel::Reliable(0), &reliable), (Channel::Unreliable, &unreliable)] {
+            assert!(got.iter().any(|(c, m)| *c == ch && m[..] == want[..]), "{ch:?} 的消息没有原样收到");
+        }
+    }
+
+    let log = relay.log.lock().unwrap();
+    // 两条的内容，各 2 字节的头，16 字节的校验；可能还带着一条 ping、一条 pong，各 10 字节。
+    let packed = reliable.len() + unreliable.len() + 2 * 2 + 16;
+    for way in [TO_SERVER, TO_CLIENT] {
+        let (raw, payloads) = (&log.raw[way], &log.payloads[way]);
+        assert!(payloads.first().is_some_and(|p| contains(p, b"RMCN")), "方向 {way}：第一帧不是握手，切帧或去掩码不对");
+        let sizes: Vec<_> = payloads.iter().skip(1).map(Vec::len).collect();
+        let count = sizes.iter().filter(|n| (packed..=packed + 20).contains(n)).count();
+        assert_eq!(count, 1, "方向 {way}：前提是两条装在同一帧，各帧的长度是 {sizes:?}");
+
+        assert!(!contains(raw, TEXT), "方向 {way}：线上的字节里有原文");
         assert!(!payloads.iter().any(|p| contains(p, TEXT)), "方向 {way}：去掉掩码就看到了原文");
     }
 }

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use bytes::{BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -32,16 +32,24 @@ use crate::secure::{Key, Secrets, TAG};
 use crate::wire::{BoxFuture, Peer, Wire};
 
 const HANDSHAKE: u8 = 0;
-const DATA: u8 = 1;
-const UNRELIABLE: u8 = 2;
-const PING: u8 = 3;
-const PONG: u8 = 4;
-const BYE: u8 = 5;
 
-const LAST: u8 = 1;
-const COMPRESSED: u8 = 2;
+// 握手以后一帧里是一条或几条记录：头 u8、变长的长度、内容（openspec 变更 net-frame-slim）。
+// 头的低 5 位是种类：0～15 是可靠通道的一块，下面这些是别的，其余的不认。最高位必须是 0。
+const UNRELIABLE: u8 = 28;
+const PING: u8 = 29;
+const PONG: u8 = 30;
+const BYE: u8 = 31;
+const KIND: u8 = 0x1F;
+const _: () = assert!(Channel::UNRELIABLE_INDEX <= UNRELIABLE as usize);
+
+/// 只有可靠通道的块能带：这条消息的最后一块、这条消息压缩过。
+const LAST: u8 = 1 << 5;
+const COMPRESSED: u8 = 1 << 6;
 
 const CHUNK: usize = 16 * 1024;
+/// 一帧攒到这么多就发。最后那条可能是一整块，所以一帧最多约 `FILL + CHUNK`。
+const FILL: usize = CHUNK / 2;
+const _: () = assert!(FILL + CHUNK < MAX_LEN);
 
 /// 明文或 TLS 的 TCP。
 trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
@@ -147,6 +155,28 @@ fn frame_of(kind: u8, body: &[u8]) -> BytesMut {
     b.put_u8(kind);
     b.put_slice(body);
     b
+}
+
+/// 在一帧后面接一条记录。
+fn put_record(frame: &mut BytesMut, head: u8, body: &[u8]) {
+    frame.reserve(6 + body.len() + TAG);
+    frame.put_u8(head);
+    frame::put_varint(frame, body.len() as u64);
+    frame.put_slice(body);
+}
+
+/// 从一帧里取下一条记录，返回（头，内容）。`whole` 是整帧多长。
+fn take_record(rest: &mut Bytes, whole: usize) -> Result<(u8, Bytes), String> {
+    let head = *rest.first().ok_or("空帧")?;
+    let (len, skip) = frame::varint(&rest[1..])?.ok_or("一条记录没有写完长度")?;
+    let left = rest.len() - 1 - skip;
+    if len > left as u64 {
+        return Err(format!("一条记录有 {len} 字节，这一帧只剩 {left}"));
+    }
+    rest.advance(1 + skip);
+    let body = rest.split_to(len as usize);
+    // 切片会让整帧的内存一直留着，上层迟迟不取的小消息就绕过了队列的上限，所以小的复制出来
+    Ok((head, if body.len() * 2 < whole { Bytes::copy_from_slice(&body) } else { body }))
 }
 
 impl Wire for WsWire {
@@ -312,23 +342,28 @@ async fn write(
         // 限速等在取消息之前：等的时候不可靠队列会丢旧的，取到的是新的。
         ready(&link.send_bucket).await;
         let closed = link.out.is_closed();
-        let pong = shared.pong.lock().unwrap().take();
-        let mut frame = if let Some(n) = pong {
-            frame_of(PONG, &n.to_le_bytes())
-        } else if Instant::now() >= ping_at {
-            ping_at = Instant::now() + ping_every;
-            frame_of(PING, &(shared.start.elapsed().as_micros() as u64).to_le_bytes())
-        } else if let Some(m) = link.out.pop(Channel::UNRELIABLE_INDEX) {
-            let b = m.into_bytes();
-            if b.len() > MAX_UNRELIABLE {
-                add(&link.counters.oversize, 1);
-                continue;
+        // 已经排着的攒进一帧，合用一次加密；没有了就发，不等还没来的。
+        let mut frame = BytesMut::new();
+        while frame.len() < FILL {
+            let pong = shared.pong.lock().unwrap().take();
+            if let Some(n) = pong {
+                put_record(&mut frame, PONG, &n.to_le_bytes());
+            } else if Instant::now() >= ping_at {
+                ping_at = Instant::now() + ping_every;
+                put_record(&mut frame, PING, &(shared.start.elapsed().as_micros() as u64).to_le_bytes());
+            } else if let Some(m) = link.out.pop(Channel::UNRELIABLE_INDEX) {
+                let b = m.into_bytes();
+                if b.len() > MAX_UNRELIABLE {
+                    add(&link.counters.oversize, 1);
+                    continue;
+                }
+                add(&link.counters.messages_sent, 1);
+                put_record(&mut frame, UNRELIABLE, &b);
+            } else if !next_chunk(link, &mut partial, &mut turn, &mut frame)? {
+                break;
             }
-            add(&link.counters.messages_sent, 1);
-            frame_of(UNRELIABLE, &b)
-        } else if let Some(f) = next_chunk(link, &mut partial, &mut turn)? {
-            f
-        } else {
+        }
+        if frame.is_empty() {
             sink.flush().await.map_err(|_| None)?;
             if closed {
                 break;
@@ -338,25 +373,28 @@ async fn write(
                 () = tokio::time::sleep_until(ping_at.into()) => {}
             }
             continue;
-        };
+        }
         key.seal(&mut frame);
         add(&link.counters.bytes_sent, frame.len());
         charge(&link.send_bucket, frame.len());
         sink.feed(Frame::Binary(frame.freeze())).await.map_err(|_| None)?;
     }
     let why = link.close_requested().await;
-    let mut bye = frame_of(BYE, why.as_bytes());
+    let mut bye = BytesMut::new();
+    put_record(&mut bye, BYE, why.as_bytes());
     key.seal(&mut bye);
     sink.feed(Frame::Binary(bye.freeze())).await.map_err(|_| None)?;
     sink.close().await.map_err(|_| None)
 }
 
-/// 各通道轮流，每次一块。大的一次只切一条，别的大的等着：对方攒着的半条消息就不会多（[`frame::SMALL`]）。
+/// 往 `frame` 后面接下一块，没有要发的返回 `false`。各通道轮流，每次一块。
+/// 大的一次只切一条，别的大的等着：对方攒着的半条消息就不会多（[`frame::SMALL`]）。
 fn next_chunk(
     link: &Link,
     partial: &mut [Option<Partial>; Channel::UNRELIABLE_INDEX],
     turn: &mut usize,
-) -> Result<Option<BytesMut>, String> {
+    frame: &mut BytesMut,
+) -> Result<bool, String> {
     for i in 0..partial.len() {
         let ch = (*turn + i) % partial.len();
         if partial[ch].is_none()
@@ -373,19 +411,16 @@ fn next_chunk(
         p.started = true;
         let chunk = p.data.split_to(p.data.len().min(CHUNK));
         let last = p.data.is_empty();
-        let mut b = BytesMut::with_capacity(3 + chunk.len() + TAG);
-        b.put_u8(DATA);
-        b.put_u8(ch as u8);
-        b.put_u8(if last { LAST } else { 0 } | if p.compressed { COMPRESSED } else { 0 });
-        b.put_slice(&chunk);
+        let flags = if last { LAST } else { 0 } | if p.compressed { COMPRESSED } else { 0 };
+        put_record(frame, ch as u8 | flags, &chunk);
         if last {
             partial[ch] = None;
             add(&link.counters.messages_sent, 1);
         }
         *turn = (ch + 1) % partial.len();
-        return Ok(Some(b));
+        return Ok(true);
     }
-    Ok(None)
+    Ok(false)
 }
 
 async fn read(mut stream: SplitStream<Socket>, mut key: Key, link: &Link, shared: &Shared) -> CloseReason {
@@ -414,50 +449,55 @@ async fn read(mut stream: SplitStream<Socket>, mut key: Key, link: &Link, shared
             let mut b = b.try_into_mut().unwrap_or_else(|b| BytesMut::from(&b[..]));
             key.open(&mut b)?;
             let mut b = b.freeze();
-            let kind = *b.first().ok_or("空帧")?;
-            let mut body = b.split_off(1);
+            let size = b.len();
             let number = |b: &Bytes| b[..].try_into().map(u64::from_le_bytes).map_err(|_| "ping 的长度不对");
-            match kind {
-                DATA => {
-                    let &[ch, flags] = body.first_chunk::<2>().ok_or("可靠块太短")?;
-                    let chunk = body.split_off(2);
-                    let ch = ch as usize;
-                    let held: usize = partial.iter().map(Vec::len).sum();
-                    if held + chunk.len() > max + partial.len() * frame::SMALL {
-                        return Err("没发完的消息加起来太多".into());
+            // 至少一条：空帧也是坏的
+            loop {
+                let (head, body) = take_record(&mut b, size)?;
+                match head {
+                    UNRELIABLE if body.len() <= MAX_UNRELIABLE => {
+                        let _ = link.inn.push(Channel::UNRELIABLE_INDEX, body.into());
                     }
-                    let p = partial.get_mut(ch).ok_or_else(|| format!("没有通道 {ch}"))?;
-                    if p.len() + chunk.len() > max {
-                        return Err(format!("一条消息超过上限 {max} 字节"));
+                    UNRELIABLE => return Err("不可靠消息太长".to_owned()),
+                    PING => {
+                        *shared.pong.lock().unwrap() = Some(number(&body)?);
+                        link.out.any.notify_one();
                     }
-                    if flags & LAST == 0 {
-                        p.extend_from_slice(&chunk);
-                        return Ok(None);
+                    PONG => shared.pong(number(&body)?),
+                    BYE => return Ok(Some(String::from_utf8_lossy(&body).into_owned())),
+                    _ => {
+                        let ch = (head & KIND) as usize;
+                        if head & !(KIND | LAST | COMPRESSED) != 0 || ch >= partial.len() {
+                            return Err(format!("不认识的记录 {head:#04x}"));
+                        }
+                        let held: usize = partial.iter().map(Vec::len).sum();
+                        if held + body.len() > max + partial.len() * frame::SMALL {
+                            return Err("没发完的消息加起来太多".into());
+                        }
+                        let p = &mut partial[ch];
+                        if p.len() + body.len() > max {
+                            return Err(format!("一条消息超过上限 {max} 字节"));
+                        }
+                        if head & LAST == 0 {
+                            p.extend_from_slice(&body);
+                        } else {
+                            let whole = if p.is_empty() {
+                                body
+                            } else {
+                                p.extend_from_slice(&body);
+                                std::mem::take(p).into()
+                            };
+                            let m = frame::decode(head & COMPRESSED != 0, whole, max)?;
+                            // 上层不取，这里就停着不读，TCP 会让对方也停下。
+                            shared.stalled.store(true, Ordering::Relaxed);
+                            link.inn.push_wait(ch, m.into()).await;
+                        }
                     }
-                    let whole = if p.is_empty() {
-                        chunk
-                    } else {
-                        p.extend_from_slice(&chunk);
-                        std::mem::take(p).into()
-                    };
-                    let m = frame::decode(flags & COMPRESSED != 0, whole, max)?;
-                    // 上层不取，这里就停着不读，TCP 会让对方也停下。
-                    shared.stalled.store(true, Ordering::Relaxed);
-                    link.inn.push_wait(ch, m.into()).await;
                 }
-                UNRELIABLE if body.len() <= MAX_UNRELIABLE => {
-                    let _ = link.inn.push(Channel::UNRELIABLE_INDEX, body.into());
+                if b.is_empty() {
+                    return Ok(None);
                 }
-                UNRELIABLE => return Err("不可靠消息太长".to_owned()),
-                PING => {
-                    *shared.pong.lock().unwrap() = Some(number(&body)?);
-                    link.out.any.notify_one();
-                }
-                PONG => shared.pong(number(&body)?),
-                BYE => return Ok(Some(String::from_utf8_lossy(&body).into_owned())),
-                k => return Err(format!("不认识的帧 {k}")),
             }
-            Ok(None)
         }
         .await;
         match result {
@@ -489,6 +529,45 @@ pub(crate) fn check_host(address: &Address) -> Result<(), ConnectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// net-transport / 小消息的帧头有上限 / 小消息不占着整帧的内存
+    #[test]
+    fn small_record_does_not_keep_the_frame() {
+        let mut f = BytesMut::new();
+        put_record(&mut f, 1 | LAST, &[7; CHUNK]);
+        put_record(&mut f, 2 | LAST, b"x");
+        assert_eq!(f.len(), 1 + 3 + CHUNK + 1 + 1 + 1, "前提：两条在同一帧");
+        let (mut rest, whole) = (f.freeze(), CHUNK + 7);
+        let (_, big) = take_record(&mut rest, whole).unwrap();
+        let (head, small) = take_record(&mut rest, whole).unwrap();
+        assert_eq!((head, &small[..]), (2 | LAST, &b"x"[..]));
+        assert!(rest.is_empty());
+        drop(rest);
+        assert!(big.is_unique(), "小的还占着那一帧");
+        assert!(big == vec![7; CHUNK]);
+    }
+
+    /// 已经排着的小消息装在一帧里，每条的头 2 字节；大的攒够就停。
+    #[test]
+    fn queued_messages_share_a_frame() {
+        use crate::conn::ConnInfo;
+        let info = ConnInfo { transport: TransportKind::WebSocket, remote: None, ip: None, game_version: String::new(), payload: Bytes::new(), session: None };
+        let limits = crate::Limits::default();
+        let link = Link::new(info, limits.clone(), limits.max_message, None);
+        for i in 0..30u8 {
+            assert!(link.out.push(i as usize % 3, vec![i; 20].into()).is_ok());
+        }
+        let mut partial = std::array::from_fn(|_| None);
+        let (mut turn, mut f) = (0, BytesMut::new());
+        while next_chunk(&link, &mut partial, &mut turn, &mut f).unwrap() {}
+        assert_eq!(f.len(), 30 * 22);
+        let (mut rest, whole) = (f.freeze(), 30 * 22);
+        for i in 0..30u8 {
+            let (head, body) = take_record(&mut rest, whole).unwrap();
+            assert_eq!((head, &body[..]), (i % 3 | LAST, &[i; 20][..]));
+        }
+        assert!(take_record(&mut rest, whole).is_err(), "没有了");
+    }
 
     #[test]
     fn real_ip_rules() {
