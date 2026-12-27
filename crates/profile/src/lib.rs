@@ -37,6 +37,38 @@ macro_rules! zone {
     ($name:literal) => {};
 }
 
+/// 一件事分成几段，各段花了多久，按做的先后。用 [`lap!`] 记。
+#[derive(Default)]
+pub struct Laps(Vec<(&'static str, u64)>);
+
+impl Laps {
+    /// 重新开始记，留着原来的内存。
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn push(&mut self, name: &'static str, spent: std::time::Duration) {
+        self.0.push((name, spent.as_nanos() as u64));
+    }
+
+    /// (哪一段, 多少纳秒)。
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        self.0.iter().copied()
+    }
+}
+
+/// 做一段并记进 [`Laps`]，同时是一个 Tracy 区段：`profile::lap!(laps, "random ticks", world.random_ticks())`。
+#[macro_export]
+macro_rules! lap {
+    ($laps:expr, $name:literal, $work:expr) => {{
+        $crate::zone!($name);
+        let start = ::std::time::Instant::now();
+        let out = $work;
+        $laps.push($name, start.elapsed());
+        out
+    }};
+}
+
 /// 收集每帧耗时，最后算出分位数。
 #[derive(Default)]
 pub struct FrameStats {
@@ -166,4 +198,27 @@ pub fn write_report<T: Serialize>(path: &std::path::Path, report: &T) -> std::io
     }
     let json = serde_json::to_string_pretty(report).map_err(std::io::Error::other)?;
     std::fs::write(path, json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn 各段按先后记下来_返回那一段的结果() {
+        let mut laps = Laps::default();
+        let wait = Duration::from_millis(2);
+        let n = lap!(laps, "slow", {
+            std::thread::sleep(wait);
+            7
+        });
+        lap!(laps, "nothing", ());
+        assert_eq!(n, 7);
+        let got: Vec<_> = laps.iter().collect();
+        assert_eq!(got.iter().map(|x| x.0).collect::<Vec<_>>(), ["slow", "nothing"]);
+        assert!(got[0].1 >= wait.as_nanos() as u64, "{got:?}");
+        laps.clear();
+        assert_eq!(laps.iter().count(), 0);
+    }
 }

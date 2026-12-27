@@ -594,6 +594,8 @@ pub struct Level {
     pub tick: crate::tickrate::TickRate,
     /// 不是旁观的玩家各在哪（`Level::brief` 每刻填）；None = 没人填过。火的蔓延半径用。
     pub players: Option<Vec<DVec3>>,
+    /// 上一次 [`Self::tick_world`] 各段花了多久（openspec 变更 parallel-tick 1.1）。
+    pub laps: profile::Laps,
 }
 
 /// 延后的命令最多排这么多条，满了丢掉新的。
@@ -723,6 +725,7 @@ impl Level {
             default_mode: crate::player::GameMode::Survival,
             tick: Default::default(),
             players: None,
+            laps: Default::default(),
         }
     }
 
@@ -944,26 +947,33 @@ impl Level {
 
     /// [`Self::begin_tick`] 以后余下的。
     pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
+        use profile::lap;
+        let mut laps = std::mem::take(&mut self.laps);
+        laps.clear();
         let mut e = Edits::new(view, self);
-        e.run_ticks();
-        e.bodies();
-        e.random_ticks(centers, radius);
-        e.precipitation(centers, radius);
-        e.tick_bolts();
-        e.update_power();
-        e.block_entities();
-        e.tick_wires();
-        e.tick_mek_nets();
-        e.cc_world_tick();
-        e.move_pistons();
-        e.tick_falling();
-        e.tick_tnt();
-        e.tick_rockets();
-        e.tick_thrown();
-        e.tick_things();
-        e.tick_timber();
-        e.flush();
-        e.finish()
+        lap!(laps, "scheduled ticks", e.run_ticks());
+        lap!(laps, "bodies", e.bodies());
+        lap!(laps, "random ticks", e.random_ticks(centers, radius));
+        lap!(laps, "precipitation", e.precipitation(centers, radius));
+        lap!(laps, "lightning", e.tick_bolts());
+        lap!(laps, "power", e.update_power());
+        lap!(laps, "block entities", e.block_entities());
+        lap!(laps, "wires", e.tick_wires());
+        lap!(laps, "mek networks", e.tick_mek_nets());
+        lap!(laps, "computers", e.cc_world_tick());
+        lap!(laps, "pistons", e.move_pistons());
+        lap!(laps, "falling blocks", e.tick_falling());
+        lap!(laps, "tnt", e.tick_tnt());
+        lap!(laps, "rockets", e.tick_rockets());
+        lap!(laps, "thrown", e.tick_thrown());
+        lap!(laps, "things", e.tick_things());
+        lap!(laps, "timber", e.tick_timber());
+        let changes = lap!(laps, "finish", {
+            e.flush();
+            e.finish()
+        });
+        self.laps = laps;
+        changes
     }
 }
 

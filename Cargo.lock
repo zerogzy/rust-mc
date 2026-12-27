@@ -3953,6 +3953,7 @@ dependencies = [
  "modapi",
  "modjar",
  "modtest",
+ "profile",
  "real_earth",
  "serde",
  "serde_json",

@@ -1,4 +1,7 @@
-//! 专用服务器的性能数字：从连上到进游戏多久、一刻多久。用法：`server_bench [每项几次，默认 10]`，约一分钟。
+//! 专用服务器的性能数字，两种用法，各约一分钟：
+//!
+//! - `server_bench [每项几次，默认 10]`：从连上到进游戏多久、一刻多久。
+//! - `server_bench tick [几刻，默认 2000]`：四种场面里一刻的各段各花多久（openspec 变更 parallel-tick 1.2）。
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
@@ -18,26 +21,171 @@ struct NoHooks;
 impl ClientHooks for NoHooks {}
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
-    let rounds = match (args.next().map(|a| a.parse::<usize>()), args.next()) {
-        (None, _) => 10,
-        (Some(Ok(n)), None) if n > 0 => n,
-        _ => {
-            eprintln!("用法：server_bench [每项几次]");
-            return ExitCode::from(2);
-        }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (phases, count) = match args[..] {
+        [] => (false, Ok(10)),
+        ["tick"] => (true, Ok(2000)),
+        ["tick", n] => (true, n.parse::<usize>()),
+        [n] => (false, n.parse()),
+        _ => (false, "".parse()),
     };
-    let dir = std::env::temp_dir().join(format!("rmc-test-server-bench-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("建临时目录");
+    let Some(count) = count.ok().filter(|&n| n > 0) else {
+        eprintln!("用法：server_bench [每项几次]\n      server_bench tick [几刻]");
+        return ExitCode::from(2);
+    };
     let jar = assets::find_jar(None);
     // 有官方 jar 就用原版地形
+    println!("地形：{}", if jar.is_some() { "minecraft:normal" } else { "minecraft:flat" });
+    if phases {
+        for scene in SCENES {
+            in_world(&jar, |dir, setup| measure(dir, setup, scene, count));
+        }
+    } else {
+        in_world(&jar, |dir, setup| bench(dir, count, setup));
+    }
+    ExitCode::SUCCESS
+}
+
+/// 在一个新世界的目录里做，做完删掉。
+fn in_world(jar: &Option<std::path::PathBuf>, work: impl FnOnce(&std::path::Path, WorldSetup)) {
+    let dir = std::env::temp_dir().join(format!("rmc-test-server-bench-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("建临时目录");
     let kind = if jar.is_some() { "minecraft:normal" } else { "minecraft:flat" };
-    println!("地形：{kind}");
     let config = format!("server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nlevel-type={kind}\nlevel-seed=42\nmax-players=200\npause-when-empty-seconds=0\n");
     std::fs::write(dir.join("server.properties"), config).expect("写配置");
-    bench(&dir, rounds, WorldSetup { jar, ..WorldSetup::plain() });
+    work(&dir, WorldSetup { jar: jar.clone(), ..WorldSetup::plain() });
     std::fs::remove_dir_all(&dir).expect("删临时目录");
-    ExitCode::SUCCESS
+}
+
+/// `tick` 量的一种场面。
+struct Scene {
+    name: &'static str,
+    people: usize,
+    prepare: fn(&mut DedicatedServer),
+}
+
+const SCENES: [Scene; 4] = [
+    Scene { name: "一个人", people: 1, prepare: |_| {} },
+    Scene { name: "八个人，相隔 1000 格", people: 8, prepare: |_| {} },
+    Scene { name: "一个人，加 500 只生物", people: 1, prepare: herd },
+    Scene { name: "一个人，加一片农场、100 个漏斗、100 个熔炉", people: 1, prepare: farm },
+];
+
+/// 一只一只摆在第一个人周围 40 格里的地面上。都不吃别的动物，只数不会越量越少。
+fn herd(server: &mut DedicatedServer) {
+    use sim::mob::Kind;
+    const KINDS: [Kind; 5] = [Kind::Cow, Kind::Sheep, Kind::Pig, Kind::Chicken, Kind::Deer];
+    for i in 0..500 {
+        let (x, z) = ((i % 25) as i32 * 3 - 36, (i / 25) as i32 * 4 - 38);
+        let at = glam::DVec3::new(x as f64 + 0.5, ground(server, x, z), z as f64 + 0.5);
+        server.game_mut().mobs.spawn(KINDS[i % KINDS.len()], at, false, false);
+    }
+}
+
+/// 空中的一块地：65 × 65 的小麦，每 9 行一条水；上面一层是 100 个熔炉，各有一个装满粗铁的漏斗往里送。
+fn farm(server: &mut DedicatedServer) {
+    let mut run = |line: String| server.execute_console(&line).join(" ");
+    run("fill -32 199 -32 32 199 32 stone".into());
+    for z in -32..=32 {
+        if z % 9 == 0 {
+            run(format!("fill -32 200 {z} 32 200 {z} water"));
+        } else {
+            run(format!("fill -32 200 {z} 32 200 {z} farmland[moisture=7]"));
+            run(format!("fill -32 201 {z} 32 201 {z} wheat"));
+        }
+    }
+    let machines = || (0..100).map(|i| (i % 10 * 3 - 15, i / 10 * 3 - 15));
+    for (x, z) in machines() {
+        run(format!("setblock {x} 206 {z} furnace"));
+        run(format!("setblock {x} 207 {z} hopper"));
+        run(format!("item replace block {x} 206 {z} container.1 with coal 64"));
+        for slot in 0..5 {
+            run(format!("item replace block {x} 207 {z} container.{slot} with raw_iron 64"));
+        }
+    }
+    for _ in 0..40 {
+        server.tick();
+    }
+    // 没摆对就没有东西可量
+    let lit = machines().filter(|&(x, z)| server.game().lv.entities.get(&glam::IVec3::new(x, 206, z)).is_some_and(|b| b.data[0] > 0)).count();
+    assert_eq!(lit, 100, "烧着的熔炉");
+    let wheat = world::id_of("wheat").expect("小麦");
+    let block = |id| world::reg().state(id).block;
+    let grown = server.block(1, 201, 1).map(block);
+    assert_eq!(grown, Some(block(wheat)), "地里种的");
+}
+
+/// 这一列最高的方块上面。
+fn ground(server: &DedicatedServer, x: i32, z: i32) -> f64 {
+    let top = (0..200).rev().find(|&y| server.block(x, y, z).is_some_and(|b| b != world::AIR));
+    top.expect("这一列加载好了") as f64 + 1.0
+}
+
+/// 一种场面走 `ticks` 刻，打印一刻的各段。
+fn measure(dir: &std::path::Path, setup: WorldSetup, scene: Scene, ticks: usize) {
+    let mut server = DedicatedServer::start(dir, Tuning { log: false, ..Default::default() }, setup).expect("起服务器");
+    let net = Net::new(NetConfig::default()).expect("网络");
+    let quic = server.quic_addr().expect("QUIC");
+    let mut clients: Vec<ClientConnection> = (0..scene.people).map(|n| join(&mut server, &net, Scheme::Quic, quic, &format!("Bench{n}")).0).collect();
+    let mut settle = |server: &mut DedicatedServer| {
+        for _ in 0..400 {
+            server.tick();
+            clients.iter_mut().for_each(listen);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    spread(&mut server, sim::player::GameMode::Spectator, |_, _| 120.0);
+    settle(&mut server);
+    // 创造：周围照样生成生物，又打不死
+    spread(&mut server, sim::player::GameMode::Creative, |server, x| ground(server, x, 0));
+    (scene.prepare)(&mut server);
+    settle(&mut server);
+
+    let mut spent: Vec<(&'static str, Vec<f32>)> = Vec::new();
+    let mut note = |name, nanos: u64| {
+        let i = spent.iter().position(|s| s.0 == name).unwrap_or_else(|| {
+            spent.push((name, Vec::new()));
+            spent.len() - 1
+        });
+        spent[i].1.push(nanos as f32 / 1e3);
+    };
+    for _ in 0..ticks {
+        let start = Instant::now();
+        server.tick();
+        let all = start.elapsed().as_nanos() as u64;
+        let g = server.game();
+        let world = g.lv.tick.last_nanos();
+        let mut inside = 0;
+        for (name, nanos) in g.lv.laps.iter().chain(g.mobs.laps.iter()) {
+            note(name, nanos);
+            inside += nanos;
+        }
+        note("game: rest", world.saturating_sub(inside));
+        note("server: rest", all.saturating_sub(world));
+        note("total", all);
+        clients.iter_mut().for_each(listen);
+    }
+    let whole = profile::Dist::of(&spent.iter().find(|s| s.0 == "total").expect("量过").1).avg;
+    println!("\n{}，{ticks} 刻，量完时有 {} 只生物。微秒：\n\n| 段 | 平均 | 占一刻 | 中位 | 99% |\n|---|---|---|---|---|", scene.name, server.game().mobs.list.len());
+    for (name, v) in &spent {
+        let d = profile::Dist::of(v);
+        println!("| {name} | {:.1} | {:.1}% | {:.1} | {:.1} |", d.avg, d.avg / whole * 100.0, d.p50, d.p99);
+    }
+    server.halt();
+}
+
+/// 各人换模式，站到相隔 1000 格的地方；`y` 给出那里（x, 0）的高度。
+fn spread(server: &mut DedicatedServer, mode: sim::player::GameMode, y: impl Fn(&DedicatedServer, i32) -> f64) {
+    for (n, id) in server.game().ids().into_iter().enumerate() {
+        let x = n as i32 * 1000;
+        let at = glam::DVec3::new(x as f64, y(server, x), 0.0);
+        server.game_mut().as_player(id, |g| {
+            g.player.set_mode(mode);
+            (g.player.pos, g.player.old_pos) = (at, at);
+            g.moved();
+        });
+    }
 }
 
 fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
