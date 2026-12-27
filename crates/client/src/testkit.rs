@@ -308,3 +308,9 @@ pub fn with_mode<R>(creative: bool, sc: &mut crate::gui::screen::Screen, inv: &m
 pub fn with_inv<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
     with_port(sc, inv, &mut sim::level::Level::new(1), f)
 }
+
+/// 配方查看（`mods/jei`）里列的全部分类，资料用客户端真的那份。
+pub fn recipe_table() -> &'static [modapi::client::recipe_view::Category] {
+    jei::recipes::init(&crate::gui::overlay::Source);
+    jei::recipes::table()
+}

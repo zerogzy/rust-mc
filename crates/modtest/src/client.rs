@@ -114,6 +114,12 @@ impl GuiGraphics for Recorded {
     fn item_tooltip(&mut self, stack: &Stack, x: i32, y: i32) {
         self.push(DrawKind::Tooltip, stack.name(), x, y, 0.0, 0.0, 0, 0, 0, 0, u32::MAX, false);
     }
+    /// 一行一条，`name` 是字。
+    fn tooltip(&mut self, lines: &[(String, u32)], x: i32, y: i32) {
+        for (s, c) in lines {
+            self.push(DrawKind::Tooltip, s, x, y, 0.0, 0.0, 0, 0, 0, 0, *c, false);
+        }
+    }
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
     }

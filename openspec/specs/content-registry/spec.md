@@ -206,7 +206,7 @@
 
 #### Scenario: 旧设置里的物品名
 
-- **WHEN** 读一份设置文件，JEI 书签里有物品 `cookery_tomato`
+- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `cookery_tomato`
 - **THEN** 书签里是 `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`
 
 ### Requirement: 认不得的名字

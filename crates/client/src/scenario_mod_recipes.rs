@@ -12,7 +12,8 @@
 //!   [`TEST_C`] 的 `raw`（在它自己的物品页里，和真的模组一样）。
 
 use crate::gui::Gui;
-use crate::gui::jei::recipes::{Role, table};
+use crate::testkit::recipe_table;
+use modapi::client::recipe_view::Role;
 use crate::testkit::with_inv;
 use crate::gui::modscreen::ModScreen;
 use crate::gui::recipe_book::{Book, Reply};
@@ -262,7 +263,7 @@ fn furnace_book_lists_smelting_only() {
 /// 配方查看界面里产出是 `out` 的每一条：（哪一类，有没有材料 `input`，产出几个）。
 fn listed(input: &str, out: &str) -> Vec<(&'static str, bool, u8)> {
     let (i, o) = (st(input, 1).unwrap().id, st(out, 1).unwrap().id);
-    table()
+    recipe_table()
         .iter()
         .flat_map(|c| c.list.iter().filter(|e| e.has(o, Role::Out)).map(move |e| (c.uid, e.has(i, Role::In), e.out().map_or(0, |s| s.count))))
         .collect()
