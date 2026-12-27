@@ -25,6 +25,7 @@ use crate::data::{Carry, Data, State};
 use modapi::client::event::{ClientEvents, ClientTickPre};
 use modapi::client::render::{HumanoidPose, HumanoidRenderState, ItemDisplayContext, Light, Mat4, Mob, Quat, RenderRegistrar, Vec3, WorldGraphics};
 use modapi::client::{ClientRegistrar, KeyMapping};
+use modapi::payload::{RegisterPayloads, byte_buf_codecs::BOOL};
 use modapi::{BlockId, Holder, Prio, Registrar, Stack, reg};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -36,7 +37,7 @@ pub fn init(r: &mut Registrar, cfg: Client, d: Data) {
     // KeyMapping.Category.register(Identifier.fromNamespaceAndPath("carryon", "key.carry.category"))；默认键 225 = 左 Shift
     let key = KeyMapping::new(CARRY_KEY, 225, "carryon:key.carry.category");
     r.register_key_mapping(key.clone());
-    let packet = r.play_to_server("carry_key", move |down: bool, _, ctx| {
+    let packet = r.payloads("1").play_to_server("carry_key", BOOL, move |down, _, ctx| {
         let s = ctx.data(Holder::Player, d.state);
         ctx.cmd(d.set_state(State { key_pressed: down, ..s }));
     });
