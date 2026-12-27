@@ -309,6 +309,24 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 自己驾驶的坐骑走到哪了（openspec 变更 net-mounts）。原版没有：它是 [`ServerboundMoveVehicle`]，
+    /// 走 TCP 不丢不乱；这里走不可靠通道，要带序号。
+    "rmc:ride" ServerboundRide {
+        /// 骑的是谁。
+        vehicle: i32 = VAR_INT,
+        /// 一共收到过几次 `ClientboundMoveVehicle`。
+        pulls: i32 = VAR_INT,
+        /// 第几个，从 1 数。
+        seq: i32 = VAR_INT,
+        x: f64 = DOUBLE,
+        y: f64 = DOUBLE,
+        z: f64 = DOUBLE,
+        y_rot: f32 = FLOAT,
+        on_ground: bool = BOOL,
+    }
+}
+
 /// 玩家这一刻只动了位置。照 `ServerboundMovePlayerPacket.Pos`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerboundMovePlayerPos {
@@ -627,6 +645,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundPickItemFromBlock>(ACTION)
         .add::<ServerboundPickItemFromEntity>(ACTION)
         .add::<ServerboundWalk>(UNRELIABLE)
+        .add::<ServerboundRide>(UNRELIABLE)
         .add::<ServerboundPlayerAbilities>(ACTION)
         .add::<ServerboundPlayerAction>(ACTION)
         .add::<ServerboundPlayerCommand>(ACTION)
@@ -714,6 +733,7 @@ pub(super) fn samples() -> Vec<Sample> {
             on_ground: false,
         }),
         c2s(ServerboundPlayerInput { input: all_keys }),
+        c2s(ServerboundRide { vehicle: 8, pulls: 1, seq: 300, x: 1.5, y: 64.0, z: -2.5, y_rot: 90.0, on_ground: true }),
         c2s(ServerboundWalk {
             teleport: 3,
             seq: 70_000,

@@ -217,7 +217,7 @@ fn list_is_empty_while_crouching() {
     let (mut g, mut w) = start();
     let mut press = |g: &mut Game, shift: bool| {
         let keys = Keys { shift, ..Default::default() };
-        g.act(Action::PlayerInput { keys, aim: None, shift, carry: false, look: None }, &mut w);
+        g.act(Action::PlayerInput { keys, aim: None, shift, look: None }, &mut w);
         for _ in 0..5 {
             g.tick(&mut w, &mut NoHost::default());
         }

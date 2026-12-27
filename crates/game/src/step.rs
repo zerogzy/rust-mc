@@ -102,6 +102,8 @@ pub struct Ticked {
     pub guns: Vec<Show>,
     /// 飞着的榴弹、火箭、手雷现在的样子。
     pub missiles: Vec<crate::guns::shoot::Flying>,
+    /// 单人的一刻里别人（局域网来客）各自的，枪和飞行物已经并到上面。
+    pub others: Round,
 }
 
 impl Ticked {
@@ -114,12 +116,17 @@ impl Ticked {
 }
 
 impl Game {
-    /// 走一刻，只有 0 号位的人有输入。
+    /// 走一刻，只有 0 号位的人有输入。返回他的；别人（局域网来客）的枪和飞行物的表现也并在里面。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
         let id = self.id;
         let r = self.tick_all(w, &mut [(id, host)]);
-        let mine = r.people.into_iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or_default();
-        Ticked { shows: r.shows, ran: r.ran, ..mine }
+        let (mine, mut others): (Vec<_>, Vec<_>) = r.people.into_iter().partition(|p| p.0 == id);
+        let mut mine = mine.into_iter().next().map(|p| p.1).unwrap_or_default();
+        for (_, t) in &mut others {
+            mine.guns.append(&mut t.guns);
+            mine.missiles.append(&mut t.missiles);
+        }
+        Ticked { shows: r.shows, ran: r.ran, others: Round { people: others, ran: r.ran, ..Default::default() }, ..mine }
     }
 
     /// 走一刻。`hosts` = 每个人的输入从哪来，按编号对；没给的人站着不动。
@@ -208,6 +215,7 @@ impl Game {
         } else if awake {
             let busy = self.hands_begin(w);
             host.clicks(self, w, busy);
+            self.strike_people(w);
             if !busy {
                 self.hands_end(w);
             }
@@ -263,7 +271,7 @@ impl Game {
     fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
         crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
-        self.steer_tick();
+        self.steer_tick(w);
         let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);
         self.own_events(w);
@@ -340,9 +348,15 @@ impl Game {
     }
 
     /// 骑着：按住空格蓄力、松开起跳。
-    fn steer_tick(&mut self) {
-        if self.ride.is_none() {
+    fn steer_tick<W: EditWorld>(&mut self, w: &W) {
+        let Some(id) = self.ride else {
+            if let Some(walk) = &mut self.walks {
+                walk.afoot();
+            }
             return;
+        };
+        if self.walks.is_some() {
+            return self.lead_tick(id, &Sight(w));
         }
         let k = self.hands_on.keys;
         let jump = if k.jump {
@@ -354,6 +368,15 @@ impl Game {
             let p = if n < 10.0 { n * 0.1 } else { 0.8 + 2.0 / (n - 9.0) * 0.1 };
             if n == 0.0 { 0.0 } else if p >= 0.9 { 1.0 } else { 0.4 + 0.4 * p / 0.9 }
         };
+        // 影子：只有听自己的才在这边走；下来等服务器说（原版的客户端也不自己下来）
+        if self.hands_on.outbox.is_some() {
+            if self.driving().is_some() {
+                let axis = |a: bool, b: bool| a as i32 as f32 - b as i32 as f32;
+                self.mobs.steer(id, self.player.y_rot, axis(k.left, k.right), axis(k.forward, k.backward), jump, true);
+                self.mobs.tick_ridden(&Sight(w), id);
+            }
+            return;
+        }
         self.steer(k, jump);
     }
 }

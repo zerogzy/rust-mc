@@ -18,6 +18,7 @@ pub mod leash;
 pub mod shown;
 mod path;
 mod pest;
+pub mod ridden;
 pub mod teams;
 mod touch;
 pub mod types;
@@ -177,6 +178,8 @@ pub struct Mob {
     next_step: f32,
     /// 有人骑着：侧、前（-1..1）、起跳力度。
     ride: Option<[f32; 3]>,
+    /// 这一刻由骑手的客户端领着走：走之前在哪（[`Mobs::hold`]）。
+    led: Option<DVec3>,
     mating: u8,
     pub leash: Option<Tie>,
     /// 主人的 UUID，从高到低四段（`TamableAnimal.DATA_OWNERUUID_ID`）。驯服了却是 None 的算 0 号位玩家的（旧存档）。
@@ -328,6 +331,18 @@ impl Mob {
             self.legs();
         }
     }
+}
+
+/// 摔伤乘多少（AbstractHorse 减半）。
+fn fall_scale(k: Kind) -> f32 {
+    if k == Kind::Reindeer { 0.5 } else { 1.0 }
+}
+
+/// 脚在水面下多深；没在水里不大于 0。
+fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
+    let c = m.pos.floor().as_ivec3();
+    let get = |q: IVec3| w.block(q.x, q.y, q.z);
+    crate::fluid::fluid_of(get(c)).map_or(0.0, |_| c.y as f64 + crate::fluid::height(&get, c) as f64 - m.pos.y)
 }
 
 /// 扔出来的东西：蛋、獾刨的土。
@@ -1388,6 +1403,10 @@ impl Mobs {
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
         m.remember();
+        let led = m.led.take();
+        if let Some(from) = led {
+            m.old = from;
+        }
         m.still = false;
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
@@ -1437,7 +1456,9 @@ impl Mobs {
             return; // 见 follow
         }
         self.pull(w, m);
-        if m.kind == Kind::Bee || m.has(flag::FLY) {
+        if led.is_some() {
+            self.led_tick(w, m);
+        } else if m.kind == Kind::Bee || m.has(flag::FLY) {
             self.fly(w, m);
         } else {
             self.walk(w, m);
@@ -1562,18 +1583,12 @@ impl Mobs {
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
     fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
-        let spec = m.kind.spec();
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
         if m.alive() && !m.has(flag::SLEEP) && turn_of % 2 == 0 && m.kind != Kind::Scarecrow {
             self.crowd(m, ride.is_some());
         }
-        if m.spur.1 > 0 {
-            m.spur.0 += 1;
-            if m.spur.0 > m.spur.1 {
-                m.spur = (0, 0);
-            }
-        }
+        m.tick_spur();
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.vel.x == 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
             return;
@@ -1650,9 +1665,7 @@ impl Mobs {
             }
         }
         // 水
-        let c = m.pos.floor().as_ivec3();
-        let get = |q: IVec3| w.block(q.x, q.y, q.z);
-        let depth = crate::fluid::fluid_of(get(c)).map_or(0.0, |_| c.y as f64 + crate::fluid::height(&get, c) as f64 - m.pos.y);
+        let depth = depth(w, m);
         m.wet = depth > 0.0;
         let (drag, gravity);
         if m.wet {
@@ -1670,7 +1683,7 @@ impl Mobs {
             (drag, gravity) = (0.8, 0.02);
         } else if m.on_ground {
             let b = (m.pos - DVec3::Y * 0.500_001).floor().as_ivec3();
-            let f = match reg().block(get(b)).friction as f64 {
+            let f = match reg().block(w.block(b.x, b.y, b.z)).friction as f64 {
                 f if f > 0.0 => f,
                 _ => 0.6,
             };
@@ -1682,10 +1695,46 @@ impl Mobs {
         }
         // 改过重力的照比例来（水里原来就是四分之一）
         let gravity = if m.modified(crate::attribute::GRAVITY) { gravity * m.attribute_value(crate::attribute::GRAVITY) / 0.08 } else { gravity };
-        let step = m.attribute_or(crate::attribute::STEP_HEIGHT, spec.step);
         // 撞
-        let bbox = m.bbox();
         let want = m.vel;
+        let (mv, leafy) = self.slide(w, m, want);
+        let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
+        m.pos += mv;
+        m.set(flag::BUMP, hit(mv));
+        if (mv.x - want.x).abs() > 1e-5 {
+            m.vel.x = 0.0;
+        }
+        if (mv.z - want.z).abs() > 1e-5 {
+            m.vel.z = 0.0;
+        }
+        let land = want.y < 0.0 && mv.y > want.y + 1e-9;
+        if mv.y != want.y {
+            m.vel.y = 0.0;
+        }
+        if land {
+            if m.fall > m.safe_fall() {
+                let d = m.fall;
+                self.fall_damage(w.0, m, d, fall_scale(m.kind));
+            }
+            m.fall = 0.0;
+        } else if mv.y < 0.0 {
+            m.fall -= mv.y as f32;
+        }
+        m.on_ground = land;
+        m.vel = DVec3::new(m.vel.x * drag, (m.vel.y - gravity) * if m.wet { 0.8 } else { 0.98 }, m.vel.z * drag);
+        if leafy {
+            let b = m.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        }
+        if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
+            (m.vel.x, m.vel.z) = (0.0, 0.0);
+        }
+    }
+
+    /// 它想挪 `want`，挡住以后能挪多少，迈得上台阶。第二个是 `collide::collect` 返回的。
+    fn slide(&mut self, w: &Land<impl View>, m: &Mob, want: DVec3) -> (DVec3, bool) {
+        let step = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step);
+        let bbox = m.bbox();
         let reach = bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 });
         let leafy = collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
         self.border.walls(m.pos, &reach, &mut self.boxes);
@@ -1701,36 +1750,7 @@ impl Mobs {
                 mv = s;
             }
         }
-        m.pos += mv;
-        m.set(flag::BUMP, hit(mv));
-        if (mv.x - want.x).abs() > 1e-5 {
-            m.vel.x = 0.0;
-        }
-        if (mv.z - want.z).abs() > 1e-5 {
-            m.vel.z = 0.0;
-        }
-        let land = want.y < 0.0 && mv.y > want.y + 1e-9;
-        if mv.y != want.y {
-            m.vel.y = 0.0;
-        }
-        if land {
-            if m.fall > m.safe_fall() {
-                let (d, k) = (m.fall, if m.kind == Kind::Reindeer { 0.5 } else { 1.0 });
-                self.fall_damage(w.0, m, d, k);
-            }
-            m.fall = 0.0;
-        } else if mv.y < 0.0 {
-            m.fall -= mv.y as f32;
-        }
-        m.on_ground = land;
-        m.vel = DVec3::new(m.vel.x * drag, (m.vel.y - gravity) * if m.wet { 0.8 } else { 0.98 }, m.vel.z * drag);
-        if leafy {
-            let b = m.bbox();
-            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
-        }
-        if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
-            (m.vel.x, m.vel.z) = (0.0, 0.0);
-        }
+        (mv, leafy)
     }
 
     /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。
