@@ -1,0 +1,14 @@
+[package]
+name = "betteranimalsplus"
+version.workspace = true
+edition.workspace = true
+
+# Better Animals Plus 的移植（openspec 变更 better-animals-plus-mod）。只依赖 modapi。
+# 贴图、文字、物品外观在 assets/，掉落、配方、自然生成在 data/betteranimalsplus/，
+# 模型和姿势在 data/models.txt（tools/生物导出/导出.py 从来源的 Java 生成）。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

@@ -334,8 +334,10 @@ fn every_biome_has_a_band() {
         // 没有数据的群系会悄悄当成平原，所以先看有没有
         let key = data.keys().find(|k| k.name() == name).unwrap_or_else(|| panic!("没有群系 {name} 的数据，对不到气候带"));
         let climate = data.climate(key, 8, 8);
-        assert!(!sim::mob::kind::locals(&climate, BAND_Y).is_empty(), "{name} 的气候带应有自然生成的名单");
-        Band::of(&climate, BAND_Y)
+        let band = Band::of(&climate, BAND_Y);
+        // 干旱带的名单是空的：原版沙漠里引擎有的动物一种都不生成
+        assert_eq!(sim::mob::kind::locals(&climate, BAND_Y).is_empty(), band == Band::Dry, "{name} 的气候带应有自然生成的名单");
+        band
     };
     for name in &all {
         band_of(name);

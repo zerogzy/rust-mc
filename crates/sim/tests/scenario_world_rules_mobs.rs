@@ -46,6 +46,8 @@ thread_local! {
 fn init_r(r: &mut Registrar) {
     let ghoul = r.entity_type("ghoul", EntityTypeBuilder::of(EntityClass::monster(), MobCategory::Monster).sized(0.6, 1.8));
     r.entity_attributes(ghoul, AttributeSupplier::monster());
+    // 会主动打人、又不是怪物分类的（「和平时不打玩家」用）
+    modtest::testwild::wolf(r);
     r.on::<MobSpawn>(Prio::Normal, |ev, _| SPAWNED.with(|l| l.borrow_mut().push((ev.kind, ev.why))));
 }
 
@@ -534,7 +536,7 @@ fn wolf_bites(difficulty: Difficulty) -> usize {
     g.lv.clock = 15000;
     assert!(g.env().night() && g.env().prey, "前提：是夜里，玩家是生存模式");
     let at = g.player.pos + DVec3::new(2.0, 0.0, 0.0);
-    g.mobs.spawn(Kind::FeralWolf, at, false, false);
+    g.mobs.spawn(Kind::named("rmc_test_r:wolf").expect("rmc_test_r:wolf 已注册"), at, false, false);
     g.mob_ticks(200);
     assert_eq!(g.mobs.list.len(), 1, "前提：狼一直在（野狼不是怪物分类，和平时不消失）");
     g.struck.len()

@@ -1,0 +1,12 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "misc",
+ "group": "bonemeal",
+ "ingredients": [
+  "betteranimalsplus:antler"
+ ],
+ "result": {
+  "id": "minecraft:bone_meal",
+  "count": 3
+ }
+}

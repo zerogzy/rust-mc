@@ -1,5 +1,5 @@
 //! 把动物摆成姿势：每帧给看得见的动物算骨头矩阵，按模型分组交给 gfx::mobs 一次画完。
-//! 这里的模型和动作照 Better Animals Plus、农夫琐事2 的 Model 类（数据由 tools\生物导出 生成）；
+//! 这里的模型和动作照农夫琐事2 的 Model 类（数据由 tools\生物导出 生成）；
 //! 原版的动物在 `vanilla_mobs.rs`，和模组生物一起走 `modmobs.rs`。
 
 use gfx::{MobDraw, MobFrame, MobInstance, MobModels};
@@ -13,52 +13,6 @@ use crate::clips::*;
 const FAR: f32 = 160.0;
 const SHADOW: f32 = 48.0;
 const MAX_JOINTS: usize = 40;
-
-/// 动作里用得到的骨头，每种模型里叫法不同。
-#[derive(Clone, Copy)]
-enum B {
-    LLeg,
-    RLeg,
-    LArm,
-    RArm,
-    Head,
-    Neck,
-    Body,
-    Tail,
-    Jaw,
-    LWing,
-    RWing,
-    LFeather,
-    RFeather,
-    Teeth,
-    Snout,
-    LFang,
-    RFang,
-    LPaw,
-    RPaw,
-}
-
-const NAMES: [&[&str]; 19] = [
-    &["lHindLeg01", "lLeg01", "lLeg"],
-    &["rHindLeg01", "rLeg01", "rLeg"],
-    &["lForeleg01", "lArm01", "lArm"],
-    &["rForeleg01", "rArm01", "rArm"],
-    &["head"],
-    &["neck", "neck01", "lowerNeck"],
-    &["chest", "body", "lowerBody"],
-    &["tail01", "tail"],
-    &["lowerJaw", "jawLower", "lowerJawBack"],
-    &["lWing01", "lWing"],
-    &["rWing01", "rWing"],
-    &["lWingFeathers"],
-    &["rWingFeathers"],
-    &["upperTeeth"],
-    &["snout"],
-    &["lUpperFang_r1"],
-    &["rUpperFang_r1"],
-    &["lForePaw"],
-    &["rForePaw"],
-];
 
 /// 一段关键帧动作（原版 AnimationDefinition，都是循环的）：转多少度、挪多少像素，加在默认姿势上。
 pub struct Clip {
@@ -104,8 +58,6 @@ struct Joint {
 struct Rig {
     name: &'static str,
     joints: Vec<Joint>,
-    roles: [u8; NAMES.len()],
-    poses: Vec<(String, Vec<(u8, Vec3)>)>,
     first_quad: u32,
     quads: u32,
 }
@@ -120,7 +72,6 @@ struct Pose<'a> {
     rot: [Vec3; MAX_JOINTS],
     off: [Vec3; MAX_JOINTS],
     moved: u64,
-    hidden: u64,
 }
 
 impl<'a> Pose<'a> {
@@ -129,40 +80,7 @@ impl<'a> Pose<'a> {
         for (r, j) in rot.iter_mut().zip(&rig.joints) {
             *r = j.rest;
         }
-        Self { rig, rot, off: [Vec3::ZERO; MAX_JOINTS], moved: 0, hidden: 0 }
-    }
-
-    /// 改一根骨头的旋转；这种模型没有就算了。
-    fn at(&mut self, b: B, f: impl FnOnce(&mut Vec3)) {
-        let i = self.rig.roles[b as usize] as usize;
-        if i < MAX_JOINTS {
-            self.moved |= 1 << i;
-            f(&mut self.rot[i]);
-        }
-    }
-    /// 挪一下（像素）。
-    fn shift(&mut self, b: B, d: Vec3) {
-        let i = self.rig.roles[b as usize] as usize;
-        if i < MAX_JOINTS {
-            self.moved |= 1 << i;
-            self.off[i] += d / 16.0;
-        }
-    }
-    fn hide(&mut self, b: B) {
-        let i = self.rig.roles[b as usize] as usize;
-        if i < MAX_JOINTS {
-            self.hidden |= 1 << i;
-        }
-    }
-    fn rest(&self, b: B) -> Vec3 {
-        self.rig.joints.get(self.rig.roles[b as usize] as usize).map_or(Vec3::ZERO, |j| j.rest)
-    }
-    /// 整套姿势（坐、睡、开屏）。
-    fn preset(&mut self, name: &str) {
-        for (i, r) in self.rig.poses.iter().find(|p| p.0 == name).map_or(&[][..], |p| &p.1) {
-            self.rot[*i as usize] = *r;
-            self.moved |= 1 << i;
-        }
+        Self { rig, rot, off: [Vec3::ZERO; MAX_JOINTS], moved: 0 }
     }
 
     /// 按名字找骨头（老鼠、麻雀的动作用原名）。
@@ -186,19 +104,6 @@ impl<'a> Pose<'a> {
         }
     }
 
-    /// ModelBAP.quadriped：四条腿交替。
-    fn legs(&mut self, s: f32, a: f32) {
-        let pi = std::f32::consts::PI;
-        self.at(B::LArm, |r| r.x += s.cos() * a);
-        self.at(B::RArm, |r| r.x += (s + pi).cos() * a);
-        self.at(B::RLeg, |r| r.x += s.cos() * a);
-        self.at(B::LLeg, |r| r.x += (s + pi).cos() * a);
-    }
-    fn biped(&mut self, s: f32, a: f32) {
-        self.at(B::RLeg, |r| r.x += s.cos() * a);
-        self.at(B::LLeg, |r| r.x += (s + std::f32::consts::PI).cos() * a);
-    }
-
     fn bones(&self, out: &mut Vec<[[f32; 4]; 3]>) {
         out.extend(self.mats()[..self.rig.joints.len()].iter().map(rows));
     }
@@ -206,9 +111,7 @@ impl<'a> Pose<'a> {
     fn mats(&self) -> [Mat4; MAX_JOINTS] {
         let mut m = [Mat4::IDENTITY; MAX_JOINTS];
         for (i, j) in self.rig.joints.iter().enumerate() {
-            let own = if self.hidden >> i & 1 != 0 {
-                Mat4::from_scale(Vec3::ZERO)
-            } else if self.moved >> i & 1 != 0 {
+            let own = if self.moved >> i & 1 != 0 {
                 j.pre * Mat4::from_translation(self.off[i]) * turn(self.rot[i])
             } else {
                 j.still
@@ -302,23 +205,21 @@ impl Herd {
             // 只在启动时读一次，留着不放
             let kept: &'static str = name.clone().leak();
             names.insert(name, k as usize);
-            let mut bones = Vec::new();
             let mut joints = Vec::new();
             for _ in 0..r.u8() {
-                bones.push(r.text());
+                let bone = r.text();
                 let parent = r.u8();
                 let m: [f32; 12] = std::array::from_fn(|_| r.f32());
                 let pre = Mat4::from_cols_array(&[m[0], m[4], m[8], 0.0, m[1], m[5], m[9], 0.0, m[2], m[6], m[10], 0.0, m[3] / 16.0, m[7] / 16.0, m[11] / 16.0, 1.0]);
                 let rest = r.vec3();
-                joints.push(Joint { name: bones.last().cloned().unwrap_or_default(), parent, pre, rest, still: pre * turn(rest) });
+                joints.push(Joint { name: bone, parent, pre, rest, still: pre * turn(rest) });
             }
             assert!(joints.len() <= MAX_JOINTS);
-            let poses = (0..r.u8()).map(|_| (r.text(), (0..r.u8()).map(|_| (r.u8(), r.vec3())).collect())).collect();
+            assert_eq!(r.u8(), 0, "{kept} 带着整套姿势，这里的动物都用不到");
             let quads = r.u16() as u32;
             let first_quad = (vertices.len() / 96) as u32;
             vertices.extend_from_slice(r.take(quads as usize * 96));
-            let roles = NAMES.map(|list| list.iter().find_map(|n| bones.iter().position(|b| b == n)).map_or(255, |i| i as u8));
-            rigs.push(Rig { name: kept, joints, roles, poses, first_quad, quads });
+            rigs.push(Rig { name: kept, joints, first_quad, quads });
         }
         let img = assets::decode_png(include_bytes!("../data/mobs.png")).expect("mobs.png 坏了");
         let buckets = rigs.iter().map(|_| Default::default()).collect();
@@ -339,7 +240,7 @@ impl Herd {
     /// 这一帧要画的动物。
     /// held = 模组经世界画图接口画的动物（`Verts::beasts`）：动物和进 `EntityRenderer.submit` 时的变换（代替"挪到位置"，身体朝向照样转）。
     #[allow(clippy::too_many_arguments)]
-    pub fn frame<'a>(&mut self, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, night: bool, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
+    pub fn frame<'a>(&mut self, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
         let mut out = MobFrame::default();
         for b in self.buckets.iter_mut().flatten() {
             b.clear();
@@ -378,12 +279,12 @@ impl Herd {
                 total += self.modded.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
                 continue;
             }
-            let look = look(m, night);
-            let Some(&model) = self.names.get(look.model) else { continue };
+            let look = look(m);
+            let Some(&model) = self.names.get(look) else { continue };
             let rig = &self.rigs[model];
             let first_bone = out.bones.len() as u32;
             let mut pose = Pose::new(rig);
-            animate(&mut pose, m, pt, night, self.clock);
+            animate(&mut pose, m, pt, self.clock);
             pose.bones(&mut out.bones);
             let body = m.yaw_o + wrap(m.yaw - m.yaw_o) * pt;
             let fall = if m.death > 0 { ((m.death as f32 + pt - 1.0) / 20.0 * 1.6).max(0.0).sqrt().min(1.0) } else { 0.0 };
@@ -394,21 +295,18 @@ impl Herd {
                 * Mat4::from_rotation_y((180.0 - body).to_radians())
                 * flip
                 * Mat4::from_rotation_z((fall * 90.0).to_radians())
-                * Mat4::from_scale(Vec3::new(-look.scale, -look.scale, look.scale))
+                * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
                 * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
             let root = rows(&root);
             // 发光（发光效果、森罗酒馆“洞察”）：没有描边，画成全亮的
             let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
             let red = if m.hurt > 0 || m.death > 0 { 0.3 } else { 0.0 };
-            let layers = std::iter::once((look.skin.as_str(), [1.0; 3], false)).chain(look.extra.iter().flatten().copied());
-            for (skin, c, glow) in layers {
-                let Some(&uv) = self.skins.get(skin) else {
-                    debug_assert!(false, "没有皮肤 {skin}");
-                    continue;
-                };
-                total += 1;
-                self.buckets[model][!near as usize].push(MobInstance { root, uv, light, tint: [c[0], c[1], c[2], red], info: [first_bone, glow as u32, 0, 0] });
-            }
+            let Some(&uv) = self.skins.get(look) else {
+                debug_assert!(false, "没有皮肤 {look}");
+                continue;
+            };
+            total += 1;
+            self.buckets[model][!near as usize].push(MobInstance { root, uv, light, tint: [1.0, 1.0, 1.0, red], info: [first_bone, 0, 0, 0] });
         }
         for (rig, [near, far]) in self.rigs.iter().zip(&self.buckets) {
             if near.is_empty() && far.is_empty() {
@@ -501,58 +399,19 @@ fn wrap(a: f32) -> f32 {
     (a + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// 用哪个模型、哪张皮、多大、外面再套几层（皮、颜色、发光）。
-struct Look {
-    model: &'static str,
-    skin: String,
-    scale: f32,
-    extra: [Option<(&'static str, [f32; 3], bool)>; 2],
-}
-
-const FERAL: [&str; 6] = ["black", "snowy", "timber", "arctic", "brown", "red"];
-
-fn look(m: &Mob, night: bool) -> Look {
-    let (baby, tame, v) = (m.baby(), m.has(flag::TAME), m.variant as usize);
-    let small = |a: f32, b: f32| if baby { b } else { a };
-    let mut extra = [None, None];
-    let (model, skin, scale) = match m.kind {
-        Kind::Deer => ("deer", if baby { "deer_baby".into() } else { format!("deer_{}", v % 4 + 1) }, small(1.0, 0.6)),
-        Kind::Reindeer => ("reindeer", format!("reindeer_{}", v % 4 + 1), small(1.3, 0.7)),
-        Kind::Gazelle => {
-            let (model, skin) = [("blackbuck", "blackbuck_dark"), ("blackbuck", "blackbuck_light"), ("chinkara", "chinkara"), ("erlanger", "erlanger"), ("springbok", "springbok")][v % 5];
-            (model, format!("gazelle_{skin}"), small(1.0, 0.6))
-        }
-        Kind::Boar => ("boar", if baby { "boar_baby".into() } else { format!("boar_{}", ["dark_brown", "gray", "light_brown"][v % 3]) }, small(1.0, 0.6)),
-        Kind::BrownBear => ("brownbear", if baby { "brownbear_baby" } else { "brownbear" }.into(), small(1.0, 0.5)),
-        Kind::BlackBear => ("blackbear", format!("blackbear_{}{}", ["black", "kermode"][v % 2], if baby { "_baby" } else { "" }), small(1.0, 0.5)),
-        Kind::FeralWolf => {
-            if !tame {
-                extra[0] = Some(("feralwolf_eyes", [1.0; 3], true));
-            }
-            ("feralwolf", format!("feralwolf_{}{}", FERAL[v % 6], if tame { "_neutral" } else { "" }), small(1.0, 0.5))
-        }
-        Kind::Coyote => {
-            let wild = !tame && night;
-            if wild {
-                extra[0] = Some(("coyote_hostile_eyes", [1.0; 3], true));
-            }
-            ("coyote", if wild { "coyote_hostile" } else { "coyote" }.into(), small(1.0, 0.5))
-        }
-        Kind::Badger => ("badger", format!("badger_{}", ["american", "european", "honey"][v % 3]), small(0.7, 0.35)),
-        Kind::Squirrel => ("squirrel", format!("squirrel_{}", ["gray", "red", "albino"][v % 3]), small(0.5, 0.35)),
-        Kind::Pheasant => ("pheasant", if baby { "pheasant_baby".into() } else { format!("pheasant_{}", v % 2 + 1) }, small(1.0, 0.5)),
-        Kind::Rat => ("rat", "rat".into(), 1.0),
-        Kind::Sparrow => ("sparrow", "sparrow".into(), 1.0),
-        Kind::Scarecrow => ("scarecrow", "scarecrow".into(), 1.0),
-        Kind::Turkey => ("turkey", if baby { "turkey_baby".into() } else { format!("turkey_{}", v % 4 + 1) }, small(0.8, 0.5)),
+/// 用哪个模型，皮和它同名。
+fn look(m: &Mob) -> &'static str {
+    match m.kind {
+        Kind::Rat => "rat",
+        Kind::Sparrow => "sparrow",
+        Kind::Scarecrow => "scarecrow",
         // 蜜蜂见 things.rs；原版的动物和模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
-        _ => ("", String::new(), 1.0),
-    };
-    Look { model, skin, scale, extra }
+        _ => "",
+    }
 }
 
 /// 摆姿势。
-fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) {
+fn animate(p: &mut Pose, m: &Mob, pt: f32, clock: f32) {
     let rad = f32::to_radians;
     let mix = |a: f32, b: f32, k: f32| a + (b - a) * k;
     let a = mix(m.stride_o, m.stride, pt);
@@ -562,13 +421,6 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) {
     let yaw = rad(wrap(head - body).clamp(-85.0, 85.0));
     let pitch = rad(mix(m.pitch_o, m.pitch, pt));
     let age = m.id.wrapping_mul(977) as f32 % 10_000.0 + m.walk + pt; // 站着不动的小晃动不重要
-    let (sit, tame) = (m.has(flag::SIT), m.has(flag::TAME));
-    // 低头吃草：起落各 4 刻
-    let left = (m.eat as f32 - pt).max(0.0);
-    let eat = if m.eat == 0 { 0.0 } else { (left / 4.0).min((40.0 - left) / 4.0).clamp(0.0, 1.0) };
-    let chew = rad(left % 20.0) + 0.1;
-    let flap = (mix(m.flap_o, m.flap, pt).sin() + 1.0) * mix(m.spread_o, m.spread, pt);
-    let hp = m.max_hp() - m.health;
     let peck = m.peck as f32;
     match m.kind {
         Kind::Scarecrow => {}
@@ -603,125 +455,7 @@ fn animate(p: &mut Pose, m: &Mob, pt: f32, night: bool, clock: f32) {
             p.bone("left_leg", Vec3::ZERO, z(curve(-0.425, 0.0, 0.0)));
             p.bone("right_leg", Vec3::ZERO, z(curve(0.0, 0.0, -0.3)));
         }
-        Kind::FeralWolf => {
-            if sit {
-                p.preset("sit");
-            } else {
-                p.legs(s * 0.8665, a * 0.9);
-            }
-            p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-            let x = (if sit { 1.745 } else { 0.698 }) + if tame { 0.25 - hp * 0.04 } else { -0.15 };
-            p.at(B::Tail, |r| (r.x, r.y) = (x, if tame { (s * 0.6662).cos() * 1.4 * a } else { 0.0 }));
-        }
-        Kind::Deer | Kind::Gazelle => {
-            p.legs(s * 0.666, a * 1.4);
-            p.at(B::Body, |r| r.x = mix(r.x, rad(15.0), eat));
-            p.at(B::Neck, |r| r.x = mix(r.x, rad(40.0), eat));
-            p.at(B::Head, |r| (r.x, r.y) = (mix(r.x + pitch, rad(-65.0), eat), r.y + yaw * 0.5));
-            p.at(B::Jaw, |r| r.x = chew * eat);
-            if m.kind == Kind::Gazelle {
-                p.at(B::Tail, |r| r.x = (age * 0.0135).cos() * 0.0375 + 0.576);
-            }
-        }
-        Kind::Reindeer => {
-            let (turn, tilt) = (rad(wrap(head - body).clamp(-20.0, 20.0)), pitch + if a > 0.2 { (s * 0.4).cos() * 0.15 * a } else { 0.0 });
-            // 跳起来时身子仰
-            let rear = if m.on_ground { 0.0 } else { (m.vel.y as f32 * 1.6).clamp(0.0, 0.6) };
-            let calm = 1.0 - rear;
-            p.at(B::Body, |r| r.x = rear * -std::f32::consts::FRAC_PI_4 * 0.65);
-            let free = 1.0 - rear.max(eat);
-            p.at(B::Neck, |r| (r.x, r.y) = (rear * (0.261_8 + tilt) + eat * 2.181_7 + free * (0.523_6 + tilt) - rad(55.0), rear * turn + free * turn));
-            let open = eat * (left * 0.6).sin().abs();
-            p.at(B::Snout, |r| r.x = -0.094_2 * open + r.x * (1.0 - eat));
-            p.at(B::Jaw, |r| r.x = 0.157 * open);
-            let k = (s * 0.6662 + std::f32::consts::PI).cos();
-            let fore = k * 0.8 * a * calm;
-            p.at(B::LLeg, |r| r.x += 0.261_8 * rear - k * 0.5 * a * calm);
-            p.at(B::RLeg, |r| r.x += 0.261_8 * rear + k * 0.5 * a * calm);
-            p.at(B::LArm, |r| r.x += (-1.047_2 * rear + fore) * 0.8);
-            p.at(B::RArm, |r| r.x += (-1.047_2 * rear - fore) * 0.8);
-        }
-        Kind::Boar => {
-            p.legs(s * 0.666, a * 1.4);
-            p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-        }
-        Kind::BrownBear | Kind::BlackBear => {
-            // 立起来是慢慢抬的（原模型是一下子切过去）
-            let k = mix(m.stand_o, m.stand, pt);
-            p.legs(s * 0.666, a * (1.0 - k));
-            p.at(B::Neck, |r| *r += Vec3::new(pitch, yaw, 0.0));
-            if k > 0.0 {
-                let brown = m.kind == Kind::BrownBear;
-                let wave = ((m.id as f32 + m.cooldown as f32 - pt) * 0.5).sin() * 0.9 * k;
-                p.at(B::Body, |r| r.x -= rad(if brown { 70.0 } else { 60.0 }) * k);
-                p.shift(B::Body, Vec3::new(0.0, -2.0 * k, 0.0));
-                p.at(B::Neck, |r| r.x += rad(if brown { 45.0 } else { 60.0 }) * k);
-                p.at(B::LArm, |r| r.x += wave);
-                p.at(B::RArm, |r| r.x -= wave);
-                p.at(B::Jaw, |r| r.x += rad(45.0) * k);
-                if brown {
-                    p.at(B::Head, |r| r.x += rad(42.5) * k);
-                }
-            } else {
-                p.hide(B::Teeth);
-            }
-        }
-        Kind::Coyote => {
-            let wild = !tame && night;
-            p.at(B::Head, |r| *r += Vec3::new(pitch, yaw, 0.0));
-            if wild {
-                p.at(B::Jaw, |r| r.x = rad(45.0));
-            } else {
-                p.hide(B::LFang);
-                p.hide(B::RFang);
-            }
-            let tail = if tame { 0.25 - hp * 0.04 } else { -0.15 };
-            if sit {
-                p.preset("sit");
-                p.shift(B::Body, Vec3::new(0.0, 2.25, 0.0));
-                p.shift(B::LPaw, Vec3::new(0.0, -0.5, 0.0));
-                p.shift(B::RPaw, Vec3::new(0.0, -0.5, 0.0));
-                p.at(B::Head, |r| *r += Vec3::new(rad(10.0) + pitch, yaw, 0.0));
-            } else {
-                p.legs(s * 0.8665, a * 0.9);
-            }
-            p.at(B::Tail, |r| r.x = tail + if sit { 2.66 } else { 0.698 });
-        }
-        Kind::Badger => p.legs(s * 0.8665, a * 1.5),
-        Kind::Squirrel => {
-            p.legs(s * 0.666, a * 1.4);
-            p.at(B::Tail, |r| r.x = (s * 0.2).sin() * a - rad(30.0));
-            p.at(B::Head, |r| *r += Vec3::new(pitch, yaw * 0.5, 0.0));
-            if m.has(flag::CLIMB) {
-                p.at(B::Body, |r| r.x = rad(-90.0));
-            }
-        }
-        Kind::Bee => {}
-        Kind::Pheasant | Kind::Turkey => {
-            p.biped(s * 0.6662, a * 1.4);
-            let turkey = m.kind == Kind::Turkey;
-            let dip = (peck <= 60.0 && peck > 0.0).then(|| rad(peck % (60.0 / peck)) * 6.0);
-            let fan = turkey && (m.target != 0 || m.love > 0);
-            if fan {
-                p.preset("fan");
-            }
-            if turkey {
-                let rest = p.rest(B::Neck).x;
-                p.at(B::Neck, |r| r.x = dip.map_or(rest, |d| d + rad(80.0)));
-                p.at(B::Head, |r| *r += Vec3::new(pitch, if dip.is_some() { 0.0 } else { yaw }, 0.0));
-            } else {
-                p.at(B::Neck, |r| *r = Vec3::new(dip.map_or(r.x + pitch, |d| d + rad(30.0)), r.y + yaw, r.z));
-            }
-            let open = flap > 0.0;
-            let fold = if open { 0.0 } else if turkey { 1.1345 } else { 1.3526 };
-            p.at(B::RWing, |r| (r.y, r.z) = (fold, flap - 0.4));
-            p.at(B::LWing, |r| (r.y, r.z) = (-fold, 0.4 - flap));
-            if !open && !fan {
-                p.hide(B::LFeather);
-                p.hide(B::RFeather);
-            }
-        }
-        // 原版的动物和模组类型在 frame 里走 modmobs，到不了这里（mod-entities design.md D10）
+        // 见 look
         _ => {}
     }
 }
@@ -752,13 +486,10 @@ mod tests {
                     let mut m = Mob::default();
                     (m.kind, m.variant, m.age, m.flags) = (kind, variant, age, flags);
                     (m.health, m.peck, m.id, m.on_ground) = (5.0, 100, 1, true);
-                    for night in [false, true] {
-                        let l = look(&m, night);
-                        assert!(herd.names.contains_key(l.model) && herd.skins.contains_key(&l.skin), "{} {}", l.model, l.skin);
-                        assert!(l.extra.iter().flatten().all(|e| herd.skins.contains_key(e.0)));
-                        let f = herd.frame(std::iter::once(&m), &[], DVec3::ZERO, &cam, 1.0, 0.0, night, true, |_, _, _| (15, 0));
-                        assert!(f.draws.len() == 1 && f.bones.iter().flatten().flatten().all(|x| x.is_finite()));
-                    }
+                    let l = look(&m);
+                    assert!(herd.names.contains_key(l) && herd.skins.contains_key(l), "{l}");
+                    let f = herd.frame(std::iter::once(&m), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0));
+                    assert!(f.draws.len() == 1 && f.bones.iter().flatten().flatten().all(|x| x.is_finite()));
                 }
             }
         }

@@ -1489,14 +1489,18 @@ impl App {
                 m if m.starts_with("foodbe") => self.food_be_scene(m.ends_with(":low")),
                 m if m.starts_with("food:") => self.food_scene(&m[5..]),
                 m if m.starts_with("texpacks") => self.packs_scene(m.split_once(':').map_or("", |x| x.1)),
-                // 第三人称骑着驯鹿往前走，旁边一群会动的。
+                // 第三人称骑着往前走，旁边一群会动的：--mods 里有 Better Animals Plus 时骑驯鹿，没有就骑上了鞍的猪。
                 "ride" => {
                     let c = &mut self.camera;
                     c.game.player.set_mode(GameMode::Survival);
                     c.game.player.flying = false;
                     let at = c.game.player.pos;
-                    let id = c.game.mobs.spawn(sim::mob::Kind::Reindeer, at, false, false);
-                    for k in sim::mob::kind::ALL {
+                    let mount = sim::mob::Kind::all().find(|k| k.spec().ride).unwrap_or(sim::mob::Kind::Pig);
+                    let id = c.game.mobs.spawn(mount, at, false, false);
+                    if let Some(i) = c.game.mobs.find(id).filter(|_| mount == sim::mob::Kind::Pig) {
+                        c.game.mobs.list[i].flags |= sim::mob::flag::SADDLE;
+                    }
+                    for k in sim::mob::Kind::all().filter(|k| k.installed()) {
                         c.game.mobs.spawn(k, at + glam::DVec3::new(k.index() as f64 - 9.0, 0.0, 12.0), false, false);
                     }
                     c.game.ride = Some(id);
@@ -2163,12 +2167,11 @@ impl App {
         let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
         let st = &self.streamer;
         mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
-        let night = (13000.0..23000.0).contains(&day);
         let hens = mobs::caged(&self.camera.replica.block_entities, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos);
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, night, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))).chain(&hens), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {

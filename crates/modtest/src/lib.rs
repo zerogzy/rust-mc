@@ -49,6 +49,7 @@ pub mod testaction;
 pub mod testai;
 pub mod testfluid;
 pub mod testgen;
+pub mod testwild;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;

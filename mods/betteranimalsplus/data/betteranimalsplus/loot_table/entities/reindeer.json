@@ -1,0 +1,45 @@
+{
+ "type": "minecraft:entity",
+ "pools": [
+  {
+   "rolls": 2.0,
+   "entries": [
+    {
+     "type": "minecraft:item",
+     "name": "betteranimalsplus:venison_raw",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 1.0,
+       "max": 3.0
+      }
+     },
+     "weight": 4
+    },
+    {
+     "type": "minecraft:item",
+     "name": "betteranimalsplus:antler",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": 2.0
+     },
+     "weight": 2
+    },
+    {
+     "type": "minecraft:item",
+     "name": "minecraft:leather",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 1.0,
+       "max": 3.0
+      }
+     },
+     "weight": 2
+    }
+   ]
+  }
+ ]
+}

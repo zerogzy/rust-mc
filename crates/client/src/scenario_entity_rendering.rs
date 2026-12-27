@@ -279,7 +279,7 @@ fn mob(kind: Kind, n: u32, x: f64, baby: bool) -> Mob {
 /// 画一帧：相机在原点朝 -Z，白天，近的投影子，光照全亮。
 fn draw(herd: &mut Herd, mobs: &[Mob]) -> gfx::MobFrame {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-    herd.frame(mobs.iter(), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0))
+    herd.frame(mobs.iter(), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0))
 }
 
 /// 图集里从 `uv`（左上角，像素）起 `w`×`h` 的像素。
@@ -325,8 +325,8 @@ fn 只有原版的动物和内置的生物() {
         assert_eq!(models.vertices.len(), builtin.vertices.len(), "模型的面数应和内置数据一样");
         assert!(models.vertices == builtin.vertices, "模型的面应和内置数据一样");
         assert!(models.skins.pixels == builtin.skins.pixels, "图集像素应和内置数据一样");
-        // 牛、鸡、鹿各画一次；羊的羊毛是另一个模型，画两次
-        for (k, name, draws) in [(Kind::Cow, "cow", 1), (Kind::Chicken, "chicken", 1), (Kind::Deer, "deer", 1), (Kind::Sheep, "sheep", 2)] {
+        // 牛、鸡、老鼠各画一次；羊的羊毛是另一个模型，画两次
+        for (k, name, draws) in [(Kind::Cow, "cow", 1), (Kind::Chicken, "chicken", 1), (Kind::Rat, "rat", 1), (Kind::Sheep, "sheep", 2)] {
             let f = draw(&mut herd, &[mob(k, 1, 0.0, false)]);
             let want = draw(&mut base, &[mob(k, 1, 0.0, false)]);
             assert_eq!(f.draws.len(), draws, "{name} 应画得出（{draws} 次绘制）");

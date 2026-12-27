@@ -312,10 +312,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn riding(&self) -> Option<u32> {
         self.g.ride
     }
-    /// 上了鞍的猪、驯鹿照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
+    /// 上了鞍的猪、不用鞍的照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
     fn mount(&mut self, id: u32) -> bool {
         self.g.seat = None;
-        let fits = |m: &sim::mob::Mob| (m.kind == sim::mob::Kind::Reindeer || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
+        let fits = |m: &sim::mob::Mob| (m.kind.spec().ride || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
         let ok = self.g.mobs.get(id).is_some_and(fits);
         if ok {
             self.g.ride = Some(id);

@@ -6,11 +6,12 @@
 //! - 甲、乙是两个玩家，编号不固定：和次序有关的场景把"甲是 0 号、乙是 1 号"和反过来各跑一遍（[`BOTH`]）；
 //! - 生物的场景用 `modtest::Flat`（y < 64 是石头，不会自己放动物；`grass` 为真时会放），直接调 `Mobs::tick_all`；
 //! - 方块的场景用本文件的 [`Field`]，直接调 `Level::tick_all`、`Edits::explode`；
-//! - 模组的 Goal 用 `modtest::testai` 的 `stalker` 和本文件的 [`TEST_M`]（一种只带跟食物 Goal 的生物）。
+//! - 模组的 Goal 用 `modtest::testai` 的 `stalker` 和本文件的 [`TEST_M`]（一种只带跟食物 Goal 的生物）；
+//!   野狼、野猪是 [`TEST_M`] 用 `modtest::testwild` 注册的（引擎自己没有会主动打人的、成群还手的动物）。
 
 use glam::{DVec3, IVec3};
 use modtest::testai::{self, STALKER};
-use modtest::{Flat, RulesDir, block, stack};
+use modtest::{Flat, RulesDir, block, stack, testwild};
 use sim::Aabb;
 use sim::hooks::{MobDrops, ModDef, Prio, Registrar};
 use sim::level::{Body, Event, Level, View};
@@ -26,14 +27,18 @@ use world::{AIR, BlockId, STONE};
 
 // ---------------- 测试模组 ----------------
 
-/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦。
+/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪。
 static TEST_M: ModDef = ModDef { id: "rmc_test_m", deps: &[], init: init_m };
 const FOLLOWER: &str = "rmc_test_m:follower";
+const WOLF: &str = "rmc_test_m:wolf";
+const BOAR: &str = "rmc_test_m:boar";
 
 fn init_m(r: &mut Registrar) {
     let class = EntityClass::animal().goal(1, Goal::Tempt { speed: 1.0, items: &["minecraft:wheat"], can_scare: false }).food(&["minecraft:wheat"]).should_drop_loot(false);
     let key = r.entity_type("follower", EntityTypeBuilder::of(class, MobCategory::Creature));
     r.entity_attributes(key, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
+    testwild::wolf(r);
+    testwild::boar(r);
 }
 
 /// 记下生物掉落事件的种类和 `near` 在哪。
@@ -261,7 +266,7 @@ fn 一个玩家时和原来一样() {
     setup();
     let make = || {
         let mut m = Mobs::new(20_261_226);
-        let boar = m.spawn(Kind::Boar, at(5.5, 0.5), false, false);
+        let boar = m.spawn(kind(BOAR), at(5.5, 0.5), false, false);
         (meadow(), m, boar)
     };
     let ((wa, mut a, boar), (wb, mut b, _)) = (make(), make());
@@ -367,7 +372,7 @@ fn 跟拿着吃的那个人走() {
 /// 一只野狼在 (0.5, 0.5)，和这些玩家走 n 刻：每一刻的目标、打中的玩家。
 fn wolf_with(players: &[Env], n: u32) -> (HashSet<u32>, Vec<u32>) {
     let (w, mut m) = (Flat::default(), Mobs::new(5));
-    let wolf = m.spawn(Kind::FeralWolf, at(0.5, 0.5), false, false);
+    let wolf = m.spawn(kind(WOLF), at(0.5, 0.5), false, false);
     let (mut targets, mut hits) = (HashSet::new(), Vec::new());
     for _ in 0..n {
         let out = step(&mut m, &w, players);
@@ -398,7 +403,7 @@ fn 旁边是创造模式的() {
 fn hit_boar(ja: u16, yi: u16) -> (Flat, Mobs, Env, Env, u32) {
     setup();
     let (w, mut m) = (Flat::default(), Mobs::new(9));
-    let boar = m.spawn(Kind::Boar, at(0.5, 0.5), false, false);
+    let boar = m.spawn(kind(BOAR), at(0.5, 0.5), false, false);
     let (a, b) = (person(ja, at(2.5, 0.5)), person(yi, at(-7.5, 0.5)));
     for _ in 0..5 {
         step(&mut m, &w, &group(a, b));

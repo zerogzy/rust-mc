@@ -107,9 +107,9 @@ fn cold_band_list_gains_penguin() {
     let k = penguin_of(&built);
     let table = built.spawns.as_ref().expect("有 Waddles jar 时应建出自然生成名单（群系修改器加了企鹅）");
     let mut want: Vec<(Kind, u32)> = builtin_locals(Band::Cold).to_vec();
-    assert_eq!(want.len(), 5, "前提：寒冷带原有 5 项");
+    assert_eq!(want.len(), 2, "前提：寒冷带原有 2 项");
     want.push((k, 10));
-    assert_eq!(table.list(Band::Cold), want.as_slice(), "寒冷带的名单应是原有 5 项后面多一项企鹅、权重 10");
+    assert_eq!(table.list(Band::Cold), want.as_slice(), "寒冷带的名单应是原有 2 项后面多一项企鹅、权重 10");
     assert_eq!(table.herd(k), Some([1, 4]), "企鹅一群应是 1～4 只");
     for b in Band::ALL.into_iter().filter(|&b| b != Band::Cold) {
         let list = table.list(b);

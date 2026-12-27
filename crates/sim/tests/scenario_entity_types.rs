@@ -8,7 +8,7 @@
 //! - 文件里定义测试模组 `rmc_test_e`（[`TEST_E`]），每个测试先调 [`setup`]，用
 //!   `modtest::install_test_mods_with(&[&TEST_E])` 装一次（`rmc_test_a`、`rmc_test_b` 不注册实体类型，所以
 //!   `rmc_test_e` 是唯一注册实体类型的模组）。
-//! - [`TEST_E`] 只注册两个类型，先 `critter` 后 `beast`，所以编号是 23、24，种类一共 25 种：
+//! - [`TEST_E`] 只注册两个类型，先 `critter` 后 `beast`，所以编号是 11、12，种类一共 13 种：
 //!   - `critter`：分类 `Creature`，`sized(0.4, 0.95)`；属性是动物的默认值、最大生命改成 8、移动速度改成 0.16。
 //!   - `beast`：只写分类（不写尺寸，取默认 0.6×1.8）；属性是动物的默认值，什么都不改。
 //!   「不写尺寸取默认值」「不改时是默认值」两个场景都用 `beast`。
@@ -88,14 +88,14 @@ fn ids_follow_builtin() {
     setup();
     let critter = Kind::named("rmc_test_e:critter").expect("critter 已注册");
     let beast = Kind::named("rmc_test_e:beast").expect("beast 已注册");
-    assert_eq!(critter.index(), 23, "critter 的编号");
-    assert_eq!(beast.index(), 24, "beast 的编号");
+    assert_eq!(critter.index(), 11, "critter 的编号");
+    assert_eq!(beast.index(), 12, "beast 的编号");
     assert!(!critter.is_builtin() && !beast.is_builtin());
-    assert_eq!(Kind::count(), 25, "生物种类一共 25 种（原有 23 + rmc_test_e 的 2 种）");
-    assert_eq!(Kind::all().count(), 25);
+    assert_eq!(Kind::count(), 13, "生物种类一共 13 种（原有 11 + rmc_test_e 的 2 种）");
+    assert_eq!(Kind::all().count(), 13);
     let keys = KEYS.get().expect("rmc_test_e 初始化过");
-    assert_eq!(keys[0].kind.index(), 23, "注册 critter 返回的键里的编号");
-    assert_eq!(keys[1].kind.index(), 24, "注册 beast 返回的键里的编号");
+    assert_eq!(keys[0].kind.index(), 11, "注册 critter 返回的键里的编号");
+    assert_eq!(keys[1].kind.index(), 12, "注册 beast 返回的键里的编号");
     assert_eq!(keys[1].id.to_string(), "rmc_test_e:beast");
 }
 
