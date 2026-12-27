@@ -225,6 +225,8 @@ mod scenario_game_mods_trace;
 #[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
+mod scenario_global_state;
+#[cfg(test)]
 mod scenario_embedded_server;
 #[cfg(test)]
 mod scenario_entity_sync;
@@ -785,6 +787,10 @@ impl App {
     /// 区块数据的变化经连接到副本，再交给光照和网格：画面从这里往后只看到副本有的（openspec 变更 chunk-replica D2）。
     fn deliver_chunks(&mut self) {
         let c = &mut self.camera;
+        // 画成别的方块的格子先交：同一批方块变化里重做网格时就要用
+        for (p, id) in c.game.lv.cover_changes.drain() {
+            self.streamer.cover(p.to_array(), id);
+        }
         let changes = c.local.chunks(&mut self.streamer.store, &mut c.replica);
         // 要把世界里的方块实体全比一遍，所以一帧里没走刻、区块也没变就不比
         if !changes.is_empty() || std::mem::replace(&mut self.shown_tick, c.game.ticks) != c.game.ticks {
@@ -1878,6 +1884,7 @@ impl App {
                 }
                 let n = packs.len();
                 packs.extend_from_slice(&lv[n..]);
+                gui::show_looks(&self.camera.game.lv.pack_looks);
             }
             g.time = self.camera.game.lv.time;
             gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);

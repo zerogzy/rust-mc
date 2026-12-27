@@ -142,6 +142,11 @@ impl Streamer {
         self.mesh.hide(p, hide);
     }
 
+    /// 这一格画成别的方块，见 [`Mesher::cover`](crate::mesher::Mesher::cover)。
+    pub fn cover(&mut self, p: [i32; 3], id: Option<BlockId>) {
+        self.mesh.cover(p, id);
+    }
+
     /// 换一批强制加载的列；不再强制、又在视距外的卸掉。
     pub fn set_forced(&mut self, forced: std::collections::HashSet<(i32, i32)>) {
         self.store.set_forced(forced);

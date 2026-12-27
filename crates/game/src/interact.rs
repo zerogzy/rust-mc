@@ -235,6 +235,8 @@ pub struct Interact {
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
     pub pull: u8,
     pub bite: u32,
+    /// 精妙背包工具切换：上次挖的方块（lastMinedBlock）。
+    last_mined: BlockId,
     /// 联机玩家的挖掘，自己这边算到哪了。
     check: dig::Check,
     /// 挖掘的每一步（[`Interact::record_digs`]）。None = 不记。
@@ -293,6 +295,7 @@ impl Default for Interact {
             note: None,
             pull: 0,
             bite: 0,
+            last_mined: AIR,
             check: Default::default(),
             told: None,
         }
@@ -1441,7 +1444,7 @@ impl Interact {
             edit(w, lv, |e| e.attack(pos));
             let id = at(w, pos);
             // 精妙背包工具切换：开始挖时换成背包里最合适的工具
-            crate::pack_work::swap_for_block(p, inv, lv, id);
+            crate::pack_work::swap_for_block(p, inv, lv, id, &mut self.last_mined);
             if id != AIR && self.destroy_progress(p, inv, id, lv, &*w, pos) >= 1.0 {
                 self.destroy(p, inv, w, lv, pos);
             } else {

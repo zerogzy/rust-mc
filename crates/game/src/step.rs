@@ -196,7 +196,7 @@ impl Game {
             for (id, _, t) in &mut people {
                 t.picked = self.as_player(*id, |g| g.pick_part(w)).unwrap_or_default();
             }
-            self.drops.sweep();
+            self.drops.sweep(&self.lv);
             self.machine_items(w);
         }
         self.ride_tick(w);
@@ -336,7 +336,7 @@ impl Game {
                 t.picked = picked.unwrap_or_default();
             }
         }
-        self.drops.sweep();
+        self.drops.sweep(&self.lv);
         self.machine_items(w);
         self.ride_tick(w);
         for id in self.ids() {

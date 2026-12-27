@@ -691,6 +691,20 @@ pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 
 pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
 
+/// 精妙背包的外观，和 [`PACKS`] 一起更新。只有画面一侧用，世界里的是 `Level::pack_looks`。
+static PACK_LOOKS: std::sync::RwLock<Vec<sim::backpack::Look>> = std::sync::RwLock::new(Vec::new());
+
+pub fn show_looks(looks: &[sim::backpack::Look]) {
+    if *PACK_LOOKS.read().unwrap() != looks {
+        *PACK_LOOKS.write().unwrap() = looks.to_vec();
+    }
+}
+
+/// 背包物品画成什么样。
+pub fn pack_look(tag: u32) -> sim::backpack::Look {
+    sim::backpack::look(&PACK_LOOKS.read().unwrap(), tag)
+}
+
 /// 物品的烧烤数据（串、调料瓶、热菜）。
 pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {
     if tag == 0 {
