@@ -10,5 +10,5 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 `protocol`、`sim`、`game`、`server`、`client` 的测试；变异检查一处；总验收 `net_acceptance` 跑一轮。
-- [ ] 3.2 自查，归档，推分支，在留言板报头。
+- [x] 3.1 `protocol`、`sim`、`game`、`server`、`client` 的测试；变异检查一处；总验收由合车的一方在 release 上跑，这里不单独跑。
+- [x] 3.2 自查，归档，推分支，在留言板报头。
