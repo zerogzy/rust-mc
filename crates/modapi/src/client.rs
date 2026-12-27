@@ -823,6 +823,7 @@ pub mod camera;
 pub mod edit_box;
 
 pub mod cli;
+pub mod foliage;
 pub mod frame;
 
 pub mod texture;

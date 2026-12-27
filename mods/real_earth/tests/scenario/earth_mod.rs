@@ -11,7 +11,7 @@ use world::{Column, GRASS, STONE};
 /// earth-mod / 真实地球是模组 / 登记的预设
 #[test]
 fn registered_presets() {
-    let built = build_all(&[&real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    let built = build_all(&[&trees::MOD, &real_earth::MOD], &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     let r = &built.generators;
     let ids: Vec<&str> = r.presets().iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["minecraft:normal", "minecraft:flat", "real_earth:earth"], "世界预设的次序");

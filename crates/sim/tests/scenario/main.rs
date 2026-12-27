@@ -47,6 +47,7 @@ mod mod_worldgen_spawns;
 mod player_experience;
 mod random_ticks;
 mod vanilla_biomes;
+mod vanilla_saplings;
 mod world_access;
 mod world_generator;
 mod world_height;

@@ -16,3 +16,4 @@ serde_json.workspace = true
 modtest = { path = "../../crates/modtest" }
 # 地名、经纬度的场景用它登记的数据来源
 real_earth = { path = "../real_earth" }
+trees = { path = "../trees" }

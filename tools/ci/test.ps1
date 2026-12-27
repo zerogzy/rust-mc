@@ -41,6 +41,7 @@ $localModules = [ordered]@{
         'commands_structure'    # sim：同上
         'commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
         'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
+        'vanilla_saplings'      # sim：原版 jar 里的树
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
