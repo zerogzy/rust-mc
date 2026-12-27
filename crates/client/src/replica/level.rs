@@ -69,6 +69,7 @@ impl Level {
         let w = &mut self.weather;
         w.old = [w.rain, w.thunder];
         if runs {
+            w.flash = (w.flash - 1).max(0);
             w.soak();
             self.border.tick();
         }
