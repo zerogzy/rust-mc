@@ -191,6 +191,12 @@ impl Lights {
         level(self.height, self.cols.get(&(x >> 4, z >> 4)).and_then(|s| s.light.as_deref()), x, y, z)
     }
 
+    /// 这一列算好、没过期的光照，交给网格用。
+    pub fn lit(&self, col: (i32, i32)) -> Option<Lit> {
+        let s = self.cols.get(&col).filter(|s| s.lit)?;
+        Some(Lit { col, rev: s.dirty, light: s.light.clone()? })
+    }
+
     /// 这一列算好的光照。
     pub fn column(&self, cx: i32, cz: i32) -> Option<Arc<ColumnLight>> {
         self.cols.get(&(cx, cz)).and_then(|s| s.light.clone())
