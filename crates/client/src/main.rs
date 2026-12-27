@@ -189,6 +189,10 @@ mod scenario_mod_block_entity_renderer;
 #[cfg(test)]
 mod scenario_mod_config;
 #[cfg(test)]
+mod scenario_game_directory;
+#[cfg(test)]
+mod scenario_log_file;
+#[cfg(test)]
 mod scenario_carryon_config;
 #[cfg(test)]
 mod scenario_polymorph;
@@ -325,6 +329,7 @@ mod scenario_lag_compensation;
 mod scenario_lan_guests;
 #[cfg(test)]
 mod scenario_net_wiring;
+mod logfile;
 mod paths;
 mod packswap;
 mod packs_view;
@@ -514,8 +519,8 @@ fn parse_args() -> Args {
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
             "--server-thread" => a.server_thread = true,
-            // 启动时 mods_arg、modconfig 已经读过
-            "--mods" | "--config" => drop(it.next()),
+            // 启动时 mods_arg、modconfig、paths、logfile 已经读过
+            "--mods" | "--config" | "--game-dir" | "--log" => drop(it.next()),
             // 启动时 java_mods::options 已经读过
             "--no-java" => {}
             "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
@@ -7953,9 +7958,12 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
             let p = out_dir.join(dst);
             if !p.exists()
                 && let Ok(bytes) = jar.read(&format!("assets/minecraft/textures/{src}"))
-                && std::fs::write(&p, bytes).is_ok()
             {
-                extracted += 1;
+                match std::fs::write(&p, bytes) {
+                    Ok(()) => extracted += 1,
+                    // 程序装在不能写的目录里时会这样，天空会是黑的
+                    Err(e) => world::log::warn(format!("天空贴图写不进 {}：{e}", p.display())),
+                }
             }
         }
         if extracted > 0 {
@@ -8072,6 +8080,10 @@ fn load_assets(jar: Option<&std::path::Path>) -> Loaded {
 
 fn main() {
     let process_start = Instant::now();
+    if let Err(e) = logfile::init() {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
     // 收输入的线程也不能落到小核上
     let topo = jobs::topology();
     jobs::pin_current_thread(&topo, &topo.performance);
@@ -8084,6 +8096,8 @@ fn main() {
 /// 整个客户端，在逻辑线程上（openspec 变更 render-thread，design.md D8）：`thread_local!` 存的东西、JVM、声音都只在这一条线程上用。
 fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
+    // 目录要在读模组之前定下来
+    paths::init()?;
     // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
     let only: Option<Vec<&str>> = match only.as_deref().map(parse_mods).transpose() {

@@ -1,0 +1,468 @@
+{
+  "format": 1,
+  "game": "26.3",
+  "items": [
+    {
+      "kind": "mod",
+      "name": "AppleSkin",
+      "modrinth": {
+        "project": "EsAfCjCV",
+        "version": "6vok7cLb",
+        "number": "3.0.10+mc26.3"
+      },
+      "file": {
+        "name": "appleskin-neoforge-mc26.3-3.0.10.jar",
+        "size": 80755,
+        "sha1": "1eaf890236c4d0815a3bd0933fd55174ff6249cd",
+        "sha512": "a454c90af544a63fb904709987513122706b8b26f97bcb2d36458f99697754ae4b32d2e275c77dae9d448cfa236497e0de36677cc0c4e002f78feddbe04449ef"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "appleskin-neoforge-mc26.3-3.0.10.jar"
+      },
+      "support": "native",
+      "mod": "appleskin",
+      "test": {
+        "file": "crates/client/src/scenario_appleskin.rs",
+        "name": "icons_from_jar"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Spooky Foods",
+      "modrinth": {
+        "project": "Iab86Kv6",
+        "version": "VHi3xkJK",
+        "number": "1.0.3"
+      },
+      "file": {
+        "name": "ls_spooky_foods-1.0.3-neoforge-26.3.jar",
+        "size": 72795,
+        "sha1": "1ceac003fc3dbc537f88ebc351a9b5292a0e5498",
+        "sha512": "46ce078a9a83de91d24567e01efaaa512abf0a36879041ad0321a503015a023f54b7037909b422d21d4ea8d4c1eece603934aca4413e19458196fcda57f87d06"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "ls_spooky_foods-1.0.3-neoforge-26.3.jar"
+      },
+      "support": "native",
+      "mod": "ls_spooky_foods",
+      "test": {
+        "file": "mods/ls_spooky_foods/tests/integration/jar_coverage.rs",
+        "name": "every_jar_file_parses"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Windows",
+      "modrinth": {
+        "project": "C7I0BCni",
+        "version": "bR0T8isX",
+        "number": "2.4.3"
+      },
+      "file": {
+        "name": "mcw-windows-2.4.3-mc26.3neoforge.jar",
+        "size": 1390761,
+        "sha1": "24c3cf603bba458f2b8dc06e3739cb9dc755b6cf",
+        "sha512": "4d30d8f5cebdc400f7001f9bc8ea3de543044075cdae2c61084710799da90d90c317ade1a86d693c153ac50a35de281450367006964740c505f779dae3fa5a37"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-windows-2.4.3-mc26.3neoforge.jar"
+      },
+      "support": "native",
+      "mod": "mcwwindows",
+      "test": {
+        "file": "mods/mcwwindows/tests/integration/jar_coverage.rs",
+        "name": "every_jar_file_parses"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Waddles",
+      "modrinth": {
+        "project": "LlRoNRWC",
+        "version": "6kKU2vVe",
+        "number": "0.15.0"
+      },
+      "file": {
+        "name": "Waddles-neoforge-26.3-0.15.0.jar",
+        "size": 332324,
+        "sha1": "bfcb14f04f88d15463940ab7b8672511629d80db",
+        "sha512": "a6e80f8fe9e29d3ef82b439f23ced3b71626f3ddb45d08735bbe0396cff7e499e03046378eb6ded54b29cccba6db350fbb912ab2ed38fb858a45290cae446059"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "Waddles-neoforge-26.3-0.15.0.jar"
+      },
+      "support": "native",
+      "mod": "waddles",
+      "test": {
+        "file": "mods/waddles/tests/integration/jar_waddles.rs",
+        "name": "spawn_egg_icon_from_jar"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Carry On",
+      "modrinth": {
+        "project": "joEfVgkn",
+        "version": "Z1mEZ2F3",
+        "number": "2.12.4"
+      },
+      "file": {
+        "name": "carryon-neoforge-26.3-2.12.4.jar",
+        "size": 379779,
+        "sha1": "c30988f66ee985fe7a4a2c1d48a6d7e488d37165",
+        "sha512": "0307073760999a533fbaa4e652a661c494464774c9772aec3bae637f55870ee9ed28dfb76654f6a3fdae67f66ceaf68e70dd2c222ed4a4e486eb758458183bfb"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "carryon-neoforge-26.3-2.12.4.jar"
+      },
+      "support": "native",
+      "mod": "carryon",
+      "test": {
+        "file": "mods/carryon/tests/integration/jar_carryon.rs",
+        "name": "jar_is_recognized_and_kept"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Mouse Tweaks",
+      "modrinth": {
+        "project": "aC3cM3Vq",
+        "version": "f4tPRGDq",
+        "number": "26.3-2.31-neoforge"
+      },
+      "file": {
+        "name": "MouseTweaks-neoforge-mc26.3-2.31.jar",
+        "size": 74133,
+        "sha1": "de224d4e3c270b749345c3a6703b51336a3ce5d3",
+        "sha512": "93e7ac34bbc15de635073722054b11fed3981e0f39954286e8a57214ce5ce007e5562882cb81cd230c8ea49970970c84548cfc598332c539777986090b090798"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "MouseTweaks-neoforge-mc26.3-2.31.jar"
+      },
+      "support": "native",
+      "mod": "mousetweaks",
+      "test": {
+        "file": "mods/mousetweaks/tests/integration/jar_mousetweaks.rs",
+        "name": "jar_is_recognized_and_kept"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Bridges",
+      "modrinth": {
+        "project": "GURcjz8O",
+        "version": "XYmXzoYz",
+        "number": "3.1.2"
+      },
+      "file": {
+        "name": "mcw-bridges-3.1.2-mc26.3neoforge.jar",
+        "size": 1471637,
+        "sha1": "2aa1496673e0914633aacef54738e3d1501eeed4",
+        "sha512": "e2ffde5f64a09d85ef0b3a80998c41ae672968dd70ba55add2d4efcdb5ef89f4ec8611e450d52b9b15a77f4d51fb7faf770d73ef9480248f34cb7f76442a9ea9"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-bridges-3.1.2-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "bridges_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Doors",
+      "modrinth": {
+        "project": "kNxa8z3e",
+        "version": "E2VcPSnN",
+        "number": "1.1.5"
+      },
+      "file": {
+        "name": "mcw-doors-1.1.5-mc26.3neoforge.jar",
+        "size": 1531340,
+        "sha1": "4f076eb7560f77f233a229ff3a73821f3b84bd13",
+        "sha512": "0334d495b433aab9144c4872275b8748c1574853f908d36eacc7a9438a0c19b7bb6671c335a9066cdb04f5ee406f4776fb46fdf5d9df8af546e6419ee7dfe1d7"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-doors-1.1.5-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "doors_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Fences and Walls",
+      "modrinth": {
+        "project": "GmwLse2I",
+        "version": "FqeBH5BQ",
+        "number": "1.2.1"
+      },
+      "file": {
+        "name": "mcw-fences-1.2.1-mc26.3neoforge.jar",
+        "size": 731461,
+        "sha1": "072fcbd44b193a3d3c8dc33c604850d3a0e43401",
+        "sha512": "350109bfcf7c60dc823e5ba5a4a7dcdabec0e54ebf79fa187edba48ae1635964ecb69a6bed1f26fcd10cb73b01db98afdf02f0bbd3f5eee2583531a43f5e09c7"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-fences-1.2.1-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "fences_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Furniture",
+      "modrinth": {
+        "project": "dtWC90iB",
+        "version": "uozKZar1",
+        "number": "3.4.2"
+      },
+      "file": {
+        "name": "mcw-furniture-3.4.2-mc26.3neoforge.jar",
+        "size": 2450372,
+        "sha1": "f8aed8896b25c9fcd205aa22663ca3383c03b56d",
+        "sha512": "0bd481f1c29ec86a82a366fcdc63118eacd952638637142f62d98afa1be65cef903878aadb8ef99fd1b93b04a4a3b0af33e6395b6fa9c510b17574849c520fa5"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-furniture-3.4.2-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge_furniture.rs",
+        "name": "furniture_jar_registers"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Lights and Lamps",
+      "modrinth": {
+        "project": "w4an97C2",
+        "version": "qpLnrKeQ",
+        "number": "1.1.5"
+      },
+      "file": {
+        "name": "mcw-lights-1.1.5-mc26.3neoforge.jar",
+        "size": 547749,
+        "sha1": "1f438e1db831fb823e69b9d61bd7c0ebe22dff69",
+        "sha512": "7459538a72038ece0b5a548d89e1f607d982810d527dee9b740ecede2f61c49bd1ae8dd8ac005481ba32ee62fb60824c226734517090200e2023dc23e5e7f0c5"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-lights-1.1.5-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "lights_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Paths and Pavings",
+      "modrinth": {
+        "project": "VRLhWB91",
+        "version": "hQ1wZDL5",
+        "number": "1.1.1"
+      },
+      "file": {
+        "name": "mcw-paths-1.1.1-mc26.3neoforge.jar",
+        "size": 794508,
+        "sha1": "effd47b9815335b7865981df851486729b3b32e6",
+        "sha512": "20b729449968ef5029145404514605cb4586c44c2d0d5d614e1cad69b41fe529b463bea3d4480c1914d2a8f6dab34f16e178a68cccca13e2db046640c43e37a4"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-paths-1.1.1-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "paths_registered"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Roofs",
+      "modrinth": {
+        "project": "B8jaH3P1",
+        "version": "BvcpY8hI",
+        "number": "2.3.2"
+      },
+      "file": {
+        "name": "mcw-roofs-2.3.3-mc26.3neoforge.jar",
+        "size": 1888948,
+        "sha1": "14fb52bc9034125968b42535df54baa95c3b4fbe",
+        "sha512": "e607af4a23d235708c217f2f6e9d619c78e5900e83f1bfc975eba2120b5c90e3442ded5d4edaf041facb0a8406259e51a47f18224fd0fa915b9ca18f62ee71c0"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-roofs-2.3.3-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "roofs_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Stairs",
+      "modrinth": {
+        "project": "iP3wH1ha",
+        "version": "SxwPujmc",
+        "number": "1.0.2"
+      },
+      "file": {
+        "name": "mcw-stairs-1.0.2-mc26.3neoforge.jar",
+        "size": 570249,
+        "sha1": "49ab328d21f5c3aed88e2525cf51ff4906d72729",
+        "sha512": "ee0962cf6fa6545ac94820bbeb38c01e0ff4a438a5abc867f5ecc36ce65aee080bab79eb424222f1ef7f780751ea0099be96f062daefcc793b5773abcd029f34"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-stairs-1.0.2-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "stairs_jar_works"
+      }
+    },
+    {
+      "kind": "mod",
+      "name": "Macaw's Trapdoors",
+      "modrinth": {
+        "project": "n2fvCDlM",
+        "version": "H4y0vycd",
+        "number": "1.1.5"
+      },
+      "file": {
+        "name": "mcw-trapdoors-1.1.5-mc26.3neoforge.jar",
+        "size": 716776,
+        "sha1": "2f1a00e69045f8beae11a866e2bd54873b8d3bf5",
+        "sha512": "7c7407796510f585c2493e885bbe6d8ff1f574d5eec4bcfc1c283392ee800d20241def0ff2aa371697be118d4a87847ceb2b6cd07273765027a768b3b1c2e7b5"
+      },
+      "install": {
+        "dir": "mods",
+        "name": "mcw-trapdoors-1.1.5-mc26.3neoforge.jar"
+      },
+      "support": "bridge",
+      "test": {
+        "file": "crates/jvmbridge/tests/integration/jar_compat_bridge.rs",
+        "name": "trapdoors_place_and_open"
+      }
+    },
+    {
+      "kind": "datapack",
+      "name": "Factory Mechanics",
+      "modrinth": {
+        "project": "4kdCtzAu",
+        "version": "Q4LKWk8A",
+        "number": "1.0.1+mod"
+      },
+      "file": {
+        "name": "factory-mechanics-1.0.1.jar",
+        "size": 491260,
+        "sha1": "0af17c0d807f7a15e23b6b63a853e6c07874b980",
+        "sha512": "ac40a1597e832ff509627789f03538fd1e84b36d7889fdfecf4e139acf3bbc920e1f71a9bf8ed5d88a61e8e4f0a74e2be2ff4e08d96b64a8c11384e062982b0b"
+      },
+      "install": {
+        "dir": "datapacks",
+        "name": "factory-mechanics-1.0.1.zip"
+      },
+      "support": "data",
+      "test": {
+        "file": "crates/sim/tests/integration_mods/jar_factory_mechanics.rs",
+        "name": "every_function_parses"
+      }
+    },
+    {
+      "kind": "datapack",
+      "name": "Katters Structures",
+      "modrinth": {
+        "project": "V6LLU8Gf",
+        "version": "bP2y02HM",
+        "number": "2.9-mod"
+      },
+      "file": {
+        "name": "Katters Structures v2.9.jar",
+        "size": 5523292,
+        "sha1": "36db7fb36d95e6b8d3c700ff65936064edef46fd",
+        "sha512": "c0e9fd325486a9eafafd4ef504b9307548e836bb2ca7cdc5cefb21d2bf1d017343c9bd44df3af28983921e05ad2c1a330b6e70778eb604981e09c4804d750e92"
+      },
+      "install": {
+        "dir": "datapacks",
+        "name": "Katters Structures v2.9.zip"
+      },
+      "support": "data",
+      "test": {
+        "file": "crates/structure/tests/integration/jar_structure_templates.rs",
+        "name": "every_jar_template_matches_vanilla"
+      }
+    },
+    {
+      "kind": "shader",
+      "name": "BSL Shaders",
+      "modrinth": {
+        "project": "Q1vvjJYV",
+        "version": "7va59jcf",
+        "number": "10.1.10"
+      },
+      "file": {
+        "name": "BSL_v10.1.10.zip",
+        "size": 1137708,
+        "sha1": "c9e4e5a1b3be923201347335a8e3fbd152b4147e",
+        "sha512": "006d309d1283ba95da1f8b6f85f882c8558e33c44f32b625b4e68a0002179b76d99181716d20081239e221f78e66787c395828abc81b0f28080e89895db8b277"
+      },
+      "install": {
+        "dir": "shaderpacks",
+        "name": "BSL_v10.1.10.zip"
+      },
+      "support": "data",
+      "test": {
+        "file": "crates/shaderpack/tests/integration/jar_shaderpack_verified.rs",
+        "name": "bsl_translates"
+      }
+    },
+    {
+      "kind": "shader",
+      "name": "Complementary Shaders - Reimagined",
+      "modrinth": {
+        "project": "HVnmMxH1",
+        "version": "fokAwHpM",
+        "number": "r5.10.1"
+      },
+      "file": {
+        "name": "ComplementaryReimagined_r5.10.1.zip",
+        "size": 567666,
+        "sha1": "7fc947d1e7032616e39d6adf8a7c5e6fc171b807",
+        "sha512": "0dd864b05e7682b7321111ffce667b7599bf61f8e99a53790a5fd6911cd16809e4b8f381b5d6b316e930e14eafafe1eb8b6e69a99c51459f931078edb224321e"
+      },
+      "install": {
+        "dir": "shaderpacks",
+        "name": "ComplementaryReimagined_r5.10.1.zip"
+      },
+      "support": "data",
+      "test": {
+        "file": "crates/shaderpack/tests/integration/jar_shaderpack_verified.rs",
+        "name": "complementary_translates"
+      }
+    }
+  ]
+}

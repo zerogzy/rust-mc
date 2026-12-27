@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
-use protocol::{GameProfile, Property, Uuid};
+use protocol::{GameProfile, Property};
 use serde_json::{Value, json};
 
 use crate::api::{Api, Error, Meta, ProfileName, Session};
@@ -151,7 +151,8 @@ impl Login {
                 access: Secret::new(text("accessToken")?),
                 client: Secret::new(text("clientToken")?),
                 profile: GameProfile {
-                    id: p.get("id")?.as_str()?.parse::<Uuid>().ok()?,
+                    // 启动器写的可能不带连字符
+                    id: crate::api::parse_uuid(p.get("id")?.as_str()?)?,
                     name: p.get("name")?.as_str().filter(|n| protocol::is_valid_player_name(n))?.to_owned(),
                     properties: textures.into_iter().collect(),
                 },
