@@ -511,16 +511,6 @@ fn mods_arg() -> Option<String> {
     None
 }
 
-/// `--mods` 后面的模组 id 列表（逗号分隔）。一个 id 都没有（参数在命令行末尾、写成 `--mods ""`）时报错：
-/// 什么都不装又不提示，跑分对照时容易测错对象。
-fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
-    let v: Vec<&str> = s.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-    if v.is_empty() {
-        return Err("--mods 后面要跟模组 id，用逗号分隔（例如 --mods incontrol）".into());
-    }
-    Ok(v)
-}
-
 fn parse_args() -> Args {
     let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
@@ -7679,7 +7669,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     paths::init()?;
     // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
-    let only: Option<Vec<&str>> = match only.as_deref().map(parse_mods).transpose() {
+    let only: Option<Vec<&str>> = match only.as_deref().map(modlist::parse_mods).transpose() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("模组加载失败：{e}");
@@ -7945,7 +7935,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
 
 #[cfg(test)]
 mod mods_arg_tests {
-    use super::parse_mods;
+    use modlist::parse_mods;
 
     #[test]
     fn empty_list_is_an_error() {
