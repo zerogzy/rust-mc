@@ -402,7 +402,7 @@ impl Server {
         }
     }
 
-    pub(crate) fn send_to_all<T:std::any::Any + Send + Sync>(&self, packet: T) {
+    pub(crate) fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
         let packet: AnyPacket = Arc::new(packet);
         for p in &self.players {
             let _ = p.connection.send_any(packet.clone());
