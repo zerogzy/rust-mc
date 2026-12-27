@@ -713,6 +713,7 @@ dependencies = [
  "sha1",
  "shaderpack",
  "sim",
+ "sophisticatedbackpacks",
  "ureq",
  "windows-sys 0.61.2",
  "winit",

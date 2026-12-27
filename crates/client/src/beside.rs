@@ -44,11 +44,7 @@ pub const GAPS: &[(&str, &str)] = &[
     ("immersiveengineering", "电压表"),
     // 投影仪右键打不开
     ("immersivepetroleum", "随身界面"),
-    // 指着蜂箱时的三行字总说 0 只
-    ("farmers_dislikes", "蜂箱"),
-    // 右键和按键打开的背包。debase 说已经做了，复查过再删
-    ("sophisticatedbackpacks", "背包"),
-    // 搬不起来。debase 说已经做了，复查过再删
+    // 搬得起来，可是手里看不见搬着的东西：玩家身上的附件还不发给客户端（`AttachmentBuilder::sync`）
     ("carryon", "搬东西"),
 ];
 

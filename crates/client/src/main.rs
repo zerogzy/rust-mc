@@ -313,6 +313,8 @@ mod scenario_effortless_net;
 #[cfg(test)]
 mod scenario_farmers_dislikes;
 #[cfg(test)]
+mod scenario_mod_gaps;
+#[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
 mod scenario_net_screens;
