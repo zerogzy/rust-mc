@@ -2,12 +2,12 @@
 
 ## 1. 实现和测试
 
-- [ ] 1.1 `BlockEntityType::synced`，没登记的只发有几格。验证：`cargo test -p sim -p server -p modtest`。
-- [ ] 1.2 场景测试「模组的容器」。验证：`cargo test -p client scenario_block_entity`。
-- [ ] 1.3 变异检查：没登记的也整份发，「模组的容器」应失败。写进 `review.md`。
+- [x] 1.1 `BlockEntityType::synced`，没登记的只发有几格。验证：`cargo test -p sim -p server -p modtest`。
+- [x] 1.2 场景测试「模组的容器」。验证：`cargo test -p client scenario_block_entity`。
+- [x] 1.3 变异检查：没登记的也整份发，「模组的容器」应失败。写进 `review.md`。
 
 ## 2. 收尾
 
-- [ ] 2.1 自查，写 `review.md`、`debt.md`。
-- [ ] 2.2 合最新的车头或 main，单项测试过。
-- [ ] 2.3 归档，推送，报头；写收尾说明。
+- [x] 2.1 自查，写 `review.md`、`debt.md`。
+- [x] 2.2 合最新的车头或 main，单项测试过。
+- [x] 2.3 归档，推送，报头；写收尾说明。
