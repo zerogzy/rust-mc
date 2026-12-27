@@ -61,11 +61,23 @@ impl DedicatedServer {
     /// 办玩家发来的聊天、命令和补全。
     pub(super) fn requests(&mut self) {
         let was_stopping = self.state.stop_at.is_some();
+        self.guard_spawn();
         self.server.requests_on(&mut self.level.game, &mut self.level.edit, Some(&mut self.state));
         if !was_stopping {
             self.state.stop_at = self.state.stop_at.map(|at| at + STOP_NOTICE);
         }
         self.after_commands();
+    }
+
+    /// 出生点附近谁不能动（`isUnderSpawnProtection`）：一个管理员也没有时不保护。
+    fn guard_spawn(&mut self) {
+        let radius = self.state.properties.spawn_protection;
+        let game = &mut self.level.game;
+        let area = game.world_spawn.map(|at| (at, radius)).filter(|_| radius > 0 && !self.state.player_list.ops.is_empty());
+        for p in &self.state.online {
+            let guard = area.filter(|_| !self.state.player_list.ops.contains(&p.profile));
+            game.as_player(p.id, |g| g.hands_on.guard = guard);
+        }
     }
 
     /// 冲刺完了：说在日志里，也告诉在线的管理员（`finishTickSprint` 以服务器的名义 `sendSuccess(…, true)`）。

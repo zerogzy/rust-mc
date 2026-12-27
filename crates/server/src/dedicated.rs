@@ -31,6 +31,7 @@ pub use self::level::WorldSetup;
 use crate::Server;
 use crate::chat;
 use crate::console::Console;
+use crate::limits::Limits;
 use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
@@ -153,6 +154,7 @@ impl DedicatedServer {
         config.limits.idle_timeout = config.limits.idle_timeout.min(tuning.timeouts.read);
         // 满员由登录检查管，那里才知道谁能绕过；这里只防连接太多
         config.max_connections += properties.max_players.max(0) as usize;
+        config.max_connections_per_ip = usize::try_from(properties.rmc_max_connections_per_ip).ok().filter(|&n| n > 0);
         if properties.rmc_quic {
             config.quic = Some(QuicBind { addr: address(properties.server_port)?, identity });
         }
@@ -238,6 +240,11 @@ impl DedicatedServer {
         }
         let mut server = Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?;
         server.broadcast = Some(state.properties.entity_broadcast_range_percentage);
+        server.limits = Limits {
+            chat: state.properties.chat_spam_threshold_seconds,
+            command: state.properties.command_spam_threshold_seconds,
+            packets: state.properties.rate_limit,
+        };
         let mut level = level;
         if state.properties.rmc_share_seed {
             server.chunks.offer = level.recipe.take().map(Offer::new);
@@ -337,6 +344,12 @@ impl DedicatedServer {
         if let Some(p) = self.server.players.iter_mut().find(|p| p.connection == connection) {
             p.id = Some(id);
         }
+        let no_flight = !self.state.properties.allow_flight;
+        self.level.game.as_player(id, |g| {
+            if let Some(walk) = &mut g.walks {
+                walk.no_flight = no_flight;
+            }
+        });
         let mode = self.level.game.body_of(id).map_or(GameMode::Survival, |p| p.mode);
         let _ = connection.send(self.state.login_packet(id, mode));
         self.state.joined(connection, profile, information.allows_listing, id);

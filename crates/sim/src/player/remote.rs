@@ -9,6 +9,11 @@ pub const REST: DVec3 = DVec3::new(0.0, -0.0784, 0.0);
 /// 走不通的横向差多少才算（`movedDist > 0.0625`，距离的平方）。
 const WRONG: f64 = 0.0625;
 
+/// 重力是 `gravity` 的东西许可浮多少刻。
+pub fn most_floating(gravity: f64) -> u32 {
+    if gravity < 1.0e-5 { u32::MAX } else { (80.0 * (0.08 / gravity).max(1.0)).ceil() as u32 }
+}
+
 impl Player {
     /// 一刻。`walk` 把这一刻报来的几步走完（[`Player::moved_to`]），别的照 [`Player::tick`]。
     pub fn remote_tick<W: Blocks>(&mut self, w: &W, keys: Keys, walk: impl FnOnce(&mut Self)) {
@@ -66,6 +71,16 @@ impl Player {
         self.smooth_view();
         // 水流推人也由客户端算
         self.delta = REST;
+    }
+
+    /// 不许飞却没有东西托着（`clientIsFloating`）。往下掉的也算：原版判断之前 `yDist` 总是清成 0。
+    pub fn floats<W: Blocks>(&self, w: &W) -> bool {
+        !self.no_physics() && !self.may_fly() && self.gliding == 0 && collide::only_air_around(w, &self.bbox())
+    }
+
+    /// 浮多少刻就踢（`getMaximumFlyingTicks`）。
+    pub fn most_floating(&self) -> u32 {
+        most_floating(self.pull())
     }
 
     /// 他张开了鞘翅（`ServerPlayer.tryToStartFallFlying`）。

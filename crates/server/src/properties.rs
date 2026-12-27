@@ -54,7 +54,11 @@ pub struct DedicatedServerProperties {
     pub enforce_secure_profile: bool,
     pub max_tick_time: i64,
     pub network_compression_threshold: i32,
+    /// 平均每秒最多收一个人几个包，0 不限。
     pub rate_limit: i32,
+    /// 刷屏的踢出：每条算一秒，攒到这么多秒；0 不限。
+    pub chat_spam_threshold_seconds: i32,
+    pub command_spam_threshold_seconds: i32,
     /// WebSocket 听哪个端口；空的不听（文件里写 `-1`）。
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
@@ -63,6 +67,8 @@ pub struct DedicatedServerProperties {
     /// Cloudflare 可以用 `CF-Connecting-IP`。
     pub rmc_real_ip_header: String,
     pub rmc_quic: bool,
+    /// 一个地址最多几条连接，0 不限。
+    pub rmc_max_connections_per_ip: i32,
     /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
     /// 把世界的种子发给客户端，让他们自己生成地形（openspec 变更 gen-handshake）。
@@ -132,6 +138,8 @@ impl DedicatedServerProperties {
             max_tick_time: s.get("max-tick-time", |v| v.parse::<i64>().ok(), i64::to_string, 60_000),
             network_compression_threshold: s.int("network-compression-threshold", 256),
             rate_limit: s.int("rate-limit", 0),
+            chat_spam_threshold_seconds: s.int("chat-spam-threshold-seconds", 10),
+            command_spam_threshold_seconds: s.int("command-spam-threshold-seconds", 10),
             rmc_websocket_port: s.get(
                 "rmc-websocket-port",
                 |v| if v == "-1" { Some(None) } else { parse_port(v).map(Some) },
@@ -155,6 +163,7 @@ impl DedicatedServerProperties {
                 "X-Forwarded-For".to_owned(),
             ),
             rmc_quic: s.boolean("rmc-quic", true),
+            rmc_max_connections_per_ip: s.int("rmc-max-connections-per-ip", 0),
             rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
             rmc_share_seed: s.boolean("rmc-share-seed", false),
         }
@@ -434,7 +443,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 41);
+        assert_eq!(keys.len(), 44);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -449,6 +458,9 @@ mod tests {
             "level-seed=",
             "entity-broadcast-range-percentage=100",
             "rmc-share-seed=false",
+            "chat-spam-threshold-seconds=10",
+            "command-spam-threshold-seconds=10",
+            "rmc-max-connections-per-ip=0",
             // 值里的冒号写出来带反斜杠，同 `Properties.store`
             "level-type=minecraft\\:normal",
             "generator-settings={}",

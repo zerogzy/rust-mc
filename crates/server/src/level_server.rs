@@ -6,6 +6,7 @@ use crate::chat::{self, Request};
 use crate::effects;
 use crate::hands::Heard;
 use crate::lan::Lan;
+use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
@@ -27,8 +28,8 @@ use protocol::{
     ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::collide::Blocks;
-use sim::commands::ServerHost;
-use sim::hooks::command::{Feedback, Text};
+use sim::commands::{NameAndId, ServerHost};
+use sim::hooks::command::{ChatFormatting, Feedback, Text};
 use sim::hooks::{But, Hooks, PayloadTarget, PayloadValue};
 use sim::uses::Menu;
 use std::sync::Arc;
@@ -57,11 +58,18 @@ pub struct ServerPlayer {
     aimed: f64,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
+    /// 说得多快、发包多快。
+    load: Load,
     /// 他的脚步声和裂纹，告诉别人用。
     heard: Heard,
 }
 
 impl ServerPlayer {
+    fn kick(&mut self, reason: &'static str) {
+        self.load.kicked = true;
+        self.connection.disconnect(Component::translatable(reason));
+    }
+
     /// 轮到他时跑 `f`；不在 `Game` 里的就按房主跑。
     fn turn<R>(&self, game: &mut Game, f: impl FnOnce(&mut Game) -> R) -> Option<R> {
         match self.id {
@@ -101,6 +109,8 @@ pub struct Server {
     pub(crate) guests: crate::guests::Guests,
     /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人；局域网来客照 100）。
     pub broadcast: Option<i32>,
+    /// 刷屏、发包的上限（openspec 变更 server-limits），只有专用服务器设。
+    pub limits: Limits,
 }
 
 /// 单人：都放行。
@@ -137,6 +147,7 @@ impl Server {
             to_local: Vec::new(),
             guests: Default::default(),
             broadcast: None,
+            limits: Limits::default(),
         })
     }
 
@@ -188,6 +199,9 @@ impl Server {
             let e = match got {
                 Inbound::Event(e) => e,
                 Inbound::Payload(from, got) => {
+                    if let Some(p) = self.players.iter_mut().find(|p| p.connection == from) {
+                        p.load.packet();
+                    }
                     self.inbox.push((from, Incoming::Payload(got)));
                     continue;
                 }
@@ -195,10 +209,13 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), heard: Heard::default() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
+                    if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
+                        p.load.packet();
+                    }
                     if let Some(r) = packet.get::<ServerboundChunkBatchReceived>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
                             p.seen.chunk.sender.acknowledged(r.desired_chunks_per_tick);
@@ -263,10 +280,14 @@ impl Server {
         }
         for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
-            let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
+            let Some(p) = self.players.iter_mut().find(|p| p.connection == from).filter(|p| !p.load.kicked) else { continue };
             let request = match incoming {
                 Incoming::Say(request) => request,
                 Incoming::Act(up) => {
+                    // 往外丢得太快的不理（`handleSetCreativeModeSlot`）
+                    if matches!(up.action, Action::SetCreativeModeSlot { slot_num: ..0, item: Some(_) }) && !p.load.drop_item() {
+                        continue;
+                    }
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match up.action {
                             Action::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
@@ -306,6 +327,11 @@ impl Server {
                             if let Some(action) = play::accept(g, action, seen, &*w) {
                                 g.act(action, w);
                             }
+                            if let Some(at) = g.hands_on.refused.take() {
+                                let at = format!("{}, {}, {}", at.x, at.y, at.z);
+                                let content = Component::translatable_with("build.spawn_protection", [at]).with_color(ChatFormatting::Red.rgb());
+                                let _ = from.send(ClientboundSystemChat { content, overlay: true });
+                            }
                         });
                     }
                     // 没做的也确认，客户端才会换回去
@@ -340,7 +366,9 @@ impl Server {
                     if let Some(h) = &mut host {
                         h.log(Text::literal(&said.to_string()));
                     }
+                    let ok = p.load.chat(self.limits);
                     self.send_to_all(chat::system(said));
+                    self.spammed(ok, &from, &mut host);
                 }
                 (Request::Command(_), None) => {
                     let _ = from.send(chat::system(chat::feedback(&Feedback::Failure(Text::translatable("command.unknown.command", &[])))));
@@ -349,6 +377,7 @@ impl Server {
                     let _ = from.send(chat::suggestions(id, &command, Vec::new()));
                 }
                 (Request::Command(line), Some(who)) => {
+                    let ok = p.load.command(self.limits);
                     // 之前函数说的话不能排到这条命令后面
                     self.chat(game);
                     let server: Option<&mut dyn ServerHost> = match &mut host {
@@ -360,12 +389,22 @@ impl Server {
                     for f in &feedback {
                         let _ = from.send(chat::system(chat::feedback(f)));
                     }
+                    self.spammed(ok, &from, &mut host);
                 }
                 (Request::Suggestions { id, command }, Some(who)) => {
                     let list = game.as_player(who, |g| g.completions(command.strip_prefix('/').unwrap_or(&command)));
                     let _ = from.send(chat::suggestions(id, &command, list.unwrap_or_default()));
                 }
             }
+        }
+    }
+
+    /// `ok` 是假的就踢了他，管理员不踢（`detectRateSpam`）。
+    fn spammed(&mut self, ok: bool, who: &ConnectionHandle, host: &mut Option<&mut dyn ServerHost>) {
+        let Some(p) = self.players.iter_mut().find(|p| !ok && p.connection == *who) else { return };
+        let me = NameAndId { id: p.profile.id.0, name: p.profile.name.clone() };
+        if !host.as_mut().is_some_and(|h| h.is_op(&me)) {
+            p.kick("disconnect.spam");
         }
     }
 
@@ -499,6 +538,11 @@ impl Server {
 
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &mut Game) {
+        for p in &mut self.players {
+            if !p.load.tick(self.limits) {
+                p.kick("disconnect.exceeded_packet_rate");
+            }
+        }
         self.compare(game, true, false);
     }
 
@@ -603,7 +647,13 @@ impl Server {
     pub fn send_positions(&mut self, game: &mut Game) {
         for p in &mut self.players {
             let Some(id) = p.id else { continue };
-            game.as_player(id, |g| walk::send(g, &p.connection));
+            let over = game.as_player(id, |g| {
+                walk::send(g, &p.connection);
+                g.walks.as_ref().is_some_and(|w| w.floated_too_long())
+            });
+            if over == Some(true) && !p.load.kicked {
+                p.kick("multiplayer.disconnect.flying");
+            }
         }
     }
 
