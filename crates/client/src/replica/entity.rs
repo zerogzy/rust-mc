@@ -325,7 +325,8 @@ impl Entities {
             self.shift(p.entity_id, [0.0; 3], Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundRotateHead>() {
             if let Some(b) = self.body(p.entity_id) {
-                b.look(p.y_head_rot);
+                // 收到的在 ±180 以内；挑离现在最近的一圈，转过去时数接得上
+                b.look(b.turn[1] + wrap(p.y_head_rot - b.turn[1]));
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
