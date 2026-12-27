@@ -3,13 +3,13 @@
 
 use glam::IVec3;
 use sim::item::Stack;
-use sim::level::Level;
 use sim::tech::{ItemData, Rs, Tk, item_data, tk};
 use world::BlockId;
 use world::blocks::reg;
 
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
+use crate::replica::block_entity::BlockEntities;
 
 const WHITE: u32 = 0xFFFF_FFFF;
 
@@ -83,10 +83,10 @@ fn time(g: &Gui, ticks: i32) -> String {
 }
 
 /// 指着的方块的说明。`face` = 点中的面，`hit` = 点中的位置（相对方块）。
-pub fn block_lines(g: &mut Gui, lv: &Level, p: IVec3, id: BlockId, face: usize, hit: glam::DVec3, held: Option<Stack>) -> Vec<Line> {
+pub fn block_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, face: usize, hit: glam::DVec3, held: Option<Stack>) -> Vec<Line> {
     let name = held.map_or("", |s| s.name());
     let (hammer, screwdriver) = (name == "hammer", name == "screwdriver");
-    let be = lv.entities.get(&p);
+    let be = seen.get(p);
     let v = be.and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
     let prop = |k: &str| reg().get(id, k).unwrap_or("none");
     let dir = |d: usize| world::blocks::DIR_NAMES[d];
@@ -101,7 +101,7 @@ pub fn block_lines(g: &mut Gui, lv: &Level, p: IVec3, id: BlockId, face: usize, 
         Tk::GasGen if fluid_item(held) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
         Tk::AutoLube if fluid_item(held) => {
             let m = if prop("slave") == "true" { p - IVec3::Y } else { p };
-            vec![fluid_line(g, lv.entities.get(&m).and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))]
+            vec![fluid_line(g, seen.get(m).and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))]
         }
         Tk::Barrel { .. } if fluid_item(held) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
         Tk::Barrel { .. } if hammer && face / 2 == 1 => sides(g, "desc.immersiveengineering.info.blockSide.connectFluid.", prop(dir(face)), prop(dir(opp))),
@@ -144,24 +144,24 @@ pub fn block_lines(g: &mut Gui, lv: &Level, p: IVec3, id: BlockId, face: usize, 
                 _ => Vec::new(),
             }
         }
-        _ => mb_lines(g, lv, p, id, held),
+        _ => mb_lines(g, seen, p, id, held),
     }
 }
 
 /// MBOverlayText：货架（起了名字的箱子）、金属罐（拿着能装液体的东西看液体）。
-fn mb_lines(g: &mut Gui, lv: &Level, p: IVec3, id: BlockId, held: Option<Stack>) -> Vec<Line> {
+fn mb_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, held: Option<Stack>) -> Vec<Line> {
     use sim::tech::machine::{Mb, mb_of};
     let Some(mb) = mb_of(id) else { return Vec::new() };
     let Some((m, here)) = sim::tech::multiblock::mb_locate(p, id) else { return Vec::new() };
     match mb {
         Mb::Shelf if here.y >= 1 => {
             let i = sim::tech::crates::crate_index(here);
-            match lv.entities.get(&m).and_then(|b| b.items.get(i).copied().flatten()) {
+            match seen.get(m).and_then(|b| b.items.get(i).copied().flatten()) {
                 Some(s) if s.title != 0 => vec![plain(sim::item::title_text(s.title).to_string())],
                 _ => Vec::new(),
             }
         }
-        Mb::Tank if fluid_item(held) => vec![fluid_line(g, lv.entities.get(&m).and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
+        Mb::Tank if fluid_item(held) => vec![fluid_line(g, seen.get(m).and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
         _ => Vec::new(),
     }
 }
@@ -353,14 +353,14 @@ fn support_bounds(id: BlockId) -> Option<[f32; 6]> {
 
 /// renderAdditionalBlockBounds：锤子看旋转台（转向箭头）、拿着传送带看上下面（象限叉 + 箭头）、潜行拿锤子看栈道顶面（叉）。
 #[allow(clippy::too_many_arguments)]
-pub fn world(lv: &Level, p: IVec3, id: BlockId, face: usize, point: glam::DVec3, held: Option<Stack>, shift: bool, ticks: u64, cam: glam::DVec3) -> World {
+pub fn world(seen: &BlockEntities, p: IVec3, id: BlockId, face: usize, point: glam::DVec3, held: Option<Stack>, shift: bool, ticks: u64, cam: glam::DVec3) -> World {
     use glam::{DVec3, Mat4, Vec3};
     let mut out = World::default();
     let name = held.map_or("", |s| s.name());
     let base = (p.as_dvec3() - cam).as_vec3();
     // 旋转台
     if tk(id) == Tk::Turntable && name == "hammer" {
-        let v0 = lv.entities.get(&p).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[0]);
+        let v0 = seen.get(p).and_then(|b| b.tech.as_ref()).map_or(0, |t| t.v[0]);
         let rot = sim::tech::batcher::turntable_rot(id, v0, face);
         if rot != 0 {
             let side = match face {

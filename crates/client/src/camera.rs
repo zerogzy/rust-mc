@@ -642,9 +642,10 @@ impl Controller {
         fx.show(self.replica.effects.take(), eye);
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
-        fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
-        crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
-        crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
+        let seen = &self.replica.block_entities;
+        fx.home.tick(seen, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
+        crate::ambient::tick(&*w, &self.game.lv, seen, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ieanim::tick(&self.game.lv, seen, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }
 
     /// 权威一侧走完一刻以后枪的事：表现、准星、锁定、打印机。
@@ -654,7 +655,7 @@ impl Controller {
         let seen = self.game.ticks as f64;
         self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
-        self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
+        self.guns.printers.tick(now, &self.replica.block_entities, &*w, &self.game.player);
         if self.guns.printers.working() {
             fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
         }
