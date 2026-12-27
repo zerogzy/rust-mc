@@ -52,18 +52,27 @@ impl Edits<'_> {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         for (x, z) in columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
-            let mask = self.world.growing(x, z);
-            if mask == 0 || !self.world.loaded(x, z) {
+            let world = self.world;
+            let cells = world.growing_cells(x, z);
+            let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
+            if mask == 0 || !world.loaded(x, z) {
                 continue;
             }
+            let mut cells = cells.map(|g| g.sections());
             for i in 0..self.height.sections() {
                 if mask >> i & 1 == 0 {
                     continue;
                 }
+                let cells = cells.as_mut().and_then(|c| c.next()).map(|(_, c)| c);
                 let sy = self.height.section_y(i);
                 for _ in 0..speed {
                     let r = self.lv.random();
-                    let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
+                    let at = [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize);
+                    let p = IVec3::new(x * 16 + at[0] as i32, sy * 16 + at[1] as i32, z * 16 + at[2] as i32);
+                    // 绝大多数挑到的不会变，看一位就跳过；这一刻里刚改过的那份位图还不知道
+                    if cells.is_some_and(|c| !world::growing::has(c, world::idx(at[0], at[1], at[2])) && self.edited(p).is_none()) {
+                        continue;
+                    }
                     let id = self.get(p);
                     if reg().state(id).flag(flag::RANDOM_TICK) {
                         self.random_tick(p, id);
