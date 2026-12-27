@@ -274,8 +274,9 @@ impl Edits<'_> {
         }
         if s != id {
             self.set(p, s);
+            // 只在样子变了时再看一遍：无条件叫自己会停不下来
+            self.lv.mark(p);
         }
-        self.lv.mark(p);
     }
 
     /// onNeighborBlockChange（不知道是哪面变了：六面都看）。
