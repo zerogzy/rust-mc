@@ -3,8 +3,11 @@
 //! 全部照原版 26.3 的源码写（反编译源码在 `rust-mc\reference\原版源码-26.3\`），
 //! 每个函数注释里写了对应的原版方法。
 
-pub mod armor;
+// 排在最前面：里面的宏 `texts!` 后面的模块要用
+#[macro_use]
+pub mod text;
 pub mod anvil;
+pub mod armor;
 pub mod attach;
 pub mod attribute;
 pub mod behavior;

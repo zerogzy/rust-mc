@@ -111,6 +111,11 @@ mod tests {
         let names = m.models();
         assert!(names[now.parts[1].model].ends_with("left_fluid"), "{}", names[now.parts[1].model]);
         assert_ne!(m.look(&s, true).parts[0].model, now.parts[0].model, "背在身上没有背带");
+        // 变回默认的也是照着来
+        looks.update(false, vec![(3, Look::default())]);
+        assert_eq!(m.look(&s, false), was);
+        looks.update(false, vec![(3, Look { tanks: [Some((1, 0.3)), None], ..Default::default() })]);
+        assert_ne!(m.look(&s, false), was);
         // 退出再进别的世界，编号是新的
         looks.update(true, vec![]);
         assert_eq!(m.look(&s, false), was);

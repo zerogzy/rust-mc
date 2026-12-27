@@ -238,7 +238,7 @@ impl Hands {
                 if h.pocket {
                     crate::cc_hand::in_hand(out, h.gui, h.lv, h.tag, m, &to_world);
                 } else {
-                    h.maps.in_hand(out, h.gui, h.lv, h.tag, m, &to_world, light, p);
+                    h.maps.in_hand(out, h.gui, h.seen, h.tag, m, &to_world, light);
                 }
             }
             Some(id) => {
@@ -334,6 +334,7 @@ pub struct HeldMap<'a> {
     pub lv: &'a sim::level::Level,
     pub gui: &'a mut crate::gui::Gui,
     pub maps: &'a mut crate::things::Maps,
+    pub seen: &'a crate::replica::maps::Pictures,
 }
 
 /// 一条胳膊（renderRightHand / renderLeftHand）：resetPose 后 zRot = ±0.1，袖子外扩 0.25。side = 1 右、−1 左。

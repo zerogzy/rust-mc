@@ -3,7 +3,7 @@
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
 use crate::curio::Worn;
-use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
 use modapi::client::render::RenderContent;
 use protocol::game::types::GameType;
@@ -72,7 +72,7 @@ pub struct Controller {
     /// 带参数的提示（后来的盖掉前面的）。
     pub note: Option<(&'static str, Vec<String>)>,
     /// 权威一侧开了随身的界面、要关掉开着的界面，等 `App` 取走。
-    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<String>)>,
+    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<sim::text::Text>)>,
     pub close: bool,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],
@@ -184,7 +184,7 @@ impl Controller {
     }
 
     /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Self::predict`] 里发了；
-    /// 还没有包的（老界面、枪）丢掉。
+    /// 老界面的走 `rmc:ui_act`；还没有包的（精妙背包的界面）丢掉。
     fn send_actions(&mut self) {
         let Some(out) = &mut self.game.hands_on.outbox else { return };
         let inventory = &mut self.replica.inventory;
@@ -196,6 +196,9 @@ impl Controller {
             if let Some(p) = server::action::write(&a, inventory.state_id, &self.game.lv) {
                 // 发不出去的已经断了
                 let _ = self.local.connection.send_any(p);
+                inventory.sent(&a);
+            } else if let ::game::Action::Ui(u) = &a {
+                server::payloads::send_ui_from(self.local.connection.handle(), u.clone(), &self.game.lv);
                 inventory.sent(&a);
             }
         }
@@ -210,11 +213,15 @@ impl Controller {
         }
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.screens.shadow(&mut self.game);
+        self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }
 
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
-    pub fn set_lan(&mut self, options: server::LanOptions) {
+    /// `recipe` = 地形怎么来的，发给来客；None 是不给。
+    pub fn set_lan(&mut self, options: server::LanOptions, recipe: Option<server::world::recipe::Recipe>) {
+        self.local.server.chunks.offer = recipe.map(server::world::recipe::Offer::new);
         let lan = server::Lan::new(options);
         self.local.server.lan = Some(lan.clone());
         self.game.lan.host = Some(Box::new(lan));
@@ -379,6 +386,12 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
+    /// `MouseHandler.turnPlayer`：鼠标位移乘上它再交给 `Player::turn`。
+    fn turn_scale(&self) -> f64 {
+        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
+        ss * ss * ss * 8.0
+    }
+
     /// 局域网来客进出世界，每帧一次，在 [`Self::frame`] 之前；离开的要写存档，所以由拿着存档的调
     /// （openspec 变更 lan-guests）。`view` = 来客最多看多远。
     pub fn admit(&mut self, save: Option<&mut crate::save::Save>, w: &mut impl crate::interact::EditWorld, view: i32) {
@@ -394,8 +407,8 @@ impl Controller {
         let n = ((self.acc / tick) as u32).min(10);
         for _ in 0..n {
             self.local.receive(&mut self.game, w);
-            let mut t = self.game.tick(w, &mut ::game::NoHost::default());
-            server::action::opened(&mut self.game, w, &t.others);
+            let mut t = self.game.tick(w, &mut ::game::NoHost);
+            self.local.opened.extend(server::action::opened(&mut self.game, w, &t.others));
             self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
             self.world_ticked(&mut t, w, fx);
         }
@@ -404,9 +417,7 @@ impl Controller {
 
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        // MouseHandler.turnPlayer
-        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
-        let sens = ss * ss * ss * 8.0;
+        let sens = self.turn_scale();
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
@@ -458,13 +469,13 @@ impl Controller {
                 }
                 let mut ticked = {
                     let Self { game, interact, keys, predictor, .. } = self;
-                    let mut host = Local { interact, keys: *keys, env: None };
                     if self.local.remote {
                         let events = std::mem::take(&mut predictor.events);
-                        game.shadow_tick(w, &mut host, predictor.hands(), events)
+                        game.shadow_tick(w, predictor.hands(), events)
                     } else {
+                        let mut host = Local { interact, keys: *keys, env: None };
                         let t = game.tick(w, &mut host);
-                        server::action::opened(game, w, &t.others);
+                        self.local.opened.extend(server::action::opened(game, w, &t.others));
                         t
                     }
                 };
@@ -677,6 +688,7 @@ impl Controller {
         self.hold_things(fx);
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);
+        fx.breaking(&*w);
         let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
         self.hands.shake = shaking.map(|e| e.total() - e.left);
         self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
@@ -714,6 +726,41 @@ impl Controller {
         ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
     }
 
+    /// 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来），度。
+    fn tipsy(&self) -> f32 {
+        let p = &self.game.player;
+        if !p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
+            return 0.0;
+        }
+        let t = p.tick_count as f64 + self.pt as f64;
+        ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
+    }
+
+    /// 第一人称的镜头在朝向之外另加的 (偏航, 俯仰, 侧倾)，度：枪，和模组的镜头动作（如 ParCool 的翻滚、挂杠）。
+    fn sway(&self, x_rot: f32) -> [f32; 3] {
+        let s = self.guns.sight();
+        // 模组的第一人称镜头动作
+        let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| self.game.sleep.is_none());
+        let (x, roll) = moves.map_or((x_rot, 0.0), |a| a.camera(&self.game.player, self.pt, x_rot));
+        [s.yaw, x - x_rot + s.pitch, s.roll + roll]
+    }
+
+    /// 录制前补视角要知道的（render-thread D5）。`used`：到这一帧为止的鼠标累计，[`Self::frame`] 已经转过了。
+    /// 不是第一人称，或者镜头不是鼠标说了算（旁观附身、睡觉、坐着有转角限制、模组接管）时没有。
+    pub fn aim(&self, used: [f64; 2]) -> Option<crate::late::Aim> {
+        let g = &self.game;
+        let held = g.cmd.engine.watching().is_some() || g.sleep.is_some() || g.seat.is_some_and(|s| s.yaw.is_some()) || self.mod_view().is_some();
+        if self.camera_type != CameraType::FirstPerson || held {
+            return None;
+        }
+        let look = [g.player.y_rot, g.player.x_rot];
+        let [yaw, pitch, roll] = self.sway(look[1]);
+        // `Player::turn` 里一格是 0.15 度
+        let k = self.turn_scale() * 0.15;
+        let (ix, iy) = self.invert;
+        Some(crate::late::Aim { used, degrees: [if ix { -k } else { k }, if iy { -k } else { k }], look, extra: [yaw, pitch, roll + self.tipsy()] })
+    }
+
     /// 相机位置（世界坐标）和渲染用的相机。
     /// 每帧问一次模组要多大的视野（mod-client-frame）。
     pub fn compute_fov(&mut self) {
@@ -744,23 +791,9 @@ impl Controller {
             y_rot += 180.0;
             x_rot = -x_rot;
         }
-        // 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来）
-        let tipsy = if p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
-            let t = p.tick_count as f64 + pt as f64;
-            ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
-        } else {
-            0.0
-        };
-        // Camera.setRotation：rotationYXZ(π - yRot, -xRot, -roll)，看向 (0,0,-1)。
-        let mut q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - y_rot.to_radians(), -x_rot.to_radians(), -tipsy.to_radians());
         let first = self.camera_type == CameraType::FirstPerson;
-        if first {
-            let s = self.guns.sight();
-            // 模组的第一人称镜头动作
-            let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| self.game.sleep.is_none());
-            let (x_rot, roll) = moves.map_or((x_rot, 0.0), |a| a.camera(p, pt, x_rot));
-            q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
-        }
+        let [dy, dx, roll] = if first { self.sway(x_rot) } else { [0.0; 3] };
+        let mut q = crate::late::rotation(y_rot + dy, x_rot + dx, roll + self.tipsy());
         if let Some(v) = self.mod_view() {
             pos += v.shift.as_dvec3();
             q = v.rotation;
@@ -884,7 +917,7 @@ impl Controller {
             let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
                 let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps });
+                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
@@ -1015,15 +1048,6 @@ struct Local<'a> {
     keys: Keys,
     /// 这一刻开头看到的玩家（动物的反应照它算）。
     env: Option<sim::mob::Env>,
-}
-
-impl ::game::vehicle::Vehicles for Local<'_> {
-    fn set_riding(&mut self, entity: Option<i32>) {
-        crate::java_mods::Vehicles.set_riding(entity)
-    }
-    fn riding(&self) -> Option<i32> {
-        crate::java_mods::Vehicles.riding()
-    }
 }
 
 impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {

@@ -3,7 +3,7 @@
 //! 换的次序：后台把贴图和外观烘焙好 → 停下派网格任务，等在途的收完 → 一帧里把外观表、显卡上的贴图、
 //! 界面图标全部换掉，网格从头做。网格里存的是外观的编号，新旧混在一起会画错，所以要先等收完。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -176,6 +176,9 @@ pub struct Swap {
     chosen: Arc<Selection>,
     /// 烘焙的时候又改了选择。
     again: bool,
+    /// 要装的服务器的包在哪；装得上的话是哪个，叠在玩家选的上面。
+    wanted: Option<PathBuf>,
+    server: Option<Arc<Pack>>,
     start: Option<Instant>,
     /// 换完几次了，上一次从点完成到换上用了多少毫秒（视图用）。
     pub done: u32,
@@ -216,7 +219,40 @@ impl App {
             return;
         }
         self.save_options();
-        self.swap_packs(Selection::pick(chosen, &found));
+        self.reload_packs();
+    }
+
+    /// 照设置和服务器要的重新装。
+    fn reload_packs(&mut self) {
+        let mut s = Selection::pick(&top_first(&self.options), &packs::discover(&dir()));
+        s.above.splice(..0, self.swap.server.clone());
+        self.swap_packs(s);
+    }
+
+    /// 每帧一次：进了要装包的服务器就换上，离开就去掉（`DownloadedPackSource`）。
+    pub(crate) fn server_pack_frame(&mut self) {
+        let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) else { return };
+        let want = mp.wanted_pack();
+        if want != self.swap.wanted.as_deref() {
+            let had = self.swap.server.take().is_some();
+            self.swap.wanted = want.map(Path::to_path_buf);
+            self.swap.server = want.and_then(|p| match Pack::open(p) {
+                Ok(p) => p.map(Arc::new),
+                Err(e) => {
+                    world::log::warn(format!("服务器的资源包读不了：{e}"));
+                    None
+                }
+            });
+            if had || self.swap.server.is_some() {
+                self.reload_packs();
+            }
+        }
+        if self.swap.wanted.is_some()
+            && !self.swap.busy()
+            && let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut())
+        {
+            mp.pack_loaded(self.swap.server.is_some());
+        }
     }
 
     fn swap_packs(&mut self, s: Selection) {
@@ -238,6 +274,11 @@ impl App {
                 Ok(l) => self.swap.ready = Some(l),
                 Err(e) if self.swap.chosen.is_empty() => {
                     world::log::warn(format!("重新装载贴图失败，画面照旧：{e}"));
+                }
+                // 只去掉服务器的，玩家自己选的留着（原版全部去掉）
+                Err(e) if self.swap.server.take().is_some() => {
+                    world::log::warn(format!("服务器的资源包换不上：{e}"));
+                    self.reload_packs();
                 }
                 Err(e) => {
                     // Minecraft.rollbackResourcePacks：一个也不选，再来一次
@@ -275,21 +316,23 @@ impl App {
         packs::set_active((*self.swap.chosen).clone());
         let (terrain, animations) = l.install(false);
         self.animations = animations;
-        if let Err(e) = r.set_assets(&terrain) {
-            self.error = Some(format!("新的方块贴图传不上显卡：{e}"));
-            return;
-        }
-        if let Some(c) = CROSSHAIR.get()
-            && let Err(e) = r.post().set_overlay(c.width, c.height, &c.pixels)
+        let terrain = match r.set_assets(terrain) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(format!("新的方块贴图传不上显卡：{e}"));
+                return;
+            }
+        };
+        if let Some((w, h, px)) = CROSSHAIR.get().map(|c| (c.width, c.height, c.pixels.clone()))
+            && let Ok(Err(e)) = r.post(move |p| p.set_overlay(w, h, &px))
         {
             eprintln!("界面叠加层编译失败：{e}");
         }
-        r.post().chain.forget();
+        r.forget_effects();
         self.streamer.mesh.restart();
         self.lod.restart();
         self.ships.restart();
-        self.pending_meshes.clear();
-        self.pending_removals.clear();
+        self.pending.clear_terrain();
         self.linger.clear();
         self.glass.clear();
         self.fells = Default::default();

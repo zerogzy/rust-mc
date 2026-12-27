@@ -757,7 +757,7 @@ fn blast_in_stone(kind: ExplosionInteraction, rules: &[(Rule, i32)]) -> (usize, 
     g.world.set(BLAST, AIR);
     assert_eq!(holes(&g), 1, "前提：中心一格是空的，周围全是石头");
     assert!(dropped(&g).is_empty(), "前提：地上没有掉落物");
-    edit(&mut g, |e| e.explode_with(BLAST.as_dvec3() + 0.5, 4.0, 4.0, kind));
+    edit(&mut g, |e| e.explode_with(BLAST.as_dvec3() + 0.5, 4.0, 4.0, kind, 0));
     let destroyed = holes(&g) - 1;
     assert!(dropped(&g).iter().all(|d| d.0 == "cobblestone"), "石头炸出来的都是圆石：{:?}", dropped(&g));
     (destroyed, dropped_total(&g))

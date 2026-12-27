@@ -97,6 +97,21 @@ pub struct Rig {
     _one: MutexGuard<'static, ()>,
 }
 
+/// 装着这个模组的新世界。
+pub fn game(mode: GameMode) -> Game {
+    let hooks = install();
+    let mut g = Game::new(FEET, mode);
+    g.lv.set_hooks(hooks.clone());
+    g.mobs.set_hooks(hooks.clone());
+    g.player.on_ground = true;
+    g.player.flying = false;
+    g.spawned = true;
+    g.inv = Default::default();
+    g.world_spawn = Some(IVec3::new(0, 64, 0));
+    g.time.set(6000.0);
+    g
+}
+
 impl Rig {
     pub fn new(mode: GameMode) -> Self {
         let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -105,16 +120,7 @@ impl Rig {
         hooks.take_payloads_to_client();
         hooks.take_payloads_to_server();
         let (host, ask) = MADE.get().cloned().expect("模组应初始化过");
-        let mut g = Game::new(FEET, mode);
-        g.lv.set_hooks(hooks.clone());
-        g.mobs.set_hooks(hooks.clone());
-        g.player.on_ground = true;
-        g.player.flying = false;
-        g.spawned = true;
-        g.inv = Default::default();
-        g.world_spawn = Some(IVec3::new(0, 64, 0));
-        g.time.set(6000.0);
-        Self { g, w: Flat::default(), hooks, ask, host, _one: one }
+        Self { g: game(mode), w: Flat::default(), hooks, ask, host, _one: one }
     }
 
     /// 快捷栏第一格是背包 `name`，装着这些卡，开着界面。返回第几个背包。

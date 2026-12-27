@@ -56,8 +56,8 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     }
 
     /// 照 NeoForge `IItemExtension.getEntityLifespan`：掉在地上多少刻以后消失。默认 6000。
-    fn entity_lifespan(&self, stack: &Stack) -> i32 {
-        let _ = stack;
+    fn entity_lifespan(&self, stack: &Stack, lv: &Level) -> i32 {
+        let _ = (stack, lv);
         6000
     }
 

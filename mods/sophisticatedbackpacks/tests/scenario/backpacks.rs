@@ -1,8 +1,8 @@
 //! 场景测试：精妙背包（openspec 变更 sophisticatedbackpacks-mod，`specs/sophisticatedbackpacks/spec.md`）。
 //! 背包界面的三条是从 `crates/game/tests/scenario/menu_actions.rs` 搬来的。
 
-use crate::testkit::{Rig, own, st};
-use game::{Action, NoHost, PlayerAct, Someone};
+use crate::testkit::{Rig, game, own, st};
+use game::{Action, Game, NoHost, PlayerAct, Someone};
 use glam::{DVec3, IVec3};
 use sim::commands::Me;
 use sim::hooks::PayloadTarget;
@@ -341,6 +341,74 @@ fn everlasting_pack_stays() {
     (0..6010).for_each(|_| drop(r.tick()));
     let left: Vec<_> = r.g.drops.list.iter().map(|d| d.stack).collect();
     assert_eq!(left, [s], "石头和没装升级的背包到时间没了");
+}
+
+// sophisticatedbackpacks / 每个世界、每个人各记各的 / 两个世界的背包
+#[test]
+fn each_world_has_its_own_packs() {
+    let mut r = Rig::new(GameMode::Survival);
+    let world = |r: &mut Rig, cards: &[&str]| {
+        let was = std::mem::replace(&mut r.g, game(GameMode::Survival));
+        assert_eq!(r.put("backpack", cards), 0, "前提：第 0 号背包");
+        r.store().lock().refresh_look(0);
+        let pack = r.g.inv.items[0].take().unwrap();
+        r.g.drops.spawn_item(DVec3::new(10.5, 64.0, 10.5), DVec3::ZERO, pack, 0);
+        r.g.drops.list[0].age = 5998;
+        was
+    };
+    world(&mut r, &["everlasting_upgrade"]);
+    let mut one = world(&mut r, &[]);
+    // 两个世界轮着走
+    let mut left = [0; 2];
+    for k in 0..6 {
+        for n in &mut left {
+            std::mem::swap(&mut one, &mut r.g);
+            r.tick();
+            *n = r.g.drops.list.len();
+        }
+        assert!(k > 0 || left == [1, 1], "前提：还没到 6000 刻");
+    }
+    assert_eq!(left, [1, 0]);
+}
+
+/// 手里一把铁镐，新的背包里一把钻石镐和工具切换升级。
+fn miner(g: &mut Game, store: &Store) {
+    let mut pack = own("backpack").unwrap();
+    let mut lv = store.lock();
+    let i = lv.pack_of(&mut pack).expect("前提：是背包");
+    let mut card = own("tool_swapper_upgrade").unwrap();
+    lv.upgrade_of(&mut card).expect("前提：是升级卡");
+    lv.backpacks[i].upgrades[0] = Some(card);
+    lv.backpacks[i].insert(st("diamond_pickaxe", 1).unwrap(), 1);
+    (g.inv.items[0], g.inv.items[9], g.inv.selected) = (st("iron_pickaxe", 1), Some(pack), 0);
+}
+
+// sophisticatedbackpacks / 每个世界、每个人各记各的 / 两个人各挖各的
+#[test]
+fn each_player_remembers_what_he_mined() {
+    let mut r = Rig::new(GameMode::Survival);
+    r.g.set_me(Me::new("甲", 1));
+    let yi = join(&mut r, "乙", 2, DVec3::new(4.5, 64.0, 0.5));
+    let store = r.store();
+    fn dig(g: &mut Game, w: &mut crate::testkit::Flat) -> &'static str {
+        let pos = g.player.pos.floor().as_ivec3() + IVec3::new(1, -1, 0);
+        for action in [PlayerAct::StartDestroyBlock, PlayerAct::AbortDestroyBlock] {
+            g.act(Action::PlayerAction { action, pos, direction: IVec3::Y }, w);
+        }
+        g.inv.items[0].expect("手里应有东西").name()
+    }
+    miner(&mut r.g, &store);
+    r.g.as_player(yi, |g| miner(g, &store)).unwrap();
+    // 走一会儿，身上有哪些背包记下来了
+    (0..12).for_each(|_| drop(round(&mut r)));
+    assert_eq!(dig(&mut r.g, &mut r.w), "diamond_pickaxe", "甲第一次挖石头，换成最快的");
+    let w = &mut r.w;
+    assert_eq!(r.g.as_player(yi, |g| dig(g, w)), Some("diamond_pickaxe"), "乙也是第一次挖石头");
+
+    // 对照：甲换回铁镐接着挖石头，手上的又好用，就不换
+    miner(&mut r.g, &store);
+    (0..12).for_each(|_| drop(round(&mut r)));
+    assert_eq!(dig(&mut r.g, &mut r.w), "iron_pickaxe");
 }
 
 // sophisticatedbackpacks / 联机时也能用 / 编号越界

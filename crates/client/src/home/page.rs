@@ -80,7 +80,7 @@ impl HomePage {
             HomePage::Computer(c) => c.frame(seen, get, time, dt, out),
             HomePage::IeRs(r) => r.frame(seen, get),
             HomePage::IeMif(m) => m.frame(seen),
-            HomePage::Cc(c) => c.frame(dt),
+            // CC 电脑的屏幕在 `Level` 里，见 `App::page_frame`
             _ => {}
         }
     }

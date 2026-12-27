@@ -7,11 +7,10 @@ use crate::work::{self, Where};
 use modapi::building::sim::level::Event;
 use modapi::payload::{RegisterPayloads, of};
 use modapi::{
-    AttachKey, AttachmentType, AttackEntity, Cmd, DVec3, EditCx, GameMode, Holder, IVec3, ItemEntityPickupPre, LeftClickBlock, NearbyItems, Payload, PlayerTick, Prio, Registrar, Slot, TriState,
+    AttachKey, AttachmentType, AttackEntity, BlockId, Cmd, DVec3, EditCx, GameMode, Holder, IVec3, ItemEntityPickupPre, LeftClickBlock, NearbyItems, Payload, PlayerTick, Prio, Registrar, Slot, TriState,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// 离地上的背包多远就关界面（`Container.stillValidBlockEntity`：8 格）。
 const REACH: f64 = 8.0;
@@ -30,6 +29,8 @@ struct Inner {
     open: Option<Opened>,
     /// 身上开过的背包，按升级起作用的先后。捡东西、吸东西的事件里拿不到整个物品栏，用它。
     worn: Vec<u32>,
+    /// 上次挖的方块（lastMinedBlock），工具切换看它。
+    last: BlockId,
     /// 所有背包的样子发给他了。
     greeted: bool,
 }
@@ -54,8 +55,6 @@ pub struct Host {
     pub store: StoreKey,
     session: AttachKey<Session>,
     tell: Payload<Tell>,
-    /// 装了永恒升级的背包（第几个），掉在地上不消失：问掉落物寿命的地方拿不到世界。
-    pub forever: Arc<RwLock<HashSet<u32>>>,
 }
 
 impl Host {
@@ -81,14 +80,6 @@ impl Host {
         ids.sort_unstable();
         ids.dedup();
         let looks: Vec<(u32, Look)> = ids.into_iter().map(|i| (i, lv.looks[i as usize])).collect();
-        let mut f = self.forever.write().unwrap_or_else(PoisonError::into_inner);
-        for (i, l) in &looks {
-            if l.forever {
-                f.insert(*i);
-            } else {
-                f.remove(i);
-            }
-        }
         self.tell.send_to_all_players(Tell::Looks { reset: false, looks });
     }
 
@@ -265,7 +256,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
     let session = r.attachment("session", AttachmentType::builder(Session::default).build());
     let mut p = r.payloads("1");
     let tell = p.play_to_client("tell", of(net::write, net::read), on_tell);
-    let host = Host { store, session, tell, forever: Default::default() };
+    let host = Host { store, session, tell };
     let h = host.clone();
     let ask = p.play_to_server("ask", of(net::write, net::read), move |a: Ask, _, ctx| {
         let h = h.clone();
@@ -317,8 +308,8 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
         }
         let (h, id) = (h.clone(), ev.state);
         ctx.cmd(Cmd::edit(move |cx| {
-            let store = h.store_of(cx);
-            work::swap_for_block(cx.player, cx.items, &mut store.lock(), id);
+            let (store, session) = (h.store_of(cx), h.session(cx));
+            work::swap_for_block(cx.player, cx.items, &mut store.lock(), id, &mut session.lock().last);
         }));
     });
     let h = host.clone();
@@ -348,7 +339,6 @@ impl Host {
         let mut lv = store.lock();
         self.publish(&mut lv);
         let looks: Vec<(u32, Look)> = lv.looks.iter().enumerate().filter(|(_, l)| **l != Look::default()).map(|(i, l)| (i as u32, *l)).collect();
-        *self.forever.write().unwrap_or_else(PoisonError::into_inner) = looks.iter().filter(|l| l.1.forever).map(|l| l.0).collect();
         self.tell.reply(Tell::Looks { reset: true, looks });
     }
 }

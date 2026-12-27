@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SendError, TryRecvError, channel};
 use std::time::{Duration, Instant};
+use crate::painter::Painter;
 use world::BlockId;
 use world::visual::Look;
 
@@ -402,7 +403,7 @@ impl Loader {
     }
 
     /// 方块外观要换了（换资源包）：编号是照旧的外观编的，先关掉，在编的也不要了。换完叫 [`Self::resume`]。
-    pub fn suspend(&mut self, r: &mut gfx::Renderer) {
+    pub fn suspend(&mut self, r: &mut Painter) {
         if let Some(old) = self.job.take() {
             self.stopping.push(std::thread::spawn(move || old.cancel()));
         }
@@ -425,14 +426,14 @@ impl Loader {
     }
 
     /// 每帧叫一次。返回真就是换了，网格要重做。`wait`：等它做完（自动测试，截图里必须已经是这个包）。
-    pub fn poll(&mut self, r: &mut gfx::Renderer, wait: bool) -> bool {
+    pub fn poll(&mut self, r: &mut Painter, wait: bool) -> bool {
         self.stopping.retain(|t| !t.is_finished());
         if let Some((name, _)) = self.want.take_if(|w| wait || w.1.elapsed() >= SETTLE) {
             if let Some(old) = self.job.take() {
                 self.stopping.push(std::thread::spawn(move || old.cancel()));
             }
             match name {
-                Some(name) => self.job = Some(start(name, r, self.distant)),
+                Some(name) => self.job = start(name, r, self.distant),
                 None => return r.pack_name().is_some() && switch(r, None),
             }
         }
@@ -470,7 +471,7 @@ impl Loader {
     }
 }
 
-fn switch(r: &mut gfx::Renderer, new: Option<(PackSource, gfx::pack::Programs)>) -> bool {
+fn switch(r: &mut Painter, new: Option<(PackSource, gfx::pack::Programs)>) -> bool {
     let start = Instant::now();
     let on = match r.set_pack(new) {
         Ok(()) => r.pack_name().is_some(),
@@ -488,11 +489,12 @@ fn switch(r: &mut gfx::Renderer, new: Option<(PackSource, gfx::pack::Programs)>)
     changed
 }
 
-fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
+/// `None`：渲染线程已经停了，客户端马上要退出。
+fn start(name: String, r: &mut Painter, distant: bool) -> Option<Job> {
+    let device = r.pack_builder().ok()?;
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let device = r.pack_builder();
-    let (gpu, can, size) = (r.gpu_name().to_string(), (r.geometry_shader(), r.storage_writes()), r.extent());
+    let (gpu, can, size) = (r.info.gpu.clone(), (r.info.geometry, r.info.storage), r.extent());
     let (n, s, d) = (name.clone(), stop.clone(), device.clone());
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
@@ -506,7 +508,7 @@ fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
     if let Err(e) = spawned {
         println!("光影包 {name}：开不了后台线程：{e}");
     }
-    Job { name, stop, rx, device }
+    Some(Job { name, stop, rx, device })
 }
 
 /// `None` 是中途叫停了。

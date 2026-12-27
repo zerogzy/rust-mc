@@ -341,20 +341,25 @@ impl Screen {
     pub fn send(&mut self, p: &mut Port, a: Act) {
         p.send(a);
         for o in p.take_out() {
-            match o {
-                UiOut::Sound { name, volume, vary } => self.actions.push(Action::Sound { name, volume, vary }),
-                UiOut::Say(k) => self.actions.push(Action::Say(k)),
-                UiOut::Ghost(id) => self.ghosts(p.inv(), id),
-                UiOut::Mail(r) => {
-                    if let Some(q) = &mut self.panel {
-                        q.answer(r);
-                    }
-                }
-                // 按键自己收
-                UiOut::Swing => {}
-            }
+            self.out(p.inv(), o);
         }
         self.c.clone_from(&p.game().menu);
+    }
+
+    /// 动作办完要界面做的一件事。
+    pub fn out(&mut self, inv: &Inventory, o: UiOut) {
+        match o {
+            UiOut::Sound { name, volume, vary } => self.actions.push(Action::Sound { name, volume, vary }),
+            UiOut::Say(k) => self.actions.push(Action::Say(k)),
+            UiOut::Ghost(id) => self.ghosts(inv, id),
+            UiOut::Mail(r) => {
+                if let Some(q) = &mut self.panel {
+                    q.answer(r);
+                }
+            }
+            // 按键自己收
+            UiOut::Swing => {}
+        }
     }
 
     pub fn ui(&mut self, p: &mut Port, a: UiAct) {

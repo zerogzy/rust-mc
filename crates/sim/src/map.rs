@@ -27,6 +27,41 @@ pub struct Map {
     step: u32,
 }
 
+/// 标记的种类，值是原版 `map_decoration_type` 注册表里的编号。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MarkKind {
+    Player = 0,
+    Frame = 1,
+    PlayerOffMap = 6,
+}
+
+/// 图上的一个标记（MapDecoration）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub kind: MarkKind,
+    /// -128～127 对应图的一边到另一边。
+    pub x: i8,
+    pub y: i8,
+    /// 转了几个 1/16 圈。
+    pub rot: u8,
+}
+
+fn inside(x: f32, y: f32) -> bool {
+    x.abs() <= 63.0 && y.abs() <= 63.0
+}
+
+/// clampMapCoordinate
+fn clamp(d: f32) -> i8 {
+    if d <= -63.0 { -128 } else if d >= 63.0 { 127 } else { (d * 2.0 + 0.5) as i8 }
+}
+
+/// calculateRotation：截断，不是取整。
+fn rotation(yaw: f64) -> u8 {
+    let yaw = if yaw < 0.0 { yaw - 8.0 } else { yaw + 8.0 };
+    ((yaw * 16.0 / 360.0) as i32 & 15) as u8
+}
+
 struct Colors {
     rgb: Vec<[u8; 3]>,
     /// 每种方块是哪个颜色。
@@ -83,14 +118,25 @@ impl Map {
         [((p.x - self.center[0] as f64) * k) as f32, ((p.z - self.center[1] as f64) * k) as f32]
     }
 
-    /// 玩家标记：(图上的位置, 转了几个 1/16 圈, 在图外面)；太远了不画。
-    pub fn marker(&self, p: DVec3, yaw: f32) -> Option<([f32; 2], u32, bool)> {
+    /// 一个玩家的标记；太远了没有（playerDecorationTypeAndRotation）。
+    pub fn player_mark(&self, p: DVec3, yaw: f32) -> Option<Mark> {
         let [x, y] = self.spot(p);
-        let turn = ((yaw + 11.25).rem_euclid(360.0) / 22.5) as u32 % 16;
-        if x.abs() <= 63.0 && y.abs() <= 63.0 {
-            return Some(([x, y], turn, false));
-        }
-        (x.abs() < 320.0 && y.abs() < 320.0).then(|| ([x.clamp(-63.0, 63.0), y.clamp(-63.0, 63.0)], 0, true))
+        let kind = if inside(x, y) {
+            MarkKind::Player
+        } else if x.abs() < 320.0 && y.abs() < 320.0 {
+            MarkKind::PlayerOffMap
+        } else {
+            return None;
+        };
+        Some(Mark { kind, x: clamp(x), y: clamp(y), rot: rotation(yaw as f64) })
+    }
+
+    /// 挂着这张图的展示框的标记，图里才有。`dir` 是框朝哪（我们的方向编号）。
+    pub fn frame_mark(&self, pos: IVec3, dir: usize) -> Option<Mark> {
+        // Direction.get2DDataValue × 90；朝上朝下的是 -1
+        const YAW: [f64; 6] = [270.0, 90.0, -90.0, -90.0, 0.0, 180.0];
+        let [x, y] = self.spot(pos.as_dvec3());
+        inside(x, y).then(|| Mark { kind: MarkKind::Frame, x: clamp(x), y: clamp(y), rot: rotation(YAW[dir]) })
     }
 
     /// 画一刻：人周围 128 格里的几列像素。
@@ -229,8 +275,15 @@ mod tests {
         assert_eq!(m.center, [0, 0]);
         let px = |x: i32, z: i32| m.pixels[((z + 64) * 128 + x + 64) as usize] >> 2;
         assert_eq!((px(5, 5), px(-9, 5), px(30, 0)), (1, WATER, 2));
-        assert_eq!(m.marker(DVec3::new(10.0, 0.0, -4.0), 180.0), Some(([10.0, -4.0], 8, false)));
-        assert!(m.marker(DVec3::new(100.0, 0.0, 0.0), 0.0).unwrap().2 && m.marker(DVec3::new(400.0, 0.0, 0.0), 0.0).is_none());
+        let mark = |kind, x, y, rot| Some(Mark { kind, x, y, rot });
+        // 差 × 2 + 0.5 截断；(180 + 8) × 16 / 360 = 8.36
+        assert_eq!(m.player_mark(DVec3::new(10.0, 0.0, -4.0), 180.0), mark(MarkKind::Player, 20, -7, 8));
+        // (-90 - 8) × 16 / 360 = -4.36 → -4 → 12
+        assert_eq!(m.player_mark(DVec3::new(0.0, 0.0, 0.0), -90.0), mark(MarkKind::Player, 0, 0, 12));
+        assert_eq!(m.player_mark(DVec3::new(100.0, 0.0, -64.0), 0.0), mark(MarkKind::PlayerOffMap, 127, -128, 0));
+        assert_eq!(m.player_mark(DVec3::new(400.0, 0.0, 0.0), 0.0), None);
+        assert_eq!(m.frame_mark(IVec3::new(3, 70, 5), 1), mark(MarkKind::Frame, 6, 10, 4));
+        assert_eq!(m.frame_mark(IVec3::new(64, 70, 5), 1), None);
         let mut s = Stack::named("filled_map", 1).map(|s| Stack { tag: id | ZOOM, ..s });
         lv.settle_map(&mut s);
         let big = lv.map(s.unwrap().tag).unwrap();

@@ -3,7 +3,8 @@
 use super::Res;
 use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
-use crate::commands::err;
+use crate::commands::{err, err_with};
+use crate::hooks::command::Text;
 use crate::commands::exec::{Ctx, Tally};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -36,16 +37,15 @@ macro_rules! keys {
 }
 
 /// `args` 是反馈里玩家前面的那几个。
-fn report(c: &mut Ctx, s: &Source, who: &[EntityId], tally: Tally, keys: [&'static str; 4], args: Vec<String>) -> Res<i32> {
-    let with = |who: &str| args.iter().cloned().chain([who.to_string()]).collect::<Vec<_>>();
+fn report(c: &mut Ctx, s: &Source, who: &[EntityId], tally: Tally, keys: [&'static str; 4], args: Vec<Text>) -> Res<i32> {
+    let with = |who: Text| args.iter().cloned().chain([who]).collect::<Vec<_>>();
     if tally.none() {
-        let (key, args) = match who {
-            [one] => (keys[2], with(&c.name(*one))),
-            many => (keys[3], with(&many.len().to_string())),
-        };
-        return Err(err(key, &args.iter().map(String::as_str).collect::<Vec<_>>()));
+        return Err(match who {
+            [one] => err_with(keys[2], with(c.name(*one))),
+            many => err_with(keys[3], with(many.len().into())),
+        });
     }
-    tally.send(c, s, None, [keys[0], keys[1]], |who, _| with(who))
+    tally.send(c, s, None, [keys[0], keys[1]], |who, _| with(who.clone()))
 }
 
 fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -77,8 +77,8 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             let name = c.title(one);
             report(c, s, &who, tally, keys!("revoke", "one"), vec![name])
         }
-        (l, true) => report(c, s, &who, tally, keys!("grant", "many"), vec![l.len().to_string()]),
-        (l, false) => report(c, s, &who, tally, keys!("revoke", "many"), vec![l.len().to_string()]),
+        (l, true) => report(c, s, &who, tally, keys!("grant", "many"), texts![l.len()]),
+        (l, false) => report(c, s, &who, tally, keys!("revoke", "many"), texts![l.len()]),
     }
 }
 
@@ -89,10 +89,10 @@ fn criterion(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let one = book.all.get(id).ok_or_else(|| err("advancement.advancementNotFound", &[id]))?;
     let title = c.title(one);
     if !one.criteria.contains_key(name) {
-        return Err(err("commands.advancement.criterionNotFound", &[&title, name]));
+        return Err(err_with("commands.advancement.criterionNotFound", texts![title, name]));
     }
     let grant = a.has("grant");
     let tally = c.each(&who, |c| Ok(if grant { c.award(one, name) } else { c.revoke(one, name) } as i32))?;
     let keys = if grant { keys!("grant", "criterion") } else { keys!("revoke", "criterion") };
-    report(c, s, &who, tally, keys, vec![name.to_string(), title])
+    report(c, s, &who, tally, keys, texts![name, title])
 }

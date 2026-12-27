@@ -9,6 +9,7 @@ use crate::commands::nbt::Compound;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
+use crate::hooks::command::Text;
 use crate::place::{Edits, UPDATE_ORDER, vec, with};
 use crate::player::GameMode;
 use crate::vitals::{Cause, Effect};
@@ -181,9 +182,9 @@ fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let nbt = if a.opt_tag("nbt").is_some() { a.compound("nbt")?.clone() } else { Compound::new() };
     let name = match summon(c, ty, pos, &nbt)? {
         Some(id) => c.name(id),
-        None => c.host.translate(&ty.key(), &[]),
+        None => Text::key(ty.key()),
     };
-    c.success(s, "commands.summon.success", &[&name]);
+    c.success_with(s, "commands.summon.success", vec![name]);
     Ok(1)
 }
 
@@ -222,7 +223,7 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             EntityId::Thing(_) => c.cmds.forget(e),
         }
     }
-    tally.send(c, s, None, ["commands.kill.success.single", "commands.kill.success.multiple"], |who, _| vec![who.to_string()])
+    tally.send(c, s, None, ["commands.kill.success.single", "commands.kill.success.multiple"], |who, _| vec![who.clone()])
 }
 
 // ---------------- 天气 ----------------

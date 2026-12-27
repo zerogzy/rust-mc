@@ -1,10 +1,17 @@
 package net.minecraft.world.item;
 
+import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.EncoderException;
+import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.core.TypedInstance;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +28,32 @@ import rmc.bridge.Native;
  */
 public final class ItemStack implements TypedInstance<Item> {
     public static final ItemStack EMPTY = new ItemStack(null, 0, 0, -1);
+
+    private static final StreamCodec<RegistryFriendlyByteBuf, Item> ITEM = ByteBufCodecs.registry(Registries.ITEM);
+    /** 个数，不空的后面是名字和磨损。原版写的是编号和全部组件，桥里没有。 */
+    public static final StreamCodec<RegistryFriendlyByteBuf, ItemStack> OPTIONAL_STREAM_CODEC = StreamCodec.of((output, s) -> {
+        output.writeVarInt(s.isEmpty() ? 0 : s.count);
+        if (!s.isEmpty()) {
+            ITEM.encode(output, s.item);
+            output.writeVarInt(s.damage);
+        }
+    }, input -> {
+        int count = input.readVarInt();
+        return count <= 0 ? ItemStack.EMPTY : new ItemStack(ITEM.decode(input), count, input.readVarInt(), -1);
+    });
+    public static final StreamCodec<RegistryFriendlyByteBuf, ItemStack> STREAM_CODEC = StreamCodec.of((output, s) -> {
+        if (s.isEmpty()) {
+            throw new EncoderException("Empty ItemStack not allowed");
+        }
+        OPTIONAL_STREAM_CODEC.encode(output, s);
+    }, input -> {
+        ItemStack s = OPTIONAL_STREAM_CODEC.decode(input);
+        if (s.isEmpty()) {
+            throw new DecoderException("Empty ItemStack not allowed");
+        }
+        return s;
+    });
+    public static final StreamCodec<RegistryFriendlyByteBuf, List<ItemStack>> OPTIONAL_LIST_STREAM_CODEC = OPTIONAL_STREAM_CODEC.apply(ByteBufCodecs.list());
 
     private Item item;
     private int count;

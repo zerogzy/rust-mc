@@ -101,8 +101,6 @@ pub struct Work {
     seen: HashMap<usize, Vec<Option<(Stack, u32)>>>,
     /// 现在第几刻。
     now: u64,
-    /// lastMinedBlock：同一种方块接着挖、手上的又好用，就不换。
-    last: BlockId,
 }
 
 /// 身上所有背包（PlayerInventoryProvider：饰品、盔甲、副手、物品栏）。
@@ -506,7 +504,8 @@ fn swap_in(inv: &mut PlayerItems, lv: &mut Packs, pack: usize, c: usize, main: S
 }
 
 /// 开始挖方块（onBlockClick）：手上是工具或剑时，换成背包里挖这个最快的工具。
-pub fn swap_for_block(p: &Player, inv: &mut PlayerItems, lv: &mut Packs, id: BlockId) {
+/// `last` = 这个玩家上次挖的方块（lastMinedBlock）：同一种方块接着挖、手上的又好用，就不换。
+pub fn swap_for_block(p: &Player, inv: &mut PlayerItems, lv: &mut Packs, id: BlockId, last: &mut BlockId) {
     if matches!(p.mode, GameMode::Creative | GameMode::Spectator) || inv.hands_busy || id == AIR {
         return;
     }
@@ -523,12 +522,12 @@ pub fn swap_for_block(p: &Player, inv: &mut PlayerItems, lv: &mut Packs, id: Blo
         }
         let mut best = 0.0;
         if good_at(Some(main), id) {
-            if lv.work.last == id || b.hardness == 0.0 {
+            if *last == id || b.hardness == 0.0 {
                 return;
             }
             best = mine_speed(Some(main), id);
         }
-        lv.work.last = id;
+        *last = id;
         let mut pick = None;
         for (c, cell) in lv.backpacks[a.pack].items.iter().enumerate() {
             let Some((s, _)) = *cell else { continue };

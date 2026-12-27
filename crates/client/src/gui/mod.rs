@@ -312,6 +312,35 @@ impl Gui {
         out
     }
 
+    /// 同 [`Self::wrap`]，字里有 § 码：码不占宽，断开以后接着的一行开头写上还没完的码。
+    pub fn wrap_coded(&mut self, s: &str, width: f32) -> Vec<String> {
+        let mut out = Vec::new();
+        for para in font::carry(s.split('\n')) {
+            let (mut line, mut codes) = (String::new(), String::new());
+            // 最后一个空格在哪，和到那里为止的码
+            let mut space: Option<(usize, String)> = None;
+            let mut it = para.chars();
+            while let Some(c) = it.next() {
+                if c == '§' {
+                    line.extend(font::take_code(&mut it, &mut codes));
+                    continue;
+                }
+                line.push(c);
+                if self.coded_width(&line) > width && font::styled(&line, 0).len() > 1 {
+                    let at_space = space.take().filter(|_| c != ' ' && c.is_ascii());
+                    let (cut, still) = at_space.unwrap_or_else(|| (line.len() - c.len_utf8(), codes.clone()));
+                    let rest = still + line[cut..].trim_start();
+                    line.truncate(cut);
+                    out.push(std::mem::replace(&mut line, rest));
+                } else if c == ' ' && font::styled(&line, 0).len() > 1 {
+                    space = Some((line.len() - 1, codes.clone()));
+                }
+            }
+            out.push(line);
+        }
+        out
+    }
+
     pub fn tr(&self, key: &str) -> String {
         self.lang.get(key).cloned().unwrap_or_else(|| key.to_string())
     }

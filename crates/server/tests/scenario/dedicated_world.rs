@@ -15,6 +15,7 @@ use glam::DVec3;
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
+use protocol::game::recipes::ClientboundUpdateAdvancements;
 use protocol::game::chunk::{
     ClientboundBlockEntities, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
@@ -37,6 +38,8 @@ use sim::player::GameMode;
 use world::chunks::Center;
 use world::wire::{Inbox, Incoming, Names, Update, View, decode};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
+
+mod server_limits;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
@@ -156,6 +159,7 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    entities: server::sync::block_entity::Reader,
     /// 告示牌正面第一行的字。
     signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
@@ -183,7 +187,7 @@ impl Chunks {
             self.cols.insert(at, col);
             self.loads.push(at);
         } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
-            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+            for (at, entity) in self.entities.read(b.body.bytes()).unwrap() {
                 match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
                     Some(text) => self.signs.insert(at, text),
                     None => self.signs.remove(&at),
@@ -241,6 +245,8 @@ struct Client {
     reason: Option<Component>,
     /// 聊天栏里的话，按次序。
     said: Vec<Component>,
+    /// 要弹的进度提示：标题。
+    toasts: Vec<String>,
     /// 世界事件：编号、位置、`data`。
     events: Vec<(i32, [i32; 3], i32)>,
     /// 手里有哪些实体，线上的编号。
@@ -266,7 +272,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -284,6 +290,9 @@ impl Client {
             self.world.packet(p);
             if let Some(m) = p.get::<ClientboundSystemChat>() {
                 self.said.push(m.content.clone());
+            }
+            if let Some(a) = p.get::<ClientboundUpdateAdvancements>() {
+                self.toasts.extend(a.added.iter().filter_map(|a| Some(a.display.as_ref()?.title.to_string())));
             }
             if let Some(e) = p.get::<ClientboundLevelEvent>() {
                 self.events.push((e.ty, e.pos, e.data));
@@ -550,6 +559,20 @@ fn 单人的存档拿来开服() {
     let kept = read_json(&host_file);
     assert_eq!(diamonds(&kept), (json!("minecraft:diamond"), json!(7)));
     assert_eq!(kept, before, "房主没来过，他的文件不该变");
+}
+
+// commands-world-rules / 强制加载的区块 / 远处照样走：专用服务器上离人 40 个区块的列加载着，去掉以后卸掉
+#[test]
+fn 强制加载的列() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let far = [40 * 16 + 3, 63, 3];
+    assert_eq!(server.block(far[0], far[1], far[2]), None, "前提：太远，平常不加载");
+    server.game_mut().lv.forceloads.insert((40, 0));
+    loaded(&mut server, &mut [&mut alice], far);
+    server.game_mut().lv.forceloads.clear();
+    wait(&mut server, &mut [&mut alice], "去掉以后卸掉", |s, _| s.block(far[0], far[1], far[2]).is_none());
 }
 
 // dedicated-server / 带着世界 / 没有人时停下
@@ -1020,4 +1043,75 @@ fn 实体只发给近的人() {
     steps(&mut server, &mut [&mut carol, &mut bob], 20);
     assert!(bob.entities.contains(&id), "一直在");
     assert!(!carol.entities.contains(&id), "2000 格外的不发");
+}
+
+// ---------------------------------------------------------------- 刻速
+
+/// 世界的刻数、玩家的刻数。
+fn at(server: &DedicatedServer) -> (u64, u64) {
+    (server.game().lv.time, server.game().ticks)
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上刻速高于 20
+#[test]
+fn 刻速高于二十() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    server.execute_console("tick rate 100");
+    let (world, player) = at(&server);
+    steps(&mut server, &mut [&mut alice], 20);
+    let now = at(&server);
+    assert_eq!(now.1, player + 20, "玩家仍是每秒 20 刻");
+    assert!((90..=110).contains(&(now.0 - world)), "世界走了 {} 刻", now.0 - world);
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上冲刺
+#[test]
+fn 冲刺() {
+    const REPORT: &str = "commands.tick.sprint.report";
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    server.execute_console("op Bob");
+    server.execute_console("tick freeze");
+    steps(&mut server, &mut [&mut alice, &mut bob], 3);
+    let world = at(&server).0;
+    server.log_lines();
+    server.execute_console("tick sprint 200");
+    let told = |c: &Client| c.said.iter().filter(|m| m.to_string().contains(REPORT)).count();
+    wait(&mut server, &mut [&mut alice, &mut bob], "冲刺完告诉管理员", |_, c| told(c[1]) > 0);
+    // 真的只说一次，也没有晚到的
+    steps(&mut server, &mut [&mut alice, &mut bob], 10);
+    assert_eq!(at(&server).0, world + 201);
+    assert!(server.game().lv.tick.is_frozen(), "恢复成冲刺以前的样子");
+    assert_eq!(server.log_lines().iter().filter(|l| l.contains(REPORT)).count(), 1);
+    assert_eq!((told(&alice), told(&bob)), (0, 1), "只告诉管理员");
+}
+
+// ---------------------------------------------------------------- 进度提示
+
+// net-hud / 进度提示发给客户端 / 完成了弹一次（只告诉完成的那个人）
+#[test]
+fn 进度提示只告诉本人() {
+    let dir = TempDir::new("");
+    for (path, text) in [
+        ("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#),
+        (
+            "data/t/advancement/a.json",
+            r#"{"display":{"icon":{"id":"minecraft:diamond"},"title":"头一个","description":"x","background":"minecraft:gui/x"},"criteria":{"x":{"trigger":"minecraft:impossible"}}}"#,
+        ),
+    ] {
+        let f = dir.0.join("world/datapacks/p").join(path);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    }
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    let out = server.execute_console("advancement grant Alice only t:a");
+    wait(&mut server, &mut [&mut alice, &mut bob], &format!("Alice 收到提示（{out:?}）"), |_, c| !c[0].toasts.is_empty());
+    steps(&mut server, &mut [&mut alice, &mut bob], 10);
+    assert_eq!((alice.toasts, bob.toasts), (vec!["头一个".to_string()], vec![]));
 }
