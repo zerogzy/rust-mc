@@ -8,6 +8,7 @@ pub mod commands;
 pub mod cracks;
 pub mod effects;
 pub mod entity;
+pub mod hud;
 pub mod inventory;
 pub mod items;
 pub mod level;
@@ -54,6 +55,7 @@ pub struct Replica {
     pub own: own::Own,
     /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
     pub reverted: Vec<::game::effortless::Reverted>,
+    pub hud: hud::Hud,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -78,6 +80,7 @@ impl Replica {
                 self.block_entities.clear();
                 self.objects = Default::default();
                 self.cracks.clear();
+                self.hud = Default::default();
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -107,7 +110,10 @@ impl Replica {
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
             return;
         }
-        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) {
+            return;
+        }
+        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) {
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
@@ -245,6 +251,7 @@ impl Local {
         to.own.apply(&mut game.player);
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
+        game.lv.border.clone_from(&to.level.border);
         if let Some(p) = to.own.report(&game.player) {
             let _ = self.connection.send(p);
         }
