@@ -53,6 +53,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("client/src/conveyor.rs", "CACHE", CACHE),
     ("client/src/entities.rs", "SPRITES", START),
     ("client/src/grilling.rs", "FLIPS", SCREEN),
+    ("client/src/gui/menu/pack_files.rs", "OPEN", SCREEN),
     ("client/src/gui/mod.rs", "BITE", SCREEN),
     ("client/src/gui/mod.rs", "PULL", SCREEN),
     ("client/src/gui/mod.rs", "NOW", SCREEN),
