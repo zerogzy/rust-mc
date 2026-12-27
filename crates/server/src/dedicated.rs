@@ -3,6 +3,9 @@
 mod accounts;
 mod commands;
 pub(crate) mod level;
+mod query;
+mod rcon;
+mod watchdog;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -28,6 +31,9 @@ use world::id::Identifier;
 use self::accounts::{Accounts, EMBEDDED, Note};
 use self::level::{Level, Step};
 pub use self::level::WorldSetup;
+use self::query::Query;
+use self::rcon::Rcon;
+use self::watchdog::{Progress, Watchdog};
 use crate::Server;
 use crate::chat;
 use crate::console::Console;
@@ -57,11 +63,13 @@ pub struct Tuning {
     pub idle_timeout: Option<Duration>,
     /// 日志写到标准输出；不写的积着，用 [`DedicatedServer::log_lines`] 取。
     pub log: bool,
+    /// `rcon.port`、`query.port` 写 0 时由系统分配；平时照原版，0 是写错了。
+    pub any_port: bool,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
-        Tuning { timeouts: Timeouts::default(), tick: Duration::from_millis(50), idle_timeout: None, log: true }
+        Tuning { timeouts: Timeouts::default(), tick: Duration::from_millis(50), idle_timeout: None, log: true, any_port: false }
     }
 }
 
@@ -126,6 +134,11 @@ pub struct DedicatedServer {
     tick: Duration,
     fingerprint: String,
     running: bool,
+    rcon: Option<Rcon>,
+    query: Option<Query>,
+    progress: Arc<Progress>,
+    /// 只有 [`Self::run`] 里才有。
+    watchdog: Option<Watchdog>,
     _net: Net,
 }
 
@@ -236,6 +249,9 @@ impl DedicatedServer {
         if let Some(a) = listener.ws_addr() {
             state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
         }
+        // 照原版：开不了只警告，服务器照常跑
+        let query = state.properties.enable_query.then(|| state.open_query(tuning.any_port)).flatten();
+        let rcon = state.properties.enable_rcon.then(|| state.open_rcon(tuning.any_port)).flatten();
         let mut server = Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?;
         server.broadcast = Some(state.properties.entity_broadcast_range_percentage);
         let mut level = level;
@@ -252,14 +268,21 @@ impl DedicatedServer {
             tick: tuning.tick,
             fingerprint,
             running: true,
+            rcon,
+            query,
+            progress: Arc::default(),
+            watchdog: None,
             _net: net,
         })
     }
 
     /// 一刻：连接和进出、命令、世界、发出去（openspec 变更 dedicated-world D4）。
     pub fn tick(&mut self) {
+        self.progress.stage("收玩家的包");
         self.receive();
         self.requests();
+        self.remote();
+        self.progress.stage("走世界的一刻");
         let pause = self.state.properties.pause_when_empty_seconds;
         if self.level.tick(pause, self.state.auto_save) == Step::Paused {
             self.state.info(format!("{pause} 秒没有人，世界停下了"));
@@ -271,6 +294,7 @@ impl DedicatedServer {
         }
         self.state.save_failed = failed;
 
+        self.progress.stage("把变化发给客户端");
         let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects_of(game, round, edit);
@@ -346,7 +370,12 @@ impl DedicatedServer {
     pub fn run(&mut self, console: Option<Console>) -> i32 {
         self.state.info("好了。停服务器输入 stop".into());
         let mut next = Instant::now();
+        if let Some(max) = u64::try_from(self.state.properties.max_tick_time).ok().filter(|ms| *ms > 0) {
+            let dir = self.state.dir.clone();
+            self.watchdog = Some(Watchdog::start(self.progress.clone(), Duration::from_millis(max), move |report| watchdog::crash(&dir, &report)));
+        }
         while self.running {
+            self.progress.due(next);
             while let Some(line) = console.as_ref().and_then(Console::next_line) {
                 for out in self.execute_console(&line) {
                     self.state.info(out);
@@ -374,9 +403,12 @@ impl DedicatedServer {
         if !std::mem::replace(&mut self.running, false) {
             return;
         }
+        // 最后存盘可以慢慢存（`ServerWatchdog.run` 只在 `isRunning` 时看）
+        self.watchdog = None;
         self.state.info("正在停止服务器".into());
         self.server.listener_mut().stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
         self.receive();
+        (self.rcon, self.query) = (None, None);
         self.state.player_list.save();
         self.state.log_list_warnings();
         self.level.close();
@@ -411,6 +443,14 @@ impl DedicatedServer {
 
     pub fn ws_addr(&self) -> Option<SocketAddr> {
         self.server.listener().listener().ws_addr()
+    }
+
+    pub fn rcon_addr(&self) -> Option<SocketAddr> {
+        self.rcon.as_ref()?.addr()
+    }
+
+    pub fn query_addr(&self) -> Option<SocketAddr> {
+        self.query.as_ref()?.addr()
     }
 
     /// QUIC 证书的指纹，客户端用它认服务器。
@@ -479,6 +519,50 @@ impl State {
             }
             self.log.push(line);
         }
+    }
+
+    /// 照 `RconThread.create`。
+    fn open_rcon(&mut self, any_port: bool) -> Option<Rcon> {
+        let addr = self.side_address("rcon.port", self.properties.rcon_port, any_port)?;
+        if self.properties.rcon_password.is_empty() {
+            self.warn("enable-rcon=true，但是没有写密码（rcon.password）：远程控制台不开".into());
+            return None;
+        }
+        match Rcon::listen(addr, &self.properties.rcon_password) {
+            Ok(rcon) => {
+                self.info(format!("远程控制台（RCON）听 {}，密码和命令都不加密，不要直接放到公网上", rcon.addr().unwrap_or(addr)));
+                Some(rcon)
+            }
+            Err(e) => {
+                self.warn(format!("远程控制台不开，{addr} 听不了：{e}"));
+                None
+            }
+        }
+    }
+
+    /// 照 `QueryThreadGs4.create`。
+    fn open_query(&mut self, any_port: bool) -> Option<Query> {
+        let addr = self.side_address("query.port", self.properties.query_port, any_port)?;
+        match Query::listen(addr, &self.properties.server_ip) {
+            Ok(query) => {
+                self.info(format!("查询协议听 {}", query.addr().unwrap_or(addr)));
+                Some(query)
+            }
+            Err(e) => {
+                let clash = self.properties.rmc_quic && addr.port() == self.properties.server_port;
+                let hint = if clash { "。QUIC 已经用着 server-port 的 UDP，query.port 要换一个" } else { "" };
+                self.warn(format!("查询协议不开，{addr} 听不了：{e}{hint}"));
+                None
+            }
+        }
+    }
+
+    fn side_address(&mut self, key: &str, port: i32, any_port: bool) -> Option<SocketAddr> {
+        let Some(port) = u16::try_from(port).ok().filter(|p| *p != 0 || any_port) else {
+            self.warn(format!("server.properties 里 {key} 的值不对：{port}，不开"));
+            return None;
+        };
+        resolve(&self.properties.server_ip, port).ok()
     }
 
     fn log_list_warnings(&mut self) {
