@@ -337,7 +337,14 @@ impl Server {
         let mut lines = Vec::new();
         let mut titles = Vec::new();
         for p in self.players.iter().filter(|p| p.id.is_some()) {
-            p.turn(game, |g| (lines.append(&mut g.cmd.chat), titles.append(&mut g.cmd.titles)));
+            p.turn(game, |g| {
+                lines.append(&mut g.cmd.chat);
+                titles.append(&mut g.cmd.titles);
+                let toasts = g.cmd.engine.take_toasts();
+                if !toasts.is_empty() {
+                    let _ = p.connection.send(crate::sync::advancement::write(toasts, &g.lv));
+                }
+            });
             let packets = lines.drain(..).map(|(text, color)| Arc::new(chat::system(chat::line(text, color))) as AnyPacket).chain(titles.drain(..).map(chat::title));
             for packet in packets {
                 // 发不出去的已经断了，下一刻会收到他离开的事件；下同
