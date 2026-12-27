@@ -7,7 +7,7 @@ use crate::place::{DOWN, Edits, UP, base, face, facing_of, is, on, vec, with, wi
 use crate::updates::{BlockEvent, hash_order};
 use glam::{DVec3, IVec3};
 use world::blocks::{Push, opposite, reg};
-use world::{AIR, BlockId, LevelHeight};
+use world::{AIR, BlockId};
 
 const LIMIT: usize = 12;
 
@@ -28,8 +28,9 @@ fn sticks(a: BlockId, b: BlockId) -> bool {
 }
 
 /// PistonBaseBlock.isPushable。
-fn pushable(h: LevelHeight, id: BlockId, p: IVec3, dir: usize, allow_pop: bool, from: usize) -> bool {
-    if !h.contains(p.y) {
+fn pushable(e: &Edits, id: BlockId, p: IVec3, dir: usize, allow_pop: bool, from: usize) -> bool {
+    let h = e.height;
+    if !h.contains(p.y) || !e.lv.border.bounds().has_block(p) {
         return false;
     }
     if id == AIR {
@@ -66,7 +67,7 @@ impl Plan {
         let (dir, start) = if extending { (facing, piston + vec(facing)) } else { (opposite(facing), piston + vec(facing) * 2) };
         let mut s = Self { piston, dir, push: Vec::new(), pop: Vec::new() };
         let id = e.get(start);
-        if !pushable(e.height, id, start, dir, false, facing) {
+        if !pushable(e, id, start, dir, false, facing) {
             if extending && id != AIR && reg().block(id).push == Push::Pop {
                 s.pop.push(start);
                 return Some(s);
@@ -90,7 +91,7 @@ impl Plan {
     fn line(&mut self, e: &Edits, start: IVec3, from: usize) -> bool {
         let id = e.get(start);
         let dir = self.dir;
-        if id == AIR || !pushable(e.height, id, start, dir, false, from) || start == self.piston || self.push.contains(&start) {
+        if id == AIR || !pushable(e, id, start, dir, false, from) || start == self.piston || self.push.contains(&start) {
             return true;
         }
         // 后面粘着的也一起走
@@ -103,7 +104,7 @@ impl Plan {
             let p = start + vec(opposite(dir)) * n as i32;
             let prev = cur;
             cur = e.get(p);
-            if cur == AIR || !sticks(prev, cur) || !pushable(e.height, cur, p, dir, false, opposite(dir)) || p == self.piston {
+            if cur == AIR || !sticks(prev, cur) || !pushable(e, cur, p, dir, false, opposite(dir)) || p == self.piston {
                 break;
             }
             n += 1;
@@ -137,7 +138,7 @@ impl Plan {
             if id == AIR {
                 return true;
             }
-            if !pushable(e.height, id, p, dir, true, dir) || p == self.piston {
+            if !pushable(e, id, p, dir, true, dir) || p == self.piston {
                 return false;
             }
             if reg().block(id).push == Push::Pop {
@@ -225,7 +226,7 @@ impl Edits<'_> {
                 pulled = true;
             } else {
                 let n = self.get(q);
-                let ok = what == 1 && n != AIR && pushable(self.height, n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
+                let ok = what == 1 && n != AIR && pushable(self, n, q, opposite(f), false, f) && (reg().block(n).push == Push::Normal || kind(n) == Kind::Piston);
                 if ok {
                     self.move_blocks(p, id, f, false);
                     pulled = true;
@@ -336,9 +337,10 @@ impl Edits<'_> {
         }
         let mut list: Vec<(IVec3, u64)> = self.lv.moving.iter().map(|(p, m)| (*p, m.born)).collect();
         list.sort_by_key(|(p, born)| (*born, p.y, p.x, p.z));
+        let border = self.lv.border.bounds();
         for (p, born) in list {
-            // 前面那些落定时可能让它提前停下，或者换成了新的一块
-            let Some(mut m) = self.lv.moving.get(&p).copied().filter(|m| m.born == born && self.loaded_at(p)) else { continue };
+            // 前面那些落定时可能让它提前停下，或者换成了新的一块；推到世界边界外面的停在半路，和别的方块实体一样不走刻（`LevelChunk.isTicking`）
+            let Some(mut m) = self.lv.moving.get(&p).copied().filter(|m| m.born == born && self.loaded_at(p) && border.has_block(p)) else { continue };
             (m.ticked, m.old) = (self.lv.time, m.progress);
             if m.old >= 1.0 {
                 self.lv.moving.remove(&p);

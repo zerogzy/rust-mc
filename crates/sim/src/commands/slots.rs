@@ -98,11 +98,11 @@ fn player_slot(c: &Ctx, i: i32) -> Option<usize> {
 /// 实体第几格里的东西；外层 None = 没有这一格。
 pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
     match who {
-        EntityId::Player => match i {
+        EntityId::Player(_) => c.on(who, |c| match i {
             ENDER..=226 => Some(c.host.level().ender.get((i - ENDER) as usize).copied().flatten()),
             BODY | SADDLE => Some(None),
             _ => player_slot(c, i).map(|n| c.host.slot(n)),
-        },
+        }),
         EntityId::Mob(n) => {
             let key = worn(i)?;
             c.host.mobs().get(n)?;
@@ -121,7 +121,7 @@ pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
 /// `SlotAccess.set`；没有这一格、放不进去是 false。
 fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
     match who {
-        EntityId::Player => {
+        EntityId::Player(_) => c.on(who, |c| {
             if i == BODY || i == SADDLE {
                 // 玩家穿不了，原版放进去也不起作用
                 return s.is_none();
@@ -133,7 +133,7 @@ fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
             let Some(n) = player_slot(c, i).filter(|_| i < MAIN_SLOTS as i32 || wearable(i, &s)) else { return false };
             c.host.set_slot(n, s);
             true
-        }
+        }),
         EntityId::Mob(n) => {
             let Some(key) = worn(i).filter(|_| wearable(i, &s)) else { return false };
             if c.host.mobs().get(n).is_none() {

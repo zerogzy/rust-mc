@@ -58,8 +58,8 @@ fn swing(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
     for e in c.entities_or_self(s, a, "targets")? {
         match e {
-            EntityId::Player if !still => c.host.level_mut().events.push(Event::Swing { offhand: a.has("offhand"), ticks }),
-            EntityId::Player | EntityId::Mob(_) => {}
+            EntityId::Player(_) if !still => c.host.level_mut().events.push(Event::Swing { offhand: a.has("offhand"), ticks }),
+            EntityId::Player(_) | EntityId::Mob(_) => {}
             EntityId::Item(_) | EntityId::Thing(_) => continue,
         }
         tally.add(Who::Entity(e), 1);
@@ -69,20 +69,19 @@ fn swing(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let target = a.opt_target("target").map(|t| c.entity(s, t)).transpose()?;
-    match a.opt_target("player") {
-        Some(t) => c.players(s, t)?,
-        None if s.entity == Some(EntityId::Player) => {}
-        None => return Err(err("permissions.requires.player", &[])),
-    }
-    if target == Some(EntityId::Player) {
+    let me = match a.opt_target("player") {
+        Some(t) => c.player(s, t)?,
+        None => s.entity.filter(|e| e.is_player()).ok_or_else(|| err("permissions.requires.player", &[]))?,
+    };
+    if target == Some(me) {
         return Err(err("commands.spectate.self", &[]));
     }
-    if c.host.player().mode != GameMode::Spectator {
-        let me = c.name(EntityId::Player);
+    if c.on(me, |c| c.host.player().mode) != GameMode::Spectator {
+        let me = c.name(me);
         return Err(err("commands.spectate.not_spectator", &[&me]));
     }
     let Some(t) = target else {
-        c.cmds.watch_from(c.host, None);
+        c.on(me, |c| c.cmds.watch_from(c.host, None));
         c.success(s, "commands.spectate.success.stopped", &[]);
         return Ok(1);
     };
@@ -91,7 +90,7 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if entity::get(c.cmds, c.host, t).is_some_and(|e| e.ty == EType::Thing(ThingKind::Marker)) {
         return Err(err("commands.spectate.cannot_spectate", &[&name]));
     }
-    c.cmds.watch_from(c.host, Some(t));
+    c.on(me, |c| c.cmds.watch_from(c.host, Some(t)));
     c.success(s, "commands.spectate.success.started", &[&name]);
     Ok(1)
 }

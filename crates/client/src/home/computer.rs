@@ -2,7 +2,8 @@
 
 use glam::IVec3;
 use sim::furniture::SWITCH;
-use sim::level::{Kind, Level, kind};
+use sim::furniture::power::Homes;
+use sim::level::{Kind, kind};
 use world::BlockId;
 
 use super::page::center;
@@ -12,6 +13,7 @@ use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::tooltip;
 use crate::guns::ui::{In, Out};
+use crate::replica::block_entity::BlockEntities;
 use winit::keyboard::KeyCode;
 
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -85,17 +87,17 @@ impl Computer {
     }
 
     /// 每帧：时钟、电器的状态、乒乓。
-    pub fn frame(&mut self, lv: &Level, get: &dyn Fn(IVec3) -> BlockId, time: f64, dt: f64, out: &mut Vec<Out>) {
+    pub fn frame(&mut self, seen: &BlockEntities, get: &dyn Fn(IVec3) -> BlockId, time: f64, dt: f64, out: &mut Vec<Out>) {
         self.boot += dt;
         let t = (time + 6000.0).rem_euclid(24000.0) as u32;
         self.clock = format!("{}:{:02}", t / 1000, t % 1000 * 60 / 1000);
         match &mut self.program {
             Some(Program::Home { .. }) => {
-                self.devices = lv
+                self.devices = seen
                     .devices(self.pos)
                     .into_iter()
                     .filter_map(|p| {
-                        let h = lv.home_at(p);
+                        let h = seen.home_at(p);
                         let key = match kind(get(p)) {
                             Kind::Freezer => "freezer",
                             Kind::Microwave => "microwave",
@@ -104,7 +106,7 @@ impl Computer {
                             _ if h.node == SWITCH => "lightswitch",
                             _ => return None,
                         };
-                        let title = lv.entities.get(&p).map_or(0, |b| b.title);
+                        let title = seen.get(p).map_or(0, |b| b.title);
                         let name = if title != 0 { sim::item::title_text(title).to_string() } else { h.name.clone() };
                         Some(Device { pos: p, name, key, on: h.enabled })
                     })

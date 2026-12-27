@@ -123,7 +123,8 @@ impl Edits<'_> {
         let got = (cap - t.energy).min(amount as i64).max(0);
         if !simulate {
             t.energy += got;
-            t.avg[2] += amount;
+            // 原版是 Java 的 int，超了就绕回去
+            t.avg[2] = t.avg[2].wrapping_add(amount);
         }
         got as i32
     }
@@ -134,7 +135,7 @@ impl Edits<'_> {
         let got = t.energy.min(amount as i64).max(0);
         if !simulate {
             t.energy -= got;
-            t.avg[3] += amount;
+            t.avg[3] = t.avg[3].wrapping_add(amount);
         }
         got as i32
     }

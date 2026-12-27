@@ -1,7 +1,7 @@
 //! 开着的容器还能不能开着（openspec 变更 game-tick D4，`AbstractContainerMenu.stillValid`）：方块不对了、走远了，
 //! 权威一侧这一刻就关掉，通知界面。原来由 `client` 的 `check_screen`、`check_menu` 每帧判断。
 
-use crate::access::EditWorld;
+use crate::access::{EditWorld, edit};
 use crate::menu::HERE;
 use crate::{Game, Out};
 use sim::level::{Kind, kind};
@@ -35,11 +35,15 @@ impl Game {
         ok && (p.as_dvec3() + 0.5).distance(self.player.pos) <= REACH && self.menu_still_valid(w)
     }
 
-    /// 每刻的末尾：开不住了就关掉容器，通知界面。
+    /// 每刻的末尾：开不住了就关掉容器，通知界面；还开着的照世界重抄一份，服务端拿它比出这一刻变了什么
+    /// （openspec 变更 net-inventory D1）。
     pub(crate) fn check_menu(&mut self, w: &mut impl EditWorld) {
         if !self.menu_fits(w) {
             self.close_container(w);
             self.out.push(Out::Close);
+        } else if self.menu.menu.is_some() {
+            let Self { menu, inv, lv, .. } = self;
+            edit(w, lv, |e| menu.refresh(e, inv));
         }
     }
 }
