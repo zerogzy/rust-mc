@@ -4,6 +4,7 @@
 //! 单人的 `Game::player` 就是权威的那一个，这里只取死亡、重生这些事件；连着别人的服务器时 `Game` 是影子，
 //! 收到的由 [`Own::apply`] 写进影子的 `player`，界面照旧读它。
 
+use glam::IVec3;
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
@@ -19,6 +20,9 @@ use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
+
+/// 服务器乱说也不多算；再多的早就到顶速了。
+const MAX_ROCKETS: i32 = 64;
 
 pub struct Own {
     /// 自己在服务端的 `Game` 里是几号；单人是 0 号位。
@@ -90,6 +94,16 @@ impl Own {
     /// 自己在服务端是几号。
     pub fn id(&self) -> u32 {
         self.me
+    }
+
+    /// 躺在哪张床上。
+    pub fn bed(&self) -> Option<IVec3> {
+        self.body.as_ref()?.bed.map(IVec3::from_array)
+    }
+
+    /// 滑翔时有几枚烟花推着。
+    pub fn rockets(&self) -> usize {
+        self.body.as_ref().map_or(0, |b| b.rockets.clamp(0, MAX_ROCKETS) as usize)
     }
 
     pub fn packet(&mut self, p: &Received) -> bool {

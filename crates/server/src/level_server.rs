@@ -18,7 +18,7 @@ use game::drops::Rng;
 use game::guns::shoot::Flying;
 use game::interact::Event;
 use game::show::Show;
-use game::{Action, Game, Round, Ticked};
+use game::{Action, Game, Out, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
@@ -240,9 +240,9 @@ impl Server {
                         }
                         continue;
                     }
-                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                    if let Some(r) = packet.get::<ServerboundLevelGeneratorReady>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
-                            p.seen.chunk.generates = true;
+                            p.seen.chunk.answered(r.built);
                         }
                         continue;
                     }
@@ -385,11 +385,12 @@ impl Server {
                     // 不许飞的：下一次比出来不一样，发回去叫他落下来
                     game.as_player(who, |g| g.player.flying = on && g.player.may_fly());
                 }
-                (Request::Respawn | Request::Fly(_), None) => {}
+                (Request::GetUp, Some(who)) => _ = game.as_player(who, |g| g.wake(w)),
+                (Request::Respawn | Request::Fly(_) | Request::GetUp, None) => {}
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
-                        h.log(Text::literal(&said.to_string()));
+                        h.log(chat::text(&said));
                     }
                     let ok = p.load.chat(self.limits);
                     self.send_to_all(chat::system(said));
@@ -443,8 +444,8 @@ impl Server {
             p.turn(game, |g| {
                 lines.append(&mut g.cmd.chat);
                 titles.append(&mut g.cmd.titles);
-                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
-                if !p.connection.is_memory_connection() {
+                // 和客户端共用一个 `Game` 的由它自己取（`Controller::take_out`）；开、关界面走容器的包
+                if self.apart || !p.connection.is_memory_connection() {
                     hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
                     hints.extend(g.hands_on.note.take());
                 }
@@ -504,7 +505,16 @@ impl Server {
     /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
     fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
         let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
-        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        // 和客户端共用一个 `Game` 的自己放了
+        let told = self.apart || !p.connection.is_memory_connection();
+        for e in events {
+            if let Event::Say(key, args) = e
+                && let Some(text) = chat::hint(&Out::Say(key, args.clone())).filter(|_| told)
+            {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&text), overlay: true });
+            }
+        }
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng, told)) else { return };
         for (out, all) in out {
             for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
                 if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {

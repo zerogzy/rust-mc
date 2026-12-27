@@ -70,7 +70,8 @@ fn native_items_name_their_port() {
         if text(i, "/support") == "native" {
             let id = text(i, "/mod");
             assert!(modlist::ALL.iter().any(|m| m.id == id), "{name} 的 mod 是 {id}，不在游戏的模组列表里");
-            assert!(default.iter().any(|m| m.id == id), "{name} 的移植版 {id} 不是默认就装的");
+            // Carry On 默认不装（用户 2026-12-28 定），装了清单里的 jar 还要写进 `--mods`
+            assert_eq!(default.iter().any(|m| m.id == id), id != "carryon", "{name} 的移植版 {id} 默认装不装和规格不一样");
         } else {
             assert!(i.get("mod").is_none(), "{name} 不是 native，不应写 mod，实际是 {}", i["mod"]);
         }

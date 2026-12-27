@@ -29,7 +29,7 @@ pub use decoration::{Decorator, is_underground, sort_features};
 pub use placement::PlacedFeature;
 pub use providers::{HeightContext, HeightProvider, IntProvider};
 pub use random::WorldgenRandom;
-pub use region::{Change, FeatureChunk, Region};
+pub use region::{Change, FeatureChunk, PackedChunk, Region};
 pub use structure::{BlockPos, Heightmap};
 pub use world::WorldGenLevel;
 

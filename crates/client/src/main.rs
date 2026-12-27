@@ -317,6 +317,8 @@ mod scenario_effortless_net;
 #[cfg(test)]
 mod scenario_farmers_dislikes;
 #[cfg(test)]
+mod scenario_mod_gaps;
+#[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
 mod scenario_net_screens;
@@ -434,6 +436,7 @@ use world::stream::{Event, Streamer};
 
 const SKY: [f32; 3] = [0.52, 0.68, 0.92];
 
+#[derive(Default)]
 struct Args {
     vsync: bool,
     bench: Option<f32>,
@@ -470,8 +473,8 @@ struct Args {
     normal: bool,
     /// 世界名（saves/<名字>）；自动测试默认不读写存档，除非明确给了名字。
     world: Option<String>,
-    /// 单人的服务端在自己的线程上（openspec 变更 server-thread）；还不是默认的。
-    server_thread: bool,
+    /// `--server-thread`、`--no-server-thread`：单人的服务端在不在自己的线程上；没写见 [`Args::beside`]。
+    server_thread: Option<bool>,
     /// 测试、基准：加载完后在相机周围放这么多艘随机船（phys）；phys_sea = 放在相机脚下的水面上，否则从空中落下。
     phys_ships: Option<usize>,
     phys_sea: bool,
@@ -490,6 +493,14 @@ impl Args {
             (None, None) => ("rmc:thick_flat", None),
         }
     }
+
+    /// 单人的服务端在不在自己的线程上：平常玩和跑分都在（openspec 变更 server-thread-default）。老的测试视图、
+    /// `--test-walk`、`--test-edit`、`--fly`、`--phys-ships` 直接改手里的 `Game` 和方块，不写就还在同一条线程上；
+    /// 装着的模组 `mods` 里有联机时还缺功能的（[`beside::GAPS`]）也是。
+    fn beside(&self, mods: &[&str]) -> bool {
+        let old = self.ui_test.is_some() || self.test_walk || self.test_edit || self.fly.is_some() || self.phys_ships.is_some();
+        self.server_thread.unwrap_or(!old && !beside::has_gap(mods))
+    }
 }
 
 /// `--mods <id,id,…>`：只装这些模组（跑分、测试对照"不装某个模组"用，specs/mod-loading）。要在装模组之前读，
@@ -505,7 +516,7 @@ fn mods_arg() -> Option<String> {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: false, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -530,7 +541,8 @@ fn parse_args() -> Args {
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
-            "--server-thread" => a.server_thread = true,
+            "--server-thread" => a.server_thread = Some(true),
+            "--no-server-thread" => a.server_thread = Some(false),
             // 启动时 mods_arg、modconfig、paths、logfile 已经读过
             "--mods" | "--config" | "--game-dir" | "--log" => drop(it.next()),
             // 启动时 java_mods::options 已经读过
@@ -1154,7 +1166,7 @@ impl App {
                         }
                     }
                 }
-                // 搬运：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
+                // 搬运（要带 --mods carryon）：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
                 m if m.starts_with("carry:") => {
                     let c = &mut self.camera;
                     (c.game.inv.items[1], c.game.inv.offhand) = (None, None);
@@ -2005,7 +2017,9 @@ impl App {
             });
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
-            self.fx.cc_audio.frame(&self.fx.sounds, &self.camera.game.lv, cam_pos, dt);
+            let local = self.camera.game.lv.cc.as_ref().filter(|_| !self.camera.remote()).map(|cc| server::integrated::Speakers::of(cc));
+            let speakers = self.camera.local.beside.as_ref().map_or(local.as_ref(), |b| b.speakers.as_ref());
+            self.fx.cc_audio.frame(&self.fx.sounds, speakers, cam_pos, dt);
         }
         // 画面用的时刻；太阳、月亮方向在画之前算（光影模块可以让轨迹倾斜；阴影贴图要用）。
         let now_time = self.camera.replica.level.clock.view(self.camera.pt());
@@ -5125,17 +5139,19 @@ impl App {
                 let raw = state.take_egui_input(window);
                 let stats = panel::Stats { fps: self.fps_shown, gpu_ms: self.gpu_shown };
                 // 抄过去，画完抄回来
-                let (ctx, mut time, mut weather) = (self.egui_ctx.clone(), self.camera.game.time.clone(), self.camera.game.lv.weather.clone()); // 面板改权威的那一份
+                let (ctx, old) = (self.egui_ctx.clone(), beside::PanelWorld::of(&self.camera));
+                let mut world = old.clone();
                 let (mut pst, mut bob) = (std::mem::take(&mut self.panel), self.options.bob_view);
                 let drawn = renderer.post(move |post| {
-                    let out = ctx.run_ui(raw, |ui| panel::draw(ui, post, &mut time, &mut weather, &mut bob, &stats, &mut pst, &paths::presets()));
+                    let out = ctx.run_ui(raw, |ui| panel::draw(ui, post, &mut world.time, &mut world.weather, &mut bob, &stats, &mut pst, &paths::presets()));
                     let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
                     let ui = gfx::UiFrame { primitives, textures: out.textures_delta, pixels_per_point: out.pixels_per_point };
-                    (ui, out.platform_output, time, weather, pst, bob)
+                    (ui, out.platform_output, world, pst, bob)
                 });
                 // 渲染线程停了：原因在下一帧开头报
-                let Ok((ui, platform, time, weather, pst, bob)) = drawn else { return };
-                (self.camera.game.time, self.camera.game.lv.weather, self.panel) = (time, weather, pst); // 面板改权威的那一份
+                let Ok((ui, platform, world, pst, bob)) = drawn else { return };
+                self.panel = pst;
+                world.apply(&old, &mut self.camera);
                 if bob != std::mem::replace(&mut self.options.bob_view, bob) {
                     self.camera.apply_options(&self.options);
                     if !self.automated {
@@ -5519,7 +5535,7 @@ impl App {
     fn start_remote(&mut self, s: multiplayer::connect::RemoteSession) -> Result<(), String> {
         let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
         let view = self.view.min(s.replica.chunk.radius.max(2));
-        let mut o = self.shadow_world(view)?;
+        let mut o = session::shadow(view, &self.pools, &self.options, hooks::shared());
         o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
         let mut replica = s.replica;
@@ -5527,27 +5543,6 @@ impl App {
         o.camera.join(s.connection, replica);
         self.save_dir = None;
         self.enter_world(o)
-    }
-
-    /// 世界在服务端那边时，这边占位的：不读写存档，地形、区块由调用的人换上。
-    pub(crate) fn shadow_world(&self, view: i32) -> Result<session::Opened, String> {
-        let root = paths::saves();
-        let cfg = session::Config {
-            root: &root,
-            view,
-            lod_levels: 0,
-            pools: self.pools.clone(),
-            options: &self.options,
-            seed: 0,
-            preset: "minecraft:flat",
-            settings: None,
-            bench: false,
-            eye: 0.0,
-            start: None,
-            time: None,
-            hooks: hooks::shared(),
-        };
-        session::open(&cfg, None, None, "")
     }
 
     /// 换成打开好的这个世界。
@@ -5657,7 +5652,7 @@ impl App {
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
         let t = Instant::now();
         let ready = new.as_ref().map_or(Ok(()), session::check_new);
-        let opened = if self.args.server_thread {
+        let opened = if self.args.beside(hooks::shared().mod_ids()) {
             ready.and_then(|_| self.start_beside(new.as_ref(), Some(dir)))
         } else {
             ready.and_then(|_| save::open(&paths::saves(), dir)).and_then(|l| self.start_world(Some(l), new, dir))
@@ -6592,8 +6587,10 @@ impl App {
             let over = (0.0..200.0).contains(&x) && (0.0..20.0).contains(&y);
             let click = over && matches!(event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. });
             if esc || click {
-                self.camera.game.wake(&mut WorldEdit(&mut self.streamer, &self.lod));
-                self.set_grab(true);
+                self.camera.get_up(&mut WorldEdit(&mut self.streamer, &self.lod));
+                if self.camera.game.sleep.is_none() {
+                    self.set_grab(true);
+                }
             }
             return matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseWheel { .. });
         };
@@ -7878,7 +7875,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         let enter_t = Instant::now();
         let name = app.args.world.clone().unwrap_or_else(|| DEFAULT_WORLD.into());
         let saved = app.args.world.is_some() || !automated;
-        let loaded = if app.args.server_thread {
+        let beside = app.args.beside(hooks::shared().mod_ids());
+        let loaded = if beside {
             None
         } else if saved {
             let t = Instant::now();
@@ -7896,7 +7894,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         } else {
             None
         };
-        let opened = if app.args.server_thread { app.start_beside(None, saved.then_some(name.as_str())) } else { app.start_world(loaded, None, &name) };
+        let opened = if beside { app.start_beside(None, saved.then_some(name.as_str())) } else { app.start_world(loaded, None, &name) };
         if let Err(e) = opened {
             eprintln!("世界打不开：{e}");
             std::process::exit(1);

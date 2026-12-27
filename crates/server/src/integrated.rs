@@ -6,12 +6,13 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use game::Game;
+use glam::DVec3;
 use protocol::{ClientConnection, Component, GameProfile, NetworkRegistry};
 use sim::hooks::PayloadValue;
 use sim::hooks::command::Text;
@@ -86,11 +87,29 @@ pub struct Extras {
     pub payloads: Vec<(usize, PayloadValue)>,
     /// 沉浸工程的电线变了：现在的整张网，画线用。
     pub wires: Option<Net>,
+    /// 开着的电脑变了、挪了地方。
+    pub speakers: Option<Speakers>,
+}
+
+/// 开着的电脑在哪、在放什么：扬声器和 MP3 的样本直接从电脑线程那边取，不抄。
+#[derive(Clone)]
+pub struct Speakers {
+    pub shared: Arc<Mutex<computer::Shared>>,
+    /// 几号电脑、在哪。按编号排。
+    pub at: Vec<(u32, DVec3)>,
+}
+
+impl Speakers {
+    pub fn of(cc: &sim::tech::cc::Cc) -> Speakers {
+        let mut at: Vec<_> = cc.alive.iter().map(|(id, a)| (*id, a.at)).collect();
+        at.sort_by_key(|c| c.0);
+        Speakers { shared: cc.host.shared.clone(), at }
+    }
 }
 
 impl Extras {
     pub fn is_empty(&self) -> bool {
-        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty() && self.wires.is_none()
+        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty() && self.wires.is_none() && self.speakers.is_none()
     }
 }
 
@@ -229,6 +248,8 @@ struct World {
     edits_at: Instant,
     /// 递过第几版电线（[`Net::version`]）；0 是一根都没有，和客户端开头的一样。
     wires: u64,
+    /// 告诉过他的电脑都在哪。
+    speakers: Vec<(u32, DVec3)>,
     /// 客户端要停。
     asked: bool,
     /// 真的停着。
@@ -255,7 +276,7 @@ impl World {
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
         let _ = extras.send(Extras { edits, ..Default::default() });
         let first = First { connection, extras: inlet, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
-        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), wires: 0, asked: false, paused: false, save_failed: false }, first))
+        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), wires: 0, speakers: Vec::new(), asked: false, paused: false, save_failed: false }, first))
     }
 
     /// 跑到叫停或者出错。
@@ -379,10 +400,22 @@ impl World {
     /// 要在这一轮的包都发完以后调，见 [`Extras`]。
     fn send_extras(&mut self) {
         let edit = &mut self.level.edit;
-        let mut e = Extras { lights: edit.take_lit(), tops: std::mem::take(&mut edit.store.top_changes), edits: Vec::new(), payloads: std::mem::take(&mut self.server.to_local), wires: None };
+        let mut e = Extras {
+            lights: edit.take_lit(),
+            tops: std::mem::take(&mut edit.store.top_changes),
+            payloads: std::mem::take(&mut self.server.to_local),
+            ..Default::default()
+        };
         let net = &self.level.game.lv.wirenet;
         if std::mem::replace(&mut self.wires, net.version) != net.version {
             e.wires = Some(net.clone());
+        }
+        if let Some(cc) = &self.level.game.lv.cc {
+            let now = Speakers::of(cc);
+            if now.at != self.speakers {
+                self.speakers.clone_from(&now.at);
+                e.speakers = Some(now);
+            }
         }
         if let Some(center) = edit.store.center() {
             // 来客那边的不要

@@ -217,7 +217,7 @@ impl ServerHost for State {
     }
 
     fn log(&mut self, message: Text) {
-        self.info(words::show(&self.words, &message));
+        self.info(words::log_line(&self.words, &message));
     }
 
     fn bans(&mut self) -> Vec<Ban> {

@@ -22,6 +22,10 @@ type Cells = Map<[i32; 3], BlockId>;
 const MAX_CHANGED: usize = 512;
 /// 一个玩家算错这么多列，以后都给他发整列。
 const MAX_WRONG: usize = 8;
+/// 给了种子以后，等他把地形建好：视距是这么多时看得见的列照发（7×7），更远的先不发。
+const NEAR: i32 = 2;
+/// 最多等几刻，过了照旧发整列。
+pub const MAX_WAIT: u32 = 60;
 
 /// 一个玩家那边有哪些列。
 #[derive(Default)]
@@ -38,6 +42,8 @@ pub struct Seen {
     offered: bool,
     /// 他说地形建好了，自己能算：没动过的列只发改动（openspec 变更 gen-delta）。
     pub generates: bool,
+    /// 从给他发区块起等了几刻（[`Self::holds`]）；他说过建好了、建不了就不用再等。
+    waited: u32,
     /// 他手里哪些列发的是改动。
     deltas: Set<Col>,
     /// 他算出来不一样、要整列的。到了 [`MAX_WRONG`] 列就不再给他发改动，不会一直长。
@@ -160,6 +166,17 @@ impl Seen {
         if self.generates && !self.whole.contains(&c) && !chunks.odd.contains(&c) { Form::Delta } else { Form::Whole }
     }
 
+    /// 他说地形建好了没有。建不了的马上照旧发整列。
+    pub(crate) fn answered(&mut self, built: bool) {
+        self.generates = built;
+        self.waited = u32::MAX;
+    }
+
+    /// 这一列先不发：他多半很快就能自己算，那时只发改动。刚进服时整个视野一起要，不等的话全都发了整列。
+    fn holds(&self, c: Col, center: Col, chunks: &Chunks) -> bool {
+        chunks.offer.is_some() && self.waited < chunks.patience && !chunks.odd.contains(&c) && !View { center, radius: NEAR }.contains(c)
+    }
+
     fn leave(&mut self, to: &ConnectionHandle, c: Col) {
         self.entities.remove(&c);
         self.deltas.remove(&c);
@@ -187,8 +204,9 @@ impl Seen {
             let _ = to.send(ClientboundChunkBatchFinished { batch_size: 0 });
         }
         let Some(view) = self.view else { return };
+        self.waited = if self.generates { u32::MAX } else { self.waited.saturating_add(1) };
         let mut sender = std::mem::take(&mut self.sender);
-        let batch = sender.next(view.center, to.queued_bytes(), |c| chunks.body((c, self.form(c, chunks))).is_some());
+        let batch = sender.next(view.center, to.queued_bytes(), |c| !self.holds(c, view.center, chunks) && chunks.body((c, self.form(c, chunks))).is_some());
         self.sender = sender;
         if batch.is_empty() {
             return;
@@ -254,6 +272,8 @@ pub struct Chunks {
     pub due: bool,
     /// 网络上的玩家每人发一次的种子；None = 不给。
     pub offer: Option<Offer>,
+    /// 给了种子以后最多等几刻（[`MAX_WAIT`]）；测试改它。
+    pub patience: u32,
     tx: Tx<((Col, Form), u64, Vec<u8>)>,
     rx: Receiver<((Col, Form), u64, Vec<u8>)>,
 }
@@ -273,6 +293,7 @@ impl Default for Chunks {
             encoded: 0,
             due: true,
             offer: None,
+            patience: MAX_WAIT,
             tx,
             rx,
         }
@@ -387,7 +408,7 @@ impl Chunks {
                 }
             }
             if let Some(v) = view {
-                waiting.push(seen.sender.waiting(v.center).into_iter().map(|c| (c, seen.form(c, self))).collect::<Vec<_>>());
+                waiting.push(seen.sender.waiting(v.center).into_iter().filter(|&c| !seen.holds(c, v.center, self)).map(|c| (c, seen.form(c, self))).collect::<Vec<_>>());
             }
         }
         self.encode(store, &waiting);

@@ -18,7 +18,12 @@ fn go(server: &mut DedicatedServer, clients: &mut [&mut Client], who: usize, at:
     let to = DVec3::from_array(at);
     let end = Instant::now() + LONG;
     while clients[who].pos != Some(to) || on(server, &name, |g| g.player.pos) != to {
-        assert!(Instant::now() < end, "{name} 没到 {to}");
+        if Instant::now() >= end {
+            let c = &clients[who];
+            let (at, waiting, column) = (c.pos, c.teleports.len(), c.world.block(to.floor().as_ivec3().to_array()).is_some());
+            let there = on(server, &name, |g| (g.player.pos, g.player.mode, g.player.alive(), g.ride, g.walks.as_ref().map(|w| format!("{w:?}"))));
+            panic!("{name} 没到 {to}：客户端在 {at:?}，没照做的传送 {waiting} 个，那一列收到没有 {column}；服务端 {there:?}\n服务器日志：{:#?}", server.log_lines());
+        }
         play(server, clients, 1);
     }
     // 服务端认了传送以后再多走几刻，前后的包不混

@@ -31,8 +31,9 @@ pub struct Heard {
 }
 
 impl Heard {
-    /// 走完一刻，`g` 已经轮到他。返回要发的，true = 也发给他自己。
-    pub(crate) fn tick(&mut self, g: &Game, events: &[Event], w: &impl Blocks, rng: &mut Rng) -> Vec<(Out, bool)> {
+    /// 走完一刻，`g` 已经轮到他。返回要发的，true = 也发给他自己。`told` = 工具用坏这类声音要告诉他：他那边只预测手，
+    /// 不知道坏没坏。
+    pub(crate) fn tick(&mut self, g: &Game, events: &[Event], w: &impl Blocks, rng: &mut Rng, told: bool) -> Vec<(Out, bool)> {
         let mut out = Vec::new();
         let block = |p: IVec3| w.block(p.x, p.y, p.z);
         let mut show = |s: Show, all: bool, rng: &mut Rng| out.extend(effects::write(s, rng, &block).map(|o| (o, all)));
@@ -50,7 +51,7 @@ impl Heard {
                 }
                 Event::Sound(name) => {
                     let pitch = 0.8 + rng.f() * 0.4;
-                    show(sound(name, Source::Players, g.player.pos, 0.8, pitch), false, rng);
+                    show(sound(name, Source::Players, g.player.pos, 0.8, pitch), told, rng);
                 }
                 _ => {}
             }

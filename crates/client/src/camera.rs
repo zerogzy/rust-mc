@@ -6,6 +6,7 @@ use crate::curio::Worn;
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
 use modapi::client::render::RenderContent;
+use protocol::game::player::{PlayerCommandAction, ServerboundPlayerCommand};
 use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
@@ -600,6 +601,14 @@ impl Controller {
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
         self.game.lie_down(head, w);
         self.take_out();
+    }
+
+    /// 点了起床。世界在服务器上时由它说了才起来（`InBedChatScreen.sendWakeUp`）。
+    pub(crate) fn get_up(&mut self, w: &mut impl crate::interact::EditWorld) {
+        if !self.local.remote {
+            return self.game.wake(w);
+        }
+        let _ = self.local.connection.send(ServerboundPlayerCommand { id: 0, action: PlayerCommandAction::StopSleeping, data: 0 });
     }
 
     /// 取走权威一侧要显示的提示，后到的盖掉先到的。
