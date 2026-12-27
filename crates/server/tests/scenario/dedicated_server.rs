@@ -1435,15 +1435,16 @@ fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
 /// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」
 #[test]
 fn mods_argument_adds_an_optional_mod() {
-    // 不认识这种生物时整条命令读不懂，后面的 say 不会执行
+    // 不认识这种生物时整条命令读不懂，后面的 say 不会执行。读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过
     const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
+    let known = |said: &str| said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["));
     let (with, without) = std::thread::scope(|s| {
         let with = s.spawn(|| run_with(&["--mods", "betteranimalsplus"], ASK));
         let without = run_with(&[], ASK);
         (with.join().unwrap(), without)
     });
-    assert!(with.0 == Some(0) && with.1.contains("rmc-known"), "装了还不认识：{with:?}");
-    assert!(without.0 == Some(0) && !without.1.contains("rmc-known"), "没装也认识：{without:?}");
+    assert!(with.0 == Some(0) && known(&with.1), "装了还不认识：{with:?}");
+    assert!(without.0 == Some(0) && !known(&without.1) && without.1.contains("<--["), "没装也认识：{without:?}");
 }
 
 /// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「写错了」
