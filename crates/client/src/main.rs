@@ -342,6 +342,7 @@ use server::world::save;
 mod session;
 mod entities;
 mod foliage;
+mod leaf_fall;
 mod front;
 mod glass;
 mod outline;
@@ -2264,7 +2265,9 @@ impl App {
             glass_gen,
             outline,
             wind: self.fx.world.wind,
-            tread: {
+            tread: if !modapi::client::foliage::FoliageLook::of(&hooks::shared()).sway {
+                Vec::new()
+            } else {
                 let p = &self.camera.game.player;
                 if p.on_ground && p.mode != GameMode::Spectator {
                     self.tread.press(cam_pos, p.pos_at(pt as f64), 0.3);

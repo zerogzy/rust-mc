@@ -188,7 +188,7 @@ pub fn with_mods(test: &str, mods: &[&sim::hooks::ModDef], body: impl FnOnce()) 
 /// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
 /// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
 pub fn real_earth(stub: real_earth::stub::Stub, table: Option<std::sync::Arc<world::worldgen::Table>>) {
-    let mods = modlist::selected(Some(&["real_earth"])).expect("模组名单里有 real_earth");
+    let mods = modlist::selected(Some(&["trees", "real_earth"])).expect("模组名单里有 real_earth");
     let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     world::generator::set_for_thread(Some(std::sync::Arc::new(built.generators)));
     real_earth::stub::set(stub, table);

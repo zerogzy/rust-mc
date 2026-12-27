@@ -174,6 +174,10 @@ impl Prepared {
         if let Some(dir) = &cfg.dir {
             lv.cc_dir = Some(dir.join("computercraft"));
         }
+        // 树苗要长的树；先在后台读好，免得第一棵长的时候卡半秒
+        lv.plants = std::sync::Arc::new(world::vanilla::Plants::new(cfg.jar.clone()));
+        let plants = lv.plants.clone();
+        std::thread::spawn(move || drop(plants.data().is_some()));
         // 先装事件总线：读档时模组的附件按它认附件类型
         lv.set_hooks(cfg.hooks.clone());
         if let Some(w) = &saved {
