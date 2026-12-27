@@ -11,14 +11,16 @@ use winit::event_loop::EventLoopProxy;
 pub enum Wake {
     /// 测试用的鼠标位移，和发出的时刻。
     Mouse(f64, Instant),
+    /// 渲染线程取走了一包，或者停了。
+    Drawn,
 }
 
 #[derive(Default)]
 pub struct Meter {
     /// 还没有哪一帧用上的最后一次鼠标事件。
     last: Option<Instant>,
-    /// 正在做的这一帧用上的。
-    used: Option<Instant>,
+    /// 记过的最后一次：录制前补视角会先用上，逻辑随后才轮到，不重复记。
+    counted: Option<Instant>,
     input_ms: Vec<f32>,
     busy_ms: Vec<f32>,
 }
@@ -38,14 +40,16 @@ impl Meter {
         self.last = Some(at);
     }
 
-    /// 一帧开始：到现在为止的鼠标事件都算这一帧的。
-    pub fn begin(&mut self) {
-        self.used = self.last.take();
+    /// 一帧开始：到现在为止的鼠标事件都算这一帧的，返回最后一次。
+    pub fn begin(&mut self) -> Option<Instant> {
+        self.last.take()
     }
 
-    /// 这一帧提交了。`record` = 正在跑分的测量阶段。
-    pub fn submitted(&mut self, now: Instant, record: bool) {
-        if let Some(at) = self.used.take().filter(|_| record) {
+    /// 一帧提交了，`used` 是它用上的最后一次鼠标事件。`record` = 正在跑分的测量阶段。
+    pub fn submitted(&mut self, used: Option<Instant>, now: Instant, record: bool) {
+        let Some(at) = used.filter(|at| self.counted.is_none_or(|c| *at > c)) else { return };
+        self.counted = Some(at);
+        if record {
             self.input_ms.push(now.saturating_duration_since(at).as_secs_f32() * 1000.0);
         }
     }
@@ -84,13 +88,28 @@ mod tests {
         let mut m = Meter::default();
         m.input(ms(1));
         m.input(ms(4));
-        m.begin();
+        let used = m.begin();
         m.input(ms(6));
-        m.submitted(ms(10), true);
+        m.submitted(used, ms(10), true);
         assert_eq!(m.input_ms, [6.0]);
-        m.begin();
-        m.submitted(ms(20), true);
+        let used = m.begin();
+        m.submitted(used, ms(20), true);
         assert_eq!(m.input_ms, [6.0, 14.0]);
+    }
+
+    /// 录制前补视角用上了比逻辑新的事件：按补的算，逻辑下一帧轮到同一次时不再记一遍。
+    #[test]
+    fn late_input_counts_once() {
+        let t = Instant::now();
+        let ms = |n: u64| t + Duration::from_millis(n);
+        let mut m = Meter::default();
+        m.input(ms(1));
+        assert_eq!(m.begin(), Some(ms(1)));
+        m.input(ms(5));
+        m.submitted(Some(ms(5)), ms(7), true);
+        let used = m.begin();
+        m.submitted(used, ms(15), true);
+        assert_eq!(m.input_ms, [2.0]);
     }
 
     /// 没有新鼠标事件的帧、不在测量阶段的帧不记。
@@ -98,14 +117,14 @@ mod tests {
     fn frames_without_input_are_skipped() {
         let t = Instant::now();
         let mut m = Meter::default();
-        m.begin();
-        m.submitted(t, true);
+        let used = m.begin();
+        m.submitted(used, t, true);
         m.input(t);
-        m.begin();
-        m.submitted(t, false);
+        let used = m.begin();
+        m.submitted(used, t, false);
         m.busy(Duration::from_millis(3), false);
-        m.begin();
-        m.submitted(t, true);
+        let used = m.begin();
+        m.submitted(used, t, true);
         assert!(m.input_ms.is_empty() && m.busy_ms.is_empty());
         m.busy(Duration::from_millis(3), true);
         assert_eq!(m.report().main_busy.samples, 1);

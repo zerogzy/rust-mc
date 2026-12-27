@@ -147,6 +147,8 @@ fn run<D: Draw>(make: impl FnOnce() -> Result<D, String>, from: Receiver<Msg<D>>
         };
         if let Err(why) = done {
             shared.fail(why);
+            // 先叫醒再销毁：销毁渲染器要等主线程放开后台在编的光影包
+            wake();
             break;
         }
     }

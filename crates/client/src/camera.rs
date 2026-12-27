@@ -3,7 +3,7 @@
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
 use crate::curio::Worn;
-use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
 use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
@@ -414,11 +414,15 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
+    /// `MouseHandler.turnPlayer`：鼠标位移乘上它再交给 `Player::turn`。
+    fn turn_scale(&self) -> f64 {
+        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
+        ss * ss * ss * 8.0
+    }
+
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        // MouseHandler.turnPlayer
-        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
-        let sens = ss * ss * ss * 8.0;
+        let sens = self.turn_scale();
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
@@ -725,6 +729,39 @@ impl Controller {
         ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
     }
 
+    /// 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来），度。
+    fn tipsy(&self) -> f32 {
+        let p = &self.game.player;
+        if !p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
+            return 0.0;
+        }
+        let t = p.tick_count as f64 + self.pt as f64;
+        ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
+    }
+
+    /// 第一人称的镜头在朝向之外另加的 (偏航, 俯仰, 侧倾)，度：枪，和 ParCool 的镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）。
+    fn sway(&self, x_rot: f32) -> [f32; 3] {
+        let s = self.guns.sight();
+        let (x, roll) = if self.game.sleep.is_none() { crate::parkour::camera(&self.game.player, self.pt, x_rot) } else { (x_rot, 0.0) };
+        [s.yaw, x - x_rot + s.pitch, s.roll + roll]
+    }
+
+    /// 录制前补视角要知道的（render-thread D5）。`used`：到这一帧为止的鼠标累计，[`Self::frame`] 已经转过了。
+    /// 不是第一人称，或者镜头不是鼠标说了算（旁观附身、睡觉、坐着有转角限制、模组接管）时没有。
+    pub fn aim(&self, used: [f64; 2]) -> Option<crate::late::Aim> {
+        let g = &self.game;
+        let held = g.cmd.engine.watching().is_some() || g.sleep.is_some() || g.seat.is_some_and(|s| s.yaw.is_some()) || self.mod_view().is_some();
+        if self.camera_type != CameraType::FirstPerson || held {
+            return None;
+        }
+        let look = [g.player.y_rot, g.player.x_rot];
+        let [yaw, pitch, roll] = self.sway(look[1]);
+        // `Player::turn` 里一格是 0.15 度
+        let k = self.turn_scale() * 0.15;
+        let (ix, iy) = self.invert;
+        Some(crate::late::Aim { used, degrees: [if ix { -k } else { k }, if iy { -k } else { k }], look, extra: [yaw, pitch, roll + self.tipsy()] })
+    }
+
     /// 相机位置（世界坐标）和渲染用的相机。
     pub fn camera(&self, w: &impl Blocks) -> (DVec3, gfx::Camera) {
         let p = &self.game.player;
@@ -746,22 +783,9 @@ impl Controller {
             y_rot += 180.0;
             x_rot = -x_rot;
         }
-        // 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来）
-        let tipsy = if p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
-            let t = p.tick_count as f64 + pt as f64;
-            ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
-        } else {
-            0.0
-        };
-        // Camera.setRotation：rotationYXZ(π - yRot, -xRot, -roll)，看向 (0,0,-1)。
-        let mut q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - y_rot.to_radians(), -x_rot.to_radians(), -tipsy.to_radians());
         let first = self.camera_type == CameraType::FirstPerson;
-        if first {
-            let s = self.guns.sight();
-            // ParCool 的第一人称镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）
-            let (x_rot, roll) = if self.game.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
-            q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
-        }
+        let [dy, dx, roll] = if first { self.sway(x_rot) } else { [0.0; 3] };
+        let mut q = crate::late::rotation(y_rot + dy, x_rot + dx, roll + self.tipsy());
         if let Some(v) = self.mod_view() {
             pos += v.shift.as_dvec3();
             q = v.rotation;

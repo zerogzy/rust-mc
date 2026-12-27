@@ -204,7 +204,7 @@ impl App {
 
     fn packs_step(&mut self, el: &ActiveEventLoop, scene: &str, p: &mut Play) -> Result<bool, String> {
         let page = self.menu.as_ref().map(|m| m.page());
-        let settled = self.streamer.settled() && self.pending_meshes.is_empty() && !self.swap.busy();
+        let settled = self.streamer.settled() && self.meshes_landed() && !self.swap.busy();
         // 从世界点进资源包界面的三步，和从界面一路退回世界
         let into = |me: &mut Self, k: u32| -> Result<bool, String> {
             match k {

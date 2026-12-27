@@ -466,14 +466,16 @@ impl Renderer {
 
     /// 画一帧。`world` = None 时只有菜单（gui.backdrop 里给全景图）。
     /// `removals`、`meshes` 是待上传的地形改动，这一帧传不完的留在里面。
+    /// `late` 在等完显卡和交换链、开始录制之前调，视角可以在这时换成最新的。
     pub fn render(
         &mut self,
-        world: Option<(&FrameInput, &Environment)>,
+        world: Option<(&mut FrameInput, &Environment)>,
         ui: Option<UiFrame>,
         gui: &GuiDraw,
         removals: &mut Vec<[i32; 4]>,
         meshes: &mut VecDeque<TerrainMesh>,
         lights: &mut VecDeque<LightColumn>,
+        late: &mut dyn FnMut(&mut FrameInput, &mut pack::Scene),
     ) -> Result<FrameResult, vk::Result> {
         profile::zone!("render");
         if self.size.0 == 0 || self.size.1 == 0 {
@@ -543,6 +545,10 @@ impl Renderer {
                 }
                 Err(e) => return Err(e),
             };
+            let world = world.map(|(input, env)| {
+                late(input, &mut self.pack_scene);
+                (&*input, env)
+            });
             let image = self.swapchain.images[image_index as usize];
             let view = self.swapchain.views[image_index as usize];
             let render_done = self.swapchain.render_done[image_index as usize];
