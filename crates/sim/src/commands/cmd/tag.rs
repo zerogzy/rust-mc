@@ -24,7 +24,7 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     } else {
         ("commands.tag.remove.failed", ["commands.tag.remove.success.single", "commands.tag.remove.success.multiple"])
     };
-    tally.send(c, s, Some(zero), keys, |who, _| vec![tag.to_string(), who.to_string()])
+    tally.send(c, s, Some(zero), keys, |who, _| texts![tag, who])
 }
 
 fn list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -37,12 +37,10 @@ fn list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let n = all.len();
     if n == 0 {
-        tally.send(c, s, None, ["commands.tag.list.single.empty", "commands.tag.list.multiple.empty"], |who, _| vec![who.to_string()])?;
+        tally.send(c, s, None, ["commands.tag.list.single.empty", "commands.tag.list.multiple.empty"], |who, _| vec![who.clone()])?;
     } else {
         let names = all.into_iter().collect::<Vec<_>>().join(", ");
-        tally.send(c, s, None, ["commands.tag.list.single.success", "commands.tag.list.multiple.success"], |who, _| {
-            vec![who.to_string(), n.to_string(), names.clone()]
-        })?;
+        tally.send(c, s, None, ["commands.tag.list.single.success", "commands.tag.list.multiple.success"], |who, _| texts![who, n, &names])?;
     }
     Ok(n as i32)
 }

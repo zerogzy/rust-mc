@@ -1,7 +1,9 @@
 package rmc.bridge;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -21,7 +23,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.rmc.Todo;
 
-/** 开着的那个菜单和它的界面（compat-bridge-3 design.md D5、D6）。 */
+/** 现在这个玩家开着的菜单和它的界面（compat-bridge-3 design.md D5、D6）；别人的在 {@link #OTHERS}。 */
 public final class Menus {
     private Menus() {}
 
@@ -167,6 +169,36 @@ public final class Menus {
         shown = new int[0];
         Player player = Player.rmcCurrent();
         player.containerMenu = player.inventoryMenu;
+    }
+
+    /** 不是现在这个人的，按玩家的编号；没开着的不在里面。 */
+    private record Open(AbstractContainerMenu menu, Component title, BlockPos pos, int[] shown, Screen screen) {}
+
+    private static final Map<Integer, Open> OTHERS = new HashMap<>();
+
+    /** 换人：上面几个字段换成他的。 */
+    static void turn(int from, int to) {
+        if (menu != null) {
+            OTHERS.put(from, new Open(menu, title, pos, shown, screen));
+        }
+        Open his = OTHERS.remove(to);
+        if (his == null) {
+            his = new Open(null, null, null, new int[0], null);
+        }
+        menu = his.menu;
+        title = his.title;
+        pos = his.pos;
+        shown = his.shown;
+        screen = his.screen;
+    }
+
+    /** 走了，来不及好好关的直接丢掉。 */
+    static void left(int who, boolean current) {
+        if (current) {
+            clear();
+        } else {
+            OTHERS.remove(who);
+        }
     }
 
     /** 每格 [0 方块实体的 / 1 玩家的, 第几格, x, y]。没有菜单时是 null。 */

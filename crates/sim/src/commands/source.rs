@@ -5,7 +5,7 @@ use super::entity::{self, Entity, EntityId};
 use super::nbt::Tag;
 use super::path::NbtPath;
 use super::Host;
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use glam::DVec3;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -28,10 +28,10 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    /// 玩家发的命令。
-    pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
+    /// 正换在上面的玩家（`me`，[`super::Commands::myself`]）发的命令。
+    pub fn player(host: &dyn Host, me: EntityId, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
+        Self { entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
@@ -79,8 +79,8 @@ impl Source {
     }
 
     /// `getDisplayName`
-    pub fn name(&self, c: &super::Commands, host: &dyn Host) -> String {
-        self.entity.map_or_else(|| "Server".to_string(), |e| entity::display_name(c, host, e))
+    pub fn name(&self, c: &super::Commands, host: &dyn Host) -> Text {
+        self.entity.map_or_else(|| "Server".into(), |e| entity::display_name(c, host, e))
     }
 }
 

@@ -12,7 +12,8 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::damage_type::{By, Typed};
 use crate::gamerules::Rule;
-use crate::mob::{Kind, PLAYER};
+use crate::hooks::command::Text;
+use crate::mob::Kind;
 use crate::vitals::{Cause, Effect};
 use glam::DVec3;
 
@@ -41,7 +42,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let by = a.opt_target("cause").map(|t| c.entity(s, t)).transpose()?.or(direct);
     let at = a.opt_coords("location").map(|p| p.pos(s, c.host)).or_else(|| Some(entity::get(c.cmds, c.host, direct?)?.pos));
     let who = match by {
-        Some(EntityId::Player) => By::Player,
+        Some(EntityId::Player(_)) => By::Player,
         Some(EntityId::Mob(n)) => c.host.mobs().get(n).map_or(By::Nobody, |m| By::Mob(m.kind)),
         _ => By::Nobody,
     };
@@ -51,7 +52,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if !hurt(c, target, &from, amount) {
         return Err(err("commands.damage.invulnerable", &[]));
     }
-    c.success(s, "commands.damage.success", &[&float_text(amount), &name]);
+    c.success_with(s, "commands.damage.success", texts![float_text(amount), name]);
     Ok(1)
 }
 
@@ -68,7 +69,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
     let Cause::Typed(t) = from.cause else { return false };
     let push = !t.ty.is("no_knockback");
     match target {
-        EntityId::Player => hurt_player(c, from, amount, push),
+        EntityId::Player(_) => c.on_settled(target, |c| hurt_player(c, from, amount, push)),
         EntityId::Mob(n) => {
             // 没说从哪来的往随便一个方向退（`LivingEntity.knockback`）
             let side = f64::from(c.host.level_mut().int(3600)) / 1800.0 * std::f64::consts::PI;
@@ -89,8 +90,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                 let at = from.at.unwrap_or(m.pos + DVec3::new(side.cos(), 0.0, side.sin()));
                 let crow = m.kind == Kind::Scarecrow;
                 let by = match from.by {
-                    Some(EntityId::Player) => PLAYER,
-                    Some(EntityId::Mob(n)) => n,
+                    Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
                     _ => 0,
                 };
                 // 稻草人挨打不算受伤，自己处理
@@ -134,21 +134,21 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
         if k > 0.0 {
             let d = if away.length_squared() < 1.0e-5 { DVec3::new(side.cos(), 0.0, side.sin()) } else { away.normalize() } * k;
             let v = p.delta;
-            p.delta = DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z);
+            p.knocked(DVec3::new(v.x / 2.0 - d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 - d.z));
         }
     }
     let dead = p.vitals.dead.clone();
     let Cause::Typed(t) = from.cause else { return true };
     if let Some(key) = dead {
-        // DamageSource.getLocalizedDeathMessage；等号后面是照样写出来的字
+        // DamageSource.getLocalizedDeathMessage；`~` 后面是文字组件
         let who = if t.ty.intentional {
-            let link = c.host.translate(&format!("{key}.link"), &[]);
-            Some((format!("{key}.message"), c.host.translate("chat.square_brackets", &[link])))
+            let link = Text::with("chat.square_brackets", vec![Text::key(format!("{key}.link"))]);
+            Some((format!("{key}.message"), link))
         } else {
             from.by.map(|e| (key.split(':').next().unwrap_or(&key).to_string(), c.name(e)))
         };
         if let Some((key, who)) = who {
-            c.host.player_mut().vitals.dead = Some(format!("{key}:={who}"));
+            c.host.player_mut().vitals.dead = Some(format!("{key}:~{}", who.to_json()));
         }
     }
     true

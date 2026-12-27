@@ -12,6 +12,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+mod known;
+
+use known::Known;
+pub use known::Learned;
+
 /// 一列里改过的方块：列内下标（x | z<<4 | y<<8）→ 方块。
 pub type ColumnEdits = HashMap<u32, BlockId>;
 
@@ -62,6 +67,8 @@ enum Done {
     Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>),
     /// 远处改过的列：地表变化。
     Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
+    /// 接收方比完了一列：哪一列，第几次，全部改动。
+    Known((i32, i32), u64, Option<ColumnEdits>),
 }
 
 /// 一个加载中心：在哪一列，水平速度（格/秒）。
@@ -121,6 +128,9 @@ pub struct ChunkStore {
     tops_at: Option<Instant>,
     /// 刚生成的列里结构带的生物，等着生成（每帧取走）。
     pub spawned: Vec<crate::generator::Mob>,
+    /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
+    pub receives: bool,
+    known: Known,
 }
 
 /// 半径 view+2 以内的列偏移，按距离排好（网格化和光照要用到四周 8 列，所以多留两圈）。
@@ -239,11 +249,49 @@ impl ChunkStore {
             tops_inflight: 0,
             tops_at: None,
             spawned: Vec::new(),
+            receives: false,
+            known: Known::default(),
+        }
+    }
+
+    /// 服务器说的变化照着放进来（[`Self::receives`]）。
+    pub fn accept(&mut self, change: &Change) {
+        match change {
+            Change::Load(k, col) => {
+                self.cols.insert(*k, Col { data: Some(col.clone()), ..Default::default() });
+                self.touched.insert(*k);
+            }
+            Change::Unload(k) => {
+                self.cols.remove(k);
+            }
+            Change::Blocks { cols, blocks, .. } => {
+                for (k, col) in cols {
+                    let Some(s) = self.cols.get_mut(k) else { continue };
+                    s.data = Some(col.clone());
+                    s.growing.set(None);
+                    s.roof.take();
+                    self.touched.insert(*k);
+                }
+                self.changed.extend(blocks.iter().map(|([x, y, z], _)| [x >> 4, y >> 4, z >> 4]));
+                self.changed_here(blocks);
+            }
+        }
+    }
+
+    /// 服务器说的这一列的气候；自己的地形算不出来。
+    pub fn set_climate(&mut self, key: (i32, i32), climate: crate::climate::Climate) {
+        if let Some(s) = self.cols.get(&key) {
+            s.climate.set(Some((self.terrain.biome_version(), climate)));
         }
     }
 
     pub fn view(&self) -> i32 {
         self.view
+    }
+
+    /// 第一个加载中心（单人是本人）在哪一列。
+    pub fn center(&self) -> Option<(i32, i32)> {
+        self.centers.first().map(|f| f.col)
     }
 
     /// 运行中改视距：多的卸掉，少的接着补。
@@ -404,11 +452,22 @@ impl ChunkStore {
                 Done::Tops(x, z, tops) => {
                     self.tops_inflight -= 1;
                     match tops {
-                        Some(v) => self.top_changes.extend(v),
+                        // 算的时候又改了：手里有这一列就以它为准
+                        Some(v) => self.top_changes.extend(v.into_iter().map(|(bx, bz, y, id)| match self.cols.get(&(x, z)).and_then(|s| s.data.as_ref()) {
+                            Some(d) => {
+                                let (y, id) = d.top((bx & 15) as usize, (bz & 15) as usize);
+                                (bx, bz, y, id)
+                            }
+                            None => (bx, bz, y, id),
+                        })),
                         None => self.tops.push((x, z)),
                     }
                 }
+                Done::Known(c, serial, edits) => self.compared(c, serial, edits),
             }
+        }
+        if self.receives {
+            return;
         }
 
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
@@ -524,6 +583,9 @@ impl ChunkStore {
     /// [`Change::Blocks`]。
     pub fn set_blocks(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         profile::zone!("set_blocks");
+        if self.receives {
+            return false;
+        }
         let mut blocks = Vec::new();
         let mut cols: Vec<(i32, i32)> = Vec::new();
         let h = self.height();
@@ -580,6 +642,9 @@ impl ChunkStore {
     }
 
     fn unload_far(&mut self) {
+        if self.receives {
+            return;
+        }
         let keep = self.view + 4;
         let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| !self.in_view(k, keep) && !self.forced.contains(&k)).collect();
         for k in far {
@@ -604,6 +669,11 @@ impl ChunkStore {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
 
+    /// 这一列是不是用现在这组地物生成的：拿到同一个种子的人自己生成，得到的一样。
+    pub fn is_current(&self, c: (i32, i32)) -> bool {
+        self.generated.is_current(c)
+    }
+
     /// 有数据的全部列。
     pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), &Arc<Column>)> {
         self.cols.iter().filter_map(|(k, s)| Some((*k, s.data.as_ref()?)))
@@ -615,7 +685,10 @@ impl ChunkStore {
         if let Some(c) = self.column(cx, cz) {
             return Some(c);
         }
-        let first = self.generated.index_of(key).is_none();
+        if self.receives {
+            return None;
+        }
+        let first =self.generated.index_of(key).is_none();
         let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {

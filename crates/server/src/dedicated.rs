@@ -2,7 +2,7 @@
 
 mod accounts;
 mod commands;
-mod level;
+pub(crate) mod level;
 
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -15,7 +15,7 @@ use account::AccountServer;
 use ::game::{Client, Game};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, ServerConfig, WsBind};
 use protocol::game::chat::*;
-use protocol::game::chunk::ServerboundChunkBatchReceived;
+use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelFar, ServerboundLevelGeneratorReady};
 use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::types::GameType;
 use protocol::status::{MAX_FAVICON, MAX_PLAYER_SAMPLE, StatusPlayers, StatusVersion};
@@ -35,6 +35,7 @@ use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
 use crate::words::Words;
+use crate::world::recipe::Offer;
 
 /// 证书和私钥，两段 PEM 写在一个文件里。
 const IDENTITY_FILE: &str = "rmc-identity.pem";
@@ -158,6 +159,8 @@ impl DedicatedServer {
         if let Some(port) = properties.rmc_websocket_port {
             let mut ws = WsBind::new(address(port)?);
             ws.path = properties.rmc_websocket_path.clone();
+            ws.trusted_proxies = properties.rmc_trusted_proxies.clone();
+            ws.real_ip_header = properties.rmc_real_ip_header.clone();
             config.ws = Some(ws);
         }
         if config.quic.is_none() && config.ws.is_none() {
@@ -173,6 +176,7 @@ impl DedicatedServer {
         let options = ServerOptions {
             verifier: account_server.clone().map(|a| a as Arc<dyn SessionVerifier>),
             prevent_proxy_connections: properties.prevent_proxy_connections,
+            accepts_transfers: properties.accepts_transfers,
             max_players: properties.max_players.max(0) as usize,
             timeouts: tuning.timeouts,
             ..Default::default()
@@ -183,7 +187,7 @@ impl DedicatedServer {
             Level::open(dir, &properties, &setup).map_err(|e| StartError(format!("世界 {} 打不开：{e}", properties.level_name)))?;
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -232,8 +236,17 @@ impl DedicatedServer {
         if let Some(a) = listener.ws_addr() {
             state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
         }
+        let mut server = Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?;
+        server.broadcast = Some(state.properties.entity_broadcast_range_percentage);
+        let mut level = level;
+        if state.properties.rmc_share_seed {
+            server.chunks.offer = level.recipe.take().map(Offer::new);
+            if server.chunks.offer.is_none() {
+                state.warn("rmc-share-seed=true，但是这个世界不能只凭种子算出来：种子不发，区块都由服务器发".into());
+            }
+        }
         Ok(DedicatedServer {
-            server: Server::new(listener, options).map_err(|e| StartError(e.to_string()))?,
+            server,
             level,
             state,
             tick: tuning.tick,
@@ -251,17 +264,22 @@ impl DedicatedServer {
         if self.level.tick(pause, self.state.auto_save) == Step::Paused {
             self.state.info(format!("{pause} 秒没有人，世界停下了"));
         }
+        self.report_sprint();
         let failed = self.level.save_failed();
         if failed && !self.state.save_failed {
             self.state.warn("世界没有存成，下次存盘再写".into());
         }
         self.state.save_failed = failed;
 
-        let Level { game, edit, view, .. } = &mut self.level;
+        let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
+        self.server.effects_of(game, round, edit);
         self.server.send(game);
+        self.server.send_positions(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
+        self.server.send_block_entities(&game.lv, &edit.store);
+        self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
 
         self.state.tick();
         self.state.log_list_warnings();
@@ -285,9 +303,17 @@ impl DedicatedServer {
                     }
                 }
                 // 客户端自己回的，不是玩家在动
-                ServerEvent::Packet { packet, .. } if packet.get::<ServerboundChunkBatchReceived>().is_some() => {}
+                ServerEvent::Packet { packet, .. }
+                    if packet.get::<ServerboundChunkBatchReceived>().is_some()
+                        || packet.get::<ServerboundLevelGeneratorReady>().is_some()
+                        || packet.get::<ServerboundLevelFar>().is_some()
+                        || packet.get::<ServerboundLevelChunkWanted>().is_some() => {}
                 // 聊天和命令由 [`Self::requests`] 办
-                ServerEvent::Packet { connection, .. } => {
+                ServerEvent::Packet { connection, packet } => {
+                    // 站着不动也隔一阵报一次，不算在玩（空闲踢出）
+                    if self.server.walked(&mut self.level.game, &connection, &packet) == Some(false) {
+                        continue;
+                    }
                     if let Some(p) = self.state.online.iter_mut().find(|p| p.connection == connection) {
                         p.last_action = Instant::now();
                     }
@@ -327,7 +353,8 @@ impl DedicatedServer {
                 }
             }
             self.tick();
-            next += self.tick;
+            // 刻速低于 20 时一刻拉长；高于 20 的在 `Level::tick` 里补跑
+            next += self.tick.mul_f64(self.level.game.lv.tick.seconds_per_tick() / 0.05);
             let now = Instant::now();
             if now > next + MAX_BEHIND {
                 self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));
@@ -512,36 +539,7 @@ impl State {
 
     fn login_packet(&self, id: u32, mode: GameMode) -> ClientboundLogin {
         let p = &self.properties;
-        let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
-        ClientboundLogin {
-            player_id: id as i32,
-            hardcore: p.hardcore,
-            levels: vec![overworld],
-            max_players: p.max_players,
-            chunk_radius: p.view_distance,
-            simulation_distance: p.simulation_distance,
-            reduced_debug_info: false,
-            show_death_screen: true,
-            do_limited_crafting: false,
-            common_player_spawn_info: CommonPlayerSpawnInfo {
-                dimension_type: overworld,
-                dimension: overworld,
-                seed: 0,
-                game_type: match mode {
-                    GameMode::Survival => GameType::Survival,
-                    GameMode::Creative => GameType::Creative,
-                    GameMode::Spectator => GameType::Spectator,
-                },
-                previous_game_type: None,
-                is_debug: false,
-                is_flat: false,
-                last_death_location: None,
-                portal_cooldown: 0,
-                sea_level: 63,
-            },
-            online_mode: self.properties.online_mode && !self.properties.rmc_account_server.is_empty(),
-            enforces_secure_chat: false,
-        }
+        crate::play::login(id, mode, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
     }
 
     /// 返回走了的是几号；没进成世界的是 None。

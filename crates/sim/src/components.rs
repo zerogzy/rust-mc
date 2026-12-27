@@ -79,10 +79,21 @@ pub fn save(id: u32) -> String {
 
 /// 存档里的样子 → 编号；读不懂的当没有。
 pub fn load(s: &str) -> u32 {
-    match crate::commands::snbt::parse(s) {
-        Ok(Tag::Compound(c)) => patch_id(crate::commands::item_nbt::patch(&c)),
-        _ => 0,
-    }
+    parse(s).map_or(0, |(p, _)| patch_id(p))
+}
+
+/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉。
+pub fn try_load(s: &str) -> Option<u32> {
+    let (p, whole) = parse(s)?;
+    whole.then(|| patch_id(p))
+}
+
+/// 补丁，和是不是每一个组件都读懂了。
+fn parse(s: &str) -> Option<(Patch, bool)> {
+    let Ok(Tag::Compound(c)) = crate::commands::snbt::parse(s) else { return None };
+    let p = crate::commands::item_nbt::patch(&c);
+    let whole = p.len() == c.iter().count();
+    Some((p, whole))
 }
 
 /// 补丁改过的最大堆叠数。
@@ -254,18 +265,34 @@ pub fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String) -> (String, Option<
     }
 }
 
+/// 同 [`name`]，不翻译。
+pub fn name_text(s: &Stack) -> Option<crate::text::Text> {
+    use crate::text::Text;
+    if s.title == 0 && s.comps == 0 {
+        return None;
+    }
+    if let Some(t) = custom_name(s) {
+        return Some(Text::of_tag(&t));
+    }
+    let own = patch(s.comps);
+    let title = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?));
+    title.map(Text::from).or_else(|| own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, Text::of_tag)))
+}
+
+/// 书名；`title` 可以是文字，也可以是 {raw: 文字}。
+fn book_title(book: &Tag) -> Option<&str> {
+    let title = book.as_compound()?.get("title")?;
+    title.as_str().or_else(|| title.as_compound()?.get("raw")?.as_str()).filter(|t| !t.trim().is_empty())
+}
+
 /// 组件给的名字（`getHoverName`）：起的名字、书名、改过的 `item_name`；都没有是 None，用物品本来的名字。
 pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String, Option<u32>)> {
     if let Some(t) = custom_name(s) {
         return Some(show(&t, tr));
     }
     let own = patch(s.comps);
-    if let Some(Some(Tag::Compound(book))) = own.get("minecraft:written_book_content") {
-        // `title` 可以是文字，也可以是 {raw: 文字}
-        let title = book.get("title").and_then(|t| t.as_str().or_else(|| t.as_compound()?.get("raw")?.as_str()));
-        if let Some(t) = title.filter(|t| !t.trim().is_empty()) {
-            return Some((t.to_string(), None));
-        }
+    if let Some(t) = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?)) {
+        return Some((t.to_string(), None));
     }
     own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, |t| show(t, tr)))
 }

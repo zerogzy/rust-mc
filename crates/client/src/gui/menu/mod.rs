@@ -573,6 +573,27 @@ impl Menu {
         m
     }
 
+    /// 从服务器的世界回来：服务器列表；断开的、正在换服务器的还盖着那一页（它关掉时列表自己接着查）。
+    pub fn left_server(g: &mut Gui, o: &Options) -> Self {
+        use crate::multiplayer::Link;
+        let mut m = Self::title(g, o, false);
+        m.pages.push((Page::Servers, 0.0));
+        match g.multiplayer.as_ref().map(|mp| &mp.link) {
+            Some(Link::Failed(_)) => m.pages.push((Page::Disconnected, 0.0)),
+            Some(Link::Connecting(..)) => m.pages.push((Page::Connecting, 0.0)),
+            _ => m.opening = Some(Page::Servers),
+        }
+        m
+    }
+
+    /// 正在玩的服务器叫换到这里去：开始连，然后由调用方关世界。
+    pub fn transfer(g: &mut Gui, o: &Options, host: &str, port: u16) {
+        let options = servers::client_options(g, o);
+        if let Some(mp) = &mut g.multiplayer {
+            mp.transfer(host, port, options);
+        }
+    }
+
     pub fn pause() -> Self {
         Self::new(Page::Pause, true)
     }

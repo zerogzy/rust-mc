@@ -352,16 +352,47 @@ impl Font {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Style {
-    color: u32,
-    bold: bool,
-    italic: bool,
-    under: bool,
-    strike: bool,
+pub(crate) struct Style {
+    pub color: u32,
+    pub bold: bool,
+    pub italic: bool,
+    pub under: bool,
+    pub strike: bool,
+}
+
+/// 读掉 `§` 后面的一个码，`codes` 换成还管着后面的那些；返回这个码，写到一半的是 None。
+pub(crate) fn take_code(it: &mut std::str::Chars, codes: &mut String) -> Option<String> {
+    let k = it.next()?;
+    let mut code = format!("§{k}");
+    if k == '#' {
+        code.extend(it.by_ref().take(6));
+    }
+    match k {
+        'l' | 'o' | 'n' | 'm' | 'k' => codes.push_str(&code),
+        'r' => codes.clear(),
+        _ => codes.clone_from(&code),
+    }
+    Some(code)
+}
+
+/// 每一行开头补上前面几行还没完的码。
+pub(crate) fn carry<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut codes = String::new();
+    let one = |l: &str| {
+        let out = format!("{codes}{l}");
+        let mut it = l.chars();
+        while let Some(c) = it.next() {
+            if c == '§' {
+                take_code(&mut it, &mut codes);
+            }
+        }
+        out
+    };
+    lines.map(one).collect()
 }
 
 /// 拆成 (字, 样子)。颜色码（0-9a-f）= 换色、清掉别的格式；r = 回到开头。
-fn styled(s: &str, base: u32) -> Vec<(char, Style)> {
+pub(crate) fn styled(s: &str, base: u32) -> Vec<(char, Style)> {
     const RGB: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
     let start = Style { color: base, ..Style::default() };
     let mut st = start;

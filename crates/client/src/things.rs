@@ -12,6 +12,12 @@ use world::visual::{COMPASS, FRAMES, visuals};
 use crate::blockitem::{self, Verts, tex_info};
 use crate::gui::{Gui, atlas::Rect};
 use crate::player_model::{Cube, PartPose, emit_cube};
+use crate::replica::maps::{Picture, Pictures};
+
+/// 地图标记的种类，见 [`sim::map::MarkKind`]。
+pub const PLAYER: u32 = sim::map::MarkKind::Player as u32;
+pub const OFF_MAP: u32 = sim::map::MarkKind::PlayerOffMap as u32;
+pub const FRAME: u32 = sim::map::MarkKind::Frame as u32;
 
 /// 展示框里的小东西、盔甲架、蜜蜂画到多远；地图墙看得远一些。
 const FAR: f64 = 64.0;
@@ -107,6 +113,16 @@ fn quad(out: &mut Vec<EntityVertex>, p: [Vec3; 4], uv: [[f32; 2]; 4], n: Vec3, l
 
 // ---------------------------------------------------------------- 地图
 
+/// 这种标记的贴图；不画是 None。`framed` = 图挂在展示框里（`MapDecorationType.showOnItemFrame`）。
+pub fn mark_sprite(ty: u32, framed: bool) -> Option<&'static str> {
+    match ty {
+        PLAYER if !framed => Some("map/decorations/player"),
+        OFF_MAP if !framed => Some("map/decorations/player_off_map"),
+        FRAME => Some("map/decorations/frame"),
+        _ => None,
+    }
+}
+
 /// 画过的地图在界面图集里占着的格子；不够时换掉最久没看的。
 #[derive(Default)]
 pub struct Maps {
@@ -118,7 +134,7 @@ pub struct Maps {
 const POOL: usize = 48;
 
 impl Maps {
-    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &sim::map::Map) -> Option<Rect> {
+    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &Picture) -> Option<Rect> {
         self.clock += 1;
         let paint = || m.pixels.iter().flat_map(|&p| sim::map::rgba(p)).collect::<Vec<u8>>();
         if let Some(s) = self.pool.iter_mut().find(|s| s.0 == tag) {
@@ -151,10 +167,10 @@ impl Maps {
         }
     }
 
-    /// 画一张地图（MapRenderer）：m = 图的空间（0..128，y 向下，z 朝里）。player = 画不画自己的位置。
+    /// 画一张地图（MapRenderer）：m = 图的空间（0..128，y 向下，z 朝里）。hand = 1 是拿在手里的，0 是展示框里的（只画展示框的标记）。
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, lv: &Level, tag: u32, m: &Mat4, normal: Vec3, light: [f32; 2], hand: u32, player: Option<&Player>) {
-        let Some(map) = lv.map(tag) else { return };
+    pub fn draw(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, seen: &Pictures, tag: u32, m: &Mat4, normal: Vec3, light: [f32; 2], hand: u32) {
+        let Some(map) = seen.get(tag) else { return };
         let Some(r) = self.rect(gui, tag, map) else { return };
         let [k, kv] = gfx::ATLAS.map(|n| 1.0 / n as f32);
         let at = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
@@ -168,20 +184,15 @@ impl Maps {
             let p = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| d.transform_point3(Vec3::new(x, y, 0.0)));
             quad(out, p, [[0.0, 0.0], [s[0], 0.0], s, [0.0, s[1]]], normal, light, [1.0; 4], [tex[0], tex[1], 2, hand]);
         };
-        for f in lv.frames.iter().filter(|f| f.map() == Some(tag)) {
-            let [x, y] = map.spot(f.pos.as_dvec3() + 0.5);
-            if x.abs() <= 63.0 && y.abs() <= 63.0 {
-                mark("map/decorations/frame", [x, y], (face_yaw(f.dir) / 22.5) as u32);
-            }
-        }
-        if let Some((at, turn, off)) = player.and_then(|p| map.marker(p.pos, p.y_rot)) {
-            mark(if off { "map/decorations/player_off_map" } else { "map/decorations/player" }, at, turn);
+        for d in &map.marks {
+            let Some(name) = mark_sprite(d.ty, hand == 0) else { continue };
+            mark(name, [d.x, d.y].map(|v| v as f32 / 2.0), d.rot as u32);
         }
     }
 
     /// 拿在手里的地图（renderMap）。m = 手里的位置；to_world 把相机空间的法线转回世界。
     #[allow(clippy::too_many_arguments)]
-    pub fn in_hand(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, lv: &Level, tag: u32, m: Mat4, to_world: &Mat4, light: [f32; 2], p: &Player) {
+    pub fn in_hand(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, seen: &Pictures, tag: u32, m: Mat4, to_world: &Mat4, light: [f32; 2]) {
         let m = m
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_rotation_z(std::f32::consts::PI)
@@ -189,13 +200,13 @@ impl Maps {
             * shift(-0.5, -0.5, 0.0)
             * Mat4::from_scale(Vec3::splat(1.0 / 128.0));
         let n = to_world.transform_vector3(m.transform_vector3(Vec3::NEG_Z)).normalize_or_zero();
-        let known = lv.map(tag).is_some();
+        let known = seen.get(tag).is_some();
         if let Some((tex, s)) = sprite(if known { "map/map_background_checkerboard" } else { "map/map_background" }) {
             let c = [(-7.0, 135.0), (135.0, 135.0), (135.0, -7.0), (-7.0, -7.0)].map(|(x, y)| m.transform_point3(Vec3::new(x, y, 0.0)));
             quad(out, c, [[0.0, s[1]], s, [s[0], 0.0], [0.0, 0.0]], n, light, [1.0; 4], [tex[0], tex[1], 2, 1]);
         }
         // 手的深度压扁过，叠着的几层要离开一点
-        self.draw(out, gui, lv, tag, &(m * Mat4::from_scale(Vec3::new(1.0, 1.0, 8.0))), n, light, 1, Some(p));
+        self.draw(out, gui, seen, tag, &(m * Mat4::from_scale(Vec3::new(1.0, 1.0, 8.0))), n, light, 1);
     }
 }
 
@@ -225,6 +236,7 @@ pub struct Scene<'a> {
     pub pt: f32,
     pub lv: &'a Level,
     pub entities: &'a crate::replica::entity::Entities,
+    pub maps: &'a Pictures,
     pub player: &'a Player,
     pub first_person: bool,
     /// 相机的朝向（字对着镜头）、准星指着哪只动物、两只手里拿着什么。
@@ -402,7 +414,7 @@ impl Scene<'_> {
         let m = m * shift(0.0, 0.0, 0.4375);
         if let Some(tag) = map {
             let m = m * Mat4::from_rotation_z((f.rot % 4) as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::PI) * Mat4::from_scale(Vec3::splat(1.0 / 128.0)) * shift(-64.0, -64.0, -1.0);
-            maps.draw(&mut out.solid, gui, self.lv, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0, None);
+            maps.draw(&mut out.solid, gui, self.maps, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0);
             return;
         }
         if crate::iedyn::frame_blueprint(out, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {

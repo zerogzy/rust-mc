@@ -133,6 +133,11 @@ impl Map {
         s.input(g, &mut Parts { points: &mut self.points, config, tiles: self.tiles.as_ref() }, e)
     }
 
+    /// 截图检查用：上一帧画的地图一块都不缺。
+    pub fn complete(&self) -> bool {
+        self.tiles.as_ref().is_some_and(|t| t.missing == 0)
+    }
+
     /// 截图检查用：停在某个样子。
     pub fn test(&mut self, what: &str) {
         let n: Vec<f64> = what.split(',').filter_map(|v| v.parse().ok()).collect();

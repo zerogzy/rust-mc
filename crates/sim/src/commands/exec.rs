@@ -10,7 +10,7 @@ use super::selector::Selector;
 use super::source::{Callback, Source};
 use super::trace::Tracer;
 use super::tree::{Args, Parsed, Stage};
-use super::{Commands, Host, err};
+use super::{Commands, Host, err, err_with};
 use crate::gamerules::Rule;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use std::cell::{Cell, RefCell};
@@ -57,6 +57,10 @@ pub(crate) struct Ctx<'a> {
     pub error: Option<CommandError>,
     /// `debug function` 正在写的跟踪文件（`ExecutionContext.tracer`）。
     pub trace: Option<Box<Tracer>>,
+    /// 开始执行时换在上面的人：说给发命令的人的话给他（commands-online design.md D5）。
+    origin: EntityId,
+    /// 正在算给谁看的文字（`ResolutionContext.withEntityOverride`）：分数的名字写 `*` 时是他。
+    pub(super) reader: Option<EntityId>,
 }
 
 /// `ChainModifiers`
@@ -123,7 +127,57 @@ impl Queue {
 
 impl<'a> Ctx<'a> {
     pub fn new(cmds: &'a mut Commands, host: &'a mut dyn Host) -> Self {
-        Self { cmds, host, feedback: Vec::new(), results: Vec::new(), error: None, trace: None }
+        let origin = cmds.myself();
+        Self { cmds, host, feedback: Vec::new(), results: Vec::new(), error: None, trace: None, origin, reader: None }
+    }
+
+    /// 让 `e` 换到上面来跑 `f`，见 [`entity::on`]。
+    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+        let back = entity::turn(self.cmds, self.host, e);
+        let r = f(self);
+        if let Some(b) = back {
+            entity::turn(self.cmds, self.host, b);
+        }
+        r
+    }
+
+    /// 让执行者换到上面来跑 `f`；执行者不是玩家时不换。
+    fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Self) -> R) -> R {
+        match s.entity {
+            Some(e) => self.on_settled(e, f),
+            None => f(self),
+        }
+    }
+
+    /// 同 [`Self::on`]，`f` 里记下的事（受伤、合成、物品栏变了）算换上来的那个人的：换之前、换回去之前各结算一次。
+    pub fn on_settled<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+        if !e.is_player() || e == self.cmds.myself() {
+            return f(self);
+        }
+        self.cmds.settle(self.host);
+        self.on(e, |c| {
+            let r = f(c);
+            c.cmds.settle(c.host);
+            r
+        })
+    }
+
+    /// 让这几个玩家依次换到上面来跑 `f`，数各人的结果。前面的人做完了，后面的报错也不退回去，同原版。
+    pub fn each(&mut self, who: &[EntityId], mut f: impl FnMut(&mut Self) -> Res<i32>) -> Res<Tally> {
+        let mut tally = Tally::default();
+        for &e in who {
+            let n = self.on_settled(e, &mut f)?;
+            tally.add(Who::Entity(e), n);
+        }
+        Ok(tally)
+    }
+
+    /// 发命令的人的 UUID。
+    pub(super) fn sender(&self) -> Option<u128> {
+        match self.origin {
+            EntityId::Player(n) => self.cmds.person(n).map(|m| m.id()),
+            _ => None,
+        }
     }
 
     // ---------------- 反馈 ----------------
@@ -131,6 +185,11 @@ impl<'a> Ctx<'a> {
     /// `sendSuccess`：规则 `send_command_feedback` 关着时玩家看不到（`ServerPlayer` 的 `acceptsSuccess`）。
     pub fn success(&mut self, s: &Source, key: &'static str, args: &[&str]) {
         self.tell_success(s, Text::translatable(key, args));
+    }
+
+    /// 同 [`Self::success`]，参数是文字。
+    pub fn success_with(&mut self, s: &Source, key: &'static str, args: Vec<Text>) {
+        self.tell_success(s, Text::with(key, args));
     }
 
     /// 同 [`Self::success`]，不翻译的字。
@@ -158,34 +217,41 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// `sendSystemMessage`：不看规则。
-    pub fn system(&mut self, s: &Source, text: String, color: Option<u32>) {
-        if s.silent {
+    /// `sendSystemMessage`、`sendChatMessage`：不看规则。执行者是玩家就说给他，不是才说给发命令的人。
+    pub fn system(&mut self, s: &Source, text: Text) {
+        match s.entity.filter(|e| e.is_player() && !s.silent && !(s.traced && self.trace.is_some())) {
+            Some(e) => self.on(e, |c| c.host.message(text)),
+            None => self.tell_sender(s, text),
+        }
+    }
+
+    /// 说给发命令的人，不管执行者换成了谁（`sendFailure` 用的 `CommandSource`）。
+    pub fn tell_sender(&mut self, s: &Source, text: Text) {
+        if s.silent || self.traced(s, &text) {
             return;
         }
-        match self.trace.as_mut().filter(|_| s.traced) {
-            Some(trace) => trace.message(&text),
+        if s.console {
             // 控制台没有聊天栏
-            None if s.console => self.feedback.push(Feedback::Success(Text::Literal(text))),
-            None => self.host.message(text, color),
+            self.feedback.push(Feedback::Success(text));
+        } else {
+            self.on(self.origin, |c| c.host.message(text));
         }
     }
 
     /// 消息参数，里面的选择器换成名字（`MessageArgument.Message.toComponent`）。
-    pub fn message_text(&mut self, s: &Source, m: &Message) -> Res<String> {
-        let mut text = String::new();
+    pub fn message_text(&mut self, s: &Source, m: &Message) -> Res<Text> {
+        let mut parts = Vec::new();
         let mut from = 0;
         for (start, end, sel) in &m.parts {
-            text.extend(&m.text[from..*start]);
-            let names: Vec<String> = self.find(s, sel)?.into_iter().map(|e| self.name(e)).collect();
-            text.push_str(&names.join(", "));
+            parts.push(Text::Literal(m.text[from..*start].iter().collect()));
+            parts.push(Text::list(self.find(s, sel)?.into_iter().map(|e| self.name(e))));
             from = *end;
         }
-        text.extend(&m.text[from..]);
-        Ok(text)
+        parts.push(Text::Literal(m.text[from..].iter().collect()));
+        Ok(Text::joined(parts))
     }
 
-    pub fn name(&self, e: EntityId) -> String {
+    pub fn name(&self, e: EntityId) -> Text {
         entity::display_name(self.cmds, self.host, e)
     }
 
@@ -215,9 +281,18 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// `getPlayers`：只有一个玩家，选到了就行。
-    pub fn players(&mut self, s: &Source, t: &Selector) -> Res<()> {
-        if t.find(self.cmds, self.host, s, true)?.is_empty() { Err(err("argument.entity.notfound.player", &[])) } else { Ok(()) }
+    /// `getPlayers`：一个也没有是错。
+    pub fn players(&mut self, s: &Source, t: &Selector) -> Res<Vec<EntityId>> {
+        let v = t.find(self.cmds, self.host, s, true)?;
+        if v.is_empty() { Err(err("argument.entity.notfound.player", &[])) } else { Ok(v) }
+    }
+
+    /// `getPlayer`
+    pub fn player(&mut self, s: &Source, t: &Selector) -> Res<EntityId> {
+        match self.players(s, t)?.as_slice() {
+            [one] => Ok(*one),
+            _ => Err(err("argument.player.toomany", &[])),
+        }
     }
 
     /// 参数 `name` 选到的；没写时是执行者自己（`getEntityOrException`）。
@@ -228,12 +303,12 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// 参数 `name` 选到玩家；没写时执行者要是玩家（`getPlayerOrException`）。
-    pub fn player_or_self(&mut self, s: &Source, a: &Args, name: &str) -> Res<()> {
-        match a.opt_target(name) {
-            Some(t) => self.players(s, t),
-            None if s.entity == Some(EntityId::Player) => Ok(()),
-            None => Err(err("permissions.requires.player", &[])),
+    /// 参数 `name` 选到的玩家；没写时是执行者，他要是玩家（`getPlayerOrException`）。
+    pub fn players_or_self(&mut self, s: &Source, a: &Args, name: &str) -> Res<Vec<EntityId>> {
+        match (a.opt_target(name), s.entity) {
+            (Some(t), _) => self.players(s, t),
+            (None, Some(e)) if e.is_player() => Ok(vec![e]),
+            _ => Err(err("permissions.requires.player", &[])),
         }
     }
 
@@ -255,8 +330,7 @@ impl<'a> Ctx<'a> {
     pub fn holder_optional(&mut self, s: &Source, h: &Holder) -> Res<Vec<String>> {
         Ok(match h {
             Holder::Target(t) => self.find(s, t)?.into_iter().map(|e| self.cmds.scoreboard_name(self.host, e)).collect(),
-            Holder::Name(n) if n.eq_ignore_ascii_case(&self.cmds.me.name) => vec![self.cmds.me.name.clone()],
-            Holder::Name(n) => vec![n.clone()],
+            Holder::Name(n) => vec![self.cmds.known().find(|p| p.1.name.eq_ignore_ascii_case(n)).map_or_else(|| n.clone(), |p| p.1.name.clone())],
             Holder::All => vec!["*".into()],
         })
     }
@@ -334,7 +408,7 @@ impl<'a> Ctx<'a> {
             }
             Task::TraceDone { source, tally, file } => {
                 let keys = ["commands.debug.function.success.single", "commands.debug.function.success.multiple"];
-                tally.send_any(self, &source, keys, |who, total| vec![total.to_string(), who.to_string(), file.clone()]);
+                tally.send_any(self, &source, keys, |who, total| texts![total, who, &file]);
             }
             Task::Call { id, lines, source, result, from_parent } => {
                 q.cost();
@@ -388,7 +462,7 @@ impl<'a> Ctx<'a> {
                     q.cost();
                     let mut next = Vec::new();
                     for s in &now {
-                        match f(self, s, &stage.args) {
+                        match self.on_source(s, |c| f(c, s, &stage.args)) {
                             Ok(v) => {
                                 if next.len() + v.len() >= q.forks {
                                     self.fail(&original, err("command.forkLimit", &[&q.forks.to_string()]), mods.forked);
@@ -458,7 +532,7 @@ impl<'a> Ctx<'a> {
     fn execute(&mut self, frame: &Rc<Frame>, cmd: &Parsed, stage: &Stage, mods: Mods, s: &Source) {
         let r = match (&stage.missing, stage.exec) {
             (Some(m), _) => Err(not_yet(m)),
-            (None, Some(Exec::Run(f))) => f(self, s, &stage.args),
+            (None, Some(Exec::Run(f))) => self.on_source(s, |c| f(c, s, &stage.args)),
             _ => return,
         };
         match r {
@@ -563,10 +637,7 @@ impl<'a> Ctx<'a> {
             result.extend(frame.result.iter().cloned());
         }
         for f in &list {
-            let lines = f.instantiate(given.as_ref(), self.cmds).map_err(|why| {
-                let why = why.render(&|k, a| self.host.translate(k, a));
-                err("commands.function.instantiationFailure", &[&f.id, &why])
-            })?;
+            let lines = f.instantiate(given.as_ref(), self.cmds).map_err(|why| err_with("commands.function.instantiationFailure", texts![&f.id, why]))?;
             let mut result = result.clone();
             if !s.silent {
                 result.insert(0, Callback::FunctionResult(f.id.as_str().into(), original.clone()));
@@ -592,10 +663,7 @@ impl<'a> Ctx<'a> {
         }
         let mut bodies = Vec::new();
         for f in &list {
-            bodies.push(f.instantiate(None, self.cmds).map_err(|why| {
-                let why = why.render(&|k, a| self.host.translate(k, a));
-                err("commands.execute.function.instantiationFailure", &[&f.id, &why])
-            })?);
+            bodies.push(f.instantiate(None, self.cmds).map_err(|why| err_with("commands.execute.function.instantiationFailure", texts![&f.id, why]))?);
         }
         let passed: Sources = Rc::default();
         for s in now {
@@ -694,7 +762,7 @@ pub(crate) enum Who {
     Entity(EntityId),
     Name(String),
     /// 已经取好的名字：要显示时实体可能已经没了（`kill`）。
-    Shown(String),
+    Shown(Text),
 }
 
 impl Tally {
@@ -717,7 +785,7 @@ impl Tally {
     }
 
     /// `sendFeedback(NON_ZERO)`：一个有用的都没有时报 `zero`。
-    pub fn send(self, c: &mut Ctx, s: &Source, zero: Option<&'static str>, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> Res<i32> {
+    pub fn send(self, c: &mut Ctx, s: &Source, zero: Option<&'static str>, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> Res<i32> {
         let (n, who) = &self.some;
         if let (0, Some(key)) = (n, zero) {
             return Err(err(key, &[]));
@@ -726,22 +794,20 @@ impl Tally {
     }
 
     /// `sendFeedback(ANY)`
-    pub fn send_any(self, c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> i32 {
+    pub fn send_any(self, c: &mut Ctx, s: &Source, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> i32 {
         self.show(c, s, self.any.0, &self.any.1, keys, args)
     }
 
-    fn show(&self, c: &mut Ctx, s: &Source, n: usize, who: &Option<Who>, keys: [&'static str; 2], args: impl Fn(&str, i32) -> Vec<String>) -> i32 {
+    fn show(&self, c: &mut Ctx, s: &Source, n: usize, who: &Option<Who>, keys: [&'static str; 2], args: impl Fn(&Text, i32) -> Vec<Text>) -> i32 {
         if !s.silent {
             let one = who.as_ref().filter(|_| n == 1);
             let shown = match one {
                 Some(Who::Entity(e)) => c.name(*e),
                 Some(Who::Name(n)) => super::entity_nbt::holder_name(c.cmds, c.host, n),
                 Some(Who::Shown(n)) => n.clone(),
-                None => n.to_string(),
+                None => n.into(),
             };
-            let args = args(&shown, self.total);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            c.success(s, keys[one.is_none() as usize], &args);
+            c.success_with(s, keys[one.is_none() as usize], args(&shown, self.total));
         }
         self.total
     }

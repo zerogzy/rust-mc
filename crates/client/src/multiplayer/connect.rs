@@ -5,6 +5,8 @@ use std::sync::Arc;
 use net::{Address, ClientConfig, ConnectError, Net, Pending, Scheme, ServerAuth, Target};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, Protocols, RegistryAccess};
 
+use crate::replica::Replica;
+
 /// 没写端口时用的，和专用服务器的默认值一样。
 pub const DEFAULT_QUIC_PORT: u16 = 25565;
 pub const DEFAULT_WS_PORT: u16 = 25566;
@@ -58,6 +60,12 @@ impl Failure {
         Failure { title: "connect.failed", reason, changed_certificate: None }
     }
 
+    /// 转过来没连上的，标题另有一句；连上以后断开的不变。
+    fn transferred(self) -> Failure {
+        let title = if self.title == "connect.failed" { "connect.failed.transfer" } else { self.title };
+        Failure { title, ..self }
+    }
+
     /// 连上以后断开的。
     pub fn lost(reason: Component) -> Failure {
         Failure { title: "disconnect.lost", reason, changed_certificate: None }
@@ -83,6 +91,8 @@ impl From<ConnectError> for Failure {
 pub struct RemoteSession {
     pub connection: ClientConnection,
     pub registries: Arc<RegistryAccess>,
+    /// 开世界之前收到的都在这里。
+    pub replica: Replica,
 }
 
 pub enum Progress {
@@ -99,19 +109,38 @@ enum State {
     Done,
 }
 
-/// 正在连的一个服务器。丢掉就取消。
-pub struct Connector(State);
+/// 正在连的一个服务器；第二项是不是别的服务器转过来的。丢掉就取消。
+pub struct Connector(State, bool);
 
 impl Connector {
     pub fn start(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+        Self::open(net, auth, address, protocols, options, false)
+    }
+
+    /// 别的服务器用 `transfer` 转过来的：握手时说明，没连上的标题也不同（`ConnectScreen` 的 `transferState`）。
+    pub fn transfer(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions) -> Result<Connector, Failure> {
+        Self::open(net, auth, address, protocols, options, true).map_err(Failure::transferred)
+    }
+
+    fn open(net: &Net, auth: ServerAuth, address: &str, protocols: Protocols, options: ClientOptions, transferred: bool) -> Result<Connector, Failure> {
         let targets = addresses(address).map_err(|e| Failure::connect(Component::literal(e.to_string())))?;
         let targets = targets.into_iter().map(|address| Target { address, auth: auth.clone() }).collect();
-        let pending = net.connect(targets, ClientConfig::new(protocol::HANDSHAKE_VERSION));
-        Ok(Connector(State::Dialing(pending, protocols, Box::new(options))))
+        let mut config = ClientConfig::new(protocol::HANDSHAKE_VERSION);
+        if transferred {
+            config.payload = net::Bytes::from_static(protocol::TRANSFER_INTENT);
+        }
+        Ok(Connector(State::Dialing(net.connect(targets, config), protocols, Box::new(options)), transferred))
     }
 
     /// 每帧调一次，不等网络。`Joined`、`Failed` 只给一次。
     pub fn poll(&mut self) -> Progress {
+        match self.advance() {
+            Progress::Failed(f) if self.1 => Progress::Failed(f.transferred()),
+            p => p,
+        }
+    }
+
+    fn advance(&mut self) -> Progress {
         if let State::Dialing(pending, ..) = &mut self.0 {
             let Some(result) = pending.try_take() else { return Progress::Going(Step::Connecting) };
             let State::Dialing(_, protocols, options) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
@@ -133,8 +162,13 @@ impl Connector {
             joined.is_some()
         });
         if let Some(registries) = joined {
-            let State::LoggingIn(connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
-            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries }));
+            let State::LoggingIn(mut connection, _) = std::mem::replace(&mut self.0, State::Done) else { unreachable!() };
+            // 编号对不上的话，后面的方块和物品全是错的
+            if let Err(reason) = protocol::content::check(&registries) {
+                connection.disconnect(reason.clone());
+                return Progress::Failed(Failure::lost(reason));
+            }
+            return Progress::Joined(Box::new(RemoteSession { connection: *connection, registries, replica: Replica::default() }));
         }
         if c.protocol() == Some(ConnectionProtocol::Configuration) {
             *step = Step::Configuring;

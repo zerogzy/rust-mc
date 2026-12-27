@@ -149,19 +149,21 @@ pub struct Look {
     pub shown: Option<(Stack, u8, i8)>,
 }
 
-static LOOKS: RwLock<Vec<Look>> = RwLock::new(Vec::new());
-
-/// 背包物品现在的样子（没开过的就是默认的）。
-pub fn look(tag: u32) -> Look {
-    pack_index(tag).and_then(|i| LOOKS.read().unwrap().get(i).copied()).unwrap_or_default()
+/// 背包物品现在的样子（没开过的就是默认的）。`looks` 是世界的 `Level::pack_looks`，或者画面一侧自己的那份。
+pub fn look(looks: &[Look], tag: u32) -> Look {
+    pack_index(tag).and_then(|i| looks.get(i).copied()).unwrap_or_default()
 }
 
-fn set_look(i: usize, l: Look) {
-    let mut t = LOOKS.write().unwrap();
-    if t.len() <= i {
-        t.resize(i + 1, Look::default());
+/// 记下第 `i` 个背包的样子。返回变了没有。
+pub fn set_look(looks: &mut Vec<Look>, i: usize, l: Look) -> bool {
+    if looks.get(i).copied().unwrap_or_default() == l {
+        return false;
     }
-    t[i] = l;
+    if looks.len() <= i {
+        looks.resize(i + 1, Look::default());
+    }
+    looks[i] = l;
+    true
 }
 
 // ---------------------------------------------------------------- 升级卡
@@ -1048,12 +1050,17 @@ impl crate::level::Level {
             let s = p.items.get(d).copied().flatten().map(|c| c.0).or_else(|| p.memorized(d))?;
             Some((Stack { count: 1, ..s }, p.display_rot, p.display_z))
         });
-        set_look(i, l);
+        set_look(&mut self.pack_looks, i, l);
+    }
+
+    /// 背包物品现在的样子。
+    pub fn pack_look(&self, tag: u32) -> Look {
+        look(&self.pack_looks, tag)
     }
 
     /// 读档后把所有背包的样子算一遍。
     pub fn refresh_looks(&mut self) {
-        LOOKS.write().unwrap().clear();
+        self.pack_looks.clear();
         for i in 0..self.backpacks.len() {
             self.refresh_look(i);
         }

@@ -110,7 +110,7 @@ pub struct Hit {
 impl Hit {
     /// 玩家亲手打的。
     pub fn player(cause: Cause, damage: f32) -> Self {
-        Self { cause: Some(cause), by: Some(EntityId::Player), direct: Some(EntityId::Player), damage }
+        Self { cause: Some(cause), by: Some(EntityId::DOER), direct: Some(EntityId::DOER), damage }
     }
 }
 
@@ -175,7 +175,8 @@ pub(crate) struct Criterion {
 impl Criterion {
     /// `SimpleCriterionTrigger.trigger`：先看事情，再看玩家。
     pub fn has(&self, e: &mut Env, d: &Done) -> bool {
-        (self.test)(e, d) && on(e, Some(EntityId::Player), &self.player)
+        let me = e.c.cmds.myself();
+        (self.test)(e, d) && on(e, Some(me), &self.player)
     }
 }
 
@@ -304,7 +305,7 @@ impl Read<'_> {
         Ok(Arc::new(move |e, d| {
             let Some((at, b)) = d.block else { return false };
             let origin = at.as_dvec3() + DVec3::splat(0.5);
-            e.p = Params { origin, this: Some(EntityId::Player), block: Some(b), block_entity: Some(at), tool: d.item.map(Some), ..Params::default() };
+            e.p = Params { origin, this: Some(e.c.cmds.myself()), block: Some(b), block_entity: Some(at), tool: d.item.map(Some), ..Params::default() };
             f(e)
         }))
     }
@@ -418,7 +419,10 @@ impl P<'_> {
                 let known = r.c.contains_key("source");
                 let effects = opt(r.c, "effects", |t| self.entity_part("effects", t))?;
                 // 引擎不记效果是谁给的，写了 `source` 的不成立
-                Arc::new(move |e, _| !known && effects.as_ref().is_none_or(|f| f(e, EntityId::Player, None)))
+                Arc::new(move |e, _| {
+                    let me = e.c.cmds.myself();
+                    !known && effects.as_ref().is_none_or(|f| f(e, me, None))
+                })
             }
             NetherTravel | FallFromHeight | RideInLava => r.travel()?,
             FallAfterExplosion => {

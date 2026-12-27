@@ -7,11 +7,6 @@ use sim::player::{GameMode, Keys, Options};
 use crate::{Game, Out};
 use crate::access::EditWorld;
 
-/// 骑在驯鹿、猪背上，脚比它的脚高多少。
-fn seat(k: sim::mob::Kind) -> f64 {
-    if k == sim::mob::Kind::Pig { 0.27 } else { 1.0 }
-}
-
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
 struct Solid<'a, W> {
     w: &'a W,
@@ -49,7 +44,7 @@ pub(crate) fn knock_back(p: &mut sim::player::Player, from: DVec3, power: f64) {
     if k > 0.0 {
         let d = (p.pos - from).with_y(0.0).normalize_or_zero() * k;
         let v = p.delta;
-        p.delta = DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z);
+        p.knocked(DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z));
     }
 }
 
@@ -635,6 +630,13 @@ impl Game {
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
+        // 自己在客户端走路的人（prediction-move）
+        let mut walk = self.walks.take();
+        let remote = walk.is_some();
+        let check = self.walk_check();
+        if let Some(k) = walk.as_mut().filter(|_| self.spawned) {
+            k.begin(&self.player, self.ride.is_some() || self.seat.is_some());
+        }
         let before = self.player.pos;
         let ground = self.player.on_ground;
         self.player.elytra = self.inv.wings().is_some();
@@ -644,17 +646,24 @@ impl Game {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
             let chair = self.seat.map(|s| s.at - DVec3::Y * 0.6);
-            let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * seat(m.kind));
+            let seat = self.ride.and_then(|id| self.mobs.get(id)).filter(|m| m.alive()).map(|m| m.pos + DVec3::Y * m.kind.seat());
             if let Some(seat) = seat.or(chair).or(perch).filter(|_| alive) {
                 self.player.ride(&solid, seat);
             } else if self.sleep.is_none() {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
                 self.player.pk.look_at = aim;
-                self.player.tick(&solid, keys, opts);
+                match &mut walk {
+                    Some(k) => k.step(&mut self.player, &solid, keys, check),
+                    None => self.player.tick(&solid, keys, opts),
+                }
             } else {
                 (self.player.old_pos, self.player.delta) = (before, DVec3::ZERO);
             }
+            if let Some(k) = walk.as_mut().filter(|_| self.spawned) {
+                k.end(&mut self.player);
+            }
+            self.walks = walk;
             self.player.live(&solid);
         }
         // 身上的效果交出的命令（mod-effects-particles D2）
@@ -671,11 +680,11 @@ impl Game {
                 let p = &mut self.player;
                 let look = p.look_vector().as_dvec3().with_y(0.0).normalize_or_zero() * (d as f64 / 10.0);
                 let v = p.delta;
-                p.delta = glam::DVec3::new(v.x / 2.0 - look.x, if p.on_ground { (v.y / 2.0 + d as f64 / 10.0).min(0.4) } else { v.y }, v.z / 2.0 - look.z);
+                p.knocked(glam::DVec3::new(v.x / 2.0 - look.x, if p.on_ground { (v.y / 2.0 + d as f64 / 10.0).min(0.4) } else { v.y }, v.z / 2.0 - look.z));
             }
         }
         // 沉浸工程：站在传送带上被带着走（ConveyorBlock.entityInside）；摩擦在下一刻 travel 里乘，这里先按脚下的摩擦折一下
-        if alive && self.sleep.is_none() && self.ride.is_none() && self.seat.is_none() && crate::drops::on_belt(&*w, &self.player.bbox()) {
+        if alive && !remote && self.sleep.is_none() && self.ride.is_none() && self.seat.is_none() && crate::drops::on_belt(&*w, &self.player.bbox()) {
             let p = &mut self.player;
             let bb = p.bbox().deflate(1.0e-5);
             let (lo, hi) = (bb.min.floor().as_ivec3(), bb.max.floor().as_ivec3());

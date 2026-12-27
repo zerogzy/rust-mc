@@ -188,6 +188,47 @@ wire_enum! {
 }
 pub const SOUND_SOURCE: SoundSourceCodec = SoundSourceCodec;
 
+/// 照 `Holder<SoundEvent>`：注册表里的一个，或者直接写出来。
+#[derive(Clone, Debug, PartialEq)]
+pub enum SoundHolder {
+    /// `sound_event` 注册表里的编号。
+    Reference(u32),
+    /// `fixed_range`：不管音量，固定传多远。
+    Direct { location: Identifier, fixed_range: Option<f32> },
+}
+
+/// 照 `SoundEvent.STREAM_CODEC`（`ByteBufCodecs.holder`）：0 后面跟着写出来的，n 是注册表里第 n−1 个。
+pub const SOUND_HOLDER: SoundHolderCodec = SoundHolderCodec;
+
+#[derive(Clone, Copy, Debug)]
+pub struct SoundHolderCodec;
+
+impl StreamCodec for SoundHolderCodec {
+    type Value = SoundHolder;
+
+    fn encode(&self, o: &mut FriendlyByteBuf, v: &SoundHolder) -> Result<(), CodecError> {
+        match v {
+            SoundHolder::Reference(id) => {
+                let n = id.checked_add(1).ok_or_else(|| CodecError(format!("声音编号太大：{id}")))?;
+                o.write_var_int(n as i32);
+                Ok(())
+            }
+            SoundHolder::Direct { location, fixed_range } => {
+                o.write_var_int(0);
+                o.write_identifier(*location)?;
+                optional(FLOAT).encode(o, fixed_range)
+            }
+        }
+    }
+
+    fn decode(&self, i: &mut ByteReader) -> Result<SoundHolder, CodecError> {
+        Ok(match i.read_var_int()? as u32 {
+            0 => SoundHolder::Direct { location: i.read_identifier()?, fixed_range: optional(FLOAT).decode(i)? },
+            n => SoundHolder::Reference(n - 1),
+        })
+    }
+}
+
 /// 照 `GlobalPos`：哪个维度的哪一格。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct GlobalPos {

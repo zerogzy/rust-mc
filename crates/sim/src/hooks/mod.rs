@@ -21,7 +21,9 @@ use world::{BlockId, Identifier};
 mod legacy;
 mod interaction;
 mod payload;
-pub use payload::{Payload, deliver_payloads};
+mod riders;
+pub use riders::Riders;
+pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
@@ -275,25 +277,6 @@ impl Registrar<'_> {
             return;
         }
         self.block_entities.push((id, ty));
-    }
-
-    /// 注册一种客户端发给服务端的消息 `<模组 id>:<path>`（NeoForge `PayloadRegistrar.playToServer`，mod-interaction-events
-    /// design.md D12）：`handler(内容, 发消息的玩家, 上下文)`。同一个名字注册两次由 `build` 报错，报错里含有这个名字。
-    /// 返回的句柄拿去发（[`Payload::send_to_server`]）。
-    pub fn play_to_server<T: Send + 'static>(&mut self, path: &str, handler: impl for<'a, 'b> Fn(T, &Actor<'a>, &mut Ctx<'b>) + Send + Sync + 'static) -> Payload<T> {
-        let id = self.own_id("消息", path).unwrap_or(Identifier::AIR);
-        if id != Identifier::AIR && self.hooks.payloads.iter().any(|p| p.name == id) {
-            self.errors.push(format!("模组 {} 注册消息 {id}：这个名字已经注册过了", self.mod_id));
-        }
-        // 重名时也占一个序号（build 会报错，不会真用到），句柄和处理器的序号总是对得上
-        let kind = self.hooks.payloads.len();
-        let handler: payload::PayloadHandler = Box::new(move |v, actor, ctx| {
-            if let Ok(v) = v.downcast::<T>() {
-                handler(*v, actor, ctx);
-            }
-        });
-        self.hooks.payloads.push(payload::PayloadType { name: id, handler });
-        Payload::new(id, kind, self.hooks.payload_queue.clone())
     }
 
     /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
@@ -572,10 +555,12 @@ pub struct Hooks {
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
-    /// 注册过的客户端到服务端的消息，按注册顺序（design.md D12）。
-    payloads: Vec<payload::PayloadType>,
+    /// 注册过的消息，按注册顺序（design.md D12）。
+    payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
     payload_queue: payload::Queue,
+    /// 自己记着每个玩家的模组（兼容桥）。
+    riders: Option<std::sync::Arc<dyn Riders>>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
@@ -627,11 +612,6 @@ impl Hooks {
     /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
     pub fn attachment<T: AttachData>(&self, id: &str) -> Option<AttachKey<T>> {
         self.attachment_type(id).filter(|k| k.0.ty == std::any::TypeId::of::<T>()).map(|k| AttachKey::new(k.0))
-    }
-
-    /// 退出世界时调：丢掉还没送达的消息，不带进下一个世界（design.md D12）。
-    pub fn clear_payloads(&self) {
-        self.payload_queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
     /// 事件 `E` 有几个处理器。

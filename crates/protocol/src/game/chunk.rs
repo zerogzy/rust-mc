@@ -243,6 +243,70 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 一列里变了的方块实体；列刚到时是这一列全部的（内容见 `server::sync::block_entity`）。原版放在整列的包里，之后
+    /// 一个一个发（`ClientboundBlockEntityData`）；这里整列编好的字节存着反复用，它变得勤，所以分开。
+    "rust_mc:block_entities" ClientboundBlockEntities {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
+}
+
+game_packet! {
+    /// 一列里和生成结果不同的格子，加整列的哈希（`world::wire::Delta`）。只发给回过 `level_generator_ready` 的
+    /// （openspec 变更 gen-delta）。
+    "rust_mc:level_chunk_delta" ClientboundLevelChunkDelta {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
+}
+
+game_packet! {
+    /// 自己生成的这一列和服务器的不一样，要整列。
+    "rust_mc:level_chunk_wanted" ServerboundLevelChunkWanted {
+        pos: ChunkPos = CHUNK_POS,
+    }
+}
+
+game_packet! {
+    /// 客户端的地形换上了，要画到多远（区块数）；改了再说一次（openspec 变更 remote-far）。
+    "rust_mc:level_far" ServerboundLevelFar {
+        distance: i32 = VAR_INT,
+    }
+}
+
+game_packet! {
+    /// 没给他看过的几列里，和生成结果不同的格子（`world::wire::encode_far`）。
+    "rust_mc:level_far_edits" ClientboundLevelFarEdits {
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
+}
+
+/// 生成器的设置最长多少个字符。
+const MAX_GENERATOR: usize = 32767;
+
+game_packet! {
+    /// 世界的种子和生成器。服务器愿意给、客户端算得出来时才有，和区块不分先后（openspec 变更 gen-handshake）。
+    "rust_mc:level_generator" ClientboundLevelGenerator {
+        /// 见 `server::world::recipe::Here::fingerprint`。
+        fingerprint: Bytes = bytes(16),
+        seed: i64 = LONG,
+        /// 预设、维度类型和生成器的设置，json，和存档 `world.json` 的 `generator` 一样。
+        generator: String = string_utf8(MAX_GENERATOR),
+    }
+    size(p) { 32 + p.generator.len() }
+}
+
+game_packet! {
+    /// 客户端的指纹一样，地形也建好了。
+    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {}
+}
+
 fn sequence() -> impl StreamCodec<Value = u64> {
     of(
         |o, v: &u64| {
@@ -302,15 +366,22 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundLevelNames>(CHUNK.precompressed())
         .add::<ClientboundLevelChunk>(CHUNK.precompressed())
         .add::<ClientboundLevelChanges>(CHUNK)
+        .add::<ClientboundBlockEntities>(CHUNK.compress())
         .add::<ClientboundChunkBatchStart>(CHUNK)
         .add::<ClientboundChunkBatchFinished>(CHUNK)
         .add::<ClientboundForgetLevelChunk>(CHUNK)
         .add::<ClientboundSetChunkCacheCenter>(CHUNK)
         .add::<ClientboundSetChunkCacheRadius>(CHUNK)
+        .add::<ClientboundLevelGenerator>(CHUNK)
+        .add::<ClientboundLevelChunkDelta>(CHUNK.precompressed())
+        .add::<ClientboundLevelFarEdits>(CHUNK.precompressed())
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ServerboundChunkBatchReceived>(CHUNK)
+        .add::<ServerboundLevelGeneratorReady>(CHUNK)
+        .add::<ServerboundLevelChunkWanted>(CHUNK)
+        .add::<ServerboundLevelFar>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -340,11 +411,18 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundLevelChunk { x: -3, z: 1_875_000, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00chunk")) }),
         s2c(ClientboundLevelNames { min_y: -64, height: 384, names: Bytes::from_static(b"\x05\x00\x00\x00names") }),
         s2c(ClientboundLevelChanges { changes: ChunkBody::received(Bytes::new()) }),
+        s2c(ClientboundBlockEntities { x: 7, z: -8, body: ChunkBody::received(Bytes::from_static(b"entities")) }),
         s2c(ClientboundChunkBatchStart { seq: 1 << 40 }),
         s2c(ClientboundChunkBatchFinished { batch_size: 9 }),
         c2s(ServerboundChunkBatchReceived { desired_chunks_per_tick: 3.5 }),
         s2c(ClientboundForgetLevelChunk { pos: [-1, 2] }),
         s2c(ClientboundSetChunkCacheCenter { x: -100, z: 100 }),
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),
+        s2c(ClientboundLevelGenerator { fingerprint: Bytes::from_static(b"0123456789abcdef"), seed: i64::MIN, generator: "{\"type\":\"minecraft:noise\"}".into() }),
+        c2s(ServerboundLevelGeneratorReady {}),
+        s2c(ClientboundLevelChunkDelta { x: 5, z: -6, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00delta")) }),
+        c2s(ServerboundLevelChunkWanted { pos: [5, -6] }),
+        c2s(ServerboundLevelFar { distance: 512 }),
+        s2c(ClientboundLevelFarEdits { body: ChunkBody::received(Bytes::from_static(b"\x03\x00\x00\x00far")) }),
     ]
 }

@@ -1,5 +1,6 @@
-//! 生物，和各类实体共用的编号、移动。照 `ServerEntity`、`ChunkMap.TrackedEntity`；每刻都发，不隔刻（openspec 变更 entity-sync D1～D4）。
+//! 生物，和各类实体共用的编号、移动。照 `ServerEntity`、`ChunkMap.TrackedEntity`（openspec 变更 entity-sync D1～D4）。
 
+use super::interest::{self, Interest};
 use game::Game;
 use protocol::game::entity::*;
 use glam::{DVec3, IVec3};
@@ -36,22 +37,28 @@ pub enum Class {
     /// 飞着的东西和奶桶，一起编号。
     Shot = 2,
     Player = 3,
+    /// 展示框、落沙这些，编号见 `sim::object`。
+    Object = 4,
+    /// 柱子上的绳结，编号是拴在上面的随便哪只生物的。只用在客户端点它的包里。
+    Knot = 5,
 }
 
-/// 线上的编号：各类自己的编号会撞，乘 4 加上类别。玩家的从 [`PLAYER`] 往下数。
+/// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
 pub fn wire(class: Class, id: u32) -> i32 {
     let n = if class == Class::Player { PLAYER - id } else { id };
-    ((n.wrapping_mul(4) | class as u32) & 0x7fff_ffff) as i32
+    ((n.wrapping_mul(8) | class as u32) & 0x7fff_ffff) as i32
 }
 
-/// [`wire`] 的反面。
+/// [`wire`] 的反面。没有的类别当成物件，编号到时候对不上。
 pub fn unwire(id: i32) -> (Class, u32) {
-    let n = id as u32 >> 2;
-    match id & 3 {
+    let n = id as u32 >> 3;
+    match id & 7 {
         0 => (Class::Mob, n),
         1 => (Class::Drop, n),
         2 => (Class::Shot, n),
-        _ => (Class::Player, PLAYER - n),
+        3 => (Class::Player, PLAYER.wrapping_sub(n)),
+        5 => (Class::Knot, n),
+        _ => (Class::Object, n),
     }
 }
 
@@ -133,22 +140,35 @@ pub(super) struct Track {
     on_ground: bool,
     /// 几刻没发绝对位置了。
     pub(super) since: u32,
+    /// 动了还没发的，一刻一步。
+    path: Vec<PositionStep>,
 }
 
 impl Track {
     /// 刚用 `add_entity` 发过去的。
     pub(super) fn new(pos: DVec3, turn: [f32; 2], on_ground: bool) -> Track {
-        Track { pos, turn, on_ground, since: 0 }
+        Track { pos, turn, on_ground, since: 0, path: Vec::new() }
     }
 
-    /// 挪了、转了就发。发绝对的，走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着
+    /// 挪了、转了就发，`every` 刻发一次，中间几刻的位置一起带上；`hurry` = 有别的状态要发，不等了（`ServerEntity.sendChanges`）。
+    /// 返回这一刻轮没轮到发。
+    /// 发绝对的，走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着
     /// （openspec 变更 entity-drift）。头朝哪不在这里，见 [`HEAD`]。
-    pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
-        if self.since >= RESYNC || (self.pos, self.turn, self.on_ground) != (pos, turn, on_ground) {
-            let [y_rot, x_rot] = turn;
-            let _ = to.send(ClientboundEntityPositionSync { id, position: PositionPath::Linear(pos.to_array()), y_rot, x_rot, on_ground });
-            *self = Track::new(pos, turn, on_ground);
+    pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
+        let stale = self.since >= RESYNC;
+        if self.path.is_empty() && !stale && (self.pos, self.turn, self.on_ground) == (pos, turn, on_ground) {
+            return hurry || self.since.is_multiple_of(every);
         }
+        self.path.push(PositionStep { position: pos.to_array(), tick_offset: self.path.len() as i32 + 1 });
+        if (self.path.len() as u32) < every && !hurry && !stale {
+            return false;
+        }
+        let path = std::mem::take(&mut self.path);
+        let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
+        let [y_rot, x_rot] = turn;
+        let _ = to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground });
+        *self = Track::new(pos, turn, on_ground);
+        true
     }
 }
 
@@ -168,6 +188,8 @@ struct Entry {
     head: f32,
     items: Items,
     link: i32,
+    /// 背上坐着的玩家，线上的编号。
+    riders: Vec<i32>,
     data: Vec<u8>,
     /// 上次发的动作起点；只有冻住的才比。
     start: Start,
@@ -183,6 +205,8 @@ pub struct Seen {
     ticks: u64,
     /// 装模组字段用，省得每只都分配。
     buf: Vec<u8>,
+    /// 这一次谁骑着谁，见 [`Game::riders`]。
+    riders: Vec<(u32, u32)>,
 }
 
 impl Seen {
@@ -193,23 +217,29 @@ impl Seen {
         }
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         // 整群换掉了（测试视图摆场景）：编号从头数，和原来的不是同一只
         if game.mobs.tick_count() < self.ticks {
             self.ticks = game.mobs.tick_count();
             remove(self.mobs.drain().map(|(id, _)| id).collect(), to);
         }
+        // 在这一刻的位置前面：客户端打生物时要说画面上是第几刻（openspec 变更 lag-compensation）
+        if ticked && !to.is_memory_connection() && self.ticks != game.mobs.tick_count() {
+            let _ = to.send(ClientboundMobTick { tick: game.mobs.tick_count() as u32 });
+        }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
-        for m in &game.mobs.list {
-            self.mob(m, frozen, to);
+        self.riders.clear();
+        self.riders.extend(game.riders());
+        for m in game.mobs.list.iter().filter(|m| near.sees(interest::mob(m.kind), m.pos)) {
+            self.mob(m, frozen, near.every(interest::MOB_EVERY), to);
         }
         let stamp = self.stamp;
         remove(self.mobs.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
     }
 
-    fn mob(&mut self, m: &Mob, frozen: Option<bool>, to: &ConnectionHandle) {
+    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, to: &ConnectionHandle) {
         let id = wire(Class::Mob, m.id);
         let mut items = m.shown(frozen.unwrap_or(false));
         let turn = [m.yaw, m.pitch];
@@ -245,7 +275,7 @@ impl Seen {
                 if start != Start::default() {
                     changed.push(put_start(start));
                 }
-                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, data: Vec::new(), start, stamp })
+                v.insert(Entry { own: m.id, kind: m.kind, at: Track::new(m.pos, turn, m.on_ground), head: m.head, items: blank(), link: NO_LINK, riders: Vec::new(), data: Vec::new(), start, stamp })
             }
         };
         e.stamp = stamp;
@@ -258,22 +288,26 @@ impl Seen {
             changed.push(put_start(e.start));
         }
 
-        e.at.follow(id, m.pos, turn, m.on_ground, to);
-        if e.head != m.head {
-            e.head = m.head;
-            let mut o = FriendlyByteBuf::new();
-            o.write_float(m.head);
-            changed.push(DataValue { id: HEAD, serializer: serializer::FLOAT, value: o.into_vec().into() });
-        }
-
         changed.extend(items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put(k, a)));
         e.items = items;
         if e.data != self.buf {
             e.data.clone_from(&self.buf);
             changed.push(DataValue { id: MOD_DATA, serializer: serializer::BYTES, value: self.buf.clone().into() });
         }
+        // 转头不算状态变了，跟着位置的间隔发
+        if e.at.follow(id, m.pos, turn, m.on_ground, (every, !changed.is_empty()), to) && e.head != m.head {
+            e.head = m.head;
+            let mut o = FriendlyByteBuf::new();
+            o.write_float(m.head);
+            changed.push(DataValue { id: HEAD, serializer: serializer::FLOAT, value: o.into_vec().into() });
+        }
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
+        }
+        let riders = self.riders.iter().filter(|r| r.1 == m.id).map(|r| wire(Class::Player, r.0));
+        if !riders.clone().eq(e.riders.iter().copied()) {
+            e.riders = riders.collect();
+            let _ = to.send(ClientboundSetPassengers { vehicle: id, passengers: e.riders.clone() });
         }
         let l = link(m);
         if e.link != l {

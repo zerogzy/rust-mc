@@ -1,8 +1,8 @@
 //! 成片放置的动作：查合不合理，算格子，真做，记历史（BuildSession.commit、服务端的撤销重做）。
 
-use glam::IVec3;
+use glam::{DVec3, IVec3};
 use sim::place::Edits;
-use sim::player::GameMode;
+use sim::player::{GameMode, Player};
 use world::blocks::reg;
 
 use super::build::{self, Who};
@@ -10,7 +10,7 @@ use super::pattern::{self, Op, Pattern, What};
 use super::shape::{self, Features, Hit, Mode};
 use super::{Batch, HISTORY, MAX_REACH, MAX_VOLUME, Res, Snapshot, State, Strategy};
 use crate::Game;
-use crate::access::{EditWorld, edit};
+use crate::access::{EditWorld, Sight, edit};
 use crate::inventory::Inventory;
 
 /// 点够了，要做的一批（Context）。
@@ -38,6 +38,34 @@ pub struct Built {
     pub batch: Batch,
     /// 挖坏了工具。
     pub broke: bool,
+}
+
+/// 撤销、重做的结果里客户端用得到的。联机时由服务端发回来（openspec 变更 effortless-net）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reverted {
+    pub redo: bool,
+    /// None = 没有可撤的。
+    pub what: Option<Summary>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Summary {
+    pub state: State,
+    pub affected: usize,
+    pub broke: bool,
+    /// 最近的一格离眼睛多远；一格也没有的是无穷。
+    pub distance: f64,
+    /// 见 [`build::sounds`]。
+    pub sounds: Vec<(usize, world::BlockId, u32)>,
+}
+
+impl Summary {
+    pub fn of(b: &Built, p: &Player) -> Self {
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        let done = &b.batch.done;
+        let distance = done.iter().map(|d| eye.distance(d.op.pos.as_dvec3() + 0.5)).fold(f64::INFINITY, f64::min);
+        Self { state: b.batch.state, affected: b.batch.affected(), broke: b.broke, distance, sounds: build::sounds(done) }
+    }
 }
 
 #[derive(Default)]
@@ -120,20 +148,37 @@ impl Build {
     fn plan(&self) -> Plan<'_> {
         Plan { state: self.state, mode: self.mode, features: self.features, hits: &self.hits, pattern: &self.pattern, snapshot: &self.snapshot, seed: self.seed }
     }
+
+    /// 谁来做；None = 不让做：点的下数不对、最后一下离得太远、太大。
+    fn who(&self, p: &Player) -> Option<Who> {
+        let who = Who::of(p, self.strategy, self.reserved, self.shift);
+        let far =|h: &Hit| if h.point.is_finite() { who.eye.distance(h.pos.as_dvec3() + 0.5) } else { f64::INFINITY };
+        // 后面几下是视线和平面的交点，比第一下远些；先点的那几下，人可以走开了再点下一下
+        let near = far(self.hits.last()?) <= MAX_REACH * 2.0 && self.hits.iter().all(|h| far(h) <= MAX_VOLUME as f64 * 2.0);
+        let clicks = if self.state == State::Paste { 1 } else { self.mode.clicks() };
+        let sane = self.hits.len() == clicks && near && self.snapshot.ids.len() as i64 <= MAX_VOLUME && self.plan().volume().max(self.plan().work()) <= MAX_VOLUME;
+        (p.alive() && !who.spectator && sane).then_some(who)
+    }
 }
 
 impl Game {
-    /// 真做一批。None = 不让做：点的下数不对、最后一下离得太远、太大。
+    /// 预演一批：和真做走同一条路，世界、背包、撤销的历史都不动。联机时客户端拿它出提示和声音，复制也靠它。
+    pub fn rehearse(&mut self, b: &Build, w: &impl EditWorld) -> Option<Built> {
+        let who = b.who(&self.player)?;
+        let before = self.lv.events.len();
+        let sight = Sight(w);
+        let (done, broke) = {
+            let mut e = Edits::new(&sight, &mut self.lv);
+            let ops = b.plan().ops(&self.inv, &who, &mut e);
+            build::run(&ops, &who, &mut self.inv.clone(), &mut e, false)
+        };
+        self.lv.events.truncate(before);
+        Some(Built { batch: Batch { state: b.state, mode: b.mode, done }, broke })
+    }
+
+    /// 真做一批。None = 不让做，见 [`Build::who`]。
     pub(crate) fn build(&mut self, b: &Build, w: &mut impl EditWorld) -> Option<Built> {
-        let who = Who::of(&self.player, b.strategy, b.reserved, b.shift);
-        let far = |h: &Hit| if h.point.is_finite() { who.eye.distance(h.pos.as_dvec3() + 0.5) } else { f64::INFINITY };
-        // 后面几下是视线和平面的交点，比第一下远些；先点的那几下，人可以走开了再点下一下
-        let near = far(b.hits.last()?) <= MAX_REACH * 2.0 && b.hits.iter().all(|h| far(h) <= MAX_VOLUME as f64 * 2.0);
-        let clicks = if b.state == State::Paste { 1 } else { b.mode.clicks() };
-        let sane = b.hits.len() == clicks && near && b.snapshot.ids.len() as i64 <= MAX_VOLUME && b.plan().volume().max(b.plan().work()) <= MAX_VOLUME;
-        if !self.player.alive() || who.spectator || !sane {
-            return None;
-        }
+        let who = b.who(&self.player)?;
         let before = self.lv.events.len();
         let inv = &mut self.inv;
         let (done, broke) = edit(w, &mut self.lv, |e| {

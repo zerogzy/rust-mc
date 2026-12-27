@@ -9,6 +9,16 @@ use sim::mob::{PLAYER, player_id};
 use sim::player::{GameMode, Player};
 use std::mem::swap;
 
+/// 在场的一个人（[`Game::people`]）。
+pub struct Person<'a> {
+    pub id: u32,
+    pub me: &'a sim::commands::Me,
+    pub player: &'a Player,
+    pub inv: &'a crate::inventory::Inventory,
+    /// 见 [`crate::interact::Interact::swings`]。
+    pub swings: (u32, u32),
+}
+
 /// 一个玩家的东西。字段和 [`Game`] 里同名的一一对应，意思写在那边。
 pub struct Someone {
     pub id: u32,
@@ -46,12 +56,14 @@ pub struct Someone {
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
+    pub walks: Option<crate::walk::Walk>,
     pub looks: Option<Vec<(u32, u8)>>,
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
     pub me: sim::commands::Me,
-    pub chat: Vec<(String, u32)>,
-    pub titles: Vec<sim::commands::TitleCmd>,
+    pub chat: Vec<sim::hooks::command::Text>,
+    pub titles: Vec<sim::commands::Titled>,
+    pub dialogs: Vec<Option<std::sync::Arc<sim::commands::dialog::Dialog>>>,
     /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
     pub own: sim::commands::Own,
     /// 末影箱；正换在上面的人的在 `Level::ender`。
@@ -97,11 +109,13 @@ impl Someone {
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
+            walks: None,
             looks: None,
             op: None,
             me,
             chat: Vec::new(),
             titles: Vec::new(),
+            dialogs: Vec::new(),
             own: Default::default(),
             ender: vec![None; 27],
         }
@@ -147,11 +161,13 @@ impl Game {
             gear,
             charge,
             client,
+            walks,
             looks,
             op,
             me,
             chat,
             titles,
+            dialogs,
             own,
             ender,
         } = s;
@@ -191,12 +207,14 @@ impl Game {
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
+        swap(&mut self.walks, walks);
         swap(&mut self.looks, looks);
         swap(&mut self.op, op);
         swap(&mut self.cmd.me, me);
         self.cmd.engine.me = self.cmd.me.clone();
         swap(&mut self.cmd.chat, chat);
         swap(&mut self.cmd.titles, titles);
+        swap(&mut self.cmd.dialogs, dialogs);
         self.cmd.engine.trade(own);
         self.cmd.engine.who = self.id;
         swap(&mut self.lv.ender, ender);
@@ -205,6 +223,12 @@ impl Game {
     /// 在场的人的编号：0 号位的在前，别人按进来的先后。
     pub fn ids(&self) -> Vec<u32> {
         self.present.then_some(self.id).into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| o.id)).collect()
+    }
+
+    /// 在场的人，按进来的先后，换人时不变；[`Self::ids`] 会把换上来的排到前面。
+    pub(crate) fn join_order(&self) -> Vec<u32> {
+        let people = &self.mobs.people;
+        if people.is_empty() { self.ids() } else { people.iter().map(|p| p.0).collect() }
     }
 
     /// 在场几个人。
@@ -220,6 +244,33 @@ impl Game {
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
     }
 
+    pub(crate) fn body_of_mut(&mut self, id: u32) -> Option<&mut Player> {
+        if self.id == id {
+            return self.present.then_some(&mut self.player);
+        }
+        self.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player)
+    }
+
+    /// 这个人的名字；没有这个人是空的。
+    pub fn name_of(&self, id: u32) -> &str {
+        if self.id == id {
+            return &self.cmd.me.name;
+        }
+        self.others.iter().find(|o| o.id == id).map_or("", |o| &o.me.name)
+    }
+
+    /// 在场的人，别人看得见的那几样，次序同 [`Game::ids`]。
+    pub fn people(&self) -> impl Iterator<Item = Person<'_>> {
+        let me = self.present.then_some(Person { id: self.id, me: &self.cmd.me, player: &self.player, inv: &self.inv, swings: self.hands_on.swings });
+        me.into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| Person { id: o.id, me: &o.me, player: &o.player, inv: &o.inv, swings: o.hands_on.swings }))
+    }
+
+    /// 在场的谁骑着哪只生物：(玩家, 生物)。
+    pub fn riders(&self) -> impl Iterator<Item = (u32, u32)> {
+        let me = self.ride.filter(|_| self.present).map(|m| (self.id, m));
+        me.into_iter().chain(self.others.iter().filter(|o| o.present).filter_map(|o| Some((o.id, o.ride?))))
+    }
+
     /// 让 `id` 换到 [`Game::player`]、[`Game::inv`] 这些字段上，跑 `f`，再换回来。不在场就不跑，返回 None。
     /// 里面不能进人、走人。
     pub fn as_player<R>(&mut self, id: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
@@ -233,10 +284,14 @@ impl Game {
         Some(r)
     }
 
-    fn exchange(&mut self, k: usize) {
+    /// 和 `others[k]` 对换。命令执行当中引擎不在 `self.cmd` 里，换之前要先放回来。
+    pub(crate) fn exchange(&mut self, k: usize) {
+        // 他的事里模组发给"正在处理的玩家"的，换人之前写上是他
+        self.lv.hooks.address_replies(&self.cmd.me.name);
         let mut others = std::mem::take(&mut self.others);
         self.trade(&mut others[k]);
         self.others = others;
+        self.turned();
     }
 
     /// 进来一个人，返回给他的编号。没人的时候坐 0 号位。
@@ -245,17 +300,21 @@ impl Game {
         let used = self.ids();
         s.id = (0..).map(player_id).find(|id| !used.contains(id)).unwrap();
         let id = s.id;
+        self.cmd.engine.meet(id, &mut s.own);
         if self.present {
             self.others.push(s);
         } else {
             self.trade(&mut s);
+            self.turned();
         }
         self.name_people();
         id
     }
 
-    /// 告诉动物在场的各是谁：它们按 UUID 认主人（openspec 变更 player-data D7）。
+    /// 告诉动物和命令引擎在场的各是谁：动物按 UUID 认主人（openspec 变更 player-data D7），命令按名字、UUID 找人。
     pub(crate) fn name_people(&mut self) {
+        let here = self.present.then_some((self.id, &self.cmd.me));
+        self.cmd.engine.set_people(here.into_iter().chain(self.others.iter().filter(|o| o.present).map(|o| (o.id, &o.me))));
         let people = &mut self.mobs.people;
         people.clear();
         people.extend(self.present.then_some((self.id, self.cmd.me.uuid)));
@@ -265,6 +324,9 @@ impl Game {
     /// 走一个人，把他的东西交回来（存档用）。0 号位的走了，下一个人坐过来；一个都不剩就空着。
     pub fn leave(&mut self, id: u32) -> Option<Someone> {
         self.mobs.forget(id);
+        if let Some(r) = self.lv.hooks.riders() {
+            r.left(id);
+        }
         if self.id == id && self.present {
             let mut s = if self.others.is_empty() {
                 // 空位子当旁观的：世界里的事碰不到它
@@ -273,11 +335,14 @@ impl Game {
                 self.others.remove(0)
             };
             self.trade(&mut s);
+            self.turned();
+            self.cmd.engine.part(id, &mut s.own);
             self.name_people();
             return Some(s);
         }
         let k = self.others.iter().position(|o| o.id == id)?;
-        let s = self.others.remove(k);
+        let mut s = self.others.remove(k);
+        self.cmd.engine.part(id, &mut s.own);
         self.name_people();
         Some(s)
     }

@@ -3,14 +3,17 @@
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
 use crate::curio::Worn;
-use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
+use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
+use crate::effortless::{Click, Reverted, State, Summary, Took};
 use crate::game::{Game, Out};
 use crate::guns::{Link, Press};
 use crate::options::Act;
+use server::building::BuildAct;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraType {
@@ -75,7 +78,7 @@ pub struct Controller {
     pub note: Option<(&'static str, Vec<String>)>,
     pub tips: Vec<&'static str>,
     /// 权威一侧开了随身的界面、要关掉开着的界面，等 `App` 取走。
-    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<String>)>,
+    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<sim::text::Text>)>,
     pub close: bool,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],
@@ -88,6 +91,8 @@ pub struct Controller {
     pub eff_cfg: crate::effortless::Config,
     eff_clicks: Vec<crate::effortless::Click>,
     eff_held: [bool; 2],
+    /// 联机时自己的手。
+    predictor: crate::predict::blocks::Predictor,
 }
 
 impl Controller {
@@ -98,8 +103,139 @@ impl Controller {
         Ok(())
     }
 
+    /// 改连网络上的服务器：世界由它走，这边只剩自己的手和身体（openspec 变更 remote-world）。
+    pub fn join(&mut self, connection: protocol::ClientConnection, replica: crate::replica::Replica) {
+        if let Some(me) = connection.profile() {
+            self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
+        }
+        self.local.join(connection);
+        self.replica = replica;
+        self.game.hands_on.outbox = Some(Vec::new());
+        self.predictor = Default::default();
+        if let Some(l) = &self.replica.login {
+            self.game.player.set_mode(match l.common_player_spawn_info.game_type {
+                GameType::Creative => GameMode::Creative,
+                GameType::Spectator => GameMode::Spectator,
+                _ => GameMode::Survival,
+            });
+        }
+    }
+
+    /// 离开网络上的服务器，照 `ClientLevel.disconnect`。已经断了的什么也不做。
+    pub fn leave_server(&mut self) {
+        if self.local.connection.closed().is_none() {
+            self.local.connection.disconnect(protocol::Component::translatable("disconnect.quitting"));
+        }
+    }
+
+    /// 连着网络上的服务器。
+    pub fn remote(&self) -> bool {
+        self.local.remote
+    }
+
+    /// 服务器传送的照做、回执。
+    fn place(&mut self) {
+        for accept in self.replica.position.place(&mut self.game.player) {
+            let _ = self.local.connection.send(accept);
+            self.replica.chunk.pending.teleported();
+        }
+    }
+
+    /// 准星指得着的别的玩家，照画面上的位置。
+    fn see_people(&mut self) {
+        self.interact.people.clear();
+        self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
+    }
+
+    /// 联机时手上的一刻：挖、放、打先在自己这边做，要发的发出去（openspec 变更 prediction-blocks）。
+    fn predict(&mut self) {
+        // 先换快捷栏再放的，换的包要先到
+        self.send_actions();
+        self.interact.keys = self.keys;
+        for r in std::mem::take(&mut self.replica.reverted) {
+            self.eff.reverted(r, &self.game.player);
+        }
+        let shift = self.keys.shift && self.game.ride.is_none() && self.game.seat.is_none();
+        self.remote_build(shift);
+        let g = &mut self.game;
+        // 准星指着画面上的生物
+        g.mobs.list.clear();
+        g.mobs.list.extend_from_slice(self.replica.entities.mobs());
+        g.mobs.pails.clear();
+        g.mobs.pails.extend_from_slice(self.replica.entities.pails());
+        // 骑没骑着只听服务器的
+        g.ride = self.replica.entities.mounts.of(self.replica.own.id());
+        if !g.player.alive() {
+            return;
+        }
+        let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
+        self.predictor.seen = self.replica.entities.shown(1.0);
+        self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        if let Some(was) = &self.replica.entities.mounts.driving
+            && let Some(m) = g.mobs.get_mut(was.id)
+        {
+            m.resume(was);
+        }
+        for p in self.predictor.out.drain(..) {
+            // 发不出去的已经断了
+            let _ = self.local.connection.send_any(p);
+        }
+    }
+
+    /// 走完一刻，告诉服务器走到哪了。发不出去的已经断了，原因从连接上收。
+    fn report(&mut self) {
+        let (to, keys, p) = (&self.local.connection, self.game.hands_on.keys, &self.game.player);
+        for c in self.replica.position.commands(p) {
+            let _ = to.send(c);
+        }
+        if let Some(w) = self.replica.position.walk(p, keys) {
+            let _ = to.send(w);
+        }
+        let mount = self.game.driving().and_then(|id| self.game.mobs.get(id)); // 自己驾驶的坐骑，这边算的才是权威的那一份
+        if let Some(r) = self.replica.entities.mounts.drove(mount) {
+            let _ = to.send(r);
+        }
+        self.send_actions();
+    }
+
+    /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Self::predict`] 里发了；
+    /// 老界面的走 `rmc:ui_act`；还没有包的（精妙背包的界面）丢掉。
+    fn send_actions(&mut self) {
+        let Some(out) = &mut self.game.hands_on.outbox else { return };
+        let inventory = &mut self.replica.inventory;
+        for a in std::mem::take(out) {
+            // 服务器已经关掉的不再回它，不然会关掉刚打开的下一个
+            if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
+                continue;
+            }
+            if let Some(p) = server::action::write(&a, inventory.state_id, &self.game.lv) {
+                // 发不出去的已经断了
+                let _ = self.local.connection.send_any(p);
+                inventory.sent(&a);
+            } else if let ::game::Action::Ui(u) = &a {
+                server::payloads::send_ui_from(self.local.connection.handle(), u.clone(), &self.game.lv);
+                inventory.sent(&a);
+            }
+        }
+    }
+
+    /// 联机时每帧收完包：动作发出去，背包和开着的容器写进影子。返回服务器让开、关的界面。
+    pub fn remote_menus(&mut self) -> Vec<crate::replica::inventory::Screen> {
+        // 单人的界面自己开关，这一份只用来核对
+        let screens = std::mem::take(&mut self.replica.inventory.screens);
+        if !self.local.remote {
+            return Vec::new();
+        }
+        self.send_actions();
+        self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
+        screens
+    }
+
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
-    pub fn set_lan(&mut self, options: server::LanOptions) {
+    /// `recipe` = 地形怎么来的，发给来客；None 是不给。
+    pub fn set_lan(&mut self, options: server::LanOptions, recipe: Option<server::world::recipe::Recipe>) {
+        self.local.server.chunks.offer = recipe.map(server::world::recipe::Offer::new);
         let lan = server::Lan::new(options);
         self.local.server.lan = Some(lan.clone());
         self.game.lan.host = Some(Box::new(lan));
@@ -147,6 +283,7 @@ impl Controller {
             eff: crate::effortless::Eff::new(),
             eff_cfg: Default::default(),
             eff_clicks: Vec::new(),
+            predictor: Default::default(),
             eff_held: [false; 2],
         }
     }
@@ -298,11 +435,38 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
+    /// `MouseHandler.turnPlayer`：鼠标位移乘上它再交给 `Player::turn`。
+    fn turn_scale(&self) -> f64 {
+        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
+        ss * ss * ss * 8.0
+    }
+
+    /// 局域网来客进出世界，每帧一次，在 [`Self::frame`] 之前；离开的要写存档，所以由拿着存档的调
+    /// （openspec 变更 lan-guests）。`view` = 来客最多看多远。
+    pub fn admit(&mut self, save: Option<&mut crate::save::Save>, w: &mut impl crate::interact::EditWorld, view: i32) {
+        if !self.local.remote {
+            self.local.server.admit(&mut self.game, save, w, view);
+        }
+    }
+
+    /// 自己脚下的地形还没到，世界里还有来客：世界照走，自己不动。
+    fn without_me(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        self.acc += dt;
+        let tick = self.game.lv.tick.seconds_per_tick();
+        let n = ((self.acc / tick) as u32).min(10);
+        for _ in 0..n {
+            self.local.receive(&mut self.game, w);
+            let mut t = self.game.tick(w, &mut ::game::NoHost);
+            self.local.opened.extend(server::action::opened(&mut self.game, w, &t.others));
+            self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
+            self.world_ticked(&mut t, w, fx);
+        }
+        self.acc %= tick;
+    }
+
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        // MouseHandler.turnPlayer
-        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
-        let sens = ss * ss * ss * 8.0;
+        let sens = self.turn_scale();
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
             let (ix, iy) = self.invert;
@@ -314,14 +478,24 @@ impl Controller {
             self.game.player.y_rot += d.clamp(-120.0, 120.0) - d;
         }
 
-        let ready = self.game.ready(w);
+        let ready = if self.local.remote {
+            self.news();
+            self.place();
+            self.replica.position.placed && w.open(self.game.player.pos)
+        } else {
+            self.game.ready(w)
+        };
         self.take_out();
-        if !ready {
+        let guests = self.local.server.has_guests();
+        if !ready && !self.local.remote && !guests {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
         self.news();
         if !ready {
+            if guests {
+                self.without_me(dt, w, fx);
+            }
             return;
         }
         self.acc += dt;
@@ -338,12 +512,26 @@ impl Controller {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
                 self.local.receive(&mut self.game, w);
+                self.see_people();
+                if self.local.remote {
+                    self.predict();
+                }
                 let mut ticked = {
-                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, .. } = self;
-                    let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
-                    game.tick(w, &mut host)
+                    let Self { game, interact, keys, eff, eff_cfg, eff_clicks, predictor, .. } = self;
+                    if self.local.remote {
+                        let events = std::mem::take(&mut predictor.events);
+                        game.shadow_tick(w, predictor.hands(), events)
+                    } else {
+                        let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
+                        let t = game.tick(w, &mut host);
+                        self.local.opened.extend(server::action::opened(game, w, &t.others));
+                        t
+                    }
                 };
-                self.local.ticked(&mut self.game, &mut self.replica);
+                if self.local.remote {
+                    self.report();
+                }
+                self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
@@ -352,7 +540,9 @@ impl Controller {
         if n > 10 {
             self.acc = 0.0; // 卡太久就不追了
         }
-        self.rate_frame(dt, n.min(10), w, fx);
+        if !self.local.remote {
+            self.rate_frame(dt, n.min(10), w, fx);
+        }
         self.pt = (self.acc / tick) as f32;
         crate::warborn::zoom(&mut self.scope_zoom, self.game.hands_on.scoping.is_some(), self.pt);
         self.game.player.parkour_frame(self.pt);
@@ -367,9 +557,8 @@ impl Controller {
         {
             let p = &self.game.player;
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            // 画面插值在上一刻和这一刻之间
-            let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
-            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen };
+            let seen = self.replica.entities.shown(self.pt);
+            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
             self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(&self.game.player, self.pt);
             let now = self.guns.now;
@@ -475,9 +664,15 @@ impl Controller {
         }
     }
 
-    /// 死亡界面点了重生：换一副新身体，手、挖掘、枪都重新来。
+    /// 当场重生：换一副新身体，手、挖掘、枪都重新来。界面上点的走 [`crate::replica::Local::ask_respawn`]。
+    #[cfg(test)]
     pub fn respawn(&mut self) {
         self.game.respawn();
+        self.reborn();
+    }
+
+    /// 服务端说重生了：本地的手、挖掘、枪重新来。
+    pub(crate) fn reborn(&mut self) {
         self.hands = Default::default();
         self.interact = Default::default();
         self.guns.reset();
@@ -497,21 +692,25 @@ impl Controller {
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        fx.show(std::mem::take(&mut t.shows), p.pos, eye);
+        // 平常 `guns_ticked` 已经放掉了，只走世界的一刻才在这里放
+        fx.show(self.replica.effects.take(), eye);
+        fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
-        fx.home.tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
-        crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
-        crate::ieanim::tick(&self.game.lv, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
+        let seen = &self.replica.block_entities;
+        fx.home.tick(seen, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
+        crate::ambient::tick(&*w, &self.game.lv, seen, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ieanim::tick(&self.game.lv, seen, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }
 
     /// 权威一侧走完一刻以后枪的事：表现、准星、锁定、打印机。
     fn guns_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        let seen = self.game.ticks as f64;
-        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, eye, seen });
+        // 和眼睛一样取这一刻走完的位置
+        let seen = self.replica.entities.shown(1.0);
+        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
-        self.guns.printers.tick(now, &self.game.lv, &*w, &self.game.player);
+        self.guns.printers.tick(now, &self.replica.block_entities, &*w, &self.game.player);
         if self.guns.printers.working() {
             fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
         }
@@ -553,6 +752,7 @@ impl Controller {
         self.hold_things(fx);
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);
+        fx.breaking(&*w);
         let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
         self.hands.shake = shaking.map(|e| e.total() - e.left);
         self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
@@ -561,7 +761,9 @@ impl Controller {
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
-        fx.picked(t.picked);
+        // 联机时影子不捡东西，照收到的包放
+        let taken = std::mem::take(&mut self.replica.entities.taken);
+        fx.picked(if self.local.remote { taken } else { t.picked });
         self.tick_nausea();
         crate::modclient::world_tick::<modapi::client::event::ClientTickPost>(&self.game.player, &self.game.inv, &self.game.lv);
         self.take_out();
@@ -577,6 +779,39 @@ impl Controller {
 
     pub fn column(&self) -> (i32, i32) {
         ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
+    }
+
+    /// 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来），度。
+    fn tipsy(&self) -> f32 {
+        let p = &self.game.player;
+        if !p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
+            return 0.0;
+        }
+        let t = p.tick_count as f64 + self.pt as f64;
+        ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
+    }
+
+    /// 第一人称的镜头在朝向之外另加的 (偏航, 俯仰, 侧倾)，度：枪，和 ParCool 的镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）。
+    fn sway(&self, x_rot: f32) -> [f32; 3] {
+        let s = self.guns.sight();
+        let (x, roll) = if self.game.sleep.is_none() { crate::parkour::camera(&self.game.player, self.pt, x_rot) } else { (x_rot, 0.0) };
+        [s.yaw, x - x_rot + s.pitch, s.roll + roll]
+    }
+
+    /// 录制前补视角要知道的（render-thread D5）。`used`：到这一帧为止的鼠标累计，[`Self::frame`] 已经转过了。
+    /// 不是第一人称，或者镜头不是鼠标说了算（旁观附身、睡觉、坐着有转角限制、模组接管）时没有。
+    pub fn aim(&self, used: [f64; 2]) -> Option<crate::late::Aim> {
+        let g = &self.game;
+        let held = g.cmd.engine.watching().is_some() || g.sleep.is_some() || g.seat.is_some_and(|s| s.yaw.is_some()) || self.mod_view().is_some();
+        if self.camera_type != CameraType::FirstPerson || held {
+            return None;
+        }
+        let look = [g.player.y_rot, g.player.x_rot];
+        let [yaw, pitch, roll] = self.sway(look[1]);
+        // `Player::turn` 里一格是 0.15 度
+        let k = self.turn_scale() * 0.15;
+        let (ix, iy) = self.invert;
+        Some(crate::late::Aim { used, degrees: [if ix { -k } else { k }, if iy { -k } else { k }], look, extra: [yaw, pitch, roll + self.tipsy()] })
     }
 
     /// 相机位置（世界坐标）和渲染用的相机。
@@ -600,22 +835,9 @@ impl Controller {
             y_rot += 180.0;
             x_rot = -x_rot;
         }
-        // 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来）
-        let tipsy = if p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
-            let t = p.tick_count as f64 + pt as f64;
-            ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
-        } else {
-            0.0
-        };
-        // Camera.setRotation：rotationYXZ(π - yRot, -xRot, -roll)，看向 (0,0,-1)。
-        let mut q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - y_rot.to_radians(), -x_rot.to_radians(), -tipsy.to_radians());
         let first = self.camera_type == CameraType::FirstPerson;
-        if first {
-            let s = self.guns.sight();
-            // ParCool 的第一人称镜头动作（翻滚、后蹬墙跳、横向跑墙、挂杠）
-            let (x_rot, roll) = if self.game.sleep.is_none() { crate::parkour::camera(p, pt, x_rot) } else { (x_rot, 0.0) };
-            q = Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI - (y_rot + s.yaw).to_radians(), -(x_rot + s.pitch).to_radians(), -(s.roll + roll + tipsy).to_radians());
-        }
+        let [dy, dx, roll] = if first { self.sway(x_rot) } else { [0.0; 3] };
+        let mut q = crate::late::rotation(y_rot + dy, x_rot + dx, roll + self.tipsy());
         if let Some(v) = self.mod_view() {
             pos += v.shift.as_dvec3();
             q = v.rotation;
@@ -739,7 +961,7 @@ impl Controller {
             let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
                 let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps });
+                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
@@ -755,8 +977,43 @@ impl Controller {
     /// 轻松建造的撤销 / 重做（会写回世界）。
     pub fn eff_history(&mut self, redo: bool, w: &mut impl crate::interact::EditWorld) {
         let (strategy, reserved, shift) = (self.eff.strategy, self.eff_cfg.reserved, self.keys.shift);
+        // 联机时历史在服务器上，做没做成由它说（`effortless:reverted`）
+        if self.local.remote {
+            return self.send_build(BuildAct::History { redo, strategy, reserved, shift });
+        }
         self.game.act(::game::Action::BuildHistory { redo, strategy, reserved, shift }, w);
-        self.eff.reverted(redo, self.game.built.take(), &self.game.player);
+        let what = self.game.built.take().map(|b| Summary::of(&b, &self.game.player));
+        self.eff.reverted(Reverted { redo, what }, &self.game.player);
+    }
+
+    fn send_build(&mut self, act: BuildAct) {
+        // 先换快捷栏再建的，换的包要先到
+        self.send_actions();
+        let p = &self.game.player;
+        server::payloads::send_build(self.local.connection.handle(), act, p.y_rot, p.x_rot);
+    }
+
+    /// 联机时轻松建造的点击：点够了的发给服务器做，提示、声音和复制按自己这边预演的来，照原模组的 `BUILD_CLIENT`。
+    fn remote_build(&mut self, shift: bool) {
+        for c in std::mem::take(&mut self.eff_clicks) {
+            let took = {
+                let g = &mut self.game;
+                let v = crate::interact::Sight(&self.replica.chunk);
+                self.eff.click(c, &self.eff_cfg, &g.player, &g.inv, shift, &mut sim::place::Edits::new(&v, &mut g.lv))
+            };
+            match (took, c) {
+                (Took::Yes, _) => {}
+                (Took::No, Click::Attack) => self.interact.press_attack(),
+                (Took::No, Click::Use) => self.interact.press_use(),
+                (Took::Build(id, b), _) => {
+                    let built = self.game.rehearse(&b, &self.replica.chunk);
+                    self.eff.built(id, &b.hits, built, &self.eff_cfg, &self.game.player);
+                    if b.state != State::Copy {
+                        self.send_build(BuildAct::Build(b));
+                    }
+                }
+            }
+        }
     }
 
     /// 轻松建造的预览（只看不写）。
@@ -896,15 +1153,6 @@ struct Local<'a> {
     env: Option<sim::mob::Env>,
 }
 
-impl ::game::vehicle::Vehicles for Local<'_> {
-    fn set_riding(&mut self, entity: Option<i32>) {
-        crate::java_mods::Vehicles.set_riding(entity)
-    }
-    fn riding(&self) -> Option<i32> {
-        crate::java_mods::Vehicles.riding()
-    }
-}
-
 impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
     fn input(&mut self, g: &mut Game, w: &mut W, awake: bool) {
         self.interact.keys = self.keys;
@@ -943,7 +1191,8 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
     fn clicks(&mut self, g: &mut Game, w: &mut W, busy: bool) {
         let env = self.env.take().unwrap_or_else(|| g.mob_env());
         let mut b = crate::interact::Beasts { mobs: &mut g.mobs, env, ride: g.ride };
-        self.interact.clicks(busy, &mut g.hands_on, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
+        let mut whole = crate::interact::Whole { hands: &mut g.hands_on, engine: &mut g.cmd.engine };
+        self.interact.clicks(busy, &mut whole, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
     }
 
 }

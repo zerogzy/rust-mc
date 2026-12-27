@@ -34,10 +34,16 @@ pub enum Particle {
 pub const DESTROY_BLOCK: u32 = 2001;
 /// LevelEvent.PARTICLES_SPELL_POTION_SPLASH。
 pub const POTION_SPLASH: u32 = 2002;
+/// LevelEvent.PARTICLES_DESTROY_PROGRESS：挖掘中的碎屑。
+pub const DESTROY_PROGRESS: u32 = 2019;
+/// LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS：加上敲击声。
+pub const DESTROY_PROGRESS_SOUND: u32 = 2020;
+/// 上面两种的 data：面的次序，同 `Direction.values()`。
+pub const FACES: [IVec3; 6] = [IVec3::NEG_Y, IVec3::Y, IVec3::NEG_Z, IVec3::Z, IVec3::NEG_X, IVec3::X];
 
 #[derive(Clone, Debug)]
 pub enum Show {
-    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是物品。
+    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是物品，[`DESTROY_PROGRESS`] 的是 [`FACES`] 里第几个。
     LevelEvent { event: u32, pos: DVec3, data: BlockId },
     /// ClientboundSoundPacket。spread：放的时候音高再随机加减多少。
     Sound { sound: String, source: Source, pos: DVec3, volume: f32, pitch: f32, spread: f32 },
@@ -97,6 +103,10 @@ impl Game {
         let ids: Vec<u32> = self.lv.bodies.iter().take(n).filter(|b| b.is_player()).map(|b| b.id).collect();
         let me = self.id;
         let index = |id: u32| ids.iter().position(|&i| i == id).or((ids.is_empty() && id == me).then_some(0));
+        // 这一刻有人弄炸的：谁、叫什么
+        let bomber = |e: &Lv| if let Lv::Explode { by, .. } = e { (*by != 0).then(|| (*by, self.name_of(*by).to_string())) } else { None };
+        let bombers: Vec<(u32, String)> = self.lv.events.iter().filter_map(bomber).collect();
+        let pvp = self.lv.game_rules.on(sim::gamerules::Rule::PVP);
         let mut crowd: Vec<(Option<usize>, &mut sim::player::Player)> = Vec::new();
         if self.present {
             crowd.push((index(self.id), &mut self.player));
@@ -165,7 +175,8 @@ impl Game {
                     }
                 }
                 Lv::Squash { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Anvil, damage)),
-                Lv::Explode { pos, power, seen, loud } => {
+                Lv::Explode { pos, power, seen, loud, by } => {
+                    let bomber = bombers.iter().find(|b| b.0 == by);
                     out.push(Show::Explode { center: pos, radius: power, volume: loud });
                     // ServerExplosion.hurtEntities：受伤、被炸飞
                     for (i, p) in crowd.iter_mut().filter(|c| c.1.mode != GameMode::Spectator) {
@@ -173,9 +184,17 @@ impl Game {
                         let dir = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0) - pos;
                         if d <= 1.0 {
                             let k = (1.0 - d) * i.and_then(|i| seen.get(i)).copied().unwrap_or(0.0) as f64;
-                            p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
+                            // 规则 `pvp` 关着时人弄炸的谁都伤不到，连自己（`ServerPlayer.hurtServer`、`canHarmPlayer`）
+                            if (pvp || bomber.is_none())
+                                && p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32)
+                                && let (Some((_, name)), Some(key)) = (bomber, p.vitals.dead.as_mut())
+                                && *key == "death.attack.explosion"
+                            {
+                                // `DamageTypes.PLAYER_EXPLOSION`
+                                *key = format!("{key}.player:@{name}");
+                            }
                             if !p.flying {
-                                p.delta += dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE)));
+                                p.knocked(p.delta + dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
                             }
                         }
                     }
@@ -188,7 +207,7 @@ impl Game {
                         if let Some((d, push)) = sim::tech::mining::hit(pos, mid, intensity, 0.0) {
                             p.hurt_in(w, Cause::Explosion, d);
                             if !p.flying {
-                                p.delta += push;
+                                p.knocked(p.delta + push);
                             }
                         }
                     }

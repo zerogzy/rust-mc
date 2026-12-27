@@ -21,6 +21,8 @@ mod mod_host;
 pub mod pack_work;
 pub mod show;
 pub mod someone;
+pub mod past;
+pub mod rivals;
 pub mod spawn;
 mod state;
 pub mod step;
@@ -30,6 +32,7 @@ mod tick;
 pub mod time;
 pub mod ui;
 pub mod vehicle;
+pub mod walk;
 pub mod wear;
 pub mod world_options;
 

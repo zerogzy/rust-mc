@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+use net::IpRange;
+
 use crate::lists::{Date, write_file};
 
 const GAME_TYPES: [&str; 4] = ["survival", "creative", "adventure", "spectator"];
@@ -41,6 +43,8 @@ pub struct DedicatedServerProperties {
     pub player_idle_timeout: i32,
     pub enable_status: bool,
     pub hide_online_players: bool,
+    /// 实体的跟踪范围打几折，百分比，10～1000。
+    pub entity_broadcast_range_percentage: i32,
     pub pause_when_empty_seconds: i32,
     pub spawn_protection: i32,
     pub allow_flight: bool,
@@ -54,9 +58,15 @@ pub struct DedicatedServerProperties {
     /// WebSocket 听哪个端口；空的不听（文件里写 `-1`）。
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
+    /// 放在代理、CDN 后面时信任哪些地址：WebSocket 直接从它们来的，IP 从 `rmc_real_ip_header` 里取。
+    pub rmc_trusted_proxies: Vec<IpRange>,
+    /// Cloudflare 可以用 `CF-Connecting-IP`。
+    pub rmc_real_ip_header: String,
     pub rmc_quic: bool,
     /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
+    /// 把世界的种子发给客户端，让他们自己生成地形（openspec 变更 gen-handshake）。
+    pub rmc_share_seed: bool,
 }
 
 impl DedicatedServerProperties {
@@ -106,6 +116,12 @@ impl DedicatedServerProperties {
             player_idle_timeout: s.int("player-idle-timeout", 0),
             enable_status: s.boolean("enable-status", true),
             hide_online_players: s.boolean("hide-online-players", false),
+            entity_broadcast_range_percentage: s.get(
+                "entity-broadcast-range-percentage",
+                |v| v.parse::<i32>().ok().map(|n| n.clamp(10, 1000)),
+                i32::to_string,
+                100,
+            ),
             pause_when_empty_seconds: s.int("pause-when-empty-seconds", 60),
             spawn_protection: s.int("spawn-protection", 16),
             allow_flight: s.boolean("allow-flight", false),
@@ -128,10 +144,26 @@ impl DedicatedServerProperties {
                 String::clone,
                 "/".to_owned(),
             ),
+            // 写错一段就整项不要：少信一个只是看不到真 IP，信错了会让人伪造
+            rmc_trusted_proxies: s
+                .get("rmc-trusted-proxies", |v| Some((v.to_owned(), proxies(v)?)), |v| v.0.clone(), Default::default())
+                .1,
+            rmc_real_ip_header: s.get(
+                "rmc-real-ip-header",
+                |v| Some(v.trim().to_owned()).filter(|v| !v.is_empty()),
+                String::clone,
+                "X-Forwarded-For".to_owned(),
+            ),
             rmc_quic: s.boolean("rmc-quic", true),
             rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
+            rmc_share_seed: s.boolean("rmc-share-seed", false),
         }
     }
+}
+
+/// 逗号隔开的 IP 段，空的是没有。
+fn proxies(v: &str) -> Option<Vec<IpRange>> {
+    v.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| p.parse().ok()).collect()
 }
 
 /// 照 `Settings`：文件里的全部键值，加上读的时候积下的日志。
@@ -402,7 +434,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 37);
+        assert_eq!(keys.len(), 41);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -410,9 +442,13 @@ mod tests {
             "server-port=25565",
             "white-list=true",
             "rmc-websocket-port=25566",
+            "rmc-trusted-proxies=",
+            "rmc-real-ip-header=X-Forwarded-For",
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",
+            "entity-broadcast-range-percentage=100",
+            "rmc-share-seed=false",
             // 值里的冒号写出来带反斜杠，同 `Properties.store`
             "level-type=minecraft\\:normal",
             "generator-settings={}",

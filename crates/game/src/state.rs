@@ -21,7 +21,7 @@ pub enum Out {
     /// 头一次遇到某件事的提示。
     Tip(&'static str),
     /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
-    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<String> },
+    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<sim::hooks::command::Text> },
     /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
     Close,
 }
@@ -129,6 +129,10 @@ pub struct Game {
     pub op: Option<sim::hooks::command::PermissionLevel>,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
     pub client: crate::step::Client,
+    /// 他在自己的客户端里走路，这里只照他报的放；None = 由这里按输入走（单人）。
+    pub walks: Option<crate::walk::Walk>,
+    /// 生物前几刻在哪，联机时打它们用。`server::Server` 每刻记。
+    pub past: crate::past::Past,
 }
 
 impl Game {
@@ -179,6 +183,7 @@ impl Game {
             who: String::new(),
             shows: Vec::new(),
             arms: Default::default(),
+            past: Default::default(),
             builds: Default::default(),
             built: None,
             guns: |_| None,
@@ -187,6 +192,7 @@ impl Game {
             looks: None,
             op: None,
             client: Default::default(),
+            walks: None,
         }
     }
 

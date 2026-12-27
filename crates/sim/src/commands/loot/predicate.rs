@@ -394,7 +394,7 @@ impl P<'_> {
                 let want = map(t)?.iter().map(one).collect::<R<Vec<_>>>()?;
                 Arc::new(move |e, who, _| {
                     let now = entity_nbt::save(e.c.cmds, e.c.host, who).unwrap_or_default();
-                    let living = matches!(who, EntityId::Player | EntityId::Mob(_));
+                    let living = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
                     let have: &[Tag] = match now.get("active_effects") {
                         Some(Tag::List(l)) => l,
                         _ => &[],
@@ -420,7 +420,7 @@ impl P<'_> {
                     want.extend(opt(c, k, |t| ItemPredicate::read(t, self.book))?.map(|p| (i, p)));
                 }
                 Arc::new(move |e, who, _| {
-                    matches!(who, EntityId::Player | EntityId::Mob(_)) && want.iter().all(|(i, p)| fits(p, &slots::entity_item(e.c, who, *i).flatten()))
+                    matches!(who, EntityId::Player(_) | EntityId::Mob(_)) && want.iter().all(|(i, p)| fits(p, &slots::entity_item(e.c, who, *i).flatten()))
                 })
             }
             "slots" => {
@@ -435,7 +435,7 @@ impl P<'_> {
                 }
                 // 引擎的实体不记活了多少刻，用世界的时间
                 Arc::new(move |e, who, _| match who {
-                    EntityId::Player => e.c.host.player().tick_count as i64 % n as i64 == 0,
+                    EntityId::Player(p) => e.c.host.body(p).is_some_and(|p| p.tick_count as i64 % n as i64 == 0),
                     _ => e.c.host.level().time as i64 % n as i64 == 0,
                 })
             }
@@ -489,14 +489,14 @@ impl P<'_> {
         let (baby, wet, glide) = (f("is_baby")?, f("is_in_water")?, f("is_fall_flying")?);
         Ok(Arc::new(move |e, who, _| {
             let is = |want: Option<bool>, now: bool| want.is_none_or(|v| v == now);
-            let alive = matches!(who, EntityId::Player | EntityId::Mob(_));
-            let gliding = who == EntityId::Player && e.c.host.player().pose == Pose::Gliding;
+            let alive = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
+            let gliding = matches!(who, EntityId::Player(n) if e.c.host.body(n).is_some_and(|p| p.pose == Pose::Gliding));
             if !is(ground, on_ground(e.c, who)) || alive && !is(glide, gliding) {
                 return false;
             }
             match who {
-                EntityId::Player => {
-                    let p = e.c.host.player();
+                EntityId::Player(n) => {
+                    let Some(p) = e.c.host.body(n) else { return false };
                     // 引擎不记“在游泳”，在水里疾跑着趴下就是
                     let swims = p.pose == Pose::Crawling && p.water > 0.0 && p.sprinting;
                     is(fire, p.vitals.fire > 0) && is(sneak, p.crouching) && is(sprint, p.sprinting) && is(swim, swims) && is(fly, p.flying) && is(wet, p.water > 0.0) && is(baby, false)
@@ -529,22 +529,25 @@ impl P<'_> {
         let advancements = opt(c, "advancements", |t| map(t)?.iter().map(|(k, t)| Ok((crate::commands::full_id(k), want(t)?))).collect::<R<Vec<_>>>())?.unwrap_or_default();
         let never = c.contains_key("looking_at") || c.contains_key("input");
         Ok(Arc::new(move |e, who, _| {
-            if who != EntityId::Player || never {
+            if !who.is_player() || never || entity::get(e.c.cmds, e.c.host, who).is_none() {
                 return false;
             }
-            let p = e.c.host.player();
-            let mode = match p.mode {
-                GameMode::Survival => "survival",
-                GameMode::Creative => "creative",
-                GameMode::Spectator => "spectator",
-            };
-            level.has(p.xp.level)
-                && food.has(p.vitals.food)
-                && saturation.has(p.vitals.saturation as f64)
-                && modes.as_ref().is_none_or(|l| l.iter().any(|m| m == mode))
-                && stats.iter().all(|b| b.has(0))
-                && recipes.iter().all(|(id, want)| e.c.cmds.knows_recipe(id) == *want)
-                && advancements.iter().all(|(id, want)| e.c.cmds.has_advancement(id, want))
+            // 配方、进度一人一份，要换他上来才看得到
+            entity::on(e.c.cmds, e.c.host, who, |cmds, host| {
+                let p = host.player();
+                let mode = match p.mode {
+                    GameMode::Survival => "survival",
+                    GameMode::Creative => "creative",
+                    GameMode::Spectator => "spectator",
+                };
+                level.has(p.xp.level)
+                    && food.has(p.vitals.food)
+                    && saturation.has(p.vitals.saturation as f64)
+                    && modes.as_ref().is_none_or(|l| l.iter().any(|m| m == mode))
+                    && stats.iter().all(|b| b.has(0))
+                    && recipes.iter().all(|(id, want)| cmds.knows_recipe(id) == *want)
+                    && advancements.iter().all(|(id, want)| cmds.has_advancement(id, want))
+            })
         }))
     }
 }
@@ -568,7 +571,7 @@ fn smoky(below: impl Fn(i32) -> BlockId) -> bool {
 
 fn on_ground(c: &Ctx, who: EntityId) -> bool {
     match who {
-        EntityId::Player => c.host.player().on_ground,
+        EntityId::Player(n) => c.host.body(n).is_some_and(|p| p.on_ground),
         EntityId::Mob(n) => c.host.mobs().get(n).is_some_and(|m| m.on_ground),
         EntityId::Item(n) => c.host.item(n).is_some_and(|v| v.on_ground),
         EntityId::Thing(_) => false,
@@ -578,7 +581,7 @@ fn on_ground(c: &Ctx, who: EntityId) -> bool {
 /// 一刻走多少，摔了多高。
 fn motion(c: &Ctx, who: EntityId) -> (DVec3, f64) {
     match who {
-        EntityId::Player => (c.host.player().delta, c.host.player().fall_distance),
+        EntityId::Player(n) => c.host.body(n).map_or((DVec3::ZERO, 0.0), |p| (p.delta, p.fall_distance)),
         EntityId::Mob(n) => c.host.mobs().get(n).map_or((DVec3::ZERO, 0.0), |m| (m.vel, m.fall as f64)),
         EntityId::Item(n) => (c.host.item(n).map_or(DVec3::ZERO, |v| v.vel), 0.0),
         EntityId::Thing(_) => (DVec3::ZERO, 0.0),

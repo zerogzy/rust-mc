@@ -66,7 +66,7 @@ fn world(name: &str, announce: SocketAddr) -> Controller {
     let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     let mut options = LanOptions::new(GameProfile::offline("Host"), name.into());
     (options.ip, options.announce) = (Ipv4Addr::LOCALHOST.into(), announce);
-    c.set_lan(options);
+    c.set_lan(options, None);
     let words = [
         ("menu.multiplayerOptions.publish.started.lan", "opened on %s"),
         ("menu.multiplayerOptions.publish.stopped", "closed"),
@@ -184,7 +184,9 @@ impl Room {
 
     /// 聊天栏多出来的几行，取走。
     fn chat(&mut self) -> Vec<String> {
-        self.c.game.cmd.chat.drain(..).map(|l| l.0).collect()
+        let words = self.c.game.cmd.words.clone();
+        let tr = |key: &str, args: &[String]| crate::commands::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args);
+        self.c.game.cmd.chat.drain(..).map(|t| t.render(&tr)).collect()
     }
 
     /// 来客的命令权限：开没开、能不能点、提示。提示去掉共同的前缀和 `.tooltip`。

@@ -9,7 +9,7 @@ use crate::commands::source::Source;
 use crate::commands::team::{Team, Visibility};
 use crate::commands::tree::{Args, Node, To, arg, lit};
 use crate::commands::{component, err};
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use crate::mob::teams::CollisionRule;
 
 pub fn nodes() -> Vec<Node> {
@@ -57,9 +57,9 @@ fn team(c: &Ctx, a: &Args) -> Res<String> {
 }
 
 /// 改这个队伍的设置，返回改完以后的 `[显示名]`；`f` 返回错误时没有改。
-fn edit(c: &mut Ctx, a: &Args, f: impl FnOnce(&mut Team) -> Res<()>) -> Res<String> {
+fn edit(c: &mut Ctx, a: &Args, f: impl FnOnce(&mut Team) -> Res<()>) -> Res<Text> {
     let name = team(c, a)?;
-    let Some(t) = c.cmds.scoreboard.teams.get_mut(&name) else { return Ok(name) };
+    let Some(t) = c.cmds.scoreboard.teams.get_mut(&name) else { return Ok(name.into()) };
     f(t)?;
     let shown = t.shown();
     c.cmds.teams_changed = true;
@@ -76,13 +76,14 @@ fn swap<T: PartialEq>(old: &mut T, new: T, key: &'static str) -> Res<()> {
 }
 
 fn list_teams(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    let names: Vec<String> = c.cmds.scoreboard.teams.values().map(Team::shown).collect();
+    let names: Vec<Text> = c.cmds.scoreboard.teams.values().map(Team::shown).collect();
+    let n = names.len();
     if names.is_empty() {
         c.success(s, "commands.team.list.teams.empty", &[]);
     } else {
-        c.success(s, "commands.team.list.teams.success", &[&names.len().to_string(), &names.join(", ")]);
+        c.success_with(s, "commands.team.list.teams.success", texts![n, Text::list(names)]);
     }
-    Ok(names.len() as i32)
+    Ok(n as i32)
 }
 
 fn list_members(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -91,9 +92,9 @@ fn list_members(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     // 列的是记分板里的名字，实体就是它的 UUID
     let (shown, members) = (t.shown(), t.members.iter().cloned().collect::<Vec<_>>());
     if members.is_empty() {
-        c.success(s, "commands.team.list.members.empty", &[&shown]);
+        c.success_with(s, "commands.team.list.members.empty", vec![shown]);
     } else {
-        c.success(s, "commands.team.list.members.success", &[&shown, &members.len().to_string(), &members.join(", ")]);
+        c.success_with(s, "commands.team.list.members.success", texts![shown, members.len(), members.join(", ")]);
     }
     Ok(members.len() as i32)
 }
@@ -101,8 +102,8 @@ fn list_members(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let name = a.str("team")?;
     let display = match a.opt_tag("displayName") {
-        Some(t) => component::resolve_line(c, s, t)?,
-        None => name.to_string().into(),
+        Some(t) => component::resolve(c, s, t)?,
+        None => name.into(),
     };
     if c.cmds.scoreboard.team(name).is_some() {
         return Err(err("commands.team.add.duplicate", &[]));
@@ -110,15 +111,15 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = Team { display, ..Team::default() };
     let shown = t.shown();
     c.cmds.scoreboard.teams.insert(name.to_string(), t);
-    c.success(s, "commands.team.add.success", &[&shown]);
+    c.success_with(s, "commands.team.add.success", vec![shown]);
     Ok(c.cmds.scoreboard.teams.len() as i32)
 }
 
 fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let name = team(c, a)?;
-    let shown = c.cmds.scoreboard.teams.remove(&name).map_or(name, |t| t.shown());
+    let shown = c.cmds.scoreboard.teams.remove(&name).map_or_else(|| name.into(), |t| t.shown());
     c.cmds.teams_changed = true;
-    c.success(s, "commands.team.remove.success", &[&shown]);
+    c.success_with(s,"commands.team.remove.success", vec![shown]);
     Ok(c.cmds.scoreboard.teams.len() as i32)
 }
 
@@ -128,7 +129,7 @@ fn empty(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         n = std::mem::take(&mut t.members).len();
         if n == 0 { Err(err("commands.team.empty.unchanged", &[])) } else { Ok(()) }
     })?;
-    c.success(s, "commands.team.empty.success", &[&n.to_string(), &shown]);
+    c.success_with(s, "commands.team.empty.success", texts![n, shown]);
     Ok(n as i32)
 }
 
@@ -147,9 +148,9 @@ fn join(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         tally.add(Who::Name(m), joined as i32);
     }
     c.cmds.teams_changed = true;
-    let shown = c.cmds.scoreboard.team(&name).map_or(String::new(), Team::shown);
+    let shown = c.cmds.scoreboard.team(&name).map(Team::shown).unwrap_or_default();
     let keys = ["commands.team.join.success.single", "commands.team.join.success.multiple"];
-    tally.send(c, s, None, keys, |who, _| vec![who.to_string(), shown.clone()])
+    tally.send(c, s, None, keys, |who, _| texts![who, &shown])
 }
 
 fn leave(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -161,13 +162,13 @@ fn leave(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     c.cmds.teams_changed = true;
     let keys = ["commands.team.leave.success.single", "commands.team.leave.success.multiple"];
-    tally.send(c, s, None, keys, |who, _| vec![who.to_string()])
+    tally.send(c, s, None, keys, |who, _| vec![who.clone()])
 }
 
 fn display_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let display = component::resolve_line(c, s, a.tag("displayName")?)?;
+    let display = component::resolve(c, s, a.tag("displayName")?)?;
     let shown = edit(c, a, |t| swap(&mut t.display, display, "commands.team.option.name.unchanged"))?;
-    c.success(s, "commands.team.option.name.success", &[&shown]);
+    c.success_with(s, "commands.team.option.name.success", vec![shown]);
     Ok(0)
 }
 
@@ -175,8 +176,8 @@ fn color(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let new = a.opt_str("value").map(str::to_string);
     let shown = edit(c, a, |t| swap(&mut t.color, new.clone(), "commands.team.option.color.unchanged"))?;
     match new {
-        Some(color) => c.success(s, "commands.team.option.color.success", &[&shown, &color]),
-        None => c.success(s, "commands.team.option.color.clear.success", &[&shown]),
+        Some(color) => c.success_with(s, "commands.team.option.color.success", texts![shown, color]),
+        None => c.success_with(s, "commands.team.option.color.clear.success", vec![shown]),
     }
     Ok(0)
 }
@@ -190,20 +191,20 @@ fn friendly(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         (false, false) => ["commands.team.option.seeFriendlyInvisibles.alreadyDisabled", "commands.team.option.seeFriendlyInvisibles.disabled"],
     };
     let shown = edit(c, a, |t| swap(if fire { &mut t.friendly_fire } else { &mut t.see_friendly_invisibles }, on, already))?;
-    c.success(s, done, &[&shown]);
+    c.success_with(s, done, vec![shown]);
     Ok(0)
 }
 
 fn visibility(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     use Visibility::*;
     let v = [Never, HideForOtherTeams, HideForOwnTeam].into_iter().find(|v| a.has(v.name())).unwrap_or(Always);
-    let name = c.host.translate(&format!("team.visibility.{}", v.name()), &[]);
+    let name = Text::key(format!("team.visibility.{}", v.name()));
     if a.has("nametagVisibility") {
         let shown = edit(c, a, |t| swap(&mut t.nametag_visibility, v, "commands.team.option.nametagVisibility.unchanged"))?;
-        c.success(s, "commands.team.option.nametagVisibility.success", &[&shown, &name]);
+        c.success_with(s, "commands.team.option.nametagVisibility.success", vec![shown, name]);
     } else {
         let shown = edit(c, a, |t| swap(&mut t.death_message_visibility, v, "commands.team.option.deathMessageVisibility.unchanged"))?;
-        c.success(s, "commands.team.option.deathMessageVisibility.success", &[&shown, &name]);
+        c.success_with(s, "commands.team.option.deathMessageVisibility.success", vec![shown, name]);
     }
     Ok(0)
 }
@@ -211,22 +212,21 @@ fn visibility(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn collision(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     use CollisionRule::*;
     let v = [Never, PushOwnTeam, PushOtherTeams].into_iter().find(|v| a.has(v.name())).unwrap_or(Always);
-    let name = c.host.translate(&format!("team.collision.{}", v.name()), &[]);
+    let name = Text::key(format!("team.collision.{}", v.name()));
     let shown = edit(c, a, |t| swap(&mut t.collision, v, "commands.team.option.collisionRule.unchanged"))?;
-    c.success(s, "commands.team.option.collisionRule.success", &[&shown, &name]);
+    c.success_with(s, "commands.team.option.collisionRule.success", vec![shown, name]);
     Ok(0)
 }
 
 /// 前缀、后缀：反馈里是文字本身，和原来一样也算成功。
 fn affix(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let prefix = a.has("prefix");
-    let line = component::resolve_line(c, s, a.tag(if prefix { "prefix" } else { "suffix" })?)?;
-    let text = line.to_string();
+    let line = component::resolve(c, s, a.tag(if prefix { "prefix" } else { "suffix" })?)?;
     edit(c, a, |t| {
-        *(if prefix { &mut t.prefix } else { &mut t.suffix }) = line;
+        *(if prefix { &mut t.prefix } else { &mut t.suffix }) = line.clone();
         Ok(())
     })?;
-    c.success(s, if prefix { "commands.team.option.prefix.success" } else { "commands.team.option.suffix.success" }, &[&text]);
+    c.success_with(s, if prefix { "commands.team.option.prefix.success" } else { "commands.team.option.suffix.success" }, vec![line]);
     Ok(1)
 }
 
@@ -235,30 +235,32 @@ fn affix(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn message(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let from = s.entity.ok_or_else(|| err("permissions.requires.entity", &[]))?;
     let Some((name, t)) = c.cmds.team_of(from) else { return Err(err("commands.teammsg.failed.noteam", &[])) };
-    let shown = t.shown();
-    // 收得到的：自己和同队的玩家。现在只有一个玩家
-    if from != EntityId::Player && c.cmds.team_of(EntityId::Player).is_none_or(|p| p.0 != name) {
+    let (name, shown) = (name.clone(), t.shown());
+    // 收得到的：自己和同队的玩家
+    let mut to: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
+    to.retain(|e| *e == from || c.cmds.team_of(*e).is_some_and(|p| *p.0 == name));
+    if to.is_empty() {
         return Ok(0);
     }
-    let key = if from == EntityId::Player { "chat.type.team.sent" } else { "chat.type.team.text" };
     let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
-    let line = c.host.translate(key, &[shown, who, text]);
-    c.host.message(line, None);
-    Ok(1)
+    for &e in &to {
+        let key = if e == from { "chat.type.team.sent" } else { "chat.type.team.text" };
+        let line = Text::with(key, texts![&shown, &who, &text]);
+        c.on(e, |c| c.host.message(line));
+    }
+    Ok(to.len() as i32)
 }
 
 // ---------------- trigger ----------------
 
 fn trigger(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    if s.entity != Some(EntityId::Player) {
-        return Err(err("permissions.requires.player", &[]));
-    }
+    let Some(me) = s.entity.filter(|e| e.is_player()) else { return Err(err("permissions.requires.player", &[])) };
     let o = objective(c, a, "objective")?;
     if c.cmds.scoreboard.objective(&o).is_none_or(|o| o.criteria != "trigger") {
         return Err(err("commands.trigger.failed.invalid", &[]));
     }
-    let who = c.cmds.scoreboard_name(c.host, EntityId::Player);
+    let who = c.cmds.scoreboard_name(c.host, me);
     if !c.cmds.scoreboard.lock(&who, &o) {
         return Err(err("commands.trigger.failed.unprimed", &[]));
     }
@@ -267,11 +269,11 @@ fn trigger(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(v) = a.opt_int("value") else {
         let new = old.wrapping_add(1);
         c.cmds.set_score(c.host, &who, &o, new);
-        c.success(s, "commands.trigger.simple.success", &[&display]);
+        c.success_with(s, "commands.trigger.simple.success", vec![display]);
         return Ok(new);
     };
     let (new, key) = if a.has("add") { (old.wrapping_add(v), "commands.trigger.add.success") } else { (v, "commands.trigger.set.success") };
     c.cmds.set_score(c.host, &who, &o, new);
-    c.success(s, key, &[&display, &v.to_string()]);
+    c.success_with(s, key, texts![display, v]);
     Ok(new)
 }

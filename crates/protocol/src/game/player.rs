@@ -200,6 +200,63 @@ game_packet! {
     }
 }
 
+// 下面三个是自己的包（openspec 变更 player-state）：原版用 `set_entity_data`、`update_mob_effect`、`set_entity_motion`
+// 告诉本人，这里前两个要查还没同步的编号表，第三个登记在不可靠通道，击退只发一次，丢了就没有了。
+
+game_packet! {
+    /// 本人身上只有自己的界面和移动用得着的几项。
+    "rmc:player_body" ClientboundPlayerBody {
+        /// 黄心。
+        absorption: f32 = FLOAT,
+        air: i32 = VAR_INT,
+        frozen: i32 = VAR_INT,
+        burning: bool = BOOL,
+    }
+}
+
+/// 身上的一种效果。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerEffect {
+    pub name: String,
+    /// 还剩多少刻；负的是一直有。
+    pub duration: i32,
+    pub amplifier: u8,
+    pub visible: bool,
+    pub show_icon: bool,
+}
+
+fn player_effect() -> impl StreamCodec<Value = PlayerEffect> {
+    of(
+        |o, v: &PlayerEffect| {
+            string_utf8(256).encode(o, &v.name)?;
+            o.write_var_int(v.duration);
+            o.write_byte(v.amplifier);
+            o.write_byte(pack_bits(&[(v.visible, 1), (v.show_icon, 2)]));
+            Ok(())
+        },
+        |i| {
+            let name = string_utf8(256).decode(i)?;
+            let (duration, amplifier) = (i.read_var_int()?, i.read_byte()?);
+            let f = read_bits(i, 3)?;
+            Ok(PlayerEffect { name, duration, amplifier, visible: f & 1 != 0, show_icon: f & 2 != 0 })
+        },
+    )
+}
+
+game_packet! {
+    /// 本人身上现在的全部效果。
+    "rmc:player_effects" ClientboundPlayerEffects {
+        effects: Vec<PlayerEffect> = list(player_effect()),
+    }
+}
+
+game_packet! {
+    /// 本人被打飞、炸飞：速度换成这个。
+    "rmc:player_motion" ClientboundPlayerMotion {
+        movement: Vec3 = VEC3,
+    }
+}
+
 // ---- 上行 ----
 
 game_packet! {
@@ -229,6 +286,45 @@ fn write_move_flags(o: &mut FriendlyByteBuf, on_ground: bool, horizontal_collisi
 fn read_move_flags(i: &mut ByteReader) -> Result<(bool, bool), CodecError> {
     let f = read_bits(i, MOVE_PLAYER_FLAG_ON_GROUND | MOVE_PLAYER_FLAG_HORIZONTAL_COLLISION)?;
     Ok((f & MOVE_PLAYER_FLAG_ON_GROUND != 0, f & MOVE_PLAYER_FLAG_HORIZONTAL_COLLISION != 0))
+}
+
+game_packet! {
+    /// 自己走到哪了、按着什么（openspec 变更 prediction-move）。原版没有：它是 [`ServerboundMovePlayerPosRot`]
+    /// 那几个加 [`ServerboundPlayerInput`]，变了才发，靠 TCP 不丢不乱；这里走不可靠通道，要带序号，丢了靠下一刻的补上。
+    "rmc:walk" ServerboundWalk {
+        /// 照做过的最后一次 [`ClientboundPlayerPosition`]。
+        teleport: i32 = VAR_INT,
+        /// 第几个，从 1 数。
+        seq: i32 = VAR_INT,
+        x: f64 = DOUBLE,
+        y: f64 = DOUBLE,
+        z: f64 = DOUBLE,
+        y_rot: f32 = FLOAT,
+        x_rot: f32 = FLOAT,
+        on_ground: bool = BOOL,
+        horizontal_collision: bool = BOOL,
+        input: Input = INPUT,
+        /// 按住趴下，原版没有这个键。
+        crawl: bool = BOOL,
+    }
+}
+
+game_packet! {
+    /// 自己驾驶的坐骑走到哪了（openspec 变更 net-mounts）。原版没有：它是 [`ServerboundMoveVehicle`]，
+    /// 走 TCP 不丢不乱；这里走不可靠通道，要带序号。
+    "rmc:ride" ServerboundRide {
+        /// 骑的是谁。
+        vehicle: i32 = VAR_INT,
+        /// 一共收到过几次 `ClientboundMoveVehicle`。
+        pulls: i32 = VAR_INT,
+        /// 第几个，从 1 数。
+        seq: i32 = VAR_INT,
+        x: f64 = DOUBLE,
+        y: f64 = DOUBLE,
+        z: f64 = DOUBLE,
+        y_rot: f32 = FLOAT,
+        on_ground: bool = BOOL,
+    }
 }
 
 /// 玩家这一刻只动了位置。照 `ServerboundMovePlayerPacket.Pos`。
@@ -506,6 +602,22 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 原版没有：对着方块按使用键之前先说朝向。原版靠前面的移动包，这里移动包走不可靠通道，会丢、会晚到。
+    "rmc:look" ServerboundLook {
+        y_rot: f32 = FLOAT,
+        x_rot: f32 = FLOAT,
+    }
+}
+
+game_packet! {
+    /// 原版没有：紧接着的那次攻击时，画面上的生物在第 `tick` 刻，往下一刻走了 `partial` / 256。
+    "rmc:attack_time" ServerboundAttackTime {
+        tick: u32 = VAR_U32,
+        partial: u8 = BYTE,
+    }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundPlayerPosition>(ACTION)
         .add::<ClientboundSetHealth>(ACTION)
@@ -513,6 +625,9 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundSetHeldSlot>(ACTION)
         // 照原版 `isSkippable`。
         .add::<ClientboundPlayerCombatKill>(ACTION.skippable())
+        .add::<ClientboundPlayerBody>(ACTION)
+        .add::<ClientboundPlayerEffects>(ACTION)
+        .add::<ClientboundPlayerMotion>(ACTION)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -523,17 +638,21 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundMovePlayerStatusOnly>(UNRELIABLE)
         .add::<ServerboundMoveVehicle>(UNRELIABLE)
         .add::<ServerboundPlayerInput>(UNRELIABLE)
+        .add::<ServerboundAttackTime>(ACTION)
         .add::<ServerboundAttack>(ACTION)
         .add::<ServerboundInteract>(ACTION)
         .add::<ServerboundPunch>(ACTION)
         .add::<ServerboundPickItemFromBlock>(ACTION)
         .add::<ServerboundPickItemFromEntity>(ACTION)
+        .add::<ServerboundWalk>(UNRELIABLE)
+        .add::<ServerboundRide>(UNRELIABLE)
         .add::<ServerboundPlayerAbilities>(ACTION)
         .add::<ServerboundPlayerAction>(ACTION)
         .add::<ServerboundPlayerCommand>(ACTION)
         .add::<ServerboundSetCarriedItem>(ACTION)
         .add::<ServerboundUseItemOn>(ACTION)
         .add::<ServerboundUseItem>(ACTION)
+        .add::<ServerboundLook>(ACTION)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -574,6 +693,14 @@ pub(super) fn samples() -> Vec<Sample> {
             walking_speed: 0.1,
         }),
         s2c(ClientboundSetHeldSlot { slot: 8 }),
+        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true }),
+        s2c(ClientboundPlayerEffects {
+            effects: vec![
+                PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true },
+                PlayerEffect { name: "some_mod:odd".into(), duration: i32::MAX, amplifier: 0, visible: true, show_icon: false },
+            ],
+        }),
+        s2c(ClientboundPlayerMotion { movement: [-0.4, 0.4, 1e-5] }),
         s2c(ClientboundPlayerCombatKill { player_id: 7, message: Component::literal("玩家掉出了这个世界") }),
         s2c(ClientboundPlayerCombatKill {
             player_id: -1,
@@ -606,8 +733,23 @@ pub(super) fn samples() -> Vec<Sample> {
             on_ground: false,
         }),
         c2s(ServerboundPlayerInput { input: all_keys }),
+        c2s(ServerboundRide { vehicle: 8, pulls: 1, seq: 300, x: 1.5, y: 64.0, z: -2.5, y_rot: 90.0, on_ground: true }),
+        c2s(ServerboundWalk {
+            teleport: 3,
+            seq: 70_000,
+            x: -0.5,
+            y: -64.0,
+            z: 1e7,
+            y_rot: 720.5,
+            x_rot: -90.0,
+            on_ground: true,
+            horizontal_collision: false,
+            input: all_keys,
+            crawl: true,
+        }),
         c2s(ServerboundPlayerInput { input: Input::EMPTY }),
         c2s(ServerboundPlayerInput { input: Input { jump: true, sprint: true, ..Input::EMPTY } }),
+        c2s(ServerboundAttackTime { tick: u32::MAX, partial: 255 }),
         c2s(ServerboundAttack { entity_id: i32::MAX }),
         c2s(ServerboundInteract {
             entity_id: 42,
@@ -624,6 +766,7 @@ pub(super) fn samples() -> Vec<Sample> {
         c2s(ServerboundPunch {}),
         c2s(ServerboundPickItemFromBlock { pos: [-30_000_000, -64, 29_999_999], include_data: true }),
         c2s(ServerboundPickItemFromEntity { id: 9, include_data: false }),
+        c2s(ServerboundLook { y_rot: -179.5, x_rot: 90.0 }),
         c2s(ServerboundPlayerAbilities { is_flying: true }),
         c2s(ServerboundPlayerAbilities { is_flying: false }),
         c2s(ServerboundPlayerAction {

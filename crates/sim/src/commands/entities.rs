@@ -410,7 +410,7 @@ impl Commands {
 
     /// 去掉一个实体在引擎里记的东西；命令实体连它自己一起去掉。分数照 `Scoreboard.entityRemoved` 清掉。
     pub(crate) fn forget(&mut self, id: EntityId) {
-        if id == EntityId::Player {
+        if id.is_player() {
             return;
         }
         if let EntityId::Thing(n) = id {
@@ -450,7 +450,7 @@ impl Commands {
     /// 实体的 UUID；还没给过的非玩家实体是 None。
     pub fn uuid_of(&self, id: EntityId) -> Option<[i32; 4]> {
         match id {
-            EntityId::Player => Some(self.me.uuid),
+            EntityId::Player(n) => self.person(n).map(|m| m.uuid),
             id => self.uuids.get(&id).copied(),
         }
     }
@@ -471,8 +471,8 @@ impl Commands {
 
     /// 这个 UUID 是谁的。
     pub fn by_uuid(&self, u: [i32; 4]) -> Option<EntityId> {
-        if u == self.me.uuid {
-            return Some(EntityId::Player);
+        if let Some(p) = self.known().find(|p| p.1.uuid == u) {
+            return Some(p.0);
         }
         self.uuids.iter().find(|x| *x.1 == u).map(|x| *x.0)
     }
@@ -480,7 +480,7 @@ impl Commands {
     /// 记分板里的名字（`getScoreboardName`）：玩家是名字，别的是 UUID。
     pub fn scoreboard_name(&mut self, host: &mut dyn Host, id: EntityId) -> String {
         match id {
-            EntityId::Player => self.me.name.clone(),
+            EntityId::Player(n) => self.person(n).map_or_else(String::new, |m| m.name.clone()),
             id => uuid_text(self.uuid(host, id)),
         }
     }
@@ -488,12 +488,17 @@ impl Commands {
     /// 同 [`Self::scoreboard_name`]，但不给新的 UUID：还没有 UUID 的实体不会有分数。
     pub(crate) fn known_name(&self, id: EntityId) -> Option<String> {
         match id {
-            EntityId::Player => Some(self.me.name.clone()),
+            EntityId::Player(n) => self.person(n).map(|m| m.name.clone()),
             id => self.uuids.get(&id).map(|u| uuid_text(*u)),
         }
     }
 
     // ---------------- 多出来的 NBT ----------------
+
+    /// 起的名字（`CustomName`）。
+    pub fn named_as(&self, id: EntityId) -> Option<crate::text::Text> {
+        Some(crate::text::Text::of_tag(self.extra.get(&id)?.get("CustomName")?))
+    }
 
     /// 起的名字（`CustomName`）写成字。
     pub fn custom_name(&self, id: EntityId) -> Option<String> {

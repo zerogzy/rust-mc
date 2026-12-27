@@ -61,7 +61,7 @@ use crate::hooks::Hooks;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
 use crate::item::Slot;
 use crate::level::{Level, View};
-use crate::mob::Mobs;
+use crate::mob::{Mobs, PLAYER};
 use crate::place::Edits;
 use crate::player::Player;
 use glam::DVec3;
@@ -82,7 +82,38 @@ pub const ARMOR_SLOT: usize = 36;
 pub const OFFHAND_SLOT: usize = 40;
 pub const ALL_SLOTS: usize = 41;
 
-/// 标题上的变化（`title` 命令）。文字带的是颜色 `0xRRGGBB`。
+/// 标题上的变化（`title` 命令）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Titled {
+    Title(Text),
+    Subtitle(Text),
+    Actionbar(Text),
+    /// 淡入、停留、淡出的刻数。
+    Times(i32, i32, i32),
+    Clear,
+    /// 连时间也变回默认的。
+    Reset,
+}
+
+impl Titled {
+    /// 换成要画的：`show` 把文字变成字和颜色。
+    pub fn shown(&self, mut show: impl FnMut(&Text) -> (String, Option<u32>)) -> TitleCmd {
+        let mut line = |t: &Text, f: fn(String, Option<u32>) -> TitleCmd| {
+            let (s, c) = show(t);
+            f(s, c)
+        };
+        match self {
+            Self::Title(t) => line(t, TitleCmd::Title),
+            Self::Subtitle(t) => line(t, TitleCmd::Subtitle),
+            Self::Actionbar(t) => line(t, TitleCmd::Actionbar),
+            Self::Times(a, b, c) => TitleCmd::Times(*a, *b, *c),
+            Self::Clear => TitleCmd::Clear,
+            Self::Reset => TitleCmd::Reset,
+        }
+    }
+}
+
+/// 翻译好、要画出来的 [`Titled`]。文字带的是颜色 `0xRRGGBB`。
 #[derive(Clone, Debug, PartialEq)]
 pub enum TitleCmd {
     Title(String, Option<u32>),
@@ -119,14 +150,14 @@ pub trait Host {
     /// 玩家被传送了：位置已经改好。
     fn teleported(&mut self) {}
     /// 玩家的聊天栏多一行。
-    fn message(&mut self, text: String, color: Option<u32>);
-    fn title(&mut self, t: TitleCmd);
+    fn message(&mut self, text: Text);
+    fn title(&mut self, t: Titled);
     /// 给玩家打开这个对话框，None 是关掉。没有界面的宿主不用管。
     fn dialog(&mut self, _d: Option<std::sync::Arc<dialog::Dialog>>) {}
-    /// 语言键和参数变成字；没有这个键时返回键本身。
+    /// 语言键和参数变成字；没有这个键时返回键本身。只给写日志、文件和按名字找东西用，给玩家看的不翻译（net-text design.md D1）。
     fn translate(&self, key: &str, args: &[String]) -> String;
     /// 物品显示的名字。
-    fn item_name(&self, id: world::BlockId) -> String;
+    fn item_name(&self, id: world::BlockId) -> Text;
     /// 世界重生点。
     fn spawn_point(&self) -> DVec3;
     /// 掉在地上的物品（openspec 变更 commands-entity-data design.md D4）。默认是这局游戏没有掉落物。
@@ -172,23 +203,44 @@ pub trait Host {
 
     // ---------------- 谁在线（openspec 变更 commands-chat，design.md D3） ----------------
 
+    /// 在场的玩家的实体编号，按进来的先后。[`Self::player`] 这些没写是谁的方法，说的都是正换在上面的那个人
+    /// （openspec 变更 commands-online design.md D2）。
+    fn ids(&self) -> Vec<u32> {
+        vec![PLAYER]
+    }
+    /// 这个人的身体；不在场是 None。
+    fn body(&self, id: u32) -> Option<&Player> {
+        (id == PLAYER).then(|| self.player())
+    }
+    fn body_mut(&mut self, id: u32) -> Option<&mut Player> {
+        (id == PLAYER).then(|| self.player_mut())
+    }
+    /// 这个人骑着哪只生物（[`Self::riding`]）。
+    fn ride_of(&self, id: u32) -> Option<u32> {
+        (id == PLAYER).then(|| self.riding()).flatten()
+    }
+    /// 把 `id` 换到上面来，`engine`（正在执行的引擎）里一人一份的东西一起换。已经在上面、不在场的不动，是 false。
+    fn turn(&mut self, _id: u32, _engine: &mut Commands) -> bool {
+        false
+    }
+
     /// 在线的玩家，按进来的先后：(UUID, 名字)。默认只有自己。
     fn players(&self) -> Vec<(u128, String)> {
         let me = Me::default();
         vec![(me.id(), me.name.clone())]
     }
     /// 往这个人的聊天栏加一行；这个人不在是 false。
-    fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
+    fn send_to(&mut self, id: u128, text: Text) -> bool {
         let here = self.players().iter().any(|p| p.0 == id);
         if here {
-            self.message(text, color);
+            self.message(text);
         }
         here
     }
     /// 在线的每个人聊天栏加一行（`PlayerList.broadcastSystemMessage`）。[`Self::message`] 只给轮到的那个人；
     /// 只有一个人的宿主两样一样。
-    fn broadcast(&mut self, text: String, color: Option<u32>) {
-        self.message(text, color);
+    fn broadcast(&mut self, text: Text) {
+        self.message(text);
     }
     /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
     fn player_limit(&self) -> i32 {
@@ -254,10 +306,10 @@ struct Scheduled {
 }
 
 /// 玩家的名字和 UUID：登录了是账号的角色，没登录是离线的 `Player`。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Me(std::sync::Arc<Who>);
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Who {
     pub name: String,
     /// 从高到低四段，和 NBT 里的写法一样。
@@ -294,10 +346,12 @@ impl std::ops::Deref for Me {
 /// 命令引擎。
 #[derive(Default)]
 pub struct Commands {
-    /// 本地玩家是谁。
+    /// 正换在上面的玩家是谁；只有一个人时就是他。
     pub me: Me,
-    /// 他在生物那边的编号；0 是 0 号位的 [`crate::mob::PLAYER`]。
+    /// 他的实体编号；0 是 0 号位的 [`crate::mob::PLAYER`]。读用 [`Commands::myself`]。
     pub who: u32,
+    /// 在场的人，按进来的先后；没有告诉过引擎时是空的，只认得 `me`。
+    people: Vec<(u32, Me)>,
     pub scoreboard: Scoreboard,
     storage: BTreeMap<String, Tag>,
     tags: HashMap<EntityId, BTreeSet<String>>,
@@ -345,14 +399,19 @@ fn err(key: &'static str, args: &[&str]) -> CommandError {
     CommandError::new(Text::translatable(key, args))
 }
 
+/// 同 [`err`]，参数是文字。
+fn err_with(key: &'static str, args: Vec<Text>) -> CommandError {
+    CommandError::new(Text::with(key, args))
+}
+
 /// 查文字组件的写法（`ComponentSerialization.CODEC`），不合格时返回原因。
 pub(crate) fn check_text(t: &Tag) -> Result<(), String> {
     component::check(t, &mut tree::Missing::default())
 }
 
 /// 一叠东西的名字（`ItemStack.getHoverName`）。
-pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
-    crate::components::name(s, &|key, args| host.translate(key, args)).map_or_else(|| host.item_name(s.id), |n| n.0)
+pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
+    crate::components::name_text(s).unwrap_or_else(|| host.item_name(s.id))
 }
 
 /// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
@@ -398,6 +457,39 @@ impl Commands {
         c
     }
 
+    /// 正换在上面的那个玩家。
+    pub fn myself(&self) -> EntityId {
+        EntityId::Player(if self.who == 0 { PLAYER } else { self.who })
+    }
+
+    /// 告诉引擎在场的各是谁，按进来的先后；每刻都会说一遍。
+    pub fn set_people<'a>(&mut self, people: impl Iterator<Item = (u32, &'a Me)> + Clone) {
+        let mut new = people.clone();
+        let same = self.people.iter().all(|old| new.next().is_some_and(|n| n.0 == old.0 && *n.1 == old.1));
+        if same && new.next().is_none() {
+            return;
+        }
+        self.people = people.map(|p| (p.0, p.1.clone())).collect();
+        // 队伍的成员按名字记，名字对着的编号变了
+        self.teams_changed = true;
+    }
+
+    /// 认得的玩家：正换在上面的在前。
+    fn known(&self) -> impl Iterator<Item = (EntityId, &Me)> {
+        let me = self.myself();
+        std::iter::once((me, &self.me)).chain(self.people.iter().map(|p| (EntityId::Player(p.0), &p.1)).filter(move |p| p.0 != me))
+    }
+
+    /// 这个编号的玩家是谁。
+    pub(crate) fn person(&self, id: u32) -> Option<&Me> {
+        self.known().find(|p| p.0 == EntityId::Player(id)).map(|p| p.1)
+    }
+
+    /// 叫这个名字的玩家。
+    pub(crate) fn named(&self, name: &str) -> Option<EntityId> {
+        self.known().find(|p| p.1.name == name).map(|p| p.0)
+    }
+
     pub fn packs(&self) -> &Packs {
         &self.packs
     }
@@ -420,7 +512,8 @@ impl Commands {
     /// 打开容器前调：方块还记着战利品表时掷一次，把东西装进去（`RandomizableContainer.unpackLootTable`）。
     pub fn unpack_loot(&mut self, host: &mut dyn Host, at: glam::IVec3) {
         if host.level().entities.get(&at).is_some_and(|b| b.loot.is_some()) {
-            cmd::unpack_loot(&mut exec::Ctx::new(self, host), at, Some(EntityId::Player));
+            let me = self.myself();
+            cmd::unpack_loot(&mut exec::Ctx::new(self, host), at, Some(me));
         }
     }
 
@@ -474,7 +567,8 @@ impl Commands {
 
     /// 玩家执行一行（不带斜杠）。
     pub fn execute(&mut self, host: &mut dyn Host, line: &str, level: PermissionLevel) -> Outcome {
-        self.execute_as(host, line, level, |host| Source::player(host, level))
+        let me = self.myself();
+        self.execute_as(host, line, level, |host| Source::player(host, me, level))
     }
 
     /// 服务器的控制台执行一行（不带斜杠），4 级。
@@ -647,12 +741,15 @@ impl Commands {
     // ---------------- 存档（vanilla-commands design.md D8、commands-entity-data「Migration Plan」） ----------------
 
     /// 存成 json。`mobs`、`items` 是一起存进存档的生物、掉落物的编号，按存的次序：编号读档后会变，它们的 UUID、标签、
-    /// 多出来的 NBT 记的是第几个。`now` 是世界时间。
+    /// 多出来的 NBT 记的是第几个。`now` 是世界时间。玩家只写正换在上面的那个人（房主）；专用服务器没有房主，一个也不写，
+    /// 各人的在 [`Self::save_own`]。
     pub fn save(&self, mobs: &[u32], items: &[u32], now: u64) -> Value {
         let nth = |list: &[u32], id: u32| list.iter().position(|x| *x == id);
+        let hosted = !self.lib.setup.dedicated;
         let key = |id: &EntityId| {
             Some(match *id {
-                EntityId::Player => "player".to_string(),
+                EntityId::Player(_) if hosted && *id == self.myself() => "player".to_string(),
+                EntityId::Player(_) => return None,
                 EntityId::Mob(n) => format!("mob:{}", nth(mobs, n)?),
                 EntityId::Item(n) => format!("item:{}", nth(items, n)?),
                 EntityId::Thing(n) => format!("thing:{n}"),
@@ -683,10 +780,10 @@ impl Commands {
         if !riding.is_empty() {
             v["riding"] = json!(riding);
         }
-        if !self.recipes.is_empty() {
+        if hosted && !self.recipes.is_empty() {
             v["recipes"] = json!(*self.recipes);
         }
-        if let Some(p) = self.save_progress() {
+        if let Some(p) = self.save_progress().filter(|_| hosted) {
             v["advancements"] = p;
         }
         if self.clocks != Default::default() {
@@ -695,7 +792,7 @@ impl Commands {
         if !things.is_empty() {
             v["things"] = json!(things);
         }
-        if let Some(d) = self.display.save() {
+        if let Some(d) = self.display.save(hosted) {
             v["display"] = json!(d);
         }
         v
@@ -717,8 +814,12 @@ impl Commands {
         self.scoreboard = part(v, "scoreboard");
         self.teams_changed = true;
         self.clocks = part(v, "clocks");
-        self.recipes = Arc::new(part(v, "recipes"));
-        self.restore_progress(v.get("advancements"));
+        // 专用服务器的旧存档里写着的是当时 0 号位那个人的，不知道是谁
+        let hosted = !self.lib.setup.dedicated;
+        if hosted {
+            self.recipes = Arc::new(part(v, "recipes"));
+            self.restore_progress(v.get("advancements"));
+        }
         self.seen = criteria::Seen::loaded();
         // 旧存档（vanilla-commands）里生物的分数按第几只记，认不回来了
         let before = self.scoreboard.holders().count();
@@ -739,12 +840,13 @@ impl Commands {
         }
         self.things.sort_by_key(|t| t.id);
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
+        let me = self.myself();
         let find = |key: &str| {
             let (kind, n) = key.split_once(':').unwrap_or((key, "0"));
             let n = n.parse::<usize>().ok()?;
             let live = |list: &[u32]| list.get(n).copied().filter(|id| *id != u32::MAX);
             match kind {
-                "player" => Some(EntityId::Player),
+                "player" => hosted.then_some(me),
                 "mob" => live(mobs).map(EntityId::Mob),
                 "item" => live(items).map(EntityId::Item),
                 "thing" => Some(EntityId::Thing(n as u32)),
@@ -769,5 +871,8 @@ impl Commands {
         self.schedule.sort_by_key(|s| s.at);
         self.sequences = part(v, "random");
         self.display = part::<display::Saved>(v, "display").into();
+        if !hosted {
+            self.display.effects.clear();
+        }
     }
 }

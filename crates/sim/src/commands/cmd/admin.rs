@@ -5,6 +5,7 @@
 
 use super::Res;
 use crate::commands::args::{Profiles, Ty};
+use crate::commands::entity::EntityId;
 use crate::commands::err;
 use crate::commands::exec::{Ctx, not_yet};
 use crate::commands::server::{Ban, NameAndId, ServerHost};
@@ -70,35 +71,44 @@ fn source_name(c: &Ctx, s: &Source) -> String {
 }
 
 /// `Player.getDisplayName`
-fn display_name(c: &Ctx, name: &str) -> String {
+fn display_name(c: &Ctx, name: &str) -> Text {
     match c.cmds.scoreboard.team_of(name) {
-        Some((_, t)) => format!("{}{name}{}", t.prefix, t.suffix),
-        None => name.to_owned(),
+        Some((_, t)) => t.format(name.into()),
+        None => name.into(),
     }
+}
+
+/// 这几个玩家的名字和 UUID。
+fn profiles_of(c: &Ctx, who: Vec<EntityId>) -> Vec<NameAndId> {
+    let one = |e| match e {
+        EntityId::Player(n) => c.cmds.person(n).map(|m| NameAndId { id: m.id(), name: m.name.clone() }),
+        _ => None,
+    };
+    who.into_iter().filter_map(one).collect()
 }
 
 /// `EntityArgument.getPlayers`
 fn players(c: &mut Ctx, s: &Source, a: &Args, name: &str) -> Res<Vec<NameAndId>> {
-    match a.target(name)?.find_online(c.cmds, c.host, s)? {
-        v if v.is_empty() => fail("argument.entity.notfound.player"),
-        v => Ok(v),
-    }
+    let who = c.players(s, a.target(name)?)?;
+    Ok(profiles_of(c, who))
 }
 
 /// `GameProfileArgument.getGameProfiles`
 fn profiles(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<NameAndId>> {
     match a.profiles("targets")? {
         Profiles::Name(name) => server(c)?.find_profile(name).map(|p| vec![p]).ok_or_else(|| err("argument.player.unknown", &[])),
-        Profiles::Selector(selector) => match selector.find_online(c.cmds, c.host, s)? {
-            v if v.is_empty() => fail("argument.entity.notfound.player"),
-            v => Ok(v),
-        },
+        Profiles::Selector(selector) => {
+            let who = c.players(s, selector)?;
+            Ok(profiles_of(c, who))
+        }
     }
 }
 
-/// 参数 `reason`；没写是空。
+/// 参数 `reason`；没写是空。封禁名单里存的是字，用服务端的语言（`getString`）。
 fn reason(c: &mut Ctx, s: &Source, a: &Args) -> Res<Option<String>> {
-    a.opt_message("reason").map(|m| c.message_text(s, m)).transpose()
+    let Some(m) = a.opt_message("reason") else { return Ok(None) };
+    let text = c.message_text(s, m)?;
+    Ok(Some(text.render(&|k, a| c.host.translate(k, a))))
 }
 
 /// `BanListEntry.getReasonMessage`
@@ -179,8 +189,8 @@ fn ban_ip(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.success_admins(s, "commands.banip.success", vec![text(&ip), reason_message(reason.as_deref())]);
     let count = hit.len() as i32;
     if count > 0 {
-        let names = hit.iter().map(|p| display_name(c, &p.1)).collect::<Vec<_>>().join(", ");
-        c.success_admins(s, "commands.banip.info", vec![text(&count.to_string()), Text::Literal(names)]);
+        let names = Text::list(hit.iter().map(|p| display_name(c, &p.1)));
+        c.success_admins(s, "commands.banip.info", texts![count, names]);
     }
     for (id, _) in hit {
         self::server(c)?.disconnect(id, Text::translatable("multiplayer.disconnect.ip_banned", &[]));
@@ -201,7 +211,7 @@ fn ban_list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     for b in &list {
         let args = vec![text(&b.name), text(&b.source), reason_message(b.reason.as_deref())];
-        c.tell_success(s, Text::TranslatableWith { key: "commands.banlist.entry", args });
+        c.tell_success(s, Text::with("commands.banlist.entry", args));
     }
     Ok(list.len() as i32)
 }
@@ -238,7 +248,10 @@ fn deop(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn kick(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let targets = players(c, s, a, "targets")?;
-    let reason = reason(c, s, a)?.map_or_else(|| Text::translatable("multiplayer.disconnect.kicked", &[]), Text::Literal);
+    let reason = match a.opt_message("reason") {
+        Some(m) => c.message_text(s, m)?,
+        None => Text::translatable("multiplayer.disconnect.kicked", &[]),
+    };
     let lan = c.host.published().is_some();
     if !lan && !c.host.server().is_some_and(|h| h.is_published()) {
         return fail("commands.kick.singleplayer.failed");
@@ -251,7 +264,7 @@ fn kick(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             continue;
         }
         server.disconnect(who.id, reason.clone());
-        let name = Text::Literal(display_name(c, &who.name));
+        let name = display_name(c, &who.name);
         c.success_admins(s, "commands.kick.success", vec![name, reason.clone()]);
         count += 1;
     }
@@ -354,18 +367,14 @@ fn set_idle_timeout(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn transfer(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (host, port) = (a.str("hostname")?, a.opt_int("port").unwrap_or(DEFAULT_PORT));
-    let targets = if a.opt_target("players").is_some() {
-        players(c, s, a, "players")?
-    } else {
-        c.player_or_self(s, a, "players")?;
-        vec![NameAndId { id: c.cmds.me.id(), name: c.cmds.me.name.clone() }]
-    };
+    let who = c.players_or_self(s, a, "players")?;
+    let targets = profiles_of(c, who);
     for who in &targets {
         server(c)?.transfer(who.id, host, port);
     }
     let (host, port) = (text(host), text(&port.to_string()));
     match targets.as_slice() {
-        [one] => c.success_admins(s, "commands.transfer.success.single", vec![Text::Literal(display_name(c, &one.name)), host, port]),
+        [one] => c.success_admins(s, "commands.transfer.success.single", vec![display_name(c, &one.name), host, port]),
         many => c.success_admins(s, "commands.transfer.success.multiple", vec![text(&many.len().to_string()), host, port]),
     }
     Ok(targets.len() as i32)

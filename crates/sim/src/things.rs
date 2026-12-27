@@ -53,6 +53,8 @@ pub struct Stand {
     /// 上次被打是什么时候（连着打两下才拆）。
     pub hit: u64,
     pub on_ground: bool,
+    /// 见 [`crate::object`]，新建时写 0。
+    pub key: u32,
 }
 
 impl Stand {
@@ -189,7 +191,7 @@ impl Edits<'_> {
     /// ArmorStandItem.useOn：放得下才放，朝着人、每 45° 一档。
     pub fn put_stand(&mut self, p: IVec3, yaw: f32) -> bool {
         let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        let s = Stand { pos, old: pos, vel: DVec3::ZERO, yaw: ((yaw - 180.0 + 22.5).rem_euclid(360.0) / 45.0).floor() * 45.0, gear: [None; 3], hit: 0, on_ground: false };
+        let s = Stand { pos, old: pos, vel: DVec3::ZERO, yaw: ((yaw - 180.0 + 22.5).rem_euclid(360.0) / 45.0).floor() * 45.0, gear: [None; 3], hit: 0, on_ground: false, key: 0 };
         let b = s.bbox();
         if !crate::collide::no_collision(self, &b.deflate(1e-4), Ctx::default()) || self.lv.stands.iter().any(|o| o.bbox().intersects(&b)) || self.lv.bodies.iter().any(|o| o.bbox.intersects(&b)) {
             return false;

@@ -4,6 +4,9 @@
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
 pub mod parkour;
+pub mod remote;
+pub mod shown;
+pub mod steps;
 mod fluids;
 
 use crate::attribute;
@@ -243,6 +246,10 @@ pub struct Player {
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
+    /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
+    pub knocks: u32,
+    /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
+    pub knock: DVec3,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -349,7 +356,15 @@ impl Player {
             death_told: false,
             hurts: Vec::new(),
             fx_cmds: Vec::new(),
+            knocks: 0,
+            knock: DVec3::ZERO,
         }
+    }
+
+    /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
+    pub fn knocked(&mut self, delta: DVec3) {
+        (self.delta, self.knock) = (delta, delta);
+        self.knocks = self.knocks.wrapping_add(1);
     }
 
     pub fn may_fly(&self) -> bool {
@@ -702,23 +717,11 @@ impl Player {
 
         self.update_fluids(w);
 
-        // LivingEntity.updateSwimAmount
-        self.swim_amount_o = self.swim_amount;
-        self.swim_amount = if self.pose == Pose::Crawling { (self.swim_amount + 0.09).min(1.0) } else { (self.swim_amount - 0.09).max(0.0) };
+        self.move_swim();
 
         self.local_ai_step(w, keys, opts);
 
-        // LivingEntity.tick：身体朝向
-        let xd = self.pos.x - self.old_pos.x;
-        let zd = self.pos.z - self.old_pos.z;
-        let side = (xd * xd + zd * zd) as f32;
-        let mut body_target = self.y_body_rot;
-        if side > 0.002_500_000_2 {
-            let walk_dir = (zd.atan2(xd) as f32).to_degrees() - 90.0;
-            let diff = (wrap_degrees(self.y_rot) - walk_dir).abs();
-            body_target = if 95.0 < diff && diff < 265.0 { walk_dir - 180.0 } else { walk_dir };
-        }
-        self.tick_head_turn(body_target);
+        self.turn_body();
 
         // Player.tick 末尾
         self.update_pose(w);
@@ -1341,18 +1344,7 @@ impl Player {
                     };
                 }
             }
-            // AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-            if self.on_ground && !self.keys.shift {
-                let on = (self.pos - DVec3::Y * 0.2).floor();
-                let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-                if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                    let b = self.bbox();
-                    let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                    if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                        self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                    }
-                }
-            }
+            self.step_on_stove(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1375,6 +1367,21 @@ impl Player {
         let dz = (self.pos.z - pz) as f32;
         self.update_auto_jump(w, dx, dz, opts);
         self.walk_dist += dx.hypot(dz) * 0.6;
+    }
+
+    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
+    fn step_on_stove(&mut self, w: &impl Blocks) {
+        if self.on_ground && !self.keys.shift {
+            let on = (self.pos - DVec3::Y * 0.2).floor();
+            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
+            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
+                let b = self.bbox();
+                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
+                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
+                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
+                }
+            }
+        }
     }
 
     /// 这一刻按着跳（LivingEntity.jumping）。
@@ -1653,6 +1660,59 @@ impl Player {
 
     pub fn is_crouching_pose(&self) -> bool {
         self.pose == Pose::Crouching
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::steps::Steps;
+    use super::*;
+    use world::blocks::reg;
+    use world::{AIR, BlockId};
+
+    /// y < 64 是石头，64 那一层铺着给的方块。
+    struct Floor(BlockId);
+
+    impl Blocks for Floor {
+        fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
+            match y {
+                ..64 => world::STONE,
+                64 => self.0,
+                _ => AIR,
+            }
+        }
+        fn column_loaded(&self, _: i32, _: i32) -> bool {
+            true
+        }
+    }
+
+    /// 走 5 格听到的：名字、音量。
+    fn walk(top: &str, change: impl Fn(&mut Player)) -> Vec<(&'static str, f32)> {
+        let w = Floor(reg().default_of(top).unwrap_or_else(|| panic!("应有方块 {top}")));
+        let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        p.on_ground = true;
+        change(&mut p);
+        let mut steps = Steps::default();
+        (0..20).flat_map(|_| steps.after_move(&w, &p, DVec3::X * 0.25, || 0.5)).map(|h| (h.sound, h.volume)).collect()
+    }
+
+    #[test]
+    fn 走路每满一格响一次() {
+        let stone = walk("air", |_| {});
+        assert!((2..=3).contains(&stone.len()), "5 格 × 0.6：{stone:?}");
+        assert!(stone.iter().all(|s| *s == ("block.stone.step", 0.15)), "{stone:?}");
+        // 踩地毯：地毯的，再加下面那块轻一点的（`playCombinationStepSounds`）
+        let carpet = walk("white_carpet", |_| {});
+        assert_eq!(carpet.len(), stone.len() * 2, "{carpet:?}");
+        assert!(carpet.chunks(2).all(|s| s == [("block.wool.step", 0.15), ("block.stone.step", 0.05)]), "{carpet:?}");
+    }
+
+    #[test]
+    fn 潜行飞行旁观不响() {
+        assert_eq!(walk("air", |p| p.crouching = true), []);
+        assert_eq!(walk("air", |p| p.flying = true), []);
+        assert_eq!(walk("air", |p| p.mode = GameMode::Spectator), []);
+        assert_eq!(walk("air", |p| p.on_ground = false), []);
     }
 }
 

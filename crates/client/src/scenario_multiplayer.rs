@@ -1,10 +1,11 @@
-//! 能力 multiplayer-screens「服务器列表」「服务器状态」「连接服务器」的场景测试（openspec 变更 multiplayer-screens）。
+//! 能力 multiplayer-screens「服务器列表」「服务器状态」「连接服务器」的场景测试（openspec 变更 multiplayer-screens），
+//! 和能力 server-transfer 客户端这边的（openspec 变更 server-transfer）。
 //!
 //! 不带界面，直接测 `multiplayer` 模块。服务器是进程里真的专用服务器，走真的 QUIC、WebSocket。
 //! 只用回环地址，端口由系统分配；文件都在自己的临时目录里。
 
 use std::collections::BTreeMap;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -19,10 +20,11 @@ use protocol::{
 };
 use server::{DedicatedServer, Tuning, WorldSetup};
 
-use crate::multiplayer::Multiplayer;
+use crate::camera::Controller;
 use crate::multiplayer::connect::{Connector, Failure, Progress, RemoteSession, Step, addresses};
 use crate::multiplayer::list::{ServerData, ServerList};
 use crate::multiplayer::pinger::{Pinged, Pinger};
+use crate::multiplayer::{Link, Multiplayer};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -634,13 +636,27 @@ fn login_goes_all_the_way() {
 
 /// 只听 WebSocket 的服务器。同一个号的 UDP 端口占着，别的测试的 QUIC 服务器不会正好在那里。
 ///
-/// 先占 UDP 再听同号的 TCP：系统给 TCP 的号常是挨着的，反过来找会一直撞在同一段不能用的 UDP 端口里。
+/// 号轮流按 UDP、TCP 要：系统给的号是挨着的，两种协议各有几百个连着的保留端口，
+/// 只按一种要，会一直撞在另一种的同一段保留端口里。
 fn websocket_only() -> (UdpSocket, TempDir, DedicatedServer) {
     // 不能用的也先占着，下一次才换别的号
-    let mut taken = Vec::new();
+    let (mut taken, mut taken_tcp) = (Vec::new(), Vec::new());
     let mut why = String::new();
-    for _ in 0..20 {
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    for i in 0..20 {
+        let socket = if i % 2 == 0 {
+            UdpSocket::bind("127.0.0.1:0").unwrap()
+        } else {
+            let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
+            match UdpSocket::bind(tcp.local_addr().unwrap()) {
+                // `tcp` 到这里放掉，服务器才听得了
+                Ok(socket) => socket,
+                Err(e) => {
+                    why = e.to_string();
+                    taken_tcp.push(tcp);
+                    continue;
+                }
+            }
+        };
         let address = socket.local_addr().unwrap();
         let dir = TempDir::server(&format!("rmc-quic=false\nrmc-websocket-port={}", address.port()));
         match dir.try_start() {
@@ -791,4 +807,163 @@ fn changed_certificate_is_refused_until_forgotten() {
     let _session = join(&mut new, &pins, "Alice");
     // 重开游戏也认得新的
     assert_eq!(client.pins().get(&host).expect("要存进文件").to_string(), new_print);
+}
+
+// ---------------------------------------------------------------- 照服务器说的换过去
+
+/// 推进服务器和 `m`，直到这一次连接有结果。
+#[track_caller]
+fn outcome(m: &mut Multiplayer, servers: &mut [&mut DedicatedServer]) -> Result<Box<RemoteSession>, Failure> {
+    let mut result = None;
+    wait("连接有结果", || {
+        servers.iter_mut().for_each(|s| s.tick());
+        m.poll();
+        if let Some(session) = m.take_ready() {
+            result = Some(Ok(session));
+        } else if let Link::Failed(f) = &m.link {
+            result = Some(Err(f.clone()));
+        }
+        result.is_some()
+    });
+    result.unwrap()
+}
+
+/// Alice 进了服务器 `one` 的世界，`one` 执行 `transfer 127.0.0.1 <port> Alice`，她收到以后照 `App::check_lost`
+/// 离开、开始连那边（`App` 要窗口，测不了）。返回的是她在 `one` 的那一头，留着，免得是丢掉它才断开的。
+#[track_caller]
+fn sent_away(one: &mut DedicatedServer, m: &mut Multiplayer, port: u16) -> Controller {
+    m.join(&address(one), ClientOptions::new("Alice"));
+    let session = joined(outcome(m, &mut [&mut *one]));
+    let mut c = Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Survival);
+    c.join(session.connection, session.replica);
+    wait_online(one, "Alice");
+    assert_eq!(c.replica.transfer, None, "前提：还没叫她走");
+
+    let out = one.execute_console(&format!("transfer 127.0.0.1 {port} Alice"));
+    wait(&format!("收到 transfer：{out:?}"), || {
+        one.tick();
+        crate::replica::deliver(&mut c.local.connection, &mut c.replica);
+        assert_eq!(c.replica.lost, None, "断开了");
+        c.replica.transfer.is_some()
+    });
+    let (host, to) = c.replica.transfer.take().unwrap();
+    assert_eq!((host.as_str(), to), ("127.0.0.1", port), "包里的主机和端口");
+    c.leave_server();
+    m.transfer(&host, to, ClientOptions::new("Alice"));
+    assert!(matches!(m.link, Link::Connecting(..)), "马上开始连");
+    c
+}
+
+#[track_caller]
+fn wait_gone(server: &mut DedicatedServer) {
+    wait("服务器一里没有人了", || {
+        server.tick();
+        online(server).is_empty()
+    });
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」 / 场景「换到另一个服务器」
+#[test]
+fn transfer_moves_the_player_to_the_other_server() {
+    let (one_dir, two_dir, home) = (TempDir::server(""), TempDir::server("accepts-transfers=true"), TempDir::new());
+    let (mut one, mut two) = (one_dir.start(), two_dir.start());
+    let mut m = Multiplayer::new(home.0.clone());
+    let port = two.quic_addr().unwrap().port();
+    let _old = sent_away(&mut one, &mut m, port);
+    let _session = joined(outcome(&mut m, &mut [&mut one, &mut two]));
+    wait_online(&mut two, "Alice");
+    wait_gone(&mut one);
+    let me: Vec<_> = two.online().into_iter().map(|p| (p.name, p.id)).collect();
+    assert_eq!(me, [("Alice".to_owned(), protocol::Uuid::offline_player("Alice"))], "还是同一个人");
+    assert!(m.list.servers().is_empty() && m.list.hidden().is_empty(), "叫换过去的不进服务器列表");
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」 / 场景「刚进去就被转走」
+///
+/// 世界还没开起来（一直没有 `take_ready`），`transfer` 和断开都到了才看，次序照 `App::dress`。
+#[test]
+fn transfer_right_after_login_survives_the_disconnect() {
+    let (one_dir, two_dir, home) = (TempDir::server(""), TempDir::server("accepts-transfers=true"), TempDir::new());
+    let (mut one, mut two) = (one_dir.start(), two_dir.start());
+    let mut m = Multiplayer::new(home.0.clone());
+    let port = two.quic_addr().unwrap().port();
+    m.join(&address(&one), ClientOptions::new("Alice"));
+    wait("登录完，世界还没开", || {
+        one.tick();
+        m.poll();
+        assert!(!matches!(m.link, Link::Failed(_)), "没进得了服务器一");
+        matches!(m.link, Link::Joined(_)) && online(&one) == ["Alice"]
+    });
+    assert_eq!(m.take_transfer(), None, "前提：还没叫她走");
+
+    let sent = one.execute_console(&format!("transfer 127.0.0.1 {port} Alice"));
+    let kicked = one.execute_console("kick Alice");
+    wait(&format!("服务器一的断开到了：{sent:?} {kicked:?}"), || {
+        one.tick();
+        m.poll();
+        match &m.link {
+            Link::Joined(s) => s.replica.lost.is_some(),
+            Link::Failed(f) => panic!("叫她换过去的，不该停在断开页：{f:?}"),
+            Link::None | Link::Connecting(..) => panic!("前提：连接一直是 Joined"),
+        }
+    });
+
+    let (host, to) = m.take_transfer().expect("断开了，叫换过去的也还在");
+    assert_eq!((host.as_str(), to), ("127.0.0.1", port), "包里的主机和端口");
+    m.transfer(&host, to, ClientOptions::new("Alice"));
+    let _session = joined(outcome(&mut m, &mut [&mut one, &mut two]));
+    wait_online(&mut two, "Alice");
+    wait_gone(&mut one);
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」 / 场景「那边连不上」
+///
+/// 要几秒：先等 QUIC 的时限，再试 WebSocket。
+#[test]
+fn transfer_to_a_dead_port_fails_with_a_reason() {
+    let (one_dir, home) = (TempDir::server(""), TempDir::new());
+    let mut one = one_dir.start();
+    let mut m = Multiplayer::new(home.0.clone());
+    let (socket, _) = dead_address();
+    let _old = sent_away(&mut one, &mut m, socket.local_addr().unwrap().port());
+    let failure = failed(outcome(&mut m, &mut [&mut one]));
+    assert_eq!(failure.title, "connect.failed.transfer");
+    assert!(!failure.reason.to_string().trim().is_empty(), "要有原因");
+    assert_eq!(failure.changed_certificate, None);
+    wait_gone(&mut one);
+}
+
+/// 能力 server-transfer / 需求「收不收转来的人」 / 场景「不收」：从客户端走一遍，握手里要说明是转来的
+///
+/// 传输层那一头在 `crates/server/tests/scenario/server_transfer.rs`。
+#[test]
+fn transfer_is_refused_by_a_server_that_does_not_accept_it() {
+    let (one_dir, two_dir, home) = (TempDir::server(""), TempDir::server(""), TempDir::new());
+    let (mut one, mut two) = (one_dir.start(), two_dir.start());
+    let mut m = Multiplayer::new(home.0.clone());
+    let port = two.quic_addr().unwrap().port();
+    let _old = sent_away(&mut one, &mut m, port);
+    let failure = failed(outcome(&mut m, &mut [&mut one, &mut two]));
+    assert_eq!(failure.reason, Component::translatable("multiplayer.disconnect.transfers_disabled"));
+    assert_eq!(failure.title, "connect.failed.transfer");
+    assert_eq!(online(&two), Vec::<String>::new());
+    wait_gone(&mut one);
+
+    // 自己直接连服务器二进得去：上一次是转来的，不影响这一次
+    m.join(&address(&two), ClientOptions::new("Alice"));
+    let _session = joined(outcome(&mut m, &mut [&mut two]));
+    wait_online(&mut two, "Alice");
+}
+
+/// 能力 server-transfer / 需求「照服务器说的换过去」：包里的主机是 IPv6 地址，和端口拼起来也认得
+#[test]
+fn transfer_to_an_ipv6_host_starts_connecting() {
+    let home = TempDir::new();
+    let mut m = Multiplayer::new(home.0.clone());
+    let (socket, _) = dead_address();
+    for host in ["::1", "[::1]"] {
+        m.transfer(host, socket.local_addr().unwrap().port(), ClientOptions::new("Alice"));
+        assert!(matches!(m.link, Link::Connecting(..)), "{host} 应当开始连");
+        m.leave();
+    }
 }

@@ -251,8 +251,10 @@ impl Menu {
                 }
                 let y = y + more;
                 b.button(Do::Open(Page::Options), "menu.options", cx - 102.0, y + 72.0, 98.0);
-                b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0);
-                b.button(Do::QuitToTitle, "menu.returnToMenu", cx - 102.0, y + 96.0, 204.0);
+                // 服务器的世界选项还没有接上（难度、规则由服务器的命令改）
+                let playing = g_ref.multiplayer.as_ref().is_some_and(|mp| mp.playing);
+                b.button(Do::Open(Page::World), "options.worldOptions.button", cx + 4.0, y + 72.0, 98.0).active = !playing;
+                b.button(Do::QuitToTitle, if playing { "menu.disconnect" } else { "menu.returnToMenu" }, cx - 102.0, y + 96.0, 204.0);
             }
             Page::Options => {
                 let t = tr("options.title");
@@ -620,8 +622,7 @@ impl Menu {
             }
             Page::Joined => {
                 let y = (h / 2.0).floor() - 50.0;
-                b.text(both("已连上服务器", "Connected to the server").into(), cx, y, WHITE, Align::Center);
-                b.text(both("现在还不能显示服务器上的世界", "Showing the server's world is not supported yet").into(), cx, y + 15.0, GRAY, Align::Center);
+                b.text(tr("multiplayer.downloadingTerrain"), cx, y, WHITE, Align::Center);
                 b.button(Do::LeaveServer, "menu.disconnect", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
             }
             Page::Disconnected => {

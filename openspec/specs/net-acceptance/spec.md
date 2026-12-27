@@ -29,3 +29,46 @@
 #### Scenario: 补上了没删
 - **WHEN** 一项还在表里，而它这次过了
 - **THEN** 退出码是 1，输出写明这一项过了、该删掉哪一行
+
+### Requirement: 装着模组的两轮
+
+总验收 SHALL 有 `mods`（QUIC）、`mods-ws`（WebSocket）两轮：把客户端 `run/mods/` 里的 jar 复制给服务器，两个客户端也装着它们，逐项核对同 `quic`。`run/mods/` 里没有要跑 Java 的 jar 时 MUST 算失败。别的几轮 SHALL 不装 jar。
+
+#### Scenario: 装着一样的 jar 一起玩
+- **WHEN** 跑 `net_acceptance mods` 和 `net_acceptance mods-ws`
+- **THEN** 服务器装上了至少一个 Java 模组，每一项都过，退出码是 0
+
+### Requirement: 局域网一轮
+
+总验收 SHALL 有 `lan` 一轮：一个客户端开单人世界并对局域网开放，另一个客户端照端口连进来，核对进来、聊天、互相看得见、挖、放、同一个箱子、互相打得到、来客离开和重连、房主关闭世界时来客有提示。
+
+#### Scenario: 走一遍
+- **WHEN** 跑 `net_acceptance lan`
+- **THEN** 每一项都过，结束时没有留下进程和端口
+
+### Requirement: 换服务器一项
+
+总验收的 `quic`、`ws`、`mods`、`mods-ws` 四轮 SHALL 核对换服务器：另起一个 `accepts-transfers=true` 的服务器，把 Bob 转过去，再转回来。
+
+#### Scenario: 转过去，转不回来
+
+- **WHEN** 第一个服务器把 Bob 转到第二个，第二个又把他转回第一个，第一个没有开 `accepts-transfers`
+- **THEN** Bob 进了第二个服务器；转回来时停在断开页，原因是 `multiplayer.disconnect.transfers_disabled`；他自己再连第一个进得去
+
+### Requirement: 坏线路的两轮
+
+总验收 SHALL 有 `quic-bad`、`ws-bad` 两轮：两个客户端经中继连服务器，每个方向延迟 50 毫秒、抖动 10 毫秒、丢 2%，逐项核对同 `quic`、`ws`，等待的时限也一样。
+
+#### Scenario: 丢包时一起玩
+
+- **WHEN** 跑 `net_acceptance quic-bad` 和 `net_acceptance ws-bad`
+- **THEN** 每一项都过，走路和边跑边跳都没有被服务器挪过，退出码是 0
+
+### Requirement: 用 Java 模组的方块
+
+`mods`、`mods-ws` 两轮 SHALL 核对一个人放下 Java 模组的方块、另一个人用它。
+
+#### Scenario: 活板门
+
+- **WHEN** Alice 放一个 `mcwtrpdoors:oak_barn_trapdoor`，Bob 空手右键它
+- **THEN** 两个人都看到那一格是它，然后都看到它开着

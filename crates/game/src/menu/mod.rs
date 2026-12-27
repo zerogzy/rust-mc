@@ -93,6 +93,8 @@ pub struct Container {
     hand: Option<usize>,
     /// 打开时通知过方块（箱子盖），关掉时也要通知。
     viewed: bool,
+    /// 连着别人的服务器：格子、数值、结果都是收来的，不从自己的世界抄（openspec 变更 net-inventory D5）。
+    pub remote: bool,
 
     /// 方块里的东西和进度（熔炉：剩余燃烧、总共、烧了多久、要多久；合成器：停用的格子）。每次用之前抄一份。
     pub bag: Vec<Slot>,
@@ -154,6 +156,7 @@ impl Container {
             held: None,
             hand: None,
             viewed: false,
+            remote: false,
             bag: Vec::new(),
             data: [0; 4],
             powered: false,
@@ -216,6 +219,12 @@ impl Container {
         }
     }
 
+    /// 自己的物品栏换一面看：创造模式的、开着饰品栏的。
+    pub fn turn(&mut self, creative: bool, worn: bool) {
+        (self.creative, self.worn) = (creative, worn);
+        self.slots = self.list();
+    }
+
     /// 格子的先后（各个 Menu 类的 addSlot）。
     fn list(&self) -> Vec<SlotRef> {
         use SlotRef::*;
@@ -255,6 +264,20 @@ impl Container {
 
     /// 照现在的样子抄一份：方块里的东西、机器的规则、算结果。
     pub fn refresh(&mut self, e: &Edits, inv: &Inventory) {
+        if self.remote {
+            if let Some(Menu::Device(p)) = self.menu {
+                let back = self.device.as_ref().is_some_and(|d| d.backside);
+                self.device = Some(Device::read(e, p, self.state, &inv.items, back));
+            }
+            // 自己的物品栏翻到饰品栏是界面自己的事；别的容器有哪些格子听服务端的
+            if self.menu.is_none() {
+                self.slots = self.list();
+            }
+            let result = self.result;
+            self.calc(inv);
+            self.result = result;
+            return;
+        }
         if let Some(m) = self.menu.filter(|m| m.pos() != HERE) {
             // 界面开着的那个方块（手上工具箱的界面 = 工具箱方块）
             let block = if m.pos() == sim::tech::toolbox::HAND { self.state } else { e.get(m.pos()) };

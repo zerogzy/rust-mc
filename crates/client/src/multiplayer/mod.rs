@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use net::{FilePins, MemoryPins, Net, NetConfig, ServerAuth};
-use protocol::{ClientEvent, ClientOptions, Component, Protocols};
+use protocol::{ClientOptions, Component, Protocols};
 
 use connect::{Connector, Failure, Progress, RemoteSession, Step};
 use list::{ServerData, ServerList};
@@ -25,7 +25,7 @@ const MAX_LAN: usize = 64;
 pub enum Link {
     None,
     Connecting(Connector, Step),
-    /// 进了游戏阶段，还没有接上世界（design.md D5）。
+    /// 进了游戏阶段，等开世界要的那几个包。
     Joined(Box<RemoteSession>),
     Failed(Failure),
 }
@@ -52,8 +52,12 @@ pub struct Multiplayer {
     pub listen_lan: Option<ListenLan>,
     detector: Option<Detector>,
     pub link: Link,
+    /// 正在服务器的世界里玩；那条连接已经交给游戏了。
+    pub playing: bool,
     /// 没登录账号时报给服务器的名字；None = 默认的。同一台电脑上开两个客户端验收时用。
     pub name: Option<String>,
+    /// 装着的模组：协议表照它登记消息。
+    pub mods: Arc<sim::hooks::Hooks>,
 }
 
 pub type ListenLan = Box<dyn Fn() -> std::io::Result<Detector>>;
@@ -69,16 +73,17 @@ impl Multiplayer {
     pub fn new(dir: PathBuf) -> Multiplayer {
         let list = ServerList::load(dir.join("servers.json"));
         let rows = vec![(0, None); list.servers().len()];
-        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, name: None }
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None, mods: crate::hooks::shared() }
     }
 
     fn online(&mut self) -> Result<&Online, String> {
         if self.online.is_none() {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+            let registry = server::payloads::client_registry(&self.mods, crate::replica::down)?;
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
-                protocols: Protocols::game(Arc::default()).map_err(|e| e.to_string())?,
+                protocols: Protocols::game(registry).map_err(|e| e.to_string())?,
             });
         }
         Ok(self.online.as_ref().expect("刚放进去"))
@@ -193,6 +198,17 @@ impl Multiplayer {
         }
     }
 
+    /// 正在玩的服务器叫换到这里来，照 `handleTransfer`。不进服务器列表。
+    pub fn transfer(&mut self, host: &str, port: u16, options: ClientOptions) {
+        self.leave();
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+        let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
+        let started = started.and_then(|o| {
+            Connector::transfer(&o.net, ServerAuth::Pinned(o.pins.clone()), &format!("{host}:{port}"), o.protocols.clone(), options)
+        });
+        self.link = started.map_or_else(Link::Failed, |c| Link::Connecting(c, Step::Connecting));
+    }
+
     fn start(&mut self, address: &str, options: ClientOptions, any_certificate: bool) {
         self.leave();
         let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
@@ -257,19 +273,37 @@ impl Multiplayer {
                 Progress::Failed(f) => self.link = Link::Failed(f),
             },
             Link::Joined(s) => {
-                s.connection.tick(&mut ());
-                let mut lost = None;
-                // 还没有世界，别的包先丢掉（design.md D5）
-                s.connection.process(&mut (), |_, e| {
-                    if let ClientEvent::Disconnected { reason, .. } = e {
-                        lost = Some(reason);
-                    }
-                });
-                if let Some(reason) = lost {
+                // 世界还没开起来，先收进副本
+                crate::replica::deliver(&mut s.connection, &mut s.replica);
+                // 叫完换过去就断开的，等 `take_transfer`
+                if s.replica.transfer.is_none()
+                    && let Some(reason) = s.replica.lost.take()
+                {
                     self.link = Link::Failed(Failure::lost(reason));
                 }
             }
             Link::None | Link::Failed(_) => {}
+        }
+    }
+
+    /// 世界还没开起来就叫换服务器的（分流用的服务器），调用方接着调 [`Self::transfer`]。
+    pub fn take_transfer(&mut self) -> Option<(String, u16)> {
+        match &mut self.link {
+            Link::Joined(s) => s.replica.transfer.take(),
+            _ => None,
+        }
+    }
+
+    /// 进了游戏阶段，开世界要的也都到了：交给游戏。
+    pub fn take_ready(&mut self) -> Option<Box<RemoteSession>> {
+        if !matches!(&self.link, Link::Joined(s) if s.replica.ready()) {
+            return None;
+        }
+        self.close();
+        self.playing = true;
+        match std::mem::replace(&mut self.link, Link::None) {
+            Link::Joined(s) => Some(s),
+            _ => unreachable!("上面看过"),
         }
     }
 }

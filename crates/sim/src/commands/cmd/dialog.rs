@@ -2,11 +2,12 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::entity::EntityId;
-use crate::commands::exec::{Ctx, Tally, Who};
+use crate::commands::dialog::Dialog;
+use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::hooks::command::PermissionLevel;
+use std::sync::Arc;
 
 pub fn node() -> Node {
     lit("dialog")
@@ -15,20 +16,20 @@ pub fn node() -> Node {
         .then(lit("clear").then(arg("targets", Ty::PLAYERS).run(clear)))
 }
 
-fn one(c: &mut Ctx, s: &Source, keys: [&'static str; 2]) -> Res<i32> {
-    let mut t = Tally::default();
-    t.add(Who::Entity(EntityId::Player), 1);
-    Ok(t.send_any(c, s, keys, |who, _| vec![who.to_string()]))
+fn send(c: &mut Ctx, s: &Source, a: &Args, d: Option<Arc<Dialog>>, keys: [&'static str; 2]) -> Res<i32> {
+    let who = c.players(s, a.target("targets")?)?;
+    let tally = c.each(&who, |c| {
+        c.host.dialog(d.clone());
+        Ok(1)
+    })?;
+    Ok(tally.send_any(c, s, keys, |who, _| vec![who.clone()]))
 }
 
 fn show(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
-    c.host.dialog(Some(a.dialog("dialog")?.clone()));
-    one(c, s, ["commands.dialog.show.single", "commands.dialog.show.multiple"])
+    let d = a.dialog("dialog")?.clone();
+    send(c, s, a, Some(d), ["commands.dialog.show.single", "commands.dialog.show.multiple"])
 }
 
 fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
-    c.host.dialog(None);
-    one(c, s, ["commands.dialog.clear.single", "commands.dialog.clear.multiple"])
+    send(c, s, a, None, ["commands.dialog.clear.single", "commands.dialog.clear.multiple"])
 }

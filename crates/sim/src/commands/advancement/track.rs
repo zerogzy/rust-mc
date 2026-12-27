@@ -64,7 +64,13 @@ impl Commands {
     pub(in crate::commands) fn settle(&mut self, host: &mut dyn Host) {
         let mut list = std::mem::take(&mut host.level_mut().notes.list);
         host.with_mobs(&mut |mobs, _| list.append(&mut mobs.out.done));
+        let me = self.myself();
         for (t, mut d) in list {
+            // 记的时候不知道是谁做的（[`EntityId::DOER`]），现在知道了
+            let hit = d.hit.iter_mut().flat_map(|h| [&mut h.by, &mut h.direct]).flatten();
+            for e in hit.chain(&mut d.who).filter(|e| **e == EntityId::DOER) {
+                *e = me;
+            }
             blame(host, t, &mut d);
             let mut c = Ctx::new(self, host);
             c.fire(t, &d);
@@ -78,7 +84,7 @@ impl Commands {
     /// 从状态看得出来的那几种。
     fn compare(&mut self, host: &dyn Host, out: &mut Vec<(Trigger, Done)>) {
         let on = self.progress.on();
-        let seated = self.rides(EntityId::Player).is_some();
+        let seated = self.rides(self.myself()).is_some();
         let mut add = |t: Trigger, d: Done| {
             if on & t.bit() != 0 {
                 out.push((t, d));

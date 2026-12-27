@@ -209,8 +209,7 @@ impl Env<'_, '_> {
         let Some(e) = entity::get(self.c.cmds, self.c.host, who) else { return t.clone() };
         let s = Source::server(self.c.host).at(&e).with(|s| s.entity = Some(who));
         match component::resolve(self.c, &s, t) {
-            Ok((text, None)) => Tag::String(text),
-            Ok((text, Some(c))) => Tag::Compound(Compound::from([("text".to_string(), Tag::String(text)), ("color".to_string(), Tag::String(format!("#{c:06X}")))])),
+            Ok(text) => components::of_json(&text.to_json()),
             Err(_) => {
                 world::log::warn(format!("战利品里的文字算不出来：{t}"));
                 t.clone()
@@ -691,8 +690,8 @@ impl P<'_> {
             "fill_player_head" => {
                 let who = Who::read(need(c, "entity")?)?;
                 Arc::new(move |e, mut i| {
-                    if i.is("player_head") && e.who(who) == Some(entity::EntityId::Player) {
-                        let name = entity::plain_name(e.c.cmds, e.c.host, entity::EntityId::Player);
+                    if let Some(p) = e.who(who).filter(|p| i.is("player_head") && p.is_player()) {
+                        let name = entity::plain_name(e.c.cmds, e.c.host, p);
                         i.set("minecraft:profile", Some(Tag::Compound(Compound::from([("name".to_string(), Tag::String(name))]))));
                     }
                     i
