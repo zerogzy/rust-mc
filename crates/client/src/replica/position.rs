@@ -45,6 +45,11 @@ pub enum Move {
 }
 
 impl Position {
+    /// 照做过的最后一次传送的编号：没变就是服务器没有挪过人。
+    pub fn last_teleport(&self) -> i32 {
+        self.teleport
+    }
+
     pub fn packet(&mut self, p: &Received) -> bool {
         let Some(t) = p.get::<ClientboundPlayerPosition>() else { return false };
         self.teleports.push(t.clone());
