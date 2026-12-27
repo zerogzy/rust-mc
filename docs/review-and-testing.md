@@ -35,7 +35,7 @@
   1. 本变更有只能在端到端测的场景（要真实 GPU、真实窗口），或者是阶段（M0、M1……）的收尾时：派子代理写端到端测试（截图自测脚本、跑分场景）。验证：能运行并产出截图或报告。放在统一审查之前，和功能代码一起审。
   2. 统一审查：按下文「审查循环」做功能审查和稳定性能审查，改动从提案提交算起（`git diff <提案提交>..HEAD`），量大时按模块拆给多个审查子代理。验证：本轮没有采纳的意见，或者采纳的都不改实现（见「审查循环」）。
   3. 用 merge 把最新的 main 合进分支，再跑全量测试。验证：全部通过。
-  4. 有端到端测试时：先在本机 `cargo build --release --workspace`（CI 编的 exe 不下载回来）：cargo 输出里有 `Compiling client` 的，看 `client.exe` 的修改时间是不是刚才（游戏开着时链接写不进去）；只有 `Finished` 的，exe 就是这份代码编的。再跑截图自测和跑分，影响性能的变更和 main 的数字对照。验证：截图符合规格，跑分没有超过规格写的退步范围（按测基线时定的判法，见「性能怎么判定」）。试玩自测（主代理做，见「什么时候跑什么」的端到端测试）。发现问题要改代码的，改完再过单项测试和审查。
+  4. 有端到端测试时：先拿到被测的这份代码编的 release exe，取 CI 编的或者在本机编，办法和核对见「什么时候跑什么」的命令「端到端」。再跑截图自测和跑分，影响性能的变更和 main 的数字对照。验证：截图符合规格，跑分没有超过规格写的退步范围（按测基线时定的判法，见「性能怎么判定」）。试玩自测（主代理做，见「什么时候跑什么」的端到端测试）。发现问题要改代码的，改完再过单项测试和审查。
   5. 收尾说明：向用户报告；用户确认后在分支上归档变更，再用 `git merge --no-ff` 合回 main；合并提交写明变更名、包含的功能、全量测试和端到端测试的结果（含跑分数字）、审查记录的位置。
 
 ## 测试
@@ -95,7 +95,11 @@
 - 命令（都在仓库根目录跑）：
   - 单项：改代码时 `cargo test -p <改动的 crate> --lib` 和 `cargo test -p <改动的 crate> --test scenario -- <能力>::`（点名测试程序，见上面「单项测试」的两档）；一组提交前 `cargo test -p <改动的 crate>`，场景测试在别的 crate 时加上 `cargo test -p <那个 crate> --test scenario -- <能力>::`；改了别的 crate 依赖的公开接口时，再加 `cargo check --workspace --all-targets`，并跑依赖它的 crate 里用到这个接口的测试
   - 全量基准：推分支跑 CI（release 编译和 `tools/ci/test.ps1 -Ci` 两个 job 同时跑），本机跑 `pwsh tools/ci/test.ps1 -Local`
-  - 端到端：先本机 `cargo build --release --workspace`（CI 编的不下载回来），有 `Compiling client` 的看 `client.exe` 的修改时间是不是刚才；再 `target\release\client.exe --offscreen ...`（测试视图 `--ui-test <名字>`、固定时间 `--time`、固定预设 `--preset`、输出 `--out`；跑分 `--bench <秒>`）
+  - 端到端（截图自测、总验收、跑分）：先拿到 exe，再跑。exe 一定要是被测的这份代码编的，两种来源都行：
+    - CI 编的：推分支，`pwsh tools/ci/fetch-exe.ps1 -Commit <被测提交的完整哈希>`。它等 CI 的 release 编完，下载，核对提交和 SHA256，摆到 `target\ci-exe\<哈希前 12 位>\`，打印怎么跑（客户端要带 `--game-dir`，`net_acceptance` 要设 `RMC_GAME_DIR`）；取不到就非 0 退出，不拿别的提交的代替。CI 只留 3 天。工作区里没提交的改动不在里面。带 `testmods` 特性的客户端和 examples CI 不编，要用就在本机编。
+    - 本机编的：`cargo build --release --workspace`，cargo 输出里有 `Compiling client` 的，看 `client.exe` 的修改时间是不是刚才（游戏开着时链接写不进去）；只有 `Finished` 的，exe 就是这份代码编的。
+    - 跑分比两个 exe 时，两边用同一种来源的：都是 CI 编的，或者都是本机编的。
+    - 跑：`client.exe --offscreen ...`（测试视图 `--ui-test <名字>`、固定时间 `--time`、固定预设 `--preset`、输出 `--out`；跑分 `--bench <秒>`）
 - 相关单项测试的认定：改动所在的 crate 的全部测试，加上当前能力的场景测试；改了公开接口的，加上依赖它的 crate 里引用这个接口的测试（用 `cargo tree -i <crate>` 找出依赖它的 crate，再 grep 出用到的地方）。
 - 测试资源清理：测试世界、临时目录一律 `rmc-test-<运行编号>-*`，放在系统临时目录或 `run/saves/` 下，测完自己删；只删 `rmc-test-` 前缀的、而且没有存活进程在用的。
 - 编译和游戏同时开着：客户端在跑时链接会失败，编译后看 exe 的时间戳确认真的更新了。不关用户开着的游戏。
@@ -143,7 +147,7 @@
   - 线不小于波动的两倍：产品配置的 exe 对 main，钉 P 核交替跑，比中位数。
   - 线不到波动的两倍：两边都用 codegen-units 1 + fat LTO 编（`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`、`CARGO_PROFILE_RELEASE_LTO=fat`，target 目录用 `rmc-test-` 前缀，测完删），交替跑，比中位数。这样判的是代码本身有没有变慢，不是玩家拿到的那个 exe；产品 exe 每次编出来布局都不一样，这部分控制不了。
 - 动了热路径的组做完就量：这一组提交后，只量它动到的那几项，按测基线时定的判法，和上一次量过的提交比（第一次和 main 比）；用 cgu1 + fat LTO 判的，上一次编好的 exe 留着接着用，不重编。数字记进 `bench.md`，写明两边的提交号。没过线就在这一组查，这时要查的只有这一组的提交。收尾的端到端照样完整跑一遍。量的时候照 `CLAUDE.md`：同一时间只跑一个基准，别的 worktree 不编译。原因：mod-registry 挖方块变慢是第 5 组引入的，到收尾跑分才发现，中间隔了 100 多个提交，要二分；上一个变更 mod-event-bus 的自然生成慢 3% 也是合并以后才发现的。
-- 两个 exe 交替跑分用 `tools/bench/bench.ps1`（`bench_hooks`、`client`）：钉 P 核、高优先级交替跑 N 轮，每次跑之前等机器空下来（没有 cargo、rustc 和别的 worktree 下的进程），客户端两边带同一个 `--preset 上次`；输出各自的中位数、逐轮配对的差和方向，能直接贴进 `bench.md`。用法见脚本开头。
+- 两个 exe 交替跑分用 `tools/bench/bench.ps1`（`bench_hooks`、`client`）：钉 P 核、高优先级交替跑 N 轮，每次跑之前等机器空下来（没有 cargo、rustc 和别的 worktree 下的进程），客户端两边带同一个 `--preset 上次`，两边的 exe 来源一样（都是 CI 编的或者都是本机编的）；输出各自的中位数、逐轮配对的差和方向，能直接贴进 `bench.md`。用法见脚本开头。
 - 查原因有上限：性能没过时返工，连续 3 次改动、每次都按定好的判法测过，和改前比差别都还在波动以内（看不出哪次有用），就停下报告用户：每次的数字、已经排除的原因、默认建议（比如"记进 `docs/待办.md`，先往下做"）。报告后用户不在时，先做后面不依赖这个结论的任务，不干等，也不接着试。
 
 ## 审查循环

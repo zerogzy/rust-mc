@@ -15,9 +15,9 @@ pub static ALL: &[&ModDef] = &[
     &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD, &pointblank::MOD,
 ];
 
-/// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
+/// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，和照 jar 移植的（Carry On）；不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26、12-28 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank"];
+pub static OPTIONAL: &[&str] = &["carryon", "real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {
@@ -57,6 +57,16 @@ pub fn start_with(only: Option<&[&str]>, extra: &[&'static ModDef], env: &Env) -
     world::old::choose(&mods.iter().map(|m| m.id).collect::<Vec<_>>())?;
     mods.extend(extra);
     modapi::build_all(&mods, env)?.install()
+}
+
+/// `--mods` 后面的模组 id 列表（逗号分隔）。一个 id 都没有（参数在命令行末尾、写成 `--mods ""`）时报错：
+/// 什么都不装又不提示，跑分对照时容易测错对象。
+pub fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
+    let v: Vec<&str> = s.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    if v.is_empty() {
+        return Err("--mods 后面要跟模组 id，用逗号分隔（例如 --mods incontrol）".into());
+    }
+    Ok(v)
 }
 
 /// `--mods` 选中的模组：`only` 为 None 时是 [`OPTIONAL`] 以外的全部；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。

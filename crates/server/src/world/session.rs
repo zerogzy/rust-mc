@@ -259,6 +259,11 @@ fn stand(g: &mut Game, me: Option<&PlayerData>, place: Place, terrain: &Terrain)
     // 模组挂在玩家上的数据和物品栏：跳到指定位置时也要恢复
     if let Some(p) = me {
         p.hand_back(g);
+        p.remount(g);
+        // 跳到别处的不带着坐骑，坐骑留在原来的地方
+        if matches!(place, Place::At(_) | Place::Bench(_)) {
+            g.ride = None;
+        }
     }
 }
 
@@ -298,7 +303,15 @@ pub struct Info<'a> {
 pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
-    let player = PlayerData::capture(&g.player, &g.inv);
+    let player = PlayerData::of(g);
+    // 有人骑着的坐骑写在骑手的文件里，不写进世界，不然再打开时多一只（`Entity.shouldBeSaved`）
+    let ridden: Vec<u32> = g.riders().map(|r| r.1).collect();
+    let mut aside = Vec::new();
+    for i in (0..g.mobs.list.len()).rev() {
+        if ridden.contains(&g.mobs.list[i].id) {
+            aside.push((i, g.mobs.list.remove(i)));
+        }
+    }
     let level = save::LevelData::capture(&g.lv, g.spawn);
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
     data.set_terrain(w.store_mut().terrain());
@@ -314,6 +327,9 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     data.border = g.lv.border.save();
     data.forceloads = g.lv.forceloads.iter().copied().collect();
     data.commands = Some(commands(g));
+    for (i, m) in aside.into_iter().rev() {
+        g.mobs.list.insert(i, m);
+    }
     // 生存、不允许是“没有这一项”读出来的样子，不写（见 `WorldData::allows_commands`）
     let on = g.allow_commands;
     data.allow_commands = (on || host_mode == Some(GameMode::Creative)).then_some(on);
@@ -368,13 +384,17 @@ pub fn join(sv: Option<&Save>, g: &mut Game, me: sim::commands::Me) -> Result<u3
     Ok(id)
 }
 
-/// 走一个人：关掉开着的容器，马上写他的存档（`PlayerList.remove`）。
-pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorld) {    let Some((who, file)) = g.as_player(id, |g| {
+/// 走一个人：关掉开着的容器，马上写他的存档，他骑着的坐骑跟着他走（`PlayerList.remove`）。
+pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorld) {
+    let Some((who, file, ride)) = g.as_player(id, |g| {
         g.close_container(w);
-        (uuid(g), PlayerFile::of(g))
+        (uuid(g), PlayerFile::of(g), g.ride.take())
     }) else {
         return;
     };
+    if let Some(m) = ride {
+        g.mobs.depart(m);
+    }
     g.leave(id);
     if let Some(s) = sv {
         s.put_player(who, file);

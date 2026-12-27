@@ -13,6 +13,7 @@ mod far_view;
 mod growing_mask;
 mod mod_resources;
 mod multi_player;
+mod spread_loading;
 mod vanilla_features;
 mod vanilla_features_far;
 mod vanilla_structures;

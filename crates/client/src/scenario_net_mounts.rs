@@ -155,3 +155,58 @@ fn 坐骑的位置不是数() {
     }
     assert!(s.lost, "应当断开");
 }
+
+/// Alice 断开、离开世界；断开之前的人和坐骑在哪。
+fn gone(server: &mut DedicatedServer, a: Remote) {
+    drop(a);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while person(server, |_| ()).is_some() {
+        assert!(std::time::Instant::now() < end, "Alice 一直没离开");
+        server.tick();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+// net-mounts / 坐骑跟着骑手走 / 骑着断线再进来
+#[test]
+fn 骑着断线再进来() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (a, deer) = mounted(&mut server, &home);
+    server.game_mut().mobs.list.iter_mut().find(|m| m.id == deer).unwrap().health = 9.0;
+    let at = there(&mut server, deer);
+    let others = server.game_mut().mobs.list.len() - 1;
+    gone(&mut server, a);
+    assert!(server.game_mut().mobs.get(deer).is_none(), "坐骑跟着人走");
+    assert_eq!(server.game_mut().mobs.list.len(), others);
+
+    let mut a = Remote::enter(&mut server, &home, Scheme::Quic);
+    a.wait(&mut server, "客户端知道自己骑着", |_, r| r.c.replica.entities.mounts.driving.is_some());
+    let deer = person(&mut server, |g| g.ride).unwrap().expect("服务器那边也骑着");
+    assert_eq!(a.c.game.ride, Some(deer));
+    let m = server.game_mut().mobs.get(deer).unwrap();
+    assert_eq!((m.kind, m.health), (Kind::Cow, 9.0));
+    assert!(m.pos.distance(at) < 0.1, "{at} → {}", m.pos);
+    assert_eq!(server.game_mut().mobs.list.len(), others + 1, "没有多出一只");
+    // 还能接着骑
+    let from = here(&a);
+    a.c.act(Act::Forward, true);
+    (0..40).for_each(|_| a.frame(&mut server));
+    assert!(here(&a).distance(from) > 2.0);
+    assert_eq!(a.c.replica.entities.mounts.pulls(), 0, "拉回过");
+}
+
+// net-mounts / 坐骑跟着骑手走 / 没骑着的不动
+#[test]
+fn 下来以后离开坐骑留下() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (mut a, deer) = mounted(&mut server, &home);
+    a.c.act(Act::Sneak, true);
+    a.wait(&mut server, "下来了", |s, _| person(s, |g| g.ride) == Some(None));
+    gone(&mut server, a);
+    assert!(server.game_mut().mobs.get(deer).is_some(), "坐骑还在");
+    let mut a = Remote::enter(&mut server, &home, Scheme::Quic);
+    a.settle(&mut server);
+    assert_eq!(person(&mut server, |g| g.ride), Some(None));
+}
