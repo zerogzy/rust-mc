@@ -6,20 +6,15 @@ from PIL import Image
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 OUT = "../../crates/client/data"
 ITEMS = "../../crates/assets/data"
+# Better Animal Models 是模组：零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里，不进图集）
+MOD = "../../mods/betteranimalmodels/data/models.txt"
+MOD_MODELS = ["Cow", "Pig", "Sheep", "Chicken", "Wolf", "Fox", "Cat"]
 
 # 名字: (文件, 取哪个函数, 会动的零件, 会藏起来的零件)
 Q = "lLeg01 lArm01 rLeg01 rArm01"
 H = "lHindLeg01 lForeleg01 rHindLeg01 rForeleg01"
 WING = "lWing01 rWing01 lLeg01 rLeg01"
-WOOL = "woolHead01 woolBody woolNeck woolRear woolFront lHindlegWool rHindlegWool lForelegWool lForelegWool02 rForelegWool lForelegWool3"
 MODELS = {
-    "cow": ("ModelNewCow", "createBodyLayer", f"head neck {Q}", ""),
-    "pig": ("ModelNewPig", "createBodyLayer", f"head {Q}", ""),
-    "sheep": ("ModelNewSheep", "createBodyLayer", f"neck head jawLower {H}", f"tail {WOOL}"),
-    "chicken": ("ModelNewChicken", "createBodyLayer", "head neck01 lLeg rLeg lWing rWing", ""),
-    "wolf": ("ModelNewWolf", "createBodyLayer", f"head neck torso tail01 {H}", ""),
-    "fox": ("ModelNewFox", "createBodyLayer", "body head neck lHindLeg01 lArm01 rHindLeg01 rArm01", ""),
-    "cat": ("ModelNewCat", "createBodyLayer", f"chest head tail01 {Q}", ""),
     "badger": ("ModelBadger", "createBodyLayer", Q, ""),
     "boar": ("ModelBoar", "createBodyLayer", f"head {Q}", ""),
     "blackbear": ("ModelBlackBear", "createBodyLayer", f"chest neck head lowerJaw {Q}", "upperTeeth"),
@@ -145,17 +140,41 @@ atlas.save(OUT + "/mobs.png", optimize=True)
 u16(len(at))
 for n, x, y, w, h in at: s8(n); u16(x); u16(y); u16(w); u16(h)
 
-u16(len(MODELS))
-tot = [0, 0]
-for name, (file, fn, moving, hidden) in MODELS.items():
+def load(name, file, fn):
+    """零件（转角是站着的）、按名字查的零件、别的姿势、源码"""
     src = open(f"来源/模型/{file}.java", encoding="utf8").read()
     ps = parts(body(src, fn))
     idx = {p["name"]: p for p in ps}
+    assert len(idx) == len(ps), (name, "零件重名")
     po = poses(name, src)
     stand = po.pop("stand", {})
     for k, v in stand.items():
         if k not in idx: print(name, "没有零件", k); continue
         idx[k]["rot"] = [a if b is None else b for a, b in zip(idx[k]["rot"], v)]
+    return ps, idx, po, src
+
+# ---- Better Animal Models 的模型 ----
+def words(*v): return " ".join(x if isinstance(x, str) else f"{x:.9g}" for x in v)
+lines = ["# tools/生物导出/导出.py 从 ModelNew*.java 生成，不要手改；格式见 src/model.rs"]
+for n in MOD_MODELS:
+    name = n.lower()
+    ps, idx, po, src = load(name, "ModelNew" + n, "createBodyLayer")
+    tex = re.search(r"LayerDefinition\.create\(\w+, (\d+), (\d+)\)", src)
+    lines.append(words("layer", name, tex[1], tex[2]))
+    for p in ps:
+        lines.append(words("part", p["name"], p["parent"] or "-", *p["pivot"], *p["rot"]))
+        for (o, s, g, uv, mir) in p["boxes"]: lines.append(words("box", *uv, *o, *s, g, int(mir)))
+    for pose_name, turns in po.items():
+        lines.append(words("pose", pose_name))
+        for k, r in turns.items():
+            lines.append(words("rot", k, *[a if b is None else b for a, b in zip(idx[k]["rot"], r)]))
+open(MOD, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
+print("模组的模型", len(MOD_MODELS), "行", len(lines))
+
+u16(len(MODELS))
+tot = [0, 0]
+for name, (file, fn, moving, hidden) in MODELS.items():
+    ps, idx, po, src = load(name, file, fn)
     move = set(moving.split()) | set(hidden.split())
     for v in po.values():
         for k, r in v.items():
