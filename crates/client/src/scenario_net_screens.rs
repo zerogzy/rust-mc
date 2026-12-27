@@ -376,7 +376,7 @@ fn 设置界面() {
     place(&mut server, AT, "machine_interface", filled("machine_interface", &[]));
     alice.open_page(&mut server, AT, Menu::Config(AT));
     place(&mut server, NEXT, "connector_redstone", filled("connector_redstone", &[]));
-    person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = st("screwdriver", 1));
+    person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = st("ie_screwdriver", 1));
     alice.open_page(&mut server, NEXT, Menu::Config(NEXT));
 }
 

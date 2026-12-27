@@ -828,7 +828,7 @@ impl Edits<'_> {
     /// Item.useOn：工具、骨粉、打火石、蜂巢。方块物品和桶另外走。
     pub fn use_item_on(&mut self, u: &Use, h: &mut Hand) -> Did {
         // ConnectorRedstoneBlockEntity / ConnectorProbeBlockEntity.screwdriverUseSide：开设置界面
-        if h.name() == "screwdriver" && crate::tech::ie::has_config(self.get(u.pos)) {
+        if h.name() == "ie_screwdriver" && crate::tech::ie::has_config(self.get(u.pos)) {
             return Did::Open(Menu::Config(u.pos));
         }
         let ok = self.item_inner(u, h);
@@ -859,7 +859,7 @@ impl Edits<'_> {
         {
             return r;
         }
-        if held == "screwdriver" && self.ie_screwdriver(u, h) {
+        if held == "ie_screwdriver" && self.ie_screwdriver(u, h) {
             return true;
         }
         // CoresampleItem.useOn：潜行放成岩芯样本方块

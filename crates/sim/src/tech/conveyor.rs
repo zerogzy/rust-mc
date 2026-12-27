@@ -714,7 +714,7 @@ impl Edits<'_> {
                 self.lv.mark(p);
                 true
             }
-            Conv::Extract if name == "screwdriver" => {
+            Conv::Extract if name == "ie_screwdriver" => {
                 let t = self.tech(p);
                 t.v[5] = (t.v[5] + 1) % EXTRACTION_SIZE.len() as i32;
                 let n = EXTRACTION_SIZE[t.v[5] as usize];

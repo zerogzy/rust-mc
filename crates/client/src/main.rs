@@ -4060,7 +4060,7 @@ impl App {
         if view.split(',').any(|v| v == "htoolbox") {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[1] = sim::item::Stack::named("apple", 3);
-            items[5] = sim::item::Stack::named("screwdriver", 1);
+            items[5] = sim::item::Stack::named("ie_screwdriver", 1);
             let tag = self.camera.game.lv.pack(items);
             let sel = self.camera.game.inv.selected;
             self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });

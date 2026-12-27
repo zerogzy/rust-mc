@@ -1497,7 +1497,7 @@ impl Interact {
         let make = |h: BlockHit| Use { pos: h.pos, face: dir_of(h.normal), point: h.point, inside: h.inside, yaw, pitch, shift };
         // MultiPlayerGameMode.performUseItemOn：潜行且手里有东西时不理会方块自己的反应
         // NeoForge：两只手的东西都 doesSneakBypassUse（空手算）就照样走方块的反应（沉浸工程的锤子、螺丝刀、勘探工具）
-        let bypass = |s: Option<Stack>| s.is_none_or(|s| matches!(s.name(), "hammer" | "screwdriver" | "survey_tools"));
+        let bypass = |s: Option<Stack>| s.is_none_or(|s| matches!(s.name(), "hammer" | "ie_screwdriver" | "survey_tools"));
         let skip = shift && (inv.selected_stack().is_some() || inv.offhand.is_some()) && !(bypass(inv.selected_stack()) && bypass(inv.offhand));
         let off_item = inv.offhand;
         for off in [false, true] {

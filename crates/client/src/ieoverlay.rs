@@ -85,7 +85,7 @@ fn time(g: &Gui, ticks: i32) -> String {
 /// 指着的方块的说明。`face` = 点中的面，`hit` = 点中的位置（相对方块）。
 pub fn block_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, face: usize, hit: glam::DVec3, held: Option<Stack>) -> Vec<Line> {
     let name = held.map_or("", |s| s.name());
-    let (hammer, screwdriver) = (name == "hammer", name == "screwdriver");
+    let (hammer, screwdriver) = (name == "hammer", name == "ie_screwdriver");
     let be = seen.get(p);
     let v = be.and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
     let prop = |k: &str| reg().get(id, k).unwrap_or("none");
