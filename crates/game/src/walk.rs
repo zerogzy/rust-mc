@@ -109,6 +109,12 @@ impl Walk {
         true
     }
 
+    /// 没骑着的一刻：晚到的坐骑位置、按过的潜行不留给下一次骑。
+    pub(crate) fn afoot(&mut self) {
+        self.reins.clear();
+        self.off = false;
+    }
+
     /// 坐骑的一刻：照他报的走，不对就拉回。`check` = 查不查走得太快。
     fn lead(&mut self, mobs: &mut Mobs, v: &impl View, id: u32, check: bool) {
         let Some(first) = mobs.get(id).map(|m| m.pos) else { return };

@@ -94,3 +94,16 @@ fn 没骑着却报() {
     assert_eq!(s.to(3.0), []);
     assert_eq!((s.at(), s.g.player.pos), (deer, me));
 }
+
+// net-mounts / 服务端检查坐骑的移动：下来以后才到的，再骑上同一只时不算
+#[test]
+fn 下来以后才到的不算() {
+    let mut s = Stage::new(true);
+    assert_eq!(s.to(1.5), []);
+    s.g.mobs.freeze = true;
+    s.g.ride = None;
+    assert_eq!(s.to(2.5), []);
+    s.g.ride = Some(s.deer);
+    assert_eq!(s.tick(), []);
+    assert_eq!(s.at(), FEET.with_x(1.5));
+}

@@ -344,7 +344,7 @@ impl Game {
     fn steer_tick<W: EditWorld>(&mut self, w: &W) {
         let Some(id) = self.ride else {
             if let Some(walk) = &mut self.walks {
-                walk.off = false;
+                walk.afoot();
             }
             return;
         };
