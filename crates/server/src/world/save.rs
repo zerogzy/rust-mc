@@ -554,6 +554,9 @@ pub struct PlayerData {
     /// 老存档没有：满血满饱食。
     #[serde(default)]
     vitals: Option<VitalsData>,
+    /// 骑着的坐骑（`ServerPlayer.saveParentVehicle`）：有人骑着的只写在这里，不写进世界（openspec 变更 acceptance-ride）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root_vehicle: Option<Box<MobData>>,
     /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rack: Vec<(usize, [i32; 3], u8)>,
@@ -795,6 +798,8 @@ impl PlayerData {
             },
             loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
             rack: inv.rack.iter().enumerate().filter_map(|(i, m)| m.map(|(p, k)| (i, p.to_array(), k))).collect(),
+            // 要看世界里的生物，由 `PlayerData::of` 填
+            root_vehicle: None,
             vitals: Some({
                 let v = &p.vitals;
                 VitalsData {

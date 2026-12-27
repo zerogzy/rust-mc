@@ -20,8 +20,9 @@ use std::path::PathBuf;
 use std::time::Instant;
 use world::{AIR, BlockId};
 
-const TEST_PACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../shaderpack/tests/data/测试包");
-const IMAGE_PACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../shaderpack/tests/data/图像包");
+/// 两个测试包都从仓库根目录算，找法见 [`crate::paths::Dirs::test_data`]。
+const TEST_PACK: &str = "crates/shaderpack/tests/data/测试包";
+const IMAGE_PACK: &str = "crates/shaderpack/tests/data/图像包";
 /// 后台编译时，一帧最多这么久（毫秒）：换包前自己量的最长一帧的倍数，和不管多快都允许的。
 const SLOWER: f32 = 4.0;
 const ALLOWED: f32 = 100.0;
@@ -42,13 +43,13 @@ pub(crate) fn prepare(a: &mut Args) {
     a.time.get_or_insert(if matches!(scene, "night" | "dig") { 17000.0 } else { 6000.0 });
     match pack {
         "switch" => return,
-        "test" => a.shaderpack = Some(TEST_PACK.into()),
-        "image" => a.shaderpack = Some(IMAGE_PACK.into()),
+        "test" => a.shaderpack = Some(crate::paths::test_data(TEST_PACK).to_string_lossy().into_owned()),
+        "image" => a.shaderpack = Some(crate::paths::test_data(IMAGE_PACK).to_string_lossy().into_owned()),
         "options" => {
             // 选项文件写在包的旁边，不能写进仓库：复制一份出来用
             let to = options_dir().join("测试包");
             let _ = std::fs::remove_dir_all(options_dir());
-            if let Err(e) = copy_dir(std::path::Path::new(TEST_PACK), &to) {
+            if let Err(e) = copy_dir(&crate::paths::test_data(TEST_PACK), &to) {
                 eprintln!("光影包视图：测试包复制不出来：{e}");
                 std::process::exit(1);
             }
@@ -252,7 +253,7 @@ impl App {
             }
             Step::Broken => {
                 if ready && waited > 20 && name.is_none() {
-                    next = Some((Step::Test, Some(TEST_PACK.to_string())));
+                    next = Some((Step::Test, Some(crate::paths::test_data(TEST_PACK).to_string_lossy().into_owned())));
                 }
             }
             Step::Test => {

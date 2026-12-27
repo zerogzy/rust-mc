@@ -85,6 +85,13 @@ impl Mobs {
         m
     }
 
+    /// 编号是 `id` 的跟着骑手离开世界（`Entity.RemovalReason.UNLOADED_WITH_PLAYER`）。
+    pub fn depart(&mut self, id: u32) {
+        if let Some(i) = self.find(id) {
+            self.take_out(i);
+        }
+    }
+
     /// 执行处理器交出的生物命令（`lv.mob_cmds`，mod-interaction-events design.md D11）：
     /// 持有 `Mobs` 的一方每刻在生物更新之前调（client 在 `take_census` 旁边，`modtest::Game::tick` 里）。没有命令时什么也不做。
     pub fn run_level_cmds(&mut self, lv: &mut crate::level::Level) {

@@ -118,7 +118,8 @@ fn 隔几刻才发一次位置() {
         let z = copy.mob(h.cow).expect("客户端应看得到牛").pos.z - h.d.p.pos.z;
         seen = copy.shown(1.0);
         if t > 6 {
-            assert!((z - at(t - 2)).abs() < 1e-6, "前提：第 {t} 刻画面上是两刻以前的，现在是 {z}");
+            // 网络上的位置取整到 1/4096 格（openspec 变更 net-vanilla-precision）；一刻挪 0.01 格，认得出是哪一刻
+            assert!((z - at(t - 2)).abs() <= 1.0 / 8192.0 + 1e-6, "前提：第 {t} 刻画面上是两刻以前的，现在是 {z}");
             assert_eq!(seen, (h.now() - 2) as f64, "说的时刻要和画面对得上");
         }
     }
