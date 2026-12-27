@@ -233,7 +233,7 @@ impl DedicatedServer {
             state.info(format!("WebSocket 听 {a}，路径 {}", state.properties.rmc_websocket_path));
         }
         Ok(DedicatedServer {
-            server: Server::new(listener, options).map_err(|e| StartError(e.to_string()))?,
+            server: Server::with_mods(listener, options, &setup.hooks).map_err(|e| StartError(e.to_string()))?,
             level,
             state,
             tick: tuning.tick,
