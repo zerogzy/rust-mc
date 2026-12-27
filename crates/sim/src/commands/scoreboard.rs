@@ -1,8 +1,8 @@
 //! 记分板，照原版 26.3 `world/scores/Scoreboard`（vanilla-commands design.md D1，commands-scoreboard D4～D6）。分数属于名字。
 //! 队伍在 `team.rs`，自己会变的准则在 `criteria.rs`。改动：统计类准则只记住名字；`list`、`below_name` 两个显示位置只记住。
 
-use super::component::Line;
 use super::team::Team;
+use crate::text::Text;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(rename_all = "snake_case")]
 pub enum NumberFormat {
     Blank,
-    Fixed(Line),
+    Fixed(Text),
     /// 样式里只认颜色。
     Styled(Option<u32>),
 }
@@ -20,11 +20,11 @@ pub enum NumberFormat {
 const SIDEBAR_DEFAULT: NumberFormat = NumberFormat::Styled(Some(0xFF5555));
 
 impl NumberFormat {
-    fn format(&self, v: i32) -> Line {
+    fn format(&self, v: i32) -> Text {
         match self {
-            NumberFormat::Blank => Line::default(),
+            NumberFormat::Blank => Text::default(),
             NumberFormat::Fixed(l) => l.clone(),
-            NumberFormat::Styled(c) => Line(vec![(v.to_string(), *c)]),
+            NumberFormat::Styled(c) => Text::from(v).tinted(*c),
         }
     }
 }
@@ -34,7 +34,7 @@ impl NumberFormat {
 pub struct Objective {
     pub criteria: String,
     /// 显示的名字。
-    pub display: Line,
+    pub display: Text,
     #[serde(default)]
     pub auto_update: bool,
     /// `integer`、`hearts`
@@ -59,7 +59,7 @@ struct Score {
     open: bool,
     /// 显示的名字，没有就是记分板里的名字。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    display: Option<Line>,
+    display: Option<Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     format: Option<NumberFormat>,
 }
@@ -78,15 +78,15 @@ pub struct Scoreboard {
 /// 侧边栏上要画的（`Hud.displayScoreboardSidebar`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sidebar {
-    pub title: Line,
+    pub title: Text,
     /// 从上到下的 (名字, 分数)。
-    pub lines: Vec<(Line, Line)>,
+    pub lines: Vec<(Text, Text)>,
 }
 
 /// 记分项里给玩家看的部分。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectiveShown {
-    pub display: Line,
+    pub display: Text,
     pub render: String,
     pub format: Option<NumberFormat>,
 }
@@ -95,7 +95,7 @@ pub struct ObjectiveShown {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScoreShown {
     pub value: i32,
-    pub display: Option<Line>,
+    pub display: Option<Text>,
     pub format: Option<NumberFormat>,
 }
 
@@ -165,7 +165,7 @@ impl Scoreboard {
     }
 
     /// 分数显示的名字；None 是清掉。
-    pub(crate) fn set_display(&mut self, holder: &str, objective: &str, display: Option<Line>) {
+    pub(crate) fn set_display(&mut self, holder: &str, objective: &str, display: Option<Text>) {
         self.entry(holder, objective).display = display;
     }
 
@@ -318,9 +318,12 @@ impl Scoreboard {
         rows.sort_by_cached_key(|(who, s)| (std::cmp::Reverse(s.value), who.to_lowercase()));
         rows.truncate(MAX_LINES);
         let lines = rows.into_iter().map(|(who, s)| {
-            let owner = s.display.clone().unwrap_or_else(|| who.clone().into());
-            let shown = self.team_of(who).map_or(owner.clone(), |t| t.1.format(&owner));
-            (shown, s.format.as_ref().or(o.format.as_ref()).unwrap_or(&SIDEBAR_DEFAULT).format(s.value))
+            let owner = s.display.clone().unwrap_or_else(|| who.into());
+            let shown = match self.team_of(who) {
+                Some(t) => t.1.format(owner),
+                None => owner,
+            };
+            (shown,s.format.as_ref().or(o.format.as_ref()).unwrap_or(&SIDEBAR_DEFAULT).format(s.value))
         });
         Some(Sidebar { title: o.display.clone(), lines: lines.collect() })
     }

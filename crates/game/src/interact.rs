@@ -233,7 +233,7 @@ pub struct Interact {
     pub wire: Option<Wire>,
     pub linking: Option<IVec3>,
     /// 快捷栏上方的提示（模组命令 Message）。
-    pub note: Option<String>,
+    pub note: Option<sim::hooks::command::Text>,
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
     pub pull: u8,
     pub bite: u32,

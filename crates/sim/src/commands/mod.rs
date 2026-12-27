@@ -82,7 +82,38 @@ pub const ARMOR_SLOT: usize = 36;
 pub const OFFHAND_SLOT: usize = 40;
 pub const ALL_SLOTS: usize = 41;
 
-/// 标题上的变化（`title` 命令）。文字带的是颜色 `0xRRGGBB`。
+/// 标题上的变化（`title` 命令）。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Titled {
+    Title(Text),
+    Subtitle(Text),
+    Actionbar(Text),
+    /// 淡入、停留、淡出的刻数。
+    Times(i32, i32, i32),
+    Clear,
+    /// 连时间也变回默认的。
+    Reset,
+}
+
+impl Titled {
+    /// 换成要画的：`show` 把文字变成字和颜色。
+    pub fn shown(&self, mut show: impl FnMut(&Text) -> (String, Option<u32>)) -> TitleCmd {
+        let mut line = |t: &Text, f: fn(String, Option<u32>) -> TitleCmd| {
+            let (s, c) = show(t);
+            f(s, c)
+        };
+        match self {
+            Self::Title(t) => line(t, TitleCmd::Title),
+            Self::Subtitle(t) => line(t, TitleCmd::Subtitle),
+            Self::Actionbar(t) => line(t, TitleCmd::Actionbar),
+            Self::Times(a, b, c) => TitleCmd::Times(*a, *b, *c),
+            Self::Clear => TitleCmd::Clear,
+            Self::Reset => TitleCmd::Reset,
+        }
+    }
+}
+
+/// 翻译好、要画出来的 [`Titled`]。文字带的是颜色 `0xRRGGBB`。
 #[derive(Clone, Debug, PartialEq)]
 pub enum TitleCmd {
     Title(String, Option<u32>),
@@ -119,14 +150,14 @@ pub trait Host {
     /// 玩家被传送了：位置已经改好。
     fn teleported(&mut self) {}
     /// 玩家的聊天栏多一行。
-    fn message(&mut self, text: String, color: Option<u32>);
-    fn title(&mut self, t: TitleCmd);
+    fn message(&mut self, text: Text);
+    fn title(&mut self, t: Titled);
     /// 给玩家打开这个对话框，None 是关掉。没有界面的宿主不用管。
     fn dialog(&mut self, _d: Option<std::sync::Arc<dialog::Dialog>>) {}
-    /// 语言键和参数变成字；没有这个键时返回键本身。
+    /// 语言键和参数变成字；没有这个键时返回键本身。只给写日志、文件和按名字找东西用，给玩家看的不翻译（net-text design.md D1）。
     fn translate(&self, key: &str, args: &[String]) -> String;
     /// 物品显示的名字。
-    fn item_name(&self, id: world::BlockId) -> String;
+    fn item_name(&self, id: world::BlockId) -> Text;
     /// 世界重生点。
     fn spawn_point(&self) -> DVec3;
     /// 掉在地上的物品（openspec 变更 commands-entity-data design.md D4）。默认是这局游戏没有掉落物。
@@ -199,17 +230,17 @@ pub trait Host {
         vec![(me.id(), me.name.clone())]
     }
     /// 往这个人的聊天栏加一行；这个人不在是 false。
-    fn send_to(&mut self, id: u128, text: String, color: Option<u32>) -> bool {
+    fn send_to(&mut self, id: u128, text: Text) -> bool {
         let here = self.players().iter().any(|p| p.0 == id);
         if here {
-            self.message(text, color);
+            self.message(text);
         }
         here
     }
     /// 在线的每个人聊天栏加一行（`PlayerList.broadcastSystemMessage`）。[`Self::message`] 只给轮到的那个人；
     /// 只有一个人的宿主两样一样。
-    fn broadcast(&mut self, text: String, color: Option<u32>) {
-        self.message(text, color);
+    fn broadcast(&mut self, text: Text) {
+        self.message(text);
     }
     /// 最多几个人（`PlayerList.getMaxPlayers`）；内嵌服务器是 8。
     fn player_limit(&self) -> i32 {
@@ -368,14 +399,19 @@ fn err(key: &'static str, args: &[&str]) -> CommandError {
     CommandError::new(Text::translatable(key, args))
 }
 
+/// 同 [`err`]，参数是文字。
+fn err_with(key: &'static str, args: Vec<Text>) -> CommandError {
+    CommandError::new(Text::with(key, args))
+}
+
 /// 查文字组件的写法（`ComponentSerialization.CODEC`），不合格时返回原因。
 pub(crate) fn check_text(t: &Tag) -> Result<(), String> {
     component::check(t, &mut tree::Missing::default())
 }
 
 /// 一叠东西的名字（`ItemStack.getHoverName`）。
-pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> String {
-    crate::components::name(s, &|key, args| host.translate(key, args)).map_or_else(|| host.item_name(s.id), |n| n.0)
+pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
+    crate::components::name_text(s).unwrap_or_else(|| host.item_name(s.id))
 }
 
 /// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方

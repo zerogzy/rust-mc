@@ -3,12 +3,13 @@
 use super::Res;
 use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
-use crate::commands::{component, err};
+use crate::commands::{component, err, err_with};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::slots::{MAIN_HAND, Place, entity_item};
 use crate::commands::source::Source;
 use crate::commands::stack_name;
 use crate::commands::tree::{Args, Node, arg, lit};
+use crate::hooks::command::{ChatFormatting, Text};
 
 pub fn node() -> Node {
     lit("enchant").then(arg("targets", Ty::ENTITIES).then(arg("enchantment", Ty::Enchantment).run(enchant).then(arg("level", Ty::Int(0, i32::MAX)).run(enchant))))
@@ -35,15 +36,17 @@ fn enchant(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 tally.add(Who::Entity(who), 1);
             }
             _ if !single => {}
-            (Some(i), None) => return Err(err("commands.enchant.failed.incompatible", &[&stack_name(c.host, &i)])),
-            _ if living => return Err(err("commands.enchant.failed.itemless", &[&c.name(who)])),
-            _ => return Err(err("commands.enchant.failed.entity", &[&c.name(who)])),
+            (Some(i), None) => return Err(err_with("commands.enchant.failed.incompatible", vec![stack_name(c.host, &i)])),
+            _ if living => return Err(err_with("commands.enchant.failed.itemless", vec![c.name(who)])),
+            _ => return Err(err_with("commands.enchant.failed.entity", vec![c.name(who)])),
         }
     }
-    // `Enchantment.getFullname`
-    let mut full = component::resolve(c, s, &e.description)?.0;
+    // `Enchantment.getFullname`：诅咒是红的，别的是灰的
+    let mut full = component::resolve(c, s, &e.description)?;
     if level != 1 || e.max_level != 1 {
-        full = format!("{full} {}", c.host.translate(&format!("enchantment.level.{level}"), &[]));
+        full = Text::joined(vec![full, " ".into(), Text::key(format!("enchantment.level.{level}"))]);
     }
-    tally.send(c, s, Some("commands.enchant.failed"), ["commands.enchant.success.single", "commands.enchant.success.multiple"], |who, _| vec![full.clone(), who.to_string()])
+    let curse = book.loot.tag("enchantment", "minecraft:curse").is_some_and(|t| t.contains(&id));
+    full = full.color(if curse { ChatFormatting::Red } else { ChatFormatting::Gray });
+    tally.send(c, s, Some("commands.enchant.failed"), ["commands.enchant.success.single", "commands.enchant.success.multiple"], |who, _| texts![&full, who])
 }

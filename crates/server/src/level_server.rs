@@ -20,7 +20,7 @@ use game::show::Show;
 use game::{Action, Game, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
-use protocol::game::chat::ClientboundPlayerInfoRemove;
+use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
 use protocol::game::chunk::{ServerboundChunkBatchReceived, ServerboundLevelChunkWanted, ServerboundLevelGeneratorReady};
 use protocol::{
     AnyPacket, ClientConnection, ClientEvent, ClientOptions, Component, ConnectionHandle, GameProfile, HANDSHAKE_VERSION, ProtocolError, Protocols, Received, ServerConnectionListener, ServerData,
@@ -368,16 +368,25 @@ impl Server {
     pub fn chat(&mut self, game: &mut Game) {
         let mut lines = Vec::new();
         let mut titles = Vec::new();
+        let mut hints = Vec::new();
         for p in self.players.iter().filter(|p| p.id.is_some()) {
             p.turn(game, |g| {
                 lines.append(&mut g.cmd.chat);
                 titles.append(&mut g.cmd.titles);
+                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
+                if !p.connection.is_memory_connection() {
+                    hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
+                    hints.extend(g.hands_on.note.take());
+                }
                 let toasts = g.cmd.engine.take_toasts();
                 if !toasts.is_empty() {
                     let _ = p.connection.send(crate::sync::advancement::write(toasts, &g.lv));
                 }
             });
-            let packets = lines.drain(..).map(|(text, color)| Arc::new(chat::system(chat::line(text, color))) as AnyPacket).chain(titles.drain(..).map(chat::title));
+            for h in hints.drain(..) {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&h), overlay: true });
+            }
+            let packets = lines.drain(..).map(|t| Arc::new(chat::system(chat::component(&t))) as AnyPacket).chain(titles.drain(..).map(|t| chat::title(&t)));
             for packet in packets {
                 // 发不出去的已经断了，下一刻会收到他离开的事件；下同
                 let _ = p.connection.send_any(packet.clone());

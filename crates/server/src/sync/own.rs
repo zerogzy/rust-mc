@@ -11,6 +11,7 @@ use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
 use sim::attribute::{Attrs, number, player_base};
+use sim::text::Text;
 use sim::gamerules::Rule;
 use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
@@ -89,12 +90,15 @@ fn attributes(now: &Attrs, was: &Attrs) -> Vec<AttributeSnapshot> {
     now.differs(was).into_iter().filter_map(one).collect()
 }
 
-/// 死亡消息。`dead` 是 `Vitals::dead`：语言键，冒号后面是谁打死的（生物种类；`@` 开头是玩家名，`=` 开头是名字本身）。
+/// 死亡消息。`dead` 是 `Vitals::dead`：语言键，冒号后面是谁打死的（生物种类；`@` 开头是玩家名，`=` 开头是名字本身，
+/// `~` 开头是文字组件）。
 pub fn death_message(dead: &str, victim: &str) -> Component {
     let (key, who) = dead.split_once(':').unwrap_or((dead, ""));
     let mut args = vec![Component::literal(victim)];
     if let Some(name) = who.strip_prefix(['@', '=']) {
         args.push(Component::literal(name));
+    } else if let Some(json) = who.strip_prefix('~') {
+        args.push(crate::chat::component(&serde_json::from_str::<Text>(json).unwrap_or_default()));
     } else if !who.is_empty() {
         let (ns, path) = who.split_once(':').unwrap_or(("minecraft", who));
         args.push(Component::Translatable { key: Cow::Owned(format!("entity.{ns}.{}", path.replace('/', "."))), args: Vec::new() });

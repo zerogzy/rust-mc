@@ -6,7 +6,7 @@
 //! 改了属性以后玩家走、跳、摔、挖、打变成什么样在 `crates/game/tests/scenario/player_attributes.rs`。
 
 use glam::DVec3;
-use modtest::commandhost::{CommandGame, text};
+use modtest::commandhost::{CommandGame, error_args, text};
 use sim::attribute::{Attribute, Attrs, SavedAttrs, TABLE};
 use sim::mob::ext::SavedExt;
 use sim::mob::{Kind, Mob};
@@ -47,7 +47,8 @@ fn says(g: &mut CommandGame, line: &str, want: i32, said: &str) {
 fn refuses(g: &mut CommandGame, line: &str, key: &str, args: &[&str]) {
     let o = g.run(line);
     let e = o.error.unwrap_or_else(|| panic!("{line} 没有报错：{:?}", o.results));
-    assert_eq!((e.key().unwrap_or(""), e.args().iter().map(String::as_str).collect::<Vec<_>>()), (key, args.to_vec()), "{line}");
+    let got = error_args(&e);
+    assert_eq!((e.key().unwrap_or(""), got.iter().map(String::as_str).collect::<Vec<_>>()), (key, args.to_vec()), "{line}");
 }
 
 /// `data get entity <谁> <路径>` 的反馈里的值。

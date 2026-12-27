@@ -61,8 +61,8 @@ pub struct Someone {
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
     pub me: sim::commands::Me,
-    pub chat: Vec<(String, u32)>,
-    pub titles: Vec<sim::commands::TitleCmd>,
+    pub chat: Vec<sim::hooks::command::Text>,
+    pub titles: Vec<sim::commands::Titled>,
     pub dialogs: Vec<Option<std::sync::Arc<sim::commands::dialog::Dialog>>>,
     /// 命令引擎里他的那一份：进度、学会的配方、附在谁身上看。
     pub own: sim::commands::Own,

@@ -10,7 +10,7 @@ use game::menu::{ContainerInput, HERE, SlotRef};
 use game::{Action, Game, NoHost, Out};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
-use sim::hooks::command::{CommandError, CommandSource, PermissionLevel};
+use sim::hooks::command::{CommandError, CommandSource, PermissionLevel, Text};
 use sim::hooks::{Attachments, Hooks};
 use sim::item::{Slot, Stack};
 use sim::player::{GameMode, Keys};
@@ -602,7 +602,7 @@ fn 开了飞行再死一次() {
     let (mut g, mut w) = game();
     assert!(!g.player.may_fly(), "前提：生存模式不能飞");
     run(&mut g, &mut w, "/fly");
-    assert_eq!(g.hands_on.note.as_deref(), Some("ftbessentials.flight.enabled"), "快捷栏上方的提示");
+    assert_eq!(g.hands_on.note, Some(Text::key("ftbessentials.flight.enabled")), "快捷栏上方的提示");
     assert!(g.player.may_fly());
     die_and_respawn(&mut g, &mut w);
     assert!(g.player.may_fly(), "重生以后仍然能飞");
@@ -613,7 +613,7 @@ fn 开了飞行再死一次() {
     // 飞着的时候关掉：马上不能飞
     g.player.flying = true;
     run(&mut g, &mut w, "/fly");
-    assert_eq!(g.hands_on.note.as_deref(), Some("ftbessentials.flight.disabled"));
+    assert_eq!(g.hands_on.note, Some(Text::key("ftbessentials.flight.disabled")));
     assert!(!g.player.may_fly() && !g.player.flying);
     tick(&mut g, &mut w);
     assert!(!g.player.may_fly(), "过一刻也不会又能飞");
@@ -624,7 +624,7 @@ fn 开了飞行再死一次() {
 fn 无敌重生后还在() {
     let (mut g, mut w) = game();
     run(&mut g, &mut w, "/god");
-    assert_eq!(g.hands_on.note.as_deref(), Some("ftbessentials.god_mode.enabled"));
+    assert_eq!(g.hands_on.note, Some(Text::key("ftbessentials.god_mode.enabled")));
     assert!(!g.player.hurt(Cause::Magic, 5.0), "开着时不受伤");
     die_and_respawn(&mut g, &mut w);
     assert!(!g.player.hurt(Cause::Magic, 5.0), "重生以后仍不受伤");
@@ -632,7 +632,7 @@ fn 无敌重生后还在() {
     tick(&mut g, &mut w);
     assert!(!g.player.hurt(Cause::Magic, 5.0), "重新打开以后仍不受伤");
     run(&mut g, &mut w, "/god");
-    assert_eq!(g.hands_on.note.as_deref(), Some("ftbessentials.god_mode.disabled"));
+    assert_eq!(g.hands_on.note, Some(Text::key("ftbessentials.god_mode.disabled")));
     tick(&mut g, &mut w);
     assert!(g.player.hurt(Cause::Magic, 5.0), "关掉以后会受伤");
 }

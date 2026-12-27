@@ -199,7 +199,7 @@ fn list(c: &mut CommandContext, places: &Places) {
     let origin = block_pos(c.source.actor.player.pos);
     for (name, p) in places {
         let args = vec![Text::literal(name.as_str()).color(ChatFormatting::Aqua), Text::Literal(p.distance(origin))];
-        c.send_success(Text::TranslatableWith { key: "ftbessentials.home.show_home", args });
+        c.send_success(Text::with("ftbessentials.home.show_home", args));
     }
 }
 

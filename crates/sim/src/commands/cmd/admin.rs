@@ -71,10 +71,10 @@ fn source_name(c: &Ctx, s: &Source) -> String {
 }
 
 /// `Player.getDisplayName`
-fn display_name(c: &Ctx, name: &str) -> String {
+fn display_name(c: &Ctx, name: &str) -> Text {
     match c.cmds.scoreboard.team_of(name) {
-        Some((_, t)) => format!("{}{name}{}", t.prefix, t.suffix),
-        None => name.to_owned(),
+        Some((_, t)) => t.format(name.into()),
+        None => name.into(),
     }
 }
 
@@ -104,9 +104,11 @@ fn profiles(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<NameAndId>> {
     }
 }
 
-/// 参数 `reason`；没写是空。
+/// 参数 `reason`；没写是空。封禁名单里存的是字，用服务端的语言（`getString`）。
 fn reason(c: &mut Ctx, s: &Source, a: &Args) -> Res<Option<String>> {
-    a.opt_message("reason").map(|m| c.message_text(s, m)).transpose()
+    let Some(m) = a.opt_message("reason") else { return Ok(None) };
+    let text = c.message_text(s, m)?;
+    Ok(Some(text.render(&|k, a| c.host.translate(k, a))))
 }
 
 /// `BanListEntry.getReasonMessage`
@@ -187,8 +189,8 @@ fn ban_ip(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     c.success_admins(s, "commands.banip.success", vec![text(&ip), reason_message(reason.as_deref())]);
     let count = hit.len() as i32;
     if count > 0 {
-        let names = hit.iter().map(|p| display_name(c, &p.1)).collect::<Vec<_>>().join(", ");
-        c.success_admins(s, "commands.banip.info", vec![text(&count.to_string()), Text::Literal(names)]);
+        let names = Text::list(hit.iter().map(|p| display_name(c, &p.1)));
+        c.success_admins(s, "commands.banip.info", texts![count, names]);
     }
     for (id, _) in hit {
         self::server(c)?.disconnect(id, Text::translatable("multiplayer.disconnect.ip_banned", &[]));
@@ -209,7 +211,7 @@ fn ban_list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     for b in &list {
         let args = vec![text(&b.name), text(&b.source), reason_message(b.reason.as_deref())];
-        c.tell_success(s, Text::TranslatableWith { key: "commands.banlist.entry", args });
+        c.tell_success(s, Text::with("commands.banlist.entry", args));
     }
     Ok(list.len() as i32)
 }
@@ -246,7 +248,10 @@ fn deop(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn kick(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let targets = players(c, s, a, "targets")?;
-    let reason = reason(c, s, a)?.map_or_else(|| Text::translatable("multiplayer.disconnect.kicked", &[]), Text::Literal);
+    let reason = match a.opt_message("reason") {
+        Some(m) => c.message_text(s, m)?,
+        None => Text::translatable("multiplayer.disconnect.kicked", &[]),
+    };
     let lan = c.host.published().is_some();
     if !lan && !c.host.server().is_some_and(|h| h.is_published()) {
         return fail("commands.kick.singleplayer.failed");
@@ -259,7 +264,7 @@ fn kick(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             continue;
         }
         server.disconnect(who.id, reason.clone());
-        let name = Text::Literal(display_name(c, &who.name));
+        let name = display_name(c, &who.name);
         c.success_admins(s, "commands.kick.success", vec![name, reason.clone()]);
         count += 1;
     }
@@ -369,7 +374,7 @@ fn transfer(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let (host, port) = (text(host), text(&port.to_string()));
     match targets.as_slice() {
-        [one] => c.success_admins(s, "commands.transfer.success.single", vec![Text::Literal(display_name(c, &one.name)), host, port]),
+        [one] => c.success_admins(s, "commands.transfer.success.single", vec![display_name(c, &one.name), host, port]),
         many => c.success_admins(s, "commands.transfer.success.multiple", vec![text(&many.len().to_string()), host, port]),
     }
     Ok(targets.len() as i32)

@@ -114,11 +114,12 @@ impl Gui {
         }
         let color = if s.toast.frame == Frame::Challenge { 0xFF_88FF } else { 0xFF_FF00 };
         let kind = self.tr(&format!("advancements.toast.{}", s.toast.frame.name()));
-        let lines = self.wrap(&s.toast.title, WRAP);
+        let (title, base) = self.shown(&s.toast.title);
+        let lines = self.wrap_coded(&title, WRAP);
         let x0 = x + 30.0;
         if let [line] = lines.as_slice() {
             self.text(cv, &kind, x0, y + 7.0, 0xFF00_0000 | color, false);
-            self.text(cv, line, x0, y + 18.0, 0xFFFF_FFFF, false);
+            self.coded(cv, line, x0, y + 18.0, base, false);
         } else if s.full < KIND_FOR {
             let a = (((KIND_FOR - s.full) as f32 / FADE).clamp(0.0, 1.0) * 255.0) as u32;
             self.text(cv, &kind, x0, y + 11.0, a << 24 | color, false);
@@ -126,7 +127,7 @@ impl Gui {
             let a = (((s.full - KIND_FOR) as f32 / FADE).clamp(0.0, 1.0) * 252.0) as u32;
             let top = y + SIZE[1] / 2.0 - (lines.len() * 9 / 2) as f32;
             for (i, line) in lines.iter().enumerate() {
-                self.text(cv, line, x0, top + i as f32 * 9.0, a << 24 | 0xFF_FFFF, false);
+                self.coded(cv, line, x0, top + i as f32 * 9.0, a << 24 | (base & 0xFF_FFFF), false);
             }
         }
         if let Some(icon) = s.toast.icon {

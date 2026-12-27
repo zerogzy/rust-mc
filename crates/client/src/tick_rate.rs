@@ -8,6 +8,7 @@
 use crate::camera::Controller;
 use crate::interact::EditWorld;
 use ::game::step::{Budget, Ticked};
+use sim::text::Text;
 use std::time::Duration;
 
 /// 一帧里补跑世界最多花这么久，免得画面卡住。
@@ -36,10 +37,8 @@ impl Controller {
         // 跟不上就不追了
         self.rate.owed = owed.min(rate);
         if let Some((per_second, per_tick)) = self.game.lv.tick.report.take() {
-            let words = &self.game.cmd.words;
-            let key = "commands.tick.sprint.report";
-            let text = crate::commands::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), &[per_second.to_string(), per_tick]);
-            self.game.cmd.chat.push((text, crate::gui::chat::WHITE));
+            let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];
+            self.game.cmd.chat.push(Text::with("commands.tick.sprint.report", args));
         }
     }
 

@@ -45,7 +45,7 @@ impl Hud {
         let value = |p: f32| (p.clamp(0.0, 1.0) * FULL as f32) as i32;
         if let BossEventOperation::Add(b) = &e.operation {
             self.bars.retain(|b| b.id != id);
-            let name = scoreboard::line(&b.name);
+            let name = server::chat::text(&b.name);
             self.bars.push(BossBar { id, name, color: b.color as usize, style: b.overlay as usize, value: value(b.progress), max: FULL, visible: true, players: Vec::new() });
             return;
         }
@@ -54,7 +54,7 @@ impl Hud {
         match &e.operation {
             BossEventOperation::Remove => _ = self.bars.remove(k),
             BossEventOperation::UpdateProgress(p) => b.value = value(*p),
-            BossEventOperation::UpdateName(n) => b.name = scoreboard::line(n),
+            BossEventOperation::UpdateName(n) => b.name = server::chat::text(n),
             BossEventOperation::UpdateStyle(color, overlay) => (b.color, b.style) = (*color as usize, *overlay as usize),
             // 变暗、起雾这些没有画
             BossEventOperation::Add(_) | BossEventOperation::UpdateProperties(_) => {}
