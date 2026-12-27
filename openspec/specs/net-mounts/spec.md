@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change net-mounts. Update Purpose after archive.
+规定联机时谁骑着谁怎么告诉客户端，自己驾驶的坐骑怎么在客户端走、服务端怎么检查，检查不过时怎么拉回，让骑手按键马上有反应而作弊的位置不被采用。
 
 ## Requirements
 
