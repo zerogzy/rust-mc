@@ -34,7 +34,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use menu::show_menu;
 pub use mob::{flush_dropped, wrapped_goal};
-pub use people::{riding, set_riding};
+pub use people::{follows, riding, set_riding};
 pub use vm::Info;
 
 /// [`load`] 的选项。

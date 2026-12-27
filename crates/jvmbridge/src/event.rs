@@ -69,16 +69,25 @@ const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Pr
 fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
     r.on::<LevelLoad>(Prio::First, |ev, _| {
+        if people::following() {
+            return;
+        }
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
         people::new_world();
         crate::seat::clear();
     });
     crate::seat::listen(r);
     r.on::<PlayerTick>(Prio::First, |ev, _| {
-        LAST_TICK.store(ev.tick, Ordering::Relaxed);
+        if !people::following() {
+            LAST_TICK.store(ev.tick, Ordering::Relaxed);
+        }
         people::tick(ev.tick);
     });
-    r.on::<PlayerClone>(Prio::First, |ev, _| people::replace_later(ev.original_pos));
+    r.on::<PlayerClone>(Prio::First, |ev, _| {
+        if !people::following() {
+            people::replace_later(ev.original_pos);
+        }
+    });
 }
 
 // ---------------- 进 JVM ----------------
@@ -126,7 +135,7 @@ impl Sub {
         let mut w = EventWorld::new(ctx, actor);
         let r = vm::get().ok_or("JVM 没有启动".to_string()).and_then(|vm| {
             let c = class(vm)?;
-            people::sync(vm)?;
+            let _held = people::sync(vm)?;
             crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
             let _in = context::enter(Frame::event(&mut w));
             // SAFETY：这个全局引用就是一个类，一直有效
@@ -239,7 +248,12 @@ pub fn subscribe(r: &mut Registrar, id: &'static str, first: bool) -> Result<(),
 
 fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
     match s.kind {
-        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| s.tick(ctx, ev.actor, ev.tick)),
+        // 桥里每个玩家只有服务端那一个对象，跟着的线程再发一次，模组一刻就收到两次
+        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| {
+            if !people::following() {
+                s.tick(ctx, ev.actor, ev.tick);
+            }
+        }),
         Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)))),
         Kind::Drops => r.on::<BlockDrops>(prio, move |ev, ctx| {
             let mut ints = at(ev.pos, ev.state);

@@ -37,6 +37,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -50,6 +51,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -101,7 +103,9 @@ public class PlayersMod {
 
     static final DeferredBlock<MarkerBlock> MARKER = block("marker", MarkerBlock::new);
     static final DeferredBlock<Block> BELL = block("bell", Block::new);
-    static final DeferredBlock<MeterBlock> METER = block("meter", MeterBlock::new);
+    static final DeferredBlock<LensBlock> LENS = block("lens", LensBlock::new);
+    static final DeferredBlock<EchoBlock> ECHO = block("echo", EchoBlock::new);
+    static final DeferredBlock<MeterBlock> METER =block("meter", MeterBlock::new);
     static final DeferredBlock<StoolBlock> STOOL = block("stool", StoolBlock::new);
     static final DeferredBlock<CabinetBlock> CABINET = block("cabinet", CabinetBlock::new);
     static final DeferredBlock<CabinetBlock> PANTRY = block("pantry", CabinetBlock::new);
@@ -124,6 +128,8 @@ public class PlayersMod {
 
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener(PlayersMod::clicked);
+        // 重生时说 "clone p1"
+        bus.addListener((PlayerEvent.Clone e) -> say("clone " + who(e.getEntity())));
         bus.addListener((ServerTickEvent.Pre e) -> Ticks.serverPre++);
         bus.addListener((ServerTickEvent.Post e) -> Ticks.serverPost++);
         bus.addListener((LevelTickEvent.Pre e) -> Ticks.levelPre++);
@@ -146,6 +152,57 @@ public class PlayersMod {
                     + " riding=" + p.isPassenger() + " menu=" + p.hasContainerOpen());
         } else if (state.is(BELL.get()) && p instanceof ServerPlayer player) {
             ring(player, (ServerLevel) e.getLevel(), e.getPos());
+        } else if (state.is(LENS.get())) {
+            String first = look(p);
+            linger();
+            say("peek " + e.getPos().getX() + " " + first + " " + look(p));
+        }
+    }
+
+    /** "p1 m2 minecraft:stick"：谁、开着哪个菜单（没开是 m0）、主手拿着什么。桥换成了别人的话，他的手上读出来是空的。 */
+    private static String look(Player p) {
+        int menu = p.containerMenu instanceof CabinetMenu m ? m.number : 0;
+        return who(p) + " m" + menu + " " + p.getMainHandItem().getItem();
+    }
+
+    /** 磨蹭 50 微秒，让别的线程有机会插进来。 */
+    private static void linger() {
+        long end = System.nanoTime() + 50_000L;
+        while (System.nanoTime() < end) {
+            Thread.yield();
+        }
+    }
+
+    /**
+     * 右键：监听说 "peek 4 p1 m2 minecraft:stick p1 m2 minecraft:stick"（方块的 x，开头看到的，磨蹭以后看到的），
+     * 方块回调说一样的 "lens …"，中间还把上面一格换成新的 echo。
+     */
+    static class LensBlock extends Block {
+        LensBlock(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected InteractionResult useItemOn(
+                ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            String first = look(player);
+            level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(pos.above(), ECHO.get().defaultBlockState(), 3);
+            linger();
+            say("lens " + pos.getX() + " " + first + " " + look(player));
+            return InteractionResult.SUCCESS;
+        }
+    }
+
+    /** 放下时说 "echo 4"（x）。从 lens 的回调里放下的话，是在那次回调里面又进来一次。 */
+    static class EchoBlock extends Block {
+        EchoBlock(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+            say("echo " + pos.getX());
         }
     }
 
