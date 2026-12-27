@@ -56,7 +56,7 @@ exe 旁边 `shaders\`、`rules\` 都在才用那里的，否则都用源码目�
 
 客户端刷新后会写回新令牌，所以启动器下次启动前要先把文件读回来，不能拿自己存的旧令牌盖掉。这条写进规格，给启动器那边照着做。
 
-`Login::load`、`save` 不改。加测试守住字段名，免得以后改了格式启动器跟着坏。
+`Login::load` 只改一处：`profile.id` 不带连字符也认，账号服务器和启动器都是这么写的。`save` 不改。加测试守住字段名，免得以后改了格式启动器跟着坏。
 
 ### D5 清单放在 `compat/verified.json`
 
@@ -70,6 +70,7 @@ exe 旁边 `shaders\`、`rules\` 都在才用那里的，否则都用源码目�
   "file": { "name": "appleskin-neoforge-mc26.3-3.0.10.jar", "size": 80755, "sha1": "…", "sha512": "…" },
   "install": { "dir": "mods", "name": "appleskin-neoforge-mc26.3-3.0.10.jar" },
   "support": "native",
+  "mod": "appleskin",
   "test": { "file": "crates/client/src/scenario_appleskin.rs", "name": "icons_from_jar" }
 }
 ```
@@ -77,6 +78,7 @@ exe 旁边 `shaders\`、`rules\` 都在才用那里的，否则都用源码目�
 - 认文件靠哈希和 `version` 编号。`number` 只用来显示：Macaw's Roofs 的文件名是 2.3.3，Modrinth 上写的是 2.3.2。
 - `curseforge` 是 `{ "project": 数字, "file": 数字 }`，可以没有。接口要密钥，现在一项都没有。
 - `support`：`native` 是有 Rust 移植版，`bridge` 是走兼容桥（要 Java 25，启动器据此提示），`data` 是只有数据。
+- `mod`：移植版在 `modlist::ALL` 里的 id，只有 `native` 的有。启动器用它写 `--mods`：只启用装了 jar 的移植版，加上不靠 jar 的 `incontrol`。不写 `--mods` 时没装 jar 的移植版也会启用，方块、物品全是缺失贴图。Macaw's Furniture 的移植版只有 96 个柜台，所以标 `bridge`、不写 `mod`，整个 jar 走兼容桥。
 - `format` 只在旧的启动器会读错时才加一。加新字段不加；启动器不认识的字段忽略，`format` 比它认识的大时用内嵌的那份。
 - 数据包的 `install.name` 以 `.zip` 结尾：世界的 `datapacks` 不收 `.jar`。只改名字，内容不动。
 
@@ -96,7 +98,7 @@ exe 旁边 `shaders\`、`rules\` 都在才用那里的，否则都用源码目�
 | 文件 | 补的测试 | 看什么 |
 |---|---|---|
 | Carry On 2.12.4 | `mods/carryon/tests/integration/jar_carryon.rs` | jar 认得出、版本等于移植时对照的 `2.12.4`、没有因为 Mixin 被拿掉、语言文件读得到 |
-| Mouse Tweaks 2.31 | `mods/mousetweaks/tests/integration/jar_mousetweaks.rs` | 同上，版本 `2.31` |
+| Mouse Tweaks 2.31 | `mods/mousetweaks/tests/integration/jar_mousetweaks.rs` | 同上，版本 `2.31`；这个 jar 没有语言文件，改看设置界面的文字和配置键在 jar 的类里都有 |
 | BSL 10.1.10 | `crates/shaderpack/tests/integration/jar_shaderpack_verified.rs` | 从 zip 读、默认选项下全部程序翻译得过 |
 | Complementary Reimagined r5.10.1 | 同上 | 同上 |
 
@@ -104,9 +106,17 @@ exe 旁边 `shaders\`、`rules\` 都在才用那里的，否则都用源码目�
 
 ### D8 别的线怎么加一项
 
-`compat/README.md` 写三步：写好读这个文件的本机测试并登记进 `test.ps1`；跑 `tools/compat/entry.ps1 <文件> <类别>`，它按文件的 sha512 查 Modrinth，打印填好的一项；补上 `support` 和 `test`，跑 D6 的两组测试。
+`compat/README.md` 写三步：写好读这个文件的本机测试并登记进 `test.ps1`；跑 `tools/compat/entry.ps1 <文件> <类别> <支持方式> <测试源文件> <测试函数>`，它按文件的 sha512 查 Modrinth，打印填好的一项；`native` 的自己补上 `mod`；贴进清单，跑 D6 的两组测试。
 
 脚本查不到这个哈希时非 0 退出，不拿文件名去猜。
+
+### D9 `--log`：客户端自己写日志文件
+
+启动器不能用管道接客户端的输出：玩家玩着玩着把启动器关了，管道就断了，`println!` 写不出去会 panic，游戏跟着没了。所以让客户端自己写进文件，启动器只在出错时读文件的末尾。
+
+做法是启动最前面打开文件，用 `SetStdHandle` 换掉标准输出和标准错误的句柄。Rust 标准库每次写都重新取句柄，所以现有的 `println!`、`eprintln!` 和 panic 的信息不用改就都进文件。JVM 和驱动自己打印的不一定进得来。
+
+只做 Windows；别的平台给一条警告，照旧写到标准输出。
 
 ## Risks / Trade-offs
 

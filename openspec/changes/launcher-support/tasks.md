@@ -10,7 +10,8 @@
 - [ ] 1.2 场景测试 `crates/client/src/scenario_game_directory.rs`：「指定游戏目录」四个场景、「漏写目录」、「单独指定的目录优先」、「程序自带的数据」两个场景，都直接调 `Dirs::new`，「目录还没有」调建目录的那一步。验证：能编译，因为没实现而失败。
 - [ ] 1.3 实现 `Dirs`；`paths.rs` 的自由函数、`packswap.rs`、`shaderpacks.rs` 三处、`modconfig.rs` 改成从它取；`main.rs` 的 `client()` 最前面调 `paths::init`，`parse_args` 跳过 `--game-dir` 的值；天空贴图写不进去时写日志。验证：1.2 全部通过，`scenario_mod_config` 照旧通过。
 - [ ] 1.4 单元测试（守门）：`crates/client/src` 里除 `paths.rs` 和测试外没有自己拼 `run` 的代码。验证：通过；把一处改回旧写法时失败。
-- [ ] 1.5 自查、提交。验证：CI 在这个提交上通过。
+- [ ] 1.5 `--log`（design.md D9）：`logfile.rs`，`main()` 最前面调。场景测试 `scenario_log_file.rs` 写「输出写进文件」三个场景。验证：先因为没实现而失败，实现后通过。
+- [ ] 1.6 自查、提交。验证：CI 在这个提交上通过。
 
 ## 2. 兼容桥的 Java
 

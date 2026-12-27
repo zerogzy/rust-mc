@@ -71,6 +71,25 @@ exe 所在目录里 `shaders` 和 `rules` 两个目录都有时，着色器和�
 - **WHEN** 没有设 `RMC_JAVA_HOME`，游戏目录的 `java-home.txt` 写着目录 `J`
 - **THEN** 找的第一个位置是 `J`，第二个是游戏目录里的 `jre`
 
+### Requirement: 输出写进文件
+
+命令行 `--log <文件>` SHALL 把标准输出和标准错误都写进这个文件，每次启动从头写，上级目录不存在时建出来；相对路径按启动时的当前目录算。没有这个参数时 SHALL 照旧写到标准输出和标准错误。`--log` 后面没有文件时 SHALL 启动失败。
+
+#### Scenario: 写进文件
+
+- **WHEN** 命令行带 `--log <临时目录>/logs/client.log`，`logs` 还不存在，程序往标准输出和标准错误各写一行
+- **THEN** 两行都在这个文件里，编码是 UTF-8
+
+#### Scenario: 再启动一次
+
+- **WHEN** 同一个文件里有上一次启动写的内容
+- **THEN** 文件里只有这一次写的
+
+#### Scenario: 漏写文件
+
+- **WHEN** 命令行最后一个参数是 `--log`，或者它后面跟的是另一个以 `--` 开头的参数
+- **THEN** 解析返回错误，里面含有 `--log`
+
 ### Requirement: 启动器交账号
 
 客户端启动时 SHALL 认启动器写在游戏目录里的 `account.json`。必须有的字段是 `server`、`serverName`、`username`、`accessToken`、`clientToken`、`skinDomains`（字符串数组）和 `profile`（`id`、`name`）；`skinKey`、`address`、`profile.textures`、`profile.signature` 可以没有。`profile.id` 带不带连字符都认。
