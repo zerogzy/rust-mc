@@ -1,16 +1,26 @@
-//! 精妙背包的界面在权威一侧的规则（openspec 变更 menu-actions D5）：StorageContainerMenuBase 的点格子、各升级页的格子和按钮、存储设置。
-//! 格子数量是 u32（堆叠升级），格子编号另起一套，不并进 [`super::Container`]。两端分开时点格子换成容器点击包，按钮换成精妙背包自己的包。
+//! 背包界面的规则：StorageContainerMenuBase 的点格子、各升级页的格子和按钮、存储设置。两端跑同一份：服务端的算数，
+//! 客户端先照着算一遍免得要等，服务端的结果来了就换掉（[`crate::net`]）。
+//! 格子数量是 u32（堆叠升级），所以不用引擎的菜单。
 
-use super::recipe::forge;
-use super::{Fx, UiOut};
-use crate::inventory::{Inventory, Slot, Stack, max_stack};
-use crate::pack_work::{Where, bucket_fluid};
-use sim::backpack::{self as bp, Filter, Info, Kind, Pack, Upgrade, flag, num};
-use sim::level::Level;
-use sim::rules::rules;
+use crate::packs::{self as bp, Filter, Info, Kind, Pack, Packs, Refusal, Upgrade, flag, num};
+use crate::work::{Where, add, bucket_fluid};
+use modapi::building::sim::anvil::forge;
+use modapi::building::sim::item::{max_stack, name};
+use modapi::{PlayerItems, Slot, Stack, rules};
+use serde::{Deserialize, Serialize};
+
+/// 点了以后引擎要做的事。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fx {
+    /// 扔出去。
+    Throw(Stack),
+    /// 换升级卡：成了，或者为什么不让换（离不开堆叠升级、装不下……）。
+    Upgrade(Result<(), Refusal>),
+    Sound(&'static str),
+}
 
 /// 背包界面里的一格。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Cell {
     /// 背包第几格。
     Pack(usize),
@@ -29,7 +39,7 @@ pub enum Cell {
 }
 
 /// 升级页上的按钮。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Button {
     /// 0 允许/阻止 1 加上“匹配背包已有” 2 加上“匹配容器已有”。
     Type(u8),
@@ -56,7 +66,7 @@ pub enum Button {
 }
 
 /// 存储设置里能点格子的页。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Setting {
     /// 物品展示。
     Display,
@@ -65,7 +75,7 @@ pub enum Setting {
 }
 
 /// 背包界面上做的事。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PackAct {
     /// 点一格。`right` = 右键。
     Click(Cell, bool),
@@ -87,8 +97,8 @@ pub enum PackAct {
     Throw(bool),
     /// 手上拿着的放回物品栏（进设置界面时）。
     PutBack,
-    /// 整理。带着每样东西显示的名字（按名字排要用，翻译在界面一侧）。
-    Sort(Vec<(Stack, String)>),
+    /// 整理。带着每格东西显示的名字（按名字排要用，翻译在界面一侧）。
+    Sort(Vec<(u16, String)>),
     /// 换一种整理方式。
     SortBy,
     /// 物品栏 → 背包；真 = 只搬背包里已经有的。
@@ -110,7 +120,7 @@ pub enum PackAct {
     Name { text: String, plain: String },
     /// 切石选了第几个（从 1 起）。
     Recipe(i64),
-    /// 拿着桶点储罐（`Level::upgrades` 里第几份）。
+    /// 拿着桶点储罐（[`Packs::upgrades`] 里第几份）。
     Tank(usize),
     /// 存储设置：在哪页上点了哪格，右键 = 取消。
     Setting(Setting, usize, u16),
@@ -126,6 +136,9 @@ pub const NO_KEEP_TAB: u32 = 2;
 /// 关界面时不记搜索词（默认记着）。
 pub const NO_KEEP_SEARCH: u32 = 4;
 
+/// [`PackAct::Target`] 最大的：0 任意处、1 主手、2 副手、3～11 快捷栏第几格。
+pub const TARGET_MAX: u8 = 11;
+
 pub fn has_tab(k: Kind) -> bool {
     !matches!(k, Kind::Stack | Kind::Everlasting)
 }
@@ -136,12 +149,12 @@ pub struct Open {
     /// 第几个升级格。
     pub k: usize,
     pub info: Info,
-    /// `Level::upgrades` 里第几份。
+    /// [`Packs::upgrades`] 里第几份。
     pub u: usize,
 }
 
 /// 开着哪一页。
-pub fn open_tab(lv: &Level, pack: usize) -> Option<Open> {
+pub fn open_tab(lv: &Packs, pack: usize) -> Option<Open> {
     let p = &lv.backpacks[pack];
     let t = p.tab as usize;
     p.installed()
@@ -150,7 +163,7 @@ pub fn open_tab(lv: &Level, pack: usize) -> Option<Open> {
 }
 
 /// 打开界面时：装着的卡都有自己的设置（老存档里的卡、创造模式拿的卡）。
-pub fn prepare(lv: &mut Level, pack: usize) {
+pub fn prepare(lv: &mut Packs, pack: usize) {
     for k in 0..lv.backpacks[pack].upgrades.len() {
         if let Some(mut s) = lv.backpacks[pack].upgrades[k] {
             if bp::upgrade_info(s.id).is_some() {
@@ -180,13 +193,13 @@ fn real(kind: Kind) -> usize {
 
 /// 这格能不能放这件东西（各个容器的 isItemValid）。None = 只能拿。
 fn accepts(kind: Kind, i: usize, s: &Stack) -> Option<bool> {
-    let name = sim::item::name(s.id);
+    let id = name(s.id);
     match (kind, i) {
         (Kind::Smelting | Kind::AutoSmelting, 0) => Some(rules().smelt(s.id).is_some()),
         (Kind::Smelting | Kind::AutoSmelting, 1) => Some(rules().fuel(s.id) > 0),
         (Kind::Smelting | Kind::AutoSmelting, _) => None,
         (Kind::Tank, 0) => Some(bucket_fluid(s.id).is_some()),
-        (Kind::Tank, 1) => Some(name == "bucket"),
+        (Kind::Tank, 1) => Some(id == "bucket"),
         (Kind::Tank, _) => None,
         _ => Some(true),
     }
@@ -374,12 +387,12 @@ fn setting_button(p: &mut Pack<Stack>, id: u8, b: u16) {
 /// 开着的背包界面。
 pub struct PackMenu {
     pub at: Where,
-    /// `Level::backpacks` 里第几个。
+    /// [`Packs::backpacks`] 里第几个。
     pub pack: usize,
     /// 铁砧页第一格东西本来的名字（翻译在界面一侧，随起的名字一起发来）。
     pub plain: String,
     last_moved: Slot,
-    pub(super) fx: Vec<Fx>,
+    pub fx: Vec<Fx>,
 }
 
 impl PackMenu {
@@ -387,12 +400,10 @@ impl PackMenu {
         Self { at, pack, plain: String::new(), last_moved: None, fx: Vec::new() }
     }
 
-    /// 打开的背包还在不在原处（被扔了、换了就关界面）。
-    pub fn still_there(&self, inv: &Inventory, lv: &Level) -> bool {
-        match self.at {
-            Where::Block(p) => lv.backpack_block(p).is_some_and(|s| bp::pack_index(s.tag) == Some(self.pack)),
-            w => w.get(inv).is_some_and(|s| bp::is_backpack(s.id) && bp::pack_index(s.tag) == Some(self.pack)),
-        }
+    /// 打开的背包还在不在原处（被扔了、换了就关界面）；`block` 是地上那一格放着的背包。
+    pub fn still_there(&self, inv: &PlayerItems, block: Slot) -> bool {
+        let s = if let Where::Block(_) = self.at { block } else { self.at.get(inv) };
+        s.is_some_and(|s| bp::is_backpack(s.id) && bp::pack_index(s.tag) == Some(self.pack))
     }
 
     /// 打开的背包在物品栏哪一格：那格锁住，不能拿、不能换（addStorageItemSafeSlot）。
@@ -403,25 +414,25 @@ impl PackMenu {
         }
     }
 
-    pub fn may_place(&self, lv: &Level, i: usize, s: &Stack) -> bool {
+    pub fn may_place(&self, lv: &Packs, i: usize, s: &Stack) -> bool {
         let p = &lv.backpacks[self.pack];
         i < p.active() && p.slot_accepts(i, s) && p.allowed(s, lv.has_inception(s))
     }
 
     /// 放进玩家物品栏（mergeItemStack 反着来：先快捷栏 8→0、再背包 35→9；先叠再空格）。返回剩下的。
-    fn merge_inv(&self, inv: &mut Inventory, s: Stack, mut n: u32) -> u32 {
+    fn merge_inv(&self, inv: &mut PlayerItems, s: Stack, mut n: u32) -> u32 {
         let order: Vec<usize> = (0..9).rev().chain((9..36).rev()).filter(|&i| Some(i) != self.locked()).collect();
         let max = max_stack(s.id) as u32;
         for &i in &order {
             if n == 0 {
                 break;
             }
-            if let Some(d) = inv.items[i]
+            if let Some(d) = inv.slots[i]
                 && d.same(&s)
                 && (d.count as u32) < max
             {
                 let k = (max - d.count as u32).min(n);
-                inv.items[i] = d.with(d.count + k as u8);
+                inv.slots[i] = d.with(d.count + k as u8);
                 n -= k;
             }
         }
@@ -429,9 +440,9 @@ impl PackMenu {
             if n == 0 {
                 break;
             }
-            if inv.items[i].is_none() {
+            if inv.slots[i].is_none() {
                 let k = max.min(n);
-                inv.items[i] = s.with(k as u8);
+                inv.slots[i] = s.with(k as u8);
                 n -= k;
             }
         }
@@ -439,14 +450,14 @@ impl PackMenu {
     }
 
     /// 往背包里放（不管格子，整个背包）：守着递归升级的规矩。返回剩下的。
-    fn merge_pack(&self, lv: &mut Level, s: Stack, n: u32) -> u32 {
+    fn merge_pack(&self, lv: &mut Packs, s: Stack, n: u32) -> u32 {
         if !lv.backpacks[self.pack].allowed(&s, lv.has_inception(&s)) {
             return n;
         }
         lv.backpacks[self.pack].insert(s, n)
     }
 
-    fn quick_move(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell) {
+    fn quick_move(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
         match h {
             Cell::Pack(i) => {
                 let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
@@ -458,7 +469,7 @@ impl PackMenu {
                 if Some(i) == self.locked() {
                     return;
                 }
-                let Some(s) = inv.items[i] else { return };
+                let Some(s) = inv.slots[i] else { return };
                 self.last_moved = Some(s);
                 // 升级卡先往升级格放
                 if bp::upgrade_info(s.id).is_some() {
@@ -466,7 +477,7 @@ impl PackMenu {
                     let free: Vec<usize> = (0..p.upgrades.len()).filter(|&k| p.upgrades[k].is_none()).collect();
                     for k in free {
                         if self.set_upgrade(lv, k, Some(s.with(1).unwrap())) {
-                            inv.items[i] = s.with(s.count - 1);
+                            inv.slots[i] = s.with(s.count - 1);
                             return;
                         }
                     }
@@ -475,7 +486,7 @@ impl PackMenu {
                     return;
                 }
                 let left = self.merge_pack(lv, s, s.count as u32);
-                inv.items[i] = s.with(left as u8);
+                inv.slots[i] = s.with(left as u8);
                 if left == s.count as u32 {
                     self.merge_tab(lv, inv, i);
                 }
@@ -494,17 +505,17 @@ impl PackMenu {
     }
 
     /// 刚放进物品栏的一个东西拿回来（升级格不让拿时）。
-    fn take_back(&self, inv: &mut Inventory, s: Stack) {
+    fn take_back(&self, inv: &mut PlayerItems, s: Stack) {
         for i in (0..36).rev() {
-            if inv.items[i].is_some_and(|d| d.same(&s)) {
-                inv.items[i] = inv.items[i].and_then(|d| d.with(d.count - 1));
+            if inv.slots[i].is_some_and(|d| d.same(&s)) {
+                inv.slots[i] = inv.slots[i].and_then(|d| d.with(d.count - 1));
                 return;
             }
         }
     }
 
     /// 换升级格里的东西：先看行不行（不行就记下错误、返回 false），行的话换上、刷新样子。
-    pub(super) fn set_upgrade(&mut self, lv: &mut Level, k: usize, new: Option<Stack>) -> bool {
+    pub fn set_upgrade(&mut self, lv: &mut Packs, k: usize, new: Option<Stack>) -> bool {
         if let Some(n) = new
             && bp::upgrade_info(n.id).is_none()
         {
@@ -524,17 +535,17 @@ impl PackMenu {
                     p.tab = 0;
                 }
                 lv.refresh_look(self.pack);
-                self.fx.push(Fx::Out(UiOut::Upgrade(Ok(()))));
+                self.fx.push(Fx::Upgrade(Ok(())));
                 true
             }
             Err(r) => {
-                self.fx.push(Fx::Out(UiOut::Upgrade(Err(r))));
+                self.fx.push(Fx::Upgrade(Err(r)));
                 false
             }
         }
     }
 
-    fn click(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell, right: bool) {
+    fn click(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, right: bool) {
         match h {
             Cell::Up(k) => {
                 let slot = lv.backpacks[self.pack].upgrades[k];
@@ -600,7 +611,7 @@ impl PackMenu {
                 if Some(i) == self.locked() {
                     return;
                 }
-                let slot = &mut inv.items[i];
+                let slot = &mut inv.slots[i];
                 match (inv.carried, *slot) {
                     (None, Some(s)) => {
                         let k = if right { s.count.div_ceil(2) } else { s.count };
@@ -630,7 +641,7 @@ impl PackMenu {
     }
 
     /// 双击收集（PICKUP_ALL）：先收不满的格子，再收满的；背包格、物品栏、升级格。
-    fn collect(&mut self, lv: &mut Level, inv: &mut Inventory) {
+    fn collect(&mut self, lv: &mut Packs, inv: &mut PlayerItems) {
         let Some(c) = inv.carried else { return };
         let max = c.max();
         let mut have = c.count;
@@ -652,12 +663,12 @@ impl PackMenu {
                 if have >= max || Some(i) == self.locked() {
                     continue;
                 }
-                if let Some(s) = inv.items[i]
+                if let Some(s) = inv.slots[i]
                     && s.same(&c)
                     && (pass == 1 || s.count != s.max())
                 {
                     let k = s.count.min(max - have);
-                    inv.items[i] = s.with(s.count - k);
+                    inv.slots[i] = s.with(s.count - k);
                     have += k;
                 }
             }
@@ -666,7 +677,7 @@ impl PackMenu {
     }
 
     /// Shift + 双击：同一边（背包 / 物品栏）里和刚才挪的一样的全挪过去（handleQuickMoveAll）。
-    fn move_all(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell) {
+    fn move_all(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
         let Some(m) = self.last_moved else { return };
         let same = |s: &Stack| s.same(&Stack { count: s.count, ..m });
         match h {
@@ -679,7 +690,7 @@ impl PackMenu {
             }
             Cell::Inv(_) => {
                 for i in (9..36).chain(0..9) {
-                    if inv.items[i].is_some_and(|s| same(&s)) {
+                    if inv.slots[i].is_some_and(|s| same(&s)) {
                         self.quick_move(lv, inv, Cell::Inv(i));
                     }
                 }
@@ -690,7 +701,7 @@ impl PackMenu {
     }
 
     /// 拖着分东西（QUICK_CRAFT）松手：平分（左键）/ 每格一个（右键）/ 每格一组（中键，创造）。
-    fn spread(&mut self, lv: &mut Level, inv: &mut Inventory, button: u16, slots: Vec<Cell>) {
+    fn spread(&mut self, lv: &mut Packs, inv: &mut PlayerItems, button: u16, slots: Vec<Cell>) {
         let Some(c) = inv.carried else { return };
         // 放着别的、收不下的不算（canItemQuickReplace、mayPlace），按下的那一格也要看；不够分的后几格也不算
         let most = if button == 2 { usize::MAX } else { c.count as usize };
@@ -717,9 +728,9 @@ impl PackMenu {
                     }
                 }
                 Cell::Inv(i) => {
-                    let have = inv.items[i].map_or(0, |s| s.count as u32);
+                    let have = inv.slots[i].map_or(0, |s| s.count as u32);
                     let k = per.min((c.max() as u32).saturating_sub(have)).min(if button == 2 { per } else { left as u32 });
-                    inv.items[i] = c.with((have + k) as u8);
+                    inv.slots[i] = c.with((have + k) as u8);
                     if button != 2 {
                         left -= k as u8;
                     }
@@ -732,34 +743,34 @@ impl PackMenu {
         }
     }
 
-    pub fn can_drag_to(&self, lv: &Level, inv: &Inventory, h: Cell, c: &Stack) -> bool {
+    pub fn can_drag_to(&self, lv: &Packs, inv: &PlayerItems, h: Cell, c: &Stack) -> bool {
         match h {
             Cell::Pack(i) => {
                 self.may_place(lv, i, c) && lv.backpacks[self.pack].items[i].is_none_or(|(s, _)| s.same(&Stack { count: s.count, ..*c }))
             }
-            Cell::Inv(i) => Some(i) != self.locked() && inv.items[i].is_none_or(|s| s.same(c)),
+            Cell::Inv(i) => Some(i) != self.locked() && inv.slots[i].is_none_or(|s| s.same(c)),
             _ => false,
         }
     }
 
     /// 物品栏 → 背包（TransferItemsPayload：只搬背包部分 9..36，不搬快捷栏）；filter = 只搬背包里已经有的。
-    fn to_pack(&mut self, lv: &mut Level, inv: &mut Inventory, filter: bool) {
+    fn to_pack(&mut self, lv: &mut Packs, inv: &mut PlayerItems, filter: bool) {
         for i in 9..36 {
             if Some(i) == self.locked() {
                 continue;
             }
-            let Some(s) = inv.items[i] else { continue };
+            let Some(s) = inv.slots[i] else { continue };
             if filter && lv.backpacks[self.pack].count(&s) == 0 {
                 continue;
             }
             let left = self.merge_pack(lv, s, s.count as u32);
-            inv.items[i] = s.with(left as u8);
+            inv.slots[i] = s.with(left as u8);
         }
     }
 
     /// 背包 → 物品栏：不筛选时只往 9..36 放（mergeIntoPlayerInventory(…, 9)），筛选时从 0 起、只搬物品栏里已经有的。
-    fn to_inv(&mut self, lv: &mut Level, inv: &mut Inventory, filter: bool) {
-        let have: Vec<Stack> = (0..36).filter_map(|i| inv.items[i]).collect();
+    fn to_inv(&mut self, lv: &mut Packs, inv: &mut PlayerItems, filter: bool) {
+        let have: Vec<Stack> = (0..36).filter_map(|i| inv.slots[i]).collect();
         let start = if filter { 0 } else { 9 };
         for i in 0..lv.backpacks[self.pack].active() {
             let Some((s, n)) = lv.backpacks[self.pack].items[i] else { continue };
@@ -773,11 +784,11 @@ impl PackMenu {
                 if Some(j) == self.locked() {
                     continue;
                 }
-                match inv.items[j] {
+                match inv.slots[j] {
                     None => empty.push(j),
                     Some(d) if d.same(&Stack { count: d.count, ..s }) && n2 > 0 => {
                         let k = (max - d.count as u32).min(n2);
-                        inv.items[j] = d.with(d.count + k as u8);
+                        inv.slots[j] = d.with(d.count + k as u8);
                         n2 -= k;
                     }
                     _ => {}
@@ -788,14 +799,14 @@ impl PackMenu {
                     break;
                 }
                 let k = max.min(n2);
-                inv.items[j] = s.with(k as u8);
+                inv.slots[j] = s.with(k as u8);
                 n2 -= k;
             }
             lv.backpacks[self.pack].items[i] = (n2 > 0).then_some((s, n2));
         }
     }
 
-    fn toggle(&mut self, lv: &mut Level, k: usize) {
+    fn toggle(&mut self, lv: &mut Packs, k: usize) {
         let Some(mut s) = lv.backpacks[self.pack].upgrades[k] else { return };
         if let Some(u) = lv.upgrade_of(&mut s) {
             lv.upgrades[u].off = !lv.upgrades[u].off;
@@ -803,7 +814,7 @@ impl PackMenu {
         lv.backpacks[self.pack].upgrades[k] = Some(s);
     }
 
-    fn drop(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell, all: bool) {
+    fn drop(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, all: bool) {
         let s = match h {
             Cell::Pack(i) => {
                 let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
@@ -812,9 +823,9 @@ impl PackMenu {
                 s.with(k as u8)
             }
             Cell::Inv(i) if Some(i) != self.locked() => {
-                let Some(s) = inv.items[i] else { return };
+                let Some(s) = inv.slots[i] else { return };
                 let k = if all { s.count } else { 1 };
-                inv.items[i] = s.with(s.count - k);
+                inv.slots[i] = s.with(s.count - k);
                 s.with(k)
             }
             _ => None,
@@ -822,36 +833,36 @@ impl PackMenu {
         self.fx.extend(s.map(Fx::Throw));
     }
 
-    fn swap(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell, j: usize) {
+    fn swap(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, j: usize) {
         if Some(j) == self.locked() || j >= 9 {
             return;
         }
         match h {
             Cell::Pack(i) => {
                 let cell = lv.backpacks[self.pack].items[i];
-                let held = inv.items[j];
+                let held = inv.slots[j];
                 match (held, cell) {
                     (None, Some((s, n))) => {
                         let k = n.min(max_stack(s.id) as u32);
                         lv.backpacks[self.pack].take(i, k);
-                        inv.items[j] = s.with(k as u8);
+                        inv.slots[j] = s.with(k as u8);
                     }
                     (Some(c), None) => {
                         if self.may_place(lv, i, &c) {
                             let left = lv.backpacks[self.pack].put(i, c, c.count as u32);
-                            inv.items[j] = c.with(left as u8);
+                            inv.slots[j] = c.with(left as u8);
                         }
                     }
                     (Some(c), Some((s, n))) => {
                         if n <= max_stack(s.id) as u32 && self.may_place(lv, i, &c) && c.count as u32 <= lv.backpacks[self.pack].stack_limit(c.id) {
                             lv.backpacks[self.pack].items[i] = Some((Stack { count: 1, ..c }, c.count as u32));
-                            inv.items[j] = s.with(n as u8);
+                            inv.slots[j] = s.with(n as u8);
                         }
                     }
                     (None, None) => {}
                 }
             }
-            Cell::Inv(i) if Some(i) != self.locked() => inv.items.swap(i, j),
+            Cell::Inv(i) if Some(i) != self.locked() => inv.slots.swap(i, j),
             _ => {}
         }
     }
@@ -859,7 +870,7 @@ impl PackMenu {
     // ------------------------------------------------------------ 升级页
 
     /// 做一次：用掉材料，返回成品和要还给玩家的剩余物（桶之类）。
-    fn take_result(&self, lv: &mut Level, t: &Open) -> Option<(Stack, Vec<Stack>)> {
+    fn take_result(&self, lv: &mut Packs, t: &Open) -> Option<(Stack, Vec<Stack>)> {
         let (out, used) = result(t.info.kind, &lv.upgrades[t.u], &self.plain);
         let out = out?;
         let mut back = Vec::new();
@@ -904,9 +915,9 @@ impl PackMenu {
     }
 
     /// Shift 点玩家物品栏第 i 格：往打开的页的真格子里放。放进去了返回 true。
-    fn merge_tab(&self, lv: &mut Level, inv: &mut Inventory, i: usize) -> bool {
+    fn merge_tab(&self, lv: &mut Packs, inv: &mut PlayerItems, i: usize) -> bool {
         let Some(t) = open_tab(lv, self.pack) else { return false };
-        let Some(s) = inv.items[i] else { return false };
+        let Some(s) = inv.slots[i] else { return false };
         let mut left = s.count;
         let u = &mut lv.upgrades[t.u];
         for pass in 0..2 {
@@ -928,12 +939,12 @@ impl PackMenu {
                 }
             }
         }
-        inv.items[i] = s.with(left);
+        inv.slots[i] = s.with(left);
         left != s.count
     }
 
     /// Shift 点页里的格子。
-    fn quick_move_tab(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell) {
+    fn quick_move_tab(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
         let Some(tab) = open_tab(lv, self.pack) else { return };
         match h {
             Cell::Filter(i) => {
@@ -959,7 +970,7 @@ impl PackMenu {
                     let (Some(out), _) = result(tab.info.kind, &lv.upgrades[tab.u], &self.plain) else { break };
                     // 放得下才做
                     let fits = if to_inv {
-                        (0..36).any(|i| Some(i) != self.locked() && inv.items[i].is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
+                        (0..36).any(|i| Some(i) != self.locked() && inv.slots[i].is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
                     } else {
                         let mut probe = lv.backpacks[self.pack].clone();
                         probe.insert(out, out.count as u32) == 0
@@ -970,10 +981,10 @@ impl PackMenu {
                     let Some((out, back)) = self.take_result(lv, &tab) else { break };
                     let left = if to_inv { self.merge_inv(inv, out, out.count as u32) } else { self.merge_pack(lv, out, out.count as u32) };
                     if left > 0 {
-                        let _ = inv.add(Stack { count: left as u8, ..out }, false);
+                        let _ = add(inv, Stack { count: left as u8, ..out });
                     }
                     for b in back {
-                        let _ = inv.add(b, false);
+                        let _ = add(inv, b);
                     }
                     if tab.info.kind == Kind::Anvil {
                         break;
@@ -985,7 +996,7 @@ impl PackMenu {
     }
 
     /// 点页里的格子。
-    fn click_tab(&mut self, lv: &mut Level, inv: &mut Inventory, h: Cell, right: bool) {
+    fn click_tab(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, right: bool) {
         let Some(tab) = open_tab(lv, self.pack) else { return };
         let ghost = |c: Slot| c.map(|c| Stack { count: 1, ..c });
         match h {
@@ -994,7 +1005,7 @@ impl PackMenu {
                 if let Some(f) = u.filter.items.get_mut(i) {
                     *f = ghost(inv.carried);
                 }
-                if tab.info.kind == Kind::Refill && u.targets.len() <= i {
+                if tab.info.kind == Kind::Refill && i < u.filter.items.len() && u.targets.len() <= i {
                     u.targets.resize(i + 1, 0);
                 }
             }
@@ -1023,9 +1034,9 @@ impl PackMenu {
                 if fits && let Some((r, back)) = self.take_result(lv, &tab) {
                     inv.carried = Some(inv.carried.map_or(r, |c| Stack { count: c.count + r.count, ..c }));
                     for b in back {
-                        let _ = inv.add(b, false);
+                        let _ = add(inv, b);
                     }
-                    self.fx.extend(sound(tab.info.kind).map(|name| Fx::Out(UiOut::Sound { name, volume: 1.0, vary: false })));
+                    self.fx.extend(sound(tab.info.kind).map(Fx::Sound));
                 }
             }
             _ => {}
@@ -1033,7 +1044,7 @@ impl PackMenu {
     }
 
     /// 拿着桶点储罐（TankClickPayload）：满桶倒进去，空桶装出来。
-    fn tank_click(&self, lv: &mut Level, inv: &mut Inventory, u: usize) {
+    fn tank_click(&self, lv: &mut Packs, inv: &mut PlayerItems, u: usize) {
         let cap = lv.tank_capacity(self.pack);
         let Some(c) = inv.carried else { return };
         let t = &mut lv.upgrades[u];
@@ -1044,7 +1055,7 @@ impl PackMenu {
                 t.set_num(num::TANK, amount + 1000);
                 inv.carried = Stack::named("bucket", 1);
             }
-        } else if sim::item::name(c.id) == "bucket" && t.num(num::TANK) >= 1000 {
+        } else if name(c.id) == "bucket" && t.num(num::TANK) >= 1000 {
             let fl = t.text.clone();
             t.set_num(num::TANK, t.num(num::TANK) - 1000);
             inv.carried = Stack::named(&format!("{fl}_bucket"), 1);
@@ -1053,14 +1064,14 @@ impl PackMenu {
     }
 
     /// 界面上做的一件事。
-    pub(super) fn act(&mut self, a: PackAct, creative: bool, inv: &mut Inventory, lv: &mut Level) {
+    pub fn act(&mut self, a: PackAct, creative: bool, inv: &mut PlayerItems, lv: &mut Packs) {
         let ok = |c: Cell| match c {
             Cell::Pack(i) => i < lv.backpacks[self.pack].items.len(),
             Cell::Inv(i) => i < 36,
             Cell::Up(k) => k < lv.backpacks[self.pack].upgrades.len(),
             _ => true,
         };
-        if let PackAct::Click(c, _) | PackAct::Quick(c) | PackAct::Clone(c) | PackAct::Swap(c, _) | PackAct::Drop(c, _) = a
+        if let PackAct::Click(c, _) | PackAct::Quick(c) | PackAct::QuickAll(c) | PackAct::Clone(c) | PackAct::Swap(c, _) | PackAct::Drop(c, _) = a
             && !ok(c)
         {
             return;
@@ -1079,7 +1090,7 @@ impl PackMenu {
             PackAct::Clone(c) if creative && inv.carried.is_none() => {
                 let s = match c {
                     Cell::Pack(i) => lv.backpacks[self.pack].items[i].map(|c| c.0),
-                    Cell::Inv(i) => inv.items[i],
+                    Cell::Inv(i) => inv.slots[i],
                     _ => None,
                 };
                 inv.carried = s.and_then(|s| s.with(s.max()));
@@ -1094,7 +1105,11 @@ impl PackMenu {
                 }
             }
             PackAct::PutBack => self.put_back(inv),
-            PackAct::Sort(names) => lv.backpacks[self.pack].sort(&|s| names.iter().find(|n| n.0.same(s)).map_or(String::new(), |n| n.1.clone())),
+            PackAct::Sort(names) => {
+                let p = &mut lv.backpacks[self.pack];
+                let names: Vec<(Stack, String)> = names.into_iter().filter_map(|(i, n)| Some((p.items.get(i as usize).copied().flatten()?.0, n))).collect();
+                p.sort(&|s| names.iter().find(|n| n.0.same(s)).map_or(String::new(), |n| n.1.clone()));
+            }
             PackAct::SortBy => {
                 let p = &mut lv.backpacks[self.pack];
                 p.sort_by = (p.sort_by + 1) % 4;
@@ -1123,7 +1138,7 @@ impl PackMenu {
                 match a {
                     PackAct::Press(b) => press(b, u),
                     PackAct::AddTag(t) => {
-                        if !u.filter.tags.contains(&t) {
+                        if !u.filter.tags.contains(&t) && t.len() <= 256 && u.filter.tags.len() < 256 {
                             u.filter.tags.push(t);
                             u.filter.tags.sort();
                         }
@@ -1131,7 +1146,7 @@ impl PackMenu {
                     PackAct::RemoveTag(k) if k < u.filter.tags.len() => {
                         u.filter.tags.remove(k);
                     }
-                    PackAct::Target(i, v) if i < u.filter.items.len() => {
+                    PackAct::Target(i, v) if i < u.filter.items.len() && v <= TARGET_MAX => {
                         if u.targets.len() <= i {
                             u.targets.resize(i + 1, 0);
                         }
@@ -1139,7 +1154,7 @@ impl PackMenu {
                     }
                     PackAct::Name { text, plain } => {
                         u.text = text.chars().take(50).collect();
-                        self.plain = plain;
+                        self.plain = plain.chars().take(256).collect();
                     }
                     PackAct::Recipe(k) => u.set_num(num::RECIPE, k),
                     _ => {}
@@ -1148,15 +1163,15 @@ impl PackMenu {
         }
     }
 
-    fn put_back(&mut self, inv: &mut Inventory) {
+    fn put_back(&mut self, inv: &mut PlayerItems) {
         if let Some(s) = inv.carried.take() {
-            let left = inv.add(s, false);
+            let left = add(inv, s);
             self.fx.extend(s.with(left).map(Fx::Throw));
         }
     }
 
     /// 关界面：手上拿着的放回物品栏，放不下的扔出去；设置里不保持开着就关页，不记搜索词就清掉。
-    fn close(&mut self, lv: &mut Level, inv: &mut Inventory) {
+    fn close(&mut self, lv: &mut Packs, inv: &mut PlayerItems) {
         self.put_back(inv);
         let p = &mut lv.backpacks[self.pack];
         if p.flags & NO_KEEP_TAB != 0 {

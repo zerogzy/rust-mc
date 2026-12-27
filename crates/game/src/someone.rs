@@ -40,12 +40,10 @@ pub struct Someone {
     pub seat: Option<crate::body::Seat>,
     pub belt_split: Vec<(glam::IVec3, u8)>,
     pub belt_chute: (Option<glam::IVec3>, u64, u64),
-    pub pack_work: crate::pack_work::Work,
     pub life: sim::hooks::Life,
     pub out: Vec<Out>,
     pub menu: crate::menu::Container,
     pub menu_id: i32,
-    pub pack: Option<crate::menu::pack::PackMenu>,
     pub ui_out: Vec<crate::menu::UiOut>,
     pub who: String,
     pub shows: Vec<crate::Show>,
@@ -90,12 +88,10 @@ impl Someone {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            pack_work: Default::default(),
             life: Default::default(),
             out: Vec::new(),
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
-            pack: None,
             ui_out: Vec::new(),
             who: me.name.clone(),
             shows: Vec::new(),
@@ -139,12 +135,10 @@ impl Game {
             seat,
             belt_split,
             belt_chute,
-            pack_work,
             life,
             out,
             menu,
             menu_id,
-            pack,
             ui_out,
             who,
             shows,
@@ -181,12 +175,10 @@ impl Game {
         swap(&mut self.seat, seat);
         swap(&mut self.belt_split, belt_split);
         swap(&mut self.belt_chute, belt_chute);
-        swap(&mut self.pack_work, pack_work);
         swap(&mut self.life, life);
         swap(&mut self.out, out);
         swap(&mut self.menu, menu);
         swap(&mut self.menu_id, menu_id);
-        swap(&mut self.pack, pack);
         swap(&mut self.ui_out, ui_out);
         swap(&mut self.who, who);
         swap(&mut self.shows, shows);

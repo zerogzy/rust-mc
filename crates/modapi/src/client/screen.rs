@@ -58,6 +58,10 @@ pub trait Screen: Send {
     }
     /// 不再显示了，每次显示完调一次（照 `removed`）。
     fn removed(&mut self) {}
+    /// 底纹自己画（照盖掉 `extractBackground`），客户端不铺菜单的底纹。
+    fn draws_background(&self) -> bool {
+        false
+    }
     /// 开着时世界暂停不暂停（照 `isPauseScreen`）。
     fn is_pause_screen(&self) -> bool {
         true
@@ -137,6 +141,21 @@ pub struct ScreenCtx<'a> {
     pub screens: &'a Screens,
     /// 剪贴板里的字（照 `KeyboardHandler.getClipboard`）。
     pub clipboard: &'a mut dyn FnMut() -> Option<String>,
+    /// 按下的键绑着物品栏的哪个动作（照 `options.keyInventory.matches(event)` 这几句）；不是处理按键时是 `None`。
+    pub inventory_key: Option<InventoryKey>,
+}
+
+/// 物品栏界面里管用的几个原版按键（照 `AbstractContainerScreen.keyPressed`、`checkHotbarKeyPressed`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InventoryKey {
+    /// `key.inventory`。
+    Inventory,
+    /// `key.drop`。
+    Drop,
+    /// `key.swapOffhand`。
+    SwapOffhand,
+    /// `key.hotbar.1` 到 `key.hotbar.9`，从 0 数。
+    Hotbar(usize),
 }
 
 impl ScreenCtx<'_> {

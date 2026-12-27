@@ -659,7 +659,7 @@ impl ContainerOverlay for Jei {
                 self.typing = false;
                 return true;
             }
-            let mut sc = ScreenCtx { width: 0, height: 0, widgets: &mut Vec::new(), font_width: cx.font_width, screens: &self.screens, clipboard: cx.clipboard };
+            let mut sc = ScreenCtx { width: 0, height: 0, widgets: &mut Vec::new(), font_width: cx.font_width, screens: &self.screens, inventory_key: None, clipboard: cx.clipboard };
             if !self.search.key_pressed(k, &mut sc)
                 && !k.mods.ctrl
                 && let Some(t) = text

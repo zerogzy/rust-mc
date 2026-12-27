@@ -49,7 +49,7 @@ impl Preview {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<world::BlockId>, gear: crate::curio::Gear, skin: Option<&crate::skins::Wardrobe>) {
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<sim::item::Stack>, gear: crate::curio::Gear, skin: Option<&crate::skins::Wardrobe>) {
         let Some(skin) = skin else { return };
         let scale = gui.scale as f32;
         let (w, h) = (((b[2] - b[0]) * scale) as u32, ((b[3] - b[1]) * scale) as u32);
@@ -69,7 +69,7 @@ impl Preview {
         p.x_rot = -ya * 20.0;
         p.gliding = 0;
         let mut verts = crate::blockitem::Verts::default();
-        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held.map(|id| (id, 0)), None, gear, [1.0, 1.0], 0.0, false, &crate::modworld::ModRender::none());
+        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held, None, gear, [1.0, 1.0], 0.0, false, &crate::modworld::ModRender::none());
         let k = scale * size;
         let rot = Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_rotation_x((ya * 20.0).to_radians());
         let m = Mat4::from_translation(Vec3::new(w as f32 / 2.0, h as f32 / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(k, k, -k)) * Mat4::from_translation(Vec3::new(0.0, 1.8 / 2.0 + 0.0625, 0.0)) * rot;

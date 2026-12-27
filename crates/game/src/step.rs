@@ -155,6 +155,10 @@ impl Game {
                 None => g.hands_part(w, &mut NoHost::default(), ran),
             });
             people.extend(t.map(|(alive, t)| (id, alive, t)));
+            // 每刻事件里交出的、只给他一个人的消息（`Payload::reply`）写上是给谁；房主自己的不用写
+            if !(self.present && id == self.id) {
+                self.as_player(id, |g| g.lv.hooks.address_replies(&g.cmd.me.name));
+            }
         }
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
@@ -267,9 +271,8 @@ impl Game {
         t
     }
 
-    /// 一个人的第二段，在世界走之前：背包升级、护甲、抱着的东西、骑、坐。
+    /// 一个人的第二段，在世界走之前：护甲、抱着的东西、骑、坐。
     fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
-        crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
         self.gear.tick(&mut self.player, &self.inv);
         self.steer_tick(w);
         let shift = self.hands_on.keys.shift;

@@ -1,35 +1,34 @@
-//! 精妙背包里装的东西（Sophisticated Backpacks 的 InventoryHandler / UpgradeHandler / 设置，后端按我们的方式重写）。
+//! 背包里装的东西（Sophisticated Backpacks 的 InventoryHandler、UpgradeHandler、设置）。
 //!
-//! - 每个背包一份 `Pack`（Level::backpacks）；背包物品的 `Stack::tag` 低 20 位 = 编号 + 1（0 = 还没打开过），高 12 位 = 颜色编号。
-//! - 每张升级卡一份 `Upgrade`（Level::upgrades），升级卡的 tag = 编号 + 1：拿出来再放回去设置还在（原版存在物品组件里）。
+//! - 整个世界的背包和升级卡放在一起（[`Packs`]），由世界附件 [`Store`] 存档；背包、升级卡物品的 `tag` 是第几份 + 1（0 = 还没用过）。
+//!   升级卡拿出来再放回去设置还在（原版存在物品组件里）。背包的颜色在 `minecraft:custom_data` 里。
 //! - 一格能装超过 255 个（堆叠升级），所以格子是 (东西, 数量 u32)。
-//!
-//! 模组作者 P3pp3rF1y，保留所有权利：只自己用，发布前必须拿到授权或换掉。
+// 照 Sophisticated Backpacks 3.26.19、Sophisticated Core 重写
 
-use crate::item::{Slot, Stack};
-use crate::rules::rules;
+use crate::defs as wb;
+use modapi::building::sim::item::{dye_color, item_tags, max_stack, name, origin};
+use modapi::building::sim::place::Edits;
+use modapi::components::{self, Compound};
+use modapi::{AIR, AttachKey, BlockId, IVec3, SavedStacks, Slot, Stack, rules};
 use serde::{Deserialize, Serialize};
-use std::sync::RwLock;
-use world::BlockId;
-use world::backpack as wb;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 // ---------------------------------------------------------------- 编号
 
-pub const PACK_MASK: u32 = (1 << 20) - 1;
-
-/// 背包物品指向 Level::backpacks 的第几个。
+/// 背包物品指向 [`Packs::backpacks`] 的第几个。
 pub fn pack_index(tag: u32) -> Option<usize> {
-    (tag & PACK_MASK).checked_sub(1).map(|i| i as usize)
+    tag.checked_sub(1).map(|i| i as usize)
 }
 
-/// 升级卡指向 Level::upgrades 的第几个。
+/// 升级卡指向 [`Packs::upgrades`] 的第几个。
 pub fn upgrade_index(tag: u32) -> Option<usize> {
     tag.checked_sub(1).map(|i| i as usize)
 }
 
 /// 是不是背包（第几档）。
 pub fn tier(id: BlockId) -> Option<usize> {
-    wb::tier(crate::item::name(id))
+    wb::tier(name(id))
 }
 
 pub fn is_backpack(id: BlockId) -> bool {
@@ -38,51 +37,35 @@ pub fn is_backpack(id: BlockId) -> bool {
 
 // ---------------------------------------------------------------- 颜色
 
-static COLORS: RwLock<Vec<[u32; 2]>> = RwLock::new(Vec::new());
+const DATA: &str = "minecraft:custom_data";
+const COLORS: [(&str, u32); 2] = [("main_color", wb::MAIN), ("accent_color", wb::ACCENT)];
 
-/// (主色, 边色) → 编号；默认颜色是 0，一样的只存一份。
-pub fn color_id(c: [u32; 2]) -> u32 {
-    if c == [wb::MAIN, wb::ACCENT] {
-        return 0;
+fn custom(s: &Stack) -> Compound {
+    match components::get(s, DATA) {
+        Some(components::Tag::Compound(c)) if s.comps != 0 => c,
+        _ => Compound::new(),
     }
-    let mut t = COLORS.write().unwrap();
-    let i = t.iter().position(|x| *x == c).unwrap_or_else(|| {
-        t.push(c);
-        t.len() - 1
-    });
-    (i as u32 + 1).min(0xFFF)
 }
 
 /// 背包物品的 (主色, 边色)，0xRRGGBB。
-pub fn colors(tag: u32) -> [u32; 2] {
-    (tag >> 20).checked_sub(1).and_then(|i| COLORS.read().unwrap().get(i as usize).copied()).unwrap_or([wb::MAIN, wb::ACCENT])
+pub fn colors(s: &Stack) -> [u32; 2] {
+    let c = custom(s);
+    COLORS.map(|(k, d)| c.get(k).map_or(d, |v| v.as_i64() as u32 & 0xFF_FFFF))
 }
 
-pub fn with_colors(tag: u32, c: [u32; 2]) -> u32 {
-    tag & PACK_MASK | color_id(c) << 20
-}
-
-/// DyeColor.getTextureDiffuseColor。
-pub fn dye_color(name: &str) -> Option<u32> {
-    Some(match name.strip_suffix("_dye")? {
-        "white" => 0xF9FFFE,
-        "orange" => 0xF9801D,
-        "magenta" => 0xC74EBD,
-        "light_blue" => 0x3AB3DA,
-        "yellow" => 0xFED83D,
-        "lime" => 0x80C71F,
-        "pink" => 0xF38BAA,
-        "gray" => 0x474F52,
-        "light_gray" => 0x9D9D97,
-        "cyan" => 0x169C9C,
-        "purple" => 0x8932B8,
-        "blue" => 0x3C44AA,
-        "brown" => 0x835432,
-        "green" => 0x5E7C16,
-        "red" => 0xB02E26,
-        "black" => 0x1D1D21,
-        _ => return None,
-    })
+/// 染成这两种颜色；默认的不记。
+pub fn with_colors(mut s: Stack, to: [u32; 2]) -> Stack {
+    let mut c = custom(&s);
+    for ((k, d), v) in COLORS.into_iter().zip(to) {
+        if v == d {
+            c.remove(k);
+        } else {
+            c.insert(k.to_string(), components::Tag::Int(v as i32));
+        }
+    }
+    let patch = [(DATA.to_string(), (!c.is_empty()).then_some(components::Tag::Compound(c)))];
+    components::apply(&mut s, &patch.into());
+    s
 }
 
 /// ColorHelper.calculateColor：原来的颜色（不是默认色才算）和染料平均，再把亮度拉回各自最亮分量的平均。
@@ -131,46 +114,23 @@ pub fn dye(grid: &[Slot], w: usize) -> Slot {
     }
     let main: Vec<u32> = dyes.iter().filter(|d| d.0 <= col).map(|d| d.1).collect();
     let trim: Vec<u32> = dyes.iter().filter(|d| d.0 >= col).map(|d| d.1).collect();
-    let [m, a] = colors(s.tag);
+    let [m, a] = colors(&s);
     let c = [mix(m, wb::MAIN, &main), mix(a, wb::ACCENT, &trim)];
-    Some(Stack { count: 1, tag: with_colors(s.tag, c), ..s })
+    Some(Stack { count: 1, ..with_colors(s, c) })
 }
 
 // ---------------------------------------------------------------- 外观
 
 /// 画背包要知道的（原版 BackpackRenderInfo，同步给客户端的那份）：两边储罐装的什么（1 水 2 岩浆）、装了几成（0.1 一档）。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     /// 有储罐升级：(液体, 几成)；液体 0 = 空罐。
     pub tanks: [Option<(u8, f32)>; 2],
     /// 装了永恒升级：掉在地上不消失。
     pub forever: bool,
     /// 正面展示的东西（getSlotItemCopy：格子里的，空格就是记住的那种）、转了几个 45°、往外挪几格。
+    #[serde(with = "one_shown")]
     pub shown: Option<(Stack, u8, i8)>,
-}
-
-static LOOKS: RwLock<Vec<Look>> = RwLock::new(Vec::new());
-
-/// 背包物品现在的样子（没开过的就是默认的）。
-pub fn look(tag: u32) -> Look {
-    pack_index(tag).and_then(|i| LOOKS.read().unwrap().get(i).copied()).unwrap_or_default()
-}
-
-/// 联机的客户端没有背包里面的东西，外观是服务器告诉它的。
-pub fn show_look(tag: u32, l: Look) {
-    if let Some(i) = pack_index(tag)
-        && look(tag) != l
-    {
-        set_look(i, l);
-    }
-}
-
-fn set_look(i: usize, l: Look) {
-    let mut t = LOOKS.write().unwrap();
-    if t.len() <= i {
-        t.resize(i + 1, Look::default());
-    }
-    t[i] = l;
 }
 
 // ---------------------------------------------------------------- 升级卡
@@ -249,7 +209,7 @@ pub fn info(name: &str) -> Option<Info> {
 }
 
 pub fn upgrade_info(id: BlockId) -> Option<Info> {
-    info(crate::item::name(id))
+    name(id).strip_prefix(wb::NS).and_then(info)
 }
 
 /// FilterAttributes。
@@ -288,25 +248,6 @@ impl<I> Filter<I> {
             by_inventory: self.by_inventory,
         }
     }
-}
-
-/// 物品是哪个“模组”的（PrimaryMatch.MOD 用）：咱们没有命名空间，按来源分。
-pub fn origin(id: BlockId) -> &'static str {
-    let n = crate::item::name(id);
-    if world::guns::ITEMS.iter().any(|g| g.0 == n) || world::farm::NAMES.iter().any(|f| f.0 == n) {
-        "pointblank"
-    } else if world::furniture::names().iter().any(|f| f.0 == n) {
-        "refurbished_furniture"
-    } else if is_backpack(id) || info(n).is_some() || n == "upgrade_base" {
-        "sophisticatedbackpacks"
-    } else {
-        "minecraft"
-    }
-}
-
-/// 物品带的标签（rules 里的物品标签）。
-pub fn item_tags(id: BlockId) -> Vec<&'static str> {
-    rules().tags().filter(|(_, v)| v.contains(&id)).map(|(k, _)| k).collect()
 }
 
 impl Filter<Stack> {
@@ -403,7 +344,7 @@ pub struct Upgrade<I> {
     pub fuel: Filter<I>,
     /// 熔炼 3 格（原料、燃料、产物）、合成 9 格、切石 1 格、铁砧 2 格、储罐 2 格（进、出）。
     pub slots: Vec<Option<I>>,
-    /// 各种开关（见 client 的 backpack::upgrades）。
+    /// 各种开关（见 [`flag`]）。
     pub flags: u32,
     /// 数值：熔炼的烧完、总燃烧、烤完、总时间；喂食的饥饿线；工具切换的模式；储罐里的量……
     pub nums: Vec<i64>,
@@ -478,7 +419,7 @@ pub struct Pack<I> {
     pub no_sort_color: u8,
     /// 记忆格连 NBT 一起比（MemorySettingsCategory.ignoreNbt 取反，默认不比）。
     pub memory_nbt: bool,
-    /// 主设置的开关（MainSettingsCategory）：见 client 的 backpack::screen。
+    /// 主设置的开关（MainSettingsCategory）：见 [`crate::menu`]。
     pub flags: u32,
     /// 打开着的升级页（升级格的下标 + 1，0 = 都收着）。
     pub tab: u8,
@@ -528,9 +469,9 @@ impl<I> Pack<I> {
 }
 
 /// 升级格不让换：提示（语言键、参数：@ 开头的是语言键，"@title" = 背包名字）、标红的升级格、标红的格子。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Refusal {
-    pub key: &'static str,
+    pub key: String,
     pub args: Vec<String>,
     pub ups: Vec<usize>,
     pub cells: Vec<usize>,
@@ -636,8 +577,8 @@ impl Pack<Stack> {
 
     /// InventoryHandler.getBaseStackLimit：这种东西一格最多几个。
     pub fn stack_limit(&self, id: BlockId) -> u32 {
-        let max = crate::item::max_stack(id) as u64;
-        let n = crate::item::name(id);
+        let max = max_stack(id) as u64;
+        let n = name(id);
         if n == "bundle" || n.ends_with("shulker_box") {
             return max as u32;
         }
@@ -763,7 +704,7 @@ impl Pack<Stack> {
                 }
             }
         }
-        let key = |s: &Stack| crate::item::name(s.id).to_string();
+        let key = |s: &Stack| name(s.id).to_string();
         match self.sort_by {
             1 => stacks.sort_by(|a, b| origin(a.0.id).cmp(origin(b.0.id)).then_with(|| name_of(&a.0).cmp(&name_of(&b.0)))),
             2 => stacks.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| key(&a.0).cmp(&key(&b.0)))),
@@ -820,139 +761,9 @@ impl Pack<Stack> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use world::blocks::reg;
-
-    #[test]
-    fn mix_like_original() {
-        // 默认色 + 一个红染料 = 红染料本身
-        assert_eq!(mix(wb::MAIN, wb::MAIN, &[0xB02E26]), 0xB02E26);
-        // 黄 + 黄绿
-        let c = mix(wb::MAIN, wb::MAIN, &[0xFED83D, 0x80C71F]);
-        assert!(c >> 16 & 255 > 150 && c >> 8 & 255 > 150, "{c:06X}");
-    }
-
-    /// 装一个背包、给它装上这些升级卡（返回背包编号和每张卡的设置编号）。
-    fn rig(lv: &mut crate::level::Level, tier_name: &str, cards: &[&str]) -> (usize, Vec<usize>) {
-        let mut b = Stack::named(tier_name, 1).unwrap();
-        let i = lv.pack_of(&mut b).unwrap();
-        let mut ups = Vec::new();
-        for (k, c) in cards.iter().enumerate() {
-            let mut s = Stack::named(c, 1).unwrap();
-            ups.push(lv.upgrade_of(&mut s).unwrap());
-            lv.backpacks[i].upgrades[k] = Some(s);
-        }
-        (i, ups)
-    }
-
-    #[test]
-    fn compacting_nuggets() {
-        let mut lv = crate::level::Level::new(1);
-        let (i, _) = rig(&mut lv, "diamond_backpack", &["advanced_compacting_upgrade"]);
-        let nug = Stack::named("iron_nugget", 1).unwrap();
-        assert_eq!(lv.pack_put(i, nug, 20), 0);
-        let p = &lv.backpacks[i];
-        assert_eq!(p.count(&nug), 2, "18 个压成 2 锭，剩 2 粒");
-        assert_eq!(p.count(&Stack::named("iron_ingot", 1).unwrap()), 2);
-    }
-
-    #[test]
-    fn void_modes() {
-        let mut lv = crate::level::Level::new(1);
-        let (i, ups) = rig(&mut lv, "backpack", &["void_upgrade"]);
-        let dirt = Stack::named("dirt", 1).unwrap();
-        lv.upgrades[ups[0]].filter.items[0] = Some(dirt);
-        // 总是：放不进去
-        assert_eq!(lv.pack_put(i, dirt, 10), 0);
-        assert_eq!(lv.backpacks[i].count(&dirt), 0);
-        // 单格溢出：只占一格
-        lv.upgrades[ups[0]].set_num(num::VOID, 1);
-        assert_eq!(lv.pack_put(i, dirt, 200), 0);
-        assert_eq!(lv.backpacks[i].count(&dirt), 64);
-        // 背包溢出：塞满以后多的销毁
-        lv.upgrades[ups[0]].set_num(num::VOID, 2);
-        assert_eq!(lv.pack_put(i, dirt, 27 * 64), 0);
-        assert_eq!(lv.backpacks[i].count(&dirt), 27 * 64);
-    }
-
-    #[test]
-    fn smelting_upgrade() {
-        let mut u = Upgrade::<Stack> { slots: vec![None; 3], ..Default::default() };
-        u.slots[0] = Stack::named("raw_iron", 2);
-        u.slots[1] = Stack::named("coal", 1);
-        for _ in 0..400 {
-            u.cook();
-        }
-        assert_eq!(u.slots[2].map(|s| (s.name(), s.count)), Some(("iron_ingot", 2)));
-        assert!(u.slots[1].is_none());
-    }
-
-    #[test]
-    fn stack_limits() {
-        let mut p = Pack::new(0);
-        assert_eq!(p.slot_limit(), 64);
-        p.upgrades[0] = Stack::named("stack_upgrade_tier_2", 1);
-        assert_eq!(p.slot_limit(), 256);
-        let stone = reg().item("stone").unwrap();
-        assert_eq!(p.stack_limit(stone), 256);
-        let sword = reg().item("iron_sword").unwrap();
-        assert_eq!(p.stack_limit(sword), 4);
-        // 放 300 个石头：一格 256，再一格 44
-        assert_eq!(p.insert(Stack::new(stone, 1), 300), 0);
-        assert_eq!(p.items[0].unwrap().1, 256);
-        assert_eq!(p.items[1].unwrap().1, 44);
-        p.upgrades[0] = Stack::named("stack_upgrade_omega_tier", 1);
-        assert_eq!(p.slot_limit(), i32::MAX as u32);
-    }
-
-    #[test]
-    fn memory_and_sort() {
-        let mut p = Pack::new(0);
-        let stone = reg().item("stone").unwrap();
-        let dirt = reg().item("dirt").unwrap();
-        p.memory.push((5, Stack::new(stone, 1)));
-        p.insert(Stack::new(dirt, 1), 10);
-        p.insert(Stack::new(stone, 1), 10);
-        assert_eq!(p.items[0].unwrap().0.id, dirt);
-        assert_eq!(p.items[5].unwrap().0.id, stone);
-        p.items[3] = Some((Stack::new(dirt, 1), 5));
-        p.sort(&|s| crate::item::name(s.id).to_string());
-        assert_eq!(p.items[0].unwrap().1, 15);
-        assert_eq!(p.items[5].unwrap().0.id, stone);
-        assert!(p.items[1].is_none() && p.items[3].is_none());
-    }
-
-    #[test]
-    fn upgrade_recipe_keeps_contents() {
-        let c = Stack::named("copper_ingot", 1);
-        let b = Stack { tag: 7 | 3 << 20, title: 2, ..Stack::named("backpack", 1).unwrap() };
-        let grid = [c, c, c, c, Some(b), c, c, c, c];
-        let out = rules().craft(&grid, 3).unwrap();
-        assert_eq!((out.name(), out.tag, out.title), ("copper_backpack", b.tag, 2));
-        let s = Stack::named("string", 1);
-        let l = Stack::named("leather", 1);
-        let grid = [s, l, s, s, Stack::named("chest", 1), s, l, l, l];
-        assert_eq!(rules().craft(&grid, 3).unwrap().name(), "backpack");
-    }
-
-    #[test]
-    fn dye_columns() {
-        let b = Stack::named("backpack", 1).unwrap();
-        let red = Stack::named("red_dye", 1);
-        let blue = Stack::named("blue_dye", 1);
-        // 红在左边一列 → 主色；蓝在右边 → 边色
-        let grid = [red, Some(b), blue, None, None, None, None, None, None];
-        let out = dye(&grid, 3).unwrap();
-        assert_eq!(colors(out.tag), [0xB02E26, 0x3C44AA]);
-        assert!(dye(&[Some(b), None, None, None], 2).is_none());
-    }
-}
-
 /// 读档后：认不得的东西（变成了空气）清掉。
 pub fn clean(mut p: Pack<Stack>) -> Pack<Stack> {
-    let air = |s: &Stack| s.id == world::AIR;
+    let air = |s: &Stack| s.id == AIR;
     p.items.iter_mut().for_each(|c| {
         if c.is_some_and(|(s, _)| air(&s)) {
             *c = None
@@ -970,7 +781,7 @@ pub fn clean(mut p: Pack<Stack>) -> Pack<Stack> {
 pub fn clean_upgrade(mut u: Upgrade<Stack>) -> Upgrade<Stack> {
     for list in [&mut u.filter.items, &mut u.fuel.items, &mut u.slots] {
         list.iter_mut().for_each(|c| {
-            if c.is_some_and(|s| s.id == world::AIR) {
+            if c.is_some_and(|s| s.id == AIR) {
                 *c = None
             }
         });
@@ -978,7 +789,7 @@ pub fn clean_upgrade(mut u: Upgrade<Stack>) -> Upgrade<Stack> {
     u
 }
 
-impl crate::level::Level {
+impl Packs {
     /// 背包物品对应的那份；还没有就新建一份，把编号写进 tag。档次变了（升级配方）格子跟着变多。
     pub fn pack_of(&mut self, s: &mut Stack) -> Option<usize> {
         let t = tier(s.id)?;
@@ -987,7 +798,7 @@ impl crate::level::Level {
             _ => {
                 self.backpacks.push(Pack::new(t));
                 let i = self.backpacks.len() - 1;
-                s.tag = s.tag & !PACK_MASK | (i as u32 + 1);
+                s.tag = i as u32 + 1;
                 i
             }
         };
@@ -1033,7 +844,7 @@ impl crate::level::Level {
         (4000.0 * rows * mult).min(i32::MAX as f64) as i64
     }
 
-    /// 背包的样子跟着储罐变（每次改了升级、储罐进出以后调一下）。
+    /// 背包的样子跟着储罐变（每次改了升级、储罐进出以后调一下）；变了的记进 [`Self::changed`]。
     pub fn refresh_look(&mut self, i: usize) {
         let Some(p) = self.backpacks.get(i) else { return };
         let mut l = Look::default();
@@ -1041,7 +852,7 @@ impl crate::level::Level {
         let cap = self.tank_capacity(i).max(1) as f32;
         for (k, t) in tanks.iter().enumerate() {
             let u = self.upgrade(t);
-            let amount = u.map_or(0, |u| u.num(0)) as f32;
+            let amount = u.map_or(0, |u| u.num(num::TANK)) as f32;
             let fluid = match u.map_or("", |u| u.text.as_str()) {
                 "water" => 1,
                 "lava" => 2,
@@ -1055,14 +866,12 @@ impl crate::level::Level {
             let s = p.items.get(d).copied().flatten().map(|c| c.0).or_else(|| p.memorized(d))?;
             Some((Stack { count: 1, ..s }, p.display_rot, p.display_z))
         });
-        set_look(i, l);
-    }
-
-    /// 读档后把所有背包的样子算一遍。
-    pub fn refresh_looks(&mut self) {
-        LOOKS.write().unwrap().clear();
-        for i in 0..self.backpacks.len() {
-            self.refresh_look(i);
+        if self.looks.len() <= i {
+            self.looks.resize(i + 1, Look::default());
+        }
+        if self.looks[i] != l {
+            self.looks[i] = l;
+            self.changed.push(i as u32);
         }
     }
 
@@ -1073,7 +882,7 @@ impl crate::level::Level {
         let old = p.upgrades[slot];
         let (oi, ni) = (old.and_then(|s| upgrade_info(s.id)), new.and_then(|s| upgrade_info(s.id)));
         let same = old.zip(new).is_some_and(|(a, b)| a.id == b.id);
-        let fail = |key: &'static str, args: Vec<String>, ups: Vec<usize>, cells: Vec<usize>| Err(Refusal { key, args, ups, cells });
+        let fail = |key: &'static str, args: Vec<String>, ups: Vec<usize>, cells: Vec<usize>| Err(Refusal { key: key.into(), args, ups, cells });
         let others = |k: Kind| p.installed().filter(|u| u.0 != slot && u.2.kind == k).map(|u| u.0).collect::<Vec<_>>();
         // 拿走递归升级：里面不能有背包
         if oi.is_some_and(|f| f.kind == Kind::Inception) && !same {
@@ -1129,7 +938,7 @@ impl crate::level::Level {
         let cap = |limit: u32| (4000.0 * rows * (limit as f64 / 64.0).max(1.0)).min(i32::MAX as f64);
         let tanks: Vec<Stack> = t.installed().filter(|u| u.2.kind == Kind::Tank).map(|u| u.1).collect();
         for tk in tanks {
-            let amount = self.upgrade(&tk).map_or(0, |u| u.num(0)) as f64;
+            let amount = self.upgrade(&tk).map_or(0, |u| u.num(num::TANK)) as f64;
             let need = amount / cap(after);
             if need > 1.0 {
                 return fail("gui.sophisticatedcore.error.add.tank_capacity_high", vec![format!("{}", (need * 10.0).ceil() / 10.0)], vec![slot], vec![]);
@@ -1142,15 +951,10 @@ impl crate::level::Level {
             let keep = p.active_with(taken);
             let cells: Vec<usize> = (keep..p.items.len()).collect();
             let n = cells.len().to_string();
-            let name = new.map_or(String::new(), |s| format!("@item.minecraft.{}", crate::item::name(s.id)));
+            let name = new.map_or(String::new(), |s| format!("@item.sophisticatedbackpacks.{}", wb::short(s.id)));
             return fail("gui.sophisticatedcore.error.add.needs_occupied_inventory_slots", vec![n, name], vec![], cells);
         }
         Ok(())
-    }
-
-    /// 放在地上的背包（方块实体第一格放着那件背包物品）。
-    pub fn backpack_block(&self, pos: glam::IVec3) -> Option<Stack> {
-        self.entities.get(&pos).and_then(|e| e.items.first().copied().flatten()).filter(|s| is_backpack(s.id))
     }
 
     /// 复制一份（创造模式放下 / 中键拿）：里面的东西、升级卡的设置都各自一份，tag 改成新的那份。
@@ -1164,13 +968,99 @@ impl crate::level::Level {
             }
         }
         self.backpacks.push(p);
-        s.tag = s.tag & !PACK_MASK | self.backpacks.len() as u32;
+        s.tag = self.backpacks.len() as u32;
         self.refresh_look(self.backpacks.len() - 1);
     }
 
     /// 背包里有没有装递归升级（放进别的背包要看）。
     pub fn has_inception(&self, s: &Stack) -> bool {
         self.backpack(s).is_some_and(|p| p.has(Kind::Inception))
+    }
+}
+
+// ---------------------------------------------------------------- 整个世界的背包
+
+/// 整个世界的背包和升级卡。
+#[derive(Default)]
+pub struct Packs {
+    /// 背包物品的 tag 指这里。
+    pub backpacks: Vec<Pack<Stack>>,
+    /// 升级卡的设置：升级卡的 tag 指这里。
+    pub upgrades: Vec<Upgrade<Stack>>,
+    /// 每个背包现在的样子，和变了还没告诉客户端的。
+    pub looks: Vec<Look>,
+    pub changed: Vec<u32>,
+    /// 各张卡的冷却，不存档。
+    pub work: crate::work::Work,
+}
+
+/// 世界附件：[`Packs`] 的句柄，克隆出来的是同一份。
+#[derive(Clone, Default)]
+pub struct Store(Arc<Mutex<Packs>>);
+
+pub type StoreKey = AttachKey<Store>;
+
+impl Store {
+    pub fn lock(&self) -> MutexGuard<'_, Packs> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// 存进附件、消息里的一件物品；认不出来的读成空气，由 [`clean`] 清掉。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Saved(pub Stack);
+
+impl Serialize for Saved {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        SavedStacks(vec![self.0]).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Saved {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(SavedStacks::deserialize(d)?.0.first().copied().unwrap_or(Stack::new(AIR, 1))))
+    }
+}
+
+mod one_shown {
+    use super::{Saved, Stack};
+    use modapi::AIR;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &Option<(Stack, u8, i8)>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(|(x, r, z)| (Saved(x), r, z)).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(Stack, u8, i8)>, D::Error> {
+        let v = Option::<(Saved, u8, i8)>::deserialize(d)?;
+        Ok(v.filter(|v| v.0.0.id != AIR).map(|(x, r, z)| (x.0, r, z)))
+    }
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct File {
+    backpacks: Vec<Pack<Saved>>,
+    upgrades: Vec<Upgrade<Saved>>,
+}
+
+impl Serialize for Store {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let p = self.lock();
+        let f = &mut |s: &Stack| Saved(*s);
+        File { backpacks: p.backpacks.iter().map(|p| p.map(f)).collect(), upgrades: p.upgrades.iter().map(|u| u.map(f)).collect() }.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Store {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let f = File::deserialize(d)?;
+        let g = &mut |s: &Saved| s.0;
+        let mut p = Packs { backpacks: f.backpacks.iter().map(|p| clean(p.map(g))).collect(), upgrades: f.upgrades.iter().map(|u| clean_upgrade(u.map(g))).collect(), ..Default::default() };
+        for i in 0..p.backpacks.len() {
+            p.refresh_look(i);
+        }
+        Ok(Self(Arc::new(Mutex::new(p))))
     }
 }
 
@@ -1184,7 +1074,7 @@ struct Compact {
     back: bool,
 }
 
-static COMPACT: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<BlockId, [Option<Compact>; 2]>>> = std::sync::LazyLock::new(Default::default);
+static COMPACT: LazyLock<Mutex<HashMap<BlockId, [Option<Compact>; 2]>>> = LazyLock::new(Default::default);
 
 fn compact_shape(id: BlockId, w: usize) -> Option<Compact> {
     let r = rules();
@@ -1198,7 +1088,7 @@ fn compact_shape(id: BlockId, w: usize) -> Option<Compact> {
 
 /// CompactingUpgradeWrapper.getCompactingDefinition：高级的先试 3×3；只压可逆的，除非开了“什么都压”。
 fn compact_def(id: BlockId, three: bool, any: bool) -> Option<Compact> {
-    let [two, nine] = *COMPACT.lock().unwrap().entry(id).or_insert_with(|| [compact_shape(id, 2), compact_shape(id, 3)]);
+    let [two, nine] = *COMPACT.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_insert_with(|| [compact_shape(id, 2), compact_shape(id, 3)]);
     let ok = |c: &Compact| c.back || any;
     three.then_some(nine).flatten().filter(ok).or(two.filter(ok))
 }
@@ -1229,7 +1119,7 @@ pub struct Active {
     pub up: usize,
 }
 
-impl crate::level::Level {
+impl Packs {
     /// 一个背包自己装着的、没关掉的升级。
     pub fn pack_upgrades(&self, i: usize) -> Vec<Active> {
         let Some(p) = self.backpacks.get(i) else { return vec![] };
@@ -1391,21 +1281,18 @@ impl crate::level::Level {
     }
 }
 
-impl crate::place::Edits<'_> {
+impl Packs {
     /// 对着有格子的方块用背包（Shift+右键拿着背包、C 键）：存放、补货升级各做一遍（InventoryInteractionHelper）。
-    /// 背包里没有这两种升级 = false；有的话做完在快捷栏上方提示最后一条（几叠）。
-    pub fn pack_interact(&mut self, p: glam::IVec3, face: usize, s: &mut Stack) -> bool {
-        if !self.is_container(p) || self.ports(p, face).is_empty() {
-            return false;
+    /// 背包里没有这两种升级 = None；有的话返回快捷栏上方提示的最后一条（语言键、几叠）。
+    pub fn interact(&mut self, e: &mut Edits, p: IVec3, face: usize, s: &mut Stack) -> Option<(&'static str, usize)> {
+        if !e.is_container(p) || e.ports(p, face).is_empty() {
+            return None;
         }
-        let Some(i) = self.lv.pack_of(s) else { return false };
-        let ups: Vec<Active> = self.lv.chain_upgrades(i).into_iter().filter(|a| matches!(a.info.kind, Kind::Deposit | Kind::Restock)).collect();
-        if ups.is_empty() {
-            return false;
-        }
+        let i = self.pack_of(s)?;
+        let ups: Vec<Active> = self.chain_upgrades(i).into_iter().filter(|a| matches!(a.info.kind, Kind::Deposit | Kind::Restock)).collect();
         let mut msg = None;
         for a in ups {
-            let n = if a.info.kind == Kind::Deposit { self.deposit(&a, p, face) } else { self.restock(&a, p, face) };
+            let n = if a.info.kind == Kind::Deposit { self.deposit(e, &a, p, face) } else { self.restock(e, &a, p, face) };
             msg = Some(match (a.info.kind, n) {
                 (Kind::Deposit, 0) => ("gui.sophisticatedbackpacks.status.nothing_to_deposit", 0),
                 (Kind::Deposit, n) => ("gui.sophisticatedbackpacks.status.stacks_deposited", n),
@@ -1413,31 +1300,28 @@ impl crate::place::Edits<'_> {
                 (_, n) => ("gui.sophisticatedbackpacks.status.stacks_restocked", n),
             });
         }
-        if let Some((key, n)) = msg {
-            self.lv.events.push(crate::level::Event::Note { key, args: vec![n.to_string()] });
-        }
-        true
+        msg
     }
 
     /// DepositUpgradeWrapper.depositToHandler：背包（含递归的）里合过滤的东西一叠一叠放进去。
-    fn deposit(&mut self, a: &Active, p: glam::IVec3, face: usize) -> usize {
-        let f = self.lv.upgrades[a.up].filter.clone();
-        let here: Vec<Stack> = if f.by_inventory { self.ports(p, face).into_iter().filter_map(|(q, k)| self.lv.entities.get(&q).and_then(|b| b.items.get(k).copied().flatten())).collect() } else { vec![] };
+    fn deposit(&mut self, e: &mut Edits, a: &Active, p: IVec3, face: usize) -> usize {
+        let f = self.upgrades[a.up].filter.clone();
+        let here: Vec<Stack> = if f.by_inventory { e.ports(p, face).into_iter().filter_map(|(q, k)| slot_at(e, q, k)).collect() } else { vec![] };
         let ok = |s: &Stack| if f.by_inventory { here.iter().any(|h| f.one(s, h)) } else { f.matches(s, false) };
         let mut moved = 0;
-        for j in self.lv.pack_chain(a.pack) {
-            for c in 0..self.lv.backpacks[j].items.len() {
+        for j in self.pack_chain(a.pack) {
+            for c in 0..self.backpacks[j].items.len() {
                 loop {
-                    let Some((s, n)) = self.lv.backpacks[j].items[c] else { break };
+                    let Some((s, n)) = self.backpacks[j].items[c] else { break };
                     if !ok(&s) {
                         break;
                     }
                     let k = n.min(s.max() as u32) as u8;
-                    let left = self.put_into(p, face, Stack { count: k, ..s }).map_or(0, |r| r.count);
+                    let left = e.put_into(p, face, Stack { count: k, ..s }).map_or(0, |r| r.count);
                     if left == k {
                         break;
                     }
-                    self.lv.backpacks[j].take(c, (k - left) as u32);
+                    self.backpacks[j].take(c, (k - left) as u32);
                     moved += 1;
                 }
             }
@@ -1446,22 +1330,26 @@ impl crate::place::Edits<'_> {
     }
 
     /// RestockUpgradeWrapper.restockFromHandler：箱子里合过滤的东西放进背包。
-    fn restock(&mut self, a: &Active, p: glam::IVec3, face: usize) -> usize {
+    fn restock(&mut self, e: &mut Edits, a: &Active, p: IVec3, face: usize) -> usize {
         let mut moved = 0;
-        for (q, k) in self.ports(p, face) {
-            let Some(s) = self.lv.entities.get(&q).and_then(|b| b.items.get(k).copied().flatten()) else { continue };
-            if !self.lv.contents_match(a, &s) {
+        for (q, k) in e.ports(p, face) {
+            let Some(s) = slot_at(e, q, k) else { continue };
+            if !self.contents_match(a, &s) {
                 continue;
             }
-            let left = self.lv.io_insert(a.pack, s, s.count as u32) as u8;
+            let left = self.io_insert(a.pack, s, s.count as u32) as u8;
             if left < s.count {
-                self.entity(q).items[k] = s.with(left);
-                self.inventory_changed(q);
+                e.entity(q).items[k] = s.with(left);
+                e.inventory_changed(q);
                 moved += 1;
             }
         }
         moved
     }
+}
+
+fn slot_at(e: &Edits, p: IVec3, k: usize) -> Slot {
+    e.lv.entities.get(&p).and_then(|b| b.items.get(k).copied().flatten())
 }
 
 impl Upgrade<Stack> {
@@ -1513,5 +1401,145 @@ impl Upgrade<Stack> {
         self.set_num(num::BURN, burn);
         self.set_num(num::COOK, cook);
         burn > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::defs::short;
+    use crate::testkit::{install, own};
+    use modapi::reg;
+
+    #[test]
+    fn mix_like_original() {
+        install();
+        // 默认色 + 一个红染料 = 红染料本身
+        assert_eq!(mix(wb::MAIN, wb::MAIN, &[0xB02E26]), 0xB02E26);
+        // 黄 + 黄绿
+        let c = mix(wb::MAIN, wb::MAIN, &[0xFED83D, 0x80C71F]);
+        assert!(c >> 16 & 255 > 150 && c >> 8 & 255 > 150, "{c:06X}");
+    }
+
+    /// 装一个背包、给它装上这些升级卡（返回背包编号和每张卡的设置编号）。
+    fn rig(lv: &mut Packs, tier_name: &str, cards: &[&str]) -> (usize, Vec<usize>) {
+        let mut b = own(tier_name).unwrap();
+        let i = lv.pack_of(&mut b).unwrap();
+        let mut ups = Vec::new();
+        for (k, c) in cards.iter().enumerate() {
+            let mut s = own(c).unwrap();
+            ups.push(lv.upgrade_of(&mut s).unwrap());
+            lv.backpacks[i].upgrades[k] = Some(s);
+        }
+        (i, ups)
+    }
+
+    #[test]
+    fn compacting_nuggets() {
+        install();
+        let mut lv = Packs::default();
+        let (i, _) = rig(&mut lv, "diamond_backpack", &["advanced_compacting_upgrade"]);
+        let nug = Stack::named("iron_nugget", 1).unwrap();
+        assert_eq!(lv.pack_put(i, nug, 20), 0);
+        let p = &lv.backpacks[i];
+        assert_eq!(p.count(&nug), 2, "18 个压成 2 锭，剩 2 粒");
+        assert_eq!(p.count(&Stack::named("iron_ingot", 1).unwrap()), 2);
+    }
+
+    #[test]
+    fn void_modes() {
+        install();
+        let mut lv = Packs::default();
+        let (i, ups) = rig(&mut lv, "backpack", &["void_upgrade"]);
+        let dirt = Stack::named("dirt", 1).unwrap();
+        lv.upgrades[ups[0]].filter.items[0] = Some(dirt);
+        // 总是：放不进去
+        assert_eq!(lv.pack_put(i, dirt, 10), 0);
+        assert_eq!(lv.backpacks[i].count(&dirt), 0);
+        // 单格溢出：只占一格
+        lv.upgrades[ups[0]].set_num(num::VOID, 1);
+        assert_eq!(lv.pack_put(i, dirt, 200), 0);
+        assert_eq!(lv.backpacks[i].count(&dirt), 64);
+        // 背包溢出：塞满以后多的销毁
+        lv.upgrades[ups[0]].set_num(num::VOID, 2);
+        assert_eq!(lv.pack_put(i, dirt, 27 * 64), 0);
+        assert_eq!(lv.backpacks[i].count(&dirt), 27 * 64);
+    }
+
+    #[test]
+    fn smelting_upgrade() {
+        install();
+        let mut u = Upgrade::<Stack> { slots: vec![None; 3], ..Default::default() };
+        u.slots[0] = Stack::named("raw_iron", 2);
+        u.slots[1] = Stack::named("coal", 1);
+        for _ in 0..400 {
+            u.cook();
+        }
+        assert_eq!(u.slots[2].map(|s| (s.name(), s.count)), Some(("iron_ingot", 2)));
+        assert!(u.slots[1].is_none());
+    }
+
+    #[test]
+    fn stack_limits() {
+        install();
+        let mut p = Pack::new(0);
+        assert_eq!(p.slot_limit(), 64);
+        p.upgrades[0] = own("stack_upgrade_tier_2");
+        assert_eq!(p.slot_limit(), 256);
+        let stone = reg().item("stone").unwrap();
+        assert_eq!(p.stack_limit(stone), 256);
+        let sword = reg().item("iron_sword").unwrap();
+        assert_eq!(p.stack_limit(sword), 4);
+        // 放 300 个石头：一格 256，再一格 44
+        assert_eq!(p.insert(Stack::new(stone, 1), 300), 0);
+        assert_eq!(p.items[0].unwrap().1, 256);
+        assert_eq!(p.items[1].unwrap().1, 44);
+        p.upgrades[0] = own("stack_upgrade_omega_tier");
+        assert_eq!(p.slot_limit(), i32::MAX as u32);
+    }
+
+    #[test]
+    fn memory_and_sort() {
+        install();
+        let mut p = Pack::new(0);
+        let stone = reg().item("stone").unwrap();
+        let dirt = reg().item("dirt").unwrap();
+        p.memory.push((5, Stack::new(stone, 1)));
+        p.insert(Stack::new(dirt, 1), 10);
+        p.insert(Stack::new(stone, 1), 10);
+        assert_eq!(p.items[0].unwrap().0.id, dirt);
+        assert_eq!(p.items[5].unwrap().0.id, stone);
+        p.items[3] = Some((Stack::new(dirt, 1), 5));
+        p.sort(&|s| name(s.id).to_string());
+        assert_eq!(p.items[0].unwrap().1, 15);
+        assert_eq!(p.items[5].unwrap().0.id, stone);
+        assert!(p.items[1].is_none() && p.items[3].is_none());
+    }
+
+    #[test]
+    fn upgrade_recipe_keeps_contents() {
+        install();
+        let c = Stack::named("copper_ingot", 1);
+        let b = with_colors(Stack { tag: 7, title: 2, ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
+        let grid = [c, c, c, c, Some(b), c, c, c, c];
+        let out = rules().craft(&grid, 3).unwrap();
+        assert_eq!((short(out.id), out.tag, out.title, colors(&out)), ("copper_backpack", 7, 2, [0xB02E26, 0x3C44AA]));
+        let s = Stack::named("string", 1);
+        let l = Stack::named("leather", 1);
+        let grid = [s, l, s, s, Stack::named("chest", 1), s, l, l, l];
+        assert_eq!(short(rules().craft(&grid, 3).unwrap().id), "backpack");
+    }
+
+    #[test]
+    fn dye_columns() {
+        install();
+        let b = own("backpack").unwrap();
+        let red = Stack::named("red_dye", 1);
+        let blue = Stack::named("blue_dye", 1);
+        // 红在左边一列 → 主色；蓝在右边 → 边色
+        let grid = [red, Some(b), blue, None, None, None, None, None, None];
+        let out = dye(&grid, 3).unwrap();
+        assert_eq!(colors(&out), [0xB02E26, 0x3C44AA]);
+        assert!(dye(&[Some(b), None, None, None], 2).is_none());
     }
 }

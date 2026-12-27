@@ -432,7 +432,7 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
 
 /// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
 #[allow(clippy::too_many_arguments)]
-pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<(world::BlockId, u32)>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
+pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
     let mut pose = pose(p, pt, attack, held.is_some(), moves, mods);
@@ -505,14 +505,15 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
     });
-    if let Some((id, tag)) = held.filter(|h| show_body && crate::guns::data::gun_of(h.0).is_none()) {
+    if let Some(s) = held.filter(|h| show_body && crate::guns::data::gun_of(h.id).is_none()) {
+        let (id, tag) = (s.id, s.tag);
         if crate::warborn::is_binocular(id) {
             let at = hands[0] * crate::warborn::display("thirdperson_righthand", false);
             verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
         } else if crate::guns::view::is_solid(id) {
             let at = hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false);
             verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
-        } else if let Some(look) = crate::blockitem::paint_at(id, tag, false, crate::blockitem::At::Hand) {
+        } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {
             let m = hands[0] * crate::blockitem::display(&look.third[0], false);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }

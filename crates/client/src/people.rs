@@ -45,14 +45,15 @@ pub fn emit(out: &mut Verts, replica: &Replica, game: &Game, looks: &Looks, eye:
 fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light: [f32; 2]) {
     use crate::curio::Worn;
     let show = if p.player.mode == GameMode::Spectator { Show::Head } else { Show::All };
-    let held = p.inv.selected_stack().map(|s| (s.id, s.tag));
+    let held = p.inv.selected_stack();
     let gear = crate::curio::Gear { look, ..p.inv.gear() };
     let seen = crate::modclient::ClientPlayer::new(&p.player, &p.inv);
     let mods = ModRender { content: modapi::client::render::RenderContent::of(&game.lv.hooks), player: &seen, layers: show == Show::All };
     let attack = if p.swing.active || p.swing.old > 0.0 { p.swing.get(eye.pt) } else { 0.0 };
     let hands = build(out, &p.player, eye.pt, eye.pos, show, attack, held, None, gear, light, eye.yaw, true, &mods);
     // 手里的枪：自己的由 `guns` 画，别人的在这里
-    if let Some((id, tag)) = held.filter(|h| show == Show::All && crate::guns::data::gun_of(h.0).is_some()) {
+    if let Some(s) = held.filter(|h| show == Show::All && crate::guns::data::gun_of(h.id).is_some()) {
+        let (id, tag) = (s.id, s.tag);
         out.solids.push(Solid { id, tag, at: hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false), light });
     }
 }

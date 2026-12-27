@@ -2,21 +2,19 @@
 //! 位置、贴图坐标照原版各个 *UpgradeTab / FilterLogicControlBase / CookingLogicControl / BlockConverterRecipeControl。
 //! 格子、按钮的规则在权威一侧（`game::menu::pack`），这里只管画在哪、点到了哪个。
 
-use super::screen::{CTL, Hit, ICONS, Screen, on_slot, over, truncate};
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::gui::menu::edit::{Edit, Reply};
-use ::game::menu::Port;
-use ::game::menu::pack::{Button as B, Cell, PackAct, has_tab, result};
-use crate::gui::screen::tooltip;
-use crate::guns::ui::{In, Out};
-use crate::inventory::{Inventory, Slot, Stack};
-use sim::backpack::{self as bp, Filter, Info, Kind, Upgrade, flag, num};
-use sim::level::Level;
-use sim::rules::rules;
-use winit::keyboard::KeyCode;
+use super::screen::{CTL, Hit, ICONS, SLOTS, Screen, on_slot, over, truncate};
+use super::app::Port;
+use super::ui::{Canvas, Edit, Gui, In, Out, Tex};
+use crate::menu::{Button as B, Cell, PackAct, has_tab, result};
+use crate::packs::{self as bp, Filter, Info, Kind, Packs, Upgrade, flag, num};
+use modapi::building::sim::item::item_tags;
+use modapi::{PlayerItems, Slot, Stack, rules};
 
-const SLOTS: &str = "gui/sophisticated/slots_background";
+const EMPTY_INPUT: Tex = Tex("sophisticatedbackpacks:textures/item/empty_tank_input_slot.png", 16, 16);
+const EMPTY_OUTPUT: Tex = Tex("sophisticatedbackpacks:textures/item/empty_tank_output_slot.png", 16, 16);
+/// 动画的第一帧在最上面。
+const WATER: Tex = Tex("minecraft:textures/block/water_still.png", 16, 512);
+const LAVA: Tex = Tex("minecraft:textures/block/lava_still.png", 16, 320);
 const WHITE: u32 = 0xFFFF_FFFF;
 const LABEL: u32 = 0xFF40_4040;
 const GRAY: u32 = 0xFFAA_AAAA;
@@ -56,7 +54,7 @@ struct Tab {
 }
 
 /// 所有标签（第一个 None = 存储设置）和它们的位置：一个比一个低 25。
-fn list(scr: &Screen, lv: &Level) -> Vec<(Option<Tab>, f32, f32)> {
+fn list(scr: &Screen, lv: &Packs) -> Vec<(Option<Tab>, f32, f32)> {
     let p = &lv.backpacks[scr.pack];
     let x = scr.left + scr.w;
     let mut y = scr.top + 4.0;
@@ -72,7 +70,7 @@ fn list(scr: &Screen, lv: &Level) -> Vec<(Option<Tab>, f32, f32)> {
     out
 }
 
-fn open_tab(scr: &Screen, lv: &Level) -> Option<Tab> {
+fn open_tab(scr: &Screen, lv: &Packs) -> Option<Tab> {
     let t = lv.backpacks[scr.pack].tab as usize;
     if t == 0 {
         return None;
@@ -292,7 +290,7 @@ fn hidden(open: Option<(f32, f32)>, y: f32) -> bool {
     open.is_some_and(|(top, bottom)| !(bottom < y + 24.0 || top > y))
 }
 
-fn open_rect(scr: &Screen, lv: &Level) -> Option<(Tab, L)> {
+fn open_rect(scr: &Screen, lv: &Packs) -> Option<(Tab, L)> {
     let t = open_tab(scr, lv)?;
     let l = layout(&t, &lv.upgrades[t.u]);
     Some((t, l))
@@ -367,14 +365,14 @@ fn tag_name(t: &str) -> String {
 /// 挑标签的东西身上还没加进来的标签（排好序）。
 fn tags_to_add(pick: Slot, f: &Filter<Stack>) -> Vec<&'static str> {
     let Some(s) = pick else { return Vec::new() };
-    let mut t: Vec<&'static str> = bp::item_tags(s.id).into_iter().filter(|t| !f.tags.iter().any(|x| x == t)).collect();
+    let mut t: Vec<&'static str> = item_tags(s.id).into_iter().filter(|t| !f.tags.iter().any(|x| x == t)).collect();
     t.sort();
     t
 }
 
 /// 点按钮。加、删标签要带上选中的是哪个。
 fn press(scr: &mut Screen, p: &mut Port, b: B, tab: &Tab, out: &mut Vec<Out>) {
-    let f = &p.game().lv.upgrades[tab.u].filter;
+    let f = &p.lv.upgrades[tab.u].filter;
     match b {
         B::AddTag => {
             let add = tags_to_add(scr.tab.tag_pick, f);
@@ -398,7 +396,7 @@ fn press(scr: &mut Screen, p: &mut Port, b: B, tab: &Tab, out: &mut Vec<Out>) {
 // ---------------------------------------------------------------- 给 Screen 用的
 
 /// 页里第几个格子在权威一侧叫什么。挑标签的那格只在界面里有。
-pub fn cell(scr: &Screen, lv: &Level, t: usize) -> Option<Cell> {
+pub fn cell(scr: &Screen, lv: &Packs, t: usize) -> Option<Cell> {
     match open_rect(scr, lv)?.1.slots.get(t)?.2 {
         S::Filter(i) => Some(Cell::Filter(i)),
         S::Fuel(i) => Some(Cell::Fuel(i)),
@@ -410,7 +408,7 @@ pub fn cell(scr: &Screen, lv: &Level, t: usize) -> Option<Cell> {
 
 /// Shift 点页里的格子。
 pub fn quick_move(scr: &mut Screen, p: &mut Port, t: usize, out: &mut Vec<Out>) {
-    match cell(scr, &p.game().lv, t) {
+    match cell(scr, &p.lv, t) {
         Some(c) => {
             scr.send(p, PackAct::Quick(c), out);
             after(scr, p, c);
@@ -421,7 +419,7 @@ pub fn quick_move(scr: &mut Screen, p: &mut Port, t: usize, out: &mut Vec<Out>) 
 
 /// 点页里的格子。
 pub fn click(scr: &mut Screen, p: &mut Port, t: usize, right: bool, out: &mut Vec<Out>) {
-    match cell(scr, &p.game().lv, t) {
+    match cell(scr, &p.lv, t) {
         Some(c) => {
             scr.send(p, PackAct::Click(c, right), out);
             if c == Cell::Real(0) {
@@ -430,7 +428,7 @@ pub fn click(scr: &mut Screen, p: &mut Port, t: usize, right: bool, out: &mut Ve
             after(scr, p, c);
         }
         None => {
-            scr.tab.tag_pick = p.inv().carried.map(|c| Stack { count: 1, ..c });
+            scr.tab.tag_pick = p.inv.carried.map(|c| Stack { count: 1, ..c });
             scr.tab.tag_add = 0;
         }
     }
@@ -438,8 +436,8 @@ pub fn click(scr: &mut Screen, p: &mut Port, t: usize, right: bool, out: &mut Ve
 
 /// 点过以后，界面自己记着的跟着变：铁砧的东西拿走了重新填名字，切石的原料没了滚回顶上。
 fn after(scr: &mut Screen, p: &Port, c: Cell) {
-    let Some(t) = open_tab(scr, &p.game().lv) else { return };
-    if p.game().lv.upgrades[t.u].slots.first().is_some_and(|s| s.is_some()) {
+    let Some(t) = open_tab(scr, &p.lv) else { return };
+    if p.lv.upgrades[t.u].slots.first().is_some_and(|s| s.is_some()) {
         return;
     }
     match t.f.kind {
@@ -457,13 +455,13 @@ pub fn close(scr: &mut Screen, p: &mut Port, out: &mut Vec<Out>) {
 }
 
 /// 鼠标下面是不是打开的页里的格子。
-pub fn hit(scr: &Screen, lv: &Level, mx: f32, my: f32) -> Option<Hit> {
+pub fn hit(scr: &Screen, lv: &Packs, mx: f32, my: f32) -> Option<Hit> {
     let (_, l) = open_rect(scr, lv)?;
     l.slots.iter().position(|&(x, y, _)| on_slot(mx, my, x, y)).map(Hit::Tab)
 }
 
 /// 鼠标在不在标签（开着的整页、关着的小标签）上。
-pub fn covers(scr: &Screen, lv: &Level, mx: f32, my: f32) -> bool {
+pub fn covers(scr: &Screen, lv: &Packs, mx: f32, my: f32) -> bool {
     let open = open_rect(scr, lv);
     if let Some((_, l)) = &open
         && over(mx, my, l.x, l.y, l.w, l.h)
@@ -478,20 +476,20 @@ pub fn typing(scr: &Screen) -> Option<[f32; 4]> {
     scr.tab.name_focus.then_some(scr.tab.name_rect)
 }
 
-/// 页上的按钮、滚轮、输入框、储罐。用掉了这个事件返回 true。
-pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) -> bool {
+/// 页上的按钮、滚轮、输入框、储罐。用掉了这个事件返回 None。
+pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<Out>) -> Option<In> {
     let (mx, my) = g.mouse;
     // 储罐那一列（不管开没开页）
     if let In::Up(0) = e
-        && let Some(k) = tank_at(scr, &p.game().lv, mx, my)
+        && let Some(k) = tank_at(scr, &p.lv, mx, my)
     {
-        if p.inv().carried.is_none_or(|c| c.count <= 1) {
+        if p.inv.carried.is_none_or(|c| c.count <= 1) {
             scr.send(p, PackAct::Tank(k), out);
-            return true;
+            return None;
         }
-        return false;
+        return Some(e);
     }
-    let Some((tab, l)) = open_rect(scr, &p.game().lv) else { return false };
+    let Some((tab, l)) = open_rect(scr, &p.lv) else { return Some(e) };
     sync_name(scr, g, p, &tab, out);
     match e {
         In::Move => {
@@ -506,7 +504,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn
             if scr.tab.cut_drag
                 && let Some((cx, cy)) = l.cutter
             {
-                let n = cut_list(&p.game().lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.lv.upgrades[tab.u]).len();
                 let hidden_rows = (n.div_ceil(4) as i64 - 3).max(0) as f32;
                 if hidden_rows > 0.0 {
                     let (sy, sh) = (cy + 22.0 + 1.0, 54.0);
@@ -514,56 +512,56 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn
                     scr.tab.cut_slider = ((my - sy - 7.5) / (sh - 15.0)).clamp(0.0, 1.0);
                     scr.tab.cut_off = ((scr.tab.cut_slider * hidden_rows + 0.5) as usize) * 4;
                 }
-                return true;
+                return None;
             }
-            false
+            Some(e)
         }
         In::Up(_) => {
             let was = scr.tab.cut_drag;
             scr.tab.cut_drag = false;
-            was
+            (!was).then_some(e)
         }
         In::Down(b, _) => {
             // 起名框
             if tab.f.kind == Kind::Anvil {
                 let [x, y, w, h] = name_box(&l);
-                let on = over(mx, my, x, y, w, h) && p.game().lv.upgrades[tab.u].slots.first().copied().flatten().is_some();
+                let on = over(mx, my, x, y, w, h) && p.lv.upgrades[tab.u].slots.first().copied().flatten().is_some();
                 if on {
                     scr.tab.name_focus = true;
                     if let Some(n) = scr.tab.name.as_mut() {
                         n.2.focus();
-                        n.2.click(g, mx - x, false);
+                        n.2.click(g, mx - x + 4.0);
                     }
-                    return true;
+                    return None;
                 }
                 scr.tab.name_focus = false;
             }
             for &(x, y, bt) in &l.btns {
                 if b == 0 && over(mx, my, x, y, 18.0, 18.0) {
-                    out.push(Out::Sound("ui.button.click"));
+                    out.push(Out::Click);
                     press(scr, p, bt, &tab, out);
-                    return true;
+                    return None;
                 }
             }
             if let Some((cx, cy)) = l.cutter
                 && cutter_down(scr, p, &tab, cx, cy, mx, my, out)
             {
-                return true;
+                return None;
             }
-            false
+            Some(e)
         }
         In::Wheel(d) => {
             // 加 / 删标签按钮上滚轮换选中的标签
             for &(x, y, bt) in &l.btns {
                 if over(mx, my, x, y, 18.0, 18.0) {
-                    let f = &p.game().lv.upgrades[tab.u].filter;
+                    let f = &p.lv.upgrades[tab.u].filter;
                     let step = |v: usize, n: usize| if n == 0 { 0 } else if d > 0.0 { (v + 1) % n } else { (v + n - 1) % n };
                     match bt {
                         B::AddTag => scr.tab.tag_add = step(scr.tab.tag_add, tags_to_add(scr.tab.tag_pick, f).len()),
                         B::RemoveTag => scr.tab.tag_rem = step(scr.tab.tag_rem, f.tags.len()),
                         _ => {}
                     }
-                    return true;
+                    return None;
                 }
             }
             // 补货：滚轮改目标格（高级的才有）
@@ -572,58 +570,58 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn
                     if let S::Filter(i) = w
                         && on_slot(mx, my, x, y)
                     {
-                        let u = &p.game().lv.upgrades[tab.u];
+                        let u = &p.lv.upgrades[tab.u];
                         let cur = scr.tab.refill.filter(|r| r.0 == i).map_or(u.targets.get(i).copied().unwrap_or(0), |r| r.1);
                         let next = if d > 0.0 { (cur + 1) % 12 } else { (cur + 11) % 12 };
                         scr.tab.refill = Some((i, next));
-                        return true;
+                        return None;
                     }
                 }
             }
             if let Some((cx, cy)) = l.cutter
                 && over(mx, my, cx, cy, 81.0, 108.0)
             {
-                let n = cut_list(&p.game().lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.lv.upgrades[tab.u]).len();
                 let hidden_rows = n.div_ceil(4) as i64 - 3;
                 if hidden_rows > 0 {
                     let h = hidden_rows as f32;
                     scr.tab.cut_slider = (scr.tab.cut_slider - d / h).clamp(0.0, 1.0);
                     scr.tab.cut_off = ((scr.tab.cut_slider * h + 0.5) as usize) * 4;
                 }
-                return true;
+                return None;
             }
-            false
+            Some(e)
         }
-        In::Key(code, text, shift, ctrl) if scr.tab.name_focus => {
-            if code == KeyCode::Escape {
-                scr.tab.name_focus = false;
-                return true;
-            }
+        In::Key(k, paste, _) if scr.tab.name_focus => {
             if let Some(n) = scr.tab.name.as_mut() {
-                match n.2.key(code, text, shift, ctrl, paste) {
-                    Reply::Copy(t) | Reply::Cut(t) => out.push(Out::Copy(t)),
-                    _ => {}
+                let before = n.2.text();
+                out.extend(n.2.key(&k, paste.as_deref()).map(Out::Copy));
+                if n.2.text() != before {
+                    rename(scr, p, out);
                 }
-                rename(scr, p, out);
             }
-            true
+            None
         }
-        In::Commit(t) if scr.tab.name_focus => {
+        In::Text(t) if scr.tab.name_focus => {
             if let Some(n) = scr.tab.name.as_mut() {
-                n.2.insert(t);
-                n.2.preedit.clear();
+                n.2.insert(&t);
                 rename(scr, p, out);
             }
-            true
+            None
         }
         In::Preedit(t) if scr.tab.name_focus => {
             if let Some(n) = scr.tab.name.as_mut() {
-                n.2.preedit = t.to_string();
+                n.2.preedit(t);
             }
-            true
+            None
         }
-        _ => false,
+        e => Some(e),
     }
+}
+
+/// Esc：起名框先不选中。返回本来是不是选中的。
+pub fn stop_typing(scr: &mut Screen) -> bool {
+    std::mem::take(&mut scr.tab.name_focus)
 }
 
 /// 起的名字发过去，连同那件东西本来的名字。
@@ -638,7 +636,7 @@ fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<O
     if tab.f.kind != Kind::Anvil {
         return;
     }
-    let u = &p.game().lv.upgrades[tab.u];
+    let u = &p.lv.upgrades[tab.u];
     let first = u.slots.first().copied().flatten();
     scr.tab.plain = first.map_or(String::new(), |s| g.item_name(s.id));
     let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.map(|s| (s.id, s.title)) != first.map(|s| (s.id, s.title)));
@@ -652,7 +650,7 @@ fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<O
             Some(s) => g.stack_name(&s),
         };
         let mut e = Edit::new(&text, 50);
-        e.color = WHITE;
+        e.color(WHITE);
         scr.tab.name = Some((tab.u, first, e));
         if first.is_none() {
             scr.tab.name_focus = false;
@@ -672,7 +670,7 @@ fn cut_list(u: &Upgrade<Stack>) -> &'static [Stack] {
 
 #[allow(clippy::too_many_arguments)]
 fn cutter_down(scr: &mut Screen, p: &mut Port, tab: &Tab, cx: f32, cy: f32, mx: f32, my: f32, out: &mut Vec<Out>) -> bool {
-    let list = cut_list(&p.game().lv.upgrades[tab.u]);
+    let list = cut_list(&p.lv.upgrades[tab.u]);
     if list.is_empty() {
         return false;
     }
@@ -694,12 +692,12 @@ fn cutter_down(scr: &mut Screen, p: &mut Port, tab: &Tab, cx: f32, cy: f32, mx: 
 }
 
 /// 鼠标在第几个储罐列上（右边占列的那个）。
-fn tank_at(scr: &Screen, lv: &Level, mx: f32, my: f32) -> Option<usize> {
+fn tank_at(scr: &Screen, lv: &Packs, mx: f32, my: f32) -> Option<usize> {
     columns(scr, lv).into_iter().find(|&(_, x, y, h)| over(mx, my, x + 9.0, y, 18.0, h)).map(|c| c.0)
 }
 
 /// 储罐列：(lv.upgrades 下标, x, y, 高)。
-fn columns(scr: &Screen, lv: &Level) -> Vec<(usize, f32, f32, f32)> {
+fn columns(scr: &Screen, lv: &Packs) -> Vec<(usize, f32, f32, f32)> {
     let p = &lv.backpacks[scr.pack];
     if p.taken() == 0 {
         return Vec::new();
@@ -726,7 +724,7 @@ pub fn click_icon(scr: &mut Screen, p: &mut Port, mx: f32, my: f32, b: u16, out:
     if b != 0 {
         return false;
     }
-    let lv = &p.game().lv;
+    let lv = &p.lv;
     let span = open_rect(scr, lv).map(|(_, l)| (l.y, l.y + l.h));
     let cur = lv.backpacks[scr.pack].tab as usize;
     for (t, x, y) in list(scr, lv) {
@@ -734,9 +732,9 @@ pub fn click_icon(scr: &mut Screen, p: &mut Port, mx: f32, my: f32, b: u16, out:
         if (!is_open && hidden(span, y)) || !over(mx, my, x + 1.0, y + 4.0, 16.0, 16.0) {
             continue;
         }
-        out.push(Out::Sound("ui.button.click"));
+        out.push(Out::Click);
         match t {
-            None => scr.settings = Some(super::settings::State::new(&p.game().lv.backpacks[scr.pack])),
+            None => scr.settings = Some(super::settings::State::new(&p.lv.backpacks[scr.pack])),
             Some(t) => {
                 scr.send(p, PackAct::Tab(if is_open { 0 } else { t.k as u8 + 1 }), out);
                 scr.tab = State::default();
@@ -749,115 +747,106 @@ pub fn click_icon(scr: &mut Screen, p: &mut Port, mx: f32, my: f32, b: u16, out:
 
 // ---------------------------------------------------------------- 画
 
-pub(super) fn tab_bg(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
-    let Some(r) = g.tex(CTL) else { return };
+pub(super) fn tab_bg(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
     let half = (h / 2.0).floor();
     let second = h - half;
-    cv.blit_sub(r, x, y, w, half, 256.0 - w, 0.0, w, half, WHITE);
-    cv.blit_sub(r, x, y + half, w, second, 256.0 - w, 256.0 - second, w, second, WHITE);
-    cv.blit_sub(r, x - 3.0, y, 3.0, h, 128.0, 256.0 - h, 3.0, h, WHITE);
+    cv.blit(CTL, x, y, w, half, 256.0 - w, 0.0, WHITE);
+    cv.blit(CTL, x, y + half, w, second, 256.0 - w, 256.0 - second, WHITE);
+    cv.blit(CTL, x - 3.0, y, 3.0, h, 128.0, 256.0 - h, WHITE);
 }
 
-fn slots_bg(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, cols: usize, rows: usize) {
+fn slots_bg(cv: &mut Canvas, x: f32, y: f32, cols: usize, rows: usize) {
     if cols == 0 || rows == 0 {
         return;
     }
-    let Some(r) = g.tex(SLOTS) else { return };
     let (w, h) = ((cols * 18) as f32, (rows * 18) as f32);
-    cv.blit_sub(r, x, y, w, h, 0.0, 0.0, w, h, WHITE);
+    cv.blit(SLOTS, x, y, w, h, 0.0, 0.0, WHITE);
 }
 
 /// GuiHelper.renderControlBackground：四个角各取一块。
-fn control_bg(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, (u, v, tw, th): (f32, f32, f32, f32)) {
-    let Some(r) = g.tex(CTL) else { return };
+fn control_bg(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, (u, v, tw, th): (f32, f32, f32, f32)) {
     let (hw, hh) = ((w / 2.0).floor(), (h / 2.0).floor());
-    cv.blit_sub(r, x, y, hw, hh, u, v, hw, hh, WHITE);
-    cv.blit_sub(r, x, y + hh, hw, hh, u, v + th - hh, hw, hh, WHITE);
-    cv.blit_sub(r, x + hw, y, hw, hh, u + tw - hw, v, hw, hh, WHITE);
-    cv.blit_sub(r, x + hw, y + hh, hw, hh, u + tw - hw, v + th - hh, hw, hh, WHITE);
+    cv.blit(CTL, x, y, hw, hh, u, v, WHITE);
+    cv.blit(CTL, x, y + hh, hw, hh, u, v + th - hh, WHITE);
+    cv.blit(CTL, x + hw, y, hw, hh, u + tw - hw, v, WHITE);
+    cv.blit(CTL, x + hw, y + hh, hw, hh, u + tw - hw, v + th - hh, WHITE);
 }
 
-fn ctl(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32) {
-    if let Some(r) = g.tex(CTL) {
-        cv.blit_sub(r, x, y, w, h, u, v, w, h, WHITE);
-    }
+fn ctl(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32) {
+    cv.blit(CTL, x, y, w, h, u, v, WHITE);
 }
 
 fn label_key(t: &Tab, g: &Gui) -> String {
-    let n = sim::item::name(t.s.id).trim_end_matches("_upgrade").to_string();
+    let n = crate::defs::short(t.s.id).trim_end_matches("_upgrade").to_string();
     let b = format!("gui.sophisticatedbackpacks.upgrades.{n}");
     if g.tr(&b) != b { b } else { format!("gui.sophisticatedcore.upgrades.{n}") }
 }
 
 /// 关着的标签（在主框后面画）。
-pub fn draw_closed(scr: &Screen, g: &mut Gui, cv: &mut Canvas, lv: &Level) {
+pub fn draw_closed(scr: &Screen, g: &mut Gui, cv: &mut Canvas, lv: &Packs) {
     let span = open_rect(scr, lv).map(|(_, l)| (l.y, l.y + l.h));
     let cur = lv.backpacks[scr.pack].tab as usize;
     for (t, x, y) in list(scr, lv) {
         if t.is_some_and(|t| t.k + 1 == cur) || hidden(span, y) {
             continue;
         }
-        tab_bg(g, cv, x, y, 21.0, 24.0);
+        tab_bg(cv, x, y, 21.0, 24.0);
         match t {
             None => {
-                if let Some(r) = g.tex(ICONS) {
-                    cv.blit_sub(r, x + 1.0, y + 4.0, 16.0, 16.0, 16.0, 96.0, 16.0, 16.0, WHITE);
-                }
+                cv.blit(ICONS, x + 1.0, y + 4.0, 16.0, 16.0, 16.0, 96.0, WHITE);
             }
-            Some(t) => g.item(cv, t.s, x + 1.0, y + 4.0, 0.0),
+            Some(t) => g.item(cv, t.s, x + 1.0, y + 4.0),
         }
     }
 }
 
 /// 储罐列（TankInventoryControl）。
-pub fn draw_columns(scr: &Screen, g: &mut Gui, cv: &mut Canvas, lv: &Level) {
+pub fn draw_columns(scr: &Screen, g: &mut Gui, cv: &mut Canvas, lv: &Packs) {
     let cap = lv.tank_capacity(scr.pack).max(1) as f32;
     for (u, x, y, h) in columns(scr, lv) {
         let tx = x + 9.0;
         let half = h < 36.0;
         let top_h = if half { (h / 2.0).floor() } else { 18.0 };
-        ctl(g, cv, tx, y, 18.0, top_h, 29.0, 30.0);
+        ctl(cv, tx, y, 18.0, top_h, 29.0, 30.0);
         let mut yo = 18.0;
         for _ in 0..((h - 36.0) / 18.0).max(0.0) as usize {
-            ctl(g, cv, tx, y + yo, 18.0, 18.0, 29.0, 48.0);
+            ctl(cv, tx, y + yo, 18.0, 18.0, 29.0, 48.0);
             yo += 18.0;
         }
         let by = if half { y + (h / 2.0).floor() } else { y + yo };
-        ctl(g, cv, tx, by, 18.0, top_h, 29.0, 66.0 + 18.0 - top_h);
+        ctl(cv, tx, by, 18.0, top_h, 29.0, 66.0 + 18.0 - top_h);
         // 液体
         let t = &lv.upgrades[u];
         let amount = t.num(num::TANK) as f32;
         let level = ((h - 2.0) * (amount / cap)).floor();
         if amount > 0.0 && level > 0.0 {
             let (tex, tint) = match t.text.as_str() {
-                "lava" => ("block/lava_still", WHITE),
-                _ => ("block/water_still", 0xFF3F_76E4),
+                "lava" => (LAVA, WHITE),
+                _ => (WATER, 0xFF3F_76E4),
             };
-            if let Some(r) = g.tex(tex) {
-                let mut yy = y + 1.0 + h - 2.0 - level;
-                let end = y + h - 1.0;
-                while yy < end {
-                    let hh = (end - yy).min(16.0);
-                    cv.blit_sub(r, x + 10.0, yy, 16.0, hh, 0.0, 0.0, 16.0, hh, tint);
-                    yy += hh;
-                }
+            let mut yy = y + 1.0 + h - 2.0 - level;
+            let end = y + h - 1.0;
+            while yy < end {
+                let hh = (end - yy).min(16.0);
+                cv.blit(tex, x + 10.0, yy, 16.0, hh, 0.0, 0.0, tint);
+                yy += hh;
             }
         }
         let mut oy = 0.0;
         for _ in 0..(h / 18.0) as usize {
-            ctl(g, cv, tx + 1.0, y + oy, 16.0, 18.0, 47.0, 30.0);
+            ctl(cv, tx + 1.0, y + oy, 16.0, 18.0, 47.0, 30.0);
             oy += 18.0;
         }
     }
 }
 
 /// 打开着的那页（最后画，盖在别的上面）。
-pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventory, lv: &Level) {
+pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerItems, lv: &Packs) {
     let Some((tab, l)) = open_rect(scr, lv) else { return };
     let (mx, my) = g.mouse;
     let u = &lv.upgrades[tab.u];
-    tab_bg(g, cv, l.x, l.y, l.w, l.h);
-    g.item(cv, tab.s, l.x + 1.0, l.y + 4.0, 0.0);
+    tab_bg(cv, l.x, l.y, l.w, l.h);
+    g.item(cv, tab.s, l.x + 1.0, l.y + 4.0);
     let label = g.tr(&label_key(&tab, g));
     let shown = truncate(g, &label, (l.w - 20.0 - 6.0).max(0.0));
     g.text(cv, &shown, l.x + 20.0, l.y + 8.0, LABEL, false);
@@ -866,8 +855,8 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
         if b.tags {
             let rows = b.n.div_ceil(b.per);
             let th = (rows.saturating_sub(1) * 18) as f32;
-            slots_bg(g, cv, b.x, b.y + b.top + th, 1, 1);
-            control_bg(g, cv, b.x, b.y + b.top, (b.per * 18) as f32, th, (29.0, 146.0, 66.0, 56.0));
+            slots_bg(cv, b.x, b.y + b.top + th, 1, 1);
+            control_bg(cv, b.x, b.y + b.top, (b.per * 18) as f32, th, (29.0, 146.0, 66.0, 56.0));
             // 标签名（renderTagNames）
             let f = if b.fuel { &u.fuel } else { &u.filter };
             let max_lines = (th / 10.0) as usize;
@@ -886,55 +875,55 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
             }
         } else {
             let full = b.n / b.per;
-            slots_bg(g, cv, b.x, b.y + b.top, b.per, full);
-            slots_bg(g, cv, b.x, b.y + b.top + (full * 18) as f32, b.n % b.per, 1);
+            slots_bg(cv, b.x, b.y + b.top, b.per, full);
+            slots_bg(cv, b.x, b.y + b.top + (full * 18) as f32, b.n % b.per, 1);
         }
     }
     if let Some((cx, cy)) = l.cook {
-        ctl(g, cv, cx, cy, 68.0, 54.0, 29.0, 202.0);
+        ctl(cv, cx, cy, 68.0, 54.0, 29.0, 202.0);
         let total = u.num(num::COOK_TOTAL);
         if total > 0 {
             let p = (u.num(num::COOK) as f32 / total as f32).clamp(0.0, 1.0);
             let w = (22.0 * p).floor();
-            ctl(g, cv, cx + 19.0, cy + 18.0, w, 16.0, 100.0, 239.0);
+            ctl(cv, cx + 19.0, cy + 18.0, w, 16.0, 100.0, 239.0);
         }
         let bt = u.num(num::BURN_TOTAL);
         if bt > 0 && u.num(num::BURN) > 0 {
             let p = (u.num(num::BURN) as f32 / bt as f32).clamp(0.0, 1.0);
             let h = (14.0 * p).ceil();
-            ctl(g, cv, cx + 1.0, cy + 20.0 + 14.0 - h, 14.0, h, 99.0, 225.0 + 14.0 - h);
+            ctl(cv, cx + 1.0, cy + 20.0 + 14.0 - h, 14.0, h, 99.0, 225.0 + 14.0 - h);
         }
     }
     match tab.f.kind {
         Kind::Crafting => {
-            slots_bg(g, cv, l.x + 3.0, l.y + 44.0, 3, 3);
-            ctl(g, cv, l.x + 22.0, l.y + 101.0, 15.0, 8.0, 97.0, 216.0);
-            ctl(g, cv, l.x + 17.0, l.y + 111.0, 26.0, 26.0, 71.0, 216.0);
+            slots_bg(cv, l.x + 3.0, l.y + 44.0, 3, 3);
+            ctl(cv, l.x + 22.0, l.y + 101.0, 15.0, 8.0, 97.0, 216.0);
+            ctl(cv, l.x + 17.0, l.y + 111.0, 26.0, 26.0, 71.0, 216.0);
         }
         Kind::Anvil => {
             for &(x, y, _) in &l.slots {
-                slots_bg(g, cv, x - 1.0, y - 1.0, 1, 1);
+                slots_bg(cv, x - 1.0, y - 1.0, 1, 1);
             }
             let has = u.slots.first().copied().flatten().is_some();
             let [bx, by, bw, bh] = name_box(&l);
-            ctl(g, cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
-            ctl(g, cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
-            ctl(g, cv, l.x + 62.0, l.y + 44.0, 14.0, 15.0, 56.0, 221.0);
+            ctl(cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
+            ctl(cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
+            ctl(cv, l.x + 62.0, l.y + 44.0, 14.0, 15.0, 56.0, 221.0);
             if has && result(tab.f.kind, u, &scr.tab.plain).0.is_none() {
-                ctl(g, cv, l.x + 62.0, l.y + 44.0, 15.0, 15.0, 113.0, 216.0);
+                ctl(cv, l.x + 62.0, l.y + 44.0, 15.0, 15.0, 113.0, 216.0);
             }
             scr.tab.name_rect = [bx, by, bw, bh];
             if let Some((_, _, e)) = scr.tab.name.as_mut() {
                 let focus = scr.tab.name_focus;
-                e.draw_bare(g, cv, [bx, by, bw, 8.0], focus, "");
+                e.draw_bare(g, [bx, by, bw, 8.0], focus);
             }
         }
         Kind::Tank => {
             for (dx, dy) in [(3.0, 24.0), (24.0, 24.0), (3.0, 56.0), (24.0, 56.0)] {
-                slots_bg(g, cv, l.x + dx, l.y + dy, 1, 1);
+                slots_bg(cv, l.x + dx, l.y + dy, 1, 1);
             }
-            ctl(g, cv, l.x + 4.0, l.y + 45.0, 15.0, 8.0, 97.0, 216.0);
-            ctl(g, cv, l.x + 25.0, l.y + 45.0, 15.0, 8.0, 97.0, 216.0);
+            ctl(cv, l.x + 4.0, l.y + 45.0, 15.0, 8.0, 97.0, 216.0);
+            ctl(cv, l.x + 25.0, l.y + 45.0, 15.0, 8.0, 97.0, 216.0);
         }
         _ => {}
     }
@@ -944,11 +933,9 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
     // 按钮
     for &(x, y, b) in &l.btns {
         let hov = over(mx, my, x, y, 18.0, 18.0);
-        ctl(g, cv, x, y, 18.0, 18.0, if hov { 47.0 } else { 29.0 }, 0.0);
+        ctl(cv, x, y, 18.0, 18.0, if hov { 47.0 } else { 29.0 }, 0.0);
         let ((iu, iv), _) = look(b, u);
-        if let Some(r) = g.tex(ICONS) {
-            cv.blit_sub(r, x + 1.0, y + 1.0, 16.0, 16.0, iu, iv, 16.0, 16.0, WHITE);
-        }
+        cv.blit(ICONS, x + 1.0, y + 1.0, 16.0, 16.0, iu, iv, WHITE);
     }
     // 格子里的东西
     let res = result(tab.f.kind, u, &scr.tab.plain).0;
@@ -961,17 +948,15 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
             S::Result => res,
         };
         match s {
-            Some(s) => g.item(cv, s, x, y, 0.0),
+            Some(s) => g.item(cv, s, x, y),
             None => {
                 let empty = match (tab.f.kind, w) {
-                    (Kind::Tank, S::Real(0)) => Some("item/sophisticated/empty_tank_input_slot"),
-                    (Kind::Tank, S::Real(1)) => Some("item/sophisticated/empty_tank_output_slot"),
+                    (Kind::Tank, S::Real(0)) => Some(EMPTY_INPUT),
+                    (Kind::Tank, S::Real(1)) => Some(EMPTY_OUTPUT),
                     _ => None,
                 };
-                if let Some(e) = empty
-                    && let Some(r) = g.tex(e)
-                {
-                    cv.blit(r, x, y, 16.0, 16.0);
+                if let Some(e) = empty {
+                    cv.blit(e, x, y, 16.0, 16.0, 0.0, 0.0, WHITE);
                 }
             }
         }
@@ -994,7 +979,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &Inventor
 }
 
 /// 从右边截到不超过宽度（plainSubstrByWidth 倒着取）。
-fn tail(g: &mut Gui, s: &str, max: f32) -> String {
+fn tail(g: &Gui, s: &str, max: f32) -> String {
     let chars: Vec<char> = s.chars().collect();
     let mut out = String::new();
     for c in chars.iter().rev() {
@@ -1030,14 +1015,14 @@ fn target_desc(g: &Gui, t: u8) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn draw_cutter(scr: &Screen, g: &mut Gui, cv: &mut Canvas, u: &Upgrade<Stack>, cx: f32, cy: f32, mx: f32, my: f32) {
-    slots_bg(g, cv, cx + 24.0, cy, 1, 1);
-    ctl(g, cv, cx, cy + 22.0, 66.0, 56.0, 29.0, 146.0);
-    ctl(g, cv, cx + 67.0, cy + 22.0, 14.0, 56.0, 96.0, 146.0);
-    ctl(g, cv, cx + 20.0, cy + 82.0, 26.0, 26.0, 71.0, 216.0);
+    slots_bg(cv, cx + 24.0, cy, 1, 1);
+    ctl(cv, cx, cy + 22.0, 66.0, 56.0, 29.0, 146.0);
+    ctl(cv, cx + 67.0, cy + 22.0, 14.0, 56.0, 96.0, 146.0);
+    ctl(cv, cx + 20.0, cy + 82.0, 26.0, 26.0, 71.0, 216.0);
     let list = cut_list(u);
     let can = list.len() > 12;
     let slider = (scr.tab.cut_slider * 39.0).floor();
-    ctl(g, cv, cx + 68.0, cy + 23.0 + slider, 12.0, 15.0, if can { 29.0 } else { 41.0 }, 131.0);
+    ctl(cv, cx + 68.0, cy + 23.0 + slider, 12.0, 15.0, if can { 29.0 } else { 41.0 }, 131.0);
     let sel = u.num(num::RECIPE) as usize;
     let (lx, ly) = (cx + 1.0, cy + 22.0);
     for d in scr.tab.cut_off..(scr.tab.cut_off + 12).min(list.len()) {
@@ -1050,13 +1035,13 @@ fn draw_cutter(scr: &Screen, g: &mut Gui, cv: &mut Canvas, u: &Upgrade<Stack>, c
         } else {
             148.0
         };
-        ctl(g, cv, x, y - 1.0, 16.0, 18.0, 110.0, bgv);
-        g.item(cv, Stack { count: 1, ..list[d] }, x, y, 0.0);
+        ctl(cv, x, y - 1.0, 16.0, 18.0, 110.0, bgv);
+        g.item(cv, Stack { count: 1, ..list[d] }, x, y);
     }
 }
 
 /// 提示。画了返回 true。
-pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Level) -> bool {
+pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &Packs) -> bool {
     let (mx, my) = g.mouse;
     // 储罐列
     for (u, x, y, h) in columns(scr, lv) {
@@ -1079,7 +1064,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
                 o
             };
             lines.push((g.fill("gui.sophisticatedcore.upgrades.tank.contents_tooltip", &[&fmt(amount), &fmt(lv.tank_capacity(scr.pack))]), WHITE));
-            tooltip(g, cv, &lines, mx, my, false);
+            g.tooltip(&lines);
             return true;
         }
     }
@@ -1096,7 +1081,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
                 None => "gui.sophisticatedbackpacks.settings.tooltip".to_string(),
                 Some(t) => format!("{}.tooltip", label_key(t, g)),
             };
-            tooltip(g, cv, &[(g.tr(&key), WHITE)], mx, my, false);
+            g.tooltip(&[(g.tr(&key), WHITE)]);
             return true;
         }
     }
@@ -1106,7 +1091,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
     let label = g.tr(&label_key(&tab, g));
     let lw = (l.w - 26.0).max(0.0);
     if g.text_width(&label) > lw && over(mx, my, l.x + 20.0, l.y + 8.0, lw, 9.0) {
-        tooltip(g, cv, &[(label, WHITE)], mx, my, false);
+        g.tooltip(&[(label, WHITE)]);
         return true;
     }
     // 按钮
@@ -1141,7 +1126,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
             }
             _ => {}
         }
-        tooltip(g, cv, &lines, mx, my, false);
+        g.tooltip(&lines);
         return true;
     }
     // 标签表
@@ -1155,7 +1140,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
                 lines.push((g.tr("gui.sophisticatedcore.upgrades.tag_list.empty"), DARK_GRAY));
             }
             lines.extend(f.tags.iter().map(|t| (format!("> {}", tag_name(t)), GRAY)));
-            tooltip(g, cv, &lines, mx, my, false);
+            g.tooltip(&lines);
             return true;
         }
     }
@@ -1166,8 +1151,8 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
             let v = d - scr.tab.cut_off;
             let (x, y) = (cx + (v % 4) as f32 * 16.0, cy + 22.0 + (v / 4) as f32 * 18.0 + 2.0);
             if over(mx, my, x, y, 16.0, 18.0) {
-                let lines = super::lines(g, lv, &list[d]);
-                tooltip(g, cv, &lines, mx, my, true);
+                let lines = g.lines(&list[d]);
+                g.tooltip(&lines);
                 return true;
             }
         }
@@ -1186,7 +1171,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
                 S::Real(k) => u.slots.get(k).copied().flatten(),
                 S::Result => res,
             };
-            let mut lines = s.map(|s| super::lines(g, lv, &s)).unwrap_or_default();
+            let mut lines = s.map(|s| g.lines(&s)).unwrap_or_default();
             if let S::Filter(i) = w
                 && tab.f.kind == Kind::Refill
                 && tab.f.advanced
@@ -1208,7 +1193,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Le
                 }
             }
             if !lines.is_empty() {
-                tooltip(g, cv, &lines, mx, my, s.is_some());
+                g.tooltip(&lines);
                 return true;
             }
         }

@@ -71,3 +71,18 @@ fn runs_in_order_with_other_commands() {
     run(vec![look(), Cmd::SetBlock(AT, STONE), look()], &mut Inventory::default());
     assert_eq!(*seen.lock().unwrap(), [AIR, STONE]);
 }
+
+/// mod-events / 模组自己做一批改动 / 盔甲、鼠标拿着的也写得回去
+#[test]
+fn writes_back_armor_and_carried() {
+    let mut inv = Inventory::default();
+    inv.armor[2] = Stack::named("iron_chestplate", 1);
+    inv.carried = Stack::named("stone", 5);
+    let step = Cmd::edit(|cx| {
+        assert_eq!(cx.items.armor[2], Stack::named("iron_chestplate", 1), "看得到身上穿的");
+        cx.items.armor[2] = None;
+        cx.items.carried = cx.items.carried.and_then(|s| s.with(2));
+    });
+    run(vec![step], &mut inv);
+    assert_eq!((inv.armor[2], inv.carried), (None, Stack::named("stone", 2)));
+}

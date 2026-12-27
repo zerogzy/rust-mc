@@ -26,7 +26,7 @@ mod payload;
 mod edit_step;
 pub use edit_step::{EditCx, EditStep, PlayerItems};
 pub use payload::{Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
 pub(crate) mod damage;
@@ -563,6 +563,7 @@ pub struct Hooks {
     player_logged_in: Vec<Entry<PlayerLoggedIn<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
+    nearby_items: Vec<Entry<NearbyItems<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
     use_item_finish: Vec<Entry<UseItemFinish<'static>>>,
     bonemeal: Vec<Entry<BonemealEvent>>,
@@ -691,6 +692,7 @@ impl Hooks {
         sort::<PlayerLoggedIn>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
+        sort::<NearbyItems>(self);
         sort::<ItemToss>(self);
         sort::<UseItemFinish>(self);
         sort::<BonemealEvent>(self);
@@ -761,6 +763,7 @@ event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
 event!(player_logged_in, PlayerLoggedIn<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
+event!(nearby_items, NearbyItems<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
 event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
 event!(bonemeal, BonemealEvent);
@@ -999,6 +1002,8 @@ pub enum Cmd {
     SetHealth(f32),
     /// 照 `FoodData.eat(int, float)`：加饥饿值，再按系数加饱和度。
     Eat { food: i32, saturation: f32 },
+    /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
+    Consume(Stack),
     /// 照 `Entity.clearFire`。
     ClearFire,
     /// 照 `LivingEntity.removeAllEffects`。

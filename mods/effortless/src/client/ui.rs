@@ -151,7 +151,7 @@ impl Edit {
     /// 返回要放进剪贴板的字；`paste` 是按下那时剪贴板里的。
     pub fn key(&mut self, k: &KeyInput, paste: Option<&str>) -> Option<String> {
         let screens = Screens::default();
-        let mut cx = ScreenCtx { width: 0, height: 0, widgets: &mut Vec::new(), font_width: &mut |_| 0, screens: &screens, clipboard: &mut || paste.map(str::to_owned) };
+        let mut cx = ScreenCtx { width: 0, height: 0, widgets: &mut Vec::new(), font_width: &mut |_| 0, screens: &screens, inventory_key: None, clipboard: &mut || paste.map(str::to_owned) };
         self.0.key_pressed(k, &mut cx);
         screens.take_clipboard()
     }

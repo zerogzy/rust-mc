@@ -266,10 +266,32 @@ pub const FRAMES: usize = 97;
 /// 家具里单独画的模型（furniture::models 的顺序）。
 pub const FURNITURE: usize = 101;
 
+/// 模组要多烘的模型（规格 mod-item-models）。
+static MODDED: crate::swap::Swap<Vec<String>> = crate::swap::Swap::new();
+
+/// 烘焙之前设一次；先到的算数。
+pub fn set_modded(models: Vec<String>) {
+    MODDED.first(models);
+}
+
+pub fn modded() -> &'static [String] {
+    MODDED.get().map_or(&[], |v| v)
+}
+
+/// 模组的模型在 alts 里从哪开始。
+pub fn modded_start() -> usize {
+    static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| FURNITURE + crate::furniture::models().count())
+}
+
+/// 烘焙时 `tintindex` 0、1 用的记号色（烘好的四边形里存成 0xBBGGRR，这两个左右对称），画的时候换成那件物品自己的颜色。
+pub const MAIN_MARK: u32 = 0x01FE01;
+pub const ACCENT_MARK: u32 = 0x02FE02;
+
 /// alts 用的模型，按顺序。
 pub fn alt_models() -> Vec<String> {
     let frames = ["item_frame", "item_frame_map", "glow_item_frame", "glow_item_frame_map"].map(|n| format!("block/{n}"));
-    (0..32).map(|i| format!("item/compass_{i:02}")).chain((0..64).map(|i| format!("item/clock_{i:02}"))).chain(["item/elytra_broken".into()]).chain(frames).chain(crate::furniture::models()).chain(crate::backpack::models()).chain(crate::food::models()).chain(crate::tech::models().map(String::from)).collect()
+    (0..32).map(|i| format!("item/compass_{i:02}")).chain((0..64).map(|i| format!("item/clock_{i:02}"))).chain(["item/elytra_broken".into()]).chain(frames).chain(crate::furniture::models()).chain(modded().iter().cloned()).chain(crate::food::models()).chain(crate::tech::models().map(String::from)).collect()
 }
 
 /// 玩家看到的指南针、时钟现在是第几帧（客户端每刻更新）。

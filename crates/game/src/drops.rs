@@ -276,6 +276,7 @@ impl Drops {
 
     /// 一个玩家拾取（Player.aiStep → touch → ItemEntity.playerTouch）。
     pub(crate) fn pick_up(&mut self, w: &impl crate::access::EditWorld, p: &sim::player::Player, inv: &mut Inventory, lv: &mut sim::level::Level, infinite: bool) -> Vec<DVec3> {
+        crate::bus::nearby_items(self, lv, w, p, inv);
         let mut picked = Vec::new();
         let reach = p.bbox().inflate(DVec3::new(1.0, 0.5, 1.0));
         // 捡起事件（mod-interaction-events D7，照 NeoForge ItemEntity.playerTouch）：碰到了就先问 Pre，延迟没到也问
@@ -284,16 +285,22 @@ impl Drops {
             if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
                 continue;
             }
+            let (before, original) = (it.stack.count, it.stack);
+            let mut kept = before;
             if ask {
-                match crate::bus::pickup_pre(lv, w, p, inv, it.stack) {
-                    sim::hooks::TriState::False => continue,
-                    sim::hooks::TriState::Default if it.pickup_delay > 0 => continue,
-                    _ => {}
+                let (can, rest) = crate::bus::pickup_pre(lv, w, p, inv, it.stack, it.pickup_delay);
+                // 处理器拿走了一部分
+                kept = rest;
+                let stays = match can {
+                    sim::hooks::TriState::False => true,
+                    sim::hooks::TriState::Default => it.pickup_delay > 0,
+                    _ => false,
+                };
+                if stays {
+                    it.stack.count = kept;
+                    continue;
                 }
             }
-            let (before, original) = (it.stack.count, it.stack);
-            // 精妙背包：拾取 / 磁铁升级先收
-            let kept = crate::pack_work::pickup(inv, lv, it.stack);
             let left = match it.stack.with(kept) {
                 Some(rest) => inv.add(rest, infinite),
                 None => 0,
@@ -313,7 +320,8 @@ impl Drops {
 
     /// 一刻的末尾：没了的、放太久的收走。
     pub(crate) fn sweep(&mut self) {
-        // 精妙背包的永恒升级：背包掉在地上不消失
-        self.list.retain(|it| it.stack.count > 0 && (it.age < 6000 || sim::backpack::is_backpack(it.stack.id) && sim::backpack::look(it.stack.tag).forever) && it.picked.is_none_or(|t| t < 3));
+        // 模组能让自己的东西多待一会儿（`getEntityLifespan`）
+        let span = |s: &crate::inventory::Stack| sim::item_behavior::of(s.id).map_or(6000, |b| b.entity_lifespan(s));
+        self.list.retain(|it| it.stack.count > 0 && (it.age < 6000 || it.age < span(&it.stack).max(0) as u32) && it.picked.is_none_or(|t| t < 3));
     }
 }

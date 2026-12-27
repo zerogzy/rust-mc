@@ -1,0 +1,19 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  " C ",
+  "ABM",
+  " E "
+ ],
+ "key": {
+  "A": "minecraft:golden_apple",
+  "B": "sophisticatedbackpacks:upgrade_base",
+  "C": "minecraft:golden_carrot",
+  "E": "minecraft:amethyst_shard",
+  "M": "minecraft:melon_slice"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:feeding_upgrade"
+ }
+}

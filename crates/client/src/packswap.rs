@@ -121,6 +121,9 @@ impl Looks {
         // 命令放的粒子（mod-effects-particles D10）
         let defs = particles::definitions(jar, &crate::hooks::shared());
         extra.extend(particles::textures(&defs, &extra));
+        if let Some(m) = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()) {
+            world::visual::set_modded(m.names().to_vec());
+        }
         let look = modapi::client::foliage::FoliageLook::of(&crate::hooks::shared());
         let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));

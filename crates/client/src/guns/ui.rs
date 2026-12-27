@@ -43,7 +43,6 @@ pub enum Page {
     /// 家具的（起名、画门垫、电脑）。
     Home(Box<HomePage>),
     /// 精妙背包的界面（要 Level，输入 / 每帧 / 画 / 关在 main.rs 里单独转给它）。
-    Pack(Box<crate::backpack::screen::Screen>),
     /// 森罗烧烤高级厨具架的快捷界面（按住 Caps Lock）。
     Rack(Box<crate::kgrack::Shortcut>),
     /// 沉浸工程的工程师手册。
@@ -73,7 +72,6 @@ impl Page {
             Page::Parts(p) => p.input(g, port, e, now, out),
             Page::Print(p) => p.input(g, port.inv(), e, now, paste, out),
             Page::Home(p) => p.input(g, e, paste, out),
-            Page::Pack(_) => {}
             Page::Rack(r) => r.input(g, e, out),
             Page::Manual(m) => m.input(g, e, paste, out),
             Page::Survey(_) => {}
@@ -87,7 +85,6 @@ impl Page {
             Page::Print(p) => Some(p.field),
             Page::Home(p) => p.typing(),
             Page::Rack(_) | Page::Survey(_) => None,
-            Page::Pack(p) => p.typing(),
             Page::Manual(m) => m.typing(),
             Page::Projector(p) => p.typing(),
         }
@@ -113,7 +110,7 @@ impl Page {
                 }
             }
             Page::Print(p) => p.frame(port, now, dt, at, out),
-            Page::Home(_) | Page::Pack(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
+            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
         }
     }
 
@@ -123,7 +120,7 @@ impl Page {
         match self {
             Page::Parts(p) => p.draw_model(g, inv, paint, size, now),
             Page::Print(p) => p.draw_model(g, paint, size, now),
-            Page::Home(_) | Page::Pack(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
+            Page::Home(_) | Page::Rack(_) | Page::Manual(_) | Page::Survey(_) | Page::Projector(_) => {}
         }
     }
 
@@ -132,7 +129,6 @@ impl Page {
             Page::Parts(p) => p.draw(g, cv, inv),
             Page::Print(p) => p.draw(g, cv, inv, now, at),
             Page::Home(p) => p.draw(g, cv),
-            Page::Pack(_) => {}
             Page::Rack(r) => r.draw(g, cv),
             Page::Manual(m) => m.draw(g, cv, inv),
             Page::Survey(p) => p.draw(g, cv),

@@ -15,8 +15,6 @@ struct Shaped {
     /// 空 = 这格必须空着。
     key: Vec<Ids>,
     out: Stack,
-    /// 精妙背包的升级配方：中间那个背包 / 升级卡的内容、颜色、设置跟着走（backpack_upgrade、upgrade_next_tier）。
-    keep: bool,
 }
 
 struct Loose {
@@ -110,12 +108,11 @@ fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
     // 枪械和别的老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
     use world::old::{FOOD, TECH, any};
-    let files: [(&[&str], &str); 7] = [
+    let files: [(&[&str], &str); 6] = [
         // 后来补的原版配方（指南针、时钟、烟花……）
         (&["minecraft"], include_str!("../data/mob_rules.json")),
         (&["pointblank"], include_str!("../data/gun_rules.json")),
         (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
-        (&["sophisticatedbackpacks"], include_str!("../data/backpack_rules.json")),
         (&["warbornrenewed"], include_str!("../data/warborn_rules.json")),
         (FOOD, include_str!("../data/food_rules.json")),
         (TECH, include_str!("../data/tech_rules.json")),
@@ -147,7 +144,7 @@ fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Va
         }
     }
     // (哪一种, 产物在第几项)；前面的都是原料
-    let kinds = [("shaped", 2), ("keep", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1), ("slice", 1), ("combine", 1), ("workbench", 1)];
+    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1), ("slice", 1), ("combine", 1), ("workbench", 1)];
     for (k, at) in kinds.into_iter().chain(BAKES.map(|k| (k, 1))) {
         if let Value::Array(a) = &mut j[k] {
             a.retain(|v| {
@@ -200,10 +197,6 @@ fn from_json(mut j: Value) -> Rules {
         let (w, key) = shape(&v);
         book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
     }
-    for v in list(&j["keep"]) {
-        let (w, key) = shape(&v);
-        book.push(Recipe { w, h: key.len() / w, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
-    }
     for v in list(&j["loose"]) {
         book.push(Recipe { w: 0, h: 0, key: list(&v[0]).iter().map(ing).collect(), out: out(&v[1], &v[2]), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
@@ -213,14 +206,11 @@ fn from_json(mut j: Value) -> Rules {
     for v in list(&j["smelt"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
     }
-    let (plain, kept) = (list(&j["shaped"]), list(&j["keep"]));
-    let shaped = plain
+    let shaped = list(&j["shaped"])
         .iter()
-        .map(|v| (v, false))
-        .chain(kept.iter().map(|v| (v, true)))
-        .map(|(v, keep)| {
+        .map(|v| {
             let (w, key) = shape(v);
-            Shaped { w, h: key.len() / w, key, out: out(&v[2], &v[3]), keep }
+            Shaped { w, h: key.len() / w, key, out: out(&v[2], &v[3]) }
         })
         .collect();
     let loose = list(&j["loose"]).iter().map(|v| Loose { items: list(&v[0]).iter().map(ing).collect(), out: out(&v[1], &v[2]) }).collect();
@@ -454,8 +444,9 @@ fn skewer_book(items: &[Stack]) -> Option<Stack> {
 }
 
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
-    if items.iter().any(|s| crate::backpack::is_backpack(s.id)) {
-        return crate::backpack::dye(grid, w);
+    // 模组物品自己的特殊配方
+    if let Some(s) = items.iter().find_map(|s| crate::item_behavior::of(s.id)?.craft_special(grid, w)) {
+        return Some(s);
     }
     // 沉浸工程 RGBColourationRecipe（curtain_colour）：条帘 + 染料
     if w >= 2 && items.iter().any(|s| s.name() == "strip_curtain") {
@@ -677,10 +668,8 @@ impl Rules {
             };
             if matches(false) || matches(true) {
                 let mut out = s.out;
-                if s.keep
-                    && let Some(g) = grid.iter().flatten().find(|g| crate::backpack::is_backpack(g.id) || crate::backpack::upgrade_info(g.id).is_some())
-                {
-                    (out.tag, out.title) = (g.tag, g.title);
+                if let Some(b) = crate::item_behavior::of(out.id) {
+                    b.assembled(&mut out, grid);
                 }
                 if !f(out) {
                     return;

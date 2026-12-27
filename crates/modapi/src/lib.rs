@@ -61,7 +61,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 // mod-interaction-events：交互事件（design.md D1）
 /// 种田的事件（farmers-dislikes-mod design.md D4）。
 pub use sim::hooks::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
-pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::{Mob, flag as mob_flag};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
@@ -81,13 +81,16 @@ pub mod building {
             pub use sim::collide::{pick_block, pick_fluid};
         }
         pub mod item {
-            pub use sim::item::{Slot, Stack, put};
+            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, weapon};
         }
         pub mod level {
             pub use sim::level::Event;
         }
         pub mod place {
             pub use sim::place::{Edits, Use, dir_of};
+        }
+        pub mod anvil {
+            pub use sim::anvil::forge;
         }
         pub mod player {
             pub use sim::player::{GameMode, Player};
@@ -233,6 +236,11 @@ pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
 pub use sim::rules::{Ids, rules};
 /// 配方表里的一条（`rules().book`）：原版的和模组 jar 的，合成和熔炼都在里面（jei-mod design.md D2）。
 pub use sim::rules::Recipe as BookRecipe;
+/// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。
+pub mod components {
+    pub use sim::commands::nbt::{Compound, Tag};
+    pub use sim::components::{Patch, apply, get, patch};
+}
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
 /// 模组消息（mod-payloads）。

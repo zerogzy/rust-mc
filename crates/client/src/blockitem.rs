@@ -43,12 +43,12 @@ pub fn display(d: &Display, left: bool) -> Mat4 {
         * Mat4::from_translation(Vec3::splat(-0.5))
 }
 
-/// 四边形的颜色（背包的记号色换成它自己的颜色），0..1。
+/// 四边形的颜色（记号色换成那件物品自己的颜色），0..1。
 pub fn recolor(q: &Quad, colors: Option<[u32; 2]>) -> [f32; 3] {
     if let Some([main, accent]) = colors {
         let c = match q.tint & 0xFF_FFFF {
-            world::backpack::MAIN_MARK => Some(main),
-            world::backpack::ACCENT_MARK => Some(accent),
+            world::visual::MAIN_MARK => Some(main),
+            world::visual::ACCENT_MARK => Some(accent),
             _ => None,
         };
         if let Some(c) = c {
@@ -94,14 +94,14 @@ pub fn emit(out: &mut Verts, look: &ItemLook, m: &Mat4, normal_m: &Mat4, light: 
     emit_quads(out, quads(look), m, normal_m, light, hand, None);
 }
 
-/// 一件物品要画的样子：精妙背包按储罐换模型、按颜色换色，别的就是平常的。
+/// 一件物品要画的样子：模组可以按内容换模型、换色（规格 mod-item-models），别的就是平常的。
 pub struct Paint {
     pub look: &'static ItemLook,
-    /// 背包的 (主色, 边色)。
+    /// `tintindex` 0、1 的颜色。
     pub colors: Option<[u32; 2]>,
-    /// 储罐里的液体：(液体模型, 装了几成)。
+    /// 一起画的别的模型：(模型, 只画下面几成, 颜色)。
     pub fluids: Vec<(&'static ItemLook, f32, u32)>,
-    /// 背包正面展示的东西：(样子, 背包色, 在背包模型里摆在哪)。
+    /// 贴在上面的另一件物品：(样子, 它的颜色, 在这个模型里摆在哪)。
     pub shown: Option<(&'static ItemLook, Option<[u32; 2]>, Mat4)>,
     /// 调料瓶每个 tintindex 的颜色（0xRRGGBB），SeasoningColorProvider。
     pub spice: Vec<u32>,
@@ -129,31 +129,40 @@ pub enum At {
     Ground,
 }
 
-/// 物品（编号 + tag）的样子；worn = 背在背上（不画背带）。
+/// 物品（编号 + tag）的样子；worn = 穿在身上画的。
 pub fn paint(id: world::BlockId, tag: u32, worn: bool) -> Option<Paint> {
-    paint_at(id, tag, worn, At::Gui)
+    paint_stack(&sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }, worn, At::Gui)
 }
 
 /// 同 paint，按显示位置取样子（物品定义的 display_context：背包里和手上可以不一样）。
 pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint> {
-    let mut p = paint_base(id, tag, worn, at)?;
-    if let Some((s, rot, z)) = sim::backpack::look(tag).shown.filter(|_| p.colors.is_some())
-        && let Some(item) = paint_base(s.id, s.tag, false, At::Gui)
-    {
-        // DisplayItemAnchor（backpack_display_item.json：北面 x 4..12、y 5.6..13.6、z 4.01 像素）：
-        // 移到中心、离面 0.0015 − 挪的格数 × 大小 / 15.95、缩到 0.5，再转、再套物品的 fixed 摆法
-        let k = 0.5;
-        let at = Mat4::from_translation(Vec3::new(0.5, 9.6 / 16.0, 4.01 / 16.0))
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.0015 - z as f32 * k / 15.95))
-            * Mat4::from_scale(Vec3::splat(k))
-            * Mat4::from_rotation_z((rot as f32 * 45.0).to_radians())
-            * display(&item.look.fixed, false);
-        p.shown = Some((item.look, item.colors, at));
-    }
-    Some(p)
+    paint_stack(&sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }, worn, at)
 }
 
-fn paint_base(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint> {
+/// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
+pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
+    modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))
+}
+
+/// 模组按内容选的样子（规格 mod-item-models）。
+fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
+    let look = look_of(s, worn)?;
+    let alt = |i: usize| visuals().alts.get(world::visual::modded_start() + i);
+    let (first, more) = look.parts.split_first()?;
+    let shown = look.shown.and_then(|(s, m)| {
+        let p = paint_base(s.id, s.tag, At::Gui)?;
+        Some((p.look, p.colors, m * display(&p.look.fixed, false)))
+    });
+    let fluids = more.iter().filter_map(|p| Some((alt(p.model)?, p.fill, p.tints[0]))).collect();
+    Some(Paint { look: alt(first.model)?, colors: Some(first.tints), fluids, shown, spice: Vec::new(), parts: Vec::new(), own: Vec::new() })
+}
+
+/// 模组给这一叠选的模型和颜色；没登记过是 None。
+pub fn look_of(s: &sim::item::Stack, worn: bool) -> Option<modapi::client::item_model::ItemLook> {
+    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn)
+}
+
+fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
     let v = visuals();
     let look = |id| if at == At::Gui { v.item(id) } else { v.item_at(id, at == At::Ground) };
     if let Some(a) = crate::gui::oily(sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }) {
@@ -184,32 +193,13 @@ fn paint_base(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint>
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                let p = paint_base(s.id, s.tag, false, At::Gui)?;
+                let p = paint_base(s.id, s.tag, At::Gui)?;
                 Some((p.look, crate::grilling::plate_slot(items.len(), i, false)? * display(&p.look.fixed, false)))
             })
             .collect();
         return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts, own: Vec::new() });
     }
-    let Some(tier) = sim::backpack::tier(id) else { return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() }) };
-    let start = backpack_alt();
-    let l = sim::backpack::look(tag);
-    let look = v.alts.get(start + world::backpack::model_index(tier, l.tanks[0].is_some(), l.tanks[1].is_some(), !worn))?;
-    let fluids = (0..2)
-        .filter_map(|k| {
-            let (fluid, ratio) = l.tanks[k]?;
-            (fluid > 0 && ratio > 0.0).then_some(())?;
-            let f = v.alts.get(start + 40 + k + if fluid == 2 { 2 } else { 0 })?;
-            // 水是 0x3F76E4 色（FluidType 的 tint），岩浆不染
-            Some((f, ratio, if fluid == 1 { 0x3F76E4 } else { 0xFFFFFF }))
-        })
-        .collect();
-    Some(Paint { look, colors: Some(sim::backpack::colors(tag)), fluids, shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() })
-}
-
-/// 精妙背包的模型在 visuals().alts 里从哪开始。
-fn backpack_alt() -> usize {
-    static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *AT.get_or_init(|| world::visual::alt_models().iter().position(|m| *m == world::backpack::model(0, false, false, true)).unwrap_or(0))
+    look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() })
 }
 
 /// 按 Paint 画：换色、加上储罐里的液体（按几成从上往下切掉）。

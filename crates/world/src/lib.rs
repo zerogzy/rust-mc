@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-pub mod backpack;
 pub mod biome;
 pub mod biome_edits;
 pub mod blocks;

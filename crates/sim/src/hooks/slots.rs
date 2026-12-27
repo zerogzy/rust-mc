@@ -140,6 +140,12 @@ pub struct ExtraSlots {
     pub hidden: Vec<bool>,
 }
 
+impl PartialEq for ExtraSlots {
+    fn eq(&self, o: &Self) -> bool {
+        Arc::ptr_eq(&self.table, &o.table) && self.slots == o.slots && self.hidden == o.hidden
+    }
+}
+
 impl Default for ExtraSlots {
     fn default() -> Self {
         Self::new(SlotTable::empty())

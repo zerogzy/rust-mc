@@ -1,13 +1,15 @@
 //! 界面事件和模组界面接到 `App` 上（openspec 变更 mod-client-events，design.md D3）。状态机在 `screens.rs`，不碰窗口；
 //! 这里从 `App` 的几个字段看出当前的内置界面、把窗口事件换成 [`Input`]、照 [`Ui`] 的要求关界面。
 
+use crate::options::{Act, Bind, Options};
 use crate::screens::{Input, Key};
 use crate::{App, mouse_number, wheel};
 use modapi::client::actions::ClientAction;
 use modapi::client::event::{ClientBus, ClientTickPost, ClientTickPre, TickInfo};
 use modapi::client::key::Mods;
+use modapi::client::screen::InventoryKey;
 use winit::event::{ElementState, Ime, WindowEvent};
-use winit::keyboard::{NamedKey, PhysicalKey};
+use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 
 /// 一刻多长（秒）。
 const TICK: f64 = 0.05;
@@ -59,7 +61,6 @@ impl App {
                 Parts(_) => "rust_mc:gun_parts",
                 Print(_) => "rust_mc:gun_printer",
                 Home(_) => "rust_mc:home",
-                Pack(_) => "rust_mc:backpack",
                 Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
                 Survey(_) => "rust_mc:survey",
@@ -230,6 +231,13 @@ impl App {
         if self.ui.modal() && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
             self.ui.clipboard = self.egui_state.as_mut().and_then(|s| s.clipboard_text());
         }
+        self.ui.inventory_key = match event {
+            WindowEvent::KeyboardInput { event: k, .. } if self.ui.modal() => match k.physical_key {
+                PhysicalKey::Code(c) => inventory_key(&self.options, c),
+                _ => None,
+            },
+            _ => None,
+        };
         let Some(g) = self.gui.as_mut() else { return builtin(self) };
         if self.ui.pre(bus, g, &input, mods, typing) {
             self.ui_sync();
@@ -305,6 +313,16 @@ mod tests {
         assert!(!page_shot_due(500, true, false), "世界没加载完不截");
         assert!(page_shot_due(30, true, true));
     }
+}
+
+/// 这个键现在绑着物品栏界面里管用的哪个原版动作。
+pub(crate) fn inventory_key(o: &Options, code: KeyCode) -> Option<InventoryKey> {
+    o.acts(Bind::Key(code)).into_iter().find_map(|a| match a {
+        Act::Inventory => Some(InventoryKey::Inventory),
+        Act::Drop => Some(InventoryKey::Drop),
+        Act::SwapHands => Some(InventoryKey::SwapOffhand),
+        a => a.hotbar().map(InventoryKey::Hotbar),
+    })
 }
 
 /// 世界不走刻时的一个客户端刻：之前、模组界面的每刻、之后。`player` 有 = 暂停，没有 = 标题画面。

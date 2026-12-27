@@ -17,6 +17,9 @@ use glam::DVec3;
 use std::sync::OnceLock;
 use world::BlockId;
 
+/// 胸甲那一格（脚、腿、胸、头从 0 数）。
+pub const CHEST: usize = 2;
+
 /// 物品行为。方法名、默认行为照 26.3 `Item`。
 pub trait ItemBehaviour: Send + Sync + 'static {
     /// 吃完、[`finish_using`](Self::finish_using)（默认结算）和换物品都做完以后调一次。只想在吃完时加点效果的写它就够；
@@ -50,6 +53,40 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     fn finish_using(&self, f: &mut FinishUse) -> Slot {
         f.consume();
         f.stack()
+    }
+
+    /// 照 NeoForge `IItemExtension.getEntityLifespan`：掉在地上多少刻以后消失。默认 6000。
+    fn entity_lifespan(&self, stack: &Stack) -> i32 {
+        let _ = stack;
+        6000
+    }
+
+    /// 照 NeoForge `IItemExtension.canEquip`：能不能穿在第几格盔甲（脚、腿、胸、头从 0 数）。默认不能。
+    fn can_equip(&self, slot: usize) -> bool {
+        let _ = slot;
+        false
+    }
+
+    /// 穿在身上（胸甲格、背上的饰品格）时把物品模型画在背后。默认不画。
+    fn worn_on_back(&self) -> bool {
+        false
+    }
+
+    /// 方块实体连里面的东西整个复制了一份（`/clone`）：指着世界里某一份内容的，这里也复制一份。
+    fn duplicated(&self, c: &mut BlockCtx, stack: &mut Stack) {
+        let _ = (c, stack);
+    }
+
+    /// 用有形状的配方合出了它：`grid` 是合成格，`out` 可以改（代替模组自己写 `ShapedRecipe` 的子类、改写 `assemble`，
+    /// 比如把原料里的内容带过来；sophisticatedbackpacks-mod design.md D5）。
+    fn assembled(&self, out: &mut Stack, grid: &[Slot]) {
+        let _ = (out, grid);
+    }
+
+    /// 合成格里有它、别的配方都对不上时问它能合出什么（代替模组自己写 `CustomRecipe` 的子类）；`w` 是一行几格。
+    fn craft_special(&self, grid: &[Slot], w: usize) -> Slot {
+        let _ = (grid, w);
+        None
     }
 
     /// 照 26.3 `Item.appendHoverText`：提示框里物品名字下面加几行。默认没有。

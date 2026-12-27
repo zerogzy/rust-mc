@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "CSC",
+  "SBS",
+  "CSC"
+ ],
+ "key": {
+  "B": "sophisticatedbackpacks:upgrade_base",
+  "C": "minecraft:echo_shard",
+  "S": "minecraft:heart_of_the_sea"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:everlasting_upgrade"
+ }
+}

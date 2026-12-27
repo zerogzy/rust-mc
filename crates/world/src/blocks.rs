@@ -421,9 +421,6 @@ fn load() -> Registry {
     crate::farm::append(&mut blocks, &mut states, &mut shapes, &tags);
     let furniture = crate::furniture::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let food = crate::food::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
-    if on("sophisticatedbackpacks") {
-        crate::backpack::append(&mut blocks, &mut states, &mut shapes);
-    }
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
     let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
@@ -481,18 +478,6 @@ fn load() -> Registry {
     for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
         tabs[crate::food::FIRST_TAB + tab].clear();
     }
-    // 精妙背包：背包不是方块物品（Shift+右键才放下，client 的 backpack 管），放下的方块收回来还是背包
-    let packs = on("sophisticatedbackpacks");
-    for &(name, ..) in crate::backpack::TIERS.iter().filter(|_| packs) {
-        tabs[crate::backpack::TAB].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0, food: None, fuel: 0 });
-    }
-    for &(name, max_stack) in crate::backpack::UPGRADES.iter().filter(|_| packs) {
-        tabs[crate::backpack::TAB].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0, food: None, fuel: 0 });
-    }
     // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
     let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
     let wb = wb.chain(crate::warborn::REB.iter().map(|&n| (n, "Item", crate::warborn::TAB))).chain([(crate::warborn::BINOCULAR, "Item", crate::warborn::TOOL_TAB)]);
@@ -542,10 +527,6 @@ fn load() -> Registry {
         if let Some(k) = items.iter().position(|i| i.name == to) {
             item_of[i] = k as u16;
         }
-    }
-    for (name, ..) in crate::backpack::TIERS {
-        let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
-        item_of[b] = items.iter().position(|i| i.name == name).unwrap() as u16;
     }
     for (branch, log) in logs {
         item_of[branch as usize] = item_of[log as usize];

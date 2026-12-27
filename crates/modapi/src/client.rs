@@ -197,6 +197,13 @@ pub trait GuiGraphics {
     fn item_tooltip(&mut self, _stack: &Stack, _x: i32, _y: i32) {}
     /// 几行字的提示框，鼠标在 (x, y)，每行 (字, 颜色)（照 `setComponentTooltipForNextFrame`）。默认不画。
     fn tooltip(&mut self, _lines: &[(String, u32)], _x: i32, _y: i32) {}
+    /// 一叠物品提示框里的几行，第一行是名字；`§o` 开头的是斜体（照 `Screen.getTooltipFromItem`）。默认只有名字。
+    fn tooltip_lines(&mut self, stack: &Stack) -> Vec<(String, u32)> {
+        vec![(self.item_name(stack), 0xFFFF_FFFF)]
+    }
+    /// 一件物品的立体样子，画在 `[x, y, 边长, 边长]` 里，物品本身 `size` 像素大，先绕 y 再绕 x 转 `rot`（[绕 x, 绕 y]，度）
+    /// （照 `submitPictureInPictureRenderState`）。`id` 是这个控件的名字：一个名字只留一张图。默认不画。
+    fn item_preview(&mut self, _id: &str, _stack: &Stack, _rect: [i32; 3], _size: f32, _rot: [f32; 2]) {}
     /// 精灵按九宫格画：四边 `border` 像素不拉伸（照 `blitNineSlicedSprite`，边框宽原版写在 `.mcmeta` 里）。默认整张拉伸。
     #[allow(clippy::too_many_arguments)]
     fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, _border: f32, color: u32) {
@@ -916,6 +923,8 @@ pub mod edit_box;
 pub mod overlay;
 /// 配方查看里的一类配方怎么摆（jei-mod design.md D2）。
 pub mod recipe_view;
+/// 按一叠物品的内容选模型和颜色（规格 mod-item-models）。
+pub mod item_model;
 /// 物品栏旁边的面板（curios-mod design.md D4）。
 pub mod side_panel;
 

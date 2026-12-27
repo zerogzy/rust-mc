@@ -3,7 +3,6 @@
 
 use protocol::CodecError;
 use protocol::game::types::ItemStack;
-use sim::backpack;
 use sim::item::Slot;
 
 /// 服务器的内容编号最大到多少。编号是服务器说的，不设上限会照着它要多少内存就分多少。
@@ -34,9 +33,6 @@ impl Items {
                 self.packs[at] = items;
                 self.fresh = true;
             }
-        }
-        if let Some(s) = r.stack.filter(|s| backpack::is_backpack(s.id)) {
-            backpack::show_look(s.tag, r.look.unwrap_or_default());
         }
         Ok(r.stack)
     }

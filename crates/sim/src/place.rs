@@ -1261,7 +1261,7 @@ impl<'a> Edits<'a> {
                     face(id, front)
                 }
                 "AbstractFurnaceBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock" | "CopperGolemStatueBlock" | "DiodeBlock" | "EnderChestBlock" | "GlazedTerracottaBlock"
-                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" | "BackpackBlock" => face(id, back),
+                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" => face(id, back),
                 "SkullBlock" => with(id, "rotation", segment(c.u.yaw)),
                 "WallSkullBlock" => {
                     let d = look.iter().copied().find(|&d| horizontal(d) && !self.replaceable(self.get(p + vec(d)), c))?;
@@ -1676,7 +1676,11 @@ impl<'a> Edits<'a> {
     /// 放在哪、放成什么（BlockItem.place 里 setBlock 之前那些）。
     pub(crate) fn plan(&mut self, item: BlockId, u: Use, player: &Aabb) -> Option<(IVec3, BlockId)> {
         let r = reg();
-        let it = r.item_of(item)?;
+        // 没有方块物品的方块（精妙背包那种）也能放，就放它自己
+        let it = r.item_of(item);
+        if it.is_none() && r.as_block(item).is_none() {
+            return None;
+        }
         let mut c = Ctx { u, pos: u.pos, replace_clicked: true, item };
         c.replace_clicked = self.replaceable(self.get(u.pos), &c);
         if !c.replace_clicked {
@@ -1748,7 +1752,7 @@ impl<'a> Edits<'a> {
             }
         }
         // 精妙背包：背包不是方块物品，直接拿方块状态来放
-        let own = match it.block {
+        let own = match it.and_then(|i| i.block) {
             Some(b) => r.blocks[b as usize].base,
             None if r.as_block(item).is_some() => item,
             None => return None,
@@ -1761,10 +1765,10 @@ impl<'a> Edits<'a> {
                     Aabb { min: at(0), max: at(3) }.intersects(player)
                 })
         };
-        let state = match it.wall {
+        let state = match it.and_then(|i| Some((i.wall?, i.hanging))) {
             // StandingAndWallBlockItem：按看的方向决定立着还是贴墙。
-            Some(w) => {
-                let attach = if it.hanging { UP } else { DOWN };
+            Some((w, hanging)) => {
+                let attach = if hanging { UP } else { DOWN };
                 let wall = self.placement(r.blocks[w as usize].base, &c);
                 let stand = self.placement(own, &c);
                 c.looking()

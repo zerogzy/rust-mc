@@ -1,24 +1,28 @@
 //! 背包界面：StorageScreenBase（画法、布局）+ BackpackScreen。点格子的规矩在权威一侧（`game::menu::pack`）。
 //! 格子数量是 u32（堆叠升级），所以不用通用的 gui::screen::Screen，自己管格子。
 
-use super::Where;
+use super::app::Port;
 use super::tabs;
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::gui::menu::edit::{Edit, Reply};
-use crate::gui::screen::{SlotKey, stack_lines, tooltip};
-use crate::guns::ui::{In, Out};
-use crate::inventory::{Inventory, Stack, max_stack};
-use ::game::menu::pack::{Cell, PackAct};
-use ::game::menu::{Port, UiAct, UiOut};
-use sim::backpack::{self as bp, Pack, Refusal};
-use sim::level::Level;
+use super::ui::{Canvas, Edit, Gui, In, Out, Tex};
+use crate::menu::{Cell, PackAct};
+use crate::packs::{Pack, Packs, Refusal};
+use crate::work::Where;
+use modapi::building::sim::item::{max_stack, origin};
+use modapi::client::screen::InventoryKey;
+use modapi::{PlayerItems, Stack};
 use std::time::Instant;
-use winit::keyboard::KeyCode;
 
-pub const CTL: &str = "gui/sophisticated/gui_controls";
-pub const ICONS: &str = "gui/sophisticated/icons";
-const SLOTS: &str = "gui/sophisticated/slots_background";
+pub const CTL: Tex = Tex("sophisticatedbackpacks:textures/gui/gui_controls.png", 256, 256);
+pub const ICONS: Tex = Tex("sophisticatedbackpacks:textures/gui/icons.png", 256, 256);
+pub const SLOTS: Tex = Tex("sophisticatedbackpacks:textures/gui/slots_background.png", 256, 256);
+const EMPTY_UPGRADE: Tex = Tex("sophisticatedbackpacks:textures/item/empty_upgrade_slot.png", 16, 16);
+/// 主框：九列、十二列，各有带滚动条的宽一点的。
+const FRAMES: [Tex; 4] = [
+    Tex("sophisticatedbackpacks:textures/gui/storage_background_9.png", 256, 256),
+    Tex("sophisticatedbackpacks:textures/gui/storage_background_9_wider.png", 256, 256),
+    Tex("sophisticatedbackpacks:textures/gui/storage_background_12.png", 256, 256),
+    Tex("sophisticatedbackpacks:textures/gui/storage_background_12_wider.png", 256, 256),
+];
 const LABEL: u32 = 0xFF40_4040;
 
 /// 鼠标下面是哪一格。
@@ -44,7 +48,7 @@ pub struct Screen {
     pub(super) rows: usize,
     pub(super) shown: usize,
     pub(super) inv_off: f32,
-    pub(super) bg: &'static str,
+    pub(super) bg: Tex,
     pub w: f32,
     pub h: f32,
     pub left: f32,
@@ -113,7 +117,7 @@ pub(super) fn on_slot(mx: f32, my: f32, x: f32, y: f32) -> bool {
 }
 
 impl Screen {
-    pub fn new(at: Where, pack: usize, title: String, creative: bool, lv: &Level) -> Self {
+    pub fn new(at: Where, pack: usize, title: String, creative: bool, lv: &Packs) -> Self {
         let p = &lv.backpacks[pack];
         let mut s = Self {
             at,
@@ -124,7 +128,7 @@ impl Screen {
             rows: 1,
             shown: 1,
             inv_off: 0.0,
-            bg: "gui/sophisticated/storage_background_9",
+            bg: FRAMES[0],
             w: 176.0,
             h: 132.0,
             left: 0.0,
@@ -143,14 +147,14 @@ impl Screen {
             tab: tabs::State::default(),
             settings: None,
         };
-        s.search.color = 0xFFBB_BBBB;
+        s.search.color(0xFFBB_BBBB);
         s
     }
 
     // ------------------------------------------------------------ 布局
 
     /// updateDimensionsAndSlotPositions。
-    pub fn layout(&mut self, g: &Gui, lv: &Level) {
+    pub fn layout(&mut self, g: &Gui, lv: &Packs) {
         let p = &lv.backpacks[self.pack];
         let n = p.items.len();
         let base = p.base_cols();
@@ -171,12 +175,7 @@ impl Screen {
             (false, false) => 27.0,
             (false, true) => 30.0,
         };
-        self.bg = match (regular, wide) {
-            (true, false) => "gui/sophisticated/storage_background_9",
-            (true, true) => "gui/sophisticated/storage_background_9_wider",
-            (false, false) => "gui/sophisticated/storage_background_12",
-            (false, true) => "gui/sophisticated/storage_background_12_wider",
-        };
+        self.bg = FRAMES[(!regular) as usize * 2 + wide as usize];
         if wide {
             self.w += 6.0;
         }
@@ -192,9 +191,9 @@ impl Screen {
                 || p.items[i].is_some_and(|(s, _)| {
                     terms.iter().all(|t| {
                         if let Some(m) = t.strip_prefix('@') {
-                            bp::origin(s.id).contains(m)
+                            origin(s.id).contains(m)
                         } else if let Some(k) = t.strip_prefix('#') {
-                            stack_lines(g, &s).iter().any(|l| l.0.to_lowercase().contains(k))
+                            g.lines(&s).iter().any(|l| l.0.to_lowercase().contains(k))
                         } else {
                             g.stack_name(&s).to_lowercase().contains(t.as_str())
                         }
@@ -282,7 +281,7 @@ impl Screen {
 
     // ------------------------------------------------------------ 找格子
 
-    pub fn hit(&self, lv: &Level, mx: f32, my: f32) -> Option<Hit> {
+    pub fn hit(&self, lv: &Packs, mx: f32, my: f32) -> Option<Hit> {
         let p = &lv.backpacks[self.pack];
         if let Some(h) = tabs::hit(self, lv, mx, my) {
             return Some(h);
@@ -308,14 +307,19 @@ impl Screen {
     }
 
     /// 点在界面外面（扔东西）：主框、升级栏、标签页都不算外面。
-    fn outside(&self, lv: &Level, mx: f32, my: f32) -> bool {
+    fn outside(&self, lv: &Packs, mx: f32, my: f32) -> bool {
         let p = &lv.backpacks[self.pack];
         let main = over(mx, my, self.left, self.top, self.w, self.h);
         let ups = !p.upgrades.is_empty() && over(mx, my, self.left - 25.0, self.top, 29.0, 6.0 + p.upgrades.len() as f32 * 16.0 + 7.0);
         !main && !ups && !tabs::covers(self, lv, mx, my)
     }
 
-    pub(super) fn refuse(&mut self, r: Refusal) {
+    /// 换升级卡的结果。
+    pub(super) fn upgraded(&mut self, r: Result<(), Refusal>) {
+        let Err(r) = r else {
+            self.error = None;
+            return;
+        };
         self.error = Some((Instant::now(), String::new(), r.ups.clone(), r.cells.clone()));
         self.pending = Some(r);
     }
@@ -325,20 +329,20 @@ impl Screen {
     /// 拖着分东西（QUICK_CRAFT）松手：一格时当普通点击。
     fn finish_drag(&mut self, p: &mut Port, out: &mut Vec<Out>) {
         let Some((button, slots)) = self.drag.take() else { return };
-        if p.inv().carried.is_none() {
+        if p.inv.carried.is_none() {
             return;
         }
         if slots.len() == 1 {
             return self.click(p, slots[0], button, out);
         }
-        let cells: Vec<Cell> = slots.iter().filter_map(|&h| self.cell(&p.game().lv, h)).collect();
+        let cells: Vec<Cell> = slots.iter().filter_map(|&h| self.cell(&p.lv, h)).collect();
         if !cells.is_empty() {
             self.send(p, PackAct::Spread(button, cells), out);
         }
     }
 
     /// 这一格在权威一侧叫什么（挑标签的那格只在界面里有，没有）。
-    fn cell(&self, lv: &Level, h: Hit) -> Option<Cell> {
+    fn cell(&self, lv: &Packs, h: Hit) -> Option<Cell> {
         Some(match h {
             Hit::Pack(i) => Cell::Pack(i),
             Hit::Inv(i) => Cell::Inv(i),
@@ -348,28 +352,19 @@ impl Screen {
     }
 
     fn can_drag_to(&self, p: &Port, h: Hit, c: &Stack) -> bool {
-        let g = p.game();
-        self.cell(&g.lv, h).zip(g.pack.as_ref()).is_some_and(|(h, m)| m.can_drag_to(&g.lv, &g.inv, h, c))
+        self.cell(&p.lv, h).is_some_and(|h| p.menu.can_drag_to(&p.lv, &p.inv, h, c))
     }
 
-    /// 发一个动作，把要做的（声音、升级卡不让换的提示）接回来。
+    /// 做一个动作。声音、升级卡不让换的提示由服务端告诉。
     pub(super) fn send(&mut self, p: &mut Port, a: PackAct, out: &mut Vec<Out>) {
-        p.ui(UiAct::Pack(a));
-        for o in p.take_out() {
-            match o {
-                UiOut::Sound { name, .. } => out.push(Out::Sound(name)),
-                UiOut::Upgrade(Ok(())) => self.error = None,
-                UiOut::Upgrade(Err(r)) => self.refuse(r),
-                _ => {}
-            }
-        }
+        p.act(a);
     }
 
     fn click(&mut self, p: &mut Port, h: Hit, button: u16, out: &mut Vec<Out>) {
         match h {
             Hit::Tab(t) => tabs::click(self, p, t, button == 1, out),
             _ => {
-                if let Some(c) = self.cell(&p.game().lv, h) {
+                if let Some(c) = self.cell(&p.lv, h) {
                     self.send(p, PackAct::Click(c, button == 1), out);
                 }
             }
@@ -380,7 +375,7 @@ impl Screen {
         match h {
             Hit::Tab(t) => tabs::quick_move(self, p, t, out),
             _ => {
-                if let Some(c) = self.cell(&p.game().lv, h) {
+                if let Some(c) = self.cell(&p.lv, h) {
                     self.send(p, PackAct::Quick(c), out);
                 }
             }
@@ -396,27 +391,25 @@ impl Screen {
         if self.focus { Some(self.search_full()) } else { tabs::typing(self) }
     }
 
-    pub fn input(&mut self, g: &mut Gui, p: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
-        self.layout(g, &p.game().lv);
+    pub fn input(&mut self, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<Out>) {
+        self.layout(g, &p.lv);
         if self.settings.is_some() {
             return super::settings::input(self, g, p, e, out);
         }
         let (mx, my) = g.mouse;
-        if tabs::input(self, g, p, e, paste, out) {
-            return;
-        }
+        let Some(e) = tabs::input(self, g, p, e, out) else { return };
         match e {
             In::Move => {
                 if let Some((y0, s0)) = self.bar {
-                    let p = &p.game().lv.backpacks[self.pack];
+                    let p = &p.lv.backpacks[self.pack];
                     let height = (self.shown * 18) as f32;
                     let maxs = self.max_scroll(p);
                     let barh = (height * height / self.content(p)).clamp(32.0, height);
                     let k = (maxs / (height - barh).max(1.0)).max(1.0);
                     self.scroll = (s0 + (my - y0) * k).clamp(0.0, maxs);
                 }
-                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), p.inv().carried)
-                    && let Some(h) = self.hit(&p.game().lv, mx, my)
+                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), p.inv.carried)
+                    && let Some(h) = self.hit(&p.lv, mx, my)
                     && !slots.contains(&h)
                     && (c.count as usize > slots.len() || *b == 2)
                     && self.can_drag_to(p, h, &c)
@@ -432,45 +425,37 @@ impl Screen {
                 }
                 if self.double && b == 0 {
                     self.double = false;
-                    if let Some(h) = self.hit(&p.game().lv, mx, my) {
-                        if g.shift && p.inv().carried.is_none() {
-                            if let Some(c) = self.cell(&p.game().lv, h) {
+                    if let Some(h) = self.hit(&p.lv, mx, my) {
+                        if g.shift && p.inv.carried.is_none() {
+                            if let Some(c) = self.cell(&p.lv, h) {
                                 self.send(p, PackAct::QuickAll(c), out);
                             }
-                        } else if p.inv().carried.is_some() {
+                        } else if p.inv.carried.is_some() {
                             self.send(p, PackAct::Collect, out);
                         }
                     }
                 }
             }
             In::Wheel(d) => {
-                let p = &p.game().lv.backpacks[self.pack];
+                let p = &p.lv.backpacks[self.pack];
                 if self.wide() && over(mx, my, self.left + 7.0, self.top + 17.0, (self.cols * 18 + 6) as f32, (self.shown * 18) as f32) {
                     self.scroll = (self.scroll - d * 18.0).clamp(0.0, self.max_scroll(p));
                 }
             }
-            In::Key(code, text, shift, ctrl) => {
-                if self.focus {
-                    if code == KeyCode::Escape {
-                        self.set_focus(false);
-                        return;
-                    }
-                    match self.search.key(code, text, shift, ctrl, paste) {
-                        Reply::Changed | Reply::Cut(_) => self.on_search(p),
-                        Reply::Copy(t) => out.push(Out::Copy(t)),
-                        _ => {}
-                    }
-                    if let Reply::Cut(t) = self.search.key(KeyCode::F24, None, false, false, paste) {
-                        out.push(Out::Copy(t));
-                    }
+            In::Key(k, paste, _) if self.focus => {
+                let before = self.search.text();
+                out.extend(self.search.key(&k, paste.as_deref()).map(Out::Copy));
+                if self.search.text() != before {
+                    self.on_search(p);
                 }
             }
-            In::Commit(t) if self.focus => {
-                self.search.insert(t);
-                self.search.preedit.clear();
+            In::Key(_, _, Some(InventoryKey::Inventory)) => out.push(Out::Close),
+            In::Key(_, _, Some(k)) => self.key_slot(g, p, k, out),
+            In::Text(t) if self.focus => {
+                self.search.insert(&t);
                 self.on_search(p);
             }
-            In::Preedit(t) if self.focus => self.search.preedit = t.to_string(),
+            In::Preedit(t) if self.focus => self.search.preedit(t),
             _ => {}
         }
     }
@@ -480,7 +465,7 @@ impl Screen {
             self.focus_at = Instant::now();
         }
         self.focus = on;
-        self.search.color = if on { 0xFFFF_FFFF } else { 0xFFBB_BBBB };
+        self.search.color(if on { 0xFFFF_FFFF } else { 0xFFBB_BBBB });
         if on {
             self.search.focus();
         }
@@ -488,7 +473,7 @@ impl Screen {
 
     fn on_search(&mut self, p: &mut Port) {
         self.scroll = 0.0;
-        p.ui(UiAct::Pack(PackAct::Search(self.search.text())));
+        p.act(PackAct::Search(self.search.text()));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -498,7 +483,7 @@ impl Screen {
         if over(mx, my, sx, sy, sw, sh) {
             if b == 0 {
                 self.set_focus(true);
-                self.search.click(g, mx - sx - 1.0, false);
+                self.search.click(g, mx - sx + 3.0);
             } else if b == 1 {
                 self.search = Edit::new("", 50);
                 self.set_focus(self.focus);
@@ -509,15 +494,17 @@ impl Screen {
         if self.focus {
             self.set_focus(false);
         }
-        let click = |out: &mut Vec<Out>| out.push(Out::Sound("ui.button.click"));
+        let click = |out: &mut Vec<Out>| out.push(Out::Click);
         // 整理、整理方式
         let (ox, oy) = self.sort_pos();
         if b == 0 && over(mx, my, ox, oy, 12.0, 12.0) {
             click(out);
-            let mut names: Vec<(Stack, String)> = Vec::new();
-            for (s, _) in p.game().lv.backpacks[self.pack].items.iter().flatten() {
-                if !names.iter().any(|n| n.0.same(s)) {
-                    names.push((*s, g.stack_name(s)));
+            let mut seen: Vec<Stack> = Vec::new();
+            let mut names = Vec::new();
+            for (i, (s, _)) in p.lv.backpacks[self.pack].items.iter().enumerate().filter_map(|(i, c)| Some((i, c.as_ref()?))) {
+                if !seen.iter().any(|n| n.same(s)) {
+                    seen.push(*s);
+                    names.push((i as u16, g.stack_name(s)));
                 }
             }
             return self.send(p, PackAct::Sort(names), out);
@@ -535,7 +522,7 @@ impl Screen {
             }
         }
         // 升级开关
-        for k in self.switches(&p.game().lv.backpacks[self.pack]) {
+        for k in self.switches(&p.lv.backpacks[self.pack]) {
             if over(mx, my, self.left - 22.0, self.top + 8.0 + k as f32 * 16.0, 6.0, 12.0) {
                 click(out);
                 return self.send(p, PackAct::Toggle(k), out);
@@ -558,9 +545,9 @@ impl Screen {
             }
             return;
         }
-        let hit = self.hit(&p.game().lv, mx, my);
+        let hit = self.hit(&p.lv, mx, my);
         let Some(h) = hit else {
-            if self.outside(&p.game().lv, mx, my) && p.inv().carried.is_some() {
+            if self.outside(&p.lv, mx, my) && p.inv.carried.is_some() {
                 self.send(p, PackAct::Throw(b != 0), out);
             }
             return;
@@ -580,7 +567,7 @@ impl Screen {
         {
             return self.quick_move(p, h, out);
         }
-        let carried = p.inv().carried;
+        let carried = p.inv.carried;
         match carried {
             Some(_) if matches!(h, Hit::Pack(_) | Hit::Inv(_)) && b <= 1 || b == 2 && self.creative && carried.is_some() => {
                 self.drag = Some((b, vec![h]));
@@ -588,7 +575,7 @@ impl Screen {
             _ if b == 2 => {
                 if self.creative
                     && carried.is_none()
-                    && let Some(c) = self.cell(&p.game().lv, h)
+                    && let Some(c) = self.cell(&p.lv, h)
                 {
                     self.send(p, PackAct::Clone(c), out);
                 }
@@ -599,16 +586,16 @@ impl Screen {
     }
 
     /// 物品栏数字键、扔、副手（SWAP / THROW）。
-    pub fn key_slot(&mut self, g: &Gui, p: &mut Port, key: SlotKey, ctrl: bool, out: &mut Vec<Out>) {
+    fn key_slot(&mut self, g: &Gui, p: &mut Port, key: InventoryKey, out: &mut Vec<Out>) {
         let (mx, my) = g.mouse;
-        if self.settings.is_some() || p.inv().carried.is_some() {
+        if self.settings.is_some() || p.inv.carried.is_some() {
             return;
         }
-        let Some(c) = self.hit(&p.game().lv, mx, my).and_then(|h| self.cell(&p.game().lv, h)) else { return };
+        let Some(c) = self.hit(&p.lv, mx, my).and_then(|h| self.cell(&p.lv, h)) else { return };
         match key {
-            SlotKey::Drop => self.send(p, PackAct::Drop(c, ctrl), out),
-            SlotKey::Hotbar(j) => self.send(p, PackAct::Swap(c, j), out),
-            SlotKey::Offhand => {}
+            InventoryKey::Drop => self.send(p, PackAct::Drop(c, g.ctrl), out),
+            InventoryKey::Hotbar(j) => self.send(p, PackAct::Swap(c, j), out),
+            _ => {}
         }
     }
 
@@ -618,8 +605,15 @@ impl Screen {
         self.send(p, PackAct::Close, out);
     }
 
-    /// Esc：在设置界面就回到背包界面（SettingsScreen.keyPressed），不关。
+    /// Esc：正在打字就先停下，在设置界面就回到背包界面（SettingsScreen.keyPressed），不关。
     pub fn back(&mut self) -> bool {
+        if self.focus {
+            self.set_focus(false);
+            return true;
+        }
+        if tabs::stop_typing(self) {
+            return true;
+        }
         if self.settings.take().is_some() {
             self.scroll = 0.0;
             return true;
@@ -627,11 +621,7 @@ impl Screen {
         false
     }
 
-    pub fn frame(&mut self, p: &mut Port, out: &mut Vec<Out>) {
-        if !p.pack_frame() {
-            out.push(Out::Close);
-            return;
-        }
+    pub fn frame(&mut self) {
         if self.error.as_ref().is_some_and(|e| e.0.elapsed().as_secs_f32() >= 3.0) {
             self.error = None;
         }
@@ -639,10 +629,11 @@ impl Screen {
 
     // ------------------------------------------------------------ 画
 
-    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Level) {
+    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, p: &Port) {
+        let (inv, lv) = (&p.inv, &p.lv);
         self.layout(g, lv);
         if self.settings.is_some() {
-            return super::settings::draw(self, g, cv, inv, lv);
+            return super::settings::draw(self, g, cv, inv, lv, p.item);
         }
         let (mx, my) = g.mouse;
         let p = &lv.backpacks[self.pack];
@@ -653,20 +644,18 @@ impl Screen {
         self.draw_frame(g, cv, lv);
         // 升级栏（drawUpgradeBackground）
         let ups = p.upgrades.len();
-        if ups > 0
-            && let Some(r) = g.tex(CTL)
-        {
+        if ups > 0 {
             let hb = 6.0 + ups as f32 * 16.0;
-            cv.blit_sub(r, l - 21.0, t, 26.0, 4.0, 0.0, 0.0, 26.0, 4.0, 0xFFFF_FFFF);
-            cv.blit_sub(r, l - 21.0, t + 4.0, 25.0, hb - 4.0, 0.0, 4.0, 25.0, hb - 4.0, 0xFFFF_FFFF);
-            cv.blit_sub(r, l - 21.0, t + hb, 25.0, 6.0, 0.0, 198.0, 25.0, 6.0, 0xFFFF_FFFF);
+            cv.blit(CTL, l - 21.0, t, 26.0, 4.0, 0.0, 0.0, 0xFFFF_FFFF);
+            cv.blit(CTL, l - 21.0, t + 4.0, 25.0, hb - 4.0, 0.0, 4.0, 0xFFFF_FFFF);
+            cv.blit(CTL, l - 21.0, t + hb, 25.0, 6.0, 0.0, 198.0, 0xFFFF_FFFF);
             let sw = self.switches(p);
             let mut prev = false;
             for k in 0..ups {
                 if sw.contains(&k) {
                     let o = if prev { 1.0 } else { 0.0 };
                     let y = t + 5.0 + k as f32 * 16.0 + o;
-                    cv.blit_sub(r, l - 25.0, y, 7.0, 18.0 - o, 0.0, 204.0 + o, 7.0, 18.0 - o, 0xFFFF_FFFF);
+                    cv.blit(CTL, l - 25.0, y, 7.0, 18.0 - o, 0.0, 204.0 + o, 0xFFFF_FFFF);
                     prev = true;
                 } else {
                     prev = false;
@@ -687,12 +676,8 @@ impl Screen {
         for k in 0..ups {
             let (x, y) = self.up_pos(k);
             match p.upgrades[k] {
-                Some(s) => g.item(cv, s, x, y, 0.0),
-                None => {
-                    if let Some(r) = g.tex("item/sophisticated/empty_upgrade_slot") {
-                        cv.blit(r, x, y, 16.0, 16.0);
-                    }
-                }
+                Some(s) => g.item(cv, s, x, y),
+                None => cv.blit(EMPTY_UPGRADE, x, y, 16.0, 16.0, 0.0, 0.0, 0xFFFF_FFFF),
             }
             if on_slot(mx, my, x, y) && !tabs::covers(self, lv, mx, my) {
                 hover = Some(Hit::Up(k));
@@ -725,10 +710,8 @@ impl Screen {
                 Some((s, n)) => self.draw_cell(g, cv, s, n, x, y, yellow),
                 None => {
                     if let Some(m) = p.memorized(i) {
-                        g.item(cv, Stack { count: 1, ..m }, x, y, 0.0);
-                        if let Some(r) = g.tex(CTL) {
-                            cv.blit_sub(r, x, y, 16.0, 16.0, 77.0, 0.0, 16.0, 16.0, 0xFFFF_FFFF);
-                        }
+                        g.item(cv, Stack { count: 1, ..m }, x, y);
+                        cv.blit(CTL, x, y, 16.0, 16.0, 77.0, 0.0, 0xFFFF_FFFF);
                     }
                 }
             }
@@ -745,7 +728,7 @@ impl Screen {
         // 玩家物品栏
         for i in 0..36 {
             let (x, y) = self.inv_pos(i);
-            let mut s = inv.items[i];
+            let mut s = inv.slots[i];
             if let (Some((b, slots)), Some(c)) = (&dragging, inv.carried)
                 && slots.contains(&Hit::Inv(i))
             {
@@ -759,7 +742,7 @@ impl Screen {
                 s = c.with((have + per).min(c.max() as u32) as u8);
             }
             if let Some(s) = s {
-                g.item(cv, s, x, y, 0.0);
+                g.item(cv, s, x, y);
             }
             if on_slot(mx, my, x, y) {
                 hover = Some(Hit::Inv(i));
@@ -767,16 +750,10 @@ impl Screen {
             }
         }
         // 按钮
-        let ctl = g.tex(CTL);
-        let icons = g.tex(ICONS);
         let small = |cv: &mut Canvas, x: f32, y: f32, fg: (f32, f32)| {
-            if let Some(r) = ctl {
-                let u = if over(mx, my, x, y, 12.0, 12.0) { 41.0 } else { 29.0 };
-                cv.blit_sub(r, x, y, 12.0, 12.0, u, 18.0, 12.0, 12.0, 0xFFFF_FFFF);
-            }
-            if let Some(r) = icons {
-                cv.blit_sub(r, x, y, 12.0, 12.0, fg.0, fg.1, 12.0, 12.0, 0xFFFF_FFFF);
-            }
+            let u = if over(mx, my, x, y, 12.0, 12.0) { 41.0 } else { 29.0 };
+            cv.blit(CTL, x, y, 12.0, 12.0, u, 18.0, 0xFFFF_FFFF);
+            cv.blit(ICONS, x, y, 12.0, 12.0, fg.0, fg.1, 0xFFFF_FFFF);
         };
         let (sx, sy) = self.sort_pos();
         small(cv, sx, sy, (0.0, 144.0));
@@ -790,14 +767,10 @@ impl Screen {
         // 升级开关
         for k in self.switches(p) {
             let (x, y) = (l - 22.0, t + 8.0 + k as f32 * 16.0);
-            if let Some(r) = ctl {
-                let u = if over(mx, my, x, y, 6.0, 12.0) { 71.0 } else { 65.0 };
-                cv.blit_sub(r, x, y, 6.0, 12.0, u, 0.0, 6.0, 12.0, 0xFFFF_FFFF);
-            }
+            let u = if over(mx, my, x, y, 6.0, 12.0) { 71.0 } else { 65.0 };
+            cv.blit(CTL, x, y, 6.0, 12.0, u, 0.0, 0xFFFF_FFFF);
             let on = p.upgrades[k].and_then(|s| lv.upgrade(&s)).is_none_or(|u| !u.off);
-            if let Some(r) = icons {
-                cv.blit_sub(r, x + 1.0, y + 1.0, 4.0, 10.0, if on { 4.0 } else { 0.0 }, 128.0, 4.0, 10.0, 0xFFFF_FFFF);
-            }
+            cv.blit(ICONS, x + 1.0, y + 1.0, 4.0, 10.0, if on { 4.0 } else { 0.0 }, 128.0, 0xFFFF_FFFF);
         }
         // 搜索框
         let [qx, qy, qw, qh] = self.search_rect();
@@ -807,7 +780,7 @@ impl Screen {
             let mw = g.text_width(m);
             g.text(cv, m, qx + qw / 2.0 + 2.0 - mw / 2.0, qy + 1.0, 0xFFBB_BBBB, true);
         } else {
-            self.search.draw_bare(g, cv, [qx - 3.0, qy + 1.0, qw + 2.0, 8.0], self.focus, "");
+            self.search.draw_bare(g, [qx - 3.0, qy + 1.0, qw + 2.0, 8.0], self.focus);
         }
         // 打开着的升级页
         tabs::draw_open(self, g, cv, inv, lv);
@@ -836,7 +809,7 @@ impl Screen {
                 })
                 .collect();
             let args: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-            let msg = g.fill(r.key, &args).replace("%d", args.first().copied().unwrap_or(""));
+            let msg = g.fill(&r.key, &args).replace("%d", args.first().copied().unwrap_or(""));
             if let Some(e) = self.error.as_mut() {
                 e.1 = msg;
             }
@@ -877,13 +850,13 @@ impl Screen {
                     _ => c.max() as u32,
                 };
                 if left == 0 {
-                    g.item(cv, Stack { count: 1, ..c }, mx - 8.0, my - 8.0, 0.0);
+                    g.item(cv, Stack { count: 1, ..c }, mx - 8.0, my - 8.0);
                     g.text(cv, "0", mx - 8.0 + 17.0 - 6.0, my - 8.0 + 9.0, 0xFFFF_FF55, true);
                     return self.tips(g, cv, inv, lv, hover);
                 }
                 c.count = left as u8;
             }
-            g.item(cv, c, mx - 8.0, my - 8.0, 0.0);
+            g.item(cv, c, mx - 8.0, my - 8.0);
         }
         self.tips(g, cv, inv, lv, hover);
     }
@@ -908,23 +881,21 @@ impl Screen {
     }
 
     /// 主框、格子底、格子上色（背包界面和设置界面共用）。
-    pub(super) fn draw_frame(&self, g: &mut Gui, cv: &mut Canvas, lv: &Level) {
+    pub(super) fn draw_frame(&self, g: &mut Gui, cv: &mut Canvas, lv: &Packs) {
         let p = &lv.backpacks[self.pack];
         let (l, t, w, h) = (self.left, self.top, self.w, self.h);
         // 主框（StorageGuiHelper.renderStorageBackground）
-        if let Some(r) = g.tex(self.bg) {
-            let slots_h = h - 114.0;
-            let half = (slots_h / 2.0).floor().min(150.0);
-            let mut yo = 0.0;
-            cv.blit_sub(r, l, t, w, 17.0 + half, 0.0, 0.0, w, 17.0 + half, 0xFFFF_FFFF);
-            if slots_h / 2.0 > 150.0 {
-                let mid = ((slots_h / 2.0).floor() - 150.0) * 2.0;
-                cv.blit_sub(r, l, t + 17.0 + half, w, mid, 0.0, 17.0, w, mid, 0xFFFF_FFFF);
-                yo = mid;
-            }
-            let ph = 97.0 + half;
-            cv.blit_sub(r, l, t + yo + 17.0 + half, w, ph, 0.0, 256.0 - ph, w, ph, 0xFFFF_FFFF);
+        let slots_h = h - 114.0;
+        let half = (slots_h / 2.0).floor().min(150.0);
+        let mut yo = 0.0;
+        cv.blit(self.bg, l, t, w, 17.0 + half, 0.0, 0.0, 0xFFFF_FFFF);
+        if slots_h / 2.0 > 150.0 {
+            let mid = ((slots_h / 2.0).floor() - 150.0) * 2.0;
+            cv.blit(self.bg, l, t + 17.0 + half, w, mid, 0.0, 17.0, 0xFFFF_FFFF);
+            yo = mid;
         }
+        let ph = 97.0 + half;
+        cv.blit(self.bg, l, t + yo + 17.0 + half, w, ph, 0.0, 256.0 - ph, 0xFFFF_FFFF);
         // 格子底（renderSlotsBackground）
         let visible = if self.wide() {
             let first = (self.scroll / 18.0) as usize * self.cols;
@@ -932,23 +903,21 @@ impl Screen {
         } else {
             self.cells.len()
         };
-        if let Some(r) = g.tex(SLOTS) {
-            let full = visible / self.cols.max(1);
-            let rest = visible % self.cols.max(1);
-            let mut y = t + 17.0;
-            let mut left_rows = full;
-            while left_rows > 0 {
-                let k = left_rows.min(12);
-                let hh = (k * 18) as f32;
-                let ww = (self.cols * 18) as f32;
-                cv.blit_sub(r, l + 7.0, y, ww, hh, 0.0, 0.0, ww, hh, 0xFFFF_FFFF);
-                y += 216.0;
-                left_rows -= k;
-            }
-            if rest > 0 {
-                let ww = (rest * 18) as f32;
-                cv.blit_sub(r, l + 7.0, t + 17.0 + (full * 18) as f32, ww, 18.0, 0.0, 0.0, ww, 18.0, 0xFFFF_FFFF);
-            }
+        let full = visible / self.cols.max(1);
+        let rest = visible % self.cols.max(1);
+        let mut y = t + 17.0;
+        let mut left_rows = full;
+        while left_rows > 0 {
+            let k = left_rows.min(12);
+            let hh = (k * 18) as f32;
+            let ww = (self.cols * 18) as f32;
+            cv.blit(SLOTS, l + 7.0, y, ww, hh, 0.0, 0.0, 0xFFFF_FFFF);
+            y += 216.0;
+            left_rows -= k;
+        }
+        if rest > 0 {
+            let ww = (rest * 18) as f32;
+            cv.blit(SLOTS, l + 7.0, t + 17.0 + (full * 18) as f32, ww, 18.0, 0.0, 0.0, 0xFFFF_FFFF);
         }
         // 不整理的格子等上色（getSlotOverlayColors）
         for (v, &i) in self.cells.iter().enumerate() {
@@ -969,22 +938,19 @@ impl Screen {
     /// 一格背包里的东西：超过 99 的数量缩写、缩小（renderStackCount）。
     pub(super) fn draw_cell(&self, g: &mut Gui, cv: &mut Canvas, s: Stack, n: u32, x: f32, y: f32, yellow: Option<u32>) {
         if n <= 99 && yellow.is_none() {
-            return g.item(cv, Stack { count: n.max(1) as u8, ..s }, x, y, 0.0);
+            return g.item(cv, Stack { count: n.max(1) as u8, ..s }, x, y);
         }
-        g.item(cv, Stack { count: 1, ..s }, x, y, 0.0);
+        g.item(cv, Stack { count: 1, ..s }, x, y);
         let text = abbreviate(yellow.unwrap_or(n));
         let color = if yellow.is_some() { 0xFFFF_FF55 } else { 0xFFFF_FFFF };
         let tw = g.text_width(&text);
         let k = (16.0 / tw).min(1.0);
-        let old = cv.scale;
-        cv.scale = old * k;
         let tx = (x + 19.0 - 2.0 - tw * k) / k;
         let ty = (y + 6.0 + 3.0 + (1.0 / (k * k) - 1.0)) / k;
-        g.text(cv, &text, tx, ty, color, true);
-        cv.scale = old;
+        cv.scaled(k, |cv| g.text(cv, &text, tx, ty, color, true));
     }
 
-    fn tips(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Level, hover: Option<Hit>) {
+    fn tips(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &Packs, hover: Option<Hit>) {
         let (mx, my) = g.mouse;
         if tabs::tips(self, g, cv, inv, lv) {
             return;
@@ -993,7 +959,7 @@ impl Screen {
         if inv.carried.is_none() {
             let lines = match hover {
                 Some(Hit::Pack(i)) => p.items[i].map(|(s, n)| {
-                    let mut l = super::lines(g, lv, &s);
+                    let mut l = g.lines(&s);
                     let limit = p.stack_limit(s.id);
                     if limit != max_stack(s.id) as u32 {
                         let a = format!("{} / {}", abbreviate_full(n), abbreviate_full(limit));
@@ -1001,12 +967,12 @@ impl Screen {
                     }
                     l
                 }),
-                Some(Hit::Inv(i)) => inv.items[i].map(|s| super::lines(g, lv, &s)),
-                Some(Hit::Up(k)) => p.upgrades[k].map(|s| super::lines(g, lv, &s)),
+                Some(Hit::Inv(i)) => inv.slots[i].map(|s| g.lines(&s)),
+                Some(Hit::Up(k)) => p.upgrades[k].map(|s| g.lines(&s)),
                 _ => None,
             };
             if let Some(l) = lines {
-                return tooltip(g, cv, &l, mx, my, true);
+                return g.tooltip(&l);
             }
         }
         // 按钮的说明
@@ -1050,7 +1016,7 @@ impl Screen {
                 lines.push((full, 0xFFFF_FFFF));
             }
         }
-        tooltip(g, cv, &lines, mx, my, false);
+        g.tooltip(&lines);
     }
 }
 

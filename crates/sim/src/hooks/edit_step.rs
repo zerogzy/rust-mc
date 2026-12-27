@@ -7,12 +7,21 @@ use crate::place::Edits;
 use crate::player::Player;
 use std::sync::Arc;
 
-/// 玩家手边的东西：0..36 是主栏，36 是副手（照 `Inventory` 的主栏加 `OFFHAND`）。
+/// 玩家身上的东西：0..36 是主栏，36 是副手（照 `Inventory` 的主栏加 `OFFHAND`）；盔甲、鼠标拿着的、模组格子另放
+/// （sophisticatedbackpacks-mod design.md D4）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerItems {
     pub slots: [Slot; Self::LEN],
     /// 快捷栏选中第几格。
     pub selected: usize,
+    /// 脚、腿、胸、头。
+    pub armor: [Slot; 4],
+    /// 界面里鼠标拿着的（`containerMenu.getCarried`）。
+    pub carried: Slot,
+    /// 模组给玩家加的格子。
+    pub extra: super::ExtraSlots,
+    /// 手被模组占着（[`super::Hands::busy`]），只读。
+    pub hands_busy: bool,
 }
 
 impl PlayerItems {
@@ -23,7 +32,7 @@ impl PlayerItems {
         let mut slots = [None; Self::LEN];
         slots[..36].copy_from_slice(main);
         slots[Self::OFFHAND] = offhand;
-        Self { slots, selected }
+        Self { slots, selected, armor: [None; 4], carried: None, extra: Default::default(), hands_busy: false }
     }
 
     /// 主手那一叠（`getSelectedItem`）。

@@ -59,8 +59,6 @@ pub struct Controller {
     pub warborn: crate::warborn::State,
     /// 望远镜拉近的倍数（1 = 没拉）。
     scope_zoom: f32,
-    /// 要打开的背包。
-    pub pack: Option<crate::backpack::Where>,
     /// 要开手上工具箱的界面（None = 副手）。
     pub toolbox: Option<Option<usize>>,
     /// 要翻开工程师手册。
@@ -246,7 +244,6 @@ impl Controller {
             interact: Default::default(),
             hands: Default::default(),
             open: None,
-            pack: None,
             toolbox: None,
             manual: false,
             pocket: None,
@@ -660,7 +657,6 @@ impl Controller {
                 crate::interact::Event::ItemUsed => self.hands.item_used(),
                 crate::interact::Event::ResetSwap => self.hands.reset_swap(),
                 crate::interact::Event::Open(m) => self.open = Some(m),
-                crate::interact::Event::Backpack(w) => self.pack = Some(w),
                 crate::interact::Event::Toolbox(w) => self.toolbox = Some(w),
                 crate::interact::Event::Manual => self.manual = true,
                 crate::interact::Event::Pocket(id) => self.pocket = Some(id),
@@ -691,7 +687,7 @@ impl Controller {
         self.hands.spear = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
         self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.soap() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
-        self.hands.tick(&self.game.player, self.game.inv.selected_stack().map(|s| s.id), self.game.inv.selected_stack().map_or(0, |s| s.tag));
+        self.hands.tick(&self.game.player, self.game.inv.selected_stack());
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
         // 联机时影子不捡东西，照收到的包放
         let taken = std::mem::take(&mut self.replica.entities.taken);
@@ -858,9 +854,9 @@ impl Controller {
             * Mat4::from_rotation_x((((w * pi - 0.2).cos() * b).abs() * 5.0).to_radians())
     }
 
-    /// 现在拿着的：(物品, 附加信息)。
-    fn held(&self) -> Option<(world::BlockId, u32)> {
-        self.game.inv.selected_stack().map(|s| (s.id, s.tag))
+    /// 现在拿着的。
+    fn held(&self) -> Option<sim::item::Stack> {
+        self.game.inv.selected_stack()
     }
 
     /// 第三人称画自己；第一人称画手（旁观模式都不画手）。light = 眼睛那一格的 (天空, 方块) / 15。

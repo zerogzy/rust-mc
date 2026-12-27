@@ -6,18 +6,12 @@
 
 use super::screen::{CTL, Hit, ICONS, Screen, on_slot, over, truncate};
 use super::tabs::tab_bg;
-use crate::gui::Gui;
-use crate::gui::atlas::Rect;
-use crate::gui::canvas::Canvas;
-use crate::gui::raster::{Canvas as Raster, V};
-use crate::gui::screen::tooltip;
-use crate::guns::ui::{In, Out};
-use crate::inventory::{Inventory, Stack};
-use glam::{Mat4, Vec3};
-use ::game::menu::Port;
-use ::game::menu::pack::{NO_KEEP_SEARCH, NO_KEEP_TAB, PackAct, SHIFT_TAB, Setting};
-use sim::backpack::Pack;
-use sim::level::Level;
+use super::app::Port;
+use super::ui::{Canvas, Gui, In, Out};
+use crate::menu::{NO_KEEP_SEARCH, NO_KEEP_TAB, PackAct, SHIFT_TAB, Setting};
+use crate::packs::{Pack, Packs};
+use modapi::client::screen::InventoryKey;
+use modapi::{PlayerItems, Stack};
 use std::time::Instant;
 
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -94,7 +88,6 @@ pub struct State {
     to: [f32; 2],
     since: Instant,
     drag: Option<(f32, f32)>,
-    image: Option<(u32, Rect)>,
 }
 
 impl State {
@@ -108,7 +101,6 @@ impl State {
             to: [30.0, 45.0],
             since: Instant::now(),
             drag: None,
-            image: None,
         }
     }
 }
@@ -198,7 +190,7 @@ fn slot_click(scr: &mut Screen, st: &mut State, p: &mut Port, i: usize, b: u16, 
         _ => return,
     };
     let pack = scr.pack;
-    let shown = |p: &Port| p.game().lv.backpacks[pack].display.clone();
+    let shown = |p: &Port| p.lv.backpacks[pack].display.clone();
     let had = shown(p).contains(&(i as u16));
     scr.send(p, PackAct::Setting(page, i, b), out);
     if page == Setting::Display {
@@ -220,7 +212,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
     match e {
         In::Move => {
             if let Some((y0, s0)) = scr.bar {
-                let p = &port.game().lv.backpacks[pack];
+                let p = &port.lv.backpacks[pack];
                 let height = (scr.shown * 18) as f32;
                 let maxs = scr.max_scroll(p);
                 let barh = (height * height / scr.content(p)).clamp(32.0, height);
@@ -242,7 +234,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
             }
         }
         In::Down(b, _) => 'down: {
-            let click = |out: &mut Vec<Out>| out.push(Out::Sound("ui.button.click"));
+            let click = |out: &mut Vec<Out>| out.push(Out::Click);
             // 标签图标
             for k in 0..TABS {
                 let (x, y) = tab_pos(scr, k);
@@ -260,7 +252,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
                     click(out);
                     st.open = if st.open == k { 0 } else { k };
                     if st.open == DISPLAY {
-                        st.cur = port.game().lv.backpacks[pack].display.first().map(|&d| d as usize);
+                        st.cur = port.lv.backpacks[pack].display.first().map(|&d| d as usize);
                     }
                 }
                 break 'down;
@@ -272,7 +264,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
                         if id != 0 {
                             click(out);
                             // 转、挪的是选中的那个，没选中不动
-                            if !matches!(id, 11 | 12) || st.cur.is_some_and(|c| port.game().lv.backpacks[pack].display.contains(&(c as u16))) {
+                            if !matches!(id, 11 | 12) || st.cur.is_some_and(|c| port.lv.backpacks[pack].display.contains(&(c as u16))) {
                                 scr.send(port, PackAct::SettingButton(id, b), out);
                             }
                         }
@@ -310,11 +302,12 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
             scr.bar = None;
         }
         In::Wheel(d) => {
-            let p = &port.game().lv.backpacks[pack];
+            let p = &port.lv.backpacks[pack];
             if scr.wide() && over(mx, my, scr.left + 7.0, scr.top + 17.0, (scr.cols * 18 + 6) as f32, (scr.shown * 18) as f32) {
                 scr.scroll = (scr.scroll - d * 18.0).clamp(0.0, scr.max_scroll(p));
             }
         }
+        In::Key(_, _, Some(InventoryKey::Inventory)) => out.push(Out::Close),
         _ => {}
     }
     scr.settings = Some(st);
@@ -322,16 +315,12 @@ pub fn input(scr: &mut Screen, g: &mut Gui, port: &mut Port, e: In, out: &mut Ve
 
 // ---------------------------------------------------------------- 画
 
-fn ctl(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32) {
-    if let Some(r) = g.tex(CTL) {
-        cv.blit_sub(r, x, y, w, h, u, v, w, h, WHITE);
-    }
+fn ctl(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, u: f32, v: f32) {
+    cv.blit(CTL, x, y, w, h, u, v, WHITE);
 }
 
-fn icon(g: &mut Gui, cv: &mut Canvas, x: f32, y: f32, u: f32, v: f32) {
-    if let Some(r) = g.tex(ICONS) {
-        cv.blit_sub(r, x, y, 16.0, 16.0, u, v, 16.0, 16.0, WHITE);
-    }
+fn icon(cv: &mut Canvas, x: f32, y: f32, u: f32, v: f32) {
+    cv.blit(ICONS, x, y, 16.0, 16.0, u, v, WHITE);
 }
 
 /// 按钮的前景（没有就是 None：颜色按钮、上下文按钮自己画）。
@@ -397,7 +386,7 @@ fn tab_tip(g: &Gui, k: usize, open: bool) -> Vec<(String, u32)> {
     }
 }
 
-pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv: &Level) {
+pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &Packs, item: Stack) {
     let Some(mut st) = scr.settings.take() else { return };
     let (mx, my) = g.mouse;
     let p = &lv.backpacks[scr.pack];
@@ -410,8 +399,8 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv:
             continue;
         }
         let (x, y) = tab_pos(scr, k);
-        tab_bg(g, cv, x, y, 21.0, 24.0);
-        icon(g, cv, x + 1.0, y + 4.0, TAB_ICON[k].0, TAB_ICON[k].1);
+        tab_bg(cv, x, y, 21.0, 24.0);
+        icon(cv, x + 1.0, y + 4.0, TAB_ICON[k].0, TAB_ICON[k].1);
     }
     let title = g.tr("gui.sophisticatedbackpacks.settings.title");
     g.text(cv, &title, l + 8.0, t + 6.0, LABEL, false);
@@ -424,15 +413,15 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv:
         let Some((x, y)) = scr.cell_pos(v) else { continue };
         let memo = p.memorized(i);
         match (memo, p.items[i]) {
-            (Some(m), _) => g.item(cv, Stack { count: 1, ..m }, x, y, 0.0),
+            (Some(m), _) => g.item(cv, Stack { count: 1, ..m }, x, y),
             (None, Some((s, n))) => scr.draw_cell(g, cv, s, n, x, y, None),
             _ => {}
         }
         if memo.is_some() {
-            ctl(g, cv, x, y, 16.0, 16.0, 77.0, 0.0);
+            ctl(cv, x, y, 16.0, 16.0, 77.0, 0.0);
         }
         if st.open == DISPLAY && st.cur == Some(i) {
-            ctl(g, cv, x - 4.0, y - 4.0, 24.0, 24.0, 93.0, 0.0);
+            ctl(cv, x - 4.0, y - 4.0, 24.0, 24.0, 93.0, 0.0);
         }
         if on_slot(mx, my, x, y) && !blocked(mx, my) {
             hover = Some(Hit::Pack(i));
@@ -442,8 +431,8 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv:
     scr.draw_bar(cv, p);
     for i in 0..36 {
         let (x, y) = scr.inv_pos(i);
-        if let Some(s) = inv.items[i] {
-            g.item(cv, s, x, y, 0.0);
+        if let Some(s) = inv.slots[i] {
+            g.item(cv, s, x, y);
         }
         if on_slot(mx, my, x, y) {
             hover = Some(Hit::Inv(i));
@@ -452,37 +441,31 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv:
     }
     // 开着的页
     if let Some((x, y, w, h)) = open_rect(scr, &st) {
-        tab_bg(g, cv, x, y, w, h);
-        icon(g, cv, x + 1.0, y + 4.0, TAB_ICON[st.open].0, TAB_ICON[st.open].1);
+        tab_bg(cv, x, y, w, h);
+        icon(cv, x + 1.0, y + 4.0, TAB_ICON[st.open].0, TAB_ICON[st.open].1);
         let label = g.tr(tab_key(st.open));
         let shown = truncate(g, &label, (w - 26.0).max(0.0));
         g.text(cv, &shown, x + 20.0, y + 8.0, LABEL, false);
         if let Some(b) = preview_rect(scr, &st) {
-            let me = match scr.at {
-                super::Where::Block(q) => lv.backpack_block(q),
-                w => w.get(inv),
-            };
-            if let Some(me) = me {
-                draw_preview(&mut st, g, cv, b, me);
-            }
+            draw_preview(&mut st, g, cv, b, item);
         }
         for (id, bx, by, _, _) in buttons(scr, &st) {
             let hov = over(mx, my, bx, by, if id == 0 { 62.0 } else if matches!(id, 11 | 12) { 16.0 } else { 18.0 }, if matches!(id, 11 | 12) { 16.0 } else { 18.0 });
             if id == 0 {
                 // ContextButton：左 16 + 中 14 + 中 14 + 右 16
                 let (lu, mu) = if hov { (47.0, 49.0) } else { (29.0, 31.0) };
-                ctl(g, cv, bx, by, 16.0, 18.0, lu, 0.0);
-                ctl(g, cv, bx + 16.0, by, 14.0, 18.0, mu, 0.0);
-                ctl(g, cv, bx + 30.0, by, 14.0, 18.0, mu, 0.0);
-                ctl(g, cv, bx + 44.0, by, 16.0, 18.0, mu, 0.0);
+                ctl(cv, bx, by, 16.0, 18.0, lu, 0.0);
+                ctl(cv, bx + 16.0, by, 14.0, 18.0, mu, 0.0);
+                ctl(cv, bx + 30.0, by, 14.0, 18.0, mu, 0.0);
+                ctl(cv, bx + 44.0, by, 16.0, 18.0, mu, 0.0);
                 let s = g.tr("gui.sophisticatedbackpacks.settings.buttons.context_backpack");
                 let sw = g.text_width(&s);
                 g.text(cv, &s, (bx + 31.0 - sw / 2.0).floor(), by + 5.0, WHITE, true);
                 continue;
             }
-            ctl(g, cv, bx, by, 18.0, 18.0, if hov { 47.0 } else { 29.0 }, 0.0);
+            ctl(cv, bx, by, 18.0, 18.0, if hov { 47.0 } else { 29.0 }, 0.0);
             match fg(id, p) {
-                Some((u, v)) => icon(g, cv, bx + 1.0, by + 1.0, u, v),
+                Some((u, v)) => icon(cv, bx + 1.0, by + 1.0, u, v),
                 None => {
                     // ColorToggleButton：中间 12×12 涂上颜色
                     let dye = if id == 10 { display_dye(p) } else { no_sort_dye(p) };
@@ -493,42 +476,42 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &Inventory, lv:
     }
     // 手上拿着的（设置界面拿不起东西，这里只是保险）
     if let Some(c) = inv.carried {
-        g.item(cv, c, mx - 8.0, my - 8.0, 0.0);
+        g.item(cv, c, mx - 8.0, my - 8.0);
     }
     // 提示
     let tip = tips(scr, &st, g, lv, inv, hover);
     scr.settings = Some(st);
-    if let Some((lines, item)) = tip {
-        tooltip(g, cv, &lines, mx, my, item);
+    if let Some(lines) = tip {
+        g.tooltip(&lines);
     }
 }
 
-fn tips(scr: &Screen, st: &State, g: &mut Gui, lv: &Level, inv: &Inventory, hover: Option<Hit>) -> Option<(Vec<(String, u32)>, bool)> {
+fn tips(scr: &Screen, st: &State, g: &mut Gui, lv: &Packs, inv: &PlayerItems, hover: Option<Hit>) -> Option<Vec<(String, u32)>> {
     let (mx, my) = g.mouse;
     let p = &lv.backpacks[scr.pack];
     if let Some(h) = hover {
         let s = match h {
             Hit::Pack(i) => p.items[i].map(|c| c.0).or(p.memorized(i)),
-            Hit::Inv(i) => inv.items[i],
+            Hit::Inv(i) => inv.slots[i],
             _ => None,
         };
-        return s.map(|s| (super::lines(g, lv, &s), true));
+        return s.map(|s| g.lines(&s));
     }
     if let Some((x, y, w, _)) = open_rect(scr, st) {
         for (id, bx, by, bw, bh) in buttons(scr, st) {
             if over(mx, my, bx, by, bw, bh) {
-                return Some((button_tip(g, id, p), false));
+                return Some(button_tip(g, id, p));
             }
         }
         // isOpenTooltipVisible：图标那块
         if mx > x && my > y + 3.0 && mx < x + 18.0 && my < y + 21.0 {
             let v = tab_tip(g, st.open, true);
-            return (!v.is_empty()).then_some((v, false));
+            return (!v.is_empty()).then_some(v);
         }
         let label = g.tr(tab_key(st.open));
         let lw = (w - 26.0).max(0.0);
         if g.text_width(&label) > lw && over(mx, my, x + 20.0, y + 8.0, lw, 9.0) {
-            return Some((vec![(label, WHITE)], false));
+            return Some(vec![(label, WHITE)]);
         }
     }
     for k in 0..TABS {
@@ -537,7 +520,7 @@ fn tips(scr: &Screen, st: &State, g: &mut Gui, lv: &Level, inv: &Inventory, hove
         }
         let (x, y) = tab_pos(scr, k);
         if over(mx, my, x, y, 21.0, 24.0) {
-            return Some((tab_tip(g, k, false), false));
+            return Some(tab_tip(g, k, false));
         }
     }
     None
@@ -545,8 +528,8 @@ fn tips(scr: &Screen, st: &State, g: &mut Gui, lv: &Level, inv: &Inventory, hove
 
 // ---------------------------------------------------------------- 预览
 
-/// ItemDisplayPreview：黑底，背包（带正面展示的东西）按 (绕 X, 绕 Y + 180) 转着画，大小 (72 − 16) 像素，
-/// 两盏 ITEM_DISPLAY_PREVIEW 灯；鼠标拖着转，松开后停在那。用 CPU 光栅器画成图再贴上。
+/// ItemDisplayPreview：黑底，背包（带正面展示的东西）按 (绕 X, 绕 Y + 180) 转着画，大小 (72 − 16) 像素；
+/// 鼠标拖着转，松开后停在那。
 fn draw_preview(st: &mut State, g: &mut Gui, cv: &mut Canvas, b: [f32; 4], s: Stack) {
     cv.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], 0xFF00_0000);
     // updateRotations：1 秒 ease-in-out-cubic
@@ -557,54 +540,13 @@ fn draw_preview(st: &mut State, g: &mut Gui, cv: &mut Canvas, b: [f32; 4], s: St
     } else if st.drag.is_none() {
         st.rot = st.to;
     }
-    let Some(paint) = crate::blockitem::paint(s.id, s.tag, false) else { return };
-    let scale = g.scale as f32;
-    let px = (b[2] * scale) as u32;
-    if px == 0 {
-        return;
-    }
-    let size = (b[2] - 16.0) * scale;
-    let m = Mat4::from_translation(Vec3::new(px as f32 / 2.0, px as f32 / 2.0, 0.0))
-        * Mat4::from_rotation_x(-st.rot[0].to_radians())
-        * Mat4::from_rotation_y((st.rot[1] + 180.0).to_radians())
-        * Mat4::from_scale(Vec3::new(size, -size, size))
-        * Mat4::from_translation(Vec3::splat(-0.5));
-    let mut verts = crate::blockitem::Verts::default();
-    crate::blockitem::emit_paint(&mut verts, &paint, &m, &Mat4::IDENTITY, [1.0, 1.0], false);
-    let l0 = Vec3::new(-0.65, 0.25, 0.8).normalize();
-    let l1 = Vec3::new(-0.15, 0.05, 1.0).normalize();
-    let mut r = Raster::new(px, px);
-    let solid = verts.solid.len();
-    verts.solid.append(&mut verts.glass);
-    for (k, tri) in verts.solid.chunks(3).enumerate() {
-        if tri.len() < 3 {
-            break;
-        }
-        let n = Vec3::from(tri[0].normal).normalize_or_zero();
-        let bri = ((l0.dot(n).max(0.0) + l1.dot(n).max(0.0)) * 0.6 + 0.4).min(1.0);
-        let vs: Vec<V> = tri.iter().map(|e| V { x: e.pos[0], y: e.pos[1], z: e.pos[2], u: e.uv[0], v: e.uv[1], c: [bri * e.color[0], bri * e.color[1], bri * e.color[2]] }).collect();
-        let layer = tri[0].info[1] | if tri[0].info[0] == 2 { world::visual::BIG } else { 0 };
-        if let Some(tex) = g.icons.texture(layer) {
-            r.tri(&tex, vs[0], vs[1], vs[2], k * 3 >= solid);
-        }
-    }
-    let rect = match st.image {
-        Some((w, rect)) if w == px => {
-            g.atlas.update(rect, r.px);
-            rect
-        }
-        _ => {
-            let rect = g.atlas.add_raw(px, px, r.px);
-            st.image = Some((px, rect));
-            rect
-        }
-    };
-    cv.blit(rect, b[0], b[1], b[2], b[3]);
+    let r = [b[0] as i32, b[1] as i32, b[2] as i32];
+    g.raw(|g| g.item_preview("sophisticatedbackpacks:display", &s, r, b[2] - 16.0, [st.rot[0], st.rot[1] + 180.0]));
 }
 
 impl Screen {
     /// 测试用：直接进设置界面、打开第 tab 页。
-    pub fn test_settings(&mut self, lv: &Level, tab: usize) {
+    pub fn test_settings(&mut self, lv: &Packs, tab: usize) {
         let mut st = State::new(&lv.backpacks[self.pack]);
         st.open = tab.min(TABS - 1);
         self.settings = Some(st);

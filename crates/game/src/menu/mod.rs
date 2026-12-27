@@ -6,7 +6,6 @@
 
 mod act;
 pub mod device;
-pub mod pack;
 pub mod recipe;
 
 pub use act::{Port, UiAct, UiOut};
@@ -535,7 +534,7 @@ impl Container {
     pub fn may_place(&self, r: SlotRef, id: BlockId) -> bool {
         match r {
             SlotRef::Inv(_) | SlotRef::Offhand | SlotRef::Craft(_) => true,
-            SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::backpack::is_backpack(id) => true,
+            SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::item_behavior::of(id).is_some_and(|b| b.can_equip(sim::item_behavior::CHEST)) => true,
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
             SlotRef::Extra(k) => crate::extra::fits(&self.extra, k, id),
             // 菜单比方块实体多写的格子什么也不收（收了就丢了）

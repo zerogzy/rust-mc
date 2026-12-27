@@ -14,8 +14,8 @@ pub struct Gear {
     pub wings: bool,
     /// 背上、腰上的枪。
     pub guns: [Option<(BlockId, u32)>; 2],
-    /// 背着的精妙背包：(物品, tag, 离背多远)。
-    pub backpack: Option<(BlockId, u32, f32)>,
+    /// 背后画着的物品（模组的背包之类）和离背多远。
+    pub back_item: Option<(sim::item::Stack, f32)>,
     /// 穿着的 WarBorn 护甲、绷带、吉利服、电子战背包。
     pub warborn: crate::warborn::Wear,
     /// 夜视仪动画放了几刻。
@@ -43,7 +43,7 @@ impl Worn for Inventory {
         let c = &self.extra;
         let gun = |id: &str| c.shown(id).filter(|s| gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
         let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], back_item: self.worn_on_back(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
     }
 }
 
@@ -55,8 +55,8 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
         Mat4::from_translation(Vec3::new(0.0, 0.36, 0.2)) * turn(0.0, 0.0, 45.0),
         Mat4::from_translation(Vec3::new(-0.3, 0.72, 0.0)) * turn(0.0, 90.0, 0.0) * turn(0.0, 0.0, -60.0),
     ];
-    if let Some((id, tag, z)) = gear.backpack
-        && let Some(p) = crate::blockitem::paint(id, tag, true)
+    if let Some((s, z)) = gear.back_item
+        && let Some(p) = crate::blockitem::paint_stack(&s, true, crate::blockitem::At::Gui)
     {
         // BackpackLayerRenderer.translateRotateAndScale：身体骨骼 → 转 Y180、Z180 → 平移 (0, −0.25, z)；WORN 摆法是原样，再挪到中心
         let m = *body * Mat4::from_rotation_x(std::f32::consts::PI) * Mat4::from_translation(Vec3::new(0.0, -0.25, z)) * Mat4::from_translation(Vec3::splat(-0.5));

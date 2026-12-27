@@ -17,7 +17,6 @@ pub mod inventory;
 pub mod lan;
 pub mod menu;
 mod mod_host;
-pub mod pack_work;
 pub mod show;
 pub mod someone;
 pub mod past;

@@ -111,7 +111,8 @@ impl<T: Send + Sync + 'static> Payload<T> {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Player(player.name.clone()), Arc::new(value)));
     }
 
-    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）。
+    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）；在 `PlayerTick` 和它交出的
+    /// `Cmd::Edit` 里是发给这个玩家。
     pub fn reply(&self, value: T) {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Sender, Arc::new(value)));
     }

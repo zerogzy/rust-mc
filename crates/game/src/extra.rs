@@ -16,7 +16,7 @@ pub const PANTS: &str = "curios:ghillie_pants";
 
 fn old(slot: &str, id: BlockId) -> bool {
     match slot {
-        BACK => gun(id).is_some() || sim::backpack::is_backpack(id) || crate::wear::fits_extra(slot, id),
+        BACK => gun(id).is_some() || crate::wear::fits_extra(slot, id),
         BELT => gun(id) == Some(true),
         _ => crate::wear::fits_extra(slot, id),
     }
@@ -78,14 +78,14 @@ impl Inventory {
         }
     }
 
-    /// 背上画哪个背包（PlayerInventoryProvider.getBackpackFromRendered：先饰品栏，再胸甲栏）。
-    /// 饰品栏的背包，胸口又穿着东西就离背远一点（BackpackLayerRenderer：−0.35，平常 −0.3）。
-    pub fn worn_backpack(&self) -> Option<(BlockId, u32, f32)> {
-        let pack = |s: Slot| s.filter(|s| sim::backpack::is_backpack(s.id));
-        if let Some(s) = pack(self.extra.shown(BACK)) {
-            return Some((s.id, s.tag, if self.armor[2].is_some() { -0.35 } else { -0.3 }));
+    /// 背上画哪件物品（[`sim::item_behavior::ItemBehaviour::worn_on_back`]，先饰品栏，再胸甲栏）。
+    /// 饰品栏的，胸口又穿着东西就离背远一点（BackpackLayerRenderer：−0.35，平常 −0.3）。
+    pub fn worn_on_back(&self) -> Option<(Stack, f32)> {
+        let worn = |s: Slot| s.filter(|s| sim::item_behavior::of(s.id).is_some_and(|b| b.worn_on_back()));
+        if let Some(s) = worn(self.extra.shown(BACK)) {
+            return Some((s, if self.armor[2].is_some() { -0.35 } else { -0.3 }));
         }
-        pack(self.armor[2]).map(|s| (s.id, s.tag, -0.3))
+        worn(self.armor[2]).map(|s| (s, -0.3))
     }
 
     /// 右键穿鞘翅：额外的格子能放鞘翅、空着（或者就是鞘翅）就戴那里，占着别的就穿胸口。返回换下来的。
