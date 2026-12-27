@@ -29,10 +29,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
             .then(literal("delete").then(kit_name().executes(move |c| delete(c, k))))
             .then(literal("list").executes(move |c| list(c, k)))
             .then(literal("show").then(kit_name().executes(move |c| show(c, k))))
-            .then(literal("give").then(argument("players", ArgumentType::Players).then(kit_name().executes(move |c| {
-                c.get_players("players")?;
-                give(c, k)
-            }))))
+            .then(literal("give").then(argument("players", ArgumentType::Players).then(kit_name().executes_on("players", move |c| give(c, k)))))
             .then(literal("put_in_block_inv").then(kit_name().executes(move |c| put_in_block(c, k))))
             .then(literal("cooldown").then(kit_name().then(cooldown().executes(move |c| modify_cooldown(c, k)))))
             .then(literal("reset_cooldown").then(
@@ -41,8 +38,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
                         let name = reset_cooldown(c, k)?;
                         Ok(done(c, "ftbessentials.kit.cooldown_reset_all", &[&name]))
                     })
-                    .then(argument("player", ArgumentType::Player).executes(move |c| {
-                        c.get_player("player")?;
+                    .then(argument("player", ArgumentType::Player).executes_on("player", move |c| {
                         let name = reset_cooldown(c, k)?;
                         Ok(done(c, "ftbessentials.kit.cooldown_reset", &[&name, &c.source.uuid()]))
                     }))
@@ -65,6 +61,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
     // 单人里没有权限节点（ftbessentials.give_me_kit.<名字>），不到 2 级的都领不了
     let mine = word().suggests(move |s| if gamemaster(s) { s.level_data(k.kits).into_keys().collect() } else { Vec::new() });
     d.register(literal("give_me_kit").then(mine.executes(move |c| {
+        c.source.player()?;
         if !gamemaster(c.source) {
             return Err(error("ftbessentials.kit.no_permission", &[c.get_string("name")]));
         }
@@ -116,6 +113,7 @@ fn create(kits: &mut Kits, name: &str, items: impl IntoIterator<Item = Slot>, co
 
 /// 物品栏的前 `slots` 格。
 fn create_from_player(c: &mut CommandContext, k: Keys, secs: i64, slots: usize) -> Result<i32, CommandError> {
+    c.source.player()?;
     let name = c.get_string("name").to_string();
     let mut kits = kits(c.ctx, k);
     create(&mut kits, &name, (0..slots).map(|i| c.source.server.item(i)), secs)?;

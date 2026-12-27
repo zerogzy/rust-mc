@@ -2,7 +2,8 @@
 //!
 //! 照 NeoForge 26.3 `net/neoforged/neoforge/event/RegisterCommandsEvent.java`、brigadier 1.3.10 `CommandDispatcher`、`StringReader`，
 //! 原版 26.3 `net/minecraft/commands/Commands.java`、`commands/arguments/EntityArgument.java`、`commands/arguments/selector/EntitySelectorParser.java`。
-//! 改动：没有重定向和分叉；选择器不支持条件 `[...]`；单人游戏里选到的玩家就是执行者；位置按字数，不按 UTF-16。
+//! 改动：没有重定向和分叉；选择器不支持条件 `[...]`；对选到的玩家做的指令由宿主逐个换成他再跑
+//! （[`CommandBuilder::executes_on`]），执行函数里看到的执行者就是他；位置按字数，不按 UTF-16。
 
 pub(crate) mod reader;
 pub(crate) mod usage;
@@ -26,8 +27,9 @@ pub enum PermissionLevel {
 
 /// 执行者（`CommandSourceStack`）。
 pub struct CommandSource<'a> {
-    pub actor: &'a Actor<'a>,
-    /// 玩家名（[`PLAYER_NAME`]）。
+    /// 控制台发的没有，用 [`Self::player`] 取。
+    pub actor: Option<&'a Actor<'a>>,
+    /// 玩家名（[`PLAYER_NAME`]），控制台是 [`CONSOLE_NAME`]。
     pub name: &'a str,
     pub level: PermissionLevel,
     /// 服务端的只读视图（ftb-essentials-mod design.md D2）。
@@ -39,10 +41,18 @@ pub struct CommandSource<'a> {
 /// 单人游戏里玩家的名字。
 pub const PLAYER_NAME: &str = "Player";
 
+/// 控制台的名字（`MinecraftServer.createCommandSourceStack`）。
+pub const CONSOLE_NAME: &str = "Server";
+
 impl<'a> CommandSource<'a> {
     /// 单人游戏里的玩家，没有服务端视图。
     pub fn new(actor: &'a Actor<'a>, level: PermissionLevel) -> Self {
-        Self { actor, name: PLAYER_NAME, level, server: &NoServer, level_data: None }
+        Self { actor: Some(actor), name: PLAYER_NAME, level, server: &NoServer, level_data: None }
+    }
+
+    /// `getPlayerOrException`：控制台发的报错，用 `?` 传出去。
+    pub fn player(&self) -> Result<&'a Actor<'a>, CommandError> {
+        self.actor.ok_or_else(|| CommandError::new(Text::translatable("permissions.requires.player", &[])))
     }
 
     /// 补全时读世界上的附件；没有是默认值。
@@ -52,7 +62,7 @@ impl<'a> CommandSource<'a> {
 
     /// 玩家身上的附件；没有是默认值。
     pub fn player_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
-        self.actor.player.attachments.get(key).cloned().unwrap_or_else(|| key.default_value())
+        self.actor.and_then(|a| a.player.attachments.get(key)).cloned().unwrap_or_else(|| key.default_value())
     }
 
     /// 玩家的 UUID（`getUUID().toString()`）。
@@ -82,6 +92,10 @@ impl CommandError {
     /// 执行函数里自己报错用。
     pub fn new(message: Text) -> Self {
         Self { message, at: None }
+    }
+    /// 没有这个玩家，或者没选到人（`EntityArgument.NO_PLAYERS_FOUND`）。
+    pub fn no_player() -> Self {
+        Self::new(Text::translatable("argument.entity.notfound.player", &[]))
     }
     /// 语言键；写死的文字是 None。
     pub fn key(&self) -> Option<&str> {
@@ -132,10 +146,21 @@ pub struct CommandOutcome {
     pub steps: Vec<LevelStep>,
 }
 
-/// 选到的玩家（`ServerPlayer`）。单人游戏里只会是执行者。
+/// 选到的玩家（`ServerPlayer`）。只会是执行者，见 [`CommandBuilder::executes_on`]。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerRef {
     pub name: String,
+}
+
+/// 玩家参数写的是谁，由宿主到在线的人里找。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// 不分大小写。
+    Name(String),
+    Nearest,
+    All,
+    Random,
+    Me,
 }
 
 // ---------------- 参数 ----------------
@@ -171,8 +196,7 @@ enum Arg {
     Float(f32),
     Double(f64),
     Text(String),
-    /// 玩家选择器：None = 选择器（单人游戏里都是执行者），Some = 玩家名。
-    Player(Option<String>),
+    Player(Who),
 }
 
 /// 数字参数读完以后看范围；出错时位置在参数开头，参数是（界限，读到的）。
@@ -256,7 +280,7 @@ impl ArgumentType {
 }
 
 /// `EntityArgument.parse`（只要玩家的）加 `EntitySelectorParser.parse`。
-fn selector(r: &mut Reader, single: bool) -> Result<Option<String>, CommandError> {
+fn selector(r: &mut Reader, single: bool) -> Result<Who, CommandError> {
     let start = r.cursor;
     // 这两种错误的位置原版写死在整行开头（reader.setCursor(0)）
     if r.peek() != Some('@') {
@@ -267,7 +291,7 @@ fn selector(r: &mut Reader, single: bool) -> Result<Option<String>, CommandError
         if name.is_empty() || name.chars().count() > 16 {
             return Err(r.error_at(start, "argument.entity.invalid", &[]));
         }
-        return Ok(Some(name));
+        return Ok(Who::Name(name));
     }
     r.cursor += 1;
     let Some(kind) = r.peek() else { return Err(r.error("argument.entity.selector.missing", &[])) };
@@ -283,7 +307,10 @@ fn selector(r: &mut Reader, single: bool) -> Result<Option<String>, CommandError
         'a' if single => Err(r.error_at(0, "argument.player.toomany", &[])),
         'e' if single => Err(r.error_at(0, "argument.player.toomany", &[])),
         'e' | 'n' => Err(r.error_at(0, "argument.player.entities", &[])),
-        _ => Ok(None),
+        'a' => Ok(Who::All),
+        'p' => Ok(Who::Nearest),
+        'r' => Ok(Who::Random),
+        _ => Ok(Who::Me),
     }
 }
 
@@ -334,12 +361,13 @@ impl CommandContext<'_, '_> {
             a => panic!("指令参数 {name} 不是字符串：{a:?}"),
         }
     }
-    /// `EntityArgument.getPlayer`：没选到时返回错误，用 `?` 传出去。
+    /// `EntityArgument.getPlayer`：没选到时返回错误，用 `?` 传出去。选到的只会是执行者，要对别人做的用 [`CommandBuilder::executes_on`]。
     pub fn get_player(&self, name: &str) -> Result<PlayerRef, CommandError> {
         let Arg::Player(who) = self.arg(name) else { panic!("指令参数 {name} 不是玩家") };
         // PlayerList.getPlayerByName 不分大小写
-        if who.as_ref().is_some_and(|w| !w.eq_ignore_ascii_case(self.source.name)) {
-            return Err(CommandError::new(Text::translatable("argument.entity.notfound.player", &[])));
+        let other = matches!(who, Who::Name(w) if !w.eq_ignore_ascii_case(self.source.name));
+        if other || self.source.actor.is_none() {
+            return Err(CommandError::no_player());
         }
         Ok(PlayerRef { name: self.source.name.to_string() })
     }
@@ -375,6 +403,8 @@ struct Node {
     requires: Option<Requirement>,
     command: Option<Command>,
     suggests: Option<Suggest>,
+    /// 对哪个玩家参数选到的人做（[`CommandBuilder::executes_on`]）。
+    on: Option<&'static str>,
 }
 
 /// 一个节点和它下面的树（`LiteralArgumentBuilder`、`RequiredArgumentBuilder`）。
@@ -404,6 +434,13 @@ impl CommandBuilder {
         self.0.command = Some(Box::new(f));
         self
     }
+    /// 对玩家参数 `arg` 选到的每个人做：宿主逐个换成他再跑 `f`，`f` 里的执行者（[`CommandSource::actor`]、名字、
+    /// `Holder::Player` 的附件、交出的命令）都是他，权限还是发命令的人的。没选到人时不跑，报没有这个玩家。
+    pub fn executes_on(self, arg: &'static str, f: impl Fn(&mut CommandContext) -> Result<i32, CommandError> + Send + Sync + 'static) -> Self {
+        let mut b = self.executes(f);
+        b.0.on = Some(arg);
+        b
+    }
     /// 参数自己的候选（`RequiredArgumentBuilder.suggests`），代替类型自带的。
     pub fn suggests(mut self, f: impl Fn(&CommandSource) -> Vec<String> + Send + Sync + 'static) -> Self {
         self.0.suggests = Some(Box::new(f));
@@ -429,7 +466,7 @@ impl Node {
         match self.children.iter_mut().find(|c| c.name == n.name) {
             Some(old) => {
                 if n.command.is_some() {
-                    old.command = n.command;
+                    (old.command, old.on) = (n.command, n.on);
                 }
                 for c in n.children {
                     old.add(c);
@@ -550,6 +587,17 @@ impl CommandDispatcher {
     pub fn usage(&self, source: &CommandSource) -> Vec<(String, String)> {
         let line = |c: &Node| Some((c.name.clone(), usage::smart(c, &|n| n.can_use(source), false, false)?));
         self.root.children.iter().filter_map(line).collect()
+    }
+
+    /// 这一行要对选到的玩家做时（[`CommandBuilder::executes_on`]），写的是谁。写错了的是 None，交给 [`Self::execute`] 报。
+    pub fn targets(&self, line: &str, source: &CommandSource) -> Option<Who> {
+        let text: Vec<char> = line.chars().collect();
+        let p = self.root.parse(&Reader { text: &text, cursor: 0 }, source, &[], &[]);
+        let on = p.steps.last()?.0.on.filter(|_| p.cursor == text.len())?;
+        match p.args.into_iter().find(|a| a.0 == on)?.1 {
+            Arg::Player(who) => Some(who),
+            _ => None,
+        }
     }
 
     /// 解析并执行一行（不带斜杠）。交出的命令留在 `ctx` 里，由调用方执行。
