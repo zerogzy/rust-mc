@@ -67,7 +67,7 @@ fn text(s: &str) -> Text {
 
 /// `CommandSourceStack.getTextName`
 fn source_name(c: &Ctx, s: &Source) -> String {
-    s.entity.map_or_else(|| "Server".into(), |e| crate::commands::entity::plain_name(c.cmds, c.host, e))
+    s.entity.map_or_else(|| s.own_name().into(), |e| crate::commands::entity::plain_name(c.cmds, c.host, e))
 }
 
 /// `Player.getDisplayName`

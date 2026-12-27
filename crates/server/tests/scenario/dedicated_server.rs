@@ -27,6 +27,8 @@ use server::lists::{BanDetails, Date, IpBanListEntry, ServerOpListEntry, UserBan
 use server::properties::DedicatedServerProperties;
 use server::{DedicatedServer, Tuning, WorldSetup};
 
+mod remote;
+
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
 
@@ -977,7 +979,8 @@ fn chat_reaches_everyone() {
 /// 能力 dedicated-server / 需求「加入、离开和聊天」 / 场景「坏网络上的聊天不丢不乱」
 #[test]
 fn chat_on_a_bad_network_is_complete_and_in_order() {
-    let dir = TempDir::with("");
+    // 一口气说 20 句，照原版会当成刷屏踢掉（server-limits）；这里看的是线路
+    let dir = TempDir::with("chat-spam-threshold-seconds=0");
     let mut server = dir.start();
     let relays = LINES.map(|line| Relay::start(&server, line, bad_network()));
     let [quic, ws] = [dial(Line::Quic, relays[0].addr()), dial(Line::Ws, relays[1].addr())];

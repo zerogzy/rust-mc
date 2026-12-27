@@ -39,6 +39,8 @@ use world::chunks::Center;
 use world::wire::{Inbox, Incoming, Names, Update, View, decode};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
 
+mod server_limits;
+
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
 /// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100 以下；再往上应当全空。
