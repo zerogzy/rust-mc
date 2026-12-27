@@ -418,6 +418,11 @@ impl Renderer {
         self.gpu.geometry_shader
     }
 
+    /// 显卡能不能在顶点、片元着色器里写图像和缓冲。
+    pub fn storage_writes(&self) -> bool {
+        self.gpu.storage_writes
+    }
+
     /// 在别的线程上建光影包的管线用。
     pub fn pack_builder(&self) -> pack::Builder {
         let l = &self.gpu.props.limits;

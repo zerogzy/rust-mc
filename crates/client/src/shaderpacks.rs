@@ -62,7 +62,7 @@ fn config_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// 读一个包和它的选项文件。
-fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pack), String> {
+fn read(dir: &Path, name: &str, gpu: &str, distant: bool, storage: bool) -> Result<(Source, Pack), String> {
     let path = dir.join(name);
     if !path.exists() {
         return Err(format!("找不到 {}", path.display()));
@@ -72,7 +72,7 @@ fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pac
         println!("光影包 {name}：{e}，选项用默认值");
         BTreeMap::new()
     });
-    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, ..Env::default() };
+    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, storage, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
     Ok((source, pack))
 }
@@ -81,7 +81,7 @@ fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pac
 #[cfg(test)]
 fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool) -> Result<(PackSource, Held), String> {
     let start = Instant::now();
-    let (source, pack) = read(dir, name, gpu, distant)?;
+    let (source, pack) = read(dir, name, gpu, distant, true)?;
     finish(name, &source, &pack, geometry, screen, start)
 }
 
@@ -492,11 +492,11 @@ fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let device = r.pack_builder();
-    let (gpu, geometry, size) = (r.gpu_name().to_string(), r.geometry_shader(), r.extent());
+    let (gpu, can, size) = (r.gpu_name().to_string(), (r.geometry_shader(), r.storage_writes()), r.extent());
     let (n, s, d) = (name.clone(), stop.clone(), device.clone());
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], distant, &d, &s)))
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, can, [size.0, size.1], distant, &d, &s)))
             .unwrap_or_else(|_| Some((None, Err("读包的代码崩了".into()))));
         // 没人收了就自己销毁
         if let Err(SendError(Some((_, Ok((_, p, _)))))) = tx.send(made) {
@@ -510,9 +510,9 @@ fn start(name: String, r: &gfx::Renderer, distant: bool) -> Job {
 }
 
 /// `None` 是中途叫停了。
-fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
+fn build(name: &str, gpu: &str, (geometry, storage): (bool, bool), screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
     let begin = Instant::now();
-    let (files, pack) = match read(&dir(), name, gpu, distant) {
+    let (files, pack) = match read(&dir(), name, gpu, distant, storage) {
         Ok((s, p)) => (s, Arc::new(p)),
         Err(e) => return Some((None, Err(e))),
     };

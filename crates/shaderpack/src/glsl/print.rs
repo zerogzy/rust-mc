@@ -52,7 +52,7 @@ fn leaves(ty: &Ty, path: &str, key: &str, out: &mut Vec<(String, String, Scalar,
             (0..n).for_each(|i| leaves(t, &format!("{path}[{i}]"), &format!("{key}[{i}]"), out));
         }
         Ty::Struct(s) => s.fields.iter().enumerate().for_each(|(i, f)| leaves(&f.1, &format!("{path}.m{i}"), &format!("{key}.{}", f.0), out)),
-        Ty::Void | Ty::Sampler(_) | Ty::Image(_) => {}
+        Ty::Void | Ty::Sampler(_) | Ty::Image(..) => {}
     }
 }
 
@@ -122,8 +122,10 @@ pub struct Target<'a> {
     pub frame: &'a BlockLayout,
     /// 两个阶段合起来的采样器，绑定号是下标的两倍
     pub samplers: &'a [SamplerUse],
-    /// 计算着色器的图像（和 `Module::images` 对应）的格式，绑定号接在采样器后面
-    pub images: &'a [&'static str],
+    /// 几个阶段合起来的图像和它们的格式，绑定号接在采样器后面
+    pub images: &'a [(ImageUse, &'static str)],
+    /// 几个阶段合起来的 SSBO 编号，绑定号接在图像后面
+    pub buffers: &'a [u32],
     /// 阴影程序，正向深度
     pub shadow: bool,
     /// 留下的片元输出位置
@@ -204,7 +206,7 @@ impl Printer<'_> {
         match t {
             Ty::Array(..) => {
                 let (e, n) = flat(t);
-                (self.ty(e).0, format!("[{n}]"))
+                (self.ty(e).0, if n == 0 { "[]".into() } else { format!("[{n}]") })
             }
             Ty::Struct(s) => {
                 if self.declared.insert(s.name.clone()) {
@@ -304,7 +306,7 @@ impl Printer<'_> {
             return p;
         }
         let root = match &e.kind {
-            ExKind::Field(a, i) => format!("{}.m{i}", self.ex(a)),
+            ExKind::Field(a, i) => self.member(a, *i),
             _ => self.ex(e),
         };
         Place { root, fixed: 0, moving: Vec::new() }
@@ -326,6 +328,12 @@ impl Printer<'_> {
         }
     }
 
+    /// 结构体的第 `i` 个成员。SSBO 的块没有实例名：带实例名时 naga 先把整个块读出来，里面有不定长数组就编不过。
+    fn member(&mut self, a: &Ex, i: usize) -> String {
+        let block = matches!(a.kind, ExKind::Var(v) if self.m.buffers.iter().any(|b| b.var == v));
+        format!("{}{}m{i}", self.ex(a), if block { '_' } else { '.' })
+    }
+
     fn list(&mut self, v: &[Ex]) -> String {
         v.iter().map(|e| self.ex(e)).collect::<Vec<_>>().join(", ")
     }
@@ -345,7 +353,7 @@ impl Printer<'_> {
                 Ty::Array(..) => self.place(e).at(0),
                 _ => format!("{}[{}]", self.ex(a), self.ex(i)),
             },
-            ExKind::Field(a, i) => format!("{}.m{i}", self.ex(a)),
+            ExKind::Field(a, i) => self.member(a, *i),
             ExKind::Swizzle(a, p) => {
                 let p: String = p.iter().map(|i| ['x', 'y', 'z', 'w'][*i as usize]).collect();
                 format!("{}.{p}", self.ex(a))
@@ -552,6 +560,13 @@ pub fn print(m: &Module, t: &Target) -> String {
         let (a, b) = p.ty(&info.ty);
         p.line(&format!("shared {a} {}{b};", info.text));
     }
+    for (i, b) in m.buffers.iter().enumerate() {
+        let info = &m.vars[b.var as usize];
+        let Ty::Struct(s) = &info.ty else { continue };
+        let at = t.samplers.len() * 2 + t.images.len() + t.buffers.iter().position(|n| *n == b.number).unwrap_or(0);
+        let fields: String = s.fields.iter().enumerate().map(|(i, f)| (i, p.ty(&f.1))).map(|(i, (a, n))| format!(" {a} {}_m{i}{n};", info.text)).collect();
+        p.line(&format!("layout(std430, set = {SAMPLER_SET}, binding = {at}) buffer iris_buffer{i} {{{fields} }};"));
+    }
     if m.memory {
         // naga 的前端没有，内容在中间表示里换，见 translate
         p.line(&format!("void iris_memory() {{ {}(); }}", if t.shaderc { "memoryBarrier" } else { "barrier" }));
@@ -703,10 +718,10 @@ pub fn print(m: &Module, t: &Target) -> String {
     if t.stage == Stage::Compute {
         let [x, y, z] = m.compute.local;
         let _ = writeln!(head, "layout(local_size_x = {x}, local_size_y = {y}, local_size_z = {z}) in;");
-        for (i, (u, format)) in m.images.iter().zip(t.images).enumerate() {
-            let at = t.samplers.len() * 2 + i;
-            let _ = writeln!(head, "layout({format}, set = {SAMPLER_SET}, binding = {at}) uniform {} {};", Ty::Image(u.kind).glsl(), image(u));
-        }
+    }
+    for (i, (u, format)) in t.images.iter().enumerate().filter(|(_, x)| m.images.contains(&x.0)) {
+        let at = t.samplers.len() * 2 + i;
+        let _ = writeln!(head, "layout({format}, set = {SAMPLER_SET}, binding = {at}) uniform {} {};", Ty::Image(u.kind, u.dim).glsl(), image(u));
     }
     if let Some(s) = &m.primitive {
         let _ = writeln!(head, "layout({}) in;\nlayout({}, max_vertices = {}) out;", s.from, s.to, s.max);
