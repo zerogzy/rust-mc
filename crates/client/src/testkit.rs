@@ -26,6 +26,13 @@ impl EditWorld for Flat {
     }
 }
 
+/// 输入框里最后看到的候选：收到服务端发来的，要问的也问到了。
+pub fn hints(before: &str, c: &mut crate::camera::Controller) -> Vec<String> {
+    c.news();
+    let list = crate::commands::hints(before, c);
+    if c.ask(&mut Flat::default()) { crate::commands::hints(before, c) } else { list }
+}
+
 /// 原点附近没有骑着东西的玩家；动物用传进来的这群。
 pub fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
     let env = sim::mob::Env { who: sim::mob::PLAYER, pos: DVec3::ZERO, eye: DVec3::ZERO, bbox: sim::Aabb::at_feet(DVec3::ZERO, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000 };
@@ -176,6 +183,15 @@ pub fn with_mods(test: &str, mods: &[&sim::hooks::ModDef], body: impl FnOnce()) 
         crate::hooks::set_for_test(hooks);
     };
     in_child_with(test, install, body);
+}
+
+/// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
+/// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
+pub fn real_earth(stub: real_earth::stub::Stub, table: Option<std::sync::Arc<world::worldgen::Table>>) {
+    let mods = modlist::selected(Some(&["trees", "real_earth"])).expect("模组名单里有 real_earth");
+    let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
+    world::generator::set_for_thread(Some(std::sync::Arc::new(built.generators)));
+    real_earth::stub::set(stub, table);
 }
 
 /// 和 `with_test_mods` 一样在子进程里跑 `body`，但不装测试模组：只要一个干净的进程（比如先 `install_item_visuals`）。

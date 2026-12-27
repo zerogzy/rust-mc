@@ -91,7 +91,7 @@ fn load(root: &Path, name: &str, hooks: &Arc<Hooks>) -> (Level, Player) {
     lv.set_hooks(hooks.clone());
     w.level.restore(&mut lv, &l.edits);
     let mut p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
-    w.player.restore_attachments(&mut p, hooks);
+    w.player.as_ref().expect("应有房主").restore_attachments(&mut p, hooks);
     drop(l);
     (lv, p)
 }

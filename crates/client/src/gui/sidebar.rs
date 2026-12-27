@@ -29,14 +29,14 @@ fn place([w, h]: [f32; 2], widest: f32, rows: usize) -> Place {
 }
 
 impl Gui {
-    fn line_width(&mut self, l: &Line) -> f32 {
+    pub(super) fn line_width(&mut self, l: &Line) -> f32 {
         l.0.iter().map(|r| self.text_width(&r.0)).sum()
     }
 
-    /// 从 `x` 起画一行，没有颜色的是白色，没有阴影。
-    fn line(&mut self, cv: &mut Canvas, l: &Line, mut x: f32, y: f32) {
+    /// 从 `x` 起画一行，没有颜色的是白色。
+    pub(super) fn line(&mut self, cv: &mut Canvas, l: &Line, mut x: f32, y: f32, shadow: bool) {
         for (s, color) in &l.0 {
-            self.text(cv, s, x, y, 0xFF00_0000 | color.unwrap_or(0xFF_FFFF), false);
+            self.text(cv, s, x, y, 0xFF00_0000 | color.unwrap_or(0xFF_FFFF), shadow);
             x += self.text_width(s);
         }
     }
@@ -50,11 +50,11 @@ impl Gui {
         let p = place([self.size.0, self.size.1], widest, lines.len());
         cv.fill(p.left - 2.0, p.top - ROW - 1.0, p.right, p.top - 1.0, HEADER);
         cv.fill(p.left - 2.0, p.top - 1.0, p.right, p.bottom, BACK);
-        self.line(cv, &title, p.left + (widest / 2.0).floor() - (title_width / 2.0).floor(), p.top - ROW);
+        self.line(cv, &title, p.left + (widest / 2.0).floor() - (title_width / 2.0).floor(), p.top - ROW, false);
         for (i, ((name, score), [_, w])) in lines.iter().zip(widths).enumerate() {
             let y = p.top + i as f32 * ROW;
-            self.line(cv, name, p.left, y);
-            self.line(cv, score, p.right - w, y);
+            self.line(cv, name, p.left, y, false);
+            self.line(cv, score, p.right - w, y, false);
         }
         self.sidebar.1 = Some(Sidebar { title, lines });
     }

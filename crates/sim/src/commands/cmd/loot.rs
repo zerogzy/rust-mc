@@ -108,7 +108,7 @@ fn tool(c: &mut Ctx, s: &Source, a: &Args) -> Res<Slot> {
     };
     let who = s.entity.ok_or_else(|| err("permissions.requires.entity", &[]))?;
     match who {
-        EntityId::Player | EntityId::Mob(_) => Ok(entity_item(c, who, hand).flatten()),
+        EntityId::Player(_) | EntityId::Mob(_) => Ok(entity_item(c, who, hand).flatten()),
         _ => Err(err("commands.drop.no_held_items", &[&c.name(who)])),
     }
 }
@@ -167,7 +167,7 @@ fn kill(c: &mut Ctx, s: &Source, target: EntityId) -> Res<(Vec<Stack>, String)> 
         this: Some(target),
         attacker: s.entity,
         direct_attacker: s.entity,
-        attacking_player: s.entity.filter(|e| *e == EntityId::Player),
+        attacking_player: s.entity.filter(|e| e.is_player()),
         damage: Some("minecraft:magic".into()),
         ..Params::default()
     };
@@ -180,11 +180,13 @@ fn kill(c: &mut Ctx, s: &Source, target: EntityId) -> Res<(Vec<Stack>, String)> 
 
 fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) -> Res<()> {
     if a.has("give") {
-        c.players(s, a.target("players")?)?;
+        let who = c.players(s, a.target("players")?)?;
         for d in drops {
-            // 放进了一些就算
-            if c.host.give(*d) < d.count {
-                used.track(Some(*d));
+            for &e in &who {
+                // 放进了一些就算
+                if c.on_settled(e, |c| c.host.give(*d)) < d.count {
+                    used.track(Some(*d));
+                }
             }
         }
     } else if a.has("spawn") {
@@ -302,10 +304,14 @@ pub(in crate::commands) fn unpack(c: &mut Ctx, at: IVec3, who: Option<EntityId>)
     let free: Vec<usize> = (0..place.size(c).unwrap_or(0)).filter(|i| place.slot(*i as i32).get(c).is_none()).collect();
     let book = c.cmds.lib.book.clone();
     let Some(t) = book.loot.table(&table, &book) else { return };
-    if who == Some(EntityId::Player) {
-        c.fire(Trigger::ContainerLoot, &Done { id: crate::commands::full_id(&table), ..Done::default() });
-    }
-    let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this: who.filter(|e| *e == EntityId::Player), ..Params::default() };
+    let this = who.filter(|e| e.is_player());
+    let luck = this.map_or(0.0, |e| {
+        c.on(e, |c| {
+            c.fire(Trigger::ContainerLoot, &Done { id: crate::commands::full_id(&table), ..Done::default() });
+            c.host.player().attribute_value(crate::attribute::LUCK) as f32
+        })
+    });
+    let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this, luck, ..Params::default() };
     for (i, s) in c.roll_into(&t, p, seed, free) {
         place.slot(i as i32).set(c, Some(s));
     }

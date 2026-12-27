@@ -694,7 +694,6 @@ dependencies = [
  "server",
  "shaderpack",
  "sim",
- "windows-sys 0.61.2",
  "winit",
  "world",
  "zip",
@@ -2365,6 +2364,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "jobs",
+ "protocol",
  "serde_json",
  "sim",
  "world",
@@ -3890,15 +3890,23 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "account",
+ "account_server",
+ "assets",
  "game",
  "glam",
  "jobs",
+ "levelgen",
+ "modlist",
  "net",
  "profile",
  "protocol",
+ "serde",
  "serde_json",
  "sim",
+ "socket2",
+ "windows-sys 0.61.2",
  "world",
+ "zip",
 ]
 
 [[package]]
@@ -3974,6 +3982,7 @@ dependencies = [
  "glam",
  "incontrol",
  "levelgen",
+ "modapi",
  "modjar",
  "modtest",
  "real_earth",
@@ -5383,6 +5392,7 @@ dependencies = [
  "glam",
  "jobs",
  "levelgen",
+ "libm",
  "lz4_flex",
  "modtest",
  "profile",

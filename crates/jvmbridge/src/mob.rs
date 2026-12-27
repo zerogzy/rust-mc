@@ -633,17 +633,8 @@ fn category(name: &str) -> Option<MobCategory> {
 }
 
 fn attribute(name: &str) -> Attribute {
-    match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "max_health" => Attribute::MaxHealth,
-        "movement_speed" => Attribute::MovementSpeed,
-        "follow_range" => Attribute::FollowRange,
-        "tempt_range" => Attribute::TemptRange,
-        "attack_damage" => Attribute::AttackDamage,
-        "armor" => Attribute::Armor,
-        "armor_toughness" => Attribute::ArmorToughness,
-        "knockback_resistance" => Attribute::KnockbackResistance,
-        _ => Attribute::Other(leak(name)),
-    }
+    let id = if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") };
+    Attribute::from_id(&id).unwrap_or_else(|| Attribute::Other(leak(name)))
 }
 
 /// 注册一种生物。返回它在桥这边的下标；注册不上（重名、路径不合法，错误由 `modlist` 启动时一起报）是 -1。

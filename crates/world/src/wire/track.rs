@@ -78,6 +78,13 @@ impl Sender {
         }
     }
 
+    /// 整列要重发（群系改了）：他手里有的才排上，发到之前手里那份照用。
+    pub fn resend(&mut self, col: (i32, i32)) {
+        if self.sent.contains(&col) {
+            self.pending.insert(col);
+        }
+    }
+
     /// 不再看见。返回 true = 已经发过，要告诉他撤掉。
     pub fn leave(&mut self, col: (i32, i32)) -> bool {
         self.pending.remove(&col);
@@ -93,6 +100,15 @@ impl Sender {
         self.pending.len()
     }
 
+    /// 等着发的列，由近到远。
+    pub fn waiting(&self, center: (i32, i32)) -> Vec<(i32, i32)> {
+        let far = |&(x, z): &(i32, i32)| ((x - center.0) as i64).pow(2) + ((z - center.1) as i64).pow(2);
+        let mut near: Vec<(i32, i32)> = self.pending.iter().copied().collect();
+        // 一样远的按坐标排：集合里的次序不固定，不排的话每次不一样
+        near.sort_unstable_by_key(|c| (far(c), *c));
+        near
+    }
+
     /// 这一刻发哪些列，由近到远；空的 = 不发。`queued` = 连接上还压着多少字节，`ready` = 这一列能发了没有。
     /// 每批前后发 `chunk_batch_start`（带 [`Self::seq`]）和 `chunk_batch_finished`；这一刻的方块改动要在它之前发完。
     pub fn next(&mut self, center: (i32, i32), queued: usize, mut ready: impl FnMut((i32, i32)) -> bool) -> Vec<(i32, i32)> {
@@ -103,11 +119,7 @@ impl Sender {
         if self.quota < 1.0 || self.pending.is_empty() {
             return Vec::new();
         }
-        let far = |&(x, z): &(i32, i32)| ((x - center.0) as i64).pow(2) + ((z - center.1) as i64).pow(2);
-        let mut near: Vec<(i32, i32)> = self.pending.iter().copied().collect();
-        // 一样远的按坐标排：集合里的次序不固定，不排的话每次不一样
-        near.sort_unstable_by_key(|c| (far(c), *c));
-        let batch: Vec<(i32, i32)> = near.into_iter().filter(|&c| ready(c)).take(self.quota as usize).collect();
+        let batch: Vec<(i32, i32)> = self.waiting(center).into_iter().filter(|&c| ready(c)).take(self.quota as usize).collect();
         if !batch.is_empty() {
             for c in &batch {
                 self.pending.remove(c);

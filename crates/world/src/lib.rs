@@ -130,7 +130,7 @@ impl Column {
         Arc::make_mut(s.as_mut().unwrap()).set(idx(x, (y & 15) as usize, z), id);
     }
 
-    /// 这一格最高的、远景里看得出来的方块（整格不透明或树叶；花草、栅栏这些不算）。
+    /// 这一格最高的、远景里看得出来的方块（[`far_visible`]；花草、栅栏这些不算）。
     /// 没有返回最低一层再往下 1 格。
     pub fn top(&self, x: usize, z: usize) -> (i32, BlockId) {
         for (i, s) in self.sections.iter().enumerate().rev() {
@@ -146,8 +146,27 @@ impl Column {
     }
 }
 
-/// 远景（一格当一大块画）里要不要算它。
+/// 远景（一格当一大块画）里要不要算它：整格不透明的、树叶、[`is_roof`]。
+#[inline]
 pub fn far_visible(id: BlockId) -> bool {
-    let r = reg();
-    r.state(id).flag(blocks::flag::SOLID_RENDER) || r.block(id).is("LeavesBlock")
+    FAR[id as usize].0
 }
+
+/// 常拿来搭屋顶、从上面看盖满一格的：半砖、楼梯、玻璃，不含水的。远景里按不透明的整格画
+/// （材质在 [`visual::Visuals::roofs`]，openspec 变更 far-roofs，design.md D1）。
+#[inline]
+pub fn is_roof(id: BlockId) -> bool {
+    FAR[id as usize].1
+}
+
+/// 每个状态的 ([`far_visible`], [`is_roof`])。
+static FAR: std::sync::LazyLock<Vec<(bool, bool)>> = std::sync::LazyLock::new(|| {
+    let r = reg();
+    let of: Vec<(bool, bool)> = r.blocks.iter().map(|b| (b.is("LeavesBlock"), ["SlabBlock", "StairBlock", "TransparentBlock"].iter().any(|c| b.is(c)))).collect();
+    let one = |s: &blocks::State| {
+        let (leaf, roof) = of[s.block as usize];
+        let roof = roof && s.fluid == 0;
+        (leaf || roof || s.flag(blocks::flag::SOLID_RENDER), roof)
+    };
+    r.states.iter().map(one).collect()
+});

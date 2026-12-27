@@ -773,7 +773,8 @@ fn play_packets_right_after_finish() {
 #[test]
 fn chunks_do_not_block_chat_and_ping() {
     const CHUNKS: usize = 64;
-    let limits = Limits { send_rate: Some(4 << 20), compress_over: None, ..Default::default() };
+    // 接收队列只放得下三块：测试线程不取，后面的区块就到不了，机器再慢也不会一下子全到
+    let limits = Limits { send_rate: Some(4 << 20), recv_queue: 256 << 10, compress_over: None, ..Default::default() };
     let mut p = Pair::new(Kind::Quic, limits, options(Kind::Quic), add_msgs);
     let server = p.server.handle().clone();
     for n in 0..CHUNKS as u32 {

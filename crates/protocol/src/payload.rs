@@ -41,6 +41,11 @@ impl AnyPayload {
         AnyPayload { id: T::ID, value: Arc::new(value) }
     }
 
+    /// 用 [`PayloadRegistrar::play_raw`] 登记的，内容的类型登记的人自己知道。
+    pub fn raw(id: &'static str, value: AnyPacket) -> AnyPayload {
+        AnyPayload { id, value }
+    }
+
     pub fn id(&self) -> &'static str {
         self.id
     }
@@ -71,7 +76,8 @@ pub enum HandlerThread {
     Network,
 }
 
-type HandlerFn = Arc<dyn Fn(&AnyPacket, &mut PayloadContext) + Send + Sync>;
+/// 擦掉类型的处理器。
+pub type HandlerFn = Arc<dyn Fn(&AnyPacket, &mut PayloadContext) + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct Handler {
@@ -340,6 +346,34 @@ impl PayloadRegistrar {
         common_to_server common_to_client common_bidirectional = PROTOCOLS;
     }
 
+    /// 名字运行时才知道的消息（引擎替模组登记，openspec 变更 mod-payloads），只在游戏阶段。没有 `flow` 就是两个方向都行。
+    /// `server_handler` 在游戏线程上调；客户端的用 [`RegisterClientPayloadHandlersEvent::register_raw`]。
+    pub fn play_raw(
+        &self,
+        id: &'static str,
+        flow: Option<PacketFlow>,
+        encode: impl Fn(&dyn Any) -> Result<Vec<u8>, CodecError> + Send + Sync + 'static,
+        decode: impl Fn(&[u8]) -> Result<AnyPacket, CodecError> + Send + Sync + 'static,
+        server_handler: Option<HandlerFn>,
+    ) -> &Self {
+        let r = Registration {
+            id,
+            mod_id: self.mod_id.clone(),
+            version: self.version.clone(),
+            optional: self.optional,
+            flow,
+            encode: Box::new(move |o, v| {
+                o.write_bytes(&encode(v)?);
+                Ok(())
+            }),
+            decode: Box::new(move |i| decode(i.read_bytes(i.remaining())?)),
+            server_handler: server_handler.map(|run| Handler { thread: HandlerThread::Main, run }),
+            client_handler: None,
+        };
+        self.collector.borrow_mut().add(ConnectionProtocol::Play, r);
+        self
+    }
+
     fn handler<T: CustomPacketPayload>(
         &self,
         f: impl Fn(&T, &mut PayloadContext) + Send + Sync + 'static,
@@ -408,20 +442,28 @@ impl RegisterClientPayloadHandlersEvent {
         thread: HandlerThread,
         handler: impl Fn(&T, &mut PayloadContext) + Send + Sync + 'static,
     ) -> &mut Self {
-        let handler = erase(thread, handler);
+        self.attach(T::ID, erase(thread, handler))
+    }
+
+    /// 给 [`PayloadRegistrar::play_raw`] 登记的配客户端的处理器，在游戏线程上调。
+    pub fn register_raw(&mut self, id: &str, handler: HandlerFn) -> &mut Self {
+        self.attach(id, Handler { thread: HandlerThread::Main, run: handler })
+    }
+
+    fn attach(&mut self, id: &str, handler: Handler) -> &mut Self {
         let mut found = false;
         let mut error = None;
         for table in &mut self.collector.tables {
-            let Some(r) = table.get_mut(T::ID) else { continue };
+            let Some(r) = table.get_mut(id) else { continue };
             found = true;
             if !r.matches_flow(PacketFlow::Clientbound) {
-                error = Some(format!("Cannot register client handler for serverbound payload {}", T::ID));
+                error = Some(format!("Cannot register client handler for serverbound payload {id}"));
             } else if r.client_handler.replace(handler.clone()).is_some() {
-                error = Some(format!("{} 登记了两个客户端处理器", T::ID));
+                error = Some(format!("{id} 登记了两个客户端处理器"));
             }
         }
         if !found {
-            error = Some(format!("Cannot register client handler for unknown payload type {}", T::ID));
+            error = Some(format!("Cannot register client handler for unknown payload type {id}"));
         }
         if let Some(e) = error {
             self.collector.fail(e);

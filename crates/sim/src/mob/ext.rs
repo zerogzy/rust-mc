@@ -1,16 +1,15 @@
 //! 生物的附加数据（openspec 变更 mod-entity-ai，design.md D5、D6、D7）：模组实体的字段、数据附件、属性修饰符、
 //! Goal 的运行状态和受伤的记忆。装在 `Mob::ext` 一个指针后面，原有种类平时是 None。
 
-use super::attributes::{Attached, AttributeModifier, ModifierOperation};
-use super::types::{self, Attribute};
+use super::types;
 use super::{Mob, ai};
 use crate::attach::{AnyKey, AttachData, AttachKey, Attachments};
+use crate::attribute::{Attrs, SavedAttrs};
 use crate::vitals::Cause;
 use glam::DVec3;
 use serde_json::{Map, Value};
 use std::any::Any;
 use std::sync::Arc;
-use world::Identifier;
 
 /// 存在生物身上的字段（类型擦掉了）。
 #[doc(hidden)]
@@ -34,6 +33,8 @@ impl<T: Clone + Send + Sync + 'static> Fields for T {
 
 type SaveFn = Arc<dyn Fn(&dyn Any, &mut Map<String, Value>) + Send + Sync>;
 type ReadFn = Arc<dyn Fn(&mut dyn Any, &Map<String, Value>) + Send + Sync>;
+type SyncFn = Arc<dyn Fn(&dyn Any, &mut Vec<u8>) + Send + Sync>;
+type ReadSyncFn = Arc<dyn Fn(&mut dyn Any, &[u8]) + Send + Sync>;
 
 /// 实体类自己声明的字段：怎么建、怎么存、怎么读（[`EntityFields::of`] 建）。
 #[derive(Clone)]
@@ -41,6 +42,7 @@ pub struct EntityFields {
     new: Arc<dyn Fn() -> Box<dyn Fields> + Send + Sync>,
     save: Option<SaveFn>,
     read: Option<ReadFn>,
+    sync: Option<(SyncFn, ReadSyncFn)>,
 }
 
 impl std::fmt::Debug for EntityFields {
@@ -52,7 +54,7 @@ impl std::fmt::Debug for EntityFields {
 impl EntityFields {
     /// `T` 是放字段的结构体，`new` 建默认值（对应 Java 里字段的初值）。不写存、读方法的不进存档。
     pub fn of<T: Clone + Send + Sync + 'static>(new: fn() -> T) -> EntityFieldsBuilder<T> {
-        EntityFieldsBuilder { fields: Self { new: Arc::new(move || Box::new(new())), save: None, read: None }, _t: std::marker::PhantomData }
+        EntityFieldsBuilder { fields: Self { new: Arc::new(move || Box::new(new())), save: None, read: None, sync: None }, _t: std::marker::PhantomData }
     }
 }
 
@@ -82,6 +84,24 @@ impl<T: Clone + Send + Sync + 'static> EntityFieldsBuilder<T> {
         }));
         self
     }
+
+    /// 要发给客户端的字段（原版的 `defineSynchedData`）：`write` 每刻调一次，写出来的和上次不一样才发，`read` 在客户端放回去。
+    /// 画法读到的字段都要写上，没写的在客户端是默认值。
+    pub fn sync(mut self, write: fn(&T, &mut Vec<u8>), read: fn(&mut T, &[u8])) -> Self {
+        self.fields.sync = Some((
+            Arc::new(move |t, out| {
+                if let Some(t) = t.downcast_ref::<T>() {
+                    write(t, out);
+                }
+            }),
+            Arc::new(move |t, input| {
+                if let Some(t) = t.downcast_mut::<T>() {
+                    read(t, input);
+                }
+            }),
+        ));
+        self
+    }
 }
 
 impl<T> From<EntityFieldsBuilder<T>> for EntityFields {
@@ -95,7 +115,8 @@ impl<T> From<EntityFieldsBuilder<T>> for EntityFields {
 pub struct Ext {
     pub(super) fields: Option<Box<dyn Fields>>,
     pub(super) attachments: Attachments,
-    pub(super) modifiers: Vec<Attached>,
+    /// 改过的属性。
+    pub(crate) attrs: Attrs,
     // ---- 下面的不进存档，进世界时清空 ----
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
@@ -117,7 +138,7 @@ impl Clone for Ext {
         Self {
             fields: self.fields.as_ref().map(|f| (**f).clone_box()),
             attachments: self.attachments.clone(),
-            modifiers: self.modifiers.clone(),
+            attrs: self.attrs.clone(),
             brain: None,
             tick_count: self.tick_count,
             no_action: self.no_action,
@@ -130,7 +151,7 @@ impl Clone for Ext {
 
 impl std::fmt::Debug for Ext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Ext").field("attachments", &self.attachments).field("modifiers", &self.modifiers).field("tick_count", &self.tick_count).finish_non_exhaustive()
+        f.debug_struct("Ext").field("attachments", &self.attachments).field("attrs", &self.attrs).field("tick_count", &self.tick_count).finish_non_exhaustive()
     }
 }
 
@@ -149,10 +170,12 @@ pub struct SavedExt {
     pub attachments: Option<Map<String, Value>>,
     pub mod_data: Option<Map<String, Value>>,
     pub modifiers: Vec<SavedModifier>,
+    /// 改过的属性基础值。
+    pub bases: Vec<(String, f64)>,
 }
 
 impl Mob {
-    pub(super) fn ext_mut(&mut self) -> &mut Ext {
+    pub(crate) fn ext_mut(&mut self) -> &mut Ext {
         self.ext.get_or_insert_default()
     }
 
@@ -196,6 +219,24 @@ impl Mob {
         self.ext.as_mut()?.fields.as_mut().and_then(|f| (**f).as_any_mut().downcast_mut())
     }
 
+    fn synced(&self) -> Option<&'static (SyncFn, ReadSyncFn)> {
+        types::get(self.kind)?.builder.class.fields.as_ref()?.sync.as_ref()
+    }
+
+    /// 模组声明了要发给客户端的字段，写在 `out` 后面。
+    pub fn mod_data(&self, out: &mut Vec<u8>) {
+        if let (Some((write, _)), Some(f)) = (self.synced(), self.ext.as_ref().and_then(|e| e.fields.as_ref())) {
+            write((**f).as_any(), out);
+        }
+    }
+
+    /// [`Mob::mod_data`] 的反面，客户端用。
+    pub fn read_mod_data(&mut self, data: &[u8]) {
+        if let (Some((_, read)), Some(f)) = (self.synced(), self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
+            read((**f).as_any_mut(), data);
+        }
+    }
+
     /// 挂着的附件；一个也没有时可能是 None。
     pub fn attachments(&self) -> Option<&Attachments> {
         self.ext.as_ref().map(|e| &e.attachments)
@@ -219,7 +260,7 @@ impl Mob {
         self.ext_mut().attachments.set_any(key, value);
     }
 
-    /// 存档：附件、字段、永久修饰符。
+    /// 存档：附件、字段、改过的属性。
     pub fn save_ext(&self) -> SavedExt {
         let Some(e) = &self.ext else { return SavedExt::default() };
         let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
@@ -227,13 +268,12 @@ impl Mob {
         if let (Some(f), Some(fields)) = (save, &e.fields) {
             f((**fields).as_any(), &mut data);
         }
+        let SavedAttrs { bases, modifiers } = e.attrs.save();
         SavedExt {
             attachments: e.attachments.save(),
             mod_data: (!data.is_empty()).then_some(data),
-            // 不是有限数的不存：JSON 里写不出来，会让整份存档读不了
-            modifiers: (e.modifiers.iter().filter(|m| m.permanent && m.modifier.amount.is_finite()))
-                .map(|m| SavedModifier { attribute: m.attribute.id().into(), id: m.modifier.id.to_string(), amount: m.modifier.amount, operation: m.modifier.operation.name().into() })
-                .collect(),
+            modifiers,
+            bases,
         }
     }
 
@@ -252,14 +292,10 @@ impl Mob {
                 f((**fields).as_any_mut(), data);
             }
         }
-        for m in &s.modifiers {
-            match (Attribute::from_id(&m.attribute), Identifier::parse(&m.id), ModifierOperation::named(&m.operation)) {
-                (Some(attribute), Ok(id), Some(operation)) => {
-                    // 不走 add_modifier：血量是存档里的，不在这里压
-                    self.ext_mut().modifiers.push(Attached { attribute, modifier: AttributeModifier { id, amount: m.amount, operation }, permanent: true });
-                }
-                _ => world::log::warn(format!("读档：生物的属性修饰符 {}（{}，{}）认不得，跳过", m.id, m.attribute, m.operation)),
-            }
+        // 不走 add_modifier：血量是存档里的，不在这里压
+        let attrs = Attrs::load(&SavedAttrs { bases: s.bases.clone(), modifiers: s.modifiers.clone() });
+        if !attrs.is_empty() {
+            self.ext_mut().attrs = attrs;
         }
     }
 }
@@ -267,6 +303,9 @@ impl Mob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mob::attributes::{AttributeModifier, ModifierOperation};
+    use crate::mob::types::Attribute;
+    use world::Identifier;
 
     /// NaN、无穷在 JSON 里是 null，存进去整份存档就读不回来了。
     #[test]

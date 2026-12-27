@@ -23,4 +23,6 @@ pub struct State {
     /// 聊天栏要多出来的几行（文字、颜色）。
     pub chat: Vec<(String, u32)>,
     pub titles: Vec<TitleCmd>,
+    /// 要打开的对话框，None 是关掉；依次来。
+    pub dialogs: Vec<Option<Arc<sim::commands::dialog::Dialog>>>,
 }

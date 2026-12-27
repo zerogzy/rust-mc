@@ -1,7 +1,7 @@
 //! 场景测试：mod-payloads 在 sim 这一层的部分（openspec 变更 mod-interaction-events，specs/mod-payloads/spec.md）。
 //!
 //! 照 design.md D12、D14：用 `modtest::Game`，测试模组是本文件里的 `ModDef` 常量。消息在模组 `init` 里用
-//! `Registrar::play_to_server` 注册，拿到的句柄放进 `thread_local!` 带出来给测试发。送达走 `Game::tick`：
+//! `PayloadRegistrar::play_to_server` 注册，拿到的句柄放进 `thread_local!` 带出来给测试发。送达走 `Game::tick`：
 //! 它每刻在受伤、死亡、重生的分发之后调 `sim::hooks::deliver_payloads` 并执行交出的命令，再触发玩家每刻事件
 //! （mod-interaction-events 第 9 组接上），测试不自己调 `deliver_payloads`。
 //!
@@ -10,6 +10,7 @@
 //! cargo 的测试多线程并行跑：处理器的记录和句柄都放进 `thread_local!`，每个测试开头清空。
 //! 模组的 `init` 和处理器都在测试自己的线程里同步调用，所以每个测试看到的只是自己的。
 
+use modapi::payload::{RegisterPayloads, byte_buf_codecs::VAR_INT};
 use modtest::{Game, RulesDir, stack};
 use sim::hooks::{Actor, Cmd, Ctx, ModDef, Payload, PlayerTick, Prio, Registrar};
 use sim::item::Stack;
@@ -62,7 +63,7 @@ fn give() -> Payload<i32> {
 
 /// 注册消息 `ping`（内容是整数），记下收到的内容；同时订阅玩家每刻事件。两边按调用顺序记进 [`LOG`]。
 fn init_ping(r: &mut Registrar) {
-    let p = r.play_to_server::<i32>("ping", |value: i32, _actor: &Actor, _ctx: &mut Ctx| log(Rec::Ping(value)));
+    let p = r.payloads("1").play_to_server("ping", VAR_INT,|value: i32, _actor: &Actor, _ctx: &mut Ctx| log(Rec::Ping(value)));
     PING.with(|s| *s.borrow_mut() = Some(p));
     r.on::<PlayerTick>(Prio::Normal, |_, _| log(Rec::Tick));
 }
@@ -71,15 +72,15 @@ static PING_MOD: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_ping 
 
 /// 两次注册路径是 `ping` 的消息。
 fn init_dup(r: &mut Registrar) {
-    let _a = r.play_to_server::<i32>("ping", |_: i32, _: &Actor, _: &mut Ctx| {});
-    let _b = r.play_to_server::<i32>("ping", |_: i32, _: &Actor, _: &mut Ctx| {});
+    let _a = r.payloads("1").play_to_server("ping", VAR_INT, |_: i32, _: &Actor, _: &mut Ctx| {});
+    let _b = r.payloads("1").play_to_server("ping", VAR_INT,|_: i32, _: &Actor, _: &mut Ctx| {});
 }
 
 static DUP_MOD: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_dup };
 
 /// 注册消息 `give`：记下上下文里玩家主手的物品，交出"给玩家 1 个圆石"的命令。
 fn init_give(r: &mut Registrar) {
-    let p = r.play_to_server::<i32>("give", |_: i32, actor: &Actor, ctx: &mut Ctx| {
+    let p = r.payloads("1").play_to_server("give", VAR_INT,|_: i32, actor: &Actor, ctx: &mut Ctx| {
         log(Rec::Held(actor.held.map(|s| s.name())));
         ctx.cmd(Cmd::InventoryAdd { item: Stack::named("cobblestone", 1).expect("有圆石"), count: 1, or_else: Vec::new() });
     });
