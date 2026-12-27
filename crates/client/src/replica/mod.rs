@@ -160,6 +160,20 @@ impl Local {
 
     /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+        self.told(game, t, w);
+        self.heard(game, t, to);
+    }
+
+    /// 刻速超过 20 或冲刺时补跑的一刻，只有单人有。局域网进来的人每秒只走 20 刻，等下一个整的一刻一起告诉他们。
+    pub fn world_only_ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+        self.server.chat(game);
+        self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
+        self.server.send_extra(game);
+        self.payloads(game);
+        self.heard(game, t, to);
+    }
+
+    fn told(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld) {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
@@ -172,7 +186,13 @@ impl Local {
             self.server.send(game);
             self.payloads(game);
         }
+    }
+
+    fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
         to.tick();
+        if self.remote {
+            t.ran = to.level.tick_rate.runs();
+        }
         deliver(&mut self.connection, to);
         to.entities.settle(true);
         if self.remote {
@@ -189,6 +209,8 @@ impl Local {
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
         to.own.apply(&mut game.player);
+        // 一刻多长照服务器的（`Controller::frame`）
+        game.lv.tick.set_rate(to.level.tick_rate.rate());
         if let Some(p) = to.own.report(&game.player) {
             let _ = self.connection.send(p);
         }

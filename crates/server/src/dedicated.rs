@@ -253,6 +253,7 @@ impl DedicatedServer {
         if self.level.tick(pause, self.state.auto_save) == Step::Paused {
             self.state.info(format!("{pause} 秒没有人，世界停下了"));
         }
+        self.report_sprint();
         let failed = self.level.save_failed();
         if failed && !self.state.save_failed {
             self.state.warn("世界没有存成，下次存盘再写".into());
@@ -336,7 +337,8 @@ impl DedicatedServer {
                 }
             }
             self.tick();
-            next += self.tick;
+            // 刻速低于 20 时一刻拉长；高于 20 的在 `Level::tick` 里补跑
+            next += self.tick.mul_f64(self.level.game.lv.tick.seconds_per_tick() / 0.05);
             let now = Instant::now();
             if now > next + MAX_BEHIND {
                 self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));

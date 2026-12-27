@@ -535,3 +535,66 @@ fn 看得见展示框和盔甲架() {
         });
     }
 }
+
+// ---------------------------------------------------------------- 刻速
+
+/// 两边世界的刻数：服务器的、客户端手里的。
+fn times(server: &DedicatedServer, r: &Remote) -> (i64, i64) {
+    (server.game().lv.time as i64, r.c.replica.level.game_time)
+}
+
+// commands-world-rules / 联机时的刻速 / 客户端跟着慢下来
+#[test]
+fn 刻速低于二十() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let count = |r: &mut Remote| {
+        let before = r.c.game.ticks;
+        (0..20).for_each(|_| r.alone());
+        r.c.game.ticks - before
+    };
+    assert!((19..=21).contains(&count(&mut alice)), "前提：平常 1 秒 20 刻");
+    server.execute_console("tick rate 10");
+    alice.wait(&mut server, "客户端知道了", |_, r| r.c.replica.level.tick_rate.rate() == 10.0);
+    // 头一刻可能还照原来的长短
+    alice.alone();
+    let n = count(&mut alice);
+    assert!((9..=11).contains(&n), "1 秒走了 {n} 刻");
+}
+
+// commands-world-rules / 联机时的刻速 / 冻结和走几刻
+#[test]
+fn 冻结和走几刻() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    alice.settle(&mut server);
+    server.execute_console("tick freeze");
+    let start = server.game().lv.time as i64;
+    alice.wait(&mut server, "客户端也停了", |s, r| r.c.replica.level.tick_rate.is_frozen() && times(s, r) == (start, start));
+    let from = alice.pos();
+    let to = alice.walk(&mut server);
+    assert!((to - from).length() > 0.5, "冻结着人照常走，走了 {}", (to - from).length());
+    assert_eq!(times(&server, &alice), (start, start), "走路的时候世界没动");
+
+    server.execute_console("tick step 5");
+    alice.wait(&mut server, "两边都多了 5", |s, r| times(s, r) == (start + 5, start + 5));
+    (0..20).for_each(|_| alice.frame(&mut server));
+    assert_eq!(times(&server, &alice), (start + 5, start + 5), "走完又停下");
+}
+
+// commands-world-rules / 联机时的刻速 / 冻结以后才进来
+#[test]
+fn 冻结以后才进来() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    server.execute_console("tick rate 10");
+    server.execute_console("tick freeze");
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    (0..10).for_each(|_| alice.frame(&mut server));
+    let t = &alice.c.replica.level.tick_rate;
+    assert_eq!((t.rate(), t.is_frozen()), (10.0, true));
+    let (a, b) = times(&server, &alice);
+    assert_eq!(a, b);
+}

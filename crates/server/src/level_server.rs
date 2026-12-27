@@ -428,17 +428,22 @@ impl Server {
 
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &mut Game) {
-        self.compare(game, true);
+        self.compare(game, true, false);
     }
 
-    fn compare(&mut self, game: &mut Game, ticked: bool) {
+    /// 补跑的一刻走完（刻速超过 20、冲刺）：只告诉同进程的，网络上的客户端没有多走这一刻。
+    pub fn send_extra(&mut self, game: &mut Game) {
+        self.compare(game, true, true);
+    }
+
+    fn compare(&mut self, game: &mut Game, ticked: bool, extra: bool) {
         self.player_list();
         game.lv.name_objects();
         // 单人的攻击不经过网络，不用记
         if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
             game.past.record(&game.mobs);
         }
-        for p in &mut self.players {
+        for p in self.players.iter_mut().filter(|p| !extra || p.connection.is_memory_connection()) {
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {
                 seen.tick();
@@ -510,7 +515,7 @@ impl Server {
 
     /// 不在一刻里的改动（面板上改时间，等地形时时间照走）：只比，不往前走。
     pub fn send_changes(&mut self, game: &mut Game) {
-        self.compare(game, false);
+        self.compare(game, false, false);
     }
 
     /// 一刻走完、[`Self::send`] 之后：把区块和这一刻的方块改动发给玩家（openspec 变更 chunk-sync D1）。取走 `store.out`，

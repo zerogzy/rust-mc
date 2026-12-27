@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
+use game::step::Budget;
 use game::{Client, Game, NoHost, Round};
 use glam::DVec3;
 use protocol::Uuid;
@@ -22,8 +24,11 @@ use crate::world::StoreEdit;
 use crate::world::save::{self, Save};
 use crate::world::session::{self, Config, Create, Info, Owner, Place};
 
-/// 多久自动存一次，照 `MinecraftServer.AUTOSAVE_INTERVAL`。
-const AUTOSAVE_INTERVAL: u32 = 6000;
+/// 多久自动存一次（秒），最少几刻，照 `MinecraftServer.computeNextAutosaveInterval`。
+const AUTOSAVE_SECONDS: f32 = 300.0;
+const AUTOSAVE_LEAST: u32 = 100;
+/// 一刻里补跑世界最多花这么久，剩下的留给收发。
+const BUDGET: Duration = Duration::from_millis(40);
 /// 视野最多多远，照 `ChunkMap.setServerViewDistance`。
 const VIEW: std::ops::RangeInclusive<i32> = 2..=32;
 const NORMAL: &str = "minecraft:normal";
@@ -73,6 +78,8 @@ pub(super) struct Level {
     host: Option<Uuid>,
     empty_ticks: u32,
     until_save: u32,
+    /// 刻速超过 20 时还欠世界几刻。
+    owed: f64,
 }
 
 /// `GameType` 的编号换成模式。没有冒险模式，当生存（`docs/总纲/内容取舍.md`）。
@@ -113,7 +120,7 @@ impl Level {
         engine.set_function_level(permission(p.function_permission_level));
         engine.reload(&setup.hooks);
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: AUTOSAVE_INTERVAL };
+        let mut level = Level { game, edit, round: Round::default(), view, save, name, seed, bare, host, empty_ticks: 0, until_save: autosave_interval(20.0), owed: 0.0 };
         if created {
             level.save();
         }
@@ -157,17 +164,32 @@ impl Level {
             }
         }
         self.round = self.game.tick_all::<_, NoHost>(&mut self.edit, &mut []);
+        self.catch_up();
         crate::action::opened(&mut self.game, &mut self.edit, &self.round);
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
         self.edit.update(&centers);
-        self.until_save = self.until_save.saturating_sub(1);
+        // 刻速改小了，等着的那次也提前（`onTickRateChanged`）
+        let interval = autosave_interval(self.game.lv.tick.rate());
+        self.until_save = self.until_save.min(interval).saturating_sub(1);
         if self.until_save == 0 {
             if auto_save {
                 self.save();
             }
-            self.until_save = AUTOSAVE_INTERVAL;
+            self.until_save = interval;
         }
         Step::Ran
+    }
+
+    /// 刻速超过 20 或在冲刺：这一刻里补跑只有世界的几刻，和单人的 `Controller::rate_frame` 一样。
+    fn catch_up(&mut self) {
+        let rate = self.game.lv.tick.rate() as f64;
+        let mut owed = if rate > 20.0 { self.owed + rate / 20.0 - 1.0 } else { 0.0 };
+        let budget = Budget::new(BUDGET);
+        while let Some(t) = self.game.extra_tick(&mut self.edit, &mut owed, &budget) {
+            self.round.shows.extend(t.shows);
+        }
+        // 跟不上就不追了
+        self.owed = owed.min(rate);
     }
 
     /// 交给后台线程写。
@@ -192,6 +214,11 @@ impl Level {
         let info = Info { name: &self.name, seed: self.seed, bare: &self.bare, owner: Owner::Nobody(self.host) };
         session::close(&mut sv, &mut self.game, &mut self.edit, info);
     }
+}
+
+/// 隔多少刻自动存一次。数的是服务器的刻，刻速再高也是每秒 20 刻。
+fn autosave_interval(rate: f32) -> u32 {
+    ((rate.min(20.0) * AUTOSAVE_SECONDS) as u32).max(AUTOSAVE_LEAST)
 }
 
 /// 他在哪一列、看多远：自己要的和服务器给的（`most`）取小的。
