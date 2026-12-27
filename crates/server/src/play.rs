@@ -139,7 +139,8 @@ pub fn read(packet: &Received) -> Option<Result<Vec<Request>, Component>> {
     Some(Ok(list))
 }
 
-/// 线上的编号指着谁；掉落物点不着。物件、奶桶、绳结里先放编号，到 [`thing`] 里才看得到是哪一个。
+/// 线上的编号指着谁；掉落物点不着，`interaction` 由准星判断（`game::click_thing`）。物件、奶桶、绳结里先放编号，
+/// 到 [`thing`] 里才看得到是哪一个。
 fn pointed(id: i32) -> Option<Pointed> {
     match unwire(id) {
         (Class::Mob, id) => Some(Pointed::Mob(id)),
@@ -147,7 +148,7 @@ fn pointed(id: i32) -> Option<Pointed> {
         (Class::Object, key) => Some(Pointed::Frame(key as usize)),
         (Class::Shot, id) => Some(Pointed::Pail(id as usize)),
         (Class::Knot, mob) => Some(Pointed::Knot(IVec3::new(mob as i32, 0, 0))),
-        (Class::Drop, _) => None,
+        (Class::Drop | Class::Display, _) => None,
     }
 }
 
