@@ -75,6 +75,11 @@ fn mode(param: f32) -> GameMode {
 
 impl Own {
     /// 认不认这个包。
+    /// 自己在服务端是几号。
+    pub fn id(&self) -> u32 {
+        self.me
+    }
+
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(h) = p.get::<ClientboundSetHealth>() {
             self.health = Some(h.clone());

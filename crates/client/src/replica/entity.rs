@@ -179,6 +179,7 @@ pub struct Entities {
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
+    pub mounts: super::mount::Mounts,
     /// 最近收到的是生物的第几刻。
     tick: u32,
     /// 画面从第几刻插值到第几刻。
@@ -247,16 +248,27 @@ impl Entities {
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
             b.settle(ticked);
+            // 自己驾驶的照自己算的
+            let own = self.mounts.driving.as_ref().filter(|d| d.id == m.id);
+            let (pos, on_ground) = own.map_or((b.pos, b.on_ground), |d| (d.pos, d.on_ground));
             if ticked && !b.fresh {
-                m.limbs(b.pos, b.on_ground);
+                m.limbs(pos, on_ground);
             } else {
-                (m.pos, m.on_ground) = (b.pos, b.on_ground);
+                (m.pos, m.on_ground) = (pos, on_ground);
             }
             if b.fresh {
                 m.old = m.pos;
             }
-            [m.yaw, m.head, m.pitch] = b.turn;
+            [m.yaw, m.head, m.pitch] = own.map_or(b.turn, |d| [d.yaw, d.head, b.turn[2]]);
             b.fresh = false;
+        }
+        // 骑着的跟着坐骑，不照自己收到的位置，两者插值才不错开
+        for (id, who) in self.mounts.pairs() {
+            if let (Ok(i), Some(p)) = (self.mobs.find(id), self.people.get(who)) {
+                let m = &self.mobs.of[i];
+                let up = DVec3::Y * m.kind.seat();
+                (p.player.pos, p.player.old_pos) = (m.pos + up, m.old + up);
+            }
         }
         for (d, b) in self.drops.of.iter_mut().zip(&mut self.drops.bodies) {
             (d.old, d.pos) = step(d.old, d.pos, b, ticked);
@@ -279,7 +291,7 @@ impl Entities {
                 Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
             },
             // 物件归 `replica::object`
-            (Class::Object, _) => None,
+            (Class::Object | Class::Knot, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
@@ -296,6 +308,9 @@ impl Entities {
 
     /// 认不认这个包。
     pub fn packet(&mut self, p: &Received, stacks: &mut Stacks) -> bool {
+        if self.mounts.packet(p) {
+            return true;
+        }
         if let Some(p) = p.get::<ClientboundMoveEntityPosRot>() {
             self.shift(p.entity_id, p.delta, Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundMoveEntityPos>() {
@@ -323,13 +338,16 @@ impl Entities {
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
             for id in &p.entity_ids {
                 match unwire(*id) {
-                    (Class::Mob, id) => self.mobs.remove(id),
+                    (Class::Mob, id) => {
+                        self.mobs.remove(id);
+                        self.mounts.gone(id);
+                    }
                     (Class::Drop, id) => self.drops.remove(id),
                     (Class::Shot, id) => {
                         self.shots.remove(id);
                         self.pails.remove(id);
                     }
-                    (Class::Object, _) => {}
+                    (Class::Object | Class::Knot, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
             }
@@ -372,7 +390,7 @@ impl Entities {
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
             (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
-            (Class::Object, _) => {}
+            (Class::Object | Class::Knot, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
     }
@@ -382,7 +400,12 @@ impl Entities {
             (Class::Mob, id) => {
                 let Ok(i) = self.mobs.find(id) else { return Ok(()) };
                 match read(v)? {
-                    Value::Item(k, d) => self.mobs.states[i][k] = d,
+                    Value::Item(k, d) => {
+                        if let (sim::mob::shown::item::SPUR, sim::mob::shown::Datum::Int(n @ 1..), Some(m)) = (k, &d, self.mounts.driving.as_mut().filter(|m| m.id == id)) {
+                            m.boosted(*n as u16);
+                        }
+                        self.mobs.states[i][k] = d;
+                    }
                     Value::Start(x) => self.mobs.of[i].set_start(x),
                     Value::ModData(b) => self.mobs.of[i].read_mod_data(&b),
                     Value::Head(y) => self.mobs.bodies[i].look(y),
@@ -405,7 +428,7 @@ impl Entities {
                     n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
                 }
             }
-            (Class::Object, _) => {}
+            (Class::Object | Class::Knot, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())

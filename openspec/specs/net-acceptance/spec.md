@@ -29,3 +29,19 @@
 #### Scenario: 补上了没删
 - **WHEN** 一项还在表里，而它这次过了
 - **THEN** 退出码是 1，输出写明这一项过了、该删掉哪一行
+
+### Requirement: 装着模组的两轮
+
+总验收 SHALL 有 `mods`（QUIC）、`mods-ws`（WebSocket）两轮：把客户端 `run/mods/` 里的 jar 复制给服务器，两个客户端也装着它们，逐项核对同 `quic`。`run/mods/` 里没有要跑 Java 的 jar 时 MUST 算失败。别的几轮 SHALL 不装 jar。
+
+#### Scenario: 装着一样的 jar 一起玩
+- **WHEN** 跑 `net_acceptance mods` 和 `net_acceptance mods-ws`
+- **THEN** 服务器装上了至少一个 Java 模组，每一项都过，退出码是 0
+
+### Requirement: 局域网一轮
+
+总验收 SHALL 有 `lan` 一轮：一个客户端开单人世界并对局域网开放，另一个客户端照端口连进来，核对进来、聊天、互相看得见、挖、放、同一个箱子、互相打得到、来客离开和重连、房主关闭世界时来客有提示。
+
+#### Scenario: 走一遍
+- **WHEN** 跑 `net_acceptance lan`
+- **THEN** 每一项都过，结束时没有留下进程和端口
