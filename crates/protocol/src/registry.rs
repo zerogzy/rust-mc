@@ -227,6 +227,12 @@ impl RegistryAccess {
         self.registries.values()
     }
 
+    /// 加上这一个，同名的换掉。
+    pub fn with(mut self, r: Registry) -> RegistryAccess {
+        self.registries.insert(r.key, r);
+        self
+    }
+
     /// 数据驱动的，按发送的次序。
     pub(crate) fn dynamic_in_order(&self) -> Vec<&Registry> {
         let mut v: Vec<_> = self.iter().filter(|r| r.is_dynamic()).collect();
