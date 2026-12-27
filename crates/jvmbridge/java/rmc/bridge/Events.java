@@ -165,8 +165,8 @@ public final class Events {
         return (Bus) NeoForge.EVENT_BUS;
     }
 
-    /** 每刻：一次触发全部六个，按 NeoForge 的先后。 */
-    static void tick(String mod, int tick, float yaw, float pitch) {
+    /** 每刻每个玩家一次；world 是这一刻里的头一个玩家，服务端和世界的四个跟着他触发，六个按 NeoForge 的先后。 */
+    static void tick(String mod, int tick, boolean world, float yaw, float pitch) {
         String before = ModLoading.enter(mod);
         try {
             Player p = Callbacks.player(yaw, pitch);
@@ -174,12 +174,16 @@ public final class Events {
             MinecraftServer server = MinecraftServer.INSTANCE;
             server.rmcTick(tick);
             ServerLevel level = ServerLevel.INSTANCE;
-            bus.fire(new ServerTickEvent.Pre(HAS_TIME, server), mod, null);
-            bus.fire(new LevelTickEvent.Pre(HAS_TIME, level), mod, null);
+            if (world) {
+                bus.fire(new ServerTickEvent.Pre(HAS_TIME, server), mod, null);
+                bus.fire(new LevelTickEvent.Pre(HAS_TIME, level), mod, null);
+            }
             bus.fire(new PlayerTickEvent.Pre(p), mod, null);
             bus.fire(new PlayerTickEvent.Post(p), mod, null);
-            bus.fire(new LevelTickEvent.Post(HAS_TIME, level), mod, null);
-            bus.fire(new ServerTickEvent.Post(HAS_TIME, server), mod, null);
+            if (world) {
+                bus.fire(new LevelTickEvent.Post(HAS_TIME, level), mod, null);
+                bus.fire(new ServerTickEvent.Post(HAS_TIME, server), mod, null);
+            }
         } finally {
             ModLoading.enter(before);
         }
@@ -246,7 +250,7 @@ public final class Events {
                 return new int[] {e.isCanceled() ? 1 : 0, Float.floatToRawIntBits(e.getNewSpeed())};
             }
             case CLONE:
-                return post(mod, prio, new PlayerEvent.Clone(player, Player.rmcPrevious(), i[0] != 0));
+                return post(mod, prio, new PlayerEvent.Clone(player, People.previous(), i[0] != 0));
             case DAMAGE: {
                 // 来源，生物的后面接种类
                 String[] s = text.split(" ", 2);

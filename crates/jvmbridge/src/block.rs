@@ -88,7 +88,7 @@ const SIGS: [(&str, &str); CALLS] = [
     ("stillValid", "(DDD)I"),
     ("menuAccepts", "(IIIIIII)I"),
     ("screenPaint", "(IIIIF)V"),
-    ("entitiesTick", "(IFF)I"),
+    ("entitiesTick", "(IZFF)I"),
 ];
 
 struct Methods {
@@ -119,7 +119,7 @@ fn methods(vm: &Vm) -> Result<&'static Methods, String> {
 pub fn call(which: Call, frame: impl Into<Option<Frame>>, args: &[JValue]) -> Result<i32, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
     let m = methods(vm)?;
-    crate::event::sync_player(vm)?;
+    crate::people::sync(vm)?;
     let raw: Vec<jvalue> = args.iter().map(|a| a.as_jni()).collect();
     let ret = if SIGS[which as usize].1.ends_with('V') { Primitive::Void } else { Primitive::Int };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
