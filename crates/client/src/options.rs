@@ -271,6 +271,7 @@ pub enum Opt {
     Blur,
     Volume(usize),
     SoundDevice,
+    BuiltinShaders,
     ShaderPack,
     MusicFrequency,
     ToggleSneak,
@@ -322,6 +323,8 @@ pub struct Options {
     pub blur: i32,
     pub volumes: BTreeMap<String, f32>,
     pub sound_device: Option<String>,
+    /// 内置光影（和体积云）；关着就是原版的样子。
+    pub builtin_shaders: bool,
     /// `run/shaderpacks/` 里的哪个，没有就是关。
     pub shader_pack: Option<String>,
     /// 选中的资源包，照原版 `options.txt`：编号，最下面的在最前，`vanilla` 是官方资源。空的就是一个也没选。
@@ -383,6 +386,7 @@ impl Default for Options {
             blur: 5,
             volumes: BTreeMap::new(),
             sound_device: None,
+            builtin_shaders: false,
             shader_pack: None,
             resource_packs: Vec::new(),
             incompatible_resource_packs: Vec::new(),
@@ -568,6 +572,7 @@ impl Options {
             Opt::ToggleUse => &mut self.toggle_use,
             Opt::AutoJump => &mut self.auto_jump,
             Opt::BobView => &mut self.bob_view,
+            Opt::BuiltinShaders => &mut self.builtin_shaders,
             Opt::HideSplash => &mut self.hide_splash,
             Opt::ModelPart(i) => self.model_parts.entry(MODEL_PARTS[i].into()).or_insert(true),
             _ => return None,
@@ -720,6 +725,7 @@ impl Options {
             Opt::SprintWindow if self.sprint_window == 0 => value("options.sprintWindow", tr("options.off")),
             Opt::SprintWindow => value("options.sprintWindow", self.sprint_window.to_string()),
             Opt::BobView => on("options.viewBobbing", self.bob_view),
+            Opt::BuiltinShaders => on("内置光影", self.builtin_shaders),
             Opt::FovEffect => percent_off("options.fovEffectScale", self.fov_effect),
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),
             Opt::HideSplash => on("options.hideSplashTexts", self.hide_splash),
@@ -736,6 +742,7 @@ impl Options {
             Opt::FarView => "渲染距离以外也画出低精度的地形，雾跟着放远。原版没有，关掉就是原版的样子。",
             Opt::LodLevels if !self.far_view => "打开「远景」以后才能调。",
             Opt::LodLevels => "渲染距离以外的低精度地形能看到多远。",
+            Opt::BuiltinShaders => "游戏自带的光影和体积云。关着就是原版的样子；打开以后用上次调好的那套，进世界按 F7 或点“光影设置”可以调。",
             Opt::ShaderPack => "放在 run/shaderpacks/ 里的 OptiFine、Iris 光影包。在后台编译，编好了才换上，第一次可能要一分多钟。选了以后内置光影面板的参数不起作用。",
             Opt::Blur => "options.accessibility.menu_background_blurriness.tooltip",
             Opt::MusicFrequency => "options.music_frequency.tooltip",
