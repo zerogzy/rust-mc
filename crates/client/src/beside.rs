@@ -44,8 +44,6 @@ pub const GAPS: &[(&str, &str)] = &[
     ("immersiveengineering", "电压表"),
     // 投影仪右键打不开
     ("immersivepetroleum", "随身界面"),
-    // 搬得起来，可是手里看不见搬着的东西：玩家身上的附件还不发给客户端（`AttachmentBuilder::sync`）
-    ("carryon", "搬东西"),
 ];
 
 /// `mods` 里有没有联机时还缺功能的。
