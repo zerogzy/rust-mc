@@ -286,6 +286,12 @@ impl Controller {
         self.invert = (o.invert_x, o.invert_y);
         self.fov_effect = o.fov_effect;
         self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
+        if self.remote() {
+            // 照 `Options.broadcastOptions`；发不出去是断了，每帧收包时会报
+            let c = &mut self.local.connection;
+            let told = protocol::ClientInformation { language: o.language.clone(), view_distance: o.render_distance as u8, ..c.information().clone() };
+            let _ = c.broadcast_client_information(told);
+        }
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_attack, o.toggle_use];
         if new != self.toggles {
             // 改了按住 / 切换方式：先全部松开，免得卡在按下状态

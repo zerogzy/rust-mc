@@ -158,3 +158,66 @@ fn 传送() {
     assert_eq!(s.tick(), []);
     assert_eq!(s.g.player.pos, there + DVec3::Z * 0.2);
 }
+
+const SKY: DVec3 = DVec3::new(-20.5, 100.0, 0.5);
+
+/// 不许飞的服务器上，被命令传送到半空的 `SKY`，客户端照做了，在那里停了一刻。
+fn aloft() -> Stage {
+    let mut s = Stage::new();
+    s.g.walks.as_mut().unwrap().no_flight = true;
+    s.put(SKY);
+    s.tick();
+    s.hang(1);
+    s
+}
+
+impl Stage {
+    /// 照 `/tp`。
+    fn put(&mut self, at: DVec3) {
+        self.g.player.pos = at;
+        self.g.moved();
+    }
+
+    /// 客户端报着原位停在空中，走 `n` 刻；返回第几刻该踢了。
+    fn hang(&mut self, n: usize) -> Option<usize> {
+        (1..=n).find(|_| {
+            let r = Report { on_ground: false, ..self.step(self.g.player.pos) };
+            self.send(r);
+            self.tick();
+            self.kicked()
+        })
+    }
+
+    fn kicked(&self) -> bool {
+        self.g.walks.as_ref().unwrap().floated_too_long()
+    }
+}
+
+// server-limits / 浮空太久踢出 / 传送以后重新数
+#[test]
+fn 传送以后重新数浮空() {
+    // 到别处、到原地都重新数；传送的那一刻算第一刻
+    for to in [SKY + DVec3::Z * 9.0, SKY] {
+        let mut s = aloft();
+        for _ in 0..3 {
+            assert_eq!(s.hang(70), None, "到 {to}");
+            s.put(to);
+            let out = s.tick();
+            assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == to), "到 {to}：{out:?}");
+        }
+        assert_eq!(s.hang(100), Some(80), "到 {to}：不再传送就照样踢");
+    }
+}
+
+// server-limits / 浮空太久踢出 / 传送以后重新数
+#[test]
+fn 客户端一直没照做传送() {
+    // 原版也接着数：`clientIsFloating` 要等他报了新位置才变
+    let mut s = aloft();
+    s.put(SKY + DVec3::Z * 9.0);
+    let n = (1..=100).find(|_| {
+        s.tick();
+        s.kicked()
+    });
+    assert_eq!(n, Some(81));
+}
