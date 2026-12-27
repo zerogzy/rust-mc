@@ -20,7 +20,7 @@
 
 ## D2 动作
 
-`UiAct::Sign` 写成 `sign_update`。其余写成 `rmc:ui_act`，编解码手写，和 `GunPayload` 放在一起（`payloads.rs`），每种一个编号；字符串、列表都有上限，坐标是有限数，读不出来的断开。`PackAct`、`IeVibrate`（只在本地画）不发。
+`UiAct::Sign` 写成 `sign_update`。其余写成 `rmc:ui_act`，和 `GunPayload` 放在一起（`payloads.rs`）：`UiAct`、`Do` 派生 `Serialize`、`Deserialize`，写成 JSON 字节，一条不超过 32 KiB，读不出来的断开。界面动作一秒只有几条，不在乎多几个字节；派生的不会漏掉新加的动作，手写要给四十多种各编一个号。物品（`CreativeCarried`）不能这么写，另用 `stack::write`、`stack::read`。`PackAct`、`IeVibrate`（只在本地画）不发。
 
 `ui_act` 和别的动作包排在一条队里，按到的先后办：先点格子再按按钮，次序不能反。
 
@@ -39,6 +39,8 @@
 
 不满足的不理，不断开：界面刚被服务端关掉时，客户端晚到的一下是正常的。
 
+`Do` 还要看方块种类。`ui::home_do` 下面的函数原来只有自己的界面调，不少不查：`name_home`、`pick_recipe`、`rack_forget`、`radio_save` 不看那一格是什么，对着熔炉也会写进去；`IeBlueprint` 的第几个产物、`IeAutoWorkbench` 的第几个配方直接拿来算下标，太大会溢出；`IeCircuit` 的指令绕过了 `Instr::new` 的检查。所以加一个 `ui::fits(&Do, 方块) -> bool`，写明每种动作认哪种方块、编号最大多少，服务端先问它。`match` 不写 `_`。单人也走它，结果不变。
+
 告示牌照 `SignBlockEntity.updateSignText`：打蜡的、不是他在写的不理；`handleSignUpdate` 去掉格式符号。
 
 ## D4 办完以后
@@ -53,5 +55,5 @@
 
 ## 风险
 
-- `Do` 有三十多种，编解码漏一种就又成了丢掉：`match` 不写 `_`，新加的动作编不过；测试把每一种来回一遍。
+- `ui::fits` 漏了一条，改过的客户端就能写坏别的方块或者让服务器崩掉：测试把每一种 `Do` 对着不相干的方块、带着最大的编号各发一遍，世界不变，服务器还在。
 - 客户端影子的 `Game` 联机时不结算 `UiAct`，界面要等一个来回才变。先这样，不预测。
