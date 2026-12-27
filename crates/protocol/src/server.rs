@@ -56,6 +56,8 @@ pub struct ServerOptions {
     pub verifier: Option<Arc<dyn SessionVerifier>>,
     /// 验证时把客户端的 IP 一起给账号服务器比，照 `prevent-proxy-connections`。
     pub prevent_proxy_connections: bool,
+    /// 收不收别的服务器转来的，照 `MinecraftServer.acceptsTransfers`。
+    pub accepts_transfers: bool,
     /// 装了哪些模组，协商失败时用来说明差在哪。
     pub mods: Vec<ModInfo>,
     pub timeouts: Timeouts,
@@ -70,6 +72,7 @@ impl Default for ServerOptions {
             singleplayer_profile: None,
             verifier: None,
             prevent_proxy_connections: false,
+            accepts_transfers: false,
             mods: Vec::new(),
             timeouts: Timeouts::default(),
             connection: ConnectionOptions::default(),
@@ -457,10 +460,14 @@ impl Client {
     // ---- 登录 ----
 
     fn on_hello(&mut self, hello: &Hello, shared: &mut Shared, hooks: &mut dyn ServerHooks) -> Step {
+        let handle = self.connection.handle();
+        // 照 `ServerHandshakePacketListenerImpl.handleIntention`，在看名字之前
+        if !shared.options.accepts_transfers && handle.transport().info().payload[..] == *crate::TRANSFER_INTENT {
+            return Err(Component::translatable("multiplayer.disconnect.transfers_disabled"));
+        }
         if !is_valid_player_name(&hello.name) {
             return Err(generic("Invalid characters in username"));
         }
-        let handle = self.connection.handle();
         let single = shared.options.singleplayer_profile.as_ref();
         let memory = handle.is_memory_connection();
         let profile = match single.filter(|p| memory && p.name.eq_ignore_ascii_case(&hello.name)) {
