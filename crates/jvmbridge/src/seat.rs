@@ -24,6 +24,10 @@ pub fn clear() {
 /// 每刻走全部实体，表是空的不进 JVM。谁坐着哪个在 [`people`]，每个人各对一次；实体只跟着头一个人走一刻。
 pub fn listen(r: &mut Registrar) {
     r.on::<PlayerTick>(Prio::Last, |ev, ctx| {
+        // 坐没坐着由服务端说了算，引擎给了哪个就还是哪个
+        if people::following() {
+            return;
+        }
         if !ANY.load(Ordering::Relaxed) {
             return people::set_riding(None);
         }

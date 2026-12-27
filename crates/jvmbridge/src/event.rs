@@ -248,7 +248,12 @@ pub fn subscribe(r: &mut Registrar, id: &'static str, first: bool) -> Result<(),
 
 fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
     match s.kind {
-        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| s.tick(ctx, ev.actor, ev.tick)),
+        // 桥里每个玩家只有服务端那一个对象，跟着的线程再发一次，模组一刻就收到两次
+        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| {
+            if !people::following() {
+                s.tick(ctx, ev.actor, ev.tick);
+            }
+        }),
         Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)))),
         Kind::Drops => r.on::<BlockDrops>(prio, move |ev, ctx| {
             let mut ints = at(ev.pos, ev.state);

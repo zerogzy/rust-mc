@@ -294,7 +294,7 @@ fn upcall_with<R>(
     out: impl for<'e> FnOnce(&mut jni::JNIEnv<'e>, jni::objects::JValueOwned<'e>) -> jni::errors::Result<R>,
 ) -> Result<R, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
-    let _held = vm::hold();
+    let _held = crate::people::sync(vm)?;
     let m = methods_of(vm)?;
     if !matches!(which, Call::Drop) {
         flush(vm, m);
