@@ -9,12 +9,24 @@ use protocol::game::entity::*;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, Value, read, unwire};
 use server::sync::item;
+use sim::commands::EntityId;
 use sim::mob::shown::{Items, blank, coast};
 use sim::mob::{Kind, Mob, Shot, Tie};
 use std::collections::VecDeque;
 
 /// 被捡起以后飞向玩家几刻（`ItemPickupParticle.LIFE_TIME`）。
 const PICKUP: u32 = 3;
+
+/// 从一个实体看出去。
+#[derive(Clone, Copy, Debug)]
+pub struct Gaze {
+    /// 这一刻走完时脚在哪。
+    pub now: DVec3,
+    /// 这一帧的眼睛。
+    pub eye: DVec3,
+    /// 偏航、俯仰，这一刻走完时的。
+    pub turn: (f32, f32),
+}
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
 pub(super) struct Body {
@@ -203,6 +215,20 @@ impl Entities {
     /// 编号 → 哪一只。
     pub fn mob(&self, id: u32) -> Option<&Mob> {
         self.mobs.find(id).ok().map(|i| &self.mobs.of[i])
+    }
+
+    /// 这个实体在哪、从哪看、朝哪看；手里没有它是 None。
+    pub fn gaze(&self, id: EntityId, pt: f64) -> Option<Gaze> {
+        match id {
+            EntityId::Mob(n) => self.mob(n).map(|m| Gaze { now: m.pos, eye: m.eye_at(pt), turn: (m.head, m.pitch) }),
+            EntityId::Player(n) => {
+                let p = &self.people.list().iter().find(|p| p.id == n)?.player;
+                Some(Gaze { now: p.pos, eye: p.pos_at(pt) + DVec3::Y * p.eye_height_at(pt as f32) as f64, turn: (p.y_rot, p.x_rot) })
+            }
+            // 掉落物高 0.25
+            EntityId::Item(n) => self.drops.find(n).ok().map(|i| &self.drops.of[i]).map(|d| Gaze { now: d.pos, eye: d.old.lerp(d.pos, pt) + DVec3::Y * 0.25 * 0.85, turn: (0.0, 0.0) }),
+            EntityId::Thing(_) => None,
+        }
     }
 
     pub fn tick(&mut self) {

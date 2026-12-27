@@ -19,11 +19,11 @@ const NONE: u32 = 0xffff;
 
 /// 放光影包的地方：一个包一个文件夹或 zip。
 pub fn dir() -> PathBuf {
-    crate::paths::root().join("run").join("shaderpacks")
+    crate::paths::shader_packs()
 }
 
 fn cache() -> PathBuf {
-    crate::paths::root().join("run").join("cache").join("shaderpack")
+    crate::paths::cache().join("shaderpack")
 }
 
 /// 现有的包，按名字排。
@@ -49,7 +49,7 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
     LIB.get_or_init(|| {
         let every = std::env::var("RMC_SHADERC").is_ok_and(|v| v == "1");
         let lib = match crate::paths::jar() {
-            Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::root().join("run").join("cache"), every),
+            Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::cache(), every),
             None => Err("没有找到官方客户端".into()),
         };
         lib.inspect_err(|e| println!("光影包：官方 shaderc 用不了，带几何着色器的程序走回退程序：{e}")).ok()
