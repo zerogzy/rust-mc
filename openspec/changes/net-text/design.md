@@ -13,13 +13,13 @@
 
 - `Style { color, bold, italic, underlined, strikethrough, obfuscated }`，每项都可以没写（跟着外面的）。`Text::Styled` 带的是它，不再是 `ChatFormatting`。
 - `Translatable`、`TranslatableWith` 的键改成 `Cow<'static, str>`：`tellraw` 的 `translate`、`entity.…` 是运行时才有的。
-- `Text::OrElse { text, fallback }`：没有这个键时用另一段字（`TranslatableContents.fallback`）。
+- `Text::OrElse { text, fallback }`：没有这个键时把 `fallback` 当译文，照样填参数（`TranslatableContents.fallback`）。
 
 `Text::with(key, 参数)` 是新的构造办法，参数是 `Vec<Text>`；都是原文时得到的仍是 `Translatable`，原来看 `args()` 的地方不受影响。
 
 ## D2 协议的 `Component`
 
-`Styled` 带同样的 `Style`，加 `OrElse`。编码：第 3 种的颜色后面多一个 16 位数，每种样式两位（没写、是、否），颜色也占两位；第 4 种是 `OrElse`。协议版本加一。
+`Styled` 带同样的 `Style`，加 `OrElse`。编码：第 3 种是一个 16 位数，每种样式两位（没写、是、否），颜色也占两位，写了颜色的后面跟颜色；第 4 种是 `OrElse`。收的一方只认 16 层，服务端写到快满时把剩下的写成原文。协议版本换成 21（20 是 `gen-handshake`）。
 
 ## D3 引擎
 
@@ -36,13 +36,13 @@
 
 ## D5 客户端
 
-`component::coded(c, tr)` 把 `Component` 变成带 § 码的一行和这一行的底色，交给 `Font::draw_fmt`。规则：
+`component::line(c, tr)` 把 `Component` 变成带 § 码的一行和这一行的底色，交给 `Font::draw_fmt`。规则：
 
 - 每段前面写全自己的样式（`§r` 加颜色加格式），没有样式的整行不写码，和原来一样。
 - 参数自己有样式时，参数后面写回外面的样式。
 - 原文里自己带 § 码的照画（`StringDecomposer.iterateFormatted`），后面同样写回去。
 
-聊天栏折行用 `packs.rs` 里那个认 § 码的 `wrap`，搬到公共的地方。标题、快捷栏上方、侧边栏、血条都用 `draw_fmt`。
+聊天栏、进度提示折行用 `Gui::wrap_coded`，断行的规矩同 `Gui::wrap`，接着的一行开头补上还没完的码。标题、快捷栏上方、侧边栏、血条都用 `draw_fmt`。
 
 断开的原因、日志用的 `component::text` 不带码。
 
@@ -50,7 +50,9 @@
 
 权威一侧的 `Out::Say`、`Out::Note`、`hands_on.note` 现在只有单人的客户端自己取。连着网络的玩家由 `Server::chat` 取走，变成 `Text`，用 `overlay` 的系统消息发给他。单人照旧直接取，不经包。
 
-`Say` 的参数有物品、数、语言键，`Note` 里 `@` 开头的参数是语言键，都能写成 `Text`。没有占位符的提示（森罗菜谱的「缺少：」）由服务端把参数接在后面：这要知道译文里有没有占位符，服务端不知道，所以这几条在客户端收到以后，占位符比参数少时把剩下的接上（只对 `overlay` 的）。
+`Say` 的参数有物品、数、语言键，`Note` 里 `@` 开头的参数是语言键，都能写成 `Text`。动手时的提示（`interact::Event::Say`，森罗菜谱的「缺少：」这类译文里没有占位符的也在里面）由客户端自己预测出来，联机时照样显示，不经服务端。
+
+服务端开随身界面（`Out::Open`）不走这里，联机时按开容器的包来。
 
 ## 风险
 
