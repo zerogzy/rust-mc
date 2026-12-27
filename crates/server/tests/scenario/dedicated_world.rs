@@ -1021,3 +1021,48 @@ fn 实体只发给近的人() {
     assert!(bob.entities.contains(&id), "一直在");
     assert!(!carol.entities.contains(&id), "2000 格外的不发");
 }
+
+// ---------------------------------------------------------------- 刻速
+
+/// 世界的刻数、玩家的刻数。
+fn at(server: &DedicatedServer) -> (u64, u64) {
+    (server.game().lv.time, server.game().ticks)
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上刻速高于 20
+#[test]
+fn 刻速高于二十() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    server.execute_console("tick rate 100");
+    let (world, player) = at(&server);
+    steps(&mut server, &mut [&mut alice], 20);
+    let now = at(&server);
+    assert_eq!(now.1, player + 20, "玩家仍是每秒 20 刻");
+    assert!((90..=110).contains(&(now.0 - world)), "世界走了 {} 刻", now.0 - world);
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上冲刺
+#[test]
+fn 冲刺() {
+    const REPORT: &str = "commands.tick.sprint.report";
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    server.execute_console("op Bob");
+    server.execute_console("tick freeze");
+    steps(&mut server, &mut [&mut alice, &mut bob], 3);
+    let world = at(&server).0;
+    server.log_lines();
+    server.execute_console("tick sprint 200");
+    let told = |c: &Client| c.said.iter().filter(|m| m.to_string().contains(REPORT)).count();
+    wait(&mut server, &mut [&mut alice, &mut bob], "冲刺完告诉管理员", |_, c| told(c[1]) > 0);
+    // 真的只说一次，也没有晚到的
+    steps(&mut server, &mut [&mut alice, &mut bob], 10);
+    assert_eq!(at(&server).0, world + 201);
+    assert!(server.game().lv.tick.is_frozen(), "恢复成冲刺以前的样子");
+    assert_eq!(server.log_lines().iter().filter(|l| l.contains(REPORT)).count(), 1);
+    assert_eq!((told(&alice), told(&bob)), (0, 1), "只告诉管理员");
+}

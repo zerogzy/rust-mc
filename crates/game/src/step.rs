@@ -106,6 +106,18 @@ pub struct Ticked {
     pub others: Round,
 }
 
+/// 刻速超过 20 或在冲刺时，一次最多花多久补跑世界：单人是一帧，专用服务器是一刻。
+pub struct Budget {
+    began: Instant,
+    limit: std::time::Duration,
+}
+
+impl Budget {
+    pub fn new(limit: std::time::Duration) -> Budget {
+        Budget { began: Instant::now(), limit }
+    }
+}
+
 impl Ticked {
     /// 这一刻的声音、粒子和枪的表现都不要了：联机时照服务器发来的放。
     pub fn mute(&mut self) {
@@ -308,6 +320,44 @@ impl Game {
         self.check_menu(w);
         self.long_gun();
         self.own_events(w);
+    }
+
+    /// 刻速超过 20 或在冲刺时补跑一刻只有世界的；`owed` = 还欠世界几刻。None = 不用补了，或者时间花完了。
+    /// 冻结着时世界不动、只跑函数，得到的 `ran` 是 false。
+    pub fn extra_tick<W: EditWorld>(&mut self, w: &mut W, owed: &mut f64, budget: &Budget) -> Option<Ticked> {
+        if budget.began.elapsed() >= budget.limit {
+            return None;
+        }
+        let began = Instant::now();
+        let rate = &mut self.lv.tick;
+        let mut counted = false;
+        if rate.is_sprinting() {
+            // 尽量快地跑（`MinecraftServer.runServer` 冲刺时不等）
+            *owed = 0.0;
+            // 冻结着开始冲刺时，头一刻世界照走但不算数：问的时候上一刻还是不走的（`checkShouldSprintThisTick` 看 `runGameElements`）
+            counted = rate.sprint_this_tick();
+            if !rate.is_sprinting() {
+                return None;
+            }
+        } else if *owed >= 1.0 {
+            *owed -= 1.0;
+        } else {
+            return None;
+        }
+        rate.tick();
+        let t = if rate.runs() {
+            self.world_only_tick(w)
+        } else {
+            // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
+            self.command_tick(w);
+            Ticked::default()
+        };
+        let spent = began.elapsed().as_nanos() as u64;
+        self.lv.tick.record(spent);
+        if counted {
+            self.lv.tick.end_sprint_tick(spent);
+        }
+        Some(t)
     }
 
     /// 只有世界的一刻（刻速超过 20 或冲刺时多出来的）：函数、生物和方块、掉落物、机器吐的东西、死亡结算、时间。
