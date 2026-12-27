@@ -125,8 +125,14 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
-        let p = moved.as_ref().unwrap_or(p);
+        // 换成绝对的位置和头的朝向，当成两个包收
+        if let Some((sync, head)) = self.poses.packet(p) {
+            self.packet(&Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+            if let Some(head) = head {
+                self.packet(&Received { packet_type: p.packet_type, packet: Arc::new(head) });
+            }
+            return;
+        }
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
