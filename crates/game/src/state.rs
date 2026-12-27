@@ -21,7 +21,7 @@ pub enum Out {
     /// 头一次遇到某件事的提示。
     Tip(&'static str),
     /// 指令开了一个随身的界面（容器已经开好）：哪种菜单、当它是哪种方块、标题换成什么（ClientboundOpenScreenPacket）。
-    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<String> },
+    Open { menu: sim::uses::Menu, state: world::BlockId, label: Option<sim::hooks::command::Text> },
     /// 开着的界面该关了：方块不在了、走远了（ClientboundContainerClosePacket）。
     Close,
 }

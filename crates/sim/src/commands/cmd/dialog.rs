@@ -22,7 +22,7 @@ fn send(c: &mut Ctx, s: &Source, a: &Args, d: Option<Arc<Dialog>>, keys: [&'stat
         c.host.dialog(d.clone());
         Ok(1)
     })?;
-    Ok(tally.send_any(c, s, keys, |who, _| vec![who.to_string()]))
+    Ok(tally.send_any(c, s, keys, |who, _| vec![who.clone()]))
 }
 
 fn show(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {

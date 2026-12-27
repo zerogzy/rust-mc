@@ -9,8 +9,9 @@ impl crate::App {
     }
 
     /// 权威一侧开了一个随身的界面（工作台、切石机、铁砧、末影箱、垃圾桶）：这边把界面打开。
-    pub(crate) fn open_here(&mut self, m: sim::uses::Menu, id: world::BlockId, label: Option<String>) {
+    pub(crate) fn open_here(&mut self, m: sim::uses::Menu, id: world::BlockId, label: Option<sim::text::Text>) {
         let Some(g) = self.gui.as_mut() else { return };
+        let label = label.map(|t| t.render(&|key, args| crate::commands::fill(g.tr(key), args)));
         let mut s = crate::gui::screen::Screen::block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book);
         if let Some(l) = label {
             s.trash(l);

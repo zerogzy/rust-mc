@@ -15,6 +15,7 @@ use glam::DVec3;
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::block::{ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chat::{ClientboundSystemChat, ServerboundChatCommand};
+use protocol::game::recipes::ClientboundUpdateAdvancements;
 use protocol::game::chunk::{
     ClientboundBlockEntities, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
@@ -241,6 +242,8 @@ struct Client {
     reason: Option<Component>,
     /// 聊天栏里的话，按次序。
     said: Vec<Component>,
+    /// 要弹的进度提示：标题。
+    toasts: Vec<String>,
     /// 世界事件：编号、位置、`data`。
     events: Vec<(i32, [i32; 3], i32)>,
     /// 手里有哪些实体，线上的编号。
@@ -266,7 +269,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -284,6 +287,9 @@ impl Client {
             self.world.packet(p);
             if let Some(m) = p.get::<ClientboundSystemChat>() {
                 self.said.push(m.content.clone());
+            }
+            if let Some(a) = p.get::<ClientboundUpdateAdvancements>() {
+                self.toasts.extend(a.added.iter().filter_map(|a| Some(a.display.as_ref()?.title.to_string())));
             }
             if let Some(e) = p.get::<ClientboundLevelEvent>() {
                 self.events.push((e.ty, e.pos, e.data));
@@ -1079,4 +1085,30 @@ fn 冲刺() {
     assert!(server.game().lv.tick.is_frozen(), "恢复成冲刺以前的样子");
     assert_eq!(server.log_lines().iter().filter(|l| l.contains(REPORT)).count(), 1);
     assert_eq!((told(&alice), told(&bob)), (0, 1), "只告诉管理员");
+}
+
+// ---------------------------------------------------------------- 进度提示
+
+// net-hud / 进度提示发给客户端 / 完成了弹一次（只告诉完成的那个人）
+#[test]
+fn 进度提示只告诉本人() {
+    let dir = TempDir::new("");
+    for (path, text) in [
+        ("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#),
+        (
+            "data/t/advancement/a.json",
+            r#"{"display":{"icon":{"id":"minecraft:diamond"},"title":"头一个","description":"x","background":"minecraft:gui/x"},"criteria":{"x":{"trigger":"minecraft:impossible"}}}"#,
+        ),
+    ] {
+        let f = dir.0.join("world/datapacks/p").join(path);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, text).unwrap();
+    }
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    let out = server.execute_console("advancement grant Alice only t:a");
+    wait(&mut server, &mut [&mut alice, &mut bob], &format!("Alice 收到提示（{out:?}）"), |_, c| !c[0].toasts.is_empty());
+    steps(&mut server, &mut [&mut alice, &mut bob], 10);
+    assert_eq!((alice.toasts, bob.toasts), (vec!["头一个".to_string()], vec![]));
 }

@@ -11,7 +11,8 @@
 //! - `world`（openspec 变更 commands-world 第 3 组）：`clone` 带着箱子里的东西，`forceload`，`spreadplayers` 散开四头牛。
 //! - `border`（同上）：`worldborder set` 以后走到墙跟前停住；最后墙在慢慢变大（绿色），屏幕四周发红。
 //! - `display`（openspec 变更 commands-display 第 5 组）：两条血条，一头牛和一头猪在定位栏上发信号。
-//! - `dialog`（同上）：对话框里打字、换选项、点按钮，按钮替玩家执行要权限的命令，先问一句；最后停在另一个对话框上。
+//! - `styles`（openspec 变更 net-text）：带样式的话、折行、队伍的颜色、侧边栏、血条、标题和快捷栏上方的一行。
+//! - `dialog`（同 `display`）：对话框里打字、换选项、点按钮，按钮替玩家执行要权限的命令，先问一句；最后停在另一个对话框上。
 //! - `posteffect`、`posteffect-<id>`（同上）：`posteffect add @s <id>`，不写是 `invert`；准星和界面不受影响。
 //! - `options`、`options-rules`、`options-lock`（openspec 变更 world-options 第 3 组）：暂停菜单点进「世界选项」，打开"允许命令"、
 //!   换个人模式和难度，应用；再停在这一页、游戏规则页（改一条、写错一条）、锁难度的弹窗。
@@ -51,6 +52,7 @@ enum What {
     World,
     Border,
     Display,
+    Styles,
     Dialog,
     PostEffect(&'static str),
     Options,
@@ -85,6 +87,7 @@ impl App {
             "world" => What::World,
             "border" => What::Border,
             "display" => What::Display,
+            "styles" => What::Styles,
             "dialog" => What::Dialog,
             "posteffect" | "posteffect-invert" => What::PostEffect("invert"),
             "posteffect-creeper" => What::PostEffect("creeper"),
@@ -96,7 +99,7 @@ impl App {
             "options-lan" => What::OptionsLan,
             "publish" => What::Publish,
             _ => {
-                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、publish、world、border、display、dialog、posteffect[-<id>]、options、options-rules、options-lock、options-lan）");
+                eprintln!("命令试玩：不认得 {name}（只有 rules、chat、ftb、publish、world、border、display、styles、dialog、posteffect[-<id>]、options、options-rules、options-lock、options-lan）");
                 What::Bad
             }
         };
@@ -127,6 +130,7 @@ impl App {
                     What::World => self.play_world(&mut p),
                     What::Border => self.play_border(&mut p),
                     What::Display => self.play_display(&mut p),
+                    What::Styles => self.play_styles(&mut p),
                     What::PostEffect(id) => self.play_post_effect(&mut p, id),
                     What::Bad => self.command_play_finish(&mut p),
                     // 在 `command_play_options` 里走
@@ -456,6 +460,37 @@ impl App {
             }
             12 => self.command_play_finish(p),
             _ => {}
+        }
+    }
+
+    fn play_styles(&mut self, p: &mut Play) {
+        const LINES: &[&str] = &[
+            "scoreboard objectives add a dummy {text:\"得分\",color:gold,bold:true}",
+            "scoreboard objectives setdisplay sidebar a",
+            "team add r",
+            "team modify r color red",
+            "team modify r prefix \"[红] \"",
+            "team join r @s",
+            "scoreboard players set @s a 7",
+            "bossbar add rmc:a [{text:\"末影\",color:light_purple,italic:true},{text:\"龙\",color:aqua,bold:true}]",
+            "bossbar set rmc:a players @s",
+            "msg @s 悄悄话是灰的斜体",
+            "give @s stick 3",
+            "tellraw @s [\"\",{text:\"红的粗体\",color:red,bold:true},\" 普通 \",{text:\"蓝的斜体\",color:blue,italic:true},\" \",{text:\"下划线\",underlined:true},\" \",{text:\"删除线\",strikethrough:true}]",
+            "tellraw @s {translate:\"commands.give.success.single\",color:gray,with:[\"3\",{translate:\"item.minecraft.diamond\",color:aqua},{selector:\"@s\"}]}",
+            "tellraw @s [\"\",{text:\"这一段是绿的，长到聊天栏一行放不下，折到第二行以后还应当是绿的粗体，不能变回白色\",color:green,bold:true},\"，到这里才是白的\"]",
+            "say 名字在红队里",
+            "title @s times 0 200 0",
+            "title @s actionbar [\"\",{text:\"快捷栏\",color:yellow},{text:\"上方\",italic:true}]",
+            "title @s title {text:\"标题\",color:gold,bold:true,italic:true}",
+        ];
+        match LINES.get(p.step as usize) {
+            Some(l) => self.type_command(l, true),
+            None => {
+                let l = self.said(5);
+                p.check(l.iter().any(|l| l.contains("§l")) && l.iter().any(|l| l.contains("[红]")), &format!("聊天栏里有样式：{l:?}"));
+                self.command_play_finish(p);
+            }
         }
     }
 

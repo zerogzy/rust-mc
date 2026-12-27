@@ -23,6 +23,7 @@ use crate::level_server::Server;
 use crate::properties::DedicatedServerProperties;
 use crate::words;
 use crate::world::StoreEdit;
+use crate::world::recipe::Recipe;
 use crate::world::save::{self, Save};
 use crate::world::session::{self, Config, Create, Info, Owner, Place};
 
@@ -83,6 +84,8 @@ pub(crate) struct Level {
     seed: i64,
     bare: Vec<(i32, i32)>,
     owner: Owner,
+    /// 客户端照着能算出一样的地形，见 [`session::Opened::recipe`]。
+    pub recipe: Option<Recipe>,
     /// 多久自动存一次（秒）。
     autosave: f32,
     empty_ticks: u32,
@@ -118,7 +121,7 @@ impl Level {
         let mut edit = StoreEdit::new(prepared.terrain.clone(), view + 1, setup.pools.clone());
         let mut game = Game { guns: game::curio::gun_fits, waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
         game.cmd.words = Arc::new(words::with_ours(setup.words.clone()));
-        let session::Opened { save, seed, name, bare, host } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
+        let session::Opened { save, seed, name, bare, host, recipe } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
         game.sim_radius = p.simulation_distance.clamp(*VIEW.start(), *VIEW.end());
         // 这两样每次开服都照配置（`DedicatedServer.initServer`、`forceDifficulty`）
         game.lv.default_mode = mode(p.gamemode);
@@ -131,7 +134,7 @@ impl Level {
         session::fire_load(&mut game, &mut edit);
         // 存档里记着的单人房主，照留
         let owner = Owner::Nobody(host);
-        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view, far: 0, save, name, seed, bare, owner, autosave: AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, AUTOSAVE_SECONDS), owed: 0.0 };
+        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view, far: 0, save, name, seed, bare, owner, recipe, autosave: AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, AUTOSAVE_SECONDS), owed: 0.0 };
         if created {
             level.save();
         }
@@ -157,14 +160,14 @@ impl Level {
         edit.screen = true;
         let mut game = Game { guns: game::curio::gun_fits, ..Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode) };
         game.cmd.words = Arc::new(words::with_ours(o.setup.words.clone()));
-        let session::Opened { save, seed, name, bare, .. } = prepared.restore(&cfg, o.place, o.time, &mut edit.store, &mut game);
+        let session::Opened { save, seed, name, bare, recipe, .. } = prepared.restore(&cfg, o.place, o.time, &mut edit.store, &mut game);
         game.set_me(Me::new(&o.me.name, o.me.id.0));
         game.sim_radius = o.sim_radius;
         game.client.view_distance = o.view;
         // 谁脚下的地形没到谁自己等着，世界照走
         (game.waits, game.walks) = (true, Some(Default::default()));
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view: o.view, far: o.far, save, name, seed, bare, owner: Owner::Host, autosave: HOST_AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, HOST_AUTOSAVE_SECONDS), owed: 0.0 };
+        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view: o.view, far: o.far, save, name, seed, bare, owner: Owner::Host, recipe, autosave: HOST_AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, HOST_AUTOSAVE_SECONDS), owed: 0.0 };
         if created {
             level.save();
         }

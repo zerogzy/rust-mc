@@ -1,11 +1,41 @@
 package net.minecraft.core;
 
+import io.netty.buffer.ByteBuf;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.block.Rotation;
 
 public class BlockPos extends Vec3i {
+    public static final StreamCodec<ByteBuf, BlockPos> STREAM_CODEC =
+            StreamCodec.of(FriendlyByteBuf::writeBlockPos, input -> FriendlyByteBuf.readBlockPos(input));
     public static final BlockPos ZERO = new BlockPos(0, 0, 0);
+
+    /** x、z 各 26 位，y 12 位；从高到低是 x、z、y。 */
+    public long asLong() {
+        return asLong(this.getX(), this.getY(), this.getZ());
+    }
+
+    public static long asLong(int x, int y, int z) {
+        return (x & 0x3FFFFFFL) << 38 | (z & 0x3FFFFFFL) << 12 | y & 0xFFFL;
+    }
+
+    public static BlockPos of(long blockNode) {
+        return new BlockPos(getX(blockNode), getY(blockNode), getZ(blockNode));
+    }
+
+    public static int getX(long blockNode) {
+        return (int) (blockNode >> 38);
+    }
+
+    public static int getY(long blockNode) {
+        return (int) (blockNode << 52 >> 52);
+    }
+
+    public static int getZ(long blockNode) {
+        return (int) (blockNode << 26 >> 38);
+    }
 
     public BlockPos(int x, int y, int z) {
         super(x, y, z);

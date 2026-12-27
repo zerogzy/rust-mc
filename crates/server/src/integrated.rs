@@ -235,6 +235,8 @@ impl World {
     fn open(o: Opening) -> Result<(World, First), String> {
         let mut level = Level::host(&o)?;
         let (mut server, connection) = Server::embedded_apart(o.me, &o.setup.hooks, o.client)?;
+        // 给来客的，和专用服务器一样；本地玩家的地形直接递过去
+        server.chunks.offer = level.recipe.take().map(crate::world::recipe::Offer::new);
         if let Some(lan) = o.lan {
             lan.set_world(level.name());
             server.lan = Some(lan.clone());
@@ -347,7 +349,7 @@ impl World {
         // 冲刺完了说结果（`ServerTickRateManager.finishTickSprint`）
         if let Some((per_second, per_tick)) = self.level.game.lv.tick.report.take() {
             let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];
-            let line = chat::system(chat::component(&Text::TranslatableWith { key: "commands.tick.sprint.report", args }));
+            let line = chat::system(chat::component(&Text::TranslatableWith { key: "commands.tick.sprint.report".into(), args }));
             for p in self.server.players.iter().filter(|p| p.connection.is_memory_connection()) {
                 let _ = p.connection.send(line.clone());
             }

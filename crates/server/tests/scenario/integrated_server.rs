@@ -16,7 +16,7 @@ use game::access::EditWorld;
 use glam::{DVec3, IVec3};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::chat::ClientboundSystemChat;
-use protocol::game::chunk::{ClientboundChunkBatchFinished, ServerboundChunkBatchReceived};
+use protocol::game::chunk::{ClientboundChunkBatchFinished, ClientboundLevelGenerator, ServerboundChunkBatchReceived};
 use protocol::game::inventory::{ClientboundContainerSetContent, ClientboundSetCursorItem, ContainerInput, ServerboundContainerClick};
 use protocol::game::login::ClientboundLogin;
 use protocol::game::player::ClientboundPlayerPosition;
@@ -453,6 +453,12 @@ fn 有来客() {
         assert_eq!(guest.reason, None, "没进世界就断开了");
         guest.has::<ClientboundLogin>() && r.with(|g, _| g.ids().len()) == 2
     });
+    // 他凭这个画远景；本地玩家的地形直接递过去，不用发
+    r.wait("来客拿到地形是怎么来的", |_| {
+        guest.step();
+        guest.has::<ClientboundLevelGenerator>()
+    });
+    assert!(!r.c.has::<ClientboundLevelGenerator>());
 
     let Rig { s, dir, .. } = r;
     s.close();

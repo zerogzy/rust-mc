@@ -125,7 +125,8 @@ impl App {
             time: self.args.time.or((created && new.is_none()).then_some(3000.0)),
             view: self.view,
             sim_radius: sim_radius(self.view),
-            far: self.lod_reach() as i32,
+            // 不问 `lod_reach`：手里的 `lod` 还是上一个世界的
+            far: if self.lod_levels == 0 { 0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) as i32 },
             me,
             client: server::payloads::client_registry(&hooks, down)?,
             lan: Some(lan.clone()),

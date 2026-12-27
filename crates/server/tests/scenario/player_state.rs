@@ -38,16 +38,16 @@ impl EditWorld for Empty {
     }
 }
 
-struct Stage {
-    g: Game,
+pub(crate) struct Stage {
+    pub(crate) g: Game,
     s: Server,
-    c: ClientConnection,
+    pub(crate) c: ClientConnection,
     w: Empty,
 }
 
 impl Stage {
     /// 头一次该发的都发过了。
-    fn new(mode: GameMode) -> Stage {
+    pub(crate) fn new(mode: GameMode) -> Stage {
         let mut s = Stage::fresh(mode);
         s.tick();
         s
@@ -60,7 +60,7 @@ impl Stage {
     }
 
     /// 收上行、发、收下行；世界不走，状态由测试自己改。
-    fn tick(&mut self) -> Vec<Received> {
+    pub(crate) fn tick(&mut self) -> Vec<Received> {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.s.requests(&mut self.g, &mut self.w);
         self.s.send(&mut self.g);
@@ -86,7 +86,7 @@ impl Stage {
     }
 }
 
-fn all<T: Clone + 'static>(list: &[Received]) -> Vec<T> {
+pub(crate) fn all<T: Clone + 'static>(list: &[Received]) -> Vec<T> {
     list.iter().filter_map(|p| p.get::<T>().cloned()).collect()
 }
 

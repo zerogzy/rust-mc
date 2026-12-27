@@ -31,6 +31,7 @@ mod ieoverlay;
 mod beside;
 mod beside_play;
 mod camera;
+mod far;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -76,6 +77,10 @@ mod bridge_play;
 mod testkit;
 #[cfg(test)]
 mod scenario_world_rules;
+#[cfg(test)]
+mod scenario_net_hud;
+#[cfg(test)]
+mod scenario_net_text;
 #[cfg(test)]
 mod scenario_tick_rate;
 #[cfg(test)]
@@ -244,6 +249,12 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_gen_delta;
+#[cfg(test)]
+mod scenario_remote_far;
+#[cfg(test)]
+mod scenario_gen_handshake;
+#[cfg(test)]
 mod scenario_interest_management;
 #[cfg(test)]
 mod scenario_player_sync;
@@ -251,6 +262,8 @@ mod scenario_player_sync;
 mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_block_effects;
+#[cfg(test)]
+mod scenario_net_maps;
 #[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
@@ -674,6 +687,8 @@ struct App {
     /// 卸载了但画面上还留着的列：剩下哪些区段。
     linger: world::fast::Map<(i32, i32), Vec<i32>>,
     last_col: (i32, i32),
+    /// 连着别的服务器时的远处。
+    far: far::Far,
     /// 方块实体递到第几刻了。
     shown_tick: u64,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
@@ -841,6 +856,13 @@ impl App {
         let mut climates = Vec::new();
         if c.remote() {
             climates.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(k, _) = c { Some(*k) } else { None }));
+            if c.local.beside.is_some() {
+                // 改过哪里由 `extras` 说
+                c.replica.chunk.learned.clear();
+            } else if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
+                self.tint = tint::ClimateTint::new(&terrain);
+                self.map.looks_changed();
+            }
         }
         self.streamer.receive(changes);
         for k in climates {
@@ -964,7 +986,7 @@ impl App {
                 None => *game.absent_mobs.entry(m.id).or_default() += 1,
             }
         }
-        if self.lod_levels > 0 || self.lod.tile_count() > 0 {
+        if self.far_levels() > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
             for ev in self.lod.events.drain(..) {
                 match ev {
@@ -1926,11 +1948,11 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
                 let game = &self.camera.game;
-                g.sidebar = (game.ticks, game.cmd.engine.sidebar());
-                g.bars.set(game.cmd.engine.boss_bars());
+                g.sidebar = (game.ticks, self.camera.replica.hud.board.sidebar(&game.cmd.me.name));
+                g.bars.set(self.camera.replica.hud.bars.iter());
                 g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
-            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            g.toasts.add(std::mem::take(&mut self.camera.replica.hud.toasts));
             for s in g.toasts.update() {
                 self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
             }
@@ -1962,7 +1984,7 @@ impl App {
             g.message = (t, 60);
         }
         if let (Some(t), Some(g)) = (self.camera.game.hands_on.note.take(), self.gui.as_mut()) {
-            g.message = (t, 60);
+            g.message = (t.named(&|k, a| commands::fill(g.tr(k), a)).render(&|k, a| commands::fill(g.tr(k), a)), 60);
         }
         if let Some(g) = self.gui.as_mut() {
             if let Some((k, args)) = self.camera.note.take() {
@@ -2029,7 +2051,7 @@ impl App {
             self.save_world();
         }
 
-        let base = ((self.view - 1) * 16) as f32;
+        let base = self.lod.base;
         let mut lod_radii = [0f32; 8];
         for (l, r) in lod_radii.iter_mut().enumerate() {
             *r = world::lod::radius(base, l as u32);
@@ -2083,7 +2105,7 @@ impl App {
                 if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
                     iedyn::lube_ghosts(&mut entities, &self.camera.replica.block_entities, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
-                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, player: p, first_person: first_person && !body,
+                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, maps: &self.camera.replica.maps, player: p, first_person: first_person && !body,
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
@@ -2290,7 +2312,7 @@ impl App {
             occlusion: self.occlusion,
             sky: SKY,
             lod_radii,
-            lod_levels: self.lod_levels,
+            lod_levels: self.far_levels(),
             cover: self.lod.cover(),
             gaps: self.lod.gaps(),
             hand_proj: {
@@ -4929,9 +4951,13 @@ impl App {
 
     /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
-        if let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) {
+        if let Some(g) = self.gui.as_mut()
+            && let Some(mp) = g.multiplayer.as_mut()
+        {
             mp.poll();
-            if let Some(s) = mp.take_ready() {
+            if let Some((host, port)) = mp.take_transfer() {
+                Menu::transfer(g, &self.options, &host, port);
+            } else if let Some(s) = mp.take_ready() {
                 self.join_world(*s);
             }
         }
@@ -5149,7 +5175,7 @@ impl App {
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, top);
+                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, &self.camera.replica.maps, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);
@@ -5426,7 +5452,7 @@ impl App {
             println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
         }
         let from = *self.load_from.get_or_insert(now);
-        if self.load_done.is_none() && self.streamer.settled() && (self.lod_levels == 0 || self.lod.settled()) && self.meshes_landed() {
+        if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
             let ms = (now - from).as_secs_f32() * 1000.0;
             self.load_done = Some(ms);
             println!(
@@ -5641,7 +5667,14 @@ impl App {
 
     /// 远景画到多远（格），没有远景是 0。
     fn lod_reach(&self) -> f32 {
-        if self.lod_levels == 0 { 0.0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) }
+        if self.far_levels() == 0 { 0.0 } else { world::lod::radius(self.lod.base, self.lod_levels) }
+    }
+
+    /// 远景画几级。连着别的服务器、手里还没有它的地形时没有远景（openspec 变更 remote-far）。
+    fn far_levels(&self) -> u32 {
+        // 单人的服务端在自己的线程上：地形一开始就有
+        let waiting = self.in_world && self.camera.remote() && self.camera.local.beside.is_none() && !self.far.ready();
+        if waiting { 0 } else { self.lod_levels }
     }
 
     /// 进入一个世界。loaded = None：不读写存档（基准、自测）。
@@ -5680,7 +5713,9 @@ impl App {
         let mut o = self.shadow_world(view)?;
         o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
-        o.camera.join(s.connection, s.replica);
+        let mut replica = s.replica;
+        replica.generator.pools = Some(self.pools.clone());
+        o.camera.join(s.connection, replica);
         self.map.reset(None);
         self.enter_world(o)
     }
@@ -5717,7 +5752,7 @@ impl App {
         let sv = o.save;
         (self.seed, self.world_name, self.bare) = (o.seed, o.name, o.bare);
         self.tint = tint::ClimateTint::new(&o.terrain);
-        (self.streamer, self.lod) = (o.streamer, o.lod);
+        (self.streamer, self.lod, self.far) = (o.streamer, o.lod, far::Far::default());
         self.streamer.wired = true; // 见 deliver_chunks
         // 面板上的倍速换世界不变
         let speed = self.camera.game.time.speed; // 权威的那一份
@@ -5726,7 +5761,7 @@ impl App {
             if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
                 self.camera.set_me(who(login))?;
             }
-            self.camera.set_lan(self.lan_options());
+            self.camera.set_lan(self.lan_options(), o.recipe);
         }
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
@@ -5766,10 +5801,16 @@ impl App {
         }
     }
 
-    /// 每帧一次：服务器断开了就回菜单说原因。
+    /// 每帧一次：服务器断开了就回菜单说原因，叫换服务器就换过去。
     fn check_lost(&mut self) {
         if !self.in_world || !self.camera.remote() {
             return;
+        }
+        // 叫完换过去就断开的，照换
+        if let (Some((host, port)), Some(g)) = (self.camera.replica.transfer.take(), self.gui.as_mut()) {
+            self.camera.leave_server();
+            Menu::transfer(g, &self.options, &host, port);
+            return self.close_world();
         }
         let Some(why) = self.camera.replica.lost.take() else { return };
         // 单人的服务端出错停了：它能存的已经存了，回标题画面说原因
@@ -5993,7 +6034,7 @@ impl App {
             Opt::RenderDistance | Opt::FarView | Opt::LodLevels => {
                 (self.view, self.lod_levels) = (self.options.render_distance, self.options.levels());
                 self.streamer.set_view(self.view);
-                self.lod.configure(((self.view - 1) * 16) as f32, self.lod_levels);
+                self.lod.configure(((self.view - 1) * 16) as f32, self.far_levels());
                 self.packs.set_distant(self.lod_levels > 0);
                 if let Some(b) = &self.camera.local.beside {
                     b.set_view(self.view, self.lod_reach() as i32);
@@ -8136,6 +8177,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         moved: [0.0; 2],
         linger: Default::default(),
         last_col: (i32::MIN, 0),
+        far: far::Far::default(),
         shown_tick: u64::MAX,
         light_window: 0,
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),

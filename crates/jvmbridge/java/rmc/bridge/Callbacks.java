@@ -190,16 +190,9 @@ final class Callbacks {
         Menus.screenPaint(width, height, mouseX, mouseY, partial);
     }
 
-    static int entitiesTick(int riding, float yaw, float pitch) {
+    static int entitiesTick(int riding, boolean world, float yaw, float pitch) {
         player(yaw, pitch);
-        return Entities.tick(riding);
-    }
-
-    /** 换了世界：上一个世界的方块实体、菜单、实体都不要了。 */
-    static void newWorld() {
-        Menus.clear();
-        Entities.clear();
-        BlockEntities.clear();
+        return Entities.tick(riding, world);
     }
 
     // ---- 物品（compat-bridge-2 design.md D7） ----

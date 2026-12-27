@@ -78,7 +78,7 @@ pub struct Controller {
     pub note: Option<(&'static str, Vec<String>)>,
     pub tips: Vec<&'static str>,
     /// 权威一侧开了随身的界面、要关掉开着的界面，等 `App` 取走。
-    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<String>)>,
+    pub open_here: Option<(sim::uses::Menu, world::BlockId, Option<sim::text::Text>)>,
     pub close: bool,
     /// 指南针、时钟的指针：(转到哪, 速度)。
     needle: [(f32, f32); 2],
@@ -233,7 +233,9 @@ impl Controller {
     }
 
     /// 这个世界能对局域网开放（openspec 变更 open-to-lan）；开不开放由命令和世界选项页定。
-    pub fn set_lan(&mut self, options: server::LanOptions) {
+    /// `recipe` = 地形怎么来的，发给来客；None 是不给。
+    pub fn set_lan(&mut self, options: server::LanOptions, recipe: Option<server::world::recipe::Recipe>) {
+        self.local.server.chunks.offer = recipe.map(server::world::recipe::Offer::new);
         let lan = server::Lan::new(options);
         self.local.server.lan = Some(lan.clone());
         self.game.lan.host = Some(Box::new(lan));
@@ -454,7 +456,7 @@ impl Controller {
         let n = ((self.acc / tick) as u32).min(10);
         for _ in 0..n {
             self.local.receive(&mut self.game, w);
-            let mut t = self.game.tick(w, &mut ::game::NoHost::default());
+            let mut t = self.game.tick(w, &mut ::game::NoHost);
             self.local.opened.extend(server::action::opened(&mut self.game, w, &t.others));
             self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
             self.world_ticked(&mut t, w, fx);
@@ -516,11 +518,11 @@ impl Controller {
                 }
                 let mut ticked = {
                     let Self { game, interact, keys, eff, eff_cfg, eff_clicks, predictor, .. } = self;
-                    let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                     if self.local.remote {
                         let events = std::mem::take(&mut predictor.events);
-                        game.shadow_tick(w, &mut host, predictor.hands(), events)
+                        game.shadow_tick(w, predictor.hands(), events)
                     } else {
+                        let mut host = Local { interact, keys: *keys, eff, eff_cfg, eff_clicks, env: None };
                         let t = game.tick(w, &mut host);
                         self.local.opened.extend(server::action::opened(game, w, &t.others));
                         t
@@ -959,7 +961,7 @@ impl Controller {
             let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
                 let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps });
+                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
@@ -1149,15 +1151,6 @@ struct Local<'a> {
     eff_clicks: &'a mut Vec<crate::effortless::Click>,
     /// 这一刻开头看到的玩家（动物的反应照它算）。
     env: Option<sim::mob::Env>,
-}
-
-impl ::game::vehicle::Vehicles for Local<'_> {
-    fn set_riding(&mut self, entity: Option<i32>) {
-        crate::java_mods::Vehicles.set_riding(entity)
-    }
-    fn riding(&self) -> Option<i32> {
-        crate::java_mods::Vehicles.riding()
-    }
 }
 
 impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
