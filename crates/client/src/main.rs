@@ -296,6 +296,8 @@ mod scenario_payloads_net;
 #[cfg(test)]
 mod scenario_net_screens;
 #[cfg(test)]
+mod scenario_net_computers;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -1989,10 +1991,10 @@ impl App {
         if std::mem::take(&mut self.camera.manual) {
             self.open_manual();
         }
-        if let Some(id) = self.camera.pocket.take() {
-            let host = self.camera.game.lv.cc().host.clone();
-            let at = self.camera.game.player.pos.floor().as_ivec3();
-            self.open_page(guns::ui::Page::Home(Box::new(home::page::HomePage::Cc(Box::new(home::cc::CcPage::new(at, id, true, host))))));
+        // 联机时开哪台由服务端说
+        let remote = self.camera.remote();
+        if let Some(id) = self.camera.pocket.take().filter(|_| !remote) {
+            self.open_block(sim::uses::Menu::Cc(::game::menu::HERE, id));
         }
         if let Some(off) = self.camera.projector.take()
             && let Some(s) = *self.camera.game.inv.hand(off)
@@ -6440,7 +6442,13 @@ impl App {
             use home::page::{HomePage, Name, Paint};
             let page = match m {
                 sim::uses::Menu::Computer(p) => Some(HomePage::Computer(home::computer::Computer::new(p))),
-                sim::uses::Menu::Cc(p, cid) => Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, false, self.camera.game.lv.cc().host.clone())))),
+                sim::uses::Menu::Cc(p, cid) => {
+                    let game = &self.camera.game;
+                    // 口袋电脑没有方块，界面跟着人
+                    let pocket = p == ::game::menu::HERE;
+                    let p = if pocket { game.player.pos.floor().as_ivec3() } else { p };
+                    Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, pocket, game.lv.cc_out(cid)))))
+                }
                 sim::uses::Menu::Paint(p) => Some(HomePage::Paint(Paint::new(p))),
                 sim::uses::Menu::Name(p) => Some(HomePage::Name(Name::new(p, id))),
                 sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.replica.block_entities))),
@@ -6523,6 +6531,10 @@ impl App {
             && let home::page::HomePage::Cc(c) = &mut **h
         {
             c.release();
+            cc_send(c, &mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod));
+        }
+        if self.camera.remote() && matches!(p, guns::ui::Page::Home(_) | guns::ui::Page::Print(_)) {
+            self.key_ui(UiAct::ClosePage);
         }
         if let guns::ui::Page::Manual(m) = p {
             self.manual = Some(m);
@@ -6563,6 +6575,10 @@ impl App {
         if let guns::ui::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
             h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
+            if let home::page::HomePage::Cc(q) = &mut **h {
+                q.frame(c.game.lv.cc_out(q.id), dt);
+                cc_send(q, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
+            }
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
@@ -7792,6 +7808,14 @@ fn vanilla_attrs(ticks: f64, render_distance_blocks: f32, reach: f32) -> [[f32; 
 fn celestial_dir(angle_deg: f32) -> [f32; 3] {
     let a = angle_deg.to_radians();
     [-a.sin(), a.cos(), 0.0]
+}
+
+/// CC 电脑的界面这一帧做的事交出去。
+fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut WorldEdit) {
+    let mut port = Port::new(game, w);
+    for input in std::mem::take(&mut c.sent) {
+        port.ui(UiAct::Cc { id: c.id, input });
+    }
 }
 
 /// 本地玩家的档案：登录了是账号的角色，没登录是离线的。

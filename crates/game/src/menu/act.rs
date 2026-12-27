@@ -1,5 +1,6 @@
 //! 界面发来的动作怎么办，和界面手里的口子（openspec 变更 menu-actions D2、D3、D5）。
 
+use super::cc::CcInput;
 use super::pack::{self, PackAct, PackMenu};
 use super::{Container, Fx, HERE, SlotRef};
 use crate::access::{Any, EditWorld, Sight, edit};
@@ -65,6 +66,10 @@ pub enum UiAct {
     Fuel { item: BlockId, max: bool },
     /// 按着 Caps Lock 把手上的热食并到这一格上（HotFoodMerge）。
     HotMerge(i16),
+    /// 对编号是 `id` 的 CC 电脑做的。
+    Cc { id: u32, input: CcInput },
+    /// 整页的界面关了。只有联机时发，服务端记着的那一页跟着清掉。
+    ClosePage,
 }
 
 /// 动作处理完，要界面一侧做的。
@@ -310,6 +315,14 @@ impl Game {
                 self.menu_effects(std::mem::take(&mut p.fx), w);
                 self.pack = Some(p).filter(|_| !close);
             }
+            UiAct::Cc { id, input } => {
+                if let Some(cc) = self.lv.cc.as_ref()
+                    && let Some(a) = cc.alive.get(&id)
+                {
+                    input.run(&cc.host, id, a.kind);
+                }
+            }
+            UiAct::ClosePage => {}
             UiAct::PackInteract { pos, face } => {
                 let mut any = false;
                 for at in pack_work::worn(&self.inv) {

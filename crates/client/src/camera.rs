@@ -230,6 +230,7 @@ impl Controller {
         }
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.screens.shadow(&mut self.game);
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }

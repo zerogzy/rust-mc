@@ -143,6 +143,8 @@ pub struct ServerConfig {
     pub ws: Option<WsBind>,
     /// 连接数上限（含内存通道的）。超过的在握手时得到 `Full`。
     pub max_connections: usize,
+    /// 一个地址（认过代理的）最多几条连接，超过的也得到 `Full`；None 不限。内存通道没有地址，不算。
+    pub max_connections_per_ip: Option<usize>,
     /// 同时在握手的上限，超过的直接断开。
     pub max_handshakes: usize,
     pub handshake_timeout: Duration,
@@ -157,6 +159,7 @@ impl ServerConfig {
             quic: None,
             ws: None,
             max_connections: 128,
+            max_connections_per_ip: None,
             max_handshakes: 64,
             handshake_timeout: Duration::from_secs(5),
         }
