@@ -1,6 +1,9 @@
-//! 控制台显示的中文。服务器没有语言文件（官方的只有客户端读），命令的反馈在这里有一份自己写的。
+//! 控制台和日志显示的中文。官方的语言文件由程序读好传进来（`WorldSetup::words`），本机没有时，管理命令的反馈
+//! 在这里有一份自己写的。
 
+use game::command::fill;
 use sim::hooks::command::Text;
+use std::collections::HashMap;
 
 /// 语言键和怎么说，`{}` 依次是参数。
 const WORDS: &[(&str, &str)] = &[
@@ -16,6 +19,14 @@ const WORDS: &[(&str, &str)] = &[
     ("argument.player.entities", "这里只能选玩家，选择器会选到别的"),
     ("argument.player.unknown", "没有这个玩家"),
     ("chat.type.admin", "[{}: {}]"),
+    ("chat.type.advancement.challenge", "{} 完成了挑战 {}"),
+    ("chat.type.advancement.goal", "{} 达成了目标 {}"),
+    ("chat.type.advancement.task", "{} 取得了进度 {}"),
+    ("chat.type.announcement", "[{}] {}"),
+    ("chat.type.emote", "* {} {}"),
+    ("chat.type.team.sent", "-> {} <{}> {}"),
+    ("chat.type.team.text", "{} <{}> {}"),
+    ("chat.type.text", "<{}> {}"),
     ("command.context.here", "<--[这里]"),
     ("command.exception", "{}"),
     ("command.expected.separator", "两个参数之间要有空格"),
@@ -73,22 +84,26 @@ const WORDS: &[(&str, &str)] = &[
     ("permissions.requires.player", "这条命令要由玩家执行"),
 ];
 
-pub fn show(text: &Text) -> String {
-    text.render(&translate)
+/// 语言键和怎么说，参数写成 `%s`。
+pub type Words = HashMap<String, String>;
+
+/// 官方语言文件里的，加上这里自己写的（两边都有时用这里的）。
+pub fn with_ours(mut official: Words) -> Words {
+    official.extend(WORDS.iter().map(|(key, text)| (key.to_string(), text.replace("{}", "%s"))));
+    official
+}
+
+pub fn show(words: &Words, text: &Text) -> String {
+    text.render(&|key, args| translate(words, key, args))
 }
 
 /// 表里没有的写成 `键[参数, 参数]`，和日志里别的文字一样。
-pub fn translate(key: &str, args: &[String]) -> String {
-    let Some((_, words)) = WORDS.iter().find(|w| w.0 == key) else {
-        return if args.is_empty() { key.to_owned() } else { format!("{key}[{}]", args.join(", ")) };
-    };
-    let mut parts = words.split("{}");
-    let mut out = parts.next().unwrap_or_default().to_owned();
-    for (i, part) in parts.enumerate() {
-        out.push_str(args.get(i).map_or("", String::as_str));
-        out.push_str(part);
+fn translate(words: &Words, key: &str, args: &[String]) -> String {
+    match words.get(key) {
+        Some(text) => fill(text.clone(), args),
+        None if args.is_empty() => key.to_owned(),
+        None => format!("{key}[{}]", args.join(", ")),
     }
-    out
 }
 
 #[cfg(test)]
@@ -99,7 +114,8 @@ mod tests {
     fn fills_arguments_in_order() {
         let reason = Text::translatable("multiplayer.disconnect.banned.reason.default", &[]);
         let ban = Text::TranslatableWith { key: "commands.ban.success", args: vec![Text::literal("{}"), reason] };
-        assert_eq!(show(&ban), "封禁了 {}：被管理员封禁");
-        assert_eq!(translate("no.such.key", &["1".into(), "2".into()]), "no.such.key[1, 2]");
+        let words = with_ours(Words::new());
+        assert_eq!(show(&words, &ban), "封禁了 {}：被管理员封禁");
+        assert_eq!(translate(&words, "no.such.key",&["1".into(), "2".into()]), "no.such.key[1, 2]");
     }
 }

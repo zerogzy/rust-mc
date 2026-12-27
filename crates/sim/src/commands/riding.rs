@@ -7,7 +7,7 @@
 use super::entity::{self, EType, Entity, EntityId};
 use super::{Commands, Host};
 use crate::collide::{Aabb, Blocks, no_collision};
-use crate::mob::{Land, PLAYER};
+use crate::mob::{Land, is_player};
 use crate::place::{cw, from_yaw, vec};
 use crate::player::Pose;
 use glam::DVec3;
@@ -64,7 +64,10 @@ fn beside(host: &dyn Host, v: &Entity, rider: EntityId) -> Option<DVec3> {
     let around = [right, -right, right - forward, -right - forward, right + forward, forward - right, -forward, forward];
     // 宽、几种姿势的高（`getDismountPoses`：玩家站、蹲、趴，别的只有站）
     let (width, heights) = match rider {
-        EntityId::Player => (crate::player::WIDTH, [Pose::Standing, Pose::Crouching, Pose::Crawling].map(|p| host.player().height(p)).to_vec()),
+        EntityId::Player(n) => {
+            let me = host.body(n)?;
+            (crate::player::WIDTH, [Pose::Standing, Pose::Crouching, Pose::Crawling].map(|p| me.height(p)).to_vec())
+        }
         EntityId::Mob(n) => {
             let b = host.mobs().get(n)?.bbox();
             (b.max.x - b.min.x, vec![b.max.y - b.min.y])
@@ -93,8 +96,8 @@ impl Commands {
     /// `Entity.getVehicle`
     pub(crate) fn vehicle(&self, host: &dyn Host, id: EntityId) -> Option<EntityId> {
         self.rides(id).or_else(|| match id {
-            EntityId::Player => host.riding().map(EntityId::Mob),
-            EntityId::Mob(n) => host.mobs().get(n).map(|m| m.on).filter(|on| *on != 0 && *on != PLAYER).map(EntityId::Mob),
+            EntityId::Player(n) => host.ride_of(n).map(EntityId::Mob),
+            EntityId::Mob(n) => host.mobs().get(n).map(|m| m.on).filter(|on| *on != 0 && !is_player(*on)).map(EntityId::Mob),
             _ => None,
         })
     }
@@ -103,12 +106,12 @@ impl Commands {
     pub(crate) fn passengers(&self, host: &dyn Host, id: EntityId) -> Vec<EntityId> {
         let mut v = Vec::new();
         if let EntityId::Mob(n) = id {
-            v.extend((host.riding() == Some(n)).then_some(EntityId::Player));
+            v.extend(host.ids().into_iter().filter(|p| host.ride_of(*p) == Some(n)).map(EntityId::Player));
             v.extend(host.mobs().list.iter().filter(|m| m.on == n).map(|m| EntityId::Mob(m.id)));
         }
         v.extend(self.riding.iter().filter(|r| r.1 == id).map(|r| r.0));
         // 稳定排序：玩家提到最前，别的次序不变
-        v.sort_by_key(|e| *e != EntityId::Player);
+        v.sort_by_key(|e| !e.is_player());
         v
     }
 
@@ -124,7 +127,9 @@ impl Commands {
         if !there || entity::get(self, host, id).is_none() {
             return false;
         }
-        if id == EntityId::Player && matches!(vehicle, EntityId::Mob(n) if host.mount(n)) {
+        if let (true, EntityId::Mob(n)) = (id.is_player(), vehicle)
+            && entity::on(self, host, id, |_, host| host.mount(n))
+        {
             return true;
         }
         self.riding.push((id, vehicle));
@@ -137,7 +142,7 @@ impl Commands {
         let was = self.vehicle(host, id)?;
         self.riding.retain(|r| r.0 != id);
         match id {
-            EntityId::Player => host.unmount(),
+            EntityId::Player(_) => entity::on(self, host, id, |_, host| host.unmount()),
             EntityId::Mob(n) => host.with_mobs(&mut |mobs, _| {
                 if let Some(i) = mobs.find(n) {
                     mobs.list[i].on = 0;
@@ -153,9 +158,10 @@ impl Commands {
         if step && let Some(v) = entity::get(self, host, was) {
             let at = beside(host, &v, id).unwrap_or(v.pos.with_y(v.bbox.max.y));
             match id {
-                EntityId::Player => {
-                    let p = host.player_mut();
-                    (p.pos, p.old_pos, p.fall_distance) = (at, at, 0.0);
+                EntityId::Player(n) => {
+                    if let Some(p) = host.body_mut(n) {
+                        (p.pos, p.old_pos, p.fall_distance) = (at, at, 0.0);
+                    }
                 }
                 EntityId::Mob(n) => host.with_mobs(&mut |mobs, _| {
                     if let Some(i) = mobs.find(n) {
@@ -171,17 +177,18 @@ impl Commands {
 
     /// 玩家自己要下来（潜行）。
     pub fn step_off(&mut self, host: &mut dyn Host) {
-        self.dismount(host, EntityId::Player, true);
+        self.dismount(host, self.myself(), true);
     }
 
     /// 玩家坐到别的东西上、睡下、死了：命令骑的那条作废，人留在原地。
     pub fn unseat(&mut self) {
-        self.riding.retain(|r| r.0 != EntityId::Player);
+        let me = self.myself();
+        self.riding.retain(|r| r.0 != me);
     }
 
     /// 玩家骑着时身体该在哪；没骑着命令给的坐骑是 None。
     pub fn seat_of_player(&self, host: &dyn Host) -> Option<DVec3> {
-        let v = entity::get(self, host, self.rides(EntityId::Player)?)?;
+        let v = entity::get(self, host, self.rides(self.myself())?)?;
         Some(seat(&v) - DVec3::Y * PLAYER_HOOK)
     }
 
@@ -231,9 +238,10 @@ impl Commands {
 
     fn put(&mut self, host: &mut dyn Host, id: EntityId, at: DVec3) {
         match id {
-            EntityId::Player => {
-                let p = host.player_mut();
-                (p.pos, p.delta, p.fall_distance) = (at - DVec3::Y * PLAYER_HOOK, DVec3::ZERO, 0.0);
+            EntityId::Player(n) => {
+                if let Some(p) = host.body_mut(n) {
+                    (p.pos, p.delta, p.fall_distance) = (at - DVec3::Y * PLAYER_HOOK, DVec3::ZERO, 0.0);
+                }
             }
             EntityId::Mob(n) => host.with_mobs(&mut |mobs, _| {
                 let Some(i) = mobs.find(n) else { return };

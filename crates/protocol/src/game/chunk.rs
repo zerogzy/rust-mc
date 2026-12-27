@@ -212,12 +212,41 @@ fn chunk_body() -> impl StreamCodec<Value = ChunkBody> {
     )
 }
 
+game_packet! {
+    /// 世界的高度，和方块状态、群系的名字表（`world::wire::Names::pack`，已经压过）。进游戏后在第一列之前发一次。
+    /// 原版没有：两端的方块状态编号各排各的，靠它换算。
+    "rust_mc:level_names" ClientboundLevelNames {
+        min_y: i32 = VAR_INT,
+        height: i32 = VAR_INT,
+        names: Bytes = bytes(MAX_CHUNK_BUFFER),
+    }
+    size(p) { 16 + p.names.len() }
+}
+
 /// 还没编的一列大约多少字节：主世界平均十几 KB。
 const TYPICAL_CHUNK: usize = 16 << 10;
 
 game_packet! {
     /// 一整列的方块和群系。原版没有这个包：它的那个带光照，这里客户端自己算光照。
     "rust_mc:level_chunk" ClientboundLevelChunk {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
+}
+
+game_packet! {
+    /// 同一个进程里的玩家：区块数据的变化原样递过去（`Vec<world::chunks::Change>`）。只走内存连接，编不成字节。
+    "rust_mc:level_changes" ClientboundLevelChanges {
+        changes: ChunkBody = chunk_body(),
+    }
+}
+
+game_packet! {
+    /// 一列里变了的方块实体；列刚到时是这一列全部的（内容见 `server::sync::block_entity`）。原版放在整列的包里，之后
+    /// 一个一个发（`ClientboundBlockEntityData`）；这里整列编好的字节存着反复用，它变得勤，所以分开。
+    "rust_mc:block_entities" ClientboundBlockEntities {
         x: i32 = INT,
         z: i32 = INT,
         body: ChunkBody = chunk_body(),
@@ -281,7 +310,10 @@ game_packet! {
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundLevelChunkWithLight>(CHUNK.compress())
+        .add::<ClientboundLevelNames>(CHUNK.precompressed())
         .add::<ClientboundLevelChunk>(CHUNK.precompressed())
+        .add::<ClientboundLevelChanges>(CHUNK)
+        .add::<ClientboundBlockEntities>(CHUNK.compress())
         .add::<ClientboundChunkBatchStart>(CHUNK)
         .add::<ClientboundChunkBatchFinished>(CHUNK)
         .add::<ClientboundForgetLevelChunk>(CHUNK)
@@ -318,6 +350,9 @@ pub(super) fn samples() -> Vec<Sample> {
         }),
         s2c(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }),
         s2c(ClientboundLevelChunk { x: -3, z: 1_875_000, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00chunk")) }),
+        s2c(ClientboundLevelNames { min_y: -64, height: 384, names: Bytes::from_static(b"\x05\x00\x00\x00names") }),
+        s2c(ClientboundLevelChanges { changes: ChunkBody::received(Bytes::new()) }),
+        s2c(ClientboundBlockEntities { x: 7, z: -8, body: ChunkBody::received(Bytes::from_static(b"entities")) }),
         s2c(ClientboundChunkBatchStart { seq: 1 << 40 }),
         s2c(ClientboundChunkBatchFinished { batch_size: 9 }),
         c2s(ServerboundChunkBatchReceived { desired_chunks_per_tick: 3.5 }),
