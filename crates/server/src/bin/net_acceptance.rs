@@ -246,6 +246,17 @@ impl Client {
         self.until(&format!("手里的 {name}"), [0; 3], PATIENCE, |v| v["held"] == name)
     }
 
+    /// 拿一把新枪，装上弹。
+    fn load_gun(&mut self) -> Check {
+        // 副手拿着东西换不了弹；单人的测试世界里拿着
+        self.act("command item replace entity @s weapon.offhand with air")?;
+        self.act("command give @s ammo556 64")?;
+        self.act("command give @s ammo556 64")?;
+        self.hold(2, "m249")?;
+        // 刚拿出来、正在换的时候按键不算，所以按到做成为止
+        self.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))
+    }
+
     fn click(&mut self, at: [f64; 3], key: &str) -> Check {
         self.act(&format!("look {} {} {}", at[0], at[1], at[2]))?;
         self.act(key)
@@ -398,8 +409,45 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
     }
 
     let t = Instant::now();
-    let r = shoot(a, b, [20.5, y, 0.5]);
+    let r = shoot(a, b.as_deref_mut(), [20.5, y, 0.5]);
     report.note("开枪打得到", t, r);
+
+    if let Some(b) = b {
+        let t = Instant::now();
+        let r = duel(a, b, [30.5, y, 0.5]);
+        report.note("拿枪互相打得到", t, r);
+    }
+}
+
+/// 两个人隔六格站着，各拿一把装好弹的枪朝对方开，对方掉血。
+fn duel(a: &mut Client, b: &mut Client, from: [f64; 3]) -> Check {
+    let to = [from[0], from[1], from[2] + 6.0];
+    for (c, at) in [(&mut *a, from), (&mut *b, to)] {
+        c.stand(at, "survival")?;
+        // 几发就打得死人，后一个人要活着开枪
+        c.act("command effect give @s resistance 600 3")?;
+        c.load_gun()?;
+    }
+    fire(a, b, to)?;
+    fire(b, a, from)
+}
+
+/// `a` 朝站在 `at` 的 `b` 开枪，直到 `b` 掉血。
+fn fire(a: &mut Client, b: &mut Client, at: [f64; 3]) -> Check {
+    // 和平难度会回血，先等前面挨的打回满
+    b.until("满血", [0; 3], 2 * PATIENCE, |v| v["health"].as_f64().is_some_and(|h| h >= 20.0))?;
+    let end = Instant::now() + 2 * PATIENCE;
+    loop {
+        a.act(&format!("look {} {} {}", at[0], at[1] + 1.0, at[2]))?;
+        a.act("press attack 4")?;
+        let v = b.ask("state 0 0 0", PATIENCE)?;
+        if v["health"].as_f64().is_some_and(|h| h < 20.0) {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            return Err(format!("{} 开了二十秒枪，{} 没掉血，现在是 {v}", a.name, b.name));
+        }
+    }
 }
 
 /// `a` 从 `from` 往南按住 `keys` 走三秒：服务器一次都没有挪过他，走出去了，`b` 看到他停在同一处。
@@ -438,13 +486,7 @@ fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
     if let Some(b) = &mut b {
         b.until("一头牛", [0; 3], PATIENCE, cows(1))?;
     }
-    // 副手拿着东西换不了弹；单人的测试世界里拿着
-    a.act("command item replace entity @s weapon.offhand with air")?;
-    a.act("command give @s ammo556 64")?;
-    a.act("command give @s ammo556 64")?;
-    a.hold(2, "m249")?;
-    // 刚拿出来、正在换的时候按键不算，所以按到做成为止
-    a.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))?;
+    a.load_gun()?;
     // 牛挨了打会跑，每次对着它现在的位置
     let end = Instant::now() + 2 * PATIENCE;
     loop {
