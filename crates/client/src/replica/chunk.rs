@@ -19,6 +19,9 @@ const MAX_CHUNK: u32 = 1 << 26;
 /// 名字表来之前最多存几条改动。
 const MAX_EARLY: usize = 1 << 16;
 
+/// 最多留着几列：视距最大 32，算上外面多发的一圈（`View::contains`）再放宽一点。服务器离开视野的先卸再发新的，碰不到。
+pub(crate) const MAX_COLUMNS: usize = 71 * 71;
+
 type Col = (i32, i32);
 
 pub struct Chunks {
@@ -214,6 +217,9 @@ impl Chunks {
         let at = (c.x, c.z);
         let Some((height, names)) = &self.names else { return Err(WireError("没有名字表就来了区块".into())) };
         near(at)?;
+        if self.cols.len() >= MAX_COLUMNS && !self.cols.contains_key(&at) {
+            return Err(WireError(format!("服务器发来的区块超过 {MAX_COLUMNS} 列")));
+        }
         let (mut col, climate) = decode(c.body.bytes(), at, *height, names)?;
         self.inbox.column(at, &mut col);
         // 没确认的格子：记下新的，画面上还是自己改的

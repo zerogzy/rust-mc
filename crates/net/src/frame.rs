@@ -7,6 +7,8 @@ use crate::message::Message;
 
 /// 超过这么大的压缩、解压挪出异步线程做，不卡住别的连接。
 const HEAVY: usize = 32 * 1024;
+/// 不超过这么大的消息可以每条通道同时收一条；更大的整个连接一次只收一条上限那么多（openspec 变更 net-memory-limits）。
+pub(crate) const SMALL: usize = 64 * 1024;
 /// LZ4 的一个字节最多解出这么多。
 const MAX_RATIO: usize = 255;
 
