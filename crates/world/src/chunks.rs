@@ -651,6 +651,11 @@ impl ChunkStore {
         self.cols.get(&(cx, cz)).and_then(|s| s.data.clone())
     }
 
+    /// 这一列是不是用现在这组地物生成的：拿到同一个种子的人自己生成，得到的一样。
+    pub fn is_current(&self, c: (i32, i32)) -> bool {
+        self.generated.is_current(c)
+    }
+
     /// 有数据的全部列。
     pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), &Arc<Column>)> {
         self.cols.iter().filter_map(|(k, s)| Some((*k, s.data.as_ref()?)))

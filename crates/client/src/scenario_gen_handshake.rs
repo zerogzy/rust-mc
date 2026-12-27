@@ -17,6 +17,7 @@ use world::terrain_gen::Terrain;
 use world::Identifier;
 
 use crate::scenario_chunk_sync::{Stage, WAIT, nap, view};
+use crate::scenario_gen_delta::settle;
 use crate::scenario_remote_world::{Remote, TempDir};
 
 const RADIUS: i32 = 3;
@@ -71,7 +72,8 @@ fn 两边一样() {
     let mine = s.clients[0].replica.generator.terrain().expect("准备好了就有地形");
     assert_eq!(mine.stem(), s.store.terrain().stem());
     assert_eq!(s.clients[0].replica.unknown.len(), 0, "有不认的包：{:?}", s.clients[0].replica.unknown);
-    s.finish();
+    // 后面的列是他自己生成的，等齐了再比
+    settle(&mut s);
     s.same(0);
 }
 
@@ -118,11 +120,14 @@ fn jar_原版地形逐格相同() {
     let mut s = stage(terrain, here);
     s.server.chunks.offer = Some(Offer::new(recipe));
     wait(&mut s, "服务器知道他准备好了", |s| s.server.players[0].seen.chunk.generates);
-    s.finish();
+    settle(&mut s);
+    s.same(0);
     let c = &s.clients[0];
     let mine = c.replica.generator.terrain().unwrap();
     for at in [(0, 0), (-2, 1), (1, -2)] {
-        let (made, sent) = (mine.column(at.0, at.1, 0).unwrap(), c.replica.chunk.column(at.0, at.1).expect("收到了这一列"));
+        let made = mine.column(at.0, at.1, 0).unwrap();
+        // 和服务端世界里的比；手里的列可能就是自己生成的，不能拿来当标准
+        let sent = world::wire::settle(s.store.terrain(), at, &s.store.column(at.0, at.1).expect("服务端有这一列"));
         for (y, k) in made.height.ys().flat_map(|y| (0..256).map(move |k| (y, k))) {
             let (x, z) = (k & 15, k >> 4);
             assert_eq!(made.get(x, y, z), sent.get(x, y, z), "{at:?}：({x}, {y}, {z})");
