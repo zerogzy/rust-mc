@@ -1,0 +1,271 @@
+//! 展示框、盔甲架、落沙、点燃的 TNT、扔出去的瓶子、闪电、倒下的树、活塞推着的方块。照 `ServerEntity`，和生物走同样的包
+//! （openspec 变更 world-objects-sync）。编号见 `sim::object`。
+
+use super::entity::{Class, Track, remove, wire};
+use super::interest::{self, Interest};
+use crate::stack;
+use game::Game;
+use glam::{DVec3, IVec3};
+use protocol::game::entity::*;
+use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
+use sim::food::kt::Thrown;
+use sim::item::Slot;
+use sim::level::{Falling, Level, Moving, Tnt};
+use sim::object::Ident;
+use sim::things::{Frame, Stand};
+use sim::timber::Timber;
+use sim::weather::Bolt;
+use std::collections::HashMap;
+use std::sync::Arc;
+use world::BlockId;
+use world::blocks::reg;
+
+/// 状态的两项：全部；倒下的树倒了多少（格子太多，只在出现时发一次）。
+pub const ALL: u8 = 0;
+pub const ANGLE: u8 = 1;
+/// 一棵树最多多少格，读的时候防着乱写的数。
+const MAX_CELLS: usize = 1 << 17;
+
+/// 其中一个。次序就是 `add_entity` 的 `ty`。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Thing {
+    Frame(Frame),
+    Stand(Stand),
+    Falling(Falling),
+    Tnt(Tnt),
+    Thrown(Thrown),
+    Bolt(Bolt),
+    Timber(Timber),
+    Moving(IVec3, Moving),
+}
+
+/// 世界里现在有的，连同编号。先调 [`Level::name_objects`]。
+pub fn list(lv: &Level) -> impl Iterator<Item = (u32, Thing)> {
+    let k = &lv.objects;
+    let frames = lv.frames.iter().map(|f| (lv.frame_key(f), Thing::Frame(*f)));
+    let stands = lv.stands.iter().map(|s| (s.key, Thing::Stand(*s)));
+    let falling = lv.falling.iter().map(|f| (f.key, Thing::Falling(f.clone())));
+    let tnt = lv.tnt.iter().map(|t| (t.key, Thing::Tnt(t.clone())));
+    let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(*t)));
+    let bolts = lv.bolts.iter().map(|b| (k.get(Ident::Bolt(b.seed)), Thing::Bolt(b.clone())));
+    let timber = lv.timber.iter().map(|t| (k.get(Ident::Timber(t.id)), Thing::Timber(t.clone())));
+    let moving = lv.moving.iter().map(|(&p, m)| (k.get(Ident::Moving(p)), Thing::Moving(p, *m)));
+    frames.chain(stands).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
+}
+
+impl Thing {
+    fn ty(&self) -> u32 {
+        match self {
+            Thing::Frame(_) => 0,
+            Thing::Stand(_) => 1,
+            Thing::Falling(_) => 2,
+            Thing::Tnt(_) => 3,
+            Thing::Thrown(_) => 4,
+            Thing::Bolt(_) => 5,
+            Thing::Timber(_) => 6,
+            Thing::Moving(..) => 7,
+        }
+    }
+
+    /// 跟踪范围，单位是区块，照 `EntityType`。
+    fn range(&self) -> i32 {
+        match self {
+            Thing::Frame(_) | Thing::Stand(_) | Thing::Falling(_) | Thing::Tnt(_) => 10,
+            Thing::Thrown(_) => interest::SHOT,
+            Thing::Bolt(_) => 16,
+            // 原版没有，照上面的
+            Thing::Timber(_) => 10,
+            // 原版是方块实体，跟着区块走
+            Thing::Moving(..) => interest::PLAYER,
+        }
+    }
+
+    pub fn pos(&self) -> DVec3 {
+        match self {
+            Thing::Frame(f) => f.pos.as_dvec3(),
+            Thing::Stand(s) => s.pos,
+            Thing::Falling(f) => f.pos,
+            Thing::Tnt(t) => t.pos,
+            Thing::Thrown(t) => t.pos,
+            Thing::Bolt(b) => b.pos,
+            Thing::Timber(t) => t.pos,
+            Thing::Moving(p, _) => p.as_dvec3(),
+        }
+    }
+
+    /// 除了位置，看得见的都一样。
+    pub fn same(&self, o: &Thing) -> bool {
+        match (self, o) {
+            (Thing::Frame(a), Thing::Frame(b)) => a == b,
+            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear) == (b.yaw, b.gear),
+            (Thing::Falling(a), Thing::Falling(b)) => a.id == b.id,
+            (Thing::Tnt(a), Thing::Tnt(b)) => (a.fuse, a.barrel) == (b.fuse, b.barrel),
+            (Thing::Thrown(a), Thing::Thrown(b)) => (a.item, a.life) == (b.item, b.life),
+            (Thing::Bolt(a), Thing::Bolt(b)) => a.seed == b.seed,
+            (Thing::Timber(a), Thing::Timber(b)) => a.angle == b.angle && a.id == b.id,
+            (Thing::Moving(p, a), Thing::Moving(q, b)) => (p, a) == (q, b),
+            _ => false,
+        }
+    }
+
+    fn write(&self, lv: &Level) -> Vec<u8> {
+        let mut o = FriendlyByteBuf::new();
+        let slot = |o: &mut FriendlyByteBuf, s: &Slot| {
+            let i = s.as_ref().map_or(ItemStack::EMPTY, |s| stack::write(s, lv));
+            o.write_bytes(&stack::encode(&i));
+        };
+        match self {
+            Thing::Frame(f) => {
+                f.pos.to_array().into_iter().for_each(|x| o.write_var_int(x));
+                o.write_byte(f.dir as u8);
+                o.write_bool(f.glow);
+                o.write_byte(f.rot);
+                slot(&mut o, &f.item);
+            }
+            Thing::Stand(s) => {
+                o.write_float(s.yaw);
+                s.gear.iter().for_each(|s| slot(&mut o, s));
+            }
+            Thing::Falling(f) => o.write_var_int(f.id as i32),
+            Thing::Tnt(t) => {
+                o.write_var_int(t.fuse);
+                o.write_bool(t.barrel);
+            }
+            Thing::Thrown(t) => {
+                o.write_var_int(t.life as i32);
+                slot(&mut o, &Some(t.item));
+            }
+            Thing::Bolt(b) => o.write_var_long(b.seed as i64),
+            Thing::Timber(t) => {
+                t.dir.to_array().into_iter().chain([t.angle]).chain(t.hinge.to_array()).for_each(|x| o.write_double(x));
+                t.origin.to_array().into_iter().for_each(|x| o.write_var_int(x));
+                o.write_var_int(t.branches as i32);
+                o.write_var_int(t.cells.len() as i32);
+                for (c, id) in t.cells.iter() {
+                    c.to_array().into_iter().for_each(|x| o.write_var_int(x));
+                    o.write_var_int(*id as i32);
+                }
+            }
+            Thing::Moving(p, m) => {
+                p.to_array().into_iter().for_each(|x| o.write_var_int(x));
+                o.write_var_int(m.id as i32);
+                o.write_byte(m.dir as u8);
+                o.write_bool(m.extending);
+                o.write_bool(m.source);
+                o.write_float(m.progress);
+                o.write_float(m.old);
+            }
+        }
+        o.into_vec()
+    }
+}
+
+/// [`Thing`] 写的那一段读回来。`item` 把物品堆换成自己的。
+pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&ItemStack) -> Result<Slot, CodecError>) -> Result<Thing, CodecError> {
+    let i = &mut ByteReader::new(&v.value);
+    let cell = |i: &mut ByteReader| Ok::<_, CodecError>(IVec3::new(i.read_var_int()?, i.read_var_int()?, i.read_var_int()?));
+    let block = |i: &mut ByteReader| {
+        let n = i.read_var_int()?;
+        u32::try_from(n).ok().filter(|&n| (n as usize) < reg().states.len()).map(|n| n as BlockId).ok_or_else(|| CodecError::new(format!("没有编号是 {n} 的方块")))
+    };
+    let dir = |i: &mut ByteReader| i.read_byte().and_then(|d| if d < 6 { Ok(d as usize) } else { Err(CodecError::new(format!("没有第 {d} 个朝向"))) });
+    let (old, vel) = (pos, DVec3::ZERO);
+    Ok(match ty {
+        0 => Thing::Frame(Frame { pos: cell(i)?, dir: dir(i)?, glow: i.read_bool()?, rot: i.read_byte()? % 8, item: item(&ITEM_STACK.decode(i)?)? }),
+        1 => {
+            let yaw = i.read_float()?;
+            let mut gear = [None; 3];
+            for s in &mut gear {
+                *s = item(&ITEM_STACK.decode(i)?)?;
+            }
+            Thing::Stand(Stand { pos, old, vel, yaw, gear, hit: 0, on_ground: true, key })
+        }
+        2 => Thing::Falling(Falling { pos, old, vel, id: block(i)?, time: 0, fall: 0.0, key }),
+        3 => Thing::Tnt(Tnt { pos, old, vel, fuse: i.read_var_int()?, barrel: i.read_bool()?, key }),
+        4 => {
+            let life = i.read_var_int()? as u32;
+            let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("扔出去的是空的"))?;
+            Thing::Thrown(Thrown { pos, old, vel, item, life, by: 0, key })
+        }
+        5 => Thing::Bolt(Bolt::replica(pos, i.read_var_long()? as u64)),
+        6 => {
+            let mut f = [0.0; 7];
+            for x in &mut f {
+                *x = i.read_double()?;
+            }
+            let [dx, dy, dz, angle, hx, hy, hz] = f;
+            let (origin, branches) = (cell(i)?, i.read_var_int()? as usize);
+            let n = i.read_count_max(MAX_CELLS)?;
+            let cells = (0..n).map(|_| Ok((cell(i)?, block(i)?))).collect::<Result<Vec<_>, CodecError>>()?;
+            if branches == 0 || branches > n {
+                return Err(CodecError::new(format!("{n} 格的树有 {branches} 格枝干")));
+            }
+            Thing::Timber(Timber::replica(key, pos, DVec3::new(dx, dy, dz), angle, Arc::new(cells), branches, origin, DVec3::new(hx, hy, hz)))
+        }
+        7 => Thing::Moving(cell(i)?, Moving { id: block(i)?, dir: dir(i)?, extending: i.read_bool()?, source: i.read_bool()?, progress: i.read_float()?, old: i.read_float()? }),
+        _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
+    })
+}
+
+pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
+    ByteReader::new(&v.value).read_double()
+}
+
+struct Entry {
+    at: Track,
+    thing: Thing,
+    stamp: u32,
+}
+
+#[derive(Default)]
+pub struct Seen {
+    of: HashMap<i32, Entry>,
+    stamp: u32,
+}
+
+impl Seen {
+    pub fn tick(&mut self) {
+        self.of.values_mut().for_each(|e| e.at.since += 1);
+    }
+
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
+        self.stamp = self.stamp.wrapping_add(1);
+        let (stamp, lv) = (self.stamp, &game.lv);
+        for (key, thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
+            // 两次编号之间新来的，下一次再发
+            if key == 0 {
+                continue;
+            }
+            let id = wire(Class::Object, key);
+            let pos = thing.pos();
+            let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
+            let changed = match self.of.get_mut(&id) {
+                None => {
+                    let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
+                    let v = value(ALL, thing.write(lv));
+                    self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, stamp });
+                    Some(v)
+                }
+                Some(e) => {
+                    e.stamp = stamp;
+                    e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
+                    let v = (!e.thing.same(&thing)).then(|| match &thing {
+                        Thing::Timber(t) => {
+                            let mut o = FriendlyByteBuf::new();
+                            o.write_double(t.angle);
+                            value(ANGLE, o.into_vec())
+                        }
+                        t => value(ALL, t.write(lv)),
+                    });
+                    e.thing = thing;
+                    v
+                }
+            };
+            if let Some(v) = changed {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
+            }
+        }
+        remove(self.of.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
+    }
+}

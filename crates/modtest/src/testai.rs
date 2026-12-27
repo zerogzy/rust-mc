@@ -122,7 +122,15 @@ fn register(r: &mut Registrar) -> [EntityKey; 4] {
                 .save(|d, out| {
                     out.insert("Charge".into(), d.charge.into());
                 })
-                .read(|d, input| d.charge = input.get("Charge").and_then(serde_json::Value::as_i64).map_or(7, |n| n as i32)),
+                .read(|d, input| d.charge = input.get("Charge").and_then(serde_json::Value::as_i64).map_or(7, |n| n as i32))
+                .sync(
+                    |d, out| out.extend(d.charge.to_le_bytes()),
+                    |d, b| {
+                        if let Ok(b) = b.try_into() {
+                            d.charge = i32::from_le_bytes(b);
+                        }
+                    },
+                ),
         )
         .ai_step(|c| {
             if let Some(d) = c.data_mut::<TinkerData>() {

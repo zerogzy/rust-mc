@@ -354,6 +354,9 @@ impl Herd {
             if m.kind == Kind::Bee && place.is_none() {
                 continue; // 见 things.rs
             }
+            if m.invisible() {
+                continue;
+            }
             let pos = m.at(pt as f64);
             let rel = (pos - cam_pos).as_vec3();
             let d2 = rel.length_squared();
@@ -478,8 +481,8 @@ impl Herd {
 }
 
 /// 笼子里的鸡：画的时候当成站着不动的一只。
-pub fn caged(lv: &sim::level::Level, get: impl Fn(glam::IVec3) -> world::BlockId, cam: DVec3) -> Vec<Mob> {
-    let near = lv.entities.iter().filter(|(p, b)| b.items.len() == 3 && b.data[1] > 0 && p.as_dvec3().distance_squared(cam) < 4096.0);
+pub fn caged(seen: &crate::replica::block_entity::BlockEntities, get: impl Fn(glam::IVec3) -> world::BlockId, cam: DVec3) -> Vec<Mob> {
+    let near = seen.iter().filter(|(p, b)| b.items.len() == 3 && b.data[1] > 0 && p.as_dvec3().distance_squared(cam) < 4096.0);
     let one = |p: glam::IVec3| {
         let id = get(p);
         if sim::level::kind(id) != sim::level::Kind::Cage || !world::blocks::reg().is(id, "occupied", "true") {
@@ -495,7 +498,7 @@ pub fn caged(lv: &sim::level::Level, get: impl Fn(glam::IVec3) -> world::BlockId
         (m.yaw, m.yaw_o, m.head, m.head_o) = (yaw, yaw, yaw, yaw);
         Some(m)
     };
-    near.filter_map(|(&p, _)| one(p)).collect()
+    near.filter_map(|(p, _)| one(p)).collect()
 }
 
 fn wrap(a: f32) -> f32 {

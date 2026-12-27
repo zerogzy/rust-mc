@@ -1,5 +1,5 @@
 //! 聊天栏（原版 ChatComponent）和输入框（ChatScreen + CommandSuggestions）。
-//! 现在只有单人：打字显示在聊天栏里，“/”开头的是指令（见 chat_commands.rs）。
+//! 打的字和“/”开头的指令都发给服务端，显示的是收到的（见 chat_commands.rs、commands.rs）。
 
 use std::collections::VecDeque;
 use winit::keyboard::KeyCode;
@@ -100,6 +100,13 @@ impl Chat {
         hint(&mut t, names);
         self.open = Some(t);
         self.scroll = 0;
+    }
+
+    /// 服务端回答了补全：重算候选。正用 Tab 换着的不动。
+    pub fn refresh(&mut self, names: &dyn Fn(&str) -> Vec<String>) {
+        if let Some(t) = self.open.as_mut().filter(|t| !t.cycling) {
+            hint(t, names);
+        }
     }
 
     /// 输入框里按键。names = 能补全的：(第一个词 → 后面能接什么)。

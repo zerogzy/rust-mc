@@ -33,7 +33,7 @@ impl Commands {
             return;
         }
         let Some(e) = entity::get(self, host, t) else { return };
-        self.dismount(host, EntityId::Player, false);
+        self.dismount(host, self.myself(), false);
         let p = host.player_mut();
         (p.pos, p.old_pos, p.delta) = (e.pos, e.pos, DVec3::ZERO);
         host.teleported();

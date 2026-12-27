@@ -13,6 +13,7 @@ mod client;
 pub mod codec;
 mod component;
 mod connection;
+pub mod content;
 mod distributor;
 pub mod game;
 mod info;
@@ -29,9 +30,9 @@ mod uuid;
 /// 内容照哪个版本的原版，服务器列表里显示它。
 pub const GAME_VERSION: &str = "26.3";
 /// 协议的版本，包或者编码改得两边对不上时加一。
-pub const PROTOCOL_VERSION: i32 = 3;
+pub const PROTOCOL_VERSION: i32 = 16;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。
-pub const HANDSHAKE_VERSION: &str = "26.3/3";
+pub const HANDSHAKE_VERSION: &str = "26.3/16";
 
 pub use auth::{SessionJoiner, SessionVerifier, Unavailable};
 pub use buf::{ByteReader, CodecError, FriendlyByteBuf};
@@ -47,7 +48,7 @@ pub use info::{
 pub use negotiation::{ModDifference, ModInfo, NegotiableNetworkComponent, NegotiationFailure, negotiate};
 pub use packets::{ClientInformation, Protocols};
 pub use payload::{
-    AnyPayload, CustomPacketPayload, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
+    AnyPayload, CustomPacketPayload, HandlerFn, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
     RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError,
 };
 pub use registry::{

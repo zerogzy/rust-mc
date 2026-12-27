@@ -7,12 +7,12 @@ use crate::blockitem::Verts;
 use crate::modworld::{ModWorld, Mode};
 use glam::{DVec3, IVec3, Mat4};
 use modapi::client::block_entity::{BlockEntityRenderCtx, BlockEntityRenderers, VIEW_DISTANCE};
-use sim::level::Level;
+use sim::level::{BlockEntity, Level};
 use std::sync::Once;
 use world::BlockId;
 
 /// `get` 取方块，`light` 取 (天空光, 方块光)，`pt` 是这一帧在这一刻里的进度。没有模组注册渲染器时一次判断就返回。
-pub fn emit(out: &mut Verts, lv: &Level, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+pub fn emit<'a>(out: &mut Verts, lv: &Level, seen: impl Iterator<Item = (IVec3, &'a BlockEntity)>, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     let Some(list) = BlockEntityRenderers::of(&lv.hooks) else { return };
     static CHECK: Once = Once::new();
     CHECK.call_once(|| {
@@ -21,7 +21,7 @@ pub fn emit(out: &mut Verts, lv: &Level, get: impl Fn(IVec3) -> BlockId, cam: DV
         }
     });
     let mut w = ModWorld { verts: out, mode: Mode::Layer, cam_pos: cam };
-    for (&pos, be) in &lv.entities {
+    for (pos, be) in seen {
         if (pos.as_dvec3() + 0.5).distance_squared(cam) >= VIEW_DISTANCE * VIEW_DISTANCE {
             continue;
         }

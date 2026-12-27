@@ -26,10 +26,10 @@ fn vanilla_fog(mode: i32, scale: f32) -> VFog {
     var f: VFog;
     let view_blocks = frame.env[10].x;
     let reach = max(frame.env[10].z, view_blocks);
-    // 雾用的“渲染距离”。超视距时环境雾按 32 区块时原版的比例放大到远景最远处。
+    // 雾用的“渲染距离”。超视距时环境雾按 32 区块时原版的比例放大到远景最远处；没有远景（env[10].z 是 0）就照原版。
     var rd = view_blocks;
     var env_k = 1.0;
-    if mode == 1 {
+    if mode == 1 && frame.env[10].z > 0.0 {
         rd = reach;
         env_k = reach / 512.0;
     }

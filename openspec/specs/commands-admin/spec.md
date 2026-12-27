@@ -157,7 +157,7 @@
 
 ### Requirement: kick 命令
 
-`kick <玩家> [原因]` SHALL 断开选中的在线玩家，返回踢了几个。
+`kick <玩家> [原因]` SHALL 断开选中的在线玩家，返回踢了几个。选择器的条件照 `commands-core`「命令够得着每个在线的玩家」。
 
 #### Scenario: 带原因
 
@@ -181,8 +181,8 @@
 
 #### Scenario: 要看位置的条件
 
-- **WHEN** Alice、Bob 在线，管理员 Bob 发 `kick @a[distance=..5]`
-- **THEN** 他收到一行报错，没有人被踢
+- **WHEN** Alice、Bob 在线，相隔 100 格，管理员 Bob 发 `kick @a[distance=1..]`
+- **THEN** Alice 被断开，Bob 还在线
 
 ### Requirement: whitelist 命令
 
@@ -329,7 +329,7 @@
 
 ### Requirement: 控制台执行命令
 
-专用服务器的控制台 SHALL 以 4 级执行命令，开头的 `/` 可有可无，输出用中文。世界接进来之前，要用到世界的命令 MUST 不执行。
+专用服务器的控制台 SHALL 以 4 级执行命令，开头的 `/` 可有可无，输出用中文。要用到世界的命令 SHALL 作用在服务器开着的世界上。
 
 #### Scenario: 开头的斜杠
 
@@ -338,8 +338,13 @@
 
 #### Scenario: 用到世界的命令
 
-- **WHEN** 控制台执行 `time set day`
-- **THEN** 输出一行说要等世界接进来，服务器照常运行
+- **WHEN** 控制台执行 `time set 1000`
+- **THEN** 世界时间变成 1000，输出一行，里面有 1000
+
+#### Scenario: 说给所有人的话
+
+- **WHEN** Alice、Bob 在线，控制台执行 `say 你好`
+- **THEN** 两人都收到一行，里面有 `你好`；日志里也有
 
 #### Scenario: 写错了
 

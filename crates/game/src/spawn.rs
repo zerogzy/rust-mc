@@ -122,6 +122,17 @@ pub struct Search {
     tried: i32,
     /// 出生半径（规则 `respawn_radius`）。
     radius: i32,
+    /// 高度还不知道：那一列加载好了先落到地面上。
+    drop: bool,
+}
+
+/// 世界出生点在世界边界外面时换成边界的中心，高度不管。
+pub fn inside(p: IVec3, border: &sim::border::Border) -> IVec3 {
+    if border.bounds().has_block(p) {
+        return p;
+    }
+    let (x, z) = border.center();
+    IVec3::new(x.floor() as i32, p.y, z.floor() as i32)
 }
 
 /// 半径是 `radius` 时的边长、候选数、每次跳过几个（和候选数互质，每个恰好轮到一次）。
@@ -145,13 +156,35 @@ impl Search {
 
     /// 同 [`Self::new`]，半径照规则 `respawn_radius`。
     pub fn within(center: IVec3, random: i32, radius: i32) -> Self {
-        // 原版还拿世界边界的距离限一次（`PlayerSpawnFinder`），所以再大也不超过世界的半边长
         let radius = radius.clamp(0, 29_999_984);
-        Self { center, offset: random.rem_euclid(layout(radius).1), tried: 0, radius }
+        Self { center, offset: random.rem_euclid(layout(radius).1), tried: 0, radius, drop: false }
+    }
+
+    /// 同 [`Self::within`]，不出世界边界：`center` 在外面时改成边界中心那一列的地面（`getWorldBorderAdjustedRespawnData`），
+    /// 半径不超过它到边界的距离，最少 1（`PlayerSpawnFinder.findSpawn`）。
+    pub fn inside(center: IVec3, random: i32, radius: i32, border: &sim::border::Border) -> Self {
+        let edge = border.bounds();
+        let at = inside(center, border);
+        let left = edge.distance(at.x as f64, at.z as f64).floor() as i32;
+        let radius = if left <= 1 { 1 } else { radius.max(0).min(left) };
+        Self { drop: at != center, ..Self::within(at, random, radius) }
     }
 
     /// 接着找。None = 要看的列还没加载，下一帧再来。
     pub fn run(&mut self, w: &impl Blocks) -> Option<DVec3> {
+        if self.drop {
+            let IVec3 { x, z, .. } = self.center;
+            if !w.column_loaded(x, z) {
+                return None;
+            }
+            // 高度图 MOTION_BLOCKING
+            let blocks = |y: &i32| {
+                let s = reg().state(w.block(x, *y, z));
+                s.flag(flag::BLOCKS_MOTION) || s.fluid != 0
+            };
+            self.center.y = w.height().ys().rev().find(blocks).map_or(w.height().min_y(), |y| y + 1);
+            self.drop = false;
+        }
         let (side, candidates, stride) = layout(self.radius);
         while self.tried < candidates {
             let i = (self.offset as i64 + stride as i64 * self.tried as i64) % candidates as i64;

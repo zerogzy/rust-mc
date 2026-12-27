@@ -58,7 +58,7 @@ struct Ui {
 impl Ui {
     /// 标题界面，装了 `real_earth`。
     fn title() -> Self {
-        testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
+        crate::testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
         let mods = modlist::selected(Some(&["real_earth"])).unwrap_or_else(|e| panic!("模组列表里应有 real_earth：{e}"));
         let hooks = build(&mods, &Env::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
         let mut g = Gui::new(None, None, "zh_cn");
@@ -387,7 +387,7 @@ fn without_real_earth() {
 /// earth-mod / 老世界 / 打开再存
 #[test]
 fn old_world_opens_and_saves_as_before() {
-    testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
+    crate::testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
     let root = TempRoot(testkit::temp_root("earth-old"));
     write_old(&root.0);
     let before = world_json(&root.0);
@@ -419,7 +419,7 @@ fn old_world_needs_the_mod() {
     // 另开一个线程装着 real_earth 造存档、玩一次：同一个存档装着就打得开，下面打不开只因为没装
     std::thread::scope(|s| {
         let made = s.spawn(|| {
-            testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
+            crate::testkit::real_earth(Stub::flat(TOP, world::STONE, "Cfb"), None);
             write_old(&root.0);
             let mut w = World::open(&root.0);
             w.place();
