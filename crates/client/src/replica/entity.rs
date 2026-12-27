@@ -270,8 +270,8 @@ impl Entities {
             (Class::Mob, id) => self.mobs.find(id).ok().map(|i| &mut self.mobs.bodies[i]),
             (Class::Drop, id) => self.drops.find(id).ok().map(|i| &mut self.drops.bodies[i]),
             (Class::Shot, id) => self.shots.find(id).ok().map(|i| &mut self.shots.bodies[i]),
-            // 物件归 `replica::object`
-            (Class::Object | Class::Knot, _) => None,
+            // 物件归 `replica::object`，展示实体归 `replica::display`
+            (Class::Object | Class::Knot | Class::Display, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
@@ -324,7 +324,7 @@ impl Entities {
                     }
                     (Class::Drop, id) => self.drops.remove(id),
                     (Class::Shot, id) => self.shots.remove(id),
-                    (Class::Object | Class::Knot, _) => {}
+                    (Class::Object | Class::Knot | Class::Display, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
             }
@@ -366,7 +366,7 @@ impl Entities {
             // 是什么物品跟着在 `set_entity_data` 里
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
             (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
-            (Class::Object | Class::Knot, _) => {}
+            (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
     }
@@ -397,7 +397,7 @@ impl Entities {
                 }
             }
             // 飞着的东西没有状态
-            (Class::Shot | Class::Object | Class::Knot, _) => {}
+            (Class::Shot | Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())
