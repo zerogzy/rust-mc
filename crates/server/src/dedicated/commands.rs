@@ -1,7 +1,6 @@
 //! 专用服务器接命令引擎（openspec 变更 commands-admin，design.md D6）：控制台和玩家发的命令都从这里走。
 
 use protocol::game::commands::ClientboundTransfer;
-use protocol::game::entity::ClientboundEntityEvent;
 use protocol::{GameProfile, Uuid, is_valid_player_name};
 use sim::commands::{Ban, NameAndId, Outcome, ServerHost};
 use sim::gamerules::Rule;
@@ -13,18 +12,11 @@ use super::{DedicatedServer, Online, State, query};
 use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
 use crate::properties::DedicatedServerProperties;
+use crate::sync::own::{permission, permission_event};
 use crate::words::{self, Words};
-
-/// `entity_event` 里 0 级的编号，后面依次是 1～4 级（`PlayerList.sendPlayerPermissionLevel`）。
-const PERMISSION_EVENT: u8 = 24;
 
 /// 玩家发 `stop` 后隔这么久才停：断开时还在排队的话会被丢掉，要让他先收到反馈。
 const STOP_NOTICE: Duration = Duration::from_millis(250);
-
-pub(super) fn permission(level: u8) -> PermissionLevel {
-    use PermissionLevel::*;
-    [All, Moderators, Gamemasters, Admins, Owners][level.min(4) as usize]
-}
 
 /// 出错的那句和出错的位置写成一行，别的一条一行。
 fn console_lines(words: &Words, out: &Outcome) -> Vec<String> {
@@ -158,8 +150,8 @@ impl State {
     /// 告诉这个人他是几级（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。能用的命令由 `sync::commands` 发。
     pub(super) fn send_permission_level(&mut self, id: Uuid) {
         let Some(p) = self.online.iter().find(|p| p.profile.id == id) else { return };
-        let level = self.player_list.permission_level(&p.profile).min(4);
-        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.id as i32, event_id: PERMISSION_EVENT + level });
+        let level = permission(self.player_list.permission_level(&p.profile));
+        let _ = p.connection.send(permission_event(p.id, level));
     }
 
     pub(super) fn permission_of(&mut self, who: &GameProfile) -> PermissionLevel {
