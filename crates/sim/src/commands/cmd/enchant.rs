@@ -26,7 +26,7 @@ fn enchant(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let single = targets.len() == 1;
     let mut tally = Tally::default();
     for who in targets {
-        let living = matches!(who, EntityId::Player | EntityId::Mob(_));
+        let living = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
         let held = if living { entity_item(c, who, MAIN_HAND).flatten() } else { None };
         let done = held.and_then(|i| book.loot.enchant(&book, &i, &id, level));
         match (held, done) {

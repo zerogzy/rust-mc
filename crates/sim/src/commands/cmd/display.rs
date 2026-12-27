@@ -7,7 +7,7 @@ use crate::commands::component::COLORS;
 use crate::commands::display::{DEFAULT_STYLE, ICON, Stopwatch};
 use crate::commands::entity::EntityId;
 use crate::commands::err;
-use crate::commands::exec::{Ctx, Run, Tally, Who};
+use crate::commands::exec::{Ctx, Run};
 use crate::commands::nbt::{Compound, Tag};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -81,7 +81,7 @@ fn waypoint() -> Node {
 
 fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
     const DIMENSION: &str = "minecraft:overworld";
-    let all = c.cmds.transmitters(c.host.player(), c.host.slot(crate::commands::ARMOR_SLOT), c.host.mobs());
+    let all = c.cmds.transmitters(c.host);
     if all.is_empty() {
         c.success(s, "commands.waypoint.list.empty", &[DIMENSION]);
         return Ok(0);
@@ -94,7 +94,7 @@ fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
 /// 改这个活物的图标（`mutateIcon`）；改回默认的样子就不留这个键。
 fn edit(c: &mut Ctx, s: &Source, a: &Args, f: impl FnOnce(&mut Compound)) -> Res<()> {
     let id = c.entity(s, a.target("waypoint")?)?;
-    if !matches!(id, EntityId::Player | EntityId::Mob(_)) {
+    if !matches!(id, EntityId::Player(_) | EntityId::Mob(_)) {
         return Err(err("argument.waypoint.invalid", &[]));
     }
     let extra = c.cmds.extra.entry(id).or_default();
@@ -153,44 +153,43 @@ fn post_effect() -> Node {
         .then(one("remove", remove_effect))
 }
 
-/// 改好了反馈，没改成报 `failed`（`CommandResponseTracker`）。
-fn respond(c: &mut Ctx, s: &Source, done: bool, failed: &'static str, keys: [&'static str; 2], id: Option<&str>) -> Res<i32> {
-    let mut t = Tally::default();
-    t.add(Who::Entity(EntityId::Player), done as i32);
-    t.send(c, s, Some(failed), keys, |who, _| id.map(str::to_string).into_iter().chain([who.to_string()]).collect())
+/// 逐人改他的那几个效果，`f` 返回改没改成；改好了反馈，一个也没改成报 `failed`（`CommandResponseTracker`）。
+fn change(c: &mut Ctx, s: &Source, a: &Args, failed: &'static str, keys: [&'static str; 2], id: Option<&str>, f: impl Fn(&mut Vec<String>) -> bool) -> Res<i32> {
+    let who = c.players(s, a.target("targets")?)?;
+    let tally = c.each(&who, |c| Ok(f(&mut c.cmds.display.effects) as i32))?;
+    tally.send(c, s, Some(failed), keys, |who, _| id.map(str::to_string).into_iter().chain([who.to_string()]).collect())
 }
 
 fn add_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
     let id = a.str("posteffect")?;
-    let new = !c.cmds.display.effects.iter().any(|e| e == id);
-    if new {
-        c.cmds.display.effects.push(id.into());
-    }
     let keys = ["commands.posteffect.add.success.single", "commands.posteffect.add.success.multiple"];
-    respond(c, s, new, "commands.posteffect.add.failed", keys, Some(id))
+    change(c, s, a, "commands.posteffect.add.failed", keys, Some(id), |have| {
+        let new = !have.iter().any(|e| e == id);
+        if new {
+            have.push(id.into());
+        }
+        new
+    })
 }
 
 fn clear_effects(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
-    let some = !std::mem::take(&mut c.cmds.display.effects).is_empty();
     let keys = ["commands.posteffect.clear.success.single", "commands.posteffect.clear.success.multiple"];
-    respond(c, s, some, "commands.posteffect.clear.failed", keys, None)
+    change(c, s, a, "commands.posteffect.clear.failed", keys, None, |have| !std::mem::take(have).is_empty())
 }
 
 fn remove_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
     let id = a.str("posteffect")?;
-    let before = c.cmds.display.effects.len();
-    c.cmds.display.effects.retain(|e| e != id);
-    let gone = c.cmds.display.effects.len() < before;
     let keys = ["commands.posteffect.remove.success.single", "commands.posteffect.remove.success.multiple"];
-    respond(c, s, gone, "commands.posteffect.remove.failed", keys, Some(id))
+    change(c, s, a, "commands.posteffect.remove.failed", keys, Some(id), |have| {
+        let before = have.len();
+        have.retain(|e| e != id);
+        have.len() < before
+    })
 }
 
 fn list_effects(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("target")?)?;
-    let (me, all) = (c.name(EntityId::Player), c.cmds.display.effects.clone());
+    let who = c.player(s, a.target("target")?)?;
+    let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone()));
     if all.is_empty() {
         c.success(s, "commands.posteffect.list.empty", &[&me]);
     } else {

@@ -12,7 +12,9 @@ use crate::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub use crate::chunks::{Change, ChunkStore, ColumnEdits, Columns, RETRY, opened};
+use crate::wire::View;
+
+pub use crate::chunks::{Center, Change, ChunkStore, ColumnEdits, Columns, RETRY, opened};
 pub use crate::lights::{LIGHT_WINDOW, Lights, in_light_window};
 pub use crate::mesher::{Event, Mesher};
 
@@ -23,12 +25,34 @@ pub struct Streamer {
     /// 数据的变化由调用方从 `store.out` 取走、经连接递给客户端，再用 [`Self::receive`] 交回来（游戏里就是这样，
     /// openspec 变更 chunk-replica）。false = 在这里直接转手。
     pub wired: bool,
+    /// 局域网来客各在哪：他们周围也加载、也算光照，网格不管（openspec 变更 lan-guests）。
+    pub others: Vec<Center>,
+    had_others: bool,
+    lit_directly: bool,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let height = terrain.height();
-        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools), wired: false }
+        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools), wired: false, others: Vec::new(), had_others: false, lit_directly: false }
+    }
+
+    /// 有来客时，本人周围的那一片（加载着的不会更远）；没有来客是 None，加载着的都是本人的。
+    pub fn near(&self) -> Option<View> {
+        let center = self.store.center().filter(|_| !self.others.is_empty())?;
+        Some(View { center, radius: self.store.view() + 2 })
+    }
+
+    /// 取走 `store.out` 之前调：有来客时递给本人的只是一部分，光照直接看全部的变化，接着的那次 [`Self::receive`]
+    /// 不再看。来客刚走光的那一次也这样：他周围卸掉的列不会递过来。
+    pub fn light_others(&mut self) {
+        let now = !self.others.is_empty();
+        self.lit_directly = std::mem::replace(&mut self.had_others, now) || now;
+        if self.lit_directly {
+            for change in &self.store.out {
+                self.lights.apply(change, &self.store);
+            }
+        }
     }
 
     /// 连着别的服务器：数据只由 [`Self::receive`] 收，自己不生成、不卸（openspec 变更 remote-world）。
@@ -48,12 +72,25 @@ impl Streamer {
 
     /// 数据那一半发生的事递给光照和网格，算好的光照递给网格。
     pub fn receive(&mut self, changes: impl IntoIterator<Item = Change>) {
+        let direct = std::mem::take(&mut self.lit_directly);
         for change in changes {
             if self.store.receives {
                 self.store.accept(&change);
             }
-            self.lights.apply(&change, &self.store);
+            if !direct {
+                self.lights.apply(&change, &self.store);
+                self.mesh.apply(change);
+                continue;
+            }
+            // 来客周围的列早就算过光照，现在才到本人手里：算好的补给网格
+            let lit = match &change {
+                Change::Load(c, _) => self.lights.lit(*c),
+                _ => None,
+            };
             self.mesh.apply(change);
+            if let Some(lit) = lit {
+                self.mesh.light(lit);
+            }
         }
         self.relay_lights();
     }
@@ -74,12 +111,16 @@ impl Streamer {
 
     /// 每帧的前一半：收生成好的列，补没有的，卸出了范围的。
     pub fn update_data(&mut self, cam_col: (i32, i32), speed: (f64, f64)) {
-        self.store.update(cam_col, speed);
+        let mut centers = vec![Center { col: cam_col, speed }];
+        centers.extend(&self.others);
+        self.store.update_all(&centers);
     }
 
     /// 每帧的后一半：光照和网格。
     pub fn update_view(&mut self, cam_col: (i32, i32), speed: (f64, f64)) {
-        self.lights.update(cam_col, &self.store);
+        let mut centers = vec![cam_col];
+        centers.extend(self.others.iter().map(|c| c.col));
+        self.lights.update_all(&centers, &self.store);
         self.relay_lights();
         self.mesh.update(cam_col, speed);
     }
@@ -140,6 +181,11 @@ impl Streamer {
     /// 这一格先别画进网格（true），或者放回去。
     pub fn hide(&mut self, p: [i32; 3], hide: bool) {
         self.mesh.hide(p, hide);
+    }
+
+    /// 这一格画成别的方块，见 [`Mesher::cover`](crate::mesher::Mesher::cover)。
+    pub fn cover(&mut self, p: [i32; 3], id: Option<BlockId>) {
+        self.mesh.cover(p, id);
     }
 
     /// 换一批强制加载的列；不再强制、又在视距外的卸掉。

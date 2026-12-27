@@ -1,0 +1,160 @@
+//! 场景测试：移动由客户端算的玩家，服务端这边怎么走、怎么拉回（openspec 变更 prediction-move，
+//! `specs/player-movement/spec.md`）。两端一起的在 `crates/client/src/scenario_player_movement.rs`。
+
+use game::access::EditWorld;
+use game::walk::{Place, Report};
+use game::{Game, NoHost};
+use glam::DVec3;
+use sim::Blocks;
+use sim::gamerules::Rule;
+use sim::player::GameMode;
+use world::{AIR, BlockId, STONE};
+
+/// y < 64 是石头；x = 5 是一堵 3 格高的墙。
+pub(crate) struct Walled;
+
+impl Blocks for Walled {
+    fn block(&self, x: i32, y: i32, _: i32) -> BlockId {
+        if y < 64 || x == 5 && y < 67 { STONE } else { AIR }
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Walled {
+    fn apply(&mut self, _: &[([i32; 3], BlockId)]) -> bool {
+        false
+    }
+    fn roof(&self, _: i32, _: i32) -> i32 {
+        64
+    }
+}
+
+const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+
+struct Stage {
+    g: Game,
+    /// 客户端照做过的最后一次传送。
+    teleport: i32,
+    seq: i32,
+}
+
+impl Stage {
+    /// 生存模式，落了脚，进来时的第一次传送已经照做。
+    fn new() -> Stage {
+        let mut g = Game::new(FEET, GameMode::Survival);
+        g.player.on_ground = true;
+        g.spawned = true;
+        g.walks = Some(Default::default());
+        let mut s = Stage { g, teleport: 0, seq: 0 };
+        let out = s.tick();
+        assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == FEET), "进来先告诉他在哪：{out:?}");
+        s
+    }
+
+    /// 走一刻；传送照做。
+    fn tick(&mut self) -> Vec<Place> {
+        self.g.tick_all(&mut Walled, &mut [] as &mut [(u32, NoHost)]);
+        let out = std::mem::take(&mut self.g.walks.as_mut().unwrap().out);
+        for c in &out {
+            self.teleport = c.id;
+        }
+        out
+    }
+
+    fn step(&mut self, pos: DVec3) -> Report {
+        self.seq += 1;
+        Report { teleport: Some(self.teleport), seq: Some(self.seq), pos: Some(pos), turn: Some([0.0; 2]), on_ground: true, horizontal_collision: false }
+    }
+
+    fn send(&mut self, r: Report) {
+        self.g.walks.as_mut().unwrap().report(r);
+    }
+}
+
+fn along(x: f64) -> DVec3 {
+    FEET.with_x(x)
+}
+
+// player-movement / 移动由客户端算 / 丢了一些
+#[test]
+fn 丢了一些() {
+    let mut s = Stage::new();
+    for t in 1..=60 {
+        let r = s.step(FEET - DVec3::X * 0.28 * t as f64);
+        if t % 3 == 0 {
+            s.send(r);
+        }
+        assert_eq!(s.tick(), [], "第 {t} 刻拉回了");
+    }
+    assert_eq!(s.g.player.pos, FEET - DVec3::X * 0.28 * 60.0);
+}
+
+// player-movement / 移动由客户端算 / 晚到的旧包
+#[test]
+fn 晚到的旧包() {
+    let mut s = Stage::new();
+    let steps: Vec<Report> = (1..=5).map(|t| s.step(along(0.5 + 0.2 * t as f64))).collect();
+    for i in [0, 1, 2, 4] {
+        s.send(steps[i].clone());
+    }
+    assert_eq!(s.tick(), []);
+    s.send(steps[3].clone());
+    assert_eq!(s.tick(), []);
+    assert_eq!(Some(s.g.player.pos), steps[4].pos);
+}
+
+// player-movement / 服务端检查移动 / 穿墙
+#[test]
+fn 穿墙() {
+    let mut s = Stage::new();
+    let r = s.step(along(4.6));
+    s.send(r);
+    assert_eq!(s.tick(), [], "走到墙边");
+    let r = s.step(along(6.5));
+    s.send(r);
+    let out = s.tick();
+    assert!(matches!(out[..], [Place { pos, turn: None, .. }] if pos == along(4.6)), "{out:?}");
+    assert_eq!(s.g.player.pos, along(4.6));
+    // 照做以后接着走得动
+    let r = s.step(along(4.0));
+    s.send(r);
+    assert_eq!(s.tick(), []);
+    assert_eq!(s.g.player.pos, along(4.0));
+}
+
+// player-movement / 服务端检查移动 / 走得太快
+#[test]
+fn 走得太快() {
+    let mut s = Stage::new();
+    let far = along(-19.5);
+    let r = s.step(far);
+    s.send(r);
+    let out = s.tick();
+    assert!(matches!(out[..], [Place { pos, .. }] if pos == FEET), "{out:?}");
+    assert_eq!(s.g.player.pos, FEET);
+
+    s.g.lv.game_rules.set(Rule::PLAYER_MOVEMENT_CHECK, 0);
+    let r = s.step(far);
+    s.send(r);
+    assert_eq!(s.tick(), []);
+    assert_eq!(s.g.player.pos, far);
+}
+
+// player-movement / 服务端挪他 / 传送
+#[test]
+fn 传送() {
+    let mut s = Stage::new();
+    let late = s.step(along(0.7));
+    let there = along(-49.5);
+    s.g.player.pos = there;
+    s.send(late);
+    let out = s.tick();
+    assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == there), "{out:?}");
+    assert_eq!(s.g.player.pos, there, "传送之前的一步不算");
+    let r = s.step(there + DVec3::Z * 0.2);
+    s.send(r);
+    assert_eq!(s.tick(), []);
+    assert_eq!(s.g.player.pos, there + DVec3::Z * 0.2);
+}

@@ -10,6 +10,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, To, arg, lit};
 use crate::commands::{ALL_SLOTS, err};
 use crate::effect::MobEffectInstance;
+use crate::gamerules::Rule;
 use crate::item::take;
 use crate::level::Event;
 use crate::player::GameMode;
@@ -66,7 +67,7 @@ pub(in crate::commands) fn hand_over(c: &mut Ctx, stack: crate::item::Stack) {
 }
 
 fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
+    let who = c.players(s, a.target("targets")?)?;
     let item = a.item("item")?;
     let one = item.create(1)?;
     let name = item.shown(c.host);
@@ -76,42 +77,46 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         return Err(err("commands.give.failed.toomanyitems", &[&(max * 100).to_string(), &name]));
     }
     // 给空气：照样报成功，什么也没有
-    let mut left = if one.is_some() { count } else { 0 };
-    while left > 0 {
-        let n = left.min(max);
-        left -= n;
-        hand_over(c, item.stack(n as u8));
-    }
-    let mut tally = Tally::default();
-    tally.add(Who::Entity(EntityId::Player), 1);
+    let tally = c.each(&who, |c| {
+        let mut left = if one.is_some() { count } else { 0 };
+        while left > 0 {
+            let n = left.min(max);
+            left -= n;
+            hand_over(c, item.stack(n as u8));
+        }
+        Ok(1)
+    })?;
     let count = count.to_string();
     tally.send(c, s, None, ["commands.give.success.single", "commands.give.success.multiple"], |who, _| vec![count.clone(), name.clone(), who.to_string()])
 }
 
 /// `Inventory.clearOrCountMatchingItems`
 fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.player_or_self(s, a, "targets")?;
+    let who = c.players_or_self(s, a, "targets")?;
     let max = a.opt_int("maxCount");
-    let mut n = 0;
-    for i in 0..ALL_SLOTS {
-        let mut slot = c.host.slot(i);
-        let Some(stack) = slot.filter(|x| a.opt_item_test("item").is_none_or(|t| t.has(x))) else { continue };
-        let k = match max {
-            Some(m) if m > 0 => (m - n).min(stack.count as i32),
-            _ => stack.count as i32,
-        };
-        n += k;
-        if max != Some(0) && k > 0 {
-            take(&mut slot, k as u8);
-            c.host.set_slot(i, slot);
+    let tally = c.each(&who, |c| {
+        let mut n = 0;
+        for i in 0..ALL_SLOTS {
+            let mut slot = c.host.slot(i);
+            let Some(stack) = slot.filter(|x| a.opt_item_test("item").is_none_or(|t| t.has(x))) else { continue };
+            let k = match max {
+                Some(m) if m > 0 => (m - n).min(stack.count as i32),
+                _ => stack.count as i32,
+            };
+            n += k;
+            if max != Some(0) && k > 0 {
+                take(&mut slot, k as u8);
+                c.host.set_slot(i, slot);
+            }
         }
+        Ok(n)
+    })?;
+    if tally.none() {
+        return Err(match who.as_slice() {
+            [one] => err("clear.failed.single", &[&c.name(*one)]),
+            many => err("clear.failed.multiple", &[&many.len().to_string()]),
+        });
     }
-    if n == 0 {
-        let who = c.name(EntityId::Player);
-        return Err(err("clear.failed.single", &[&who]));
-    }
-    let mut tally = Tally::default();
-    tally.add(Who::Entity(EntityId::Player), n);
     let keys = if max == Some(0) {
         ["commands.clear.test.single", "commands.clear.test.multiple"]
     } else {
@@ -129,14 +134,14 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
     }
     // Entity.teleport：骑着的先下来
     c.cmds.dismount(c.host, e, false);
-    if e == EntityId::Player {
+    if e.is_player() {
         // ServerPlayer.teleportTo（resetCamera）
-        c.cmds.watch_from(c.host, None);
+        c.on(e, |c| c.cmds.watch_from(c.host, None));
     }
     // 没在滑翔的竖直速度清掉
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
     match e {
-        EntityId::Player => {
+        EntityId::Player(_) => c.on(e, |c| {
             let p = c.host.player_mut();
             let glide = p.gliding > 0;
             (p.pos, p.old_pos, p.fall_distance) = (pos, pos, 0.0);
@@ -147,7 +152,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
             }
             c.host.teleported();
-        }
+        }),
         EntityId::Item(id) => {
             if let Some(mut v) = c.host.item(id) {
                 (v.pos, v.vel) = (pos, slow(v.vel, false));
@@ -183,10 +188,11 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
 pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32)) {
     let pitch = pitch.clamp(-90.0, 90.0);
     match e {
-        EntityId::Player => {
-            let p = c.host.player_mut();
-            (p.y_rot, p.x_rot) = (yaw, pitch);
-            (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+        EntityId::Player(n) => {
+            if let Some(p) = c.host.body_mut(n) {
+                (p.y_rot, p.x_rot) = (yaw, pitch);
+                (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+            }
         }
         EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
             let Some(i) = mobs.find(id) else { return };
@@ -253,38 +259,52 @@ fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 // ---------------- 模式 ----------------
 
 fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.player_or_self(s, a, "target")?;
+    let who = c.players_or_self(s, a, "target")?;
     let mode = a.mode("gamemode")?;
-    if c.host.player().mode == mode {
-        return Ok(0);
-    }
-    if mode == GameMode::Spectator {
-        // ServerPlayer.setGameMode
-        c.cmds.dismount(c.host, EntityId::Player, true);
-    }
-    c.host.player_mut().set_mode(mode);
     let name = match mode {
         GameMode::Survival => "gameMode.survival",
         GameMode::Creative => "gameMode.creative",
         GameMode::Spectator => "gameMode.spectator",
     };
     let name = c.host.translate(name, &[]);
-    if s.entity == Some(EntityId::Player) {
-        c.success(s, "commands.gamemode.success.self", &[&name]);
-    } else {
-        let text = c.host.translate("gameMode.changed", &[name.clone()]);
-        c.host.message(text, None);
-        let who = c.name(EntityId::Player);
-        c.success(s, "commands.gamemode.success.other", &[&who, &name]);
+    let tell = c.host.level().game_rules.on(Rule::SEND_COMMAND_FEEDBACK);
+    // 返回的是模式变了的有几个
+    let mut n = 0;
+    for e in who {
+        let changed = c.on(e, |c| {
+            if c.host.player().mode == mode {
+                return false;
+            }
+            if mode == GameMode::Spectator {
+                // ServerPlayer.setGameMode
+                c.cmds.dismount(c.host, e, true);
+            }
+            c.host.player_mut().set_mode(mode);
+            if s.entity != Some(e) && tell {
+                let text = c.host.translate("gameMode.changed", &[name.clone()]);
+                c.host.message(text, None);
+            }
+            true
+        });
+        if !changed {
+            continue;
+        }
+        n += 1;
+        if s.entity == Some(e) {
+            c.success(s, "commands.gamemode.success.self", &[&name]);
+        } else {
+            let who = c.name(e);
+            c.success(s, "commands.gamemode.success.other", &[&who, &name]);
+        }
     }
-    Ok(1)
+    Ok(n)
 }
 
 // ---------------- 效果 ----------------
 
 fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
     match e {
-        EntityId::Player => c.host.player().vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect(),
+        EntityId::Player(n) => c.host.body(n).map_or(Vec::new(), |p| p.vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect()),
         EntityId::Mob(id) => c.host.mobs().get(id).map_or(Vec::new(), |m| m.effects.clone()),
         EntityId::Item(_) | EntityId::Thing(_) => Vec::new(),
     }
@@ -306,7 +326,11 @@ fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         let old = effects_of(c, e).into_iter().find(|x| x.effect == effect);
         let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
         match e {
-            EntityId::Player => c.host.player_mut().add_effect(new),
+            EntityId::Player(n) => {
+                if let Some(p) = c.host.body_mut(n) {
+                    p.add_effect(new);
+                }
+            }
             EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
             EntityId::Item(_) | EntityId::Thing(_) => {}
         }
@@ -326,7 +350,11 @@ fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         tally.add(Who::Entity(e), !gone.is_empty() as i32);
         for x in gone {
             match e {
-                EntityId::Player => c.host.player_mut().remove_effect(x),
+                EntityId::Player(n) => {
+                    if let Some(p) = c.host.body_mut(n) {
+                        p.remove_effect(x);
+                    }
+                }
                 EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
                     if let Some(i) = mobs.find(id) {
                         mobs.list[i].effects.retain(|y| y.effect != x);

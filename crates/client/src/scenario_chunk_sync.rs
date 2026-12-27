@@ -12,7 +12,7 @@ use glam::DVec3;
 use net::{Address, ClientConfig, Identity, Net, NetConfig, QuicBind, Scheme, ServerAuth, ServerConfig, Target, WsBind};
 use protocol::game::block::ClientboundBlockUpdate;
 use protocol::game::chunk::{ChunkBody, ClientboundChunkBatchStart, ClientboundLevelChunk, ClientboundLevelChunkWithLight, ClientboundLevelNames};
-use protocol::game::misc::{ClientboundDebugSample, RemoteDebugSampleType};
+use protocol::game::misc::{ClientboundDebugSample, ClientboundProjectilePower, RemoteDebugSampleType};
 use protocol::{ClientConnection, ClientOptions, ConnectionHandle, HANDSHAKE_VERSION, Protocols, ServerOptions};
 use server::{EmbeddedHooks, Server};
 use sim::player::GameMode;
@@ -202,7 +202,7 @@ impl Client {
 
     /// 收到过几个栅栏（[`Stage::finish`]）。
     fn fences(&self) -> u32 {
-        self.replica.unknown.iter().filter(|(n, _)| n.contains("debug_sample") || n.contains("level_chunk_with_light")).map(|(_, n)| n).sum()
+        self.replica.unknown.iter().filter(|(n, _)| ["debug_sample", "level_chunk_with_light", "projectile_power"].iter().any(|f| n.contains(f))).map(|(_, n)| n).sum()
     }
 }
 
@@ -211,7 +211,7 @@ pub(crate) struct Stage {
     pub(crate) game: Game,
     pub(crate) store: ChunkStore,
     /// 数据那一半加载范围的中心。
-    center: Col,
+    pub(crate) center: Col,
     /// 谁在哪一列、看多远；不在里面的不发给他。
     pub(crate) views: BTreeMap<String, View>,
     pub(crate) clients: Vec<Client>,
@@ -315,13 +315,14 @@ impl Stage {
     /// 等到已经发出去的包客户端都收完了。
     pub(crate) fn fence(&mut self) {
         let start = Instant::now();
-        // 栅栏：整列和方块改动走两条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
+        // 栅栏：整列、方块改动、实体走三条通道，各发一个副本不认的包。同一条通道按次序到，数到它就是前面的都收完了
         let before: Vec<u32> = self.clients.iter().map(Client::fences).collect();
         for p in &self.server.players {
             p.connection.send(ClientboundDebugSample { sample: Vec::new(), debug_sample_type: RemoteDebugSampleType::TickTime }).unwrap();
             p.connection.send(ClientboundLevelChunkWithLight { x: 0, z: 0, chunk_data: Default::default(), light_data: Default::default() }).unwrap();
+            p.connection.send(ClientboundProjectilePower { id: 0, acceleration_power: 0.0 }).unwrap();
         }
-        while !self.clients.iter().zip(&before).all(|(c, b)| c.fences() == b + 2) {
+        while !self.clients.iter().zip(&before).all(|(c, b)| c.fences() == b + 3) {
             assert!(start.elapsed() < WAIT, "发出去的包一直没收完");
             self.receive();
             self.clients.iter().for_each(Client::healthy);

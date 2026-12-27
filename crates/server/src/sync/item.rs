@@ -1,6 +1,7 @@
 //! 掉落物、飞着的东西（蛋、土块）、奶桶。照 `ServerEntity`、`ItemEntity`（openspec 变更 entity-sync D5）。
 
 use super::entity::{Class, Track, remove, wire};
+use super::interest::{self, Interest};
 use crate::stack;
 use game::Game;
 use game::drops::ItemEntity;
@@ -38,8 +39,8 @@ pub fn read_stack(v: &DataValue) -> Result<ItemStack, CodecError> {
 }
 
 /// 背包的外观会自己变，物品堆不变，要另外比。
-fn look(s: &Stack) -> Option<Look> {
-    backpack::is_backpack(s.id).then(|| backpack::look(s.tag))
+fn look(s: &Stack, lv: &Level) -> Option<Look> {
+    backpack::is_backpack(s.id).then(|| lv.pack_look(s.tag))
 }
 
 fn put_int(id: u8, n: u32) -> DataValue {
@@ -88,16 +89,17 @@ impl Seen {
         }
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
-        for d in &game.drops.list {
+        for d in game.drops.list.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
             self.item(d, &game.lv, to, ticked);
         }
-        for s in &game.mobs.shots {
+        for s in game.mobs.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
             self.shot(s, to);
         }
-        for p in game.mobs.pails.iter().filter(|p| p.id != 0) {
+        // 奶桶原版没有，照掉落物
+        for p in game.mobs.pails.iter().filter(|p| p.id != 0 && near.sees(interest::DROP, p.pos)) {
             self.pail(p, to);
         }
         let mut gone: Vec<i32> = self.drops.extract_if(|_, e| e.stamp != stamp).filter(|(_, e)| !e.taken).map(|(id, _)| id).collect();
@@ -108,7 +110,7 @@ impl Seen {
 
     fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool) {
         let id = wire(Class::Drop, d.id);
-        let look = look(&d.stack);
+        let look = look(&d.stack, lv);
         let mut changed = Vec::new();
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
@@ -119,7 +121,7 @@ impl Seen {
         if e.taken {
             return;
         }
-        e.at.follow(id, d.pos, [0.0; 2], d.on_ground, to);
+        e.at.follow(id, d.pos, [0.0; 2], d.on_ground, interest::EACH, to);
         if d.picked.is_some() {
             e.taken = true;
             if !changed.is_empty() {
@@ -155,7 +157,7 @@ impl Seen {
             let _ = to.send(add(id, SHOT, s.pos.to_array(), s.item as i32));
             (Track::new(s.pos, [0.0; 2], false), 0)
         });
-        e.0.follow(id, s.pos, [0.0; 2], false, to);
+        e.0.follow(id, s.pos, [0.0; 2], false, interest::EACH, to);
         e.1 = self.stamp;
     }
 
@@ -165,7 +167,7 @@ impl Seen {
             let _ = to.send(add(id, PAIL, p.pos.to_array(), 0));
             (Track::new(p.pos, [0.0; 2], false), [0; 2], 0)
         });
-        at.follow(id, p.pos, [0.0; 2], false, to);
+        at.follow(id, p.pos, [0.0; 2], false, interest::EACH, to);
         let now = [p.milk as u32, p.spilt as u32];
         let changed: Vec<_> = [MILK, SPILT].into_iter().zip(now).zip(*sent).filter(|((_, a), b)| a != b).map(|((k, a), _)| put_int(k, a)).collect();
         if !changed.is_empty() {

@@ -11,12 +11,14 @@ use super::shoot::{self, Field, Missile};
 use super::stack::{self, Build};
 use crate::access::EditWorld;
 use crate::inventory::Inventory;
+use crate::rivals::Rivals;
 use crate::{Game, Show, Source, Ticked};
 
 #[derive(Clone, Debug)]
 pub enum GunAct {
     /// 打一次。`eye` = 本地这一帧的眼睛；`muzzle` = 枪口（弹道从这画，火箭从这出去）；`dirs` = 散布以后每一发往哪；
-    /// `target` = 锁定的动物；`seen` = 本地画面上这时显示的是第几刻（插值以后的；留给延迟补偿，现在不用）。
+    /// `target` = 锁定的动物或玩家（实体编号）；`seen` = 本地画面上的生物这时在服务器的第几刻
+    /// （`Mobs::tick_count`，插值以后的，带小数），0 = 没说。
     Fire { off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: Vec<DVec3>, target: Option<u32>, seen: f64 },
     /// 装进去几发。
     Load { off: bool, count: u32 },
@@ -90,7 +92,7 @@ impl Game {
             return;
         }
         match a {
-            GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen: _ } => self.gun_fire(off, aiming, eye, muzzle, &dirs, target, w),
+            GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen } => self.gun_fire(off, aiming, eye, muzzle, &dirs, target, seen, w),
             GunAct::Load { off, count } => {
                 let Some(b) = self.gun_in(off).map(|s| stack::build(s)).filter(|b| !b.endless()) else { return };
                 let creative = self.player.mode == GameMode::Creative;
@@ -130,11 +132,14 @@ impl Game {
                     self.inv.draw(slot);
                 }
             }
-            GunAct::Hold { aiming, busy } => {
-                (self.arms.aiming, self.arms.busy) = (aiming, busy);
-                self.player.sprinting &= !aiming;
-            }
+            GunAct::Hold { aiming, busy } => self.hold_gun(aiming, busy),
         }
+    }
+
+    /// 主手的枪瞄着、忙着没有。影子的 `Game` 也要知道：自己的身体能不能疾跑看它。
+    pub fn hold_gun(&mut self, aiming: bool, busy: bool) {
+        (self.arms.aiming, self.arms.busy) = (aiming, busy);
+        self.player.sprinting &= !aiming;
     }
 
     /// 这只手里的枪。
@@ -149,6 +154,13 @@ impl Game {
         eye.distance(p.pos + up).min(eye.distance(p.old_pos + up)) <= REACH
     }
 
+    /// 离 `from` 不到 `reach`、这个人打得到的动物和别的玩家。
+    fn in_sight(&self, from: DVec3, reach: f64) -> Vec<shoot::Body> {
+        let mut v = shoot::bodies(&self.mobs, self.ride, from, reach);
+        v.extend(shoot::people(crate::rivals::all(&self.others), from, reach));
+        v
+    }
+
     fn launch(&mut self, make: impl FnOnce(u32) -> Missile) {
         let m = make(self.arms.next);
         self.arms.next = self.arms.next.wrapping_add(1);
@@ -157,7 +169,7 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn gun_fire(&mut self, off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: &[DVec3], target: Option<u32>, w: &mut impl EditWorld) {
+    fn gun_fire(&mut self, off: bool, aiming: bool, eye: DVec3, muzzle: DVec3, dirs: &[DVec3], target: Option<u32>, seen: f64, w: &mut impl EditWorld) {
         let Some(b) = self.gun_in(off).map(|s| stack::build(s)) else { return };
         let (g, loaded) = (b.gun(), b.loaded());
         let Some(mode) = b.mode() else { return };
@@ -177,29 +189,35 @@ impl Game {
         if let Some((item, shot)) = b.shot() {
             let locks = g.lock_ms > 0.0;
             let target = target.filter(|_| locks);
-            let aim = match target.and_then(|t| self.mobs.get(t)) {
-                Some(m) => m.pos,
+            let aim = match target.and_then(|t| shoot::place(&self.mobs, &self.others, t)) {
+                Some(at) => at,
                 None if locks => return,
-                None => shoot::trace(w, &shoot::bodies(&self.mobs, self.ride, eye, 150.0), eye, dirs[0], 150.0, false).at,
+                None => shoot::trace(w, &self.in_sight(eye, 150.0), eye, dirs[0], 150.0, false).at,
             };
             let go = if target.is_some() { dirs[0] } else { (aim - muzzle).normalize_or(dirs[0]) };
             self.launch(|id| Missile::new(id, item, shot, muzzle, go, aim, target));
             return;
         }
         let range = mode.range.min(self.client.view_distance as f64 * 16.0).min(if aiming { f64::MAX } else { 100.0 });
-        // 延迟补偿（以后）：这里换成 `seen` 那一刻的
-        let mut bodies = shoot::bodies(&self.mobs, self.ride, eye, range);
+        let mut bodies = self.in_sight(eye, range);
+        // 只倒回动物，打玩家按现在的算
+        if let Some(then) = self.past.seen_by(self.id, seen) {
+            for b in &mut bodies {
+                b.bbox = then.of(b.id).unwrap_or(b.bbox);
+            }
+        }
         let effects = b.effects(When::Hit);
         for &dir in dirs {
             let hit = shoot::trace(w, &bodies, eye, dir, range, true);
             if !effects.is_empty() {
                 self.shows.push(Show::GunHit { off, muzzle, at: hit.at, effects: effects.clone() });
             }
-            let mut f = Field { w: &mut *w, lv: &mut self.lv, mobs: &mut self.mobs, ride: self.ride, out: &mut self.shows };
+            let rivals = Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+            let mut f = Field { w: &mut *w, lv: &mut self.lv, mobs: &mut self.mobs, ride: self.ride, rivals, out: &mut self.shows };
             shoot::strike(&mut f, &bodies, &hit, mode.damage, eye, self.ticks, &mut self.arms.heard);
             if hit.mob.is_some() {
                 // 前一发打死的，后一发穿过去
-                bodies.retain(|b| self.mobs.get(b.id).is_some_and(|m| m.alive()));
+                bodies.retain(|b| f.alive(b.id));
             }
         }
     }
@@ -207,7 +225,8 @@ impl Game {
     /// 每刻（玩家走完以后）：飞行物走一步；瞄着、忙着不能疾跑。
     pub(crate) fn gun_tick(&mut self, w: &mut impl EditWorld, t: &mut Ticked) {
         let mut flying = std::mem::take(&mut self.arms.missiles);
-        let mut f = Field { w, lv: &mut self.lv, mobs: &mut self.mobs, ride: self.ride, out: &mut self.shows };
+        let rivals = Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+        let mut f = Field { w, lv: &mut self.lv, mobs: &mut self.mobs, ride: self.ride, rivals, out: &mut self.shows };
         flying.retain_mut(|m| m.tick(&mut f));
         self.arms.missiles = flying;
         t.missiles = self.arms.missiles.iter().map(Missile::flying).collect();

@@ -7,12 +7,15 @@ use crate::sync::entity::{Class, unwire};
 use game::{Action, PlayerAct, Pointed};
 use glam::{DVec3, IVec3};
 use protocol::game::block::ClientboundBlockChangedAck;
+use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
 use protocol::game::player::*;
-use protocol::game::types::{Direction, InteractionHand};
+use protocol::game::types::{Direction, GameType, InteractionHand};
 use protocol::{Component, ConnectionHandle, Received};
-use sim::Aabb;
-use sim::collide::BlockHit;
-use sim::player::Player;
+use sim::collide::{BlockHit, cast};
+use sim::{Aabb, Blocks};
+use sim::mob::{Tie, leash};
+use sim::player::{GameMode, Player};
+use world::id::Identifier;
 
 /// 方块够得着的距离放宽多少（`isWithinBlockInteractionRange(pos, 1.0)`）。
 const SLACK: f64 = 1.0;
@@ -20,6 +23,40 @@ const SLACK: f64 = 1.0;
 const ENTITY_SLACK: f64 = 3.0;
 /// 点中的那一点离方块中心最多多远。
 const LIMIT: f64 = 1.000_000_1;
+
+/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。
+pub(crate) fn login(id: u32, mode: GameMode, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
+    let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
+    ClientboundLogin {
+        player_id: id as i32,
+        hardcore,
+        levels: vec![overworld],
+        max_players,
+        chunk_radius,
+        simulation_distance,
+        reduced_debug_info: false,
+        show_death_screen: true,
+        do_limited_crafting: false,
+        common_player_spawn_info: CommonPlayerSpawnInfo {
+            dimension_type: overworld,
+            dimension: overworld,
+            seed: 0,
+            game_type: match mode {
+                GameMode::Survival => GameType::Survival,
+                GameMode::Creative => GameType::Creative,
+                GameMode::Spectator => GameType::Spectator,
+            },
+            previous_game_type: None,
+            is_debug: false,
+            is_flat: false,
+            last_death_location: None,
+            portal_cooldown: 0,
+            sea_level: 63,
+        },
+        online_mode,
+        enforces_secure_chat: false,
+    }
+}
 
 pub fn normal(d: Direction) -> IVec3 {
     match d {
@@ -82,6 +119,8 @@ pub fn read(packet: &Received) -> Option<Result<Vec<Request>, Component>> {
         (vec![Request::Look { y_rot: p.y_rot, x_rot: p.x_rot }], 0)
     } else if packet.get::<ServerboundPunch>().is_some() {
         (vec![act(Action::Punch)], 0)
+    } else if let Some(p) = packet.get::<ServerboundAttackTime>() {
+        (vec![Request::Aimed(p.tick as f64 + p.partial as f64 / 256.0)], 0)
     } else if let Some(p) = packet.get::<ServerboundAttack>() {
         (pointed(p.entity_id).map(|entity| act(Action::Attack { entity })).into_iter().collect(), 0)
     } else if let Some(p) = packet.get::<ServerboundInteract>() {
@@ -100,26 +139,34 @@ pub fn read(packet: &Received) -> Option<Result<Vec<Request>, Component>> {
     Some(Ok(list))
 }
 
-/// 线上的编号指着谁；掉落物、飞着的东西点不着。
+/// 线上的编号指着谁；掉落物点不着。物件、奶桶、绳结里先放编号，到 [`thing`] 里才看得到是哪一个。
 fn pointed(id: i32) -> Option<Pointed> {
     match unwire(id) {
         (Class::Mob, id) => Some(Pointed::Mob(id)),
         (Class::Player, id) => Some(Pointed::Player(id)),
-        // 是展示框还是盔甲架、第几个，到 [`accept`] 里才看得到
         (Class::Object, key) => Some(Pointed::Frame(key as usize)),
-        _ => None,
+        (Class::Shot, id) => Some(Pointed::Pail(id as usize)),
+        (Class::Knot, mob) => Some(Pointed::Knot(IVec3::new(mob as i32, 0, 0))),
+        (Class::Drop, _) => None,
     }
 }
 
-/// [`pointed`] 里的物件换成第几个展示框、盔甲架。
+/// [`pointed`] 里的编号换成第几个展示框、盔甲架、奶桶，哪根柱子上的绳结。飞着的东西也在奶桶那一类里，点不着。
 fn thing(g: &game::Game, entity: Pointed) -> Option<Pointed> {
-    let Pointed::Frame(key) = entity else { return Some(entity) };
-    let key = key as u32;
-    if key == 0 {
-        return None;
+    match entity {
+        Pointed::Frame(0) | Pointed::Pail(0) => None,
+        Pointed::Frame(key) => {
+            let key = key as u32;
+            let frame = g.lv.frames.iter().position(|f| g.lv.frame_key(f) == key).map(Pointed::Frame);
+            frame.or_else(|| g.lv.stands.iter().position(|s| s.key == key).map(Pointed::Stand))
+        }
+        Pointed::Pail(id) => g.mobs.pails.iter().position(|p| p.id == id as u32).map(Pointed::Pail),
+        Pointed::Knot(mob) => match g.mobs.list[g.mobs.find(mob.x as u32)?].leash {
+            Some(Tie::Post(p)) => Some(Pointed::Knot(p)),
+            _ => None,
+        },
+        _ => Some(entity),
     }
-    let frame = g.lv.frames.iter().position(|f| g.lv.frame_key(f) == key).map(Pointed::Frame);
-    frame.or_else(|| g.lv.stands.iter().position(|s| s.key == key).map(Pointed::Stand))
 }
 
 /// 照 `ServerPlayer.absSnapRotationTo`。
@@ -130,7 +177,10 @@ pub fn look(p: &mut Player, y_rot: f32, x_rot: f32) {
 }
 
 /// 这个动作做不做：活着、醒着、够得着。指着实体的那一点在包里是相对它的，这里换成世界里的。
-pub fn accept(g: &game::Game, mut a: Action) -> Option<Action> {
+///
+/// `seen` = 画面上的生物在第几刻，0 = 没说。打生物照那一刻的位置查，另外查视线（原版只在客户端查；
+/// openspec 变更 lag-compensation）。
+pub fn accept(g: &game::Game, mut a: Action, seen: f64, w: &impl Blocks) -> Option<Action> {
     let p = &g.player;
     if !p.alive() || g.sleep.is_some() {
         return None;
@@ -142,6 +192,10 @@ pub fn accept(g: &game::Game, mut a: Action) -> Option<Action> {
         Action::Dig { act: Dig::Abort, .. } => true,
         Action::Dig { pos, .. } | Action::PickItemFromBlock { pos } => in_reach(p, *pos),
         Action::UseItemOn { hit } => in_reach(p, hit.pos),
+        Action::Attack { entity: Pointed::Mob(id) } => body(g, Pointed::Mob(*id)).is_some_and(|(_, now)| {
+            let b = g.past.seen_by(g.id, seen).and_then(|then| then.of(*id)).unwrap_or(now);
+            touches(p, &b) && sees(p, &b, w)
+        }),
         Action::Attack { entity } | Action::PickItemFromEntity { entity } => body(g, *entity).is_some_and(|(_, b)| touches(p, &b)),
         Action::Interact { entity, location } => body(g, *entity).is_some_and(|(at, b)| {
             *location += at;
@@ -159,6 +213,8 @@ fn body(g: &game::Game, entity: Pointed) -> Option<(DVec3, Aabb)> {
         Pointed::Player(id) => g.body_of(id).map(|p| (p.pos, p.bbox())),
         Pointed::Frame(i) => g.lv.frames.get(i).map(|f| (f.pos.as_dvec3(), f.bbox())),
         Pointed::Stand(i) => g.lv.stands.get(i).map(|s| (s.pos, s.bbox())),
+        Pointed::Pail(i) => g.mobs.pails.get(i).map(|p| (p.pos, p.bbox())),
+        Pointed::Knot(p) => Some((leash::knot(p), leash::knot_box(p))),
         _ => None,
     }
 }
@@ -167,6 +223,14 @@ fn body(g: &game::Game, entity: Pointed) -> Option<(DVec3, Aabb)> {
 fn touches(p: &Player, b: &Aabb) -> bool {
     let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
     eye.distance_squared(eye.clamp(b.min, b.max)) < (p.entity_range() + ENTITY_SLACK).powi(2)
+}
+
+/// 眼睛看不看得到它的一部分：最近的一点、中心、八个角（往里收一点）有一处没被挡住就算。
+fn sees(p: &Player, b: &Aabb, w: &impl Blocks) -> bool {
+    let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
+    let (mid, half) = (b.center(), (b.max - b.min) * 0.45);
+    let corners = (0..8).map(|i| mid + half * DVec3::new((i & 1) as f64, (i >> 1 & 1) as f64, (i >> 2) as f64).map(|k| k * 2.0 - 1.0));
+    [eye.clamp(b.min, b.max), mid].into_iter().chain(corners).any(|to| cast(w, eye, to, |_, _| false).is_none())
 }
 
 /// 照 `Player.isWithinBlockInteractionRange`：眼睛到这一格最近的地方。

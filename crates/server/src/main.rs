@@ -8,7 +8,7 @@ use std::sync::Arc;
 use server::console::Console;
 use server::world::save;
 use server::{DedicatedServer, Tuning, WorldSetup};
-use sim::hooks::{Env, Hooks};
+use sim::hooks::Hooks;
 
 fn main() -> ExitCode {
     profile::init();
@@ -43,9 +43,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// 和客户端默认装的一样：两端的方块、物品要对得上。规则在 `<目录>/rules`，配置在 `<目录>/config`。
+/// 和客户端默认装的一样：两端的方块、物品要对得上。jar 在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
+/// Java 从 `<目录>/run/` 找（同客户端的仓库根目录）。
 fn mods(dir: &Path) -> Result<Hooks, String> {
-    let hooks = modlist::start_with(None, &[], &Env { rules_dir: dir.join("rules") })?;
+    let java = modload::Java { root: dir.to_path_buf(), ..Default::default() };
+    let hooks = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[])?;
     // 模组附件里的物品和存档里的写法一样
     sim::hooks::server::set_stack_codec((
         |s| save::pack(Some(s)).and_then(|i| serde_json::to_value(i).ok()),

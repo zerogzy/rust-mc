@@ -2,6 +2,7 @@
 //! 发给本人的血量、模式这些不在这里。位置和朝向同生物一样发，`y_rot` 是看的方向，身体朝哪由他那边算。
 
 use super::entity::{Class, Track, remove, wire};
+use super::interest::{self, Interest};
 use super::item::put_stack;
 use game::Game;
 use game::inventory::Inventory;
@@ -99,11 +100,14 @@ impl Seen {
     }
 
     /// 收的人是 `game.id`。旁观的人只有旁观的看得见。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         let spectating = game.player.mode == GameMode::Spectator;
-        let seen: Vec<Person> = game.people().filter(|p| p.id != game.id && (spectating || p.player.mode != GameMode::Spectator)).collect();
+        let seen: Vec<Person> = game
+            .people()
+            .filter(|p| p.id != game.id && (spectating || p.player.mode != GameMode::Spectator) && near.sees(interest::PLAYER, p.player.pos))
+            .collect();
         for p in &seen {
             if let Some(e) = self.people.get_mut(&wire(Class::Player, p.id))
                 && e.uuid.0 == p.me.id()
@@ -114,11 +118,11 @@ impl Seen {
         // 走了的先去掉：新来的可能用他的编号
         remove(self.people.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
         for p in &seen {
-            self.person(p, &game.lv, to);
+            self.person(p, &game.lv, near.every(interest::PLAYER_EVERY), to);
         }
     }
 
-    fn person(&mut self, p: &Person, lv: &Level, to: &ConnectionHandle) {
+    fn person(&mut self, p: &Person, lv: &Level, every: u32, to: &ConnectionHandle) {
         let id = wire(Class::Player, p.id);
         let b = p.player;
         // 玩家的头总是朝看的方向，不另发
@@ -139,12 +143,11 @@ impl Seen {
             });
             Entry { uuid, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: [None; WORN_COUNT], swings: p.swings.0, stamp }
         });
-        e.at.follow(id, b.pos, turn, b.on_ground, to);
-
         let (items, worn) = (b.shown(), worn(p.inv));
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
         changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a, lv)));
         (e.items, e.worn) = (items, worn);
+        e.at.follow(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
         }

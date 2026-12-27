@@ -56,6 +56,8 @@ pub struct Multiplayer {
     pub playing: bool,
     /// 没登录账号时报给服务器的名字；None = 默认的。同一台电脑上开两个客户端验收时用。
     pub name: Option<String>,
+    /// 装着的模组：协议表照它登记消息。
+    pub mods: Arc<sim::hooks::Hooks>,
 }
 
 pub type ListenLan = Box<dyn Fn() -> std::io::Result<Detector>>;
@@ -71,16 +73,17 @@ impl Multiplayer {
     pub fn new(dir: PathBuf) -> Multiplayer {
         let list = ServerList::load(dir.join("servers.json"));
         let rows = vec![(0, None); list.servers().len()];
-        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None }
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None, mods: crate::hooks::shared() }
     }
 
     fn online(&mut self) -> Result<&Online, String> {
         if self.online.is_none() {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+            let registry = server::payloads::client_registry(&self.mods, crate::replica::down)?;
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
-                protocols: Protocols::game(Arc::default()).map_err(|e| e.to_string())?,
+                protocols: Protocols::game(registry).map_err(|e| e.to_string())?,
             });
         }
         Ok(self.online.as_ref().expect("刚放进去"))

@@ -673,6 +673,7 @@ dependencies = [
  "modapi",
  "modjar",
  "modlist",
+ "modload",
  "modtest",
  "net",
  "phys",
@@ -1561,6 +1562,9 @@ name = "glam"
 version = "0.30.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "glifo"
@@ -2331,6 +2335,7 @@ name = "modapi"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "protocol",
  "serde_json",
  "sim",
  "world",
@@ -2365,6 +2370,16 @@ dependencies = [
  "real_earth",
  "realcamera",
  "waddles",
+]
+
+[[package]]
+name = "modload"
+version = "0.1.0"
+dependencies = [
+ "jvmbridge",
+ "modjar",
+ "modlist",
+ "sim",
 ]
 
 [[package]]
@@ -3848,6 +3863,7 @@ dependencies = [
  "jobs",
  "levelgen",
  "modlist",
+ "modload",
  "net",
  "profile",
  "protocol",
@@ -3933,6 +3949,7 @@ dependencies = [
  "glam",
  "incontrol",
  "levelgen",
+ "modapi",
  "modjar",
  "modtest",
  "real_earth",

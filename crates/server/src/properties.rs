@@ -41,6 +41,8 @@ pub struct DedicatedServerProperties {
     pub player_idle_timeout: i32,
     pub enable_status: bool,
     pub hide_online_players: bool,
+    /// 实体的跟踪范围打几折，百分比，10～1000。
+    pub entity_broadcast_range_percentage: i32,
     pub pause_when_empty_seconds: i32,
     pub spawn_protection: i32,
     pub allow_flight: bool,
@@ -106,6 +108,12 @@ impl DedicatedServerProperties {
             player_idle_timeout: s.int("player-idle-timeout", 0),
             enable_status: s.boolean("enable-status", true),
             hide_online_players: s.boolean("hide-online-players", false),
+            entity_broadcast_range_percentage: s.get(
+                "entity-broadcast-range-percentage",
+                |v| v.parse::<i32>().ok().map(|n| n.clamp(10, 1000)),
+                i32::to_string,
+                100,
+            ),
             pause_when_empty_seconds: s.int("pause-when-empty-seconds", 60),
             spawn_protection: s.int("spawn-protection", 16),
             allow_flight: s.boolean("allow-flight", false),
@@ -402,7 +410,7 @@ mod tests {
         let date = lines.next().and_then(|l| l.strip_prefix('#')).expect("第二行是日期注释");
         assert!(Date::parse(date).is_some(), "{date}");
         let keys: Vec<&str> = lines.map(|l| l.split_once('=').expect("键=值").0).collect();
-        assert_eq!(keys.len(), 37);
+        assert_eq!(keys.len(), 38);
         assert!(keys.is_sorted(), "{keys:?}");
         for line in [
             "motd=A Minecraft Server",
@@ -413,6 +421,7 @@ mod tests {
             "gamemode=survival",
             "difficulty=easy",
             "level-seed=",
+            "entity-broadcast-range-percentage=100",
             // 值里的冒号写出来带反斜杠，同 `Properties.store`
             "level-type=minecraft\\:normal",
             "generator-settings={}",

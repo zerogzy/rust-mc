@@ -19,10 +19,12 @@ use protocol::game::chunk::{
     ClientboundBlockEntities, ClientboundChunkBatchFinished, ClientboundChunkBatchStart, ClientboundForgetLevelChunk, ClientboundLevelChunk, ClientboundLevelNames,
     ClientboundSetChunkCacheCenter, ClientboundSetChunkCacheRadius, ServerboundChunkBatchReceived,
 };
+use protocol::game::entity::{ClientboundAddEntity, ClientboundRemoveEntities};
 use protocol::game::level::ClientboundLevelEvent;
 use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
+use server::sync::entity::{Class, wire};
 use server::world::StoreEdit;
 use server::world::save;
 use server::world::session::{self, Config, Create, Info, Owner, Place};
@@ -241,6 +243,8 @@ struct Client {
     said: Vec<Component>,
     /// 世界事件：编号、位置、`data`。
     events: Vec<(i32, [i32; 3], i32)>,
+    /// 手里有哪些实体，线上的编号。
+    entities: BTreeSet<i32>,
     world: Chunks,
     /// 收到还没照做的传送，按先后；只有 [`Client::stand`] 会照做。
     teleports: Vec<ClientboundPlayerPosition>,
@@ -262,7 +266,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
     }
 
     fn step(&mut self) {
@@ -283,6 +287,12 @@ impl Client {
             }
             if let Some(e) = p.get::<ClientboundLevelEvent>() {
                 self.events.push((e.ty, e.pos, e.data));
+            }
+            if let Some(e) = p.get::<ClientboundAddEntity>() {
+                self.entities.insert(e.id);
+            }
+            if let Some(e) = p.get::<ClientboundRemoveEntities>() {
+                e.entity_ids.iter().for_each(|id| _ = self.entities.remove(id));
             }
             if let Some(t) = p.get::<ClientboundPlayerPosition>() {
                 self.teleports.push(t.clone());
@@ -621,7 +631,7 @@ fn 离开再进来() {
     assert_eq!(person(&mut server, "Alice").mode, GameMode::Creative, "新来的用 gamemode 的模式");
 
     server.execute_console("give Alice minecraft:diamond 5");
-    // 控制台的选择器现在只认先进来的那个人（认得每个人的是 `commands-players`），Bob 的东西直接放
+    // Bob 的东西直接放，不经过命令
     on(&mut server, "Bob", |g| {
         let i = g.inv.selected;
         g.inv.items[i] = Stack::named("dirt", 3);
@@ -660,8 +670,95 @@ fn 离开再进来() {
     assert_eq!((now.items, now.mode), (others.items, others.mode), "Alice 回来了，Bob 的东西不变");
 }
 
+/// 命令引擎里跟着 `name` 走的三样：有没有标签 `x`、会不会做木棍、完成了进度 `t:done` 没有。
+#[track_caller]
+fn carries(server: &mut DedicatedServer, name: &str) -> [bool; 3] {
+    on(server, name, |g| {
+        let e = &g.cmd.engine;
+        let tagged = e.tags(e.myself()).is_some_and(|t| t.contains("x"));
+        [tagged, e.knows_recipe("minecraft:stick"), e.advancement_done("t:done").expect("数据包没有读进来")]
+    })
+}
+
+// commands-core / 标签和进度跟着玩家 / 存盘（和「离开再进来」：走了马上存）
+#[test]
+fn 标签配方进度存盘() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let world = dir.0.join("world");
+    let pack = world.join("datapacks/test");
+    let list = pack.join("data/t/advancement");
+    std::fs::create_dir_all(&list).unwrap();
+    std::fs::write(pack.join("pack.mcmeta"), r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#).unwrap();
+    std::fs::write(list.join("done.json"), r#"{"criteria":{"x":{"trigger":"minecraft:impossible"}}}"#).unwrap();
+    server.execute_console("reload");
+
+    let bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(carries(&mut server, "Bob"), [false; 3], "前提：新来的什么也没有");
+    for line in ["tag Bob add x", "recipe give Bob stick", "advancement grant Bob only t:done"] {
+        server.execute_console(line);
+    }
+    assert_eq!(carries(&mut server, "Bob"), [true; 3], "前提：都给上了");
+
+    // 他走了，进来的 Alice 用他空出来的编号
+    let number = |server: &mut DedicatedServer, name: &str| on(server, name, |g| g.id);
+    let was = number(&mut server, "Bob");
+    leave(&mut server, &mut [], bob);
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    assert_eq!(number(&mut server, "Alice"), was, "前提：编号是 Bob 用过的");
+    assert_eq!(carries(&mut server, "Alice"), [false; 3], "Alice 是新来的");
+    let bob = join(&mut server, &mut [&mut alice], "Bob", 2);
+    assert_eq!((carries(&mut server, "Bob"), carries(&mut server, "Alice")), ([true; 3], [false; 3]), "Bob 回来了");
+
+    // 两个人都在的时候关服，再开。这次 Alice 先进来
+    server.halt();
+    drop((server, alice, bob));
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let bob = join(&mut server, &mut [&mut alice], "Bob", 2);
+    assert_eq!((carries(&mut server, "Bob"), carries(&mut server, "Alice")), ([true; 3], [false; 3]), "重开以后");
+    server.halt();
+    drop((server, alice, bob));
+
+    // 没有这一项的旧存档照旧能读
+    let file = save::players::path(&world, Uuid::offline_player("Bob"));
+    let mut old = read_json(&file);
+    assert!(old.as_object_mut().unwrap().remove("commands").is_some(), "前提：存在 commands 里");
+    std::fs::write(&file, old.to_string()).unwrap();
+    let mut server = dir.start();
+    let _bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(carries(&mut server, "Bob"), [false; 3], "旧存档里没有");
+}
+
+// commands-core / 命令够得着每个在线的玩家 / 没有人在场
+#[test]
+fn 没有人在场时选不到人() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    // 先写成 5，看得出是命令写的
+    let found = |server: &mut DedicatedServer| {
+        server.execute_console("scoreboard players set found t 5");
+        server.execute_console("execute store success score found t if entity @a");
+        server.game().cmd.engine.scoreboard.get("found", "t")
+    };
+    server.execute_console("scoreboard objectives add t dummy");
+    assert_eq!(found(&mut server), Some(0), "没有人，不成立");
+    let bob = join(&mut server, &mut [], "Bob", 2);
+    assert_eq!(found(&mut server), Some(1), "有人就成立");
+    leave(&mut server, &mut [], bob);
+    assert_eq!(found(&mut server), Some(0), "人走了，又不成立");
+}
+
 /// 生存的超平坦世界。不用和平：那样掉了血会自己回，看不出来。
 const SURVIVAL: &str = "gamemode=survival\ndifficulty=easy";
+
+/// 开一个不刷怪的生存世界：超平坦的夜里、史莱姆区块里刷出来的会打人，掉的血就分不清是不是摔的。
+fn no_mobs(dir: &TempDir) -> DedicatedServer {
+    let mut server = dir.start();
+    let out = server.execute_console("gamerule spawn_mobs false");
+    assert!(!server.game().lv.game_rules.on(sim::gamerules::Rule::SPAWN_MOBS), "前提：不刷怪了：{out:?}");
+    server
+}
 
 /// 等刚进来的 `c` 落地：是生存模式，站在地面上，一路没有掉过血。
 #[track_caller]
@@ -696,7 +793,7 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
 #[test]
 fn 新来的站在地面上() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let mut alice = join(&mut server, &mut [], "Alice", 2);
     lands_unhurt(&mut server, &mut alice);
 }
@@ -705,7 +802,7 @@ fn 新来的站在地面上() {
 #[test]
 fn 没落脚就走了() {
     let dir = TempDir::new(SURVIVAL);
-    let mut server = dir.start();
+    let mut server = no_mobs(&dir);
     let alice = join(&mut server, &mut [], "Alice", 2);
     // 由服务器断开：下一刻一开头就算离开，先于落脚。客户端自己断开要在路上走几刻，其间可能就落脚了
     assert!(server.kick(Uuid::offline_player("Alice"), Component::literal("走了")), "前提：她在线");
@@ -854,7 +951,7 @@ fn 控制台的命令作用在世界上() {
     let mut server = dir.start();
     let mut bob = join(&mut server, &mut [], "Bob", 2);
     let mut carol = join(&mut server, &mut [&mut bob], "Carol", 2);
-    // Carol 去看不到那一列的地方。不用 `tp`：控制台的选择器现在只认先进来的那个人（见 `commands-players`）
+    // Carol 去看不到那一列的地方，直接挪，不经过命令
     on(&mut server, "Carol", |g| {
         g.player.set_mode(GameMode::Spectator);
         g.teleport(2000.5, Some(100.0), 2000.5);
@@ -900,4 +997,72 @@ fn 表现只发给近的人() {
     steps(&mut server, &mut [&mut carol, &mut bob], 20);
     assert_eq!(bob.events, [(2001, AT, STONE as i32)], "正好一次");
     assert_eq!(carol.events, [], "2000 格外的不发");
+}
+
+// interest-management / 只发够近的实体 / 各看各的：专用服务器默认就限范围
+#[test]
+fn 实体只发给近的人() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut carol = join(&mut server, &mut [], "Carol", 2);
+    let mut bob = join(&mut server, &mut [&mut carol], "Bob", 2);
+    for (name, x) in [("Carol", 2000.5), ("Bob", 0.5)] {
+        on(&mut server, name, |g| {
+            g.player.set_mode(GameMode::Spectator);
+            g.teleport(x, Some(70.0), 0.5);
+        });
+    }
+    loaded(&mut server, &mut [&mut carol, &mut bob], [3, 64, 3]);
+    let mobs = &mut server.game_mut().mobs;
+    mobs.freeze = true;
+    let id = wire(Class::Mob, mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 3.5), false, false));
+    wait(&mut server, &mut [&mut carol, &mut bob], "Bob 收到牛", |_, c| c[1].entities.contains(&id));
+    steps(&mut server, &mut [&mut carol, &mut bob], 20);
+    assert!(bob.entities.contains(&id), "一直在");
+    assert!(!carol.entities.contains(&id), "2000 格外的不发");
+}
+
+// ---------------------------------------------------------------- 刻速
+
+/// 世界的刻数、玩家的刻数。
+fn at(server: &DedicatedServer) -> (u64, u64) {
+    (server.game().lv.time, server.game().ticks)
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上刻速高于 20
+#[test]
+fn 刻速高于二十() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    server.execute_console("tick rate 100");
+    let (world, player) = at(&server);
+    steps(&mut server, &mut [&mut alice], 20);
+    let now = at(&server);
+    assert_eq!(now.1, player + 20, "玩家仍是每秒 20 刻");
+    assert!((90..=110).contains(&(now.0 - world)), "世界走了 {} 刻", now.0 - world);
+}
+
+// commands-world-rules / 联机时的刻速 / 服务器上冲刺
+#[test]
+fn 冲刺() {
+    const REPORT: &str = "commands.tick.sprint.report";
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    let mut alice = join(&mut server, &mut [&mut bob], "Alice", 2);
+    server.execute_console("op Bob");
+    server.execute_console("tick freeze");
+    steps(&mut server, &mut [&mut alice, &mut bob], 3);
+    let world = at(&server).0;
+    server.log_lines();
+    server.execute_console("tick sprint 200");
+    let told = |c: &Client| c.said.iter().filter(|m| m.to_string().contains(REPORT)).count();
+    wait(&mut server, &mut [&mut alice, &mut bob], "冲刺完告诉管理员", |_, c| told(c[1]) > 0);
+    // 真的只说一次，也没有晚到的
+    steps(&mut server, &mut [&mut alice, &mut bob], 10);
+    assert_eq!(at(&server).0, world + 201);
+    assert!(server.game().lv.tick.is_frozen(), "恢复成冲刺以前的样子");
+    assert_eq!(server.log_lines().iter().filter(|l| l.contains(REPORT)).count(), 1);
+    assert_eq!((told(&alice), told(&bob)), (0, 1), "只告诉管理员");
 }

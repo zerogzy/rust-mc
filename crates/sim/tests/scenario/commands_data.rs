@@ -96,6 +96,68 @@ fn unchanged_data_fails() {
     assert_eq!(g.storage("x:y").as_deref(), Some("{a:1b}"));
 }
 
+// ---------------- data modify 的 compute 来源 ----------------
+// openspec 变更 commands-online。「没加载的位置」要有没加载的区块，在 `crates/game/tests/scenario/commands_online.rs`。
+
+/// 能力 commands-core / data modify 的 compute 来源 / 写进存储
+///
+/// 直接写的数前面带 `+`：单写 `7` 是名字 `minecraft:7`（`ResourceOrIdArgument`），见 `compute.rs` 的 `bare_number_is_a_name`。
+#[test]
+fn compute_source_writes_int_and_float() {
+    let mut g = CommandGame::new();
+    assert_eq!(g.ok("data modify storage x:y a set compute default integer +7"), 1);
+    assert_eq!(g.feedback("data modify storage x:y b set compute default float +1.5"), ["commands.data.storage.modified(x:y)"]);
+    assert_eq!(g.storage("x:y").as_deref(), Some("{a:7,b:1.5f}"));
+    // 写的是哪种就是哪种：整的浮点数还是 float
+    g.ok("data modify storage x:y b set compute default float +2");
+    assert_eq!(g.storage("x:y").as_deref(), Some("{a:7,b:2.0f}"));
+
+    // 别的操作也能用；`merge` 要的是复合标签
+    g.ok("data merge storage x:l {l:[1]}");
+    g.ok("data modify storage x:l l append compute default integer +3");
+    g.ok("data modify storage x:l l insert 0 compute default integer +2");
+    assert_eq!(g.storage("x:l").as_deref(), Some("{l:[2,1,3]}"));
+    let e = error(&mut g, "data modify storage x:l l merge compute default integer +7");
+    assert_eq!(key_args(&e), ("commands.data.modify.expected_object", vec!["7"]));
+}
+
+/// 能力 commands-core / data modify 的 compute 来源 / 算不出来
+#[test]
+fn compute_source_falls_back_to_zero() {
+    let mut g = CommandGame::new();
+    g.ok("data merge storage x:y {c:5,d:5.0f}");
+    assert_eq!(g.ok(r#"data modify storage x:y c set compute default integer {type:"minecraft:div",left:1,right:0}"#), 1);
+    // 浮点除以 0 是无穷大，不是有限数
+    assert_eq!(g.ok(r#"data modify storage x:y d set compute default float {type:"minecraft:div",left:1,right:0}"#), 1);
+    assert_eq!(g.storage("x:y").as_deref(), Some("{c:0,d:0.0f}"));
+}
+
+/// 能力 commands-core / data modify 的 compute 来源（需求正文：`block <位置>`、`entity <目标>`）
+#[test]
+fn compute_source_block_and_entity() {
+    let mut g = CommandGame::new();
+    // 玩家站在 y 64，脚下是石头，自己那一格是空气
+    let stone = r#"{type:"minecraft:conditional",condition:{type:"minecraft:match_block",blocks:"minecraft:stone"},on_true:4,on_false:9}"#;
+    g.ok(&format!("data modify storage x:y a set compute block ~ ~-1 ~ integer {stone}"));
+    g.ok(&format!("data modify storage x:y b set compute block ~ ~ ~ float {stone}"));
+    assert_eq!(g.storage("x:y").as_deref(), Some("{a:4,b:9.0f}"));
+
+    let pig = g.mob(Kind::Pig, DVec3::new(3.5, 64.0, 0.5));
+    let name = g.mob_name(pig);
+    g.ok("scoreboard objectives add t dummy");
+    g.ok(&format!("scoreboard players set {name} t 9"));
+    g.ok("scoreboard players set @s t 5");
+    // `this` 是执行者，选到的那个是 `target_entity`
+    for (key, who) in [("t", "target_entity"), ("m", "this")] {
+        g.ok(&format!(r#"data modify storage x:e {key} set compute entity @e[type=pig,limit=1] integer {{type:"minecraft:score",target:"{who}",score:"t"}}"#));
+    }
+    assert_eq!(g.storage("x:e").as_deref(), Some("{m:5,t:9}"));
+
+    let e = error(&mut g, "data modify storage x:e t set compute entity @e[type=cow,limit=1] integer +7");
+    assert_eq!(key_args(&e), ("argument.entity.notfound.entity", vec![]));
+    assert_eq!(g.storage("x:e").as_deref(), Some("{m:5,t:9}"), "报错时存储不变");
+}
+
 // ---------------- 记分板 ----------------
 
 /// 能力 commands-core / 记分板 / 建、改、读

@@ -28,10 +28,10 @@ pub(crate) struct Source {
 }
 
 impl Source {
-    /// 玩家发的命令。
-    pub fn player(host: &dyn Host, level: PermissionLevel) -> Self {
+    /// 正换在上面的玩家（`me`，[`super::Commands::myself`]）发的命令。
+    pub fn player(host: &dyn Host, me: EntityId, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(EntityId::Player), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
+        Self { entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。

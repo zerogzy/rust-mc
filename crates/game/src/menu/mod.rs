@@ -219,6 +219,12 @@ impl Container {
         }
     }
 
+    /// 自己的物品栏换一面看：创造模式的、开着饰品栏的。
+    pub fn turn(&mut self, creative: bool, worn: bool) {
+        (self.creative, self.worn) = (creative, worn);
+        self.slots = self.list();
+    }
+
     /// 格子的先后（各个 Menu 类的 addSlot）。
     fn list(&self) -> Vec<SlotRef> {
         use SlotRef::*;
