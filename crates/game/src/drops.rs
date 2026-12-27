@@ -105,6 +105,82 @@ impl ItemEntity {
         let phase = id.wrapping_mul(0x9E37_79B9) as f32 / u32::MAX as f32 * std::f32::consts::TAU;
         Self { age, ..Self::new(id, pos, DVec3::ZERO, stack, 0, phase) }
     }
+
+    /// 副本自己走一刻，和 [`Drops::drift`] 里那一只一样，除了寿命；传送带、磁铁这些推它的不算
+    /// （openspec 变更 net-entity-pace）。
+    pub fn replay(&mut self, w: &impl Blocks, border: &sim::border::Bounds) {
+        self.old = self.pos;
+        if !w.column_loaded(self.pos.x.floor() as i32, self.pos.z.floor() as i32) {
+            return;
+        }
+        self.tick_count += 1;
+        self.on_belt = None;
+        self.fly(w, border);
+        if let Some(f) = self.on_belt.take() {
+            self.rub(f);
+        }
+    }
+
+    /// 按速度走一步、改速度。压着传送带的摩擦还没乘，记在 `on_belt` 里。
+    fn fly(&mut self, w: &impl Blocks, border: &sim::border::Bounds) {
+        // 水、岩浆里漂着（ItemEntity.setUnderwaterMovement / setUnderLavaMovement），顺着水流走
+        let cell = self.pos.floor().as_ivec3();
+        let get = |p: IVec3| w.block(p.x, p.y, p.z);
+        let wet = sim::fluid::fluid_of(get(cell)).filter(|_| cell.y as f64 + sim::fluid::height(&get, cell) as f64 - self.pos.y > 0.1);
+        if let Some(f) = wet {
+            let k = if f.lava() { 0.95 } else { 0.99 };
+            self.delta.x *= k;
+            self.delta.z *= k;
+            if self.delta.y < 0.06 {
+                self.delta.y += 5.0e-4;
+            }
+            self.delta += sim::fluid::flow(&get, cell) * if f.lava() { 0.007 / 3.0 } else { 0.014 };
+        } else {
+            self.delta.y -= 0.04;
+        }
+        let hd = self.delta.x * self.delta.x + self.delta.z * self.delta.z;
+        if self.on_ground && hd <= 1e-5 && (self.tick_count + self.id) % 4 != 0 {
+            return;
+        }
+        let (m, ground, hx, hz) = move_with(w, &self.bbox(), self.delta, |reach, out| border.walls(self.pos, reach, out));
+        let before = self.pos.floor();
+        self.pos += m;
+        self.crossed = self.pos.floor() != before;
+        if hx {
+            self.delta.x = 0.0;
+        }
+        if hz {
+            self.delta.z = 0.0;
+        }
+        if m.y != self.delta.y {
+            // Block.updateEntityMovementAfterFallOn：竖直速度清零
+            self.delta.y = 0.0;
+        }
+        self.on_ground = ground;
+        if self.on_ground {
+            self.fall = 0.0;
+        } else if m.y < 0.0 {
+            self.fall -= m.y as f32;
+        }
+        let below = (self.pos - DVec3::new(0.0, 0.999_999, 0.0)).floor().as_ivec3();
+        let f = if self.on_ground { reg().block(w.block(below.x, below.y, below.z)).friction as f64 * 0.98 } else { 0.98 };
+        // 压着传送带：先让传送带改速度（camera 的 belt_items），摩擦那时候再乘
+        if on_belt(w, &self.bbox()) {
+            self.on_belt = Some(f);
+        } else {
+            self.rub(f);
+        }
+    }
+
+    /// 摩擦和着地反弹。
+    fn rub(&mut self, f: f64) {
+        self.delta.x *= f;
+        self.delta.y *= 0.98;
+        self.delta.z *= f;
+        if self.on_ground && self.delta.y < 0.0 {
+            self.delta.y *= -0.5;
+        }
+    }
 }
 
 pub struct Drops {
@@ -191,58 +267,7 @@ impl Drops {
             if it.pickup_delay > 0 && it.pickup_delay != 32767 {
                 it.pickup_delay -= 1;
             }
-            // 水、岩浆里漂着（ItemEntity.setUnderwaterMovement / setUnderLavaMovement），顺着水流走
-            let cell = it.pos.floor().as_ivec3();
-            let get = |p: IVec3| w.block(p.x, p.y, p.z);
-            let wet = sim::fluid::fluid_of(get(cell)).filter(|_| cell.y as f64 + sim::fluid::height(&get, cell) as f64 - it.pos.y > 0.1);
-            if let Some(f) = wet {
-                let k = if f.lava() { 0.95 } else { 0.99 };
-                it.delta.x *= k;
-                it.delta.z *= k;
-                if it.delta.y < 0.06 {
-                    it.delta.y += 5.0e-4;
-                }
-                it.delta += sim::fluid::flow(&get, cell) * if f.lava() { 0.007 / 3.0 } else { 0.014 };
-            } else {
-                it.delta.y -= 0.04;
-            }
-            let hd = it.delta.x * it.delta.x + it.delta.z * it.delta.z;
-            if !it.on_ground || hd > 1e-5 || (it.tick_count + it.id) % 4 == 0 {
-                let (m, ground, hx, hz) = move_with(w, &it.bbox(), it.delta, |reach, out| border.walls(it.pos, reach, out));
-                let before = it.pos.floor();
-                it.pos += m;
-                it.crossed = it.pos.floor() != before;
-                if hx {
-                    it.delta.x = 0.0;
-                }
-                if hz {
-                    it.delta.z = 0.0;
-                }
-                if m.y != it.delta.y {
-                    // Block.updateEntityMovementAfterFallOn：竖直速度清零
-                    it.delta.y = 0.0;
-                }
-                it.on_ground = ground;
-                if it.on_ground {
-                    it.fall = 0.0;
-                } else if m.y < 0.0 {
-                    it.fall -= m.y as f32;
-                }
-                let below = (it.pos - DVec3::new(0.0, 0.999_999, 0.0)).floor().as_ivec3();
-                let f = if it.on_ground { reg().block(w.block(below.x, below.y, below.z)).friction as f64 * 0.98 } else { 0.98 };
-                // 压着传送带：先让传送带改速度（camera 的 belt_items），摩擦那时候再乘
-                if on_belt(w, &it.bbox()) {
-                    it.on_belt = Some(f);
-                    it.age += 1;
-                    continue;
-                }
-                it.delta.x *= f;
-                it.delta.y *= 0.98;
-                it.delta.z *= f;
-                if it.on_ground && it.delta.y < 0.0 {
-                    it.delta.y *= -0.5;
-                }
-            }
+            it.fly(w, border);
             it.age += 1;
         }
         // 合并（ItemEntity.mergeWithNeighbours：周围 0.5 格，同种、合起来不超过 64）
