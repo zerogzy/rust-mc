@@ -8,7 +8,7 @@
 
 ### Requirement: 一个玩家一份存档
 
-每个玩家的位置、模式、物品栏、血和饥饿、重生点、末影箱、说过的提示、模组附件 SHALL 写在世界目录的 `players/data/<uuid>.json`，一人一个文件。`world.json` SHALL NOT 有这些内容，只在 `singleplayer_uuid` 记房主是谁。存档 SHALL 写在场的每个人。
+每个玩家的位置、模式、物品栏、血和饥饿、重生点、末影箱、模组附件 SHALL 写在世界目录的 `players/data/<uuid>.json`，一人一个文件。`world.json` SHALL NOT 有这些内容，只在 `singleplayer_uuid` 记房主是谁。存档 SHALL 写在场的每个人。
 
 #### Scenario: 两个人各存各的
 
