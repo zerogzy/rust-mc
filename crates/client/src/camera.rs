@@ -86,13 +86,15 @@ pub struct Controller {
     mod_held: [bool; 2],
     /// 联机时自己的手。
     predictor: crate::predict::blocks::Predictor,
+    /// 旁观附身，见 `spectate.rs`。
+    pub(crate) watch: Option<crate::spectate::Watch>,
 }
 
 impl Controller {
     /// 刚开的世界换一个本地玩家：命令里的名字和 UUID，内嵌的服务端也重新连。
     pub fn set_me(&mut self, me: protocol::GameProfile) -> Result<(), String> {
         self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
-        (self.local, self.replica) = (crate::replica::Local::new(me)?, Default::default());
+        (self.local, self.replica, self.watch) = (crate::replica::Local::new(me)?, Default::default(), None);
         Ok(())
     }
 
@@ -102,7 +104,7 @@ impl Controller {
             self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
         }
         self.local.join(connection);
-        self.replica = replica;
+        (self.replica, self.watch) = (replica, None);
         self.game.hands_on.outbox = Some(Vec::new());
         self.predictor = Default::default();
         if let Some(l) = &self.replica.login {
@@ -268,6 +270,7 @@ impl Controller {
             guns: Default::default(),
             mod_held: [false; 2],
             predictor: Default::default(),
+            watch: None,
         }
     }
 
@@ -428,7 +431,7 @@ impl Controller {
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let sens = self.turn_scale();
         let (dx, dy) = std::mem::take(&mut self.mouse);
-        if (dx != 0.0 || dy != 0.0) && self.game.cmd.engine.watching().is_none() {
+        if (dx != 0.0 || dy != 0.0) && self.watch.is_none() {
             let (ix, iy) = self.invert;
             self.game.player.turn(if ix { -dx } else { dx } * sens, if iy { -dy } else { dy } * sens);
         }
@@ -492,6 +495,7 @@ impl Controller {
                     self.report();
                 }
                 self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
+                self.watch_tick();
                 self.guns_ticked(&mut ticked, w, fx);
                 self.ticked(ticked, now, w, fx);
             }
@@ -759,7 +763,7 @@ impl Controller {
     /// 不是第一人称，或者镜头不是鼠标说了算（旁观附身、睡觉、坐着有转角限制、模组接管）时没有。
     pub fn aim(&self, used: [f64; 2]) -> Option<crate::late::Aim> {
         let g = &self.game;
-        let held = g.cmd.engine.watching().is_some() || g.sleep.is_some() || g.seat.is_some_and(|s| s.yaw.is_some()) || self.mod_view().is_some();
+        let held = self.watch.is_some() || g.sleep.is_some() || g.seat.is_some_and(|s| s.yaw.is_some()) || self.mod_view().is_some();
         if self.camera_type != CameraType::FirstPerson || held {
             return None;
         }
@@ -778,10 +782,8 @@ impl Controller {
         let mut pos = p.pos_at(pt as f64) + DVec3::new(0.0, p.eye_height_at(pt) as f64, 0.0);
         let (mut y_rot, mut x_rot) = (p.y_rot, p.x_rot);
         // 旁观者附在别的实体上：从它的眼睛看（commands-entity-actions design.md D7）
-        if let Some(v) = self.game.cmd.engine.watching() {
-            pos = p.pos_at(pt as f64) + DVec3::Y * v.eye;
-            let turn = (v.to.0 - v.from.0 + 180.0).rem_euclid(360.0) - 180.0;
-            (y_rot, x_rot) = (v.from.0 + turn * pt, v.from.1 + (v.to.1 - v.from.1) * pt);
+        if let Some(v) = self.watch_view() {
+            (pos, (y_rot, x_rot)) = v;
         }
         if let Some((head, _)) = self.game.sleep {
             pos = head.as_dvec3() + DVec3::new(0.5, 1.1875, 0.5);
@@ -822,7 +824,7 @@ impl Controller {
 
     /// 第一人称旁观时附着的那个实体：镜头在它脑袋里，不画（`LevelExtractor` 跳过 `camera.entity()`）。
     pub fn unseen(&self) -> Option<sim::commands::EntityId> {
-        self.game.cmd.engine.watching().filter(|_| self.camera_type == CameraType::FirstPerson).map(|w| w.target)
+        self.watching().filter(|_| self.camera_type == CameraType::FirstPerson)
     }
 
     /// Camera.getMaxZoom：8 条略微错开的射线，碰到方块就把距离缩短。
