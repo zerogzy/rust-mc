@@ -180,6 +180,31 @@ fn 联机时附身() {
     }
 }
 
+// net-view / 从附着的实体看 / 联机时附在命令实体上
+#[test]
+fn 联机时附在命令实体上() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
+    let at = r.pos().with_y(66.0) + DVec3::new(4.0, 0.0, 4.0);
+    console(&mut server, &format!("summon interaction {:?} {:?} {:?} {{width:1f,height:2f,Rotation:[90f,20f]}}", at.x, at.y, at.z));
+    let t = server.game_mut().cmd.engine.things()[0].clone();
+    assert_eq!((t.pos, t.yaw, t.pitch), (at, 90.0, 20.0), "前提：放在这里、朝这边");
+    console(&mut server, "gamemode spectator Alice");
+    r.wait(&mut server, "收到它和模式", |_, r| r.c.replica.display.things().any(|k| k.id == t.id) && r.c.game.player.mode == GameMode::Spectator);
+    console(&mut server, "spectate @e[type=interaction,limit=1] Alice");
+    let far = at + DVec3::X * 5.0;
+    for (to, line) in [(at, None), (far, Some(format!("tp @e[type=interaction] {:?} {:?} {:?}", far.x, far.y, far.z)))] {
+        if let Some(line) = line {
+            console(&mut server, &line);
+        }
+        r.wait(&mut server, "从它的眼睛、照它的朝向看", |_, r| {
+            let (y, x) = r.c.facing();
+            r.c.watching() == Some(EntityId::Thing(t.id)) && r.view().distance(to + DVec3::Y * 1.7) < CLOSE && turn(y, 90.0) < 1.5 && (x - 20.0).abs() < 1.5
+        });
+    }
+}
+
 // net-view / 从附着的实体看 / 看回自己
 #[test]
 fn 看回自己() {
