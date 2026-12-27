@@ -413,11 +413,16 @@ fn load() -> Registry {
         })
         .collect();
     let (branch_base, logs) = crate::branch::append(&mut blocks, &mut states, &mut shapes);
+    // 没装的老模组（crate::old）不进表
+    let legacy = crate::legacy::load();
+    let on = crate::old::on;
     crate::farm::append(&mut blocks, &mut states, &mut shapes, &tags);
-    let furniture = crate::furniture::append(&mut blocks, &mut states, &mut shapes, &mut tags);
-    let food = crate::food::append(&mut blocks, &mut states, &mut shapes, &mut tags);
-    crate::backpack::append(&mut blocks, &mut states, &mut shapes);
-    let tech = crate::tech::append(&mut blocks, &mut states, &mut shapes, &mut tags);
+    let furniture = crate::furniture::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
+    let food = crate::food::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
+    if on("sophisticatedbackpacks") {
+        crate::backpack::append(&mut blocks, &mut states, &mut shapes);
+    }
+    let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
     let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
     for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
@@ -428,13 +433,13 @@ fn load() -> Registry {
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0 });
     }
-    for &(name, max_stack, ..) in crate::guns::ITEMS {
+    for &(name, max_stack, ..) in crate::guns::ITEMS.iter().filter(|_| on("pointblank")) {
         tabs[10].push(items.len() as u16);
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0 });
     }
     for (name, max_stack, tab) in crate::farm::PLACED {
-        let b = blocks.iter().position(|b| b.name == name).unwrap();
+        let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
         tabs[tab].push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0 });
     }
@@ -451,7 +456,9 @@ fn load() -> Registry {
         items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
+    let mut own = vec![false; crate::food::own_tab_count()];
     for p in food {
+        own[p.tab as usize] |= crate::legacy::ident(&legacy.items, p.name).namespace() != crate::id::MINECRAFT;
         let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
         if let Some(k) = items.iter().position(|i| i.name == p.name) {
             // 已经有的物品（模组的方块物品指向原版物品）：只加进页签
@@ -468,13 +475,18 @@ fn load() -> Registry {
         );
         items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
     }
+    // 没装的模组，页签里可能还剩几样借来的原版物品
+    for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
+        tabs[crate::food::FIRST_TAB + tab].clear();
+    }
     // 精妙背包：背包不是方块物品（Shift+右键才放下，client 的 backpack 管），放下的方块收回来还是背包
-    for &(name, ..) in crate::backpack::TIERS.iter() {
+    let packs = on("sophisticatedbackpacks");
+    for &(name, ..) in crate::backpack::TIERS.iter().filter(|_| packs) {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0, food: None, fuel: 0 });
     }
-    for &(name, max_stack) in crate::backpack::UPGRADES {
+    for &(name, max_stack) in crate::backpack::UPGRADES.iter().filter(|_| packs) {
         tabs[crate::backpack::TAB].push(items.len() as u16);
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0, food: None, fuel: 0 });
@@ -482,7 +494,7 @@ fn load() -> Registry {
     // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
     let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
     let wb = wb.chain(crate::warborn::REB.iter().map(|&n| (n, "Item", crate::warborn::TAB))).chain([(crate::warborn::BINOCULAR, "Item", crate::warborn::TOOL_TAB)]);
-    for (name, class, tab) in wb {
+    for (name, class, tab) in wb.filter(|_| on("warbornrenewed")) {
         tabs[tab].push(items.len() as u16);
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0, food: None, fuel: 0 });
@@ -533,14 +545,13 @@ fn load() -> Registry {
         }
     }
     for (name, ..) in crate::backpack::TIERS {
-        let b = blocks.iter().position(|b| b.name == name).unwrap();
+        let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
         item_of[b] = items.iter().position(|i| i.name == name).unwrap() as u16;
     }
     for (branch, log) in logs {
         item_of[branch as usize] = item_of[log as usize];
     }
     // 完整 id、完整 id 表、别名（design.md D5）：老模块按 legacy_ids.tsv，其余是原版的 minecraft:<名字>
-    let legacy = crate::legacy::load();
     for b in &mut blocks {
         b.ident = crate::legacy::ident(&legacy.blocks, b.name);
     }

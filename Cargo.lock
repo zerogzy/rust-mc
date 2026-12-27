@@ -2396,6 +2396,7 @@ dependencies = [
  "realcamera",
  "trees",
  "waddles",
+ "world",
 ]
 
 [[package]]

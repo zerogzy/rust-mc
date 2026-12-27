@@ -108,10 +108,21 @@ pub fn rules() -> &'static Rules {
 /// 原版和老模块的规则（data/*.json 合在一起）。
 fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
-    // 动物模组、农夫琐事、枪械带来的接在原版后面
-    for more in [include_str!("../data/mob_rules.json"), include_str!("../data/gun_rules.json"), include_str!("../data/furniture_rules.json"), include_str!("../data/backpack_rules.json"), include_str!("../data/warborn_rules.json"), include_str!("../data/food_rules.json"), include_str!("../data/tech_rules.json")] {
+    // 动物模组、农夫琐事、枪械带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
+    use world::old::{FOOD, TECH, any};
+    let files: [(&[&str], &str); 7] = [
+        (&["farmers_dislikes"], include_str!("../data/mob_rules.json")),
+        (&["pointblank"], include_str!("../data/gun_rules.json")),
+        (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
+        (&["sophisticatedbackpacks"], include_str!("../data/backpack_rules.json")),
+        (&["warbornrenewed"], include_str!("../data/warborn_rules.json")),
+        (FOOD, include_str!("../data/food_rules.json")),
+        (TECH, include_str!("../data/tech_rules.json")),
+    ];
+    for (ids, more) in files {
+        let on = any(ids);
         let more: Value = serde_json::from_str(more).expect("附加规则坏了");
-        for (k, v) in more.as_object().unwrap() {
+        for (k, v) in more.as_object().unwrap().iter().filter(|(k, _)| on || *k == "tags") {
             match v {
                 Value::Object(_) if j[k].is_null() => j[k] = v.clone(),
                 Value::Object(m) => j[k].as_object_mut().unwrap().extend(m.iter().map(|(k, v)| (k.clone(), v.clone()))),
@@ -123,6 +134,27 @@ fn base() -> Value {
         }
     }
     j
+}
+
+/// 有老模组没装时，去掉产物或者哪样原料不在游戏里的配方。有形状的不能留着：缺的那格会变成空格。
+fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Value) -> bool) {
+    fn ready(v: &Value, any_of: &dyn Fn(&Value) -> bool) -> bool {
+        match v {
+            Value::String(s) => s.is_empty() || any_of(v),
+            Value::Array(a) => a.iter().all(|v| ready(v, any_of)),
+            _ => true,
+        }
+    }
+    // (哪一种, 产物在第几项)；前面的都是原料
+    let kinds = [("shaped", 2), ("keep", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1), ("slice", 1), ("combine", 1), ("workbench", 1)];
+    for (k, at) in kinds.into_iter().chain(BAKES.map(|k| (k, 1))) {
+        if let Value::Array(a) = &mut j[k] {
+            a.retain(|v| {
+                let out = v[at].as_str().unwrap_or("");
+                known(out.split('#').next().unwrap_or(out)) && (0..at).all(|i| ready(&v[i], any_of))
+            });
+        }
+    }
 }
 
 fn from_json(mut j: Value) -> Rules {
@@ -144,8 +176,11 @@ fn from_json(mut j: Value) -> Rules {
             })
             .collect()
     };
+    if !world::old::all_on() {
+        drop_missing(&mut j, &|n| r.item(n).is_some(), &|v| !ing(v).is_empty());
+    }
     // "blueprint#类别"：工程师蓝图带类别（BLUEPRINT_TYPE 组件）
-    let out = |a: &Value, n: &Value| match a.as_str().and_then(|s| s.split_once('#')) {
+    let out =|a: &Value, n: &Value| match a.as_str().and_then(|s| s.split_once('#')) {
         Some((name, cat)) if name == "blueprint" => crate::tech::workbench::blueprint(cat).map_or_else(|| panic!("没有蓝图"), |s| Stack { count: num(n) as u8, ..s }),
         _ => Stack::new(must(a), num(n) as u8),
     };
@@ -810,6 +845,23 @@ mod tests {
         let r = rules();
         let out = |w, l: &[&str]| r.craft(&grid(w, l), w).map(|s| (s.name(), s.count));
         assert_eq!(out(3, &["paper", "paper", "paper", "", "string", ""]), Some(("arm_bandage", 1)));
+    }
+
+    /// 原料或产物不在游戏里的配方要去掉（old-mods-off design.md D2）：有形状的留着的话，缺的那格会变成空格。
+    #[test]
+    fn drops_recipes_with_missing_parts() {
+        let mut j = serde_json::json!({
+            "shaped": [[2, ["stick", "", "gone", "stick"], "ladder", 3], [1, ["stick", "stick"], "ladder", 3], [1, ["stick"], "gone", 1], [1, ["gone|stick"], "ladder", 1]],
+            "loose": [[["stick", "gone"], "ladder", 1], [["stick"], "blueprint#x", 1]],
+            "smelt": [["gone", "stick", 200], ["stick", "ladder", 200]],
+            "workbench": [[[["gone", 2]], "ladder", 1], [[["stick", 2]], "ladder", 1]],
+        });
+        let any_of = |v: &Value| v.as_str().unwrap().split('|').any(|s| s != "gone");
+        drop_missing(&mut j, &|n| n != "gone", &any_of);
+        assert_eq!(j["shaped"], serde_json::json!([[1, ["stick", "stick"], "ladder", 3], [1, ["gone|stick"], "ladder", 1]]));
+        assert_eq!(j["loose"], serde_json::json!([[["stick"], "blueprint#x", 1]]));
+        assert_eq!(j["smelt"], serde_json::json!([["stick", "ladder", 200]]));
+        assert_eq!(j["workbench"], serde_json::json!([[[["stick", 2]], "ladder", 1]]));
     }
 
     #[test]
