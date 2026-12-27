@@ -21,10 +21,8 @@ use std::thread::JoinHandle;
 
 use server::dedicated::{DedicatedServer, Tuning, WorldSetup};
 use server::lan_ping::{Announcer, Detector, Ping};
-use winit::application::ApplicationHandler;
+use crate::front::Quit;
 use winit::event::{Ime, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
-use winit::window::WindowId;
 
 use crate::App;
 use crate::gui::menu::{Do, Field, Page};
@@ -155,7 +153,7 @@ impl App {
     }
 
     /// 每帧调：到时候了走一步。
-    pub(crate) fn multiplayer_play(&mut self, el: &ActiveEventLoop) {
+    pub(crate) fn multiplayer_play(&mut self, el: &Quit) {
         let Some(mut p) = self.multiplayer_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked {
             if p.wait > 0 {
@@ -195,9 +193,9 @@ impl App {
         }
     }
 
-    fn type_in(&mut self, el: &ActiveEventLoop, field: Field, text: &str) -> Result<(), String> {
+    fn type_in(&mut self, el: &Quit, field: Field, text: &str) -> Result<(), String> {
         self.click_do(el, Do::Field(field))?;
-        self.window_event(el, WindowId::dummy(), WindowEvent::Ime(Ime::Commit(text.into())));
+        self.window_event(el,WindowEvent::Ime(Ime::Commit(text.into())));
         Ok(())
     }
 
@@ -214,7 +212,7 @@ impl App {
         }
     }
 
-    fn multiplayer_step(&mut self, el: &ActiveEventLoop, p: &mut MultiplayerPlay) -> Result<Go, String> {
+    fn multiplayer_step(&mut self, el: &Quit, p: &mut MultiplayerPlay) -> Result<Go, String> {
         let Some(host) = &mut p.host else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         if p.step == 0 {
