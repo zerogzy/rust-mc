@@ -384,7 +384,7 @@ impl DedicatedServer {
             }
         });
         let mode = self.level.game.body_of(id).map_or(GameMode::Survival, |p| p.mode);
-        let _ = connection.send(self.state.login_packet(id, mode));
+        let _ = connection.send(self.state.login_packet(id, mode, self.level.game.lv.flat));
         self.state.joined(connection, profile, information.allows_listing, id);
     }
 
@@ -652,9 +652,9 @@ impl State {
         self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
     }
 
-    fn login_packet(&self, id: u32, mode: GameMode) -> ClientboundLogin {
+    fn login_packet(&self, id: u32, mode: GameMode, flat: bool) -> ClientboundLogin {
         let p = &self.properties;
-        crate::play::login(id, mode, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
+        crate::play::login(id, mode, flat, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
     }
 
     /// 返回走了的是几号；没进成世界的是 None。

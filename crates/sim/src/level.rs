@@ -542,6 +542,8 @@ pub struct Level {
     pub vein_chunks: Set<(i32, i32)>,
     /// 世界种子（沉浸原油的油藏噪声用）。
     pub seed: u64,
+    /// 是不是超平坦（`ServerLevel.isFlat`）：主世界的生成器是 `minecraft:flat`。画面用，不存档，开世界时照地形设。
+    pub flat: bool,
     /// 沉浸原油的地下油藏，和已经扫过的区块（tech::reservoir）。
     pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
     pub res_chunks: Set<(i32, i32)>,
@@ -701,6 +703,7 @@ impl Level {
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
             seed,
+            flat: false,
             reservoirs: Vec::new(),
             res_chunks: Default::default(),
             res_noise: Default::default(),

@@ -24,8 +24,9 @@ const ENTITY_SLACK: f64 = 3.0;
 /// 点中的那一点离方块中心最多多远。
 const LIMIT: f64 = 1.000_000_1;
 
-/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。
-pub(crate) fn login(id: u32, mode: GameMode, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
+/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。`flat` = 世界是不是超平坦。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn login(id: u32, mode: GameMode, flat: bool, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
     let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
     ClientboundLogin {
         player_id: id as i32,
@@ -48,7 +49,7 @@ pub(crate) fn login(id: u32, mode: GameMode, hardcore: bool, max_players: i32, c
             },
             previous_game_type: None,
             is_debug: false,
-            is_flat: false,
+            is_flat: flat,
             last_death_location: None,
             portal_cooldown: 0,
             sea_level: 63,
