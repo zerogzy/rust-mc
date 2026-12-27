@@ -1,14 +1,11 @@
 //! 握手：传输版本、游戏版本、连接数、上层的检查（design.md D6、D12）。QUIC 和 WebSocket 共用，内存通道走同样的检查。
 
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-
 use bytes::Bytes;
 use tokio::sync::watch;
 
 use crate::config::{ClientConfig, HandshakeCheck, Limits, ServerConfig};
 use crate::conn::{ConnInfo, ConnectError, Connection, RejectCode, TransportKind};
-use crate::link::{Link, Slot, start};
+use crate::link::{Link, Slot, Taken, start};
 use crate::secure::{Exchange, PUBLIC_KEY};
 use crate::wire::Wire;
 use crate::{MAX_HANDSHAKE_PAYLOAD, TRANSPORT_VERSION, memory};
@@ -217,14 +214,18 @@ pub(crate) async fn client(
 /// 服务端这边定下来放不放行。通过时占一个名额。
 fn admit(
     s: &ServerConfig,
-    count: &Arc<AtomicUsize>,
+    taken: &Taken,
     info: &ConnInfo,
 ) -> Result<(Bytes, Slot), (RejectCode, String)> {
     if info.game_version != s.game_version {
         let why = format!("游戏版本不同：服务器是 {}，客户端是 {}", s.game_version, info.game_version);
         return Err((RejectCode::GameVersion, why));
     }
-    let slot = Slot::take(count, s.max_connections).ok_or_else(|| (RejectCode::Full, "服务器满了".to_owned()))?;
+    let full = |why: &str| (RejectCode::Full, why.to_owned());
+    let mut slot = Slot::take(&taken.all, s.max_connections).ok_or_else(|| full("服务器满了"))?;
+    if let (Some(ip), Some(max)) = (info.ip, s.max_connections_per_ip) {
+        slot = slot.with_ip(&taken.per_ip, ip, max).ok_or_else(|| full("这个地址的连接太多了"))?;
+    }
     let payload = match &s.check {
         Some(f) => run_check(f, info).map_err(|why| (RejectCode::Check, why))?,
         None => Bytes::new(),
@@ -239,7 +240,7 @@ fn admit(
 pub(crate) async fn server(
     mut wire: Box<dyn Wire>,
     s: &ServerConfig,
-    count: &Arc<AtomicUsize>,
+    taken: &Taken,
     shutdown: watch::Receiver<bool>,
 ) -> Option<Box<dyn Connection>> {
     let peer = wire.peer();
@@ -254,7 +255,7 @@ pub(crate) async fn server(
                 payload: c.payload,
                 session: None,
             };
-            admit(s, count, &info).map(|(payload, slot)| (info, c.max_message, c.key, payload, slot))
+            admit(s, taken, &info).map(|(payload, slot)| (info, c.max_message, c.key, payload, slot))
         }
         Ok(_) => Err((RejectCode::Protocol, "握手数据不对".into())),
         Err((_, why)) => Err((RejectCode::Protocol, why)),
@@ -282,7 +283,7 @@ pub(crate) async fn server(
 pub(crate) fn local(
     c: &ClientConfig,
     s: &ServerConfig,
-    count: &Arc<AtomicUsize>,
+    taken: &Taken,
 ) -> Result<(Box<dyn Connection>, Box<dyn Connection>), ConnectError> {
     check_config(&c.game_version, &c.payload).map_err(ConnectError::Config)?;
     let info = |game_version: &str, payload: Bytes| ConnInfo {
@@ -295,7 +296,7 @@ pub(crate) fn local(
     };
     let client = info(&c.game_version, c.payload.clone());
     let (payload, slot) =
-        admit(s, count, &client).map_err(|(code, reason)| ConnectError::Rejected { code, reason })?;
+        admit(s, taken, &client).map_err(|(code, reason)| ConnectError::Rejected { code, reason })?;
     let server = info(&s.game_version, payload);
     if let Some(f) = &c.check {
         run_check(f, &server).map_err(ConnectError::CheckFailed)?;

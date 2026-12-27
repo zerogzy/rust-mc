@@ -129,6 +129,7 @@ pub(crate) struct Remote {
     pub(crate) c: Controller,
     st: Streamer,
     lod: LodStreamer,
+    pub(crate) far: crate::far::Far,
     fx: crate::fx::Fx,
     /// 网络线程在它手里，要比连接后丢。
     _online: Multiplayer,
@@ -174,7 +175,7 @@ impl Remote {
         // 占位的位置和模式都和服务器的不同，要由服务器改过来
         let mut c = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Survival);
         c.join(s.connection, s.replica);
-        let mut r = Remote { c, st, lod, fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
+        let mut r = Remote { c, st, lod, far: Default::default(), fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), _online: online_ };
         r.wait(server, "脚下的区块到了，开始走刻", |_, r| r.c.replica.position.placed && r.st.column_loaded(r.pos().x.floor() as i32, r.pos().z.floor() as i32));
         r
     }
@@ -184,6 +185,7 @@ impl Remote {
         let c = &mut self.c;
         let changes = c.local.chunks(&mut self.st.store, &mut c.replica);
         let loads: Vec<_> = changes.iter().filter_map(|c| if let Change::Load(k, _) = c { Some(*k) } else { None }).collect();
+        self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, &changes, 0);
         self.st.receive(changes);
         for k in loads {
             if let Some(climate) = self.c.replica.chunk.climate(k.0, k.1) {
@@ -724,4 +726,90 @@ fn 停了一阵时间补得回来() {
     (0..100).for_each(|_| server.tick());
     assert!(behind(&server, &alice) > 50.0, "前提：落下了一截");
     alice.wait(&mut server, "又对上了", |s, r| behind(s, r).abs() <= 5.0);
+}
+
+// ---------------------------------------------------------------- 刻速
+
+/// 两边世界的刻数：服务器的、客户端手里的。
+fn times(server: &DedicatedServer, r: &Remote) -> (i64, i64) {
+    (server.game().lv.time as i64, r.c.replica.level.game_time)
+}
+
+// commands-world-rules / 联机时的刻速 / 客户端跟着慢下来
+#[test]
+fn 刻速低于二十() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let count = |r: &mut Remote| {
+        let before = r.c.game.ticks;
+        (0..20).for_each(|_| r.alone());
+        r.c.game.ticks - before
+    };
+    assert!((19..=21).contains(&count(&mut alice)), "前提：平常 1 秒 20 刻");
+    server.execute_console("tick rate 10");
+    alice.wait(&mut server, "客户端知道了", |_, r| r.c.replica.level.tick_rate.rate() == 10.0);
+    // 头一刻可能还照原来的长短
+    alice.alone();
+    let n = count(&mut alice);
+    assert!((9..=11).contains(&n), "1 秒走了 {n} 刻");
+}
+
+// commands-world-rules / 联机时的刻速 / 冻结和走几刻
+#[test]
+fn 冻结和走几刻() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    alice.settle(&mut server);
+    server.execute_console("tick freeze");
+    let start = server.game().lv.time as i64;
+    alice.wait(&mut server, "客户端也停了", |s, r| r.c.replica.level.tick_rate.is_frozen() && times(s, r) == (start, start));
+    let from = alice.pos();
+    let to = alice.walk(&mut server);
+    assert!((to - from).length() > 0.5, "冻结着人照常走，走了 {}", (to - from).length());
+    assert_eq!(times(&server, &alice), (start, start), "走路的时候世界没动");
+
+    server.execute_console("tick step 5");
+    alice.wait(&mut server, "两边都多了 5", |s, r| times(s, r) == (start + 5, start + 5));
+    (0..20).for_each(|_| alice.frame(&mut server));
+    assert_eq!(times(&server, &alice), (start + 5, start + 5), "走完又停下");
+}
+
+// commands-world-rules / 联机时的刻速 / 冻结以后才进来
+#[test]
+fn 冻结以后才进来() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    server.execute_console("tick rate 10");
+    server.execute_console("tick freeze");
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    (0..10).for_each(|_| alice.frame(&mut server));
+    let t = &alice.c.replica.level.tick_rate;
+    assert_eq!((t.rate(), t.is_frozen()), (10.0, true));
+    let (a, b) = times(&server, &alice);
+    assert_eq!(a, b);
+}
+
+// ---------------------------------------------------------------- 世界边界
+
+// net-hud / 世界边界发给客户端 / 联机时被挡住
+#[test]
+fn 边界挡住自己() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let from = alice.settle(&mut server);
+    server.execute_console(&format!("worldborder center {} {}", from.x, from.z));
+    // 他站在一格正中，这么宽四条边都落在整格上：墙是往外取整的
+    server.execute_console("worldborder set 9");
+    alice.wait(&mut server, "边界到了", |_, r| r.c.game.lv.border.size() == 9.0);
+    let told = alice.c.replica.position.teleport;
+    alice.c.act(Act::Forward, true);
+    (0..60).for_each(|_| alice.frame(&mut server));
+    let at = alice.pos();
+    let away = (at - from).abs().max_element();
+    assert!((3.0..5.0).contains(&away), "走到边上停下，走了 {away}");
+    assert!(alice.c.game.lv.border.bounds().has(at.x, at.z), "还在里面：{at}");
+    assert_eq!(alice.c.replica.position.teleport, told, "没有被拉回");
 }

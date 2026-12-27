@@ -44,7 +44,7 @@ impl Out {
         self.near.is_none_or(|(at, range)| at.distance_squared(pos) < range * range)
     }
 
-    fn near<T: std::any::Any + Send + Sync>(packet: T, at: DVec3, range: f64) -> Out {
+    pub(crate) fn near<T: std::any::Any + Send + Sync>(packet: T, at: DVec3, range: f64) -> Out {
         Out { packet: Arc::new(packet), near: Some((at, range)) }
     }
 

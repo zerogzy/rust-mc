@@ -188,6 +188,10 @@ impl Blow {
 pub struct Interact {
     /// 连着别的服务器：动作不在这里办，按先后攒着发给服务器。None = 当场办（openspec 变更 remote-world）。
     pub outbox: Option<Vec<Action>>,
+    /// 出生点保护（openspec 变更 server-limits D1）：(出生点, 半径)。专用服务器每刻写，管理员和不保护时是 None。
+    pub guard: Option<(IVec3, i32)>,
+    /// 刚对着受保护的这一格右键，要告诉他（`sendSpawnProtectionMessage`）。
+    pub refused: Option<IVec3>,
     /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
     pub(crate) swept: Option<(sim::Aabb, u32)>,
     /// 左键打的别的玩家。同进程的点击直接交到这里，够不着别的玩家，由 [`crate::Game::strike_people`] 接着办。
@@ -233,10 +237,12 @@ pub struct Interact {
     pub wire: Option<Wire>,
     pub linking: Option<IVec3>,
     /// 快捷栏上方的提示（模组命令 Message）。
-    pub note: Option<String>,
+    pub note: Option<sim::hooks::command::Text>,
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
     pub pull: u8,
     pub bite: u32,
+    /// 精妙背包工具切换：上次挖的方块（lastMinedBlock）。
+    last_mined: BlockId,
     /// 联机玩家的挖掘，自己这边算到哪了。
     check: dig::Check,
     /// 挖掘的每一步（[`Interact::record_digs`]）。None = 不记。
@@ -263,6 +269,8 @@ impl Default for Interact {
     fn default() -> Self {
         Self {
             outbox: None,
+            guard: None,
+            refused: None,
             mining: None,
             destroy_delay: 0,
             destroying: false,
@@ -296,6 +304,7 @@ impl Default for Interact {
             note: None,
             pull: 0,
             bite: 0,
+            last_mined: AIR,
             check: Default::default(),
             told: None,
         }
@@ -374,6 +383,11 @@ impl Interact {
         }
     }
 
+    /// 这一格在出生点保护里，他不能动（`DedicatedServer.isUnderSpawnProtection`）。
+    fn guarded(&self, p: IVec3) -> bool {
+        self.guard.is_some_and(|(spawn, radius)| (p.x - spawn.x).abs().max((p.z - spawn.z).abs()) <= radius)
+    }
+
     /// 收到一个动作，当场处理。指着的动物、展示框已经没了就什么也不做。
     #[allow(clippy::too_many_arguments)]
     pub fn act(&mut self, a: Action, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> Outcome {
@@ -390,13 +404,21 @@ impl Interact {
         // 世界边界外面的方块不能挖、不能点（`Level.mayInteract`、`MultiPlayerGameMode`）
         let border = lv.border.bounds();
         match &a {
-            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) => {
+            Action::PlayerAction { action: PlayerAct::StartDestroyBlock | PlayerAct::MoveDestroyBlock, pos, .. } if !border.has_block(*pos) || self.guarded(*pos) => {
                 self.mining = None;
                 self.stop_destroy();
                 return self.out;
             }
-            Action::Dig { act, pos, .. } if *act != Dig::Abort && !border.has_block(*pos) => return self.out,
+            Action::Dig { act, pos, .. } if *act != Dig::Abort && (!border.has_block(*pos) || self.guarded(*pos)) => return self.out,
+            Action::UseItemOn { hit } if self.guarded(hit.pos) => {
+                self.refused = Some(hit.pos);
+                return self.out;
+            }
             Action::UseItemOn { hit } if !border.has_block(hit.pos) => return self.out,
+            // 挂着的东西和盔甲架打不动，右键照样能点；生物不归保护管（`skipAttackInteraction`）
+            Action::Attack { entity: Pointed::Frame(i) } if lv.frames.get(*i).is_some_and(|f| self.guarded(f.pos)) => return self.out,
+            Action::Attack { entity: Pointed::Stand(i) } if lv.stands.get(*i).is_some_and(|s| self.guarded(s.pos.floor().as_ivec3())) => return self.out,
+            Action::Attack { entity: Pointed::Knot(p) } if self.guarded(*p) => return self.out,
             // 站在外面的生物不能打、不能点（`ServerGamePacketListenerImpl`）
             Action::Attack { entity } | Action::Interact { entity, .. } => {
                 let at = match *entity {
@@ -1446,7 +1468,7 @@ impl Interact {
             edit(w, lv, |e| e.attack(pos));
             let id = at(w, pos);
             // 精妙背包工具切换：开始挖时换成背包里最合适的工具
-            crate::pack_work::swap_for_block(p, inv, lv, id);
+            crate::pack_work::swap_for_block(p, inv, lv, id, &mut self.last_mined);
             if id != AIR && self.destroy_progress(p, inv, id, lv, &*w, pos) >= 1.0 {
                 self.destroy(p, inv, w, lv, pos);
             } else {
@@ -1997,7 +2019,7 @@ impl Interact {
                 }
                 if s.name().ends_with("bucket") || s.name() == "glass_bottle" || world::reg().mod_bucket(s.name()).is_some() {
                     // `Level.mayInteract`
-                    if !e.lv.border.bounds().has_block(h.pos) {
+                    if !e.lv.border.bounds().has_block(h.pos) || self.guarded(h.pos) {
                         return Some(Did::Pass);
                     }
                     return Some(if e.use_bucket(h.pos, h.normal, &mut hand) { Did::Done } else { Did::Pass });
@@ -2452,26 +2474,16 @@ impl crate::Game {
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
     fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
-        use sim::vitals::{Cause, Effect};
-        let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
-        let v = &mut o.player;
-        // ServerPlayer.canHarmPlayer
-        if !self.lv.game_rules.on(sim::gamerules::Rule::PVP) || !v.hurt_in(&Sight(w), Cause::PlayerAttack, damage) {
-            return false;
+        use sim::vitals::Effect;
+        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+        let hit = rivals.hurt(id, w, &self.lv, &mut self.mobs, self.player.pos, damage, knock);
+        if hit
+            && self.player.vitals.has(Effect::Hinder)
+            && let Some(o) = self.others.iter_mut().find(|o| o.id == id)
+        {
+            o.player.affect(Effect::Slowness, 100, 1);
         }
-        crate::tick::knock_back(v, self.player.pos, knock);
-        // 两边的狗各帮各的主人
-        self.mobs.quarrel(self.id, id);
-        self.mobs.quarrel(id, self.id);
-        if self.player.vitals.has(Effect::Hinder) {
-            v.affect(Effect::Slowness, 100, 1);
-        }
-        // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
-        if let Some(key) = v.vitals.dead.as_mut().filter(|k| !k.contains(':')) {
-            key.push_str(":@");
-            key.push_str(&self.cmd.me.name);
-        }
-        true
+        hit
     }
 
     /// 横扫带到旁边的玩家（Player.sweepAttack）。

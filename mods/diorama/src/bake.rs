@@ -125,25 +125,29 @@ struct Tints {
 const TINTS: usize = 56;
 
 impl Tints {
-    fn new(t: &Terrain, size: i32, rx: i32, rz: i32) -> Self {
-        let texel = (size / 32).max(128);
+    /// None = 颜色还没到。
+    fn new(t: &Terrain, size: i32, rx: i32, rz: i32) -> Option<Self> {
         let rgb = |v: u32| [v & 255, v >> 8 & 255, v >> 16 & 255].map(|v| linear(v as f32 / 255.0));
-        // 有群系的世界可以细到 16 格一点
+        // 有群系的世界可以细到 16 格一点；服务器发来的粗颜色也是（openspec 变更 remote-sketch）
         let fine = (size / 32).max(16);
+        let texel = if t.tint_texel() <= world::tint::BIOME_TEXEL { fine } else { (size / 32).max(128) };
         let origin = [rx * size - 12 * fine, rz * size - 12 * fine];
         if let Some(c) = world::tint::biome_area(t, origin, fine, TINTS, TINTS) {
-            return Self { origin, texel: fine as f64, c: c.iter().map(|c| c.map(rgb)).collect() };
+            return Some(Self { origin, texel: fine as f64, c: c.iter().map(|c| c.map(rgb)).collect() });
         }
         let origin = [rx * size - 12 * texel, rz * size - 12 * texel];
-        match t.climate_tint(origin, texel, TINTS) {
+        if !t.tint_ready(origin, texel, TINTS) {
+            return None;
+        }
+        Some(match t.climate_tint(origin, texel, TINTS) {
             None => {
                 let p = world::visual::visuals().plains;
-                Self { origin: [0, 0], texel: 1.0, c: vec![[rgb(p[0]), rgb(p[1]), rgb(0xe4763f)]] }
+                Self { origin: [0, 0], texel: 1.0, c: vec![[rgb(p[0]), rgb(p[1]), rgb(world::tint::PLAIN_WATER)]] }
             }
             Some(c) => {
                 Self { origin, texel: texel as f64, c: c.iter().map(|c| std::array::from_fn(|i| std::array::from_fn(|b| linear(c[i * 3 + b] / 255.0)))).collect() }
             }
-        }
+        })
     }
 
     fn at(&self, x: f64, z: f64) -> [[f32; 3]; 3] {
@@ -162,6 +166,11 @@ impl Tints {
             })
         })
     }
+}
+
+/// 测试用：地图上最细的几级在 (0, 0) 起的那一片取颜色的左上角和点距。None = 颜色还没到。
+pub fn tint_grid(t: &Terrain) -> Option<([i32; 2], f64)> {
+    Tints::new(t, 1024, 0, 0).map(|t| (t.origin, t.texel))
 }
 
 /// 一列方块（改动已经套上）。
@@ -314,15 +323,15 @@ impl Baker {
         self.edits.lock().unwrap().version == e.version
     }
 
-    fn tint(&self, size: i32, x: i32, z: i32) -> Arc<Tints> {
+    fn tint(&self, size: i32, x: i32, z: i32) -> Option<Arc<Tints>> {
         let size = size.max(1024);
         let k = (size, x.div_euclid(size), z.div_euclid(size));
         if let Some(t) = self.tints.lock().unwrap().get(&k) {
-            return t;
+            return Some(t);
         }
-        let t = Arc::new(Tints::new(&self.terrain, k.0, k.1, k.2));
+        let t = Arc::new(Tints::new(&self.terrain, k.0, k.1, k.2)?);
         self.tints.lock().unwrap().put(k, t.clone());
-        t
+        Some(t)
     }
 
     /// 一列方块，套上改动。
@@ -374,7 +383,7 @@ impl Baker {
             }
         }
         let max = top.iter().copied().max().unwrap() as i32;
-        let c = Arc::new(Chunk { col, top, max, tints: self.tint(0, cx * 16, cz * 16) });
+        let c = Arc::new(Chunk { col, top, max, tints: self.tint(0, cx * 16, cz * 16)? });
         if self.current(e) {
             self.chunks.lock().unwrap().put((cx, cz), c.clone());
         }
@@ -930,7 +939,7 @@ impl Baker {
 
     /// 细一倍地取，四个合成一个，海岸线才不毛。
     fn far_square(&self, s: i32, x0: i32, z0: i32) -> Option<Square> {
-        let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0));
+        let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0)?);
         let n = SQ * 2;
         let mut g = self.terrain.sketch(x0, z0, s / 2, n)?;
         // 给了树林的由 wooded 掺颜色
@@ -957,7 +966,7 @@ impl Baker {
 
     fn near_square(&self, e: &Edits, level: i32, x0: i32, z0: i32) -> Option<Square> {
         let s = 1i32 << level;
-        let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0));
+        let (looks, tints) = (self.looks(), self.tint(SQ as i32 * s, x0, z0)?);
         // 树冠会从旁边伸过来，多取一圈
         let m = (16 >> level).max(1) as usize;
         let n = SQ + 2 * m;

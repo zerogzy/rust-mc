@@ -76,6 +76,10 @@ pub trait ServerHost {
     }
     /// 控制台执行的命令要不要告诉管理员（`shouldInformAdmins`）。
     fn console_informs_admins(&self) -> bool;
+    /// 远程控制台执行的命令要不要告诉管理员，不告诉的也不记日志（`shouldRconBroadcast`）。
+    fn rcon_informs_admins(&self) -> bool {
+        true
+    }
     /// 别人连不连得进来；单人没有对局域网开放时是假（`isPublished`）。
     fn is_published(&self) -> bool {
         true
@@ -89,7 +93,7 @@ pub trait ServerHost {
 impl Ctx<'_> {
     /// `sendSuccess(…, true)`：执行者收到以外，还告诉其他在线的管理员（`broadcastToAdmins`）。
     pub fn success_admins(&mut self, s: &Source, key: &'static str, args: Vec<Text>) {
-        let message = Text::TranslatableWith { key, args };
+        let message = Text::TranslatableWith { key: key.into(), args };
         self.tell_success(s, message.clone());
         if s.silent || s.traced {
             return;
@@ -100,16 +104,22 @@ impl Ctx<'_> {
         let (feedback, log) = (rules.on(Rule::SEND_COMMAND_FEEDBACK), rules.on(Rule::LOG_ADMIN_COMMANDS));
         let players = if feedback { self.host.players() } else { Vec::new() };
         let Some(server) = self.host.server() else { return };
-        if s.console && !server.console_informs_admins() {
+        let informs = match (s.console, s.rcon) {
+            (_, true) => server.rcon_informs_admins(),
+            (true, false) => server.console_informs_admins(),
+            (false, false) => true,
+        };
+        if !informs {
             return;
         }
-        let line = Text::TranslatableWith { key: "chat.type.admin", args: vec![Text::Literal(from), message] };
+        let line = Text::TranslatableWith { key: "chat.type.admin".into(), args: vec![from, message] };
         for (id, name) in players {
             if Some(id) != me && server.is_op(&NameAndId { id, name }) {
                 server.tell(id, line.clone());
             }
         }
-        if !s.console && log {
+        // 控制台自己已经看到了
+        if (!s.console || s.rcon) && log {
             server.log(line);
         }
     }

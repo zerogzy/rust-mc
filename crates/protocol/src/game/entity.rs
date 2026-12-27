@@ -357,6 +357,7 @@ game_packet! {
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundAddEntity>(ENTITY)
         .add::<ClientboundMobTick>(ENTITY)
+        .add::<super::motion::ClientboundEntityMove>(ENTITY)
         .add::<ClientboundRemoveEntities>(ENTITY)
         .add::<ClientboundMoveEntityPos>(UNRELIABLE)
         .add::<ClientboundMoveEntityPosRot>(UNRELIABLE)

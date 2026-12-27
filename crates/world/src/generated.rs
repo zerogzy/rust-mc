@@ -69,6 +69,11 @@ impl Generated {
         self.dirty = true;
     }
 
+    /// 这一列是不是用新生成的列那一组地物生成的；没有在记的时候都算是。
+    pub fn is_current(&self, c: Col) -> bool {
+        self.index_of(c).is_none_or(|i| Some(i) == self.current)
+    }
+
     /// 全部名单。
     pub fn sets(&self) -> &[Set] {
         &self.sets

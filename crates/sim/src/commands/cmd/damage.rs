@@ -12,6 +12,7 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::damage_type::{By, Typed};
 use crate::gamerules::Rule;
+use crate::hooks::command::Text;
 use crate::mob::Kind;
 use crate::vitals::{Cause, Effect};
 use glam::DVec3;
@@ -51,7 +52,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if !hurt(c, target, &from, amount) {
         return Err(err("commands.damage.invulnerable", &[]));
     }
-    c.success(s, "commands.damage.success", &[&float_text(amount), &name]);
+    c.success_with(s, "commands.damage.success", texts![float_text(amount), name]);
     Ok(1)
 }
 
@@ -139,15 +140,15 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
     let dead = p.vitals.dead.clone();
     let Cause::Typed(t) = from.cause else { return true };
     if let Some(key) = dead {
-        // DamageSource.getLocalizedDeathMessage；等号后面是照样写出来的字
+        // DamageSource.getLocalizedDeathMessage；`~` 后面是文字组件
         let who = if t.ty.intentional {
-            let link = c.host.translate(&format!("{key}.link"), &[]);
-            Some((format!("{key}.message"), c.host.translate("chat.square_brackets", &[link])))
+            let link = Text::with("chat.square_brackets", vec![Text::key(format!("{key}.link"))]);
+            Some((format!("{key}.message"), link))
         } else {
             from.by.map(|e| (key.split(':').next().unwrap_or(&key).to_string(), c.name(e)))
         };
         if let Some((key, who)) = who {
-            c.host.player_mut().vitals.dead = Some(format!("{key}:={who}"));
+            c.host.player_mut().vitals.dead = Some(format!("{key}:~{}", who.to_json()));
         }
     }
     true
