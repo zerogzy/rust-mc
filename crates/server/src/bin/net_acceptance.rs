@@ -1153,7 +1153,7 @@ fn points(v: &Value) -> Vec<[f64; 3]> {
     v.as_array().into_iter().flatten().filter_map(|p| serde_json::from_value(p.clone()).ok()).collect()
 }
 
-fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
 }
 
@@ -1162,8 +1162,8 @@ fn unmatched(some: &[[f64; 3]], all: &[[f64; 3]]) -> Vec<[f64; 3]> {
     let mut left = all.to_vec();
     let mut lost = Vec::new();
     for &p in some {
-        match (0..left.len()).min_by(|&i, &j| apart(left[i], p).total_cmp(&apart(left[j], p))) {
-            Some(i) if apart(left[i], p) <= SLACK => _ = left.swap_remove(i),
+        match (0..left.len()).min_by(|&i, &j| distance(left[i], p).total_cmp(&distance(left[j], p))) {
+            Some(i) if distance(left[i], p) <= SLACK => _ = left.swap_remove(i),
             _ => lost.push(p),
         }
     }
@@ -1190,12 +1190,12 @@ fn same_view(server: &mut Server, c: &mut Client, names: &[&str], serial: &mut u
             return Err(format!("{} 手里有 {} 个实体、{columns} 列区块，太多了", c.name, seen.len()));
         }
         let missing = unmatched(&near, &seen);
-        let close: Vec<_> = seen.iter().copied().filter(|p| apart(*p, me) < CLOSE).collect();
+        let close: Vec<_> = seen.iter().copied().filter(|p| distance(*p, me) < CLOSE).collect();
         let ghosts = unmatched(&close, &wide);
         // 别人：名字一个不多一个不少，各在自己的地方
         let others: Vec<(String, [f64; 3])> =
             v["others"].as_array().into_iter().flatten().filter_map(|o| Some((o["name"].as_str().unwrap_or("没有名字的").to_string(), serde_json::from_value(o["pos"].clone()).ok()?))).collect();
-        let wrong: Vec<_> = people.iter().filter(|(n, at)| if *n == c.name { apart(me, *at) > SLACK } else { others.iter().filter(|o| o.0 == *n && apart(o.1, *at) <= SLACK).count() != 1 }).collect();
+        let wrong: Vec<_> = people.iter().filter(|(n, at)| if *n == c.name { distance(me, *at) > SLACK } else { others.iter().filter(|o| o.0 == *n && distance(o.1, *at) <= SLACK).count() != 1 }).collect();
         if missing.is_empty() && ghosts.is_empty() && wrong.is_empty() && others.len() + 1 == names.len() {
             return Ok((seen.len(), columns));
         }
@@ -1267,7 +1267,7 @@ fn far_and_back(server: &mut Server, a: &mut Client, b: &mut Client, serial: &mu
     let home = [LEFT[0], LEFT[1], LEFT[2]];
     let start = [12.5, FLAT_FEET as f64, 0.5];
     b.stand(start, "creative")?;
-    let cow = |v: &Value| points(&v["cows"]).iter().any(|p| apart(*p, COW) < 3.0);
+    let cow = |v: &Value| points(&v["cows"]).iter().any(|p| distance(*p, COW) < 3.0);
     let sees = |v: &Value, who: &str| v["others"].as_array().is_some_and(|l| l.iter().any(|o| o["name"] == who));
     b.until("关着的牛", home, PATIENCE, cow)?;
     let before = b.ask("state 0 0 0", PATIENCE)?["teleport"].clone();
