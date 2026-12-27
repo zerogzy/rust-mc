@@ -82,6 +82,8 @@ impl Server {
                     // 没进成世界的不在里面
                     let Some(i) = self.guests.here.iter().position(|g| g.connection == connection) else { continue };
                     let gone = self.guests.here.remove(i);
+                    // 刚登录就断开的，进和出是同一次办的，收包时他还不在里面
+                    self.players.retain(|p| p.connection != connection);
                     session::leave(save.as_deref_mut(), game, gone.id, w);
                     self.send_to_all(chat::system(Component::translatable_with("multiplayer.player.left", [gone.name])));
                 }

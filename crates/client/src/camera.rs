@@ -429,6 +429,7 @@ impl Controller {
         for _ in 0..n {
             self.local.receive(&mut self.game, w);
             let mut t = self.game.tick(w, &mut ::game::NoHost::default());
+            server::action::opened(&mut self.game, w, &t.others);
             self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
             self.world_ticked(&mut t, w, fx);
         }
@@ -495,7 +496,9 @@ impl Controller {
                         let events = std::mem::take(&mut predictor.events);
                         game.shadow_tick(w, &mut host, predictor.hands(), events)
                     } else {
-                        game.tick(w, &mut host)
+                        let t = game.tick(w, &mut host);
+                        server::action::opened(game, w, &t.others);
+                        t
                     }
                 };
                 if self.local.remote {
