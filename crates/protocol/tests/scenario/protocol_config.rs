@@ -78,6 +78,7 @@ fn text(c: &Component) -> String {
             format!("{key} {}", args.join(" "))
         }
         Component::Compound(parts) => parts.iter().map(text).collect::<Vec<_>>().join(" "),
+        Component::Styled { text: t, .. } => text(t),
     }
 }
 

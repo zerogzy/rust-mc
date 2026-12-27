@@ -3,7 +3,7 @@
 use geo::{Controller, Loop, Play, Rigged, Stage};
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use sim::collide::Blocks;
-use sim::level::{Kind, Level, kind};
+use sim::level::{Kind, kind};
 use sim::player::Player;
 use std::sync::Arc;
 use world::blocks::reg;
@@ -42,10 +42,10 @@ fn center(p: IVec3) -> DVec3 {
 
 impl Printers {
     /// 每刻。
-    pub fn tick(&mut self, now: f64, lv: &Level, w: &impl Blocks, p: &Player) {
+    pub fn tick(&mut self, now: f64, seen: &crate::replica::block_entity::BlockEntities, w: &impl Blocks, p: &Player) {
         self.ticks += 1;
         if self.ticks % 10 == 1 {
-            for &at in lv.entities.keys().filter(|at| center(**at).distance_squared(p.pos) < 128.0 * 128.0) {
+            for at in seen.iter().map(|b| b.0).filter(|at| center(*at).distance_squared(p.pos) < 128.0 * 128.0) {
                 let id = w.block(at.x, at.y, at.z);
                 if kind(id) != Kind::Printer {
                     continue;

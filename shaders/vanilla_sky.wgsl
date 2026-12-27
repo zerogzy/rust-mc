@@ -33,7 +33,7 @@ fn vanilla_fog(mode: i32, scale: f32) -> VFog {
     let reach = max(frame.env[10].z, view_blocks);
     var rd = view_blocks;
     var env_k = 1.0;
-    if mode == 1 {
+    if mode == 1 && frame.env[10].z > 0.0 {
         rd = reach;
         env_k = reach / 512.0;
     }

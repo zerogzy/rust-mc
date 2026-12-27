@@ -158,7 +158,7 @@ impl Edits<'_> {
                 let got = (super::power::CHARGER_CAP - t.energy).min(amount as i64).max(0);
                 if !simulate {
                     t.energy += got;
-                    t.avg[2] += amount;
+                    t.avg[2] = t.avg[2].wrapping_add(amount);
                 }
                 got as i32
             }

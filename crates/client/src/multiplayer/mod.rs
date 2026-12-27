@@ -1,14 +1,16 @@
 //! 多人游戏里不带界面的那些：服务器列表、状态查询、连接（openspec 变更 multiplayer-screens）。界面在 `gui/menu/servers.rs`。
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use net::{FilePins, Net, NetConfig};
-use protocol::{ClientEvent, ClientOptions, Component, Protocols};
+use net::{FilePins, MemoryPins, Net, NetConfig, ServerAuth};
+use protocol::{ClientOptions, Component, Protocols};
 
 use connect::{Connector, Failure, Progress, RemoteSession, Step};
 use list::{ServerData, ServerList};
 use pinger::{Pinged, Pinger};
+use server::lan_ping::Detector;
 
 pub mod connect;
 pub mod list;
@@ -16,12 +18,14 @@ pub mod pinger;
 
 /// 图标最大多少，照 `ServerData.MAX_ICON_SIZE`。
 const MAX_ICON_SIZE: u32 = 1024;
+/// 局域网的最多列几个，免得有人乱发把列表撑爆。
+const MAX_LAN: usize = 64;
 
 /// 连接到了哪一步，连接页、断开页、已连上页照它切换。
 pub enum Link {
     None,
     Connecting(Connector, Step),
-    /// 进了游戏阶段，还没有接上世界（design.md D5）。
+    /// 进了游戏阶段，等开世界要的那几个包。
     Joined(Box<RemoteSession>),
     Failed(Failure),
 }
@@ -42,14 +46,34 @@ pub struct Multiplayer {
     rows: Vec<(usize, Option<Pinged>)>,
     next: usize,
     pinger: Option<Pinger>,
+    /// 局域网里收到过广播的，按收到的先后。
+    pub lan: Vec<LanServer>,
+    /// 怎么听广播；测试换成回环地址的，空的不听。
+    pub listen_lan: Option<ListenLan>,
+    detector: Option<Detector>,
     pub link: Link,
+    /// 正在服务器的世界里玩；那条连接已经交给游戏了。
+    pub playing: bool,
+    /// 没登录账号时报给服务器的名字；None = 默认的。同一台电脑上开两个客户端验收时用。
+    pub name: Option<String>,
+    /// 装着的模组：协议表照它登记消息。
+    pub mods: Arc<sim::hooks::Hooks>,
+}
+
+pub type ListenLan = Box<dyn Fn() -> std::io::Result<Detector>>;
+
+/// 局域网里开放着的一个世界（`LanServer`）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanServer {
+    pub motd: String,
+    pub address: SocketAddr,
 }
 
 impl Multiplayer {
     pub fn new(dir: PathBuf) -> Multiplayer {
         let list = ServerList::load(dir.join("servers.json"));
         let rows = vec![(0, None); list.servers().len()];
-        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, link: Link::None }
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None, mods: crate::hooks::shared() }
     }
 
     fn online(&mut self) -> Result<&Online, String> {
@@ -58,7 +82,7 @@ impl Multiplayer {
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
-                protocols: Protocols::game(Arc::default()).map_err(|e| e.to_string())?,
+                protocols: Protocols::game(server::payloads::client_registry(&self.mods)?).map_err(|e| e.to_string())?,
             });
         }
         Ok(self.online.as_ref().expect("刚放进去"))
@@ -70,6 +94,7 @@ impl Multiplayer {
     pub fn refresh(&mut self) {
         self.list = ServerList::load(self.dir.join("servers.json"));
         self.rows = vec![(0, None); self.list.servers().len()];
+        self.lan.clear();
         self.resume();
     }
 
@@ -82,6 +107,7 @@ impl Multiplayer {
                 None
             }
         };
+        self.detector = self.listen_lan.as_ref().and_then(|listen| listen().inspect_err(|e| eprintln!("多人游戏：听不了局域网广播：{e}")).ok());
         for i in 0..self.rows.len() {
             if self.rows[i].1.is_none() {
                 self.ping(i);
@@ -91,14 +117,15 @@ impl Multiplayer {
 
     /// 去连接了，列表页还要回来：没查完的作废，查到过的留着。
     pub fn pause(&mut self) {
-        self.pinger = None;
+        (self.pinger, self.detector) = (None, None);
         self.rows.iter_mut().for_each(|r| r.0 = 0);
     }
 
     /// 关掉列表页：没查完的作废，查到过的也不留。
     pub fn close(&mut self) {
-        self.pinger = None;
+        (self.pinger, self.detector) = (None, None);
         self.rows.fill((0, None));
+        self.lan.clear();
     }
 
     /// 重新查第 `i` 个。
@@ -160,9 +187,23 @@ impl Multiplayer {
     }
 
     pub fn join(&mut self, ip: &str, options: ClientOptions) {
+        self.start(ip, options, false);
+    }
+
+    /// 加入局域网里的第 `i` 个。它的证书每次开放都换，不记指纹（openspec 变更 open-to-lan D2）。
+    pub fn join_lan(&mut self, i: usize, options: ClientOptions) {
+        if let Some(s) = self.lan.get(i) {
+            self.start(&format!("quic://{}", s.address), options, true);
+        }
+    }
+
+    fn start(&mut self, address: &str, options: ClientOptions, any_certificate: bool) {
         self.leave();
         let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
-        let started = started.and_then(|o| Connector::start(&o.net, o.pins.clone(), ip, o.protocols.clone(), options));
+        let started = started.and_then(|o| {
+            let auth = if any_certificate { ServerAuth::Pinned(Arc::new(MemoryPins::default())) } else { ServerAuth::Pinned(o.pins.clone()) };
+            Connector::start(&o.net, auth, address, o.protocols.clone(), options)
+        });
         self.link = match started {
             Ok(c) => Link::Connecting(c, Step::Connecting),
             Err(f) => Link::Failed(f),
@@ -208,6 +249,11 @@ impl Multiplayer {
             }
             self.rows[i].1 = Some(result);
         }
+        while let Some((ping, address)) = self.detector.as_ref().and_then(Detector::poll) {
+            if self.lan.len() < MAX_LAN && self.lan.iter().all(|s| s.address != address) {
+                self.lan.push(LanServer { motd: ping.motd, address });
+            }
+        }
         match &mut self.link {
             Link::Connecting(c, step) => match c.poll() {
                 Progress::Going(s) => *step = s,
@@ -215,19 +261,26 @@ impl Multiplayer {
                 Progress::Failed(f) => self.link = Link::Failed(f),
             },
             Link::Joined(s) => {
-                s.connection.tick(&mut ());
-                let mut lost = None;
-                // 还没有世界，别的包先丢掉（design.md D5）
-                s.connection.process(&mut (), |_, e| {
-                    if let ClientEvent::Disconnected { reason, .. } = e {
-                        lost = Some(reason);
-                    }
-                });
-                if let Some(reason) = lost {
+                // 世界还没开起来，先收进副本
+                crate::replica::deliver(&mut s.connection, &mut s.replica);
+                if let Some(reason) = s.replica.lost.take() {
                     self.link = Link::Failed(Failure::lost(reason));
                 }
             }
             Link::None | Link::Failed(_) => {}
+        }
+    }
+
+    /// 进了游戏阶段，开世界要的也都到了：交给游戏。
+    pub fn take_ready(&mut self) -> Option<Box<RemoteSession>> {
+        if !matches!(&self.link, Link::Joined(s) if s.replica.ready()) {
+            return None;
+        }
+        self.close();
+        self.playing = true;
+        match std::mem::replace(&mut self.link, Link::None) {
+            Link::Joined(s) => Some(s),
+            _ => unreachable!("上面看过"),
         }
     }
 }
@@ -240,12 +293,5 @@ fn is_icon(png: &[u8]) -> bool {
 
 /// 把 `Component` 变成字。
 pub fn text(c: &Component, tr: &dyn Fn(&str) -> String) -> String {
-    match c {
-        Component::Literal(s) => s.clone(),
-        Component::Translatable { key, args } => {
-            let args: Vec<String> = args.iter().map(|a| text(a, tr)).collect();
-            crate::options::format(&tr(key), &args.iter().map(String::as_str).collect::<Vec<_>>())
-        }
-        Component::Compound(parts) => parts.iter().map(|p| text(p, tr)).collect(),
-    }
+    crate::component::text(c, &|key, args| crate::commands::fill(tr(key), args))
 }

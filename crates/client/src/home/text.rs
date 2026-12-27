@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use glam::IVec3;
-use sim::level::{Kind, Level, kind};
+use sim::level::{Kind, kind};
 use winit::keyboard::KeyCode;
 
 use super::Do;
@@ -11,6 +11,7 @@ use super::inside;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::guns::ui::{In, Out};
+use crate::replica::block_entity::BlockEntities;
 
 const BOX_W: f32 = 256.0;
 const BOX_H: f32 = 120.0;
@@ -37,8 +38,8 @@ pub struct TextPage {
 }
 
 impl TextPage {
-    pub fn new(pos: IVec3, lv: &Level, get: &dyn Fn(IVec3) -> world::BlockId) -> Self {
-        let (text, align) = lv.entities.get(&pos).and_then(|b| b.sign.as_ref()).map(|s| sim::food::kt::text_of(s)).unwrap_or(("", 1));
+    pub fn new(pos: IVec3, seen: &BlockEntities, get: &dyn Fn(IVec3) -> world::BlockId) -> Self {
+        let (text, align) = seen.get(pos).and_then(|b| b.sign.as_ref()).map(|s| sim::food::kt::text_of(s)).unwrap_or(("", 1));
         let text: Vec<char> = text.chars().collect();
         let max = sim::food::kt::text_max(get(pos));
         Self { pos, cursor: text.len(), anchor: text.len(), text, max, align, focused: false, focused_at: Instant::now(), preedit: String::new(), scroll: 0.0, rows: Vec::new(), field: [0.0; 4] }
