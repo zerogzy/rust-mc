@@ -455,6 +455,15 @@ impl DedicatedServer {
         self.level.edit.store.block(x, y, z)
     }
 
+    /// 每个人周围会走一刻的列都有了，光照也算过了（跑分等它）。
+    pub fn loaded(&self) -> bool {
+        let g = &self.level.game;
+        g.ids().into_iter().filter_map(|id| g.body_of(id)).all(|p| {
+            let at = p.pos.floor().as_ivec3();
+            self.level.edit.filled((at.x >> 4, at.z >> 4), g.sim_radius)
+        })
+    }
+
     pub fn seed(&self) -> i64 {
         self.level.seed()
     }
