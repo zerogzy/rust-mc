@@ -358,7 +358,7 @@ pub(super) fn row_left(w: f32) -> f32 {
 }
 
 /// 报给服务器的名字和设置；登录了账号的带上账号。
-fn client_options(g: &Gui, o: &Options) -> protocol::ClientOptions {
+pub(super) fn client_options(g: &Gui, o: &Options) -> protocol::ClientOptions {
     let me = g.login.as_ref().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), crate::who);
     let signed_in = g.login.as_ref().is_some_and(|l| l.account().is_some());
     let given = g.multiplayer.as_ref().and_then(|mp| mp.name.as_ref()).filter(|_| !signed_in);

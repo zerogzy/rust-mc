@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
+use net::IpRange;
+
 use crate::lists::{Date, write_file};
 
 const GAME_TYPES: [&str; 4] = ["survival", "creative", "adventure", "spectator"];
@@ -56,6 +58,10 @@ pub struct DedicatedServerProperties {
     /// WebSocket 听哪个端口；空的不听（文件里写 `-1`）。
     pub rmc_websocket_port: Option<u16>,
     pub rmc_websocket_path: String,
+    /// 放在代理、CDN 后面时信任哪些地址：WebSocket 直接从它们来的，IP 从 `rmc_real_ip_header` 里取。
+    pub rmc_trusted_proxies: Vec<IpRange>,
+    /// Cloudflare 可以用 `CF-Connecting-IP`。
+    pub rmc_real_ip_header: String,
     pub rmc_quic: bool,
     /// 账号服务器的地址；`embedded` 是自己带一个；空的没有，`online-mode=true` 也验证不了。
     pub rmc_account_server: String,
@@ -136,10 +142,25 @@ impl DedicatedServerProperties {
                 String::clone,
                 "/".to_owned(),
             ),
+            // 写错一段就整项不要：少信一个只是看不到真 IP，信错了会让人伪造
+            rmc_trusted_proxies: s
+                .get("rmc-trusted-proxies", |v| Some((v.to_owned(), proxies(v)?)), |v| v.0.clone(), Default::default())
+                .1,
+            rmc_real_ip_header: s.get(
+                "rmc-real-ip-header",
+                |v| Some(v.trim().to_owned()).filter(|v| !v.is_empty()),
+                String::clone,
+                "X-Forwarded-For".to_owned(),
+            ),
             rmc_quic: s.boolean("rmc-quic", true),
             rmc_account_server: s.string("rmc-account-server", "").trim().to_owned(),
         }
     }
+}
+
+/// 逗号隔开的 IP 段，空的是没有。
+fn proxies(v: &str) -> Option<Vec<IpRange>> {
+    v.split(',').map(str::trim).filter(|p| !p.is_empty()).map(|p| p.parse().ok()).collect()
 }
 
 /// 照 `Settings`：文件里的全部键值，加上读的时候积下的日志。

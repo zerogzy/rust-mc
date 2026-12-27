@@ -202,6 +202,17 @@ impl Multiplayer {
         }
     }
 
+    /// 正在玩的服务器叫换到这里来，照 `handleTransfer`。不进服务器列表。
+    pub fn transfer(&mut self, host: &str, port: u16, options: ClientOptions) {
+        self.leave();
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+        let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
+        let started = started.and_then(|o| {
+            Connector::transfer(&o.net, ServerAuth::Pinned(o.pins.clone()), &format!("{host}:{port}"), o.protocols.clone(), options)
+        });
+        self.link = started.map_or_else(Link::Failed, |c| Link::Connecting(c, Step::Connecting));
+    }
+
     fn start(&mut self, address: &str, options: ClientOptions, any_certificate: bool) {
         self.leave();
         let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));

@@ -20,6 +20,7 @@ use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use ::game::Action;
 use ::game::guns::GunAct;
+use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
 use server::Server;
@@ -45,6 +46,8 @@ pub struct Replica {
     pub position: position::Position,
     /// 断开了：原因，等 `App` 取走。
     pub lost: Option<Component>,
+    /// 服务器叫换到这个地址去（主机，端口），等 `App` 取走。单人没有人发。
+    pub transfer: Option<(String, u16)>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
     pub own: own::Own,
@@ -106,6 +109,13 @@ impl Replica {
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
             self.login = Some(l.clone());
+            return;
+        }
+        if let Some(t) = p.get::<ClientboundTransfer>() {
+            match u16::try_from(t.port) {
+                Ok(port) => self.transfer = Some((t.host.clone(), port)),
+                Err(_) => eprintln!("服务器叫换过去的端口不对：{}", t.port),
+            }
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();

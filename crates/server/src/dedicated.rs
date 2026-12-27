@@ -158,6 +158,8 @@ impl DedicatedServer {
         if let Some(port) = properties.rmc_websocket_port {
             let mut ws = WsBind::new(address(port)?);
             ws.path = properties.rmc_websocket_path.clone();
+            ws.trusted_proxies = properties.rmc_trusted_proxies.clone();
+            ws.real_ip_header = properties.rmc_real_ip_header.clone();
             config.ws = Some(ws);
         }
         if config.quic.is_none() && config.ws.is_none() {
@@ -173,6 +175,7 @@ impl DedicatedServer {
         let options = ServerOptions {
             verifier: account_server.clone().map(|a| a as Arc<dyn SessionVerifier>),
             prevent_proxy_connections: properties.prevent_proxy_connections,
+            accepts_transfers: properties.accepts_transfers,
             max_players: properties.max_players.max(0) as usize,
             timeouts: tuning.timeouts,
             ..Default::default()
