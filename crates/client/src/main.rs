@@ -280,6 +280,8 @@ mod predict;
 #[cfg(test)]
 mod scenario_block_prediction;
 #[cfg(test)]
+mod scenario_lag_compensation;
+#[cfg(test)]
 mod scenario_net_wiring;
 mod paths;
 mod packswap;

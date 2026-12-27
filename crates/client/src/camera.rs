@@ -162,6 +162,7 @@ impl Controller {
         }
         let shift = self.keys.shift && g.ride.is_none() && g.seat.is_none();
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
+        self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
         for p in self.predictor.out.drain(..) {
             // 发不出去的已经断了
@@ -500,8 +501,7 @@ impl Controller {
         {
             let p = &self.game.player;
             let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            // 画面插值在上一刻和这一刻之间
-            let seen = self.game.ticks as f64 - 1.0 + self.pt as f64;
+            let seen = self.replica.entities.shown(self.pt);
             let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
             self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
             self.guns.pose(&self.game.player, self.pt);
@@ -650,7 +650,8 @@ impl Controller {
     fn guns_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        let seen = self.game.ticks as f64;
+        // 和眼睛一样取这一刻走完的位置
+        let seen = self.replica.entities.shown(1.0);
         self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
         let now = self.guns.now;
         self.guns.printers.tick(now, &self.replica.block_entities, &*w, &self.game.player);

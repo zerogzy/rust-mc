@@ -21,6 +21,7 @@ mod mod_host;
 pub mod pack_work;
 pub mod show;
 pub mod someone;
+pub mod past;
 pub mod spawn;
 mod state;
 pub mod step;

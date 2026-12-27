@@ -26,6 +26,8 @@ pub enum Request {
     Action { action: game::Action, sequence: Option<i32> },
     /// 转到这个朝向，后面的动作按它算。
     Look { y_rot: f32, x_rot: f32 },
+    /// 下一次攻击时画面上的生物在第几刻。
+    Aimed(f64),
     /// 没有要做的，只确认序号。
     Ack(i32),
     /// 死亡界面上点了重生。
