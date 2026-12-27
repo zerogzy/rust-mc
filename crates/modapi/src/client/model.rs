@@ -211,6 +211,17 @@ pub trait MeshTransformer: Send + Sync {
     fn apply(&self, mesh: MeshDefinition) -> MeshDefinition;
 }
 
+/// `MeshTransformer.scaling(factor)`：整个模型缩放，脚还踩在原来的高度。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MeshScaling(pub f32);
+
+impl MeshTransformer for MeshScaling {
+    fn apply(&self, mesh: MeshDefinition) -> MeshDefinition {
+        let y = 24.016 * (1.0 - self.0);
+        MeshDefinition { root: mesh.root.transformed(|p| p.scaled(self.0).translated(0.0, y, 0.0)) }
+    }
+}
+
 /// `BabyModelTransform`：头部零件平移 (0, 头 y 偏移, 头 z 偏移) 再按头的倍数缩放，其余零件平移 (0, 身体 y 偏移, 0) 再缩放 1/身体倍数。
 #[derive(Clone, Debug, PartialEq)]
 pub struct BabyModelTransform {
@@ -262,7 +273,7 @@ pub struct LayerDefinition {
 #[derive(Clone, Debug)]
 pub struct BakedLayer {
     pub root: ModelPart,
-    /// 面：一个 96 字节，格式和 `crates/client/data/mobs.bin` 的面一样（4 个顶点，各 24 字节：坐标 3×f32（像素）、
+    /// 面：一个 96 字节，格式是（4 个顶点，各 24 字节：坐标 3×f32（像素）、
     /// UV 2×f32（像素）、法线 3×i8、骨头 u8）；骨头号是零件的深度优先序号，根是 0。
     pub faces: Vec<u8>,
     /// 零件数（含根）。

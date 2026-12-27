@@ -1,0 +1,1917 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough"
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_west",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "single"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_end_east",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_east"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_west"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_east",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_west",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_east",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_west",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_east",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_extension_west",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_west_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "hay",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_hay_east_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_west_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "pig",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_pig_east_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "1"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "2"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "3"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "left",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_west_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "connection": "right",
+        "feed_type": "chicken",
+        "level": "4"
+      },
+      "apply": {
+        "model": "farmers_dislikes:block/trough_feed_chicken_east_4",
+        "y": 270
+      }
+    }
+  ]
+}

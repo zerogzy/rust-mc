@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  " AA",
+  "A  ",
+  "B  "
+ ],
+ "key": {
+  "A": "minecraft:gold_ingot",
+  "B": "minecraft:stick"
+ },
+ "result": {
+  "id": "farmers_dislikes:golden_sickle"
+ }
+}

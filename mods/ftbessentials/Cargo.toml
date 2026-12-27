@@ -11,6 +11,8 @@ serde = { workspace = true }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
+# 「只能由玩家做的指令」要让玩家搬着东西
+carryon = { path = "../carryon" }
 sim = { workspace = true }
 world = { workspace = true }
 # 指令要在整局游戏里跑（传送、开界面、重生、存档）

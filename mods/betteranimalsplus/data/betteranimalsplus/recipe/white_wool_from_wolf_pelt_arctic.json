@@ -1,0 +1,12 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "building",
+ "group": "wool",
+ "ingredients": [
+  "betteranimalsplus:wolf_pelt_arctic"
+ ],
+ "result": {
+  "id": "minecraft:white_wool",
+  "count": 1
+ }
+}

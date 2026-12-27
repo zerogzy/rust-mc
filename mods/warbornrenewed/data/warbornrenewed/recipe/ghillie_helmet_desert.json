@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "AAA",
+  "ABA"
+ ],
+ "key": {
+  "A": "minecraft:acacia_leaves",
+  "B": "minecraft:string"
+ },
+ "result": {
+  "id": "warbornrenewed:ghillie_helmet_desert"
+ },
+ "group": "ghillie_helmet"
+}

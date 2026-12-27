@@ -20,11 +20,15 @@ use world::{BlockId, Identifier};
 
 mod legacy;
 mod interaction;
+mod farming;
+pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
+mod edit_step;
+pub use edit_step::{EditCx, EditStep, PlayerItems};
 mod riders;
 pub use riders::Riders;
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
 pub(crate) mod damage;
@@ -35,6 +39,8 @@ mod fluid;
 mod inside;
 mod time;
 pub use time::{TimeCtx, TimeService};
+mod trees;
+pub use trees::TreeRules;
 mod menus;
 mod generator;
 mod worldgen;
@@ -43,6 +49,10 @@ pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod snapshot;
+pub use snapshot::{BlockSnapshot, Hands, SnapshotCodec, set_snapshot_codec};
+mod slots;
+pub use slots::{ExtraSlots, SlotAt, SlotTable, SlotType};
 mod data;
 pub use data::DataTypes;
 pub(crate) use data::installed as installed_data;
@@ -362,6 +372,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
             (m.init)(&mut r);
         }
         entity::finish(&mut r);
+        slots::finish(&mut r);
     });
     // 方块实体类型等全部模组注册完再查（类型里的方块可以是别的模组后注册的）
     if !r.block_entities.is_empty() {
@@ -531,6 +542,7 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    equipment_change: Vec<Entry<EquipmentChange<'static>>>,
     level_load: Vec<Entry<LevelLoad<'static>>>,
     level_save: Vec<Entry<LevelSave<'static>>>,
     level_unload: Vec<Entry<LevelUnload<'static>>>,
@@ -554,7 +566,12 @@ pub struct Hooks {
     player_logged_in: Vec<Entry<PlayerLoggedIn<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
+    nearby_items: Vec<Entry<NearbyItems<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
+    use_item_finish: Vec<Entry<UseItemFinish<'static>>>,
+    bonemeal: Vec<Entry<BonemealEvent>>,
+    farmland_tick: Vec<Entry<FarmlandRandomTick>>,
+    composter_extract: Vec<Entry<ComposterExtract>>,
     /// 注册过的消息，按注册顺序（design.md D12）。
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
@@ -666,6 +683,7 @@ impl Hooks {
         sort::<MobSpawn>(self);
         sort::<MobDrops>(self);
         sort::<PlayerTick>(self);
+        sort::<EquipmentChange>(self);
         sort::<LevelLoad>(self);
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
@@ -680,7 +698,12 @@ impl Hooks {
         sort::<PlayerLoggedIn>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
+        sort::<NearbyItems>(self);
         sort::<ItemToss>(self);
+        sort::<UseItemFinish>(self);
+        sort::<BonemealEvent>(self);
+        sort::<FarmlandRandomTick>(self);
+        sort::<ComposterExtract>(self);
     }
 }
 
@@ -732,6 +755,7 @@ event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
 event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
+event!(equipment_change, EquipmentChange<'_>, |e| Some(e.actor));
 event!(level_load, LevelLoad<'_>, |_e| None);
 event!(level_save, LevelSave<'_>, |_e| None);
 event!(level_unload, LevelUnload<'_>, |_e| None);
@@ -746,7 +770,12 @@ event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
 event!(player_logged_in, PlayerLoggedIn<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
+event!(nearby_items, NearbyItems<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
+event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
+event!(bonemeal, BonemealEvent);
+event!(farmland_tick, FarmlandRandomTick);
+event!(composter_extract, ComposterExtract);
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -942,11 +971,13 @@ pub enum Cmd {
     /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
     /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
     SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
-    // ---- mod-config-commands（design.md D9；遗留：Carry On 的逻辑迁成模组以后删） ----
-    /// 手上搬着的东西直接没了。玩家命令。
-    LegacyCarryClear,
-    /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
-    LegacyCarryPlace,
+    // ---- carryon-logic（design.md D2、D3） ----
+    /// 玩家点在 `hit`，把 `state` 连里面的东西放在 `pos`（放在哪、什么状态先用 [`Ctx::placement`] 算），触发放置事件
+    /// （NeoForge `EventHooks.onBlockPlace`）。放上了接着执行 `then`，事件取消了执行 `or_else`。不扣物品。玩家命令。
+    PlaceBlock { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>>, hit: crate::behavior::Hit, sneaking: bool, then: Vec<Cmd>, or_else: Vec<Cmd> },
+    /// 引擎自己用：蜂箱、喂食器被整格拿走（`state` 是空气）或摆上，`Mobs` 里的记录跟着改。
+    #[doc(hidden)]
+    Homes { pos: IVec3, state: BlockId, hive: Option<Box<crate::mob::bee::Hive>> },
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
@@ -978,6 +1009,8 @@ pub enum Cmd {
     SetHealth(f32),
     /// 照 `FoodData.eat(int, float)`：加饥饿值，再按系数加饱和度。
     Eat { food: i32, saturation: f32 },
+    /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
+    Consume(Stack),
     /// 照 `Entity.clearFire`。
     ClearFire,
     /// 照 `LivingEntity.removeAllEffects`。
@@ -989,6 +1022,8 @@ pub enum Cmd {
     SetInventorySlot { slot: usize, stack: Slot },
     /// 快捷栏上方的一行字（照 `displayClientMessage(text, true)`）；[`Cmd::Message`] 是已经翻译好的。
     Overlay(command::Text),
+    /// 模组拿着能写的世界和玩家的物品栏自己做一批（effortless-mod design.md D4），用 [`Cmd::edit`] 建。玩家命令。
+    Edit(EditStep),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
@@ -1021,7 +1056,7 @@ impl Cmd {
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
-            && !matches!(self, Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
+            && !matches!(self, Cmd::Homes { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
 
     /// `SetData` 命令。
@@ -1173,6 +1208,8 @@ pub struct MobDrops {
     pub by_player: bool,
     /// 玩家杀的才有。
     pub near: Option<Who>,
+    /// 死的那只（`getEntity`），附件从它身上读。
+    pub mob: MobSnap,
     /// 要掉的东西；改了就按改过的掉。
     pub drops: Vec<Stack>,
 }
@@ -1182,6 +1219,17 @@ pub struct PlayerTick<'a> {
     pub actor: &'a Actor<'a>,
     /// 当前的游戏刻。
     pub tick: u64,
+}
+
+/// 玩家的盔甲格里换成了另一种东西（NeoForge `LivingEquipmentChangeEvent`，只有玩家、只有盔甲格）。不能取消。
+pub struct EquipmentChange<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 0 脚、1 腿、2 胸、3 头。
+    pub slot: usize,
+    pub from: Slot,
+    pub to: Slot,
+    /// 这个人进世界第几刻（`Entity.tickCount`）：进来时身上本来就穿着的在第 1 刻触发。
+    pub age: u32,
 }
 
 /// 世界打开了（新建或读档）：方块、方块实体、玩家、附件都恢复好以后、第一刻之前（NeoForge `LevelEvent.Load`）。不能取消。
@@ -1207,6 +1255,7 @@ impl Cancel for BlockDrops<'_> {}
 impl Cancel for BlockBroken<'_> {}
 impl Cancel for MobDrops {}
 impl Cancel for PlayerTick<'_> {}
+impl Cancel for EquipmentChange<'_> {}
 impl Cancel for LevelLoad<'_> {}
 impl Cancel for LevelSave<'_> {}
 impl Cancel for LevelUnload<'_> {}

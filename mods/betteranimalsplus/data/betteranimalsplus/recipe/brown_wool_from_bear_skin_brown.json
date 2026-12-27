@@ -1,0 +1,12 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "building",
+ "group": "wool",
+ "ingredients": [
+  "betteranimalsplus:bear_skin_brown"
+ ],
+ "result": {
+  "id": "minecraft:brown_wool",
+  "count": 1
+ }
+}

@@ -1,0 +1,78 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "wood": "minecraft:block/spruce_trapdoor",
+    "particle": "minecraft:block/spruce_trapdoor"
+  },
+  "elements": [
+    {
+      "from": [
+        13,
+        2,
+        5
+      ],
+      "to": [
+        15,
+        4,
+        11
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            1,
+            5,
+            3,
+            11
+          ],
+          "texture": "#wood"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            2,
+            6
+          ],
+          "texture": "#wood"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#wood"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            2,
+            2
+          ],
+          "texture": "#wood"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#wood"
+        },
+        "east": {
+          "uv": [
+            4,
+            5,
+            6,
+            11
+          ],
+          "rotation": 90,
+          "texture": "#wood"
+        }
+      }
+    }
+  ]
+}

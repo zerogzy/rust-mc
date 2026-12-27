@@ -1,12 +1,11 @@
 //! 一个玩家一份的存档（openspec 变更 player-data）：`players/data/<uuid>.json`，照 26.3 的 `PlayerDataStorage`。
 //!
-//! 里面是 [`PlayerData`] 的字段平铺，加上跟着人走的重生点、末影箱、说过的提示。`world.json` 只记房主是谁。
+//! 里面是 [`PlayerData`] 的字段平铺，加上跟着人走的重生点、末影箱。`world.json` 只记房主是谁。
 
 use super::*;
 use game::Game;
 use protocol::Uuid;
 use std::cell::Cell;
-use std::collections::BTreeSet;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PlayerFile {
@@ -17,8 +16,6 @@ pub struct PlayerFile {
     respawn: Option<Respawn>,
     #[serde(default)]
     ender: Vec<Option<Item>>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    told: BTreeSet<String>,
     /// 还在等落脚点就走了：位置只是个占位，可能在半空，下次进来重新找。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     landing: bool,
@@ -42,10 +39,9 @@ impl PlayerFile {
     pub fn of(g: &Game) -> Self {
         Self {
             version: VERSION,
-            data: PlayerData::capture(&g.player, &g.inv),
+            data: PlayerData::of(g),
             respawn: g.spawn.map(|(p, yaw)| Respawn { pos: p.to_array(), yaw, pitch: g.spawn_forced }),
             ender: g.lv.ender.iter().map(|&s| pack(s)).collect(),
-            told: g.told.clone(),
             landing: !g.spawned,
             commands: g.cmd.engine.save_own(),
         }
@@ -55,12 +51,12 @@ impl PlayerFile {
     pub fn place(&self, g: &mut Game) {
         self.data.stand(g);
         self.data.hand_back(g);
+        self.data.remount(g);
         g.spawn = self.respawn.as_ref().map(|r| (r.pos.into(), r.yaw));
         g.spawn_forced = self.respawn.as_ref().and_then(|r| r.pitch);
         for (to, s) in g.lv.ender.iter_mut().zip(&self.ender) {
             *to = unpack(s);
         }
-        g.told = self.told.clone();
         if let Some(v) = &self.commands {
             g.cmd.engine.restore_own(v);
         }
@@ -74,6 +70,23 @@ impl PlayerFile {
 }
 
 impl PlayerData {
+    /// 正换在 `Game` 上面的那个人，连他骑着的坐骑。
+    pub fn of(g: &Game) -> Self {
+        let vehicle = g.ride.and_then(|id| g.mobs.get(id)).filter(|m| m.alive());
+        Self { root_vehicle: vehicle.map(|m| Box::new(MobData::of(m))), ..Self::capture(&g.player, &g.inv) }
+    }
+
+    /// 把跟着他走的坐骑放回世界，让他骑上（`ServerPlayer.loadAndSpawnParentVehicle`）。在 [`Self::stand`] 之后调。
+    pub fn remount(&self, g: &mut Game) {
+        let Some(d) = &self.root_vehicle else { return };
+        let Some(m) = MobData::back(d, g.mobs.hooks()) else {
+            world::log::warn(format!("玩家骑着的 {} 没有注册（模组卸掉了？），丢掉", d.kind));
+            return;
+        };
+        g.mobs.restore(vec![m]);
+        g.ride = g.mobs.list.last().map(|m| m.id);
+    }
+
     /// 站回存档时的地方，血和饥饿照旧。
     pub fn stand(&self, g: &mut Game) {
         g.place(self.pos.into(), self.yaw, self.pitch);
@@ -85,7 +98,8 @@ impl PlayerData {
     pub fn hand_back(&self, g: &mut Game) {
         let hooks = g.lv.hooks.clone();
         self.restore_attachments(&mut g.player, &hooks);
-        for s in self.restore(&mut g.inv, &hooks) {
+        g.inv.extra.install(&sim::hooks::SlotTable::of(&hooks));
+        for s in self.restore(&mut g.inv) {
             g.drops.spawn_item(self.pos.into(), glam::DVec3::ZERO, s, 10);
         }
     }
@@ -98,15 +112,15 @@ impl WorldData {
         let id = *self.singleplayer_uuid.get_or_insert_with(|| UuidText(Uuid::offline_player(sim::hooks::command::PLAYER_NAME)));
         let pitch = self.spawn_forced.take();
         let respawn = self.level.spawn.take().map(|(pos, yaw)| Respawn { pos, yaw, pitch });
-        let (ender, told) = (std::mem::take(&mut self.level.ender), std::mem::take(&mut self.ranch.told));
-        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, told, landing: false, commands: None }))
+        let ender = std::mem::take(&mut self.level.ender);
+        Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, landing: false, commands: None }))
     }
 
     /// 拼回来，成了旧存档读出来的样子。
     pub(super) fn adopt(&mut self, f: PlayerFile) {
         self.spawn_forced = f.respawn.as_ref().and_then(|r| r.pitch);
         self.level.spawn = f.respawn.map(|r| (r.pos, r.yaw));
-        (self.level.ender, self.ranch.told, self.player) = (f.ender, f.told, Some(f.data));
+        (self.level.ender, self.player) = (f.ender, Some(f.data));
     }
 }
 

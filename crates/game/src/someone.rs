@@ -40,19 +40,14 @@ pub struct Someone {
     pub seat: Option<crate::body::Seat>,
     pub belt_split: Vec<(glam::IVec3, u8)>,
     pub belt_chute: (Option<glam::IVec3>, u64, u64),
-    pub pack_work: crate::pack_work::Work,
-    pub told: std::collections::BTreeSet<String>,
     pub life: sim::hooks::Life,
     pub out: Vec<Out>,
     pub menu: crate::menu::Container,
     pub menu_id: i32,
-    pub pack: Option<crate::menu::pack::PackMenu>,
     pub ui_out: Vec<crate::menu::UiOut>,
     pub who: String,
     pub shows: Vec<crate::Show>,
     pub arms: crate::guns::Arms,
-    pub builds: crate::effortless::History,
-    pub built: Option<crate::effortless::Built>,
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
@@ -93,19 +88,14 @@ impl Someone {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            pack_work: Default::default(),
-            told: Default::default(),
             life: Default::default(),
             out: Vec::new(),
-            menu: crate::menu::Container::own(false, |_| None),
+            menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
-            pack: None,
             ui_out: Vec::new(),
             who: me.name.clone(),
             shows: Vec::new(),
             arms: Default::default(),
-            builds: Default::default(),
-            built: None,
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
@@ -145,19 +135,14 @@ impl Game {
             seat,
             belt_split,
             belt_chute,
-            pack_work,
-            told,
             life,
             out,
             menu,
             menu_id,
-            pack,
             ui_out,
             who,
             shows,
             arms,
-            builds,
-            built,
             gear,
             charge,
             client,
@@ -190,20 +175,15 @@ impl Game {
         swap(&mut self.seat, seat);
         swap(&mut self.belt_split, belt_split);
         swap(&mut self.belt_chute, belt_chute);
-        swap(&mut self.pack_work, pack_work);
-        swap(&mut self.told, told);
         swap(&mut self.life, life);
         swap(&mut self.out, out);
         swap(&mut self.menu, menu);
         swap(&mut self.menu_id, menu_id);
-        swap(&mut self.pack, pack);
         swap(&mut self.ui_out, ui_out);
         swap(&mut self.who, who);
         swap(&mut self.shows, shows);
         swap(&mut self.arms, arms);
         self.arms.keep_numbering(arms);
-        swap(&mut self.builds, builds);
-        swap(&mut self.built, built);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
@@ -297,6 +277,8 @@ impl Game {
     /// 进来一个人，返回给他的编号。没人的时候坐 0 号位。
     pub fn join(&mut self, mut s: Someone) -> u32 {
         s.present = true;
+        // 头一刻还没走就可能收到他的动作：模组加的格子先装上
+        s.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
         let used = self.ids();
         s.id = (0..).map(player_id).find(|id| !used.contains(id)).unwrap();
         let id = s.id;

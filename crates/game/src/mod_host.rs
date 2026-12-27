@@ -126,8 +126,7 @@ impl Game {
             let actor = player.then_some(&actor);
             let name = if player { self.cmd.me.name.as_str() } else { CONSOLE_NAME };
             let source = CommandSource { actor, name, level, server: &server, level_data: None };
-            let carry = self.inv.carry.as_deref().filter(|_| player);
-            self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, carry))
+            self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx))
         };
         self.run_cmds(cmds, w);
         let mut feedback = out.feedback;

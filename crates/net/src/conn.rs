@@ -89,6 +89,9 @@ pub struct Stats {
     /// 传输层实际发出、收到的字节数（QUIC 是 UDP 负载，WebSocket 是帧的内容）。内存通道是 0。
     pub bytes_sent: u64,
     pub bytes_received: u64,
+    /// 发出、收到的 UDP 报文个数。只有 QUIC 有，别的是 0。
+    pub datagrams_sent: u64,
+    pub datagrams_received: u64,
     /// 交给线路发走的消息数、收进接收队列的消息数。
     pub messages_sent: u64,
     pub messages_received: u64,

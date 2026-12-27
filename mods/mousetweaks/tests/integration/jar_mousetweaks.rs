@@ -97,7 +97,8 @@ fn config_keys_and_screen_texts_are_in_jar() {
     let mut widgets: Vec<Widget> = Vec::new();
     let mut font_width = |s: &str| s.len() as i32 * 6;
     let mut screen = (config.factory)();
-    screen.init(&mut ScreenCtx { width: 427, height: 240, widgets: &mut widgets, font_width: &mut font_width, screens: &Screens::default() });
+    let screens = Screens::default();
+    screen.init(&mut ScreenCtx { width: 427, height: 240, widgets: &mut widgets, font_width: &mut font_width, screens: &screens, inventory_key: None, clipboard: &mut || None });
     // 按语言键显示的（开、关、完成）是原版的文字，不在这个 jar 里
     let mut texts: Vec<&str> = Vec::new();
     for w in &widgets {

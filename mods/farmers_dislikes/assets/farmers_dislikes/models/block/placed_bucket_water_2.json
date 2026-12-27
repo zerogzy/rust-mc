@@ -1,0 +1,6 @@
+{
+  "parent": "farmers_dislikes:block/placed_bucket_milk_2",
+  "textures": {
+    "1": "farmers_dislikes:block/bucket_water"
+  }
+}

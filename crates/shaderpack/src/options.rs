@@ -502,6 +502,12 @@ pub fn read_config(path: &std::path::Path) -> crate::Result<BTreeMap<String, Str
     }
 }
 
+/// 导出：把已经应用的（选项文件 `from` 里的，没有就是空的）另写一份到 `to`。
+pub fn export_config(from: &std::path::Path, to: &std::path::Path) -> crate::Result<()> {
+    let v = read_config(from)?;
+    std::fs::write(to, props::write(v.iter().map(|(k, v)| (k.as_str(), v.as_str())))).or_else(|e| err(format!("写 {} 出错：{e}", to.display())))
+}
+
 /// 写选项文件，只写和默认不同的；全是默认值时删掉文件（照 Iris.tryUpdateConfigPropertiesFile）。
 pub fn write_config(path: &std::path::Path, options: &OptionSet) -> crate::Result<()> {
     let r = if options.changed.is_empty() {

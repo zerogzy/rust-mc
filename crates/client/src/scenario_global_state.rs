@@ -1,4 +1,4 @@
-//! 场景测试：穿墙接线器的外观递给网格、画背包看客户端的那一份（openspec 变更 global-state，
+//! 场景测试：穿墙接线器的外观递给网格（openspec 变更 global-state，
 //! `specs/global-state/spec.md`）。世界和玩家的几条在 `crates/game/tests/scenario/global_state.rs`。
 
 use crate::scenario_block_prediction::Stored;
@@ -179,23 +179,4 @@ fn 换世界() {
     drop(old);
     assert_eq!(got, plain(other));
     assert_ne!(got, plain([bricks(); 3]), "前提：和石砖画出来不一样");
-}
-
-// global-state / 画物品看客户端的那一份 / 样子跟着变
-#[test]
-fn 样子跟着变() {
-    let mut lv = Level::new(1);
-    let named = |n: &str| Stack::named(n, 1).unwrap_or_else(|| panic!("应有物品 {n}"));
-    let mut s = named("backpack");
-    let i = lv.pack_of(&mut s).expect("前提：是背包");
-    lv.refresh_look(i);
-    crate::gui::show_looks(&lv.pack_looks);
-    let mut card = named("tank_upgrade");
-    lv.upgrade_of(&mut card).expect("前提：是升级卡");
-    lv.backpacks[i].upgrades[0] = Some(card);
-    lv.refresh_look(i);
-    assert!(lv.pack_look(s.tag).tanks[0].is_some(), "前提：世界里装上了");
-    assert_eq!(crate::gui::pack_look(s.tag).tanks, [None; 2], "客户端还没更新");
-    crate::gui::show_looks(&lv.pack_looks);
-    assert_eq!(crate::gui::pack_look(s.tag), lv.pack_look(s.tag));
 }

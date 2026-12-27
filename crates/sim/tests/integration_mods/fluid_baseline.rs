@@ -3,6 +3,9 @@
 //! 基准 `tests/data/fluid_baseline.txt` 是流体改成查表之前的代码（main 的 c51f060）算出来的：一片有坑、台阶、栅栏、
 //! 矮草的地形上水和岩浆逐段的变化，和玩家在水里、岩浆里走、跳、潜、游的轨迹。对不上时把这次算出来的写到
 //! `target/tmp/fluid_baseline.txt`，方便比较。基准只在水和岩浆的行为有意改变时才换。
+//!
+//! 换过一次（parcool-mod）：以前底层里总开着 ParCool 的土狼时间（离地 3 刻内还能踩地跳），「浅水」最后 8 刻跟着变；
+//! 旧的「浅水」轨迹在 `mods/parcool/tests/data/shallow_water.txt`，装上模组要和它一样。
 
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, block};

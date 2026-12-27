@@ -1,7 +1,7 @@
 //! 把一个包的程序全部翻译成 SPIR-V。
 
 use crate::directives::Target;
-use crate::glsl::lower::{Family, Gather, Module, SamplerUse, Setup, image_target, lower};
+use crate::glsl::lower::{Family, Gather, ImageUse, Module, SamplerUse, Setup, image_target, lower};
 use crate::glsl::parse::parse;
 use crate::glsl::print::{self, Link, link, print, std140};
 use crate::glsl::types::Scalar;
@@ -89,6 +89,9 @@ pub struct Manifest {
     /// 用到的 push constant（[`push_layout`]）成员
     pub push_uniforms: Vec<String>,
     pub samplers: Vec<SamplerBinding>,
+    /// 包声明的图像，几个阶段合在一起编号
+    pub images: Vec<ImageBinding>,
+    pub buffers: Vec<BufferBinding>,
     pub inputs: Vec<VertexInput>,
     pub outputs: Vec<FragmentOutput>,
     pub depth: DepthMode,
@@ -129,11 +132,28 @@ pub enum Groups {
     Relative([f32; 2]),
 }
 
-/// 计算着色器直接读写的图像。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImageSource {
+    /// `colorimgN`、`shadowcolorimgN`
+    Target(Target),
+    /// `image.<名字>`
+    Custom(String),
+}
+
+/// 直接读写的图像。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageBinding {
-    pub target: Target,
+    pub source: ImageSource,
     /// set 1 里的绑定号，接在采样器后面
+    pub binding: u32,
+}
+
+/// 用到的 SSBO。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BufferBinding {
+    /// `bufferObject.<编号>`
+    pub number: u32,
+    /// set 1 里的绑定号，接在图像后面
     pub binding: u32,
 }
 
@@ -147,6 +167,7 @@ pub struct TranslatedCompute {
     pub groups: Groups,
     pub samplers: Vec<SamplerBinding>,
     pub images: Vec<ImageBinding>,
+    pub buffers: Vec<BufferBinding>,
 }
 
 impl TranslatedCompute {
@@ -186,6 +207,9 @@ struct Ready {
     /// 几何着色器写的
     emits: Vec<Link>,
     samplers: Vec<SamplerUse>,
+    images: Vec<ImageUse>,
+    /// SSBO 的编号
+    buffers: Vec<u32>,
 }
 
 impl Ready {
@@ -254,7 +278,7 @@ fn run(pack: &Pack, shaderc: Option<&Shaderc>) -> Translated {
         .zip(&modules)
         .map(|((set, p, k), m)| {
             let out = match m {
-                Ok(m) => guard(|| finish_compute(set, m, &frame, shaderc)),
+                Ok(m) => guard(|| finish_compute(pack, set, m, &frame, shaderc)),
                 Err(o) => Err(o.clone()),
             };
             let why = |o| match o {
@@ -313,7 +337,8 @@ fn module(pack: &Pack, p: &Program, stage: Stage, text: &Result<crate::include::
     overridden.extend(pack.properties.textures.iter().filter(|t| t.stage == at).map(|t| t.sampler.clone()));
     let text = crate::pp::preprocess(text, &pack.defines).map_err(|e| Outcome::Error(e.0))?.text;
     let family = if stage == Stage::Compute { Family::Fullscreen } else { family(&p.name) };
-    let setup = Setup { stage, family, shadow: is_shadow(&p.name), overridden: &overridden, custom };
+    let buffers = pack.properties.buffer_objects.keys().copied().collect();
+    let setup = Setup { stage, family, shadow: is_shadow(&p.name), overridden: &overridden, custom, buffers: &buffers, images: &pack.properties.images };
     parse(&text).and_then(|u| lower(&u, &setup)).map_err(|f| {
         let at = f.pos.and_then(|p| text.lines.get(p as usize)).map(|l| format!("{}:{}: ", l.file, l.line)).unwrap_or_default();
         if f.unsupported { Outcome::Unsupported(vec![format!("{}（{at}用到）", f.message)]) } else { Outcome::Error(format!("{at}{}", f.message)) }
@@ -367,21 +392,40 @@ pub fn image_format(name: &str) -> (&'static str, SamplerKind) {
     }
 }
 
-fn finish_compute(set: &ProgramSet, m: &Module, frame: &BlockLayout, shaderc: Option<&Shaderc>) -> Result<TranslatedCompute, Outcome> {
-    let mut samplers = m.samplers.clone();
-    samplers.sort();
-    let mut formats = Vec::new();
-    let mut images = Vec::new();
-    for (i, u) in m.images.iter().enumerate() {
-        let Some((shadow, n)) = image_target(&u.name) else { return Err(Outcome::Unsupported(vec![format!("自定义图像 {}", u.name)])) };
-        let name = if shadow { set.directives.shadow.color_buffers.get(n as usize).cloned().unwrap_or_default() } else { set.directives.buffer(n) }.format;
+/// 图像按实际建的格式写，和声明的种类对一遍。`first` 是第一张的绑定号。
+fn bind_images(pack: &Pack, set: &ProgramSet, list: &[ImageUse], first: u32) -> Result<(Vec<(ImageUse, &'static str)>, Vec<ImageBinding>), Outcome> {
+    let mut out = (Vec::new(), Vec::new());
+    for (i, u) in list.iter().enumerate() {
+        let (source, name) = match (pack.properties.images.get(&u.name), image_target(&u.name)) {
+            (Some(i), _) => (ImageSource::Custom(u.name.clone()), i.format.clone()),
+            (None, Some((true, n))) => (ImageSource::Target(Target::ShadowColor(n)), set.directives.shadow.color_buffers.get(n as usize).cloned().unwrap_or_default().format),
+            (None, Some((false, n))) => (ImageSource::Target(Target::Color(n)), set.directives.buffer(n).format),
+            (None, None) => return Err(Outcome::Error(format!("图像 {} 没有声明", u.name))),
+        };
         let (format, kind) = image_format(&name);
         if kind != sampler_kind(false, u.kind) {
             return Err(Outcome::Error(format!("{} 声明的类型和目标的格式 {name} 对不上", u.name)));
         }
-        formats.push(format);
-        images.push(ImageBinding { target: if shadow { Target::ShadowColor(n) } else { Target::Color(n) }, binding: (samplers.len() * 2 + i) as u32 });
+        out.0.push((u.clone(), format));
+        out.1.push(ImageBinding { source, binding: first + i as u32 });
     }
+    Ok(out)
+}
+
+fn buffer_numbers<'a>(m: impl Iterator<Item = &'a Module>) -> Vec<u32> {
+    m.flat_map(|m| &m.buffers).map(|b| b.number).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+fn bind_buffers(numbers: &[u32], first: usize) -> Vec<BufferBinding> {
+    numbers.iter().enumerate().map(|(i, n)| BufferBinding { number: *n, binding: (first + i) as u32 }).collect()
+}
+
+fn finish_compute(pack: &Pack, set: &ProgramSet, m: &Module, frame: &BlockLayout, shaderc: Option<&Shaderc>) -> Result<TranslatedCompute, Outcome> {
+    let mut samplers = m.samplers.clone();
+    samplers.sort();
+    let (formats, images) = bind_images(pack, set, &m.images, samplers.len() as u32 * 2)?;
+    let numbers = buffer_numbers([m].into_iter());
+    let buffers = bind_buffers(&numbers, samplers.len() * 2 + images.len());
     let nothing = BTreeSet::new();
     let text = |shaderc: bool| {
         let t = print::Target {
@@ -392,6 +436,7 @@ fn finish_compute(set: &ProgramSet, m: &Module, frame: &BlockLayout, shaderc: Op
             frame,
             samplers: &samplers,
             images: &formats,
+            buffers: &numbers,
             shadow: false,
             outputs: &nothing,
             alpha_test: None,
@@ -416,7 +461,7 @@ fn finish_compute(set: &ProgramSet, m: &Module, frame: &BlockLayout, shaderc: Op
     let c = &m.compute;
     let groups = c.fixed.map(Groups::Fixed).unwrap_or(Groups::Relative(c.relative.unwrap_or([1.0; 2])));
     let samplers = samplers.iter().enumerate().map(|(i, s)| sampler_binding(i, s, vec![Stage::Compute])).collect();
-    Ok(TranslatedCompute { code, glsl, local: c.local, groups, samplers, images })
+    Ok(TranslatedCompute { code, glsl, local: c.local, groups, samplers, images, buffers })
 }
 
 fn sampler_kind(shadow: bool, kind: Scalar) -> SamplerKind {
@@ -453,11 +498,22 @@ fn prepare(pack: &Pack, p: &Program, custom: &BTreeMap<String, String>, shaderc:
     let link = |a: &Half, b: &Half| link(&a.module, &b.module).map_err(|f| if f.unsupported { Outcome::Unsupported(vec![f.message]) } else { Outcome::Error(f.message) });
     let links = link(&vertex, geometry.as_ref().unwrap_or(&fragment))?;
     let emits = geometry.as_ref().map_or(Ok(Vec::new()), |g| link(g, &fragment))?;
-    let mut r = Ready { vertex, geometry, fragment, links, emits, samplers: Vec::new() };
+    let mut r = Ready { vertex, geometry, fragment, links, emits, samplers: Vec::new(), images: Vec::new(), buffers: Vec::new() };
     let mut samplers: Vec<SamplerUse> = r.halves().flat_map(|m| &m.samplers).cloned().collect();
     samplers.sort();
     samplers.dedup();
     r.samplers = samplers;
+    let mut images: Vec<ImageUse> = r.halves().flat_map(|m| &m.images).cloned().collect();
+    images.sort_by(|a, b| a.name.cmp(&b.name));
+    images.dedup();
+    if let Some(w) = images.windows(2).find(|w| w[0].name == w[1].name) {
+        return Err(Outcome::Error(format!("图像 {} 在两个阶段里的类型不一样", w[0].name)));
+    }
+    r.images = images;
+    r.buffers = buffer_numbers(r.halves());
+    if !shaderc && r.halves().any(|m| m.atomics) {
+        return Err(Outcome::Unsupported(vec!["原子操作（要官方 shaderc）".into()]));
+    }
     Ok(r)
 }
 
@@ -488,6 +544,9 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
         return Err(Outcome::Error(format!("远景程序的阶段之间传的量要 {} 个位置，最多 31", r.links.len())));
     }
     let ring = distant;
+    let set = pack.sets.get(&p.dir).ok_or_else(|| Outcome::Error(format!("没有维度目录 {}", p.dir)))?;
+    let (formats, images) = bind_images(pack, set, &r.images, r.samplers.len() as u32 * 2)?;
+    let buffers = bind_buffers(&r.buffers, r.samplers.len() * 2 + images.len());
     // 开了调试开关时全部阶段都用 shaderc
     let every = shaderc.filter(|s| s.every);
     let text = |m: &Module, stage: Stage, pull: Option<print::Pull>| {
@@ -496,11 +555,13 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
             Stage::Geometry => (&r.links, &r.emits),
             _ => (if raw { &r.emits } else { &r.links }, &[]),
         };
-        let shaderc = every.is_some() || stage == Stage::Geometry;
-        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, images: &[], shadow, outputs: &kept, alpha_test, raw, pull, ring: ring && stage == Stage::Fragment })
+        let shaderc = every.is_some() || stage == Stage::Geometry || m.atomics;
+        print(m, &print::Target { stage, from, to, shaderc, frame, samplers: &r.samplers, images: &formats, buffers: &r.buffers, shadow, outputs: &kept, alpha_test, raw, pull, ring: ring && stage == Stage::Fragment })
     };
     let build = |glsl: &str, stage: Stage, m: &Module| match (stage, every, shaderc) {
         (Stage::Geometry, _, Some(s)) | (_, Some(s), _) => s.compile(glsl, stage),
+        // naga 的前端没有原子操作
+        (_, _, Some(s)) if m.atomics => s.compile(glsl, stage),
         _ => compile(glsl, stage, m),
     };
     let (vertex_glsl, fragment_glsl) = (text(v, Stage::Vertex, None), text(f, Stage::Fragment, None));
@@ -541,6 +602,8 @@ fn finish(pack: &Pack, p: &Program, r: &Ready, frame: &BlockLayout, shaderc: Opt
                 sampler_binding(i, s, stages.iter().filter(|m| m.1.is_some_and(|m| m.samplers.contains(s))).map(|m| m.0).collect())
             })
             .collect(),
+        images,
+        buffers,
         inputs: v.inputs.iter().map(|i| VertexInput { name: VERTEX_INPUTS[*i].0.into(), location: *i as u32, ty: VERTEX_INPUTS[*i].1.into() }).collect(),
         outputs,
         depth: if shadow { DepthMode::Forward } else { DepthMode::Reversed },

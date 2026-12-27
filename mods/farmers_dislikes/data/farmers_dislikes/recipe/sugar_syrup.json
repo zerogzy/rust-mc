@@ -1,0 +1,11 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "misc",
+ "ingredients": [
+  "minecraft:sugar",
+  "farmers_dislikes:water_bottle"
+ ],
+ "result": {
+  "id": "farmers_dislikes:sugar_syrup"
+ }
+}

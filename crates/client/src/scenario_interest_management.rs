@@ -180,7 +180,9 @@ fn 单人不变() {
         let pos = at(300.0 + t as f64 * 0.1);
         real(&mut s, id).pos = pos;
         tick(&mut s);
-        assert_eq!(s.clients[0].replica.entities.mob(id).expect("不限范围").pos, pos, "第 {t} 刻");
+        // 台子走的是 QUIC，会取整；真的单人走内存连接，一位不差的在 `scenario_entity_sync`
+        let shown = s.clients[0].replica.entities.mob(id).expect("不限范围").pos;
+        assert!(near(shown, pos), "第 {t} 刻：{shown} 和 {pos}");
     }
 }
 
@@ -219,7 +221,9 @@ fn 走着的牛() {
         shown.push(s.clients[0].replica.entities.mob(id).unwrap().pos);
     }
     assert_eq!(shown[..2], [at(3.0); 2], "头两刻还没收到");
-    assert_eq!(shown[2..], path[..58], "以后每刻一步，晚两刻");
+    for (t, (a, b)) in shown[2..].iter().zip(&path[..58]).enumerate() {
+        assert!(near(*a, *b), "以后每刻一步，晚两刻：第 {t} 刻 {a} 和 {b}");
+    }
 
     // 包：先让上面剩下的走完
     for _ in 0..5 {
@@ -255,5 +259,117 @@ fn 挨打马上看见() {
     (m.pos, m.hurt) = (at(3.2), 10);
     tick(&mut s);
     assert!(s.clients[0].replica.entities.mob(id).unwrap().hurt > 0, "当刻就闪红");
-    assert_eq!(s.clients[0].replica.entities.mob(id).unwrap().pos, at(3.1), "攒着的位置一起发来了");
+    assert!(near(s.clients[0].replica.entities.mob(id).unwrap().pos, at(3.1)), "攒着的位置一起发来了");
+}
+
+/// 在原版线上的精度以内：每个坐标差不到半个 1/4096 格（openspec 变更 net-vanilla-precision）。
+fn near(a: DVec3, b: DVec3) -> bool {
+    (a - b).abs().max_element() <= 1.0 / 8192.0 + 1e-9
+}
+
+// interest-management / 位置只说差多少 / 转过一圈
+#[test]
+fn 转过一圈() {
+    let mut s = stage(6);
+    let id = cow(&mut s, 3.0);
+    // 身体和头转得不一样快，各超过一圈。生出来朝哪是随机的，先定好
+    let real_at = |t: f32| [t * 7.0, t * -9.0];
+    let m = real(&mut s, id);
+    [m.yaw, m.head] = real_at(0.0);
+    tick(&mut s);
+    let mut was: Option<[f32; 2]> = None;
+    for t in 1..=90 {
+        let m = real(&mut s, id);
+        [m.yaw, m.head] = real_at(t as f32);
+        tick(&mut s);
+        let m = s.clients[0].replica.entities.mob(id).unwrap();
+        let now = [m.yaw, m.head];
+        // 晚两刻，头两刻还没收到
+        if t > 2 {
+            let then = real_at(t as f32 - 2.0);
+            for k in 0..2 {
+                let off = (then[k] - now[k] + 180.0).rem_euclid(360.0) - 180.0;
+                assert!((-0.01..360.0 / 256.0 + 0.01).contains(&off), "第 {t} 刻 {k}：{now:?} 和 {then:?}");
+            }
+            if let Some(was) = was {
+                let step = [now[0] - was[0], was[1] - now[1]];
+                assert!(step.iter().all(|d| (0.0..20.0).contains(d)), "第 {t} 刻倒着转了：{was:?} 到 {now:?}");
+            }
+            was = Some(now);
+        }
+    }
+}
+
+// interest-management / 位置只说差多少 / 一步太远
+#[test]
+fn 一步太远() {
+    let mut s = stage(8);
+    let id = cow(&mut s, 3.0);
+    tick(&mut s);
+    let m = real(&mut s, id);
+    (m.pos, m.head) = (at(103.1), 77.7);
+    for _ in 0..8 {
+        tick(&mut s);
+    }
+    let m = s.clients[0].replica.entities.mob(id).expect("还在 8 个区块里");
+    assert_eq!((m.pos, m.head), (at(103.1), 77.7), "发的是绝对的，头也到了");
+}
+
+// interest-management / 位置只说差多少 / 二十头牛省了多少
+#[test]
+fn 二十头牛省了多少() {
+    use protocol::game::entity::{ClientboundSetEntityData, DataValue, PositionStep};
+    use protocol::game::motion::Pose;
+    use protocol::{ConnectionProtocol, PacketFlow, Protocols};
+    use server::sync::entity::{Class, HEAD, wire};
+    const TICKS: usize = 160;
+    let info = Protocols::game(Default::default()).unwrap().get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+
+    let mut s = stage(6);
+    let ids: Vec<u32> = (0..20).map(|i| cow(&mut s, 1.0 + i as f64)).collect();
+    // 和 `traffic_bench` 一样：来回走，边走边转身、转头
+    let pose = |i: usize, t: usize| {
+        let n = (t + i * 3) % 80;
+        let z = n.min(80 - n) as f64 * 0.2159;
+        (at(1.0 + i as f64) + DVec3::Z * z, [t as f32 * 0.7 + i as f32, 0.0], t as f32 * 0.9)
+    };
+    let place = |s: &mut Stage, t: usize| {
+        for (i, id) in ids.iter().enumerate() {
+            let (pos, turn, head) = pose(i, t);
+            let m = real(s, *id);
+            (m.pos, m.yaw, m.pitch, m.head) = (pos, turn[0], turn[1], head);
+        }
+    };
+    // 出现时就在第 0 刻的地方：从别处一下挪过来，远的超过 8 格，发的是绝对位置
+    place(&mut s, 0);
+    tick(&mut s);
+    raw(&mut s);
+    for t in 1..=TICKS {
+        place(&mut s, t);
+        s.server.send(&mut s.game);
+    }
+    let got = raw(&mut s);
+    let moves: Vec<&Received> = got.iter().filter(|p| p.is::<ClientboundEntityMove>()).collect();
+    let steps: usize = moves.iter().map(|p| p.get::<ClientboundEntityMove>().unwrap().steps.len()).sum();
+    assert!(steps >= 20 * (TICKS - 2), "前提：每头牛每一步都在里面，{steps} 步");
+    let mut data = got.iter().filter_map(|p| p.get::<ClientboundSetEntityData>()).flat_map(|p| &p.packed_items);
+    assert!(!data.any(|v| v.id == HEAD), "头在移动的包里，不另发");
+    let after: usize = moves.iter().map(|p| info.encode(&*p.packet).unwrap().len()).sum();
+
+    // 同样的动作用改以前的写法：一位不差，头另发
+    let mut before = 0;
+    for (i, id) in ids.iter().enumerate() {
+        let id = wire(Class::Mob, *id);
+        for t in (3..=TICKS).step_by(3) {
+            let (from, turn, _) = pose(i, t - 3);
+            let path: Vec<PositionStep> = (1..=3).map(|n| PositionStep { position: pose(i, t - 3 + n).0.to_array(), tick_offset: n as i32 }).collect();
+            let (_, to, head) = pose(i, t);
+            let m = ClientboundEntityMove::between(id, Pose { pos: from.to_array(), turn }, &path, to, true).unwrap();
+            let head = DataValue { id: HEAD, serializer: 1, value: head.to_be_bytes().to_vec().into() };
+            before += info.encode(&m).unwrap().len() + info.encode(&ClientboundSetEntityData { id, packed_items: vec![head] }).unwrap().len();
+        }
+    }
+    let each = |n: usize| n * 20 / TICKS;
+    println!("二十头牛在走，移动的包每秒：{} → {} 字节", each(before), each(after));
+    assert!(after * 2 < before, "每秒 {} → {} 字节", each(before), each(after));
 }

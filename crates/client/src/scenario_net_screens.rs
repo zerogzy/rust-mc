@@ -11,7 +11,6 @@ use std::any::Any;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use ::game::curio::BACK;
 use ::game::guns::{bench, data::data, stack};
 use ::game::inventory::Inventory;
 use ::game::menu::{ContainerInput, SlotRef, UiAct, UiOut};
@@ -25,6 +24,7 @@ use protocol::game::player::{ServerboundSetCarriedItem, ServerboundUseItemOn};
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use protocol::{AnyPacket, AnyPayload, ClientConnection, ClientEvent, ClientOptions, CodecError, HANDSHAKE_VERSION, NetworkRegistry, PacketFlow, Protocols, Received};
 use server::{DedicatedServer, Tuning, WorldSetup, payloads};
+use sim::hooks::SlotTable;
 use sim::item::{Slot, Stack};
 use sim::level::{BlockEntity, Sign, kind, slot_count};
 use sim::player::GameMode;
@@ -50,8 +50,14 @@ const BOB: DVec3 = DVec3::new(-2.5, 64.0, 0.5);
 
 // ---------------------------------------------------------------- 服务器
 
+/// 饰品栏的背饰是格子表里的第几格。
+const BACK: usize = 0;
+
+/// 两端都装着饰品栏。
 pub(crate) fn start(dir: &TempDir) -> DedicatedServer {
-    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup::plain()).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
+    let hooks = crate::testkit::curios();
+    assert_eq!(SlotTable::of(&hooks).index(::game::extra::BACK), Some(BACK), "前提：第 {BACK} 格是背饰");
+    DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, WorldSetup { hooks, ..WorldSetup::plain() }).unwrap_or_else(|e| panic!("服务器起不来：{e}"))
 }
 
 /// 服务器那边的这个人。
@@ -155,7 +161,11 @@ impl Guest {
             nap();
         };
         let mut c = Controller::new(at, GameMode::Survival);
-        c.join(s.connection, s.replica);
+        let mut replica = s.replica;
+        c.game.lv.set_hooks(crate::testkit::curios());
+        c.game.inv = crate::testkit::curios_inv();
+        replica.inventory.install_slots(c.game.inv.extra.table());
+        c.join(s.connection, replica);
         let mut g = Guest { name, c, w: Flat::default(), pages: Vec::new(), outs: Vec::new(), sequence: 0, _online: link, _home: home };
         g.wait(server, "进了服务器的世界", |s, _| person(s, name, |g| g.player.pos.y) > 0.0);
         let out = server.execute_console(&format!("tp {name} {:?} {:?} {:?}", at.x, at.y, at.z));
@@ -276,7 +286,7 @@ pub(crate) fn two(server: &mut DedicatedServer) -> (Guest, Guest) {
 // net-screens / 服务端打开页面 / 右键告示牌
 #[test]
 fn 右键告示牌() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
     place(&mut server, AT, SIGN, written(lines("旧的一行", "第二行")));
@@ -291,7 +301,7 @@ fn 右键告示牌() {
 // net-screens / 服务端打开页面（先发那一格的内容）
 #[test]
 fn 打开告示牌时字已经到了() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, SIGN, written(lines("第 0 次", "")));
@@ -313,7 +323,7 @@ fn 打开告示牌时字已经到了() {
 // net-screens / 服务端打开页面 / 右键黑板
 #[test]
 fn 右键黑板() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let top = AT + IVec3::Y;
@@ -330,7 +340,7 @@ fn 右键黑板() {
 // net-screens / 服务端打开页面（新门垫、新邮箱）
 #[test]
 fn 放下门垫和邮箱() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for (p, item, want) in [(AT, "door_mat", Menu::Paint(AT)), (NEXT, "oak_mail_box", Menu::Name(NEXT))] {
@@ -351,7 +361,7 @@ fn 放下门垫和邮箱() {
 // net-screens / 服务端打开页面（螺丝刀设置、武器打印机）
 #[test]
 fn 设置界面和打印机() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, "machine_interface", filled("machine_interface", &[]));
@@ -369,7 +379,7 @@ fn 设置界面和打印机() {
 // net-screens / 界面动作由服务端结算 / 写告示牌
 #[test]
 fn 写告示牌() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
     place(&mut server, AT, SIGN, written(lines("旧的", "")));
@@ -387,7 +397,7 @@ fn 写告示牌() {
 // net-screens / 服务端打开页面 / 别人正在写的告示牌（SignBlock.otherPlayerIsEditingSign）
 #[test]
 fn 别人正在写的告示牌() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
     place(&mut server, AT, SIGN, written(lines("旧的", "")));
@@ -408,7 +418,7 @@ fn 别人正在写的告示牌() {
 // net-screens / 界面动作由服务端结算 / 写告示牌（ServerGamePacketListenerImpl.handleSignUpdate 去掉格式符号）
 #[test]
 fn 告示牌去掉格式符号() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, SIGN, written(lines("", "")));
@@ -422,7 +432,7 @@ fn 告示牌去掉格式符号() {
 // net-screens / 界面动作由服务端结算 / 机器的开关
 #[test]
 fn 机器的开关() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, "light_electricity_generator", filled("light_electricity_generator", &[]));
@@ -438,21 +448,19 @@ fn 机器的开关() {
 // net-screens / 界面动作由服务端结算 / 创造模式清空
 #[test]
 fn 创造模式清空() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.curios.slots).all(Option::is_none);
-    // 没有原版的盔甲（内容取舍），戴一件有的
-    let helmet = world::warborn::PIECES.iter().find(|p| p.vision > 0 && Stack::named(p.name, 1).is_some()).expect("前提：有戴在头上的").name;
+    let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.extra.slots).all(Option::is_none);
     person(&mut server, "Alice", |g| {
         g.inv.items = [st("stone", 64); 36];
-        g.inv.armor[3] = st(helmet, 1);
+        g.inv.armor[3] = st("carved_pumpkin", 1);
         g.inv.offhand = st("torch", 1);
-        g.inv.curios.slots[BACK] = st("elytra", 1);
+        g.inv.extra.slots[BACK] = st("elytra", 1);
     });
     alice.wait(&mut server, "甲看到东西", |_, g| {
         let i = &g.c.replica.inventory.inv;
-        i.items.iter().all(Option::is_some) && i.armor[3].is_some() && i.offhand.is_some() && i.curios.slots[BACK].is_some()
+        i.items.iter().all(Option::is_some) && i.armor[3].is_some() && i.offhand.is_some() && i.extra.slots[BACK].is_some()
     });
     alice.ui(UiAct::CreativeClear);
     alice.wait(&mut server, "服务端空了", |s, _| person(s, "Alice", |g| empty(&g.inv)));
@@ -465,7 +473,7 @@ fn 创造模式清空() {
 // net-screens / 界面动作由服务端结算（创造模式的鼠标）
 #[test]
 fn 创造模式的鼠标() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for want in [st("diamond", 64), None] {
@@ -485,7 +493,7 @@ fn gun_and_part() -> (Stack, Stack) {
 
 /// 先用 `take` 把配件拿到鼠标上，同一刻点枪的工作台的配件格。来回很多次：两样走的不是一条通道的话，总有一次会反过来。
 fn part_after(props: &str, take: impl Fn(&mut Game, Stack) -> Action) {
-    let dir = TempDir::server(props);
+    let dir = TempDir::thick(props);
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let (gun, part) = gun_and_part();
@@ -527,7 +535,7 @@ fn 按发出的先后_创造模式() {
 // net-screens / 界面动作由服务端结算（武器打印机）；不合规矩的动作不办（没打开就打印）
 #[test]
 fn 武器打印机() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, "printer", filled("printer", &[]));
@@ -556,22 +564,18 @@ fn single(inv: &Inventory, a: UiAct) -> Inventory {
     g.inv
 }
 
-// net-screens / 界面动作由服务端结算（饰品栏的显示、夜视仪、电子战背包、投影仪）
+// net-screens / 界面动作由服务端结算（饰品栏的显示、投影仪；夜视仪、电子战背包在 `mods/warbornrenewed`）
 #[test]
 fn 只动自己身上的() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let goggles = world::warborn::PIECES.iter().find(|p| p.vision > 0 && Stack::named(p.name, 1).is_some()).expect("前提：有夜视仪").name;
-    let reb = reg().items.iter().find(|i| world::warborn::is_reb(i.name)).expect("前提：有电子战背包").name;
     person(&mut server, "Alice", |g| {
         g.inv.items[0] = st("projector", 1);
-        g.inv.armor[3] = st(goggles, 1);
-        g.inv.curios.slots[BACK] = st(reb, 1);
     });
     let settings = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), mirror: true, ..Default::default() };
-    let worn = |i: &Inventory| (i.items, i.armor, i.curios.slots, i.curios.hidden);
-    for a in [UiAct::Projector { off: false, settings }, UiAct::NightVision, UiAct::Jammer, UiAct::Hidden(BACK)] {
+    let worn = |i: &Inventory| (i.items, i.armor, i.extra.slots.clone(), i.extra.hidden.clone());
+    for a in [UiAct::Projector { off: false, settings }, UiAct::Hidden(BACK)] {
         let before = person(&mut server, "Alice", |g| g.inv.clone());
         let want = worn(&single(&before, a.clone()));
         assert_ne!(want, worn(&before), "前提：单人时 {a:?} 有变化");
@@ -591,7 +595,7 @@ fn 只动自己身上的() {
 // net-screens / 不合规矩的动作不办 / 没打开就写
 #[test]
 fn 没打开就写() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let old = lines("旧的", "");
@@ -611,7 +615,7 @@ fn 没打开就写() {
 // net-screens / 不合规矩的动作不办（告示牌打过蜡、换了一面、那一格换了方块、离得太远）
 #[test]
 fn 告示牌打开以后变了() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     // 乙留在原地，甲走远以后这里的区块也不卸
     let (mut alice, _bob) = two(&mut server);
@@ -656,7 +660,7 @@ fn 告示牌打开以后变了() {
 // net-screens / 不合规矩的动作不办 / 隔着老远按机器
 #[test]
 fn 隔着老远按机器() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     // 乙留在原地，甲走远以后这里的区块也不卸
     let (mut alice, _bob) = two(&mut server);
@@ -672,7 +676,7 @@ fn 隔着老远按机器() {
 // net-screens / 不合规矩的动作不办（没打开的、开着的是另一台、已经关掉的）
 #[test]
 fn 按没开着的机器() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for p in [AT, NEXT] {
@@ -695,10 +699,10 @@ fn 按没开着的机器() {
 // net-screens / 不合规矩的动作不办（旁观的、死了的）
 #[test]
 fn 旁观和死了() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let hidden = |s: &mut DedicatedServer| person(s, "Alice", |g| g.inv.curios.hidden[BACK]);
+    let hidden = |s: &mut DedicatedServer| person(s, "Alice", |g| g.inv.extra.hidden[BACK]);
     alice.forge(UiAct::Hidden(BACK));
     alice.fence(&mut server);
     assert!(hidden(&mut server), "前提：平常办得成");
@@ -798,7 +802,7 @@ fn every(p: IVec3) -> Vec<Do> {
 // net-screens / 不合规矩的动作不办 / 对着不相干的方块
 #[test]
 fn 对着不相干的方块() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     // 没有燃料，自己不会变
@@ -819,7 +823,7 @@ fn 对着不相干的方块() {
 // net-screens / 不合规矩的动作不办 / 对着不相干的方块（方块对得上，编号越界的，服务器也照常走）
 #[test]
 fn 对得上的方块编号越界() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for (name, page) in [("workbench", false), ("sorter", false), ("fluid_sorter", false), ("item_batcher", false), ("machine_interface", true)] {
@@ -844,7 +848,7 @@ fn 对得上的方块编号越界() {
 // net-screens / 不合规矩的动作不办 / 生存模式冒充创造
 #[test]
 fn 生存模式冒充创造() {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     person(&mut server, "Alice", |g| g.inv.items[3] = st("bread", 2));
@@ -932,7 +936,7 @@ impl Raw {
     /// 点一下饰品栏的眼睛，等服务端办到：写的格式是对的，人也还连着。
     #[track_caller]
     fn works(&mut self, server: &mut DedicatedServer, name: &str) {
-        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.curios.hidden[0]);
+        let hidden = |s: &mut DedicatedServer| person(s, name, |g| g.inv.extra.hidden[0]);
         let was = hidden(server);
         self.send(br#"{"Hidden":0}"#.to_vec());
         let end = Instant::now() + LONG;
@@ -950,7 +954,7 @@ fn naming(name: String) -> Vec<u8> {
 
 /// 发这几个字节：只有发的人断开，另一个人照样玩。
 fn rejected(list: &[(&'static str, Vec<u8>)]) {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut bob = Guest::enter(&mut server, "Bob", BOB);
     for (what, bytes) in list {
@@ -964,9 +968,9 @@ fn rejected(list: &[(&'static str, Vec<u8>)]) {
         }
         // 别的人不受影响：动作照办
         bob.forge(UiAct::Hidden(BACK));
-        let was = person(&mut server, "Bob", |g| g.inv.curios.hidden[BACK]);
+        let was = person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]);
         bob.fence(&mut server);
-        assert_ne!(person(&mut server, "Bob", |g| g.inv.curios.hidden[BACK]), was, "{what}：Bob 的动作照办");
+        assert_ne!(person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]), was, "{what}：Bob 的动作照办");
     }
 }
 
@@ -982,7 +986,7 @@ fn 写得太长() {
 // net-screens / 不合规矩的动作不办 / 写得太长（没超过的不断开）
 #[test]
 fn 没超过就不断开() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut raw = Raw::enter(&mut server, "Mallory");
     let bytes = naming("a".repeat(31 << 10));
@@ -1023,7 +1027,7 @@ fn single_mail(full: bool, a: UiAct) -> Vec<UiOut> {
 }
 
 fn mail(full: bool, to: IVec3, want: Result<(), &'static str>) {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
     let (from, target) = post_office(full);
@@ -1068,7 +1072,7 @@ fn 寄包裹寄成了() {
 
 /// 开着 [`AT`] 的面板过 40 刻：每一刻走完，客户端拿到的是这一刻或上一刻的；停下以后和服务端相同。
 fn follows<T: PartialEq + std::fmt::Debug>(name: &str, b: BlockEntity, look: impl Fn(&BlockEntity) -> T, read: impl Fn(&mut Guest) -> Option<BlockEntity>) {
-    let dir = TempDir::server("gamemode=survival");
+    let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     place(&mut server, AT, name, b);

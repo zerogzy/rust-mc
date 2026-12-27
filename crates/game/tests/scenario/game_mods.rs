@@ -1,17 +1,15 @@
-//! 场景测试：枪和成片放置由权威一侧结算，只用权威 crate（openspec 变更 game-mods，`specs/game-authority/spec.md`）。
+//! 场景测试：枪由权威一侧结算，只用权威 crate（openspec 变更 game-mods，`specs/game-authority/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 
-use game::access::{EditWorld, Sight};
-use game::effortless::pattern::{Pattern, Transformer};
-use game::effortless::shape::{Hit, Mode};
-use game::effortless::{Build, Plan, Res, Snapshot, State, Strategy, build};
+use game::access::EditWorld;
 use game::guns::data::data;
 use game::guns::{GunAct, bench, stack};
 use game::menu::UiAct;
 use game::{Action, Game, NoHost, PlayerAct, Show, Ticked};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
+use sim::hooks::{ModDef, SlotTable, SlotType};
 use sim::item::Stack;
 use sim::mob::Kind;
 use sim::player::{GameMode, Keys};
@@ -201,7 +199,7 @@ fn 手雷疾跑和副手() {
     assert_eq!((g.arms.missiles.len(), count(&g, "grenade")), (1, 1));
 
     g.inv.selected = 0;
-    g.act(Action::PlayerInput { keys: Keys { forward: true, sprint: true, ..Default::default() }, aim: None, shift: false, carry: false, look: None }, &mut w);
+    g.act(Action::PlayerInput { keys: Keys { forward: true, sprint: true, ..Default::default() }, aim: None, shift: false, look: None }, &mut w);
     for _ in 0..5 {
         tick(&mut g, &mut w);
     }
@@ -216,105 +214,6 @@ fn 手雷疾跑和副手() {
 
     g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
     assert!(g.inv.offhand.is_none() && count(&g, "ak47") == 1, "长枪退回背包");
-}
-
-/// 从 a 到 b 放一条线。
-fn line(a: IVec3, b: IVec3) -> Build {
-    let hit = |pos: IVec3| Hit { pos, face: IVec3::Y, point: pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), inside: false };
-    Build {
-        state: State::Place,
-        mode: Mode::Line,
-        features: Default::default(),
-        hits: vec![hit(a), hit(b)],
-        pattern: Pattern::default(),
-        snapshot: Snapshot::default(),
-        seed: 1,
-        strategy: Strategy::Disabled,
-        reserved: 1,
-        shift: false,
-    }
-}
-
-const FROM: IVec3 = IVec3::new(-2, 64, 4);
-
-fn stones(n: u8) -> (Game, Flat) {
-    let mut g = Game::new(FEET, GameMode::Survival);
-    g.player.flying = false;
-    g.inv.items[0] = Some(item("stone", n));
-    (g, Flat::default())
-}
-
-fn put(g: &mut Game, w: &mut Flat, b: Build) {
-    g.act(Action::Build(Box::new(b)), w);
-}
-
-fn row(w: &Flat) -> Vec<BlockId> {
-    (0..5).map(|i| w.block(FROM.x + i, FROM.y, FROM.z)).collect()
-}
-
-// game-authority / 成片放置由权威一侧结算 / 放一条线再撤销
-#[test]
-fn 放一条线再撤销() {
-    let (mut g, mut w) = stones(10);
-    // 生存模式拆石头要带着镐子
-    g.inv.items[1] = Some(item("iron_pickaxe", 1));
-    put(&mut g, &mut w, line(FROM, FROM + IVec3::X * 4));
-    assert_eq!((row(&w), count(&g, "stone")), (vec![STONE; 5], 5));
-    assert_eq!(g.built.take().map(|b| b.batch.affected()), Some(5));
-    let back = |redo| Action::BuildHistory { redo, strategy: Strategy::Disabled, reserved: 1, shift: false };
-    g.act(back(false), &mut w);
-    assert_eq!(row(&w), vec![AIR; 5]);
-    assert_eq!(g.built.take().map(|b| b.batch.affected()), Some(5));
-    g.act(back(false), &mut w);
-    assert!(g.built.is_none(), "没有可撤的了");
-}
-
-// game-authority / 成片放置由权威一侧结算 / 太大的不做
-#[test]
-fn 太大的不做() {
-    let (mut g, mut w) = stones(10);
-    let mut wall = line(FROM, FROM + IVec3::new(120, 120, 0));
-    wall.mode = Mode::Wall;
-    put(&mut g, &mut w, wall);
-    // 下数不对、点得太远、坐标不是数
-    let mut one = line(FROM, FROM + IVec3::X * 4);
-    one.hits.pop();
-    put(&mut g, &mut w, one);
-    put(&mut g, &mut w, line(FROM + IVec3::X * 1000, FROM + IVec3::X * 1004));
-    let mut nan = line(FROM, FROM + IVec3::X * 4);
-    nan.hits[0].point.x = f64::NAN;
-    put(&mut g, &mut w, nan);
-    // 次数写 0 的阵列不起作用，也不能把别的阵列的倍数乘没
-    let array = |count| Transformer::Array { name: String::new(), offset: [0, 1, 0], count };
-    let mut hidden = line(FROM, FROM + IVec3::X * 4);
-    hidden.pattern = Pattern { enabled: true, transformers: vec![array(30000), array(0)] };
-    put(&mut g, &mut w, hidden);
-    assert!(g.built.is_none() && w.0.is_empty(), "{:?}", w.0);
-    assert_eq!(count(&g, "stone"), 10);
-}
-
-// game-authority / 成片放置由权威一侧结算 / 预览和真做一样
-#[test]
-fn 预览和真做一样() {
-    // 石头不够 5 格，中间还挡着一块木板：有成有不成
-    let (mut g, mut w) = stones(3);
-    w.apply(&[([FROM.x + 1, FROM.y, FROM.z], world::id_of("oak_planks").unwrap())]);
-    let b = line(FROM, FROM + IVec3::X * 4);
-    let who = build::Who::of(&g.player, b.strategy, b.reserved, b.shift);
-    let seen = {
-        let v = Sight(&w);
-        let mut e = sim::place::Edits::new(&v, &mut g.lv);
-        let p = Plan { state: b.state, mode: b.mode, features: b.features, hits: &b.hits, pattern: &b.pattern, snapshot: &b.snapshot, seed: b.seed };
-        let ops = p.ops(&g.inv, &who, &mut e);
-        build::run(&ops, &who, &mut g.inv.clone(), &mut e, false).0
-    };
-    put(&mut g, &mut w, b);
-    let done = g.built.take().expect("应做了").batch.done;
-    // 成了的，预览记 Consume、真做记 Success
-    let res = |r: Res| if r.ok() { Res::Success } else { r };
-    let cells = |l: &[game::effortless::Done]| l.iter().map(|d| (d.op.pos, d.op.what, res(d.res))).collect::<Vec<_>>();
-    assert_eq!(cells(&seen), cells(&done));
-    assert!(done.iter().any(|d| d.res.ok()) && done.iter().any(|d| !d.res.ok()), "前提：有成有不成：{:?}", cells(&done));
 }
 
 fn ui(g: &mut Game, w: &mut Flat, a: UiAct) {
@@ -392,14 +291,18 @@ fn 材料不够不能打印() {
 #[test]
 fn 开关只改对的东西() {
     use sim::tech::projector::Settings;
-    let (mut g, mut w) = stones(1);
-    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.curios.slots);
-    (g.inv.armor[3], g.inv.curios.slots[game::curio::BACK]) = (Some(item("stone", 1)), Some(item("stone", 1)));
+    // 只有背饰格的饰品栏
+    static CURIOS: ModDef = ModDef { id: "curios", deps: &[], init: |r| r.player_slots(SlotType::new("back")) };
+    let (mut g, mut w) = (Game::new(FEET, GameMode::Survival), Flat::default());
+    g.player.flying = false;
+    g.inv.items[0] = Some(item("stone", 1));
+    g.inv.extra.install(&SlotTable::of(&sim::hooks::build(&[&CURIOS], &Default::default()).unwrap()));
+    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.extra.slots.clone());
+    g.inv.armor[3] = Some(item("stone", 1));
+    *g.inv.extra.slot_mut(game::extra::BACK).expect("应有背饰格") = Some(item("stone", 1));
     let was = wearing(&g);
     let set = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), ..Default::default() };
-    for a in [UiAct::NightVision, UiAct::Jammer, UiAct::Projector { off: false, settings: set.clone() }] {
-        ui(&mut g, &mut w, a);
-    }
+    ui(&mut g, &mut w, UiAct::Projector { off: false, settings: set.clone() });
     assert_eq!(wearing(&g), was);
     g.inv.items[0] = Some(item("projector", 1));
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: Settings { mb: Some("没有这种".into()), ..set.clone() } });

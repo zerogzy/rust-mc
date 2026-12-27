@@ -9,10 +9,11 @@
 //!   模组 jar 从 `paths::mods()`（`run/mods/`）读。client 的测试二进制里别的测试会先碰注册表，所以测试本体用 [`in_child`]
 //!   在同一个测试二进制的子进程里跑（只跑这一个测试，环境变量标明是子进程），父进程看子进程的退出码。
 //! - 规则目录用 `modtest::RulesDir`（系统临时目录下的 `rmc-test-*`，丢掉时删掉）：InControl 没有规则文件时会建空文件，不落在仓库的 `rules\`。
-//! - 配方查看界面（JEI）"按产出查"查的是 `gui::jei::recipes::table()` 里每类配方的条目，按产出格（`Role::Out`）找
+//! - 配方查看界面（JEI）"按产出查"查的是 `jei::recipes::table()` 里每类配方的条目，按产出格（`Role::Out`）找
 //!   （配方窗口 `View::of(id, Role::Out)` 也是这样查的，它在私有模块里）。
 
-use crate::gui::jei::recipes::{Role, table};
+use crate::testkit::recipe_table;
+use modapi::client::recipe_view::Role;
 
 /// 子进程里的环境变量：值是要跑的那个测试的名字。
 const CHILD: &str = "RMC_TEST_MOD_RESOURCES_CHILD";
@@ -52,7 +53,7 @@ fn recipe_viewer_lists_oak_window() {
         crate::hooks::load(rules.path(), None).unwrap_or_else(|e| panic!("像游戏那样装全部模组应成功，结果报错：{e}"));
         let id = world::reg().item("mcwwindows:oak_window").expect("装好模组以后应有物品 mcwwindows:oak_window");
         // 按产出查：每一类里产出格有它的条目
-        let found: Vec<(&str, usize)> = table()
+        let found: Vec<(&str, usize)> = recipe_table()
             .iter()
             .flat_map(|c| c.list.iter().filter(|e| e.has(id, Role::Out)).map(move |e| (c.uid, e.out().map_or(0, |s| s.count as usize))))
             .collect();

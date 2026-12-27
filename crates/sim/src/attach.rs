@@ -22,7 +22,11 @@ pub struct AttachmentType<T> {
     pub(crate) default: fn() -> T,
     pub(crate) serialize: bool,
     pub(crate) copy_on_death: bool,
+    pub(crate) sync: Option<SyncHandler<T>>,
 }
+
+/// 发给客户端时怎么写、怎么读；读不出来是 `None`。
+type SyncHandler<T> = (fn(&T, &mut Vec<u8>), fn(&[u8]) -> Option<T>);
 
 /// [`AttachmentType::builder`] 返回的。
 pub struct AttachmentBuilder<T> {
@@ -32,7 +36,7 @@ pub struct AttachmentBuilder<T> {
 impl<T: AttachData> AttachmentType<T> {
     /// `AttachmentType.builder(Supplier)`：第一次取时用 `default` 建。
     pub fn builder(default: fn() -> T) -> AttachmentBuilder<T> {
-        AttachmentBuilder { ty: AttachmentType { default, serialize: false, copy_on_death: false } }
+        AttachmentBuilder { ty: AttachmentType { default, serialize: false, copy_on_death: false, sync: None } }
     }
 }
 
@@ -46,6 +50,13 @@ impl<T: AttachData> AttachmentBuilder<T> {
     /// `Builder#copyOnDeath`：玩家死后重生时留着原来的值。
     pub fn copy_on_death(mut self) -> Self {
         self.ty.copy_on_death = true;
+        self
+    }
+
+    /// `Builder#sync`：挂在生物身上的，写出来的和上次不一样就发给看得见它的客户端；客户端照样用 `Mob::get_data` 读。
+    /// 现在只有生物身上的发，玩家、方块实体和世界的还不发。
+    pub fn sync(mut self, write: fn(&T, &mut Vec<u8>), read: fn(&[u8]) -> Option<T>) -> Self {
+        self.ty.sync = Some((write, read));
         self
     }
 
@@ -64,8 +75,15 @@ pub struct Meta {
     pub(crate) default: Box<dyn Fn() -> Box<dyn Value> + Send + Sync>,
     pub(crate) from_json: fn(serde_json::Value) -> Result<Box<dyn Value>, String>,
     pub(crate) from_any: fn(&(dyn Any + Send + Sync)) -> Option<Box<dyn Value>>,
+    pub(crate) sync: Option<SyncMeta>,
     /// 存档时写不出来已经警告过了（同一种附件只警告一次，自动存档不刷屏）。
     pub(crate) warned: std::sync::atomic::AtomicBool,
+}
+
+/// [`SyncHandler`] 擦掉类型以后的样子。
+pub(crate) struct SyncMeta {
+    write: Box<dyn Fn(&dyn Any, &mut Vec<u8>) + Send + Sync>,
+    read: Box<dyn Fn(&[u8]) -> Option<Box<dyn Any>> + Send + Sync>,
 }
 
 /// 存在持有者里的值（类型擦掉了）。
@@ -109,6 +127,14 @@ impl Meta {
             default: Box::new(move || Box::new(default())),
             from_json: |v| serde_json::from_value::<T>(v).map(|t| Box::new(t) as Box<dyn Value>).map_err(|e| e.to_string()),
             from_any: |a| a.downcast_ref::<T>().map(|t| Box::new(t.clone()) as Box<dyn Value>),
+            sync: ty.sync.map(|(write, read)| SyncMeta {
+                write: Box::new(move |v, out| {
+                    if let Some(v) = v.downcast_ref::<T>() {
+                        write(v, out);
+                    }
+                }),
+                read: Box::new(move |b| read(b).map(|v| Box::new(v) as Box<dyn Any>)),
+            }),
             warned: std::sync::atomic::AtomicBool::new(false),
         }))
     }
@@ -123,6 +149,11 @@ impl<T: AttachData> AttachKey<T> {
     /// 这种附件的默认值（`Ctx::data` 取不到时用）。
     pub(crate) fn default_value(&self) -> T {
         *(self.meta.default)().into_any().downcast::<T>().expect("附件类型的默认值类型不对")
+    }
+
+    /// 客户端收到的 `data` 是什么值。
+    pub(crate) fn read_sync(&self, data: &[u8]) -> Option<T> {
+        (self.meta.sync.as_ref()?.read)(data)?.downcast::<T>().ok().map(|v| *v)
     }
 }
 
@@ -275,6 +306,17 @@ impl Attachments {
         true
     }
 
+    /// 要发给客户端的，逐个交出（是哪种、写出来的）。
+    pub(crate) fn synced(&self, mut f: impl FnMut(Identifier, Vec<u8>)) {
+        for (m, v) in &self.items {
+            if let Some(s) = &m.sync {
+                let mut out = Vec::new();
+                (s.write)((**v).as_any(), &mut out);
+                f(m.id, out);
+            }
+        }
+    }
+
     /// 存档：只写注册时给了存档写法的，`{ "<id>": <JSON> }`；一个也没有时返回 None（存档里不写这个键）。
     /// 写不出来的不写进存档（不写成 null，免得读档时才发现），同一种附件第一次写不出来时写一条含附件 id 的警告。
     pub fn save(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
@@ -365,4 +407,6 @@ pub struct Sources<'w> {
     pub entities: Option<&'w world::fast::Map<IVec3, crate::level::BlockEntity>>,
     /// 事件里那只生物：(编号, 它的附件)。
     pub entity: Option<(u32, &'w Attachments)>,
+    /// 世界里的生物（[`crate::level::Level::fire_near`] 触发的才有，carryon-logic design.md D1）。
+    pub mobs: Option<&'w crate::mob::Mobs>,
 }

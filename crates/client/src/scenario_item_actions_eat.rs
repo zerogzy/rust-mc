@@ -1,5 +1,6 @@
 //! mod-item-actions 能力在 client 层的场景测试（openspec 变更 mod-item-actions，specs/mod-item-actions/spec.md）：
-//! 「吃完的完整语义」全部、「物品的提示文字」全部、「模组方块的旋转和镜像」的"轻松建造镜像时用行为"。由子代理写。
+//! 「吃完的完整语义」全部、「物品的提示文字」全部。由子代理写。
+//! 「模组方块的旋转和镜像」的"轻松建造镜像时用行为"在 `mods/effortless/tests/scenario/building.rs`。
 //!
 //! 约定：
 //! - 测试物品和方块在 `crates/modtest/src/testaction.rs`；每个测试都用 `with_test_mods` 在子进程里先装测试模组；
@@ -8,22 +9,18 @@
 //!   `rmc_test_a` jar，在子进程里 `modjar::install`，译文和翻译键不同，才看得出真的翻译了；
 //! - 期望值一律来自规格。
 
-use crate::effortless::pattern::Axis;
-use crate::effortless::{Snapshot, Transform};
 use crate::gui::Gui;
 use crate::gui::screen::stack_lines;
 use crate::testkit::Interact;
 use crate::inventory::{Inventory, Slot, Stack};
 use crate::testkit::{Flat, nobody, with_test_mods};
-use glam::{DVec3, IVec3};
+use glam::DVec3;
 use modtest::testaction::{action_calls, clear_action_calls};
 use sim::level::Level;
 use sim::mob::Mobs;
 use sim::player::{GameMode, Player};
 use std::io::Write;
 use std::path::PathBuf;
-use world::BlockId;
-use world::blocks::reg;
 
 // ---------------- 吃东西的测试台 ----------------
 
@@ -215,34 +212,3 @@ fn pebble_tooltip_is_name_only() {
     });
 }
 
-// ---------------- 模组方块的旋转和镜像 ----------------
-
-/// 快照里方块 `name` 那一格的 `facing`。按方块找，不按位置（镜像以后位置会变）；不是正好一格时 panic。
-fn facing_in(s: &Snapshot, name: &str) -> &'static str {
-    let r = reg();
-    let block = r.find(name).unwrap_or_else(|| panic!("没有方块 {name}"));
-    let found: Vec<BlockId> = s.ids.iter().map(|(_, id)| *id).filter(|id| std::ptr::eq(r.block(*id), block)).collect();
-    assert_eq!(found.len(), 1, "快照里应正好有一格 {name}：{:?}", s.ids);
-    r.get(found[0], "facing").unwrap_or_else(|| panic!("{name} 应有 facing 属性"))
-}
-
-// mod-item-actions / 模组方块的旋转和镜像 / 轻松建造镜像时用行为
-#[test]
-fn effortless_mirror_asks_block_behaviour() {
-    with_test_mods(concat!(module_path!(), "::effortless_mirror_asks_block_behaviour"), || {
-        let east = |name: &str| {
-            let d = reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"));
-            reg().with(d, "facing", "east")
-        };
-        let ids = vec![(IVec3::new(0, 0, 0), east("rmc_test_a:facing")), (IVec3::new(1, 0, 0), east("rmc_test_a:turner"))];
-        let mut s = Snapshot::new("test".into(), 0, ids);
-        assert_eq!(facing_in(&s, "rmc_test_a:facing"), "east", "前提：镜像前朝东");
-        assert_eq!(facing_in(&s, "rmc_test_a:turner"), "east", "前提：镜像前朝东");
-
-        // 东西镜像：沿 X 轴翻
-        s.transform(Transform::Mirror(Axis::X));
-        assert_eq!(s.ids.len(), 2);
-        assert_eq!(facing_in(&s, "rmc_test_a:facing"), "east", "没定义 mirror 的应不变");
-        assert_eq!(facing_in(&s, "rmc_test_a:turner"), "west", "定义了 mirror 的应翻过来");
-    });
-}

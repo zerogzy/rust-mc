@@ -18,7 +18,7 @@ impl Player {
     /// 一刻。`walk` 把这一刻报来的几步走完（[`Player::moved_to`]），别的照 [`Player::tick`]。
     pub fn remote_tick<W: Blocks>(&mut self, w: &W, keys: Keys, walk: impl FnOnce(&mut Self)) {
         self.riding = false;
-        self.pk.pinned = false;
+        self.pinned = false;
         self.old_pos = self.pos;
         self.walk_dist_o = self.walk_dist;
         self.move_cloak();
@@ -26,7 +26,6 @@ impl Player {
         self.tick_count += 1;
         self.landed = None;
         self.keys = keys;
-        self.pk.forced_crawl = keys.crawl;
         if self.no_physics() {
             self.on_ground = false;
         }

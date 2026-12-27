@@ -77,8 +77,35 @@ const WORDS: &[(&str, &str)] = &[
     ("commands.whitelist.reloaded", "重新读了白名单"),
     ("commands.whitelist.remove.failed", "这个玩家不在白名单里"),
     ("commands.whitelist.remove.success", "把 {} 从白名单里去掉了"),
+    ("disconnect.endOfStream", "连接断了"),
+    ("disconnect.genericReason", "{}"),
+    ("disconnect.overflow", "发来的数据太多"),
+    ("disconnect.quitting", "自己退出"),
+    ("disconnect.timeout", "连接超时"),
+    ("multiplayer.disconnect.authservers_down", "账号服务器没有回应"),
+    ("multiplayer.disconnect.banned.expiration", "，到 {} 解封"),
+    ("multiplayer.disconnect.banned.reason", "被这个服务器封禁：{}"),
     ("multiplayer.disconnect.banned.reason.default", "被管理员封禁"),
+    ("multiplayer.disconnect.banned_ip.expiration", "，到 {} 解封"),
+    ("multiplayer.disconnect.banned_ip.reason", "IP 被这个服务器封禁：{}"),
+    ("multiplayer.disconnect.configuration_error", "配置阶段出错"),
+    ("multiplayer.disconnect.duplicate_login", "在别的地方登录了"),
+    ("multiplayer.disconnect.idling", "空闲太久"),
+    ("multiplayer.disconnect.illegal_characters", "聊天里有不允许的字符"),
+    ("multiplayer.disconnect.incompatible", "版本不兼容，要用 {}"),
+    ("multiplayer.disconnect.invalid_packet", "发来的包不对"),
+    ("multiplayer.disconnect.invalid_player_movement", "发来的移动不对"),
+    ("multiplayer.disconnect.invalid_vehicle_movement", "发来的坐骑移动不对"),
     ("multiplayer.disconnect.kicked", "被管理员踢出"),
+    ("multiplayer.disconnect.name_taken", "名字已经有人在用"),
+    ("multiplayer.disconnect.not_whitelisted", "不在白名单里"),
+    ("multiplayer.disconnect.server_full", "服务器满了"),
+    ("multiplayer.disconnect.server_shutdown", "服务器关了"),
+    ("multiplayer.disconnect.slow_login", "登录太慢"),
+    ("multiplayer.disconnect.transfers_disabled", "这个服务器不收转来的玩家"),
+    ("multiplayer.disconnect.unverified_username", "名字没有验证过"),
+    ("multiplayer.player.joined", "{}加入了游戏"),
+    ("multiplayer.player.left", "{}退出了游戏"),
     ("parsing.int.expected", "这里要一个整数"),
     ("parsing.int.invalid", "不是整数：{}"),
     ("permissions.requires.player", "这条命令要由玩家执行"),
@@ -96,6 +123,20 @@ pub fn with_ours(mut official: Words) -> Words {
 pub fn show(words: &Words, text: &Text) -> String {
     let has = |key: &str, args: &[String]| words.get(key).map_or_else(|| key.to_owned(), |s| fill(s.clone(), args));
     text.clone().named(&has).render(&|key, args| translate(words, key, args))
+}
+
+/// 说给所有人的一句在日志里怎么写，前缀照 26.3：玩家和 `/say`、`/me` 说的走 `MinecraftServer.logChatMessage`，没签名的
+/// 前面是 `[Not Secure]`（聊天签名不做，所以都是）；其余的走 `MinecraftServer.sendSystemMessage`。
+pub fn log_line(words: &Words, text: &Text) -> String {
+    fn key(text: &Text) -> Option<&str> {
+        match text {
+            Text::Translatable { key, .. } | Text::TranslatableWith { key, .. } => Some(key),
+            Text::Styled { text, .. } | Text::OrElse { text, .. } => key(text),
+            _ => None,
+        }
+    }
+    let chat = matches!(key(text), Some("chat.type.text" | "chat.type.announcement" | "chat.type.emote"));
+    format!("{} {}", if chat { "[Not Secure]" } else { "System chat:" }, show(words, text))
 }
 
 /// 表里没有的写成 `键[参数, 参数]`，和日志里别的文字一样。

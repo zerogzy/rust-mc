@@ -828,7 +828,7 @@ fuel["oil"] = 1600  # OilItem.getBurnTime
 rules["fuel"], rules["compost"] = fuel, compost
 rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in facts["items"] if i.get("remainder") and i["id"] not in MERGE and our(i["remainder"]) in all_items}
 old_tags = set()
-for f in ("rules", "mob_rules", "gun_rules", "furniture_rules", "backpack_rules", "warborn_rules"):
+for f in ("rules", "mob_rules", "gun_rules", "furniture_rules", "backpack_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
 MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern", "butchercraft")
 rules["tags"] = {t: itags[t] for t in sorted(set(needt) | used_tags | {t for t in itags if t.split(":")[0] in MODNS}) if t in itags and itags[t] and t not in old_tags}

@@ -1,4 +1,4 @@
-//! 模组生物的 Goal 系统（openspec 变更 mod-entity-ai，design.md D1～D4）。原有 23 种生物不走这里，照旧走 `brain.rs`。
+//! 模组生物的 Goal 系统（openspec 变更 mod-entity-ai，design.md D1～D4）。原有 11 种生物和登记了 `Wild` 的模组类型不走这里，走 `brain.rs`。
 //!
 //! 照原版 26.3 `world/entity/ai/goal/Goal.java`、`GoalSelector.java` 和 `Mob.serverAiStep`：
 //!
@@ -7,7 +7,7 @@
 //! - [`GoalSelector`]：按优先级和标志挑 Goal；
 //! - `goals.rs`：内置的那些 Goal。
 
-mod ctx;
+pub(super) mod ctx;
 mod goals;
 mod selector;
 
@@ -128,7 +128,7 @@ impl Mobs {
     /// 模组类型的一刻（`Mob.serverAiStep`）：目标选择器、行为选择器、转头。`m` 是拿出来单独算的那只，活着才调。
     pub(super) fn ai_step(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
         self.mature(m, 1);
-        self.ambient(env, m, 1, d2);
+        self.ambient(m, 1, d2);
         let Some(class) = types::get(m.kind).map(|t| &t.builder.class) else { return };
         let (id, near) = (m.id, self.players.iter().any(|p| p.seen && p.pos.distance_squared(m.pos) < 32.0 * 32.0));
         let e = m.ext_mut();

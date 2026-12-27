@@ -5,7 +5,7 @@
 
 use super::{Actor, Attachments, Cancel, Cmd, DeathSource, Living, LivingDamagePost, LivingDeath};
 use crate::commands::{Done, Hit, Trigger};
-use crate::item::Stack;
+use crate::item::{Slot, Stack};
 use crate::level::{Level, View};
 use crate::mob::Mob;
 use crate::vitals::Cause;
@@ -72,8 +72,10 @@ pub enum TriState {
 /// 活着的玩家碰到一个掉落物的每一刻，捡之前（NeoForge `ItemEntityPickupEvent.Pre`）；捡起延迟没到时也触发。不能取消。
 pub struct ItemEntityPickupPre<'a> {
     pub actor: &'a Actor<'a>,
-    /// 地上的这叠。
+    /// 地上的这叠。处理器可以把 `count` 改小：拿走的那些算捡到了，剩下的接着往物品栏放（照处理器直接改 `getItem()` 那叠）。
     pub stack: Stack,
+    /// 捡起延迟还剩几刻（`ItemEntity.hasPickUpDelay`）。
+    pub pickup_delay: u32,
     /// `False`：这一刻不捡；`True`：不看捡起延迟直接捡；`Default`：照原来的条件。一开始是 `Default`。
     pub can_pickup: TriState,
 }
@@ -95,12 +97,42 @@ pub struct ItemToss<'a> {
     pub cancel: bool,
 }
 
+/// 玩家吃完、喝完手里的东西，默认结算（饥饿值、数量、换成的容器）做完以后（NeoForge `LivingEntityUseItemEvent.Finish`）。
+/// 改 `result_stack` 就是换掉手里剩下的。不能取消。
+pub struct UseItemFinish<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 吃之前手里的那叠。
+    pub item: Stack,
+    /// 吃完手里是什么。
+    pub result_stack: Slot,
+}
+
 macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
 cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
+impl Cancel for UseItemFinish<'_> {}
 impl Cancel for PlayerClone<'_> {}
 impl Cancel for PlayerLoggedIn<'_> {}
+/// 一个玩家每刻捡东西之前，附近的掉落物（代替模组自己调 `level.getEntitiesOfClass(ItemEntity.class, aabb)`；
+/// sophisticatedbackpacks-mod design.md D4）。把 `stack.count` 改小就是拿走，改成 0 掉落物就没了。不能取消。
+pub struct NearbyItems<'a> {
+    pub actor: &'a Actor<'a>,
+    pub items: Vec<NearItem>,
+}
+
+/// [`NearbyItems`] 里的一个。
+pub struct NearItem {
+    pub pos: DVec3,
+    pub stack: Stack,
+}
+
+impl NearbyItems<'_> {
+    /// 离玩家多少格以内（每个轴）的给出来。
+    pub const REACH: f64 = 16.0;
+}
+
+impl Cancel for NearbyItems<'_> {}
 impl Cancel for ItemEntityPickupPre<'_> {}
 impl Cancel for ItemEntityPickupPost<'_> {}
 

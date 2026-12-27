@@ -107,6 +107,9 @@ pub fn max_stack(id: BlockId) -> u8 {
     reg().item_of(id).map_or(64, |i| i.max_stack)
 }
 
+/// 农夫琐事2 的水瓶：原版的药水还没有，装着那个模组时从水里装瓶、家具的水箱、酒馆的摇酒壶都用它。
+pub const WATER_BOTTLE: &str = "farmers_dislikes:water_bottle";
+
 pub fn name(id: BlockId) -> &'static str {
     reg().item_of(id).map_or("", |i| i.name)
 }
@@ -196,4 +199,63 @@ pub fn take(slot: &mut Slot, n: u8) -> Slot {
     let k = n.min(s.count);
     *slot = s.with(s.count - k);
     s.with(k)
+}
+
+/// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
+pub fn weapon(name: &str) -> (f32, f32) {
+    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
+    let k = match mat {
+        "wooden" | "golden" => 0,
+        "stone" | "copper" => 1,
+        "iron" => 2,
+        "diamond" => 3,
+        "netherite" => 4,
+        _ => return (1.0, 4.0),
+    };
+    let f = k as f32;
+    match tool {
+        "sword" => (4.0 + f, 1.6),
+        "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
+            "wooden" | "stone" | "copper" => 0.8,
+            "iron" => 0.9,
+            _ => 1.0,
+        }),
+        "pickaxe" => (2.0 + f, 1.2),
+        "shovel" => (2.5 + f, 1.0),
+        "hoe" => (1.0, (1 + k) as f32),
+        _ => (1.0, 4.0),
+    }
+}
+
+/// DyeColor.getTextureDiffuseColor。
+pub fn dye_color(name: &str) -> Option<u32> {
+    Some(match name.strip_suffix("_dye")? {
+        "white" => 0xF9FFFE,
+        "orange" => 0xF9801D,
+        "magenta" => 0xC74EBD,
+        "light_blue" => 0x3AB3DA,
+        "yellow" => 0xFED83D,
+        "lime" => 0x80C71F,
+        "pink" => 0xF38BAA,
+        "gray" => 0x474F52,
+        "light_gray" => 0x9D9D97,
+        "cyan" => 0x169C9C,
+        "purple" => 0x8932B8,
+        "blue" => 0x3C44AA,
+        "brown" => 0x835432,
+        "green" => 0x5E7C16,
+        "red" => 0xB02E26,
+        "black" => 0x1D1D21,
+        _ => return None,
+    })
+}
+
+/// 物品是哪个模组的（按模组分类、过滤用）：完整 id 的命名空间。
+pub fn origin(id: BlockId) -> &'static str {
+    world::blocks::reg().item_ident(id).map_or(world::id::MINECRAFT, |i| i.namespace())
+}
+
+/// 物品带的标签（rules 里的物品标签）。
+pub fn item_tags(id: BlockId) -> Vec<&'static str> {
+    crate::rules::rules().tags().filter(|(_, v)| v.contains(&id)).map(|(k, _)| k).collect()
 }

@@ -22,7 +22,7 @@ use sim::item::Stack;
 use sim::level::Event;
 use sim::particle::ParticleCmd;
 use sim::player::GameMode;
-use sim::player::parkour::Fx;
+use sim::player::ext::ExtParticle as Fx;
 use sim::uses::Menu;
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
@@ -188,7 +188,7 @@ fn own() -> Vec<Show> {
         Show::Tap { pos: at },
         Show::Flushed { pos: a, stack: Stack::named("diamond", 2).expect("应有钻石") },
         Show::Bounce { pos: a, high: true },
-        Show::Parkour(Fx::EndRod { pos: a, v: b }),
+        Show::Ext(Fx::EndRod { pos: a, v: b }),
         Show::GunHit { off: false, muzzle: a, at: east(9.0), effects: vec!["tracer"] },
         Show::Burst { name: "blood", pos: a, size: 3.0 },
         Show::Smoke { trails: &TRAILS, from: (a, b), to: (east(3.0), b) },
@@ -385,7 +385,7 @@ fn 读不出来的是错误() {
     }
 
     // 没有这个编号的方块：不能拿去查表
-    let list = a.show(vec![Show::Parkour(Fx::Destroy(IVec3::new(1, 64, 1), BlockId::MAX))]);
+    let list = a.show(vec![Show::Ext(Fx::Destroy(IVec3::new(1, 64, 1), BlockId::MAX))]);
     assert_eq!(list.len(), 1, "前提：发出来了");
     assert!(matches!(read(&list[0]), Some(Err(_))), "编号超出方块表");
 

@@ -166,7 +166,7 @@ impl Party {
     /// 坐着的人按着、松开潜行键。坐着时按潜行是下来，不算潜行。
     fn sneak(&mut self, id: u32, shift: bool) {
         let keys = Keys { shift, ..Default::default() };
-        self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: false, carry: false, look: None }, w));
+        self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: false, look: None }, w));
     }
 
     /// 他坐着哪个模组实体。

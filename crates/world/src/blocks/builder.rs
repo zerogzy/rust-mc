@@ -16,6 +16,15 @@ use std::sync::OnceLock;
 
 // ---------------- 方块属性 ----------------
 
+/// 随机偏移（26.3 `BlockBehaviour.OffsetType`）：水平最多 0.25 格，`Xyz` 再往下最多 0.2 格。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OffsetType {
+    #[default]
+    None,
+    Xz,
+    Xyz,
+}
+
 /// 方块状态的一个属性（26.3 `BooleanProperty`、`IntegerProperty`、`EnumProperty`）：名字和全部取值。
 ///
 /// 取值的顺序照 26.3 的 `getPossibleValues`（布尔是 `true`、`false`；整数从小到大；枚举按声明顺序）。
@@ -91,6 +100,14 @@ pub struct BlockProps {
     pub random_ticks: bool,
     pub push: Push,
     pub ignited_by_lava: bool,
+    /// `replaceable()`：放东西直接替换掉它。
+    pub replaceable: bool,
+    /// `offsetType(..)`。
+    pub offset: OffsetType,
+    /// 着火、被烧掉的几率（NeoForge `getFireSpreadSpeed`、`getFlammability`）。
+    pub fire: [u8; 2],
+    /// 跟着群系的草色（`BlockColors` 里用 `BiomeColors.getAverageGrassColor` 登记的）。
+    pub grass_tint: bool,
     pub instrument: &'static str,
     pub friction: f32,
     pub speed_factor: f32,
@@ -119,6 +136,10 @@ impl Default for BlockProps {
             random_ticks: false,
             push: Push::Normal,
             ignited_by_lava: false,
+            replaceable: false,
+            offset: OffsetType::None,
+            fire: [0, 0],
+            grass_tint: false,
             instrument: "harp",
             friction: 0.6,
             speed_factor: 1.0,
@@ -206,6 +227,30 @@ impl BlockProps {
         self
     }
 
+    /// `replaceable()`。
+    pub fn replaceable(mut self) -> Self {
+        self.replaceable = true;
+        self
+    }
+
+    /// `offsetType(..)`。
+    pub fn offset_type(mut self, t: OffsetType) -> Self {
+        self.offset = t;
+        self
+    }
+
+    /// 着火的几率、烧掉的几率（NeoForge `getFireSpreadSpeed`、`getFlammability`）。
+    pub fn flammable(mut self, ignite: u8, burn: u8) -> Self {
+        self.fire = [ignite, burn];
+        self
+    }
+
+    /// 贴图里带 tintindex 的面跟着群系的草色（`BlockColors` 里草、蕨那一类）。
+    pub fn grass_tint(mut self) -> Self {
+        self.grass_tint = true;
+        self
+    }
+
     /// `ignitedByLava()`。
     pub fn ignited_by_lava(mut self) -> Self {
         self.ignited_by_lava = true;
@@ -256,6 +301,46 @@ pub struct ItemProps {
     pub using_converts_to: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
+    /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
+    pub armor: Option<ArmorProps>,
+    /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
+    pub spyglass: bool,
+    /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
+    pub rarity: Rarity,
+}
+
+/// 照 26.3 `Rarity`。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rarity {
+    #[default]
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+}
+
+impl Rarity {
+    /// 名字的颜色（`Rarity.color`，ARGB）：白、黄、青、粉。
+    pub fn color(self) -> u32 {
+        match self {
+            Self::Common => 0xFFFF_FFFF,
+            Self::Uncommon => 0xFFFF_FF55,
+            Self::Rare => 0xFF55_FFFF,
+            Self::Epic => 0xFFFF_55FF,
+        }
+    }
+}
+
+/// 护甲的数值，照 26.3 `ArmorMaterial.humanoidProperties`。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArmorProps {
+    /// 穿在第几个盔甲格：0 脚、1 腿、2 胸、3 头。
+    pub slot: usize,
+    pub defense: f32,
+    pub toughness: f32,
+    pub knockback_resistance: f32,
+    /// 穿上的声音，没有是不出声。
+    pub equip_sound: Option<&'static str>,
 }
 
 /// 食物数值，照 26.3 `FoodProperties`（`FoodProperties.Builder` 的 `nutrition`、`saturationModifier`、`alwaysEdible`）。
@@ -292,7 +377,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0 }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
     }
 }
 
@@ -347,6 +432,25 @@ impl ItemProps {
     /// 当不当燃料只看这个组件（mod-item-actions design.md D6）。
     pub fn cooking_fuel(mut self, ticks: u16) -> Self {
         self.fuel = ticks;
+        self
+    }
+
+    /// `ItemUseAnimation.SPYGLASS`：按住右键一直举着，走路变慢，第一人称不画手里的它；堆叠数变成 1。
+    /// 拉近、镜框由模组自己做（`ComputeFov`、整屏效果）。
+    pub fn spyglass(mut self) -> Self {
+        (self.spyglass, self.max_stack) = (true, 1);
+        self
+    }
+
+    pub fn rarity(mut self, rarity: Rarity) -> Self {
+        self.rarity = rarity;
+        self
+    }
+
+    /// `humanoidArmor`：能穿的，同时堆叠数变成 1。
+    pub fn armor(mut self, a: ArmorProps) -> Self {
+        assert!(a.slot < 4, "盔甲格只有 0～3：{}", a.slot);
+        (self.armor, self.max_stack) = (Some(a), 1);
         self
     }
 }
@@ -636,6 +740,12 @@ impl Builder {
             if props.ignited_by_lava {
                 flags |= flag::LAVA_IGNITES;
             }
+            if props.replaceable {
+                flags |= flag::REPLACEABLE;
+            }
+            if props.grass_tint {
+                flags |= flag::GRASS_TINT;
+            }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
             states.push(State { block: at, collision, outline, light, dampen, flags, fluid, liquid: super::fluids::kind_of(fluid), occ, sturdy, special: 0 });
         }
@@ -656,14 +766,14 @@ impl Builder {
             volume: s.volume,
             pitch: s.pitch,
             sounds: [s.break_sound, s.step, s.place, s.hit],
-            offset: 0,
-            max_h: 0.0,
-            max_v: 0.0,
+            offset: props.offset as u8,
+            max_h: if props.offset == OffsetType::None { 0.0 } else { 0.25 },
+            max_v: if props.offset == OffsetType::Xyz { 0.2 } else { 0.0 },
             tags: Vec::new(),
             push: props.push,
             instrument: props.instrument,
-            ignite: 0,
-            burn: 0,
+            ignite: props.fire[0],
+            burn: props.fire[1],
             resistance: props.resistance,
         });
         self.reg.item_of.push(u16::MAX);
@@ -796,7 +906,7 @@ impl Builder {
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

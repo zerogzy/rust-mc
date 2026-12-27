@@ -1,0 +1,40 @@
+{
+  "textures": {
+    "syrup": "farmers_dislikes:block/bee_feeder_syrup",
+    "particle": "farmers_dislikes:block/bee_feeder_syrup"
+  },
+  "elements": [
+    {
+      "from": [
+        5,
+        3,
+        5
+      ],
+      "to": [
+        11,
+        9,
+        11
+      ],
+      "faces": {
+        "down": {
+          "texture": "#syrup"
+        },
+        "up": {
+          "texture": "#syrup"
+        },
+        "north": {
+          "texture": "#syrup"
+        },
+        "south": {
+          "texture": "#syrup"
+        },
+        "west": {
+          "texture": "#syrup"
+        },
+        "east": {
+          "texture": "#syrup"
+        }
+      }
+    }
+  ]
+}

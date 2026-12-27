@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 
 /// 翻译器改了、同一个包会翻出不同的东西时加一。
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 const MAGIC: &[u8; 8] = b"RMCSP\0\0\x01";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +86,8 @@ fn key(pack: &Pack, shaderc: Option<&Shaderc>) -> [u8; 32] {
     add(&pack.source_hash);
     add(shaderc.map_or(&[][..], |s| s.id.as_bytes()));
     add(&[shaderc.is_some_and(|s| s.every) as u8]);
+    // 显卡支不支持图像和 SSBO 看这里：不支持的声明不留
+    add(&[(pack.properties.images.len() + pack.properties.buffer_objects.len() > 0) as u8]);
     for (k, v) in &pack.defines {
         add(k.as_bytes());
         add(v.as_bytes());

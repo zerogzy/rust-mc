@@ -20,7 +20,7 @@ use protocol::game::entity::ClientboundAddEntity;
 use protocol::game::login::ClientboundLogin;
 use protocol::game::level::ClientboundLevelEvent;
 use protocol::game::misc::ClientboundBlockDestruction;
-use protocol::game::player::{ClientboundPlayerPosition, PlayerActionAction, ServerboundAcceptTeleportation, ServerboundMovePlayerPos, ServerboundPlayerAction};
+use protocol::game::player::{ClientboundPlayerPosition, PlayerActionAction, ServerboundAcceptTeleportation, ServerboundPlayerAction};
 use protocol::game::types::Direction;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
 use server::sync::entity::{Class, wire};
@@ -36,6 +36,7 @@ use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys};
 use world::chunks::Center;
 use world::wire::View;
+use super::dedicated_world::{turned, walk};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
@@ -99,6 +100,10 @@ struct Guest {
     pos: Option<DVec3>,
     /// 要走到哪，每刻走一小步。
     goal: Option<DVec3>,
+    /// 朝着哪、照做过的最后一次传送、报到第几个。
+    rot: [f32; 2],
+    teleport: i32,
+    seq: i32,
 }
 
 impl Guest {
@@ -113,7 +118,7 @@ impl Guest {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = SEEN as u8;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Guest { inner, reason: None, packets: Vec::new(), pos: None, goal: None }
+        Guest { inner, reason: None, packets: Vec::new(), pos: None, goal: None, rot: [0.0; 2], teleport: 0, seq: 0 }
     }
 
     /// 收包、回执，像真的客户端那样报自己走到哪了。
@@ -131,7 +136,10 @@ impl Guest {
             if let Some(t) = p.get::<ClientboundPlayerPosition>() {
                 let [x, y, z] = t.change.position;
                 self.pos = Some(DVec3::new(x, y, z));
-                let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+                self.rot = turned(self.rot, t);
+                self.teleport = t.id;
+                let [y_rot, x_rot] = self.rot;
+                let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot, x_rot });
             } else if p.get::<ClientboundChunkBatchFinished>().is_some() {
                 // 每批都要回话，不然服务器只发一批就停下等
                 let _ = self.inner.send(ServerboundChunkBatchReceived { desired_chunks_per_tick: 64.0 });
@@ -140,7 +148,8 @@ impl Guest {
         self.packets.append(&mut got);
         if let (Some(p), Some(goal)) = (&mut self.pos, self.goal) {
             *p += (goal - *p).clamp_length_max(0.2);
-            let _ = self.inner.send(ServerboundMovePlayerPos { x: p.x, y: p.y, z: p.z, on_ground: true, horizontal_collision: false });
+            self.seq += 1;
+            let _ = self.inner.send(walk(self.teleport, self.seq, *p, self.rot, true));
         }
     }
 
@@ -357,7 +366,7 @@ fn 进来() {
     assert!(told(&r.heard, "multiplayer.player.joined"), "房主听到有人进来：{:?}", said(&r.heard));
     r.wait(&mut c, "来客落在超平坦的地面上，两边说的一样", |r, c| {
         let there = r.g.body_of(id).unwrap().pos;
-        there.y == 64.0 && c.pos.is_some_and(|p| p.distance(there) < 1e-6)
+        there.y == -60.0 && c.pos.is_some_and(|p| p.distance(there) < 1e-6)
     });
 }
 

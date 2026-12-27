@@ -75,8 +75,6 @@ pub struct Replica {
     /// CC 电脑的屏幕。单人没有人发。
     pub screens: cc::Screens,
     pub own: own::Own,
-    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
-    pub reverted: Vec<::game::effortless::Reverted>,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
     pub waypoints: waypoint::Waypoints,
@@ -145,8 +143,14 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
-        let p = moved.as_ref().unwrap_or(p);
+        // 换成绝对的位置和头的朝向，当成两个包收
+        if let Some((sync, head)) = self.poses.packet(p) {
+            self.packet(&Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+            if let Some(head) = head {
+                self.packet(&Received { packet_type: p.packet_type, packet: Arc::new(head) });
+            }
+            return;
+        }
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
@@ -187,8 +191,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
-        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
-        Down::Reverted(r) => to.reverted.push(r),
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::Screen(s) => to.screens.0.push(s),
     }
 }
@@ -206,8 +209,8 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
     }
-    if to.generator.poll(to.chunk.height()) {
-        let _ = connection.send(ServerboundLevelGeneratorReady {});
+    if let Some(built) = to.generator.poll(to.chunk.height()) {
+        let _ = connection.send(ServerboundLevelGeneratorReady { built });
     }
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);

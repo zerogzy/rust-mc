@@ -1,0 +1,15 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:6b47_desert",
+  "warbornrenewed:6b47_emr",
+  "warbornrenewed:6b47_green",
+  "warbornrenewed:6b47_winteremr"
+ ],
+ "material": "minecraft:orange_dye",
+ "result": {
+  "id": "warbornrenewed:6b47_atacsfg"
+ },
+ "group": "camo_6b47"
+}

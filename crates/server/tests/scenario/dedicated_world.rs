@@ -22,7 +22,8 @@ use protocol::game::chunk::{
 };
 use protocol::game::entity::{ClientboundAddEntity, ClientboundRemoveEntities};
 use protocol::game::level::ClientboundLevelEvent;
-use protocol::game::player::{ClientboundPlayerPosition, ServerboundAcceptTeleportation, ServerboundMovePlayerPos};
+use protocol::game::player::{ClientboundPlayerPosition, Input, ServerboundAcceptTeleportation, ServerboundWalk};
+use protocol::game::types::Relative;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, Uuid};
 use serde_json::{Value, json};
 use server::sync::entity::{Class, wire};
@@ -43,7 +44,7 @@ mod server_limits;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
-/// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100 以下；再往上应当全空。
+/// 逐格比区块时比到哪一层。超平坦的地面是 -61，测试放的方块都在 100 以下；再往上应当全空。
 const COMPARED: i32 = 128;
 
 type Col = (i32, i32);
@@ -256,6 +257,10 @@ struct Client {
     teleports: Vec<ClientboundPlayerPosition>,
     /// 自己在哪；照做过传送才知道。
     pos: Option<DVec3>,
+    /// 朝着哪、照做过的最后一次传送、报到第几个。
+    rot: [f32; 2],
+    teleport: i32,
+    seq: i32,
 }
 
 impl Client {
@@ -272,7 +277,7 @@ impl Client {
         options.timeouts.read = Duration::from_secs(600);
         options.information.view_distance = view;
         let inner = ClientConnection::new(connection, Protocols::game(Arc::default()).unwrap(), options);
-        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None }
+        Client { name: name.into(), inner, playing: false, reason: None, said: Vec::new(), toasts: Vec::new(), events: Vec::new(), entities: BTreeSet::new(), world: Chunks::default(), teleports: Vec::new(), pos: None, rot: [0.0; 2], teleport: 0, seq: 0 }
     }
 
     fn step(&mut self) {
@@ -315,23 +320,40 @@ impl Client {
 
     /// 像真的客户端那样：照做收到的传送、回执，再报自己在哪、着没着地。着不着地看自己手里的世界，
     /// 脚下那一列还没收到就先不报。
+    ///
+    /// 报的和真的客户端一样是 `ServerboundWalk`：移动走不可靠通道，会乱序，靠里面的传送编号和序号认出晚到的。
     fn stand(&mut self) {
         for t in std::mem::take(&mut self.teleports) {
             let [x, y, z] = t.change.position;
             self.pos = Some(DVec3::new(x, y, z));
-            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot: t.change.y_rot, x_rot: t.change.x_rot });
+            self.rot = turned(self.rot, &t);
+            self.teleport = t.id;
+            let [y_rot, x_rot] = self.rot;
+            let _ = self.inner.send(ServerboundAcceptTeleportation { id: t.id, x, y, z, y_rot, x_rot });
         }
         let Some(p) = self.pos else { return };
         // 紧挨着脚底下的那一格
         let below = (p - DVec3::Y * 1.0e-5).floor().as_ivec3().to_array();
         let Some(under) = self.world.block(below) else { return };
-        let _ = self.inner.send(ServerboundMovePlayerPos { x: p.x, y: p.y, z: p.z, on_ground: under != AIR, horizontal_collision: false });
+        self.seq += 1;
+        let _ = self.inner.send(walk(self.teleport, self.seq, p, self.rot, under != AIR));
     }
 
     /// 发一条命令，不带 `/`。
     fn command(&self, command: &str) {
         self.inner.send(ServerboundChatCommand { command: command.into() }).unwrap_or_else(|e| panic!("命令发不出去：{e:?}"));
     }
+}
+
+/// 照做传送以后朝着哪：标了相对的，加在原来的上面。
+pub(super) fn turned([y_rot, x_rot]: [f32; 2], t: &ClientboundPlayerPosition) -> [f32; 2] {
+    let base = |f: Relative, v: f32| if t.relatives.contains(f) { v } else { 0.0 };
+    [base(Relative::Y_ROT, y_rot) + t.change.y_rot, base(Relative::X_ROT, x_rot) + t.change.x_rot]
+}
+
+/// 真的客户端每刻报的那个包，没按键。
+pub(super) fn walk(teleport: i32, seq: i32, p: DVec3, [y_rot, x_rot]: [f32; 2], on_ground: bool) -> ServerboundWalk {
+    ServerboundWalk { teleport, seq, x: p.x, y: p.y, z: p.z, y_rot, x_rot, on_ground, horizontal_collision: false, input: Input::default(), crawl: false }
 }
 
 // ---------------------------------------------------------------- 推进
@@ -419,7 +441,7 @@ fn 新建和再打开() {
     assert_eq!(server.seed(), 42);
     let mut bob = join(&mut server, &mut [], "Bob", 2);
     // 一格是放上去的，一格是地形里挖掉的
-    let (placed, dug) = ([5, 100, 5], [6, 63, 5]);
+    let (placed, dug) = ([5, 100, 5], [6, -61, 5]);
     loaded(&mut server, &mut [&mut bob], placed);
     assert_ne!(server.block(dug[0], dug[1], dug[2]), Some(AIR), "前提：这里原来是地面");
     set_block(&mut server, placed, "gold_block");
@@ -485,7 +507,7 @@ fn animals(g: &Game) -> Vec<Animal> {
 
 /// 单人世界里改的方块。
 fn edits() -> [([i32; 3], BlockId); 4] {
-    [([2, 64, 3], block("gold_block")), ([-5, 70, 9], block("diamond_block")), ([-1, 90, -1], block("iron_block")), ([4, 63, 4], AIR)]
+    [([2, -60, 3], block("gold_block")), ([-5, 70, 9], block("diamond_block")), ([-1, 90, -1], block("iron_block")), ([4, -61, 4], AIR)]
 }
 
 /// 照单人的走法建一个世界、存盘、关掉，返回里面的动物。`host` 是房主，手里有 7 个钻石。
@@ -497,7 +519,7 @@ fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) ->
     let prepared = session::prepare(&cfg, Some(opened), &new, name).unwrap_or_else(|e| panic!("建不了世界：{e}"));
     let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
     let mut g = Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode);
-    let at = Place::At([8.5, 64.0, 8.5, 0.0, 0.0]);
+    let at = Place::At([8.5, -60.0, 8.5, 0.0, 0.0]);
     let session::Opened { mut save, seed, name, bare, .. } = prepared.restore(&cfg, at, None, &mut w.store, &mut g);
     session::fire_load(&mut g, &mut w);
     g.set_me(Me::new(&host.name, host.id.0));
@@ -509,8 +531,8 @@ fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) ->
         nap();
     }
     assert!(w.store.set_blocks(&edits()), "前提：方块改了");
-    g.mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 10.5), false, false);
-    g.mobs.spawn(Kind::Sheep, DVec3::new(-6.5, 64.0, 2.5), true, false);
+    g.mobs.spawn(Kind::Cow, DVec3::new(3.5, -60.0, 10.5), false, false);
+    g.mobs.spawn(Kind::Sheep, DVec3::new(-6.5, -60.0, 2.5), true, false);
     let sheep = g.mobs.list.last_mut().expect("前提：放了羊");
     (sheep.color, sheep.health) = (14, 3.0);
     g.time.set(time);
@@ -806,8 +828,8 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
     let (pos, mode, on_ground, health) = look(server);
     assert_eq!((mode, on_ground, health), (GameMode::Survival, true, 20.0), "人在 {pos}");
     let [x, y, z] = pos.floor().as_ivec3().to_array();
-    // 超平坦的地面是 63
-    assert_eq!(pos.y, 64.0);
+    // 超平坦的地面是 -61
+    assert_eq!(pos.y, -60.0);
     assert!(server.block(x, y - 1, z).is_some_and(|b| b != AIR), "脚下是地面");
     assert_eq!(server.block(x, y, z), Some(AIR), "没埋在地里");
 }
@@ -864,7 +886,7 @@ fn 强制模式() {
 /// 客户端手里的列和服务端的哪里不一样。
 fn difference(server: &DedicatedServer, client: &Chunks) -> Option<String> {
     for (&(cx, cz), col) in &client.cols {
-        for y in 0..COMPARED {
+        for y in col.height.min_y()..COMPARED {
             for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
                 let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
                 let (want, got) = (server.block(wx, y, wz), col.get(x, y, z));
@@ -873,7 +895,7 @@ fn difference(server: &DedicatedServer, client: &Chunks) -> Option<String> {
                 }
             }
         }
-        if let Some(s) = (COMPARED as usize / 16..col.height.sections()).find(|&s| col.sections[s].is_some()) {
+        if let Some(s) = ((COMPARED - col.height.min_y()) as usize / 16..col.height.sections()).find(|&s| col.sections[s].is_some()) {
             return Some(format!("区块 ({cx}, {cz}) 第 {s} 段应当是空的"));
         }
     }
@@ -887,7 +909,7 @@ fn 收到区块() {
     let mut server = dir.start();
     // Bob 先来，让各列不一样；他报的比服务器的小，用他自己的
     let mut bob = join(&mut server, &mut [], "Bob", 3);
-    for (p, name) in [([3, 100, 7], "gold_block"), ([-13, 100, 7], "diamond_block"), ([3, 100, -9], "emerald_block"), ([19, 64, 23], "iron_block"), ([20, 63, 23], "air")] {
+    for (p, name) in [([3, 100, 7], "gold_block"), ([-13, 100, 7], "diamond_block"), ([3, 100, -9], "emerald_block"), ([19, 64, 23], "iron_block"), ([20, -61, 23], "air")] {
         loaded(&mut server, &mut [&mut bob], p);
         set_block(&mut server, p, name);
     }

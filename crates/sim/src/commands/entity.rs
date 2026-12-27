@@ -95,8 +95,7 @@ pub(crate) fn kind_id(k: Kind) -> String {
         return t.id.as_str().to_string();
     }
     let name = k.spec().name;
-    let vanilla = Identifier::try_parse(name).is_some_and(|id| kind_of(id) == Some(k));
-    format!("{}:{name}", if vanilla { "minecraft" } else { "betteranimals" })
+    format!("minecraft:{name}")
 }
 
 pub(crate) fn player(id: u32, p: &Player) -> Entity {

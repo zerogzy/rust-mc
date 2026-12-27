@@ -46,6 +46,8 @@ pub struct Info {
     pub driver: String,
     pub present_mode: String,
     pub geometry: bool,
+    /// 着色器能往图像里写。
+    pub storage: bool,
 }
 
 /// 渲染线程写回的，逻辑每帧抄一份。
@@ -231,7 +233,7 @@ impl Painter {
             blur: 0.0,
         };
         let (info, assets) = p.call(|c| {
-            let info = Info { gpu: c.r.gpu_name().into(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader() };
+            let info = Info { gpu: c.r.gpu_name().into(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader(), storage: c.r.storage_writes() };
             (info, c.assets.take().unwrap_or_default())
         })?;
         p.info = info;
@@ -359,6 +361,11 @@ impl Painter {
             c.held.clear_terrain();
             c.r.set_assets(&assets).map(|()| assets).map_err(|e| e.to_string())
         })?
+    }
+
+    /// 换动物的模型和贴图。
+    pub fn set_mobs(&mut self, models: gfx::MobModels) -> Result<(), String> {
+        self.call(move |c| c.r.set_mobs(&models).map_err(|e| e.to_string()))?
     }
 
     /// 退出世界。

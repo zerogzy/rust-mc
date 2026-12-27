@@ -447,9 +447,7 @@ impl App {
             }
             6 if FAR.contains(&view) => {
                 let there = self.camera.game.player.pos.y > 140.0;
-                // 小地图没开就不等它
-                let map = self.map.complete() || !self.options.map.minimap;
-                if !there || !map || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.meshes_landed() {
+                if !there || self.lod.tile_count() == 0 || !self.lod.settled() || self.lod.gaps() || !self.meshes_landed() {
                     return Ok(Go::Again);
                 }
                 println!("远景 {} 块瓦片，最远 {:.0} 格", self.lod.tile_count(), self.lod_reach());

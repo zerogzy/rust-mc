@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:panama_atacsfg",
+  "warbornrenewed:panama_emr",
+  "warbornrenewed:panama_green",
+  "warbornrenewed:panama_multicam",
+  "warbornrenewed:panama_ucp",
+  "warbornrenewed:panama_white"
+ ],
+ "material": "minecraft:yellow_dye",
+ "result": {
+  "id": "warbornrenewed:panama_desert"
+ },
+ "group": "camo_panama"
+}

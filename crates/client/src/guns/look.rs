@@ -59,15 +59,34 @@ pub fn texture(path: &str) -> u32 {
     s.textures.insert(path.to_string(), id);
     let up = s.uploads.clone();
     drop(s);
-    match assets::extra(path).or_else(|| assets::extra(&format!("{path}.png"))) {
+    match file(path).or_else(|| file(&format!("{path}.png"))) {
         Some(bytes) => rayon::spawn(move || {
-            if let Ok(t) = assets::decode_png(bytes) {
+            if let Ok(t) = assets::decode_png(&bytes) {
                 up.lock().unwrap().textures.push((id, ModelTexture { width: t.width, height: t.height, pixels: t.pixels }));
             }
         }),
         None => eprintln!("枪械：没有贴图 {path}"),
     }
     id
+}
+
+/// 模型的贴图文件：`<命名空间>:<路径>` 从模组的资源里读，别的从叠加包里读。
+pub fn file(path: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+    match path.split_once(':') {
+        Some((ns, p)) => modjar::get().read(ns, &format!("assets/{ns}/{p}")).map(Into::into),
+        None => assets::extra(path).map(Into::into),
+    }
+}
+
+/// 模组的 GeckoLib 模型（mod-geo-models）。
+pub fn modded(m: &modapi::client::geo_model::GeoModel) -> Option<Arc<Look>> {
+    let name = m.name();
+    if let Some(l) = SHOP.lock().unwrap().looks.get(&name) {
+        return l.clone();
+    }
+    let l = m.data().map(|d| Arc::new(finish(&name, d.model.clone(), d.anims.clone(), Some(m.texture().to_owned()))));
+    SHOP.lock().unwrap().looks.insert(name, l.clone());
+    l
 }
 
 /// 已经在内存里的贴图（玩家皮肤、纯白）。
@@ -116,19 +135,7 @@ pub fn look(name: &str) -> Option<Arc<Look>> {
     l
 }
 
-/// WarBorn 的护甲、背包、望远镜：模型在 warborn/geo，动画在 warborn/anim，贴图在 warborn/textures。
-pub fn warborn(geo: &str, anim: Option<&str>, tex: &str) -> Option<Arc<Look>> {
-    look(&format!("warborn:{geo}|{}|{tex}", anim.unwrap_or("")))
-}
-
 fn load(name: &str) -> Option<Look> {
-    if let Some(key) = name.strip_prefix("warborn:") {
-        let mut it = key.split('|');
-        let (geo, anim, tex) = (it.next()?, it.next()?, it.next()?);
-        let model = Arc::new(Model::parse(assets::extra(&format!("warborn/geo/{geo}.json"))?).inspect_err(|e| eprintln!("WarBorn：模型 {geo} 读不了：{e}")).ok()?);
-        let anims = assets::extra(&format!("warborn/anim/{anim}.json")).and_then(|j| AnimSet::parse(j, &model).ok()).unwrap_or_default();
-        return Some(finish(name, model, anims, Some(format!("warborn/textures/{tex}.png"))));
-    }
     let model = match Model::parse(assets::extra(&format!("guns/geo/{name}.json"))?) {
         Ok(m) => Arc::new(m),
         Err(e) => {
@@ -150,11 +157,11 @@ fn load(name: &str) -> Option<Look> {
         "printer" | "workstation" => Some(format!("guns/textures/block/{name}.png")),
         _ => Some(format!("guns/textures/item/{name}.png")),
     };
-    Some(finish(name, model, anims, path))
+    Some(finish(name, model, Arc::new(anims), path))
 }
 
 /// 顶点传上去，算好默认姿势和特殊骨头。
-fn finish(name: &str, model: Arc<Model>, anims: AnimSet, path: Option<String>) -> Look {
+fn finish(name: &str, model: Arc<Model>, anims: Arc<AnimSet>, path: Option<String>) -> Look {
     let mut first = 0;
     {
         let mut s = SHOP.lock().unwrap();
@@ -180,7 +187,7 @@ fn finish(name: &str, model: Arc<Model>, anims: AnimSet, path: Option<String>) -
         all.filter_map(|(i, b)| b.name.strip_prefix(prefix).map(|s| (s.to_string(), i as u16))).collect::<Vec<_>>()
     };
     const BLANK: [&str; 12] = ["leftarm", "rightarm", "reticle", "scope", "scopepip", "muzzle", "muzzle2", "muzzle3", "muzzleflash", "muzzleflash2", "muzzleflash3", "muzzleflashalt"];
-    let arms = name.ends_with("_arm") || name.starts_with("warborn:");
+    let arms = name.ends_with("_arm") || name.starts_with("mod:");
     Look {
         blank: model.bones.iter().map(|b| !arms && (b.name.starts_with('_') || BLANK.contains(&b.name.as_str()))).collect(),
         scope: find("scope"),
@@ -195,7 +202,7 @@ fn finish(name: &str, model: Arc<Model>, anims: AnimSet, path: Option<String>) -
         plugs: ends("_ca_"),
         texture: path.as_deref().map_or(0, texture),
         path,
-        anims: Arc::new(anims),
+        anims,
         first,
         rest,
         model,
