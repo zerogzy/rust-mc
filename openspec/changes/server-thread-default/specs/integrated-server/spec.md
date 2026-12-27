@@ -7,6 +7,10 @@
 - **WHEN** 分别不带参数、带 `--bench`、带 `--ui-test thunder`、带 `--no-server-thread` 启动
 - **THEN** 前两种在自己的线程上，后两种在同一条线程上
 
+#### Scenario: 默认装的模组
+- **WHEN** 不写 `--mods` 启动
+- **THEN** 装上的模组没有一个在清单里，在自己的线程上
+
 #### Scenario: 装着联机时还缺功能的模组
 - **WHEN** 装着清单里的任何一个模组，不带开关启动
 - **THEN** 在同一条线程上；写了 `--server-thread` 时照写的办

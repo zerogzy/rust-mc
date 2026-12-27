@@ -11,5 +11,5 @@
 - [x] 7 变异检查 1 处：服务端不说躺在哪张床上，「躺下，点起床」应失败
 - [x] 8 合 `net-dialogs-camera` 和 `old-mods-off` 那一叠；复查精妙背包右键、背包按键、Carry On 联机时好不好使，好了从清单删掉；测试清单里的编号都在 `modlist` 里。结果：精妙背包、农夫琐事好了，删掉；Carry On 手里看不见搬着的东西，留着
 - [x] 9 跑分：新路和 `--no-server-thread` 轮流；`beside:` 截图。都没装 Carry On（装着就走老路）
-- [ ] 9b Carry On 默认装着，留在清单里默认就等于没换：叠在 `net-player-attachments` 上，从清单和 `docs/待办.md` 删掉，加一条测试「默认装的模组没有缺口」
+- [ ] 9b Carry On 默认装着，留在清单里默认就等于没换：叠在“Carry On 默认不装”那一层上。场景测试：「默认装的模组」
 - [ ] 10 自查写 `review.md`；合最新的 main；归档、推送、报头、收尾说明

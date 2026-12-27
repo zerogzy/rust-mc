@@ -377,6 +377,14 @@ fn 有缺口的模组() {
     }
 }
 
+// integrated-server / 单人默认在自己的线程上 / 默认装的模组
+#[test]
+fn 默认装的模组没有缺口() {
+    let mods: Vec<&str> = modlist::selected(None).unwrap().iter().map(|m| m.id).collect();
+    let bad: Vec<_> = crate::beside::GAPS.iter().filter(|g| mods.contains(&g.0)).collect();
+    assert!(crate::Args::default().beside(&mods), "默认装着有缺口的 {bad:?}，平常玩就还在走老路");
+}
+
 // integrated-server / 平常的一帧不进服务端线程 / 源码里没有
 #[test]
 fn 源码里没有() {
