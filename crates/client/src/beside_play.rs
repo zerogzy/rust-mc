@@ -5,7 +5,7 @@
 //! - `chest`：接着右键打开箱子，里面有东西，截图。
 //! - `dig`：接着低头挖掉脚下一格，人落进坑里，截图。
 //! - `reopen`：接着退出世界再打开，箱子和石柱都在，截图。
-//! - `far`：接着在视距以外常加载的地方堆一座方塔，远景里看得见，截图。
+//! - `far`：接着在视距以外常加载的地方堆一座方塔，取消常加载，等那几列卸掉，远景里看得见，截图。
 //! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
 //!
 //! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
@@ -210,16 +210,21 @@ impl App {
                 self.say_line("/tp @s 0.5 90 0.5 -90 5");
                 Ok(Go::Next)
             }
-            // 服务端那边生成好，画面这边没有这几列
-            (3, "far") if p.since.elapsed() < SETTLE => Ok(Go::Again),
+            // 没有来客时，服务端加载着的列全给本地玩家，常加载的也在内
+            (3, "far") if self.seen(FAR) == "没加载" => Ok(Go::Again),
             (3, "far") => {
-                if self.seen(FAR) != "没加载" {
-                    return Err(format!("前提：{FAR} 在视距以外"));
-                }
                 self.say_line(&format!("/fill {} 64 {} {} 124 {} oak_planks", FAR.x, FAR.z, FAR.x + 15, FAR.z + 15));
                 Ok(Go::Next)
             }
-            (4, "far") if p.since.elapsed() < SETTLE * 2 => Ok(Go::Again),
+            (4, "far") if self.seen(FAR) != "oak_planks" => Ok(Go::Again),
+            (4, "far") => {
+                self.say_line("/forceload remove all");
+                Ok(Go::Next)
+            }
+            // 这几列卸掉以后，塔只能是远景画的
+            (5, "far") if self.seen(FAR) != "没加载" => Ok(Go::Again),
+            (5, "far") => Ok(Go::Next),
+            (6, "far") if p.since.elapsed() < SETTLE => Ok(Go::Again),
             (2, "lan") => {
                 self.say_line("/publish");
                 Ok(Go::Next)
