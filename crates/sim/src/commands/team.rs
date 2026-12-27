@@ -66,6 +66,25 @@ impl Default for Team {
 }
 
 impl Team {
+    /// 给玩家看的部分，不带成员。死亡消息由服务端决定说给谁，不告诉客户端（`ClientboundSetPlayerTeamPacket.Parameters`）。
+    pub(super) fn look(&self) -> Team {
+        Team {
+            display: self.display.clone(),
+            color: self.color.clone(),
+            prefix: self.prefix.clone(),
+            suffix: self.suffix.clone(),
+            members: BTreeSet::new(),
+            death_message_visibility: Visibility::Always,
+            ..*self
+        }
+    }
+
+    /// [`Self::look`] 一样不一样。
+    pub(super) fn looks_like(&self, o: &Team) -> bool {
+        let key = |t: &Team| (t.friendly_fire, t.see_friendly_invisibles, t.nametag_visibility, t.collision);
+        key(self) == key(o) && (&self.display, &self.color, &self.prefix, &self.suffix) == (&o.display, &o.color, &o.prefix, &o.suffix)
+    }
+
     pub fn rgb(&self) -> Option<u32> {
         self.color.as_deref().and_then(component::color)
     }
