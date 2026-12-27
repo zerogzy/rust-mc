@@ -11,3 +11,7 @@ serde = { workspace = true }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
+# jar_carryon 照游戏启动的路装真实 jar、查语言文件
+modload = { path = "../../crates/modload" }
+assets = { workspace = true }

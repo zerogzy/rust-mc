@@ -156,11 +156,22 @@ impl Remote {
     /// 同 [`Remote::enter`]，这个客户端装着 `hooks` 里的模组。
     #[track_caller]
     pub(crate) fn enter_with(server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
+        Remote::start("Alice", server, home, scheme, hooks)
+    }
+
+    /// 同 [`Remote::enter`]，换一个名字。
+    #[track_caller]
+    pub(crate) fn enter_as(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme) -> Remote {
+        Remote::start(name, server, home, scheme, Hooks::shared_empty())
+    }
+
+    #[track_caller]
+    fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
         };
-        let mut options = ClientOptions::new("Alice");
+        let mut options = ClientOptions::new(name);
         options.information.view_distance = 4;
         options.timeouts.read = Duration::from_secs(600);
         let mut online_ = Multiplayer::new(home.0.clone());
@@ -249,6 +260,11 @@ impl Remote {
 
     pub(crate) fn pos(&self) -> DVec3 {
         self.c.game.player.pos
+    }
+
+    /// 镜头在哪。
+    pub(crate) fn view(&self) -> DVec3 {
+        self.c.camera(&crate::WorldView(&self.st)).0
     }
 
     /// 等人停稳，再等两边的位置一致。返回停在哪。
