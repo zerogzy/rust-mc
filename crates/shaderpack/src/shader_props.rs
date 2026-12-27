@@ -125,6 +125,55 @@ pub struct CustomDef {
     pub is_uniform: bool,
 }
 
+/// `image.<名字> = <采样器名> <格式> <内部格式> <类型> <清不清> <相对不相对> <尺寸…>`（ImageInformation.java）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomImage {
+    /// 当贴图采样时的名字；写 `none` 的没有
+    pub sampler: Option<String>,
+    /// 1、2、3 维
+    pub dim: u32,
+    /// 内部格式，大写，例如 `R8UI`
+    pub format: String,
+    /// 每帧开头清成 0
+    pub clear: bool,
+    /// 宽、高、深；相对的是画面的几倍，只有二维的有
+    pub size: ImageSize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ImageSize {
+    Pixels([u32; 3]),
+    Relative([f32; 2]),
+}
+
+impl ImageSize {
+    /// 画面这么大时是多大（CustomImage.java）。
+    pub fn pixels(self, screen: [u32; 2]) -> [u32; 3] {
+        match self {
+            ImageSize::Pixels(p) => p,
+            ImageSize::Relative(k) => {
+                let [w, h] = [0, 1].map(|i| ((screen[i] as f32 * k[i]) as u32).max(1));
+                [w, h, 1]
+            }
+        }
+    }
+}
+
+/// `bufferObject.<编号> = <字节数> [<相对不相对> <x> <y>]`（ShaderStorageInfo.java）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BufferObject {
+    pub bytes: u64,
+    /// 再乘画面的几倍宽、几倍高（按像素取整）
+    pub relative: Option<[f32; 2]>,
+}
+
+impl BufferObject {
+    pub fn size(&self, screen: [u32; 2]) -> u64 {
+        let k = self.relative.map_or(1, |k| [0, 1].map(|i| ((screen[i] as f32 * k[i]) as u64).max(1)).iter().product());
+        self.bytes.saturating_mul(k)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShaderProperties {
     /// 写了的布尔开关，键照原名，例如 `oldLighting`、`sun`、`shadowTranslucent`、`dhShadow.enabled`
@@ -153,9 +202,11 @@ pub struct ShaderProperties {
     pub noise_texture: Option<Texture>,
     pub textures: Vec<StageTexture>,
     pub custom_textures: BTreeMap<String, Texture>,
+    pub images: BTreeMap<String, CustomImage>,
+    pub buffer_objects: BTreeMap<u32, BufferObject>,
+    /// 要从文件给初值的：编号 → 原文，不支持
+    pub filled_buffers: BTreeMap<u32, String>,
     /// 名字 → 原文，不支持
-    pub images: BTreeMap<String, String>,
-    pub buffer_objects: BTreeMap<String, String>,
     pub indirect: BTreeMap<String, String>,
     pub features_required: Vec<String>,
     pub features_optional: Vec<String>,
@@ -461,12 +512,31 @@ impl ShaderProperties {
             }
             "customTexture" => drop(self.custom_textures.insert(name, texture(v, source)?)),
             "image" if self.images.len() >= 16 => return Err("自定义图像最多 16 个".into()),
-            "image" => drop(self.images.insert(name, v.into())),
+            "image" => drop(self.images.insert(name, custom_image(v)?)),
             "bufferObject" => {
-                if rest.parse::<u32>().is_ok_and(|i| i > 12) {
+                let n = rest.parse::<u32>().map_err(|_| "SSBO 的编号不是数")?;
+                if n > 12 {
                     return Err("SSBO 的编号最大是 12".into());
                 }
-                self.buffer_objects.insert(name, v.into());
+                let parts: Vec<&str> = v.split_whitespace().collect();
+                let bytes = parts.first().and_then(|s| s.parse::<i64>().ok()).ok_or("SSBO 的大小不是数")?;
+                // 写 0 的是关掉这个
+                if bytes < 1 {
+                    return Ok(());
+                }
+                let relative = match parts.as_slice() {
+                    [_] => None,
+                    [_, _] => return Ok(drop(self.filled_buffers.insert(n, v.into()))),
+                    [_, on, x, y, ..] => {
+                        let k = [float(x)?, float(y)?];
+                        if *on == "true" && !k.iter().all(|k| k.is_finite() && *k > 0.0) {
+                            return Err("SSBO 的相对尺寸要大于 0".into());
+                        }
+                        (*on == "true").then_some(k)
+                    }
+                    _ => return Err("要写成 bufferObject.<编号> = <字节数> [<相对> <x> <y>]".into()),
+                };
+                self.buffer_objects.insert(n, BufferObject { bytes: bytes as u64, relative });
             }
             "indirect" => drop(self.indirect.insert(name, v.into())),
             "uniform" | "variable" => {
@@ -484,6 +554,32 @@ impl ShaderProperties {
     pub fn flag(&self, name: &str, default: bool) -> bool {
         self.flags.get(name).copied().unwrap_or(default)
     }
+}
+
+fn custom_image(v: &str) -> Result<CustomImage, String> {
+    let p: Vec<&str> = v.split_whitespace().collect();
+    let [sampler, _, format, _, clear, relative, size @ ..] = p.as_slice() else {
+        return Err("要写成 image.<名字> = <采样器> <格式> <内部格式> <类型> <清> <相对> <尺寸>".into());
+    };
+    let format = format.to_ascii_uppercase();
+    if !crate::directives::FORMATS.split_whitespace().any(|f| f == format) {
+        return Err(format!("不认识的格式 {format}"));
+    }
+    let (dim, size) = if *relative == "true" {
+        let [w, h, ..] = size else { return Err("相对尺寸要写宽和高".into()) };
+        (2, ImageSize::Relative([float(w)?, float(h)?]))
+    } else {
+        let mut out = [1; 3];
+        if size.is_empty() || size.len() > 3 {
+            return Err("尺寸要写 1 到 3 个数".into());
+        }
+        for (o, s) in out.iter_mut().zip(size) {
+            *o = s.parse().ok().filter(|n| *n > 0).ok_or_else(|| format!("尺寸 {s} 不是正整数"))?;
+        }
+        (size.len() as u32, ImageSize::Pixels(out))
+    };
+    let sampler = Some(sampler.to_string()).filter(|s| s != "none");
+    Ok(CustomImage { sampler, dim, format, clear: *clear == "true", size })
 }
 
 /// `program.X.enabled` 的条件（BooleanParser.java）：`&&` 比 `||` 先算，写错的当真。

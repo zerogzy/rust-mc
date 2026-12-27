@@ -46,7 +46,7 @@ const SKY: [(&str, vk::Format, u32); 3] =
 
 impl Builder {
     /// `saved` 是上次给的缓存内容，没有给空的；返回新的缓存内容。`stop` 变真就尽快停下，给 `None`。
-    pub fn build(&self, source: &PackSource, saved: &[u8], threads: usize, stop: &AtomicBool) -> R<Option<(Programs, Vec<u8>)>> {
+    pub fn build(&self, source: &PackSource, saved: &[u8], threads: usize, stop: &AtomicBool) -> Result<Option<(Programs, Vec<u8>)>, String> {
         use vk::DescriptorType as T;
         let dev = &self.device;
         let stages = vk::ShaderStageFlags::ALL_GRAPHICS | vk::ShaderStageFlags::COMPUTE;
@@ -57,10 +57,17 @@ impl Builder {
                 .collect();
             unsafe { dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b), None) }
         };
-        let layouts = [set_layout(&[(0, T::UNIFORM_BUFFER), (1, T::UNIFORM_BUFFER_DYNAMIC)])?, self.terrain, set_layout(&[(0, T::STORAGE_BUFFER)])?];
-        let (passes, ends, list) = recipes(source, layouts, self.most);
+        let vulkan = |e: vk::Result| e.to_string();
+        let layouts = [set_layout(&[(0, T::UNIFORM_BUFFER), (1, T::UNIFORM_BUFFER_DYNAMIC)]).map_err(vulkan)?, self.terrain, set_layout(&[(0, T::STORAGE_BUFFER)]).map_err(vulkan)?];
+        let (passes, ends, list) = match recipes(source, layouts, self.most) {
+            Ok(r) => r,
+            Err(e) => {
+                [0, 2].map(|i| unsafe { dev.destroy_descriptor_set_layout(layouts[i], None) });
+                return Err(e);
+            }
+        };
 
-        let cache = unsafe { dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(saved), None)? };
+        let cache = unsafe { dev.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(saved), None) }.map_err(vulkan)?;
         let made: Vec<OnceLock<R<Program>>> = list.iter().map(|_| OnceLock::new()).collect();
         let next = AtomicUsize::new(0);
         let halted = || stop.load(Ordering::Relaxed) || self.closing.load(Ordering::Relaxed);
@@ -95,7 +102,7 @@ impl Builder {
         if failed.is_some() || !whole {
             done.iter().for_each(|p| p.destroy(dev));
             out.destroy(dev);
-            return failed.map_or(Ok(None), Err);
+            return failed.map_or(Ok(None), |e| Err(vulkan(e)));
         }
         for ((what, _), program) in list.into_iter().zip(done) {
             match what {
@@ -133,7 +140,7 @@ enum Job<'a> {
 /// 全屏的各遍（还没有管线）、[`Programs::ends`]、要建的全部管线。
 type Recipes<'a> = (Vec<FullPass>, [usize; 8], Vec<(What, Job<'a>)>);
 
-fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u32; 3], u32)) -> Recipes<'_> {
+fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u32; 3], u32)) -> Result<Recipes<'_>, String> {
     let plan = &source.plan;
     let props = &source.properties;
     let formats: BTreeMap<u32, Format> = plan.targets.iter().map(|(n, t)| (*n, build::format(&t.format))).collect();
@@ -151,8 +158,7 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u
             for key in &pass.computes {
                 let Some(Ok(c)) = source.translated.computes.get(key) else { continue };
                 if (0..3).any(|i| c.local[i] > most.0[i]) || c.local.iter().map(|n| *n as u64).product::<u64>() > most.1 as u64 {
-                    eprintln!("光影包：跳过计算着色器 {key}：一组 {:?} 超过显卡的上限 {most:?}", c.local);
-                    continue;
+                    return Err(format!("计算着色器 {key} 一组 {:?} 超过显卡的上限 {most:?}", c.local));
                 }
                 out.push((What::Compute(i, key.clone()), Job::Compute(c)));
             }
@@ -231,7 +237,7 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u
         };
         out.push((What::Sky(k, writes, props.alpha_test.get(name).map_or(-1.0, |a| a.reference)), Job::Draw(recipe)));
     }
-    (passes, ends, out)
+    Ok((passes, ends, out))
 }
 
 impl Programs {

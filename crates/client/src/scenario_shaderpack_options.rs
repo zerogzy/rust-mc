@@ -563,7 +563,7 @@ fn 手改的选项文件() {
     std::fs::write(shaders.join("composite.vsh"), VSH).unwrap();
     std::fs::write(shaders.join("composite.fsh"), FSH).unwrap();
     std::fs::write(dir.0.join("包.txt"), "# 手写的\nD = 4\nA:false\nX=1\n").unwrap();
-    let (_, pack) = read(&dir.0, "包", "", true).unwrap_or_else(|e| panic!("{e}"));
+    let (_, pack) = read(&dir.0, "包", "", true, true).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((pack.options.value("D").as_deref(), pack.options.value("A").as_deref()), (Some("4"), Some("false")));
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut l = Loader { chosen: Some("包".into()), ..Loader::default() };
