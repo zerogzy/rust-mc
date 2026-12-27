@@ -34,3 +34,5 @@ release `client.exe`，持 `e2e.lock`，游戏目录都是 `rmc-test-` 临时目
 ## 测试
 
 合进 main `25d4afef` 以后点名跑：`verified_content` 7 过，`jar_verified_files` 3 过，client 的游戏目录、日志、模组配置、联机电脑四个文件 21 过。各组提交时跑的写在提交说明里。本机整组 `-Local` 没跑，由车上最上层跑。
+
+CI `52121651934` 跑在 `278a0bdc` 上，各组合在一起跑的，没有逐组单独跑。release 一次过；测试那一半第一次 1277 过 1 败（`scenario_payloads_net::联机开火`，牛没掉血），同一个提交重跑全过。这条是偶发的，这个变更没改枪、生物和联机，原因由 `fix/net-fire-flake` 查。

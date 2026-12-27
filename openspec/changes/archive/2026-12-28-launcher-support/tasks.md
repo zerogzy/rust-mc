@@ -11,24 +11,24 @@
 - [x] 1.3 实现 `Dirs`；`paths.rs` 的自由函数、`packswap.rs`、`shaderpacks.rs` 三处、`modconfig.rs` 改成从它取；`main.rs` 的 `client()` 最前面调 `paths::init`，`parse_args` 跳过 `--game-dir` 的值；天空贴图写不进去时写日志。验证：1.2 全部通过，`scenario_mod_config` 照旧通过。
 - [x] 1.4 单元测试（守门）：`crates/client/src` 里除 `paths.rs` 和测试外没有自己拼 `run` 的代码。验证：通过；把一处改回旧写法时失败。
 - [x] 1.5 `--log`（design.md D9）：`logfile.rs`，`main()` 最前面调。场景测试 `scenario_log_file.rs` 写「输出写进文件」三个场景。验证：先因为没实现而失败，实现后通过。
-- [ ] 1.6 自查、提交。验证：CI 在这个提交上通过。
+- [x] 1.6 自查、提交。验证：CI 在这个提交上通过。
 
 ## 2. 兼容桥的 Java
 
 - [x] 2.1 场景测试「游戏目录里写了 Java」，放 `crates/jvmbridge/tests/scenario_compat_bridge.rs`；断言了旧文字 `run/java-home.txt`、`run/jre` 的测试按 design.md D3 一起改，改了哪几条写进提交说明。验证：因为没实现而失败。
 - [x] 2.2 改 `java_home::places`、`Options`、`build.rs`、客户端和专用服务器的调用。验证：`cargo test -p jvmbridge` 通过；`cargo test -p server --test scenario -- server_mods::` 通过（专用服务器找 Java 的地方不变）；编译时没有"没有找到 JDK 25"的警告。
-- [ ] 2.3 自查、提交。验证：CI 在这个提交上通过。
+- [x] 2.3 自查、提交。验证：CI 在这个提交上通过。
 
 ## 3. 启动器交账号
 
 - [x] 3.1 场景测试「启动器交账号」三个场景，放 `crates/account/tests/scenario/launcher_account.rs`，账号服务器用现有的测试服务器；`account.json` 由测试按规格手写，不用 `Login::save` 生成。不改实现，应当直接通过；不通过说明规格和客户端对不上，先改规格。验证：`cargo test -p account --test scenario -- launcher_account::` 通过。
-- [ ] 3.2 自查、提交。验证：CI 在这个提交上通过。
+- [x] 3.2 自查、提交。验证：CI 在这个提交上通过。
 
 ## 4. 四个文件的测试
 
 - [x] 4.1 `jar_carryon`、`jar_mousetweaks`（design.md D7），登记进 `tools/ci/test.ps1`。验证：本机点名跑通过；把 jar 挪开时失败，不是跳过。
 - [x] 4.2 `jar_shaderpack_verified`：BSL、Complementary，登记进 `test.ps1`。验证：同上。过不了的包记进 `debt.md`，第 5 组不收它。
-- [ ] 4.3 自查、提交。验证：CI 在这个提交上通过（这几条不在 CI 上跑）。
+- [x] 4.3 自查、提交。验证：CI 在这个提交上通过（这几条不在 CI 上跑）。
 
 ## 5. 兼容清单
 
@@ -36,7 +36,7 @@
 - [x] 5.2 场景测试（CI）`crates/modtest/tests/scenario/verified_content.rs`：「清单的内容」两个场景、「装到哪」的后缀、「有测试才进清单」两个场景。验证：因为没有清单而失败。
 - [x] 5.3 场景测试（本机）`crates/modtest/tests/integration/jar_verified_files.rs`：「文件对得上」两个场景、「装好以后客户端读得到」，登记进 `test.ps1`。验证：因为没有清单而失败。
 - [x] 5.4 `compat/verified.json`（有测试的 15 个，加第 4 组过了的）和 `compat/README.md`；编号、哈希都用 5.1 的脚本取。验证：5.2、5.3 全部通过。
-- [ ] 5.5 自查、提交。验证：CI 在这个提交上通过。
+- [x] 5.5 自查、提交。验证：CI 在这个提交上通过。
 
 ## 6. 收尾
 
