@@ -308,7 +308,7 @@ impl App {
         let Some(r) = self.renderer.as_mut() else { return };
         self.packs.suspend(r);
         if let Some((herd, models)) = l.mobs.take() {
-            match r.set_mobs(&models) {
+            match r.set_mobs(models) {
                 Ok(()) => self.herd = Some(herd),
                 Err(e) => eprintln!("新的动物贴图传不上显卡，照旧：{e}"),
             }

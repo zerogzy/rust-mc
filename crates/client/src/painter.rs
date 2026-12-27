@@ -363,6 +363,11 @@ impl Painter {
         })?
     }
 
+    /// 换动物的模型和贴图。
+    pub fn set_mobs(&mut self, models: gfx::MobModels) -> Result<(), String> {
+        self.call(move |c| c.r.set_mobs(&models).map_err(|e| e.to_string()))?
+    }
+
     /// 退出世界。
     pub fn clear_world(&mut self) {
         let _ = self.call(|c| {

@@ -886,7 +886,6 @@ impl App {
                 c.replica.chunk.learned.clear();
             } else if let Some(terrain) = self.far.frame(&mut self.streamer, &mut self.lod, &mut c.replica, &changes, self.lod_levels) {
                 self.tint = tint::ClimateTint::new(&terrain);
-                self.map.looks_changed();
             }
         }
         self.streamer.receive(changes);

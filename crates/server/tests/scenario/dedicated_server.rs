@@ -1376,7 +1376,7 @@ fn closed_input_does_not_stop_the_program() {
     if let Ok(addr) = std::env::var(CHILD) {
         let dir = TempDir::with("");
         let hooks = Arc::new(modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
-        let payloads = server::payloads::client_registry(&hooks).expect("模组消息登记得上");
+        let payloads = server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上");
         let mut alice = Client::with(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice", Protocols::game(payloads).unwrap());
         alice.wait("Alice 进游戏", Client::joined);
         let end = Instant::now() + secs(1);
