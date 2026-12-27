@@ -33,24 +33,6 @@ impl Default for Client {
     }
 }
 
-/// 客户端自己走路的人报来的位置，下一刻的身体那一步用（openspec 变更 remote-world）。
-#[derive(Default)]
-pub struct Walk {
-    /// 报的时候他在这里的哪，报的位置，着地没有。
-    report: Option<(DVec3, DVec3, bool)>,
-}
-
-impl Walk {
-    pub fn report(&mut self, now: DVec3, to: DVec3, on_ground: bool) {
-        self.report = Some((now, to, on_ground));
-    }
-
-    /// 报了以后又被传送走的，报的不算。
-    pub(crate) fn take(&mut self, now: DVec3) -> Option<(DVec3, bool)> {
-        self.report.take().filter(|r| r.0 == now).map(|r| (r.1, r.2))
-    }
-}
-
 /// 没有宿主：没有输入，没有模组载具。
 #[derive(Default)]
 pub struct NoHost(Option<i32>);

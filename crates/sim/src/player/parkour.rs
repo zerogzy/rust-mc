@@ -393,7 +393,7 @@ pub struct Parkour {
     /// 准星指着的方块（客户端每刻填，藏进方块用）。
     pub look_at: Option<IVec3>,
     /// 强制趴下（setForcedPose(SWIMMING)）。
-    forced_crawl: bool,
+    pub(super) forced_crawl: bool,
     /// 这一刻的移动被强制成位置（藏进方块），不碰撞。
     pub(super) pinned: bool,
 
