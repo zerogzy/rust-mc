@@ -241,6 +241,8 @@ mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
+mod scenario_net_block_effects;
+#[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_player_state;
@@ -2272,7 +2274,11 @@ impl App {
                 let (w, h) = self.renderer.as_ref().map(|r| r.extent()).unwrap_or((16, 9));
                 glam::Mat4::perspective_infinite_reverse_rh(hand_fov, w as f32 / h.max(1) as f32, 0.05)
             },
-            crack: self.camera.game.hands_on.crack().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)),
+            cracks: {
+                let g = &self.camera.game;
+                let list = self.camera.replica.cracks.list(g.hands_on.crack(), g.player.pos, gfx::terrain::MAX_CRACKS);
+                list.into_iter().map(|(p, stage)| (p.to_array(), CRACK_LAYER + stage)).collect()
+            },
             bodies,
             dry_uploads,
             point_lights,

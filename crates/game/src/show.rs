@@ -34,10 +34,16 @@ pub enum Particle {
 pub const DESTROY_BLOCK: u32 = 2001;
 /// LevelEvent.PARTICLES_SPELL_POTION_SPLASH。
 pub const POTION_SPLASH: u32 = 2002;
+/// LevelEvent.PARTICLES_DESTROY_PROGRESS：挖掘中的碎屑。
+pub const DESTROY_PROGRESS: u32 = 2019;
+/// LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS：加上敲击声。
+pub const DESTROY_PROGRESS_SOUND: u32 = 2020;
+/// 上面两种的 data：面的次序，同 `Direction.values()`。
+pub const FACES: [IVec3; 6] = [IVec3::NEG_Y, IVec3::Y, IVec3::NEG_Z, IVec3::Z, IVec3::NEG_X, IVec3::X];
 
 #[derive(Clone, Debug)]
 pub enum Show {
-    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是物品。
+    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是物品，[`DESTROY_PROGRESS`] 的是 [`FACES`] 里第几个。
     LevelEvent { event: u32, pos: DVec3, data: BlockId },
     /// ClientboundSoundPacket。spread：放的时候音高再随机加减多少。
     Sound { sound: String, source: Source, pos: DVec3, volume: f32, pitch: f32, spread: f32 },

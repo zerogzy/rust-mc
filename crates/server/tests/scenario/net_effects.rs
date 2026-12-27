@@ -91,8 +91,7 @@ impl Single {
     }
 
     fn effects(&mut self, t: &mut Ticked) {
-        let w = &self.w;
-        self.s.effects(&mut self.g, Some(t), &|p| w.block(p.x, p.y, p.z));
+        self.s.effects(&mut self.g, Some(t), &self.w);
     }
 
     /// 权威一侧这一刻交出这些表现，返回客户端收到的。

@@ -742,6 +742,7 @@ impl Controller {
         self.hold_things(fx);
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);
+        fx.breaking(&*w);
         let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
         self.hands.shake = shaking.map(|e| e.total() - e.left);
         self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);

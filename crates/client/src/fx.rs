@@ -1,13 +1,14 @@
 //! 每个游戏刻里的表现：声音、粒子、脚步声。世界的事先由 `Game::settle` 结算，这里只看它给的事件表（原版交互参考 第 4、5 章）。
 
 use glam::{DVec3, IVec3, Vec3};
-use sim::player::{GameMode, Player};
+use sim::player::Player;
+use sim::player::steps::Steps;
 use sim::collide::Blocks;
 use world::{AIR, BlockId};
 use world::blocks::reg;
 
 use crate::entities::{Kind, World};
-use crate::game::show::{DESTROY_BLOCK, POTION_SPLASH};
+use crate::game::show::{DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, FACES, POTION_SPLASH};
 use crate::game::{Particle, Show, Source};
 use crate::interact::Event;
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
@@ -22,9 +23,10 @@ pub struct Fx {
     pub iewire: crate::iewire::Cache,
     /// 电脑放的 mp3 和扬声器的流。
     pub cc_audio: crate::cc_audio::CcAudio,
-    /// Entity.moveDist / nextStep（脚步声）。
-    move_dist: f32,
-    next_step: f32,
+    /// 自己的脚步声。
+    steps: Steps,
+    /// 收到的挖掘中的碎屑：哪一格、哪一面、有没有敲击声。要看那一格是什么方块，等 [`Fx::breaking`] 放。
+    digs: Vec<(IVec3, IVec3, bool)>,
 }
 
 fn center(p: IVec3) -> Vec3 {
@@ -33,7 +35,7 @@ fn center(p: IVec3) -> Vec3 {
 
 impl Fx {
     pub fn new(sounds: Sounds) -> Self {
-        Self { world: World::new(), sounds, lids: Default::default(), home: Default::default(), iewire: Default::default(), cc_audio: Default::default(), move_dist: 0.0, next_step: 1.0 }
+        Self { world: World::new(), sounds, lids: Default::default(), home: Default::default(), iewire: Default::default(), cc_audio: Default::default(), steps: Steps::default(), digs: Vec::new() }
     }
 
     /// 换世界：清掉实体和没放完的音效。
@@ -41,7 +43,8 @@ impl Fx {
         self.world = World::new();
         self.lids = Default::default();
         self.home = Default::default();
-        (self.move_dist, self.next_step) = (0.0, 1.0);
+        self.steps = Steps::default();
+        self.digs.clear();
         self.cc_audio.reset(&self.sounds);
         self.sounds.stop_voices();
     }
@@ -55,18 +58,31 @@ impl Fx {
     pub fn event(&mut self, e: &Event) {
         match e {
             &Event::Placed { pos, id } => self.block_sound(SND_BLOCK, id, 2, center(pos), |v| (v + 1.0) / 2.0, 0.8),
-            &Event::Hit { pos, id, face, destroy_ticks } => {
-                // 每刻一个裂纹粒子；开始挖时（u32::MAX）和之后每 4 刻一声敲击 (volume+1)/8、pitch×0.5
-                self.world.crack_particle(pos, face, id);
-                if destroy_ticks == u32::MAX || (destroy_ticks + 1) % 4 == 0 {
-                    self.block_sound(SND_BLOCK, id, 3, center(pos), |v| (v + 1.0) / 8.0, 0.5);
-                }
-            }
+            // 开始挖的那一下自己放，之后的照服务端发的放（net-block-effects D1）
+            &Event::Hit { pos, id, face, destroy_ticks: u32::MAX } => self.breaking_effects(pos, face, id, true),
             Event::Sound(name) => {
                 let pitch = 0.8 + self.sounds.rand() * 0.4;
                 self.sounds.play(SND_PLAYER, name, None, 0.8, pitch);
             }
             _ => {}
+        }
+    }
+
+    /// 一个碎屑，`knock` = 加一声敲击 (volume+1)/8、pitch×0.5（ClientLevel.addBreakingBlockEffects）。
+    fn breaking_effects(&mut self, pos: IVec3, face: IVec3, id: BlockId, knock: bool) {
+        self.world.crack_particle(pos, face, id);
+        if knock {
+            self.block_sound(SND_BLOCK, id, 3, center(pos), |v| (v + 1.0) / 8.0, 0.5);
+        }
+    }
+
+    /// 放掉收到的挖掘中的碎屑和敲击声，一刻一次。
+    pub fn breaking(&mut self, w: &impl Blocks) {
+        for (pos, face, knock) in std::mem::take(&mut self.digs) {
+            let id = w.block(pos.x, pos.y, pos.z);
+            if id != AIR {
+                self.breaking_effects(pos, face, id, knock);
+            }
         }
     }
 
@@ -85,6 +101,10 @@ impl Fx {
                     self.sounds.play(SND_NEUTRAL, "entity.splash_potion.break", Some(pos.as_vec3()), 1.0, pitch);
                     self.world.bits(pos, id, 8);
                     self.world.puff("effect", pos, DVec3::splat(0.5), 100);
+                }
+                Show::LevelEvent { event: event @ (DESTROY_PROGRESS | DESTROY_PROGRESS_SOUND), pos, data } => {
+                    let face = FACES[(data as usize).min(FACES.len() - 1)];
+                    self.digs.push((pos.floor().as_ivec3(), face, event == DESTROY_PROGRESS_SOUND));
                 }
                 Show::LevelEvent { event, .. } => world::log::warn_once(format!("事件表里有不认识的 LevelEvent {event}，不放")),
                 Show::Sound { sound, source, pos, volume, pitch, spread } => {
@@ -178,41 +198,9 @@ impl Fx {
 
     /// 玩家这一刻移动后：脚步声（Entity.move → walkingStepSound / playStepSound）。
     pub fn after_move(&mut self, w: &impl Blocks, p: &Player, moved: DVec3) {
-        if p.mode == GameMode::Spectator {
-            return;
-        }
-        let climbing = p.on_climbable(w);
-        let d = if climbing { moved.length() } else { moved.with_y(0.0).length() };
-        self.move_dist += d as f32 * 0.6;
-        if p.wet() && !p.flying && self.move_dist > self.next_step {
-            // Entity.waterSwimSound
-            self.next_step = self.move_dist.floor() + 1.0;
-            let v = p.delta;
-            let v = ((v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() * 0.35).min(1.0) as f32;
-            let (a, b) = (self.sounds.rand(), self.sounds.rand());
-            self.sounds.play(SND_PLAYER, "entity.player.swim", Some(p.pos.as_vec3()), v, 1.0 + (a - b) * 0.4);
-            return;
-        }
-        if self.move_dist <= self.next_step || !(p.on_ground || climbing) || p.flying || p.crouching {
-            return;
-        }
-        let q = p.on_pos(w, 0.2);
-        let id = w.block(q.x, q.y, q.z);
-        if id == AIR {
-            return;
-        }
-        self.next_step = self.move_dist.floor() + 1.0;
-        // 踩在地毯、雪上：听上面那层的
-        let r = reg();
-        let above = w.block(q.x, q.y + 1, q.z);
-        let at = p.pos.as_vec3();
-        if r.tag(above, "inside_step_sound_blocks") {
-            self.block_sound(SND_PLAYER, above, 1, at, |v| v * 0.15, 1.0);
-        } else if r.tag(above, "combination_step_sound_blocks") {
-            self.block_sound(SND_PLAYER, above, 1, at, |v| v * 0.15, 1.0);
-            self.block_sound(SND_PLAYER, id, 1, at, |v| v * 0.05, 0.8);
-        } else {
-            self.block_sound(SND_PLAYER, id, 1, at, |v| v * 0.15, 1.0);
+        let sounds = &mut self.sounds;
+        for h in self.steps.after_move(w, p, moved, || sounds.rand()) {
+            self.sounds.play(SND_PLAYER, h.sound, Some(p.pos.as_vec3()), h.volume, h.pitch);
         }
     }
 
