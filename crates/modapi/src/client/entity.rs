@@ -105,7 +105,17 @@ pub trait EntityRenderer: Send + 'static {
     fn model(&mut self, state: &LivingEntityRenderState) -> &mut dyn EntityModel;
     /// `shadowRadius`（登记了不用，引擎用阴影贴图）。
     fn shadow_radius(&self) -> f32;
+    /// 外加的层（`addLayer(new RenderLayer(…))`）：身体画完以后按先后各交一次。用到的贴图也要写进 [`Self::textures`]。
+    fn submit_layers(&mut self, _state: &LivingEntityRenderState, _submit: &mut LayerSubmit) {}
+    /// 子类重写的 `setupRotations` 在 `super` 之后加的那一段（长度是格，还没有上下镜像）。
+    fn setup_rotations(&self, _state: &LivingEntityRenderState) -> glam::Mat4 {
+        glam::Mat4::IDENTITY
+    }
 }
+
+/// `RenderLayer.coloredCutoutModelCopyLayerRender(model, texture, …, color)`：用这个模型、这张贴图、乘上这个颜色再画一遍。
+/// 模型的零件树要是登记过的层。
+pub type LayerSubmit<'a> = dyn FnMut(&mut dyn EntityModel, Identifier, [f32; 3]) + 'a;
 
 /// 选贴图的函数。
 pub type TextureFn = Box<dyn Fn(&LivingEntityRenderState) -> Identifier + Send>;

@@ -413,7 +413,7 @@ fn 要的层没登记() {
         let h = crate::hooks::shared();
         let content = EntityRenderContent::of(&h).expect("测试模组登记了渲染器，扩展槽里应有内容");
         let mut skin = gfx::Skin { width: 1024, height: 512, pixels: vec![0; 1024 * 512 * 4] };
-        match ModMobs::load(content, &mut Vec::new(), &mut skin) {
+        match ModMobs::load(content, &mut Vec::new(), &mut skin, None) {
             Ok(_) => panic!("要的层没登记时加载应失败"),
             Err(e) => {
                 assert!(e.contains(MAIN_LAYER), "报错里应有 {MAIN_LAYER}：{e}");

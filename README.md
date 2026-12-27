@@ -25,7 +25,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装（`--mods` 里写上才装），`real_earth` 要它一起装 | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装（`--mods` 里写上才装），不装时树叶照原版站得住人 | 进 |
-| （还在 `crates\` 里的老模组） | 枪械、家具、食物、背包、WarBorn、科技、JEI、饰品栏、轻松建造、农夫琐事2、Better Animals Plus 等 20 个，代码还没搬出来，但装不装已经由模组列表决定：默认不装，`--mods` 里写上 id 才有。id 列在 `crates\modlist\src\old.rs` | 进 |
+| （还在 `crates\` 里的老模组） | 枪械、家具、食物、背包、WarBorn、科技、JEI、饰品栏、轻松建造、农夫琐事2、Better Animals Plus、Better Animal Models 等 21 个，代码还没搬出来，但装不装已经由模组列表决定：默认不装，`--mods` 里写上 id 才有。id 列在 `crates\modlist\src\old.rs` | 进 |
 | `mods\ftbessentials` | FTB Essentials 的指令：家、路径点、返回、随机传送、治疗飞行无敌速度、随身界面、套件；默认不装（`--mods` 里写上才装），不装时只有原版命令 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
