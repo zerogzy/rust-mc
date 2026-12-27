@@ -254,6 +254,24 @@ game_packet! {
     size(p) { 16 + p.body.0.bytes.get().map_or(TYPICAL_CHUNK, |b| b.len()) }
 }
 
+game_packet! {
+    /// 一列里和生成结果不同的格子，加整列的哈希（`world::wire::Delta`）。只发给回过 `level_generator_ready` 的
+    /// （openspec 变更 gen-delta）。
+    "rust_mc:level_chunk_delta" ClientboundLevelChunkDelta {
+        x: i32 = INT,
+        z: i32 = INT,
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
+}
+
+game_packet! {
+    /// 自己生成的这一列和服务器的不一样，要整列。
+    "rust_mc:level_chunk_wanted" ServerboundLevelChunkWanted {
+        pos: ChunkPos = CHUNK_POS,
+    }
+}
+
 /// 生成器的设置最长多少个字符。
 const MAX_GENERATOR: usize = 32767;
 
@@ -340,10 +358,11 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundSetChunkCacheCenter>(CHUNK)
         .add::<ClientboundSetChunkCacheRadius>(CHUNK)
         .add::<ClientboundLevelGenerator>(CHUNK)
+        .add::<ClientboundLevelChunkDelta>(CHUNK.precompressed())
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
-    b.add::<ServerboundChunkBatchReceived>(CHUNK).add::<ServerboundLevelGeneratorReady>(CHUNK)
+    b.add::<ServerboundChunkBatchReceived>(CHUNK).add::<ServerboundLevelGeneratorReady>(CHUNK).add::<ServerboundLevelChunkWanted>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -382,5 +401,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),
         s2c(ClientboundLevelGenerator { fingerprint: Bytes::from_static(b"0123456789abcdef"), seed: i64::MIN, generator: "{\"type\":\"minecraft:noise\"}".into() }),
         c2s(ServerboundLevelGeneratorReady {}),
+        s2c(ClientboundLevelChunkDelta { x: 5, z: -6, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00delta")) }),
+        c2s(ServerboundLevelChunkWanted { pos: [5, -6] }),
     ]
 }

@@ -239,6 +239,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_gen_delta;
+#[cfg(test)]
 mod scenario_gen_handshake;
 #[cfg(test)]
 mod scenario_interest_management;
@@ -5647,7 +5649,9 @@ impl App {
         let mut o = session::open(&cfg, None, None, "")?;
         o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
-        o.camera.join(s.connection, s.replica);
+        let mut replica = s.replica;
+        replica.generator.pools = Some(self.pools.clone());
+        o.camera.join(s.connection, replica);
         self.map.reset(None);
         self.enter_world(o)
     }
