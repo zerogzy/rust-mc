@@ -1,0 +1,14 @@
+{
+ "type": "farmers_dislikes:climate_spawns",
+ "spawners": {
+  "cool": [
+   {"type": "farmers_dislikes:sparrow", "weight": 6, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}}
+  ],
+  "temperate": [
+   {"type": "farmers_dislikes:sparrow", "weight": 12, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}}
+  ],
+  "hot": [
+   {"type": "farmers_dislikes:sparrow", "weight": 6, "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 3}}
+  ]
+ }
+}

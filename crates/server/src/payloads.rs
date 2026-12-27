@@ -1,11 +1,9 @@
-//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的、引擎自己的枪和轻松建造的动作，
+//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的、引擎自己的枪的动作，
 //! 一起登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
 
-use crate::building::{self, BuildAct, BuildPayload, RevertedPayload};
 use crate::stack;
 use crate::sync::cc::ScreenDown;
-use game::curio::COUNT;
-use game::effortless::Reverted;
+use crate::sync::inventory::MAX_EXTRA;
 use game::guns::GunAct;
 use game::menu::{UiAct, UiOut};
 use glam::DVec3;
@@ -57,11 +55,11 @@ impl CustomPacketPayload for OutPayload {
     const ID: &'static str = "rmc:ui_out";
 }
 
-/// 饰品栏每格藏不藏起来。
-struct HiddenPayload([bool; COUNT]);
+/// 模组加的格子各自藏不藏起来，照格子表的次序。
+struct HiddenPayload(Vec<bool>);
 
 impl CustomPacketPayload for HiddenPayload {
-    const ID: &'static str = "rmc:curios_hidden";
+    const ID: &'static str = "rmc:extra_hidden";
 }
 
 /// CC 电脑的屏幕（openspec 变更 net-computers D2）。
@@ -75,9 +73,7 @@ impl CustomPacketPayload for ScreenPayload {
 pub enum Down {
     Screen(ScreenDown),
     Out(Vec<UiOut>),
-    Hidden([bool; COUNT]),
-    /// 轻松建造撤销、重做的结果。
-    Reverted(Reverted),
+    Hidden(Vec<bool>),
 }
 
 /// 收到的一条，和动作排在一条队里办。
@@ -86,7 +82,6 @@ pub(crate) enum Got {
     Mod(usize, PayloadValue),
     Gun(GunAct),
     Ui(UiAct),
-    Build(BuildPayload),
 }
 
 /// 收包时处理器拿到的对象：先记下来，和别的包按到的先后排。
@@ -108,11 +103,10 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
     let done = NetworkRegistry::setup_client(
         |e| register(e, hooks),
         |e| {
-            let (hidden, reverted, screen) = (down.clone(), down.clone(), down.clone());
+            let (hidden, screen) = (down.clone(), down.clone());
             e.register(move |p: &ScreenPayload, ctx| screen(Down::Screen(p.0.clone()), ctx));
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
-            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0), ctx));
-            e.register(move |p: &RevertedPayload, ctx| reverted(Down::Reverted(p.0.clone()), ctx));
+            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
                 let hooks = hooks.clone();
                 e.register_raw(t.name.as_str(), Arc::new(move |v, _| hooks.handle_client_payload(kind, v)));
@@ -136,20 +130,18 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
         .play_to_client(of(|o, p: &ScreenPayload| p.0.write(o), |i| ScreenDown::read(i).map(ScreenPayload)))
         .play_to_client(of(
             |o, p: &HiddenPayload| {
+                o.write_var_int(p.0.len() as i32);
                 p.0.iter().for_each(|h| o.write_bool(*h));
                 Ok(())
             },
             |i| {
-                let mut all = [false; COUNT];
-                for h in &mut all {
-                    *h = i.read_bool()?;
+                let n = i.read_var_int()?;
+                if !(0..=MAX_EXTRA as i32).contains(&n) {
+                    return Err(CodecError(format!("模组加的格子有 {n} 个，最多 {MAX_EXTRA}")));
                 }
-                Ok(HiddenPayload(all))
+                (0..n).map(|_| i.read_bool()).collect::<Result<_, _>>().map(HiddenPayload)
             },
         ));
-    let building = e.registrar("effortless", "1").optional();
-    building.play_to_server(of(building::write, building::read), |p: &BuildPayload, ctx| put(ctx, Got::Build(p.clone())));
-    building.play_to_client(of(building::write_reverted, building::read_reverted));
     // 编解码在 `Hooks` 里，登记表比它活得久，所以各拿一份 `Arc`
     for (kind, t) in hooks.payload_types().iter().enumerate() {
         let mut r = e.registrar(t.name.namespace(), &t.version);
@@ -186,11 +178,10 @@ pub fn send_gun(connection: &ConnectionHandle, act: GunAct) {
     let _ = connection.send_payloads_filtered(GunPayload(act));
 }
 
-/// 客户端：把界面的动作报给服务器。没有对应消息的（精妙背包的界面）不发。物品里面装的东西不带。
+/// 客户端：把界面的动作报给服务器。物品里面装的东西不带。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
         UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.map_or(ItemStack::EMPTY, |s| stack::plain(&s)))),
-        UiAct::Pack(_) => Ok(()),
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }
@@ -211,7 +202,7 @@ pub(crate) fn send_screen(connection: &ConnectionHandle, screen: ScreenDown) {
     let _ = connection.send_payloads_filtered(ScreenPayload(screen));
 }
 
-pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: [bool; COUNT]) {
+pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
     let _ = connection.send_payloads_filtered(HiddenPayload(hidden));
 }
 
@@ -232,7 +223,7 @@ fn read_ui(i: &mut ByteReader) -> Result<UiPayload, CodecError> {
     serde_json::from_slice(i.read_bytes(n)?).map(UiPayload).map_err(|e| CodecError(format!("界面的动作：{e}")))
 }
 
-/// [`UiOut`] 在网络上的样子。换升级卡的结果只有精妙背包的界面有，它还不走网络。
+/// [`UiOut`] 在网络上的样子。
 #[derive(Serialize, Deserialize)]
 enum Out {
     Sound(String, f32, bool),
@@ -241,23 +232,18 @@ enum Out {
     /// 没寄成的原因；None = 寄成了。
     Mail(Option<String>),
     Swing,
-    Switched(String, Vec<u8>),
 }
 
 fn write_out(o: &mut FriendlyByteBuf, p: &OutPayload) -> Result<(), CodecError> {
     let list: Vec<Out> = p
         .0
         .iter()
-        .filter_map(|x| {
-            Some(match x {
-                UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
-                UiOut::Ghost(id) => Out::Ghost(*id),
-                UiOut::Say(k) => Out::Say(k.to_string()),
-                UiOut::Mail(r) => Out::Mail(r.err().map(str::to_string)),
-                UiOut::Swing => Out::Swing,
-                UiOut::Switched(k, s) => Out::Switched(k.to_string(), stack::encode(&stack::plain(s))),
-                UiOut::Upgrade(_) => return None,
-            })
+        .map(|x| match x {
+            UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
+            UiOut::Ghost(id) => Out::Ghost(*id),
+            UiOut::Say(k) => Out::Say(k.to_string()),
+            UiOut::Mail(r) => Out::Mail(r.err().map(str::to_string)),
+            UiOut::Swing => Out::Swing,
         })
         .collect();
     o.write_bytes(&serde_json::to_vec(&list).map_err(|e| CodecError(e.to_string()))?);
@@ -273,7 +259,6 @@ fn read_out(i: &mut ByteReader) -> Result<OutPayload, CodecError> {
             Out::Say(k) => UiOut::Say(word(k)),
             Out::Mail(r) => UiOut::Mail(r.map_or(Ok(()), |k| Err(word(k)))),
             Out::Swing => UiOut::Swing,
-            Out::Switched(k, s) => UiOut::Switched(word(k), stack::read_plain(&mut ByteReader::new(&s))?),
         })
     };
     list.into_iter().map(one).collect::<Result<_, _>>().map(OutPayload)
@@ -292,11 +277,6 @@ fn word(s: String) -> &'static str {
     let w = Box::leak(s.into_boxed_str());
     words.insert(w);
     w
-}
-
-/// 客户端：把轻松建造的一批、撤销、重做报给服务器，带着现在的朝向。
-pub fn send_build(connection: &ConnectionHandle, act: BuildAct, y_rot: f32, x_rot: f32) {
-    let _ = connection.send_payloads_filtered(BuildPayload { y_rot, x_rot, act });
 }
 
 fn put_vec(o: &mut FriendlyByteBuf, v: DVec3) {
@@ -456,7 +436,6 @@ mod tests {
     // net-screens / 结果发回界面
     #[test]
     fn 界面的结果来回一样() {
-        let card = sim::item::Stack::named("diamond", 3).unwrap();
         let all = vec![
             UiOut::Sound { name: "ui.button.click", volume: 0.5, vary: true },
             UiOut::Ghost(u32::MAX),
@@ -464,7 +443,6 @@ mod tests {
             UiOut::Mail(Ok(())),
             UiOut::Mail(Err("")),
             UiOut::Swing,
-            UiOut::Switched("某个键", card),
         ];
         let mut out = FriendlyByteBuf::new();
         write_out(&mut out, &OutPayload(all.clone())).unwrap();

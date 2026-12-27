@@ -12,7 +12,7 @@ use super::server::{LevelCtx, LevelStep, NoServer, ServerView};
 use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
 use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
 use crate::commands::share::{SharedArg, SharedNode, SharedTree};
-use crate::haul::Load;
+use crate::item::Stack;
 use reader::Reader;
 
 /// `PermissionLevel`：0～4 级。
@@ -327,8 +327,6 @@ pub struct CommandContext<'c, 'w> {
     pub source: &'c CommandSource<'c>,
     /// 只读世界，[`Ctx::cmd`] 交命令。
     pub ctx: &'c mut Ctx<'w>,
-    /// 手上搬着的东西（遗留：Carry On 的逻辑迁成模组以后删）。
-    pub legacy_carry: Option<&'c Load>,
     args: Vec<(&'c str, Arg)>,
     feedback: Vec<Feedback>,
     steps: Vec<LevelStep>,
@@ -601,7 +599,7 @@ impl CommandDispatcher {
     }
 
     /// 解析并执行一行（不带斜杠）。交出的命令留在 `ctx` 里，由调用方执行。
-    pub fn execute(&self, line: &str, source: &CommandSource, ctx: &mut Ctx, legacy_carry: Option<&Load>) -> CommandOutcome {
+    pub fn execute(&self, line: &str, source: &CommandSource, ctx: &mut Ctx) -> CommandOutcome {
         let text: Vec<char> = line.chars().collect();
         let p = self.root.parse(&Reader { text: &text, cursor: 0 }, source, &[], &[]);
         let end = Reader { text: &text, cursor: p.cursor };
@@ -622,7 +620,7 @@ impl CommandDispatcher {
                 return CommandOutcome { result: Err(e), feedback, steps: Vec::new() };
             }
         };
-        let mut c = CommandContext { source, ctx, legacy_carry, args: p.args, feedback: Vec::new(), steps: Vec::new() };
+        let mut c = CommandContext { source, ctx, args: p.args, feedback: Vec::new(), steps: Vec::new() };
         let result = command(&mut c);
         if let Err(e) = &result {
             c.feedback.push(Feedback::Failure(e.message.clone()));
@@ -710,7 +708,7 @@ mod tests {
 
     fn error(d: &CommandDispatcher, line: &str) -> (String, usize) {
         with(|s, c| {
-            let e = d.execute(line, s, c, None).result.expect_err(line);
+            let e = d.execute(line, s, c).result.expect_err(line);
             (e.key().unwrap().to_string(), e.cursor().unwrap())
         })
     }
@@ -747,7 +745,7 @@ mod tests {
                 .then(argument("n", ArgumentType::INTEGER).executes(|_| Ok(2)))
                 .then(argument("w", ArgumentType::Word).executes(|_| Ok(3)).then(literal("more").executes(|_| Ok(4)))),
         );
-        let run = |line: &str| with(|s, c| d.execute(line, s, c, None).result.unwrap());
+        let run = |line: &str| with(|s, c| d.execute(line, s, c).result.unwrap());
         assert_eq!([run("t all"), run("t 5"), run("t abc"), run("t 5 more")], [1, 2, 3, 4]);
     }
 
@@ -781,7 +779,7 @@ mod tests {
             assert_eq!(c.get_player("who")?.name, PLAYER_NAME);
             Ok(8)
         })));
-        let run = |line: &str| with(|s, c| d.execute(line, s, c, None).result.unwrap());
+        let run = |line: &str| with(|s, c| d.execute(line, s, c).result.unwrap());
         // 单个玩家：选择器只能选出一个的行，名字不分大小写
         assert_eq!([run("t 1.5"), run("w @s"), run("w player")], [7, 8, 8]);
     }
@@ -797,7 +795,7 @@ mod tests {
         let actor = Actor::new(&p, None);
         let run = |level| {
             let s = CommandSource::new(&actor, level);
-            d.execute("t x", &s, &mut Ctx::new(&Void, World::default(), &[], 1, 1), None).result
+            d.execute("t x", &s, &mut Ctx::new(&Void, World::default(), &[], 1, 1)).result
         };
         assert!(run(PermissionLevel::Gamemasters).is_err());
         assert_eq!(run(PermissionLevel::Admins), Ok(2));
@@ -807,7 +805,7 @@ mod tests {
     fn parse_errors_give_two_red_lines() {
         let tr = |key: &str, args: &[String]| format!("<{key}{}>", args.concat());
         let lines = |d: &CommandDispatcher, line: &str| -> Vec<String> {
-            let f = with(|s, c| d.execute(line, s, c, None).feedback);
+            let f = with(|s, c| d.execute(line, s, c).feedback);
             f.iter().map(|f| if let Feedback::Failure(t) = f { t.render(&tr) } else { panic!("不是红字：{f:?}") }).collect()
         };
         let d = one(ArgumentType::INTEGER);

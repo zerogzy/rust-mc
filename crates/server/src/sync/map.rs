@@ -36,7 +36,7 @@ pub struct Seen {
 
 /// 身上带着的地图的编号。
 fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
-    let all = inv.items.iter().chain([&inv.offhand]).chain(&inv.curios.slots);
+    let all = inv.items.iter().chain([&inv.offhand]).chain(&inv.extra.slots);
     all.flatten().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| s.tag & !ZOOM)
 }
 

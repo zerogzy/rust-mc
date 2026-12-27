@@ -6,7 +6,7 @@
 //!    黑色 alpha 102/255，线宽 max(2.5, 屏幕宽/1920 × 2.5) 像素，整体往相机缩 1/256（防止和方块面打架），做深度测试。
 //! 2. 准星：照原版 Hud.extractCrosshair —— gui/sprites/hud/crosshair.png（15×15）放在 GUI 缩放后的屏幕正中，
 //!    INVERT 混合（结果 = 贴图 × (1 − 底色) + 底色 × (1 − 贴图)），贴图透明处不画。
-//! 都在 sRGB 数值上算。数据：选中框的棱在 frame.lines；frame.env[11].w = 标志（bit1 准星 bit2 要调亮度，bit4..7 是界面缩放，bit8..10 是夜视仪/望远镜（vision.wgsl）），
+//! 都在 sRGB 数值上算。数据：选中框的棱在 frame.lines；frame.env[11].w = 标志（bit1 准星 bit2 要调亮度，bit4..7 是界面缩放，bit8..13 是模组的整屏效果），
 //! frame.env[5].w = 准星偏多少像素（(x+2048)×4096 + y+2048，动态准星用）。
 
 const CROSS_W: u32 = __CROSS_W__;

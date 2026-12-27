@@ -106,7 +106,7 @@ fn attack(g: &mut Game, id: u32) -> bool {
 /// 捡之前的事件（client 的 `hooks::pickup_pre`），返回能不能捡。
 fn pickup_pre(g: &mut Game, stack: Stack) -> TriState {
     let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
-    let mut ev = ItemEntityPickupPre { actor: &who, stack, can_pickup: TriState::Default };
+    let mut ev = ItemEntityPickupPre { actor: &who, stack, pickup_delay: 0, can_pickup: TriState::Default };
     g.lv.fire::<ItemEntityPickupPre>(&g.world, &mut ev);
     ev.can_pickup
 }

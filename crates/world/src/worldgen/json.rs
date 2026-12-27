@@ -211,11 +211,11 @@ pub struct Builder {
     placed: Vec<Placed>,
     index: HashMap<String, usize>,
     bands: [Vec<(usize, usize)>; 5],
-    no_ore: [u64; 5],
+    removed: [Vec<String>; 5],
     by_biome: Vec<BiomeRule>,
 }
 
-/// 引擎自带的矿算在这一步（`underground_ores`）。
+/// 生成器自带的矿算在这一步（`underground_ores`）。
 const ORES: usize = 6;
 
 impl Builder {
@@ -240,7 +240,7 @@ impl Builder {
                 Err(e) => crate::log::warn(format!("地物 {} 用不了，跳过：{e}", f.at)),
             }
         }
-        let mut b = Self { placed: Vec::new(), index: HashMap::new(), bands: Default::default(), no_ore: [0; 5], by_biome: Vec::new() };
+        let mut b = Self { placed: Vec::new(), index: HashMap::new(), bands: Default::default(), removed: Default::default(), by_biome: Vec::new() };
         for f in placed {
             let read = || -> Res<Placed> {
                 let body = match field(&f.json, "feature")? {
@@ -265,9 +265,9 @@ impl Builder {
         b
     }
 
-    /// 有没有这个放置地物（模组的，或者引擎自带的原版矿）。
+    /// 有没有这个放置地物：模组的，或者原版的矿（`minecraft:ore_…`，生成器自带哪些这里不知道）。
     pub fn knows(&self, placed: &str) -> bool {
-        self.index.contains_key(placed) || crate::ore::rows_of(placed) != 0
+        self.index.contains_key(placed) || placed.starts_with("minecraft:ore_")
     }
 
     /// 有没有这个模组的放置地物（能加的）。
@@ -289,12 +289,12 @@ impl Builder {
         if let Some(&i) = self.index.get(placed) {
             self.bands[b.index()].retain(|&(s, p)| p != i || !steps.contains(&s));
         } else if steps.contains(&ORES) {
-            self.no_ore[b.index()] |= crate::ore::rows_of(placed);
+            self.removed[b.index()].push(placed.to_owned());
         }
     }
 
     /// 有群系的世界用的一条规则：往这些群系（名字或 `#标签`）的步骤里加，或者去掉（`adding` = false）。按调的先后生效。
-    /// 引擎自带的矿不管：有群系的世界里没有它们。
+    /// 生成器自带的矿不管：有群系的世界里没有它们。
     pub fn biome_rule(&mut self, biomes: &[String], steps: &[usize], placed: &str, adding: bool) {
         if let Some(&placed) = self.index.get(placed) {
             self.by_biome.push(BiomeRule { biomes: biomes.to_vec(), steps: steps.to_vec(), placed, adding });
@@ -302,14 +302,13 @@ impl Builder {
     }
 
     pub fn finish(mut self) -> Option<Arc<Table>> {
-        let gone = self.no_ore.iter().fold(0, |m, x| m | x);
-        if gone == 0 && self.bands.iter().all(|l| l.is_empty()) && !self.by_biome.iter().any(|r| r.adding) {
+        if self.removed.iter().all(|l| l.is_empty()) && self.bands.iter().all(|l| l.is_empty()) && !self.by_biome.iter().any(|r| r.adding) {
             return None;
         }
         for l in &mut self.bands {
             l.sort_by_key(|e| e.0); // 稳定排序：同一步骤里还是加的先后
         }
-        Some(Arc::new(Table { placed: self.placed, bands: self.bands, no_ore: self.no_ore, removed: crate::ore::names_of(gone), by_biome: self.by_biome }))
+        Some(Arc::new(Table { placed: self.placed, bands: self.bands, removed: self.removed, by_biome: self.by_biome }))
     }
 }
 

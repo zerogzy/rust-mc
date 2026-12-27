@@ -5,6 +5,7 @@ use crate::access::{EditWorld, Sight};
 use crate::interact::Event;
 use crate::{Game, Show};
 use glam::DVec3;
+use sim::hooks::EquipmentChange;
 use sim::player::GameMode;
 use std::time::Instant;
 
@@ -149,11 +150,15 @@ impl Game {
                 None => g.hands_part(w, &mut NoHost, ran),
             });
             people.extend(t.map(|(alive, t)| (id, alive, t)));
+            // 每刻事件里交出的、只给他一个人的消息（`Payload::reply`）写上是给谁；房主自己的不用写
+            if !(self.present && id == self.id) {
+                self.as_player(id, |g| g.lv.hooks.address_replies(&g.cmd.me.name));
+            }
         }
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
         for (id, ..) in &people {
-            self.as_player(*id, |g| g.gear_part(w));
+            self.as_player(*id, |g| g.gear_part(w, true));
         }
         let mut world = Ticked::default();
         if ran {
@@ -201,6 +206,7 @@ impl Game {
     fn hands_part<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>, ran: bool) -> (bool, Ticked) {
         let alive = self.player.alive();
         self.player.vitals.asleep = self.sleep.is_some();
+        self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         let awake = alive && self.sleep.is_none();
         host.input(self, w, awake);
         if !alive {
@@ -235,7 +241,7 @@ impl Game {
         if let Some(r) = &mut riders {
             self.vehicle_before(r);
         }
-        crate::bus::player_tick(self.ticks, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        crate::bus::player_tick_near(self.ticks, Some(&self.mobs), &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         if let Some(r) = &riders {
             self.vehicle_after(r);
         }
@@ -253,9 +259,10 @@ impl Game {
         let kept = (v.health, v.absorption, v.food, v.saturation, v.exhaustion, v.air, v.dead.clone());
         let alive = self.player.alive();
         self.hands_on.mirror(hands);
+        self.inv.hands = self.lv.hooks.hands(&self.player.attachments);
         self.after_hands(w, true);
         let mut t = Ticked { events, ran: true, ..Default::default() };
-        self.gear_part(w);
+        self.gear_part(w, false);
         self.body_part(w, alive, &mut t);
         self.inv.tick();
         t.shows = self.settle(&Sight(&*w));
@@ -265,13 +272,16 @@ impl Game {
         t
     }
 
-    /// 一个人的第二段，在世界走之前：背包升级、护甲、抱着的东西、骑、坐。
-    fn gear_part<W: EditWorld>(&mut self, w: &mut W) {
-        crate::pack_work::tick(&mut self.pack_work, self.ticks, &mut self.player, &mut self.inv, &mut self.lv, &mut self.drops.list);
-        self.gear.tick(&mut self.player, &self.inv);
-        self.carry_tick(w);
-        // Carry On：抱着东西慢（创造也慢，slownessInCreative 能关）
-        self.player.burden = self.inv.carry.as_ref().map_or(1.0, |l| l.burden_by(&sim::haul::rules(&self.lv.hooks), self.player.mode == GameMode::Creative));
+    /// 一个人的第二段，在世界走之前：护甲、抱着的东西、骑、坐。
+    /// 换护甲的事件只在权威一侧（`real`）触发。
+    fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
+        let changes = self.gear.tick(&mut self.player, &self.inv);
+        if real {
+            let who = crate::bus::actor(&self.player, &self.inv);
+            for (slot, from, to, age) in changes {
+                crate::bus::fire::<EquipmentChange>(&mut self.lv, w, &mut EquipmentChange { actor: &who, slot, from, to, age });
+            }
+        }
         self.steer_tick(w);
         let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);
@@ -378,8 +388,8 @@ impl Game {
 
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
-        let (shift, aim) = (self.hands_on.keys.shift, self.hands_on.aim);
-        self.looks = self.world_tick(w, shift, aim);
+        let shift = self.hands_on.keys.shift;
+        self.looks = self.world_tick(w, shift);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
         t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子

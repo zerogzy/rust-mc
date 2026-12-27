@@ -27,10 +27,13 @@ fn display(name: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-/// 原版有的动物用 minecraft:，别的是 Better Animals / 农夫琐事的。
+/// 模组类型的名字就是全名；短名都是原版的。
 fn type_id(name: &str) -> String {
-    const VANILLA: &[&str] = &["cow", "pig", "sheep", "chicken", "wolf", "cat", "horse", "rabbit", "fox", "bee", "goat", "llama", "donkey", "mule", "panda", "polar_bear", "parrot", "turtle", "frog", "camel", "armadillo", "ocelot"];
-    if VANILLA.contains(&name) { format!("minecraft:{name}") } else { format!("betteranimals:{name}") }
+    if name.contains(':') {
+        name.into()
+    } else {
+        format!("minecraft:{name}")
+    }
 }
 
 struct Seen {

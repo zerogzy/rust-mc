@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "equipment",
+ "pattern": [
+  "A A",
+  "BAB",
+  "BBB"
+ ],
+ "key": {
+  "A": "minecraft:brick",
+  "B": "minecraft:leather"
+ },
+ "result": {
+  "id": "warbornrenewed:nato_wood_chestplate"
+ },
+ "group": "nato_chest"
+}

@@ -1092,7 +1092,7 @@ pub fn signature(items: &[Slot]) -> (Vec<Entry>, u32) {
     let (mut list, mut colors): (Vec<Entry>, Vec<u8>) = (Vec::new(), Vec::new());
     for s in items.iter().take(SHAKER_SLOTS).flatten() {
         // 药水：白色，效果取药水自带的（水瓶没有）
-        if s.name() == "water_bottle" {
+        if s.name() == crate::item::WATER_BOTTLE {
             colors.push(15);
             continue;
         }
@@ -1164,7 +1164,7 @@ impl Edits<'_> {
         }
         self.entity(p).items[slot] = s.with(1);
         let left = crate::vitals::food(s.name()).and_then(|f| f.left).filter(|_| reg().default_of(s.name()).is_some_and(|b| kind(b) == Kind::KtDrink || is(b, "KtCocktailBlock")));
-        if let Some(c) = left.or((s.name() == "water_bottle").then_some("glass_bottle")) {
+        if let Some(c) = left.or((s.name() == crate::item::WATER_BOTTLE).then_some("glass_bottle")) {
             h.give.extend(Stack::named(c, 1));
             self.lv.sound(p, "item.bottle.empty", 0.75, 1.0);
         } else {

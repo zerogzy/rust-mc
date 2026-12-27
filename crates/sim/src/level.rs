@@ -1,8 +1,8 @@
 //! 世界里会自己动的东西：计划刻、邻居更新、随机刻、箱子熔炉里的东西、下落的沙子、点燃的 TNT、正在推的活塞。
 //!
 //! 每个游戏刻调用一次 `Level::tick`，改动攒成一批交回去，外面一次写进区块（一刻只重建一次网格）。
-//! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子进 `dirty` 队列 →
-//! `Edits::flush` 逐个处理到没有为止（红石线整张网一起算，见 redstone.rs）。
+//! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子排进 `updates` →
+//! `Edits::flush` 照原版的次序逐个处理到没有为止（见 updates.rs）。
 
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
@@ -88,9 +88,7 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    Weed, Dung, Trough, Cage, LaidEgg, Feeder, Bucket, Printer,
-    // 精妙背包放在地上
-    Backpack,
+    Printer,
     // 重制版家具
     Chair, Stool, Sofa, Toilet, Tank, Drawer, Cupboard, MailBox, PostBox, Dish, Jar, Trampoline, Fan, Light, Switch, Doorbell, Mat,
     Generator, Workbench, Stove, Freezer, Microwave, Toaster, Pan, Grill, Board, Recycle, Tv, Computer,
@@ -130,8 +128,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("SaplingBlock", Sapling), ("CocoaBlock", Cocoa), ("SweetBerryBushBlock", Berry), ("MushroomBlock", Mushroom), ("ChorusFlowerBlock", Chorus),
         ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
-        ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch), ("WeedBlock", Weed), ("DungBlock", Dung), ("TroughBlock", Trough),
-        ("ChickenCageBlock", Cage), ("LaidEggBlock", LaidEgg), ("BeeFeederBlock", Feeder), ("PlacedBucketBlock", Bucket), ("PrinterBlock", Printer), ("WorkstationBlock", Printer), ("BackpackBlock", Backpack),
+        ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
+        ("PrinterBlock", Printer), ("WorkstationBlock", Printer),
         ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
         ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
         ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
@@ -189,6 +187,8 @@ pub struct BlockEntity {
     pub extra: crate::block_entity::Extra,
     /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
     pub loot: Option<(String, i64)>,
+    /// 蜂箱里的蜜蜂，只在搬走的那份拷贝里有（[`crate::hooks::BlockSnapshot`]）；摆在世界里时记在 `Mobs::hives`。
+    pub hive: Option<Box<crate::mob::bee::Hive>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -214,9 +214,7 @@ pub fn slots(k: Kind) -> usize {
         Kind::Books => 6,
         Kind::Hopper => 5,
         Kind::Campfire => 4,
-        Kind::Furnace | Kind::Shelf | Kind::Cage => 3,
-        // 放着那件背包物品
-        Kind::Backpack => 1,
+        Kind::Furnace | Kind::Shelf => 3,
         _ => crate::furniture::slots(k),
     }
 }
@@ -250,7 +248,7 @@ pub(crate) fn has_entity(k: Kind) -> bool {
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
-pub(crate) fn has_entity_at(id: BlockId) -> bool {
+pub fn has_entity_at(id: BlockId) -> bool {
     let k = kind(id);
     has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some()
 }
@@ -374,6 +372,10 @@ pub struct Moving {
     pub source: bool,
     pub progress: f32,
     pub old: f32,
+    /// 第几个开始动的：同一刻里先动的先算。
+    pub born: u64,
+    /// 上一次走是哪一刻。
+    pub ticked: u64,
 }
 
 impl Moving {
@@ -394,8 +396,6 @@ pub struct Body {
     pub living: bool,
     pub shift: bool,
     pub on_ground: bool,
-    /// 鸡：踩不碎蛋。
-    pub hen: bool,
 }
 
 impl Body {
@@ -457,13 +457,8 @@ pub enum Event {
     Firework { pos: DVec3, vel: DVec3, tag: u32 },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },
-    /// 放出一只养着的鸡、孵出一只小鸡。
-    Hen { pos: DVec3, food: u8, health: f32 },
-    Chick { pos: DVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
     Note { key: &'static str, args: Vec<String> },
-    /// 头一次遇到某件事的提示，一个世界只说一次。pos = 玩家离这儿多近才说。
-    Tip { key: &'static str, pos: Option<(IVec3, f64)> },
     /// 烟花炸到了第几个 Body。
     Burst { body: usize, damage: f32 },
     /// 吊扇打到了第几个 Body。
@@ -529,7 +524,7 @@ pub struct Level {
     /// 一天里的时刻 0..24000。
     pub day: f64,
     rng: u64,
-    seq: u64,
+    pub(crate) seq: u64,
     heap: BinaryHeap<Reverse<Tick>>,
     /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
     pending: Set<(IVec3, bool, u16)>,
@@ -559,12 +554,6 @@ pub struct Level {
     pub cover_changes: Map<IVec3, Option<BlockId>>,
     /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
     pub packs: Vec<Vec<Slot>>,
-    /// 精妙背包：背包物品的 tag 指这里（sim::backpack）。
-    pub backpacks: Vec<crate::backpack::Pack<Stack>>,
-    /// 每个背包现在的样子，下标和 `backpacks` 一样。算出来的，不存档。
-    pub pack_looks: Vec<crate::backpack::Look>,
-    /// 升级卡的设置：升级卡的 tag 指这里。
-    pub upgrades: Vec<crate::backpack::Upgrade<Stack>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
     pub moving: Map<IVec3, Moving>,
@@ -581,12 +570,15 @@ pub struct Level {
     pub(crate) mb_cmp: Map<IVec3, Vec<u8>>,
     pub frames: Vec<crate::things::Frame>,
     pub stands: Vec<crate::things::Stand>,
+    /// 正在倒的树，由登记了 [`crate::hooks::TreeRules`] 的模组加、推进。
     pub timber: Vec<crate::timber::Timber>,
+    pub next_timber: u32,
+    /// 刚断掉的枝干；没有模组管树时不记。
+    pub cut: Vec<IVec3>,
+    /// 树苗长成的树从哪读（打开世界时换成有 jar 的；不存档）。
+    pub plants: std::sync::Arc<world::vanilla::Plants>,
     /// 展示框、落沙这些的编号（同步给玩家用）。
     pub objects: crate::object::Keys,
-    pub(crate) next_timber: u32,
-    /// 刚断掉的枝干。
-    pub(crate) cut: Vec<IVec3>,
     /// 漏斗碰到的、还没装的战利品箱；拆掉了的（位置、表、种子）。下一刻由命令引擎掷（commands-items design.md D10）。
     pub(crate) loot_wanted: Vec<IVec3>,
     pub(crate) loot_spill: Vec<(IVec3, (String, i64))>,
@@ -596,12 +588,15 @@ pub struct Level {
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
     pub loose: Vec<Loose>,
-    pub(crate) dirty: VecDeque<IVec3>,
-    dirty_set: Set<IVec3>,
-    pub(crate) wires: Vec<IVec3>,
+    /// 排着的邻居更新。
+    pub(crate) updates: crate::updates::Updates,
+    /// 排着的方块事件（活塞），这一刻的计划刻、随机刻以后做。
+    pub(crate) block_events: VecDeque<crate::updates::BlockEvent>,
+    /// 正在做计划刻到方块事件这一段（`ServerLevel.isHandlingTick`）。
+    pub(crate) handling: bool,
+    /// 最近 60 刻里灭过的红石火把。
+    pub(crate) toggles: Vec<(IVec3, u64)>,
     pub(crate) wires_off: bool,
-    /// 施过熟肥的耕地。
-    pub fertile: Set<IVec3>,
     /// 电线、开关、发电机变了，电网要重算；没加载所以还没改亮灭的电器。
     pub power: bool,
     pub(crate) unlit: Vec<IVec3>,
@@ -731,9 +726,6 @@ impl Level {
             conveyed: Default::default(),
             cover_changes: Default::default(),
             packs: Vec::new(),
-            backpacks: Vec::new(),
-            pack_looks: Vec::new(),
-            upgrades: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
             moving: Default::default(),
@@ -750,17 +742,18 @@ impl Level {
             objects: Default::default(),
             next_timber: 0,
             cut: Vec::new(),
+            plants: Default::default(),
             loot_wanted: Vec::new(),
             loot_spill: Vec::new(),
             notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
             loose: Vec::new(),
-            dirty: VecDeque::new(),
-            dirty_set: Default::default(),
-            wires: Vec::new(),
+            updates: Default::default(),
+            block_events: VecDeque::new(),
+            handling: false,
+            toggles: Vec::new(),
             wires_off: false,
-            fertile: Default::default(),
             power: false,
             unlit: Vec::new(),
             wirenet: Default::default(),
@@ -810,7 +803,7 @@ impl Level {
 
     /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
-        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None }
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None }
     }
 
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
@@ -833,10 +826,15 @@ impl Level {
     /// 在 sim 之外（client）触发事件：用 `view` 看世界，世界信息、生物数量、随机数从这里拿。返回交出的命令，由调用方执行
     /// （方块命令交给 `Edits::run`，玩家命令自己执行）。没有处理器时什么也不做、不分配。
     pub fn fire<E: crate::hooks::Event>(&mut self, view: &dyn View, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
+        self.fire_near::<E>(view, None, ev)
+    }
+
+    /// 同 [`Self::fire`]，处理器还能看世界里的生物（`Ctx::entities`，carryon-logic design.md D1）。
+    pub fn fire_near<E: crate::hooks::Event>(&mut self, view: &dyn View, mobs: Option<&crate::mob::Mobs>, ev: &mut E::Of<'_>) -> Vec<crate::hooks::Cmd> {
         if !self.hooks.has::<E>() {
             return Vec::new();
         }
-        let data = self.sources(E::actor(ev));
+        let data = crate::hooks::Sources { mobs, ..self.sources(E::actor(ev)) };
         let mut ctx = crate::hooks::Ctx::new(view, self.world_info(), &self.census, self.hook_rng, 1).with_data(data);
         self.hooks.fire::<E>(ev, &mut ctx);
         let (rng, cmds) = ctx.finish();
@@ -901,8 +899,7 @@ impl Level {
         }
     }
 
-    /// 测试用：这一格有没有原版方块排的计划刻（不是流体的）。
-    #[cfg(test)]
+    /// 这一格有没有原版方块排的计划刻（不是流体的）。
     pub(crate) fn scheduled(&self, pos: IVec3) -> bool {
         self.pending.contains(&(pos, false, TICK_VANILLA))
     }
@@ -957,10 +954,9 @@ impl Level {
         }
     }
 
+    /// 让 `p` 这一格看一眼周围（`Level.neighborChanged`）。
     pub fn mark(&mut self, p: IVec3) {
-        if self.dirty_set.insert(p) {
-            self.dirty.push_back(p);
-        }
+        self.updates.one(p);
     }
 
     pub fn sound(&mut self, p: IVec3, name: impl Into<String>, volume: f32, pitch: f32) {
@@ -1017,10 +1013,14 @@ impl Level {
     /// [`Self::begin_tick`] 以后余下的。
     pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
         let mut e = Edits::new(view, self);
+        // 次序照 26.3 `ServerLevel.tick`：计划刻、随机刻、方块事件，然后才是实体、方块实体
+        e.lv.handling = true;
         e.run_ticks();
-        e.bodies();
         e.random_ticks(centers, radius);
         e.precipitation(centers, radius);
+        e.run_block_events();
+        e.lv.handling = false;
+        e.bodies();
         e.tick_bolts();
         e.update_power();
         e.block_entities();
@@ -1033,7 +1033,12 @@ impl Level {
         e.tick_rockets();
         e.tick_thrown();
         e.tick_things();
-        e.tick_timber();
+        if !e.lv.timber.is_empty() {
+            let hooks = e.lv.hooks.clone();
+            if let Some(t) = hooks.tree_rules() {
+                t.tick(&mut e);
+            }
+        }
         e.flush();
         e.finish()
     }
@@ -1056,7 +1061,7 @@ impl Edits<'_> {
         self.lv.int(n)
     }
 
-    pub(crate) fn float(&mut self) -> f32 {
+    pub fn float(&mut self) -> f32 {
         self.lv.float()
     }
 
@@ -1134,11 +1139,13 @@ impl Edits<'_> {
                 }
                 self.lv.wirenet.touch();
             }
+            if kind(was) == Kind::Mod
+                && let Some(f) = crate::block_entity::of_state(was).and_then(|t| t.ty.pre_remove)
+            {
+                f(&mut crate::behavior::BlockCtx { e: self }, p, was);
+            }
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
-                if kind(was) == Kind::Cage && on(was, "occupied") {
-                    self.free_hen(p, &be);
-                }
                 if let Some(t) = be.loot {
                     // 没打开过的战利品箱：掷出来再撒
                     self.lv.loot_spill.push((p, t));
@@ -1189,13 +1196,8 @@ impl Edits<'_> {
             if has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some() {
                 self.entity(p);
             }
-            match k {
-                Kind::Cage => self.lv.schedule(p, 100, 0, false),
-                Kind::LaidEgg => self.lv.schedule(p, 24000, 0, false),
-                _ => {}
-            }
-            // 枝干断了，或者树根底下的地没了
-            if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) {
+            // 枝干断了，或者树根底下的地没了：交给管树的模组
+            if k != Kind::Branch && (kind(was) == Kind::Branch || r.collision(id).is_empty() && kind(self.get(p + vec(UP))) == Kind::Branch) && self.lv.hooks.tree_rules().is_some() {
                 self.lv.cut.push(p);
             }
             if matches!(k, Kind::Sculk | Kind::Calibrated) {
@@ -1212,6 +1214,10 @@ impl Edits<'_> {
             if k == Kind::Tech {
                 self.lv.wirenet.touch();
             }
+            // ScaffoldingBlock.onPlace
+            if crate::crumble::is_scaffold(id) {
+                self.lv.schedule(p, 1, 0, false);
+            }
             self.lv.mark(p);
         }
         // WireCollisions.notifyBlockUpdate
@@ -1219,21 +1225,16 @@ impl Edits<'_> {
         if b.fluid != 0 {
             self.lv.mark(p);
         }
-        for d in 0..6 {
-            self.lv.mark(p + vec(d));
+        self.notify_before(p, was, id);
+        // 没带 UPDATE_NEIGHBORS 的改动，邻居里只有靠形状更新起反应的要看
+        let loud = self.set_flags & crate::behavior::UPDATE_NEIGHBORS != 0;
+        if loud {
+            self.lv.updates.around(p);
+        } else {
+            self.lv.updates.around_soft(p);
         }
-        if (a.flags | b.flags) & flag::SIGNAL_SOURCE != 0 {
-            // 强充能会透过实心方块传一格
-            for d in 0..6 {
-                let n = p + vec(d);
-                if r.state(self.get(n)).flag(flag::CONDUCTOR) {
-                    for k in 0..6 {
-                        self.lv.mark(n + vec(k));
-                    }
-                }
-            }
-        }
-        if (a.flags | b.flags) & flag::ANALOG != 0 {
+        self.notify_after(p, was, id);
+        if loud && (a.flags | b.flags) & flag::ANALOG != 0 {
             self.analog_changed(p);
         }
         if crate::behavior::any() {
@@ -1274,20 +1275,15 @@ impl Edits<'_> {
     /// 处理完所有受影响的格子。
     pub fn flush(&mut self) {
         loop {
-            while let Some(p) = self.lv.dirty.pop_front() {
-                self.lv.dirty_set.remove(&p);
-                if self.budget == 0 {
-                    continue;
-                }
-                self.budget -= 1;
-                self.neighbor_changed(p);
+            while let Some(t) = self.lv.updates.next() {
+                self.turn(t);
             }
-            if !self.lv.wires.is_empty() {
-                self.update_wires();
-            } else if !self.lv.cut.is_empty() {
-                self.fell();
-            } else {
+            if self.lv.cut.is_empty() {
                 return;
+            }
+            let (cuts, hooks) = (std::mem::take(&mut self.lv.cut), self.lv.hooks.clone());
+            if let Some(t) = hooks.tree_rules() {
+                t.cut(self, cuts);
             }
         }
     }
@@ -1304,10 +1300,6 @@ impl Edits<'_> {
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
             let tag = self.lv.pack(items);
             return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
-        }
-        if let Some((c, n)) = crate::farm::placed(id) {
-            // 连桶带里面的一起
-            return Stack::named(crate::farm::bucket_name(c, n), 1).into_iter().collect();
         }
         // RiceCropBlock.getDrops：三格的森罗水稻只有最下格掉东西
         // 多格的菜只有一格掉东西（FoodBiteOneByTwoBlock / ThreeByThree.getDrops）
@@ -1532,7 +1524,11 @@ impl Edits<'_> {
         if p.y <= self.height.min_y() || !self.falls_through(p + vec(DOWN)) {
             return;
         }
-        let id = self.get(p);
+        self.fall(p, self.get(p));
+    }
+
+    /// FallingBlockEntity.fall：这一格的方块变成下落的 `id`。
+    pub(crate) fn fall(&mut self, p: IVec3, id: BlockId) {
         let left = self.leftover(id);
         self.set(p, left);
         let pos = p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
@@ -1980,7 +1976,6 @@ impl Edits<'_> {
     // ---------------- 踩上去 ----------------
 
     fn bodies(&mut self) {
-        self.trample();
         let mut cells: Vec<(IVec3, usize)> = Vec::new();
         for (i, b) in self.lv.bodies.iter().enumerate() {
             let (lo, hi) = ((b.bbox.min + 1e-7).floor().as_ivec3(), (b.bbox.max - 1e-7).floor().as_ivec3());
@@ -2041,9 +2036,6 @@ impl Edits<'_> {
                 }
                 self.lv.puff("campfire", p.as_dvec3() + 0.5, glam::DVec3::splat(0.1), 10);
             }
-        }
-        if self.int(3) == 0 {
-            self.crush_egg(p);
         }
         self.flush();
         sit

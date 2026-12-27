@@ -105,7 +105,7 @@ fn no_system_math_in_generation() {
     assert!(std_math("libm::sin(x); // 原来是 x.sin()\nx.sqrt(); x.floor(); f64::expect(x); x.sinful();").is_empty());
 
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let mut files = vec![crates.join("world/src/ore.rs")];
+    let mut files = vec![crates.join("../mods/real_earth/src/ore.rs")];
     sources(&crates.join("levelgen/src"), &mut files);
     sources(&crates.join("structure/src"), &mut files);
     assert!(files.len() > 30, "前提：扫到了生成代码，只有 {} 个文件", files.len());

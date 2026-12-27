@@ -1,0 +1,19 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "pattern": [
+  "EIE",
+  "IPI",
+  "R L"
+ ],
+ "key": {
+  "E": "minecraft:amethyst_shard",
+  "I": "minecraft:iron_ingot",
+  "L": "minecraft:lapis_lazuli",
+  "P": "sophisticatedbackpacks:pickup_upgrade",
+  "R": "minecraft:redstone"
+ },
+ "result": {
+  "id": "sophisticatedbackpacks:magnet_upgrade"
+ }
+}

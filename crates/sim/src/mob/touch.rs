@@ -15,8 +15,6 @@ pub enum Used {
     Trade(&'static str),
     /// 得到一个（手里空着）。
     Give(&'static str),
-    /// 手里的空笼子装上了鸡（物品的 tag）。
-    Cage(u32),
     /// 磨损工具。
     Wear,
     /// 什么都没用掉，但有动作。
@@ -51,15 +49,18 @@ impl Mobs {
             b.set(flag::KEEP, true);
             return Used::Spend;
         }
-        if matches!(kind, Kind::Rat | Kind::Sparrow | Kind::Scarecrow) {
-            return Used::Pass;
-        }
         match self.touch_leash(i, h, env) {
             Used::Pass => {}
             u => return u,
         }
-        if let Some(u) = self.tend(i, h, env, get) {
+        if let Some(u) = self.ask(&|p: IVec3| get(p), |x, herd| x.interact(herd, i, held, env)) {
             return u;
+        }
+        if kind == Kind::Cow && h == "bucket" && !baby {
+            // 原版 AbstractCow.mobInteract：空桶直接换成一桶奶
+            self.list[i].set(flag::KEEP, true);
+            self.out.cry(pos, "entity.cow.milk", 1.0, 1.0);
+            return Used::Trade("milk_bucket");
         }
         // 屠宰工艺 ButcherKnifeItem：能剪的先剪，再一刀宰了，掉 butcher_knife/<动物> 那张表
         if h == "butcher_knife"
@@ -98,10 +99,7 @@ impl Mobs {
                 let wool = format!("{}_wool", DYES[m.color as usize & 15]);
                 out.cry(pos, "entity.sheep.shear", 1.0, 1.0);
                 let n = 1 + (r * 3.0) as u32;
-                out.drop(pos + DVec3::Y, &wool, if m.robust() { n + 1 } else if m.thin() { (n - 1).max(1) } else { n });
-                if m.trusted() {
-                    out.events.push(crate::level::Event::Tip { key: "farm.msg.first_sheep_wool", pos: None });
-                }
+                out.drop(pos + DVec3::Y, &wool, n);
                 return Used::Wear;
             }
             Kind::Sheep if let Some(c) = dye(h) => {
@@ -116,18 +114,17 @@ impl Mobs {
             _ => {}
         }
         let likes = spec.food.contains(&h);
-        if kind.pet() && !tame && !baby {
-            let (want, chance) = match kind {
-                Kind::Wolf => (h == "bone", 1.0 / 3.0),
-                Kind::FeralWolf => (h == "bone", 0.15),
-                _ => (likes, 1.0 / 3.0),
-            };
-            if !want || m.target != 0 || kind == Kind::Coyote && env.night() {
-                return Used::Pass; // 生气的不吃；郊狼晚上在打猎，不理人
+        if let Some(t) = spec.tame
+            && !tame
+            && !baby
+        {
+            let want = if t.bait.is_empty() { likes } else { t.bait.contains(&h) };
+            if !want || m.target != 0 || t.by_day && env.night() {
+                return Used::Pass; // 生气的不吃
             }
             m.set(flag::KEEP, true);
             out.cry(pos, if kind == Kind::Cat { "entity.cat.eat" } else { "entity.generic.eat" }, 1.0, chew);
-            if r < chance {
+            if r < t.chance {
                 m.set(flag::TAME | flag::SIT, true);
                 m.owner = me;
                 (m.health, m.color) = (kind.tame_hp(), 14);
@@ -156,24 +153,17 @@ impl Mobs {
                 return Used::Spend;
             }
         }
-        // 驯鹿跟马一样吃很多东西，补血、长大
-        if kind == Kind::Reindeer {
-            let (heal, grow) = match h {
-                "sugar" => (1.0, 600),
-                "wheat" => (2.0, 400),
-                "apple" => (3.0, 1200),
-                "hay_block" => (20.0, 3600),
-                _ => (0.0, 0),
-            };
-            if heal > 0.0 && (m.health < m.max_hp() || baby) {
-                m.health = (m.health + heal).min(m.max_hp());
-                if baby {
-                    m.age = (m.age + grow).min(0);
-                }
-                m.set(flag::KEEP, true);
-                out.cry(pos, "entity.horse.eat", 1.0, chew);
-                return Used::Spend;
+        // 跟马一样喂：补血、长大
+        if let Some(&(_, heal, grow)) = spec.fodder.iter().find(|f| f.0 == h)
+            && (m.health < m.max_hp() || baby)
+        {
+            m.health = (m.health + heal).min(m.max_hp());
+            if baby {
+                m.age = (m.age + grow).min(0);
             }
+            m.set(flag::KEEP, true);
+            out.cry(pos, "entity.horse.eat", 1.0, chew);
+            return Used::Spend;
         }
         if likes && baby {
             // 小的喂一次长快一成
@@ -199,7 +189,7 @@ impl Mobs {
             m.stop();
             return Used::Done;
         }
-        if (kind == Kind::Reindeer || m.has(flag::SADDLE)) && !baby && !likes && !env.sneaking {
+        if (spec.ride || m.has(flag::SADDLE)) && !baby && !likes && !env.sneaking {
             m.set(flag::KEEP, true);
             m.stop();
             return Used::Ride(m.id);

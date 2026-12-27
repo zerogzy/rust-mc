@@ -13,7 +13,7 @@ use glam::{DVec3, IVec3};
 use world::{BlockId, Identifier};
 
 /// 擦掉类型的世界（Goal 是 trait 对象，方法不能带类型参数）。
-pub(super) struct Dyn<'a>(pub(super) &'a dyn View);
+pub(in crate::mob) struct Dyn<'a>(pub(in crate::mob) &'a dyn View);
 
 impl View for Dyn<'_> {
     fn block(&self, p: IVec3) -> BlockId {

@@ -1,0 +1,14 @@
+[package]
+name = "jei"
+version.workspace = true
+edition.workspace = true
+
+# 配方查看（Just Enough Items 的样子和操作；openspec 变更 jei-mod）。引擎里只依赖 modapi。贴图、文字在 assets/，许可见 LICENSE-JEI.txt。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }

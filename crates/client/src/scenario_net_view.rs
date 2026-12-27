@@ -36,7 +36,7 @@ const SECOND: &str = r#"{"type":"minecraft:notice","title":{"text":"第二个","
 
 /// 带着对话框的服务器，和进来了的 Alice。
 fn with_dialogs() -> (TempDir, TempDir, DedicatedServer, Remote) {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
     pack(&dir.0.join("world/datapacks"), &[
         ("data/t/dialog/a.json", FIRST),
         ("data/t/dialog/b.json", SECOND),
@@ -157,7 +157,7 @@ fn turn(a: f32, b: f32) -> f32 {
 // net-view / 从附着的实体看 / 联机时附身
 #[test]
 fn 联机时附身() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
     let mut server = dir.start();
     let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
     attached(&mut server, &mut r);
@@ -183,7 +183,7 @@ fn 联机时附身() {
 // net-view / 从附着的实体看 / 联机时附在命令实体上
 #[test]
 fn 联机时附在命令实体上() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
     let mut server = dir.start();
     let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
     let at = r.pos().with_y(66.0) + DVec3::new(4.0, 0.0, 4.0);
@@ -208,7 +208,7 @@ fn 联机时附在命令实体上() {
 // net-view / 从附着的实体看 / 看回自己
 #[test]
 fn 看回自己() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
     let mut server = dir.start();
     let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
     for how in ["潜行", "命令", "猪没了"] {
@@ -244,7 +244,7 @@ fn bar(r: &Remote) -> Vec<Dot> {
 // net-view / 路标发给客户端 / 联机时有定位栏
 #[test]
 fn 联机时有定位栏() {
-    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
     let mut server = dir.start();
     let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
     r.settle(&mut server);
@@ -282,7 +282,7 @@ fn marked(r: &Remote) -> Vec<EntityId> {
 // net-view / 路标发给客户端 / 看得见别的玩家
 #[test]
 fn 看得见别的玩家() {
-    let (dir, homes) = (TempDir::server(""), [TempDir::new(), TempDir::new()]);
+    let (dir, homes) = (TempDir::thick(""), [TempDir::new(), TempDir::new()]);
     let mut server = dir.start();
     let mut a = Remote::enter(&mut server, &homes[0], Scheme::Quic);
     let mut b = Remote::enter_as("Bob", &mut server, &homes[1], Scheme::Quic);
@@ -308,7 +308,7 @@ fn 看得见别的玩家() {
 // net-view / 路标发给客户端 / 越远给得越粗
 #[test]
 fn 越远给得越粗() {
-    let (dir, homes) = (TempDir::server(""), [TempDir::new(), TempDir::new()]);
+    let (dir, homes) = (TempDir::thick(""), [TempDir::new(), TempDir::new()]);
     let mut server = dir.start();
     let mut a = Remote::enter(&mut server, &homes[0], Scheme::Quic);
     let mut b = Remote::enter_as("Bob", &mut server, &homes[1], Scheme::Quic);

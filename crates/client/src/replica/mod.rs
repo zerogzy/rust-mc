@@ -76,8 +76,6 @@ pub struct Replica {
     /// CC 电脑的屏幕。单人没有人发。
     pub screens: cc::Screens,
     pub own: own::Own,
-    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
-    pub reverted: Vec<::game::effortless::Reverted>,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
     pub waypoints: waypoint::Waypoints,
@@ -202,8 +200,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
-        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
-        Down::Reverted(r) => to.reverted.push(r),
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::Screen(s) => to.screens.0.push(s),
     }
 }

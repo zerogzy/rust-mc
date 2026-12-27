@@ -1,79 +1,21 @@
-//! 饰品栏（Curios）：背上、腰上、三个护符格，WarBorn 的手臂、腿部、吉利服三格。只有放得进东西的格子，别的没有。
-//! 背上：鞘翅、枪、背包、电子战背包；腰上：能单手拿的枪；护符：指南针、时钟、地图——戴着就直接显示在屏幕上；
-//! 手臂、腿部：绷带；吉利服：兜帽、上衣、裤子（叠在盔甲外面）。
+//! 玩家身上看得见的：背上的鞘翅、背上腰上的枪、背包、护甲这些，从物品栏和模组加的格子（`game::extra`）里取。
 
 use glam::{Mat4, Vec3};
 use world::BlockId;
 
 use crate::blockitem::{Solid, Verts};
-use crate::gui::{Gui, canvas::Canvas};
 use crate::guns::data::gun_of;
 use crate::inventory::Inventory;
-pub use ::game::curio::*;
-use crate::replica::maps::Pictures;
-use crate::things::{Maps, OFF_MAP, PLAYER};
-
-/// 格子的名字（贴图、文字都用它）。
-pub fn name(k: usize) -> &'static str {
-    ["back", "belt", "charm", "charm", "charm", "arms", "legs", "ghillie_hood", "ghillie_top", "ghillie_pants"][k]
-}
-
-/// CuriosMenu.setPage：每列最多 8 格，列数 = ⌈格数 / 8⌉，一行一行横着填；面板宽 14 + 18 × 列数。
-pub const COLUMNS: usize = COUNT.div_ceil(8);
-pub const ROWS: usize = COUNT.div_ceil(COLUMNS);
-
-/// 第 k 格在物品栏界面里的位置（相对界面左上角；在界面左边，负的）。
-pub fn spot(k: usize) -> (f32, f32) {
-    let width = 14.0 + 18.0 * COLUMNS as f32;
-    ((k % COLUMNS) as f32 * 18.0 + 7.0 - width, 8.0 + 18.0 * (k / COLUMNS) as f32)
-}
-
-/// 面板最左边（相对界面左上角）。
-pub fn left() -> f32 {
-    -33.0 - (COLUMNS as f32 - 1.0) * 18.0
-}
-
-pub fn fits(k: usize, id: BlockId) -> bool {
-    game::curio::fits(k, id, gun_fits)
-}
-
-/// 提示里的“栏位: …”。
-pub fn line(gui: &Gui, id: BlockId) -> Option<String> {
-    let l: Vec<String> = [BACK, BELT, CHARM.start, ARMS, LEGS, HOOD, TOP, PANTS].into_iter().filter(|&k| fits(k, id)).map(|k| gui.tr(&format!("curios.identifier.{}", name(k)))).collect();
-    (!l.is_empty()).then(|| format!("§6{} §e{}", gui.tr("curios.tooltip.slot"), l.join(", ")))
-}
-
-pub fn png(name: &str) -> Option<assets::Rgba> {
-    let b: &[u8] = match name {
-        "button" => include_bytes!("../data/curios/button.png"),
-        "button_highlighted" => include_bytes!("../data/curios/button_highlighted.png"),
-        "inventory" => include_bytes!("../data/curios/inventory.png"),
-        "back" => include_bytes!("../data/curios/empty_back_slot.png"),
-        "belt" => include_bytes!("../data/curios/empty_belt_slot.png"),
-        "charm" => include_bytes!("../data/curios/empty_charm_slot.png"),
-        // 没写图标的格子用 Curios 默认的
-        "arms" | "legs" | "ghillie_hood" | "ghillie_top" | "ghillie_pants" => include_bytes!("../data/curios/empty_curio_slot.png"),
-        _ => return None,
-    };
-    assets::decode_png(b).ok()
-}
-
-pub fn lang(zh: bool) -> &'static str {
-    if zh { include_str!("../data/curios/zh.json") } else { include_str!("../data/curios/en.json") }
-}
+use ::game::extra::{BACK, BELT, elytra};
 
 /// 身上看得见的。
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Gear {
     pub wings: bool,
     /// 背上、腰上的枪。
     pub guns: [Option<(BlockId, u32)>; 2],
-    /// 背着的精妙背包：(物品, tag, 离背多远)。
-    pub backpack: Option<(BlockId, u32, f32)>,
-    /// 穿着的 WarBorn 护甲、绷带、吉利服、电子战背包。
-    pub warborn: crate::warborn::Wear,
-    /// 夜视仪动画放了几刻。
-    pub nvg_age: f32,
+    /// 背后画着的物品（模组的背包之类）和离背多远。
+    pub back_item: Option<(sim::item::Stack, f32)>,
     /// 戴着森罗的草帽：Some(带花)。
     pub hat: Option<bool>,
     /// 胸口挂着森罗酒馆的彩灯串（StringLightsLayer）。
@@ -82,6 +24,11 @@ pub struct Gear {
     pub butcher: [Option<BlockId>; 4],
     /// 穿着胸甲（披风往外让一点）。
     pub chest: bool,
+    /// 盔甲格里的（0 脚 1 腿 2 胸 3 头）和额外格子里露在外面的，给模组画。
+    pub armor: [Option<sim::item::Stack>; 4],
+    pub extra: Vec<(String, sim::item::Stack)>,
+    /// 联机时的别人。
+    pub other: bool,
     /// 皮肤、披风。
     pub look: crate::skins::Look,
 }
@@ -94,10 +41,30 @@ pub trait Worn {
 
 impl Worn for Inventory {
     fn gear(&self) -> Gear {
-        let c = &self.curios;
-        let gun = |k: usize| c.slots[k].filter(|s| !c.hidden[k] && gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
-        let back = c.slots[BACK].is_some_and(|s| elytra(&s) && !c.hidden[BACK]);
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], backpack: self.worn_backpack(), warborn: crate::warborn::wear(self), nvg_age: 1e6, hat: self.armor[3].and_then(|s| crate::warborn::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| crate::warborn::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), look: Default::default() }
+        let c = &self.extra;
+        let gun = |id: &str| c.shown(id).filter(|s| gun_of(s.id).is_some()).map(|s| (s.id, s.tag));
+        let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), guns: [gun(BACK), gun(BELT)], back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| ::game::wear::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
+    }
+}
+
+/// 额外格子里露在外面的。
+fn exposed(c: &sim::hooks::ExtraSlots) -> Vec<(String, sim::item::Stack)> {
+    let shown = c.table().slots().iter().zip(c.slots.iter().zip(&c.hidden));
+    shown.filter_map(|(at, (s, hidden))| Some((at.id.to_string(), (*s)?)).filter(|_| !hidden)).collect()
+}
+
+/// 模组画穿着的东西（mod-armor）：`parts` 是头、身体、右臂、左臂、右腿、左腿。
+pub fn worn_layers(verts: &mut Verts, content: &modapi::client::render::RenderContent, cam_pos: glam::DVec3, ctx: modapi::client::worn::WornCtx) {
+    if ctx.armor.iter().all(Option::is_none) && ctx.extra.is_empty() {
+        return;
+    }
+    let mut g = crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Layer, cam_pos };
+    if content.has_worn() {
+        content.fire_worn(&mut g, &ctx);
+    } else {
+        // 物品栏里的小人、盔甲架没带着模组内容来
+        modapi::client::render::RenderContent::of(&crate::hooks::shared()).fire_worn(&mut g, &ctx);
     }
 }
 
@@ -109,8 +76,8 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
         Mat4::from_translation(Vec3::new(0.0, 0.36, 0.2)) * turn(0.0, 0.0, 45.0),
         Mat4::from_translation(Vec3::new(-0.3, 0.72, 0.0)) * turn(0.0, 90.0, 0.0) * turn(0.0, 0.0, -60.0),
     ];
-    if let Some((id, tag, z)) = gear.backpack
-        && let Some(p) = crate::blockitem::paint(id, tag, true)
+    if let Some((s, z)) = gear.back_item
+        && let Some(p) = crate::blockitem::paint_stack(&s, true, crate::blockitem::At::Gui)
     {
         // BackpackLayerRenderer.translateRotateAndScale：身体骨骼 → 转 Y180、Z180 → 平移 (0, −0.25, z)；WORN 摆法是原样，再挪到中心
         let m = *body * Mat4::from_rotation_x(std::f32::consts::PI) * Mat4::from_translation(Vec3::new(0.0, -0.25, z)) * Mat4::from_translation(Vec3::splat(-0.5));
@@ -129,91 +96,65 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
     }
 }
 
-/// 戴着的地图、指南针、时钟直接显示在左上角。`game` 不含地图的贴图，`now` = 世界的时刻。
-pub fn hud(g: &mut Gui, cv: &mut Canvas, game: &::game::Game, now: f64, maps: &mut Maps, seen: &Pictures, top: f32) {
-    let (inv, p, home) = (&game.inv, &game.player, game.home());
-    let mut y = top;
-    for k in CHARM {
-        let Some(s) = inv.curios.slots[k].filter(|_| !inv.curios.hidden[k]) else { continue };
-        if s.name() == "filled_map" {
-            const N: f32 = 64.0;
-            let Some(m) = seen.get(s.tag) else { continue };
-            let Some(r) = maps.rect(g, s.tag, m) else { continue };
-            cv.fill(3.0, y, N + 7.0, y + N + 4.0, 0xFF5B_4632);
-            cv.fill(4.0, y + 1.0, N + 6.0, y + N + 3.0, 0xFFD6_BE96);
-            cv.blit(r, 5.0, y + 2.0, N, N);
-            for d in m.marks.iter().filter(|d| matches!(d.ty, PLAYER | OFF_MAP)) {
-                let [mx, my] = [d.x, d.y].map(|v| v as f32 / 2.0 + 64.0);
-                let [x, v] = [5.0 + mx * N / 128.0, y + 2.0 + my * N / 128.0].map(|v| v * cv.scale);
-                let k = if d.ty == OFF_MAP { 0.5 } else { 0.75 } * cv.scale;
-                crate::map::arrow(g, cv, x, v, d.rot as f32 * 22.5, k);
-            }
-            y += N + 7.0;
-            continue;
-        }
-        let t = if s.name() == "compass" {
-            let d = ((p.y_rot + 22.5).rem_euclid(360.0) / 45.0) as usize % 8;
-            let far = glam::DVec2::new(p.pos.x - home.x, p.pos.z - home.z).length();
-            let dirs = g.tr("curios.dirs");
-            g.tr("curios.home").replacen("%s", dirs.split(',').nth(d).unwrap_or(""), 1).replacen("%s", &format!("{far:.0}"), 1)
-        } else {
-            // 第 0 刻是早上 6 点
-            let m = ((now + 6000.0).rem_euclid(24000.0) * 0.06) as u32;
-            let day = ((now + 6000.0) / 24000.0).floor() as i64 + 1;
-            g.tr("curios.day").replacen("%s", &day.to_string(), 1).replacen("%s", &format!("{:02}:{:02}", m / 60, m % 60), 1)
-        };
-        let w = g.text_width(&t);
-        cv.fill(3.0, y, w + 27.0, y + 18.0, 0x6010_1010);
-        g.item(cv, s, 4.0, y + 1.0, 0.0);
-        g.text(cv, &t, 23.0, y + 5.0, 0xFFFF_FFFF, true);
-        y += 20.0;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::inventory::Stack;
+    use crate::testkit::curios_inv;
 
+    /// 背饰、腰带、头一个护符格的格号。
+    const BACK: usize = 0;
+    const BELT: usize = 1;
+    const CHARM: usize = 2;
+
+    // curios / 饰品栏的格子 / 背上的鞘翅能飞；背着枪
     #[test]
     fn slots_and_wings() {
         let st = |n: &str| Stack::named(n, 1).unwrap();
         let [ak, pistol] = ["ak47", "glock17"].map(|n| world::blocks::reg().item(n).unwrap_or_else(|| panic!("{n}")));
-        assert!(fits(BACK, ak) && !fits(BELT, ak) && fits(BELT, pistol) && fits(BACK, pistol) && !fits(2, ak));
-        assert!(fits(2, st("clock").id) && fits(4, st("compass").id) && !fits(BACK, st("clock").id));
-        let mut inv = Inventory::default();
+        let mut inv = curios_inv();
+        let t = inv.extra.table().clone();
+        assert_eq!([::game::extra::BACK, ::game::extra::BELT, "curios:charm"].map(|id| t.index(id)), [Some(BACK), Some(BELT), Some(CHARM)]);
+        let fits = |k, id| ::game::extra::fits(&t, k, id);
+        assert!(fits(BACK, ak) && !fits(BELT, ak) && fits(BELT, pistol) && fits(BACK, pistol) && !fits(CHARM, ak));
+        assert!(fits(CHARM, st("clock").id) && fits(CHARM + 2, st("compass").id) && !fits(BACK, st("clock").id));
         assert!(inv.wear_wings(st("elytra")).is_none());
+        assert!(inv.extra.slots[BACK].is_some() && inv.armor[2].is_none());
         assert!(inv.gear().wings && inv.wings().is_some());
-        inv.curios.hidden[BACK] = true;
+        inv.extra.hidden[BACK] = true;
         assert!(!inv.gear().wings && inv.wings().is_some(), "藏起来照样能飞");
         // 背着枪：鞘翅穿胸口
-        inv.curios = Curios::default();
-        inv.curios.slots[BACK] = Some(Stack::new(ak, 1));
+        inv.extra.clear();
+        inv.extra.slots[BACK] = Some(Stack::new(ak, 1));
         inv.wear_wings(st("elytra"));
         assert!(inv.armor[2].is_some() && inv.gear().wings && inv.gear().guns[0].is_some());
+        // 没装饰品栏：穿胸口
+        let mut bare = Inventory::default();
+        assert!(bare.wear_wings(st("elytra")).is_none());
+        assert!(bare.armor[2].is_some() && bare.gear().wings && bare.wings().is_some());
     }
 
     #[test]
     fn drawing() {
         let gun = |n: &str| Some(Stack::new(world::blocks::reg().item(n).unwrap(), 1));
         let stone = Some(Stack::new(world::STONE, 3));
-        let mut inv = Inventory::default();
-        inv.curios.slots[BACK] = gun("ak47");
+        let mut inv = curios_inv();
+        inv.extra.slots[BACK] = gun("ak47");
         inv.items[0] = stone;
         // 拔到旁边的空格，再按一下收回去
-        assert!(inv.draw(BACK) && inv.selected == 1 && inv.items[1] == gun("ak47") && inv.curios.slots[BACK].is_none());
-        assert!(inv.draw(BACK) && inv.items[1].is_none() && inv.curios.slots[BACK] == gun("ak47"));
+        assert!(inv.draw(BACK) && inv.selected == 1 && inv.items[1] == gun("ak47") && inv.extra.slots[BACK].is_none());
+        assert!(inv.draw(BACK) && inv.items[1].is_none() && inv.extra.slots[BACK] == gun("ak47"));
         // 快捷栏满：手里的挪进背包
         inv.items[..9].fill(stone);
         assert!(inv.draw(BACK) && inv.items[1] == gun("ak47") && inv.items[9] == stone);
         // 全满：不动
-        let mut full = Inventory::default();
+        let mut full = curios_inv();
         full.items.fill(stone);
-        full.curios.slots[BACK] = gun("ak47");
-        assert!(!full.draw(BACK) && full.curios.slots[BACK] == gun("ak47") && full.items[0] == stone);
+        full.extra.slots[BACK] = gun("ak47");
+        assert!(!full.draw(BACK) && full.extra.slots[BACK] == gun("ak47") && full.items[0] == stone);
         // 长枪挂不到腰上
-        let mut inv = Inventory::default();
+        let mut inv = curios_inv();
         inv.items[0] = gun("ak47");
-        assert!(inv.draw(BELT) && inv.items[0] == gun("ak47") && inv.curios.slots[BELT].is_none());
+        assert!(inv.draw(BELT) && inv.items[0] == gun("ak47") && inv.extra.slots[BELT].is_none());
     }
 }

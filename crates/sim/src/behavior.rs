@@ -215,10 +215,15 @@ pub struct BlockCtx<'e, 'a> {
     pub(crate) e: &'e mut Edits<'a>,
 }
 
-impl BlockCtx<'_, '_> {
+impl<'a> BlockCtx<'_, 'a> {
     /// 这一格现在是什么。
     pub fn get(&self, p: IVec3) -> BlockId {
         self.e.get(p)
+    }
+
+    /// 这一格所在的区块加载着没有（`Level.isLoaded`）。
+    pub fn loaded(&self, p: IVec3) -> bool {
+        self.e.loaded_at(p)
     }
 
     /// 26.3 `Level.setBlock(pos, state, flags)`：标志位见本模块的 `UPDATE_*`。有 `UPDATE_NEIGHBORS` 时邻居收到
@@ -259,6 +264,26 @@ impl BlockCtx<'_, '_> {
         self.e.lv.events.push(crate::level::Event::Pop { pos: p, stack });
     }
 
+    /// 底下那批改动（引擎自己放、挖、往容器里塞走的那条路）。
+    pub fn edits(&mut self) -> &mut Edits<'a> {
+        self.e
+    }
+
+    /// 世界上的附件（NeoForge `level.getData(..)`），没有时先放默认值。
+    pub fn level_data<T: crate::attach::AttachData>(&mut self, key: crate::attach::AttachKey<T>) -> &mut T {
+        self.e.lv.attachments.get_data(key)
+    }
+
+    /// 催一次庄稼（26.3 `BonemealableBlock.performBonemeal`）：不触发事件，没有绿点和声音。催不了返回 false。
+    pub fn perform_bonemeal(&mut self, p: IVec3) -> bool {
+        self.e.bone_meal_on(p)
+    }
+
+    /// 绿点、烟这类粒子（`ServerLevel.sendParticles`）。
+    pub fn puff(&mut self, kind: &'static str, pos: DVec3, spread: DVec3, count: u32) {
+        self.e.lv.puff(kind, pos, spread, count);
+    }
+
     /// 世界走过的刻数（26.3 `getGameTime`）。
     pub fn game_time(&self) -> u64 {
         self.e.lv.time
@@ -287,6 +312,11 @@ impl BlockCtx<'_, '_> {
     /// 露天而且在下雨（`isRainingAt`）。
     pub fn is_raining_at(&self, p: IVec3) -> bool {
         self.e.raining_at(p)
+    }
+
+    /// 用 `tool` 挖这一格会掉什么（26.3 `Block.getDrops`），不改世界。
+    pub fn drops(&mut self, p: IVec3, state: BlockId, tool: Slot) -> Vec<Stack> {
+        self.e.drops(p, state, tool)
     }
 
     /// 拆掉一格（26.3 `Level.destroyBlock(pos, dropBlock)`）：碎裂的声音和碎屑，`drop` 时按空手掉东西。空气返回 false。

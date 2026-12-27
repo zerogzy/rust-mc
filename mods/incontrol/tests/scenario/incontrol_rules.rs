@@ -18,14 +18,23 @@ use modtest::{Game, RulesDir, block, stack};
 use modapi::{DVec3, IVec3};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 /// InControl 的 7 个规则文件。
 const FILES: [&str; 7] = ["spawn.json", "loot.json", "breakevents.json", "placeevents.json", "leftclicks.json", "rightclicks.json", "effects.json"];
 
-/// 自然生成用的种子和刻数。动物种类按种子随机，种子 1 附近只出猪和羊；试过种子 1..80，
-/// 种子 42 的草地上 40 刻内就放出 12 头牛，之后附近区块放满不再增加。取 100 刻留余量。
+/// 自然生成用的种子和刻数。动物种类按种子随机，种子 1 附近只出猪和羊；生成名单一改，哪个种子出牛就跟着变，
+/// 所以不写死：从 1 往后找第一个不加规则时 100 刻里放出至少 4 头牛（一群）的。
 /// 各测试里的对照组（`control_cows_spawn` 或记录器）证明同样设置下确实会生成牛，免得"不生成牛"空过。
-const SPAWN_SEED: u64 = 42;
+static SPAWN_SEED: LazyLock<u64> = LazyLock::new(|| {
+    (1..80)
+        .find(|&seed| {
+            let (_d, mut g) = game_seed(&[], seed);
+            natural(&mut g);
+            cows(&g) >= 4
+        })
+        .expect("种子 1..80 里总有一个会在草地上自然生成一群牛")
+});
 const SPAWN_TICKS: u32 = 100;
 
 /// 建一局：规则目录里先把 7 个文件都写成 `[]`，再写 `files` 里给的。返回的目录要留着，drop 时会删掉。
@@ -107,7 +116,7 @@ fn natural(g: &mut Game) {
 
 /// 对照组：同样的种子、同样的设置，规则都是 `[]` 时自然生成会放出牛。
 fn control_cows_spawn() {
-    let (_d, mut g) = game_seed(&[], SPAWN_SEED);
+    let (_d, mut g) = game_seed(&[], *SPAWN_SEED);
     natural(&mut g);
     assert!(cows(&g) > 0, "对照：不加规则时 {SPAWN_TICKS} 刻里草地上应自然生成牛");
 }
@@ -180,7 +189,7 @@ fn broken_file_skipped() {
 #[test]
 fn spawn_egg_not_affected() {
     control_cows_spawn();
-    let (_d, mut g) = game_seed(&[("spawn.json", r#"[{"mob": "minecraft:cow", "result": "deny"}]"#)], SPAWN_SEED);
+    let (_d, mut g) = game_seed(&[("spawn.json", r#"[{"mob": "minecraft:cow", "result": "deny"}]"#)], *SPAWN_SEED);
     natural(&mut g);
     assert_eq!(cows(&g), 0, "自然生成不应再生成牛");
     g.held = Some(stack("cow_spawn_egg", 1));
@@ -436,7 +445,7 @@ fn give_zero_nothing() {
 #[test]
 fn spawn_health() {
     let json = r#"[{"mob": "minecraft:cow", "healthset": 4, "healthmultiply": 2, "healthadd": 1, "nodespawn": true}]"#;
-    let (_d, mut g) = game_seed(&[("spawn.json", json)], SPAWN_SEED);
+    let (_d, mut g) = game_seed(&[("spawn.json", json)], *SPAWN_SEED);
     natural(&mut g);
     assert!(cows(&g) > 0, "应自然生成了牛");
     for m in g.mobs.list.iter().filter(|m| m.kind == Kind::Cow) {
@@ -450,7 +459,7 @@ fn spawn_health() {
 fn spawn_continue_then_deny() {
     control_cows_spawn();
     let json = r#"[{"mob": "minecraft:cow", "healthset": 4, "continue": true}, {"mob": "minecraft:cow", "result": "deny"}]"#;
-    let (_d, mut g) = game_seed(&[("spawn.json", json)], SPAWN_SEED);
+    let (_d, mut g) = game_seed(&[("spawn.json", json)], *SPAWN_SEED);
     natural(&mut g);
     assert_eq!(cows(&g), 0, "自然生成不应生成牛");
 }
@@ -459,7 +468,7 @@ fn spawn_continue_then_deny() {
 #[test]
 fn spawn_no_continue_stops() {
     let json = r#"[{"mob": "minecraft:cow", "healthset": 4}, {"mob": "minecraft:cow", "result": "deny"}]"#;
-    let (_d, mut g) = game_seed(&[("spawn.json", json)], SPAWN_SEED);
+    let (_d, mut g) = game_seed(&[("spawn.json", json)], *SPAWN_SEED);
     natural(&mut g);
     assert!(cows(&g) > 0, "牛应生成了");
     for m in g.mobs.list.iter().filter(|m| m.kind == Kind::Cow) {
@@ -491,7 +500,7 @@ fn spawn_mincount() {
         d.write(f, "[]");
     }
     d.write("spawn.json", r#"[{"mob": "minecraft:cow", "mincount": {"mob": "cow", "amount": 3}, "result": "deny"}]"#);
-    let mut g = Game::with_seed(&[&incontrol::MOD, &RECORDER], d.path(), SPAWN_SEED).expect("应通过启动检查");
+    let mut g = Game::with_seed(&[&incontrol::MOD, &RECORDER], d.path(), *SPAWN_SEED).expect("应通过启动检查");
     for i in 0..3 {
         g.mobs.spawn(Kind::Cow, DVec3::new(0.5 + i as f64 * 2.0, 64.0, 4.5), false, false);
     }

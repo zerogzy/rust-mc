@@ -239,7 +239,7 @@ fn play(test: &str, server: &TempDir) {
 /// 装好 `dir` 里的模组，连上去，直到进了游戏（Ok）或者断开（Err，原因）。先断言本机的方块表里有测试模组的方块。
 fn enter(dir: &Path, addr: SocketAddr) -> Result<(), Component> {
     let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
-    let _hooks = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[]).expect("模组装得上");
+    let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[]).expect("模组装得上"));
     let blocks = reg().blocks.iter().filter(|b| b.ident.namespace() == MOD).count();
     assert!(blocks > 0, "前提：客户端的方块表里有 {MOD} 的方块（没有的话，上面的日志说了桥为什么没装上它）");
 
@@ -251,7 +251,7 @@ fn enter(dir: &Path, addr: SocketAddr) -> Result<(), Component> {
     // 比客户端自己的时限多留一点，让它先报出原因
     let result = pending.wait_timeout(LONG + Duration::from_secs(5)).expect("连接一直没有结果");
     let connection = result.unwrap_or_else(|e| panic!("连不上：{e}"));
-    let mut client = ClientConnection::new(connection, Protocols::game(Arc::default()).expect("协议建得起来"), ClientOptions::new("Alice"));
+    let mut client = ClientConnection::new(connection, Protocols::game(server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上")).expect("协议建得起来"), ClientOptions::new("Alice"));
 
     let end = Instant::now() + LONG;
     let (mut registries, mut login, mut reason) = (None, false, None);

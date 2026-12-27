@@ -49,6 +49,7 @@ pub mod testaction;
 pub mod testai;
 pub mod testfluid;
 pub mod testgen;
+pub mod testwild;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
@@ -325,7 +326,7 @@ impl Game {
             held: name(self.held),
             off: name(self.offhand),
             worn: self.armor.map(name),
-            staff: false,
+            aim: None,
             day: self.lv.clock.rem_euclid(24000) as f64,
             radius: 4,
             rain: self.lv.weather.is_raining(),

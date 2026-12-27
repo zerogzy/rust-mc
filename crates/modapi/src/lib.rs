@@ -12,7 +12,7 @@
 //!   [`MobSpawn`]（原因 [`Why`]）、[`MobDrops`]、[`PlayerTick`]、[`LevelLoad`]、[`LevelSave`]、[`LevelUnload`]，以及 [`Event`]、[`Cancel`] 两个 trait
 //! - 处理器用的：[`Ctx`]、[`World`]、[`Cmd`]、[`Actor`]、[`Who`]、[`MAX_DEPTH`]
 //!
-//! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，生物种类 [`Kind`]，药水效果 [`Effect`]，坐标 [`IVec3`]、[`DVec3`]，方块 [`BlockId`]、[`AIR`]、按名字查方块 [`id_of`]、方块注册表 [`reg`]（名字、标签）。
+//! 另外（规则解析、匹配用）：物品 [`Stack`]、[`Slot`]，生物种类 [`Kind`]，药水效果 [`Effect`]，坐标 [`IVec3`]、[`DVec3`]，画图用的 [`Vec3`]、[`Mat4`]，方块 [`BlockId`]、[`AIR`]、按名字查方块 [`id_of`]、方块注册表 [`reg`]（名字、标签）。
 //!
 //! 「现在重新导出的」里事件和处理器用的来自 `sim::hooks`；注册内容的来自 `sim::hooks`、`sim::behavior`、`world::blocks`；后面这些来自 `sim` 和 `world`。
 
@@ -22,9 +22,9 @@ pub use sim::hooks::{
 };
 pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
-pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType, Support};
+pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property, Push, SoundType, Support};
 
-pub use glam::{DVec3, IVec3};
+pub use glam::{DVec3, IVec3, Mat4, Vec3};
 pub use sim::item::{Slot, Stack};
 /// 物品有没有标签 `tag`（照 `ItemStack.is(TagKey)`）；没写命名空间的当 `minecraft`。
 /// 引擎的物品标签只有配方用到的和模组带的，别的看同名的方块标签；两边都没有的标签算没有。
@@ -43,20 +43,88 @@ pub use sim::mob::types::{
     Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
 };
+/// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
+pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
+/// 给原有动物加行为（farmers-dislikes-mod design.md D1）：`Registrar::animal_ext`。
+pub use sim::mob::animal::{AnimalExt, Brain, Herd, Moment, Struck};
+pub use sim::mob::{Act, Env as Watcher, Used};
+/// 服务端的世界（[`AnimalExt::survey`] 里只读）。
+pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
 pub use sim::item_behavior::{ItemBehaviour, ItemCtx};
-pub use world::blocks::FoodProps;
+pub use world::blocks::{ArmorProps, FoodProps, Rarity};
+pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
 pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 // mod-interaction-events：交互事件（design.md D1）
-pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
-pub use sim::mob::Mob;
+/// 种田的事件（farmers-dislikes-mod design.md D4）。
+pub use sim::hooks::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
+pub use sim::mob::{Mob, flag as mob_flag};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
+// carryon-logic：把方块、生物带走再放回来（design.md D1～D5）
+pub use sim::hooks::{BlockSnapshot, Hands};
+// curios-mod：给玩家加格子（design.md D1、D2）
+pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
+// effortless-mod：模组自己做一批改动（design.md D4）
+pub use sim::hooks::{EditCx, PlayerItems};
+/// 在 [`Cmd::Edit`]、每刻事件的预演里照玩家的样子选点、放、挖、用方块用得着的（effortless-mod design.md D4）：
+/// 模块的分法照引擎里的，用的时候 `use modapi::building::{sim, world}`。
+pub mod building {
+    pub mod sim {
+        pub use sim::Aabb;
+        pub mod collide {
+            pub use sim::collide::{pick_block, pick_fluid};
+        }
+        pub mod item {
+            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, weapon};
+        }
+        pub mod level {
+            pub use sim::level::Event;
+        }
+        pub mod place {
+            pub use sim::place::{Edits, Use, dir_of};
+        }
+        pub mod anvil {
+            pub use sim::anvil::forge;
+        }
+        pub mod player {
+            pub use sim::player::{GameMode, Player};
+        }
+        pub mod rules {
+            pub use sim::rules::{can_harvest, mine_speed};
+        }
+        pub mod turn {
+            pub use sim::turn::{mirror_state, rotate_state};
+        }
+        pub mod uses {
+            pub use sim::uses::{Did, Hand};
+        }
+        pub mod vitals {
+            pub use sim::vitals::Cause;
+        }
+    }
+    pub mod world {
+        pub use world::{AIR, BlockId, name_of};
+        pub mod blocks {
+            pub use world::blocks::{flag, reg};
+        }
+        pub mod fast {
+            pub use world::fast::{Map, Set};
+        }
+    }
+}
+/// 地图物品的图（`MapItemSavedData`）。
+pub use sim::level::BlockEntity;
+/// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。
+pub use sim::level::has_entity_at as has_block_entity;
+/// 引擎里自带的家具一件占两格的（浴缸、冰箱），整格拿走会剩下一半。家具搬成模组以后删。
+pub use sim::furniture::shape::many as is_multi_block;
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
 pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
 pub use sim::hooks::ExplosionInteraction;
@@ -78,7 +146,7 @@ pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSett
 /// 往日志里写一条警告（`Logger.warn`）。
 pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
-pub use sim::item_use::{FinishUse, GRAY, HoverText, ItemUse};
+pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse};
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
 pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};
@@ -88,6 +156,14 @@ pub use sim::mob::ext::EntityFields;
 pub use sim::entity_inside::{EntityInsideFn, InsideCtx, InsideEntity};
 // better-days-mod：时间走多快、睡觉怎么过夜（`Registrar::time_service`，design.md D2）
 pub use sim::hooks::{TimeCtx, TimeService};
+/// 玩家的移动和给玩家的扩展（parcool-mod design.md D1）：`Registrar::player_extension`。这里的 `Player` 是玩家本身，不是方块行为里那个。
+pub mod player {
+    pub use sim::collide;
+    pub use sim::player::ext::{DynBlocks, ExtParticle, ExtSlot, PlayerExt};
+    pub use sim::player::{GameMode, Keys, Options, Player, Pose, WALKING_SPEED, WIDTH};
+    pub use world::blocks::flag;
+}
+pub use world::STONE;
 // mod-worldgen：地物类型（`Registrar::feature_type`，design.md D1）
 pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, WorldGenLevel};
 /// 区块生成器和世界预设（vanilla-terrain design.md D4）：`Registrar::chunk_generator`、`world_preset`，老名字用
@@ -100,7 +176,8 @@ pub mod generator {
     pub use world::{Column, LevelHeight};
     // 堆出一列、放矿和模组的地物
     pub use world::terrain_gen::{biome, buried, layered};
-    pub use world::worldgen::bands::{BandFeatures, write_features};
+    pub use world::worldgen::bands::{BandFeatures, BandOres, write_features};
+    pub use world::{SECTIONS_PER_COLUMN, WORLD_HEIGHT, idx};
     pub use world::worldgen::{Table, VEGETAL};
     // 树：形状、枝干方块、按坐标算的随机数；远景的树冠
     pub use world::lod::{Crown, TopOverrides, is_leaf};
@@ -110,12 +187,60 @@ pub mod generator {
     pub use world::visual::visuals;
     pub use world::{DIRT, GRASS, SAND, STONE};
 }
+/// 把地形画成地图用得着的（diorama-mod design.md D4）：模块的分法照引擎里的，用的时候 `use modapi::mapping as world`。
+pub mod mapping {
+    pub use world::{AIR, BlockId, Column, GRASS, branch, idx, reg};
+    pub mod blocks {
+        pub use world::blocks::{Box6, DIR_VEC, flag};
+    }
+    pub mod fast {
+        pub use world::fast::Map;
+    }
+    pub mod height {
+        pub use world::height::uncell;
+    }
+    pub mod lod {
+        pub use world::lod::{TopOverrides, canopy};
+    }
+    pub mod stream {
+        pub use world::stream::{ColumnEdits, opened};
+    }
+    pub mod terrain_gen {
+        pub use world::terrain_gen::{Ground, Terrain};
+    }
+    pub mod tint {
+        pub use world::tint::{BIOME_TEXEL, PLAIN_WATER, biome_area};
+    }
+    pub mod trees {
+        pub use world::trees::{Kind, STAGES, shape};
+    }
+    pub mod visual {
+        pub use world::visual::{BIG, Look, Quad, Visuals, mflag, qflag, version, visuals};
+    }
+}
+/// 接管树怎么长、怎么倒（trees-mod design.md D3）：`Registrar::tree_rules`。
+pub mod trees {
+    pub use sim::hooks::TreeRules;
+    pub use sim::level::{Event, Kind as BlockKind, View, kind};
+    pub use sim::place::{DOWN, Edits, vec};
+    pub use sim::rules::Loot;
+    pub use sim::timber::{Timber, volume};
+    pub use world::fast::{Map, Set};
+    pub use world::{branch, trees};
+}
 // mod-fluids：流体的登记（design.md D2），画面在 [`client::fluid`]
 pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps};
 // mod-recipes-loot：配方类型、战利品修改器、规则表
 pub use sim::loot::{LootCx, LootModifier};
 pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
 pub use sim::rules::{Ids, rules};
+/// 配方表里的一条（`rules().book`）：原版的和模组 jar 的，合成和熔炼都在里面（jei-mod design.md D2）。
+pub use sim::rules::Recipe as BookRecipe;
+/// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。
+pub mod components {
+    pub use sim::commands::nbt::{Compound, Tag};
+    pub use sim::components::{Patch, apply, get, patch};
+}
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
 /// 模组消息（mod-payloads）。

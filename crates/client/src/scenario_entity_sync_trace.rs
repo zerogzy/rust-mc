@@ -56,7 +56,7 @@ fn trace(seed: u64) -> (Vec<String>, [u32; 5]) {
             write!(s, "\n {} {:?} 样{} 色{} 标{:x} 位{:?}{:?}{:?} 向{:?}{:?}{:?}", m.id, m.kind, m.variant, m.color, m.flags, m.pos, m.old, m.vel, (m.yaw, m.yaw_o), (m.head, m.head_o), (m.pitch, m.pitch_o)).unwrap();
             write!(s, " 走{:?} 立{:?} 翅{:?}{:?}", (m.walk, m.stride, m.stride_o), (m.stand, m.stand_o), (m.flap, m.flap_o), (m.spread, m.spread_o)).unwrap();
             write!(s, " 血{} 伤{} 死{} 龄{} 爱{} 地{} 吃{} 啄{} 盯{} 冷{} 光{} 摞{} 绳{:?} 磨{:?}", m.health, m.hurt, m.death, m.age, m.love, m.on_ground, m.eat, m.peck, m.target, m.cooldown, m.glow, m.on, m.leash, (m.mill, m.mill_rot)).unwrap();
-            write!(s, " 照料{:?}", m.care).unwrap();
+            write!(s, " 嚼{}", m.chew).unwrap();
             seen[0] += (m.pos.distance(m.old) > 0.05) as u32;
             seen[1] += (m.hurt > 0) as u32;
             seen[2] += (m.death > 0) as u32;

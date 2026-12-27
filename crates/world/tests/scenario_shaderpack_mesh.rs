@@ -107,6 +107,8 @@ fn looks() {
         v.branches = 10_000;
         v.cards = vec![u32::MAX; r.blocks.len()];
         v.cards[r.states[id("oak_leaves") as usize].block as usize] = 1_000;
+        // 树叶是实心芯加叶片的那种画法（模组 trees 打开的）
+        v.shell = true;
         visual::set(v);
     });
     assert_eq!(visuals().materials.len(), 9, "前提：用的是这个测试造的外观");
@@ -413,4 +415,20 @@ fn 打开后树冠的空腔留着() {
     // 填实以后顶上是一个十字，5 格合成 3 张
     assert_eq!(leaves(&off), 5 * 4 + 1 + 3, "前提：关着时空腔填成树叶，只剩外面的面");
     assert_eq!(leaves(&on), 5 * 6, "每片树叶朝里的面也在");
+}
+
+// foliage-look / 模组打开活动画法 / 打开蓬松壳
+#[test]
+fn 打开蓬松壳的树叶() {
+    looks();
+    let _g = split(false);
+    let mut padded = vec![AIR; P * P * P];
+    padded[pidx(5, 5, 5)] = id("oak_leaves");
+    padded[pidx(6, 5, 5)] = id("oak_leaves");
+    let m = mesh_section(&padded, [0, 4, 0], false, true).expect("区段里有方块，应有网格");
+    let cells: u32 = (0..6).flat_map(|b| bucket(&m, b)).map(|f| size(*f).0 * size(*f).1).sum();
+    assert_eq!(cells, 10, "朝外的面");
+    assert_eq!(bucket(&m, NONE).len(), 0, "镂空那一桶应是空的");
+    // 每个朝外的面一片，一片两面
+    assert_eq!(bucket(&m, DETAIL).len() as u32, 10 * visual::CARD, "叶片");
 }

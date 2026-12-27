@@ -38,7 +38,6 @@ pub enum Act {
     Jump,
     Sneak,
     Sprint,
-    Crawl,
     Perspective,
     Screenshot,
     /// 打开数据包给的快捷操作对话框。
@@ -53,7 +52,6 @@ pub enum Act {
     Chat,
     Command,
     SwapHands,
-    Curios,
     DrawBack,
     DrawBelt,
     Drop,
@@ -70,63 +68,13 @@ pub enum Act {
     Stats,
     Occlusion,
     FreezeCull,
-    Map,
-    NewPoint,
-    PointList,
-    MinimapIn,
-    MinimapOut,
+    ProjectorFlip,
     Reload,
     FireMode,
     Inspect,
     Attachments,
     ScopeSwitch,
     Interact,
-    FastRun,
-    Dodge,
-    Breakfall,
-    HWallRun,
-    Cling,
-    Vault,
-    HangDown,
-    WallSlide,
-    WallJump,
-    HideInBlock,
-    QuickTurn,
-    Flipping,
-    EffRadial,
-    EffSettings,
-    EffPassive,
-    EffUndo,
-    EffRedo,
-    EffToggleClip,
-    EffTogglePattern,
-    EffToggleReplace,
-    EffEditClip,
-    EffEditPattern,
-    EffMoveLeft,
-    EffMoveRight,
-    EffMoveForward,
-    EffMoveBackward,
-    EffMoveUp,
-    EffMoveDown,
-    EffRotateX,
-    EffRotateY,
-    EffRotateZ,
-    EffMirrorX,
-    EffMirrorY,
-    EffMirrorZ,
-    // 精妙背包
-    PackOpen,
-    PackInteract,
-    PackToolSwap,
-    PackToggle1,
-    PackToggle2,
-    PackToggle3,
-    PackToggle4,
-    PackToggle5,
-    // WarBorn
-    NvgToggle,
-    RebToggle,
     // 森罗烧烤
     KgRack,
 }
@@ -146,25 +94,16 @@ const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
 const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
-const PK: &str = "跑酷（ParCool）";
-const EFF: &str = "key.effortless.category.default";
-const CLIP: &str = "key.effortless.category.clipboard";
-const SBP: &str = "key.category.sophisticatedbackpacks.main";
-const WB: &str = "key.categories.warborn";
 
 const fn eff(act: Act, name: &'static str, category: &'static str, default: Bind) -> KeyDef {
     KeyDef { act, name, category, default }
-}
-
-const fn pk(act: Act, name: &'static str, default: Bind) -> KeyDef {
-    KeyDef { act, name, category: PK, default }
 }
 
 const fn k(act: Act, name: &'static str, category: &'static str, key: KeyCode) -> KeyDef {
     KeyDef { act, name, category, default: Bind::Key(key) }
 }
 
-/// 默认键位。和原版不同的地方是用户定的：Ctrl = 趴下，疾跑靠双击前进（疾跑键默认不绑）。
+/// 默认键位，原版有的照原版。
 pub static KEYS: &[KeyDef] = &[
     k(Act::Forward, "key.forward", MOVE, KeyCode::KeyW),
     k(Act::Left, "key.left", MOVE, KeyCode::KeyA),
@@ -172,19 +111,15 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Right, "key.right", MOVE, KeyCode::KeyD),
     k(Act::Jump, "key.jump", MOVE, KeyCode::Space),
     k(Act::Sneak, "key.sneak", MOVE, KeyCode::ShiftLeft),
-    KeyDef { act: Act::Sprint, name: "key.sprint", category: MOVE, default: Bind::None },
-    k(Act::Crawl, "趴下", MOVE, KeyCode::ControlLeft),
+    k(Act::Sprint, "key.sprint", MOVE, KeyCode::ControlLeft),
     k(Act::Screenshot, "key.screenshot", MISC, KeyCode::F2),
     k(Act::Perspective, "key.togglePerspective", MISC, KeyCode::F5),
     k(Act::QuickActions, "key.quickActions", MISC, KeyCode::KeyG),
     k(Act::Fullscreen, "key.fullscreen", MISC, KeyCode::F11),
     k(Act::ToggleGui, "key.toggleGui", MISC, KeyCode::F1),
     k(Act::ShaderPanel, "光影面板", MISC, KeyCode::F7),
-    k(Act::Map, "世界地图", MISC, KeyCode::KeyM),
-    k(Act::NewPoint, "新建路标", MISC, KeyCode::KeyB),
-    k(Act::PointList, "路标列表", MISC, KeyCode::KeyU),
-    k(Act::MinimapIn, "小地图放大", MISC, KeyCode::Equal),
-    k(Act::MinimapOut, "小地图缩小", MISC, KeyCode::Minus),
+    // 沉浸原油 `key.projector_flip`；以前写在开地图的键里
+    k(Act::ProjectorFlip, "镜像投影", MISC, KeyCode::KeyM),
     KeyDef { act: Act::Use, name: "key.use", category: PLAY, default: Bind::Mouse(1) },
     KeyDef { act: Act::Attack, name: "key.attack", category: PLAY, default: Bind::Mouse(0) },
     KeyDef { act: Act::Pick, name: "key.pickItem", category: PLAY, default: Bind::Mouse(2) },
@@ -193,7 +128,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Command, "key.command", TALK, KeyCode::Slash),
     k(Act::SwapHands, "key.swapOffhand", INV, KeyCode::KeyF),
     k(Act::Drop, "key.drop", INV, KeyCode::KeyQ),
-    k(Act::Curios, "打开/关闭饰品栏", INV, KeyCode::KeyG),
     k(Act::DrawBack, "拔出/收起背上的枪", INV, KeyCode::KeyH),
     k(Act::DrawBelt, "拔出/收起腰上的枪", INV, KeyCode::KeyN),
     k(Act::Hotbar1, "key.hotbar.1", INV, KeyCode::Digit1),
@@ -216,58 +150,28 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
     k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
     k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
-    pk(Act::Breakfall, "受身（落地缓冲）", Bind::Key(KeyCode::KeyR)),
-    pk(Act::Cling, "猫挂（边缘悬挂）", Bind::Mouse(1)),
-    pk(Act::Dodge, "躲闪", Bind::Key(KeyCode::KeyR)),
-    pk(Act::FastRun, "疾跑", Bind::Key(KeyCode::KeyZ)),
-    pk(Act::Flipping, "空翻", Bind::None),
-    pk(Act::HWallRun, "横向跑墙", Bind::Key(KeyCode::KeyR)),
-    pk(Act::QuickTurn, "快速转向", Bind::None),
-    pk(Act::HangDown, "挂杠（吊挂）", Bind::Mouse(1)),
-    pk(Act::HideInBlock, "方块藏匿（干草或树叶块）", Bind::Key(KeyCode::KeyC)),
-    pk(Act::Vault, "撑越（撑手跳）", Bind::Mouse(1)),
-    pk(Act::WallJump, "蹬墙跳", Bind::Key(KeyCode::Space)),
-    pk(Act::WallSlide, "滑墙（贴墙滑降）", Bind::Mouse(1)),
-    // 轻松建造（EffortlessKeys）
-    eff(Act::EffSettings, "key.effortless.settings.desc", EFF, Bind::None),
-    eff(Act::EffRadial, "key.effortless.build_mode_radial.desc", EFF, Bind::Key(KeyCode::AltLeft)),
-    eff(Act::EffPassive, "key.effortless.passive_build_modifier.desc", EFF, Bind::None),
-    eff(Act::EffUndo, "key.effortless.undo.desc", EFF, Bind::Key(KeyCode::BracketLeft)),
-    eff(Act::EffRedo, "key.effortless.redo.desc", EFF, Bind::Key(KeyCode::BracketRight)),
-    eff(Act::EffToggleClip, "key.effortless.toggle_clipboard.desc", EFF, Bind::None),
-    eff(Act::EffTogglePattern, "key.effortless.toggle_pattern.desc", EFF, Bind::None),
-    eff(Act::EffToggleReplace, "key.effortless.toggle_replace.desc", EFF, Bind::None),
-    eff(Act::EffEditClip, "key.effortless.edit_clipboard.desc", EFF, Bind::None),
-    eff(Act::EffEditPattern, "key.effortless.edit_pattern.desc", EFF, Bind::None),
-    eff(Act::EffMoveLeft, "key.effortless.move_left.desc", CLIP, Bind::Key(KeyCode::ArrowLeft)),
-    eff(Act::EffMoveRight, "key.effortless.move_right.desc", CLIP, Bind::Key(KeyCode::ArrowRight)),
-    eff(Act::EffMoveForward, "key.effortless.move_forward.desc", CLIP, Bind::Key(KeyCode::ArrowUp)),
-    eff(Act::EffMoveBackward, "key.effortless.move_backward.desc", CLIP, Bind::Key(KeyCode::ArrowDown)),
-    eff(Act::EffMoveUp, "key.effortless.move_up.desc", CLIP, Bind::Key(KeyCode::PageUp)),
-    eff(Act::EffMoveDown, "key.effortless.move_down.desc", CLIP, Bind::Key(KeyCode::PageDown)),
-    eff(Act::EffRotateX, "key.effortless.rotate_x.desc", CLIP, Bind::None),
-    eff(Act::EffRotateY, "key.effortless.rotate_y.desc", CLIP, Bind::None),
-    eff(Act::EffRotateZ, "key.effortless.rotate_z.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorX, "key.effortless.mirror_x.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorY, "key.effortless.mirror_y.desc", CLIP, Bind::None),
-    eff(Act::EffMirrorZ, "key.effortless.mirror_z.desc", CLIP, Bind::None),
-    // 精妙背包（SBPKeybinds）：开关升级要同时按着 Alt
-    eff(Act::PackOpen, "key.sophisticatedbackpacks.open_backpack", SBP, Bind::Key(KeyCode::KeyK)),
-    eff(Act::PackInteract, "key.sophisticatedbackpacks.inventory_interaction", SBP, Bind::Key(KeyCode::KeyC)),
-    eff(Act::PackToolSwap, "key.sophisticatedbackpacks.tool_swap", SBP, Bind::None),
-    eff(Act::PackToggle1, "key.sophisticatedbackpacks.toggle_upgrade_1", SBP, Bind::Key(KeyCode::KeyZ)),
-    eff(Act::PackToggle2, "key.sophisticatedbackpacks.toggle_upgrade_2", SBP, Bind::Key(KeyCode::KeyX)),
-    eff(Act::PackToggle3, "key.sophisticatedbackpacks.toggle_upgrade_3", SBP, Bind::None),
-    eff(Act::PackToggle4, "key.sophisticatedbackpacks.toggle_upgrade_4", SBP, Bind::None),
-    eff(Act::PackToggle5, "key.sophisticatedbackpacks.toggle_upgrade_5", SBP, Bind::None),
-    // 原版是 N / B，这里 N、B 都占了
-    eff(Act::NvgToggle, "key.warborn.nvg_toggle", WB, Bind::Key(KeyCode::KeyO)),
-    eff(Act::RebToggle, "key.warborn.reb_backpack_toggle", WB, Bind::Key(KeyCode::KeyL)),
     // RackKeyHandler.KEY：GLFW 280 = Caps Lock
     eff(Act::KgRack, "key.kaleidoscope_grilling.rack_swap", "key.categories.kaleidoscope_grilling", Bind::Key(KeyCode::CapsLock)),
 ];
 
+/// 有用的按键：老模组（`world::old`）没装时，它的按键不列出来，按了也没反应。
+pub fn keys() -> impl Iterator<Item = &'static KeyDef> {
+    KEYS.iter().filter(|k| k.act.owner().is_none_or(world::old::on))
+}
+
 impl Act {
+    /// 是哪个老模组的按键；原版的和本项目自己的是 None。
+    fn owner(self) -> Option<&'static str> {
+        let category = self.def().category;
+        Some(match self {
+            Act::DrawBack | Act::DrawBelt => "pointblank",
+            Act::ProjectorFlip => "immersivepetroleum",
+            Act::KgRack => "kaleidoscope_grilling",
+            _ if category == GUNS => "pointblank",
+            _ => return None,
+        })
+    }
+
     pub fn def(self) -> &'static KeyDef {
         KEYS.iter().find(|k| k.act == self).expect("按键表里缺一项")
     }
@@ -302,11 +206,11 @@ pub enum Opt {
     Blur,
     Volume(usize),
     SoundDevice,
+    BuiltinShaders,
     ShaderPack,
     MusicFrequency,
     ToggleSneak,
     ToggleSprint,
-    ToggleCrawl,
     ToggleAttack,
     ToggleUse,
     AutoJump,
@@ -330,10 +234,6 @@ pub struct Options {
     pub cursor_changes: bool,
     /// 配方书（工作台和背包、熔炉、高炉、烟熏炉）：开着没、只看能做的没。
     pub recipe_book: [[bool; 2]; 4],
-    pub jei: crate::gui::jei::Config,
-    pub map: crate::map::Config,
-    /// 轻松建造的设置（各模式的选项、被动模式、预览、图案预设、剪贴板收藏）。
-    pub effortless: crate::effortless::Config,
     /// 10–260，260 = 不限。
     pub framerate_limit: u32,
     pub vsync: bool,
@@ -354,6 +254,8 @@ pub struct Options {
     pub blur: i32,
     pub volumes: BTreeMap<String, f32>,
     pub sound_device: Option<String>,
+    /// 内置光影（和体积云）；关着就是原版的样子。
+    pub builtin_shaders: bool,
     /// `run/shaderpacks/` 里的哪个，没有就是关。
     pub shader_pack: Option<String>,
     /// 选中的资源包，照原版 `options.txt`：编号，最下面的在最前，`vanilla` 是官方资源。空的就是一个也没选。
@@ -366,7 +268,6 @@ pub struct Options {
     pub music_frequency: u8,
     pub toggle_sneak: bool,
     pub toggle_sprint: bool,
-    pub toggle_crawl: bool,
     pub toggle_attack: bool,
     pub toggle_use: bool,
     pub auto_jump: bool,
@@ -401,9 +302,6 @@ impl Default for Options {
             invert_y: false,
             cursor_changes: true,
             recipe_book: [[false; 2]; 4],
-            jei: Default::default(),
-            map: Default::default(),
-            effortless: Default::default(),
             framerate_limit: UNLIMITED,
             vsync: false,
             inactivity_afk: true,
@@ -416,13 +314,13 @@ impl Default for Options {
             blur: 5,
             volumes: BTreeMap::new(),
             sound_device: None,
+            builtin_shaders: false,
             shader_pack: None,
             resource_packs: Vec::new(),
             incompatible_resource_packs: Vec::new(),
             music_frequency: 0,
             toggle_sneak: false,
             toggle_sprint: false,
-            toggle_crawl: false,
             toggle_attack: false,
             toggle_use: false,
             auto_jump: false,
@@ -515,17 +413,8 @@ impl Options {
         o.render_distance = o.render_distance.clamp(2, 32);
         // 以前 0 是关，现在开关是 far_view
         o.lod_levels = if o.lod_levels == 0 { 7 } else { o.lod_levels.min(7) };
-        o.map.size = o.map.size.clamp(40, 300);
-        o.map.zoom_by(0);
         o.blur = o.blur.clamp(0, 10);
         o.sprint_window = o.sprint_window.clamp(0, 10);
-        // JEI 书签里的物品写完整 id：旧设置里的旧名字按别名找到（design.md D5），下次写出时就是全名；
-        // "页/配方"形式的是配方书签，不动；认不得的原样留着（读书签时跳过）。
-        for n in o.jei.list.iter_mut().filter(|n| !n.contains('/')) {
-            if let Some(id) = world::blocks::reg().item(n) {
-                *n = crate::save::item_name(id);
-            }
-        }
         Ok(o)
     }
 
@@ -576,7 +465,7 @@ impl Options {
 
     /// 绑了这个键的所有动作。
     pub fn acts(&self, b: Bind) -> Vec<Act> {
-        KEYS.iter().map(|k| k.act).filter(|&a| b != Bind::None && self.bind(a) == b).collect()
+        keys().map(|k| k.act).filter(|&a| b != Bind::None && self.bind(a) == b).collect()
     }
 
     /// 远景画几级，没开是 0。
@@ -598,11 +487,11 @@ impl Options {
             Opt::Fullscreen => &mut self.fullscreen,
             Opt::ToggleSneak => &mut self.toggle_sneak,
             Opt::ToggleSprint => &mut self.toggle_sprint,
-            Opt::ToggleCrawl => &mut self.toggle_crawl,
             Opt::ToggleAttack => &mut self.toggle_attack,
             Opt::ToggleUse => &mut self.toggle_use,
             Opt::AutoJump => &mut self.auto_jump,
             Opt::BobView => &mut self.bob_view,
+            Opt::BuiltinShaders => &mut self.builtin_shaders,
             Opt::HideSplash => &mut self.hide_splash,
             Opt::ModelPart(i) => self.model_parts.entry(MODEL_PARTS[i].into()).or_insert(true),
             _ => return None,
@@ -749,13 +638,13 @@ impl Options {
             }
             Opt::ToggleSneak => hold("key.sneak", self.toggle_sneak),
             Opt::ToggleSprint => hold("key.sprint", self.toggle_sprint),
-            Opt::ToggleCrawl => hold("趴下", self.toggle_crawl),
             Opt::ToggleAttack => hold("key.attack", self.toggle_attack),
             Opt::ToggleUse => hold("key.use", self.toggle_use),
             Opt::AutoJump => on("options.autoJump", self.auto_jump),
             Opt::SprintWindow if self.sprint_window == 0 => value("options.sprintWindow", tr("options.off")),
             Opt::SprintWindow => value("options.sprintWindow", self.sprint_window.to_string()),
             Opt::BobView => on("options.viewBobbing", self.bob_view),
+            Opt::BuiltinShaders => on("内置光影", self.builtin_shaders),
             Opt::FovEffect => percent_off("options.fovEffectScale", self.fov_effect),
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),
             Opt::HideSplash => on("options.hideSplashTexts", self.hide_splash),
@@ -772,6 +661,7 @@ impl Options {
             Opt::FarView => "渲染距离以外也画出低精度的地形，雾跟着放远。原版没有，关掉就是原版的样子。",
             Opt::LodLevels if !self.far_view => "打开「远景」以后才能调。",
             Opt::LodLevels => "渲染距离以外的低精度地形能看到多远。",
+            Opt::BuiltinShaders => "游戏自带的光影和体积云。关着就是原版的样子；打开以后用上次调好的那套，进世界按 F7 或点“光影设置”可以调。",
             Opt::ShaderPack => "放在 run/shaderpacks/ 里的 OptiFine、Iris 光影包。在后台编译，编好了才换上，第一次可能要一分多钟。选了以后内置光影面板的参数不起作用。",
             Opt::Blur => "options.accessibility.menu_background_blurriness.tooltip",
             Opt::MusicFrequency => "options.music_frequency.tooltip",
@@ -891,6 +781,21 @@ mod tests {
         assert_eq!(p.keys, o.keys);
         assert_eq!(p.bind(Act::Right), Bind::Key(KeyCode::KeyD));
         assert_eq!(p.acts(Bind::Mouse(4)), [Act::Forward]);
+    }
+
+    /// mod-loading / 还写在引擎里的老模组默认不装 / 按键不响应
+    #[test]
+    fn keys_of_missing_mods_do_nothing() {
+        let o = Options::default();
+        let (r, h) = (Bind::Key(KeyCode::KeyR), Bind::Key(KeyCode::KeyH));
+        assert_eq!(o.acts(r), [Act::Reload], "对照：都装着时 R 是换弹");
+        assert_eq!(o.acts(h), [Act::DrawBack]);
+        crate::testkit::in_child(concat!(module_path!(), "::keys_of_missing_mods_do_nothing"), || {
+            world::old::choose(&[]).unwrap();
+            assert_eq!((o.acts(r), o.acts(h)), (vec![], vec![]));
+            assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
+            assert!(keys().all(|k| k.category != GUNS && k.act != Act::DrawBack), "设置里也不列");
+        });
     }
 
     /// 去掉了的操作（J 自动跳跃、P 停时间）留在旧设置里：只跳过它们，别的设置照读。

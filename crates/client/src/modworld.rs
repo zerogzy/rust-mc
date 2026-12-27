@@ -104,8 +104,8 @@ impl WorldGraphics for ModWorld<'_> {
     /// 照 `ItemStackRenderState.submit` → `ItemRenderer`：先套显示场合的摆法（`None` 不套），再平移 -0.5 让模型以原点为中心。
     /// 物品自己的摆法里已经含了 -0.5（`blockitem::display`）。
     fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
-        use crate::blockitem::{At, display as transform, emit_paint, paint_at};
-        let Some(look) = paint_at(stack.id, stack.tag, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
+        use crate::blockitem::{At, display as transform, emit_paint, paint_stack};
+        let Some(look) = paint_stack(stack, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };
         let d = match display {
             ItemDisplayContext::ThirdPersonRightHand => Some((&look.third[0], false)),
             ItemDisplayContext::ThirdPersonLeftHand => Some((&look.third[1], true)),
@@ -122,6 +122,19 @@ impl WorldGraphics for ModWorld<'_> {
             Mode::Hand { to_world } => emit_paint(self.verts, &look, &m, to_world, light, true),
             Mode::Layer => emit_paint(self.verts, &look, &m, &Mat4::IDENTITY, light, false),
         }
+    }
+
+    fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
+        let Some(look) = crate::guns::look::modded(m) else { return };
+        // 画的时候按骨头的下标取，少给的当没有这根
+        let n = look.model.bones.len();
+        let mats: Vec<Mat4> = (0..n).map(|i| bones.get(i).copied().unwrap_or(Mat4::IDENTITY)).collect();
+        let show = (0..n).map(|i| i < bones.len() && shown.get(i).copied().unwrap_or(true)).collect();
+        let mats = match &self.mode {
+            Mode::Hand { to_world } => mats.into_iter().map(|b| *to_world * b).collect(),
+            Mode::Layer => mats,
+        };
+        self.verts.geos.push(crate::blockitem::Geo { look, mats, show, light });
     }
 
     /// 记进 `Verts::beasts`，mobs.rs 和世界里的动物一起画（身体朝向按动物自己的转）。

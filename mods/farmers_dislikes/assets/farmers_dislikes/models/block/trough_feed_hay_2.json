@@ -1,0 +1,7 @@
+{
+  "parent": "farmers_dislikes:block/trough_feed_level_2",
+  "textures": {
+    "feed": "farmers_dislikes:block/trough_feed_hay",
+    "particle": "#feed"
+  }
+}
