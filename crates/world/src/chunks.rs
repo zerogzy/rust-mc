@@ -505,6 +505,7 @@ impl ChunkStore {
             {
                 let done = unearth(&self.terrain, data, c, new);
                 if done != 0 {
+                    s.growing.set(None);
                     let b = Arc::make_mut(base);
                     for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
                         b.sections[i] = data.sections[i].clone();
@@ -584,7 +585,10 @@ impl ChunkStore {
                 continue;
             }
             Arc::make_mut(data).set(lx, y, lz, id);
-            col.growing.set(None);
+            // 只重看改到的这一段：人多时每刻都有上百列在长草、流水，整列重看要好几毫秒
+            if let (Some(m), Some(i)) = (col.growing.get(), h.index(y >> 4)) {
+                col.growing.set(Some(m & !(1 << i) | (grows(&data.sections[i]) as u128) << i));
+            }
             col.roof.take();
             let top = data.top(lx, lz);
             // 改回原样的格子不用记。
@@ -759,12 +763,17 @@ impl ChunkStore {
         if let Some(m) = s.growing.get() {
             return m;
         }
-        let r = blocks::reg();
-        let ticks = |id: BlockId| id != AIR && id != STONE && r.state(id).flag(blocks::flag::RANDOM_TICK);
-        // 调色板里没有会变的就不用逐格看（调色板可能留着已经没人用的旧项，所以有的话再逐格确认）
-        let any = |b: &SectionBlocks| b.palette().iter().any(|&id| ticks(id)) && b.iter().any(|&id| ticks(id));
-        let m = d.sections.iter().enumerate().fold(0, |m, (i, b)| m | ((!crate::terrain_gen::buried(b) && b.as_ref().is_some_and(any)) as u128) << i);
+        let m = d.sections.iter().enumerate().fold(0, |m, (i, b)| m | (grows(b) as u128) << i);
         s.growing.set(Some(m));
         m
     }
+}
+
+/// 这一段里有没有会随机变化的方块。
+fn grows(b: &Option<SectionBlocks>) -> bool {
+    let r = blocks::reg();
+    let ticks = |id: BlockId| id != AIR && id != STONE && r.state(id).flag(blocks::flag::RANDOM_TICK);
+    // 调色板里没有会变的就不用逐格看（调色板可能留着已经没人用的旧项，所以有的话再逐格确认）
+    let any = |b: &SectionBlocks| b.palette().iter().any(|&id| ticks(id)) && b.iter().any(|&id| ticks(id));
+    !crate::terrain_gen::buried(b) && b.as_ref().is_some_and(any)
 }

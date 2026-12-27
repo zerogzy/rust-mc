@@ -56,15 +56,22 @@ impl Edits<'_> {
             if mask == 0 || !self.world.loaded(x, z) {
                 continue;
             }
+            // 拿着这一列挑：一刻要看几万格，每格都从头找是哪一列，10 个人时光找就要二十毫秒
+            let column = self.world.column(x, z);
             for i in 0..self.height.sections() {
                 if mask >> i & 1 == 0 {
                     continue;
                 }
+                let section = column.as_ref().map(|c| c.sections[i].as_deref());
                 let sy = self.height.section_y(i);
                 for _ in 0..speed {
                     let r = self.lv.random();
                     let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
-                    let id = self.get(p);
+                    let id = match section {
+                        // 列里是这一刻开始时的样子，前面几格刚改过的看这批改动
+                        Some(s) => self.edited(p).unwrap_or_else(|| s.map_or(AIR, |s| s[world::idx((r & 15) as usize, (r >> 4 & 15) as usize, (r >> 8 & 15) as usize)])),
+                        None => self.get(p),
+                    };
                     if reg().state(id).flag(flag::RANDOM_TICK) {
                         self.random_tick(p, id);
                     }

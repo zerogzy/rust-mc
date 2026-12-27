@@ -38,6 +38,10 @@ pub trait View {
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
     }
+    /// 一整列，要连着读很多格时用；内容和 [`Self::block`] 一样。None = 拿不出来，一格一格问。
+    fn column(&self, _cx: i32, _cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        None
+    }
     /// 从天上往下第一个挡东西的方块（或水面）上面一格的 y。
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.height()

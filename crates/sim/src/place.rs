@@ -487,6 +487,11 @@ impl<'a> Edits<'a> {
         self.map.get(&p).copied().unwrap_or_else(|| self.world.block(p))
     }
 
+    /// 这批里改过的那一格现在是什么；没改过是 None。
+    pub(crate) fn edited(&self, p: IVec3) -> Option<BlockId> {
+        if self.map.is_empty() { None } else { self.map.get(&p).copied() }
+    }
+
     /// 要写回世界的全部改动。
     pub fn finish(&self) -> Vec<([i32; 3], BlockId)> {
         self.order.iter().map(|p| (p.to_array(), self.map[p])).collect()

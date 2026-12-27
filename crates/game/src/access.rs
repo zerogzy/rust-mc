@@ -76,6 +76,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }
+    fn column(&self, cx: i32, cz: i32) -> Option<std::sync::Arc<world::Column>> {
+        self.0.column(cx, cz)
+    }
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
     }
