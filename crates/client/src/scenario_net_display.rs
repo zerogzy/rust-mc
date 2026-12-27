@@ -133,6 +133,11 @@ fn 连着服务器也看得到() {
     alice.wait(&mut server, "看到 hi", |_, r| shown(r) == [Tag::String("hi".into())]);
     server.execute_console("data merge entity @e[type=text_display,limit=1] {text:\"yo\"}");
     alice.wait(&mut server, "看到 yo", |_, r| shown(r) == [Tag::String("yo".into())]);
+    // 网络上的位置包和单人的编法不同
+    for to in [DVec3::new(3.25, 70.0, 3.5), DVec3::new(3.75, 70.5, 3.5)] {
+        server.execute_console(&format!("tp @e[type=text_display,limit=1] {:?} {:?} {:?}", to.x, to.y, to.z));
+        alice.wait(&mut server, "挪到新的位置", |_, r| r.c.game.cmd.engine.things().iter().any(|t| t.pos.distance(to) < 0.01));
+    }
     server.execute_console("posteffect add Alice minecraft:invert");
     alice.wait(&mut server, "收到后处理效果", |_, r| r.c.replica.display.effects == ["minecraft:invert"]);
     server.execute_console("kill @e[type=text_display]");

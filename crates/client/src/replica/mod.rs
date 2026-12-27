@@ -2,6 +2,7 @@
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
 pub mod block_entity;
+pub mod cc;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
@@ -28,16 +29,20 @@ use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
 use server::payloads::Down;
 use sim::uses::Menu;
+use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    /// 各实体上次发来在哪：网络上的只说差多少。
+    pub(crate) poses: Poses,
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
@@ -63,6 +68,8 @@ pub struct Replica {
     pub transfer: Option<(String, u16)>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
+    /// CC 电脑的屏幕。单人没有人发。
+    pub screens: cc::Screens,
     pub own: own::Own,
     /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
     pub reverted: Vec<::game::effortless::Reverted>,
@@ -90,6 +97,7 @@ impl Replica {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
+                self.poses.clear();
                 self.objects = Default::default();
                 self.display.reset();
                 self.cracks.clear();
@@ -121,6 +129,8 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
+        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+        let p = moved.as_ref().unwrap_or(p);
         if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
@@ -156,6 +166,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
         Down::Out(list) => to.inventory.outs.extend(list),
         Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
         Down::Reverted(r) => to.reverted.push(r),
+        Down::Screen(s) => to.screens.0.push(s),
     }
 }
 
@@ -177,6 +188,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     }
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);
+    }
+    if let Some(a) = to.chunk.ask.take() {
+        let _ = connection.send(a);
     }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()

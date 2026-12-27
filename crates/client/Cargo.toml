@@ -44,6 +44,9 @@ serde.workspace = true
 serde_json.workspace = true
 # 服务器列表里的图标
 base64 = "0.22"
+# 下载服务器的资源包；两样工作区里都已经有（account、shaderpack）
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha1 = "0.11"
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true

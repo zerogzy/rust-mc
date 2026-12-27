@@ -3,6 +3,7 @@
 use super::interest::{self, Interest};
 use game::Game;
 use protocol::game::entity::*;
+use protocol::game::motion::{ClientboundEntityMove, Pose};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
@@ -155,8 +156,9 @@ impl Track {
 
     /// 挪了、转了就发，`every` 刻发一次，中间几刻的位置一起带上；`hurry` = 有别的状态要发，不等了（`ServerEntity.sendChanges`）。
     /// 返回这一刻轮没轮到发。
-    /// 发绝对的，走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着
-    /// （openspec 变更 entity-drift）。头朝哪不在这里，见 [`HEAD`]。
+    /// 走可靠通道：`move_entity_*` 是差值、走不可靠通道，真线路上丢一个就一直偏着（openspec 变更 entity-drift）。
+    /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2）；单人的不编码，发绝对的。
+    /// 头朝哪不在这里，见 [`HEAD`]。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
         let stale = self.since >= RESYNC;
         if self.path.is_empty() && !stale && (self.pos, self.turn, self.on_ground) == (pos, turn, on_ground) {
@@ -167,9 +169,15 @@ impl Track {
             return false;
         }
         let path = std::mem::take(&mut self.path);
-        let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
-        let [y_rot, x_rot] = turn;
-        let _ = to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground });
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
+        let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::between(id, from, &path, turn, on_ground) };
+        let _ = if let Some(short) = short {
+            to.send(short)
+        } else {
+            let position = if path.len() == 1 { PositionPath::Linear(pos.to_array()) } else { PositionPath::Stepped(path) };
+            let [y_rot, x_rot] = turn;
+            to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
+        };
         *self = Track::new(pos, turn, on_ground);
         true
     }

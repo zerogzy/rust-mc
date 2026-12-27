@@ -39,6 +39,8 @@ use world::chunks::Center;
 use world::wire::{Inbox, Incoming, Names, Update, View, decode};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
 
+mod server_limits;
+
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
 /// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100 以下；再往上应当全空。
@@ -157,6 +159,7 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    entities: server::sync::block_entity::Reader,
     /// 告示牌正面第一行的字。
     signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
@@ -184,7 +187,7 @@ impl Chunks {
             self.cols.insert(at, col);
             self.loads.push(at);
         } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
-            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+            for (at, entity) in self.entities.read(b.body.bytes()).unwrap() {
                 match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
                     Some(text) => self.signs.insert(at, text),
                     None => self.signs.remove(&at),

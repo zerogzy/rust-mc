@@ -577,6 +577,11 @@ impl Commands {
         self.execute_as(host, line, PermissionLevel::Owners, |host| Source::console(host))
     }
 
+    /// 远程控制台执行一行（不带斜杠），4 级。
+    pub fn execute_rcon(&mut self, host: &mut dyn Host, line: &str) -> Outcome {
+        self.execute_as(host, line, PermissionLevel::Owners, |host| Source::rcon(host))
+    }
+
     fn execute_as(&mut self, host: &mut dyn Host, line: &str, level: PermissionLevel, source: impl FnOnce(&mut dyn Host) -> Source) -> Outcome {
         let parsed = match self.parse(line, level) {
             Ok(p) => p,

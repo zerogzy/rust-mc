@@ -129,6 +129,74 @@ fn 走远又回来() {
     assert_eq!(held(&s, MACHINE), Some(&machine()), "没变过的也要再给");
 }
 
+// block-entity-sync / 变了的只发差 / 在跑的机器
+#[test]
+fn 在跑的机器() {
+    let mut s = world();
+    join(&mut s);
+    let whole = s.server.block_entities.bytes;
+    let mut b = machine();
+    for n in 0..40 {
+        let t = b.tech.as_mut().unwrap();
+        t.energy += 160;
+        t.hist.rotate_left(1);
+        t.hist[1] = n as f64 * 0.1;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+        assert_eq!(held(&s, MACHINE), Some(&b), "第 {n} 刻");
+    }
+    let each = (s.server.block_entities.bytes - whole) / 40;
+    assert!(each < 80, "每刻 {each} 字节");
+}
+
+// block-entity-sync / 变了的只发差 / 物品、数据、方块一起变
+#[test]
+fn 什么都会变() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = fire();
+    b.items[2] = Stack::named("porkchop", 1);
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "多了一样东西");
+    b.data[1] = 99;
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "只变了数，东西还在");
+    b.items = vec![None; 4];
+    b.data = [0; 4];
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "回到默认值的、拿空的");
+    // 同一格换成别的方块
+    put(&mut s, FIRE, id("oak_sign"), sign("换成了牌子"));
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&sign("换成了牌子")));
+}
+
+// block-entity-sync / 变了的只发差 / 后来的人
+#[test]
+fn 后来的人() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = machine();
+    b.tech.as_mut().unwrap().energy = 1;
+    s.game.lv.entities.insert(MACHINE, b.clone());
+    tick(&mut s);
+    s.views.insert("B".into(), view((0, 0), 2));
+    s.join("B", Scheme::Quic);
+    // 他进来的时候机器还在变
+    for n in 2..60 {
+        b.tech.as_mut().unwrap().energy = n;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+    }
+    s.finish();
+    for (i, c) in s.clients.iter().enumerate() {
+        assert_eq!(c.replica.block_entities.get(MACHINE), Some(&b), "第 {i} 个人");
+    }
+}
+
 // block-entity-sync / 看不见的不发 / 关着的容器
 #[test]
 fn 关着的容器() {

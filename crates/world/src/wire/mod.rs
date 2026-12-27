@@ -7,6 +7,7 @@ mod changes;
 mod delta;
 mod far;
 mod names;
+mod sketch;
 mod track;
 
 pub use buf::WireError;
@@ -14,6 +15,7 @@ pub use changes::{Changes, Inbox, Update};
 pub use delta::{Delta, MAX_DELTA, encode_delta};
 pub use far::{FAR_CELLS, FAR_COLUMNS, FAR_ENOUGH, decode_far, encode_far};
 pub use names::{BlockName, Incoming, Names, Outgoing};
+pub use sketch::{SKETCH_ASK, SKETCH_ASK_BYTES, SKETCH_SEND, decode_ask, decode_sketch, encode_ask, encode_sketch, read_sheet};
 pub use track::{BatchPace, Sender, View};
 
 use crate::climate::Climate;
