@@ -7,7 +7,7 @@ use crate::effects;
 use crate::lan::Lan;
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, position};
+use crate::sync::{Seen, walk};
 use crate::sync::chunk::Chunks;
 use game::access::EditWorld;
 use game::drops::Rng;
@@ -41,8 +41,6 @@ pub struct ServerPlayer {
     pub id: Option<u32>,
     /// 已经发给他的是什么。
     pub seen: Seen,
-    /// 他以为自己在哪；自己走路的人才用。
-    position: position::Seen,
     /// 等着确认的挖和放。
     acks: Acks,
     /// 他的玩家列表里有谁。
@@ -147,7 +145,7 @@ impl Server {
         for e in &events {
             match e {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), position: Default::default(), acks: Acks::default(), listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -216,7 +214,13 @@ impl Server {
                 }
                 (Request::Look { y_rot, x_rot }, id) => {
                     if let Some(id) = id {
-                        game.as_player(id, |g| play::look(&mut g.player, y_rot, x_rot));
+                        game.as_player(id, |g| {
+                            play::look(&mut g.player, y_rot, x_rot);
+                            let turn = [g.player.y_rot, g.player.x_rot];
+                            if let Some(walk) = &mut g.walks {
+                                walk.looked(turn);
+                            }
+                        });
                     }
                 }
                 (Request::Ack(n), _) => p.acks.up_to(n),
@@ -399,7 +403,7 @@ impl Server {
     /// 收他报的走到哪了、转到哪了。返回动了没有，None = 不是这种包。数不对的断开。
     pub fn walked(&mut self, game: &mut Game, from: &ConnectionHandle, packet: &Received) -> Option<bool> {
         let p = self.players.iter_mut().find(|p| p.connection == *from)?;
-        match game.as_player(p.id?, |g| p.position.packet(packet, g))? {
+        match game.as_player(p.id?, |g| walk::packet(packet, g))? {
             Err(reason) => {
                 from.disconnect(reason);
                 Some(false)
@@ -412,7 +416,7 @@ impl Server {
     pub fn send_positions(&mut self, game: &mut Game) {
         for p in &mut self.players {
             let Some(id) = p.id else { continue };
-            game.as_player(id, |g| p.position.send(g, &p.connection));
+            game.as_player(id, |g| walk::send(g, &p.connection));
         }
     }
 

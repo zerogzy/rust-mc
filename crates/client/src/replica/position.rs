@@ -1,16 +1,18 @@
 //! 自己的位置：服务器传送就照做，每刻报一次走到哪了（openspec 变更 remote-world）。
-//! 照 `ClientPacketListener.handleMovePlayer`、`LocalPlayer.sendPosition`。服务端的那一半在 `server/src/sync/position.rs`。
+//! 照 `ClientPacketListener.handleMovePlayer`、`LocalPlayer.sendPosition`。服务端的那一半在 `server/src/sync/walk.rs`。
 
 use glam::DVec3;
 use protocol::Received;
 use protocol::game::player::*;
 use protocol::game::types::Relative;
-use sim::player::Player;
+use sim::player::{Keys, Player};
 
 /// 没动也隔这么多刻报一次。
 const REMINDER: u32 = 20;
 /// 动了这么多才算动（平方）。
 const STILL: f64 = 2.0e-4 * 2.0e-4;
+/// 变了以后一共报几刻：移动的包走不可靠通道，会丢。
+const REPEAT: u32 = 3;
 
 #[derive(Default)]
 pub struct Position {
@@ -23,9 +25,18 @@ pub struct Position {
     ground: bool,
     wall: bool,
     since: u32,
+    /// 照做过的最后一次传送、报到第几个（`ServerboundWalk`）。
+    teleport: i32,
+    seq: i32,
+    keys: Keys,
+    sprinting: bool,
+    gliding: bool,
+    /// 上次有变化以后还要报几刻。
+    again: u32,
 }
 
-/// 这一刻要报的。
+/// 这一刻要报的。发的是 [`Position::walk`]，里面的数只有测试看。
+#[cfg_attr(not(test), allow(dead_code))]
 pub enum Move {
     Pos(ServerboundMovePlayerPos),
     PosRot(ServerboundMovePlayerPosRot),
@@ -55,10 +66,45 @@ impl Position {
             (p.y_body_rot, p.y_body_rot_o) = (p.y_rot, p.y_rot);
             p.fall_distance = 0.0;
             self.placed = true;
+            self.teleport = t.id;
             (self.at, self.rot) = (p.pos, [p.y_rot, p.x_rot]);
             out.push(ServerboundAcceptTeleportation { id: t.id, x: p.pos.x, y: p.pos.y, z: p.pos.z, y_rot: p.y_rot, x_rot: p.x_rot });
         }
         out
+    }
+
+    /// 走完一刻要发的：走到哪了、按着什么。[`Self::walked`] 说要报、按键变了时发，再重复两刻，后到的盖掉先到的。
+    pub fn walk(&mut self, p: &Player, keys: Keys) -> Option<ServerboundWalk> {
+        // 每刻都问，它自己数着刻
+        let told = self.walked(p).is_some();
+        if told || self.keys != keys {
+            (self.keys, self.again) = (keys, REPEAT);
+        }
+        self.again = self.again.checked_sub(1)?;
+        self.seq = self.seq.wrapping_add(1);
+        let Keys { forward, backward, left, right, jump, shift, sprint, crawl, .. } = keys;
+        let [x, y, z] = p.pos.to_array();
+        Some(ServerboundWalk {
+            teleport: self.teleport,
+            seq: self.seq,
+            x,
+            y,
+            z,
+            y_rot: p.y_rot,
+            x_rot: p.x_rot,
+            on_ground: p.on_ground,
+            horizontal_collision: p.horizontal_collision,
+            input: Input { forward, backward, left, right, jump, shift, sprint },
+            crawl,
+        })
+    }
+
+    /// 开始、停止疾跑，张开鞘翅：变了就说一声（`LocalPlayer.sendIsSprintingIfNeeded`、`tryToStartFallFlying`）。
+    pub fn commands(&mut self, p: &Player) -> impl Iterator<Item = ServerboundPlayerCommand> + use<> {
+        let sprint = (p.sprinting != self.sprinting).then_some(if p.sprinting { PlayerCommandAction::StartSprinting } else { PlayerCommandAction::StopSprinting });
+        let glide = (p.gliding > 0 && !self.gliding).then_some(PlayerCommandAction::StartFallFlying);
+        (self.sprinting, self.gliding) = (p.sprinting, p.gliding > 0);
+        sprint.into_iter().chain(glide).map(|action| ServerboundPlayerCommand { id: 0, action, data: 0 })
     }
 
     /// 走完一刻。

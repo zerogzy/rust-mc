@@ -56,7 +56,7 @@ pub struct Someone {
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
-    pub walks: Option<crate::step::Walk>,
+    pub walks: Option<crate::walk::Walk>,
     pub looks: Option<Vec<(u32, u8)>>,
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
