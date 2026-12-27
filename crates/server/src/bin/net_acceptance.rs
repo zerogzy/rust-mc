@@ -406,6 +406,10 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
             let r = walk(a, b, start, keys);
             report.note(item, t, r);
         }
+
+        let t = Instant::now();
+        let r = cracks(a, b, [40, feet, 0]);
+        report.note("别人挖的裂纹看得到", t, r);
     }
 
     let t = Instant::now();
@@ -474,6 +478,25 @@ fn walk(a: &mut Client, b: &mut Client, from: [f64; 3], keys: &str) -> Check {
     })
 }
 
+/// `a` 站在 `feet` 空手挖面前的石头，没挖完就松手：`b` 看到裂纹变大，松手以后没有了。
+fn cracks(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
+    let [x, y, z] = feet;
+    let at = [x, y + 1, z + 2];
+    let center = |x: i32, y: i32, z: i32| [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+    a.stand(center(x, y, z), "survival")?;
+    b.stand(center(x + 3, y, z), "survival")?;
+    a.act("slot 8")?;
+    a.act(&format!("command setblock {} {} {} stone", at[0], at[1], at[2]))?;
+    a.sees_block(at, "stone")?;
+    a.act(&format!("look {} {} {}", x as f64 + 0.5, y as f64 + 1.5, z as f64 + 2.5))?;
+    let stage = |v: &Value| v["cracks"].as_array().and_then(|l| l.iter().find(|c| c[0] == serde_json::json!(at))?[1].as_u64());
+    // 空手挖石头要 150 刻，按住 80 刻挖不完；按着的时候就要看到，不等它回话
+    a.process.write("press attack 80")?;
+    b.until("石头上的裂纹", at, PATIENCE, |v| stage(v).is_some_and(|s| s >= 3))?;
+    a.process.wait(PATIENCE, |l| l.strip_prefix("@@").map(drop)).map_err(|e| format!("{} 按住左键：{e}", a.name))?;
+    b.until("裂纹没了、石头还在", at, PATIENCE, |v| stage(v).is_none() && v["block"] == "stone")
+}
+
 /// `a` 装好弹，朝六格外站着的牛开枪，直到两个人（单人时是他自己）都看不到活的牛。
 fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
     let [x, y, z] = from;
@@ -534,7 +557,9 @@ fn lan() -> Result<u32, String> {
 
         let t = Instant::now();
         let hole = [-2, SOLO_FEET - 1, 1];
-        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| a.act("pause"));
+        // 前面互相打的时候拿着枪，左键是开枪，换成空手才挖得动；枪收好了才真的换过去
+        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| b.act("slot 8"));
+        let r = r.and_then(|()| b.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())).and_then(|()| a.act("pause"));
         let r = r.and_then(|()| a.until("地面", hole, PATIENCE, |v| v["page"] == "minecraft:menu/pause" && v["block"].is_string() && v["block"] != "air"));
         let r = r.and_then(|()| b.click([-1.5, SOLO_FEET as f64 - 0.5, 1.5], "attack")).and_then(|()| a.sees_block(hole, "air"));
         let r = r.and_then(|()| a.act("resume"));

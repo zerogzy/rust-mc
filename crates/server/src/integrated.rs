@@ -333,7 +333,7 @@ impl World {
         self.level.edit.again();
         let Level { game, edit, .. } = &mut self.level;
         self.server.chat(game);
-        self.server.effects(game, None, &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.effects(game, None, edit);
         self.server.send_changes(game);
         self.send_chunks(false);
         self.send_extras();
@@ -349,7 +349,7 @@ impl World {
         self.save_failed = failed;
         let Level { game, edit, round, .. } = &mut self.level;
         self.server.chat(game);
-        self.server.effects_of(game, round, &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.server.effects_of(game, round, edit);
         self.server.send(game);
         self.server.send_positions(game);
         self.send_chunks(true);

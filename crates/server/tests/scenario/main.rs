@@ -14,6 +14,7 @@ mod embedded_server;
 mod entity_sync;
 mod integrated_server;
 mod lan_guests;
+mod net_block_effects;
 mod net_commands;
 mod net_effects;
 mod net_id_tables;

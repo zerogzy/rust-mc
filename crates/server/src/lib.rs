@@ -9,6 +9,7 @@ pub mod console;
 pub mod dedicated;
 pub mod effects;
 pub mod guests;
+mod hands;
 pub mod integrated;
 pub mod lan;
 pub mod lan_ping;

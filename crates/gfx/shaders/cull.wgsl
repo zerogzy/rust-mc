@@ -25,7 +25,7 @@ struct Frame {
     sky: vec4<f32>,
     // 每一级负责的外半径（格），radii[L/4][L%4]；params.w = 最高级
     radii: array<vec4<f32>, 2>,
-    crack: vec4<i32>,
+    cracks: array<vec4<i32>, 8>,
     climate: vec4<i32>,
     // z = 这一帧物体变换从第几个起（位模式）
     wind: vec4<f32>,
