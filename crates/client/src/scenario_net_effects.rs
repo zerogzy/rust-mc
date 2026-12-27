@@ -27,7 +27,7 @@ use sim::item::{Burst, Firework, Stack, firework_id};
 use sim::level::{Event, Level};
 use sim::particle::ParticleCmd;
 use sim::player::GameMode;
-use sim::player::parkour::Fx;
+use sim::player::ext::ExtParticle as Fx;
 use sim::uses::Menu;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -201,7 +201,7 @@ fn kind(s: &Show) -> usize {
         Show::Smoke { .. } => 18,
         Show::Rumble { .. } => 19,
         Show::Launch(_) => 20,
-        Show::Parkour(_) => 21,
+        Show::Ext(_) => 21,
     }
 }
 
@@ -257,9 +257,9 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Smoke { trails: &TRAILS, from: (a, b), to: (b, a) },
         Show::Rumble { pos: a, power: 3.0 },
         Show::Launch(flying(4)),
-        Show::Parkour(Fx::Dust { pos: a, v: b, id: STONE, at }),
-        Show::Parkour(Fx::EndRod { pos: a, v: b }),
-        Show::Parkour(Fx::Destroy(at, STONE)),
+        Show::Ext(Fx::Dust { pos: a, v: b, id: STONE, at }),
+        Show::Ext(Fx::EndRod { pos: a, v: b }),
+        Show::Ext(Fx::Destroy(at, STONE)),
     ]
 }
 

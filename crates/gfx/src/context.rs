@@ -21,6 +21,8 @@ pub struct Gpu {
     pub geometry_shader: bool,
     /// 计算着色器能往全部颜色格式的图像里写
     pub storage_formats: bool,
+    /// 顶点、片元着色器能写图像和缓冲
+    pub storage_writes: bool,
     pub name: String,
     pub driver: String,
 }
@@ -125,7 +127,9 @@ impl Gpu {
             let geometry_shader = have.geometry_shader == vk::TRUE;
             // 光影包的计算着色器往 r11f_g11f_b10f 一类的图像里写要这个；有就开
             let formats = have.shader_storage_image_extended_formats == vk::TRUE;
-            let core = vk::PhysicalDeviceFeatures::default().geometry_shader(geometry_shader).shader_storage_image_extended_formats(formats).multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
+            // 光影包的顶点、片元着色器写体素图要这两个；有就开
+            let writes = have.vertex_pipeline_stores_and_atomics == vk::TRUE && have.fragment_stores_and_atomics == vk::TRUE;
+            let core = vk::PhysicalDeviceFeatures::default().vertex_pipeline_stores_and_atomics(writes).fragment_stores_and_atomics(writes).geometry_shader(geometry_shader).shader_storage_image_extended_formats(formats).multi_draw_indirect(true).draw_indirect_first_instance(true).sampler_anisotropy(true).independent_blend(true);
 
             let prio = [1.0f32];
             let qinfo = [vk::DeviceQueueCreateInfo::default().queue_family_index(queue_family).queue_priorities(&prio)];
@@ -155,6 +159,7 @@ impl Gpu {
                 timestamp_ns,
                 geometry_shader,
                 storage_formats: formats,
+                storage_writes: writes,
                 name,
                 driver,
             })

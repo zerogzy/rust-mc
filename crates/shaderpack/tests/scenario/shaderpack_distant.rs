@@ -225,15 +225,18 @@ fn setup_and_shadow_computes_have_their_own_place() {
     assert!(p.shadow_first.is_empty());
 }
 
-/// 一个计算用到不支持的，只跳过它，写日志；同一个程序别的照跑。
+/// shaderpack-distant / 计算着色器照 Iris / 有一个编不过
 #[test]
-fn an_unsupported_compute_is_skipped_alone() {
-    let (good, bad) = (csh("colorimg3", ""), csh("voxels", ""));
-    let files = [("composite.csh", bad.as_str()), ("composite_a.csh", &good), ("composite.vsh", VSH), ("composite.fsh", FSH)];
-    let (p, _) = planned(&with(&files), &Env::default());
-    assert_eq!(p.composite[0].computes, ["composite_a"]);
-    assert!(p.composite[0].draw);
-    assert_eq!(p.notes.iter().filter(|n| n.contains("composite") && n.contains("自定义图像 voxels")).count(), 1, "{:?}", p.notes);
+fn a_broken_compute_rejects_the_pack() {
+    let good = csh("colorimg3", "");
+    for (bad, why) in [(csh("voxels", ""), "voxels"), (good.replace("void main() {", "void main() { int a = ;"), "composite.csh:")] {
+        let files = [("composite.csh", bad.as_str()), ("composite_a.csh", &good), ("composite.vsh", VSH), ("composite.fsh", FSH)];
+        let pack = load(&with(&files), &Env::default());
+        let t = translate(&pack);
+        assert!(t.computes["composite_a"].is_ok() && matches!(t.programs["composite"], Outcome::Ok(_)), "只有 composite.csh 是坏的");
+        let e = plan(&pack, pack.dimension("minecraft:overworld").unwrap(), &t, [1600, 900]).err().expect("有编不过的计算着色器还能用");
+        assert!(e.0.contains("composite") && e.0.contains(why), "要写明是哪一个、为什么：{}", e.0);
+    }
 }
 
 /// 图像的格式照目标实际的，不照包写的；整数和小数对不上的报错。
@@ -247,7 +250,8 @@ const int colortex4Format = R32UI;
 void main() { gl_FragData[0] = vec4(1.0); }
 ";
     let (a, b) = (csh("colorimg3", ""), csh("colorimg4", ""));
-    let (_, t) = planned(&with(&[("composite.vsh", VSH), ("composite.fsh", fsh), ("composite.csh", &a), ("composite_a.csh", &b)]), &Env::default());
+    // 有编不过的计算着色器就排不出规划，只看翻译
+    let t = translate(&load(&with(&[("composite.vsh", VSH), ("composite.fsh", fsh), ("composite.csh", &a), ("composite_a.csh", &b)]), &Env::default()));
     let c = t.computes["composite"].as_ref().unwrap();
     assert!(c.glsl.contains("rgba16f") && !c.glsl.contains("rgba8"), "{}", c.glsl);
     assert!(t.computes["composite_a"].as_ref().is_err_and(|e| e.contains("colorimg4")), "{:?}", t.computes["composite_a"]);

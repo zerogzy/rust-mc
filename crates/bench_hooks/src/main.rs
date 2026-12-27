@@ -163,7 +163,7 @@ fn spawn_round() -> f64 {
             held: None,
             off: None,
             worn: [None; 4],
-            staff: false,
+            aim: None,
             day: 6000.0,
             radius: 8,
             rain: false,

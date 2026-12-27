@@ -99,6 +99,8 @@ pub struct ServerData {
     pub known_packs: Vec<KnownPack>,
     pub registries: Arc<RegistryAccess>,
     pub configs: Vec<ConfigFile>,
+    /// 要客户端装的资源包，照 `MinecraftServer.getServerResourcePack`。
+    pub resource_pack: Option<ResourcePackPush>,
 }
 
 /// 由调用方决定的事。都在 `tick` 里调。
@@ -145,8 +147,11 @@ pub enum LeaveReason {
 /// 按发生的次序从 [`ServerConnectionListener::process`] 交出来。
 #[derive(Clone, Debug)]
 pub enum ServerEvent {
-    PlayerJoined { connection: ConnectionHandle, profile: GameProfile, information: ClientInformation },
+    /// `registries` 是配置阶段给他的那些。
+    PlayerJoined { connection: ConnectionHandle, profile: GameProfile, information: ClientInformation, registries: Arc<RegistryAccess> },
     PlayerLeft { connection: ConnectionHandle, reason: LeaveReason },
+    /// 在游戏里改了设置，`information` 是新的。
+    InformationChanged { connection: ConnectionHandle, information: ClientInformation },
     /// 游戏阶段的一个包。
     Packet { connection: ConnectionHandle, packet: Received },
 }
@@ -157,6 +162,7 @@ enum Task {
     SynchronizeRegistries,
     SyncConfig,
     CheckFeatureFlags,
+    ServerResourcePack,
     Custom(Box<dyn ConfigurationTask>),
     PrepareSpawn,
     JoinWorld,
@@ -169,6 +175,7 @@ impl Task {
             Task::SynchronizeRegistries => "minecraft:synchronize_registries".into(),
             Task::SyncConfig => "neoforge:sync_config".into(),
             Task::CheckFeatureFlags => "neoforge:check_feature_flags".into(),
+            Task::ServerResourcePack => "minecraft:server_resource_pack".into(),
             Task::Custom(t) => t.task_type().to_string(),
             Task::PrepareSpawn => "minecraft:prepare_spawn".into(),
             Task::JoinWorld => "minecraft:join_world".into(),
@@ -396,6 +403,11 @@ impl Client {
             return Ok(());
         }
         if let Some(i) = r.get::<ClientInformation>() {
+            // 配置阶段收到的随 `PlayerJoined` 交出去
+            if self.information != *i && matches!(self.phase, Phase::Play) {
+                let event = ServerEvent::InformationChanged { connection: self.connection.handle().clone(), information: i.clone() };
+                shared.queue.push(Item::Event(Event::Server(event)));
+            }
             self.information = i.clone();
             return Ok(());
         }
@@ -597,7 +609,7 @@ impl Client {
             negotiate_payloads(reply, handle, shared)?;
             handle.send(Brand(config.data.brand.clone()))?;
             handle.send(UpdateEnabledFeatures(config.data.enabled_features.clone()))?;
-            config.tasks = tasks(handle)?;
+            config.tasks = tasks(handle, config.data.resource_pack.is_some())?;
             return Ok(());
         }
         if let Some(packs) = r.get::<SelectKnownPacks>() {
@@ -612,6 +624,13 @@ impl Client {
         }
         if r.is::<FeatureFlagAcknowledge>() {
             return self.finish_task(&Task::CheckFeatureFlags.name());
+        }
+        if let Some(answer) = r.get::<ResourcePackResponse>() {
+            // 照 `ServerCommonPacketListenerImpl.handleResourcePackResponse`：没下下来、没装上的照样让进
+            if answer.action == ResourcePackAction::Declined && config.data.resource_pack.as_ref().is_some_and(|p| p.required) {
+                return Err(Component::translatable("multiplayer.requiredTexturePrompt.disconnect"));
+            }
+            return if answer.action.is_terminal() { self.finish_task(&Task::ServerResourcePack.name()) } else { Ok(()) };
         }
         if r.is::<FinishConfiguration>() {
             self.finish_task(&Task::JoinWorld.name())?;
@@ -661,8 +680,8 @@ impl Client {
     /// 客户端配置完了：再查一次能不能进，然后进游戏。照 `handleConfigurationFinished`。
     fn join(&mut self, shared: &mut Shared, hooks: &mut dyn ServerHooks) -> Step {
         let Phase::Configuration(config) = &self.phase else { unreachable!("调用前查过") };
-        let registries = Some(config.data.registries.clone());
-        let bind = |flow| shared.protocols.get(ConnectionProtocol::Play, flow).bind(registries.clone());
+        let registries = config.data.registries.clone();
+        let bind = |flow| shared.protocols.get(ConnectionProtocol::Play, flow).bind(Some(registries.clone()));
         let handle = self.connection.handle().clone();
         handle.setup_outbound_protocol(bind(PacketFlow::Clientbound));
         let profile = handle.profile().expect("登录时设的").clone();
@@ -675,7 +694,7 @@ impl Client {
         self.keep_alive = KeepAliveState::new();
         shared.players.insert(profile.id, handle.clone());
         let information = self.information.clone();
-        let event = ServerEvent::PlayerJoined { connection: handle, profile, information };
+        let event = ServerEvent::PlayerJoined { connection: handle, profile, information, registries };
         shared.queue.push(Item::Event(Event::Server(event)));
         Ok(())
     }
@@ -779,7 +798,7 @@ fn negotiate_payloads(reply: &ModdedNetworkReply, handle: &ConnectionHandle, sha
 }
 
 /// 按次序排好全部任务（design.md D6）。
-fn tasks(handle: &ConnectionHandle) -> Result<VecDeque<Task>, Component> {
+fn tasks(handle: &ConnectionHandle, resource_pack: bool) -> Result<VecDeque<Task>, Component> {
     let mut event = RegisterConfigurationTasksEvent { connection: handle.clone(), tasks: Vec::new() };
     for listener in handle.payloads().task_listeners() {
         guarded(|| {
@@ -793,6 +812,7 @@ fn tasks(handle: &ConnectionHandle) -> Result<VecDeque<Task>, Component> {
         Task::SyncConfig,
         Task::CheckFeatureFlags,
     ]);
+    tasks.extend(resource_pack.then_some(Task::ServerResourcePack));
     tasks.extend(event.tasks.into_iter().map(Task::Custom));
     tasks.extend([Task::PrepareSpawn, Task::JoinWorld]);
     Ok(tasks)
@@ -833,6 +853,7 @@ fn start_task(
             }
             handle.send(FeatureFlagData(data.modded_features.clone()))?;
         }
+        Task::ServerResourcePack => handle.send(data.resource_pack.clone().expect("有它才排这个任务"))?,
         Task::Custom(t) => guarded(|| t.start(&handle))?,
         Task::PrepareSpawn => {}
         Task::JoinWorld => {

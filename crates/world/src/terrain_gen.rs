@@ -1,15 +1,15 @@
-//! 地形的入口 [`Terrain`]，和超平坦（原版的在 vanilla.rs，接口在 generator.rs）：y 0 基岩，1..=59 石头，60..=62 泥土，
-//! 63 草方块（人站在 y = 64 上）。
+//! 地形的入口 [`Terrain`]，和厚平地（原版的主世界在 vanilla.rs，原版的超平坦在 flat.rs，接口在 generator.rs）：
+//! y 0 基岩，1..=59 石头，60..=62 泥土，63 草方块（人站在 y = 64 上）。旧存档的超平坦、测试和自测视图用厚平地。
 //!
 //! 地底整块都是石头的区段全世界共用一份，既省内存，网格化和光照也能一眼跳过。
-//! 矿（ore.rs）只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
+//! 生成器自带的矿、模组的矿只放进露得出来的区段；共用的那些等挖到附近再放（`Terrain::unearth`）。
 
 use crate::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Loading, flat_id};
 use crate::*;
 use glam::IVec3;
 use std::sync::LazyLock;
 
-/// 超平坦最上面那层方块的 y。
+/// 厚平地最上面那层方块的 y。
 pub const SURFACE: i32 = 63;
 /// 表层方块下面垫几层。
 const FILL: i32 = 3;
@@ -93,11 +93,11 @@ pub mod biome {
     pub const WARM_OCEAN: u16 = 256;
 }
 
-/// 超平坦。
+/// 厚平地：以前的超平坦。
 struct Flat;
 
 /// 只会生成 0 到 2047 的世界。
-pub(crate) fn flat_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+pub(crate) fn thick_factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
     if c.dimension.height == LevelHeight::TALL { Ok(Box::new(Flat)) } else { Err(format!("维度类型 {} 的高度不对：这种地形只能是 0 到 2047", c.dimension.id)) }
 }
 
@@ -131,7 +131,7 @@ impl Terrain {
         Self { preset, stem, generator }
     }
 
-    /// 超平坦，不经过注册表（测试、地图工具、标题画面用）。
+    /// 厚平地，不经过注册表（测试、地图工具、标题画面用）。
     pub fn flat() -> Self {
         Self::new(flat_id(), LevelStem { dimension: DimensionType::tall(), generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Flat))
     }
@@ -139,8 +139,13 @@ impl Terrain {
     /// 连着别的服务器时占位的：高度是服务器说的，自己不生成（[`crate::chunks::ChunkStore::receives`]），问它要什么都是
     /// 「还没到」。地图照样会来问，所以不能拿平地充数。
     pub fn elsewhere(height: LevelHeight) -> Result<Self, String> {
+        Self::sketched(height, Box::new(Unknown))
+    }
+
+    /// 同 [`Self::elsewhere`]，有粗的数据可以答（[`crate::sketch::Sketched`]）。
+    pub(crate) fn sketched(height: LevelHeight, generator: Box<dyn ChunkGenerator>) -> Result<Self, String> {
         let dimension = DimensionType::new(flat_id(), height.min_y(), height.height())?;
-        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Unknown)))
+        Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, generator))
     }
 
     /// 从哪个预设建的。
@@ -261,6 +266,16 @@ impl Terrain {
     /// 见 [`ChunkGenerator::climate_tint`]。
     pub fn climate_tint(&self, origin: [i32; 2], texel: i32, size: usize) -> Option<Vec<[f32; 9]>> {
         self.generator.climate_tint(origin, texel, size)
+    }
+
+    /// 见 [`ChunkGenerator::tint_ready`]。
+    pub fn tint_ready(&self, origin: [i32; 2], texel: i32, size: usize) -> bool {
+        self.generator.tint_ready(origin, texel, size)
+    }
+
+    /// 见 [`ChunkGenerator::tint_texel`]。
+    pub fn tint_texel(&self) -> i32 {
+        self.generator.tint_texel()
     }
 
     /// 叫人先去准备这一片完整方块要用的数据（边长 n 格）。

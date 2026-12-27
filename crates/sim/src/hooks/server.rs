@@ -104,6 +104,11 @@ impl Ctx<'_> {
         crate::collide::pick_block(&Solid(self.view), from, dir, range)
     }
 
+    /// 这块地方没有方块挡着（`Level.noCollision(AABB)`，不看生物）。
+    pub fn no_collision(&self, area: &crate::collide::Aabb) -> bool {
+        crate::collide::no_collision(&Solid(self.view), area, Default::default())
+    }
+
     /// 这一格挡不挡人（`getCollisionShape(..).isEmpty()` 的反面）。
     pub fn has_collision(&self, p: IVec3) -> bool {
         !crate::collide::solid_boxes(self.view.block(p)).is_empty()

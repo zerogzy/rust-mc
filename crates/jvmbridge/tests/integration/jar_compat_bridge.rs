@@ -167,7 +167,7 @@ fn start(dir: &Path, jar: &str, how: &str) -> Started {
         _ => panic!("不认识的装法 {how}"),
     };
     let mut jars = Jars::scan(&mods).expect("扫模组目录");
-    let o = jvmbridge::Options { root: root(), ..Default::default() };
+    let o = jvmbridge::Options { java_dir: root().join("run"), ..Default::default() };
     let bridged = jvmbridge::load(&mut jars, ported, &o);
     // 装错了边，对照就成了自己比自己
     assert_eq!(bridged.len(), usize::from(how == BRIDGED), "{how}：桥装上的模组个数，日志：{:#?}", log.lines());
@@ -772,7 +772,7 @@ fn vanilla_jar() -> PathBuf {
 // compat-bridge-waddles / Waddles 的原 jar 能装上 / 链接检查
 #[test]
 fn pilot_jars_link() {
-    let places = jvmbridge::java_home::places(&root());
+    let places = jvmbridge::java_home::places(&root().join("run"));
     let java = jvmbridge::java_home::find(&places, "bin/java.exe").unwrap_or_else(|e| panic!("要 Java 25 才能跑链接检查，找过：{e}")).join("bin/java.exe");
     // 复制到临时目录再跑：原来的目录名有中文，系统编码不是中文时 java 的命令行认不得
     let dir = TempDir::new();

@@ -52,18 +52,27 @@ impl Edits<'_> {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         for (x, z) in columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
-            let mask = self.world.growing(x, z);
-            if mask == 0 || !self.world.loaded(x, z) {
+            let world = self.world;
+            let cells = world.growing_cells(x, z);
+            let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
+            if mask == 0 || !world.loaded(x, z) {
                 continue;
             }
+            let mut cells = cells.map(|g| g.sections());
             for i in 0..self.height.sections() {
                 if mask >> i & 1 == 0 {
                     continue;
                 }
+                let cells = cells.as_mut().and_then(|c| c.next()).map(|(_, c)| c);
                 let sy = self.height.section_y(i);
                 for _ in 0..speed {
                     let r = self.lv.random();
-                    let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
+                    let at = [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize);
+                    let p = IVec3::new(x * 16 + at[0] as i32, sy * 16 + at[1] as i32, z * 16 + at[2] as i32);
+                    // 绝大多数挑到的不会变，看一位就跳过；这一刻里刚改过的那份位图还不知道
+                    if cells.is_some_and(|c| !world::growing::has(c, world::idx(at[0], at[1], at[2])) && self.edited(p).is_none()) {
+                        continue;
+                    }
                     let id = self.get(p);
                     if reg().state(id).flag(flag::RANDOM_TICK) {
                         self.random_tick(p, id);
@@ -219,7 +228,10 @@ impl Edits<'_> {
             }
             Kind::Branch => {
                 if self.light(up) >= 9 && self.int(4) == 0 {
-                    self.grow_more(p);
+                    let hooks = self.lv.hooks.clone();
+                    if let Some(t) = hooks.tree_rules() {
+                        t.grow_more(self, p);
+                    }
                 }
             }
             Kind::Mushroom => self.spread_mushroom(p, id),
@@ -258,7 +270,7 @@ impl Edits<'_> {
                 }
             }
             Kind::Farmland => {
-                self.weed(up);
+                self.fire::<crate::hooks::FarmlandRandomTick>(&mut crate::hooks::FarmlandRandomTick { pos: p, state: id });
                 let wet = (-4..=4).any(|x| (-4..=4).any(|z| (0..=1).any(|y| self.water_at(p + IVec3::new(x, y, z))))) || self.raining_at(up);
                 let m = num(id, "moisture");
                 if wet {
@@ -306,8 +318,6 @@ impl Edits<'_> {
     /// 计划刻里轮到的、不归红石管的方块。
     pub(crate) fn grow_tick(&mut self, p: IVec3, id: BlockId) {
         match kind(id) {
-            Kind::Cage => self.tick_cage(p, id),
-            Kind::LaidEgg => self.hatch(p, id),
             Kind::Falling | Kind::Dish | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.start_falling(p),
             Kind::Leaves => {
                 let d = self.leaf_distance(p);
@@ -1045,19 +1055,25 @@ impl Edits<'_> {
         (0..4).map(|i| p + vec(HORIZONTAL[(i + k) % 4])).find(|&q| self.air(q) && self.survives(id, q))
     }
 
+    /// 用成了的绿点和声音（`LevelEvent.PARTICLES_AND_SOUND_PLANT_GROWTH`）。
+    fn boosted(&mut self, p: IVec3) {
+        self.lv.puff("happy", p.as_dvec3() + 0.5, glam::DVec3::splat(0.5), 15);
+        self.lv.sound(p, "item.bone_meal.use", 1.0, 1.0);
+    }
+
     /// 对着 `p` 用骨粉，返回用掉没有。`f` = 点的那一面（水里长珊瑚扇、海草用）。
     pub fn bone_meal(&mut self, p: IVec3, f: usize) -> bool {
-        if !self.may_boost(p) {
-            self.note("farm.msg.crop_final_stage_natural", Vec::new());
-            return false;
+        let mut ev = crate::hooks::BonemealEvent::new(p, self.get(p));
+        self.fire::<crate::hooks::BonemealEvent>(&mut ev);
+        if ev.cancel {
+            if ev.is_successful() {
+                self.boosted(p);
+            }
+            return ev.is_successful();
         }
         let ok = self.bone_meal_on(p);
         if ok {
-            if self.hold_back(p) {
-                self.note("farm.msg.crop_final_stage_natural", Vec::new());
-            }
-            self.lv.puff("happy", p.as_dvec3() + 0.5, glam::DVec3::splat(0.5), 15);
-            self.lv.sound(p, "item.bone_meal.use", 1.0, 1.0);
+            self.boosted(p);
             return true;
         }
         let q = p + vec(f);
@@ -1124,11 +1140,10 @@ impl Edits<'_> {
                 true
             }
             Kind::Branch => {
-                if !world::branch::of(id).is_some_and(|b| b.young().is_some()) {
-                    return false;
-                }
+                let hooks = self.lv.hooks.clone();
+                let Some(t) = hooks.tree_rules().filter(|_| world::branch::of(id).is_some_and(|b| b.young().is_some())) else { return false };
                 if self.float() < 0.45 {
-                    self.grow_more(p);
+                    t.grow_more(self, p);
                 }
                 true
             }
@@ -1138,6 +1153,8 @@ impl Edits<'_> {
                         return false;
                     }
                     self.set(p, set_num(id, "age", num(id, "age") + 1));
+                } else if !self.sapling_takes_bone_meal(p) {
+                    return false;
                 } else if self.float() < 0.45 {
                     self.advance_tree(p, id);
                 }
@@ -1268,6 +1285,9 @@ impl Edits<'_> {
                 true
             }
             "azalea" | "flowering_azalea" => {
+                if !self.sapling_takes_bone_meal(p) {
+                    return false;
+                }
                 if self.float() < 0.45 {
                     self.grow_tree(p);
                 }

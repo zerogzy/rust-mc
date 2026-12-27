@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:warmor_black",
+  "warbornrenewed:warmor_desert",
+  "warbornrenewed:warmor_green",
+  "warbornrenewed:warmor_mm14",
+  "warbornrenewed:warmor_ucp",
+  "warbornrenewed:warmor_white"
+ ],
+ "material": "minecraft:brown_dye",
+ "result": {
+  "id": "warbornrenewed:warmor_multicam"
+ },
+ "group": "camo_warmor"
+}

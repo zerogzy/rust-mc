@@ -130,8 +130,9 @@ pub fn reset_bind(o: &mut Options, k: &KeyMapping) {
 }
 
 fn sync_one(o: &Options, k: &KeyMapping) {
-    let code = if let Bind::Key(c) = bind_of(o, k) { hid_code(c) } else { modapi::client::KEY_UNBOUND };
-    k.set_bound(code, modifier_of(o, k));
+    let b = bind_of(o, k);
+    let code = if let Bind::Key(c) = b { hid_code(c) } else { modapi::client::KEY_UNBOUND };
+    k.set_bound(code, modifier_of(o, k), b == Bind::None);
 }
 
 /// 告诉每个按键现在绑着什么，`KeyMapping::matches` 用。界面收到按键之前调。
@@ -235,15 +236,6 @@ pub fn release_all(content: &ClientContent) {
     for k in content.keys() {
         k.release();
     }
-}
-
-/// 遗留：Carry On 的逻辑迁成模组以后删（openspec 变更 mod-client-render，design.md D7）。
-/// Carry On 的按键（名字 `key.carry.desc`）绑着键时返回它按着没有；解绑了、或者没有这个按键时返回 None，
-/// 搬起时改看玩家是不是在潜行（照 `CarryOnCommonClient#checkForKeybinds`：`isUnbound` 时看 `isShiftKeyDown`）。
-/// 引擎按名字找一个模组的按键是反着依赖，只因为搬运的逻辑还没迁。
-pub fn carry_key_down(o: &Options, content: &ClientContent) -> Option<bool> {
-    let k = content.keys().iter().find(|k| k.name() == "key.carry.desc")?;
-    (bind_of(o, k) != Bind::None).then(|| k.is_down())
 }
 
 #[cfg(test)]

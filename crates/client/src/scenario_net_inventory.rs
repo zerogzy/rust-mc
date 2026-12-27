@@ -11,7 +11,6 @@ use crate::camera::Controller;
 use crate::replica::inventory::{Items, Screen};
 use crate::testkit::Flat;
 use ::game::access::{EditWorld, edit};
-use ::game::curio::COUNT;
 use ::game::inventory::Inventory;
 use ::game::menu::{Container, ContainerInput, SlotRef};
 use ::game::{Action, Game};
@@ -43,7 +42,7 @@ fn same(got: (&Inventory, &Container), want: (&Inventory, &Container), when: &st
     let ((inv, menu), (inv2, menu2)) = (got, want);
     assert_eq!(inv.items, inv2.items, "{when}：背包 36 格");
     assert_eq!((inv.armor, inv.offhand), (inv2.armor, inv2.offhand), "{when}：护甲和副手");
-    assert_eq!(inv.curios.slots, inv2.curios.slots, "{when}：饰品栏");
+    assert_eq!(inv.extra.slots, inv2.extra.slots, "{when}：饰品栏");
     assert_eq!(inv.selected, inv2.selected, "{when}：选中的快捷栏格子");
     assert_eq!(inv.carried, inv2.carried, "{when}：鼠标上的");
     assert_eq!((menu.id, menu.menu, menu.state), (menu2.id, menu2.menu, menu2.state), "{when}：开着的是哪个容器");
@@ -72,7 +71,7 @@ struct Snap {
 fn snap(r: &Items) -> Snap {
     let i = &r.inv;
     Snap {
-        own: i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.craft).chain(&i.curios.slots).copied().collect(),
+        own: i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.craft).chain(&i.extra.slots).copied().collect(),
         selected: i.selected,
         pop: i.pop,
         id: r.menu.id,
@@ -97,7 +96,10 @@ impl Stage {
     fn new() -> Self {
         let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         c.game.time.set(6000.0);
-        c.game.inv = Default::default();
+        // 装着饰品栏
+        c.game.lv.set_hooks(crate::testkit::curios());
+        c.game.inv = crate::testkit::curios_inv();
+        c.replica.inventory.install_slots(c.game.inv.extra.table());
         c.game.open_own();
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut s = Self { c, w: Flat::default(), fx };
@@ -325,7 +327,7 @@ fn 写进影子() {
     s.left(SlotRef::Box(26));
     assert_eq!(s.c.game.inv.carried, st("coal", 5), "前提：鼠标上有东西");
 
-    let mut far = Game { guns: crate::curio::gun_fits, ..Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival) };
+    let mut far = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     let mut nothing = Flat::default();
     let into = |s: &mut Stage, far: &mut Game, nothing: &mut Flat, when: &str| {
         s.c.replica.inventory.shadow(far, &s.c.replica.items);
@@ -509,6 +511,8 @@ fn 坏的包不改副本() {
     let id = s.c.replica.inventory.menu.id;
     let state = world::id_of("chest").unwrap();
     let before = snap(&s.c.replica.inventory);
+    let count = s.c.replica.inventory.inv.extra.slots.len();
+    assert!(count > 0, "前提：有饰品栏");
     let stone = || ItemStack::new(st("stone", 1).unwrap().id, 1);
 
     // 打开时带的数据：少一截的、没有这种容器的、不是方块的、格子编号越界的
@@ -519,7 +523,7 @@ fn 坏的包不改副本() {
     odd[0] = 200;
     bad.push(("第 200 种容器".into(), odd));
     bad.push(("没有的方块".into(), write_menu(&menu, world::BlockId::MAX, &[]).unwrap()));
-    for r in [SlotRef::Inv(36), SlotRef::Armor(4), SlotRef::Craft(9), SlotRef::Box(MAX_CONTAINER_SLOTS), SlotRef::Curio(COUNT)] {
+    for r in [SlotRef::Inv(36), SlotRef::Armor(4), SlotRef::Craft(9), SlotRef::Box(MAX_CONTAINER_SLOTS), SlotRef::Extra(count)] {
         bad.push((format!("{r:?}"), write_menu(&menu, state, &[r]).unwrap()));
     }
     for (what, data) in bad {
@@ -536,7 +540,7 @@ fn 坏的包不改副本() {
         s.deliver(ClientboundContainerSetData { container_id: id, id: k, value: 7 });
         assert_eq!(snap(&s.c.replica.inventory), before, "第 {k} 个数值");
     }
-    for slot in [41, 63, 64 + COUNT as i32, -1, i32::MAX, i32::MIN] {
+    for slot in [41, 63, 64 + count as i32, -1, i32::MAX, i32::MIN] {
         s.deliver(ClientboundSetPlayerInventory { slot, contents: stone() });
         assert_eq!(snap(&s.c.replica.inventory), before, "背包第 {slot} 格");
     }

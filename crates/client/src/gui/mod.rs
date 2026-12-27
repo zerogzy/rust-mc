@@ -11,13 +11,14 @@ pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
 pub mod icons;
-pub mod jei;
 pub mod menu;
 pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
+pub mod overlay;
 pub mod preview;
+mod item_preview;
 pub mod raster;
 pub mod recipe_book;
 pub mod screen;
@@ -101,8 +102,6 @@ pub struct Gui {
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
-    /// 物品列表和配方查看；画的时候暂时拿出去。
-    pub jei: Option<jei::Jei>,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -132,6 +131,10 @@ pub struct Gui {
     pub mod_mouse_held: Option<u8>,
     /// 这次滚轮内置界面用掉没有（滚轮的之后事件用，mod-client-events D4）。
     pub wheel_used: bool,
+    /// 模组画的地图物品放在图集哪。
+    pub maps: crate::things::Maps,
+    /// 模组画的立体预览（[`item_preview`]）：控件的名字 → 边长、在图集里的位置。
+    pub previews: std::collections::HashMap<String, (u32, atlas::Rect)>,
 }
 
 /// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
@@ -190,7 +193,6 @@ impl Gui {
             shift: false,
             ctrl: false,
             screen: None,
-            jei: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
             scale: 1,
@@ -206,6 +208,8 @@ impl Gui {
             mod_hooks: None,
             mod_mouse_held: None,
             wheel_used: false,
+            maps: Default::default(),
+            previews: Default::default(),
         };
         g.load_lang(lang);
         g
@@ -253,24 +257,14 @@ impl Gui {
         for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("backpack_lang.json", "精妙背包"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
-        let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
         let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
-        let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
-            let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
-            lang.extend(own);
-        }
-        // ParCool 的死亡消息（摩擦烧伤）
-        let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
-        lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
+        let own: HashMap<String, String> = serde_json::from_str(guns).expect("自带的文字坏了");
+        lang.extend(own);
         self.lang = Arc::new(lang);
-        if let Some(j) = &mut self.jei {
-            j.forget_names();
-        }
     }
 
     /// 所有语言：(代码, "名字 (地区)")，按代码排（资源索引的 pack.mcmeta）。
@@ -395,6 +389,13 @@ impl Gui {
         r
     }
 
+    /// 测试里没有原版 jar 时，给一张纯白的贴图。
+    #[cfg(test)]
+    pub(crate) fn stub_tex(&mut self, name: &str, w: u32, h: u32) {
+        let r = self.atlas.add_raw(w, h, vec![255; (w * h * 4) as usize]);
+        self.sprites.insert(name.into(), Some(r));
+    }
+
     /// 资源包换了：读过的界面贴图、位图字、语言都重读。大小没变的贴图留在图集原来的地方——好些界面自己记着位置。
     pub fn reload(&mut self, lang: &str) {
         for (name, old) in std::mem::take(&mut self.sprites) {
@@ -422,12 +423,7 @@ impl Gui {
     /// 读一张界面贴图。
     fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
-        let img = name.strip_prefix("jei/").and_then(jei::png);
-        let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
-        let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
-        let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
-        let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
-        let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
+        let img = name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok());
         let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
         let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
         // 暗角贴图的深浅写在颜色里（原版用乘的混合），界面只会按透明度盖：挪到透明度上
@@ -517,8 +513,8 @@ impl Gui {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
-        } else if sim::backpack::is_backpack(s.id) {
-            self.icons.backpack(s.id, s.tag, self.scale, &mut self.atlas)
+        } else if let Some(look) = crate::blockitem::look_of(&s, false) {
+            self.icons.modded(&s, &look, self.scale, &mut self.atlas)
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
         };
@@ -568,17 +564,6 @@ impl Gui {
         }
     }
 
-    /// 指着蜂箱时准星下面的三行（BeeHiveTargetHudMixin）。
-    pub fn hive_care(&mut self, cv: &mut Canvas, [bees, honey, ration]: [u32; 3]) {
-        let y = (self.size.1 / 2.0).floor() + 14.0;
-        let rows = [("bee_count", bees, WHITE), ("bee_honey", honey, WHITE), ("bee_colony_hunger", ration, hunger_color(ration, 5))];
-        for (k, (key, n, c)) in rows.into_iter().enumerate() {
-            let s = self.fill(&format!("farm.gui.{key}"), &[&n.to_string()]);
-            let w = self.text_width(&s);
-            self.text(cv, &s, (self.size.0 / 2.0).floor() - (w / 2.0).floor(), y + k as f32 * 12.0, c, true);
-        }
-    }
-
     /// 语言文件里的一句，按顺序填上参数（%s、%1$s）。
     pub fn fill(&self, key: &str, args: &[&str]) -> String {
         let mut s = self.tr(key);
@@ -599,6 +584,7 @@ impl Gui {
     }
 
     /// 排一条头一次的提示。字多的多留一会。
+    #[allow(dead_code)] // 眼下只有场景测试用：头一次遇到的事的提示随农夫琐事搬走了
     pub fn tip(&mut self, key: &str) {
         let s = self.tr(key);
         let ticks = 80 + s.chars().count() as i32 * 3;
@@ -719,20 +705,6 @@ pub static PULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(
 pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
-
-/// 精妙背包的外观，和 [`PACKS`] 一起更新。只有画面一侧用，世界里的是 `Level::pack_looks`。
-static PACK_LOOKS: std::sync::RwLock<Vec<sim::backpack::Look>> = std::sync::RwLock::new(Vec::new());
-
-pub fn show_looks(looks: &[sim::backpack::Look]) {
-    if *PACK_LOOKS.read().unwrap() != looks {
-        *PACK_LOOKS.write().unwrap() = looks.to_vec();
-    }
-}
-
-/// 背包物品画成什么样。
-pub fn pack_look(tag: u32) -> sim::backpack::Look {
-    sim::backpack::look(&PACK_LOOKS.read().unwrap(), tag)
-}
 
 /// 物品的烧烤数据（串、调料瓶、热菜）。
 pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {

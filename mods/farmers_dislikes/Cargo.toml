@@ -1,0 +1,22 @@
+[package]
+name = "farmers_dislikes"
+version.workspace = true
+edition.workspace = true
+
+# 农夫琐事2（Farmers Dislikes）的移植（openspec 变更 farmers-dislikes-mod）。只依赖 modapi。
+# 贴图、声音、模型、文字在 assets/，配方、掉落、标签在 data/。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+serde.workspace = true
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+world = { workspace = true }
+glam = { workspace = true }
+modjar = { workspace = true }
+# 动物、夜里、牧羊要在整局游戏里跑
+game = { path = "../../crates/game" }
+# 「默认不装」照游戏默认的启动装模组
+modlist = { path = "../../crates/modlist" }

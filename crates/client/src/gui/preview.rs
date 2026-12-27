@@ -22,8 +22,7 @@ fn geo_texture(path: &str) -> Option<std::sync::Arc<(u32, u32, Vec<u8>)>> {
     let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
     c.entry(path.to_string())
         .or_insert_with(|| {
-            let png = assets::extra(path)?;
-            let img = assets::decode_png(png).ok()?;
+            let img = assets::decode_png(&crate::guns::look::file(path)?).ok()?;
             Some(Arc::new((img.width, img.height, img.pixels)))
         })
         .clone()
@@ -49,7 +48,7 @@ impl Preview {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<world::BlockId>, gear: crate::curio::Gear, skin: Option<&crate::skins::Wardrobe>) {
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, b: [f32; 4], size: f32, mouse: (f32, f32), player: &Player, held: Option<sim::item::Stack>, gear: crate::curio::Gear, skin: Option<&crate::skins::Wardrobe>) {
         let Some(skin) = skin else { return };
         let scale = gui.scale as f32;
         let (w, h) = (((b[2] - b[0]) * scale) as u32, ((b[3] - b[1]) * scale) as u32);
@@ -69,7 +68,7 @@ impl Preview {
         p.x_rot = -ya * 20.0;
         p.gliding = 0;
         let mut verts = crate::blockitem::Verts::default();
-        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held.map(|id| (id, 0)), None, gear, [1.0, 1.0], 0.0, false, &crate::modworld::ModRender::none());
+        crate::player_model::build(&mut verts, &p, 1.0, DVec3::ZERO, crate::player_model::Show::All, 0.0, held, None, gear, [1.0, 1.0], 0.0, false, &crate::modworld::ModRender::none());
         let k = scale * size;
         let rot = Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_rotation_x((ya * 20.0).to_radians());
         let m = Mat4::from_translation(Vec3::new(w as f32 / 2.0, h as f32 / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(k, k, -k)) * Mat4::from_translation(Vec3::new(0.0, 1.8 / 2.0 + 0.0625, 0.0)) * rot;
@@ -98,7 +97,7 @@ impl Preview {
                 r.tri(&t, vs[0], vs[1], vs[2], k * 3 >= solid);
             }
         }
-        // WarBorn 护甲（GeckoLib 模型）：每根骨头的四边形按骨头矩阵摆好，贴自己的图
+        // 身上的 GeckoLib 模型：每根骨头的四边形按骨头矩阵摆好，贴自己的图
         for g in &verts.geos {
             let Some(t) = g.look.path.as_deref().and_then(geo_texture) else { continue };
             let t = Texture { w: t.0, h: t.1, px: &t.2 };

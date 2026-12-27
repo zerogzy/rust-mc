@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-pub mod backpack;
 pub mod biome;
 pub mod biome_edits;
 pub mod blocks;
@@ -14,6 +13,7 @@ pub mod climate;
 pub mod extra;
 pub mod farm;
 pub mod fast;
+pub mod flat;
 pub mod furniture;
 pub mod generated;
 pub mod generator;
@@ -21,6 +21,7 @@ pub mod height;
 pub mod food;
 pub mod tech;
 mod pack;
+pub mod growing;
 pub mod guns;
 pub mod id;
 mod legacy;
@@ -30,9 +31,10 @@ pub mod log;
 pub mod lod;
 pub mod mesh;
 pub mod mesher;
-pub mod ore;
+pub mod old;
 pub mod section;
 pub mod seed;
+pub mod sketch;
 pub mod terrain_gen;
 pub mod tint;
 pub mod trees;
@@ -40,7 +42,6 @@ pub mod turn;
 pub mod vanilla;
 pub mod visual;
 pub mod wire;
-pub mod warborn;
 pub mod stream;
 pub mod swap;
 pub mod worldgen;
@@ -89,7 +90,7 @@ pub struct Column {
     pub sections: [Option<SectionBlocks>; SECTIONS_PER_COLUMN],
     /// 世界从哪一层到哪一层。
     pub height: LevelHeight,
-    /// 这一列和周围 8 列的地面高度，放矿用（ore.rs）。None = 地下没有矿。
+    /// 这一列和周围 8 列的地面高度，按离地深度放矿用（[`worldgen::bands::BandOres`]）。None = 地下没有矿。
     pub tops: Option<[i16; 9]>,
     /// 模组的地物：挖开地底时接着放（worldgen）。None = 没有模组加地物。
     pub mods: Option<Arc<worldgen::ColumnMods>>,

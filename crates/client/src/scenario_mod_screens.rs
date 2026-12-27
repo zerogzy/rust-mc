@@ -7,7 +7,7 @@ use modapi::Prio;
 use modapi::client::GuiGraphics;
 use modapi::client::event::{ClientBus, ClientEvents, KeyPressedPre, ScreenKey};
 use modapi::client::key::KeyInput;
-use modapi::client::screen::{Screen, ScreenCtx, Widget, WidgetKind};
+use modapi::client::screen::{InventoryKey, Screen, ScreenCtx, Widget, WidgetKind};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use winit::keyboard::KeyCode;
@@ -29,13 +29,15 @@ struct Rec {
     /// “颜色”的回调收到的值。
     colors: Mutex<Vec<&'static str>>,
     keys: Mutex<Vec<KeyInput>>,
+    /// 每次按键绑着的物品栏动作。
+    acts: Mutex<Vec<Option<InventoryKey>>>,
     ticks: AtomicU32,
     removed: AtomicU32,
 }
 
 impl Rec {
     const fn new() -> Self {
-        Self { init: Mutex::new(Vec::new()), pressed: AtomicU32::new(0), colors: Mutex::new(Vec::new()), keys: Mutex::new(Vec::new()), ticks: AtomicU32::new(0), removed: AtomicU32::new(0) }
+        Self { init: Mutex::new(Vec::new()), pressed: AtomicU32::new(0), colors: Mutex::new(Vec::new()), keys: Mutex::new(Vec::new()), acts: Mutex::new(Vec::new()), ticks: AtomicU32::new(0), removed: AtomicU32::new(0) }
     }
 
     fn init(&self) -> Vec<(i32, i32)> {
@@ -71,11 +73,13 @@ struct Panel {
     pauses: bool,
     /// 自己画不画色块。
     mark: bool,
+    /// 底纹自己画。
+    bare: bool,
 }
 
 impl Panel {
     fn new(rec: &'static Rec) -> Self {
-        Self { rec, active: true, esc_closes: true, pauses: true, mark: false }
+        Self { rec, active: true, esc_closes: true, pauses: true, mark: false, bare: false }
     }
 }
 
@@ -105,7 +109,8 @@ impl Screen for Panel {
         self.rec.ticks.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn key_pressed(&mut self, key: &KeyInput, _cx: &mut ScreenCtx) -> bool {
+    fn key_pressed(&mut self, key: &KeyInput, cx: &mut ScreenCtx) -> bool {
+        self.rec.acts.lock().unwrap().push(cx.inventory_key);
         self.rec.keys.lock().unwrap().push(*key);
         true
     }
@@ -116,6 +121,10 @@ impl Screen for Panel {
 
     fn is_pause_screen(&self) -> bool {
         self.pauses
+    }
+
+    fn draws_background(&self) -> bool {
+        self.bare
     }
 
     fn should_close_on_esc(&self) -> bool {
@@ -379,6 +388,34 @@ fn own_drawing_is_above_widgets() {
         let last = *inside.last().unwrap_or_else(|| panic!("“{name}”应画出来"));
         assert!(marks[0] > last, "色块（第 {} 个四边形）应排在“{name}”（最后是第 {last} 个）之后", marks[0]);
     }
+}
+
+/// mod-screens / 自己画格子的界面 / 自己画底纹
+#[test]
+fn screen_draws_its_own_background() {
+    static REC: Rec = Rec::new();
+    let drawn = |bare| {
+        let mut s = world_with(Panel { mark: true, bare, ..Panel::new(&REC) });
+        s.g.stub_tex("gui/inworld_menu_background", 16, 16);
+        quads(&s.draw())
+    };
+    // 底纹是一块块平铺的：看四个角上盖没盖着
+    let corners = |q: &[[f32; 4]]| [(1.0, 1.0), (426.0, 1.0), (1.0, 239.0), (426.0, 239.0)].map(|(x, y)| q.iter().any(|r| r[0] <= x && r[1] <= y && r[2] >= x && r[3] >= y));
+    assert_eq!(corners(&drawn(false)), [true; 4], "前提：平常先铺一层盖住整个画面的底纹");
+    assert_eq!(corners(&drawn(true)), [false; 4], "说了自己画就不铺");
+}
+
+/// mod-screens / 自己画格子的界面 / 改过的键也认得
+#[test]
+fn inventory_keys_follow_the_bindings() {
+    static REC: Rec = Rec::new();
+    let mut s = world_with(Panel::new(&REC));
+    s.o.set_bind(crate::options::Act::Hotbar3, crate::options::Bind::Key(KeyCode::KeyR));
+    for c in [KeyCode::KeyR, KeyCode::Digit3, KeyCode::KeyE, KeyCode::KeyQ, KeyCode::KeyF, KeyCode::Digit1] {
+        s.key(c, None);
+    }
+    use InventoryKey::{Drop, Hotbar, Inventory, SwapOffhand};
+    assert_eq!(*REC.acts.lock().unwrap(), [Some(Hotbar(2)), None, Some(Inventory), Some(Drop), Some(SwapOffhand), Some(Hotbar(0))]);
 }
 
 /// mod-screens / 界面自己画和处理输入 / 收到按键

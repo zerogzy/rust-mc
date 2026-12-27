@@ -178,7 +178,7 @@ fn 按住的生物姿势不变() {
 fn 世界停住时生物不动() {
     let mut s = Stage::new();
     for i in 0..12 {
-        s.spawn(Kind::Rat, DVec3::new(i as f64 - 6.0, 64.0, 7.0));
+        s.spawn(Kind::Chicken, DVec3::new(i as f64 - 6.0, 64.0, 7.0));
     }
     let moving = |s: &Stage| s.c.replica.entities.mobs().iter().filter(|m| m.pos != m.old && m.stride > 0.1).count();
     for _ in 0..200 {
@@ -326,30 +326,6 @@ fn 世界停住时掉落物不动() {
         s.tick();
         s.same_items(&format!("接着走第 {t} 刻"));
     }
-}
-
-// embedded-server / 画实体不读权威世界（牛身下的奶桶）
-#[test]
-fn 奶桶() {
-    let mut s = Stage::new();
-    s.c.game.mobs.pails.push(sim::mob::farm::Pail::new(DVec3::new(6.5, 66.0, 6.5), 2));
-    let same = |s: &Stage, when: &str| {
-        let list = |l: &[sim::mob::farm::Pail]| l.iter().map(|p| (p.id, p.milk, p.spilt, p.pos.y)).collect::<Vec<_>>();
-        let (a, b) = (list(s.c.replica.entities.pails()), list(&s.c.game.mobs.pails));
-        assert!(a.len() == 1 && a[0].0 == b[0].0 && (a[0].1, a[0].2) == (b[0].1, b[0].2) && (a[0].3 - b[0].3).abs() < 1e-6, "{when}：{a:?} 和 {b:?}");
-    };
-    for t in 0..30 {
-        s.tick();
-        same(&s, &format!("落地第 {t} 刻"));
-    }
-    (s.c.game.mobs.pails[0].milk, s.c.game.mobs.pails[0].spilt) = (0, 1);
-    for t in 0..10 {
-        s.tick();
-        same(&s, &format!("踢翻第 {t} 刻"));
-    }
-    s.c.game.mobs.pails.clear();
-    s.tick();
-    assert!(s.c.replica.entities.pails().is_empty());
 }
 
 // embedded-server / 生物由包更新 / 出现和消失（整群换掉、编号从头数，按住以后又摆了姿势：测试视图都这么摆场景）

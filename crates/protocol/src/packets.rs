@@ -54,6 +54,99 @@ pub struct ServerboundKey {
     pub challenge: Vec<u8>,
 }
 
+/// 要客户端装一个资源包，照 `ClientboundResourcePackPushPacket`。只在配置阶段有。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourcePackPush {
+    pub id: Uuid,
+    pub url: String,
+    /// SHA-1，十六进制；空的是没给。
+    pub hash: String,
+    /// 不装就不让进。
+    pub required: bool,
+    /// 服务器写给玩家看的。
+    pub prompt: Option<Component>,
+}
+
+/// 客户端对资源包的回答，照 `ServerboundResourcePackPacket`。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourcePackResponse {
+    pub id: Uuid,
+    pub action: ResourcePackAction,
+}
+
+/// 编号就是次序，照 `ServerboundResourcePackPacket.Action`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourcePackAction {
+    SuccessfullyLoaded,
+    Declined,
+    FailedDownload,
+    Accepted,
+    Downloaded,
+    InvalidUrl,
+    FailedReload,
+    Discarded,
+}
+
+impl ResourcePackAction {
+    const ALL: [Self; 8] = [
+        Self::SuccessfullyLoaded,
+        Self::Declined,
+        Self::FailedDownload,
+        Self::Accepted,
+        Self::Downloaded,
+        Self::InvalidUrl,
+        Self::FailedReload,
+        Self::Discarded,
+    ];
+
+    /// 后面不会再有别的回答了。
+    pub fn is_terminal(self) -> bool {
+        !matches!(self, Self::Accepted | Self::Downloaded)
+    }
+}
+
+/// 照 `ClientboundResourcePackPushPacket.MAX_HASH_LENGTH`。
+const MAX_PACK_HASH: usize = 40;
+
+fn resource_pack_push() -> impl StreamCodec<Value = ResourcePackPush> {
+    let prompt = Arc::new(optional(COMPONENT));
+    let read = prompt.clone();
+    of(
+        move |o, v: &ResourcePackPush| {
+            UUID.encode(o, &v.id)?;
+            o.write_utf(&v.url)?;
+            o.write_utf_max(&v.hash, MAX_PACK_HASH)?;
+            o.write_bool(v.required);
+            prompt.encode(o, &v.prompt)
+        },
+        move |i| {
+            Ok(ResourcePackPush {
+                id: UUID.decode(i)?,
+                url: i.read_utf()?,
+                hash: i.read_utf_max(MAX_PACK_HASH)?,
+                required: i.read_bool()?,
+                prompt: read.decode(i)?,
+            })
+        },
+    )
+}
+
+fn resource_pack_response() -> impl StreamCodec<Value = ResourcePackResponse> {
+    of(
+        |o, v: &ResourcePackResponse| {
+            UUID.encode(o, &v.id)?;
+            o.write_var_int(v.action as i32);
+            Ok(())
+        },
+        |i| {
+            let id = UUID.decode(i)?;
+            let n = i.read_var_int()?;
+            let action = usize::try_from(n).ok().and_then(|n| ResourcePackAction::ALL.get(n)).copied();
+            Ok(ResourcePackResponse { id, action: action.ok_or_else(|| CodecError(format!("没有第 {n} 种资源包的回答")))? })
+        },
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginAcknowledged;
 
@@ -557,7 +650,8 @@ impl Protocols {
             .add_packet("minecraft:brand", brand(), CONTROL)
             .add_packet("neoforge:register", modded_network_reply(), CONTROL)
             .add_packet("neoforge:frozen_registry_sync_completed", unit(FrozenRegistrySyncCompleted), CONTROL)
-            .add_packet("neoforge:feature_flag_acknowledge", unit(FeatureFlagAcknowledge), CONTROL);
+            .add_packet("neoforge:feature_flag_acknowledge", unit(FeatureFlagAcknowledge), CONTROL)
+            .add_packet("minecraft:resource_pack", resource_pack_response(), CONTROL);
         let bulk = CONTROL.compress();
         let config_out = payload(new(Configuration, Clientbound), Configuration, CONTROL)
             .add_packet("minecraft:disconnect", disconnect(), CONTROL)
@@ -578,7 +672,8 @@ impl Protocols {
             .add_packet_sized("neoforge:frozen_registry", frozen_registry(), bulk, |r| r.snapshot.ids.len() * 32)
             .add_packet("neoforge:frozen_registry_sync_completed", unit(FrozenRegistrySyncCompleted), CONTROL)
             .add_packet_sized("neoforge:config_file", config_file(), bulk, |c| c.contents.len())
-            .add_packet("neoforge:feature_flags", list(IDENTIFIER).map(FeatureFlagData, |f| f.0.clone()), CONTROL);
+            .add_packet("neoforge:feature_flags", list(IDENTIFIER).map(FeatureFlagData, |f| f.0.clone()), CONTROL)
+            .add_packet("minecraft:resource_pack_push", resource_pack_push(), CONTROL);
 
         let modded = PacketSpec::on(PacketChannel::Payload);
         // 客户端发的和它的动作走一条通道：先换快捷栏再发消息的，到了也是这个次序（原版只有一条连接，本来就是）

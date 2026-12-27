@@ -7,6 +7,8 @@ pub mod chat;
 pub mod chunk;
 pub mod commands;
 pub mod cracks;
+pub mod dialog;
+pub mod display;
 pub mod effects;
 pub mod entity;
 pub mod generator;
@@ -20,6 +22,7 @@ pub mod object;
 pub mod own;
 pub mod player;
 pub mod position;
+pub mod waypoint;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
@@ -28,19 +31,27 @@ use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
+use protocol::game::misc::ClientboundSetCamera;
+use protocol::game::motion::Poses;
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received, RegistryAccess};
 use server::Server;
 use server::payloads::Down;
+use sim::commands::EntityId;
 use sim::uses::Menu;
+use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    /// 各实体上次发来在哪：网络上的只说差多少。
+    pub(crate) poses: Poses,
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
+    /// 命令的展示实体和后处理效果。展示实体单人还是直接读引擎，联机时用 [`display::Display::shadow`]。
+    pub display: display::Display,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -64,9 +75,11 @@ pub struct Replica {
     /// CC 电脑的屏幕。单人没有人发。
     pub screens: cc::Screens,
     pub own: own::Own,
-    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
-    pub reverted: Vec<::game::effortless::Reverted>,
     pub hud: hud::Hud,
+    pub dialogs: dialog::Dialogs,
+    pub waypoints: waypoint::Waypoints,
+    /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
+    pub camera: Option<EntityId>,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -86,14 +99,19 @@ impl Replica {
             ClientEvent::Packet(p) => self.packet(&p),
             ClientEvent::Bundle(list) => list.iter().for_each(|p| self.packet(p)),
             // 重新进配置阶段以后服务端会从头发一遍
-            ClientEvent::Joined { .. } => {
+            ClientEvent::Joined { registries, .. } => {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
+                self.poses.clear();
                 self.objects = Default::default();
+                self.display.reset();
                 self.cracks.clear();
                 self.maps.clear();
                 self.hud = Default::default();
+                self.waypoints = Default::default();
+                self.camera = None;
+                self.joined(&registries);
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -101,6 +119,11 @@ impl Replica {
                 self.lost = Some(reason);
             }
         }
+    }
+
+    /// 进了游戏阶段，配置阶段收到的是这些。
+    pub fn joined(&mut self, registries: &RegistryAccess) {
+        self.dialogs = dialog::Dialogs::new(server::sync::dialog::joined(registries));
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -120,13 +143,22 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
+        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+        let p = moved.as_ref().unwrap_or(p);
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
         if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+            return;
+        }
+        if self.dialogs.packet(p) || self.waypoints.packet(p) {
+            return;
+        }
+        if let Some(c) = p.get::<ClientboundSetCamera>() {
+            self.camera = server::sync::entity::who(c.camera_id);
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
@@ -153,8 +185,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
-        Down::Hidden(h) => to.inventory.inv.curios.hidden = h,
-        Down::Reverted(r) => to.reverted.push(r),
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::Screen(s) => to.screens.0.push(s),
     }
 }
@@ -178,6 +209,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);
     }
+    if let Some(a) = to.chunk.ask.take() {
+        let _ = connection.send(a);
+    }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()
     {
@@ -189,8 +223,11 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
 pub struct Local {
     pub server: Server,
     pub connection: ClientConnection,
-    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
+    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。单人的服务端在自己的
+    /// 线程上时也是。
     pub remote: bool,
+    /// 单人的服务端在自己的线程上（openspec 变更 server-thread），`remote` 也是 true。
+    pub beside: Option<crate::beside::Beside>,
     /// 有局域网来客时：自己周围的那一片，来客各自的视野（openspec 变更 lan-guests）。没有来客时加载着的都是自己的。
     near: Option<View>,
     guests: Vec<(u32, View)>,
@@ -203,7 +240,7 @@ pub struct Local {
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
+        Ok(Local { server, connection, remote: false, beside: None, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
     }
 
     /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
@@ -245,6 +282,10 @@ impl Local {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            // 同进程的服务端自己从队列里取
+            if self.beside.is_some() {
+                return;
+            }
             for (kind, value) in game.lv.hooks.take_payloads_to_server() {
                 server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
             }
@@ -280,6 +321,8 @@ impl Local {
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
         to.own.apply(&mut game.player);
+        // 影子自己的 `allow_commands` 不算数
+        game.op = Some(to.own.level);
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
         game.lv.border.clone_from(&to.level.border);
@@ -351,11 +394,16 @@ impl Local {
         server::payloads::send_gun(self.connection.handle(), a);
     }
 
-    /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。
+    /// 展示框、落沙、展示实体这些。联机时世界在服务器上，把收到的放进影子，画面和准星从那里读。
     fn objects(&self, ticked: bool, game: &mut Game, to: &mut Replica) {
         to.objects.settle(ticked);
+        to.display.settle(ticked);
+        if ticked && to.level.tick_rate.runs() && to.objects.flash() {
+            to.level.weather.flash = 2;
+        }
         if self.remote {
             to.objects.shadow(&mut game.lv);
+            to.display.shadow(&mut game.cmd.engine);
         }
     }
 }

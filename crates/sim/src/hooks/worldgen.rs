@@ -57,6 +57,9 @@ impl BiomeLookup for Overworld<'_> {
     fn is_in(&self, tag: &str) -> bool {
         self.0.is_in_with(tag, &["minecraft:is_overworld"])
     }
+    fn band(&self) -> Band {
+        self.0.band
+    }
     fn entity(&self, id: &str) -> Option<EntityKey> {
         self.0.entity(id)
     }

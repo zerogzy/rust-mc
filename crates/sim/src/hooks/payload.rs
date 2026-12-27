@@ -173,7 +173,8 @@ impl<T: Send + Sync + 'static> Payload<T> {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Player(player.name.clone()), Arc::new(value)));
     }
 
-    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）。
+    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）；在 `PlayerTick` 和它交出的
+    /// `Cmd::Edit` 里是发给这个玩家。
     pub fn reply(&self, value: T) {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Sender, Arc::new(value)));
     }
@@ -266,7 +267,7 @@ impl Hooks {
 }
 
 /// 处理器 panic 时写"处理消息 `<名字>` 时出错"（名字的命名空间就是注册它的模组），像事件处理器那样；panic 照样往上传。
-struct Blame(Identifier);
+pub(super) struct Blame(pub(super) Identifier);
 
 impl Drop for Blame {
     fn drop(&mut self) {

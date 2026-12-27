@@ -3,7 +3,7 @@
 //! 换的次序：后台把贴图和外观烘焙好 → 停下派网格任务，等在途的收完 → 一帧里把外观表、显卡上的贴图、
 //! 界面图标全部换掉，网格从头做。网格里存的是外观的编号，新旧混在一起会画错，所以要先等收完。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -18,7 +18,7 @@ pub static OTHER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// 放资源包的文件夹。
 pub fn dir() -> PathBuf {
-    OTHER_DIR.get().cloned().unwrap_or_else(|| crate::paths::root().join("run").join("resourcepacks"))
+    OTHER_DIR.get().cloned().unwrap_or_else(|| crate::paths::resource_packs())
 }
 
 /// 设置里的次序补上"默认"（没写就是最下面）；最下面的在最前。
@@ -93,6 +93,8 @@ pub struct Looks {
     pub baked: assets::bake::Baked,
     pub kinds: particles::Kinds,
     pub crosshair: Option<assets::Rgba>,
+    /// 动物的模型和贴图。只有换包时、动物照原版画时才有；启动时另外加载。
+    pub mobs: Option<(crate::mobs::Herd, gfx::MobModels)>,
     pub forcefield: Option<assets::Rgba>,
 }
 
@@ -119,10 +121,14 @@ impl Looks {
         // 命令放的粒子（mod-effects-particles D10）
         let defs = particles::definitions(jar, &crate::hooks::shared());
         extra.extend(particles::textures(&defs, &extra));
-        let baked = assets::bake::bake_with_fluids(jar, &extra, &crate::fluid_play::sprites)?;
+        if let Some(m) = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()) {
+            world::visual::set_modded(m.names().to_vec());
+        }
+        let look = modapi::client::foliage::FoliageLook::of(&crate::hooks::shared());
+        let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
-        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), forcefield: jar.texture("misc/forcefield").ok() })
+        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), forcefield: jar.texture("misc/forcefield").ok(), mobs: None })
     }
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。
@@ -170,6 +176,9 @@ pub struct Swap {
     chosen: Arc<Selection>,
     /// 烘焙的时候又改了选择。
     again: bool,
+    /// 要装的服务器的包在哪；装得上的话是哪个，叠在玩家选的上面。
+    wanted: Option<PathBuf>,
+    server: Option<Arc<Pack>>,
     start: Option<Instant>,
     /// 换完几次了，上一次从点完成到换上用了多少毫秒（视图用）。
     pub done: u32,
@@ -188,7 +197,10 @@ impl Swap {
         self.job = Some(std::thread::spawn(move || {
             let path = jar.ok_or("找不到原版客户端 jar")?;
             let mut jar = assets::Jar::open(&path).map_err(|e| e.0)?.with_packs(chosen);
-            Looks::bake(&mut jar).map_err(|e| e.0)
+            let mut looks = Looks::bake(&mut jar).map_err(|e| e.0)?;
+            let hooks = crate::hooks::shared();
+            looks.mobs = Some(crate::mobs::Herd::load_from(modapi::client::entity::EntityRenderContent::of(&hooks), Some(&mut jar)));
+            Ok(looks)
         }));
     }
 
@@ -207,7 +219,40 @@ impl App {
             return;
         }
         self.save_options();
-        self.swap_packs(Selection::pick(chosen, &found));
+        self.reload_packs();
+    }
+
+    /// 照设置和服务器要的重新装。
+    fn reload_packs(&mut self) {
+        let mut s = Selection::pick(&top_first(&self.options), &packs::discover(&dir()));
+        s.above.splice(..0, self.swap.server.clone());
+        self.swap_packs(s);
+    }
+
+    /// 每帧一次：进了要装包的服务器就换上，离开就去掉（`DownloadedPackSource`）。
+    pub(crate) fn server_pack_frame(&mut self) {
+        let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut()) else { return };
+        let want = mp.wanted_pack();
+        if want != self.swap.wanted.as_deref() {
+            let had = self.swap.server.take().is_some();
+            self.swap.wanted = want.map(Path::to_path_buf);
+            self.swap.server = want.and_then(|p| match Pack::open(p) {
+                Ok(p) => p.map(Arc::new),
+                Err(e) => {
+                    world::log::warn(format!("服务器的资源包读不了：{e}"));
+                    None
+                }
+            });
+            if had || self.swap.server.is_some() {
+                self.reload_packs();
+            }
+        }
+        if self.swap.wanted.is_some()
+            && !self.swap.busy()
+            && let Some(mp) = self.gui.as_mut().and_then(|g| g.multiplayer.as_mut())
+        {
+            mp.pack_loaded(self.swap.server.is_some());
+        }
     }
 
     fn swap_packs(&mut self, s: Selection) {
@@ -229,6 +274,11 @@ impl App {
                 Ok(l) => self.swap.ready = Some(l),
                 Err(e) if self.swap.chosen.is_empty() => {
                     world::log::warn(format!("重新装载贴图失败，画面照旧：{e}"));
+                }
+                // 只去掉服务器的，玩家自己选的留着（原版全部去掉）
+                Err(e) if self.swap.server.take().is_some() => {
+                    world::log::warn(format!("服务器的资源包换不上：{e}"));
+                    self.reload_packs();
                 }
                 Err(e) => {
                     // Minecraft.rollbackResourcePacks：一个也不选，再来一次
@@ -253,10 +303,16 @@ impl App {
     }
 
     /// 全部换上。
-    fn put_on(&mut self, l: Looks) {
+    fn put_on(&mut self, mut l: Looks) {
         let t = Instant::now();
         let Some(r) = self.renderer.as_mut() else { return };
         self.packs.suspend(r);
+        if let Some((herd, models)) = l.mobs.take() {
+            match r.set_mobs(models) {
+                Ok(()) => self.herd = Some(herd),
+                Err(e) => eprintln!("新的动物贴图传不上显卡，照旧：{e}"),
+            }
+        }
         packs::set_active((*self.swap.chosen).clone());
         let (terrain, animations) = l.install(false);
         self.animations = animations;
@@ -282,7 +338,6 @@ impl App {
         self.fells = Default::default();
         self.fx.world.looks_changed();
         self.tint = crate::tint::ClimateTint::new(self.streamer.terrain());
-        self.map.looks_changed();
         if let Some(g) = self.gui.as_mut() {
             g.icons.set_textures(terrain.layers, terrain.big);
             g.reload(&self.options.language);

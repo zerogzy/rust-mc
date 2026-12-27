@@ -272,11 +272,13 @@ impl App {
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪
             "cows": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Cow && m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
-            // 画面里活着的驯鹿：编号、在哪。编号是服务器的，两个客户端里一样
-            "deer": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Reindeer && m.alive()).map(|m| json!({ "id": m.id, "pos": m.pos.to_array() })).collect::<Vec<_>>(),
+            // 画面里活着的、不用鞍就能骑的（驯鹿）：编号、在哪。编号是服务器的，两个客户端里一样
+            "deer": self.camera.replica.entities.mobs().iter().filter(|m| m.kind.spec().ride && m.alive()).map(|m| json!({ "id": m.id, "pos": m.pos.to_array() })).collect::<Vec<_>>(),
             // 自己骑着哪只；坐骑被服务器拉回过几次
             "ride": g.ride,
             "pulls": self.camera.replica.entities.mounts.pulls(),
+            // 看得到的展示框在哪一格
+            "hung": g.lv.frames.iter().map(|f| f.pos.to_array()).collect::<Vec<_>>(),
             "others": self.accept_others(),
             // 画面里别人挖的裂纹：哪一格、第几阶段
             "cracks": self.camera.replica.cracks.list(None, g.player.pos, gfx::terrain::MAX_CRACKS).into_iter().map(|(p, stage)| (p.to_array(), stage)).collect::<Vec<_>>(),

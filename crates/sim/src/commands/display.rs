@@ -155,6 +155,12 @@ fn mob_range(m: &Mob) -> f64 {
     if m.invisible() { 0.0 } else { m.attribute_value(WAYPOINT_TRANSMIT_RANGE) }
 }
 
+/// 玩家的信号传多远；蹲着、隐身、戴着南瓜或头颅都是 0（`Waypoint.addHideAttribute`）。`hat` 是头上戴的。
+pub fn signal_range(p: &Player, hat: Option<Stack>) -> f64 {
+    let hidden = p.crouching || p.vitals.effects.iter().any(|e| e.0 == Effect::Invisibility) || hat.is_some_and(|s| crate::things::headgear(s.name()));
+    if hidden { 0.0 } else { p.attribute_value(WAYPOINT_TRANSMIT_RANGE) }
+}
+
 impl Commands {
     /// 玩家看得见的血条，按次序。
     pub fn boss_bars(&self) -> impl Iterator<Item = &BossBar> {
@@ -168,13 +174,8 @@ impl Commands {
 
     /// 正在发信号的活物，玩家在前（`ServerWaypointManager.transmitters`）。
     pub(crate) fn transmitters(&mut self, host: &mut dyn Host) -> Vec<EntityId> {
-        // 蹲着、隐身、戴着南瓜或头颅都不发（`Waypoint.addHideAttribute`）
-        let sends = |p: &Player, hat: Option<Stack>| {
-            let hidden = p.crouching || p.vitals.effects.iter().any(|e| e.0 == Effect::Invisibility) || hat.is_some_and(|s| crate::things::headgear(s.name()));
-            !hidden && p.attribute_value(WAYPOINT_TRANSMIT_RANGE) > 0.0
-        };
         let mut v: Vec<EntityId> = host.ids().into_iter().map(EntityId::Player).collect();
-        v.retain(|e| super::entity::on(self, host, *e, |_, host| sends(host.player(), host.slot(super::ARMOR_SLOT))));
+        v.retain(|e| super::entity::on(self, host, *e, |_, host| signal_range(host.player(), host.slot(super::ARMOR_SLOT)) > 0.0));
         v.extend(host.mobs().list.iter().filter(|m| mob_range(m) > 0.0).map(|m| EntityId::Mob(m.id)));
         v
     }
@@ -199,26 +200,30 @@ impl Commands {
             let r = mob_range(m);
             r > 0.0 && (p.mode == GameMode::Spectator || ride != Some(m.id) && m.pos.distance(p.pos) < r.min(receive))
         };
-        mobs.list.iter().filter(seen).map(|m| self.waypoint(m.id)).collect()
+        let point = |m: &Mob| {
+            let (color, style) = self.waypoint_icon(EntityId::Mob(m.id));
+            Waypoint { mob: m.id, color, style }
+        };
+        mobs.list.iter().filter(seen).map(point).collect()
     }
 
-    fn waypoint(&self, mob: u32) -> Waypoint {
-        let id = EntityId::Mob(mob);
+    /// 它在定位栏上的颜色（`0xRRGGBB`）和样式。
+    pub fn waypoint_icon(&self, id: EntityId) -> (u32, String) {
         let icon = self.extra.get(&id).and_then(|c| c.get(ICON)).and_then(Tag::as_compound);
         let own = icon.and_then(|c| c.get("color")).and_then(Tag::as_f64).map(|v| v as i64 as u32 & 0xFF_FFFF);
         // 黑队换成深灰，不然看不见
         let team = || self.team_of(id).and_then(|(_, t)| t.rgb()).map(|c| if c == 0 { 0x30_3030 } else { c });
-        let uuid = || self.uuid_of(id).unwrap_or([mob as i32, 0, 0, 0]).iter().fold(0, |a, b| a ^ b) as u32;
-        Waypoint {
-            mob,
-            color: own.or_else(team).unwrap_or_else(|| bright(uuid())),
-            style: icon.and_then(|c| c.get("style")).and_then(Tag::as_str).map_or_else(|| DEFAULT_STYLE.into(), super::full_id),
-        }
+        let uuid = || {
+            let (EntityId::Player(n) | EntityId::Mob(n) | EntityId::Item(n) | EntityId::Thing(n)) = id;
+            self.uuid_of(id).unwrap_or([n as i32, 0, 0, 0]).iter().fold(0, |a, b| a ^ b) as u32
+        };
+        let color = own.or_else(team).unwrap_or_else(|| bright(uuid()));
+        (color, icon.and_then(|c| c.get("style")).and_then(Tag::as_str).map_or_else(|| DEFAULT_STYLE.into(), super::full_id))
     }
 }
 
 /// `ARGB.setBrightness(color, 0.9)`：色相和饱和度不变，明度换成 0.9。
-fn bright(c: u32) -> u32 {
+pub fn bright(c: u32) -> u32 {
     let rgb = [16, 8, 0].map(|s| (c >> s & 255) as f32);
     let max = rgb.into_iter().fold(0.0, f32::max);
     let [r, g, b] = rgb.map(|v| if max == 0.0 { 229.5f32 } else { v / max * 229.5 }.round() as u32);

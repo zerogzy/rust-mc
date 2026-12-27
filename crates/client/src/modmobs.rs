@@ -14,7 +14,7 @@
 use gfx::{MobDraw, MobFrame, MobInstance};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use modapi::Identifier;
-use modapi::client::entity::{EntityRenderContent, EntityRenderer, EntityRendererContext, LivingEntityRenderState};
+use modapi::client::entity::{EntityModel, EntityRenderContent, EntityRenderer, EntityRendererContext, LivingEntityRenderState};
 use modapi::client::model::{ModelLayerLocation, ModelPart};
 use sim::mob::{Kind, Mob, flag};
 use std::cell::RefCell;
@@ -28,8 +28,18 @@ mod scenario_entity_rendering;
 #[path = "scenario_entity_pose.rs"]
 mod scenario_entity_pose;
 
-/// 一个层最多多少个零件（含根）：和内置模型一样，`gfx` 一只生物的骨头数上限。
-pub const MAX_JOINTS: usize = 40;
+#[cfg(test)]
+#[path = "scenario_vanilla_animal_models.rs"]
+mod scenario_vanilla_animal_models;
+#[cfg(test)]
+#[path = "scenario_better_animal_models.rs"]
+mod scenario_better_animal_models;
+#[cfg(test)]
+#[path = "scenario_better_animals_plus.rs"]
+mod scenario_better_animals_plus;
+
+/// 一个层最多多少个零件（含根）：顶点里骨头号只占一个字节。
+pub const MAX_JOINTS: usize = 256;
 
 /// 加载好的模组生物：渲染器、层的面范围、贴图在图集里的位置。
 pub struct ModMobs {
@@ -39,11 +49,22 @@ pub struct ModMobs {
     by_kind: Vec<Option<usize>>,
     /// 声明过的贴图在图集里的位置（读不到的指向紫黑格子）。
     textures: HashMap<Identifier, [f32; 2]>,
+    /// 图集里每块（紫黑格子也算）的位置和大小。
+    sizes: Vec<([f32; 2], [u32; 2])>,
     /// 紫黑格子的位置（有读不到的贴图、渲染器一张贴图都没声明时才有）。
     missing: Option<[f32; 2]>,
     /// 只警告一次的事（回答了没声明的贴图、模型对不上层）。
     warned: HashSet<String>,
     mats: Vec<Mat4>,
+}
+
+/// [`ModMobs::still`] 摆好的一只：面的范围、贴图在图集里的位置和大小、整只的摆放（不含位置和朝向）、骨头。
+pub struct Still {
+    pub quads: std::ops::Range<u32>,
+    pub uv: [f32; 2],
+    pub size: [u32; 2],
+    pub root: Mat4,
+    pub bones: Vec<Mat4>,
 }
 
 /// 一个登记的层：烘焙结果和它的面在顶点数组里的范围、这一帧的实例 [近的（也投影子）, 远的]。
@@ -65,9 +86,10 @@ struct Entry {
 
 impl ModMobs {
     /// 烘焙、造渲染器、读贴图。`vertices` 是内置模型的面（往后接），`skin` 是内置图集（宽不变、往下长）。
-    /// 要的层没登记、层里的零件多于 39 个时返回错误（带层名和类型全名）。注册了类型却没有渲染器的，写一条含类型全名的警告。
+    /// 要的层没登记、层里的零件多于 255 个时返回错误（带层名和类型全名）。注册了类型却没有渲染器的，写一条含类型全名的警告。
     /// 读不到的贴图写一条含贴图名的警告，用 16×16 的紫黑格子代替。
-    pub fn load(content: &EntityRenderContent, vertices: &mut Vec<u8>, skin: &mut gfx::Skin) -> Result<Self, String> {
+    /// `jar` 是原版的 jar（带着资源包），`minecraft` 命名空间的贴图从那里读。
+    pub fn load(content: &EntityRenderContent, vertices: &mut Vec<u8>, skin: &mut gfx::Skin, mut jar: Option<&mut assets::Jar>) -> Result<Self, String> {
         // 1. 每个登记的层（同名取最后登记的）烘焙一次，面接在后面
         let mut layers: Vec<Layer> = Vec::new();
         let mut parts = Vec::new();
@@ -120,7 +142,7 @@ impl ModMobs {
             if images.iter().any(|i| i.0 == *id) {
                 continue;
             }
-            let img = read_texture(*id, skin.width);
+            let img = read_texture(*id, skin.width, jar.as_deref_mut());
             if img.is_none() {
                 world::log::warn(format!("模组生物的贴图 {id} 读不到（jar 不在、文件不在或解不开），用紫黑格子代替"));
             }
@@ -137,8 +159,26 @@ impl ModMobs {
             };
             textures.insert(id, at);
         }
+        let sizes = atlas.blits.iter().map(|(x, y, img)| ([*x as f32, *y as f32], [img.width, img.height])).collect();
         atlas.apply(skin);
-        Ok(Self { layers, entries, by_kind, textures, missing, warned: HashSet::new(), mats: Vec::new() })
+        Ok(Self { layers, entries, by_kind, textures, sizes, missing, warned: HashSet::new(), mats: Vec::new() })
+    }
+
+    /// 单独摆一只（界面里的小像），只要身体那一层。两帧之间调：借用桶，用完清空。没有渲染器时是 None。
+    pub fn still(&mut self, m: &Mob, clock: f32) -> Option<Still> {
+        let mut bones = Vec::new();
+        self.push(m, Vec3::ZERO, Some(Mat4::IDENTITY), 0.0, clock, false, [1.0; 2], &mut bones);
+        let mat = |r: &gfx::mobs::Rows| Mat4::from_cols_array_2d(&[r[0], r[1], r[2], [0.0, 0.0, 0.0, 1.0]]).transpose();
+        let mut out = None;
+        for l in &mut self.layers {
+            // 身体最先画，骨头从 0 开始
+            if let Some(i) = l.bucket[1].iter().find(|i| i.info[0] == 0) {
+                let size = self.sizes.iter().find(|s| s.0 == i.uv).map_or([16; 2], |s| s.1);
+                out = Some(Still { quads: l.first_quad..l.first_quad + l.quads, uv: i.uv, size, root: mat(&i.root), bones: bones.iter().map(mat).collect() });
+            }
+            l.bucket.iter_mut().for_each(Vec::clear);
+        }
+        out
     }
 
     /// 加载出来的层的面数（每个面 4 个顶点）；没有这个层时是 None。
@@ -153,8 +193,13 @@ impl ModMobs {
         self.textures.get(&id).copied()
     }
 
+    /// 图集里每块的位置和大小，紫黑格子也算。
+    #[cfg(test)]
+    pub fn sizes(&self) -> &[([f32; 2], [u32; 2])] {
+        &self.sizes
+    }
+
     /// 这个种类有没有渲染器。
-    #[allow(dead_code)] // 场景测试用
     pub fn has_renderer(&self, kind: sim::mob::Kind) -> bool {
         self.by_kind.get(kind.index()).is_some_and(|e| e.is_some())
     }
@@ -180,35 +225,49 @@ impl ModMobs {
             }
             e.textures.first().copied().unwrap_or(tex)
         };
-        let Some(uv) = textures.get(&tex).copied().or(*missing) else { return 0 };
-        let model = e.renderer.model(&state);
-        // EntityModel.setupAnim 开头的 resetPose：所有零件回到初始姿势
-        model.root_mut().reset_all();
-        model.setup_anim(&state);
-        let root = model.root();
-        let addr = root as *const ModelPart as usize;
-        let li = match e.models.iter().find(|x| x.0 == addr) {
-            Some(x) => x.1,
-            None => {
-                let li = layers.iter().position(|l| same_shape(&l.root, root));
-                e.models.push((addr, li));
-                li
-            }
-        };
-        let Some(li) = li else {
-            if warned.insert(format!("模型 {}", e.entity)) {
-                world::log::warn(format!("类型 {} 的渲染器给的模型对不上任何登记的模型层，画不出来", e.entity));
-            }
-            return 0;
-        };
-        mats.clear();
-        part_matrices(root, mats);
-        let first_bone = bones.len() as u32;
-        bones.extend(mats.iter().map(rows));
         let red = if state.has_red_overlay { 0.3 } else { 0.0 };
-        let inst = MobInstance { root: rows(&root_matrix(m, &state, rel, place)), uv, light, tint: [1.0, 1.0, 1.0, red], info: [first_bone, 0, 0, 0] };
-        layers[li].bucket[!near as usize].push(inst);
-        1
+        let whole = rows(&(setup_matrix(m, &state, rel, place) * e.renderer.setup_rotations(&state) * flip_matrix()));
+        let Entry { entity, renderer, models, .. } = e;
+        let mut count = 0;
+        // 画一遍：摆姿势、写骨头、实例进这个层的桶。身体和外加的层（羊毛、项圈）都走这里
+        let mut put = |model: &mut dyn EntityModel, tex: Identifier, color: [f32; 3], glow: bool| {
+            let Some(uv) = textures.get(&tex).copied().or(*missing) else { return };
+            // EntityModel.setupAnim 开头的 resetPose：所有零件回到初始姿势
+            model.root_mut().reset_all();
+            model.setup_anim(&state);
+            let root = model.root();
+            let addr = root as *const ModelPart as usize;
+            let li = match models.iter().find(|x| x.0 == addr) {
+                Some(x) => x.1,
+                None => {
+                    let li = layers.iter().position(|l| same_shape(&l.root, root));
+                    models.push((addr, li));
+                    li
+                }
+            };
+            let Some(li) = li else {
+                if warned.insert(format!("模型 {entity}")) {
+                    world::log::warn(format!("类型 {entity} 的渲染器给的模型对不上任何登记的模型层，画不出来"));
+                }
+                return;
+            };
+            mats.clear();
+            part_matrices(root, mats);
+            if bones.len() + mats.len() > gfx::MAX_BONES {
+                return;
+            }
+            let first_bone = bones.len() as u32;
+            bones.extend(mats.iter().map(rows));
+            let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, glow as u32, 0, 0] };
+            layers[li].bucket[!near as usize].push(inst);
+            count += 1;
+        };
+        put(renderer.model(&state), tex, [1.0; 3], false);
+        renderer.submit_layers(&state, &mut |model, tex, color| put(model, tex, color, false));
+        if let Some(eyes) = renderer.eyes_layer(&state) {
+            put(renderer.model(&state), eyes, [1.0; 3], true);
+        }
+        count
     }
 
     /// 把这一帧放进桶里的实例按层接进 `out`（每个有实例的层一次绘制，近的也进阴影），然后清空桶。
@@ -240,9 +299,10 @@ fn same_shape(a: &ModelPart, b: &ModelPart) -> bool {
         && a.children().iter().zip(b.children()).all(|(x, y)| x.0 == y.0 && same_shape(&x.1, &y.1))
 }
 
-/// 从这个命名空间的模组 jar 读 `assets/<ns>/<路径>` 并解码；读不到、解不开、比图集还宽时是 None。
-fn read_texture(id: Identifier, max_width: u32) -> Option<assets::Rgba> {
-    let bytes = modjar::get().read(id.namespace(), &format!("assets/{}/{}", id.namespace(), id.path()))?;
+/// 从这个命名空间的模组 jar（`minecraft` 的从原版 jar）读 `assets/<ns>/<路径>` 并解码；读不到、解不开、比图集还宽时是 None。
+fn read_texture(id: Identifier, max_width: u32, jar: Option<&mut assets::Jar>) -> Option<assets::Rgba> {
+    let name = format!("assets/{}/{}", id.namespace(), id.path());
+    let bytes = if id.namespace() == "minecraft" { jar?.read(&name).ok()? } else { modjar::get().read(id.namespace(), &name)? };
     assets::decode_png(&bytes).ok().filter(|img| img.width <= max_width && img.width > 0 && img.height > 0)
 }
 
@@ -365,7 +425,18 @@ pub fn part_matrices(root: &ModelPart, out: &mut Vec<Mat4>) {
 
 /// 整只的摆放（`LivingEntityRenderer.submit`、`setupRotations`）：挪到相对相机的位置 `rel`、缩放 `state.scale`、转到身体朝向、
 /// 死亡时侧倒、上下翻转、左右上下镜像、下移 1.501 格。`place` 是被抱着时的摆放矩阵，代替挪到位置和转身体。
+#[allow(dead_code)] // 场景测试用；画的时候中间还要插 `EntityRenderer::setup_rotations`
 pub fn root_matrix(m: &Mob, state: &LivingEntityRenderState, rel: glam::Vec3, place: Option<Mat4>) -> Mat4 {
+    setup_matrix(m, state, rel, place) * flip_matrix()
+}
+
+/// 左右上下镜像、下移 1.501 格。
+fn flip_matrix() -> Mat4 {
+    Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0)) * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0))
+}
+
+/// [`root_matrix`] 里到 `setupRotations` 为止的部分。
+fn setup_matrix(m: &Mob, state: &LivingEntityRenderState, rel: glam::Vec3, place: Option<Mat4>) -> Mat4 {
     let s = state.scale;
     let fall = if state.death_time > 0.0 { ((state.death_time - 1.0) / 20.0 * 1.6).max(0.0).sqrt().min(1.0) } else { 0.0 };
     // 和 mobs.rs 一样：叫 Grumm 的不在死的时候头朝下（setupRotations 里死亡优先）
@@ -377,8 +448,6 @@ pub fn root_matrix(m: &Mob, state: &LivingEntityRenderState, rel: glam::Vec3, pl
     place.unwrap_or_else(|| Mat4::from_translation(rel) * Mat4::from_scale(Vec3::splat(s)) * Mat4::from_rotation_y((180.0 - state.body_rot).to_radians()))
         * flip
         * Mat4::from_rotation_z((fall * 90.0).to_radians())
-        * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
-        * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0))
 }
 
 #[cfg(test)]

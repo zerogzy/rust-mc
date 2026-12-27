@@ -57,6 +57,12 @@ impl ChunkStore {
         }
     }
 
+    /// 接收方：没有和服务器一样的，远处照粗的画（openspec 变更 remote-sketch）。改过哪里服务器已经套上了，不记。
+    pub fn set_sketch(&mut self, terrain: Arc<Terrain>) {
+        debug_assert!(self.receives && !self.known.on && terrain.height() == self.height);
+        self.terrain = terrain;
+    }
+
     /// 接收方：得知哪里改过。
     pub fn learn(&mut self, learned: Learned) {
         if !self.known.on {

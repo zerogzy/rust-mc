@@ -1,0 +1,10 @@
+{
+ "type": "minecraft:campfire_cooking",
+ "category": "food",
+ "ingredient": "betteranimalsplus:venison_raw",
+ "result": {
+  "id": "betteranimalsplus:venison_cooked"
+ },
+ "experience": 0.35,
+ "cookingtime": 600
+}

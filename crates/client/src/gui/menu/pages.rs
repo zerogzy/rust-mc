@@ -6,7 +6,7 @@ use account::Status;
 use super::servers::{ROW, row_left, valid};
 use crate::multiplayer::Link;
 
-use crate::options::{CAPE, KEYS, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
+use crate::options::{CAPE, MODEL_PARTS, Opt, SOUND_CATEGORIES, bind_name, format};
 
 /// 往页面上摆控件。
 pub(super) struct B<'a> {
@@ -139,6 +139,7 @@ impl Menu {
         let (w, h) = g.size;
         let server_tip = self.server_tip(g, w);
         self.follow_link(g, o);
+        self.poll_pack_files();
         let page = self.page();
         if let Some((out, list)) = self.dialog_layout(g) {
             (self.widgets, self.list, self.popup, self.under) = (out, list, None, 0);
@@ -284,7 +285,8 @@ impl Menu {
                 b.frame("options.videoTitle");
                 use Opt::*;
                 b.options(&[
-                    Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world)]),
+                    Row::Small(&[BuiltinShaders]),
+                    Row::Buttons(&[(Do::ShaderPanel, "光影设置…", self.in_world && o.builtin_shaders)]),
                     Row::Pack(pack_ready(o)),
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
@@ -293,10 +295,8 @@ impl Menu {
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
-                if !self.in_world
-                    && let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel)
-                {
-                    b.tip = Some("进入世界后才能调光影。".into());
+                if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel && !b.active) {
+                    b.tip = Some(if o.builtin_shaders { "进入世界后才能调光影。" } else { "先打开内置光影。" }.into());
                 }
                 if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::Opt(LodLevels)) {
                     b.active = o.far_view;
@@ -305,6 +305,9 @@ impl Menu {
             Page::PackOptions => {
                 use shaderpack::menu::{Cell, Control};
                 b.text("光影包选项".into(), cx, 12.0, WHITE, Align::Center);
+                if let Some(n) = self.pack_files.notice(std::time::Instant::now()) {
+                    b.text(n.into(), cx, 22.0, WHITE, Align::Center);
+                }
                 // 页脚要在开始列表之前摆，不然会算成列表里的、跟着滚
                 b.button(Do::Back, "gui.done", cx - 154.0, h - 27.0, 100.0);
                 b.add(Do::PackApply, Kind::Button, "应用".into(), cx - 50.0, h - 27.0, 100.0, 20.0).active = !self.pack_edits.is_empty();
@@ -320,11 +323,14 @@ impl Menu {
                         y += 24.0;
                     }
                     Some((_, view)) => {
-                        // 标题栏：返回、这一屏的名字、重置（HeaderEntry）
+                        // 标题栏：返回、这一屏的名字、导入、导出、重置（HeaderEntry）
                         if view.back {
                             b.add(Do::PackBack, Kind::Button, "< 返回".into(), x0, y, 50.0, 16.0);
                         }
-                        b.text(view.title.clone(), cx, y + 4.0, WHITE, Align::Center);
+                        // 两边让开按钮，放不下就来回滚
+                        b.add(Do::None, Kind::Text(WHITE, Align::Center), view.title.clone(), x0 + 80.0, y + 4.0, rw - 160.0, 9.0);
+                        b.add(Do::PackImport, Kind::PackFile(false), String::new(), x0 + rw - 77.0, y, 15.0, 16.0).tip = Some("从文件导入设置".into());
+                        b.add(Do::PackExport, Kind::PackFile(true), String::new(), x0 + rw - 61.0, y, 15.0, 16.0).tip = Some("将应用的设置导出至文件".into());
                         b.add(Do::PackReset, Kind::Button, "重置".into(), x0 + rw - 45.0, y, 42.0, 16.0).tip = Some("按住 Shift 点：这个光影包的全部选项回到默认值。".into());
                         y += 24.0;
                         let n = view.columns as usize;
@@ -332,14 +338,13 @@ impl Menu {
                         const WHITE_TEXT: u32 = 0xFFFF_FFFF;
                         for (k, cell) in view.cells.iter().enumerate() {
                             let (x, cy) = (x0 + ((cw + 2.0) * (k % n) as f32).floor(), y + (k / n) as f32 * 24.0);
-                            let tip = |label: &str, comment: &Option<String>| comment.as_ref().map(|c| format!("{label}\n{c}"));
                             let plain = PackLook { name: WHITE_TEXT, value: WHITE_TEXT, min: 0.0, slider: false, knob: -1.0, link: false };
-                            let (label, aux, look, tip) = match cell {
+                            let (label, aux, look) = match cell {
                                 Cell::Empty => continue,
-                                Cell::Link { label, comment, .. } => (label.clone(), String::new(), PackLook { link: true, ..plain }, tip(label, comment)),
-                                Cell::Profile { label, comment } => {
+                                Cell::Link { label, .. } => (label.clone(), String::new(), PackLook { link: true, ..plain }),
+                                Cell::Profile { label, .. } => {
                                     let look = PackLook { value: if label.is_some() { WHITE_TEXT } else { 0xFFFF_FF55 }, min: -1.0, ..plain };
-                                    ("预设: ".into(), label.clone().unwrap_or_else(|| "自定义".into()), look, tip("预设", comment))
+                                    ("预设: ".into(), label.clone().unwrap_or_else(|| "自定义".into()), look)
                                 }
                                 Cell::Option(c) => {
                                     // 改了没应用的名字标成橙色；开关不是默认值时开绿关红；取值是蓝的（Iris 的颜色）
@@ -359,11 +364,10 @@ impl Menu {
                                             (text.clone(), PackLook { name, value: 0xFF66_88FF, min: 35.0, slider: true, knob, ..plain })
                                         }
                                     };
-                                    (format!("{}: ", c.label), aux, look, tip(&c.label, &c.comment))
+                                    (format!("{}: ", c.label), aux, look)
                                 }
                             };
-                            let wd = b.add(Do::PackCell(k as u16), Kind::Pack(look), label, x, cy, cw.floor(), 20.0);
-                            (wd.aux, wd.tip) = (aux, tip);
+                            b.add(Do::PackCell(k as u16), Kind::Pack(look), label, x, cy, cw.floor(), 20.0).aux = aux;
                         }
                         y += view.rows().count() as f32 * 24.0;
                     }
@@ -403,7 +407,7 @@ impl Menu {
                 use Opt::*;
                 b.options(&[
                     Row::Buttons(&[(Do::Open(Page::Mouse), "options.mouse_settings", true), (Do::Open(Page::Keys), "controls.keybinds", true)]),
-                    Row::Small(&[ToggleSneak, ToggleSprint, ToggleAttack, ToggleUse, AutoJump, SprintWindow, ToggleCrawl]),
+                    Row::Small(&[ToggleSneak, ToggleSprint, ToggleAttack, ToggleUse, AutoJump, SprintWindow]),
                 ]);
             }
             Page::Mouse => {
@@ -487,7 +491,7 @@ impl Menu {
                 // 表里已经按分类排好；分类里面按译名排（KeyMapping.compareTo）
                 let mut keys: Vec<(usize, String, &crate::options::KeyDef)> = Vec::new();
                 let mut n = 0;
-                for k in KEYS {
+                for k in crate::options::keys() {
                     if k.category != cat {
                         (cat, n) = (k.category, n + 1);
                     }
@@ -608,6 +612,9 @@ impl Menu {
                 b.add(Do::Field(Field::ServerName), Kind::Edit(Field::ServerName), hint, cx - 100.0, 66.0, 200.0, 20.0);
                 b.text(tr("manageServer.enterIp"), cx - 99.0, 94.0, GRAY, Align::Left);
                 b.add(Do::Field(Field::ServerIp), Kind::Edit(Field::ServerIp), String::new(), cx - 100.0, 106.0, 200.0, 20.0);
+                let y = (h / 4.0).floor() + 72.0;
+                let t = format(&tr("options.generic_value"), &[&tr("manageServer.resourcePack"), &tr(self.server_packs.key())]);
+                b.add(Do::ServerPacks, Kind::Button, t, cx - 100.0, y, 200.0, 20.0);
                 let y = (h / 4.0).floor() + 114.0;
                 b.button(Do::SaveServer, "gui.done", cx - 100.0, y, 200.0).active = valid(&self.server_ip.text());
                 b.button(Do::Back, "gui.cancel", cx - 100.0, y + 24.0, 200.0);
@@ -618,6 +625,15 @@ impl Menu {
                     _ => "connect.connecting",
                 };
                 b.text(tr(step), cx, (h / 2.0).floor() - 50.0, WHITE, Align::Center);
+                // 原版在右上角弹提示
+                if let Some((got, total)) = g_ref.multiplayer.as_ref().and_then(|mp| mp.pack_progress()) {
+                    let t = match total {
+                        Some(n) => format(&tr("download.pack.progress.percent"), &[&(got * 100 / n).to_string()]),
+                        None => format(&tr("download.pack.progress.bytes"), &[&format!("{:.1} MB", got as f64 / 1e6)]),
+                    };
+                    b.text(format(&tr("download.pack.title"), &["1", "1"]), cx, (h / 2.0).floor() - 30.0, WHITE, Align::Center);
+                    b.text(t, cx, (h / 2.0).floor() - 18.0, GRAY, Align::Center);
+                }
                 b.button(Do::LeaveServer, "gui.cancel", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
             }
             Page::Joined => {
@@ -722,7 +738,7 @@ impl Menu {
                 b.button(Do::Back, "gui.done", cx + 4.0, h - 27.0, 150.0);
             }
             // 上面摆过了
-            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::Waiting(_) => {}
+            Page::Dialog | Page::DialogWarning | Page::DialogAsk | Page::ServerPack | Page::Waiting(_) => {}
             Page::Delete | Page::DeleteServer | Page::Message | Page::Confirm | Page::DiscardRules => {
                 let total = 9.0 + 8.0 + body.len() as f32 * 9.0 + 8.0 + 16.0 + 20.0;
                 let mut y = ((h - total) / 2.0).floor();
@@ -785,7 +801,7 @@ fn mod_key_rows(b: &mut B, g: &Gui, capture: Option<u16>, cx: f32, mut y: f32) -
             let bind = crate::modkeys::bind_of(o, k);
             // 内置动作算“只在游戏里”、不带修饰键
             let of = |x: &modapi::client::KeyMapping| (crate::modkeys::bind_of(o, x), crate::modkeys::modifier_of(o, x), x.conflict_context());
-            let acts = crate::options::KEYS.iter().filter(|a| crate::modkeys::clash(of(k), (o.bind(a.act), KeyModifier::None, KeyConflictContext::InGame)));
+            let acts = crate::options::keys().filter(|a| crate::modkeys::clash(of(k), (o.bind(a.act), KeyModifier::None, KeyConflictContext::InGame)));
             let mut others: Vec<String> = acts.map(|a| tr(a.name)).collect();
             others.extend(keys.iter().filter(|x| !x.same(k) && crate::modkeys::clash(of(k), of(x))).map(|x| tr(x.name())));
             let kind = match (capture == Some(i as u16), others.is_empty()) {

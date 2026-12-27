@@ -101,7 +101,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 7]) {
             rig.it.press_pick();
         }
         let (food, health) = (rig.p.vitals.food, rig.mobs.list.iter().map(|m| m.health).sum::<f32>());
-        let carrying = rig.inv.carry.is_some();
+        let carrying = rig.inv.hands.busy;
         rig.lv.time += 1;
         rig.tick();
 
@@ -109,7 +109,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 7]) {
         let mut s = format!("{t} 潜行{} 格{}", rig.shift, rig.inv.selected);
         let p = &rig.p;
         write!(s, " 玩家{:?}{:?} 血{} 饱{} 用{} 火{}", p.pos, p.delta, p.vitals.health, p.vitals.food, p.vitals.using, p.vitals.fire).unwrap();
-        write!(s, " 背包{:?} 副手{:?} 甲{:?} 抱{}", rig.inv.items, rig.inv.offhand, rig.inv.armor, rig.inv.carry.is_some()).unwrap();
+        write!(s, " 背包{:?} 副手{:?} 甲{:?} 抱{}", rig.inv.items, rig.inv.offhand, rig.inv.armor, rig.inv.hands.busy).unwrap();
         write!(s, " 裂纹{:?} 吃{:?} 准星{:?} 动物{}", rig.it.hands.crack(), rig.it.hands.eating.map(|e| (e.off, e.left)), rig.it.hit(), rig.it.mob()).unwrap();
         for m in &rig.mobs.list {
             write!(s, " {:?}{:?}血{}", m.kind, m.pos, m.health).unwrap();
@@ -130,7 +130,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 7]) {
         seen[3] += world.iter().filter(|e| matches!(e, sim::level::Event::Broke { .. })).count() as u32;
         seen[4] += (rig.p.vitals.food > food) as u32;
         seen[5] += (rig.mobs.list.iter().map(|m| m.health).sum::<f32>() < health) as u32;
-        seen[6] += (rig.inv.carry.is_some() != carrying) as u32;
+        seen[6] += (rig.inv.hands.busy != carrying) as u32;
         out.push(s);
     }
     (out, seen)

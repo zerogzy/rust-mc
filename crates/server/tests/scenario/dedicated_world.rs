@@ -43,7 +43,7 @@ mod server_limits;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
-/// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100 以下；再往上应当全空。
+/// 逐格比区块时比到哪一层。超平坦的地面是 -61，测试放的方块都在 100 以下；再往上应当全空。
 const COMPARED: i32 = 128;
 
 type Col = (i32, i32);
@@ -159,6 +159,7 @@ struct Chunks {
     early: Vec<Update>,
     inbox: Inbox,
     cols: HashMap<Col, Column>,
+    entities: server::sync::block_entity::Reader,
     /// 告示牌正面第一行的字。
     signs: HashMap<[i32; 3], String>,
     /// 收到过的整列，按先后。
@@ -186,7 +187,7 @@ impl Chunks {
             self.cols.insert(at, col);
             self.loads.push(at);
         } else if let Some(b) = p.get::<ClientboundBlockEntities>() {
-            for (at, entity) in server::sync::block_entity::decode(b.body.bytes()).unwrap() {
+            for (at, entity) in self.entities.read(b.body.bytes()).unwrap() {
                 match entity.and_then(|(_, e)| Some(e.sign.as_ref()?.text[0][0].clone())) {
                     Some(text) => self.signs.insert(at, text),
                     None => self.signs.remove(&at),
@@ -418,7 +419,7 @@ fn 新建和再打开() {
     assert_eq!(server.seed(), 42);
     let mut bob = join(&mut server, &mut [], "Bob", 2);
     // 一格是放上去的，一格是地形里挖掉的
-    let (placed, dug) = ([5, 100, 5], [6, 63, 5]);
+    let (placed, dug) = ([5, 100, 5], [6, -61, 5]);
     loaded(&mut server, &mut [&mut bob], placed);
     assert_ne!(server.block(dug[0], dug[1], dug[2]), Some(AIR), "前提：这里原来是地面");
     set_block(&mut server, placed, "gold_block");
@@ -484,7 +485,7 @@ fn animals(g: &Game) -> Vec<Animal> {
 
 /// 单人世界里改的方块。
 fn edits() -> [([i32; 3], BlockId); 4] {
-    [([2, 64, 3], block("gold_block")), ([-5, 70, 9], block("diamond_block")), ([-1, 90, -1], block("iron_block")), ([4, 63, 4], AIR)]
+    [([2, -60, 3], block("gold_block")), ([-5, 70, 9], block("diamond_block")), ([-1, 90, -1], block("iron_block")), ([4, -61, 4], AIR)]
 }
 
 /// 照单人的走法建一个世界、存盘、关掉，返回里面的动物。`host` 是房主，手里有 7 个钻石。
@@ -496,7 +497,7 @@ fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) ->
     let prepared = session::prepare(&cfg, Some(opened), &new, name).unwrap_or_else(|e| panic!("建不了世界：{e}"));
     let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
     let mut g = Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode);
-    let at = Place::At([8.5, 64.0, 8.5, 0.0, 0.0]);
+    let at = Place::At([8.5, -60.0, 8.5, 0.0, 0.0]);
     let session::Opened { mut save, seed, name, bare, .. } = prepared.restore(&cfg, at, None, &mut w.store, &mut g);
     session::fire_load(&mut g, &mut w);
     g.set_me(Me::new(&host.name, host.id.0));
@@ -508,8 +509,8 @@ fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) ->
         nap();
     }
     assert!(w.store.set_blocks(&edits()), "前提：方块改了");
-    g.mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 10.5), false, false);
-    g.mobs.spawn(Kind::Sheep, DVec3::new(-6.5, 64.0, 2.5), true, false);
+    g.mobs.spawn(Kind::Cow, DVec3::new(3.5, -60.0, 10.5), false, false);
+    g.mobs.spawn(Kind::Sheep, DVec3::new(-6.5, -60.0, 2.5), true, false);
     let sheep = g.mobs.list.last_mut().expect("前提：放了羊");
     (sheep.color, sheep.health) = (14, 3.0);
     g.time.set(time);
@@ -558,6 +559,20 @@ fn 单人的存档拿来开服() {
     let kept = read_json(&host_file);
     assert_eq!(diamonds(&kept), (json!("minecraft:diamond"), json!(7)));
     assert_eq!(kept, before, "房主没来过，他的文件不该变");
+}
+
+// commands-world-rules / 强制加载的区块 / 远处照样走：专用服务器上离人 40 个区块的列加载着，去掉以后卸掉
+#[test]
+fn 强制加载的列() {
+    let dir = TempDir::new("");
+    let mut server = dir.start();
+    let mut alice = join(&mut server, &mut [], "Alice", 2);
+    let far = [40 * 16 + 3, 63, 3];
+    assert_eq!(server.block(far[0], far[1], far[2]), None, "前提：太远，平常不加载");
+    server.game_mut().lv.forceloads.insert((40, 0));
+    loaded(&mut server, &mut [&mut alice], far);
+    server.game_mut().lv.forceloads.clear();
+    wait(&mut server, &mut [&mut alice], "去掉以后卸掉", |s, _| s.block(far[0], far[1], far[2]).is_none());
 }
 
 // dedicated-server / 带着世界 / 没有人时停下
@@ -791,8 +806,8 @@ fn lands_unhurt(server: &mut DedicatedServer, c: &mut Client) {
     let (pos, mode, on_ground, health) = look(server);
     assert_eq!((mode, on_ground, health), (GameMode::Survival, true, 20.0), "人在 {pos}");
     let [x, y, z] = pos.floor().as_ivec3().to_array();
-    // 超平坦的地面是 63
-    assert_eq!(pos.y, 64.0);
+    // 超平坦的地面是 -61
+    assert_eq!(pos.y, -60.0);
     assert!(server.block(x, y - 1, z).is_some_and(|b| b != AIR), "脚下是地面");
     assert_eq!(server.block(x, y, z), Some(AIR), "没埋在地里");
 }
@@ -849,7 +864,7 @@ fn 强制模式() {
 /// 客户端手里的列和服务端的哪里不一样。
 fn difference(server: &DedicatedServer, client: &Chunks) -> Option<String> {
     for (&(cx, cz), col) in &client.cols {
-        for y in 0..COMPARED {
+        for y in col.height.min_y()..COMPARED {
             for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
                 let (wx, wz) = (cx * 16 + x as i32, cz * 16 + z as i32);
                 let (want, got) = (server.block(wx, y, wz), col.get(x, y, z));
@@ -858,7 +873,7 @@ fn difference(server: &DedicatedServer, client: &Chunks) -> Option<String> {
                 }
             }
         }
-        if let Some(s) = (COMPARED as usize / 16..col.height.sections()).find(|&s| col.sections[s].is_some()) {
+        if let Some(s) = ((COMPARED - col.height.min_y()) as usize / 16..col.height.sections()).find(|&s| col.sections[s].is_some()) {
             return Some(format!("区块 ({cx}, {cz}) 第 {s} 段应当是空的"));
         }
     }
@@ -872,7 +887,7 @@ fn 收到区块() {
     let mut server = dir.start();
     // Bob 先来，让各列不一样；他报的比服务器的小，用他自己的
     let mut bob = join(&mut server, &mut [], "Bob", 3);
-    for (p, name) in [([3, 100, 7], "gold_block"), ([-13, 100, 7], "diamond_block"), ([3, 100, -9], "emerald_block"), ([19, 64, 23], "iron_block"), ([20, 63, 23], "air")] {
+    for (p, name) in [([3, 100, 7], "gold_block"), ([-13, 100, 7], "diamond_block"), ([3, 100, -9], "emerald_block"), ([19, 64, 23], "iron_block"), ([20, -61, 23], "air")] {
         loaded(&mut server, &mut [&mut bob], p);
         set_block(&mut server, p, name);
     }

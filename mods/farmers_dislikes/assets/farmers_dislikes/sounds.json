@@ -1,0 +1,60 @@
+{
+  "entity.rat.ambient": {
+    "subtitle": "subtitles.farmers_dislikes.rat.ambient",
+    "sounds": [
+      "farmers_dislikes:rat_ambient"
+    ]
+  },
+  "entity.rat.hurt": {
+    "subtitle": "subtitles.farmers_dislikes.rat.hurt",
+    "sounds": [
+      "farmers_dislikes:rat_hurt"
+    ]
+  },
+  "entity.rat.death": {
+    "subtitle": "subtitles.farmers_dislikes.rat.death",
+    "sounds": [
+      "farmers_dislikes:rat_die"
+    ]
+  },
+  "entity.sparrow.ambient": {
+    "subtitle": "subtitles.farmers_dislikes.sparrow.ambient",
+    "sounds": [
+      "farmers_dislikes:sparrow_01",
+      "farmers_dislikes:sparrow_02",
+      "farmers_dislikes:sparrow_03",
+      "farmers_dislikes:sparrow_04"
+    ]
+  },
+  "entity.sparrow.hurt": {
+    "subtitle": "subtitles.farmers_dislikes.sparrow.hurt",
+    "sounds": [
+      {
+        "name": "minecraft:entity.parrot.hurt",
+        "type": "event"
+      }
+    ]
+  },
+  "entity.sparrow.death": {
+    "subtitle": "subtitles.farmers_dislikes.sparrow.death",
+    "sounds": [
+      {
+        "name": "minecraft:entity.parrot.death",
+        "type": "event"
+      }
+    ]
+  },
+  "entity.chicken.crow": {
+    "subtitle": "subtitles.farmers_dislikes.chicken.crow",
+    "sounds": [
+      "farmers_dislikes:cock_crow"
+    ]
+  },
+  "entity.wolf.howl": {
+    "subtitle": "subtitles.farmers_dislikes.wolf.howl",
+    "sounds": [
+      "farmers_dislikes:wolf_howl1",
+      "farmers_dislikes:wolf_howl2"
+    ]
+  }
+}

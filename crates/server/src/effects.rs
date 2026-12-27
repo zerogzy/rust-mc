@@ -16,7 +16,7 @@ use protocol::game::types::{SoundHolder, SoundSource};
 use protocol::{AnyPacket, ByteReader, CodecError, FriendlyByteBuf, Received};
 use sim::item::Stack;
 use sim::particle::ParticleCmd;
-use sim::player::parkour::Fx;
+use sim::player::ext::ExtParticle as Fx;
 use std::sync::{Arc, LazyLock};
 use world::blocks::reg;
 use world::{AIR, BlockId, Identifier};
@@ -277,7 +277,7 @@ fn write_own(show: Show) -> Out {
             o.write_bool(high);
             (BOUNCE, Some(pos))
         }
-        Show::Parkour(f) => {
+        Show::Ext(f) => {
             let at = match f {
                 Fx::Dust { pos, v, id, at } => {
                     o.write_byte(0);
@@ -521,7 +521,7 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Effect, CodecError> {
         TAP => Show::Tap { pos: get_block_pos(i)? },
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
         BOUNCE => Show::Bounce { pos: get_vec(i)?, high: i.read_bool()? },
-        PARKOUR => Show::Parkour(match i.read_byte()? {
+        PARKOUR => Show::Ext(match i.read_byte()? {
             0 => Fx::Dust { pos: get_vec(i)?, v: get_vec(i)?, id: block_id(i.read_var_int()?)?, at: get_block_pos(i)? },
             1 => Fx::EndRod { pos: get_vec(i)?, v: get_vec(i)? },
             2 => Fx::Destroy(get_block_pos(i)?, block_id(i.read_var_int()?)?),
@@ -585,9 +585,9 @@ mod tests {
             Show::Tap { pos: at },
             Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
             Show::Bounce { pos: a, high: true },
-            Show::Parkour(Fx::Dust { pos: a, v: b, id, at }),
-            Show::Parkour(Fx::EndRod { pos: a, v: b }),
-            Show::Parkour(Fx::Destroy(at, id)),
+            Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
+            Show::Ext(Fx::EndRod { pos: a, v: b }),
+            Show::Ext(Fx::Destroy(at, id)),
             Show::GunHit { off: true, muzzle: a, at: b, effects: vec!["laser", "tracer"] },
             Show::Burst { name: "blood_mist", pos: a, size: 1.5 },
             Show::Smoke { trails: &TRAILS[1..2], from: (a, b), to: (b, a) },

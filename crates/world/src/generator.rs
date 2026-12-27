@@ -130,6 +130,16 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 这一片的 [`Self::climate_tint`] 问得到了。false = 还没到，过一会儿再来（`climate_tint` 的 None 是「到处一样」）。
+    fn tint_ready(&self, _origin: [i32; 2], _texel: i32, _size: usize) -> bool {
+        true
+    }
+
+    /// 相机周围那张颜色图用 [`Self::climate_tint`] 时，一个点多少格。
+    fn tint_texel(&self) -> i32 {
+        crate::tint::TEXEL
+    }
+
     /// 这一列里的结构：有结构和没结构差在哪些格子、结构带来哪些生物（openspec 变更 terrain-structures，design.md D1、D2）。
     /// [`Self::column`] 给的是没结构的；一列第一次生成时把这里的差别当改动记下。None = 这一列碰不到结构。
     fn structures(&self, _cx: i32, _cz: i32) -> Option<Baked> {
@@ -265,7 +275,7 @@ impl DimensionType {
         Self::new(vanilla("overworld"), -64, 384).expect("原版主世界的高度")
     }
 
-    /// 超平坦、真实地球模组用的 `rmc:tall`：0 到 2047。
+    /// 厚平地、真实地球模组用的 `rmc:tall`：0 到 2047。
     pub fn tall() -> Self {
         Self::new(rmc("tall"), LevelHeight::TALL.min_y(), LevelHeight::TALL.height()).expect("现有世界的高度")
     }
@@ -326,6 +336,11 @@ pub fn flat_id() -> Identifier {
     vanilla("flat")
 }
 
+/// 厚平地的预设：0 到 2047，草面在 y = 63。截图、自测视图和测试用，不在新建世界界面里列出。
+pub fn thick_flat_id() -> Identifier {
+    rmc("thick_flat")
+}
+
 /// 决定生成结果的源码和数据算成的一个数（`build.rs`，openspec 变更 gen-handshake，design.md D1）。
 pub const ENGINE: &str = env!("RMC_GENERATOR_ENGINE");
 
@@ -339,6 +354,8 @@ pub fn by_seed(id: Identifier) -> bool {
 pub struct Registry {
     generators: Vec<(Identifier, GeneratorFactory)>,
     presets: Vec<WorldPreset>,
+    /// 按名字找得到、但不在新建世界界面里列出的预设（照原版不进 `#minecraft:normal`、`#minecraft:extended` 标签的预设）。
+    hidden: Vec<WorldPreset>,
     generator_aliases: Aliases,
     preset_aliases: Aliases,
     /// 模组 jar 里的群系标签，原版世界的群系要加上它们。
@@ -379,13 +396,13 @@ impl Aliases {
 impl Registry {
     /// 引擎自带的。
     pub fn builtin() -> Self {
-        let tall = DimensionType::tall();
         let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings } };
         Self {
             generator_aliases: Default::default(),
             preset_aliases: Default::default(),
             biome_tags: Tags::new(),
-            generators: vec![(flat_id(), crate::terrain_gen::flat_factory), (vanilla("noise"), crate::vanilla::factory)],
+            generators: vec![(flat_id(), crate::flat::factory), (vanilla("noise"), crate::vanilla::factory)],
+            hidden: vec![preset(thick_flat_id(), "generator.minecraft.flat", DimensionType::tall(), flat_id(), json!({}))],
             presets: vec![
                 // 形状照 data/minecraft/worldgen/world_preset/normal.json 的主世界
                 preset(
@@ -395,7 +412,8 @@ impl Registry {
                     vanilla("noise"),
                     json!({ "settings": crate::vanilla::SETTINGS, "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" } }),
                 ),
-                preset(flat_id(), "generator.minecraft.flat", tall, flat_id(), json!({})),
+                // 形状照 data/minecraft/worldgen/world_preset/flat.json 的主世界
+                preset(flat_id(), "generator.minecraft.flat", DimensionType::overworld(), flat_id(), crate::flat::default_settings()),
             ],
         }
     }
@@ -411,7 +429,7 @@ impl Registry {
 
     /// 登记一个预设。同一个 id 登记两次报错。
     pub fn add_preset(&mut self, p: WorldPreset) -> Result<(), String> {
-        if self.presets.iter().any(|q| q.id == p.id) {
+        if self.every_preset().any(|q| q.id == p.id) {
             return Err(format!("世界预设 {} 登记了两次", p.id));
         }
         self.presets.push(p);
@@ -434,7 +452,7 @@ impl Registry {
     }
 
     pub fn resolve_preset(&self, id: Identifier) -> Identifier {
-        self.preset_aliases.resolve(id, |n| self.presets.iter().any(|p| p.id == n))
+        self.preset_aliases.resolve(id, |n| self.every_preset().any(|p| p.id == n))
     }
 
     /// 全部登记完以后查一遍：每个预设的生成器都登记过。返回全部错误。
@@ -443,15 +461,20 @@ impl Registry {
         self.presets.iter().filter(missing).map(|p| format!("世界预设 {} 用的生成器类型 {} 没有登记", p.id, p.overworld.generator)).collect()
     }
 
-    /// 全部预设，第一个是默认的。
+    /// 新建世界时能选的预设，第一个是默认的。
     pub fn presets(&self) -> &[WorldPreset] {
         &self.presets
+    }
+
+    /// 连不列出的也算上。
+    fn every_preset(&self) -> impl Iterator<Item = &WorldPreset> {
+        self.presets.iter().chain(&self.hidden)
     }
 
     /// 按名字或别名找。
     pub fn preset(&self, id: &str) -> Option<&WorldPreset> {
         let id = self.resolve_preset(Identifier::parse(id).ok()?);
-        self.presets.iter().find(|p| p.id == id)
+        self.every_preset().find(|p| p.id == id)
     }
 
     /// 名字或别名登记过没有。

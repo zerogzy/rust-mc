@@ -3,6 +3,7 @@
 
 use gfx::EntityVertex;
 use glam::{EulerRot, Mat4, Quat, Vec3};
+use modapi::client::animation::AnimationCtx;
 use sim::player::Player;
 
 const TEX: f32 = 64.0;
@@ -172,7 +173,7 @@ impl Pose {
     }
 
     /// 头、身体、右臂、左臂、右腿、左腿 → 给模组的姿势。
-    fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
+    pub(crate) fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
         use modapi::client::render::{HumanoidPose, PartPose as P};
         let c = |q: PartPose| P { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
         HumanoidPose { head: c(q[0]), body: c(q[1]), right_arm: c(q[2]), left_arm: c(q[3]), right_leg: c(q[4]), left_leg: c(q[5]) }
@@ -231,8 +232,8 @@ pub enum Show {
 }
 
 /// `attack` = 挥手进度（0 = 没在挥），`holding` = 右手拿着东西。
-/// `pk` = 画跑酷动作（第三人称）。
-pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &crate::modworld::ModRender) -> Pose {
+/// `moves` = 做模组换的动作（第三人称）。
+pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &crate::modworld::ModRender) -> Pose {
     let crouch = p.is_crouching_pose();
     let body_rot = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot);
     let head_rot = rot_lerp(pt, p.y_head_rot_o, p.y_head_rot);
@@ -251,18 +252,14 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &cr
     let mut left_leg = PartPose::offset(1.9, 12.0, 0.0);
     let fly = p.gliding > 0;
     let swim = p.swim_amount_at(pt);
-    // ParCool：动作动画（第一人称不做，enable_fpv_animation = false）
-    let anim = if pk { p.pk.animator().copied() } else { None };
-    macro_rules! ctx {
-        ($m:expr) => {
-            crate::parkour::Tf { m: $m, age, limb: walk_pos, limb_amt: walk_speed, yaw: head_yaw, pitch: p.x_rot, pt, attack: attack > 0.0 }
-        };
-    }
+    // 模组换的动作（第一人称不做）
+    let anim = mods.content.animation().filter(|_| moves);
+    let ctx = AnimationCtx { player: p, partial_tick: pt, age, limb_swing: walk_pos, limb_swing_amount: walk_speed, net_head_yaw: head_yaw, head_pitch: p.x_rot, attacking: attack > 0.0, body_rot };
     let mut cancel = false;
-    if let Some(a) = &anim {
-        let mut m = [head, body, right_arm, left_arm, right_leg, left_leg];
-        cancel = crate::parkour::anim_pre(p, a, &mut ctx!(&mut m));
-        [head, body, right_arm, left_arm, right_leg, left_leg] = m;
+    if let Some(a) = anim {
+        let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
+        cancel = a.pre(&ctx, &mut m);
+        [head, body, right_arm, left_arm, right_leg, left_leg] = Pose::humanoid_to_parts(&m);
     }
     if !cancel {
         // 滑翔时手脚摆得慢（HumanoidRenderState.speedValue）、抬着头
@@ -388,20 +385,17 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &cr
             right_leg.x_rot = lerp(swim, right_leg.x_rot, 0.3 * (walk_pos * 0.333_333_34).cos());
         }
 
-        // 模组的姿势后处理（Mixin 注入 HumanoidModel#setupAnim 末尾；ParCool 取消了 setupAnim 时一起跳过）
+        // 模组的姿势后处理（Mixin 注入 HumanoidModel#setupAnim 末尾；setupAnim 被换掉时一起跳过）
         if mods.content.has_setup_anim() {
             let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
             mods.content.fire_setup_anim(&mut m, &crate::modworld::render_state(p, pt, mods.player));
             [head, body, right_arm, left_arm, right_leg, left_leg] = Pose::humanoid_to_parts(&m);
         }
     }
-    if pk {
-        let mut m = [head, body, right_arm, left_arm, right_leg, left_leg];
-        match &anim {
-            Some(a) => crate::parkour::anim_post(p, a, &mut ctx!(&mut m)),
-            None => crate::parkour::passive(p, &mut ctx!(&mut m)),
-        }
-        [head, body, right_arm, left_arm, right_leg, left_leg] = m;
+    if let Some(a) = anim {
+        let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
+        a.post(&ctx, &mut m);
+        [head, body, right_arm, left_arm, right_leg, left_leg] = Pose::humanoid_to_parts(&m);
     }
     // LivingEntityRenderer：平移到实体位置（含潜行的渲染偏移）→ 转身体朝向 → 翻转 → 0.9375 → 下移 1.501。
     let sink = if crouch { Vec3::new(0.0, -2.0 / 16.0, 0.0) } else { Vec3::ZERO };
@@ -426,18 +420,8 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &cr
     }
     // LivingEntityRenderer.setupRotations：死了往旁边倒
     let fall = if p.alive() { 0.0 } else { (((p.vitals.death_time as f32 + pt - 1.0) / 20.0 * 1.6).max(0.0).sqrt()).min(1.0) };
-    // ParCool 的 PlayerModelRotator：rotatePre 换掉这整段，rotatePost 接在后面
-    let mut r = crate::parkour::Rot::new(p, pt, body_rot);
-    let turn = match &anim {
-        Some(a) if crate::parkour::rot_pre(p, a, &mut r) => r.m,
-        _ => {
-            let vanilla = Mat4::from_rotation_y((180.0 - body_rot).to_radians()) * Mat4::from_rotation_z((fall * 90.0).to_radians()) * lie;
-            if let Some(a) = &anim {
-                crate::parkour::rot_post(p, a, &mut r, walk_pos);
-            }
-            vanilla * r.m
-        }
-    };
+    let vanilla = Mat4::from_rotation_y((180.0 - body_rot).to_radians()) * Mat4::from_rotation_z((fall * 90.0).to_radians()) * lie;
+    let turn = anim.map_or(vanilla, |a| a.rotate(&ctx, vanilla));
     let root = Mat4::from_translation(sink)
         * turn
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
@@ -448,10 +432,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, pk: bool, mods: &cr
 
 /// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
 #[allow(clippy::too_many_arguments)]
-pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<(world::BlockId, u32)>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, pk: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
+pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let mut pose = pose(p, pt, attack, held.is_some(), pk, mods);
+    let mut pose = pose(p, pt, attack, held.is_some(), moves, mods);
     if let Some((b, now)) = gun {
         pose.shoulder(b, now, p, pt);
     }
@@ -496,10 +480,13 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     if show_body {
         crate::curio::worn(verts, &(root * body.matrix()), &gear, light);
     }
-    // WarBorn 护甲（GeoArmorRenderer）：照着身上各部分的姿势摆
-    let b = crate::warborn::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body, age: Some(gear.nvg_age) };
-    crate::warborn::worn(verts, &b, &gear.warborn, light);
-    crate::warborn::butcher_worn(verts, &b, gear.butcher, light);
+    // 护甲照着身上各部分的姿势摆
+    let b = crate::outfit::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body };
+    crate::outfit::butcher_worn(verts, &b, gear.butcher, light);
+    let model = Pose::parts_to_humanoid(b.parts);
+    let wearer = if gear.other { modapi::client::worn::Wearer::Other } else { modapi::client::worn::Wearer::Me };
+    let ctx = modapi::client::worn::WornCtx { wearer, pose: root, model: &model, head: show != Show::Body, body: show_body, light, armor: gear.armor, extra: &gear.extra };
+    crate::curio::worn_layers(verts, mods.content, cam_pos, ctx);
     // 森罗草帽（getGenericArmorModel：StrawHatModel 的 head 抄玩家头的姿势）
     if let Some(flower) = gear.hat.filter(|_| show != Show::Body)
         && let (Some(m), Some(t)) = (crate::boxes::model("StrawHatModel"), crate::boxes::texture(if flower { "straw_hat_flower" } else { "straw_hat" }))
@@ -521,14 +508,12 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
     });
-    if let Some((id, tag)) = held.filter(|h| show_body && crate::guns::data::gun_of(h.0).is_none()) {
-        if crate::warborn::is_binocular(id) {
-            let at = hands[0] * crate::warborn::display("thirdperson_righthand", false);
-            verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
-        } else if crate::guns::view::is_solid(id) {
+    if let Some(s) = held.filter(|h| show_body && crate::guns::data::gun_of(h.id).is_none()) {
+        let (id, tag) = (s.id, s.tag);
+        if crate::guns::view::is_solid(id) {
             let at = hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false);
             verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
-        } else if let Some(look) = crate::blockitem::paint_at(id, tag, false, crate::blockitem::At::Hand) {
+        } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {
             let m = hands[0] * crate::blockitem::display(&look.third[0], false);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }

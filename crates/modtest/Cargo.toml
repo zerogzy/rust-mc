@@ -23,3 +23,8 @@ zip = { workspace = true }
 # examples/worldgen_pack 写 json、画测试贴图
 serde_json = { workspace = true }
 png = { workspace = true }
+# tests/integration/jar_verified_files.rs 核对兼容清单里的哈希
+sha1 = "0.11"
+sha2 = "0.11"
+# tests/scenario/verified_content.rs 查清单里移植版的 id 在不在游戏的模组列表里（modlist 只在自己的测试里用本 crate，不成环）
+modlist = { path = "../modlist" }

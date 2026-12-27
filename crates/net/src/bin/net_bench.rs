@@ -15,7 +15,7 @@ use net::{
 const USAGE: &str = "用法：net_bench <命令> [--选项 值]...
   echo        回显服务器，一直跑到 Ctrl+C
                 --quic 地址（127.0.0.1:7777） --ws 地址（127.0.0.1:7778） --path /路径（/） --max 连接数（1000）
-                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息）
+                --push 字节（0，每秒 20 次给每条连接推这么大的可靠消息） --threads 网络线程数（不写就和专用服务器一样，按核数 2～4 个）
   bots        机器人：连上去，每秒 20 次发可靠和不可靠消息，量往返
                 --addr quic://127.0.0.1:7777 --count 个数（100） --seconds 秒（10）
   latency     丢包 0、1、5、10% 时两种消息的单程延迟
@@ -23,6 +23,9 @@ const USAGE: &str = "用法：net_bench <命令> [--选项 值]...
                 --bandwidth 千字节每秒（0 不限，每条连接自己的线路）
   throughput  区块大小（100 KB，压不动）的数据的吞吐
                 --rtt 毫秒（50） --seconds 每格秒数（4）
+  latency、throughput 都能加：
+                --wire 名字（不用自带的坏网络，线路由外面的 tc netem 设好，只跑一档，名字写进表里）
+                --kind cubic、bbr 或 ws（只跑这一种） --bind 服务端的地址（127.0.0.1）
   load        100、500 个机器人时服务端进程的 CPU 和内存
                 --seconds 每格秒数（10） --push 字节（2048）";
 
@@ -56,10 +59,10 @@ fn main() -> ExitCode {
     let mut it = std::env::args().skip(1);
     let cmd = it.next().unwrap_or_default();
     let r = match cmd.as_str() {
-        "echo" => Args::parse(&["quic", "ws", "path", "max", "push", "child"], it).and_then(|a| echo(&a)),
+        "echo" => Args::parse(&["quic", "ws", "path", "max", "push", "threads", "child"], it).and_then(|a| echo(&a)),
         "bots" => Args::parse(&["addr", "count", "seconds"], it).and_then(|a| bots(&a)),
-        "latency" => Args::parse(&["rtt", "seconds", "conns", "bulk", "bandwidth"], it).and_then(|a| latency(&a)),
-        "throughput" => Args::parse(&["rtt", "seconds"], it).and_then(|a| throughput(&a)),
+        "latency" => Args::parse(&["rtt", "seconds", "conns", "bulk", "bandwidth", "wire", "kind", "bind"], it).and_then(|a| latency(&a)),
+        "throughput" => Args::parse(&["rtt", "seconds", "wire", "kind", "bind"], it).and_then(|a| throughput(&a)),
         "load" => Args::parse(&["seconds", "push"], it).and_then(|a| load(&a)),
         "" => Err("要写命令".into()),
         c => Err(format!("不认识的命令 {c}")),
@@ -96,7 +99,8 @@ fn echo(a: &Args) -> Res<()> {
     ws.path = a.get("path", "/".to_owned())?;
     c.ws = Some(ws);
     let push: usize = a.get("push", 0)?;
-    let net = new_net()?;
+    let net = NetConfig { threads: a.get("threads", NetConfig::server().threads)? };
+    let net = Net::new(net).map_err(|e| format!("网络线程起不来：{e}"))?;
     let l = net.listen(c).map_err(|e| format!("监听不了：{e}"))?;
     println!("quic://{}", l.quic_addr().expect("上面开了"));
     println!("ws://{}{}", l.ws_addr().expect("上面开了"), a.get("path", "/".to_owned())?);
@@ -187,6 +191,8 @@ struct BotResult {
     reliable: Samples,
     unreliable: Samples,
     sent: usize,
+    /// 停止发送时已经收回的可靠消息；其余的那时还在路上。
+    in_time: usize,
 }
 
 /// 每 50 个机器人一个 `Net`（各有自己的线程和 UDP 套接字），免得瓶颈在压测这头。一个线程带全部机器人：每 50 毫秒各发一条可靠（100 字节）、一条不可靠（60 字节），收回显。
@@ -207,7 +213,7 @@ fn run_bots(addr: &Address, count: usize, time: Duration, mut measure: impl FnMu
             conns.push(p.wait_timeout(WAIT * 2).ok_or("一直连不上")?.map_err(|e| e.to_string())?);
         }
     }
-    let mut r = BotResult { reliable: Samples::default(), unreliable: Samples::default(), sent: 0 };
+    let mut r = BotResult { reliable: Samples::default(), unreliable: Samples::default(), sent: 0, in_time: 0 };
     let start = Instant::now();
     let ticks = (time.as_millis() / TICK.as_millis()) as usize;
     for tick in 0..ticks {
@@ -225,23 +231,38 @@ fn run_bots(addr: &Address, count: usize, time: Duration, mut measure: impl FnMu
             r.sent += 1;
         }
         while Instant::now() < end {
-            for c in &conns {
-                while let Some((ch, m)) = c.try_recv().map_err(|e| e.to_string())? {
-                    let b = m.into_bytes();
-                    let Some(t) = b.first_chunk::<8>() else { continue };
-                    let lat = micros(start).saturating_sub(u64::from_le_bytes(*t));
-                    match ch {
-                        Channel::Reliable(0) => r.reliable.0.push(lat),
-                        Channel::Unreliable => r.unreliable.0.push(lat),
-                        _ => {}
-                    }
-                }
-            }
+            r.take(&conns, start)?;
             std::thread::sleep(Duration::from_millis(1));
         }
     }
     measure(); // 连接还在的时候
+    // 到点时还在路上的不算丢：可靠消息等到收齐，等满了还没有才是真的没送到。
+    r.in_time = r.reliable.0.len();
+    let end = Instant::now() + WAIT;
+    while r.reliable.0.len() < r.sent && Instant::now() < end {
+        r.take(&conns, start)?;
+        std::thread::sleep(Duration::from_millis(1));
+    }
     Ok(r)
+}
+
+impl BotResult {
+    /// 收下已经到了的。
+    fn take(&mut self, conns: &[Box<dyn Connection>], start: Instant) -> Res<()> {
+        for c in conns {
+            while let Some((ch, m)) = c.try_recv().map_err(|e| e.to_string())? {
+                let b = m.into_bytes();
+                let Some(t) = b.first_chunk::<8>() else { continue };
+                let lat = micros(start).saturating_sub(u64::from_le_bytes(*t));
+                match ch {
+                    Channel::Reliable(0) => self.reliable.0.push(lat),
+                    Channel::Unreliable => self.unreliable.0.push(lat),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn bots(a: &Args) -> Res<()> {
@@ -249,7 +270,7 @@ fn bots(a: &Args) -> Res<()> {
     let (count, secs) = (a.get("count", 100)?, a.get("seconds", 10)?);
     let mut r = run_bots(&addr, count, Duration::from_secs(secs), || {})?;
     println!("{count} 个机器人，{secs} 秒，每种发了 {} 条", r.sent);
-    println!("可靠：收回 {} 条，往返中位数 / p99 {} 毫秒", r.reliable.0.len(), r.reliable.text());
+    println!("可靠：收回 {} 条（停止发送时 {} 条），往返中位数 / p99 {} 毫秒", r.reliable.0.len(), r.in_time, r.reliable.text());
     println!("不可靠：收回 {} 条，往返中位数 / p99 {} 毫秒", r.unreliable.0.len(), r.unreliable.text());
     Ok(())
 }
@@ -335,9 +356,16 @@ fn usage() -> (f64, u64) {
     (secs(kernel) + secs(user), mem.PrivateUsage as u64)
 }
 
+/// 同上，读 `/proc`；内存是常驻的那部分。读不到是 0。
 #[cfg(not(windows))]
 fn usage() -> (f64, u64) {
-    (0.0, 0)
+    let read = |f| std::fs::read_to_string(f).unwrap_or_default();
+    // 进程名里可能有空格，从右括号后面数起：第 12、13 个是用户态、内核态的滴答，Linux 上一秒 100 个
+    let stat = read("/proc/self/stat");
+    let ticks: f64 = stat.rsplit(')').next().unwrap_or("").split_whitespace().skip(11).take(2).filter_map(|v| v.parse::<f64>().ok()).sum();
+    let status = read("/proc/self/status");
+    let kb: u64 = status.lines().find_map(|l| l.strip_prefix("VmRSS:")).and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(0);
+    (ticks / 100.0, kb * 1024)
 }
 
 // ---- 坏网络下的延迟和吞吐 ----
@@ -355,6 +383,24 @@ const KINDS: [Kind; 3] = [
     Kind { name: "WebSocket（TCP 模型）", scheme: Scheme::Ws, congestion: Congestion::Cubic },
 ];
 
+/// `--wire`、`--kind`、`--bind`：线路的名字（None = 用自带的坏网络），跑哪几种，服务端在哪个地址上听。
+fn picked(a: &Args) -> Res<(Option<String>, Vec<Kind>, std::net::IpAddr)> {
+    let bind = a.get("bind", std::net::Ipv4Addr::LOCALHOST.into())?;
+    let wire = Some(a.get("wire", String::new())?).filter(|w| !w.is_empty());
+    let which = match a.get("kind", String::new())?.as_str() {
+        "" => 0..3,
+        "cubic" => 0..1,
+        "bbr" => 1..2,
+        "ws" => 2..3,
+        k => return Err(format!("不认识的 --kind {k}")),
+    };
+    let mut kinds = KINDS[which].to_vec();
+    if wire.is_some() {
+        kinds.iter_mut().filter(|k| k.scheme == Scheme::Ws).for_each(|k| k.name = "WebSocket（系统的 TCP）");
+    }
+    Ok((wire, kinds, bind))
+}
+
 /// 一对连接，中间隔着坏网络。中继要活到量完。
 struct Line {
     client: Box<dyn Connection>,
@@ -363,8 +409,9 @@ struct Line {
     _relays: (Option<UdpRelay>, Option<TcpRelay>),
 }
 
-fn line(net: &Net, kind: Kind, cond: Option<Conditions>) -> Res<Line> {
-    let any = "127.0.0.1:0".parse().expect("写死的地址");
+/// 服务端在 `bind` 上听。
+fn line(net: &Net, kind: Kind, bind: std::net::IpAddr, cond: Option<Conditions>) -> Res<Line> {
+    let any = std::net::SocketAddr::new(bind, 0);
     let limits = Limits { congestion: kind.congestion, compress_over: None, ..Limits::default() };
     let mut c = ServerConfig::new(VERSION);
     c.handshake_timeout = WAIT;
@@ -414,14 +461,21 @@ fn latency(a: &Args) -> Res<()> {
     let (rtt, secs, conns, bulk): (u64, u64, u64, usize) =
         (a.get("rtt", 50)?, a.get("seconds", 15)?, a.get("conns", 16)?, a.get("bulk", 0)?);
     let bandwidth = Some(a.get("bandwidth", 0u64)? * 1000).filter(|b| *b > 0);
+    let (wire, kinds, bind) = picked(a)?;
     let net = new_net()?;
-    println!("往返 {rtt} 毫秒，每种 {conns} 条连接、{secs} 秒，服务端每 50 毫秒各发一条 100 字节的消息，同时发 {bulk} KB/s 大块数据，线路带宽 {}。单程延迟，中位数 / p99，毫秒。", bandwidth.map_or("不限".into(), |b| format!("{} KB/s", b / 1000)));
-    println!("| 丢包 | 协议 | 可靠 | 不可靠 | 不可靠送到 | 大块数据 KB/s |");
+    let path = match &wire {
+        Some(w) => format!("线路 {w}"),
+        None => format!("往返 {rtt} 毫秒，线路带宽 {}", bandwidth.map_or("不限".into(), |b| format!("{} KB/s", b / 1000))),
+    };
+    println!("{path}，每种 {conns} 条连接、{secs} 秒，服务端每 50 毫秒各发一条 100 字节的消息，同时发 {bulk} KB/s 大块数据。单程延迟，中位数 / p99，毫秒。");
+    println!("| {} | 协议 | 可靠 | 不可靠 | 不可靠送到 | 大块数据 KB/s |", if wire.is_some() { "线路" } else { "丢包" });
     println!("|---|---|---|---|---|---|");
-    for loss in [0.0, 0.01, 0.05, 0.10] {
+    let all = [0.0, 0.01, 0.05, 0.10];
+    for &loss in if wire.is_some() { &all[..1] } else { &all[..] } {
+        let label = wire.clone().unwrap_or_else(|| format!("{:.0}%", loss * 100.0));
         // 三种一起跑，机器上别的负载对它们一样。
         let rows = std::thread::scope(|sc| {
-            let all: Vec<_> = KINDS
+            let all: Vec<_> = kinds
                 .iter()
                 .map(|kind| {
                     let runs: Vec<_> = (0..conns)
@@ -433,8 +487,8 @@ fn latency(a: &Args) -> Res<()> {
                                 seed: seed + 1,
                                 ..Default::default()
                             };
-                            let net = &net;
-                            sc.spawn(move || latency_one(net, *kind, cond, Duration::from_secs(secs), bulk))
+                            let (net, relay) = (&net, wire.is_none());
+                            sc.spawn(move || latency_one(line(net, *kind, bind, relay.then_some(cond))?, *kind, seed + 1, Duration::from_secs(secs), bulk))
                         })
                         .collect();
                     (kind, runs)
@@ -453,8 +507,8 @@ fn latency(a: &Args) -> Res<()> {
                     let arrived = unrel.0.len() as f64 / sent as f64 * 100.0;
                     let rate = bytes as f64 / 1e3 / (secs * conns) as f64;
                     Ok(format!(
-                        "| {:.0}% | {} | {} | {} | {arrived:.1}% | {rate:.0} |",
-                        loss * 100.0, kind.name, rel.text(), unrel.text()
+                        "| {label} | {} | {} | {} | {arrived:.1}% | {rate:.0} |",
+                        kind.name, rel.text(), unrel.text()
                     ))
                 })
                 .collect::<Res<Vec<_>>>()
@@ -467,15 +521,14 @@ fn latency(a: &Args) -> Res<()> {
 type LatencyRun = (Vec<u64>, Vec<u64>, usize, usize);
 
 /// 返回（可靠的延迟，不可靠的延迟，每种发了几条，收到的大块数据字节数）。
-fn latency_one(net: &Net, kind: Kind, cond: Conditions, time: Duration, bulk: usize) -> Res<LatencyRun> {
-    let l = line(net, kind, Some(cond))?;
+fn latency_one(l: Line, kind: Kind, seed: u64, time: Duration, bulk: usize) -> Res<LatencyRun> {
     let start = Instant::now();
     let done = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|sc| {
         let send = sc.spawn(|| {
             let mut sent = 0;
             // 大块按 50 毫秒一份发，像区块那样走另一条通道；排满了就跳过。
-            let chunk = Bytes::from(noise(cond.seed, bulk * 1000 / 20));
+            let chunk = Bytes::from(noise(seed, bulk * 1000 / 20));
             while start.elapsed() < time {
                 let mut m = vec![7; 100];
                 m[..8].copy_from_slice(&micros(start).to_le_bytes());
@@ -513,7 +566,8 @@ fn latency_one(net: &Net, kind: Kind, cond: Conditions, time: Duration, bulk: us
         let end = Instant::now() + WAIT;
         while l.client.stats().messages_received < l.server.stats().messages_sent && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(10));
-            if l.server.stats().queued_bytes == 0 && start.elapsed() > time + Duration::from_secs(3) {
+            // WebSocket 什么都不丢，自己的队列空了也可能还排在系统的发送缓冲里，要等到收齐
+            if kind.scheme == Scheme::Quic && l.server.stats().queued_bytes == 0 && start.elapsed() > time + Duration::from_secs(3) {
                 break; // 剩下的差额是丢掉的不可靠消息
             }
         }
@@ -531,6 +585,14 @@ fn throughput(a: &Args) -> Res<()> {
     let (rtt, secs): (u64, u64) = (a.get("rtt", 50)?, a.get("seconds", 4)?);
     let net = new_net()?;
     let time = Duration::from_secs(secs);
+    let (wire, kinds, bind) = picked(a)?;
+    if let Some(w) = wire {
+        for kind in kinds {
+            let l = line(&net, kind, bind, None)?;
+            println!("| {w} | {} | {:.2} |", kind.name, pour(&*l.server, &*l.client, time)?);
+        }
+        return Ok(());
+    }
     println!("一条连接，100 KB 的消息，压缩关掉，{secs} 秒。MB/s。");
     println!("| 协议 | 回环直连 | 往返 {rtt} 毫秒 | 加丢包 1% | 加丢包 5% |");
     println!("|---|---|---|---|---|");
@@ -540,11 +602,11 @@ fn throughput(a: &Args) -> Res<()> {
         pour(&*l.try_accept().ok_or("没有接到内存连接")?, &*c, time)?
     };
     println!("| 内存通道 | {memory:.0} | | | |");
-    for kind in KINDS {
+    for kind in kinds {
         print!("| {} |", kind.name);
         for loss in [None, Some(0.0), Some(0.01), Some(0.05)] {
             let delay = Duration::from_micros(rtt * 500);
-            let l = line(&net, kind, loss.map(|loss| Conditions { delay, loss, ..Default::default() }))?;
+            let l = line(&net, kind, bind, loss.map(|loss| Conditions { delay, loss, ..Default::default() }))?;
             print!(" {:.2} |", pour(&*l.server, &*l.client, time)?);
             let _ = std::io::stdout().flush();
         }

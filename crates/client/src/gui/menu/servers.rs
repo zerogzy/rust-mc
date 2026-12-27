@@ -60,8 +60,9 @@ impl Menu {
             self.open_server_page(p, g, o);
         }
         let Some(mp) = &mut g.multiplayer else { return };
-        if let Some((page @ (Page::Connecting | Page::Joined | Page::Disconnected), _)) = self.pages.last_mut() {
+        if let Some((page @ (Page::Connecting | Page::ServerPack | Page::Joined | Page::Disconnected), _)) = self.pages.last_mut() {
             let to = match &mp.link {
+                Link::Connecting(..) if mp.asked_pack().is_some() => Page::ServerPack,
                 Link::Connecting(..) => Page::Connecting,
                 Link::Joined(_) => Page::Joined,
                 Link::Failed(_) => Page::Disconnected,
@@ -98,11 +99,13 @@ impl Menu {
             }
             Page::AddServer => {
                 (self.server_name, self.server_ip) = (Edit::new("", SERVER_NAME_MAX), Edit::new("", IP_MAX));
+                self.server_packs = Default::default();
                 self.focus = Some(Do::Field(Field::ServerName));
             }
             Page::EditServer => {
                 let s = self.server.and_then(|i| mp.list.servers().get(i)).cloned().unwrap_or_default();
                 (self.server_name, self.server_ip) = (Edit::new(&s.name, SERVER_NAME_MAX), Edit::new(&s.ip, IP_MAX));
+                self.server_packs = s.packs;
                 self.focus = Some(Do::Field(Field::ServerName));
             }
             _ => {}
@@ -161,9 +164,10 @@ impl Menu {
                     name = default_name;
                 }
                 if self.page() == Page::AddServer {
-                    mp.add(list::ServerData::new(name, ip));
+                    mp.add(list::ServerData { packs: self.server_packs, ..list::ServerData::new(name, ip) });
                     (self.server, self.lan) = (None, None);
                 } else if let Some(i) = self.server {
+                    mp.set_packs(i, self.server_packs);
                     mp.edit(i, name, ip);
                 }
                 self.back();
@@ -174,6 +178,7 @@ impl Menu {
                 }
                 self.back();
             }
+            Do::ServerPacks => self.server_packs = self.server_packs.next(),
             Do::LeaveServer => mp.leave(),
             Do::ForgetCertificate => mp.forget_certificate(),
             _ => {}
@@ -363,6 +368,9 @@ pub(super) fn client_options(g: &Gui, o: &Options) -> protocol::ClientOptions {
     let signed_in = g.login.as_ref().is_some_and(|l| l.account().is_some());
     let given = g.multiplayer.as_ref().and_then(|mp| mp.name.as_ref()).filter(|_| !signed_in);
     let mut c = protocol::ClientOptions::new(given.unwrap_or(&me.name));
+    if signed_in {
+        c.id = me.id;
+    }
     c.joiner = g.login.as_ref().and_then(|l| l.joiner()).map(|j| std::sync::Arc::new(j) as _);
     c.information.language = o.language.clone();
     // 服务器按它和自己的视距里小的那个给区块

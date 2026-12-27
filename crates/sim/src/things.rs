@@ -38,7 +38,7 @@ impl Frame {
     }
 }
 
-/// 盔甲架能放东西的地方：胸口（鞘翅、WarBorn 背心）、头上（南瓜头、头颅、WarBorn 头盔）、腿（WarBorn 裤子）。
+/// 盔甲架能放东西的地方：胸口（鞘翅、别的胸甲）、头上（南瓜头、头颅、头盔）、腿（护腿）。
 pub const CHEST: usize = 0;
 pub const HEAD: usize = 1;
 pub const LEGS: usize = 2;
@@ -68,23 +68,17 @@ pub(crate) fn headgear(n: &str) -> bool {
     n == "carved_pumpkin" || n.ends_with("_head") || n.ends_with("_skull")
 }
 
-fn gear_slot(n: &str) -> Option<usize> {
+fn gear_slot(s: &Stack) -> Option<usize> {
+    let n = s.name();
     if n == "elytra" {
         return Some(CHEST);
     }
     if headgear(n) {
         return Some(HEAD);
     }
-    // 屠宰工艺的衣服（盔甲架没有脚那格，靴子放不上）
-    if let Some((k, ..)) = crate::food::bc::armor_named(n) {
-        return [None, Some(LEGS), Some(CHEST), Some(HEAD)][k];
-    }
-    match world::warborn::piece(n)?.slot {
-        3 => Some(HEAD),
-        2 => Some(CHEST),
-        1 => Some(LEGS),
-        _ => None,
-    }
+    // 这里的盔甲架没有脚那格，靴子放不上；草帽一直放不上去
+    let hat = matches!(n, "straw_hat" | "straw_hat_flower");
+    crate::armor::armor(s.id).filter(|_| !hat).and_then(|a| [None, Some(LEGS), Some(CHEST), Some(HEAD)][a.slot])
 }
 
 /// 准星能指着的。
@@ -206,7 +200,7 @@ impl Edits<'_> {
         let s = &mut self.lv.stands[i];
         let y = point.y - s.pos.y;
         let k = match held {
-            Some(h) => gear_slot(h.name())?,
+            Some(h) => gear_slot(&h)?,
             // ArmorStand.getClickedSlot：胸 0.9..1.6、腿 0.4..1.2、头 1.6 以上
             None if (0.9..1.6).contains(&y) && s.gear[CHEST].is_some() => CHEST,
             None if (0.4..1.2).contains(&y) && s.gear[LEGS].is_some() => LEGS,
@@ -219,10 +213,9 @@ impl Edits<'_> {
         }
         s.gear[k] = held.and_then(|h| h.with(1));
         let at = s.pos;
-        self.lv.events.push(Event::Sound { pos: at, name: match held.map(|h| h.name()) {
-                Some("elytra") => "item.armor.equip_elytra",
-                Some(n) if crate::food::bc::armor_named(n).is_some() => "item.armor.equip_leather",
-                Some(n) => world::warborn::equip_sound(n).unwrap_or("item.armor.equip_generic"),
+        self.lv.events.push(Event::Sound { pos: at, name: match held {
+                Some(h) if h.name() == "elytra" => "item.armor.equip_elytra",
+                Some(h) => crate::armor::armor(h.id).and_then(|a| a.equip_sound).unwrap_or("item.armor.equip_generic"),
                 None => "item.armor.equip_generic",
             }
             .into(), volume: 1.0, pitch: 1.0 });
@@ -339,10 +332,10 @@ mod tests {
         assert_eq!(e.use_stand(0, None, top), None);
         let chest = DVec3::new(3.5, 65.2, 3.5);
         assert_eq!(e.use_stand(0, None, chest).flatten().map(|s| s.name()), Some("elytra"));
-        // WarBorn：裤子穿腿上，点腿取下来
-        assert_eq!(e.use_stand(0, Stack::named("ghillie_legs_jungle", 1), top), Some(None));
+        // 屠宰工艺的围裙穿腿上，点腿取下来
+        assert_eq!(e.use_stand(0, Stack::named("apron", 1), top), Some(None));
         assert!(e.lv.stands[0].gear[LEGS].is_some());
-        assert_eq!(e.use_stand(0, None, DVec3::new(3.5, 64.6, 3.5)).flatten().map(|s| s.name()), Some("ghillie_legs_jungle"));
+        assert_eq!(e.use_stand(0, None, DVec3::new(3.5, 64.6, 3.5)).flatten().map(|s| s.name()), Some("apron"));
         assert_eq!(e.use_stand(0, Stack::named("stone", 1), top), None);
         let (t, d) = e.lv.pick_thing(DVec3::new(0.5, 66.5, 3.0), DVec3::NEG_Z, 4.5).unwrap();
         assert!(t == Target::Frame(0) && (d - 2.9375).abs() < 0.01, "{d}");

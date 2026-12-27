@@ -57,7 +57,6 @@ struct Shot {
     spawn_forced: Option<f32>,
     health: f32,
     food: i32,
-    told: Vec<String>,
 }
 
 /// 正换在上面的那个人。
@@ -73,7 +72,6 @@ fn shot(g: &Game) -> Shot {
         spawn_forced: g.spawn_forced,
         health: g.player.vitals.health,
         food: g.player.vitals.food,
-        told: g.told.iter().cloned().collect(),
     }
 }
 
@@ -86,7 +84,6 @@ fn put(g: &mut Game, s: &Shot) {
     g.lv.ender = s.ender.clone();
     (g.spawn, g.spawn_forced) = (s.spawn, s.spawn_forced);
     (g.player.vitals.health, g.player.vitals.food) = (s.health, s.food);
-    g.told = s.told.iter().cloned().collect();
     assert_eq!(shot(g), *s, "前提：摆好了");
 }
 
@@ -112,7 +109,6 @@ fn jia() -> Shot {
         spawn_forced: None,
         health: 13.0,
         food: 15,
-        told: vec!["rmc-test-told-a".into()],
     }
 }
 
@@ -129,7 +125,6 @@ fn yi() -> Shot {
         spawn_forced: Some(25.0),
         health: 7.0,
         food: 9,
-        told: vec!["rmc-test-told-b".into()],
     }
 }
 
@@ -371,7 +366,7 @@ fn two_players_keep_their_own() {
     assert_eq!(v["singleplayer_uuid"], Uuid(JIA).to_string());
     assert!(v["player"].is_null() && v["level"]["spawn"].is_null() && v["spawn_forced"].is_null(), "world.json 里不该有玩家和重生点");
     let (world, own) = (v.to_string(), [JIA, YI].map(|id| String::from_utf8(read(&r.file(id))).unwrap()).concat());
-    for s in ["diamond", "emerald", "gold_ingot", "lapis_lazuli", "rmc-test-told-a", "rmc-test-told-b"] {
+    for s in ["diamond", "emerald", "gold_ingot", "lapis_lazuli"] {
         assert!(own.contains(s), "前提：玩家文件里写着 {s}");
         assert!(!world.contains(s), "world.json 里不该有 {s}");
     }
@@ -430,7 +425,7 @@ fn newcomer_starts_at_world_spawn() {
     let s = r.shot(b);
     assert_eq!(s.mode, GameMode::Survival, "世界的默认模式");
     assert!(s.items.iter().chain(&s.ender).chain([&s.offhand]).all(|s| s.is_none()), "物品栏、末影箱是空的：{s:?}");
-    assert_eq!((s.spawn, s.spawn_forced, s.told.len()), (None, None, 0), "没有自己的重生点，什么提示也没说过");
+    assert_eq!((s.spawn, s.spawn_forced), (None, None), "没有自己的重生点");
     assert_eq!((s.health, s.food), (20.0, 20));
     r.assert_at_spawn(b, spawn);
 }
@@ -627,9 +622,9 @@ fn 骑着时保存坐骑不多不少() {
     let host = r.game().ids()[0];
     let guest = r.join(YI);
     let at = DVec3::new(0.5, 64.0, 0.5);
-    let deer = sim::mob::Kind::Reindeer;
+    let mount = sim::mob::Kind::Cow;
     // 前面、中间各夹一只没人骑的，次序不能乱
-    let kinds = [sim::mob::Kind::Cow, deer, sim::mob::Kind::Pig, deer];
+    let kinds = [sim::mob::Kind::Sheep, mount, sim::mob::Kind::Pig, mount];
     let ids = kinds.map(|k| r.game().mobs.spawn(k, at, false, false));
     r.on(host, |g| g.ride = Some(ids[1]));
     r.on(guest, |g| g.ride = Some(ids[3]));
@@ -637,10 +632,10 @@ fn 骑着时保存坐骑不多不少() {
     assert_eq!(r.game().mobs.list.iter().map(|m| m.id).collect::<Vec<_>>(), ids, "存完世界里照旧");
     r.close();
     let mobs = r.world_json()["mobs"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
-    assert_eq!(mobs, [sim::mob::Kind::Cow, sim::mob::Kind::Pig].map(|k| k.spec().name), "世界里只写没人骑的");
+    assert_eq!(mobs, [sim::mob::Kind::Sheep, sim::mob::Kind::Pig].map(|k| k.spec().name), "世界里只写没人骑的");
 
     r.reopen(JIA);
-    let count = |r: &mut Rig| r.game().mobs.list.iter().filter(|m| m.kind == deer).count();
+    let count = |r: &mut Rig| r.game().mobs.list.iter().filter(|m| m.kind == mount).count();
     assert_eq!(count(&mut r), 1, "房主的那只");
     let host = r.game().ids()[0];
     let mine = r.on(host, |g| g.ride).expect("房主骑着");
