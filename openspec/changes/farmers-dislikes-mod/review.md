@@ -30,3 +30,12 @@
 
 没写程序名的都在 `farmers_dislikes`。原来在 `sim`、`client`、`game` 里断言这些行为的测试跟着搬进了模组，断言没有放宽；
 引擎里原版的行为另有 `vanilla_livestock`、`scenario_entity_types_builtin` 守着。
+
+## 变异检查
+
+- 挤奶的冷却判断去掉（`src/animals/pail.rs` 的 `c.milk > 0` 改成恒假）：`three_servings` 失败，第二次本该"还在冷却"却挤出了奶。
+  照 2026-12-27 的规矩只做最要紧的 1 处，其余见 `debt.md`。
+
+## 视图
+
+调试客户端（`--offscreen`）打开鸡笼：饲料、鸡蛋、粪便三格和中间的鸡都画对了。
