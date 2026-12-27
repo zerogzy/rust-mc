@@ -10,6 +10,7 @@ use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
 use crate::sync::{Seen, walk};
 use crate::sync::chunk::Chunks;
+use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
 use game::guns::shoot::Flying;
@@ -28,6 +29,7 @@ use sim::hooks::command::{Feedback, Text};
 use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
 use sim::uses::Menu;
 use std::sync::Arc;
+use std::time::Duration;
 use world::BlockId;
 use world::chunks::ChunkStore;
 use world::wire::View;
@@ -48,6 +50,8 @@ pub struct ServerPlayer {
     acks: Acks,
     /// 替他打开的、不是容器的界面。
     page: Option<Page>,
+    /// 他说的，下一次攻击时画面上的生物在第几刻；0 = 没说。
+    aimed: f64,
     /// 他的玩家列表里有谁。
     listed: Vec<Uuid>,
 }
@@ -88,6 +92,8 @@ pub struct Server {
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
+    /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人）。
+    pub broadcast: Option<i32>,
 }
 
 /// 单人：都放行。
@@ -122,6 +128,7 @@ impl Server {
             block_entities: BlockEntities::default(),
             embedded: false,
             to_local: Vec::new(),
+            broadcast: None,
         })
     }
 
@@ -180,7 +187,7 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, .. } => {
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, listed: Vec::new() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen: Seen::default(), acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 ServerEvent::Packet { connection, packet } => {
@@ -221,6 +228,13 @@ impl Server {
 
     /// 同 [`Self::requests`]，`host` 是专用服务器的名单和连接。
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
+        if !self.inbox.is_empty() {
+            // 用传输层量的：保活 15 秒才量一次，还要慢慢平均。WebSocket 头一次 ping 回来之前当 0
+            // 生物的位置隔几刻发一次的，他的画面还要晚一个间隔少一刻
+            let late = self.broadcast.map_or(Duration::ZERO, |_| Duration::from_millis(50) * (MOB_EVERY - 1));
+            let rtt = |p: &ServerPlayer| p.connection.transport().stats().rtt.unwrap_or_default() + late;
+            game.past.set_rtt(self.players.iter().filter(|p| !p.connection.is_memory_connection()).filter_map(|p| Some((p.id?, rtt(p)))));
+        }
         for (from, incoming) in std::mem::take(&mut self.inbox) {
             // 后面的包里他可能已经走了
             let Some(p) = self.players.iter_mut().find(|p| p.connection == from) else { continue };
@@ -240,8 +254,9 @@ impl Server {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
                             Got::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
+                            // 枪的时刻写在 `GunAct::Fire` 里，`accept` 的只管近战
                             Got::Gun(act) => {
-                                if let Some(action) = play::accept(g, Action::Gun(act)) {
+                                if let Some(action) = play::accept(g, Action::Gun(act), 0.0, &*w) {
                                     g.act(action, w);
                                 }
                             }
@@ -251,10 +266,13 @@ impl Server {
                 }
             };
             match (request, p.id) {
+                (Request::Aimed(tick), _) => p.aimed = tick,
                 (Request::Action { action, sequence }, id) => {
+                    // 只管紧跟着的那一个动作
+                    let seen = std::mem::take(&mut p.aimed);
                     if let Some(id) = id {
                         game.as_player(id, |g| {
-                            if let Some(action) = play::accept(g, action) {
+                            if let Some(action) = play::accept(g, action, seen, &*w) {
                                 g.act(action, w);
                             }
                         });
@@ -423,13 +441,17 @@ impl Server {
     fn compare(&mut self, game: &mut Game, ticked: bool) {
         self.player_list();
         game.lv.name_objects();
+        // 单人的攻击不经过网络，不用记
+        if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
+            game.past.record(&game.mobs);
+        }
         for p in &mut self.players {
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked);
+                seen.send(g, &p.connection, ticked, self.broadcast);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     // 单人的界面自己从 `Game` 里取

@@ -2,6 +2,7 @@
 //! （openspec 变更 world-objects-sync）。编号见 `sim::object`。
 
 use super::entity::{Class, Track, remove, wire};
+use super::interest::{self, Interest};
 use crate::stack;
 use game::Game;
 use glam::{DVec3, IVec3};
@@ -64,6 +65,19 @@ impl Thing {
             Thing::Bolt(_) => 5,
             Thing::Timber(_) => 6,
             Thing::Moving(..) => 7,
+        }
+    }
+
+    /// 跟踪范围，单位是区块，照 `EntityType`。
+    fn range(&self) -> i32 {
+        match self {
+            Thing::Frame(_) | Thing::Stand(_) | Thing::Falling(_) | Thing::Tnt(_) => 10,
+            Thing::Thrown(_) => interest::SHOT,
+            Thing::Bolt(_) => 16,
+            // 原版没有，照上面的
+            Thing::Timber(_) => 10,
+            // 原版是方块实体，跟着区块走
+            Thing::Moving(..) => interest::PLAYER,
         }
     }
 
@@ -215,10 +229,10 @@ impl Seen {
         self.of.values_mut().for_each(|e| e.at.since += 1);
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let (stamp, lv) = (self.stamp, &game.lv);
-        for (key, thing) in list(lv) {
+        for (key, thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
             // 两次编号之间新来的，下一次再发
             if key == 0 {
                 continue;
@@ -235,7 +249,7 @@ impl Seen {
                 }
                 Some(e) => {
                     e.stamp = stamp;
-                    e.at.follow(id, pos, [0.0; 2], false, to);
+                    e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
                     let v = (!e.thing.same(&thing)).then(|| match &thing {
                         Thing::Timber(t) => {
                             let mut o = FriendlyByteBuf::new();

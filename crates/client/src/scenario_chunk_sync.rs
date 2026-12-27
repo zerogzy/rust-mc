@@ -211,7 +211,7 @@ pub(crate) struct Stage {
     pub(crate) game: Game,
     pub(crate) store: ChunkStore,
     /// 数据那一半加载范围的中心。
-    center: Col,
+    pub(crate) center: Col,
     /// 谁在哪一列、看多远；不在里面的不发给他。
     pub(crate) views: BTreeMap<String, View>,
     pub(crate) clients: Vec<Client>,

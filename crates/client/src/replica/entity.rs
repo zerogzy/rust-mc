@@ -12,6 +12,7 @@ use server::sync::item;
 use sim::mob::farm::Pail;
 use sim::mob::shown::{Items, blank, coast};
 use sim::mob::{Kind, Mob, Shot, Tie};
+use std::collections::VecDeque;
 
 /// 被捡起以后飞向玩家几刻（`ItemPickupParticle.LIFE_TIME`）。
 const PICKUP: u32 = 3;
@@ -24,6 +25,86 @@ pub(super) struct Body {
     pub(super) on_ground: bool,
     /// 这次刚出现：已经是这一刻走完的样子，不再走。
     pub(super) fresh: bool,
+    /// 收到了还没放的，一刻放一步：服务端隔几刻才发一次，动作要照每一刻的位置算（openspec 变更 interest-management D2）。
+    path: VecDeque<(DVec3, [f32; 2], bool)>,
+    /// 一个包最多带过几步，就是服务端隔几刻发一次。
+    span: usize,
+    /// 头往哪转、还要几刻转到（`LivingEntity.lerpHeadTo`）。
+    head: (f32, usize),
+}
+
+impl Body {
+    fn new(pos: DVec3, turn: [f32; 3], on_ground: bool) -> Body {
+        Body { pos, turn, on_ground, fresh: true, path: VecDeque::new(), span: 1, head: (turn[1], 0) }
+    }
+
+    /// 收到一段路。朝向只有走完时的，中间几步匀着转。
+    fn push(&mut self, position: &PositionPath, y_rot: f32, x_rot: f32, on_ground: bool) {
+        let line;
+        let steps = match position {
+            PositionPath::Linear(p) => {
+                line = [PositionStep { position: *p, tick_offset: 1 }];
+                &line[..]
+            }
+            PositionPath::Stepped(s) => s,
+        };
+        self.span = self.span.max(steps.len());
+        let [y, x] = self.path.back().map_or([self.turn[0], self.turn[2]], |s| s.1);
+        for (i, s) in steps.iter().enumerate() {
+            // 最后一步用原数，不留舍入误差
+            let turn = if i + 1 == steps.len() {
+                [y_rot, x_rot]
+            } else {
+                let t = (i + 1) as f32 / steps.len() as f32;
+                [y + wrap(y_rot - y) * t, x + (x_rot - x) * t]
+            };
+            self.path.push_back((s.position.into(), turn, on_ground));
+        }
+    }
+
+    fn look(&mut self, y: f32) {
+        self.head = (y, self.span);
+    }
+
+    fn walk(&mut self) {
+        if let Some((pos, [y, x], on_ground)) = self.path.pop_front() {
+            (self.pos, self.turn[0], self.turn[2], self.on_ground) = (pos, y, x, on_ground);
+        }
+        let (to, left) = &mut self.head;
+        match *left {
+            0 => {}
+            1 => (self.turn[1], *left) = (*to, 0),
+            n => {
+                self.turn[1] += wrap(*to - self.turn[1]) / n as f32;
+                *left -= 1;
+            }
+        }
+    }
+
+    /// 一次放完。
+    fn finish(&mut self) {
+        while !self.path.is_empty() || self.head.1 > 0 {
+            self.walk();
+        }
+    }
+
+    /// 一批包收完，放出这一刻该在的地方。两刻之间补发的当场放，隔几刻发一次的等下一刻。
+    pub(super) fn settle(&mut self, ticked: bool) {
+        if self.fresh || (!ticked && self.span == 1) {
+            self.finish();
+        } else if ticked {
+            // 落下两个间隔了，追到只剩一个
+            if self.path.len() > self.span * 2 {
+                self.path.drain(..self.path.len() - self.span);
+            }
+            self.walk();
+        }
+    }
+}
+
+/// 角度差收到 ±180 度。
+fn wrap(a: f32) -> f32 {
+    (a + 180.0).rem_euclid(360.0) - 180.0
 }
 
 trait Own {
@@ -98,9 +179,21 @@ pub struct Entities {
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
+    /// 最近收到的是生物的第几刻。
+    tick: u32,
+    /// 画面从第几刻插值到第几刻。
+    span: [u32; 2],
 }
 
 impl Entities {
+    /// 画面上的生物在服务器的第几刻；`pt` = 往下一刻走了几分之几。服务器没说过（单人）是 0。
+    pub fn shown(&self, pt: f32) -> f64 {
+        let [from, to] = self.span.map(f64::from);
+        // 位置隔几刻发一次的，一刻放一步，比收到的晚一个间隔少一刻
+        let late = self.mobs.bodies.iter().map(|b| b.span - 1).max().unwrap_or(0);
+        (from + (to - from) * pt as f64 - late as f64).max(0.0)
+    }
+
     pub fn mobs(&self) -> &[Mob] {
         &self.mobs.of
     }
@@ -148,8 +241,12 @@ impl Entities {
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
         self.people.settle(ticked);
+        // 一刻里可能没收到新的，也可能一下收到两刻。头一次收到、换了一群从头数时没有上一刻
+        let from = if ticked { self.span[1] } else { self.span[0] };
+        self.span = [if from == 0 || from > self.tick { self.tick } else { from }, self.tick];
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
+            b.settle(ticked);
             if ticked && !b.fresh {
                 m.limbs(b.pos, b.on_ground);
             } else {
@@ -189,6 +286,7 @@ impl Entities {
 
     fn shift(&mut self, id: i32, delta: [f64; 3], turn: Option<(f32, f32)>, on_ground: bool) {
         let Some(b) = self.body(id) else { return };
+        b.finish();
         b.pos += DVec3::from(delta);
         if let Some((y, x)) = turn {
             (b.turn[0], b.turn[2]) = (y, x);
@@ -206,7 +304,7 @@ impl Entities {
             self.shift(p.entity_id, [0.0; 3], Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundRotateHead>() {
             if let Some(b) = self.body(p.entity_id) {
-                b.turn[1] = p.y_head_rot;
+                b.look(p.y_head_rot);
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
@@ -216,11 +314,10 @@ impl Entities {
             }
         } else if let Some(p) = p.get::<ClientboundEntityPositionSync>() {
             if let Some(b) = self.body(p.id) {
-                if let Some(at) = p.position.end_position() {
-                    b.pos = at.into();
-                }
-                (b.turn[0], b.turn[2], b.on_ground) = (p.y_rot, p.x_rot, p.on_ground);
+                b.push(&p.position, p.y_rot, p.x_rot, p.on_ground);
             }
+        } else if let Some(p) = p.get::<ClientboundMobTick>() {
+            self.tick = p.tick;
         } else if let Some(p) = p.get::<ClientboundAddEntity>() {
             self.add(p);
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
@@ -267,7 +364,7 @@ impl Entities {
 
     fn add(&mut self, p: &ClientboundAddEntity) {
         let pos: DVec3 = p.pos.into();
-        let body = Body { pos, turn: [p.y_rot, p.y_head_rot, p.x_rot], on_ground: p.data != 0, fresh: true };
+        let body = Body::new(pos, [p.y_rot, p.y_head_rot, p.x_rot], p.data != 0);
         match unwire(p.id) {
             (Class::Mob, _) if p.ty as usize >= Kind::count() => eprintln!("没有编号是 {} 的生物种类", p.ty),
             (Class::Mob, id) => self.mobs.put(Mob::replica(id, Kind::from_index(p.ty as usize), pos, p.y_rot, p.y_head_rot, p.x_rot), body, blank()),
@@ -288,7 +385,7 @@ impl Entities {
                     Value::Item(k, d) => self.mobs.states[i][k] = d,
                     Value::Start(x) => self.mobs.of[i].set_start(x),
                     Value::ModData(b) => self.mobs.of[i].read_mod_data(&b),
-                    Value::Head(y) => self.mobs.bodies[i].turn[1] = y,
+                    Value::Head(y) => self.mobs.bodies[i].look(y),
                 }
             }
             (Class::Drop, id) => {
@@ -317,6 +414,7 @@ impl Entities {
 
 /// 掉落物、飞着的东西走一刻：(上一刻, 现在) 的位置。
 fn step(old: DVec3, pos: DVec3, b: &mut Body, ticked: bool) -> (DVec3, DVec3) {
+    b.settle(ticked);
     match (std::mem::take(&mut b.fresh), ticked) {
         (true, _) => (b.pos, b.pos),
         (_, true) => (pos, b.pos),

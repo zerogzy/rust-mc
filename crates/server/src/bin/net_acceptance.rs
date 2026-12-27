@@ -1,11 +1,14 @@
 //! 联机总验收（openspec 变更 net-acceptance）：起一个专用服务器进程、两个客户端进程，QUIC 和 WebSocket 各走一遍，
 //! 逐项核对。单人先走一遍同样的操作，证明检查本身是好的。
 //!
-//! 用法：`net_acceptance [solo|quic|ws]`，不写就三样都走。旁边要有同一次编的 `server`、`client`：
+//! `mods`（QUIC）、`mods-ws`（WebSocket）两轮三个进程都装着 `run/mods/` 里的 jar，别的几轮都不装。
+//!
+//! 用法：`net_acceptance [solo|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Write};
@@ -113,8 +116,8 @@ struct Server {
 }
 
 impl Server {
-    /// `dir` 里已经有世界的接着用。
-    fn start(dir: &Path, link: &str) -> Result<Server, String> {
+    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。
+    fn start(dir: &Path, link: &str, mods: bool) -> Result<Server, String> {
         // 两样都开着，客户端走 `link` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
         std::fs::write(dir.join("server.properties"), config).map_err(text)?;
@@ -122,11 +125,20 @@ impl Server {
         command.arg(dir);
         let process = Process::start(command)?;
         let mark = if link == "quic" { "QUIC 听 " } else { "WebSocket 听 " };
+        // 兼容桥装完说「装上 N 个」，在开端口之前
+        let bridged = Cell::new(false);
         let port = process.wait(START, |l| {
+            if l.starts_with("兼容桥：装上 ") && !l.contains("装上 0 个") {
+                bridged.set(true);
+            }
             let rest = l.split_once(mark)?.1;
             rest.split('，').next()?.rsplit(':').next()?.trim().parse::<u16>().ok()
         });
         let port = port.inspect_err(|_| process.print_tail("服务器"))?;
+        if bridged.get() != mods {
+            process.print_tail("服务器");
+            return Err(format!("服务器{}装上 Java 模组", if mods { "没有" } else { "不该" }));
+        }
         Ok(Server { process, address: format!("{link}://127.0.0.1:{port}") })
     }
 
@@ -141,10 +153,13 @@ struct Client {
 }
 
 impl Client {
-    fn start(name: &'static str) -> Result<Client, String> {
+    /// `mods` = 装 `run/mods/` 里的 Java 模组。
+    fn start(name: &'static str, mods: bool) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
-        // 专用服务器还不装 Java 模组（net-wiring 的 debt.md），两边要一样才进得去
-        command.args(["--no-java", "--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
+        if !mods {
+            command.arg("--no-java");
+        }
+        command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
         Ok(Client { process: Process::start(command)?, name })
     }
@@ -176,6 +191,21 @@ impl Client {
                 return Err(format!("{} 没等到{what}，现在是 {v}", self.name));
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// 反复做 `line`，做到现在的样子合要求，最多二十秒。
+    fn repeat(&mut self, line: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Check {
+        let end = Instant::now() + 2 * PATIENCE;
+        loop {
+            self.act(line)?;
+            let v = self.ask("state 0 0 0", PATIENCE)?;
+            if ok(&v) {
+                return Ok(());
+            }
+            if Instant::now() >= end {
+                return Err(format!("{} 一直做 {line}，没等到{what}，现在是 {v}", self.name));
+            }
         }
     }
 
@@ -353,12 +383,83 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
         let r = a.stand(here, "survival").and_then(|()| b.stand(close, "survival"));
         let r = r.and_then(|()| hit(a, b, close)).and_then(|()| hit(b, a, here));
         report.note("互相打得到", t, r);
+
+        // 后面要在野外待一阵，别让怪打死
+        let _ = a.act("command gamerule spawn_mobs false").and_then(|()| a.act("command difficulty peaceful"));
+        // 离前面挖的坑、放的箱子远一点
+        let start = [10.5, y, 0.5];
+        for (item, keys) in [("走路不被拉回", "forward"), ("边跑边跳不被拉回", "forward+sprint+jump")] {
+            let t = Instant::now();
+            let r = walk(a, b, start, keys);
+            report.note(item, t, r);
+        }
     }
+
+    let t = Instant::now();
+    let r = shoot(a, b, [20.5, y, 0.5]);
+    report.note("开枪打得到", t, r);
+}
+
+/// `a` 从 `from` 往南按住 `keys` 走三秒：服务器一次都没有挪过他，走出去了，`b` 看到他停在同一处。
+fn walk(a: &mut Client, b: &mut Client, from: [f64; 3], keys: &str) -> Check {
+    const STATE: &str = "state 0 0 0";
+    a.stand(from, "survival")?;
+    a.act(&format!("look {} {} {}", from[0], from[1] + 1.62, from[2] + 40.0))?;
+    let before = a.ask(STATE, PATIENCE)?;
+    a.act(&format!("press {keys} 60"))?;
+    // 停稳，也等得到迟来的拉回
+    std::thread::sleep(Duration::from_secs(1));
+    let after = a.ask(STATE, PATIENCE)?;
+    let at = |v: &Value| -> Option<[f64; 3]> { serde_json::from_value(v["pos"].clone()).ok() };
+    let (Some(p), Some(q)) = (at(&before), at(&after)) else { return Err(format!("没有位置：{before} {after}")) };
+    if q[2] - p[2] < 10.0 {
+        return Err(format!("三秒只走了 {:.2} 格", q[2] - p[2]));
+    }
+    if before["teleport"] != after["teleport"] {
+        return Err(format!("路上被服务器挪过：传送编号 {} → {}，走到 {q:?}", before["teleport"], after["teleport"]));
+    }
+    let name = a.name;
+    b.until(&format!("停在 {q:?} 的 {name}"), [0; 3], PATIENCE, |v| {
+        v["others"].as_array().is_some_and(|l| l.iter().any(|o| o["name"] == name && near(&o["pos"], q)))
+    })
+}
+
+/// `a` 装好弹，朝六格外站着的牛开枪，直到两个人（单人时是他自己）都看不到活的牛。
+fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
+    let [x, y, z] = from;
+    a.stand(from, "survival")?;
+    a.act("command kill @e[type=cow]")?;
+    let cows = |n: usize| move |v: &Value| v["cows"].as_array().is_some_and(|l| l.len() == n);
+    a.until("没有牛", [0; 3], PATIENCE, cows(0))?;
+    a.act(&format!("command summon cow {x} {y} {}", z + 6.0))?;
+    a.until("一头牛", [0; 3], PATIENCE, cows(1))?;
+    if let Some(b) = &mut b {
+        b.until("一头牛", [0; 3], PATIENCE, cows(1))?;
+    }
+    // 副手拿着东西换不了弹；单人的测试世界里拿着
+    a.act("command item replace entity @s weapon.offhand with air")?;
+    a.act("command give @s ammo556 64")?;
+    a.act("command give @s ammo556 64")?;
+    a.hold(2, "m249")?;
+    // 刚拿出来、正在换的时候按键不算，所以按到做成为止
+    a.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))?;
+    // 牛挨了打会跑，每次对着它现在的位置
+    let end = Instant::now() + 2 * PATIENCE;
+    loop {
+        let v = a.ask("state 0 0 0", PATIENCE)?;
+        let Some(at) = v["cows"].get(0).and_then(|c| serde_json::from_value::<[f64; 3]>(c.clone()).ok()) else { break };
+        if Instant::now() >= end {
+            return Err(format!("开了二十秒枪，牛还活着，现在是 {v}"));
+        }
+        a.act(&format!("look {} {} {}", at[0], at[1] + 0.8, at[2]))?;
+        a.act("press attack 4")?;
+    }
+    b.map_or(Ok(()), |b| b.until("牛没了", [0; 3], PATIENCE, cows(0)))
 }
 
 fn solo() -> Result<u32, String> {
     let mut report = Report { round: "solo", wrong: 0 };
-    let mut a = Client::start("solo")?;
+    let mut a = Client::start("solo", false)?;
     a.until("进世界", [0; 3], START, |v| v["in_world"] == true)?;
     together(&mut report, &mut a, None, SOLO_FEET);
     if report.wrong > 0 {
@@ -367,13 +468,34 @@ fn solo() -> Result<u32, String> {
     Ok(report.wrong)
 }
 
-fn online(link: &'static str) -> Result<u32, String> {
-    let mut report = Report { round: link, wrong: 0 };
-    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{link}", std::process::id())));
+/// 客户端用的 jar 和 Java 的位置，给服务器也放一份。客户端按编译时的源码目录找 `run`，这里照它。
+fn copy_mods(dir: &Path) -> Check {
+    let run = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../run");
+    let copy = |from: PathBuf, to: PathBuf| std::fs::copy(&from, to).map(drop).map_err(|e| format!("复制 {}：{e}", from.display()));
+    for d in ["mods", "run"] {
+        std::fs::create_dir_all(dir.join(d)).map_err(text)?;
+    }
+    for f in std::fs::read_dir(run.join("mods")).map_err(|e| format!("读 run/mods：{e}"))? {
+        let f = f.map_err(text)?;
+        copy(f.path(), dir.join("mods").join(f.file_name()))?;
+    }
+    // 没有这个文件时靠环境变量找
+    let java = run.join("java-home.txt");
+    if java.exists() { copy(java, dir.join("run/java-home.txt")) } else { Ok(()) }
+}
+
+fn online(round:&'static str) -> Result<u32, String> {
+    let mods = round.starts_with("mods");
+    let link = if matches!(round, "quic" | "mods") { "quic" } else { "ws" };
+    let mut report = Report { round, wrong: 0 };
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
+    if mods {
+        copy_mods(&dir.0)?;
+    }
     // 先开着，和服务器一起等
-    let (mut a, mut b) = (Client::start("Alice")?, Client::start("Bob")?);
-    let mut server = Server::start(&dir.0, link)?;
+    let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
+    let mut server = Server::start(&dir.0, link, mods)?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -405,7 +527,7 @@ fn online(link: &'static str) -> Result<u32, String> {
         // 同一个世界接着开，再突然没掉
         let r = exited(&mut server.process).and_then(|()| {
             drop(server);
-            let again = Server::start(&dir.0, link)?;
+            let again = Server::start(&dir.0, link, mods)?;
             for c in [&mut a, &mut b] {
                 c.act("leave")?;
                 c.join(&again.address)?;
@@ -440,12 +562,14 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "quic", "ws"],
+        (None, _) => vec!["solo", "quic", "ws", "mods", "mods-ws"],
         (Some("solo"), None) => vec!["solo"],
         (Some("quic"), None) => vec!["quic"],
+        (Some("mods"), None) => vec!["mods"],
+        (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|quic|ws]");
+            eprintln!("用法：net_acceptance [solo|quic|ws|mods|mods-ws]");
             return ExitCode::from(2);
         }
     };

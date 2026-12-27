@@ -28,29 +28,12 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
     load_with(rules, only, &crate::java_mods::options())
 }
 
-/// 同 [`load`]，兼容桥的选项另给。这次没有装 Rust 移植版的 jar 交给桥跑（compat-bridge design.md D2、compat-bridge-2 design.md D10），
-/// 所以有移植版的模组不写进 `--mods` 就换成跑它的 jar。
-pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &jvmbridge::Options) -> Result<(), String> {
-    let mut ids: Vec<&str> = modlist::selected(only)?.iter().map(|m| m.id).collect();
-    let mut jars = modjar::Jars::scan(&crate::paths::mods())?;
-    let ported = ids.clone();
-    let bridged = jvmbridge::load(&mut jars, &ported, java);
-    ids.extend(bridged.iter().map(|m| m.id));
-    jars.check(&ids, &[]);
-    for id in &ported {
-        if let Some(files) = modlist::resources(id) {
-            jars.add_bundled(id, files);
-        }
-    }
-    modjar::install(jars)?;
-    let env = sim::hooks::Env { rules_dir: rules.to_path_buf() };
-    // 选中的模组后面接兼容桥装的 Java 模组（compat-bridge design.md D2）；流体的展示和试玩视图再另外装测试流体
-    // （mod-fluids design.md D7），生物试玩视图装测试生物（mod-entity-ai design.md D12），平常启动没有
-    let mut extra = bridged;
-    extra.extend_from_slice(crate::fluid_play::test_mods());
-    extra.extend_from_slice(crate::play_ai::test_mods());
-    let hooks = modlist::start_with(only, &extra, &env)?;
-    modjar::get().warn_wanted(hooks.jar_resources());
+/// 同 [`load`]，兼容桥的选项另给。步骤在 `modload`，专用服务器也用它。
+pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &modload::Java) -> Result<(), String> {
+    // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），生物试玩视图装测试生物（mod-entity-ai design.md D12），
+    // 平常启动没有
+    let extra = [crate::fluid_play::test_mods(), crate::play_ai::test_mods()].concat();
+    let hooks = modload::load(&crate::paths::mods(), rules, only, java, &extra)?;
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));
     Ok(())

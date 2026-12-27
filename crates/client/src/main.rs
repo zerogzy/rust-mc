@@ -233,6 +233,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_interest_management;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
@@ -281,6 +283,8 @@ mod replica;
 mod predict;
 #[cfg(test)]
 mod scenario_block_prediction;
+#[cfg(test)]
+mod scenario_lag_compensation;
 #[cfg(test)]
 mod scenario_net_wiring;
 mod paths;

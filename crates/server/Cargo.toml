@@ -16,9 +16,9 @@ account_server = { path = "../account_server", optional = true }
 jobs.workspace = true
 profile.workspace = true
 account = { path = "../account" }
-# 只有程序用：装哪些模组、官方 jar 和语言文件在哪。库不认识具体模组
+# 只有程序用：装模组、官方 jar 和语言文件在哪。库不认识具体模组
 assets.workspace = true
-modlist = { path = "../modlist" }
+modload = { path = "../modload" }
 game ={ path = "../game" }
 levelgen = { path = "../levelgen" }
 net = { path = "../net" }
@@ -38,3 +38,4 @@ windows-sys = { workspace = true, features = ["Win32_System_Time"] }
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }
+modlist = { path = "../modlist" }

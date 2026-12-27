@@ -347,8 +347,16 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 原版没有：后面这一批实体是生物走完第几刻的样子。
+    "rmc:tick" ClientboundMobTick {
+        tick: u32 = VAR_U32,
+    }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundAddEntity>(ENTITY)
+        .add::<ClientboundMobTick>(ENTITY)
         .add::<ClientboundRemoveEntities>(ENTITY)
         .add::<ClientboundMoveEntityPos>(UNRELIABLE)
         .add::<ClientboundMoveEntityPosRot>(UNRELIABLE)
@@ -390,6 +398,7 @@ pub(super) fn samples() -> Vec<Sample> {
         }),
         s2c(ClientboundRemoveEntities { entity_ids: vec![1, -1, i32::MAX, i32::MIN] }),
         s2c(ClientboundRemoveEntities { entity_ids: vec![] }),
+        s2c(ClientboundMobTick { tick: u32::MAX }),
         s2c(ClientboundMoveEntityPos { entity_id: 9, delta: [-7.99, 0.000244140625, 8.0], on_ground: true }),
         s2c(ClientboundMoveEntityPosRot {
             entity_id: 300,
