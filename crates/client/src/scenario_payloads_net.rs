@@ -8,15 +8,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ::game::guns::{GunAct, stack};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use modapi::payload::{RegisterPayloads, byte_buf_codecs::VAR_INT};
 use modtest::RulesDir;
 use net::Scheme;
 use protocol::ClientOptions;
-use protocol::game::player::ServerboundSetCarriedItem;
+use protocol::game::player::{ServerboundSetCarriedItem, ServerboundUseItemOn};
+use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
 use server::{DedicatedServer, Tuning, WorldSetup, payloads};
 use sim::hooks::command::PlayerRef;
-use sim::hooks::{But, Env, Hooks, ModDef, Payload, PayloadTarget, Registrar, build};
+use sim::hooks::{But, Env, Hooks, ModDef, Payload, PayloadTarget, Prio, Registrar, UseItemOn, build};
 use sim::item::Stack;
 use sim::player::GameMode;
 
@@ -41,6 +42,8 @@ thread_local! {
     static SERVER: RefCell<Vec<(i32, Option<&'static str>)>> = const { RefCell::new(Vec::new()) };
     /// 客户端收到的 `note`、`both`。几个客户端记在一起，由测试一个一个收。
     static CLIENT: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+    /// [`CLICK`] 的右键方块事件每次点的是哪一格。
+    static CLICKED: RefCell<Vec<IVec3>> = const { RefCell::new(Vec::new()) };
 }
 
 fn at_server() -> Vec<(i32, Option<&'static str>)> {
@@ -79,6 +82,20 @@ fn keep(h: Handles) {
 
 const ONE: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "1")) };
 const TWO: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "2")) };
+/// 消息和 [`ONE`] 一样，另外有人右键方块时用 `note` 给正在处理的玩家发 1。
+const CLICK: ModDef = ModDef {
+    id: "rmc_test_net",
+    deps: &[],
+    init: |r| {
+        let h = register(r, "1");
+        let note = h.note.clone();
+        r.on::<UseItemOn>(Prio::Normal, move |ev, _| {
+            CLICKED.with(|l| l.borrow_mut().push(ev.pos));
+            note.send_to(PayloadTarget::Sender, 1);
+        });
+        keep(h);
+    },
+};
 /// 只有一种可选的消息。
 const EXTRA: ModDef = ModDef {
     id: "rmc_test_extra",
@@ -442,6 +459,32 @@ fn 除了自己() {
     h.note.send_to_all_players(2);
     assert_eq!(until(&mut alice, &mut server, 2), [2], "她自己的没有");
     assert_eq!(until(&mut bob, &mut server, 2), [2], "Bob 没有多收");
+}
+
+// mod-payloads / 发给一部分玩家（没有单独的场景，需求里写着"正在处理一个玩家的事时（事件、消息）……只送到他那里"，这里是事件）
+//
+// 右键的要是后进来的 Bob：先进来的 Alice 一直在引擎手上，换人时没写上名字的到发送时会算成她的，
+// 换成她右键就看不出来。
+#[test]
+fn 事件里发给正在处理的玩家() {
+    let dir = TempDir::server("");
+    let (hooks, h) = mods(&[&CLICK]);
+    let mut server = start(&dir, hooks);
+    let beside = SPOT + DVec3::X;
+    let (mut alice, mut bob) = two_at(&mut server, SPOT, beside);
+    assert_at(&mut server, SPOT, beside);
+    assert_eq!(server.game_mut().cmd.me.name, "Alice", "前提：没在处理谁时，引擎手上的是先进来的");
+
+    // Bob 空手右键自己脚下那一格的顶面
+    let ground = (beside - DVec3::Y).floor().as_ivec3();
+    let hit_result = BlockHitResult { block_pos: ground.to_array(), direction: Direction::Up, location: beside.to_array(), inside: false, world_border_hit: false };
+    let _ = bob.s.connection.send(ServerboundUseItemOn { hand: InteractionHand::MainHand, hit_result, sequence: 1 });
+    let clicked = || CLICKED.with(|l| l.borrow().clone());
+    bob.wait(&mut server, "服务端触发了右键方块事件", |_| !clicked().is_empty());
+    h.note.send_to_all_players(2);
+    assert_eq!(until(&mut bob, &mut server, 2), [1, 2], "右键的人收到一次");
+    assert_eq!(until(&mut alice, &mut server, 2), [2], "另一个人只收到发给全部的");
+    assert_eq!(clicked(), [ground], "前提：事件只触发了一次");
 }
 
 // ---------------------------------------------------------------- 枪的动作走消息
