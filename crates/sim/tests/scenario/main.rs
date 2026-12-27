@@ -45,6 +45,7 @@ mod mod_payloads;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
 mod player_experience;
+mod random_ticks;
 mod vanilla_biomes;
 mod vanilla_redstone;
 mod vanilla_saplings;

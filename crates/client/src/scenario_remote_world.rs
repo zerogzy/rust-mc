@@ -494,6 +494,37 @@ fn 服务器关了() {
     }
 }
 
+// remote-world / 进服务器的世界 / 看到的方块和服务器一样（连着的时候改渲染距离，不用重连）
+#[test]
+fn 改渲染距离() {
+    let (dir, home) = (TempDir::server("view-distance=8"), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let sorted = |v: &mut dyn Iterator<Item = (i32, i32)>| v.collect::<std::collections::BTreeSet<_>>();
+    // 手里的列正好是服务器该给的：多了少了都不行
+    let seen = |alice: &mut Remote, server: &mut DedicatedServer, radius: i32| {
+        alice.wait(server, &format!("手里正好是视距 {radius} 的列"), |_, r| {
+            let want = world::wire::View { center: r.c.column(), radius };
+            r.c.replica.chunk.radius == radius && sorted(&mut r.c.replica.chunk.columns()) == sorted(&mut want.columns())
+        });
+    };
+    seen(&mut alice, &mut server, 4);
+
+    // 变远、变近，超过服务器给的最多到 8
+    for (set, radius) in [(7, 7), (3, 3), (20, 8), (5, 5)] {
+        let options = crate::options::Options { render_distance: set, ..Default::default() };
+        alice.st.set_view(set);
+        alice.c.apply_options(&options);
+        seen(&mut alice, &mut server, radius);
+        // 再应用一次同样的，不会又发一遍
+        let told = alice.c.local.connection.information().clone();
+        alice.c.apply_options(&options);
+        assert_eq!(*alice.c.local.connection.information(), told);
+        assert_eq!(i32::from(told.view_distance), set);
+    }
+    assert_eq!(online(&server), ["Alice"], "一直是同一次连接");
+}
+
 // remote-world / 离开服务器的世界 / 自己离开、离开再进
 #[test]
 fn 离开再进() {
