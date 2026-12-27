@@ -21,6 +21,7 @@ mod net_hud;
 mod net_id_tables;
 mod net_inventory;
 mod net_maps;
+mod net_view;
 mod open_to_lan;
 mod player_state;
 mod player_sync;

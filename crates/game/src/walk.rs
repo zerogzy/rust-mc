@@ -76,6 +76,8 @@ pub struct Walk {
     pub pulled: Vec<(DVec3, [f32; 2])>,
     /// 按过潜行，坐骑还没看。按一下就松开的，两个包会挤在一刻里。
     pub off: bool,
+    /// 附在别的实体上看（openspec 变更 net-dialogs-camera design.md D3）。
+    watching: bool,
     /// 不许没有许可地浮在空中（`allow-flight=false`），专用服务器设。
     pub no_flight: bool,
     /// 自己走的、骑着的，各浮了多久。
@@ -184,6 +186,11 @@ impl Walk {
         self.out.push(Place { id: self.id, pos, turn });
     }
 
+    /// 被命令传送了。传到原地的也算，光看位置认不出来：照样告诉他，浮空的刻数清零（`ServerPlayer.teleportTo`）。
+    pub(crate) fn moved(&mut self) {
+        self.at = None;
+    }
+
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
     pub fn looked(&mut self, turn: [f32; 2]) {
         if let Some((_, was)) = &mut self.at {
@@ -198,6 +205,17 @@ impl Walk {
             self.place(now.0, Some(now.1));
             // `resetFlyingTicks`
             (self.afloat.ticks, self.led.ticks) = (0, 0);
+        }
+    }
+
+    /// 身体的一刻里，看过还附不附着以后调。附着时位置和朝向都照对象，他报的不要；看回自己的那一刻告诉他人在哪，
+    /// 不然他接着报附身之前的地方（`ServerPlayer.setCamera` 也传送一次）。
+    pub(crate) fn watch(&mut self, p: &Player, now: bool) {
+        if std::mem::replace(&mut self.watching, now) && !now {
+            self.place(p.pos, Some([p.y_rot, p.x_rot]));
+        }
+        if now {
+            self.queue.clear();
         }
     }
 

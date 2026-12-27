@@ -32,7 +32,7 @@ const NS: &str = "ls_spooky_foods";
 
 /// 仓库根目录（worktree 里就是 worktree 的根）。
 fn root() -> PathBuf {
-    options().root
+    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录").to_path_buf()
 }
 
 /// `run/mods/` 里的模组 jar，只读。
@@ -497,7 +497,7 @@ fn vanilla_jar() -> PathBuf {
 // compat-bridge-items / Spooky Foods 原 jar 和移植版一致 / 不缺类和成员
 #[test]
 fn spooky_foods_jar_links() {
-    let places = jvmbridge::java_home::places(&root());
+    let places = jvmbridge::java_home::places(&root().join("run"));
     let java = jvmbridge::java_home::find(&places, "bin/java.exe").unwrap_or_else(|e| panic!("要 Java 25 才能跑链接检查，找过：{e}")).join("bin/java.exe");
     // 复制到临时目录再跑：原来的目录名有中文，系统编码不是中文时 java 的命令行认不得
     let dir = TempDir::new();

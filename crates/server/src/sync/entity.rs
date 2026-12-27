@@ -7,6 +7,7 @@ use protocol::game::motion::{ClientboundEntityMove, Pose};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
 use std::collections::HashMap;
@@ -42,6 +43,8 @@ pub enum Class {
     Object = 4,
     /// 柱子上的绳结，编号是拴在上面的随便哪只生物的。只用在客户端点它的包里。
     Knot = 5,
+    /// 命令实体：展示实体、`interaction`、标记这些（`sim::commands::Thing`）。
+    Display = 6,
 }
 
 /// 线上的编号：各类自己的编号会撞，乘 8 加上类别。玩家的从 [`PLAYER`] 往下数。
@@ -59,7 +62,29 @@ pub fn unwire(id: i32) -> (Class, u32) {
         2 => (Class::Shot, n),
         3 => (Class::Player, PLAYER.wrapping_sub(n)),
         5 => (Class::Knot, n),
+        6 => (Class::Display, n),
         _ => (Class::Object, n),
+    }
+}
+
+/// 命令认得的实体在线上的编号。
+pub fn whose(id: EntityId) -> i32 {
+    match id {
+        EntityId::Player(n) => wire(Class::Player, n),
+        EntityId::Mob(n) => wire(Class::Mob, n),
+        EntityId::Item(n) => wire(Class::Drop, n),
+        EntityId::Thing(n) => wire(Class::Display, n),
+    }
+}
+
+/// [`whose`] 的反面；命令不认的是 None。
+pub fn who(id: i32) -> Option<EntityId> {
+    match unwire(id) {
+        (Class::Player, n) => Some(EntityId::Player(n)),
+        (Class::Mob, n) => Some(EntityId::Mob(n)),
+        (Class::Drop, n) => Some(EntityId::Item(n)),
+        (Class::Display, n) => Some(EntityId::Thing(n)),
+        (Class::Shot | Class::Object | Class::Knot, _) => None,
     }
 }
 

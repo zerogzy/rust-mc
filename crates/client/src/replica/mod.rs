@@ -7,6 +7,8 @@ pub mod chat;
 pub mod chunk;
 pub mod commands;
 pub mod cracks;
+pub mod dialog;
+pub mod display;
 pub mod effects;
 pub mod entity;
 pub mod generator;
@@ -20,6 +22,7 @@ pub mod object;
 pub mod own;
 pub mod player;
 pub mod position;
+pub mod waypoint;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
@@ -28,10 +31,12 @@ use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::misc::ClientboundSetCamera;
 use protocol::game::motion::Poses;
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received, RegistryAccess};
 use server::Server;
 use server::payloads::Down;
+use sim::commands::EntityId;
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
@@ -45,6 +50,8 @@ pub struct Replica {
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
+    /// 命令的展示实体和后处理效果。展示实体单人还是直接读引擎，联机时用 [`display::Display::shadow`]。
+    pub display: display::Display,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
@@ -71,6 +78,10 @@ pub struct Replica {
     /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
     pub reverted: Vec<::game::effortless::Reverted>,
     pub hud: hud::Hud,
+    pub dialogs: dialog::Dialogs,
+    pub waypoints: waypoint::Waypoints,
+    /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
+    pub camera: Option<EntityId>,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -90,15 +101,19 @@ impl Replica {
             ClientEvent::Packet(p) => self.packet(&p),
             ClientEvent::Bundle(list) => list.iter().for_each(|p| self.packet(p)),
             // 重新进配置阶段以后服务端会从头发一遍
-            ClientEvent::Joined { .. } => {
+            ClientEvent::Joined { registries, .. } => {
                 self.chunk.reset();
                 self.generator.reset();
                 self.block_entities.clear();
                 self.poses.clear();
                 self.objects = Default::default();
+                self.display.reset();
                 self.cracks.clear();
                 self.maps.clear();
                 self.hud = Default::default();
+                self.waypoints = Default::default();
+                self.camera = None;
+                self.joined(&registries);
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -106,6 +121,11 @@ impl Replica {
                 self.lost = Some(reason);
             }
         }
+    }
+
+    /// 进了游戏阶段，配置阶段收到的是这些。
+    pub fn joined(&mut self, registries: &RegistryAccess) {
+        self.dialogs = dialog::Dialogs::new(server::sync::dialog::joined(registries));
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -127,13 +147,20 @@ impl Replica {
         }
         let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
         let p = moved.as_ref().unwrap_or(p);
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
         if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+            return;
+        }
+        if self.dialogs.packet(p) || self.waypoints.packet(p) {
+            return;
+        }
+        if let Some(c) = p.get::<ClientboundSetCamera>() {
+            self.camera = server::sync::entity::who(c.camera_id);
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
@@ -297,6 +324,8 @@ impl Local {
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
         to.own.apply(&mut game.player);
+        // 影子自己的 `allow_commands` 不算数
+        game.op = Some(to.own.level);
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
         game.lv.border.clone_from(&to.level.border);
@@ -368,11 +397,16 @@ impl Local {
         server::payloads::send_gun(self.connection.handle(), a);
     }
 
-    /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。
+    /// 展示框、落沙、展示实体这些。联机时世界在服务器上，把收到的放进影子，画面和准星从那里读。
     fn objects(&self, ticked: bool, game: &mut Game, to: &mut Replica) {
         to.objects.settle(ticked);
+        to.display.settle(ticked);
+        if ticked && to.level.tick_rate.runs() && to.objects.flash() {
+            to.level.weather.flash = 2;
+        }
         if self.remote {
             to.objects.shadow(&mut game.lv);
+            to.display.shadow(&mut game.cmd.engine);
         }
     }
 }

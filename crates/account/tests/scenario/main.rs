@@ -6,4 +6,5 @@ mod test_layout;
 
 mod account_auth;
 mod account_login;
+mod launcher_account;
 mod player_skin;
