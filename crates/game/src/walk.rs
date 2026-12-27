@@ -56,7 +56,7 @@ pub struct Rein {
     pub on_ground: bool,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Walk {
     /// (他照做过的最后一次传送, 这一步)
     queue: Vec<(i32, Report)>,
@@ -88,7 +88,7 @@ pub struct Walk {
 }
 
 /// 浮在空中多久了（`clientIsFloating`、`aboveGroundTickCount`）。没有报新位置的，照上一次的算。
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Afloat {
     now: bool,
     ticks: u32,
