@@ -26,6 +26,7 @@ pub(crate) mod item_nbt;
 mod item_test;
 mod loot;
 pub mod nbt;
+mod nbt_bytes;
 mod numbers;
 mod own;
 pub mod packs;

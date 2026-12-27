@@ -6,6 +6,7 @@ pub mod block_entity;
 pub mod border;
 pub mod chunk;
 pub mod commands;
+pub mod display;
 pub mod entity;
 pub mod far;
 pub mod interest;
@@ -32,6 +33,7 @@ pub struct Seen {
     pub object: object::Seen,
     pub player: player::Seen,
     pub scoreboard: scoreboard::Seen,
+    pub display: display::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
     /// 同上。
@@ -49,6 +51,7 @@ impl Seen {
         self.entity.tick();
         self.item.tick();
         self.object.tick();
+        self.display.tick();
         self.player.tick();
     }
 
@@ -61,6 +64,7 @@ impl Seen {
         self.entity.send(game, to, ticked, &near);
         self.item.send(game, to, ticked, &near);
         self.object.send(game, to, &near);
+        self.display.send(game, to, &near);
         self.player.send(game, to, &near);
         self.scoreboard.send(game, to);
     }
