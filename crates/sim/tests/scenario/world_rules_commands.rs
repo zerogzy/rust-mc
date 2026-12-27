@@ -307,7 +307,7 @@ fn difficulty_same() {
     let mut c = CommandGame::new();
     let e = bad(&mut c, GM, "difficulty normal");
     assert_eq!(e.key(), Some("commands.difficulty.failure"));
-    assert_eq!(e.args(), ["options.difficulty.normal"]);
+    assert_eq!(modtest::commandhost::error_args(&e), ["options.difficulty.normal"]);
     assert_eq!(c.host.game.lv.difficulty, Difficulty::Normal);
     // 改过以后，同一条成功，再来一次又报错
     go(&mut c, GM, "difficulty easy");

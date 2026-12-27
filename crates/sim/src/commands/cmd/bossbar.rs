@@ -8,7 +8,7 @@ use crate::commands::exec::{Ctx, Run};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{component, err};
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 
 pub fn node() -> Node {
     let id = || arg("id", Ty::Named(Named::BossBar));
@@ -46,7 +46,7 @@ fn bar<'a>(c: &'a Ctx, a: &Args) -> Res<&'a BossBar> {
 }
 
 /// 改一项，和原来一样时报 `same`；返回改完以后的名字。
-fn change<T: PartialEq>(c: &mut Ctx, a: &Args, new: T, same: &'static str, field: impl FnOnce(&mut BossBar) -> &mut T) -> Res<String> {
+fn change<T: PartialEq>(c: &mut Ctx, a: &Args, new: T, same: &'static str, field: impl FnOnce(&mut BossBar) -> &mut T) -> Res<Text> {
     let i = find(c, a)?;
     let b = &mut c.cmds.display.bars[i];
     let old = field(b);
@@ -62,37 +62,38 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if c.cmds.display.bars.iter().any(|b| b.id == id) {
         return Err(err("commands.bossbar.create.failed", &[id]));
     }
-    let b = BossBar::new(id, component::resolve_line(c, s, a.tag("name")?)?);
+    let b = BossBar::new(id, component::resolve(c, s, a.tag("name")?)?);
     let shown = b.shown();
     c.cmds.display.bars.push(b);
-    c.success(s, "commands.bossbar.create.success", &[&shown]);
+    c.success_with(s, "commands.bossbar.create.success", vec![shown]);
     Ok(c.cmds.display.bars.len() as i32)
 }
 
 fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let i = find(c, a)?;
     let b = c.cmds.display.bars.remove(i);
-    c.success(s, "commands.bossbar.remove.success", &[&b.shown()]);
+    c.success_with(s, "commands.bossbar.remove.success", vec![b.shown()]);
     Ok(c.cmds.display.bars.len() as i32)
 }
 
 fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    let names: Vec<String> = c.cmds.display.bars.iter().map(BossBar::shown).collect();
+    let names: Vec<Text> = c.cmds.display.bars.iter().map(BossBar::shown).collect();
+    let n = names.len();
     if names.is_empty() {
         c.success(s, "commands.bossbar.list.bars.none", &[]);
     } else {
-        c.success(s, "commands.bossbar.list.bars.some", &[&names.len().to_string(), &names.join(", ")]);
+        c.success_with(s, "commands.bossbar.list.bars.some", texts![n, Text::list(names)]);
     }
-    Ok(names.len() as i32)
+    Ok(n as i32)
 }
 
 // ---------------- set ----------------
 
 fn set_name(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     find(c, a)?;
-    let name = component::resolve_line(c, s, a.tag("name")?)?;
+    let name = component::resolve(c, s, a.tag("name")?)?;
     let shown = change(c, a, name, "commands.bossbar.set.name.unchanged", |b| &mut b.name)?;
-    c.success(s, "commands.bossbar.set.name.success", &[&shown]);
+    c.success_with(s, "commands.bossbar.set.name.success", vec![shown]);
     Ok(0)
 }
 
@@ -104,28 +105,28 @@ fn picked(a: &Args, mut names: impl Iterator<Item = &'static str>) -> usize {
 fn set_color(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let color = picked(a, BAR_COLORS.iter().map(|c| c.0));
     let shown = change(c, a, color, "commands.bossbar.set.color.unchanged", |b| &mut b.color)?;
-    c.success(s, "commands.bossbar.set.color.success", &[&shown]);
+    c.success_with(s, "commands.bossbar.set.color.success", vec![shown]);
     Ok(0)
 }
 
 fn set_style(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let style = picked(a, BAR_STYLES.into_iter());
     let shown = change(c, a, style, "commands.bossbar.set.style.unchanged", |b| &mut b.style)?;
-    c.success(s, "commands.bossbar.set.style.success", &[&shown]);
+    c.success_with(s, "commands.bossbar.set.style.success", vec![shown]);
     Ok(0)
 }
 
 fn set_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let v = a.int("value")?;
     let shown = change(c, a, v, "commands.bossbar.set.value.unchanged", |b| &mut b.value)?;
-    c.success(s, "commands.bossbar.set.value.success", &[&shown, &v.to_string()]);
+    c.success_with(s, "commands.bossbar.set.value.success", texts![shown, v]);
     Ok(v)
 }
 
 fn set_max(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let v = a.int("max")?;
     let shown = change(c, a, v, "commands.bossbar.set.max.unchanged", |b| &mut b.max)?;
-    c.success(s, "commands.bossbar.set.max.success", &[&shown, &v.to_string()]);
+    c.success_with(s, "commands.bossbar.set.max.success", texts![shown, v]);
     Ok(v)
 }
 
@@ -137,7 +138,7 @@ fn set_visible(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         ["commands.bossbar.set.visibility.unchanged.hidden", "commands.bossbar.set.visible.success.hidden"]
     };
     let shown = change(c, a, v, same, |b| &mut b.visible)?;
-    c.success(s, done, &[&shown]);
+    c.success_with(s, done, vec![shown]);
     Ok(0)
 }
 
@@ -155,16 +156,16 @@ fn set_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         b.players.sort_unstable();
         &mut b.players
     })?;
-    tell_players(c, s, ["commands.bossbar.set.players.success.some", "commands.bossbar.set.players.success.none"], &shown, &who)
+    tell_players(c, s, ["commands.bossbar.set.players.success.some", "commands.bossbar.set.players.success.none"], shown, &who)
 }
 
 /// 反馈有几个人看、各是谁；keys = 有人、没人的语言键。
-fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: &str, who: &[EntityId]) -> Res<i32> {
+fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: Text, who: &[EntityId]) -> Res<i32> {
     if who.is_empty() {
-        c.success(s, keys[1], &[shown]);
+        c.success_with(s, keys[1], vec![shown]);
     } else {
-        let names: Vec<String> = who.iter().map(|e| c.name(*e)).collect();
-        c.success(s, keys[0], &[shown, &who.len().to_string(), &names.join(", ")]);
+        let names = Text::list(who.iter().map(|e| c.name(*e)));
+        c.success_with(s, keys[0], texts![shown, who.len(), names]);
     }
     Ok(who.len() as i32)
 }
@@ -173,19 +174,19 @@ fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: &str, w
 
 fn get_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (shown, v) = bar(c, a).map(|b| (b.shown(), b.value))?;
-    c.success(s, "commands.bossbar.get.value", &[&shown, &v.to_string()]);
+    c.success_with(s, "commands.bossbar.get.value", texts![shown, v]);
     Ok(v)
 }
 
 fn get_max(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (shown, v) = bar(c, a).map(|b| (b.shown(), b.max))?;
-    c.success(s, "commands.bossbar.get.max", &[&shown, &v.to_string()]);
+    c.success_with(s, "commands.bossbar.get.max", texts![shown, v]);
     Ok(v)
 }
 
 fn get_visible(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (shown, v) = bar(c, a).map(|b| (b.shown(), b.visible))?;
-    c.success(s, if v { "commands.bossbar.get.visible.visible" } else { "commands.bossbar.get.visible.hidden" }, &[&shown]);
+    c.success_with(s, if v { "commands.bossbar.get.visible.visible" } else { "commands.bossbar.get.visible.hidden" }, vec![shown]);
     Ok(v as i32)
 }
 
@@ -194,5 +195,5 @@ fn get_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (shown, players) = bar(c, a).map(|b| (b.shown(), b.players.clone()))?;
     let mut who: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
     who.retain(|e| players.contains(&c.cmds.uuid(c.host, *e)));
-    tell_players(c, s, ["commands.bossbar.get.players.some", "commands.bossbar.get.players.none"], &shown, &who)
+    tell_players(c, s, ["commands.bossbar.get.players.some", "commands.bossbar.get.players.none"], shown, &who)
 }

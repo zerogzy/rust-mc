@@ -44,6 +44,9 @@ serde.workspace = true
 serde_json.workspace = true
 # 服务器列表里的图标
 base64 = "0.22"
+# 下载服务器的资源包；两样工作区里都已经有（account、shaderpack）
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha1 = "0.11"
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true
@@ -62,4 +65,6 @@ jei = { path = "../../mods/jei" }
 carryon = { path = "../../mods/carryon" }
 # 饰品栏的格子和面板（openspec 变更 curios-mod）
 curios = { path = "../../mods/curios" }
+# 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里只经 modlist 装它
+diorama = { path = "../../mods/diorama" }
 server = { path = "../server", default-features = false, features = ["testkit"] }

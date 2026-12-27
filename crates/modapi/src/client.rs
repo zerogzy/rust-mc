@@ -227,8 +227,8 @@ pub trait GuiGraphics {
     /// 画地图图块第 `layer` 层的一块：`r` 是画在哪（界面像素 x0 y0 x1 y1），`uv` 是取图块的哪块（像素 x0 y0 x1 y1）。
     /// 图块由 [`frame::RenderFrame::map_tiles`] 传上去。默认不画。
     fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
-    /// 一张地图物品（`id` 是它的编号），边长 `size`；`marker` 是自己的位置和朝向，太远了不画（照 `map(MapRenderState)`）。默认不画。
-    fn map(&mut self, _id: u32, _map: &crate::MapData, _x: i32, _y: i32, _size: i32, _marker: Option<(crate::DVec3, f32)>) {}
+    /// 一张地图物品（`id` 是它的编号）和上面玩家的箭头，边长 `size`（照 `map(MapRenderState)`）。默认不画。
+    fn map(&mut self, _id: u32, _map: &dyn MapData, _x: i32, _y: i32, _size: i32) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -304,7 +304,28 @@ pub trait ClientLevel {
     /// 世界出生点（`getSharedSpawnPos`）。
     fn shared_spawn_pos(&self) -> crate::DVec3;
     /// 一张地图物品的图（`MapItem.getSavedData`）；`id` 是 [`Stack::tag`](crate::Stack)。
-    fn map_data(&self, id: u32) -> Option<&crate::MapData>;
+    fn map_data(&self, id: u32) -> Option<&dyn MapData>;
+}
+
+/// 服务端发来的一张地图物品的图（照 `MapItemSavedData` 客户端那份）。只交给 [`GuiGraphics::map`] 画。
+pub trait MapData {
+    /// 128×128，一个字节一个像素。
+    fn pixels(&self) -> &[u8];
+    /// 改过几次。
+    fn version(&self) -> u32;
+    fn decorations(&self) -> Vec<MapDecoration>;
+}
+
+/// 地图上的一个标记（照 `MapDecoration`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapDecoration {
+    /// 种类的编号。
+    pub ty: u32,
+    /// -128～127 对应地图的一边到另一边。
+    pub x: i8,
+    pub y: i8,
+    /// 朝向，0～15，一格 22.5 度。
+    pub rot: u8,
 }
 
 pub mod render;

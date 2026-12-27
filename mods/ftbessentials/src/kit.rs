@@ -29,10 +29,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
             .then(literal("delete").then(kit_name().executes(move |c| delete(c, k))))
             .then(literal("list").executes(move |c| list(c, k)))
             .then(literal("show").then(kit_name().executes(move |c| show(c, k))))
-            .then(literal("give").then(argument("players", ArgumentType::Players).then(kit_name().executes(move |c| {
-                c.get_players("players")?;
-                give(c, k)
-            }))))
+            .then(literal("give").then(argument("players", ArgumentType::Players).then(kit_name().executes_on("players", move |c| give(c, k)))))
             .then(literal("put_in_block_inv").then(kit_name().executes(move |c| put_in_block(c, k))))
             .then(literal("cooldown").then(kit_name().then(cooldown().executes(move |c| modify_cooldown(c, k)))))
             .then(literal("reset_cooldown").then(
@@ -41,8 +38,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
                         let name = reset_cooldown(c, k)?;
                         Ok(done(c, "ftbessentials.kit.cooldown_reset_all", &[&name]))
                     })
-                    .then(argument("player", ArgumentType::Player).executes(move |c| {
-                        c.get_player("player")?;
+                    .then(argument("player", ArgumentType::Player).executes_on("player", move |c| {
                         let name = reset_cooldown(c, k)?;
                         Ok(done(c, "ftbessentials.kit.cooldown_reset", &[&name, &c.source.uuid()]))
                     }))
@@ -65,6 +61,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
     // 单人里没有权限节点（ftbessentials.give_me_kit.<名字>），不到 2 级的都领不了
     let mine = word().suggests(move |s| if gamemaster(s) { s.level_data(k.kits).into_keys().collect() } else { Vec::new() });
     d.register(literal("give_me_kit").then(mine.executes(move |c| {
+        c.source.player()?;
         if !gamemaster(c.source) {
             return Err(error("ftbessentials.kit.no_permission", &[c.get_string("name")]));
         }
@@ -116,6 +113,7 @@ fn create(kits: &mut Kits, name: &str, items: impl IntoIterator<Item = Slot>, co
 
 /// 物品栏的前 `slots` 格。
 fn create_from_player(c: &mut CommandContext, k: Keys, secs: i64, slots: usize) -> Result<i32, CommandError> {
+    c.source.player()?;
     let name = c.get_string("name").to_string();
     let mut kits = kits(c.ctx, k);
     create(&mut kits, &name, (0..slots).map(|i| c.source.server.item(i)), secs)?;
@@ -162,7 +160,7 @@ fn modify_cooldown(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError>
     let secs = duration::seconds(c.get_string("cooldown"))?;
     change(c, k, &name, |kit| kit.cooldown = secs)?;
     let time = if secs < 0 { Text::translatable("ftbessentials.kit.one_time", &[]) } else { Text::Literal(duration::pretty(secs)) };
-    c.send_success(Text::TranslatableWith { key: "ftbessentials.kit.cooldown_modified", args: vec![Text::Literal(name), time] }.color(ChatFormatting::Yellow));
+    c.send_success(Text::with("ftbessentials.kit.cooldown_modified", vec![Text::Literal(name), time]).color(ChatFormatting::Yellow));
     Ok(1)
 }
 
@@ -183,10 +181,10 @@ fn show(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
     let kit = find(&kits, &name)?;
     let yellow = |s: String| Text::Literal(s).color(ChatFormatting::Yellow);
     c.send_success(Text::Literal("-".repeat(40)).color(ChatFormatting::Green));
-    c.send_success(Text::TranslatableWith { key: "ftbessentials.kit_name", args: vec![yellow(name.clone())] }.color(ChatFormatting::Aqua));
+    c.send_success(Text::with("ftbessentials.kit_name", vec![yellow(name.clone())]).color(ChatFormatting::Aqua));
     let mut lines = vec![match kit.cooldown {
         0 => Text::translatable("ftbessentials.kit.cooldown.none", &[]),
-        1.. => Text::TranslatableWith { key: "ftbessentials.kit.cooldown", args: vec![yellow(duration::pretty(kit.cooldown))] },
+        1.. => Text::with("ftbessentials.kit.cooldown", vec![yellow(duration::pretty(kit.cooldown))]),
         _ => Text::translatable("ftbessentials.kit.one_time", &[]),
     }];
     if kit.auto_grant {

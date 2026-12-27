@@ -180,6 +180,8 @@ pub struct Seen {
     data: [u16; 4],
     own: Vec<ItemStack>,
     selected: usize,
+    /// 模组加的格子藏不藏起来，最多 [`MAX_EXTRA`] 个。
+    hidden: Vec<bool>,
     /// 不管变没变都整份重发。
     full: bool,
     /// 两刻之间办过他的动作，马上就比，不等这一刻走完。
@@ -197,6 +199,7 @@ impl Default for Seen {
             data: [0; 4],
             own: vec![ItemStack::EMPTY; OWN],
             selected: 0,
+            hidden: Vec::new(),
             full: true,
             touched: false,
         }
@@ -271,6 +274,13 @@ impl Seen {
             }
         }
         self.data = c.data;
+        let hidden = &inv.extra.hidden[..inv.extra.hidden.len().min(MAX_EXTRA)];
+        // 一开始两边都是全露着
+        self.hidden.resize(hidden.len(), false);
+        if self.hidden != hidden {
+            self.hidden = hidden.to_vec();
+            crate::payloads::send_hidden(to, self.hidden.clone());
+        }
         if self.selected != inv.selected {
             self.selected = inv.selected;
             let _ = to.send(ClientboundSetHeldSlot { slot: inv.selected as i32 });

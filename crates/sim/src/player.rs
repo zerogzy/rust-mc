@@ -6,6 +6,7 @@
 pub mod ext;
 pub mod remote;
 pub mod shown;
+pub mod steps;
 mod fluids;
 
 use crate::attribute;
@@ -1663,6 +1664,59 @@ impl Player {
 
     pub fn is_crouching_pose(&self) -> bool {
         self.pose == Pose::Crouching
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::steps::Steps;
+    use super::*;
+    use world::blocks::reg;
+    use world::{AIR, BlockId};
+
+    /// y < 64 是石头，64 那一层铺着给的方块。
+    struct Floor(BlockId);
+
+    impl Blocks for Floor {
+        fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
+            match y {
+                ..64 => world::STONE,
+                64 => self.0,
+                _ => AIR,
+            }
+        }
+        fn column_loaded(&self, _: i32, _: i32) -> bool {
+            true
+        }
+    }
+
+    /// 走 5 格听到的：名字、音量。
+    fn walk(top: &str, change: impl Fn(&mut Player)) -> Vec<(&'static str, f32)> {
+        let w = Floor(reg().default_of(top).unwrap_or_else(|| panic!("应有方块 {top}")));
+        let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        p.on_ground = true;
+        change(&mut p);
+        let mut steps = Steps::default();
+        (0..20).flat_map(|_| steps.after_move(&w, &p, DVec3::X * 0.25, || 0.5)).map(|h| (h.sound, h.volume)).collect()
+    }
+
+    #[test]
+    fn 走路每满一格响一次() {
+        let stone = walk("air", |_| {});
+        assert!((2..=3).contains(&stone.len()), "5 格 × 0.6：{stone:?}");
+        assert!(stone.iter().all(|s| *s == ("block.stone.step", 0.15)), "{stone:?}");
+        // 踩地毯：地毯的，再加下面那块轻一点的（`playCombinationStepSounds`）
+        let carpet = walk("white_carpet", |_| {});
+        assert_eq!(carpet.len(), stone.len() * 2, "{carpet:?}");
+        assert!(carpet.chunks(2).all(|s| s == [("block.wool.step", 0.15), ("block.stone.step", 0.05)]), "{carpet:?}");
+    }
+
+    #[test]
+    fn 潜行飞行旁观不响() {
+        assert_eq!(walk("air", |p| p.crouching = true), []);
+        assert_eq!(walk("air", |p| p.flying = true), []);
+        assert_eq!(walk("air", |p| p.mode = GameMode::Spectator), []);
+        assert_eq!(walk("air", |p| p.on_ground = false), []);
     }
 }
 

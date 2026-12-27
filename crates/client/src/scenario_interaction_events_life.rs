@@ -104,7 +104,7 @@ const CLONE_CARRY: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_clo
 struct Rig {
     c: Controller,
     w: Flat,
-    note: Option<String>,
+    note: Option<sim::text::Text>,
     n: u64,
 }
 

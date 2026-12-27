@@ -2,14 +2,19 @@
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
 pub mod block_entity;
+pub mod cc;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
+pub mod cracks;
 pub mod effects;
 pub mod entity;
+pub mod generator;
+pub mod hud;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod maps;
 pub mod mount;
 pub mod object;
 pub mod own;
@@ -20,36 +25,52 @@ use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use ::game::Action;
 use ::game::guns::GunAct;
+use protocol::game::chunk::ServerboundLevelGeneratorReady;
+use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
-use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
+use protocol::game::motion::Poses;
+use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
+use server::payloads::Down;
+use sim::uses::Menu;
+use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
 #[derive(Default)]
 pub struct Replica {
     pub level: level::Level,
+    /// 各实体上次发来在哪：网络上的只说差多少。
+    pub(crate) poses: Poses,
     pub entities: entity::Entities,
     /// 展示框、落沙这些。单人的画面还是直接读 `Level`，联机时用 [`object::Objects::shadow`]。
     pub objects: object::Objects,
     pub chat: chat::Chat,
     pub commands: commands::Commands,
     pub effects: effects::Effects,
+    pub cracks: cracks::Cracks,
+    pub maps: maps::Pictures,
     /// 单人的界面照旧直接读 `Game`，这一份只用来核对。
     pub inventory: inventory::Items,
     /// 网络上的服务器才发；单人的画面现在直接读同进程的区块。
     pub chunk: chunk::Chunks,
+    pub generator: generator::Generator,
     pub block_entities: block_entity::BlockEntities,
     /// 网络上的服务器才发：自己是谁、什么模式，在哪。
     pub login: Option<ClientboundLogin>,
     pub position: position::Position,
     /// 断开了：原因，等 `App` 取走。
     pub lost: Option<Component>,
+    /// 服务器叫换到这个地址去（主机，端口），等 `App` 取走。单人没有人发。
+    pub transfer: Option<(String, u16)>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
+    /// CC 电脑的屏幕。单人没有人发。
+    pub screens: cc::Screens,
     pub own: own::Own,
     /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
     pub reverted: Vec<::game::effortless::Reverted>,
+    pub hud: hud::Hud,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -61,6 +82,7 @@ impl Replica {
         self.entities.tick();
         self.objects.tick();
         self.inventory.tick();
+        self.cracks.tick();
     }
 
     fn event(&mut self, e: ClientEvent) {
@@ -70,8 +92,13 @@ impl Replica {
             // 重新进配置阶段以后服务端会从头发一遍
             ClientEvent::Joined { .. } => {
                 self.chunk.reset();
+                self.generator.reset();
                 self.block_entities.clear();
+                self.poses.clear();
                 self.objects = Default::default();
+                self.cracks.clear();
+                self.maps.clear();
+                self.hud = Default::default();
             }
             ClientEvent::Reconfiguring => {}
             ClientEvent::Disconnected { reason, .. } => {
@@ -98,14 +125,26 @@ impl Replica {
             Ok(false) => {}
             Err(why) => return self.chunk.fault = Some(why),
         }
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p) {
+        let moved = self.poses.packet(p).map(|sync| Received { packet_type: p.packet_type, packet: Arc::new(sync) });
+        let p = moved.as_ref().unwrap_or(p);
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
             return;
         }
-        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.inventory.packet(p, &mut self.items) || self.position.packet(p) {
+        if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
+            return;
+        }
+        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
         if let Some(l) = p.get::<ClientboundLogin>() {
             self.login = Some(l.clone());
+            return;
+        }
+        if let Some(t) = p.get::<ClientboundTransfer>() {
+            match u16::try_from(t.port) {
+                Ok(port) => self.transfer = Some((t.host.clone(), port)),
+                Err(_) => eprintln!("服务器叫换过去的端口不对：{}", t.port),
+            }
             return;
         }
         let n = self.unknown.entry(format!("{p:?}")).or_default();
@@ -116,14 +155,38 @@ impl Replica {
     }
 }
 
+/// 引擎自己的模组消息（openspec 变更 net-screens D4）：处理器拿到的对象是 [`deliver`] 传的副本。
+pub fn down(d: Down, ctx: &mut PayloadContext) {
+    let Some(to) = ctx.host::<Replica>() else { return };
+    match d {
+        Down::Out(list) => to.inventory.outs.extend(list),
+        Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
+        Down::Reverted(r) => to.reverted.push(r),
+        Down::Screen(s) => to.screens.0.push(s),
+    }
+}
+
 /// 收这条连接上的包写进副本，该回的回掉；服务器发的不对就断开。单人和联机都用它。
 pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     connection.tick(&mut ());
     connection.process(to, Replica::event);
+    to.chunk.collect();
     to.chunk.flush();
     to.block_entities.changed(&to.chunk.out, &to.chunk);
+    for w in to.chunk.wanted.drain(..) {
+        let _ = connection.send(w);
+    }
     for r in to.chunk.replies.drain(..) {
         let _ = connection.send(r);
+    }
+    if to.generator.poll(to.chunk.height()) {
+        let _ = connection.send(ServerboundLevelGeneratorReady {});
+    }
+    if let Some(f) = to.chunk.far.take() {
+        let _ = connection.send(f);
+    }
+    if let Some(a) = to.chunk.ask.take() {
+        let _ = connection.send(a);
     }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()
@@ -136,19 +199,24 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
 pub struct Local {
     pub server: Server,
     pub connection: ClientConnection,
-    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
+    /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。单人的服务端在自己的
+    /// 线程上时也是。
     pub remote: bool,
+    /// 单人的服务端在自己的线程上（openspec 变更 server-thread），`remote` 也是 true。
+    pub beside: Option<crate::beside::Beside>,
     /// 有局域网来客时：自己周围的那一片，来客各自的视野（openspec 变更 lan-guests）。没有来客时加载着的都是自己的。
     near: Option<View>,
     guests: Vec<(u32, View)>,
     /// 上次给来客发区块是第几刻。
     paced: Option<u64>,
+    /// 来客打开了什么界面（`server::action::opened`），等 [`Self::block_entities`] 告诉他们。
+    pub opened: Vec<(u32, Menu)>,
 }
 
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None })
+        Ok(Local { server, connection, remote: false, beside: None, near: None, guests: Vec::new(), paced: None, opened: Vec::new() })
     }
 
     /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
@@ -173,20 +241,46 @@ impl Local {
 
     /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+        self.told(game, t, w);
+        self.heard(game, t, to);
+    }
+
+    /// 刻速超过 20 或冲刺时补跑的一刻，只有单人有。局域网进来的人每秒只走 20 刻，等下一个整的一刻一起告诉他们。
+    pub fn world_only_ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+        self.server.chat(game);
+        self.server.effects(game, Some(t), w);
+        self.server.send_extra(game);
+        self.payloads(game);
+        self.heard(game, t, to);
+    }
+
+    fn told(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld) {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            // 同进程的服务端自己从队列里取
+            if self.beside.is_some() {
+                return;
+            }
             for (kind, value) in game.lv.hooks.take_payloads_to_server() {
                 server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
             }
+            // 影子这边的事件里模组以为自己是服务端，发给客户端的不算
+            game.lv.hooks.take_payloads_to_client();
         } else {
             self.server.chat(game);
-            self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
+            self.server.effects(game, Some(t), w);
             self.server.send(game);
             self.server.send_positions(game);
             self.payloads(game);
         }
+    }
+
+    fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
         to.tick();
+        if self.remote {
+            t.ran = to.level.tick_rate.runs();
+        }
         deliver(&mut self.connection, to);
         to.entities.settle(true);
         if self.remote {
@@ -203,6 +297,9 @@ impl Local {
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
         to.own.apply(&mut game.player);
+        // 一刻多长照服务器的（`Controller::frame`）
+        game.lv.tick.set_rate(to.level.tick_rate.rate());
+        game.lv.border.clone_from(&to.level.border);
         if let Some(p) = to.own.report(&game.player) {
             let _ = self.connection.send(p);
         }
@@ -227,6 +324,7 @@ impl Local {
     pub fn block_entities(&mut self, game: &Game, store: &ChunkStore, to: &mut Replica) {
         if !self.remote {
             self.server.send_block_entities(&game.lv, store);
+            self.server.open_pages(game, std::mem::take(&mut self.opened), |p| store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
             deliver(&mut self.connection, to);
         }
     }
@@ -234,7 +332,7 @@ impl Local {
     /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
     pub fn effects(&mut self, game: &mut Game, w: &impl EditWorld, to: &mut Replica) {
         if !self.remote {
-            self.server.effects(game, None, &|p| w.block(p.x, p.y, p.z));
+            self.server.effects(game, None, w);
         }
         deliver(&mut self.connection, to);
     }

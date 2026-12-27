@@ -49,18 +49,19 @@ public final class Entities {
     }
 
     /**
-     * 每刻一次，全部实体各走一刻。
+     * 每刻每个玩家一次。
      *
-     * @param riding 玩家坐着的实体，没坐是 -1
+     * @param riding 现在这个玩家坐着的实体，没坐是 -1
+     * @param world 这一刻里的头一个玩家：全部实体各走一刻
      * @return 第 0 位：坐着的还在；第 1 位：表里还有实体
      */
-    static int tick(int riding) {
+    static int tick(int riding, boolean world) {
         Player player = Player.rmcCurrent();
         Entity vehicle = player.getVehicle();
         if (vehicle != null && vehicle.getId() != riding) {
             player.stopRiding();
         }
-        for (Entity e : List.copyOf(ALL)) {
+        for (Entity e : world ? List.copyOf(ALL) : List.<Entity>of()) {
             if (e.isRemoved()) {
                 continue;
             }
@@ -76,9 +77,8 @@ public final class Entities {
         return (vehicle != null && vehicle.getId() == riding ? 1 : 0) | (ALL.isEmpty() ? 0 : 2);
     }
 
-    /** 换世界。 */
+    /** 换世界；坐着的先都下来了。 */
     static void clear() {
-        Player.rmcCurrent().rmcLeave();
         ALL.clear();
     }
 }
