@@ -61,6 +61,10 @@ pub struct Chunks {
     pub learned: Vec<Learned>,
     /// 要告诉服务器画到多远。
     pub far: Option<ServerboundLevelFar>,
+    /// 收到的粗的地面和颜色，还没解开（openspec 变更 remote-sketch）。
+    pub sketches: Vec<ChunkBody>,
+    /// 要向服务器要的。
+    pub ask: Option<ServerboundLevelSketchWanted>,
     /// 收到过的：哪一列，是不是只有改动，多少字节。
     #[cfg(test)]
     pub received: Vec<(Col, bool, usize)>,
@@ -95,6 +99,8 @@ impl Default for Chunks {
             wanted: Vec::new(),
             learned: Vec::new(),
             far: None,
+            sketches: Vec::new(),
+            ask: None,
             #[cfg(test)]
             received: Vec::new(),
             #[cfg(test)]
@@ -144,6 +150,11 @@ impl Chunks {
     /// 世界从哪一层到哪一层；名字表来了才知道。
     pub fn height(&self) -> Option<LevelHeight> {
         self.names.as_ref().map(|n| n.0).or(self.given)
+    }
+
+    /// 世界多高，和方块编号怎么换算；来了才有。
+    pub fn names(&self) -> Option<&(LevelHeight, Arc<Incoming>)> {
+        self.names.as_ref()
     }
 
     /// 服务器随整列发来的气候。单人的不带。
@@ -214,6 +225,9 @@ impl Chunks {
             self.delta(d, generator)
         } else if let Some(f) = p.get::<ClientboundLevelFarEdits>() {
             self.far_edits(f)
+        } else if let Some(s) = p.get::<ClientboundLevelSketch>() {
+            self.sketches.push(s.body.clone());
+            Ok(())
         } else if let Some(b) = p.get::<ClientboundBlockUpdate>() {
             self.update(Update::Block { pos: b.pos, state: b.block_state })
         } else if let Some(b) = p.get::<ClientboundSectionBlocksUpdate>() {

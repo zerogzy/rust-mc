@@ -185,6 +185,9 @@ pub fn deliver(connection: &mut ClientConnection, to: &mut Replica) {
     if let Some(f) = to.chunk.far.take() {
         let _ = connection.send(f);
     }
+    if let Some(a) = to.chunk.ask.take() {
+        let _ = connection.send(a);
+    }
     if let Some(why) = &to.chunk.fault
         && connection.closed().is_none()
     {

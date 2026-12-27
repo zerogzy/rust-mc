@@ -24,11 +24,28 @@ pub struct Edited {
     revisions: Map<Col, u64>,
     /// 这一次改了的。
     now: Set<Col>,
+    /// 这一次加载、以前没见过改动的：第一次生成时放的结构也记成改动，这时才有。
+    fresh: Vec<Col>,
+    /// 加载过、有改动的。
+    met: Set<Col>,
 }
 
 impl Edited {
     pub(super) fn begin(&mut self) {
         self.now.clear();
+        self.fresh.clear();
+    }
+
+    /// 加载了一列有改动的。
+    pub(super) fn loaded(&mut self, c: Col) {
+        if self.met.insert(c) {
+            self.fresh.push(c);
+        }
+    }
+
+    /// 这一次和以前不一样了的列。
+    pub(super) fn now(&self) -> impl Iterator<Item = Col> + '_ {
+        self.now.iter().chain(&self.fresh).copied()
     }
 
     pub(super) fn changed(&mut self, c: Col) {

@@ -5672,7 +5672,7 @@ impl App {
         if self.far_levels() == 0 { 0.0 } else { world::lod::radius(self.lod.base, self.lod_levels) }
     }
 
-    /// 远景画几级。连着别的服务器、手里还没有它的地形时没有远景（openspec 变更 remote-far）。
+    /// 远景画几级。连着别的服务器、手里什么地形也没有时没有远景（openspec 变更 remote-far、remote-sketch）。
     fn far_levels(&self) -> u32 {
         // 单人的服务端在自己的线程上：地形一开始就有
         let waiting = self.in_world && self.camera.remote() && self.camera.local.beside.is_none() && !self.far.ready();
