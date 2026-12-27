@@ -17,7 +17,7 @@ use super::nbt::Tag;
 use super::source::Source;
 use super::{Commands, component, utc};
 use crate::gamerules::Rule;
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{ChatFormatting, PermissionLevel, Text};
 use crate::item::Slot;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -152,7 +152,7 @@ pub struct Toast {
     /// 是哪个进度。
     pub id: String,
     pub icon: Slot,
-    pub title: String,
+    pub title: Text,
     pub frame: Frame,
 }
 
@@ -416,22 +416,21 @@ impl Ctx<'_> {
         if !self.host.level().game_rules.on(Rule::SHOW_ADVANCEMENT_MESSAGES) {
             return;
         }
-        let args = [self.name(self.cmds.myself()), self.title(a)];
-        let text = self.host.translate(&format!("chat.type.advancement.{}", d.frame.name()), &args);
-        self.host.broadcast(text, None);
+        let args = vec![self.name(self.cmds.myself()), self.title(a)];
+        self.host.broadcast(Text::with(format!("chat.type.advancement.{}", d.frame.name()), args));
     }
 
-    /// `Advancement.name`：有画面的是 `[标题]`，没有的是 id。
-    pub(super) fn title(&mut self, a: &Advancement) -> String {
+    /// `Advancement.name`：有画面的是 `[标题]`，挑战是深紫的，别的是绿的；没有的是 id。
+    pub(super) fn title(&mut self, a: &Advancement) -> Text {
         match &a.display {
-            Some(d) => format!("[{}]", self.plain(&d.title)),
-            None => a.id.clone(),
+            Some(d) => self.resolved(&d.title).bracketed().color(if d.frame == Frame::Challenge { ChatFormatting::DarkPurple } else { ChatFormatting::Green }),
+            None => (&a.id).into(),
         }
     }
 
-    fn plain(&mut self, t: &Tag) -> String {
+    fn resolved(&mut self, t: &Tag) -> Text {
         let s = Source::server(self.host);
-        component::resolve(self, &s, t).map(|t| t.0).unwrap_or_default()
+        component::resolve(self, &s, t).unwrap_or_default()
     }
 
     /// `flushDirty`：上一次以来完成了的弹提示；又收回了的、不在树里的不弹。
@@ -440,7 +439,7 @@ impl Ctx<'_> {
             let book = self.cmds.lib.advancements.clone();
             let Some(a) = book.all.get(&id).filter(|a| book.tree.contains_key(&id) && a.done(self.cmds.progress.got.get(&id))) else { continue };
             if let Some(d) = a.display.as_ref().filter(|d| d.toast) {
-                let toast = Toast { id: id.clone(), icon: d.icon, title: self.plain(&d.title), frame: d.frame };
+                let toast = Toast { id: id.clone(), icon: d.icon, title: self.resolved(&d.title), frame: d.frame };
                 self.cmds.progress.toasts.push(toast);
             }
         }

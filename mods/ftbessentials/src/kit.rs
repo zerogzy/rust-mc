@@ -162,7 +162,7 @@ fn modify_cooldown(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError>
     let secs = duration::seconds(c.get_string("cooldown"))?;
     change(c, k, &name, |kit| kit.cooldown = secs)?;
     let time = if secs < 0 { Text::translatable("ftbessentials.kit.one_time", &[]) } else { Text::Literal(duration::pretty(secs)) };
-    c.send_success(Text::TranslatableWith { key: "ftbessentials.kit.cooldown_modified", args: vec![Text::Literal(name), time] }.color(ChatFormatting::Yellow));
+    c.send_success(Text::with("ftbessentials.kit.cooldown_modified", vec![Text::Literal(name), time]).color(ChatFormatting::Yellow));
     Ok(1)
 }
 
@@ -183,10 +183,10 @@ fn show(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
     let kit = find(&kits, &name)?;
     let yellow = |s: String| Text::Literal(s).color(ChatFormatting::Yellow);
     c.send_success(Text::Literal("-".repeat(40)).color(ChatFormatting::Green));
-    c.send_success(Text::TranslatableWith { key: "ftbessentials.kit_name", args: vec![yellow(name.clone())] }.color(ChatFormatting::Aqua));
+    c.send_success(Text::with("ftbessentials.kit_name", vec![yellow(name.clone())]).color(ChatFormatting::Aqua));
     let mut lines = vec![match kit.cooldown {
         0 => Text::translatable("ftbessentials.kit.cooldown.none", &[]),
-        1.. => Text::TranslatableWith { key: "ftbessentials.kit.cooldown", args: vec![yellow(duration::pretty(kit.cooldown))] },
+        1.. => Text::with("ftbessentials.kit.cooldown", vec![yellow(duration::pretty(kit.cooldown))]),
         _ => Text::translatable("ftbessentials.kit.one_time", &[]),
     }];
     if kit.auto_grant {

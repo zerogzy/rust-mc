@@ -184,7 +184,9 @@ impl Room {
 
     /// 聊天栏多出来的几行，取走。
     fn chat(&mut self) -> Vec<String> {
-        self.c.game.cmd.chat.drain(..).map(|l| l.0).collect()
+        let words = self.c.game.cmd.words.clone();
+        let tr = |key: &str, args: &[String]| crate::commands::fill(words.get(key).cloned().unwrap_or_else(|| key.to_string()), args);
+        self.c.game.cmd.chat.drain(..).map(|t| t.render(&tr)).collect()
     }
 
     /// 来客的命令权限：开没开、能不能点、提示。提示去掉共同的前缀和 `.tooltip`。

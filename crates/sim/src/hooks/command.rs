@@ -12,7 +12,6 @@ use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
 use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
 use crate::commands::share::{SharedArg, SharedNode, SharedTree};
 use crate::haul::Load;
-use crate::item::Stack;
 use reader::Reader;
 
 /// `PermissionLevel`：0～4 级。
@@ -69,93 +68,7 @@ impl<'a> CommandSource<'a> {
 
 // ---------------- 文字、错误、反馈 ----------------
 
-/// 文字的颜色（`ChatFormatting`）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChatFormatting {
-    Black,
-    DarkBlue,
-    DarkGreen,
-    DarkAqua,
-    DarkRed,
-    DarkPurple,
-    Gold,
-    Gray,
-    DarkGray,
-    Blue,
-    Green,
-    Aqua,
-    Red,
-    LightPurple,
-    Yellow,
-    White,
-}
-
-impl ChatFormatting {
-    /// `getColor()`：0xRRGGBB。
-    pub fn rgb(self) -> u32 {
-        const RGB: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
-        RGB[self as usize]
-    }
-}
-
-/// 一段文字（`Component`）。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Text {
-    Literal(String),
-    /// 语言键和参数。
-    Translatable { key: &'static str, args: Vec<String> },
-    /// 同上，参数本身也是要翻译的文字。
-    TranslatableWith { key: &'static str, args: Vec<Text> },
-    /// 接在一起的几段。
-    Joined(Vec<Text>),
-    /// 有颜色的，用 [`Text::color`] 建。
-    Styled { color: ChatFormatting, text: Box<Text> },
-    /// 物品的名字（`ItemStack.getHoverName`）。
-    ItemName(Stack),
-}
-
-impl Text {
-    pub fn literal(s: impl Into<String>) -> Self {
-        Self::Literal(s.into())
-    }
-    pub fn translatable(key: &'static str, args: &[&str]) -> Self {
-        Self::Translatable { key, args: args.iter().map(|s| s.to_string()).collect() }
-    }
-    /// `withStyle(ChatFormatting)`。
-    pub fn color(self, color: ChatFormatting) -> Self {
-        Self::Styled { color, text: Box::new(self) }
-    }
-    /// 最外面那层的颜色（0xRRGGBB）；没有是 None。聊天栏一行只有一种颜色，用它。
-    pub fn outer_color(&self) -> Option<u32> {
-        if let Self::Styled { color, .. } = self { Some(color.rgb()) } else { None }
-    }
-    /// 去掉外面的颜色。
-    fn plain(&self) -> &Text {
-        if let Self::Styled { text, .. } = self { text.plain() } else { self }
-    }
-    /// 变成字：`tr` 给语言键和参数，返回翻译好的字（没有这个键时返回键）。
-    pub fn render(&self, tr: &dyn Fn(&str, &[String]) -> String) -> String {
-        match self {
-            Self::Literal(s) => s.clone(),
-            Self::Translatable { key, args } => tr(key, args),
-            Self::TranslatableWith { key, args } => tr(key, &args.iter().map(|t| t.render(tr)).collect::<Vec<_>>()),
-            Self::Joined(v) => v.iter().map(|t| t.render(tr)).collect(),
-            Self::Styled { text, .. } => text.render(tr),
-            Self::ItemName(s) => {
-                let title = crate::item::title_text(s.title);
-                if !title.is_empty() {
-                    return title.to_string();
-                }
-                let (ns, path) = s.name().split_once(':').unwrap_or(("minecraft", s.name()));
-                let named = ["item", "block"].iter().find_map(|kind| {
-                    let key = format!("{kind}.{ns}.{}", path.replace('/', "."));
-                    Some(tr(&key, &[])).filter(|t| *t != key)
-                });
-                named.unwrap_or_else(|| s.name().to_string())
-            }
-        }
-    }
-}
+pub use crate::text::{ChatFormatting, Style, Text};
 
 /// `CommandSyntaxException`。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,9 +85,9 @@ impl CommandError {
     }
     /// 语言键；写死的文字是 None。
     pub fn key(&self) -> Option<&str> {
-        if let Text::Translatable { key, .. } = self.message.plain() { Some(key) } else { None }
+        if let Text::Translatable { key, .. } | Text::TranslatableWith { key, .. } = self.message.plain() { Some(key) } else { None }
     }
-    /// 语言键的参数。
+    /// 语言键的参数；里面有要翻译的时是空的。
     pub fn args(&self) -> &[String] {
         if let Text::Translatable { args, .. } = self.message.plain() { args } else { &[] }
     }

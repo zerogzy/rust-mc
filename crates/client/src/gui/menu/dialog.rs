@@ -837,7 +837,8 @@ impl Menu {
                     cv.blit(s, x, y, CHECK, CHECK);
                 }
                 if let Some(l) = wd.lines.first() {
-                    let l = l.clone().tinted(Some(LABEL & 0xFF_FFFF));
+                    let mut l = l.clone();
+                    l.0.iter_mut().for_each(|r| r.1 = r.1.or(Some(LABEL & 0xFF_FFFF)));
                     g.line(cv, &l, x + CHECK + 4.0, y + 4.0, true);
                 }
             }

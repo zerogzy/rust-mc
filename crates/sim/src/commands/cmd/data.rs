@@ -4,6 +4,7 @@ use super::compute::eval;
 use super::{Res, loaded_pos};
 use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
+use crate::hooks::command::Text;
 use crate::commands::exec::Ctx;
 use crate::commands::nbt::{self, Compound, Tag};
 use crate::commands::numbers::Kind;
@@ -75,7 +76,7 @@ impl Place {
     }
 
     /// 反馈的语言键 `commands.data.<哪种>.<what>` 和开头的参数。
-    fn words(&self, c: &Ctx, what: &str) -> (&'static str, Vec<String>) {
+    fn words(&self, c: &Ctx, what: &str) -> (&'static str, Vec<Text>) {
         let key = |kind: &str| -> &'static str {
             match (kind, what) {
                 ("entity", "modified") => "commands.data.entity.modified",
@@ -91,15 +92,15 @@ impl Place {
         };
         match self {
             Place::Entity(e) => (key("entity"), vec![c.name(*e)]),
-            Place::Block(p) => (key("block"), p.to_array().map(|v| v.to_string()).to_vec()),
-            Place::Storage(id) => (key("storage"), vec![id.clone()]),
+            Place::Block(p) => (key("block"), p.to_array().map(Text::from).to_vec()),
+            Place::Storage(id) => (key("storage"), texts![id]),
         }
     }
 
     fn say(&self, c: &mut Ctx, s: &Source, what: &str, before: &[&str], after: &[&str]) {
         let (key, mid) = self.words(c, what);
-        let args: Vec<&str> = before.iter().copied().chain(mid.iter().map(String::as_str)).chain(after.iter().copied()).collect();
-        c.success(s, key, &args);
+        let own = |l: &[&str]| l.iter().map(|x| Text::from(*x)).collect::<Vec<_>>();
+        c.success_with(s, key, [own(before), mid, own(after)].concat());
     }
 }
 

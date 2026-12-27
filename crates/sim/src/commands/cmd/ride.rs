@@ -2,7 +2,7 @@
 
 use super::Res;
 use crate::commands::args::Ty;
-use crate::commands::err;
+use crate::commands::{err, err_with};
 use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -16,7 +16,7 @@ fn mount(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let on = c.entity(s, a.target("vehicle")?)?;
     let name = c.name(who);
     if let Some(now) = c.cmds.vehicle(c.host, who) {
-        return Err(err("commands.ride.already_riding", &[&name, &c.name(now)]));
+        return Err(err_with("commands.ride.already_riding", vec![name, c.name(now)]));
     }
     if on.is_player() {
         return Err(err("commands.ride.mount.failure.cant_ride_players", &[]));
@@ -26,17 +26,17 @@ fn mount(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let vehicle = c.name(on);
     if !c.cmds.mount(c.host, who, on) {
-        return Err(err("commands.ride.mount.failure.generic", &[&name, &vehicle]));
+        return Err(err_with("commands.ride.mount.failure.generic", vec![name, vehicle]));
     }
-    c.success(s, "commands.ride.mount.success", &[&name, &vehicle]);
+    c.success_with(s, "commands.ride.mount.success", vec![name, vehicle]);
     Ok(1)
 }
 
 fn dismount(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.entity(s, a.target("target")?)?;
     let name = c.name(who);
-    let Some(was) = c.cmds.dismount(c.host, who, true) else { return Err(err("commands.ride.not_riding", &[&name])) };
+    let Some(was) = c.cmds.dismount(c.host, who, true) else { return Err(err_with("commands.ride.not_riding", vec![name])) };
     let vehicle = c.name(was);
-    c.success(s, "commands.ride.dismount.success", &[&name, &vehicle]);
+    c.success_with(s, "commands.ride.dismount.success", vec![name, vehicle]);
     Ok(1)
 }

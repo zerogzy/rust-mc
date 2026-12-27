@@ -13,7 +13,7 @@ pub const WHITE: u32 = 0xFFFF_FFFF;
 #[cfg(test)]
 pub const RED: u32 = 0xFFFF_5555;
 
-/// 一行：(字, 颜色, 加进来时的刻)。
+/// 一行：(字, 颜色, 加进来时的刻)。字里可以有 § 码。
 type Line = (String, u32, u64);
 
 #[derive(Default)]
@@ -56,8 +56,8 @@ pub enum Said {
 impl Chat {
     pub fn add(&mut self, text: impl Into<String>, color: u32, now: u64) {
         let text = text.into();
-        for l in text.lines() {
-            self.lines.push_front((l.to_string(), color, now));
+        for l in crate::gui::font::carry(text.lines()) {
+            self.lines.push_front((l, color, now));
             self.fresh += 1;
         }
         self.lines.truncate(100);
@@ -217,7 +217,7 @@ impl Chat {
         let width = 320.0f32.min(w - 8.0);
         let rows = if open { 20 } else { 10 };
         let base = (h - 40.0).floor();
-        self.fold(width, &mut |s| g.wrap(s, width));
+        self.fold(width, &mut |s| g.wrap_coded(s, width));
         for (i, (s, color, at)) in self.rows.iter().skip(self.scroll).take(rows).enumerate() {
             // ChatComponent.getTimeFactor
             let age = (now.saturating_sub(*at)) as f32 + pt;
@@ -228,7 +228,7 @@ impl Chat {
             let y = base - (i as f32 + 1.0) * 9.0;
             cv.fill(0.0, y, width + 8.0, y + 9.0, ((f * 127.0) as u32) << 24);
             let a = ((f * 255.0) as u32).max(4);
-            g.text(cv, s, 4.0, y + 1.0, a << 24 | (color & 0xFF_FFFF), true);
+            g.coded(cv, s, 4.0, y + 1.0, a << 24 | (color & 0xFF_FFFF), true);
         }
         let Some(t) = &mut self.open else { return };
         // ChatScreen.render：底下一条半透明黑底，字是 E0E0E0
