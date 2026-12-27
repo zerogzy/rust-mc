@@ -41,7 +41,6 @@ pub struct Someone {
     pub belt_split: Vec<(glam::IVec3, u8)>,
     pub belt_chute: (Option<glam::IVec3>, u64, u64),
     pub pack_work: crate::pack_work::Work,
-    pub told: std::collections::BTreeSet<String>,
     pub life: sim::hooks::Life,
     pub out: Vec<Out>,
     pub menu: crate::menu::Container,
@@ -92,7 +91,6 @@ impl Someone {
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
             pack_work: Default::default(),
-            told: Default::default(),
             life: Default::default(),
             out: Vec::new(),
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
@@ -142,7 +140,6 @@ impl Game {
             belt_split,
             belt_chute,
             pack_work,
-            told,
             life,
             out,
             menu,
@@ -185,7 +182,6 @@ impl Game {
         swap(&mut self.belt_split, belt_split);
         swap(&mut self.belt_chute, belt_chute);
         swap(&mut self.pack_work, pack_work);
-        swap(&mut self.told, told);
         swap(&mut self.life, life);
         swap(&mut self.out, out);
         swap(&mut self.menu, menu);

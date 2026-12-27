@@ -192,7 +192,6 @@ impl Prepared {
         if let Some(w) = &saved {
             // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
             mob_ids = w.restore_mobs(&mut g.mobs);
-            g.told = w.told();
         }
         g.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
         // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
@@ -294,7 +293,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
     let player = PlayerData::capture(&g.player, &g.inv);
     let level = save::LevelData::capture(&g.lv, g.spawn);
-    let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs, &g.told);
+    let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
     data.set_terrain(w.store_mut().terrain());
     data.bare = info.bare.to_vec();
     data.world_spawn = g.world_spawn.map(|p| p.to_array());

@@ -17,7 +17,6 @@ pub mod damage_type;
 pub mod effect;
 pub mod entity_inside;
 pub mod experience;
-pub mod farm;
 pub mod firework;
 pub mod food;
 pub mod fluid;

@@ -12,7 +12,6 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::damage_type::{By, Typed};
 use crate::gamerules::Rule;
-use crate::mob::Kind;
 use crate::vitals::{Cause, Effect};
 use glam::DVec3;
 
@@ -87,13 +86,13 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                     return;
                 }
                 let at = from.at.unwrap_or(m.pos + DVec3::new(side.cos(), 0.0, side.sin()));
-                let crow = m.kind == Kind::Scarecrow;
+                let own = m.kind.struck().is_some();
                 let by = match from.by {
                     Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
                     _ => 0,
                 };
-                // 稻草人挨打不算受伤，自己处理
-                hit = mobs.hurt_from(v, i, amount, from.cause, by, push.then_some(at), 0.4) || crow;
+                // 自己管挨打的（模组的稻草人）算打中了
+                hit = mobs.hurt_from(v, i, amount, from.cause, by, push.then_some(at), 0.4) || own;
             });
             hit
         }

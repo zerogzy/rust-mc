@@ -5,7 +5,7 @@ use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
-use sim::item::Stack;
+use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level};
 use sim::player::Player;
 
@@ -316,6 +316,18 @@ pub fn toss(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Player, i
     }
     items.throw(p, stack);
     true
+}
+
+/// 吃完、喝完以后（farmers-dislikes-mod design.md D4）：有人订阅就触发 `UseItemFinish`，返回手里最后是什么。
+/// 处理器交出的命令进 `lv.events`，下一次 `drain` 执行。
+pub fn use_item_finish(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, item: Stack, result_stack: Slot) -> Slot {
+    if !lv.hooks.has::<sim::hooks::UseItemFinish>() {
+        return result_stack;
+    }
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::UseItemFinish { actor: &who, item, result_stack };
+    fire::<sim::hooks::UseItemFinish>(lv, w, &mut ev);
+    ev.result_stack
 }
 
 /// 丢弃键：从主手拿出最多 `n` 个，经 [`toss`] 丢出去。主手是空的返回 false（调用方拿到 true 才挥手）。

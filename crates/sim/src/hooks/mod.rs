@@ -20,11 +20,13 @@ use world::{BlockId, Identifier};
 
 mod legacy;
 mod interaction;
+mod farming;
+pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
 mod edit_step;
 pub use edit_step::{EditCx, EditStep, PlayerItems};
 pub use payload::{Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
 pub(crate) mod damage;
@@ -562,6 +564,10 @@ pub struct Hooks {
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
+    use_item_finish: Vec<Entry<UseItemFinish<'static>>>,
+    bonemeal: Vec<Entry<BonemealEvent>>,
+    farmland_tick: Vec<Entry<FarmlandRandomTick>>,
+    composter_extract: Vec<Entry<ComposterExtract>>,
     /// 注册过的消息，按注册顺序（design.md D12）。
     payloads: Vec<payload::PayloadType>,
     /// 发出、还没送达的消息。
@@ -686,6 +692,10 @@ impl Hooks {
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
         sort::<ItemToss>(self);
+        sort::<UseItemFinish>(self);
+        sort::<BonemealEvent>(self);
+        sort::<FarmlandRandomTick>(self);
+        sort::<ComposterExtract>(self);
     }
 }
 
@@ -752,6 +762,10 @@ event!(player_logged_in, PlayerLoggedIn<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
+event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
+event!(bonemeal, BonemealEvent);
+event!(farmland_tick, FarmlandRandomTick);
+event!(composter_extract, ComposterExtract);
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -1182,6 +1196,8 @@ pub struct MobDrops {
     pub by_player: bool,
     /// 玩家杀的才有。
     pub near: Option<Who>,
+    /// 死的那只（`getEntity`），附件从它身上读。
+    pub mob: MobSnap,
     /// 要掉的东西；改了就按改过的掉。
     pub drops: Vec<Stack>,
 }

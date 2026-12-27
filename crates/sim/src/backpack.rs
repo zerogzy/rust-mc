@@ -293,10 +293,8 @@ impl<I> Filter<I> {
 /// 物品是哪个“模组”的（PrimaryMatch.MOD 用）：咱们没有命名空间，按来源分。
 pub fn origin(id: BlockId) -> &'static str {
     let n = crate::item::name(id);
-    if world::guns::ITEMS.iter().any(|g| g.0 == n) {
+    if world::guns::ITEMS.iter().any(|g| g.0 == n) || world::farm::NAMES.iter().any(|f| f.0 == n) {
         "pointblank"
-    } else if world::farm::NAMES.iter().any(|f| f.0 == n) {
-        "farmersdislikes"
     } else if world::furniture::names().iter().any(|f| f.0 == n) {
         "refurbished_furniture"
     } else if is_backpack(id) || info(n).is_some() || n == "upgrade_base" {

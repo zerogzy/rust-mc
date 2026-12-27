@@ -7,12 +7,12 @@ use super::types::Band;
 use world::climate::Climate;
 
 /// 生物种类：运行时编号（openspec 变更 mod-entities，design.md D1）。原有 11 种占 0～10，名字留成关联常量
-/// （`Kind::Cow` 在表达式和模式里照旧能写）；模组注册的类型从 11 往上排（`types.rs`）。
+/// （`Kind::Cow` 在表达式和模式里照旧能写）；模组注册的类型从 8 往上排（`types.rs`）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub struct Kind(u16);
 
 /// 原有种类的个数。
-pub const BUILTIN: usize = 11;
+pub const BUILTIN: usize = 8;
 
 #[allow(non_upper_case_globals)]
 impl Kind {
@@ -24,9 +24,6 @@ impl Kind {
     pub const Fox: Kind = Kind(5);
     pub const Cat: Kind = Kind(6);
     pub const Bee: Kind = Kind(7);
-    pub const Rat: Kind = Kind(8);
-    pub const Sparrow: Kind = Kind(9);
-    pub const Scarecrow: Kind = Kind(10);
 
     /// 编号（计数表、类型表的下标）。
     #[inline]
@@ -40,7 +37,7 @@ impl Kind {
         Kind(i as u16)
     }
 
-    /// 是不是原有的 11 种之一。
+    /// 是不是原有的 8 种之一。
     #[inline]
     pub const fn is_builtin(self) -> bool {
         (self.0 as usize) < BUILTIN
@@ -52,7 +49,22 @@ impl Kind {
         self.is_builtin() || self.spec().wild
     }
 
-    /// 生物种类一共几种：原有 11 种加装进来的模组类型。
+    /// 挨打归模组自己管的（[`Wild::struck`]）。
+    #[inline]
+    pub fn struck(self) -> Option<super::animal::Struck> {
+        if self.is_builtin() {
+            return None;
+        }
+        super::types::get(self)?.builder.class.wild?.struck
+    }
+
+    /// 见 [`Wild::pushable`]。
+    #[inline]
+    pub(super) fn pushable(self) -> bool {
+        self.is_builtin() || super::types::get(self).and_then(|t| t.builder.class.wild).is_none_or(|w| w.pushable)
+    }
+
+    /// 生物种类一共几种：原有 8 种加装进来的模组类型。
     pub fn count() -> usize {
         BUILTIN + super::types::installed_count()
     }
@@ -75,15 +87,12 @@ pub mod names {
     pub const Fox: Kind = Kind::Fox;
     pub const Cat: Kind = Kind::Cat;
     pub const Bee: Kind = Kind::Bee;
-    pub const Rat: Kind = Kind::Rat;
-    pub const Sparrow: Kind = Kind::Sparrow;
-    pub const Scarecrow: Kind = Kind::Scarecrow;
 }
 
 use names::*;
 
-/// 原有的 11 种，按编号。要遍历全部种类（含模组类型）用 [`Kind::all`]。
-pub const ALL: [Kind; BUILTIN] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Bee, Rat, Sparrow, Scarecrow];
+/// 原有的 8 种，按编号。要遍历全部种类（含模组类型）用 [`Kind::all`]。
+pub const ALL: [Kind; BUILTIN] = [Cow, Pig, Sheep, Chicken, Wolf, Fox, Cat, Bee];
 // 生物计数、SPECS 按编号取：ALL 要从 0 起连续
 const _: () = {
     let mut i = 0;
@@ -230,6 +239,17 @@ pub struct Wild {
     pub prey: &'static [&'static str],
     /// 掉落用哪张表（`getDefaultLootTable`）：路径，接在 `<模组 id>:entities/` 后面；不写就是类型自己的名字。
     pub loot: Option<fn(&Mob) -> &'static str>,
+    /// 自己想事情：长大、随口叫之后整个交给它，引擎那套（逃、打、求偶、跟着走……）都不做。
+    pub brain: Option<super::animal::Brain>,
+    /// 自己决定挨打会怎样（比如连打两下才散架的稻草人）：引擎的扣血、击退、死亡都不做。
+    pub struck: Option<super::animal::Struck>,
+    /// 会不会被挤开、挤开别人（26.3 `Entity.isPushable`）。
+    pub pushable: bool,
+}
+
+impl Wild {
+    /// 都照引擎的。
+    pub const DEFAULT: Self = Self { spec: Spec::WILD, prey: &[], loot: None, brain: None, struck: None, pushable: true };
 }
 
 const fn voice(idle: &'static str, hurt: &'static str, death: &'static str, step: &'static str, volume: f32) -> Voice {
@@ -308,23 +328,16 @@ static SPECS: [Spec; BUILTIN] = [
     },
     Spec {
         name: "fox", size: [0.6, 0.7], speed: 0.3, damage: 2.0, panic: 2.2, food: &["sweet_berries", "glow_berries"], parent: 1.25, chase: 1.2,
-        shy: Some(Shy { range: 16.0, far: 1.6, near: 1.4 }), prey: &[Chicken, Sparrow], safe_fall: 5.0, variants: 2, coat: Some(|cold, _| cold as u8), herd: [2, 4],
+        shy: Some(Shy { range: 16.0, far: 1.6, near: 1.4 }), prey: &[Chicken], safe_fall: 5.0, variants: 2, coat: Some(|cold, _| cold as u8), herd: [2, 4],
         voice: voice("entity.fox.ambient", "entity.fox.hurt", "entity.fox.death", "", 1.0), leaps: true, ..BASE
     },
     Spec {
-        name: "cat", size: [0.6, 0.7], speed: 0.3, damage: 3.0, stroll: 0.8, panic: 1.5, tempt: 0.6, food: &["cod", "salmon"], parent: 1.1, shy: Some(Shy { range: 16.0, far: 0.8, near: 1.33 }), chase: 1.5, prey: &[Rat, Sparrow],
+        name: "cat", size: [0.6, 0.7], speed: 0.3, damage: 3.0, stroll: 0.8, panic: 1.5, tempt: 0.6, food: &["cod", "salmon"], parent: 1.1, shy: Some(Shy { range: 16.0, far: 0.8, near: 1.33 }), chase: 1.5, prey: &[],
         safe_fall: f32::MAX, variants: 11, herd: [1, 1], voice: Voice { tame: "entity.cat.ambient", ..voice("entity.cat.stray_ambient", "entity.cat.hurt", "entity.cat.death", "", 1.0) },
         tame: Some(Tame { hp: 10.0, bait: &[], chance: 1.0 / 3.0, by_day: false }), leaps: true, ..BASE
     },
     // 会飞，走路那套不用（见 bee.rs）；chase > 0 = 会还手
     Spec { name: "bee", size: [0.7, 0.6], speed: 0.3, damage: 2.0, food: FLOWERS, chase: 1.4, safe_fall: f32::MAX, voice: voice("", "entity.bee.hurt", "entity.bee.death", "", 1.0), pack: true, ..BASE },
-    // 农夫琐事2
-    Spec { name: "rat", size: [0.55, 0.45], hp: 3.0, speed: 0.3, panic: 1.5, herd: [1, 2], voice: voice("entity.rat.ambient", "entity.rat.hurt", "entity.rat.death", "", 1.0), ..BASE },
-    Spec {
-        name: "sparrow", size: [0.4, 0.55], hp: 4.0, speed: 0.28, stroll: 0.8, panic: 1.4, safe_fall: f32::MAX, herd: [1, 3],
-        voice: voice("entity.sparrow.ambient", "entity.sparrow.hurt", "entity.sparrow.death", "", 1.0), ..BASE
-    },
-    Spec { name: "scarecrow", size: [0.8, 2.35], hp: 20.0, safe_fall: f32::MAX, herd: [1, 1], voice: voice("", "", "", "", 1.0), ..BASE },
 ];
 
 impl Kind {
@@ -337,17 +350,9 @@ impl Kind {
         }
     }
 
-    /// 这一种在不在游戏里：还写在引擎里的农夫琐事2没装时（`world::old`），它的种类不生成、按名字查不到。
-    pub fn installed(self) -> bool {
-        match self {
-            Rat | Sparrow | Scarecrow => world::old::on("farmers_dislikes"),
-            _ => true,
-        }
-    }
-
     /// 按存档名找：原有的是短名（`cow`），模组类型是全名（`waddles:adelie_penguin`）。
     pub fn named(name: &str) -> Option<Self> {
-        ALL.into_iter().find(|k| k.spec().name == name && k.installed()).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
+        ALL.into_iter().find(|k| k.spec().name == name).or_else(|| super::types::all().iter().find(|t| t.spec.name == name).map(|t| t.kind))
     }
 
     /// 刷怪蛋物品（名字）对应的种类：先查模组注册的蛋，再照原来去掉 `_spawn_egg` 按名字找（design.md D6）。
@@ -377,19 +382,13 @@ pub fn locals(c: &Climate, y: i32) -> &'static [(Kind, u32)] {
     }
 }
 
-/// 原有的名单（不算模组加的）；没装的种类（[`Kind::installed`]）去掉，沙漠那一带就空了。
+/// 原有的名单（不算模组加的）。
 pub fn builtin_locals(b: Band) -> &'static [(Kind, u32)] {
-    static KEPT: std::sync::OnceLock<Vec<Vec<(Kind, u32)>>> = std::sync::OnceLock::new();
-    let kept = KEPT.get_or_init(|| super::types::Band::ALL.map(|b| every_local(b).iter().copied().filter(|l| l.0.installed()).collect()).to_vec());
-    &kept[b as usize]
-}
-
-fn every_local(b: Band) -> &'static [(Kind, u32)] {
     match b {
         Band::Cold => &[(Fox, 4), (Sheep, 3)],
         Band::Dry => &[],
-        Band::Cool => &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8), (Sparrow, 6)],
-        Band::Temperate => &[(Sheep, 12), (Pig, 10), (Chicken, 10), (Cow, 8), (Cat, 3), (Wolf, 4), (Fox, 5), (Sparrow, 12)],
-        Band::Hot => &[(Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Cat, 2), (Sparrow, 6)],
+        Band::Cool => &[(Sheep, 12), (Pig, 8), (Chicken, 8), (Cow, 8), (Wolf, 8), (Fox, 8)],
+        Band::Temperate => &[(Sheep, 12), (Pig, 10), (Chicken, 10), (Cow, 8), (Cat, 3), (Wolf, 4), (Fox, 5)],
+        Band::Hot => &[(Cow, 8), (Pig, 8), (Chicken, 8), (Sheep, 5), (Cat, 2)],
     }
 }

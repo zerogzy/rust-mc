@@ -1,0 +1,208 @@
+{
+  "variants": {
+    "eggs=1,hatch=0": [
+      {
+        "model": "farmers_dislikes:block/laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=1,hatch=1": [
+      {
+        "model": "farmers_dislikes:block/slightly_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/slightly_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/slightly_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/slightly_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=1,hatch=2": [
+      {
+        "model": "farmers_dislikes:block/very_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/very_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/very_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/very_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=2,hatch=0": [
+      {
+        "model": "farmers_dislikes:block/two_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/two_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/two_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/two_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=2,hatch=1": [
+      {
+        "model": "farmers_dislikes:block/two_slightly_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/two_slightly_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/two_slightly_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/two_slightly_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=2,hatch=2": [
+      {
+        "model": "farmers_dislikes:block/two_very_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/two_very_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/two_very_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/two_very_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=3,hatch=0": [
+      {
+        "model": "farmers_dislikes:block/three_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/three_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/three_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/three_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=3,hatch=1": [
+      {
+        "model": "farmers_dislikes:block/three_slightly_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/three_slightly_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/three_slightly_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/three_slightly_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=3,hatch=2": [
+      {
+        "model": "farmers_dislikes:block/three_very_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/three_very_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/three_very_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/three_very_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=4,hatch=0": [
+      {
+        "model": "farmers_dislikes:block/four_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/four_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/four_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/four_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=4,hatch=1": [
+      {
+        "model": "farmers_dislikes:block/four_slightly_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/four_slightly_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/four_slightly_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/four_slightly_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ],
+    "eggs=4,hatch=2": [
+      {
+        "model": "farmers_dislikes:block/four_very_cracked_laid_chicken_egg"
+      },
+      {
+        "model": "farmers_dislikes:block/four_very_cracked_laid_chicken_egg",
+        "y": 90
+      },
+      {
+        "model": "farmers_dislikes:block/four_very_cracked_laid_chicken_egg",
+        "y": 180
+      },
+      {
+        "model": "farmers_dislikes:block/four_very_cracked_laid_chicken_egg",
+        "y": 270
+      }
+    ]
+  }
+}

@@ -16,6 +16,15 @@ use std::sync::OnceLock;
 
 // ---------------- 方块属性 ----------------
 
+/// 随机偏移（26.3 `BlockBehaviour.OffsetType`）：水平最多 0.25 格，`Xyz` 再往下最多 0.2 格。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OffsetType {
+    #[default]
+    None,
+    Xz,
+    Xyz,
+}
+
 /// 方块状态的一个属性（26.3 `BooleanProperty`、`IntegerProperty`、`EnumProperty`）：名字和全部取值。
 ///
 /// 取值的顺序照 26.3 的 `getPossibleValues`（布尔是 `true`、`false`；整数从小到大；枚举按声明顺序）。
@@ -91,6 +100,14 @@ pub struct BlockProps {
     pub random_ticks: bool,
     pub push: Push,
     pub ignited_by_lava: bool,
+    /// `replaceable()`：放东西直接替换掉它。
+    pub replaceable: bool,
+    /// `offsetType(..)`。
+    pub offset: OffsetType,
+    /// 着火、被烧掉的几率（NeoForge `getFireSpreadSpeed`、`getFlammability`）。
+    pub fire: [u8; 2],
+    /// 跟着群系的草色（`BlockColors` 里用 `BiomeColors.getAverageGrassColor` 登记的）。
+    pub grass_tint: bool,
     pub instrument: &'static str,
     pub friction: f32,
     pub speed_factor: f32,
@@ -119,6 +136,10 @@ impl Default for BlockProps {
             random_ticks: false,
             push: Push::Normal,
             ignited_by_lava: false,
+            replaceable: false,
+            offset: OffsetType::None,
+            fire: [0, 0],
+            grass_tint: false,
             instrument: "harp",
             friction: 0.6,
             speed_factor: 1.0,
@@ -203,6 +224,30 @@ impl BlockProps {
 
     pub fn push_reaction(mut self, p: Push) -> Self {
         self.push = p;
+        self
+    }
+
+    /// `replaceable()`。
+    pub fn replaceable(mut self) -> Self {
+        self.replaceable = true;
+        self
+    }
+
+    /// `offsetType(..)`。
+    pub fn offset_type(mut self, t: OffsetType) -> Self {
+        self.offset = t;
+        self
+    }
+
+    /// 着火的几率、烧掉的几率（NeoForge `getFireSpreadSpeed`、`getFlammability`）。
+    pub fn flammable(mut self, ignite: u8, burn: u8) -> Self {
+        self.fire = [ignite, burn];
+        self
+    }
+
+    /// 贴图里带 tintindex 的面跟着群系的草色（`BlockColors` 里草、蕨那一类）。
+    pub fn grass_tint(mut self) -> Self {
+        self.grass_tint = true;
         self
     }
 
@@ -636,6 +681,12 @@ impl Builder {
             if props.ignited_by_lava {
                 flags |= flag::LAVA_IGNITES;
             }
+            if props.replaceable {
+                flags |= flag::REPLACEABLE;
+            }
+            if props.grass_tint {
+                flags |= flag::GRASS_TINT;
+            }
             let (collision, outline) = (self.shape(collision)?, self.shape(&s.outline)?);
             states.push(State { block: at, collision, outline, light, dampen, flags, fluid, liquid: super::fluids::kind_of(fluid), occ, sturdy, special: 0 });
         }
@@ -656,14 +707,14 @@ impl Builder {
             volume: s.volume,
             pitch: s.pitch,
             sounds: [s.break_sound, s.step, s.place, s.hit],
-            offset: 0,
-            max_h: 0.0,
-            max_v: 0.0,
+            offset: props.offset as u8,
+            max_h: if props.offset == OffsetType::None { 0.0 } else { 0.25 },
+            max_v: if props.offset == OffsetType::Xyz { 0.2 } else { 0.0 },
             tags: Vec::new(),
             push: props.push,
             instrument: props.instrument,
-            ignite: 0,
-            burn: 0,
+            ignite: props.fire[0],
+            burn: props.fire[1],
             resistance: props.resistance,
         });
         self.reg.item_of.push(u16::MAX);

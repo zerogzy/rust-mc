@@ -45,6 +45,8 @@ pub struct BlockEntityType {
     pub container: bool,
     /// 挖掉时掉的方块物品带着自定义名字（战利品表里 `copy_components` 带 `custom_name`）。
     pub copies_name: bool,
+    /// 拆掉之前（26.3 `BlockEntity.preRemoveSideEffects`）：这一格已经是新方块，方块实体还在。
+    pub pre_remove: Option<TickerFn>,
 }
 
 /// 每刻回调（`BlockEntityTicker.tick`）：方块实体所在的格子、方块状态。
@@ -53,7 +55,7 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, ticker: None, data: None, container: true, copies_name: false }
+        Self { blocks, slots, title, on_open: None, on_close: None, ticker: None, data: None, container: true, copies_name: false, pre_remove: None }
     }
 
     /// 加上每刻回调。
@@ -71,6 +73,12 @@ impl BlockEntityType {
     /// 不是 `Container`：漏斗碰不到格子，除非登记了物品能力。
     pub fn not_container(mut self) -> Self {
         self.container = false;
+        self
+    }
+
+    /// 拆掉之前调（`preRemoveSideEffects`）；状态是原来那个。
+    pub fn pre_remove_side_effects(mut self, f: TickerFn) -> Self {
+        self.pre_remove = Some(f);
         self
     }
 

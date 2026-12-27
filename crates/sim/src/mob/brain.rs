@@ -1,8 +1,10 @@
 //! 一只动物这会儿想干什么。按优先级从上往下试，第一个成立的就做：
 //! 坐着 / 睡着 → 受惊逃 → 躲人 → 打架 → 求偶 → 跟着吃的 → 跟父母 / 主人 → 吃草 → 随便走走 → 东张西望。
 
+use super::ai::ctx::Dyn;
+use super::animal::{Herd, Moment};
 use super::kind::Hostile;
-use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, wrap};
+use super::{Act, Env, Event, Kind, Land, Mob, Mobs, flag, path, turn, types, wrap};
 use crate::collide::{self, Blocks};
 use crate::commands::Trigger;
 use crate::level::View;
@@ -46,28 +48,30 @@ impl Mobs {
 
     /// 随口叫一声（平均 80 刻多一点才可能）。原有种类和模组类型都走这里。
     #[inline]
-    pub(super) fn ambient(&mut self, env: &Env, m: &mut Mob, step: u16, d2: f64) {
-        let spec = m.kind.spec();
-        let often = if m.kept() && m.care.food < if m.kind == Kind::Chicken { 2 } else { 4 } { 6 } else { 2 };
-        if d2 < 1024.0 && self.n(1000) < often * step as u32 && !m.has(flag::SLEEP) {
-            let (tame, v) = (m.has(flag::TAME), &spec.voice);
-            // 空着的那几种和平常一样
-            let name = if m.kind == Kind::Sparrow && env.night() {
-                ""
-            } else if m.target != 0 && !v.angry.is_empty() {
-                v.angry
-            } else if tame && m.health < 20.0 && !v.whine.is_empty() {
-                v.whine
-            } else if tame && !v.tame.is_empty() {
-                v.tame
-            } else if m.baby() && !v.baby_idle.is_empty() {
-                v.baby_idle
-            } else {
-                v.idle
-            };
-            let pitch = self.pitch(m.baby());
-            self.out.cry(m.pos, name, spec.voice.volume, pitch);
+    pub(super) fn ambient(&mut self, m: &mut Mob, step: u16, d2: f64) {
+        if d2 < 1024.0 && self.n(1000) < 2 * step as u32 && !m.has(flag::SLEEP) {
+            self.say(m);
         }
+    }
+
+    /// 叫一声，照它现在的样子挑哪种。
+    pub(super) fn say(&mut self, m: &Mob) {
+        let v = &m.kind.spec().voice;
+        let tame = m.has(flag::TAME);
+        // 空着的那几种和平常一样
+        let name = if m.target != 0 && !v.angry.is_empty() {
+            v.angry
+        } else if tame && m.health < 20.0 && !v.whine.is_empty() {
+            v.whine
+        } else if tame && !v.tame.is_empty() {
+            v.tame
+        } else if m.baby() && !v.baby_idle.is_empty() {
+            v.baby_idle
+        } else {
+            v.idle
+        };
+        let pitch = self.pitch(m.baby());
+        self.out.cry(m.pos, name, v.volume, pitch);
     }
 
     /// 原有种类想一次。env = 它理的那个玩家，step = 离上次想隔了几刻。
@@ -75,28 +79,23 @@ impl Mobs {
         let spec = m.kind.spec();
         let d2 = env.flat2(m.pos);
         self.mature(m, step);
-        if m.kind == Kind::Scarecrow {
-            return;
-        }
         if m.kind == Kind::Bee {
             return self.buzz(w, env, m, step);
         }
-        if self.ranch && m.kind.farm() {
-            self.needs(w, m, step);
-            if !m.alive() {
-                return;
-            }
+        if self.step_in(w.0, Moment::Start, env, m, step) || !m.alive() {
+            return;
         }
         m.set(flag::STAND, false);
         // 有没有对手、坐没坐着都要看：驯服了马上就不凶
         if spec.hostile == Hostile::Night {
             m.set(flag::PROWL, !m.has(flag::TAME) && env.night());
         }
-        self.ambient(env, m, step, d2);
-        match m.kind {
-            Kind::Rat => return self.rat(w, env, m, step, d2),
-            Kind::Sparrow => return self.sparrow(w, env, m, step, d2),
-            _ => {}
+        self.ambient(m, step, d2);
+        if !m.kind.is_builtin()
+            && let Some(brain) = types::get(m.kind).and_then(|t| t.builder.class.wild).and_then(|w| w.brain)
+        {
+            let view = Dyn(w.0);
+            return brain(&mut Herd::new(self, &view), env, m, step);
         }
         if m.has(flag::SIT) {
             if m.kind == Kind::Cat && m.goal.is_none() && self.n(2000) < step as u32 {
@@ -128,7 +127,7 @@ impl Mobs {
                 return;
             }
         }
-        if self.ranch && self.rage(w, env, m, step, away) {
+        if self.step_in(w.0, Moment::Fight, env, m, step) {
             return;
         }
         if m.scare > 0 && spec.chase == 0.0 || m.scare > 0 && (spec.panic > 0.0 || m.baby()) && m.target == 0 {
@@ -139,13 +138,13 @@ impl Mobs {
             }
             return;
         }
-        // 认生的农场动物：吃的也哄不住，除非蹲着
-        let lured = near && away < 10.0 && tempting(m, env) && (!env.prey || self.wary_range(env, m).is_none());
+        // 模组让它躲着人的：吃的也哄不住
+        let lured = near && away < 10.0 && tempting(m, env) && (!env.prey || self.wary(env, m).is_none());
         // 怕的、想打的可以是另一个人
         let rival = self.rival(m);
         let foe = rival.as_ref().unwrap_or(env);
         let far = foe.pos.distance(m.pos);
-        let wary = self.wary_range(foe, m);
+        let wary = self.wary(foe, m);
         let shy = wary.map(|range| {
             let k = |v: f32| (v / spec.speed).clamp(0.8, 2.0);
             super::kind::Shy { range: if foe.sneaking { range / 0.4 } else { range }, far: k(0.28), near: k(0.34) }
@@ -166,9 +165,6 @@ impl Mobs {
             }
             if self.n(3) < step as u32 && (m.kind == Kind::Cat || far < shy.range * 0.6 || self.sees(w, m, foe.eye)) {
                 m.act = Act::Flee;
-                if wary.is_some() {
-                    self.tip("farm.msg.first_wild_animal");
-                }
                 self.wander(w, m, 14, pace, Some(foe.pos));
                 m.set(flag::RUN, true);
                 return;
@@ -185,7 +181,7 @@ impl Mobs {
         if m.love > 0 && self.mate(w, m, step) {
             return;
         }
-        if self.shepherd(w, env, m, step, away) {
+        if self.step_in(w.0, Moment::Herd, env, m, step) {
             return;
         }
         if let Some((p, pace)) = m.order.take() {
@@ -226,11 +222,7 @@ impl Mobs {
                 return;
             }
         }
-        if self.ranch && self.chores(w, m, step) {
-            self.gaze(env, m, step, d2);
-            return;
-        }
-        if self.ranch && m.kind == Kind::Fox && self.raid_eggs(w, m, step) {
+        if self.step_in(w.0, Moment::Idle, env, m, step) {
             return;
         }
         // 跟主人：远于 10 格才动，近于 2 格停；太远直接到身边
@@ -258,14 +250,8 @@ impl Mobs {
             m.act = Act::Idle;
         }
         if m.goal.is_none() && !m.wet {
-            // 农夫琐事2 的羊吃草快；原版是大的 1000、小的 50，两刻看一次（EatBlockGoal.canUse）
-            let odds = match (m.kind == Kind::Sheep, m.baby()) {
-                (true, true) if self.ranch => 10,
-                (true, false) if self.ranch => 100,
-                (_, true) => 50,
-                (_, false) => 1000,
-            };
-            if spec.graze && self.n(odds) < step as u32 {
+            // 大的 1000、小的 50，两刻看一次（EatBlockGoal.canUse）
+            if spec.graze && self.n(if m.baby() { 50 } else { 1000 }) < step as u32 {
                 let c = m.cell();
                 let (at, below) = (w.block(c.x, c.y, c.z), w.block(c.x, c.y - 1, c.z));
                 if reg().block(at).name == "short_grass" || reg().block(below).name == "grass_block" {
@@ -398,18 +384,12 @@ impl Mobs {
         } else {
             return;
         }
-        if m.kind == Kind::Cow {
-            return m.nourish(1);
+        if self.ask(w.0, |x, h| x.grazed(h, m).then_some(())).is_some() {
+            return;
         }
-        // 养熟的羊：自己吃饱了毛才长得出来
-        if !(m.kept() && m.care.food < m.kind.full()) {
-            m.set(flag::SHEARED, false);
-        }
-        if m.kind == Kind::Sheep {
-            m.nourish(1);
-        }
+        m.set(flag::SHEARED, false);
         if m.baby() {
-            m.age = (m.age + if m.kind == Kind::Sheep && self.ranch { 400 } else { 1200 }).min(0);
+            m.age = (m.age + 1200).min(0);
         }
     }
 
@@ -462,20 +442,6 @@ impl Mobs {
                     b_.owner = m.owner;
                     b_.health = kind.tame_hp();
                 }
-                if self.ranch && kind.farm() {
-                    b_.trust();
-                }
-                if self.ranch && kind == Kind::Pig {
-                    // 一窝 3～5 只
-                    let cub = b_.clone();
-                    let o = &mut self.list[j];
-                    o.care.food = o.care.food.saturating_sub(4);
-                    m.care.food = m.care.food.saturating_sub(4);
-                    for _ in 1..self.between(3, 5) {
-                        let d = DVec3::new(self.f() as f64 - 0.5, 0.0, self.f() as f64 - 0.5) * 0.8;
-                        self.add(Mob { pos: cub.pos + d, ..cub.clone() });
-                    }
-                }
                 if kind == Kind::Cow && m.kind == Kind::Cow && world::old::on("butchercraft") {
                     // 屠宰工艺 breedEvent：小牛要 4 倍时间长大，爹妈 600 刻就能再配；两头的营养加起来 ≥ 2 生双胞胎
                     let twin = self.list.last().unwrap().clone();
@@ -492,6 +458,7 @@ impl Mobs {
                         self.cow_care = n + n / 2.0;
                     }
                 }
+                self.tell_exts(w.0, |x, h| x.born(h, m, j, child));
                 self.out.puff("heart", m, 7);
             }
         }
@@ -582,13 +549,12 @@ impl Mobs {
                 gone => {
                     // 打死了：吃饱了，10 分钟内不再打猎
                     // 原版的狼、狐狸打猎不管饱不饱
-                    if gone.is_none() && (self.ranch || !matches!(m.kind, Kind::Wolf | Kind::Fox | Kind::Cat)) {
-                        m.full = match m.kind {
-                            Kind::Wolf | Kind::Fox => super::farm::SATED,
-                            Kind::Cat => 0,
-                            _ => 12000,
-                        };
+                    if gone.is_none() && !matches!(m.kind, Kind::Wolf | Kind::Fox | Kind::Cat) {
+                        m.full = 12000;
                         m.health = (m.health + 4.0).min(m.max_hp());
+                    }
+                    if gone.is_none() {
+                        self.tell_exts(w.0, |x, _| x.killed(m));
                     }
                     m.target = 0;
                     return false;
@@ -639,15 +605,7 @@ impl Mobs {
                     }
                 } else if let Some(j) = self.find(m.target) {
                     self.hurt_from(w.0, j, dmg, Cause::Mob(m.kind), m.id, Some(m.pos), spec.knock);
-                    let o = &self.list[j];
-                    if o.kind == Kind::Sheep {
-                        m.menace = 2400;
-                    }
-                    if !o.alive() && o.menace > 0 && m.has(flag::HERD) {
-                        let name = format!("@entity.minecraft.{}", o.kind.spec().name);
-                        m.health = (m.health + 4.0).min(m.max_hp());
-                        self.note("farm.msg.herding_defeated_predator", vec!["@entity.minecraft.wolf".into(), name]);
-                    }
+                    self.tell_exts(w.0, |x, h| x.bit(h, m, j));
                 }
                 if m.kind == Kind::Fox {
                     self.out.cry(m.pos, "entity.fox.bite", 1.0, 1.0);

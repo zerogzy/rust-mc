@@ -9,7 +9,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
@@ -51,6 +51,8 @@ pub mod flag {
     /// 身子、掉落物、箭能穿过去：模组按标签去掉了实体碰撞的方块（`Registrar::no_collision_blocks`），没有模组时一个也没有。
     /// 碰撞箱还在：雪、水、火把照样认它。
     pub const PASSABLE: u32 = 131072;
+    /// 带 tintindex 的面跟着群系的草色（[`super::BlockProps::grass_tint`]）。
+    pub const GRASS_TINT: u32 = 262144;
 }
 
 /// 流体状态的各个位（State::fluid）：低 4 位是量 1..8。
@@ -425,9 +427,7 @@ fn load() -> Registry {
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
     let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
-    // 煎蛋、奶瓶的 id 归农夫乐事，这里的是农夫琐事2 自带的那份
-    let owned = |name: &str| if matches!(name, "fried_egg" | "milk_bottle") { on("farmers_dislikes") } else { crate::old::keeps(crate::legacy::ident(&legacy.items, name)) };
-    for &(name, max_stack, tab, ..) in crate::extra::ITEMS.iter().filter(|i| owned(i.0)) {
+    for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
         if !crate::extra::hidden(name) {
             tabs[tab].push(items.len() as u16);
         }
@@ -526,10 +526,6 @@ fn load() -> Registry {
         for b in [it.block, it.wall].into_iter().flatten() {
             item_of[b as usize] = i as u16;
         }
-    }
-    // 下的蛋收起来还是鸡蛋
-    if let Some(b) = blocks.iter().position(|b| b.name == "laid_chicken_egg") {
-        item_of[b] = items.iter().position(|i| i.name == "egg").unwrap() as u16;
     }
     for (i, b) in blocks.iter().enumerate() {
         if let Some(k) = crate::furniture::item_of(b.name, &items) {

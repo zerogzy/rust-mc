@@ -97,7 +97,7 @@ fn tick(g: &mut Game, w: &mut Flat) {
     if !g.hands_begin(w) {
         g.hands_end(w);
     }
-    g.world_tick(w, false, None);
+    g.world_tick(w, false);
     g.settle(&Sight(&*w));
     let alive = g.player.alive();
     g.body_tick(w, Keys::default(), &Options::default(), alive, None);
@@ -157,7 +157,7 @@ fn hit(d: Difficulty, kind: Kind, damage: f32) -> Game {
     assert!(g.inv.armor.iter().all(Option::is_none), "前提：没穿盔甲");
     // 生物打中玩家记在 `mobs.out.hits` 里，这一刻的 `mob_tick` 取走结算
     g.mobs.out.hits.push((kind, damage, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
-    g.world_tick(&mut w, false, None);
+    g.world_tick(&mut w, false);
     assert!(g.mobs.out.hits.is_empty(), "打中的记录应在这一刻取走");
     g
 }
@@ -204,7 +204,7 @@ fn 改了难度下一下就按新的算() {
         g.player.vitals.cooldown = 0;
         let before = g.player.vitals.health;
         g.mobs.out.hits.push((Kind::Wolf, 4.0, DVec3::new(2.5, 64.0, 0.5), sim::mob::PLAYER));
-        g.world_tick(&mut w, false, None);
+        g.world_tick(&mut w, false);
         before - g.player.vitals.health
     };
     assert_eq!(blow(&mut g), 4.0, "默认（普通）");

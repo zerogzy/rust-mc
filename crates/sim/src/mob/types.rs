@@ -12,7 +12,7 @@
 //! | [`SpawnerData`] | `MobSpawnSettings.SpawnerData` |
 //! | [`SpawnPlacementType`]、[`Heightmap`]、[`Operation`] | `SpawnPlacementTypes`、`Heightmap.Types`、`RegisterSpawnPlacementsEvent.Operation` |
 //!
-//! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 11 起）。
+//! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 8 起）。
 
 use super::ai::{GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
@@ -430,7 +430,7 @@ pub trait BiomeLookup {
     fn is_in(&self, tag: &str) -> bool;
     /// 问的是哪个气候带。只有寒冷带分得出群系标签，要按带分开写名单的模组直接看这个（better-animals-plus-mod design.md D3）。
     fn band(&self) -> Band;
-    /// 实体类型全名 → 键（原有 11 种写 `minecraft:<名字>`）；没有这个类型是 None。
+    /// 实体类型全名 → 键（原有 8 种写 `minecraft:<名字>`）；没有这个类型是 None。
     fn entity(&self, id: &str) -> Option<EntityKey>;
 }
 
@@ -484,6 +484,8 @@ pub struct SpawnCtx<'a> {
     pub below: BlockId,
     /// 这一格的亮度（天空光、方块光取大的）。
     pub light: u8,
+    /// 天黑着（引擎的动物用的那个“夜里”）。
+    pub night: bool,
     /// 要生成的种类。
     pub kind: Kind,
     /// 要站的那一格。
@@ -492,10 +494,10 @@ pub struct SpawnCtx<'a> {
 }
 
 impl<'a> SpawnCtx<'a> {
-    /// 这一格的生成位置规则看到的东西：脚下的方块和这一格的亮度从 `view` 取。
+    /// 这一格的生成位置规则看到的东西：脚下的方块和这一格的亮度从 `view` 取，当成白天。
     pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
         let [sky, block] = view.light(pos);
-        Self { below: view.block(pos - glam::IVec3::Y), light: sky.max(block), kind, pos, view }
+        Self { below: view.block(pos - glam::IVec3::Y), light: sky.max(block), night: false, kind, pos, view }
     }
 
     /// 读一格方块（`LevelReader.getBlockState`）。

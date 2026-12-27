@@ -273,7 +273,7 @@ pub struct LayerDefinition {
 #[derive(Clone, Debug)]
 pub struct BakedLayer {
     pub root: ModelPart,
-    /// 面：一个 96 字节，格式和 `crates/client/data/mobs.bin` 的面一样（4 个顶点，各 24 字节：坐标 3×f32（像素）、
+    /// 面：一个 96 字节，格式是（4 个顶点，各 24 字节：坐标 3×f32（像素）、
     /// UV 2×f32（像素）、法线 3×i8、骨头 u8）；骨头号是零件的深度优先序号，根是 0。
     pub faces: Vec<u8>,
     /// 零件数（含根）。

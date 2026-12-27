@@ -9,7 +9,6 @@ use crate::commands::nbt::Compound;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
-use crate::mob::Kind;
 use crate::place::{Edits, UPDATE_ORDER, vec, with};
 use crate::player::GameMode;
 use crate::vitals::{Cause, Effect};
@@ -205,10 +204,12 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
             }
             EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| {
                 let Some(i) = mobs.find(id) else { return };
-                if mobs.list[i].kind == Kind::Scarecrow {
-                    return mobs.hit_crow(i, 0, true, false);
-                }
                 let m = &mut mobs.list[i];
+                // 自己管挨打的（模组的稻草人）：直接没了
+                if m.kind.struck().is_some() {
+                    m.death = 20;
+                    return;
+                }
                 m.invul = 0;
                 m.effects.retain(|e| e.effect != Effect::Resistance);
                 mobs.hurt(v, i, f32::MAX, 0, None, 0.0);

@@ -1,7 +1,7 @@
 //! 水槽、洗手盆、浴缸、马桶里的水和岩浆。
 
 use super::CENTER;
-use crate::item::Stack;
+use crate::item::{Stack, WATER_BOTTLE};
 use crate::level::{Event, Kind, kind};
 use crate::place::*;
 use crate::uses::{Did, Hand};
@@ -77,8 +77,8 @@ impl Edits<'_> {
         let room = |f: u8| fluid == 0 || fluid == f;
         let held = h.held.map_or("", |s| s.name());
         let swap = match held {
-            "glass_bottle" if fluid == WATER && amount >= BUCKET => Some((WATER, amount - BUCKET, "water_bottle", "item.bottle.fill")),
-            "water_bottle" if room(WATER) && amount < max => Some((WATER, (amount + BUCKET).min(max), "glass_bottle", "item.bottle.empty")),
+            "glass_bottle" if fluid == WATER && amount >= BUCKET => Some((WATER, amount - BUCKET, WATER_BOTTLE, "item.bottle.fill")),
+            WATER_BOTTLE if room(WATER) && amount < max => Some((WATER, (amount + BUCKET).min(max), "glass_bottle", "item.bottle.empty")),
             "water_bucket" if room(WATER) && max - amount >= BUCKET => Some((WATER, amount + BUCKET, "bucket", "item.bucket.empty")),
             "lava_bucket" if room(LAVA) && max - amount >= BUCKET => Some((LAVA, amount + BUCKET, "bucket", "item.bucket.empty_lava")),
             "bucket" if amount >= BUCKET && fluid == WATER => Some((WATER, amount - BUCKET, "water_bucket", "item.bucket.fill")),

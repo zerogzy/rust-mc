@@ -325,8 +325,8 @@ fn 只有原版的动物和内置的生物() {
         assert_eq!(models.vertices.len(), builtin.vertices.len(), "模型的面数应和内置数据一样");
         assert!(models.vertices == builtin.vertices, "模型的面应和内置数据一样");
         assert!(models.skins.pixels == builtin.skins.pixels, "图集像素应和内置数据一样");
-        // 牛、鸡、老鼠各画一次；羊的羊毛是另一个模型，画两次
-        for (k, name, draws) in [(Kind::Cow, "cow", 1), (Kind::Chicken, "chicken", 1), (Kind::Rat, "rat", 1), (Kind::Sheep, "sheep", 2)] {
+        // 牛、鸡、猪各画一次；羊的羊毛是另一个模型，画两次
+        for (k, name, draws) in [(Kind::Cow, "cow", 1), (Kind::Chicken, "chicken", 1), (Kind::Pig, "pig", 1), (Kind::Sheep, "sheep", 2)] {
             let f = draw(&mut herd, &[mob(k, 1, 0.0, false)]);
             let want = draw(&mut base, &[mob(k, 1, 0.0, false)]);
             assert_eq!(f.draws.len(), draws, "{name} 应画得出（{draws} 次绘制）");
@@ -449,11 +449,6 @@ fn 不建客户端时不受影响() {
 
 // ---------------- 贴图从模组 jar 读 ----------------
 
-/// PNG 文件头里的高。
-fn image_height(png: &[u8]) -> u32 {
-    u32::from_be_bytes(png[20..24].try_into().expect("PNG 头"))
-}
-
 // entity-rendering / 贴图从模组 jar 读 / 贴图进了图集
 #[test]
 fn 贴图进了图集() {
@@ -462,15 +457,20 @@ fn 贴图进了图集() {
         jar.install(&jar_files());
         let (mut herd, models) = Herd::load_shared();
         assert_eq!(models.skins.width, 1024, "图集宽还是 1024");
-        // 内置的皮有多高：mobs.png 的高，模组的只能往下接
-        let builtin = image_height(include_bytes!("../data/mobs.png"));
-        assert!(models.skins.height > builtin, "图集应比内置的 {builtin} 高：{}", models.skins.height);
         assert_eq!(models.skins.pixels.len(), (models.skins.width * models.skins.height * 4) as usize, "图集像素数应和宽高对得上");
         let f = draw(&mut herd, &[mob(critter(), 1, 0.0, false)]);
         assert_eq!(f.mobs.len(), 1, "应有 1 个实例");
         let uv = f.mobs[0].uv;
         assert_eq!(Some(uv), modded(&herd).texture_at(id(RED)), "实例应指向红贴图在图集里的位置");
-        assert!(uv[1] >= builtin as f32, "模组贴图应排在原有图集的下面：{uv:?}");
+        // 和原版动物的、模组别的贴图都不重叠
+        let sizes = modded(&herd).sizes();
+        assert!(sizes.len() >= 3, "前提：除了模组的红、蓝两张，图集里还有别的（没有官方 jar 时原版动物的共用一块紫黑格子）：{sizes:?}");
+        let mine = sizes.iter().find(|s| s.0 == uv).expect("有它的大小").1;
+        assert_eq!(mine, [32, 32]);
+        let apart = |a: usize, at: [f32; 2], size: [u32; 2]| at[a] + size[a] as f32 <= uv[a] || uv[a] + 32.0 <= at[a];
+        for &(at, size) in sizes.iter().filter(|s| s.0 != uv) {
+            assert!(apart(0, at, size) || apart(1, at, size), "和 {at:?}（{size:?}）重叠了：{uv:?}");
+        }
         all_px(&models.skins, uv, RED_PX, "实例用的皮");
     });
 }

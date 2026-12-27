@@ -4,7 +4,7 @@ use glam::{DQuat, DVec3, IVec3};
 use sim::Aabb;
 use sim::collide::{BlockHit, Blocks, cast};
 use sim::level::Level;
-use sim::mob::{Kind, Mobs};
+use sim::mob::Mobs;
 use std::f64::consts::FRAC_PI_2;
 use world::blocks::reg;
 use world::{AIR, BlockId};
@@ -126,7 +126,7 @@ pub fn strike<W: EditWorld>(f: &mut Field<W>, bodies: &[Body], hit: &Hit, damage
     let far = hit.at.distance(eye);
     let damage = damage * if head { 3.0 } else { 1.0 } * (1.0 - (far / 200.0 * 0.5).powi(6)).clamp(0.0, 1.0);
     let m = &f.mobs.list[i];
-    let (id, pos, size, gore) = (m.id, m.pos, m.bbox(), m.kind != Kind::Scarecrow);
+    let (id, pos, size, gore) = (m.id, m.pos, m.bbox(), m.kind.struck().is_none());
     heard.retain(|h| tick.saturating_sub(h.1) <= HIT_SOUND);
     if gore && !heard.iter().any(|h| h.0 == id) {
         heard.push((id, tick));

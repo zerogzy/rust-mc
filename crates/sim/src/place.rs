@@ -841,7 +841,7 @@ impl<'a> Edits<'a> {
                     let up = shape.strip_prefix("ascending_").map(dir_named);
                     self.sturdy(below, UP, Support::Rigid) && up.is_none_or(|d| self.sturdy(p + vec(d), UP, Support::Rigid))
                 }
-                "BaseTorchBlock" | "CandleBlock" | "LaidEggBlock" | "BeeFeederBlock" | "PlacedBucketBlock" => self.center(below, UP),
+                "BaseTorchBlock" | "CandleBlock" => self.center(below, UP),
                 "DungBlock" => self.sturdy(below, UP, Support::Full) || named(under, "farmland"),
                 "BasePressurePlateBlock" => self.sturdy(below, UP, Support::Rigid) || self.center(below, UP),
                 "BellBlock" => match r.get(id, "attachment") {
@@ -1128,7 +1128,6 @@ impl<'a> Edits<'a> {
                     let s = self.scaffold_state(id, p);
                     return if r.is(s, "distance", "7") { AIR } else { s };
                 }
-                "TroughBlock" => return if h { self.trough_state(id, p) } else { id },
                 "BigDripleafBlock" if d == UP && r.same_block(n, id) => return r.copy_props(id, base("big_dripleaf_stem")),
                 "GrowingPlantBlock" => {
                     let (head, body, g) = growing(b).unwrap();
@@ -1261,8 +1260,6 @@ impl<'a> Edits<'a> {
                     }
                     face(id, front)
                 }
-                "TroughBlock" => return self.trough_placement(face(id, front), p),
-                "ChickenCageBlock" => face(id, back),
                 "AbstractFurnaceBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock" | "CopperGolemStatueBlock" | "DiodeBlock" | "EnderChestBlock" | "GlazedTerracottaBlock"
                 | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" | "BackpackBlock" => face(id, back),
                 "SkullBlock" => with(id, "rotation", segment(c.u.yaw)),

@@ -1,6 +1,6 @@
 //! 老鼠、麻雀的动作关键帧（tools\农夫导出 从农夫琐事2 生成，别手改）。
 
-use crate::mobs::{Clip, Track};
+use super::model::{Clip, Track};
 
 #[rustfmt::skip]
 pub static RAT_IDLE: Clip = Clip {

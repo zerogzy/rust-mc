@@ -22,7 +22,7 @@ pub use sim::hooks::{
 };
 pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
-pub use world::blocks::{BlockProps, CreativeTab, ItemProps, Property, Push, SoundType, Support};
+pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property, Push, SoundType, Support};
 
 pub use glam::{DVec3, IVec3, Mat4, Vec3};
 pub use sim::item::{Slot, Stack};
@@ -45,6 +45,11 @@ pub use sim::mob::types::{
 };
 /// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
 pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
+/// 给原有动物加行为（farmers-dislikes-mod design.md D1）：`Registrar::animal_ext`。
+pub use sim::mob::animal::{AnimalExt, Brain, Herd, Moment, Struck};
+pub use sim::mob::{Act, Env as Watcher, Used};
+/// 服务端的世界（[`AnimalExt::survey`] 里只读）。
+pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
@@ -54,7 +59,9 @@ pub use world::blocks::FoodProps;
 pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 // mod-interaction-events：交互事件（design.md D1）
-pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
+/// 种田的事件（farmers-dislikes-mod design.md D4）。
+pub use sim::hooks::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::{Mob, flag as mob_flag};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）

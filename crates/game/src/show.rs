@@ -208,8 +208,8 @@ impl Game {
                     let gone = drops.list.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
                     out.extend(gone.map(|i| Show::Flushed { pos: i.pos, stack: i.stack }));
                 }
-                // 动物的那几样在 `Game::hear` 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Cmd(_) => {}
+                // `Game::hear` 里已经挑走了
+                Lv::Note { .. } | Lv::Cmd(_) => {}
             }
         }
         for (_, p) in crowd {

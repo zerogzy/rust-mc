@@ -585,7 +585,6 @@ fn 打开时带的数据读写一样() {
         Menu::Dispenser(AT),
         Menu::Crafter(AT),
         Menu::Anvil(AT),
-        Menu::Cage(AT),
         Menu::Device(IVec3::new(-30_000_000, -64, 29_999_999)),
         Menu::Mod(AT, MenuKey::from_index(300)),
     ];

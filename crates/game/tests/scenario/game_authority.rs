@@ -68,7 +68,7 @@ fn 单独能跑一百刻() {
     let start = g.time.now();
     for _ in 0..100 {
         hands(&mut g, &mut w);
-        g.world_tick(&mut w, false, None);
+        g.world_tick(&mut w, false);
         g.settle(&game::access::Sight(&w));
         g.body_tick(&mut w, Keys::default(), &Options::default(), true, None);
         g.pass_time();
@@ -187,7 +187,7 @@ fn 目标已经不在() {
     g.inv.items[0] = Stack::named("bread", 3);
     g.player.vitals.food = 10;
     let strength = g.hands_on.attack_strength();
-    let gone = [Pointed::Mob(99), Pointed::Frame(5), Pointed::Stand(5), Pointed::Pail(5)];
+    let gone = [Pointed::Mob(99), Pointed::Frame(5), Pointed::Stand(5)];
     for entity in gone {
         let all = [Action::Attack { entity }, Action::Interact { entity, location: DVec3::ZERO }, Action::PickItemFromEntity { entity }];
         for a in all {

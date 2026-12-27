@@ -4,7 +4,7 @@
 use modapi::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, Hostile, MobCategory, Registrar, Spec, Wild};
 
 fn put(r: &mut Registrar, name: &str, hp: f64, damage: f64, speed: f64, spec: Spec) {
-    let class = EntityClass::animal().should_drop_loot(false).wild(Wild { spec, prey: &[], loot: None });
+    let class = EntityClass::animal().should_drop_loot(false).wild(Wild { spec, ..Wild::DEFAULT });
     let key = r.entity_type(name, EntityTypeBuilder::of(class, MobCategory::Creature).sized(0.9, 0.9));
     r.entity_attributes(key, AttributeSupplier::animal().add(Attribute::MaxHealth, hp).add(Attribute::MovementSpeed, speed).add(Attribute::AttackDamage, damage));
 }

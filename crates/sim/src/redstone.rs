@@ -827,7 +827,6 @@ impl Edits<'_> {
                 DOWN => vec![(p, 2), (p, 1)],
                 _ => vec![(p, 1)],
             },
-            Kind::Cage => if side == DOWN { vec![(p, 1), (p, 2)] } else { vec![(p, 0)] },
             Kind::Crafter => {
                 let off = self.lv.entities.get(&p).map_or(0, |b| b.data[0]);
                 (0..9).filter(|i| off >> i & 1 == 0).map(|i| (p, i)).collect()
@@ -859,7 +858,6 @@ impl Edits<'_> {
             Kind::Freezer | Kind::Microwave => slot == 0,
             Kind::Stove => slot < 3,
             Kind::Jar => self.lv.entities.get(&p).is_some_and(|b| b.items[slot].is_none() && b.items.iter().flatten().all(|x| x.same(s))),
-            Kind::Cage => slot == 0 && crate::farm::SEEDS.contains(&s.name()),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
             Kind::KgRack => self.lv.entities.get(&p).is_some_and(|b| crate::food::kg::rack_may(&b.items, slot, s.id)),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),
@@ -968,10 +966,6 @@ impl Edits<'_> {
             if be.data[0] > 0 {
                 return;
             }
-        }
-        if self.lv.time % 8 == 0 && self.hopper_feed(p) {
-            self.entity(p).data[0] = 8;
-            return;
         }
         if !on(id, "enabled") {
             return;
@@ -1221,10 +1215,6 @@ impl Edits<'_> {
         }
         if kind(self.get(p)) == Kind::Tech {
             return self.ie_unpack(p, s);
-        }
-        if kind(self.get(p)) == Kind::Cage {
-            self.settle_cage(p, s.tag);
-            self.tip("farm.msg.first_chicken_cage");
         }
         if kind(self.get(p)) == Kind::Mat {
             return self.home_placed(p, s);

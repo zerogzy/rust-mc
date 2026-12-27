@@ -6,18 +6,17 @@
 //! - 没被玩家碰过的动物走远就消失，回来时按种子重新放，不越攒越多。
 
 pub mod ai;
+pub mod animal;
 pub mod attributes;
 pub mod bee;
 mod brain;
 mod effects;
 pub mod ext;
-pub mod farm;
 mod harm;
 pub mod kind;
 pub mod leash;
 pub mod shown;
 mod path;
-mod pest;
 pub mod ridden;
 pub mod teams;
 mod touch;
@@ -82,12 +81,8 @@ pub mod flag {
     /// 蜜蜂带着花粉、蜇过人了。
     pub const NECTAR: u32 = 4096;
     pub const STUNG: u32 = 8192;
-    /// 养熟了的农场动物。
-    pub const TRUST: u32 = 1 << 14;
-    /// 麻雀在天上。
+    /// 在天上：照目标直着飞，不走路。
     pub const FLY: u32 = 1 << 15;
-    /// 在牧羊的狗。
-    pub const HERD: u32 = 1 << 16;
     /// 叫 Grumm（森罗酒馆“颠倒”起的名字）：画的时候倒过来。
     pub const GRUMM: u32 = 1 << 17;
     /// 夜里才打人的（`Hostile::Night`）天黑了、还没认主人：画成凶相。
@@ -142,28 +137,30 @@ pub struct Mob {
     pub on_ground: bool,
     pub wet: bool,
     pub fall: f32,
-    act: Act,
+    pub act: Act,
     /// 要去哪、多快（speed 的倍数）；路点倒着放。
-    goal: Option<DVec3>,
-    pace: f32,
+    pub goal: Option<DVec3>,
+    pub pace: f32,
     path: Vec<IVec3>,
     stuck: u8,
     /// 在打谁（PLAYER 或动物编号，0 = 没有），还记多久。
     pub target: u32,
-    grudge: u16,
+    pub grudge: u16,
     /// 上一个打它的（PLAYER 或动物编号，0 = 没有；`LivingEntity.lastHurtByMob`），还记多久。
     pub attacker: u32,
     attacked: u16,
     /// 受惊还剩多少刻。
-    scare: u16,
+    pub scare: u16,
     pub cooldown: u8,
     /// 吃草：40 → 0。
     pub eat: u8,
+    /// 低头吃别的东西（模组放的）：每刻减 1，画成吃草的样子。
+    pub chew: u8,
     /// 鸟啄地的倒计时（≤ 60 时在啄）。
     pub peck: u16,
     egg: u16,
     /// 多久以后又会饿（去打猎）。
-    full: u16,
+    pub full: u16,
     /// 看哪：0 不特意看，1 看玩家，2 看 look 方向。
     gaze: u8,
     look: f32,
@@ -191,13 +188,8 @@ pub struct Mob {
     /// 胡萝卜钓竿催着跑：(过了几刻, 一共几刻)。
     spur: (u16, u16),
     pub bee: bee::Bee,
-    pub care: farm::Care,
-    /// 被别的动物、牧羊杖赶着去哪。
-    order: Option<(DVec3, f32)>,
-    /// 欺负过羊群，还记多久。
-    menace: u16,
-    /// 上次挨打是哪一刻（稻草人）。
-    struck: u64,
+    /// 被赶着去哪。
+    pub order: Option<(DVec3, f32)>,
     /// 拴在哪个石磨上拉磨（中心那格），转到多少度（森罗 MillstoneBlockEntity 的 bindEntity）。
     pub mill: Option<glam::IVec3>,
     pub mill_rot: f32,
@@ -268,14 +260,16 @@ impl Mob {
     pub fn eye_at(&self, pt: f64) -> DVec3 {
         self.at(pt) + DVec3::Y * self.height() * 0.85
     }
-    fn cell(&self) -> IVec3 {
+    /// 脚在哪一格。
+    pub fn cell(&self) -> IVec3 {
         (self.pos + DVec3::Y * 0.1).floor().as_ivec3()
     }
     /// 坐着、躺着、睡着：不走。
     fn parked(&self) -> bool {
         self.has(flag::SIT | flag::SLEEP | flag::LIE)
     }
-    pub(crate) fn stop(&mut self) {
+    /// 停下，忘掉要去哪。
+    pub fn stop(&mut self) {
         self.goal = None;
         self.path.clear();
         self.set(flag::RUN, false);
@@ -384,8 +378,8 @@ pub struct Env {
     pub off: Option<&'static str>,
     /// 盔甲格穿着什么（脚、腿、胸、头）。
     pub worn: [Option<&'static str>; 4],
-    /// 哪只手里拿着牧羊杖。
-    pub staff: bool,
+    /// 准星指着哪一格。
+    pub aim: Option<IVec3>,
     /// 一天里的时刻 0..24000。
     pub day: f64,
     /// 模拟半径（区块）。
@@ -402,7 +396,7 @@ impl Env {
     }
 
     /// 离 pos 的水平距离的平方。
-    fn flat2(&self, pos: DVec3) -> f64 {
+    pub fn flat2(&self, pos: DVec3) -> f64 {
         pos.with_y(0.0).distance_squared(self.pos.with_y(0.0))
     }
 }
@@ -471,11 +465,12 @@ pub struct Out {
     pub push: Vec<(u32, DVec3)>,
     /// 吃掉了地上的哪件东西（各一个）。
     pub eaten: Vec<(DVec3, &'static str)>,
-    /// 老鼠翻完了哪个箱子、狐狸踩了哪里的蛋。
-    pub pilfer: Vec<IVec3>,
-    pub crush: Vec<IVec3>,
     /// 玩家对生物做的、进度要看的事。
     pub done: Vec<(Trigger, Done)>,
+    /// 模组的动物要改的世界（[`animal::Herd::edit`]）。
+    pub edits: Vec<Box<dyn FnOnce(&mut crate::place::Edits) + Send>>,
+    /// 让哪个玩家（实体编号）执行哪条命令（[`animal::Herd::tell`]）。
+    pub asks: Vec<(u32, crate::hooks::Cmd)>,
 }
 
 impl Out {
@@ -600,16 +595,6 @@ pub struct Mobs {
     sniffed: u64,
     /// 全部定住（截图检查用）。
     pub freeze: bool,
-    /// 牛肚子下面的桶。
-    pub pails: Vec<farm::Pail>,
-    /// 地上有动物想捡的东西（外面隔几刻填一次）。
-    pub crumbs: Vec<(DVec3, &'static str)>,
-    /// 附近的箱子木桶、其中有老鼠想吃的、养着鸡的笼子（外面隔一阵填一次）。
-    pub homes: Vec<IVec3>,
-    pub stores: Vec<IVec3>,
-    pub cages: Vec<IVec3>,
-    /// 放过的蜜蜂喂食器。
-    pub feeders: HashSet<IVec3>,
     /// 这一刻（两刻之间是上一刻）的各个玩家。
     players: Vec<Env>,
     /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
@@ -619,19 +604,8 @@ pub struct Mobs {
     butcher: Option<&'static str>,
     /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
     cow_care: f32,
-    /// 采空了的花：到哪一刻又有蜜。
-    pub spent: HashMap<IVec3, u64>,
-    scarers: Vec<DVec3>,
-    /// 上次看一大片方块是哪一刻。
-    scanned: u64,
-    /// 今晚来过贼的地方。
-    raided: HashSet<(i32, i32, Kind)>,
-    /// 天黑着。
-    dark: bool,
-    crowed: bool,
-    /// 装着农夫琐事2：牛猪羊鸡怕生、要喂、会饿，蛋摆着孵，有老鼠和偷鸡的。没装时照原版（openspec 变更 vanilla-livestock）。
-    ranch: bool,
-    crows: Vec<(u64, DVec3)>,
+    /// 模组给动物加的行为（farmers-dislikes-mod design.md D1）。
+    exts: Vec<Box<dyn animal::AnimalExt>>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
     hs: Box<HookState>,
@@ -666,24 +640,11 @@ impl Mobs {
             hives: HashMap::new(),
             sniffed: 0,
             freeze: false,
-            pails: Vec::new(),
-            crumbs: Vec::new(),
-            homes: Vec::new(),
-            stores: Vec::new(),
-            cages: Vec::new(),
-            feeders: HashSet::new(),
             players: Vec::new(),
             watchers: Vec::new(),
             butcher: None,
             cow_care: 0.3,
-            spent: HashMap::new(),
-            scarers: Vec::new(),
-            scanned: 0,
-            raided: HashSet::new(),
-            dark: false,
-            crowed: false,
-            ranch: crate::farm::installed(),
-            crows: Vec::new(),
+            exts: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
                 hook_rng: crate::hooks::rng_seed(seed, 0xBB67_AE85_84CA_A73B),
@@ -696,7 +657,13 @@ impl Mobs {
 
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
+        self.exts = Self::new_exts(&hooks);
         self.hs.hooks = hooks;
+    }
+
+    /// 有没有模组给动物加行为。
+    pub fn has_exts(&self) -> bool {
+        !self.exts.is_empty()
     }
 
     /// 装着的事件总线。
@@ -770,8 +737,6 @@ impl Mobs {
             if m.on > 0 {
                 m.on += base - 1;
             }
-            // 装着农夫琐事2 时养熟的，现在没装：就是普通的动物
-            m.set(flag::TRUST, self.ranch && m.has(flag::TRUST));
             self.add(m);
         }
     }
@@ -886,13 +851,13 @@ impl Mobs {
     /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
     #[allow(clippy::too_many_arguments)]
     pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
-        if self.list[i].kind == Kind::Scarecrow {
-            if self.list[i].alive() && damage > 0.0 {
-                self.hit_crow(i, by, false, true);
-            }
+        if !self.list[i].alive() || damage <= 0.0 {
             return false;
         }
-        if !self.list[i].alive() || damage <= 0.0 {
+        if let Some(f) = self.list[i].kind.struck() {
+            let mut m = self.take_shell(i);
+            f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), &mut m, by, cause);
+            self.list[i] = m;
             return false;
         }
         let (original, mut invul) = (damage, 20);
@@ -950,9 +915,7 @@ impl Mobs {
         if is_player(by) {
             m.set(flag::KEEP, true);
         }
-        if kind == Kind::Sheep && by != 0 && !is_player(by) {
-            self.rally(pos, by);
-        }
+        self.tell_exts(v, |x, h| x.hurt(h, i, by));
         let m = &mut self.list[i];
         if m.health <= 0.0 {
             m.death = 1;
@@ -1080,7 +1043,7 @@ impl Mobs {
             }
             // 还没走过刻就打死的，不知道人在哪
             let near = is_player(by).then(|| self.player(by).map_or(crate::hooks::Who { pos: DVec3::ZERO, held: None, off: None, worn: [None; 4] }, who_of));
-            let mut ev = crate::hooks::MobDrops { kind: m.kind, baby: m.baby(), pos: m.pos, by_player: is_player(by), near, drops };
+            let mut ev = crate::hooks::MobDrops { kind: m.kind, baby: m.baby(), pos: m.pos, by_player: is_player(by), near, mob: crate::hooks::MobSnap(std::sync::Arc::new(m.clone())), drops };
             self.fire::<crate::hooks::MobDrops>(v, &mut ev, false);
             for stack in ev.drops {
                 self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
@@ -1104,7 +1067,7 @@ impl Mobs {
             return;
         }
         let from = self.out.events.len();
-        self.builtin_loot(m, by);
+        self.builtin_loot(m);
         // 全局修改器（mod-recipes-loot design.md D8）
         if crate::rules::rules().has_loot_modifiers() {
             let base = self.out.events.split_off(from);
@@ -1123,20 +1086,10 @@ impl Mobs {
         }
     }
 
-    fn builtin_loot(&mut self, m: &Mob, by: u32) {
+    fn builtin_loot(&mut self, m: &Mob) {
         let pos = m.pos + DVec3::Y * 0.3;
-        // 玩家宰的：膘肥体壮多给，消瘦少给
-        let more = if is_player(by) { farm::bonus(m) } else { &[] };
-        for &(n, k) in more.iter().filter(|b| b.1 > 0 && b.0 == "bone") {
-            self.out.drop(pos, n, k as u32);
-        }
-        let extra = |n: &str, k: u32| {
-            let d = more.iter().find(|b| b.0 == n).map_or(0, |b| b.1);
-            // 肉至少留一块
-            if d < 0 && n != "leather" && k <= 1 { k } else { (k as i32 + d).max(0) as u32 }
-        };
         let mut give = |n: &str, a: u32, b: u32| {
-            let k = extra(n, self.between(a, b));
+            let k = self.between(a, b);
             self.out.drop(pos, n, k);
         };
         match m.kind {
@@ -1275,26 +1228,9 @@ impl Mobs {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
         let radius = (world.radius.min(RANGE) * 16) as f64;
-        self.dark = world.night();
         self.populate(v, players);
-        if self.ranch {
-            self.infest(v);
-            if !world.night() {
-                self.raided.clear();
-            } else if self.tick % 80 == 0 {
-                players.iter().for_each(|p| self.raid(v, p));
-            }
-            self.crow(world.day);
-            self.tick_pails(&w);
-        }
         self.grid.build(&self.list);
-        if self.tick % 10 == 0 {
-            players.iter().filter(|p| p.staff && p.seen).for_each(|p| self.tighten(p));
-        }
-        if self.tick % 20 == 0 {
-            self.scarers.clear();
-            self.scarers.extend(self.list.iter().filter(|m| m.kind == Kind::Scarecrow && m.alive()).map(|m| m.pos));
-        }
+        self.tell_exts(v, |x, h| x.level_tick(h));
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
@@ -1334,18 +1270,14 @@ impl Mobs {
                 self.send_home(&m);
             }
         }
-        // 掉出世界：活的每刻受 4 点（LivingEntity.onBelowWorld），稻草人不吃一般的伤害，直接没了
+        // 掉出世界：活的每刻受 4 点（LivingEntity.onBelowWorld）
         let void = w.height().void();
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
             if m.pos.y >= void || !m.alive() || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 continue;
             }
-            if m.kind == Kind::Scarecrow {
-                m.death = 20;
-            } else {
-                self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
-            }
+            self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
         }
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
@@ -1366,14 +1298,7 @@ impl Mobs {
         m.slow = m.slow.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);
         m.cooldown = m.cooldown.saturating_sub(1);
-        m.care.anim = m.care.anim.saturating_sub(1);
-        m.menace = m.menace.saturating_sub(1);
-        if m.kind == Kind::Sparrow {
-            m.peck = m.peck.saturating_sub(1);
-            if !m.on_ground && !m.has(flag::FLY) && m.vel.y < 0.0 {
-                m.vel.y *= 0.6;
-            }
-        }
+        m.chew = m.chew.saturating_sub(1);
         if m.alive() && !m.effects.is_empty() {
             self.tick_effects(w.0, m);
         }
@@ -1404,6 +1329,7 @@ impl Mobs {
             if m.kind.spec().egg.is_some() {
                 self.bird(w, m);
             }
+            self.tell_exts(w.0, |x, h| x.tick(h, m));
         }
         if m.on != 0 {
             return; // 见 follow
@@ -1445,9 +1371,7 @@ impl Mobs {
         if m.peck == 0 {
             m.peck = self.between(30, 630) as u16;
         }
-        if m.kind == Kind::Chicken && self.ranch {
-            self.lay(w, m);
-        } else if !m.baby() {
+        if self.ask(w.0, |x, h| x.lay(h, m).then_some(())).is_none() && !m.baby() {
             m.egg -= 1;
             if m.egg == 0 {
                 m.egg = self.between(6000, 12000) as u16;
@@ -1486,22 +1410,14 @@ impl Mobs {
         if damage <= 0.0 || !m.alive() {
             return;
         }
+        if let Some(f) = m.kind.struck() {
+            return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
+        }
         let original = damage;
-        let (damage, invul) = if m.kind == Kind::Scarecrow {
-            (damage, 20)
-        } else {
-            let Some(d) = self.incoming(v, m, cause, damage) else { return };
-            d
-        };
+        let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
         if damage <= 0.0 || m.invul > 10 {
             return;
-        }
-        if m.kind == Kind::Scarecrow {
-            // 烧坏了
-            m.death = 20;
-            self.out.cry(m.pos, "entity.armor_stand.break", 1.0, 1.0);
-            return self.out.drop(m.pos + DVec3::Y, "scarecrow", 1);
         }
         let damage = self.damage_pre(v, m, cause, original, damage);
         (m.hurt, m.invul, m.scare) = (10, invul, 100);
@@ -1538,7 +1454,7 @@ impl Mobs {
     fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
-        if m.alive() && !m.has(flag::SLEEP) && turn_of % 2 == 0 && m.kind != Kind::Scarecrow {
+        if m.alive() && !m.has(flag::SLEEP) && turn_of % 2 == 0 && m.kind.pushable() {
             self.crowd(m, ride.is_some());
         }
         m.tick_spur();
@@ -1729,7 +1645,7 @@ impl Mobs {
         let list = &self.list;
         self.grid.near(m.pos, b.max.x - b.min.x, |j| {
             let o = &list[j];
-            if o.alive() && o.bbox().intersects(&b) && self.teams.pushes(m.id, o.id) {
+            if o.alive() && o.kind.pushable() && o.bbox().intersects(&b) && self.teams.pushes(m.id, o.id) {
                 v += shove(m.pos - o.pos);
             }
         });
@@ -1776,7 +1692,7 @@ impl Mobs {
             s.vel = s.vel * 0.99 - DVec3::Y * 0.03;
             if gone {
                 // ThrownEgg：八分之一孵一只，其中三十二分之一孵四只
-                if s.hatch && (!self.ranch || s.kind != Kind::Chicken) && self.n(8) == 0 {
+                if s.hatch && self.exts.iter().all(|x| x.hatches(s.kind)) && self.n(8) == 0 {
                     for _ in 0..if self.n(32) == 0 { 4 } else { 1 } {
                         self.spawn(s.kind, s.old, true, false);
                         self.list.last_mut().unwrap().set(flag::KEEP, true);
@@ -1876,9 +1792,6 @@ impl Mobs {
             }
             k -= weight;
         }
-        if kind == Kind::Sparrow && self.dark {
-            return;
-        }
         self.spawn_group(v, kind, x, z, env);
     }
 
@@ -1908,7 +1821,7 @@ impl Mobs {
             }
             if let Some(rule) = rule {
                 let [sky, block] = v.light(IVec3::new(x, y, z));
-                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), kind, pos: IVec3::new(x, y, z), view: v }) {
+                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), night: env.night(), kind, pos: IVec3::new(x, y, z), view: v }) {
                     continue;
                 }
             }
