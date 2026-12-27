@@ -157,7 +157,9 @@ impl Seen {
             let _ = to.send(a.clone());
             self.abilities = Some(a);
         }
-        let body = ClientboundPlayerBody { absorption: v.absorption, air: v.air, frozen: v.frozen, burning: v.fire > 0 };
+        let sleep = if game.id == me { game.sleep } else { game.others.iter().find(|o| o.id == me).and_then(|o| o.sleep) };
+        let bed = sleep.map(|(head, _)| head.to_array());
+        let body = ClientboundPlayerBody { absorption: v.absorption, air: v.air, frozen: v.frozen, burning: v.fire > 0, rockets: p.boost as i32, bed };
         if self.body.as_ref() != Some(&body) {
             let _ = to.send(body.clone());
             self.body = Some(body);

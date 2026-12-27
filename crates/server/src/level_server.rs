@@ -18,7 +18,7 @@ use game::drops::Rng;
 use game::guns::shoot::Flying;
 use game::interact::Event;
 use game::show::Show;
-use game::{Action, Game, Round, Ticked};
+use game::{Action, Game, Out, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
@@ -106,6 +106,8 @@ pub struct Server {
     apart: bool,
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
+    /// 说给房主的首次提示，等他取走；只有 `apart` 时有。
+    pub tips: Vec<&'static str>,
     pub block_entities: BlockEntities,
     /// 局域网来客（openspec 变更 lan-guests）。
     pub(crate) guests: crate::guests::Guests,
@@ -148,6 +150,7 @@ impl Server {
             embedded: false,
             apart: false,
             to_local: Vec::new(),
+            tips: Vec::new(),
             guests: Default::default(),
             broadcast: None,
             limits: Limits::default(),
@@ -381,7 +384,8 @@ impl Server {
                     // 不许飞的：下一次比出来不一样，发回去叫他落下来
                     game.as_player(who, |g| g.player.flying = on && g.player.may_fly());
                 }
-                (Request::Respawn | Request::Fly(_), None) => {}
+                (Request::GetUp, Some(who)) => _ = game.as_player(who, |g| g.wake(w)),
+                (Request::Respawn | Request::Fly(_) | Request::GetUp, None) => {}
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
@@ -435,14 +439,20 @@ impl Server {
         let mut lines = Vec::new();
         let mut titles = Vec::new();
         let mut hints = Vec::new();
+        let mut tips = Vec::new();
         for p in self.players.iter().filter(|p| p.id.is_some()) {
             p.turn(game, |g| {
                 lines.append(&mut g.cmd.chat);
                 titles.append(&mut g.cmd.titles);
-                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
-                if !p.connection.is_memory_connection() {
-                    hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
+                // 和客户端共用一个 `Game` 的由它自己取（`Controller::take_out`）；开、关界面走容器的包
+                let local = p.connection.is_memory_connection();
+                if self.apart || !local {
+                    let out = std::mem::take(&mut g.out);
+                    hints.extend(out.iter().filter_map(chat::hint));
                     hints.extend(g.hands_on.note.take());
+                    if local {
+                        tips.extend(out.iter().filter_map(|o| if let Out::Tip(key) = o { Some(*key) } else { None }));
+                    }
                 }
                 let toasts = g.cmd.engine.take_toasts();
                 if !toasts.is_empty() {
@@ -463,6 +473,7 @@ impl Server {
                 }
             }
         }
+        self.tips.append(&mut tips);
     }
 
     /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
@@ -500,7 +511,16 @@ impl Server {
     /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
     fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
         let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
-        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        // 和客户端共用一个 `Game` 的自己放了
+        let told = self.apart || !p.connection.is_memory_connection();
+        for e in events {
+            if let Event::Say(key, args) = e
+                && let Some(text) = chat::hint(&Out::Say(key, args.clone())).filter(|_| told)
+            {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&text), overlay: true });
+            }
+        }
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng, told)) else { return };
         for (out, all) in out {
             for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
                 if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {
