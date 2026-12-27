@@ -227,6 +227,9 @@ pub(super) fn put(slot: u8, m: &Motion) -> DataValue {
     DataValue { id: slot, serializer: 0, value: o.into_vec().into() }
 }
 
+/// 一个方向上一刻最多几格。再快的客户端走一步要看太多格子，会卡住。
+const FASTEST: f64 = 1000.0;
+
 /// [`put`] 写的：速度、走过几刻。
 pub fn read(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
     let mut i = ByteReader::new(&v.value);
@@ -238,8 +241,43 @@ pub fn read(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
         }
     }
     let vel = DVec3::from_array(vel);
-    if !vel.is_finite() {
-        return Err(CodecError::new("速度不是有限的数"));
+    // 不是数的也过不去
+    if !vel.to_array().iter().all(|v| v.abs() <= FASTEST) {
+        return Err(CodecError(format!("速度 {vel} 太快")));
     }
-    Ok((vel, i.read_var_int()?))
+    // 往后还要一刻一刻加减，留出余地
+    match i.read_var_int()? {
+        n @ 0..=0x3FFF_FFFF => Ok((vel, n)),
+        n => Err(CodecError(format!("走过 {n} 刻"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn motion(vel: DVec3, count: i32) -> DataValue {
+        put(3, &Motion { pos: DVec3::ZERO, vel, on_ground: false, count })
+    }
+
+    #[test]
+    fn 读回来一样() {
+        for vel in [DVec3::ZERO, DVec3::new(0.1, -0.0, 1e-300), DVec3::new(-FASTEST, 0.0, FASTEST)] {
+            let (got, n) = read(&motion(vel, 80)).unwrap();
+            assert_eq!((got.to_array().map(f64::to_bits), n), (vel.to_array().map(f64::to_bits), 80));
+        }
+    }
+
+    #[test]
+    fn 坏的读不出来() {
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e9, -1000.5] {
+            assert!(read(&motion(DVec3::new(0.0, x, 0.0), 0)).is_err(), "速度 {x}");
+        }
+        for n in [-1, i32::MIN, i32::MAX] {
+            assert!(read(&motion(DVec3::ZERO, n)).is_err(), "{n} 刻");
+        }
+        let mut short = motion(DVec3::ONE, 0);
+        short.value = short.value.slice(..10);
+        assert!(read(&short).is_err(), "短了一截");
+    }
 }

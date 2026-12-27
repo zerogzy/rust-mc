@@ -55,6 +55,11 @@ impl Pending {
         self.teleport = self.sequence;
     }
 
+    /// 没确认的这一格，服务器说是什么；没改过、确认了的是 None。
+    pub(crate) fn known(&self, p: [i32; 3]) -> Option<BlockId> {
+        self.known.get(&p).map(|k| k.block)
+    }
+
     /// 还有几格没确认。
     pub fn len(&self) -> usize {
         self.known.len()

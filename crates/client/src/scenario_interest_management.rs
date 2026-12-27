@@ -355,10 +355,7 @@ impl Flying {
         s.fence();
         let replica = &mut s.clients[0].replica;
         if runs {
-            // 方块看客户端自己的；借不了两次，先拿出来
-            let chunk = std::mem::take(&mut replica.chunk);
-            replica.fly(&chunk);
-            replica.chunk = chunk;
+            replica.fly();
         }
         replica.entities.settle(true);
         replica.objects.settle(true);
@@ -460,6 +457,24 @@ fn 停着的掉落物很久才补() {
     // 停稳以前最后一次补的到现在不会超过 60 刻，再过 100 刻离 400 还远
     let sent: Vec<(i32, Told)> = (0..100).map(|t| (t, told(&f.step(), id, item::MOTION))).filter(|(_, t)| t.pairs() > 0).collect();
     assert!(sent.is_empty(), "停着不该发，却在这几刻发了：{sent:?}");
+}
+
+// interest-management / 掉落物和飞着的自己走：方块照服务器说的（没有单独的场景）。自己先挖掉、服务器还没答应的那一格上面的不往下掉
+#[test]
+fn 没确认的挖掘掉落物不往下掉() {
+    let mut f = Flying::new();
+    f.rest(8.5);
+    let under = [8, FLOOR - 1, 0];
+    let chunk = &mut f.s.clients[0].replica.chunk;
+    chunk.pending.start(above(8.5, 0.0));
+    assert!(chunk.predict(under, world::AIR), "前提：先挖掉了");
+    chunk.pending.stop();
+    for t in 0..10 {
+        f.step();
+        assert_eq!(f.s.clients[0].replica.chunk.block(under), world::AIR, "前提：第 {t} 刻还没确认");
+        let (real, mine) = f.drops();
+        assert_eq!(mine.pos, real.pos, "第 {t} 刻");
+    }
 }
 
 // interest-management / 掉落物和飞着的自己走 / 扔出去的

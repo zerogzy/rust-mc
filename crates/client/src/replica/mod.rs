@@ -23,6 +23,7 @@ pub mod position;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use crate::predict::blocks::Confirmed;
 use ::game::Action;
 use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
@@ -32,7 +33,6 @@ use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
 use server::payloads::Down;
-use sim::collide::Blocks;
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
@@ -110,10 +110,11 @@ impl Replica {
     }
 
     /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
-    pub fn fly(&mut self, w: &impl Blocks) {
-        let border = self.level.border.bounds();
-        self.entities.fly(w, &border);
-        self.objects.fly(w, &border);
+    /// 方块照服务器说的：照自己先挖掉的算，服务器不许的话，掉落物已经陷下去了，服务器那边却没动过，不会来纠正。
+    pub fn fly(&mut self) {
+        let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
+        self.entities.fly(&w, &border);
+        self.objects.fly(&w, &border);
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -250,7 +251,7 @@ impl Local {
     /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         self.told(game, t, w);
-        self.heard(game, t, w, to);
+        self.heard(game, t, to);
     }
 
     /// 刻速超过 20 或冲刺时补跑的一刻，只有单人有。局域网进来的人每秒只走 20 刻，等下一个整的一刻一起告诉他们。
@@ -259,7 +260,7 @@ impl Local {
         self.server.effects(game, Some(t), w);
         self.server.send_extra(game);
         self.payloads(game);
-        self.heard(game, t, w, to);
+        self.heard(game, t, to);
     }
 
     fn told(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld) {
@@ -285,7 +286,7 @@ impl Local {
         }
     }
 
-    fn heard(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
+    fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
         to.tick();
         let ran = to.level.tick_rate.runs();
         if self.remote {
@@ -293,7 +294,7 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         if ran {
-            to.fly(w);
+            to.fly();
         }
         to.entities.settle(true);
         if self.remote {
