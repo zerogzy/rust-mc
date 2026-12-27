@@ -201,7 +201,7 @@ fn 手雷疾跑和副手() {
     assert_eq!((g.arms.missiles.len(), count(&g, "grenade")), (1, 1));
 
     g.inv.selected = 0;
-    g.act(Action::PlayerInput { keys: Keys { forward: true, sprint: true, ..Default::default() }, aim: None, shift: false, carry: false, look: None }, &mut w);
+    g.act(Action::PlayerInput { keys: Keys { forward: true, sprint: true, ..Default::default() }, aim: None, shift: false, look: None }, &mut w);
     for _ in 0..5 {
         tick(&mut g, &mut w);
     }

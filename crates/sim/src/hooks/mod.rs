@@ -45,6 +45,8 @@ pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod snapshot;
+pub use snapshot::{BlockSnapshot, Hands, SnapshotCodec, set_snapshot_codec};
 mod data;
 pub use data::DataTypes;
 pub(crate) use data::installed as installed_data;
@@ -944,11 +946,13 @@ pub enum Cmd {
     /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
     /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
     SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
-    // ---- mod-config-commands（design.md D9；遗留：Carry On 的逻辑迁成模组以后删） ----
-    /// 手上搬着的东西直接没了。玩家命令。
-    LegacyCarryClear,
-    /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
-    LegacyCarryPlace,
+    // ---- carryon-logic（design.md D2、D3） ----
+    /// 玩家点在 `hit`，把 `state` 连里面的东西放在 `pos`（放在哪、什么状态先用 [`Ctx::placement`] 算），触发放置事件
+    /// （NeoForge `EventHooks.onBlockPlace`）。放上了接着执行 `then`，事件取消了执行 `or_else`。不扣物品。玩家命令。
+    PlaceBlock { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>>, hit: crate::behavior::Hit, sneaking: bool, then: Vec<Cmd>, or_else: Vec<Cmd> },
+    /// 引擎自己用：蜂箱、喂食器被整格拿走（`state` 是空气）或摆上，`Mobs` 里的记录跟着改。
+    #[doc(hidden)]
+    Homes { pos: IVec3, state: BlockId, hive: Option<Box<crate::mob::bee::Hive>> },
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
@@ -1023,7 +1027,7 @@ impl Cmd {
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
-            && !matches!(self, Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
+            && !matches!(self, Cmd::Homes { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
 
     /// `SetData` 命令。

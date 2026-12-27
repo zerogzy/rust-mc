@@ -114,9 +114,10 @@ impl Rig {
         self.p.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
     }
 
-    /// 走一刻交互。
+    /// 走一刻交互。装着 Carry On 时搬运键跟着潜行（默认绑在同一个键上）。
     pub fn tick(&mut self) {
         let shift = self.shift;
+        carry_key(&mut self.p, &self.lv.hooks, shift);
         self.it.tick(&mut self.p, shift, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
     }
 
@@ -141,7 +142,12 @@ impl Rig {
         self.lv.restore(pos, sim::level::Kind::Chest, sim::level::BlockEntity::default());
     }
 
-    /// 写死的搬运：在正前方 (0, 64, 2) 放一个箱子，潜行、双手空着右键把它搬起来。之后 `inv.carry` 是这个箱子。
+    /// 手上搬着什么（要装着 Carry On）。
+    pub fn carried(&self) -> Option<&carryon::Carry> {
+        carried(&self.p, &self.lv.hooks)
+    }
+
+    /// Carry On：在正前方 (0, 64, 2) 放一个箱子，潜行、双手空着右键把它搬起来。之后 [`Self::carried`] 是这个箱子。
     pub fn carry_chest(&mut self) {
         let pos = glam::IVec3::new(0, 64, 2);
         self.chest_at(pos);
@@ -150,7 +156,39 @@ impl Rig {
         self.shift = true;
         self.right_click();
         self.shift = false;
-        assert!(self.inv.carry.is_some(), "潜行空手右键箱子应搬了起来");
+        assert!(self.carried().is_some(), "潜行空手右键箱子应搬了起来");
+    }
+}
+
+/// 服务端记着的搬运键按着没有（客户端每刻告诉它的）；没装 Carry On 时什么也不做。
+pub fn carry_key(p: &mut sim::player::Player, h: &sim::hooks::Hooks, down: bool) {
+    if let Some(k) = h.attachment::<carryon::State>("carryon:state") {
+        p.attachments.get_data(k).key_pressed = down;
+    }
+}
+
+/// 玩家搬着什么；没搬、没装 Carry On 是 None。
+pub fn carried<'a>(p: &'a sim::player::Player, h: &sim::hooks::Hooks) -> Option<&'a carryon::Carry> {
+    p.attachments.get(h.attachment::<carryon::Carry>("carryon:carry")?).filter(|c| !c.is_none())
+}
+
+/// 让玩家搬着 `c`。
+pub fn set_carried(p: &mut sim::player::Player, inv: &mut crate::inventory::Inventory, h: &sim::hooks::Hooks, c: carryon::Carry) {
+    p.attachments.set_data(h.attachment("carryon:carry").expect("应装着 Carry On"), c);
+    inv.hands = h.hands(&p.attachments);
+}
+
+/// 搬着一个方块（`entity` 是里面的东西）。
+pub fn block_carry(state: BlockId, entity: Option<sim::level::BlockEntity>) -> carryon::Carry {
+    carryon::Carry::Block(sim::hooks::BlockSnapshot { state, entity: entity.map(std::sync::Arc::new) })
+}
+
+/// 搬着的东西写成一行字。
+pub fn carry_desc(c: Option<&carryon::Carry>) -> String {
+    match c {
+        None | Some(carryon::Carry::None) => "没有搬东西".into(),
+        Some(carryon::Carry::Block(b)) => format!("方块 {}", world::blocks::reg().block(b.state).name),
+        Some(carryon::Carry::Entity(m)) => format!("动物 {:?}", m.0.kind),
     }
 }
 

@@ -365,4 +365,6 @@ pub struct Sources<'w> {
     pub entities: Option<&'w world::fast::Map<IVec3, crate::level::BlockEntity>>,
     /// 事件里那只生物：(编号, 它的附件)。
     pub entity: Option<(u32, &'w Attachments)>,
+    /// 世界里的生物（[`crate::level::Level::fire_near`] 触发的才有，carryon-logic design.md D1）。
+    pub mobs: Option<&'w crate::mob::Mobs>,
 }

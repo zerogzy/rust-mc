@@ -461,7 +461,7 @@ impl<'a> Edits<'a> {
                 // 放声音（mod-interaction-events D10，照 Level.playSound）：名字带命名空间，声音系统认 minecraft: 前缀
                 Cmd::PlaySound { name, pos, volume, pitch } => self.lv.sound_at(pos, name.as_str(), volume, pitch),
                 // 生物的拿走、放回（D11）：这里手里没有 Mobs，进待办表，Mobs::run_level_cmds 在下一次生物更新之前做
-                c @ (Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::SpawnMob { .. } | Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: crate::hooks::Holder::Entity(_), .. }) => self.lv.mob_cmds.push(c),
+                c @ (Cmd::Homes { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::SpawnMob { .. } | Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: crate::hooks::Holder::Entity(_), .. }) => self.lv.mob_cmds.push(c),
                 // mod-effects-particles D6、D8、D9
                 Cmd::After { ticks, cmds } => self.lv.run_later(ticks, cmds),
                 Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction, 0),
@@ -1538,6 +1538,11 @@ impl<'a> Edits<'a> {
     /// 有处理器时照 NeoForge 记快照的做法走 [`Self::place_hooked`]（vanilla-parity design.md D8）。
     pub fn place_as(&mut self, item: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
         let (p, state) = self.plan(item, u, &who.player.bbox())?;
+        self.place_state_as(p, state, u, who)
+    }
+
+    /// 同上，放在哪、什么状态已经定了。
+    pub(crate) fn place_state_as(&mut self, p: IVec3, state: BlockId, u: Use, who: &crate::hooks::Actor) -> Option<(IVec3, BlockId)> {
         if self.lv.hooks.has::<crate::hooks::PlaceBlock>() {
             return self.place_hooked(p, state, u, who);
         }

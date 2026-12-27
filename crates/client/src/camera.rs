@@ -345,7 +345,7 @@ impl Controller {
                 self.eff_held[i] = false;
                 return true;
             }
-            if down && self.eff.active(&self.eff_cfg) && self.game.player.mode != GameMode::Spectator && self.game.inv.carry.is_none() {
+            if down && self.eff.active(&self.eff_cfg) && self.game.player.mode != GameMode::Spectator && !self.game.inv.hands.busy {
                 self.eff_held[i] = true;
                 self.eff_clicks.push(if i == 0 { crate::effortless::Click::Attack } else { crate::effortless::Click::Use });
                 return true;

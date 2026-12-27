@@ -183,7 +183,7 @@ fn 搬起生物的那一下不触发() {
     r.shift = true;
     r.right_click();
     r.shift = false;
-    assert!(r.inv.carry.is_some(), "前提：潜行空手右键鸡，写死的搬运应把它搬了起来");
+    assert!(r.carried().is_some(), "前提：潜行空手右键鸡，Carry On 应把它搬了起来");
     assert_eq!(interacts().len(), 0, "搬起生物的那一下不应触发右键实体事件");
 }
 

@@ -73,7 +73,7 @@ impl Stage {
     }
 
     pub(crate) fn press(&mut self, id: u32, keys: Keys) {
-        self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }, w));
+        self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, look: None }, w));
     }
 
     pub(crate) fn copy(&self, id: u32) -> Option<&Person> {

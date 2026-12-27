@@ -180,12 +180,16 @@ struct Client {
 
 impl Client {
     fn new(connection: Box<dyn net::Connection>, name: &str) -> Client {
+        Client::with(connection, name, protocols())
+    }
+
+    fn with(connection: Box<dyn net::Connection>, name: &str, protocols: Protocols) -> Client {
         let mut options = ClientOptions::new(name);
         // 客户端自己的读超时也报 `disconnect.timeout`，放长，免得和服务端给的原因分不清
         options.timeouts.read = secs(600);
         // 协议的默认值是假（照 `ClientInformation.createDefault`），那样状态的样本里不显示名字；原版客户端的设置默认是真
         options.information.allows_listing = true;
-        let inner = ClientConnection::new(connection, protocols(), options);
+        let inner = ClientConnection::new(connection, protocols, options);
         Client { inner, playing: false, packets: Vec::new(), reason: None }
     }
 
@@ -1371,8 +1375,9 @@ fn closed_input_does_not_stop_the_program() {
     const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
     if let Ok(addr) = std::env::var(CHILD) {
         let dir = TempDir::with("");
-        modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上");
-        let mut alice = Client::new(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice");
+        let hooks = Arc::new(modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
+        let payloads = server::payloads::client_registry(&hooks).expect("模组消息登记得上");
+        let mut alice = Client::with(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice", Protocols::game(payloads).unwrap());
         alice.wait("Alice 进游戏", Client::joined);
         let end = Instant::now() + secs(1);
         alice.wait("再过一秒", |_| Instant::now() >= end);

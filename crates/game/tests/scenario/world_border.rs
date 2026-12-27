@@ -89,7 +89,7 @@ fn tick(g: &mut Game, w: &mut Flat, n: usize) {
 
 /// 从现在起一直按着这些键。
 fn press(g: &mut Game, w: &mut Flat, keys: Keys) {
-    g.act(Action::PlayerInput { keys, aim: None, shift: false, carry: false, look: None }, w);
+    g.act(Action::PlayerInput { keys, aim: None, shift: false, look: None }, w);
 }
 
 fn forward() -> Keys {

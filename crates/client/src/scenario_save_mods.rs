@@ -1,11 +1,13 @@
 //! 存档里和模组有关的两条：计划刻记着是哪个模组的方块排的，搬运中的方块实体带着模组的附件。要装测试模组，在子进程里跑。
 
 use crate::inventory::Inventory;
-use crate::save::{LevelData, PlayerData};
+use crate::save::{LevelData, PlayerData, install_codecs};
 use glam::IVec3;
-use sim::haul::Load;
+use sim::item::Stack;
 use sim::level::{BlockEntity, Level, TICK_UNKNOWN, TICK_VANILLA};
+use sim::mob::{Mob, bee};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// 计划刻随存档记下排刻的方块（26.3 `SavedTick` 的 `type`，统一审查第 2 轮 C9、第 3 轮 C10/C11/S14、第 4 轮 C12/C13）：
 /// 模组方块排的读回来还是它排的，原版排的读回来不当成"不知道是谁排的"，同一格的两个都留着；同一刻、同一优先级的先后次序
@@ -69,30 +71,50 @@ fn tick_owners_saved() {
     });
 }
 
-/// 搬运中的方块实体上的附件按传进来的事件总线认（统一审查第 1 轮 C3；design.md D8：读档用这个世界的事件总线）：
-/// 总线里有这个附件类型就恢复，没有就跳过。
+/// 搬运中的方块实体上的附件也认：总线里有这个附件类型就恢复，没有就跳过（统一审查第 1 轮 C3）。
+/// 蜂箱连里面的蜜蜂、动物连养殖的数据（carryon-logic design.md D4）。
 #[test]
-fn carried_block_attachments_use_given_hooks() {
-    crate::testkit::with_test_mods(concat!(module_path!(), "::carried_block_attachments_use_given_hooks"), || {
-        let env = sim::hooks::Env { rules_dir: std::env::temp_dir().join("rmc-test-carry-unused") };
-        let h = sim::hooks::build(&[&modtest::TEST_A], &env).expect("应能装上 rmc_test_a");
+fn carried_things_keep_their_data() {
+    crate::testkit::with_mods(concat!(module_path!(), "::carried_things_keep_their_data"), &[&modtest::TEST_A, &carryon::MOD], || {
+        use crate::testkit::{block_carry, carried, set_carried};
+        let h = crate::hooks::shared();
+        install_codecs(&h);
         let k = modtest::counter(&h);
-        let chest = world::blocks::reg().default_of("chest").unwrap();
-        let mut be = BlockEntity::default();
-        be.attachments.set_data(k, 3);
-        let mut inv = Inventory::default();
-        inv.carry = Some(Box::new(Load::Block { id: chest, inside: Some(be), hive: None }));
-        let p = sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
-        let d = PlayerData::capture(&p, &inv);
-        let inside = |inv: &Inventory| match inv.carry.as_deref() {
-            Some(Load::Block { inside: Some(b), .. }) => b.clone(),
-            other => panic!("搬运的方块没恢复出来：{other:?}"),
+        let new = || sim::player::Player::new(glam::DVec3::new(0.5, 65.0, 0.5), sim::player::GameMode::Survival);
+        // 存成 JSON 文字、改一改、读回来
+        let round = |c: carryon::Carry, edit: &dyn Fn(String) -> String| {
+            let (mut p, mut inv) = (new(), Inventory::default());
+            set_carried(&mut p, &mut inv, &h, c);
+            let text = edit(serde_json::to_string(&PlayerData::capture(&p, &inv)).unwrap());
+            let mut back = new();
+            serde_json::from_str::<PlayerData>(&text).unwrap().restore_attachments(&mut back, &h);
+            carried(&back, &h).cloned().unwrap_or_else(|| panic!("搬着的东西没恢复出来：{text}"))
         };
-        let mut with = Inventory::default();
-        d.restore(&mut with, &h);
-        assert_eq!(inside(&with).attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
-        let mut without = Inventory::default();
-        d.restore(&mut without, &sim::hooks::Hooks::default());
-        assert!(!inside(&without).attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+        let inside = |c: carryon::Carry| match c {
+            carryon::Carry::Block(b) => (b.state, (*b.entity.expect("里面的东西没恢复出来")).clone()),
+            c => panic!("应搬着方块：{c:?}"),
+        };
+        let id = |n: &str| world::blocks::reg().default_of(n).unwrap();
+        let mut be = BlockEntity { items: vec![Stack::named("cobblestone", 3); 27], ..Default::default() };
+        be.attachments.set_data(k, 3);
+        let chest = block_carry(id("chest"), Some(be));
+        let (state, same) = inside(round(chest.clone(), &|t| t));
+        assert_eq!((state, same.items[26]), (id("chest"), Stack::named("cobblestone", 3)));
+        assert_eq!(same.attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
+        let (_, gone) = inside(round(chest, &|t| {
+            assert!(t.contains("rmc_test_a:counter"), "前提：附件写进去了：{t}");
+            t.replace("rmc_test_a:counter", "rmc_test_gone:counter")
+        }));
+        assert!(!gone.attachments.has_data(k), "总线里没有这个附件类型，不该恢复");
+        let mut hive = bee::Hive::default();
+        hive.bees = vec![bee::Guest { ticks: 5, nectar: true, ..Default::default() }; 2];
+        let (_, same) = inside(round(block_carry(id("beehive"), Some(BlockEntity { hive: Some(Box::new(hive.clone())), ..Default::default() })), &|t| t));
+        assert_eq!(same.hive.as_deref(), Some(&hive), "蜂箱里应还是那 2 只蜜蜂");
+        let mut cow = Mob::default();
+        (cow.kind, cow.health, cow.care.milk) = (sim::mob::Kind::Cow, 7.0, 4);
+        match round(carryon::Carry::Entity(sim::hooks::MobSnap(Arc::new(cow))), &|t| t) {
+            carryon::Carry::Entity(m) => assert_eq!((m.0.kind, m.0.health, m.0.care.milk), (sim::mob::Kind::Cow, 7.0, 4)),
+            c => panic!("应搬着牛：{c:?}"),
+        }
     });
 }

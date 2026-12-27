@@ -111,7 +111,7 @@ fn health(g: &Game, id: u32) -> f32 {
 }
 
 fn input(keys: Keys) -> Action {
-    Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }
+    Action::PlayerInput { keys, aim: None, shift: keys.shift, look: None }
 }
 
 /// 这个人物品栏、副手、鼠标上一共有几个 `name`。

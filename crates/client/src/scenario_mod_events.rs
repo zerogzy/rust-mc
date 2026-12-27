@@ -108,6 +108,13 @@ impl Rig {
         self.p.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
     }
 
+    /// 按着潜行（也按着搬运键）按下一次右键，走一刻。
+    fn sneak_right_click(&mut self) {
+        crate::testkit::carry_key(&mut self.p, &self.lv.hooks, true);
+        self.it.press_use();
+        self.it.tick(&mut self.p, true, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
+    }
+
     /// 按下一次右键，走一刻。
     fn right_click(&mut self) {
         self.it.press_use();
@@ -511,12 +518,11 @@ fn sneak_lift_chest(mods: &[&ModDef]) -> bool {
     g.p.x_rot = 48.0;
     g.inv.items = [None; 36];
     g.inv.offhand = None;
-    g.it.press_use();
-    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
-    g.inv.carry.is_some()
+    g.sneak_right_click();
+    crate::testkit::carried(&g.p, &g.lv.hooks).is_some()
 }
 
-// design.md D7：Carry On 和原模组一样先于右键方块事件处理，搬成了就不触发事件，取消事件挡不住搬运
+// carryon-logic design.md D6：Carry On 和原模组一样最先处理右键方块事件，搬成了就取消，别的处理器收不到，也挡不住搬运
 #[test]
 fn carry_on_lift_before_use_on() {
     clear_all();
@@ -552,14 +558,13 @@ fn use_on_fires_once_per_click() {
 #[test]
 fn use_on_fires_when_lift_fails() {
     clear_all();
-    let mut g = Rig::on_stone(&[&USE_ON_REC]);
+    let mut g = Rig::on_stone(&[carryon(), &USE_ON_REC]);
     g.w.apply(&[([0, 65, 1], STONE)]);
     g.aim(DVec3::new(0.5, 64.0 + g.p.eye_height_target() as f64, 1.0));
     g.inv.items = [None; 36];
     g.inv.offhand = None;
-    g.it.press_use();
-    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
-    assert!(g.inv.carry.is_none(), "前提：石头抱不起来");
+    g.sneak_right_click();
+    assert!(crate::testkit::carried(&g.p, &g.lv.hooks).is_none(), "前提：石头抱不起来");
     assert_eq!(FACES.with(|l| l.borrow().clone()), vec![IVec3::new(0, 0, -1)], "前提：点到的是石头的侧面");
     assert_eq!(count("use_on"), 1, "右键方块事件应触发 1 次");
 }
@@ -574,11 +579,10 @@ fn use_on_not_fired_when_carry_on_lifts() {
     g.p.x_rot = 48.0;
     g.inv.items = [None; 36];
     g.inv.offhand = None;
-    g.it.press_use();
-    g.it.tick(&mut g.p, true, &mut g.inv, &mut g.w, &mut g.lv, &mut nobody(&mut g.mobs));
+    g.sneak_right_click();
     assert_eq!(g.w.block(pos.x, pos.y, pos.z), AIR, "箱子原来那一格应是空气");
-    match g.inv.carry.as_deref() {
-        Some(sim::haul::Load::Block { id: got, .. }) => assert_eq!(*got, id("chest"), "玩家应抱着箱子"),
+    match crate::testkit::carried(&g.p, &g.lv.hooks) {
+        Some(carryon::Carry::Block(b)) => assert_eq!(b.state, id("chest"), "玩家应抱着箱子"),
         other => panic!("玩家应抱着箱子，实际 {other:?}"),
     }
     assert_eq!(count("use_on"), 0, "搬起成功时右键方块事件一次也不应触发");

@@ -7,8 +7,7 @@ use super::essentials::{FEET, Flat, st, tr};
 use game::{Game, Out, Someone};
 use glam::{DVec3, IVec3};
 use sim::commands::{Ban, Me, NameAndId, Outcome, ServerHost};
-use sim::haul::Load;
-use sim::hooks::Hooks;
+use sim::hooks::{BlockSnapshot, Hooks};
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Player};
@@ -272,7 +271,7 @@ impl Server {
                 ("飞行", format!("{:?}", (p.may_fly(), p.flying))),
                 ("速度", format!("{:?}", p.speed_modifiers)),
                 ("物品", format!("{:?}", (inv.items, inv.armor, inv.offhand, inv.carried))),
-                ("抱着的", format!("{:?}", inv.carry)),
+                ("手占着（抱着什么在附件里）", format!("{:?}", inv.hands.busy)),
                 ("附件", format!("{:?}", p.attachments.save())),
                 ("世界的附件", format!("{:?}", g.lv.attachments.save())),
                 ("界面", format!("{:?}", g.menu.menu)),
@@ -305,8 +304,10 @@ fn 只能由玩家做的指令() {
             g.inv.items[g.inv.selected] = st("stone");
             g.inv.armor[3] = st("dirt");
             if line == "carryon clear" {
-                let id = world::id_of("chest").expect("应有箱子");
-                g.inv.carry = Some(Box::new(Load::Block { id, inside: None, hive: None }));
+                let state = world::id_of("chest").expect("应有箱子");
+                let key = g.lv.hooks.attachment("carryon:carry").expect("应装着 Carry On");
+                g.player.attachments.set_data(key, carryon::Carry::Block(BlockSnapshot { state, entity: None }));
+                g.inv.hands = g.lv.hooks.hands(&g.player.attachments);
             }
         });
         let before = s.state(PLAYER);
