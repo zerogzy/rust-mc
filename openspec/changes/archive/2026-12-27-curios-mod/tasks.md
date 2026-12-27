@@ -18,4 +18,4 @@
 ## 4. 收尾
 
 - [x] 4.1 自查，写 `review.md`、`debt.md`；变异检查挑 2～3 处（格子放得进什么、存档按 id 认、死亡掉落），写明挑了哪几处、为什么，`debt.md` 记一句其余没做。
-- [ ] 4.2 用调试客户端看自己的视图：`--mods curios,pointblank --ui-test curio:<gui|creative|hud|back|wings>`，和不装时的 `survival`；归档，视图写进收尾说明，跟着成批合回。
+- [x] 4.2 用调试客户端看自己的视图：`--mods curios,pointblank --ui-test curio:<gui|creative|hud|back|wings>`，和不装时的 `survival`；归档，视图写进收尾说明，跟着成批合回。
