@@ -31,6 +31,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\betteranimalsplus` | Better Animals Plus：鹿、驯鹿、瞪羚、野猪、棕熊、黑熊、野狼、郊狼、獾、松鼠、雉鸡、火鸡十二种动物，和它们的肉、皮毛、鹿角、蛋；默认不装（`--mods` 里写上才装），不装时只有原版的动物 | 进 |
 | `mods\jei` | 配方查看（JEI 的样子和操作）：容器界面旁边的物品列表、搜索、书签和配方窗口；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\curios` | 饰品栏（Curios）：背饰、腰带、护符等格子和物品栏左边的面板，戴着的指南针、时钟、地图显示在左上角；默认不装（`--mods` 里写上才装），`warbornrenewed` 要它一起装 | 进 |
+| `mods\carryon` | Carry On：两手空着，按住搬运键（默认左 Shift）右键，把箱子、机器和动物搬在手上走；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\effortless` | 轻松建造（Effortless Structure）：左 Alt 轮盘选线、墙、长方体、圆等 14 种模式，成片放、拆、复制粘贴，能撤销；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\farmers_dislikes` | 农夫琐事2（Farmers Dislikes）：牛猪羊鸡要养熟、要喂，会饿会拉，饲料槽、鸡笼、镰刀、熟肥、牧羊、蜂箱口粮、分份的奶桶，老鼠、麻雀和稻草人；默认不装（`--mods` 里写上才装），不装时动物和种田照原版 | 进 |
 | `mods\sophisticatedbackpacks` | 精妙背包（Sophisticated Backpacks）：五档背包、四十八张升级卡、背包界面和存储设置；默认不装（`--mods` 里写上才装） | 进 |

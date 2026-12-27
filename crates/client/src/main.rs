@@ -1150,7 +1150,7 @@ impl App {
                         }
                     }
                 }
-                // 搬运：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
+                // 搬运（要带 --mods carryon）：carry:block / carry:beast，后面加 3 是背后看、加 5 是正面看
                 m if m.starts_with("carry:") => {
                     let c = &mut self.camera;
                     (c.game.inv.items[1], c.game.inv.offhand) = (None, None);
