@@ -31,23 +31,23 @@ use crate::replica::position::{Move, Position};
 use crate::scenario_chunk_sync::{POOLS, id};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
-const LONG: Duration = Duration::from_secs(60);
+pub(crate) const LONG: Duration = Duration::from_secs(60);
 /// 规格「走了一段」：两边最多差这么多。
 const CLOSE: f64 = 0.001;
 /// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100。
 const COMPARED: i32 = 128;
 
-fn nap() {
+pub(crate) fn nap() {
     std::thread::sleep(Duration::from_millis(1));
 }
 
 // ---------------------------------------------------------------- 准备
 
 /// 测试自己的临时目录，丢掉时删掉（断言失败也算）。要比服务器先建，这样服务器先丢。
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new() -> TempDir {
+    pub(crate) fn new() -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("rmc-test-remote-client-{}-{n}", std::process::id()));
@@ -58,7 +58,7 @@ impl TempDir {
     }
 
     /// 专用服务器的目录；`extra` 里写了的键以它为准。创造、和平：和场景无关的人不会摔死、被打死。
-    fn server(extra: &str) -> TempDir {
+    pub(crate) fn server(extra: &str) -> TempDir {
         const BASE: [&str; 9] = [
             "server-ip=127.0.0.1",
             "server-port=0",
@@ -514,10 +514,13 @@ fn 看得见展示框和盔甲架() {
         let mut alice = Remote::enter(&mut server, &home, scheme);
         let at = there(&mut server).floor() + DVec3::new(3.5, 0.0, 0.5);
         let frame = Frame { pos: at.floor().as_ivec3() + glam::IVec3::Y, dir: 5, glow: true, item: sim::item::Stack::named("compass", 1), rot: 3 };
+        // 背后要有东西挂着，没有的话服务器每 10 刻查一次支撑，查到就拆掉
+        set_block(&mut server, (frame.pos + glam::IVec3::Z).to_array(), "stone");
         let lv = &mut server.game_mut().lv;
         lv.frames.push(frame);
         lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
-        lv.tnt.push(sim::level::Tnt { pos: at + DVec3::Y * 40.0, old: at + DVec3::Y * 40.0, vel: DVec3::ZERO, fuse: 60, barrel: false, key: 0 });
+        lv.tnt.push(sim::level::Tnt { pos: at + DVec3::Y * 40.0, old: at + DVec3::Y * 40.0, vel: DVec3::ZERO, fuse: 30000, barrel: false, key: 0 });
+        // 引信很长：这里的刻比真的时间快得多，按平常的 80 刻，包还没到客户端就炸完了。看见以后再叫它炸
 
         alice.wait(&mut server, "三样都看得见", |_, r| {
             let lv = &r.c.game.lv;
@@ -525,6 +528,7 @@ fn 看得见展示框和盔甲架() {
         });
         server.game_mut().lv.frames.clear();
         server.game_mut().lv.stands.clear();
+        server.game_mut().lv.tnt[0].fuse = 1;
         alice.wait(&mut server, "拿掉的、炸掉的都没了", |_, r| {
             let lv = &r.c.game.lv;
             lv.frames.is_empty() && lv.stands.is_empty() && lv.tnt.is_empty()

@@ -130,11 +130,14 @@ impl Game {
                     self.inv.draw(slot);
                 }
             }
-            GunAct::Hold { aiming, busy } => {
-                (self.arms.aiming, self.arms.busy) = (aiming, busy);
-                self.player.sprinting &= !aiming;
-            }
+            GunAct::Hold { aiming, busy } => self.hold_gun(aiming, busy),
         }
+    }
+
+    /// 主手的枪瞄着、忙着没有。影子的 `Game` 也要知道：自己的身体能不能疾跑看它。
+    pub fn hold_gun(&mut self, aiming: bool, busy: bool) {
+        (self.arms.aiming, self.arms.busy) = (aiming, busy);
+        self.player.sprinting &= !aiming;
     }
 
     /// 这只手里的枪。

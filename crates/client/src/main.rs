@@ -263,6 +263,8 @@ mod scenario_multiplayer;
 #[cfg(test)]
 mod scenario_remote_world;
 #[cfg(test)]
+mod scenario_payloads_net;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -5690,6 +5692,7 @@ impl App {
         let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
         let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
         let mut o = server::LanOptions::new(owner, self.world_name.clone());
+        o.mods = hooks::shared();
         o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
         if self.automated {
             // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
@@ -6143,7 +6146,7 @@ impl App {
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
                 if c.guns.holster(&c.game.inv, k) {
                     if c.game.inv.clone().draw(k) {
-                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                        c.local.gun(::game::guns::GunAct::Holster { slot: k }, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
                     } else if let Some(g) = &mut self.gui {
                         g.message = (g.tr("curios.full"), 60);
                     }
