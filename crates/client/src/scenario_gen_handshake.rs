@@ -2,14 +2,18 @@
 //! `specs/gen-handshake/spec.md`，一个场景一个测试；指纹那几条在 `server/src/world/recipe.rs`，来客那条在
 //! `scenario_lan_guests.rs`）。
 //!
+//! gen-delta 的「进服时等他建好地形」也在这里：要真的给种子。
+//!
 //! 台子是区块同步的那个：真的 [`server::Server`]，客户端经回环地址上的 QUIC 连进来；专用服务器的几条连真的
 //! [`server::DedicatedServer`]。名字以 `jar_` 开头的要读本机的官方 26.3 jar，找不到就失败。
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use net::Scheme;
 use protocol::game::chunk::ClientboundLevelGenerator;
+use server::sync::chunk::MAX_WAIT;
 use server::world::recipe::{Here, Offer, Recipe};
 use world::chunks::Columns;
 use world::generator::{self, DimensionType, GeneratorContext, LevelStem, Registry, WorldPreset};
@@ -104,6 +108,54 @@ fn 服务器发来不能用的设置() {
         s.server.players[0].connection.send(ClientboundLevelGenerator { fingerprint, seed: 1, generator }).unwrap();
         refused(&mut s, why);
     }
+}
+
+/// 他收到过的列：（整列的，只有改动的）。
+fn received(s: &Stage) -> [BTreeSet<(i32, i32)>; 2] {
+    [false, true].map(|delta| s.clients[0].replica.chunk.received.iter().filter(|r| r.1 == delta).map(|r| r.0).collect())
+}
+
+/// 视野里的全部列，和身边 7×7 以外的。
+fn around() -> [BTreeSet<(i32, i32)>; 2] {
+    let all: BTreeSet<_> = view((0, 0), RADIUS).columns().collect();
+    let outer = all.iter().copied().filter(|c| c.0.abs() > 3 || c.1.abs() > 3).collect();
+    [all, outer]
+}
+
+// gen-delta / 进服时等他建好地形 / 刚进服
+#[test]
+fn 刚进服() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    let [all, outer] = around();
+    assert!(outer.len() > 10, "前提：视野比 7×7 大不少");
+    // 台子一刻只有一两毫秒，等多久不能看机器快慢
+    s.server.chunks.patience = u32::MAX;
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    wait(&mut s, "服务器知道他准备好了", |s| s.server.players[0].seen.chunk.generates);
+    settle(&mut s);
+    let [whole, delta] = received(&s);
+    assert!(whole.is_disjoint(&outer), "远处的列发了整列：{:?}", whole.intersection(&outer));
+    assert!(delta.is_superset(&outer) && whole.union(&delta).count() == all.len(), "没齐：整列 {whole:?}，改动 {delta:?}");
+    s.same(0);
+}
+
+// gen-delta / 进服时等他建好地形 / 一直没说建好
+#[test]
+fn 一直没说建好() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a", "b"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    let [all, outer] = around();
+    for _ in 0..MAX_WAIT - 1 {
+        s.tick();
+        nap();
+        assert!(received(&s)[0].is_disjoint(&outer), "没等够就发了远处的");
+    }
+    refused(&mut s, "不一样");
+    assert_eq!(received(&s), [all, BTreeSet::new()], "过后全是整列");
 }
 
 // gen-handshake / 一样才用 / 原版地形逐格相同
