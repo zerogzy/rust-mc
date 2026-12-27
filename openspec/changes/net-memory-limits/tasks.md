@@ -1,4 +1,0 @@
-- [ ] 1.1 `net`：QUIC 收大消息前先占额度；WebSocket 发送方一次只切一条大的，接收方查总量。
-- [ ] 1.2 `levelgen`、`world`、`client`：群系名和区块列数的上限。
-- [ ] 1.3 场景测试：五个场景各一条。
-- [ ] 1.4 `net`、`levelgen`、`world`、`protocol`、`server`、`client` 的测试；变异检查一处；自查，归档，推分支，报头。
