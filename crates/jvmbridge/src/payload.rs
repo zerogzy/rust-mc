@@ -74,7 +74,7 @@ fn handle(kind: i32, name: Identifier, server: bool, value: &PayloadValue, look:
     let Some(m) = value.downcast_ref::<Message>() else { return };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
     let ready = vm::get().ok_or("JVM 没有启动".to_string()).and_then(crate::people::sync);
-    let done = ready.and_then(|()| enter(|env, c| {
+    let done = ready.and_then(|_held| enter(|env, c| {
         let null = JObject::null();
         let object = m.object.as_ref().map_or(&null, |o| o.as_obj());
         let bytes = env.byte_array_from_slice(&m.bytes)?;

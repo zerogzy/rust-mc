@@ -118,8 +118,8 @@ fn methods(vm: &Vm) -> Result<&'static Methods, String> {
 /// 调一个 `Callbacks` 方法，没有返回值的返回 0。`frame` 是 None 时不在世界的回调里。
 pub fn call(which: Call, frame: impl Into<Option<Frame>>, args: &[JValue]) -> Result<i32, String> {
     let vm = vm::get().ok_or("JVM 没有启动")?;
+    let _held = crate::people::sync(vm)?;
     let m = methods(vm)?;
-    crate::people::sync(vm)?;
     let raw: Vec<jvalue> = args.iter().map(|a| a.as_jni()).collect();
     let ret = if SIGS[which as usize].1.ends_with('V') { Primitive::Void } else { Primitive::Int };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
