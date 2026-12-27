@@ -76,11 +76,11 @@ pub(crate) fn register(r: &mut Registrar) {
 
     let bin = r.block("bin", BlockProps::of(), Opens(bin_key));
     r.block_item(bin, ItemProps::of());
-    r.block_entity("bin", BlockEntityType::new(vec![bin], 9, "container.rmc_test_a.bin").opened(crate::testbe::note_open).closed(crate::testbe::note_close).ticker(crate::testcap::tick_bin).data::<crate::testcap::BinData>().copies_name());
+    r.block_entity("bin", BlockEntityType::new(vec![bin], 9, "container.rmc_test_a.bin").opened(crate::testbe::note_open).closed(crate::testbe::note_close).ticker(crate::testcap::tick_bin).data::<crate::testcap::BinData>().copies_name().synced());
 
     let no_screen = r.block("no_screen", BlockProps::of(), Opens(hidden));
     r.block_item(no_screen, ItemProps::of());
-    r.block_entity("no_screen", BlockEntityType::new(vec![no_screen], 9, "container.rmc_test_a.no_screen"));
+    r.block_entity("no_screen", BlockEntityType::new(vec![no_screen], 9, "container.rmc_test_a.no_screen").data::<crate::testcap::BinData>());
 
     let lost = r.block("lost_menu", BlockProps::of(), Opens(bin_key));
     r.block_item(lost, ItemProps::of());

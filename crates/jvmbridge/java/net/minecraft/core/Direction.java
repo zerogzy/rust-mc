@@ -1,9 +1,13 @@
 package net.minecraft.core;
 
+import io.netty.buffer.ByteBuf;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.Entity;
@@ -20,6 +24,9 @@ public enum Direction implements StringRepresentable {
 
     private static final Direction[] BY_3D = values();
     private static final Direction[] BY_2D = {SOUTH, WEST, NORTH, EAST};
+    /** 超出范围的绕回来。 */
+    public static final IntFunction<Direction> BY_ID = id -> BY_3D[Math.floorMod(id, BY_3D.length)];
+    public static final StreamCodec<ByteBuf, Direction> STREAM_CODEC = ByteBufCodecs.idMapper(BY_ID, Direction::get3DDataValue);
 
     private final int data2d;
     private final String name;

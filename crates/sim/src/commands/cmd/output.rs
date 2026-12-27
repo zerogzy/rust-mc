@@ -7,7 +7,8 @@ use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{TitleCmd, component, err};
+use crate::commands::{Titled, component, err};
+use crate::hooks::command::Text;
 use crate::level::{Event, Level};
 use crate::particle::ParticleCmd;
 use glam::DVec3;
@@ -46,8 +47,7 @@ pub fn nodes() -> Vec<Node> {
 fn say(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let text = c.message_text(s, a.message("message")?)?;
     let who = s.name(c.cmds, c.host);
-    let line = c.host.translate("chat.type.announcement", &[who, text]);
-    c.host.broadcast(line, None);
+    c.host.broadcast(Text::with("chat.type.announcement", vec![who, text]));
     Ok(1)
 }
 
@@ -55,8 +55,8 @@ fn tellraw(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.players(s, a.target("targets")?)?;
     // 每个人各算一遍：执行者不变，分数里的 `*` 是收的人
     for &e in &who {
-        let (text, color) = component::resolve_for(c, s, a.tag("message")?, e)?;
-        c.on(e, |c| c.host.message(text, color));
+        let text = component::resolve_for(c, s, a.tag("message")?, e)?;
+        c.on(e, |c| c.host.message(text));
     }
     Ok(who.len() as i32)
 }
@@ -67,26 +67,26 @@ fn title(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut said = ["", ""];
     for &e in &who {
         let (cmd, keys) = if let Some(t) = a.opt_tag("title") {
-            let (text, color) = component::resolve_for(c, s, t, e)?;
+            let text = component::resolve_for(c, s, t, e)?;
             if a.has("subtitle") {
-                (TitleCmd::Subtitle(text, color), ["commands.title.show.subtitle.single", "commands.title.show.subtitle.multiple"])
+                (Titled::Subtitle(text), ["commands.title.show.subtitle.single", "commands.title.show.subtitle.multiple"])
             } else if a.has("actionbar") {
-                (TitleCmd::Actionbar(text, color), ["commands.title.show.actionbar.single", "commands.title.show.actionbar.multiple"])
+                (Titled::Actionbar(text),["commands.title.show.actionbar.single", "commands.title.show.actionbar.multiple"])
             } else {
-                (TitleCmd::Title(text, color), ["commands.title.show.title.single", "commands.title.show.title.multiple"])
+                (Titled::Title(text),["commands.title.show.title.single", "commands.title.show.title.multiple"])
             }
         } else if a.has("clear") {
-            (TitleCmd::Clear, ["commands.title.cleared.single", "commands.title.cleared.multiple"])
+            (Titled::Clear,["commands.title.cleared.single", "commands.title.cleared.multiple"])
         } else if a.has("reset") {
-            (TitleCmd::Reset, ["commands.title.reset.single", "commands.title.reset.multiple"])
+            (Titled::Reset,["commands.title.reset.single", "commands.title.reset.multiple"])
         } else {
-            (TitleCmd::Times(a.int("fadeIn")?, a.int("stay")?, a.int("fadeOut")?), ["commands.title.times.single", "commands.title.times.multiple"])
+            (Titled::Times(a.int("fadeIn")?, a.int("stay")?, a.int("fadeOut")?), ["commands.title.times.single", "commands.title.times.multiple"])
         };
         c.on(e, |c| c.host.title(cmd));
         said = keys;
         tally.add(Who::Entity(e), 1);
     }
-    tally.send(c, s, None, said, |who, _| vec![who.to_string()])
+    tally.send(c, s, None, said, |who, _| vec![who.clone()])
 }
 
 fn playsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
@@ -124,7 +124,7 @@ fn playsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         c.host.level_mut().events.push(Event::Play { pos, name: name.to_string(), volume: volume as f32, pitch, source });
     }
     let keys = ["commands.playsound.success.single", "commands.playsound.success.multiple"];
-    tally.send(c, s, Some("commands.playsound.failed"), keys, |who, _| vec![sound.to_string(), who.to_string()])
+    tally.send(c, s, Some("commands.playsound.failed"), keys, |who, _| texts![sound, who])
 }
 
 /// 写了哪个声音类别。

@@ -104,8 +104,7 @@ impl Commands {
         let who = self.named(holder).or_else(|| super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)));
         // 只是名字的没有显示名，不换
         if let Some(id) = who {
-            let name = entity::plain_name(self, host, id).into();
-            let shown = self.team_of(id).map(|t| t.1.format(&name)).unwrap_or(name);
+            let shown = entity::display_name(self, host, id);
             self.scoreboard.set_display(holder, objective, Some(shown));
         }
     }

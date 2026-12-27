@@ -13,7 +13,6 @@ use crate::level::Event;
 use crate::level::{Kind, kind};
 use crate::place::{DOWN, E, Edits, N, S, UP, W, ccw, cw, facing_of, on, vec, withb};
 use glam::{DVec3, IVec3};
-use std::sync::Mutex;
 use world::BlockId;
 use world::blocks::{opposite, reg};
 
@@ -137,20 +136,27 @@ impl Body<'_> {
 /// ItemEntity.lifespan。
 const LIFESPAN: u32 = 6000;
 
-/// ConveyorHandler.markEntityAsHandled：这一刻第一次 = true。
-static HANDLED: Mutex<(u64, Vec<u32>)> = Mutex::new((u64::MAX, Vec::new()));
+/// 这一刻传送带已经带过的实体（ConveyorHandler），每个世界一份（`Level::conveyed`）。
+#[derive(Default)]
+pub(crate) struct Handled {
+    /// `ids` 是第几刻的；`None` = 还没有过。
+    at: Option<u64>,
+    ids: Vec<u32>,
+}
 
-fn mark_handled(now: u64, id: u32) -> bool {
-    let mut h = HANDLED.lock().unwrap();
-    if h.0 != now {
-        h.0 = now;
-        h.1.clear();
+impl Handled {
+    /// ConveyorHandler.markEntityAsHandled：这一刻第一次 = true。
+    fn mark(&mut self, now: u64, id: u32) -> bool {
+        if self.at != Some(now) {
+            self.at = Some(now);
+            self.ids.clear();
+        }
+        if self.ids.contains(&id) {
+            return false;
+        }
+        self.ids.push(id);
+        true
     }
-    if h.1.contains(&id) {
-        return false;
-    }
-    h.1.push(id);
-    true
 }
 
 const TRACK: u64 = 10;
@@ -417,7 +423,7 @@ impl Edits<'_> {
         if !(rel >= 0.0 && rel < limit) {
             return;
         }
-        let handled = !mark_handled(self.lv.time, e.id);
+        let handled = !self.lv.conveyed.mark(self.lv.time, e.id);
         let blocked = self.output_blocked(p);
         let mut v = self.conveyor_direction(p, e, blocked);
         if e.fall < 3.0 {
@@ -562,7 +568,7 @@ impl Edits<'_> {
             e.fall *= 0.9;
         }
         let mut v = self.conveyor_direction(p, e, blocked);
-        let handled = !mark_handled(self.lv.time, e.id);
+        let handled = !self.lv.conveyed.mark(self.lv.time, e.id);
         if blocked && e.pos.y >= p.y as f64 + 0.25 {
             let my = if e.pos.y < e.old_y { e.old_y - e.pos.y } else { e.delta.y };
             v = if handled { DVec3::new(v.x, my, v.z) } else { DVec3::new(0.0, my, 0.0) };

@@ -53,6 +53,7 @@ pub mod inventory;
 pub mod level;
 pub mod login;
 pub mod misc;
+pub mod motion;
 pub mod player;
 pub mod recipes;
 pub mod scoreboard;
@@ -125,6 +126,7 @@ pub fn samples() -> Vec<testing::Sample> {
         chunk::samples(),
         block::samples(),
         entity::samples(),
+        motion::samples(),
         player::samples(),
         inventory::samples(),
         chat::samples(),

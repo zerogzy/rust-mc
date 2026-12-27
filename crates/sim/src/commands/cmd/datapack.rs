@@ -8,7 +8,7 @@ use crate::commands::nbt::Tag;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{component, err, packs};
-use crate::hooks::command::PermissionLevel;
+use crate::hooks::command::{PermissionLevel, Text};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -74,8 +74,7 @@ fn disable(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 /// 反馈、换名单、重读（`ReloadCommand.reloadPacks`）。
 fn apply(c: &mut Ctx, s: &Source, key: &'static str, id: &str, ids: Vec<String>) -> Res<i32> {
     let n = ids.len() as i32;
-    let shown = link(c, id);
-    c.success(s, key, &[&shown]);
+    c.success_with(s, key, vec![link(id)]);
     c.cmds.packs.set(ids);
     let hooks = c.host.level().hooks.clone();
     c.cmds.read_packs(&hooks);
@@ -83,12 +82,12 @@ fn apply(c: &mut Ctx, s: &Source, key: &'static str, id: &str, ids: Vec<String>)
 }
 
 /// `Pack.getChatLink`
-fn link(c: &Ctx, id: &str) -> String {
+fn link(id: &str) -> Text {
     let name = match packs::source_key(id) {
-        Some(k) => c.host.translate("pack.nameAndSource", &[id.to_string(), c.host.translate(k, &[])]),
-        None => id.to_string(),
+        Some(k) => Text::with("pack.nameAndSource", texts![id, Text::key(k)]),
+        None => id.into(),
     };
-    format!("[{name}]")
+    name.bracketed()
 }
 
 fn list_available(c: &mut Ctx, s: &Source) -> i32 {
@@ -107,8 +106,7 @@ fn list(c: &mut Ctx, s: &Source, ids: &[String], [none, some]: [&'static str; 2]
     if ids.is_empty() {
         c.success(s, none, &[]);
     } else {
-        let names: Vec<String> = ids.iter().map(|id| link(c, id)).collect();
-        c.success(s, some, &[&ids.len().to_string(), &names.join(", ")]);
+        c.success_with(s, some, texts![ids.len(), Text::list(ids.iter().map(|id| link(id)))]);
     }
     ids.len() as i32
 }
@@ -117,7 +115,7 @@ fn create(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let id = a.str("id")?;
     let t = a.tag("description")?;
     // 有选择器、分数这些的先算出来；算不出来先报这个
-    let (text, _) = component::resolve(c, s, t)?;
+    let text = component::resolve(c, s, t)?;
     if !valid_segment(id) {
         return Err(err("commands.datapack.create.invalid_name", &[id]));
     }
@@ -131,7 +129,7 @@ fn create(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if root.symlink_metadata().is_ok() {
         return Err(err("commands.datapack.create.already_exists", &[id]));
     }
-    let description = json_of(t).unwrap_or(Value::String(text));
+    let description = json_of(t).unwrap_or_else(|| text.to_json());
     write(&dir, &root, description).map_err(|e| {
         world::log::warn(format!("建不了数据包 {id}：{e}"));
         failed()

@@ -173,6 +173,11 @@ fn with_bar() -> (Game, Flat) {
     (g, w)
 }
 
+/// 各段字和颜色。
+fn colored(t: &sim::text::Text) -> Vec<(String, Option<u32>)> {
+    t.runs(&|key, _| key.to_string()).into_iter().map(|(s, style)| (s, style.color)).collect()
+}
+
 /// 玩家看得见的那一条。
 fn seen(g: &Game) -> BossBar {
     let bars: Vec<&BossBar> = g.cmd.engine.boss_bars().collect();
@@ -349,7 +354,7 @@ fn bossbar_set_name() {
     assert_eq!(fail(&mut g, &mut w, "bossbar set rmc:a name \"乙\""), "commands.bossbar.set.name.unchanged");
     let red = r#"bossbar set rmc:a name {"text":"乙","color":"red"}"#;
     assert_eq!(ok(&mut g, &mut w, red), said(0, "commands.bossbar.set.name.success([乙])"));
-    assert_eq!(seen(&g).name.0, [("乙".to_string(), Some(0xFF_5555))]);
+    assert_eq!(colored(&seen(&g).name), [("乙".to_string(), Some(0xFF_5555))]);
     assert_eq!(fail(&mut g, &mut w, red), "commands.bossbar.set.name.unchanged");
 }
 
@@ -601,7 +606,7 @@ fn bossbar_survives_save() {
     }
     let before = seen(&g);
     assert_eq!((BAR_COLORS[before.color].0, BAR_STYLES[before.style], before.max, before.value), ("purple", "notched_12", 40, 10), "前提");
-    assert_eq!(before.name.0, [("甲".to_string(), None), ("乙".to_string(), Some(0xFF_5555))], "前提");
+    assert_eq!(colored(&before.name), [("甲".to_string(), None), ("乙".to_string(), Some(0xFF_5555))], "前提");
     let saved = save(&g);
     let (mut g, mut w) = start();
     load(&mut g, &saved);
