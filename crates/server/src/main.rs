@@ -44,9 +44,9 @@ fn main() -> ExitCode {
 }
 
 /// 和客户端默认装的一样：两端的方块、物品要对得上。jar 在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
-/// Java 从 `<目录>/run/` 找（同客户端的仓库根目录）。
+/// Java 从 `<目录>/run/` 找。
 fn mods(dir: &Path) -> Result<Hooks, String> {
-    let java = modload::Java { root: dir.to_path_buf(), ..Default::default() };
+    let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
     let hooks = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[])?;
     // 模组附件里的物品和存档里的写法一样
     sim::hooks::server::set_stack_codec((
