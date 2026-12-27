@@ -67,7 +67,7 @@ impl Guest {
 // net-computers / 开一台电器
 #[test]
 fn 开一台电器() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
     smart_home(&mut server, &mut alice);
@@ -89,7 +89,7 @@ fn 开一台电器() {
 // net-computers / 不在网里的
 #[test]
 fn 不在网里的() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     smart_home(&mut server, &mut alice);
@@ -214,7 +214,7 @@ impl Guest {
 // net-computers / 打一行命令
 #[test]
 fn 打一行命令() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     own_disk(&mut server, &dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
@@ -231,7 +231,7 @@ fn 打一行命令() {
 // net-computers / 两个人看着同一台
 #[test]
 fn 两个人看着同一台() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     own_disk(&mut server, &dir);
     let (mut alice, mut bob) = two(&mut server);
@@ -251,7 +251,7 @@ fn 两个人看着同一台() {
 // net-computers / 口袋电脑
 #[test]
 fn 口袋电脑() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     own_disk(&mut server, &dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
@@ -292,7 +292,7 @@ fn 口袋电脑() {
 // net-computers / 不是他开着的
 #[test]
 fn 不是他开着的() {
-    let dir = TempDir::server("");
+    let dir = TempDir::thick("");
     let mut server = start(&dir);
     own_disk(&mut server, &dir);
     let (mut alice, mut bob) = two(&mut server);

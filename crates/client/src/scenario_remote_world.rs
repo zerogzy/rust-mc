@@ -34,7 +34,7 @@ use crate::scenario_chunk_sync::{POOLS, id};
 pub(crate) const LONG: Duration = Duration::from_secs(60);
 /// 规格「走了一段」：两边最多差这么多。
 const CLOSE: f64 = 0.001;
-/// 逐格比区块时比到哪一层。超平坦的地面是 63，测试放的方块都在 100。
+/// 逐格比区块时比到哪一层。超平坦的地面是 -61，测试放的方块都在 100。
 const COMPARED: i32 = 128;
 
 pub(crate) fn nap() {
@@ -55,6 +55,11 @@ impl TempDir {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
+    }
+
+    /// 同 [`Self::server`]，世界是厚平地（地面 y = 63）：测试里的高度都照它写。
+    pub(crate) fn thick(extra: &str) -> TempDir {
+        TempDir::server(&format!("level-type=rmc:thick_flat\n{extra}"))
     }
 
     /// 专用服务器的目录；`extra` 里写了的键以它为准。创造、和平：和场景无关的人不会摔死、被打死。
@@ -273,8 +278,8 @@ impl Remote {
     fn teleported(&mut self, server: &mut DedicatedServer, to: DVec3) {
         let out = server.execute_console(&format!("tp Alice {:?} {:?} {:?}", to.x, to.y, to.z));
         assert_eq!(there(server), to, "前提：tp 成了：{out:?}");
-        // 超平坦的地面是 63
-        let ground = to.with_y(64.0);
+        // 超平坦的地面是 -61
+        let ground = to.with_y(-60.0);
         self.wait(server, "客户端到了传送的地方，落到地面", |_, r| r.pos().distance(ground) < CLOSE);
         self.settle(server);
         assert!(there(server).distance(ground) < CLOSE, "服务器那边在 {}，应当在 {ground}", there(server));
@@ -305,7 +310,7 @@ impl Remote {
 fn 看到的方块和服务器一样() {
     let (dir, home) = (TempDir::server(""), TempDir::new());
     let mut server = dir.start();
-    let (placed, dug) = ([5, 100, 5], [6, 63, 5]);
+    let (placed, dug) = ([5, 100, 5], [6, -61, 5]);
 
     // 有人在，那里才加载着，才改得了
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
@@ -442,7 +447,7 @@ fn 被传送() {
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
     alice.settle(&mut server);
     // 近处；远处的区块要等服务器重新发
-    for to in [DVec3::new(20.5, 70.0, -10.5), DVec3::new(300.5, 70.0, -200.5)] {
+    for to in [DVec3::new(20.5, -54.0, -10.5), DVec3::new(300.5, -54.0, -200.5)] {
         alice.teleported(&mut server, to);
         // 之后接着自己走，两边还是一致
         alice.walk(&mut server);
@@ -461,7 +466,7 @@ fn 摔下来() {
     assert_eq!(alice.c.game.player.mode, GameMode::Survival, "前提：生存");
     let ground = alice.settle(&mut server);
     let health = |server: &mut DedicatedServer| person(server, |g| g.player.vitals.health).expect("Alice 不在服务器的世界里");
-    assert_eq!((ground.y, health(&mut server)), (64.0, 20.0), "前提：站在地面上，满血");
+    assert_eq!((ground.y, health(&mut server)), (-60.0, 20.0), "前提：站在地面上，满血");
 
     let up = ground + DVec3::Y * 10.0;
     server.execute_console(&format!("tp Alice {:?} {:?} {:?}", up.x, up.y, up.z));
@@ -473,7 +478,7 @@ fn 摔下来() {
         left != 20.0
     });
     assert_eq!(left, 20.0 - 7.0, "从 10 格高落地掉 7 点");
-    assert_eq!(alice.settle(&mut server).y, 64.0);
+    assert_eq!(alice.settle(&mut server).y, -60.0);
 }
 
 // ---------------------------------------------------------------- 离开服务器的世界
@@ -538,7 +543,7 @@ fn 离开再进() {
     let mut server = dir.start();
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
     // 离出生的地方远远的，才看得出不是重新出生
-    alice.teleported(&mut server, DVec3::new(60.5, 70.0, -40.5));
+    alice.teleported(&mut server, DVec3::new(60.5, -54.0, -40.5));
     let left = alice.walk(&mut server);
     alice.leave(&mut server);
 

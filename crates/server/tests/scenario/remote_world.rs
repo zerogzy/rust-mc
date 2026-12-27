@@ -234,7 +234,7 @@ fn 进来就告诉他在哪() {
     assert_told(&mut server, &alice);
     // 落脚以后才说，不是等地形时占位的半空
     assert!(on(&mut server, "Alice", |g| g.spawned), "已经落脚");
-    assert_eq!(at(&mut server, &alice).y, 64.0, "超平坦的地面是 63，人站在上面");
+    assert_eq!(at(&mut server, &alice).y, -60.0, "超平坦的地面是 -61，人站在上面");
 
     // 回了执，没报也没动：不再传送
     alice.accept();
@@ -351,7 +351,7 @@ fn 摔十格掉七点血() {
     let (mut alice, home) = enter(&mut server, "Alice");
     let health = |server: &mut DedicatedServer| on(server, "Alice", |g| g.player.vitals.health);
     assert_eq!(on(&mut server, "Alice", |g| g.player.mode), GameMode::Survival, "前提：生存");
-    assert_eq!((home.y, health(&mut server)), (64.0, 20.0), "前提：站在地面上，满血");
+    assert_eq!((home.y, health(&mut server)), (-60.0, 20.0), "前提：站在地面上，满血");
 
     let up = home + DVec3::Y * 10.0;
     on(&mut server, "Alice", |g| g.teleport(up.x, Some(up.y), up.z));
@@ -359,7 +359,7 @@ fn 摔十格掉七点血() {
     assert_told(&mut server, &alice);
     alice.accept();
     // 一次落不到底：落差要攒起来
-    for y in [72.0, 69.0, 66.0] {
+    for y in [-52.0, -55.0, -58.0] {
         let pos = up.with_y(y);
         alice.walk(pos, false);
         wait(&mut server, &mut alice, "跟着往下落", |s, c| at(s, c) == pos);

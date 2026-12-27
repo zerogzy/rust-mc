@@ -1,5 +1,5 @@
 //! 场景测试：生成器和世界预设的登记（openspec 变更 vanilla-terrain，specs/world-generator/spec.md 的「注册生成器和世界预设」
-//! 「现有两种世界不变」，一个场景一个测试）。
+//! 「超平坦照原版」「厚平地和真实地球不变」，一个场景一个测试；后两条是变更 flat-vanilla 写的）。
 //!
 //! 这里直接用 [`Registry`]，不经过模组的登记入口。「真实地球的代码」在 mods/real_earth/tests/integration/terrain_unchanged.rs。
 
@@ -124,26 +124,79 @@ fn preset_with_unknown_generator_is_an_error() {
     }
 }
 
-// ---------------- 现有两种世界不变 ----------------
+// ---------------- 超平坦、厚平地 ----------------
 
-/// world-generator / 现有两种世界不变 / 超平坦
-#[test]
-fn flat_blocks() {
-    let t = create(&Registry::builtin(), "minecraft:flat", None);
+/// 逐层核对两个区块，每一层只能有一种方块。
+fn check_layers(t: &Terrain, want: impl Fn(i32) -> &'static str) {
     for (cx, cz) in [(0, 0), (-3, 7)] {
         let c = t.column(cx, cz, 0).expect("超平坦不用等数据");
         for y in t.height().ys() {
-            let want = match y {
-                0 => "minecraft:bedrock",
-                1..=59 => "minecraft:stone",
-                60..=62 => "minecraft:dirt",
-                63 => "minecraft:grass_block",
-                _ => "minecraft:air",
-            };
             // 一层只能有一种方块，再看它叫什么
             let first = c.get(0, y, 0);
             assert!((0..256).all(|i| c.get(i % 16, y, i / 16) == first), "区块 ({cx}, {cz}) 的 y = {y} 不是一种方块");
-            assert_eq!(name_of(first), want, "区块 ({cx}, {cz}) 的 y = {y}");
+            assert_eq!(name_of(first), want(y), "区块 ({cx}, {cz}) 的 y = {y}");
         }
     }
+}
+
+/// world-generator / 厚平地和真实地球不变 / 厚平地
+#[test]
+fn flat_blocks() {
+    let t = create(&Registry::builtin(), "rmc:thick_flat", None);
+    assert_eq!((t.height().min_y(), t.height().height()), (0, 2048));
+    check_layers(&t, |y| match y {
+        0 => "minecraft:bedrock",
+        1..=59 => "minecraft:stone",
+        60..=62 => "minecraft:dirt",
+        63 => "minecraft:grass_block",
+        _ => "minecraft:air",
+    });
+}
+
+/// 用这些层建超平坦，别的照默认的预设。
+fn flat_with(layers: serde_json::Value) -> Result<Terrain, String> {
+    let r = Registry::builtin();
+    let mut p = r.preset("minecraft:flat").expect("自带的预设").clone();
+    p.overworld.settings["settings"]["layers"] = layers;
+    let generated = Default::default();
+    let ctx = GeneratorContext { seed: 12345, settings: &p.overworld.settings, dimension: &p.overworld.dimension, jar: None, bare: &[], generated: &generated, table: None, biome_tags: &Default::default(), packs: &[] };
+    r.create(p.id, p.overworld.clone(), &ctx)
+}
+
+/// world-generator / 超平坦照原版 / 默认的层
+#[test]
+fn vanilla_flat_layers() {
+    let t = create(&Registry::builtin(), "minecraft:flat", None);
+    assert_eq!((t.height().min_y(), t.height().height()), (-64, 384));
+    check_layers(&t, |y| match y {
+        -64 => "minecraft:bedrock",
+        -63 | -62 => "minecraft:dirt",
+        -61 => "minecraft:grass_block",
+        _ => "minecraft:air",
+    });
+    // 远景的地面和近处的方块接得上
+    let g = t.grounds(0, 0, 1, 1).expect("超平坦不用等数据")[0];
+    assert_eq!((g.top, name_of(g.id).as_str(), name_of(g.fill).as_str()), (-61, "minecraft:grass_block", "minecraft:dirt"));
+    assert!(g.water < g.top, "超平坦没有水面：{}", g.water);
+}
+
+/// world-generator / 超平坦照原版 / 设置里的层
+#[test]
+fn flat_layers_come_from_settings() {
+    // 20 层：跨过一个区段
+    let t = flat_with(json!([{ "block": "minecraft:stone", "height": 17 }, { "block": "minecraft:sand", "height": 3 }])).expect("层都认得");
+    check_layers(&t, |y| match y {
+        ..=-48 => "minecraft:stone",
+        -47..=-45 => "minecraft:sand",
+        _ => "minecraft:air",
+    });
+}
+
+/// world-generator / 超平坦照原版 / 不对的层
+#[test]
+fn bad_flat_layers_are_errors() {
+    let e = flat_with(json!([{ "block": "nobody:block", "height": 1 }])).err().expect("不认识的方块要报错");
+    assert!(e.contains("nobody:block"), "报错里没有方块名：{e}");
+    let e = flat_with(json!([{ "block": "minecraft:stone", "height": 385 }])).err().expect("比世界还高要报错");
+    assert!(e.contains("385"), "报错里没有层数：{e}");
 }
