@@ -358,6 +358,17 @@ impl Shot {
     pub fn replica(id: u32, pos: DVec3, item: BlockId) -> Shot {
         Shot { id, pos, old: pos, vel: DVec3::ZERO, item, kind: Kind::Cow, hatch: true, age: 0 }
     }
+
+    /// 飞一步，两端都用。返回撞上方块或世界边界没有。
+    pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
+        self.old = self.pos;
+        let to = self.pos + self.vel;
+        let wall = collide::raycast(w, self.pos, to);
+        let wall = border.clip(self.pos, wall.unwrap_or(to)).or(wall);
+        self.pos = wall.unwrap_or(to);
+        self.vel = self.vel * 0.99 - DVec3::Y * 0.03;
+        wall.is_some()
+    }
 }
 
 /// 一个玩家这一刻的样子，连同世界的时间和天气（同一刻的各个玩家这几项都一样）。
@@ -1663,16 +1674,12 @@ impl Mobs {
         let mut k = 0;
         while k < self.shots.len() {
             let mut s = self.shots[k];
-            s.old = s.pos;
             s.age += 1;
-            let to = s.pos + s.vel;
-            let wall = collide::raycast(w, s.pos, to);
-            let wall = self.border.clip(s.pos, wall.unwrap_or(to)).or(wall);
-            let end = wall.unwrap_or(to);
-            let mut gone = wall.is_some() || s.age > 400 || s.pos.y < w.height().void();
+            let wall = s.fly(w, &self.border);
+            let mut gone = wall || s.age > 400 || s.old.y < w.height().void();
             let mut struck = None;
-            self.grid.near(s.pos, 4.0, |j| {
-                if struck.is_none() && s.age > 2 && self.list.get(j).is_some_and(|m| m.alive() && (s.hatch || m.kind != s.kind) && m.bbox().inflate(DVec3::splat(0.3)).intersects_segment(s.pos, end)) {
+            self.grid.near(s.old, 4.0, |j| {
+                if struck.is_none() && s.age > 2 && self.list.get(j).is_some_and(|m| m.alive() && (s.hatch || m.kind != s.kind) && m.bbox().inflate(DVec3::splat(0.3)).intersects_segment(s.old, s.pos)) {
                     struck = Some(j);
                 }
             });
@@ -1680,16 +1687,14 @@ impl Mobs {
                 gone = true;
                 if !s.hatch {
                     // 刨起来的土块
-                    self.hurt_from(w.0, j, 1.0, Cause::Mob(s.kind), 0, Some(s.pos), 0.2);
+                    self.hurt_from(w.0, j, 1.0, Cause::Mob(s.kind), 0, Some(s.old), 0.2);
                 }
             } else if !s.hatch
-                && let Some(p) = nearest(&self.players, s.pos, |p| p.prey && p.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.pos, end))
+                && let Some(p) = nearest(&self.players, s.old, |p| p.prey && p.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.old, s.pos))
             {
                 gone = true;
-                self.out.hits.push((s.kind, 1.0, s.pos, p.who));
+                self.out.hits.push((s.kind, 1.0, s.old, p.who));
             }
-            s.pos = end;
-            s.vel = s.vel * 0.99 - DVec3::Y * 0.03;
             if gone {
                 // ThrownEgg：八分之一孵一只，其中三十二分之一孵四只
                 if s.hatch && self.exts.iter().all(|x| x.hatches(s.kind)) && self.n(8) == 0 {

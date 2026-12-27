@@ -367,6 +367,7 @@ impl World {
         let Level { game, edit, round, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects_of(game, round, edit);
+        self.server.foresee(game, round.ran, edit);
         self.server.send(game);
         self.server.send_positions(game);
         self.send_chunks(true);

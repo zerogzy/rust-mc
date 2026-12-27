@@ -193,7 +193,7 @@ impl Track {
     /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2），照原版取整，头也在里面
     /// （openspec 变更 net-vanilla-precision）；单人的不编码，发绝对的，一位不差。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
-        let stale = self.since >= RESYNC;
+        let stale = self.is_stale();
         let from = Pose { pos: self.pos.to_array(), turn: self.turn };
         let still = if to.is_memory_connection() {
             (self.pos, self.turn) == (pos, turn)
@@ -207,9 +207,44 @@ impl Track {
         if (self.path.len() as u32) < every && !hurry && !stale {
             return false;
         }
+        self.ship(id, pos, turn, on_ground, false, to);
+        true
+    }
+
+    /// 上次告诉他的就是这里。
+    pub(super) fn is_at(&self, pos: DVec3, on_ground: bool) -> bool {
+        (self.pos, self.on_ground) == (pos, on_ground)
+    }
+
+    /// 动得值得说，照 `ServerEntity.TOLERANCE_LEVEL_POSITION`：停下来以前每刻只挪一点点的不算。
+    pub(super) fn has_moved(&self, pos: DVec3, on_ground: bool) -> bool {
+        self.pos.distance_squared(pos) >= 7.6293945E-6 || self.on_ground != on_ground
+    }
+
+    /// 太久没说了。
+    pub(super) fn is_stale(&self) -> bool {
+        self.since >= RESYNC
+    }
+
+    /// 不管变没变都发，只发现在的，一位不差：客户端从这里自己往前算。
+    pub(super) fn put(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
+        self.path.clear();
+        self.path.push(PositionStep { position: pos.to_array(), tick_offset: 1 });
+        self.ship(id, pos, turn, on_ground, true, to);
+    }
+
+    /// 攒着的路发出去，最后一步就是 `pos`。`exact` = 不取整，头不带在里面。
+    fn ship(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, exact: bool, to: &ConnectionHandle) {
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
         let path = std::mem::take(&mut self.path);
-        let head = self.is_head_turned().then(|| pack(self.head[1]));
-        let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::near(id, from, &path, turn, head, on_ground) };
+        let head = (!exact && self.is_head_turned()).then(|| pack(self.head[1]));
+        let short = if self.is_stale() || to.is_memory_connection() {
+            None
+        } else if exact {
+            ClientboundEntityMove::between(id, from, &path, turn, on_ground)
+        } else {
+            ClientboundEntityMove::near(id, from, &path, turn, head, on_ground)
+        };
         let mut told = self.head[0];
         let _ = if let Some(short) = short {
             if head.is_some() {
@@ -222,7 +257,6 @@ impl Track {
             to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
         };
         *self = Track { head: [told, self.head[1]], ..Track::new(pos, turn, on_ground) };
-        true
     }
 
     /// 轮到发了，移动的包里又没带上头的：返回头朝哪，写进状态（[`HEAD`]）。
