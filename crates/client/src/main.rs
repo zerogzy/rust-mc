@@ -70,6 +70,8 @@ mod testkit;
 #[cfg(test)]
 mod scenario_world_rules;
 #[cfg(test)]
+mod scenario_net_hud;
+#[cfg(test)]
 mod scenario_tick_rate;
 #[cfg(test)]
 mod ui_stage;
@@ -1914,11 +1916,11 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             if g.sidebar.0 != self.camera.game.ticks {
                 let game = &self.camera.game;
-                g.sidebar = (game.ticks, game.cmd.engine.sidebar());
-                g.bars.set(game.cmd.engine.boss_bars());
+                g.sidebar = (game.ticks, self.camera.replica.hud.board.sidebar(&game.cmd.me.name));
+                g.bars.set(self.camera.replica.hud.bars.iter());
                 g.bars.points = game.cmd.engine.waypoints(&game.lv, &game.player, &game.mobs, game.ride);
             }
-            g.toasts.add(self.camera.game.cmd.engine.take_toasts());
+            g.toasts.add(std::mem::take(&mut self.camera.replica.hud.toasts));
             for s in g.toasts.update() {
                 self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
             }

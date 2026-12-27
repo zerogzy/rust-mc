@@ -26,7 +26,7 @@ pub struct Position {
     wall: bool,
     since: u32,
     /// 照做过的最后一次传送、报到第几个（`ServerboundWalk`）。
-    teleport: i32,
+    pub teleport: i32,
     seq: i32,
     keys: Keys,
     sprinting: bool,

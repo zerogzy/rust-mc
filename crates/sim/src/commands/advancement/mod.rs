@@ -149,6 +149,8 @@ impl Book {
 /// 右上角弹出的一条。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
+    /// 是哪个进度。
+    pub id: String,
     pub icon: Slot,
     pub title: String,
     pub frame: Frame,
@@ -438,7 +440,7 @@ impl Ctx<'_> {
             let book = self.cmds.lib.advancements.clone();
             let Some(a) = book.all.get(&id).filter(|a| book.tree.contains_key(&id) && a.done(self.cmds.progress.got.get(&id))) else { continue };
             if let Some(d) = a.display.as_ref().filter(|d| d.toast) {
-                let toast = Toast { icon: d.icon, title: self.plain(&d.title), frame: d.frame };
+                let toast = Toast { id: id.clone(), icon: d.icon, title: self.plain(&d.title), frame: d.frame };
                 self.cmds.progress.toasts.push(toast);
             }
         }

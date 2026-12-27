@@ -788,3 +788,26 @@ fn 冻结以后才进来() {
     let (a, b) = times(&server, &alice);
     assert_eq!(a, b);
 }
+
+// ---------------------------------------------------------------- 世界边界
+
+// net-hud / 世界边界发给客户端 / 联机时被挡住
+#[test]
+fn 边界挡住自己() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let from = alice.settle(&mut server);
+    server.execute_console(&format!("worldborder center {} {}", from.x, from.z));
+    // 他站在一格正中，这么宽四条边都落在整格上：墙是往外取整的
+    server.execute_console("worldborder set 9");
+    alice.wait(&mut server, "边界到了", |_, r| r.c.game.lv.border.size() == 9.0);
+    let told = alice.c.replica.position.teleport;
+    alice.c.act(Act::Forward, true);
+    (0..60).for_each(|_| alice.frame(&mut server));
+    let at = alice.pos();
+    let away = (at - from).abs().max_element();
+    assert!((3.0..5.0).contains(&away), "走到边上停下，走了 {away}");
+    assert!(alice.c.game.lv.border.bounds().has(at.x, at.z), "还在里面：{at}");
+    assert_eq!(alice.c.replica.position.teleport, told, "没有被拉回");
+}

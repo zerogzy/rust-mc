@@ -141,7 +141,7 @@ mod tests {
     use super::*;
 
     fn toast(frame: Frame) -> Toast {
-        Toast { icon: None, title: "x".into(), frame }
+        Toast { id: String::new(), icon: None, title: "x".into(), frame }
     }
 
     /// 能力 advancements / 完成时 / 右上角的提示：600 毫秒滑出来（进度取平方），停 5 秒，再 600 毫秒收回去
