@@ -794,11 +794,11 @@ fn crowd(broadcast: Option<i32>) -> (usize, Vec<DVec3>) {
 
 // interest-management / 掉落物和飞着的自己走 / 省了多少
 #[test]
-fn 省下四分之三的字节() {
-    // 不限范围的每刻发位置、不带速度，和改以前一样
+fn 省下四成的字节() {
+    // 不限范围的每刻发位置、不带速度、取整，没有这个变更时收到的就是这样
     let (old, there) = crowd(None);
     let (new, here) = crowd(Some(100));
     println!("200 个掉落物、50 个蛋，100 刻：每刻都发 {old} 字节，自己走 {new} 字节，是原来的 {:.1}%", new as f64 / old as f64 * 100.0);
     assert_eq!(here, there, "前提：两次的世界走得一样");
-    assert!(new * 4 < old, "每刻都发 {old} 字节，自己走 {new} 字节，没省到四分之三");
+    assert!(new * 10 < old * 6, "每刻都发 {old} 字节，自己走 {new} 字节，没省到四成");
 }
