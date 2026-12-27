@@ -1,0 +1,619 @@
+//! 场景测试：compat-bridge-players（openspec 变更 bridge-players，specs/compat-bridge-players/spec.md）。
+//!
+//! 单独成一个程序：JVM 和全局注册表一个进程只能装一次，这里共用的世界装的是 `rmc_test_players`，和别的 `scenario_compat_bridge*` 不同。
+//!
+//! 桥只从引擎的 `Game` 知道现在办的是谁的事，所以这里是真的 `game::Game`：甲坐 0 号位，乙后进来，右键、起来、点格子、关界面都走
+//! `Game::act`，走刻是没有宿主的 `Game::tick_all`（和专用服务器一样）。打开界面照 `server::action::opened`（[`Party::tick`]）。
+//! 不经过网络，"谁的客户端收到"看消息写的收件人。
+//!
+//! 测试模组说的话的写法见它的 `PlayersMod.java`：玩家对象写成 `p3`、菜单写成 `m2`，同一个对象总是同一个号。
+
+mod common;
+
+use common::{Started, said, shared};
+use game::access::{EditWorld, Sight, edit};
+use game::interact::Event;
+use game::menu::{ContainerInput, SlotRef};
+use game::{Action, Game, NoHost, Someone};
+use glam::{DVec3, IVec3};
+use sim::Blocks;
+use sim::collide::BlockHit;
+use sim::commands::Me;
+use sim::hooks::{But, LevelLoad, LevelUnload, PayloadTarget};
+use sim::item::{Slot, Stack};
+use sim::mob::PLAYER;
+use sim::player::{GameMode, Keys, Player};
+use std::collections::HashMap;
+use world::blocks::reg;
+use world::log::Capture;
+use world::{AIR, BlockId, STONE};
+
+/// 测试模组的 modId。
+const MOD: &str = "rmc_test_players";
+
+/// 甲、乙站的地方，隔得远，不互相挤。
+const JIA: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+const YI: DVec3 = DVec3::new(8.5, 64.0, 0.5);
+
+/// 测试方块放的格子，两个人都够得着的在中间。
+const MIDDLE: IVec3 = IVec3::new(4, 64, 3);
+const NEAR_JIA: IVec3 = IVec3::new(1, 64, -2);
+const NEAR_YI: IVec3 = IVec3::new(7, 64, -2);
+const STOOL_JIA: IVec3 = IVec3::new(0, 64, 3);
+const STOOL_YI: IVec3 = IVec3::new(8, 64, 3);
+
+// ---------------- 世界和人 ----------------
+
+/// y < 64 是石头，改过的格子记在表里。
+#[derive(Default)]
+struct Flat(HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Flat {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.extend(list.iter().copied());
+        !list.is_empty()
+    }
+}
+
+fn stack(name: &str, n: u8) -> Slot {
+    Some(Stack::named(name, n).unwrap_or_else(|| panic!("注册表里没有物品 {name}")))
+}
+
+/// 一局游戏，甲、乙都在场，已经一起走过一刻。建的时候触发世界打开，丢掉时触发世界关闭，一个测试留下的东西不带进下一个。
+struct Party {
+    g: Game,
+    w: Flat,
+    yi: u32,
+}
+
+impl Party {
+    fn new(s: &Started) -> Self {
+        s.hooks.clear_payloads();
+        let mut g = Game::new(JIA, GameMode::Survival);
+        g.lv.set_hooks(s.hooks.clone());
+        g.mobs.set_hooks(s.hooks.clone());
+        g.player.on_ground = true;
+        g.spawned = true;
+        g.inv = Default::default();
+        g.set_me(Me::new("甲", 1));
+        let w = Flat::default();
+        g.lv.fire_world::<LevelLoad>(&Sight(&w), |level| LevelLoad { level });
+        let mut p = Self { g, w, yi: 0 };
+        p.yi = p.join("乙", 2, YI);
+        p.tick();
+        p
+    }
+
+    /// 进来一个人，已经落了脚。
+    fn join(&mut self, name: &str, uuid: u128, pos: DVec3) -> u32 {
+        let mut s = Someone::new(Me::new(name, uuid), GameMode::Survival);
+        s.player = Player::new(pos, GameMode::Survival);
+        s.player.on_ground = true;
+        s.spawned = true;
+        self.g.join(s)
+    }
+
+    /// 换到这个人身上做点什么；他得在场。
+    #[track_caller]
+    fn on<R>(&mut self, id: u32, f: impl FnOnce(&mut Game, &mut Flat) -> R) -> R {
+        let Self { g, w, .. } = self;
+        g.as_player(id, |g| f(g, w)).unwrap_or_else(|| panic!("{id} 应在场"))
+    }
+
+    /// 所有人一起走一刻，再照 `server::action::opened` 打开这一刻里点开的界面。
+    fn tick(&mut self) {
+        let round = self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
+        for (id, t) in &round.people {
+            for e in &t.events {
+                let Event::Open(menu) = e else { continue };
+                self.on(*id, |g, w| {
+                    let p = menu.pos();
+                    let state = w.block(p.x, p.y, p.z);
+                    if g.menu.id != 0 {
+                        g.close_container(w);
+                    }
+                    g.open_menu(*menu, state, w);
+                });
+            }
+        }
+    }
+
+    fn ticks(&mut self, n: u32) {
+        for _ in 0..n {
+            self.tick();
+        }
+    }
+
+    /// 在 `p` 放上测试模组的方块 `name`。
+    fn set(&mut self, p: IVec3, name: &str) {
+        let b = reg().parse(&format!("{MOD}:{name}")).unwrap_or_else(|| panic!("注册表里没有方块 {name}"));
+        edit(&mut self.w, &mut self.g.lv, |e| e.set(p, b));
+        assert_eq!(self.w.block(p.x, p.y, p.z), b, "前提：{p} 应已放上 {name}");
+    }
+
+    /// 主手换成 `held`（None 是空手），对着 `p` 的顶面右键一次。
+    fn click(&mut self, id: u32, p: IVec3, held: Option<&str>) {
+        self.on(id, |g, w| {
+            let k = g.inv.selected;
+            g.inv.items[k] = held.and_then(|n| stack(n, 1));
+            let hit = BlockHit { pos: p, normal: IVec3::Y, point: p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
+            g.act(Action::UseItemOn { hit }, w);
+        });
+    }
+
+    /// 点一次，返回模组说的话。
+    fn ask(&mut self, id: u32, p: IVec3, held: Option<&str>) -> Vec<String> {
+        let log = Capture::start();
+        self.click(id, p, held);
+        said(&log.lines())
+    }
+
+    /// 坐着的人按着、松开潜行键。坐着时按潜行是下来，不算潜行。
+    fn sneak(&mut self, id: u32, shift: bool) {
+        let keys = Keys { shift, ..Default::default() };
+        self.on(id, |g, w| g.act(Action::PlayerInput { keys, aim: None, shift: false, carry: false, look: None }, w));
+    }
+
+    /// 他坐着哪个模组实体。
+    fn vehicle(&mut self, id: u32) -> Option<i32> {
+        self.on(id, |g, _| g.seat.and_then(|s| s.entity))
+    }
+
+    /// 空手右键 `p` 的柜子，过一刻应开着它。返回模组说的菜单和玩家对象，像 `m2 p3`。
+    #[track_caller]
+    fn open(&mut self, id: u32, p: IVec3) -> String {
+        let log = Capture::start();
+        self.click(id, p, None);
+        self.tick();
+        let at = self.on(id, |g, _| g.menu.menu.filter(|_| g.menu.logic().is_some()).map(|m| m.pos()));
+        assert_eq!(at, Some(p), "应开着 {p} 的柜子，模组说：{:?}，日志：{:#?}", said(&log.lines()), log.lines());
+        let lines = said(&log.lines());
+        assert_eq!(lines.len(), 1, "只该造一个菜单：{lines:?}");
+        lines[0].strip_prefix("open ").unwrap_or_else(|| panic!("应说打开了：{lines:?}")).to_string()
+    }
+
+    fn is_open(&mut self, id: u32) -> bool {
+        self.on(id, |g, _| g.menu.menu.is_some())
+    }
+
+    fn close(&mut self, id: u32) {
+        self.on(id, |g, w| {
+            let container_id = g.menu.id;
+            g.act(Action::ContainerClose { container_id }, w);
+        });
+    }
+
+    /// 点他开着的柜子的第 `k` 格。
+    fn slot(&mut self, id: u32, k: usize, input: ContainerInput) {
+        self.on(id, |g, w| {
+            let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Box(k)).unwrap_or_else(|| panic!("界面里应有柜子的第 {k} 格")) as i16;
+            let container_id = g.menu.id;
+            g.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input }, w);
+        });
+    }
+
+    /// 柜子 `p` 的第 `i` 格换成 `s`。
+    fn put(&mut self, p: IVec3, i: usize, s: Slot) {
+        edit(&mut self.w, &mut self.g.lv, |e| {
+            e.entity(p).items[i] = s;
+            e.inventory_changed(p);
+        });
+    }
+
+    /// 柜子 `p` 里的东西。
+    fn cabinet(&self, p: IVec3) -> Vec<Stack> {
+        self.g.lv.entities.get(&p).unwrap_or_else(|| panic!("{p} 应有方块实体")).items.iter().flatten().copied().collect()
+    }
+
+    /// 他物品栏里的东西。
+    fn bag(&mut self, id: u32) -> Vec<Stack> {
+        self.on(id, |g, _| g.inv.items.iter().flatten().copied().collect())
+    }
+
+    /// 取走发往客户端的：给谁，客户端的处理器说了什么。
+    fn sent(&mut self) -> Vec<(PayloadTarget, Vec<String>)> {
+        let hooks = self.g.lv.hooks.clone();
+        let mut out = Vec::new();
+        for (kind, to, value) in hooks.take_payloads_to_client() {
+            let log = Capture::start();
+            hooks.handle_client_payload(kind, &value);
+            out.push((to, said(&log.lines())));
+        }
+        out
+    }
+}
+
+impl Drop for Party {
+    fn drop(&mut self) {
+        let Self { g, w, .. } = self;
+        g.lv.fire_world::<LevelUnload>(&Sight(&*w), |level| LevelUnload { level });
+        g.lv.hooks.clear_payloads();
+    }
+}
+
+/// 右键 marker 时监听、方块回调说的。
+#[derive(Debug, PartialEq)]
+struct Clicked {
+    /// 监听拿到的玩家对象。
+    who: String,
+    pos: DVec3,
+    held: String,
+    riding: bool,
+    menu: bool,
+    /// 方块回调拿到的玩家对象和手上的东西。
+    block: String,
+}
+
+/// 右键 [`MIDDLE`] 的 marker。
+#[track_caller]
+fn mark(p: &mut Party, id: u32, held: &str) -> Clicked {
+    let lines = p.ask(id, MIDDLE, Some(held));
+    let [listener, block] = &lines[..] else { panic!("监听、方块回调应各说一句：{lines:?}") };
+    let v: Vec<&str> = listener.split(' ').collect();
+    let &["click", who, x, y, z, held, riding, menu] = &v[..] else { panic!("看不懂：{listener}") };
+    let num = |s: &str| s.parse::<f64>().unwrap_or_else(|_| panic!("不是数：{listener}"));
+    Clicked {
+        who: who.to_string(),
+        pos: DVec3::new(num(x), num(y), num(z)),
+        held: held.to_string(),
+        riding: riding == "riding=true",
+        menu: menu == "menu=true",
+        block: block.strip_prefix("block ").unwrap_or_else(|| panic!("看不懂：{block}")).to_string(),
+    }
+}
+
+/// 没坐着、没开着菜单的人在 `pos` 手拿 `held` 点一下应看到的。
+fn plain(who: &str, pos: DVec3, held: &str) -> Clicked {
+    let held = format!("minecraft:{held}");
+    Clicked { who: who.to_string(), pos, block: format!("{who} {held}"), held, riding: false, menu: false }
+}
+
+// ---------------- 各是各的玩家对象 ----------------
+
+// compat-bridge-players / 各是各的玩家对象 / 两个人各点一次
+#[test]
+fn everyone_keeps_their_own_player_object() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let first = [mark(&mut p, PLAYER, "stick"), mark(&mut p, yi, "bowl")];
+    let (a, b) = (first[0].who.clone(), first[1].who.clone());
+    assert_ne!(a, b, "两个人不是同一个对象");
+    let want = [plain(&a, JIA, "stick"), plain(&b, YI, "bowl")];
+    assert_eq!(first, want, "位置、手上的东西各是各的");
+    assert_eq!([mark(&mut p, PLAYER, "stick"), mark(&mut p, yi, "bowl")], want, "再各点一次，还是原来的对象");
+    // 走过几刻也不换
+    p.ticks(3);
+    assert_eq!([mark(&mut p, yi, "bowl"), mark(&mut p, PLAYER, "stick")], [plain(&b, YI, "bowl"), plain(&a, JIA, "stick")]);
+}
+
+// compat-bridge-players / 各是各的玩家对象（没有单独的场景，需求里写着"网络包拿到的 SHALL 是谁的对象，读到的位置、手上的东西是他的"）
+#[test]
+fn a_payload_handler_gets_the_sender() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let (a, b) = (mark(&mut p, PLAYER, "stick").who, mark(&mut p, yi, "bowl").who);
+    let kind = s.hooks.payload_types().iter().position(|t| t.name.to_string() == "rmc_test_players:poke").expect("消息表里应有 poke");
+    // 从字节解出来，像联机时收到的
+    let poke = (s.hooks.payload_types()[kind].decode)(&[5]).unwrap_or_else(|e| panic!("poke 解不开：{e}"));
+    for (id, name, want) in [(yi, "乙", format!("poke {b} 5 8.5 minecraft:bowl")), (PLAYER, "甲", format!("poke {a} 5 0.5 minecraft:stick"))] {
+        let log = Capture::start();
+        p.on(id, |g, w| g.payload(kind, &poke, name, w));
+        assert_eq!(said(&log.lines()), [want]);
+        assert_eq!(p.sent(), [(PayloadTarget::Player(name.into()), vec!["note 6".to_string()])], "回的给发来的 {name}");
+    }
+}
+
+// compat-bridge-players / 各是各的玩家对象 / 走了再来
+//
+// 乙走的时候坐着、开着柜子，都没来得及收拾（服务器的 `leave` 会先关界面，这里直接走）。
+#[test]
+fn a_newcomer_with_the_same_id_is_someone_else() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let (a, b) = (mark(&mut p, PLAYER, "stick").who, mark(&mut p, yi, "stick").who);
+    p.set(STOOL_YI, "stool");
+    p.set(NEAR_YI, "cabinet");
+    p.click(yi, STOOL_YI, None);
+    p.tick();
+    p.open(yi, NEAR_YI);
+    let busy = mark(&mut p, yi, "stick");
+    assert_eq!((busy.who.as_str(), busy.riding, busy.menu), (b.as_str(), true, true), "前提：乙坐着、开着柜子");
+
+    p.g.leave(yi).expect("乙应在场");
+    let bing = p.join("丙", 3, YI);
+    assert_eq!(bing, yi, "前提：丙用了乙的编号");
+    let c = mark(&mut p, bing, "bowl");
+    assert!(c.who != a && c.who != b, "丙是新的对象，拿到的是 {}，甲 {a}、乙 {b}", c.who);
+    assert_eq!(c, plain(&c.who, YI, "bowl"), "丙没坐着、没开着菜单，位置是自己的");
+    assert_eq!((p.vehicle(bing), p.is_open(bing)), (None, false));
+    p.ticks(3);
+    assert_eq!(mark(&mut p, bing, "bowl"), plain(&c.who, YI, "bowl"), "过几刻也是");
+    assert_eq!(mark(&mut p, PLAYER, "stick"), plain(&a, JIA, "stick"), "甲没变");
+    assert_eq!(p.ask(PLAYER, STOOL_YI, Some("stick")), ["seats=0 passengers=0"], "乙坐的椅子空了，没有留下实体");
+}
+
+// compat-bridge-players / 各是各的玩家对象（没有单独的场景，需求里写着"人离开以后他的对象 SHALL 不再用"：发给旧对象的不给后来的人）
+#[test]
+fn nothing_goes_to_someone_who_left() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "bell");
+    assert_eq!(p.ask(yi, MIDDLE, Some("stick")).len(), 1, "前提：记下了乙");
+    p.g.leave(yi).expect("乙应在场");
+    let bing = p.join("丙", 3, YI);
+    assert_eq!(bing, yi, "前提：丙用了乙的编号");
+    p.tick();
+    for id in [PLAYER, bing] {
+        p.click(id, MIDDLE, Some("bowl"));
+        let sent = p.sent();
+        assert!(sent.is_empty(), "{id} 点的，乙走了就不发：{sent:?}");
+    }
+}
+
+// ---------------- 各坐各的 ----------------
+
+/// 甲、乙各坐一把，过 5 刻，`up` 起来，再过 2 刻。
+fn two_stools(p: &mut Party, up: u32, other: u32) {
+    let stool = |id| if id == PLAYER { STOOL_JIA } else { STOOL_YI };
+    p.set(STOOL_JIA, "stool");
+    p.set(STOOL_YI, "stool");
+    p.click(PLAYER, STOOL_JIA, None);
+    p.click(p.yi, STOOL_YI, None);
+    p.ticks(5);
+    let (his, others) = (p.vehicle(up), p.vehicle(other));
+    assert!(his.is_some() && others.is_some() && his != others, "过 5 刻都还坐着，各坐各的：{his:?}、{others:?}");
+
+    p.sneak(up, true);
+    p.tick();
+    p.sneak(up, false);
+    assert_eq!((p.vehicle(up), p.vehicle(other)), (None, others), "起来的只有一个");
+    p.ticks(2);
+    assert_eq!((p.vehicle(up), p.vehicle(other)), (None, others), "另一个还坐着原来的");
+    assert_eq!(p.ask(up, stool(up), Some("stick")), ["seats=0 passengers=0"], "起来的那把，实体没了");
+    assert_eq!(p.ask(up, stool(other), Some("stick")), ["seats=1 passengers=1"], "另一把的实体还在，坐着一个人");
+}
+
+// compat-bridge-players / 各坐各的 / 两把椅子
+#[test]
+fn getting_up_leaves_the_other_one_seated() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    two_stools(&mut p, PLAYER, yi);
+}
+
+// compat-bridge-players / 各坐各的 / 两把椅子（后进来的那个起来）
+#[test]
+fn the_second_player_getting_up_leaves_the_first_seated() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    two_stools(&mut p, yi, PLAYER);
+}
+
+// ---------------- 各开各的菜单 ----------------
+
+/// `first` 开着 `at.0` 的柜子，`second` 开着 `at.1` 的（可以是同一个），`first` 关上他的；`second` 的那个里有 7 根木棍。
+fn close_one(p: &mut Party, (first, second): (u32, u32), at: (IVec3, IVec3)) {
+    p.put(at.1, 0, stack("stick", 7));
+    let mine = p.open(first, at.0);
+    let theirs = p.open(second, at.1);
+    let word = |s: &str, k: usize| s.split(' ').nth(k).unwrap_or_else(|| panic!("看不懂：{s}")).to_string();
+    assert!(word(&mine, 0) != word(&theirs, 0) && word(&mine, 1) != word(&theirs, 1), "各有各的菜单和玩家对象：{mine}、{theirs}");
+
+    let log = Capture::start();
+    p.close(first);
+    p.ticks(3);
+    assert_eq!(said(&log.lines()), [format!("removed {mine}")], "关上的收到一次，给的是他自己；另一个没收到");
+    assert_eq!((p.is_open(first), p.is_open(second)), (false, true));
+
+    let others = if at.0 == at.1 { Vec::new() } else { p.cabinet(at.0) };
+    p.slot(second, 0, ContainerInput::QuickMove);
+    assert_eq!((p.cabinet(at.1), p.bag(second)), (vec![], vec![stack("stick", 7).unwrap()]), "Shift 点击照常搬到自己身上");
+    assert!(p.bag(first).is_empty(), "没有搬到关上的人身上");
+    if at.0 != at.1 {
+        assert_eq!(p.cabinet(at.0), others, "关上的那个柜子没动");
+    }
+
+    p.close(second);
+    p.tick();
+    assert_eq!(said(&log.lines()), [format!("removed {mine}"), format!("removed {theirs}")], "另一个关上时也收到一次");
+}
+
+// compat-bridge-players / 各开各的菜单 / 两个人开着两个柜子
+#[test]
+fn closing_one_cabinet_leaves_the_other_menu_alone() {
+    let (s, _g) = shared(MOD);
+    // 后打开的、先打开的先关，各来一遍
+    for turn in [false, true] {
+        let mut p = Party::new(s);
+        let yi = p.yi;
+        p.set(NEAR_JIA, "cabinet");
+        p.set(NEAR_YI, "cabinet");
+        let (who, at) = if turn { ((yi, PLAYER), (NEAR_YI, NEAR_JIA)) } else { ((PLAYER, yi), (NEAR_JIA, NEAR_YI)) };
+        p.put(at.0, 0, stack("cobblestone", 5));
+        close_one(&mut p, who, at);
+    }
+}
+
+// compat-bridge-players / 各开各的菜单（没有单独的场景：两个人开着同一个柜子，先关的那个不影响另一个）
+#[test]
+fn two_people_share_one_cabinet() {
+    let (s, _g) = shared(MOD);
+    for turn in [false, true] {
+        let mut p = Party::new(s);
+        let yi = p.yi;
+        p.set(MIDDLE, "cabinet");
+        close_one(&mut p, if turn { (yi, PLAYER) } else { (PLAYER, yi) }, (MIDDLE, MIDDLE));
+    }
+}
+
+// compat-bridge-players / 各开各的菜单（没有单独的场景，需求里写着"每格的规则用他自己的那个菜单"）
+#[test]
+fn slot_rules_come_from_ones_own_menu() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(NEAR_JIA, "cabinet");
+    // 只收小麦
+    p.set(NEAR_YI, "pantry");
+    p.open(PLAYER, NEAR_JIA);
+    p.open(yi, NEAR_YI);
+    let mut place = |id: u32, name: &str| {
+        p.on(id, |g, _| g.inv.carried = stack(name, 4));
+        p.slot(id, 0, ContainerInput::Pickup);
+        p.on(id, |g, _| g.inv.carried.take())
+    };
+    assert_eq!(place(PLAYER, "cobblestone"), None, "甲的柜子什么都收，后开的是乙的");
+    assert_eq!(place(yi, "cobblestone"), stack("cobblestone", 4), "乙的只收小麦");
+    assert_eq!(place(yi, "wheat"), None, "小麦放得进");
+    assert_eq!((p.cabinet(NEAR_JIA), p.cabinet(NEAR_YI)), (vec![stack("cobblestone", 4).unwrap()], vec![stack("wheat", 4).unwrap()]));
+}
+
+// compat-bridge-players / 各开各的菜单（没有单独的场景，需求里写着"stillValid 用他自己的那个菜单"）
+#[test]
+fn still_valid_asks_ones_own_menu() {
+    let (s, _g) = shared(MOD);
+    for turn in [false, true] {
+        let mut p = Party::new(s);
+        let yi = p.yi;
+        p.set(NEAR_JIA, "cabinet");
+        p.set(NEAR_YI, "cabinet");
+        let menus = [p.open(PLAYER, NEAR_JIA), p.open(yi, NEAR_YI)];
+        p.ticks(2);
+        assert_eq!((p.is_open(PLAYER), p.is_open(yi)), (true, true), "前提：都开得住");
+        let log = Capture::start();
+        // 第 8 格放着剪刀的，它的菜单说开不住了
+        p.put(if turn { NEAR_YI } else { NEAR_JIA }, 8, stack("shears", 1));
+        p.ticks(2);
+        assert_eq!((p.is_open(PLAYER), p.is_open(yi)), (turn, !turn), "只关开不住的那个");
+        assert_eq!(said(&log.lines()), [format!("removed {}", menus[turn as usize])]);
+    }
+}
+
+// ---------------- 世界的一刻只走一次 ----------------
+
+/// 计数归零，走 3 刻，看计数。`id` 去点。
+fn three_ticks(p: &mut Party, id: u32) -> Vec<String> {
+    p.click(id, MIDDLE, Some("bowl"));
+    p.ticks(3);
+    p.ask(id, MIDDLE, Some("diamond"))
+}
+
+// compat-bridge-players / 世界的一刻只走一次 / 两个人过三刻
+#[test]
+fn the_world_ticks_once_and_everyone_ticks() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    // 甲先见到，号小，排在前面
+    let (a, b) = (mark(&mut p, PLAYER, "stick").who, mark(&mut p, yi, "stick").who);
+    p.set(MIDDLE, "meter");
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("stick")), ["probe true"], "前提：场上有一个走桥的实体");
+    let mut got = three_ticks(&mut p, PLAYER);
+    let mut want = vec!["server 3 3 level 3 3 probe 3".to_string(), format!("player {a} 3 3"), format!("player {b} 3 3")];
+    got[1..].sort();
+    want[1..].sort();
+    assert_eq!(got, want, "Pre、Post 各几次");
+}
+
+// compat-bridge-players / 世界的一刻只走一次（没有单独的场景：头一个人走了，剩下的两个人在场，也还是一刻一次）
+#[test]
+fn the_world_still_ticks_once_after_the_first_player_leaves() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    let bing = p.join("丙", 3, DVec3::new(4.5, 64.0, 7.5));
+    p.set(MIDDLE, "marker");
+    let (b, c) = (mark(&mut p, yi, "stick").who, mark(&mut p, bing, "stick").who);
+    p.set(MIDDLE, "meter");
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("stick")), ["probe true"], "前提：场上有一个走桥的实体");
+    p.tick();
+    p.g.leave(PLAYER).expect("甲应在场");
+    let mut got = three_ticks(&mut p, bing);
+    let mut want = vec!["server 3 3 level 3 3 probe 3".to_string(), format!("player {b} 3 3"), format!("player {c} 3 3")];
+    got[1..].sort();
+    want[1..].sort();
+    assert_eq!(got, want, "Pre、Post 各几次");
+}
+
+// ---------------- 发给指定的玩家 ----------------
+
+fn to(name: &str) -> PayloadTarget {
+    PayloadTarget::Player(name.into())
+}
+
+fn note(n: i32) -> Vec<String> {
+    vec![format!("note {n}")]
+}
+
+// compat-bridge-players / 发给指定的玩家 / 处理甲时发给乙
+#[test]
+fn a_payload_goes_to_the_given_player() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "bell");
+    p.click(yi, MIDDLE, Some("stick"));
+    p.click(PLAYER, MIDDLE, Some("bowl"));
+    assert_eq!(p.sent(), [(to("乙"), note(1))], "处理甲时发给乙，只有乙收到");
+    p.click(yi, MIDDLE, Some("bowl"));
+    assert_eq!(p.sent(), [(to("乙"), note(1))], "处理乙自己时也是乙");
+    // 反过来，过一刻再发
+    p.click(PLAYER, MIDDLE, Some("stick"));
+    p.tick();
+    p.click(yi, MIDDLE, Some("bowl"));
+    assert_eq!(p.sent(), [(to("甲"), note(1))], "处理乙时发给甲，只有甲收到");
+}
+
+// compat-bridge-players / 发给指定的玩家（没有单独的场景，需求里写着"sendToPlayersNear 的除外、sendToPlayersTrackingEntity 的不发给自己
+// 也按给的那个对象"；「各是各的玩家对象」里写着"读别人的对象得到的 SHALL 是别人的位置（最多晚一刻）"）
+//
+// 模组记下对象时没读过他的位置，所以中心对了就是真的问到了别人现在在哪。
+#[test]
+fn the_excluded_player_is_the_given_one() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "bell");
+    // 换到的地方离原来的、离另一个人都远
+    let (yi_to, jia_to) = (DVec3::new(12.5, 64.0, 9.5), DVec3::new(-5.5, 64.0, 9.5));
+    for (him, name, pos, new_pos, other) in [(yi, "乙", YI, yi_to, PLAYER), (PLAYER, "甲", JIA, jia_to, yi)] {
+        p.click(him, MIDDLE, Some("stick"));
+        let but = Some(But::Player(name.to_string()));
+        p.click(other, MIDDLE, Some("diamond"));
+        let near = PayloadTarget::Around { at: MIDDLE.as_dvec3(), radius: Some(32.0), but: but.clone() };
+        assert_eq!(p.sent(), [(near, note(2))], "附近的，除了 {name}");
+        let tracking =|p: &mut Party, pos: DVec3| {
+            p.click(other, MIDDLE, Some("gold_ingot"));
+            let sent = p.sent();
+            let [(PayloadTarget::Around { at, radius: None, but: got }, what)] = &sent[..] else { panic!("应发给看得到 {name} 的人：{sent:?}") };
+            assert_eq!((got, what), (&but, &note(3)), "看得到 {name} 的，除了他自己");
+            assert!(at.distance(pos) < 1e-6, "应以 {name} 站的 {pos} 为准，在 {at}");
+        };
+        tracking(&mut p, pos);
+        // 他换个地方，过两刻：跟着换。模组还拿着原来那个对象
+        p.on(him, |g, _| g.teleport(new_pos.x, Some(new_pos.y), new_pos.z));
+        p.ticks(2);
+        let now = p.g.body_of(him).expect("应在场").pos;
+        assert!(now.distance(new_pos) < 1e-6, "前提：{name} 应在 {new_pos}，在 {now}");
+        tracking(&mut p, new_pos);
+    }
+}
