@@ -145,6 +145,40 @@ fn 关着的容器() {
     assert_eq!(held(&s, drawer), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "抽屉只该有几格");
 }
 
+// block-entity-sync / 看不见的不发 / 模组的容器
+#[test]
+fn 模组的容器() {
+    crate::testkit::with_test_mods(concat!(module_path!(), "::模组的容器"), || {
+        let mut s = world();
+        // `bin` 登记时说了要给客户端，`no_screen` 没说；两种都有自己的数据
+        let (open, closed) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
+        let full = |ty: &str, ticks: i64| {
+            let mut extra = sim::block_entity::fresh_extra_of(ty);
+            let mut tag = sim::block_entity::Tag::default();
+            tag.insert("ticks".into(), ticks.into());
+            extra.load(&tag);
+            assert_ne!(extra, Default::default(), "前提：{ty} 有自己的数据");
+            BlockEntity { items: vec![Stack::named("diamond", 5); 9], extra, ..Default::default() }
+        };
+        for (p, ty) in [(open, "rmc_test_a:bin"), (closed, "rmc_test_a:no_screen")] {
+            assert_eq!(kind(id(ty)), Kind::Mod, "前提：{ty} 是模组的方块实体");
+            put(&mut s, p, id(ty), full(ty, 7));
+        }
+        join(&mut s);
+        let bare = BlockEntity { items: vec![None; 9], ..Default::default() };
+        assert_eq!(held(&s, open), Some(&full("rmc_test_a:bin", 7)), "登记了的照给");
+        assert_eq!(held(&s, closed), Some(&bare), "没登记的只该有几格");
+        // 里面变了：登记了的跟着变，没登记的连包都不该有
+        s.game.lv.entities.insert(closed, full("rmc_test_a:no_screen", 8));
+        let before = s.server.block_entities.encoded;
+        tick(&mut s);
+        assert_eq!((held(&s, closed), s.server.block_entities.encoded), (Some(&bare), before), "看不见的变了不用发");
+        s.game.lv.entities.insert(open, full("rmc_test_a:bin", 8));
+        tick(&mut s);
+        assert_eq!(held(&s, open), Some(&full("rmc_test_a:bin", 8)));
+    });
+}
+
 // block-entity-sync / 对不上方块的不给画面 / 方块比数据晚到
 #[test]
 fn 方块比数据晚到() {
