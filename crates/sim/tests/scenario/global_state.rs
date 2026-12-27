@@ -47,6 +47,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("sim/src/tech/pipes.rs", "VALVE_BUSY", LOCAL),
     ("sim/src/tech/sorter.rs", "ROUTED", LOCAL),
     ("game/src/guns/stack.rs", "TABLE", TABLE),
+    ("server/src/payloads.rs", "WORDS", "只增的字表：服务器发来的名字留成 'static，内容就是名字本身，几个世界共用也不会串"),
     ("server/src/world/save.rs", "N", "测试目录的序号"),
     ("client/src/border.rs", "TEXTURE", START),
     ("client/src/cc_hand.rs", "STATE", SCREEN),
