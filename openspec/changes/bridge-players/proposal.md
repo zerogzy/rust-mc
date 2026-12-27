@@ -12,7 +12,7 @@
 - `sendToPlayer`、`sendToPlayersNear` 的除外，按给的那个玩家对象发，不再只认正在处理的人。
 - 人走了，他的玩家对象、菜单、座位一起收掉。
 
-不做：一个玩家都不在场时的每刻事件；按范围找玩家（`getEntitiesOfClass(Player.class)`）；在一个人的回调里读写另一个玩家的位置、物品。
+不做：一个玩家都不在场时的每刻事件；按范围找玩家（`getEntitiesOfClass(Player.class)`）；在一个人的回调里改另一个玩家，或者读他位置以外的东西（血量、手上的东西）。
 
 ## Capabilities
 
