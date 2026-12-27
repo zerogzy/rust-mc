@@ -14,6 +14,7 @@ use net::netsim::{Conditions, TcpRelay, UdpRelay};
 use net::{Address, ClientConfig, Fingerprint, Net, NetConfig, Pending, PinStore, Scheme, ServerAuth, Target};
 use protocol::game::chat::{
     ClientboundPlayerInfoRemove, ClientboundPlayerInfoUpdate, ClientboundSystemChat, ServerboundChat,
+    ServerboundChatCommand,
 };
 use protocol::game::login::ClientboundLogin;
 use protocol::status::{self, StatusError};
@@ -261,6 +262,12 @@ impl Client {
     fn chat(&self, message: &str) {
         let packet = ServerboundChat { message: message.into(), time_stamp: 0 };
         self.inner.send(packet).unwrap_or_else(|e| panic!("聊天发不出去：{e}"));
+    }
+
+    /// 不带 `/`。
+    fn command(&self, command: &str) {
+        let packet = ServerboundChatCommand { command: command.into() };
+        self.inner.send(packet).unwrap_or_else(|e| panic!("命令发不出去：{e}"));
     }
 
     /// 只推进自己（服务器在别的线程或进程里），直到条件成立。
@@ -982,6 +989,144 @@ fn chat_reaches_everyone() {
     for c in [&alice, &bob] {
         assert_eq!(c.messages("chat.type.text").len(), 1, "一句只发一次");
     }
+}
+
+/// 日志里 INFO 的各行，去掉前面的时间和线程。
+fn log_texts(log: &[String]) -> Vec<&str> {
+    log.iter().filter_map(|l| l.split_once("] [Server thread/INFO]: ")).map(|(_, text)| text).collect()
+}
+
+/// 日志里说给所有人的话，带着前缀：系统消息和聊天。
+fn said_in_log(log: &[String]) -> Vec<&str> {
+    let said = |t: &&str| t.starts_with("System chat:") || t.starts_with("[Not Secure]");
+    log_texts(log).into_iter().filter(said).collect()
+}
+
+/// 日志是给人看的，说话、进出和断开的原因不能露出语言键。
+#[track_caller]
+fn assert_no_raw_keys(log: &[String]) {
+    let raw: Vec<&String> = log.iter().filter(|l| l.contains("chat.type.") || l.contains("multiplayer.")).collect();
+    assert!(raw.is_empty(), "日志里露出了语言键：{raw:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：进出和聊天在日志里各一行，写成字。
+/// 前缀照 26.3 `MinecraftServer.sendSystemMessage`、`logChatMessage`（没签名的）
+#[test]
+fn joins_chat_and_leaves_are_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    bob.chat("你好");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都收到聊天", |_, c| {
+        c.iter().all(|c| c.heard("chat.type.text", &["Bob", "你好"]))
+    });
+    alice.inner.disconnect(Component::literal("走了"));
+    wait(&mut server, &mut [&mut bob], "Bob 知道 Alice 走了", |_, c| c[0].saw_leave("Alice"));
+
+    let log = server.log_lines();
+    let want = ["System chat: Alice加入了游戏", "System chat: Bob加入了游戏", "[Not Secure] <Bob> 你好", "System chat: Alice退出了游戏"];
+    assert_eq!(said_in_log(&log), want, "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：聊天里像占位符、像语言键的字，日志里照打的写
+#[test]
+fn chat_is_logged_as_typed() {
+    const SAID: [&str; 3] = ["%s {} chat.type.text", "%1$s %% %d {0}", "chat.type.text"];
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut bob = admitted(&mut server, Line::Quic, "Bob");
+    server.log_lines();
+    SAID.iter().for_each(|s| bob.chat(s));
+    wait(&mut server, &mut [&mut bob], "Bob 收到自己说的", |_, c| c[0].messages("chat.type.text").len() >= SAID.len());
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), SAID.map(|s| format!("[Not Secure] <Bob> {s}")), "{log:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：控制台的 `say` 是聊天，没签名（26.3 `SayCommand`）
+#[test]
+fn console_say_is_logged_as_chat() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    server.log_lines();
+    server.execute_console("say 你好");
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["[Not Secure] [Server] 你好"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：玩家的 `/me` 是聊天，没签名（26.3 `EmoteCommands`），人再多也只记一行
+#[test]
+fn emote_is_logged_as_chat() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    alice.command("me 挥挥手");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都看到 /me", |_, c| {
+        c.iter().all(|c| !c.messages("chat.type.emote").is_empty())
+    });
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["[Not Secure] * Alice 挥挥手"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：玩家执行管理命令，告诉管理员的那行是系统消息
+/// （26.3 `CommandSourceStack.broadcastToAdmins`）
+#[test]
+fn admin_notice_is_logged_as_a_system_message() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    add_op(&mut server, "Alice", false);
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    alice.command("op Bob");
+    wait(&mut server, &mut [&mut alice, &mut bob], "Alice 收到反馈", |_, c| !c[0].messages("commands.op.success").is_empty());
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["System chat: [Alice: Bob 成了管理员]"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：没写原因的踢出，日志里的原因是字
+#[test]
+fn default_kick_reason_is_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("kick Alice");
+    let reason = wait_disconnected(&mut server, &mut alice, "Alice 被踢");
+    assert_eq!(key(&reason), "multiplayer.disconnect.kicked", "前提：用的是默认的原因");
+    wait(&mut server, &mut [], "服务器知道她走了", |s, _| s.online().is_empty());
+
+    let log = server.log_lines();
+    let about: Vec<&str> = log_texts(&log).into_iter().filter(|t| t.contains("Alice")).collect();
+    assert_eq!(about, ["Alice 断开：被管理员踢出", "System chat: Alice退出了游戏"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「登录检查」：封禁没写原因的来登录，日志里说没让他进来，原因是字
+#[test]
+fn default_ban_reason_is_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let entry = UserBanListEntry { user: GameProfile::offline("Alice"), ban: BanDetails::new(Some("Server"), None, None) };
+    assert!(server.player_list_mut().bans.add(entry));
+    server.log_lines();
+    let reason = refused(&mut server, Line::Quic, "Alice");
+    assert_eq!(key(&reason), "multiplayer.disconnect.banned.reason", "前提：是因为封禁");
+
+    let log = server.log_lines();
+    let about: Vec<&str> = log_texts(&log).into_iter().filter(|t| t.contains("Alice")).collect();
+    // 外面那句怎么说没有定，只要求默认的原因写成了字
+    assert!(matches!(about[..], [line] if line.contains("被管理员封禁")), "要正好一行，说清原因：{log:#?}");
+    assert_no_raw_keys(&log);
 }
 
 /// 能力 dedicated-server / 需求「加入、离开和聊天」 / 场景「坏网络上的聊天不丢不乱」

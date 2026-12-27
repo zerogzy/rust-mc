@@ -240,9 +240,9 @@ impl Server {
                         }
                         continue;
                     }
-                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                    if let Some(r) = packet.get::<ServerboundLevelGeneratorReady>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
-                            p.seen.chunk.generates = true;
+                            p.seen.chunk.answered(r.built);
                         }
                         continue;
                     }
@@ -389,7 +389,7 @@ impl Server {
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
-                        h.log(Text::literal(&said.to_string()));
+                        h.log(chat::text(&said));
                     }
                     let ok = p.load.chat(self.limits);
                     self.send_to_all(chat::system(said));
