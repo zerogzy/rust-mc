@@ -18,7 +18,7 @@ pub static OTHER_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// 放资源包的文件夹。
 pub fn dir() -> PathBuf {
-    OTHER_DIR.get().cloned().unwrap_or_else(|| crate::paths::root().join("run").join("resourcepacks"))
+    OTHER_DIR.get().cloned().unwrap_or_else(|| crate::paths::resource_packs())
 }
 
 /// 设置里的次序补上"默认"（没写就是最下面）；最下面的在最前。
