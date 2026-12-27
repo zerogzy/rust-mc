@@ -29,6 +29,7 @@ mod bplines;
 mod ieanim;
 mod ieoverlay;
 mod beside;
+mod beside_play;
 mod camera;
 mod conveyor;
 mod pipe;
@@ -514,6 +515,7 @@ fn parse_args() -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
     shader_view::prepare(&mut a);
@@ -725,6 +727,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 单人的服务端在自己的线程上时的试玩（`--ui-test beside:<哪一个>`，见 `beside_play.rs`）。
+    beside_play: Option<beside_play::BesidePlay>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -1076,7 +1080,7 @@ impl App {
             self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
         }
         // 界面自测：加载完以后塞些东西、打开界面（给截图检查用）。
-        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none())
+        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none() && !m.starts_with("beside:"))
             && self.load_done.is_some()
             && self.edit_test.0 == 0
         {
@@ -1739,7 +1743,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none() && self.beside_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
@@ -5003,6 +5007,7 @@ impl App {
         self.ui_play(el);
         self.options_play_frame(el);
         self.parity_play(el);
+        self.beside_play();
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
@@ -5328,6 +5333,11 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    std::process::exit(1);
+                }
+                if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) {
+                    self.end_session();
+                    beside_play::clean();
                     std::process::exit(1);
                 }
                 // 窗户试玩出过错：截图照样留着给人看，直接以退出码 1 退出（不走退出时的存档）
@@ -7474,6 +7484,7 @@ impl ApplicationHandler for App {
         }
         self.close_page();
         self.end_session();
+        beside_play::clean();
         self.save_options();
         // 退出时自动保存光影设置。
         if let Some(r) = self.renderer.as_mut()
@@ -8079,6 +8090,7 @@ fn main() {
         ai_play: None,
         worldgen_play: None,
         terrain_play: None,
+        beside_play: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,
@@ -8157,6 +8169,7 @@ fn main() {
 
     app.ui_play_start();
     app.parity_play_start();
+    app.beside_play_start();
     app.account_play_start();
     app.multiplayer_play_start();
     app.accept_play_start();

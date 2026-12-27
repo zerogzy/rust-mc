@@ -1,0 +1,219 @@
+//! 单人的服务端在自己的线程上时的试玩（openspec 变更 server-thread 6.2），`--ui-test beside:<哪一个>`，自己带上
+//! `--server-thread`：
+//!
+//! - `world`：命令摆一只箱子、一盏南瓜灯、一根石柱，看方块、光照和远处，截图。
+//! - `chest`：接着右键打开箱子，里面有东西，截图。
+//! - `dig`：接着低头挖掉脚下一格，人落进坑里，截图。
+//! - `reopen`：接着退出世界再打开，箱子和石柱都在，截图。
+//! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
+//!
+//! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
+//! 出过错时截完图以退出码 1 退出。
+
+use crate::App;
+use crate::options::Act;
+use glam::IVec3;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use world::AIR;
+
+const VIEWS: [&str; 5] = ["world", "chest", "dig", "reopen", "lan"];
+const WORLD: &str = "rmc-test-beside";
+/// 一步最多等多久。
+const LIMIT: Duration = Duration::from_secs(60);
+/// 两步之间隔多久，好让画面跟上。
+const GAP: Duration = Duration::from_millis(700);
+
+const CHEST: IVec3 = IVec3::new(0, 65, 3);
+const LAMP: IVec3 = IVec3::new(2, 64, 4);
+/// 石柱的顶。
+const TOP: IVec3 = IVec3::new(-6, 84, 14);
+/// 站在哪一格上挖。
+const FLOOR: IVec3 = IVec3::new(0, 63, 0);
+
+pub(crate) struct BesidePlay {
+    what: String,
+    step: u32,
+    since: Instant,
+    /// 暂停菜单打开时副本里的世界时间。
+    time: i64,
+    pub(crate) errors: u32,
+}
+
+enum Go {
+    Next,
+    Again,
+    Shot,
+}
+
+fn saves() -> PathBuf {
+    std::env::temp_dir().join(format!("rmc-test-{}-beside", std::process::id()))
+}
+
+pub(crate) fn prepare(a: &mut crate::Args) {
+    if a.ui_test.as_deref().is_some_and(|m| m.starts_with("beside:")) {
+        a.world = Some(WORLD.into());
+        a.server_thread = true;
+        crate::paths::set_saves(saves());
+    }
+}
+
+/// 世界关了以后删临时目录。
+pub(crate) fn clean() {
+    if saves().exists()
+        && let Err(e) = std::fs::remove_dir_all(saves())
+    {
+        eprintln!("线程试玩：临时目录 {} 没删掉：{e}", saves().display());
+    }
+}
+
+impl App {
+    pub(crate) fn beside_play_start(&mut self) {
+        let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("beside:")) else { return };
+        let mut p = BesidePlay { what: what.into(), step: 0, since: Instant::now(), time: 0, errors: 0 };
+        if !VIEWS.contains(&what) {
+            eprintln!("线程试玩：没有 {what}，只有 {VIEWS:?}");
+            p.errors = 1;
+        }
+        self.beside_play = Some(p);
+    }
+
+    /// 每帧调：到时候了走一步。
+    pub(crate) fn beside_play(&mut self) {
+        let Some(mut p) = self.beside_play.take() else { return };
+        if self.renderer.is_some() && !self.shot_asked && self.load_done.is_some() && p.since.elapsed() >= GAP {
+            let go = if p.errors > 0 { Ok(Go::Shot) } else { self.beside_step(&mut p) };
+            let go = match go {
+                Ok(Go::Again) if p.since.elapsed() > LIMIT => Err("等不到".into()),
+                go => go,
+            };
+            match go {
+                Ok(Go::Again) => {}
+                Ok(Go::Next) => (p.step, p.since) = (p.step + 1, Instant::now()),
+                Ok(Go::Shot) => self.beside_shot(&p),
+                Err(e) => {
+                    eprintln!("线程试玩 {} 第 {} 步：{e}", p.what, p.step);
+                    p.errors += 1;
+                    self.beside_shot(&p);
+                }
+            }
+        }
+        self.beside_play = Some(p);
+    }
+
+    fn beside_shot(&mut self, p: &BesidePlay) {
+        println!("线程试玩 {} 做完，出错 {} 处", p.what, p.errors);
+        self.shot_asked = true;
+        if let Some(r) = self.renderer.as_mut() {
+            r.want_shot();
+        }
+    }
+
+    fn beside_key(&mut self, a: Act) {
+        self.bind_event(self.options.bind(a), true, false);
+        self.bind_event(self.options.bind(a), false, false);
+    }
+
+    fn seen(&self, p: IVec3) -> &'static str {
+        self.streamer.block(p.x, p.y, p.z).map_or("没加载", |b| world::blocks::reg().block(b).name)
+    }
+
+    fn beside_step(&mut self, p: &mut BesidePlay) -> Result<Go, String> {
+        if self.camera.local.beside.is_none() {
+            return Err("服务端不在自己的线程上".into());
+        }
+        let ready = |app: &App| app.seen(CHEST) == "chest" && app.seen(LAMP) == "jack_o_lantern" && app.seen(TOP) == "stone";
+        match (p.step, p.what.as_str()) {
+            (0, _) => {
+                if !self.camera.game.player.on_ground && !self.camera.game.player.flying {
+                    return Ok(Go::Again);
+                }
+                for line in [
+                    "/gamemode creative".into(),
+                    "/difficulty peaceful".into(),
+                    "/time set 13000".into(),
+                    format!("/setblock {} {} {} stone", CHEST.x, CHEST.y - 1, CHEST.z),
+                    format!("/setblock {} {} {} chest[facing=north]", CHEST.x, CHEST.y, CHEST.z),
+                    format!("/item replace block {} {} {} container.4 with diamond 5", CHEST.x, CHEST.y, CHEST.z),
+                    format!("/setblock {} {} {} jack_o_lantern[facing=north]", LAMP.x, LAMP.y, LAMP.z),
+                    format!("/fill {} 64 {} {} {} {} stone", TOP.x, TOP.z, TOP.x, TOP.y, TOP.z),
+                    "/item replace entity @s hotbar.0 with stone 8".into(),
+                    // 眼睛高 1.62，平看就是箱子那一格
+                    "/tp @s 0.5 64 0.5 0 5".into(),
+                ] {
+                    self.say_line(&line);
+                }
+                Ok(Go::Next)
+            }
+            (1, _) => {
+                let at = self.camera.game.player.pos;
+                if !ready(self) || at.distance(glam::DVec3::new(0.5, 64.0, 0.5)) > 0.1 {
+                    return Ok(Go::Again);
+                }
+                println!("线程试玩：摆好的都看见了，人在 {at:.1}");
+                Ok(Go::Next)
+            }
+            // 光照跟上了再截
+            (2, "world") => Ok(Go::Shot),
+            (2, "chest") => {
+                self.beside_key(Act::Use);
+                Ok(Go::Next)
+            }
+            (3, "chest") => match self.gui.as_ref().is_some_and(|g| g.screen.is_some()) {
+                true => Ok(Go::Next),
+                false => Ok(Go::Again),
+            },
+            (2, "dig") => {
+                self.camera.game.player.x_rot = 90.0;
+                Ok(Go::Next)
+            }
+            (3, "dig") => {
+                if self.seen(FLOOR) == "air" {
+                    return Err("前提：脚下应有地面".into());
+                }
+                self.beside_key(Act::Attack);
+                Ok(Go::Next)
+            }
+            (4, "dig") => {
+                if self.streamer.block(FLOOR.x, FLOOR.y, FLOOR.z) != Some(AIR) || !self.camera.game.player.on_ground {
+                    return Ok(Go::Again);
+                }
+                println!("线程试玩：挖掉了脚下一格，落到 {:.1}", self.camera.game.player.pos);
+                self.camera.game.player.x_rot = 20.0;
+                Ok(Go::Next)
+            }
+            (2, "reopen") => {
+                self.close_world();
+                self.open_world(WORLD, None);
+                if !self.in_world {
+                    return Err("存档打不开".into());
+                }
+                Ok(Go::Next)
+            }
+            (3, "reopen") => match ready(self) {
+                true => Ok(Go::Next),
+                false => Ok(Go::Again),
+            },
+            (2, "lan") => {
+                self.say_line("/publish");
+                Ok(Go::Next)
+            }
+            (3, "lan") => {
+                let Some(port) = self.camera.game.lan.port() else { return Ok(Go::Again) };
+                println!("线程试玩：开放在 {port} 端口");
+                self.pause();
+                p.time = self.camera.replica.level.game_time;
+                Ok(Go::Next)
+            }
+            (4, "lan") => {
+                let now = self.camera.replica.level.game_time;
+                if now < p.time + 40 {
+                    return Ok(Go::Again);
+                }
+                println!("线程试玩：菜单开着，世界从 {} 走到 {now}", p.time);
+                Ok(Go::Shot)
+            }
+            _ => Ok(Go::Shot),
+        }
+    }
+}
