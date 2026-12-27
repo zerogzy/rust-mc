@@ -182,7 +182,7 @@ impl DedicatedServer {
         if config.quic.is_none() && config.ws.is_none() {
             return Err(StartError("rmc-quic 和 rmc-websocket-port 都关了，没有办法连进来".into()));
         }
-        let net = Net::new(NetConfig::default()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
+        let net = Net::new(NetConfig::server()).map_err(|e| StartError(format!("网络起不来：{e}")))?;
         let listener = net.listen(config).map_err(|e| {
             StartError(format!("端口绑不上（是不是已经开着一个服务器？）：{e}"))
         })?;
