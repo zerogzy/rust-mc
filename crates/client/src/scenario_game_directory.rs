@@ -168,6 +168,7 @@ fn packaged_data_is_next_to_the_exe() {
     for a in [args(&[]), args(&["--game-dir", text(&game)])] {
         let d = Dirs::new(&a, &tmp.0, Some(&exe), &repo).expect("应成功");
         assert_eq!((d.shaders(), d.rules()), (exe.join("shaders"), exe.join("rules")), "参数 {a:?}");
+        assert_eq!(d.test_data("crates/x"), exe.join("crates/x"), "测试视图的数据也在 exe 旁边，参数 {a:?}");
     }
 }
 
@@ -186,6 +187,7 @@ fn incomplete_data_falls_back_to_the_repo() {
         }
         let d = Dirs::new(&args(&[]), &exe, Some(&exe), &repo).expect("应成功");
         assert_eq!((d.shaders(), d.rules()), (repo.join("shaders"), repo.join("rules")), "exe 旁边只有 {has:?}");
+        assert_eq!(d.test_data("crates/x"), repo.join("crates/x"), "exe 旁边只有 {has:?}");
     }
 }
 

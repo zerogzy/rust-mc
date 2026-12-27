@@ -49,8 +49,45 @@ jobs:
       - name: 磁盘空间
         run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
 
+      # 守住"没有 JDK 25 也编得过"：只有 jvmbridge 的 build.rs 认 JDK，先在没装的时候单独编它一次。
+      - name: 没有 JDK 25 也编得过
+        run: cargo build --release --locked -p jvmbridge
+
+      # 整个工作区只编一次，在装了 JDK 25 以后：留下的 exe 要带兼容桥的 Java 那一半，和本机编的一样（总验收的 mods 两轮要用）。
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: release 编译
         run: cargo build --release --workspace --locked
+
+      # 留几天给本机跑截图、总验收、跑分用，不用在本机编；取的办法见 tools/ci/fetch-exe.ps1。
+      # 变异检查的分支（-mut-ci）编的是改坏的代码，不留。
+      - name: 收集 exe
+        if: ${{ !endsWith(github.ref_name, '-mut-ci') }}
+        run: ./tools/ci/collect-exe.ps1
+
+      # 编译已经过了，上传失败不算这次运行失败；取的时候会说没有。
+      - name: 上传 exe
+        if: ${{ !endsWith(github.ref_name, '-mut-ci') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exe-${{ github.sha }}
+          path: target/ci-artifact/exe/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: 上传 pdb
+        if: ${{ !endsWith(github.ref_name, '-mut-ci') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pdb-${{ github.sha }}
+          path: target/ci-artifact/pdb/
+          if-no-files-found: error
+          retention-days: 3
 
   # job 名沿用拆分前的 test，缓存的键不变，拆分后第一次运行照样能读到 main 已有的缓存。
   test:
