@@ -17,9 +17,9 @@ use sim::uses::Menu;
 use world::chunks::Center;
 use world::wire::View;
 
-use super::commands::permission;
 use crate::integrated::{Opening, guest_view};
 use crate::level_server::Server;
+use crate::sync::own::permission;
 use crate::properties::DedicatedServerProperties;
 use crate::words;
 use crate::world::StoreEdit;

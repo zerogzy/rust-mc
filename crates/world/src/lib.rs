@@ -21,6 +21,7 @@ pub mod height;
 pub mod food;
 pub mod tech;
 mod pack;
+pub mod growing;
 pub mod guns;
 pub mod id;
 mod legacy;
