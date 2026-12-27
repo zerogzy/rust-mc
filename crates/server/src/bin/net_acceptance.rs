@@ -781,7 +781,7 @@ fn transferred(one: &mut Server, b: &mut Client, way: Way, round: &str) -> Check
     let mut two = Server::start(&dir.0, way, "accepts-transfers=true\n")?;
     let host_port = |s: &Server| s.address.rsplit('/').next().unwrap_or_default().replace(':', " ");
     one.console(&format!("transfer {} Bob", host_port(&two)))?;
-    two.process.wait(PATIENCE, |l| (l.contains("Bob") && l.contains("multiplayer.player.joined")).then_some(())).map_err(|e| format!("Bob 没进第二个服务器：{e}"))?;
+    two.process.wait(PATIENCE, |l| l.contains("Bob加入了游戏").then_some(())).map_err(|e| format!("Bob 没进第二个服务器：{e}"))?;
     b.until("进了第二个服务器", [0; 3], PATIENCE, |v| v["link"] == "joined" && v["others"].as_array().is_some_and(Vec::is_empty))?;
     two.console(&format!("transfer {} Bob", host_port(one)))?;
     b.told_lost(&["transfers_disabled"], PATIENCE)?;

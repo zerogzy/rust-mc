@@ -34,7 +34,7 @@ use crate::console::Console;
 use crate::name_cache::NameCache;
 use crate::players::PlayerList;
 use crate::properties::DedicatedServerProperties;
-use crate::words::Words;
+use crate::words::{self, Words};
 use crate::world::recipe::Offer;
 
 /// 证书和私钥，两段 PEM 写在一个文件里。
@@ -494,8 +494,13 @@ impl State {
     }
 
     fn broadcast(&mut self, message: Component) {
-        self.info(message.to_string());
+        self.info(words::log_line(&self.words, &chat::text(&message)));
         self.send_to_all(chat::system(message));
+    }
+
+    /// 日志里怎么写，语言键换成字。
+    fn shown(&self, message: &Component) -> String {
+        words::show(&self.words, &chat::text(message))
     }
 
     fn tick(&mut self) {
@@ -547,7 +552,7 @@ impl State {
         let i = self.online.iter().position(|p| p.connection == *connection)?;
         let gone = self.online.remove(i);
         if let LeaveReason::Disconnected(reason) = reason {
-            self.info(format!("{} 断开：{reason}", gone.profile.name));
+            self.info(format!("{} 断开：{}", gone.profile.name, self.shown(reason)));
         }
         self.broadcast(Component::translatable_with("multiplayer.player.left", [gone.profile.name]));
         Some(gone.id)
@@ -567,7 +572,7 @@ impl ServerHooks for State {
 
     fn can_player_login(&mut self, ip: Option<IpAddr>, profile: &GameProfile) -> Option<Component> {
         let reason = self.player_list.can_player_login(ip, profile)?;
-        self.info(format!("没让 {} 进来：{reason}", profile.name));
+        self.info(format!("没让 {} 进来：{}", profile.name, self.shown(&reason)));
         Some(reason)
     }
 
