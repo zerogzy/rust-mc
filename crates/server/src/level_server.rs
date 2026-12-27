@@ -40,7 +40,7 @@ const MAX_ROUNDS: usize = 64;
 pub struct ServerPlayer {
     pub connection: ConnectionHandle,
     pub profile: GameProfile,
-    /// 他在 `Game` 里的编号，`Game::join` 以后由调用方填。None = 不在 `Game` 里（局域网来客现在就是）：
+    /// 他在 `Game` 里的编号，`Game::join` 以后由调用方填。None = 不在 `Game` 里（只有测试里有）：
     /// 那时 `Game` 执行的命令都算房主的，所以不替他执行。
     pub id: Option<u32>,
     /// 已经发给他的是什么。
@@ -89,7 +89,9 @@ pub struct Server {
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
-    /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人）。
+    /// 局域网来客（openspec 变更 lan-guests）。
+    pub(crate) guests: crate::guests::Guests,
+    /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人；局域网来客照 100）。
     pub broadcast: Option<i32>,
 }
 
@@ -125,6 +127,7 @@ impl Server {
             block_entities: BlockEntities::default(),
             embedded: false,
             to_local: Vec::new(),
+            guests: Default::default(),
             broadcast: None,
         })
     }
@@ -228,7 +231,7 @@ impl Server {
         if !self.inbox.is_empty() {
             // 用传输层量的：保活 15 秒才量一次，还要慢慢平均。WebSocket 头一次 ping 回来之前当 0
             // 生物的位置隔几刻发一次的，他的画面还要晚一个间隔少一刻
-            let late = self.broadcast.map_or(Duration::ZERO, |_| Duration::from_millis(50) * (MOB_EVERY - 1));
+            let late = self.range(false).map_or(Duration::ZERO, |_| Duration::from_millis(50) * (MOB_EVERY - 1));
             let rtt = |p: &ServerPlayer| p.connection.transport().stats().rtt.unwrap_or_default() + late;
             game.past.set_rtt(self.players.iter().filter(|p| !p.connection.is_memory_connection()).filter_map(|p| Some((p.id?, rtt(p)))));
         }
@@ -386,7 +389,7 @@ impl Server {
 
     fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
         self.flying |= shows.iter().any(|s| matches!(s, Show::Launch(_)));
-        // 不在 `Game` 里的（局域网来客）听到的和房主一样
+        // 不在 `Game` 里的听到的和房主一样
         let ears: Vec<_> = self.players.iter().map(|p| p.turn(game, |g| g.player.pos)).collect();
         for s in shows {
             let Some(out) = effects::write(s, &mut self.rng, at) else { continue };
@@ -404,7 +407,7 @@ impl Server {
         }
     }
 
-    fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
+    pub(crate) fn send_to_all<T: std::any::Any + Send + Sync>(&self, packet: T) {
         let packet: AnyPacket = Arc::new(packet);
         for p in &self.players {
             let _ = p.connection.send_any(packet.clone());
@@ -436,6 +439,11 @@ impl Server {
         self.compare(game, true);
     }
 
+    /// 跟踪范围打几折：房主自己（`local`）不限，局域网来客照原版的 100%。
+    fn range(&self, local: bool) -> Option<i32> {
+        self.broadcast.or((self.embedded && !local).then_some(100))
+    }
+
     fn compare(&mut self, game: &mut Game, ticked: bool) {
         self.player_list();
         game.lv.name_objects();
@@ -443,13 +451,15 @@ impl Server {
         if ticked && self.players.iter().any(|p| !p.connection.is_memory_connection()) {
             game.past.record(&game.mobs);
         }
+        let (mine, others) = (self.range(true), self.range(false));
         for p in &mut self.players {
+            let range = if p.connection.is_memory_connection() { mine } else { others };
             let mut seen = std::mem::take(&mut p.seen);
             if ticked {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, self.broadcast);
+                seen.send(g, &p.connection, ticked, range);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                 }

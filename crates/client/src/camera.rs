@@ -141,6 +141,12 @@ impl Controller {
         }
     }
 
+    /// 准星指得着的别的玩家，照画面上的位置。
+    fn see_people(&mut self) {
+        self.interact.people.clear();
+        self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
+    }
+
     /// 联机时手上的一刻：挖、放、打先在自己这边做，要发的发出去（openspec 变更 prediction-blocks）。
     fn predict(&mut self) {
         // 先换快捷栏再放的，换的包要先到
@@ -159,8 +165,6 @@ impl Controller {
         g.mobs.pails.extend_from_slice(self.replica.entities.pails());
         // 骑没骑着只听服务器的
         g.ride = self.replica.entities.mounts.of(self.replica.own.id());
-        self.interact.people.clear();
-        self.interact.people.extend(self.replica.entities.people.list().iter().map(|p| (p.id, &p.player)).filter(|(_, p)| p.alive() && p.mode != GameMode::Spectator).map(|(id, p)| (id, p.bbox())));
         if !g.player.alive() {
             return;
         }
@@ -425,6 +429,29 @@ impl Controller {
         self.mouse.1 += dy;
     }
 
+    /// 局域网来客进出世界，每帧一次，在 [`Self::frame`] 之前；离开的要写存档，所以由拿着存档的调
+    /// （openspec 变更 lan-guests）。`view` = 来客最多看多远。
+    pub fn admit(&mut self, save: Option<&mut crate::save::Save>, w: &mut impl crate::interact::EditWorld, view: i32) {
+        if !self.local.remote {
+            self.local.server.admit(&mut self.game, save, w, view);
+        }
+    }
+
+    /// 自己脚下的地形还没到，世界里还有来客：世界照走，自己不动。
+    fn without_me(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+        self.acc += dt;
+        let tick = self.game.lv.tick.seconds_per_tick();
+        let n = ((self.acc / tick) as u32).min(10);
+        for _ in 0..n {
+            self.local.receive(&mut self.game, w);
+            let mut t = self.game.tick(w, &mut ::game::NoHost::default());
+            server::action::opened(&mut self.game, w, &t.others);
+            self.local.ticked(&mut self.game, &mut t, &*w, &mut self.replica);
+            self.world_ticked(&mut t, w, fx);
+        }
+        self.acc %= tick;
+    }
+
     /// 每帧调用：转向、补跑物理 tick、算插值系数。
     pub fn frame(&mut self, dt: f64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         // MouseHandler.turnPlayer
@@ -449,12 +476,16 @@ impl Controller {
             self.game.ready(w)
         };
         self.take_out();
-        if !ready && !self.local.remote {
+        let guests = self.local.server.has_guests();
+        if !ready && !self.local.remote && !guests {
             self.game.wait(dt);
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
         self.news();
         if !ready {
+            if guests {
+                self.without_me(dt, w, fx);
+            }
             return;
         }
         self.acc += dt;
@@ -471,6 +502,7 @@ impl Controller {
                 crate::modclient::world_tick::<modapi::client::event::ClientTickPre>(&self.game.player, &self.game.inv, &self.game.lv);
                 let now = self.game.ticks;
                 self.local.receive(&mut self.game, w);
+                self.see_people();
                 if self.local.remote {
                     self.predict();
                 }
@@ -481,7 +513,9 @@ impl Controller {
                         let events = std::mem::take(&mut predictor.events);
                         game.shadow_tick(w, &mut host, predictor.hands(), events)
                     } else {
-                        game.tick(w, &mut host)
+                        let t = game.tick(w, &mut host);
+                        server::action::opened(game, w, &t.others);
+                        t
                     }
                 };
                 if self.local.remote {
@@ -1135,7 +1169,8 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
     fn clicks(&mut self, g: &mut Game, w: &mut W, busy: bool) {
         let env = self.env.take().unwrap_or_else(|| g.mob_env());
         let mut b = crate::interact::Beasts { mobs: &mut g.mobs, env, ride: g.ride };
-        self.interact.clicks(busy, &mut g.hands_on, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
+        let mut whole = crate::interact::Whole { hands: &mut g.hands_on, engine: &mut g.cmd.engine };
+        self.interact.clicks(busy, &mut whole, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
     }
 
 }

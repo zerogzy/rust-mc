@@ -279,6 +279,11 @@ impl ChunkStore {
         self.view
     }
 
+    /// 第一个加载中心（单人是本人）在哪一列。
+    pub fn center(&self) -> Option<(i32, i32)> {
+        self.centers.first().map(|f| f.col)
+    }
+
     /// 运行中改视距：多的卸掉，少的接着补。
     pub fn set_view(&mut self, view: i32) {
         if view != self.view {

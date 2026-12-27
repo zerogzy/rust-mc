@@ -102,6 +102,8 @@ pub struct Ticked {
     pub guns: Vec<Show>,
     /// 飞着的榴弹、火箭、手雷现在的样子。
     pub missiles: Vec<crate::guns::shoot::Flying>,
+    /// 单人的一刻里别人（局域网来客）各自的，枪和飞行物已经并到上面。
+    pub others: Round,
 }
 
 impl Ticked {
@@ -114,12 +116,17 @@ impl Ticked {
 }
 
 impl Game {
-    /// 走一刻，只有 0 号位的人有输入。
+    /// 走一刻，只有 0 号位的人有输入。返回他的；别人（局域网来客）的枪和飞行物的表现也并在里面。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
         let id = self.id;
         let r = self.tick_all(w, &mut [(id, host)]);
-        let mine = r.people.into_iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or_default();
-        Ticked { shows: r.shows, ran: r.ran, ..mine }
+        let (mine, mut others): (Vec<_>, Vec<_>) = r.people.into_iter().partition(|p| p.0 == id);
+        let mut mine = mine.into_iter().next().map(|p| p.1).unwrap_or_default();
+        for (_, t) in &mut others {
+            mine.guns.append(&mut t.guns);
+            mine.missiles.append(&mut t.missiles);
+        }
+        Ticked { shows: r.shows, ran: r.ran, others: Round { people: others, ran: r.ran, ..Default::default() }, ..mine }
     }
 
     /// 走一刻。`hosts` = 每个人的输入从哪来，按编号对；没给的人站着不动。
@@ -207,6 +214,7 @@ impl Game {
         } else if awake {
             let busy = self.hands_begin(w);
             host.clicks(self, w, busy);
+            self.strike_people(w);
             if !busy {
                 self.hands_end(w);
             }
