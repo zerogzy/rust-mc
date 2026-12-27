@@ -548,6 +548,8 @@ pub struct Level {
     pub(crate) res_noise: std::sync::OnceLock<crate::tech::mineral::Simplex>,
     /// 模组挂在世界上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
+    /// 连着服务器的客户端自己的那一份（`Level.isClientSide`）。
+    pub client_side: bool,
     /// 扫过了还是没有油藏的列（不存档）。
     pub(crate) res_none: Set<(i32, i32)>,
     /// 液体管道网：从某根管子能送到的接口（indirectConnections，管道一变就清空）。
@@ -705,6 +707,7 @@ impl Level {
             res_chunks: Default::default(),
             res_noise: Default::default(),
             attachments: Default::default(),
+            client_side: false,
             res_none: Default::default(),
             cc: None,
             cc_seen: Default::default(),
@@ -738,7 +741,7 @@ impl Level {
 
     /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
-        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None }
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None, client_side: self.client_side }
     }
 
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。

@@ -320,7 +320,7 @@ impl Local {
 
     /// `Game` 是影子时（连着别人的服务器），一刻收完包以后调：本人的状态写进影子，自己开始飞、落下来的报上去。
     pub fn shadow(&mut self, game: &mut Game, to: &mut Replica) {
-        to.own.apply(&mut game.player);
+        to.own.apply(&mut game.player, &game.lv.hooks);
         // 影子自己的 `allow_commands` 不算数
         game.op = Some(to.own.level);
         // 一刻多长照服务器的（`Controller::frame`）

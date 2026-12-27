@@ -13,7 +13,7 @@ use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 use crate::behavior::BlockBehaviour;
-pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources};
+pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer};
 use std::path::{Path, PathBuf};
 use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
@@ -626,6 +626,12 @@ impl Hooks {
         self.attachments.iter().find(|m| m.id == id).map(|&m| AnyKey(m))
     }
 
+    /// 要发给客户端的附件类型。
+    pub(crate) fn synced_attachment(&self, id: Identifier) -> Option<(&'static crate::attach::Meta, &'static dyn crate::attach::AnySync)> {
+        let &m = self.attachments.iter().find(|m| m.id == id)?;
+        Some((m, &**m.sync.as_ref()?))
+    }
+
     /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
     pub fn attachment<T: AttachData>(&self, id: &str) -> Option<AttachKey<T>> {
         self.attachment_type(id).filter(|k| k.0.ty == std::any::TypeId::of::<T>()).map(|k| AttachKey::new(k.0))
@@ -835,6 +841,12 @@ impl<'w> Ctx<'w> {
             Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
             Holder::Entity(id) => self.data.entity.filter(|e| e.0 == id).map(|e| e.1),
         }
+    }
+
+    /// 是连着服务器的客户端自己走的那一份（`Level.isClientSide`）：方块、生物、血量由服务器说了算，这里改了也要被盖掉。
+    /// 只该在服务端做的（NeoForge 的 `ServerTickEvent`）先问它。
+    pub fn is_client_side(&self) -> bool {
+        self.data.client_side
     }
 
     /// 持有者上有没有这种附件（`hasData`）。

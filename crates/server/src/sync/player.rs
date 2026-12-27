@@ -87,10 +87,24 @@ struct Entry {
 #[derive(Default)]
 pub struct Seen {
     people: HashMap<i32, Entry>,
+    /// 刚看得见的，还没给他们身上的附件。
+    arrived: Vec<u32>,
     stamp: u32,
 }
 
 impl Seen {
+    /// 上次取走以后刚看得见、现在还看得见的人。
+    pub fn take_arrived(&mut self) -> Vec<u32> {
+        let mut list = std::mem::take(&mut self.arrived);
+        list.retain(|id| self.tracks(*id));
+        list
+    }
+
+    /// 他那边有没有这个人。
+    pub fn tracks(&self, id: u32) -> bool {
+        self.people.contains_key(&wire(Class::Player, id))
+    }
+
     pub fn tick(&mut self) {
         for e in self.people.values_mut() {
             coast(&mut e.items);
@@ -129,6 +143,8 @@ impl Seen {
         let stamp = self.stamp;
         let e = self.people.entry(id).or_insert_with(|| {
             let uuid = Uuid(p.me.id());
+            self.arrived.retain(|id| *id != p.id);
+            self.arrived.push(p.id);
             let _ = to.send(ClientboundAddEntity {
                 id,
                 uuid,

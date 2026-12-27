@@ -224,6 +224,13 @@ impl Game {
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
     }
 
+    /// 在场的人身上附件变了的（编号，变了什么），取走。
+    pub fn take_attachment_changes(&mut self) -> Vec<(u32, sim::attach::Changes)> {
+        let me = self.present.then_some((self.id, &mut self.player));
+        let all = me.into_iter().chain(self.others.iter_mut().filter(|o| o.present).map(|o| (o.id, &mut o.player)));
+        all.map(|(id, p)| (id, p.attachments.take_changes())).filter(|(_, c)| !c.is_empty()).collect()
+    }
+
     pub(crate) fn body_of_mut(&mut self, id: u32) -> Option<&mut Player> {
         if self.id == id {
             return self.present.then_some(&mut self.player);
