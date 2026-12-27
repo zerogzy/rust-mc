@@ -1,10 +1,12 @@
 //! `data`，照抄原版 26.3 `server/commands/data/{DataCommands,StorageDataAccessor,EntityDataAccessor,BlockDataAccessor}`。
 
-use super::{Res, loaded_pos, never, undone};
+use super::compute::eval;
+use super::{Res, loaded_pos};
 use crate::commands::args::Ty;
 use crate::commands::entity::EntityId;
 use crate::commands::exec::Ctx;
 use crate::commands::nbt::{self, Compound, Tag};
+use crate::commands::numbers::Kind;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{block_nbt, entity_nbt, err, exec::Run};
@@ -62,7 +64,7 @@ impl Place {
     /// `setData`
     pub fn store(&self, c: &mut Ctx, t: Tag) -> Res<()> {
         match self {
-            Place::Entity(EntityId::Player) => return Err(err("commands.data.entity.invalid", &[])),
+            Place::Entity(EntityId::Player(_)) => return Err(err("commands.data.entity.invalid", &[])),
             Place::Entity(e) => entity_nbt::load(c.cmds, c.host, *e, t.as_compound().unwrap_or(&Compound::new())),
             Place::Block(p) => c.host.edit(&mut |e| block_nbt::load(e, *p, t.as_compound().unwrap_or(&Compound::new()))),
             Place::Storage(id) => {
@@ -127,9 +129,30 @@ fn sources() -> Vec<Node> {
     vec![
         lit("from").then_all(providers("source", &|| vec![end("sourcePath", Ty::Path)], run)),
         lit("string").then_all(providers("source", &|| vec![end("sourcePath", Ty::Path).then(end("start", Ty::INT).then(end("end", Ty::INT)))], run)),
-        undone(lit("compute"), "data modify … compute").then(arg("args", Ty::Rest).run(never)),
+        compute(),
         lit("value").then(end("value", Ty::Tag)),
     ]
+}
+
+/// `compute` 来源：算一个数当来源（`LootContextSources`），比 `compute` 命令少一个 `scale`。
+fn compute() -> Node {
+    let with = |n: Node| {
+        n.then_all([("float", Kind::Float), ("integer", Kind::Int)].map(|(k, kind)| lit(k).then(arg("provider", Ty::Provider(kind)).run(modify))))
+    };
+    lit("compute")
+        .then(with(lit("default")))
+        .then(lit("block").then(with(arg("computePos", Ty::BlockPos))))
+        .then(lit("entity").then(with(arg("computeTarget", Ty::ENTITY))))
+}
+
+/// `compute` 来源的值：算不出来是 0（`getFloat`、`getInt`）。
+fn computed(c: &mut Ctx, s: &Source, a: &Args) -> Res<Tag> {
+    // `integer` 写在最后，目标那边没有这两个词
+    Ok(if a.lits.last() == Some(&"integer") {
+        Tag::Int(eval(c, s, a, |n, r| Ok(n.int_or_zero(r)))?.unwrap_or(0))
+    } else {
+        Tag::Float(eval(c, s, a, |n, r| Ok(n.float_or_zero(r)))?.unwrap_or(0.0))
+    })
 }
 
 /// `setData` 加上反馈。
@@ -216,6 +239,9 @@ fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn values(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Tag>> {
     if let Some(t) = a.opt_tag("value") {
         return Ok(vec![(**t).clone()]);
+    }
+    if a.has("compute") {
+        return Ok(vec![computed(c, s, a)?]);
     }
     let root = Place::read(c, s, a, "source")?.load(c)?;
     let list = match a.opt_path("sourcePath") {

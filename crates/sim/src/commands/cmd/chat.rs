@@ -86,16 +86,18 @@ fn me(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 }
 
 fn msg(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    c.players(s, a.target("targets")?)?;
+    let who = c.players(s, a.target("targets")?)?;
     let text = c.message_text(s, a.message("message")?)?;
     let gray = color("gray");
-    let (from, to) = (s.name(c.cmds, c.host), c.cmds.me.name.clone());
-    // 选择器这一步只选得到自己（联机后 `Selector` 选得出别人时，这里换成每个目标一份）
-    let out = c.host.translate("commands.message.display.outgoing", &[to, text.clone()]);
-    c.system(s, out, gray);
-    let line = c.host.translate("commands.message.display.incoming", &[from, text]);
-    c.host.message(line, gray);
-    Ok(1)
+    let from = s.name(c.cmds, c.host);
+    let line = c.host.translate("commands.message.display.incoming", &[from, text.clone()]);
+    for &e in &who {
+        let to = c.name(e);
+        let out = c.host.translate("commands.message.display.outgoing", &[to, text.clone()]);
+        c.system(s, out, gray);
+        c.on(e, |c| c.host.message(line.clone(), gray));
+    }
+    Ok(who.len() as i32)
 }
 
 fn show_version(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {

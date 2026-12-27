@@ -28,14 +28,15 @@ impl Commands {
     /// 每刻一次：玩家的值变了才写；死亡、击杀的次数加上。
     pub(super) fn track(&mut self, host: &mut dyn Host) {
         let me = self.me.clone();
-        let who = if self.who == 0 { crate::mob::PLAYER } else { self.who };
+        let who = self.myself();
         let mut slain = Vec::new();
         host.with_mobs(&mut |mobs, _| {
             mobs.slain.retain(|s| {
-                if s.0 == who {
+                let mine = EntityId::Player(s.0) == who;
+                if mine {
                     slain.push(s.1);
                 }
-                s.0 != who
+                !mine
             })
         });
         let xp = [host.player().xp.total, host.player().xp.level];
@@ -69,7 +70,7 @@ impl Commands {
         if let Some(c) = color(self.team_of(victim)) {
             self.score_all(host, &format!("teamkill.{c}"), &me.name, one);
         }
-        if let Some(c) = color(self.team_of(EntityId::Player)) {
+        if let Some(c) = color(self.team_of(self.myself())) {
             let criteria = format!("killedByTeam.{c}");
             if self.scoreboard.objectives().any(|o| o.1.criteria == criteria) {
                 let name = self.scoreboard_name(host, victim);
@@ -100,7 +101,7 @@ impl Commands {
         if !self.scoreboard.objective(objective).is_some_and(|o| o.auto_update) {
             return;
         }
-        let who = if holder == self.me.name { Some(EntityId::Player) } else { super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)) };
+        let who = self.named(holder).or_else(|| super::entities::parse_uuid(holder).and_then(|u| self.by_uuid(u)));
         // 只是名字的没有显示名，不换
         if let Some(id) = who {
             let name = entity::plain_name(self, host, id).into();

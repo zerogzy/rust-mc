@@ -193,8 +193,8 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for e in c.entities_or_self(s, a, "targets")? {
         tally.add(Who::Shown(c.name(e)), 1);
         match e {
-            EntityId::Player => {
-                let p = c.host.player_mut();
+            EntityId::Player(n) => {
+                let Some(p) = c.host.body_mut(n) else { continue };
                 // genericKill 不看无敌时间，也不看是什么模式
                 let mode = std::mem::replace(&mut p.mode, GameMode::Survival);
                 p.vitals.cooldown = 0;

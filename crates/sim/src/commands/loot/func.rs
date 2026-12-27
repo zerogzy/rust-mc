@@ -691,8 +691,8 @@ impl P<'_> {
             "fill_player_head" => {
                 let who = Who::read(need(c, "entity")?)?;
                 Arc::new(move |e, mut i| {
-                    if i.is("player_head") && e.who(who) == Some(entity::EntityId::Player) {
-                        let name = entity::plain_name(e.c.cmds, e.c.host, entity::EntityId::Player);
+                    if let Some(p) = e.who(who).filter(|p| i.is("player_head") && p.is_player()) {
+                        let name = entity::plain_name(e.c.cmds, e.c.host, p);
                         i.set("minecraft:profile", Some(Tag::Compound(Compound::from([("name".to_string(), Tag::String(name))]))));
                     }
                     i

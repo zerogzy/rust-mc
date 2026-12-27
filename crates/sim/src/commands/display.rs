@@ -96,7 +96,7 @@ pub(crate) struct Display {
     /// 按建的先后。
     pub bars: Vec<BossBar>,
     pub watches: BTreeMap<String, Stopwatch>,
-    /// 玩家的后处理效果，按加的先后（`ServerPlayer.postEffects`）。
+    /// 正换在上面的玩家的后处理效果，按加的先后（`ServerPlayer.postEffects`）。
     pub effects: Vec<String>,
 }
 
@@ -113,13 +113,14 @@ pub(super) struct Saved {
 }
 
 impl Display {
-    /// 什么都没有时是 None。
-    pub(super) fn save(&self) -> Option<Saved> {
-        if self.bars.is_empty() && self.watches.is_empty() && self.effects.is_empty() {
+    /// 什么都没有时是 None。`own`：正换在上面的人的效果一起存。
+    pub(super) fn save(&self, own: bool) -> Option<Saved> {
+        let effects = if own { self.effects.clone() } else { Vec::new() };
+        if self.bars.is_empty() && self.watches.is_empty() && effects.is_empty() {
             return None;
         }
         let stopwatches = self.watches.iter().map(|(id, w)| (id.clone(), w.elapsed())).collect();
-        Some(Saved { bossbars: self.bars.clone(), stopwatches, post_effects: self.effects.clone() })
+        Some(Saved { bossbars: self.bars.clone(), stopwatches, post_effects: effects })
     }
 }
 
@@ -166,12 +167,16 @@ impl Commands {
     }
 
     /// 正在发信号的活物，玩家在前（`ServerWaypointManager.transmitters`）。
-    /// `hat` 是玩家头上戴的。
-    pub(crate) fn transmitters(&self, p: &Player, hat: Option<Stack>, mobs: &Mobs) -> Vec<EntityId> {
+    pub(crate) fn transmitters(&mut self, host: &mut dyn Host) -> Vec<EntityId> {
         // 蹲着、隐身、戴着南瓜或头颅都不发（`Waypoint.addHideAttribute`）
-        let hidden = p.crouching || p.vitals.effects.iter().any(|e| e.0 == Effect::Invisibility) || hat.is_some_and(|s| crate::things::headgear(s.name()));
-        let me = (!hidden && p.attribute_value(WAYPOINT_TRANSMIT_RANGE) > 0.0).then_some(EntityId::Player);
-        me.into_iter().chain(mobs.list.iter().filter(|m| mob_range(m) > 0.0).map(|m| EntityId::Mob(m.id))).collect()
+        let sends = |p: &Player, hat: Option<Stack>| {
+            let hidden = p.crouching || p.vitals.effects.iter().any(|e| e.0 == Effect::Invisibility) || hat.is_some_and(|s| crate::things::headgear(s.name()));
+            !hidden && p.attribute_value(WAYPOINT_TRANSMIT_RANGE) > 0.0
+        };
+        let mut v: Vec<EntityId> = host.ids().into_iter().map(EntityId::Player).collect();
+        v.retain(|e| super::entity::on(self, host, *e, |_, host| sends(host.player(), host.slot(super::ARMOR_SLOT))));
+        v.extend(host.mobs().list.iter().filter(|m| mob_range(m) > 0.0).map(|m| EntityId::Mob(m.id)));
+        v
     }
 
     /// 发信号的生物都得有 UUID：默认的颜色按它算，中途才给的话颜色会变。

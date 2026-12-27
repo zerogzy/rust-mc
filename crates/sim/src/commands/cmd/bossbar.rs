@@ -144,19 +144,29 @@ fn set_visible(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 /// 没写给谁看就是谁也不给（`setPlayers`，`getOptionalPlayers`）。
 fn set_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     find(c, a)?;
-    let some = match a.opt_target("targets") {
-        Some(t) => !t.find(c.cmds, c.host, s, true)?.is_empty(),
-        None => false,
+    let who = match a.opt_target("targets") {
+        Some(t) => t.find(c.cmds, c.host, s, true)?,
+        None => Vec::new(),
     };
-    let players = if some { vec![c.cmds.me.uuid] } else { Vec::new() };
-    let shown = change(c, a, players, "commands.bossbar.set.players.unchanged", |b| &mut b.players)?;
-    if some {
-        let me = c.name(EntityId::Player);
-        c.success(s, "commands.bossbar.set.players.success.some", &[&shown, "1", &me]);
+    // 排好再比：换了次序不算变
+    let mut players: Vec<[i32; 4]> = who.iter().map(|e| c.cmds.uuid(c.host, *e)).collect();
+    players.sort_unstable();
+    let shown = change(c, a, players, "commands.bossbar.set.players.unchanged", |b| {
+        b.players.sort_unstable();
+        &mut b.players
+    })?;
+    tell_players(c, s, ["commands.bossbar.set.players.success.some", "commands.bossbar.set.players.success.none"], &shown, &who)
+}
+
+/// 反馈有几个人看、各是谁；keys = 有人、没人的语言键。
+fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: &str, who: &[EntityId]) -> Res<i32> {
+    if who.is_empty() {
+        c.success(s, keys[1], &[shown]);
     } else {
-        c.success(s, "commands.bossbar.set.players.success.none", &[&shown]);
+        let names: Vec<String> = who.iter().map(|e| c.name(*e)).collect();
+        c.success(s, keys[0], &[shown, &who.len().to_string(), &names.join(", ")]);
     }
-    Ok(some as i32)
+    Ok(who.len() as i32)
 }
 
 // ---------------- get ----------------
@@ -181,13 +191,8 @@ fn get_visible(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 /// 只数在线的（`getPlayers`）。
 fn get_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let me = c.cmds.me.uuid;
-    let (shown, here) = bar(c, a).map(|b| (b.shown(), b.players.contains(&me)))?;
-    if here {
-        let name = c.name(EntityId::Player);
-        c.success(s, "commands.bossbar.get.players.some", &[&shown, "1", &name]);
-    } else {
-        c.success(s, "commands.bossbar.get.players.none", &[&shown]);
-    }
-    Ok(here as i32)
+    let (shown, players) = bar(c, a).map(|b| (b.shown(), b.players.clone()))?;
+    let mut who: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
+    who.retain(|e| players.contains(&c.cmds.uuid(c.host, *e)));
+    tell_players(c, s, ["commands.bossbar.get.players.some", "commands.bossbar.get.players.none"], &shown, &who)
 }

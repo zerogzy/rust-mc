@@ -108,16 +108,6 @@ const ORDER: &[&str] = &[
     "setidletimeout", "stop", "transfer", "whitelist", "publish", "unpublish",
 ];
 
-/// 引擎还没有的部分：能解析，执行到就报错。
-fn undone(n: Node, what: impl Into<String>) -> Node {
-    n.missing(what).run(never)
-}
-
-/// 缺的部分执行不到这里（`Ctx::execute` 先看 `Stage::missing`）。
-fn never(_: &mut Ctx, _: &Source, _: &super::tree::Args) -> Res<i32> {
-    Err(err("command.failed", &[]))
-}
-
 /// `BlockPosArgument.getLoadedBlockPos`
 fn loaded_pos(c: &Ctx, s: &Source, p: &Coords) -> Res<IVec3> {
     let p = p.block(s, c.host);

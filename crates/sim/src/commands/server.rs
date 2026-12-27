@@ -95,7 +95,7 @@ impl Ctx<'_> {
             return;
         }
         let from = s.name(self.cmds, self.host);
-        let me = (!s.console).then(|| self.cmds.me.id());
+        let me = self.sender().filter(|_| !s.console);
         let rules = &self.host.level().game_rules;
         let (feedback, log) = (rules.on(Rule::SEND_COMMAND_FEEDBACK), rules.on(Rule::LOG_ADMIN_COMMANDS));
         let players = if feedback { self.host.players() } else { Vec::new() };
