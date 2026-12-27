@@ -44,7 +44,7 @@ fn time(what: &str, n: u32, mut f: impl FnMut()) -> f64 {
 /// 只装 Waddles 一个模组的完整启动（照 `jar_compat_bridge_waddles.rs` 的 `start`）。
 fn start(dir: &std::path::Path, bridged: bool) -> Arc<Hooks> {
     let mods = subdir(dir, "mods");
-    let from = options().root.join("run").join("mods").join(JAR);
+    let from = options().java_dir.join("mods").join(JAR);
     assert!(from.is_file(), "缺模组 jar：把 {JAR} 放到仓库的 run/mods 目录里（找的是 {}）", from.display());
     std::fs::copy(&from, mods.join(JAR)).unwrap_or_else(|e| panic!("复制不了 {JAR}：{e}"));
     let ported: &[&str] = if bridged { &[] } else { &["waddles"] };
