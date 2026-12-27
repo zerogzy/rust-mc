@@ -364,6 +364,7 @@ mod front;
 mod glass;
 mod outline;
 mod hand;
+mod flushed;
 mod live;
 mod display_entities;
 mod lids;
@@ -815,7 +816,7 @@ struct App {
     accept_play: Option<accept_play::AcceptPlay>,
     /// 兼容桥的测试视图（`--ui-test bridge:show`、`bridge-play:*`，见 `bridge_play.rs`）走到哪一步。
     bridge_play: Option<bridge_play::BridgePlay>,
-    /// 家具的测试场景：过一会儿打开哪个界面。
+    /// 食物、科技的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
     /// F3：左上角显示帧率。
     show_fps: bool,
@@ -1415,7 +1416,6 @@ impl App {
                         }
                     }
                 }
-                m if m.starts_with("home") => self.home_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 农夫琐事2（要带 --mods farmers_dislikes）：farm 方块、动物各摆一份，farm:cage 打开鸡笼。
                 m if m.starts_with("farm") => self.farm_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 饰品栏：curio:gui、creative、hud、back（背枪挂枪）、wings、side。
@@ -1772,20 +1772,6 @@ impl App {
             let (w, h) = (g.size.0.floor(), g.size.1.floor());
             g.mouse = ((w / 2.0).floor() - 97.0 + 59.0 + 8.0, ((h / 2.0).floor() - 72.0).min(h - 198.0).max(0.0) + 29.0 + 8.0);
         }
-        // home:computer0..3：开好机以后点开第几个程序
-        if let Some(i) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("home:computer")?.parse::<usize>().ok())
-            && matches!(self.camera.game.ticks, 120..125 | 150..155)
-            && let Some(g) = self.gui.as_mut()
-            && let Some(mut p) = g.page.take()
-        {
-            let [x, y] = home::page::center(g, 256.0, 150.0);
-            g.mouse = if self.camera.game.ticks < 130 { (x + 30.0 + i as f32 * 46.0, y + 30.0) } else { (x + 128.0, y + 78.0) };
-            let mut out = Vec::new();
-            if (i == 0) == (self.camera.game.ticks >= 130) || self.camera.game.ticks == 120 {
-                p.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), page::In::Down(0, false), &mut || None, &mut out);
-            }
-            g.page = Some(p);
-        }
         let ticks_before = self.camera.game.ticks;
         self.camera.game.sim_radius = self.view.min(10);
         {
@@ -1962,7 +1948,7 @@ impl App {
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
-                live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.home, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
+                live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
                     let pl = &self.camera.game.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
@@ -1989,11 +1975,6 @@ impl App {
                 let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, maps: &self.camera.replica.maps, player: p, first_person: first_person && !body,
                     home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
-                if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
-                    let i = &self.camera.game.hands_on;
-                    let eye = pp + glam::DVec3::Y * p.eye_height_target() as f64;
-                    home::wires::emit(&mut entities, &self.camera.replica.block_entities, i.wire, i.linking, cam_pos, eye, p.look_vector().as_dvec3(), self.app_start.elapsed().as_secs_f64());
-                }
             }
             iewire::emit(&mut entities, &self.camera.game.lv, &mut self.fx.iewire, cam_pos, |x, y, z| st.light_at(x, y, z));
             weather::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.level.weather, st, cam_pos, pt);
@@ -2598,113 +2579,6 @@ impl App {
                 (c.game.player.y_body_rot, c.game.player.y_body_rot_o) = (-50.0, -50.0);
             }
             _ => {}
-        }
-    }
-
-    /// 家具摆满三排，接上电；what = 打开哪个界面。
-    fn home_scene(&mut self, what: &str) {
-        use glam::{DVec3, IVec3};
-        use inventory::Stack;
-        use sim::uses::Menu;
-        let r = world::blocks::reg();
-        let mut list = Vec::new();
-        let mut at = std::collections::HashMap::new();
-        let mut put = |x: i32, y: i32, z: i32, n: &'static str, props: &[(&str, &str)]| {
-            let id = props.iter().fold(r.with(r.default_of(n).unwrap_or_else(|| panic!("{n}")), "facing", "south"), |id, (k, v)| r.with(id, k, v));
-            list.push(([x, y, z], id));
-            at.insert(n, IVec3::new(x, y, z));
-        };
-        for x in -10..11 {
-            for y in 64..68 {
-                put(x, y, 13, "white_concrete", &[]);
-            }
-        }
-        for (i, n) in ["oak_chair", "yellow_sofa", "red_stool", "oak_drawer", "birch_storage_cabinet", "oak_crate", "oak_storage_jar", "workbench", "oak_mail_box", "post_box", "red_trampoline", "azalea_hedge", "oak_lattice_fence", "door_mat", "stone_stepping_stones", "light_electricity_generator", "recycle_bin", "red_grill", "blue_cooler"].into_iter().enumerate() {
-            put(i as i32 - 9, 64, 5, n, &[]);
-        }
-        for (i, n) in ["oak_table", "oak_desk", "oak_kitchen_drawer", "oak_kitchen_cabinetry", "oak_kitchen_sink", "light_stove", "light_freezer", "white_kitchen_storage_cabinet", "cherry_kitchen_cabinetry", "spruce_kitchen_cabinetry", "oak_toilet", "oak_basin", "dark_oak_drawer"].into_iter().enumerate() {
-            put(i as i32 - 8, 64, 9, n, &[]);
-        }
-        for (x, n) in [(-8, "plate"), (-7, "computer"), (-6, "light_microwave"), (-5, "light_toaster"), (-3, "frying_pan"), (-2, "light_fridge"), (0, "oak_cutting_board"), (4, "television"), (1, "white_lamp")] {
-            put(x, 65, 9, n, &[]);
-        }
-        put(-3, 67, 9, "light_range_hood", &[]);
-        put(6, 65, 12, "dark_lightswitch", &[("face", "wall"), ("facing", "north")]);
-        put(7, 65, 12, "doorbell", &[("facing", "north")]);
-        put(2, 68, 8, "oak_dark_ceiling_fan", &[("facing", "down")]);
-        put(-6, 68, 8, "light_ceiling_light", &[("face", "ceiling")]);
-        put(7, 64, 9, "oak_bath", &[("type", "bottom")]);
-        put(7, 64, 10, "oak_bath", &[("type", "head")]);
-        self.streamer.set_blocks(&list);
-        let c = &mut self.camera;
-        for (p, _) in &list {
-            let p = IVec3::from(*p);
-            c.game.lv.adopt(p, self.streamer.block(p.x, p.y, p.z).unwrap_or(world::AIR));
-        }
-        let st = |n: &str, k: u8| Stack::named(n, k);
-        let mats: Vec<Vec<u8>> = serde_json::from_slice(assets::extra("furniture_mats.json").unwrap()).unwrap();
-        let mut fill = |n: &str, l: &[(usize, Option<Stack>)]| {
-            let b = c.game.lv.entities.get_mut(&at[n]).unwrap_or_else(|| panic!("{n}"));
-            l.iter().for_each(|(i, s)| b.items[*i] = *s);
-        };
-        fill("light_electricity_generator", &[(0, st("coal", 20))]);
-        fill("light_stove", &[(0, st("beef", 5)), (1, st("raw_vegetable_pizza", 2)), (3, st("cooked_beef", 2))]);
-        fill("light_freezer", &[(0, st("water_bucket", 1))]);
-        fill("light_microwave", &[(0, st("potato", 4))]);
-        fill("recycle_bin", &[(0, st("cobblestone", 40))]);
-        fill("workbench", &[(0, st("oak_planks", 64)), (1, st("stick", 30)), (2, st("iron_ingot", 9))]);
-        fill("post_box", &[(0, st("apple", 3))]);
-        fill("plate", &[(0, st("cooked_beef", 1))]);
-        fill("frying_pan", &[(0, st("beef", 1))]);
-        fill("oak_cutting_board", &[(0, st("bread_slice", 1)), (1, st("cheese", 1)), (2, st("bread_slice", 1))]);
-        fill("red_grill", &[(0, st("charcoal", 1)), (9, st("beef", 1)), (10, st("porkchop", 1)), (12, st("chicken", 1))]);
-        fill("light_toaster", &[(0, st("bread_slice", 1))]);
-        fill("oak_storage_jar", &[(0, st("cookie", 1)), (1, st("cookie", 1)), (2, st("cookie", 1)), (3, st("cookie", 1))]);
-        c.game.lv.entities.get_mut(&at["door_mat"]).unwrap().home().image.clone_from(&mats[1]);
-        c.game.lv.entities.get_mut(&at["television"]).unwrap().home().channel = 9;
-        c.game.lv.entities.get_mut(&at["oak_mail_box"]).unwrap().home().name = "我家".into();
-        for n in ["oak_kitchen_sink", "oak_bath", "oak_basin"] {
-            let h = c.game.lv.entities.get_mut(&at[n]).unwrap().home();
-            (h.fluid, h.amount) = (sim::furniture::water::WATER, 1000);
-        }
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut c.game.lv, |e| {
-            let mut last = at["light_electricity_generator"];
-            for n in ["recycle_bin", "workbench", "light_stove", "light_freezer", "light_microwave", "light_toaster", "computer", "television", "oak_dark_ceiling_fan", "light_ceiling_light", "dark_lightswitch", "doorbell"] {
-                e.wire_up(Some(last), at[n], true);
-                last = at[n];
-            }
-            for n in ["light_electricity_generator", "light_stove", "light_freezer", "light_microwave", "recycle_bin"] {
-                e.toggle_power(at[n]);
-            }
-            e.pick_recipe(at["workbench"], 1);
-        });
-        let mat = Stack { tag: sim::furniture::mat_id(&mats[2]), ..st("door_mat", 1).unwrap() };
-        c.game.inv.items[..9].copy_from_slice(&[st("wrench", 1), st("spatula", 1), st("knife", 1), Some(mat), st("television_remote", 1), st("light_stove", 1), st("oak_chair", 1), st("cheese_sandwich", 3), st("raw_meatlovers_pizza", 1)]);
-        c.game.inv.selected = if what == "wires" { 0 } else { 8 };
-        let dev = |n: &str| Some(Menu::Device(at[n]));
-        let open = match what {
-            "generator" => dev("light_electricity_generator"),
-            "stove" => dev("light_stove"),
-            "freezer" => dev("light_freezer"),
-            "microwave" => dev("light_microwave"),
-            "recycle" => dev("recycle_bin"),
-            "bench" => dev("workbench"),
-            "post" => dev("post_box"),
-            "paint" => Some(Menu::Paint(at["door_mat"])),
-            "name" => Some(Menu::Name(at["oak_mail_box"])),
-            n if n.starts_with("computer") => Some(Menu::Computer(at["computer"])),
-            "crate" => Some(Menu::Chest(at["oak_crate"], None)),
-            _ => None,
-        };
-        if let Some(n) = what.strip_prefix("sit_") {
-            let pos = at[n];
-            c.game.seat = Some(interact::Seat { pos, at: pos.as_dvec3() + DVec3::new(0.5, 10.0 / 16.0, 0.5), yaw: Some(180.0), entity: None });
-            c.camera_type = camera::CameraType::ThirdFront;
-            (c.game.player.y_rot, c.game.player.x_rot) = (180.0, 15.0);
-        }
-        if let Some(m) = open {
-            c.game.player.pos = m.pos().as_dvec3() + DVec3::new(0.5, 0.0, -2.0);
-            self.home_open = Some(m);
         }
     }
 
@@ -4846,7 +4720,6 @@ impl App {
                     if !spectator && g.screen.is_none() && g.page.is_none() {
                         let i = &self.camera.game.hands_on;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
-                        home::wires::hud(g, &mut cv, &self.camera.replica.block_entities, interact::wrench(&self.camera.game.inv), i.wire, i.linking, aimed);
                         iewire::hud(g, &mut cv, self.camera.game.inv.selected_stack(), aimed, p.pos);
                         let shaking = i.eating.filter(|e| e.total() == interact::SHAKER).map(|e| (e.total() - e.left) as f32 + self.camera.pt());
                         let view = WorldView(&self.streamer);
@@ -5859,7 +5732,7 @@ impl App {
     /// 联机时服务端办完动作发回来的：开着容器界面的交给它，别的和单人时按键、整页界面的一样。
     fn remote_outs(&mut self) {
         for o in std::mem::take(&mut self.camera.replica.inventory.outs) {
-            if matches!(o, UiOut::Sound { .. } | UiOut::Ghost(_) | UiOut::Mail(_))
+            if matches!(o, UiOut::Sound { .. } | UiOut::Ghost(_))
                 && let Some(mut sc) = self.gui.as_mut().and_then(|g| g.screen.take())
             {
                 sc.out(&self.camera.game.inv, o);
@@ -6044,9 +5917,8 @@ impl App {
         let p = m.pos();
         let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
         {
-            use home::page::{HomePage, Name, Paint};
+            use home::page::HomePage;
             let page = match m {
-                sim::uses::Menu::Computer(p) => Some(HomePage::Computer(home::computer::Computer::new(p))),
                 sim::uses::Menu::Cc(p, cid) => {
                     let game = &self.camera.game;
                     // 口袋电脑没有方块，界面跟着人
@@ -6054,8 +5926,6 @@ impl App {
                     let p = if pocket { game.player.pos.floor().as_ivec3() } else { p };
                     Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, pocket, game.lv.cc_out(cid)))))
                 }
-                sim::uses::Menu::Paint(p) => Some(HomePage::Paint(Paint::new(p))),
-                sim::uses::Menu::Name(p) => Some(HomePage::Name(Name::new(p, id))),
                 sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.replica.block_entities))),
                 sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.replica.block_entities))),
                 sim::uses::Menu::Text(p) => {
@@ -6148,7 +6018,7 @@ impl App {
         }
         if let page::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
-            h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
+            h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z));
             if let home::page::HomePage::Cc(q) = &mut **h {
                 q.frame(c.game.lv.cc_out(q.id), dt);
                 cc_send(q, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
@@ -6181,7 +6051,7 @@ impl App {
         }
     }
 
-    /// 整页的家具界面上点了什么。
+    /// 整页的老模组界面上点了什么。
     fn home_do(&mut self, d: home::Do) {
         let Some(d) = self.home_local(d) else { return };
         let mut w = WorldEdit(&mut self.streamer, &self.lod);
@@ -6202,7 +6072,6 @@ impl App {
             }
             return None;
         }
-        self.camera.game.who = self.gui.as_ref().map_or(String::new(), |g| g.tr("entity.minecraft.player"));
         Some(d)
     }
 
@@ -6617,10 +6486,7 @@ impl App {
                     match code {
                         KeyCode::Escape => close = !sc.escape(),
                         _ if sc.circuit_char(g, k.text.as_deref()) => {}
-                        _ if sc.panel.as_mut().is_some_and(|p| {
-                            let es = &mut self.egui_state;
-                            p.key(g, code, k.text.as_deref(), self.ctrl, &mut || es.as_mut().and_then(|s| s.clipboard_text()))
-                        }) => sc.circuit_flush(),
+                        _ if sc.panel.as_mut().is_some_and(|p| p.key(code, k.text.as_deref())) => sc.circuit_flush(),
                         _ if sc.field().is_some() => {
                             let es = &mut self.egui_state;
                             let f = sc.field().unwrap();
@@ -6660,8 +6526,7 @@ impl App {
                 true
             }
             WindowEvent::Ime(winit::event::Ime::Commit(t)) => {
-                if sc.panel.as_mut().is_some_and(|p| p.ime(g, t, true)) {
-                } else if sc.creative && sc.tab == gui::screen::Tab::Search {
+                if sc.creative && sc.tab == gui::screen::Tab::Search {
                     sc.search.push_str(t);
                 } else if let Some(f) = sc.field() {
                     f.insert(t);
@@ -6669,7 +6534,7 @@ impl App {
                 true
             }
             WindowEvent::Ime(winit::event::Ime::Preedit(t, _)) => {
-                if sc.panel.as_mut().is_some_and(|p| p.ime(g, t, false)) {
+                if sc.mod_menu_preedit(t) {
                 } else if let Some(f) = sc.field() {
                     f.preedit.clone_from(t);
                 }

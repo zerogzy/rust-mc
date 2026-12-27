@@ -100,7 +100,7 @@ impl Cause {
             Cause::Magic => "magic",
             Cause::Wall => "flyIntoWall",
             Cause::Firework => "fireworks",
-            Cause::Fan => "ceiling_fan",
+            Cause::Fan => "refurbished_furniture.ceiling_fan",
             Cause::WallSlide => "parcool.wall_slide",
             Cause::Mob(_) => "mob",
             Cause::StoveBurn => "farmersdelight.stove",
@@ -506,15 +506,6 @@ pub fn food(name: &str) -> Option<Food> {
         // 农夫乐事
         "milk_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(1, 0.2) },
         "fried_egg" => f(4, 0.4),
-        // 重制版家具
-        "bread_slice" => f(1, 0.2),
-        "toast" => f(1, 0.3),
-        "sweet_berry_jam_toast" | "glow_berry_jam_toast" => f(6, 0.6),
-        "cheese" => f(2, 0.6),
-        "cheese_sandwich" => f(6, 0.5),
-        "cheese_toastie" => f(6, 0.7),
-        "vegetable_pizza_slice" => f(5, 0.8),
-        "meatlovers_pizza_slice" => f(8, 0.8),
         "golden_apple" => Food { always: true, effects: &[(Effect::Regeneration, 100, 1, 1.0), (Effect::Absorption, 2400, 0, 1.0)], ..f(4, 1.2) },
         "poisonous_potato" => Food { effects: &[(Effect::Poison, 100, 0, 0.6)], ..f(2, 0.3) },
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },
@@ -931,7 +922,7 @@ impl Player {
     fn die(&mut self, cause: Cause) {
         // CombatTracker：摔得高（> 5 格）时说从哪掉下来的
         let key = if cause != Cause::Fall || self.fall_distance <= 5.0 {
-            format!("{}death.attack.{}", if cause == Cause::Fan { "furniture." } else { "" }, cause.id())
+            format!("death.attack.{}", cause.id())
         } else {
             format!("death.fell.accident.{}", self.climbed.unwrap_or("generic"))
         };
@@ -962,14 +953,13 @@ impl Player {
             "hay_block" | "honey_block" => (d, 0.2, Cause::Fall),
             // BalloonBlock.fallOn：摔距清零
             "slime_block" | "powder_snow" | "balloon" => (d, 0.0, Cause::Fall),
-            _ if b.is("TrampolineBlock") => (d, 0.0, Cause::Fall),
             // 沉浸工程 CushionBlock.fallOn：摔落距离清零
             _ if b.is("IeCushionBlock") => (d, 0.0, Cause::Fall),
             // 农夫乐事的安全网：不摔伤，弹起来
             _ if b.is("FdSafetyNetBlock") => (d, 0.0, Cause::Fall),
             _ if b.is("BedBlock") => (d * 0.5, 1.0, Cause::Fall),
             _ if spike => (d + 2.5, 2.0, Cause::Stalagmite),
-            _ => (d, 1.0, Cause::Fall),
+            _ => (d, crate::behavior::of_state(id).map_or(1.0, |b| b.fall_damage(id)), Cause::Fall),
         };
         let k = k * m as f64;
         if b.name == "honey_block" {

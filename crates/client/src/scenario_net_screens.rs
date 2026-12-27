@@ -100,8 +100,16 @@ fn entity(server: &DedicatedServer, p: IVec3) -> BlockEntity {
     server.game().lv.entities.get(&p).unwrap_or_else(|| panic!("服务端 {p} 应有方块实体")).clone()
 }
 
-pub(crate) fn enabled(server: &DedicatedServer, p: IVec3) -> bool {
-    server.game().lv.home_at(p).enabled
+/// 界面上有开关的机器：沉浸工程的计量分配器，开关是它的模式。
+const BATCHER: &str = "item_batcher";
+
+/// 计量分配器的模式改成了“哪格满足送哪格”吗。
+fn mode(b: &BlockEntity) -> bool {
+    b.tech.as_ref().is_some_and(|t| t.v[0] == 1)
+}
+
+fn enabled(server: &DedicatedServer, p: IVec3) -> bool {
+    server.game().lv.entities.get(&p).is_some_and(mode)
 }
 
 fn lines(a: &str, b: &str) -> [String; 4] {
@@ -116,7 +124,9 @@ fn written(text: [String; 4]) -> BlockEntity {
 const SIGN: &str = "oak_sign[rotation=8]";
 
 fn front(server: &DedicatedServer, p: IVec3) -> [String; 4] {
-    entity(server, p).sign.expect("是告示牌").text[0].clone()
+    assert!(world::reg().block(server.block(p.x, p.y, p.z).expect("加载着")).is("SignBlock"), "是告示牌");
+    // 还没写过字的方块实体里没有字
+    entity(server, p).sign.map_or_else(Default::default, |s| s.text[0].clone())
 }
 
 // ---------------------------------------------------------------- 客户端
@@ -336,25 +346,25 @@ fn 右键黑板() {
     assert_eq!(entity(&server, AT).sign.unwrap().text[0][1], "1", "对齐方式");
 }
 
-// net-screens / 服务端打开页面（新门垫、新邮箱）
+// net-screens / 服务端打开页面（刚放下的告示牌）
 #[test]
-fn 放下门垫和邮箱() {
+fn 放下告示牌() {
     let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    for (p, item, want) in [(AT, "door_mat", Menu::Paint(AT)), (NEXT, "oak_mail_box", Menu::Name(NEXT))] {
-        person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = st(item, 1));
+    for p in [AT, NEXT] {
+        person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = st("oak_sign", 1));
         alice.pages.clear();
         alice.click(p - IVec3::Y, Direction::Up);
         alice.wait(&mut server, "打开页面", |_, g| !g.pages.is_empty());
-        assert_eq!(alice.pages, [want], "{item}");
+        assert_eq!(alice.pages, [Menu::Sign(p, false)]);
     }
-    alice.ui(UiAct::Home(Do::Name(NEXT, "我家".into())));
-    alice.wait(&mut server, "起好了名", |s, _| s.game().lv.home_at(NEXT).name == "我家");
-    // 门垫的页面已经换掉了
-    alice.ui(UiAct::Home(Do::Paint(AT, vec![1; 140])));
+    // 第一块的页面已经换掉了
+    alice.sign_update(AT, lines("第一块", ""), SignTextSlot::Front);
     alice.fence(&mut server);
-    assert!(server.game().lv.home_at(AT).image.is_empty(), "开着的不是门垫");
+    alice.ui(UiAct::Sign { pos: NEXT, back: false, lines: lines("第二块", "") });
+    alice.wait(&mut server, "写上了", |s, _| front(s, NEXT) == lines("第二块", ""));
+    assert_eq!(front(&server, AT), lines("", ""), "开着的不是第一块");
 }
 
 // net-screens / 服务端打开页面（螺丝刀设置）
@@ -431,13 +441,13 @@ fn 机器的开关() {
     let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    place(&mut server, AT, "light_electricity_generator", filled("light_electricity_generator", &[]));
+    place(&mut server, AT, BATCHER, filled(BATCHER, &[]));
     assert!(!enabled(&server, AT), "前提：关着");
     alice.open_box(&mut server, Menu::Device(AT));
     for on in [true, false] {
-        alice.ui(UiAct::Home(Do::Toggle(AT)));
+        alice.ui(UiAct::Home(Do::IeBatcherMode(AT, on)));
         alice.wait(&mut server, "服务端的变了", |s, _| enabled(s, AT) == on);
-        alice.wait(&mut server, "甲的面板变了", |_, g| g.panel(AT).and_then(|b| b.home).is_some_and(|h| h.enabled == on));
+        alice.wait(&mut server, "甲的面板变了", |_, g| g.panel(AT).is_some_and(|b| mode(&b) == on));
     }
 }
 
@@ -626,11 +636,11 @@ fn 隔着老远按机器() {
     let mut server = start(&dir);
     // 乙留在原地，甲走远以后这里的区块也不卸
     let (mut alice, _bob) = two(&mut server);
-    place(&mut server, AT, "light_electricity_generator", filled("light_electricity_generator", &[]));
+    place(&mut server, AT, BATCHER, filled(BATCHER, &[]));
     alice.open_box(&mut server, Menu::Device(AT));
     server.execute_console("tp Alice 100.5 64.0 0.5");
     assert_eq!(person(&mut server, "Alice", |g| g.player.pos.x), 100.5, "前提：传送走了");
-    alice.forge(UiAct::Home(Do::Toggle(AT)));
+    alice.forge(UiAct::Home(Do::IeBatcherMode(AT, true)));
     alice.fence(&mut server);
     assert!(!enabled(&server, AT), "没有开");
 }
@@ -642,18 +652,18 @@ fn 按没开着的机器() {
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for p in [AT, NEXT] {
-        place(&mut server, p, "light_electricity_generator", filled("light_electricity_generator", &[]));
+        place(&mut server, p, BATCHER, filled(BATCHER, &[]));
     }
-    alice.forge(UiAct::Home(Do::Toggle(AT)));
+    alice.forge(UiAct::Home(Do::IeBatcherMode(AT, true)));
     alice.fence(&mut server);
     assert!(!enabled(&server, AT), "没打开过");
     alice.open_box(&mut server, Menu::Device(NEXT));
-    alice.forge(UiAct::Home(Do::Toggle(AT)));
+    alice.forge(UiAct::Home(Do::IeBatcherMode(AT, true)));
     alice.fence(&mut server);
     assert!(!enabled(&server, AT), "开着的是另一台");
     let container_id = alice.c.replica.inventory.menu.id;
     alice.act([Action::ContainerClose { container_id }]);
-    alice.forge(UiAct::Home(Do::Toggle(NEXT)));
+    alice.forge(UiAct::Home(Do::IeBatcherMode(NEXT, true)));
     alice.fence(&mut server);
     assert!(!enabled(&server, NEXT), "已经关掉了");
 }
@@ -685,15 +695,7 @@ fn 旁观和死了() {
 fn every(p: IVec3) -> Vec<Do> {
     let instr = Instr { op: u8::MAX, out: u8::MAX, ins: vec![u8::MAX; 8] };
     let mut v = vec![
-        Do::Toggle(p),
-        Do::Pick(p, u16::MAX),
-        Do::Alone(p),
-        Do::Make(p, false),
-        Do::Make(p, true),
-        Do::Mail(p, IVec3::MAX, "留言".into()),
-        Do::Name(p, "名字".into()),
         Do::Text(p, "字".into(), u8::MAX),
-        Do::Paint(p, vec![u8::MAX; 140]),
         Do::RackDeposit(p),
         Do::RackForget(p, usize::MAX),
         Do::RackSwap(p, usize::MAX),
@@ -723,41 +725,34 @@ fn every(p: IVec3) -> Vec<Do> {
     v.extend([GuiAct::Redstone(true), GuiAct::Side(Trans::Heat, usize::MAX, u8::MAX), GuiAct::Batch(Some(Trans::Heat), u8::MAX), GuiAct::Batch(None, u8::MAX), GuiAct::Eject(Trans::Heat), GuiAct::EditMode(true)].map(|a| Do::Mek(p, a)));
     // 多了一种就编译不过，提醒把它加进上面
     let number = |d: &Do| match d {
-        Do::Toggle(..) => 0,
-        Do::Pick(..) => 1,
-        Do::Alone(..) => 2,
-        Do::Make(..) => 3,
-        Do::Mail(..) => 4,
-        Do::Name(..) => 5,
-        Do::Text(..) => 6,
-        Do::Paint(..) => 7,
-        Do::RackDeposit(..) => 8,
-        Do::RackForget(..) => 9,
-        Do::RackSwap(..) => 10,
-        Do::IeRs(..) => 11,
-        Do::IeMif(..) => 12,
-        Do::IeMifInput(..) => 13,
-        Do::IeBoard(..) => 14,
-        Do::IeMixer(..) => 15,
-        Do::IeArcDistribute(..) => 16,
-        Do::IeAssembler(..) => 17,
-        Do::IeBlueprint(..) => 18,
-        Do::IeCircuit(..) => 19,
-        Do::IeAutoWorkbench(..) => 20,
-        Do::IeRadioFreq(..) => 21,
-        Do::IeSorterCfg(..) => 22,
-        Do::IeSorterTag(..) => 23,
-        Do::IeFluidFilter(..) => 24,
-        Do::IeBatcherMode(..) => 25,
-        Do::IeBatcherColor(..) => 26,
-        Do::IeRadioSave(..) => 27,
-        Do::DerrickGrid(..) => 28,
-        Do::Mek(..) => 29,
+        Do::Text(..) => 0,
+        Do::RackDeposit(..) => 1,
+        Do::RackForget(..) => 2,
+        Do::RackSwap(..) => 3,
+        Do::IeRs(..) => 4,
+        Do::IeMif(..) => 5,
+        Do::IeMifInput(..) => 6,
+        Do::IeBoard(..) => 7,
+        Do::IeMixer(..) => 8,
+        Do::IeArcDistribute(..) => 9,
+        Do::IeAssembler(..) => 10,
+        Do::IeBlueprint(..) => 11,
+        Do::IeCircuit(..) => 12,
+        Do::IeAutoWorkbench(..) => 13,
+        Do::IeRadioFreq(..) => 14,
+        Do::IeSorterCfg(..) => 15,
+        Do::IeSorterTag(..) => 16,
+        Do::IeFluidFilter(..) => 17,
+        Do::IeBatcherMode(..) => 18,
+        Do::IeBatcherColor(..) => 19,
+        Do::IeRadioSave(..) => 20,
+        Do::DerrickGrid(..) => 21,
+        Do::Mek(..) => 22,
         // 只在本地画，从不发（design.md D2）
         Do::IeVibrate(..) => panic!("不该在列表里"),
     };
     let kinds: std::collections::BTreeSet<_> = v.iter().map(number).collect();
-    assert!(kinds.into_iter().eq(0..30), "每一种都要有");
+    assert!(kinds.into_iter().eq(0..23), "每一种都要有");
     v
 }
 
@@ -788,7 +783,7 @@ fn 对得上的方块编号越界() {
     let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    for (name, page) in [("workbench", false), ("sorter", false), ("fluid_sorter", false), ("item_batcher", false), ("machine_interface", true)] {
+    for (name, page) in [("sorter", false), ("fluid_sorter", false), ("item_batcher", false), ("machine_interface", true)] {
         place(&mut server, AT, name, filled(name, &[]));
         if page {
             alice.open_page(&mut server, AT, Menu::Config(AT));
@@ -911,7 +906,7 @@ impl Raw {
 }
 
 fn naming(name: String) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({ "Home": Do::Name(AT, name) })).unwrap()
+    serde_json::to_vec(&serde_json::json!({ "Home": Do::Text(AT, name, 0) })).unwrap()
 }
 
 /// 发这几个字节：只有发的人断开，另一个人照样玩。
@@ -942,7 +937,7 @@ fn 写得太长() {
     // 一条最多 32 KiB（design.md D2）
     let (long, over) = (naming("字".repeat(100_000)), naming("a".repeat(33 << 10)));
     assert!(long.len() > 32 << 10 && over.len() > 32 << 10);
-    rejected(&[("10 万个字的名字", long), ("刚过 32 KiB", over)]);
+    rejected(&[("10 万个字的黑板", long), ("刚过 32 KiB", over)]);
 }
 
 // net-screens / 不合规矩的动作不办 / 写得太长（没超过的不断开）
@@ -965,69 +960,40 @@ fn 读不出来的断开() {
 
 // ---------------------------------------------------------------- 结果发回界面
 
-/// 邮筒里放着苹果；`mail_box` 是 `NEXT` 那里的邮箱。单人和联机用同一份。
-fn post_office(full: bool) -> (BlockEntity, BlockEntity) {
-    // 每一格都占着，排队的塞不进去
-    let mut to = filled("oak_mail_box", &(0..9).map(|i| (i, st("stone", 1))).collect::<Vec<_>>());
-    if full {
-        to.home = Some(Box::new(sim::furniture::Home { queue: vec![st("paper", 1).unwrap(); 32], ..Default::default() }));
-    }
-    (filled("post_box", &[(0, st("apple", 3))]), to)
-}
+/// 森罗的高级厨具架。
+const RACK: &str = "advanced_rack";
 
-/// 单人时做同一件事，界面收到什么。
-fn single_mail(full: bool, a: UiAct) -> Vec<UiOut> {
+/// 背包里没有架子收得下的东西时按「回收」，单人时界面收到什么。
+fn single_deposit() -> Vec<UiOut> {
     let (mut g, mut w) = (Game::new(ALICE, GameMode::Survival), Flat::default());
-    let (from, to) = post_office(full);
-    for (p, name, b) in [(AT, "post_box", from), (NEXT, "oak_mail_box", to)] {
-        let id = world::id_of(name).unwrap();
-        w.0.insert(p.to_array(), id);
-        g.lv.restore(p, kind(id), b);
-    }
-    g.act(Action::Ui(a), &mut w);
+    let id = world::id_of(RACK).unwrap();
+    w.0.insert(AT.to_array(), id);
+    g.lv.restore(AT, kind(id), filled(RACK, &[]));
+    g.act(Action::Ui(UiAct::Home(Do::RackDeposit(AT))), &mut w);
     g.ui_out
 }
 
-fn mail(full: bool, to: IVec3, want: Result<(), &'static str>) {
+// net-screens / 结果发回界面 / 没有东西可收
+#[test]
+fn 没有东西可收() {
     let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
-    let (from, target) = post_office(full);
-    place(&mut server, AT, "post_box", from);
-    place(&mut server, NEXT, "oak_mail_box", target);
+    place(&mut server, AT, RACK, filled(RACK, &[]));
     alice.open_box(&mut server, Menu::Device(AT));
-    let send = UiAct::Home(Do::Mail(AT, to, "给你".into()));
-    let single = single_mail(full, send.clone());
-    assert_eq!(single, [UiOut::Mail(want)], "前提：单人时的结果");
+    let send = UiAct::Home(Do::RackDeposit(AT));
+    let single = single_deposit();
+    assert_eq!(single, [UiOut::Say("message.kaleidoscope_grilling.rack_nothing_to_deposit")], "前提：单人时的结果");
     alice.ui(send.clone());
     alice.wait(&mut server, "结果到了", |_, g| !g.outs.is_empty());
     alice.fence(&mut server);
     assert_eq!(alice.outs, single, "甲的界面和单人时一样，只有一次");
-    let left = entity(&server, AT).items[0];
-    assert_eq!(left, if want.is_ok() { None } else { st("apple", 3) }, "没寄出去的还在邮筒里");
-    // 乙自己也寄一次（邮筒空了、地址不对都是同一种失败）：在它之前没有收到别的
+    // 乙自己也按一次：在它之前没有收到别的
     bob.open_box(&mut server, Menu::Device(AT));
-    bob.ui(UiAct::Home(Do::Mail(AT, IVec3::new(9, 64, 9), String::new())));
+    bob.ui(send);
     bob.wait(&mut server, "乙自己的结果到了", |_, g| !g.outs.is_empty());
-    assert_eq!(bob.outs, [UiOut::Mail(Err(""))], "乙只收到自己的");
-}
-
-// net-screens / 结果发回界面 / 寄包裹地址不对
-#[test]
-fn 寄包裹地址不对() {
-    mail(false, IVec3::new(9, 64, 9), Err(""));
-}
-
-// net-screens / 结果发回界面（有字的失败原因）
-#[test]
-fn 寄包裹邮箱满了() {
-    mail(true, NEXT, Err("furniture.mail_box_limit"));
-}
-
-// net-screens / 结果发回界面（寄成了）
-#[test]
-fn 寄包裹寄成了() {
-    mail(false, NEXT, Ok(()));
+    bob.fence(&mut server);
+    assert_eq!(bob.outs, single, "乙只收到自己的");
 }
 
 // ---------------------------------------------------------------- 机器面板的数跟着走
@@ -1063,29 +1029,6 @@ fn follows<T: PartialEq + std::fmt::Debug>(name: &str, b: BlockEntity, look: imp
     }
     assert_ne!(last, first);
     hear(&mut alice, &format!("40 刻以后，服务端是 {last:?}"), &|t| *t == last);
-}
-
-/// 烧着煤的发电机。
-fn generator() -> BlockEntity {
-    let home = sim::furniture::Home { enabled: true, ..Default::default() };
-    BlockEntity { home: Some(Box::new(home)), ..filled("light_electricity_generator", &[(0, st("coal", 4))]) }
-}
-
-/// 剩的电、这份燃料一共多少（进度条是两个的比）、开着、在发电。
-fn power(b: &BlockEntity) -> (u32, u32, bool, bool) {
-    b.home.as_ref().map_or_else(Default::default, |h| (h.energy, h.total, h.enabled, h.powered))
-}
-
-// net-screens / 机器面板的数跟着走 / 发电机的电量（客户端的方块实体）
-#[test]
-fn 发电机的电量() {
-    follows("light_electricity_generator", generator(), power, |g| g.seen(AT));
-}
-
-// net-screens / 机器面板的数跟着走 / 发电机的电量（面板读的那一份）
-#[test]
-fn 发电机的电量_面板() {
-    follows("light_electricity_generator", generator(), power, |g| g.panel(AT));
 }
 
 const CLOCHE: &str = "cloche[facing=north,part=0]";

@@ -318,7 +318,7 @@ impl Edits<'_> {
     /// 计划刻里轮到的、不归红石管的方块。
     pub(crate) fn grow_tick(&mut self, p: IVec3, id: BlockId) {
         match kind(id) {
-            Kind::Falling | Kind::Dish | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.start_falling(p),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.start_falling(p),
             Kind::Leaves => {
                 let d = self.leaf_distance(p);
                 if d != num(id, "distance") {

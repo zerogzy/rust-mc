@@ -62,6 +62,10 @@ pub trait WorldGraphics {
     /// 一个单色的四边形，全亮（照往 `SubmitNodeCollector.submitCustomGeometry` 写四个顶点）；`color` 是红、绿、蓝、不透明度，
     /// 不透明度小于 1 的进半透明那一遍。默认不画。
     fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
+    /// 一个四边形，贴图、光照、半透明都自己定。默认不画。
+    fn face(&mut self, _q: &super::baked::WorldQuad) {}
+    /// 登记过的单独的模型，一个角在原点（照 `StandaloneModelKey` 取出来的 `BakedModel`）。默认不画。
+    fn standalone(&mut self, _m: super::baked::StandaloneModel, _pose: Mat4, _light: Light) {}
     /// GeckoLib 模型：`bones[i]` 是第 i 根骨头的变换（单位是格，含父骨头的），`shown[i]` 是假的那根不画。默认不画。
     fn geo_model(&mut self, _m: &super::geo_model::GeoModel, _bones: &[Mat4], _shown: &[bool], _light: Light) {}
     /// 一行字，横着居中，全亮（照 `submitText`）；`pose` 把字的像素坐标（y 朝下）变到世界里。默认不画。

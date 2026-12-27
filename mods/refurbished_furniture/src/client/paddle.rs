@@ -2,10 +2,8 @@
 //! 和别人打要等联机做好，按钮是灰的（原版单人时也是灰的）。
 
 use super::computer::{PLAIN, button, scaled};
-use super::inside;
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::page::Out;
+use super::ui::{Canvas, Gui, Out, Tex};
+use super::{gui_tex, inside, millis};
 
 const W: f32 = 200.0;
 const H: f32 = 100.0;
@@ -16,7 +14,7 @@ const PAUSE: u32 = 40;
 const WIN: u32 = 7;
 /// 电脑的手速、反应不过来的范围、球能飞多斜。
 const HARD: [f32; 3] = [5.0, 15.0, 8.0];
-const TEXTURE: &str = "furniture/gui/program/paddle_ball";
+const TEXTURE: Tex = gui_tex!("program/paddle_ball", 256, 256);
 const VS_AI: [f32; 4] = [50.0, 45.0, 100.0, 16.0];
 const VS_HUMAN: [f32; 4] = [50.0, 65.0, 100.0, 16.0];
 const BACK: [f32; 4] = [50.0, 60.0, 100.0, 16.0];
@@ -64,7 +62,7 @@ fn cross(a: [f32; 4], b: [f32; 4]) -> Option<[f32; 2]> {
 
 impl Paddle {
     fn start(&mut self) {
-        let seed = super::millis() as u32 | 1;
+        let seed = millis() as u32 | 1;
         *self = Self { hold: self.hold, playing: true, wait: PAUSE, seed, ..Default::default() };
         self.center();
         self.last = self.now;
@@ -108,7 +106,7 @@ impl Paddle {
         self.now.ball[0] += self.vel[0];
         self.now.ball[1] += self.vel[1];
         if self.collide() {
-            out.push(Out::Retro("furniture.ui.paddle_ball.retro_hit"));
+            out.push(Out::Sound("refurbished_furniture:ui.paddle_ball.retro_hit"));
         }
         // 我的拍子
         let [up, down] = self.hold;
@@ -143,11 +141,11 @@ impl Paddle {
             self.won = Some(who == 0);
         }
         self.wait = PAUSE;
-        out.push(Out::Retro(match (end, who) {
-            (true, 0) => "furniture.ui.paddle_ball.retro_win",
-            (true, _) => "furniture.ui.paddle_ball.retro_lose",
-            (_, 0) => "furniture.ui.paddle_ball.retro_success",
-            _ => "furniture.ui.paddle_ball.retro_fail",
+        out.push(Out::Sound(match (end, who) {
+            (true, 0) => "refurbished_furniture:ui.paddle_ball.retro_win",
+            (true, _) => "refurbished_furniture:ui.paddle_ball.retro_lose",
+            (_, 0) => "refurbished_furniture:ui.paddle_ball.retro_success",
+            _ => "refurbished_furniture:ui.paddle_ball.retro_fail",
         }));
     }
 
@@ -201,29 +199,29 @@ impl Paddle {
         } else {
             return;
         }
-        out.push(Out::Retro("furniture.ui.paddle_ball.retro_click"));
+        out.push(Out::Sound("refurbished_furniture:ui.paddle_ball.retro_click"));
     }
 
-    fn menu_button(g: &mut Gui, cv: &mut Canvas, [ox, oy]: [f32; 2], r: [f32; 4], key: &str, over: bool, colors: [u32; 4]) {
+    fn menu_button(g: &Gui, cv: &mut Canvas, [ox, oy]: [f32; 2], r: [f32; 4], key: &str, over: bool, colors: [u32; 4]) {
         let [x, y, w, h] = [ox + r[0], oy + r[1], r[2], r[3]];
-        let s = g.tr(&format!("furniture.computer_program.paddle_ball.{key}"));
+        let s = g.tr(&format!("computer_program.refurbished_furniture.paddle_ball.{key}"));
         button(g, cv, [x, y, w, h], &s, over, colors);
-        if over && let Some(t) = g.tex(TEXTURE) {
+        if over {
             for x in [x - 6.0, x + w + 2.0] {
-                cv.blit_sub(t, x, y + 6.0, 4.0, 4.0, 12.0, 0.0, 4.0, 4.0, 0xFFFF_FFFF);
+                cv.blit(TEXTURE, x, y + 6.0, 4.0, 4.0, 12.0, 0.0, 0xFFFF_FFFF);
             }
         }
     }
 
     /// 画；返回鼠标边上要显示的说明。
-    pub fn draw(&self, g: &mut Gui, cv: &mut Canvas, o: [f32; 2], local: [f32; 2]) -> Option<&'static str> {
+    pub fn draw(&self, g: &Gui, cv: &mut Canvas, o: [f32; 2], local: [f32; 2]) -> Option<&'static str> {
         let [ox, oy] = o;
-        let tex = g.tex(TEXTURE)?;
+        let tex = TEXTURE;
         if !self.playing {
-            cv.blit_sub(tex, ox + 36.0, oy + 10.0, 128.0, 24.0, 16.0, 0.0, 128.0, 24.0, 0xFFFF_FFFF);
+            cv.blit(tex, ox + 36.0, oy + 10.0, 128.0, 24.0, 16.0, 0.0, 0xFFFF_FFFF);
             Self::menu_button(g, cv, o, VS_AI, "play_ai", inside(VS_AI, local), PLAIN);
             Self::menu_button(g, cv, o, VS_HUMAN, "play_vs", false, [0xFF33_2E2D, 0xFF47_403E, 0xFF33_2E2D, 0xFF47_403E]);
-            return inside(VS_HUMAN, local).then_some("furniture.computer_program.paddle_ball.server_required");
+            return inside(VS_HUMAN, local).then_some("computer_program.refurbished_furniture.paddle_ball.server_required");
         }
         let k = self.left as f32;
         let mix = |a: f32, b: f32| a + (b - a) * k;
@@ -231,27 +229,24 @@ impl Paddle {
         let (a, b) = (self.score[0].to_string(), self.score[1].to_string());
         let w = g.text_width(&a);
         let dash = (w / 2.0).floor();
-        let clip = cv.clip(f32::MIN, f32::MIN, f32::MAX, f32::MAX); // 大字不能裁
-        cv.unclip(None);
         scaled(g, cv, &a, ox + W / 2.0 - w * 2.0 - 7.0, oy + 4.0, 2.0, GRAY);
         scaled(g, cv, "-", ox + W / 2.0 - dash * 2.0, oy + 4.0, 2.0, GRAY);
         scaled(g, cv, &b, ox + W / 2.0 + 7.0, oy + 4.0, 2.0, GRAY);
-        cv.unclip(clip);
-        let you = g.tr("furniture.computer_program.paddle_ball.you");
+        let you = g.tr("computer_program.refurbished_furniture.paddle_ball.you");
         g.text(cv, &you, ox + 5.0, oy + 5.0, GRAY, false);
         let w = g.text_width("AI");
         g.text(cv, "AI", ox + W - 5.0 - w, oy + 5.0, GRAY, false);
         for (i, (x, u)) in [(4.0, 0.0), (W - 10.0, 6.0)].into_iter().enumerate() {
-            cv.blit_sub(tex, ox + x, oy + mix(self.last.paddles[i], self.now.paddles[i]), PW + 2.0, PH, u, 0.0, PW + 2.0, PH, 0xFFFF_FFFF);
+            cv.blit(tex, ox + x, oy + mix(self.last.paddles[i], self.now.paddles[i]), PW + 2.0, PH, u, 0.0, 0xFFFF_FFFF);
         }
         let ball = [0, 1].map(|i| mix(self.last.ball[i], self.now.ball[i]) - 2.0);
-        cv.blit_sub(tex, ox + ball[0], oy + ball[1], 4.0, 4.0, 12.0, 0.0, 4.0, 4.0, 0xFFFF_FFFF);
+        cv.blit(tex, ox + ball[0], oy + ball[1], 4.0, 4.0, 12.0, 0.0, 0xFFFF_FFFF);
         if self.flash.1 > 0 && (self.flash.1 / 5).is_multiple_of(2) {
             let x = ox + (W - PW) * self.flash.0 as f32;
             cv.fill(x, oy, x + PW, oy + H, 0xFF65_3938);
         }
         if let Some(won) = self.won {
-            let s = g.tr(if won { "furniture.computer_program.paddle_ball.win_game" } else { "furniture.computer_program.paddle_ball.lose_game" });
+            let s = g.tr(if won { "computer_program.refurbished_furniture.paddle_ball.win_game" } else { "computer_program.refurbished_furniture.paddle_ball.lose_game" });
             let w = g.text_width(&s);
             g.text(cv, &s, ox + W / 2.0 - (w / 2.0).floor(), oy + 40.0, if won { 0xFF37_6337 } else { 0xFF65_3938 }, false);
             Self::menu_button(g, cv, o, BACK, "main_menu", inside(BACK, local), PLAIN);

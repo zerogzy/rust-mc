@@ -2470,6 +2470,7 @@ dependencies = [
  "polymorph",
  "real_earth",
  "realcamera",
+ "refurbished_furniture",
  "sophisticatedbackpacks",
  "trees",
  "waddles",
@@ -3689,6 +3690,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "refurbished_furniture"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
 ]
 
 [[package]]

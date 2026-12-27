@@ -9,7 +9,7 @@ use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
 use sim::level::Level;
 use sim::tech::{ItemData, data_from_text, data_text, item_data};
-use sim::{components, furniture};
+use sim::components;
 use std::sync::LazyLock;
 use world::Identifier;
 use world::blocks::reg;
@@ -28,7 +28,6 @@ struct Names {
     title: Identifier,
     patch: Identifier,
     firework: Identifier,
-    door_mat: Identifier,
     tech: Identifier,
     tag: Identifier,
     inside: Identifier,
@@ -41,7 +40,6 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
         title: of("title"),
         patch: of("patch"),
         firework: of("firework"),
-        door_mat: of("door_mat"),
         tech: of("tech"),
         tag: of("tag"),
         inside: of("inside"),
@@ -154,7 +152,6 @@ pub fn plain(s: &Stack) -> ItemStack {
     }
     match kind(s) {
         TagKind::Firework => put(out_, n.firework, |o| write_firework(o, firework(s.tag))),
-        TagKind::Mat => put(out_, n.door_mat, |o| o.write_byte_array(&furniture::mat_image(s.tag))),
         TagKind::Tech => put(out_, n.tech, |o| o.write_utf_max(&data_text(s.tag), MAX_TEXT)),
         TagKind::Number => put(out_, n.tag, |o| number(o, s.tag)),
     }
@@ -237,13 +234,6 @@ fn one(i: &ItemStack, mut extra: Option<Extra>) -> Result<Stack, CodecError> {
             x if x == n.title => s.title = title_id(r.read_str(MAX_TEXT)?),
             x if x == n.patch => s.comps = components::try_load(r.read_str(MAX_TEXT)?).ok_or_else(|| bad("组件补丁读不懂"))?,
             x if x == n.firework && kind == TagKind::Firework => s.tag = firework_id(&read_firework(r)?),
-            x if x == n.door_mat && kind == TagKind::Mat => {
-                let image = r.read_byte_array_max(furniture::MAT_W * furniture::MAT_H)?;
-                if image.len() != furniture::MAT_W * furniture::MAT_H || image.iter().any(|c| *c as usize >= furniture::MAT_COLORS.len()) {
-                    return Err(bad("门垫的画不对"));
-                }
-                s.tag = furniture::mat_id(image);
-            }
             x if x == n.tech && kind == TagKind::Tech => match data_from_text(r.read_str(MAX_TEXT)?) {
                 0 => return Err(bad("科技物品的数据读不懂")),
                 tag => s.tag = tag,
@@ -301,8 +291,6 @@ mod tests {
 
     fn samples() -> Vec<Stack> {
         let star = Burst { shape: 2, colors: vec![0xFF0000, 0x00FF00], fade: vec![0xFF], trail: true, twinkle: false };
-        let mut image = vec![0; furniture::MAT_W * furniture::MAT_H];
-        image[5] = 7;
         vec![
             Stack { count: 64, ..named("stone") },
             Stack { damage: 300, title: title_id("老伙计"), ..named("diamond_pickaxe") },

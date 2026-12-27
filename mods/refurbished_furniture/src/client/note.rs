@@ -1,10 +1,24 @@
 //! 包裹的留言框：自动折行，最多 5 行。
 
-use sim::furniture::bench::NOTE;
-use winit::keyboard::KeyCode;
+use super::millis;
+use super::ui::{Canvas, Gui};
+use crate::bench::NOTE;
 
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
+/// 26.3 的键码。
+pub mod keys {
+    pub const V: i32 = 25;
+    pub const ENTER: i32 = 40;
+    pub const ESCAPE: i32 = 41;
+    pub const BACKSPACE: i32 = 42;
+    pub const HOME: i32 = 74;
+    pub const DELETE: i32 = 76;
+    pub const END: i32 = 77;
+    pub const RIGHT: i32 = 79;
+    pub const LEFT: i32 = 80;
+    pub const DOWN: i32 = 81;
+    pub const UP: i32 = 82;
+    pub const NUMPAD_ENTER: i32 = 88;
+}
 
 pub struct Note {
     text: Vec<char>,
@@ -29,7 +43,7 @@ impl Note {
     }
 
     /// 每一行：从第几个字开始、写着什么。
-    fn lines(&self, g: &mut Gui, text: &[char]) -> Vec<(usize, String)> {
+    fn lines(&self, g: &Gui, text: &[char]) -> Vec<(usize, String)> {
         let mut out = vec![(0, String::new())];
         let mut space = None; // 这一行最后一个空格后面
         let mut w = 0.0;
@@ -57,7 +71,7 @@ impl Note {
         out
     }
 
-    pub fn insert(&mut self, g: &mut Gui, s: &str) {
+    pub fn insert(&mut self, g: &Gui, s: &str) {
         self.preedit.clear();
         let new: Vec<char> = s.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
         let mut t = self.text.clone();
@@ -67,53 +81,50 @@ impl Note {
         }
     }
 
-    pub fn key(&mut self, g: &mut Gui, code: KeyCode, text: Option<&str>, ctrl: bool, paste: &mut dyn FnMut() -> Option<String>) {
-        match code {
-            KeyCode::Backspace => {
+    /// 不带字的键；`paste` 是按 Ctrl+V 那时剪贴板里的。
+    pub fn key(&mut self, g: &Gui, key: i32, paste: Option<&str>) {
+        match key {
+            keys::BACKSPACE => {
                 if self.cursor > 0 {
                     self.cursor -= 1;
                     self.text.remove(self.cursor);
                 }
             }
-            KeyCode::Delete => {
+            keys::DELETE => {
                 if self.cursor < self.text.len() {
                     self.text.remove(self.cursor);
                 }
             }
-            KeyCode::ArrowLeft => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::ArrowRight => self.cursor = (self.cursor + 1).min(self.text.len()),
-            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+            keys::LEFT => self.cursor = self.cursor.saturating_sub(1),
+            keys::RIGHT => self.cursor = (self.cursor + 1).min(self.text.len()),
+            keys::UP | keys::DOWN => {
                 let (x, row) = self.caret(g);
-                let y = row as f32 + if code == KeyCode::ArrowUp { -1.0 } else { 1.0 };
+                let y = row as f32 + if key == keys::UP { -1.0 } else { 1.0 };
                 if y >= 0.0 {
                     self.click(g, x, y * 9.0 + 1.0);
                 }
             }
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = self.text.len(),
-            KeyCode::Enter | KeyCode::NumpadEnter => self.insert(g, "\n"),
-            KeyCode::KeyV if ctrl => {
-                if let Some(s) = paste() {
-                    self.insert(g, &s);
+            keys::HOME => self.cursor = 0,
+            keys::END => self.cursor = self.text.len(),
+            keys::ENTER | keys::NUMPAD_ENTER => self.insert(g, "\n"),
+            keys::V => {
+                if let Some(s) = paste {
+                    self.insert(g, s);
                 }
             }
-            _ => {
-                if let Some(t) = text.filter(|t| !ctrl && t.chars().any(|c| !c.is_control())) {
-                    self.insert(g, t);
-                }
-            }
+            _ => {}
         }
     }
 
     /// 光标在哪：(离左边多远, 第几行)。
-    fn caret(&self, g: &mut Gui) -> (f32, usize) {
+    fn caret(&self, g: &Gui) -> (f32, usize) {
         let l = self.lines(g, &self.text);
         let k = l.iter().rposition(|l| l.0 <= self.cursor).unwrap_or(0);
         let s: String = self.text[l[k].0..self.cursor].iter().collect();
         (g.text_width(&s), k)
     }
 
-    pub fn click(&mut self, g: &mut Gui, x: f32, y: f32) {
+    pub fn click(&mut self, g: &Gui, x: f32, y: f32) {
         let l = self.lines(g, &self.text);
         let (start, line) = &l[((y / 9.0).max(0.0) as usize).min(l.len() - 1)];
         let mut at = 0.0;
@@ -128,9 +139,9 @@ impl Note {
         }
     }
 
-    pub fn draw(&self, g: &mut Gui, cv: &mut Canvas, x: f32, y: f32) {
+    pub fn draw(&self, g: &Gui, cv: &mut Canvas, x: f32, y: f32) {
         if self.text.is_empty() && !self.on {
-            let s = g.tr("furniture.enter_message");
+            let s = g.tr("gui.refurbished_furniture.enter_message");
             return g.text(cv, &s, x, y, 0xFF80_8080, false);
         }
         for (i, (_, s)) in self.lines(g, &self.text).iter().enumerate() {
@@ -143,7 +154,7 @@ impl Note {
                 let w = g.text_width(&self.preedit);
                 cv.fill(cx, cy - 1.0, cx + w, cy + 9.0, 0xFF00_0000);
                 g.text(cv, &self.preedit, cx, cy, 0xFFE0_E0E0, false);
-            } else if (super::millis() / 300).is_multiple_of(2) {
+            } else if (millis() / 300).is_multiple_of(2) {
                 cv.fill(cx, cy - 1.0, cx + 1.0, cy + 9.0, 0xFFD0_D0D0);
             }
         }

@@ -565,7 +565,7 @@ impl Around<'_> {
 fn holds_items(id: BlockId) -> bool {
     use sim::level::{Kind, kind};
     let k = kind(id);
-    k == Kind::IeMultiblock || sim::level::slot_count(id) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish)
+    k == Kind::IeMultiblock || sim::level::slot_count(id) > 0 && k != Kind::Campfire
 }
 
 /// 方块：照着方块实体拼（存起来，下次一样就直接用）。

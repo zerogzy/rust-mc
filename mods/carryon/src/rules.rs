@@ -5,7 +5,7 @@
 //! 方块有多重原件看 NBT 有多长，这里按里面有几格东西估；缓慢效果换成移动速度的修饰符，每级 15%。
 
 use crate::data::Carry;
-use modapi::{BlockId, Mob, has_block_entity, is_multi_block, reg};
+use modapi::{BlockId, Mob, has_block_entity, reg};
 
 /// 搬运的数值，从 `carryon-common.toml` 读（[`crate::config::Common::rules`]）。
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +52,7 @@ pub fn slowness(carry: &Carry, r: &Rules, creative: bool) -> f32 {
 /// 这种方块抱不抱得动：存着东西的才行；门、床这种一件占几格的不行。
 pub fn movable(id: BlockId, creative: bool, r: &Rules) -> bool {
     let b = reg().block(id);
-    let many = b.is("AbstractBedBlock") || b.is("DoorBlock") || b.is("DoublePlantBlock") || b.is("MovingPistonBlock") || b.has("half") && !b.is("TrapDoorBlock") || is_multi_block(id);
+    let many = b.is("AbstractBedBlock") || b.is("DoorBlock") || b.is("DoublePlantBlock") || b.is("MovingPistonBlock") || b.has("half") && !b.is("TrapDoorBlock") || reg().tag(id, "carryon:block_blacklist");
     (r.pickup_all_blocks || b.is("BaseEntityBlock") || has_block_entity(id)) && !many && (creative || b.hardness >= 0.0 || r.pickup_unbreakable_blocks)
 }
 

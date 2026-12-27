@@ -12,14 +12,10 @@ use world::blocks::reg;
 
 impl Edits<'_> {
     /// `Cmd::RemoveBlock`（mod-interaction-events D9）：整格拿走，照 `removeBlockEntity` 加 `removeBlock(pos, false)`，
-    /// 先拿掉方块实体（解开连线、通知比较器），再换成流体留下的方块。不掉东西、不触发破坏和掉落事件，蜂箱里的蜜蜂跟着没了、不惹。
+    /// 先拿掉方块实体（通知比较器），再换成流体留下的方块。不掉东西、不触发破坏和掉落事件，蜂箱里的蜜蜂跟着没了、不惹。
     pub(crate) fn remove_block(&mut self, p: IVec3) {
         let id = self.get(p);
-        if let Some(BlockEntity { home: Some(mut h), .. }) = self.lv.entities.remove(&p) {
-            for l in std::mem::take(&mut h.links) {
-                self.lv.unlink(p, IVec3::from(l));
-            }
-        }
+        self.lv.entities.remove(&p);
         self.analog_changed(p);
         let left = self.leftover(id);
         self.set(p, left);
@@ -52,7 +48,7 @@ impl Edits<'_> {
             _ if has => _ = self.entity(p),
             _ => {}
         }
-        if crate::furniture::ticks(kind(state)) {
+        if crate::food::ticks(kind(state)) {
             self.lv.schedule(p, 100, 0, false);
         }
         if kind(state) == Kind::Beehive {

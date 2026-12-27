@@ -240,10 +240,6 @@ impl Gui {
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for &(name, zh, en) in world::furniture::names() {
-            let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
-            lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
-        }
         for &(name, zh, en) in world::food::names().iter().chain(world::tech::names()) {
             let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
             lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
@@ -251,7 +247,7 @@ impl Gui {
         for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("food_lang.json", "食物模组"), ("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
@@ -522,9 +518,6 @@ impl Gui {
         let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
         for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
             f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
-        }
-        if s.tag != 0 && s.name() == "door_mat" {
-            crate::home::mat(cv, s.tag, x, y);
         }
         // 耐久条（GuiGraphics.itemBar）；森罗烧烤特制调料按用了几次（SeasoningItem.isBarVisible：没用过、用完都不画）
         let spice = (s.name() == "special_seasoning").then(|| kg_rec(s.tag).uses.min(16) as f32).filter(|&u| u > 0.0);

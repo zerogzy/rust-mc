@@ -80,7 +80,7 @@ impl Tab {
     fn key(self) -> &'static str {
         match self {
             Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).0,
-            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs", "itemGroup.guns", "furniture.itemGroup"][i],
+            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs"][i],
             Tab::Search => "itemGroup.search",
             Tab::Inventory => "itemGroup.inventory",
         }
@@ -89,7 +89,7 @@ impl Tab {
     fn icon(self) -> Option<BlockId> {
         let n = match self {
             Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).3,
-            Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg", "ak47", "oak_table"][i],
+            Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg"][i],
             Tab::Search => return None,
             Tab::Inventory => "chest",
         };
@@ -352,11 +352,6 @@ impl Screen {
             UiOut::Sound { name, volume, vary } => self.actions.push(Action::Sound { name, volume, vary }),
             UiOut::Say(k) => self.actions.push(Action::Say(k)),
             UiOut::Ghost(id) => self.ghosts(inv, id),
-            UiOut::Mail(r) => {
-                if let Some(q) = &mut self.panel {
-                    q.answer(r);
-                }
-            }
             // 按键自己收
             UiOut::Swing => {}
         }
@@ -401,6 +396,9 @@ impl Screen {
         }
         if let Some([x, y, w, h]) = self.panel.as_ref().and_then(|p| p.typing()) {
             return Some([self.left + x, self.top + y, w, h]);
+        }
+        if let Some(r) = self.mod_menu_typing() {
+            return Some(r);
         }
         if self.creative && self.tab == Tab::Search {
             return Some([self.left + 82.0, self.top + 6.0, 80.0, 9.0]);
@@ -478,7 +476,6 @@ impl Screen {
             (Station::Craft(2), _) => ([137.0, 29.0, 10.0, 13.0], vec!["crafting"]),
             (Station::Craft(_), _) => ([88.0, 32.0, 28.0, 23.0], vec!["crafting"]),
             (Station::Furnace(u), _) => ([78.0, 32.0, 28.0, 23.0], vec![u, match u { "blasting" => "blasting_fuel", "smoking" => "smoking_fuel", _ => "smelting_fuel" }]),
-            (_, Some(Menu::Device(_))) => self.panel.as_ref()?.arrow()?,
             (_, Some(Menu::Anvil(_))) => ([102.0, 48.0, 22.0, 15.0], vec!["anvil"]),
             _ => return None,
         };
@@ -736,7 +733,7 @@ impl Screen {
         }
         let place = match (r, self.menu) {
             (SlotRef::Inv(_), None) => true,
-            (SlotRef::Inv(_) | SlotRef::Box(_), Some(Menu::Chest(..))) => !self.c.shulker() && cabinet(self.c.block).is_none(),
+            (SlotRef::Inv(_) | SlotRef::Box(_), Some(Menu::Chest(..))) => !self.c.shulker(),
             _ => false,
         };
         let (lv, inv) = (&game.lv, &game.inv);
@@ -1103,11 +1100,7 @@ impl Screen {
     }
 
     pub fn mouse_move(&mut self, port: &mut Port, mx: f32, my: f32, _shift: bool) {
-        let top = self.top;
-        if self.panel.as_mut().is_some_and(|p| p.slide(my - top)) {
-            return;
-        }
-        let left = self.left;
+        let (left, top) = (self.left, self.top);
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             if p.drag_ie(mx - left, my - top, &mut todo) {
@@ -1577,7 +1570,7 @@ impl Screen {
             return p.draw(gui, cv, l, t, (mx, my));
         }
         if self.mod_menu.is_some() {
-            return self.draw_mod_menu(gui, cv);
+            return self.draw_mod_menu(gui, cv, inv);
         }
         let furnace = if ["blast_furnace", "smoker"].contains(&self.c.block) { self.c.block } else { "furnace" };
         let (tex, title) = match menu {
@@ -1585,7 +1578,6 @@ impl Screen {
                 _ if self.c.shulker() => ("shulker_box", "container.shulkerBox"),
                 "barrel" => ("generic_54", "container.barrel"),
                 _ if b.is_some() => ("generic_54", "container.chestDouble"),
-                n if cabinet(n).is_some() => ("generic_54", cabinet(n).unwrap()),
                 _ if let Some(t) = self.mod_title() => ("generic_54", t),
                 _ => ("generic_54", "container.chest"),
             },
@@ -1596,7 +1588,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
+            Menu::Device(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {
@@ -1665,7 +1657,6 @@ impl Screen {
         let name = match () {
             _ if self.c.title != 0 => sim::item::title_text(self.c.title).to_string(),
             _ if !self.label.is_empty() => self.label.clone(),
-            _ if !self.c.label.is_empty() => self.c.label.clone(),
             _ => gui.tr(title),
         };
         let w = gui.text_width(&name);
@@ -1705,20 +1696,6 @@ impl Screen {
     }
 }
 
-/// 能放东西的家具：界面标题的键。
-fn cabinet(block: &str) -> Option<&'static str> {
-    const ALL: [(&str, &str); 7] = [
-        ("kitchen_drawer", "furniture.container.kitchen_drawer"),
-        ("drawer", "furniture.container.drawer"),
-        ("storage_cabinet", "furniture.container.storage_cabinet"),
-        ("crate", "furniture.container.crate"),
-        ("cooler", "furniture.container.cooler"),
-        ("fridge", "furniture.container.fridge"),
-        ("mail_box", "furniture.container.mailbox"),
-    ];
-    ALL.iter().find(|a| block.ends_with(a.0)).map(|a| a.1)
-}
-
 #[derive(Clone, Copy)]
 pub enum SlotKey {
     Hotbar(usize),
@@ -1745,12 +1722,11 @@ fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
 
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
-    let package = s.name() == "package";
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
-    let own = if package { None } else { sim::components::name(s, &words) };
+    let own = sim::components::name(s, &words);
     let color = own.as_ref().and_then(|n| n.1).map_or_else(|| world::reg().item_of(s.id).map_or(0xFFFF_FFFF, |i| i.rarity.color()), |c| 0xFF00_0000 | c);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title != 0 && !package { format!("§o{name}") } else { name }, color)];
+    let mut lines = vec![(if s.title != 0 { format!("§o{name}") } else { name }, color)];
     // SurveyResultItem.getName：金色
     if s.name() == "survey_result" && s.title == 0 {
         lines[0].1 = 0xFFFF_AA00;
@@ -1917,7 +1893,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     }
     crate::grilling::lines(gui, s, &mut lines);
     crate::tavern::lines(gui, s, &mut lines);
-    crate::home::lines(gui, s, &mut lines);
     armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {

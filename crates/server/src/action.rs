@@ -184,11 +184,8 @@ impl Page {
         let page = |page| -> AnyPacket { Arc::new(ClientboundOpenPage { pos, page }) };
         let packet = match menu {
             Menu::Sign(_, back) => Arc::new(ClientboundOpenSignEditor { pos, slot: if back { SignTextSlot::Back } else { SignTextSlot::Front } }),
-            Menu::Paint(_) => page(PageKind::Paint),
-            Menu::Name(_) => page(PageKind::Name),
             Menu::Text(_) => page(PageKind::Text),
             Menu::Config(_) => page(PageKind::Config),
-            Menu::Computer(_) => page(PageKind::Computer),
             Menu::Cc(_, id) => Arc::new(ClientboundOpenCc { pos, id, pocket }),
             _ => return None,
         };
@@ -221,8 +218,6 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         UiAct::Home(d) => d.pos().is_some_and(|p| match d {
             // 高级厨具架的快捷界面不用打开架子
             Do::RackSwap(..) | Do::RackDeposit(_) => near_block(&game.player, p, OPEN_SLACK),
-            // 智能家居：开着的是电脑，电器在它那张网里
-            Do::Toggle(_) => open_at(p) || now.is_some_and(|q| matches!(q.menu, Menu::Computer(c) if game.lv.devices(c).contains(&p))),
             _ => open_at(p),
         }),
         UiAct::Sign { pos, back, .. } => {

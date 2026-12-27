@@ -116,13 +116,6 @@ pub enum Event {
     Say(&'static str, Vec<sim::uses::Arg>),
 }
 
-/// 扳手指着的：接线点，或者一根电线。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Wire {
-    Node(IVec3),
-    Link(IVec3, IVec3),
-}
-
 /// 拉面团的“吃”法：按住的上限（RawDoughItem.getUseDuration）。
 const DOUGH: u32 = 72000;
 /// 森罗烧烤摇调料瓶（PendingSeasoningItem.getUseDuration = 80，不吃不喝）。
@@ -229,9 +222,6 @@ pub struct Interact {
     /// 攻击蓄力（attackStrengthTicker）和上次拿的东西。
     strength: u32,
     strength_item: Option<BlockId>,
-    /// 扳手：指着什么、正从哪个接线点往外拉线。
-    pub wire: Option<Wire>,
-    pub linking: Option<IVec3>,
     /// 快捷栏上方的提示（模组命令 Message）。
     pub note: Option<sim::hooks::command::Text>,
     /// 手里的面团拉到哪了、串吃到第几口（写法同 client 的 `gui::PULL`、`gui::BITE`，本地一侧抄过去给画手用）。
@@ -292,8 +282,6 @@ impl Default for Interact {
             struck: None,
             strength: 100,
             strength_item: None,
-            wire: None,
-            linking: None,
             note: None,
             pull: 0,
             bite: 0,
@@ -301,11 +289,6 @@ impl Default for Interact {
             told: None,
         }
     }
-}
-
-/// 手里有没有扳手。
-pub fn wrench(inv: &Inventory) -> bool {
-    [inv.selected_stack(), inv.offhand].iter().flatten().any(|s| s.name() == "wrench")
 }
 
 /// 够得着多远的方块。
@@ -507,7 +490,6 @@ impl Interact {
 
     /// 一刻的开头：蓄力，接着吃手里的，喝下去的效果。返回 true = 正用着东西，这一刻别的动作都不理，也不走 [`Self::end`]。
     pub fn begin(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) -> bool {
-        self.aim_wire(p, inv, lv);
         self.strength += 1;
         let held = inv.selected_stack().map(|s| s.id);
         if held != self.strength_item {
@@ -819,26 +801,6 @@ impl Interact {
 
     fn hit_block(&self, w: &impl EditWorld) -> Option<BlockHit> {
         self.hit.filter(|h| at(w, h.pos) != AIR)
-    }
-
-    /// 拿着扳手时指着哪个接线点、哪根线。
-    fn aim_wire(&mut self, p: &Player, inv: &Inventory, lv: &Level) {
-        if !wrench(inv) {
-            (self.wire, self.linking) = (None, None);
-            return;
-        }
-        use sim::furniture::power::{pick_link, pick_node};
-        let (eye, dir, range) = ray(p, 1.0, reach(p), self.look);
-        let wire = match pick_node(lv, eye, dir, range) {
-            Some((p, _)) => Some(Wire::Node(p)),
-            None if self.linking.is_none() => pick_link(lv, eye, dir, range).map(|(a, b, _)| Wire::Link(a, b)),
-            None => None,
-        };
-        if wire != self.wire && matches!(wire, Some(Wire::Link(..))) {
-            self.events.push(Event::Sound("furniture.item.wrench.hover_link"));
-        }
-        self.wire = wire;
-        self.linking = self.linking.filter(|&q| lv.wired(q).is_some());
     }
 
     /// 森罗酒馆要动世界的效果：喝下去的瞬间效果（尖啸、颠倒、天顶），每刻的炽热、洞察、草丛潜行。
@@ -1276,13 +1238,6 @@ impl Interact {
         if p.mode == GameMode::Spectator {
             return true;
         }
-        if let Some(Wire::Link(a, b)) = self.wire {
-            lv.unlink(a, b);
-            self.wire = None;
-            self.events.push(Event::Sound("furniture.item.wrench.remove_link"));
-            self.events.push(Event::Swing);
-            return true;
-        }
         if let Some(i) = self.mob {
             // 攻击实体事件（mod-interaction-events D4）：取消了这一下不生效，冷却照样重置（MultiPlayerGameMode.attack）
             let from = lv.events.len();
@@ -1521,17 +1476,6 @@ impl Interact {
             return;
         }
         let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
-        if let Some(Wire::Node(q)) = self.wire {
-            use sim::furniture::power::Wired;
-            let last = self.linking;
-            match edit(w, lv, |e| e.wire_up(last, q, shift)) {
-                Wired::Nothing => return,
-                Wired::Picked => self.linking = Some(q),
-                Wired::Linked => self.linking = shift.then_some(q),
-            }
-            self.events.push(Event::Swing);
-            return;
-        }
         // 右键实体事件（mod-interaction-events D4）：取消了生物不反应，照没点到往下走
         if let Some(i) = self.mob {
             let busy = inv.hands.busy;
@@ -1933,15 +1877,6 @@ impl Interact {
                     meal = Some(Eating { off, id: s.id, left: DOUGH, food: f, skewer: false });
                     return Some(Did::Done);
                 }
-                let (from, dir, _) = ray(p, 1.0, 1.0, look);
-                if s.name() == "television_remote" {
-                    return Some(if e.remote(from, dir) { Did::Done } else { Did::Pass });
-                }
-                if s.name() == "package" {
-                    e.open_package(p.pos, s);
-                    *hand.held = s.with(s.count - 1);
-                    return Some(Did::Done);
-                }
                 let source = match s.name() {
                     "bucket" | "glass_bottle" | "lily_pad" | "frogspawn" | "teapot" => {
                         let (from, dir, range) = ray(p, 1.0, reach(p), look);
@@ -2065,11 +2000,6 @@ impl Interact {
                 self.events.push(Event::Placed { pos, id });
                 if kind(id) == Kind::Sign {
                     self.events.push(Event::Open(Menu::Sign(pos, false)));
-                }
-                match kind(id) {
-                    Kind::Mat if before.is_some_and(|s| s.tag == 0) => self.events.push(Event::Open(Menu::Paint(pos))),
-                    Kind::MailBox | Kind::Doorbell => self.events.push(Event::Open(Menu::Name(pos))),
-                    _ => {}
                 }
             }
             if let Some(f) = ate {
