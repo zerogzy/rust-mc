@@ -251,6 +251,8 @@ mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_block_effects;
 #[cfg(test)]
+mod scenario_net_maps;
+#[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_player_state;
@@ -2082,7 +2084,7 @@ impl App {
                 if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
                     iedyn::lube_ghosts(&mut entities, &self.camera.replica.block_entities, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
-                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, player: p, first_person: first_person && !body,
+                let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, maps: &self.camera.replica.maps, player: p, first_person: first_person && !body,
                     turn: glam::Quat::from_mat4(&camera.view).conjugate(), aimed: self.camera.interact.mob(), held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].map(|s| s.map(|s| s.name())), home: self.camera.game.home() };
             scene.emit(&mut entities, g, &mut self.maps, |x, y, z| st.light_at(x, y, z));
                 if interact::wrench(&self.camera.game.inv) && !self.hide_gui {
@@ -5147,7 +5149,7 @@ impl App {
                     }
                     if !spectator && g.page.is_none() && g.screen.is_none() {
                         let top = if self.show_fps { 14.0 } else { 4.0 };
-                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, top);
+                        curio::hud(g, &mut cv, &self.camera.game, self.camera.replica.level.clock.now(), &mut self.maps, &self.camera.replica.maps, top);
                     }
                     if !spectator && g.page.is_none() {
                         let view = WorldView(&self.streamer);

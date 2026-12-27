@@ -515,6 +515,9 @@ impl Server {
                 seen.send(g, &p.connection, ticked, range);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
+                    if ticked {
+                        seen.map.send(g, &p.connection);
+                    }
                     // 单人的界面自己从 `Game` 里取
                     if !p.connection.is_memory_connection() && !g.ui_out.is_empty() {
                         payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));

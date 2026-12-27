@@ -276,6 +276,13 @@ impl App {
             "others": self.accept_others(),
             // 画面里别人挖的裂纹：哪一格、第几阶段
             "cracks": self.camera.replica.cracks.list(None, g.player.pos, gfx::terrain::MAX_CRACKS).into_iter().map(|(p, stage)| (p.to_array(), stage)).collect::<Vec<_>>(),
+            // 收到过的地图：画面的指纹、画了几个像素、有几个展示框的标记
+            "maps": self.camera.replica.maps.all().map(|m| {
+                let mut h = std::hash::DefaultHasher::new();
+                std::hash::Hash::hash(&m.pixels, &mut h);
+                let print = format!("{:016x}", std::hash::Hasher::finish(&h));
+                json!({ "print": print, "painted": m.pixels.iter().filter(|p| **p != 0).count(), "frames": m.marks.iter().filter(|d| d.ty == crate::things::FRAME).count() })
+            }).collect::<Vec<_>>(),
             // 对局域网开放着的端口
             "port": g.lan.port(),
         });
