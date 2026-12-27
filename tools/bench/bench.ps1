@@ -41,6 +41,8 @@
 # run\mods\ 里的 jar（名字和 SHA256）要一样。每次运行后 上次.json 和 run\options.json 的修改时间不能变。输出里有
 # "忽略未知参数"（参数拼错了，客户端照样跑）就报错。客户端的根目录是编译时的源码目录，不是 exe 放在哪（踩坑记录「用
 # worktree 编的 main 客户端」），用 worktree 编的要先把这几样复制过去。
+# CI 编的（tools/ci/fetch-exe.ps1 取到 <根>\target\ci-exe\<哈希>\ 的，旁边有 shaders\、rules\）：根目录也推得出来，
+# shaders\vanilla\ 查 exe 旁边的那份，脚本自己加 --game-dir <根>\run。
 # 两种基准都在跑完后再算一次两个 exe 的 SHA256，跑的过程中被重新编译过就不出结论。
 #
 # 输出：进度写到标准错误，最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
@@ -198,11 +200,12 @@ if ($kind -eq 'client') {
     function Resolve-Root([string]$Which, [string]$Given, [string]$Exe) {
         # 按 <根>\target\release\client.exe 推；推得出时给的根目录要和它一样（给错了，下面的检查就查到别的目录去了）
         $d = Split-Path $Exe -Parent
-        $guess = if ((Split-Path $d -Leaf) -eq 'release' -and (Split-Path (Split-Path $d -Parent) -Leaf) -eq 'target') { Split-Path (Split-Path $d -Parent) -Parent } else { $null }
+        $guess = if ((Split-Path $d -Leaf) -eq 'release' -and (Split-Path (Split-Path $d -Parent) -Leaf) -eq 'target') { Split-Path (Split-Path $d -Parent) -Parent }
+        elseif ($d -match '^(.+)\\target\\ci-exe\\[^\\]+$') { $Matches[1] } else { $null }
         if ($Given) {
             if (-not (Test-Path -LiteralPath $Given -PathType Container)) { Stop-Usage "-$Which 不是目录：$Given" }
             $r = (Get-Item -LiteralPath $Given).FullName.TrimEnd('\')
-            if ($guess -and $r -ne $guess) { Stop-Usage "-$Which 给的是 $r，可 $Exe 在 $guess\target\release\ 下：编它的源码目录应该是 $guess" }
+            if ($guess -and $r -ne $guess) { Stop-Usage "-$Which 给的是 $r，可 $Exe 在 $guess\target\ 下：它的根目录应该是 $guess" }
         } elseif ($guess) {
             $r = $guess
         } else {
@@ -220,13 +223,29 @@ if ($kind -eq 'client') {
     }
     $baseRootFull = Resolve-Root 'BaseRoot' $BaseRoot $baseExeFull
     $newRootFull = Resolve-Root 'NewRoot' $NewRoot $newExeFull
+    # exe 旁边有 shaders\、rules\ 时客户端用旁边的（crates/client/src/paths.rs）；CI 编的，编译时的源码目录本机没有，游戏目录要点名。
+    # 返回放 shaders\ 的目录
+    function Use-Beside([string]$Which, [string]$Exe, [string]$Root, [ref]$List) {
+        $d = Split-Path $Exe -Parent
+        $beside = (Test-Path -LiteralPath "$d\shaders" -PathType Container) -and (Test-Path -LiteralPath "$d\rules" -PathType Container)
+        if (-not $beside) {
+            if ($d -match '\\target\\ci-exe\\') { Stop-Usage "$Exe 旁边没有 shaders\、rules\：用 tools/ci/fetch-exe.ps1 重新取" }
+            return $Root
+        }
+        if ('--game-dir' -in $List.Value) { Stop-Usage "-$Which 里不要写 --game-dir：脚本自己加，指 $Root\run" }
+        if ($Root -match '["%!^&|<>]') { Stop-Usage "根目录的路径里有 cmd 的特殊字符：$Root" }
+        $List.Value += '--game-dir', (Join-Path $Root 'run')
+        $d
+    }
+    $baseData = Use-Beside 'BaseArgs' $baseExeFull $baseRootFull ([ref]$baseArgList)
+    $newData = Use-Beside 'NewArgs' $newExeFull $newRootFull ([ref]$newArgList)
     $presetInfo = [ordered]@{}   # 每次运行后都查修改时间：上次.json 和 options.json（客户端带 --bench 时不该写它们）
     $hashes = @{}
-    foreach ($side in @(@('对照', $baseRootFull), @('改后', $newRootFull))) {
+    foreach ($side in @(@('对照', $baseRootFull, $baseData), @('改后', $newRootFull, $newData))) {
         $r = $side[1]
         $pf = Join-Path $r 'run\presets\上次.json'
         if (-not (Test-Path -LiteralPath $pf -PathType Leaf)) { Stop-Usage "$($side[0]) 的 $pf 不存在：先从主工作区复制过去（只复制）" }
-        $sv = Join-Path $r 'shaders\vanilla'
+        $sv = Join-Path $side[2] 'shaders\vanilla'
         if (-not (Test-Path -LiteralPath $sv -PathType Container)) { Stop-Usage "$($side[0]) 的 $sv\ 不存在：先从主工作区复制过去" }
         $presetInfo[$pf] = (Get-Item -LiteralPath $pf).LastWriteTimeUtc
         $of = Join-Path $r 'run\options.json'
@@ -606,7 +625,7 @@ foreach ($k in $good[0].base.Metrics.Keys) {
 
 # ---------- 输出 ----------
 $md = [Collections.Generic.List[string]]::new()
-$fmtArgs = { param($s) if ($kind -eq 'client') { (@($s.Args) + @('--offscreen', '--bench', "$Seconds", '--preset', '上次', '--out', '<临时文件>')) -join ' ' } else { @($s.Args) -join ' ' } }
+$fmtArgs = { param($s) if ($kind -eq 'client') { (@($s.Args) + @('--offscreen', '--bench', "$Seconds", '--preset', '上次', '--out', '<临时文件>') | ForEach-Object { Format-ShownPath $_ }) -join ' ' } else { @($s.Args) -join ' ' } }
 $md.Add("### $NewLabel 对 $BaseLabel（$($good.Count) 轮交替，$($started.ToString('yyyy-MM-dd HH:mm'))）")
 $md.Add('')
 $md.Add("- 机器：$cpuName，$logical 个逻辑核$(if ($gpuName) { "，$gpuName" })，$($os.Caption) $($os.Version)。")
