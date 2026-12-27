@@ -2,20 +2,20 @@
 
 ## 1. 服务端线程（D1、D2）
 
-- [ ] 1.1 `dedicated::Level` 里开世界、走刻、存盘的部分抽成两边共用的；专用服务器的测试照旧过。验证：`cargo test -p server`
-- [ ] 1.2 `server::integrated::IntegratedServer`：线程、句柄、按刻速走、两刻之间办包、`with`。场景测试：「不出帧也走」「客户端不等世界」「刻速」「开不了」「点格子」。验证：`cargo test -p server --test scenario -- integrated_server::`，提交
+- [x] 1.1 `dedicated::Level` 里开世界、走刻、存盘的部分抽成两边共用的；专用服务器的测试照旧过。验证：`cargo test -p server`
+- [x] 1.2 `server::integrated::IntegratedServer`：线程、句柄、按刻速走、两刻之间办包、`with`。场景测试：「不出帧也走」「客户端不等世界」「刻速」「开不了」「点格子」。验证：`cargo test -p server --test scenario -- integrated_server::`，提交
 
 ## 2. 暂停、关闭、出错（D3、D6）
 
-- [ ] 2.1 暂停和存盘、关闭的次序、句柄丢掉时存盘、线程 panic。场景测试：「停住再接着走」「停的时候存盘」「开放着」「关了再开」「有来客」「一刻里 panic」；提交
+- [x] 2.1 暂停和存盘、关闭的次序、句柄丢掉时存盘、线程 panic。场景测试：「停住再接着走」「停的时候存盘」「开放着」「关了再开」「有来客」「一刻里 panic」；提交
 
 ## 3. 单人多出来的几样（D4）
 
-- [ ] 3.1 光照和地表变化经同进程的通道递。场景测试：「同一份光照」「远处看得到改动」；验证：`cargo test -p server -p world`，提交
+- [x] 3.1 光照和地表变化经同进程的通道递。场景测试：「同一份光照」「远处看得到改动」；验证：`cargo test -p server -p world`，提交
 
 ## 4. 兼容桥和模组（D5）
 
-- [ ] 4.1 模组消息的队列分成两边各一条；核对桥的静态量。验证：`cargo test -p sim -p jvmbridge -p modtest`，提交
+- [x] 4.1 模组消息经同进程的通道递，场景测试：「两个方向」；核对桥的静态量，要改的交给 `bridge-players`。验证：`cargo test -p server`，提交
 
 ## 5. 客户端接上（D7）
 

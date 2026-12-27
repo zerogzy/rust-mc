@@ -123,6 +123,8 @@ pub struct ChunkStore {
     pub spawned: Vec<crate::generator::Mob>,
     /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
     pub receives: bool,
+    /// 单人的服务端在另一条线程上：改动由它给（[`Self::accept_edits`]），收到列不算改过。
+    pub told: bool,
 }
 
 /// 半径 view+2 以内的列偏移，按距离排好（网格化和光照要用到四周 8 列，所以多留两圈）。
@@ -242,7 +244,14 @@ impl ChunkStore {
             tops_at: None,
             spawned: Vec::new(),
             receives: false,
+            told: false,
         }
+    }
+
+    /// 改过的列现在的全部改动，地图用（[`Self::told`]）。
+    pub fn accept_edits(&mut self, edits: Vec<((i32, i32), Arc<ColumnEdits>)>) {
+        self.touched.extend(edits.iter().map(|e| e.0));
+        self.edits.extend(edits);
     }
 
     /// 服务器说的变化照着放进来（[`Self::receives`]）。
@@ -250,7 +259,9 @@ impl ChunkStore {
         match change {
             Change::Load(k, col) => {
                 self.cols.insert(*k, Col { data: Some(col.clone()), ..Default::default() });
-                self.touched.insert(*k);
+                if !self.told {
+                    self.touched.insert(*k);
+                }
             }
             Change::Unload(k) => {
                 self.cols.remove(k);
@@ -261,7 +272,9 @@ impl ChunkStore {
                     s.data = Some(col.clone());
                     s.growing.set(None);
                     s.roof.take();
-                    self.touched.insert(*k);
+                    if !self.told {
+                        self.touched.insert(*k);
+                    }
                 }
                 self.changed.extend(blocks.iter().map(|([x, y, z], _)| [x >> 4, y >> 4, z >> 4]));
             }

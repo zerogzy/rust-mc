@@ -12,15 +12,19 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use game::Game;
-use protocol::{ClientConnection, Component, GameProfile};
+use protocol::{ClientConnection, Component, GameProfile, NetworkRegistry};
+use sim::hooks::PayloadValue;
 use sim::mob::PLAYER;
 use sim::player::GameMode;
+use world::BlockId;
+use world::chunks::ColumnEdits;
+use world::lights::{LIGHT_WINDOW, Lit, in_light_window};
 use world::terrain_gen::Terrain;
 use world::wire::View;
 
 use crate::dedicated::WorldSetup;
 use crate::dedicated::level::Level;
-use crate::lan::{Lan, LanOptions, MAX_PLAYERS};
+use crate::lan::{Lan, MAX_PLAYERS};
 use crate::level_server::Server;
 use crate::play;
 use crate::world::StoreEdit;
@@ -30,6 +34,10 @@ use crate::world::session::{Create, Place};
 const MAX_BEHIND: Duration = Duration::from_secs(2);
 /// 停着的时候多久看一次有没有局域网的包。本地玩家的由 [`IntegratedServer::wake`] 叫醒。
 const IDLE: Duration = Duration::from_millis(50);
+/// 等着重算的光照时多久看一次。
+const LIGHT: Duration = Duration::from_millis(1);
+/// 改过的列最多多久递一次；地图自己也要攒 0.7 秒以上才重画。
+const EDITS: Duration = Duration::from_secs(1);
 
 /// 开世界要的。
 pub struct Opening {
@@ -51,9 +59,34 @@ pub struct Opening {
     /// 加载多远（区块）。
     pub view: i32,
     pub sim_radius: i32,
+    /// 远景画到多远（格），0 = 没有。
+    pub far: i32,
     pub me: GameProfile,
-    /// 对局域网开放时用的；None = 开放不了。
-    pub lan: Option<LanOptions>,
+    /// 客户端那头的消息登记表（[`crate::payloads::client_registry`]）。
+    pub client: Arc<NetworkRegistry>,
+    /// 对局域网开放时用的；None = 开放不了。客户端留一份，看现在开没开放。
+    pub lan: Option<Lan>,
+}
+
+/// 连别人的服务器时没有、单人不能丢的几样，不进协议（design.md D4）。
+///
+/// 总在它对应的包发出去以后才放进通道：客户端先把通道里的取出来，再收包，最后用取出来的，用的时候列就都在了。
+#[derive(Default)]
+pub struct Extras {
+    /// 本人那个光照窗口里新算好的光照，画面直接用，不另算。
+    pub lights: Vec<Lit>,
+    /// 远景要的地表变化：(x, z, 最高方块 y, 方块)。
+    pub tops: Vec<(i32, i32, i32, BlockId)>,
+    /// 改过的列现在的全部改动，地图用。开世界时给一遍全部的，之后最多一秒一次。
+    pub edits: Vec<((i32, i32), Arc<ColumnEdits>)>,
+    /// 模组发给本人的消息：第几种、内容。
+    pub payloads: Vec<(usize, PayloadValue)>,
+}
+
+impl Extras {
+    pub fn is_empty(&self) -> bool {
+        self.lights.is_empty() && self.tops.is_empty() && self.edits.is_empty() && self.payloads.is_empty()
+    }
 }
 
 /// 开好的世界，客户端那边要的。
@@ -61,6 +94,7 @@ pub struct Started {
     pub server: IntegratedServer,
     /// 已经在游戏阶段，`login` 和第一次传送在路上。
     pub connection: ClientConnection,
+    pub extras: Receiver<Extras>,
     pub terrain: Arc<Terrain>,
     pub seed: i64,
     pub name: String,
@@ -72,8 +106,8 @@ enum Order {
     /// 本地玩家发了包。
     Wake,
     Pause(bool),
-    /// 加载多远、模拟多远。
-    View(i32, i32),
+    /// 加载多远、模拟多远、远景画到多远。
+    View(i32, i32, i32),
     Save,
     Run(Job),
     Stop,
@@ -108,7 +142,7 @@ impl IntegratedServer {
             .map_err(|e| format!("服务端的线程起不来：{e}"))?;
         let first = opened.recv().unwrap_or_else(|_| Err("开世界时出错了，见日志".into()));
         match first {
-            Ok(First { connection, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread) }, connection, terrain, seed, name }),
+            Ok(First { connection, extras, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread) }, connection, extras, terrain, seed, name }),
             Err(why) => {
                 let _ = thread.join();
                 Err(why)
@@ -131,9 +165,9 @@ impl IntegratedServer {
         self.order(Order::Pause(on));
     }
 
-    /// 改了视距：加载多远、模拟多远。
-    pub fn set_view(&self, view: i32, sim_radius: i32) {
-        self.order(Order::View(view, sim_radius));
+    /// 改了视距，三个数和 [`Opening`] 里的一样。
+    pub fn set_view(&self, view: i32, sim_radius: i32, far: i32) {
+        self.order(Order::View(view, sim_radius, far));
     }
 
     pub fn save(&self) {
@@ -146,6 +180,11 @@ impl IntegratedServer {
         let (tell, result) = channel();
         self.order(Order::Run(Box::new(move |g, w| _ = tell.send(f(g, w)))));
         result.recv().ok()
+    }
+
+    /// 同 [`Self::with`]，不等。给玩家点一下才有的事用（应用世界选项）。
+    pub fn post(&self, f: impl FnOnce(&mut Game, &mut StoreEdit) + Send + 'static) {
+        self.order(Order::Run(Box::new(f)));
     }
 
     /// 断开来客、存盘、结束线程，都做完了才返回。
@@ -169,6 +208,7 @@ impl Drop for IntegratedServer {
 
 struct First {
     connection: ClientConnection,
+    extras: Receiver<Extras>,
     terrain: Arc<Terrain>,
     seed: i64,
     name: String,
@@ -177,6 +217,11 @@ struct First {
 struct World {
     level: Level,
     server: Server,
+    extras: Sender<Extras>,
+    /// 递过光照的那个窗口的中心。
+    window: Option<(i32, i32)>,
+    /// 上一次递改过的列是什么时候。
+    edits_at: Instant,
     /// 客户端要停。
     asked: bool,
     /// 真的停着。
@@ -187,9 +232,9 @@ struct World {
 impl World {
     fn open(o: Opening) -> Result<(World, First), String> {
         let mut level = Level::host(&o)?;
-        let (mut server, connection) = Server::embedded(o.me)?;
-        if let Some(options) = o.lan {
-            let lan = Lan::new(options);
+        let (mut server, connection) = Server::embedded_apart(o.me, &o.setup.hooks, o.client)?;
+        if let Some(lan) = o.lan {
+            lan.set_world(level.name());
             server.lan = Some(lan.clone());
             level.game.lan.host = Some(Box::new(lan));
         }
@@ -197,8 +242,11 @@ impl World {
         for p in &server.players {
             let _ = p.connection.send(play::login(PLAYER, mode, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
         }
-        let first = First { connection, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
-        Ok((World { level, server, asked: false, paused: false, save_failed: false }, first))
+        let (extras, inlet) = channel();
+        let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
+        let _ = extras.send(Extras { edits, ..Default::default() });
+        let first = First { connection, extras: inlet, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
+        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), asked: false, paused: false, save_failed: false }, first))
     }
 
     /// 跑到叫停或者出错。
@@ -222,18 +270,23 @@ impl World {
         let mut next = Instant::now();
         loop {
             // 没到点就等，等的时候来了包当场办（`MinecraftServer.waitUntilNextTick`）
-            let wait = if self.paused { IDLE } else { next.saturating_duration_since(Instant::now()) };
+            let mut wait = if self.paused { IDLE } else { next.saturating_duration_since(Instant::now()) };
+            // 改了方块，光照正在后台算：算好就递，客户端拿着新的网格在等它
+            let relighting = self.level.edit.lights().relighting();
+            if relighting {
+                wait = wait.min(LIGHT);
+            }
             let mut order = match inbox.recv_timeout(wait) {
                 Ok(o) => Some(o),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            let mut between = order.is_some() || self.paused;
+            let mut between = order.is_some() || self.paused || relighting;
             while let Some(o) = order {
                 match o {
                     Order::Wake => {}
                     Order::Pause(on) => self.asked = on,
-                    Order::View(view, sim_radius) => self.level.set_view(view, sim_radius),
+                    Order::View(view, sim_radius, far) => self.level.set_view(view, sim_radius, far),
                     Order::Save => self.level.save(),
                     Order::Run(f) => f(&mut self.level.game, &mut self.level.edit),
                     Order::Stop => return,
@@ -274,14 +327,16 @@ impl World {
         self.server.requests_embedded(&mut self.level.game, &mut self.level.edit);
     }
 
-    /// 两刻之间：办掉到了的包，改了什么当场发回去。
+    /// 两刻之间：办掉到了的包，改了什么当场发回去；生成好的列、算好的光照也不等下一刻。
     fn between(&mut self) {
         self.arrive();
+        self.level.edit.again();
         let Level { game, edit, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects(game, None, &|p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
         self.server.send_changes(game);
         self.send_chunks(false);
+        self.send_extras();
     }
 
     fn tick(&mut self) {
@@ -301,6 +356,37 @@ impl World {
         let Level { game, edit, opened, .. } = &mut self.level;
         self.server.send_block_entities(&game.lv, &edit.store);
         self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.send_extras();
+    }
+
+    /// 要在这一轮的包都发完以后调，见 [`Extras`]。
+    fn send_extras(&mut self) {
+        let edit = &mut self.level.edit;
+        let mut e = Extras { lights: edit.take_lit(), tops: std::mem::take(&mut edit.store.top_changes), edits: Vec::new(), payloads: std::mem::take(&mut self.server.to_local) };
+        if let Some(center) = edit.store.center() {
+            // 来客那边的不要
+            e.lights.retain(|l| in_light_window(center, l.col));
+            let was = self.window.replace(center);
+            if was != Some(center) {
+                // 走进来客的窗口：那里早就算好了，不会再算一遍
+                let h = LIGHT_WINDOW / 2;
+                let window = (-h..h).flat_map(|z| (-h..h).map(move |x| (center.0 + x, center.1 + z)));
+                for c in window.filter(|c| !was.is_some_and(|w| in_light_window(w, *c))) {
+                    if !e.lights.iter().any(|l| l.col == c) {
+                        e.lights.extend(edit.lights().lit(c));
+                    }
+                }
+            }
+        }
+        // 他拿着的时候再改，那一列的改动要抄一份，所以不每刻递
+        if !edit.store.touched.is_empty() && self.edits_at.elapsed() >= EDITS {
+            self.edits_at = Instant::now();
+            let touched = std::mem::take(&mut edit.store.touched);
+            e.edits.extend(touched.into_iter().filter_map(|c| Some((c, edit.store.edits().get(&c)?.clone()))));
+        }
+        if !e.is_empty() {
+            let _ = self.extras.send(e);
+        }
     }
 
     /// `due` = 走过一刻了，来客这一刻还能再收一批。

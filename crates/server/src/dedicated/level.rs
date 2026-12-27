@@ -76,6 +76,8 @@ pub(crate) struct Level {
     pub opened: Vec<(u32, Menu)>,
     /// 玩家最多看多远（`view-distance`）。
     pub view: i32,
+    /// 远景画到多远（格）：这么远以内存档里改过的地表要算出来。0 = 没有远景。
+    far: i32,
     save: Option<Save>,
     name: String,
     seed: i64,
@@ -129,7 +131,7 @@ impl Level {
         session::fire_load(&mut game, &mut edit);
         // 存档里记着的单人房主，照留
         let owner = Owner::Nobody(host);
-        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view, save, name, seed, bare, owner, autosave: AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, AUTOSAVE_SECONDS), owed: 0.0 };
+        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view, far: 0, save, name, seed, bare, owner, autosave: AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, AUTOSAVE_SECONDS), owed: 0.0 };
         if created {
             level.save();
         }
@@ -152,6 +154,7 @@ impl Level {
         let prepared = session::prepare(&cfg, loaded, &o.new, &o.dir_name)?;
         let created = prepared.created();
         let mut edit = StoreEdit::new(prepared.terrain.clone(), o.view, o.setup.pools.clone());
+        edit.screen = true;
         let mut game = Game { guns: game::curio::gun_fits, ..Game::new(DVec3::new(0.5, 150.0, 0.5), prepared.mode) };
         game.cmd.words = Arc::new(words::with_ours(o.setup.words.clone()));
         let session::Opened { save, seed, name, bare, .. } = prepared.restore(&cfg, o.place, o.time, &mut edit.store, &mut game);
@@ -161,7 +164,7 @@ impl Level {
         // 谁脚下的地形没到谁自己等着，世界照走
         (game.waits, game.walks) = (true, Some(Default::default()));
         session::fire_load(&mut game, &mut edit);
-        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view: o.view, save, name, seed, bare, owner: Owner::Host, autosave: HOST_AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, HOST_AUTOSAVE_SECONDS), owed: 0.0 };
+        let mut level = Level { game, edit, round: Round::default(), opened: Vec::new(), view: o.view, far: o.far, save, name, seed, bare, owner: Owner::Host, autosave: HOST_AUTOSAVE_SECONDS, empty_ticks: 0, until_save: autosave_interval(20.0, HOST_AUTOSAVE_SECONDS), owed: 0.0 };
         if created {
             level.save();
         }
@@ -177,8 +180,8 @@ impl Level {
     }
 
     /// 单人改了视距。
-    pub fn set_view(&mut self, view: i32, sim_radius: i32) {
-        self.view = view;
+    pub fn set_view(&mut self, view: i32, sim_radius: i32, far: i32) {
+        (self.view, self.far) = (view, far);
         self.edit.store.set_view(view);
         (self.game.sim_radius, self.game.client.view_distance) = (sim_radius, view);
     }
@@ -235,6 +238,9 @@ impl Level {
         let centers: Vec<Center> = self.game.ids().iter().filter_map(|&id| self.game.body_of(id)).map(|p| Center { col: column(p.pos), speed: ((p.pos.x - p.old_pos.x) * 20.0, (p.pos.z - p.old_pos.z) * 20.0) }).collect();
         self.edit.store.set_forced(self.game.lv.forced_columns());
         self.edit.update(&centers);
+        if self.far > 0 {
+            self.edit.store.far_tops(self.far);
+        }
         self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
         // 刻速改小了，等着的那次也提前（`onTickRateChanged`）
         let interval = autosave_interval(self.game.lv.tick.rate(), self.autosave);

@@ -3,10 +3,12 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。世界是真的超平坦存档，线程是真的，时间也是真的：数刻数的按实际过了
 //! 多久算，不按睡了多久。局域网来客走真的 QUIC，只用回环地址，端口由系统分配。
 
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use game::Game;
@@ -19,17 +21,20 @@ use protocol::game::login::ClientboundLogin;
 use protocol::game::player::ClientboundPlayerPosition;
 use protocol::game::types::ItemStack;
 use protocol::{ClientConnection, ClientEvent, ClientOptions, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
-use server::integrated::{Opening, Started};
+use server::integrated::{Extras, Opening, Started};
 use server::world::session::{Create, Place};
 use server::world::{StoreEdit, save};
-use server::{IntegratedServer, LanOptions, WorldSetup};
+use server::{IntegratedServer, Lan, LanOptions, WorldSetup};
 use sim::Blocks;
 use sim::gamerules::Difficulty;
+use sim::hooks::{Env, ModDef, Payload, PayloadFlow, PayloadType, Registrar, build};
 use sim::item::Stack;
 use sim::level::{BlockEntity, kind, slot_count};
 use sim::player::GameMode;
 use sim::uses::Menu;
-use world::BlockId;
+use world::chunks::ColumnEdits;
+use world::light::ColumnLight;
+use world::{BlockId, Identifier};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
@@ -143,6 +148,12 @@ impl Client {
 struct Rig {
     s: IntegratedServer,
     c: Client,
+    extras: Receiver<Extras>,
+    /// 递过来的每一份光照，按列；后来的在后面。
+    lights: HashMap<(i32, i32), Vec<Arc<ColumnLight>>>,
+    tops: Vec<(i32, i32, i32, BlockId)>,
+    edits: HashMap<(i32, i32), Arc<ColumnEdits>>,
+    payloads: Vec<(usize, i32)>,
     _ears: UdpSocket,
     dir: TempDir,
 }
@@ -162,8 +173,10 @@ fn opening(dir: &TempDir, ears: &UdpSocket) -> Opening {
         time: Some(6000.0),
         view: VIEW,
         sim_radius: VIEW,
+        far: 1024,
         me,
-        lan: Some(lan),
+        client: Arc::default(),
+        lan: Some(Lan::new(lan)),
     }
 }
 
@@ -174,9 +187,13 @@ impl Rig {
 
     /// 开世界，等房主站到地上。
     fn open(dir: TempDir) -> Rig {
+        Rig::open_with(dir, WorldSetup::plain())
+    }
+
+    fn open_with(dir: TempDir, setup: WorldSetup) -> Rig {
         let ears = UdpSocket::bind((HOME, 0)).unwrap();
-        let Started { server, connection, .. } = IntegratedServer::start(opening(&dir, &ears)).unwrap_or_else(|e| panic!("开不了：{e}"));
-        let mut r = Rig { s: server, c: Client::new(connection), _ears: ears, dir };
+        let Started { server, connection, extras, .. } = IntegratedServer::start(Opening { setup, ..opening(&dir, &ears) }).unwrap_or_else(|e| panic!("开不了：{e}"));
+        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), _ears: ears, dir };
         r.with(|g, _| g.lv.difficulty = Difficulty::Peaceful);
         r.wait("房主进到世界里", |r| r.c.has::<ClientboundLogin>() && r.c.has::<ClientboundPlayerPosition>() && r.with(|g, w| g.ready(&*w) && w.lit()));
         r
@@ -192,6 +209,7 @@ impl Rig {
         let end = Instant::now() + LONG;
         loop {
             self.c.step();
+            self.take_extras();
             self.s.wake();
             if done(self) {
                 return;
@@ -199,6 +217,23 @@ impl Rig {
             assert!(Instant::now() < end, "等不到：{what}；断开的原因：{:?}", self.c.reason);
             nap();
         }
+    }
+
+    fn take_extras(&mut self) {
+        for e in self.extras.try_iter() {
+            for l in e.lights {
+                self.lights.entry(l.col).or_default().push(l.light);
+            }
+            self.tops.extend(e.tops);
+            self.edits.extend(e.edits);
+            self.payloads.extend(e.payloads.iter().map(|(kind, v)| (*kind, *v.downcast_ref::<i32>().unwrap())));
+        }
+    }
+
+    /// 递过来的最新一份光照里，这一格的方块光。
+    fn glow(&self, [x, y, z]: [i32; 3]) -> Option<u16> {
+        let light = self.lights.get(&(x >> 4, z >> 4))?.last()?;
+        Some(light.get((x & 15) as usize, y, (z & 15) as usize) & 15)
     }
 
     /// 世界走到第几刻了，那边报数时是什么时候。
@@ -416,6 +451,77 @@ fn 有来客() {
     assert!(loaded.save.player(GameProfile::offline(GUEST).id).unwrap().is_some(), "他的存档写好了");
     loaded.save.finish();
     UdpSocket::bind((HOME, port)).expect("端口放掉了");
+}
+
+// integrated-server / 单人的光照和远景 / 同一份光照。两刻之间改的方块也要重算
+#[test]
+fn 同一份光照() {
+    let mut r = Rig::new();
+    let same = |r: &Rig| {
+        let theirs = r.with(|_, w| w.lights().column(0, 0)).expect("前提：服务端算好了");
+        r.lights.get(&(0, 0)).and_then(|all| all.last()).is_some_and(|mine| Arc::ptr_eq(mine, &theirs))
+    };
+    r.wait("脚下这一列的光照递过来", |r| r.lights.contains_key(&(0, 0)));
+    assert!(same(&r), "是服务端的那一份");
+    let near = [5, 80, 6];
+    assert_eq!(r.glow(near), Some(0), "前提：原来没有光源");
+
+    r.with(|g, _| g.lv.tick.set_rate(1.0));
+    r.put([5, 80, 5], "jack_o_lantern");
+    r.wait("放了南瓜灯以后的光照",|r| r.glow(near) == Some(14));
+    assert!(same(&r), "还是服务端的那一份");
+}
+
+// integrated-server / 单人的光照和远景 / 远处看得到改动
+#[test]
+fn 远处看得到改动() {
+    let mut r = Rig::new();
+    let list: Vec<_> = (66..86).map(|y| ([3, y, 3], block("stone"))).collect();
+    assert!(r.with(move |_, w| w.apply(&list)), "前提：石柱放得下");
+    r.wait("石柱的地表变化", |r| r.tops.contains(&(3, 3, 85, block("stone"))));
+    // 地图画的是改动本身
+    let known = |r: &Rig| r.edits.get(&(0, 0)).is_some_and(|e| e.values().filter(|&&b| b == block("stone")).count() == 20);
+    r.wait("这一列的改动", |r| known(r));
+
+    let Rig { s, dir, .. } = r;
+    s.close();
+    let mut r = Rig::open(dir);
+    assert!(known(&r), "再开时一开始就给");
+    r.wait("存档里的石柱的地表变化", |r| r.tops.contains(&(3, 3, 85, block("stone"))));
+}
+
+static PING: OnceLock<Payload<i32>> = OnceLock::new();
+/// 服务端的处理器在哪个线程上收到了什么。
+static HEARD: Mutex<Vec<(i32, Option<String>)>> = Mutex::new(Vec::new());
+
+fn init_ping(r: &mut Registrar) {
+    let t = PayloadType {
+        name: Identifier::AIR,
+        version: "1".into(),
+        optional: true,
+        flow: PayloadFlow::Both,
+        encode: Arc::new(|_| Err("同进程的不该编码".into())),
+        decode: Arc::new(|_| Err("同进程的不该解码".into())),
+        on_server: Some(Box::new(|v, _, _| HEARD.lock().unwrap().push((*v.downcast_ref::<i32>().unwrap(), std::thread::current().name().map(String::from))))),
+        on_client: Some(Box::new(|_| {})),
+    };
+    let _ = PING.set(r.payload_type("ping", t));
+}
+
+static PINGS: ModDef = ModDef { id: "rmc_test_ping", deps: &[], init: init_ping };
+
+// integrated-server / 模组的消息 / 两个方向
+#[test]
+fn 模组的消息() {
+    let hooks = Arc::new(build(&[&PINGS], &Env::default()).unwrap());
+    let mut r = Rig::open_with(TempDir::new(), WorldSetup { hooks, ..WorldSetup::plain() });
+    let ping = PING.get().unwrap();
+    ping.send_to_server(7);
+    r.wait("服务端收到", |_| !HEARD.lock().unwrap().is_empty());
+    assert_eq!(*HEARD.lock().unwrap(), [(7, Some("server".to_string()))], "在服务端的线程上处理");
+    r.with(|_, _| PING.get().unwrap().send_to_all_players(8));
+    r.wait("递给客户端", |r| !r.payloads.is_empty());
+    assert_eq!(r.payloads, [(0, 8)]);
 }
 
 // integrated-server / 服务端出错不带走客户端 / 一刻里 panic
