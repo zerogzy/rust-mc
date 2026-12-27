@@ -240,9 +240,9 @@ impl Server {
                         }
                         continue;
                     }
-                    if packet.get::<ServerboundLevelGeneratorReady>().is_some() {
+                    if let Some(r) = packet.get::<ServerboundLevelGeneratorReady>() {
                         if let Some(p) = self.players.iter_mut().find(|p| p.connection == *connection) {
-                            p.seen.chunk.generates = true;
+                            p.seen.chunk.answered(r.built);
                         }
                         continue;
                     }

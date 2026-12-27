@@ -154,7 +154,7 @@ impl Client {
         }
         if self.building.take_if(|t| t.elapsed() >= BUILD).is_some() {
             // 列里的改动不去核对
-            let _ = self.inner.send(ServerboundLevelGeneratorReady {});
+            let _ = self.inner.send(ServerboundLevelGeneratorReady { built: true });
             let _ = self.inner.send(ServerboundLevelFar { distance: MAP });
         }
         let now = self.inner.handle().transport().stats().bytes_received;
