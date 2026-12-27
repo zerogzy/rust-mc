@@ -102,6 +102,30 @@ fn 跑远了的生物() {
     }
 }
 
+// lag-compensation / 近战按玩家看到的那一刻判定 / 跑远了的生物：位置隔三刻才发一次（interest-management），画面再晚两刻
+#[test]
+fn 隔几刻才发一次位置() {
+    let mut h = Hunt::new(Scheme::Quic, NEAR);
+    h.d.s.server.broadcast = Some(100);
+    // 每刻远一点点，看得出画面上是哪一刻的
+    let at = |t: u32| NEAR + t as f64 * 0.01;
+    let mut seen = 0.0;
+    for t in 1..=9 {
+        h.walk(at(t), 1);
+        h.d.hear();
+        let copy = &mut h.d.s.clients[0].replica.entities;
+        copy.settle(true);
+        let z = copy.mob(h.cow).expect("客户端应看得到牛").pos.z - h.d.p.pos.z;
+        seen = copy.shown(1.0);
+        if t > 6 {
+            assert!((z - at(t - 2)).abs() < 1e-6, "前提：第 {t} 刻画面上是两刻以前的，现在是 {z}");
+            assert_eq!(seen, (h.now() - 2) as f64, "说的时刻要和画面对得上");
+        }
+    }
+    h.walk(FAR, 2);
+    assert!(h.hit(Some(seen as u32)) > 0.0, "按画面上那一刻够得着，应打中");
+}
+
 // lag-compensation / 近战按玩家看到的那一刻判定 / 那一刻够不着
 #[test]
 fn 那一刻够不着() {

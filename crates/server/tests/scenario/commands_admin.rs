@@ -723,15 +723,29 @@ fn kicking_someone_offline_fails() {
 
 /// 能力 commands-admin / 需求「kick 命令」 / 场景「要看位置的条件」
 #[test]
-fn kick_does_not_guess_positions() {
+fn kick_by_distance() {
     let dir = TempDir::with("");
     let mut server = dir.start();
     op(&mut server, "Bob", 4);
     let mut clients = enter(&mut server, ["Alice", "Bob"]);
-    let out = run(&mut server, &mut clients, 1, "kick @a[distance=..5]");
-    assert_eq!(out.len(), 1, "要有一行报错：{out:?}");
-    assert_ne!(out[0].key(), Some("commands.kick.success"));
-    all_still_here(&mut server, &mut clients);
+    // 还在找落脚点的，找到时会换地方
+    wait(&mut server, &mut clients, "两个人都落了脚", |s, _| {
+        let g = s.game();
+        g.others.len() == 1 && g.spawned && g.others.iter().all(|o| o.spawned)
+    });
+    // 旁观的不会掉下去
+    server.execute_console("gamemode spectator @a");
+    server.execute_console("tp Alice 100 80 0");
+    server.execute_console("tp Bob 0 80 0");
+    let g = server.game();
+    let at: Vec<_> = g.ids().into_iter().map(|id| g.body_of(id).expect("应在场").pos).collect();
+    assert_eq!(at[0].distance(at[1]), 100.0, "前提：相隔 100 格");
+
+    let out = run(&mut server, &mut clients, 1, "kick @a[distance=1..]");
+    assert_eq!(keys(&out), ["commands.kick.success"]);
+    assert_eq!(args(&out[0])[0], "Alice");
+    assert_eq!(key(&kicked(&mut server, &mut clients, 0)), "multiplayer.disconnect.kicked");
+    all_still_here(&mut server, &mut clients[1..]);
 }
 
 // ---------------------------------------------------------------- whitelist

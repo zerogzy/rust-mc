@@ -10,6 +10,7 @@ pub mod entity;
 pub mod inventory;
 pub mod items;
 pub mod level;
+pub mod mount;
 pub mod object;
 pub mod own;
 pub mod player;
@@ -17,9 +18,11 @@ pub mod position;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use ::game::Action;
+use ::game::guns::GunAct;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, Received};
-use server::{EmbeddedHooks, Server};
+use server::Server;
 use world::chunks::{Change, ChunkStore};
 use world::wire::View;
 
@@ -45,6 +48,8 @@ pub struct Replica {
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
     pub own: own::Own,
+    /// 轻松建造撤销、重做的结果，等 `Controller` 取走（`effortless:reverted`）。
+    pub reverted: Vec<::game::effortless::Reverted>,
     /// 收到过、没有哪一类认的包（名字，几个）。
     pub unknown: std::collections::BTreeMap<String, u32>,
 }
@@ -133,12 +138,23 @@ pub struct Local {
     pub connection: ClientConnection,
     /// 连着别的服务器：世界由它走，这边的 `Game` 只有自己的手和身体（openspec 变更 remote-world）。
     pub remote: bool,
+    /// 有局域网来客时：自己周围的那一片，来客各自的视野（openspec 变更 lan-guests）。没有来客时加载着的都是自己的。
+    near: Option<View>,
+    guests: Vec<(u32, View)>,
+    /// 上次给来客发区块是第几刻。
+    paced: Option<u64>,
 }
 
 impl Local {
     pub fn new(me: GameProfile) -> Result<Local, String> {
         let (server, connection) = Server::embedded(me)?;
-        Ok(Local { server, connection, remote: false })
+        Ok(Local { server, connection, remote: false, near: None, guests: Vec::new(), paced: None })
+    }
+
+    /// [`Self::chunks`] 之前调：区块发给谁、各发哪一片。`near` = 自己周围，没有来客是 None；`most` = 来客最多看多远。
+    pub fn look(&mut self, game: &Game, near: Option<View>, most: i32) {
+        (self.near, self.guests) = (near, self.server.guest_views(game, most));
+        self.server.chunks.due = self.paced.replace(game.ticks) != Some(game.ticks);
     }
 
     /// 换成网络上那个服务器的连接。
@@ -151,8 +167,8 @@ impl Local {
         if self.remote {
             return;
         }
-        self.server.receive(game, &mut EmbeddedHooks);
-        self.server.requests(game, w);
+        self.server.receive_embedded(game);
+        self.server.requests_embedded(game, w);
     }
 
     /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
@@ -160,10 +176,15 @@ impl Local {
         if self.remote {
             // 表现照服务器发的放，影子自己出的不要
             t.mute();
+            for (kind, value) in game.lv.hooks.take_payloads_to_server() {
+                server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
+            }
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), &|p| w.block(p.x, p.y, p.z));
             self.server.send(game);
+            self.server.send_positions(game);
+            self.payloads(game);
         }
         to.tick();
         deliver(&mut self.connection, to);
@@ -190,9 +211,13 @@ impl Local {
     /// 区块：发出去、当场收进副本，返回副本出的变化（openspec 变更 chunk-replica）。一帧里可以调几次。
     pub fn chunks(&mut self, store: &mut ChunkStore, to: &mut Replica) -> Vec<Change> {
         if !self.remote {
-            // 单人把加载着的全发给他，视野多大不要紧
-            let all = View { center: (0, 0), radius: 0 };
-            self.server.send_chunks(store, |_| Some(all));
+            // 半径 0 = 加载着的全发给他
+            let mine = self.near.unwrap_or(View { center: (0, 0), radius: 0 });
+            let guests = &self.guests;
+            self.server.send_chunks(store, |p| match p.connection.is_memory_connection() {
+                true => Some(mine),
+                false => guests.iter().find(|g| Some(g.0) == p.id).map(|g| g.1),
+            });
         }
         deliver(&mut self.connection, to);
         std::mem::take(&mut to.chunk.out)
@@ -219,10 +244,30 @@ impl Local {
         if !self.remote {
             self.server.chat(game);
             self.server.send_changes(game);
+            self.payloads(game);
         }
         deliver(&mut self.connection, to);
         to.entities.settle(false);
         self.objects(false, game, to);
+    }
+
+    /// 同进程的服务端发给房主的模组消息，当场交给处理器。
+    fn payloads(&mut self, game: &Game) {
+        for (kind, value) in self.server.to_local.drain(..) {
+            game.lv.hooks.handle_client_payload(kind, &value);
+        }
+    }
+
+    /// 枪的一个动作：单人当场办，联机时报给服务器（`pointblank:gun_act`），打没打中由它说。
+    pub fn gun(&mut self, a: GunAct, game: &mut Game, w: &mut impl EditWorld) {
+        if !self.remote {
+            game.act(Action::Gun(a), w);
+            return;
+        }
+        if let GunAct::Hold { aiming, busy } = a {
+            game.hold_gun(aiming, busy);
+        }
+        server::payloads::send_gun(self.connection.handle(), a);
     }
 
     /// 展示框、落沙这些。联机时世界在服务器上，把收到的放进影子的 `Level`，画面和准星从那里读。

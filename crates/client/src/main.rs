@@ -150,6 +150,10 @@ mod scenario_mod_payloads;
 #[cfg(test)]
 mod scenario_player_data;
 #[cfg(test)]
+mod scenario_player_movement;
+#[cfg(test)]
+mod scenario_net_mounts;
+#[cfg(test)]
 mod scenario_save_mods;
 #[cfg(test)]
 mod scenario_mod_effects;
@@ -233,6 +237,8 @@ mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
 #[cfg(test)]
+mod scenario_interest_management;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_net_commands;
@@ -263,6 +269,8 @@ mod scenario_multiplayer;
 #[cfg(test)]
 mod scenario_remote_world;
 #[cfg(test)]
+mod scenario_payloads_net;
+#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkeys;
@@ -279,6 +287,8 @@ mod predict;
 mod scenario_block_prediction;
 #[cfg(test)]
 mod scenario_lag_compensation;
+#[cfg(test)]
+mod scenario_lan_guests;
 #[cfg(test)]
 mod scenario_net_wiring;
 mod paths;
@@ -787,6 +797,8 @@ impl App {
     /// 区块数据的变化经连接到副本，再交给光照和网格：画面从这里往后只看到副本有的（openspec 变更 chunk-replica D2）。
     fn deliver_chunks(&mut self) {
         let c = &mut self.camera;
+        self.streamer.light_others();
+        c.local.look(&c.game, self.streamer.near(), guest_view(&self.streamer));
         // 画成别的方块的格子先交：同一批方块变化里重做网格时就要用
         for (p, id) in c.game.lv.cover_changes.drain() {
             self.streamer.cover(p.to_array(), id);
@@ -831,6 +843,7 @@ impl App {
             self.streamer.remesh();
         }
         self.shader_switch_frame();
+        self.streamer.others = self.camera.local.server.guest_views(&self.camera.game, guest_view(&self.streamer)).iter().map(|g| world::stream::Center { col: g.1.center, speed: (0.0, 0.0) }).collect();
         self.streamer.update_data(cam_col, speed);
         self.deliver_chunks();
         self.streamer.update_view(cam_col, speed);
@@ -1854,6 +1867,7 @@ impl App {
         let slept = self.camera.game.sleep.is_some();
         // 遗留：Carry On 的逻辑迁成模组以后删（mod-client-render D7）
         self.camera.interact.carry_key = modkeys::carry_key_down(&self.options, modapi::client::ClientContent::of(&self.camera.game.lv.hooks));
+            self.admit();
             self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
         self.deliver_chunks();
@@ -5697,6 +5711,7 @@ impl App {
         let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
         let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
         let mut o = server::LanOptions::new(owner, self.world_name.clone());
+        o.mods = hooks::shared();
         o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
         if self.automated {
             // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
@@ -5724,6 +5739,12 @@ impl App {
         }
     }
 
+    /// 局域网来客进出世界，离开的写他的存档（openspec 变更 lan-guests）。
+    fn admit(&mut self) {
+        let view = guest_view(&self.streamer);
+        self.camera.admit(self.save.as_mut(), &mut WorldEdit(&mut self.streamer, &self.lod), view);
+    }
+
     /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
     fn end_session(&mut self) {
         if !self.in_world {
@@ -5735,6 +5756,9 @@ impl App {
         }
         // 先让来客知道，再慢慢存盘
         self.camera.game.unpublish();
+        // 来客走了：关掉他开着的容器，存他的文件
+        self.camera.local.receive(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod));
+        self.admit();
         let info = session::Info { name: &self.world_name, seed: self.seed, bare: &self.bare };
         session::close(&mut self.save, &mut self.streamer, &self.lod, &mut self.camera, info);
     }
@@ -6150,7 +6174,7 @@ impl App {
                 let k = if a == Act::DrawBack { curio::BACK } else { curio::BELT };
                 if c.guns.holster(&c.game.inv, k) {
                     if c.game.inv.clone().draw(k) {
-                        c.game.act(::game::Action::Gun(::game::guns::GunAct::Holster { slot: k }), &mut WorldEdit(&mut self.streamer, &self.lod));
+                        c.local.gun(::game::guns::GunAct::Holster { slot: k }, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
                     } else if let Some(g) = &mut self.gui {
                         g.message = (g.tr("curios.full"), 60);
                     }
@@ -7484,6 +7508,11 @@ fn load_panorama(index: Option<assets::AssetIndex>, tx: std::sync::mpsc::Sender<
 /// 画面用的世界视图（准星、相机碰撞、方块实体的模型）：只读副本递过来的那一份，服务端刚改的要等
 /// [`App::deliver_chunks`] 之后才看得到。
 struct WorldView<'a>(&'a Streamer);
+
+/// 局域网来客最多看多远：仓库按圆加载，圆角的方要比它小一圈，同 `server::dedicated`。
+fn guest_view(s: &Streamer) -> i32 {
+    (s.view() - 1).max(2)
+}
 
 /// 能改方块的世界视图（交互用）。
 pub(crate) struct WorldEdit<'a>(pub(crate) &'a mut Streamer, pub(crate) &'a LodStreamer);

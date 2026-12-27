@@ -29,17 +29,19 @@ fn by_id(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 /// 命令先成功，后台查完再给失败的那一行。
 fn unknown(c: &mut Ctx, s: &Source, key: &str, what: &str) -> Res<i32> {
     let line = c.host.translate(key, &[what.to_string()]);
-    c.system(s, line, color("red"));
+    c.tell_sender(s, line, color("red"));
     Ok(1)
 }
 
 fn by_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let e = c.entity(s, a.target("entity")?)?;
     let name = c.name(e);
-    if e != EntityId::Player {
-        return Err(err("commands.fetchprofile.no_profile", &[&name]));
-    }
-    let head = format!("[{} {}]", c.cmds.me.name, uuid_text(c.cmds.me.uuid));
+    let who = match e {
+        EntityId::Player(n) => c.cmds.person(n),
+        _ => None,
+    };
+    let Some(who) = who else { return Err(err("commands.fetchprofile.no_profile", &[&name])) };
+    let head = format!("[{} {}]", who.name, uuid_text(who.uuid));
     let parts = ["copy_component", "give_item", "summon_mannequin", "copy_text"].map(|k| format!("[{}]", c.host.translate(&format!("commands.fetchprofile.{k}"), if k == "copy_text" { std::slice::from_ref(&head) } else { &[] })));
     c.success(s, "commands.fetchprofile.entity.success", &[&name, &parts.join(" ")]);
     Ok(1)

@@ -5,6 +5,7 @@
 
 use super::Res;
 use crate::commands::args::{Profiles, Ty};
+use crate::commands::entity::EntityId;
 use crate::commands::err;
 use crate::commands::exec::{Ctx, not_yet};
 use crate::commands::server::{Ban, NameAndId, ServerHost};
@@ -77,22 +78,29 @@ fn display_name(c: &Ctx, name: &str) -> String {
     }
 }
 
+/// 这几个玩家的名字和 UUID。
+fn profiles_of(c: &Ctx, who: Vec<EntityId>) -> Vec<NameAndId> {
+    let one = |e| match e {
+        EntityId::Player(n) => c.cmds.person(n).map(|m| NameAndId { id: m.id(), name: m.name.clone() }),
+        _ => None,
+    };
+    who.into_iter().filter_map(one).collect()
+}
+
 /// `EntityArgument.getPlayers`
 fn players(c: &mut Ctx, s: &Source, a: &Args, name: &str) -> Res<Vec<NameAndId>> {
-    match a.target(name)?.find_online(c.cmds, c.host, s)? {
-        v if v.is_empty() => fail("argument.entity.notfound.player"),
-        v => Ok(v),
-    }
+    let who = c.players(s, a.target(name)?)?;
+    Ok(profiles_of(c, who))
 }
 
 /// `GameProfileArgument.getGameProfiles`
 fn profiles(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<NameAndId>> {
     match a.profiles("targets")? {
         Profiles::Name(name) => server(c)?.find_profile(name).map(|p| vec![p]).ok_or_else(|| err("argument.player.unknown", &[])),
-        Profiles::Selector(selector) => match selector.find_online(c.cmds, c.host, s)? {
-            v if v.is_empty() => fail("argument.entity.notfound.player"),
-            v => Ok(v),
-        },
+        Profiles::Selector(selector) => {
+            let who = c.players(s, selector)?;
+            Ok(profiles_of(c, who))
+        }
     }
 }
 
@@ -354,12 +362,8 @@ fn set_idle_timeout(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn transfer(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (host, port) = (a.str("hostname")?, a.opt_int("port").unwrap_or(DEFAULT_PORT));
-    let targets = if a.opt_target("players").is_some() {
-        players(c, s, a, "players")?
-    } else {
-        c.player_or_self(s, a, "players")?;
-        vec![NameAndId { id: c.cmds.me.id(), name: c.cmds.me.name.clone() }]
-    };
+    let who = c.players_or_self(s, a, "players")?;
+    let targets = profiles_of(c, who);
     for who in &targets {
         server(c)?.transfer(who.id, host, port);
     }

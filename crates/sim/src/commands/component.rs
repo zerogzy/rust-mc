@@ -162,7 +162,15 @@ pub(crate) fn resolve(c: &mut Ctx, s: &Source, t: &Tag) -> Res<(String, Option<u
     Ok((line.to_string(), line.color()))
 }
 
-/// 同上，每段留着自己的颜色。
+/// 同 [`resolve`]，算给 `reader` 看：分数的名字写 `*` 时是他（`withEntityOverride`）。
+pub(crate) fn resolve_for(c: &mut Ctx, s: &Source, t: &Tag, reader: entity::EntityId) -> Res<(String, Option<u32>)> {
+    let before = c.reader.replace(reader);
+    let r = resolve(c, s, t);
+    c.reader = before;
+    r
+}
+
+/// 同 [`resolve`]，每段留着自己的颜色。
 pub(crate) fn resolve_line(c: &mut Ctx, s: &Source, t: &Tag) -> Res<Line> {
     let mut out = Line::default();
     add(c, s, t, &mut out, None, 0)?;
@@ -242,10 +250,13 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, color: Option<u32>, depth: usi
             n if n.starts_with('@') => Holder::Target(std::sync::Arc::new(parse_selector(n)?)),
             n => Holder::Name(n.to_string()),
         };
-        let name = match c.holder_optional(s, &holder)?.as_slice() {
-            [] => get("name").to_string(),
-            [one] => one.to_string(),
-            _ => return Err(err("argument.entity.toomany", &[])),
+        let name = match (c.reader, get("name")) {
+            (Some(e), "*") => c.cmds.scoreboard_name(c.host, e),
+            _ => match c.holder_optional(s, &holder)?.as_slice() {
+                [] => get("name").to_string(),
+                [one] => one.to_string(),
+                _ => return Err(err("argument.entity.toomany", &[])),
+            },
         };
         return Ok(c.cmds.scoreboard.get(&name, get("objective")).map_or(String::new(), |v| v.to_string()).into());
     }

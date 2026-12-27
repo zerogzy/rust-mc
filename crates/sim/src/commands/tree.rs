@@ -27,12 +27,10 @@ pub(crate) struct Node {
     pub modifier: Option<Modifier>,
     pub forks: bool,
     pub level: PermissionLevel,
-    /// 引擎还没有这部分。
-    pub missing: Option<String>,
 }
 
 fn node(name: &'static str, ty: Option<Ty>) -> Node {
-    Node { name, ty, children: Vec::new(), exec: None, to: None, modifier: None, forks: false, level: PermissionLevel::All, missing: None }
+    Node { name, ty, children: Vec::new(), exec: None, to: None, modifier: None, forks: false, level: PermissionLevel::All }
 }
 
 pub(crate) fn lit(name: &'static str) -> Node {
@@ -80,10 +78,6 @@ impl Node {
     }
     pub fn level(mut self, l: PermissionLevel) -> Self {
         self.level = l;
-        self
-    }
-    pub fn missing(mut self, what: impl Into<String>) -> Self {
-        self.missing = Some(what.into());
         self
     }
 }
@@ -228,9 +222,6 @@ impl Tree {
             if r.peek().is_some_and(|c| c != ' ') {
                 errors.push(r.error("command.expected.separator", &[]));
                 continue;
-            }
-            if let Some(m) = &c.missing {
-                missing.fatal.push(m.clone());
             }
             if stage.missing.is_none() {
                 stage.missing = missing.fatal.first().cloned();

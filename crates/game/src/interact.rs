@@ -190,6 +190,8 @@ pub struct Interact {
     pub outbox: Option<Vec<Action>>,
     /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
     pub(crate) swept: Option<(sim::Aabb, u32)>,
+    /// 左键打的别的玩家。同进程的点击直接交到这里，够不着别的玩家，由 [`crate::Game::strike_people`] 接着办。
+    struck: Option<u32>,
     /// 按着哪一面在挖（None = 没按着，或者准星挪开了）。
     mining: Option<BlockHit>,
     destroy_delay: i32,
@@ -212,7 +214,7 @@ pub struct Interact {
     /// 右键按着没松（发过用东西的动作，还没收到 [`PlayerAct::ReleaseUseItem`]）。
     use_down: bool,
     /// 玩家的输入（[`Action::PlayerInput`]）：潜行、按着搬东西的键、镜头不在眼睛上时从哪看。
-    shift: bool,
+    pub shift: bool,
     carry: bool,
     look: Option<Look>,
     /// 同一份输入里的：按住的键、准星指着哪一格（身体和世界那几步读）。
@@ -288,6 +290,7 @@ impl Default for Interact {
             thing: None,
             out: Outcome::default(),
             swept: None,
+            struck: None,
             strength: 100,
             strength_item: None,
             wire: None,
@@ -435,6 +438,7 @@ impl Interact {
             Action::PlayerAction { action: PlayerAct::ReleaseUseItem, .. } => self.use_down = false,
             // 归 `menu` 管
             Action::PlayerAction { action: PlayerAct::DropItem | PlayerAct::DropAllItems | PlayerAct::SwapItemWithOffhand, .. } | Action::SetCarriedItem { .. } => {}
+            Action::Attack { entity: Pointed::Player(id) } => (self.struck, self.out.instant) = (Some(id), true),
             Action::Attack { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.out.instant = self.attack(p, inv, w, lv, b);
@@ -451,7 +455,8 @@ impl Interact {
             }
             Action::UseItem => self.start_use(p, inv, w, lv, b),
             Action::Interact { entity, location } => {
-                if self.point(entity, location, lv, b) {
+                // 对着玩家右键没有事可做，接着用手里的东西（`Minecraft.startUseItem`）
+                if self.point(entity, location, lv, b) || matches!(entity, Pointed::Player(_)) {
                     self.start_use(p, inv, w, lv, b);
                 }
             }
@@ -2395,19 +2400,23 @@ impl crate::Game {
             }
             _ => {}
         }
-        // 点在 `interaction` 实体上（commands-entity-data design.md D8）
-        if self.click_interaction(&a, w) {
-            return Outcome { delay: Some(4), instant: true, ..Outcome::default() };
-        }
         if let Action::Attack { entity: Pointed::Player(id) } = a {
             return self.attack_player(id, w);
         }
         let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
-        let out = self.hands_on.act(a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b);
+        let out = self.hands_on.click(&mut self.cmd.engine, a, &mut self.player, &mut self.inv, w, &mut self.lv, &mut b);
+        self.strike_people(w);
+        out
+    }
+
+    /// 手上的动作里要碰别的玩家的：左键打的那个，横扫带到的。
+    pub(crate) fn strike_people(&mut self, w: &impl EditWorld) {
+        if let Some(id) = self.hands_on.struck.take() {
+            self.attack_player(id, w);
+        }
         if let Some((at, id)) = self.hands_on.swept.take() {
             self.sweep_players(w, &at, id);
         }
-        out
     }
 
     /// 左键打别的玩家（Player.attack），和 [`Interact::strike`] 打动物同一套算法。
