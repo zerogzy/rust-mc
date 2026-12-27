@@ -106,3 +106,17 @@ jar 里 `minecraft:smelting`、`minecraft:campfire_cooking` 的配方 SHALL 分�
 
 - **WHEN** jar 里一条配方的类型是 `minecraft:smithing_transform`
 - **THEN** 不加载，日志里有一条同时含有配方 id 和 `minecraft:smithing_transform` 的警告
+
+### Requirement: 产物接着用原料的内容
+
+模组物品 SHALL 能在合成出来时按合成格里的东西改产物（内容、颜色、名字跟着走），也 SHALL 能认配方表里没有的摆法、自己给出产物。没这么做的物品 MUST NOT 受影响。
+
+#### Scenario: 升一档内容还在
+
+- **WHEN** 用起过名、染过颜色的皮革背包合成铜背包
+- **THEN** 铜背包有同样的名字和颜色，是同一份内容
+
+#### Scenario: 配方表里没有的摆法
+
+- **WHEN** 背包左边放红色染料、右边放蓝色染料
+- **THEN** 产物是主色红、边色蓝的背包
