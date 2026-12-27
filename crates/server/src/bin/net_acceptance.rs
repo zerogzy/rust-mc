@@ -196,10 +196,9 @@ impl Server {
     }
 }
 
-/// `--mods` 写什么：默认装的，加上默认不装的枪和驯鹿：两项开枪的、骑乘的几项要用。它只装写上的，所以默认的也要写。
+/// `--mods` 写什么（模组都默认不装）：照 jar 移植的，加上枪和驯鹿：两项开枪的、骑乘的几项要用。
 fn installed() -> String {
-    let default = modload::selected(None).expect("默认的列表里没有错的 id");
-    default.iter().map(|m| m.id).chain(["pointblank", "betteranimalsplus"]).collect::<Vec<_>>().join(",")
+    [modload::PORTS, &["pointblank", "betteranimalsplus"]].concat().join(",")
 }
 
 struct Client {

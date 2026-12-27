@@ -30,7 +30,7 @@ W, H = 1600, 900
 
 
 def shoot(mode, png, log):
-    cmd = [EXE, "--offscreen", "--ui-test", mode, "--size", f"{W}x{H}", "--preset", "上次", "--out", png]
+    cmd = [EXE, "--mods", "appleskin", "--offscreen", "--ui-test", mode, "--size", f"{W}x{H}", "--preset", "上次", "--out", png]
     with open(log, "w", encoding="utf-8") as f:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
         try:

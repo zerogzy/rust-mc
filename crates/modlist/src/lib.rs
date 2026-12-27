@@ -15,13 +15,16 @@ pub static ALL: &[&ModDef] = &[
     &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD,
 ];
 
-/// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，和照 jar 移植的（Carry On）；不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26、12-28 定）。
+/// 照 jar 移植的模组。和 [`OPTIONAL`] 一样默认不装：不带 `--mods` 启动就是原版（用户 2026-12-28 定）。
+pub static PORTS: &[&str] = &["incontrol", "mcwwindows", "ls_spooky_foods", "mcwfurnitures", "appleskin", "mousetweaks", "waddles", "carryon"];
+
+/// 从底层搬出来的模组，默认不装、写进 `--mods` 才装；不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["carryon", "real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed"];
+pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {
-    OPTIONAL.contains(&id) || world::old::ALL.contains(&id)
+    PORTS.contains(&id) || OPTIONAL.contains(&id) || world::old::ALL.contains(&id)
 }
 
 /// 模组自带的资源（openspec 变更 polymorph-mod，design.md D1），装 jar 表时加进去（`modjar::Jars::add_bundled`）。没有的是 `None`。
@@ -43,7 +46,7 @@ pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
     }
 }
 
-/// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时装 [`OPTIONAL`] 以外的全部）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
+/// 启动：按 `--mods` 过滤模组列表（`only` 为 None 时只装不是 [`optional`] 的，现在一个也没有，就是原版）→ 初始化、建事件总线和注册表 → 装上注册表（冻结）。
 /// 必须是进程里第一件碰注册表的事（design.md D3）；之前有代码碰过时报错，报错里有那次取用的调用栈。
 pub fn start(only: Option<&[&str]>, env: &Env) -> Result<Hooks, String> {
     start_with(only, &[], env)
@@ -68,7 +71,7 @@ pub fn parse_mods(s: &str) -> Result<Vec<&str>, String> {
     Ok(v)
 }
 
-/// `--mods` 选中的模组：`only` 为 None 时是 [`OPTIONAL`] 以外的全部；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。
+/// `--mods` 选中的模组：`only` 为 None 时是不算 [`optional`] 的那些（现在一个也没有）；给了列表里没有的 id 时报错，报错里含有那个 id。顺序仍按 [`ALL`]。
 pub fn selected(only: Option<&[&str]>) -> Result<Vec<&'static ModDef>, String> {
     let Some(ids) = only else { return Ok(ALL.iter().filter(|m| !optional(m.id)).copied().collect()) };
     if let Some(bad) = ids.iter().find(|id| !ALL.iter().any(|m| m.id == **id)) {
