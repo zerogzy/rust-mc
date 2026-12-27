@@ -3,22 +3,34 @@
 //!
 //! 台子是区块同步的那个：真的 [`server::Server`]、真的区块，客户端经回环地址上的 QUIC 连进来。
 //! 生物不自己走，由测试挪，这样每一刻该在哪是定好的。
+//!
+//! 后一半是掉落物和飞着的自己走（openspec 变更 net-entity-pace）：世界由 `Game::tick_all` 真的走，见 [`Flying`]。
 
-use crate::scenario_chunk_sync::{Stage, nap, view};
-use game::Someone;
-use glam::DVec3;
+use crate::game::drops::ItemEntity;
+use crate::scenario_block_prediction::Stored;
+use crate::scenario_chunk_sync::{Client, Stage, nap, view};
+use ::game::{NoHost, Someone};
+use glam::{DVec3, IVec3};
 use net::Scheme;
-use protocol::game::entity::{ClientboundEntityPositionSync, PositionPath};
-use protocol::game::misc::ClientboundProjectilePower;
+use protocol::game::chunk::ClientboundLevelChunkWithLight;
+use protocol::game::entity::{ClientboundEntityPositionSync, ClientboundSetEntityData, PositionPath};
+use protocol::game::misc::{ClientboundDebugSample, ClientboundProjectilePower};
 use protocol::game::motion::ClientboundEntityMove;
-use protocol::{ClientEvent, Received, Uuid};
+use protocol::{ClientEvent, ConnectionProtocol, PacketFlow, Protocols, Received, Uuid};
+use server::sync::entity::{Class, wire};
+use server::sync::object::Thing;
+use server::sync::{item, object};
 use sim::commands::Me;
+use sim::gamerules::Rule;
 use sim::item::Stack;
-use sim::mob::{Kind, Mob, PLAYER};
+use sim::level::{Falling, Tnt};
+use sim::mob::{Kind, Mob, PLAYER, Shot};
 use sim::player::{GameMode, Player};
 use sim::things::Stand;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::chunks::Columns;
+use world::{SAND, STONE};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const WAIT: Duration = Duration::from_secs(60);
@@ -256,4 +268,405 @@ fn 挨打马上看见() {
     tick(&mut s);
     assert!(s.clients[0].replica.entities.mob(id).unwrap().hurt > 0, "当刻就闪红");
     assert_eq!(s.clients[0].replica.entities.mob(id).unwrap().pos, at(3.1), "攒着的位置一起发来了");
+}
+
+// ---------------- 掉落物和飞着的自己走（openspec 变更 net-entity-pace） ----------------
+
+/// 空中一块石头平台的顶面，从 -24 到 24，高过地形。
+const FLOOR: i32 = 41;
+/// 规格里的误差。
+const CLOSE: f64 = 0.01;
+
+/// 高出平台 `up` 格。
+fn above(x: f64, up: f64) -> DVec3 {
+    DVec3::new(x, FLOOR as f64 + up, 0.5)
+}
+
+/// 世界真的走。甲的副本自己算，看的是他自己手里的方块；乙和甲看到的一样，收到的包原样留着好数。
+struct Flying {
+    s: Stage,
+    b: Client,
+}
+
+/// 一刻里说到某一个实体的包各几个。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Told {
+    /// 位置：和上次差多少的、绝对的。
+    places: usize,
+    /// 带速度的状态。
+    motions: usize,
+    /// 状态，带不带速度都算。
+    states: usize,
+}
+
+impl Told {
+    /// 说它在哪的包：一次纠正是位置、速度各一个，成对的算一个；只来了一样的也算一个。
+    fn pairs(self) -> usize {
+        self.places.max(self.motions)
+    }
+}
+
+/// `slot` = 这类实体的速度是第几项状态。
+fn told(packets: &[Received], id: i32, slot: u8) -> Told {
+    let mut t = Told::default();
+    for p in packets {
+        let moved = p.get::<ClientboundEntityMove>().is_some_and(|p| p.id == id) || p.get::<ClientboundEntityPositionSync>().is_some_and(|p| p.id == id);
+        t.places += moved as usize;
+        if let Some(d) = p.get::<ClientboundSetEntityData>().filter(|d| d.id == id) {
+            t.states += 1;
+            t.motions += d.packed_items.iter().any(|v| v.id == slot) as usize;
+        }
+    }
+    t
+}
+
+/// [`Stage::fence`] 发的三种。
+fn is_fence(p: &Received) -> bool {
+    p.is::<ClientboundDebugSample>() || p.is::<ClientboundLevelChunkWithLight>() || p.is::<ClientboundProjectilePower>()
+}
+
+impl Flying {
+    fn new() -> Self {
+        let mut s = stage(5);
+        // 不让动物冒出来，包里只有要数的
+        s.game.lv.game_rules.set(Rule::SPAWN_MOBS, 0);
+        let pad: Vec<_> = (-24..=24).flat_map(|x| (-24..=24).map(move |z| ([x, FLOOR - 1, z], STONE))).collect();
+        assert!(s.store.set_blocks(&pad), "前提：平台铺上了");
+        // 乙不在 `Game` 里，按甲的位置看
+        s.views.insert("B".into(), view((0, 0), 5));
+        s.join("B", Scheme::Quic);
+        s.finish();
+        for c in &s.clients {
+            assert_eq!(c.replica.chunk.block([20, FLOOR - 1, 20]), STONE, "前提：客户端手里也有平台");
+        }
+        let b = s.clients.remove(1);
+        Self { s, b }
+    }
+
+    /// 走一刻，次序照 `DedicatedServer::tick` 和 `replica::Local::heard`。返回乙这一刻收到的包。
+    fn step(&mut self) -> Vec<Received> {
+        let s = &mut self.s;
+        let replica = &mut s.clients[0].replica;
+        replica.tick();
+        let runs = replica.level.tick_rate.runs();
+        let round = s.game.tick_all(&mut Stored(&mut s.store), &mut [] as &mut [(u32, NoHost)]);
+        s.server.foresee(&mut s.game, round.ran, &Stored(&mut s.store));
+        s.tick();
+        s.fence();
+        let replica = &mut s.clients[0].replica;
+        if runs {
+            // 方块看客户端自己的；借不了两次，先拿出来
+            let chunk = std::mem::take(&mut replica.chunk);
+            replica.fly(&chunk);
+            replica.chunk = chunk;
+        }
+        replica.entities.settle(true);
+        replica.objects.settle(true);
+        self.hear()
+    }
+
+    /// 乙收到三道栅栏为止，栅栏去掉。
+    fn hear(&mut self) -> Vec<Received> {
+        let start = Instant::now();
+        let mut out: Vec<Received> = Vec::new();
+        while out.iter().filter(|p| is_fence(p)).count() < 3 {
+            assert!(start.elapsed() < WAIT, "发给乙的包一直没收完");
+            self.b.connection.tick(&mut ());
+            self.b.connection.process(&mut out, |out: &mut Vec<Received>, e| match e {
+                ClientEvent::Packet(p) => out.push(p),
+                ClientEvent::Bundle(all) => out.extend(all),
+                _ => {}
+            });
+            nap();
+        }
+        out.retain(|p| !is_fence(p));
+        out
+    }
+
+    /// 放一个掉落物，合不起来的那种，不会被旁边的并走。
+    fn drop_at(&mut self, pos: DVec3) {
+        self.s.game.drops.spawn_item(pos, DVec3::ZERO, single(), 10);
+    }
+
+    /// 唯一的那个掉落物：服务端的、副本里的。
+    fn drops(&self) -> (&ItemEntity, &ItemEntity) {
+        let (real, mine) = (&self.s.game.drops.list, self.s.clients[0].replica.entities.drops());
+        assert_eq!((real.len(), mine.len()), (1, 1), "两边都正好一个掉落物");
+        assert_eq!(real[0].id, mine[0].id);
+        (&real[0], &mine[0])
+    }
+
+    /// 唯一的那个蛋。
+    fn shots(&self) -> (&Shot, &Shot) {
+        let (real, mine) = (&self.s.game.mobs.shots, self.s.clients[0].replica.entities.shots());
+        assert_eq!((real.len(), mine.len()), (1, 1), "两边都正好一个蛋");
+        assert_eq!(real[0].id, mine[0].id);
+        (&real[0], &mine[0])
+    }
+
+    /// 副本里的物件。
+    fn thing(&self, key: u32) -> &Thing {
+        self.s.clients[0].replica.objects.iter().find(|(k, _)| *k == key).expect("副本里应有它").1
+    }
+
+    /// 掉落物在平台上停稳。
+    fn rest(&mut self, x: f64) {
+        self.drop_at(above(x, 1.0));
+        (0..50).for_each(|_| _ = self.step());
+        let was = self.drops().0.pos;
+        (0..10).for_each(|_| _ = self.step());
+        let (real, mine) = self.drops();
+        assert!(real.on_ground && real.pos == was, "前提：停在地上了，却从 {was} 到了 {}", real.pos);
+        assert!(mine.pos.distance(real.pos) < CLOSE);
+    }
+}
+
+/// 一格只放得下一个的物品。
+fn single() -> Stack {
+    let s = Stack::named("iron_pickaxe", 1).expect("前提：有铁镐");
+    assert_eq!(s.max(), 1, "前提：合不起来");
+    s
+}
+
+// interest-management / 掉落物和飞着的自己走 / 掉在地上的
+#[test]
+fn 掉在地上的自己走() {
+    let mut f = Flying::new();
+    f.drop_at(above(8.5, 10.0));
+    let (mut before, mut sent, mut air) = (above(8.5, 10.0), 0, 0);
+    // 出现的那一刻，加上 100 刻
+    for t in 0..=100 {
+        let packets = f.step();
+        let (real, mine) = f.drops();
+        sent += told(&packets, wire(Class::Drop, real.id), item::MOTION).pairs();
+        if !real.on_ground {
+            assert!(real.pos.y < before.y, "前提：第 {t} 刻还在往下落");
+            air += 1;
+        }
+        assert!(mine.pos.distance(real.pos) < CLOSE, "第 {t} 刻：副本在 {}，应在 {}", mine.pos, real.pos);
+        before = real.pos;
+    }
+    assert!(air > 15, "前提：落了一阵，只有 {air} 刻");
+    assert!(f.drops().0.on_ground && (before.y - FLOOR as f64).abs() < 1e-6, "前提：落到平台上了，在 {before}");
+    assert!(sent <= 7, "说它位置的包发了 {sent} 个");
+}
+
+// interest-management / 掉落物和飞着的自己走：停着的隔 400 刻才补（需求正文，没有单独的场景）
+#[test]
+fn 停着的掉落物很久才补() {
+    let mut f = Flying::new();
+    f.rest(8.5);
+    let id = wire(Class::Drop, f.drops().0.id);
+    // 停稳以前最后一次补的到现在不会超过 60 刻，再过 100 刻离 400 还远
+    let sent: Vec<(i32, Told)> = (0..100).map(|t| (t, told(&f.step(), id, item::MOTION))).filter(|(_, t)| t.pairs() > 0).collect();
+    assert!(sent.is_empty(), "停着不该发，却在这几刻发了：{sent:?}");
+}
+
+// interest-management / 掉落物和飞着的自己走 / 扔出去的
+#[test]
+fn 扔出去的蛋自己飞() {
+    let mut f = Flying::new();
+    let from = above(0.5, 25.0);
+    assert!(f.s.game.mobs.throw_egg("egg", from, DVec3::new(1.0, 0.3, 0.2)));
+    let (mut before, mut sent) = (from, 0);
+    for t in 0..=30 {
+        let packets = f.step();
+        let (real, mine) = f.shots();
+        sent += told(&packets, wire(Class::Shot, real.id), item::SHOT_MOTION).pairs();
+        assert!(real.pos.distance(before) > 0.5, "前提：第 {t} 刻在飞");
+        assert!(mine.pos.distance(real.pos) < CLOSE, "第 {t} 刻：副本在 {}，应在 {}", mine.pos, real.pos);
+        before = real.pos;
+    }
+    assert!(sent <= 4, "说它位置的包发了 {sent} 个");
+}
+
+// interest-management / 掉落物和飞着的自己走 / 扔出去的：瓶子也是，飞了几刻自己数
+#[test]
+fn 扔出去的瓶子自己飞() {
+    let mut f = Flying::new();
+    let from = above(0.5, 35.0);
+    let bottle = Stack::named("molotov", 1).expect("前提：有燃烧瓶");
+    f.s.game.lv.throw_bottle(from, DVec3::new(0.6, 0.3, 0.1), bottle, 0);
+    let (mut before, mut sent) = (from, 0);
+    for t in 0..=30u32 {
+        let packets = f.step();
+        let real = f.s.game.lv.thrown[0];
+        sent += told(&packets, wire(Class::Object, real.key), object::MOTION).pairs();
+        assert!(real.pos.distance(before) > 0.3, "前提：第 {t} 刻在飞");
+        assert_eq!(real.life, t + 1, "前提：飞一刻数一刻");
+        let Thing::Thrown(mine) = f.thing(real.key) else { panic!("副本里不是瓶子") };
+        assert!(mine.pos.distance(real.pos) < CLOSE, "第 {t} 刻：副本在 {}，应在 {}", mine.pos, real.pos);
+        assert_eq!(mine.life, real.life, "第 {t} 刻：飞了几刻");
+        before = real.pos;
+    }
+    assert!(sent <= 4, "说它位置的包发了 {sent} 个");
+}
+
+// interest-management / 掉落物和飞着的自己走 / 落沙和 TNT
+#[test]
+fn 落沙和点燃的炸药自己落() {
+    let mut f = Flying::new();
+    let (sand, tnt) = (above(8.5, 40.0), above(-8.5, 40.0));
+    f.s.game.lv.falling.push(Falling { pos: sand, old: sand, vel: DVec3::ZERO, id: SAND, time: 0, fall: 0.0, key: 0 });
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    let mut before = [sand.y, tnt.y];
+    // 各自的位置、状态
+    let mut sent = [[0; 2]; 2];
+    for t in 0..=30 {
+        let packets = f.step();
+        let (s, b) = (&f.s.game.lv.falling[0], &f.s.game.lv.tnt[0]);
+        for (n, key) in [s.key, b.key].into_iter().enumerate() {
+            let t = told(&packets, wire(Class::Object, key), object::MOTION);
+            sent[n][0] += t.places;
+            sent[n][1] += t.states;
+        }
+        assert!(s.pos.y < before[0] && b.pos.y < before[1], "前提：第 {t} 刻都在往下落");
+        assert_eq!(b.fuse, 79 - t, "前提：引线在烧");
+        let Thing::Falling(mine) = f.thing(s.key) else { panic!("副本里不是落沙") };
+        assert_eq!(mine.pos, s.pos, "第 {t} 刻：落沙");
+        let Thing::Tnt(mine) = f.thing(b.key) else { panic!("副本里不是 TNT") };
+        assert_eq!((mine.pos, mine.fuse), (b.pos, b.fuse), "第 {t} 刻：TNT");
+        before = [s.pos.y, b.pos.y];
+    }
+    for (name, [places, states]) in ["落沙", "TNT"].into_iter().zip(sent) {
+        assert!(places <= 5 && states <= 5, "{name}：位置的包 {places} 个，状态的包 {states} 个");
+    }
+}
+
+// interest-management / 掉落物和飞着的自己走 / 被推了一下
+#[test]
+fn 掉落物被推了一下() {
+    let mut f = Flying::new();
+    f.rest(8.5);
+    let from = f.drops().0.pos;
+    f.s.game.drops.list[0].delta.x = 0.5;
+    for t in 0..40 {
+        let packets = f.step();
+        let (real, mine) = f.drops();
+        if t == 0 {
+            assert!(real.pos.x - from.x > 0.3, "前提：推动了，在 {}", real.pos);
+            let now = told(&packets, wire(Class::Drop, real.id), item::MOTION);
+            assert_eq!((now.places, now.motions), (1, 1), "当刻就发位置和速度");
+        }
+        assert!(mine.pos.distance(real.pos) < CLOSE, "推了以后第 {t} 刻：副本在 {}，应在 {}", mine.pos, real.pos);
+    }
+    assert!(f.drops().0.pos.x - from.x > 1.0, "前提：滑出去一格多");
+}
+
+// interest-management / 掉落物和飞着的自己走 / 被带着走
+#[test]
+fn 掉落物被带着走() {
+    let mut f = Flying::new();
+    f.rest(-8.5);
+    for t in 0..40 {
+        let before = f.drops().0.pos;
+        f.s.game.drops.list[0].pos.x += 0.1;
+        let packets = f.step();
+        let (real, mine) = f.drops();
+        assert!(real.pos.x - before.x > 0.09, "前提：第 {t} 刻挪动了");
+        assert_eq!(told(&packets, wire(Class::Drop, real.id), item::MOTION).places, 1, "第 {t} 刻要发位置");
+        assert_eq!(mine.pos, real.pos, "第 {t} 刻");
+    }
+}
+
+// interest-management / 掉落物和飞着的自己走 / 世界停住（点燃的 TNT 一起看：引线也要停）
+#[test]
+fn 世界停住时都不动() {
+    let mut f = Flying::new();
+    f.drop_at(above(8.5, 30.0));
+    let tnt = above(-8.5, 30.0);
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    // 两边都一样；返回掉落物在哪、引线多长
+    let same = |f: &Flying, when: &str| {
+        let (real, mine) = f.drops();
+        assert_eq!(mine.pos, real.pos, "{when}：掉落物");
+        let b = &f.s.game.lv.tnt[0];
+        let Thing::Tnt(t) = f.thing(b.key) else { panic!("副本里不是 TNT") };
+        assert_eq!((t.pos, t.fuse), (b.pos, b.fuse), "{when}：TNT");
+        (real.pos, b.pos, b.fuse)
+    };
+    let mut at = (above(8.5, 30.0), tnt, 80);
+    let mut fall = |f: &mut Flying, n: i32, when: &str| {
+        for t in 0..n {
+            f.step();
+            let now = same(&*f, &format!("{when}第 {t} 刻"));
+            assert!(now.0.y < at.0.y && now.1.y < at.1.y && now.2 == at.2 - 1, "前提：{when}第 {t} 刻在走，{at:?} → {now:?}");
+            at = now;
+        }
+        at
+    };
+    let stop = fall(&mut f, 5, "冻结以前");
+    f.s.game.lv.tick.set_frozen(true);
+    for t in 0..20 {
+        f.step();
+        assert!(f.s.clients[0].replica.level.tick_rate.is_frozen(), "前提：客户端收到了");
+        assert_eq!(same(&f, &format!("冻结第 {t} 刻")), stop, "冻结第 {t} 刻不该动");
+        let mine = f.drops().1;
+        assert_eq!(mine.old, mine.pos, "冻结第 {t} 刻：画在最后的位置");
+    }
+    f.s.game.lv.tick.set_frozen(false);
+    fall(&mut f, 20, "放开以后");
+}
+
+// interest-management / 掉落物和飞着的自己走：单人照旧每刻发（需求正文，没有单独的场景）。不限范围的就是单人那一路
+#[test]
+fn 不限范围的掉落物照旧每刻发() {
+    let mut f = Flying::new();
+    f.s.server.broadcast = None;
+    f.drop_at(above(8.5, 20.0));
+    for t in 0..20 {
+        let packets = f.step();
+        let (real, mine) = f.drops();
+        let now = told(&packets, wire(Class::Drop, real.id), item::MOTION);
+        // 头一刻的位置在出现的包里
+        assert_eq!((now.places, now.motions), ((t > 0) as usize, 0), "第 {t} 刻");
+        assert_eq!(mine.pos, real.pos, "第 {t} 刻");
+    }
+}
+
+/// 200 个刚掉出来的掉落物、50 个飞着的蛋，出现以后过 100 刻：发给乙的全部包编出来多少字节，最后各在哪。
+fn crowd(broadcast: Option<i32>) -> (usize, Vec<DVec3>) {
+    let mut f = Flying::new();
+    f.s.server.broadcast = broadcast;
+    let g = &mut f.s.game;
+    // 离玩家远一点，不给捡走
+    let cells = (-10..10).flat_map(|x: i32| (-10..10).map(move |z: i32| (x * 2, z * 2))).filter(|(x, z)| x.abs().max(z.abs()) > 4);
+    for (x, z) in cells.take(200) {
+        g.drops.pop_resource(IVec3::new(x, FLOOR, z), single());
+    }
+    for i in 0..50 {
+        let (sin, cos) = (i as f64 / 50.0 * std::f64::consts::TAU).sin_cos();
+        // 几乎朝天扔，100 刻里落不到平台
+        assert!(g.mobs.throw_egg("egg", above(0.5, 29.0) + DVec3::new(cos, 0.0, sin) * 4.0, DVec3::new(cos * 0.3, 1.0, sin * 0.3)));
+    }
+    let info = Protocols::game(Arc::default()).unwrap().get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+    let mut bytes = 0;
+    // 哪种包几个、多少字节，出现的那一刻另算
+    let mut kinds = std::collections::BTreeMap::<(bool, String), (usize, usize)>::new();
+    for t in 0..=100 {
+        for p in f.step() {
+            let n = info.encode(&*p.packet).unwrap_or_else(|e| panic!("{p:?} 编不回去：{e}")).len();
+            bytes += n;
+            let name = format!("{p:?}").chars().filter(|c| !c.is_ascii_digit()).take(70).collect();
+            let kind = kinds.entry((t == 0, name)).or_default();
+            *kind = (kind.0 + 1, kind.1 + n);
+        }
+    }
+    for ((first, name), (count, n)) in kinds {
+        println!("{broadcast:?} {} {count} 个 {n} 字节 {name}", if first { "出现" } else { "之后" });
+    }
+    let g = &f.s.game;
+    assert_eq!((g.drops.list.len(), g.mobs.shots.len(), g.mobs.list.len()), (200, 50, 0), "前提：掉落物和蛋一个没少，没有别的生物");
+    (bytes, g.drops.list.iter().map(|d| d.pos).chain(g.mobs.shots.iter().map(|s| s.pos)).collect())
+}
+
+// interest-management / 掉落物和飞着的自己走 / 省了多少
+#[test]
+fn 省下四分之三的字节() {
+    // 不限范围的每刻发位置、不带速度，和改以前一样
+    let (old, there) = crowd(None);
+    let (new, here) = crowd(Some(100));
+    println!("200 个掉落物、50 个蛋，100 刻：每刻都发 {old} 字节，自己走 {new} 字节，是原来的 {:.1}%", new as f64 / old as f64 * 100.0);
+    assert_eq!(here, there, "前提：两次的世界走得一样");
+    assert!(new * 4 < old, "每刻都发 {old} 字节，自己走 {new} 字节，没省到四分之三");
 }

@@ -9,6 +9,7 @@ pub mod chunk;
 pub mod commands;
 pub mod entity;
 pub mod far;
+pub mod flight;
 pub mod sketch;
 pub mod interest;
 pub mod inventory;
@@ -59,8 +60,8 @@ impl Seen {
 
     /// 收的人是 `game.id`：有几个人时要先换上来（`Game::as_player`）。`ticked` = 刚走完一刻（不是两刻之间补发）。
     /// `broadcast` = 跟踪范围打几折（百分比），None 是不限范围、每刻都发。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>) {
-        let near = interest::Interest::new(broadcast, game.player.pos, &self.chunk);
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>, flight: &flight::Flight) {
+        let near = interest::Interest::new(broadcast, game.player.pos, &self.chunk, flight);
         self.level.send(game, to, ticked);
         self.commands.send(game, to);
         self.entity.send(game, to, ticked, &near);

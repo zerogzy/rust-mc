@@ -32,6 +32,7 @@ use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received};
 use server::Server;
 use server::payloads::Down;
+use sim::collide::Blocks;
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
@@ -106,6 +107,13 @@ impl Replica {
                 self.lost = Some(reason);
             }
         }
+    }
+
+    /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
+    pub fn fly(&mut self, w: &impl Blocks) {
+        let border = self.level.border.bounds();
+        self.entities.fly(w, &border);
+        self.objects.fly(w, &border);
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -242,7 +250,7 @@ impl Local {
     /// 一刻走完：发出去，当场写进副本。`t` 里的表现也走包，拿走以后是空的。
     pub fn ticked(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         self.told(game, t, w);
-        self.heard(game, t, to);
+        self.heard(game, t, w, to);
     }
 
     /// 刻速超过 20 或冲刺时补跑的一刻，只有单人有。局域网进来的人每秒只走 20 刻，等下一个整的一刻一起告诉他们。
@@ -251,7 +259,7 @@ impl Local {
         self.server.effects(game, Some(t), w);
         self.server.send_extra(game);
         self.payloads(game);
-        self.heard(game, t, to);
+        self.heard(game, t, w, to);
     }
 
     fn told(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld) {
@@ -270,18 +278,23 @@ impl Local {
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), w);
+            self.server.foresee(game, t.ran, w);
             self.server.send(game);
             self.server.send_positions(game);
             self.payloads(game);
         }
     }
 
-    fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
+    fn heard(&mut self, game: &mut Game, t: &mut Ticked, w: &impl EditWorld, to: &mut Replica) {
         to.tick();
+        let ran = to.level.tick_rate.runs();
         if self.remote {
-            t.ran = to.level.tick_rate.runs();
+            t.ran = ran;
         }
         deliver(&mut self.connection, to);
+        if ran {
+            to.fly(w);
+        }
         to.entities.settle(true);
         if self.remote {
             self.shadow(game, to);

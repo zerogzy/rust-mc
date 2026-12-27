@@ -12,6 +12,7 @@ use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
 use crate::sync::{Seen, walk};
 use crate::sync::chunk::Chunks;
+use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
@@ -113,6 +114,8 @@ pub struct Server {
     pub broadcast: Option<i32>,
     /// 刷屏、发包的上限（openspec 变更 server-limits），只有专用服务器设。
     pub limits: Limits,
+    /// 掉落物和飞着的，客户端会算成什么样。
+    flight: Flight,
 }
 
 /// 单人：都放行。
@@ -151,6 +154,7 @@ impl Server {
             guests: Default::default(),
             broadcast: None,
             limits: Limits::default(),
+            flight: Flight::default(),
         })
     }
 
@@ -557,6 +561,17 @@ impl Server {
         }
     }
 
+    /// 一刻走完、[`Self::send`] 之前：照客户端的算法算一遍掉落物和飞着的东西该在哪，算对了的不用发
+    /// （openspec 变更 net-entity-pace）。`ran` = 这一刻世界动了没有。没调过的话动了就发。
+    pub fn foresee(&mut self, game: &mut Game, ran: bool, w: &impl Blocks) {
+        if self.players.iter().all(|p| p.connection.is_memory_connection()) {
+            self.flight = Flight::default();
+            return;
+        }
+        game.lv.name_objects();
+        self.flight.foresee(game, ran, w);
+    }
+
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &mut Game) {
         for p in &mut self.players {
@@ -592,7 +607,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, range);
+                seen.send(g, &p.connection, ticked, range, &self.flight);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     if ticked {

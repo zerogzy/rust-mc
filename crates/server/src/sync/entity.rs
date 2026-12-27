@@ -157,7 +157,7 @@ impl Track {
     /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2）；单人的不编码，发绝对的。
     /// 头朝哪不在这里，见 [`HEAD`]。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
-        let stale = self.since >= RESYNC;
+        let stale = self.is_stale();
         if self.path.is_empty() && !stale && (self.pos, self.turn, self.on_ground) == (pos, turn, on_ground) {
             return hurry || self.since.is_multiple_of(every);
         }
@@ -165,6 +165,35 @@ impl Track {
         if (self.path.len() as u32) < every && !hurry && !stale {
             return false;
         }
+        self.ship(id, pos, turn, on_ground, to);
+        true
+    }
+
+    /// 上次告诉他的就是这里。
+    pub(super) fn is_at(&self, pos: DVec3, on_ground: bool) -> bool {
+        (self.pos, self.on_ground) == (pos, on_ground)
+    }
+
+    /// 动得值得说，照 `ServerEntity.TOLERANCE_LEVEL_POSITION`：停下来以前每刻只挪一点点的不算。
+    pub(super) fn has_moved(&self, pos: DVec3, on_ground: bool) -> bool {
+        self.pos.distance_squared(pos) >= 7.6293945E-6 || self.on_ground != on_ground
+    }
+
+    /// 太久没说了。
+    pub(super) fn is_stale(&self) -> bool {
+        self.since >= RESYNC
+    }
+
+    /// 不管变没变都发，只发现在的。
+    pub(super) fn put(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
+        self.path.clear();
+        self.path.push(PositionStep { position: pos.to_array(), tick_offset: 1 });
+        self.ship(id, pos, turn, on_ground, to);
+    }
+
+    /// 攒着的路发出去，最后一步就是 `pos`。
+    fn ship(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
+        let stale = self.is_stale();
         let path = std::mem::take(&mut self.path);
         let from = Pose { pos: self.pos.to_array(), turn: self.turn };
         let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::between(id, from, &path, turn, on_ground) };
@@ -176,7 +205,6 @@ impl Track {
             to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
         };
         *self = Track::new(pos, turn, on_ground);
-        true
     }
 }
 
