@@ -4,9 +4,11 @@
 pub mod advancement;
 pub mod block_entity;
 pub mod border;
+pub mod camera;
 pub mod cc;
 pub mod chunk;
 pub mod commands;
+pub mod dialog;
 pub mod display;
 pub mod entity;
 pub mod far;
@@ -22,6 +24,7 @@ mod patch;
 pub mod player;
 pub mod scoreboard;
 pub mod walk;
+pub mod waypoint;
 
 use game::Game;
 use protocol::ConnectionHandle;
@@ -37,6 +40,9 @@ pub struct Seen {
     pub player: player::Seen,
     pub scoreboard: scoreboard::Seen,
     pub display: display::Seen,
+    pub dialog: dialog::Seen,
+    pub camera: camera::Seen,
+    pub waypoint: waypoint::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
     pub inventory: inventory::Seen,
     /// 同上。
@@ -62,7 +68,9 @@ impl Seen {
 
     /// 收的人是 `game.id`：有几个人时要先换上来（`Game::as_player`）。`ticked` = 刚走完一刻（不是两刻之间补发）。
     /// `broadcast` = 跟踪范围打几折（百分比），None 是不限范围、每刻都发。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>) {
+    pub fn send(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>) {
+        self.dialog.send(game, to);
+        let game = &*game;
         let near = interest::Interest::new(broadcast, game.player.pos, &self.chunk);
         self.level.send(game, to, ticked);
         self.commands.send(game, to);
@@ -72,5 +80,10 @@ impl Seen {
         self.display.send(game, to, &near);
         self.player.send(game, to, &near);
         self.scoreboard.send(game, to);
+        // 在实体后面：附着的对象先到
+        self.camera.send(game, to);
+        if ticked {
+            self.waypoint.send(game, to, &near);
+        }
     }
 }
