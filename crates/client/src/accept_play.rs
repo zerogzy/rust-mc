@@ -9,7 +9,8 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
-//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`，同时按几个用 `+` 连着写。
+//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`、`sneak`，同时按几个用 `+` 连着写。
+//! - `tap <键>`：按下马上松开，不管这一帧走了几刻都只算一下。`use` 要按住两刻，卡住的那一帧会连着右键几次。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
@@ -72,6 +73,7 @@ fn key(name: &str) -> Result<Act, String> {
         "jump" => Act::Jump,
         "attack" => Act::Attack,
         "use" => Act::Use,
+        "sneak" => Act::Sneak,
         _ => return Err(format!("不认得键 {name}")),
     })
 }
@@ -199,10 +201,17 @@ impl App {
                 p.held = Some((acts, self.camera.game.ticks + ticks));
                 return Ok(None);
             }
-            // 模组登记的按键，写名字
+            // 玩家的键点一下；不认得的当模组登记的按键，写名字
             "tap" => {
+                if let Ok(a) = key(rest) {
+                    self.camera.act(a, true);
+                    self.camera.act(a, false);
+                    // 点的这一下下一刻才处理
+                    p.held = Some((Vec::new(), self.camera.game.ticks + HOLD));
+                    return Ok(None);
+                }
                 let hooks = self.camera.game.lv.hooks.clone();
-                let k = modapi::client::ClientContent::of(&hooks).keys().iter().find(|k| k.name() == rest).ok_or("没有这个按键")?;
+                let k = modapi::client::ClientContent::of(&hooks).keys().iter().find(|k| k.name() == rest).ok_or_else(|| format!("没有按键 {rest}"))?;
                 k.press();
                 return done;
             }
@@ -277,6 +286,19 @@ impl App {
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪
             "cows": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Cow && m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
+            // 画面里活着的、不用鞍就能骑的（驯鹿）：编号、在哪。编号是服务器的，两个客户端里一样
+            "deer": self.camera.replica.entities.mobs().iter().filter(|m| m.kind.spec().ride && m.alive()).map(|m| json!({ "id": m.id, "pos": m.pos.to_array() })).collect::<Vec<_>>(),
+            // 自己骑着哪只；坐骑被服务器拉回过几次
+            "ride": g.ride,
+            "pulls": self.camera.replica.entities.mounts.pulls(),
+            // 画面里活着的动物、地上的东西各在哪
+            "mobs": self.camera.replica.entities.mobs().iter().filter(|m| m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
+            "drops": self.camera.replica.entities.drops().iter().map(|d| d.pos.to_array()).collect::<Vec<_>>(),
+            // 手里有几列区块，有没有 `at` 那一列
+            "columns": self.camera.replica.chunk.columns().count(),
+            "here": self.camera.replica.chunk.columns().any(|c| c == (at.x >> 4, at.z >> 4)),
+            // 快捷栏和背包：第几格、什么、几个
+            "inv": g.inv.items.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| json!([i, s.name(), s.count]))).collect::<Vec<_>>(),
             // 看得到的展示框在哪一格
             "hung": g.lv.frames.iter().map(|f| f.pos.to_array()).collect::<Vec<_>>(),
             "others": self.accept_others(),
@@ -296,11 +318,11 @@ impl App {
         v
     }
 
-    /// 画面里别的玩家：名字、位置。
+    /// 画面里别的玩家：名字、位置、骑着哪只。
     fn accept_others(&self) -> Vec<Value> {
         let r = &self.camera.replica;
         let name = |id| r.chat.players.iter().find(|o| o.0 == id).map(|o| o.1.as_str());
-        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array() })).collect()
+        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array(), "ride": r.entities.mounts.of(p.id) })).collect()
     }
 }
 

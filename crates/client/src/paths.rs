@@ -52,6 +52,12 @@ impl Dirs {
         self.data.join("rules")
     }
 
+    /// 测试视图用的、仓库里的测试数据，`rel` 是从仓库根目录算的路径。exe 旁边有 `shaders\`、`rules\` 时也在 exe 旁边找
+    /// （CI 编的 exe，编译时的源码目录本机没有；`tools/ci/fetch-exe.ps1` 照原来的路径摆好）。
+    pub fn test_data(&self, rel: &str) -> PathBuf {
+        self.data.join(rel)
+    }
+
     /// 模组 jar：`run\mods\*.jar`（自己放进来，不进 git；mod-resources）。不自动建目录，没有就当没有模组 jar。
     pub fn mods(&self) -> PathBuf {
         self.game.join("mods")
@@ -166,6 +172,10 @@ pub fn shaders() -> PathBuf {
 
 pub fn rules() -> PathBuf {
     dirs().rules()
+}
+
+pub fn test_data(rel: &str) -> PathBuf {
+    dirs().test_data(rel)
 }
 
 pub fn mods() -> PathBuf {

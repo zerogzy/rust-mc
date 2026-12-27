@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{Buf, Bytes, BytesMut};
 use quinn::congestion::{BbrConfig, Controller, ControllerFactory, ControllerMetrics, CubicConfig};
-use quinn_proto::RttEstimator;
+use quinn_proto::{EndpointConfig, RandomConnectionIdGenerator, RttEstimator};
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{ConnectionError, Endpoint, RecvStream, SendDatagramError, SendStream, VarInt};
 use tokio::sync::Semaphore;
@@ -30,7 +30,9 @@ const ALPN: &[u8] = b"rust-mc";
 /// 关闭代码：0 是上层要关，1 是对方的数据不对。
 const CODE_NORMAL: VarInt = VarInt::from_u32(0);
 const CODE_PROTOCOL: VarInt = VarInt::from_u32(1);
-const COMPRESSED: u32 = 1 << 31;
+/// 客户端的连接号多长。服务器发来的每个包都带着它，默认是 8；编号快用完时 `quinn` 会拒绝新连接，
+/// 2 字节够一个客户端端点同时开约 6000 条。
+const CLIENT_CID: usize = 2;
 /// 一次最多攒这么多字节再交给 QUIC。
 const BATCH: usize = 64 * 1024;
 /// 交给 QUIC 还没发的数据报最多这么多，其余留在自己的队列里，满了丢旧的。
@@ -139,7 +141,9 @@ pub(crate) fn listen(addr: SocketAddr, identity: &Identity, l: &Limits) -> std::
 
 pub(crate) fn client_endpoint(v6: bool) -> std::io::Result<Endpoint> {
     let any = if v6 { "[::]:0" } else { "0.0.0.0:0" };
-    Endpoint::new(Default::default(), None, socket(any.parse().expect("写死的地址"))?, Arc::new(quinn::TokioRuntime))
+    let mut c = EndpointConfig::default();
+    c.cid_generator(|| Box::new(RandomConnectionIdGenerator::new(CLIENT_CID)));
+    Endpoint::new(c, None, socket(any.parse().expect("写死的地址"))?, Arc::new(quinn::TokioRuntime))
 }
 
 pub(crate) async fn connect(
@@ -242,6 +246,7 @@ impl Wire for QuicWire {
             s.loss = Some(st.path.lost_packets as f32 / st.path.sent_packets.max(1) as f32);
             s.bytes_sent = st.udp_tx.bytes;
             s.bytes_received = st.udp_rx.bytes;
+            (s.datagrams_sent, s.datagrams_received) = (st.udp_tx.datagrams, st.udp_rx.datagrams);
         });
     }
 
@@ -360,9 +365,10 @@ async fn write_channel(conn: quinn::Connection, link: Arc<Link>, ch: usize) -> R
         let (mut next, mut size) = (Some(first), 0);
         while let Some(m) = next {
             let (compressed, data) = frame::encode(m, link.limits.compress_over, link.max_send)?;
-            let head = data.len() as u32 | if compressed { COMPRESSED } else { 0 };
-            size += 4 + data.len();
-            batch.push(Bytes::copy_from_slice(&head.to_le_bytes()));
+            let mut head = BytesMut::new();
+            frame::put_varint(&mut head, (data.len() as u64) << 1 | u64::from(compressed));
+            size += head.len() + data.len();
+            batch.push(head.freeze());
             if !data.is_empty() {
                 batch.push(data);
             }
@@ -423,21 +429,21 @@ async fn read_channel(mut s: RecvStream, link: Arc<Link>, seen: Arc<AtomicU32>, 
         ready(&link.recv_bucket).await; // 不读，流控就会让对方停下
         charge(&link.recv_bucket, chunk.bytes.len());
         buf.extend_from_slice(&chunk.bytes);
-        while let Some(head) = buf.first_chunk::<4>() {
-            let head = u32::from_le_bytes(*head);
-            let len = (head & !COMPRESSED) as usize;
+        // 长度左移一位，最低位是"压缩过"
+        while let Some((head, skip)) = frame::varint(&buf)? {
+            let len = (head >> 1) as usize;
             if len > max {
                 return Err(format!("一条消息有 {len} 字节，超过上限 {max}"));
             }
-            if buf.len() < 4 + len {
+            if buf.len() < skip + len {
                 // 一次占下整条，占到的总收得完，几条通道不会互相等死；没占到就不读，流控会让对方停下
                 if len > frame::SMALL && taken.is_none() {
                     taken = Some(room.acquire_many(len as u32).await.map_err(|e| e.to_string())?);
                 }
                 break;
             }
-            buf.advance(4);
-            let m = frame::decode(head & COMPRESSED != 0, buf.split_to(len).freeze(), max)?;
+            buf.advance(skip);
+            let m = frame::decode(head & 1 != 0,buf.split_to(len).freeze(), max)?;
             // 先放掉再排队：上层可能一直不取
             taken = None;
             if !link.inn.push_wait(ch, m.into()).await {
@@ -482,31 +488,69 @@ async fn datagrams_in(conn: &quinn::Connection, link: &Link) {
 mod tests {
     use super::*;
 
+    /// 一条没有握手的连接，自己拼字节用：发送的一端，和收的一端读到的东西、读的结果。
+    async fn raw_pair(limits: &Limits) -> (quinn::Connection, Arc<Link>, tokio::task::JoinHandle<Result<(), String>>, Endpoint, Endpoint) {
+        use crate::cert::ServerAuth;
+        use crate::conn::ConnInfo;
+        let any = "127.0.0.1:0".parse().unwrap();
+        let server = listen(any, &Identity::self_signed(&["localhost"]).unwrap(), limits).unwrap();
+        let client = client_endpoint(false).unwrap();
+        let tls = Verifier::new(&ServerAuth::Insecure, "x".into()).unwrap().tls(&[ALPN]);
+        let mut c = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()));
+        c.transport_config(transport(limits));
+        let to = client.connect_with(c, server.local_addr().unwrap(), "localhost").unwrap();
+        let (to, from) = tokio::join!(to, async { server.accept().await.unwrap().await });
+        let (to, from) = (to.unwrap(), from.unwrap());
+        let info = ConnInfo { transport: TransportKind::Quic, remote: None, ip: None, game_version: String::new(), payload: Bytes::new(), session: None };
+        let link = Link::new(info, limits.clone(), limits.max_message, None);
+        let reader = link.clone();
+        let reading = tokio::spawn(async move { read_all(&from, &reader).await });
+        // 端点丢掉连接就断，交给调用方拿着
+        (to, link, reading, server, client)
+    }
+
+    /// net-transport / 小消息的帧头有上限 / QUIC 上的坏帧头
+    #[test]
+    fn bad_heads_are_errors() {
+        const MAX: usize = 1000;
+        let limits = Limits { max_message: MAX, ..Default::default() };
+        let mut over = BytesMut::new();
+        frame::put_varint(&mut over, (MAX as u64 + 1) << 1);
+        let mut huge = BytesMut::new();
+        frame::put_varint(&mut huge, (1 << 35) - 1);
+        let cases = [
+            ("超过上限 1 字节", over.to_vec(), "超过上限"),
+            ("能写下的最大长度", huge.to_vec(), "超过上限"),
+            ("写了 6 个字节", vec![0x80, 0x80, 0x80, 0x80, 0x80, 1], "字节太多"),
+            ("不是最短的写法", vec![0x86, 0, 1, 2, 3], "最短"),
+        ];
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        for (what, head, why) in cases {
+            let work = async {
+                let (to, link, reading, _server, _client) = raw_pair(&limits).await;
+                let mut s = to.open_uni().await.unwrap();
+                // 通道 3；先发一条好的（3 字节），确认断开只因为后面的头。后面什么内容都不发
+                s.write_all(&[3, 3 << 1, 1, 2, 3]).await.unwrap();
+                s.write_all(&head).await.unwrap();
+                let r = reading.await.unwrap();
+                assert!(r.as_ref().is_err_and(|e| e.contains(why)), "{what}：{r:?}");
+                assert_eq!(link.inn.pop(3).unwrap().into_bytes()[..], [1, 2, 3], "{what}");
+                assert!(link.inn.pop(3).is_none(), "{what}");
+            };
+            rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), work).await }).expect(what);
+        }
+    }
+
     /// net-transport / 没收完的消息占的内存有上限 / QUIC 上几条通道都发一半就停
     #[test]
     fn big_messages_take_turns() {
-        use crate::cert::ServerAuth;
-        use crate::conn::ConnInfo;
         const BIG: usize = 4 << 20;
         const PART: usize = BIG / 4 * 3;
         const LONG: Duration = Duration::from_secs(20);
         let all = Channel::UNRELIABLE_INDEX;
         let limits = Limits { max_message: BIG, ..Default::default() };
         let work = async {
-            let any = "127.0.0.1:0".parse().unwrap();
-            let server = listen(any, &Identity::self_signed(&["localhost"]).unwrap(), &limits).unwrap();
-            let client = client_endpoint(false).unwrap();
-            let tls = Verifier::new(&ServerAuth::Insecure, "x".into()).unwrap().tls(&[ALPN]);
-            let mut c = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()));
-            c.transport_config(transport(&limits));
-            let to = client.connect_with(c, server.local_addr().unwrap(), "localhost").unwrap();
-            let (to, from) = tokio::join!(to, async { server.accept().await.unwrap().await });
-            let (to, from) = (to.unwrap(), from.unwrap());
-            let info = ConnInfo { transport: TransportKind::Quic, remote: None, ip: None, game_version: String::new(), payload: Bytes::new(), session: None };
-            let link = Link::new(info, limits.clone(), BIG, None);
-            let reader = link.clone();
-            tokio::spawn(async move { read_all(&from, &reader).await });
-
+            let (to, link, _reading, _server, _client) = raw_pair(&limits).await;
             let parts = Arc::new(AtomicU32::new(0));
             let go = tokio::sync::watch::Sender::new(false);
             for ch in 0..all {
@@ -514,7 +558,9 @@ mod tests {
                 tokio::spawn(async move {
                     let mut s = to.open_uni().await.unwrap();
                     s.write_all(&[ch as u8]).await.unwrap();
-                    s.write_all(&(BIG as u32).to_le_bytes()).await.unwrap();
+                    let mut head = BytesMut::new();
+                    frame::put_varint(&mut head, (BIG as u64) << 1);
+                    s.write_all(&head).await.unwrap();
                     s.write_all(&vec![ch as u8; PART]).await.unwrap();
                     parts.fetch_add(1, Ordering::Relaxed);
                     go.wait_for(|g| *g).await.unwrap();
