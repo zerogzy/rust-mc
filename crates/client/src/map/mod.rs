@@ -23,6 +23,8 @@ use tiles::{Tiles, View};
 use waypoints::Points;
 use world::stream::Streamer;
 
+#[cfg(test)]
+pub(crate) use bake::tint_grid;
 pub use pins::picture;
 
 /// 记在 options.json 里的。

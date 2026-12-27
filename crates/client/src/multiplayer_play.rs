@@ -31,7 +31,9 @@ use crate::App;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 10] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "lan"];
+const VIEWS: [&str; 11] = ["add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan"];
+/// 看远处的两个：服务器给种子的，和不给的。
+const FAR: [&str; 2] = ["far", "sketch"];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
@@ -73,8 +75,12 @@ impl Host {
     }
 
     fn start(what: &str) -> Result<Host, String> {
-        let (whitelist, far) = (what == "refused", what == "far");
-        let world = if far { "level-type=minecraft:normal\nlevel-seed=20261227\nrmc-share-seed=true\nview-distance=6\ngamemode=creative" } else { "level-type=minecraft:flat" };
+        let (whitelist, far) = (what == "refused", FAR.contains(&what));
+        let world = if far {
+            format!("level-type=minecraft:normal\nlevel-seed=20261227\nrmc-share-seed={}\nview-distance=6\ngamemode=creative", what == "far")
+        } else {
+            "level-type=minecraft:flat".into()
+        };
         // 两边装的东西一样，才给得了种子
         let setup = if far { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
@@ -284,11 +290,11 @@ impl App {
             4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
             4 => return self.wait_link(|_| false),
             // 地形要在后台建，比进世界晚
-            5 if view == "far" => {
+            5 if FAR.contains(&view) => {
                 if let Some(why) = self.camera.replica.generator.refused() {
                     return Err(format!("自己生成不了地形：{why}"));
                 }
-                if !self.far.ready() {
+                if !(if view == "far" { self.far.own() } else { self.far.ready() }) {
                     return Ok(Go::Again);
                 }
                 // 到高处往远处看
@@ -296,7 +302,7 @@ impl App {
                     host.console.send(line.into()).map_err(|_| "服务器停了")?;
                 }
             }
-            6 if view == "far" => {
+            6 if FAR.contains(&view) => {
                 let there = self.camera.game.player.pos.y > 140.0;
                 // 小地图没开就不等它
                 let map = self.map.complete() || !self.options.map.minimap;
