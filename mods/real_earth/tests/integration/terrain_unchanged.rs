@@ -6,10 +6,10 @@ use world::terrain_gen::Terrain;
 use world::{BlockId, Column, GRASS, STONE};
 
 /// 记哈希那时候的编号：机械的炉子（`stove`）前面当时还有农夫琐事2 的 290 个方块状态、枪械的 8 个和家具的 5639 个，搬成模组以后后面的都往前移了这么多；
-/// 锇矿前面还有精妙背包的 40 个，也搬走了。
+/// 酒馆的沙发前面还有屠宰工艺的 1092 个，锇矿前面还有精妙背包的 40 个，也搬走了。
 fn recorded(b: BlockId) -> BlockId {
     let first = |name| world::blocks::reg().default_of(name).expect("测试里老模组都装着");
-    b + if b >= first("stove") { 298 + 5639 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
+    b + if b >= first("tavern_white_sofa") { 1092 } else { 0 } + if b >= first("stove") { 298 + 5639 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
 }
 
 /// 从 y = 0 到 2047 逐格的 FNV-1a。

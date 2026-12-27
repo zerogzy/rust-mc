@@ -1,6 +1,6 @@
 import os
-# 食物农业 6 个模组 → 引擎用的文件。用法：python -I 导出.py
-# 模组：农夫乐事、玉米乐事、森罗物语（厨房 / 烧烤 / 酒馆）、屠宰工艺，1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
+# 食物农业 5 个模组 → 引擎用的文件。用法：python -I 导出.py
+# 模组：农夫乐事、玉米乐事、森罗物语（厨房 / 烧烤 / 酒馆），1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
 # 方块形状、硬度、物品组件、创造栏来自 food_facts.json.gz（Dump\ 那个导出模组在 1.21.1 服务端跑出来的）。
 # 写出：
 # - world/data/food.bin：页签、方块、状态、外形、物品、名字（格式见 world/src/pack.rs）
@@ -21,11 +21,11 @@ OLD = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/纯净版/1
 NEO = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/测试服/libraries/net/neoforged/neoforge/21.1.266-rewrite/neoforge-21.1.266-rewrite-universal.jar")
 # (命名空间, 资源前缀, 类名前缀)
 MODS = [("farmersdelight", "fd", "Fd"), ("corn_delight", "corn", "Cd"), ("kaleidoscope_cookery", "cookery", "Kc"),
-        ("kaleidoscope_grilling", "grilling", "Kg"), ("kaleidoscope_tavern", "tavern", "Kt"), ("butchercraft", "butcher", "Bc")]
+        ("kaleidoscope_grilling", "grilling", "Kg"), ("kaleidoscope_tavern", "tavern", "Kt")]
 SHORT = {ns: s for ns, s, _ in MODS}
 CLS = {ns: c for ns, _, c in MODS}
 DIRS = {"farmersdelight": "farmersdelight", "corn_delight": "corn_delight", "kaleidoscope_cookery": "kaleidoscope_cookery",
-        "kaleidoscope_grilling": "kaleidoscope_grilling", "kaleidoscope_tavern": "kaleidoscope_tavern", "butchercraft": "butchercraft"}
+        "kaleidoscope_grilling": "kaleidoscope_grilling", "kaleidoscope_tavern": "kaleidoscope_tavern"}
 JARS = {ns: zipfile.ZipFile(glob.glob(f"{LIB}/{d}/原始文件/*.jar")[0]) for ns, d in DIRS.items()}
 facts = json.load(gzip.open("food_facts.json.gz", "rt", encoding="utf-8"))
 have_lines = [l.split() for l in open("现有名字.txt", encoding="utf-8")]
@@ -47,9 +47,12 @@ ids = [b["id"] for b in facts["blocks"]] + [i["id"] for i in facts["items"]]
 paths = {}
 for i in ids:
     ns, p = i.split(":"); paths.setdefault(p, set()).add(ns)
+# food_facts 里还有屠宰工艺（已经搬到 mods/butchercraft，由 tools/屠宰导出 导出）：只用来认重名，别的模组的名字不变，东西一概不要
+for k in ("blocks", "items"): facts[k] = [x for x in facts[k] if not x["id"].startswith("butchercraft:")]
 NAME = {}
 for i in dict.fromkeys(ids):
     ns, p = i.split(":")
+    if ns == "butchercraft": continue
     if i in MERGE: NAME[i] = MERGE[i]; continue
     clash = p in have or (len(paths[p]) > 1 and ns != "farmersdelight")
     NAME[i] = f"{SHORT[ns]}_{p}" if clash else p
@@ -262,8 +265,7 @@ def canvas_sign_state(p):
         return v
     return walk(js(VJAR.read(f"assets/minecraft/blockstates/{SIGN_LIKE[kind]}.json")))
 
-# 血液流体方块不要（咱们没有模组流体）
-blocks = [b for b in facts["blocks"] if b["id"] != "butchercraft:blood_fluid_block"]
+blocks = facts["blocks"]
 for b in blocks:
     ns, p = b["id"].split(":")
     if ns == "farmersdelight" and (cs := canvas_sign_state(p)) is not None:
@@ -425,24 +427,6 @@ for ns, z in JARS.items():
     for n in sorted(z.namelist()):
         m = re.match(rf"assets/{ns}/models/(chopping_board/.+)\.json$", n)
         if m: EXTRA.append(model(f"{ns}:{m[1]}"))
-# 屠宰工艺：肉钩 / 屠宰台上各阶段的整只模型（ButchercraftClient.RegisterExtraModels 把 models/meathook 下的全注册成独立模型），绞肉机的摇把
-for n in sorted(JARS["butchercraft"].namelist()):
-    m = re.match(r"assets/butchercraft/models/(meathook/.+)\.json$", n)
-    # rabbit_head 贴图写的是不存在的 "rabbit"，配方里也没用到（配方写的 meathook/black_rabbit_head 等都没有模型）
-    if m and m[1] != "meathook/rabbit_head": EXTRA.append(model(f"butchercraft:{m[1]}"))
-# 屠宰工艺的动物头（SkullBlockRenderer.SKIN_BY_TYPE）：活的照 1.21.1 原版的生物贴图（头的 UV 是照旧排法做的，一律取 1.21.1 的），骷髅用模组自己的
-def old_tex(path):
-    files[f"textures/food_mc/{path}.png"] = OLD.read(f"assets/minecraft/textures/{path}.png")
-    return f"food_mc/{path}"
-BC_HEADS = {"cow": old_tex("entity/cow/cow"), "chicken": old_tex("entity/chicken"), "goat": old_tex("entity/goat/goat"), "pig": old_tex("entity/pig/pig"), "sheep": old_tex("entity/sheep/sheep"),
-            "rabbit_black": old_tex("entity/rabbit/black"), "rabbit_brown": old_tex("entity/rabbit/brown"), "rabbit_gold": old_tex("entity/rabbit/gold"), "rabbit_salt": old_tex("entity/rabbit/salt"),
-            "rabbit_splotched": old_tex("entity/rabbit/white_splotched"), "rabbit_white": old_tex("entity/rabbit/white")}
-for a in ["cow", "chicken", "goat", "pig", "rabbit", "sheep"]: BC_HEADS[f"{a}_skull"] = texture(f"butchercraft:entity/{a}")
-for k, t in BC_HEADS.items(): plane("tex_bc_head_" + k, t, uv=(0, 0, 16, 16))
-# 屠宰工艺的穿戴（ArmorMaterial.Layer：头、胸、脚 layer_1，腿 layer_2）
-for n in sorted(JARS["butchercraft"].namelist()):
-    m = re.match(r"assets/butchercraft/textures/models/armor/(\w+_layer_\d)\.png$", n)
-    if m: plane("tex_bc_armor_" + m[1], texture(f"butchercraft:models/armor/{m[1]}"), uv=(0, 0, 16, 16))
 open(ENG + "/world/data/food_models.txt", "w", encoding="utf8").write("\n".join(EXTRA))
 # 界面、粒子、实体、盔甲贴图（后面做机器、界面时用）
 for ns, z in JARS.items():
@@ -568,7 +552,7 @@ def w(f, *a): out.extend(struct.pack("<" + f, *a))
 def s(t): t = t.encode(); w("H", len(t)); out.extend(t)
 
 # 页签
-tabs = facts["tabs"]
+tabs = [t for t in facts["tabs"] if not t["id"].startswith("butchercraft:")]
 w("B", len(tabs))
 for t in tabs:
     key = t.get("title", t["id"])
@@ -587,7 +571,6 @@ def flame(b):
     c = " ".join(b["classes"])
     if "WildCropBlock" in c: return (60, 100)
     if "RiceBaleBlock" in c or "StrawBaleBlock" in c: return (60, 20)
-    if b["id"].startswith("butchercraft:") and "barn_wood" in b["id"]: return (5, 20)
     return (0, 0)
 total = 0
 w("H", len(blocks))
@@ -794,23 +777,6 @@ for b in blocks:
         if c is not True: r["if"] = c
         pools.append(r)
     loot[n] = 1 if pools == [{"e": [{"item": n}]}] else pools
-# 屠宰工艺：肉钩、屠宰台每一刀掉的，屠宰刀宰动物掉的（按 loot_table 名字查，比如 butchercraft:meat_hook/skin_cow）
-def pools_of(j):
-    pools = []
-    for q in j.get("pools", []):
-        c = conds(q)
-        if c is False: continue
-        l = [x for x in (entry1(e, funcs(q) + funcs(j)) for e in q["entries"]) if x]
-        if not l: continue
-        r = {"e": l}
-        rolls = q.get("rolls", 1)
-        if rolls != 1: r["n"] = num1(rolls)
-        if c is not True: r["if"] = c
-        pools.append(r)
-    return pools
-for n in sorted(JARS["butchercraft"].namelist()):
-    m = re.match(r"data/butchercraft/loot_table/((?:meat_hook|butcherblock|butcher_knife)/\w+)\.json$", n)
-    if m: loot[f"butchercraft:{m[1]}"] = pools_of(js(JARS["butchercraft"].read(n)))
 used_tags = {x[1:] for x in re.findall(r'"#([^"|]+)', json.dumps(rules))} | {x for x in re.findall(r'"#([^"]+)"', json.dumps(loot))}
 # 燃料、堆肥（NeoForge 数据表）、合成剩余物
 fuel, compost = {}, {}
@@ -830,13 +796,15 @@ rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in facts["items"] if
 old_tags = set()
 for f in ("rules", "mob_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
-MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern", "butchercraft")
+MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern")
+# 科技配方里也用、那边的文件里没带的
+needt |= {t: itags[t] for t in ("c:strings", "c:glass_panes")}
 rules["tags"] = {t: itags[t] for t in sorted(set(needt) | used_tags | {t for t in itags if t.split(":")[0] in MODNS}) if t in itags and itags[t] and t not in old_tags}
 rules["loot"] = loot
 # 森罗烧烤 StrippingHandler：斧头削花椒原木变去皮橡木原木（axis 照留）
 rules["axe"] = {"pepper_log": ["stripped_oak_log", "item.axe.strip"]}
 # 模组自己的方块标签（里面有原版方块，food.bin 只给新方块记了标签）：sim 里按名字查
-rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern", "butchercraft") and l}
+rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern") and l}
 json.dump(rules, open(ENG + "/sim/data/food_rules.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
 # 模组配方：原料（含标签）直接换成咱们的物品名列表，产物换成 [名字, 个数]；缺东西的整条不要
 ABILITY = {"knife_dig": "farmersdelight:tools/knives", "axe_strip": "axes", "axe_dig": "axes", "shovel_dig": "shovels", "pickaxe_dig": "pickaxes", "shears_dig": "c:tools/shear", "hoe_dig": "hoes", "sword_dig": "swords"}
@@ -883,25 +851,6 @@ def norm(j):
         o["tools"] = sorted(set(names))
     if "container" in o and isinstance(o["container"], dict):
         st = stack_of(o["container"]); o["container"] = st[0] if st else None
-    # 屠宰工艺 AnimatedRecipeItemUse：每一步的工具（名字列表）、几个、几下、掉落表、效果 [名字, 刻, 等级, 概率]（缺省 100 / 1 / 0.1）、
-    # 模型 [是方块模型, 方块模型路径或物品名, [位置 xyz, 旋转 xyz, 缩放 xyz]]，每个轴 AnimatedFloat = [min, max, offset, speed, loop, pingpong]
-    if isinstance(o.get("tools"), list) and o["tools"] and isinstance(o["tools"][0], dict):
-        steps = []
-        for t in o["tools"]:
-            names = names_of(ing(t["tool"], "tool"))
-            if not names: return None
-            fx = [[e["location"].split(":")[1], e.get("duration", 100), e.get("amplification", 1), e.get("chance", 0.1)] for e in t.get("effects", [])]
-            ms = []
-            for mo in t.get("models", []):
-                a = mo.get("animation", {})
-                af = lambda v: [v.get("min", 0.0), v.get("max", 0.0), v.get("offset", 0.0), v.get("speed", 0.0), v.get("loop", False), v.get("pingpong", False)]
-                anim = [[af(a.get(k, {}).get(x, {})) for x in "xyz"] for k in ("location", "rotation", "scale")]
-                if mo.get("IsBlock"):
-                    ms.append([True, model(mo["location"]), anim])
-                elif our(mo["location"]) in all_items:
-                    ms.append([False, our(mo["location"]), anim])
-            steps.append({"tool": names, "count": t["count"], "uses": t["uses"], "loot": t["loot_table"], "effects": fx, "models": ms})
-        o["tools"] = steps
     return o
 out_r = {}
 for t, v in special.items():
@@ -1034,45 +983,8 @@ def java_boxes(src):
         out[os.path.basename(path)[:-5]] = {"tex": [int(m[2]), int(m[3])], "parts": parts}
     return out
 BOXES = {}
-for d in ["kaleidoscope_cookery", "kaleidoscope_tavern", "butchercraft"]:
+for d in ["kaleidoscope_cookery", "kaleidoscope_tavern"]:
     BOXES.update(java_boxes(f"{LIB}/{d}/反编译源码"))
-# 屠宰工艺的穿戴（HumanoidModel 子类 createLayer(deformation)）：先是 HumanoidModel.createMesh 的六块（膨胀 = 注册时给的 INNER 0.5 / OUTER 1.0），
-# 再按 addOrReplaceChild 换掉同名的（换掉的连孩子一起没了）。贴图大小也看注册（ButchercraftModClientEvents.registerLayerDefinitions）。
-BCSRC = f"{LIB}/butchercraft/反编译源码/com/lance5057/butchercraft"
-_reg = open(BCSRC + "/ButchercraftModClientEvents.java", encoding="utf8").read()
-for cls, deform, w, h in re.findall(r"LayerDefinition\.create\((\w+)\.createLayer\(LayerDefinitions\.(INNER|OUTER)_ARMOR_DEFORMATION\),\s*(\d+),\s*(\d+)\)", _reg):
-    t = open(f"{BCSRC}/armor/models/{cls}.java", encoding="utf8").read()
-    g = 0.5 if deform == "INNER" else 1.0
-    y = float(re.search(r"HumanoidModel\.createMesh\(\w+,\s*(-?[\d.]+)F?\)", t)[1])
-    body = re.search(r"createLayer\(CubeDeformation \w+\)\s*\{(.*?)return meshdefinition;", t, re.S)[1]
-    fake = f"LayerDefinition createBodyLayer() {{{body}return LayerDefinition.create(meshdefinition, {w}, {h})"
-    import tempfile, shutil
-    tdir = tempfile.mkdtemp()
-    open(f"{tdir}/bc_armor_{cls}.java", "w", encoding="utf8").write(fake)
-    parts = java_boxes(tdir).get(f"bc_armor_{cls}", {"parts": []})["parts"]
-    shutil.rmtree(tdir)
-    G = [g] * 3
-    base = [["head", "", [0, y, 0], [0, 0, 0], [[0, 0, -4, -8, -4, 8, 8, 8, G, False]]],
-            ["hat", "", [0, y, 0], [0, 0, 0], [[32, 0, -4, -8, -4, 8, 8, 8, [g + 0.5] * 3, False]]],
-            ["body", "", [0, y, 0], [0, 0, 0], [[16, 16, -4, 0, -2, 8, 12, 4, G, False]]],
-            ["right_arm", "", [-5, 2 + y, 0], [0, 0, 0], [[40, 16, -3, -2, -2, 4, 12, 4, G, False]]],
-            ["left_arm", "", [5, 2 + y, 0], [0, 0, 0], [[40, 16, -1, -2, -2, 4, 12, 4, G, True]]],
-            ["right_leg", "", [-1.9, 12 + y, 0], [0, 0, 0], [[0, 16, -2, 0, -2, 4, 12, 4, G, False]]],
-            ["left_leg", "", [1.9, 12 + y, 0], [0, 0, 0], [[0, 16, -2, 0, -2, 4, 12, 4, G, True]]]]
-    out = list(base)
-    for p in parts:
-        k = next((i for i, q in enumerate(out) if q[0] == p[0] and q[1] == p[1]), None)
-        if k is None: out.append(p); continue
-        out = [q for q in out if q[1] != p[0]]  # 换掉的部件的孩子
-        k = next(i for i, q in enumerate(out) if q[0] == p[0] and q[1] == p[1])
-        out[k] = p
-    # 孩子要排在父亲后面（BoxModel 按名字找已经出现过的父亲）
-    order = []
-    def put(name):
-        for q in out:
-            if q[1] == name and q not in order: order.append(q); put(q[0])
-    put("")
-    BOXES["BcArmor." + cls] = {"tex": [int(w), int(h)], "parts": order}
 json.dump(BOXES, open(ENG + "/client/data/food_boxes.json", "w", encoding="utf8"), separators=(",", ":"))
 print("盒子模型", {k: sum(len(p[4]) for p in v["parts"]) for k, v in BOXES.items()})
 
@@ -1100,7 +1012,7 @@ def java_anims(src):
             out[f"{cls}.{d[1]}"] = {"len": float(d[2]), "loop": ".looping()" in d[3], "ch": chans}
     return out
 ANIMS = {}
-for d in ["kaleidoscope_cookery", "kaleidoscope_tavern", "kaleidoscope_grilling", "butchercraft"]:
+for d in ["kaleidoscope_cookery", "kaleidoscope_tavern", "kaleidoscope_grilling"]:
     ANIMS.update(java_anims(f"{LIB}/{d}/反编译源码"))
 json.dump(ANIMS, open(ENG + "/client/data/food_anims.json", "w", encoding="utf8"), separators=(",", ":"))
 print("关键帧动画", {k: len(v["ch"]) for k, v in ANIMS.items()})

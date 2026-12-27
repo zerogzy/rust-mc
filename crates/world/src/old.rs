@@ -16,7 +16,6 @@ pub const ALL: &[&str] = &[
     "kaleidoscope_cookery",
     "kaleidoscope_grilling",
     "kaleidoscope_tavern",
-    "butchercraft",
     "immersiveengineering",
     "immersivepetroleum",
     "mekanism",
@@ -25,7 +24,7 @@ pub const ALL: &[&str] = &[
 ];
 
 /// 几个食物模组共用一份数据和代码。
-pub const FOOD: &[&str] = &["farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern", "butchercraft"];
+pub const FOOD: &[&str] = &["farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern"];
 /// 几个科技模组也是。
 pub const TECH: &[&str] = &["immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators", "cc_system_devices"];
 

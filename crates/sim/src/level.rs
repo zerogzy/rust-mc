@@ -89,7 +89,7 @@ pub enum Kind {
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
     // 农夫乐事
     FdBudding, FdTomato, FdRice, FdColony, FdRichSoil, FdCompost, FdWild, FdWildRice, FdShrub, FdRope, FdNet, FdFeast, FdPie,
-    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder, BcHook, BcBlock, BcGrinder, BcHide, BcHead, BcWallHead,
+    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder,
     // 沉浸工程 / 沉浸原油：成形后的多方块
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
@@ -129,7 +129,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
         ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
         ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
-        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("BcMeatHookBlock", BcHook), ("BcButcherBlockBlock", BcBlock), ("BcGrinderBlock", BcGrinder), ("BcHideBlock", BcHide), ("BcAnimalHeadBlock", BcHead), ("BcAnimalWallHeadBlock", BcWallHead), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
+        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -231,7 +231,7 @@ pub fn slot_count(id: BlockId) -> usize {
 
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
-    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech)
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::Tech)
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
@@ -1065,8 +1065,6 @@ impl Edits<'_> {
                 match kind(was) {
                     // 森罗酒馆 BarrelBlock.getDrops：只掉酒桶，桶里的原料、酒都没了
                     Kind::KcPot | Kind::KcTeapot | Kind::KtBarrel => items.clear(),
-                    // 屠宰工艺：肉钩、屠宰台打掉，挂着 / 摆着的东西没了（原版 onRemove 不撒）
-                    Kind::BcHook | Kind::BcBlock => items.clear(),
                     // 工程师工作台：蓝图能做的那些格子只是显示
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Desk => items.truncate(crate::tech::workbench::INPUTS),
                     // 电路台的产物格只是显示；逻辑单元的板记在掉的方块上
@@ -1110,7 +1108,6 @@ impl Edits<'_> {
             if k == Kind::Rod {
                 self.lv.rods.insert(p);
             }
-            self.bc_removed(p, was);
             if kind(was) == Kind::IePost && kind(id) != Kind::IePost {
                 self.post_removed(p, was);
             }
@@ -1212,10 +1209,6 @@ impl Edits<'_> {
         // MillstoneBlock.handleRemove：没有战利品表，掉一个石磨（磨盘里的东西跟着方块实体撒出来）
         if kind(id) == Kind::KcMill {
             return Stack::named("millstone", 1).into_iter().collect();
-        }
-        // 屠宰工艺：肉钩、屠宰台的占位格什么都不掉（原版掉一个肉钩 / 屠宰台，能无限复制）
-        if kind(id) == Kind::BcHook && num(id, "dummy") != 0 || kind(id) == Kind::BcBlock && on(id, "dummy") {
-            return Vec::new();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);

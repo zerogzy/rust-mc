@@ -332,10 +332,6 @@ mod tests {
         assert_eq!(e.use_stand(0, None, top), None);
         let chest = DVec3::new(3.5, 65.2, 3.5);
         assert_eq!(e.use_stand(0, None, chest).flatten().map(|s| s.name()), Some("elytra"));
-        // 屠宰工艺的围裙穿腿上，点腿取下来
-        assert_eq!(e.use_stand(0, Stack::named("apron", 1), top), Some(None));
-        assert!(e.lv.stands[0].gear[LEGS].is_some());
-        assert_eq!(e.use_stand(0, None, DVec3::new(3.5, 64.6, 3.5)).flatten().map(|s| s.name()), Some("apron"));
         assert_eq!(e.use_stand(0, Stack::named("stone", 1), top), None);
         let (t, d) = e.lv.pick_thing(DVec3::new(0.5, 66.5, 3.0), DVec3::NEG_Z, 4.5).unwrap();
         assert!(t == Target::Frame(0) && (d - 2.9375).abs() < 0.01, "{d}");

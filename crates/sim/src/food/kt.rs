@@ -2003,7 +2003,7 @@ impl Edits<'_> {
                 let sig = self.powered(p);
                 Some(withb(withb(face(id, front), "open", sig), "powered", sig))
             }
-            _ => return self.bc_placement(id, c),
+            _ => return None,
         })
     }
 
@@ -2128,7 +2128,7 @@ impl Edits<'_> {
                     AIR
                 }
             }
-            _ => return self.bc_shape(id, d, n),
+            _ => return None,
         })
     }
 

@@ -600,10 +600,6 @@ pub struct Mobs {
     /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
     /// 调 [`Self::tick_all`] 之前填，走完清空。
     pub watchers: Vec<DVec3>,
-    /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
-    butcher: Option<&'static str>,
-    /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
-    cow_care: f32,
     /// 模组给动物加的行为（farmers-dislikes-mod design.md D1）。
     exts: Vec<Box<dyn animal::AnimalExt>>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
@@ -642,8 +638,6 @@ impl Mobs {
             freeze: false,
             players: Vec::new(),
             watchers: Vec::new(),
-            butcher: None,
-            cow_care: 0.3,
             exts: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -981,29 +975,13 @@ impl Mobs {
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
-            self.butcher = None;
             return;
         }
         let from = self.out.events.len();
-        let butchered = self.butcher.is_some();
-        if let Some(t) = self.butcher.take() {
-            // 屠宰刀：整张表换掉（缰绳、鞍照掉；小的什么都没有）
-            for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
-                self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
-            }
-            if !m.baby() {
-                let mut rnd = || self.f() as f64;
-                let got = crate::food::bc::roll(t, None, &mut rnd);
-                for s in got {
-                    self.out.drop(m.pos + DVec3::Y * 0.3, s.name(), s.count as u32);
-                }
-            }
-        } else {
-            self.loot_table(m, by);
-        }
+        self.loot_table(m, by);
         // 农夫乐事 scavenging_*：拿刀宰的牛多一块皮、鸡多一根毛、猪一半机会掉火腿
         let held = self.player(by).and_then(|p| p.held).and_then(|n| Stack::named(n, 1));
-        if is_player(by) && !butchered && crate::food::knife(held) {
+        if is_player(by) && crate::food::knife(held) {
             let pos = m.pos + DVec3::Y * 0.3;
             match m.kind {
                 Kind::Cow => self.out.drop(pos, "leather", 1),
@@ -1014,7 +992,6 @@ impl Mobs {
         }
         // 森罗烧烤 KnifeDropHandler：拿厨刀宰的鸡多 1~2 个鸡翅、牛多 1~2 份生牛杂（没有抢夺；没有鱿鱼）
         if is_player(by)
-            && !butchered
             && held.is_some_and(|s| crate::food::itag(s.id, "kaleidoscope_cookery:kitchen_knife"))
         {
             let pos = m.pos + DVec3::Y * 0.3;

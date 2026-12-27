@@ -396,13 +396,12 @@ impl Scene<'_> {
         if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
-        crate::outfit::butcher_worn(out, &crate::outfit::stand_body(root), [None, s.gear[sim::things::LEGS].map(|g| g.id), s.gear[CHEST].map(|g| g.id), s.gear[HEAD].map(|g| g.id)], light);
         let b = crate::outfit::stand_body(root);
         let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
         let armor = [None, s.gear[sim::things::LEGS], s.gear[CHEST], s.gear[HEAD]];
         let ctx = modapi::client::worn::WornCtx { wearer: modapi::client::worn::Wearer::ArmorStand, pose: b.root, model: &model, head: b.head, body: b.body, light, armor, extra: &[] };
         crate::curio::worn_layers(out, modapi::client::render::RenderContent::of(&self.lv.hooks), self.cam, ctx);
-        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none()) && sim::food::bc::armor(g.id).is_none()).and_then(|g| visuals().item(g.id)) {
+        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
             let skull = s.gear[HEAD].is_some_and(|g| g.name() != "carved_pumpkin");
             let m = if skull {
                 // CustomHeadLayer：头颅比头大一点
