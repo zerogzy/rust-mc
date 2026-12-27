@@ -10,6 +10,7 @@ use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
 use crate::sync::{Seen, walk};
 use crate::sync::chunk::Chunks;
+use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
 use game::guns::shoot::Flying;
@@ -27,6 +28,7 @@ use sim::commands::ServerHost;
 use sim::hooks::command::{Feedback, Text};
 use sim::hooks::{Hooks, PayloadTarget, PayloadValue};
 use std::sync::Arc;
+use std::time::Duration;
 use world::BlockId;
 use world::chunks::ChunkStore;
 use world::wire::View;
@@ -87,6 +89,8 @@ pub struct Server {
     /// 发给房主的模组消息，等他取走。
     pub to_local: Vec<(usize, PayloadValue)>,
     pub block_entities: BlockEntities,
+    /// 实体的跟踪范围打几折（百分比），见 `sync::interest`。None = 不限范围、每刻都发（单人）。
+    pub broadcast: Option<i32>,
 }
 
 /// 单人：都放行。
@@ -121,6 +125,7 @@ impl Server {
             block_entities: BlockEntities::default(),
             embedded: false,
             to_local: Vec::new(),
+            broadcast: None,
         })
     }
 
@@ -222,7 +227,9 @@ impl Server {
     pub fn requests_on(&mut self, game: &mut Game, w: &mut impl EditWorld, mut host: Option<&mut dyn ServerHost>) {
         if !self.inbox.is_empty() {
             // 用传输层量的：保活 15 秒才量一次，还要慢慢平均。WebSocket 头一次 ping 回来之前当 0
-            let rtt = |p: &ServerPlayer| p.connection.transport().stats().rtt.unwrap_or_default();
+            // 生物的位置隔几刻发一次的，他的画面还要晚一个间隔少一刻
+            let late = self.broadcast.map_or(Duration::ZERO, |_| Duration::from_millis(50) * (MOB_EVERY - 1));
+            let rtt = |p: &ServerPlayer| p.connection.transport().stats().rtt.unwrap_or_default() + late;
             game.past.set_rtt(self.players.iter().filter(|p| !p.connection.is_memory_connection()).filter_map(|p| Some((p.id?, rtt(p)))));
         }
         for (from, incoming) in std::mem::take(&mut self.inbox) {
@@ -437,7 +444,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked);
+                seen.send(g, &p.connection, ticked, self.broadcast);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                 }
