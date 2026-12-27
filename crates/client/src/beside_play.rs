@@ -5,6 +5,7 @@
 //! - `chest`：接着右键打开箱子，里面有东西，截图。
 //! - `dig`：接着低头挖掉脚下一格，人落进坑里，截图。
 //! - `reopen`：接着退出世界再打开，箱子和石柱都在，截图。
+//! - `far`：接着在视距以外常加载的地方堆一座方塔，远景里看得见，截图。
 //! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
 //!
 //! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
@@ -17,7 +18,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use world::AIR;
 
-const VIEWS: [&str; 5] = ["world", "chest", "dig", "reopen", "lan"];
+const VIEWS: [&str; 6] = ["world", "chest", "dig", "reopen", "far", "lan"];
 const WORLD: &str = "rmc-test-beside";
 /// 一步最多等多久。
 const LIMIT: Duration = Duration::from_secs(60);
@@ -28,6 +29,10 @@ const CHEST: IVec3 = IVec3::new(0, 65, 3);
 const LAMP: IVec3 = IVec3::new(2, 64, 4);
 /// 石柱的顶。
 const TOP: IVec3 = IVec3::new(-6, 84, 14);
+/// 等小地图、远景跟上。
+const SETTLE: Duration = Duration::from_secs(4);
+/// 视距（8 个区块）以外的方塔。
+const FAR: IVec3 = IVec3::new(256, 64, -8);
 /// 站在哪一格上挖。
 const FLOOR: IVec3 = IVec3::new(0, 63, 0);
 
@@ -54,6 +59,9 @@ pub(crate) fn prepare(a: &mut crate::Args) {
     if a.ui_test.as_deref().is_some_and(|m| m.starts_with("beside:")) {
         a.world = Some(WORLD.into());
         a.server_thread = true;
+        if a.ui_test.as_deref() == Some("beside:far") {
+            (a.view, a.lod) = (Some(8), Some(5));
+        }
         crate::paths::set_saves(saves());
     }
 }
@@ -194,6 +202,24 @@ impl App {
                 true => Ok(Go::Next),
                 false => Ok(Go::Again),
             },
+            // 小地图的改动要攒一会儿才重画
+            (4, "reopen") if p.since.elapsed() < SETTLE => Ok(Go::Again),
+            (2, "far") => {
+                self.say_line(&format!("/forceload add {} {} {} {}", FAR.x, FAR.z, FAR.x + 15, FAR.z + 15));
+                self.say_line("/time set noon");
+                self.say_line("/tp @s 0.5 90 0.5 -90 5");
+                Ok(Go::Next)
+            }
+            // 服务端那边生成好，画面这边没有这几列
+            (3, "far") if p.since.elapsed() < SETTLE => Ok(Go::Again),
+            (3, "far") => {
+                if self.seen(FAR) != "没加载" {
+                    return Err(format!("前提：{FAR} 在视距以外"));
+                }
+                self.say_line(&format!("/fill {} 64 {} {} 124 {} oak_planks", FAR.x, FAR.z, FAR.x + 15, FAR.z + 15));
+                Ok(Go::Next)
+            }
+            (4, "far") if p.since.elapsed() < SETTLE * 2 => Ok(Go::Again),
             (2, "lan") => {
                 self.say_line("/publish");
                 Ok(Go::Next)
