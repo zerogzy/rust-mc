@@ -58,6 +58,22 @@ impl Server {
                     }
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.guests.coming.push(Coming::Leave(connection)),
+                ServerEvent::InformationChanged { connection, information } => {
+                    // 登录完了还没进世界的，进来时用新的
+                    let coming = self.guests.coming.iter_mut().find_map(|c| match c {
+                        Coming::Join(p, i) if p.connection == connection => Some(i),
+                        _ => None,
+                    });
+                    match coming {
+                        Some(i) => *i = information,
+                        // 单人的服务端在自己的线程上时，房主看多远由 `Level::set_view` 说
+                        None if connection.is_memory_connection() => {
+                            let view_distance = game.client.view_distance as u8;
+                            self.update_options(game, &connection, ClientInformation { view_distance, ..information });
+                        }
+                        None => self.update_options(game, &connection, information),
+                    }
+                }
                 ServerEvent::Packet { connection, packet } => _ = self.walked(game, &connection, &packet),
             }
         }

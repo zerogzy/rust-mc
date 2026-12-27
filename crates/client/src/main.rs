@@ -6046,6 +6046,7 @@ impl App {
                 if let Some(b) = &self.camera.local.beside {
                     b.set_view(self.view, self.lod_reach() as i32);
                 }
+                self.camera.apply_options(&self.options); // 连着的服务器照它给区块
             }
             Opt::Vsync => {
                 if let Some(r) = self.renderer.as_mut() {
