@@ -140,7 +140,7 @@ pub mod mapping {
         pub use world::terrain_gen::{Ground, Terrain};
     }
     pub mod tint {
-        pub use world::tint::biome_area;
+        pub use world::tint::{BIOME_TEXEL, PLAIN_WATER, biome_area};
     }
     pub mod trees {
         pub use world::trees::{Kind, STAGES, shape};

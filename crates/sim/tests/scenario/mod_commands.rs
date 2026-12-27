@@ -166,7 +166,7 @@ fn init_effects(r: &mut Registrar) {
         d.register(
             literal("rmctest")
                 .then(literal("give").executes(|c| {
-                    log(Rec::Held(c.source.actor.held.map(|s| s.name())));
+                    log(Rec::Held(c.source.player()?.held.map(|s| s.name())));
                     c.ctx.cmd(Cmd::Give(Stack::named("cobblestone", 1).expect("有圆石")));
                     c.send_success(Text::literal("given"));
                     Ok(1)

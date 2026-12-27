@@ -1,20 +1,22 @@
 //! 多人游戏里不带界面的那些：服务器列表、状态查询、连接（openspec 变更 multiplayer-screens）。界面在 `gui/menu/servers.rs`。
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use net::{FilePins, MemoryPins, Net, NetConfig, ServerAuth};
-use protocol::{ClientOptions, Component, Protocols};
+use protocol::{ClientOptions, Component, GameProfile, Protocols, ResourcePackAction, ResourcePackPush};
 
 use connect::{Connector, Failure, Progress, RemoteSession, Step};
-use list::{ServerData, ServerList};
+use list::{PackStatus, ServerData, ServerList};
 use pinger::{Pinged, Pinger};
 use server::lan_ping::Detector;
+use server_pack::{Download, ServerPack, Stage};
 
 pub mod connect;
 pub mod list;
 pub mod pinger;
+mod server_pack;
 
 /// 图标最大多少，照 `ServerData.MAX_ICON_SIZE`。
 const MAX_ICON_SIZE: u32 = 1024;
@@ -58,6 +60,12 @@ pub struct Multiplayer {
     pub name: Option<String>,
     /// 装着的模组：协议表照它登记消息。
     pub mods: Arc<sim::hooks::Hooks>,
+    /// 正在连的、正在玩的服务器在列表里的地址；局域网的、转过来的没有。
+    address: Option<String>,
+    /// 这次连接用的名字和 UUID。
+    user: GameProfile,
+    /// 这个服务器要装的资源包。
+    pack: Option<ServerPack>,
 }
 
 pub type ListenLan = Box<dyn Fn() -> std::io::Result<Detector>>;
@@ -73,17 +81,13 @@ impl Multiplayer {
     pub fn new(dir: PathBuf) -> Multiplayer {
         let list = ServerList::load(dir.join("servers.json"));
         let rows = vec![(0, None); list.servers().len()];
-        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None, mods: crate::hooks::shared() }
+        Multiplayer { dir, online: None, list, rows, next: 0, pinger: None, lan: Vec::new(), listen_lan: None, detector: None, link: Link::None, playing: false, name: None, mods: crate::hooks::shared(), address: None, user: GameProfile::default(), pack: None }
     }
 
     fn online(&mut self) -> Result<&Online, String> {
         if self.online.is_none() {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-            let registry = server::payloads::client_registry(&self.mods, |r, ctx| {
-                if let Some(to) = ctx.host::<crate::replica::Replica>() {
-                    to.reverted.push(r.clone());
-                }
-            })?;
+            let registry = server::payloads::client_registry(&self.mods, crate::replica::down)?;
             self.online = Some(Online {
                 net: Arc::new(Net::new(NetConfig::default()).map_err(|e| format!("网络起不来：{e}"))?),
                 pins: Arc::new(FilePins::open(self.dir.join("known_servers.txt")).map_err(|e| format!("known_servers.txt 读不了：{e}"))?),
@@ -167,6 +171,14 @@ impl Multiplayer {
         self.ping(i);
     }
 
+    /// 第 `i` 个服务器要装资源包时怎么办。
+    pub fn set_packs(&mut self, i: usize, packs: PackStatus) {
+        if let Some(s) = self.list.get_mut(i) {
+            s.packs = packs;
+            self.list.save();
+        }
+    }
+
     pub fn remove(&mut self, i: usize) {
         if i < self.rows.len() {
             self.list.remove(i);
@@ -202,13 +214,27 @@ impl Multiplayer {
         }
     }
 
+    /// 正在玩的服务器叫换到这里来，照 `handleTransfer`。不进服务器列表。
+    pub fn transfer(&mut self, host: &str, port: u16, options: ClientOptions) {
+        self.leave();
+        self.user = user(&options);
+        let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+        let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
+        let started = started.and_then(|o| {
+            Connector::transfer(&o.net, ServerAuth::Pinned(o.pins.clone()), &format!("{host}:{port}"), o.protocols.clone(), options)
+        });
+        self.link = started.map_or_else(Link::Failed, |c| Link::Connecting(c, Step::Connecting));
+    }
+
     fn start(&mut self, address: &str, options: ClientOptions, any_certificate: bool) {
         self.leave();
+        self.user = user(&options);
         let started = self.online().map_err(|e| Failure::connect(Component::literal(e)));
         let started = started.and_then(|o| {
             let auth = if any_certificate { ServerAuth::Pinned(Arc::new(MemoryPins::default())) } else { ServerAuth::Pinned(o.pins.clone()) };
             Connector::start(&o.net, auth, address, o.protocols.clone(), options)
         });
+        self.address = (!any_certificate).then(|| address.to_owned());
         self.link = match started {
             Ok(c) => Link::Connecting(c, Step::Connecting),
             Err(f) => Link::Failed(f),
@@ -217,6 +243,7 @@ impl Multiplayer {
 
     /// 取消连接，或者离开服务器，或者看完了断开的原因。
     pub fn leave(&mut self) {
+        (self.address, self.pack) = (None, None);
         match std::mem::replace(&mut self.link, Link::None) {
             Link::Connecting(c, _) => c.cancel(),
             Link::Joined(mut s) => s.connection.disconnect(Component::translatable("disconnect.quitting")),
@@ -268,11 +295,131 @@ impl Multiplayer {
             Link::Joined(s) => {
                 // 世界还没开起来，先收进副本
                 crate::replica::deliver(&mut s.connection, &mut s.replica);
-                if let Some(reason) = s.replica.lost.take() {
+                // 叫完换过去就断开的，等 `take_transfer`
+                if s.replica.transfer.is_none()
+                    && let Some(reason) = s.replica.lost.take()
+                {
                     self.link = Link::Failed(Failure::lost(reason));
                 }
             }
             Link::None | Link::Failed(_) => {}
+        }
+        self.poll_pack();
+    }
+
+    // ---- 服务器的资源包 ----
+
+    fn poll_pack(&mut self) {
+        let Link::Connecting(c, _) = &mut self.link else {
+            // 断开了，或者从服务器的世界出来了
+            if matches!(self.link, Link::Failed(_)) || (matches!(self.link, Link::None) && !self.playing) {
+                self.pack = None;
+            }
+            return;
+        };
+        while let Some(push) = c.take_pack() {
+            // 上一个还没装好又来一个，换成新的
+            if let Some(old) = self.pack.take_if(|p| !matches!(p.stage, Stage::Loaded(_))) {
+                c.answer(old.push.id, ResourcePackAction::Discarded);
+            }
+            if !server_pack::valid(&push.url) {
+                c.answer(push.id, ResourcePackAction::InvalidUrl);
+                continue;
+            }
+            let known = self.address.as_deref().and_then(|a| self.list.find(a));
+            match known.map_or(PackStatus::Prompt, |s| s.packs) {
+                PackStatus::Enabled => {
+                    c.answer(push.id, ResourcePackAction::Accepted);
+                    let stage = Stage::Downloading(Download::start(self.dir.join("downloads"), &push, &self.user));
+                    self.pack = Some(ServerPack { push, stage });
+                }
+                PackStatus::Disabled if !push.required => c.answer(push.id, ResourcePackAction::Declined),
+                _ => self.pack = Some(ServerPack { push, stage: Stage::Asking }),
+            }
+        }
+        let Some(p) = &mut self.pack else { return };
+        let Stage::Downloading(d) = &mut p.stage else { return };
+        match d.poll() {
+            None => {}
+            Some(Ok(file)) => {
+                c.answer(p.push.id, ResourcePackAction::Downloaded);
+                p.stage = Stage::Loading(file);
+            }
+            Some(Err(e)) => {
+                world::log::warn(format!("服务器的资源包 {} 下载不了：{e}", p.push.url));
+                c.answer(p.push.id, ResourcePackAction::FailedDownload);
+                self.pack = None;
+            }
+        }
+    }
+
+    /// 要问玩家装不装的包。
+    pub fn asked_pack(&self) -> Option<&ResourcePackPush> {
+        self.pack.as_ref().filter(|p| matches!(p.stage, Stage::Asking)).map(|p| &p.push)
+    }
+
+    /// 玩家答了装不装，照 `PackConfirmScreen`：记进服务器列表，下次不问。
+    pub fn answer_pack(&mut self, yes: bool) {
+        let Some(p) = self.pack.as_mut().filter(|p| matches!(p.stage, Stage::Asking)) else { return };
+        let Link::Connecting(c, _) = &self.link else { return };
+        let (id, required) = (p.push.id, p.push.required);
+        if yes {
+            c.answer(id, ResourcePackAction::Accepted);
+            p.stage = Stage::Downloading(Download::start(self.dir.join("downloads"), &p.push, &self.user));
+        } else {
+            self.pack = None;
+            if required {
+                // 不记：下次还问
+                let why = Component::translatable("multiplayer.requiredTexturePrompt.disconnect");
+                if let Link::Connecting(c, _) = std::mem::replace(&mut self.link, Link::Failed(Failure::lost(why.clone()))) {
+                    c.refuse(why);
+                }
+                return;
+            }
+            c.answer(id, ResourcePackAction::Declined);
+        }
+        if let Some(s) = self.address.as_deref().and_then(|a| self.list.find_mut(a)) {
+            s.packs = if yes { PackStatus::Enabled } else { PackStatus::Disabled };
+            self.list.save();
+        }
+    }
+
+    /// 正在下载的包：下了多少字节，一共多少。
+    pub fn pack_progress(&self) -> Option<(u64, Option<u64>)> {
+        match &self.pack.as_ref()?.stage {
+            Stage::Downloading(d) => Some(d.progress()),
+            _ => None,
+        }
+    }
+
+    /// 现在该装着的服务器的包；离开服务器就没有了。
+    pub fn wanted_pack(&self) -> Option<&Path> {
+        match &self.pack.as_ref()?.stage {
+            Stage::Loading(p) | Stage::Loaded(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// 游戏把 [`Self::wanted_pack`] 换上了，或者换不上。
+    pub fn pack_loaded(&mut self, ok: bool) {
+        let Some(p) = &mut self.pack else { return };
+        let Stage::Loading(file) = &p.stage else { return };
+        let (id, file) = (p.push.id, file.clone());
+        if let Link::Connecting(c, _) = &self.link {
+            c.answer(id, if ok { ResourcePackAction::SuccessfullyLoaded } else { ResourcePackAction::FailedReload });
+        }
+        if ok {
+            p.stage = Stage::Loaded(file);
+        } else {
+            self.pack = None;
+        }
+    }
+
+    /// 世界还没开起来就叫换服务器的（分流用的服务器），调用方接着调 [`Self::transfer`]。
+    pub fn take_transfer(&mut self) -> Option<(String, u16)> {
+        match &mut self.link {
+            Link::Joined(s) => s.replica.transfer.take(),
+            _ => None,
         }
     }
 
@@ -288,6 +435,10 @@ impl Multiplayer {
             _ => unreachable!("上面看过"),
         }
     }
+}
+
+fn user(o: &ClientOptions) -> GameProfile {
+    GameProfile { id: o.id, name: o.name.clone(), properties: Vec::new() }
 }
 
 /// 照 `ServerData.validateIcon`：是 PNG，而且不超过 1024×1024。

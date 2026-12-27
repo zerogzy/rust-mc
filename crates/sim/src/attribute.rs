@@ -127,6 +127,28 @@ const PLAYER: [&str; 11] = [
     "minecraft:waypoint_receive_range",
 ];
 
+/// 不告诉客户端的（`Attributes.java` 里没有 `setSyncable(true)`）。
+const SERVER_ONLY: [&str; 8] = [
+    "minecraft:attack_damage",
+    "minecraft:attack_knockback",
+    "minecraft:follow_range",
+    "minecraft:knockback_resistance",
+    "minecraft:spawn_reinforcements",
+    "minecraft:tempt_range",
+    "minecraft:waypoint_receive_range",
+    "minecraft:waypoint_transmit_range",
+];
+
+/// 线上的编号：在 [`TABLE`] 里排第几。
+pub fn number(a: Attribute) -> Option<u32> {
+    TABLE.iter().position(|r| r.0 == a.id()).map(|i| i as u32)
+}
+
+/// [`number`] 的反面。
+pub fn numbered(n: u32) -> Option<Attribute> {
+    Attribute::from_id(TABLE.get(n as usize)?.0)
+}
+
 /// 活物都有这种属性吗。
 pub fn living_has(a: Attribute) -> bool {
     LIVING.contains(&a.id())
@@ -214,6 +236,24 @@ impl Attrs {
         let n = self.modifiers.len();
         self.modifiers.retain(|m| m.attribute != a || m.modifier.id != id);
         self.modifiers.len() < n
+    }
+
+    /// 整条换掉（`ClientPacketListener.handleUpdateAttributes`）。`base` 和玩家没改过时一样、又没有修饰符的算没改过。
+    pub fn replace(&mut self, a: Attribute, base: f64, modifiers: impl IntoIterator<Item = AttributeModifier>) {
+        self.modifiers.retain(|m| m.attribute != a);
+        modifiers.into_iter().for_each(|m| self.add(a, m, false));
+        self.set_base(a, (base != player_base(a)).then_some(base));
+    }
+
+    /// 要告诉客户端的里面，哪些和 `was` 不一样。
+    pub fn differs(&self, was: &Attrs) -> Vec<Attribute> {
+        if self == was {
+            return Vec::new();
+        }
+        let mut all = self.changed();
+        all.extend(was.changed().into_iter().filter(|a| !self.touched(*a)));
+        all.retain(|&a| !SERVER_ONLY.contains(&a.id()) && (self.base(a) != was.base(a) || !self.modifiers(a).eq(was.modifiers(a))));
+        all
     }
 
     /// 值：`base` 是没改过时的基础值；`add`、`times` 是引擎自己加的和乘的（装备、效果），当成一个 `add_value` 和一个 `add_multiplied_total`。

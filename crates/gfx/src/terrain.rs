@@ -26,7 +26,9 @@ pub const FACE_CAPACITY: u32 = 56 * 1024 * 1024;
 const META_WORDS: u64 = 16;
 const META_BYTES: u64 = META_WORDS * 4;
 const STAGING_PER_FRAME: u64 = 32 * 1024 * 1024;
-const UNIFORM_STRIDE: u64 = 512;
+/// 两帧的 [`FrameUniform`] 隔多远：256 的倍数（设备要求的对齐最大是 256），要放得下一份。
+const UNIFORM_STRIDE: u64 = 768;
+const _: () = assert!(std::mem::size_of::<FrameUniform>() as u64 <= UNIFORM_STRIDE);
 const COUNTERS: usize = 2 * LISTS as usize + 4;
 const MAX_QUADS_PER_DRAW: u32 = 131_072;
 /// 一帧最多画多少个半透明面、多少个区段。
@@ -209,8 +211,8 @@ pub struct FrameInput {
     pub shadow_entities: Vec<crate::entity::EntityVertex>,
     /// 时间抗锯齿的画面抖动（NDC，(0,0) = 不抖）。
     pub jitter: [f32; 2],
-    /// 正在挖的方块（世界坐标）和裂纹贴图层；None = 没有。
-    pub crack: Option<([i32; 3], u32)>,
+    /// 正在挖的方块（世界坐标）和裂纹贴图层，自己的在前；多过 [`MAX_CRACKS`] 的不画。
+    pub cracks: Vec<([i32; 3], u32)>,
     /// 选中框的棱（相对相机的两个端点）。
     pub outline: Vec<[[f32; 3]; 2]>,
     /// 半透明方块的面，区段从远到近、面也从远到近。
@@ -264,6 +266,9 @@ pub struct TerrainStats {
     pub resident_faces: u64,
 }
 
+/// 同时画几处裂纹，和 terrain.wgsl、cull.wgsl 里数组的长度一样。
+pub const MAX_CRACKS: usize = 8;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct FrameUniform {
@@ -278,7 +283,7 @@ struct FrameUniform {
     params: [u32; 4],
     sky: [f32; 4],
     radii: [[f32; 4]; 2],
-    crack: [i32; 4],
+    cracks: [[i32; 4]; MAX_CRACKS],
     climate: [i32; 4],
     wind: [f32; 4],
 }
@@ -1285,10 +1290,7 @@ impl Terrain {
                 [input.lod_radii[0], input.lod_radii[1], input.lod_radii[2], input.lod_radii[3]],
                 [input.lod_radii[4], input.lod_radii[5], input.lod_radii[6], input.lod_radii[7]],
             ],
-            crack: match input.crack {
-                Some((p, layer)) => [p[0], p[1], p[2], layer as i32],
-                None => [0, 0, 0, -1],
-            },
+            cracks: std::array::from_fn(|i| input.cracks.get(i).map_or([0, 0, 0, -1], |&(p, layer)| [p[0], p[1], p[2], layer as i32])),
             climate: {
                 let w = input.shadow.is_some() as i32;
                 self.climate_map.as_ref().map_or([0, 0, 0, w], |c| [c.origin[0], c.origin[1], c.texel, w])

@@ -129,6 +129,74 @@ fn 走远又回来() {
     assert_eq!(held(&s, MACHINE), Some(&machine()), "没变过的也要再给");
 }
 
+// block-entity-sync / 变了的只发差 / 在跑的机器
+#[test]
+fn 在跑的机器() {
+    let mut s = world();
+    join(&mut s);
+    let whole = s.server.block_entities.bytes;
+    let mut b = machine();
+    for n in 0..40 {
+        let t = b.tech.as_mut().unwrap();
+        t.energy += 160;
+        t.hist.rotate_left(1);
+        t.hist[1] = n as f64 * 0.1;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+        assert_eq!(held(&s, MACHINE), Some(&b), "第 {n} 刻");
+    }
+    let each = (s.server.block_entities.bytes - whole) / 40;
+    assert!(each < 80, "每刻 {each} 字节");
+}
+
+// block-entity-sync / 变了的只发差 / 物品、数据、方块一起变
+#[test]
+fn 什么都会变() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = fire();
+    b.items[2] = Stack::named("porkchop", 1);
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "多了一样东西");
+    b.data[1] = 99;
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "只变了数，东西还在");
+    b.items = vec![None; 4];
+    b.data = [0; 4];
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "回到默认值的、拿空的");
+    // 同一格换成别的方块
+    put(&mut s, FIRE, id("oak_sign"), sign("换成了牌子"));
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&sign("换成了牌子")));
+}
+
+// block-entity-sync / 变了的只发差 / 后来的人
+#[test]
+fn 后来的人() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = machine();
+    b.tech.as_mut().unwrap().energy = 1;
+    s.game.lv.entities.insert(MACHINE, b.clone());
+    tick(&mut s);
+    s.views.insert("B".into(), view((0, 0), 2));
+    s.join("B", Scheme::Quic);
+    // 他进来的时候机器还在变
+    for n in 2..60 {
+        b.tech.as_mut().unwrap().energy = n;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+    }
+    s.finish();
+    for (i, c) in s.clients.iter().enumerate() {
+        assert_eq!(c.replica.block_entities.get(MACHINE), Some(&b), "第 {i} 个人");
+    }
+}
+
 // block-entity-sync / 看不见的不发 / 关着的容器
 #[test]
 fn 关着的容器() {
@@ -143,6 +211,40 @@ fn 关着的容器() {
     join(&mut s);
     assert_eq!(held(&s, chest), None, "箱子不该发");
     assert_eq!(held(&s, drawer), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "抽屉只该有几格");
+}
+
+// block-entity-sync / 看不见的不发 / 模组的容器
+#[test]
+fn 模组的容器() {
+    crate::testkit::with_test_mods(concat!(module_path!(), "::模组的容器"), || {
+        let mut s = world();
+        // `bin` 登记时说了要给客户端，`no_screen` 没说；两种都有自己的数据
+        let (open, closed) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
+        let full = |ty: &str, ticks: i64| {
+            let mut extra = sim::block_entity::fresh_extra_of(ty);
+            let mut tag = sim::block_entity::Tag::default();
+            tag.insert("ticks".into(), ticks.into());
+            extra.load(&tag);
+            assert_ne!(extra, Default::default(), "前提：{ty} 有自己的数据");
+            BlockEntity { items: vec![Stack::named("diamond", 5); 9], extra, ..Default::default() }
+        };
+        for (p, ty) in [(open, "rmc_test_a:bin"), (closed, "rmc_test_a:no_screen")] {
+            assert_eq!(kind(id(ty)), Kind::Mod, "前提：{ty} 是模组的方块实体");
+            put(&mut s, p, id(ty), full(ty, 7));
+        }
+        join(&mut s);
+        let bare = BlockEntity { items: vec![None; 9], ..Default::default() };
+        assert_eq!(held(&s, open), Some(&full("rmc_test_a:bin", 7)), "登记了的照给");
+        assert_eq!(held(&s, closed), Some(&bare), "没登记的只该有几格");
+        // 里面变了：登记了的跟着变，没登记的连包都不该有
+        s.game.lv.entities.insert(closed, full("rmc_test_a:no_screen", 8));
+        let before = s.server.block_entities.encoded;
+        tick(&mut s);
+        assert_eq!((held(&s, closed), s.server.block_entities.encoded), (Some(&bare), before), "看不见的变了不用发");
+        s.game.lv.entities.insert(open, full("rmc_test_a:bin", 8));
+        tick(&mut s);
+        assert_eq!(held(&s, open), Some(&full("rmc_test_a:bin", 8)));
+    });
 }
 
 // block-entity-sync / 对不上方块的不给画面 / 方块比数据晚到

@@ -5,7 +5,9 @@
 //!
 //! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
 //!
-//! 用法：`net_acceptance [solo|lan|quic|ws|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! `quic-bad`、`ws-bad` 两轮中间隔着一个中继，有延迟、会丢包（[`BAD`]）。
+//!
+//! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //!
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
@@ -14,12 +16,14 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use net::netsim::{Conditions, TcpRelay, UdpRelay};
 use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
@@ -111,22 +115,49 @@ impl Drop for Process {
     }
 }
 
+/// 一轮里客户端怎么连服务器。
+#[derive(Clone, Copy)]
+struct Way {
+    ws: bool,
+    /// 装着 `run/mods/` 里的 Java 模组。
+    mods: bool,
+    /// 中间隔着坏线路。
+    bad: bool,
+}
+
+impl Way {
+    fn of(round: &str) -> Way {
+        Way { ws: round.contains("ws"), mods: round.starts_with("mods"), bad: round.ends_with("-bad") }
+    }
+}
+
+/// 坏线路，两个方向各是这样。
+const BAD: Conditions = Conditions { delay: Duration::from_millis(50), jitter: Duration::from_millis(10), loss: 0.02, reorder: 0.0, bandwidth: None, seed: 27 };
+
+/// 丢掉时停。
+enum Relay {
+    Udp(UdpRelay),
+    Tcp(TcpRelay),
+}
+
 struct Server {
     process: Process,
-    /// `quic://…` 或者 `ws://…`。
+    /// `quic://…` 或者 `ws://…`；坏线路的是中继的。
     address: String,
+    _relay: Option<Relay>,
 }
 
 impl Server {
-    /// `dir` 里已经有世界的接着用。`mods` = 应当装上了 Java 模组。
-    fn start(dir: &Path, link: &str, mods: bool) -> Result<Server, String> {
-        // 两样都开着，客户端走 `link` 那一样
+    /// `dir` 里已经有世界的接着用。`more` = 另加的配置，每行带换行。
+    fn start(dir: &Path, way: Way, more: &str) -> Result<Server, String> {
+        let Way { ws, mods, bad } = way;
+        // 两样都开着，客户端走 `way` 那一样
         let config = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=0\nwhite-list=false\nonline-mode=false\nlevel-type=minecraft:flat\nview-distance=4\nspawn-protection=0\n";
-        std::fs::write(dir.join("server.properties"), config).map_err(text)?;
+        std::fs::write(dir.join("server.properties"), format!("{config}{more}")).map_err(text)?;
         let mut command = Command::new(beside("server")?);
         command.arg(dir);
         let process = Process::start(command)?;
-        let mark = if link == "quic" { "QUIC 听 " } else { "WebSocket 听 " };
+        let mark = if ws { "WebSocket 听 " } else { "QUIC 听 " };
         // 兼容桥装完说「装上 N 个」，在开端口之前
         let bridged = Cell::new(false);
         let port = process.wait(START, |l| {
@@ -141,7 +172,18 @@ impl Server {
             process.print_tail("服务器");
             return Err(format!("服务器{}装上 Java 模组", if mods { "没有" } else { "不该" }));
         }
-        Ok(Server { process, address: format!("{link}://127.0.0.1:{port}") })
+        let mut at = SocketAddr::from(([127, 0, 0, 1], port));
+        let relay = match (bad, ws) {
+            (false, _) => None,
+            (true, false) => Some(Relay::Udp(UdpRelay::start(at, BAD).map_err(text)?)),
+            (true, true) => Some(Relay::Tcp(TcpRelay::start(at, BAD).map_err(text)?)),
+        };
+        match &relay {
+            Some(Relay::Udp(r)) => at = r.addr(),
+            Some(Relay::Tcp(r)) => at = r.addr(),
+            None => {}
+        }
+        Ok(Server { process, address: format!("{}://{at}", if ws { "ws" } else { "quic" }), _relay: relay })
     }
 
     fn console(&mut self, line: &str) -> Check {
@@ -244,6 +286,17 @@ impl Client {
         self.act(&format!("slot {slot}"))?;
         let name = item.split(' ').next().unwrap_or(item);
         self.until(&format!("手里的 {name}"), [0; 3], PATIENCE, |v| v["held"] == name)
+    }
+
+    /// 拿一把新枪，装上弹。
+    fn load_gun(&mut self) -> Check {
+        // 副手拿着东西换不了弹；单人的测试世界里拿着
+        self.act("command item replace entity @s weapon.offhand with air")?;
+        self.act("command give @s ammo556 64")?;
+        self.act("command give @s ammo556 64")?;
+        self.hold(2, "m249")?;
+        // 刚拿出来、正在换的时候按键不算，所以按到做成为止
+        self.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))
     }
 
     fn click(&mut self, at: [f64; 3], key: &str) -> Check {
@@ -395,11 +448,56 @@ fn together(report: &mut Report, a: &mut Client, mut b: Option<&mut Client>, fee
             let r = walk(a, b, start, keys);
             report.note(item, t, r);
         }
+
+        let t = Instant::now();
+        let r = cracks(a, b, [40, feet, 0]);
+        report.note("别人挖的裂纹看得到", t, r);
+
+        let t = Instant::now();
+        let r = wall_map(a, b, [50, feet, 0]);
+        report.note("墙上的地图两个人都看得到", t, r);
     }
 
     let t = Instant::now();
-    let r = shoot(a, b, [20.5, y, 0.5]);
+    let r = shoot(a, b.as_deref_mut(), [20.5, y, 0.5]);
     report.note("开枪打得到", t, r);
+
+    if let Some(b) = b {
+        let t = Instant::now();
+        let r = duel(a, b, [30.5, y, 0.5]);
+        report.note("拿枪互相打得到", t, r);
+    }
+}
+
+/// 两个人隔六格站着，各拿一把装好弹的枪朝对方开，对方掉血。
+fn duel(a: &mut Client, b: &mut Client, from: [f64; 3]) -> Check {
+    let to = [from[0], from[1], from[2] + 6.0];
+    for (c, at) in [(&mut *a, from), (&mut *b, to)] {
+        c.stand(at, "survival")?;
+        // 几发就打得死人，后一个人要活着开枪
+        c.act("command effect give @s resistance 600 3")?;
+        c.load_gun()?;
+    }
+    fire(a, b, to)?;
+    fire(b, a, from)
+}
+
+/// `a` 朝站在 `at` 的 `b` 开枪，直到 `b` 掉血。
+fn fire(a: &mut Client, b: &mut Client, at: [f64; 3]) -> Check {
+    // 和平难度会回血，先等前面挨的打回满
+    b.until("满血", [0; 3], 2 * PATIENCE, |v| v["health"].as_f64().is_some_and(|h| h >= 20.0))?;
+    let end = Instant::now() + 2 * PATIENCE;
+    loop {
+        a.act(&format!("look {} {} {}", at[0], at[1] + 1.0, at[2]))?;
+        a.act("press attack 4")?;
+        let v = b.ask("state 0 0 0", PATIENCE)?;
+        if v["health"].as_f64().is_some_and(|h| h < 20.0) {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            return Err(format!("{} 开了二十秒枪，{} 没掉血，现在是 {v}", a.name, b.name));
+        }
+    }
 }
 
 /// `a` 从 `from` 往南按住 `keys` 走三秒：服务器一次都没有挪过他，走出去了，`b` 看到他停在同一处。
@@ -426,6 +524,52 @@ fn walk(a: &mut Client, b: &mut Client, from: [f64; 3], keys: &str) -> Check {
     })
 }
 
+/// `a` 站在 `feet` 空手挖面前的石头，没挖完就松手：`b` 看到裂纹变大，松手以后没有了。
+fn cracks(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
+    let [x, y, z] = feet;
+    let at = [x, y + 1, z + 2];
+    let center = |x: i32, y: i32, z: i32| [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+    a.stand(center(x, y, z), "survival")?;
+    b.stand(center(x + 3, y, z), "survival")?;
+    a.act("slot 8")?;
+    a.act(&format!("command setblock {} {} {} stone", at[0], at[1], at[2]))?;
+    a.sees_block(at, "stone")?;
+    a.act(&format!("look {} {} {}", x as f64 + 0.5, y as f64 + 1.5, z as f64 + 2.5))?;
+    let stage = |v: &Value| v["cracks"].as_array().and_then(|l| l.iter().find(|c| c[0] == serde_json::json!(at))?[1].as_u64());
+    // 空手挖石头要 150 刻，按住 80 刻挖不完；按着的时候就要看到，不等它回话
+    a.process.write("press attack 80")?;
+    b.until("石头上的裂纹", at, PATIENCE, |v| stage(v).is_some_and(|s| s >= 3))?;
+    a.process.wait(PATIENCE, |l| l.strip_prefix("@@").map(drop)).map_err(|e| format!("{} 按住左键：{e}", a.name))?;
+    b.until("裂纹没了、石头还在", at, PATIENCE, |v| stage(v).is_none() && v["block"] == "stone")
+}
+
+/// `a` 站在 `feet` 展开一张地图，画出地面以后挂到面前的墙上：没拿过它的 `b` 看到的和 `a` 一样，带着展示框的标记。
+fn wall_map(a: &mut Client, b: &mut Client, feet: [i32; 3]) -> Check {
+    let [x, y, z] = feet;
+    let wall = [x, y + 1, z + 2];
+    let face = [x as f64 + 0.5, y as f64 + 1.5, z as f64 + 2.0];
+    a.stand([x as f64 + 0.5, y as f64, z as f64 + 0.5], "survival")?;
+    b.stand([x as f64 + 3.5, y as f64, z as f64 + 0.5], "survival")?;
+    a.act(&format!("command setblock {} {} {} stone", wall[0], wall[1], wall[2]))?;
+    a.sees_block(wall, "stone")?;
+    let map = |v: &Value, f: &dyn Fn(&Value) -> bool| v["maps"].as_array().is_some_and(|l| l.iter().any(f));
+    a.hold(3, "map")?;
+    a.act("use")?;
+    a.until("手里展开的地图", [0; 3], PATIENCE, |v| v["held"] == "filled_map")?;
+    a.until("画出地面的地图", [0; 3], PATIENCE, |v| map(v, &|m| m["painted"].as_u64().is_some_and(|n| n > 1000)))?;
+    a.hold(4, "item_frame")?;
+    a.click(face, "use")?;
+    a.until("展示框挂上了", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    a.act("slot 3")?;
+    a.click(face, "use")?;
+    a.until("地图放进了展示框", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    let framed = |m: &Value| m["frames"] == 1;
+    a.until("地图上展示框的标记", [0; 3], PATIENCE, |v| map(v, &framed))?;
+    let v = a.ask("state 0 0 0", PATIENCE)?;
+    let print = v["maps"].as_array().and_then(|l| l.iter().find(|m| framed(m))).map(|m| m["print"].clone()).ok_or("地图没了")?;
+    b.until(&format!("墙上的地图 {print}"), [0; 3], PATIENCE, |v| map(v, &|m| framed(m) && m["print"] == print))
+}
+
 /// `a` 装好弹，朝六格外站着的牛开枪，直到两个人（单人时是他自己）都看不到活的牛。
 fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
     let [x, y, z] = from;
@@ -438,13 +582,7 @@ fn shoot(a: &mut Client, mut b: Option<&mut Client>, from: [f64; 3]) -> Check {
     if let Some(b) = &mut b {
         b.until("一头牛", [0; 3], PATIENCE, cows(1))?;
     }
-    // 副手拿着东西换不了弹；单人的测试世界里拿着
-    a.act("command item replace entity @s weapon.offhand with air")?;
-    a.act("command give @s ammo556 64")?;
-    a.act("command give @s ammo556 64")?;
-    a.hold(2, "m249")?;
-    // 刚拿出来、正在换的时候按键不算，所以按到做成为止
-    a.repeat("press reload 5", "装上弹", |v| v["loaded"].as_u64().is_some_and(|n| n > 0))?;
+    a.load_gun()?;
     // 牛挨了打会跑，每次对着它现在的位置
     let end = Instant::now() + 2 * PATIENCE;
     loop {
@@ -492,7 +630,9 @@ fn lan() -> Result<u32, String> {
 
         let t = Instant::now();
         let hole = [-2, SOLO_FEET - 1, 1];
-        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| a.act("pause"));
+        // 前面互相打的时候拿着枪，左键是开枪，换成空手才挖得动；枪收好了才真的换过去
+        let r = b.stand([0.5, SOLO_FEET as f64, 2.5], "creative").and_then(|()| b.act("slot 8"));
+        let r = r.and_then(|()| b.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())).and_then(|()| a.act("pause"));
         let r = r.and_then(|()| a.until("地面", hole, PATIENCE, |v| v["page"] == "minecraft:menu/pause" && v["block"].is_string() && v["block"] != "air"));
         let r = r.and_then(|()| b.click([-1.5, SOLO_FEET as f64 - 0.5, 1.5], "attack")).and_then(|()| a.sees_block(hole, "air"));
         let r = r.and_then(|()| a.act("resume"));
@@ -536,8 +676,8 @@ fn copy_mods(dir: &Path) -> Check {
 }
 
 fn online(round:&'static str) -> Result<u32, String> {
-    let mods = round.starts_with("mods");
-    let link = if matches!(round, "quic" | "mods") { "quic" } else { "ws" };
+    let way = Way::of(round);
+    let mods = way.mods;
     let mut report = Report { round, wrong: 0 };
     let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}", std::process::id())));
     std::fs::create_dir_all(&dir.0).map_err(text)?;
@@ -546,7 +686,7 @@ fn online(round:&'static str) -> Result<u32, String> {
     }
     // 先开着，和服务器一起等
     let (mut a, mut b) = (Client::start("Alice", mods)?, Client::start("Bob", mods)?);
-    let mut server = Server::start(&dir.0, link, mods)?;
+    let mut server = Server::start(&dir.0, way, "")?;
     for c in [&mut a, &mut b] {
         c.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| c.process.print_tail(c.name))?;
     }
@@ -560,6 +700,12 @@ fn online(round:&'static str) -> Result<u32, String> {
         server.console("op Bob")?;
         together(&mut report, &mut a, Some(&mut b), FLAT_FEET);
 
+        if mods {
+            let t = Instant::now();
+            let r = trapdoor(&mut a, &mut b);
+            report.note("放和用 Java 模组的方块", t, r);
+        }
+
         let t = Instant::now();
         let r = server.console("kick Bob 验收踢人").and_then(|()| b.told_lost(&["验收踢人"], PATIENCE));
         report.note("断线有提示", t, r);
@@ -571,6 +717,10 @@ fn online(round:&'static str) -> Result<u32, String> {
         report.note("重新连上", t, r);
 
         let t = Instant::now();
+        let r = transferred(&mut server, &mut b, way, round);
+        report.note("换到另一个服务器", t, r);
+
+        let t = Instant::now();
         let r = server.console("stop").and_then(|()| [&mut a, &mut b].into_iter().try_for_each(|c| c.told_lost(&["server_shutdown"], PATIENCE)));
         report.note("服务器关闭有提示", t, r);
 
@@ -578,7 +728,7 @@ fn online(round:&'static str) -> Result<u32, String> {
         // 同一个世界接着开，再突然没掉
         let r = exited(&mut server.process).and_then(|()| {
             drop(server);
-            let again = Server::start(&dir.0, link, mods)?;
+            let again = Server::start(&dir.0, way, "")?;
             for c in [&mut a, &mut b] {
                 c.act("leave")?;
                 c.join(&again.address)?;
@@ -597,6 +747,48 @@ fn online(round:&'static str) -> Result<u32, String> {
     Ok(report.wrong)
 }
 
+/// `a` 放一个走兼容桥的活板门，`b` 空手打开它。
+fn trapdoor(a: &mut Client, b: &mut Client) -> Check {
+    const NAME: &str = "mcwtrpdoors:oak_barn_trapdoor";
+    let (y, at) = (FLAT_FEET as f64, [32, FLAT_FEET, 2]);
+    // 前面对着打的时候拿着枪：剩下的几发会把站好的人打退，枪没收好时右键也不是点方块。都收好了再站过去
+    for c in [&mut *b, &mut *a] {
+        c.act("slot 8")?;
+        c.until("空着手", [0; 3], PATIENCE, |v| v["held"].is_null())?;
+    }
+    a.stand([30.5, y, 0.5], "creative")?;
+    b.stand([32.5, y, 4.5], "creative")?;
+    a.hold(3, NAME)?;
+    // 点地面那一格的顶
+    a.click([32.5, y, 2.5], "use")?;
+    a.sees_block(at, NAME)?;
+    b.sees_block(at, NAME)?;
+    // 关着的贴着地
+    b.click([32.5, y + 0.1, 2.5], "use")?;
+    for c in [b, a] {
+        c.until("活板门开着", at, PATIENCE, |v| v["block"] == NAME && v["open"] == "true")?;
+    }
+    Ok(())
+}
+
+/// `one` 把 `b` 转到一个收人的服务器，那边再把他转回来，`one` 不收；最后他自己连回来（openspec 变更 server-transfer）。
+fn transferred(one: &mut Server, b: &mut Client, way: Way, round: &str) -> Check {
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-{round}-two", std::process::id())));
+    std::fs::create_dir_all(&dir.0).map_err(text)?;
+    if way.mods {
+        copy_mods(&dir.0)?;
+    }
+    let mut two = Server::start(&dir.0, way, "accepts-transfers=true\n")?;
+    let host_port = |s: &Server| s.address.rsplit('/').next().unwrap_or_default().replace(':', " ");
+    one.console(&format!("transfer {} Bob", host_port(&two)))?;
+    two.process.wait(PATIENCE, |l| (l.contains("Bob") && l.contains("multiplayer.player.joined")).then_some(())).map_err(|e| format!("Bob 没进第二个服务器：{e}"))?;
+    b.until("进了第二个服务器", [0; 3], PATIENCE, |v| v["link"] == "joined" && v["others"].as_array().is_some_and(Vec::is_empty))?;
+    two.console(&format!("transfer {} Bob", host_port(one)))?;
+    b.told_lost(&["transfers_disabled"], PATIENCE)?;
+    b.act("leave")?;
+    b.join(&one.address)
+}
+
 /// 等它自己退出，退出码是 0。
 fn exited(p: &mut Process) -> Check {
     let end = Instant::now() + PATIENCE;
@@ -613,7 +805,9 @@ fn exited(p: &mut Process) -> Check {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "lan", "quic", "ws", "mods", "mods-ws"],
+        (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
+        (Some("quic-bad"), None) => vec!["quic-bad"],
+        (Some("ws-bad"), None) => vec!["ws-bad"],
         (Some("solo"), None) => vec!["solo"],
         (Some("lan"), None) => vec!["lan"],
         (Some("quic"), None) => vec!["quic"],
@@ -621,7 +815,7 @@ fn main() -> ExitCode {
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|lan|quic|ws|mods|mods-ws]");
+            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]");
             return ExitCode::from(2);
         }
     };

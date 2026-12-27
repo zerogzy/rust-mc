@@ -1,6 +1,6 @@
 //! 原版命令的状态。执行和宿主在 `command.rs`。
 
-use sim::commands::{Commands, TitleCmd};
+use sim::commands::{Commands, Titled};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,9 +20,9 @@ pub struct State {
     pub local_time: Option<fn(SystemTime) -> [u16; 6]>,
     /// 当前语言的文字（`Gui::words`），每帧换成最新的。
     pub words: Arc<HashMap<String, String>>,
-    /// 聊天栏要多出来的几行（文字、颜色）。
-    pub chat: Vec<(String, u32)>,
-    pub titles: Vec<TitleCmd>,
+    /// 聊天栏要多出来的几行，由看的一方翻译。
+    pub chat: Vec<sim::hooks::command::Text>,
+    pub titles: Vec<Titled>,
     /// 要打开的对话框，None 是关掉；依次来。
     pub dialogs: Vec<Option<Arc<sim::commands::dialog::Dialog>>>,
 }

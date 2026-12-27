@@ -278,7 +278,7 @@ fn clicking_interaction_records_player_and_time() {
 
     // 命令读得到
     let out = lines(&mut c, &mut w, "/data get entity @e[type=interaction,limit=1] interaction.player");
-    let want = "<commands.data.entity.query:entity.minecraft.interaction,[I; -1608632253, -450807400, -1786055591, -2146546415]>";
+    let want = "<commands.data.entity.query:<entity.minecraft.interaction>,[I; -1608632253, -450807400, -1786055591, -2146546415]>";
     assert_eq!(out, [(want.to_string(), WHITE)]);
     assert_eq!(run(&mut c, &mut w, "data get entity @e[type=interaction,limit=1] attack.timestamp"), [(true, 1300)]);
 }
