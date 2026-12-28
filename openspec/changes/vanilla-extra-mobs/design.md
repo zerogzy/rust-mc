@@ -48,7 +48,7 @@ id 是 `vanilla_extra`，加进 `modlist::NO_JAR`，照现行规则放 `vanilla_
 
 ### D6 消失
 
-`Mob.checkDespawn`：只管怪物分类里注册在 `vanilla_extra` 这类登记了 `EntityClass::monster()` 的类型——离最近的玩家超过 128 格当刻消失；`noActionTime` > 600 而且超过 32 格时每刻 1/800。`KEEP`（刷怪蛋放的）不消失。原来"超出半径加 40 格"的规则对别的生物不变。
+`Mob.checkDespawn`：只管怪物分类（`mob::monster`）——离最近的玩家超过 128 格当刻消失；`noActionTime` > 600 而且超过 32 格时每刻 1/800。原版刷怪蛋、`/summon`、被玩家打过都不调 `setPersistenceRequired`，所以怪物在这三处不标 `KEEP`（别的生物照旧标）；标了 `KEEP` 的（事件处理器要的）不消失。原来"超出半径加 40 格"的规则对别的生物不变。
 
 `noActionTime` 照原版：怪物在亮处（亮度 > 0.5）每刻多加 2（`Monster.updateNoActionTime`）。
 
