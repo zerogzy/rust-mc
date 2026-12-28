@@ -307,12 +307,14 @@ impl DedicatedServer {
         let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects_of(game, round, edit);
+        self.server.foresee(game, round.ran, edit);
         self.server.send(game);
         self.server.send_positions(game);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
         self.server.send_block_entities(&game.lv, &edit.store);
         self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.log_said();
 
         self.state.tick();
         self.state.log_list_warnings();
@@ -384,7 +386,7 @@ impl DedicatedServer {
             }
         });
         let mode = self.level.game.body_of(id).map_or(GameMode::Survival, |p| p.mode);
-        let _ = connection.send(self.state.login_packet(id, mode));
+        let _ = connection.send(self.state.login_packet(id, mode, self.level.game.lv.flat));
         self.state.joined(connection, profile, information.allows_listing, id);
     }
 
@@ -427,6 +429,10 @@ impl DedicatedServer {
         }
         // 最后存盘可以慢慢存（`ServerWatchdog.run` 只在 `isRunning` 时看）
         self.watchdog = None;
+        // 上一刻以后命令弄出来的死亡和话，原版当场就记了，不能等下一刻
+        self.server.chat(&mut self.level.game);
+        self.server.send(&mut self.level.game);
+        self.log_said();
         self.state.info("正在停止服务器".into());
         self.server.listener_mut().stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
         self.receive();
@@ -657,9 +663,9 @@ impl State {
         self.broadcast(Component::translatable_with("multiplayer.player.joined", [profile.name]));
     }
 
-    fn login_packet(&self, id: u32, mode: GameMode) -> ClientboundLogin {
+    fn login_packet(&self, id: u32, mode: GameMode, flat: bool) -> ClientboundLogin {
         let p = &self.properties;
-        crate::play::login(id, mode, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
+        crate::play::login(id, mode, flat, p.hardcore, p.max_players, p.view_distance, p.simulation_distance, p.online_mode && !p.rmc_account_server.is_empty())
     }
 
     /// 返回走了的是几号；没进成世界的是 None。

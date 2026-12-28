@@ -16,7 +16,7 @@ use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sim::block_entity::{Tag, fresh_extra_of, of_state};
-use sim::furniture::Home;
+use sim::food::home::Home;
 use sim::item::{Slot, title_id, title_text};
 use sim::level::{BlockEntity, Kind, Level, Sign, kind};
 use sim::tech::{Tech, Tk, tk};
@@ -42,41 +42,46 @@ enum Show {
     Nothing,
     /// 别的看得到，里面的东西看不到：只发有几格。模组自己的数据也不发。
     Outside,
+    /// 模组自己的数据照发，格子里有什么不发。
+    Data,
     All,
 }
 
 fn show(id: BlockId) -> Show {
     match kind(id) {
         Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Furnace => Show::Nothing,
-        Kind::Drawer | Kind::Cupboard | Kind::MailBox | Kind::PostBox | Kind::Recycle | Kind::Freezer => Show::Outside,
         Kind::Tech if matches!(tk(id), Tk::Crate { .. }) => Show::Outside,
         Kind::Mod if !of_state(id).is_some_and(|t| t.ty.synced) => Show::Outside,
+        Kind::Mod if of_state(id).is_some_and(|t| t.ty.hide_items) => Show::Data,
         _ => Show::All,
     }
 }
 
-/// 给客户端的那一份：战利品表、附件、几个人开着、没塞进邮箱的包裹都不给。
+/// 给客户端的那一份：战利品表、附件、几个人开着都不给。
 fn shown(show: Show, b: &BlockEntity) -> BlockEntity {
+    let watched = b.viewers > 0;
     let mut b = BlockEntity { viewers: 0, attachments: Default::default(), loot: None, ..b.clone() };
-    if let Some(h) = &mut b.home {
-        h.queue.clear();
-    }
-    if show == Show::Outside {
+    if matches!(show, Show::Outside | Show::Data) {
         b.items.fill(None);
-        b.extra = Default::default();
+    }
+    match show {
+        Show::Outside => b.extra = Default::default(),
+        _ if watched => {}
+        _ => b.extra.prepare_update(),
     }
     b
 }
 
-/// `b` 现在给出去是不是还和 `sent` 一样。不复制。
+/// `b` 现在给出去是不是还和 `sent` 一样。自己的数据里有每刻变、又不发的才复制一份比。
 fn same(show: Show, b: &BlockEntity, sent: &BlockEntity) -> bool {
-    let home = match (&b.home, &sent.home) {
-        (Some(a), Some(b)) if a.queue.is_empty() => a == b,
-        (Some(a), Some(b)) => Home { queue: Vec::new(), ..(**a).clone() } == **b,
-        (a, b) => a.is_none() && b.is_none(),
+    let items = if matches!(show, Show::Outside | Show::Data) { b.items.len() == sent.items.len() } else { b.items == sent.items };
+    let extra = || {
+        let mut now = b.extra.clone();
+        now.prepare_update();
+        b.viewers == 0 && now == sent.extra
     };
-    let inside = if show == Show::Outside { b.items.len() == sent.items.len() } else { b.items == sent.items && b.extra == sent.extra };
-    home && inside && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech
+    let inside = items && (show == Show::Outside || b.extra == sent.extra || extra());
+    b.home == sent.home && inside && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech
 }
 
 struct Shown {
@@ -418,4 +423,37 @@ fn put_slot(o: &mut FriendlyByteBuf, s: &Slot) {
 
 fn read_slot(i: &mut ByteReader) -> Result<Slot, CodecError> {
     if i.read_bool()? { stack::read_plain(i).map(Some) } else { Ok(None) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::block_entity::{BlockEntityData, Extra};
+
+    #[derive(Clone, Default, PartialEq)]
+    struct Fuel(u32);
+
+    impl BlockEntityData for Fuel {
+        fn load_additional(&mut self, _: &Tag) {}
+        fn save_additional(&self, _: &mut Tag) {}
+        fn prepare_update(&mut self) {
+            self.0 = 0;
+        }
+    }
+
+    /// 每刻变的数：没人开着它的界面时不给、变了也不重发；有人开着时照给。
+    #[test]
+    fn numbers_only_when_watched() {
+        let with = |n: u32, viewers: u8| BlockEntity { extra: Extra::new(Fuel(n)), viewers, ..Default::default() };
+        let fuel = |b: &BlockEntity| b.extra.get::<Fuel>().unwrap().0;
+        for show in [Show::Data, Show::All] {
+            let closed = shown(show, &with(7, 0));
+            assert_eq!(fuel(&closed), 0);
+            assert!(same(show, &with(6, 0), &closed), "没人看，变了也不重发");
+            assert!(!same(show, &with(7, 1), &closed), "有人打开了");
+            let open = shown(show, &with(7, 1));
+            assert_eq!(fuel(&open), 7);
+            assert!(!same(show, &with(6, 1), &open), "开着时变了要发");
+        }
+    }
 }

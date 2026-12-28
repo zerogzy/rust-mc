@@ -52,6 +52,14 @@ pub struct ItemModels {
 }
 
 impl ItemModels {
+    /// 多烘一个模型，返回编号；已经有的用原来的。
+    pub(super) fn add_name(&mut self, model: &str) -> usize {
+        self.names.iter().position(|n| n == model).unwrap_or_else(|| {
+            self.names.push(model.to_owned());
+            self.names.len() - 1
+        })
+    }
+
     pub fn of(hooks: &Hooks) -> Option<&Self> {
         hooks.ext::<Self>()
     }

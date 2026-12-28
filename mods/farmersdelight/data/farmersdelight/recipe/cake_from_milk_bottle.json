@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","category":"misc","group":"cake","key":{"e":["minecraft:egg"],"m":"#c:drinks/milk","s":"minecraft:sugar","w":["minecraft:wheat"]},"pattern":["mmm","ses","www"],"result":{"count":1,"id":"minecraft:cake"}}

@@ -11,7 +11,7 @@ use crate::gui::Gui;
 use crate::gui::atlas::Rect;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::tooltip;
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use ::game::menu::cc::CcInput;
 use computer::term::{Term, colour_of, decode_pair};
 

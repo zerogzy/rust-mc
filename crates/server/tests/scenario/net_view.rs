@@ -6,7 +6,7 @@ use game::Someone;
 use glam::DVec3;
 use protocol::game::commands::ClientboundDialogs;
 use protocol::game::misc::ClientboundSetCamera;
-use protocol::game::scoreboard::{ClientboundTrackedWaypoint, WaypointOperation};
+use protocol::game::scoreboard::{ClientboundTrackedWaypoint, ClientboundWaypointMoves, WaypointMove, WaypointOperation, WaypointStep};
 use sim::commands::Me;
 use sim::player::{GameMode, Player};
 
@@ -22,13 +22,15 @@ fn 不变就不发() {
     let sent = |s: &mut Stage| {
         let l = s.tick();
         assert_eq!((all::<ClientboundDialogs>(&l).len(), all::<ClientboundSetCamera>(&l).len()), (0, 0));
-        all::<ClientboundTrackedWaypoint>(&l).into_iter().map(|w| w.operation).collect::<Vec<_>>()
+        let whole = all::<ClientboundTrackedWaypoint>(&l).into_iter().map(|w| w.operation).collect::<Vec<_>>();
+        (whole, all::<ClientboundWaypointMoves>(&l).into_iter().map(|p| p.moves).collect::<Vec<_>>())
     };
-    assert_eq!(sent(&mut s), [WaypointOperation::Track], "头一次");
+    let nothing = (vec![], vec![]);
+    assert_eq!(sent(&mut s), (vec![WaypointOperation::Track], vec![]), "头一次");
     for t in 0..50 {
-        assert_eq!(sent(&mut s), [], "第 {t} 刻");
+        assert_eq!(sent(&mut s), nothing, "第 {t} 刻");
     }
     s.g.as_player(id, |g| g.player.pos.x += 1.0).expect("前提：她在");
-    assert_eq!(sent(&mut s), [WaypointOperation::Update], "走了一格");
-    assert_eq!(sent(&mut s), []);
+    assert_eq!(sent(&mut s), (vec![], vec![vec![WaypointMove { slot: 0, step: WaypointStep::Position([1, 0, 0]) }]]), "走了一格");
+    assert_eq!(sent(&mut s), nothing);
 }

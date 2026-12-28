@@ -142,25 +142,6 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// 拿着枪：换成枪的身体动作，头和两臂再跟着视线。
-    fn shoulder(&mut self, b: &crate::guns::body::Body, now: f64, p: &Player, pt: f32) {
-        let yaw = wrap(rot_lerp(pt, p.y_head_rot_o, p.y_head_rot) - rot_lerp(pt, p.y_body_rot_o, p.y_body_rot)).clamp(-75.0, 75.0);
-        let look = Vec3::new(p.x_rot, yaw, 0.0) * (std::f32::consts::PI / 180.0);
-        let all = [&mut self.head, &mut self.body, &mut self.right_arm, &mut self.left_arm, &mut self.right_leg, &mut self.left_leg];
-        for (i, q) in all.into_iter().enumerate() {
-            let (at, mut r) = b.limb(now, i, (Vec3::new(q.x, q.y, q.z), Vec3::new(q.x_rot, q.y_rot, q.z_rot)));
-            if matches!(i, 0 | 2 | 3) {
-                r += look;
-            }
-            *q = PartPose { x: at.x, y: at.y, z: at.z, x_rot: r.x, y_rot: r.y, z_rot: r.z };
-        }
-        let (at, r) = b.limb(now, 6, (Vec3::ZERO, Vec3::ZERO));
-        // 身体整个挪：在翻转成模型坐标之前
-        let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0)) * Mat4::from_scale(Vec3::splat(0.9375)) * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
-        let whole = Mat4::from_translation(at + Vec3::Y * 0.7) * Mat4::from_rotation_z(r.z) * Mat4::from_rotation_y(r.y) * Mat4::from_rotation_x(r.x) * Mat4::from_translation(Vec3::Y * -0.7);
-        self.root = self.root * flip.inverse() * whole * flip;
-    }
-
     /// 头 → 玩家脚底坐标。
     pub fn head(&self) -> Mat4 {
         self.root * self.head.matrix()
@@ -176,7 +157,7 @@ impl Pose {
     pub(crate) fn parts_to_humanoid(q: [PartPose; 6]) -> modapi::client::render::HumanoidPose {
         use modapi::client::render::{HumanoidPose, PartPose as P};
         let c = |q: PartPose| P { x: q.x, y: q.y, z: q.z, x_rot: q.x_rot, y_rot: q.y_rot, z_rot: q.z_rot };
-        HumanoidPose { head: c(q[0]), body: c(q[1]), right_arm: c(q[2]), left_arm: c(q[3]), right_leg: c(q[4]), left_leg: c(q[5]) }
+        HumanoidPose { head: c(q[0]), body: c(q[1]), right_arm: c(q[2]), left_arm: c(q[3]), right_leg: c(q[4]), left_leg: c(q[5]), root: Mat4::IDENTITY }
     }
 
     /// [`Pose::parts_to_humanoid`] 反过来。
@@ -256,6 +237,7 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
     let anim = mods.content.animation().filter(|_| moves);
     let ctx = AnimationCtx { player: p, partial_tick: pt, age, limb_swing: walk_pos, limb_swing_amount: walk_speed, net_head_yaw: head_yaw, head_pitch: p.x_rot, attacking: attack > 0.0, body_rot };
     let mut cancel = false;
+    let mut whole = Mat4::IDENTITY;
     if let Some(a) = anim {
         let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
         cancel = a.pre(&ctx, &mut m);
@@ -292,19 +274,6 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
         match p.scoping {
             1 => (right_arm.x_rot, right_arm.y_rot) = (up, head.y_rot - 0.261_799_4),
             2 => (left_arm.x_rot, left_arm.y_rot) = (up, head.y_rot + 0.261_799_4),
-            _ => {}
-        }
-        // ArmPose.THROW_SPEAR：燃烧瓶举过头
-        match p.throwing {
-            1 => (right_arm.x_rot, right_arm.y_rot) = (swing.0 * 0.5 - pi, 0.0),
-            2 => (left_arm.x_rot, left_arm.y_rot) = (swing.1 * 0.5 - pi, 0.0),
-            _ => {}
-        }
-        // 森罗酒馆 ShakerAnimation.SHAKING：摇雪克杯，手举过头来回晃
-        let rot = (age * 1.5).sin() * 0.25;
-        match p.shaking {
-            1 => (right_arm.x_rot, right_arm.z_rot) = (1.375 * pi - pi * rot, -pi * 0.05),
-            2 => (left_arm.x_rot, left_arm.z_rot) = (1.375 * pi + pi * rot, pi * 0.05),
             _ => {}
         }
         // HumanoidModel.setupAttackAnimation（右手 WHACK）：在走路摆臂之后、潜行之前。
@@ -389,6 +358,7 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
         if mods.content.has_setup_anim() {
             let mut m = Pose::parts_to_humanoid([head, body, right_arm, left_arm, right_leg, left_leg]);
             mods.content.fire_setup_anim(&mut m, &crate::modworld::render_state(p, pt, mods.player));
+            whole = m.root;
             [head, body, right_arm, left_arm, right_leg, left_leg] = Pose::humanoid_to_parts(&m);
         }
     }
@@ -424,6 +394,7 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
     let turn = anim.map_or(vanilla, |a| a.rotate(&ctx, vanilla));
     let root = Mat4::from_translation(sink)
         * turn
+        * whole
         * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
         * Mat4::from_scale(Vec3::splat(0.9375))
         * Mat4::from_translation(Vec3::new(0.0, -1.501, 0.0));
@@ -432,13 +403,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
 
 /// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
 #[allow(clippy::too_many_arguments)]
-pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gun: Option<(&crate::guns::body::Body, f64)>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
+pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let mut pose = pose(p, pt, attack, held.is_some(), moves, mods);
-    if let Some((b, now)) = gun {
-        pose.shoulder(b, now, p, pt);
-    }
+    let pose = pose(p, pt, attack, held.is_some(), moves, mods);
     let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
     let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();
     let root = Mat4::from_translation(at) * root;
@@ -482,7 +450,6 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     }
     // 护甲照着身上各部分的姿势摆
     let b = crate::outfit::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body };
-    crate::outfit::butcher_worn(verts, &b, gear.butcher, light);
     let model = Pose::parts_to_humanoid(b.parts);
     let wearer = if gear.other { modapi::client::worn::Wearer::Other } else { modapi::client::worn::Wearer::Me };
     let ctx = modapi::client::worn::WornCtx { wearer, pose: root, model: &model, head: show != Show::Body, body: show_body, light, armor: gear.armor, extra: &gear.extra };
@@ -508,11 +475,10 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
     });
-    if let Some(s) = held.filter(|h| show_body && crate::guns::data::gun_of(h.id).is_none()) {
-        let (id, tag) = (s.id, s.tag);
-        if crate::guns::view::is_solid(id) {
-            let at = hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false);
-            verts.solids.push(crate::blockitem::Solid { id, tag, at, light });
+    if let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(*h), false))) {
+        if crate::modmodels::is_solid(s.id) {
+            let at = hands[0] * crate::modmodels::display(&s, modapi::client::render::ItemDisplayContext::ThirdPersonRightHand);
+            verts.solids.push(crate::blockitem::Solid { stack: s, at, light });
         } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {
             let m = hands[0] * crate::blockitem::display(&look.third[0], false);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);

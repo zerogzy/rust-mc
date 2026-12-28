@@ -12,7 +12,7 @@ use std::time::Instant;
 use glam::IVec3;
 use net::Scheme;
 use sim::level::{BlockEntity, Sign};
-use world::chunks::{Change, Columns};
+use world::chunks::Change;
 use world::climate::Climate;
 use world::generator::{ChunkGenerator, GeneratorContext, Registry};
 use world::terrain_gen::{Ground, Terrain};

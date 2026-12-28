@@ -1,4 +1,4 @@
-//! 场景测试：模组消息和枪的动作在网络上走（openspec 变更 mod-payloads，`specs/mod-payloads/spec.md`）。
+//! 场景测试：模组消息在网络上走（openspec 变更 mod-payloads，`specs/mod-payloads/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。服务器是同一个线程里真的专用服务器，超平坦，只用回环地址；
 //! 客户端只有连接和副本（[`Guest`]），不开世界。两端各有一份从同一个测试模组建的事件总线，像两台机器各装一份模组。
@@ -7,7 +7,6 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ::game::guns::{GunAct, stack};
 use glam::{DVec3, IVec3};
 use modapi::payload::{RegisterPayloads, byte_buf_codecs::VAR_INT};
 use modtest::RulesDir;
@@ -164,10 +163,6 @@ impl Guest {
         for (kind, value) in self.hooks.take_payloads_to_server() {
             payloads::send(self.s.connection.handle(), &self.hooks, kind, value);
         }
-    }
-
-    fn gun(&self, a: GunAct) {
-        payloads::send_gun(self.s.connection.handle(), a);
     }
 
     /// 服务器走，自己收，直到 `done`。
@@ -485,80 +480,4 @@ fn 事件里发给正在处理的玩家() {
     assert_eq!(until(&mut bob, &mut server, 2), [1, 2], "右键的人收到一次");
     assert_eq!(until(&mut alice, &mut server, 2), [2], "另一个人只收到发给全部的");
     assert_eq!(clicked(), [ground], "前提：事件只触发了一次");
-}
-
-// ---------------------------------------------------------------- 枪的动作走消息
-
-fn gun(server: &mut DedicatedServer) -> stack::Build {
-    (*person(server, "Alice", |g| stack::build(&g.inv.items[0].expect("手里有枪")))).clone()
-}
-
-/// Alice 在服务器上，生存，手里一把装了 `n` 发的枪；等她站稳。
-fn armed(dir: &TempDir, n: u32) -> (DedicatedServer, Guest) {
-    let mut server = start(dir, Hooks::shared_empty());
-    // 种子是随机的，自然刷的羊、猪可能正好站在枪口前面。要在有人进来以前关：人一进来就刷
-    server.execute_console("gamerule spawn_mobs false");
-    let mut alice = Guest::enter(&mut server, "Alice", Scheme::Quic, &EXTRA);
-    let mut ak = Stack::named("ak47", 1).expect("应有 ak47");
-    stack::change(&mut ak, |b| b.load(n));
-    person(&mut server, "Alice", |g| {
-        g.player.mode = GameMode::Survival;
-        g.inv.items[0] = Some(ak);
-    });
-    alice.wait(&mut server, "脚下的区块到了", |s| person(s, "Alice", |g| g.spawned));
-    (server, alice)
-}
-
-// mod-payloads / 枪的动作走消息 / 联机开火
-#[test]
-fn 联机开火() {
-    let dir = TempDir::server("");
-    let (mut server, mut alice) = armed(&dir, 30);
-    // 牛躲人，子弹晚到几刻它就跑出了瞄的地方。世界停着，人照样开枪，打没打中照样由服务器判
-    server.execute_console("tick freeze");
-    let feet = person(&mut server, "Alice", |g| g.player.pos);
-    let at = feet + DVec3::Z * 4.0;
-    let mobs = |s: &mut DedicatedServer| s.game_mut().mobs.list.iter().map(|m| (m.id, m.kind.spec().name, m.bbox(), m.health)).collect::<Vec<_>>();
-    let out = server.execute_console(&format!("summon minecraft:cow {} {} {}", at.x, at.y, at.z));
-    let all = mobs(&mut server);
-    let [(id, "cow", body, full)] = all[..] else { panic!("前提：只有召唤出来的那只牛，没有别的挡着：{out:?}，{all:?}") };
-    let eye = person(&mut server, "Alice", |g| g.player.pos + DVec3::Y * g.player.eye_height_target() as f64);
-    let dir = ((body.min + body.max) * 0.5 - eye).normalize();
-    alice.gun(GunAct::Fire { off: false, aiming: true, eye, muzzle: eye + dir * 0.5, dirs: vec![dir], target: None, seen: 12.5 });
-    alice.wait(&mut server, "打出去了", |s| gun(s).loaded() == 29);
-    // 打死了就不在了
-    let now = mobs(&mut server);
-    assert!(now.iter().all(|c| c.0 != id || c.3 < full), "牛 {id} 应当掉血：从 {eye} 往 {dir} 打，现在 {now:?}");
-}
-
-// mod-payloads / 枪的动作走消息 / 联机装弹和换模式
-#[test]
-fn 联机装弹和换模式() {
-    let dir = TempDir::server("");
-    let (mut server, mut alice) = armed(&dir, 10);
-    let b = gun(&mut server);
-    let round = Stack::named(b.rounds()[0], 64).expect("它用的子弹");
-    person(&mut server, "Alice", |g| g.inv.items[9] = Some(round));
-    alice.gun(GunAct::Load { off: false, count: 5 });
-    alice.wait(&mut server, "装上了", |s| gun(s).loaded() == 15);
-    assert_eq!(person(&mut server, "Alice", |g| g.inv.items[9].map(|s| s.count)), Some(59));
-
-    let mut next = gun(&mut server);
-    next.next_mode();
-    let want = next.mode().map(|m| m.name.clone());
-    assert_ne!(want, b.mode().map(|m| m.name.clone()), "前提：不止一种模式");
-    alice.gun(GunAct::NextMode);
-    alice.wait(&mut server, "换过去了", |s| gun(s).mode().map(|m| m.name.clone()) == want);
-}
-
-// mod-payloads / 枪的动作走消息 / 联机扔手雷
-#[test]
-fn 联机扔手雷() {
-    let dir = TempDir::server("");
-    let (mut server, mut alice) = armed(&dir, 0);
-    person(&mut server, "Alice", |g| g.inv.items[0] = Stack::named("grenade", 3));
-    let eye = person(&mut server, "Alice", |g| g.player.pos + DVec3::Y * g.player.eye_height_target() as f64);
-    alice.gun(GunAct::Throw { eye, dir: DVec3::Y });
-    alice.wait(&mut server, "扔出去了", |s| person(s, "Alice", |g| g.arms.missiles.len()) == 1);
-    assert_eq!(person(&mut server, "Alice", |g| g.inv.items[0].map(|s| s.count)), Some(2));
 }

@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"conditions":[{"condition":"minecraft:survives_explosion"}],"entries":[{"type":"minecraft:item","name":"refurbished_furniture:gray_grill"}],"rolls":1.0}],"random_sequence":"refurbished_furniture:blocks/gray_grill"}

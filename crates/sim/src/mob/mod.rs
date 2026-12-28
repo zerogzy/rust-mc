@@ -9,12 +9,14 @@ pub mod ai;
 pub mod animal;
 pub mod attributes;
 pub mod bee;
+pub mod biome_spawns;
 mod brain;
 mod effects;
 pub mod ext;
 mod harm;
 pub mod kind;
 pub mod leash;
+mod natural;
 pub mod shown;
 mod path;
 pub mod ridden;
@@ -358,6 +360,17 @@ impl Shot {
     pub fn replica(id: u32, pos: DVec3, item: BlockId) -> Shot {
         Shot { id, pos, old: pos, vel: DVec3::ZERO, item, kind: Kind::Cow, hatch: true, age: 0 }
     }
+
+    /// 飞一步，两端都用。返回撞上方块或世界边界没有。
+    pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
+        self.old = self.pos;
+        let to = self.pos + self.vel;
+        let wall = collide::raycast(w, self.pos, to);
+        let wall = border.clip(self.pos, wall.unwrap_or(to)).or(wall);
+        self.pos = wall.unwrap_or(to);
+        self.vel = self.vel * 0.99 - DVec3::Y * 0.03;
+        wall.is_some()
+    }
 }
 
 /// 一个玩家这一刻的样子，连同世界的时间和天气（同一刻的各个玩家这几项都一样）。
@@ -600,15 +613,13 @@ pub struct Mobs {
     /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
     /// 调 [`Self::tick_all`] 之前填，走完清空。
     pub watchers: Vec<DVec3>,
-    /// 屠宰刀宰的（ButcherKnifeItem.killAndDrop：mob.lootTable 换成这张）。
-    butcher: Option<&'static str>,
-    /// 屠宰工艺 AnimalCare 的营养：原版把一个 AnimalCareProvider 实例注册给所有牛，所有牛共用这一个值，也不存档（每次进游戏回到 0.3）。
-    cow_care: f32,
     /// 模组给动物加的行为（farmers-dislikes-mod design.md D1）。
     exts: Vec<Box<dyn animal::AnimalExt>>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
     hs: Box<HookState>,
+    /// 有群系的世界的自然生成。单独装箱，理由同 `hs`。
+    nature: Box<natural::Nature>,
 }
 
 pub(crate) const DYES: [&str; 16] =
@@ -642,8 +653,6 @@ impl Mobs {
             freeze: false,
             players: Vec::new(),
             watchers: Vec::new(),
-            butcher: None,
-            cow_care: 0.3,
             exts: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -652,6 +661,7 @@ impl Mobs {
                 snap: Vec::new(),
                 world: Default::default(),
             }),
+            nature: Default::default(),
         }
     }
 
@@ -981,40 +991,13 @@ impl Mobs {
     fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
-            self.butcher = None;
             return;
         }
         let from = self.out.events.len();
-        let butchered = self.butcher.is_some();
-        if let Some(t) = self.butcher.take() {
-            // 屠宰刀：整张表换掉（缰绳、鞍照掉；小的什么都没有）
-            for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
-                self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
-            }
-            if !m.baby() {
-                let mut rnd = || self.f() as f64;
-                let got = crate::food::bc::roll(t, None, &mut rnd);
-                for s in got {
-                    self.out.drop(m.pos + DVec3::Y * 0.3, s.name(), s.count as u32);
-                }
-            }
-        } else {
-            self.loot_table(m, by);
-        }
-        // 农夫乐事 scavenging_*：拿刀宰的牛多一块皮、鸡多一根毛、猪一半机会掉火腿
+        self.loot_table(m, by);
         let held = self.player(by).and_then(|p| p.held).and_then(|n| Stack::named(n, 1));
-        if is_player(by) && !butchered && crate::food::knife(held) {
-            let pos = m.pos + DVec3::Y * 0.3;
-            match m.kind {
-                Kind::Cow => self.out.drop(pos, "leather", 1),
-                Kind::Chicken => self.out.drop(pos, "feather", 1),
-                Kind::Pig if self.f() < 0.5 => self.out.drop(pos, "ham", 1),
-                _ => {}
-            }
-        }
         // 森罗烧烤 KnifeDropHandler：拿厨刀宰的鸡多 1~2 个鸡翅、牛多 1~2 份生牛杂（没有抢夺；没有鱿鱼）
         if is_player(by)
-            && !butchered
             && held.is_some_and(|s| crate::food::itag(s.id, "kaleidoscope_cookery:kitchen_knife"))
         {
             let pos = m.pos + DVec3::Y * 0.3;
@@ -1406,7 +1389,7 @@ impl Mobs {
     }
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
-    fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+    pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         if damage <= 0.0 || !m.alive() {
             return;
         }
@@ -1663,16 +1646,12 @@ impl Mobs {
         let mut k = 0;
         while k < self.shots.len() {
             let mut s = self.shots[k];
-            s.old = s.pos;
             s.age += 1;
-            let to = s.pos + s.vel;
-            let wall = collide::raycast(w, s.pos, to);
-            let wall = self.border.clip(s.pos, wall.unwrap_or(to)).or(wall);
-            let end = wall.unwrap_or(to);
-            let mut gone = wall.is_some() || s.age > 400 || s.pos.y < w.height().void();
+            let wall = s.fly(w, &self.border);
+            let mut gone = wall || s.age > 400 || s.old.y < w.height().void();
             let mut struck = None;
-            self.grid.near(s.pos, 4.0, |j| {
-                if struck.is_none() && s.age > 2 && self.list.get(j).is_some_and(|m| m.alive() && (s.hatch || m.kind != s.kind) && m.bbox().inflate(DVec3::splat(0.3)).intersects_segment(s.pos, end)) {
+            self.grid.near(s.old, 4.0, |j| {
+                if struck.is_none() && s.age > 2 && self.list.get(j).is_some_and(|m| m.alive() && (s.hatch || m.kind != s.kind) && m.bbox().inflate(DVec3::splat(0.3)).intersects_segment(s.old, s.pos)) {
                     struck = Some(j);
                 }
             });
@@ -1680,16 +1659,14 @@ impl Mobs {
                 gone = true;
                 if !s.hatch {
                     // 刨起来的土块
-                    self.hurt_from(w.0, j, 1.0, Cause::Mob(s.kind), 0, Some(s.pos), 0.2);
+                    self.hurt_from(w.0, j, 1.0, Cause::Mob(s.kind), 0, Some(s.old), 0.2);
                 }
             } else if !s.hatch
-                && let Some(p) = nearest(&self.players, s.pos, |p| p.prey && p.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.pos, end))
+                && let Some(p) = nearest(&self.players, s.old, |p| p.prey && p.bbox.inflate(DVec3::splat(0.2)).intersects_segment(s.old, s.pos))
             {
                 gone = true;
-                self.out.hits.push((s.kind, 1.0, s.pos, p.who));
+                self.out.hits.push((s.kind, 1.0, s.old, p.who));
             }
-            s.pos = end;
-            s.vel = s.vel * 0.99 - DVec3::Y * 0.03;
             if gone {
                 // ThrownEgg：八分之一孵一只，其中三十二分之一孵四只
                 if s.hatch && self.exts.iter().all(|x| x.hatches(s.kind)) && self.n(8) == 0 {
@@ -1714,6 +1691,8 @@ impl Mobs {
         if self.tick % 100 == 1 {
             self.seen.retain(|&(x, z)| players.iter().map(at).any(|(px, pz)| (x - px).abs() <= r + 2 && (z - pz).abs() <= r + 2));
         }
+        // 有群系的世界照原版的名单和做法（vanilla-biome-spawns），没有的照气候带
+        let biomes = self.biome_spawns(v);
         for env in players {
             let (px, pz) = at(env);
             let mut left = 6;
@@ -1725,16 +1704,26 @@ impl Mobs {
                     }
                     self.seen.insert(c);
                     self.settle_nests(v, c);
+                    self.note_boxes(v, c);
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {
                         left -= 1;
-                        self.herd(v, c, env);
+                        match &biomes {
+                            Some(s) => self.spawn_original(v, c, s, players),
+                            None => self.herd(v, c, env),
+                        }
                     }
                 }
             }
         }
         if self.skip && self.tick == 200 {
             self.skip = false;
+        }
+        if let Some(s) = biomes {
+            if !self.skip && self.world.spawn {
+                self.spawn_natural(v, players, &s);
+            }
+            return;
         }
         // 一直待在一个地方：少了慢慢补，只在远处补。几个玩家时各数各周围的（LocalMobCapCalculator）
         if self.tick % 400 != 0 || self.skip || !self.world.spawn || r < 5 {

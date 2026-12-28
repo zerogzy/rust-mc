@@ -2,7 +2,7 @@
 
 use crate::item::{Slot, Stack};
 use crate::level::{Kind, Sign, kind};
-use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, is, num, on, tag, vec, with, withb};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, num, on, tag, vec, with, withb};
 use crate::redstone::{sound_set, swing_sound};
 use crate::rules::{can_harvest, rules};
 use glam::{DVec3, IVec3};
@@ -23,20 +23,10 @@ pub enum Menu {
     Dispenser(IVec3),
     Crafter(IVec3),
     Anvil(IVec3),
-    /// 鸡笼。
-    /// 武器打印机。
-    Print(IVec3),
     /// 告示牌（反面？）。
     Sign(IVec3, bool),
-    /// 家具模组的机器：发电机、炉灶、冷冻室、微波炉、回收桶、工作站、邮筒（看那格是什么）。
+    /// 老模组的机器（看那格是什么）。
     Device(IVec3),
-    Computer(IVec3),
-    /// 给新门垫画画；给新邮箱、门铃起名。
-    Paint(IVec3),
-    Name(IVec3),
-    /// 放在地上的精妙背包。
-    /// 森罗酒馆的黑板、立牌：写字（存字的那格）。
-    Text(IVec3),
     /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
     Config(IVec3),
     /// CC 电脑（那格、电脑编号）。
@@ -48,7 +38,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -248,7 +238,6 @@ impl Edits<'_> {
             }
             Kind::Pot => self.use_pot(p, id, h),
             Kind::IeCatwalk | Kind::IeCatwalkStairs if self.catwalk_dye(p, id, h.name()) => Did::Done,
-            Kind::Cake | Kind::CandleCake if let Some(did) = self.knife_cake(p, id, h) => did,
             Kind::Cake => {
                 if num(id, "bites") == 0
                     && let Some(cake) = held.ends_with("candle").then(|| r.default_of(&format!("{held}_cake"))).flatten()
@@ -357,7 +346,6 @@ impl Edits<'_> {
             Kind::Dispenser | Kind::Dropper => Did::Open(Menu::Dispenser(p)),
             Kind::Crafter => Did::Open(Menu::Crafter(p)),
             Kind::Anvil => Did::Open(Menu::Anvil(p)),
-            Kind::Printer if r.block(id).name == "printer" => Did::Open(Menu::Print(p)),
             Kind::Sign => self.use_sign(p, id, h),
             Kind::Bed => {
                 let f = facing_of(id);
@@ -473,7 +461,7 @@ impl Edits<'_> {
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
-            k if crate::food::is_food(k) => self.use_fd(p, id, u, h),
+            k if crate::food::is_food(k) => self.use_food(p, id, u, h),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
             // CircuitTableMenu.instruction 只在界面里：每回打开都是空的
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CircuitTable => {
@@ -508,7 +496,7 @@ impl Edits<'_> {
                 _ => Did::Pass,
             },
             Kind::IeMultiblock => self.ie_mb_use(u, h).unwrap_or(Did::Pass),
-            _ => self.use_home(p, id, u, h),
+            _ => Did::Pass,
         }
     }
 
@@ -651,7 +639,7 @@ impl Edits<'_> {
             }
             return;
         }
-        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::furniture::has_entity(kind(id)) {
+        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::food::slots(kind(id)) > 0 {
             let be = self.entity(p);
             let was = be.viewers;
             be.viewers = if open { was + 1 } else { was.saturating_sub(1) };
@@ -680,7 +668,7 @@ impl Edits<'_> {
                 let be = self.entity(q);
                 be.viewers = if open { be.viewers + 1 } else { be.viewers.saturating_sub(1) };
                 let busy = be.viewers > 0;
-                if !matches!(kind(id), Kind::Barrel | Kind::FdCabinet | Kind::FdBasket) {
+                if kind(id) != Kind::Barrel {
                     self.lv.events.push(crate::level::Event::Lid { pos: q, open: busy });
                 }
                 let n = reg().block(id).name;
@@ -689,12 +677,6 @@ impl Edits<'_> {
                         self.set(q, withb(id, "open", open));
                         "block.barrel".into()
                     }
-                    Kind::FdCabinet => {
-                        self.set(q, withb(id, "open", busy));
-                        "fd.block.cabinet".into()
-                    }
-                    // 篮子开关没声音
-                    Kind::FdBasket => return,
                     Kind::Shulker => "block.shulker_box".into(),
                     _ if n.contains("copper_chest") => "block.copper_chest".into(),
                     _ => "block.chest".into(),
@@ -837,7 +819,7 @@ impl Edits<'_> {
     /// Item.useOn：工具、骨粉、打火石、蜂巢。方块物品和桶另外走。
     pub fn use_item_on(&mut self, u: &Use, h: &mut Hand) -> Did {
         // ConnectorRedstoneBlockEntity / ConnectorProbeBlockEntity.screwdriverUseSide：开设置界面
-        if h.name() == "screwdriver" && crate::tech::ie::has_config(self.get(u.pos)) {
+        if h.name() == "ie_screwdriver" && crate::tech::ie::has_config(self.get(u.pos)) {
             return Did::Open(Menu::Config(u.pos));
         }
         let ok = self.item_inner(u, h);
@@ -851,10 +833,6 @@ impl Edits<'_> {
         let name = reg().block(id).name;
         let held = h.name();
         let above = self.get(p + vec(UP));
-        // 森罗酒馆 DrinkBlockItem.tryIncreaseCount：点同一种酒，没摆满就加一瓶
-        if kind(id) == Kind::KtDrink && self.kt_add_drink(p, id, h) {
-            return true;
-        }
         // HammerItem.onItemUseFirst：工程师锤先试成形多方块
         if held == "hammer" && (self.post_hammer(u) || self.catwalk_hammer(u) || self.ie_hammer(u) || self.ie_hammer_use(u, h)) {
             return true;
@@ -868,7 +846,7 @@ impl Edits<'_> {
         {
             return r;
         }
-        if held == "screwdriver" && self.ie_screwdriver(u, h) {
+        if held == "ie_screwdriver" && self.ie_screwdriver(u, h) {
             return true;
         }
         // CoresampleItem.useOn：潜行放成岩芯样本方块
@@ -886,7 +864,6 @@ impl Edits<'_> {
             return self.oil_can_use(u, h);
         }
         match held {
-            "shaker" if name == "empty_glassware" && self.kt_pour(p, id, h) => return true,
             "recipe_item" if self.use_recipe_item(p, id, h) => return true,
             "sickle" => return self.kc_sickle(p, h),
             "transmutation_lunch_bag" if kind(id) == Kind::KcFruit => return self.lunch_on_basket(p, h),
@@ -971,8 +948,6 @@ impl Edits<'_> {
                     self.set(p, world::DIRT);
                 } else if matches!(name, "grass_block" | "dirt_path" | "dirt") {
                     self.set(p, base("farmland"));
-                } else if name == "rich_soil" {
-                    self.set(p, base("rich_soil_farmland"));
                 } else {
                     return false;
                 }
@@ -1091,13 +1066,14 @@ impl Edits<'_> {
         // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
         let survival = !who.creative();
         let list = if survival && can_harvest(who.held, id) { self.drops(p, id, who.held) } else { Vec::new() };
+        let block_entity = self.extra_at(p);
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
         self.set_flags = keep;
         if survival {
             let mut list = list;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who) };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who), block_entity };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
@@ -1125,17 +1101,11 @@ impl Edits<'_> {
         let k = kind(id);
         if creative {
             self.quiet = Some(reg().state(id).block);
-            // 冰箱的上半截：连着冷冻室一起不掉
-            if is(id, "FridgeBlock") && !is(id, "FreezerBlock") {
-                self.quiet = Some(reg().state(self.get(p + vec(DOWN))).block);
-            }
         }
-        // 森罗酒馆 BarrelBlock.playerWillDestroy：拆一格整个桶都拆了
-        if k == Kind::KtBarrel || k == Kind::KtChalk {
-            if k == Kind::KtBarrel { self.kt_barrel_remove(p, id, !creative) } else { self.kt_chalk_remove(p, id, !creative) }
-            self.flush();
-            self.quiet = None;
-            return;
+        if k == Kind::Mod
+            && let Some(b) = crate::behavior::of_state(id)
+        {
+            b.player_will_destroy(&mut crate::behavior::BlockCtx { e: self }, id, p, creative);
         }
         // 剪刀剪绊线：先解除再拆
         if k == Kind::Tripwire && tool.is_some_and(|t| t.name() == "shears") {
@@ -1227,15 +1197,11 @@ pub fn bed_blocked(get: &dyn Fn(IVec3) -> BlockId, head: IVec3) -> bool {
     solid(head + IVec3::Y) || solid(head - vec(f) + IVec3::Y)
 }
 
-/// 新告示牌的字。农夫乐事深色帆布（gray/purple/blue/brown/green/red/black）默认白字：立着、贴墙的只正面，吊着的两面。
+/// 新告示牌的字：模组的牌子可以一开始就是别的颜色。
 fn new_sign(id: BlockId) -> Box<Sign> {
     let mut s = Box::<Sign>::default();
-    let n = reg().block(id).name;
-    if n.contains("canvas_sign") && ["gray_", "purple_", "blue_", "brown_", "green_", "red_", "black_"].iter().any(|d| n.starts_with(d) && !n.starts_with("light_")) {
-        s.color[0] = 0;
-        if n.contains("hanging") {
-            s.color[1] = 0;
-        }
+    if let Some(style) = crate::behavior::sign_style(id) {
+        s.color = style.color;
     }
     s
 }

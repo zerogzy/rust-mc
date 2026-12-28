@@ -1,15 +1,16 @@
 # Point Blank 2.2.0 的素材 → 引擎用的文件。用法：python -I 导出.py <资源库\pointblank>
-# - assets/data/guns.bin：模型、动作、贴图、声音、物品图标（叠在 jar 上的文件，格式同 extra.bin）
-# - game/data/guns/{guns,recipes}.json、client/data/guns/{zh,en}.json：枪、配件、弹药的数据，打印机配方，文字
-# - world/src/guns.rs：物品表
+# 全写进 mods/pointblank：
+# - assets/、data/、src/resources.in：模型、动作、贴图、声音、物品图标、文字，普通配方、掉落表、标签
+# - tables/{guns,recipes}.json：枪、配件、弹药的数据，打印机配方；src/table.rs：物品表
 # 作者 vic4games，保留所有权利：只自己用，发布前必须拿到授权或换掉。
 # 没有现成图标的配件、弹药先用 geo 的 example 画好放在 图标\ 里（缺了会打印出命令）。
-import json, os, re, struct, sys, glob
+import json, os, re, shutil, sys, glob
 from PIL import Image
 import io
 SRC = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
+MOD = "../../mods/pointblank"
+NS = "pointblank"
 A = SRC + "/资源/assets/pointblank"
 D = SRC + "/资源/data/pointblank"
 J = SRC + "/反编译源码"
@@ -117,26 +118,26 @@ def display(name):
 def tex(p, quiet=False):
     p = p.removeprefix("pointblank:")
     f = f"{A}/{p}"
-    if os.path.exists(f): files["guns/" + p] = data(f)
+    if os.path.exists(f): files[p] = data(f)
     elif not quiet: print("没有贴图", p)
 models = [g["name"] for g in guns] + [a["name"] for a in att] + [a["name"] for a in ammo] + MISC[:3]
 shown = {}
 for n in models:
     f = f"{A}/geo/item/{n}.geo.json"
     if not os.path.exists(f): continue
-    files[f"guns/geo/{n}.json"] = mini(json.loads(text(f)))
+    files[f"geo/{n}.json"] = mini(json.loads(text(f)))
     tex(f"textures/item/{n}.png")
     shown[n] = display(n)
-for n in ("left_arm", "right_arm"): files[f"guns/geo/{n}.json"] = mini(json.loads(text(f"{A}/geo/item/{n}.geo.json")))
+for n in ("left_arm", "right_arm"): files[f"geo/{n}.json"] = mini(json.loads(text(f"{A}/geo/item/{n}.geo.json")))
 for n in BLOCKS:
-    files[f"guns/geo/{n}.json"] = mini(json.loads(text(f"{A}/geo/block/{n}.geo.json")))
+    files[f"geo/{n}.json"] = mini(json.loads(text(f"{A}/geo/block/{n}.geo.json")))
     tex(f"textures/block/{n}.png"); shown[n] = display(n)
-files["guns/anim/printer.json"] = mini(json.loads(text(A + "/animations/block/printer.animation.json")))
+files["animations/printer.json"] = mini(json.loads(text(A + "/animations/block/printer.animation.json")))
 for f in glob.glob(A + "/animations/item/*.json"):
     n = os.path.basename(f).split(".")[0]
-    files[f"guns/anim/{n}.json"] = mini(json.loads(text(f)))
-for f in glob.glob(A + "/animations/player/*.json"): files["guns/player/" + os.path.basename(f).split(".")[0] + ".json"] = mini(json.loads(text(f)))
-for f in glob.glob(A + "/geo/entity/shell_casing/*.json"): files["guns/geo/" + os.path.basename(f).split(".")[0] + ".json"] = mini(json.loads(text(f)))
+    files[f"animations/{n}.json"] = mini(json.loads(text(f)))
+for f in glob.glob(A + "/animations/player/*.json"): files["player_animations/" + os.path.basename(f).split(".")[0] + ".json"] = mini(json.loads(text(f)))
+for f in glob.glob(A + "/geo/entity/shell_casing/*.json"): files["geo/" + os.path.basename(f).split(".")[0] + ".json"] = mini(json.loads(text(f)))
 refs = set()
 def walk(o):
     if isinstance(o, dict): [walk(v) for v in o.values()]
@@ -151,26 +152,27 @@ sounds = json.loads(text(A + "/sounds.json"))
 ev = {}
 for k, v in sounds.items():
     f = v["sounds"][0]["name"].split(":")[-1]
-    files[f"sounds/guns/{f}.ogg"] = data(f"{A}/sounds/{f}.ogg")
-    ev["guns." + k] = {"sounds": ["guns/" + f]}
-files["gun_sounds.json"] = mini(ev)
+    files[f"sounds/{f}.ogg"] = data(f"{A}/sounds/{f}.ogg")
+    ev[k] = {"sounds": [f"{NS}:{f}"]}
+files["sounds.json"] = mini(ev)
 
 # ---- 图标 ----
 missing = []
 items = [(g["name"], "gun") for g in guns] + [(a["name"], "attachment") for a in att] + [(a["name"], "ammo") for a in ammo] + [(n, "misc") for n in MISC] + [(n, "block") for n in BLOCKS]
 def flat(n):
-    files[f"items/{n}.json"] = mini({"model": {"type": "model", "model": f"item/{n}"}})
-    files[f"models/item/{n}.json"] = mini({"parent": "item/generated", "textures": {"layer0": f"item/{n}"}})
+    files[f"items/{n}.json"] = mini({"model": {"type": "model", "model": f"{NS}:item/{n}"}})
+    # 图标和骨骼模型的贴图原来同名，图标放 icon 下
+    files[f"models/item/{n}.json"] = mini({"parent": "minecraft:item/generated", "textures": {"layer0": f"{NS}:item/icon/{n}"}})
 for n, kind in items:
     flat(n)
     for p in (f"{A}/textures/item/{n}.icon.png", f"图标/{n}.png", f"{A}/textures/item/{n}.png"):
         if os.path.exists(p) and (".icon" in p or "图标" in p or Image.open(p).size == (16, 16)):
-            files[f"textures/item/{n}.png"] = data(p); break
+            files[f"textures/item/icon/{n}.png"] = data(p); break
     else: missing.append(("block/" if kind == "block" else "item/") + n)
 if missing: print(f'先画图标：cargo run --release -p geo --example icon -- "{A}" "{os.path.abspath("图标")}" ' + " ".join(missing))
 for n in BLOCKS:
-    files[f"blockstates/{n}.json"] = mini({"variants": {"": {"model": f"block/{n}"}}})
-    files[f"models/block/{n}.json"] = mini({"textures": {"particle": "block/iron_block"}, "elements": []})
+    files[f"blockstates/{n}.json"] = mini({"variants": {"": {"model": f"{NS}:block/{n}"}}})
+    files[f"models/block/{n}.json"] = mini({"textures": {"particle": "minecraft:block/iron_block"}, "elements": []})
 
 # ---- 文字 ----
 zh, en = (json.loads(text(f"{A}/lang/{c}.json")) for c in ("zh_cn", "en_us"))
@@ -178,22 +180,30 @@ OWN = {"ammo50ae": ".50 AE", "grenade": "手榴弹", "workstation": "军火商�
 def name(n, l):
     for k in ("item", "block"):
         if f"{k}.pointblank.{n}" in l: return l[f"{k}.pointblank.{n}"]
-rows = []
+rows, names_of = [], []
 for n, kind in items:
     e = name(n, en) or n
     z = OWN.get(n) or name(n, zh) or e
     size = {"gun": 1, "attachment": 1, "ammo": 64, "misc": 64, "block": 64}[kind]
-    if kind != "block": rows.append((n, size, z, e))
-    else: files.setdefault("", b"") if False else None
-MORE = {"key.pointblack.interact": "使用可交互物", "message.pointblank.reload_requires_free_offhand": "腾出副手才能给这把武器换弹"}
+    if kind != "block": rows.append((n, size))
+    names_of.append((("block" if kind == "block" else "item") + f".{NS}.{n}", z, e))
+MORE = {"key.pointblank.draw_back": "拔出/收起背上的枪", "key.pointblank.draw_belt": "拔出/收起腰上的枪", "key.pointblack.interact": "使用可交互物", "message.pointblank.reload_requires_free_offhand": "腾出副手才能给这把武器换弹"}
 for l, f in ((zh, "zh"), (en, "en")):
     t = {k: v for k, v in en.items() if k.startswith(("label.", "message.", "description.", "key."))}
     if f == "zh": t |= {k: v for k, v in zh.items() if k in t} | MORE
-    t["itemGroup.guns"] = {"zh": "枪械", "en": "Guns"}[f]
-    open(f"{ENG}/client/data/guns/{f}.json", "wb").write(json.dumps(t, ensure_ascii=False, indent=0).encode()) if os.path.isdir(f"{ENG}/client/data/guns") else None
-s = ["//! 枪械模组（Point Blank）的物品表：tools\\枪械导出\\导出.py 生成，别手改。", "", "/// (名字, 一格最多几个, 中文名, 英文名)", "#[rustfmt::skip]", "pub const ITEMS: &[(&str, u8, &str, &str)] = &["]
-s += [f"    ({json.dumps(n)}, {c}, {json.dumps(z, ensure_ascii=False)}, {json.dumps(e, ensure_ascii=False)})," for n, c, z, e in rows] + ["];", ""]
-open(ENG + "/world/src/guns.rs", "w", encoding="utf8", newline="\n").write("\n".join(s))
+    t[f"itemGroup.{NS}.items"] = {"zh": "枪械", "en": "Guns"}[f]
+    t[f"key.category.{NS}.main"] = "Point Blank"
+    if f == "en": t |= {"key.pointblank.draw_back": "Draw/Holster Back Gun", "key.pointblank.draw_belt": "Draw/Holster Belt Gun"}
+    # 说明文字拼一行用的（原模组在代码里拼）
+    sep = {"zh": "、", "en": ", "}[f]
+    t |= {"tooltip.pointblank.pair": "%s: %s", "tooltip.pointblank.none": "", "tooltip.pointblank.round": "§o  %s", "tooltip.pointblank.italic": "§o%s", "tooltip.pointblank.title": "%s:", "tooltip.pointblank.feature": "%s %s"}
+    t |= {f"tooltip.pointblank.list{n}": "  " + sep.join(["%s"] * n) for n in range(1, 5)}
+    t["pointblank.printing"] = {"zh": "武器打印机", "en": "Weapon Printer"}[f]
+    t |= {k: {"zh": z, "en": e}[f] for k, z, e in names_of}
+    files[f"lang/{dict(zh='zh_cn', en='en_us')[f]}.json"] = mini(t)
+s = ["//! 枪械模组（Point Blank）的物品表：tools\\枪械导出\\导出.py 生成，别手改。", "", "/// (名字, 一格最多几个)", "#[rustfmt::skip]", "pub const ITEMS: &[(&str, u8)] = &["]
+s += [f"    ({json.dumps(n)}, {c})," for n, c in rows] + ["];", ""]
+open(MOD + "/src/table.rs", "w", encoding="utf8", newline="\n").write("\n".join(s))
 
 # ---- 打印机配方 ----
 made, plain = {}, {}
@@ -204,11 +214,32 @@ for f in sorted(glob.glob(D + "/recipe/*.json")):
         made[what(r["result"])] = dict(count=r["result"].get("count", 1), need=[[what(i), i.get("count", 1)] for i in r["ingredients"]])
     else: plain[n] = r
 print("没有打印配方的：", [n for n, k in items if n not in made and k != "misc"])
-print("普通配方：", json.dumps(plain))
-os.makedirs(ENG + "/game/data/guns", exist_ok=True)
-open(ENG + "/game/data/guns/guns.json", "wb").write(mini(dict(guns=guns, attachments=att, ammo=ammo, display=shown)))
-open(ENG + "/game/data/guns/recipes.json", "wb").write(mini(made))
-o = bytearray(struct.pack("<H", len(files)))
-for k, v in files.items(): o += struct.pack("<H", len(k.encode())) + k.encode() + struct.pack("<I", len(v)) + v
-open(ENG + "/assets/data/guns.bin", "wb").write(o)
-print("枪", len(guns), "配件", len(att), "弹药", len(ammo), "文件", len(files), "字节", len(o))
+os.makedirs(MOD + "/tables", exist_ok=True)
+open(MOD + "/tables/guns.json", "wb").write(mini(dict(guns=guns, attachments=att, ammo=ammo, display=shown)))
+open(MOD + "/tables/recipes.json", "wb").write(mini(made))
+
+# ---- 普通配方（换成 26.3 的写法）、掉落表、标签 ----
+def one(i):
+    if isinstance(i, list): return [one(x) for x in i]
+    if isinstance(i, str): return i
+    return "#" + i["tag"].replace("forge:", "c:") if "tag" in i else i.get("item") or i["id"]
+out = {f"assets/{NS}/{k}": v for k, v in files.items()}
+for n, r in plain.items():
+    r = dict(r)
+    if "key" in r: r["key"] = {k: one(v) for k, v in r["key"].items()}
+    if "ingredients" in r: r["ingredients"] = [one(v) for v in r["ingredients"]]
+    if "ingredient" in r: r["ingredient"] = one(r["ingredient"])
+    if isinstance(r["result"], str): r["result"] = {"id": r["result"]}
+    if "item" in r["result"]: r["result"]["id"] = r["result"].pop("item")
+    out[f"data/{NS}/recipe/{n}.json"] = json.dumps(r, indent=1).encode()
+for n in BLOCKS:
+    pool = {"rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{NS}:{n}"}], "conditions": [{"condition": "minecraft:survives_explosion"}]}
+    out[f"data/{NS}/loot_table/blocks/{n}.json"] = json.dumps({"type": "minecraft:block", "pools": [pool]}, indent=1).encode()
+out["data/minecraft/tags/block/mineable/pickaxe.json"] = json.dumps({"values": [f"{NS}:{n}" for n in BLOCKS]}, indent=1).encode()
+for d in ("assets", "data"): shutil.rmtree(f"{MOD}/{d}", ignore_errors=True)
+for k, v in out.items():
+    os.makedirs(os.path.dirname(f"{MOD}/{k}"), exist_ok=True)
+    open(f"{MOD}/{k}", "wb").write(v)
+with open(f"{MOD}/src/resources.in", "w", encoding="utf8", newline="\n") as f:
+    f.write("[\n" + "".join(f'    ("{k}", include_bytes!("../{k}")),\n' for k in sorted(out)) + "]\n")
+print("枪", len(guns), "配件", len(att), "弹药", len(ammo), "文件", len(out), "配方", sorted(plain))

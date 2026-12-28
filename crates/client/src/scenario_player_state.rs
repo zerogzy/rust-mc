@@ -7,7 +7,7 @@ use crate::replica::{Local, Replica};
 use crate::testkit::Flat;
 use glam::DVec3;
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
-use protocol::game::login::ClientboundLogin;
+use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
 use protocol::{Component, GameProfile};
 use server::sync::entity::{Class, wire};
 use sim::effect::EffectFlags;
@@ -122,14 +122,23 @@ fn 进来时的模式() {
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator)),
+        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), true),
         online_mode: false,
         enforces_secure_chat: false,
     };
+    assert_eq!(r.replica.flat(), None, "没有 login 就是服务端没说");
     r.local.server.players[0].connection.send(login).unwrap();
     crate::replica::deliver(&mut r.local.connection, &mut r.replica);
     r.local.shadow(&mut r.shadow, &mut r.replica);
     assert_eq!(r.shadow.player.mode, GameMode::Spectator);
+    // 天空和雾要用的「是不是超平坦」：进来时说的，重生时再说一遍（`ClientPacketListener.{handleLogin,handleRespawn}`）
+    assert_eq!(r.replica.flat(), Some(true));
+    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), false), data_to_keep: 0 };
+    r.local.server.players[0].connection.send(again).unwrap();
+    crate::replica::deliver(&mut r.local.connection, &mut r.replica);
+    assert_eq!(r.replica.flat(), Some(false));
+    r.local.shadow(&mut r.shadow, &mut r.replica);
+    assert_eq!(r.shadow.player.mode, GameMode::Survival, "重生包里别的照旧有人认");
 }
 
 // commands-admin / 管理员 / 把新等级告诉本人（客户端这一半）

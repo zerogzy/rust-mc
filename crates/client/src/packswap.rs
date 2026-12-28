@@ -113,11 +113,14 @@ impl Looks {
             entities::sprite_names(),
             crate::weather::textures(),
             crate::things::textures(),
-            crate::home::draw::textures(),
             crate::iewire::textures(),
             crate::iedyn::textures(),
         ]
         .concat();
+        if let Some(t) = crate::hooks::shared().ext::<modapi::client::baked::WorldTextures>() {
+            let new: Vec<String> = t.names().iter().filter(|n| !extra.iter().any(|e| e == *n)).map(|n| n.to_string()).collect();
+            extra.extend(new);
+        }
         // 命令放的粒子（mod-effects-particles D10）
         let defs = particles::definitions(jar, &crate::hooks::shared());
         extra.extend(particles::textures(&defs, &extra));

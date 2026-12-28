@@ -101,12 +101,8 @@ pub struct Game {
     /// 开着的背包界面。
     /// 等界面取走的声音、虚影、提示。
     pub ui_out: Vec<crate::menu::UiOut>,
-    /// 玩家的名字（寄包裹时写在上面）。
-    pub who: String,
-    /// 动作当场给出的表现，等本地一侧取走；没取的并进这一刻的 [`crate::Ticked::guns`]。
+    /// 动作当场给出的表现，等本地一侧取走；没取的和这一刻的一起发。
     pub shows: Vec<crate::Show>,
-    /// 飞着的火箭、枪瞄没瞄着（openspec 变更 game-mods）。不存档。
-    pub arms: crate::guns::Arms,
     /// 身上的护甲（openspec 变更 game-tick D5）。
     pub gear: crate::gear::Gear,
     /// 骑着的时候空格按了几刻。
@@ -165,9 +161,7 @@ impl Game {
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
             ui_out: Vec::new(),
-            who: String::new(),
             shows: Vec::new(),
-            arms: Default::default(),
             past: Default::default(),
             gear: Default::default(),
             charge: 0,

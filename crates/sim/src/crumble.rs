@@ -129,7 +129,7 @@ impl Edits<'_> {
                 }
             }
             _ if self.survives(id, p) => {}
-            How::Soil => self.set(p, crate::food::fd::soil(id)),
+            How::Soil => self.set(p, world::DIRT),
             _ => self.destroy(p, id, None, true),
         }
         true

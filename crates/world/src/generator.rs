@@ -27,7 +27,24 @@ use std::sync::{Arc, OnceLock};
 
 /// 生成地形的东西。必须写的只有生成一列和取一片地面，其余有默认实现。
 /// 会在好几个后台线程上同时被调用，同一个位置每次都要给一样的结果。
+/// 生成器留着的一种中间结果：算过几个、现在留着几个、占多少字节。查有没有反复重算用。
+#[derive(Clone, Copy, Debug)]
+pub struct Work {
+    pub name: &'static str,
+    pub made: u64,
+    pub held: usize,
+    pub bytes: usize,
+}
+
 pub trait ChunkGenerator: Send + Sync {
+    /// 现在同时在几处加载、各到几列远：留的中间结果照它放大缩小。不影响生成出来的东西。
+    fn crowd(&self, _places: usize, _radius: i32) {}
+
+    /// 留着的各种中间结果（[`Work`]）；没有是空的。
+    fn work(&self) -> Vec<Work> {
+        Vec::new()
+    }
+
     /// 生成一列（区块坐标），高度必须是维度类型的高度。`open` = 已经挖到附近的区段（按位）。None = 数据还没到，过一会儿再来。
     fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>>;
 
@@ -144,6 +161,11 @@ pub trait ChunkGenerator: Send + Sync {
     /// [`Self::column`] 给的是没结构的；一列第一次生成时把这里的差别当改动记下。None = 这一列碰不到结构。
     fn structures(&self, _cx: i32, _cz: i32) -> Option<Baked> {
         None
+    }
+
+    /// 碰到这一列、在自己的范围里换掉群系生成名单的结构（openspec 变更 vanilla-biome-spawns，design.md D7）。
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> Vec<crate::biome::SpawnBox> {
+        Vec::new()
     }
 
     /// 现在启用的结构集（记进 `generated.json`）。

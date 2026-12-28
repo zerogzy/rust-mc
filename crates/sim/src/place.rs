@@ -179,8 +179,6 @@ pub struct Edits<'a> {
     pub(crate) blast: Option<f32>,
     /// 创造模式拆两格的方块：另一半不掉东西。
     pub quiet: Option<u16>,
-    /// 放方块的人在潜行（森罗酒馆黑板潜行放不拼大块）。
-    pub placer_shift: bool,
     /// 放方块时那一下（探照灯放下时看朝向）。
     pub placer_use: Option<Use>,
     /// 正在拆多方块（拆的时候换掉别的格子不再连锁）。
@@ -223,9 +221,31 @@ impl View for Edits<'_> {
     fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
         self.world.climate(x, z)
     }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.world.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.world.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.world.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.world.is_biome(p, name)
     }
+}
+
+/// 从座位上下来站哪：前、右、左、后，哪边有地方站就去哪。
+pub fn stand_up(get: &dyn Fn(IVec3) -> BlockId, seat: IVec3, f: usize, fits: &dyn Fn(DVec3) -> bool) -> Option<DVec3> {
+    for d in [f, cw(f), ccw(f), opposite(f)] {
+        let q = seat + vec(d);
+        let floor = reg().collision(get(q)).iter().map(|b| b[4]).fold(0.0f32, f32::max) as f64;
+        let v = q.as_dvec3() + DVec3::new(0.5, floor, 0.5);
+        if floor < 1.0 && fits(v) {
+            return Some(v + DVec3::Y * 0.01);
+        }
+    }
+    None
 }
 
 pub(crate) fn is(id: BlockId, class: &str) -> bool {
@@ -361,8 +381,6 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
     if b.is("GrowingPlantBlock") {
         Some(if b.name.starts_with("kelp") {
             ("kelp", "kelp_plant", UP)
-        } else if b.name.starts_with("wild_grapevine") {
-            ("wild_grapevine", "wild_grapevine_plant", DOWN)
         } else {
             ("cave_vines", "cave_vines_plant", DOWN)
         })
@@ -373,7 +391,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -523,11 +541,6 @@ impl<'a> Edits<'a> {
         let modded = crate::behavior::any() && [was, id].iter().any(|&s| crate::level::kind(s) == crate::level::Kind::Mod || crate::behavior::overridden(s, u32::MAX));
         if modded && !stays {
             return;
-        }
-        // HangingTomatoBlock：吊着的番茄没了，绳子留下
-        if named(was, "tomatoes_on_rope") && !reg().same_block(was, id) && (id == AIR || reg().state(id).water()) {
-            let rope = self.rope_state(base("rope"), p, false);
-            self.put(p, rope);
         }
         self.shapes(p, modded.then_some(id));
     }
@@ -817,17 +830,19 @@ impl<'a> Edits<'a> {
     // ---------------- 站不站得住（canSurvive） ----------------
 
     pub fn survives(&self, id: BlockId, p: IVec3) -> bool {
-        if crate::furniture::shape::form(id) != crate::furniture::shape::Form::None {
-            return self.home_survives(id, p);
-        }
         let r = reg();
         let b = r.block(id);
         let below = p + vec(DOWN);
         let under = self.get(below);
         let back = |d: usize| p + vec(opposite(d));
         let solid = |q: BlockId| tag(q, "blocks_motion");
+        if crate::behavior::any()
+            && let Some(v) = self.mod_survives(id, p)
+        {
+            return v;
+        }
         for c in b.class.split('>') {
-            if let Some(v) = self.fd_survives(c, id, p) {
+            if let Some(v) = self.kc_survives(c, id, p) {
                 return v;
             }
             return match c {
@@ -925,8 +940,7 @@ impl<'a> Edits<'a> {
                     if head == "kelp" && (tag(a, "cannot_support_kelp") || !self.water_at(p)) {
                         return false;
                     }
-                    // 野葡萄藤（WildGrapevineBlock.canAttachTo）：树叶下面也挂得住
-                    named(a, head) || named(a, body) || self.sturdy(q, g, Support::Full) || head == "wild_grapevine" && tag(a, "leaves")
+                    named(a, head) || named(a, body) || self.sturdy(q, g, Support::Full)
                 }
                 "HangingMossBlock" => self.attach(p, UP) || r.same_block(self.get(p + vec(UP)), id),
                 "HangingRootsBlock" => self.sturdy(p + vec(UP), DOWN, Support::Full),
@@ -998,10 +1012,7 @@ impl<'a> Edits<'a> {
 
     /// 原版和老模块的 [`Self::update_shape`]；模组子类的 `super.updateShape` 也走这里。
     pub(crate) fn vanilla_shape(&self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if let Some(s) = self.home_shape(id, p, d, n) {
-            return s;
-        }
-        if let Some(s) = self.fd_shape(id, p, d, n) {
+        if let Some(s) = self.kc_shape(id, p, d, n) {
             return s;
         }
         // 杆子：连接属性按周围重算
@@ -1149,7 +1160,7 @@ impl<'a> Edits<'a> {
                 }
                 "BambooSaplingBlock" if d == UP && named(n, "bamboo") => return base("bamboo"),
                 "BambooStalkBlock" if d == UP && r.same_block(n, id) && num(n, "age") > num(id, "age") => return with(id, "age", "1"),
-                "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { crate::food::fd::soil(id) } else { id },
+                "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { world::DIRT } else { id },
                 // 门牌、火把、梯子、花草……：靠着的东西没了就掉。
                 "Block" => return if self.survives(id, p) { id } else { AIR },
                 _ => {}
@@ -1230,10 +1241,7 @@ impl<'a> Edits<'a> {
         // 放在水源里：能含水的就含水
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
-        if let Some(s) = self.home_placement(id, c) {
-            return s;
-        }
-        if let Some(s) = self.fd_placement(id, c) {
+        if let Some(s) = self.kc_placement(id, c) {
             return s;
         }
         // 沉浸工程：PlacementLimitation 定朝向；变压器、电流表要上面有地方放占位格
@@ -1266,7 +1274,7 @@ impl<'a> Edits<'a> {
                     face(id, front)
                 }
                 "AbstractFurnaceBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock" | "CopperGolemStatueBlock" | "DiodeBlock" | "EnderChestBlock" | "GlazedTerracottaBlock"
-                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" => face(id, back),
+                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" => face(id, back),
                 "SkullBlock" => with(id, "rotation", segment(c.u.yaw)),
                 "WallSkullBlock" => {
                     let d = look.iter().copied().find(|&d| horizontal(d) && !self.replaceable(self.get(p + vec(d)), c))?;
@@ -1466,7 +1474,7 @@ impl<'a> Edits<'a> {
                     if self.survives(id, p) {
                         id
                     } else {
-                        crate::food::fd::soil(id)
+                        world::DIRT
                     }
                 }
                 "RedstoneWireBlock" => self.wire_state(Self::wire_cross(), p),
@@ -1543,7 +1551,6 @@ impl<'a> Edits<'a> {
         if self.lv.hooks.has::<crate::hooks::PlaceBlock>() {
             return self.place_hooked(p, state, u, who);
         }
-        self.placer_shift = u.shift;
         self.placer_use = Some(u);
         let r = self.put_placed(p, state);
         self.placer_use = None;
@@ -1589,7 +1596,6 @@ impl<'a> Edits<'a> {
             for &(q, was, _) in snap {
                 self.put(q, was);
             }
-            self.placer_shift = u.shift;
             self.placer_use = Some(u);
             let r = self.put_placed(p, now);
             self.placer_use = None;
@@ -1607,7 +1613,6 @@ impl<'a> Edits<'a> {
     /// BlockItem.useOn：把手里的方块放下去。`player` = 玩家碰撞箱。成功返回 (位置, 状态)。
     pub fn place(&mut self, item: BlockId, u: Use, player: &Aabb) -> Option<(IVec3, BlockId)> {
         let (p, state) = self.plan(item, u, player)?;
-        self.placer_shift = u.shift;
         self.placer_use = Some(u);
         let r = self.put_placed(p, state);
         self.placer_use = None;
@@ -1646,10 +1651,6 @@ impl<'a> Edits<'a> {
             }
         } else if b.is("KcShawarmaSpitBlock") {
             self.set(p + vec(UP), with(state, "half", "upper"));
-        } else if b.is("KtBarrelBlock") {
-            self.kt_barrel_placed(p, state);
-        } else if b.is("KtStepladderBlock") || b.is("KtSandwichBoardBlock") || b.is("KtPendantLampBlock") || b.is("KtChalkboardBlock") || b.is("KtBarStoolBlock") {
-            self.kt_deco_placed(p, state);
         } else if b.is("KcEightImmortalsTableBlock") {
             self.place_eight(p, state);
         } else if b.is("KcRiceCropBlock") {
@@ -1668,8 +1669,6 @@ impl<'a> Edits<'a> {
             self.post_placed(p, state);
         } else if crate::level::kind(state) == crate::level::Kind::Mod {
             self.mod_placed_by(p);
-        } else {
-            self.home_rest(p, state);
         }
         // 原版类的子类重写了 setPlacedBy：原版那一份（门的上半……）上面已经做了，再调它的
         if crate::behavior::overridden(state, crate::behavior::over::PLACED_BY) {
@@ -1729,31 +1728,15 @@ impl<'a> Edits<'a> {
                 }
             }
         }
-        // 农夫乐事的绳子（RopeItem.updatePlacementContext）：点在绳子上就接到最底下（潜行时往点的那面接）
-        if named(item, "rope") && named(self.get(u.pos), "rope") {
-            let d = if u.shift { u.face } else { DOWN };
-            let mut q = u.pos + vec(d);
-            loop {
-                if q.y < self.height.min_y() {
+        // 模组的方块物品改放的地方（BlockItem.updatePlacementContext）
+        if let Some(b) = crate::item_behavior::of(item) {
+            let hit = crate::behavior::Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
+            let (q, d) = b.update_placement_context(&crate::behavior::BlockView { v: &*self }, &hit, u.shift, (c.pos, u.face))?;
+            if q != c.pos {
+                if !self.height.contains(q.y) || !self.replaceable(self.get(q), &c) {
                     return None;
                 }
-                let s = self.get(q);
-                if !named(s, "rope") {
-                    let f = r.state(s).fluid;
-                    if f != 0 && !r.state(s).water() {
-                        return None;
-                    }
-                    if !self.replaceable(s, &c) {
-                        return None;
-                    }
-                    c.pos = q;
-                    c.u.face = d;
-                    break;
-                }
-                if d != DOWN {
-                    return None;
-                }
-                q += vec(d);
+                (c.pos, c.u.face, c.replace_clicked) = (q, d, true);
             }
         }
         // 精妙背包：背包不是方块物品，直接拿方块状态来放
@@ -2058,24 +2041,6 @@ mod tests {
         assert_eq!(s.prop([6, 10, 5], "shape"), "south_west", "{}", s.name([6, 10, 5]));
     }
 
-    /// 玉米乐事：长满的玉米下半截骨粉催出上半截；上半截站得住，下半截没了它也站不住。
-    #[test]
-    fn corn_grows_upper() {
-        let r = reg();
-        let mut s = Sim::new();
-        s.0.insert(IVec3::new(0, 10, 0), r.default_of("farmland").unwrap());
-        let corn = r.with(r.default_of("corn_crop").unwrap(), "age", "7");
-        s.0.insert(IVec3::new(0, 11, 0), corn);
-        assert!(s.edit(|e| e.survives(corn, IVec3::new(0, 11, 0))));
-        assert!(s.edit(|e| e.bone_meal_on(IVec3::new(0, 11, 0))));
-        let top = s.get(IVec3::new(0, 12, 0));
-        assert_eq!(r.block(top).name, "corn_crop", "{}", s.name([0, 12, 0]));
-        assert!(r.is(top, "upper", "true"));
-        assert!(s.edit(|e| e.survives(top, IVec3::new(0, 12, 0))));
-        s.0.insert(IVec3::new(0, 11, 0), AIR);
-        assert!(!s.edit(|e| e.survives(top, IVec3::new(0, 12, 0))));
-    }
-
     /// 每种物品都在平地、墙面、天花板上放一遍：不能崩，不能放出站不住的东西。
     #[test]
     fn every_item_places() {
@@ -2090,17 +2055,14 @@ mod tests {
                     let mut s = Sim::new();
                     s.0.insert(IVec3::new(0, y, 0), r.default_of(ground).unwrap());
                     let water = r.default_of("water").unwrap();
-                    // 水稻、野生稻种在水源里
-                    if ["kelp", "seagrass", "rice", "wild_rice", "rice_crop"].contains(&name) {
+                    // 稻子种在水源里
+                    if ["kelp", "seagrass", "rice_crop"].contains(&name) {
                         s.0.insert(IVec3::new(0, y + 1, 0), water);
                     }
                     if ["sugar_cane", "lily_pad", "frogspawn"].contains(&name) {
                         for q in [[1, y, 0], [0, y - 1, 1]] {
                             s.0.insert(IVec3::from(q), water);
                         }
-                    }
-                    if name == "frying_pan" {
-                        s.0.insert(IVec3::new(0, y, 0), r.default_of("light_stove").unwrap());
                     }
                     if ["lily_pad", "frogspawn"].contains(&name) {
                         s.0.insert(IVec3::new(0, y, 0), water);

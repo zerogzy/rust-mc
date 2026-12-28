@@ -34,8 +34,7 @@ const HIDDEN: i32 = 1 << 5;
 const POSE: i32 = 6;
 const MODE: i32 = 8;
 const SCOPE: i32 = 10;
-const SHAKE: i32 = 12;
-const THROW: i32 = 14;
+const HOLD: i32 = 12;
 
 /// 两边自己往前走一刻。和真的对不上的那一刻服务端会重发。
 pub fn coast(items: &mut Items) {
@@ -58,8 +57,7 @@ impl Player {
             | (self.pose as i32) << POSE
             | (self.mode as i32) << MODE
             | (self.scoping as i32 & 3) << SCOPE
-            | (self.shaking as i32 & 3) << SHAKE
-            | (self.throwing as i32 & 3) << THROW
+            | (self.holding as i32 & 3) << HOLD
     }
 
     pub fn shown(&self) -> Items {
@@ -83,7 +81,7 @@ impl Player {
             1 => GameMode::Creative,
             _ => GameMode::Spectator,
         };
-        (self.scoping, self.shaking, self.throwing) = (two(SCOPE) as u8, two(SHAKE) as u8, two(THROW) as u8);
+        (self.scoping, self.holding) = (two(SCOPE) as u8, two(HOLD) as u8);
         self.vitals.hurt_time = items[item::HURT];
         let death = items[item::DEATH];
         self.vitals.dead = (death > 0).then(String::new);

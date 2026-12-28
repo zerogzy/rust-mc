@@ -257,13 +257,14 @@ fn starts_without_carryon_jar() {
         assert_eq!(std::fs::read_dir(dir.path()).expect("读临时模组目录").count(), 0, "前提：模组目录是空的");
         let rules = RulesDir::new();
         let log = world::log::Capture::start();
-        // 照 hooks::load：模组列表用游戏的全部模组（里面有 carryon），模组目录换成空的
-        let ids: Vec<&str> = modlist::selected(None).expect("游戏的模组列表").iter().map(|m| m.id).collect();
+        // 照 hooks::load：带 `--mods carryon` 启动（默认不装），模组目录换成空的
+        let only: Option<&[&str]> = Some(&["carryon"]);
+        let ids: Vec<&str> = modlist::selected(only).expect("游戏的模组列表").iter().map(|m| m.id).collect();
         assert!(ids.contains(&"carryon"), "前提：模组列表里有 carryon：{ids:?}");
         let mut jars = modjar::Jars::scan(dir.path()).unwrap_or_else(|e| panic!("扫空的模组目录应成功：{e}"));
         jars.check(&ids, &[]);
         modjar::install(jars).unwrap_or_else(|e| panic!("装模组 jar 表应成功：{e}"));
-        let hooks = modlist::start(None, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("模组目录是空的时启动应成功，结果报错：{e}"));
+        let hooks = modlist::start(only, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("模组目录是空的时启动应成功，结果报错：{e}"));
         modjar::get().warn_wanted(hooks.jar_resources());
         assert!(hooks.has_mod("carryon"), "启动后模组列表里应有 carryon");
         assert!(

@@ -420,6 +420,7 @@ fn category(name: &str) -> &'static str {
         "player_info_update" | "player_info_remove" | "tab_list" => "玩家列表",
         "system_chat" | "player_chat" | "disguised_chat" => "聊天和系统消息",
         "sound" | "sound_entity" | "level_particles" | "level_event" | "show" | "explode" => "声音和粒子",
+        "waypoint" | "waypoint_moves" => "定位栏",
         _ => "时间、保活和其他",
     }
 }

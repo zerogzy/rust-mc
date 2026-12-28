@@ -21,12 +21,7 @@ pub fn armor_slot(id: BlockId) -> Option<usize> {
     sim::armor::armor(id).map(|a| a.slot)
 }
 
-/// 森罗酒馆的彩灯串（StringLightsBlockItem.getEquipmentSlot = CHEST：能放进胸甲格，右键还是放方块）。
-pub fn string_lights(id: BlockId) -> bool {
-    sim::item::name(id).starts_with("string_lights_")
-}
-
 /// 能穿进第 k 个盔甲格。
 pub fn fits_armor(k: usize, id: BlockId) -> bool {
-    armor_slot(id) == Some(k) || k == 2 && string_lights(id)
+    armor_slot(id) == Some(k)
 }

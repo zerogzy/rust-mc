@@ -37,7 +37,7 @@ struct Boot {
     log: Vec<String>,
 }
 
-/// 模组目录里只有 [`JAR`]，按默认的模组列表启动；一个进程只做一次。
+/// 模组目录里只有 [`JAR`]，照 `--mods carryon` 启动（默认不装）；一个进程只做一次。
 fn boot() -> &'static Boot {
     static DONE: OnceLock<Result<Boot, String>> = OnceLock::new();
     let jar = jar_path();
@@ -46,7 +46,7 @@ fn boot() -> &'static Boot {
         let (mods, rules) = (RulesDir::new(), RulesDir::new());
         std::fs::copy(&jar, mods.path().join(JAR)).map_err(|e| format!("复制 {} 失败：{e}", jar.display()))?;
         let log = world::log::Capture::start();
-        let hooks = modload::load(mods.path(), rules.path(), None, &modload::Java::default(), &[]).map_err(|e| format!("启动失败：{e}"))?;
+        let hooks = modload::load(mods.path(), rules.path(), Some(&["carryon"]), &modload::Java::default(), &[]).map_err(|e| format!("启动失败：{e}"))?;
         Ok(Boot { hooks, log: log.lines() })
     });
     r.as_ref().unwrap_or_else(|e| panic!("{e}"))

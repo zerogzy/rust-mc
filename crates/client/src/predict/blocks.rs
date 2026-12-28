@@ -37,6 +37,21 @@ impl Blocks for Chunks {
     }
 }
 
+/// 服务器那边的方块：自己先改了、还没确认的格子照服务器说的。
+pub struct Confirmed<'a>(pub &'a Chunks);
+
+impl Blocks for Confirmed<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.pending.known([x, y, z]).unwrap_or_else(|| Chunks::block(self.0, [x, y, z]))
+    }
+    fn column_loaded(&self, x: i32, z: i32) -> bool {
+        self.0.column_loaded(x, z)
+    }
+    fn height(&self) -> LevelHeight {
+        Blocks::height(self.0)
+    }
+}
+
 impl EditWorld for Chunks {
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         list.iter().fold(false, |any, &(p, id)| self.predict(p, id) | any)
@@ -142,7 +157,7 @@ impl Predictor {
     fn begin(&mut self, p: &mut Player, inv: &Inventory, w: &mut Chunks, b: &mut Beasts) -> bool {
         let (mut me, mut inv) = (p.clone(), self.overlay(inv));
         let busy = self.hands.begin(&mut me, &mut inv, w, &mut self.scratch, b);
-        (p.scoping, p.shaking, p.throwing) = (me.scoping, me.shaking, me.throwing);
+        (p.scoping, p.holding, p.held_for) = (me.scoping, me.holding, me.held_for);
         p.vitals.using = self.hands.eating.is_some() || self.hands.scoping.is_some();
         self.discard();
         busy

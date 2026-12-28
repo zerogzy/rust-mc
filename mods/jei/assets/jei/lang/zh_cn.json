@@ -1,6 +1,5 @@
 {
 "jei.crafting":"合成","jei.stonecutting":"切石","jei.smelting":"烧炼","jei.smoking":"烟熏","jei.blasting":"高炉","jei.campfire":"营火烹饪","jei.compost":"堆肥","jei.smelting_fuel":"烧炼燃料","jei.smoking_fuel":"烟熏燃料","jei.blasting_fuel":"熔炼燃料","jei.anvil":"铁砧",
-  "jei.printing": "武器打印机",
 "jei.seconds":"%s秒","jei.count":"烧炼%s个物品","jei.chance":"概率：%s%%",
 "jei.show":"显示配方","jei.show_all":"点击显示全部配方","jei.delete":"点击以删除","jei.transfer":"转移物品","jei.shapeless":"无序配方",
 "jei.missing":"缺少物品","jei.full":"物品栏已满。","jei.too_large":"配方太大，无法在2x2玩家合成方格中合成。",

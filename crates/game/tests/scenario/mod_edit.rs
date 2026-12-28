@@ -86,3 +86,96 @@ fn writes_back_armor_and_carried() {
     run(vec![step], &mut inv);
     assert_eq!((inv.armor[2], inv.carried), (None, Stack::named("stone", 2)));
 }
+
+/// mod-events / 模组连着生物一起改 / 让生物掉血再接着做
+#[test]
+fn edits_mobs_along_with_the_world() {
+    use sim::mob::{Kind, Mobs};
+    let hooks = Arc::new(sim::hooks::build(&[], &Default::default()).unwrap());
+    let mut g = game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    g.lv.set_hooks(hooks.clone());
+    g.mobs.set_hooks(hooks);
+    let mut w = Flat::default();
+    let id = g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 5.5), false, false);
+    g.inv.items[0] = Stack::named("stone", 3);
+    let seen: Arc<Mutex<Vec<BlockId>>> = Arc::default();
+    let after = seen.clone();
+    let step = Cmd::edit_mobs(move |cx| {
+        assert!(cx.bbox_seen(id, 0.0).is_none(), "没说时刻的按现在算");
+        let m = cx.mobs.get_mut(id).expect("看得到生物");
+        m.health -= 4.0;
+        cx.edits.set(AT, STONE);
+        cx.items.slots[0] = None;
+        let after = after.clone();
+        cx.cmds.push(Cmd::edit(move |cx| after.lock().unwrap().push(cx.edits.get(AT))));
+    });
+    g.lv.asks.push(step);
+    let before = g.mobs.get(id).unwrap().health;
+    g.tick(&mut w, &mut game::NoHost::default());
+    assert_eq!(g.mobs.get(id).map(|m| m.health), Some(before - 4.0));
+    assert_eq!((w.block(AT.x, AT.y, AT.z), g.inv.items[0]), (STONE, None));
+    assert_eq!(*seen.lock().unwrap(), [STONE], "接着执行的看得到改过的世界");
+}
+
+/// mod-events / 模组连着生物一起改 / 世界停着不走
+#[test]
+fn level_tick_stops_with_the_world() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static TICKS: AtomicU32 = AtomicU32::new(0);
+    static COUNTS: sim::hooks::ModDef = sim::hooks::ModDef {
+        id: "rmc_test_level_tick",
+        deps: &[],
+        init: |r| {
+            r.on_level_tick(|_| {
+                TICKS.fetch_add(1, Ordering::Relaxed);
+            });
+        },
+    };
+    let mut g = game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    g.lv.set_hooks(Arc::new(sim::hooks::build(&[&COUNTS], &Default::default()).unwrap()));
+    let mut w = Flat::default();
+    let mut two = |g: &mut game::Game| (0..2).for_each(|_| drop(g.tick(&mut w, &mut game::NoHost::default())));
+    two(&mut g);
+    assert_eq!(TICKS.load(Ordering::Relaxed), 2);
+    g.lv.tick.set_frozen(true);
+    two(&mut g);
+    assert_eq!(TICKS.load(Ordering::Relaxed), 2, "停着不调");
+}
+
+/// mod-events / 模组打得到玩家 / 模组的子弹
+#[test]
+fn a_mod_shoots_a_player() {
+    use game::{NoHost, Someone};
+    use sim::commands::Me;
+    use sim::gamerules::Rule;
+    // (规则, 伤害, 剩多少血)
+    for (pvp, damage, left) in [(true, 6.0, 14.0), (false, 6.0, 20.0), (true, 100.0, 0.0)] {
+        let mut g = game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        g.lv.set_hooks(Arc::new(sim::hooks::build(&[], &Default::default()).unwrap()));
+        g.lv.game_rules.set(Rule::PVP, pvp as i32);
+        g.set_me(Me::new("甲", 1));
+        let mut yi = Someone::new(Me::new("乙", 2), GameMode::Survival);
+        yi.player = Player::new(DVec3::new(0.5, 64.0, 6.5), GameMode::Survival);
+        (yi.player.on_ground, yi.spawned) = (true, true);
+        let yi = g.join(yi);
+        let mut w = Flat::default();
+        g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
+        assert_eq!(g.body_of(yi).unwrap().vitals.health, 20.0, "前提：乙满血");
+        let hit: Arc<Mutex<Vec<bool>>> = Arc::default();
+        let out = hit.clone();
+        g.lv.asks.push(Cmd::edit_mobs(move |cx| {
+            assert!(cx.others.get(yi).is_some(), "看得到乙");
+            assert!(cx.others.get(cx.id).is_none(), "自己不算别的玩家");
+            out.lock().unwrap().push(cx.others.shoot(cx.id, yi, cx.edits, cx.mobs, cx.player.pos, damage));
+        }));
+        g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
+        let b = g.body_of(yi).unwrap();
+        assert_eq!((hit.lock().unwrap().as_slice(), b.vitals.health), (&[pvp][..], left), "pvp = {pvp}，伤害 {damage}");
+        if left > 0.0 {
+            assert_eq!(b.pos.z > 6.5 || b.delta.z > 0.0, pvp, "pvp = {pvp}：打中了才被往后推");
+        } else {
+            let said = b.vitals.dead.clone().expect("应死了");
+            assert!(said.contains('甲'), "死亡消息要写是谁：{said}");
+        }
+    }
+}

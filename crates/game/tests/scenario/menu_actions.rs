@@ -3,7 +3,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 
 use game::access::EditWorld;
-use game::menu::{ContainerInput, OUTSIDE, SlotRef, UiAct, UiOut};
+use game::menu::{ContainerInput, OUTSIDE, SlotRef, UiAct};
 use game::{Action, Game, PlayerAct, ui};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
@@ -221,20 +221,15 @@ fn 添燃料只收燃料() {
 #[test]
 fn 机器的按钮() {
     let (mut g, mut w) = game();
-    let id = world::id_of("workbench").unwrap();
+    let id = world::id_of("item_batcher").unwrap();
     w.apply(&[(AT.to_array(), id)]);
-    // 工作站的配方编号从 1 起
-    let r = &sim::rules::rules().workbench[0];
-    for (k, (ids, n)) in r.need.iter().enumerate() {
-        g.inv.items[k] = Stack::new(ids[0], 1).with(*n);
-    }
     g.open_menu(Menu::Device(AT), id, &mut w);
-    g.act(Action::Ui(UiAct::Home(ui::Do::Pick(AT, 1))), &mut w);
-    g.lv.entities.get_mut(&AT).unwrap().home().powered = true;
-    assert_eq!((g.inv.carried, bag(&g).len()), (None, r.need.len()), "前提：只选配方不动材料");
-    g.act(Action::Ui(UiAct::Home(ui::Do::Make(AT, false))), &mut w);
-    assert_eq!(g.inv.carried, Some(r.out), "成品在手上");
-    assert_eq!(bag(&g), vec![], "材料扣掉了");
+    let mode = |g: &Game| g.lv.entities[&AT].tech.as_ref().map_or(0, |t| t.v[0]);
+    assert_eq!(mode(&g), 0, "前提：全部满足才送");
+    for (single, want) in [(true, 1), (false, 0)] {
+        g.act(Action::Ui(UiAct::Home(ui::Do::IeBatcherMode(AT, single))), &mut w);
+        assert_eq!(mode(&g), want);
+    }
 }
 
 // game-authority / 其余界面经过渡动作 / 告示牌

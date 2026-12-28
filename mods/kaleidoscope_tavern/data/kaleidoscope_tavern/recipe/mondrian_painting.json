@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","category":"misc","key":{"B":["minecraft:blue_dye"],"F":"minecraft:item_frame","R":["minecraft:red_dye"],"W":["minecraft:white_dye"],"Y":["minecraft:yellow_dye"]},"pattern":[" B ","WFY"," R "],"result":{"count":1,"id":"kaleidoscope_tavern:mondrian_painting"}}

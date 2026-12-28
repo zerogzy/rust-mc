@@ -25,11 +25,11 @@ fn registered_presets() {
     assert_eq!(r.resolve_generator(old).as_str(), "real_earth:earth", "老名字查到的生成器");
 }
 
-/// 记哈希那时候的编号：枪械的工作台前面当时还有农夫琐事2 的 290 个方块状态，搬成模组以后后面的都往前移了这么多；
-/// 锇矿前面还有精妙背包的 40 个，也搬走了。
+/// 记哈希那时候的编号：机械的炉子（`stove`）前面当时还有农夫琐事2 的 290 个方块状态、枪械的 8 个和家具的 5639 个，搬成模组以后后面的都往前移了这么多；
+/// 烧烤架前面还有屠宰工艺的 1092 个、森罗酒馆的 4004 个和玉米乐事的 59 个，厨房的炉灶前面还有农夫乐事的 2548 个，锇矿前面还有精妙背包的 40 个，也搬走了。
 fn recorded(b: BlockId) -> BlockId {
     let first = |name| world::blocks::reg().default_of(name).expect("测试里老模组都装着");
-    b + if b >= first("workstation") { 290 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
+    b + if b >= first("grill") { 1092 + 4004 + 59 } else { 0 } + if b >= first("cookery_stove") { 298 + 5639 + 2548 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
 }
 
 /// 从 y = 0 到 2047 逐格的 FNV-1a（和搬家之前 crates/world/tests/terrain_unchanged.rs 里的一样）。

@@ -17,9 +17,8 @@ DATA = os.environ.get("AUDIT_DATA") or os.path.join(ROOT, "crates", "assets", "d
 TECH = os.environ.get("AUDIT_TECH")  # 换一份 tech.bin（试跑导出脚本的结果）
 JAR = os.path.join(os.environ["USERPROFILE"], "horizon-tools", "minecraft-26.3", "versions", "26.3", "26.3.jar")
 # 顺序和 assets/src/lib.rs 的 EXTRA 一样，后面的盖前面的
-BINS = ["extra", "guns", "furniture", "food", "tech"]
-MOD_OF = {"extra": "动物/杂项", "guns": "枪械", "furniture": "家具",
-          "food": "食物模组", "tech": "科技模组", "jar": "原版", "create": "机械动力"}
+BINS = ["food", "tech"]
+MOD_OF = {"food": "食物模组", "tech": "科技模组", "jar": "原版", "create": "机械动力"}
 # 还没进引擎的包（比如 C 做好、等 A 接的 create.bin）：AUDIT_EXTRA=路径1;路径2，名字取文件名，叠在最后
 EXTRA_BINS = {os.path.splitext(os.path.basename(x))[0]: x for x in os.environ.get("AUDIT_EXTRA", "").split(";") if x}
 BINS = BINS + list(EXTRA_BINS)

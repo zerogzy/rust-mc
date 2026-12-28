@@ -54,7 +54,8 @@ const WORDS: &[(&str, &str)] = &[
     ("commands.pardonip.failed", "什么都没变，这个 IP 没有被封禁"),
     ("commands.pardonip.invalid", "不是 IP 地址"),
     ("commands.pardonip.success", "解封了 IP {}"),
-    ("commands.save.alreadyOff", "自动存盘已经是关的"),
+    ("commands.random.roll", "{} 掷出了 {}（{} 到 {}）"),
+    ("commands.save.alreadyOff","自动存盘已经是关的"),
     ("commands.save.alreadyOn", "自动存盘已经是开的"),
     ("commands.save.disabled", "关了自动存盘"),
     ("commands.save.enabled", "开了自动存盘"),
@@ -111,12 +112,53 @@ const WORDS: &[(&str, &str)] = &[
     ("permissions.requires.player", "这条命令要由玩家执行"),
 ];
 
+/// 死亡消息，只在没有官方语言文件时用。键前面都有 `death.`。
+const DEATHS: &[(&str, &str)] = &[
+    ("attack.anvil", "{}被铁砧砸死了"),
+    ("attack.arrow", "{}被射死了"),
+    ("attack.cactus", "{}被仙人掌扎死了"),
+    ("attack.cramming", "{}被挤死了"),
+    ("attack.drown", "{}淹死了"),
+    ("attack.explosion", "{}被炸死了"),
+    ("attack.explosion.player", "{}被{}炸死了"),
+    ("attack.fall", "{}摔死了"),
+    ("attack.fallingBlock", "{}被下落的方块砸死了"),
+    ("attack.fireworks", "{}被烟花炸死了"),
+    ("attack.flyIntoWall", "{}撞墙撞死了"),
+    ("attack.freeze", "{}冻死了"),
+    ("attack.generic", "{}死了"),
+    ("attack.genericKill", "{}被杀死了"),
+    ("attack.hotFloor", "{}被脚下的方块烫死了"),
+    ("attack.inFire", "{}在火里烧死了"),
+    ("attack.inWall", "{}在墙里闷死了"),
+    ("attack.lava", "{}掉进岩浆烧死了"),
+    ("attack.lightningBolt", "{}被闪电劈死了"),
+    ("attack.magic", "{}被魔法杀死了"),
+    ("attack.mob", "{}被{}杀死了"),
+    ("attack.onFire", "{}烧死了"),
+    ("attack.outOfWorld", "{}掉出了世界"),
+    ("attack.outsideBorder", "{}死在了世界边界外面"),
+    ("attack.player", "{}被{}杀死了"),
+    ("attack.stalagmite", "{}被石笋刺死了"),
+    ("attack.starve", "{}饿死了"),
+    ("attack.sting", "{}被蜇死了"),
+    ("attack.sweetBerryBush", "{}被甜浆果丛扎死了"),
+    ("fell.accident.generic", "{}从高处摔死了"),
+    ("fell.accident.ladder", "{}从梯子上摔死了"),
+    ("fell.accident.other_climbable", "{}攀爬时摔死了"),
+    ("fell.accident.scaffolding", "{}从脚手架上摔死了"),
+    ("fell.accident.vines", "{}从藤蔓上摔死了"),
+];
+
 /// 语言键和怎么说，参数写成 `%s`。
 pub type Words = HashMap<String, String>;
 
-/// 官方语言文件里的，加上这里自己写的（两边都有时用这里的）。
+/// 官方语言文件里的，加上这里自己写的：[`WORDS`] 两边都有时用这里的，[`DEATHS`] 用官方的。
 pub fn with_ours(mut official: Words) -> Words {
     official.extend(WORDS.iter().map(|(key, text)| (key.to_string(), text.replace("{}", "%s"))));
+    for (key, text) in DEATHS {
+        official.entry(format!("death.{key}")).or_insert_with(|| text.replace("{}", "%s"));
+    }
     official
 }
 
@@ -159,5 +201,14 @@ mod tests {
         let words = with_ours(Words::new());
         assert_eq!(show(&words, &ban), "封禁了 {}：被管理员封禁");
         assert_eq!(translate(&words, "no.such.key",&["1".into(), "2".into()]), "no.such.key[1, 2]");
+    }
+
+    #[test]
+    fn official_deaths_come_first() {
+        let key = "death.attack.genericKill";
+        let death = Text::with(key, vec![Text::literal("Alice")]);
+        assert_eq!(log_line(&with_ours(Words::new()), &death), "System chat: Alice被杀死了");
+        let official = Words::from([(key.to_string(), "%1$s was killed".to_string())]);
+        assert_eq!(log_line(&with_ours(official), &death), "System chat: Alice was killed");
     }
 }

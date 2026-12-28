@@ -5,8 +5,8 @@ struct Frame {
     view_proj: mat4x4<f32>,      // 世界（相对相机）→ 裁剪
     inv_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>, // 上一帧的，已换算成相对这一帧相机位置
-    cam_pos: vec4<f32>,          // 相机世界坐标
-    sun_dir: vec4<f32>,          // 太阳方向（指向太阳）
+    cam_pos: vec4<f32>,          // xyz 相机世界坐标, w 靠近世界最低处时雾色变暗多少 0..1（原版 FogRenderer 的 darkness）
+    sun_dir: vec4<f32>,          // xyz 太阳方向（指向太阳）, w 1 = 眼睛低于地平线，要画原版的暗盘
     moon_dir: vec4<f32>,
     resolution: vec4<f32>,       // 宽, 高, 1/宽, 1/高
     time: vec4<f32>,             // x 实际秒数, y 一天中的时间 0..1（0 = 日出）, z 世界时间（刻）, w 帧序号

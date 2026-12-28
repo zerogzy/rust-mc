@@ -105,8 +105,10 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
-    /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
+    /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
+    /// 玩家名（`getName`）；不知道是谁时是空的。
+    pub name: String,
     pub pos: DVec3,
     pub old_pos: DVec3,
     pub delta: DVec3,
@@ -185,8 +187,8 @@ pub struct Player {
     pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
-    /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
-    pub sprung: Option<bool>,
+    /// 这一刻在会弹的方块上起跳、弹起来，脚下冒的粒子。
+    pub sprung: Option<world::Identifier>,
     /// 骑着动物、坐着。
     pub riding: bool,
     /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
@@ -204,10 +206,10 @@ pub struct Player {
     pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
-    /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
-    pub shaking: u8,
-    /// 举着燃烧瓶蓄力（ArmPose.THROW_SPEAR）：0 没有、1 右手、2 左手。
-    pub throwing: u8,
+    /// 按住用着模组的东西（`ItemUse::start_using`）：0 没有、1 右手、2 左手。
+    pub holding: u8,
+    /// 按住了几刻；不发给别人。
+    pub held_for: u32,
     pub boost: u32,
     /// 张着鞘翅飞了多少刻，0 = 没在飞。
     pub gliding: u32,
@@ -259,8 +261,15 @@ fn impulse(pos: bool, neg: bool) -> f32 {
 }
 
 impl Player {
+    /// 写上名字。
+    pub fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
+            name: String::new(),
             attachments: Default::default(),
             hidden: false,
             pos,
@@ -324,8 +333,8 @@ impl Player {
             world: Default::default(),
             border: Default::default(),
             scoping: 0,
-            shaking: 0,
-            throwing: 0,
+            holding: 0,
+            held_for: 0,
             boost: 0,
             gliding: 0,
             wing: WING_REST,
@@ -1069,18 +1078,23 @@ impl Player {
         dir * (len * to_square).min(1.0)
     }
 
+    /// 弹起来的声音和粒子。
+    fn spring(&mut self, s: &crate::behavior::Spring) {
+        self.sound(s.sound.0, s.sound.1, s.sound.2, s.sound.3);
+        self.sprung = s.particle;
+    }
+
     /// 原版 LivingEntity.jumpFromGround。
     pub fn jump_from_ground(&mut self, w: &impl Blocks) {
         if self.ask_ext(false, |e| e.cancel_jump()) {
             return;
         }
-        // 蹦床：站的这格或者脚下那格
-        let spring = [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find(|&id| crate::level::kind(id) == crate::level::Kind::Trampoline);
+        // 会弹的方块：站的这格或者脚下那格
+        let spring = crate::behavior::any().then(|| [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find_map(|id| crate::behavior::of_state(id)?.jump_factor(id))).flatten();
         let factor = match spring {
-            Some(id) => {
-                self.sound("furniture.block.trampoline.super_bounce", 1.0, 0.75, 0.1);
-                self.sprung = Some(true);
-                crate::furniture::spring_jump(id) as f32
+            Some(s) => {
+                self.spring(&s);
+                s.power as f32
             }
             None => self.block_factor(w, |b| b.jump),
         };
@@ -1321,25 +1335,21 @@ impl Player {
                     let pull = self.pull();
                     let under = self.block_on(w, 0.2f32 as f64);
                     let on = reg().block(under);
-                    let spring = below && -cur > pull && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let spring = (below && -cur > pull && !self.keys.shift).then(|| crate::behavior::of_state(under)?.bounce(under, fell)).flatten();
                     let bounce = if !below || -cur <= pull || self.keys.shift {
                         0.0
                     } else if on.is("SlimeBlock") {
                         1.0
                     } else if on.is("BedBlock") {
                         0.75
-                    } else if on.is("FdSafetyNetBlock") {
-                        0.6
                     } else {
                         0.0
                     };
-                    self.delta.y = if spring {
-                        // TrampolineBlock.applyPhysics
-                        self.delta.x *= 1.5;
-                        self.delta.z *= 1.5;
-                        self.sound("furniture.block.trampoline.bounce", 1.0, 0.9, 0.2);
-                        self.sprung = Some(false);
-                        crate::furniture::spring_bounce(under, fell)
+                    self.delta.y = if let Some(s) = spring {
+                        self.delta.x *= s.sideways;
+                        self.delta.z *= s.sideways;
+                        self.spring(&s);
+                        s.power
                     } else if bounce > 0.0 {
                         let part = movement.y / cur;
                         (part * pull - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
@@ -1348,7 +1358,7 @@ impl Player {
                     };
                 }
             }
-            self.step_on_stove(w);
+            self.step_on(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1373,18 +1383,15 @@ impl Player {
         self.walk_dist += dx.hypot(dz) * 0.6;
     }
 
-    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-    fn step_on_stove(&mut self, w: &impl Blocks) {
-        if self.on_ground && !self.keys.shift {
-            let on = (self.pos - DVec3::Y * 0.2).floor();
-            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                let b = self.bbox();
-                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                }
-            }
+    /// 踩着模组方块（`Entity.move` 里的 `Block.stepOn`）。
+    fn step_on(&mut self, w: &impl Blocks) {
+        if !self.on_ground || !crate::behavior::any() {
+            return;
+        }
+        let on = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
+        let id = w.block(on.x, on.y, on.z);
+        if let Some(b) = crate::behavior::of_state(id) {
+            b.step_on(&mut crate::entity_inside::PlayerInside { p: self, w }, id, on);
         }
     }
 
@@ -1445,10 +1452,9 @@ impl Player {
         result
     }
 
-    /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
+    /// step_height 属性：0.6。
     pub fn step_height(&self) -> f32 {
-        let heels = if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 };
-        self.vitals.attribute(attribute::STEP_HEIGHT, heels as f64, 1.0).map_or(STEP_HEIGHT + heels, |v| v as f32)
+        self.vitals.attribute(attribute::STEP_HEIGHT, 0.0, 1.0).map_or(STEP_HEIGHT, |v| v as f32)
     }
 
     /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。

@@ -17,11 +17,13 @@ pub struct ClientPlayer<'a> {
     pub inv: &'a Inventory,
     /// 拿不到世界的地方是 `None`。
     pub level: Option<&'a dyn ClientLevel>,
+    /// 联机时的别人。
+    pub other: bool,
 }
 
 impl<'a> ClientPlayer<'a> {
     pub fn new(player: &'a Player, inv: &'a Inventory) -> Self {
-        Self { player, inv, level: None }
+        Self { player, inv, level: None, other: false }
     }
 }
 
@@ -106,6 +108,12 @@ impl LocalPlayer for ClientPlayer<'_> {
     }
     fn is_scoping(&self) -> bool {
         self.player.scoping != 0
+    }
+    fn using_item(&self) -> Option<(bool, u32)> {
+        (self.player.holding != 0).then_some((self.player.holding == 2, self.player.held_for))
+    }
+    fn is_local(&self) -> bool {
+        !self.other
     }
     fn is_spectator(&self) -> bool {
         self.player.mode == sim::player::GameMode::Spectator

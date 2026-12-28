@@ -24,7 +24,6 @@ mod mod_edit;
 mod mod_pickup;
 mod mod_server_commands;
 mod multi_player;
-mod multi_player_guns;
 mod open_to_lan;
 mod player_attributes;
 mod player_data;

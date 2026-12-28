@@ -11,10 +11,8 @@ pub mod chunks;
 pub mod branch;
 pub mod climate;
 pub mod extra;
-pub mod farm;
 pub mod fast;
 pub mod flat;
-pub mod furniture;
 pub mod generated;
 pub mod generator;
 pub mod height;
@@ -22,7 +20,6 @@ pub mod food;
 pub mod tech;
 mod pack;
 pub mod growing;
-pub mod guns;
 pub mod id;
 mod legacy;
 pub mod light;
@@ -65,6 +62,7 @@ pub const BEDROCK: BlockId = 6;
 pub use blocks::reg;
 pub use height::LevelHeight;
 pub use id::{IdError, Identifier};
+pub use levelgen::BiomeKey;
 
 /// 存档用的名字（`命名空间:路径[属性]`，见 [`blocks::Registry::full_id`]），和它的反查。
 pub fn name_of(id: BlockId) -> String {

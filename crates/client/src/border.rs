@@ -1,7 +1,7 @@
 //! 世界边界的四面墙，照抄原版 26.3 `WorldBorderRenderer`（openspec 变更 commands-world design.md D4）。
 //! 改动：走枪械特效那一层，不单开管线；深度偏移没有，只留往里收的 0.01 格。红边在 `gui/vitals.rs`。
 
-use crate::guns::look::{self, Paint};
+use crate::bones::{self, Paint};
 use gfx::{FxVertex, ModelTexture};
 use glam::{DVec3, Mat4, Vec3};
 use sim::border::{Border, Bounds};
@@ -56,11 +56,11 @@ pub fn draw(paint: &mut Paint, border: &Border, eye: DVec3, clip: &Mat4, partial
     }
     let Some(img) = TEXTURE.get() else { return };
     // 放进显卡的贴图不能改，换一次包占一个编号
-    let texture = look::texture_of(&format!("misc/forcefield#{}", world::visual::version()), || ModelTexture { width: img.width, height: img.height, pixels: img.pixels.clone() });
+    let texture = bones::texture_of(&format!("misc/forcefield#{}", world::visual::version()), || ModelTexture { width: img.width, height: img.height, pixels: img.pixels.clone() });
     let c = border.status().color();
     let color = [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
     let roll = (ms % 3000) as f32 / 3000.0;
-    let quads: Vec<FxVertex> = list.iter().flatten().map(|(p, uv)| look::vert(*clip * p.extend(1.0), uv.map(|v| v + roll), [color[0], color[1], color[2], alpha], true)).collect();
+    let quads: Vec<FxVertex> = list.iter().flatten().map(|(p, uv)| bones::vert(*clip * p.extend(1.0), uv.map(|v| v + roll), [color[0], color[1], color[2], alpha], true)).collect();
     paint.fx(texture, None, true, &quads);
 }
 

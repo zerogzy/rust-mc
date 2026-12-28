@@ -13,7 +13,7 @@ use sim::commands::{EntityId, ThingKind};
 use sim::level::Event;
 use sim::mob::{Kind, Mob, PLAYER};
 use sim::player::GameMode;
-use sim::vitals::Guard;
+use sim::vitals::{Effect, Guard};
 
 // ---------------- 辅助 ----------------
 
@@ -756,4 +756,16 @@ fn playsound_carries_its_category() {
         let got: Vec<_> = g.events().into_iter().filter_map(|e| if let Event::Play { name, source, .. } = e { Some((name, source)) } else { None }).collect();
         assert_eq!(got, [("block.anvil.land".to_string(), want)], "{line}");
     }
+}
+
+// ---------------- kill ----------------
+
+// commands-core / 改世界的命令 / 杀死玩家（26.3 `LivingEntity.kill`：`DamageTypes.GENERIC_KILL`）
+#[test]
+fn kill_is_not_falling_out_of_the_world() {
+    let mut g = CommandGame::new();
+    // 森罗厨房的饱腹护盾不挡它（`SatiatedShieldEvent` 看 `bypasses_invulnerability`）
+    g.host.game.player.affect(Effect::SatiatedShield, 200, 0);
+    assert_eq!(g.ok("kill @s"), 1);
+    assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.genericKill"));
 }

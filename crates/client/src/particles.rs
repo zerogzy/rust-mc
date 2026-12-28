@@ -257,7 +257,6 @@ impl Particles {
     /// 生成顶点（相对相机）。`light` 返回一个位置的 [天空光, 方块光]，0..1；`cam_q` 是相机的旋转。
     pub fn emit(&self, out: &mut Verts, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, light: impl Fn(DVec3) -> [f32; 2]) {
         let Some(kinds) = &self.kinds else { return };
-        let normal = (cam_q * Vec3::Z).to_array();
         for Live { kind, p } in &self.list {
             let k = &kinds.list[*kind];
             if p.hidden || k.sprites.is_empty() {
@@ -266,8 +265,10 @@ impl Particles {
             let (layer, [u, v]) = k.sprites[p.sprite_index(k.sprites.len())];
             let center = (p.old.lerp(p.pos, pt as f64) - cam_pos).as_vec3();
             let size = k.provider.quad_size(p, pt);
+            let face = if k.provider.lies_flat() { glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { cam_q };
+            let normal = (face * Vec3::Z).to_array();
             let (sin, cos) = (p.o_roll + (p.roll - p.o_roll) * pt).sin_cos();
-            let corner = |x: f32, y: f32| (center + cam_q * Vec3::new(x * cos - y * sin, x * sin + y * cos, 0.0) * size).to_array();
+            let corner = |x: f32, y: f32| (center + face * Vec3::new(x * cos - y * sin, x * sin + y * cos, 0.0) * size).to_array();
             let light = k.provider.light(p, pt, light(p.pos));
             let color = [p.color[0], p.color[1], p.color[2], p.alpha.clamp(0.0, 1.0)];
             let [tex, layer] = blockitem::tex_info(layer);

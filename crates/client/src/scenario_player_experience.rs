@@ -86,7 +86,7 @@ fn walk(g: &mut Gui, mode: GameMode, xp: Xp) -> Canvas {
     let mut p = Player::new(glam::DVec3::new(0.5, 64.0, 0.5), mode);
     p.xp = xp;
     let (hooks, inv) = (Hooks::empty(), Inventory::default());
-    let s = HudState { player: &p, inv: &inv, level: None, partial_tick: 0.5, hidden: false, scoped: false, first_person: true, no_hotbar: false, no_chat: false, ticks: 0, sleep: Sleep::default() };
+    let s = HudState { player: &p, inv: &inv, level: None, partial_tick: 0.5, hidden: false, first_person: true, no_chat: false, ticks: 0, sleep: Sleep::default() };
     let mut cv = Canvas::new(1.0, g.atlas.white);
     g.walk_hud(&mut cv, ClientContent::of(&hooks), ClientBus::of(&hooks), &s);
     cv
@@ -280,6 +280,7 @@ fn shares_the_place_with_the_locator_bar() {
         id: protocol::codec::byte_buf_codecs::Either::Left(protocol::Uuid(8)),
         icon: WaypointIcon { style: world::Identifier::parse("minecraft:default").unwrap(), color: Some(0) },
         target: WaypointTarget::Empty,
+        slot: None,
     };
     let mut replica = crate::replica::Replica::default();
     replica.waypoints.apply(&signal);

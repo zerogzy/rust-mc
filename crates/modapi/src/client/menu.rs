@@ -4,7 +4,7 @@
 //! `titleLabelX`、`titleLabelY`、`inventoryLabelX`、`inventoryLabelY`）。格子的位置在菜单类型里（[`crate::MenuType`]）。
 
 use super::GuiGraphics;
-use crate::{Hooks, Kind, MenuKey, MenuTypes, Registrar, Slot};
+use crate::{Hooks, IVec3, Kind, MenuKey, MenuTypes, Registrar, Slot};
 use sim::block_entity::BlockEntityData;
 use std::sync::Arc;
 
@@ -23,6 +23,15 @@ pub trait MenuPainter: Send + Sync {
     /// 界面打开：返回界面的宽高（`imageWidth`、`imageHeight`）。None = 打不开。
     fn open(&self) -> Option<(i32, i32)>;
     fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart);
+    /// 每帧画 `Below` 之前给它看对着哪一格、那一格的方块实体和玩家物品栏的 36 格。默认不看。
+    fn see(&self, _pos: IVec3, _view: &MenuView, _inventory: &[Slot]) {}
+    /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
+    /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
+    fn typing(&self) -> Option<[i32; 4]> {
+        None
+    }
+    /// 输入法正在拼的字。
+    fn preedit(&self, _text: &str) {}
     /// 界面关上了（`Screen.removed`）。
     fn close(&self);
 }

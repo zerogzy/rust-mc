@@ -45,7 +45,57 @@ pub struct FeatureChunk {
     heights: Vec<i32>,
 }
 
+/// 压过的 [`FeatureChunk`]，留得多时省内存：一列从下到上多半只有几种方块。
+#[derive(Clone)]
+pub struct PackedChunk {
+    pos: [i32; 2],
+    world: [i32; 2],
+    band: [i32; 2],
+    /// 一格一格往上（再按列），连着几个一样的方块；不跨列，一串最多 u16 个。
+    runs: Box<[(State, u16)]>,
+    /// 各种高度图用的是 `heights` 里的第几张：没装饰过的地形上好几张是一样的。
+    maps: [u8; HEIGHTMAPS],
+    heights: Box<[i16]>,
+}
+
+impl PackedChunk {
+    /// 占多少内存。
+    pub fn bytes(&self) -> usize {
+        size_of::<Self>() + size_of_val(&*self.runs) + size_of_val(&*self.heights)
+    }
+
+    /// 和压之前逐格相同。
+    pub fn unpack(&self) -> FeatureChunk {
+        let [low, rows] = self.band;
+        let mut blocks = Vec::with_capacity(256 * rows as usize);
+        for &(state, n) in &self.runs {
+            blocks.extend(std::iter::repeat_n(state, n as usize));
+        }
+        let heights = self.maps.iter().flat_map(|&m| &self.heights[m as usize * 256..][..256]).map(|&y| y as i32).collect();
+        FeatureChunk { cx: self.pos[0], cz: self.pos[1], min_y: self.world[0], height: self.world[1], low, rows, blocks, heights }
+    }
+}
+
 impl FeatureChunk {
+    /// 压起来（[`PackedChunk::unpack`] 还原）。
+    pub fn pack(&self) -> PackedChunk {
+        let mut runs: Vec<(State, u16)> = Vec::new();
+        for column in self.blocks.chunks_exact(self.rows as usize) {
+            runs.extend(column.chunk_by(|a, b| a == b).map(|r| (r[0], r.len() as u16)));
+        }
+        let (mut heights, mut maps) = (Vec::<i16>::new(), [0u8; HEIGHTMAPS]);
+        for (map, at) in self.heights.chunks_exact(256).zip(&mut maps) {
+            // 世界的高度在 ±2032 以内，i16 放得下
+            let map: Vec<i16> = map.iter().map(|&y| y as i16).collect();
+            let same = heights.chunks_exact(256).position(|m| *m == *map);
+            *at = same.unwrap_or(heights.len() / 256) as u8;
+            if same.is_none() {
+                heights.extend(map);
+            }
+        }
+        PackedChunk { pos: [self.cx, self.cz], world: [self.min_y, self.height], band: [self.low, self.rows], runs: runs.into(), maps, heights: heights.into() }
+    }
+
     /// 从铺好地表的整个区块来。方块表里没有的方块报错。
     pub fn new(data: &FeatureData, chunk: &Chunk) -> Result<Self, Error> {
         Self::from_band(data, chunk, chunk.min_y(), chunk.height())
@@ -107,6 +157,11 @@ impl FeatureChunk {
             }
         }
         Self { cx, cz, min_y, height, low, rows, blocks, heights }
+    }
+
+    /// 占多少内存。
+    pub fn bytes(&self) -> usize {
+        size_of::<Self>() + self.blocks.capacity() * size_of::<State>() + self.heights.capacity() * size_of::<i32>()
     }
 
     pub fn pos(&self) -> [i32; 2] {
@@ -393,6 +448,9 @@ mod tests {
             whole.set(&data, x, y, z, state(name));
             band.set(&data, x, y, z, state(name));
             same(&band, &whole, &format!("写了 ({x}, {y}, {z}) {name}"));
+            let back = band.pack().unpack();
+            same(&back, &band, &format!("写了 ({x}, {y}, {z}) {name}，压过再还原"));
+            assert_eq!((back.pos(), back.band(), back.min_y, back.height), (band.pos(), band.band(), band.min_y, band.height));
         }
         // 一列从上往下挖空到段底以下，第一个空格跟着往下走
         for y in (30..=ground(0, 0)).rev() {

@@ -544,7 +544,7 @@ mod tests {
         // 按产出查、跨好几类时按表里的顺序排：原版铁锭能合成（铁块拆、铁粒合），也能熔炼（粗铁、铁矿石）
         assert_eq!(uids(&View::of(id("iron_ingot"), Role::Out).unwrap()), ["crafting", "smelting"]);
         assert!(View::of(id("bedrock"), Role::Out).is_none());
-        // 熔炉的用途：它自己烧的那两类整类都列，还有拿它合成的家具
+        // 熔炉的用途：它自己烧的那两类整类都列，还有拿它合成的（合成那类在表里更靠前，工作站的照样排前面）
         assert_eq!(uids(&View::of(id("furnace"), Role::In).unwrap()), ["smelting", "smelting_fuel", "crafting"]);
         // 能用任何木板的配方：查橡木就一直显示橡木
         let v = View::of(id("oak_planks"), Role::In).unwrap();

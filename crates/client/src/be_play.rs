@@ -1,4 +1,4 @@
-//! 柜台试玩（`--ui-test item-be-play:<place|open|dig>`，openspec 变更 mod-item-blockentity 任务 5.4）：创造模式拿着
+//! 柜台试玩（`--mods mcwfurnitures --ui-test item-be-play:<place|open|dig>`，openspec 变更 mod-item-blockentity 任务 5.4）：创造模式拿着
 //! `mcwfurnitures:oak_drawer_counter`，走玩家真实的放置、右键（`Act::Use` 同一次里按下松开），界面开着时按住 Shift 左键点
 //! 物品栏里的圆石（`Screen::mouse_down` / `mouse_up`，之后和 `screen_input` 一样 `update`）。
 //! - `place`：站在南边面朝北放下，退到南边 6 格外截图（看朝向，日志打 facing）。

@@ -148,6 +148,16 @@ impl Terrain {
         Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, generator))
     }
 
+    /// 见 [`ChunkGenerator::crowd`]。
+    pub fn crowd(&self, places: usize, radius: i32) {
+        self.generator.crowd(places, radius)
+    }
+
+    /// 见 [`ChunkGenerator::work`]。
+    pub fn work(&self) -> Vec<crate::generator::Work> {
+        self.generator.work()
+    }
+
     /// 从哪个预设建的。
     pub fn preset(&self) -> Identifier {
         self.preset
@@ -206,6 +216,11 @@ impl Terrain {
     /// 这一列里的结构和没结构差在哪（[`ChunkGenerator::structures`]）。
     pub fn structures(&self, cx: i32, cz: i32) -> Option<crate::generator::Baked> {
         self.generator.structures(cx, cz)
+    }
+
+    /// 碰到这一列、会换掉生成名单的结构（[`ChunkGenerator::spawn_boxes`]）。
+    pub fn spawn_boxes(&self, cx: i32, cz: i32) -> Vec<crate::biome::SpawnBox> {
+        self.generator.spawn_boxes(cx, cz)
     }
 
     /// 现在启用的结构集；没有是空的。

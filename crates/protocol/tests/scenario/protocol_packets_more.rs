@@ -217,6 +217,7 @@ fn operation_out_of_range_fails() {
             id: protocol::codec::byte_buf_codecs::Either::Left(Uuid(7)),
             icon: WaypointIcon { style: id("minecraft:default"), color: None },
             target: WaypointTarget::Empty,
+            slot: None,
         },
         0,
         2,

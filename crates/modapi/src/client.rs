@@ -109,6 +109,11 @@ impl KeyMapping {
         self.0.unbound.store(unbound, Ordering::Relaxed);
     }
 
+    /// 现在绑着的键码；鼠标键和不绑是 [`KEY_UNBOUND`]。
+    pub fn bound_key(&self) -> i32 {
+        self.0.bound.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0
+    }
+
     /// 玩家把它解绑了（照 `KeyMapping.isUnbound`）。
     pub fn is_unbound(&self) -> bool {
         self.0.unbound.load(Ordering::Relaxed)
@@ -208,6 +213,10 @@ pub trait GuiGraphics {
     #[allow(clippy::too_many_arguments)]
     fn blit_nine_sliced(&mut self, sprite: &str, x: i32, y: i32, width: i32, height: i32, _border: f32, color: u32) {
         self.blit_sprite(sprite, x, y, width, height, color);
+    }
+    /// 这个按键现在绑着的键显示的名字（照 `KeyMapping.getTranslatedKeyMessage`）。默认是按键的语言键。
+    fn key_name(&mut self, key: &KeyMapping) -> String {
+        key.name().to_owned()
     }
     /// 物品现在的语言里的名字（照 `ItemStack.getHoverName`）。默认是它的 id。
     fn item_name(&mut self, stack: &Stack) -> String {
@@ -315,6 +324,14 @@ pub trait LocalPlayer {
     /// 正举着望远镜（`isScoping`）。
     fn is_scoping(&self) -> bool {
         false
+    }
+    /// 正按住用着模组的东西（`ItemUse::start_using`）：是不是副手、用了几刻。别人的只知道是哪只手，刻数是 0。
+    fn using_item(&self) -> Option<(bool, u32)> {
+        None
+    }
+    /// 是不是坐在这台机器前的人（照 `isLocalPlayer`）；画联机的别人时是假。
+    fn is_local(&self) -> bool {
+        true
     }
     /// 旁观者模式（`isSpectator`）。
     fn is_spectator(&self) -> bool {
@@ -928,6 +945,7 @@ pub mod particle;
 pub mod menu;
 /// 方块实体渲染器（mod-menus design.md D10）。
 pub mod block_entity;
+pub mod thrown;
 /// 客户端事件总线（mod-client-events design.md D2）。
 pub mod event;
 /// 模组自己的界面（mod-client-events design.md D5）。
@@ -962,8 +980,12 @@ pub mod foliage;
 pub mod frame;
 
 pub mod actions;
+pub mod baked;
 pub mod geometry;
 pub mod geo_model;
+pub mod models;
+pub mod item_decoration;
+pub mod client_frame;
 pub mod viewport;
 pub mod worn;
 pub mod input;

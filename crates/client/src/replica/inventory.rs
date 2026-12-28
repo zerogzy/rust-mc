@@ -76,15 +76,8 @@ impl Items {
         } else if let Some(p) = p.get::<ClientboundOpenSignEditor>() {
             self.pages.push(Menu::Sign(p.pos.into(), p.slot == SignTextSlot::Back));
         } else if let Some(p) = p.get::<ClientboundOpenPage>() {
-            let of = match p.page {
-                PageKind::Paint => Menu::Paint,
-                PageKind::Name => Menu::Name,
-                PageKind::Text => Menu::Text,
-                PageKind::Config => Menu::Config,
-                PageKind::Print => Menu::Print,
-                PageKind::Computer => Menu::Computer,
-            };
-            self.pages.push(of(p.pos.into()));
+            let PageKind::Config = p.page;
+            self.pages.push(Menu::Config(p.pos.into()));
         } else if let Some(p) = p.get::<ClientboundOpenCc>() {
             self.pages.push(Menu::Cc(if p.pocket { HERE } else { p.pos.into() }, p.id));
         } else if p.get::<ClientboundContainerClose>().is_some() {

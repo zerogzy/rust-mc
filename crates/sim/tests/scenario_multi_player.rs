@@ -13,12 +13,16 @@ use glam::{DVec3, IVec3};
 use modtest::testai::{self, STALKER};
 use modtest::{Flat, RulesDir, block, stack, testwild};
 use sim::Aabb;
+use sim::behavior::BlockCtx;
 use sim::hooks::{MobDrops, ModDef, Prio, Registrar};
+use sim::item_behavior::ItemBehaviour;
 use sim::level::{Body, Event, Level, View};
 use sim::mob::ai::EntityRef;
 use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, Goal, MobCategory};
 use sim::mob::{Env, Kind, Mob, Mobs, Out, PLAYER, Tie, Used, flag, is_player, player_id};
 use sim::place::Edits;
+use sim::thrown::ThrownHit;
+use world::blocks::ItemProps;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -27,7 +31,7 @@ use world::{AIR, BlockId, STONE};
 
 // ---------------- 测试模组 ----------------
 
-/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪。
+/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪；一砸就溅开的瓶子。
 static TEST_M: ModDef = ModDef { id: "rmc_test_m", deps: &[], init: init_m };
 const FOLLOWER: &str = "rmc_test_m:follower";
 const WOLF: &str = "rmc_test_m:wolf";
@@ -39,6 +43,16 @@ fn init_m(r: &mut Registrar) {
     r.entity_attributes(key, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
     testwild::wolf(r);
     testwild::boar(r);
+    r.item_with("bottle", ItemProps::of(), Bottle);
+}
+
+/// 砸到东西就溅开，说出正砸在谁身上。
+struct Bottle;
+
+impl ItemBehaviour for Bottle {
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        c.edits().lv.splash(hit.pos, hit.item, Vec::new(), hit.entity);
+    }
 }
 
 /// 记下生物掉落事件的种类和 `near` 在哪。
@@ -519,9 +533,9 @@ fn 拿刀的是另一个人() {
     setup();
     let rules = RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[&testai::MOD, &TEST_M, &DROPS_M], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).expect("事件总线建得起来"));
-    assert!(sim::food::knife(Some(stack("flint_knife", 1))), "前提：燧石刀算刀");
+    assert!(sim::food::itag(stack("iron_kitchen_knife", 1).id, "kaleidoscope_cookery:kitchen_knife"), "前提：铁厨刀算厨刀");
     for (ja, yi) in BOTH {
-        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("flint_knife"), ..person(yi, at(4.5, 2.5)) });
+        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("iron_kitchen_knife"), ..person(yi, at(4.5, 2.5)) });
         // 同一个种子，只有动手的人不同：(事件里的 near, 掉了什么)
         let kill = |by: u32| {
             DROPS.with(|l| l.borrow_mut().clear());
@@ -547,14 +561,11 @@ fn 拿刀的是另一个人() {
         assert_eq!(near_b, Some(b.pos), "乙打死的，near 应是乙的位置");
         assert_eq!(near_a, Some(a.pos), "甲打死的，near 应是甲的位置");
         assert!(drops_a.contains_key("beef"), "前提：牛有东西掉：{drops_a:?}");
-        // 现有的刀都同时算森罗的厨刀（KnifeDropHandler），拿刀宰牛另外多 1～2 份生牛杂：也只该算给拿刀的乙
+        // 拿厨刀宰牛多 1～2 份生牛杂（KnifeDropHandler）：只该算给拿刀的乙
         let offal = drops_b.remove("raw_cow_offal").unwrap_or(0);
         assert!((1..=2).contains(&offal) && !drops_a.contains_key("raw_cow_offal"), "生牛杂只该乙有 1～2 份：乙 {offal}，甲 {drops_a:?}");
-        // 去掉多的那一块皮以后应一模一样
-        let hide = drops_b.get_mut("leather").expect("乙打死的应有皮");
-        *hide -= 1;
-        drops_b.retain(|_, n| *n > 0);
-        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多一块皮");
+        // 去掉多的那几份以后应一模一样
+        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多生牛杂");
     }
 }
 
@@ -745,16 +756,16 @@ fn 第二个人的烟花() {
     }
 }
 
-/// 扔一瓶（不是燃烧瓶），一直走到碎：(第几刻碎的, 正砸在谁身上)。
+/// 扔一瓶，一直走到碎：(第几刻碎的, 正砸在谁身上)。
 fn throw(who: &[Body], pos: DVec3, vel: DVec3, by: u32) -> (u32, Option<u32>) {
     let (mut f, mut lv) = (Field::default(), Level::new(47));
     lv.bodies = who.to_vec();
-    lv.throw_bottle(pos, vel, stack("glass_bottle", 1), by);
+    lv.throw_item(pos, vel, stack("rmc_test_m:bottle", 1), 0.05, by);
     for t in 1..=60 {
         f.tick(&mut lv, &[IVec3::new(0, 64, 0)], 1);
         for e in std::mem::take(&mut lv.events) {
             if let Event::Splash { direct, .. } = e {
-                return (t, direct.map(|i| lv.bodies[i].id));
+                return (t, direct);
             }
         }
     }

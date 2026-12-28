@@ -221,14 +221,20 @@ pub struct Item {
     pub durability: u16,
     /// 模组物品自己带的吃法（mod-item-blockentity design.md D1）；原版和老模块的是 None（它们查 `sim::vitals::food` 的固定表）。
     pub food: Option<ItemFood>,
+    /// 合成时用掉它以后留在格子里的（`ItemProps::craft_remainder`，背包编号）；原版和老模块的是 None（它们查 `rules.json`）。
+    pub craft_remainder: Option<BlockId>,
     /// 模组物品自己带的燃烧刻数（mod-item-actions design.md D6），0 = 不当燃料；原版和老模块的是 0（它们查 `rules.json`）。
     pub fuel: u16,
+    /// 放进堆肥桶有百分之几的机会长一层，0 = 不能堆肥。
+    pub compost: u8,
     /// 模组物品自己带的护甲数值（mod-armor）。
     pub armor: Option<ArmorProps>,
     /// 举着看的（望远镜）。
     pub spyglass: bool,
     /// 稀有度，名字的颜色。
     pub rarity: Rarity,
+    /// 模组物品自己带的攻击伤害、攻击速度（`ItemProps::attributes`）。
+    pub weapon: Option<(f32, f32)>,
 }
 
 #[derive(Clone)]
@@ -416,19 +422,18 @@ fn load() -> Registry {
                 max_stack: r.u8(),
                 durability: r.u16(),
                 food: None,
-                fuel: 0,
+                craft_remainder: None,
+                fuel: 0, compost: 0,
                 armor: None,
                 spyglass: false,
                 rarity: Rarity::Common,
+                weapon: None,
             }
         })
         .collect();
     let (branch_base, logs) = crate::branch::append(&mut blocks, &mut states, &mut shapes);
     // 没装的老模组（crate::old）不进表
     let legacy = crate::legacy::load();
-    let on = crate::old::on;
-    crate::farm::append(&mut blocks, &mut states, &mut shapes, &tags);
-    let furniture = crate::furniture::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let food = crate::food::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
@@ -439,29 +444,7 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
-    }
-    for &(name, max_stack, ..) in crate::guns::ITEMS.iter().filter(|_| on("pointblank")) {
-        tabs[10].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
-    }
-    for (name, max_stack, tab) in crate::farm::PLACED {
-        let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
-        tabs[tab].push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
-    }
-    for p in furniture {
-        tabs[crate::furniture::TAB].push(items.len() as u16);
-        let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        let id = block.map_or_else(
-            || {
-                extra.push(items.len() as u16);
-                ITEM_BASE + extra.len() as BlockId - 1
-            },
-            |b| blocks[b as usize].base,
-        );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
     let mut own = vec![false; crate::food::own_tab_count()];
@@ -481,7 +464,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     // 没装的模组，页签里可能还剩几样借来的原版物品
     for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
@@ -499,7 +482,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {
@@ -511,22 +494,6 @@ fn load() -> Registry {
     for (i, it) in items.iter().enumerate() {
         for b in [it.block, it.wall].into_iter().flatten() {
             item_of[b as usize] = i as u16;
-        }
-    }
-    for (i, b) in blocks.iter().enumerate() {
-        if let Some(k) = crate::furniture::item_of(b.name, &items) {
-            item_of[i] = k as u16;
-        }
-    }
-    // 森罗酒馆 getCloneItemStack：葡萄藤（野的茎、三种葡萄藤架）中键拿葡萄藤，三种葡萄都拿普通葡萄
-    for (i, b) in blocks.iter().enumerate() {
-        let to = match b.name {
-            "wild_grapevine_plant" | "grapevine_trellis" | "ice_grapevine_trellis" | "gold_grapevine_trellis" => "grapevine",
-            "grape_crop" | "ice_grape_crop" | "gold_grape_crop" => "grape",
-            _ => continue,
-        };
-        if let Some(k) = items.iter().position(|i| i.name == to) {
-            item_of[i] = k as u16;
         }
     }
     for (branch, log) in logs {

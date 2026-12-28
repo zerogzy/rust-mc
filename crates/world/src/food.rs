@@ -1,5 +1,5 @@
 //! 食物农业模组（农夫乐事、玉米乐事、森罗物语厨房 / 烧烤 / 酒馆、屠宰工艺）的方块和物品
-//! （data/food.bin，由 tools\食物导出\导出.py 生成）：接在家具后面，编号不动。
+//! （data/food.bin，由 tools\食物导出\导出.py 生成）：接在圆枝干后面。
 //! 外观在 assets/data/food.bin；做什么在 sim 里。
 
 use crate::blocks::{Block, Box6, In, State};
@@ -9,8 +9,8 @@ use std::sync::OnceLock;
 
 static DATA: &[u8] = include_bytes!("../data/food.bin");
 
-/// 创造栏从第几页起（前面是原版 0..9、枪械 10、家具 11）。
-pub const FIRST_TAB: usize = 12;
+/// 创造栏从第几页起（前面是原版 0..9）。
+pub const FIRST_TAB: usize = 10;
 
 /// 方块和物品的名字：(名字, 中文, 英文)。
 static NAMES: OnceLock<Vec<(&'static str, &'static str, &'static str)>> = OnceLock::new();

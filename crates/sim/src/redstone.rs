@@ -193,18 +193,11 @@ impl Edits<'_> {
             Kind::Crafter => be(p).map_or(0, |b| (0..9).filter(|&i| b.items[i].is_some() || b.data[0] >> i & 1 != 0).count() as u8),
             Kind::Shelf => be(p).map_or(0, |b| (0..3).map(|i| (b.items[i].is_some() as u8) << i).sum()),
             Kind::Statue => ["standing", "sitting", "running", "star"].iter().position(|q| reg().is(id, "copper_golem_pose", q)).unwrap_or(0) as u8 + 1,
-            Kind::Switch => on(id, "enabled") as u8,
-            Kind::Doorbell => if on(id, "enabled") { 15 } else { 0 },
-            Kind::FdFeast => num(id, "servings") as u8,
-            Kind::FdPie => 4 - num(id, "bites") as u8,
             // 油壶 256 份、搪瓷盆 32 份：有就至少 1
             Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 => (3u32.saturating_sub(num(id, "bites")) * 5) as u8,
             Kind::KcOilPot => be(p).map_or(0, |b| (b.data[0] as f64 / 256.0 * 14.0) as u8 + (b.data[0] > 0) as u8),
             Kind::KcBasin => (num(id, "oil_count") as f64 / 32.0 * 14.0) as u8 + (num(id, "oil_count") > 0) as u8,
-            Kind::FdCompost => 8 - num(id, "composting") as u8,
             Kind::KgRack => be(p).map_or(0, |b| fullness(b.items.iter().take(crate::food::kg::RACK))),
-            // 森罗酒馆 PressingTubBlock.getAnalogOutputSignal：液体量（mB，比较器封顶 15）
-            Kind::KtTub => be(p).map_or(0, |b| b.data[0].min(15) as u8),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),
             Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_analog_output_signal(&crate::capability::ComparatorCtx { e: self }, id, p, dir).min(15)),
@@ -437,13 +430,9 @@ impl Edits<'_> {
             Kind::Hook => self.update_hook(p, id),
             Kind::KcSpit => self.kc_spit_signal(p, id),
             Kind::KcTrash => self.kc_trash_signal(p, id),
-            Kind::KtTap => self.kt_tap_signal(p, id),
-            Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.kt_storage_signal(p, id),
-            Kind::KtIncense => self.kt_incense_signal(p, id),
-            Kind::BcHook | Kind::BcBlock => self.bc_neighbor(p, id),
             Kind::Tripwire => self.wire_to_hooks(p),
             Kind::ConcretePowder if self.touches_water(p) => self.set(p, crate::level::concrete(id)),
-            Kind::Falling | Kind::Dish | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),
             Kind::Leaves => {
                 if num(id, "distance") != self.leaf_distance(p) {
                     self.lv.schedule(p, 1, 0, false);
@@ -528,7 +517,6 @@ impl Edits<'_> {
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),
             Kind::KcTeapot => self.teapot_drip_fill(p),
-            Kind::KtTap => self.kt_tap_done(p, id),
             Kind::Torch | Kind::WallTorch => self.torch_tick(p, id),
             Kind::Repeater => {
                 if on(id, "locked") {
@@ -589,8 +577,6 @@ impl Edits<'_> {
                 }
             }
             Kind::Rod => self.set(p, withb(id, "powered", false)),
-            Kind::Doorbell => self.set(p, withb(id, "enabled", false)),
-            Kind::Toilet => self.flushed(p),
             Kind::Sculk | Kind::Calibrated => {
                 if reg().is(id, "sculk_sensor_phase", "active") {
                     self.set(p, with(with(id, "sculk_sensor_phase", "cooldown"), "power", "0"));
@@ -831,10 +817,7 @@ impl Edits<'_> {
                 let off = self.lv.entities.get(&p).map_or(0, |b| b.data[0]);
                 (0..9).filter(|i| off >> i & 1 == 0).map(|i| (p, i)).collect()
             }
-            Kind::Freezer | Kind::Microwave => vec![(p, (side == DOWN) as usize)],
-            Kind::Stove => (0..3).map(|i| (p, i + if side == DOWN { 3 } else { 0 })).collect(),
-            Kind::PostBox if side == DOWN => Vec::new(),
-            Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish => Vec::new(),
+            Kind::Campfire => Vec::new(),
             Kind::KgRack => (0..crate::food::kg::RACK).map(|i| (p, i)).collect(),
             Kind::IeMultiblock => self.mb_ports(p, side),
             Kind::Tech if crate::tech::crates::is_crate(id) => (0..crate::tech::crates::SLOTS).map(|i| (p, i)).collect(),
@@ -854,10 +837,6 @@ impl Edits<'_> {
         match kind(self.get(p)) {
             Kind::Furnace => slot == 0 || slot == 1 && (rules().fuel(s.id) > 0 || s.name() == "bucket"),
             Kind::Shulker => !s.name().ends_with("shulker_box"),
-            Kind::Generator => rules().fuel(s.id) > 0,
-            Kind::Freezer | Kind::Microwave => slot == 0,
-            Kind::Stove => slot < 3,
-            Kind::Jar => self.lv.entities.get(&p).is_some_and(|b| b.items[slot].is_none() && b.items.iter().flatten().all(|x| x.same(s))),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
             Kind::KgRack => self.lv.entities.get(&p).is_some_and(|b| crate::food::kg::rack_may(&b.items, slot, s.id)),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),
@@ -904,7 +883,7 @@ impl Edits<'_> {
             if !self.may_put(q, i, &s) {
                 continue;
             }
-            let books = matches!(kind(self.get(q)), Kind::Books | Kind::Jar);
+            let books = kind(self.get(q)) == Kind::Books;
             let slot = &mut self.entity(q).items[i];
             if books && slot.is_some() {
                 continue;
@@ -932,7 +911,7 @@ impl Edits<'_> {
         if k == Kind::Tech {
             return crate::tech::crates::is_crate(self.get(p)) || crate::tech::conveyor::touches(self.get(p)) || matches!(crate::tech::tk(self.get(p)), crate::tech::Tk::Sorter | crate::tech::Tk::Batcher | crate::tech::Tk::Cloche | crate::tech::Tk::CraftTable) || crate::tech::mek::kind(self.get(p)).is_some_and(|k| crate::tech::mek::slots(k) > 0 || crate::tech::mek::logistic::is_transporter(k));
         }
-        slots(k) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish)
+        slots(k) > 0 && k != Kind::Campfire
     }
 
     /// 里面的东西变了：比较器重算、书架的样子跟着变。
@@ -1212,8 +1191,8 @@ impl Edits<'_> {
         if kind(self.get(p)) == Kind::Tech {
             return self.ie_unpack(p, s);
         }
-        if kind(self.get(p)) == Kind::Mat {
-            return self.home_placed(p, s);
+        if let Some(b) = crate::item_behavior::of(s.id) {
+            b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
         if kind(self.get(p)) == Kind::KcSteamer {
             return self.steamer_unpack(p, s);
@@ -1223,19 +1202,6 @@ impl Edits<'_> {
         }
         if kind(self.get(p)) == Kind::KcBanner {
             return self.banner_unpack(p, s);
-        }
-        // 森罗酒馆 DrinkBlockItem.updateCustomBlockEntityTag：放下去的这一瓶（带等级）
-        if kind(self.get(p)) == Kind::KtDrink {
-            let b = self.entity(p);
-            b.items = vec![s.with(1), None, None, None];
-            return;
-        }
-        // SignatureCocktailBlock / ShakerBlock.setPlacedBy：物品里存的三样料（雪克杯还有摇出来的）
-        if matches!(kind(self.get(p)), Kind::KtSignature | Kind::KtShaker) {
-            let mut items = crate::food::kt::shaker_items(&self.lv.packs, s.tag);
-            items.truncate(if kind(self.get(p)) == Kind::KtShaker { 4 } else { 3 });
-            self.entity(p).items = items;
-            return;
         }
         // RecipeBlock.setPlacedBy：把这张菜谱贴上去
         if kind(self.get(p)) == Kind::KcRecipe {
@@ -1265,7 +1231,7 @@ impl Edits<'_> {
             self.set_oil_type(p, crate::food::kg::oil_type(s.tag));
             return self.set_oil(p, crate::food::kg::oil_count(s.tag).min(256));
         }
-        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::furniture::has_entity(kind(self.get(p))) || crate::block_entity::of_state(self.get(p)).is_some()) {
+        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
             self.entity(p).title = s.title;
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {

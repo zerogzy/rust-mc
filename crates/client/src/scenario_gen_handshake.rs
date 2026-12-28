@@ -15,7 +15,6 @@ use net::Scheme;
 use protocol::game::chunk::{ClientboundLevelGenerator, ServerboundLevelGeneratorReady};
 use server::sync::chunk::MAX_WAIT;
 use server::world::recipe::{Here, Offer, Recipe};
-use world::chunks::Columns;
 use world::generator::{self, DimensionType, GeneratorContext, LevelStem, Registry, WorldPreset};
 use world::terrain_gen::Terrain;
 use world::Identifier;

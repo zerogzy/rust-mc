@@ -297,16 +297,24 @@ pub struct ItemProps {
     pub consume_seconds: f32,
     /// 喝的（`ItemUseAnimation.DRINK`）：喝的声音、没有碎屑；默认是吃的。
     pub drink: bool,
+    /// 用的时候手不动、没声音、没碎屑（`Consumable` 的 `ItemUseAnimation.NONE`、没有 `sound`、`hasConsumeParticles(false)`）。
+    pub still: bool,
     /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
     pub using_converts_to: Option<Identifier>,
+    /// 合成时用掉它以后留在格子里的物品（`craftRemainder`），完整 id；和 `using_converts_to` 一样最后解析。
+    pub craft_remainder: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
+    /// 堆肥的机会（`compostable`），百分之几，0 = 不能堆肥。
+    pub compost: u8,
     /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
     pub armor: Option<ArmorProps>,
     /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
     pub spyglass: bool,
     /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
     pub rarity: Rarity,
+    /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
+    pub weapon: Option<(f32, f32)>,
 }
 
 /// 照 26.3 `Rarity`。
@@ -372,12 +380,14 @@ pub struct ItemFood {
     pub ticks: u32,
     /// 喝的。
     pub drink: bool,
+    /// 手不动、没声音、没碎屑。
+    pub still: bool,
     pub converts_to: Option<BlockId>,
 }
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None }
     }
 }
 
@@ -422,9 +432,22 @@ impl ItemProps {
         self
     }
 
+    /// `Consumable.Builder.animation(ItemUseAnimation.NONE)`，也不出声、不掉碎屑：要动静的自己在
+    /// `ItemBehaviour::on_use_tick` 里做。
+    pub fn no_use_animation(mut self) -> Self {
+        self.still = true;
+        self
+    }
+
     /// `usingConvertsTo`：完整 id（`minecraft:bowl`）。id 写法不对时 panic（模组代码里写死的常量）。
     pub fn using_converts_to(mut self, item: &str) -> Self {
         self.using_converts_to = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("usingConvertsTo 的物品 id “{item}” 不合法：{}", e.0)));
+        self
+    }
+
+    /// `craftRemainder`：完整 id。id 写法不对时 panic（模组代码里写死的常量）。
+    pub fn craft_remainder(mut self, item: &str) -> Self {
+        self.craft_remainder = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("craftRemainder 的物品 id “{item}” 不合法：{}", e.0)));
         self
     }
 
@@ -432,6 +455,12 @@ impl ItemProps {
     /// 当不当燃料只看这个组件（mod-item-actions design.md D6）。
     pub fn cooking_fuel(mut self, ticks: u16) -> Self {
         self.fuel = ticks;
+        self
+    }
+
+    /// 能堆肥，`chance` 是长一层的机会（NeoForge 数据表 `neoforge:compostables`）。
+    pub fn compostable(mut self, chance: f32) -> Self {
+        self.compost = (chance * 100.0).round() as u8;
         self
     }
 
@@ -444,6 +473,13 @@ impl ItemProps {
 
     pub fn rarity(mut self, rarity: Rarity) -> Self {
         self.rarity = rarity;
+        self
+    }
+
+    /// `attributes`（26.3 `ItemAttributeModifiers` 里主手的两条 `ADD_VALUE`）：攻击伤害加 `damage`、攻击速度加 `speed`，加在空手的 1、4 上。
+    /// 打中一下磨损 1（`Weapon` 的 `itemDamagePerAttack`）。
+    pub fn attributes(mut self, damage: f32, speed: f32) -> Self {
+        self.weapon = Some((1.0 + damage, 4.0 + speed));
         self
     }
 
@@ -595,6 +631,8 @@ pub struct Builder {
     shape_index: Option<HashMap<Vec<[u32; 6]>, u16>>,
     /// 还没解析的 `usingConvertsTo`：(物品下标, 换成的物品 id)，[`Builder::finish`] 时解析。
     converts: Vec<(usize, Identifier)>,
+    /// 还没解析的 `craftRemainder`，同上。
+    remainders: Vec<(usize, Identifier)>,
     /// 登记过的流体类型（mod-fluids）。
     pub(super) fluid_types: Vec<(Identifier, super::fluids::FluidTypeProps)>,
 }
@@ -611,7 +649,7 @@ impl Builder {
             Some(r) => r.clone(),
             None => super::load(),
         };
-        Self { reg, shape_index: None, converts: Vec::new(), fluid_types: Vec::new() }
+        Self { reg, shape_index: None, converts: Vec::new(), remainders: Vec::new(), fluid_types: Vec::new() }
     }
 
     pub(super) fn registry_mut(&mut self) -> &mut Registry {
@@ -902,14 +940,27 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, converts_to: None });
+        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, still: props.still, converts_to: None });
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
+        if let Some(to) = props.craft_remainder {
+            self.remainders.push((r.items.len(), to));
+        }
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
+    }
+
+    /// 方块物品 `item` 贴墙时放的是 `wall`。
+    pub fn wall_of(&mut self, item: BlockId, wall: u16, hanging: bool) {
+        let r = &mut self.reg;
+        let Some(k) = r.item_index_of(item) else { return };
+        (r.items[k as usize].wall, r.items[k as usize].hanging) = (Some(wall), hanging);
+        if r.item_of[wall as usize] == u16::MAX {
+            r.item_of[wall as usize] = k as u16;
+        }
     }
 
     /// 登记别名 `from` → `to`，方块和物品两张表都登记，照 NeoForge `BaseMappedRegistry#addAlias`：
@@ -983,6 +1034,12 @@ impl Builder {
             if let Some(f) = self.reg.items[i].food.as_mut() {
                 f.converts_to = Some(inv);
             }
+        }
+        for (i, to) in std::mem::take(&mut self.remainders) {
+            let Some(inv) = self.reg.item(to.as_str()) else {
+                return Err(format!("物品 {} 合成时留下的物品 {to} 没有注册", self.reg.items[i].ident));
+            };
+            self.reg.items[i].craft_remainder = Some(inv);
         }
         Ok(self.reg)
     }

@@ -5,12 +5,13 @@
 
 use glam::{DVec3, IVec3};
 use modtest::{Flat, RulesDir};
-use sim::attach::AttachmentType;
+use sim::attach::{AttachmentSyncHandler, AttachmentType, SyncHolder, SyncPlayer};
 use sim::hooks::{AttachKey, Hooks, ModDef, Registrar, build};
 use sim::mob::animal::{AnimalExt, Herd, Moment};
 use sim::mob::kind::Wild;
 use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, MobCategory};
 use sim::mob::{Env, Kind, Mob, Mobs, PLAYER, Used};
+use sim::player::{GameMode, Player};
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -46,9 +47,27 @@ fn east(h: &mut Herd, _: &Env, m: &mut Mob, _: u16) {
     h.go(m, p, 1.0, false);
 }
 
+/// 不给旁观的人看。
+struct Shy;
+
+impl AttachmentSyncHandler<u8> for Shy {
+    fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool {
+        assert!(matches!(holder, SyncHolder::Mob(m) if m.kind == Kind::Cow), "持有者应是那头牛");
+        to.player.mode != GameMode::Spectator
+    }
+    fn write(&self, value: &u8, initial_sync: bool, out: &mut Vec<u8>) {
+        assert!(initial_sync, "生物身上的每次都是全部");
+        out.push(*value);
+    }
+    fn read(&self, data: &[u8], _: Option<&u8>) -> Option<u8> {
+        data.first().copied()
+    }
+}
+
 fn init(r: &mut Registrar) {
     r.animal_ext(|| Box::new(Ext::default()));
     r.attachment("mood", AttachmentType::builder(|| 7u8).sync(|v, out| out.push(*v), |b| b.first().copied()).build());
+    r.attachment("shy", AttachmentType::builder(|| 0u8).sync_with(Shy).build());
     r.attachment("secret", AttachmentType::builder(|| 1u8).build());
     let class = EntityClass::animal().should_drop_loot(false).wild(Wild { brain: Some(east), ..Wild::DEFAULT });
     let key = r.entity_type("walker", EntityTypeBuilder::of(class, MobCategory::Creature).sized(0.9, 0.9));
@@ -179,16 +198,38 @@ fn 附件发给客户端() {
     let id = m.spawn(Kind::Cow, DVec3::ZERO, false, false);
     let i = m.find(id).unwrap();
     let mut wire = Vec::new();
-    m.list[i].mod_data(&mut wire);
+    let body = Player::new(DVec3::ZERO, GameMode::Survival);
+    let to = SyncPlayer { id: PLAYER, player: &body, tick_count: 1 };
+    m.list[i].mod_data(&to, &mut wire);
     assert_eq!(wire, [0u8; 0], "什么都没设过，不发");
     m.list[i].set_data(mood, 3);
     m.list[i].set_data(secret, 9);
-    m.list[i].mod_data(&mut wire);
+    m.list[i].mod_data(&to, &mut wire);
     let mut seen = Mob::replica(id, Kind::Cow, DVec3::ZERO, 0.0, 0.0, 0.0);
     seen.read_mod_data(&wire);
     assert_eq!((seen.get_data(mood), seen.get_data(secret)), (3, 1), "要同步的读得到，没登记同步的是默认值");
     seen.read_mod_data(&[]);
     assert_eq!(seen.get_data(mood), 7, "服务端那边没有了，回到默认值");
+}
+
+// mod-attachments / 发不发给某个人 / 生物身上的不发给某个人
+#[test]
+fn 生物身上的不发给某个人() {
+    let hooks = hooks();
+    let shy: AttachKey<u8> = hooks.attachment("rmc_test_x:shy").expect("应注册过");
+    let mut m = mobs(&hooks);
+    let id = m.spawn(Kind::Cow, DVec3::ZERO, false, false);
+    let i = m.find(id).unwrap();
+    m.list[i].set_data(shy, 3);
+    let read = |mode| {
+        let body = Player::new(DVec3::ZERO, mode);
+        let mut wire = Vec::new();
+        m.list[i].mod_data(&SyncPlayer { id: PLAYER, player: &body, tick_count: 1 }, &mut wire);
+        let mut seen = Mob::replica(id, Kind::Cow, DVec3::ZERO, 0.0, 0.0, 0.0);
+        seen.read_mod_data(&wire);
+        seen.get_data(shy)
+    };
+    assert_eq!((read(GameMode::Survival), read(GameMode::Spectator)), (3, 0));
 }
 
 #[test]

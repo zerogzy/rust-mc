@@ -2,16 +2,18 @@
 //!
 //! 玩家物理每秒 20 次（`sim::player`），渲染时在两刻之间插值；鼠标转向每帧立即生效（和原版一样）。
 
+use modapi::client::client_frame::{CalculatePlayerTurn, CameraAngles, ClientFrame, ClientFrameEvent, ComputeCameraAngles, FinalFov, Hotbar, HotbarInput, HotbarTriggered, ModifyFinalFov, PlayerTurn, Ticked};
+use modapi::client::event::ClientBus;
 use crate::curio::Worn;
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use modapi::client::camera::{CameraBody, CameraView};
 use modapi::client::render::RenderContent;
+use protocol::game::player::{PlayerCommandAction, ServerboundPlayerCommand};
 use protocol::game::types::GameType;
 use sim::collide::{Blocks, raycast};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::game::{Game, Out};
-use crate::guns::{Link, Press};
 use crate::options::Act;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +80,8 @@ pub struct Controller {
     needle: [(f32, f32); 2],
     /// 模组给的第一人称镜头（`camctl`）。
     pub view: Option<CameraView>,
-    /// 手里的枪。
-    pub guns: crate::guns::Guns,
+    /// 模组这一帧说了不许疾跑。
+    no_sprint: bool,
     /// 攻击键、使用键这一下被模组取消了，还按着。
     mod_held: [bool; 2],
     /// 联机时自己的手。
@@ -102,6 +104,7 @@ impl Controller {
             self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
         }
         self.local.join(connection);
+        self.game.lv.client_side = true;
         (self.replica, self.watch) = (replica, None);
         self.game.hands_on.outbox = Some(Vec::new());
         self.predictor = Default::default();
@@ -185,25 +188,8 @@ impl Controller {
         self.send_actions();
     }
 
-    /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Self::predict`] 里发了；
-    /// 老界面的走 `rmc:ui_act`；还没有包的（精妙背包的界面）丢掉。
     fn send_actions(&mut self) {
-        let Some(out) = &mut self.game.hands_on.outbox else { return };
-        let inventory = &mut self.replica.inventory;
-        for a in std::mem::take(out) {
-            // 服务器已经关掉的不再回它，不然会关掉刚打开的下一个
-            if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
-                continue;
-            }
-            if let Some(p) = server::action::write(&a, inventory.state_id, &self.game.lv) {
-                // 发不出去的已经断了
-                let _ = self.local.connection.send_any(p);
-                inventory.sent(&a);
-            } else if let ::game::Action::Ui(u) = &a {
-                server::payloads::send_ui_from(self.local.connection.handle(), u.clone(), &self.game.lv);
-                inventory.sent(&a);
-            }
-        }
+        send_actions(&mut self.game, &mut self.replica, &self.local);
     }
 
     /// 联机时每帧收完包：动作发出去，背包和开着的容器写进影子。返回服务器让开、关的界面。
@@ -264,7 +250,7 @@ impl Controller {
             close: false,
             needle: [(0.5, 0.0), (0.0, 0.0)],
             view: None,
-            guns: Default::default(),
+            no_sprint: false,
             mod_held: [false; 2],
             predictor: Default::default(),
             watch: None,
@@ -302,13 +288,6 @@ impl Controller {
         };
         let [sneak, sprint, attack, use_] = self.toggles;
         let (k, it) = (&mut self.keys, &mut self.interact);
-        // 拿着枪：左右键归枪管，对着方块用东西改按 G
-        if matches!(a, Act::Attack | Act::Use) && self.guns.armed(&self.game.inv) {
-            let left = a == Act::Attack;
-            self.guns.press(if left { Press::Left(down) } else { Press::Right(down) });
-            *(if left { &mut it.attack_down } else { &mut it.use_down }) = false;
-            return true;
-        }
         // 模组接管的那一下（InputEvent.InteractionKeyMappingTriggered）：按下时取消了的，松开也不往下走
         if matches!(a, Act::Attack | Act::Use) {
             let i = (a == Act::Use) as usize;
@@ -342,17 +321,6 @@ impl Controller {
             }
             Act::Pick if down => it.press_pick(),
             Act::Pick => {}
-            Act::Interact if self.guns.armed(&self.game.inv) => {
-                if down {
-                    it.press_use();
-                }
-            }
-            Act::Reload | Act::FireMode | Act::Inspect | Act::ScopeSwitch if down && self.guns.operable().is_some() => self.guns.press(match a {
-                Act::Reload => Press::Reload,
-                Act::FireMode => Press::Mode,
-                Act::Inspect => Press::Inspect,
-                _ => Press::Scope,
-            }),
             _ => return false,
         }
         true
@@ -366,7 +334,6 @@ impl Controller {
         self.interact.attack_down &= attack;
         self.interact.use_down &= use_;
         self.mod_held = [false; 2];
-        self.guns.release();
     }
 
     /// 关掉界面时补上还按着的移动键（KeyMapping.setAll）。
@@ -397,7 +364,9 @@ impl Controller {
 
     /// `MouseHandler.turnPlayer`：鼠标位移乘上它再交给 `Player::turn`。
     fn turn_scale(&self) -> f64 {
-        let ss = self.sensitivity * if self.guns.careful() { 0.24 } else { 0.6 } + 0.2;
+        let mut turn = PlayerTurn { mouse_sensitivity: self.sensitivity };
+        ClientBus::of(&self.game.lv.hooks).fire::<CalculatePlayerTurn>(&mut turn);
+        let ss = turn.mouse_sensitivity * 0.6 + 0.2;
         ss * ss * ss * 8.0
     }
 
@@ -461,16 +430,13 @@ impl Controller {
         self.acc += dt;
         let mut n = 0;
         self.interact.look = crate::camctl::look(self.view.as_ref(), &self.game.player, 1.0);
-        if self.guns.armed(&self.game.inv) {
-            (self.interact.attack_down, self.interact.use_down) = (false, false);
-        }
+        let mut ran = Vec::new();
         // 一刻多长看刻速（`tick rate`），不比 50 毫秒短；多出来的刻在 `rate_frame` 里只跑世界
         let tick = self.game.lv.tick.seconds_per_tick();
         while self.acc >= tick {
             self.acc -= tick;
             if n < 10 {
                 self.mod_tick::<modapi::client::event::ClientTickPre>(&*w);
-                let now = self.game.ticks;
                 self.local.receive(&mut self.game, w);
                 self.see_people();
                 if self.local.remote {
@@ -492,9 +458,10 @@ impl Controller {
                     self.report();
                 }
                 self.local.ticked(&mut self.game, &mut ticked, &*w, &mut self.replica);
-                self.watch_tick();
-                self.guns_ticked(&mut ticked, w, fx);
-                self.ticked(ticked, now, w, fx);
+                    self.watch_tick();
+                ran.push(Ticked { jumped: ticked.jumped, sprinting: self.game.player.sprinting });
+                self.game.player.sprinting &= !self.no_sprint;
+                self.ticked(ticked, w, fx);
             }
             n += 1;
         }
@@ -515,26 +482,40 @@ impl Controller {
         } else if std::mem::take(&mut self.hide_cam) && self.camera_type == CameraType::ThirdBack {
             self.camera_type = CameraType::FirstPerson;
         }
-        {
-            let p = &self.game.player;
-            let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
-            let seen = self.replica.entities.shown(self.pt);
-            let mut l = Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen };
-            self.guns.frame(dt, self.keys, &mut l, self.camera_type == CameraType::FirstPerson);
-            self.guns.pose(&self.game.player, self.pt);
-            let now = self.guns.now;
-            for (at, name) in self.guns.printers.frame(now) {
-                let k = 1.0 + (fx.sounds.rand() - 0.5) * 0.4;
-                fx.sounds.play(crate::options::SND_BLOCK, &format!("guns.{name}"), Some(at), 2.0, k * 0.7);
-            }
-        }
+        self.client_frame(dt, &ran, w);
         let held = [self.game.inv.selected_stack(), self.game.inv.offhand];
         self.view = crate::camctl::update(self.takes_view(), &self.game.lv.hooks, &*w, &self.game.player, self.pt, self.attack(), held, self.fov);
     }
 
-    /// 镜头能交给模组管：第一人称、没在睡觉、手没被枪占着。
+    /// 模组的每帧事件（pointblank-mod）。
+    fn client_frame(&mut self, dt: f64, ticks: &[Ticked], w: &mut impl crate::interact::EditWorld) {
+        self.no_sprint = false;
+        let hooks = self.game.lv.hooks.clone();
+        let bus = ClientBus::of(&hooks);
+        if !bus.has::<ClientFrameEvent>() {
+            return;
+        }
+        let p = &self.game.player;
+        let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
+        let seen_tick = self.replica.entities.shown(self.pt);
+        let first_person = self.camera_type == CameraType::FirstPerson;
+        let mut level = crate::modmodels::Frame { game: &mut self.game, w, local: &mut self.local, replica: &mut self.replica, interact: &mut self.interact, no_sprint: &mut self.no_sprint };
+        bus.fire::<ClientFrameEvent>(&mut ClientFrame { dt, partial_tick: self.pt, first_person, keys: self.keys, held: self.mod_held, eye, seen_tick, ticks, level: &mut level });
+    }
+
+    /// 换格子、换手之前问模组；真 = 模组自己来。
+    pub fn hotbar_taken(&self, input: HotbarInput) -> bool {
+        let me = self.me();
+        ClientBus::of(&self.game.lv.hooks).fire::<HotbarTriggered>(&mut Hotbar::new(input, &me, self.game.inv.selected))
+    }
+
+    fn me(&self) -> crate::modclient::ClientPlayer<'_> {
+        crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv)
+    }
+
+    /// 镜头能交给模组管：第一人称、没在睡觉、手没被别的模组占着。
     fn takes_view(&self) -> bool {
-        self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !self.guns.takes_hands()
+        self.camera_type == CameraType::FirstPerson && self.game.sleep.is_none() && !crate::modmodels::hands_taken(&self.me())
     }
 
     fn attack(&self) -> f32 {
@@ -601,6 +582,14 @@ impl Controller {
         self.take_out();
     }
 
+    /// 点了起床。世界在服务器上时由它说了才起来（`InBedChatScreen.sendWakeUp`）。
+    pub(crate) fn get_up(&mut self, w: &mut impl crate::interact::EditWorld) {
+        if !self.local.remote {
+            return self.game.wake(w);
+        }
+        let _ = self.local.connection.send(ServerboundPlayerCommand { id: 0, action: PlayerCommandAction::StopSleeping, data: 0 });
+    }
+
     /// 取走权威一侧要显示的提示，后到的盖掉先到的。
     pub(crate) fn take_out(&mut self) {
         for o in self.game.out.drain(..) {
@@ -613,18 +602,17 @@ impl Controller {
         }
     }
 
-    /// 当场重生：换一副新身体，手、挖掘、枪都重新来。界面上点的走 [`crate::replica::Local::ask_respawn`]。
+    /// 当场重生：换一副新身体，手、挖掘都重新来。界面上点的走 [`crate::replica::Local::ask_respawn`]。
     #[cfg(test)]
     pub fn respawn(&mut self) {
         self.game.respawn();
         self.reborn();
     }
 
-    /// 服务端说重生了：本地的手、挖掘、枪重新来。
+    /// 服务端说重生了：本地的手、挖掘重新来。
     pub(crate) fn reborn(&mut self) {
         self.hands = Default::default();
         self.interact = Default::default();
-        self.guns.reset();
     }
 
     /// 世界走完一刻以后本地的事：照事件表放声音和粒子，箱盖、机器和环境的动画。世界这一刻没动（`tick freeze`）时什么都不做。
@@ -641,32 +629,17 @@ impl Controller {
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        // 平常 `guns_ticked` 已经放掉了，只走世界的一刻才在这里放
         fx.show(self.replica.effects.take(), eye);
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         let seen = &self.replica.block_entities;
-        fx.home.tick(seen, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
+        crate::flushed::tick(&mut fx.flushed);
         crate::ambient::tick(&*w, &self.game.lv, seen, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
         crate::ieanim::tick(&self.game.lv, seen, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }
 
-    /// 权威一侧走完一刻以后枪的事：表现、准星、锁定、打印机。
-    fn guns_ticked(&mut self, t: &mut ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        let p = &self.game.player;
-        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
-        // 和眼睛一样取这一刻走完的位置
-        let seen = self.replica.entities.shown(1.0);
-        self.guns.tick(t, &mut Link { g: &mut self.game, w: &mut *w, fx: &mut *fx, local: &mut self.local, replica: &mut self.replica, eye, seen });
-        let now = self.guns.now;
-        self.guns.printers.tick(now, &self.replica.block_entities, &*w, &self.game.player);
-        if self.guns.printers.working() {
-            fx.sounds.hold(2, crate::options::SND_PLAYER, "guns.crafting_in_progress", None, 1.0, 1.0);
-        }
-    }
-
-    /// 权威一侧走完一刻以后本地的事：声音、粒子、手的动画、模组的客户端每刻事件。`now` = 刚走的是第几刻。
-    fn ticked(&mut self, mut t: ::game::Ticked, now: u64, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
+    /// 权威一侧走完一刻以后本地的事：声音、粒子、手的动画、模组的客户端每刻事件。
+    fn ticked(&mut self, mut t: ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
         crate::gui::PULL.store(self.game.hands_on.pull, std::sync::atomic::Ordering::Relaxed);
         crate::gui::BITE.store(self.game.hands_on.bite, std::sync::atomic::Ordering::Relaxed);
         for e in std::mem::take(&mut t.events) {
@@ -701,9 +674,7 @@ impl Controller {
         fx.breaking(&*w);
         let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
         self.hands.shake = shaking.map(|e| e.total() - e.left);
-        self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
-        self.hands.spear = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
-        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.soap() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
+        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still() && shaking.is_none()).map(|e| (e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack());
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
@@ -736,23 +707,18 @@ impl Controller {
         ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
     }
 
-    /// 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来），度。
-    fn tipsy(&self) -> f32 {
-        let p = &self.game.player;
-        if !p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
-            return 0.0;
+    /// 镜头在朝向 `[偏航, 俯仰]` 之外另加的 (偏航, 俯仰, 侧倾)，度：模组的第一人称镜头动作（如 ParCool 的翻滚、挂杠）、
+    /// 模组改镜头角度的事件（[`ComputeCameraAngles`]）。
+    fn sway(&self, first: bool, [y_rot, x_rot]: [f32; 2]) -> [f32; 3] {
+        let (mut pitch, mut roll) = (x_rot, 0.0);
+        let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| first && self.game.sleep.is_none());
+        if let Some((x, r)) = moves.map(|a| a.camera(&self.game.player, self.pt, x_rot)) {
+            (pitch, roll) = (x, roll + r);
         }
-        let t = p.tick_count as f64 + self.pt as f64;
-        ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
-    }
-
-    /// 第一人称的镜头在朝向之外另加的 (偏航, 俯仰, 侧倾)，度：枪，和模组的镜头动作（如 ParCool 的翻滚、挂杠）。
-    fn sway(&self, x_rot: f32) -> [f32; 3] {
-        let s = self.guns.sight();
-        // 模组的第一人称镜头动作
-        let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| self.game.sleep.is_none());
-        let (x, roll) = moves.map_or((x_rot, 0.0), |a| a.camera(&self.game.player, self.pt, x_rot));
-        [s.yaw, x - x_rot + s.pitch, s.roll + roll]
+        let me = self.me();
+        let mut ev = CameraAngles { player: &me, partial_tick: self.pt, first_person: first, pitch, yaw: y_rot, roll };
+        ClientBus::of(&self.game.lv.hooks).fire::<ComputeCameraAngles>(&mut ev);
+        [ev.yaw - y_rot, ev.pitch - x_rot, ev.roll]
     }
 
     /// 录制前补视角要知道的（render-thread D5）。`used`：到这一帧为止的鼠标累计，[`Self::frame`] 已经转过了。
@@ -764,11 +730,10 @@ impl Controller {
             return None;
         }
         let look = [g.player.y_rot, g.player.x_rot];
-        let [yaw, pitch, roll] = self.sway(look[1]);
         // `Player::turn` 里一格是 0.15 度
         let k = self.turn_scale() * 0.15;
         let (ix, iy) = self.invert;
-        Some(crate::late::Aim { used, degrees: [if ix { -k } else { k }, if iy { -k } else { k }], look, extra: [yaw, pitch, roll + self.tipsy()] })
+        Some(crate::late::Aim { used, degrees: [if ix { -k } else { k }, if iy { -k } else { k }], look, extra: self.sway(true, look) })
     }
 
     /// 相机位置（世界坐标）和渲染用的相机。
@@ -799,9 +764,10 @@ impl Controller {
             y_rot += 180.0;
             x_rot = -x_rot;
         }
+        // Camera.setRotation：rotationYXZ(π - yRot, -xRot, -roll)，看向 (0,0,-1)。
         let first = self.camera_type == CameraType::FirstPerson;
-        let [dy, dx, roll] = if first { self.sway(x_rot) } else { [0.0; 3] };
-        let mut q = crate::late::rotation(y_rot + dy, x_rot + dx, roll + self.tipsy());
+        let [dy, dx, roll] = self.sway(first, [y_rot, x_rot]);
+        let mut q = crate::late::rotation(y_rot + dy, x_rot + dx, roll);
         if let Some(v) = self.mod_view() {
             pos += v.shift.as_dvec3();
             q = v.rotation;
@@ -821,7 +787,9 @@ impl Controller {
             fov_y: {
                 let wet = if crate::interact::fluid_at(w, pos).is_some() { 1.0 - self.fov_effect * (1.0 - 0.857_142_87) } else { 1.0 };
                 let fov = self.fov * wet * (1.0 + (p.fov_modifier_at(pt) - 1.0) * self.fov_effect) * self.mod_fov;
-                (if first { self.guns.fov(fov) } else { fov }).to_radians()
+                let mut ev = FinalFov { first_person: first, fov };
+                modapi::client::event::ClientBus::of(&self.game.lv.hooks).fire::<ModifyFinalFov>(&mut ev);
+                ev.fov.to_radians()
             },
         };
         (pos, cam)
@@ -917,13 +885,15 @@ impl Controller {
         let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers };
         if let CameraBody::Bound { place, back, depth } = body {
             let mut own = crate::blockitem::Verts::default();
-            build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, None, self.gear(), light, p.y_rot, false, &mods(false));
+            build(&mut own, p, pt, p.pos_at(pt as f64), Show::Body, attack, held, self.gear(), light, p.y_rot, false, &mods(false));
             crate::camctl::attach(own, out, &place, back, depth);
             return None;
         }
         if self.camera_type == CameraType::FirstPerson && matches!(body, CameraBody::Hands) {
-            let gun = self.guns.main.is_some() || self.guns.bomb.is_some() || self.guns.off.is_some() && held.is_none();
-            if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !gun {
+            // 主手的、主手空着时副手的由模组画：引擎的手不画
+            let own = |s| crate::modmodels::owns_hand(s, true);
+            let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand);
+            if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
                 let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
@@ -935,7 +905,7 @@ impl Controller {
             return None;
         }
         let show = if p.mode == GameMode::Spectator { Show::Head } else { Show::All };
-        Some(build(out, p, pt, cam_pos, show, attack, held, self.guns.grip(), self.gear(), light, p.y_rot + if self.camera_type == CameraType::ThirdFront { 180.0 } else { 0.0 }, self.camera_type != CameraType::FirstPerson, &mods(show == Show::All))).filter(|_| show == Show::All)
+        Some(build(out, p, pt, cam_pos, show, attack, held, self.gear(), light, p.y_rot + if self.camera_type == CameraType::ThirdFront { 180.0 } else { 0.0 }, self.camera_type != CameraType::FirstPerson, &mods(show == Show::All))).filter(|_| show == Show::All)
     }
 
     /// 第一人称时自己的身体只投影子（第三人称时身体本来就画出来了，不用另给）。
@@ -953,13 +923,13 @@ impl Controller {
             // 身体已经画了，只差没画出来的头
             CameraBody::Bound { place, back, .. } => {
                 let mut head = crate::blockitem::Verts::default();
-                build(&mut head, &self.game.player, self.pt, self.game.player.pos_at(self.pt as f64), Show::Head, attack, None, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
+                build(&mut head, &self.game.player, self.pt, self.game.player.pos_at(self.pt as f64), Show::Head, attack, None, Default::default(), [1.0, 0.0], 0.0, false, &mods);
                 crate::camctl::attach(head,out, &place, back, f32::NEG_INFINITY);
                 return None;
             }
             CameraBody::Hands => {}
         }
-        Some(build(out, &self.game.player, self.pt, cam_pos, Show::All, attack, self.held(), self.guns.grip(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
+        Some(build(out, &self.game.player, self.pt, cam_pos, Show::All, attack, self.held(), self.gear(), [1.0, 0.0], 0.0, false, &mods))
     }
 
     pub fn pt(&self) -> f32 {
@@ -1081,4 +1051,25 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
         self.interact.clicks(busy, &mut whole, &mut g.player, &mut g.inv, w, &mut g.lv, &mut b);
     }
 
+}
+
+/// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Controller::predict`] 里发了；
+/// 老界面的走 `rmc:ui_act`；还没有包的丢掉。模组当场要发消息时先发这些，按发出的先后到。
+pub fn send_actions(game: &mut Game, replica: &mut crate::replica::Replica, local: &crate::replica::Local) {
+    let Some(out) = &mut game.hands_on.outbox else { return };
+    let inventory = &mut replica.inventory;
+    for a in std::mem::take(out) {
+        // 服务器已经关掉的不再回它，不然会关掉刚打开的下一个
+        if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
+            continue;
+        }
+        if let Some(p) = server::action::write(&a, inventory.state_id, &game.lv) {
+            // 发不出去的已经断了
+            let _ = local.connection.send_any(p);
+            inventory.sent(&a);
+        } else if let ::game::Action::Ui(u) = &a {
+            server::payloads::send_ui_from(local.connection.handle(), u.clone(), &game.lv);
+            inventory.sent(&a);
+        }
+    }
 }

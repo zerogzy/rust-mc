@@ -96,9 +96,8 @@ pub struct Container {
     pub bag: Vec<Slot>,
     pub data: [u16; 4],
     pub powered: bool,
-    /// 容器自己的名字（Stack::title）；邮箱起的名字。
+    /// 容器自己的名字（Stack::title）。
     pub title: u32,
-    pub label: String,
     /// 机器面板的格子规则。
     pub device: Option<Device>,
     /// 模组注册的菜单。
@@ -158,7 +157,6 @@ impl Container {
             data: [0; 4],
             powered: false,
             title: 0,
-            label: String::new(),
             device: None,
             ty: None,
             result: None,
@@ -264,7 +262,7 @@ impl Container {
         if self.remote {
             if let Some(Menu::Device(p)) = self.menu {
                 let back = self.device.as_ref().is_some_and(|d| d.backside);
-                self.device = Some(Device::read(e, p, self.state, &inv.items, back));
+                self.device = Some(Device::read(e, p, self.state, back));
             }
             // 自己的物品栏翻到饰品栏是界面自己的事；别的容器有哪些格子听服务端的
             if self.menu.is_none() {
@@ -280,7 +278,7 @@ impl Container {
             let block = if m.pos() == sim::tech::toolbox::HAND { self.state } else { e.get(m.pos()) };
             if let Menu::Device(p) = m {
                 let back = self.device.as_ref().is_some_and(|d| d.backside);
-                self.device = Some(Device::read(e, p, self.state, &inv.items, back));
+                self.device = Some(Device::read(e, p, self.state, back));
             }
             self.load(e.lv, block);
         } else if matches!(self.menu, Some(Menu::Ender(_))) {
@@ -316,7 +314,6 @@ impl Container {
             let be = lv.entities.get(&p);
             (0..each).for_each(|i| self.bag.push(be.and_then(|b| b.items.get(i).copied()).flatten()));
             self.data = be.map_or([0; 4], |b| b.data);
-            self.label.clone_from(&lv.home_at(p).name);
         }
         self.powered = reg().is(block, "triggered", "true");
     }
@@ -465,9 +462,9 @@ impl Container {
         }
     }
 
-    /// 只能看不能拿的格子（厨锅里盛好的饭：CookingPotMealSlot.mayPickup）。
+    /// 只能看不能拿的格子（`Slot.mayPickup`）。
     pub fn locked(&self, r: SlotRef) -> bool {
-        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || r == SlotRef::Box(6) && self.device.as_ref().is_some_and(|d| d.kind == Kind::FdPot) || self.ghost(r)
+        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || self.ghost(r)
     }
 
     /// 幽灵格（IESlot.ItemHandlerGhost，装配机的配方格）：只记样子，拿不走。
@@ -682,9 +679,6 @@ impl Container {
             return;
         }
         if r == SlotRef::Result {
-            if let Some(d) = &self.device {
-                return self.fx.push(Fx::Do(crate::ui::Do::Make(d.pos, false)));
-            }
             // 结果只能整份拿，叠到手上同样的东西上
             if let Some(o) = self.result {
                 let have = inv.carried.map_or(0, |c| c.count);
@@ -743,9 +737,6 @@ impl Container {
     /// 拿走结果：用掉材料。
     fn take_result(&mut self, inv: &mut Inventory) -> Slot {
         let out = self.result?;
-        if self.device.is_some() {
-            return None; // 工作站的材料在方块里，交给 Do::Make
-        }
         match self.menu {
             Some(Menu::Cutter(_)) => {
                 inv.craft[0] = inv.craft[0].and_then(|s| s.with(s.count - 1));
@@ -859,9 +850,6 @@ impl Container {
             return;
         }
         if r == SlotRef::Result {
-            if let Some(d) = &self.device {
-                return self.fx.push(Fx::Do(crate::ui::Do::Make(d.pos, true)));
-            }
             // 一直做到材料用完或放不下
             let first = self.result;
             while let Some(o) = self.result.filter(|o| first.is_some_and(|f| f.same(o))) {

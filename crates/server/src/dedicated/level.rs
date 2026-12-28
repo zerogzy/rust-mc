@@ -71,7 +71,7 @@ pub(crate) enum Step {
 pub(crate) struct Level {
     pub game: Game,
     pub edit: StoreEdit,
-    /// 刚走完的一刻里的声音、粒子和枪的表现，等 [`crate::Server::effects_of`] 取走。
+    /// 刚走完的一刻里的声音、粒子和别的表现，等 [`crate::Server::effects_of`] 取走。
     pub round: Round,
     /// 这一刻里谁打开了什么界面，等 [`crate::Server::open_pages`] 取走。
     pub opened: Vec<(u32, Menu)>,

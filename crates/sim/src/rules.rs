@@ -54,11 +54,6 @@ pub struct Rules {
     remain: HashMap<BlockId, BlockId>,
     tags: HashMap<String, Vec<BlockId>>,
     loot: HashMap<String, Value>,
-    /// 重制版家具：烤箱、冷冻室……（名字, 放进去的）→ (出来的, 多久)；砧板切、叠；工作站。
-    bake: HashMap<(&'static str, BlockId), (Stack, u16)>,
-    slice: HashMap<BlockId, Stack>,
-    pub combine: Vec<(Vec<Ids>, Stack)>,
-    pub workbench: Vec<Bench>,
     /// 斧头右键：方块名 → (变成, 声音)。
     pub(crate) axe: HashMap<String, (String, String)>,
     /// 模组 jar 的烧炼配方：（炉子的方块短名，物品）→（产出，刻数）（mod-recipes-loot design.md D2）。
@@ -68,15 +63,6 @@ pub struct Rules {
     /// 模组 jar 的战利品表和全局修改器。
     pub(crate) jar_loot: crate::loot::JarLoot,
 }
-
-/// 工作站的一条配方。
-pub struct Bench {
-    pub need: Vec<(Ids, u8)>,
-    pub out: Stack,
-}
-
-/// 一种东西放进去、过一会儿变样的机器。
-pub const BAKES: [&str; 5] = ["oven", "freeze", "fry", "microwave", "toast"];
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| build(modjar::get()));
 
@@ -106,13 +92,11 @@ pub fn rules() -> &'static Rules {
 /// 原版和老模块的规则（data/*.json 合在一起）。
 fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
-    // 枪械和别的老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
+    // 老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
     use world::old::{FOOD, TECH, any};
-    let files: [(&[&str], &str); 5] = [
+    let files: [(&[&str], &str); 3] = [
         // 后来补的原版配方（指南针、时钟、烟花……）
         (&["minecraft"], include_str!("../data/mob_rules.json")),
-        (&["pointblank"], include_str!("../data/gun_rules.json")),
-        (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
         (FOOD, include_str!("../data/food_rules.json")),
         (TECH, include_str!("../data/tech_rules.json")),
     ];
@@ -143,8 +127,8 @@ fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Va
         }
     }
     // (哪一种, 产物在第几项)；前面的都是原料
-    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1), ("slice", 1), ("combine", 1), ("workbench", 1)];
-    for (k, at) in kinds.into_iter().chain(BAKES.map(|k| (k, 1))) {
+    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
+    for (k, at) in kinds {
         if let Value::Array(a) = &mut j[k] {
             a.retain(|v| {
                 let out = v[at].as_str().unwrap_or("");
@@ -223,28 +207,19 @@ fn from_json(mut j: Value) -> Rules {
         }
     }
     let transmute = list(&j["transmute"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), must(&v[2]))).collect();
-    let mut bake = HashMap::new();
-    for way in BAKES {
-        for v in list(&j[way]) {
-            bake.extend(ing(&v[0]).iter().map(|&i| ((way, i), (out(&v[1], &v[2]), num(&v[3])))));
-        }
-    }
-    let slice = list(&j["slice"]).iter().flat_map(|v| ing(&v[0]).iter().map(|&i| (i, out(&v[1], &v[2]))).collect::<Vec<_>>()).collect();
-    let combine = list(&j["combine"]).iter().map(|v| (list(&v[0]).iter().map(ing).collect(), out(&v[1], &v[2]))).collect();
-    let workbench =
-        list(&j["workbench"]).iter().map(|v| Bench { need: list(&v[0]).iter().map(|m| (ing(&m[0]), num(&m[1]) as u8)).collect(), out: out(&v[1], &v[2]) }).collect();
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
     let mut fuel: HashMap<BlockId, u16> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
     // 模组物品自己带的燃烧刻数（ItemProps::cooking_fuel，mod-item-actions design.md D6）
     fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i.fuel)));
-    let compost = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    let mut compost: HashMap<BlockId, u8> = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    compost.extend(r.items.iter().filter(|i| i.compost > 0).map(|i| (i.id, i.compost)));
     let loot = match j["loot"].take() {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, bake, slice, combine, workbench, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -362,8 +337,6 @@ pub fn mine_speed(tool: Slot, id: BlockId) -> f32 {
         "sword" if r.tag(id, "sword_instantly_mines") => 1e9,
         "sword" if r.tag(id, "sword_efficient") => 1.5,
         "pickaxe" | "axe" | "shovel" | "hoe" if r.tag(id, &format!("mineable/{kind}")) => speed,
-        // 农夫乐事的刀（KnifeItem：minesAndDrops farmersdelight:mineable/knife）
-        "knife" if crate::food::btag(id, "farmersdelight:mineable/knife") => speed,
         _ => 1.0,
     }
 }
@@ -380,11 +353,6 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
         return n == "shears" || n.ends_with("_sword");
     }
     let Some((m, kind)) = n.split_once('_') else { return false };
-    if kind == "knife" {
-        if !crate::food::btag(id, "farmersdelight:mineable/knife") {
-            return false;
-        }
-    }
     let wrong = match m {
         "flint" => "incorrect_for_stone_tool",
         "wooden" => "incorrect_for_wooden_tool",
@@ -476,14 +444,6 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
         let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].is_some_and(|s| s.name() == "filled_map");
         return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..*m });
     }
-    if let [a, b] = items
-        && a.name() == "door_mat"
-        && b.name() == "door_mat"
-        && (a.tag == 0) != (b.tag == 0)
-    {
-        // 照着画过的门垫再画一张
-        return Some(Stack { count: 2, ..if a.tag != 0 { *a } else { *b } });
-    }
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
     if stars == 1 && !dyes.is_empty() && dyes.len() + 1 == items.len() {
         let s = items.iter().find(|s| s.name() == "firework_star")?;
@@ -533,7 +493,7 @@ impl Rules {
     }
 
     pub fn remainder(&self, id: BlockId) -> Slot {
-        self.remain.get(&id).map(|&i| Stack::new(i, 1))
+        self.remain.get(&id).copied().or_else(|| reg().item_of(id)?.craft_remainder).map(|i| Stack::new(i, 1))
     }
 
     pub fn smelt(&self, id: BlockId) -> Option<(BlockId, u16)> {
@@ -583,29 +543,6 @@ impl Rules {
 
     pub fn campfire(&self, id: BlockId) -> Option<(BlockId, u16)> {
         self.campfire.get(&id).copied()
-    }
-
-    /// 放进这种机器（BAKES）里变成什么、要多久。
-    pub fn bake(&self, way: &'static str, id: BlockId) -> Option<(Stack, u16)> {
-        self.bake.get(&(way, id)).copied()
-    }
-
-    /// 这种机器的全部配方。
-    pub fn bakes(&self, way: &'static str) -> Vec<(BlockId, Stack, u16)> {
-        let mut v: Vec<_> = self.bake.iter().filter(|(k, _)| k.0 == way).map(|(k, v)| (k.1, v.0, v.1)).collect();
-        v.sort_by_key(|r| r.0);
-        v
-    }
-
-    /// 砧板上拿刀切出什么。
-    pub fn slice(&self, id: BlockId) -> Option<Stack> {
-        self.slice.get(&id).copied()
-    }
-
-    pub fn slices(&self) -> Vec<(BlockId, Stack)> {
-        let mut v: Vec<_> = self.slice.iter().map(|(a, b)| (*a, *b)).collect();
-        v.sort_by_key(|r| r.0);
-        v
     }
 
     pub fn cut(&self, id: BlockId) -> &[Stack] {
@@ -773,7 +710,7 @@ impl Rules {
         self.block_loot(c, radius)
     }
 
-    /// 按名字掷一张掉落表（方块的是方块名；屠宰工艺的肉钩、屠宰台、屠宰刀是 butchercraft:meat_hook/skin_cow 这样）。
+    /// 按名字掷一张掉落表（方块的是方块名）。
     pub fn table(&self, name: &str, mut c: Loot) -> Vec<Stack> {
         let r = reg();
         let mut out = Vec::new();
@@ -819,14 +756,14 @@ mod tests {
             "shaped": [[2, ["stick", "", "gone", "stick"], "ladder", 3], [1, ["stick", "stick"], "ladder", 3], [1, ["stick"], "gone", 1], [1, ["gone|stick"], "ladder", 1]],
             "loose": [[["stick", "gone"], "ladder", 1], [["stick"], "blueprint#x", 1]],
             "smelt": [["gone", "stick", 200], ["stick", "ladder", 200]],
-            "workbench": [[[["gone", 2]], "ladder", 1], [[["stick", 2]], "ladder", 1]],
+            "cut": [["gone", "ladder", 1], ["stick", "ladder", 1]],
         });
         let any_of = |v: &Value| v.as_str().unwrap().split('|').any(|s| s != "gone");
         drop_missing(&mut j, &|n| n != "gone", &any_of);
         assert_eq!(j["shaped"], serde_json::json!([[1, ["stick", "stick"], "ladder", 3], [1, ["gone|stick"], "ladder", 1]]));
         assert_eq!(j["loose"], serde_json::json!([[["stick"], "blueprint#x", 1]]));
         assert_eq!(j["smelt"], serde_json::json!([["stick", "ladder", 200]]));
-        assert_eq!(j["workbench"], serde_json::json!([[[["stick", 2]], "ladder", 1]]));
+        assert_eq!(j["cut"], serde_json::json!([["stick", "ladder", 1]]));
     }
 
     #[test]
@@ -872,12 +809,7 @@ mod tests {
         assert!(r.cut(id("stone")).len() > 3);
         assert_eq!(r.rust("copper_block"), Some("exposed_copper"));
         assert_eq!(r.wax("copper_block"), Some("waxed_copper_block"));
-        // 食物模组：农夫乐事的卷心菜箱、牛肉饼（熔炉）、熟饭的碗留下
-        assert_eq!(out(3, &["cabbage"; 9]), Some(("cabbage_crate", 1)));
-        assert_eq!(r.smelt(id("minced_beef")).map(|x| crate::item::name(x.0)), Some("beef_patty"));
         assert_eq!(r.fuel(id("oil")), 1600);
-        let f = crate::vitals::food("hamburger").unwrap();
-        assert!(f.nutrition == 11 && (f.modifier * 22.0 - 17.6).abs() < 0.01);
     }
 
     #[test]
