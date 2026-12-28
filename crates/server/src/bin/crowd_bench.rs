@@ -154,7 +154,7 @@ impl Client {
         }
         if self.building.take_if(|t| t.elapsed() >= BUILD).is_some() {
             // 列里的改动不去核对
-            let _ = self.inner.send(ServerboundLevelGeneratorReady {});
+            let _ = self.inner.send(ServerboundLevelGeneratorReady { built: true });
             let _ = self.inner.send(ServerboundLevelFar { distance: MAP });
         }
         let now = self.inner.handle().transport().stats().bytes_received;
@@ -420,6 +420,7 @@ fn category(name: &str) -> &'static str {
         "player_info_update" | "player_info_remove" | "tab_list" => "玩家列表",
         "system_chat" | "player_chat" | "disguised_chat" => "聊天和系统消息",
         "sound" | "sound_entity" | "level_particles" | "level_event" | "show" | "explode" => "声音和粒子",
+        "waypoint" | "waypoint_moves" => "定位栏",
         _ => "时间、保活和其他",
     }
 }

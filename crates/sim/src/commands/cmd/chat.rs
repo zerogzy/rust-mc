@@ -74,10 +74,8 @@ fn list(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn me(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let text = c.message_text(s, a.message("action")?)?;
     let line = Text::with("chat.type.emote", vec![s.name(c.cmds, c.host), text]);
-    // `PlayerList.broadcastChatMessage`：每个在线的人一行
-    for (id, _) in c.host.players() {
-        c.host.send_to(id, line.clone());
-    }
+    // `PlayerList.broadcastChatMessage`：每个在线的人一行，服务器的日志里也一行
+    c.host.broadcast(line);
     Ok(1)
 }
 

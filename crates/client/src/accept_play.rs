@@ -9,7 +9,7 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
-//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`，同时按几个用 `+` 连着写。
+//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`、`sneak`，同时按几个用 `+` 连着写。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
@@ -73,6 +73,7 @@ fn key(name: &str) -> Result<Act, String> {
         "attack" => Act::Attack,
         "use" => Act::Use,
         "reload" => Act::Reload,
+        "sneak" => Act::Sneak,
         _ => return Err(format!("不认得键 {name}")),
     })
 }
@@ -271,6 +272,11 @@ impl App {
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪
             "cows": self.camera.replica.entities.mobs().iter().filter(|m| m.kind == sim::mob::Kind::Cow && m.alive()).map(|m| m.pos.to_array()).collect::<Vec<_>>(),
+            // 画面里活着的、不用鞍就能骑的（驯鹿）：编号、在哪。编号是服务器的，两个客户端里一样
+            "deer": self.camera.replica.entities.mobs().iter().filter(|m| m.kind.spec().ride && m.alive()).map(|m| json!({ "id": m.id, "pos": m.pos.to_array() })).collect::<Vec<_>>(),
+            // 自己骑着哪只；坐骑被服务器拉回过几次
+            "ride": g.ride,
+            "pulls": self.camera.replica.entities.mounts.pulls(),
             // 看得到的展示框在哪一格
             "hung": g.lv.frames.iter().map(|f| f.pos.to_array()).collect::<Vec<_>>(),
             "others": self.accept_others(),
@@ -290,11 +296,11 @@ impl App {
         v
     }
 
-    /// 画面里别的玩家：名字、位置。
+    /// 画面里别的玩家：名字、位置、骑着哪只。
     fn accept_others(&self) -> Vec<Value> {
         let r = &self.camera.replica;
         let name = |id| r.chat.players.iter().find(|o| o.0 == id).map(|o| o.1.as_str());
-        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array() })).collect()
+        r.entities.people.list().iter().map(|p| json!({ "name": name(p.uuid), "pos": p.player.pos.to_array(), "ride": r.entities.mounts.of(p.id) })).collect()
     }
 }
 

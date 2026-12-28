@@ -1,6 +1,6 @@
 //! 消息的编码和压缩（design.md D12）。收到的数据都当成坏的来查。
 
-use bytes::Bytes;
+use bytes::{BufMut, Bytes, BytesMut};
 use lz4_flex::block;
 
 use crate::message::Message;
@@ -11,6 +11,34 @@ const HEAVY: usize = 32 * 1024;
 pub(crate) const SMALL: usize = 64 * 1024;
 /// LZ4 的一个字节最多解出这么多。
 const MAX_RATIO: usize = 255;
+
+/// 变长整数最多几个字节。
+const MAX_VARINT: usize = 5;
+
+/// 每字节低 7 位是数据，低位在前，最高位表示后面还有（openspec 变更 net-frame-slim）。`v` 不超过 35 位。
+pub(crate) fn put_varint(out: &mut BytesMut, mut v: u64) {
+    debug_assert!(v < 1 << (7 * MAX_VARINT));
+    while v >= 0x80 {
+        out.put_u8(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.put_u8(v as u8);
+}
+
+/// 读开头的变长整数，返回（值，占几个字节）；还没收全返回 `None`。只认最短的写法。
+pub(crate) fn varint(b: &[u8]) -> Result<Option<(u64, usize)>, String> {
+    let mut v = 0;
+    for (i, &x) in b.iter().take(MAX_VARINT).enumerate() {
+        v |= u64::from(x & 0x7F) << (7 * i);
+        if x & 0x80 == 0 {
+            if x == 0 && i > 0 {
+                return Err("长度不是最短的写法".into());
+            }
+            return Ok(Some((v, i + 1)));
+        }
+    }
+    if b.len() >= MAX_VARINT { Err("长度的字节太多".into()) } else { Ok(None) }
+}
 
 fn heavy<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
     let in_runtime = tokio::runtime::Handle::try_current().is_ok();
@@ -85,6 +113,25 @@ mod tests {
                 (s >> 56) as u8
             })
             .collect()
+    }
+
+    #[test]
+    fn varints() {
+        let max = (1u64 << 35) - 1;
+        for (v, len) in [(0, 1), (1, 1), (127, 1), (128, 2), (16383, 2), (16384, 3), (u32::MAX as u64, 5), (max, 5)] {
+            let mut b = BytesMut::new();
+            put_varint(&mut b, v);
+            assert_eq!(b.len(), len, "{v}");
+            for cut in 0..len {
+                assert_eq!(varint(&b[..cut]), Ok(None), "{v} 只到了 {cut} 个字节");
+            }
+            b.put_slice(&[0xFF; 3]);
+            assert_eq!(varint(&b), Ok(Some((v, len))), "后面还有别的");
+        }
+        assert!(varint(&[0x80, 0]).is_err(), "不是最短的写法");
+        assert!(varint(&[0xFF, 0x80, 0]).is_err(), "不是最短的写法");
+        assert!(varint(&[0xFF; 5]).is_err(), "第 5 个字节还说后面有");
+        assert!(varint(&[0x80, 0x80, 0x80, 0x80, 0x80, 1]).is_err(), "6 个字节");
     }
 
     #[test]
