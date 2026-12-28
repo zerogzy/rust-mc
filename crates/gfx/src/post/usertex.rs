@@ -7,6 +7,7 @@ pub struct UserTex {
     pub image: vk::Image,
     pub memory: vk::DeviceMemory,
     pub view: vk::ImageView,
+    pub dims: [u32; 3],
     /// 当前内容来自哪个文件（空 = 占位图）。
     pub source: String,
 }
@@ -116,7 +117,7 @@ impl Uploader {
                     None,
                 )
                 .map_err(e)?;
-            Ok(UserTex { image, memory, view, source })
+            Ok(UserTex { image, memory, view, dims, source })
         }
     }
 

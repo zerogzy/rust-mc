@@ -79,6 +79,11 @@ impl Level {
         }
     }
 
+    /// 画云用的时刻：世界的刻数和不足一刻的部分。冻结时后者一直是 1（`DeltaTracker.getGameTimeDeltaPartialTick`）。
+    pub fn cloud_time(&self, pt: f32) -> (i64, f32) {
+        (self.game_time, if self.tick_rate.is_frozen() { 1.0 } else { pt })
+    }
+
     /// 认不认这个包。
     pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(t) = p.get::<ClientboundSetTime>() {
@@ -130,5 +135,35 @@ impl Level {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// vanilla-clouds / 云跟着世界的刻数走 / 改时间云不跳
+    #[test]
+    fn clouds_ignore_the_time_of_day() {
+        let mut l = Level { game_time: 500, ..Default::default() };
+        l.clock.set(1000.0, 1.0);
+        let before = l.cloud_time(0.25);
+        assert_eq!(before, (500, 0.25));
+        l.clock.set(13000.0, 1.0);
+        assert_eq!(l.cloud_time(0.25), before, "改了时刻，云跳了");
+        // 时间停住，世界照走
+        l.clock.set(13000.0, 0.0);
+        (0..20).for_each(|_| l.tick());
+        assert_eq!(l.clock.now(), 13000.0);
+        assert_eq!(l.cloud_time(0.25), (520, 0.25));
+    }
+
+    /// vanilla-clouds / 云跟着世界的刻数走 / 冻结时不抖
+    #[test]
+    fn clouds_hold_still_when_frozen() {
+        let mut l = Level { game_time: 500, ..Default::default() };
+        l.tick_rate.set_frozen(true);
+        l.tick();
+        assert_eq!([0.0, 0.3, 0.9].map(|pt| l.cloud_time(pt)), [(500, 1.0); 3]);
     }
 }

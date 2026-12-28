@@ -26,6 +26,7 @@ pub use gui::{ATLAS, AtlasUpload, GuiDraw, GuiVertex, MAP_LAYERS, MAP_TILE, MAP_
 pub use models::{FxDraw, FxVertex, ModelDraw, ModelFrame, ModelTexture, ModelUploads, ModelVertex};
 pub use mobs::{MAX_BONES, MAX_MOBS, MobDraw, MobFrame, MobInstance, MobModels, Rows};
 pub use lightvol::{LightColumn, LightSource};
+pub use post::clouds::Clouds;
 pub use post::{Environment, PostSystem};
 pub use shadow::ShadowRequest;
 pub use swapchain::PresentPolicy;
