@@ -806,7 +806,7 @@ fn waddles_model_layers_match_port() {
                         c.tex[1],
                         c.origin.map(f32_text).join(","),
                         c.size.map(f32_text).join(","),
-                        f32_text(c.grow),
+                        c.grow.map(f32_text).join(","),
                         c.mirror
                     );
                     line(&mut out, &name, &format!("零件 {path} 的第 {i} 个方块"), &text);
