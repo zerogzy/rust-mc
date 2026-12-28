@@ -58,6 +58,7 @@ dependencies = [
  "hyper-util",
  "lettre",
  "png 0.17.16",
+ "protocol",
  "pulldown-cmark",
  "rcgen",
  "redb",

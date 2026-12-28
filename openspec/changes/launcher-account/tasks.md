@@ -4,10 +4,10 @@
 
 ## 1. 账号从命令行来
 
-- [ ] 1.1 `account::User` 代替 `Login`；client 的 `user.rs` 挑出账号参数；开单人世界、联机、对局域网开放、皮肤都改用它；去掉账号按钮、账号页和 `account.json`。接口形状变了，断言旧形状的测试（`account_login`、`launcher_account`、`scenario_account_screen`、`scenario_game_directory`、账号服务器的 `account_client`）同一组改。
-- [ ] 1.2 场景测试：`account` 的 `launcher_account`，`client` 的 `scenario_launch_account`，覆盖两份规格的全部场景。标题画面的样子另在 3.2 看截图。验证：`cargo test -p account -p account_server`，`cargo test -p client`。
-- [ ] 1.3 账号试玩视图去掉登录的几个，皮肤的几个改成用传来的账号。
-- [ ] 1.4 README、`docs/总纲/计划.md` 和注释里写游戏内登录、`account.json` 的地方跟着改。
+- [x] 1.1 `account::User` 代替 `Login`；client 的 `user.rs` 挑出账号参数；开单人世界、联机、对局域网开放、皮肤都改用它；去掉账号按钮、账号页和 `account.json`。接口形状变了，断言旧形状的测试（`account_login`、`launcher_account`、`scenario_account_screen`、`scenario_game_directory`、账号服务器的 `account_client`）同一组改。
+- [x] 1.2 场景测试：`account` 的 `launcher_account`，`client` 的 `scenario_launch_account`，覆盖两份规格的全部场景。标题画面的样子另在 3.2 看截图。验证：`cargo test -p account -p account_server`，`cargo test -p client`。
+- [x] 1.3 账号试玩视图去掉登录的几个，皮肤的几个改成用传来的账号。
+- [x] 1.4 README、`docs/总纲/计划.md` 和注释里写游戏内登录、`account.json` 的地方跟着改。
 - [ ] 1.5 对照原版 `Main`、`User`、`Minecraft.getGameProfile`、`authenticateServer` 逐个分支看一遍，记进 `review.md`。
 
 ## 2. 总验收加一轮账号
