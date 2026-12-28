@@ -10,8 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 static HOOKS: OnceLock<Arc<Hooks>> = OnceLock::new();
 
-/// 启动时最先调一次（`modlist::start`）：用 `modlist::ALL` 里这次要装的（看模组目录里有什么；给了 `only`，命令行 `--mods`，
-/// 就只装其中这些 id，见 `modload::pick`）和规则目录建事件总线和注册表，装上注册表（冻结）。模组列表有错、`only` 里有不认识的 id、或者之前有代码碰过注册表时返回出错信息。
+/// 启动时最先调一次：用这次要装的模组（看模组目录里有什么；给了 `only`，命令行 `--mods`，就只装这些 id，见 `modload::pick`）和规则目录建事件总线和注册表，装上注册表（冻结）。模组列表有错、`only` 里有找不到的 id、或者之前有代码碰过注册表时返回出错信息。
 ///
 /// 在这之前先扫 `run/mods/` 的模组 jar（design.md D9）：不在选中的模组里的 jar 拿掉并写警告，装进全局（建注册表时合并
 /// jar 里的标签要用）；建好以后对声明了要从 jar 读资源的模组检查 jar 在不在、版本对不对（只写警告）。同一个模组两个 jar
@@ -30,11 +29,12 @@ pub fn load(rules: &Path, only: Option<&[&str]>) -> Result<(), String> {
 
 /// 同 [`load`]，兼容桥的选项另给。步骤在 `modload`，专用服务器也用它。
 pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &modload::Java) -> Result<(), String> {
-    // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），生物试玩视图装测试生物（mod-entity-ai design.md D12），
-    // 平常启动没有
-    let extra = [crate::fluid_play::test_mods(), crate::play_ai::test_mods()].concat();
+    // 测试程序里没有模组文件，模组静态连在里面
+    #[cfg(test)]
+    modlist::link();
     modjar::set_official(crate::paths::jar());
-    let hooks = modload::load(&crate::paths::mods(), rules, only, java, &extra)?;
+    // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），平常启动没有
+    let hooks = modload::load(&crate::paths::mods(), rules, only, java, crate::fluid_play::test_mods())?;
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));
     Ok(())

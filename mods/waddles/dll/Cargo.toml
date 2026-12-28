@@ -1,0 +1,17 @@
+[package]
+name = "waddles_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `waddles` 做成 waddles.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "waddles"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "waddles", path = ".." }

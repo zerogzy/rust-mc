@@ -13,9 +13,6 @@ world.workspace = true
 glam.workspace = true
 modjar.workspace = true
 modapi = { path = "../modapi" }
-mcwwindows = { path = "../../mods/mcwwindows" }
-# 测试生物借企鹅的模型和贴图（testai::LOOK_MOD）
-waddles = { path = "../../mods/waddles" }
 # testgen 现场拼测试模组的 jar；场景测试 tests/scenario/mod_resources.rs 查仓库里的 jar 是不是模组 jar
 zip = { workspace = true }
 

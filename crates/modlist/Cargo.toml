@@ -3,8 +3,11 @@ name = "modlist"
 version.workspace = true
 edition.workspace = true
 
+# 全部模组静态连在一起，只给测试用（openspec 变更 mod-dll，design.md D5）：游戏里不依赖它，模组从模组目录里的 dll 装。
+
 [dependencies]
 modapi = { path = "../modapi" }
+modload = { path = "../modload" }
 world = { path = "../world" }
 incontrol = { path = "../../mods/incontrol" }
 mcwwindows = { path = "../../mods/mcwwindows" }

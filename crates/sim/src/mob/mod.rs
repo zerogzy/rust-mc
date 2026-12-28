@@ -219,6 +219,7 @@ impl Mob {
     pub fn set(&mut self, f: u32, on: bool) {
         if on { self.flags |= f } else { self.flags &= !f }
     }
+    #[inline]
     pub fn baby(&self) -> bool {
         self.age < 0
     }
@@ -230,6 +231,7 @@ impl Mob {
     pub fn pace(&self) -> f32 {
         self.pace
     }
+    #[inline]
     pub fn scale(&self) -> f64 {
         if !self.baby() {
             1.0
@@ -244,15 +246,19 @@ impl Mob {
     fn baby_size(&self) -> Option<[f32; 2]> {
         if self.baby() { types::get(self.kind)?.builder.class.baby_size } else { None }
     }
+    #[inline]
     pub fn width(&self) -> f64 {
         self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale(), |s| s[0] as f64)
     }
+    #[inline]
     pub fn height(&self) -> f64 {
         self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale(), |s| s[1] as f64)
     }
+    #[inline]
     pub fn bbox(&self) -> Aabb {
         Aabb::at_feet(self.pos, self.width(), self.height())
     }
+    #[inline]
     pub fn alive(&self) -> bool {
         self.death == 0
     }
@@ -311,6 +317,7 @@ impl Mob {
         self.flap += self.beat * 2.0;
     }
     /// 立起来的进度、走路动作（calculateEntityAnimation），在移动之后。返回水平挪了多远。
+    #[inline]
     fn legs(&mut self) -> f32 {
         let up = if self.has(flag::STAND) { 1.0f32 / 6.0 } else { -1.0 / 6.0 };
         self.stand = (self.stand + up).clamp(0.0, 1.0);
@@ -428,6 +435,7 @@ impl Env {
     }
 
     /// 离 pos 的水平距离的平方。
+    #[inline]
     pub fn flat2(&self, pos: DVec3) -> f64 {
         pos.with_y(0.0).distance_squared(self.pos.with_y(0.0))
     }
@@ -451,11 +459,13 @@ fn flat(a: DVec3, b: DVec3) -> f64 {
 }
 
 /// 离最近的玩家的水平距离的平方。
+#[inline]
 fn flat2(players: &[Env], pos: DVec3) -> f64 {
     players.iter().map(|p| p.flat2(pos)).fold(f64::INFINITY, f64::min)
 }
 
 /// 在 `/forceload` 的区块里：离玩家再远也照常走、不收走。
+#[inline]
 fn kept(forceloads: &std::collections::BTreeSet<(i32, i32)>, pos: DVec3) -> bool {
     !forceloads.is_empty() && forceloads.contains(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4))
 }
@@ -542,6 +552,7 @@ impl<V: View + ?Sized> Blocks for Land<'_, V> {
     fn column_loaded(&self, x: i32, z: i32) -> bool {
         self.0.loaded(x >> 4, z >> 4)
     }
+    #[inline]
     fn height(&self) -> world::LevelHeight {
         self.0.height()
     }

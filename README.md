@@ -18,26 +18,30 @@ cargo test -p sim          # 测某个 crate
 
 往 mods 文件夹里放一个文件就装上，删掉它，下次启动就没有。文件夹是空的就是原版。客户端看 `run\mods\`（带 `--game-dir <目录>` 的是 `<目录>\mods\`），专用服务器看 `<目录>\mods\`，两边要放得一样。
 
-- **有原 jar 的放原 jar**，不管哪个版本。移植过的用编在程序里的移植版，没移植过的由兼容桥跑它的 Java。
-- **没有 jar 的放开关文件**：一个空文件，名字是 `<id>.rmcmod`。本项目自己的模组只能这样装：`trees.rmcmod`、`real_earth.rmcmod`（要和 `trees` 一起放）、`diorama.rmcmod`、`physics_structures.rmcmod`、`vanilla_extra.rmcmod`。别的模组手上没有 jar 时也能这样装，id 就是下面表里 `mods\` 后面的名字；但窗户、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，没有 jar 会缺。
-- **有的模组要和别的一起装**：`corn_delight` 要 `farmersdelight`，`kaleidoscope_grilling` 要 `kaleidoscope_cookery`，`warbornrenewed` 要 `curios`，`immersivepetroleum` 要 `immersiveengineering`，`mekanismgenerators` 要 `mekanism`。少了的时候游戏不启动，报错写着要补哪个文件。
-- 系统电脑（`cc_system_devices`）认 `cc_sable_control` 的 jar。
+- **移植好的模组和本项目自己的模组放 `<id>.dll`**，id 就是下面表里 `mods\` 后面的名字。`cargo build --release --workspace` 以后在 `target\release\` 里，发布的版本里单独给。
+- **dll 只能配同一次编译出来的游戏**：换了游戏的版本，dll 也要换成那个版本的。对不上的不装，日志里写着是哪个文件。
+- **六个模组还要把原 jar 也放进来**：`mcwwindows`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，只放 dll 会缺。`cc_system_devices` 读 `cc_sable_control` 的 jar。
+- **没移植过的模组放原 jar**，由兼容桥跑它的 Java。移植过的只放 jar、不放 dll，也交给兼容桥；桥跑不了就不装，日志里写着要放哪个 dll。
+- **四个科技模组还在程序里**（`immersiveengineering`、`immersivepetroleum`、`mekanism`、`mekanismgenerators`）：放原 jar，或者放一个名字是 `<id>.rmcmod` 的空文件。别的模组不认 `.rmcmod`。
+- **有的模组要和别的一起装**：`corn_delight` 要 `farmersdelight`，`kaleidoscope_grilling` 要 `kaleidoscope_cookery`，`warbornrenewed` 要 `curios`，`real_earth` 要 `trees`，`immersivepetroleum` 要 `immersiveengineering`，`mekanismgenerators` 要 `mekanism`。少了的时候游戏不启动，报错写着要补哪个文件。
 
-命令行 `--mods <id,id,…>` 给测试和跑分用：给了就只装它列的，不看文件夹里有什么（没列进去的 jar 由兼容桥跑）。`--no-java` 不跑 Java 模组。
+`client.exe`、`server.exe` 旁边要有 `engine.dll` 和 `std-<哈希>.dll`（引擎和 Rust 标准库，模组和游戏共用），挪动时一起挪。
+
+命令行 `--mods <id,id,…>` 给测试和跑分用：给了就只装它列的，不看文件夹里有什么（没列进去的 jar 由兼容桥跑）；dll 先在 mods 文件夹里找，再到可执行文件旁边找，都没有就不启动。`--no-java` 不跑 Java 模组。
 
 ## 目录
 
 | 目录 | 是什么 | 进不进 git |
 |---|---|---|
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
-| `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；列表在 `crates\modlist`，全都默认不装，怎么装见上面「装模组」 | 进 |
-| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modlist::PORTS`） | 进 |
+| `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；它的 `dll\` 是编成 `<id>.dll` 的外壳。全都默认不装，怎么装见上面「装模组」 | 进 |
+| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modload::PORTS`） | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装，要和 `trees` 一起装（命令行 `--earth`、`--map-world` 也要装着它们） | 进 |
 | `mods\vanilla_extra` | 原版扩展模组：底层不做的原版内容，用原版的名字（`minecraft:zombie`）；先补底层没有的生物，掉落、贴图、声音从官方 jar 读；默认不装 | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装 | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装，`real_earth` 要它一起装 | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装，不装时树叶照原版站得住人 | 进 |
-| （还在 `crates\` 里的老模组） | 沉浸工程、沉浸石油、通用机械和它的发电机 4 个，代码还没搬出来（冲刺后搬，见 `docs/待办.md` 第 14 条），但装不装已经由模组列表决定：和别的模组一样默认不装。id 列在 `crates\modlist\src\old.rs` | 进 |
+| （还在 `crates\` 里的老模组） | 沉浸工程、沉浸石油、通用机械和它的发电机 4 个，代码还没搬出来（冲刺后搬，见 `docs/待办.md` 第 14 条），装不装由 mods 文件夹决定，和别的模组一样默认不装。id 列在 `crates\modload\src\old.rs` | 进 |
 | `mods\ftbessentials` | FTB Essentials 的指令：家、路径点、返回、随机传送、治疗飞行无敌速度、随身界面、套件；默认不装，不装时只有原版命令 | 进 |
 | `mods\betteranimalmodels` | Better Animal Models：牛、猪、羊、鸡、狼、狐狸、猫换成它的模型和贴图；默认不装，不装时照原版画 | 进 |
 | `mods\betteranimalsplus` | Better Animals Plus：鹿、驯鹿、瞪羚、野猪、棕熊、黑熊、野狼、郊狼、獾、松鼠、雉鸡、火鸡十二种动物，和它们的肉、皮毛、鹿角、蛋；默认不装，不装时只有原版的动物 | 进 |
@@ -62,7 +66,7 @@ cargo test -p sim          # 测某个 crate
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
 | `run\` | **游戏自己写的东西**：`saves\` 存档、`backups\` 存档备份、`options.json` 设置、`presets\` 光影预设、`screenshots\` 截图、`bench-results\` 跑分 | 只有内置的光影预设进 |
-| `run\mods\` | 模组的 jar 和开关文件，自己放进来；启动时看这里有什么定装哪些模组，也从 jar 里读资源和数据 | 不进 |
+| `run\mods\` | 模组的 dll、jar 和开关文件，自己放进来；启动时看这里有什么定装哪些模组，也从 jar 里读资源和数据 | 不进 |
 | `docs\总纲\` | `计划.md`（总体设计和全部进度日志）、`内容取舍.md`（原版内容留哪些、砍哪些） | 进 |
 | `docs\物理\` | 物理引擎（替代 Sable）的设计稿和接入方案 | 进 |
 | `docs\交接单\` | 每批搬运模组的进度、偏差和测试办法：科技、食物、材质包、WarBorn、精妙背包 | 进 |
@@ -82,8 +86,9 @@ cargo test -p sim          # 测某个 crate
 | `server` | 专用服务器：配置、名单、登录检查、控制台，QUIC 和 WebSocket 都能连；世界还没接进来。`server [目录]`，模组看 `<目录>\mods\`，`--mods` 和客户端的一样 |
 | `sim` | 客户端和服务器共用的模拟：移动、碰撞、方块更新、红石、流体、机器 |
 | `modapi` | 模组的统一开发接口：模组只依赖它，它只重新导出模组能用的类型和函数（事件、命令、上下文等，实现在 `sim::hooks`） |
-| `modlist` | 游戏装载的模组列表（手写），客户端和服务器共用；顺序就是初始化顺序 |
-| `modload` | 启动时装模组：`modlist` 里的，加上模组目录里的 jar（客户端 `run\mods\`，专用服务器 `<目录>\mods\`）；两端走同一个函数 |
+| `modlist` | 全部模组静态连在一起的列表，只给测试用；顺序就是初始化顺序，和 `modload::KNOWN` 一样 |
+| `modload` | 启动时装模组：模组目录里的 dll、jar 和开关文件（客户端 `run\mods\`，专用服务器 `<目录>\mods\`）；两端走同一个函数 |
+| `engine` | 把 `modapi`、`sim`、`world` 编成 `engine.dll`，游戏和模组共用一份；不是工作区成员，原因见它的 `Cargo.toml` |
 | `modtest` | 模组测试用的辅助（测试世界、建好的一局、临时规则目录），只给 `mods\*` 做 dev-dependency |
 | `bench_hooks` | 事件总线的基准程序（`cargo run --release -p bench_hooks`），不进 `cargo test` |
 | `world` | 方块、区块、地形生成、网格化、光照、区块流式加载 |

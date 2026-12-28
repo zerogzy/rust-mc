@@ -15,6 +15,8 @@
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
+// 量的是玩家拿到的那种编法：引擎在 engine.dll 里（openspec 变更 mod-dll，design.md D1）
+use engine as _;
 use glam::{DVec3, IVec3};
 use sim::Aabb;
 use sim::hooks::Actor;

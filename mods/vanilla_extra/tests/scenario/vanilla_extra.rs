@@ -30,7 +30,7 @@ pub fn game() -> (Game, RulesDir) {
     (g, rules)
 }
 
-// vanilla-extra / 开关 / 放开关文件（注册了什么；开关文件本身在 modload 的场景测试 mods_folder）
+// vanilla-extra / 开关 / 放模组文件（注册了什么；模组文件本身在 modload 的场景测试 mods_folder）
 #[test]
 fn registers_vanilla_names() {
     setup();

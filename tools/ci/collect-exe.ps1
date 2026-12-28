@@ -18,6 +18,12 @@ try {
     $same = @($bins | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
     if ($same.Count) { throw "有重名的 bin，target\release 里只剩一个：$($same -join '、')" }
 
+    # engine 不是工作区成员，metadata 里没有它
+    $dlls = @(@($meta.packages | ForEach-Object { $_.targets } | Where-Object { @($_.kind) -contains 'dylib' } | ForEach-Object { $_.name }) + 'engine')
+    if ($dlls.Count -lt 2) { throw 'cargo metadata 里一个模组的 dll 都没有' }
+    $std = @(Get-ChildItem -LiteralPath (rustc --print target-libdir) -Filter 'std-*.dll')
+    if ($std.Count -ne 1) { throw "工具链里的 std-*.dll 应有一个，有 $($std.Count) 个" }
+
     $release = Join-Path $meta.target_directory 'release'
     $to = Join-Path $meta.target_directory 'ci-artifact'
     if (Test-Path -LiteralPath $to) { throw "$to 已经在了，不往里混" }
@@ -27,8 +33,13 @@ try {
         # 程序名里的 - 在 pdb 名字里是 _
         Copy-Item -LiteralPath "$release\$($b.Replace('-', '_')).pdb" -Destination "$to\pdb"
     }
+    foreach ($d in $dlls) {
+        Copy-Item -LiteralPath "$release\$d.dll" -Destination "$to\exe"
+        Copy-Item -LiteralPath "$release\$d.pdb" -Destination "$to\pdb"
+    }
+    Copy-Item -LiteralPath $std[0].FullName -Destination "$to\exe"
     Set-Content -LiteralPath "$to\exe\commit.txt" -Value (git rev-parse HEAD)
-    Get-ChildItem -LiteralPath "$to\exe" -Filter *.exe | Sort-Object Name |
+    Get-ChildItem -LiteralPath "$to\exe" -File | Where-Object Extension -in '.exe', '.dll' | Sort-Object Name |
         ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } |
         Set-Content -LiteralPath "$to\exe\sha256.txt"
     Get-ChildItem -LiteralPath "$to\exe", "$to\pdb" -File | Format-Table Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } }

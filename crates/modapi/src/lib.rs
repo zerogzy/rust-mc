@@ -272,5 +272,6 @@ pub mod components {
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
+pub mod plugin;
 /// 模组消息（mod-payloads）。
 pub mod payload;

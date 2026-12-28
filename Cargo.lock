@@ -160,6 +160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "appleskin_dll"
+version = "0.1.0"
+dependencies = [
+ "appleskin",
+ "engine",
+]
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -288,6 +296,7 @@ name = "assets"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "mcwwindows",
  "modjar",
  "modtest",
  "png 0.17.16",
@@ -404,6 +413,7 @@ name = "bench_hooks"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "engine",
  "glam",
  "incontrol",
  "levelgen",
@@ -424,11 +434,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "betteranimalmodels_dll"
+version = "0.1.0"
+dependencies = [
+ "betteranimalmodels",
+ "engine",
+]
+
+[[package]]
 name = "betteranimalsplus"
 version = "0.1.0"
 dependencies = [
  "modapi",
  "modtest",
+]
+
+[[package]]
+name = "betteranimalsplus_dll"
+version = "0.1.0"
+dependencies = [
+ "betteranimalsplus",
+ "engine",
 ]
 
 [[package]]
@@ -441,6 +467,14 @@ dependencies = [
  "modtest",
  "sim",
  "world",
+]
+
+[[package]]
+name = "betterdays_dll"
+version = "0.1.0"
+dependencies = [
+ "betterdays",
+ "engine",
 ]
 
 [[package]]
@@ -556,6 +590,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "butchercraft_dll"
+version = "0.1.0"
+dependencies = [
+ "butchercraft",
+ "engine",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -643,11 +685,20 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "modapi",
+ "modlist",
  "modload",
  "modtest",
  "serde",
  "serde_json",
  "world",
+]
+
+[[package]]
+name = "carryon_dll"
+version = "0.1.0"
+dependencies = [
+ "carryon",
+ "engine",
 ]
 
 [[package]]
@@ -677,6 +728,14 @@ dependencies = [
  "serde_json",
  "sim",
  "world",
+]
+
+[[package]]
+name = "cc_system_devices_dll"
+version = "0.1.0"
+dependencies = [
+ "cc_system_devices",
+ "engine",
 ]
 
 [[package]]
@@ -723,6 +782,7 @@ dependencies = [
  "effortless",
  "egui",
  "egui-winit",
+ "engine",
  "farmers_dislikes",
  "game",
  "geo",
@@ -733,6 +793,7 @@ dependencies = [
  "jvmbridge",
  "kaleidoscope_cookery",
  "kaleidoscope_tavern",
+ "mcwwindows",
  "modapi",
  "modjar",
  "modlist",
@@ -934,6 +995,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "corn_delight_dll"
+version = "0.1.0"
+dependencies = [
+ "corn_delight",
+ "engine",
+ "farmersdelight_dll",
+]
+
+[[package]]
 name = "cpal"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1087,6 +1157,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "curios_dll"
+version = "0.1.0"
+dependencies = [
+ "curios",
+ "engine",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1187,6 +1265,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "diorama_dll"
+version = "0.1.0"
+dependencies = [
+ "diorama",
+ "engine",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1267,6 +1353,14 @@ dependencies = [
  "modtest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "effortless_dll"
+version = "0.1.0"
+dependencies = [
+ "effortless",
+ "engine",
 ]
 
 [[package]]
@@ -1368,6 +1462,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "env_home"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1451,6 +1558,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "farmers_dislikes_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "farmers_dislikes",
+]
+
+[[package]]
 name = "farmersdelight"
 version = "0.1.0"
 dependencies = [
@@ -1465,6 +1580,14 @@ dependencies = [
  "server",
  "sim",
  "world",
+]
+
+[[package]]
+name = "farmersdelight_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "farmersdelight",
 ]
 
 [[package]]
@@ -1588,6 +1711,14 @@ dependencies = [
  "serde_json",
  "sim",
  "world",
+]
+
+[[package]]
+name = "ftbessentials_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "ftbessentials",
 ]
 
 [[package]]
@@ -2033,6 +2164,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "incontrol_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "incontrol",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2065,6 +2204,14 @@ dependencies = [
  "modtest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "jei_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "jei",
 ]
 
 [[package]]
@@ -2207,6 +2354,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kaleidoscope_cookery_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "kaleidoscope_cookery",
+]
+
+[[package]]
 name = "kaleidoscope_grilling"
 version = "0.1.0"
 dependencies = [
@@ -2225,6 +2380,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kaleidoscope_grilling_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "kaleidoscope_cookery_dll",
+ "kaleidoscope_grilling",
+]
+
+[[package]]
 name = "kaleidoscope_tavern"
 version = "0.1.0"
 dependencies = [
@@ -2239,6 +2403,14 @@ dependencies = [
  "server",
  "sim",
  "world",
+]
+
+[[package]]
+name = "kaleidoscope_tavern_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "kaleidoscope_tavern",
 ]
 
 [[package]]
@@ -2384,6 +2556,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ls_spooky_foods_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "ls_spooky_foods",
+]
+
+[[package]]
 name = "lua-src"
 version = "547.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2447,6 +2627,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcwfurnitures_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "mcwfurnitures",
+]
+
+[[package]]
 name = "mcwwindows"
 version = "0.1.0"
 dependencies = [
@@ -2455,6 +2643,14 @@ dependencies = [
  "modtest",
  "serde_json",
  "world",
+]
+
+[[package]]
+name = "mcwwindows_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "mcwwindows",
 ]
 
 [[package]]
@@ -2561,6 +2757,7 @@ dependencies = [
 name = "modjar"
 version = "0.1.0"
 dependencies = [
+ "mcwwindows",
  "modtest",
  "world",
  "zip",
@@ -2594,6 +2791,7 @@ dependencies = [
  "mcwwindows",
  "modapi",
  "modjar",
+ "modload",
  "modtest",
  "mousetweaks",
  "parcool",
@@ -2618,6 +2816,9 @@ name = "modload"
 version = "0.1.0"
 dependencies = [
  "jvmbridge",
+ "libloading",
+ "memchr",
+ "modapi",
  "modjar",
  "modlist",
  "sim",
@@ -2630,7 +2831,6 @@ name = "modtest"
 version = "0.1.0"
 dependencies = [
  "glam",
- "mcwwindows",
  "modapi",
  "modjar",
  "modlist",
@@ -2639,7 +2839,6 @@ dependencies = [
  "sha1",
  "sha2 0.11.3",
  "sim",
- "waddles",
  "world",
  "zip",
 ]
@@ -2649,9 +2848,18 @@ name = "mousetweaks"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modlist",
  "modload",
  "modtest",
  "world",
+]
+
+[[package]]
+name = "mousetweaks_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "mousetweaks",
 ]
 
 [[package]]
@@ -3250,6 +3458,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "parcool_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "parcool",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3282,6 +3498,14 @@ dependencies = [
  "modtest",
  "sim",
  "world",
+]
+
+[[package]]
+name = "passablefoliage_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "passablefoliage",
 ]
 
 [[package]]
@@ -3375,6 +3599,14 @@ dependencies = [
  "modlist",
  "phys",
  "world",
+]
+
+[[package]]
+name = "physics_structures_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "physics_structures",
 ]
 
 [[package]]
@@ -3480,6 +3712,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pointblank_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "pointblank",
+]
+
+[[package]]
 name = "polling"
 version = "3.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3507,6 +3747,14 @@ name = "polymorph"
 version = "0.1.0"
 dependencies = [
  "modapi",
+]
+
+[[package]]
+name = "polymorph_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "polymorph",
 ]
 
 [[package]]
@@ -3795,6 +4043,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "real_earth_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "real_earth",
+]
+
+[[package]]
 name = "realcamera"
 version = "0.1.0"
 dependencies = [
@@ -3802,6 +4058,14 @@ dependencies = [
  "modtest",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "realcamera_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "realcamera",
 ]
 
 [[package]]
@@ -3858,6 +4122,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "refurbished_furniture_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "refurbished_furniture",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3898,6 +4170,16 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rmc_test_ai_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "modtest",
+ "waddles",
+ "waddles_dll",
 ]
 
 [[package]]
@@ -4163,12 +4445,14 @@ dependencies = [
  "account",
  "account_server",
  "assets",
+ "betteranimalsplus_dll",
+ "corn_delight_dll",
+ "engine",
  "game",
  "glam",
  "jobs",
  "levelgen",
  "modjar",
- "modlist",
  "modload",
  "net",
  "profile",
@@ -4254,6 +4538,7 @@ dependencies = [
  "glam",
  "incontrol",
  "levelgen",
+ "mcwwindows",
  "modapi",
  "modjar",
  "modtest",
@@ -4404,6 +4689,14 @@ dependencies = [
  "serde_json",
  "sim",
  "world",
+]
+
+[[package]]
+name = "sophisticatedbackpacks_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "sophisticatedbackpacks",
 ]
 
 [[package]]
@@ -4876,6 +5169,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trees_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "trees",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5014,6 +5315,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanilla_extra_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "vanilla_extra",
+]
+
+[[package]]
 name = "vello_common"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5059,6 +5368,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "waddles_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "waddles",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5081,6 +5398,14 @@ dependencies = [
  "modtest",
  "sim",
  "world",
+]
+
+[[package]]
+name = "warbornrenewed_dll"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "warbornrenewed",
 ]
 
 [[package]]
@@ -5710,6 +6035,7 @@ dependencies = [
  "levelgen",
  "libm",
  "lz4_flex",
+ "mcwwindows",
  "modtest",
  "profile",
  "real_earth",

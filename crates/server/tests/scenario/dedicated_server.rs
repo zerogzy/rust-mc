@@ -1667,7 +1667,7 @@ fn closed_input_does_not_stop_the_program() {
     const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
     if let Ok(addr) = std::env::var(CHILD) {
         let dir = TempDir::with("");
-        let hooks = Arc::new(modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
+        let hooks = Arc::new(modload::start(&[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
         let payloads = server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上");
         let mut alice = Client::with(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice", Protocols::game(payloads).unwrap());
         alice.wait("Alice 进游戏", Client::joined);
@@ -1738,26 +1738,38 @@ fn known(said: &str) -> bool {
 
 /// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「按目录装」
 ///
-/// 目录里没有时不认识，见下一个测试不带 `--mods` 的那次。
+/// 目录里没有时不认识，见下一个测试不带 `--mods` 的那次。模组文件是真的，装进真的服务器程序。
 #[test]
 fn mods_folder_picks_the_mods() {
-    let run = |name: &str, bytes: &[u8]| {
+    let run = |files: &[(&str, &[u8])]| {
         let dir = TempDir::with("");
         std::fs::create_dir(dir.path("mods")).unwrap();
-        std::fs::write(dir.path("mods").join(name), bytes).unwrap();
+        for (name, bytes) in files {
+            std::fs::write(dir.path("mods").join(name), bytes).unwrap();
+        }
         run_in(&dir, &[], ASK)
     };
-    let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    jar.start_file("META-INF/neoforge.mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
-    jar.write_all(b"[[mods]]\nmodId=\"betteranimalsplus\"\nversion=\"0.0.1\"\n").unwrap();
-    let jar = jar.finish().unwrap().into_inner();
-    let (by_jar, by_marker) = std::thread::scope(|s| {
-        let by_jar = s.spawn(|| run("rmc-test.jar", &jar));
-        let by_marker = run("betteranimalsplus.rmcmod", b"");
-        (by_jar.join().unwrap(), by_marker)
+    let real = mod_file("betteranimalsplus");
+    // 引擎的编号改掉一位，就是给别的版本编的
+    let mut other = real.clone();
+    let at = other.windows(8).position(|w| w == b"\nengine=").expect("模组文件里有说明书") + 8;
+    other[at] = if other[at] == b'0' { b'1' } else { b'0' };
+    let (good, bad, both) = std::thread::scope(|s| {
+        let good = s.spawn(|| run(&[("betteranimalsplus.dll", &real)]));
+        let bad = s.spawn(|| run(&[("betteranimalsplus.dll", &other)]));
+        // 一个模组文件连着另一个
+        let both = run(&[("corn_delight.dll", &mod_file("corn_delight")), ("farmersdelight.dll", &mod_file("farmersdelight"))]);
+        (good.join().unwrap(), bad.join().unwrap(), both)
     });
-    assert!(by_jar.0 == Some(0) && known(&by_jar.1), "放了 jar 还不认识：{by_jar:?}");
-    assert!(by_marker.0 == Some(0) && known(&by_marker.1), "放了开关文件还不认识：{by_marker:?}");
+    assert!(good.0 == Some(0) && known(&good.1), "放了模组文件还不认识：{good:?}");
+    assert!(bad.0 == Some(0) && !known(&bad.1) && bad.1.contains("同一次编译"), "别的版本的应不装、照常启动：{bad:?}");
+    assert!(both.0 == Some(0) && both.1.contains("farmersdelight、corn_delight"), "两个都应装上：{both:?}");
+}
+
+/// cargo 编在服务器程序旁边的真的模组文件。
+fn mod_file(id: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_BIN_EXE_server")).with_file_name(format!("{id}.dll"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("读不了 {}：{e}", path.display()))
 }
 
 /// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」

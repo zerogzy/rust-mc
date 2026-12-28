@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 新模组 `vanilla_extra`（`mods/vanilla_extra`）：本项目自己的，没有原 jar，放 `vanilla_extra.rmcmod` 才装，默认不装。
+- 新模组 `vanilla_extra`（`mods/vanilla_extra`）：本项目自己的，没有原 jar，放 `vanilla_extra.dll` 才装，默认不装。
 - 模组能往 `minecraft:` 命名空间注册方块、物品、实体类型（照 NeoForge `DeferredRegister.create(注册表, 命名空间)`），名字和原版、别的模组重复时启动失败。
 - 引擎补怪物要的框架，照原版 26.3：暗处生成的规则、生成完成时的装扮（`finalizeSpawn`）、远离玩家后消失、着火和日晒、射箭和箭、手里和身上的东西、爬墙、蓄力爆炸。
 - `minecraft:` 命名空间的生物按官方 jar 里的战利品表掉东西。

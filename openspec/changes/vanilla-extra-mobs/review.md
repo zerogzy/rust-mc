@@ -39,7 +39,7 @@
 | 需求 | 场景 | 测试 |
 |---|---|---|
 | 原版的战利品表 | 表里有引擎没有的物品 | sim `loot::official_table_skips_missing_items`；四张真表 jar `zombie_drops` 等 |
-| 开关 | 默认不装、放开关文件 | modload `原版扩展模组默认不装_放了开关文件才装`；注册了什么 mod `registers_vanilla_names` |
+| 开关 | 默认不装、放模组文件 | modload `原版扩展模组默认不装_放了模组文件才装`；注册了什么 mod `registers_vanilla_names` |
 | | 名单认得它们 | jar `biome_lists_know_them`；不装时仍是 46：`vanilla_biomes::spawn_lists_equal_the_jar` |
 | 盔甲 | 玩家穿一套 | mod `armor_numbers` |
 | | 难度越高穿得越多 | mod `harder_means_more_armor` |

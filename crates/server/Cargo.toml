@@ -19,7 +19,9 @@ account = { path = "../account" }
 # 只有程序用：装模组、官方 jar 和语言文件在哪。库不认识具体模组
 assets.workspace = true
 modjar.workspace = true
-modload ={ path = "../modload" }
+modload = { path = "../modload" }
+# 引擎的动态库，src/main.rs 和 src/bin/ 里连它（openspec 变更 mod-dll，design.md D1）
+engine = { path = "../engine" }
 game ={ path = "../game" }
 levelgen = { path = "../levelgen" }
 net = { path = "../net" }
@@ -39,4 +41,6 @@ windows-sys = { workspace = true, features = ["Win32_System_Time", "Win32_System
 
 [dev-dependencies]
 account = { path = "../account", features = ["fake-server"] }
-modlist = { path = "../modlist" }
+# dedicated_server 的测试起真的服务器程序，要有真的模组文件
+betteranimalsplus_dll = { path = "../../mods/betteranimalsplus/dll" }
+corn_delight_dll = { path = "../../mods/corn_delight/dll" }

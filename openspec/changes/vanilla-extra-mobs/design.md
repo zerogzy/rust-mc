@@ -16,7 +16,7 @@
 
 ### D1 模组名和开关
 
-id 是 `vanilla_extra`，加进 `modlist::NO_JAR`，照现行规则放 `vanilla_extra.rmcmod` 才装。单独 dll 那个变更合回以后随它改。
+id 是 `vanilla_extra`，照现行规则（mod-dll）放 `vanilla_extra.dll` 才装：外壳在 `mods/vanilla_extra/dll`，id 加进 `modload::KNOWN`。它没有原 jar，资源从官方 jar 读。
 
 ### D2 往 `minecraft:` 注册
 

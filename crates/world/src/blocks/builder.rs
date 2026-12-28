@@ -9,6 +9,7 @@
 
 use super::{Block, Box6, Item, Prop, Push, Registry, State, flag};
 use std::collections::HashMap;
+use crate::fast::Map;
 use crate::id::Identifier;
 use crate::tag::Entry;
 use crate::BlockId;
@@ -1116,7 +1117,7 @@ impl Registry {
     }
 
     /// NeoForge `resolve`：注册过的就是它自己，否则顺着别名找，找不下去时是最后那个名字。
-    fn resolve_id<'a>(&'a self, mut full: &'a str, registered: impl Fn(&Self, &str) -> bool, alias: &'a HashMap<&'static str, &'static str>) -> &'a str {
+    fn resolve_id<'a>(&'a self, mut full: &'a str, registered: impl Fn(&Self, &str) -> bool, alias: &'a Map<&'static str, &'static str>) -> &'a str {
         loop {
             if registered(self, full) {
                 return full;
@@ -1131,7 +1132,7 @@ impl Registry {
     /// 按名字找：先查短名表；没查到、写了 `:` 的查完整 id；都没有就按 `Identifier` 的规则补全后走别名链。
     /// 短名表里带 `:` 的只有模组的名字（短名就是完整 id，完整 id 表里也有），先查它和先查完整 id 结果一样；
     /// 先查是为了挖方块、掉落这些热路径上的短名不用先扫一遍有没有 `:`（mod-registry bench.md 第 4 节）。
-    fn lookup(&self, name: &str, short: &HashMap<&'static str, u16>, registered: impl Fn(&Self, &str) -> Option<u16>, alias: &HashMap<&'static str, &'static str>) -> Option<u16> {
+    fn lookup(&self, name: &str, short: &Map<&'static str, u16>, registered: impl Fn(&Self, &str) -> Option<u16>, alias: &Map<&'static str, &'static str>) -> Option<u16> {
         if let Some(&i) = short.get(name) {
             return Some(i);
         }

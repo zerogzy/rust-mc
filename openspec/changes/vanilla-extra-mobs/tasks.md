@@ -5,7 +5,7 @@
 ## 1. 命名空间和模组
 
 - [x] 1.1 `Registrar::in_namespace`，实体类型和原有种类重名报错。验证：`content-registry`、`entity-types` 新加的四个场景通过。
-- [x] 1.2 crate `mods/vanilla_extra`，进 `modlist::ALL`、`NO_JAR`，README 的开关文件一行。验证：场景「默认不装」「放开关文件」（后者先只查四个类型）。
+- [x] 1.2 crate `mods/vanilla_extra`，进 `modlist::ALL`、`modload::KNOWN`，外壳 `dll/`，README 一行。验证：场景「默认不装」「放模组文件」（后者先只查四个类型）。
 - [x] 1.3 官方 jar 的战利品表（D3）。验证：场景「表里有引擎没有的物品」通过；四张表都解析得了（本机）。
 
 ## 2. 怪物框架

@@ -1,0 +1,17 @@
+[package]
+name = "mcwfurnitures_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `mcwfurnitures` 做成 mcwfurnitures.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "mcwfurnitures"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "mcwfurnitures", path = ".." }
