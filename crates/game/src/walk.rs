@@ -117,6 +117,11 @@ impl Walk {
         self.afloat.over || self.led.over
     }
 
+    /// 最后一次传送的回执收到了：从这以后，没写传送编号的原版移动包才算数。
+    pub fn receipted(&self) -> bool {
+        self.accepted == self.id
+    }
+
     /// 收下一步。晚到的旧包不要，返回 false。
     pub fn report(&mut self, r: Report) -> bool {
         if let Some(seq) = r.seq {
