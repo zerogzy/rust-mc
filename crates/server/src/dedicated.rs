@@ -463,6 +463,11 @@ impl DedicatedServer {
         &self.level.game
     }
 
+    /// 收生成好的区块、算光照各花了多久，算在 [`Self::laps`] 的 "game, chunks, light" 里。
+    pub fn world_laps(&self) -> &profile::Laps {
+        &self.level.edit.laps
+    }
+
     /// 上一刻各段花了多久。
     pub fn laps(&self) -> &profile::Laps {
         &self.laps

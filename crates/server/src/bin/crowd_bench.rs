@@ -377,7 +377,7 @@ impl Rig {
             each(self, t + 40);
             self.tick();
             let g = self.server.game();
-            for (name, spent) in self.server.laps().iter().chain(g.laps.iter()).chain(g.mobs.laps.iter()).chain(g.lv.laps.iter()) {
+            for (name, spent) in self.server.laps().iter().chain(g.laps.iter()).chain(g.mobs.laps.iter()).chain(g.lv.laps.iter()).chain(self.server.world_laps().iter()) {
                 let i = laps.iter().position(|l| l.0 == name).unwrap_or_else(|| (laps.push((name, 0)), laps.len() - 1).1);
                 laps[i].1 += spent;
             }

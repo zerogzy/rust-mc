@@ -148,6 +148,7 @@ impl Game {
             self.mobs.survey(&self.lv, &items, &envs);
         }
         self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
+        let traps = std::time::Instant::now();
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
             for i in 0..self.mobs.list.len() {
@@ -205,6 +206,7 @@ impl Game {
                 self.mobs.hurt_from(&crate::access::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
+        self.mobs.laps.push("mobs: wires, wire mesh, crushers", traps.elapsed());
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
         for (t, d) in out.done {
@@ -288,9 +290,12 @@ impl Game {
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let list = lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
+        let writing = std::time::Instant::now();
         if !list.is_empty() {
             w.apply(&list);
         }
+        self.lv.laps.push("write changes back", writing.elapsed());
+        let lv = &mut self.lv;
         let mut k = 0;
         items.retain_mut(|i| {
             let l = lv.loose[k];
