@@ -19,7 +19,7 @@ use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::raster::{self, V};
 use crate::gui::screen::{stack_lines, tooltip};
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::inventory::{Inventory, Stack};
 
 const TEX: &str = "ie/gui/manual";

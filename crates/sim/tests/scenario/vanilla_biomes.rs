@@ -319,6 +319,76 @@ fn execute_if_biome() {
 /// 规格没写高度：气候带在 y = 70 看，那里还没有按高度降温。
 const BAND_Y: i32 = 70;
 
+/// 官方 jar 里的一份 json。
+fn jar_json(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Value {
+    let mut text = String::new();
+    zip.by_name(name).unwrap_or_else(|e| panic!("jar 里没有 {name}：{e}")).read_to_string(&mut text).expect("读 json");
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}：{e}"))
+}
+
+/// 用官方 jar 建的名单，不带模组。
+fn jar_spawns() -> sim::mob::biome_spawns::BiomeSpawns {
+    let t = terrain(None);
+    let data = t.biome_data().expect("原版世界要有群系数据");
+    sim::mob::biome_spawns::BiomeSpawns::build(data, &Default::default(), sim::mob::types::all())
+}
+
+// biome-spawns / 群系的名单 / 和官方 jar 一样
+#[test]
+fn spawn_lists_equal_the_jar() {
+    use sim::mob::types::MobCategory;
+    let s = jar_spawns();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&*JAR).expect("开 jar")).expect("读 jar");
+    let root = "data/minecraft/worldgen/biome/";
+    let names: Vec<String> = zip.file_names().filter(|n| n.starts_with(root) && n.ends_with(".json")).map(str::to_owned).collect();
+    assert_eq!(names.len(), 67, "26.3 的群系个数");
+    let (mut entries, mut unknown) = (0, BTreeSet::new());
+    for file in &names {
+        let j = jar_json(&mut zip, file);
+        let name = format!("minecraft:{}", &file[root.len()..file.len() - 5]);
+        let lists = s.get(world::BiomeKey::of(&name)).unwrap_or_else(|| panic!("没有 {name}"));
+        let a = &j["attributes"];
+        let p = a["minecraft:gameplay/creature_world_gen_spawn_probability"].as_f64().unwrap_or(0.1) as f32;
+        assert_eq!(lists.probability, p, "{name} 放动物的概率");
+        let raw = &a["minecraft:gameplay/natural_mob_spawns"];
+        let raw = raw.get("argument").unwrap_or(raw);
+        let by = raw["spawns_by_category"].as_object();
+        for (i, cat) in ["monster", "creature", "ambient", "axolotls", "underground_water_creature", "water_creature", "water_ambient", "misc"].iter().enumerate() {
+            let want: Vec<(String, u64, [u64; 2])> = by
+                .and_then(|b| b.get(*cat))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|e| {
+                    let c = &e["count"];
+                    let count = c.as_u64().map_or_else(|| [c["min_inclusive"].as_u64().unwrap(), c["max_inclusive"].as_u64().unwrap()], |n| [n, n]);
+                    (e["type"].as_str().unwrap().to_owned(), e["weight"].as_u64().unwrap(), count)
+                })
+                .collect();
+            let list = lists.of(MobCategory::ALL[i]);
+            let got: Vec<_> = list.iter().map(|e| (e.id.clone(), e.weight as u64, e.count.map(|n| n as u64))).collect();
+            assert_eq!(got, want, "{name} 的 {cat}");
+            entries += got.len();
+            unknown.extend(list.iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
+        }
+    }
+    assert!(entries > 700, "比了 {entries} 项");
+    // debt.md 里列的就是这些；补上一种就从那里划掉一种
+    assert_eq!(unknown.len(), 46, "引擎没有的：{unknown:?}");
+    // 引擎认识的种类里没有写 spawn_costs 的（只有下界的末影人、骷髅、恶魂、炽足兽）
+    assert!(!s.has_costs);
+}
+
+// biome-spawns / 群系的名单 / 没有怪物的群系
+#[test]
+fn mushroom_fields_and_deep_dark_have_no_monsters() {
+    use sim::mob::types::MobCategory;
+    let s = jar_spawns();
+    let monsters = |n: &str| s.get(world::BiomeKey::of(n)).expect("有这个群系").of(MobCategory::Monster).len();
+    assert_eq!((monsters("minecraft:mushroom_fields"), monsters("minecraft:deep_dark")), (0, 0));
+    assert!(monsters("minecraft:plains") > 0, "对照");
+}
+
 // vanilla-terrain / 群系的天气和生物 / 每个群系都有气候带
 #[test]
 fn every_biome_has_a_band() {
@@ -334,8 +404,10 @@ fn every_biome_has_a_band() {
         // 没有数据的群系会悄悄当成平原，所以先看有没有
         let key = data.keys().find(|k| k.name() == name).unwrap_or_else(|| panic!("没有群系 {name} 的数据，对不到气候带"));
         let climate = data.climate(key, 8, 8);
-        assert!(!sim::mob::kind::locals(&climate, BAND_Y).is_empty(), "{name} 的气候带应有自然生成的名单");
-        Band::of(&climate, BAND_Y)
+        let band = Band::of(&climate, BAND_Y);
+        // 干旱带的名单是空的：原版沙漠里引擎有的动物一种都不生成
+        assert_eq!(sim::mob::kind::locals(&climate, BAND_Y).is_empty(), band == Band::Dry, "{name} 的气候带应有自然生成的名单");
+        band
     };
     for name in &all {
         band_of(name);
@@ -346,5 +418,70 @@ fn every_biome_has_a_band() {
         // 世界里真正是这个群系的地方也一样
         let (cx, cz) = pure_chunks(name, 1, only(name))[0];
         assert_eq!(Band::of(&t.climate(cx, cz), BAND_Y), want, "{name} 区块 ({cx}, {cz}) 的气候带");
+    }
+}
+
+/// 真的生成出来的一片地：没生成的列当作没加载，光照当作露天。
+struct Patch<'a> {
+    t: &'a Terrain,
+    cols: std::collections::HashMap<Chunk, Arc<world::Column>>,
+}
+
+impl View for Patch<'_> {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.cols.get(&(p.x >> 4, p.z >> 4)).map_or(AIR, |c| if self.height().ys().contains(&p.y) { c.get((p.x & 15) as usize, p.y, (p.z & 15) as usize) } else { AIR })
+    }
+    fn height(&self) -> LevelHeight {
+        self.t.height()
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        self.cols.contains_key(&(cx, cz))
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        let r = world::blocks::reg();
+        let blocks = |id: BlockId| r.state(id).flag(world::blocks::flag::BLOCKS_MOTION) || r.state(id).fluid != 0;
+        self.height().ys().rev().find(|&y| blocks(self.block(IVec3::new(x, y, z)))).map_or(self.height().min_y(), |y| y + 1)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        self.t.climate(x >> 4, z >> 4)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.t.biome(p.x, p.y, p.z)
+    }
+    fn biome_data(&self) -> Option<&Arc<world::biome::Biomes>> {
+        self.t.biome_data()
+    }
+}
+
+// biome-spawns / 按所在的群系生成 / 真的原版地形
+#[test]
+fn real_terrain_gets_the_biomes_own_animals() {
+    use sim::mob::types::MobCategory;
+    let t = terrain(None);
+    let s = sim::mob::biome_spawns::BiomeSpawns::installed(t.biome_data().unwrap());
+    // 种子 12345 里这个群系占得很满的两处，各 16×16 个区块。水面多的地方本来就放不下几只
+    for (name, x0, z0) in [("minecraft:plains", -1024, 2560), ("minecraft:forest", 128, -1408)] {
+        let share = (0..81).filter(|i| t.biome(x0 + (i % 9 - 4) * 32, 100, z0 + (i / 9 - 4) * 32) == Some(world::BiomeKey::of(name))).count();
+        assert!(share >= 54, "前提：({x0}, {z0}) 周围多半是 {name}，81 个点里只有 {share} 个");
+        let (cx, cz) = ((x0 >> 4) - 8, (z0 >> 4) - 8);
+        let chunks: Vec<Chunk> = (0..256).map(|i| (cx + i % 16, cz + i / 16)).collect();
+        let cols = chunks.iter().map(|&c| (c, t.column(c.0, c.1, 0).expect("生成一列"))).collect();
+        let v = Patch { t: &t, cols };
+        let mut m = Mobs::new(SEED as u64);
+        let mut n = 0;
+        for &c in &chunks {
+            m.spawn_original(&v, c, &s, &[]);
+            // 名单看的是区块西北角、最高处的群系
+            let corner = v.biome_at(IVec3::new(c.0 * 16, v.height().end() - 1, c.1 * 16)).unwrap();
+            let list = s.get(corner).unwrap().of(MobCategory::Creature);
+            for a in &m.list[n..] {
+                assert!(list.iter().any(|e| e.kind == Some(a.kind)), "{:?} 在 {}，那个区块是 {}", a.kind, a.pos, corner.name());
+                let below = v.block(a.pos.floor().as_ivec3() - IVec3::Y);
+                assert!(["animals_spawnable_on", "wolves_spawnable_on", "foxes_spawnable_on"].iter().any(|tag| world::blocks::reg().tag(below, tag)), "{:?} 站在 {}", a.kind, world::blocks::reg().block(below).name);
+            }
+            n = m.list.len();
+        }
+        println!("{name}（{x0}, {z0}）256 个区块：{n} 只");
+        assert!(n >= 10, "{name} 周围只有 {n} 只");
     }
 }

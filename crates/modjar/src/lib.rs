@@ -38,6 +38,8 @@ pub struct ModJar {
     pub path: Option<PathBuf>,
     /// `[[mods]]` 下第一个 `modId`。
     pub mod_id: String,
+    /// 它自己的全部 `[[mods]]` 的 `modId`，头一个就是 `mod_id`。
+    pub mod_ids: Vec<String>,
     /// `[[mods]]` 下第一个 `version`。
     pub version: String,
     source: Source,
@@ -63,7 +65,9 @@ impl ModJar {
             }
             s
         };
-        let Some((mod_id, mut version)) = parse_mods_toml(&toml).into_iter().next() else {
+        let mods = parse_mods_toml(&toml);
+        let mod_ids: Vec<String> = mods.iter().map(|m| m.0.clone()).collect();
+        let Some((mod_id, mut version)) = mods.into_iter().next() else {
             return Err(format!("模组 jar {file_name} 的 neoforge.mods.toml 里没有 [[mods]] 的 modId"));
         };
         // NeoForge 把 `${file.jarVersion}` 换成 MANIFEST.MF 的 Implementation-Version（AppleSkin 就这样写，mod-client-ui）
@@ -82,13 +86,30 @@ impl ModJar {
             let n = names[mc..].iter().take_while(|n| n.starts_with("assets/minecraft/")).count();
             warn(format!("模组 jar {file_name} 里有 {n} 个 assets/minecraft/ 下的文件（例如 {first}），不读"));
         }
-        Ok(Self { file_name, path: Some(path.to_path_buf()), mod_id, version, source: Source::Zip(Mutex::new(zip)), names })
+        Ok(Self { file_name, path: Some(path.to_path_buf()), mod_id, mod_ids, version, source: Source::Zip(Mutex::new(zip)), names })
+    }
+
+    /// 这个 jar 带来的全部模组：自己的 [`Self::mod_ids`]，加上 `META-INF/jarjar/` 里带的 jar 的。
+    pub fn all_mod_ids(&self) -> Vec<String> {
+        let mut out = self.mod_ids.clone();
+        for name in self.list(JAR_IN_JAR).iter().filter(|n| n.ends_with(".jar")) {
+            if let Some(b) = self.read(name) {
+                nested_mod_ids(b, 0, &mut out);
+            }
+        }
+        out
+    }
+
+    /// 换成移植版的 id：移植版的名字和 jar 里写的不同时用。
+    pub fn rename(&mut self, id: &str) {
+        self.mod_id = id.to_owned();
+        self.mod_ids[0] = id.to_owned();
     }
 
     fn bundled(id: &str, files: Files) -> Self {
         let mut names: Vec<String> = files.iter().map(|f| f.0.to_owned()).collect();
         names.sort();
-        Self { file_name: format!("{id}（自带）"), path: None, mod_id: id.to_owned(), version: String::new(), source: Source::Bundled(files), names }
+        Self { file_name: format!("{id}（自带）"), path: None, mod_id: id.to_owned(), mod_ids: vec![id.to_owned()], version: String::new(), source: Source::Bundled(files), names }
     }
 
     /// 读 jar 里的条目 `name`（相对 jar 根目录，例如 `assets/mcwwindows/blockstates/oak_window.json`）；没有这个条目是 None。
@@ -118,6 +139,32 @@ impl ModJar {
     pub fn list(&self, prefix: &str) -> Vec<String> {
         let start = self.names.partition_point(|n| n.as_str() < prefix);
         self.names[start..].iter().take_while(|n| n.starts_with(prefix)).cloned().collect()
+    }
+}
+
+/// jar 里带着的 jar 放在这里（NeoForge 的 Jar-in-Jar）。
+const JAR_IN_JAR: &str = "META-INF/jarjar/";
+
+/// 带在别的 jar 里的 jar（内容是 `bytes`）的 modId，加进 `out`；它里面再带的也算，最多往里 4 层。
+/// 里面的 jar 很多是普通的库，不是 zip、没有 `neoforge.mods.toml` 的不出声。
+fn nested_mod_ids(bytes: Vec<u8>, depth: u32, out: &mut Vec<String>) {
+    let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else { return };
+    fn read(z: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> Option<Vec<u8>> {
+        let mut b = Vec::new();
+        z.by_name(name).ok()?.take(MAX_ENTRY + 1).read_to_end(&mut b).ok()?;
+        (b.len() as u64 <= MAX_ENTRY).then_some(b)
+    }
+    if let Some(toml) = read(&mut z, "META-INF/neoforge.mods.toml") {
+        out.extend(parse_mods_toml(&String::from_utf8_lossy(&toml)).into_iter().map(|m| m.0));
+    }
+    if depth >= 3 {
+        return;
+    }
+    let inner: Vec<String> = z.file_names().filter(|n| n.starts_with(JAR_IN_JAR) && n.ends_with(".jar")).map(str::to_owned).collect();
+    for name in inner {
+        if let Some(b) = read(&mut z, &name) {
+            nested_mod_ids(b, depth + 1, out);
+        }
     }
 }
 
@@ -170,18 +217,20 @@ impl Jars {
         self.jars.push(ModJar::bundled(id, files));
     }
 
-    /// modId 为 `id` 的 jar。
+    /// modId 为 `id` 的 jar；没有头一个 `modId` 是它的，再找写了几个 `[[mods]]`、里面有它的。
     pub fn by_mod(&self, id: &str) -> Option<&ModJar> {
-        self.jars.iter().find(|j| j.mod_id == id)
+        let any = || self.jars.iter().find(|j| j.mod_ids.iter().any(|m| m == id));
+        self.jars.iter().find(|j| j.mod_id == id).or_else(any)
     }
 
-    /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）。`ns` 是 `minecraft`、
-    /// 或者没有这个模组的 jar 时是 None。
+    /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）；那里没有时，再到各模组自带的资源里找
+    /// （系统电脑带着 `assets/computercraft/` 下的模型和贴图）。`ns` 是 `minecraft` 时是 None。
     pub fn read(&self, ns: &str, name: &str) -> Option<Vec<u8>> {
         if ns == "minecraft" {
             return None;
         }
-        self.by_mod(ns)?.read(name)
+        let bundled = || self.jars.iter().filter(|j| matches!(j.source, Source::Bundled(_))).find_map(|j| j.read(name));
+        self.by_mod(ns).and_then(|j| j.read(name)).or_else(bundled)
     }
 
     /// 所有 jar 里 `data/<任意命名空间>/<dir>/` 下的 `.json` 文件，按 jar 的顺序、jar 里按名字排：
@@ -211,7 +260,7 @@ impl Jars {
     /// 不在 `mods` 里的 jar 从表里拿掉，之后 [`Self::read`] 读不到它。
     pub fn check(&mut self, mods: &[&str], wanted: &[(&str, &str)]) {
         self.jars.retain(|j| {
-            let ok = mods.contains(&j.mod_id.as_str());
+            let ok = j.mod_ids.iter().any(|id| mods.contains(&id.as_str()));
             if !ok {
                 warn(format!("模组 jar {} 的模组 {} 还没有移植（不在模组列表里），不读", j.file_name, j.mod_id));
             }

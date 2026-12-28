@@ -19,6 +19,17 @@ fn reads_like_a_jar() {
     assert_eq!(tags, [("rmc_test_own".to_owned(), "b".to_owned(), b"{}".to_vec())]);
 }
 
+// mod-bundled-resources / 模组自带资源 / 读自带的文件：命名空间不是模组自己的 id 也读得到
+#[test]
+fn reads_another_namespace() {
+    const OTHER: Files = &[("assets/rmc_test_other/models/a.json", b"{}"), ("assets/rmc_test_own/textures/a.png", b"other")];
+    let mut j = Jars::empty();
+    j.add_bundled("rmc_test_third", OTHER);
+    assert_eq!(j.read("rmc_test_other", OTHER[0].0).as_deref(), Some(&b"{}"[..]));
+    j.add_bundled("rmc_test_own", FILES);
+    assert_eq!(j.read("rmc_test_own", FILES[0].0).as_deref(), Some(&b"own"[..]), "先用这个命名空间自己的模组");
+}
+
 // mod-bundled-resources / 模组自带资源 / 同一个模组也有 jar
 #[test]
 fn bundled_wins_over_the_jar() {

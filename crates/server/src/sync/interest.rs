@@ -2,6 +2,7 @@
 //! 和 `EntityType` 的 `clientTrackingRange`、`updateInterval`。
 
 use super::chunk;
+use super::flight::Flight;
 use glam::DVec3;
 use sim::mob::Kind;
 
@@ -9,7 +10,7 @@ use sim::mob::Kind;
 pub const PLAYER: i32 = 32;
 pub const DROP: i32 = 6;
 pub const SHOT: i32 = 4;
-/// 隔几刻发一次位置。掉落物和飞着的不隔：原版的客户端自己算它们怎么动，我们的副本只照收到的走，隔着发就晚了。
+/// 隔几刻发一次位置。掉落物和飞着的客户端自己算，见 [`super::flight`]。
 pub const MOB_EVERY: u32 = 3;
 pub const PLAYER_EVERY: u32 = 2;
 /// 给 `Track::follow`：每刻都发。
@@ -28,6 +29,7 @@ struct Near<'a> {
     /// `entity-broadcast-range-percentage`。
     percent: i32,
     chunk: &'a chunk::Seen,
+    flight: &'a Flight,
 }
 
 /// 不限（单人）时什么都看得见、每刻都发。
@@ -35,8 +37,13 @@ pub struct Interest<'a>(Option<Near<'a>>);
 
 impl<'a> Interest<'a> {
     /// `percent` 是 None 就不限。`at` = 收的人在哪。
-    pub(super) fn new(percent: Option<i32>, at: DVec3, chunk: &'a chunk::Seen) -> Self {
-        Self(percent.map(|percent| Near { at, percent, chunk }))
+    pub(super) fn new(percent: Option<i32>, at: DVec3, chunk: &'a chunk::Seen, flight: &'a Flight) -> Self {
+        Self(percent.map(|percent| Near { at, percent, chunk, flight }))
+    }
+
+    /// 掉落物和飞着的让客户端自己走时，对不对得上看这里；不限的每刻都发，是 None。
+    pub(super) fn flight(&self) -> Option<&'a Flight> {
+        self.0.as_ref().map(|n| n.flight)
     }
 
     /// 在 `pos` 的、跟踪范围是 `range` 个区块的实体发不发给他。高度不算。
@@ -46,6 +53,11 @@ impl<'a> Interest<'a> {
         let reach = (range * 16 * n.percent / 100).min(view * 16) as f64;
         let column = ((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
         (pos - n.at).with_y(0.0).length_squared() <= reach * reach && n.chunk.sender.sent(column)
+    }
+
+    /// 这一列他那边有没有。
+    pub(super) fn has_column(&self, column: (i32, i32)) -> bool {
+        self.0.as_ref().is_none_or(|n| n.chunk.sender.sent(column))
     }
 
     pub(super) fn every(&self, ticks: u32) -> u32 {

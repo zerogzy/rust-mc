@@ -35,7 +35,7 @@ fn cell(w: &Land<impl View>, p: IVec3) -> u8 {
         return 3;
     }
     match r.block(id).name {
-        "fire" | "soul_fire" | "sweet_berry_bush" | "pepper_leaves" | "powder_snow" | "cobweb" => 2,
+        "fire" | "soul_fire" | "sweet_berry_bush" | "powder_snow" | "cobweb" => 2,
         _ => 0,
     }
 }

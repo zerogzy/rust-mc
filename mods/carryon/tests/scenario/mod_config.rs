@@ -1,13 +1,14 @@
 //! 场景测试：能力 mod-config（openspec 变更 mod-config-commands，`specs/mod-config/spec.md`）里
 //! 「Carry On 的配置文件」的 2 个场景，和「Carry On 配置的效果」里画法的 2 个场景（不画手臂姿势、正面朝着玩家）。
-//! 搬运数值的 7 个场景要引擎的搬运逻辑，不在这里。
+//! 搬运数值的 7 个场景要真的走右键，在客户端的 `scenario_carryon_config.rs`。
 //!
 //! 默认文件整份逐行对照。配置项的名字、先后、默认值、范围、说明照抄 Carry On 2.12.4 jar 里 `CarryConfig` 各个类的
 //! 字段、构造函数和 `@Property` 注解；文件格式照 design.md D3。
 //! 改配置的测试先生成默认文件，换掉一行，再用新建的一份 `Hooks` 加载。只写 [`ConfigDir`] 的临时目录。
 
-use modapi::client::render::{HumanoidPose, HumanoidRenderState, InteractionHand, LayerCtx, Load, Mat4, PartPose, Quat, RenderContent, RenderHand, Vec3};
-use modapi::{Env, Hooks, build, reg};
+use modapi::client::render::{HumanoidPose, HumanoidRenderState, InteractionHand, LayerCtx, Mat4, PartPose, Quat, RenderContent, RenderHand, Vec3};
+use crate::carryon::{block_load, carrying};
+use modapi::{Env, Hooks, build};
 use modtest::ConfigDir;
 use modtest::client::{FakePlayer, RecordedWorld, WorldDrawKind};
 
@@ -73,18 +74,12 @@ fn tables(lines: &[String]) -> Vec<(String, Vec<String>)> {
 
 // ---------------- 辅助：画法 ----------------
 
-fn furnace_player() -> FakePlayer {
-    let id = reg().default_of("furnace").expect("注册表里应该有 furnace");
-    carrying(Load::Block { id, inside: None, hive: None })
+fn furnace_player(h: &Hooks) -> FakePlayer {
+    carrying(h, block_load("furnace"))
 }
 
-fn chest_player() -> FakePlayer {
-    let id = reg().default_of("chest").expect("注册表里应该有 chest");
-    carrying(Load::Block { id, inside: None, hive: None })
-}
-
-fn carrying(load: Load) -> FakePlayer {
-    FakePlayer { carry: Some(load), ..FakePlayer::default() }
+fn chest_player(h: &Hooks) -> FakePlayer {
+    carrying(h, block_load("chest"))
 }
 
 fn state(p: &FakePlayer, crouch: bool) -> HumanoidRenderState<'_> {
@@ -128,7 +123,7 @@ fn third_person(h: &Hooks, player: &FakePlayer, l: Mat4) -> Mat4 {
 /// 一个不平凡的起始姿势（各部位都有非 0 的值）。
 fn base_pose() -> HumanoidPose {
     let part = |k: f32| PartPose { x: k, y: k + 0.5, z: k - 0.25, x_rot: 0.1 * k, y_rot: -0.07 * k, z_rot: 0.03 * k };
-    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9) }
+    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9), ..Default::default() }
 }
 
 fn setup_anim(h: &Hooks, player: &FakePlayer, crouch: bool) -> HumanoidPose {
@@ -336,10 +331,10 @@ customPickupConditionsEntities = []",
 #[test]
 fn render_arms_off() {
     let (default, off) = default_and_changed("renderArms = true", "renderArms = false");
-    let (loaded, empty) = (chest_player(), FakePlayer::default());
+    let (loaded, empty) = (chest_player(&off), FakePlayer::default());
     for crouch in [false, true] {
         // 对照：默认配置下搬着箱子会改手臂
-        let (with, without) = (setup_anim(&default, &loaded, crouch), setup_anim(&default, &empty, crouch));
+        let (with, without) = (setup_anim(&default, &chest_player(&default), crouch),setup_anim(&default, &empty, crouch));
         assert_ne!(with.right_arm, without.right_arm, "对照：默认配置下搬着箱子时右臂应该和没搬时不一样（潜行 {crouch}）");
         assert_ne!(with.left_arm, without.left_arm, "对照：默认配置下搬着箱子时左臂应该和没搬时不一样（潜行 {crouch}）");
 
@@ -353,12 +348,12 @@ fn render_arms_off() {
 #[test]
 fn face_player_on() {
     let (default, facing) = default_and_changed("facePlayer = false", "facePlayer = true");
-    let player = furnace_player();
+    let (usual, player) = (furnace_player(&default), furnace_player(&facing));
     let half_turn = Mat4::from_rotation_y(180f32.to_radians());
 
     // 第三人称的层：默认的矩阵右边多乘一个绕 Y 转 180°（最后一步平移对整格高的熔炉是 0）
     let l = Mat4::from_scale_rotation_translation(Vec3::splat(0.9375), rot(2.1, 0.15, -0.05), Vec3::new(1.5, -0.7, 2.3));
-    let before = third_person(&default, &player, l);
+    let before = third_person(&default, &usual, l);
     assert_mat(third_person(&facing, &player, l), before * half_turn, "第三人称，正面朝着玩家");
 
     // 第一人称：默认是绕 X 转 8°；朝着玩家时先绕 Y 转 180°，再绕 X 转 -8°
@@ -366,7 +361,7 @@ fn face_player_on() {
     let held = p * Mat4::from_scale(Vec3::splat(2.5)) * Mat4::from_translation(Vec3::new(0.0, -0.5, -1.0));
     let tilt = |deg: f32| Mat4::from_rotation_x(deg.to_radians());
     for hand in [InteractionHand::MainHand, InteractionHand::OffHand] {
-        let before = first_person(&default, &player, hand, p);
+        let before = first_person(&default, &usual, hand, p);
         assert_mat(before, held * tilt(8.0), "对照：第一人称，默认配置");
         let after = first_person(&facing, &player, hand, p);
         assert_mat(after, held * half_turn * tilt(-8.0), "第一人称，正面朝着玩家");

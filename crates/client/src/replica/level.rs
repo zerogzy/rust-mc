@@ -1,6 +1,8 @@
 //! 时间、天气、刻速和边界的副本。照 `ClientClockManager`、`ClientLevel.setTimeFromServer`、`ClientPacketListener.handleGameEvent`。
 
+use glam::IVec3;
 use protocol::Received;
+use protocol::game::login::ClientboundSetDefaultSpawnPosition;
 use protocol::game::commands::{ClientboundTickingState, ClientboundTickingStep};
 use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, GameEventType};
 use server::sync::level::{OVERWORLD_CLOCK, join};
@@ -55,6 +57,8 @@ pub struct Level {
     pub tick_rate: TickRate,
     /// 不知道它怎么伤人：受伤由服务端算。
     pub border: Border,
+    /// 世界出生点，指南针指它。没有的世界不发。
+    pub spawn: Option<IVec3>,
 }
 
 /// 雨、雷的强度平常一刻只变 0.01；一下变了这么多就是跳过去的（刚进世界、测试视图），画面不从原来的强度过渡。
@@ -69,9 +73,15 @@ impl Level {
         let w = &mut self.weather;
         w.old = [w.rain, w.thunder];
         if runs {
+            w.flash = (w.flash - 1).max(0);
             w.soak();
             self.border.tick();
         }
+    }
+
+    /// 画云用的时刻：世界的刻数和不足一刻的部分。冻结时后者一直是 1（`DeltaTracker.getGameTimeDeltaPartialTick`）。
+    pub fn cloud_time(&self, pt: f32) -> (i64, f32) {
+        (self.game_time, if self.tick_rate.is_frozen() { 1.0 } else { pt })
     }
 
     /// 认不认这个包。
@@ -92,6 +102,10 @@ impl Level {
         }
         if let Some(t) = p.get::<ClientboundTickingStep>() {
             self.tick_rate.set_steps(t.tick_steps);
+            return true;
+        }
+        if let Some(s) = p.get::<ClientboundSetDefaultSpawnPosition>() {
+            self.spawn = Some(IVec3::from_array(s.respawn_data.global_pos.pos));
             return true;
         }
         if server::sync::border::read(p, &mut self.border) {
@@ -121,5 +135,35 @@ impl Level {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// vanilla-clouds / 云跟着世界的刻数走 / 改时间云不跳
+    #[test]
+    fn clouds_ignore_the_time_of_day() {
+        let mut l = Level { game_time: 500, ..Default::default() };
+        l.clock.set(1000.0, 1.0);
+        let before = l.cloud_time(0.25);
+        assert_eq!(before, (500, 0.25));
+        l.clock.set(13000.0, 1.0);
+        assert_eq!(l.cloud_time(0.25), before, "改了时刻，云跳了");
+        // 时间停住，世界照走
+        l.clock.set(13000.0, 0.0);
+        (0..20).for_each(|_| l.tick());
+        assert_eq!(l.clock.now(), 13000.0);
+        assert_eq!(l.cloud_time(0.25), (520, 0.25));
+    }
+
+    /// vanilla-clouds / 云跟着世界的刻数走 / 冻结时不抖
+    #[test]
+    fn clouds_hold_still_when_frozen() {
+        let mut l = Level { game_time: 500, ..Default::default() };
+        l.tick_rate.set_frozen(true);
+        l.tick();
+        assert_eq!([0.0, 0.3, 0.9].map(|pt| l.cloud_time(pt)), [(500, 1.0); 3]);
     }
 }

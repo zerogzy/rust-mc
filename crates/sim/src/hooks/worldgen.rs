@@ -57,6 +57,9 @@ impl BiomeLookup for Overworld<'_> {
     fn is_in(&self, tag: &str) -> bool {
         self.0.is_in_with(tag, &["minecraft:is_overworld"])
     }
+    fn band(&self) -> Band {
+        self.0.band
+    }
     fn entity(&self, id: &str) -> Option<EntityKey> {
         self.0.entity(id)
     }
@@ -74,6 +77,11 @@ fn holders(v: &Value, tags: &Tags) -> Result<Vec<String>, String> {
         expand(&s, tags, 0, &mut out)?;
     }
     Ok(out)
+}
+
+/// 同 [`holders`]，写法不对、标签找不到的当作空的（建气候带名单时已经写过警告）。
+pub(crate) fn holder_ids(v: &Value, tags: &Tags) -> Vec<String> {
+    holders(v, tags).unwrap_or_default()
 }
 
 fn expand(s: &str, tags: &Tags, depth: u32, out: &mut Vec<String>) -> Result<(), String> {

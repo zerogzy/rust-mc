@@ -69,6 +69,11 @@ impl Lan {
         self.0.lock().unwrap()
     }
 
+    /// 世界的名字，局域网列表里看得到；开世界之前还不知道的，开好了再填。
+    pub(crate) fn set_world(&self, name: &str) {
+        self.state().options.world = name.into();
+    }
+
     /// 接新连接、收包，事件和模组消息接在 `inlet` 后面。
     pub(crate) fn poll(&self, inlet: &mut Inlet) {
         // 处理器里可能执行 `unpublish`，所以不拿着锁调它们

@@ -304,7 +304,44 @@ impl Drop for Rig {
     }
 }
 
+// ---------------------------------------------------------------- 来客的命令和模式
+
+// open-to-lan / 来客的命令和模式 / 打开以后（来客那边也知道自己几级：F3 + F4 打不打得开）
+#[test]
+fn 来客知道自己的权限() {
+    let mut r = Rig::new(Terrain::flat());
+    let opens = |r: &Rig| {
+        let g = r.guest();
+        assert!(g.replica.unknown.is_empty(), "有没人认的包：{:?}", g.replica.unknown);
+        crate::gui::modes::Modes::open(&g.me, g.replica.own.level).is_some()
+    };
+    assert_eq!(r.guest().me.mode, GameMode::Creative, "前提：创造模式也不等于有权限");
+    assert!(!r.c.game.lan.guest_commands && !opens(&r), "默认没有权限");
+    r.c.game.set_guest_commands(true);
+    r.wait("打开以后来客打得开切模式的界面", |r| opens(r));
+    r.c.game.set_guest_commands(false);
+    r.wait("关掉以后又打不开", |r| !opens(r));
+}
+
 // ---------------------------------------------------------------- 来客进房主的世界
+
+// open-to-lan / 来客进房主的世界（来客在里面改渲染距离，不用重连）
+#[test]
+fn 来客改渲染距离() {
+    let mut r = Rig::new(Terrain::flat());
+    let most = guest_view(&r.st);
+    r.wait("来客看得和房主给的一样远", |r| r.guest().replica.chunk.radius == most);
+    assert!(most > 2, "前提：还能变近");
+    for (asked, radius) in [(2, 2), (12, most)] {
+        let g = r.guest_mut();
+        let information = protocol::ClientInformation { view_distance: asked, ..g.connection.information().clone() };
+        g.connection.broadcast_client_information(information).expect("发得出去");
+        r.wait("来客看多远跟着变", |r| {
+            let want = View { center: ((r.guest().me.pos.x as i32) >> 4, (r.guest().me.pos.z as i32) >> 4), radius };
+            r.guest().replica.chunk.radius == radius && r.guest().columns() == want.columns().collect()
+        });
+    }
+}
 
 // open-to-lan / 来客进房主的世界 / 来客挖和放（反过来，房主放的来客也看得到）
 #[test]
@@ -531,7 +568,7 @@ impl ChunkGenerator for Late {
     }
 }
 
-// gen-handshake / 服务器决定给不给种子 / 局域网来客
+// gen-handshake / 服务器默认把种子给客户端 / 局域网来客
 #[test]
 fn 来客收到种子() {
     let mut r = Rig::new(Terrain::flat());

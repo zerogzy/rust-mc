@@ -26,6 +26,18 @@ impl EditWorld for Flat {
     }
 }
 
+/// 装着饰品栏的事件总线，每次给的是同一份。不碰全局注册表（它不加方块和物品）。
+pub fn curios() -> std::sync::Arc<sim::hooks::Hooks> {
+    static HOOKS: std::sync::LazyLock<std::sync::Arc<sim::hooks::Hooks>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(sim::hooks::build(&[&curios::MOD], &sim::hooks::Env::default()).expect("饰品栏应通过启动检查")));
+    HOOKS.clone()
+}
+
+/// 有饰品格的空物品栏。
+pub fn curios_inv() -> crate::inventory::Inventory {
+    crate::inventory::Inventory { extra: sim::hooks::ExtraSlots::new(sim::hooks::SlotTable::of(&curios())), ..Default::default() }
+}
+
 /// 输入框里最后看到的候选：收到服务端发来的，要问的也问到了。
 pub fn hints(before: &str, c: &mut crate::camera::Controller) -> Vec<String> {
     c.news();
@@ -35,7 +47,7 @@ pub fn hints(before: &str, c: &mut crate::camera::Controller) -> Vec<String> {
 
 /// 原点附近没有骑着东西的玩家；动物用传进来的这群。
 pub fn nobody(mobs: &mut sim::mob::Mobs) -> Beasts<'_> {
-    let env = sim::mob::Env { who: sim::mob::PLAYER, pos: DVec3::ZERO, eye: DVec3::ZERO, bbox: sim::Aabb::at_feet(DVec3::ZERO, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], staff: false, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000 };
+    let env = sim::mob::Env { who: sim::mob::PLAYER, pos: DVec3::ZERO, eye: DVec3::ZERO, bbox: sim::Aabb::at_feet(DVec3::ZERO, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], aim: None, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000, time: 0 };
     Beasts { mobs, env, ride: None }
 }
 
@@ -114,9 +126,10 @@ impl Rig {
         self.p.x_rot = (-d.y).atan2(d.with_y(0.0).length()).to_degrees() as f32;
     }
 
-    /// 走一刻交互。
+    /// 走一刻交互。装着 Carry On 时搬运键跟着潜行（默认绑在同一个键上）。
     pub fn tick(&mut self) {
         let shift = self.shift;
+        carry_key(&mut self.p, &self.lv.hooks, shift);
         self.it.tick(&mut self.p, shift, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
     }
 
@@ -141,7 +154,12 @@ impl Rig {
         self.lv.restore(pos, sim::level::Kind::Chest, sim::level::BlockEntity::default());
     }
 
-    /// 写死的搬运：在正前方 (0, 64, 2) 放一个箱子，潜行、双手空着右键把它搬起来。之后 `inv.carry` 是这个箱子。
+    /// 手上搬着什么（要装着 Carry On）。
+    pub fn carried(&self) -> Option<&carryon::Carry> {
+        carried(&self.p, &self.lv.hooks)
+    }
+
+    /// Carry On：在正前方 (0, 64, 2) 放一个箱子，潜行、双手空着右键把它搬起来。之后 [`Self::carried`] 是这个箱子。
     pub fn carry_chest(&mut self) {
         let pos = glam::IVec3::new(0, 64, 2);
         self.chest_at(pos);
@@ -150,7 +168,39 @@ impl Rig {
         self.shift = true;
         self.right_click();
         self.shift = false;
-        assert!(self.inv.carry.is_some(), "潜行空手右键箱子应搬了起来");
+        assert!(self.carried().is_some(), "潜行空手右键箱子应搬了起来");
+    }
+}
+
+/// 服务端记着的搬运键按着没有（客户端每刻告诉它的）；没装 Carry On 时什么也不做。
+pub fn carry_key(p: &mut sim::player::Player, h: &sim::hooks::Hooks, down: bool) {
+    if let Some(k) = h.attachment::<carryon::State>("carryon:state") {
+        p.attachments.get_data(k).key_pressed = down;
+    }
+}
+
+/// 玩家搬着什么；没搬、没装 Carry On 是 None。
+pub fn carried<'a>(p: &'a sim::player::Player, h: &sim::hooks::Hooks) -> Option<&'a carryon::Carry> {
+    p.attachments.get(h.attachment::<carryon::Carry>("carryon:carry")?).filter(|c| !c.is_none())
+}
+
+/// 让玩家搬着 `c`。
+pub fn set_carried(p: &mut sim::player::Player, inv: &mut crate::inventory::Inventory, h: &sim::hooks::Hooks, c: carryon::Carry) {
+    p.attachments.set_data(h.attachment("carryon:carry").expect("应装着 Carry On"), c);
+    inv.hands = h.hands(&p.attachments);
+}
+
+/// 搬着一个方块（`entity` 是里面的东西）。
+pub fn block_carry(state: BlockId, entity: Option<sim::level::BlockEntity>) -> carryon::Carry {
+    carryon::Carry::Block(sim::hooks::BlockSnapshot { state, entity: entity.map(std::sync::Arc::new) })
+}
+
+/// 搬着的东西写成一行字。
+pub fn carry_desc(c: Option<&carryon::Carry>) -> String {
+    match c {
+        None | Some(carryon::Carry::None) => "没有搬东西".into(),
+        Some(carryon::Carry::Block(b)) => format!("方块 {}", world::blocks::reg().block(b.state).name),
+        Some(carryon::Carry::Entity(m)) => format!("动物 {:?}", m.0.kind),
     }
 }
 
@@ -188,7 +238,7 @@ pub fn with_mods(test: &str, mods: &[&sim::hooks::ModDef], body: impl FnOnce()) 
 /// 本线程当作装了 `real_earth`：注册表换成只装它的，真实地球换成平地 `stub` 和地物表 `table`，不下载数据
 /// （openspec 变更 earth-mod，design.md D10）。没调过的线程里只有自带的预设，等于没装模组。
 pub fn real_earth(stub: real_earth::stub::Stub, table: Option<std::sync::Arc<world::worldgen::Table>>) {
-    let mods = modlist::selected(Some(&["real_earth"])).expect("模组名单里有 real_earth");
+    let mods = modlist::selected(Some(&["trees", "real_earth"])).expect("模组名单里有 real_earth");
     let built = sim::hooks::build_all(&mods, &Default::default()).unwrap_or_else(|e| panic!("real_earth 应通过启动检查：{e}"));
     world::generator::set_for_thread(Some(std::sync::Arc::new(built.generators)));
     real_earth::stub::set(stub, table);
@@ -290,7 +340,7 @@ pub fn with_port<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::invent
 /// 同 [`with_port`]，玩家是不是创造模式另给。
 pub fn with_mode<R>(creative: bool, sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, lv: &mut sim::level::Level, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
     let mode = if creative { sim::player::GameMode::Creative } else { sim::player::GameMode::Survival };
-    let mut g = ::game::Game { guns: crate::curio::gun_fits, ..::game::Game::new(DVec3::ZERO, mode) };
+    let mut g = ::game::Game::new(DVec3::ZERO, mode);
     let mut w = Flat::default();
     if let Some(m) = sc.menu {
         w.apply(&[(m.pos().to_array(), sc.c.state)]);
@@ -307,4 +357,10 @@ pub fn with_mode<R>(creative: bool, sc: &mut crate::gui::screen::Screen, inv: &m
 /// 同 [`with_port`]，方块里没有东西的界面用。
 pub fn with_inv<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::inventory::Inventory, f: impl FnOnce(&mut crate::gui::screen::Screen, &mut ::game::menu::Port) -> R) -> R {
     with_port(sc, inv, &mut sim::level::Level::new(1), f)
+}
+
+/// 配方查看（`mods/jei`）里列的全部分类，资料用客户端真的那份。
+pub fn recipe_table() -> &'static [modapi::client::recipe_view::Category] {
+    jei::recipes::init(&crate::gui::overlay::Source);
+    jei::recipes::table()
 }

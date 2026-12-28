@@ -31,9 +31,6 @@ jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面
 modapi = { path = "../modapi" }
 modjar.workspace = true
-phys = { path = "../phys" }
-computer = { path = "../computer" }
-ab_glyph = "0.2"
 glam.workspace = true
 jobs.workspace = true
 profile.workspace = true
@@ -44,6 +41,9 @@ serde.workspace = true
 serde_json.workspace = true
 # 服务器列表里的图标
 base64 = "0.22"
+# 下载服务器的资源包；两样工作区里都已经有（account、shaderpack）
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha1 = "0.11"
 zip.workspace = true
 png.workspace = true
 rayon.workspace = true
@@ -51,9 +51,29 @@ rayon.workspace = true
 # `--ui-test fluids*` 装 rmc_test_fluid（mod-fluids design.md D7）
 modtest = { path = "../modtest" }
 
+[target.'cfg(windows)'.dependencies]
+# 光影设置导入导出的选文件窗口（openspec 变更 shader-option-files）；--log 换标准输出的句柄
+windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_UI_Controls_Dialogs"] }
+
 [dev-dependencies]
 # 测试用的假账号服务器
 account = { path = "../account", features = ["fake-server"] }
 # 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
 real_earth = { path = "../../mods/real_earth" }
+# 配方查看界面里列了什么（openspec 变更 jei-mod）
+jei = { path = "../../mods/jei" }
+# 手上搬着什么在它的附件里（openspec 变更 carryon-logic）
+carryon = { path = "../../mods/carryon" }
+# 饰品栏的格子和面板（openspec 变更 curios-mod）
+curios = { path = "../../mods/curios" }
+# 连着服务器时成片放（openspec 变更 effortless-mod）
+effortless = { path = "../../mods/effortless" }
+# 奶桶走包、鸡笼界面（openspec 变更 farmers-dislikes-mod）
+farmers_dislikes = { path = "../../mods/farmers_dislikes" }
+# 连着服务器时打开背包（openspec 变更 server-thread-default）
+sophisticatedbackpacks = { path = "../../mods/sophisticatedbackpacks" }
+# 枪走整帧、联机时开枪（openspec 变更 pointblank-mod）
+pointblank = { path = "../../mods/pointblank" }
+# 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里只经 modlist 装它
+diorama = { path = "../../mods/diorama" }
 server = { path = "../server", default-features = false, features = ["testkit"] }

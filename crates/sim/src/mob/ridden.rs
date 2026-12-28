@@ -66,6 +66,11 @@ impl Mobs {
         m.stop();
     }
 
+    /// 骑手领着的它没有东西托着（`clientVehicleIsFloating`）。
+    pub fn floats(&self, v: &impl View, id: u32) -> bool {
+        self.get(id).is_some_and(|m| collide::only_air_around(&Land(v), &m.bbox()))
+    }
+
     /// 骑手说它走到了 `to`。走得通就到那里，返回 true；穿了墙就留在原地，返回 false。先 [`Mobs::hold`]。
     pub fn led_to(&mut self, v: &impl View, id: u32, to: DVec3, yaw: f32, on_ground: bool) -> bool {
         let Some(i) = self.find(id) else { return false };
@@ -88,7 +93,7 @@ impl Mobs {
             if on_ground {
                 let fall = std::mem::take(&mut m.fall);
                 if fall > m.safe_fall() {
-                    let k = fall_scale(m.kind);
+                    let k = m.kind.spec().fall;
                     self.fall_damage(v, &mut m, fall, k);
                 }
             }

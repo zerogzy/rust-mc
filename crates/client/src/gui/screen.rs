@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use super::Gui;
 use super::canvas::Canvas;
-use super::jei::{self, Jei};
 use super::menu::edit::Edit;
 use super::recipe_book::{Book, Ghost, Reply};
 use crate::home::{Do, panel::Panel};
@@ -20,7 +19,10 @@ use sim::level::Level;
 use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
-use crate::curio;
+use modapi::client::overlay::Station;
+use modapi::client::side_panel::{PanelAction, PanelView, SidePanel};
+use sim::hooks::{Hooks, SlotTable};
+use std::sync::Arc;
 use world::blocks::reg;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,8 +35,9 @@ pub enum Tab {
 
 /// 物品页的先后（reg().tabs 的下标）。照 NeoForge 的 CreativeTabsScreenPage 分页：每页 10 个，前 5 个在上排；
 /// 搜索、物品栏每页都有（第 7 列）。第 1 页是原版的 10 页，模组的从第 2 页起（枪械、家具、食物模组）。
+/// 老模组没装时它的页是空的，不画。
 fn order() -> &'static [usize] {
-    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).collect());
+    static O: std::sync::LazyLock<Vec<usize>> = std::sync::LazyLock::new(|| (0..reg().tabs.len()).filter(|&i| i < PER_PAGE || !reg().tabs[i].is_empty()).collect());
     &O
 }
 const PER_PAGE: usize = 10;
@@ -74,19 +77,30 @@ impl Tab {
     fn right(self) -> bool {
         matches!(self, Tab::Search | Tab::Inventory)
     }
+    /// 模组自己注册的页（`Builder::creative_tab`），排在 `world::tech` 的页后面，标题和图标在 `mod_tabs` 里。
+    fn own(self) -> Option<&'static world::blocks::ModTab> {
+        let Tab::Items(i) = self else { return None };
+        reg().mod_tabs.iter().find(|t| t.index == i)
+    }
     fn key(self) -> &'static str {
+        if let Some(t) = self.own() {
+            return &t.title;
+        }
         match self {
-            Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).0,
-            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs", "itemGroup.guns", "furniture.itemGroup"][i],
+            Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].0,
+            Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs"][i],
             Tab::Search => "itemGroup.search",
             Tab::Inventory => "itemGroup.inventory",
         }
     }
     /// 页签上画的物品（CreativeModeTabs）。
     fn icon(self) -> Option<BlockId> {
+        if let Some(t) = self.own() {
+            return Some(t.icon);
+        }
         let n = match self {
-            Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).3,
-            Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg", "ak47", "oak_table"][i],
+            Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].3,
+            Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg"][i],
             Tab::Search => return None,
             Tab::Inventory => "chest",
         };
@@ -136,16 +150,6 @@ pub enum Action {
     Say(&'static str),
 }
 
-/// 这个界面能摆哪种配方（JEI 的 “+”）。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Station {
-    None,
-    /// 几格宽的合成格。
-    Craft(usize),
-    /// 炉子：smelting / blasting / smoking。
-    Furnace(&'static str),
-}
-
 struct Quick {
     button: u8,
     kind: u8,
@@ -191,8 +195,10 @@ pub struct Screen {
     /// 家具的机器：格子以外的东西。
     pub panel: Option<Panel>,
     gui: (f32, f32),
-    /// 开着饰品栏（CuriosScreen）。
+    /// 旁边那块模组的面板开着（CuriosScreen）。
     pub worn: bool,
+    /// 从哪里找面板、加的格子。
+    hooks: Arc<Hooks>,
     /// 从创造物品栏翻过来的：留着配方书，翻回去时换回来。
     spare: Option<Option<Book>>,
     books: [bool; 2],
@@ -204,6 +210,11 @@ mod modmenu;
 
 impl Screen {
     pub fn open(creative: bool, tab: Tab, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Self {
+        Self::open_with(crate::hooks::shared(), creative, tab, gui_size, books)
+    }
+
+    /// 同 [`open`](Self::open)，面板和加的格子从 `hooks` 找。
+    pub fn open_with(hooks: Arc<Hooks>, creative: bool, tab: Tab, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Self {
         let mut s = Self {
             creative,
             tab,
@@ -225,7 +236,7 @@ impl Screen {
             page: tab.page().unwrap_or(0),
             actions: Vec::new(),
             menu: None,
-            c: Container::own(creative, curio::gun_fits),
+            c: Container::own(creative, &SlotTable::of(&hooks)),
             cut_for: None,
             name: Edit::new("", 50),
             name_for: None,
@@ -235,6 +246,7 @@ impl Screen {
             panel: None,
             gui: gui_size,
             worn: false,
+            hooks,
             spare: None,
             books: books[0],
             mod_menu: None,
@@ -248,7 +260,7 @@ impl Screen {
         let mut s = Self::open(true, Tab::Inventory, gui_size, books);
         s.creative = false;
         s.menu = Some(menu);
-        s.c = Container::block(0, menu, block, &crate::hooks::shared(), curio::gun_fits);
+        s.c = Container::block(0, menu, block, &crate::hooks::shared());
         s.c.peek(lv);
         let k = match (menu, s.c.block) {
             (Menu::Craft(_), _) => Some(0),
@@ -284,10 +296,10 @@ impl Screen {
         self.c.bag.len() / 9
     }
 
-    /// 抄一份权威那边现在的样子，重算名字框、配方书。界面上改了、权威那边要知道的（翻开饰品栏、名字、货架看哪面）在这里告诉它。
+    /// 抄一份权威那边现在的样子，重算名字框、配方书。界面上改了、权威那边要知道的（打开旁边的面板、名字、货架看哪面）在这里告诉它。
     pub fn update(&mut self, gui: &Gui, p: &mut Port) {
         self.refresh(p);
-        let (worn, creative) = (self.curios(), self.creative);
+        let (worn, creative) = (self.side().is_some(), self.creative);
         if self.menu.is_none() && (self.c.worn, self.c.creative) != (worn, creative) {
             self.ui(p, UiAct::View { creative, worn });
         }
@@ -351,13 +363,8 @@ impl Screen {
             UiOut::Sound { name, volume, vary } => self.actions.push(Action::Sound { name, volume, vary }),
             UiOut::Say(k) => self.actions.push(Action::Say(k)),
             UiOut::Ghost(id) => self.ghosts(inv, id),
-            UiOut::Mail(r) => {
-                if let Some(q) = &mut self.panel {
-                    q.answer(r);
-                }
-            }
-            // 背包界面、按键自己收
-            UiOut::Upgrade(_) | UiOut::Swing | UiOut::Switched(..) => {}
+            // 按键自己收
+            UiOut::Swing => {}
         }
     }
 
@@ -400,6 +407,9 @@ impl Screen {
         }
         if let Some([x, y, w, h]) = self.panel.as_ref().and_then(|p| p.typing()) {
             return Some([self.left + x, self.top + y, w, h]);
+        }
+        if let Some(r) = self.mod_menu_typing() {
+            return Some(r);
         }
         if self.creative && self.tab == Tab::Search {
             return Some([self.left + 82.0, self.top + 6.0, 80.0, 9.0]);
@@ -468,7 +478,7 @@ impl Screen {
         }
     }
 
-    /// 进度箭头在哪、点了看哪几类配方（JEI 的 addRecipeClickArea）。
+    /// 进度箭头在哪、点了看哪几类配方（照 JEI 的 `addRecipeClickArea`）。
     pub fn arrow(&self) -> Option<([f32; 4], Vec<&'static str>)> {
         if self.hidden() {
             return None;
@@ -477,14 +487,13 @@ impl Screen {
             (Station::Craft(2), _) => ([137.0, 29.0, 10.0, 13.0], vec!["crafting"]),
             (Station::Craft(_), _) => ([88.0, 32.0, 28.0, 23.0], vec!["crafting"]),
             (Station::Furnace(u), _) => ([78.0, 32.0, 28.0, 23.0], vec![u, match u { "blasting" => "blasting_fuel", "smoking" => "smoking_fuel", _ => "smelting_fuel" }]),
-            (_, Some(Menu::Device(_))) => self.panel.as_ref()?.arrow()?,
             (_, Some(Menu::Anvil(_))) => ([102.0, 48.0, 22.0, 15.0], vec!["anvil"]),
             _ => return None,
         };
         Some(([self.left + x, self.top + y, w, h], l))
     }
 
-    /// 界面左右边到哪（连同配方书）：两边空出来的地方给 JEI。
+    /// 界面左右边到哪（连同配方书）：两边空出来的地方给盖在上面的那几层。
     pub fn bounds(&self) -> (f32, f32) {
         let (l, r) = (self.left, self.left + self.w + if self.panel.is_some() { 25.0 } else { 0.0 });
         match &self.book {
@@ -492,8 +501,7 @@ impl Screen {
                 let x = Book::origin(self.gui).0;
                 (l.min(x - 32.0), r.max(x + 149.0))
             }
-            _ if self.curios() => (l - 33.0, r),
-            _ => (l, r),
+            _ => (self.side().map_or(l, |p| l.min(l + p.area()[0] as f32)), r),
         }
     }
 
@@ -512,25 +520,27 @@ impl Screen {
         inv.items.iter().chain(own).copied().collect()
     }
 
-    /// JEI 的 “+”：摆配方，或者往炉子里添燃料。
-    pub fn jei_place(&mut self, p: &mut Port, what: jei::recipes::Place, max: bool) {
+    /// 配方查看的 “+”：把配方的料摆好。
+    pub fn place_recipe(&mut self, p: &mut Port, r: &'static sim::rules::Recipe, max: bool) {
         if let Some(b) = &mut self.book {
             b.forget();
         }
-        match what {
-            jei::recipes::Place::Recipe(r) => {
-                if let Some(id) = recipe::id_of(r) {
-                    self.place(p, id, max);
-                }
-            }
-            jei::recipes::Place::Fuel(item) => self.ui(p, UiAct::Fuel { item, max }),
+        if let Some(id) = recipe::id_of(r) {
+            self.place(p, id, max);
         }
     }
 
-    /// 鸡笼里有鸡：画在哪。
-    pub fn hen(&self) -> Option<[f32; 4]> {
-        let (l, t) = (self.left, self.top);
-        (matches!(self.menu, Some(Menu::Cage(_))) && self.c.data[1] > 0).then_some([l + 108.0, t, l + 174.0, t + 62.0])
+    /// 配方查看的 “+”：往炉子里添燃料。
+    pub fn add_fuel(&mut self, p: &mut Port, item: BlockId, max: bool) {
+        if let Some(b) = &mut self.book {
+            b.forget();
+        }
+        self.ui(p, UiAct::Fuel { item, max });
+    }
+
+    /// 界面里站着的动物：画在哪、哪一种、一格几像素。
+    pub fn portrait(&self) -> Option<([f32; 4], sim::mob::Kind, f32)> {
+        self.mod_portrait()
     }
 
     /// 方块自己的格子摆在哪（各个 Menu 类的 addSlot）和界面高度。
@@ -545,7 +555,6 @@ impl Screen {
             Some(Menu::Hopper(_)) => (grid(5, 5, 44.0, 20.0, Box), 133.0),
             Some(Menu::Dispenser(_)) => (grid(9, 3, 62.0, 17.0, Box), 166.0),
             Some(Menu::Crafter(_)) => ([grid(9, 3, 26.0, 17.0, Box), vec![(Show, 134.0, 35.0)]].concat(), 166.0),
-            Some(Menu::Cage(_)) => (grid(3, 3, 0.0, 31.0, Box).into_iter().enumerate().map(|(k, s)| (s.0, 24.0 + k as f32 * 36.0, s.2)).collect(), 156.0),
             Some(Menu::Anvil(_)) => (vec![(Craft(0), 27.0, 47.0), (Craft(1), 76.0, 47.0), (Result, 134.0, 47.0)], 166.0),
             _ => (vec![], 166.0),
         }
@@ -559,14 +568,25 @@ impl Screen {
         }
     }
 
-    /// 饰品栏现在看得见吗（配方书打开时让位）。
-    fn curios(&self) -> bool {
-        self.worn && self.menu.is_none() && !self.creative && !self.book.as_ref().is_some_and(|b| b.open)
+    /// 模组登记的旁边那块面板，不管开没开。
+    fn any_side(&self) -> Option<&dyn SidePanel> {
+        modapi::client::ClientContent::of(&self.hooks).side_panel()
     }
 
-    /// 打开 / 关上饰品栏。创造模式的物品栏翻到生存那一面，关上再翻回来。
+    /// 旁边的面板，现在看得见才有（配方书打开时让位）。
+    fn side(&self) -> Option<&dyn SidePanel> {
+        let open = self.worn && self.menu.is_none() && !self.creative && !self.book.as_ref().is_some_and(|b| b.open);
+        self.any_side().filter(|_| open)
+    }
+
+    /// 面板开着时这个键关掉界面。
+    pub fn side_closes(&self, key: &modapi::client::key::KeyInput) -> bool {
+        self.worn && self.any_side().is_some_and(|p| p.closes(key))
+    }
+
+    /// 打开 / 关上旁边的面板。创造模式的物品栏翻到生存那一面，关上再翻回来。
     pub fn wear(&mut self, on: bool) {
-        if on == self.worn || self.menu.is_some() {
+        if on == self.worn || self.menu.is_some() || self.any_side().is_none() {
             return;
         }
         self.worn = on;
@@ -584,20 +604,18 @@ impl Screen {
         self.layout(self.gui);
     }
 
-    /// 第 k 格右上角的小圆点（RenderButton）：显不显示。
-    fn eye(&self, k: usize) -> [f32; 4] {
-        let (x, y) = curio::spot(k);
-        [self.left + x + 12.0, self.top + y - 1.0, 8.0, 8.0]
+    /// 面板的开关按钮（CuriosButton，左上角）。
+    fn side_button(&self) -> Option<[f32; 4]> {
+        if self.menu.is_some() || self.creative && self.tab != Tab::Inventory || self.hidden() {
+            return None;
+        }
+        let [x, y, w, h] = self.any_side()?.button(self.creative).map(|v| v as f32);
+        Some([self.left + x, self.top + y, w, h])
     }
 
-    /// 饰品栏按钮（CuriosButton，左上角）。
-    fn curio_button(&self) -> Option<[f32; 4]> {
-        let [x, y] = match self.menu {
-            None if !self.creative => [28.0, 10.0],
-            None if self.tab == Tab::Inventory => [75.0, 8.0],
-            _ => return None,
-        };
-        (!self.hidden()).then_some([self.left + x, self.top + y, 10.0, 10.0])
+    /// 给面板看的样子。
+    fn side_view<'a>(&self, inv: &'a Inventory, mouse: (f32, f32)) -> PanelView<'a> {
+        PanelView { left: self.left as i32, top: self.top as i32, mouse, slots: &inv.extra }
     }
 
     /// 配方书按钮的位置。
@@ -627,13 +645,12 @@ impl Screen {
                 }
             };
             (self.w, self.h) = (w, h);
-            let (nudge, gap) = self.panel.as_ref().map_or((0.0, 58.0), |p| (p.nudge(), p.hotbar_gap()));
-            (self.left, self.top) = (((gui.0 - w) / 2.0).floor() + nudge, ((gui.1 - h) / 2.0).floor());
+            (self.left, self.top) = (((gui.0 - w) / 2.0).floor(), ((gui.1 - h) / 2.0).floor());
             for k in 0..27 {
                 v.push((SlotRef::Inv(k + 9), x0 + (k % 9) as f32 * 18.0, y + (k / 9) as f32 * 18.0));
             }
             for k in 0..9 {
-                v.push((SlotRef::Inv(k), x0 + k as f32 * 18.0, y + gap));
+                v.push((SlotRef::Inv(k), x0 + k as f32 * 18.0, y + 58.0));
             }
             self.slots = v;
             return;
@@ -673,10 +690,10 @@ impl Screen {
             v.push((SlotRef::Offhand, if ci { 35.0 } else { 77.0 }, if ci { 20.0 } else { 62.0 }));
             if ci {
                 v.push((SlotRef::Bin, 173.0, 112.0));
-            } else if self.curios() {
-                (0..curio::COUNT).for_each(|k| {
-                    let (x, y) = curio::spot(k);
-                    v.push((SlotRef::Curio(k), x, y));
+            } else if let Some(side) = self.side() {
+                (0..SlotTable::of(&self.hooks).len()).for_each(|k| {
+                    let (x, y) = side.slot_at(k);
+                    v.push((SlotRef::Extra(k), x as f32, y as f32));
                 });
             }
         } else {
@@ -718,22 +735,6 @@ impl Screen {
         self.grid.get(k + row * 9).copied()
     }
 
-    /// RackKeyHandler.mousePressed / AbstractContainerScreenHotMergeMixin：按着 Caps Lock、手上拿着东西、
-    /// 这格（背包、箱子、木桶）里是能并上去的同一种（都热或都凉）、还没满。
-    fn hot_target(&self, game: &::game::Game, r: SlotRef) -> bool {
-        if !crate::kgrack::CAPS.load(std::sync::atomic::Ordering::Relaxed) {
-            return false;
-        }
-        let place = match (r, self.menu) {
-            (SlotRef::Inv(_), None) => true,
-            (SlotRef::Inv(_) | SlotRef::Box(_), Some(Menu::Chest(..))) => !self.c.shulker() && cabinet(self.c.block).is_none(),
-            _ => false,
-        };
-        let (lv, inv) = (&game.lv, &game.inv);
-        let (Some(c), Some(s)) = (inv.carried, self.get(inv, r)) else { return false };
-        place && s.count < s.max() && sim::food::kg::hot_same(&lv.packs, lv.time, &s, &c)
-    }
-
     fn ghost(&self, r: SlotRef) -> bool {
         self.c.ghost(r)
     }
@@ -770,7 +771,10 @@ impl Screen {
         if self.panel.as_ref().is_some_and(|p| p.covers(x, y)) {
             return false;
         }
-        if self.curios() && (curio::left()..0.0).contains(&x) && (0.0..14.0 + 18.0 * curio::ROWS as f32).contains(&y) {
+        if let Some([x0, y0, w, h]) = self.side().map(|p| p.area().map(|v| v as f32))
+            && (x0..x0 + w).contains(&x)
+            && (y0..y0 + h).contains(&y)
+        {
             return false;
         }
         out && !self.book.as_ref().is_some_and(|b| b.covers(self.gui, (mx, my))) && !(self.creative && self.tab_at(mx, my) == Some(self.tab))
@@ -893,12 +897,6 @@ impl Screen {
                 return self.sound("ui.button.click");
             }
         }
-        if button == 0 && self.hot_target(p.game(), r) {
-            if let Some(k) = self.num(i) {
-                self.ui(p, UiAct::HotMerge(k));
-            }
-            return;
-        }
         self.click(p, i, button, ContainerInput::Pickup);
     }
 
@@ -951,16 +949,17 @@ impl Screen {
             }
         }
         let on = |[x, y, w, h]: [f32; 4]| mx >= x && my >= y && mx < x + w && my < y + h;
-        if button == 0 && self.curio_button().is_some_and(on) {
-            self.wear(!self.worn);
-            self.actions.push(Action::Click);
-            (self.skip_release, self.double, self.last_click) = (true, false, None);
-            return;
-        }
-        if button == 0 && self.curios()
-            && let Some(k) = (0..curio::COUNT).find(|&k| on(self.eye(k)))
+        let side = match self.side_button().is_some_and(on) {
+            true => Some(PanelAction::Toggle),
+            false => self.side().and_then(|s| s.mouse_pressed(mx - self.left, my - self.top)),
+        };
+        if button == 0
+            && let Some(a) = side
         {
-            self.ui(p, UiAct::Hidden(k));
+            match a {
+                PanelAction::Toggle => self.wear(!self.worn),
+                PanelAction::ToggleVisible(k) => self.ui(p, UiAct::Hidden(k)),
+            }
             self.actions.push(Action::Click);
             (self.skip_release, self.double, self.last_click) = (true, false, None);
             return;
@@ -973,7 +972,6 @@ impl Screen {
             return;
         }
         if let Some(q) = self.panel.as_mut().filter(|q| button == 0 || button == 1 && q.right_clicks()) {
-            q.carrying = p.inv().carried.is_some();
             let mut todo = Vec::new();
             let hit = q.click(gui, mx - self.left, my - self.top, shift, button == 1, &mut todo);
             if hit {
@@ -1089,11 +1087,7 @@ impl Screen {
     }
 
     pub fn mouse_move(&mut self, port: &mut Port, mx: f32, my: f32, _shift: bool) {
-        let top = self.top;
-        if self.panel.as_mut().is_some_and(|p| p.slide(my - top)) {
-            return;
-        }
-        let left = self.left;
+        let (left, top) = (self.left, self.top);
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             if p.drag_ie(mx - left, my - top, &mut todo) {
@@ -1154,11 +1148,6 @@ impl Screen {
         if let Some(q) = self.quick.take()
             && !q.set.is_empty()
         {
-            if let ([i], 0) = (&q.set[..], q.kind)
-                && self.hot_target(port.game(), self.slots[*i].0)
-            {
-                return self.pickup(port, *i, 0);
-            }
             // 三段：开始、每一格、结束。低两位是哪一段，再高两位是哪个键
             let mut step = |sc: &mut Self, at: Option<usize>, phase: u8| {
                 let slot_num = match at {
@@ -1295,18 +1284,25 @@ impl Screen {
 
     // ---------------- 画 ----------------
 
-    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, jei: &mut Jei, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
+    pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
         let inv = &game.inv;
         let (gw, gh) = gui.size;
         let (mx, my) = gui.mouse;
         self.layout((gw, gh));
         self.refresh_grid(gui);
         cv.gradient(0.0, 0.0, gw, gh, 0xC010_1010, 0xD010_1010);
-        jei.layout(gui, self, inv);
-        jei.draw(gui, cv);
-        if jei.open() {
-            jei.tooltip(gui, cv, inv);
-            return;
+        // 盖在上面的几层（jei-mod D1）：先画，鼠标的说明最后画；整个盖住时容器界面不用画
+        let overlays = modapi::client::ClientContent::of(&game.lv.hooks).overlays();
+        let at = super::overlay::Pointer { mouse: (mx, my), shift: gui.shift, ctrl: gui.ctrl };
+        let view = super::overlay::view(self, inv, game.player.mode == sim::player::GameMode::Creative, at);
+        for mut o in overlays.iter() {
+            let g = &mut super::modgfx::ModGfx::new(gui, cv);
+            o.layout(g, &view, &super::overlay::Source);
+            o.render(g, &view);
+            if o.covers_screen() {
+                o.render_tooltip(g, &view);
+                return;
+            }
         }
         let (l, t) = (self.left, self.top);
         if self.creative {
@@ -1362,38 +1358,13 @@ impl Screen {
             preview(gui, cv, [l + 26.0, t + 8.0, l + 75.0, t + 78.0], 30.0, (mx, my));
             let title = gui.tr("container.crafting");
             gui.text(cv, &title, l + 97.0, t + 6.0, 0xFF40_4040, false);
-            if self.curios()
-                && let Some(r) = gui.tex("curios/inventory")
-            {
-                // CuriosScreen：每列一块背板（第一列带左边框），一列的时候再盖一块右边框；然后每列的格子底
-                let cols = curio::COLUMNS;
-                let n = 18.0 * curio::ROWS as f32;
-                let mut x = l + curio::left();
-                for c in 0..cols {
-                    let u = if c == 0 { 91.0 } else { 98.0 };
-                    let mut strips = vec![(x, u)];
-                    if cols == 1 {
-                        strips.push((x + 7.0, 98.0));
-                    }
-                    for (x, u) in strips {
-                        cv.blit_sub(r, x, t, 25.0, 7.0 + n, u, 0.0, 25.0, 7.0 + n, 0xFFFF_FFFF);
-                        cv.blit_sub(r, x, t + 7.0 + n, 25.0, 7.0, u, 159.0, 25.0, 7.0, 0xFFFF_FFFF);
-                    }
-                    x += if c == 0 { 25.0 } else { 18.0 };
-                }
-                x -= cols as f32 * 18.0;
-                for c in 0..cols {
-                    let h = 18.0 * (curio::COUNT - c).div_ceil(cols) as f32;
-                    cv.blit_sub(r, x, t + 7.0, 18.0, h, 7.0, 7.0, 18.0, h, 0xFFFF_FFFF);
-                    x += 18.0;
-                }
+            if let Some(side) = self.side() {
+                side.render(&mut super::modgfx::ModGfx::new(gui, cv), &self.side_view(inv, (mx, my)));
             }
         }
-        if let Some([x, y, w, h]) = self.curio_button() {
+        if let (Some([x, y, w, h]), Some(side)) = (self.side_button(), self.any_side()) {
             let on = mx >= x && my >= y && mx < x + w && my < y + h;
-            if let Some(r) = gui.tex(if on { "curios/button_highlighted" } else { "curios/button" }) {
-                cv.blit(r, x, y, w, h);
-            }
+            side.render_button(&mut super::modgfx::ModGfx::new(gui, cv), x as i32, y as i32, on);
         }
         if self.book.is_some() && !self.hidden() {
             let [x, y, w, h] = self.book_button();
@@ -1448,12 +1419,6 @@ impl Screen {
             match s {
                 Some(s) => {
                     gui.item(cv, s, px, py, 0.0);
-                    // 按着 Caps Lock 时能并上去的格子描个边（hot_food_merge_border）
-                    if self.hot_target(game, r)
-                        && let Some(b) = gui.tex("grilling/gui/hot_food_merge_border")
-                    {
-                        cv.blit(b, px, py, 16.0, 16.0);
-                    }
                 }
                 None => {
                     let icon = match r {
@@ -1464,10 +1429,10 @@ impl Screen {
                         SlotRef::Offhand => Some("container/slot/shield"),
                         _ => None,
                     };
-                    if let SlotRef::Curio(k) = r
-                        && let Some(rr) = gui.tex(&format!("curios/{}", curio::name(k)))
+                    if let SlotRef::Extra(k) = r
+                        && let Some(side) = self.side()
                     {
-                        cv.blit(rr, px, py, 16.0, 16.0);
+                        side.render_slot_icon(&mut super::modgfx::ModGfx::new(gui, cv), &inv.extra, k, px as i32, py as i32);
                     }
                     if let Some(n) = icon
                         && let Some(rr) = gui.sprite(n)
@@ -1478,9 +1443,6 @@ impl Screen {
             }
         }
         self.draw_mod_menu_above(gui, cv);
-        if let Some(p) = self.panel.as_ref().filter(|p| p.kind == sim::level::Kind::KgRack) {
-            p.draw_rack_counts(gui, cv, l, t);
-        }
         if let Some(p) = &mut self.panel {
             p.draw_over(gui, cv, l, t);
         }
@@ -1502,18 +1464,12 @@ impl Screen {
             let (_, x, y) = self.slots[i];
             cv.blit(r, l + x - 4.0, t + y - 4.0, 24.0, 24.0);
         }
-        let mut dot = None;
-        if self.curios()
-            && let Some(r) = gui.tex("curios/inventory")
-        {
-            for k in 0..curio::COUNT {
-                let [x, y, w, h] = self.eye(k);
-                cv.blit_sub(r, x, y, w, h, if inv.curios.hidden[k] { 83.0 } else { 75.0 }, 0.0, w, h, 0xFFFF_FFFF);
-                if mx >= x && my >= y && mx < x + w && my < y + h {
-                    dot = Some(());
-                }
-            }
-        }
+        let side_tip = self.side().and_then(|side| {
+            let (g, v) = (&mut super::modgfx::ModGfx::new(gui, cv), self.side_view(inv, (mx, my)));
+            side.render_over(g, &v);
+            let empty = hovered.map(|i| self.slots[i].0).filter(|&r| self.get(inv, r).is_none());
+            side.tooltip(g, &v, if let Some(SlotRef::Extra(k)) = empty { Some(k) } else { None })
+        });
         // 手上拿的
         if let Some(c) = inv.carried {
             if quick_set.len() > 1 {
@@ -1529,8 +1485,7 @@ impl Screen {
             } else {
                 gui.item(cv, c, mx - 8.0, my - 8.0, 0.0);
             }
-        } else if dot.is_some() {
-            let s = gui.tr("gui.curios.toggle");
+        } else if let Some(s) = side_tip {
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, true);
         } else if let Some(i) = hovered
             && let Some(s) = self.get(inv, self.slots[i].0)
@@ -1559,11 +1514,6 @@ impl Screen {
             }
             item_tooltip(gui, cv, &s, &lines, mx, my);
         } else if let Some(i) = hovered
-            && let SlotRef::Curio(k) = self.slots[i].0
-        {
-            let s = gui.tr(&format!("curios.identifier.{}", curio::name(k)));
-            tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, true);
-        } else if let Some(i) = hovered
             && self.slots[i].0 == SlotRef::Bin
         {
             let s = gui.tr("inventory.binSlot");
@@ -1579,7 +1529,9 @@ impl Screen {
             let s = gui.tr(tab.key());
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, false);
         }
-        jei.tooltip(gui, cv, inv);
+        for mut o in overlays.iter() {
+            o.render_tooltip(&mut super::modgfx::ModGfx::new(gui, cv), &view);
+        }
     }
 
     /// 方块界面的底图、标题、进度。
@@ -1591,7 +1543,7 @@ impl Screen {
             return p.draw(gui, cv, l, t, (mx, my));
         }
         if self.mod_menu.is_some() {
-            return self.draw_mod_menu(gui, cv);
+            return self.draw_mod_menu(gui, cv, inv);
         }
         let furnace = if ["blast_furnace", "smoker"].contains(&self.c.block) { self.c.block } else { "furnace" };
         let (tex, title) = match menu {
@@ -1599,7 +1551,6 @@ impl Screen {
                 _ if self.c.shulker() => ("shulker_box", "container.shulkerBox"),
                 "barrel" => ("generic_54", "container.barrel"),
                 _ if b.is_some() => ("generic_54", "container.chestDouble"),
-                n if cabinet(n).is_some() => ("generic_54", cabinet(n).unwrap()),
                 _ if let Some(t) = self.mod_title() => ("generic_54", t),
                 _ => ("generic_54", "container.chest"),
             },
@@ -1610,8 +1561,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Cage(_) => ("chicken_cage", "farm.gui.chicken_cage"),
-            Menu::Print(_) | Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Pack(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
+            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {
@@ -1659,27 +1609,6 @@ impl Screen {
                     cv.blit(r, l + 99.0, t + 45.0, 28.0, 21.0);
                 }
             }
-            Menu::Cage(_) => {
-                cv.fill(l + 15.0, t + 17.0, l + 115.0, t + 50.0, 0xFFC6_C6C6);
-                for (k, key) in ["feed", "egg", "dung"].into_iter().enumerate() {
-                    let (x, y) = (l + 24.0 + k as f32 * 36.0, t + 31.0);
-                    cv.fill(x - 1.0, y - 1.0, x + 17.0, y + 17.0, 0xFF37_3737);
-                    cv.fill(x, y, x + 17.0, y + 17.0, WHITE);
-                    cv.fill(x, y, x + 16.0, y + 16.0, 0xFF8B_8B8B);
-                    let s = gui.tr(&format!("farm.gui.cage_{key}_slot"));
-                    let w = gui.text_width(&s);
-                    gui.text(cv, &s, x + 8.0 - (w / 2.0).floor(), t + 20.0, WHITE, true);
-                }
-                if self.c.data[1] > 0 {
-                    if let Some((_, _, r)) = gui.hen {
-                        cv.blit(r, l + 108.0, t, 66.0, 62.0);
-                    }
-                    let (food, full) = (self.c.data[0] as u32, sim::farm::CHICKEN_FULL as u32);
-                    let key = ["empty", "hungry", "normal", "full"][super::hunger_band(food, full)];
-                    let s = gui.tr(&format!("farm.gui.hunger_{key}"));
-                    gui.text(cv, &s, l + 8.0, t + 50.0, super::hunger_color(food, full), true);
-                }
-            }
             Menu::Cutter(_) => {
                 let list = self.c.pick_for.map_or(&[][..], |id| rules().cut(id));
                 let (rows, first) = self.c.pick_for.map_or((0, 0), |id| (self.cut_rows(id), self.cut_first(id)));
@@ -1701,7 +1630,6 @@ impl Screen {
         let name = match () {
             _ if self.c.title != 0 => sim::item::title_text(self.c.title).to_string(),
             _ if !self.label.is_empty() => self.label.clone(),
-            _ if !self.c.label.is_empty() => self.c.label.clone(),
             _ => gui.tr(title),
         };
         let w = gui.text_width(&name);
@@ -1741,20 +1669,6 @@ impl Screen {
     }
 }
 
-/// 能放东西的家具：界面标题的键。
-fn cabinet(block: &str) -> Option<&'static str> {
-    const ALL: [(&str, &str); 7] = [
-        ("kitchen_drawer", "furniture.container.kitchen_drawer"),
-        ("drawer", "furniture.container.drawer"),
-        ("storage_cabinet", "furniture.container.storage_cabinet"),
-        ("crate", "furniture.container.crate"),
-        ("cooler", "furniture.container.cooler"),
-        ("fridge", "furniture.container.fridge"),
-        ("mail_box", "furniture.container.mailbox"),
-    ];
-    ALL.iter().find(|a| block.ends_with(a.0)).map(|a| a.1)
-}
-
 #[derive(Clone, Copy)]
 pub enum SlotKey {
     Hotbar(usize),
@@ -1762,14 +1676,30 @@ pub enum SlotKey {
     Drop,
 }
 
+/// 模组护甲的「穿在头上时：+N 盔甲值」（`ItemStack.addAttributeTooltips`）：空一行、“穿在 X 时：”、蓝色的 +N（击退抗性 ×10）。
+fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
+    const GRAY: u32 = 0xFFAA_AAAA;
+    let Some(a) = world::reg().item_of(s.id).and_then(|i| i.armor) else { return };
+    let mods = [(a.defense as f64, "attribute.name.armor"), (a.toughness as f64, "attribute.name.armor_toughness"), (a.knockback_resistance as f64 * 10.0, "attribute.name.knockback_resistance")];
+    if mods.iter().all(|m| m.0 <= 0.0) {
+        return;
+    }
+    out.push((String::new(), GRAY));
+    out.push((gui.tr(&format!("item.modifiers.{}", ["feet", "legs", "chest", "head"][a.slot])), GRAY));
+    for (v, k) in mods.into_iter().filter(|m| m.0 > 0.0) {
+        let n = format!("{v:.2}");
+        let n = n.trim_end_matches('0').trim_end_matches('.');
+        out.push((gui.fill("attribute.modifier.plus.0", &[n, &gui.tr(k)]), 0xFF55_55FF));
+    }
+}
+
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
-    let package = s.name() == "package";
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
-    let own = if package { None } else { sim::components::name(s, &words) };
-    let color = own.as_ref().and_then(|n| n.1).map_or(0xFFFF_FFFFu32, |c| 0xFF00_0000 | c);
+    let own = sim::components::name(s, &words);
+    let color = own.as_ref().and_then(|n| n.1).map_or_else(|| world::reg().item_of(s.id).map_or(0xFFFF_FFFF, |i| i.rarity.color()), |c| 0xFF00_0000 | c);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title != 0 && !package { format!("§o{name}") } else { name }, color)];
+    let mut lines = vec![(if s.title != 0 { format!("§o{name}") } else { name }, color)];
     // SurveyResultItem.getName：金色
     if s.name() == "survey_result" && s.title == 0 {
         lines[0].1 = 0xFFFF_AA00;
@@ -1783,19 +1713,32 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     }
     // 模组物品的 appendHoverText：名字下面、耐久上面（mod-item-actions design.md D6）
     for l in sim::item_use::hover_text(s, gui.shift) {
-        use sim::item_use::HoverString::{Literal, Translatable};
+        use sim::item_use::{HoverArg, HoverString::{Literal, Translatable, With}};
         let text = match l.text {
             Literal(t) => t,
             Translatable(k, args) => gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>()),
+            With(k, args) => {
+                fn arg(gui: &Gui, a: &HoverArg) -> String {
+                    match a {
+                        HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
+                        HoverArg::Nested(key, x) => gui.fill(key, &[x]),
+                        HoverArg::Joined(list) => list.iter().map(|a| arg(gui, a)).collect(),
+                    }
+                }
+                let args: Vec<String> = args.iter().map(|a| arg(gui, a)).collect();
+                gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>())
+            }
         };
-        lines.push((text, l.color));
+        // 一条翻译里换行的拆成几行，斜体接着用
+        let style = if text.starts_with("§o") { "§o" } else { "" };
+        lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
     }
     for (text, color, italic) in sim::components::tooltip(s, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
     let k =if s.name() == "graphite_electrode" { 2 } else { 1 };
-    if s.damage > 0 {
+    if s.damaged() {
         let t = gui.tr("item.durability").replacen("%s", &((s.durability() - s.damage) as u32 * k).to_string(), 1).replacen("%s", &(s.durability() as u32 * k).to_string(), 1);
         lines.push((t, 0xFFFF_FFFF));
     }
@@ -1895,17 +1838,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         "filled_map" if s.tag != 0 => lines.push((format!("#{}", s.tag & !sim::rules::ZOOM), 0xFFAA_AAAA)),
-        // TransmutationLunchBagItem 的提示：袋里每组一行
-        "transmutation_lunch_bag" => {
-            let items = sim::food::kc::lunch_items(&crate::gui::PACKS.read().unwrap(), s.tag);
-            let n = items.iter().flatten().count();
-            for t in items.iter().flatten().take(8) {
-                lines.push((format!("{} ×{}", gui.item_name(t.id), t.count), 0xFFAA_AAAA));
-            }
-            if n > 8 {
-                lines.push((format!("… +{}", n - 8), 0xFFAA_AAAA));
-            }
-        }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
         "toolbox" if s.tag != 0 => {
             let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);
@@ -1923,51 +1855,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         _ => {}
     }
-    // 屠宰工艺 ButcherKnifeItem / ToolTipItem.appendHoverText：深紫色一行
-    if let Some(k) = sim::food::bc::tooltip(s.id) {
-        lines.push((gui.tr(k), 0xFFAA_00AA));
+    armor_lines(gui, s, &mut lines);
+    let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+    if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {
+        let t = SlotTable::of(&hooks);
+        lines.extend(p.item_lines(&|k| gui.tr(k), &t, &|k| ::game::extra::fits(&t, k, s.id)));
     }
-    farm_lines(gui, s, &mut lines);
-    crate::grilling::lines(gui, s, &mut lines);
-    crate::tavern::lines(gui, s, &mut lines);
-    crate::home::lines(gui, s, &mut lines);
-    crate::guns::ui::lines(gui, s, &mut lines);
-    crate::warborn::lines(gui, s, &mut lines);
-    lines.extend(curio::line(gui, s.id).map(|l| (l, 0xFFFF_FFFF)));
     lines
-}
-
-/// 农夫琐事2 的说明（FarmItemTooltips、各个物品的 appendHoverText）。
-fn farm_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
-    let n = s.name();
-    let mut range = String::new();
-    let bucket = sim::farm::bucket_of(n);
-    let full = bucket.map_or(0, |b| b.1).to_string();
-    let keys: &[&str] = match n {
-        "egg" => &["egg.place", "egg.hatch"],
-        "hay_block" => &["whole_roughage"],
-        "trough" => &["trough.feed_types", "trough.automatic", "trough.connection"],
-        "chicken_cage" => &["chicken_cage.capture", "chicken_cage.care", "chicken_cage.automation", "chicken_cage.starvation"],
-        "mature_compost" => &["mature_compost"],
-        "scarecrow" => &["scarecrow"],
-        "shepherd_staff" => &["shepherd_staff.held", "shepherd_staff.use", "shepherd_staff.guard"],
-        "bee_feeder" => &["bee_feeder.support", "bee_feeder.feed"],
-        "milk_bottle" => &["milk_bottle"],
-        _ if n.starts_with("partial_milk") => &["partial_milk_bucket", "placed_bucket"],
-        _ if n.starts_with("partial_water") => &["partial_water_bucket", "placed_bucket"],
-        _ if bucket.is_some() => &["placed_bucket"],
-        _ => match sim::farm::sickle(n) {
-            Some(r) => {
-                range = r.to_string();
-                &["sickle.range", "sickle.inventory"]
-            }
-            None => return,
-        },
-    };
-    for k in keys {
-        let args: &[&str] = if *k == "sickle.range" { &[&range, &range] } else if k.starts_with("partial") { &[&full, "3"] } else { &[] };
-        out.push((gui.fill(&format!("farm.tip.{k}"), args), 0xFFAA_AAAA));
-    }
 }
 
 /// 给模组的容器界面接口用的（mod-client-ui D5，实现在 `gui/modscreen.rs`）。
@@ -2182,6 +2076,37 @@ mod tests {
 
     fn own() -> (Screen, Inventory) {
         (Screen::open(false, Tab::Inventory, (640.0, 360.0), &[[false; 2]; 4]), Inventory::default())
+    }
+
+    /// 装了带自己物品页的模组：翻到第 2 页、点开它那一页都画得出来，页名和图标是模组给的。
+    #[test]
+    fn mod_tab_opens_on_the_second_page() {
+        let m = modlist::ALL.iter().find(|m| m.id == "farmersdelight").expect("模组名单里有 farmersdelight");
+        crate::testkit::with_mods(concat!(module_path!(), "::mod_tab_opens_on_the_second_page"), &[m], || {
+            let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative);
+            let mut w = crate::testkit::Flat::default();
+            let mut gui = Gui::new(None, None, "zh_cn");
+            gui.size = (640.0, 360.0);
+            let mut sc = Screen::open(true, Tab::Inventory, gui.size, &[[false; 2]; 4]);
+            let tab = &reg().mod_tabs[0];
+            assert_eq!((Tab::pages(), tab.index >= PER_PAGE), (2, true), "前提：模组的页在第 2 页");
+            let draw = |sc: &mut Screen, gui: &mut Gui, game: &::game::Game| {
+                let mut cv = Canvas::new(1.0, gui.atlas.white);
+                sc.draw(gui, &mut cv, game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            };
+            draw(&mut sc, &mut gui, &game);
+            let (l, t) = (sc.left, sc.top);
+            // 右上角的「>」，再点模组那一页的页签（测试的注册表里还有 world::tech 的几页，排在它前面）
+            for (x, y) in [(l + 185.0, t - 40.0), (l + Tab::Items(tab.index).tab_x() + 13.0, t - 14.0)] {
+                gui.mouse = (x, y);
+                let mut p = Port::new(&mut game, &mut w);
+                sc.mouse_down(&mut gui, &mut p, x, y, 0, false);
+                sc.mouse_up(&gui, &mut p, x, y, 0, false);
+                draw(&mut sc, &mut gui, &game);
+            }
+            assert_eq!((sc.page, sc.tab), (1, Tab::Items(tab.index)), "应翻到第 2 页、打开模组那一页");
+            assert_eq!((sc.tab.key(), sc.tab.icon()), (tab.title.as_str(), Some(tab.icon)), "页名和图标应是模组给的");
+        });
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use crate::inventory::Inventory;
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
-use sim::level::{Kind, kind};
+
 use sim::place::Edits;
 use sim::tech::machine::{Mb, mb_of};
 use sim::tech::{Tk, logic, mek, mif, tk};
@@ -13,23 +13,6 @@ use world::blocks::reg;
 /// 界面上点了什么，要对世界做的事。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Do {
-    /// 电器的总开关。
-    Toggle(IVec3),
-    /// 工作站：选第几条配方（+1）；只用不用旁边箱子里的材料；做一份 / 一直做到放不下。
-    Pick(IVec3, u16),
-    Alone(IVec3),
-    Make(IVec3, bool),
-    /// 邮筒、寄给谁、留言。
-    Mail(IVec3, IVec3, String),
-    Name(IVec3, String),
-    /// 森罗酒馆黑板、立牌：写的字、对齐（0 左 1 中 2 右）。
-    Text(IVec3, String, u8),
-    Paint(IVec3, Vec<u8>),
-    /// 森罗烧烤高级厨具架：回收按钮；忘掉空格子的过滤。
-    RackDeposit(IVec3),
-    RackForget(IVec3, usize),
-    /// 快捷界面上选了第几格：换到手上。
-    RackSwap(IVec3, usize),
     /// 沉浸工程螺丝刀界面：新的方块状态、探针的阈值。
     IeRs(IVec3, BlockId, Option<(usize, i32)>),
     /// 机器接口：第几条设置改成（None = 删掉）、换输入颜色。
@@ -71,8 +54,6 @@ impl Do {
     pub fn pos(&self) -> Option<IVec3> {
         use Do::*;
         Some(match *self {
-            Toggle(p) | Pick(p, _) | Alone(p) | Make(p, _) | Mail(p, ..) | Name(p, _) | Text(p, ..) | Paint(p, _) => p,
-            RackDeposit(p) | RackForget(p, _) | RackSwap(p, _) => p,
             IeRs(p, ..) | IeMif(p, ..) | IeMifInput(p, _) | IeBoard(p, ..) | IeMixer(p, _) | IeArcDistribute(p) | IeAssembler(p, _) => p,
             IeBlueprint(p, ..) | IeCircuit(p, ..) | IeAutoWorkbench(p, _) | IeRadioFreq(p, _) | IeRadioSave(p, _) => p,
             IeSorterCfg(p, ..) | IeSorterTag(p, ..) | IeFluidFilter(p, ..) | IeBatcherMode(p, _) | IeBatcherColor(p, ..) => p,
@@ -90,16 +71,7 @@ const MAX_PICK: usize = 1024;
 /// 这个动作能不能对 `id` 这种方块做，里面的编号有没有越界。别人发来的先问它：下面各个函数原来只有
 /// 自己的界面调，不少不查（openspec 变更 net-screens D3）。
 pub fn fits(d: &Do, id: BlockId) -> bool {
-    let k = kind(id);
     match d {
-        Do::Toggle(_) => sim::furniture::node(k) != 0,
-        Do::Pick(..) | Do::Alone(_) | Do::Make(..) => k == Kind::Workbench,
-        Do::Mail(..) => k == Kind::PostBox,
-        Do::Name(..) => matches!(k, Kind::MailBox | Kind::Doorbell),
-        Do::Text(..) => matches!(k, Kind::KtChalk | Kind::KtSandwich),
-        Do::Paint(..) => k == Kind::Mat,
-        Do::RackDeposit(_) => k == Kind::KgRack,
-        Do::RackForget(_, i) | Do::RackSwap(_, i) => k == Kind::KgRack && *i < sim::food::kg::RACK,
         Do::IeRs(_, to, _) => matches!(tk(id), Tk::Rs(_)) && (*to as usize) < reg().states.len(),
         Do::IeMif(_, i, _) => tk(id) == Tk::MachineInterface && *i < MAX_PICK,
         Do::IeMifInput(_, c) => tk(id) == Tk::MachineInterface && *c < mif::OUTS,
@@ -127,25 +99,9 @@ pub fn fits(d: &Do, id: BlockId) -> bool {
     }
 }
 
-/// 家具和机器的界面上点了什么，照着做。`at` = 玩家在哪，`sender` = 寄包裹时写的名字，`say` = 要显示的提示。寄包裹时返回成没成。
-pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3, sender: &str, say: &mut Option<&'static str>) -> Result<(), &'static str> {
+/// 机器的界面上点了什么，照着做。`at` = 玩家在哪。
+pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3) {
     match d {
-        Do::RackDeposit(p) => {
-            if !e.rack_deposit(p, &mut inv.items, &mut inv.rack) {
-                *say = Some("message.kaleidoscope_grilling.rack_nothing_to_deposit");
-            }
-        }
-        Do::RackForget(p, k) => e.rack_forget(p, k),
-        Do::RackSwap(p, k) => {
-            if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, at) {
-                *say = Some("message.kaleidoscope_grilling.rack_swap_failed");
-            }
-        }
-        Do::Toggle(p) => e.toggle_power(p),
-        Do::Pick(p, r) => e.pick_recipe(p, r),
-        Do::Alone(p) => e.toggle_alone(p),
-        Do::Name(p, s) => e.name_home(p, &s),
-        Do::Text(p, s, a) => e.write_text(p, &s, a, at),
         Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
         Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
         Do::IeMifInput(p, c) => e.mif_input_color(p, c),
@@ -231,30 +187,7 @@ pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3, sender: &st
                 break;
             }
         },
-        Do::Paint(p, i) => e.paint_mat(p, &i),
-        Do::Mail(p, to, note) => return e.send_mail(p, to, sender, &note),
-        Do::Make(p, all) => {
-            let first = e.bench_result(p, &inv.items);
-            while let Some(o) = e.bench_result(p, &inv.items).filter(|o| first.is_some_and(|f| f.same(o))) {
-                if all {
-                    // 先扣材料腾出的格子也算数：在副本上试
-                    if inv.clone().add(o, false) > 0 {
-                        break;
-                    }
-                    e.bench_make(p, &mut inv.items);
-                    inv.add(o, false);
-                } else {
-                    let have = inv.carried.map_or(0, |c| c.count);
-                    if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) {
-                        e.bench_make(p, &mut inv.items);
-                        inv.carried = o.with(have + o.count);
-                    }
-                    break;
-                }
-            }
-        }
     }
-    Ok(())
 }
 
 /// CraftingTableMenu.quickMoveStack(0)：moveItemStackTo(10, 46, true) —— 菜单格 45..10 反着：背包 26..9、存的 17..0；

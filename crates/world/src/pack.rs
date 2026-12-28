@@ -1,4 +1,4 @@
-//! 模组方块文件的读法（家具、食物模组共用）：方块、状态、外形、物品、名字。
+//! 模组方块文件的读法（食物、科技模组共用）：方块、状态、外形、物品、名字。
 
 use crate::BlockId;
 use crate::blocks::{Block, Box6, In, Prop, Push, State, WATERLOGGED};
@@ -9,15 +9,16 @@ pub(crate) struct Placed {
     pub block: &'static str,
     pub max_stack: u8,
     pub durability: u16,
-    /// 创造栏第几页（家具的文件里没有，0）。
+    /// 创造栏第几页。
     pub tab: u8,
 }
 
-/// 读一份模组方块文件（tools\家具导出、tools\食物导出 写的），接在已有方块后面。返回 (名字表, 物品)。
-/// `more`：食物模组的文件，方块多随机偏移、引燃 / 烧毁几率，物品多创造栏页号。
+/// 读一份模组方块文件（tools\食物导出、tools\科技导出 写的），接在已有方块后面。返回 (名字表, 物品)。
+/// `more`：食物模组的文件，方块多随机偏移、引燃 / 烧毁几率，物品多创造栏页号。没装的老模组（[`crate::old`]）的跳过。
 pub(crate) fn append(
     data: &'static [u8],
     more: bool,
+    ids: &crate::legacy::Legacy,
     blocks: &mut Vec<Block>,
     states: &mut Vec<State>,
     shapes: &mut Vec<Vec<Box6>>,
@@ -26,9 +27,15 @@ pub(crate) fn append(
     let mut r = In::new(data);
     let mut names = Vec::new();
     let first = states.len();
+    // 没装的：后面的方块可能照着它抄声音、手感，读完留着，不进表
+    let mut gone: Vec<Block> = Vec::new();
     for _ in 0..r.u16() {
         let name = r.str();
-        names.push((name, r.str(), r.str()));
+        let keep = crate::old::keeps(crate::legacy::ident(&ids.blocks, name));
+        let words = (name, r.str(), r.str());
+        if keep {
+            names.push(words);
+        }
         let class = r.str();
         let like = r.str();
         let mut props: Vec<Prop> = (0..r.u8())
@@ -47,7 +54,7 @@ pub(crate) fn append(
             p.stride = count;
             count *= p.values.len() as BlockId;
         }
-        let like = blocks.iter().find(|b| b.name == like).unwrap_or_else(|| panic!("没有 {like}")).clone();
+        let like = blocks.iter().chain(&gone).find(|b| b.name == like).unwrap_or_else(|| panic!("没有 {like}")).clone();
         let (hardness, needs_tool, friction, speed, jump) = (r.f32(), r.u8() != 0, r.f32(), r.f32(), r.f32());
         let own = (0..r.u16())
             .map(|_| {
@@ -75,14 +82,12 @@ pub(crate) fn append(
                 special: 0,
             });
         }
-        let sounds = match name {
-            "frying_pan" => ["furniture.block.frying_pan.break", "furniture.block.frying_pan.step", "furniture.block.frying_pan.place", "furniture.block.frying_pan.hit"],
-            "plate" => ["block.decorated_pot.break", "block.decorated_pot.step", "block.decorated_pot.place", "block.decorated_pot.hit"],
-            "television" | "computer" => ["block.lodestone.break", "block.lodestone.step", "block.lodestone.place", "block.lodestone.hit"],
-            _ => like.sounds,
-        };
-        let (volume, pitch) = if name == "frying_pan" { (1.0, 1.0) } else { (like.volume, like.pitch) };
-        blocks.push(Block {
+        let (sounds, volume, pitch) = (like.sounds, like.volume, like.pitch);
+        if !keep {
+            states.truncate(base as usize);
+        }
+        let to = if keep { &mut *blocks } else { &mut gone };
+        to.push(Block {
             ident: crate::id::Identifier::AIR,
             name,
             class,
@@ -122,13 +127,17 @@ pub(crate) fn append(
         (s.collision, s.outline) = (map[s.collision as usize], map[s.outline as usize]);
     }
     let items = (0..r.u16())
-        .map(|_| {
+        .filter_map(|_| {
             let name = r.str();
             let n = (name, r.str(), r.str());
+            let p = Placed { name, block: r.str(), max_stack: r.u8(), durability: r.u16(), tab: if more { r.u8() } else { 0 } };
+            if !crate::old::keeps(crate::legacy::ident(&ids.items, name)) || gone.iter().any(|b| b.name == p.block) {
+                return None;
+            }
             if !names.iter().any(|o| o.0 == name) {
                 names.push(n);
             }
-            Placed { name, block: r.str(), max_stack: r.u8(), durability: r.u16(), tab: if more { r.u8() } else { 0 } }
+            Some(p)
         })
         .collect();
     (names, items)

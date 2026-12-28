@@ -1,15 +1,17 @@
 //! 场景测试：能力 carryon（openspec 变更 mod-client-render，`specs/carryon/spec.md`）里
 //! 「第一人称的画法」「第三人称的层」「手臂姿势」三个需求的全部场景（design.md D3、D4、D5、D8、D9）。
 //!
-//! 用 Carry On 自己建事件总线，取出 [`RenderContent`]，用假玩家（`FakePlayer.carry`）和手工造的渲染状态触发
+//! 用 Carry On 自己建事件总线，取出 [`RenderContent`]，用假玩家（附件 `carryon:carry` 里放搬着的东西）和手工造的渲染状态触发
 //! 画手事件、玩家模型的层、姿势后处理器；画的东西记在 [`RecordedWorld`] 里，矩阵每个分量差不超过 1e-5。
 //! 期望矩阵照规格的乘法顺序用 glam 算。
 
 use modapi::client::render::{
-    HumanoidPose, HumanoidRenderState, InteractionHand, ItemDisplayContext, LayerCtx, Load, Mat4, Mob, PartPose, Quat, RenderContent, RenderHand, Vec3,
+    HumanoidPose, HumanoidRenderState, InteractionHand, ItemDisplayContext, LayerCtx, Mat4, Mob, PartPose, Quat, RenderContent, RenderHand, Vec3,
 };
-use modapi::{BlockId, Env, Hooks, Kind, build, reg};
-use modtest::client::{FakePlayer, RecordedWorld, WorldDraw, WorldDrawKind};
+use carryon::Carry;
+use modapi::{Attachments, BlockId, BlockSnapshot, Env, Hooks, Kind, MobSnap, build, reg};
+use modtest::client::{FakeAttachments, FakePlayer, RecordedWorld, WorldDraw, WorldDrawKind};
+use std::sync::Arc;
 
 const EPS: f32 = 1e-5;
 const LAYER_ID: &str = "carryon:carrying_item";
@@ -32,8 +34,12 @@ fn block_state(name: &str) -> BlockId {
     reg().default_of(name).unwrap_or_else(|| panic!("注册表里没有 {name}"))
 }
 
-fn block_load(name: &str) -> Load {
-    Load::Block { id: block_state(name), inside: None, hive: None }
+pub fn block_load(name: &str) -> Carry {
+    Carry::Block(BlockSnapshot { state: block_state(name), entity: None })
+}
+
+fn beast_load(m: Mob) -> Carry {
+    Carry::Entity(MobSnap(Arc::new(m)))
 }
 
 /// 一只成年的羊。
@@ -43,8 +49,11 @@ fn sheep() -> Mob {
     m
 }
 
-fn carrying(load: Option<Load>) -> FakePlayer {
-    FakePlayer { carry: load, ..FakePlayer::default() }
+/// 搬着 `load` 的玩家；附件的键是 `h` 里登记的那个。
+pub fn carrying(h: &Hooks, load: Carry) -> FakePlayer {
+    let mut a = Attachments::default();
+    a.set_data(h.attachment("carryon:carry").expect("应登记了附件 carryon:carry"), load);
+    FakePlayer { attachments: FakeAttachments(Arc::new(a)), ..FakePlayer::default() }
 }
 
 fn state(p: &FakePlayer, crouch: bool, swim: bool) -> HumanoidRenderState<'_> {
@@ -123,7 +132,7 @@ fn tp_standing_furnace(l: Mat4) -> Mat4 {
 /// 一个不平凡的起始姿势（各部位都有非 0 的值），用来看处理器改了什么、没改什么。
 fn base_pose() -> HumanoidPose {
     let part = |k: f32| PartPose { x: k, y: k + 0.5, z: k - 0.25, x_rot: 0.1 * k, y_rot: -0.07 * k, z_rot: 0.03 * k };
-    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9) }
+    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9), ..Default::default() }
 }
 
 fn setup_anim(content: &RenderContent, st: &HumanoidRenderState) -> HumanoidPose {
@@ -154,7 +163,7 @@ fn assert_arms(got: &HumanoidPose, x: f32, offset: f32) {
 fn first_person_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let st = state(&player, false, false);
     let p = p_matrix();
     let mut g = RecordedWorld::default();
@@ -172,7 +181,7 @@ fn first_person_furnace() {
 fn first_person_chest() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("chest")));
+    let player = carrying(&h, block_load("chest"));
     let st = state(&player, false, false);
     let p = p_matrix();
     let mut g = RecordedWorld::default();
@@ -194,7 +203,7 @@ fn first_person_chest() {
 fn first_person_both_hands() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let st = state(&player, false, false);
     let p = p_matrix();
     let mut g = RecordedWorld::default();
@@ -215,7 +224,7 @@ fn first_person_both_hands() {
 fn first_person_beast() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(Load::Beast(Box::new(sheep()))));
+    let player = carrying(&h, beast_load(sheep()));
     let st = state(&player, false, false);
     let mut g = RecordedWorld::default();
     let (main, off) = first_person_frame(content, &st, p_matrix(), &mut g);
@@ -234,13 +243,13 @@ fn first_person_nothing() {
     let p = p_matrix();
 
     // 对照：同一个事件总线，搬着熔炉时处理器确实接上了（取消、有绘制）
-    let loaded = carrying(Some(block_load("furnace")));
+    let loaded = carrying(&h, block_load("furnace"));
     let st = state(&loaded, false, false);
     let mut g = RecordedWorld::default();
     assert_eq!(first_person_frame(content, &st, p, &mut g), (true, true), "对照：搬着熔炉时两只手都应该被取消");
     assert!(!g.draws.is_empty(), "对照：搬着熔炉时应该有绘制");
 
-    let empty = carrying(None);
+    let empty = FakePlayer::default();
     for (crouch, swim) in [(false, false), (true, false), (false, true)] {
         let st = state(&empty, crouch, swim);
         let mut g = RecordedWorld::default();
@@ -259,7 +268,7 @@ fn layer_standing_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
     assert!(content.layer_ids().contains(&LAYER_ID), "应该注册了层 {LAYER_ID}，现有 {:?}", content.layer_ids());
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let st = state(&player, false, false);
     let l = l_matrix();
     let mut g = RecordedWorld::default();
@@ -275,7 +284,7 @@ fn layer_standing_furnace() {
 fn layer_crouching_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let st = state(&player, true, false);
     let l = l_matrix();
     let mut g = RecordedWorld::default();
@@ -297,7 +306,7 @@ fn layer_crouching_furnace() {
 fn layer_swimming_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let st = state(&player, false, true);
     let l = l_matrix();
     let mut g = RecordedWorld::default();
@@ -320,7 +329,7 @@ fn layer_swimming_furnace() {
 fn layer_standing_chest() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("chest")));
+    let player = carrying(&h, block_load("chest"));
     let st = state(&player, false, false);
     let l = l_matrix();
     let mut g = RecordedWorld::default();
@@ -337,7 +346,7 @@ fn layer_standing_chest() {
 fn layer_beast() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(Load::Beast(Box::new(sheep()))));
+    let player = carrying(&h, beast_load(sheep()));
     let st = state(&player, false, false);
     let mut g = RecordedWorld::default();
     third_person_frame(content, &st, l_matrix(), &mut g);
@@ -356,12 +365,12 @@ fn layer_nothing() {
     let l = l_matrix();
 
     // 对照：同一个事件总线，搬着熔炉时层确实画了
-    let loaded = carrying(Some(block_load("furnace")));
+    let loaded = carrying(&h, block_load("furnace"));
     let mut g = RecordedWorld::default();
     third_person_frame(content, &state(&loaded, false, false), l, &mut g);
     assert!(!g.draws.is_empty(), "对照：搬着熔炉时层应该有绘制");
 
-    let empty = carrying(None);
+    let empty = FakePlayer::default();
     for (crouch, swim) in [(false, false), (true, false), (false, true)] {
         let mut g = RecordedWorld::default();
         third_person_frame(content, &state(&empty, crouch, swim), l, &mut g);
@@ -376,7 +385,7 @@ fn layer_nothing() {
 fn arms_standing_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let m = setup_anim(content, &state(&player, false, false));
     // x = 1.0；offset = min((1 - 1) / 1.5, 0.2) = 0
     assert_arms(&m, 1.0, 0.0);
@@ -387,7 +396,7 @@ fn arms_standing_furnace() {
 fn arms_crouching_furnace() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(block_load("furnace")));
+    let player = carrying(&h, block_load("furnace"));
     let m = setup_anim(content, &state(&player, true, false));
     assert_close(m.right_arm.x_rot, -1.2, "右臂 x_rot");
     assert_close(m.left_arm.x_rot, -1.2, "左臂 x_rot");
@@ -402,7 +411,7 @@ fn arms_sheep() {
     assert!((s.width() - 0.9).abs() < 1e-9, "前提：默认的成年羊宽 0.9，实际 {}", s.width());
     let h = hooks();
     let content = RenderContent::of(&h);
-    let player = carrying(Some(Load::Beast(Box::new(s))));
+    let player = carrying(&h, beast_load(s));
     let m = setup_anim(content, &state(&player, false, false));
     // x = 1.0 + 0.3；渲染宽 0.9 × 0.9 = 0.81，offset = min((0.81 - 1) / 1.5, 0.2) = -0.19 / 1.5
     assert_close(m.right_arm.x_rot, -1.3, "右臂 x_rot");
@@ -417,8 +426,8 @@ fn arms_sheep() {
 fn arms_swimming_unchanged() {
     let h = hooks();
     let content = RenderContent::of(&h);
-    let loaded = carrying(Some(block_load("furnace")));
-    let empty = carrying(None);
+    let loaded = carrying(&h, block_load("furnace"));
+    let empty = FakePlayer::default();
 
     // 对照：同一个事件总线，不游泳时搬着熔炉确实改了手臂
     let standing = setup_anim(content, &state(&loaded, false, false));
@@ -439,10 +448,10 @@ fn arms_nothing_unchanged() {
     assert!(content.has_setup_anim(), "前提：装了 carryon 时有姿势处理器");
 
     // 对照：同一个事件总线，搬着熔炉时确实改了手臂
-    let loaded = carrying(Some(block_load("furnace")));
+    let loaded = carrying(&h, block_load("furnace"));
     assert_ne!(setup_anim(content, &state(&loaded, false, false)), base_pose(), "对照：搬着熔炉时手臂应该被改");
 
-    let empty = carrying(None);
+    let empty = FakePlayer::default();
     for (crouch, swim) in [(false, false), (true, false), (false, true)] {
         let st = state(&empty, crouch, swim);
         let with = setup_anim(content, &st);

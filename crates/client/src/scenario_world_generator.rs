@@ -383,18 +383,39 @@ fn old_saves_open_as_before() {
     }
 }
 
-/// world-generator / 存档记生成器（design.md D10：真实地球和超平坦的存档不写 `generator`，和改动前一样）
+/// world-generator / 存档记生成器（vanilla-terrain design.md D10：真实地球的存档不写 `generator`，和改动前一样）
 #[test]
-fn earth_and_flat_saves_have_no_generator() {
-    for (preset, earth, terrain) in [("real_earth:earth", Some(place()), "earth-2"), ("minecraft:flat", None, "flat-1")] {
-        let mut g = Rig::new("generator-none");
-        g.create(&new_world(preset, earth.clone()));
-        assert_eq!(g.preset(), preset, "前提：打开的是选的预设");
-        g.close();
-        let v = g.saved();
-        assert!(v.get("generator").is_none(), "{preset} 的存档里不该有 generator：{}", v["generator"]);
-        assert_eq!(v["terrain"], terrain, "{preset} 的存档的地形名应和改动前一样");
-        assert_eq!(v.get("earth"), earth.as_ref(), "{preset} 的存档的选地数据");
+fn earth_saves_have_no_generator() {
+    let (preset, earth) = ("real_earth:earth", Some(place()));
+    let mut g = Rig::new("generator-none");
+    g.create(&new_world(preset, earth.clone()));
+    assert_eq!(g.preset(), preset, "前提：打开的是选的预设");
+    assert!(!g.opened().camera.game.lv.flat, "不是超平坦，天空和雾照普通世界的地平线算");
+    g.close();
+    let v = g.saved();
+    assert!(v.get("generator").is_none(), "{preset} 的存档里不该有 generator：{}", v["generator"]);
+    assert_eq!(v["terrain"], "earth-2", "{preset} 的存档的地形名应和改动前一样");
+    assert_eq!(v.get("earth"), earth.as_ref(), "{preset} 的存档的选地数据");
+}
+
+/// world-generator / 存档记生成器 / 新的超平坦
+#[test]
+fn flat_saves_keep_their_layers() {
+    let mut g = Rig::new("generator-flat");
+    g.create(&new_world("minecraft:flat", None));
+    g.close();
+    let v = g.saved();
+    assert_eq!(v["generator"]["preset"], "minecraft:flat", "存档里的预设");
+    let layers = json!([{ "block": "minecraft:bedrock", "height": 1 }, { "block": "minecraft:dirt", "height": 2 }, { "block": "minecraft:grass_block", "height": 1 }]);
+    assert_eq!(v["generator"]["generator"]["settings"]["layers"], layers, "存档里的层");
+
+    g.reopen();
+    assert_eq!(g.preset(), "minecraft:flat", "再打开的预设");
+    assert!(g.opened().camera.game.lv.flat, "是超平坦，天空和雾照世界最低处算");
+    assert_eq!(g.height(), (-64, 384), "再打开的最低高度和总高");
+    g.load((0, 0), &[(0, 0)]);
+    for (y, name) in [(-64, "minecraft:bedrock"), (-61, "minecraft:grass_block"), (-60, "minecraft:air")] {
+        assert_eq!(g.name_at(IVec3::new(1, y, 1)), name, "再打开以后的 y = {y}");
     }
 }
 
@@ -490,7 +511,7 @@ fn flat_save_format_unchanged() {
     let (x, z) = (-3, 21);
     let placed = [(0, "minecraft:gold_block"), (64, "minecraft:diamond_block"), (2047, "minecraft:iron_block")];
     let mut g = Rig::new("height-format");
-    g.create(&new_world("minecraft:flat", None));
+    g.create(&new_world("rmc:thick_flat", None));
     g.load((-1, 1), &[(-1, 1)]);
     for (y, name) in placed {
         g.set(IVec3::new(x, y, z), block(name));

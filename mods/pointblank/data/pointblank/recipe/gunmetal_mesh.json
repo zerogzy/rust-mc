@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "key": {
+  "X": "minecraft:iron_ingot",
+  "Y": "minecraft:copper_ingot"
+ },
+ "pattern": [
+  "X",
+  "Y"
+ ],
+ "result": {
+  "id": "pointblank:gunmetal_mesh"
+ },
+ "show_notification": true
+}

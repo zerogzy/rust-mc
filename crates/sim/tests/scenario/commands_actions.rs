@@ -757,3 +757,13 @@ fn playsound_carries_its_category() {
         assert_eq!(got, [("block.anvil.land".to_string(), want)], "{line}");
     }
 }
+
+// ---------------- kill ----------------
+
+// commands-core / 改世界的命令 / 杀死玩家（26.3 `LivingEntity.kill`：`DamageTypes.GENERIC_KILL`）
+#[test]
+fn kill_is_not_falling_out_of_the_world() {
+    let mut g = CommandGame::new();
+    assert_eq!(g.ok("kill @s"), 1);
+    assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.genericKill"));
+}

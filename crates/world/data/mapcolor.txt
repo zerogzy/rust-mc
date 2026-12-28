@@ -1285,11 +1285,3 @@ closed_eyeblossom 6
 potted_open_eyeblossom 0
 potted_closed_eyeblossom 0
 firefly_bush 7
-dung_block 26
-trough 26
-chicken_cage 13
-laid_chicken_egg 36
-short_weeds 7
-fern_weeds 7
-bee_feeder 13
-placed_bucket 6

@@ -80,120 +80,24 @@ impl Game {
             held: inv.selected_stack().map(|s| s.name()),
             off: inv.offhand.map(|s| s.name()),
             worn: inv.armor.map(|s| s.map(|s| s.name())),
-            staff: here && [inv.selected_stack(), inv.offhand].iter().flatten().any(|s| s.name() == "shepherd_staff"),
+            aim: p.aim.filter(|_| here),
             day: day.rem_euclid(24000.0),
             radius: self.sim_radius,
             rain: self.lv.weather.is_raining(),
             thunder: self.lv.weather.is_thundering(),
             clock: day.floor() as i64,
+            time: self.lv.time,
         }
     }
 
-    /// 屠宰工艺：身上带着尸体（CarcassItem.inventoryTick）每件每刻千分之一沾血——穿着屠夫靴 / 围裙就磨它们，没穿就上血迹 / 血溅；
-    /// 身上带着口罩、手套、靴子、围裙就去掉对应的效果；血迹、血溅往下滴血。
-    pub fn butcher_tick(&mut self) {
-        use sim::vitals::Effect as E;
-        let (p, inv) = (&mut self.player, &mut self.inv);
-        if !p.alive() {
-            return;
-        }
-        let creative = p.mode == GameMode::Creative;
-        let carried: Vec<&'static str> = inv.items.iter().chain(&inv.armor).chain([&inv.offhand]).flatten().map(|s| s.name()).collect();
-        for _ in carried.iter().filter(|n| n.ends_with("_carcass")) {
-            if p.vitals.rand() * 1000.0 >= 1.0 {
-                continue;
-            }
-            for (k, gear, e) in [(0, "boots", E::BloodTrail), (1, "apron", E::BloodSplatter)] {
-                match inv.armor[k] {
-                    Some(s) if s.name() == gear => {
-                        if !creative {
-                            inv.armor[k] = s.wear(1);
-                        }
-                    }
-                    _ => p.affect(e, 3600, 0),
-                }
-            }
-        }
-        for (gear, e) in [("mask", E::PungentReek), ("gloves", E::DirtyHands), ("boots", E::BloodTrail), ("apron", E::BloodSplatter)] {
-            if carried.contains(&gear) && p.vitals.has(e) {
-                p.vitals.effects.retain(|x| x.0 != e);
-            }
-        }
-        if p.vitals.has(E::BloodTrail) {
-            self.lv.puff("falling_lava", p.pos - DVec3::Y * 0.25, DVec3::new(0.25, 0.5, 0.25), 3);
-        }
-        if p.vitals.has(E::BloodSplatter) && p.vitals.rand() < 0.2 {
-            self.lv.puff("falling_lava", p.pos + DVec3::Y, DVec3::new(0.5, 0.5, 0.25), 1);
-        }
-    }
-
-    /// 隔一阵看一眼动物会在意的：地上能吃的、附近的箱子和鸡笼；准星指着的花还有没有蜜。
-    fn survey(&mut self, w: &impl EditWorld, aim: Option<IVec3>) {
-        use sim::level::{Kind, kind};
-        if self.ticks % 10 == 0 {
-            let food = self.drops.list.iter().filter(|i| i.picked.is_none() && sim::mob::farm::wanted(i.stack.name()));
-            self.mobs.crumbs.clear();
-            self.mobs.crumbs.extend(food.map(|i| (i.pos, i.stack.name())));
-        }
-        if self.ticks % 100 == 0 {
-            let at: Vec<DVec3> = self.mob_envs().iter().map(|e| e.pos).collect();
-            let m = &mut self.mobs;
-            [&mut m.homes, &mut m.stores, &mut m.cages].into_iter().for_each(|l| l.clear());
-            for (&p, be) in self.lv.entities.iter().filter(|(p, _)| at.iter().any(|q| p.as_dvec3().distance_squared(*q) < 9216.0)) {
-                let id = w.block(p.x, p.y, p.z);
-                match kind(id) {
-                    Kind::Chest | Kind::TrappedChest | Kind::Barrel => {
-                        m.homes.push(p);
-                        if sim::place::Edits::tempting(be).is_some() {
-                            m.stores.push(p);
-                        }
-                    }
-                    Kind::Cage if world::blocks::reg().is(id, "occupied", "true") => m.cages.push(p),
-                    _ => {}
-                }
-            }
-        }
-        let aims = aim.into_iter().chain(self.others.iter().filter(|o| o.present).filter_map(|o| o.hands_on.aim));
-        for p in aims.collect::<Vec<_>>() {
-            self.nectar(w, p);
-        }
-    }
-
-    /// 准星指着的花还有蜜：冒点亮光。
-    fn nectar(&mut self, w: &impl EditWorld, p: IVec3) {
-        if self.ticks % 20 == 0
-            && let id = w.block(p.x, p.y, p.z)
-            && world::blocks::reg().tag(id, "flowers")
-            && self.mobs.nectar(id, p)
-            && self.drops.rng.f() < 0.25
-        {
-            let n = 1 + (self.drops.rng.f() * 2.0) as u32;
-            self.lv.puff("wax_on", p.as_dvec3() + DVec3::new(0.5, 0.73, 0.5), DVec3::new(0.14, 0.11, 0.14), n);
-        }
-    }
-
-    /// 放出来的鸡、孵出来的小鸡、要说的话：从事件里挑出来。
+    /// 要说的话：从事件里挑出来。
     fn hear(&mut self, w: &mut impl EditWorld) {
         use sim::level::Event as E;
         // 生物、爆炸这些事件交出的命令
         crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         for e in std::mem::take(&mut self.lv.events) {
             match e {
-                E::Hen { pos, food, health } => self.mobs.add_hen(pos, false, food, health),
-                E::Chick { pos } => self.mobs.add_hen(pos, true, 0, 0.0),
                 E::Note { key, args } => self.out.push(Out::Note(key, args)),
-                E::Tip { key, pos } => {
-                    if pos.is_none_or(|(p, r)| (p.as_dvec3() + 0.5).distance(self.player.pos) <= r) && self.told.insert(key.into()) {
-                        self.out.push(Out::Tip(key));
-                    }
-                    // 写明了在哪发生的，走近的人都看得到
-                    let Some((p, r)) = pos else { continue };
-                    for o in self.others.iter_mut().filter(|o| o.present && (p.as_dvec3() + 0.5).distance(o.player.pos) <= r) {
-                        if o.told.insert(key.into()) {
-                            o.out.push(Out::Tip(key));
-                        }
-                    }
-                }
                 e => self.lv.events.push(e),
             }
         }
@@ -209,11 +113,6 @@ impl Game {
         for e in std::mem::take(&mut self.lv.events) {
             match e {
                 E::Note { key, args } => self.out.push(Out::Note(key, args)),
-                E::Tip { key, pos: None } => {
-                    if self.told.insert(key.into()) {
-                        self.out.push(Out::Tip(key));
-                    }
-                }
                 e => self.lv.events.push(e),
             }
         }
@@ -233,24 +132,8 @@ impl Game {
         }
     }
 
-    /// 身上的口袋电脑走一刻（PocketComputerItem.inventoryTick），样子记进 `looks`。
-    fn pockets(&mut self) {
-        let mut looks = Vec::new();
-        for s in self.inv.items.iter_mut().chain(self.inv.armor.iter_mut()).chain([&mut self.inv.offhand]).flatten() {
-            if s.name() == "system_pocket_computer" {
-                self.lv.cc_pocket(s, self.player.pos);
-                if let (Some(id), _) = sim::tech::cc::item_state(s) {
-                    let (on, blink) = self.lv.cc_pocket_state(s);
-                    looks.push((id, if blink { 2 } else { on as u8 }));
-                }
-            }
-        }
-        self.looks = (!looks.is_empty() || self.lv.cc.is_some()).then_some(looks);
-    }
-
     /// 动物走一刻，把它们做的事接过来。
-    fn mob_tick(&mut self, w: &mut impl EditWorld, aim: Option<IVec3>) {
-        self.survey(&*w, aim);
+    fn mob_tick(&mut self, w: &mut impl EditWorld) {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
@@ -259,6 +142,11 @@ impl Game {
         self.mobs.run_level_cmds(&mut self.lv);
         self.mobs.run_effect_cmds(&crate::access::Sight(&*w), &env, &mut self.lv);
         self.mobs.watchers = self.watchers();
+        self.mobs.set_spawn_point(self.world_spawn);
+        if self.mobs.has_exts() {
+            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack)).collect();
+            self.mobs.survey(&self.lv, &items, &envs);
+        }
         self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
@@ -329,7 +217,7 @@ impl Game {
                 }
             });
         }
-        // 动物吃掉地上的、老鼠翻箱子、狐狸踩蛋
+        // 动物吃掉地上的
         for (p, name) in out.eaten {
             let items = &mut self.drops.list;
             let near = (0..items.len()).filter(|&i| items[i].picked.is_none() && items[i].stack.name() == name).min_by(|&a, &b| items[a].pos.distance_squared(p).total_cmp(&items[b].pos.distance_squared(p)));
@@ -342,10 +230,14 @@ impl Game {
                 }
             }
         }
-        if !(out.pilfer.is_empty() && out.crush.is_empty()) {
-            crate::access::edit(w, &mut self.lv, |e| {
-                out.pilfer.into_iter().for_each(|p| e.pilfer(p));
-                out.crush.into_iter().for_each(|p| e.crush_egg(p));
+        if !out.edits.is_empty() {
+            crate::access::edit(w, &mut self.lv, |e| out.edits.into_iter().for_each(|f| f(e)));
+        }
+        // 模组的动物让玩家做的事
+        for (who, c) in out.asks {
+            self.as_player(who, |g| {
+                crate::bus::apply(vec![c], &mut g.player, &mut g.inv, w, &mut g.lv, &mut g.hands_on.note);
+                g.answer(w);
             });
         }
         for (kind, damage, from, who) in out.hits {
@@ -369,41 +261,33 @@ impl Game {
         }
     }
 
-    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。`aim` = 准星指着哪一格。
-    /// 返回身上的口袋电脑现在的样子（编号 → 1 开着、2 光标在闪；没有电脑是 None）。
-    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool, aim: Option<IVec3>) -> Option<Vec<(u32, u8)>> {
+    /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。
+    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool) {
         self.lv.begin_tick();
         self.schedule_tick(w);
         let day = self.time.now();
-        self.mob_tick(w, aim);
-        sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
+        self.mob_tick(w);
         use sim::level::{Body, Loose};
-        for id in self.others.iter().filter(|o| o.present).map(|o| o.id).collect::<Vec<_>>() {
-            self.as_player(id, |g| g.pockets());
-        }
         let lv = &mut self.lv;
         lv.day = day.rem_euclid(24000.0);
         lv.clock = day.floor() as i64;
         lv.bodies.clear();
         // 先是不旁观的玩家；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator).then(|| Body { id, bbox: p.bbox(), living: true, shift, on_ground: p.on_ground, hen: false });
+        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator).then(|| Body { id, bbox: p.bbox(), living: true, shift, on_ground: p.on_ground });
         if self.present {
             lv.bodies.extend(body(self.id, &self.player, shift));
         }
         lv.bodies.extend(self.others.iter().filter(|o| o.present).filter_map(|o| body(o.id, &o.player, o.hands_on.keys.shift)));
         if !lv.bodies.is_empty() {
             // 动物排在玩家后面：踩压力板、被活塞推
-            lv.bodies.extend(self.mobs.list.iter().map(|m| Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, hen: m.kind == sim::mob::Kind::Chicken }));
+            lv.bodies.extend(self.mobs.list.iter().map(|m| Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground }));
         }
         let items = &mut self.drops.list;
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
-        self.pockets();
-        let looks = self.looks.take();
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let list = lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
-        crate::cc_jobs::run(lv, &self.player, &self.cmd.me.name, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
         }
@@ -451,12 +335,11 @@ impl Game {
                 E::Zap { body } if body >= n && body - n < self.mobs.list.len() => {
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
-                E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
+                E::Crush { body, damage } | E::Burst { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
                     let cause = match *e {
                         E::Crush { .. } => Cause::Anvil,
                         E::Burst { .. } => Cause::Firework,
-                        E::Slice { .. } => Cause::Fan,
                         E::Harm { cause, .. } => cause,
                         _ => Cause::Flarestack,
                     };
@@ -484,7 +367,6 @@ impl Game {
         }
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
-        looks
     }
 
     /// 淋着雨没有。
@@ -630,6 +512,8 @@ impl Game {
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
         self.lv.brief(&mut self.player);
+        self.player.install_ext(&self.lv.hooks);
+        self.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
         // 自己在客户端走路的人（prediction-move）
         let mut walk = self.walks.take();
         let remote = walk.is_some();
@@ -642,6 +526,9 @@ impl Game {
         self.player.elytra = self.inv.wings().is_some();
         self.player.boost = self.lv.rockets.iter().filter(|r| r.rider == self.id).count() as u32;
         let perch = self.perch(w, keys.shift);
+        if let Some(k) = walk.as_mut().filter(|_| self.spawned) {
+            k.watch(&self.player, self.cmd.engine.watching().is_some());
+        }
         {
             let solid = Solid { w: &*w, moving: &self.lv.moving };
             // 坐着的人屁股比脚高 0.6（Avatar.DEFAULT_VEHICLE_ATTACHMENT）
@@ -652,7 +539,7 @@ impl Game {
             } else if self.sleep.is_none() {
                 self.ride = None;
                 let keys = if alive { keys } else { Keys::default() };
-                self.player.pk.look_at = aim;
+                self.player.aim = aim;
                 match &mut walk {
                     Some(k) => k.step(&mut self.player, &solid, keys, check),
                     None => self.player.tick(&solid, keys, opts),
@@ -741,7 +628,7 @@ impl Game {
             self.wake(w);
         }
         if let Some((at, d)) = self.player.landed.take() {
-            // 踩坏耕地；摔进森罗的垃圾桶就坐在里面
+            // 踩坏耕地；有的模组方块摔进去就坐在里面
             let sit = crate::access::edit(w, &mut self.lv, |e| e.fall_on(at, d));
             if let Some(sim::uses::Did::Sit { pos, at, yaw }) = sit
                 && self.seat.is_none()
@@ -765,10 +652,10 @@ impl Game {
 
     /// 手里、身上的地图接着画。
     pub fn tick_maps(&mut self, w: &impl EditWorld) {
-        for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.curios.slots) {
+        for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.extra.slots) {
             self.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.curios.slots).flatten().filter(|s| s.name() == "filled_map") {
+        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
                 m.update(&crate::access::Sight(w), self.player.pos);
             }

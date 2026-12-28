@@ -1,12 +1,15 @@
 //! 界面事件和模组界面接到 `App` 上（openspec 变更 mod-client-events，design.md D3）。状态机在 `screens.rs`，不碰窗口；
 //! 这里从 `App` 的几个字段看出当前的内置界面、把窗口事件换成 [`Input`]、照 [`Ui`] 的要求关界面。
 
+use crate::options::{Act, Bind, Options};
 use crate::screens::{Input, Key};
 use crate::{App, mouse_number, wheel};
+use modapi::client::actions::ClientAction;
 use modapi::client::event::{ClientBus, ClientTickPost, ClientTickPre, TickInfo};
 use modapi::client::key::Mods;
+use modapi::client::screen::InventoryKey;
 use winit::event::{ElementState, Ime, WindowEvent};
-use winit::keyboard::{NamedKey, PhysicalKey};
+use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 
 /// 一刻多长（秒）。
 const TICK: f64 = 0.05;
@@ -28,6 +31,7 @@ fn input_of<'a>(o: &crate::options::Options, scale: f32, event: &'a WindowEvent)
             if k.state == ElementState::Pressed { Input::Key { code, text: k.text.as_deref(), repeat: k.repeat } } else { Input::KeyUp(code) }
         }
         WindowEvent::Ime(Ime::Commit(t)) => Input::Text(t),
+        WindowEvent::Ime(Ime::Preedit(t, _)) => Input::Preedit(t),
         _ => return None,
     })
 }
@@ -52,23 +56,15 @@ impl App {
         } else if self.camera.game.sleep.is_some() && self.in_world {
             one("minecraft:in_bed_chat")
         } else if let Some(p) = &g.page {
-            use crate::guns::ui::Page::*;
+            use crate::page::Page::*;
             one(match p {
-                Parts(_) => "rust_mc:gun_parts",
-                Print(_) => "rust_mc:gun_printer",
                 Home(_) => "rust_mc:home",
-                Wheel(_) => "rust_mc:build_wheel",
-                Build(_) => "rust_mc:build",
-                Pack(_) => "rust_mc:backpack",
-                Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
                 Survey(_) => "rust_mc:survey",
                 Projector(_) => "rust_mc:projector",
             })
         } else if let Some(s) = &g.screen {
             Some(Key { id: "minecraft:container", n: s.menu.map_or(0, |m| at(m.pos()) | 1) })
-        } else if self.map.screen.is_some() {
-            one("rust_mc:map")
         } else {
             None
         }
@@ -93,8 +89,7 @@ impl App {
         g.chat.open.is_some()
             || g.sign.is_some()
             || g.page.as_ref().is_some_and(|p| p.typing().is_some())
-            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || g.jei.as_ref().is_some_and(|j| j.field().is_some()))
-            || self.map.screen.as_ref().is_some_and(|s| s.typing().is_some())
+            || g.screen.as_ref().is_some_and(|s| s.typing().is_some() || crate::gui::overlay::field(modapi::client::ClientContent::of(&self.camera.game.lv.hooks)).is_some())
     }
 
     /// 按着的修饰键。
@@ -117,8 +112,19 @@ impl App {
                 self.ui.accept(now);
             }
         }
-        for _ in 0..std::mem::take(&mut self.ui.clicks) {
+        if std::mem::take(&mut self.ui.side_panel) && self.in_world && self.builtin_screen().is_none() {
+            self.open_side_panel();
+        }
+        for _ in 0..std::mem::take(&mut self.ui.clicks) + bus.screens().take_sounds() {
             self.fx.sounds.click();
+        }
+        for a in bus.take_actions() {
+            self.client_action(a);
+        }
+        if let Some(t) = bus.screens().take_clipboard()
+            && let Some(s) = self.egui_state.as_mut()
+        {
+            s.set_clipboard_text(t);
         }
         if was != self.ui.modal() {
             if self.ui.modal() {
@@ -163,13 +169,57 @@ impl App {
             "minecraft:gamemode_switcher" => self.close_modes(),
             "minecraft:sign" => self.close_sign(),
             "minecraft:container" => self.close_screen(),
-            "rust_mc:map" => self.close_map(),
             "minecraft:death" | "minecraft:in_bed_chat" => {} // 关不掉
             _ => {
                 self.close_page();
                 self.set_grab(true);
                 self.hold_pressed();
             }
+        }
+    }
+
+    /// 模组要客户端当场做的一件（effortless-mod）。
+    fn client_action(&mut self, a: ClientAction) {
+        let words = |g: &crate::gui::Gui, t: &modapi::Text| {
+            let text = t.render(&|k: &str, args: &[String]| g.fill(k, &args.iter().map(String::as_str).collect::<Vec<_>>()));
+            (text, 0xFF00_0000 | t.outer_color().unwrap_or(0xFF_FFFF))
+        };
+        match a {
+            ClientAction::Chat(t) => {
+                let now = self.camera.game.ticks;
+                if let Some(g) = self.gui.as_mut() {
+                    let (text, color) = words(g, &t);
+                    g.chat.add(text, color, now);
+                }
+            }
+            ClientAction::Overlay(t) => {
+                if let Some(g) = self.gui.as_mut() {
+                    let text = words(g, &t).0;
+                    let ticks = if text.is_empty() { 0 } else { 60 };
+                    g.message = (text, ticks);
+                }
+            }
+            ClientAction::Sound { category, name, pos, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
+                Some(c) => self.fx.sounds.play(c, &name, pos.map(|p| p.as_vec3()), volume, pitch),
+                None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
+            },
+            ClientAction::HoldSound { category, name, pos, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
+                Some(c) => {
+                    // 编号避开引擎自己的（蜜蜂那几个是小数字）
+                    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+                    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one((&name, pos.map(|p| p.to_array().map(f64::to_bits)))) | 1 << 63;
+                    self.fx.sounds.hold(key, c, &name, pos.map(|p| p.as_vec3()), volume, pitch);
+                }
+                None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
+            },
+            ClientAction::Particle { id, pos, vel } => {
+                let c = sim::particle::ParticleCmd { particle: id, color: None, scale: 1.0, thing: None, pos, count: 0, dist: vel, speed: 1.0 };
+                let p = &self.camera.game.player;
+                let eye = p.pos + glam::DVec3::Y * p.eye_height_target() as f64;
+                self.fx.world.put_particles(&c, eye);
+            }
+            ClientAction::Stream(s) => self.fx.streams.run(s, &self.fx.sounds),
+            ClientAction::Swing => self.camera.hands.swing.start(),
         }
     }
 
@@ -190,6 +240,17 @@ impl App {
             crate::modkeys::sync(&self.options, modapi::client::ClientContent::of(&hooks));
         }
         let (mods, typing) = (self.mods(), self.typing());
+        // 剪贴板只在模组界面里、正在打字时按 Ctrl+V 才读（25 是 V 的键码）
+        if (self.ui.modal() || typing) && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
+            self.ui.clipboard = self.egui_state.as_mut().and_then(|s| s.clipboard_text());
+        }
+        self.ui.inventory_key = match event {
+            WindowEvent::KeyboardInput { event: k, .. } if self.ui.modal() => match k.physical_key {
+                PhysicalKey::Code(c) => inventory_key(&self.options, c),
+                _ => None,
+            },
+            _ => None,
+        };
         let Some(g) = self.gui.as_mut() else { return builtin(self) };
         if self.ui.pre(bus, g, &input, mods, typing) {
             self.ui_sync();
@@ -245,7 +306,8 @@ impl App {
     /// 世界是不是停着（菜单开着，或者模组界面要暂停）。
     pub(crate) fn frozen(&self) -> bool {
         // 服务器的世界不等人；对局域网开放着的也不停（`Minecraft.isPaused` 看 `isPublished`）
-        !(self.in_world && (self.camera.remote() || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
+        let theirs = self.camera.remote() && self.camera.local.beside.is_none();
+        !(self.in_world && (theirs || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
     }
 }
 
@@ -267,10 +329,20 @@ mod tests {
     }
 }
 
+/// 这个键现在绑着物品栏界面里管用的哪个原版动作。
+pub(crate) fn inventory_key(o: &Options, code: KeyCode) -> Option<InventoryKey> {
+    o.acts(Bind::Key(code)).into_iter().find_map(|a| match a {
+        Act::Inventory => Some(InventoryKey::Inventory),
+        Act::Drop => Some(InventoryKey::Drop),
+        Act::SwapHands => Some(InventoryKey::SwapOffhand),
+        a => a.hotbar().map(InventoryKey::Hotbar),
+    })
+}
+
 /// 世界不走刻时的一个客户端刻：之前、模组界面的每刻、之后。`player` 有 = 暂停，没有 = 标题画面。
 pub(crate) fn idle_tick(bus: &ClientBus, player: Option<(&sim::player::Player, &crate::inventory::Inventory)>, ui: &mut crate::screens::Ui) {
     let p = player.map(|(p, inv)| crate::modclient::ClientPlayer::new(p, inv));
-    let mut ev = TickInfo { in_world: p.is_some(), paused: p.is_some(), player: p.as_ref().map(|p| p as _) };
+    let mut ev = TickInfo { in_world: p.is_some(), paused: p.is_some(), player: p.as_ref().map(|p| p as _), ..Default::default() };
     bus.fire::<ClientTickPre>(&mut ev);
     ui.tick();
     bus.fire::<ClientTickPost>(&mut ev);

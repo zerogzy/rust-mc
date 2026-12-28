@@ -3,7 +3,6 @@
 use gfx::EntityVertex;
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use sim::level::Level;
-use sim::mob::farm::Pail;
 use sim::mob::{Kind, Mob, Tie, flag, leash};
 use sim::player::Player;
 use sim::things::{CHEST, Frame, HEAD, Stand};
@@ -12,7 +11,8 @@ use world::visual::{COMPASS, FRAMES, visuals};
 use crate::blockitem::{self, Verts, tex_info};
 use crate::gui::{Gui, atlas::Rect};
 use crate::player_model::{Cube, PartPose, emit_cube};
-use crate::replica::maps::{Picture, Pictures};
+use crate::replica::maps::Pictures;
+use modapi::client::MapData;
 
 /// 地图标记的种类，见 [`sim::map::MarkKind`]。
 pub const PLAYER: u32 = sim::map::MarkKind::Player as u32;
@@ -38,7 +38,6 @@ pub fn textures() -> Vec<String> {
         "entity/bee/bee_angry_baby",
         "entity/bee/bee_nectar_baby",
         "entity/bee/bee_angry_nectar_baby",
-        "block/bucket_milk",
         "map/map_background",
         "map/map_background_checkerboard",
         "map/decorations/player",
@@ -128,20 +127,22 @@ pub fn mark_sprite(ty: u32, framed: bool) -> Option<&'static str> {
 pub struct Maps {
     pool: Vec<(u32, u32, u64, Rect)>,
     clock: u64,
+    /// 模组给的、拿在手上的那张画：物品、第几版、在哪。
+    picture: Option<(world::BlockId, u64, Rect)>,
 }
 
 /// 同时最多留几张。
 const POOL: usize = 48;
 
 impl Maps {
-    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &Picture) -> Option<Rect> {
+    pub fn rect(&mut self, gui: &mut Gui, tag: u32, m: &dyn MapData) -> Option<Rect> {
         self.clock += 1;
-        let paint = || m.pixels.iter().flat_map(|&p| sim::map::rgba(p)).collect::<Vec<u8>>();
+        let paint = || m.pixels().iter().flat_map(|&p| sim::map::rgba(p)).collect::<Vec<u8>>();
         if let Some(s) = self.pool.iter_mut().find(|s| s.0 == tag) {
             s.2 = self.clock;
             // 正在画的那张改得勤，隔几帧传一次就够
-            if s.1 != m.version && self.clock % 4 == 0 {
-                s.1 = m.version;
+            if s.1 != m.version() && self.clock % 4 == 0 {
+                s.1 = m.version();
                 gui.atlas.update(s.3, paint());
             }
             return Some(s.3);
@@ -150,18 +151,49 @@ impl Maps {
         if self.pool.len() < POOL {
             let r = gui.atlas.add_raw(n, n, paint());
             if r.w > 0 {
-                self.pool.push((tag, m.version, self.clock, r));
+                self.pool.push((tag, m.version(), self.clock, r));
                 return Some(r);
             }
         }
         let s = self.pool.iter_mut().min_by_key(|s| s.2)?;
-        (s.0, s.1, s.2) = (tag, m.version, self.clock);
+        (s.0, s.1, s.2) = (tag, m.version(), self.clock);
         gui.atlas.update(s.3, paint());
         Some(s.3)
     }
 
+    /// 模组给的、拿法和地图一样的画面（[`modapi::client::map_like`]）：版本变了才重画，满亮度。
+    #[allow(clippy::too_many_arguments)]
+    pub fn picture(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, item: &dyn modapi::client::map_like::MapLikeItem, stack: &sim::item::Stack, time: u64, m: Mat4, to_world: &Mat4) {
+        let Some(p) = item.picture(stack, time) else { return };
+        if self.picture.is_none_or(|(id, version, _)| (id, version) != (stack.id, p.version)) {
+            let Some(img) = item.paint(stack, time, &|id| gui.read_image(id)) else { return };
+            let r = match self.picture {
+                Some((.., r)) if (r.w, r.h) == (img.width, img.height) => {
+                    gui.atlas.update(r, img.pixels);
+                    r
+                }
+                _ => gui.atlas.add_raw(img.width, img.height, img.pixels),
+            };
+            if r.w == 0 {
+                return;
+            }
+            self.picture = Some((stack.id, p.version, r));
+        }
+        let Some((.., r)) = self.picture else { return };
+        let normal = to_world.transform_vector3(m.transform_vector3(Vec3::NEG_Z)).normalize_or_zero();
+        let m = m * p.pose;
+        let [x0, y0, x1, y1] = p.rect;
+        let [k, kv] = gfx::ATLAS.map(|n| 1.0 / n as f32);
+        let (u0, v0, u1, v1) = (r.x as f32 * k, r.y as f32 * kv, (r.x + r.w) as f32 * k, (r.y + r.h) as f32 * kv);
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, y, 0.0));
+        quad(out, [at(x0, y1), at(x1, y1), at(x1, y0), at(x0, y0)], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], normal, [1.0, 1.0], [1.0; 4], [3, 0, 2, 1]);
+    }
+
     /// 换世界：编号又从头来了。
     pub fn forget(&mut self) {
+        if let Some(p) = &mut self.picture {
+            p.0 = world::AIR;
+        }
         for s in &mut self.pool {
             (s.0, s.2) = (u32::MAX, 0);
         }
@@ -239,10 +271,6 @@ pub struct Scene<'a> {
     pub maps: &'a Pictures,
     pub player: &'a Player,
     pub first_person: bool,
-    /// 相机的朝向（字对着镜头）、准星指着哪只动物、两只手里拿着什么。
-    pub turn: Quat,
-    pub aimed: u32,
-    pub held: [Option<&'static str>; 2],
     /// 指南针指哪。
     pub home: DVec3,
 }
@@ -291,9 +319,6 @@ impl Scene<'_> {
                 self.stand(out, s, l(s.pos + DVec3::Y));
             }
         }
-        for p in self.entities.pails().iter().filter(|p| self.sees(p.pos, FAR)) {
-            self.pail(out, p, l(p.pos + DVec3::Y * 0.3));
-        }
         let mut posts = Vec::new();
         for m in self.entities.mobs() {
             if !self.sees(m.pos, FAR) {
@@ -301,9 +326,6 @@ impl Scene<'_> {
             }
             let p = m.at(self.pt as f64);
             let yaw = m.yaw_o + (m.yaw - m.yaw_o + 180.0).rem_euclid(360.0) * self.pt - 180.0 * self.pt;
-            if m.kept() && m.alive() {
-                self.hunger(out, gui, m, p, l(p + DVec3::Y * m.height()));
-            }
             if m.kind == Kind::Bee {
                 self.bee(&mut out.solid, m, p, yaw, l(p + DVec3::Y * 0.3));
             }
@@ -340,64 +362,6 @@ impl Scene<'_> {
         }
     }
 
-    /// 牛肚子下面的桶（MilkingBucketRenderer）：踢翻了就横过来，洒一地奶，100 刻干掉。
-    fn pail(&self, out: &mut Verts, p: &Pail, light: [f32; 2]) {
-        let at = p.old.lerp(p.pos, self.pt as f64);
-        let base = Mat4::from_translation((at - self.cam).as_vec3());
-        let alpha = if p.spilt > 0 { (1.0 - (p.spilt as f32 + self.pt) / 100.0).clamp(0.0, 1.0) * 0.85 } else { 0.0 };
-        if alpha > 0.0
-            && let Some((tex, s)) = sprite("block/bucket_milk")
-        {
-            const SPILL: [[f32; 4]; 6] =
-                [[-0.3, -0.6, 0.25, -0.42], [-0.56, -0.42, 0.4, -0.24], [-0.7, -0.24, 0.57, 0.05], [-0.6, 0.05, 0.63, 0.25], [-0.42, 0.25, 0.49, 0.44], [-0.2, 0.44, 0.26, 0.6]];
-            for [x0, z0, x1, z1] in SPILL {
-                let c = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)].map(|(x, z)| base.transform_point3(Vec3::new(x, 0.012, z)));
-                quad(&mut out.glass, c, [[0.0, 0.0], [0.0, s[1]], s, [s[0], 0.0]], Vec3::Y, light, [1.0, 1.0, 1.0, alpha], [tex[0], tex[1], 2, 0]);
-            }
-        }
-        let tip = if p.spilt > 0 { shift(0.0, 0.25, 0.0) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2) * shift(0.0, -0.25, 0.0) } else { Mat4::IDENTITY };
-        crate::live::block(out, sim::farm::placed_id("milk", p.milk as u32), glam::IVec3::ZERO, base * tip * shift(-0.5, 0.0, -0.5), light, 0.0);
-    }
-
-    /// 头顶的饥饿值：拿着它爱吃的，或者准星指着它，12 格内才有（LivingEntityRendererMixin）。
-    fn hunger(&self, out: &mut Verts, gui: &mut Gui, m: &Mob, p: DVec3, light: [f32; 2]) {
-        let likes = || self.held.iter().flatten().any(|h| m.kind.spec().food.contains(h));
-        if p.distance_squared(self.player.pos) > 144.0 || m.id != self.aimed && !likes() {
-            return;
-        }
-        let (food, full) = (m.care.food as u32, m.kind.full() as u32);
-        let left = m.milk_left();
-        let key = match m.kind {
-            Kind::Cow if left > 0 => "hunger_milk_ready_numeric",
-            Kind::Cow if m.care.milk > 0 => "hunger_milk_cooldown_numeric",
-            Kind::Cow => "hunger_milk_needs_feeding_numeric",
-            _ => "hunger_numeric",
-        };
-        let mut s = gui.fill(&format!("farm.gui.{key}"), &[&food.to_string(), &full.to_string(), &left.to_string()]);
-        if m.robust() || m.thin() {
-            s += " · ";
-            s += &gui.tr(if m.robust() { "farm.gui.body_condition.robust" } else { "farm.gui.body_condition.underweight" });
-        }
-        let w = gui.text_width(&s);
-        let x = -(w / 2.0).floor();
-        let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
-        cv.fill(x - 1.0, -1.0, x + w + 1.0, 9.0, 0x4000_0000);
-        let back = cv.verts.len();
-        gui.text(&mut cv, &s, x, 0.0, crate::gui::hunger_color(food, full), false);
-        let k = 0.025;
-        let at = Mat4::from_translation((p - self.cam).as_vec3() + Vec3::Y * (m.height() as f32 + 0.5)) * Mat4::from_quat(self.turn) * Mat4::from_scale(Vec3::new(k, -k, k));
-        for (i, v) in cv.verts.iter().enumerate() {
-            out.glass.push(EntityVertex {
-                pos: at.transform_point3(Vec3::new(v.pos[0], v.pos[1], if i < back { 0.0 } else { 0.3 })).to_array(),
-                uv: [v.uv[0] / gfx::ATLAS[0] as f32, v.uv[1] / gfx::ATLAS[1] as f32],
-                normal: [0.0, 1.0, 0.0],
-                color: v.color,
-                light,
-                info: [3, 0, 2, 0],
-            });
-        }
-    }
-
     /// ItemFrameRenderer。
     fn frame(&self, out: &mut Verts, gui: &mut Gui, maps: &mut Maps, f: &Frame, mut light: [f32; 2]) {
         if f.glow {
@@ -423,9 +387,9 @@ impl Scene<'_> {
         if crate::iedyn::frame_survey(out, gui, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
-        if crate::guns::view::is_solid(item.id) {
-            let at = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * crate::guns::view::display(item.id, "fixed", false);
-            out.solids.push(blockitem::Solid { id: item.id, tag: item.tag, at, light: lit });
+        if crate::modmodels::is_solid(item.id) {
+            let at = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * crate::modmodels::display(&item, modapi::client::render::ItemDisplayContext::Fixed);
+            out.solids.push(blockitem::Solid { stack: item, at, light: lit });
             return;
         }
         let look = if item.name() == "compass" {
@@ -434,18 +398,18 @@ impl Scene<'_> {
             let yaw = 180.0 + face_yaw(f.dir) + f.rot as f32 * 45.0 + step;
             visuals().alts.get(COMPASS + compass_frame(compass(f.pos.as_dvec3() + 0.5, yaw, self.home)) as usize)
         } else {
-            blockitem::paint(item.id, item.tag, false).map(|p| p.look)
+            blockitem::paint_stack(&item, false, blockitem::At::Gui).map(|p| p.look)
         };
         let Some(look) = look else { return };
         let m = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * blockitem::display(&look.fixed, false);
-        match blockitem::paint(item.id, item.tag, false).filter(|p| p.colors.is_some()) {
+        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some()) {
             Some(p) => blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, lit, false),
             None => blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false),
         }
     }
 
     /// ArmorStandRenderer + ArmorStandModel（没有手臂）。
-    fn stand(&self, out: &mut Verts, s: &Stand, light: [f32; 2]) {
+    pub(crate) fn stand(&self, out: &mut Verts, s: &Stand, light: [f32; 2]) {
         let Some(tex) = skin("entity/armorstand/armorstand") else { return };
         let since = self.lv.time as f32 - s.hit as f32 + self.pt;
         let wiggle = if s.hit > 0 && since < 5.0 { (since / 1.5 * std::f32::consts::PI).sin() * 3.0 } else { 0.0 };
@@ -465,14 +429,12 @@ impl Scene<'_> {
         if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
-        // WarBorn 护甲：头 / 胸 / 腿按 GeoArmorRenderer 摆在盔甲架的姿势上
-        let mut wear: crate::warborn::Wear = Default::default();
-        for (i, (k, slot)) in [(HEAD, 3u8), (CHEST, 2), (sim::things::LEGS, 1)].into_iter().enumerate() {
-            wear[i] = s.gear[k].filter(|g| crate::warborn::fits_armor(slot as usize, g.id)).map(|g| (g.id, g.tag, slot));
-        }
-        crate::warborn::worn(out, &crate::warborn::stand_body(root), &wear, light);
-        crate::warborn::butcher_worn(out, &crate::warborn::stand_body(root), [None, s.gear[sim::things::LEGS].map(|g| g.id), s.gear[CHEST].map(|g| g.id), s.gear[HEAD].map(|g| g.id)], light);
-        if let Some(look) = s.gear[HEAD].filter(|g| crate::warborn::piece(g.id).is_none() && sim::food::bc::armor(g.id).is_none()).and_then(|g| visuals().item(g.id)) {
+        let b = crate::outfit::stand_body(root);
+        let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
+        let armor = [None, s.gear[sim::things::LEGS], s.gear[CHEST], s.gear[HEAD]];
+        let ctx = modapi::client::worn::WornCtx { wearer: modapi::client::worn::Wearer::ArmorStand, pose: b.root, model: &model, head: b.head, body: b.body, light, armor, extra: &[] };
+        crate::curio::worn_layers(out, modapi::client::render::RenderContent::of(&self.lv.hooks), self.cam, ctx);
+        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
             let skull = s.gear[HEAD].is_some_and(|g| g.name() != "carved_pumpkin");
             let m = if skull {
                 // CustomHeadLayer：头颅比头大一点

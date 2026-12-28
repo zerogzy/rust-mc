@@ -14,6 +14,7 @@ use world::wire::View;
 use crate::dedicated::level::view_of;
 use crate::lan::MAX_PLAYERS;
 use crate::level_server::{EmbeddedHooks, Server, ServerPlayer};
+use crate::sync::own::permission_event;
 use crate::world::save::Save;
 use crate::world::session;
 use crate::{chat, play};
@@ -57,6 +58,22 @@ impl Server {
                     }
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.guests.coming.push(Coming::Leave(connection)),
+                ServerEvent::InformationChanged { connection, information } => {
+                    // 登录完了还没进世界的，进来时用新的
+                    let coming = self.guests.coming.iter_mut().find_map(|c| match c {
+                        Coming::Join(p, i) if p.connection == connection => Some(i),
+                        _ => None,
+                    });
+                    match coming {
+                        Some(i) => *i = information,
+                        // 单人的服务端在自己的线程上时，房主看多远由 `Level::set_view` 说
+                        None if connection.is_memory_connection() => {
+                            let view_distance = game.client.view_distance as u8;
+                            self.update_options(game, &connection, ClientInformation { view_distance, ..information });
+                        }
+                        None => self.update_options(game, &connection, information),
+                    }
+                }
                 ServerEvent::Packet { connection, packet } => _ = self.walked(game, &connection, &packet),
             }
         }
@@ -109,7 +126,8 @@ impl Server {
         self.guests.here.push(Guest { connection: p.connection.clone(), id, name: name.clone(), uuid, rules: None });
         self.authorize(game);
         let mode = game.body_of(id).map_or(GameMode::Survival, |b| b.mode);
-        let _ = p.connection.send(play::login(id, mode, false, MAX_PLAYERS as i32, view, game.sim_radius, false));
+        let _ = p.connection.send(play::login(id, mode, game.lv.flat, false, MAX_PLAYERS as i32, view, game.sim_radius, false));
+        let _ = p.connection.send(permission_event(id, guest_level(game.lan.guest_commands)));
         p.id = Some(id);
         self.players.push(p);
         self.send_to_all(chat::system(Component::translatable_with("multiplayer.player.joined", [name])));
@@ -118,14 +136,23 @@ impl Server {
     /// 世界选项里来客的几项变了就照着改（`IntegratedServer.{setGuestCommandAccess,setForceGameMode}`）。
     fn authorize(&mut self, game: &mut Game) {
         let rules = (game.lan.guest_commands, game.lan.force_mode, game.lv.default_mode);
+        let level = guest_level(rules.0);
         for guest in self.guests.here.iter_mut().filter(|g| g.rules != Some(rules)) {
-            guest.rules = Some(rules);
+            // 刚进来的由 `place` 在 `login` 之后说
+            if guest.rules.replace(rules).is_some_and(|old| old.0 != rules.0) {
+                let _ = guest.connection.send(permission_event(guest.id, level));
+            }
             game.as_player(guest.id, |g| {
-                g.op = Some(if rules.0 { PermissionLevel::Gamemasters } else { PermissionLevel::All });
+                g.op = Some(level);
                 g.update_game_mode_based_on_permission();
             });
         }
     }
+}
+
+/// 来客是几级：世界选项「来客的命令权限」开着是 2 级。
+fn guest_level(commands: bool) -> PermissionLevel {
+    if commands { PermissionLevel::Gamemasters } else { PermissionLevel::All }
 }
 
 /// 单人的世界对局域网开放着：没有名单，只有踢人用得上。名单、存盘那些命令只在专用服务器有。

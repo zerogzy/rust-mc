@@ -1,7 +1,6 @@
 //! 专用服务器接命令引擎（openspec 变更 commands-admin，design.md D6）：控制台和玩家发的命令都从这里走。
 
 use protocol::game::commands::ClientboundTransfer;
-use protocol::game::entity::ClientboundEntityEvent;
 use protocol::{GameProfile, Uuid, is_valid_player_name};
 use sim::commands::{Ban, NameAndId, Outcome, ServerHost};
 use sim::gamerules::Rule;
@@ -9,22 +8,15 @@ use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use std::time::{Duration, Instant};
 
 use super::accounts::Accounts;
-use super::{DedicatedServer, Online, State};
+use super::{DedicatedServer, Online, State, query};
 use crate::chat;
 use crate::lists::{BanDetails, IpBanListEntry, StoredUserEntry, UserBanListEntry, UserWhiteListEntry};
 use crate::properties::DedicatedServerProperties;
+use crate::sync::own::{permission, permission_event};
 use crate::words::{self, Words};
-
-/// `entity_event` 里 0 级的编号，后面依次是 1～4 级（`PlayerList.sendPlayerPermissionLevel`）。
-const PERMISSION_EVENT: u8 = 24;
 
 /// 玩家发 `stop` 后隔这么久才停：断开时还在排队的话会被丢掉，要让他先收到反馈。
 const STOP_NOTICE: Duration = Duration::from_millis(250);
-
-pub(super) fn permission(level: u8) -> PermissionLevel {
-    use PermissionLevel::*;
-    [All, Moderators, Gamemasters, Admins, Owners][level.min(4) as usize]
-}
 
 /// 出错的那句和出错的位置写成一行，别的一条一行。
 fn console_lines(words: &Words, out: &Outcome) -> Vec<String> {
@@ -51,21 +43,72 @@ impl DedicatedServer {
         if let Some(args) = line.strip_prefix("account").filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)) {
             return self.state.account_command(args);
         }
+        self.progress.command(line);
         let out = self.level.game.execute_console(line, &mut self.level.edit, &mut self.state);
         self.after_commands();
         self.server.chat(&mut self.level.game);
+        self.log_said();
         self.halt_if_asked();
         console_lines(&self.state.words, &out)
+    }
+
+    /// 执行远程控制台的一行，返回要回给它的字：几条反馈直接接在一起，中间不加东西（`RconConsoleSource`）。
+    fn execute_rcon(&mut self, line: &str) -> String {
+        let line = line.strip_prefix('/').unwrap_or(line);
+        self.progress.command(line);
+        let out = self.level.game.execute_rcon(line, &mut self.level.edit, &mut self.state);
+        self.after_commands();
+        self.server.chat(&mut self.level.game);
+        self.log_said();
+        out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| words::show(&self.state.words, t)).collect()
+    }
+
+    /// 走世界时说给所有人的话记进日志（`PlayerList.broadcastSystemMessage`、`broadcastChatMessage`）。命令直接执行时当场记过了。
+    pub(super) fn log_said(&mut self) {
+        for text in std::mem::take(&mut self.server.said) {
+            self.state.log(text);
+        }
+    }
+
+    /// 远程控制台和查询协议，每刻收发一次。
+    pub(super) fn remote(&mut self) {
+        // 执行命令要借整个服务器，先拿出来
+        if let Some(mut rcon) = self.rcon.take() {
+            rcon.poll(|line| self.execute_rcon(line));
+            self.rcon = Some(rcon);
+        }
+        if let Some(query) = &self.query {
+            let p = &self.state.properties;
+            query.poll(|| query::Info {
+                motd: p.motd.clone(),
+                world: p.level_name.clone(),
+                players: self.state.online.iter().map(|p| p.profile.name.clone()).collect(),
+                max_players: p.max_players,
+                port: self.quic_addr().map_or(p.server_port, |a| a.port()),
+            });
+        }
     }
 
     /// 办玩家发来的聊天、命令和补全。
     pub(super) fn requests(&mut self) {
         let was_stopping = self.state.stop_at.is_some();
+        self.guard_spawn();
         self.server.requests_on(&mut self.level.game, &mut self.level.edit, Some(&mut self.state));
         if !was_stopping {
             self.state.stop_at = self.state.stop_at.map(|at| at + STOP_NOTICE);
         }
         self.after_commands();
+    }
+
+    /// 出生点附近谁不能动（`isUnderSpawnProtection`）：一个管理员也没有时不保护。
+    fn guard_spawn(&mut self) {
+        let radius = self.state.properties.spawn_protection;
+        let game = &mut self.level.game;
+        let area = game.world_spawn.map(|at| (at, radius)).filter(|_| radius > 0 && !self.state.player_list.ops.is_empty());
+        for p in &self.state.online {
+            let guard = area.filter(|_| !self.state.player_list.ops.contains(&p.profile));
+            game.as_player(p.id, |g| g.hands_on.guard = guard);
+        }
     }
 
     /// 冲刺完了：说在日志里，也告诉在线的管理员（`finishTickSprint` 以服务器的名义 `sendSuccess(…, true)`）。
@@ -116,8 +159,8 @@ impl State {
     /// 告诉这个人他是几级（`PlayerList.sendPlayerPermissionLevel`）；不在线就不用。能用的命令由 `sync::commands` 发。
     pub(super) fn send_permission_level(&mut self, id: Uuid) {
         let Some(p) = self.online.iter().find(|p| p.profile.id == id) else { return };
-        let level = self.player_list.permission_level(&p.profile).min(4);
-        let _ = p.connection.send(ClientboundEntityEvent { entity_id: p.id as i32, event_id: PERMISSION_EVENT + level });
+        let level = permission(self.player_list.permission_level(&p.profile));
+        let _ = p.connection.send(permission_event(p.id, level));
     }
 
     pub(super) fn permission_of(&mut self, who: &GameProfile) -> PermissionLevel {
@@ -183,7 +226,7 @@ impl ServerHost for State {
     }
 
     fn log(&mut self, message: Text) {
-        self.info(words::show(&self.words, &message));
+        self.info(words::log_line(&self.words, &message));
     }
 
     fn bans(&mut self) -> Vec<Ban> {
@@ -292,6 +335,10 @@ impl ServerHost for State {
 
     fn console_informs_admins(&self) -> bool {
         self.properties.broadcast_console_to_ops
+    }
+
+    fn rcon_informs_admins(&self) -> bool {
+        self.properties.broadcast_rcon_to_ops
     }
 }
 

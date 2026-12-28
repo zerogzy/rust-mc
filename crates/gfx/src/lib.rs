@@ -26,6 +26,7 @@ pub use gui::{ATLAS, AtlasUpload, GuiDraw, GuiVertex, MAP_LAYERS, MAP_TILE, MAP_
 pub use models::{FxDraw, FxVertex, ModelDraw, ModelFrame, ModelTexture, ModelUploads, ModelVertex};
 pub use mobs::{MAX_BONES, MAX_MOBS, MobDraw, MobFrame, MobInstance, MobModels, Rows};
 pub use lightvol::{LightColumn, LightSource};
+pub use post::clouds::Clouds;
 pub use post::{Environment, PostSystem};
 pub use shadow::ShadowRequest;
 pub use swapchain::PresentPolicy;
@@ -314,6 +315,15 @@ impl Renderer {
         Ok(())
     }
 
+    /// 换资源包：换掉动物的模型和贴图。光影包先要关掉（它引用着旧的缓冲）。
+    pub fn set_mobs(&mut self, m: &MobModels) -> Result<(), vk::Result> {
+        debug_assert!(self.pack.is_none(), "换动物贴图前先关光影包");
+        unsafe { self.gpu.device.device_wait_idle()? };
+        let new = mobs::MobRenderer::new(&self.gpu, m)?;
+        std::mem::replace(&mut self.mobs, new).destroy(&self.gpu);
+        Ok(())
+    }
+
     /// 退出世界：清掉显卡里的全部地形和光照。
     pub fn clear_world(&mut self) {
         self.terrain.clear_world();
@@ -412,6 +422,11 @@ impl Renderer {
         self.gpu.geometry_shader
     }
 
+    /// 显卡能不能在顶点、片元着色器里写图像和缓冲。
+    pub fn storage_writes(&self) -> bool {
+        self.gpu.storage_writes
+    }
+
     /// 在别的线程上建光影包的管线用。
     pub fn pack_builder(&self) -> pack::Builder {
         let l = &self.gpu.props.limits;
@@ -426,6 +441,11 @@ impl Renderer {
 
     pub fn pack_name(&self) -> Option<&str> {
         self.pack.as_ref().map(|p| p.name())
+    }
+
+    /// 截图视图用：屏幕上这一点（-1～1，y 朝上）看过去是不是云，见 [`pack::PackRenderer::cloud_at`]。
+    pub fn pack_cloud_at(&self, at: [f32; 2], margin: f32) -> Option<bool> {
+        self.pack.as_ref()?.cloud_at(&self.pack_scene, at, margin)
     }
 
     /// 光影包这一帧要知道的；没选包时不用给。

@@ -134,6 +134,8 @@ pub struct PayloadType {
     /// 对端没有这一种也能连。
     pub optional: bool,
     pub flow: PayloadFlow,
+    /// 收到就处理，不等下一个世界刻（`HandlerThread.NETWORK`）。
+    pub at_once: bool,
     pub encode: EncodePayload,
     pub decode: DecodePayload,
     /// 发往服务端的一定有。
@@ -173,7 +175,8 @@ impl<T: Send + Sync + 'static> Payload<T> {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Player(player.name.clone()), Arc::new(value)));
     }
 
-    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）。
+    /// 在服务端的处理器里回一条给发来的那个玩家（`IPayloadContext.reply`）；在 `PlayerTick` 和它交出的
+    /// `Cmd::Edit` 里是发给这个玩家。
     pub fn reply(&self, value: T) {
         lock(&self.queue).to_client.push_back((self.kind, PayloadTarget::Sender, Arc::new(value)));
     }
@@ -227,6 +230,20 @@ impl Hooks {
         lock(&self.payload_queue).to_server.drain(..).collect()
     }
 
+    /// 只取走收到就处理的那些（[`PayloadType::at_once`]），别的留着、次序不变。
+    pub fn take_payloads_at_once(&self) -> Vec<(usize, PayloadValue)> {
+        if !self.payload_types().iter().any(|p| p.at_once) {
+            return Vec::new();
+        }
+        let mut q = lock(&self.payload_queue);
+        if !q.to_server.iter().any(|p| self.payload_types()[p.0].at_once) {
+            return Vec::new();
+        }
+        let (now, later): (Vec<_>, Vec<_>) = q.to_server.drain(..).partition(|p| self.payload_types()[p.0].at_once);
+        q.to_server.extend(later);
+        now
+    }
+
     /// 取走服务端发出的。
     pub fn take_payloads_to_client(&self) -> Vec<(usize, PayloadTarget, PayloadValue)> {
         if self.payload_types().is_empty() {
@@ -266,7 +283,7 @@ impl Hooks {
 }
 
 /// 处理器 panic 时写"处理消息 `<名字>` 时出错"（名字的命名空间就是注册它的模组），像事件处理器那样；panic 照样往上传。
-struct Blame(Identifier);
+pub(super) struct Blame(pub(super) Identifier);
 
 impl Drop for Blame {
     fn drop(&mut self) {

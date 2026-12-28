@@ -3,13 +3,13 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景；测试名就是场景标题。
 //!
-//! 覆盖 4 个场景：「模组列表里有它」（默认的模组列表在 client 启动时装）、「创造模式物品页」（物品页在 client 的界面里）、
+//! 覆盖 4 个场景：「模组列表里有它」（在 client 启动时装）、「创造模式物品页」（物品页在 client 的界面里）、
 //! 「空手右键打开」（3 排 9 列和标题键看 client 的界面 `gui::screen`）、「里面的东西随存档」（存档在 client）。
 //! 其余 21 个场景在 `mods/mcwfurnitures/tests/scenario/mcwfurnitures.rs`。
 //!
 //! 约定：
 //! - 要装着家具模组，测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先像游戏启动那样调 `hooks::load`
-//!   （`modlist::start(None, …)`，默认的模组列表，jar 从 `run/mods/` 读），别的测试先碰了注册表也不影响子进程；
+//!   （照 jar 移植的 `modlist::PORTS` 都装上，它们默认不装，jar 从 `run/mods/` 读），别的测试先碰了注册表也不影响子进程；
 //!   规则目录用 `modtest::RulesDir`（`rmc-test-*`，用完删掉）；
 //! - 一局照 `modtest::Game::with_seed` 的样子直接拼（不能用会先装测试模组的 `Game::new`、`modtest::stack`），
 //!   事件总线用 `hooks::shared()`；测试世界是 `modtest::Flat`（y < 64 是石头），玩家站在 (2.5,64,2.5)；
@@ -46,14 +46,14 @@ const BOOKS: [[bool; 2]; 4] = [[false; 2]; 4];
 /// 子进程里的环境变量：值是要跑的那个测试的名字。
 const CHILD: &str = "RMC_TEST_WITH_GAME_MODS";
 
-/// 和 `testkit::with_test_mods` 一样在子进程里跑 `body`，只是子进程里装的是游戏默认的模组列表（像游戏启动那样）。
+/// 和 `testkit::with_test_mods` 一样在子进程里跑 `body`，只是子进程里装的是照 jar 移植的那几个模组（像游戏带着 `--mods` 启动那样）。
 /// `test` 写 `module_path!()` 加 `::` 加测试函数名。
 fn with_game_mods(test: &str, body: impl FnOnce()) {
     // 测试二进制里的测试名不带 crate 名
     let name = test.split_once("::").map_or(test, |(_, rest)| rest);
     if std::env::var(CHILD).as_deref() == Ok(name) {
         let rules = RulesDir::new();
-        crate::hooks::load(rules.path(), None).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
+        crate::hooks::load(rules.path(), Some(modlist::PORTS)).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
         body();
         return;
     }
@@ -164,7 +164,7 @@ fn save_level(lv: &Level, at: (IVec3, world::BlockId), root: &Path, name: &str) 
     let mut edits = HashMap::new();
     put(&mut edits, at.0, at.1);
     let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
-    let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &Mobs::new(7), &Default::default());
+    let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &Mobs::new(7));
     testkit::write(root, name, &edits, world).unwrap_or_else(|e| panic!("保存失败：{e}"));
 }
 
@@ -183,7 +183,7 @@ const TAB_ORDER_WOODS: [&str; 24] = [
 fn 模组列表里有它() {
     with_game_mods(concat!(module_path!(), "::模组列表里有它"), || {
         let ids: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
-        assert_eq!(ids.iter().filter(|id| **id == "mcwfurnitures").count(), 1, "默认的模组列表里应有且只有一个 id 为 mcwfurnitures 的模组，列表是 {ids:?}");
+        assert_eq!(ids.iter().filter(|id| **id == "mcwfurnitures").count(), 1, "模组列表里应有且只有一个 id 为 mcwfurnitures 的模组，列表是 {ids:?}");
         let hooks = crate::hooks::shared();
         let versions: Vec<_> = hooks.jar_resources().iter().filter(|(id, _)| *id == "mcwfurnitures").collect();
         assert_eq!(versions, vec![&("mcwfurnitures", "3.4.2")], "模组 mcwfurnitures 的版本应是 3.4.2，启动后的模组和版本：{:?}", hooks.jar_resources());

@@ -1,18 +1,18 @@
-//! 红石。按“电路图”的思路重写：红石线整张网一次算完（先找出连在一起的线，再从最强的电源往外传，每格弱 1），
-//! 算完才通知用电的东西，所以没有原版逐格更新的顺序怪癖。
-//!
-//! 有意不保留的原版怪癖：半连接（活塞、发射器隔一格被激活）、红石火把烧断、一刻脉冲让黏性活塞丢下方块。
+//! 红石：谁在供电、各元件听到邻居变化时和计划刻到点时做什么。照原版 26.3，逐格更新，怪癖都在：半连接、位置相关的
+//! 更新次序、红石火把烧断、短脉冲让黏性活塞丢下方块。更新的次序和通知范围在 updates.rs（openspec 变更 vanilla-redstone）。
 //!
 //! 方向约定跟原版一样：`d` = 从用电的一方指向供电的一方。
 
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, kind, slots};
-use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
+use crate::place::{DOWN, E, Edits, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
 use crate::rules::rules;
 use glam::{DVec3, IVec3};
-use std::collections::{BinaryHeap, HashMap};
 use world::blocks::{DIR_NAMES, flag, opposite, reg};
 use world::{AIR, BlockId};
+
+/// 红石火把：60 刻里灭 8 次就烧断，烧断后过 160 刻再试（`RedstoneTorchBlock`）。
+const BURN: (u64, usize, u64) = (60, 8, 160);
 
 /// 音符盒上面放头颅时的“乐器”。
 const HEADS: [&str; 7] = ["zombie", "skeleton", "creeper", "dragon", "wither_skeleton", "piglin", "custom_head"];
@@ -105,6 +105,7 @@ impl Edits<'_> {
             Kind::RedstoneBlock => 15,
             Kind::TrappedChest => self.lv.entities.get(&p).map_or(0, |b| b.viewers.min(15)),
             Kind::Tech => self.ie_signal(p, id, d, false),
+            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => crate::behavior::of_state(id).map_or(0, |b| b.get_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15)),
             _ => 0,
         }
     }
@@ -117,6 +118,9 @@ impl Edits<'_> {
             Kind::Hook | Kind::Rod => facing_of(id) == d,
             Kind::Plate | Kind::Weighted | Kind::DetectorRail | Kind::TrappedChest | Kind::Sculk | Kind::Calibrated => d == UP,
             Kind::Tech => return self.ie_signal(p, id, d, true),
+            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => {
+                return crate::behavior::of_state(id).map_or(0, |b| b.get_direct_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15));
+            }
             _ => false,
         };
         if yes { self.weak(id, p, d) } else { 0 }
@@ -133,6 +137,33 @@ impl Edits<'_> {
             return (0..6).map(|k| self.strong(self.get(p + vec(k)), p + vec(k), k)).fold(s, u8::max);
         }
         s
+    }
+
+    /// 从 `q` 那一格的 `d` 方向来的信号，红石线按它的强度算（照 CC: Tweaked 的 `RedstoneUtil.getRedstoneInput`）；`d` 从问的那格指向 `q`。
+    pub fn signal_from(&self, q: IVec3, d: usize) -> u8 {
+        let v = self.emitted(q, d);
+        let id = self.get(q);
+        if v < 15 && kind(id) == Kind::Wire { v.max(num(id, "power") as u8) } else { v }
+    }
+
+    /// `q` 那一格从 `side` 那面给的捆绑红石：模组方块，和沉浸工程的捆绑接线器（网上各频道有信号的位）。
+    pub fn bundled_signal(&self, q: IVec3, side: usize) -> u16 {
+        let id = self.get(q);
+        match kind(id) {
+            Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_bundled_signal(&crate::capability::ComparatorCtx { e: self }, id, q, side)),
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Rs(crate::tech::Rs::Bundled) => self.tech_ref(q).map_or(0, |t| t.v[6] as u16),
+            _ => 0,
+        }
+    }
+
+    /// `p` 朝 `d` 那面给的信号变了：旁边那格和它的四周重算，贴着的捆绑接线器也重算。
+    pub fn output_changed(&mut self, p: IVec3, d: usize) {
+        let q = p + vec(d);
+        self.lv.mark(q);
+        for k in 0..6 {
+            self.lv.mark(q + vec(k));
+        }
+        self.rs_refresh(q);
     }
 
     /// 电压表读红石（MessageRequestRedstoneUpdate.buildData）：不是信号源 = None 且读贴着它的强信号（getDirectSignalTo，原版不显示）；
@@ -193,116 +224,12 @@ impl Edits<'_> {
             Kind::Crafter => be(p).map_or(0, |b| (0..9).filter(|&i| b.items[i].is_some() || b.data[0] >> i & 1 != 0).count() as u8),
             Kind::Shelf => be(p).map_or(0, |b| (0..3).map(|i| (b.items[i].is_some() as u8) << i).sum()),
             Kind::Statue => ["standing", "sitting", "running", "star"].iter().position(|q| reg().is(id, "copper_golem_pose", q)).unwrap_or(0) as u8 + 1,
-            Kind::Switch => on(id, "enabled") as u8,
-            Kind::Doorbell => if on(id, "enabled") { 15 } else { 0 },
-            Kind::FdFeast => num(id, "servings") as u8,
-            Kind::FdPie => 4 - num(id, "bites") as u8,
-            // 油壶 256 份、搪瓷盆 32 份：有就至少 1
-            Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 => (3u32.saturating_sub(num(id, "bites")) * 5) as u8,
-            Kind::KcOilPot => be(p).map_or(0, |b| (b.data[0] as f64 / 256.0 * 14.0) as u8 + (b.data[0] > 0) as u8),
-            Kind::KcBasin => (num(id, "oil_count") as f64 / 32.0 * 14.0) as u8 + (num(id, "oil_count") > 0) as u8,
-            Kind::FdCompost => 8 - num(id, "composting") as u8,
-            Kind::KgRack => be(p).map_or(0, |b| fullness(b.items.iter().take(crate::food::kg::RACK))),
-            // 森罗酒馆 PressingTubBlock.getAnalogOutputSignal：液体量（mB，比较器封顶 15）
-            Kind::KtTub => be(p).map_or(0, |b| b.data[0].min(15) as u8),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),
             Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_analog_output_signal(&crate::capability::ComparatorCtx { e: self }, id, p, dir).min(15)),
             k if slots(k) > 0 => be(p).map_or(0, |b| fullness(b.items.iter())),
             _ => 0,
         })
-    }
-
-    // ---------------- 红石线 ----------------
-
-    /// 从 `p` 能走到的别的线：(位置, p 的电能不能传给它)。
-    fn wire_links(&self, p: IVec3, out: &mut Vec<(IVec3, bool)>) {
-        out.clear();
-        let wire = |q: IVec3| kind(self.get(q)) == Kind::Wire;
-        let roof = conducts(self.get(p + vec(UP)));
-        let floor = conducts(self.get(p + vec(DOWN)));
-        for d in HORIZONTAL {
-            let q = p + vec(d);
-            let id = self.get(q);
-            if kind(id) == Kind::Wire {
-                out.push((q, true));
-                continue;
-            }
-            // 上面一阶的线总能读到下面的；下面的要读上面的，中间那格得是实心的（玻璃、台阶只往上传）
-            let (hi, lo) = (q + vec(UP), q + vec(DOWN));
-            if !roof && wire(hi) {
-                out.push((hi, true));
-            }
-            if !conducts(id) && wire(lo) {
-                out.push((lo, floor));
-            }
-        }
-    }
-
-    pub(crate) fn update_wires(&mut self) {
-        let mut todo = std::mem::take(&mut self.lv.wires);
-        let mut net: Vec<IVec3> = Vec::new();
-        let mut at: HashMap<IVec3, usize> = HashMap::new();
-        let mut links = Vec::new();
-        while let Some(p) = todo.pop() {
-            if at.contains_key(&p) || kind(self.get(p)) != Kind::Wire || net.len() >= 8192 {
-                continue;
-            }
-            at.insert(p, net.len());
-            net.push(p);
-            self.wire_links(p, &mut links);
-            todo.extend(links.iter().map(|l| l.0));
-        }
-        // 每根线自己从外面拿到多少电
-        self.lv.wires_off = true;
-        let mut power: Vec<u8> = net.iter().map(|&p| self.signal(p)).collect();
-        self.lv.wires_off = false;
-        let mut heap: BinaryHeap<(u8, usize)> = power.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, &v)| (v, i)).collect();
-        while let Some((v, i)) = heap.pop() {
-            if v < power[i] || v <= 1 {
-                continue;
-            }
-            self.wire_links(net[i], &mut links);
-            for &(q, gives) in &links {
-                if let Some(&j) = at.get(&q)
-                    && gives
-                    && power[j] < v - 1
-                {
-                    power[j] = v - 1;
-                    heap.push((v - 1, j));
-                }
-            }
-        }
-        let mut changed = Vec::new();
-        for (i, &p) in net.iter().enumerate() {
-            let id = self.get(p);
-            if num(id, "power") as u8 != power[i] {
-                self.put(p, with(id, "power", &power[i].to_string()));
-                changed.push(p);
-            }
-        }
-        // 全部写好以后再通知
-        for p in changed {
-            for d in 0..6 {
-                let q = p + vec(d);
-                let id = self.get(q);
-                self.observe(q, id, opposite(d));
-                self.mark_user(q, id);
-                if conducts(id) {
-                    for k in 0..6 {
-                        let t = q + vec(k);
-                        let id = self.get(t);
-                        self.mark_user(t, id);
-                    }
-                }
-            }
-        }
-    }
-
-    fn mark_user(&mut self, p: IVec3, id: BlockId) {
-        if !matches!(kind(id), Kind::Wire | Kind::Plain) {
-            self.lv.mark(p);
-        }
     }
 
     // ---------------- 中继器、比较器 ----------------
@@ -399,7 +326,7 @@ impl Edits<'_> {
             Kind::Plain | Kind::Liquid => {}
             Kind::Tech => self.ie_neighbor(p, id),
             Kind::IeSlope => self.slope_neighbor(p),
-            Kind::Wire => self.lv.wires.push(p),
+            Kind::Wire => self.wire_strength(p, id),
             Kind::Torch | Kind::WallTorch => {
                 if on(id, "lit") == self.torch_off(p, id) {
                     self.lv.schedule(p, 2, 0, false);
@@ -408,7 +335,7 @@ impl Edits<'_> {
             Kind::Repeater => {
                 let locked = self.side_input(p, id, true) > 0;
                 if locked != on(id, "locked") {
-                    self.set(p, withb(id, "locked", locked));
+                    self.set_quietly(p, withb(id, "locked", locked));
                 }
                 let (is, want) = (on(id, "powered"), self.diode_input(p, id) > 0);
                 if !locked && is != want {
@@ -430,7 +357,7 @@ impl Edits<'_> {
                     if lit {
                         self.lv.schedule(p, 4, 0, false);
                     } else {
-                        self.set(p, withb(id, "lit", true));
+                        self.set_quietly(p, withb(id, "lit", true));
                     }
                 }
             }
@@ -459,18 +386,23 @@ impl Edits<'_> {
                 }
             }
             Kind::Dispenser | Kind::Dropper | Kind::Crafter => {
-                let v = self.powered(p);
+                // 发射器、投掷器上面那格有电也算（半连接），合成器不算
+                let crafter = kind(id) == Kind::Crafter;
+                let v = self.powered(p) || !crafter && self.powered(p + vec(UP));
                 if v != on(id, "triggered") {
+                    let mut s = withb(id, "triggered", v);
                     if v {
                         self.lv.schedule(p, 4, 0, false);
+                    } else if crafter {
+                        s = withb(s, "crafting", false);
                     }
-                    self.set(p, withb(id, "triggered", v));
+                    self.set_quietly(p, s);
                 }
             }
             Kind::Hopper => {
                 let v = !self.powered(p);
                 if v != on(id, "enabled") {
-                    self.set(p, withb(id, "enabled", v));
+                    self.set_quietly(p, withb(id, "enabled", v));
                 }
             }
             Kind::Piston => self.check_piston(p, id),
@@ -486,11 +418,6 @@ impl Edits<'_> {
                 let v = self.powered(p) || self.rail_signal(p, id, true, 0) || self.rail_signal(p, id, false, 0);
                 if v != on(id, "powered") {
                     self.set(p, withb(id, "powered", v));
-                    // 同一条线上高一阶低一阶的也要跟着重算
-                    for d in HORIZONTAL {
-                        self.lv.mark(p + vec(d) + vec(UP));
-                        self.lv.mark(p + vec(d) + vec(DOWN));
-                    }
                 }
             }
             Kind::Tnt => {
@@ -527,15 +454,9 @@ impl Edits<'_> {
                 }
             }
             Kind::Hook => self.update_hook(p, id),
-            Kind::KcSpit => self.kc_spit_signal(p, id),
-            Kind::KcTrash => self.kc_trash_signal(p, id),
-            Kind::KtTap => self.kt_tap_signal(p, id),
-            Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.kt_storage_signal(p, id),
-            Kind::KtIncense => self.kt_incense_signal(p, id),
-            Kind::BcHook | Kind::BcBlock => self.bc_neighbor(p, id),
             Kind::Tripwire => self.wire_to_hooks(p),
             Kind::ConcretePowder if self.touches_water(p) => self.set(p, crate::level::concrete(id)),
-            Kind::Falling | Kind::Dish | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil => self.lv.schedule(p, 2, 0, false),
             Kind::Leaves => {
                 if num(id, "distance") != self.leaf_distance(p) {
                     self.lv.schedule(p, 1, 0, false);
@@ -569,12 +490,37 @@ impl Edits<'_> {
             let pitch = self.float() * 0.1 + 0.9;
             self.lv.sound(p, swing_sound(id, v), 1.0, pitch);
         }
-        self.set(p, withb(withb(id, "powered", v), "open", v));
+        self.set_quietly(p, withb(withb(id, "powered", v), "open", v));
     }
 
     fn torch_off(&self, p: IVec3, id: BlockId) -> bool {
         let d = if kind(id) == Kind::WallTorch { opposite(facing_of(id)) } else { DOWN };
         self.emitted(p + vec(d), d) > 0
+    }
+
+    /// RedstoneTorchBlock.tick。
+    fn torch_tick(&mut self, p: IVec3, id: BlockId) {
+        let (off, now) = (self.torch_off(p, id), self.lv.time);
+        self.lv.toggles.retain(|t| now - t.1 <= BURN.0);
+        if on(id, "lit") {
+            if off {
+                self.set(p, withb(id, "lit", false));
+                self.lv.toggles.push((p, now));
+                if self.burnt_out(p) {
+                    let pitch = 2.6 + (self.float() - self.float()) * 0.8;
+                    self.lv.sound(p, "block.redstone_torch.burnout", 0.5, pitch);
+                    self.lv.puff("smoke", p.as_dvec3() + 0.5, DVec3::splat(0.3), 5);
+                    self.lv.schedule(p, BURN.2, 0, false);
+                }
+            }
+        } else if !off && !self.burnt_out(p) {
+            self.set(p, withb(id, "lit", true));
+        }
+    }
+
+    /// RedstoneTorchBlock.isToggledTooFrequently。
+    fn burnt_out(&self, p: IVec3) -> bool {
+        self.lv.toggles.iter().filter(|t| t.0 == p).count() >= BURN.1
     }
 
     // ---------------- 到点了 ----------------
@@ -589,16 +535,12 @@ impl Edits<'_> {
         if crate::behavior::overridden(id, crate::behavior::over::TICK) {
             return self.mod_tick(p, id, owner);
         }
+        if self.crumble_tick(p, id) {
+            return;
+        }
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),
-            Kind::KcTeapot => self.teapot_drip_fill(p),
-            Kind::KtTap => self.kt_tap_done(p, id),
-            Kind::Torch | Kind::WallTorch => {
-                let off = self.torch_off(p, id);
-                if on(id, "lit") == off {
-                    self.set(p, withb(id, "lit", !off));
-                }
-            }
+            Kind::Torch | Kind::WallTorch => self.torch_tick(p, id),
             Kind::Repeater => {
                 if on(id, "locked") {
                     return;
@@ -606,10 +548,10 @@ impl Edits<'_> {
                 let want = self.diode_input(p, id) > 0;
                 if on(id, "powered") {
                     if !want {
-                        self.set(p, withb(id, "powered", false));
+                        self.set_quietly(p, withb(id, "powered", false));
                     }
                 } else {
-                    self.set(p, withb(id, "powered", true));
+                    self.set_quietly(p, withb(id, "powered", true));
                     if !want {
                         self.lv.schedule(p, num(id, "delay") as u64 * 2, -2, false);
                     }
@@ -618,20 +560,16 @@ impl Edits<'_> {
             Kind::Comparator => {
                 let (out, want) = self.comparator_output(p, id);
                 let old = std::mem::replace(&mut self.entity(p).data[0], out as u16) as u8;
-                if on(id, "powered") != want {
-                    self.set(p, withb(id, "powered", want));
-                }
-                if old != out {
-                    let q = p + vec(opposite(facing_of(id)));
-                    self.lv.mark(q);
-                    for d in 0..6 {
-                        self.lv.mark(q + vec(d));
+                if old != out || reg().is(id, "mode", "compare") {
+                    if on(id, "powered") != want {
+                        self.set_quietly(p, withb(id, "powered", want));
                     }
+                    self.notify_front(p, id);
                 }
             }
             Kind::Lamp => {
                 if on(id, "lit") && !self.powered(p) {
-                    self.set(p, withb(id, "lit", false));
+                    self.set_quietly(p, withb(id, "lit", false));
                 }
             }
             Kind::Button => {
@@ -649,11 +587,12 @@ impl Edits<'_> {
             Kind::Hook => self.update_hook(p, id),
             Kind::Observer => {
                 if on(id, "powered") {
-                    self.set(p, withb(id, "powered", false));
+                    self.set_quietly(p, withb(id, "powered", false));
                 } else {
-                    self.set(p, withb(id, "powered", true));
+                    self.set_quietly(p, withb(id, "powered", true));
                     self.lv.schedule(p, 2, 0, false);
                 }
+                self.notify_front(p, id);
             }
             Kind::Target => {
                 if num(id, "power") != 0 {
@@ -661,8 +600,6 @@ impl Edits<'_> {
                 }
             }
             Kind::Rod => self.set(p, withb(id, "powered", false)),
-            Kind::Doorbell => self.set(p, withb(id, "enabled", false)),
-            Kind::Toilet => self.flushed(p),
             Kind::Sculk | Kind::Calibrated => {
                 if reg().is(id, "sculk_sensor_phase", "active") {
                     self.set(p, with(with(id, "sculk_sensor_phase", "cooldown"), "power", "0"));
@@ -722,7 +659,7 @@ impl Edits<'_> {
             (withb(id, "powered", n > 0), n > 0, 20)
         };
         if new != id {
-            self.set(p, new);
+            self.set_quietly(p, new);
             if now != was {
                 self.lv.sound(p, format!("{}.click_{}", sound_set(id), if now { "on" } else { "off" }), 1.0, 1.0);
             }
@@ -887,7 +824,7 @@ impl Edits<'_> {
     }
 
     /// 漏斗、投掷器能存取的格子：[(位置, 第几格)]。`side` = 从哪一面碰它。
-    pub(crate) fn ports(&self, p: IVec3, side: usize) -> Vec<(IVec3, usize)> {
+    pub fn ports(&self, p: IVec3, side: usize) -> Vec<(IVec3, usize)> {
         let id = self.get(p);
         match kind(id) {
             Kind::Chest | Kind::TrappedChest => {
@@ -899,16 +836,11 @@ impl Edits<'_> {
                 DOWN => vec![(p, 2), (p, 1)],
                 _ => vec![(p, 1)],
             },
-            Kind::Cage => if side == DOWN { vec![(p, 1), (p, 2)] } else { vec![(p, 0)] },
             Kind::Crafter => {
                 let off = self.lv.entities.get(&p).map_or(0, |b| b.data[0]);
                 (0..9).filter(|i| off >> i & 1 == 0).map(|i| (p, i)).collect()
             }
-            Kind::Freezer | Kind::Microwave => vec![(p, (side == DOWN) as usize)],
-            Kind::Stove => (0..3).map(|i| (p, i + if side == DOWN { 3 } else { 0 })).collect(),
-            Kind::PostBox if side == DOWN => Vec::new(),
-            Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish | Kind::Backpack => Vec::new(),
-            Kind::KgRack => (0..crate::food::kg::RACK).map(|i| (p, i)).collect(),
+            Kind::Campfire => Vec::new(),
             Kind::IeMultiblock => self.mb_ports(p, side),
             Kind::Tech if crate::tech::crates::is_crate(id) => (0..crate::tech::crates::SLOTS).map(|i| (p, i)).collect(),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Cloche => self.cloche_ports(p, id, side),
@@ -927,13 +859,7 @@ impl Edits<'_> {
         match kind(self.get(p)) {
             Kind::Furnace => slot == 0 || slot == 1 && (rules().fuel(s.id) > 0 || s.name() == "bucket"),
             Kind::Shulker => !s.name().ends_with("shulker_box"),
-            Kind::Generator => rules().fuel(s.id) > 0,
-            Kind::Freezer | Kind::Microwave => slot == 0,
-            Kind::Stove => slot < 3,
-            Kind::Jar => self.lv.entities.get(&p).is_some_and(|b| b.items[slot].is_none() && b.items.iter().flatten().all(|x| x.same(s))),
-            Kind::Cage => slot == 0 && crate::farm::SEEDS.contains(&s.name()),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
-            Kind::KgRack => self.lv.entities.get(&p).is_some_and(|b| crate::food::kg::rack_may(&b.items, slot, s.id)),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),
             // IESlot / IEInventoryHandler：玻璃罩只往肥料格放肥料
             Kind::Tech if crate::tech::tk(self.get(p)) == crate::tech::Tk::Cloche => slot == 2 && crate::tech::cloche::fertilizer(s) > 0.0,
@@ -978,7 +904,7 @@ impl Edits<'_> {
             if !self.may_put(q, i, &s) {
                 continue;
             }
-            let books = matches!(kind(self.get(q)), Kind::Books | Kind::Jar);
+            let books = kind(self.get(q)) == Kind::Books;
             let slot = &mut self.entity(q).items[i];
             if books && slot.is_some() {
                 continue;
@@ -995,7 +921,7 @@ impl Edits<'_> {
         Some(s)
     }
 
-    pub(crate) fn is_container(&self, p: IVec3) -> bool {
+    pub fn is_container(&self, p: IVec3) -> bool {
         let k = kind(self.get(p));
         if k == Kind::IeMultiblock {
             return self.mb_has_items(p);
@@ -1006,7 +932,7 @@ impl Edits<'_> {
         if k == Kind::Tech {
             return crate::tech::crates::is_crate(self.get(p)) || crate::tech::conveyor::touches(self.get(p)) || matches!(crate::tech::tk(self.get(p)), crate::tech::Tk::Sorter | crate::tech::Tk::Batcher | crate::tech::Tk::Cloche | crate::tech::Tk::CraftTable) || crate::tech::mek::kind(self.get(p)).is_some_and(|k| crate::tech::mek::slots(k) > 0 || crate::tech::mek::logistic::is_transporter(k));
         }
-        slots(k) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish | Kind::Backpack)
+        slots(k) > 0 && k != Kind::Campfire
     }
 
     /// 里面的东西变了：比较器重算、书架的样子跟着变。
@@ -1021,9 +947,6 @@ impl Edits<'_> {
         }
         if crate::tech::tk(id) == crate::tech::Tk::Batcher {
             self.batcher_changed(p);
-        }
-        if kind(id) == Kind::KgRack {
-            self.rack_sync(p);
         }
         if crate::tech::tk(id) == crate::tech::Tk::CraftTable {
             self.craft_table_update(p);
@@ -1040,10 +963,6 @@ impl Edits<'_> {
             if be.data[0] > 0 {
                 return;
             }
-        }
-        if self.lv.time % 8 == 0 && self.hopper_feed(p) {
-            self.entity(p).data[0] = 8;
-            return;
         }
         if !on(id, "enabled") {
             return;
@@ -1287,71 +1206,13 @@ impl Edits<'_> {
 
     /// 潜影盒放下去：东西装回来。起过名的容器记住名字。
     pub fn unpack(&mut self, p: IVec3, s: Stack) {
-        if kind(self.get(p)) == Kind::Backpack {
-            self.entity(p).items = vec![Some(s)];
-            return;
-        }
         if kind(self.get(p)) == Kind::Tech {
             return self.ie_unpack(p, s);
         }
-        if kind(self.get(p)) == Kind::Cage {
-            self.settle_cage(p, s.tag);
-            self.tip("farm.msg.first_chicken_cage");
+        if let Some(b) = crate::item_behavior::of(s.id) {
+            b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
-        if kind(self.get(p)) == Kind::Mat {
-            return self.home_placed(p, s);
-        }
-        if kind(self.get(p)) == Kind::KcSteamer {
-            return self.steamer_unpack(p, s);
-        }
-        if kind(self.get(p)) == Kind::KcTeapot {
-            return self.teapot_unpack(p, s);
-        }
-        if kind(self.get(p)) == Kind::KcBanner {
-            return self.banner_unpack(p, s);
-        }
-        // 森罗酒馆 DrinkBlockItem.updateCustomBlockEntityTag：放下去的这一瓶（带等级）
-        if kind(self.get(p)) == Kind::KtDrink {
-            let b = self.entity(p);
-            b.items = vec![s.with(1), None, None, None];
-            return;
-        }
-        // SignatureCocktailBlock / ShakerBlock.setPlacedBy：物品里存的三样料（雪克杯还有摇出来的）
-        if matches!(kind(self.get(p)), Kind::KtSignature | Kind::KtShaker) {
-            let mut items = crate::food::kt::shaker_items(&self.lv.packs, s.tag);
-            items.truncate(if kind(self.get(p)) == Kind::KtShaker { 4 } else { 3 });
-            self.entity(p).items = items;
-            return;
-        }
-        // RecipeBlock.setPlacedBy：把这张菜谱贴上去
-        if kind(self.get(p)) == Kind::KcRecipe {
-            self.entity(p).items = vec![s.with(1)];
-            return;
-        }
-        // 大缸：BLOCK_ENTITY_DATA 带着缸里的东西
-        if kind(self.get(p)) == Kind::KgVat {
-            let b = self.entity(p);
-            (b.data[0], b.data[1]) = ((s.tag as u16).min(8000), (s.tag >> 16) as u16);
-            return;
-        }
-        // AdvancedRackBlock.setPlacedBy：BLOCK_ENTITY_DATA 里的东西和过滤放回去
-        if kind(self.get(p)) == Kind::KgRack {
-            if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
-                self.entity(p).items = items;
-            }
-            return self.rack_sync(p);
-        }
-        // SeasoningBottleBlock.setPlacedBy：放下去的这一瓶就是第一个
-        if kind(self.get(p)) == Kind::KgBottle {
-            self.entity(p).items = vec![s.with(1), None, None, None];
-            return;
-        }
-        // 森罗烧烤 OilPotBlockMixin.setPlacedBy：连油的种类一起放下
-        if kind(self.get(p)) == Kind::KcOilPot {
-            self.set_oil_type(p, crate::food::kg::oil_type(s.tag));
-            return self.set_oil(p, crate::food::kg::oil_count(s.tag).min(256));
-        }
-        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::furniture::has_entity(kind(self.get(p))) || crate::block_entity::of_state(self.get(p)).is_some()) {
+        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
             self.entity(p).title = s.title;
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {

@@ -1,18 +1,36 @@
-//! 按区块位置留着算过的东西。分片加锁，满了扔掉较早用过的一半（openspec 变更 terrain-features，design.md D2）。
+//! 按区块位置留着算过的东西。分片加锁，满了扔掉最早用过的八分之一（openspec 变更 terrain-features，design.md D2；
+//! 以前扔一半，几个人散开时正要用的也扔了，见 spread-load）。
 
+use crate::generator::Work;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub(super) struct Cache<T> {
     shards: [Mutex<Shard<T>>; SHARDS],
-    /// 每一片留多少个。
-    keep: usize,
+    /// 每一片留多少个；0 = 不留（[`Cache::on`]）。
+    keep: AtomicUsize,
+    /// 一共算过几个（[`Cache::work`]）。
+    made: AtomicU64,
 }
 
 struct Shard<T> {
     map: HashMap<(i32, i32), (u64, Arc<Slot<T>>)>,
     tick: u64,
+}
+
+impl<T> Shard<T> {
+    /// 只留最近用过的 `n` 个。
+    fn shrink(&mut self, n: usize) {
+        let extra = self.map.len().saturating_sub(n);
+        if n == 0 {
+            self.map = HashMap::new();
+        } else if extra > 0 {
+            let mut ticks: Vec<u64> = self.map.values().map(|e| e.0).collect();
+            let cut = *ticks.select_nth_unstable(extra).1;
+            self.map.retain(|_, e| e.0 >= cut);
+        }
+    }
 }
 
 /// 一个位置的东西。
@@ -34,7 +52,40 @@ const SHARDS: usize = 16;
 impl<T> Cache<T> {
     /// 一共留 `keep` 个区块的。
     pub fn new(keep: usize) -> Self {
-        Self { shards: std::array::from_fn(|_| Mutex::new(Shard { map: HashMap::new(), tick: 0 })), keep: keep / SHARDS }
+        Self { shards: std::array::from_fn(|_| Mutex::new(Shard { map: HashMap::new(), tick: 0 })), keep: AtomicUsize::new(keep / SHARDS), made: AtomicU64::new(0) }
+    }
+
+    /// 改成一共留 `keep` 个；改小了马上扔，0 = 全扔掉，以后也不留。
+    pub fn set_keep(&self, keep: usize) {
+        let keep = keep / SHARDS;
+        if self.keep.swap(keep, Ordering::Relaxed) > keep {
+            for s in &self.shards {
+                s.lock().unwrap().shrink(keep);
+            }
+        }
+    }
+
+    /// 现在留不留东西。
+    pub fn on(&self) -> bool {
+        self.keep.load(Ordering::Relaxed) > 0
+    }
+
+    /// 算过几个、现在留着几个、算好的一共占多少字节（`size` 给一个的）。
+    pub fn work(&self, name: &'static str, size: impl Fn(&T) -> usize) -> Work {
+        let (mut held, mut bytes) = (0, 0);
+        for s in &self.shards {
+            let s = s.lock().unwrap();
+            held += s.map.len();
+            bytes += s.map.values().filter_map(|e| e.1.value.get()).map(|v| size(v)).sum::<usize>();
+        }
+        Work { name, made: self.made.load(Ordering::Relaxed), held, bytes }
+    }
+
+    fn made<'a>(&'a self, make: impl FnOnce() -> T + 'a) -> impl FnOnce() -> T + 'a {
+        move || {
+            self.made.fetch_add(1, Ordering::Relaxed);
+            make()
+        }
     }
 
     fn shard(&self, cx: i32, cz: i32) -> std::sync::MutexGuard<'_, Shard<T>> {
@@ -50,11 +101,9 @@ impl<T> Cache<T> {
             e.0 = now;
             e.1.clone()
         } else {
-            if s.map.len() >= self.keep {
-                let mut ticks: Vec<u64> = s.map.values().map(|e| e.0).collect();
-                let mid = ticks.len() / 2;
-                let cut = *ticks.select_nth_unstable(mid).1;
-                s.map.retain(|_, e| e.0 >= cut);
+            let keep = self.keep.load(Ordering::Relaxed);
+            if s.map.len() >= keep {
+                s.shrink(keep - (keep / 8).max(1).min(keep));
             }
             let slot = Arc::new(Slot { value: OnceLock::new(), started: AtomicBool::new(false) });
             s.map.insert((cx, cz), (now, slot.clone()));
@@ -67,7 +116,7 @@ impl<T> Cache<T> {
     /// `make` 里要用别的缓存里还没算的东西时，先在外面用 [`Cache::get_many`] 备好：占着这个位置去等别的位置，
     /// 等这个位置的线程就跟着一起等，几个线程会排成一串（openspec 变更 feature-borders，bench.md）。
     pub fn get(&self, cx: i32, cz: i32, make: impl FnOnce() -> T) -> Arc<T> {
-        self.slot(cx, cz).get(make)
+        self.slot(cx, cz).get(self.made(make))
     }
 
     /// 已经算好的才给：不算，也不等。
@@ -87,10 +136,10 @@ impl<T> Cache<T> {
         let mut out: Vec<Option<Arc<T>>> = slots.iter().map(|s| s.value.get().cloned()).collect();
         for ((slot, &(x, z)), v) in slots.iter().zip(keys).zip(&mut out) {
             if v.is_none() && !slot.started.swap(true, Ordering::Relaxed) {
-                *v = Some(slot.get(|| make(x, z)));
+                *v = Some(slot.get(self.made(|| make(x, z))));
             }
         }
-        slots.iter().zip(keys).zip(out).map(|((slot, &(x, z)), v)| v.unwrap_or_else(|| slot.get(|| make(x, z)))).collect()
+        slots.iter().zip(keys).zip(out).map(|((slot, &(x, z)), v)| v.unwrap_or_else(|| slot.get(self.made(|| make(x, z))))).collect()
     }
 }
 
@@ -158,7 +207,26 @@ mod tests {
         assert_eq!(made.into_inner().unwrap(), [1, 2], "(0, 0) 没有再算一遍");
     }
 
-    /// 满了扔掉一半，最近用过的还在。
+    /// 满了只扔八分之一；改小马上扔，留最近用过的；0 = 全扔掉。
+    #[test]
+    fn keeps_what_it_is_told() {
+        let held = |c: &Cache<i32>| c.work("", |_| 0).held;
+        let cache = Cache::new(16 * 16);
+        // 都落在同一片
+        (0..17).for_each(|i| drop(cache.get(i * 4, 0, || i)));
+        assert_eq!(held(&cache), 15, "放第 17 个之前扔了 2 个");
+        cache.set_keep(16 * 32);
+        (17..34).for_each(|i| drop(cache.get(i * 4, 0, || i)));
+        assert_eq!(held(&cache), 32, "放大以后接着留");
+        cache.set_keep(16 * 4);
+        assert_eq!(held(&cache), 4);
+        (30..34).for_each(|i| assert!(cache.peek(i * 4, 0).is_some(), "第 {i} 个刚用过"));
+        assert_eq!(cache.work("", |_| 7).bytes, 28);
+        cache.set_keep(0);
+        assert_eq!((held(&cache), cache.on()), (0, false));
+    }
+
+    /// 满了扔掉最早的，最近用过的还在。
     #[test]
     fn old_ones_are_dropped() {
         let cache = Cache::new(16 * 8);

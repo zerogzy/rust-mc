@@ -1,4 +1,4 @@
-//! 科技模组（沉浸工程、沉浸原油、通用机械、ComputerCraft）的方块逻辑。
+//! 科技模组（沉浸工程、沉浸原油、通用机械）的方块逻辑。
 //!
 //! 方块、物品、外观由 tools\科技导出\导出.py 写进 tech.bin；这里只管“做什么”。
 //! 多方块（工程师锤成形、拆一块整台还原）在 multiblock.rs；电线和电网在 wire.rs、ie.rs；FE 能量接口在 fe.rs。
@@ -26,7 +26,6 @@ pub mod logic;
 pub mod mif;
 pub mod posts;
 pub mod catwalk;
-pub mod cc;
 pub mod slope;
 pub mod bottling;
 pub mod chunkloader;
@@ -254,8 +253,6 @@ pub enum Tk {
     AutoLube,
     /// 通用机械 + 发电机（mek::Kind）。
     Mek(mek::Kind),
-    /// cc_sable_control 的系统高级电脑（tech::cc）。
-    Computer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,7 +342,6 @@ pub fn tk_named(name: &str) -> Tk {
         "gas_generator" => Tk::GasGen,
         "flarestack" => Tk::Flare,
         "auto_lubricator" => Tk::AutoLube,
-        "system_computer" => Tk::Computer,
         n if n.starts_with("chute_") => Tk::Chute,
         n => mek::kind_named(n).map(Tk::Mek).or_else(|| conveyor::conv_named(n).map(Tk::Conveyor)).unwrap_or(Tk::None),
     }
@@ -400,8 +396,6 @@ pub enum ItemData {
     Mek(Box<mek::storage::Carried>),
     /// 带电的物品里存的焦耳（能量板）。
     Joules(i64),
-    /// CC 电脑、口袋电脑的编号（COMPUTER_ID）、开着没有（ON，口袋电脑用）。
-    Computer { id: u32, on: bool },
 }
 
 static DATA: RwLock<Vec<&'static ItemData>> = RwLock::new(Vec::new());
@@ -431,7 +425,7 @@ pub fn item_data(tag: u32) -> Option<&'static ItemData> {
 
 /// 这件物品的 tag 是 ItemData（线圈、电容）。
 pub fn has_data(name: &str) -> bool {
-    wire::Wire::of_coil(name).is_some() || name.starts_with("capacitor_") || name == "blueprint" || name == "coresample" || name == "windmill" || name.starts_with("conveyor_") || name == "wooden_barrel" || name == "metal_barrel" || name == "sorter" || name == "fluid_sorter" || name == "logic_circuit" || name == "logic_unit" || name == "balloon" || name == "strip_curtain" || name == "survey_result" || name == "gas_generator" || name == "auto_lubricator" || name == "oil_can" || name == "projector" || name == "energy_tablet" || cc::is_computer_item(name) || mek::kind_named(name).is_some()
+    wire::Wire::of_coil(name).is_some() || name.starts_with("capacitor_") || name == "blueprint" || name == "coresample" || name == "windmill" || name.starts_with("conveyor_") || name == "wooden_barrel" || name == "metal_barrel" || name == "sorter" || name == "fluid_sorter" || name == "logic_circuit" || name == "logic_unit" || name == "balloon" || name == "strip_curtain" || name == "survey_result" || name == "gas_generator" || name == "auto_lubricator" || name == "oil_can" || name == "projector" || name == "energy_tablet" || mek::kind_named(name).is_some()
 }
 
 /// 存档用：tag → 文字；文字 → tag。

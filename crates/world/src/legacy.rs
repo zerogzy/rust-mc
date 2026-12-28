@@ -12,10 +12,6 @@ static DATA: &str = include_str!("../data/legacy_ids.tsv");
 pub(crate) const MERGED: &[(&str, &str)] = &[
     // 沉浸工程的铜粒并进原版的（26.3 有铜粒了）
     ("immersiveengineering:nugget_copper", "minecraft:copper_nugget"),
-    // 煎蛋、牛奶瓶归农夫乐事
-    ("kaleidoscope_cookery:fried_egg", "farmersdelight:fried_egg"),
-    ("farmers_dislikes:fried_egg", "farmersdelight:fried_egg"),
-    ("farmers_dislikes:milk_bottle", "farmersdelight:milk_bottle"),
 ];
 
 /// 旧名字 → 完整 id，方块、物品各一张。
@@ -47,11 +43,9 @@ pub(crate) fn ident(table: &HashMap<&'static str, Identifier>, name: &str) -> Id
     }
 }
 
-/// 方块标签的完整名字：带 `:` 的照旧，不带的是原版的；家具模组的 `tuckable` 当初导出时丢了命名空间，补回来
-/// （tools/家具导出/导出.py 把 refurbished_furniture 和 minecraft 两个命名空间的标签按路径合在了一起）。
+/// 方块标签的完整名字：带 `:` 的照旧，不带的是原版的。
 pub(crate) fn tag_ident(t: &str) -> Identifier {
     let full = match t {
-        "tuckable" => Identifier::of("refurbished_furniture", t),
         _ if t.contains(':') => Identifier::parse(t),
         _ => Identifier::of(crate::id::MINECRAFT, t),
     };
@@ -73,13 +67,13 @@ mod tests {
         assert!(r.blocks[..first].iter().all(|b| b.ident.namespace() == crate::id::MINECRAFT && b.ident.path() == b.name));
     }
 
-    /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面（中间夹着一段 betteranimalsplus 的），老模块的从
-    /// farmers_dislikes 的成熟堆肥开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
+    /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面，老模块的从
+    /// 锇矿开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
     /// 生成 legacy_ids.tsv，`ident` 会悄悄给出 `minecraft:<旧名字>`，这里会失败。
     #[test]
     fn non_vanilla_items_have_mod_ids() {
         let r = reg();
-        let first = r.items.iter().position(|i| i.ident.as_str() == "farmers_dislikes:mature_compost").expect("没有 farmers_dislikes:mature_compost");
+        let first = r.items.iter().position(|i| i.ident.as_str() == "mekanism:osmium_ore").expect("没有 mekanism:osmium_ore");
         let bad: Vec<_> = r.items[first..].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).map(|i| i.name).collect();
         assert!(bad.is_empty(), "老模块的物品没在 legacy_ids.tsv 里：{bad:?}");
         assert!(r.items[..first].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).all(|i| i.ident.path() == i.name));
@@ -110,12 +104,9 @@ mod tests {
         let r = reg();
         assert_eq!(r.default_of("minecraft:ie_workbench"), r.default_of("immersiveengineering:workbench"));
         assert!(r.default_of("immersiveengineering:workbench").is_some());
-        let egg = r.item("farmersdelight:fried_egg");
-        assert!(egg.is_some());
-        for a in ["fried_egg", "kaleidoscope_cookery:fried_egg", "farmers_dislikes:fried_egg"] {
-            assert_eq!(r.item(a), egg, "{a}");
-        }
-        assert_eq!(r.item("farmers_dislikes:milk_bottle"), r.item("farmersdelight:milk_bottle"));
+        let lantern = r.item("immersiveengineering:lantern");
+        assert!(lantern.is_some());
+        assert_eq!(r.item("ie_lantern"), lantern);
         assert_eq!(r.item("immersiveengineering:nugget_copper"), r.item("minecraft:copper_nugget"));
         assert!(r.item("copper_nugget").is_some());
     }
@@ -123,9 +114,9 @@ mod tests {
     #[test]
     fn tags_by_full_id() {
         let r = reg();
-        let table = r.default_of("oak_table").unwrap();
-        assert!(r.tag(table, "refurbished_furniture:tuckable"));
-        assert!(!r.tag(table, "tuckable"), "不带命名空间的是 minecraft:tuckable，没有这个标签");
+        let ore = r.default_of("osmium_ore").unwrap();
+        assert!(r.tag(ore, "c:ores"));
+        assert!(!r.tag(ore, "ores"), "不带命名空间的是 minecraft:ores，没有这个标签");
         let log = r.default_of("oak_log").unwrap();
         assert!(r.tag(log, "logs") && r.tag(log, "minecraft:logs") && r.tag(log, ":logs"));
         assert!(r.tag_names(log).all(|t| t.contains(':')));

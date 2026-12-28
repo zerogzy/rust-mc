@@ -35,12 +35,14 @@ $localModules = [ordered]@{
         'vanilla_biomes'        # sim：同上
         'vanilla_features'      # world：原版 jar 里的地形和地物
         'vanilla_features_far'  # world：同上
+        'spread_loading'        # world：同上
         'vanilla_spawn'         # game：原版 jar 里的地形和地物
         'vanilla_structures'    # world：原版 jar 里的地形，加仓库里的结构测试包
         'vanilla_structures_save' # world：同上
         'commands_structure'    # sim：同上
         'commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
         'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
+        'vanilla_saplings'      # sim：原版 jar 里的树
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
@@ -59,6 +61,10 @@ $localModules = [ordered]@{
         'jar_structure_templates' # structure：原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
         'jar_structure_jigsaw'  # structure：同上
         'jar_shaderpack_pilots' # shaderpack：reference/参考光影 下的 Derivative、iterationT（也可以用环境变量 RMC_SHADERPACKS 指定）
+        'jar_shaderpack_verified' # shaderpack：BSL、Complementary 两个光影包（找法见 crates/shaderpack/tests/integration/jar_shaderpack_verified.rs）
+        'jar_carryon'           # carryon：Carry On jar 和原版 jar（找法见 mods/carryon/tests/integration/jar_carryon.rs）
+        'jar_mousetweaks'       # mousetweaks：Mouse Tweaks jar（找法见 mods/mousetweaks/tests/integration/jar_mousetweaks.rs）
+        'jar_verified_files'    # modtest：兼容清单 compat/verified.json 里的全部文件（找法见 crates/modtest/tests/integration/jar_verified_files.rs）
     )
     'integration_mods' = @(
         'jar_factory_mechanics' # sim：run/mods/ 里的 Factory Mechanics jar（只有数据包）
@@ -84,6 +90,7 @@ $localUnit = @(
     'scenario_mod_particles::jar'   # client：原版 jar 里的粒子定义和贴图（读 jar 的测试都以 jar 开头）
     'scenario_mod_fluids::jar_'     # client：原版 jar 里的水贴图
     'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
+    'scenario_vanilla_animal_models::jar_' # client：原版 jar 里的动物贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_world_generator::jar_' # client：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）

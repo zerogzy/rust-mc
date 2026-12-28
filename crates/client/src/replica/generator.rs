@@ -49,12 +49,12 @@ impl Generator {
         true
     }
 
-    /// 收后台建好的，`height` 是服务器说的世界高度。刚好在这一次准备好的返回 true，要告诉服务器。
-    pub fn poll(&mut self, height: Option<LevelHeight>) -> bool {
-        let (State::Building(rx), Some(height)) = (&self.state, height) else { return false };
+    /// 收后台建好的，`height` 是服务器说的世界高度。刚好在这一次有结果的返回建好了没有，要告诉服务器。
+    pub fn poll(&mut self, height: Option<LevelHeight>) -> Option<bool> {
+        let (State::Building(rx), Some(height)) = (&self.state, height) else { return None };
         let built = match rx.try_recv() {
             Ok(built) => built,
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Err("建地形的线程出错了".into()),
         };
         self.state = match built {
@@ -65,7 +65,7 @@ impl Generator {
         if let State::Refused(why) = &self.state {
             eprintln!("不自己生成地形，全由服务器发：{why}");
         }
-        matches!(self.state, State::Ready(_))
+        Some(matches!(self.state, State::Ready(_)))
     }
 
     /// 重新进游戏：从头来。

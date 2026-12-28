@@ -104,14 +104,14 @@ fn block_id_of(name: &str) -> String {
 // content-registry / 老模块的内容挂回原模组 / 被加过前缀的旧名字
 #[test]
 fn 被加过前缀的旧名字() {
-    assert_eq!(item_id_of("cookery_tomato"), "kaleidoscope_cookery:tomato");
+    assert_eq!(item_id_of("ie_lantern"), "immersiveengineering:lantern");
     assert_eq!(block_id_of("ie_workbench"), "immersiveengineering:workbench");
 }
 
 // content-registry / 老模块的内容挂回原模组 / 没加前缀的旧名字
 #[test]
 fn 没加前缀的旧名字() {
-    assert_eq!(item_id_of("tomato"), "farmersdelight:tomato");
+    assert_eq!(item_id_of("crusher"), "immersiveengineering:crusher");
 }
 
 // content-registry / 老模块的内容挂回原模组 / 旧名字一个不少
@@ -226,12 +226,6 @@ fn 旧名字一个不少() {
 #[test]
 fn 圆枝干() {
     assert_eq!(block_id_of("oak_branch"), "rustmc:oak_branch");
-}
-
-// content-registry / 项目自己的内容 / 为农夫琐事补的水瓶
-#[test]
-fn 为农夫琐事补的水瓶() {
-    assert_eq!(item_id_of("water_bottle"), "farmers_dislikes:water_bottle");
 }
 
 // content-registry / 标签按命名空间 / 原版标签

@@ -103,9 +103,12 @@ impl Colors {
         if index & model::FIXED_TINT != 0 {
             return fixed_tint(index);
         }
+        if r.state(id).flag(world::blocks::flag::GRASS_TINT) {
+            return self.grass | GRASS_TINT;
+        }
         let num = |p: &str| r.get(id, p).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         match r.block(id).name {
-            "large_fern" | "tall_grass" | "fern" | "short_grass" | "potted_fern" | "bush" | "short_weeds" | "fern_weeds" | "grass_block" | "sugar_cane" => self.grass | GRASS_TINT,
+            "large_fern" | "tall_grass" | "fern" | "short_grass" | "potted_fern" | "bush" | "grass_block" | "sugar_cane" => self.grass | GRASS_TINT,
             "pink_petals" | "wildflowers" if index > 0 => self.grass | GRASS_TINT,
             "spruce_leaves" => from_argb(-10380959),
             "birch_leaves" => from_argb(-8345771),
@@ -1118,6 +1121,20 @@ pub fn bake(jar: &Jar, extra: &[String]) -> Result<Baked, Error> {
 
 /// 同 [`bake`]，另外给模组流体的画面：按编号（`State::liquid`）给贴图，None = 没登记，写警告、用缺失贴图。
 pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<FluidSprites>) -> Result<Baked, Error> {
+    bake_with(jar, extra, fluids, Foliage::default())
+}
+
+/// 花草树叶要不要活动的画法，默认照原版（openspec 变更 trees-mod，design.md D4）。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Foliage {
+    /// 树叶拼成实心芯加叶片。
+    pub shell: bool,
+    /// 花草会摆、踩得倒。
+    pub sway: bool,
+}
+
+/// 同 [`bake_with_fluids`]，另外给花草树叶的画法。
+pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<FluidSprites>, foliage: Foliage) -> Result<Baked, Error> {
     let r = reg();
     let fluids: Vec<Option<FluidSprites>> = (world::blocks::FIRST_MOD as usize..r.fluids.len()).map(|k| fluids(k as u8)).collect();
     for (d, _) in r.fluids[world::blocks::FIRST_MOD as usize..].iter().zip(&fluids).filter(|(_, f)| f.is_none()) {
@@ -1247,7 +1264,7 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
                     .map(|t| (t.layer, if b.name == "grass_block" { WHITE } else { tint(0) & WHITE })),
             );
             let full = st.flag(flag::COLLISION_FULL);
-            let sway = if sways(b) { 1 + r.is(id, "half", "upper") as u32 } else { 0 };
+            let sway = if foliage.sway && sways(b) {1 + r.is(id, "half", "upper") as u32 } else { 0 };
             let key = (hit, [tint(0), tint(1)], st.light > 0, full, st.special);
             if let Some(&i) = cache.get(&key) {
                 d.which.push(i);
@@ -1384,6 +1401,8 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
     out.quads.extend(branch::quads(&barks));
     looks.push(Look::Branch);
     let mut cards = vec![u32::MAX; r.blocks.len()];
+    let mut far_cubes = vec![None; r.blocks.len()];
+    let mut leaf_tints = vec![0; r.blocks.len()];
     for (i, b) in r.blocks.iter().enumerate() {
         if let Some(w) = branch::of(b.base) {
             for s in b.base..b.base + b.count {
@@ -1392,15 +1411,24 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
         } else if b.is("LeavesBlock")
             && let Look::Cube(c) = &looks[of_state[b.base as usize] as usize]
         {
+            let solid = |f: u32| f & !mflag::CUTOUT | mflag::LEAF;
+            leaf_tints[i] = colors.tint(r, b.base, 0);
+            if !foliage.shell {
+                far_cubes[i] = Some(c.list[0].1.map(|m| {
+                    let near = out.materials[m as usize];
+                    out.material(Material { flags: solid(near.flags), ..near })
+                }));
+                continue;
+            }
             for (_, m) in &c.list {
                 for &m in m {
                     let f = &mut out.materials[m as usize].flags;
-                    *f = *f & !mflag::CUTOUT | mflag::LEAF;
+                    *f = solid(*f);
                 }
             }
             cards[i] = out.quads.len() as u32;
             let l = out.materials[c.list[0].1[2] as usize].base;
-            out.quads.extend(visual::leaf_cards(l, colors.tint(r, b.base, 0)));
+            out.quads.extend(visual::leaf_cards(l, leaf_tints[i]));
         }
     }
     let roofs = roofs(&mut out, &looks, &of_state, &particle);
@@ -1410,19 +1438,12 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
         "grass" => colors.grass,
         _ => v["default"].as_i64().map_or(WHITE, from_argb),
     };
-    // 精妙背包拼好的模型：tintindex 0/1 先烘成记号色，画的时候换成每个背包自己的颜色
-    let marks = |m: &str| {
-        if m.starts_with("block/sophisticated/") && !m.ends_with("_fluid") {
-            [world::backpack::MAIN_MARK, world::backpack::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
-        } else if m == "tavern/block/mixology/signature_cocktail" {
-            // 森罗酒馆特调鸡尾酒：tintindex 0 烘成记号色，画的时候换成调出来的颜色
-            vec![serde_json::json!({ "type": "constant", "value": world::backpack::MAIN_MARK })]
-        } else if m.starts_with("cc/item/pocket_computer_advanced_") {
-            // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
-            vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]
-        } else if m.starts_with("grilling/item/seasoning_") {
-            // 森罗烧烤调料瓶：tintindex 0..15（每样调料两层）烘成记号色，画的时候换成那样调料的颜色
-            (0..16).map(|i| serde_json::json!({ "type": "constant", "value": world::food::SPICE_MARK + i * 0x010001 })).collect()
+    // 模组按内容选的模型：tintindex 先烘成记号色，画的时候换成那件物品自己的颜色
+    let modded: HashSet<&String> = visual::modded().iter().collect();
+    let marks = |m: &String| {
+        if modded.contains(m) {
+            let more = (2..16).map(|i| visual::TINT_MARK + i * 0x010001);
+            [visual::MAIN_MARK, visual::ACCENT_MARK].into_iter().chain(more).map(|c| serde_json::json!({ "type": "constant", "value": c })).collect()
         } else {
             Vec::new()
         }
@@ -1502,6 +1523,9 @@ pub fn bake_with_fluids(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Opti
         skip: visual::skip_table(),
         branches,
         cards,
+        shell: foliage.shell,
+        far_cubes,
+        leaf_tints,
         alts,
         held,
         held_looks,

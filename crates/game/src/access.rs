@@ -22,6 +22,18 @@ pub trait EditWorld: Blocks {
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
     }
+    /// 这一格的群系（`LevelReader.getBiome`）。None = 这个世界按气候带，没有群系。
+    fn biome_at(&self, _p: IVec3) -> Option<world::BiomeKey> {
+        None
+    }
+    /// 这个世界的群系数据；没有群系的世界是 None。
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        None
+    }
+
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> &[world::biome::SpawnBox] {
+        &[]
+    }
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None
     }
@@ -35,6 +47,10 @@ pub trait EditWorld: Blocks {
     /// 这一列哪些区段有会随机变化的方块。
     fn growing(&self, _cx: i32, _cz: i32) -> u128 {
         0
+    }
+    /// 细到每一格的，见 `sim::level::View::growing_cells`。
+    fn growing_cells(&self, _cx: i32, _cz: i32) -> Option<&world::growing::Growing> {
+        None
     }
     /// 这个世界的地形（命令找结构、放结构用）。
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
@@ -76,11 +92,23 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
     }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
+    }
     fn roof(&self, x: i32, z: i32) -> i32 {
         self.0.roof(x, z)
     }
     fn climate(&self, x: i32, z: i32) -> Climate {
         self.0.climate(x, z)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
     }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
@@ -136,6 +164,15 @@ impl EditWorld for Any<'_> {
     fn climate(&self, x: i32, z: i32) -> Climate {
         self.0.climate(x, z)
     }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }
@@ -147,6 +184,9 @@ impl EditWorld for Any<'_> {
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
         self.0.growing(cx, cz)
+    }
+    fn growing_cells(&self, cx: i32, cz: i32) -> Option<&world::growing::Growing> {
+        self.0.growing_cells(cx, cz)
     }
     fn terrain(&self) -> Option<&world::terrain_gen::Terrain> {
         self.0.terrain()
@@ -174,28 +214,4 @@ pub fn edit<R>(w: &mut impl EditWorld, lv: &mut Level, f: impl FnOnce(&mut Edits
     r
 }
 
-/// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
-pub fn weapon(name: &str) -> (f32, f32) {
-    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
-    let k = match mat {
-        "wooden" | "golden" => 0,
-        "stone" | "copper" => 1,
-        "iron" => 2,
-        "diamond" => 3,
-        "netherite" => 4,
-        _ => return (1.0, 4.0),
-    };
-    let f = k as f32;
-    match tool {
-        "sword" => (4.0 + f, 1.6),
-        "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
-            "wooden" | "stone" | "copper" => 0.8,
-            "iron" => 0.9,
-            _ => 1.0,
-        }),
-        "pickaxe" => (2.0 + f, 1.2),
-        "shovel" => (2.5 + f, 1.0),
-        "hoe" => (1.0, (1 + k) as f32),
-        _ => (1.0, 4.0),
-    }
-}
+pub use sim::item::weapon;

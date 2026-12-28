@@ -1,5 +1,5 @@
 # 科技模组 → 引擎用的文件。用法：python -I 导出.py
-# 模组：沉浸工程、沉浸原油、通用机械、通用机械发电机、ComputerCraft（沉浸长杆不要；CC 电缆不要；装备武器不要）。
+# 模组：沉浸工程、沉浸原油、通用机械、通用机械发电机（沉浸长杆不要；装备武器不要）。
 # 方块形状、硬度、物品组件、创造栏来自 tech_facts.json.gz（tools\食物导出\Dump 在 1.21.1 服务端跑出来的）。
 # 写出：
 # - world/data/tech.bin：页签、方块、状态、外形、物品、名字（格式见 world/src/pack.rs）
@@ -20,28 +20,12 @@ OLD = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/纯净版/1
 NEO = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/测试服/libraries/net/neoforged/neoforge/21.1.266-rewrite/neoforge-21.1.266-rewrite-universal.jar")
 # (命名空间, 资源前缀, 类名前缀, jar)
 MODS = [("immersiveengineering", "ie", "Ie", "ImmersiveEngineering-1.21.1-*.jar"), ("immersivepetroleum", "ip", "Ip", "*ImmersivePetroleum-1.21.1-*.jar"),
-        ("mekanism", "mek", "Mk", "*Mekanism-1.21.1-*.jar"), ("mekanismgenerators", "mekgen", "Mg", "*MekanismGenerators-1.21.1-*.jar"),
-        ("computercraft", "cc", "Cc", "cc-tweaked-1.21.1-*.jar"), ("cc_system_devices", "ccs", "Cs", "cc_sable_control-*.jar")]
+        ("mekanism", "mek", "Mk", "*Mekanism-1.21.1-*.jar"), ("mekanismgenerators", "mekgen", "Mg", "*MekanismGenerators-1.21.1-*.jar")]
 SHORT = {ns: s for ns, s, _, _ in MODS}
 CLS = {ns: c for ns, _, c, _ in MODS}
 JARS = {ns: zipfile.ZipFile(sorted(glob.glob(f"{MODDIR}/{pat}"), key=len)[0]) for ns, _, _, pat in MODS}
 NAMESETS = {ns: set(z.namelist()) for ns, z in JARS.items()}
 facts = json.load(gzip.open("tech_facts.json.gz", "rt", encoding="utf-8"))
-# 用户 2026-12-21：CC 不要 CC:Tweaked 的方块，要自己写的 cc_sable_control（里面的 cc_system_devices）：
-# 只有 系统高级电脑（ComputerBlock，高级电脑的模型，金属声、硬度 2、一组 1 个）和 系统高级口袋电脑（PocketComputerItem 高级）。
-# CC:Tweaked 的 jar 只拿模型、贴图、文字、rom。dump 里没有这个模组，照高级电脑 / 高级口袋电脑的事实抄一份改名。
-def _clone(src, new, **kw):
-    import copy
-    x = copy.deepcopy(src); x["id"] = new; x.update(kw); return x
-_cb = next(b for b in facts["blocks"] if b["id"] == "computercraft:computer_advanced")
-_ci = next(i for i in facts["items"] if i["id"] == "computercraft:computer_advanced")
-_cp = next(i for i in facts["items"] if i["id"] == "computercraft:pocket_computer_advanced")
-_sys_b = _clone(_cb, "cc_system_devices:system_computer", sound="minecraft:powered_rail", block_entity="cc_system_devices:system_computer", item="cc_system_devices:system_computer")
-_sys_i = _clone(_ci, "cc_system_devices:system_computer", block="cc_system_devices:system_computer"); _sys_i["components"]["minecraft:max_stack_size"] = 1
-facts["blocks"].append(_sys_b)
-facts["items"] += [_sys_i, _clone(_cp, "cc_system_devices:system_pocket_computer")]
-facts["tabs"].append({"id": "cc_system_devices:main", "title": "itemGroup.cc_system_devices", "icon": "cc_system_devices:system_pocket_computer",
-                      "items": [{"id": "cc_system_devices:system_computer"}, {"id": "cc_system_devices:system_pocket_computer"}]})
 have_lines = [l.split() for l in open("现有名字.txt", encoding="utf-8")]
 have_blocks = {n for k, n in have_lines if k == "b"}
 have_items = {n for k, n in have_lines if k == "i"}
@@ -1424,11 +1408,6 @@ for name, keep in [("ie/dyn/windmill", lambda g: g == "base")] + [(f"ie/dyn/wind
 qs, tex = obj_model(mod_json("immersiveengineering:dynamic/watermill"))
 write_model("ie/dyn/watermill", {"parent": "block/block", "textures": tex | {"particle": tex.get("particle", "block/iron_block")}, "quads": quads_json(qs)})
 DYN_MODELS.append("ie/dyn/watermill")
-# CC 口袋电脑开着、光标闪的样子（PocketComputerItem 的 computercraft:state 1 / 2；第三层灯，没升级时染成 Colour.BLACK）
-for _st in ("on", "blinking"):
-    _j = mod_json(f"computercraft:item/pocket_computer_advanced_{_st}")
-    write_model(f"cc/item/pocket_computer_advanced_{_st}", {"parent": "item/generated", "textures": {k: texture(v) for k, v in _j["textures"].items()}})
-    DYN_MODELS.append(f"cc/item/pocket_computer_advanced_{_st}")
 # 机器的动的部分（各 *Renderer 的 DynamicModel）：整个一块的，和按组显示的（IEProperties.VisibilityList）
 for dn in ["crusher_barrel_left", "crusher_barrel_right", "sawmill_blade", "diesel_gen_fan", "metal_press_piston", "mixer_agitator", "squeezer_piston", "blastfurnace_preheater_fan"]:
     qs, tex = obj_model(mod_json(f"immersiveengineering:dynamic/{dn}"))
@@ -1777,13 +1756,13 @@ def cls_chain(classes, ns):
         if re.search(r"\$\d+$", short): continue
         short = short.split("$")[-1]
         if c.startswith("net.minecraft."): short = {"BushBlock": "VegetationBlock", "FarmBlock": "FarmlandBlock"}.get(short, short)
-        own = next((CLS[n] for n, pre in (("immersiveengineering", "blusunrize."), ("immersivepetroleum", "flaxbeard."), ("mekanismgenerators", "mekanism.generators."), ("mekanism", "mekanism."), ("computercraft", "dan200.")) if c.startswith(pre)), CLS.get(ns, "Md"))
+        own = next((CLS[n] for n, pre in (("immersiveengineering", "blusunrize."), ("immersivepetroleum", "flaxbeard."), ("mekanismgenerators", "mekanism.generators."), ("mekanism", "mekanism.")) if c.startswith(pre)), CLS.get(ns, "Md"))
         out.append(short if c.startswith("net.minecraft.") else own + short)
     return ">".join(out)
 out = bytearray()
 def w(f, *a): out.extend(struct.pack("<" + f, *a))
 def s(t): t = t.encode(); w("H", len(t)); out.extend(t)
-tabs = [t for t in facts["tabs"] if t["id"].split(":")[0] in SHORT and t["id"] != "computercraft:tab"]
+tabs = [t for t in facts["tabs"] if t["id"].split(":")[0] in SHORT]
 tabs.sort(key=lambda t: list(SHORT).index(t["id"].split(":")[0]))
 w("B", len(tabs))
 for t in tabs:
@@ -1976,13 +1955,6 @@ rules["shaped"] += [
     [3, [_A, _I, _A, _I, "", _I, _A, _I, _A], _M("ultimate_fluid_tank"), 1, "misc", ""],
     [3, [_A, _M("energy_tablet"), _A, "#c:gems/diamond", _M("steel_casing"), "#c:gems/diamond", _A, _M("energy_tablet"), _A], _M("ultimate_energy_cube"), 1, "misc", ""],
 ]
-# 系统电脑：模组没给配方，照 CC 的高级电脑 / 高级口袋电脑（金锭围红石 + 玻璃板；金锭围金苹果 + 玻璃板）
-for _t in ("#c:ingots/gold", "#c:glass_panes", "#c:dusts/redstone"): needt[_t[1:]] = itags[_t[1:]]
-_G, _P = "#c:ingots/gold", "#c:glass_panes"
-rules["shaped"] += [
-    [3, [_G, _G, _G, _G, "#c:dusts/redstone", _G, _G, _P, _G], NAME["cc_system_devices:system_computer"], 1, "redstone", ""],
-    [3, [_G, _G, _G, _G, "golden_apple", _G, _G, _P, _G], NAME["cc_system_devices:system_pocket_computer"], 1, "redstone", ""],
-]
 # 高炉配方：咱们的高炉照熔炉配方挑着烧，这里只补熔炉没有的
 have_smelt = {x[0] for x in rules["smelt"]}
 rules["smelt"] += [x for x in rules.pop("blast") if x[0] not in have_smelt]
@@ -2083,7 +2055,7 @@ for ns, z in JARS.items():
 rules["fuel"] = fuel
 rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in items if i.get("remainder") and our(i["remainder"]) in all_items}
 old_tags = set()
-for f in ("rules", "mob_rules", "gun_rules", "furniture_rules", "backpack_rules", "warborn_rules", "food_rules"):
+for f in ("rules", "mob_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
 
 # 模组配方：物品 id 换成咱们的名字；标签留着（# 开头），用到的标签一起导出

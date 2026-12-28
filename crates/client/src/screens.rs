@@ -11,7 +11,7 @@ use crate::gui::modgfx::ModGfx;
 use crate::gui::modui;
 use modapi::client::event::*;
 use modapi::client::key::{KeyInput, Mods};
-use modapi::client::screen::{Screen, ScreenCmd, ScreenCtx, Widget, WidgetKind};
+use modapi::client::screen::{InventoryKey, Screen, ScreenCmd, ScreenCtx, Widget, WidgetKind};
 use std::collections::VecDeque;
 
 /// 一个内置界面：名字，加一个区分用的数（菜单的页栈深度、容器的位置）。
@@ -35,6 +35,8 @@ pub enum Input<'a> {
     KeyUp(i32),
     /// 输入法打出来的字。
     Text(&'a str),
+    /// 输入法正在拼的字。
+    Preedit(&'a str),
 }
 
 const ESCAPE: i32 = 41;
@@ -58,7 +60,7 @@ pub fn builtin_handled(input: &Input, on_widget: bool, wheel_used: bool, typing:
     match input {
         Input::Down(_) | Input::Up(_) => on_widget,
         Input::Wheel(_) => wheel_used,
-        Input::Move(..) => false,
+        Input::Move(..) | Input::Preedit(_) => false,
         _ => typing || changed,
     }
 }
@@ -90,6 +92,12 @@ pub struct Ui {
     drag: (f64, f64),
     /// 要放几次点击声。
     pub clicks: u32,
+    /// 模组要打开物品栏旁边的面板，调用方取走。
+    pub side_panel: bool,
+    /// 剪贴板里的字，调用方在 Ctrl+V 之前填。
+    pub clipboard: Option<String>,
+    /// 这次按键绑着物品栏的哪个动作，进来以前客户端填。
+    pub inventory_key: Option<InventoryKey>,
     queue: VecDeque<ScreenCmd>,
     /// 打开事件里换成的模组界面，等内置界面关掉以后打开。
     replacement: Option<Box<dyn Screen>>,
@@ -179,6 +187,7 @@ impl Ui {
                     self.push(bus, g, s);
                     fresh = true;
                 }
+                ScreenCmd::OpenSidePanel => self.side_panel = true,
                 ScreenCmd::Close if self.modal() => {
                     self.pop(bus, g);
                     fresh = true;
@@ -257,7 +266,7 @@ impl Ui {
         if let Some(o) = self.stack.last_mut() {
             o.focus = None;
             if go {
-                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens() });
+                o.screen.init(&mut ScreenCtx { width, height, widgets: &mut widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), inventory_key: None, clipboard: &mut || None });
             }
         }
         bus.fire::<ScreenInitPost>(&mut InitPost { screen, widgets: &mut widgets });
@@ -346,7 +355,9 @@ impl Ui {
             }
             Input::Key { code, text, repeat } => {
                 let key = KeyInput { key: code, mods, repeat };
-                if bus.fire::<KeyPressedPre>(&mut ScreenKey::new(screen, key)) {
+                let mut ev = ScreenKey::new(screen, key);
+                ev.clipboard = self.clipboard.as_deref();
+                if bus.fire::<KeyPressedPre>(&mut ev) {
                     return true;
                 }
                 if modal && !self.key(bus, g, &key) {
@@ -367,6 +378,12 @@ impl Ui {
                 modal
             }
             Input::Text(t) => self.typed(bus, screen, t, typing) || modal,
+            Input::Preedit(t) => {
+                if let Some(o) = self.stack.last_mut() {
+                    o.screen.preedit(t);
+                }
+                modal
+            }
         }
     }
 
@@ -406,10 +423,11 @@ impl Ui {
         }
         if key.key == TAB {
             let usable: Vec<usize> = (0..o.widgets.len()).filter(|&i| o.widgets[i].active && !matches!(o.widgets[i].kind, WidgetKind::Label)).collect();
-            if usable.is_empty() {
-                return false;
-            }
             let n = usable.len();
+            // 没有控件的界面自己管 Tab
+            if n == 0 {
+                return Self::give_key((&self.clipboard, self.inventory_key), o, bus, g, key, (width, height));
+            }
             let at = o.focus.and_then(|f| usable.iter().position(|&i| i == f));
             let next = match (at, key.mods.shift) {
                 (None, false) => 0,
@@ -420,8 +438,22 @@ impl Ui {
             o.focus = Some(usable[next]);
             return true;
         }
+        Self::give_key((&self.clipboard, self.inventory_key), o, bus, g, key, (width, height))
+    }
+
+    fn give_key((clipboard, inventory_key): (&Option<String>, Option<InventoryKey>), o: &mut Open, bus: &ClientBus, g: &mut Gui, key: &KeyInput, (width, height): (i32, i32)) -> bool {
         let Open { screen, widgets, .. } = o;
-        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens() })
+        screen.key_pressed(key, &mut ScreenCtx { width, height, widgets, font_width: &mut |s| g.text_width(s) as i32, screens: bus.screens(), inventory_key, clipboard: &mut || clipboard.clone() })
+    }
+
+    /// 模组界面正在打字的输入框在哪。
+    pub fn text_field(&self) -> Option<[f32; 4]> {
+        self.stack.last()?.screen.text_field().map(|r| r.map(|v| v as f32))
+    }
+
+    /// 鼠标底下是模组界面里能点的东西。
+    pub fn pointing(&self) -> bool {
+        self.stack.last().is_some_and(|o| o.screen.pointing())
     }
 
     fn widgets_mut(&mut self) -> &mut Vec<Widget> {
@@ -471,6 +503,7 @@ impl Ui {
                 bus.fire::<KeyReleasedPost>(&mut ScreenKey::new(screen, KeyInput::new(code, mods)));
             }
             Input::Text(t) => self.typed_post(bus, screen, t),
+            Input::Preedit(_) => {}
         }
     }
 
@@ -501,13 +534,22 @@ impl Ui {
         self.fire_render::<ScreenRenderPost>(bus, g, cv, pt);
     }
 
+    /// 模组界面里立体的东西。
+    pub fn render_models(&mut self, g: &mut dyn modapi::client::models::ModelCanvas, width: f32, height: f32) {
+        if let Some(o) = self.stack.last_mut() {
+            o.screen.render_models(g, width, height);
+        }
+    }
+
     /// 画模组界面（底纹、控件、它自己画的），或者内置界面上加的控件。
     pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, in_world: bool, pt: f32) {
         let Some(o) = self.stack.last_mut() else {
             modui::draw_all(g, cv, &self.extra, None);
             return;
         };
-        modui::background(g, cv, in_world);
+        if !o.screen.draws_background() {
+            modui::background(g, cv, in_world);
+        }
         modui::draw_all(g, cv, &o.widgets, o.focus);
         let (mx, my) = (g.mouse.0 as i32, g.mouse.1 as i32);
         o.screen.render(&mut ModGfx::new(g, cv), mx, my, pt);

@@ -5,8 +5,8 @@ use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
 use sim::hooks::command::Text;
-use sim::hooks::{Actor, Cancel, Cmd, Event};
-use sim::item::Stack;
+use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
+use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level};
 use sim::player::Player;
 
@@ -18,12 +18,36 @@ pub fn actor<'a>(p: &'a Player, inv: &Inventory) -> Actor<'a> {
 /// 在 client 触发一个事件（第 1 层）。交出的命令放进 `lv.events`（`Event::Cmd`），这一刻里由 `drain` 执行。
 /// 返回事件是不是被取消了。
 pub fn fire<E: Event>(lv: &mut Level, w: &impl EditWorld, ev: &mut E::Of<'_>) -> bool {
+    fire_near::<E>(lv, w, None, ev)
+}
+
+/// 同 [`fire`]，处理器还能看世界里的生物（carryon-logic design.md D1）。
+pub fn fire_near<E: Event>(lv: &mut Level, w: &impl EditWorld, mobs: Option<&sim::mob::Mobs>, ev: &mut E::Of<'_>) -> bool {
     if !lv.hooks.has::<E>() {
         return false;
     }
-    let cmds = lv.fire::<E>(&Sight(w), ev);
+    let cmds = lv.fire_near::<E>(&Sight(w), mobs, ev);
     lv.events.extend(cmds.into_iter().map(Ev::Cmd));
     ev.cancelled()
+}
+
+/// 把刚触发的事件交出的 [`Cmd::Edit`] 当场做掉：打人、挖方块之前换手上的东西，要赶在算伤害、算速度之前
+/// （NeoForge 的处理器本来就是当场改；sophisticatedbackpacks-mod design.md D4）。`from` 是触发之前 `lv.events` 有几条，
+/// 别的命令照旧等 `drain`。
+pub fn edits_now(from: usize, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
+    if !lv.events[from.min(lv.events.len())..].iter().any(|e| matches!(e, Ev::Cmd(Cmd::Edit(_)))) {
+        return;
+    }
+    let mut now = Vec::new();
+    for e in lv.events.split_off(from) {
+        match e {
+            Ev::Cmd(c @ Cmd::Edit(_)) => now.push(c),
+            e => lv.events.push(e),
+        }
+    }
+    let mut note = None;
+    apply(now, p, inv, w, lv, &mut note);
+    lv.events.extend(note.map(|m| Ev::Cmd(Cmd::Overlay(m))));
 }
 
 /// 按顺序执行命令：方块命令（换方块、拆方块、扔物品）交给 `Edits::run`，玩家命令改玩家、物品栏和快捷栏上方的提示。
@@ -54,6 +78,10 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 p.hurt_in(&Sight(&*w), sim::vitals::Cause::Magic, d);
                 settle_death(p, inv, lv);
             }
+            Cmd::Hurt { cause, amount } if amount > 0.0 => {
+                p.hurt_in(&Sight(&*w), cause, amount);
+                settle_death(p, inv, lv);
+            }
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
             Cmd::Message(m) => *note = Some(Text::Literal(m)),
@@ -71,13 +99,21 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
             // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做
-            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_)) => lv.asks.push(c),
+            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_) | Cmd::EditMobs(_)) => lv.asks.push(c),
             Cmd::SetHealth(h) => p.vitals.health = h.clamp(0.0, p.vitals.max_health()),
+            Cmd::SetSaturation(s) => p.vitals.saturation = s.clamp(0.0, p.vitals.food as f32),
             Cmd::Eat { food, saturation } => {
                 let v = &mut p.vitals;
                 v.food = v.food.saturating_add(food).clamp(0, 20);
                 v.saturation = (v.saturation + food as f32 * saturation * 2.0).clamp(0.0, v.food as f32);
             }
+            Cmd::Consume(s) => {
+                if let Some(f) = sim::vitals::food(s.name()) {
+                    p.consume(s.name(), &f);
+                }
+            }
+            Cmd::Hide(on) => p.hidden = on,
+            Cmd::Exhaust(n) => p.tire(n),
             Cmd::ClearFire => p.vitals.fire = p.vitals.fire.min(0),
             Cmd::RemoveAllEffects => {
                 let all: Vec<_> = p.vitals.effects.iter().map(|e| e.0).collect();
@@ -100,14 +136,47 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                     *s = stack.filter(|s| s.count > 0);
                 }
             }
-            Cmd::LegacyCarryClear => inv.carry = None,
-            Cmd::LegacyCarryPlace => inv.carry_place = inv.carry.is_some(),
+            Cmd::PlaceBlock { pos, state, entity, hit, sneaking, then, or_else } => {
+                let done = edit(w, lv, |e| e.place_with(pos, state, entity.as_deref(), &hit, sneaking, &actor(p, inv)));
+                apply(if done { then } else { or_else }, p, inv, w, lv, note);
+            }
+            Cmd::Edit(step) => {
+                let mut items = items_of(inv);
+                let (next, open) = edit(w, lv, |edits| {
+                    let mut cx = EditCx { edits, player: p, items: &mut items, cmds: Vec::new() };
+                    step.run(&mut cx);
+                    let next = cx.cmds;
+                    (next, edits.take_open())
+                });
+                lv.open = open.or(lv.open);
+                put_items(inv, items);
+                apply(next, p, inv, w, lv, note);
+            }
             _ => {}
         }
     }
     if !blocks.is_empty() {
         edit(w, lv, |e| e.run(blocks));
     }
+    inv.hands = lv.hooks.hands(&p.attachments);
+}
+
+/// 物品栏拿给模组改的那一份。
+pub fn items_of(inv: &Inventory) -> PlayerItems {
+    PlayerItems {
+        armor: inv.armor,
+        carried: inv.carried,
+        extra: inv.extra.clone(),
+        hands_busy: inv.hands.busy,
+        ..PlayerItems::new(&inv.items, inv.offhand, inv.selected)
+    }
+}
+
+/// 改完写回来。
+pub(crate) fn put_items(inv: &mut Inventory, items: PlayerItems) {
+    inv.items.copy_from_slice(&items.slots[..36]);
+    inv.offhand = items.slots[PlayerItems::OFFHAND];
+    (inv.armor, inv.carried, inv.extra) = (items.armor, items.carried, items.extra);
 }
 
 /// `SpawnAtPlayer` 最多拆成几个掉落物（每个最多 255 个）；规则里写了离谱的数量时不卡死（vanilla-parity design.md D4）。
@@ -135,7 +204,7 @@ pub fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mu
     }
 }
 
-/// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、饰品格）取出来，
+/// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、模组加的格子）取出来，
 /// 每一叠交一个 `Event::Scatter` 掉出去，并记下"掉过了"（照 26.3 `ServerPlayer.die` 当场 `dropAllDeathLoot`，
 /// openspec 变更 vanilla-parity 的 design.md D3）。活着或已经掉过时什么也不做。旁观者不掉（`die` 里 `!isSpectator()`）。
 pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
@@ -149,7 +218,7 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
     }
     let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
     // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
-    let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots);
+    let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots);
     for stack in all.filter_map(Option::take) {
         lv.events.push(Ev::Scatter { pos, stack });
     }
@@ -180,24 +249,29 @@ pub fn drain(p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &m
 /// 玩家每刻事件：每刻触发一次，死着、睡着时也照常触发（26.3 `ServerPlayer.doTick` 每刻都调 `Player.tick()`，
 /// vanilla-parity design.md D2），交出的命令当场执行。`n` 是游戏刻。
 pub fn player_tick(n: u64, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
+    player_tick_near(n, None, p, inv, w, lv, note);
+}
+
+/// 同 [`player_tick`]，处理器还能看世界里的生物（carryon-logic design.md D1）。
+pub fn player_tick_near(n: u64, mobs: Option<&sim::mob::Mobs>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     if !lv.hooks.has::<sim::hooks::PlayerTick>() {
         return;
     }
     let cmds = {
         let who = actor(p, inv);
         let mut ev = sim::hooks::PlayerTick { actor: &who, tick: n };
-        lv.fire::<sim::hooks::PlayerTick>(&Sight(&*w), &mut ev)
+        lv.fire_near::<sim::hooks::PlayerTick>(&Sight(&*w), mobs, &mut ev)
     };
     apply(cmds, p, inv, w, lv, note);
 }
 
-/// 右键实体事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
-pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, target: &sim::mob::Mob) -> bool {
+/// 右键第 `i` 只生物的事件（design.md D2、D4）：没人订阅时不建事件、返回 false。返回事件是不是被取消了；交出的命令进 `lv.events`。
+pub fn entity_interact(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, mobs: &sim::mob::Mobs, i: usize) -> bool {
     if !lv.hooks.has::<sim::hooks::EntityInteract>() {
         return false;
     }
     let who = actor(p, inv);
-    fire::<sim::hooks::EntityInteract>(lv, w, &mut sim::hooks::EntityInteract { actor: &who, target, cancel: false })
+    fire_near::<sim::hooks::EntityInteract>(lv, w, Some(mobs), &mut sim::hooks::EntityInteract { actor: &who, target: &mobs.list[i], cancel: false })
 }
 
 /// 挖掘速度事件（design.md D5）：`speed` 是算上工具、效果、水下、离地以后的速度。返回处理器给的新速度；取消了是 None
@@ -260,16 +334,36 @@ impl crate::Game {
         if !cmds.is_empty() {
             apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
+        self.answer(w);
         self.lv.hooks.address_replies(sender);
     }
 }
 
-/// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup`。调用方先判过有人订阅。
-pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: Stack) -> sim::hooks::TriState {
+/// 捡起之前的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Pre`）：返回处理器定的 `can_pickup` 和它拿剩下几个。
+/// 调用方先判过有人订阅。
+pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: Stack, pickup_delay: u32) -> (sim::hooks::TriState, u8) {
     let who = actor(p, inv);
-    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack, can_pickup: sim::hooks::TriState::Default };
+    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack, pickup_delay, can_pickup: sim::hooks::TriState::Default };
     fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
-    ev.can_pickup
+    (ev.can_pickup, ev.stack.count.min(stack.count))
+}
+
+/// 捡东西之前问模组要不要拿附近的（[`sim::hooks::NearbyItems`]）。
+pub fn nearby_items(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory) {
+    use sim::hooks::{NearItem, NearbyItems};
+    if !lv.hooks.has::<NearbyItems>() {
+        return;
+    }
+    let near = |it: &&mut crate::drops::ItemEntity| {
+        it.stack.count > 0 && it.picked.is_none() && !it.no_magnet && (it.pos - p.pos).abs().max_element() <= NearbyItems::REACH
+    };
+    let list = items.list.iter_mut().filter(near).map(|it| NearItem { pos: it.pos, stack: it.stack }).collect();
+    let who = actor(p, inv);
+    let mut ev = NearbyItems { actor: &who, items: list };
+    fire::<NearbyItems>(lv, w, &mut ev);
+    for (it, left) in items.list.iter_mut().filter(near).zip(ev.items) {
+        it.stack.count = left.stack.count.min(it.stack.count);
+    }
 }
 
 /// 捡到以后的事件（design.md D7，NeoForge `ItemEntityPickupEvent.Post`）：`current_stack` 是地上剩下的（全捡完时数量 0）。
@@ -293,6 +387,18 @@ pub fn toss(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Player, i
     }
     items.throw(p, stack);
     true
+}
+
+/// 吃完、喝完以后（farmers-dislikes-mod design.md D4）：有人订阅就触发 `UseItemFinish`，返回手里最后是什么。
+/// 处理器交出的命令进 `lv.events`，下一次 `drain` 执行。
+pub fn use_item_finish(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, item: Stack, result_stack: Slot) -> Slot {
+    if !lv.hooks.has::<sim::hooks::UseItemFinish>() {
+        return result_stack;
+    }
+    let who = actor(p, inv);
+    let mut ev = sim::hooks::UseItemFinish { actor: &who, item, result_stack };
+    fire::<sim::hooks::UseItemFinish>(lv, w, &mut ev);
+    ev.result_stack
 }
 
 /// 丢弃键：从主手拿出最多 `n` 个，经 [`toss`] 丢出去。主手是空的返回 false（调用方拿到 true 才挥手）。

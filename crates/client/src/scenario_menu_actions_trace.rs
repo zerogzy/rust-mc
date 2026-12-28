@@ -4,12 +4,11 @@
 //! 改点击规则的代码前后各写一份记录，逐行比就知道行为变没变：环境变量 `RMC_TRACE_OUT` 给一个目录，就把记录写进去。
 //! 双击看真实时间（250 毫秒内），机器卡住正好落在两下中间时会不一样，重跑一次。
 
-use crate::backpack::{self, Where};
 use crate::game::Game;
 use crate::gui::Gui;
-use crate::gui::jei::recipes::Place;
+use modapi::client::recipe_view::Place;
 use crate::gui::screen::{Action, Screen, SlotKey, SlotRef, Tab};
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::interact::{EditWorld, edit};
 use crate::testkit::Flat;
 use ::game::menu::{Port, UiAct};
@@ -69,8 +68,7 @@ impl Table {
     fn new(creative: bool) -> Self {
         let mode = if creative { GameMode::Creative } else { GameMode::Survival };
         let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
-        g.inv = Default::default();
-        g.guns = crate::curio::gun_fits;
+        g.inv = crate::testkit::curios_inv();
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = GUI;
         Self { g, w: Flat::default(), gui, out: Vec::new(), sounds: Vec::new(), seen: Seen::default(), creative }
@@ -91,7 +89,7 @@ impl Table {
     /// 记一行，丢出去的从地上清掉。
     fn log(&mut self, what: &str, more: &str) {
         let i = &self.g.inv;
-        let mut s = format!("{what}\n 手上 {:?} 物品栏 {:?} 盔甲 {:?} 副手 {:?} 饰品 {:?} {:?} 合成格 {:?}", i.carried, i.items, i.armor, i.offhand, i.curios.slots, i.curios.hidden, i.craft);
+        let mut s = format!("{what}\n 手上 {:?} 物品栏 {:?} 盔甲 {:?} 副手 {:?} 饰品 {:?} {:?} 合成格 {:?}", i.carried, i.items, i.armor, i.offhand, i.extra.slots, i.extra.hidden, i.craft);
         let _ = write!(s, "\n 方块 {:?}", self.g.lv.entities.get(&AT));
         let drops: Vec<Stack> = self.g.drops.list.drain(..).map(|e| e.stack).collect();
         self.seen.thrown += drops.len() as u32;
@@ -195,7 +193,10 @@ impl Table {
                                 self.g.inv.items[9 + k] = Stack::new(ids[d.below(ids.len())], 1).with(1 + d.below(16) as u8);
                             }
                         }
-                        self.screen(sc, |sc, _, inv| sc.jei_place(inv, p, shift));
+                        self.screen(sc, |sc, _, inv| match p {
+                            Place::Recipe(r) => sc.place_recipe(inv, r, shift),
+                            Place::Fuel(i) => sc.add_fuel(inv, i, shift),
+                        });
                     }
                 }
                 85..=87 => self.screen(sc, |sc, _, _| {
@@ -220,15 +221,12 @@ impl Table {
                     let all = Tab::all();
                     sc.tab = all[d.below(all.len())];
                 }
-                _ => {
-                    crate::kgrack::CAPS.store(shift, std::sync::atomic::Ordering::Relaxed);
-                }
+                _ => {}
             }
             let shown = sc.under(&self.g.inv, x, y);
             let result = sc.test_slot_of(SlotRef::Result).map(|i| sc.test_slot_center(i)).and_then(|(x, y)| sc.under(&self.g.inv, x, y));
             self.log(&format!("{name} {n} {what} {x},{y} {b} {shift}"), &format!("指着 {shown:?} 结果 {result:?}"));
         }
-        crate::kgrack::CAPS.store(false, std::sync::atomic::Ordering::Relaxed);
         sc.close(&mut Port::new(&mut self.g, &mut self.w));
         self.actions(sc);
         self.log(&format!("{name} 关"), "");
@@ -273,8 +271,8 @@ impl Table {
 fn pool() -> Vec<BlockId> {
     let all: Vec<BlockId> = Tab::all().into_iter().flat_map(|t| t.items()).collect();
     let common = [
-        "coal", "oak_log", "oak_planks", "stone", "iron_ore", "bucket", "water_bucket", "iron_ingot", "wheat_seeds", "beef", "apple", "elytra", "iron_pickaxe", "stick", "shulker_box", "transmutation_lunch_bag", "toolbox", "graphite_electrode", "blueprint",
-        "logic_circuit", "circuit_board", "electron_tube", "paper", "bowl", "copper_ingot", "sand", "diamond", "backpack", "red_dye",
+        "coal", "oak_log", "oak_planks", "stone", "iron_ore", "bucket", "water_bucket", "iron_ingot", "wheat_seeds", "beef", "apple", "elytra", "iron_pickaxe", "stick", "shulker_box", "toolbox", "graphite_electrode", "blueprint",
+        "logic_circuit", "circuit_board", "electron_tube", "paper", "bowl", "copper_ingot", "sand", "diamond", "red_dye",
     ];
     let mut v: Vec<BlockId> = common.iter().filter_map(|n| reg().item(n)).collect();
     assert!(v.len() > 22, "前提：常用的东西大多要有，只有 {}", v.len());
@@ -305,13 +303,13 @@ fn blocks(pool: &[BlockId]) -> (Vec<String>, Seen, Vec<String>) {
         let big = sim::level::kind(id) == sim::level::Kind::IeMultiblock;
         let Some(m) = (if big { Some(Menu::Device(AT)) } else { t.open() }) else { continue };
         let at = m.pos();
-        if matches!(m, Menu::Pack(_)) || at != AT {
+        if at != AT {
             continue;
         }
         let books = [[d.chance(30), false]; 4];
         let Some(mut sc) = Screen::try_block(m, id, &t.g.lv, GUI, &books) else { continue };
         t.g.menu = sc.c.clone();
-        if !matches!(m, Menu::Chest(..) | Menu::Ender(_) | Menu::Furnace(_) | Menu::Craft(_) | Menu::Cutter(_) | Menu::Hopper(_) | Menu::Dispenser(_) | Menu::Crafter(_) | Menu::Anvil(_) | Menu::Cage(_) | Menu::Device(_) | Menu::Mod(..)) {
+        if !matches!(m, Menu::Chest(..) | Menu::Ender(_) | Menu::Furnace(_) | Menu::Craft(_) | Menu::Cutter(_) | Menu::Hopper(_) | Menu::Dispenser(_) | Menu::Crafter(_) | Menu::Anvil(_) | Menu::Device(_) | Menu::Mod(..)) {
             continue;
         }
         opened.push(b.name.to_string());
@@ -325,102 +323,11 @@ fn own(creative: bool, pool: &[BlockId]) -> (Vec<String>, Seen) {
     let mut t = Table::new(creative);
     let mut d = Dice(if creative { 7003 } else { 7002 });
     for k in 0..12 {
-        let mut sc = Screen::open(creative, Tab::Inventory, GUI, &[[k % 3 == 0, false]; 4]);
+        let mut sc = Screen::open_with(crate::testkit::curios(), creative, Tab::Inventory, GUI, &[[k % 3 == 0, false]; 4]);
         t.g.menu = sc.c.clone();
         t.play(&mut d, &mut sc, "own", 120, pool);
     }
     finish(t, if creative { "creative" } else { "own" })
-}
-
-/// 精妙背包：塞满升级，乱点整个界面。
-fn packs() -> (Vec<String>, Seen) {
-    let mut t = Table::new(false);
-    let mut d = Dice(7004);
-    let all: Vec<BlockId> = Tab::all().into_iter().flat_map(|t| t.items()).collect();
-    let cards: Vec<BlockId> = all.iter().copied().filter(|&i| sim::backpack::upgrade_info(i).is_some()).collect();
-    assert!(cards.len() > 10, "前提：应有升级卡");
-    let mut pool: Vec<BlockId> = all.iter().copied().step_by(7).chain(cards.iter().copied()).collect();
-    pool.extend(["stone", "oak_log", "coal", "bucket", "iron_ingot"].iter().filter_map(|n| reg().item(n)));
-    for round in 0..14 {
-        t.g.lv = sim::level::Level::new(1);
-        t.g.inv = Default::default();
-        let name = ["backpack", "iron_backpack", "diamond_backpack", "copper_backpack"][round % 4];
-        let mut s = Stack::named(name, 1).unwrap_or_else(|| panic!("应有 {name}"));
-        let pack = t.g.lv.pack_of(&mut s).unwrap();
-        t.g.inv.items[0] = Some(s);
-        let slots = t.g.lv.backpacks[pack].upgrades.len();
-        for k in 0..slots {
-            t.g.lv.backpacks[pack].upgrades[k] = Some(Stack::new(cards[d.below(cards.len())], 1));
-        }
-        t.g.open_pack(Where::Main(0));
-        t.g.lv.backpacks[pack].tab = (round % (slots + 1)) as u8;
-        let mut scr = backpack::screen::Screen::new(Where::Main(0), pack, "包".into(), false, &t.g.lv);
-        for n in 0..260 {
-            if n % 6 == 0 {
-                t.feed(&mut d, &pool);
-            }
-            let mut out = Vec::new();
-            scr.frame(&mut Port::new(&mut t.g, &mut t.w), &mut out);
-            let (b, shift) = (d.button() as u16, d.chance(30));
-            let to = |d: &mut Dice| {
-                // 九成点在界面附近
-                let far = d.chance(4);
-                let (l, u, w, h) = if far { (0.0, 0.0, 427.0, 240.0) } else { (scr.left - 24.0, scr.top, scr.w + 110.0, scr.h) };
-                (l + d.below(w as usize) as f32, u + d.below(h as usize) as f32)
-            };
-            let from = to(&mut d);
-            let way: Vec<_> = (0..1 + d.below(5)).map(|_| to(&mut d)).collect();
-            let mut port = Port::new(&mut t.g, &mut t.w);
-            t.gui.shift = shift;
-            let mut send = |gui: &mut Gui, at: (f32, f32), e: In, out: &mut Vec<Out>| {
-                gui.mouse = at;
-                scr.input(gui, &mut port, e, &mut || None, out);
-            };
-            let what = d.below(100);
-            match what {
-                0..=54 => {
-                    send(&mut t.gui, from, In::Down(b, shift), &mut out);
-                    send(&mut t.gui, from, In::Up(b), &mut out);
-                }
-                55..=69 => {
-                    send(&mut t.gui, from, In::Down(b, shift), &mut out);
-                    for &p in &way {
-                        send(&mut t.gui, p, In::Move, &mut out);
-                    }
-                    send(&mut t.gui, way[way.len() - 1], In::Up(b), &mut out);
-                }
-                70..=77 => {
-                    for _ in 0..2 {
-                        send(&mut t.gui, from, In::Down(0, shift), &mut out);
-                        send(&mut t.gui, from, In::Up(0), &mut out);
-                    }
-                }
-                78..=84 => send(&mut t.gui, from, In::Wheel(if shift { 1.0 } else { -1.0 }), &mut out),
-                85..=87 => send(&mut t.gui, from, In::Commit("石"), &mut out),
-                _ => {
-                    let key = match d.below(12) {
-                        k @ 0..=8 => SlotKey::Hotbar(k),
-                        9 => SlotKey::Offhand,
-                        _ => SlotKey::Drop,
-                    };
-                    t.gui.mouse = from;
-                    scr.key_slot(&t.gui, &mut Port::new(&mut t.g, &mut t.w), key, shift, &mut out);
-                }
-            }
-            for o in out {
-                if let Out::Sound(n) = o {
-                    t.sounds.push(n.into());
-                }
-            }
-            let more = format!("背包 {:?} 升级 {:?}", t.g.lv.backpacks, t.g.lv.upgrades);
-            t.log(&format!("{name} {round} {n} {what} {from:?} {b} {shift}"), &more);
-        }
-        let mut out = Vec::new();
-        scr.close(&mut Port::new(&mut t.g, &mut t.w), &mut out);
-        let more = format!("背包 {:?} 升级 {:?}", t.g.lv.backpacks, t.g.lv.upgrades);
-        t.log("关", &more);
-    }
-    finish(t, "packs")
 }
 
 fn same(a: &[String], b: &[String], what: &str) {
@@ -441,7 +348,7 @@ fn 每种方块界面两边格子顺序相同() {
         t.put(id);
         let big = sim::level::kind(id) == sim::level::Kind::IeMultiblock;
         let Some(m) = (if big { Some(Menu::Device(AT)) } else { t.open() }) else { continue };
-        if matches!(m, Menu::Pack(_)) || m.pos() != AT {
+        if m.pos() != AT {
             continue;
         }
         let Some(mut sc) = Screen::try_block(m, id, &t.g.lv, GUI, &[[false; 2]; 4]) else { continue };
@@ -452,13 +359,14 @@ fn 每种方块界面两边格子顺序相同() {
     }
     assert!(seen > 100, "前提：应开到很多种界面，只有 {seen}");
     for worn in [false, true] {
-        let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
+        let mut sc = Screen::open_with(crate::testkit::curios(), false, Tab::Inventory, GUI, &[[false; 2]; 4]);
         t.g.open_own();
         if worn {
             sc.wear(true);
         }
         sc.update(&t.gui, &mut Port::new(&mut t.g, &mut t.w));
         assert_eq!(sc.test_slots(), sc.c.slots, "自己的物品栏，饰品栏开着 = {worn}");
+        assert_eq!(sc.c.slots.contains(&SlotRef::Extra(9)), worn, "前提：开着时有饰品格");
     }
 }
 
@@ -488,20 +396,11 @@ fn 乱点自己的物品栏每步结果相同() {
     }
 }
 
-// game-authority / 界面代码不直接改背包和世界 / 同一串按键结果相同
-#[test]
-fn 乱点精妙背包每步结果相同() {
-    let (a, seen) = packs();
-    same(&a, &packs().0, "精妙背包");
-    println!("{seen:?}");
-    assert!(seen.moved > 1000 && seen.thrown > 5, "前提：乱点应有各种结果 {seen:?}");
-}
-
-/// 右键能往里装的东西（便当袋、工具箱）对着箱子和物品栏乱点，还有 Caps Lock 并热食。
+/// 右键能往里装的东西（工具箱）对着箱子和物品栏乱点。
 fn bags() -> (Vec<String>, Seen, u32) {
     let mut t = Table::new(false);
     let mut d = Dice(7005);
-    let small: Vec<BlockId> = ["transmutation_lunch_bag", "transmutation_lunch_bag", "transmutation_lunch_bag", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
+    let small: Vec<BlockId> = ["toolbox", "toolbox", "toolbox", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
     assert!(small.len() > 8, "前提：要用的东西大多要有，只有 {}", small.len());
     let mut packed = 0;
     for name in ["chest", "barrel", "chest"] {
@@ -524,7 +423,7 @@ fn bags() -> (Vec<String>, Seen, u32) {
 #[test]
 fn 乱点装东西的物品每步结果相同() {
     let (a, seen, packed) = bags();
-    same(&a, &bags().0, "便当袋、工具箱");
+    same(&a, &bags().0, "工具箱");
     println!("{seen:?} 打过 {packed} 个包");
-    assert!(packed > 20 && seen.moved > 500, "前提：应往便当袋、工具箱里装过东西 {seen:?} {packed}");
+    assert!(packed > 20 && seen.moved > 500, "前提：应往工具箱里装过东西 {seen:?} {packed}");
 }

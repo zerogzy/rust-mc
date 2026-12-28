@@ -1,0 +1,39 @@
+{
+ "type": "minecraft:entity",
+ "pools": [
+  {
+   "rolls": 1.0,
+   "entries": [
+    {
+     "type": "minecraft:item",
+     "name": "betteranimalsplus:pheasant_raw",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 1.0,
+       "max": 3.0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "rolls": 1.0,
+   "entries": [
+    {
+     "type": "minecraft:item",
+     "name": "minecraft:feather",
+     "modifier": {
+      "type": "minecraft:set_count",
+      "count": {
+       "type": "minecraft:uniform",
+       "min": 0.0,
+       "max": 2.0
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

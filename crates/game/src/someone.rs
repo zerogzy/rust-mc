@@ -40,24 +40,16 @@ pub struct Someone {
     pub seat: Option<crate::body::Seat>,
     pub belt_split: Vec<(glam::IVec3, u8)>,
     pub belt_chute: (Option<glam::IVec3>, u64, u64),
-    pub pack_work: crate::pack_work::Work,
-    pub told: std::collections::BTreeSet<String>,
     pub life: sim::hooks::Life,
     pub out: Vec<Out>,
     pub menu: crate::menu::Container,
     pub menu_id: i32,
-    pub pack: Option<crate::menu::pack::PackMenu>,
     pub ui_out: Vec<crate::menu::UiOut>,
-    pub who: String,
     pub shows: Vec<crate::Show>,
-    pub arms: crate::guns::Arms,
-    pub builds: crate::effortless::History,
-    pub built: Option<crate::effortless::Built>,
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
     pub walks: Option<crate::walk::Walk>,
-    pub looks: Option<Vec<(u32, u8)>>,
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
     pub me: sim::commands::Me,
@@ -76,7 +68,7 @@ impl Someone {
         Self {
             id: PLAYER,
             present: true,
-            player: Player::new(glam::DVec3::ZERO, mode),
+            player: Player::new(glam::DVec3::ZERO, mode).named(me.name.clone()),
             inv: Default::default(),
             spawned: false,
             settle: false,
@@ -93,24 +85,16 @@ impl Someone {
             seat: None,
             belt_split: Vec::new(),
             belt_chute: (None, 0, 0),
-            pack_work: Default::default(),
-            told: Default::default(),
             life: Default::default(),
             out: Vec::new(),
-            menu: crate::menu::Container::own(false, |_| None),
+            menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
-            pack: None,
             ui_out: Vec::new(),
-            who: me.name.clone(),
             shows: Vec::new(),
-            arms: Default::default(),
-            builds: Default::default(),
-            built: None,
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
             walks: None,
-            looks: None,
             op: None,
             me,
             chat: Vec::new(),
@@ -145,24 +129,16 @@ impl Game {
             seat,
             belt_split,
             belt_chute,
-            pack_work,
-            told,
             life,
             out,
             menu,
             menu_id,
-            pack,
             ui_out,
-            who,
             shows,
-            arms,
-            builds,
-            built,
             gear,
             charge,
             client,
             walks,
-            looks,
             op,
             me,
             chat,
@@ -190,25 +166,16 @@ impl Game {
         swap(&mut self.seat, seat);
         swap(&mut self.belt_split, belt_split);
         swap(&mut self.belt_chute, belt_chute);
-        swap(&mut self.pack_work, pack_work);
-        swap(&mut self.told, told);
         swap(&mut self.life, life);
         swap(&mut self.out, out);
         swap(&mut self.menu, menu);
         swap(&mut self.menu_id, menu_id);
-        swap(&mut self.pack, pack);
         swap(&mut self.ui_out, ui_out);
-        swap(&mut self.who, who);
         swap(&mut self.shows, shows);
-        swap(&mut self.arms, arms);
-        self.arms.keep_numbering(arms);
-        swap(&mut self.builds, builds);
-        swap(&mut self.built, built);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
         swap(&mut self.walks, walks);
-        swap(&mut self.looks, looks);
         swap(&mut self.op, op);
         swap(&mut self.cmd.me, me);
         self.cmd.engine.me = self.cmd.me.clone();
@@ -242,6 +209,13 @@ impl Game {
             return self.present.then_some(&self.player);
         }
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
+    }
+
+    /// 在场的人身上附件变了的（编号，变了什么），取走。
+    pub fn take_attachment_changes(&mut self) -> Vec<(u32, sim::attach::Changes)> {
+        let me = self.present.then_some((self.id, &mut self.player));
+        let all = me.into_iter().chain(self.others.iter_mut().filter(|o| o.present).map(|o| (o.id, &mut o.player)));
+        all.map(|(id, p)| (id, p.attachments.take_changes())).filter(|(_, c)| !c.is_empty()).collect()
     }
 
     pub(crate) fn body_of_mut(&mut self, id: u32) -> Option<&mut Player> {
@@ -297,6 +271,8 @@ impl Game {
     /// 进来一个人，返回给他的编号。没人的时候坐 0 号位。
     pub fn join(&mut self, mut s: Someone) -> u32 {
         s.present = true;
+        // 头一刻还没走就可能收到他的动作：模组加的格子先装上
+        s.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
         let used = self.ids();
         s.id = (0..).map(player_id).find(|id| !used.contains(id)).unwrap();
         let id = s.id;

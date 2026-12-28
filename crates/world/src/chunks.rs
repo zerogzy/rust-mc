@@ -4,6 +4,7 @@
 //! 发生的事（列到了、改了方块、列卸了）按先后放进 [`ChunkStore::out`]，光照（lights.rs）和网格（mesher.rs）
 //! 只靠这条队列跟上：同进程里递的是 `Arc`，不拷贝。
 
+use crate::growing::Growing;
 use crate::height::{cell, uncell};
 use crate::terrain_gen::Terrain;
 use crate::*;
@@ -41,6 +42,8 @@ pub enum Change {
         cols: Vec<((i32, i32), Arc<Column>)>,
         /// 真的变了的格子和新方块。空的 = 只是邻居放了矿。
         blocks: Vec<([i32; 3], BlockId)>,
+        /// 其中光照属性也变了的（[`crate::light::differs`]），光照只为它们重算；不知道原来是什么的也算进来。
+        relight: Vec<[i32; 3]>,
     },
     /// 这一列卸了。
     Unload((i32, i32)),
@@ -54,17 +57,19 @@ struct Col {
     gen_pending: bool,
     /// 数据没下到，这时候再试。
     retry: Option<Instant>,
-    /// 哪些区段里有会随机长的方块（按位）；改过方块就重算。
-    growing: std::cell::Cell<Option<u128>>,
+    /// 哪些格子会随机变化；改方块时跟着改，整列换了就重算。
+    growing: std::cell::OnceCell<Growing>,
     /// 每一格最上面那个挡东西的方块（或水面）上面一格的 y；改过方块就重算。
     roof: std::cell::OnceCell<Box<[i16; 256]>>,
     /// 第几次改群系时查的（[`Terrain::biome_version`]），和查到的。
     climate: std::cell::Cell<Option<(u32, crate::climate::Climate)>>,
+    /// 会换掉生成名单的结构，绝大多数列是空的。
+    spawn_boxes: Vec<crate::biome::SpawnBox>,
 }
 
 enum Done {
-    /// 生成好的一列；第一次生成的还带着它里面的结构。
-    Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>),
+    /// 生成好的一列；第一次生成的还带着它里面的结构；最后是会换掉生成名单的结构。
+    Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>, Vec<crate::biome::SpawnBox>),
     /// 远处改过的列：地表变化。
     Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
     /// 接收方比完了一列：哪一列，第几次，全部改动。
@@ -83,6 +88,9 @@ struct Focus {
     col: (i32, i32),
     /// 同 `ChunkStore::offsets`，飞得快时先铺前方要经过的那一条，身后的先不管。
     order: Vec<(i32, i32)>,
+    /// `order` 里前面这么多个都有数据了，不用再查：人多时每刻把每个人的几百列都查一遍，光这个就超过一刻的时间
+    /// （openspec 变更 spread-load）。中心不动、次序不换时，视距以内的列不会卸，所以只增不减。
+    done: usize,
     /// 中心的速度（列/秒），order 是按它排的。
     heading: (f32, f32),
 }
@@ -93,6 +101,8 @@ pub struct ChunkStore {
     view: i32,
     /// 围着谁加载：每个玩家一个（openspec 变更 multi-player D8）。
     centers: Vec<Focus>,
+    /// 上次告诉生成器的：在几处加载、各几列远（[`Terrain::crowd`]）。
+    crowd: (usize, i32),
     /// 以 (0,0) 为中心、半径 view+2 以内按距离排好的偏移。
     offsets: Vec<(i32, i32)>,
     cols: crate::fast::Map<(i32, i32), Col>,
@@ -130,6 +140,8 @@ pub struct ChunkStore {
     pub spawned: Vec<crate::generator::Mob>,
     /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
     pub receives: bool,
+    /// 单人的服务端在另一条线程上：改动由它给（[`Self::accept_edits`]），收到列不算改过。
+    pub told: bool,
     known: Known,
 }
 
@@ -211,7 +223,9 @@ fn unearth(t: &Terrain, col: &mut Arc<Column>, (cx, cz): (i32, i32), which: u128
 fn generate(t: &Terrain, key: (i32, i32), open: u128, first: bool) -> Done {
     let col = t.column(key.0, key.1, open);
     let baked = if first && col.is_some() { t.structures(key.0, key.1) } else { None };
-    Done::Gen(key.0, key.1, col, baked)
+    // 在后台算好：起点没在缓存里时要算一片，不能让走刻的线程等
+    let boxes = if col.is_some() { t.spawn_boxes(key.0, key.1) } else { Vec::new() };
+    Done::Gen(key.0, key.1, col, baked, boxes)
 }
 
 impl Columns for ChunkStore {
@@ -228,6 +242,7 @@ impl ChunkStore {
             terrain,
             view,
             centers: Vec::new(),
+            crowd: (0, 0),
             offsets: offsets(view),
             cols: Default::default(),
             forced: Default::default(),
@@ -250,8 +265,15 @@ impl ChunkStore {
             tops_at: None,
             spawned: Vec::new(),
             receives: false,
+            told: false,
             known: Known::default(),
         }
+    }
+
+    /// 改过的列现在的全部改动，地图用（[`Self::told`]）。
+    pub fn accept_edits(&mut self, edits: Vec<((i32, i32), Arc<ColumnEdits>)>) {
+        self.touched.extend(edits.iter().map(|e| e.0));
+        self.edits.extend(edits);
     }
 
     /// 服务器说的变化照着放进来（[`Self::receives`]）。
@@ -259,7 +281,9 @@ impl ChunkStore {
         match change {
             Change::Load(k, col) => {
                 self.cols.insert(*k, Col { data: Some(col.clone()), ..Default::default() });
-                self.touched.insert(*k);
+                if !self.told {
+                    self.touched.insert(*k);
+                }
             }
             Change::Unload(k) => {
                 self.cols.remove(k);
@@ -268,9 +292,11 @@ impl ChunkStore {
                 for (k, col) in cols {
                     let Some(s) = self.cols.get_mut(k) else { continue };
                     s.data = Some(col.clone());
-                    s.growing.set(None);
+                    s.growing.take();
                     s.roof.take();
-                    self.touched.insert(*k);
+                    if !self.told {
+                        self.touched.insert(*k);
+                    }
                 }
                 self.changed.extend(blocks.iter().map(|([x, y, z], _)| [x >> 4, y >> 4, z >> 4]));
                 self.changed_here(blocks);
@@ -301,8 +327,10 @@ impl ChunkStore {
             self.offsets = offsets(view);
             for f in &mut self.centers {
                 f.order = route(&self.offsets, f.heading, view);
+                f.done = 0;
             }
             self.unload_far();
+            self.tell_crowd();
         }
     }
 
@@ -395,27 +423,35 @@ impl ChunkStore {
     pub fn update_all(&mut self, centers: &[Center]) {
         profile::zone!("stream_update");
         let mut moved = centers.len() != self.centers.len();
+        // 走开的、走了的中心原来在哪
+        let mut left: Vec<(i32, i32)> = self.centers.iter().skip(centers.len()).map(|f| f.col).collect();
+        left.extend(self.centers.iter().zip(centers).filter(|(f, c)| f.col != c.col).map(|(f, _)| f.col));
         self.centers.truncate(centers.len());
         for (i, c) in centers.iter().enumerate() {
             if i == self.centers.len() {
-                self.centers.push(Focus { col: c.col, order: self.offsets.clone(), heading: (0.0, 0.0) });
+                self.centers.push(Focus { col: c.col, order: self.offsets.clone(), done: 0, heading: (0.0, 0.0) });
             }
             let f = &mut self.centers[i];
             if let Some(h) = turn(f.heading, c.speed) {
                 f.heading = h;
                 f.order = route(&self.offsets, h, self.view);
+                f.done = 0;
             }
-            moved |= f.col != c.col;
+            if f.col != c.col {
+                moved = true;
+                f.done = 0;
+            }
             f.col = c.col;
         }
         if moved {
-            self.unload_far();
+            self.unload_around(&left);
+            self.tell_crowd();
         }
 
         // 收结果（不阻塞）。
         while let Ok(done) = self.rx.try_recv() {
             match done {
-                Done::Gen(x, z, col, baked) => {
+                Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
                     // 第一次生成的列：结构造成的差别并进改动（openspec 变更 terrain-structures，design.md D1）
                     if col.is_some()
@@ -432,6 +468,7 @@ impl ChunkStore {
                             continue;
                         };
                         self.generated.mark((x, z));
+                        s.spawn_boxes = boxes;
                         // 生成的时候旁边又挖开了
                         if let Some(&m) = self.open.get(&(x, z)) {
                             unearth(&self.terrain, &mut col, (x, z), m);
@@ -444,7 +481,7 @@ impl ChunkStore {
                             }
                         }
                         s.data = Some(col.clone());
-                        s.growing.set(None);
+                        s.growing.take();
                         s.roof.take();
                         self.out.push(Change::Load((x, z), col));
                     }
@@ -472,13 +509,21 @@ impl ChunkStore {
 
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
         let now = Instant::now();
+        for f in &mut self.centers {
+            let has = |&(dx, dz): &(i32, i32)| self.cols.get(&(f.col.0 + dx, f.col.1 + dz)).is_some_and(|s| s.data.is_some());
+            f.done += f.order[f.done..].iter().take_while(|o| has(o)).count();
+        }
+        let first = self.centers.iter().map(|f| f.done).min().unwrap_or(0);
         let longest = self.centers.iter().map(|f| f.order.len()).max().unwrap_or(0);
-        'fill: for i in 0..longest {
+        'fill: for i in first..longest {
             for k in 0..self.centers.len() {
                 if self.gen_inflight >= self.gen_limit {
                     break 'fill;
                 }
                 let f = &self.centers[k];
+                if i < f.done {
+                    continue;
+                }
                 if let Some(&(dx, dz)) = f.order.get(i) {
                     let key = (f.col.0 + dx, f.col.1 + dz);
                     self.generate(key, now);
@@ -492,6 +537,22 @@ impl ChunkStore {
                 break;
             }
             self.generate(key, now);
+        }
+    }
+
+    /// 告诉生成器现在在几处加载：聚在一起的几个人算一处。变了才说。
+    fn tell_crowd(&mut self) {
+        if self.receives {
+            return;
+        }
+        let radius = self.view + 2;
+        let mut places: Vec<(i32, i32)> = self.centers.iter().map(|f| (f.col.0.div_euclid(radius), f.col.1.div_euclid(radius))).collect();
+        places.sort_unstable();
+        places.dedup();
+        let crowd = (places.len(), radius);
+        if self.crowd != crowd {
+            self.crowd = crowd;
+            self.terrain.crowd(crowd.0, crowd.1);
         }
     }
 
@@ -511,8 +572,9 @@ impl ChunkStore {
     }
 
     /// 这一格改了：周围碰到的区段算挖开了，已经加载的列把矿放出来。放了矿的列记进 `cols`。
-    fn open_at(&mut self, p: [i32; 3], cols: &mut Vec<(i32, i32)>) {
+    fn open_at(&mut self, p: [i32; 3], cols: &mut Vec<(i32, i32)>) -> bool {
         let h = self.height();
+        let mut any = false;
         opened(h, p, |c, m| {
             let o = self.open.entry(c).or_default();
             let new = m & !*o;
@@ -523,6 +585,8 @@ impl ChunkStore {
             {
                 let done = unearth(&self.terrain, data, c, new);
                 if done != 0 {
+                    any = true;
+                    s.growing.take();
                     let b = Arc::make_mut(base);
                     for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
                         b.sections[i] = data.sections[i].clone();
@@ -534,6 +598,7 @@ impl ChunkStore {
                 }
             }
         });
+        any
     }
 
     /// 一列第一次生成：结构造成的差别并进这一列的改动，已有的改动不动；结构带的生物排进 [`Self::spawned`]
@@ -555,7 +620,7 @@ impl ChunkStore {
                 self.open_at([key.0 * 16 + x as i32, y, key.1 * 16 + z as i32], &mut cols);
             }
             if !cols.is_empty() {
-                self.push_blocks(cols, Vec::new());
+                self.push_blocks(cols, Vec::new(), Vec::new());
             }
             self.dirty_regions.insert((key.0 >> 5, key.1 >> 5));
             self.touched.insert(key);
@@ -569,9 +634,9 @@ impl ChunkStore {
     }
 
     /// 往 [`Self::out`] 里放一条 [`Change::Blocks`]，带上这些列现在的数据。
-    fn push_blocks(&mut self, cols: Vec<(i32, i32)>, blocks: Vec<([i32; 3], BlockId)>) {
+    fn push_blocks(&mut self, cols: Vec<(i32, i32)>, blocks: Vec<([i32; 3], BlockId)>, relight: Vec<[i32; 3]>) {
         let cols = cols.into_iter().filter_map(|k| Some((k, self.cols.get(&k)?.data.clone()?))).collect();
-        self.out.push(Change::Blocks { rev: self.rev, cols, blocks });
+        self.out.push(Change::Blocks { rev: self.rev, cols, blocks, relight });
     }
 
     /// 改一个方块，返回是否真的改了。
@@ -586,7 +651,7 @@ impl ChunkStore {
         if self.receives {
             return false;
         }
-        let mut blocks = Vec::new();
+        let (mut blocks, mut relight) = (Vec::new(), Vec::new());
         let mut cols: Vec<(i32, i32)> = Vec::new();
         let h = self.height();
         for &([x, y, z], id) in list {
@@ -595,14 +660,20 @@ impl ChunkStore {
             }
             let key = (x >> 4, z >> 4);
             let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-            self.open_at([x, y, z], &mut cols);
+            let bared = self.open_at([x, y, z], &mut cols);
             let Some(col) = self.cols.get_mut(&key) else { continue };
             let Some(data) = col.data.as_mut() else { continue };
-            if data.get(lx, y, lz) == id {
+            let was = data.get(lx, y, lz);
+            if was == id {
                 continue;
             }
+            let Some(i) = h.index(y >> 4) else { continue };
+            let buried = crate::terrain_gen::buried(&data.sections[i]);
             Arc::make_mut(data).set(lx, y, lz, id);
-            col.growing.set(None);
+            if let Some(g) = col.growing.get_mut() {
+                // 埋着的那些没逐格看过
+                if buried { g.rescan(i, &data.sections[i]) } else { g.set(i, idx(lx, (y & 15) as usize, lz), id) }
+            }
             col.roof.take();
             let top = data.top(lx, lz);
             // 改回原样的格子不用记。
@@ -618,6 +689,10 @@ impl ChunkStore {
             self.touched.insert(key);
             self.changed.insert([key.0, y >> 4, key.1]);
             blocks.push(([x, y, z], id));
+            // 顺带露出来的矿也可能发光
+            if bared || crate::light::differs(was, id) {
+                relight.push([x, y, z]);
+            }
             if !cols.contains(&key) {
                 cols.push(key);
             }
@@ -629,7 +704,7 @@ impl ChunkStore {
         if hit {
             self.rev += 1;
         }
-        self.push_blocks(cols, blocks);
+        self.push_blocks(cols, blocks, relight);
         hit
     }
 
@@ -645,8 +720,30 @@ impl ChunkStore {
         if self.receives {
             return;
         }
-        let keep = self.view + 4;
-        let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| !self.in_view(k, keep) && !self.forced.contains(&k)).collect();
+        let far: Vec<(i32, i32)> = self.cols.keys().copied().filter(|&k| self.too_far(k)).collect();
+        self.unload(far);
+    }
+
+    /// 离谁都远了，也不是强制加载的。
+    fn too_far(&self, k: (i32, i32)) -> bool {
+        !self.in_view(k, self.view + 4) && !self.forced.contains(&k)
+    }
+
+    /// 同 [`Self::unload_far`]，只看这几处周围：视距和强制加载的没变时，别处没有要卸的。把全部的列和全部的中心都比一遍，
+    /// 人多时每刻都要好几毫秒（openspec 变更 spread-load）。
+    fn unload_around(&mut self, left: &[(i32, i32)]) {
+        if self.receives {
+            return;
+        }
+        let r = self.view + 4;
+        for &(cx, cz) in left {
+            let around = (-r..=r).flat_map(|z| (-r..=r).map(move |x| (cx + x, cz + z)));
+            let far: Vec<(i32, i32)> = around.filter(|k| self.cols.contains_key(k) && self.too_far(*k)).collect();
+            self.unload(far);
+        }
+    }
+
+    fn unload(&mut self, far: Vec<(i32, i32)>) {
         for k in far {
             // 在途的生成结果回来时找不到这一列，会被丢弃；计数在收结果时照常减。
             let s = self.cols.remove(&k).unwrap();
@@ -689,7 +786,7 @@ impl ChunkStore {
             return None;
         }
         let first =self.generated.index_of(key).is_none();
-        let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
+        let Done::Gen(_, _, col, baked, _) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {
             let (x, y, z) = uncell(k);
@@ -750,6 +847,20 @@ impl ChunkStore {
         self.terrain.biomes(x, z)
     }
 
+    /// 这一格的群系。None = 这个世界按气候带，没有群系。
+    pub fn biome_at(&self, p: glam::IVec3) -> Option<levelgen::BiomeKey> {
+        self.terrain.biome(p.x, p.y, p.z)
+    }
+
+    pub fn biome_data(&self) -> Option<&Arc<crate::biome::Biomes>> {
+        self.terrain.biome_data()
+    }
+
+    /// 碰到这一列、会换掉生成名单的结构；没加载的列是空的。
+    pub fn spawn_boxes(&self, cx: i32, cz: i32) -> &[crate::biome::SpawnBox] {
+        self.cols.get(&(cx, cz)).map_or(&[], |s| &s.spawn_boxes)
+    }
+
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         let data = self.terrain.biome_data()?;
@@ -777,17 +888,13 @@ impl ChunkStore {
     /// 这一列哪些区段里有会随机变化的方块（庄稼、草、树苗……），按列里的下标的位（[`LevelHeight::section_y`] 换成
     /// 区段 y）。没加载 = 0。
     pub fn growing(&self, cx: i32, cz: i32) -> u128 {
-        let Some(s) = self.cols.get(&(cx, cz)) else { return 0 };
-        let Some(d) = &s.data else { return 0 };
-        if let Some(m) = s.growing.get() {
-            return m;
-        }
-        let r = blocks::reg();
-        let ticks = |id: BlockId| id != AIR && id != STONE && r.state(id).flag(blocks::flag::RANDOM_TICK);
-        // 调色板里没有会变的就不用逐格看（调色板可能留着已经没人用的旧项，所以有的话再逐格确认）
-        let any = |b: &SectionBlocks| b.palette().iter().any(|&id| ticks(id)) && b.iter().any(|&id| ticks(id));
-        let m = d.sections.iter().enumerate().fold(0, |m, (i, b)| m | ((!crate::terrain_gen::buried(b) && b.as_ref().is_some_and(any)) as u128) << i);
-        s.growing.set(Some(m));
-        m
+        self.growing_cells(cx, cz).map_or(0, |g| g.mask)
+    }
+
+    /// 这一列哪些格子会随机变化。没加载是 None。
+    pub fn growing_cells(&self, cx: i32, cz: i32) -> Option<&Growing> {
+        let s = self.cols.get(&(cx, cz))?;
+        let d = s.data.as_ref()?;
+        Some(s.growing.get_or_init(|| Growing::of(d)))
     }
 }

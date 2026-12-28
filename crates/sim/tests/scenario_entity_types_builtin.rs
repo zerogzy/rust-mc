@@ -1,4 +1,4 @@
-//! 场景测试：entity-types 的需求「不注册实体类型时原有生物不变」（openspec 变更 mod-entities，
+//! 场景测试：entity-types 的需求「引擎自带的生物」（openspec 变更 mod-entities，
 //! specs/entity-types/spec.md；design.md D1、D14）。
 //!
 //! 单独成一个程序：全局注册表一个进程只能装一次，这里要的是没有任何模组注册实体类型的那种。
@@ -21,11 +21,8 @@ use world::{AIR, BlockId, STONE};
 /// 浮点比较的容差。
 const EPS: f64 = 1e-6;
 
-/// 原有 23 种按编号排的存档名（规格「原有 23 种的编号和数值」）。
-const NAMES: [&str; 23] = [
-    "cow", "pig", "sheep", "chicken", "wolf", "fox", "cat", "deer", "reindeer", "gazelle", "boar", "brownbear", "blackbear", "feralwolf",
-    "coyote", "badger", "squirrel", "pheasant", "turkey", "bee", "rat", "sparrow", "scarecrow",
-];
+/// 原有 8 种按编号排的存档名（规格「原有各种的编号和数值」）。
+const NAMES: [&str; 8] = ["cow", "pig", "sheep", "chicken", "wolf", "fox", "cat", "bee"];
 
 // ---------------- 全局注册表 ----------------
 
@@ -69,12 +66,13 @@ fn mob_env(pos: DVec3) -> sim::mob::Env {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 4,
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     }
 }
 
@@ -104,37 +102,37 @@ fn check(k: Kind, name: &str, w: f64, h: f64, hp: f32, speed: Option<f32>) {
 
 // ---------------- 场景 ----------------
 
-// entity-types / 不注册实体类型时原有生物不变 / 原有 23 种的编号和数值
+// entity-types / 引擎自带的生物 / 原有各种的编号和数值
 #[test]
 fn builtin_ids_and_values() {
     setup();
-    assert_eq!(Kind::count(), 23, "只装 incontrol 时生物种类一共 23 种");
+    assert_eq!(Kind::count(), 8, "只装 incontrol 时生物种类一共 8 种");
     let all: Vec<Kind> = Kind::all().collect();
-    assert_eq!(all.len(), 23, "Kind::all() 应有 23 种");
+    assert_eq!(all.len(), 8, "Kind::all() 应有 8 种");
     for (i, k) in all.iter().enumerate() {
         assert_eq!(k.index(), i, "Kind::all() 按编号排");
         assert!(k.is_builtin(), "编号 {i} 是原有的种类");
     }
-    assert_eq!(kind::ALL.len(), 23);
+    assert_eq!(kind::ALL.len(), 8);
     assert_eq!(kind::ALL.to_vec(), all, "kind::ALL 和 Kind::all() 一致");
 
     // 关联常量的编号
     assert_eq!(Kind::Cow.index(), 0);
     assert_eq!(Kind::Chicken.index(), 3);
-    assert_eq!(Kind::Scarecrow.index(), 22);
+    assert_eq!(Kind::Bee.index(), 7);
     assert_eq!(all[0], Kind::Cow);
     assert_eq!(all[3], Kind::Chicken);
-    assert_eq!(all[22], Kind::Scarecrow);
+    assert_eq!(all[7], Kind::Bee);
 
     check(Kind::Cow, "cow", 0.9, 1.4, 10.0, Some(0.2));
     check(Kind::Chicken, "chicken", 0.4, 0.7, 4.0, Some(0.25));
-    check(Kind::Scarecrow, "scarecrow", 0.8, 2.35, 20.0, None);
+    check(Kind::Bee, "bee", 0.7, 0.6, 10.0, Some(0.3));
 
     let names: Vec<&str> = all.iter().map(|k| k.spec().name).collect();
     assert_eq!(names, NAMES, "按编号排的存档名");
 }
 
-// entity-types / 不注册实体类型时原有生物不变 / 按短名查原有的种类
+// entity-types / 引擎自带的生物 / 按短名查原有的种类
 #[test]
 fn builtin_lookup_by_short_name() {
     setup();
@@ -145,7 +143,7 @@ fn builtin_lookup_by_short_name() {
     assert_eq!(Kind::named("Sheep"), None, "按 Sheep 查不到");
 }
 
-// entity-types / 不注册实体类型时原有生物不变 / 自然生成的名单不变
+// entity-types / 引擎自带的生物 / 自然生成的名单不变
 #[test]
 fn builtin_cold_spawn_list() {
     setup();
@@ -153,11 +151,11 @@ fn builtin_cold_spawn_list() {
     let cold = Climate { temp: 0.0, rain: true, lapse: 0.0, from: 64 };
     assert!(cold.at(64) < 0.15, "场景本身应是寒冷气候带");
     let got: Vec<(Kind, u32)> = kind::locals(&cold, 64).to_vec();
-    let want = vec![(Kind::Reindeer, 10), (Kind::Fox, 4), (Kind::FeralWolf, 4), (Kind::Sheep, 3), (Kind::BlackBear, 2)];
-    assert_eq!(got, want, "寒冷带名单：驯鹿 10、狐狸 4、野狼 4、羊 3、黑熊 2，顺序和权重都一样");
+    let want = vec![(Kind::Fox, 4), (Kind::Sheep, 3)];
+    assert_eq!(got, want, "寒冷带名单：狐狸 4、羊 3，顺序和权重都一样");
 }
 
-// entity-types / 不注册实体类型时原有生物不变 / 生物计数的长度
+// entity-types / 引擎自带的生物 / 生物计数的长度
 #[test]
 fn builtin_census_length() {
     let (_rules, h) = hooks();
@@ -182,7 +180,7 @@ fn builtin_census_length() {
     lv.time += 1;
     mobs.take_census(&mut lv);
 
-    assert_eq!(lv.census.len(), 23, "计数表有 23 项");
+    assert_eq!(lv.census.len(), 8, "计数表有 8 项");
     assert_eq!(lv.census[Kind::Cow.index()], 2, "牛那一项是 2");
     assert_eq!(lv.census[Kind::Chicken.index()], 1, "鸡那一项是 1");
     assert_eq!(lv.census.iter().sum::<u32>(), 3, "总数是 3");

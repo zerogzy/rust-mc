@@ -46,6 +46,7 @@ pub struct ClientBus {
     lists: HashMap<TypeId, Box<dyn Any + Send + Sync>>,
     configs: Vec<ConfigScreen>,
     screens: Screens,
+    pub(super) actions: super::actions::ClientActions,
 }
 
 /// 处理器 panic 时写一条错误日志（模组 id 和事件名），panic 照常往外传，照 `sim::hooks` 的 `Firing`。
@@ -100,6 +101,11 @@ impl ClientBus {
     /// 打开、关闭界面的句柄（客户端从这里取排着队的命令）。
     pub fn screens(&self) -> &Screens {
         &self.screens
+    }
+
+    /// 客户端用：模组要当场做的几件小事，取走。
+    pub fn take_actions(&self) -> Vec<super::actions::ClientAction> {
+        self.actions.take()
     }
 
     /// 客户端用：取走排着队的界面命令。
@@ -269,11 +275,13 @@ impl ClientEvent for ScreenRenderPost {
 pub struct ScreenKey<'a> {
     pub screen: ScreenInfo<'a>,
     pub key: KeyInput,
+    /// 剪贴板里的字，只在按 Ctrl+V 时有。
+    pub clipboard: Option<&'a str>,
     cancelled: bool,
 }
 impl<'a> ScreenKey<'a> {
     pub fn new(screen: ScreenInfo<'a>, key: KeyInput) -> Self {
-        Self { screen, key, cancelled: false }
+        Self { screen, key, clipboard: None, cancelled: false }
     }
 }
 cancellable!(KeyPressedPre, ScreenKey);
@@ -372,6 +380,7 @@ impl<'a> ScreenScroll<'a> {
 cancellable!(MouseScrolledPre, ScreenScroll);
 
 /// 客户端每刻的开头和末尾（照 `ClientTickEvent.Pre`、`Post`）。标题画面和暂停时也发，每秒 20 次。
+#[derive(Default)]
 pub struct TickInfo<'a> {
     /// 在不在世界里。
     pub in_world: bool,
@@ -379,6 +388,16 @@ pub struct TickInfo<'a> {
     pub paused: bool,
     /// 在世界里时的玩家数据。
     pub player: Option<&'a dyn LocalPlayer>,
+    /// 世界走着时的世界。
+    pub level: Option<&'a mut dyn LevelAccess>,
+    /// 攻击键、使用键真按着没有（照 `options.keyAttack.isDown()`），被取消的那一下也算。
+    pub keys_down: [bool; 2],
+}
+
+/// 每刻事件里看世界（effortless-mod design.md D3）。
+pub trait LevelAccess {
+    /// 拿一份能读方块、能试着放的世界，连同玩家和物品栏的一份拷贝。试着放的不写回世界，发出的声音、粒子也丢掉。
+    fn rehearse(&mut self, f: &mut dyn FnMut(&mut sim::place::Edits, &sim::player::Player, &crate::PlayerItems));
 }
 pub struct ClientTickPre;
 impl ClientEvent for ClientTickPre {
@@ -401,6 +420,20 @@ impl ClientEvent for GuiLayerPre {
 pub struct GuiLayerPost;
 impl ClientEvent for GuiLayerPost {
     type Of<'a> = LayerPre<'a>;
+}
+
+/// 截图自测要摆的一个视图（`--ui-test <模组 id>:<什么>`，openspec 变更 effortless-mod）：进了世界以后触发一次，模组自己打开界面、摆好状态。
+pub struct UiTestView<'a> {
+    pub mod_id: &'a str,
+    /// 冒号后面那段。
+    pub what: &'a str,
+    pub player: &'a dyn super::LocalPlayer,
+}
+
+/// 订阅用的名字：`r.on_client::<UiTest>(…)`。
+pub struct UiTest;
+impl ClientEvent for UiTest {
+    type Of<'a> = UiTestView<'a>;
 }
 
 #[cfg(test)]
@@ -431,8 +464,8 @@ mod tests {
         let h = build(&[&m], &Env::default()).unwrap();
         let bus = ClientBus::of(&h);
         assert!(bus.has::<ClientTickPre>() && !bus.has::<ClientTickPost>());
-        bus.fire::<ClientTickPre>(&mut TickInfo { in_world: false, paused: false, player: None });
-        bus.fire::<ClientTickPost>(&mut TickInfo { in_world: false, paused: false, player: None });
+        bus.fire::<ClientTickPre>(&mut TickInfo::default());
+        bus.fire::<ClientTickPost>(&mut TickInfo::default());
         assert_eq!(SEEN.load(Ordering::Relaxed), 1);
     }
 }

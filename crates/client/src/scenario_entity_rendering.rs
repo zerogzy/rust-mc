@@ -279,7 +279,7 @@ fn mob(kind: Kind, n: u32, x: f64, baby: bool) -> Mob {
 /// 画一帧：相机在原点朝 -Z，白天，近的投影子，光照全亮。
 fn draw(herd: &mut Herd, mobs: &[Mob]) -> gfx::MobFrame {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-    herd.frame(mobs.iter(), &[], DVec3::ZERO, &cam, 1.0, 0.0, false, true, |_, _, _| (15, 0))
+    herd.frame(mobs.iter(), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0))
 }
 
 /// 图集里从 `uv`（左上角，像素）起 `w`×`h` 的像素。
@@ -304,7 +304,7 @@ fn all_px(skin: &gfx::Skin, uv: [f32; 2], px: [u8; 4], what: &str) {
 }
 
 fn modded(herd: &Herd) -> &crate::modmobs::ModMobs {
-    herd.modded().expect("有模组登记时应加载了模组生物")
+    herd.modded()
 }
 
 /// `incontrol` 这个模组。
@@ -312,26 +312,25 @@ fn incontrol() -> &'static ModDef {
     modlist::ALL.iter().copied().find(|m| m.id == "incontrol").expect("模组列表里应有 incontrol")
 }
 
-// ---------------- 没有模组登记时原有生物的画法不变 ----------------
+// ---------------- 模组登记的不影响别的生物 ----------------
 
-// entity-rendering / 没有模组登记时原有生物的画法不变 / 没有模组登记时的模型和图集
+// entity-rendering / 模组登记的不影响别的生物 / 只有原版的动物和内置的生物
 #[test]
-fn 没有模组登记时的模型和图集() {
-    with_mods(concat!(module_path!(), "::没有模组登记时的模型和图集"), &[incontrol()], || {
+fn 只有原版的动物和内置的生物() {
+    with_mods(concat!(module_path!(), "::只有原版的动物和内置的生物"), &[incontrol()], || {
         let (mut herd, models) = Herd::load_shared();
-        assert!(herd.modded().is_none(), "没有模组登记时不应有模组生物");
-        assert_eq!((models.skins.width, models.skins.height), (1024, 512), "图集应是 1024×512");
-        // 模型表只有内置数据里的那些：和只读内置数据（不给模组内容）加载出来的一模一样
+        assert_eq!(models.skins.width, 1024, "图集应宽 1024");
+        // 和不给模组内容时加载出来的一模一样
         let (mut base, builtin) = Herd::load(None);
         assert_eq!(models.vertices.len(), builtin.vertices.len(), "模型的面数应和内置数据一样");
         assert!(models.vertices == builtin.vertices, "模型的面应和内置数据一样");
         assert!(models.skins.pixels == builtin.skins.pixels, "图集像素应和内置数据一样");
-        // 有 cow、chicken、sheep：各画得出一次，绘制和实例和只读内置数据时一样（羊有羊毛那一层，是 2 个实例）
-        for (k, name) in [(Kind::Cow, "cow"), (Kind::Chicken, "chicken"), (Kind::Sheep, "sheep")] {
+        // 牛、鸡、猪各画一次；羊的羊毛是另一个模型，画两次
+        for (k, name, draws) in [(Kind::Cow, "cow", 1), (Kind::Chicken, "chicken", 1), (Kind::Pig, "pig", 1), (Kind::Sheep, "sheep", 2)] {
             let f = draw(&mut herd, &[mob(k, 1, 0.0, false)]);
             let want = draw(&mut base, &[mob(k, 1, 0.0, false)]);
-            assert_eq!(f.draws.len(), 1, "{name} 应画得出（1 次绘制）");
-            assert!(!f.mobs.is_empty(), "{name} 应有实例");
+            assert_eq!(f.draws.len(), draws, "{name} 应画得出（{draws} 次绘制）");
+            assert_eq!(f.mobs.len(), draws, "{name} 应有 {draws} 个实例");
             assert_eq!(f.mobs.len(), want.mobs.len(), "{name} 的实例数应和只读内置数据时一样");
             assert_eq!((f.draws[0].first_quad, f.draws[0].quads), (want.draws[0].first_quad, want.draws[0].quads), "{name} 画的面应和只读内置数据时一样");
             assert!(f.draws[0].quads > 0, "{name} 的模型应有面");
@@ -339,7 +338,7 @@ fn 没有模组登记时的模型和图集() {
     });
 }
 
-// entity-rendering / 没有模组登记时原有生物的画法不变 / 原有生物一帧的结果
+// entity-rendering / 模组登记的不影响别的生物 / 原有生物一帧的结果
 #[test]
 fn 原有生物一帧的结果() {
     let jar = TempJar::new("builtin");
@@ -413,7 +412,7 @@ fn 要的层没登记() {
         let h = crate::hooks::shared();
         let content = EntityRenderContent::of(&h).expect("测试模组登记了渲染器，扩展槽里应有内容");
         let mut skin = gfx::Skin { width: 1024, height: 512, pixels: vec![0; 1024 * 512 * 4] };
-        match ModMobs::load(content, &mut Vec::new(), &mut skin) {
+        match ModMobs::load(content, &mut Vec::new(), &mut skin, None) {
             Ok(_) => panic!("要的层没登记时加载应失败"),
             Err(e) => {
                 assert!(e.contains(MAIN_LAYER), "报错里应有 {MAIN_LAYER}：{e}");
@@ -431,9 +430,7 @@ fn 没有渲染器的类型() {
         let (mut herd, _) = Herd::load_shared();
         let lines = log.lines();
         assert!(lines.iter().any(|l| l.contains(CRITTER)), "日志里应有一条警告，里面有 {CRITTER}：{lines:?}");
-        if let Some(mm) = herd.modded() {
-            assert!(!mm.has_renderer(critter()), "critter 不应有渲染器");
-        }
+        assert!(!herd.modded().has_renderer(critter()), "critter 不应有渲染器");
         let f = draw(&mut herd, &[mob(critter(), 1, 0.0, false)]);
         assert_eq!(f.draws.len(), 0, "这一帧不应为它绘制：{:?}", f.draws);
         assert_eq!(f.mobs.len(), 0, "这一帧不应有它的实例");
@@ -460,13 +457,20 @@ fn 贴图进了图集() {
         jar.install(&jar_files());
         let (mut herd, models) = Herd::load_shared();
         assert_eq!(models.skins.width, 1024, "图集宽还是 1024");
-        assert!(models.skins.height > 512, "图集高应大于 512：{}", models.skins.height);
         assert_eq!(models.skins.pixels.len(), (models.skins.width * models.skins.height * 4) as usize, "图集像素数应和宽高对得上");
         let f = draw(&mut herd, &[mob(critter(), 1, 0.0, false)]);
         assert_eq!(f.mobs.len(), 1, "应有 1 个实例");
         let uv = f.mobs[0].uv;
         assert_eq!(Some(uv), modded(&herd).texture_at(id(RED)), "实例应指向红贴图在图集里的位置");
-        assert!(uv[1] >= 512.0, "模组贴图应排在原有图集的下面：{uv:?}");
+        // 和原版动物的、模组别的贴图都不重叠
+        let sizes = modded(&herd).sizes();
+        assert!(sizes.len() >= 3, "前提：除了模组的红、蓝两张，图集里还有别的（没有官方 jar 时原版动物的共用一块紫黑格子）：{sizes:?}");
+        let mine = sizes.iter().find(|s| s.0 == uv).expect("有它的大小").1;
+        assert_eq!(mine, [32, 32]);
+        let apart = |a: usize, at: [f32; 2], size: [u32; 2]| at[a] + size[a] as f32 <= uv[a] || uv[a] + 32.0 <= at[a];
+        for &(at, size) in sizes.iter().filter(|s| s.0 != uv) {
+            assert!(apart(0, at, size) || apart(1, at, size), "和 {at:?}（{size:?}）重叠了：{uv:?}");
+        }
         all_px(&models.skins, uv, RED_PX, "实例用的皮");
     });
 }

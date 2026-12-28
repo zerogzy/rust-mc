@@ -7,22 +7,24 @@ use crate::biome::{Biomes, Tags};
 use crate::biome_edits::{BiomeEdits, Edited};
 use crate::climate::Climate;
 use crate::generated::Generated;
-use crate::generator::{ChunkGenerator, GeneratorContext};
+use crate::generator::{ChunkGenerator, GeneratorContext, Work};
 use crate::height::uncell;
 use crate::section::Section;
 use crate::terrain_gen::{Ground, biome as ie, buried, stones};
 use crate::worldgen::{Grounds, Rules, Zone};
 use crate::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, reg};
 use glam::IVec3;
-use levelgen::feature::{FeatureChunk, FeatureData, Region, State, WorldgenRandom};
+use levelgen::feature::{FeatureChunk, FeatureData, PackedChunk, State};
 use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, WorldgenData};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod cache;
 mod decor;
 mod far;
 mod locate;
+mod plants;
 mod structures;
 #[cfg(test)]
 mod scenario_feature_borders;
@@ -31,6 +33,7 @@ use crate::lod::{Crown, TopOverrides, is_leaf};
 use cache::Cache;
 pub use decor::{SURFACE_FEATURES, Write, write_all};
 use decor::Decor;
+pub use plants::Plants;
 
 /// 主世界的噪声设置，也是存档里 `settings` 写的名字。
 pub const SETTINGS: &str = "minecraft:overworld";
@@ -82,9 +85,16 @@ struct Data {
     features: Arc<FeatureData>,
 }
 
+static LOADED: Mutex<Option<(PathBuf, Arc<Data>)>> = Mutex::new(None);
+
+/// 原版地形从这个 jar 读过的地物数据；没读过是 None。
+fn loaded_features(jar: &Path) -> Option<Arc<FeatureData>> {
+    let loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    loaded.as_ref().filter(|(p, _)| p == jar).map(|(_, d)| d.features.clone())
+}
+
 /// 同一个 jar 只读一次（约 0.5 秒）。模组的群系标签进程里不变，不进键。
 fn data(jar: &Path, tags: &Tags) -> Result<Arc<Data>, String> {
-    static LOADED: Mutex<Option<(PathBuf, Arc<Data>)>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((p, d)) = &*loaded
         && p == jar
@@ -127,6 +137,11 @@ pub struct NoiseBasedChunkGenerator {
     edited: Edited,
     /// 没装饰过的地形，只有地表上下一段。
     bare: Cache<FeatureChunk>,
+    /// 同 `bare`，压过的：散在很多处加载时 `bare` 装不下，挤掉的从这里还原，不重算（openspec 变更 spread-load）。
+    /// 装得下时不留。
+    packed: Cache<PackedChunk>,
+    /// 一共算过几个区块的地形。
+    carved: AtomicU64,
     tops: Cache<Tops>,
     /// 装饰完的地面，细的远景用。
     far: Cache<far::Top>,
@@ -143,6 +158,32 @@ pub struct NoiseBasedChunkGenerator {
     /// 数据包和模组 jar 里的结构；没有启用的结构集时是 None，那时一列怎么算和以前完全一样。
     structures: Option<structures::Structures>,
     seed: u64,
+}
+
+/// 只有一两处在加载时各种中间结果留多少个。
+const BIOMES: usize = 4096;
+const BARE: usize = 2048;
+const NESTS: usize = 32768;
+/// 再多的人，压过的地形和清单各最多留这么多：一百个人散开时比以前多占约 250 MB。
+const MOST: usize = 24576;
+
+/// 同时在几处加载，一处要留多少。正在铺的那一圈，周围还没铺完的中间结果都还要用；留不下就会反复重算
+/// （openspec 变更 spread-load）。
+#[derive(Clone, Copy)]
+pub(super) struct Need {
+    places: usize,
+    /// 生成到几列远。
+    radius: usize,
+}
+
+impl Need {
+    /// 一处大约要留的个数：半径 12 列时 324 个（量出来 256 个略有重算，320 个没有）。
+    const RING: usize = 27;
+
+    /// `base` = 只有一两处时留的，`times` = 一处要几份，`most` = 再多也只留这么多。
+    pub fn keep(self, base: usize, times: usize, most: usize) -> usize {
+        (self.places * self.radius * Self::RING * times).clamp(base, most.max(base))
+    }
 }
 
 /// 这些区块和各自周围一圈，不重复。
@@ -202,13 +243,15 @@ impl NoiseBasedChunkGenerator {
             sea_level,
             blocks,
             biomes: data.biomes.clone(),
-            chunk_biomes: Cache::new(4096),
+            chunk_biomes: Cache::new(BIOMES),
             edited: Edited::default(),
-            bare: Cache::new(2048),
+            bare: Cache::new(BARE),
+            packed: Cache::new(0),
+            carved: Default::default(),
             // 细的两级远景盖住约 14000 个区块；小了，人一动就反复重算
             tops: Cache::new(16384),
             far: Cache::new(16384),
-            nests: Cache::new(32768),
+            nests: Cache::new(NESTS),
             features: data.features.clone(),
             decor: Decor::new(&data)?,
             decorate: true,
@@ -242,13 +285,24 @@ impl NoiseBasedChunkGenerator {
     /// 几个区块没装饰过的地形，次序同 `at`。还没算的，先把它们要的群系备好，再去占地形的位置
     /// （[`Cache::get`] 说的：不占着一个位置去等别的）。
     fn bare_many(&self, at: &[(i32, i32)]) -> Vec<Arc<FeatureChunk>> {
-        let missing = at.iter().copied().filter(|&(x, z)| self.bare.peek(x, z).is_none());
+        let missing = at.iter().copied().filter(|&(x, z)| self.bare.peek(x, z).is_none() && self.packed.peek(x, z).is_none());
         let biomes = around(missing);
         let _ready = self.chunk_biomes.get_many(&biomes, |x, z| self.noise.chunk_biomes(x, z));
         self.bare.get_many(at, |x, z| {
-            let band = self.band(x, z);
-            FeatureChunk::from_band(&self.features, &band, self.height.min_y(), self.height.height()).expect("建生成器时查过每种方块都有")
+            if !self.packed.on() {
+                return self.carve(x, z);
+            }
+            let mut fresh = None;
+            let packed = self.packed.get(x, z, || fresh.insert(self.carve(x, z)).pack());
+            fresh.unwrap_or_else(|| packed.unpack())
         })
+    }
+
+    /// 算一个区块没装饰过的地形。
+    fn carve(&self, x: i32, z: i32) -> FeatureChunk {
+        self.carved.fetch_add(1, Ordering::Relaxed);
+        let band = self.band(x, z);
+        FeatureChunk::from_band(&self.features, &band, self.height.min_y(), self.height.height()).expect("建生成器时查过每种方块都有")
     }
 
     /// 几个区块的群系，次序同 `at`。
@@ -445,6 +499,30 @@ impl NoiseBasedChunkGenerator {
 }
 
 impl ChunkGenerator for NoiseBasedChunkGenerator {
+    fn crowd(&self, places: usize, radius: i32) {
+        let need = Need { places, radius: radius.max(1) as usize };
+        // `bare` 自己装得下就不用再留一份压过的（一个约 5 KB）
+        self.packed.set_keep(if need.keep(0, 1, usize::MAX) <= BARE { 0 } else { need.keep(0, 1, MOST) });
+        // 加载着的列自己也拿着群系，这里多半不另占内存
+        self.chunk_biomes.set_keep(need.keep(BIOMES, 2, 2 * MOST));
+        self.decor.crowd(need);
+        // 加载着的列都要留：半径 12 时约 600 列；没有蜂巢的几乎不占
+        self.nests.set_keep(need.keep(NESTS, 2, 4 * MOST));
+    }
+
+    fn work(&self) -> Vec<Work> {
+        let mut all = vec![
+            Work { made: self.carved.load(Ordering::Relaxed), ..self.packed.work("terrain", PackedChunk::bytes) },
+            self.chunk_biomes.work("biomes", |b| b.cells().len() * 2),
+            self.bare.work("bare", |b| b.bytes()),
+            self.decor.work(),
+            self.tops.work("tops", |_| size_of::<Tops>()),
+            self.nests.work("nests", |n| n.len() * size_of::<IVec3>()),
+        ];
+        all.extend(self.structures.iter().flat_map(|s| s.work()));
+        all
+    }
+
     fn column(&self, cx: i32, cz: i32, open: u128) -> Option<Arc<Column>> {
         profile::zone!("vanilla_column");
         let col = self.decorated(cx, cz, open);
@@ -475,6 +553,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
 
     fn structures(&self, cx: i32, cz: i32) -> Option<crate::generator::Baked> {
         self.structures.as_ref()?.baked(self, cx, cz)
+    }
+
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> Vec<crate::biome::SpawnBox> {
+        self.structures.as_ref().map(|s| s.spawn_boxes(self, cx, cz)).unwrap_or_default()
     }
 
     fn structure_sets(&self) -> crate::generated::Set {
@@ -597,6 +679,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some(self.noise.biome_with(x, y, z, |cx, cz| self.biomes_now(cx, cz)))
     }
 
+    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<BiomeKey> {
+        Some(self.biomes_now(qx >> 2, qz >> 2).get(qx, qy, qz))
+    }
+
     fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<BiomeKey>> {
         let (x0, z0) = (x0 & !3, z0 & !3);
         let mut out = self.noise.surface_biomes(x0, z0, step, nx, nz);
@@ -621,33 +707,15 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         self.features.feature_names().iter().any(|n| n == id)
     }
 
-    fn place_feature(&self, id: &str, [x, y, z]: [i32; 3], seed: i64, block: &dyn Fn(i32, i32, i32) -> BlockId) -> (bool, Vec<([i32; 3], BlockId)>) {
-        let feature = match self.features.feature(id) {
-            Ok(f) => f,
-            Err(e) => {
-                crate::log::warn(format!("地物 {id} 读不了：{}", e.0));
-                return (false, Vec::new());
-            }
-        };
-        let (cx, cz) = (x >> 4, z >> 4);
-        let mut known = std::collections::HashMap::new();
-        let chunks = std::array::from_fn(|i| {
-            let (cx, cz) = (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
-            let state = |x: i32, y: i32, z: i32| {
-                let id = block(cx * 16 + x, y, cz * 16 + z);
-                *known.entry(id).or_insert_with(|| feature_state(id))
-            };
-            Arc::new(FeatureChunk::from_fn(&self.features, [cx, cz], self.height.min_y(), self.height.height(), state))
-        });
+    fn place_feature(&self, id: &str, pos: [i32; 3], seed: i64, block: &dyn Fn(i32, i32, i32) -> BlockId) -> (bool, Vec<([i32; 3], BlockId)>) {
+        let (cx, cz) = (pos[0] >> 4, pos[2] >> 4);
         // 放大以后最多往外查一格，取最近的
         let biome = |qx: i32, qy: i32, qz: i32| {
             let (qx, qz) = (qx.clamp(cx * 4 - 4, cx * 4 + 7), qz.clamp(cz * 4 - 4, cz * 4 + 7));
             self.biomes_now(qx >> 2, qz >> 2).get(qx, qy, qz)
         };
-        let mut region = Region::new(&self.features, chunks, self.seed as i64, self.sea_level, &biome);
-        let placed = feature.place(&self.features, &mut region, &mut WorldgenRandom::new(seed), levelgen::feature::BlockPos::new(x, y, z));
-        let changes = region.changes().into_iter().filter(|(_, s)| known_block(s.block().name()));
-        (placed, changes.map(|(p, s)| ([p.x, p.y, p.z], self.decor.block(s))).collect())
+        let around = plants::Around { seed: self.seed as i64, sea_level: self.sea_level, height: self.height, biome: &biome, block, to_block: &|s| self.decor.block(s) };
+        plants::place(&self.features, id, pos, seed, &around)
     }
 
     fn fill_biomes(&self, lo: [i32; 3], hi: [i32; 3], to: &str, filter: &dyn Fn(BiomeKey) -> bool) -> usize {
@@ -734,6 +802,24 @@ mod tests {
             }
         }
         assert!(off <= 2 * n, "{n} 点共差 {off} 格");
+    }
+
+    // spread-loading / 留多少跟着人散在几处 / 装得下时不多留、留到上限为止
+    #[test]
+    fn jar_kept_results_follow_the_crowd() {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 jar");
+        let g = NoiseBasedChunkGenerator::new(&jar, 12345, DimensionType::overworld().height, &Tags::new()).unwrap();
+        g.crowd(1, 12);
+        g.column(0, 0, 0).unwrap();
+        assert_eq!((g.packed.on(), g.packed.work("", |_| 0).held), (false, 0), "一处装得下，不另留压过的");
+        g.crowd(100, 12);
+        g.column(50, 0, 0).unwrap();
+        assert!(g.packed.on() && g.packed.work("", |_| 0).held > 0, "一百处要留");
+        g.crowd(1, 12);
+        assert_eq!((g.packed.on(), g.packed.work("", |_| 0).held), (false, 0), "缩回去要放掉");
+        let all = Need { places: 1000, radius: 12 };
+        assert_eq!([all.keep(0, 1, MOST), all.keep(BIOMES, 2, 2 * MOST)], [24576, 49152]);
+        assert_eq!(Need { places: 1, radius: 12 }.keep(BIOMES, 2, 2 * MOST), BIOMES);
     }
 
     /// 放开的区段不再算没动过的地底（不然光照和网格会跳过它），方块不变，没点名的不动。

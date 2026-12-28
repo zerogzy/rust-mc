@@ -26,8 +26,9 @@ void main() {
 
 const COMPUTE: &str = "#version 430 compatibility
 layout(local_size_x = 8, local_size_y = 8) in;
-layout(rgba16f) uniform image2D custom;
-void main() { imageStore(custom, ivec2(0), vec4(1.0)); }
+layout(rgba16f) uniform image2D colorimg0;
+layout(binding = 0) uniform atomic_uint hits;
+void main() { imageStore(colorimg0, ivec2(0), vec4(atomicCounter(hits))); }
 ";
 
 // ───────────────────────── 造包 ─────────────────────────
@@ -306,7 +307,7 @@ fn packs_choose_what_is_drawn_after_deferred() {
         for g in [Line, DamagedBlock, Entities, Block, TerrainSolid, TerrainCutout, Hand] {
             assert!(!p.late.contains(&g), "{g:?}");
         }
-        assert!([Water, HandWater, Weather].iter().all(|g| p.late.contains(g)));
+        assert!([Water, HandWater, Clouds, Weather].iter().all(|g| p.late.contains(g)));
         [EntitiesTranslucent, BlockTranslucent, Particles, ParticlesTranslucent].map(|g| p.late.contains(&g))
     };
     // 依次是：半透明的实体、半透明的方块实体、粒子、半透明的粒子
@@ -336,23 +337,17 @@ fn explicit_flip_false_does_not_swap() {
     assert_eq!(p.last.as_ref().unwrap().reads, Flipped::from([3]));
 }
 
-/// 只有计算着色器、又用到自定义图像的程序跳过并记下来，其他阶段照跑。
+/// 只有计算着色器的程序用到不支持的东西：照 Iris 整个包不用（shaderpack-distant「计算着色器照 Iris」），写明是哪个、为什么。
 #[test]
-fn unsupported_compute_only_pass_is_skipped_with_a_note() {
+fn unsupported_compute_only_pass_rejects_the_pack() {
     let rw = frag(&[3], &[3], "");
-    let p = Files::default()
-        .file("deferred.csh", COMPUTE)
-        .program("deferred1", &rw)
-        .program("composite", &rw)
-        .program("final", &frag(&[3], &[0], ""))
-        .plan();
-    assert_eq!(names(&p.deferred), ["deferred1"]);
-    assert_eq!(names(&p.composite), ["composite"]);
-    assert!(p.last.is_some());
-    // 跳过的不交换
-    assert_eq!(p.deferred[0].reads, Flipped::new());
-    assert_eq!(p.composite[0].reads, Flipped::from([3]));
-    assert!(p.notes.iter().any(|n| n.contains("deferred") && !n.contains("deferred1") && n.contains("计算着色器")), "{:?}", p.notes);
+    let files = |compute: &str| Files::default().file("deferred.csh", compute).program("deferred1", &rw).program("final", &frag(&[3], &[0], ""));
+    let e = files(COMPUTE).build().plan(SCREEN).expect_err("计算着色器用到 atomic_uint").to_string();
+    assert!(e.contains("计算着色器 deferred：") && e.contains("atomic_uint"), "{e}");
+    // 去掉不支持的那句就规划得出，两遍都跑
+    let good = COMPUTE.replace("layout(binding = 0) uniform atomic_uint hits;\n", "").replace("atomicCounter(hits)", "1.0");
+    let p = files(&good).plan();
+    assert_eq!(names(&p.deferred), ["deferred", "deferred1"]);
 }
 
 // ───────────────────────── 几何体走各自的程序 ─────────────────────────

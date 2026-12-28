@@ -2,6 +2,7 @@
 //!
 //! - [`planet`]：区块生成器。数据来自 `earth`（下载、河湖海、地面高度）。
 //! - [`flora`]：哪里长什么树和花草；[`cover`]：远景和地图上的树冠。
+//! - [`ore`]：矿，按离地面多深放。
 //! - [`koppen`]：柯本气候 → 气温、草木颜色、水色；[`tint`]：颜色图。
 //! - [`places`]：新建世界时选地点。
 //! - [`map`]：地图的边界、底图、地名。
@@ -11,6 +12,7 @@ mod cover;
 mod flora;
 pub mod koppen;
 pub mod map;
+mod ore;
 pub mod places;
 pub mod planet;
 #[doc(hidden)]
@@ -21,7 +23,8 @@ use modapi::client::ClientRegistrar;
 use modapi::generator::{DimensionType, LevelStem};
 use modapi::{Identifier, LevelUnload, ModDef, Prio, Registrar};
 
-pub static MOD: ModDef = ModDef { id: "real_earth", deps: &[], init };
+/// 树是模组 `trees` 的圆枝干树（openspec 变更 trees-mod）：没有它，长好的树砍断了不倒、树苗长出来的是另一种树。
+pub static MOD: ModDef = ModDef { id: "real_earth", deps: &["trees"], init };
 
 /// 生成器和预设都叫它。
 pub fn id() -> Identifier {

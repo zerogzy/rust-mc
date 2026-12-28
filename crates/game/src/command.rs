@@ -73,6 +73,15 @@ impl<W: EditWorld> View for World<'_, W> {
     fn climate(&self, x: i32, z: i32) -> Climate {
         Sight(&*self.0).climate(x, z)
     }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }
@@ -217,8 +226,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         for (id, _) in self.players() {
             self.send_to(id, text.clone());
         }
-        if let Some(s) = &mut self.server {
-            s.log(text);
+        match &mut self.server {
+            Some(s) => s.log(text),
+            None => self.g.cmd.log.push(text),
         }
     }
     fn player_limit(&self) -> i32 {
@@ -282,10 +292,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn riding(&self) -> Option<u32> {
         self.g.ride
     }
-    /// 上了鞍的猪、驯鹿照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
+    /// 上了鞍的猪、不用鞍的照平时骑（能驾驶），条件同右键（`Mobs::touch`）。
     fn mount(&mut self, id: u32) -> bool {
         self.g.seat = None;
-        let fits = |m: &sim::mob::Mob| (m.kind == sim::mob::Kind::Reindeer || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
+        let fits = |m: &sim::mob::Mob| (m.kind.spec().ride || m.has(sim::mob::flag::SADDLE)) && !m.baby() && m.alive();
         let ok = self.g.mobs.get(id).is_some_and(fits);
         if ok {
             self.g.ride = Some(id);
@@ -310,6 +320,7 @@ impl Game {
     /// 本地玩家是谁：命令里的名字和 UUID。
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
+        self.player.name.clone_from(&me.name);
         self.cmd.me = me;
         self.name_people();
     }
@@ -337,6 +348,11 @@ impl Game {
             return self.run_mod(cmd.trim_start(), w, true);
         }
         self.with_server(w, Some(server), |engine, host| engine.execute_console(host, cmd))
+    }
+
+    /// 专用服务器的远程控制台执行一行（不带 `/`），4 级。
+    pub fn execute_rcon(&mut self, cmd: &str, w: &mut impl EditWorld, server: &mut dyn ServerHost) -> Outcome {
+        self.with_server(w, Some(server), |engine, host| engine.execute_rcon(host, cmd))
     }
 
     /// 每刻一次：`#minecraft:load`、`#minecraft:tick`。

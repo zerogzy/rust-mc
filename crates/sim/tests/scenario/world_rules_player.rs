@@ -526,7 +526,7 @@ fn hit(d: Difficulty, cause: Cause, damage: f32) -> (bool, f32, Game) {
 /// 场景「生物伤害按难度缩放」：原始伤害 4，和平、简单、普通、困难依次掉 0、3、4、6 点血。爆炸同样缩放。
 #[test]
 fn 生物和爆炸的伤害按难度缩放() {
-    for cause in [Cause::Mob(Kind::Boar), Cause::Explosion] {
+    for cause in [Cause::Mob(Kind::Wolf), Cause::Explosion] {
         for (d, want) in [(Difficulty::Peaceful, 0.0), (Difficulty::Easy, 3.0), (Difficulty::Normal, 4.0), (Difficulty::Hard, 6.0)] {
             let (hurt, lost, g) = hit(d, cause, 4.0);
             assert_eq!(lost, want, "{}：{cause:?} 原始伤害 4 该掉 {want} 点血", d.name());
@@ -549,7 +549,7 @@ fn 生物和爆炸的伤害按难度缩放() {
 /// 简单难度的 `min(d/2+1, d)`：小伤害不会被放大（原始 1 还是 1，原始 2 还是 2），大伤害减半加一；困难是 1.5 倍。
 #[test]
 fn 缩放公式的几个点() {
-    let mob = Cause::Mob(Kind::Boar);
+    let mob = Cause::Mob(Kind::Wolf);
     // (原始伤害, 简单, 困难)
     for (damage, easy, hard) in [(1.0, 1.0, 1.5), (2.0, 2.0, 3.0), (3.0, 2.5, 4.5), (6.0, 4.0, 9.0), (10.0, 6.0, 15.0)] {
         assert_eq!(hit(Difficulty::Peaceful, mob, damage).1, 0.0, "和平：原始伤害 {damage}");
@@ -579,7 +579,7 @@ fn 别的伤害不随难度变() {
 /// 难度每刻抄给玩家：同一局里改难度，下一下就按新难度算。
 #[test]
 fn 改了难度下一下就按新的算() {
-    let mob = Cause::Mob(Kind::Boar);
+    let mob = Cause::Mob(Kind::Wolf);
     let mut g = game();
     no_regen(&mut g);
     assert!(g.hurt_player(mob, 4.0));

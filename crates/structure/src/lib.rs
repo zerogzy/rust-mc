@@ -29,7 +29,7 @@ pub use placement::{ChunkGeneratorStructureState, Spreading, StructurePlacement,
 pub use pool::Projection;
 pub use registry::StructureData;
 pub use structure::{
-    GENERATION_STEPS, JigsawStructure, PiecePart, PlacedTemplate, PoolElementStructurePiece, StructureStart, TerrainAdjustment, generate_jigsaw, place_template, place_template_mirrored,
+    GENERATION_STEPS, JigsawStructure, PiecePart, PlacedTemplate, PoolElementStructurePiece, StructureSpawnOverride, StructureStart, TerrainAdjustment, generate_jigsaw, place_template, place_template_mirrored,
     template_size,
 };
 pub use template::{StructureBlockInfo, StructureEntityInfo, StructureTemplate};

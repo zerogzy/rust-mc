@@ -52,8 +52,6 @@ impl Mobs {
         if !ev.cancel {
             return Fate::Die;
         }
-        // 屠宰刀换的那张表只管这一刀
-        self.butcher = None;
         match ev.set_health {
             Some(h) if h > 0.0 => Fate::Live(h.min(m.max_hp())),
             _ => Fate::Quiet,

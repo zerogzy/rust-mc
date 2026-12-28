@@ -311,6 +311,11 @@ impl Text {
         }
     }
 
+    /// 同 [`Self::of_tag`]，从 JSON 读。
+    pub fn of_json(v: &Value) -> Self {
+        Self::of_tag(&crate::components::of_json(v))
+    }
+
     /// 写成文字组件的 JSON，[`Self::of_tag`] 的反面。
     pub fn to_json(&self) -> Value {
         match self {
@@ -391,10 +396,10 @@ pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
         out.push_str(&rest[..i]);
         rest = &rest[i + 1..];
         let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s"));
+        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s") || rest[digits..].starts_with("$d"));
         let (arg, len) = if rest.starts_with('%') {
             (Some("%"), 1)
-        } else if rest.starts_with('s') {
+        } else if rest.starts_with(['s', 'd']) {
             next += 1;
             (args.get(next - 1).map(AsRef::as_ref), 1)
         } else if let Some(n) = nth {

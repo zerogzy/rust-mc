@@ -1,0 +1,17 @@
+{
+ "type": "minecraft:crafting_transmute",
+ "category": "equipment",
+ "input": [
+  "warbornrenewed:pastgt_black",
+  "warbornrenewed:pastgt_blue",
+  "warbornrenewed:pastgt_desert",
+  "warbornrenewed:pastgt_green",
+  "warbornrenewed:pastgt_multicam",
+  "warbornrenewed:pastgt_white"
+ ],
+ "material": "minecraft:gray_dye",
+ "result": {
+  "id": "warbornrenewed:pastgt_mm14"
+ },
+ "group": "camo_pastgt"
+}

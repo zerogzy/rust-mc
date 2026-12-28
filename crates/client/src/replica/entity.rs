@@ -1,4 +1,4 @@
-//! 生物、掉落物、飞着的东西、奶桶的副本。照 `ClientPacketListener` 的 `handleAddEntity`、`handleMoveEntity`、
+//! 生物、掉落物、飞着的东西的副本。照 `ClientPacketListener` 的 `handleAddEntity`、`handleMoveEntity`、
 //! `handleSetEntityData`、`handleTakeItemEntity`（openspec 变更 entity-sync D2～D5）。
 //! 画法拿到的仍是 [`Mob`]、[`ItemEntity`]、[`Shot`]，画面用不到的字段是默认值。
 
@@ -8,14 +8,28 @@ use glam::DVec3;
 use protocol::game::entity::*;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, Value, read, unwire};
+use server::sync::flight::{self, Fly};
 use server::sync::item;
-use sim::mob::farm::Pail;
+use sim::border::Bounds;
+use sim::collide::Blocks;
+use sim::commands::EntityId;
 use sim::mob::shown::{Items, blank, coast};
 use sim::mob::{Kind, Mob, Shot, Tie};
 use std::collections::VecDeque;
 
 /// 被捡起以后飞向玩家几刻（`ItemPickupParticle.LIFE_TIME`）。
 const PICKUP: u32 = 3;
+
+/// 从一个实体看出去。
+#[derive(Clone, Copy, Debug)]
+pub struct Gaze {
+    /// 这一刻走完时脚在哪。
+    pub now: DVec3,
+    /// 这一帧的眼睛。
+    pub eye: DVec3,
+    /// 偏航、俯仰，这一刻走完时的。
+    pub turn: (f32, f32),
+}
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
 pub(super) struct Body {
@@ -62,6 +76,11 @@ impl Body {
         }
     }
 
+    /// 刚出现，或者收到了位置还没放。
+    fn waiting(&self) -> bool {
+        self.fresh || !self.path.is_empty()
+    }
+
     fn look(&mut self, y: f32) {
         self.head = (y, self.span);
     }
@@ -102,6 +121,31 @@ impl Body {
     }
 }
 
+/// 收到过速度的自己走（openspec 变更 net-entity-pace）；单人的每刻都收位置，不自己走。
+#[derive(Clone, Copy, Default)]
+pub(super) struct Glide {
+    pub(super) on: bool,
+    /// 这一刻已经自己走过了。
+    pub(super) went: bool,
+}
+
+impl Glide {
+    /// 没收到新位置的，一批包收完：走过一刻却没有自己走的（世界停着、正被捡起）留在原地。
+    pub(super) fn rest(&mut self, ticked: bool, pos: DVec3, old: &mut DVec3) {
+        if ticked && !std::mem::take(&mut self.went) {
+            *old = pos;
+        }
+    }
+}
+
+/// 掉落物的。
+#[derive(Default)]
+struct DropState {
+    /// 停着没走。
+    halted: bool,
+    glide: Glide,
+}
+
 /// 角度差收到 ±180 度。
 fn wrap(a: f32) -> f32 {
     (a + 180.0).rem_euclid(360.0) - 180.0
@@ -121,11 +165,6 @@ impl Own for ItemEntity {
     }
 }
 impl Own for Shot {
-    fn own(&self) -> u32 {
-        self.id
-    }
-}
-impl Own for Pail {
     fn own(&self) -> u32 {
         self.id
     }
@@ -172,10 +211,8 @@ impl<T: Own, S> List<T, S> {
 #[derive(Default)]
 pub struct Entities {
     mobs: List<Mob, Items>,
-    /// 状态是"停着没走"。
-    drops: List<ItemEntity, bool>,
-    shots: List<Shot, ()>,
-    pails: List<Pail, ()>,
+    drops: List<ItemEntity, DropState>,
+    shots: List<Shot, Glide>,
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
@@ -207,13 +244,23 @@ impl Entities {
         &self.shots.of
     }
 
-    pub fn pails(&self) -> &[Pail] {
-        &self.pails.of
-    }
-
     /// 编号 → 哪一只。
     pub fn mob(&self, id: u32) -> Option<&Mob> {
         self.mobs.find(id).ok().map(|i| &self.mobs.of[i])
+    }
+
+    /// 这个实体在哪、从哪看、朝哪看；手里没有它是 None。
+    pub fn gaze(&self, id: EntityId, pt: f64) -> Option<Gaze> {
+        match id {
+            EntityId::Mob(n) => self.mob(n).map(|m| Gaze { now: m.pos, eye: m.eye_at(pt), turn: (m.head, m.pitch) }),
+            EntityId::Player(n) => {
+                let p = &self.people.list().iter().find(|p| p.id == n)?.player;
+                Some(Gaze { now: p.pos, eye: p.pos_at(pt) + DVec3::Y * p.eye_height_at(pt as f32) as f64, turn: (p.y_rot, p.x_rot) })
+            }
+            // 掉落物高 0.25
+            EntityId::Item(n) => self.drops.find(n).ok().map(|i| &self.drops.of[i]).map(|d| Gaze { now: d.pos, eye: d.old.lerp(d.pos, pt) + DVec3::Y * 0.25 * 0.85, turn: (0.0, 0.0) }),
+            EntityId::Thing(_) => None,
+        }
     }
 
     pub fn tick(&mut self) {
@@ -222,7 +269,7 @@ impl Entities {
             coast(m.kind, items);
         }
         let mut done = Vec::new();
-        for (d, halted) in self.drops.of.iter_mut().zip(&self.drops.states) {
+        for (d, state) in self.drops.of.iter_mut().zip(&self.drops.states) {
             match &mut d.picked {
                 Some(t) => {
                     *t += 1;
@@ -230,12 +277,25 @@ impl Entities {
                         done.push(d.id);
                     }
                 }
-                None => d.age += !halted as u32,
+                None => d.age += !state.halted as u32,
             }
         }
         done.into_iter().for_each(|id| self.drops.remove(id));
-        for p in &mut self.pails.of {
-            p.spilt = p.spilt.saturating_add((p.spilt > 0) as u16);
+    }
+
+    /// 一刻的包收完、[`Self::settle`] 之前：没收到新位置的掉落物和飞着的自己走一刻，和服务端算的一样。
+    pub fn fly(&mut self, w: &impl Blocks, border: &Bounds) {
+        for ((d, b), s) in self.drops.of.iter_mut().zip(&self.drops.bodies).zip(&mut self.drops.states) {
+            if s.glide.on && !b.waiting() && d.picked.is_none() {
+                Fly::replay(d, w, border);
+                s.glide.went = true;
+            }
+        }
+        for ((s, b), glide) in self.shots.of.iter_mut().zip(&self.shots.bodies).zip(&mut self.shots.states) {
+            if glide.on && !b.waiting() {
+                Fly::replay(s, w, border);
+                glide.went = true;
+            }
         }
     }
 
@@ -270,15 +330,20 @@ impl Entities {
                 (p.player.pos, p.player.old_pos) = (m.pos + up, m.old + up);
             }
         }
-        for (d, b) in self.drops.of.iter_mut().zip(&mut self.drops.bodies) {
-            (d.old, d.pos) = step(d.old, d.pos, b, ticked);
-            d.on_ground = b.on_ground;
+        for ((d, b), s) in self.drops.of.iter_mut().zip(&mut self.drops.bodies).zip(&mut self.drops.states) {
+            if s.glide.on && !b.waiting() {
+                s.glide.rest(ticked, d.pos, &mut d.old);
+            } else {
+                (d.old, d.pos) = step(d.old, d.pos, b, ticked);
+                d.on_ground = b.on_ground;
+            }
         }
-        for (s, b) in self.shots.of.iter_mut().zip(&mut self.shots.bodies) {
-            (s.old, s.pos) = step(s.old, s.pos, b, ticked);
-        }
-        for (p, b) in self.pails.of.iter_mut().zip(&mut self.pails.bodies) {
-            (p.old, p.pos) = step(p.old, p.pos, b, ticked);
+        for ((s, b), glide) in self.shots.of.iter_mut().zip(&mut self.shots.bodies).zip(&mut self.shots.states) {
+            if glide.on && !b.waiting() {
+                glide.rest(ticked, s.pos, &mut s.old);
+            } else {
+                (s.old, s.pos) = step(s.old, s.pos, b, ticked);
+            }
         }
     }
 
@@ -286,12 +351,9 @@ impl Entities {
         match unwire(id) {
             (Class::Mob, id) => self.mobs.find(id).ok().map(|i| &mut self.mobs.bodies[i]),
             (Class::Drop, id) => self.drops.find(id).ok().map(|i| &mut self.drops.bodies[i]),
-            (Class::Shot, id) => match self.shots.find(id) {
-                Ok(i) => Some(&mut self.shots.bodies[i]),
-                Err(_) => self.pails.find(id).ok().map(|i| &mut self.pails.bodies[i]),
-            },
-            // 物件归 `replica::object`
-            (Class::Object | Class::Knot, _) => None,
+            (Class::Shot, id) => self.shots.find(id).ok().map(|i| &mut self.shots.bodies[i]),
+            // 物件归 `replica::object`，展示实体归 `replica::display`
+            (Class::Object | Class::Knot | Class::Display, _) => None,
             (Class::Player, id) => self.people.get(id).map(|p| &mut p.body),
         }
     }
@@ -319,7 +381,8 @@ impl Entities {
             self.shift(p.entity_id, [0.0; 3], Some((p.y_rot, p.x_rot)), p.on_ground);
         } else if let Some(p) = p.get::<ClientboundRotateHead>() {
             if let Some(b) = self.body(p.entity_id) {
-                b.look(p.y_head_rot);
+                // 收到的在 ±180 以内；挑离现在最近的一圈，转过去时数接得上
+                b.look(b.turn[1] + wrap(p.y_head_rot - b.turn[1]));
             }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             for v in &p.packed_items {
@@ -343,11 +406,8 @@ impl Entities {
                         self.mounts.gone(id);
                     }
                     (Class::Drop, id) => self.drops.remove(id),
-                    (Class::Shot, id) => {
-                        self.shots.remove(id);
-                        self.pails.remove(id);
-                    }
-                    (Class::Object | Class::Knot, _) => {}
+                    (Class::Shot, id) => self.shots.remove(id),
+                    (Class::Object | Class::Knot | Class::Display, _) => {}
                     (Class::Player, id) => self.people.remove(id),
                 }
             }
@@ -356,6 +416,10 @@ impl Entities {
                 && let Some(who) = self.people.get(id)
             {
                 who.swing.start_for(p.animation.duration.max(1) as u32);
+            }
+        } else if let Some(p) = p.get::<ClientboundSyncAttachments>() {
+            if let (Class::Player, id) = unwire(p.entity_id) {
+                self.people.attach(id, p);
             }
         } else if let Some(p) = p.get::<ClientboundTakeItemEntity>() {
             if let (Class::Drop, id) = unwire(p.item_id)
@@ -387,10 +451,9 @@ impl Entities {
             (Class::Mob, _) if p.ty as usize >= Kind::count() => eprintln!("没有编号是 {} 的生物种类", p.ty),
             (Class::Mob, id) => self.mobs.put(Mob::replica(id, Kind::from_index(p.ty as usize), pos, p.y_rot, p.y_head_rot, p.x_rot), body, blank()),
             // 是什么物品跟着在 `set_entity_data` 里
-            (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, false),
-            (Class::Shot, id) if p.ty == item::PAIL => self.pails.put(Pail { id, ..Pail::new(pos, 0) }, body, ()),
-            (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, ()),
-            (Class::Object | Class::Knot, _) => {}
+            (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, DropState::default()),
+            (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, Glide::default()),
+            (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
     }
@@ -416,19 +479,24 @@ impl Entities {
                 match v.id {
                     item::STACK => self.drops.of[i].stack = stacks.read(&item::read_stack(v)?)?.ok_or_else(|| CodecError::new("掉落物是空的"))?,
                     item::AGE => self.drops.of[i].age = item::read_int(v)?,
-                    item::HALTED => self.drops.states[i] = item::read_int(v)? != 0,
+                    item::HALTED => self.drops.states[i].halted = item::read_int(v)? != 0,
+                    item::MOTION => {
+                        let (vel, count) = flight::read(v)?;
+                        (self.drops.of[i].delta, self.drops.of[i].tick_count) = (vel, count as u32);
+                        self.drops.states[i].glide.on = true;
+                    }
                     n => return Err(CodecError(format!("掉落物没有第 {n} 项状态"))),
                 }
             }
             (Class::Shot, id) => {
-                let Ok(i) = self.pails.find(id) else { return Ok(()) };
-                match v.id {
-                    item::MILK => self.pails.of[i].milk = item::read_int(v)? as u8,
-                    item::SPILT => self.pails.of[i].spilt = item::read_int(v)? as u16,
-                    n => return Err(CodecError(format!("奶桶没有第 {n} 项状态"))),
+                let Ok(i) = self.shots.find(id) else { return Ok(()) };
+                if v.id != item::SHOT_MOTION {
+                    return Err(CodecError(format!("扔出去的没有第 {} 项状态", v.id)));
                 }
+                self.shots.of[i].vel = flight::read(v)?.0;
+                self.shots.states[i].on = true;
             }
-            (Class::Object | Class::Knot, _) => {}
+            (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.data(id, v, stacks)?,
         }
         Ok(())

@@ -6,7 +6,7 @@
 //!    黑色 alpha 102/255，线宽 max(2.5, 屏幕宽/1920 × 2.5) 像素，整体往相机缩 1/256（防止和方块面打架），做深度测试。
 //! 2. 准星：照原版 Hud.extractCrosshair —— gui/sprites/hud/crosshair.png（15×15）放在 GUI 缩放后的屏幕正中，
 //!    INVERT 混合（结果 = 贴图 × (1 − 底色) + 底色 × (1 − 贴图)），贴图透明处不画。
-//! 都在 sRGB 数值上算。数据：选中框的棱在 frame.lines；frame.env[11].w = 标志（bit1 准星 bit2 要调亮度，bit4..7 是界面缩放，bit8..10 是夜视仪/望远镜（vision.wgsl）），
+//! 都在 sRGB 数值上算。数据：选中框的棱在 frame.lines；frame.env[11].w = 标志（bit1 准星 bit2 要调亮度，bit4..7 是界面缩放，bit8..13 是模组的整屏效果），
 //! frame.env[5].w = 准星偏多少像素（(x+2048)×4096 + y+2048，动态准星用）。
 
 const CROSS_W: u32 = __CROSS_W__;
@@ -79,20 +79,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if up > 0.0 {
             d = min(d, (floor(info.z) + 0.5) / up);
         }
-        var fog = vec3(0.02, 0.02, 0.2);
-        var near = -8.0;
-        var far = 96.0 * max(0.25, info.y);
+        var fog = frame.fog_in.rgb;
+        var near = frame.water_fog.x;
+        var far = frame.water_fog.y;
         if info.x > 2.5 {
-            fog = vec3(0.6235, 0.7333, 0.7843);
             near = 0.0;
             far = 2.0;
         } else if info.x > 1.5 {
-            fog = vec3(0.6, 0.1, 0.0);
             near = 0.25;
             far = 1.0;
         } else {
-            // FogRenderer：适应以后把水的颜色提亮到最亮的分量为 1
-            fog = mix(fog, fog / 0.2, info.y) * max(fract(info.z), 0.1);
+            fog *= max(fract(info.z), 0.1);
         }
         if depth < 0.9 {
             c = mix(c, fog, clamp((d - near) / (far - near), 0.0, 1.0));

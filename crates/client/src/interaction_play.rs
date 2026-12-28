@@ -1,12 +1,12 @@
 //! 交互试玩（`--ui-test interaction-play:<carry|hit|toss>`，openspec 变更 mod-interaction-events 2.3）：走玩家真实的输入
 //! （`Controller::act` 按键、`App::do_act` 丢弃键），端到端验"不装模组时行为不变"：
 //!
-//! - `carry`：潜行空手右键箱子搬起来，转身，右键放下；放下后打印那个箱子里的东西。潜行和 Carry On 的按键经
+//! - `carry`（要带 `--mods carryon`，默认不装）：潜行空手右键箱子搬起来，转身，右键放下；放下后打印那个箱子里的东西。潜行和 Carry On 的按键经
 //!   `App::bind_event` 按下松开，和真实键盘一样。
 //! - `hit`：生存模式空手打一只羊一下，打印羊挨打前后的血量和位置。
 //! - `toss`：主手 5 个圆石，按一次丢弃键，等捡起延迟过了往前走，把它捡回来；打印物品栏里的圆石数和地上的掉落物。
 //!
-//! `--ui-test config-commands:<hint|place|clear>`（mod-config-commands 8.2）也走这里，字逐个打进聊天框：
+//! `--ui-test config-commands:<hint|place|clear>`（mod-config-commands 8.2，要带 `--mods carryon`）也走这里，字逐个打进聊天框：
 //! - `hint`：打开聊天栏输入 `/carryon `，留着补全截图。
 //! - `place`、`clear`：照 `carry` 搬起箱子，再发 `/carryon place`（箱子和里面的东西放在身边）、`/carryon clear`（东西没了）。
 //!
@@ -50,7 +50,7 @@ enum What {
 
 /// 两步之间等几刻。
 const WAIT: u64 = 10;
-/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 `sim::haul::Rules::max_distance`（默认 2.5 格，从玩家脚下量到方块中心），
+/// 箱子放在哪、放下时对着哪一格的顶面。搬运够得着的距离是 Carry On 配置里的 `maxDistance`（默认 2.5 格，从玩家脚下量到方块中心），
 /// 玩家站在 (0.5, 64, 0.5)，箱子中心离它 2.06 格。
 const CHEST: IVec3 = IVec3::new(0, 64, 2);
 const DOWN_ON: IVec3 = IVec3::new(0, 63, -2);
@@ -171,8 +171,8 @@ impl App {
             (What::Clear, 4) => self.type_command("carryon clear", true),
             (What::Place | What::Clear, 5) => {
                 let chests: Vec<_> = self.camera.game.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
-                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.carry.is_some() { "还搬着" } else { "空了" });
-                if self.camera.game.inv.carry.is_some() || chests.len() != (p.what == What::Place) as usize {
+                println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.hands.busy { "还搬着" } else { "空了" });
+                if self.camera.game.inv.hands.busy || chests.len() != (p.what == What::Place) as usize {
                     eprintln!("交互试玩：指令的结果不对");
                     p.errors += 1;
                 }
@@ -200,7 +200,7 @@ impl App {
             (What::Carry | What::Place | What::Clear, 3) => {
                 self.hold_carry_keys(false);
                 let c = &mut self.camera;
-                if c.game.inv.carry.is_none() {
+                if !c.game.inv.hands.busy {
                     eprintln!("交互试玩：潜行空手右键箱子没搬起来");
                     p.errors += 1;
                 }
@@ -216,7 +216,7 @@ impl App {
                 c.act(Act::Use, false);
             }
             (What::Carry, 6) => {
-                if self.camera.game.inv.carry.is_some() {
+                if self.camera.game.inv.hands.busy {
                     eprintln!("交互试玩：右键没放下");
                     p.errors += 1;
                 }

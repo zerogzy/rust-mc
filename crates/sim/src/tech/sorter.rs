@@ -53,7 +53,7 @@ fn end(first: bool) {
 pub fn mod_of(id: BlockId) -> &'static str {
     static TECH: LazyLock<HashMap<BlockId, &'static str>> = LazyLock::new(|| {
         let r = reg();
-        let base = world::food::FIRST_TAB + world::food::own_tab_count();
+        let base = world::tech::FIRST_TAB;
         let mut m = HashMap::new();
         for (k, t) in world::tech::tabs().iter().enumerate() {
             let ns = t.0.split(':').next().unwrap_or("");
@@ -63,12 +63,12 @@ pub fn mod_of(id: BlockId) -> &'static str {
         }
         m
     });
-    TECH.get(&id).copied().unwrap_or_else(|| crate::backpack::origin(id))
+    TECH.get(&id).copied().unwrap_or_else(|| crate::item::origin(id))
 }
 
 /// FilterTag.getAvailableForItem：物品的标签（c: 的在前，再按名字）+ 它的模组。
 pub fn tags_for(id: BlockId) -> Vec<String> {
-    let mut t: Vec<String> = crate::backpack::item_tags(id).into_iter().map(|s| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }).collect();
+    let mut t: Vec<String> = crate::item::item_tags(id).into_iter().map(|s| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") }).collect();
     t.sort_by(|a, b| (!a.starts_with("c:"), a).cmp(&(!b.starts_with("c:"), b)));
     t.push(format!("modid:{}", mod_of(id)));
     t

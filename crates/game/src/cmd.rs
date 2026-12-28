@@ -22,6 +22,8 @@ pub struct State {
     pub words: Arc<HashMap<String, String>>,
     /// 聊天栏要多出来的几行，由看的一方翻译。
     pub chat: Vec<sim::hooks::command::Text>,
+    /// 说给所有人、手边没有服务器来记日志的（函数里、进度的奖励里），等它来取。
+    pub log: Vec<sim::hooks::command::Text>,
     pub titles: Vec<Titled>,
     /// 要打开的对话框，None 是关掉；依次来。
     pub dialogs: Vec<Option<Arc<sim::commands::dialog::Dialog>>>,

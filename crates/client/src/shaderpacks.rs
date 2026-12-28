@@ -19,11 +19,11 @@ const NONE: u32 = 0xffff;
 
 /// 放光影包的地方：一个包一个文件夹或 zip。
 pub fn dir() -> PathBuf {
-    crate::paths::root().join("run").join("shaderpacks")
+    crate::paths::shader_packs()
 }
 
 fn cache() -> PathBuf {
-    crate::paths::root().join("run").join("cache").join("shaderpack")
+    crate::paths::cache().join("shaderpack")
 }
 
 /// 现有的包，按名字排。
@@ -49,7 +49,7 @@ fn shaderc() -> Option<&'static shaderpack::Shaderc> {
     LIB.get_or_init(|| {
         let every = std::env::var("RMC_SHADERC").is_ok_and(|v| v == "1");
         let lib = match crate::paths::jar() {
-            Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::root().join("run").join("cache"), every),
+            Some(jar) => shaderpack::Shaderc::load(&jar, &crate::paths::cache(), every),
             None => Err("没有找到官方客户端".into()),
         };
         lib.inspect_err(|e| println!("光影包：官方 shaderc 用不了，带几何着色器的程序走回退程序：{e}")).ok()
@@ -63,7 +63,7 @@ fn config_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// 读一个包和它的选项文件。
-fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pack), String> {
+fn read(dir: &Path, name: &str, gpu: &str, distant: bool, storage: bool) -> Result<(Source, Pack), String> {
     let path = dir.join(name);
     if !path.exists() {
         return Err(format!("找不到 {}", path.display()));
@@ -73,7 +73,7 @@ fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pac
         println!("光影包 {name}：{e}，选项用默认值");
         BTreeMap::new()
     });
-    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, ..Env::default() };
+    let env = Env { vendor: gpu.into(), renderer: gpu.trim_start_matches("NVIDIA ").into(), distant_horizons: distant, storage, ..Env::default() };
     let pack = Pack::load(&source, &changed, &env).map_err(|e| e.0)?;
     Ok((source, pack))
 }
@@ -82,7 +82,7 @@ fn read(dir: &Path, name: &str, gpu: &str, distant: bool) -> Result<(Source, Pac
 #[cfg(test)]
 fn load(dir: &Path, name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool) -> Result<(PackSource, Held), String> {
     let start = Instant::now();
-    let (source, pack) = read(dir, name, gpu, distant)?;
+    let (source, pack) = read(dir, name, gpu, distant, true)?;
     finish(name, &source, &pack, geometry, screen, start)
 }
 
@@ -121,10 +121,17 @@ fn finish(name: &str, source: &Source, pack: &Pack, geometry: bool, screen: [u32
         translated,
         textures,
         ids,
-        celestial: std::fs::read(crate::paths::shaders().join("vanilla").join("celestial.png")).ok().and_then(|b| assets::decode_png(&b).ok()).map(|i| ([i.width, i.height], i.pixels)),
+        celestial: vanilla("celestial.png"),
+        clouds: vanilla("clouds.png"),
         stars: crate::stars::generate().iter().map(star).collect(),
     };
     Ok((source, held))
+}
+
+/// 从官方 jar 里取出来的贴图：尺寸、RGBA。
+fn vanilla(file: &str) -> Option<([u32; 2], Vec<u8>)> {
+    let bytes = std::fs::read(crate::paths::shaders().join("vanilla").join(file)).ok()?;
+    assets::decode_png(&bytes).ok().map(|i| ([i.width, i.height], i.pixels))
 }
 
 /// 自定义贴图的内容。
@@ -494,11 +501,11 @@ fn start(name: String, r: &mut Painter, distant: bool) -> Option<Job> {
     let device = r.pack_builder().ok()?;
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let (gpu, geometry, size) = (r.info.gpu.clone(), r.info.geometry, r.extent());
+    let (gpu, can, size) = (r.info.gpu.clone(), (r.info.geometry, r.info.storage), r.extent());
     let (n, s, d) = (name.clone(), stop.clone(), device.clone());
     // 源码是包给的，解析会递归，栈和翻译的线程给得一样大（只占地址）
     let spawned = std::thread::Builder::new().name("光影包".into()).stack_size(256 << 20).spawn(move || {
-        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, geometry, [size.0, size.1], distant, &d, &s)))
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(&n, &gpu, can, [size.0, size.1], distant, &d, &s)))
             .unwrap_or_else(|_| Some((None, Err("读包的代码崩了".into()))));
         // 没人收了就自己销毁
         if let Err(SendError(Some((_, Ok((_, p, _)))))) = tx.send(made) {
@@ -512,9 +519,9 @@ fn start(name: String, r: &mut Painter, distant: bool) -> Option<Job> {
 }
 
 /// `None` 是中途叫停了。
-fn build(name: &str, gpu: &str, geometry: bool, screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
+fn build(name: &str, gpu: &str, (geometry, storage): (bool, bool), screen: [u32; 2], distant: bool, device: &gfx::pack::Builder, stop: &AtomicBool) -> Option<Built> {
     let begin = Instant::now();
-    let (files, pack) = match read(&dir(), name, gpu, distant) {
+    let (files, pack) = match read(&dir(), name, gpu, distant, storage) {
         Ok((s, p)) => (s, Arc::new(p)),
         Err(e) => return Some((None, Err(e))),
     };

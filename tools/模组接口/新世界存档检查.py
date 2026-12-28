@@ -49,7 +49,7 @@ def main():
     try:
         png = os.path.join(out, "new-world.png")
         log = os.path.join(out, "new-world.log")
-        cmd = [EXE, "--offscreen", "--world", name, "--ui-test", "windows", "--no-minimap", "--time", "6000",
+        cmd = [EXE, "--mods", "mcwwindows", "--offscreen", "--world", name, "--ui-test", "windows", "--no-minimap", "--time", "6000",
                "--start", "0.5", "64", "6.5", "180", "8", "--preset", "上次", "--out", png]
         with open(log, "w", encoding="utf-8") as f:
             p = subprocess.Popen(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)

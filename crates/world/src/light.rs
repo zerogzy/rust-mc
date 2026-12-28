@@ -69,6 +69,14 @@ static INFO: LazyLock<Vec<Info>> = LazyLock::new(|| {
         .collect()
 });
 
+/// a 换成 b，光照和平滑光照会不会不一样（`LightEngine.hasDifferentLightProperties`，另加 AO 的两个位）。
+/// [`light_column`] 用到的方块属性都在这里比，那边多用一样，这里也要加。
+pub fn differs(a: BlockId, b: BlockId) -> bool {
+    let (x, y) = (&INFO[a as usize], &INFO[b as usize]);
+    let occ = |i: &Info, id: BlockId| i.shaped.then(|| reg().states[id as usize].occ);
+    (x.damp, x.emit, x.bits) != (y.damp, y.emit, y.bits) || occ(x, a) != occ(y, b)
+}
+
 /// 从 a 朝 dir 走到 b，中间那个面是不是被两边的形状盖满。
 #[inline]
 fn blocked(info: &[Info], a: BlockId, b: BlockId, dir: usize) -> bool {

@@ -1,0 +1,1 @@
+{"pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"butchercraft:cubed_pork"}],"rolls":1.0,"modifier":[{"type":"minecraft:set_count","add":false,"count":2.0}]}],"random_sequence":"butchercraft:butcherblock/pork_cubes"}

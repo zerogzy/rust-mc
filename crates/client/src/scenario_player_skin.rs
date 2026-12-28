@@ -125,7 +125,7 @@ fn near(got: f32, want: f32, tolerance: f32, what: &str) {
 /// 第三人称画一个人，坐标相对他的脚。
 fn third(p: &Player, gear: Gear, pt: f32) -> Verts {
     let mut v = Verts::default();
-    build(&mut v, p, pt, p.pos_at(pt as f64), Show::All, 0.0, None, None, gear, LIGHT, p.y_rot, false, &ModRender::none());
+    build(&mut v, p, pt, p.pos_at(pt as f64), Show::All, 0.0, None, gear, LIGHT, p.y_rot, false, &ModRender::none());
     v
 }
 
@@ -314,7 +314,7 @@ fn check_cape(p: &Player, a: &Avatar, gear: Gear, what: &str) -> [f32; 3] {
             near(got[k], want[k], 0.02, &format!("{what}，部分刻 {pt}，{name}"));
         }
         let corners = cape_corners(body_yaw(p, pt), want);
-        let drawn = faces(&third(p, gear, pt), &gear.look.cape.unwrap());
+        let drawn = faces(&third(p, gear.clone(), pt), &gear.look.cape.unwrap());
         assert_eq!(drawn.len(), 6, "{what}：披风是一个盒子");
         let at: Vec<Vec3> = drawn.iter().flat_map(|f| f.at.iter().map(|a| a.0)).collect();
         for v in &at {
@@ -338,11 +338,11 @@ fn cape_gear() -> Gear {
 #[test]
 fn cape_hangs_when_standing() {
     let (p, gear) = (standing(), cape_gear());
-    let got = check_cape(&p, &Avatar::of(&p), gear, "站着");
+    let got = check_cape(&p, &Avatar::of(&p), gear.clone(), "站着");
     assert!(got.iter().all(|a| a.abs() < 0.01), "站着不动时三个角度都是 0，现在是 {got:?}");
 
     // 只剩 PlayerCapeModel 固定的 6 度。身体朝南，背后是 −z；都换算成模型的像素
-    let v = third(&p, gear, 1.0);
+    let v = third(&p, gear.clone(), 1.0);
     let body: Vec<Vec3> = faces(&v, &gear.look.body).iter().filter(|f| f.inside([16, 16, 40, 32])).flat_map(|f| f.at.iter().map(|a| a.0)).collect();
     let back = body.iter().map(|v| v.z).fold(f32::MAX, f32::min);
     let neck = body.iter().map(|v| v.y).fold(f32::MIN, f32::max);
@@ -367,7 +367,7 @@ fn cape_hangs_when_standing() {
     assert!(outside.corner(1, 1).y > outside.corner(1, 17).y, "贴图的上边在上");
 
     // CapeLayer：穿着胸甲时整个往上 0.053125、往后 0.06875 格（还要乘 0.9375）
-    let armored = faces(&third(&p, Gear { chest: true, ..gear }, 1.0), gear.look.cape.as_ref().unwrap());
+    let armored = faces(&third(&p, Gear { chest: true, ..gear.clone() }, 1.0), gear.look.cape.as_ref().unwrap());
     for (a, b) in armored.iter().zip(&cape) {
         for (a, b) in a.at.iter().zip(&b.at) {
             assert!((a.0 - b.0).distance(Vec3::new(0.0, 0.053125, -0.06875) * 0.9375) < 1e-4, "穿着胸甲挪了 {}", a.0 - b.0);
@@ -389,7 +389,7 @@ fn cape_leans_when_sprinting() {
         }
         a.tick(p.pos);
         step(&mut p, &Ground(64), Keys { forward: true, sprint: true, ..Keys::default() });
-        let got = check_cape(&p, &a, gear, &format!("疾跑第 {n} 刻"));
+        let got = check_cape(&p, &a, gear.clone(), &format!("疾跑第 {n} 刻"));
         (lean, side) = (lean.max(got[0]), side.max(got[1].abs()));
     }
     assert!(p.sprinting && p.on_ground, "前提：在地上疾跑");
@@ -407,7 +407,7 @@ fn cape_lifts_when_falling() {
     for n in 0..40 {
         a.tick(p.pos);
         step(&mut p, &Ground(-1000), Keys::default());
-        flap = flap.max(check_cape(&p, &a, gear, &format!("下落第 {n} 刻"))[2]);
+        flap = flap.max(check_cape(&p, &a, gear.clone(), &format!("下落第 {n} 刻"))[2]);
     }
     assert!(p.pos.y < 290.0 && !p.on_ground, "前提：在往下掉");
     near(flap, 32.0, 0.01, "掉得快时披风掀到头");
@@ -446,7 +446,7 @@ fn check_preview(p: &Player, a: &Avatar, gear: Gear, what: &str) -> [f32; 3] {
             near(got[k], want[k], 0.02, &format!("{what}，小人朝 {body}，{name}"));
         }
         let corners = cape_corners(body, want);
-        let drawn = faces(&third(&doll, gear, 1.0), &gear.look.cape.unwrap());
+        let drawn = faces(&third(&doll, gear.clone(), 1.0), &gear.look.cape.unwrap());
         assert_eq!(drawn.len(), 6, "{what}：小人也有披风");
         for (v, _) in drawn.iter().flat_map(|f| &f.at) {
             assert!(corners.iter().any(|c| c.distance(*v) < 2e-3), "{what}，小人朝 {body}：披风的顶点 {v} 不是原版的 8 个角 {corners:?}");
@@ -465,7 +465,7 @@ fn preview_keeps_cape_angles() {
     for _ in 0..80 {
         step(&mut p, &Ground(64), Keys::default());
     }
-    let still = check_preview(&p, &Avatar::of(&p), gear, "站着");
+    let still = check_preview(&p, &Avatar::of(&p), gear.clone(), "站着");
     assert!(still.iter().all(|a| a.abs() < 0.01), "站着时披风垂着，现在是 {still:?}");
 
     p.y_rot = 130.0;
@@ -481,7 +481,7 @@ fn preview_keeps_cape_angles() {
                 let mut q = p.clone();
                 q.y_body_rot += off;
                 q.y_body_rot_o += off;
-                let got = check_preview(&q, &a, gear, &format!("{what}第 {n} 刻，身体偏 {off}"));
+                let got = check_preview(&q, &a, gear.clone(), &format!("{what}第 {n} 刻，身体偏 {off}"));
                 all_three += got.iter().all(|a| a.abs() > 1.0) as u32;
             }
         }

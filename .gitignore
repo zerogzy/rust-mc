@@ -35,7 +35,7 @@ __pycache__/
 /run/resourcepacks/
 /run/cache/
 /run/debug/
-/crates/phys/bench-results/
+/mods/physics_structures/phys/bench-results/
 *.log
 
 # 本机配置和秘密文件，不进仓库

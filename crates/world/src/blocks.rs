@@ -9,7 +9,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, Property, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
@@ -51,6 +51,8 @@ pub mod flag {
     /// 身子、掉落物、箭能穿过去：模组按标签去掉了实体碰撞的方块（`Registrar::no_collision_blocks`），没有模组时一个也没有。
     /// 碰撞箱还在：雪、水、火把照样认它。
     pub const PASSABLE: u32 = 131072;
+    /// 带 tintindex 的面跟着群系的草色（[`super::BlockProps::grass_tint`]）。
+    pub const GRASS_TINT: u32 = 262144;
 }
 
 /// 流体状态的各个位（State::fluid）：低 4 位是量 1..8。
@@ -219,8 +221,20 @@ pub struct Item {
     pub durability: u16,
     /// 模组物品自己带的吃法（mod-item-blockentity design.md D1）；原版和老模块的是 None（它们查 `sim::vitals::food` 的固定表）。
     pub food: Option<ItemFood>,
+    /// 合成时用掉它以后留在格子里的（`ItemProps::craft_remainder`，背包编号）；原版和老模块的是 None（它们查 `rules.json`）。
+    pub craft_remainder: Option<BlockId>,
     /// 模组物品自己带的燃烧刻数（mod-item-actions design.md D6），0 = 不当燃料；原版和老模块的是 0（它们查 `rules.json`）。
     pub fuel: u16,
+    /// 放进堆肥桶有百分之几的机会长一层，0 = 不能堆肥。
+    pub compost: u8,
+    /// 模组物品自己带的护甲数值（mod-armor）。
+    pub armor: Option<ArmorProps>,
+    /// 举着看的（望远镜）。
+    pub spyglass: bool,
+    /// 稀有度，名字的颜色。
+    pub rarity: Rarity,
+    /// 模组物品自己带的攻击伤害、攻击速度（`ItemProps::attributes`）。
+    pub weapon: Option<(f32, f32)>,
 }
 
 #[derive(Clone)]
@@ -408,90 +422,33 @@ fn load() -> Registry {
                 max_stack: r.u8(),
                 durability: r.u16(),
                 food: None,
-                fuel: 0,
+                craft_remainder: None,
+                fuel: 0, compost: 0,
+                armor: None,
+                spyglass: false,
+                rarity: Rarity::Common,
+                weapon: None,
             }
         })
         .collect();
     let (branch_base, logs) = crate::branch::append(&mut blocks, &mut states, &mut shapes);
-    crate::farm::append(&mut blocks, &mut states, &mut shapes, &tags);
-    let furniture = crate::furniture::append(&mut blocks, &mut states, &mut shapes, &mut tags);
-    let food = crate::food::append(&mut blocks, &mut states, &mut shapes, &mut tags);
-    crate::backpack::append(&mut blocks, &mut states, &mut shapes);
-    let tech = crate::tech::append(&mut blocks, &mut states, &mut shapes, &mut tags);
+    // 没装的老模组（crate::old）不进表
+    let legacy = crate::legacy::load();
+    let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
-    let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
+    let mut tabs: Vec<Vec<u16>> = (0..crate::tech::FIRST_TAB + crate::tech::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
     for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
         if !crate::extra::hidden(name) {
             tabs[tab].push(items.len() as u16);
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
-    for &(name, max_stack, ..) in crate::guns::ITEMS {
-        tabs[10].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0 });
-    }
-    for (name, max_stack, tab) in crate::farm::PLACED {
-        let b = blocks.iter().position(|b| b.name == name).unwrap();
-        tabs[tab].push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0 });
-    }
-    for p in furniture {
-        tabs[crate::furniture::TAB].push(items.len() as u16);
-        let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        let id = block.map_or_else(
-            || {
-                extra.push(items.len() as u16);
-                ITEM_BASE + extra.len() as BlockId - 1
-            },
-            |b| blocks[b as usize].base,
-        );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
-    }
-    // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
-    for p in food {
-        let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        if let Some(k) = items.iter().position(|i| i.name == p.name) {
-            // 已经有的物品（模组的方块物品指向原版物品）：只加进页签
-            tabs[crate::food::FIRST_TAB + p.tab as usize].push(k as u16);
-            continue;
-        }
-        tabs[crate::food::FIRST_TAB + p.tab as usize].push(items.len() as u16);
-        let id = block.map_or_else(
-            || {
-                extra.push(items.len() as u16);
-                ITEM_BASE + extra.len() as BlockId - 1
-            },
-            |b| blocks[b as usize].base,
-        );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
-    }
-    // 精妙背包：背包不是方块物品（Shift+右键才放下，client 的 backpack 管），放下的方块收回来还是背包
-    for &(name, ..) in crate::backpack::TIERS.iter() {
-        tabs[crate::backpack::TAB].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "BackpackItem", max_stack: 1, durability: 0, food: None, fuel: 0 });
-    }
-    for &(name, max_stack) in crate::backpack::UPGRADES {
-        tabs[crate::backpack::TAB].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "UpgradeItem", max_stack, durability: 0, food: None, fuel: 0 });
-    }
-    // WarBorn：护甲是 ArmorItem（一格一件），电子战背包戴背上，望远镜按住右键看远处
-    let wb = crate::warborn::PIECES.iter().map(|p| (p.name, "ArmorItem", crate::warborn::TAB));
-    let wb = wb.chain(crate::warborn::REB.iter().map(|&n| (n, "Item", crate::warborn::TAB))).chain([(crate::warborn::BINOCULAR, "Item", crate::warborn::TOOL_TAB)]);
-    for (name, class, tab) in wb {
-        tabs[tab].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class, max_stack: 1, durability: 0, food: None, fuel: 0 });
-    }
-    // 科技模组：页签接在食物模组后面
-    let tech_tab = crate::food::FIRST_TAB + crate::food::own_tab_count();
+    // 科技模组：自己的页签
     for p in tech {
         let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        tabs[tech_tab + p.tab as usize].push(items.len() as u16);
+        tabs[crate::tech::FIRST_TAB + p.tab as usize].push(items.len() as u16);
         let id = block.map_or_else(
             || {
                 extra.push(items.len() as u16);
@@ -499,7 +456,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, fuel: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {
@@ -513,34 +470,10 @@ fn load() -> Registry {
             item_of[b as usize] = i as u16;
         }
     }
-    // 下的蛋收起来还是鸡蛋
-    let at = |n: &str| blocks.iter().position(|b| b.name == n).unwrap();
-    item_of[at("laid_chicken_egg")] = items.iter().position(|i| i.name == "egg").unwrap() as u16;
-    for (i, b) in blocks.iter().enumerate() {
-        if let Some(k) = crate::furniture::item_of(b.name, &items) {
-            item_of[i] = k as u16;
-        }
-    }
-    // 森罗酒馆 getCloneItemStack：葡萄藤（野的茎、三种葡萄藤架）中键拿葡萄藤，三种葡萄都拿普通葡萄
-    for (i, b) in blocks.iter().enumerate() {
-        let to = match b.name {
-            "wild_grapevine_plant" | "grapevine_trellis" | "ice_grapevine_trellis" | "gold_grapevine_trellis" => "grapevine",
-            "grape_crop" | "ice_grape_crop" | "gold_grape_crop" => "grape",
-            _ => continue,
-        };
-        if let Some(k) = items.iter().position(|i| i.name == to) {
-            item_of[i] = k as u16;
-        }
-    }
-    for (name, ..) in crate::backpack::TIERS {
-        let b = blocks.iter().position(|b| b.name == name).unwrap();
-        item_of[b] = items.iter().position(|i| i.name == name).unwrap() as u16;
-    }
     for (branch, log) in logs {
         item_of[branch as usize] = item_of[log as usize];
     }
     // 完整 id、完整 id 表、别名（design.md D5）：老模块按 legacy_ids.tsv，其余是原版的 minecraft:<名字>
-    let legacy = crate::legacy::load();
     for b in &mut blocks {
         b.ident = crate::legacy::ident(&legacy.blocks, b.name);
     }
@@ -719,7 +652,7 @@ impl Registry {
 
     /// 背包里这个编号放下去是什么方块；不是方块返回 None。
     pub fn as_block(&self, id: BlockId) -> Option<&Block> {
-        (id < ITEM_BASE).then(|| self.block(id))
+        if id < ITEM_BASE { Some(self.block(id)) } else { self.item_of(id)?.block.map(|b| &self.blocks[b as usize]) }
     }
 
     /// 存档用的名字：方块写 `命名空间:路径[属性=值,…]`（只写和默认值不同的属性），不是方块的物品写物品的完整 id

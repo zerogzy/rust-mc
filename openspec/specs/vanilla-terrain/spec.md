@@ -8,11 +8,11 @@
 
 ### Requirement: 原版主世界的方块
 
-预设 `minecraft:normal` 生成的每一格 SHALL 等于原版 26.3 主世界地形去掉洞穴、含水层、矿脉、地物、结构以后的方块，经方块对照表换成引擎的方块。海平面以下 SHALL 填水，最底下 SHALL 照原版的规则放基岩。
+预设 `minecraft:normal` 的生成器设置写 `"features": false` 时，生成的每一格 SHALL 等于原版 26.3 主世界地形去掉洞穴、含水层、矿脉、地物、结构以后的方块，经方块对照表换成引擎的方块；默认放地物时，这就是放地物之前的地形，放上去的地物见 `vanilla-features`。海平面以下 SHALL 填水，最底下 SHALL 照原版的规则放基岩。
 
 #### Scenario: 和直接算的一致
 
-- **WHEN** 用种子 12345，在平原、沙漠、山地、海边各取一个区块，分别由游戏的生成器生成、由 `levelgen` 直接算整列
+- **WHEN** 用种子 12345、生成器设置写 `"features": false`，在平原、沙漠、山地、海边各取一个区块，分别由游戏的生成器生成、由 `levelgen` 直接算整列
 - **THEN** 经对照表以后逐方块相同，从 y = −64 到 319
 
 #### Scenario: 基岩底
@@ -69,7 +69,7 @@
 
 ### Requirement: 群系的天气和生物
 
-原版世界里下雨还是下雪 SHALL 照群系的 `has_precipitation` 和温度，海平面往上 17 格以上按高度降温。自然生成的生物 SHALL 有名单可用：群系按对照表归到五个气候带之一。
+原版世界里下雨还是下雪 SHALL 照群系的 `has_precipitation` 和温度，海平面往上 17 格以上按高度降温。自然生成的生物 SHALL 从所在群系自己的名单里挑（见 `biome-spawns`），不按气候带。群系照旧对得到一个气候带，只给按气候带写名单的模组用。
 
 #### Scenario: 雨雪
 
@@ -121,7 +121,7 @@
 
 ### Requirement: 原版世界的世界出生点
 
-用预设 `minecraft:normal` 新建世界时，世界出生点 SHALL 照原版 26.3 `MinecraftServer.setInitialSpawn`：按噪声设置的 `spawn_target` 找到出生区块，绕着它按原版的次序试 11×11 个区块，每个区块里先 x 后 z 取第一个站得住的位置；都不行就用出生区块中间、y = 64。海底和水里 MUST NOT 算站得住。别的预设 SHALL 沿用原来的规则。
+用预设 `minecraft:normal` 新建世界时，世界出生点 SHALL 照原版 26.3 `MinecraftServer.setInitialSpawn`：按噪声设置的 `spawn_target` 找到出生区块，绕着它按原版的次序试 11×11 个区块，每个区块里先 x 后 z 取第一个站得住的位置；都不行就用出生区块中间、y = 64。海底和水里 MUST NOT 算站得住。`minecraft:flat` SHALL 同样找，出生区块是 (0, 0)（`ChunkGenerator.getOrigin` 的默认值）。别的预设 SHALL 沿用原来的规则。
 
 #### Scenario: 出生区块和原版一样
 
@@ -140,8 +140,13 @@
 
 #### Scenario: 别的预设不变
 
-- **WHEN** 用真实地球或超平坦新建世界
+- **WHEN** 用真实地球或厚平地新建世界
 - **THEN** 没有世界出生点，玩家照原来的规则在原点附近落地
+
+#### Scenario: 超平坦
+
+- **WHEN** 用 `minecraft:flat` 新建世界
+- **THEN** 世界出生点是 (0, −60, 0)，存进 `world.json`
 
 ### Requirement: 玩家在世界出生点附近落地
 

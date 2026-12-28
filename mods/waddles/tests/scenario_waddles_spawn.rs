@@ -243,3 +243,43 @@ fn no_jar_no_natural_spawn() {
     let global = spawns().expect("装了假 jar 时应有自然生成名单");
     assert!(global.list(Band::Cold).iter().any(|&(x, _)| x == k), "对照：装了假 jar 时寒冷带的名单里应有企鹅");
 }
+
+// biome-spawns / 群系修改器按真正的群系 / 企鹅只在下雪的群系
+//
+// 群系名和 `minecraft:is_*` 三个标签照官方 26.3 jar 抄了用得到的几个；`c:` 标签是 NeoForge 自带的那份，不是假的。
+#[test]
+fn penguins_only_in_real_snowy_biomes() {
+    use sim::mob::biome_spawns::BiomeSpawns;
+    use sim::mob::types::MobCategory;
+    setup();
+    let dir = Temp::new("waddles-biomes");
+    write_fake_waddles_jar(dir.path());
+    let jars = Jars::scan(dir.path()).expect("扫假 Waddles jar");
+    let rules = RulesDir::new();
+    let built = build_all_in(&[&waddles::MOD], &Env { rules_dir: rules.path().to_path_buf() }, &jars).expect("带假 jar 启动");
+    let mut tags = built.generators.biome_tags.clone();
+    for (tag, names) in [
+        ("minecraft:is_forest", &["minecraft:forest", "minecraft:grove"][..]),
+        ("minecraft:is_mountain", &["minecraft:snowy_slopes", "minecraft:jagged_peaks", "minecraft:frozen_peaks"][..]),
+        ("minecraft:is_nether", &["minecraft:nether_wastes"][..]),
+    ] {
+        tags.insert(tag.into(), names.iter().map(|n| n.to_string()).collect());
+    }
+    const PLAIN: &str = r##"{"temperature": 0.0, "downfall": 0.5, "has_precipitation": true, "effects": {"water_color": "#3f76e4"}}"##;
+    let snowy = ["minecraft:ice_spikes", "minecraft:snowy_beach", "minecraft:snowy_plains", "minecraft:snowy_taiga"];
+    // 最后两个气温一样低，但不在 `c:is_snowy` 里：按气候带分就会有企鹅
+    let others = [
+        "minecraft:grove", "minecraft:snowy_slopes", "minecraft:jagged_peaks", "minecraft:frozen_peaks", "minecraft:plains", "minecraft:forest",
+        "minecraft:nether_wastes", "minecraft:frozen_river", "minecraft:frozen_ocean",
+    ];
+    let list: Vec<(&str, &str)> = snowy.iter().chain(&others).map(|n| (*n, PLAIN)).collect();
+    let biomes = std::sync::Arc::new(world::biome::Biomes::from_json(&list, tags).expect("假群系"));
+    let s = BiomeSpawns::build(&biomes, &built.spawn_modifiers, &built.entities);
+    let has = |n: &str| s.get(world::BiomeKey::of(n)).expect("有这个群系").of(MobCategory::Creature).iter().any(|e| e.kind == Some(penguin()) && (e.weight, e.count) == (10, [1, 4]));
+    for n in snowy {
+        assert!(has(n), "{n} 应有企鹅（权重 10，一群 1～4 只）");
+    }
+    for n in others {
+        assert!(!has(n), "{n} 不应有企鹅");
+    }
+}

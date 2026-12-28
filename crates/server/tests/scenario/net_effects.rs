@@ -2,7 +2,6 @@
 //! 发哪种包、发给多远的人、读不出来的怎样。客户端拿到什么、怎么放在 `crates/client/src/scenario_net_effects.rs`。
 
 use game::access::{EditWorld, edit};
-use game::guns::shoot::Flying;
 use game::show::{DESTROY_BLOCK, POTION_SPLASH};
 use game::{Action, Game, NoHost, Particle, Show, Source, Ticked};
 use glam::{DVec3, IVec3};
@@ -14,7 +13,7 @@ use protocol::game::misc::ClientboundStopSound;
 use protocol::game::show::ClientboundShow;
 use protocol::game::types::{SoundHolder, SoundSource};
 use protocol::{ClientConnection, ClientEvent, GameProfile, Received};
-use server::effects::{Effect, read};
+use server::effects::read;
 use server::{EmbeddedHooks, Server};
 use sim::Blocks;
 use sim::collide::BlockHit;
@@ -22,11 +21,10 @@ use sim::item::Stack;
 use sim::level::Event;
 use sim::particle::ParticleCmd;
 use sim::player::GameMode;
-use sim::player::parkour::Fx;
+use sim::player::ext::ExtParticle as Fx;
 use sim::uses::Menu;
 use std::any::Any;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::LazyLock;
 use world::blocks::{DIR_NAMES, reg};
 use world::{AIR, BlockId, Identifier, STONE};
 
@@ -173,27 +171,16 @@ fn 挖掉一个方块() {
     assert!(all::<ClientboundLevelEvent>(&a.tick()).is_empty(), "下一刻不再发一遍");
 }
 
-static TRAILS: LazyLock<Vec<String>> = LazyLock::new(|| vec!["grenade_trail".to_string()]);
-
 /// 原版没有对应包的，每种一件，都在玩家身边。
 fn own() -> Vec<Show> {
     let (a, b, at) = (east(2.0), DVec3::new(0.5, 0.25, -1.0), IVec3::new(2, 64, 1));
-    let shot = game::guns::data::data().defs.iter().find(|d| d.shot.is_some()).expect("前提：有会飞的");
     vec![
         Show::Survey { pos: at },
         Show::Crash { wood: vec![(a, STONE)], leaves: vec![(a, STONE)] },
         Show::Trail { pos: a, vel: b },
         Show::Firework { pos: a, vel: b, tag: 0 },
-        Show::Flip { pos: at, i: 1 },
-        Show::Tap { pos: at },
         Show::Flushed { pos: a, stack: Stack::named("diamond", 2).expect("应有钻石") },
-        Show::Bounce { pos: a, high: true },
-        Show::Parkour(Fx::EndRod { pos: a, v: b }),
-        Show::GunHit { off: false, muzzle: a, at: east(9.0), effects: vec!["tracer"] },
-        Show::Burst { name: "blood", pos: a, size: 3.0 },
-        Show::Smoke { trails: &TRAILS, from: (a, b), to: (east(3.0), b) },
-        Show::Rumble { pos: a, power: 3.0 },
-        Show::Launch(Flying { id: 1, item: &shot.name, pos: [a, a], vel: b, burning: false }),
+        Show::Ext(Fx::EndRod { pos: a, v: b }),
     ]
 }
 
@@ -225,11 +212,10 @@ fn 原版有的包用原版的() {
     for show in own() {
         let what = format!("{show:?}");
         let list = a.show(vec![show]);
-        // 后面可能还跟着一份「现在飞着哪些」
         assert!(!list.is_empty() && list.iter().all(Received::is::<ClientboundShow>), "{what} 收到的是 {list:?}");
         assert!(kinds.insert(all::<ClientboundShow>(&list)[0].kind), "{what} 的种类和别的重了");
     }
-    assert_eq!(kinds.len(), 14);
+    assert_eq!(kinds.len(), 6);
 }
 
 // ---------------- 只发给够近的玩家 ----------------
@@ -378,18 +364,18 @@ fn 读不出来的是错误() {
         let what = format!("{show:?}");
         let full = all::<ClientboundShow>(&a.show(vec![show]))[0].clone();
         let whole = a.deliver(full.clone());
-        assert!(matches!(read(&whole), Some(Ok(Effect::Show(_)))), "前提：{what} 整个的读得出来");
+        assert!(matches!(read(&whole), Some(Ok(_))), "前提：{what} 整个的读得出来");
         assert!(full.data.len() >= 2, "前提：{what} 有内容");
         let half = a.deliver(ClientboundShow { kind: full.kind, data: full.data.slice(..full.data.len() / 2) });
         assert!(matches!(read(&half), Some(Err(_))), "{what} 只有一半");
     }
 
     // 没有这个编号的方块：不能拿去查表
-    let list = a.show(vec![Show::Parkour(Fx::Destroy(IVec3::new(1, 64, 1), BlockId::MAX))]);
+    let list = a.show(vec![Show::Ext(Fx::Destroy(IVec3::new(1, 64, 1), BlockId::MAX))]);
     assert_eq!(list.len(), 1, "前提：发出来了");
     assert!(matches!(read(&list[0]), Some(Err(_))), "编号超出方块表");
 
     let list = a.show(vec![noise(Source::Blocks, 2.0, 1.0)]);
-    let Some(Ok(Effect::Show(Show::Sound { sound, pos, .. }))) = read(&list[0]) else { panic!("正常的声音照样读得出来") };
+    let Some(Ok(Show::Sound { sound, pos, .. })) = read(&list[0]) else { panic!("正常的声音照样读得出来") };
     assert_eq!((sound.as_str(), pos), ("block.anvil.land", east(2.0)));
 }

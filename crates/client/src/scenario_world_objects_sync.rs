@@ -7,7 +7,7 @@ use crate::testkit::Flat;
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::item::Stack;
-use sim::level::Level;
+use sim::level::{Level, Moving};
 use sim::player::GameMode;
 use world::blocks::reg;
 
@@ -76,8 +76,9 @@ impl Stage {
             assert_eq!((a.angle, a.angle_o, a.dir, a.branches, a.origin, a.hinge, &a.cells), (b.angle, b.angle_o, b.dir, b.branches, b.origin, b.hinge, &b.cells), "{when}：倒下的树");
             assert!(near(a.pos, b.pos) && near(a.old, b.old), "{when}：倒下的树的位置");
         }
+        // `born`、`ticked` 只有推活塞的那边用，不发
         let moving = |l: &Level| {
-            let mut v: Vec<_> = l.moving.iter().map(|(p, m)| (p.to_array(), *m)).collect();
+            let mut v: Vec<_> = l.moving.iter().map(|(p, m)| (p.to_array(), Moving { born: 0, ticked: 0, ..*m })).collect();
             v.sort_by_key(|m| m.0);
             v
         };
@@ -142,8 +143,8 @@ fn 动着的() {
     let sand = block("sand");
     s.lv().falling.push(sim::level::Falling { pos: at(3.5, 80.0), old: at(3.5, 80.0), vel: DVec3::ZERO, id: sand, time: 0, fall: 0.0, key: 0 });
     s.lv().tnt.push(sim::level::Tnt { pos: at(30.5, 70.0), old: at(30.5, 70.0), vel: DVec3::new(0.02, 0.2, 0.0), fuse: 30, barrel: false, key: 0 });
-    let bottle = Stack::named("molotov", 1).expect("前提：有燃烧瓶");
-    s.lv().throw_bottle(at(12.5, 75.0), DVec3::new(0.3, 0.4, 0.0), bottle, 0);
+    let bottle = Stack::named("glass_bottle", 1).expect("前提：有玻璃瓶");
+    s.lv().throw_item(at(12.5, 75.0), DVec3::new(0.3, 0.4, 0.0), bottle, 0.03, 0);
     s.lv().strike_as(IVec3::new(-20, 64, 6), true);
     let mut most = 0;
     for t in 0..80 {

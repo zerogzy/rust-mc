@@ -3,7 +3,7 @@
 
 use super::entity::{Class, wire};
 use game::Game;
-use protocol::game::entity::ClientboundHurtAnimation;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
 use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
@@ -13,6 +13,7 @@ use protocol::{Component, ConnectionHandle};
 use sim::attribute::{Attrs, number, player_base};
 use sim::text::Text;
 use sim::gamerules::Rule;
+use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
 use std::borrow::Cow;
@@ -20,6 +21,25 @@ use world::id::Identifier;
 
 /// 效果剩下的刻数两边各自往下数，差到这么多才重发。
 const EFFECT_DRIFT: i32 = 20;
+
+/// `entity_event` 里 0 级的编号，后面依次是 1～4 级（`EntityEvent.PERMISSION_LEVEL_ALL`）。
+const PERMISSION_EVENT: u8 = 24;
+
+/// 几级命令权限；比 4 大的算 4。
+pub fn permission(level: u8) -> PermissionLevel {
+    use PermissionLevel::*;
+    [All, Moderators, Gamemasters, Admins, Owners][level.min(4) as usize]
+}
+
+/// 告诉 `id` 号玩家他是几级（`PlayerList.sendPlayerPermissionLevel`）。编号和 `login` 里的一样，要在 `login` 之后发。
+pub fn permission_event(id: u32, level: PermissionLevel) -> ClientboundEntityEvent {
+    ClientboundEntityEvent { entity_id: id as i32, event_id: PERMISSION_EVENT + level as u8 }
+}
+
+/// [`permission_event`] 的反面；别的事件是 None。
+pub fn permission_of(event_id: u8) -> Option<PermissionLevel> {
+    (PERMISSION_EVENT..=PERMISSION_EVENT + 4).contains(&event_id).then(|| permission(event_id - PERMISSION_EVENT))
+}
 
 #[derive(Default)]
 pub struct Seen {
@@ -106,8 +126,8 @@ pub fn death_message(dead: &str, victim: &str) -> Component {
     Component::Translatable { key: Cow::Owned(key.to_string()), args }
 }
 
-/// `login`、`respawn` 里那几项，模式照 `p` 的。
-pub fn spawn_info(p: &Player) -> CommonPlayerSpawnInfo {
+/// `login`、`respawn` 里那几项，模式照 `p` 的。`flat` = 世界是不是超平坦。
+pub fn spawn_info(p: &Player, flat: bool) -> CommonPlayerSpawnInfo {
     let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
     CommonPlayerSpawnInfo {
         dimension_type: overworld,
@@ -116,7 +136,7 @@ pub fn spawn_info(p: &Player) -> CommonPlayerSpawnInfo {
         game_type: game_type(p.mode),
         previous_game_type: p.previous_mode.map(game_type),
         is_debug: false,
-        is_flat: false,
+        is_flat: flat,
         last_death_location: None,
         portal_cooldown: 0,
         sea_level: 63,
@@ -138,7 +158,7 @@ impl Seen {
         // 发不出去的已经断了，下一刻会收到他离开的事件；下同
         let dead = !p.alive();
         if self.dead == Some(true) && !dead {
-            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p), data_to_keep: 0 });
+            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p, game.lv.flat), data_to_keep: 0 });
             // 他那边是新的身体，全部重发；模式在重生的包里了
             *self = Seen { mode: Some(p.mode), immediate_respawn: self.immediate_respawn, ..Default::default() };
         }
@@ -157,7 +177,9 @@ impl Seen {
             let _ = to.send(a.clone());
             self.abilities = Some(a);
         }
-        let body = ClientboundPlayerBody { absorption: v.absorption, air: v.air, frozen: v.frozen, burning: v.fire > 0 };
+        let sleep = if game.id == me { game.sleep } else { game.others.iter().find(|o| o.id == me).and_then(|o| o.sleep) };
+        let bed = sleep.map(|(head, _)| head.to_array());
+        let body = ClientboundPlayerBody { absorption: v.absorption, air: v.air, frozen: v.frozen, burning: v.fire > 0, rockets: p.boost as i32, bed };
         if self.body.as_ref() != Some(&body) {
             let _ = to.send(body.clone());
             self.body = Some(body);

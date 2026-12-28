@@ -126,8 +126,7 @@ impl Game {
             let actor = player.then_some(&actor);
             let name = if player { self.cmd.me.name.as_str() } else { CONSOLE_NAME };
             let source = CommandSource { actor, name, level, server: &server, level_data: None };
-            let carry = self.inv.carry.as_deref().filter(|_| player);
-            self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx, carry))
+            self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx))
         };
         self.run_cmds(cmds, w);
         let mut feedback = out.feedback;
@@ -150,6 +149,12 @@ impl Game {
 
     /// 落实模组要的传送和菜单（`Level::asks`）。
     pub(crate) fn answer(&mut self, w: &mut impl EditWorld) {
+        if let Some(menu) = self.lv.open.take() {
+            let p = menu.pos();
+            let state = w.block(p.x, p.y, p.z);
+            self.open_menu(menu, state, w);
+            self.out.push(Out::Open { menu, state, label: None });
+        }
         for c in std::mem::take(&mut self.lv.asks) {
             match c {
                 Cmd::Teleport { pos, rot } => {
@@ -174,9 +179,45 @@ impl Game {
                     self.out.push(Out::Open { menu, state, label: title });
                 }
                 Cmd::Overlay(t) => self.hands_on.note = Some(t),
+                Cmd::EditMobs(step) => self.edit_mobs(&step, w),
                 _ => {}
             }
         }
+    }
+
+    /// 模组连着生物一起改的一步（pointblank-mod）。
+    fn edit_mobs(&mut self, step: &sim::hooks::MobStep, w: &mut impl EditWorld) {
+        let mut items = crate::bus::items_of(&self.inv);
+        let (past, who) = (&self.past, self.id);
+        let past = |id: u32, seen: f64| past.seen_by(who, seen)?.of(id);
+        let cmds = {
+            let (id, player, mobs) = (self.id, &self.player, &mut self.mobs);
+            let mut others = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+            let (vehicle, view_distance) = (self.ride, self.client.view_distance);
+            edit(w, &mut self.lv, |edits| {
+                let mut cx = sim::hooks::MobsCx { edits, mobs, id, player, others: &mut others, items: &mut items, vehicle, view_distance, past: &past, cmds: Vec::new() };
+                step.run(&mut cx);
+                cx.cmds
+            })
+        };
+        crate::bus::put_items(&mut self.inv, items);
+        self.run_cmds(cmds, w);
+    }
+
+    /// 世界每刻的末尾，模组的那一份。
+    pub(crate) fn mod_level_tick(&mut self, w: &mut impl EditWorld) {
+        if !self.lv.hooks.has_level_ticks() {
+            return;
+        }
+        let hooks = self.lv.hooks.clone();
+        let mobs = &mut self.mobs;
+        let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
+        edit(w, &mut self.lv, |edits| {
+            let mut ev = sim::hooks::LevelTick { edits, mobs, players: &mut players, cmds: Vec::new() };
+            hooks.fire_level_tick(&mut ev);
+            let cmds = ev.cmds;
+            edits.run(cmds);
+        });
     }
 
     /// 输入一行指令时，模组指令的候选。

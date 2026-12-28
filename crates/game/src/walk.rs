@@ -12,7 +12,7 @@ use glam::DVec3;
 use sim::collide::Blocks;
 use sim::mob::Mobs;
 use sim::level::View;
-use sim::player::remote::REST;
+use sim::player::remote::{REST, most_floating};
 use sim::player::{Keys, Player};
 
 /// 一刻里最多留多少步，多的扔掉旧的。
@@ -56,7 +56,7 @@ pub struct Rein {
     pub on_ground: bool,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Walk {
     /// (他照做过的最后一次传送, 这一步)
     queue: Vec<(i32, Report)>,
@@ -76,9 +76,52 @@ pub struct Walk {
     pub pulled: Vec<(DVec3, [f32; 2])>,
     /// 按过潜行，坐骑还没看。按一下就松开的，两个包会挤在一刻里。
     pub off: bool,
+    /// 附在别的实体上看（openspec 变更 net-dialogs-camera design.md D3）。
+    watching: bool,
+    /// 不许没有许可地浮在空中（`allow-flight=false`），专用服务器设。
+    pub no_flight: bool,
+    /// 自己走的、骑着的，各浮了多久。
+    afloat: Afloat,
+    led: Afloat,
+    /// 这一刻是自己走的。
+    stepped: bool,
+}
+
+/// 浮在空中多久了（`clientIsFloating`、`aboveGroundTickCount`）。没有报新位置的，照上一次的算。
+#[derive(Debug, Default)]
+struct Afloat {
+    now: bool,
+    ticks: u32,
+    /// 太久了，要踢。
+    over: bool,
+}
+
+impl Afloat {
+    fn tick(&mut self, most: u32) {
+        if !self.now {
+            self.ticks = 0;
+            return;
+        }
+        self.ticks += 1;
+        self.over |= self.ticks > most;
+    }
+
+    fn reset(&mut self) {
+        (self.now, self.ticks) = (false, 0);
+    }
 }
 
 impl Walk {
+    /// 浮得太久，该踢了。
+    pub fn floated_too_long(&self) -> bool {
+        self.afloat.over || self.led.over
+    }
+
+    /// 最后一次传送的回执收到了：从这以后，没写传送编号的原版移动包才算数。
+    pub fn receipted(&self) -> bool {
+        self.accepted == self.id
+    }
+
     /// 收下一步。晚到的旧包不要，返回 false。
     pub fn report(&mut self, r: Report) -> bool {
         if let Some(seq) = r.seq {
@@ -113,6 +156,7 @@ impl Walk {
     pub(crate) fn afoot(&mut self) {
         self.reins.clear();
         self.off = false;
+        self.led.reset();
     }
 
     /// 坐骑的一刻：照他报的走，不对就拉回。`check` = 查不查走得太快。
@@ -134,13 +178,22 @@ impl Walk {
             {
                 self.pulls = self.pulls.wrapping_add(1);
                 self.pulled.push((m.pos, [m.yaw, m.pitch]));
+            } else {
+                self.led.now = self.no_flight && mobs.floats(v, id);
             }
         }
+        let gravity = mobs.get(id).map_or(0.0, |m| m.attribute_value(sim::attribute::GRAVITY));
+        self.led.tick(most_floating(gravity));
     }
 
     fn place(&mut self, pos: DVec3, turn: Option<[f32; 2]>) {
         self.id = self.id.wrapping_add(1);
         self.out.push(Place { id: self.id, pos, turn });
+    }
+
+    /// 被命令传送了。传到原地的也算，光看位置认不出来：照样告诉他，浮空的刻数清零（`ServerPlayer.teleportTo`）。
+    pub(crate) fn moved(&mut self) {
+        self.at = None;
     }
 
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
@@ -155,6 +208,19 @@ impl Walk {
         let now = (p.pos, [p.y_rot, p.x_rot]);
         if self.at.is_none() || !carried && self.at != Some(now) {
             self.place(now.0, Some(now.1));
+            // `resetFlyingTicks`
+            (self.afloat.ticks, self.led.ticks) = (0, 0);
+        }
+    }
+
+    /// 身体的一刻里，看过还附不附着以后调。附着时位置和朝向都照对象，他报的不要；看回自己的那一刻告诉他人在哪，
+    /// 不然他接着报附身之前的地方（`ServerPlayer.setCamera` 也传送一次）。
+    pub(crate) fn watch(&mut self, p: &Player, now: bool) {
+        if std::mem::replace(&mut self.watching, now) && !now {
+            self.place(p.pos, Some([p.y_rot, p.x_rot]));
+        }
+        if now {
+            self.queue.clear();
         }
     }
 
@@ -174,13 +240,23 @@ impl Walk {
                 let fast = checked && (to - first).length_squared() - p.delta.length_squared() > most * steps as f64;
                 if fast || !p.moved_to(w, to, r.on_ground, r.horizontal_collision) {
                     self.place(p.pos, None);
+                } else {
+                    self.afloat.now = self.no_flight && p.floats(w);
                 }
             }
         });
+        if !p.alive() {
+            self.afloat.reset();
+        }
+        self.afloat.tick(p.most_floating());
+        self.stepped = true;
     }
 
     /// 身体的一刻之后。骑着、坐着、睡着、死了的位置不归他，报来的只取朝向。
     pub(crate) fn end(&mut self, p: &mut Player) {
+        if !std::mem::take(&mut self.stepped) {
+            self.afloat.reset();
+        }
         for (teleport, r) in std::mem::take(&mut self.queue) {
             self.turn(p, teleport, &r);
         }

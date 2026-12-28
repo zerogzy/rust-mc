@@ -1,0 +1,15 @@
+[package]
+name = "physics_structures"
+version.workspace = true
+edition.workspace = true
+
+# 物理结构：方块搭的船（openspec 变更 physics-structures-mod）。引擎只认 modapi 里的口子，物理内核在 `phys/`。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+phys = { path = "phys" }
+glam = { workspace = true }
+
+[dev-dependencies]
+modlist = { path = "../../crates/modlist" }
+world = { workspace = true }

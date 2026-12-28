@@ -35,7 +35,7 @@ static ORDER_B: ModDef = ModDef { id: "rmc_test_b", deps: &[], init: init_order_
 #[test]
 fn handlers_run_by_priority_then_mod_order() {
     let hooks = build_ok(&[&ORDER_A, &ORDER_B]);
-    let cancelled = ClientBus::of(&hooks).fire::<ClientTickPre>(&mut TickInfo { in_world: false, paused: false, player: None });
+    let cancelled = ClientBus::of(&hooks).fire::<ClientTickPre>(&mut TickInfo::default());
     assert!(!cancelled, "每刻事件不能取消");
     assert_eq!(*ORDER.lock().unwrap(), ["b First", "a Normal", "b Normal", "a Last"]);
 }

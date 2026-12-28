@@ -9,6 +9,11 @@ impl Registrar<'_> {
     /// 标签 `tag`（完整 id，不带 `#`）里的方块不挡实体和弹丸，寻路当作空的；玩家、生物每刻移动以后，对身子碰着的每一格调一次 `f`。
     /// 标签等全部模组注册完、数据文件读完再查，没有时由 `build_all` 报错。
     pub fn no_collision_blocks(&mut self, tag: &str, f: EntityInsideFn) {
-        self.no_collision.push((self.mod_id, tag.to_owned(), f));
+        self.no_collision.push(crate::entity_inside::Entry { mod_id: self.mod_id, tag: tag.to_owned(), f, passable: true });
+    }
+
+    /// 同上，但碰撞不动：身子碰着标签 `tag` 里的方块时每刻对每一格调一次 `f`（`BlockBehaviour.entityInside`）。
+    pub fn entity_inside_blocks(&mut self, tag: &str, f: EntityInsideFn) {
+        self.no_collision.push(crate::entity_inside::Entry { mod_id: self.mod_id, tag: tag.to_owned(), f, passable: false });
     }
 }

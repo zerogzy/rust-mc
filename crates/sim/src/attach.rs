@@ -6,6 +6,8 @@
 //! - 附件类型在 `Registrar::attachment` 注册，登记在那一份 [`crate::hooks::Hooks`] 里（不是全局的）。
 //! - 持有者是 `Level::attachments`、`Player::attachments`、`BlockEntity::attachments`。
 //! - 事件处理器只读（`Ctx::data`、`Ctx::has_data`），改用命令 `Cmd::SetData`。
+//! - 发给客户端照 `AttachmentSync`、[`AttachmentSyncHandler`]（openspec 变更 net-player-attachments）：玩家的由服务端按
+//!   [`Attachments::take_changes`] 发，生物的跟着 `Mob::mod_data`。
 
 use glam::IVec3;
 use std::any::Any;
@@ -22,6 +24,59 @@ pub struct AttachmentType<T> {
     pub(crate) default: fn() -> T,
     pub(crate) serialize: bool,
     pub(crate) copy_on_death: bool,
+    pub(crate) sync: Option<Box<dyn AttachmentSyncHandler<T>>>,
+}
+
+/// 收附件的人，或者身上有附件的人。
+#[derive(Clone, Copy)]
+pub struct SyncPlayer<'a> {
+    pub id: u32,
+    pub player: &'a crate::player::Player,
+    /// 进来或者重生以后走过几刻（`Entity.tickCount`）；进来、重生那一次给全部时是 0。
+    pub tick_count: u32,
+}
+
+/// 要发的附件挂在谁身上（`IAttachmentHolder`）。
+#[derive(Clone, Copy)]
+pub enum SyncHolder<'a> {
+    Player(SyncPlayer<'a>),
+    Mob(&'a crate::mob::Mob),
+}
+
+impl SyncHolder<'_> {
+    /// 就是收的这个人自己（`holder == to`）。
+    pub fn is(&self, to: &SyncPlayer) -> bool {
+        matches!(self, SyncHolder::Player(p) if p.id == to.id)
+    }
+}
+
+/// 附件怎么发给客户端（NeoForge `AttachmentSyncHandler`）。设值、去掉、取默认值时新建都会自己发；直接改了已有的值，
+/// 要调 [`Attachments::sync_data`]。
+pub trait AttachmentSyncHandler<T>: Send + Sync + 'static {
+    /// 发不发给看得见持有者的这个人。同一个持有者和人，答案应当一直一样。
+    fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool {
+        let _ = (holder, to);
+        true
+    }
+
+    /// 写在 `out` 后面。`initial_sync` = 对方手里什么都没有，要写全；这时什么也没写就不发。不是的话只写一次，发给所有要发的人。
+    /// 生物身上的每次都是全部。
+    fn write(&self, value: &T, initial_sync: bool, out: &mut Vec<u8>);
+
+    /// 客户端读。`previous` 是手里原来的值；返回 None 就去掉。
+    fn read(&self, data: &[u8], previous: Option<&T>) -> Option<T>;
+}
+
+/// [`AttachmentBuilder::sync`] 给的两个函数。
+struct Codec<T>(fn(&T, &mut Vec<u8>), fn(&[u8]) -> Option<T>);
+
+impl<T: 'static> AttachmentSyncHandler<T> for Codec<T> {
+    fn write(&self, value: &T, _: bool, out: &mut Vec<u8>) {
+        (self.0)(value, out);
+    }
+    fn read(&self, data: &[u8], _: Option<&T>) -> Option<T> {
+        (self.1)(data)
+    }
 }
 
 /// [`AttachmentType::builder`] 返回的。
@@ -32,7 +87,7 @@ pub struct AttachmentBuilder<T> {
 impl<T: AttachData> AttachmentType<T> {
     /// `AttachmentType.builder(Supplier)`：第一次取时用 `default` 建。
     pub fn builder(default: fn() -> T) -> AttachmentBuilder<T> {
-        AttachmentBuilder { ty: AttachmentType { default, serialize: false, copy_on_death: false } }
+        AttachmentBuilder { ty: AttachmentType { default, serialize: false, copy_on_death: false, sync: None } }
     }
 }
 
@@ -46,6 +101,18 @@ impl<T: AttachData> AttachmentBuilder<T> {
     /// `Builder#copyOnDeath`：玩家死后重生时留着原来的值。
     pub fn copy_on_death(mut self) -> Self {
         self.ty.copy_on_death = true;
+        self
+    }
+
+    /// `Builder#sync(StreamCodec)`：发给看得见持有者的客户端，是玩家的话也发给他自己；客户端照样从 `Player::attachments`、
+    /// `Mob::get_data` 读。方块实体和世界的还不发。
+    pub fn sync(self, write: fn(&T, &mut Vec<u8>), read: fn(&[u8]) -> Option<T>) -> Self {
+        self.sync_with(Codec(write, read))
+    }
+
+    /// `Builder#sync(AttachmentSyncHandler)`：还要管发给谁、只写变化的。
+    pub fn sync_with(mut self, handler: impl AttachmentSyncHandler<T>) -> Self {
+        self.ty.sync = Some(Box::new(handler));
         self
     }
 
@@ -64,8 +131,30 @@ pub struct Meta {
     pub(crate) default: Box<dyn Fn() -> Box<dyn Value> + Send + Sync>,
     pub(crate) from_json: fn(serde_json::Value) -> Result<Box<dyn Value>, String>,
     pub(crate) from_any: fn(&(dyn Any + Send + Sync)) -> Option<Box<dyn Value>>,
+    pub(crate) sync: Option<Box<dyn AnySync>>,
     /// 存档时写不出来已经警告过了（同一种附件只警告一次，自动存档不刷屏）。
     pub(crate) warned: std::sync::atomic::AtomicBool,
+}
+
+/// [`AttachmentSyncHandler`] 擦掉类型以后的样子。
+pub(crate) trait AnySync: Send + Sync {
+    fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool;
+    fn write(&self, value: &dyn Any, initial_sync: bool, out: &mut Vec<u8>);
+    fn read(&self, data: &[u8], previous: Option<&dyn Any>) -> Option<Box<dyn Value>>;
+}
+
+struct Erased<T>(Box<dyn AttachmentSyncHandler<T>>);
+
+impl<T: AttachData> AnySync for Erased<T> {
+    fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool {
+        self.0.send_to_player(holder, to)
+    }
+    fn write(&self, value: &dyn Any, initial_sync: bool, out: &mut Vec<u8>) {
+        self.0.write(value.downcast_ref().expect("附件的值类型不对"), initial_sync, out);
+    }
+    fn read(&self, data: &[u8], previous: Option<&dyn Any>) -> Option<Box<dyn Value>> {
+        self.0.read(data, previous.and_then(|v| v.downcast_ref())).map(|v| Box::new(v) as Box<dyn Value>)
+    }
 }
 
 /// 存在持有者里的值（类型擦掉了）。
@@ -109,6 +198,7 @@ impl Meta {
             default: Box::new(move || Box::new(default())),
             from_json: |v| serde_json::from_value::<T>(v).map(|t| Box::new(t) as Box<dyn Value>).map_err(|e| e.to_string()),
             from_any: |a| a.downcast_ref::<T>().map(|t| Box::new(t.clone()) as Box<dyn Value>),
+            sync: ty.sync.map(|h| Box::new(Erased(h)) as Box<dyn AnySync>),
             warned: std::sync::atomic::AtomicBool::new(false),
         }))
     }
@@ -123,6 +213,11 @@ impl<T: AttachData> AttachKey<T> {
     /// 这种附件的默认值（`Ctx::data` 取不到时用）。
     pub(crate) fn default_value(&self) -> T {
         *(self.meta.default)().into_any().downcast::<T>().expect("附件类型的默认值类型不对")
+    }
+
+    /// 客户端收到的 `data` 是什么值。
+    pub(crate) fn read_sync(&self, data: &[u8]) -> Option<T> {
+        self.meta.sync.as_ref()?.read(data, None)?.into_any().downcast::<T>().ok().map(|v| *v)
     }
 }
 
@@ -167,6 +262,13 @@ impl<T> PartialEq for AttachKey<T> {
     }
 }
 
+impl AnyKey {
+    /// 发不发给这个人；没登记怎么发的都不发。
+    pub fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool {
+        self.0.sync.as_ref().is_some_and(|s| s.send_to_player(holder, to))
+    }
+}
+
 /// 擦掉类型的附件类型（`Cmd::SetData` 里，读档时按 id 查到的）。
 #[derive(Clone, Copy)]
 pub struct AnyKey(pub(crate) &'static Meta);
@@ -206,12 +308,78 @@ pub enum Holder {
 #[derive(Default)]
 pub struct Attachments {
     items: Vec<(&'static Meta, Box<dyn Value>)>,
+    /// 还没告诉客户端的。拷贝出来的不带。
+    changes: Changes,
+}
+
+/// 上次取走以后要告诉客户端的（[`Attachments::take_changes`]）。
+#[derive(Debug, Default)]
+pub struct Changes {
+    /// 换了一副身体：旧的都不算了，全部重发。
+    pub reborn: bool,
+    /// 设过、去掉过的，只有要发给客户端的那些，不重复。
+    pub keys: Vec<AnyKey>,
+}
+
+impl Changes {
+    pub fn is_empty(&self) -> bool {
+        !self.reborn && self.keys.is_empty()
+    }
 }
 
 impl Attachments {
     /// 空的（不分配）。
     pub const fn new() -> Self {
-        Self { items: Vec::new() }
+        Self { items: Vec::new(), changes: Changes { reborn: false, keys: Vec::new() } }
+    }
+
+    fn touch(&mut self, m: &'static Meta) {
+        if m.sync.is_some() && !self.changes.keys.contains(&AnyKey(m)) {
+            self.changes.keys.push(AnyKey(m));
+        }
+    }
+
+    /// `syncData`：直接改了已有的值以后调，发给客户端；没登记怎么发的什么也不做。
+    pub fn sync_data<T>(&mut self, key: AttachKey<T>) {
+        self.touch(key.meta);
+    }
+
+    /// 上次取走以后有哪些要告诉客户端。
+    pub fn take_changes(&mut self) -> Changes {
+        std::mem::take(&mut self.changes)
+    }
+
+    /// 全部要发给 `to` 的，逐个交出（名字，写出来的），照 `AttachmentSync.syncInitialAttachments`。
+    pub fn sync_all(&self, holder: &SyncHolder, to: &SyncPlayer, mut f: impl FnMut(Identifier, Vec<u8>)) {
+        for (m, v) in &self.items {
+            let Some(s) = m.sync.as_ref().filter(|s| s.send_to_player(holder, to)) else { continue };
+            let mut out = Vec::new();
+            s.write((**v).as_any(), true, &mut out);
+            if !out.is_empty() {
+                f(m.id, out);
+            }
+        }
+    }
+
+    /// 变了的这一种写出来，None = 已经去掉了。
+    pub fn sync_one(&self, key: AnyKey) -> Option<Vec<u8>> {
+        let (s, i) = (key.0.sync.as_ref()?, self.find(key.0)?);
+        let mut out = Vec::new();
+        s.write((*self.items[i].1).as_any(), false, &mut out);
+        Some(out)
+    }
+
+    /// 客户端收到的一种：读出来放进去，None 是去掉。`hooks` 是客户端自己的，不认得的写一条警告、跳过。
+    pub fn receive(&mut self, hooks: &crate::hooks::Hooks, id: Identifier, data: Option<&[u8]>) {
+        let Some((m, s)) = hooks.synced_attachment(id) else {
+            return world::log::warn(&format!("服务器发来的附件类型 {id} 这边没有，跳过"));
+        };
+        let i = self.find(m);
+        let new = data.and_then(|b| s.read(b, i.map(|i| (*self.items[i].1).as_any())));
+        match new {
+            Some(v) => _ = self.put(m, v),
+            None => _ = i.map(|i| self.items.remove(i)),
+        }
     }
 
     /// 一个也没有。
@@ -224,6 +392,7 @@ impl Attachments {
         let i = match self.find(key.meta) {
             Some(i) => i,
             None => {
+                self.touch(key.meta);
                 self.items.push((key.meta, (key.meta.default)()));
                 self.items.len() - 1
             }
@@ -258,12 +427,14 @@ impl Attachments {
 
     /// `setData`：整值替换，返回原来的值。
     pub fn set_data<T: AttachData>(&mut self, key: AttachKey<T>, v: T) -> Option<T> {
+        self.touch(key.meta);
         self.put(key.meta, Box::new(v)).and_then(|o| o.into_any().downcast::<T>().ok()).map(|b| *b)
     }
 
     /// `removeData`：去掉，返回原来的值。
     pub fn remove_data<T: AttachData>(&mut self, key: AttachKey<T>) -> Option<T> {
         let i = self.find(key.meta)?;
+        self.touch(key.meta);
         let (_, v) = self.items.remove(i);
         v.into_any().downcast::<T>().ok().map(|b| *b)
     }
@@ -271,6 +442,7 @@ impl Attachments {
     /// 执行 `Cmd::SetData`：从命令里的值 clone 一份放进去。值的类型和附件类型对不上时返回 false（什么也不改）。
     pub fn set_any(&mut self, key: AnyKey, v: &(dyn Any + Send + Sync)) -> bool {
         let Some(v) = (key.0.from_any)(v) else { return false };
+        self.touch(key.0);
         self.put(key.0, v);
         true
     }
@@ -318,12 +490,13 @@ impl Attachments {
     /// 玩家死后重生：去掉没标 `copy_on_death` 的（`copyOnDeath`）。
     pub fn on_death(&mut self) {
         self.items.retain(|(m, _)| m.copy_on_death);
+        self.changes.reborn = true;
     }
 }
 
 impl Clone for Attachments {
     fn clone(&self) -> Self {
-        Self { items: self.items.iter().map(|(m, v)| (*m, v.clone_box())).collect() }
+        Self { items: self.items.iter().map(|(m, v)| (*m, v.clone_box())).collect(), changes: Changes::default() }
     }
 }
 
@@ -365,4 +538,8 @@ pub struct Sources<'w> {
     pub entities: Option<&'w world::fast::Map<IVec3, crate::level::BlockEntity>>,
     /// 事件里那只生物：(编号, 它的附件)。
     pub entity: Option<(u32, &'w Attachments)>,
+    /// 世界里的生物（[`crate::level::Level::fire_near`] 触发的才有，carryon-logic design.md D1）。
+    pub mobs: Option<&'w crate::mob::Mobs>,
+    /// 见 [`crate::hooks::Ctx::is_client_side`]。
+    pub client_side: bool,
 }

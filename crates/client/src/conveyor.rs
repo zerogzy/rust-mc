@@ -133,7 +133,7 @@ fn same(x: [DVec3; 4]) -> [DVec3; 4] {
 
 /// DyeColor.getTextureDiffuseColor → 0xBBGGRR。
 pub(crate) fn dye_tint(d: u8) -> u32 {
-    let c = sim::backpack::dye_color(&format!("{}_dye", sim::uses::DYES[d as usize])).unwrap_or(0xFF_FFFF);
+    let c = sim::item::dye_color(&format!("{}_dye", sim::uses::DYES[d as usize])).unwrap_or(0xFF_FFFF);
     (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF
 }
 
@@ -565,7 +565,7 @@ impl Around<'_> {
 fn holds_items(id: BlockId) -> bool {
     use sim::level::{Kind, kind};
     let k = kind(id);
-    k == Kind::IeMultiblock || sim::level::slot_count(id) > 0 && !matches!(k, Kind::Campfire | Kind::Pan | Kind::Grill | Kind::Toaster | Kind::Board | Kind::Dish | Kind::Backpack)
+    k == Kind::IeMultiblock || sim::level::slot_count(id) > 0 && k != Kind::Campfire
 }
 
 /// 方块：照着方块实体拼（存起来，下次一样就直接用）。

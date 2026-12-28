@@ -287,6 +287,21 @@ game_packet! {
     size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
 }
 
+game_packet! {
+    /// 没有这份地形，要几块粗的地面和颜色（`world::wire::encode_ask`，openspec 变更 remote-sketch）。
+    "rust_mc:level_sketch_wanted" ServerboundLevelSketchWanted {
+        pieces: Bytes = bytes(1024),
+    }
+}
+
+game_packet! {
+    /// 粗的地面和颜色（`world::wire::encode_sketch`）。没要也会来：给过的那一块又改了。
+    "rust_mc:level_sketch" ClientboundLevelSketch {
+        body: ChunkBody = chunk_body(),
+    }
+    size(p) { 16 + p.body.0.bytes.get().map_or(32, |b| b.len()) }
+}
+
 /// 生成器的设置最长多少个字符。
 const MAX_GENERATOR: usize = 32767;
 
@@ -303,8 +318,11 @@ game_packet! {
 }
 
 game_packet! {
-    /// 客户端的指纹一样，地形也建好了。
-    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {}
+    /// 客户端收到 `level_generator` 以后有结果了。
+    "rust_mc:level_generator_ready" ServerboundLevelGeneratorReady {
+        /// 指纹一样，地形也建好了；false = 建不了，别等（openspec 变更 share-seed-default）。
+        built: bool = BOOL,
+    }
 }
 
 fn sequence() -> impl StreamCodec<Value = u64> {
@@ -375,6 +393,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundLevelGenerator>(CHUNK)
         .add::<ClientboundLevelChunkDelta>(CHUNK.precompressed())
         .add::<ClientboundLevelFarEdits>(CHUNK.precompressed())
+        .add::<ClientboundLevelSketch>(CHUNK.precompressed())
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -382,6 +401,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundLevelGeneratorReady>(CHUNK)
         .add::<ServerboundLevelChunkWanted>(CHUNK)
         .add::<ServerboundLevelFar>(CHUNK)
+        .add::<ServerboundLevelSketchWanted>(CHUNK)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -419,10 +439,12 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundSetChunkCacheCenter { x: -100, z: 100 }),
         s2c(ClientboundSetChunkCacheRadius { radius: 12 }),
         s2c(ClientboundLevelGenerator { fingerprint: Bytes::from_static(b"0123456789abcdef"), seed: i64::MIN, generator: "{\"type\":\"minecraft:noise\"}".into() }),
-        c2s(ServerboundLevelGeneratorReady {}),
+        c2s(ServerboundLevelGeneratorReady { built: true }),
         s2c(ClientboundLevelChunkDelta { x: 5, z: -6, body: ChunkBody::received(Bytes::from_static(b"\x05\x00\x00\x00delta")) }),
         c2s(ServerboundLevelChunkWanted { pos: [5, -6] }),
         c2s(ServerboundLevelFar { distance: 512 }),
         s2c(ClientboundLevelFarEdits { body: ChunkBody::received(Bytes::from_static(b"\x03\x00\x00\x00far")) }),
+        c2s(ServerboundLevelSketchWanted { pieces: Bytes::from_static(b"\x01\x02\x00\x00\x00\x01\xff\xff\xff\xfe") }),
+        s2c(ClientboundLevelSketch { body: ChunkBody::received(Bytes::from_static(b"\x06\x00\x00\x00sketch")) }),
     ]
 }

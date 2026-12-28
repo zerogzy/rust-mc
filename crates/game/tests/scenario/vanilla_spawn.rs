@@ -264,12 +264,19 @@ fn land(g: &mut Game, w: &impl Blocks) -> DVec3 {
 
 // ---------------- 玩家落在哪 ----------------
 
-// vanilla-terrain / 原版世界的世界出生点 / 别的预设不变
+// vanilla-terrain / 原版世界的世界出生点 / 超平坦
+#[test]
+fn 超平坦的世界出生点() {
+    let t = terrain("minecraft:flat", 12345, None);
+    assert_eq!((t.origin(), world_spawn(&t)), (Some((0, 0)), Some(IVec3::new(0, -60, 0))));
+}
+
+// vanilla-terrain / 原版世界的世界出生点 / 没有出生区块的世界
 #[test]
 fn 别的预设没有世界出生点() {
     // 真实地球用不下载数据的平地，走的是同一个生成器
     let earth = stub::terrain(Stub::flat(63, GRASS, "Cfa"), None, &Generated::default());
-    for t in [terrain("minecraft:flat", 12345, None), earth] {
+    for t in [terrain("rmc:thick_flat", 12345, None), earth] {
         assert_eq!((t.origin(), world_spawn(&t)), (None, None), "{}", t.preset());
     }
 

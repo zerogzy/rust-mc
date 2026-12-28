@@ -16,21 +16,18 @@ pub struct Inventory {
     pub craft: [Slot; 9],
     /// 拾取时图标弹跳（popTime，放进格子时设 5，每刻 −1）。
     pub pop: [u8; 36],
-    /// 饰品栏。
-    pub curios: crate::curio::Curios,
-    /// 空手抱着的方块或动物（搬运）。抱着时快捷栏选中那格锁住、留空。
-    pub carry: Option<Box<sim::haul::Load>>,
-    /// `/carryon place`：下一刻把抱着的放下（`Cmd::LegacyCarryPlace`，由 `Controller::carry_tick` 执行）。不进存档。
-    pub carry_place: bool,
-    /// 森罗烧烤高级厨具架：每个快捷栏格子上次从哪个架子的哪一格拿的。
-    pub rack: sim::food::kg::RackMem,
+    /// 模组给玩家加的格子（`Registrar::player_slots`），没有模组登记时是空的。
+    pub extra: sim::hooks::ExtraSlots,
+    /// 手被模组占着没有（`Registrar::hands_busy`，carryon-logic design.md D5）：[`crate::bus::apply`] 执行完命令、每刻开头重算。
+    /// 占着时快捷栏选中那格锁住、留空。不进存档。
+    pub hands: sim::hooks::Hands,
     /// 玩家死了以后物品栏已经掉出去了（[`crate::bus::settle_death`]）；重生时清掉。不进存档。
     pub death_dropped: bool,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], curios: Default::default(), carry: None, carry_place: false, rack: [None; 9], death_dropped: false }
+        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], extra: Default::default(), hands: Default::default(), death_dropped: false }
     }
 }
 
@@ -68,8 +65,7 @@ impl Inventory {
     }
 
     pub fn free_slot(&self) -> Option<usize> {
-        // Carry On 的 InventoryMixin：抱着东西时选中那格不往里放
-        (0..36).find(|&i| self.items[i].is_none() && !(i == self.selected && self.carry.is_some()))
+        (0..36).find(|&i| self.items[i].is_none() && !(i == self.selected && self.hands.busy))
     }
 
     fn slot_mut(&mut self, i: usize) -> &mut Slot {

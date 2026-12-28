@@ -16,20 +16,6 @@ pub struct Meters {
     since: u32,
     blink: u32,
     bubble: i32,
-    pk: Stamina,
-}
-
-/// ParCool 的 LightStaminaHUD（饥饿条上面那排体力）。
-#[derive(Default)]
-struct Stamina {
-    last_changed: u32,
-    last_sign: i32,
-    sign: i32,
-    changing: u32,
-    jitter: f32,
-    just_max: bool,
-    status: Option<f32>,
-    old: i32,
 }
 
 /// Hud.getCurrentAirSupplyBubble。
@@ -43,26 +29,6 @@ fn air(air: i32, under: bool) -> (i32, i32, i32) {
 }
 
 impl Meters {
-    /// LightStaminaHUD.onTick。
-    fn stamina_tick(&mut self, p: &Player) {
-        let s = &mut self.pk;
-        let st = p.pk.stamina;
-        s.sign = (st.value - s.old).signum();
-        if s.sign != s.last_sign {
-            (s.last_sign, s.changing) = (s.sign, 0);
-        } else {
-            s.changing += 1;
-        }
-        let mut r = Rng::new(self.tick as u64 * 0x9E37_79B9 + 7);
-        s.jitter = if r.f() < 0.2 { s.jitter + if r.f() < 0.5 { 1.0 } else { -1.0 } } else { 0.0 };
-        if st.value != s.old || st.exhausted {
-            s.last_changed = self.tick;
-        }
-        s.just_max = s.old < st.value && st.value == st.max;
-        s.status = p.pk.status();
-        s.old = st.value;
-    }
-
     /// 每刻一次。返回气泡破掉的声音 (音量, 音调)。
     pub fn tick(&mut self, p: &Player) -> Option<(f32, f32)> {
         let v = &p.vitals;
@@ -77,9 +43,6 @@ impl Meters {
             self.since = self.tick;
         }
         self.last = now;
-        if p.mortal() {
-            self.stamina_tick(p);
-        }
         if !p.eye_water {
             self.bubble = 0;
             return None;
@@ -136,7 +99,7 @@ impl Gui {
         let mut rng = self.meters_rng();
         self.meters_health(cv, p, &mut rng);
         self.meters_food(cv, p, &mut rng);
-        self.meters_back(cv, p, &mut rng);
+        self.meters_back(cv, p, &mut rng, 49.0);
     }
 
     /// 前段：效果图标。返回玩家会不会受伤（不会时血条、饥饿条、后段都不画）。
@@ -236,58 +199,13 @@ impl Gui {
         }
     }
 
-    /// 后段：老模块的叠加（农夫乐事、ParCool 体力）、氧气。
-    pub(super) fn meters_back(&mut self, cv: &mut Canvas, p: &Player, rng: &mut Rng) {
+    /// 后段：氧气。`right_height` 是右边一摞已经多高（`Hud.rightHeight`），氧气画在它上面。
+    pub(super) fn meters_back(&mut self, cv: &mut Canvas, p: &Player, rng: &mut Rng, right_height: f32) {
         let v = &p.vitals;
         let cx = (self.size.0 / 2.0).floor();
-        let (left, right, base) = (cx - 91.0, cx + 91.0, self.size.1 - 39.0);
+        let right = cx + 91.0;
         let tick = self.meters.tick;
-        let now = v.health.ceil() as i32;
-        let jump = if v.has(Effect::Regeneration) { (tick % 25) as i32 } else { -1 };
-        // 农夫乐事 HUDOverlays：滋养时饥饿条镀金（要拿饱和回血时换一种），舒适时心上扫过一道光
-        let hurt = v.health < v.max_health();
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Nourishment)) {
-            let k = r.w as f32 / 256.0;
-            let heal = if hurt && v.saturation > 0.0 { 18.0 } else { 0.0 };
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for j in 0..10 {
-                let (x, mut y) = (right - j as f32 * 8.0 - 9.0, base);
-                if v.saturation <= 0.0 && tick % (v.food as u32 * 3 + 1) == 0 {
-                    y += (jig.f() * 3.0).floor() - 1.0;
-                }
-                cv.blit_sub(r, x, y, 9.0, 9.0, 0.0, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                let bar = v.food as f32 / 2.0 - j as f32;
-                let u = if bar >= 1.0 { 18.0 } else if bar >= 0.5 { 9.0 } else { continue };
-                cv.blit_sub(r, x, y, 9.0, 9.0, (u + heal) * k, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-            }
-        }
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Comfort) && v.saturation <= 0.0 && hurt && !v.has(Effect::Regeneration)) {
-            let k = r.w as f32 / 256.0;
-            let sheen = tick % 50;
-            let frame = sheen % 2;
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for i in 0..10u32 {
-                let (x, mut y) = (left + i as f32 * 8.0, base);
-                if now <= 4 {
-                    y += (jig.f() * 2.0).floor();
-                }
-                if i as i32 == jump {
-                    y -= 2.0;
-                }
-                if i == sheen / 2 {
-                    let w = [5.0, 9.0][frame as usize];
-                    cv.blit_sub(r, x, y, w, 9.0, 0.0, 9.0 * k, w * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-                if i + 1 == sheen / 2 && frame == 0 {
-                    cv.blit_sub(r, x + 5.0, y, 4.0, 9.0, 5.0 * k, 9.0 * k, 4.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-            }
-        }
-        // ParCool 体力（饥饿条上面，氧气再往上挪一行）
-        let mut air_y = base - 10.0;
-        if self.draw_stamina(cv, p, right, base - 10.0) {
-            air_y -= 10.0;
-        }
+        let air_y = self.size.1 - right_height;
         // 氧气
         let a = v.air.clamp(0, MAX_AIR);
         if p.eye_water || a < MAX_AIR {
@@ -311,47 +229,6 @@ impl Gui {
                 }
             }
         }
-    }
-
-    /// LightStaminaHUD.render：10 格，从右往左。画了返回 true。
-    fn draw_stamina(&mut self, cv: &mut Canvas, p: &Player, right: f32, y: f32) -> bool {
-        if self.meters.pk.status.is_none() && self.meters.tick - self.meters.pk.last_changed > 40 {
-            return false;
-        }
-        let Some(r) = self.tex("parcool/stamina_bar") else { return false };
-        let s = &self.meters.pk;
-        let st = p.pk.stamina;
-        let scale = (st.value as f32 / st.max as f32).clamp(0.0, 1.0) * 10.0;
-        let status = s.status.map_or(0.0, |v| v * 10.0);
-        for i in 0..10 {
-            let fi = i as f32;
-            let mut u = if st.exhausted {
-                27.0
-            } else if status > fi + 0.9 {
-                90.0
-            } else {
-                0.0
-            };
-            if s.just_max {
-                u = 81.0;
-            } else if scale < fi {
-                u += 18.0;
-            } else if scale < fi + 0.5 {
-                u += 9.0;
-            }
-            let dy = if s.just_max {
-                -1.0
-            } else if s.sign == 1 {
-                if s.changing & 31 == i { -1.0 } else { 0.0 }
-            } else if fi + 1.0 > scale && scale > fi && s.sign == -1 {
-                s.jitter
-            } else {
-                0.0
-            };
-            let (ku, kv) = (r.w as f32 / 128.0, r.h as f32 / 128.0);
-            cv.blit_sub(r, right - fi * 8.0 - 9.0, y + dy, 9.0, 9.0, u * ku, 119.0 * kv, 9.0 * ku, 9.0 * kv, 0xFFFF_FFFF);
-        }
-        true
     }
 
     /// 右上角的效果图标：好的一排，坏的在下面一排；快没了会闪。
@@ -386,6 +263,7 @@ impl Gui {
     /// 拆之前的原样。
     pub(super) fn draw_meters_before(&mut self, cv: &mut Canvas, p: &Player) {
         let v = &p.vitals;
+        let right_height = 49.0;
         self.draw_effects(cv, v);
         if !p.mortal() {
             return;
@@ -458,50 +336,7 @@ impl Gui {
                 _ => {}
             }
         }
-        // 农夫乐事 HUDOverlays：滋养时饥饿条镀金（要拿饱和回血时换一种），舒适时心上扫过一道光
-        let hurt = v.health < v.max_health();
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Nourishment)) {
-            let k = r.w as f32 / 256.0;
-            let heal = if hurt && v.saturation > 0.0 { 18.0 } else { 0.0 };
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for j in 0..10 {
-                let (x, mut y) = (right - j as f32 * 8.0 - 9.0, base);
-                if v.saturation <= 0.0 && tick % (v.food as u32 * 3 + 1) == 0 {
-                    y += (jig.f() * 3.0).floor() - 1.0;
-                }
-                cv.blit_sub(r, x, y, 9.0, 9.0, 0.0, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                let bar = v.food as f32 / 2.0 - j as f32;
-                let u = if bar >= 1.0 { 18.0 } else if bar >= 0.5 { 9.0 } else { continue };
-                cv.blit_sub(r, x, y, 9.0, 9.0, (u + heal) * k, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-            }
-        }
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Comfort) && v.saturation <= 0.0 && hurt && !v.has(Effect::Regeneration)) {
-            let k = r.w as f32 / 256.0;
-            let sheen = tick % 50;
-            let frame = sheen % 2;
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for i in 0..10u32 {
-                let (x, mut y) = (left + i as f32 * 8.0, base);
-                if now <= 4 {
-                    y += (jig.f() * 2.0).floor();
-                }
-                if i as i32 == jump {
-                    y -= 2.0;
-                }
-                if i == sheen / 2 {
-                    let w = [5.0, 9.0][frame as usize];
-                    cv.blit_sub(r, x, y, w, 9.0, 0.0, 9.0 * k, w * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-                if i + 1 == sheen / 2 && frame == 0 {
-                    cv.blit_sub(r, x + 5.0, y, 4.0, 9.0, 5.0 * k, 9.0 * k, 4.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-            }
-        }
-        // ParCool 体力（饥饿条上面，氧气再往上挪一行）
-        let mut air_y = base - 10.0;
-        if self.draw_stamina(cv, p, right, base - 10.0) {
-            air_y -= 10.0;
-        }
+        let air_y = self.size.1 - right_height;
         // 氧气
         let a = v.air.clamp(0, MAX_AIR);
         if p.eye_water || a < MAX_AIR {
@@ -592,16 +427,17 @@ mod split_tests {
         let mut p = Player::new(glam::DVec3::ZERO, GameMode::Survival);
         set(&mut p, &mut g);
         let inv = Inventory::default();
-        let mut a = Canvas::new(2.0, g.atlas.white);
+        let me = crate::modclient::ClientPlayer::new(&p, &inv);
+        let mut a =Canvas::new(2.0, g.atlas.white);
         g.draw_meters_before(&mut a, &p);
         let mut b = Canvas::new(2.0, g.atlas.white);
-        g.draw_hud_layers(&mut b, &p, &inv, ClientContent::of(&modapi::Hooks::empty()), 0.0, false);
+        g.draw_hud_layers(&mut b, &me,ClientContent::of(&modapi::Hooks::empty()), 0.0, false);
         let mut c = Canvas::new(2.0, g.atlas.white);
         g.draw_meters(&mut c, &p);
         // 有一个什么都不画的模组层：走按顺序表分段画的路径
         let hooks = modapi::build(&[&NOP_MOD], &modapi::Env::default()).unwrap();
         let mut d = Canvas::new(2.0, g.atlas.white);
-        g.draw_hud_layers(&mut d, &p, &inv, ClientContent::of(&hooks), 0.0, false);
+        g.draw_hud_layers(&mut d, &me,ClientContent::of(&hooks), 0.0, false);
         let _ = std::fs::remove_dir_all(dir);
         assert!(!verts(&a).is_empty() || p.mode == GameMode::Creative, "{tag}：应该画了东西");
         assert_eq!(verts(&a), verts(&b), "{tag}：新入口和拆之前的不一样");

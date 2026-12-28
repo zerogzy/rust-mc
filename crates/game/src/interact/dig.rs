@@ -29,7 +29,7 @@ pub(super) struct Check {
 }
 
 impl Interact {
-    pub(super) fn dig(&mut self, act: Dig, pos: IVec3, face: IVec3, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
+    pub(super) fn dig(&mut self, act: Dig, pos: IVec3, face: IVec3, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
         match act {
             Dig::Start => {
                 (self.mining, self.destroying, self.check.now) = (None, false, None);
@@ -124,7 +124,7 @@ impl Interact {
     }
 
     /// 按着的那格接着挖一刻。[`Self::end`] 里挖掘的那一段，事件交出的命令不执行。
-    pub fn keep_digging(&mut self, p: &Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
+    pub fn keep_digging(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level) {
         if let Some(h) = self.mining.filter(|h| at(w, h.pos) != AIR)
             && self.continue_destroy(p, inv, w, lv, h)
         {

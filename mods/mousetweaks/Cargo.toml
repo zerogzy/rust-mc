@@ -7,3 +7,9 @@ edition.workspace = true
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
+# jar_mousetweaks 照游戏启动的路装真实 jar
+modload = { path = "../../crates/modload" }

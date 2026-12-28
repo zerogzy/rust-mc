@@ -432,6 +432,8 @@ pub struct ClientboundTrackedWaypoint {
     pub id: Either<Uuid, String>,
     pub icon: WaypointIcon,
     pub target: WaypointTarget,
+    /// 开始跟踪时给它的编号，[`ClientboundWaypointMoves`] 用它说是哪个；不会那样挪的没有。原版没有这个字段。
+    pub slot: Option<u32>,
 }
 
 impl GamePacket for ClientboundTrackedWaypoint {
@@ -443,7 +445,9 @@ impl GamePacket for ClientboundTrackedWaypoint {
                 WaypointOperationCodec.encode(o, &v.operation)?;
                 either(UUID, STRING_UTF8).encode(o, &v.id)?;
                 waypoint_icon().encode(o, &v.icon)?;
-                waypoint_target().encode(o, &v.target)
+                waypoint_target().encode(o, &v.target)?;
+                o.write_var_int(v.slot.map_or(0, |s| s.wrapping_add(1) as i32));
+                Ok(())
             },
             |i| {
                 Ok(ClientboundTrackedWaypoint {
@@ -451,9 +455,104 @@ impl GamePacket for ClientboundTrackedWaypoint {
                     id: either(UUID, STRING_UTF8).decode(i)?,
                     icon: waypoint_icon().decode(i)?,
                     target: waypoint_target().decode(i)?,
+                    slot: (i.read_var_int()? as u32).checked_sub(1),
                 })
             },
         )
+    }
+}
+
+/// 路径点从上次说的地方挪了多少（openspec 变更 net-waypoint-slim D2）。差按 32 位回绕，多远都一位不差。
+#[derive(Clone, Debug, PartialEq)]
+pub enum WaypointStep {
+    Position([i32; 3]),
+    Chunk([i32; 2]),
+    /// 现在的方向，不是差。
+    Azimuth(f32),
+}
+
+impl WaypointStep {
+    /// 种类不一样的、没有目标的是 None。
+    pub fn between(was: &WaypointTarget, now: &WaypointTarget) -> Option<Self> {
+        Some(match (was, now) {
+            (WaypointTarget::Position(a), WaypointTarget::Position(b)) => Self::Position(std::array::from_fn(|k| b[k].wrapping_sub(a[k]))),
+            (WaypointTarget::Chunk(a), WaypointTarget::Chunk(b)) => Self::Chunk(std::array::from_fn(|k| b[k].wrapping_sub(a[k]))),
+            (WaypointTarget::Azimuth(_), WaypointTarget::Azimuth(b)) => Self::Azimuth(*b),
+            _ => return None,
+        })
+    }
+
+    /// 挪过去；种类对不上的不动。
+    pub fn apply(&self, to: &mut WaypointTarget) {
+        match (self, to) {
+            (Self::Position(d), WaypointTarget::Position(p)) => p.iter_mut().zip(d).for_each(|(p, d)| *p = p.wrapping_add(*d)),
+            (Self::Chunk(d), WaypointTarget::Chunk(p)) => p.iter_mut().zip(d).for_each(|(p, d)| *p = p.wrapping_add(*d)),
+            (Self::Azimuth(a), WaypointTarget::Azimuth(p)) => *p = *a,
+            _ => {}
+        }
+    }
+}
+
+/// 比这小的是挪到相邻的方块：三个坐标各差 −1、0、1，一共 27 种。
+const STEP_FAR: u8 = 27;
+const STEP_CHUNK: u8 = 28;
+const STEP_AZIMUTH: u8 = 29;
+
+fn waypoint_step() -> impl StreamCodec<Value = WaypointStep> {
+    // "之"字形：绝对值小的正负数都短
+    fn write(o: &mut crate::FriendlyByteBuf, d: &[i32]) {
+        d.iter().for_each(|d| o.write_var_int(d << 1 ^ d >> 31));
+    }
+    fn read<const N: usize>(i: &mut crate::ByteReader) -> Result<[i32; N], CodecError> {
+        let mut d = [0; N];
+        for d in &mut d {
+            let n = i.read_var_int()?;
+            *d = (n as u32 >> 1) as i32 ^ -(n & 1);
+        }
+        Ok(d)
+    }
+    of(
+        |o, v: &WaypointStep| {
+            match v {
+                WaypointStep::Position(d) if d.iter().all(|d| (-1..=1).contains(d)) => o.write_byte(d.iter().fold(0, |n, d| n * 3 + (d + 1) as u8)),
+                WaypointStep::Position(d) => {
+                    o.write_byte(STEP_FAR);
+                    write(o, d);
+                }
+                WaypointStep::Chunk(d) => {
+                    o.write_byte(STEP_CHUNK);
+                    write(o, d);
+                }
+                WaypointStep::Azimuth(a) => {
+                    o.write_byte(STEP_AZIMUTH);
+                    o.write_float(*a);
+                }
+            }
+            Ok(())
+        },
+        |i| match i.read_byte()? {
+            n @ 0..STEP_FAR => Ok(WaypointStep::Position([n / 9, n / 3 % 3, n % 3].map(|d| d as i32 - 1))),
+            STEP_FAR => Ok(WaypointStep::Position(read(i)?)),
+            STEP_CHUNK => Ok(WaypointStep::Chunk(read(i)?)),
+            STEP_AZIMUTH => Ok(WaypointStep::Azimuth(i.read_float()?)),
+            n => no_variant("WaypointStep", n as i32),
+        },
+    )
+}
+
+wire_struct! {
+    WaypointMove / waypoint_move {
+        /// [`ClientboundTrackedWaypoint::slot`]
+        slot: u32 = VAR_U32,
+        step: WaypointStep = waypoint_step(),
+    }
+}
+
+game_packet! {
+    /// 已经在跟踪的路径点，这一刻里挪了的那些。原版没有这个包：它一个一个发 `waypoint` 的 `Update`，每个都重写 UUID 和图标
+    /// （openspec 变更 net-waypoint-slim）。
+    "rmc:waypoint_moves" ClientboundWaypointMoves {
+        moves: Vec<WaypointMove> = list(waypoint_move()),
     }
 }
 
@@ -472,6 +571,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundSetBorderWarningDistance>(WORLD)
         .add::<ClientboundTabList>(WORLD)
         .add::<ClientboundTrackedWaypoint>(WORLD)
+        .add::<ClientboundWaypointMoves>(WORLD)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -505,9 +605,10 @@ pub(super) fn samples() -> Vec<Sample> {
         properties: BossBar::DARKEN | BossBar::MUSIC | BossBar::FOG,
     };
     let style = Identifier::parse("minecraft:default").expect("写死的名字");
-    let waypoint = |operation, id, color, target| {
-        s2c(ClientboundTrackedWaypoint { operation, id, icon: WaypointIcon { style, color }, target })
+    let waypoint = |operation, id, color, target, slot| {
+        s2c(ClientboundTrackedWaypoint { operation, id, icon: WaypointIcon { style, color }, target, slot })
     };
+    let step = |slot, step| WaypointMove { slot, step };
     vec![
         set_objective(ObjectiveMethod::Add(objective(None))),
         set_objective(ObjectiveMethod::Remove),
@@ -557,9 +658,20 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundSetBorderWarningDelay { warning_delay: 15 }),
         s2c(ClientboundSetBorderWarningDistance { warning_blocks: i32::MAX }),
         s2c(ClientboundTabList { header: Component::literal("欢迎"), footer: Component::literal("") }),
-        waypoint(WaypointOperation::Track, Either::Left(id), Some(0xff_8800), WaypointTarget::Position([-300, 64, 3_000_000])),
-        waypoint(WaypointOperation::Untrack, Either::Left(id), None, WaypointTarget::Empty),
-        waypoint(WaypointOperation::Update, Either::Right("家".into()), None, WaypointTarget::Chunk([-1, 2])),
-        waypoint(WaypointOperation::Update, Either::Left(id), None, WaypointTarget::Azimuth(-1.5)),
+        waypoint(WaypointOperation::Track, Either::Left(id), Some(0xff_8800), WaypointTarget::Position([-300, 64, 3_000_000]), Some(0)),
+        waypoint(WaypointOperation::Untrack, Either::Left(id), None, WaypointTarget::Empty, Some(300)),
+        waypoint(WaypointOperation::Update, Either::Right("家".into()), None, WaypointTarget::Chunk([-1, 2]), None),
+        waypoint(WaypointOperation::Update, Either::Left(id), None, WaypointTarget::Azimuth(-1.5), None),
+        s2c(ClientboundWaypointMoves { moves: vec![] }),
+        s2c(ClientboundWaypointMoves {
+            moves: vec![
+                step(0, WaypointStep::Position([-1, -1, -1])),
+                step(1, WaypointStep::Position([1, 0, -1])),
+                step(127, WaypointStep::Position([1, 1, 1])),
+                step(128, WaypointStep::Position([i32::MIN, 2, i32::MAX])),
+                step(u32::MAX, WaypointStep::Chunk([-1, 0])),
+                step(3, WaypointStep::Azimuth(-1.5)),
+            ],
+        }),
     ]
 }

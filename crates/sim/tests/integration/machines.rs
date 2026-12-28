@@ -127,8 +127,10 @@ fn pistons() {
     s.set([2, 10, 0], "oak_planks");
     s.set([0, 10, 1], "lever[face=floor]");
     s.click([0, 10, 1]);
+    assert_eq!(s.block([1, 10, 0]), "stone", "活塞走方块事件，下一刻才动");
+    s.run(1);
     assert_eq!(s.block([1, 10, 0]), "moving_piston");
-    s.run(4);
+    s.run(3);
     assert_eq!((s.block([1, 10, 0]), s.block([2, 10, 0]), s.block([3, 10, 0])), ("piston_head", "stone", "oak_planks"));
     assert_eq!(s.prop([0, 10, 0], "extended"), "true");
     s.click([0, 10, 1]);
@@ -231,18 +233,12 @@ fn growing() {
         }
     }
     s.set([4, 9, 4], "water");
+    // 旁边的树苗自己会不会长由 vanilla_saplings 守着；留在这里是因为随机刻的次序跟着它走
     s.set([12, 9, 12], "grass_block");
     s.set([12, 10, 12], "oak_sapling");
     s.run(8000);
     let ages: u32 = (0..9).flat_map(|x| (0..9).map(move |z| [x, 10, z])).filter(|p| s.block(*p) == "wheat").map(|p| s.prop(p, "age").parse::<u32>().unwrap()).sum();
     assert!(ages > 60, "8000 刻总共只长了 {ages}");
-    // 骨粉催树苗
-    for _ in 0..60 {
-        s.edit(|e| e.bone_meal(v([12, 10, 12]), 2));
-    }
-    assert_eq!(s.block([12, 10, 12]), "oak_branch");
-    let leaves = (8..17).flat_map(|x| (8..17).flat_map(move |z| (12..24).map(move |y| [x, y, z]))).filter(|p| s.block(*p).ends_with("leaves")).count();
-    assert!(leaves > 20, "{leaves}");
 }
 
 #[test]
@@ -274,140 +270,4 @@ fn every_state_survives_poking() {
             let _ = kind(id);
         }
     }
-}
-
-/// 每种树都能从树苗一直长到头，砍断底下整棵倒掉，不留一片叶子，木头掉出来。
-#[test]
-fn trees_grow_and_topple() {
-    for (sapling, big) in [
-        ("oak_sapling", false),
-        ("birch_sapling", false),
-        ("spruce_sapling", false),
-        ("spruce_sapling", true),
-        ("jungle_sapling", true),
-        ("acacia_sapling", false),
-        ("dark_oak_sapling", true),
-        ("cherry_sapling", false),
-        ("azalea", false),
-        ("mangrove_propagule", false),
-    ] {
-        let mut s = Sim::new();
-        for x in -14..15 {
-            for z in -14..15 {
-                s.set([x, 9, z], "grass_block");
-            }
-        }
-        for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
-            s.set([x, 10, z], sapling);
-        }
-        for _ in 0..120 {
-            s.edit(|e| e.bone_meal(v([0, 10, 0]), 2));
-        }
-        let count = |s: &Sim, end: &str| (-14..15).flat_map(|x| (-14..15).flat_map(move |z| (10..60).map(move |y| [x, y, z]))).filter(|p| s.block(*p).ends_with(end)).count();
-        let (wood, leaves) = (count(&s, "_branch"), count(&s, "_leaves"));
-        println!("{sapling} {big}: {wood} {leaves}");
-        assert!(wood > 8 && leaves > 30, "{sapling}：{wood} {leaves}");
-        assert_eq!(s.lv.timber.len(), 0);
-        for (x, z) in if big { vec![(0, 0), (1, 0), (0, 1), (1, 1)] } else { vec![(0, 0)] } {
-            // 大树用创造模式砍：砍的那几格不掉东西（原版 ServerPlayerGameMode.destroyBlock）
-            s.edit(|e| e.dig_quiet(v([x, 10, z]), None, big));
-        }
-        let own = s.lv.events.iter().filter(|e| matches!(e, Event::Pop { stack, .. } if stack.name().ends_with("_log") || stack.name() == "stick")).count();
-        assert!(!big || own == 0, "{sapling}：创造模式砍掉了 {own} 份");
-        if sapling != "mangrove_propagule" {
-            assert_eq!((count(&s, "_branch"), count(&s, "_leaves")), (0, 0), "{sapling}");
-            assert_eq!(s.lv.timber.len(), 1);
-        }
-        s.lv.events.clear();
-        let mut ticks = 0;
-        while !s.lv.timber.is_empty() {
-            s.run(1);
-            ticks += 1;
-            assert!(ticks < 400, "{sapling} 倒不下去");
-        }
-        let logs: u32 = s.lv.events.iter().map(|e| if let Event::Pop { stack, .. } = e { if stack.name().ends_with("_log") { stack.count as u32 } else { 0 } } else { 0 }).sum();
-        println!("  倒了 {ticks} 刻，{logs} 根原木");
-        assert!(logs > 0);
-    }
-}
-
-#[test]
-fn grilling_pepper_and_houttuynia() {
-    let mut s = Sim::new();
-    for x in -3..4 {
-        for z in -3..4 {
-            s.set([x, 9, z], "grass_block");
-        }
-    }
-    // 花椒树苗：骨粉催两段，长成 3~4 格树干 + 花椒叶
-    s.set([0, 10, 0], "pepper_sapling");
-    for _ in 0..60 {
-        s.edit(|e| e.bone_meal(v([0, 10, 0]), 2));
-    }
-    assert_eq!(s.block([0, 10, 0]), "pepper_log");
-    let leaves: Vec<[i32; 3]> = (-1..2).flat_map(|x| (-1..2).flat_map(move |z| (10..16).map(move |y| [x, y, z]))).filter(|p| s.block(*p) == "pepper_leaves").collect();
-    assert!(leaves.len() >= 9, "{}", leaves.len());
-    // 挂着花椒的点一下摘下来
-    let p = leaves[0];
-    let id = reg().with(s.map.block(v(p)), "has_pepper", "true");
-    s.edit(|e| e.set(v(p), id));
-    s.lv.events.clear();
-    s.click(p);
-    assert_eq!(s.prop(p, "has_pepper"), "false");
-    assert!(s.lv.events.iter().any(|e| matches!(e, Event::Pop { stack, .. } if stack.name() == "sichuan_pepper")));
-    // 鱼腥草：红的长大还是红的（没有灵魂沙）
-    s.set([3, 9, 3], "farmland[moisture=7]");
-    s.set([3, 10, 3], "houttuynia_crop[red_variant=true]");
-    s.edit(|e| e.bone_meal(v([3, 10, 3]), 2));
-    assert_eq!(s.block([3, 10, 3]), "houttuynia_crop");
-    assert_eq!(s.prop([3, 10, 3], "red_variant"), "true");
-}
-
-/// 屠宰工艺：肉钩挂牛（占位两格）、拿桶放血掉血桶进下一步、拆了占位跟着没；绞肉机装刀头和碎肉摇出肉馅。
-#[test]
-fn butchercraft_hook_and_grinder() {
-    let mut s = Sim::new();
-    let use_with = |s: &mut Sim, p: [i32; 3], item: &str| -> Option<Stack> {
-        let mut held = Stack::named(item, 1);
-        let u = Use { pos: v(p), face: 2, point: v(p).as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 60.0, shift: false };
-        s.edit(|e| {
-            let mut h = sim::uses::Hand { held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::ZERO, give: vec![], hotbar: None, seated: false, meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };
-            e.use_block(&u, &mut h);
-        });
-        held
-    };
-    s.set([0, 14, 0], "stone");
-    s.set([0, 13, 0], "meat_hook[facing=north,waterlogged=false]");
-    assert!(use_with(&mut s, [0, 13, 0], "cow_carcass").is_none());
-    assert_eq!(s.prop([0, 12, 0], "dummy"), "1");
-    assert_eq!(s.prop([0, 11, 0], "dummy"), "2");
-    // 点下面的占位格也算：拿桶放血
-    s.lv.events.clear();
-    let left = use_with(&mut s, [0, 11, 0], "bucket");
-    assert!(left.is_none(), "{left:?}");
-    assert!(s.lv.events.iter().any(|e| matches!(e, Event::Throw { stack, .. } if stack.name() == "blood_fluid_bucket")));
-    assert_eq!(s.lv.entities[&v([0, 13, 0])].data[0], 1);
-    // 拆掉钩子：占位跟着没，挂着的牛也没了（不撒）
-    s.lv.events.clear();
-    s.set([0, 13, 0], "air");
-    assert_eq!(s.block([0, 12, 0]), "air");
-    assert_eq!(s.block([0, 11, 0]), "air");
-    assert!(!s.lv.events.iter().any(|e| matches!(e, Event::Pop { stack, .. } if stack.name() == "cow_carcass")));
-
-    s.set([3, 10, 0], "grinder[facing=north,waterlogged=false]");
-    assert!(use_with(&mut s, [3, 10, 0], "grinder_tip").is_none());
-    let mut scraps = Stack::named("beef_scraps", 4);
-    let u = Use { pos: v([3, 10, 0]), face: 2, point: v([3, 10, 0]).as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 60.0, shift: false };
-    s.edit(|e| {
-        let mut h = sim::uses::Hand { held: &mut scraps, creative: false, hungry: true, ate: None, eye: DVec3::ZERO, give: vec![], hotbar: None, seated: false, meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };
-        e.use_block(&u, &mut h);
-    });
-    assert!(scraps.is_none());
-    s.lv.events.clear();
-    for _ in 0..5 {
-        s.click([3, 10, 0]);
-    }
-    let out: Vec<&str> = s.lv.events.iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack.name()) } else { None }).collect();
-    assert_eq!(out.len(), 1, "{out:?}");
-    assert_eq!(s.lv.entities[&v([3, 10, 0])].items[0].map(|x| x.count), Some(3));
 }

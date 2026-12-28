@@ -415,6 +415,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "betteranimalmodels"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+]
+
+[[package]]
+name = "betteranimalsplus"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "betterdays"
 version = "0.1.0"
 dependencies = [
@@ -522,6 +537,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "butchercraft"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -607,8 +639,13 @@ dependencies = [
 name = "carryon"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "modapi",
+ "modload",
  "modtest",
+ "serde",
+ "serde_json",
+ "world",
 ]
 
 [[package]]
@@ -621,6 +658,23 @@ dependencies = [
  "jobserver",
  "libc",
  "shlex",
+]
+
+[[package]]
+name = "cc_system_devices"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "computer",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modtest",
+ "serde",
+ "serde_json",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -656,18 +710,22 @@ dependencies = [
 name = "client"
 version = "0.1.0"
 dependencies = [
- "ab_glyph",
  "account",
  "assets",
  "audio",
  "base64 0.22.1",
- "computer",
+ "carryon",
+ "curios",
+ "diorama",
+ "effortless",
  "egui",
  "egui-winit",
+ "farmers_dislikes",
  "game",
  "geo",
  "gfx",
  "glam",
+ "jei",
  "jobs",
  "jvmbridge",
  "modapi",
@@ -676,8 +734,8 @@ dependencies = [
  "modload",
  "modtest",
  "net",
- "phys",
  "png 0.17.16",
+ "pointblank",
  "profile",
  "protocol",
  "rayon",
@@ -685,8 +743,12 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "sha1",
  "shaderpack",
  "sim",
+ "sophisticatedbackpacks",
+ "ureq",
+ "windows-sys 0.61.2",
  "winit",
  "world",
  "zip",
@@ -849,6 +911,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "corn_delight"
+version = "0.1.0"
+dependencies = [
+ "farmersdelight",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "cpal"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -994,6 +1072,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "curios"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1080,6 +1166,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "diorama"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "rayon",
+ "real_earth",
+ "serde",
+ "serde_json",
+ "trees",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1149,6 +1249,17 @@ checksum = "0656a7530b9e2841ee7a5f983965bdd9840c32f4012f759cfd44b912cced6b34"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "effortless"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1318,6 +1429,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "farmers_dislikes"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "sim",
+ "world",
+]
+
+[[package]]
+name = "farmersdelight"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1428,6 +1571,7 @@ dependencies = [
 name = "ftbessentials"
 version = "0.1.0"
 dependencies = [
+ "carryon",
  "game",
  "glam",
  "modapi",
@@ -1474,7 +1618,6 @@ dependencies = [
 name = "game"
 version = "0.1.0"
 dependencies = [
- "computer",
  "glam",
  "real_earth",
  "serde",
@@ -1908,6 +2051,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jei"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2027,6 +2180,58 @@ dependencies = [
  "sim",
  "world",
  "zip",
+]
+
+[[package]]
+name = "kaleidoscope_cookery"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
+name = "kaleidoscope_grilling"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "kaleidoscope_cookery",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
+name = "kaleidoscope_tavern"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -2335,7 +2540,10 @@ dependencies = [
 name = "modapi"
 version = "0.1.0"
 dependencies = [
+ "geo",
  "glam",
+ "jobs",
+ "modjar",
  "protocol",
  "serde_json",
  "sim",
@@ -2356,21 +2564,45 @@ name = "modlist"
 version = "0.1.0"
 dependencies = [
  "appleskin",
+ "betteranimalmodels",
+ "betteranimalsplus",
  "betterdays",
+ "butchercraft",
  "carryon",
+ "cc_system_devices",
+ "corn_delight",
+ "curios",
+ "diorama",
+ "effortless",
+ "farmers_dislikes",
+ "farmersdelight",
  "ftbessentials",
  "incontrol",
+ "jei",
+ "kaleidoscope_cookery",
+ "kaleidoscope_grilling",
+ "kaleidoscope_tavern",
  "ls_spooky_foods",
  "mcwfurnitures",
  "mcwwindows",
  "modapi",
+ "modjar",
  "modtest",
  "mousetweaks",
+ "parcool",
  "passablefoliage",
+ "physics_structures",
+ "pointblank",
  "polymorph",
  "real_earth",
  "realcamera",
+ "refurbished_furniture",
+ "serde_json",
+ "sophisticatedbackpacks",
+ "trees",
  "waddles",
+ "warbornrenewed",
+ "world",
 ]
 
 [[package]]
@@ -2381,6 +2613,8 @@ dependencies = [
  "modjar",
  "modlist",
  "sim",
+ "world",
+ "zip",
 ]
 
 [[package]]
@@ -2391,8 +2625,11 @@ dependencies = [
  "mcwwindows",
  "modapi",
  "modjar",
+ "modlist",
  "png 0.17.16",
  "serde_json",
+ "sha1",
+ "sha2 0.11.3",
  "sim",
  "waddles",
  "world",
@@ -2404,6 +2641,9 @@ name = "mousetweaks"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modload",
+ "modtest",
+ "world",
 ]
 
 [[package]]
@@ -2994,6 +3234,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "parcool"
+version = "0.1.0"
+dependencies = [
+ "modapi",
+ "modtest",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3111,6 +3359,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "physics_structures"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modlist",
+ "phys",
+ "world",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3192,6 +3451,24 @@ dependencies = [
  "fdeflate",
  "flate2",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "pointblank"
+version = "0.1.0"
+dependencies = [
+ "curios",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -3502,8 +3779,10 @@ dependencies = [
  "assets",
  "earth",
  "image-webp",
+ "libm",
  "modapi",
  "sim",
+ "trees",
  "world",
 ]
 
@@ -3551,6 +3830,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "refurbished_furniture"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -3946,7 +4242,6 @@ name = "sim"
 version = "0.1.0"
 dependencies = [
  "assets",
- "computer",
  "glam",
  "incontrol",
  "levelgen",
@@ -4085,6 +4380,22 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sophisticatedbackpacks"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "sim",
+ "world",
 ]
 
 [[package]]
@@ -4546,6 +4857,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "trees"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modtest",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4723,6 +5045,21 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "warbornrenewed"
+version = "0.1.0"
+dependencies = [
+ "curios",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "sim",
+ "world",
 ]
 
 [[package]]

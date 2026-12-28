@@ -1,0 +1,21 @@
+[package]
+name = "corn_delight"
+version.workspace = true
+edition.workspace = true
+
+# 玉米乐事（Corn Delight）的移植（openspec 变更 farmersdelight-mod）。依赖 modapi 和 farmersdelight（同原模组）。
+# assets/、data/、tables/ 和 src/resources.in 由 tools/乐事导出/导出.py 从资源库写出来。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+farmersdelight = { path = "../farmersdelight" }
+
+[dev-dependencies]
+glam = { workspace = true }
+world = { workspace = true }
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+modjar = { workspace = true }
+game = { path = "../../crates/game" }
+server = { path = "../../crates/server", default-features = false }
+modlist = { path = "../../crates/modlist" }

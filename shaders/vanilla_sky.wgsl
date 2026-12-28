@@ -14,7 +14,7 @@
 //! param moon_on: bool = true "月亮"
 //! param stars_on: bool = true "星星"
 //! param sunrise_on: bool = true "日出日落的红晕"
-//! param dark_disc: bool = true "地平线下暗盘（眼睛低于 63 时）"
+//! param dark_disc: bool = true "地平线下暗盘（眼睛低于地平线时：63，超平坦是世界最低处）"
 //! param fog_mode: enum = 1 [原版（按视距）|超视距（按远景最远距离）] "雾的距离（和原版光照模块一致）"
 //! param fog_scale: float = 1.0 [0.1, 10] "雾距离倍数"
 
@@ -45,26 +45,7 @@ fn vanilla_fog(mode: i32, scale: f32) -> VFog {
     f.rd_start = rd - span;
     f.rd_end = rd;
     f.sky_end = min(view_blocks, frame.env[9].z);
-    var c = frame.env[1].rgb;
-    let rd_chunks = view_blocks / 16.0;
-    if rd_chunks >= 4.0 {
-        let sun_angle = radians(frame.env[8].x);
-        let sun_x = select(1.0, -1.0, sin(sun_angle) > 0.0);
-        let fwd = view_dir(vec2(0.5));
-        let look = fwd.x * sun_x;
-        let sr = frame.env[6];
-        if look > 0.0 && sr.a > 0.0 {
-            c = mix(c, sr.rgb, look * sr.a);
-        }
-    }
-    let sky_fog_end = min(frame.env[9].z / 16.0, rd_chunks);
-    let k = 1.0 - pow(0.25 + 0.75 * clamp(sky_fog_end / 32.0, 0.0, 1.0), 0.25);
-    c = mix(c, frame.env[0].rgb * (vec3(1.0) - frame.env[0].w * vec3(0.5, 0.5, 0.4)) * (1.0 - frame.env[1].w * 0.5), k);
-    let dark = clamp((32.0 - frame.cam_pos.y) / 32.0, 0.0, 1.0);
-    if dark > 0.0 {
-        c *= (1.0 - dark) * (1.0 - dark);
-    }
-    f.color = c;
+    f.color = frame.env[1].rgb; // 客户端照 AtmosphericFogEnvironment、FogRenderer 算好的（client 的 fog.rs）
     return f;
 }
 
@@ -318,8 +299,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if P.stars_on != 0u {
         c = min(c + vec3(stars(d)), vec3(1.0));
     }
-    // 地平线下暗盘：眼睛 Y < 63 时，y = -4 平面（雾距离按 y = -16 的顶点算），黑色 + 天空雾。
-    if P.dark_disc != 0u && frame.cam_pos.y < 63.0 {
+    // 地平线下暗盘：玩家的眼睛低于地平线、不在水里时，y = -4 平面（雾距离按 y = -16 的顶点算），黑色 + 天空雾。
+    if P.dark_disc != 0u && frame.sun_dir.w > 0.5 {
         let s2 = disc_s(d, -4.0);
         if s2 <= 1.0 {
             c = mix(vec3(0.0), f.color, sky_fog_value(s2, f.sky_end));

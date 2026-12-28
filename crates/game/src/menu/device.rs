@@ -1,4 +1,4 @@
-//! 机器面板的格子：有哪些、按什么顺序、收什么、最多几个、Shift 点往哪搬（家具、农夫乐事、森罗、沉浸工程、沉浸原油、通用机械各个 *Menu）。
+//! 机器面板的格子：有哪些、按什么顺序、收什么、最多几个、Shift 点往哪搬（沉浸工程、沉浸原油、通用机械各个 *Menu）。
 //! 每次用之前照方块现在的样子读一份。摆在哪、怎么画在 `client`。
 
 use super::SlotRef;
@@ -25,10 +25,6 @@ pub struct Device {
     pub slots: Vec<SlotRef>,
     /// 工作站做得出来的东西。
     pub out: Slot,
-    /// 厨锅现在配方要的容器。
-    vessel: String,
-    /// 厨具架里的东西和过滤。
-    rack: Vec<Slot>,
     /// 搅拌机正在配的格子。
     busy: Vec<usize>,
     /// 钟罩：土、种子。
@@ -52,8 +48,8 @@ fn boxes(r: impl IntoIterator<Item = usize>) -> Vec<SlotRef> {
 }
 
 impl Device {
-    /// 照 `pos` 这台机器现在的样子读一份。`items` = 玩家的物品栏（工作站算材料要）。
-    pub fn read(e: &Edits, pos: IVec3, id: BlockId, items: &[Slot], backside: bool) -> Self {
+    /// 照 `pos` 这台机器现在的样子读一份。
+    pub fn read(e: &Edits, pos: IVec3, id: BlockId, backside: bool) -> Self {
         use sim::tech::{Tk, tk};
         let has_ie = kind(id) == Kind::IeMultiblock
             || sim::tech::crates::is_crate(id)
@@ -72,8 +68,6 @@ impl Device {
             mek,
             slots: Vec::new(),
             out: None,
-            vessel: String::new(),
-            rack: Vec::new(),
             busy: Vec::new(),
             cloche: [at(0), at(1)],
             shelf,
@@ -91,15 +85,7 @@ impl Device {
             (_, Some(Mb::Mixer)) => d.busy = tech.map_or_else(Vec::new, |t| t.procs.iter().flat_map(|p| p.slots.iter().map(|&s| s as usize)).collect()),
             (_, Some(Mb::Workbench)) => d.bp = at(0).as_ref().and_then(wb::category).map_or(0, |c| wb::recipes(c).len()),
             (_, Some(_)) => {}
-            _ => match d.kind {
-                Kind::Workbench => d.out = e.bench_result(pos, items),
-                Kind::FdPot => d.vessel = e.lv.home_at(pos).vessel.clone(),
-                Kind::KgRack => {
-                    d.rack = own.to_vec();
-                    d.rack.resize(2 * sim::food::kg::RACK, None);
-                }
-                _ => {}
-            },
+            _ => {}
         }
         d.slots = d.list();
         d
@@ -114,16 +100,7 @@ impl Device {
             return v;
         }
         let Some(mb) = self.mb else {
-            return match self.kind {
-                Kind::Generator => boxes(0..1),
-                Kind::Stove | Kind::PostBox => boxes(0..6),
-                Kind::Recycle => boxes(0..3),
-                Kind::Workbench => [boxes(0..12), vec![SlotRef::Result]].concat(),
-                // CookingPotMenu：六格原料、盛好的饭、容器、出口
-                Kind::FdPot => boxes(0..9),
-                Kind::KgRack => boxes(0..sim::food::kg::RACK),
-                _ => boxes(0..2),
-            };
+            return boxes(0..2);
         };
         match mb {
             Mb::Derrick => boxes(0..1),
@@ -169,15 +146,7 @@ impl Device {
             return k < Self::mek_slots(m) && (m != mk::Kind::Solar || gn::charge_accepts(&s));
         }
         let Some(mb) = self.mb else {
-            return match self.kind {
-                Kind::Generator => rules().fuel(id) > 0,
-                Kind::Freezer | Kind::Microwave => k == 0,
-                Kind::Stove => k < 3,
-                Kind::PostBox => Some(id) != world::blocks::reg().item("package"),
-                Kind::FdPot => k < 6 || k == 7,
-                Kind::KgRack => sim::food::kg::rack_may(&self.rack, k, id),
-                _ => true,
-            };
+            return true;
         };
         let n = sim::item::name(id);
         // 沉浸原油的满桶格：液体对得上
@@ -275,17 +244,6 @@ impl Device {
             let first = self.slots.iter().position(|r| matches!(r, SlotRef::Box(k) if !self.ghost(*k) && self.may_place(*k, id)))?;
             return Some((first, self.slots.len()));
         }
-        let way = match self.kind {
-            Kind::Generator => return (rules().fuel(id) > 0).then_some((0, 1)),
-            Kind::Freezer => "freeze",
-            Kind::Microwave => "microwave",
-            Kind::Stove => return rules().bake("oven", id).map(|_| (0, 3)),
-            Kind::Recycle => return Some((0, 3)),
-            Kind::Workbench => return Some((0, 12)),
-            Kind::FdPot => return Some(if sim::item::name(id) == self.vessel { (7, 8) } else { (0, 6) }),
-            Kind::KgRack => return Some((0, sim::food::kg::RACK)),
-            _ => return self.may_place(0, id).then_some((0, 6)),
-        };
-        rules().bake(way, id).map(|_| (0, 1))
+        self.may_place(0, id).then_some((0, 6))
     }
 }

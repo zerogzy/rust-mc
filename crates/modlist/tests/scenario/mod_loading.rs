@@ -156,19 +156,89 @@ fn 不认识的_id() {
     });
 }
 
-// mod-loading / 测试时只装一部分模组 / 从底层搬出来的默认不装
+// mod-loading / 测试时只装一部分模组 / 从底层搬出来的默认不装、照 jar 移植的默认不装
 #[test]
 fn 从底层搬出来的默认不装() {
     let ids = |only: Option<&[&str]>| modlist::selected(only).expect("选模组应成功").iter().map(|m| m.id).collect::<Vec<_>>();
     let default = ids(None);
-    assert!(default.contains(&"incontrol"), "默认的模组里应有 incontrol，有 {default:?}");
-    for id in ["passablefoliage", "real_earth", "betterdays", "polymorph", "realcamera"] {
-        assert!(!default.contains(&id), "默认不应装 {id}，有 {default:?}");
-    }
+    // 不带 --mods 就是原版：以后加的模组忘了写进 OPTIONAL、PORTS，这里会失败
+    assert_eq!(default, [""; 0], "默认一个模组也不装");
     assert_eq!(ids(Some(&["passablefoliage"])), ["passablefoliage"], "--mods 写上它就应装上");
-    for id in modlist::OPTIONAL {
-        assert!(modlist::ALL.iter().any(|m| m.id == *id), "OPTIONAL 里的 {id} 不在模组列表里");
+    assert_eq!(ids(Some(modlist::PORTS)), modlist::PORTS, "移植的写进 --mods 就都装上");
+    for id in modlist::OPTIONAL.iter().chain(modlist::PORTS) {
+        assert!(modlist::ALL.iter().any(|m| m.id == *id), "默认不装的 {id} 不在模组列表里");
     }
+}
+
+// ---------------- 还写在引擎里的老模组默认不装（openspec 变更 old-mods-off） ----------------
+
+/// 登记在 `modlist::old` 里的和 `world::old::ALL` 是同一批。
+#[test]
+fn 老模组两张表一致() {
+    let mut listed: Vec<&str> = modlist::ALL.iter().map(|m| m.id).filter(|id| world::old::ALL.contains(id)).collect();
+    let mut all = world::old::ALL.to_vec();
+    (listed.sort(), all.sort());
+    assert_eq!(listed, all);
+}
+
+/// 注册表里归这些老模组的方块和物品（完整 id）。
+fn old_content(ids: &[&str]) -> Vec<String> {
+    let r = modapi::reg();
+    let names = r.blocks.iter().map(|b| b.ident).chain(r.items.iter().map(|i| i.ident));
+    names.filter(|i| ids.contains(&i.namespace())).map(|i| i.to_string()).collect()
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 默认启动
+#[test]
+fn 默认启动没有老模组() {
+    in_child("默认启动没有老模组", || {
+        let rules = RulesDir::new();
+        modlist::start(None, &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("默认的模组列表应能启动：{e}"));
+        assert_eq!(old_content(world::old::ALL), [""; 0], "老模组的东西不应在");
+        let r = modapi::reg();
+        let extra: Vec<usize> = (10..r.tabs.len()).filter(|&i| !r.tabs[i].is_empty() && !r.mod_tabs.iter().any(|m| m.index == i)).collect();
+        assert!(extra.is_empty(), "老模组的创造栏页应是空的，还有东西的是 {extra:?}");
+        let book = &modapi::rules().book;
+        assert!(book.len() > 900, "原版的配方应都在，只有 {}", book.len());
+        for x in book {
+            assert!(!x.out.name().is_empty(), "产物不认识");
+            // 随便放的（宽 0）每样原料都要有东西能放；有形状的空格是允许的，那种见 sim 的 `drops_recipes_with_missing_parts`
+            assert!(x.w > 0 || x.key.iter().all(|k| !k.is_empty()), "{} 的配方缺原料", x.out.name());
+        }
+    });
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 只装沉浸工程
+#[test]
+fn 只装沉浸工程() {
+    in_child("只装沉浸工程", || {
+        let rules = RulesDir::new();
+        modlist::start(Some(&["immersiveengineering"]), &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("应能启动：{e}"));
+        assert!(modapi::reg().find("immersiveengineering:cokebrick").is_some(), "应有沉浸工程的焦炉砖");
+        let others: Vec<&str> = world::old::ALL.iter().copied().filter(|id| *id != "immersiveengineering").collect();
+        assert_eq!(old_content(&others), [""; 0], "别的老模组的东西不应在");
+        assert!(modapi::rules().book.iter().any(|x| x.out.name() == "cokebrick"), "应有焦炉砖的配方");
+    });
+}
+
+// mod-loading / 还写在引擎里的老模组默认不装 / 少写了依赖
+#[test]
+fn 沉浸原油要带着沉浸工程() {
+    let rules = RulesDir::new();
+    let mods = modlist::selected(Some(&["immersivepetroleum"])).expect("名单里有");
+    let e = modapi::build_all(&mods, &Env { rules_dir: rules.path().to_path_buf() }).map(|_| ()).expect_err("少了依赖应启动失败");
+    assert!(e.contains("immersivepetroleum") && e.contains("immersiveengineering"), "{e}");
+}
+
+// trees / 默认不装，真实地球带着它 / 只写真实地球
+#[test]
+fn 真实地球要带着树木() {
+    let rules = RulesDir::new();
+    let env = Env { rules_dir: rules.path().to_path_buf() };
+    let build = |ids: &[&str]| modapi::build_all(&modlist::selected(Some(ids)).expect("名单里有"), &env).map(|_| ());
+    let e = build(&["real_earth"]).expect_err("没装 trees 时应启动失败");
+    assert!(e.contains("real_earth") && e.contains("trees"), "报错里应有两个模组的 id：{e}");
+    build(&["trees", "real_earth"]).expect("两个都写上应能启动");
 }
 
 // earth-mod / 真实地球是模组 / 默认不装
@@ -214,7 +284,7 @@ fn waddles_在模组列表里() {
     in_child("waddles_在模组列表里", || {
         let rules = RulesDir::new();
         let env = Env { rules_dir: rules.path().to_path_buf() };
-        modlist::start(None, &env).unwrap_or_else(|e| panic!("用游戏的模组列表应能启动：{e}"));
+        modlist::start(Some(&["waddles"]), &env).unwrap_or_else(|e| panic!("带 --mods waddles 应能启动：{e}"));
         let ids: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
         assert!(ids.contains(&"waddles"), "游戏的模组列表里应有 waddles，列表是 {ids:?}");
         assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "启动后按名字 waddles:adelie_penguin 应查得到生物种类");
@@ -232,12 +302,12 @@ fn waddles_jar_不在() {
         let rules = RulesDir::new();
         let mods_dir = RulesDir::new();
         let env = Env { rules_dir: rules.path().to_path_buf() };
-        let ids: Vec<&str> = modlist::selected(None).expect("游戏的模组列表").iter().map(|m| m.id).collect();
+        let ids: Vec<&str> = modlist::selected(Some(&["waddles"])).expect("列表里有 waddles").iter().map(|m| m.id).collect();
         let mut jars = modtest::modjar::Jars::scan(mods_dir.path()).unwrap_or_else(|e| panic!("扫空的模组目录不应出错：{e}"));
         assert!(jars.jars.is_empty(), "空的模组目录里不应扫出 jar");
         jars.check(&ids, &[]);
         modtest::modjar::install(jars).unwrap_or_else(|e| panic!("装 jar 表：{e}"));
-        let hooks = modlist::start(None, &env).unwrap_or_else(|e| panic!("没有 Waddles 的 jar 时用游戏的模组列表也应能启动：{e}"));
+        let hooks = modlist::start(Some(&["waddles"]), &env).unwrap_or_else(|e| panic!("没有 Waddles 的 jar 时带 --mods waddles 也应能启动：{e}"));
         modtest::modjar::get().warn_wanted(hooks.jar_resources());
         assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "没有 jar 时 waddles:adelie_penguin 也应照样注册");
     });

@@ -13,7 +13,7 @@ use glam::{DVec3, IVec3};
 use world::{BlockId, Identifier};
 
 /// 擦掉类型的世界（Goal 是 trait 对象，方法不能带类型参数）。
-pub(super) struct Dyn<'a>(pub(super) &'a dyn View);
+pub(in crate::mob) struct Dyn<'a>(pub(in crate::mob) &'a dyn View);
 
 impl View for Dyn<'_> {
     fn block(&self, p: IVec3) -> BlockId {
@@ -36,6 +36,15 @@ impl View for Dyn<'_> {
     }
     fn climate(&self, x: i32, z: i32) -> world::climate::Climate {
         self.0.climate(x, z)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
     }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)

@@ -7,6 +7,7 @@
 //! - 一个模块里可以有多个计算入口，按名字决定什么时候跑、跑多大（见 `plan`）。
 
 pub mod chain;
+pub mod clouds;
 pub mod params;
 pub mod usertex;
 
@@ -45,11 +46,11 @@ pub const MAX_MODULES: usize = 32;
 const FRAME_UNIFORM: u64 = 4096;
 /// 选中框最多多少条棱。
 const MAX_LINES: usize = 96;
+/// 原版的云的贴图（tex2d_2）在 `user` 里第几个。
+const CLOUD_TEXTURE: usize = 4;
 /// 半透明物体用的两个系统模块，见 glass.rs。
 const GLASS_RESOLVE: &str = include_str!("glass_resolve.wgsl");
 const GLASS_OVER: &str = include_str!("glass_over.wgsl");
-/// 夜视仪、望远镜的整屏效果（WarBorn），见 vision.wgsl。
-const VISION: &str = include_str!("vision.wgsl");
 const PARAMS_PER_FRAME: u64 = 64 * 1024;
 const PARAM_ALIGN: u64 = 256;
 
@@ -185,8 +186,15 @@ pub struct Environment {
     pub cam_pos: [f64; 3],
     /// 竖直视野（弧度）。
     pub fov_y: f32,
+    /// 眼睛所在的地方（空气、水、岩浆、细雪）的雾色，照原版 `FogRenderer` 算完的，sRGB 数值。空气里的也在 `attrs[1]`。
+    pub fog_color: [f32; 3],
+    /// 头在水里时的雾从几格开始、几格全是雾。
+    pub water_fog: [f32; 2],
+    /// 画不画地平线下的暗盘。
+    pub dark_disc: bool,
     /// 原版环境属性（时间线求值后），排列见 prelude.wgsl 的 Frame.env。
     pub attrs: [[f32; 4]; 12],
+    pub clouds: clouds::Clouds,
 }
 
 struct Shared {
@@ -241,7 +249,8 @@ pub struct PostSystem {
     glass_over_sets: [[vk::DescriptorSet; 2]; 2],
     glass_resolve: Vec<Entry>,
     glass_over: Vec<Entry>,
-    vision: Vec<Entry>,
+    /// 模组的整屏效果（编不过的是空的，不跑），见 [`Self::set_effects`]。
+    effects: Vec<Vec<Entry>>,
     /// 原版的后处理效果；装着光影包时渲染器在它画完以后跑。
     pub chain: chain::PostChain,
     /// [奇偶]
@@ -520,7 +529,7 @@ impl PostSystem {
                 glass_over_sets: [[s0[8], s0[9]], [s0[10], s0[11]]],
                 glass_resolve: Vec::new(),
                 glass_over: Vec::new(),
-                vision: Vec::new(),
+                effects: Vec::new(),
                 chain: chain::PostChain::new(gpu)?,
                 sets1,
                 frame_buf,
@@ -548,7 +557,6 @@ impl PostSystem {
             };
             s.glass_resolve = builtin(s.compile(GLASS_RESOLVE))?;
             s.glass_over = builtin(s.compile(GLASS_OVER))?;
-            s.vision = builtin(s.compile(VISION))?;
             for f in DEFAULT_CHAIN {
                 s.add_module(f);
             }
@@ -568,6 +576,16 @@ impl PostSystem {
                 _ => None,
             }
         })
+    }
+
+    /// 原版云那个模块的参数。
+    fn cloud_param(&self, id: &str) -> Option<f32> {
+        let m = self.modules.iter().find(|m| m.enabled && m.file == "vanilla_clouds.wgsl")?;
+        match m.values.get(m.header.params.iter().position(|p| p.id == id)?)? {
+            ParamValue::Float(f) => Some(*f),
+            ParamValue::Int(i) => Some(*i as f32),
+            _ => None,
+        }
     }
 
     /// `shaders/` 里能用的模块文件（加上自带的）。
@@ -592,6 +610,17 @@ impl PostSystem {
             return Some((s, m));
         }
         BUILTIN.iter().find(|b| b.0 == file).map(|b| (b.1.to_string(), None))
+    }
+
+    /// 装上模组的整屏效果，启动时调一次；编不过的写错误，那一个不跑。
+    pub fn set_effects<'a>(&mut self, list: impl IntoIterator<Item = (&'a str, &'a str)>) {
+        for (id, src) in list {
+            let e = self.compile(src).map(|v| v.1).unwrap_or_else(|e| {
+                eprintln!("整屏效果 {id} 编译失败：{e}");
+                Vec::new()
+            });
+            self.effects.push(e);
+        }
     }
 
     /// 编译一个模块的源码，返回 (声明, 入口)。
@@ -983,12 +1012,12 @@ impl PostSystem {
         };
         self.prev_view_proj = Some((plain_view_proj, env.cam_pos));
 
-        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8];
+        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8 + 16];
         u[0..16].copy_from_slice(&view_proj.to_cols_array());
         u[16..32].copy_from_slice(&view_proj.inverse().to_cols_array());
         u[32..48].copy_from_slice(&prev.to_cols_array());
         u[48..52].copy_from_slice(&[env.cam_pos[0] as f32, env.cam_pos[1] as f32, env.cam_pos[2] as f32, 0.0]);
-        u[52..56].copy_from_slice(&[env.sun_dir[0], env.sun_dir[1], env.sun_dir[2], 0.0]);
+        u[52..56].copy_from_slice(&[env.sun_dir[0], env.sun_dir[1], env.sun_dir[2], env.dark_disc as u8 as f32]);
         u[56..60].copy_from_slice(&[env.moon_dir[0], env.moon_dir[1], env.moon_dir[2], 0.0]);
         u[60..64].copy_from_slice(&[e.width as f32, e.height as f32, 1.0 / e.width as f32, 1.0 / e.height as f32]);
         u[64..68].copy_from_slice(&[(env.real_seconds % 100_000.0) as f32, env.day_fraction, (env.world_ticks % 1_000_000.0) as f32, (self.frame_count % 1_000_000) as f32]);
@@ -1032,6 +1061,14 @@ impl PostSystem {
         u[194] = n as f32;
         u[195] = half_w;
         u[196..200].copy_from_slice(&bounds);
+        // 原版的云：相机在哪一格，和视频设置合起来的样式、距离
+        let c = 200 + MAX_LINES * 8;
+        let [w, h, _] = self.user[CLOUD_TEXTURE].dims;
+        u[c..c + 4].copy_from_slice(&env.clouds.place(env.cam_pos, self.cloud_param("speed").unwrap_or(1.0), [w, h]));
+        let (mode, range) = env.clouds.merge(self.cloud_param("mode").unwrap_or(2.0) as u32, self.cloud_param("range").unwrap_or(clouds::MAX_RANGE as f32));
+        u[c + 4..c + 8].copy_from_slice(&[mode as f32, range, 0.0, 0.0]);
+        u[c + 8..c + 11].copy_from_slice(&env.fog_color);
+        u[c + 12..c + 14].copy_from_slice(&env.water_fog);
         self.taa_valid = taa_on;
         let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), u.len() * 4) };
         self.frame_buf.write(frame as u64 * FRAME_UNIFORM, ub);
@@ -1126,9 +1163,12 @@ impl PostSystem {
         if self.ran.is_empty() {
             return None;
         }
-        // 夜视仪 / 望远镜：整屏换一遍（env[11].w 第 8..10 位），准星画在它上面
-        if (env.attrs[11][3] as u32 >> 8) & 7 != 0 {
-            self.run_full(cmd, &self.vision, self.sets0[frame][dir], parity, 0);
+        // 模组的整屏效果：env[11].w 第 8..10 位是第几种（0 不开），第 11..13 位是哪一个；准星画在它上面
+        let flags = env.attrs[11][3] as u32;
+        if flags >> 8 & 7 != 0
+            && let Some(e) = self.effects.get((flags >> 11 & 7) as usize).filter(|e| !e.is_empty())
+        {
+            self.run_full(cmd, e, self.sets0[frame][dir], parity, 0);
             dir = 1 - dir;
         }
         self.chain.record(&dev, cmd, dir);
@@ -1220,11 +1260,23 @@ impl PostSystem {
         json!({ "modules": modules })
     }
 
-    pub fn load_json(&mut self, v: &Value) {
-        let Some(list) = v.get("modules").and_then(|m| m.as_array()) else { return };
+    fn clear(&mut self) {
         for i in (0..self.modules.len()).rev() {
             self.remove_module(i);
         }
+    }
+
+    /// 换回默认的模块链（原版的三个），参数也是默认的。
+    pub fn reset(&mut self) {
+        self.clear();
+        for f in DEFAULT_CHAIN {
+            self.add_module(f);
+        }
+    }
+
+    pub fn load_json(&mut self, v: &Value) {
+        let Some(list) = v.get("modules").and_then(|m| m.as_array()) else { return };
+        self.clear();
         for item in list {
             let Some(file) = item.get("file").and_then(|f| f.as_str()) else { continue };
             self.add_module(file);
@@ -1255,7 +1307,7 @@ impl PostSystem {
             for (_, p) in self.retired.drain(..) {
                 dev.destroy_pipeline(p, None);
             }
-            for e in self.overlay.iter().chain(&self.glass_resolve).chain(&self.glass_over).chain(&self.vision) {
+            for e in self.overlay.iter().chain(&self.glass_resolve).chain(&self.glass_over).chain(self.effects.iter().flatten()) {
                 dev.destroy_pipeline(e.pipeline, None);
             }
             dev.destroy_pipeline_layout(self.layout, None);

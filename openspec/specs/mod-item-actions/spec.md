@@ -270,3 +270,76 @@
 
 - **WHEN** 查 `mcwwindows` 全部物品和 `mcwfurnitures` 全部物品的燃烧时间
 - **THEN** 都是 0
+
+### Requirement: 用的时候不出声、每刻做点事
+
+物品 SHALL 能登记成用的时候手不动、没有吃的声音和碎屑（照 26.3 `Consumable` 的 `ItemUseAnimation.NONE`、不带声音、`hasConsumeParticles(false)`）。行为 SHALL 能定义 `on_use_tick`（照 26.3 `Item.onUseTick`）：按着用的时候每刻调一次，松手或用完就不再调。
+
+#### Scenario: 搓肥皂
+
+- **WHEN** 按着屠宰工艺的肥皂搓到用完
+- **THEN** 每刻冒泡，一直没有吃东西的声音和碎屑
+
+### Requirement: 按住用到松手
+
+`ItemUse::start_using` SHALL 让玩家开始按住用手上的物品（照 26.3 `Player.startUsingItem`），最多用给的刻数（`getUseDuration`）。按住时每刻调 `on_use_tick`；松手时 SHALL 调一次 `release_using`（照 26.3 `Item.releaseUsing`），参数里有还剩几刻，行为能改手上这一叠、交出命令。换了手上的东西 SHALL 停下来而且不调。
+
+#### Scenario: 松手
+
+- **WHEN** 按住 12 刻再松手
+- **THEN** `release_using` 调了一次，算出来用了 12 刻，改过的物品在手上
+
+#### Scenario: 中途换东西
+
+- **WHEN** 按住时换到别的快捷栏格
+- **THEN** 停下来了，`release_using` 没有调
+
+### Requirement: 扔出去的物品
+
+`Level::throw_item` SHALL 让一叠物品照 26.3 `ThrowableItemProjectile` 飞：每刻先看这一步撞没撞上，再走、乘 0.99、按物品给的重力往下掉；世界边界也算撞上，刚出手 5 刻以内不砸扔的人。撞上时 SHALL 调物品行为的 `on_projectile_hit`（照 `Projectile.onHit`）并消失；没有行为的物品只是消失。联机的玩家 SHALL 看得到它飞。
+
+#### Scenario: 砸到方块
+
+- **WHEN** 朝一面墙扔一件带行为的物品
+- **THEN** 行为收到撞上的点和那一格，物品没了
+
+#### Scenario: 不砸自己
+
+- **WHEN** 玩家贴着自己扔出去
+- **THEN** 前几刻从自己身上穿过去
+
+### Requirement: 立着和贴墙的方块物品
+
+模组 SHALL 能让一件物品对应两种方块（26.3 `StandingAndWallBlockItem`、`HangingSignItem`）：点墙面放贴墙的那种，别的地方放立着的或吊着的。
+
+#### Scenario: 贴墙
+
+- **WHEN** 拿模组的告示牌点方块的侧面，再点顶面
+- **THEN** 分别放下贴墙的和立着的
+
+### Requirement: 物品的攻击伤害和攻击速度
+
+模组物品 SHALL 能带攻击伤害和攻击速度的加值（26.3 `ItemAttributeModifiers` 主手的两条），拿在主手里 SHALL 起作用，打中一下 SHALL 磨损 1。
+
+#### Scenario: 拿刀打
+
+- **WHEN** 拿着加 2.5 点攻击伤害的物品打一头牛
+- **THEN** 牛掉的血是空手的 1 点加上 2.5 点，物品磨损 1
+
+### Requirement: 界面里两叠东西碰到一起
+
+模组物品 SHALL 能接管界面里的右键（`Item.overrideStackedOnOther`、`overrideOtherStackedOnMe`）：它在鼠标上点格子时，和它在格子里被点时。它说办完了，SHALL NOT 再照平常拿放。
+
+#### Scenario: 鼠标上的袋子点格子
+
+- **WHEN** 鼠标上拿着便当袋，右键放着面包的格子，再右键空格子；换成袋子在格子里、鼠标拿着苹果右键它
+- **THEN** 面包先进了袋子，再到了空格子里；苹果进了袋子
+
+### Requirement: 合成后剩下的
+
+模组物品 SHALL 能定合成一次以后每一格剩什么（`CustomRecipe.getRemainingItems`）；没定的 SHALL 照平常留空桶这些。
+
+#### Scenario: 拌凉菜的油壶
+
+- **WHEN** 三根折耳根和一壶 5 份的特级辣椒油合成凉拌折耳根，拿走
+- **THEN** 油壶还在合成格里，剩 3 份油，折耳根用掉了

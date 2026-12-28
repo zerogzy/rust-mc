@@ -75,7 +75,7 @@ const SCENES: [Scene; 4] = [
 /// 一只一只摆在第一个人周围 40 格里的地面上。都不吃别的动物，只数不会越量越少。
 fn herd(server: &mut DedicatedServer) {
     use sim::mob::Kind;
-    const KINDS: [Kind; 5] = [Kind::Cow, Kind::Sheep, Kind::Pig, Kind::Chicken, Kind::Deer];
+    const KINDS: [Kind; 4] = [Kind::Cow, Kind::Sheep, Kind::Pig, Kind::Chicken];
     for i in 0..500 {
         let (x, z) = ((i % 25) as i32 * 3 - 36, (i / 25) as i32 * 4 - 38);
         let at = glam::DVec3::new(x as f64 + 0.5, ground(server, x, z), z as f64 + 0.5);
@@ -211,7 +211,7 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
         println!("| {name} | {:.0} | {:.0} |", times[rounds / 2], times[rounds - 1]);
     }
 
-    println!("\n一刻多少微秒，2000 刻，各人相隔 1000 格、周围加载好了站着不动：\n\n| 在线 | 中位 | 99% |\n|---|---|---|");
+    println!("\n一刻多少微秒，2000 刻，各人相隔 1000 格、周围加载好了站着不动：\n\n| 在线 | 中位 | 99% | 加载用了几秒 |\n|---|---|---|---|");
     let mut clients: Vec<ClientConnection> = Vec::new();
     for online in [0, 1, 10] {
         while clients.len() < online {
@@ -236,12 +236,16 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
                 g.moved();
             });
         }
-        // 生成、发完区块
-        for _ in 0..400 {
+        // 生成、算光照、发完区块；再走 100 刻，让最后几批发出去
+        let (start, mut after) = (Instant::now(), 0);
+        while after < 100 {
             server.tick();
             clients.iter_mut().for_each(listen);
+            after += (after > 0 || server.loaded()) as i32;
+            assert!(start.elapsed() < Duration::from_secs(600), "在线 {online}：十分钟还没加载好");
             std::thread::sleep(Duration::from_millis(10));
         }
+        let loading = start.elapsed().as_secs_f64();
         let mut ticks: Vec<f64> = (0..2000)
             .map(|_| {
                 let start = Instant::now();
@@ -252,7 +256,7 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
             })
             .collect();
         ticks.sort_by(f64::total_cmp);
-        println!("| {online} | {:.1} | {:.1} |", ticks[1000], ticks[1980]);
+        println!("| {online} | {:.1} | {:.1} | {loading:.0} |", ticks[1000], ticks[1980]);
     }
 }
 

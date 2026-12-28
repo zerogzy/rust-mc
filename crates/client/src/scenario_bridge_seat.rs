@@ -193,13 +193,30 @@ fn 别的实体没了照样坐着() {
     assert!(r.v.left.is_empty(), "没有人起来，不应告诉谁");
 }
 
-// compat-bridge-seats / 起来 / 正文：换到别的座位（家具）告诉原来的实体
+/// 坐得住的方块 `rmc_test_seat:stool`。
+struct Stool;
+impl sim::behavior::BlockBehaviour for Stool {
+    fn is_seat(&self, _: world::BlockId) -> bool {
+        true
+    }
+}
+
+static SEAT_MOD: sim::hooks::ModDef = sim::hooks::ModDef {
+    id: "rmc_test_seat",
+    deps: &[],
+    init: |r| drop(r.block("stool", world::blocks::BlockProps::of(), Stool)),
+};
+
+// compat-bridge-seats / 起来 / 正文：换到别的座位（模组的凳子）告诉原来的实体
 #[test]
-fn 换到家具上_告诉一次() {
+fn 换到凳子上_告诉一次() {
+    crate::testkit::with_mods(concat!(module_path!(), "::换到凳子上_告诉一次"), &[&SEAT_MOD], to_a_stool);
+}
+
+fn to_a_stool() {
     let mut r = Rig::seated();
     let pos = IVec3::new(2, 64, 0);
-    let stool = reg().default_of("red_stool").expect("应有红色凳子");
-    assert_eq!(sim::level::kind(stool), sim::level::Kind::Stool, "前提：是能坐的家具");
+    let stool = reg().default_of("rmc_test_seat:stool").expect("应有测试用的凳子");
     r.w.apply(&[(pos.to_array(), stool)]);
     let at = pos.as_dvec3() + 0.5;
     (r.g.seat, r.g.ride) = (Some(Seat { pos, at, yaw: None, entity: None }), None);

@@ -22,7 +22,7 @@ const SIGN: IVec3 = IVec3::new(3, 40, 3);
 const FIRE: IVec3 = IVec3::new(5, 40, 3);
 const MACHINE: IVec3 = IVec3::new(7, 40, 3);
 
-fn sign(text: &str) -> BlockEntity {
+pub(crate) fn sign(text: &str) -> BlockEntity {
     let mut s = Sign { color: [3, 0], glow: [true, false], ..Default::default() };
     s.text[0][1] = text.into();
     s.text[1][3] = "背面".into();
@@ -129,20 +129,88 @@ fn 走远又回来() {
     assert_eq!(held(&s, MACHINE), Some(&machine()), "没变过的也要再给");
 }
 
+// block-entity-sync / 变了的只发差 / 在跑的机器
+#[test]
+fn 在跑的机器() {
+    let mut s = world();
+    join(&mut s);
+    let whole = s.server.block_entities.bytes;
+    let mut b = machine();
+    for n in 0..40 {
+        let t = b.tech.as_mut().unwrap();
+        t.energy += 160;
+        t.hist.rotate_left(1);
+        t.hist[1] = n as f64 * 0.1;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+        assert_eq!(held(&s, MACHINE), Some(&b), "第 {n} 刻");
+    }
+    let each = (s.server.block_entities.bytes - whole) / 40;
+    assert!(each < 80, "每刻 {each} 字节");
+}
+
+// block-entity-sync / 变了的只发差 / 物品、数据、方块一起变
+#[test]
+fn 什么都会变() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = fire();
+    b.items[2] = Stack::named("porkchop", 1);
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "多了一样东西");
+    b.data[1] = 99;
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "只变了数，东西还在");
+    b.items = vec![None; 4];
+    b.data = [0; 4];
+    s.game.lv.entities.insert(FIRE, b.clone());
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&b), "回到默认值的、拿空的");
+    // 同一格换成别的方块
+    put(&mut s, FIRE, id("oak_sign"), sign("换成了牌子"));
+    tick(&mut s);
+    assert_eq!(held(&s, FIRE), Some(&sign("换成了牌子")));
+}
+
+// block-entity-sync / 变了的只发差 / 后来的人
+#[test]
+fn 后来的人() {
+    let mut s = world();
+    join(&mut s);
+    let mut b = machine();
+    b.tech.as_mut().unwrap().energy = 1;
+    s.game.lv.entities.insert(MACHINE, b.clone());
+    tick(&mut s);
+    s.views.insert("B".into(), view((0, 0), 2));
+    s.join("B", Scheme::Quic);
+    // 他进来的时候机器还在变
+    for n in 2..60 {
+        b.tech.as_mut().unwrap().energy = n;
+        s.game.lv.entities.insert(MACHINE, b.clone());
+        tick(&mut s);
+    }
+    s.finish();
+    for (i, c) in s.clients.iter().enumerate() {
+        assert_eq!(c.replica.block_entities.get(MACHINE), Some(&b), "第 {i} 个人");
+    }
+}
+
 // block-entity-sync / 看不见的不发 / 关着的容器
 #[test]
 fn 关着的容器() {
     let mut s = world();
-    let (chest, drawer) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
-    let block = id("acacia_drawer");
-    assert_eq!(kind(block), Kind::Drawer, "前提：是抽屉");
+    let (chest, crate_at) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
+    let block = id("crate");
+    assert!(matches!(sim::tech::tk(block), sim::tech::Tk::Crate { .. }), "前提：是板条箱");
     let full = || BlockEntity { items: vec![Stack::named("diamond", 5); 9], loot: Some(("t:a".into(), 7)), viewers: 1, ..Default::default() };
     assert!(full().items[0].is_some(), "前提：有钻石");
     put(&mut s, chest, id("chest"), full());
-    put(&mut s, drawer, block, full());
+    put(&mut s, crate_at, block, full());
     join(&mut s);
     assert_eq!(held(&s, chest), None, "箱子不该发");
-    assert_eq!(held(&s, drawer), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "抽屉只该有几格");
+    assert_eq!(held(&s, crate_at), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "板条箱只该有几格");
 }
 
 // block-entity-sync / 看不见的不发 / 模组的容器
@@ -236,8 +304,10 @@ fn 源码里没有() {
         ($($f:literal),*) => { [$(($f, include_str!($f))),*] };
     }
     for (name, text) in sources![
-        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs", "guns/printer.rs",
-        "home/draw.rs", "home/mod.rs", "home/wires.rs", "home/computer.rs", "home/iecfg.rs", "home/mif.rs", "home/text.rs", "home/page.rs"
+        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs",
+        "home/draw.rs", "home/mod.rs", "home/iecfg.rs", "home/mif.rs", "home/page.rs",
+        "../../../mods/refurbished_furniture/src/client/draw.rs", "../../../mods/refurbished_furniture/src/client/wires.rs", "../../../mods/refurbished_furniture/src/client/computer.rs",
+        "../../../mods/kaleidoscope_tavern/src/client/draw.rs"
     ] {
         for (i, line) in text.lines().enumerate() {
             assert!(!line.contains("lv.entities") && !line.contains("lv.home_at") && !line.contains("lv.wired("), "{name}:{}：{line}", i + 1);

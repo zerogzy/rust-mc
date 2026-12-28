@@ -29,11 +29,39 @@ pub(crate) fn max_age(id: BlockId) -> u32 {
 
 /// 几个中心（格子）周围 `radius` 个区块的并集，每个区块一次：先走第一个中心的方块范围，再走第二个里没走过的。
 pub(crate) fn columns(centers: &[IVec3], radius: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
-    let near = move |c: IVec3, x: i32, z: i32| ((c.x >> 4) - x).abs() <= radius && ((c.z >> 4) - z).abs() <= radius;
+    let column = |c: &IVec3| (c.x >> 4, c.z >> 4);
+    let within = |a: (i32, i32), b: (i32, i32), r: i32| (a.0 - b.0).abs() <= r && (a.1 - b.1).abs() <= r;
     centers.iter().enumerate().flat_map(move |(n, c)| {
-        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| ((c.x >> 4) + dx, (c.z >> 4) + dz)));
-        square.filter(move |&(x, z)| !centers[..n].iter().any(|&o| near(o, x, z)))
+        let c = column(c);
+        // 只有范围和他叠着的才要逐列比，人散开时一个都没有
+        let before: Vec<(i32, i32)> = centers[..n].iter().map(column).filter(|&o| within(o, c, radius * 2)).collect();
+        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| (c.0 + dx, c.1 + dz)));
+        square.filter(move |&k| !before.iter().any(|&o| within(o, k, radius)))
     })
+}
+
+/// 随机刻一次先查好几列。哈希表一次一次等内存，几十次一起查就不用排队。
+const AHEAD: usize = 64;
+
+/// 掷出来的数挑中区段里的哪一格。
+#[inline]
+fn picked(r: u32) -> [usize; 3] {
+    [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize)
+}
+
+/// 从 `dice` 起把一列要挑的格子全掷一遍：一格会变的都没中，返回掷完的随机数状态；中了一格就是 None。
+fn misses(g: &world::growing::Growing, speed: i32, mut dice: u64) -> Option<u64> {
+    let mut hit = false;
+    for (layers, c) in g.by_layer() {
+        for _ in 0..speed {
+            let [x, y, z] = picked(crate::level::roll(&mut dice));
+            hit |= layers >> y & 1 != 0 && world::growing::has(c, world::idx(x, y, z));
+        }
+        if hit {
+            return None;
+        }
+    }
+    Some(dice)
 }
 
 impl Edits<'_> {
@@ -51,27 +79,60 @@ impl Edits<'_> {
     pub fn random_ticks(&mut self, centers: &[IVec3], radius: i32) {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for (x, z) in columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
-            let mask = self.world.growing(x, z);
-            if mask == 0 || !self.world.loaded(x, z) {
-                continue;
+        let world = self.world;
+        let mut walk = columns(centers, radius).chain(self.far_forceloads(centers, radius)).filter_map(|(x, z)| {
+            let cells = world.growing_cells(x, z);
+            let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
+            (mask != 0 && world.loaded(x, z)).then_some((x, z, mask, cells))
+        });
+        let mut next = Vec::with_capacity(AHEAD);
+        // 这批里改过格子的列，和 `touched` 看到第几个了
+        let (mut edited, mut seen) = (world::fast::Set::default(), 0);
+        loop {
+            next.clear();
+            next.extend(walk.by_ref().take(AHEAD));
+            if next.is_empty() {
+                break;
             }
-            for i in 0..self.height.sections() {
-                if mask >> i & 1 == 0 {
+            for &(x, z, mask, cells) in &next {
+                edited.extend(self.touched()[seen..].iter().map(|p| (p.x >> 4, p.z >> 4)));
+                seen = self.touched().len();
+                // 绝大多数列一格都挑不中：先照现在的随机数把这一列的全掷一遍，都没中就算数
+                if let Some(g) = cells.filter(|_| !edited.contains(&(x, z)))
+                    && let Some(dice) = misses(g, speed, *self.lv.dice())
+                {
+                    *self.lv.dice() = dice;
                     continue;
                 }
-                let sy = self.height.section_y(i);
-                for _ in 0..speed {
-                    let r = self.lv.random();
-                    let p = IVec3::new(x * 16 + (r & 15) as i32, sy * 16 + (r >> 4 & 15) as i32, z * 16 + (r >> 8 & 15) as i32);
-                    let id = self.get(p);
-                    if reg().state(id).flag(flag::RANDOM_TICK) {
-                        self.random_tick(p, id);
-                    }
-                }
+                self.tick_column((x, z), mask, cells, speed);
             }
         }
         self.flush();
+    }
+
+    /// 一列里每段挑 `speed` 格。
+    fn tick_column(&mut self, (x, z): (i32, i32), mask: u128, cells: Option<&world::growing::Growing>, speed: i32) {
+        let mut cells = cells.map(|g| g.sections());
+        for i in 0..self.height.sections() {
+            if mask >> i & 1 == 0 {
+                continue;
+            }
+            let cells = cells.as_mut().and_then(|c| c.next()).map(|(_, c)| c);
+            let sy = self.height.section_y(i);
+            for _ in 0..speed {
+                let r = self.lv.random();
+                let at = picked(r);
+                let p = IVec3::new(x * 16 + at[0] as i32, sy * 16 + at[1] as i32, z * 16 + at[2] as i32);
+                // 绝大多数挑到的不会变，看一位就跳过；这一刻里刚改过的那份位图还不知道
+                if cells.is_some_and(|c| !world::growing::has(c, world::idx(at[0], at[1], at[2])) && self.edited(p).is_none()) {
+                    continue;
+                }
+                let id = self.get(p);
+                if reg().state(id).flag(flag::RANDOM_TICK) {
+                    self.random_tick(p, id);
+                }
+            }
+        }
     }
 
     pub fn random_tick(&mut self, p: IVec3, id: BlockId) {
@@ -81,9 +142,6 @@ impl Edits<'_> {
             return self.weather(p, id);
         }
         let up = p + vec(UP);
-        if self.fd_random_tick(p, id) {
-            return;
-        }
         if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
             return self.mod_random_tick(p, id);
         }
@@ -219,7 +277,10 @@ impl Edits<'_> {
             }
             Kind::Branch => {
                 if self.light(up) >= 9 && self.int(4) == 0 {
-                    self.grow_more(p);
+                    let hooks = self.lv.hooks.clone();
+                    if let Some(t) = hooks.tree_rules() {
+                        t.grow_more(self, p);
+                    }
                 }
             }
             Kind::Mushroom => self.spread_mushroom(p, id),
@@ -244,10 +305,6 @@ impl Edits<'_> {
             }
             Kind::Eyeblossom | Kind::Pot => self.eyeblossom(p, id),
             Kind::Leaves => {
-                // PepperLeavesBlock.randomTick：没挂花椒的 1/20 长出来
-                if b.name == "pepper_leaves" && !on(id, "has_pepper") && self.int(20) == 0 {
-                    self.set(p, withb(id, "has_pepper", true));
-                }
                 let id = self.get(p);
                 if kind(id) == Kind::Leaves && !on(id, "persistent") && num(id, "distance") == 7 {
                     for s in self.drops(p, id, None) {
@@ -258,7 +315,7 @@ impl Edits<'_> {
                 }
             }
             Kind::Farmland => {
-                self.weed(up);
+                self.fire::<crate::hooks::FarmlandRandomTick>(&mut crate::hooks::FarmlandRandomTick { pos: p, state: id });
                 let wet = (-4..=4).any(|x| (-4..=4).any(|z| (0..=1).any(|y| self.water_at(p + IVec3::new(x, y, z))))) || self.raining_at(up);
                 let m = num(id, "moisture");
                 if wet {
@@ -268,7 +325,7 @@ impl Edits<'_> {
                 } else if m > 0 {
                     self.set(p, set_num(id, "moisture", m - 1));
                 } else if !tag(self.get(up), "maintains_farmland") {
-                    self.set(p, crate::food::fd::soil(id));
+                    self.set(p, world::DIRT);
                 }
             }
             Kind::Snow => {
@@ -306,9 +363,7 @@ impl Edits<'_> {
     /// 计划刻里轮到的、不归红石管的方块。
     pub(crate) fn grow_tick(&mut self, p: IVec3, id: BlockId) {
         match kind(id) {
-            Kind::Cage => self.tick_cage(p, id),
-            Kind::LaidEgg => self.hatch(p, id),
-            Kind::Falling | Kind::Dish | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.start_falling(p),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil => self.start_falling(p),
             Kind::Leaves => {
                 let d = self.leaf_distance(p);
                 if d != num(id, "distance") {
@@ -348,7 +403,7 @@ impl Edits<'_> {
     // ---------------- 作物 ----------------
 
     /// CropBlock.getGrowthSpeed。
-    pub(crate) fn growth_speed(&self, p: IVec3, id: BlockId) -> f32 {
+    pub fn growth_speed(&self, p: IVec3, id: BlockId) -> f32 {
         let mut v = 1.0;
         let below = p + vec(DOWN);
         for x in -1..=1 {
@@ -1045,19 +1100,25 @@ impl Edits<'_> {
         (0..4).map(|i| p + vec(HORIZONTAL[(i + k) % 4])).find(|&q| self.air(q) && self.survives(id, q))
     }
 
+    /// 用成了的绿点和声音（`LevelEvent.PARTICLES_AND_SOUND_PLANT_GROWTH`）。
+    fn boosted(&mut self, p: IVec3) {
+        self.lv.puff("happy", p.as_dvec3() + 0.5, glam::DVec3::splat(0.5), 15);
+        self.lv.sound(p, "item.bone_meal.use", 1.0, 1.0);
+    }
+
     /// 对着 `p` 用骨粉，返回用掉没有。`f` = 点的那一面（水里长珊瑚扇、海草用）。
     pub fn bone_meal(&mut self, p: IVec3, f: usize) -> bool {
-        if !self.may_boost(p) {
-            self.note("farm.msg.crop_final_stage_natural", Vec::new());
-            return false;
+        let mut ev = crate::hooks::BonemealEvent::new(p, self.get(p));
+        self.fire::<crate::hooks::BonemealEvent>(&mut ev);
+        if ev.cancel {
+            if ev.is_successful() {
+                self.boosted(p);
+            }
+            return ev.is_successful();
         }
         let ok = self.bone_meal_on(p);
         if ok {
-            if self.hold_back(p) {
-                self.note("farm.msg.crop_final_stage_natural", Vec::new());
-            }
-            self.lv.puff("happy", p.as_dvec3() + 0.5, glam::DVec3::splat(0.5), 15);
-            self.lv.sound(p, "item.bone_meal.use", 1.0, 1.0);
+            self.boosted(p);
             return true;
         }
         let q = p + vec(f);
@@ -1088,16 +1149,21 @@ impl Edits<'_> {
         let id = self.get(p);
         let b = r.block(id);
         let up = p + vec(UP);
-        if let Some(v) = self.fd_bone_meal(p, id) {
-            return v;
-        }
         match kind(id) {
+            Kind::Mod => {
+                let Some(b) = crate::behavior::of_state(id) else { return false };
+                let ok = b.is_valid_bonemeal_target(&crate::behavior::BlockCtx { e: self }.view(), p, id);
+                if ok {
+                    b.perform_bonemeal(&mut crate::behavior::BlockCtx { e: self }, p, id);
+                }
+                ok
+            }
             Kind::Crop => {
                 if num(id, "age") >= max_age(id) {
                     return false;
                 }
                 let n = match b.name {
-                    "beetroots" | "rice_panicles" => (2 + self.int(4)) as u32 / 3,
+                    "beetroots" => (2 + self.int(4)) as u32 / 3,
                     "torchflower_crop" => 1,
                     _ => (2 + self.int(4)) as u32,
                 };
@@ -1124,11 +1190,10 @@ impl Edits<'_> {
                 true
             }
             Kind::Branch => {
-                if !world::branch::of(id).is_some_and(|b| b.young().is_some()) {
-                    return false;
-                }
+                let hooks = self.lv.hooks.clone();
+                let Some(t) = hooks.tree_rules().filter(|_| world::branch::of(id).is_some_and(|b| b.young().is_some())) else { return false };
                 if self.float() < 0.45 {
-                    self.grow_more(p);
+                    t.grow_more(self, p);
                 }
                 true
             }
@@ -1138,6 +1203,8 @@ impl Edits<'_> {
                         return false;
                     }
                     self.set(p, set_num(id, "age", num(id, "age") + 1));
+                } else if !self.sapling_takes_bone_meal(p) {
+                    return false;
                 } else if self.float() < 0.45 {
                     self.advance_tree(p, id);
                 }
@@ -1268,6 +1335,9 @@ impl Edits<'_> {
                 true
             }
             "azalea" | "flowering_azalea" => {
+                if !self.sapling_takes_bone_meal(p) {
+                    return false;
+                }
                 if self.float() < 0.45 {
                     self.grow_tree(p);
                 }
@@ -1473,4 +1543,30 @@ impl Edits<'_> {
 /// 这个区段里有没有会随机变化的方块（给 View::growing 用）。
 pub fn grows(ids: &[BlockId]) -> bool {
     ids.iter().any(|&id| id != AIR && reg().state(id).flag(flag::RANDOM_TICK))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // crowd-tick / 随机刻的先后不变：几个人的范围叠着、只挨着、离得远，走的列和先后都照定义
+    #[test]
+    fn columns_follow_the_definition() {
+        let radius = 3;
+        let at = |x: i32, z: i32| IVec3::new(x * 16 + 5, 64, z * 16 + 9);
+        // 叠着、同一列、刚好叠一列（隔 6）、刚好不叠（隔 7）、远处、负的
+        let centers = [at(0, 0), at(2, -1), at(2, -1), at(-6, 0), at(0, 7), at(500, -300), at(-3, -4)];
+        let mut want: Vec<(i32, i32)> = Vec::new();
+        for c in &centers {
+            for dz in -radius..=radius {
+                for dx in -radius..=radius {
+                    let k = ((c.x >> 4) + dx, (c.z >> 4) + dz);
+                    if !want.contains(&k) {
+                        want.push(k);
+                    }
+                }
+            }
+        }
+        assert_eq!(columns(&centers, radius).collect::<Vec<_>>(), want);
+    }
 }

@@ -8,7 +8,6 @@ glam.workspace = true
 world = { path = "../world" }
 levelgen = { path = "../levelgen" }
 modjar = { path = "../modjar" }
-computer = { path = "../computer" }
 profile.workspace = true
 serde.workspace = true
 serde_json.workspace = true

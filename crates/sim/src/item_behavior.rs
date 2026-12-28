@@ -8,14 +8,30 @@
 use crate::behavior::{BlockCtx, Hit, InteractionResult};
 use crate::hooks::Cmd;
 use crate::item::{Slot, Stack};
-use crate::item_use::{FinishUse, HoverText, ItemUse};
+use crate::item_use::{FinishUse, HoverText, ItemUse, ReleaseUse};
 use crate::level::Level;
 use crate::mob::Mob;
 use crate::player::{GameMode, Player};
+use crate::thrown::ThrownHit;
 use crate::vitals::{Effect, Food};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
+
+/// 界面里两叠东西碰到一起（右键）。
+pub struct StackClick<'a> {
+    /// 自己这一叠。
+    pub me: Stack,
+    /// 对面那一叠：自己在光标上时是格子里的，自己在格子里时是光标上的。
+    pub other: Slot,
+    /// `other` 那边放得下几个这样的东西（放不进去是 0）。
+    pub room: &'a dyn Fn(&Stack) -> u8,
+    /// 响一声：声音事件、音量。
+    pub sound: Option<(&'static str, f32)>,
+}
+
+/// 胸甲那一格（脚、腿、胸、头从 0 数）。
+pub const CHEST: usize = 2;
 
 /// 物品行为。方法名、默认行为照 26.3 `Item`。
 pub trait ItemBehaviour: Send + Sync + 'static {
@@ -46,10 +62,95 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         InteractionResult::Pass
     }
 
+    /// 照 26.3 `Item.onUseTick`：按着用的时候每刻调一次；`left` 是还剩几刻。
+    fn on_use_tick(&self, stack: &Stack, p: &Player, lv: &mut Level, left: u32) {
+        let _ = (stack, p, lv, left);
+    }
+
+    /// 照 26.3 `Item.releaseUsing`：[`ItemUse::start_using`] 开始按住用的，松手或者用满了时调一次；中途换了手上的东西不调。
+    fn release_using(&self, r: &mut ReleaseUse) {
+        let _ = r;
+    }
+
+    /// 照 26.3 `ThrowableItemProjectile.onHit`：扔出去的它（[`Level::throw_item`]）砸到了东西，砸到方块的在方块自己的反应之后。
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        let _ = (c, hit);
+    }
+
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
     fn finish_using(&self, f: &mut FinishUse) -> Slot {
         f.consume();
         f.stack()
+    }
+
+    /// 照 NeoForge `IItemExtension.getEntityLifespan`：掉在地上多少刻以后消失。默认 6000。
+    fn entity_lifespan(&self, stack: &Stack, lv: &Level) -> i32 {
+        let _ = (stack, lv);
+        6000
+    }
+
+    /// 照 1.21.1 `Item.getDrinkingSound`：喝的时候出什么声。
+    fn drinking_sound(&self) -> &'static str {
+        "entity.generic.drink"
+    }
+
+    /// 照 NeoForge `IItemExtension.canEquip`：能不能穿在第几格盔甲（脚、腿、胸、头从 0 数）。默认不能。
+    fn can_equip(&self, slot: usize) -> bool {
+        let _ = slot;
+        false
+    }
+
+    /// 穿在身上（胸甲格、背上的饰品格）时把物品模型画在背后。默认不画。
+    fn worn_on_back(&self) -> bool {
+        false
+    }
+
+    /// 照 26.3 `BlockItem.updatePlacementContext`：方块物品改放到哪。`hit` 是点到的地方，`at` 是本来要放的格子和朝向；
+    /// 返回 None 就不放，换了格子的，那一格要能换掉才放得下。
+    fn update_placement_context(&self, v: &crate::behavior::BlockView, hit: &Hit, sneaking: bool, at: (IVec3, usize)) -> Option<(IVec3, usize)> {
+        let _ = (v, hit, sneaking);
+        Some(at)
+    }
+    /// 照 26.3 `BlockItem.updateCustomBlockEntityTag`：它放下来的方块在 `pos`，把物品上带的东西交给方块实体。默认不管。
+    fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
+        let _ = (c, pos, stack);
+    }
+
+    /// 方块实体连里面的东西整个复制了一份（`/clone`）：指着世界里某一份内容的，这里也复制一份。
+    fn duplicated(&self, c: &mut BlockCtx, stack: &mut Stack) {
+        let _ = (c, stack);
+    }
+
+    /// 用有形状的配方合出了它：`grid` 是合成格，`out` 可以改（代替模组自己写 `ShapedRecipe` 的子类、改写 `assemble`，
+    /// 比如把原料里的内容带过来；sophisticatedbackpacks-mod design.md D5）。
+    fn assembled(&self, out: &mut Stack, grid: &[Slot]) {
+        let _ = (out, grid);
+    }
+
+    /// 合成格里有它、别的配方都对不上时问它能合出什么（代替模组自己写 `CustomRecipe` 的子类）；`w` 是一行几格。
+    fn craft_special(&self, grid: &[Slot], w: usize) -> Slot {
+        let _ = (grid, w);
+        None
+    }
+
+    /// 合成格里有它时，合成一次以后每一格剩什么（代替模组自己写 `CustomRecipe` 的子类、改写 `getRemainingItems`）：
+    /// `grid` 是合成前的格子，返回一样长的一串；None = 不是自己的配方，照平常留空桶这些。
+    fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
+        let _ = grid;
+        None
+    }
+
+    /// 界面里光标上拿着它，在格子上点右键（`Item.overrideStackedOnOther`）。返回 true = 办完了，改过的 [`StackClick`] 写回去，
+    /// 不再照平常拿放。
+    fn override_stacked_on_other(&self, c: &mut StackClick) -> bool {
+        let _ = c;
+        false
+    }
+
+    /// 它在格子里，被光标上的东西（或者空着手）点了右键（`Item.overrideOtherStackedOnMe`）。返回值同上。
+    fn override_other_stacked_on_me(&self, c: &mut StackClick) -> bool {
+        let _ = c;
+        false
     }
 
     /// 照 26.3 `Item.appendHoverText`：提示框里物品名字下面加几行。默认没有。
@@ -162,6 +263,11 @@ pub fn registered_food(name: &str) -> Option<Food> {
         left: f.converts_to.and_then(|to| r.item_of(to)).map(|i| i.name),
         effects: &[],
     })
+}
+
+/// 用的时候手不动、没声音、没碎屑（`ItemProps::no_use_animation`）。
+pub fn still(item: BlockId) -> bool {
+    world::blocks::reg().item_of(item).and_then(|i| i.food).is_some_and(|f| f.still)
 }
 
 /// 吃完时调物品行为（D3 的第 3 步），返回交出的命令（还没执行）。没带行为时返回空，只多一次判空。

@@ -10,6 +10,7 @@ use super::NoiseBasedChunkGenerator as Gen;
 use super::cache::Cache;
 use super::decor::{Lists, Write, column_writes};
 use super::known_block;
+use crate::biome::{SpawnBox, SpawnEntry, SpawnOverride};
 use crate::generator::{Baked, Mob, Placed};
 use crate::height::cell;
 use crate::{AIR, BlockId};
@@ -38,6 +39,25 @@ pub(super) struct Loaded {
     sets: Vec<String>,
     /// 结构 → (生成步骤, 注册表里第几个)：放进区块的先后。
     rank: HashMap<Arc<str>, (u8, usize)>,
+    /// 结构 → 在它的范围里换掉的生成名单；没写的不在里面。
+    overrides: HashMap<Arc<str>, Arc<[SpawnOverride]>>,
+}
+
+/// 结构文件里的 `spawn_overrides`。名单写错的那个结构当作没写，记一条警告。
+fn overrides(data: &StructureData) -> HashMap<Arc<str>, Arc<[SpawnOverride]>> {
+    let mut out = HashMap::new();
+    for id in data.all_structure_ids() {
+        let Some(s) = data.structure(id).filter(|s| !s.spawn_overrides.is_empty()) else { continue };
+        let one = |o: &structure::StructureSpawnOverride| {
+            let spawns = o.spawns.iter().map(SpawnEntry::parse).collect::<Result<_, _>>()?;
+            Ok::<_, String>(SpawnOverride { category: o.category.clone(), full: o.full, spawns })
+        };
+        match s.spawn_overrides.iter().map(one).collect::<Result<Arc<[_]>, _>>() {
+            Ok(l) => drop(out.insert(Arc::from(id), l)),
+            Err(e) => crate::log::warn_once(format!("结构 {id} 的 spawn_overrides：{e}")),
+        }
+    }
+    out
 }
 
 /// 读官方 jar 和 `packs` 里的结构。同一组路径一个进程里只读一次。没有启用的结构集时给 `None`。
@@ -85,7 +105,8 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf]) -> Option<Arc<Loaded>> {
     }
     let sets: Vec<String> = data.structure_set_ids().into_iter().filter(|id| data.structure_set_source(id) != Some(0)).map(String::from).collect();
     let rank = data.all_structure_ids().into_iter().enumerate().filter_map(|(i, id)| data.structure(id).map(|s| (Arc::from(id), (s.step, i)))).collect();
-    let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank }));
+    let overrides = overrides(&data);
+    let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank, overrides }));
     *loaded = Some(((jar.to_owned(), packs.to_owned()), out.clone()));
     out
 }
@@ -210,6 +231,14 @@ impl Structures {
 
     pub fn data(&self) -> &StructureData {
         &self.loaded.data
+    }
+
+    pub fn work(&self) -> [crate::generator::Work; 3] {
+        [
+            self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
+            self.built.work("structure_built", |b| b.chunk.bytes()),
+            self.lists.work("structure_lists", Lists::bytes),
+        ]
     }
 
     /// 启用的结构集，照注册表的次序。
@@ -398,8 +427,26 @@ impl Structures {
         if !self.starts_at(g, c.x, c.z).iter().any(|s| &*s.structure == id) {
             return false;
         }
+        self.had(g, id, (c.x, c.z))
+    }
+
+    /// 这一列生成的时候有没有放结构 `id` 的结构集；还没生成过的算有。
+    fn had(&self, g: &Gen, id: &str, c: (i32, i32)) -> bool {
         let had = |set: &crate::generated::Set| self.loaded.data.sets_placing(id).iter().any(|p| set.iter().any(|n| n.strip_prefix(super::STRUCTURE_SET) == Some(*p)));
-        g.past.set_of((c.x, c.z)).is_none_or(had)
+        g.past.set_of(c).is_none_or(had)
+    }
+
+    /// 碰到这个区块、会换掉生成名单的结构（26.3 `StructureManager.getAllStructuresAt` 里写了 `spawn_overrides` 的）。
+    pub fn spawn_boxes(&self, g: &Gen, cx: i32, cz: i32) -> Vec<SpawnBox> {
+        if self.loaded.overrides.is_empty() {
+            return Vec::new();
+        }
+        let corners = |b: &BoundingBox| [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]];
+        let one = |s: &Arc<StructureStart>| {
+            let overrides = self.loaded.overrides.get(&s.structure).filter(|_| self.had(g, &s.structure, (cx, cz)))?.clone();
+            Some(SpawnBox { overrides, bounds: corners(&s.bounding_box), pieces: s.pieces.iter().map(|p| corners(&p.bounding_box)).collect() })
+        };
+        self.refs(g, cx, cz).iter().filter_map(one).collect()
     }
 
     /// 离 `from` 最近的 `wanted` 里的结构：(结构 id, 报的位置)。照 26.3 `ChunkGenerator.findNearestMapStructure`：

@@ -1,0 +1,23 @@
+[package]
+name = "kaleidoscope_grilling"
+version.workspace = true
+edition.workspace = true
+
+# 森罗烧烤（Kaleidoscope Grilling）的移植（openspec 变更 kaleidoscope-cookery-mod）。接在 mods/kaleidoscope_cookery 的 addon 上。
+# assets/、data/、tables/ 和 src/resources.in 由 tools/厨房导出/导出.py 从资源库写出来。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+kaleidoscope_cookery = { path = "../kaleidoscope_cookery" }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+world = { workspace = true }
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+modjar = { workspace = true }
+game = { path = "../../crates/game" }
+server = { path = "../../crates/server", default-features = false }
+modlist = { path = "../../crates/modlist" }

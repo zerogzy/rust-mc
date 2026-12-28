@@ -18,12 +18,16 @@ pub trait BlockEntityData: Any + Send + Sync {
     fn load_additional(&mut self, input: &Tag);
     /// 存档（`BlockEntity.saveAdditional`）。
     fn save_additional(&self, output: &mut Tag);
+    /// 发给只是看得到它的客户端之前（`BlockEntity.getUpdateTag`）：把画面用不着、每刻都变的数清成默认值，省得一直发。
+    /// 有人开着它的界面时发全部。默认原样发。
+    fn prepare_update(&mut self) {}
 }
 
 trait Erased: Send + Sync {
     fn any(&self) -> &dyn Any;
     fn any_mut(&mut self) -> &mut dyn Any;
     fn load(&mut self, input: &Tag);
+    fn prepare(&mut self);
     fn save(&self, output: &mut Tag);
     fn boxed(&self) -> Box<dyn Erased>;
     fn same(&self, o: &dyn Any) -> bool;
@@ -38,6 +42,9 @@ impl<T: BlockEntityData + Clone + PartialEq> Erased for T {
     }
     fn load(&mut self, input: &Tag) {
         self.load_additional(input);
+    }
+    fn prepare(&mut self) {
+        self.prepare_update();
     }
     fn save(&self, output: &mut Tag) {
         self.save_additional(output);
@@ -60,6 +67,11 @@ impl Extra {
         Self(Some(Box::new(T::default())))
     }
 
+    /// 就是这一份。
+    pub fn new<T: BlockEntityData + Clone + PartialEq>(data: T) -> Self {
+        Self(Some(Box::new(data)))
+    }
+
     pub fn get<T: 'static>(&self) -> Option<&T> {
         // 先解开 Box 再取 Any，不然取到的是 Box 自己
         self.0.as_deref().and_then(|b| b.any().downcast_ref())
@@ -74,6 +86,13 @@ impl Extra {
         let mut out = Tag::new();
         self.0.as_deref()?.save(&mut out);
         (!out.is_empty()).then_some(out)
+    }
+
+    /// 见 [`BlockEntityData::prepare_update`]。
+    pub fn prepare_update(&mut self) {
+        if let Some(b) = self.0.as_deref_mut() {
+            b.prepare();
+        }
     }
 
     pub fn load(&mut self, input: &Tag) {

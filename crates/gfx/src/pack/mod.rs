@@ -5,10 +5,12 @@
 
 mod atlas;
 mod build;
+mod clouds;
 mod entity;
 mod programs;
 mod shadow;
 mod sky;
+mod store;
 
 use crate::context::Gpu;
 use crate::mem::{Buffer, Image, Location, immediate};
@@ -20,8 +22,8 @@ use glam::Mat4;
 use shaderpack::directives::{Target, buffer_index};
 use shaderpack::pixels::Pixels;
 use shaderpack::plan::{Clear, FramePlan, Geometry, Pass, shadow_index};
-use shaderpack::translate::{SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
-use shaderpack::values::{FrameValues, transform_block};
+use shaderpack::translate::{ImageSource, SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
+use shaderpack::values::{FrameValues, transform_block, transform_block_at};
 use shaderpack::{Outcome, PackDirectives, ShaderProperties, TextureStage, Translated};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +40,8 @@ const SKY_TRANSFORM: u64 = 3;
 const HAND_TRANSFORM: u64 = 10;
 /// 远景：主画面的视图，远景的投影。
 const DH_TRANSFORM: u64 = 12;
+/// 云：主画面的视图和投影，带位置的偏移和云的颜色。
+const CLOUD_TRANSFORM: u64 = 13;
 /// 实体的描述符集最多几份：程序 × 贴图。
 const ENTITY_SETS: u32 = 1024;
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
@@ -71,6 +75,8 @@ pub struct PackSource {
     pub ids: BlockIds,
     /// 太阳和月相的贴图（排法见 sky.rs）：尺寸、RGBA
     pub celestial: Option<([u32; 2], Vec<u8>)>,
+    /// 原版的云图 clouds.png：尺寸、RGBA
+    pub clouds: Option<([u32; 2], Vec<u8>)>,
     pub stars: Vec<sky::Quad>,
 }
 
@@ -148,6 +154,7 @@ pub struct PackRenderer {
     /// 顶点缓冲和按多远的视距做的
     sky: Option<(sky::Sky, Buffer, f32)>,
     celestial: Texture,
+    clouds: clouds::Clouds,
     entities: entity::Entities,
     /// 引擎的皮肤是 sRGB 格式，读出来是线性的；光影包要原来的数值，各抄一份
     skins: BTreeMap<entity::Skin, Image>,
@@ -181,6 +188,7 @@ pub struct PackRenderer {
     peek: Option<(u32, Option<usize>)>,
     /// 显卡一次最多派发多少组
     most_groups: [u32; 3],
+    store: store::Store,
     sized: Option<Sized>,
     fresh: bool,
 }
@@ -220,7 +228,7 @@ fn compiled<'a>(t: &'a Translated, path: &str) -> &'a TranslatedProgram {
 /// 哪些目标有计算着色器直接读写。
 fn stored(t: &Translated, built: &Programs) -> BTreeSet<Target> {
     let keys = built.passes.iter().flat_map(|p| &p.computes);
-    keys.filter_map(|(k, _)| t.computes.get(k)?.as_ref().ok()).flat_map(|c| &c.images).map(|i| i.target).collect()
+    keys.filter_map(|(k, _)| t.computes.get(k)?.as_ref().ok()).flat_map(|c| &c.images).filter_map(|i| if let ImageSource::Target(t) = i.source { Some(t) } else { None }).collect()
 }
 
 /// 正在给谁配贴图。
@@ -299,6 +307,7 @@ impl PackRenderer {
             Some((size, px)) => Texture::new(gpu, 2, false, [size[0], size[1], 1], rgba, px)?,
             None => Texture::new(gpu, 2, false, [1, 1, 1], rgba, &[0; 4])?,
         };
+        let clouds = clouds::Clouds::new(source.clouds.take(), built.geometry.contains_key(&Geometry::Clouds));
         let light = Texture::new(gpu, 2, false, [16, 16, 1], rgba, &[255; 1024])?;
         // 内容传上去就不用留着了
         let custom = (source.textures.iter_mut())
@@ -365,6 +374,7 @@ impl PackRenderer {
             built,
             sky: None,
             celestial,
+            clouds,
             custom,
             entities,
             skins: BTreeMap::new(),
@@ -391,10 +401,16 @@ impl PackRenderer {
             blit,
             peek,
             most_groups: gpu.props.limits.max_compute_work_group_count,
+            store: store::Store::default(),
             sized: None,
             fresh: true,
             source,
         })
+    }
+
+    /// 见 [`clouds::Clouds::covers`]。
+    pub fn cloud_at(&self, scene: &Scene, at: [f32; 2], margin: f32) -> Option<bool> {
+        self.clouds.covers(scene, at, margin)
     }
 
     pub fn name(&self) -> &str {
@@ -411,6 +427,7 @@ impl PackRenderer {
         let mipped: BTreeSet<u32> =
             self.built.passes.iter().enumerate().filter(|(i, _)| !(self.built.ends[0]..self.built.ends[1]).contains(i)).flat_map(|(_, p)| &p.pass.mipmaps).copied().collect();
         let screen = [extent.width, extent.height];
+        self.store.resize(gpu, &self.source.properties, screen)?;
         let mut color = BTreeMap::new();
         let stored = stored(&self.source.translated, &self.built);
         for (n, t) in &plan.targets {
@@ -442,15 +459,18 @@ impl PackRenderer {
         let sets = self.built.all().count();
         let images: usize = self.built.all().map(|p| p.samplers.len()).sum();
         let size = |ty, n: usize| vk::DescriptorPoolSize { ty, descriptor_count: n as u32 + 2 };
-        let written = self.built.passes.iter().flat_map(|p| &p.computes).map(|c| self.compute(&c.0).images.len()).sum();
-        let sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, images), size(vk::DescriptorType::SAMPLER, images), size(vk::DescriptorType::STORAGE_IMAGE, written)];
+        let written = self.built.all().map(|p| p.images.len()).sum();
+        let buffers = self.built.all().map(|p| p.buffers.len()).sum();
+        let sizes = [size(vk::DescriptorType::SAMPLED_IMAGE, images), size(vk::DescriptorType::SAMPLER, images), size(vk::DescriptorType::STORAGE_IMAGE, written), size(vk::DescriptorType::STORAGE_BUFFER, buffers)];
         let pool = unsafe { dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(sets as u32 + 1).pool_sizes(&sizes), None)? };
         let make = |layout| -> R<vk::DescriptorSet> {
             unsafe { Ok(dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[layout]))?[0]) }
         };
         let blit_set = make(self.blit.set_layout)?;
-        let most = self.built.geometry.values().map(|g| g.program.samplers.len() as u32).max().unwrap_or(0).max(1) * ENTITY_SETS;
-        let sizes = [vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: most }, vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: most }];
+        let most = |of: fn(&Program) -> usize| self.built.geometry.values().map(|g| of(&g.program) as u32).max().unwrap_or(0).max(1) * ENTITY_SETS;
+        use vk::DescriptorType as T;
+        let sizes = [(T::SAMPLED_IMAGE, most(|p| p.samplers.len())), (T::SAMPLER, most(|p| p.samplers.len())), (T::STORAGE_IMAGE, most(|p| p.images.len())), (T::STORAGE_BUFFER, most(|p| p.buffers.len()))]
+            .map(|(ty, descriptor_count)| vk::DescriptorPoolSize { ty, descriptor_count });
         let entity_pool = unsafe { dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(ENTITY_SETS).pool_sizes(&sizes), None)? };
         let from = if plan.last.is_some() { &output } else { &color[&0][plan.copy_alt as usize] };
         let peeked = self.peek.and_then(|(n, at)| {
@@ -472,29 +492,15 @@ impl PackRenderer {
             let ends = &self.built.ends;
             let who = For::Pass(&p.pass, (ends[0]..ends[1]).contains(&i) || (ends[6]..ends[7]).contains(&i));
             let mut computes = Vec::new();
-            for (key, c) in &p.computes {
+            for (_, c) in &p.computes {
                 let set = make(c.set_layout)?;
-                self.fill(dev, &s, terrain, set, &c.samplers, who, None);
-                for i in &self.compute(key).images {
-                    // 正在读的那一张（IrisImages.java）
-                    let image = match i.target {
-                        Target::Color(n) => &s.color[&n][p.pass.reads.contains(&n) as usize],
-                        Target::ShadowColor(n) => {
-                            let read = if matches!(who, For::Pass(_, true)) { &p.pass.reads } else { &plan.shadow_read };
-                            &self.shadow.color[&n][read.contains(&n) as usize]
-                        }
-                        Target::Screen => continue,
-                    };
-                    let info = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: image.write(), image_layout: GENERAL }];
-                    let w = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(i.binding).descriptor_type(vk::DescriptorType::STORAGE_IMAGE);
-                    unsafe { dev.update_descriptor_sets(&[w.image_info(&info)], &[]) };
-                }
+                self.fill(dev, &s, terrain, set, c, who, None);
                 computes.push(set);
             }
             let set = match &p.program {
                 Some(program) => {
                     let set = make(program.set_layout)?;
-                    self.fill(dev, &s, terrain, set, &program.samplers, who, None);
+                    self.fill(dev, &s, terrain, set, program, who, None);
                     set
                 }
                 None => vk::DescriptorSet::null(),
@@ -503,14 +509,14 @@ impl PackRenderer {
         }
         for (&g, d) in &self.built.geometry {
             let set = make(d.program.set_layout)?;
-            self.fill(dev, &s, terrain, set, &d.program.samplers, For::Geometry(g), None);
+            self.fill(dev, &s, terrain, set, &d.program, For::Geometry(g), None);
             s.geometry_sets.insert(g, set);
         }
         // 同一个程序的几条管线布局一样，共用一份
         for (g, k) in [(Geometry::SkyBasic, 0), (Geometry::SkyTextured, 3)] {
             if let Some(d) = &self.built.sky_draws[k] {
                 let set = make(d.program.set_layout)?;
-                self.fill(dev, &s, terrain, set, &d.program.samplers, For::Geometry(g), None);
+                self.fill(dev, &s, terrain, set, &d.program, For::Geometry(g), None);
                 s.geometry_sets.insert(g, set);
             }
         }
@@ -528,10 +534,11 @@ impl PackRenderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn fill(&self, dev: &ash::Device, s: &Sized, terrain: &Terrain, set: vk::DescriptorSet, list: &[SamplerBinding], who: For, skin: Option<vk::ImageView>) {
+    fn fill(&self, dev: &ash::Device, s: &Sized, terrain: &Terrain, set: vk::DescriptorSet, program: &Program, who: For, skin: Option<vk::ImageView>) {
+        let list = &program.samplers;
         let water = list.iter().any(|b| b.name == "watershadow");
         for b in list {
-            let (mut view, mut layout, mut filter) = self.custom(b, who).unwrap_or_else(|| self.texture(s, terrain, b, who, water));
+            let (mut view, mut layout, mut filter) = self.custom(b, who).or_else(|| self.store.sampled(b)).unwrap_or_else(|| self.texture(s, terrain, b, who, water));
             if let (Some(v), "gtexture" | "tex" | "texture") = (skin, b.name.as_str()) {
                 (view, layout, filter) = (v, GENERAL, Filter::Nearest);
             }
@@ -540,6 +547,26 @@ impl PackRenderer {
             let w = |n, t| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(n).descriptor_type(t);
             let list = [w(b.binding, vk::DescriptorType::SAMPLED_IMAGE).image_info(&i), w(b.binding + 1, vk::DescriptorType::SAMPLER).image_info(&f)];
             unsafe { dev.update_descriptor_sets(&list, &[]) };
+        }
+        for i in &program.images {
+            // 颜色目标是正在读的那一张（IrisImages.java），只有计算着色器有
+            let view = match (&i.source, who) {
+                (ImageSource::Custom(name), _) => self.store.image(name),
+                (ImageSource::Target(Target::Color(n)), For::Pass(p, _)) => s.color[n][p.reads.contains(n) as usize].write(),
+                (ImageSource::Target(Target::ShadowColor(n)), For::Pass(p, shadow)) => {
+                    let read = if shadow { &p.reads } else { &self.source.plan.shadow_read };
+                    self.shadow.color[n][read.contains(n) as usize].write()
+                }
+                _ => continue,
+            };
+            let info = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: GENERAL }];
+            let w = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(i.binding).descriptor_type(vk::DescriptorType::STORAGE_IMAGE);
+            unsafe { dev.update_descriptor_sets(&[w.image_info(&info)], &[]) };
+        }
+        for b in &program.buffers {
+            let info = [vk::DescriptorBufferInfo { buffer: self.store.buffer(b.number), offset: 0, range: vk::WHOLE_SIZE }];
+            let w = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(b.binding).descriptor_type(vk::DescriptorType::STORAGE_BUFFER);
+            unsafe { dev.update_descriptor_sets(&[w.buffer_info(&info)], &[]) };
         }
     }
 
@@ -652,7 +679,7 @@ impl PackRenderer {
             "shadowtex0" | "shadowtex0HW" | "shadowtex0DH" | "watershadow" | "shadow" => shadow(0),
             "shadowtex1" | "shadowtex1HW" | "shadowtex1DH" => shadow(1),
             "noisetex" => (self.noise.view, GENERAL, Filter::LinearRepeat),
-            "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyBasic)) => (self.white.view, GENERAL, Filter::Nearest),
+            "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyBasic | Geometry::Clouds)) => (self.white.view, GENERAL, Filter::Nearest),
             "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyTextured)) => (self.celestial.view, GENERAL, Filter::Nearest),
             "gtexture" | "tex" | "texture" => (self.atlas.view(), GENERAL, Filter::Atlas),
             "lightmap" => (self.light.view, GENERAL, Filter::Linear),
@@ -673,8 +700,9 @@ impl PackRenderer {
         if let Err(e) = self.entity_sets(gpu, cmd, terrain, others, &batches) {
             eprintln!("光影包：实体的贴图备不齐（{e}）");
         }
-        self.source.values.step(scene);
+        self.source.values.step(&Scene { cloud_time: self.clouds.time(scene), ..scene.clone() });
         self.upload(dev, cmd, frame, scene, input.hand_proj);
+        let clouds = self.clouds.prepare(gpu, cmd, frame, scene, self.source.properties.clouds);
         self.atlas.update(dev, cmd, terrain, &input.texture_updates);
         let Some(s) = &self.sized else { return };
         let plan = &self.source.plan;
@@ -686,6 +714,7 @@ impl PackRenderer {
             }
         }
         let fresh = std::mem::take(&mut self.fresh);
+        self.store.clear(dev, cmd);
         barrier(dev, cmd);
         mark(1);
 
@@ -814,6 +843,9 @@ impl PackRenderer {
             // 先后照 26.3 LevelRenderer.executeClassicTransparency
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &after);
             terrain.record_glass(dev, cmd, frame, input, Some(&terrain_part));
+            if let Some(at) = clouds {
+                self.draw_clouds(dev, cmd, frame, s, terrain, scene.cloud_color, at);
+            }
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Weather, HandWater]);
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_WRITE, DEPTH_READ)]);
         }
@@ -883,7 +915,7 @@ impl PackRenderer {
             };
             let info = vk::DescriptorSetAllocateInfo::default().descriptor_pool(s.entity_pool);
             let set = unsafe { dev.allocate_descriptor_sets(&info.set_layouts(&[d.program.set_layout]))?[0] };
-            self.fill(dev, &s, terrain, set, &d.program.samplers, For::Geometry(b.geometry), view);
+            self.fill(dev, &s, terrain, set, &d.program, For::Geometry(b.geometry), view);
             s.entity_sets.insert(key, set);
             Ok(())
         };
@@ -973,6 +1005,24 @@ impl PackRenderer {
             }
             barrier(dev, cmd);
         }
+    }
+
+    /// `at`：[`clouds::Clouds::prepare`] 给的。深度图要已经是附件布局。
+    #[allow(clippy::too_many_arguments)]
+    fn draw_clouds(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, s: &Sized, terrain: &Terrain, color: [f32; 4], at: [f32; 3]) {
+        let g = Geometry::Clouds;
+        let Some(d) = self.built.geometry.get(&g) else { return };
+        let m = self.source.values.matrices();
+        let block = transform_block_at(m.view, m.projection, Mat4::IDENTITY, color, at);
+        self.transforms.write((frame as u64 * TRANSFORMS + CLOUD_TRANSFORM) * TRANSFORM_STRIDE, &block);
+        let flipped = self.source.plan.flips(g);
+        let views: Vec<_> = d.writes.iter().map(|n| s.color[n][flipped.contains(n) as usize].write()).collect();
+        self.begin(dev, cmd, &views, Some((terrain.depth_view(), None)), s.extent);
+        self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], CLOUD_TRANSFORM, None);
+        self.push(dev, cmd, &d.program, [0; 2], d.alpha, 20, 0, 0);
+        self.clouds.draw(dev, cmd, terrain.index_buffer(), (self.quad.handle, CONSTANT_AT));
+        unsafe { dev.cmd_end_rendering(cmd) };
+        barrier(dev, cmd);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1202,8 +1252,10 @@ impl PackRenderer {
             t.destroy(gpu);
         }
         self.atlas.destroy(gpu);
+        self.store.destroy(gpu);
         self.custom.iter().flatten().for_each(|t| t.destroy(gpu));
         self.entities.destroy(gpu);
+        self.clouds.destroy(gpu);
         self.skins.values().for_each(|s| s.destroy(gpu));
         self.shadow.color.values().flatten().for_each(|c| c.destroy(gpu));
         self.shadow.depth.iter().for_each(|d| d.destroy(gpu));

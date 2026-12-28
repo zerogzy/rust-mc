@@ -4,9 +4,7 @@
 use glam::IVec3;
 use protocol::Received;
 use protocol::game::chunk::{ClientboundBlockEntities, ClientboundForgetLevelChunk, ClientboundLevelChanges};
-use server::sync::block_entity::{List, decode};
-use sim::furniture::Home;
-use sim::furniture::power::Homes;
+use server::sync::block_entity::{List, Reader};
 use sim::level::{BlockEntity, Level};
 use std::sync::Arc;
 use world::BlockId;
@@ -26,6 +24,8 @@ struct Held {
 #[derive(Default)]
 pub struct BlockEntities {
     map: Map<IVec3, Held>,
+    /// 网络上来的由它读；单人的不用。
+    reader: Reader,
     /// 影子 `Level` 里现在有哪些是从这里抄的；没抄着是 None。
     shown: Option<Set<IVec3>>,
     /// 抄过以后又变了的。没抄着时不记。
@@ -49,6 +49,7 @@ impl BlockEntities {
     pub fn clear(&mut self) {
         self.mark(self.map.keys().copied().collect());
         self.map.clear();
+        self.reader = Reader::default();
     }
 
     fn mark(&mut self, changed: Vec<IVec3>) {
@@ -100,6 +101,7 @@ impl BlockEntities {
             self.map.remove(p);
         }
         self.mark(list);
+        self.reader.forget(gone);
     }
 
     /// 收一个包：不认的返回 `Ok(false)`，内容不对的返回原因。
@@ -107,7 +109,7 @@ impl BlockEntities {
         let Some(b) = p.get::<ClientboundBlockEntities>() else { return Ok(false) };
         let list = match b.body.value::<List>() {
             Some(list) => list,
-            None => Arc::new(decode(b.body.bytes()).map_err(|e| e.0)?),
+            None => Arc::new(self.reader.read(b.body.bytes()).map_err(|e| e.0)?),
         };
         for (at, entity) in list.iter() {
             if (at[0] >> 4, at[2] >> 4) != (b.x, b.z) {
@@ -145,11 +147,5 @@ impl BlockEntities {
                 }
             }
         }
-    }
-}
-
-impl Homes for BlockEntities {
-    fn home(&self, p: IVec3) -> Option<&Home> {
-        self.get(p)?.home.as_deref()
     }
 }

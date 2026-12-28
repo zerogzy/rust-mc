@@ -340,18 +340,6 @@ fn 不翻旧账() {
     }
 }
 
-// player-data / 驯服的动物记主人（需求正文：牧羊只认主人）
-#[test]
-fn 牧羊杖只叫自己的狗() {
-    let (mut g, mut w, yi) = two(FEET, FEET + DVec3::X * 2.0);
-    let dogs = [wolf_of(&mut g, PLAYER, FEET + DVec3::Z), wolf_of(&mut g, yi, FEET - DVec3::Z)];
-    g.mobs.spawn(Kind::Sheep, FEET + DVec3::X * 6.0, false, false);
-    tick(&mut g, &mut w);
-    let env = g.mob_env();
-    g.mobs.toggle_herding(&env);
-    assert_eq!(dogs.map(|d| mob(&g, d).has(flag::HERD)), [true, false], "甲只叫得动自己的狗");
-}
-
 // player-data / 驯服的动物记主人（需求正文：命令里的主人是真的主人）
 #[test]
 fn 命令里的主人() {

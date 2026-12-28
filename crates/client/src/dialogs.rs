@@ -8,12 +8,12 @@ use std::sync::Arc;
 impl App {
     /// 每帧一次：打开、关掉命令要的对话框。`ticked` 是游戏走了一刻。
     pub(crate) fn dialogs(&mut self, ticked: bool) {
-        let asked = std::mem::take(&mut self.camera.game.cmd.dialogs);
+        let asked = std::mem::take(&mut self.camera.replica.dialogs.asked);
         if !self.in_world {
             return;
         }
         if let Some(m) = self.menu.as_mut().filter(|_| ticked) {
-            m.library = self.camera.game.cmd.engine.dialogs().clone();
+            m.library = self.camera.replica.dialogs.library.clone();
             m.tick();
         }
         for d in asked {
@@ -35,7 +35,7 @@ impl App {
         let Some(g) = self.gui.as_mut() else { return };
         let fresh = self.menu.is_none();
         let m = self.menu.get_or_insert_with(Menu::in_game);
-        m.library = self.camera.game.cmd.engine.dialogs().clone();
+        m.library = self.camera.replica.dialogs.library.clone();
         m.show_dialog(g, d);
         if fresh {
             self.camera.release_all();
@@ -70,7 +70,7 @@ impl App {
 impl App {
     pub(crate) fn post_effects(&mut self) {
         let (Some(r), Some(jar)) = (self.renderer.as_mut(), self.gui.as_mut().and_then(|g| g.jar.as_mut())) else { return };
-        let ids = if self.in_world { self.camera.game.cmd.engine.post_effects() } else { &[] };
+        let ids = if self.in_world { &self.camera.replica.display.effects[..] } else { &[] };
         if let Err(e) = r.set_post_effects(ids, self.options.blur as f32, &mut |name| jar.read(name).ok()) {
             eprintln!("后处理效果开不了：{e}");
         }

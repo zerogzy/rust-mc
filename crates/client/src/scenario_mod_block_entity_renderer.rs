@@ -40,7 +40,7 @@ fn game(at: &[IVec3]) -> (Game, RulesDir) {
 /// 相机在 `cam`，画一帧；返回 `bin` 的渲染器这一帧被调时的位置，按坐标排好。
 fn frame(g: &Game, cam: DVec3) -> Vec<IVec3> {
     clear_rendered();
-    emit(&mut Verts::default(), &g.lv, g.lv.entities.iter().map(|(p, b)| (*p, b)), |p| g.world.block(p), cam, 0.5, |_, _, _| (15, 0));
+    emit(&mut Verts::default(), &g.lv, g.lv.entities.iter().map(|(p, b)| (*p, b)), |p| g.world.block(p), cam, 0.5, None, |_, _, _| (15, 0));
     let mut l = rendered();
     l.sort_by_key(|p| p.to_array());
     l

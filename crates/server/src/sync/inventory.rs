@@ -18,12 +18,14 @@ use sim::menu::MenuKey;
 use sim::uses::Menu;
 use world::BlockId;
 
-/// 背包自己的格子：0～35，36～39 脚腿胸头，40 副手，后面是饰品栏。
-const OWN: usize = 41 + game::curio::COUNT;
-/// 饰品栏在包里从几号起，原版用不到这一段。
-const CURIOS: usize = 64;
+/// 背包自己原版就有的格子：0～35，36～39 脚腿胸头，40 副手。后面接着模组加的。
+const OWN: usize = 41;
+/// 模组加的格子在包里从几号起，原版用不到这一段。
+const EXTRA: usize = 64;
+/// 模组加的格子最多发几个，多出来的联机时看不到。
+pub const MAX_EXTRA: usize = 64;
 
-/// 容器的这一格是背包自己的第几格。饰品栏不算：它一律走 `set_player_inventory`，翻没翻到那一面客户端自己知道。
+/// 容器的这一格是背包自己的第几格。模组加的不算：它一律走 `set_player_inventory`，翻没翻到那一面客户端自己知道。
 fn own_of(r: SlotRef) -> Option<usize> {
     match r {
         SlotRef::Inv(i) => Some(i),
@@ -38,12 +40,12 @@ fn own(inv: &Inventory, k: usize) -> Slot {
         0..36 => inv.items[k],
         36..40 => inv.armor[k - 36],
         40 => inv.offhand,
-        _ => inv.curios.slots[k - 41],
+        _ => inv.extra.slots[k - OWN],
     }
 }
 
 fn to_wire(k: usize) -> i32 {
-    (if k < 41 { k } else { k - 41 + CURIOS }) as i32
+    (if k < OWN { k } else { k - OWN + EXTRA }) as i32
 }
 
 /// `set_player_inventory` 的编号指着背包哪一格；不认识的是 None。
@@ -53,7 +55,7 @@ pub fn own_slot(inv: &mut Inventory, slot: i32) -> Option<&mut Slot> {
         0..36 => Some(&mut inv.items[k]),
         36..40 => Some(&mut inv.armor[k - 36]),
         40 => Some(&mut inv.offhand),
-        _ => inv.curios.slots.get_mut(k.checked_sub(CURIOS)?),
+        _ => inv.extra.slots.get_mut(k.checked_sub(EXTRA)?),
     }
 }
 
@@ -76,9 +78,8 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
         Menu::Dispenser(_) => (6, None, 0),
         Menu::Crafter(_) => (7, None, 0),
         Menu::Anvil(_) => (8, None, 0),
-        Menu::Cage(_) => (9, None, 0),
-        Menu::Device(_) => (10, None, 0),
-        Menu::Mod(_, key) => (11, None, key.index()),
+        Menu::Device(_) => (9, None, 0),
+        Menu::Mod(_, key) => (10, None, key.index()),
         _ => return None,
     };
     let mut o = FriendlyByteBuf::new();
@@ -102,7 +103,7 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
             SlotRef::Result => (4, 0),
             SlotRef::Box(i) => (5, i),
             SlotRef::Show => (6, 0),
-            SlotRef::Curio(i) => (7, i),
+            SlotRef::Extra(i) => (7, i),
             // 只有界面用，容器里没有
             SlotRef::Grid(_) | SlotRef::Bin => return None,
         };
@@ -134,9 +135,8 @@ pub fn read_menu(data: &[u8]) -> Result<(Menu, BlockId, Vec<SlotRef>), CodecErro
         6 => Menu::Dispenser(p),
         7 => Menu::Crafter(p),
         8 => Menu::Anvil(p),
-        9 => Menu::Cage(p),
-        10 => Menu::Device(p),
-        11 => Menu::Mod(p, MenuKey::from_index(key)),
+        9 => Menu::Device(p),
+        10 => Menu::Mod(p, MenuKey::from_index(key)),
         n => return Err(CodecError::new(format!("没有第 {n} 种容器"))),
     };
     let n = i.read_count_max(MAX_CONTAINER_SLOTS)?;
@@ -152,7 +152,7 @@ pub fn read_menu(data: &[u8]) -> Result<(Menu, BlockId, Vec<SlotRef>), CodecErro
             4 => (SlotRef::Result, 1),
             5 => (SlotRef::Box(k), MAX_CONTAINER_SLOTS),
             6 => (SlotRef::Show, 1),
-            7 => (SlotRef::Curio(k), game::curio::COUNT),
+            7 => (SlotRef::Extra(k), MAX_EXTRA),
             n => return Err(CodecError::new(format!("没有第 {n} 种格子"))),
         };
         if k >= most {
@@ -178,8 +178,8 @@ pub struct Seen {
     data: [u16; 4],
     own: Vec<ItemStack>,
     selected: usize,
-    /// 饰品栏每格藏不藏起来。
-    hidden: [bool; game::curio::COUNT],
+    /// 模组加的格子藏不藏起来，最多 [`MAX_EXTRA`] 个。
+    hidden: Vec<bool>,
     /// 不管变没变都整份重发。
     full: bool,
     /// 两刻之间办过他的动作，马上就比，不等这一刻走完。
@@ -197,7 +197,7 @@ impl Default for Seen {
             data: [0; 4],
             own: vec![ItemStack::EMPTY; OWN],
             selected: 0,
-            hidden: Default::default(),
+            hidden: Vec::new(),
             full: true,
             touched: false,
         }
@@ -257,7 +257,9 @@ impl Seen {
         } else {
             self.changes(c, inv, lv, to);
         }
-        for k in 0..OWN {
+        let own_count = OWN + inv.extra.slots.len().min(MAX_EXTRA);
+        self.own.resize(own_count, ItemStack::EMPTY);
+        for k in 0..own_count {
             let now = wire(own(inv, k), lv);
             if self.own[k] != now {
                 let _ = to.send(ClientboundSetPlayerInventory { slot: to_wire(k), contents: now.clone() });
@@ -270,9 +272,12 @@ impl Seen {
             }
         }
         self.data = c.data;
-        if self.hidden != inv.curios.hidden {
-            self.hidden = inv.curios.hidden;
-            crate::payloads::send_hidden(to, self.hidden);
+        let hidden = &inv.extra.hidden[..inv.extra.hidden.len().min(MAX_EXTRA)];
+        // 一开始两边都是全露着
+        self.hidden.resize(hidden.len(), false);
+        if self.hidden != hidden {
+            self.hidden = hidden.to_vec();
+            crate::payloads::send_hidden(to, self.hidden.clone());
         }
         if self.selected != inv.selected {
             self.selected = inv.selected;
@@ -295,7 +300,7 @@ impl Seen {
     }
 
     fn changes(&mut self, c: &Container, inv: &Inventory, lv: &Level, to: &ConnectionHandle) {
-        for (i, &r) in c.slots.iter().enumerate().filter(|(_, r)| !matches!(r, SlotRef::Curio(_))) {
+        for (i, &r) in c.slots.iter().enumerate().filter(|(_, r)| !matches!(r, SlotRef::Extra(_))) {
             let now = wire(c.get(inv, r), lv);
             let was = match own_of(r) {
                 Some(k) => &mut self.own[k],
@@ -317,5 +322,5 @@ impl Seen {
 
 /// 容器自己起的名字；没起的发空的，客户端照方块的名字写。
 fn title(c: &Container) -> Component {
-    Component::literal(if c.title != 0 { title_text(c.title).to_owned() } else { c.label.clone() })
+    Component::literal(if c.title != 0 { title_text(c.title).to_owned() } else { String::new() })
 }

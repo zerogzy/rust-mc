@@ -6,18 +6,24 @@
 //! - 甲、乙是两个玩家，编号不固定：和次序有关的场景把"甲是 0 号、乙是 1 号"和反过来各跑一遍（[`BOTH`]）；
 //! - 生物的场景用 `modtest::Flat`（y < 64 是石头，不会自己放动物；`grass` 为真时会放），直接调 `Mobs::tick_all`；
 //! - 方块的场景用本文件的 [`Field`]，直接调 `Level::tick_all`、`Edits::explode`；
-//! - 模组的 Goal 用 `modtest::testai` 的 `stalker` 和本文件的 [`TEST_M`]（一种只带跟食物 Goal 的生物）。
+//! - 模组的 Goal 用 `modtest::testai` 的 `stalker` 和本文件的 [`TEST_M`]（一种只带跟食物 Goal 的生物）；
+//!   野狼、野猪是 [`TEST_M`] 用 `modtest::testwild` 注册的（引擎自己没有会主动打人的、成群还手的动物）。
 
 use glam::{DVec3, IVec3};
 use modtest::testai::{self, STALKER};
-use modtest::{Flat, RulesDir, block, stack};
+use modtest::{Flat, RulesDir, block, stack, testwild};
 use sim::Aabb;
+use sim::behavior::BlockCtx;
 use sim::hooks::{MobDrops, ModDef, Prio, Registrar};
+use sim::item::Stack;
+use sim::item_behavior::ItemBehaviour;
 use sim::level::{Body, Event, Level, View};
 use sim::mob::ai::EntityRef;
 use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, Goal, MobCategory};
 use sim::mob::{Env, Kind, Mob, Mobs, Out, PLAYER, Tie, Used, flag, is_player, player_id};
 use sim::place::Edits;
+use sim::thrown::ThrownHit;
+use world::blocks::ItemProps;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -26,14 +32,28 @@ use world::{AIR, BlockId, STONE};
 
 // ---------------- 测试模组 ----------------
 
-/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦。
+/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪；一砸就溅开的瓶子。
 static TEST_M: ModDef = ModDef { id: "rmc_test_m", deps: &[], init: init_m };
 const FOLLOWER: &str = "rmc_test_m:follower";
+const WOLF: &str = "rmc_test_m:wolf";
+const BOAR: &str = "rmc_test_m:boar";
 
 fn init_m(r: &mut Registrar) {
     let class = EntityClass::animal().goal(1, Goal::Tempt { speed: 1.0, items: &["minecraft:wheat"], can_scare: false }).food(&["minecraft:wheat"]).should_drop_loot(false);
     let key = r.entity_type("follower", EntityTypeBuilder::of(class, MobCategory::Creature));
     r.entity_attributes(key, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
+    testwild::wolf(r);
+    testwild::boar(r);
+    r.item_with("bottle", ItemProps::of(), Bottle);
+}
+
+/// 砸到东西就溅开，说出正砸在谁身上。
+struct Bottle;
+
+impl ItemBehaviour for Bottle {
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        c.edits().lv.splash(hit.pos, hit.item, Vec::new(), hit.entity);
+    }
 }
 
 /// 记下生物掉落事件的种类和 `near` 在哪。
@@ -44,7 +64,13 @@ thread_local! {
 }
 
 fn init_drops(r: &mut Registrar) {
-    r.on::<MobDrops>(Prio::Normal, |ev, _| DROPS.with(|l| l.borrow_mut().push((ev.kind, ev.near.map(|w| w.pos)))));
+    r.on::<MobDrops>(Prio::Normal, |ev, _| {
+        DROPS.with(|l| l.borrow_mut().push((ev.kind, ev.near.map(|w| w.pos))));
+        // 看手里东西的掉落：拿铁剑打死的多掉两根骨头
+        if ev.near.is_some_and(|w| w.held == Some("iron_sword")) {
+            ev.drops.extend(Stack::named("bone", 2));
+        }
+    });
 }
 
 /// 每个测试先调：装测试用的注册表（一个进程只装一次）。
@@ -74,12 +100,13 @@ fn person(n: u16, pos: DVec3) -> Env {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 8,
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     }
 }
 
@@ -138,12 +165,9 @@ fn click(m: &mut Mobs, w: &Flat, id: u32, env: &Env) -> Used {
     m.interact(i, env.held, env, &|p| View::block(w, p))
 }
 
-/// 一头养过的牛。
-fn kept_cow(m: &mut Mobs, pos: DVec3) -> u32 {
-    let id = m.spawn(Kind::Cow, pos, false, false);
-    let i = index(m, id);
-    m.list[i].trust();
-    id
+/// 一头牛。
+fn a_cow(m: &mut Mobs, pos: DVec3) -> u32 {
+    m.spawn(Kind::Cow, pos, false, false)
 }
 
 // ---------------- 辅助：方块 ----------------
@@ -219,7 +243,7 @@ impl Field {
 
 /// 站在 pos 的 n 号玩家的身子。
 fn body(n: u16, pos: DVec3) -> Body {
-    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true, hen: false }
+    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true }
 }
 
 /// 按编号排好的两个身子（0 号在前）。
@@ -261,7 +285,7 @@ fn 一个玩家时和原来一样() {
     setup();
     let make = || {
         let mut m = Mobs::new(20_261_226);
-        let boar = m.spawn(Kind::Boar, at(5.5, 0.5), false, false);
+        let boar = m.spawn(kind(BOAR), at(5.5, 0.5), false, false);
         (meadow(), m, boar)
     };
     let ((wa, mut a, boar), (wb, mut b, _)) = (make(), make());
@@ -351,7 +375,7 @@ fn 跟拿着吃的那个人走() {
     setup();
     for (ja, yi) in BOTH {
         let (w, mut m) = (Flat::default(), Mobs::new(3));
-        let cow = kept_cow(&mut m, at(0.5, 0.5));
+        let cow = a_cow(&mut m, at(0.5, 0.5));
         let a = person(ja, at(3.5, 0.5));
         let b = Env { held: Some("wheat"), ..person(yi, at(-6.5, 0.5)) };
         let from = mob(&m, cow).pos;
@@ -367,7 +391,7 @@ fn 跟拿着吃的那个人走() {
 /// 一只野狼在 (0.5, 0.5)，和这些玩家走 n 刻：每一刻的目标、打中的玩家。
 fn wolf_with(players: &[Env], n: u32) -> (HashSet<u32>, Vec<u32>) {
     let (w, mut m) = (Flat::default(), Mobs::new(5));
-    let wolf = m.spawn(Kind::FeralWolf, at(0.5, 0.5), false, false);
+    let wolf = m.spawn(kind(WOLF), at(0.5, 0.5), false, false);
     let (mut targets, mut hits) = (HashSet::new(), Vec::new());
     for _ in 0..n {
         let out = step(&mut m, &w, players);
@@ -398,7 +422,7 @@ fn 旁边是创造模式的() {
 fn hit_boar(ja: u16, yi: u16) -> (Flat, Mobs, Env, Env, u32) {
     setup();
     let (w, mut m) = (Flat::default(), Mobs::new(9));
-    let boar = m.spawn(Kind::Boar, at(0.5, 0.5), false, false);
+    let boar = m.spawn(kind(BOAR), at(0.5, 0.5), false, false);
     let (a, b) = (person(ja, at(2.5, 0.5)), person(yi, at(-7.5, 0.5)));
     for _ in 0..5 {
         step(&mut m, &w, &group(a, b));
@@ -459,7 +483,7 @@ fn 两个人各牵一头() {
     for (ja, yi) in BOTH {
         let (w, mut m) = (Flat::default(), Mobs::new(11));
         let walk = |n: u16, dir: f64, t: u32| person(n, at(0.5 + dir * (1.0 + t as f64 * 0.15), 0.5));
-        let cows = [kept_cow(&mut m, at(-0.5, 2.5)), kept_cow(&mut m, at(1.5, 2.5))];
+        let cows = [a_cow(&mut m, at(-0.5, 2.5)), a_cow(&mut m, at(1.5, 2.5))];
         // 甲往西、乙往东；各牵离自己远的那头，免得牛本来就在那边
         let owners = [(yi, 1.0), (ja, -1.0)];
         for (&cow, &(n, dir)) in cows.iter().zip(&owners) {
@@ -486,7 +510,7 @@ fn 别人牵着的() {
         let (w, mut m) = (Flat::default(), Mobs::new(13));
         let post = IVec3::new(2, 64, 3);
         w.set(post, block("oak_fence"));
-        let cow = kept_cow(&mut m, at(0.5, 2.5));
+        let cow = a_cow(&mut m, at(0.5, 2.5));
         let (a, b) = (person(ja, at(-1.5, 0.5)), person(yi, at(2.5, 0.5)));
         let lead = |e: Env| Env { held: Some("lead"), ..e };
         assert_eq!(click(&mut m, &w, cow, &lead(a)), Used::Spend, "前提：甲牵上了");
@@ -517,15 +541,14 @@ fn 拿刀的是另一个人() {
     setup();
     let rules = RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[&testai::MOD, &TEST_M, &DROPS_M], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).expect("事件总线建得起来"));
-    assert!(sim::food::knife(Some(stack("flint_knife", 1))), "前提：燧石刀算刀");
     for (ja, yi) in BOTH {
-        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("flint_knife"), ..person(yi, at(4.5, 2.5)) });
+        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("iron_sword"), ..person(yi, at(4.5, 2.5)) });
         // 同一个种子，只有动手的人不同：(事件里的 near, 掉了什么)
         let kill = |by: u32| {
             DROPS.with(|l| l.borrow_mut().clear());
             let (w, mut m) = (Flat::default(), Mobs::new(17));
             m.set_hooks(hooks.clone());
-            let cow = kept_cow(&mut m, at(0.5, 0.5));
+            let cow = a_cow(&mut m, at(0.5, 0.5));
             step(&mut m, &w, &group(a, b));
             let i = index(&m, cow);
             assert!(m.hurt(&w, i, 999.0, by, None, 0.0) && !m.list[i].alive(), "前提：打死了");
@@ -545,14 +568,10 @@ fn 拿刀的是另一个人() {
         assert_eq!(near_b, Some(b.pos), "乙打死的，near 应是乙的位置");
         assert_eq!(near_a, Some(a.pos), "甲打死的，near 应是甲的位置");
         assert!(drops_a.contains_key("beef"), "前提：牛有东西掉：{drops_a:?}");
-        // 现有的刀都同时算森罗的厨刀（KnifeDropHandler），拿刀宰牛另外多 1～2 份生牛杂：也只该算给拿刀的乙
-        let offal = drops_b.remove("raw_cow_offal").unwrap_or(0);
-        assert!((1..=2).contains(&offal) && !drops_a.contains_key("raw_cow_offal"), "生牛杂只该乙有 1～2 份：乙 {offal}，甲 {drops_a:?}");
-        // 去掉多的那一块皮以后应一模一样
-        let hide = drops_b.get_mut("leather").expect("乙打死的应有皮");
-        *hide -= 1;
-        drops_b.retain(|_, n| *n > 0);
-        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多一块皮");
+        // 多的两根骨头只该算给拿剑的乙
+        assert_eq!((drops_b.remove("bone"), drops_a.get("bone")), (Some(2), None), "骨头只该乙有：甲 {drops_a:?}");
+        // 去掉多的那几份以后应一模一样
+        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多骨头");
     }
 }
 
@@ -743,16 +762,16 @@ fn 第二个人的烟花() {
     }
 }
 
-/// 扔一瓶（不是燃烧瓶），一直走到碎：(第几刻碎的, 正砸在谁身上)。
+/// 扔一瓶，一直走到碎：(第几刻碎的, 正砸在谁身上)。
 fn throw(who: &[Body], pos: DVec3, vel: DVec3, by: u32) -> (u32, Option<u32>) {
     let (mut f, mut lv) = (Field::default(), Level::new(47));
     lv.bodies = who.to_vec();
-    lv.throw_bottle(pos, vel, stack("glass_bottle", 1), by);
+    lv.throw_item(pos, vel, stack("rmc_test_m:bottle", 1), 0.05, by);
     for t in 1..=60 {
         f.tick(&mut lv, &[IVec3::new(0, 64, 0)], 1);
         for e in std::mem::take(&mut lv.events) {
             if let Event::Splash { direct, .. } = e {
-                return (t, direct.map(|i| lv.bodies[i].id));
+                return (t, direct);
             }
         }
     }

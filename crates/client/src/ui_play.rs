@@ -1,6 +1,6 @@
 //! 界面试玩和演示（openspec 变更 mod-client-events，design.md D9）。
 //!
-//! - `--ui-test ui-play:config`：从标题画面点“模组”、点 Mouse Tweaks 那一行、把 RMB Tweak 点成 OFF、点 Done，再进去一次，截图。
+//! - `--mods mousetweaks --ui-test ui-play:config`：从标题画面点“模组”、点 Mouse Tweaks 那一行、把 RMB Tweak 点成 OFF、点 Done，再进去一次，截图。
 //! - `--ui-test ui-play:world`：在世界里开暂停菜单，后面一样。
 //! - `--ui-test ui-demo`：自己往世界的事件总线上装一个演示模组：快捷栏上面插一层、准星后面写字、世界里画线框，截图。
 //!

@@ -31,6 +31,12 @@ pub trait InsideEntity {
     fn play_sound(&mut self, name: &'static str, volume: f32, pitch: f32);
     /// 按摔了 `distance` 格、伤害乘 `multiplier` 受一次摔伤（`LivingEntity.causeFallDamage`）。
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32);
+    /// 碰撞箱（`getBoundingBox`）。
+    fn bounding_box(&self) -> Aabb;
+    /// 小心地踩（`isSteppingCarefully`）：玩家潜行着；生物总不是。
+    fn is_stepping_carefully(&self) -> bool;
+    /// 受一次这种伤害（`Entity.hurt(source, amount)`）。
+    fn hurt(&mut self, cause: Cause, amount: f32);
 }
 
 /// 回调的参数。
@@ -47,24 +53,35 @@ pub type EntityInsideFn = fn(&mut InsideCtx);
 /// 按方块下标的回调；没有模组登记时是空的。
 static HANDLERS: OnceLock<Vec<Option<EntityInsideFn>>> = OnceLock::new();
 
-/// 登记的（模组 id、标签、回调）→ 按方块下标的表，并给这些方块的状态加上 [`flag::PASSABLE`]。同一个方块后登记的说了算。
-pub(crate) fn table(list: &[(&'static str, String, EntityInsideFn)], r: &mut Registry) -> Result<Vec<Option<EntityInsideFn>>, String> {
+/// 一次登记。
+pub(crate) struct Entry {
+    pub mod_id: &'static str,
+    pub tag: String,
+    pub f: EntityInsideFn,
+    /// 连碰撞也去掉。
+    pub passable: bool,
+}
+
+/// 登记的 → 按方块下标的表，并给去掉碰撞的方块的状态加上 [`flag::PASSABLE`]。同一个方块后登记的说了算。
+pub(crate) fn table(list: &[Entry], r: &mut Registry) -> Result<Vec<Option<EntityInsideFn>>, String> {
     if list.is_empty() {
         return Ok(Vec::new());
     }
     let mut out = vec![None; r.blocks.len()];
-    for (id, tag, f) in list {
+    let mut open = vec![false; r.blocks.len()];
+    for Entry { mod_id: id, tag, f, passable } in list {
         if !r.has_tag(tag) {
             return Err(format!("模组 {id} 登记没有碰撞的方块：没有标签 {tag}"));
         }
         for (i, slot) in out.iter_mut().enumerate() {
             if r.tag(r.blocks[i].base, tag) {
                 *slot = Some(*f);
+                open[i] = *passable;
             }
         }
     }
     for s in &mut r.states {
-        if out[s.block as usize].is_some() {
+        if open[s.block as usize] {
             s.flags |= flag::PASSABLE;
         }
     }
@@ -134,6 +151,15 @@ impl<W: Blocks> InsideEntity for PlayerInside<'_, W> {
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32) {
         self.p.cause_fall_damage(self.w, distance as f64, multiplier as f64, Cause::Fall);
     }
+    fn bounding_box(&self) -> Aabb {
+        self.p.bbox()
+    }
+    fn is_stepping_carefully(&self) -> bool {
+        self.p.keys.shift
+    }
+    fn hurt(&mut self, cause: Cause, amount: f32) {
+        self.p.harm(self.w, cause, amount);
+    }
 }
 
 /// 生物，从 [`Mobs`] 里拿出来正在更新的那一只。
@@ -173,5 +199,14 @@ impl InsideEntity for MobInside<'_> {
     }
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32) {
         self.mobs.fall_damage(self.v, self.m, distance, multiplier);
+    }
+    fn bounding_box(&self) -> Aabb {
+        self.m.bbox()
+    }
+    fn is_stepping_carefully(&self) -> bool {
+        false
+    }
+    fn hurt(&mut self, cause: Cause, amount: f32) {
+        self.mobs.wound(self.v, self.m, cause, amount);
     }
 }

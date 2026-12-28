@@ -4,7 +4,8 @@
 //! `titleLabelX`、`titleLabelY`、`inventoryLabelX`、`inventoryLabelY`）。格子的位置在菜单类型里（[`crate::MenuType`]）。
 
 use super::GuiGraphics;
-use crate::{Hooks, MenuKey, MenuTypes, Registrar};
+use crate::{Hooks, IVec3, Kind, MenuKey, MenuTypes, Registrar, Slot};
+use sim::block_entity::BlockEntityData;
 use std::sync::Arc;
 
 /// 这一帧画的是哪一半。
@@ -22,6 +23,15 @@ pub trait MenuPainter: Send + Sync {
     /// 界面打开：返回界面的宽高（`imageWidth`、`imageHeight`）。None = 打不开。
     fn open(&self) -> Option<(i32, i32)>;
     fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart);
+    /// 每帧画 `Below` 之前给它看对着哪一格、那一格的方块实体和玩家物品栏的 36 格。默认不看。
+    fn see(&self, _pos: IVec3, _view: &MenuView, _inventory: &[Slot]) {}
+    /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
+    /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
+    fn typing(&self) -> Option<[i32; 4]> {
+        None
+    }
+    /// 输入法正在拼的字。
+    fn preedit(&self, _text: &str) {}
     /// 界面关上了（`Screen.removed`）。
     fn close(&self);
 }
@@ -30,6 +40,36 @@ impl std::fmt::Debug for dyn MenuPainter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("MenuPainter")
     }
+}
+
+/// 画界面时能看的：界面左上角、对着的方块实体（服务端发给客户端的那份）。
+pub struct MenuView<'a> {
+    pub left: i32,
+    pub top: i32,
+    pub items: &'a [Slot],
+    #[doc(hidden)]
+    pub extra: &'a sim::block_entity::Extra,
+}
+
+impl MenuView<'_> {
+    /// 方块实体自己的数据；类型没有写数据、或者不是 `T` 时是 None。
+    pub fn data<T: BlockEntityData>(&self) -> Option<&T> {
+        self.extra.get()
+    }
+}
+
+/// 背景和标题画完以后再画的字（子类重写的 `extractLabels`）。
+pub type LabelsFn = for<'a, 'b> fn(&'a mut dyn GuiGraphics, &'a MenuView<'b>);
+
+/// 界面里跟着鼠标转的动物（`InventoryScreen.renderEntityInInventoryFollowsMouse`）。
+#[derive(Clone, Debug)]
+pub struct MenuEntity {
+    pub kind: Kind,
+    /// 相对界面左上角：x、y、宽、高。
+    pub at: [i32; 4],
+    /// 一格画成几像素。
+    pub size: i32,
+    pub show: for<'a, 'b> fn(&'a MenuView<'b>) -> bool,
 }
 
 /// 一种菜单的界面。
@@ -49,12 +89,14 @@ pub struct MenuScreen {
     pub inventory_label: (i32, i32),
     /// 两行标题的颜色（ARGB），默认 0xFF404040。
     pub label_color: u32,
+    pub labels: Option<LabelsFn>,
+    pub entity: Option<MenuEntity>,
 }
 
 impl MenuScreen {
     /// 用原版默认的大小和位置。
     pub fn new(texture: &str) -> Self {
-        Self { painter: None, texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), inventory_label: (8, 72), label_color: 0xFF40_4040 }
+        Self { painter: None, texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), inventory_label: (8, 72), label_color: 0xFF40_4040, labels: None, entity: None }
     }
 
     /// 全部由 `painter` 画。
@@ -84,6 +126,17 @@ impl MenuScreen {
         self
     }
 
+    /// 标题以后再画的。
+    pub fn extract_labels(mut self, f: LabelsFn) -> Self {
+        self.labels = Some(f);
+        self
+    }
+
+    pub fn entity(mut self, e: MenuEntity) -> Self {
+        self.entity = Some(e);
+        self
+    }
+
     pub fn label_color(mut self, argb: u32) -> Self {
         self.label_color = argb;
         self
@@ -95,6 +148,12 @@ impl MenuScreen {
 pub struct MenuScreens(Vec<(MenuKey, MenuScreen)>);
 
 impl MenuScreens {
+    /// 界面里要画的动物有哪几种。
+    pub fn entities(hooks: &Hooks) -> Vec<Kind> {
+        let all = hooks.ext::<MenuScreens>().map_or(&[][..], |s| &s.0);
+        all.iter().filter_map(|s| s.1.entity.as_ref().map(|e| e.kind)).collect()
+    }
+
     /// 菜单 `key` 的界面；没注册过是 None。
     pub fn get(hooks: &Hooks, key: MenuKey) -> Option<&MenuScreen> {
         hooks.ext::<MenuScreens>()?.0.iter().find(|s| s.0 == key).map(|s| &s.1)

@@ -31,9 +31,9 @@ pub enum Action {
     /// ServerboundPickItemFromEntityPacket
     PickItemFromEntity { entity: Pointed },
     /// ServerboundPlayerInputPacket，变了才发。`keys` = 按住的键（原版 `Input` 的七个加 ParCool 的）；`aim` = 准星指着哪一格；
-    /// `shift` = 算不算潜行（骑着、坐着时按潜行是下来，不算）；`carry` = 按着搬东西的键（Carry On 自己的包）；
+    /// `shift` = 算不算潜行（骑着、坐着时按潜行是下来，不算）；
     /// `look` = 镜头不在眼睛上时从哪看（Real Camera；舀水、遥控器这些从镜头射出去）。
-    PlayerInput { keys: sim::player::Keys, aim: Option<IVec3>, shift: bool, carry: bool, look: Option<Look> },
+    PlayerInput { keys: sim::player::Keys, aim: Option<IVec3>, shift: bool, look: Option<Look> },
     /// ServerboundContainerClickPacket。`slot_num` = 格子编号，-999 = 界面外面。编号和开着的对不上就不理，下面几个一样。
     ContainerClick { container_id: i32, slot_num: i16, button_num: u8, input: ContainerInput },
     /// ServerboundContainerClosePacket
@@ -56,12 +56,6 @@ pub enum Action {
     LockDifficulty { locked: bool },
     /// ServerboundSetGameRulePacket：没有 2 级权限时不理。
     SetGameRules { entries: Vec<(Rule, i32)> },
-    /// 枪（openspec 变更 game-mods D2）。原版没有，照 Point Blank 自己的包分。
-    Gun(crate::guns::GunAct),
-    /// 轻松建造点够了，做一批（Effortless 的 ServerboundPlayerBuildPacket，openspec 变更 game-mods D4）。结果在 [`crate::Game::built`]。
-    Build(Box<crate::effortless::Build>),
-    /// 撤销、重做一批；换掉方块的策略、工具留几点耐久按现在的设置。
-    BuildHistory { redo: bool, strategy: crate::effortless::Strategy, reserved: u16, shift: bool },
     /// 还没有逐个设计包的老界面。
     Ui(UiAct),
 }
@@ -91,7 +85,7 @@ pub enum PlayerAct {
     SwapItemWithOffhand,
 }
 
-/// 准星指着的、不是方块的东西。展示框、盔甲架、绳结、奶桶在原版是实体，在引擎里不是，没有实体编号，各用各的。
+/// 准星指着的、不是方块的东西。展示框、盔甲架、绳结在原版是实体，在引擎里不是，没有实体编号，各用各的。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pointed {
     Mob(u32),
@@ -100,8 +94,6 @@ pub enum Pointed {
     Frame(usize),
     Stand(usize),
     Knot(IVec3),
-    /// 牛肚子下面的桶。
-    Pail(usize),
 }
 
 /// 动作处理完，本地一侧要知道的。以后走网络时由客户端预测或者等状态包。
@@ -113,6 +105,4 @@ pub struct Outcome {
     pub instant: bool,
     /// 挥空了，要等 10 刻才能再打（生存模式）。
     pub missed: bool,
-    /// 指着的动物抱起来了、摞上去了，不在原地了。
-    pub taken: bool,
 }

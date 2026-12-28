@@ -4,10 +4,10 @@
 use std::path::{Path, PathBuf};
 
 /// 整个文件都算界面的。
-const FILES: [&str; 6] = ["gui", "backpack", "home", "kgrack.rs", "projector.rs", "guns/ui.rs"];
+const FILES: [&str; 3] = ["gui", "home", "projector.rs"];
 /// `main.rs` 里处理界面输入和按键的函数。
-const FNS: [&str; 24] = [
-    "key_ui", "key_act", "hotbar", "do_act", "open_inventory", "open_block", "open_page", "open_toolbox", "open_manual", "open_backpack", "close_page", "page_frame", "page_out", "home_do", "home_local", "page_input", "check_screen",
+const FNS: [&str; 23] = [
+    "key_ui", "key_act", "hotbar", "do_act", "open_inventory", "open_block", "open_page", "open_toolbox", "open_manual", "close_page", "page_frame", "page_out", "home_do", "home_local", "page_input", "check_screen",
     "close_sign", "chat_input", "sign_input", "close_screen", "screen_actions", "screen_input", "bind_event",
 ];
 
@@ -120,7 +120,7 @@ fn 读源码检查() {
     assert!(bad.is_empty(), "界面代码直接改了背包或世界，改成发动作：\n{}", bad.join("\n"));
 }
 
-// game-authority / 界面不能整格改背包 / 没有整格覆盖的动作
+// game-authority / 界面只发动作 / 没有整格覆盖的动作
 #[test]
 fn 没有整格覆盖的动作() {
     let mut files = Vec::new();

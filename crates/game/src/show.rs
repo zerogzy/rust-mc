@@ -65,24 +65,10 @@ pub enum Show {
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
     Firework { pos: DVec3, vel: DVec3, tag: u32 },
-    /// 平底锅、烤架上第几个翻面；水龙头开了一下；马桶冲走的东西。
-    Flip { pos: IVec3, i: u8 },
-    Tap { pos: IVec3 },
+    /// 被冲走的东西（`sim::level::Event::Swallow`）。
     Flushed { pos: DVec3, stack: Stack },
-    /// 蹦床：起跳的一大圈（high），落地弹起来的一小圈。
-    Bounce { pos: DVec3, high: bool },
-    /// 枪的弹道或激光（openspec 变更 game-mods D3，下面几样也是）：从枪口画到 `at`。
-    GunHit { off: bool, muzzle: DVec3, at: DVec3, effects: Vec<&'static str> },
-    /// 一次性的特效：血、爆炸。
-    Burst { name: &'static str, pos: DVec3, size: f32 },
-    /// 火箭屁股后面的一段烟，两头各是（在哪、往哪飞）。画哪一种由本地从 `trails` 里挑。
-    Smoke { trails: &'static [String], from: (DVec3, DVec3), to: (DVec3, DVec3) },
-    /// 爆炸晃镜头，晃多少由本地按远近算。
-    Rumble { pos: DVec3, power: f32 },
-    /// 刚打出去一个榴弹、火箭、手雷。
-    Launch(crate::guns::shoot::Flying),
-    /// 跑酷动作的粒子。
-    Parkour(sim::player::parkour::Fx),
+    /// 玩家扩展要冒的粒子。
+    Ext(sim::player::ext::ExtParticle),
 }
 
 fn center(p: IVec3) -> DVec3 {
@@ -154,7 +140,8 @@ impl Game {
                     out.push(Show::Survey { pos });
                 }
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
-                Lv::Splash { pos, stack, direct } => {
+                Lv::Splash { pos, stack, effects, direct } => {
+                    let direct = direct.and_then(index);
                     out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: stack.id });
                     for (i, p) in &mut crowd {
                         let direct = direct.is_some() && *i == direct;
@@ -162,7 +149,7 @@ impl Game {
                         let near = d.x.abs() <= 4.3 && d.z.abs() <= 4.3 && d.y <= 2.0 && d.y >= -3.8;
                         if direct || near && d.length_squared() < 16.0 {
                             let scale = if direct { 1.0 } else { 1.0 - d.length() / 4.0 };
-                            sim::food::kt::splash(p, &stack, scale);
+                            sim::thrown::splash(p, &effects, scale);
                         }
                     }
                 }
@@ -218,23 +205,21 @@ impl Game {
                 Lv::Trail { pos, vel } => out.push(Show::Trail { pos, vel }),
                 Lv::Firework { pos, vel, tag } => out.push(Show::Firework { pos, vel, tag }),
                 Lv::Burst { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Firework, damage)),
-                Lv::Slice { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Fan, damage)),
                 Lv::Flare { body, damage } => _ = hit(&mut crowd, body).map(|p| p.flare(w, damage)),
                 Lv::Harm { body, cause, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, cause, damage)),
-                Lv::Flip { pos, i } => out.push(Show::Flip { pos, i }),
-                Lv::Tap { pos } => out.push(Show::Tap { pos }),
                 Lv::Swallow { min, max } => {
                     let gone = drops.list.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
                     out.extend(gone.map(|i| Show::Flushed { pos: i.pos, stack: i.stack }));
                 }
-                // 动物的那几样在 `Game::hear` 里已经挑走了
-                Lv::Hen { .. } | Lv::Chick { .. } | Lv::Note { .. } | Lv::Tip { .. } | Lv::Cmd(_) => {}
+                // `Game::hear` 里已经挑走了
+                Lv::Note { .. } | Lv::Cmd(_) => {}
             }
         }
         for (_, p) in crowd {
-            if let Some(high) = p.sprung.take() {
+            if let Some(particle) = p.sprung.take() {
                 let y = p.pos.y.min(p.old_pos.y).floor() + 0.82;
-                out.push(Show::Bounce { pos: p.old_pos.with_y(y), high });
+                let pos = p.old_pos.with_y(y);
+                out.push(Show::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos, count: 0, dist: DVec3::ZERO, speed: 1.0 }));
             }
             if p.vitals.bubbles {
                 let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
@@ -243,7 +228,9 @@ impl Game {
             out.extend(std::mem::take(&mut p.puffs).into_iter().map(|(name, pos, dist, count)| Show::LevelParticles { particle: Particle::Named(name), pos, dist, count }));
             let at = p.pos;
             out.extend(std::mem::take(&mut p.sounds).into_iter().map(|(sound, volume, pitch, spread)| Show::Sound { sound, source: Source::Players, pos: at, volume, pitch, spread }));
-            out.extend(std::mem::take(&mut p.pk.fx).into_iter().map(Show::Parkour));
+            if let Some(e) = &mut p.ext.0 {
+                out.extend(e.take_particles().into_iter().map(Show::Ext));
+            }
         }
         out
     }

@@ -26,6 +26,11 @@ impl HandlerView<'_, '_> {
         self.e.lv.entities.get(&self.pos).map_or(&[], |b| &b.items)
     }
 
+    /// 这一格方块实体的四个数（`BlockEntity::data`）；没有方块实体时都是 0。
+    pub fn numbers(&self) -> [u16; 4] {
+        self.e.lv.entities.get(&self.pos).map_or([0; 4], |b| b.data)
+    }
+
     /// 这一格方块实体自己的数据。
     pub fn data<T: 'static>(&self) -> Option<&T> {
         self.e.lv.entities.get(&self.pos)?.extra.get()
@@ -180,6 +185,11 @@ impl ComparatorCtx<'_, '_> {
     /// `pos` 这一格方块实体自己的数据。
     pub fn data<T: 'static>(&self, pos: IVec3) -> Option<&T> {
         self.e.lv.entities.get(&pos)?.extra.get()
+    }
+
+    /// `pos` 这一格方块实体的四个数（`BlockEntity::data`）；没有方块实体时都是 0。
+    pub fn numbers(&self, pos: IVec3) -> [u16; 4] {
+        self.e.lv.entities.get(&pos).map_or([0; 4], |b| b.data)
     }
 
     /// `pos` 这一格方块实体的格子；没有方块实体时是空的。

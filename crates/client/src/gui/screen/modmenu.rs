@@ -5,10 +5,11 @@ use super::{Screen, SlotRef};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
+use crate::inventory::Inventory;
 use glam::IVec3;
 use modapi::client::GuiGraphics;
-use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens};
-use sim::level::Level;
+use modapi::client::menu::{MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
+use sim::level::{BlockEntity, Level};
 use ::game::menu::Container;
 use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
@@ -19,6 +20,8 @@ use world::BlockId;
 pub(super) struct ModMenu {
     ty: MenuType,
     look: MenuScreen,
+    /// 对着的方块实体（服务端发来的那份），每帧更新。
+    seen: Option<BlockEntity>,
 }
 
 impl ModMenu {
@@ -26,7 +29,7 @@ impl ModMenu {
     /// 它说打不开时容器里没有类型，这里也不打开）。
     fn of(key: MenuKey, c: &Container) -> Option<Self> {
         let hooks = crate::hooks::shared();
-        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone() };
+        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone(), seen: None };
         if let Some(p) = &m.look.painter {
             m.look.size = p.open()?;
         }
@@ -74,6 +77,31 @@ impl Screen {
         Some(Self::block(menu, block, lv, gui_size, books)).filter(|s| s.mod_menu.is_some())
     }
 
+    /// 开着的模组菜单对着哪一格。
+    pub fn mod_menu_at(&self) -> Option<IVec3> {
+        match self.menu {
+            Some(Menu::Mod(p, _)) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// 画之前给它看那一格的方块实体。
+    pub fn watch(&mut self, b: Option<BlockEntity>) {
+        if let Some(m) = &mut self.mod_menu {
+            m.seen = b;
+        }
+    }
+
+    /// 模组菜单里的动物：画在哪（左、上、右、下）、哪一种、一格几像素。
+    pub(super) fn mod_portrait(&self) -> Option<([f32; 4], sim::mob::Kind, f32)> {
+        let m = self.mod_menu.as_ref()?;
+        let (e, b) = (m.look.entity.as_ref()?, m.seen.as_ref()?);
+        let (l, t) = (self.left, self.top);
+        let [x, y, w, h] = e.at.map(|v| v as f32);
+        let view = MenuView { left: l as i32, top: t as i32, items: &b.items, extra: &b.extra };
+        (e.show)(&view).then_some(([l + x, t + y, l + x + w, t + y + h], e.kind, e.size as f32))
+    }
+
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
         match self.c.title {
@@ -89,6 +117,21 @@ impl Screen {
         }
     }
 
+    fn painter(&self) -> Option<&dyn MenuPainter> {
+        self.mod_menu.as_ref()?.look.painter.as_deref()
+    }
+
+    /// 自己画的界面里正在打字的输入框。
+    pub(super) fn mod_menu_typing(&self) -> Option<[f32; 4]> {
+        self.painter()?.typing().map(|r| r.map(|v| v as f32))
+    }
+
+    /// 输入法正在拼的字给自己画的界面。返回它在不在打字。
+    pub fn mod_menu_preedit(&self, t: &str) -> bool {
+        let p = self.painter().filter(|p| p.typing().is_some());
+        p.inspect(|p| p.preedit(t)).is_some()
+    }
+
     /// 自己画的界面关上了。
     pub(super) fn close_mod_menu(&self) {
         if let Some(p) = self.mod_menu.as_ref().and_then(|m| m.look.painter.as_ref()) {
@@ -97,19 +140,34 @@ impl Screen {
     }
 
     /// 画背景和两行标题（`AbstractContainerScreen.extractBackground`、`extractLabels`）；自己画的交给它。
-    pub(super) fn draw_mod_menu(&self, gui: &mut Gui, cv: &mut Canvas) {
+    pub(super) fn draw_mod_menu(&self, gui: &mut Gui, cv: &mut Canvas, inv: &Inventory) {
         let Some(m) = &self.mod_menu else { return };
         let look = &m.look;
         if let Some(p) = &look.painter {
+            if let (Some(b), Some(at)) = (&m.seen, self.mod_menu_at()) {
+                p.see(at, &MenuView { left: self.left as i32, top: self.top as i32, items: &b.items, extra: &b.extra }, &inv.items);
+            }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);
         }
         let (l, t) = (self.left as i32, self.top as i32);
         let title = self.mod_menu_title(gui);
         let own = gui.tr("container.inventory");
+        let hen = gui.hen.as_ref().map(|h| h.2);
         let mut g = ModGfx::new(gui, cv);
         g.blit(&look.texture, l, t, 0.0, 0.0, look.size.0, look.size.1, look.texture_size.0, look.texture_size.1, 0xFFFF_FFFF);
         g.text(&title, l + look.title.0, t + look.title.1, look.label_color, false);
         g.text(&own, l + look.inventory_label.0, t + look.inventory_label.1, look.label_color, false);
+        if let (Some(f), Some(b)) = (look.labels, &m.seen) {
+            f(&mut g, &MenuView { left: l, top: t, items: &b.items, extra: &b.extra });
+        }
+        drop(g);
+        if self.mod_portrait().is_some()
+            && let Some(e) = &look.entity
+            && let Some(r) = hen
+        {
+            let [x, y, w, h] = e.at.map(|v| v as f32);
+            cv.blit(r, self.left + x, self.top + y, w, h);
+        }
     }
 }

@@ -3,7 +3,7 @@
 //! 每秒 20 次 `tick`，渲染时在上一刻和这一刻之间插值。
 //! 坐标和角度沿用原版：yRot 是偏航（度，0 = 朝 +Z），xRot 是俯仰（度，正 = 往下看）。
 
-pub mod parkour;
+pub mod ext;
 pub mod remote;
 pub mod shown;
 pub mod steps;
@@ -11,6 +11,7 @@ mod fluids;
 
 use crate::attribute;
 use crate::collide::{self, Aabb, Blocks, Ctx, EPS};
+use ext::DynBlocks;
 use glam::{DVec2, DVec3, IVec3};
 use world::BlockId;
 use world::blocks::reg;
@@ -23,7 +24,7 @@ pub const CROUCH_EYE: f32 = 1.27;
 /// 趴下（原版 Pose.SWIMMING 在陆地上就是爬行）：0.6×0.6，眼高 0.4。
 pub const CRAWL_HEIGHT: f64 = 0.6;
 pub const CRAWL_EYE: f32 = 0.4;
-const WALKING_SPEED: f32 = 0.1; // Abilities.walkingSpeed，也是移动速度属性的基础值
+pub const WALKING_SPEED: f32 = 0.1; // Abilities.walkingSpeed，也是移动速度属性的基础值
 const FLYING_SPEED: f32 = 0.05; // Abilities.flyingSpeed
 const SPRINT_MULTIPLIER: f32 = 1.3; // 疾跑修饰 +30%（ADD_MULTIPLIED_TOTAL）
 const SNEAKING_SPEED: f32 = 0.3; // 属性 sneaking_speed 默认值
@@ -58,21 +59,6 @@ pub struct Keys {
     pub jump: bool,
     pub shift: bool,
     pub sprint: bool,
-    /// 按住趴下（原版没有这个键，原版只在一格高的空间里自动趴下）。同时是 ParCool 的爬行键。
-    pub crawl: bool,
-    /// ParCool 的键：疾跑、躲闪、受身、横向跑墙、猫挂、撑越、挂杠、滑墙、蹬墙跳、藏进方块、快速转向、空翻。
-    pub fast_run: bool,
-    pub dodge: bool,
-    pub breakfall: bool,
-    pub hwall: bool,
-    pub cling: bool,
-    pub vault: bool,
-    pub hang: bool,
-    pub wall_slide: bool,
-    pub wall_jump: bool,
-    pub hide: bool,
-    pub quick_turn: bool,
-    pub flip: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -119,8 +105,10 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
-    /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
+    /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
+    /// 玩家名（`getName`）；不知道是谁时是空的。
+    pub name: String,
     pub pos: DVec3,
     pub old_pos: DVec3,
     pub delta: DVec3,
@@ -159,7 +147,8 @@ pub struct Player {
     pub fov_modifier: f32,
     pub fov_modifier_o: f32,
 
-    pub(crate) keys: Keys,
+    /// 这一刻的按键（`LocalPlayer.input`）。
+    pub keys: Keys,
     xxa: f32,
     zza: f32,
     jumping: bool,
@@ -198,16 +187,12 @@ pub struct Player {
     pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
-    /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
-    pub sprung: Option<bool>,
+    /// 这一刻在会弹的方块上起跳、弹起来，脚下冒的粒子。
+    pub sprung: Option<world::Identifier>,
     /// 骑着动物、坐着。
     pub riding: bool,
     /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
     pub elytra: bool,
-    /// 抱着东西走得慢（Carry On 的缓慢效果；1 = 没抱）。
-    pub burden: f32,
-    /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
-    pub sting: u32,
     /// 模组给的飞行、无敌（`Cmd::SetAbilities`）；不存档，重生后没有。
     pub wings: bool,
     pub god: bool,
@@ -219,10 +204,10 @@ pub struct Player {
     pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
-    /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
-    pub shaking: u8,
-    /// 举着燃烧瓶蓄力（ArmPose.THROW_SPEAR）：0 没有、1 右手、2 左手。
-    pub throwing: u8,
+    /// 按住用着模组的东西（`ItemUse::start_using`）：0 没有、1 右手、2 左手。
+    pub holding: u8,
+    /// 按住了几刻；不发给别人。
+    pub held_for: u32,
     pub boost: u32,
     /// 张着鞘翅飞了多少刻，0 = 没在飞。
     pub gliding: u32,
@@ -234,8 +219,14 @@ pub struct Player {
     pub cloak_o: DVec3,
     /// 最后爬过的东西（死亡消息用），落地清掉。
     pub(crate) climbed: Option<&'static str>,
-    /// 跑酷（ParCool）。
-    pub pk: parkour::Parkour,
+    /// 模组的扩展（parcool-mod design.md D1）。
+    pub ext: ext::ExtSlot,
+    /// 准星指着的方块（扩展用，持有玩家的一方每刻填）。
+    pub aim: Option<IVec3>,
+    /// 这一刻的位置被扩展定死了，不碰撞。
+    pinned: bool,
+    /// 自己在客户端走路的人报来的：他那边强制趴着（扩展只在他那边跑）。
+    pub forced_crawl: bool,
     /// 受伤时当场触发事件要用的东西（mod-entity-ai design.md D9）；没人订阅时是 None。
     pub bus: Option<Box<crate::hooks::DamageBus>>,
     /// 这次死亡的死亡事件已经在 `hurt_in` 里触发过了。
@@ -268,8 +259,15 @@ fn impulse(pos: bool, neg: bool) -> f32 {
 }
 
 impl Player {
+    /// 写上名字。
+    pub fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
+            name: String::new(),
             attachments: Default::default(),
             hidden: false,
             pos,
@@ -326,16 +324,14 @@ impl Player {
             sprung: None,
             riding: false,
             elytra: false,
-            burden: 1.0,
-            sting: 0,
             wings: false,
             god: false,
             speed_modifiers: Vec::new(),
             world: Default::default(),
             border: Default::default(),
             scoping: 0,
-            shaking: 0,
-            throwing: 0,
+            holding: 0,
+            held_for: 0,
             boost: 0,
             gliding: 0,
             wing: WING_REST,
@@ -351,7 +347,10 @@ impl Player {
             xp: Default::default(),
             landed: None,
             climbed: None,
-            pk: parkour::Parkour::new(),
+            ext: Default::default(),
+            aim: None,
+            pinned: false,
+            forced_crawl: false,
             bus: None,
             death_told: false,
             hurts: Vec::new(),
@@ -493,8 +492,8 @@ impl Player {
         (self.wet() || self.in_swimmable()) && !self.under
     }
 
-    fn no_physics(&self) -> bool {
-        self.mode == GameMode::Spectator || self.pk.pinned
+    pub fn no_physics(&self) -> bool {
+        self.mode == GameMode::Spectator || self.pinned
     }
 
     pub fn height(&self, pose: Pose) -> f64 {
@@ -506,7 +505,7 @@ impl Player {
     }
 
     pub fn eye_height_target(&self) -> f32 {
-        if let Some(e) = self.pk_eye_height() {
+        if let Some(e) = self.ask_ext(None, |e| e.eye_height()) {
             return e;
         }
         match self.pose {
@@ -520,12 +519,12 @@ impl Player {
         Aabb::at_feet(self.pos, WIDTH, self.height(self.pose))
     }
 
-    fn can_fit(&self, w: &impl Blocks, pose: Pose) -> bool {
+    pub fn can_fit(&self, w: &impl Blocks, pose: Pose) -> bool {
         collide::no_collision(w, &Aabb::at_feet(self.pos, WIDTH, self.height(pose)).deflate(EPS), self.ctx())
     }
 
     /// 脚手架这类看谁在碰的方块要的信息。
-    fn ctx(&self) -> Ctx {
+    pub fn ctx(&self) -> Ctx {
         Ctx { bottom: self.pos.y, descending: self.keys.shift }
     }
 
@@ -567,13 +566,11 @@ impl Player {
     }
 
     /// 自己这一格的系数是 1 就看脚下那格（getBlockSpeedFactor / getBlockJumpFactor）。
-    /// getBlockSpeedFactor；冻土行者（森罗厨房 LivingEntityMixin）踩着雪和冰：1.1 + (1 − 摩擦) × 0.5。
+    /// getBlockSpeedFactor；身上的模组效果能替它说了算（`MobEffect::block_speed_factor`）。
     fn speed_factor(&self, w: &impl Blocks) -> f32 {
-        if self.vitals.has(crate::vitals::Effect::TundraStrider) {
-            let b = reg().block(self.block_on(w, 0.500_001));
-            if matches!(b.name, "snow" | "snow_block" | "powder_snow" | "packed_ice" | "ice" | "frosted_ice" | "blue_ice") {
-                return 1.1 + (1.0 - b.friction).max(0.0) * 0.5;
-            }
+        let own = crate::effect::behaviours(&self.vitals).find_map(|b| b.block_speed_factor(&|| self.block_on(w, 0.500_001)));
+        if let Some(k) = own {
+            return k;
         }
         let k = self.block_factor(w, |b| b.speed);
         // LivingEntity.getBlockSpeedFactor：lerp(movement_efficiency, k, 1)
@@ -614,7 +611,7 @@ impl Player {
         let r = reg();
         let id = self.in_block(w);
         // PostBlock.isLadder：杆子能爬
-        if r.tag(id, "climbable") || crate::tech::posts::is_post(id) || self.pk_on_climbable(w) {
+        if r.tag(id, "climbable") || crate::tech::posts::is_post(id) || self.ask_ext(false, |e| e.on_climbable(self, &DynBlocks(w))) {
             return true;
         }
         // FluidPipeBlockEntity.onEntityCollision：盖了脚手架的管道碰着就像梯子（applyLadderLogic）
@@ -643,10 +640,12 @@ impl Player {
         for y in lo.y..=hi.y {
             for z in lo.z..=hi.z {
                 for x in lo.x..=hi.x {
-                    out = match reg().block(w.block(x, y, z)).name {
+                    let id = w.block(x, y, z);
+                    out = match reg().block(id).name {
                         "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
-                        "sweet_berry_bush" | "pepper_leaves" => Some(DVec3::new(0.8, 0.75, 0.8)),
+                        "sweet_berry_bush" => Some(DVec3::new(0.8, 0.75, 0.8)),
                         "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
+                        _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(out),
                         _ => out,
                     };
                 }
@@ -656,19 +655,25 @@ impl Player {
     }
 
     /// 移动速度属性（含疾跑修饰）。
-    pub(crate) fn movement_speed_attribute(&self) -> f32 {
+    pub fn movement_speed_attribute(&self) -> f32 {
+        self.movement_speed_with(self.ask_ext(0.0, |e| e.speed_add()))
+    }
+
+    /// 同上，属性的基础值另加 `add`（扩展在自己手里算的时候用）。
+    pub fn movement_speed_with(&self, add: f32) -> f32 {
         // LivingEntity.tryAddFrost：冻着走得慢
+        let add = add - 0.05 * self.vitals.frost();
         // 迅捷：ADD_MULTIPLIED_TOTAL 每级 +20%
         let speed = self.vitals.amp(crate::vitals::Effect::Speed).map_or(1.0, |a| 1.0 + 0.2 * (a as f32 + 1.0));
         // 缓慢：ADD_MULTIPLIED_TOTAL 每级 −15%
         let speed = speed * self.vitals.amp(crate::vitals::Effect::Slowness).map_or(1.0, |a| (1.0 - 0.15 * (a as f32 + 1.0)).max(0.0));
         let more = (1.0 + self.speed_modifiers.iter().map(|m| m.1).sum::<f32>()).max(0.0);
-        let (add, times) = (self.pk_speed_add() - 0.05 * self.vitals.frost(), if self.sprinting { SPRINT_MULTIPLIER } else { 1.0 } * self.burden * more * speed);
+        let times = if self.sprinting { SPRINT_MULTIPLIER } else { 1.0 } * more * speed;
         if let Some(v) = self.vitals.attribute(attribute::Attribute::MovementSpeed, add as f64, times as f64) {
             return v as f32;
         }
-        let base = WALKING_SPEED - 0.05 * self.vitals.frost() + self.pk_speed_add();
-        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * self.burden * more * speed
+        let base = WALKING_SPEED + add;
+        (if self.sprinting { base * SPRINT_MULTIPLIER } else { base }) * more * speed
     }
 
     /// 换掉移动速度属性上这个 id 的修饰符；None 是去掉。
@@ -700,7 +705,7 @@ impl Player {
 
         self.riding = false;
         // Player.tick 开头：noPhysics = isSpectator()
-        self.pk.pinned = false;
+        self.pinned = false;
         // Entity.baseTick / ClientAvatarState.tick
         self.old_pos = self.pos;
         self.walk_dist_o = self.walk_dist;
@@ -726,8 +731,8 @@ impl Player {
         // Player.tick 末尾
         self.update_pose(w);
         self.move_wings();
-        // PlayerTickEvent.Post：ParCool 的动作处理
-        self.parkour_tick(w);
+        // PlayerTickEvent.Post
+        self.with_ext((), |e, p| e.tick(p, &DynBlocks(w)));
 
         self.smooth_view();
     }
@@ -809,13 +814,18 @@ impl Player {
         }
     }
 
-    /// 原版 Player.updatePlayerPose，加上按住趴下键时想要趴下。
+    /// 原版 Player.updatePlayerPose。
+    /// 强制趴着：扩展说的，或者他自己那边报来的。
+    pub fn crawls(&self) -> bool {
+        self.forced_crawl || self.ask_ext(false, |e| e.forced_crawl())
+    }
+
     /// 挤不下想要的姿势时：能潜行就潜行，否则趴下（原版一格高的空间里自动爬行）。
     fn update_pose(&mut self, w: &impl Blocks) {
         if !self.can_fit(w, Pose::Crawling) {
             return;
         }
-        let desired = if self.pk_forced_crawl() {
+        let desired = if self.crawls() {
             Pose::Crawling
         } else if self.flying {
             Pose::Standing
@@ -838,7 +848,7 @@ impl Player {
     }
 
     /// 原版 LocalPlayer.isMovingSlowly：潜行或趴着。
-    fn moving_slowly(&self) -> bool {
+    pub fn moving_slowly(&self) -> bool {
         self.crouching || self.pose == Pose::Crawling && !self.wet() && !self.in_swimmable()
     }
 
@@ -857,15 +867,12 @@ impl Player {
             && (self.keys.shift || !self.can_fit(w, Pose::Standing));
 
         // input.tick()
-        // 森罗厨房 FlatulenceEvent：有“胀气”时按下潜行往上蹿 0.75，冒云、放屁声
-        if keys.shift && !was_shift && self.vitals.has(crate::vitals::Effect::Flatulence) {
-            self.delta.y += 0.75;
-            self.puffs.push(("cloud", self.pos + DVec3::new(0.0, 0.25, 0.0), DVec3::splat(0.25), 10));
-            let k = self.vitals.rand();
-            self.sound("cookery.entity.fart", 1.0, 0.8 + k * 0.4, 0.0);
+        if keys.shift && !was_shift && !self.vitals.effects.is_empty() {
+            let own: Vec<_> = crate::effect::behaviours(&self.vitals).collect();
+            own.into_iter().for_each(|b| b.on_shift_pressed(self));
         }
         self.keys = keys;
-        self.pk_record_keys();
+        self.with_ext((), |e, p| e.input(p));
 
         let mut was_auto_jump = false;
         if self.auto_jump_time > 0 {
@@ -931,7 +938,7 @@ impl Player {
             }
         }
         // LocalPlayer.aiStep → tryToStartFallFlying：空中再按一下空格张开鞘翅
-        if self.keys.jump && !was_jumping && !just_toggled && !self.flying && self.gliding == 0 && self.can_glide() && !self.wet() && !self.on_climbable(w) && !self.pk_cancel_fall_flying() {
+        if self.keys.jump && !was_jumping && !just_toggled && !self.flying && self.gliding == 0 && self.can_glide() && !self.wet() && !self.on_climbable(w) && !self.ask_ext(false, |e| e.cancel_fall_flying()) {
             self.gliding = 1;
             self.sprinting = false;
         }
@@ -961,7 +968,7 @@ impl Player {
     }
 
     /// ClientInput.moveVector：(左, 前)，斜走时归一化。
-    fn move_vector(&self) -> DVec2 {
+    pub fn move_vector(&self) -> DVec2 {
         let v = DVec2::new(impulse(self.keys.left, self.keys.right) as f64, impulse(self.keys.forward, self.keys.backward) as f64);
         if v.length_squared() > 0.0 { v.normalize() } else { v }
     }
@@ -1065,18 +1072,23 @@ impl Player {
         dir * (len * to_square).min(1.0)
     }
 
+    /// 弹起来的声音和粒子。
+    fn spring(&mut self, s: &crate::behavior::Spring) {
+        self.sound(s.sound.0, s.sound.1, s.sound.2, s.sound.3);
+        self.sprung = s.particle;
+    }
+
     /// 原版 LivingEntity.jumpFromGround。
-    fn jump_from_ground(&mut self, w: &impl Blocks) {
-        if self.pk_cancel_jump() {
+    pub fn jump_from_ground(&mut self, w: &impl Blocks) {
+        if self.ask_ext(false, |e| e.cancel_jump()) {
             return;
         }
-        // 蹦床：站的这格或者脚下那格
-        let spring = [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find(|&id| crate::level::kind(id) == crate::level::Kind::Trampoline);
+        // 会弹的方块：站的这格或者脚下那格
+        let spring = crate::behavior::any().then(|| [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find_map(|id| crate::behavior::of_state(id)?.jump_factor(id))).flatten();
         let factor = match spring {
-            Some(id) => {
-                self.sound("furniture.block.trampoline.super_bounce", 1.0, 0.75, 0.1);
-                self.sprung = Some(true);
-                crate::furniture::spring_jump(id) as f32
+            Some(s) => {
+                self.spring(&s);
+                s.power as f32
             }
             None => self.block_factor(w, |b| b.jump),
         };
@@ -1093,7 +1105,7 @@ impl Player {
             self.delta.x += -(a.sin() as f64) * 0.2;
             self.delta.z += a.cos() as f64 * 0.2;
         }
-        self.pk_on_jump();
+        self.with_ext((), |e, p| e.on_jump(p));
     }
 
     /// LivingEntity.travelInFluid（NeoForge 26.3）：模组流体自己的移动，再水、岩浆；都不是（类型全默认的模组流体）就没有移动。
@@ -1131,7 +1143,7 @@ impl Player {
         // 在水里走得多快（water_movement_efficiency）：越大越像在地上，悬着只有一半
         let walk = if water { self.vitals.attribute(attribute::WATER_MOVEMENT_EFFICIENCY, 0.0, 1.0).map_or(0.0, |v| v as f32) } else { 0.0 };
         let walk = if self.on_ground { walk } else { walk * 0.5 };
-        let push = if water { 0.02 * self.pk_swim_speed() } else { 0.02 };
+        let push = if water { 0.02 * self.ask_ext(1.0, |e| e.swim_speed()) } else { 0.02 };
         self.move_relative(if walk > 0.0 { push + (self.speed - push) * walk } else { push }, input);
         self.do_move(w, self.delta, opts);
         let drag = 0.8f32 as f64;
@@ -1258,9 +1270,9 @@ impl Player {
 
     /// 原版 Entity.move（含 LocalPlayer.move 的自动跳跃和走路距离）。
     fn do_move(&mut self, w: &impl Blocks, delta: DVec3, opts: &Options) {
-        // EntityMixin.onMove：藏进方块时位置是定死的，不碰撞
-        if let Some(p) = self.pk_enforced() {
-            self.pk.pinned = true;
+        // 扩展把位置定死了：不碰撞
+        if let Some(p) = self.ask_ext(None, |e| e.forced_position()) {
+            self.pinned = true;
             self.pos = p;
             return;
         }
@@ -1317,25 +1329,21 @@ impl Player {
                     let pull = self.pull();
                     let under = self.block_on(w, 0.2f32 as f64);
                     let on = reg().block(under);
-                    let spring = below && -cur > pull && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let spring = (below && -cur > pull && !self.keys.shift).then(|| crate::behavior::of_state(under)?.bounce(under, fell)).flatten();
                     let bounce = if !below || -cur <= pull || self.keys.shift {
                         0.0
                     } else if on.is("SlimeBlock") {
                         1.0
                     } else if on.is("BedBlock") {
                         0.75
-                    } else if on.is("FdSafetyNetBlock") {
-                        0.6
                     } else {
                         0.0
                     };
-                    self.delta.y = if spring {
-                        // TrampolineBlock.applyPhysics
-                        self.delta.x *= 1.5;
-                        self.delta.z *= 1.5;
-                        self.sound("furniture.block.trampoline.bounce", 1.0, 0.9, 0.2);
-                        self.sprung = Some(false);
-                        crate::furniture::spring_bounce(under, fell)
+                    self.delta.y = if let Some(s) = spring {
+                        self.delta.x *= s.sideways;
+                        self.delta.z *= s.sideways;
+                        self.spring(&s);
+                        s.power
                     } else if bounce > 0.0 {
                         let part = movement.y / cur;
                         (part * pull - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce
@@ -1344,7 +1352,7 @@ impl Player {
                     };
                 }
             }
-            self.step_on_stove(w);
+            self.step_on(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1369,18 +1377,15 @@ impl Player {
         self.walk_dist += dx.hypot(dz) * 0.6;
     }
 
-    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-    fn step_on_stove(&mut self, w: &impl Blocks) {
-        if self.on_ground && !self.keys.shift {
-            let on = (self.pos - DVec3::Y * 0.2).floor();
-            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                let b = self.bbox();
-                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                }
-            }
+    /// 踩着模组方块（`Entity.move` 里的 `Block.stepOn`）。
+    fn step_on(&mut self, w: &impl Blocks) {
+        if !self.on_ground || !crate::behavior::any() {
+            return;
+        }
+        let on = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
+        let id = w.block(on.x, on.y, on.z);
+        if let Some(b) = crate::behavior::of_state(id) {
+            b.step_on(&mut crate::entity_inside::PlayerInside { p: self, w }, id, on);
         }
     }
 
@@ -1441,16 +1446,15 @@ impl Player {
         result
     }
 
-    /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
+    /// step_height 属性：0.6。
     pub fn step_height(&self) -> f32 {
-        let heels = if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 };
-        self.vitals.attribute(attribute::STEP_HEIGHT, heels as f64, 1.0).map_or(STEP_HEIGHT + heels, |v| v as f32)
+        self.vitals.attribute(attribute::STEP_HEIGHT, 0.0, 1.0).map_or(STEP_HEIGHT, |v| v as f32)
     }
 
     /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。
     fn maybe_back_off_from_edge(&self, w: &impl Blocks, delta: DVec3) -> DVec3 {
         let max_down = self.step_height() as f64;
-        if self.flying || delta.y > 0.0 || !(self.keys.shift || self.pk_cancel_edge()) || !self.is_above_ground(w, max_down) {
+        if self.flying || delta.y > 0.0 || !(self.keys.shift || self.ask_ext(false, |e| e.stay_on_edge())) || !self.is_above_ground(w, max_down) {
             return delta;
         }
         let (mut dx, mut dz) = (delta.x, delta.z);

@@ -21,6 +21,20 @@ impl Default for NetConfig {
     }
 }
 
+impl NetConfig {
+    /// 专用服务器用的：按这台机器的核数，2 到 4 个线程。
+    ///
+    /// 500 条 QUIC 连接时 2 个线程会忙满，收包的任务排不上，数据报在套接字的缓冲里溢出、延迟到半秒以上；
+    /// 4 个线程时好得多，机器本身忙的话仍会丢一些（数字在引入它的提交里）。闲着的线程不占 CPU。
+    pub fn server() -> Self {
+        Self::for_cores(std::thread::available_parallelism().map_or(2, |n| n.get()))
+    }
+
+    fn for_cores(cores: usize) -> Self {
+        NetConfig { threads: cores.clamp(2, 4) }
+    }
+}
+
 /// QUIC 的拥塞控制。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Congestion {
@@ -143,6 +157,8 @@ pub struct ServerConfig {
     pub ws: Option<WsBind>,
     /// 连接数上限（含内存通道的）。超过的在握手时得到 `Full`。
     pub max_connections: usize,
+    /// 一个地址（认过代理的）最多几条连接，超过的也得到 `Full`；None 不限。内存通道没有地址，不算。
+    pub max_connections_per_ip: Option<usize>,
     /// 同时在握手的上限，超过的直接断开。
     pub max_handshakes: usize,
     pub handshake_timeout: Duration,
@@ -157,6 +173,7 @@ impl ServerConfig {
             quic: None,
             ws: None,
             max_connections: 128,
+            max_connections_per_ip: None,
             max_handshakes: 64,
             handshake_timeout: Duration::from_secs(5),
         }
@@ -222,6 +239,15 @@ mod tests {
         for bad in ["", "1.2.3.4/33", "::/129", "a/8", "1.2.3.4/x"] {
             assert!(bad.parse::<IpRange>().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn server_threads_follow_the_cores() {
+        for (cores, threads) in [(1, 2), (2, 2), (3, 3), (4, 4), (64, 4)] {
+            assert_eq!(NetConfig::for_cores(cores).threads, threads, "{cores} 个核");
+        }
+        let here = std::thread::available_parallelism().unwrap().get();
+        assert_eq!(NetConfig::server().threads, NetConfig::for_cores(here).threads);
     }
 
     /// 用户 2026-12-26 定的。

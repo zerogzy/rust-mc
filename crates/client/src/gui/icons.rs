@@ -13,6 +13,7 @@ use world::visual::{BIG, qflag, visuals};
 use super::atlas::{Atlas, Rect};
 use super::raster::{Canvas, Texture, V};
 use crate::blockitem;
+use crate::inventory::Stack;
 
 const L0: Vec3 = Vec3::new(-0.933_439, -0.262_695, -0.244_300);
 const L1: Vec3 = Vec3::new(-0.103_571, -0.976_607, 0.188_446);
@@ -78,23 +79,26 @@ impl Icons {
         self.cached(id as u64 | (alt as u64) << 16, scale, atlas, &|me: &Self, s| me.render(id, alt, s))
     }
 
-    /// 精妙背包：颜色、储罐每个背包不一样，按样子单独存一格。
-    pub fn backpack(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
-        let l = super::pack_look(tag);
-        let tanks = l.tanks.map(|t| t.map_or(0u64, |(f, r)| 1 + f as u64 * 16 + (r * 10.0) as u64));
-        // 正面展示的东西：(编号, 转, 挪) 混成 19 位
-        let shown = l.shown.map_or(0u64, |(s, r, z)| {
-            let h = (s.id as u64 ^ (s.tag as u64).wrapping_mul(0x9E37_79B9)).wrapping_mul(31).wrapping_add(r as u64 * 33 + (z as i64 + 16) as u64);
-            (h ^ h >> 19 ^ h >> 38) & 0x7FFFF | 1
-        });
-        let key = id as u64 | (tag as u64 >> 20) << 16 | (tanks[0] | tanks[1] << 8) << 28 | shown << 44 | 1 << 63;
-        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(id, tag, false) {
-            Some(p) => me.render_look(&p, s),
-            None => Canvas::new(s, s).px,
+    /// 模组按内容选模型的（规格 mod-item-models）：按选出来的样子单独存一格。
+    pub fn modded(&mut self, s: &Stack, look: &modapi::client::item_model::ItemLook, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        s.id.hash(&mut h);
+        for p in &look.parts {
+            (p.model, p.tints, p.fill.to_bits()).hash(&mut h);
+        }
+        look.tints.hash(&mut h);
+        for (s, m) in &look.shown {
+            (s.id, s.tag, s.comps, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+        }
+        let s = *s;
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
+            Some(p) => me.render_look(&p, n),
+            None => Canvas::new(n, n).px,
         })
     }
 
-    /// 森罗烧烤调料瓶（每层按调料染色）、串盘（带盘里的串）：样子由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
+    /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
     pub fn tagged(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
         let key = id as u64 | (tag as u64) << 16 | 1 << 62;
         self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(id, tag, false) {
@@ -142,7 +146,7 @@ impl Icons {
     /// 把物品画进 s×s 的图。
     fn render(&self, id: BlockId, alt: u32, s: u32) -> Vec<u8> {
         let Some(look) = (if alt > 0 { visuals().alts.get(alt as usize - 1) } else { visuals().item(id) }) else { return Canvas::new(s, s).px };
-        self.render_look(&blockitem::Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() }, s)
+        self.render_look(&blockitem::Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() }, s)
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
@@ -152,9 +156,9 @@ impl Icons {
         if !look.flat.is_empty() {
             for &(layer, tint) in &look.flat {
                 let Some(t) = self.texture(layer) else { continue };
-                // 记号色换成这件东西自己的颜色（森罗酒馆特调鸡尾酒）
+                // 记号色换成这件东西自己的颜色
                 let tint = match p.colors {
-                    Some([c, _]) if tint & 0xFF_FFFF == world::backpack::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
+                    Some([c, _]) if tint & 0xFF_FFFF == world::visual::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
                     _ => tint,
                 };
                 let c = [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0);
@@ -165,15 +169,14 @@ impl Icons {
         }
         let slot = Mat4::from_translation(Vec3::new(sf / 2.0, sf / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(sf, -sf, sf));
         let m = slot * blockitem::display(&look.gui, false);
-        let mut mats = vec![m, m * p.shown.map_or(Mat4::IDENTITY, |s| s.2)];
-        mats.extend(p.parts.iter().map(|x| m * x.1));
+        let mut mats = vec![m];
+        mats.extend(p.shown.iter().map(|x| m * x.2));
         let nms: Vec<glam::Mat3> = mats.iter().map(|m| glam::Mat3::from_mat4(*m).inverse().transpose()).collect();
-        let parts = p.parts.iter().enumerate().flat_map(|(i, x)| blockitem::quads(x.0).map(move |q| (q, None, 2 + i)));
         let mut glass = Vec::new();
         let fluids: Vec<world::visual::Quad> = p.fluids.iter().flat_map(|&(f, r, t)| blockitem::quads(f).map(move |q| blockitem::fill(q, r, t))).collect();
-        let shown = p.shown.iter().flat_map(|s| blockitem::quads(s.0).map(move |q| (q, s.1, 1)));
-        let base: Vec<world::visual::Quad> = if !p.own.is_empty() { p.own.clone() } else { blockitem::quads(look).map(|q| if p.spice.is_empty() { *q } else { crate::grilling::spice_quad(q, &p.spice) }).collect() };
-        for (q, colors, k) in base.iter().map(|q| (q, p.colors, 0)).chain(fluids.iter().map(|q| (q, None, 0))).chain(shown).chain(parts) {
+        let shown = p.shown.iter().enumerate().flat_map(|(i, s)| blockitem::quads(s.0).map(move |q| (q, s.1, 1 + i)));
+        let base: Vec<world::visual::Quad> = if !p.own.is_empty() { p.own.clone() } else { blockitem::quads(look).map(|q| if p.spice.is_empty() { *q } else { blockitem::marked(q, &p.spice) }).collect() };
+        for (q, colors, k) in base.iter().map(|q| (q, p.colors, 0)).chain(fluids.iter().map(|q| (q, None, 0))).chain(shown) {
             let (m, nm) = (mats[k], nms[k]);
             // 观察者在 +Z 一侧；屏幕 y 向下，所以这里的 y 已经翻过了
             let facing = (nm * Vec3::from(q.normal())).normalize_or_zero();

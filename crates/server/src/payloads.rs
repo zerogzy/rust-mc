@@ -1,13 +1,9 @@
-//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的、引擎自己的枪和轻松建造的动作，
-//! 一起登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
+//! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的，
+//! 登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
 
-use crate::building::{self, BuildAct, BuildPayload, RevertedPayload};
 use crate::stack;
-use game::curio::COUNT;
-use game::effortless::Reverted;
-use game::guns::GunAct;
+use crate::sync::inventory::MAX_EXTRA;
 use game::menu::{UiAct, UiOut};
-use glam::DVec3;
 use protocol::codec::of;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{
@@ -19,16 +15,6 @@ use sim::hooks::{Hooks, PayloadFlow, PayloadValue};
 use sim::level::Level;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
-
-/// 一次开火最多几发。现在最多的霰弹枪是 8 发。
-const MAX_PELLETS: usize = 64;
-
-/// 枪的动作（`pointblank:gun_act`）。
-pub struct GunPayload(pub GunAct);
-
-impl CustomPacketPayload for GunPayload {
-    const ID: &'static str = "pointblank:gun_act";
-}
 
 /// 界面的动作最多多少字节（openspec 变更 net-screens D2）。
 const MAX_UI: usize = 32 << 10;
@@ -56,28 +42,24 @@ impl CustomPacketPayload for OutPayload {
     const ID: &'static str = "rmc:ui_out";
 }
 
-/// 饰品栏每格藏不藏起来。
-struct HiddenPayload([bool; COUNT]);
+/// 模组加的格子各自藏不藏起来，照格子表的次序。
+struct HiddenPayload(Vec<bool>);
 
 impl CustomPacketPayload for HiddenPayload {
-    const ID: &'static str = "rmc:curios_hidden";
+    const ID: &'static str = "rmc:extra_hidden";
 }
 
 /// 引擎自己发给客户端的，由客户端写进它的副本。
 pub enum Down {
     Out(Vec<UiOut>),
-    Hidden([bool; COUNT]),
-    /// 轻松建造撤销、重做的结果。
-    Reverted(Reverted),
+    Hidden(Vec<bool>),
 }
 
 /// 收到的一条，和动作排在一条队里办。
 pub(crate) enum Got {
     /// 模组的：第几种，内容。
     Mod(usize, PayloadValue),
-    Gun(GunAct),
     Ui(UiAct),
-    Build(BuildPayload),
 }
 
 /// 收包时处理器拿到的对象：先记下来，和别的包按到的先后排。
@@ -99,10 +81,9 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
     let done = NetworkRegistry::setup_client(
         |e| register(e, hooks),
         |e| {
-            let (hidden, reverted) = (down.clone(), down.clone());
+            let hidden = down.clone();
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
-            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0), ctx));
-            e.register(move |p: &RevertedPayload, ctx| reverted(Down::Reverted(p.0.clone()), ctx));
+            e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
                 let hooks = hooks.clone();
                 e.register_raw(t.name.as_str(), Arc::new(move |v, _| hooks.handle_client_payload(kind, v)));
@@ -113,8 +94,6 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
 }
 
 fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
-    // 没装枪的一端照样能连，只是开不了枪
-    e.registrar("pointblank", "1").optional().play_to_server(of(write_gun, read_gun), |p: &GunPayload, ctx| put(ctx, Got::Gun(p.0.clone())));
     e.registrar("rmc", "1")
         .optional()
         .play_to_server(of(write_ui, read_ui), |p: &UiPayload, ctx| put(ctx, Got::Ui(p.0.clone())))
@@ -125,20 +104,18 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
         .play_to_client(of(write_out, read_out))
         .play_to_client(of(
             |o, p: &HiddenPayload| {
+                o.write_var_int(p.0.len() as i32);
                 p.0.iter().for_each(|h| o.write_bool(*h));
                 Ok(())
             },
             |i| {
-                let mut all = [false; COUNT];
-                for h in &mut all {
-                    *h = i.read_bool()?;
+                let n = i.read_var_int()?;
+                if !(0..=MAX_EXTRA as i32).contains(&n) {
+                    return Err(CodecError(format!("模组加的格子有 {n} 个，最多 {MAX_EXTRA}")));
                 }
-                Ok(HiddenPayload(all))
+                (0..n).map(|_| i.read_bool()).collect::<Result<_, _>>().map(HiddenPayload)
             },
         ));
-    let building = e.registrar("effortless", "1").optional();
-    building.play_to_server(of(building::write, building::read), |p: &BuildPayload, ctx| put(ctx, Got::Build(p.clone())));
-    building.play_to_client(of(building::write_reverted, building::read_reverted));
     // 编解码在 `Hooks` 里，登记表比它活得久，所以各拿一份 `Arc`
     for (kind, t) in hooks.payload_types().iter().enumerate() {
         let mut r = e.registrar(t.name.namespace(), &t.version);
@@ -170,16 +147,10 @@ pub fn send(connection: &ConnectionHandle, hooks: &Hooks, kind: usize, value: Pa
     }
 }
 
-/// 客户端：把枪的动作报给服务器。
-pub fn send_gun(connection: &ConnectionHandle, act: GunAct) {
-    let _ = connection.send_payloads_filtered(GunPayload(act));
-}
-
-/// 客户端：把界面的动作报给服务器。没有对应消息的（精妙背包的界面）不发。物品里面装的东西不带。
+/// 客户端：把界面的动作报给服务器。物品里面装的东西不带。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
         UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.map_or(ItemStack::EMPTY, |s| stack::plain(&s)))),
-        UiAct::Pack(_) => Ok(()),
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }
@@ -196,7 +167,7 @@ pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
     let _ = connection.send_payloads_filtered(OutPayload(out));
 }
 
-pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: [bool; COUNT]) {
+pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
     let _ = connection.send_payloads_filtered(HiddenPayload(hidden));
 }
 
@@ -217,32 +188,24 @@ fn read_ui(i: &mut ByteReader) -> Result<UiPayload, CodecError> {
     serde_json::from_slice(i.read_bytes(n)?).map(UiPayload).map_err(|e| CodecError(format!("界面的动作：{e}")))
 }
 
-/// [`UiOut`] 在网络上的样子。换升级卡的结果只有精妙背包的界面有，它还不走网络。
+/// [`UiOut`] 在网络上的样子。
 #[derive(Serialize, Deserialize)]
 enum Out {
     Sound(String, f32, bool),
     Ghost(u32),
     Say(String),
-    /// 没寄成的原因；None = 寄成了。
-    Mail(Option<String>),
     Swing,
-    Switched(String, Vec<u8>),
 }
 
 fn write_out(o: &mut FriendlyByteBuf, p: &OutPayload) -> Result<(), CodecError> {
     let list: Vec<Out> = p
         .0
         .iter()
-        .filter_map(|x| {
-            Some(match x {
-                UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
-                UiOut::Ghost(id) => Out::Ghost(*id),
-                UiOut::Say(k) => Out::Say(k.to_string()),
-                UiOut::Mail(r) => Out::Mail(r.err().map(str::to_string)),
-                UiOut::Swing => Out::Swing,
-                UiOut::Switched(k, s) => Out::Switched(k.to_string(), stack::encode(&stack::plain(s))),
-                UiOut::Upgrade(_) => return None,
-            })
+        .map(|x| match x {
+            UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
+            UiOut::Ghost(id) => Out::Ghost(*id),
+            UiOut::Say(k) => Out::Say(k.to_string()),
+            UiOut::Swing => Out::Swing,
         })
         .collect();
     o.write_bytes(&serde_json::to_vec(&list).map_err(|e| CodecError(e.to_string()))?);
@@ -256,9 +219,7 @@ fn read_out(i: &mut ByteReader) -> Result<OutPayload, CodecError> {
             Out::Sound(name, volume, vary) => UiOut::Sound { name: word(name), volume, vary },
             Out::Ghost(id) => UiOut::Ghost(id),
             Out::Say(k) => UiOut::Say(word(k)),
-            Out::Mail(r) => UiOut::Mail(r.map_or(Ok(()), |k| Err(word(k)))),
             Out::Swing => UiOut::Swing,
-            Out::Switched(k, s) => UiOut::Switched(word(k), stack::read_plain(&mut ByteReader::new(&s))?),
         })
     };
     list.into_iter().map(one).collect::<Result<_, _>>().map(OutPayload)
@@ -279,119 +240,9 @@ fn word(s: String) -> &'static str {
     w
 }
 
-/// 客户端：把轻松建造的一批、撤销、重做报给服务器，带着现在的朝向。
-pub fn send_build(connection: &ConnectionHandle, act: BuildAct, y_rot: f32, x_rot: f32) {
-    let _ = connection.send_payloads_filtered(BuildPayload { y_rot, x_rot, act });
-}
-
-fn put_vec(o: &mut FriendlyByteBuf, v: DVec3) {
-    v.to_array().into_iter().for_each(|x| o.write_double(x));
-}
-
-fn number(i: &mut ByteReader) -> Result<f64, CodecError> {
-    let x = i.read_double()?;
-    if x.is_finite() { Ok(x) } else { Err(CodecError::new("不是有限数")) }
-}
-
-fn vec(i: &mut ByteReader) -> Result<DVec3, CodecError> {
-    Ok(DVec3::new(number(i)?, number(i)?, number(i)?))
-}
-
-fn write_gun(o: &mut FriendlyByteBuf, p: &GunPayload) -> Result<(), CodecError> {
-    match &p.0 {
-        GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen } => {
-            o.write_byte(0);
-            o.write_bool(*off);
-            o.write_bool(*aiming);
-            put_vec(o, *eye);
-            put_vec(o, *muzzle);
-            o.write_count(dirs.len())?;
-            dirs.iter().for_each(|d| put_vec(o, *d));
-            o.write_bool(target.is_some());
-            if let Some(id) = target {
-                o.write_int(*id as i32);
-            }
-            o.write_double(*seen);
-        }
-        GunAct::Load { off, count } => {
-            o.write_byte(1);
-            o.write_bool(*off);
-            o.write_var_int(*count as i32);
-        }
-        GunAct::NextMode => o.write_byte(2),
-        GunAct::NextScope => o.write_byte(3),
-        GunAct::Throw { eye, dir } => {
-            o.write_byte(4);
-            put_vec(o, *eye);
-            put_vec(o, *dir);
-        }
-        GunAct::Holster { slot } => {
-            o.write_byte(5);
-            o.write_var_int(*slot as i32);
-        }
-        GunAct::Hold { aiming, busy } => {
-            o.write_byte(6);
-            o.write_bool(*aiming);
-            o.write_bool(*busy);
-        }
-    }
-    Ok(())
-}
-
-fn read_gun(i: &mut ByteReader) -> Result<GunPayload, CodecError> {
-    Ok(GunPayload(match i.read_byte()? {
-        0 => {
-            let (off, aiming, eye, muzzle) = (i.read_bool()?, i.read_bool()?, vec(i)?, vec(i)?);
-            let n = i.read_count_max(MAX_PELLETS)?;
-            let dirs = (0..n).map(|_| vec(i)).collect::<Result<_, _>>()?;
-            let target = if i.read_bool()? { Some(i.read_int()? as u32) } else { None };
-            GunAct::Fire { off, aiming, eye, muzzle, dirs, target, seen: number(i)? }
-        }
-        1 => GunAct::Load { off: i.read_bool()?, count: i.read_var_int()?.max(0) as u32 },
-        2 => GunAct::NextMode,
-        3 => GunAct::NextScope,
-        4 => GunAct::Throw { eye: vec(i)?, dir: vec(i)? },
-        5 => GunAct::Holster { slot: usize::try_from(i.read_var_int()?).map_err(|_| CodecError::new("格子是负的"))? },
-        6 => GunAct::Hold { aiming: i.read_bool()?, busy: i.read_bool()? },
-        n => return Err(CodecError(format!("没有编号是 {n} 的枪的动作"))),
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn fire(eye: DVec3, dirs: usize, seen: f64) -> GunAct {
-        GunAct::Fire { off: true, aiming: false, eye, muzzle: DVec3::ONE, dirs: vec![DVec3::Z; dirs], target: Some(u32::MAX), seen }
-    }
-
-    fn there_and_back(a: GunAct) -> Result<GunAct, CodecError> {
-        let mut out = FriendlyByteBuf::new();
-        write_gun(&mut out, &GunPayload(a))?;
-        let bytes = out.into_vec();
-        let mut input = ByteReader::new(&bytes);
-        let back = read_gun(&mut input)?;
-        assert_eq!(input.remaining(), 0, "读完了");
-        Ok(back.0)
-    }
-
-    // mod-payloads / 枪的动作走消息 / 联机开火（带着的画面时刻和客户端发的相同）
-    #[test]
-    fn 动作来回一样() {
-        let all = [
-            fire(DVec3::new(-1.5, 70.62, 3e7), 8, 1234.375),
-            GunAct::Load { off: true, count: 30 },
-            GunAct::NextMode,
-            GunAct::NextScope,
-            GunAct::Throw { eye: DVec3::X, dir: DVec3::Y },
-            GunAct::Holster { slot: 2 },
-            GunAct::Hold { aiming: true, busy: false },
-        ];
-        for a in all {
-            let back = there_and_back(a.clone()).unwrap_or_else(|e| panic!("{a:?}：{}", e.0));
-            assert_eq!(format!("{back:?}"), format!("{a:?}"));
-        }
-    }
 
     fn ui_there_and_back(a: UiAct) -> Result<UiAct, CodecError> {
         let mut out = FriendlyByteBuf::new();
@@ -412,20 +263,17 @@ mod tests {
         use sim::tech::mek::{Trans, io::GuiAct};
         let p = IVec3::new(-30_000_000, -64, 7);
         let all = [
-            UiAct::Home(Do::Toggle(p)),
-            UiAct::Home(Do::Mail(p, IVec3::ONE, "给\"你\"\n§a".into())),
-            UiAct::Home(Do::Paint(p, vec![0, 255, 7])),
+            UiAct::Home(Do::IeMixer(p, true)),
+            UiAct::Home(Do::IeSorterTag(p, 2, "给\"你\"\n§a".into())),
             UiAct::Home(Do::IeRs(p, 70_000, Some((3, -1)))),
             UiAct::Home(Do::IeCircuit(p, Some(Instr { op: 1, out: 2, ins: vec![3, 4] }), String::new())),
             UiAct::Home(Do::DerrickGrid(p, vec![(-1, 2), (24, 3)])),
             UiAct::Home(Do::Mek(p, GuiAct::Batch(None, 4))),
             UiAct::Home(Do::Mek(p, GuiAct::Side(Trans::Heat, 5, 2))),
-            UiAct::GunPart { path: "/a".into(), at: None, shift: true },
-            UiAct::GunPrint { pos: p, recipe: 9 },
             UiAct::Projector { off: true, settings: Default::default() },
             UiAct::CreativeClear,
             UiAct::View { creative: false, worn: true },
-            UiAct::HotMerge(-999),
+            UiAct::ClosePage,
         ];
         for a in all {
             let back = ui_there_and_back(a.clone()).unwrap_or_else(|e| panic!("{a:?}：{}", e.0));
@@ -437,28 +285,15 @@ mod tests {
     // net-screens / 结果发回界面
     #[test]
     fn 界面的结果来回一样() {
-        let card = sim::item::Stack::named("diamond", 3).unwrap();
         let all = vec![
             UiOut::Sound { name: "ui.button.click", volume: 0.5, vary: true },
             UiOut::Ghost(u32::MAX),
             UiOut::Say("某句提示"),
-            UiOut::Mail(Ok(())),
-            UiOut::Mail(Err("")),
             UiOut::Swing,
-            UiOut::Switched("某个键", card),
         ];
         let mut out = FriendlyByteBuf::new();
         write_out(&mut out, &OutPayload(all.clone())).unwrap();
         let bytes = out.into_vec();
         assert_eq!(read_out(&mut ByteReader::new(&bytes)).unwrap().0, all);
-    }
-
-    // mod-payloads / 枪的动作走消息（不是有限数的坐标、方向太多的断开）
-    #[test]
-    fn 不对的读不出来() {
-        assert!(there_and_back(fire(DVec3::new(f64::NAN, 0.0, 0.0), 1, 0.0)).is_err());
-        assert!(there_and_back(fire(DVec3::ZERO, 1, f64::INFINITY)).is_err());
-        assert!(there_and_back(fire(DVec3::ZERO, MAX_PELLETS, 0.0)).is_ok());
-        assert!(there_and_back(fire(DVec3::ZERO, MAX_PELLETS + 1, 0.0)).is_err());
     }
 }

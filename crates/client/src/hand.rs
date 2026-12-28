@@ -80,8 +80,8 @@ pub struct Hands {
     pub height_o: f32,
     /// 手上画的物品（换物品时等手落到底才换）。
     pub shown: Option<BlockId>,
-    /// 手上那件的 tag（背包的颜色、储罐）。
-    pub shown_tag: u32,
+    /// 手上那一叠（按内容选模型的要看它），和 `shown` 是同一种。
+    pub shown_stack: Option<sim::item::Stack>,
     /// Player.itemSwapTicker。
     pub swap_ticker: u32,
     pub x_bob: f32,
@@ -93,15 +93,15 @@ pub struct Hands {
     pub eating: Option<(u32, u32)>,
     /// 正举着望远镜看（第一人称不画望远镜）。
     pub scoping: bool,
-    /// 森罗烧烤：右手正在摇调料瓶，摇了几刻（SeasoningFirstPersonAnimation）。
-    pub shake: Option<u32>,
-    /// 森罗酒馆：摇雪克杯摇了几刻（ShakerExtensions.applyForgeHandTransform）。
-    pub shaker: Option<u32>,
-    /// 燃烧瓶蓄了几刻（UseAnim.SPEAR）。
-    pub spear: Option<u32>,
 }
 
 impl Hands {
+    /// 手上那件画成什么样。`shown` 被直接改过（测试）时按没有附加内容的画。
+    fn paint(&self, id: BlockId) -> Option<crate::blockitem::Paint> {
+        let s = self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1));
+        crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand)
+    }
+
     /// 玩家换了不同种物品（Player.tick 里 !isSameItem）或挥空 / 停止挖掘：重置换物计时。
     pub fn reset_swap(&mut self) {
         self.swap_ticker = 0;
@@ -113,7 +113,8 @@ impl Hands {
     }
 
     /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
-    pub fn tick(&mut self, p: &Player, held: Option<BlockId>, tag: u32) {
+    pub fn tick(&mut self, p: &Player, stack: Option<sim::item::Stack>) {
+        let held = stack.map(|s| s.id);
         // LocalPlayer.aiStep：视角滞后
         self.x_bob_o = self.x_bob;
         self.y_bob_o = self.y_bob;
@@ -134,7 +135,7 @@ impl Hands {
             self.shown = held;
         }
         if self.shown == held {
-            self.shown_tag = tag;
+            self.shown_stack = stack;
         }
     }
 
@@ -206,7 +207,7 @@ impl Hands {
         };
         match self.shown {
             None => arm(out, &reach(m), 1.0, &to_world, light, &self.look),
-            Some(id) if let Some(h) = map.filter(|h| h.id == id) => {
+            Some(id) if let Some(h) = map.filter(|h| h.stack.id == id) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
                 if h.both {
@@ -228,54 +229,12 @@ impl Hands {
                     m *= Mat4::from_translation(Vec3::new(-0.5 * xs, 0.4 * (s * pi * 2.0).sin() - 0.3 * xs, -0.3 * zs));
                     m *= Mat4::from_rotation_x(deg(xs * -45.0)) * Mat4::from_rotation_y(deg(xs * -30.0));
                 }
-                if h.pocket {
-                    crate::cc_hand::in_hand(out, h.gui, h.lv, h.tag, m, &to_world);
-                } else {
-                    h.maps.in_hand(out, h.gui, h.seen, h.tag, m, &to_world, light);
+                match h.picture {
+                    Some(p) => h.maps.picture(out, h.gui, p, &h.stack, h.time, m, &to_world),
+                    None => h.maps.in_hand(out, h.gui, h.seen, h.stack.tag, m, &to_world, light),
                 }
             }
             Some(id) => {
-                // SeasoningFirstPersonAnimation：摇调料瓶，整个换掉原版的拿法
-                if let Some(used) = self.shake {
-                    let wave = ((used as f32 + pt) * 1.8).sin();
-                    let arc = 1.0;
-                    m *= Mat4::from_translation(Vec3::new(i * (0.5 + wave * 0.08), -0.41 + arc * 0.1, -0.82));
-                    m *= Mat4::from_rotation_x(deg(-28.0 + arc * 42.0));
-                    m *= Mat4::from_rotation_y(deg(180.0 + i * wave * 18.0));
-                    m *= Mat4::from_rotation_z(deg(i * (22.0 + wave * 25.0)));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
-                // ItemInHandRenderer 的 SPEAR：举起来往后拉，蓄满 10 刻抖一抖
-                if let Some(used) = self.spear {
-                    m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52, -0.72));
-                    m *= Mat4::from_translation(Vec3::new(i * -0.5, 0.7, 0.1));
-                    m *= Mat4::from_rotation_x(deg(-55.0)) * Mat4::from_rotation_y(deg(i * 35.3)) * Mat4::from_rotation_z(deg(i * -9.785));
-                    let f8 = used as f32 + pt - 1.0;
-                    let f12 = (f8 / 10.0).min(1.0);
-                    if f12 > 0.1 {
-                        let f20 = ((f8 - 0.1) * 1.3).sin() * (f12 - 0.1);
-                        m *= Mat4::from_translation(Vec3::new(0.0, f20 * 0.004, 0.0));
-                    }
-                    m *= Mat4::from_translation(Vec3::new(0.0, 0.0, f12 * 0.2)) * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + f12 * 0.2));
-                    m *= Mat4::from_rotation_y(deg(-i * 45.0));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
-                // 森罗酒馆 ShakerExtensions.applyForgeHandTransform：顶替拿东西的摆法，上下晃
-                if let Some(used) = self.shaker {
-                    let o = ((used as f32 + pt) * 1.5).sin() * 0.25;
-                    m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - o * 0.6, -0.72));
-                    m *= Mat4::from_rotation_x(deg(15.0));
-                    let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
                 if let Some((left, total)) = self.eating {
                     // applyEatTransform：送到嘴边，一上一下
                     let t = left as f32 - pt + 1.0;
@@ -299,22 +258,17 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg((s * pi).sin() * -80.0));
                     m *= Mat4::from_rotation_y(deg(i * -45.0));
                 }
-                if crate::warborn::is_binocular(id) {
-                    // BinocularRenderer：举着看的时候第一人称不画
-                    if self.scoping {
-                        return;
-                    }
-                    let left = i < 0.0;
-                    let at = to_world * m * crate::warborn::display(if left { "firstperson_lefthand" } else { "firstperson_righthand" }, left);
-                    verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
+                // 举着看的时候第一人称不画
+                if self.scoping && ::game::wear::is_spyglass(id) {
                     return;
                 }
-                if crate::guns::view::is_solid(id) {
-                    let at = to_world * m * crate::guns::view::display(id, "firstperson_righthand", false);
-                    verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
+                if crate::modmodels::is_solid(id) {
+                    let stack = sim::item::Stack::new(id, 1);
+                    let at = to_world * m * crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::FirstPersonRightHand);
+                    verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
-                let Some(look) = crate::blockitem::paint_at(id, self.shown_tag, false, crate::blockitem::At::Hand) else { return };
+                let Some(look) = self.paint(id) else { return };
                 m *= crate::blockitem::display(&look.first[0], false);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }
@@ -322,15 +276,14 @@ impl Hands {
     }
 }
 
-/// 手里拿着的地图，画它要用的东西。
+/// 手里拿着的地图（或者模组的、拿法一样的东西），画它要用的。
 pub struct HeldMap<'a> {
-    pub id: BlockId,
-    pub tag: u32,
+    pub stack: sim::item::Stack,
     /// 副手空着：两只手捧着。
     pub both: bool,
-    /// CC 口袋电脑（ItemMapLikeRenderer，拿法和地图一样）。
-    pub pocket: bool,
-    pub lv: &'a sim::level::Level,
+    /// 画面由模组给（[`modapi::client::map_like`]）。
+    pub picture: Option<&'a dyn modapi::client::map_like::MapLikeItem>,
+    pub time: u64,
     pub gui: &'a mut crate::gui::Gui,
     pub maps: &'a mut crate::things::Maps,
     pub seen: &'a crate::replica::maps::Pictures,

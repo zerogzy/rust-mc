@@ -11,13 +11,14 @@ pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
 pub mod icons;
-pub mod jei;
 pub mod menu;
 pub mod modes;
 pub mod modgfx;
 pub mod modscreen;
 pub mod modui;
+pub mod overlay;
 pub mod preview;
+mod item_preview;
 pub mod raster;
 pub mod recipe_book;
 pub mod screen;
@@ -59,6 +60,47 @@ mod lang_key_tests {
     }
 }
 
+/// 耐久条（`GuiGraphics.itemBar`、`Item.isBarVisible`）：有耐久、掉过耐久的才画。
+fn item_bar(cv: &mut Canvas, s: &Stack, x: f32, y: f32) {
+    if !s.damaged() {
+        return;
+    }
+    let left = 1.0 - s.damage as f32 / s.durability() as f32;
+    let w = (left * 13.0).round();
+    // hsv(left / 3, 1, 1)：绿 → 黄 → 红
+    let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
+    cv.fill(x + 2.0, y + 13.0, x + 15.0, y + 15.0, 0xFF00_0000);
+    cv.fill(x + 2.0, y + 13.0, x + 2.0 + w, y + 14.0, 0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8);
+}
+
+#[cfg(test)]
+mod item_bar_tests {
+    use super::*;
+
+    fn worn(name: &str, damage: u16) -> Stack {
+        Stack { damage, ..Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")) }
+    }
+
+    fn drawn(s: &Stack) -> usize {
+        let mut cv = Canvas::new(1.0, Rect::default());
+        item_bar(&mut cv, s, 0.0, 0.0);
+        cv.verts.len()
+    }
+
+    /// 没有耐久的物品带着 `damage`（酒的等级就记在那里）：不画条，提示里也没有耐久那一行。
+    #[test]
+    fn only_items_with_durability() {
+        assert_eq!((worn("stone", 6).durability(), worn("iron_pickaxe", 0).durability()), (0, 250), "前提：一个没有耐久，一个有");
+        assert_eq!(drawn(&worn("stone", 6)), 0);
+        assert_eq!(drawn(&worn("iron_pickaxe", 0)), 0, "没掉过耐久");
+        assert!(drawn(&worn("iron_pickaxe", 6)) > 0);
+        let gui = Gui::new(None, None, "zh_cn");
+        let lines = |s: Stack| screen::stack_lines(&gui, &s).len();
+        assert_eq!(lines(worn("stone", 6)), lines(worn("stone", 0)));
+        assert_eq!(lines(worn("iron_pickaxe", 6)), lines(worn("iron_pickaxe", 0)) + 1);
+    }
+}
+
 pub struct Gui {
     pub atlas: Atlas,
     pub font: font::Font,
@@ -70,8 +112,6 @@ pub struct Gui {
     server_icons: HashMap<u64, Option<Rect>>,
     /// 选择界面里各个资源包的图标。
     pack_icons: HashMap<String, Rect>,
-    /// CC 平滑字体画好的字（字、GUI 缩放）。
-    pub cc_glyphs: HashMap<(char, u32), Option<crate::home::cc::Glyph>>,
     lang: Arc<HashMap<String, String>>,
     /// Hud.toolHighlightTimer 和上一刻手上的物品。
     tool_timer: i32,
@@ -96,13 +136,11 @@ pub struct Gui {
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
     pub screen: Option<screen::Screen>,
-    /// 改枪、打印机的界面。
-    pub page: Option<crate::guns::ui::Page>,
+    /// 家具、手册这些老模组的界面。
+    pub page: Option<crate::page::Page>,
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
-    /// 物品列表和配方查看；画的时候暂时拿出去。
-    pub jei: Option<jei::Jei>,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -132,6 +170,10 @@ pub struct Gui {
     pub mod_mouse_held: Option<u8>,
     /// 这次滚轮内置界面用掉没有（滚轮的之后事件用，mod-client-events D4）。
     pub wheel_used: bool,
+    /// 模组画的地图物品放在图集哪。
+    pub maps: crate::things::Maps,
+    /// 模组画的立体预览（[`item_preview`]）：控件的名字 → 边长、在图集里的位置。
+    pub previews: std::collections::HashMap<String, (u32, atlas::Rect)>,
 }
 
 /// 语言文件里旧名字的键换成新名字、不用的去掉（`DeprecatedTranslationsInfo.applyToMap`）；`info` 是 jar 里的 `deprecated.json`。
@@ -170,7 +212,6 @@ impl Gui {
             sprites: HashMap::new(),
             server_icons: HashMap::new(),
             pack_icons: HashMap::new(),
-            cc_glyphs: HashMap::new(),
             lang: Default::default(),
             max_scale: 0,
             tool_timer: 0,
@@ -190,7 +231,6 @@ impl Gui {
             shift: false,
             ctrl: false,
             screen: None,
-            jei: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
             scale: 1,
@@ -206,6 +246,8 @@ impl Gui {
             mod_hooks: None,
             mod_mouse_held: None,
             wheel_used: false,
+            maps: Default::default(),
+            previews: Default::default(),
         };
         g.load_lang(lang);
         g
@@ -236,41 +278,18 @@ impl Gui {
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for &(name, _, zh, en) in world::guns::ITEMS {
-            lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
-        }
-        for (name, zh, en) in world::farm::NAMES {
-            lang.insert(format!("block.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
-        }
-        for &(name, zh, en) in world::furniture::names() {
+        for &(name, zh, en) in world::tech::names() {
             let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
             lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for &(name, zh, en) in world::food::names().iter().chain(world::tech::names()) {
-            let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
-            lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
-        }
-        for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
+        for &(key, zh, en, _) in world::tech::tabs() {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("furniture_lang.json", "家具"), ("backpack_lang.json", "精妙背包"), ("warborn_lang.json", "WarBorn"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
-        let farm = if code.starts_with("zh") { include_str!("../../data/farm/zh.json") } else { include_str!("../../data/farm/en.json") };
-        let guns = if code.starts_with("zh") { include_str!("../../data/guns/zh.json") } else { include_str!("../../data/guns/en.json") };
-        let eff = if code.starts_with("zh") { include_str!("../../data/effortless/zh.json") } else { include_str!("../../data/effortless/en.json") };
-        for t in [jei::lang(code.starts_with("zh")), crate::curio::lang(code.starts_with("zh")), farm, guns, eff] {
-            let own: HashMap<String, String> = serde_json::from_str(t).expect("自带的文字坏了");
-            lang.extend(own);
-        }
-        // ParCool 的死亡消息（摩擦烧伤）
-        let wall = if code.starts_with("zh") { "%1$s 无法承受因摩擦产生热量所带来的烧伤" } else { "%1$s couldn't bear the burns caused by the frictional heat." };
-        lang.insert("death.attack.parcool.wall_slide".into(), wall.into());
         self.lang = Arc::new(lang);
-        if let Some(j) = &mut self.jei {
-            j.forget_names();
-        }
     }
 
     /// 所有语言：(代码, "名字 (地区)")，按代码排（资源索引的 pack.mcmeta）。
@@ -395,6 +414,13 @@ impl Gui {
         r
     }
 
+    /// 测试里没有原版 jar 时，给一张纯白的贴图。
+    #[cfg(test)]
+    pub(crate) fn stub_tex(&mut self, name: &str, w: u32, h: u32) {
+        let r = self.atlas.add_raw(w, h, vec![255; (w * h * 4) as usize]);
+        self.sprites.insert(name.into(), Some(r));
+    }
+
     /// 资源包换了：读过的界面贴图、位图字、语言都重读。大小没变的贴图留在图集原来的地方——好些界面自己记着位置。
     pub fn reload(&mut self, lang: &str) {
         for (name, old) in std::mem::take(&mut self.sprites) {
@@ -422,13 +448,7 @@ impl Gui {
     /// 读一张界面贴图。
     fn image(&mut self, name: &str) -> Option<assets::Rgba> {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
-        let img = name.strip_prefix("jei/").and_then(jei::png);
-        let img = img.or_else(|| name.strip_prefix("curios/").and_then(crate::curio::png));
-        let img = img.or_else(|| name.strip_prefix("map/").and_then(crate::map::picture));
-        let img = img.or_else(|| name.strip_prefix("effortless/").and_then(crate::effortless::draw::png));
-        let img = img.or_else(|| (name == "parcool/stamina_bar").then(|| assets::decode_png(include_bytes!("../../data/parcool/stamina_bar.png")).ok()).flatten());
-        let img = img.or_else(|| name.strip_prefix("guns/").and_then(|_| assets::decode_png(assets::extra(&format!("{name}.png"))?).ok()));
-        let img = img.or_else(|| self.index.as_ref().and_then(|i| i.texture(name)));
+        let img = self.index.as_ref().and_then(|i| i.texture(name));
         let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
         // 暗角贴图的深浅写在颜色里（原版用乘的混合），界面只会按透明度盖：挪到透明度上
         if name == "misc/vignette"
@@ -513,12 +533,12 @@ impl Gui {
     pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
         let r = if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
-        } else if s.tag != 0 && (s.name() == "skewer_plate" || !crate::grilling::spice(s.id, s.tag).is_empty()) || s.name() == "signature_cocktail" || s.name() == "coresample" {
+        } else if s.name() == "coresample" {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
-        } else if sim::backpack::is_backpack(s.id) {
-            self.icons.backpack(s.id, s.tag, self.scale, &mut self.atlas)
+        } else if let Some(look) = crate::blockitem::look_of(&s, false) {
+            self.icons.modded(&s, &look, self.scale, &mut self.atlas)
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
         };
@@ -533,20 +553,11 @@ impl Gui {
         } else {
             cv.blit(r, x, y, 16.0, 16.0);
         }
-        crate::guns::ui::badge(self, cv, s.id, x, y);
-        if s.tag != 0 && s.name() == "door_mat" {
-            crate::home::mat(cv, s.tag, x, y);
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
+            f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
         }
-        // 耐久条（GuiGraphics.itemBar）；森罗烧烤特制调料按用了几次（SeasoningItem.isBarVisible：没用过、用完都不画）
-        let spice = (s.name() == "special_seasoning").then(|| kg_rec(s.tag).uses.min(16) as f32).filter(|&u| u > 0.0);
-        if s.damage > 0 || spice.is_some() {
-            let left = spice.map_or(1.0 - s.damage as f32 / s.durability().max(1) as f32, |u| 1.0 - u / 16.0);
-            let w = (left * 13.0).round();
-            // hsv(left / 3, 1, 1)：绿 → 黄 → 红
-            let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
-            cv.fill(x + 2.0, y + 13.0, x + 15.0, y + 15.0, 0xFF00_0000);
-            cv.fill(x + 2.0, y + 13.0, x + 2.0 + w, y + 14.0, 0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8);
-        }
+        item_bar(cv, &s, x, y);
         self.count(cv, s.count, x, y, 0xFFFF_FFFF);
     }
 
@@ -565,17 +576,6 @@ impl Gui {
         match self.hen {
             Some((a, b, r)) if (a, b) == (w, h) => self.atlas.update(r, px),
             _ => self.hen = Some((w, h, self.atlas.add_raw(w, h, px))),
-        }
-    }
-
-    /// 指着蜂箱时准星下面的三行（BeeHiveTargetHudMixin）。
-    pub fn hive_care(&mut self, cv: &mut Canvas, [bees, honey, ration]: [u32; 3]) {
-        let y = (self.size.1 / 2.0).floor() + 14.0;
-        let rows = [("bee_count", bees, WHITE), ("bee_honey", honey, WHITE), ("bee_colony_hunger", ration, hunger_color(ration, 5))];
-        for (k, (key, n, c)) in rows.into_iter().enumerate() {
-            let s = self.fill(&format!("farm.gui.{key}"), &[&n.to_string()]);
-            let w = self.text_width(&s);
-            self.text(cv, &s, (self.size.0 / 2.0).floor() - (w / 2.0).floor(), y + k as f32 * 12.0, c, true);
         }
     }
 
@@ -599,6 +599,7 @@ impl Gui {
     }
 
     /// 排一条头一次的提示。字多的多留一会。
+    #[allow(dead_code)] // 眼下只有场景测试用：头一次遇到的事的提示随农夫琐事搬走了
     pub fn tip(&mut self, key: &str) {
         let s = self.tr(key);
         let ticks = 80 + s.chars().count() as i32 * 3;
@@ -707,75 +708,23 @@ impl Gui {
     }
 }
 
-/// 正在吃的串咬到第几口：物品编号 << 4 | 咬了几口（0 = 没在吃）。
-pub static BITE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// 自己正按住用的物品：物品编号 << 32 | 用了几刻 + 1（0 = 没在用）。
+pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 正在拉的面团画哪一张（0 = 没在拉）。
-pub static PULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// 这种物品自己正在用的话，用了几刻。
+pub fn using(s: &Stack) -> Option<u32> {
+    let v = USING.load(std::sync::atomic::Ordering::Relaxed);
+    (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
+}
 
-/// 看 tag 换模型的物品：蘸了油的厨房铲（KitchenShovelItem has_oil）、记了菜的菜谱（RecipeItem has_recipe）。
-/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥、调料瓶按装的调料换模型和颜色用。
-/// 游戏时间（刻），给没有 Gui 的地方看热食凉没凉。
-pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
+/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥用。
 pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
 
-/// 精妙背包的外观，和 [`PACKS`] 一起更新。只有画面一侧用，世界里的是 `Level::pack_looks`。
-static PACK_LOOKS: std::sync::RwLock<Vec<sim::backpack::Look>> = std::sync::RwLock::new(Vec::new());
-
-pub fn show_looks(looks: &[sim::backpack::Look]) {
-    if *PACK_LOOKS.read().unwrap() != looks {
-        *PACK_LOOKS.write().unwrap() = looks.to_vec();
-    }
-}
-
-/// 背包物品画成什么样。
-pub fn pack_look(tag: u32) -> sim::backpack::Look {
-    sim::backpack::look(&PACK_LOOKS.read().unwrap(), tag)
-}
-
-/// 物品的烧烤数据（串、调料瓶、热菜）。
-pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {
-    if tag == 0 {
-        return Default::default();
-    }
-    sim::food::kg::rec_of(&PACKS.read().unwrap(), tag)
-}
-
+/// 看 tag 换模型的物品。
 pub fn oily(s: Stack) -> Option<usize> {
     match s.name() {
-        "kitchen_shovel" if s.tag & 1 != 0 => world::food::model_alt("kitchen_shovel_has_oil"),
-        "recipe_item" if s.tag != 0 => world::food::model_alt("recipe_item_has_recipe"),
         // 通用机械：编过的合成公式
         "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
-        // 森罗烧烤调料瓶：装了几样（seasoning_fill）、还剩几次 × 哪种瓶子（seasoning_remaining、seasoning_variant）
-        "empty_seasoning_bottle" | "pending_seasoning" => match kg_rec(s.tag).season.len().min(8) {
-            0 => None,
-            k => world::food::model_alt(&format!("seasoning_states/pending_{k}")),
-        },
-        "special_seasoning" => {
-            let r = kg_rec(s.tag);
-            match ((16 - r.uses.min(16) as usize + 1) / 2).min(8) {
-                0 => world::food::model_alt("seasoning_special_states/remaining_0"),
-                k => world::food::model_alt(&format!("seasoning_special_states/remaining_{k}_variant_{}", r.look.min(7))),
-            }
-        }
-        // CC 口袋电脑：开着 / 光标在闪（computercraft:state）
-        "system_pocket_computer" => match crate::home::cc::pocket_look(&s) {
-            1 => world::tech::model_alt("cc/item/pocket_computer_advanced_on"),
-            2 => world::tech::model_alt("cc/item/pocket_computer_advanced_blinking"),
-            _ => None,
-        },
-        "transmutation_lunch_bag" if s.tag != 0 => world::food::model_alt("transmutation_lunch_bag_has_items"),
-        // 森罗烧烤：正在吃的串换成咬过的样子
-        _ if BITE.load(std::sync::atomic::Ordering::Relaxed) >> 4 == s.id as u32 && BITE.load(std::sync::atomic::Ordering::Relaxed) & 15 > 0 => {
-            crate::grilling::bite_model(s.name(), (BITE.load(std::sync::atomic::Ordering::Relaxed) & 15) as usize)
-        }
-        // 正在拉的面团（RawDoughItem pull：0.1 / 1 / 2 / 3 → 1..4）
-        "raw_dough" => match PULL.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            k => world::food::model_alt(&format!("raw_dough_{k}")),
-        },
         _ => None,
     }
 }

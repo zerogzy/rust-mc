@@ -11,7 +11,7 @@ use std::time::Instant;
 use net::Scheme;
 use protocol::game::chunk::ServerboundLevelFar;
 use server::world::recipe::{Here, Offer, Recipe};
-use world::chunks::ColumnEdits;
+use world::chunks::{ColumnEdits, Columns};
 use world::generator::{GeneratorContext, Registry};
 use world::height::uncell;
 use world::lod::{LodEvent, LodStreamer};
@@ -96,7 +96,7 @@ impl Rig {
     fn show(&mut self) {
         let (center, c) = (self.s.center, &mut self.s.clients[0]);
         assert!(c.replica.chunk.fault.is_none(), "{:?}", c.replica.chunk.fault);
-        assert!(!c.replica.unknown.keys().any(|n| n.contains("Far")), "有不认的包：{:?}", c.replica.unknown);
+        assert!(!c.replica.unknown.keys().any(|n| n.contains("level_far") || n.contains("level_sketch")), "有不认的包：{:?}", c.replica.unknown);
         self.st.update_data(center, STILL);
         let changes = std::mem::take(&mut c.log);
         self.far.frame(&mut self.st, &mut self.lod, &mut c.replica, &changes, self.levels);
@@ -169,7 +169,14 @@ impl Rig {
     /// 等到他的远景和单人进同一个世界时画出来的一样。
     #[track_caller]
     fn like_single(&mut self) {
-        let want = self.single();
+        self.like_single_from(1);
+    }
+
+    /// 同上，只比第 `finest` 级和更粗的。
+    #[track_caller]
+    fn like_single_from(&mut self, finest: i32) {
+        let mut want = self.single();
+        want.retain(|k, _| k[0] >= finest);
         assert!(want.len() > 100, "前提：有远景，只有 {} 块", want.len());
         let wrong = |r: &Rig| want.iter().filter(|(k, faces)| r.tiles.get(*k) != Some(*faces)).map(|(k, _)| *k).collect::<Vec<_>>();
         let mut left = Vec::new();
@@ -242,10 +249,11 @@ fn 地形比进世界晚到() {
         }
     }
     assert!(meshes > 0, "前提：近处画出来了");
-    assert!(!r.far.ready() && r.tiles.is_empty() && r.st.edits().is_empty(), "还没有地形");
+    assert!(!r.far.own() && r.st.edits().is_empty(), "还没有地形");
+    r.wait("先照粗的画", |r| !r.tiles.is_empty());
     r.share(Here::default());
+    r.wait("地形换上了", |r| r.far.own());
     r.like_single();
-    assert!(r.far.ready());
     assert!(r.knows((1, 1)) && !r.sent_far((1, 1)), "手里的列自己比出来");
     assert!(!r.st.mesh.events.iter().any(|e| matches!(e, Event::Mesh(_))), "近处的又做了一遍");
 }
@@ -264,7 +272,7 @@ fn 地形和区块同一次到() {
     // 收包的时候还没有地形，收完就有了
     r.s.clients[0].replica.generator.set(Arc::new(flat()));
     r.show();
-    assert!(r.far.ready() && r.st.store.comparing() > 0, "前提：就是这一次换上的");
+    assert!(r.far.own() && r.st.store.comparing() > 0, "前提：就是这一次换上的");
     r.settle();
     assert!(all.iter().all(|c| r.knows(*c)), "有几列改过却不知道");
 }
@@ -278,27 +286,191 @@ fn 服务器没给种子() {
     // 就算客户端硬要，服务器也不说
     r.s.clients[0].connection.send(ServerboundLevelFar { distance: 64 }).unwrap();
     r.steps(100);
-    assert!(!r.far.ready() && r.tiles.is_empty() && r.lod.tile_count() == 0);
+    assert!(!r.far.own());
     assert!(r.s.clients[0].replica.chunk.received_far.is_empty() && r.st.edits().is_empty());
     // 地图照样会来问占位的地形，什么高度的世界都要答得上
     let blank = Terrain::elsewhere(world::LevelHeight::new(-64, 384).unwrap()).unwrap();
     assert!(blank.column(0, 0, 0).is_none() && blank.grounds(0, 0, 1, 4).is_none());
 }
 
-// remote-far / 有地形就画得出远处：真的原版地形，有树、有水、有结构
-#[test]
-fn jar_远景和单人一样() {
+/// 真的原版地形。
+fn normal() -> (Terrain, PathBuf) {
     let jar: PathBuf = assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这个测试必须有它");
     let g = Registry::builtin();
     let p = g.preset("minecraft:normal").unwrap().clone();
     let ctx = GeneratorContext { seed: SEED, settings: &p.overworld.settings, dimension: &p.overworld.dimension, jar: Some(&jar), bare: &[], generated: &Default::default(), table: None, biome_tags: &g.biome_tags, packs: &[] };
-    let terrain = g.create(p.id, p.overworld.clone(), &ctx).unwrap();
+    (g.create(p.id, p.overworld.clone(), &ctx).unwrap(), jar)
+}
+
+// remote-far / 有地形就画得出远处：真的原版地形，有树、有水、有结构
+#[test]
+fn jar_远景和单人一样() {
+    let (terrain, jar) = normal();
     let mut r = Rig::new(terrain, saved(&[(1, 1), (9, 2)], 200), RADIUS + 2);
     r.share(Here { jar: Some(jar), ..Here::default() });
     r.settle();
     r.like_single();
     let edited: Vec<Col> = r.s.store.edits().keys().copied().collect();
     r.wait("改过的列都知道了", |r| edited.iter().all(|&c| r.knows(c)));
+}
+
+// ---------------- 没有地形时照粗的画 ----------------
+
+/// 细的两级取到的高度是每 4 格一点的。
+fn coarse_heights(r: &mut Rig) {
+    let (mine, real) = (r.st.store.terrain().clone(), r.s.store.terrain().clone());
+    let mut got = None;
+    r.wait("细的也到了", |_| {
+        got = mine.grounds(64, -64, 2, 16);
+        got.is_some()
+    });
+    let want = real.grounds(64, -64, 4, 8).unwrap();
+    for (i, g) in got.unwrap().iter().enumerate() {
+        assert_eq!(g.top, want[i / 32 * 8 + i % 16 / 2].top, "第 {i} 个点");
+    }
+}
+
+// remote-far / 没有地形时照粗的画 / 没给种子也有远景：真的原版地形，有树、有水、有结构
+#[test]
+fn jar_没给种子也有远景() {
+    let mut r = Rig::new(normal().0, saved(&[(1, 1), (9, 2)], 200), RADIUS + 2);
+    r.levels = 4;
+    r.settle();
+    r.like_single_from(3);
+    assert!(!r.far.own() && r.tiles.keys().any(|k| k[0] == 1), "细的几级也有");
+    coarse_heights(&mut r);
+}
+
+// remote-far / 没有地形时照粗的画 / 没给种子也有远景
+#[test]
+fn 没给种子也有远景() {
+    let mut r = Rig::new(flat(), saved(&[(1, 1), (9, 2), (-20, 5)], 90), RADIUS + 2);
+    r.levels = 4;
+    r.settle();
+    r.like_single_from(3);
+    assert!(!r.far.own() && r.st.edits().is_empty(), "改过哪里不说");
+    coarse_heights(&mut r);
+}
+
+// remote-far / 没有地形时照粗的画 / 颜色对得上
+#[test]
+fn jar_颜色对得上() {
+    let mut r = Rig::new(normal().0, Default::default(), RADIUS + 2);
+    r.wait("有粗的了", |r| r.far.ready());
+    let (mine, real) = (r.st.store.terrain().clone(), r.s.store.terrain().clone());
+    let (x, z) = (-700.0, 300.0);
+    let origin = world::tint::corner(mine.tint_texel(), x, z);
+    r.wait("颜色到了", |_| mine.tint_ready(origin, mine.tint_texel(), world::tint::SIZE));
+    // 地图取得和单人一样细，不然群系的边界是糊的
+    let mut grid = None;
+    r.wait("地图的颜色到了", |_| {
+        grid = diorama::tint_grid(&mine);
+        grid.is_some()
+    });
+    assert_eq!(grid, diorama::tint_grid(&real));
+    let (at, got) = world::tint::build(&mine, x, z).unwrap();
+    assert_eq!((at, mine.tint_texel()), (origin, world::tint::BIOME_TEXEL));
+    // 服务端是 16×16 个点一块地算的。两种群系一样近时照原版取上一个点的那种，整张一起算在这种点上会不同，所以也按块比
+    let n = world::sketch::SIDE as i32;
+    let cell = |i: usize| [at[0].div_euclid(32) + (i % world::tint::SIZE) as i32, at[1].div_euclid(32) + (i / world::tint::SIZE) as i32];
+    let mut blocks: HashMap<Col, Vec<[u32; 3]>> = HashMap::new();
+    let want: Vec<[u32; 3]> = (0..got.len())
+        .map(|i| {
+            let [x, z] = cell(i);
+            let b = (x.div_euclid(n), z.div_euclid(n));
+            let block = blocks.entry(b).or_insert_with(|| world::tint::biome_area(&real, [b.0 * n * 32, b.1 * n * 32], 32, n as usize, n as usize).unwrap());
+            block[(z.rem_euclid(n) * n + x.rem_euclid(n)) as usize]
+        })
+        .collect();
+    assert!(want.iter().collect::<BTreeSet<_>>().len() > 3, "前提：不止一种群系");
+    let wrong: Vec<_> = (0..want.len()).filter(|&i| got[i] != want[i]).map(|i| (cell(i), got[i], want[i])).collect();
+    assert!(wrong.is_empty(), "{} 个点不一样，头几个 {:x?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+}
+
+// remote-far / 没有地形时照粗的画 / 小地图
+#[test]
+fn 小地图() {
+    let mut r = Rig::new(flat(), saved(&[(1, 1), (9, 2)], 90), RADIUS + 2);
+    r.settle();
+    r.step();
+    let terrain = r.st.store.terrain().clone();
+    // 手里有的：就是那一列，连地下也是真的
+    let held = r.s.clients[0].replica.chunk.column(1, 1).unwrap().clone();
+    let shown = terrain.column(1, 1, 0).unwrap();
+    assert!((0..256).all(|k| held.height.ys().all(|y| shown.get(k & 15, y, k >> 4) == held.get(k & 15, y, k >> 4))));
+    // 眼前又改了
+    let glass = id("glass");
+    assert!(r.s.store.set_block(18, 100, 18, glass));
+    r.wait("改动到了", |_| terrain.column(1, 1, 0).unwrap().top(2, 2) == (100, glass));
+    assert!(r.st.store.touched.contains(&(1, 1)), "地图要重画这一列");
+    // 没有的：照粗的堆
+    let mut far = None;
+    r.wait("粗的到了", |_| {
+        far = terrain.column(9, 2, 0);
+        far.is_some()
+    });
+    assert!((0..256).all(|k| far.as_ref().unwrap().top(k & 15, k >> 4) == (90, id("gold_block"))));
+}
+
+// remote-far / 没有地形时照粗的画 / 远处又改了
+#[test]
+fn 远处又改了() {
+    let tower = (9, 2);
+    let mut r = Rig::new(flat(), Default::default(), 16);
+    r.levels = 4;
+    r.like_single_from(3);
+    r.wait("细的几级也做完", |r| r.lod.settled() && r.lod.idle());
+    let bare = r.tiles.clone();
+    r.wait("服务端加载好", |r| r.s.store.column(tower.0, tower.1).is_some());
+    assert!(r.s.store.set_blocks(&house(tower, 100, id("gold_block"))));
+    r.like_single_from(3);
+    assert_ne!(r.tiles, bare, "前提：塔在远景里看得到");
+    assert!(r.s.store.set_blocks(&house(tower, 100, AIR)));
+    r.wait("变回原来的地面", |r| r.tiles == bare);
+}
+
+// remote-far / 没有地形时照粗的画 / 乱要
+#[test]
+fn 乱要() {
+    use protocol::game::chunk::ServerboundLevelSketchWanted;
+    use world::sketch::Piece;
+    use world::wire::{SKETCH_ASK, decode_sketch, encode_ask};
+    let mut r = Rig::new(flat(), Default::default(), RADIUS + 2);
+    // 不开远景，自己什么也不要
+    r.levels = 0;
+    r.settle();
+    let ask = |r: &Rig, list: &[Piece]| r.s.clients[0].connection.send(ServerboundLevelSketchWanted { pieces: encode_ask(list).into() }).unwrap();
+    let good = Piece { tint: false, log: 4, x: 3, z: -2 };
+    // 4 格一点的一块是 4 个区块宽
+    let (away, edge) = (Piece { log: 2, x: 600, z: 0, ..good }, Piece { log: 2, x: -512, z: 0, ..good });
+    for wrong in [Piece { log: 1, ..good }, Piece { log: 15, ..good }, Piece { tint: true, log: 3, ..good }, Piece { x: i32::MIN, ..good }] {
+        ask(&r, &[good, wrong]);
+    }
+    ask(&r, &vec![good; SKETCH_ASK + 1]);
+    ask(&r, &[away, edge]);
+    // 一次要很多：两千块
+    for z in 0..32 {
+        ask(&r, &(0..SKETCH_ASK as i32).map(|x| Piece { log: 2, x, z, ..good }).collect::<Vec<_>>());
+    }
+    let names = r.s.clients[0].replica.chunk.names().unwrap().1.clone();
+    let (mut got, mut last) = (Vec::new(), Instant::now());
+    let start = last;
+    // 排得下的都要来；别的测试占着后台时两包之间会隔很久，不能一停就算完
+    while last.elapsed() < QUIET || got.len() < 512 {
+        assert!(start.elapsed() < WAIT, "只来了 {} 块", got.len());
+        r.s.tick();
+        for body in std::mem::take(&mut r.s.clients[0].replica.chunk.sketches) {
+            got.extend(decode_sketch(body.bytes(), &names).unwrap().into_iter().map(|p| p.0));
+            last = Instant::now();
+        }
+        nap();
+    }
+    let has = [edge, away, good].map(|p| got.contains(&p));
+    assert_eq!(has, [true, false, false], "太远的不给，带着不对的整包不理；来了 {} 块", got.len());
+    assert!(got.len() <= 1200,"排队有上限，来了 {} 块", got.len());
+    // 别的照常
+    assert!(r.s.store.set_block(3, 80, 3, id("glass")));
+    r.wait("改动照样到", |r| r.s.clients[0].replica.chunk.column(0, 0).unwrap().top(3, 3).0 == 80);
 }
 
 // ---------------- 看过的地方记得改动 ----------------
@@ -308,7 +480,7 @@ fn jar_远景和单人一样() {
 fn 整列和改动都记得() {
     let mut r = Rig::new(flat(), saved(&[(0, 1)], 90), RADIUS + 2);
     r.share(Here::default());
-    r.wait("地形换上了", |r| r.far.ready());
+    r.wait("地形换上了", |r| r.far.own());
     // 改得太多的发整列，别的发改动。走到新的地方再收一遍
     let (many, few, live) = ((9, 0), (9, 1), (8, -1));
     r.go((6, 0));
@@ -400,7 +572,7 @@ fn 远处早就有的房子() {
 fn 走远以后别人又改了() {
     let mut r = Rig::new(flat(), saved(&[(0, 0)], 90), 16);
     r.share(Here::default());
-    r.wait("地形换上了", |r| r.far.ready());
+    r.wait("地形换上了", |r| r.far.own());
     r.settle();
     r.go((10, 0));
     r.settle();

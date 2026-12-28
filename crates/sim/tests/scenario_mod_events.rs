@@ -217,12 +217,13 @@ fn mob_env(pos: DVec3) -> sim::mob::Env {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 4,
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     }
 }
 
@@ -730,10 +731,10 @@ fn break_event_actor_info() {
     let p = IVec3::new(1, 64, 1);
     map.put(p, id("oak_log"));
     let pl = creative();
-    let hat: Slot = Some(stack("straw_hat", 1));
+    let hat: Slot = Some(stack("carved_pumpkin", 1));
     let who = Actor { player: &pl, held: Some(stack("diamond_axe", 1)), offhand: None, armor: [None, None, None, hat] };
     assert!(dig(&map, &mut lv, p, &who));
-    assert_eq!(take_log(), vec![r#"pos=[1, 64, 1] block=oak_log held=Some("diamond_axe") head=Some("straw_hat") creative=true"#.to_string()]);
+    assert_eq!(take_log(), vec![r#"pos=[1, 64, 1] block=oak_log held=Some("diamond_axe") head=Some("carved_pumpkin") creative=true"#.to_string()]);
 }
 
 fn breaks_init(r: &mut Registrar) {

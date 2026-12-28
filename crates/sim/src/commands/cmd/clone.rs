@@ -56,13 +56,9 @@ fn blank(e: &mut Edits, p: IVec3, next: BlockId) {
     let was = e.get(p);
     if let Some(be) = e.lv.entities.get_mut(&p) {
         be.items.clear();
-        if let Some(h) = &mut be.home {
-            h.queue.clear();
-        }
     }
     // 接着电线、拼成一台机器的，要把线拆掉、机器拆回去
-    let wired = matches!(kind(was), Kind::Tech | Kind::IeMultiblock) || e.lv.entities.get(&p).is_some_and(|b| b.home.is_some());
-    if wired {
+    if matches!(kind(was), Kind::Tech | Kind::IeMultiblock) {
         e.changed(p, was, AIR);
     }
     e.lv.entities.remove(&p);
@@ -87,16 +83,15 @@ fn fill(e: &mut Edits, p: IVec3, id: BlockId, mut be: BlockEntity) {
         return;
     }
     be.viewers = 0;
-    if let Some(h) = &mut be.home {
-        h.links.clear();
-    }
     if kind(id) == Kind::Tech && crate::tech::connectable(id)
         && let Some(t) = &mut be.tech
     {
         t.ext.clear();
     }
     for s in be.items.iter_mut().flatten() {
-        e.lv.copy_pack(s);
+        if let Some(b) = crate::item_behavior::of(s.id) {
+            b.duplicated(&mut crate::behavior::BlockCtx { e }, s);
+        }
     }
     crate::block_entity::fit(id, &mut be);
     e.lv.restore(p, kind(id), be);

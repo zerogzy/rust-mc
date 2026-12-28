@@ -2,16 +2,19 @@
 //! `specs/gen-handshake/spec.md`，一个场景一个测试；指纹那几条在 `server/src/world/recipe.rs`，来客那条在
 //! `scenario_lan_guests.rs`）。
 //!
+//! gen-delta 的「进服时等他建好地形」也在这里：要真的给种子。
+//!
 //! 台子是区块同步的那个：真的 [`server::Server`]，客户端经回环地址上的 QUIC 连进来；专用服务器的几条连真的
 //! [`server::DedicatedServer`]。名字以 `jar_` 开头的要读本机的官方 26.3 jar，找不到就失败。
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use net::Scheme;
-use protocol::game::chunk::ClientboundLevelGenerator;
+use protocol::game::chunk::{ClientboundLevelGenerator, ServerboundLevelGeneratorReady};
+use server::sync::chunk::MAX_WAIT;
 use server::world::recipe::{Here, Offer, Recipe};
-use world::chunks::Columns;
 use world::generator::{self, DimensionType, GeneratorContext, LevelStem, Registry, WorldPreset};
 use world::terrain_gen::Terrain;
 use world::Identifier;
@@ -47,7 +50,7 @@ fn wait(s: &mut Stage, what: &str, done: impl Fn(&Stage) -> bool) {
     }
 }
 
-/// 不能用：说了为什么，没有地形，没有回信，仍然连着，区块照收。
+/// 不能用：说了为什么，没有地形，没有说建好了，仍然连着，区块照收。
 #[track_caller]
 fn refused(s: &mut Stage, why: &str) {
     wait(s, "客户端说为什么不能用", |s| s.clients[0].replica.generator.refused().is_some());
@@ -57,7 +60,7 @@ fn refused(s: &mut Stage, why: &str) {
     assert!(said.contains(why), "原因是：{said}");
     assert!(c.replica.generator.terrain().is_none());
     assert!(c.connection.closed().is_none(), "断开了");
-    assert!(!s.server.players[0].seen.chunk.generates, "不能用却回了信");
+    assert!(!s.server.players[0].seen.chunk.generates, "不能用却说建好了");
     s.same(0);
 }
 
@@ -106,6 +109,78 @@ fn 服务器发来不能用的设置() {
     }
 }
 
+/// 他收到过的列：（整列的，只有改动的）。
+fn received(s: &Stage) -> [BTreeSet<(i32, i32)>; 2] {
+    [false, true].map(|delta| s.clients[0].replica.chunk.received.iter().filter(|r| r.1 == delta).map(|r| r.0).collect())
+}
+
+/// 视野里的全部列，和身边 7×7 以外的。
+fn around() -> [BTreeSet<(i32, i32)>; 2] {
+    let all: BTreeSet<_> = view((0, 0), RADIUS).columns().collect();
+    let outer = all.iter().copied().filter(|c| c.0.abs() > 3 || c.1.abs() > 3).collect();
+    [all, outer]
+}
+
+// gen-delta / 进服时等他建好地形 / 刚进服
+#[test]
+fn 刚进服() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    let [all, outer] = around();
+    assert!(outer.len() > 10, "前提：视野比 7×7 大不少");
+    let near: BTreeSet<_> = all.difference(&outer).copied().collect();
+    // 什么时候说建好由测试定：超平坦一两毫秒就建好了，由他自己说，不等也轮不到远处的列。先给他地形，他就不理服务器给的种子
+    s.clients[0].replica.generator.set(Arc::new(Terrain::flat()));
+    s.server.chunks.patience = u32::MAX;
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    wait(&mut s, "身边的列", |s| received(s)[0].is_superset(&near));
+    for _ in 0..100 {
+        s.tick();
+        nap();
+    }
+    assert_eq!(received(&s), [near.clone(), BTreeSet::new()], "还没说建好，只该有身边的整列");
+    s.clients[0].connection.send(ServerboundLevelGeneratorReady { built: true }).unwrap();
+    wait(&mut s, "服务器知道他准备好了", |s| s.server.players[0].seen.chunk.generates);
+    settle(&mut s);
+    assert_eq!(received(&s), [near, outer], "说了以后，远处的都只发改动");
+    s.same(0);
+}
+
+// gen-delta / 进服时等他建好地形 / 一直没说建好
+#[test]
+fn 一直没说建好() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a", "b"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    // 已经有地形的不理服务器给的种子，也就一直不回话
+    s.clients[0].replica.generator.set(Arc::new(Terrain::flat()));
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    let [all, outer] = around();
+    for _ in 0..MAX_WAIT - 1 {
+        s.tick();
+        nap();
+        assert!(received(&s)[0].is_disjoint(&outer), "没等够就发了远处的");
+    }
+    s.finish();
+    assert!(!s.server.players[0].seen.chunk.generates, "前提：他没说建好了");
+    assert_eq!(received(&s), [all, BTreeSet::new()], "过后全是整列");
+    s.same(0);
+}
+
+// gen-delta / 进服时等他建好地形 / 说了建不了
+#[test]
+fn 说了建不了() {
+    let terrain = Terrain::flat();
+    let recipe = Recipe::new(77, &terrain, mods(&["a", "b"])).unwrap();
+    let mut s = stage(terrain, mods(&["a"]));
+    // 到点那条路关掉：远处的能来，只能是因为他说了
+    s.server.chunks.patience = u32::MAX;
+    s.server.chunks.offer = Some(Offer::new(recipe));
+    refused(&mut s, "不一样");
+    assert_eq!(received(&s), [around()[0].clone(), BTreeSet::new()], "全是整列");
+}
+
 // gen-handshake / 一样才用 / 原版地形逐格相同
 #[test]
 fn jar_原版地形逐格相同() {
@@ -137,8 +212,8 @@ fn jar_原版地形逐格相同() {
 
 // ---------------------------------------------------------------- 专用服务器
 
-/// 开着 `extra` 配置的服务器，Alice 进来走 60 刻，返回她收没收到种子。
-fn offered(extra: &str) -> bool {
+/// 开着 `extra` 配置的服务器，Alice 进来走 60 刻，返回她收没收到种子、服务器有没有提醒发不了。
+fn offered(extra: &str) -> (bool, bool) {
     let (dir, home) = (TempDir::server(extra), TempDir::new());
     let mut server = dir.start();
     let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
@@ -151,15 +226,20 @@ fn offered(extra: &str) -> bool {
         assert!(Instant::now() < end);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    alice.c.replica.generator.offered()
+    let warned = server.log_lines().iter().any(|l| l.contains("种子不发"));
+    (alice.c.replica.generator.offered(), warned)
 }
 
-// gen-handshake / 服务器决定给不给种子 / 专用服务器默认不给
+// gen-handshake / 服务器默认把种子给客户端 / 专用服务器默认给
 #[test]
-fn 专用服务器默认不给() {
-    assert!(!offered(""), "默认配置却给了种子");
-    // 上面那条不是因为等得不够久
-    assert!(offered("rmc-share-seed=true"), "开了却没给");
+fn 专用服务器默认给() {
+    assert_eq!(offered(""), (true, false), "默认配置没给种子，或者多提醒了一句");
+}
+
+// gen-handshake / 服务器默认把种子给客户端 / 专用服务器关掉就不给
+#[test]
+fn 专用服务器关掉就不给() {
+    assert_eq!(offered("rmc-share-seed=false"), (false, false), "关掉了却给了种子，或者多提醒了一句");
 }
 
 /// 模组登记的一个生成器，生成出来和超平坦一样。
@@ -180,11 +260,11 @@ fn far() -> Registry {
     r
 }
 
-// gen-handshake / 服务器决定给不给种子 / 别的生成器
+// gen-handshake / 服务器默认把种子给客户端 / 别的生成器
 #[test]
 fn 别的生成器() {
     generator::set_for_thread(Some(Arc::new(far())));
     let got = offered("rmc-share-seed=true\nlevel-type=rmc_test:far");
     generator::set_for_thread(None);
-    assert!(!got, "模组的生成器不该给");
+    assert_eq!(got, (false, true), "模组的生成器不该给，要提醒一句");
 }

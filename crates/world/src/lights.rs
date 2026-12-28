@@ -33,8 +33,10 @@ pub struct Lit {
 struct State {
     pending: bool,
     lit: bool,
-    /// 最近一次影响这一列（自己或周围 8 列被改）的改动序号；在途任务比它旧就作废重来。
+    /// 最近一次影响这一列光照（自己或周围 8 列被改）的改动序号；在途任务比它旧就作废重来。
     dirty: u64,
+    /// 最近一次改了自己或周围 8 列的改动序号，不影响光照的也算，所以不比 `dirty` 小。给出去的光照标的是它。
+    seen: u64,
     /// 留一份给 CPU 查（刷怪、作物、实体和粒子的亮度）。
     light: Option<Arc<ColumnLight>>,
 }
@@ -63,11 +65,22 @@ pub struct Lights {
     pools: Arc<jobs::Pools>,
     /// 算好的光照，按先后；网格那一半每帧取走。
     pub out: Vec<Lit>,
+    /// 改过方块，重算的还没都回来。
+    relighting: bool,
+    /// 光照由别处算好了给（[`Self::accept`]），自己不算（openspec 变更 server-thread）。
+    pub given: bool,
+    /// 一共派出去算过几列（测试数它）。
+    pub computed: u64,
 }
 
 fn neighborhood(src: &impl Columns, (x, z): (i32, i32)) -> Option<Neighborhood> {
     let row = |dz: i32| Some([src.column(x - 1, z + dz)?, src.column(x, z + dz)?, src.column(x + 1, z + dz)?]);
     Some(Neighborhood([row(-1)?, row(0)?, row(1)?]))
+}
+
+/// 自己和周围 8 列。
+fn ring((x, z): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| (x + dx, z + dz)))
 }
 
 impl Lights {
@@ -76,7 +89,19 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new() }
+        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
+    }
+
+    /// 改过方块以后重算的还没都回来。
+    pub fn relighting(&self) -> bool {
+        self.relighting
+    }
+
+    /// 收别处算好的一列。那一列要先到了，见 [`Self::given`]。
+    pub fn accept(&mut self, lit: Lit) {
+        let s = self.cols.entry(lit.col).or_default();
+        (s.lit, s.dirty, s.seen, s.light) = (true, lit.rev, lit.rev, Some(lit.light.clone()));
+        self.out.push(lit);
     }
 
     /// 在哪一个窗口里。
@@ -93,25 +118,33 @@ impl Lights {
                 // 在途的结果回来时找不到这一列，会被丢弃
                 self.cols.remove(k);
             }
-            Change::Blocks { rev, blocks, .. } => {
+            Change::Blocks { .. } if self.given => {}
+            Change::Blocks { rev, blocks, relight, .. } => {
                 // 光最多传 15 格：自己和周围 8 列。
-                let mut around: Vec<(i32, i32)> = Vec::new();
+                let mut around = crate::fast::Set::default();
+                let mut dark = Vec::new();
+                for [x, _, z] in relight {
+                    ring((x >> 4, z >> 4)).filter(|&k| around.insert(k)).for_each(|k| dark.push(k));
+                }
+                // 剩下的光照不变（草蔓延、作物长大，人多时每刻都有），现成的换个编号再给一次：网格在等这个编号
                 for ([x, _, z], _) in blocks {
-                    for dz in -1..=1 {
-                        for dx in -1..=1 {
-                            let k = ((x >> 4) + dx, (z >> 4) + dz);
-                            if !around.contains(&k) {
-                                around.push(k);
-                            }
+                    for k in ring((x >> 4, z >> 4)).filter(|&k| around.insert(k)) {
+                        let s = self.cols.entry(k).or_default();
+                        s.seen = *rev;
+                        if s.lit
+                            && let Some(light) = &s.light
+                        {
+                            self.out.push(Lit { col: k, rev: *rev, light: light.clone() });
                         }
                     }
                 }
-                for k in around {
+                for k in dark {
                     let near = self.near(k);
                     let s = self.cols.entry(k).or_default();
-                    s.dirty = *rev;
+                    (s.dirty, s.seen) = (*rev, *rev);
                     if near && src.column(k.0, k.1).is_some() {
                         s.lit = false;
+                        self.relighting = true;
                         self.spawn(k, src);
                     }
                 }
@@ -126,17 +159,30 @@ impl Lights {
 
     /// 同 [`Self::update`]，几个玩家各在一处（专用服务器）。
     pub fn update_all(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
-        if centers != self.centers {
-            self.centers = centers.to_vec();
-            // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。
-            self.cols.retain(|k, s| {
-                let near = centers.iter().any(|&c| in_light_window(c, *k));
-                if !near {
-                    s.lit = false;
-                }
-                s.pending || s.light.is_some() || near || src.column(k.0, k.1).is_some()
-            });
+        if self.given {
+            centers.clone_into(&mut self.centers);
+            return;
         }
+        if centers != self.centers {
+            let old = std::mem::replace(&mut self.centers, centers.to_vec());
+            // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。只看走开的中心原来的窗口：
+            // 把全部的列和全部的中心都比一遍，人多时每刻都要好几毫秒（openspec 变更 spread-load）。
+            for c in old.iter().filter(|c| !centers.contains(c)) {
+                for &(dx, dz) in &self.window {
+                    let k = (c.0 + dx, c.1 + dz);
+                    let Some(s) = self.cols.get_mut(&k) else { continue };
+                    if centers.iter().any(|&c| in_light_window(c, k)) {
+                        continue;
+                    }
+                    s.lit = false;
+                    if !s.pending && s.light.is_none() && src.column(k.0, k.1).is_none() {
+                        self.cols.remove(&k);
+                    }
+                }
+            }
+        }
+        // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
+        let mut stale = Vec::new();
         while let Ok((x, z, rev, light)) = self.rx.try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
@@ -147,14 +193,18 @@ impl Lights {
             s.pending = false;
             if rev < s.dirty {
                 s.lit = false; // 算的时候方块被改了：重算
+                stale.push(Arc::new(light));
                 continue;
             }
             if near {
                 s.lit = true;
                 let light = Arc::new(light);
-                s.light = Some(light.clone());
-                self.out.push(Lit { col: (x, z), rev, light });
+                stale.extend(s.light.replace(light.clone()));
+                self.out.push(Lit { col: (x, z), rev: s.seen, light });
             }
+        }
+        if !stale.is_empty() {
+            self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
         'window: for i in 0..self.window.len() {
@@ -169,6 +219,7 @@ impl Lights {
                 self.spawn(key, src);
             }
         }
+        self.relighting &= self.inflight > 0;
     }
 
     fn spawn(&mut self, key: (i32, i32), src: &impl Columns) {
@@ -180,6 +231,7 @@ impl Lights {
         s.pending = true;
         let rev = s.dirty;
         self.inflight += 1;
+        self.computed += 1;
         let tx = self.tx.clone();
         self.pools.fast.spawn(move || {
             let _ = tx.send((key.0, key.1, rev, crate::light::light_column(&n)));
@@ -194,7 +246,7 @@ impl Lights {
     /// 这一列算好、没过期的光照，交给网格用。
     pub fn lit(&self, col: (i32, i32)) -> Option<Lit> {
         let s = self.cols.get(&col).filter(|s| s.lit)?;
-        Some(Lit { col, rev: s.dirty, light: s.light.clone()? })
+        Some(Lit { col, rev: s.seen, light: s.light.clone()? })
     }
 
     /// 这一列算好的光照。

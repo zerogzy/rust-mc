@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"conditions":[{"condition":"minecraft:survives_explosion"}],"entries":[{"type":"minecraft:item","name":"refurbished_furniture:gray_bath"}],"rolls":1.0,"condition":{"type":"minecraft:match_block","blocks":"refurbished_furniture:gray_bath","state":{"type":"bottom"}}}],"random_sequence":"refurbished_furniture:blocks/gray_bath"}

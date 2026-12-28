@@ -3,11 +3,16 @@ name = "carryon"
 version.workspace = true
 edition.workspace = true
 
-# Carry On 2.12.4（26.3 NeoForge 版）的移植，这次只有客户端的画法（openspec 变更 mod-client-render）。
-# 搬运的逻辑还在引擎里（sim/src/haul.rs、client/src/interact.rs）。只依赖 modapi。
+# Carry On 2.12.4（26.3 NeoForge 版）的移植：搬运的逻辑、画法、配置和指令（openspec/specs/carryon）。只依赖 modapi。
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
+# jar_carryon 照游戏启动的路装真实 jar、查语言文件
+modload = { path = "../../crates/modload" }
+assets = { workspace = true }

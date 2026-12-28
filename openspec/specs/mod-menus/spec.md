@@ -207,3 +207,30 @@ Shift 点击 SHALL 照菜单类型给的搬法（照 `quickMoveStack` 和 `moveI
 
 - **WHEN** 空手右键 `mcwfurnitures:oak_drawer_counter`
 - **THEN** 打开的是通用的三排箱子界面，不是 `example_chest`
+
+### Requirement: 界面里画动物和自己的字
+
+模组的菜单界面 SHALL 能在背景和标题之后再画字（`extractLabels`），画的时候读得到对着的方块实体的物品和同步过来的数据；SHALL 能放一只跟着鼠标转的动物，按方块实体的数据决定画不画。
+
+#### Scenario: 鸡笼界面
+
+- **WHEN** 打开装着鸡的鸡笼，再打开空的鸡笼
+- **THEN** 前一个画着一只鸡和它饱几分，后一个没有鸡
+
+### Requirement: 只能看的格子
+
+模组菜单的格子 SHALL 能设成只能看：放不进去，点了、Shift 点了 SHALL 都拿不走（`mayPlace`、`mayPickup`）。
+
+#### Scenario: 点只能看的格子
+
+- **WHEN** 只能看的格子里有东西，左键点它，再 Shift 点它
+- **THEN** 东西还在那一格，鼠标上和背包里都没有多出来
+
+### Requirement: 格子自己看放不放得进
+
+模组菜单的格子 SHALL 能照放进来的东西和容器里现有的东西定放不放得进（`Slot.mayPlace`）；鼠标放和 Shift 搬 SHALL 都照它。
+
+#### Scenario: 分两类的架子
+
+- **WHEN** 打开高级厨具架，拿石头点第一格；再拿打火石点第一格和第六格
+- **THEN** 石头哪也放不进，打火石放不进第一格，放得进第六格

@@ -94,14 +94,6 @@ pub enum Kind {
     HoneyFall,
     HoneyLand,
     Nectar,
-    /// 锅里冒的热气；蹦床上的圈（平躺着），true = 大圈。
-    Steam,
-    Bounce(bool),
-    /// 森罗汤锅冒的泡（StockpotParticle：5 帧、全亮、按汤底染色）。
-    Stock,
-    /// 森罗酒馆香薰：小的（IncenseParticle，几号香）、大的（0 松 1 银杏 2 猫薄荷 3 雪 4 蝴蝶 5 萤火 6 樱花）。
-    Incense(u8),
-    IncenseBig(u8),
     /// VibrationSignalParticle：从起点直线飞到终点（delta = 终点 - 起点），到了就没。
     Vibration,
     /// 沉浸原油 FluidSpill：整张液体静止贴图（layer = 贴图，uo/vo = U/V 范围），上升时穿方块。
@@ -144,37 +136,16 @@ impl World {
     }
 }
 
-/// 香薰粒子的贴图（ParticleDescriptionGenerator 的顺序）：0..8 小的，8.. 大的。
-const INCENSE: [&str; 19] = [
-    "sakura", "pine", "ginkgo", "spore", "catnip", "snow_incense", "butterfly", "firefly",
-    "pine_large/1", "pine_large/2", "pine_large/3", "ginkgo_large", "catnip_large", "snow_incense_large/1", "snow_incense_large/2",
-    "butterfly_large/1", "butterfly_large/2", "butterfly_large/3", "firefly_large",
-];
-static INCENSE_ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
-    let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
-    INCENSE.iter().map(|n| find(format!("tavern/particle/{n}"))).chain((0..12).map(|i| find(format!("particle/cherry_{i}")))).collect()
-});
-
 /// 粒子贴图在哪一层、占多大（每次烘焙完换上）。
 pub static SPRITES: world::swap::Swap<std::collections::HashMap<String, (u32, [f32; 2])>> = world::swap::Swap::new();
 
 /// 要烘焙进贴图数组的粒子贴图。
 pub fn sprite_names() -> Vec<String> {
-    let seq = |n: &str, k: u32| (0..k).map(|i| format!("{}/{n}_{i}", folder(n))).collect::<Vec<_>>();
+    let seq = |n: &str, k: u32| (0..k).map(|i| format!("particle/{n}_{i}")).collect::<Vec<_>>();
     let one = ["note", "glint", "glow", "bubble", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "flash", "vibration"].map(|n| format!("particle/{n}"));
     let poplar = ["red", "orange", "yellow"].iter().flat_map(|c| (1..5).map(move |i| format!("particle/{c}_poplar_{i}"))).collect();
     let leaves = [seq("leaf", 12), seq("cherry", 12), seq("pale_oak", 12), poplar].concat();
-    let incense = INCENSE.iter().map(|n| format!("tavern/particle/{n}")).collect();
-    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), seq("steam", 5), seq("bounce", 3), seq("super_bounce", 6), seq("stockpot", 5), incense, (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
-}
-
-/// 这一串粒子贴图放在哪（后三种是家具模组的）。
-fn folder(n: &str) -> &'static str {
-    match n {
-        "steam" | "bounce" | "super_bounce" => "furniture/particle",
-        "stockpot" => "cookery/particle",
-        _ => "particle",
-    }
+    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
 }
 
 /// 一串粒子贴图（ART 里每串占 16 格）。
@@ -200,29 +171,25 @@ enum Art {
     Crit,
     Spark,
     Flash,
-    Steam,
-    Bounce,
-    SuperBounce,
-    Stock,
     Vibration,
 }
 
 /// 按编号查贴图：下雨时一帧上万颗粒子，不能每颗都拼名字。
 static ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     #[rustfmt::skip]
-    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "steam", "bounce", "super_bounce", "stockpot", "vibration"];
+    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "vibration"];
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
-    names.iter().flat_map(|n| (0..16).map(move |k| if k == 0 { find(format!("particle/{n}")).or_else(|| find(format!("{}/{n}_0", folder(n)))) } else { find(format!("{}/{n}_{k}", folder(n))) })).collect()
+    names.iter().flat_map(|n| (0..16).map(move |k| if k == 0 { find(format!("particle/{n}")).or_else(|| find(format!("particle/{n}_0"))) } else { find(format!("particle/{n}_{k}")) })).collect()
 });
 
 impl Kind {
     fn friction(self) -> f64 {
         match self {
-            Kind::Smoke | Kind::Glow | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Dust | Kind::Firefly | Kind::Stock => 0.96,
+            Kind::Smoke | Kind::Glow | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Dust | Kind::Firefly => 0.96,
             Kind::Lava => 0.999,
             Kind::Mote => 0.99,
             Kind::EndRod | Kind::Star => 0.91,
-            Kind::FallDust | Kind::SporeAir | Kind::Under | Kind::IncenseBig(2 | 4) => 1.0,
+            Kind::FallDust | Kind::SporeAir | Kind::Under => 1.0,
             Kind::Note => 0.66,
             Kind::Happy | Kind::Heart => 0.86,
             Kind::Crit => 0.7,
@@ -240,12 +207,12 @@ impl Kind {
         }
     }
     fn glows(self) -> bool {
-        matches!(self, Kind::Vibration | Kind::Note | Kind::Happy | Kind::Glow | Kind::Blast | Kind::EndRod | Kind::Firefly | Kind::Star | Kind::Flash | Kind::Stock | Kind::IncenseBig(5))
+        matches!(self, Kind::Vibration | Kind::Note | Kind::Happy | Kind::Glow | Kind::Blast | Kind::EndRod | Kind::Firefly | Kind::Star | Kind::Flash)
             || matches!(self, Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Lava | Kind::Fall(true) | Kind::Hang(true) | Kind::DripHang(true) | Kind::DripFall(true))
     }
     /// 不管碰撞（火苗贴着火把头，不能被挡住）。
     fn ghost(self) -> bool {
-        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under | Kind::Bounce(_) | Kind::Stock | Kind::Incense(_) | Kind::IncenseBig(2 | 4 | 5))
+        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under)
     }
 }
 
@@ -282,29 +249,9 @@ impl Particle {
             Kind::HoneyHang => (Art::DripHang, 0),
             Kind::HoneyFall | Kind::Nectar => (Art::DripFall, 0),
             Kind::HoneyLand => (Art::DripLand, 0),
-            Kind::Steam => (Art::Steam, 4 - at(5)),
-            Kind::Bounce(false) => (Art::Bounce, 2 - at(3)),
-            Kind::Bounce(true) => (Art::SuperBounce, 5 - at(6)),
-            Kind::Stock => (Art::Stock, at(5)),
             Kind::Vibration => (Art::Vibration, 0),
-            // 蝴蝶：每 5 刻换一帧翅膀
-            Kind::IncenseBig(4) => return INCENSE_ART.get().get(15+ (self.age as usize / 5) % 3).copied().flatten(),
-            Kind::Incense(_) | Kind::IncenseBig(_) => return INCENSE_ART.get().get(self.uo as usize).copied().flatten(),
         };
         ART.get().get(name as usize * 16 + k).copied().flatten()
-    }
-
-    /// 半透明的香薰粒子这一刻多不透明（IncenseParticle 最后 1/4 变淡，萤火一闪一闪）；None = 不透明。
-    fn alpha(&self) -> Option<f32> {
-        let s = self.age as f32 / self.lifetime.max(1) as f32;
-        match self.kind {
-            Kind::Incense(_) => Some(if s > 0.75 { 0.8 * (1.0 - (s - 0.75) * 4.0) } else { 0.8 }),
-            Kind::IncenseBig(5) => {
-                let flicker = (self.age as f32 * self.vo).sin() * 0.4 + 0.6;
-                Some(if s > 0.8 { 0.9 * (1.0 - (s - 0.8) * 5.0) } else { 0.9 } * flicker)
-            }
-            _ => None,
-        }
     }
 
     /// 这一刻画多大（各粒子的 getQuadSize；萤火虫、末地烛原版是变透明，这里变小）。
@@ -338,6 +285,9 @@ pub struct World {
     /// 几刻没响雨声了。
     pub rain_sound: u32,
     pub leaves: crate::foliage::Leaves,
+    /// 落叶堆在地上（有模组打开了，trees-mod design.md D4）；假 = 照原版，走 `falling`。
+    pub litter: bool,
+    pub falling: Vec<crate::leaf_fall::FallingLeaf>,
     /// (秒, 风力)
     pub wind: [f32; 2],
     pub climate: Option<std::sync::Arc<gfx::ClimateMap>>,
@@ -352,11 +302,12 @@ impl World {
         self.pending.clear();
         self.shows.clear();
         self.leaves = Default::default();
+        self.falling.clear();
         self.fx = Default::default();
     }
 
     pub fn new() -> Self {
-        Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), wind: [0.0; 2], climate: None, fx: Default::default() }
+        Self { particles: Vec::new(), pending: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), drips: Vec::new(), honey: Vec::new(), shows: Vec::new(), rain_sound: 0, leaves: Default::default(), litter: modapi::client::foliage::FoliageLook::of(&crate::hooks::shared()).litter, falling: Vec::new(), wind: [0.0; 2], climate: None, fx: Default::default() }
     }
 
     fn terrain_particle(&mut self, pos: DVec3, xa: f64, ya: f64, za: f64, id: BlockId) -> Particle {
@@ -460,15 +411,6 @@ impl World {
     }
 
     pub fn puff(&mut self, name: &str, pos: DVec3, spread: DVec3, count: u32) {
-        // 森罗酒馆 TapDripParticle：龙头口挂一滴，18 刻后落下（照 DripParticle 的挂着 → 落下）
-        if let Some(l) = match name { "tap_drip_water" => Some(false), "tap_drip_lava" => Some(true), _ => None } {
-            for _ in 0..count {
-                let mut q = new_spark(&mut self.rng, Kind::Hang(l), pos, DVec3::ZERO, [0.2, 0.3, 1.0]);
-                q.lifetime = 18;
-                self.pending.push(q);
-            }
-            return;
-        }
         // 沉浸工程状态单元：DustParticleOptions(红, 0.5)，sendParticles 的偏移按正态分布
         if name == "ie_rs_dust" {
             for _ in 0..count {
@@ -512,22 +454,6 @@ impl World {
                     let c = |o: f32| (((t + o) * std::f32::consts::TAU).sin() * 0.65 + 0.35).max(0.0);
                     Particle { kind: Kind::Note, pos, old: pos, delta: DVec3::new(0.0, 0.2, 0.0), lifetime: 6, size: 0.15, color: [c(0.0), c(1.0 / 3.0), c(2.0 / 3.0)], ..base }
                 }
-                // 森罗物语 CookingParticle：白色的 generic 烟，慢、活 50 刻
-                // 森罗汤锅的泡：按汤底 / 炖着 / 炖好染色（StockpotVisuals、ModSoupBases 的颜色）
-                n if n.starts_with("stock_") => {
-                    let c = match n {
-                        "stock_lava" => 0xFF_9838,
-                        "stock_milk" => 0xFF_F2D6,
-                        "stock_cooking" => 0xFF_EBC3,
-                        "stock_finished" => 0xF4_AA8B,
-                        "stock_rice" => 0xE9_E3DB,
-                        _ => 0x3F_76E4,
-                    };
-                    let rgb = [(c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0];
-                    let g = DVec3::new(v.x * 0.05, 0.0, v.z * 0.05);
-                    Particle { kind: Kind::Stock, pos: pos + g, old: pos + g, delta: DVec3::ZERO, color: rgb, lifetime: 6 + (k * 4.0) as u32, size: 0.1 * (0.9 + k * 0.2), ..base }
-                }
-                "cooking" => Particle { color: [1.0; 3], delta: v * 0.002, lifetime: 50, size: base.size * 0.75, ..base },
                 "happy" | "composter" => Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
                 "wax_on" => Particle { kind: Kind::Glow, color: [0.91, 0.55, 0.08], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "wax_off" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], lifetime: 10 + (k * 10.0) as u32, ..base },
@@ -537,7 +463,7 @@ impl World {
                 "crit" => Particle { kind: Kind::Crit, delta: v * 0.4, gravity: 0.5, color: [0.6 + k * 0.3; 3], size: 0.075 + k * 0.05, lifetime: (6.0 / (k * 0.8 + 0.6)) as u32, ..base },
                 "bubble" => Particle { kind: Kind::Bubble, delta: v * 0.05, color: [1.0; 3], size: 0.02 + k * 0.06, ..base },
                 "spark" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], delta: v * 0.1, lifetime: 2 + (k * 3.0) as u32, ..base },
-                // EndRodParticle（森罗烧烤无敌挡伤害时冒的，speed 0.03）
+                // EndRodParticle（speed 0.03）
                 "end_rod" => new_spark(&mut self.rng, Kind::EndRod, pos + off, v * 0.03, [1.0; 3]),
                 // SpellParticle（effect）：没这套图，用白色的光点近似，往上飘
                 "effect" => Particle { kind: Kind::Glow, color: [1.0; 3], delta: DVec3::new(v.x * 0.1, 0.1 + k as f64 * 0.05, v.z * 0.1), lifetime: (8.0 / (k * 0.8 + 0.2)) as u32, ..base },
@@ -552,63 +478,6 @@ impl World {
                 _ => base,
             };
             self.pending.push(p);
-        }
-    }
-
-    /// IncenseBlock.animateTick：三分之一的机会冒一颗小的；开着的话再在周围 32 格撒 5 颗大的。
-    pub fn incense(&mut self, name: &str, mid: DVec3, open: bool) {
-        let Some(n) = ["sakura", "pine", "ginkgo", "spore", "catnip", "snow", "butterfly", "firefly"].iter().position(|k| name.strip_suffix("_incense") == Some(k)) else { return };
-        let r = &mut self.rng;
-        if r.f() < 1.0 / 3.0 {
-            let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
-            let (gx, gz) = (gauss(), gauss());
-            let v = DVec3::new(gx * 0.01, 0.02 + r.d() * 0.01, gz * 0.01);
-            let size = 0.15 + r.f() * 0.05;
-            let lifetime = 40 + (r.f() * 20.0) as u32;
-            let mut q = new_spark(r, Kind::Incense(n as u8), mid, DVec3::ZERO, [1.0; 3]);
-            (q.delta, q.size, q.lifetime, q.uo) = (v, size, lifetime, n as f32);
-            self.pending.push(q);
-        }
-        if !open {
-            return;
-        }
-        // 萤火的大粒子只在 -0.67..+4.67 高，别的 -2..+14
-        let (y0, yr) = if n == 7 { (-0.67, 5.33) } else { (-2.0, 16.0) };
-        for _ in 0..5 {
-            let r = &mut self.rng;
-            let at = mid + DVec3::new((r.d() - 0.5) * 32.0, y0 + r.d() * yr, (r.d() - 0.5) * 32.0);
-            let q = match n {
-                // 孢子：原版的孢子花粒子
-                3 => new_spark(r, Kind::SporeAir, at - DVec3::Y * 0.125, DVec3::new(0.0, -0.8, 0.0), [0.32, 0.5, 0.22]),
-                // 猫薄荷、蝴蝶：IncenseSuspendedParticle（和孢子花一样慢慢往下沉）
-                4 | 6 => {
-                    let mut q = new_spark(r, Kind::SporeAir, at - DVec3::Y * 0.125, DVec3::new(0.0, -0.8, 0.0), [1.0; 3]);
-                    q.kind = Kind::IncenseBig(if n == 4 { 2 } else { 4 });
-                    q.uo = 12.0;
-                    q
-                }
-                7 => {
-                    let mut q = new_spark(r, Kind::IncenseBig(5), at, DVec3::ZERO, [1.0; 3]);
-                    (q.delta, q.lifetime, q.size, q.uo, q.vo) = (DVec3::ZERO, 60 + (r.f() * 40.0) as u32, 0.08 + r.f() * 0.04, 18.0, 0.3 + r.f() * 0.4);
-                    q
-                }
-                // 樱花（原版樱花叶）、松针、银杏（大 1.5 倍）、雪：CherryParticle
-                _ => {
-                    let (big, frames, first) = match n {
-                        0 => (6, 12, 19),
-                        1 => (0, 3, 8),
-                        2 => (1, 1, 11),
-                        _ => (3, 2, 13),
-                    };
-                    let mut q = new_spark(r, Kind::IncenseBig(big), at, DVec3::ZERO, [1.0; 3]);
-                    let size = if r.f() < 0.5 { 0.05 } else { 0.075 } * if n == 2 { 1.5 } else { 1.0 };
-                    (q.delta, q.lifetime, q.size, q.bb_half) = (DVec3::ZERO, 300, size, size as f64 / 2.0);
-                    q.uo = (first + (r.f() * frames as f32) as usize) as f32;
-                    q.fade = [(r.f() - 0.5) * 0.002, r.f(), (r.f() - 0.5) * 0.1];
-                    q
-                }
-            };
-            self.pending.push(q);
         }
     }
 
@@ -662,7 +531,11 @@ impl World {
             0 => crate::foliage::leaf_color(&self.climate, id, p),
             _ => [1.0; 3],
         };
-        self.leaves.shed(&mut self.rng, p, kind, c);
+        if self.litter {
+            self.leaves.shed(&mut self.rng, p, kind, c);
+        } else if let Some(sprite) = crate::foliage::leaf_sprite(&mut self.rng, kind) {
+            self.falling.push(crate::leaf_fall::FallingLeaf::new(&mut self.rng, p, kind == 1, sprite, c));
+        }
     }
 
     /// Level.addBreakingBlockEffect：挖掘时在点中那一面敲出一个（setPower(0.2).scale(0.6)）。
@@ -777,6 +650,7 @@ impl World {
         let feet = p.bbox();
         let feet = DVec3::new((feet.min.x + feet.max.x) / 2.0, feet.min.y, (feet.min.z + feet.max.z) / 2.0);
         self.leaves.tick(w, &mut self.rng, feet, self.wind);
+        self.falling.retain_mut(|l| l.tick(w));
         self.fx.tick(w, (p.pos, p.delta), p.pos + DVec3::Y * p.eye_height_target() as f64);
         // 粒子
         let (pending, rng, drips, honey) = (&mut self.pending, &mut self.rng, &mut self.drips, &mut self.honey);
@@ -823,41 +697,6 @@ impl World {
                         p.old = p.pos;
                     }
                     return true;
-                }
-                // IncenseParticle.tick：不碰撞，横着随便晃一点、阻力 0.95，往上慢慢飘
-                Kind::Incense(_) => {
-                    p.delta.x += (rng.d() - 0.5) * 0.001;
-                    p.delta.z += (rng.d() - 0.5) * 0.001;
-                    p.delta.y += 0.04 * 0.002;
-                    p.pos += p.delta;
-                    p.delta.x *= 0.95;
-                    p.delta.z *= 0.95;
-                    return true;
-                }
-                // FireflyIncenseLargeParticle.tick
-                Kind::IncenseBig(5) => {
-                    p.delta.x += (rng.d() - 0.5) * 0.002;
-                    p.delta.z += (rng.d() - 0.5) * 0.002;
-                    p.delta.y += (rng.d() - 0.5) * 0.0005 + 0.04 * 0.001;
-                    p.pos += p.delta;
-                    p.delta.x *= 0.96;
-                    p.delta.z *= 0.96;
-                    return true;
-                }
-                // CherryParticle.tick：越落越往一边飘，转着落，落地或撞墙就没
-                Kind::IncenseBig(0 | 1 | 3 | 6) => {
-                    let f = (a as f32 / 300.0).min(1.0).powf(1.25) as f64 * 2.0;
-                    let ang = (p.fade[1] as f64 * 60.0).to_radians();
-                    p.delta.x += ang.cos() * f * 0.0025;
-                    p.delta.z += ang.sin() * f * 0.0025;
-                    p.delta.y -= 7.5e-4;
-                    // fade：转速的加速度、往哪边飘、转速；roll 每刻转 转速/20
-                    p.fade[2] += p.fade[0] / 20.0;
-                    p.spin = p.fade[2] / 20.0;
-                    let bb = Aabb::new(p.pos - DVec3::new(p.bb_half, 0.0, p.bb_half), p.pos + DVec3::new(p.bb_half, p.bb_half * 2.0, p.bb_half));
-                    let (m, ground, hx, hz) = move_box(w, &bb, p.delta);
-                    p.pos += m;
-                    return !(ground || a > 0 && (hx || hz));
                 }
                 Kind::Hang(true) | Kind::DripHang(true) => {
                     let n = a as f32;
@@ -1025,8 +864,6 @@ fn new_spark(r: &mut Rng, kind: Kind, pos: DVec3, v: DVec3, color: [f32; 3]) -> 
         }
         Kind::SporeAir => (p.delta, p.size, p.lifetime) = (DVec3::new(d.x * 0.1, -0.04, d.z * 0.1), quad * (r.f() * 0.6 + 0.6), 500 + (r.f() * 500.0) as u32),
         Kind::Under => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, quad * (r.f() * 0.6 + 0.2), life(r, 16.0)),
-        Kind::Steam => (p.delta, p.lifetime, p.bb_half) = (d.with_y(v.y), 30, 0.03),
-        Kind::Bounce(big) => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, if big { 0.75 } else { 0.55 }, if big { 6 } else { 3 }),
         Kind::Smoke => p.size = quad * 0.75,
         Kind::Star => (p.delta, p.size, p.lifetime, p.gravity, p.fade) = (v, quad * 0.75, 48 + (r.f() * 12.0) as u32, 0.1, color),
         Kind::Flash => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, 7.1 * 0.5, 4),
@@ -1065,6 +902,9 @@ impl World {
             [s as f32 / 15.0, b as f32 / 15.0]
         };
         self.leaves.emit(out, cam_pos, pt, cam_q, lv);
+        for l in &self.falling {
+            l.emit(out, cam_pos, pt, cam_q, lv(l.pos));
+        }
         self.fx.emit(out, cam_pos, pt, cam_q, lv);
         // 掉落物（ItemEntityRenderer）
         for it in items {
@@ -1093,11 +933,10 @@ impl World {
             };
             let (sin, cos) = (p.roll + p.spin * pt).sin_cos();
             let size = p.size_at(pt);
-            let face = if matches!(p.kind, Kind::Bounce(_)) { glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { cam_q };
-            let corner = |nx: f32, ny: f32| center + face * Vec3::new(nx * cos - ny * sin, nx * sin + ny * cos, 0.0) * size;
-            let n = (face * Vec3::Z).to_array();
+            let corner = |nx: f32, ny: f32| center + cam_q * Vec3::new(nx * cos - ny * sin, nx * sin + ny * cos, 0.0) * size;
+            let n = (cam_q * Vec3::Z).to_array();
             let flash = p.kind == Kind::Flash;
-            let fade = if flash { Some((0.6 - (p.age as f32 + pt - 1.0) * 0.125).clamp(0.0, 1.0)) } else { p.alpha() };
+            let fade = if flash { Some((0.6 - (p.age as f32 + pt - 1.0) * 0.125).clamp(0.0, 1.0)) } else { None };
             let col = [p.color[0], p.color[1], p.color[2], fade.unwrap_or(1.0)];
             let [tex, layer] = blockitem::tex_info(layer);
             let v = |pos: Vec3, u: f32, vv: f32| gfx::EntityVertex { pos: pos.to_array(), uv: [u, vv], normal: n, color: col, light: l, info: [tex, layer, if p.kind == Kind::Splash { 5 } else { 2 }, 0] };
@@ -1113,17 +952,17 @@ impl World {
 /// 一个掉落物的样子（ItemEntityRenderer.render）：origin = 实体所在位置（可以带缩放，物流管道里的东西按 0.75 画）。
 pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, spin: f32, l: [f32; 2]) {
     use glam::Mat4;
-    if crate::guns::view::is_solid(stack.id) {
-        let ground = crate::guns::view::display(stack.id, "ground", false);
+    if crate::modmodels::is_solid(stack.id) {
+        let ground = crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::Ground);
         let at = origin * Mat4::from_translation(Vec3::Y * (bob + 0.25 * ground.y_axis.length())) * Mat4::from_rotation_y(spin);
         let mut r = Rng::new(stack.id as u64 * 2_654_435_761 + 1);
         for k in 0..rendered_amount(stack.count) {
             let o = if k > 0 { Vec3::new(r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0) * 0.15 } else { Vec3::ZERO };
-            out.solids.push(blockitem::Solid { id: stack.id, tag: stack.tag, at: at * Mat4::from_translation(o) * ground, light: l });
+            out.solids.push(blockitem::Solid { stack, at: at * Mat4::from_translation(o) * ground, light: l });
         }
         return;
     }
-    let Some(look) = blockitem::paint_at(stack.id, stack.tag, false, blockitem::At::Ground) else { return };
+    let Some(look) = blockitem::paint_stack(&stack, false, blockitem::At::Ground) else { return };
     let ground = blockitem::display(&look.ground, false);
     let (lo, hi) = blockitem::bounds(&look, &ground);
     let depth = hi.z - lo.z;

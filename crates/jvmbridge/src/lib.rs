@@ -42,8 +42,8 @@ pub use vm::Info;
 pub struct Options {
     /// 不跑 Java 模组（`--no-java`）。
     pub no_java: bool,
-    /// 仓库根目录（`run/java-home.txt`、`run/jre/` 按它找）。
-    pub root: PathBuf,
+    /// 放 `java-home.txt`、`jre/` 的目录：客户端是游戏目录，专用服务器是 `<目录>/run`。
+    pub java_dir: PathBuf,
     /// 给了就只在这些目录里找 Java 25，不看环境变量和 `run/`（测试用）。
     pub homes: Option<Vec<PathBuf>>,
 }
@@ -81,8 +81,9 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
     }
     let mut run = Vec::new();
     jars.jars.retain(|j| {
-        // 移植过的、自带资源的（没有文件）不归桥管
-        let Some(path) = j.path.clone().filter(|_| !ported.contains(&j.mod_id.as_str())) else { return true };
+        // 移植过的（写了几个 `[[mods]]` 的，有一个移植过就算）、自带资源的（没有文件）不归桥管
+        let has_port = j.mod_ids.iter().any(|id| ported.contains(&id.as_str()));
+        let Some(path) = j.path.clone().filter(|_| !has_port) else { return true };
         match select::pick(j) {
             select::Pick::NotJava => true,
             select::Pick::Mixin => {
@@ -173,7 +174,7 @@ fn boot(o: &Options) -> Result<&'static vm::Vm, String> {
     }
     let places = match &o.homes {
         Some(h) => h.iter().map(|d| java_home::Place { what: "指定的目录".into(), dir: d.clone() }).collect(),
-        None => java_home::places(&o.root),
+        None => java_home::places(&o.java_dir),
     };
     let home = java_home::find(&places, vm::JVM_DLL).map_err(|e| format!("没有找到能用的 Java。找过：{e}"))?;
     vm::start(&home)

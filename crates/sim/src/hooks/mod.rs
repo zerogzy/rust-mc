@@ -13,18 +13,23 @@ use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 use crate::behavior::BlockBehaviour;
-pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources};
+pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer};
 use std::path::{Path, PathBuf};
 use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
-mod legacy;
 mod interaction;
+mod farming;
+pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
+mod edit_step;
+mod mob_step;
+pub use edit_step::{EditCx, EditStep, PlayerItems};
+pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
 pub(crate) mod damage;
@@ -35,14 +40,21 @@ mod fluid;
 mod inside;
 mod time;
 pub use time::{TimeCtx, TimeService};
+mod trees;
+pub use trees::TreeRules;
 mod menus;
 mod generator;
 mod worldgen;
+pub(crate) use worldgen::holder_ids;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
 pub mod command;
 mod placement;
+mod snapshot;
+pub use snapshot::{BlockSnapshot, Hands, SnapshotCodec, set_snapshot_codec};
+mod slots;
+pub use slots::{ExtraSlots, SlotAt, SlotTable, SlotType};
 mod data;
 pub use data::DataTypes;
 pub(crate) use data::installed as installed_data;
@@ -103,7 +115,7 @@ pub struct Registrar<'e> {
     /// 生成器类型和世界预设，自带的在前（vanilla-terrain design.md D4，见 `generator.rs`）。
     generators: world::generator::Registry,
     /// 去掉实体碰撞的方块：(模组 id, 标签, 实体在里面时的回调)（见 `inside.rs`）。
-    no_collision: Vec<(&'static str, String, crate::entity_inside::EntityInsideFn)>,
+    no_collision: Vec<crate::entity_inside::Entry>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -139,6 +151,18 @@ impl Registrar<'_> {
         self.add_item(id, &props, Some(block.default))
     }
 
+    /// 立着和贴墙是两种方块的方块物品（`StandingAndWallBlockItem`；`hanging` 是吊着的那种，`HangingSignItem`）：放的时候按看的方向选。
+    pub fn standing_and_wall_block_item(&mut self, path: &str, block: BlockKey, wall: BlockKey, hanging: bool, props: ItemProps) -> ItemKey {
+        let key = self.block_item_named(path, block, props);
+        if key != ItemKey::NONE
+            && wall != BlockKey::NONE
+            && let Some(b) = &mut self.content
+        {
+            b.wall_of(key.item, wall.block, hanging);
+        }
+        key
+    }
+
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir
@@ -159,6 +183,7 @@ impl Registrar<'_> {
         match b.block_with(id, &props, state) {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
+                b.flag_states(default, world::blocks::flag::SIGNAL_SOURCE, &mut |s| behavior.is_signal_source(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -355,13 +380,12 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         no_collision: Vec::new(),
     };
     world::blocks::during_init(|| {
-        // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
-        legacy::register(&mut r);
         for (i, m) in mods.iter().enumerate() {
             (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
             (m.init)(&mut r);
         }
         entity::finish(&mut r);
+        slots::finish(&mut r);
     });
     // 方块实体类型等全部模组注册完再查（类型里的方块可以是别的模组后注册的）
     if !r.block_entities.is_empty() {
@@ -394,6 +418,8 @@ pub struct Built {
     pub entities: Vec<crate::mob::types::EntityType>,
     /// 群系修改器加了生成项以后的自然生成名单；没加是 None（mod-entities design.md D11）。
     pub spawns: Option<crate::mob::types::SpawnTable>,
+    /// 群系修改器本身，有群系的世界用（vanilla-biome-spawns design.md D1）。
+    pub spawn_modifiers: crate::mob::biome_spawns::SpawnModifiers,
     /// 按物品下标的行为，没带行为的是 None（mod-item-blockentity design.md D2）。
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
@@ -416,6 +442,7 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     let mut r = run(mods, env)?;
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
+    let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);
     let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
     // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
     let tags: Vec<world::blocks::TagFile> = jars
@@ -450,8 +477,12 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
     let worldgen = worldgen::table(&r.feature_types, &registry, jars);
     let mut generators = r.generators;
-    generators.biome_tags = entity::read_tags(jars, "worldgen/biome").into_iter().collect();
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen, generators, entity_inside })
+    // NeoForge 自带的 `c:` 标签在前，模组的加在后面
+    generators.biome_tags = world::biome::neoforge_tags();
+    for (tag, values) in entity::read_tags(jars, "worldgen/biome") {
+        generators.biome_tags.entry(tag).or_default().extend(values);
+    }
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, spawn_modifiers,item_behaviors, block_entities, worldgen, generators, entity_inside })
 }
 
 impl Built {
@@ -470,6 +501,7 @@ impl Built {
         if let Some(s) = self.spawns {
             crate::mob::types::install_spawns(s)?;
         }
+        crate::mob::biome_spawns::install(self.spawn_modifiers)?;
         if let Some(t) = self.worldgen {
             world::worldgen::install(t)?;
         }
@@ -531,6 +563,7 @@ pub struct Hooks {
     mob_spawn: Vec<Entry<MobSpawn>>,
     mob_drops: Vec<Entry<MobDrops>>,
     player_tick: Vec<Entry<PlayerTick<'static>>>,
+    equipment_change: Vec<Entry<EquipmentChange<'static>>>,
     level_load: Vec<Entry<LevelLoad<'static>>>,
     level_save: Vec<Entry<LevelSave<'static>>>,
     level_unload: Vec<Entry<LevelUnload<'static>>>,
@@ -554,11 +587,18 @@ pub struct Hooks {
     player_logged_in: Vec<Entry<PlayerLoggedIn<'static>>>,
     item_pickup_pre: Vec<Entry<ItemEntityPickupPre<'static>>>,
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
+    nearby_items: Vec<Entry<NearbyItems<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
+    use_item_finish: Vec<Entry<UseItemFinish<'static>>>,
+    bonemeal: Vec<Entry<BonemealEvent>>,
+    farmland_tick: Vec<Entry<FarmlandRandomTick>>,
+    composter_extract: Vec<Entry<ComposterExtract>>,
     /// 注册过的消息，按注册顺序（design.md D12）。
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
     payload_queue: payload::Queue,
+    /// 世界每刻末尾的处理器（pointblank-mod）。
+    level_ticks: Vec<LevelTickHandler>,
     /// 自己记着每个玩家的模组（兼容桥）。
     riders: Option<std::sync::Arc<dyn Riders>>,
 }
@@ -607,6 +647,12 @@ impl Hooks {
     pub fn attachment_type(&self, id: &str) -> Option<AnyKey> {
         let id = Identifier::parse(id).ok()?;
         self.attachments.iter().find(|m| m.id == id).map(|&m| AnyKey(m))
+    }
+
+    /// 要发给客户端的附件类型。
+    pub(crate) fn synced_attachment(&self, id: Identifier) -> Option<(&'static crate::attach::Meta, &'static dyn crate::attach::AnySync)> {
+        let &m = self.attachments.iter().find(|m| m.id == id)?;
+        Some((m, &**m.sync.as_ref()?))
     }
 
     /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
@@ -666,6 +712,7 @@ impl Hooks {
         sort::<MobSpawn>(self);
         sort::<MobDrops>(self);
         sort::<PlayerTick>(self);
+        sort::<EquipmentChange>(self);
         sort::<LevelLoad>(self);
         sort::<LevelSave>(self);
         sort::<LevelUnload>(self);
@@ -680,7 +727,12 @@ impl Hooks {
         sort::<PlayerLoggedIn>(self);
         sort::<ItemEntityPickupPre>(self);
         sort::<ItemEntityPickupPost>(self);
+        sort::<NearbyItems>(self);
         sort::<ItemToss>(self);
+        sort::<UseItemFinish>(self);
+        sort::<BonemealEvent>(self);
+        sort::<FarmlandRandomTick>(self);
+        sort::<ComposterExtract>(self);
     }
 }
 
@@ -732,6 +784,7 @@ event!(use_item, UseItem<'_>, |e| Some(e.actor));
 event!(mob_spawn, MobSpawn);
 event!(mob_drops, MobDrops);
 event!(player_tick, PlayerTick<'_>, |e| Some(e.actor));
+event!(equipment_change, EquipmentChange<'_>, |e| Some(e.actor));
 event!(level_load, LevelLoad<'_>, |_e| None);
 event!(level_save, LevelSave<'_>, |_e| None);
 event!(level_unload, LevelUnload<'_>, |_e| None);
@@ -746,7 +799,12 @@ event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
 event!(player_logged_in, PlayerLoggedIn<'_>, |e| Some(e.actor));
 event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
+event!(nearby_items, NearbyItems<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
+event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
+event!(bonemeal, BonemealEvent);
+event!(farmland_tick, FarmlandRandomTick);
+event!(composter_extract, ComposterExtract);
 
 // ---------------- 事件上下文和命令 ----------------
 
@@ -765,6 +823,8 @@ pub struct World {
     pub clock: i64,
     pub rain: bool,
     pub thunder: bool,
+    /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
+    pub time: u64,
 }
 
 /// 处理器能用的东西：只读的世界、时间天气、生物数量、随机数，以及交命令的地方。
@@ -808,6 +868,12 @@ impl<'w> Ctx<'w> {
         }
     }
 
+    /// 是连着服务器的客户端自己走的那一份（`Level.isClientSide`）：方块、生物、血量由服务器说了算，这里改了也要被盖掉。
+    /// 只该在服务端做的（NeoForge 的 `ServerTickEvent`）先问它。
+    pub fn is_client_side(&self) -> bool {
+        self.data.client_side
+    }
+
     /// 持有者上有没有这种附件（`hasData`）。
     pub fn has_data<T>(&self, holder: Holder, key: AttachKey<T>) -> bool {
         self.holder(holder).is_some_and(|a| a.has_data(key))
@@ -831,6 +897,11 @@ impl<'w> Ctx<'w> {
     /// 这一格能不能看见天空。
     pub fn sees_sky(&self, p: IVec3) -> bool {
         p.y >= self.view.roof(p.x, p.z)
+    }
+
+    /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
+    pub fn game_time(&self) -> u64 {
+        self.world.time
     }
 
     /// 一天里的时刻 0..=23999。
@@ -908,6 +979,8 @@ pub enum Cmd {
     Give(Stack),
     /// 扣玩家血（魔法伤害）。
     Damage(f32),
+    /// 按这种伤害受一次伤（`Entity.hurt(source, amount)`），无敌时间照算。
+    Hurt { cause: crate::vitals::Cause, amount: f32 },
     /// 让玩家着火几秒（取较长的）。
     Fire(i32),
     /// 药水效果：(效果, 刻, 等级（从 0 数）)。
@@ -942,11 +1015,13 @@ pub enum Cmd {
     /// 摆一格并装回方块实体（照 `setBlockAndUpdate` 加 `BlockEntity.loadStatic`，D9）：换成 `state`，给了内容就装回
     /// （开着的人数归零）；`state` 不带方块实体而给了内容时方块照摆、内容丢掉、写一条含位置的警告。不触发放置事件。世界命令。
     SetBlockEntity { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>> },
-    // ---- mod-config-commands（design.md D9；遗留：Carry On 的逻辑迁成模组以后删） ----
-    /// 手上搬着的东西直接没了。玩家命令。
-    LegacyCarryClear,
-    /// 把手上搬着的东西放在玩家旁边，下一刻执行；没有空位时掉成物品。玩家命令。
-    LegacyCarryPlace,
+    // ---- carryon-logic（design.md D2、D3） ----
+    /// 玩家点在 `hit`，把 `state` 连里面的东西放在 `pos`（放在哪、什么状态先用 [`Ctx::placement`] 算），触发放置事件
+    /// （NeoForge `EventHooks.onBlockPlace`）。放上了接着执行 `then`，事件取消了执行 `or_else`。不扣物品。玩家命令。
+    PlaceBlock { pos: IVec3, state: BlockId, entity: Option<std::sync::Arc<crate::level::BlockEntity>>, hit: crate::behavior::Hit, sneaking: bool, then: Vec<Cmd>, or_else: Vec<Cmd> },
+    /// 引擎自己用：蜂箱、喂食器被整格拿走（`state` 是空气）或摆上，`Mobs` 里的记录跟着改。
+    #[doc(hidden)]
+    Homes { pos: IVec3, state: BlockId, hive: Option<Box<crate::mob::bee::Hive>> },
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
@@ -976,8 +1051,17 @@ pub enum Cmd {
     OpenMenu { menu: server::VanillaMenu, title: Option<command::Text> },
     /// 照 `LivingEntity.setHealth`：夹在 0 和生命上限之间。
     SetHealth(f32),
+    /// 照 `FoodData.setSaturation`：夹在 0 和饥饿值之间。
+    SetSaturation(f32),
     /// 照 `FoodData.eat(int, float)`：加饥饿值，再按系数加饱和度。
     Eat { food: i32, saturation: f32 },
+    /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
+    Consume(Stack),
+    /// 藏起来、现身：藏着时第三人称不画这个玩家，生物也找不到（`RenderPlayerEvent.Pre`、
+    /// `LivingChangeTargetEvent` 一起取消的效果）。玩家命令。
+    Hide(bool),
+    /// 照 `Player.causeFoodExhaustion`。玩家命令。
+    Exhaust(f32),
     /// 照 `Entity.clearFire`。
     ClearFire,
     /// 照 `LivingEntity.removeAllEffects`。
@@ -989,6 +1073,10 @@ pub enum Cmd {
     SetInventorySlot { slot: usize, stack: Slot },
     /// 快捷栏上方的一行字（照 `displayClientMessage(text, true)`）；[`Cmd::Message`] 是已经翻译好的。
     Overlay(command::Text),
+    /// 模组拿着能写的世界和玩家的物品栏自己做一批（effortless-mod design.md D4），用 [`Cmd::edit`] 建。玩家命令。
+    Edit(EditStep),
+    /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
+    EditMobs(MobStep),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
@@ -1021,7 +1109,7 @@ impl Cmd {
     pub fn for_player(&self) -> bool {
         !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
-            && !matches!(self, Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
+            && !matches!(self, Cmd::Homes { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
 
     /// `SetData` 命令。
@@ -1087,6 +1175,8 @@ pub struct BlockDrops<'a> {
     pub drops: Vec<Stack>,
     /// 玩家挖掉的才有。
     pub actor: Option<&'a Actor<'a>>,
+    /// 这一格方块实体自己的数据（NeoForge `BlockDropsEvent.getBlockEntity`），没有的是空的。
+    pub block_entity: crate::block_entity::Extra,
 }
 
 /// 方块被移除以后。不能取消。
@@ -1128,7 +1218,8 @@ pub struct UseItemOn<'a> {
     pub cancel: bool,
 }
 
-/// 玩家拿着物品、准星没指着方块时右键。能取消：这件物品这次不用。
+/// 玩家拿着物品右键，轮到物品自己用（NeoForge `PlayerInteractEvent.RightClickItem`）。能取消：这件物品这次不用。
+/// 准星没指着方块时一次右键触发一次；指着方块时，方块和物品的 `use_on` 都没理会才触发，每只拿着东西的手各一次。
 pub struct UseItem<'a> {
     /// 副手。
     pub off: bool,
@@ -1173,6 +1264,8 @@ pub struct MobDrops {
     pub by_player: bool,
     /// 玩家杀的才有。
     pub near: Option<Who>,
+    /// 死的那只（`getEntity`），附件从它身上读。
+    pub mob: MobSnap,
     /// 要掉的东西；改了就按改过的掉。
     pub drops: Vec<Stack>,
 }
@@ -1182,6 +1275,17 @@ pub struct PlayerTick<'a> {
     pub actor: &'a Actor<'a>,
     /// 当前的游戏刻。
     pub tick: u64,
+}
+
+/// 玩家的盔甲格里换成了另一种东西（NeoForge `LivingEquipmentChangeEvent`，只有玩家、只有盔甲格）。不能取消。
+pub struct EquipmentChange<'a> {
+    pub actor: &'a Actor<'a>,
+    /// 0 脚、1 腿、2 胸、3 头。
+    pub slot: usize,
+    pub from: Slot,
+    pub to: Slot,
+    /// 这个人进世界第几刻（`Entity.tickCount`）：进来时身上本来就穿着的在第 1 刻触发。
+    pub age: u32,
 }
 
 /// 世界打开了（新建或读档）：方块、方块实体、玩家、附件都恢复好以后、第一刻之前（NeoForge `LevelEvent.Load`）。不能取消。
@@ -1207,6 +1311,7 @@ impl Cancel for BlockDrops<'_> {}
 impl Cancel for BlockBroken<'_> {}
 impl Cancel for MobDrops {}
 impl Cancel for PlayerTick<'_> {}
+impl Cancel for EquipmentChange<'_> {}
 impl Cancel for LevelLoad<'_> {}
 impl Cancel for LevelSave<'_> {}
 impl Cancel for LevelUnload<'_> {}

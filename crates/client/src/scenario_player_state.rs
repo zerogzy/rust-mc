@@ -6,8 +6,8 @@ use crate::game::Game;
 use crate::replica::{Local, Replica};
 use crate::testkit::Flat;
 use glam::DVec3;
-use protocol::game::entity::ClientboundHurtAnimation;
-use protocol::game::login::ClientboundLogin;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
+use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
 use protocol::{Component, GameProfile};
 use server::sync::entity::{Class, wire};
 use sim::effect::EffectFlags;
@@ -122,14 +122,54 @@ fn 进来时的模式() {
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator)),
+        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), true),
         online_mode: false,
         enforces_secure_chat: false,
     };
+    assert_eq!(r.replica.flat(), None, "没有 login 就是服务端没说");
     r.local.server.players[0].connection.send(login).unwrap();
     crate::replica::deliver(&mut r.local.connection, &mut r.replica);
     r.local.shadow(&mut r.shadow, &mut r.replica);
     assert_eq!(r.shadow.player.mode, GameMode::Spectator);
+    // 天空和雾要用的「是不是超平坦」：进来时说的，重生时再说一遍（`ClientPacketListener.{handleLogin,handleRespawn}`）
+    assert_eq!(r.replica.flat(), Some(true));
+    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), false), data_to_keep: 0 };
+    r.local.server.players[0].connection.send(again).unwrap();
+    crate::replica::deliver(&mut r.local.connection, &mut r.replica);
+    assert_eq!(r.replica.flat(), Some(false));
+    r.local.shadow(&mut r.shadow, &mut r.replica);
+    assert_eq!(r.shadow.player.mode, GameMode::Survival, "重生包里别的照旧有人认");
+}
+
+// commands-admin / 管理员 / 把新等级告诉本人（客户端这一半）
+#[test]
+fn 自己是几级() {
+    use sim::hooks::command::PermissionLevel::*;
+    let mut r = Remote::new();
+    r.shadow.allow_commands = true;
+    r.tick();
+    assert_eq!(r.shadow.command_level(), All, "服务器没说过就是没有，不看影子自己的");
+    let me = r.replica.own.id();
+    let tell = |r: &mut Remote, id: u32, event_id: u8| {
+        r.local.server.players[0].connection.send(ClientboundEntityEvent { entity_id: id as i32, event_id }).unwrap();
+        r.tick();
+        r.shadow.command_level()
+    };
+    for (event, level) in [(25, Moderators), (26, Gamemasters), (27, Admins), (28, Owners), (24, All), (26, Gamemasters)] {
+        assert_eq!(tell(&mut r, me, event), level, "事件 {event}");
+    }
+    assert_eq!(tell(&mut r, me - 1, 28), Gamemasters, "别人的不关自己的事");
+    for event in [0, 3, 18, 22, 23, 29, 255] {
+        assert_eq!(tell(&mut r, me, event), Gamemasters, "事件 {event} 和权限没关系，也不算没人认的包");
+    }
+
+    r.game.player.vitals.health = 0.0;
+    r.game.player.vitals.dead = Some("death.attack.drown".into());
+    r.tick();
+    r.local.ask_respawn();
+    r.tick();
+    assert!(r.shadow.player.alive() && r.replica.own.respawned, "前提：重生了");
+    assert_eq!(r.shadow.command_level(), Gamemasters, "重生以后还在");
 }
 
 // player-state / 影子玩家照收到的状态 / 影子重生

@@ -46,6 +46,9 @@ impl Game {
     pub fn moved(&mut self) {
         (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
         (self.spawned, self.settle) = (true, false);
+        if let Some(walk) = &mut self.walks {
+            walk.moved();
+        }
     }
 
     /// 等重生点、落脚点、脚下的列加载好。返回 false = 还不能跑刻。
@@ -299,7 +302,7 @@ impl Game {
         let previous_mode = self.player.previous_mode;
         let attrs = self.player.vitals.attrs.after_death();
         let xp = std::mem::take(&mut self.player.xp);
-        self.player = Player::new(at, self.player.mode);
+        self.player = Player::new(at, self.player.mode).named(std::mem::take(&mut self.player.name));
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
         self.player.vitals.attrs = attrs;
@@ -312,7 +315,7 @@ impl Game {
         }
         let inv = &mut self.inv;
         if !spectator && !keep_inventory {
-            for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.curios.slots) {
+            for s in inv.items.iter_mut().chain(&mut inv.armor).chain([&mut inv.offhand, &mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots) {
                 *s = None;
             }
             inv.selected = 0;
@@ -352,9 +355,8 @@ impl Game {
         if s.entity.is_some() {
             return self.vehicle_sit(s, shift);
         }
-        use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let there = matches!(kind(get(s.pos)), Kind::Chair | Kind::Stool | Kind::Sofa | Kind::Toilet | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash);
+        let there = sim::behavior::of_state(get(s.pos)).is_some_and(|b| b.is_seat(get(s.pos)));
         if there && !shift && self.player.alive() && self.sleep.is_none() && self.ride.is_none() {
             return;
         }
@@ -364,61 +366,9 @@ impl Game {
         }
         let front = sim::place::from_yaw(s.yaw.unwrap_or(self.player.y_rot));
         let fits = |p: DVec3| sim::collide::no_collision(w, &sim::Aabb::at_feet(p, 0.6, 1.8), Default::default());
-        let out = sim::furniture::stand_up(&get, s.pos, front, &fits);
+        let out = sim::place::stand_up(&get, s.pos, front, &fits);
         self.player.pos = out.unwrap_or(s.pos.as_dvec3() + DVec3::new(0.5, 1.01, 0.5));
         self.player.old_pos = self.player.pos;
-    }
-
-    /// 每刻：死了，或者执行过 `/carryon place`，就把抱着的东西放下。
-    pub fn carry_tick(&mut self, w: &mut impl EditWorld) {
-        if std::mem::take(&mut self.inv.carry_place) || !self.player.alive() {
-            self.drop_carry(w);
-        }
-    }
-
-    /// 抱着的东西放在最近的空地上（Carry On 的 `PlacementHandler.placeCarried`，死亡和指令都走这里）。
-    /// 没有空地就掉成物品（`dropAsItem`）：方块一个，里面的东西各自掉出来。
-    fn drop_carry(&mut self, w: &mut impl EditWorld) {
-        use sim::haul::Load;
-        let Some(load) = self.inv.carry.take() else { return };
-        match *load {
-            Load::Beast(m) => _ = self.mobs.set_beast(*m, self.player.pos),
-            Load::Block { id, inside, hive } => {
-                let c = self.player.pos.floor().as_ivec3();
-                let free = |q: IVec3| {
-                    let id = w.block(q.x, q.y, q.z);
-                    let s = world::blocks::reg().state(id);
-                    (id == world::AIR || s.flag(world::blocks::flag::REPLACEABLE)) && s.fluid == 0
-                };
-                let mut near: Vec<IVec3> = (-3..=3).flat_map(|x| (-3..=3).flat_map(move |y| (-3..=3).map(move |z| IVec3::new(x, y, z)))).collect();
-                near.sort_by_key(|d| d.length_squared());
-                // getDeathPlacementPos：放上去站得住，也不和玩家、生物重叠（isUnobstructed）
-                let bodies: Vec<sim::Aabb> = self.mobs.list.iter().filter(|m| m.alive()).map(|m| m.bbox()).chain([self.player.bbox()]).collect();
-                let clear = |q: IVec3| {
-                    sim::collide::solid_boxes(id).iter().all(|b| {
-                        let at = |i: usize| q.as_dvec3() + DVec3::new(b[i] as f64, b[i + 1] as f64, b[i + 2] as f64);
-                        let part = sim::Aabb { min: at(0), max: at(3) };
-                        !bodies.iter().any(|a| a.intersects(&part))
-                    })
-                };
-                let spots: Vec<IVec3> = near.into_iter().map(|d| c + d).filter(|&q| free(q) && clear(q)).collect();
-                let Some(q) = crate::access::edit(w, &mut self.lv, |e| spots.into_iter().find(|&q| e.survives(id, q))) else {
-                    let block = world::blocks::reg().item_id(id).map(|i| sim::item::Stack::new(i, 1));
-                    let inside = inside.into_iter().flat_map(|b| b.items).flatten();
-                    self.lv.events.extend(block.into_iter().chain(inside).map(|stack| sim::level::Event::Pop { pos: c, stack }));
-                    return;
-                };
-                crate::access::edit(w, &mut self.lv, |e| e.set_load(q, id, &inside));
-                match hive {
-                    Some(h) => _ = self.mobs.hives.insert(q, h),
-                    None if sim::level::kind(id) == sim::level::Kind::Beehive => self.mobs.add_hive(q),
-                    None => {}
-                }
-                if sim::level::kind(id) == sim::level::Kind::Feeder {
-                    self.mobs.feeders.insert(q);
-                }
-            }
-        }
     }
 }
 

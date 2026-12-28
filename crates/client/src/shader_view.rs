@@ -4,6 +4,9 @@
 //!   `far`、`sea` 看视距外的山和海（视距 8，远景开着）。
 //!   `test` 是仓库里自己写的小包（`crates/shaderpack/tests/data/测试包`），截图存好以后照 [`check`] 断言像素，不对就以退出码 1 退出。
 //!   另两个从 `run/shaderpacks/` 读。
+//! - `--ui-test shaderpack:image[:empty]`（openspec shaderpack-images）：测试包「图像包」，阴影写体素图、计算着色器扩散；`empty` 不摆萤石。
+//!   截图存好以后照 [`check_images`] 断言像素。
+//! - `--ui-test shaderpack:clouds`（openspec shaderpack-clouds）：测试包「云包」，抬头看天，只画云。截图存好以后照 [`check_clouds`] 断言像素。
 //! - `--ui-test shaderpack:switch`：运行中换包：没选 → Derivative → 有语法错误的包 → 测试包 → 关掉，量后台编译时每帧多久。
 //! - `--ui-test shaderpack:options[:apply|cancel]`（openspec shaderpack-options）：测试包复制到临时目录，走真实输入点进选项界面。
 //!   不带场景：界面开着截一张。`apply`：点「上半边反色」、应用、等换上、回到世界截一张，断言换上之前画面照画、换上以后上面变了。
@@ -18,7 +21,10 @@ use std::path::PathBuf;
 use std::time::Instant;
 use world::{AIR, BlockId};
 
-const TEST_PACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../shaderpack/tests/data/测试包");
+/// 几个测试包都从仓库根目录算，找法见 [`crate::paths::Dirs::test_data`]。
+const TEST_PACK: &str = "crates/shaderpack/tests/data/测试包";
+const CLOUD_PACK: &str = "crates/shaderpack/tests/data/云包";
+const IMAGE_PACK: &str = "crates/shaderpack/tests/data/图像包";
 /// 后台编译时，一帧最多这么久（毫秒）：换包前自己量的最长一帧的倍数，和不管多快都允许的。
 const SLOWER: f32 = 4.0;
 const ALLOWED: f32 = 100.0;
@@ -35,17 +41,18 @@ fn split(test: &str) -> Option<(&str, &str)> {
 pub(crate) fn prepare(a: &mut Args) {
     let Some(test) = a.ui_test.clone() else { return };
     let Some((pack, scene)) = split(&test) else { return };
-    a.minimap = false;
     a.fov.get_or_insert(70.0);
     a.time.get_or_insert(if matches!(scene, "night" | "dig") { 17000.0 } else { 6000.0 });
     match pack {
         "switch" => return,
-        "test" => a.shaderpack = Some(TEST_PACK.into()),
+        "test" => a.shaderpack = Some(crate::paths::test_data(TEST_PACK).to_string_lossy().into_owned()),
+        "image" => a.shaderpack = Some(crate::paths::test_data(IMAGE_PACK).to_string_lossy().into_owned()),
+        "clouds" => a.shaderpack = Some(crate::paths::test_data(CLOUD_PACK).to_string_lossy().into_owned()),
         "options" => {
             // 选项文件写在包的旁边，不能写进仓库：复制一份出来用
             let to = options_dir().join("测试包");
             let _ = std::fs::remove_dir_all(options_dir());
-            if let Err(e) = copy_dir(std::path::Path::new(TEST_PACK), &to) {
+            if let Err(e) = copy_dir(&crate::paths::test_data(TEST_PACK), &to) {
                 eprintln!("光影包视图：测试包复制不出来：{e}");
                 std::process::exit(1);
             }
@@ -61,7 +68,7 @@ pub(crate) fn prepare(a: &mut Args) {
         a.lod.get_or_insert(5);
     }
     // 屋里的在平地上盖一间；测试包要固定的画面，也用平地
-    if scene == "sea" || !matches!(pack, "test" | "options") && !matches!(scene, "indoor" | "dig") {
+    if scene == "sea" || !matches!(pack, "test" | "image" | "clouds" | "options") && !matches!(scene, "indoor" | "dig") {
         a.world_preset.get_or_insert(terrain_view::PRESET.into());
     }
 }
@@ -71,7 +78,7 @@ pub(crate) fn shot_after(test: Option<&str>) -> Option<u64> {
     let (pack, scene) = split(test?)?;
     Some(match pack {
         _ if scene == "options" => u64::MAX,
-        "test" => 60,
+        "test" | "image" | "clouds" => 60,
         "switch" | "options" => u64::MAX,
         _ => 260,
     })
@@ -121,6 +128,12 @@ impl App {
         if pack == "options" {
             return if ["day", "apply", "cancel"].contains(&scene) { Ok(()) } else { Err(format!("shaderpack:options 后面只能跟 apply、cancel，不认得 {scene}")) };
         }
+        if pack == "image" {
+            return if ["day", "empty"].contains(&scene) { Ok(()) } else { Err(format!("shaderpack:image 后面只能跟 empty，不认得 {scene}")) };
+        }
+        if pack == "clouds" {
+            return if scene == "day" { Ok(()) } else { Err(format!("shaderpack:clouds 后面不跟场景，不认得 {scene}")) };
+        }
         if !["day", "night", "water", "indoor", "dig", "far", "sea", "options"].contains(&scene) {
             return Err(format!("不认得场景 {scene}（只有 day、night、water、indoor、dig、far、sea、options）"));
         }
@@ -166,7 +179,14 @@ impl App {
         if pack == "options" || scene == "options" {
             self.options_play = Some(OptionsPlay { step: 0, wait: 40, last: Instant::now(), idle: 0.0, busy: 0.0, old_frames: 0, dropped: 0, waited: 0, errors: 0 });
         }
-        if matches!(pack, "test" | "options") {
+        if pack == "clouds" {
+            self.camera.game.player.y_rot = 30.0;
+            self.camera.game.player.x_rot = -75.0;
+        } else if pack == "image" {
+            if scene != "empty" {
+                list.push(((feet + IVec3::new(0, 0, 4)).to_array(), block(&["glowstone", "sea_lantern"])));
+            }
+        } else if matches!(pack, "test" | "options") {
             // 正前方（朝南）3 到 9 格一池水，低头看着池子中间
             let water = block(&["water"]);
             for x in -3..=3 {
@@ -242,7 +262,7 @@ impl App {
             }
             Step::Broken => {
                 if ready && waited > 20 && name.is_none() {
-                    next = Some((Step::Test, Some(TEST_PACK.to_string())));
+                    next = Some((Step::Test, Some(crate::paths::test_data(TEST_PACK).to_string_lossy().into_owned())));
                 }
             }
             Step::Test => {
@@ -280,9 +300,11 @@ impl App {
     }
 
     /// 截图存好以后调：测试包的画面对不对。不对的逐条打印，返回假。
-    pub(crate) fn shader_view_ok(&self, shot: &gfx::Shot) -> bool {
+    pub(crate) fn shader_view_ok(&mut self, shot: &gfx::Shot) -> bool {
         let wrong = match self.args.ui_test.as_deref().and_then(split) {
             Some(("test", "day")) => check(shot),
+            Some(("image", scene)) => check_images(shot, scene != "empty"),
+            Some(("clouds", _)) => check_clouds(shot, |at| self.renderer.as_mut().ok_or("没有渲染器".to_string())?.pack_clouds_at(at, 2.0)),
             Some(("test", scene @ ("far" | "sea"))) => check_far(shot, scene == "sea"),
             // 取消：和没动过一样；应用：上面三成反过来了，别处不变
             Some(("options", "cancel")) => check(shot),
@@ -295,6 +317,55 @@ impl App {
         }
         wrong.is_empty()
     }
+}
+
+/// 云包：在画面上取一片点，照视线落在哪格云上算出该是云还是空的，和截图对。离格子边近的不看。
+fn check_clouds(s: &gfx::Shot, clouds: impl FnOnce(Vec<[f32; 2]>) -> Result<Vec<Option<bool>>, String>) -> Vec<String> {
+    let (w, h) = (s.width as usize, s.height as usize);
+    let (mut seen, mut wrong) = ([0; 2], Vec::new());
+    let points: Vec<_> = (0..64).flat_map(|j| (0..128).map(move |i| ((i * 2 + 1) * w / 256, (j * 2 + 1) * h / 128))).collect();
+    let at = points.iter().map(|&(x, y)| [(x as f32 + 0.5) / w as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / h as f32 * 2.0]).collect();
+    let on = match clouds(at) {
+        Ok(v) => v,
+        Err(e) => return vec![e],
+    };
+    for ((x, y), on) in points.into_iter().zip(on) {
+        let Some(on) = on else { continue };
+        seen[on as usize] += 1;
+        // 红是朝下的法线，绿是亮度，蓝是透明度 0.8 × 0.8
+        let want: [u8; 3] = if on { [255, 255, 163] } else { [0; 3] };
+        let got = &s.rgb[(y * w + x) * 3..][..3];
+        if got.iter().zip(want).any(|(a, b)| a.abs_diff(b) > 3) {
+            wrong.push(format!("({x}, {y}) 是 {got:?}，应当是 {want:?}"));
+        }
+    }
+    println!("云包：看了 {} 个有云的点、{} 个没云的点，{} 个不对", seen[1], seen[0], wrong.len());
+    let mut out: Vec<_> = wrong.iter().take(5).cloned().collect();
+    if seen.iter().any(|&n| n < 100) {
+        out.push(format!("有云、没云的点各要至少 100 个，只有 {}、{}", seen[1], seen[0]));
+    }
+    out
+}
+
+/// 图像包（`final.fsh`）的四条竖色块：各看中间一点。
+fn check_images(s: &gfx::Shot, block: bool) -> Vec<String> {
+    let want = [
+        ("萤石旁边的格子", if block { [255, 102, 0] } else { [0, 0, 0] }),
+        ("离萤石远的格子", [0, 0, 255]),
+        ("留到下一帧的图像和缓冲", [0, 255, 0]),
+        ("每帧清的图像", [0, 255, 255]),
+    ];
+    let (w, h) = (s.width as usize, s.height as usize);
+    let mut out = Vec::new();
+    for (i, (what, c)) in want.into_iter().enumerate() {
+        let at = (h / 2 * w + (i * 2 + 1) * w / 8) * 3;
+        let got = &s.rgb[at..at + 3];
+        println!("图像包 {what}：{got:?}");
+        if got.iter().zip(c).any(|(a, b)| a.abs_diff(b) > 3) {
+            out.push(format!("{what}是 {got:?}，应当是 {c:?}"));
+        }
+    }
+    out
 }
 
 /// 一间 9×9、高 4 的屋子，人站在里面靠北：石砖墙、木地板、南墙有窗，里面有灯笼、箱子、工作台、书架。

@@ -14,6 +14,7 @@ use net::netsim::{Conditions, TcpRelay, UdpRelay};
 use net::{Address, ClientConfig, Fingerprint, Net, NetConfig, Pending, PinStore, Scheme, ServerAuth, Target};
 use protocol::game::chat::{
     ClientboundPlayerInfoRemove, ClientboundPlayerInfoUpdate, ClientboundSystemChat, ServerboundChat,
+    ServerboundChatCommand,
 };
 use protocol::game::login::ClientboundLogin;
 use protocol::status::{self, StatusError};
@@ -26,6 +27,9 @@ use server::console::Console;
 use server::lists::{BanDetails, Date, IpBanListEntry, ServerOpListEntry, UserBanListEntry, UserWhiteListEntry};
 use server::properties::DedicatedServerProperties;
 use server::{DedicatedServer, Tuning, WorldSetup};
+
+mod remote;
+mod resource_pack;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(20);
@@ -177,12 +181,16 @@ struct Client {
 
 impl Client {
     fn new(connection: Box<dyn net::Connection>, name: &str) -> Client {
+        Client::with(connection, name, protocols())
+    }
+
+    fn with(connection: Box<dyn net::Connection>, name: &str, protocols: Protocols) -> Client {
         let mut options = ClientOptions::new(name);
         // 客户端自己的读超时也报 `disconnect.timeout`，放长，免得和服务端给的原因分不清
         options.timeouts.read = secs(600);
         // 协议的默认值是假（照 `ClientInformation.createDefault`），那样状态的样本里不显示名字；原版客户端的设置默认是真
         options.information.allows_listing = true;
-        let inner = ClientConnection::new(connection, protocols(), options);
+        let inner = ClientConnection::new(connection, protocols, options);
         Client { inner, playing: false, packets: Vec::new(), reason: None }
     }
 
@@ -254,6 +262,12 @@ impl Client {
     fn chat(&self, message: &str) {
         let packet = ServerboundChat { message: message.into(), time_stamp: 0 };
         self.inner.send(packet).unwrap_or_else(|e| panic!("聊天发不出去：{e}"));
+    }
+
+    /// 不带 `/`。
+    fn command(&self, command: &str) {
+        let packet = ServerboundChatCommand { command: command.into() };
+        self.inner.send(packet).unwrap_or_else(|e| panic!("命令发不出去：{e}"));
     }
 
     /// 只推进自己（服务器在别的线程或进程里），直到条件成立。
@@ -830,6 +844,9 @@ fn quic_and_websocket_share_one_server() {
         c.iter().all(|c| c.player_list() == ["Alice", "Bob"])
     });
     assert_ne!(alice.login().unwrap().player_id, bob.login().unwrap().player_id, "实体编号要不同");
+    for c in [&alice, &bob] {
+        assert!(c.login().unwrap().common_player_spawn_info.is_flat, "`level-type` 是超平坦，`login` 里要说");
+    }
 }
 
 /// 一条线路前面的中继。
@@ -974,10 +991,293 @@ fn chat_reaches_everyone() {
     }
 }
 
+/// 日志里 INFO 的各行，去掉前面的时间和线程。
+fn log_texts(log: &[String]) -> Vec<&str> {
+    log.iter().filter_map(|l| l.split_once("] [Server thread/INFO]: ")).map(|(_, text)| text).collect()
+}
+
+/// 日志里说给所有人的话，带着前缀：系统消息和聊天。
+fn said_in_log(log: &[String]) -> Vec<&str> {
+    let said = |t: &&str| t.starts_with("System chat:") || t.starts_with("[Not Secure]");
+    log_texts(log).into_iter().filter(said).collect()
+}
+
+/// 日志是给人看的，说话、进出和断开的原因不能露出语言键。
+#[track_caller]
+fn assert_no_raw_keys(log: &[String]) {
+    let raw: Vec<&String> = log.iter().filter(|l| l.contains("chat.type.") || l.contains("multiplayer.")).collect();
+    assert!(raw.is_empty(), "日志里露出了语言键：{raw:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：进出和聊天在日志里各一行，写成字。
+/// 前缀照 26.3 `MinecraftServer.sendSystemMessage`、`logChatMessage`（没签名的）
+#[test]
+fn joins_chat_and_leaves_are_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    bob.chat("你好");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都收到聊天", |_, c| {
+        c.iter().all(|c| c.heard("chat.type.text", &["Bob", "你好"]))
+    });
+    alice.inner.disconnect(Component::literal("走了"));
+    wait(&mut server, &mut [&mut bob], "Bob 知道 Alice 走了", |_, c| c[0].saw_leave("Alice"));
+
+    let log = server.log_lines();
+    let want = ["System chat: Alice加入了游戏", "System chat: Bob加入了游戏", "[Not Secure] <Bob> 你好", "System chat: Alice退出了游戏"];
+    assert_eq!(said_in_log(&log), want, "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：聊天里像占位符、像语言键的字，日志里照打的写
+#[test]
+fn chat_is_logged_as_typed() {
+    const SAID: [&str; 3] = ["%s {} chat.type.text", "%1$s %% %d {0}", "chat.type.text"];
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut bob = admitted(&mut server, Line::Quic, "Bob");
+    server.log_lines();
+    SAID.iter().for_each(|s| bob.chat(s));
+    wait(&mut server, &mut [&mut bob], "Bob 收到自己说的", |_, c| c[0].messages("chat.type.text").len() >= SAID.len());
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), SAID.map(|s| format!("[Not Secure] <Bob> {s}")), "{log:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：控制台的 `say` 是聊天，没签名（26.3 `SayCommand`）
+#[test]
+fn console_say_is_logged_as_chat() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    server.log_lines();
+    server.execute_console("say 你好");
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["[Not Secure] [Server] 你好"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「函数里说的话进日志」：不是谁直接执行的，手边没有服务器也要记
+#[test]
+fn say_in_functions_is_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    // 启动以后才放：`load` 启动时也跑一次，那一次没记的会混进下面要看的几行里
+    write_pack(
+        &dir,
+        &[
+            ("data/minecraft/tags/function/load.json", r#"{"values":["t:load"]}"#),
+            ("data/t/function/load.mcfunction", "say 装好了\nschedule function t:later 2t\n"),
+            ("data/t/function/later.mcfunction", "say 过了两刻\n"),
+        ],
+    );
+    server.log_lines();
+    server.execute_console("reload");
+    wait(&mut server, &mut [&mut alice], "Alice 听到两句", |_, c| c[0].messages("chat.type.announcement").len() >= 2);
+    settle(&mut server, &mut [&mut alice], millis(200));
+    let log = server.log_lines();
+    let said: Vec<_> = said_in_log(&log).into_iter().filter(|l| l.starts_with("[Not Secure]")).collect();
+    assert_eq!(said, ["[Not Secure] [Server] 装好了", "[Not Secure] [Server] 过了两刻"], "{log:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「函数里的进度和掷点进日志」
+/// （26.3 `PlayerAdvancements.award`、`RandomCommand.randomSample`；`tellraw` 只发给收的人，不记）
+#[test]
+fn advancements_and_rolls_in_functions_are_logged() {
+    let dir = TempDir::with("");
+    write_pack(
+        &dir,
+        &[
+            (
+                "data/t/advancement/a.json",
+                r#"{"display":{"icon":{"id":"minecraft:diamond"},"title":"头一个","description":"x","background":"minecraft:gui/x"},"criteria":{"x":{"trigger":"minecraft:impossible"}},"rewards":{"function":"t:reward"}}"#,
+            ),
+            ("data/t/function/reward.mcfunction", "say 领奖\n"),
+            ("data/t/function/all.mcfunction", "tellraw @a \"悄悄话\"\nrandom roll 1..2\nadvancement grant @a only t:a\n"),
+        ],
+    );
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("schedule function t:all 2t");
+    wait(&mut server, &mut [&mut alice], "Alice 听到领奖和进度", |_, c| {
+        !c[0].messages("chat.type.announcement").is_empty() && !c[0].messages("chat.type.advancement.task").is_empty()
+    });
+    settle(&mut server, &mut [&mut alice], millis(200));
+    let log = server.log_lines();
+    let said = said_in_log(&log);
+    let times = |line: &str| said.iter().filter(|l| **l == line).count();
+    let rolls = times("System chat: Server 掷出了 1（1 到 2）") + times("System chat: Server 掷出了 2（1 到 2）");
+    let counts = (rolls, times("[Not Secure] [Alice] 领奖"), times("System chat: Alice 取得了进度 [头一个]"));
+    assert_eq!(counts, (1, 1, 1), "{log:#?}");
+    assert_eq!(said.len(), 3, "tellraw 不记：{log:#?}");
+}
+
+/// 在世界里放一个数据包，服务器启动或者 `reload` 时读。
+fn write_pack(dir: &TempDir, files: &[(&str, &str)]) {
+    let mcmeta = ("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#);
+    for (path, text) in files.iter().chain([&mcmeta]) {
+        let file = dir.path("world/datapacks/rmc-test").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「死亡消息进日志」（26.3 `ServerPlayer.die`）
+#[test]
+fn deaths_are_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    server.execute_console("kill Alice");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都看到 Alice 死了", |_, c| c.iter().all(|c| c.heard(KILLED, &["Alice"])));
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["System chat: Alice被杀死了"], "几个人看到都只记一行：{log:#?}");
+
+    server.execute_console("gamerule show_death_messages false");
+    server.execute_console("kill Bob");
+    settle(&mut server, &mut [&mut alice, &mut bob], millis(300));
+    let log = server.log_lines();
+    assert!(!person_alive(&server, "Bob"), "前提：Bob 死了");
+    assert!(said_in_log(&log).is_empty(), "规则关着不说，也不记：{log:#?}");
+}
+
+const KILLED: &str = "death.attack.genericKill";
+
+fn person_alive(server: &DedicatedServer, name: &str) -> bool {
+    let g = server.game();
+    let id = g.ids().into_iter().find(|id| g.name_of(*id) == name).unwrap_or_else(|| panic!("{name} 不在"));
+    g.body_of(id).unwrap().alive()
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「停服前的死亡消息也进日志」
+#[test]
+fn death_right_before_stopping_is_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let _alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("kill Alice");
+    server.halt();
+    let log = server.log_lines();
+    let deaths = said_in_log(&log).into_iter().filter(|l| *l == "System chat: Alice被杀死了").count();
+    assert_eq!(deaths, 1, "{log:#?}");
+}
+
+/// 能力 player-state / 需求「死亡」/ 场景「队伍里的死亡消息」：不是说给所有人的，不进日志
+/// （26.3 `ServerPlayer.die`、`PlayerList.broadcastSystemToTeam`、`broadcastSystemToAllExceptTeam`）
+#[test]
+fn team_death_messages_reach_only_some_and_are_not_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    let mut carol = Client::connect(&server, Line::Quic, "Carol");
+    join(&mut server, &mut [&mut alice, &mut bob, &mut carol]);
+    server.execute_console("team add r");
+    server.execute_console("team join r Alice");
+    server.execute_console("team join r Bob");
+    server.log_lines();
+    // 队伍的设置、谁死、Alice Bob Carol 各听到没有
+    for (sight, dead, heard) in [
+        ("hideForOtherTeams", "Alice", [false, true, false]),
+        ("hideForOwnTeam", "Bob", [false, false, true]),
+        ("never", "Carol", [false, false, false]),
+    ] {
+        server.execute_console(&format!("team modify r deathMessageVisibility {sight}"));
+        if dead == "Carol" {
+            server.execute_console("team join r Carol");
+        }
+        server.execute_console(&format!("kill {dead}"));
+        settle(&mut server, &mut [&mut alice, &mut bob, &mut carol], millis(300));
+        assert!(!person_alive(&server, dead), "前提：{dead} 死了");
+        assert_eq!([&alice, &bob, &carol].map(|c| c.heard(KILLED, &[dead])), heard, "{sight}");
+    }
+    let log = server.log_lines();
+    assert!(said_in_log(&log).is_empty(), "{log:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：玩家的 `/me` 是聊天，没签名（26.3 `EmoteCommands`），人再多也只记一行
+#[test]
+fn emote_is_logged_as_chat() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    alice.command("me 挥挥手");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都看到 /me", |_, c| {
+        c.iter().all(|c| !c.messages("chat.type.emote").is_empty())
+    });
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["[Not Secure] * Alice 挥挥手"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：玩家执行管理命令，告诉管理员的那行是系统消息
+/// （26.3 `CommandSourceStack.broadcastToAdmins`）
+#[test]
+fn admin_notice_is_logged_as_a_system_message() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    add_op(&mut server, "Alice", false);
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    alice.command("op Bob");
+    wait(&mut server, &mut [&mut alice, &mut bob], "Alice 收到反馈", |_, c| !c[0].messages("commands.op.success").is_empty());
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["System chat: [Alice: Bob 成了管理员]"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」：没写原因的踢出，日志里的原因是字
+#[test]
+fn default_kick_reason_is_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("kick Alice");
+    let reason = wait_disconnected(&mut server, &mut alice, "Alice 被踢");
+    assert_eq!(key(&reason), "multiplayer.disconnect.kicked", "前提：用的是默认的原因");
+    wait(&mut server, &mut [], "服务器知道她走了", |s, _| s.online().is_empty());
+
+    let log = server.log_lines();
+    let about: Vec<&str> = log_texts(&log).into_iter().filter(|t| t.contains("Alice")).collect();
+    assert_eq!(about, ["Alice 断开：被管理员踢出", "System chat: Alice退出了游戏"], "{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
+/// 能力 dedicated-server / 需求「登录检查」：封禁没写原因的来登录，日志里说没让他进来，原因是字
+#[test]
+fn default_ban_reason_is_logged_as_text() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let entry = UserBanListEntry { user: GameProfile::offline("Alice"), ban: BanDetails::new(Some("Server"), None, None) };
+    assert!(server.player_list_mut().bans.add(entry));
+    server.log_lines();
+    let reason = refused(&mut server, Line::Quic, "Alice");
+    assert_eq!(key(&reason), "multiplayer.disconnect.banned.reason", "前提：是因为封禁");
+
+    let log = server.log_lines();
+    let about: Vec<&str> = log_texts(&log).into_iter().filter(|t| t.contains("Alice")).collect();
+    // 外面那句怎么说没有定，只要求默认的原因写成了字
+    assert!(matches!(about[..], [line] if line.contains("被管理员封禁")), "要正好一行，说清原因：{log:#?}");
+    assert_no_raw_keys(&log);
+}
+
 /// 能力 dedicated-server / 需求「加入、离开和聊天」 / 场景「坏网络上的聊天不丢不乱」
 #[test]
 fn chat_on_a_bad_network_is_complete_and_in_order() {
-    let dir = TempDir::with("");
+    // 一口气说 20 句，照原版会当成刷屏踢掉（server-limits）；这里看的是线路
+    let dir = TempDir::with("chat-spam-threshold-seconds=0");
     let mut server = dir.start();
     let relays = LINES.map(|line| Relay::start(&server, line, bad_network()));
     let [quic, ws] = [dial(Line::Quic, relays[0].addr()), dial(Line::Ws, relays[1].addr())];
@@ -1367,8 +1667,9 @@ fn closed_input_does_not_stop_the_program() {
     const CHILD: &str = "RMC_TEST_CLOSED_INPUT_CLIENT";
     if let Ok(addr) = std::env::var(CHILD) {
         let dir = TempDir::with("");
-        modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上");
-        let mut alice = Client::new(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice");
+        let hooks = Arc::new(modlist::start_with(None, &[], &sim::hooks::Env { rules_dir: dir.path("rules") }).expect("模组装得上"));
+        let payloads = server::payloads::client_registry(&hooks, |_, _| {}).expect("模组消息登记得上");
+        let mut alice = Client::with(finish(dial(Line::Quic, addr.parse().unwrap())), "Alice", Protocols::game(payloads).unwrap());
         alice.wait("Alice 进游戏", Client::joined);
         let end = Instant::now() + secs(1);
         alice.wait("再过一秒", |_| Instant::now() >= end);
@@ -1404,4 +1705,78 @@ fn program_starts_and_stops() {
     for name in LISTS.into_iter().chain(["server.properties", "rmc-identity.pem"]) {
         assert!(dir.path(name).is_file(), "没有 {name}");
     }
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」：带着 `more` 起服务器程序，执行 `commands` 再停，返回退出码和说过的话。
+fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
+    run_in(&TempDir::with(""), more, commands)
+}
+
+/// 同 [`run_with`]，目录另给。
+fn run_in(dir: &TempDir, more: &[&str], commands: &str) -> (Option<i32>, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_server"))
+        .arg(&dir.0)
+        .args(more)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("服务器程序起不来");
+    // 参数不对时它已经退出，写不进去
+    let _ = write!(child.stdin.take().unwrap(), "{commands}\nstop\n");
+    let out = child.wait_with_output().expect("等进程");
+    (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+/// 问它认不认识驯鹿（`betteranimalsplus`）。不认识这种生物时整条命令读不懂，后面的 say 不会执行。
+const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
+
+/// 读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过。
+fn known(said: &str) -> bool {
+    said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["))
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「按目录装」
+///
+/// 目录里没有时不认识，见下一个测试不带 `--mods` 的那次。
+#[test]
+fn mods_folder_picks_the_mods() {
+    let run = |name: &str, bytes: &[u8]| {
+        let dir = TempDir::with("");
+        std::fs::create_dir(dir.path("mods")).unwrap();
+        std::fs::write(dir.path("mods").join(name), bytes).unwrap();
+        run_in(&dir, &[], ASK)
+    };
+    let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    jar.start_file("META-INF/neoforge.mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
+    jar.write_all(b"[[mods]]\nmodId=\"betteranimalsplus\"\nversion=\"0.0.1\"\n").unwrap();
+    let jar = jar.finish().unwrap().into_inner();
+    let (by_jar, by_marker) = std::thread::scope(|s| {
+        let by_jar = s.spawn(|| run("rmc-test.jar", &jar));
+        let by_marker = run("betteranimalsplus.rmcmod", b"");
+        (by_jar.join().unwrap(), by_marker)
+    });
+    assert!(by_jar.0 == Some(0) && known(&by_jar.1), "放了 jar 还不认识：{by_jar:?}");
+    assert!(by_marker.0 == Some(0) && known(&by_marker.1), "放了开关文件还不认识：{by_marker:?}");
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」
+#[test]
+fn mods_argument_adds_an_optional_mod() {
+    let (with, without) = std::thread::scope(|s| {
+        let with = s.spawn(|| run_with(&["--mods", "betteranimalsplus"], ASK));
+        let without = run_with(&[], ASK);
+        (with.join().unwrap(), without)
+    });
+    assert!(with.0 == Some(0) && known(&with.1), "装了还不认识：{with:?}");
+    assert!(without.0 == Some(0) && !known(&without.1) && without.1.contains("<--["), "没装也认识：{without:?}");
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「写错了」
+#[test]
+fn bad_mods_argument_stops_the_program() {
+    let (code, said) = run_with(&["--mods", "rmc_no_such_mod"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("rmc_no_such_mod"), "{code:?} {said}");
+    let (code, said) = run_with(&["--mods"], "");
+    assert!(code.is_some_and(|c| c != 0) && said.contains("--mods"), "{code:?} {said}");
 }

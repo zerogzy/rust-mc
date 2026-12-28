@@ -45,7 +45,7 @@ const CLIMATE_BYTES: u64 = (CLIMATE_SIZE * CLIMATE_SIZE * 12) as u64;
 /// 物体（船）：每帧一份变换，最多这么多个。区段元数据第 14 字 = 物体编号 + 1（0 = 地形），第 15 字 = 光照页 + 1。
 pub const MAX_BODIES: usize = 8192;
 const BODY_BYTES: u64 = 96;
-/// 船舱光照页：每页 20³ 格、两格一个 u32（phys::light 的格式）。
+/// 船舱光照页：每页 20³ 格、两格一个 u32（格式见 mods/physics_structures/phys 的 light.rs）。
 pub const PAGE_WORDS: u64 = 4000;
 pub const MAX_PAGES: u32 = 2048;
 /// 干格子表（每格一个字节，四格一个 u32）的总容量（u32）。
@@ -201,7 +201,7 @@ pub struct FrameInput {
     pub entities: Vec<crate::entity::EntityVertex>,
     /// 动物。
     pub mobs: crate::mobs::MobFrame,
-    /// 枪、配件、打印机和它们的特效。
+    /// 骨骼模型（模组画的、物品边框里的）和它们的特效。
     pub models: crate::models::ModelFrame,
     /// 第一人称手的投影矩阵（手的顶点在相机空间里给出时用；原版画手用固定 70° 视野）。
     pub hand_proj: glam::Mat4,

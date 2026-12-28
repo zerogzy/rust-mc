@@ -1,4 +1,5 @@
-//! 专用服务器程序。用法：`server [目录]`，不给目录就用当前目录；配置、名单、世界都在那个目录里。
+//! 专用服务器程序。用法：`server [目录] [--mods <id,id,…>]`，不给目录就用当前目录；配置、名单、世界都在那个目录里。
+//! 装哪些模组看 `<目录>/mods` 里的 jar 和开关文件，和客户端一样（`modload::pick`）；给了 `--mods` 就只装它列的。两边要装得一样。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,19 +13,27 @@ use sim::hooks::Hooks;
 
 fn main() -> ExitCode {
     profile::init();
-    let mut args = std::env::args_os().skip(1);
-    let dir = args.next().map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let mut args = std::env::args_os().skip(1).peekable();
+    let dir = args.next_if(|a| a != "--mods").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let only = args.next_if(|a| a == "--mods").map(|_| args.next().unwrap_or_default().to_string_lossy().into_owned());
     if args.next().is_some() || dir.to_string_lossy().starts_with('-') {
-        eprintln!("用法：server [目录]");
+        eprintln!("用法：server [目录] [--mods <id,id,…>]");
         return ExitCode::from(2);
     }
+    let only = match only.as_deref().map(modload::parse_mods).transpose() {
+        Ok(only) => only,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
     if !dir.is_dir() {
         eprintln!("没有这个目录：{}", dir.display());
         return ExitCode::from(2);
     }
     // 第一件碰方块注册表的事，照客户端
-    let hooks = match mods(&dir) {
-        Ok(hooks) => Arc::new(hooks),
+    let hooks = match mods(&dir, only.as_deref()) {
+        Ok(hooks) => hooks,
         Err(e) => {
             eprintln!("模组加载失败：{e}");
             return ExitCode::FAILURE;
@@ -43,16 +52,13 @@ fn main() -> ExitCode {
     }
 }
 
-/// 和客户端默认装的一样：两端的方块、物品要对得上。jar 在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
-/// Java 从 `<目录>/run/` 找（同客户端的仓库根目录）。
-fn mods(dir: &Path) -> Result<Hooks, String> {
-    let java = modload::Java { root: dir.to_path_buf(), ..Default::default() };
-    let hooks = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[])?;
-    // 模组附件里的物品和存档里的写法一样
-    sim::hooks::server::set_stack_codec((
-        |s| save::pack(Some(s)).and_then(|i| serde_json::to_value(i).ok()),
-        |v| save::unpack(&serde_json::from_value(v.clone()).ok()),
-    ));
+/// 和客户端走同一个函数：两端的方块、物品要对得上。jar 和开关文件在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
+/// Java 从 `<目录>/run/` 找。
+fn mods(dir: &Path, only: Option<&[&str]>) -> Result<Arc<Hooks>, String> {
+    let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
+    let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), only, &java, &[])?);
+    // 模组附件里的物品、方块、生物和存档里的写法一样
+    save::install_codecs(&hooks);
     hooks.load_configs(&dir.join("config"))?;
     Ok(hooks)
 }

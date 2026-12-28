@@ -332,12 +332,13 @@ fn void_hurts_then_kills_pig() {
         held: None,
         off: None,
         worn: [None; 4],
-        staff: false,
+        aim: None,
         day: 6000.0,
         radius: 4,
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     };
     // 把猪放回 y = −70 再走一刻；死了以后可能已经从表里拿掉
     let mut step = || {

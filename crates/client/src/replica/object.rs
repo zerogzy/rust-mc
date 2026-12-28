@@ -1,11 +1,15 @@
 //! 展示框、盔甲架、落沙、TNT 这些的副本（openspec 变更 world-objects-sync）。发的一半在 `server/src/sync/object.rs`。
 
+use super::entity::Glide;
 use super::items::Items;
 use glam::DVec3;
 use protocol::game::entity::*;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, unwire};
-use server::sync::object::{ANGLE, Thing, read, read_angle};
+use server::sync::flight::{self, Fly, Motion};
+use server::sync::object::{ANGLE, MOTION, Thing, read, read_angle};
+use sim::border::Bounds;
+use sim::collide::Blocks;
 use sim::level::Level;
 use sim::object::Ident;
 use std::collections::BTreeMap;
@@ -16,9 +20,17 @@ struct Kept {
     pos: DVec3,
     /// 刚出现：不从别处滑过来。
     fresh: bool,
+    /// 收到了位置还没放。
+    news: bool,
+    glide: Glide,
+    /// 出现以后走过几刻，数到 [`FLASH`] 为止。
+    age: u8,
     /// 状态跟着在后面的包里。
     thing: Option<Thing>,
 }
+
+/// 一道闪电亮几刻。再闪一次换了种子，是新的一个。
+const FLASH: u8 = 2;
 
 #[derive(Default)]
 pub struct Objects {
@@ -39,11 +51,27 @@ impl Objects {
         self.of.iter().filter_map(|(k, o)| Some((*k, o.thing.as_ref()?)))
     }
 
+    /// 一刻的包收完、[`Self::settle`] 之前：没收到新位置的落沙、TNT、瓶子自己走一刻，和服务端算的一样
+    /// （openspec 变更 net-entity-pace）。
+    pub fn fly(&mut self, w: &impl Blocks, border: &Bounds) {
+        for o in self.of.values_mut().filter(|o| o.glide.on && !o.fresh && !o.news) {
+            if let Some(t) = &mut o.thing {
+                t.replay(w, border);
+                o.glide.went = true;
+            }
+        }
+    }
+
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
         for o in self.of.values_mut() {
-            let (to, fresh) = (o.pos, std::mem::take(&mut o.fresh));
+            let (to, fresh, news) = (o.pos, std::mem::take(&mut o.fresh), std::mem::take(&mut o.news));
+            let glide = Some(&mut o.glide).filter(|g| g.on && !fresh && !news);
             let step = |pos: &mut DVec3, old: &mut DVec3| {
+                if let Some(g) = glide {
+                    g.rest(ticked, *pos, old);
+                    return;
+                }
                 if fresh {
                     *old = to;
                 } else if ticked {
@@ -63,6 +91,16 @@ impl Objects {
         }
     }
 
+    /// 走完一刻、包收完以后：这一刻有没有闪电照亮天空（`LightningBolt.tick` 的 `setSkyFlashTime`）。
+    pub fn flash(&mut self) -> bool {
+        let mut lit = false;
+        for o in self.of.values_mut().filter(|o| matches!(o.thing, Some(Thing::Bolt(_))) && o.age < FLASH) {
+            o.age += 1;
+            lit = true;
+        }
+        lit
+    }
+
     /// 一刻开头，在收这一刻的包之前：这一刻没再歪的树，画的时候不能又歪一遍。
     pub fn tick(&mut self) {
         for o in self.of.values_mut() {
@@ -77,7 +115,7 @@ impl Objects {
         let mine = |id: i32| if let (Class::Object, k) = unwire(id) { Some(k) } else { None };
         if let Some(p) = p.get::<ClientboundAddEntity>() {
             let Some(k) = mine(p.id) else { return false };
-            self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, thing: None });
+            self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, news: false, glide: Glide::default(), age: 0, thing: None });
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             let Some(k) = mine(p.id) else { return false };
             for v in &p.packed_items {
@@ -88,7 +126,7 @@ impl Objects {
         } else if let Some(p) = p.get::<ClientboundEntityPositionSync>() {
             let Some(k) = mine(p.id) else { return false };
             if let (Some(o), Some(at)) = (self.of.get_mut(&k), p.position.end_position()) {
-                o.pos = at.into();
+                (o.pos, o.news) = (at.into(), true);
             }
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
             if p.entity_ids.first().and_then(|&id| mine(id)).is_none() {
@@ -110,13 +148,22 @@ impl Objects {
             }
             return Ok(());
         }
+        if v.id == MOTION {
+            let (vel, count) = flight::read(v)?;
+            if let Some(t) = &mut o.thing {
+                // 位置在另一个包里，一批收齐了再放
+                t.set_motion(Motion { vel, count, ..t.motion() });
+                o.glide.on = true;
+            }
+            return Ok(());
+        }
         let mut now = read(o.ty, k, o.pos, v, |i| items.read(i))?;
-        // 样子变了，位置还是上一次的那两个
+        // 样子变了，位置还是上一次的那两个，速度也是
         match (&mut now, &o.thing) {
             (Thing::Stand(a), Some(Thing::Stand(b))) => (a.pos, a.old) = (b.pos, b.old),
-            (Thing::Falling(a), Some(Thing::Falling(b))) => (a.pos, a.old) = (b.pos, b.old),
-            (Thing::Tnt(a), Some(Thing::Tnt(b))) => (a.pos, a.old) = (b.pos, b.old),
-            (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old) = (b.pos, b.old),
+            (Thing::Falling(a), Some(Thing::Falling(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
+            (Thing::Tnt(a), Some(Thing::Tnt(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
+            (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             _ => {}
         }
         o.thing = Some(now);

@@ -3,9 +3,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 
 use game::access::EditWorld;
-use game::menu::pack::{Cell, PackAct};
-use game::menu::{ContainerInput, OUTSIDE, SlotRef, UiAct, UiOut};
-use game::pack_work::Where;
+use game::menu::{ContainerInput, OUTSIDE, SlotRef, UiAct};
 use game::{Action, Game, PlayerAct, ui};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
@@ -207,64 +205,6 @@ fn 换快捷栏() {
     }
 }
 
-/// 物品栏第 0 格放一个背包，开着它的界面。返回第几个背包。
-fn pack() -> (Game, Flat, usize) {
-    let (mut g, w) = game();
-    g.inv.items[0] = st("backpack", 1);
-    let (i, _) = g.open_pack(Where::Main(0)).expect("应打开背包");
-    (g, w, i)
-}
-
-fn on_pack(g: &mut Game, w: &mut Flat, a: PackAct) {
-    g.act(Action::Ui(UiAct::Pack(a)), w);
-}
-
-// game-authority / 背包界面由动作驱动 / 放进背包
-#[test]
-fn 放进背包() {
-    let (mut g, mut w, i) = pack();
-    g.inv.carried = st("stone", 10);
-    on_pack(&mut g, &mut w, PackAct::Click(Cell::Pack(0), false));
-    assert_eq!(g.lv.backpacks[i].items[0].map(|(s, n)| (s.name(), n)), Some(("stone", 10)));
-    assert_eq!(g.inv.carried, None);
-}
-
-// game-authority / 背包界面由动作驱动 / 不让拿的升级
-#[test]
-fn 不让拿的升级() {
-    let (mut g, mut w, i) = pack();
-    let card = st("stack_upgrade_tier_1", 1);
-    g.inv.carried = card;
-    on_pack(&mut g, &mut w, PackAct::Click(Cell::Up(0), false));
-    assert_eq!((g.lv.backpacks[i].upgrades[0].map(|s| s.id), g.inv.carried), (card.map(|s| s.id), None), "前提：升级装上了");
-    let stone = st("stone", 1).unwrap();
-    let full = g.lv.backpacks[i].stack_limit(stone.id);
-    assert!(full > 64, "前提：装了堆叠升级一格超过一组");
-    g.lv.backpacks[i].items[0] = Some((stone, full));
-    g.ui_out.clear();
-    on_pack(&mut g, &mut w, PackAct::Click(Cell::Up(0), false));
-    assert_eq!((g.lv.backpacks[i].upgrades[0].map(|s| s.id), g.inv.carried), (card.map(|s| s.id), None), "升级还在原处");
-    assert!(matches!(g.ui_out[..], [UiOut::Upgrade(Err(_))]), "应给出一条拒绝的提示：{:?}", g.ui_out);
-}
-
-// 拖着分东西时按下的那一格放着别的：原来会被直接盖掉，东西没了
-#[test]
-fn 拖着分不盖掉别的东西() {
-    let (mut g, mut w, i) = pack();
-    let whole = g.inv.items[0];
-    g.inv.items[1] = st("dirt", 7);
-    g.lv.backpacks[i].items[0] = Some((st("sand", 1).unwrap(), 9));
-    g.inv.carried = st("stone", 10);
-    // 第一格依次是：物品栏里放着泥土的、背包里放着沙子的、开着的背包自己那格
-    for first in [Cell::Inv(1), Cell::Pack(0), Cell::Inv(0)] {
-        on_pack(&mut g, &mut w, PackAct::Spread(0, vec![first, Cell::Inv(5), Cell::Inv(6)]));
-        assert_eq!((g.inv.items[0], g.inv.items[1]), (whole, st("dirt", 7)), "从 {first:?} 拖起");
-        assert_eq!(g.lv.backpacks[i].items[0].map(|(s, n)| (s.name(), n)), Some(("sand", 9)), "从 {first:?} 拖起");
-        assert_eq!((g.inv.items[5], g.inv.items[6], g.inv.carried), (st("stone", 5), st("stone", 5), None), "从 {first:?} 拖起，放得下的两格平分");
-        (g.inv.items[5], g.inv.items[6], g.inv.carried) = (None, None, st("stone", 10));
-    }
-}
-
 // 不是燃料的不往炉子里添
 #[test]
 fn 添燃料只收燃料() {
@@ -281,20 +221,15 @@ fn 添燃料只收燃料() {
 #[test]
 fn 机器的按钮() {
     let (mut g, mut w) = game();
-    let id = world::id_of("workbench").unwrap();
+    let id = world::id_of("item_batcher").unwrap();
     w.apply(&[(AT.to_array(), id)]);
-    // 工作站的配方编号从 1 起
-    let r = &sim::rules::rules().workbench[0];
-    for (k, (ids, n)) in r.need.iter().enumerate() {
-        g.inv.items[k] = Stack::new(ids[0], 1).with(*n);
-    }
     g.open_menu(Menu::Device(AT), id, &mut w);
-    g.act(Action::Ui(UiAct::Home(ui::Do::Pick(AT, 1))), &mut w);
-    g.lv.entities.get_mut(&AT).unwrap().home().powered = true;
-    assert_eq!((g.inv.carried, bag(&g).len()), (None, r.need.len()), "前提：只选配方不动材料");
-    g.act(Action::Ui(UiAct::Home(ui::Do::Make(AT, false))), &mut w);
-    assert_eq!(g.inv.carried, Some(r.out), "成品在手上");
-    assert_eq!(bag(&g), vec![], "材料扣掉了");
+    let mode = |g: &Game| g.lv.entities[&AT].tech.as_ref().map_or(0, |t| t.v[0]);
+    assert_eq!(mode(&g), 0, "前提：全部满足才送");
+    for (single, want) in [(true, 1), (false, 0)] {
+        g.act(Action::Ui(UiAct::Home(ui::Do::IeBatcherMode(AT, single))), &mut w);
+        assert_eq!(mode(&g), want);
+    }
 }
 
 // game-authority / 其余界面经过渡动作 / 告示牌

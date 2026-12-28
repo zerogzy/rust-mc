@@ -2,6 +2,7 @@
 //! （openspec 变更 world-objects-sync）。编号见 `sim::object`。
 
 use super::entity::{Class, Track, remove, wire};
+use super::flight::{self, Fly, Told};
 use super::interest::{self, Interest};
 use crate::stack;
 use game::Game;
@@ -9,11 +10,11 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
-use sim::food::kt::Thrown;
 use sim::item::Slot;
 use sim::level::{Falling, Level, Moving, Tnt};
 use sim::object::Ident;
 use sim::things::{Frame, Stand};
+use sim::thrown::Thrown;
 use sim::timber::Timber;
 use sim::weather::Bolt;
 use std::collections::HashMap;
@@ -21,11 +22,14 @@ use std::sync::Arc;
 use world::BlockId;
 use world::blocks::reg;
 
-/// 状态的两项：全部；倒下的树倒了多少（格子太多，只在出现时发一次）。
+/// 状态的几项：全部；倒下的树倒了多少（格子太多，只在出现时发一次）；速度和引线，有这一项的客户端自己走（`flight::put`）。
 pub const ALL: u8 = 0;
 pub const ANGLE: u8 = 1;
+pub const MOTION: u8 = 2;
 /// 一棵树最多多少格，读的时候防着乱写的数。
 const MAX_CELLS: usize = 1 << 17;
+/// 扔出去的东西每刻最多加速多少。原版最大的是 0.07（附魔之瓶）。
+const MAX_GRAVITY: f64 = 10.0;
 
 /// 其中一个。次序就是 `add_entity` 的 `ty`。
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +85,11 @@ impl Thing {
         }
     }
 
+    /// 是不是客户端自己走的。
+    fn flies(&self) -> bool {
+        matches!(self, Thing::Falling(_) | Thing::Tnt(_) | Thing::Thrown(_))
+    }
+
     pub fn pos(&self) -> DVec3 {
         match self {
             Thing::Frame(f) => f.pos.as_dvec3(),
@@ -134,6 +143,7 @@ impl Thing {
             }
             Thing::Thrown(t) => {
                 o.write_var_int(t.life as i32);
+                o.write_double(t.gravity);
                 slot(&mut o, &Some(t.item));
             }
             Thing::Bolt(b) => o.write_var_long(b.seed as i64),
@@ -185,8 +195,13 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         3 => Thing::Tnt(Tnt { pos, old, vel, fuse: i.read_var_int()?, barrel: i.read_bool()?, key }),
         4 => {
             let life = i.read_var_int()? as u32;
+            let gravity = i.read_double()?;
+            // 客户端拿它一刻一刻加；不是数的也过不去
+            if !(gravity.abs() <= MAX_GRAVITY) {
+                return Err(CodecError(format!("重力 {gravity} 不对")));
+            }
             let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("扔出去的是空的"))?;
-            Thing::Thrown(Thrown { pos, old, vel, item, life, by: 0, key })
+            Thing::Thrown(Thrown { pos, old, vel, item, gravity, life, by: 0, key })
         }
         5 => Thing::Bolt(Bolt::replica(pos, i.read_var_long()? as u64)),
         6 => {
@@ -203,7 +218,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             }
             Thing::Timber(Timber::replica(key, pos, DVec3::new(dx, dy, dz), angle, Arc::new(cells), branches, origin, DVec3::new(hx, hy, hz)))
         }
-        7 => Thing::Moving(cell(i)?, Moving { id: block(i)?, dir: dir(i)?, extending: i.read_bool()?, source: i.read_bool()?, progress: i.read_float()?, old: i.read_float()? }),
+        7 => Thing::Moving(cell(i)?, Moving { id: block(i)?, dir: dir(i)?, extending: i.read_bool()?, source: i.read_bool()?, progress: i.read_float()?, old: i.read_float()?, born: 0, ticked: 0 }),
         _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
     })
 }
@@ -215,6 +230,8 @@ pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
 struct Entry {
     at: Track,
     thing: Thing,
+    /// 客户端自己走的才有。
+    told: Option<Told>,
     stamp: u32,
 }
 
@@ -240,16 +257,27 @@ impl Seen {
             let id = wire(Class::Object, key);
             let pos = thing.pos();
             let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
+            // 让他自己走的：现在怎么动、对不对得上
+            let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
             let changed = match self.of.get_mut(&id) {
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
                     let v = value(ALL, thing.write(lv));
-                    self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, stamp });
-                    Some(v)
+                    let told = flies.map(|(m, kicks)| Told::new(&m, kicks));
+                    self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, told, stamp });
+                    let mut list = vec![v];
+                    list.extend(flies.map(|(m, ..)| flight::put(MOTION, &m)));
+                    list
                 }
                 Some(e) => {
                     e.stamp = stamp;
-                    e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
+                    if let (Some((m, kicks)), Some(told)) = (flies, &mut e.told) {
+                        told.follow(&mut e.at, id, &m, kicks, MOTION, to);
+                        // 引线、飞了几刻他自己数，数错了上面已经说了
+                        e.thing.set_motion(m);
+                    } else {
+                        e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
+                    }
                     let v = (!e.thing.same(&thing)).then(|| match &thing {
                         Thing::Timber(t) => {
                             let mut o = FriendlyByteBuf::new();
@@ -259,11 +287,11 @@ impl Seen {
                         t => value(ALL, t.write(lv)),
                     });
                     e.thing = thing;
-                    v
+                    v.into_iter().collect()
                 }
             };
-            if let Some(v) = changed {
-                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
+            if !changed.is_empty() {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
             }
         }
         remove(self.of.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "mods/*", "mods/real_earth/earth"]
+members = ["crates/*", "mods/*", "mods/real_earth/earth", "mods/physics_structures/phys", "mods/cc_system_devices/computer"]
 
 [workspace.package]
 version = "0.1.0"

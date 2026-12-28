@@ -1,0 +1,16 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "key": {
+  "X": "pointblank:gunmetal_ingot",
+  "Y": "minecraft:iron_ingot"
+ },
+ "pattern": [
+  " XX",
+  "XYY"
+ ],
+ "result": {
+  "id": "pointblank:guninternals"
+ },
+ "show_notification": true
+}

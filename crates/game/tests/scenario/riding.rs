@@ -67,7 +67,7 @@ fn tick(g: &mut Game) {
 }
 
 fn press(g: &mut Game, keys: Keys) {
-    g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, carry: false, look: None }, &mut Flat);
+    g.act(Action::PlayerInput { keys, aim: None, shift: keys.shift, look: None }, &mut Flat);
 }
 
 fn forward() -> Keys {

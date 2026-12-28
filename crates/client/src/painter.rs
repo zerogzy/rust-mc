@@ -46,6 +46,8 @@ pub struct Info {
     pub driver: String,
     pub present_mode: String,
     pub geometry: bool,
+    /// 着色器能往图像里写。
+    pub storage: bool,
 }
 
 /// 渲染线程写回的，逻辑每帧抄一份。
@@ -231,7 +233,7 @@ impl Painter {
             blur: 0.0,
         };
         let (info, assets) = p.call(|c| {
-            let info = Info { gpu: c.r.gpu_name().into(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader() };
+            let info = Info { gpu: c.r.gpu_name().into(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader(), storage: c.r.storage_writes() };
             (info, c.assets.take().unwrap_or_default())
         })?;
         p.info = info;
@@ -361,6 +363,11 @@ impl Painter {
         })?
     }
 
+    /// 换动物的模型和贴图。
+    pub fn set_mobs(&mut self, models: gfx::MobModels) -> Result<(), String> {
+        self.call(move |c| c.r.set_mobs(&models).map_err(|e| e.to_string()))?
+    }
+
     /// 退出世界。
     pub fn clear_world(&mut self) {
         let _ = self.call(|c| {
@@ -373,6 +380,11 @@ impl Painter {
 
     pub fn set_pack(&mut self, source: Option<(PackSource, Programs)>) -> Result<(), String> {
         self.call(|c| c.r.set_pack(source).map_err(|e| e.to_string()))?
+    }
+
+    /// 截图视图用：屏幕上这些点（-1～1，y 朝上）看过去是不是云，见 `gfx::Renderer::pack_cloud_at`。
+    pub fn pack_clouds_at(&mut self, points: Vec<[f32; 2]>, margin: f32) -> Result<Vec<Option<bool>>, String> {
+        self.call(move |c| points.into_iter().map(|p| c.r.pack_cloud_at(p, margin)).collect())
     }
 
     pub fn pack_builder(&mut self) -> Result<Builder, String> {

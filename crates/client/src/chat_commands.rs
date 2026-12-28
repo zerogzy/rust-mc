@@ -8,11 +8,11 @@ impl crate::App {
         }
     }
 
-    /// 权威一侧开了一个随身的界面（工作台、切石机、铁砧、末影箱、垃圾桶）：这边把界面打开。
+    /// 权威一侧开了一个界面（随身的工作台、切石机、铁砧、末影箱、垃圾桶，模组在一批改动里打开的）：这边把界面打开。
     pub(crate) fn open_here(&mut self, m: sim::uses::Menu, id: world::BlockId, label: Option<sim::text::Text>) {
         let Some(g) = self.gui.as_mut() else { return };
         let label = label.map(|t| t.render(&|key, args| crate::commands::fill(g.tr(key), args)));
-        let mut s = crate::gui::screen::Screen::block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book);
+        let Some(mut s) = crate::gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
         if let Some(l) = label {
             s.trash(l);
         }
