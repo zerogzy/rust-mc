@@ -765,6 +765,7 @@ struct App {
     /// 方块光闪烁（原版 LightmapRenderStateExtractor.tick，每游戏刻更新）：(值, 上次更新的刻, 随机数状态)
     flicker: (f32, i64, u64),
     rain_fog: f32,
+    water_fog: fog::WaterProbe,
     tread: foliage::Tread,
     fells: foliage::Fells,
     jitter_index: u32,
@@ -2269,6 +2270,15 @@ impl App {
         let me = &self.camera.game.player;
         let my_eye = me.pos_at(pt as f64).y + me.eye_height_at(pt) as f64;
         let at = fog::In::of(attrs[11][0]);
+        let water = if at == fog::In::Water {
+            let t = self.streamer.terrain();
+            self.water_fog.at(self.camera.game.ticks, pt, || match t.biome_data() {
+                Some(b) => fog::water_around(cam_pos, b, |x, y, z| t.noise_biome(x, y, z)),
+                None => world::biome::WaterFog::DEFAULT,
+            })
+        } else {
+            world::biome::WaterFog::DEFAULT
+        };
         let steps = fog::Steps {
             void: horizon.void_darkness(cam_pos.y),
             blind,
@@ -2280,7 +2290,8 @@ impl App {
         let open = if at == fog::In::Water { fog::Steps { night: 0.0, ..steps } } else { steps };
         attrs[1][..3].copy_from_slice(&open.apply(foggy, fog::In::Air));
         let env = gfx::Environment {
-            fog_color: steps.apply(at.color(foggy), at),
+            fog_color: steps.apply(at.color(foggy, water.color), at),
+            water_fog: [water.start, fog::water_end(water, attrs[11][1])],
             dark_disc: horizon.dark_disc(my_eye, me.eye_water),
             sun_dir: sun,
             moon_dir: moon,
@@ -2319,6 +2330,9 @@ impl App {
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
         let height = self.streamer.height();
+        // 头在水里是水的雾，失明时还是失明的（FogRenderer.FOG_ENVIRONMENTS 的先后）
+        let blind = self.camera.game.player.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Blindness);
+        let [fog_start, fog_end] = if fog::In::of(a[11][0]) == fog::In::Water && !blind { env.water_fog } else { [a[9][0], a[9][1]] };
         let mut s = gfx::pack::Scene {
             camera: pos,
             eye,
@@ -2338,8 +2352,8 @@ impl App {
             thunder: levels[1],
             sky_color: [a[0][0], a[0][1], a[0][2]],
             fog_color: env.fog_color,
-            fog_start: a[9][0],
-            fog_end: a[9][1],
+            fog_start,
+            fog_end,
             eye_light: light(eye),
             light: gfx::pack::LightMap {
                 sky_factor: a[7][0],
@@ -6797,7 +6811,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         panel: panel::PanelState { preset_name: "我的光影".into(), message: String::new() },
         app_start: Instant::now(),
         flicker: (0.0, i64::MIN, 0x9E37_79B9_7F4A_7C15),
-        rain_fog: 0.0, fells: Default::default(), tread: Default::default(), sub_levels: Default::default(), bench_wait: false,
+        rain_fog: 0.0, water_fog: Default::default(), fells: Default::default(), tread: Default::default(), sub_levels: Default::default(), bench_wait: false,
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
         win_play: None,
