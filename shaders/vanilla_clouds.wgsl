@@ -2,7 +2,7 @@
 //! kind: clouds
 //!
 //! 照原版 26.3 CloudRenderer + clouds.vsh/fsh 写：clouds.png 每个像素一格（12×12 格宽、4 格厚），alpha < 10 是空。
-//! 云向东每刻 0.03 格飘，Z 方向固定偏移 3.96。精致云是挤出的盒子：顶面 1.0、底面 0.7、南北 0.8、东西 0.9，
+//! 云跟着世界的刻数往西每刻 0.03 格飘，Z 方向固定偏移 3.96。精致云是挤出的盒子：顶面 1.0、底面 0.7、南北 0.8、东西 0.9，
 //! × 云色（主世界 #CCFFFFFF，夜里变暗）；快速云只有一个双面的平面（亮度 1.0）。
 //! 原版开了深度写入，所以每个像素只看得到最近的那一个云面；alpha × (1 − 距离/云雾终点)，不混雾色。
 //! 逐像素沿视线在云格里走（DDA）找最近的可见面，在 sRGB 数值上混合。
@@ -10,9 +10,9 @@
 //! load tex2d_2 = vanilla/clouds.png
 //!
 //! section: 云
-//! param mode: enum = 2 [关|快速|精致] "云"
+//! param mode: enum = 2 [关|快速|精致] "云（和视频设置取低的一档）"
 //! param height: float = 192.33 [-64, 4000] "云底高度（格，原版 192.33）"
-//! param range: float = 128 [2, 2048] "云距离（区块，原版最大 128）"
+//! param range: float = 128 [2, 2048] "云距离（区块，原版最大 128；视频设置里调小时按比例缩）"
 //! param speed: float = 1.0 [0, 50] "飘动速度倍数"
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -32,17 +32,10 @@ struct CloudGrid {
 
 fn grid() -> CloudGrid {
     var g: CloudGrid;
-    let tw = f32(textureDimensions(tex2d_2).x);
-    let th = f32(textureDimensions(tex2d_2).y);
-    let off = (frame.time.z * P.speed) % (tw * 400.0);
-    var cx = frame.cam_pos.x + off * 0.030000001;
-    var cz = frame.cam_pos.z + 3.96;
-    cx -= floor(cx / (tw * 12.0)) * tw * 12.0;
-    cz -= floor(cz / (th * 12.0)) * th * 12.0;
-    let cell = vec2(floor(cx / 12.0), floor(cz / 12.0));
-    g.cell0 = vec2<i32>(cell);
-    g.inc = vec2(cx, cz) - cell * 12.0;
-    g.radius = i32(ceil(P.range * 16.0 / 12.0));
+    // 云格和格内位置在 post/clouds.rs 里用双精度算好了。
+    g.cell0 = vec2<i32>(frame.clouds.xy);
+    g.inc = frame.clouds.zw;
+    g.radius = i32(ceil(frame.cloud_opt.y * 16.0 / 12.0));
     return g;
 }
 
@@ -64,7 +57,7 @@ fn trace(d: vec3<f32>, tmax: f32) -> vec2<f32> {
     // 云格坐标系：原点 = 相机，格边界在 12 的整数倍（先把相机在格内的位置加上）。
     let o = vec2(g.inc.x, g.inc.y);
     let dxz = d.xz;
-    if P.mode == 1 {
+    if frame.cloud_opt.x == 1.0 {
         // 快速云：y = 云底的平面，两面可见。
         if abs(d.y) < 1e-6 {
             return vec2(0.0, -1.0);
@@ -184,7 +177,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = vec2<i32>(id.xy);
     let src = textureLoad(hdr_in, p, 0);
     let col = frame.env[2];
-    if P.mode == 0 || col.a <= 0.0 {
+    if frame.cloud_opt.x == 0.0 || col.a <= 0.0 {
         textureStore(hdr_out, p, src);
         return;
     }
@@ -200,7 +193,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(hdr_out, p, src);
         return;
     }
-    let cloud_end = min(P.range * 16.0, frame.env[9].w);
+    let cloud_end = min(frame.cloud_opt.y * 16.0, frame.env[9].w);
     let fade = 1.0 - clamp(h.y / cloud_end, 0.0, 1.0);
     let a = col.a * fade;
     let c = linear_to_srgb(src.rgb);

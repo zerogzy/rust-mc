@@ -291,7 +291,7 @@ impl Menu {
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
-                    Row::Small(&[RenderDistance, Blur, FarView, LodLevels]),
+                    Row::Small(&[RenderDistance, Clouds, Blur, CloudRange, FarView, LodLevels]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
