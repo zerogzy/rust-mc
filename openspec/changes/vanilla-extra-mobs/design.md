@@ -8,7 +8,9 @@
 
 目标：四种怪物的行为和 26.3 一样，框架给后面几批用。
 
-这一批不做，记在 `debt.md`：盔甲物品（底层没有，僵尸、骷髅的盔甲那一段照原版掷随机数、东西不穿）、附魔、僵尸骑鸡和蜘蛛骑士（要生物骑生物）、门和海龟蛋（破门、踩蛋）、冻成流浪者和淹成溺尸（两种还没有）、僵尸捡东西、玩家用弓。
+用户 2026-12-29 定：玩家用弓、怪物身上的盔甲、区域难度都照原版的逻辑，缺接口就给模组接口加。后两样在这一批（D11、D12），玩家用弓是紧接着的下一个变更。
+
+这一批不做，记在 `debt.md`：附魔、僵尸骑鸡和蜘蛛骑士（要生物骑生物）、门和海龟蛋（破门、踩蛋）、冻成流浪者和淹成溺尸（两种还没有）、怪物捡东西。
 
 ## Decisions
 
@@ -44,7 +46,7 @@ id 是 `vanilla_extra`，加进 `modlist::NO_JAR`，照现行规则放 `vanilla_
 
 `EntityClass::finalize_spawn(fn(&mut SpawnFinish))`，在自然生成、刷怪蛋、`/summon`（不带 nbt）放下以后调一次。`SpawnFinish` 给：这只生物、随机数、区域难度、生成原因、一群共用的数据（`SpawnGroupData`）。`Mob.finalizeSpawn` 的公共部分（跟随范围加随机数、左撇子 5%）引擎做，只对登记了这个钩子的类型做，别的模组动物不变。
 
-区域难度照 `DifficultyInstance`。`localGameTime`（区块有人待过多久）引擎没有记，按 0 算：值偏小，盔甲和着火的概率低一点；这一条是偏差，写进 `debt.md` 并在留言板问。
+区域难度照 `DifficultyInstance`，见 D11。
 
 ### D6 消失
 
@@ -72,6 +74,18 @@ id 是 `vanilla_extra`，加进 `modlist::NO_JAR`，照现行规则放 `vanilla_
 ### D10 后面几批
 
 次序按"生成权重 × 群系常见程度"（量法和数字见 `order.md`）：二、其余的暗处生物；三、水里的；四、常见动物；五、少见的；六、下界的。
+
+### D11 区域难度
+
+`ServerLevel.getCurrentDifficultyAt`：世界难度、累计时刻、这个区块有人待过多久（`InhabitedTime`）、月相。前后两样引擎都有，缺的是有人待过多久：`Mobs` 里按区块记一个数，每刻给离某个玩家不到 128 格、已加载的区块加 1（`ServerChunkCache.tickSpawningChunk`，关了 `spawn_mobs` 也加，`/tick freeze` 时不加），随世界存档（`inhabited`，没有就不写）。模组从 `SpawnFinish::difficulty`、`GoalCtx::current_difficulty` 读。
+
+### D12 盔甲
+
+`vanilla_extra` 在 `minecraft` 下注册皮革、铜、锁链、铁、金、钻石六套，数值照 `ArmorMaterials` 和 `Item.Properties.humanoidArmor`，走现成的 `ItemProps::armor`，玩家穿上照样减伤、磨损。怪物照 `Mob.populateDefaultEquipmentSlots` 穿。生物身上的护甲、主手的武器按 `ItemAttributeModifiers` 加进属性（`attribute_value`），生物的盔甲不磨损（`LivingEntity.hurtArmor` 是空的）。每格掉落的概率放在 `Ext::drop_chances`，默认 0.085，`Mob::set_drop_chance`（原版 `setDropChance`）改，随存档。穿着的样子照 `HumanoidArmorLayer` 画，贴图从官方 jar 读，玩家和怪物用同一套。
+
+### D13 实体类的回调
+
+`EntityClass` 照原版能重写的方法加：`tick`、`hurt_server`、`cause_fall_damage`、`thunder_hit`、`do_hurt_target`、`can_be_affected`、`on_climbable`（撞墙就爬）、`step_sound`。
 
 ## Risks
 
