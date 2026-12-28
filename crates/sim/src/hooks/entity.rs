@@ -399,7 +399,7 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier, find: &dyn
         // 叫声（design.md D12）：音量 1.0（`getSoundVolume` 的默认），没有脚步声；用引擎自带行为的照它填的
         voice: {
             let s = t.builder.class.sounds;
-            let v = if class.wild.is_some() { base.voice } else { Voice { step: "", volume: 1.0, ..base.voice } };
+            let v = if class.wild.is_some() { base.voice } else { Voice { step: class.step_sound, volume: 1.0, ..base.voice } };
             Voice { idle: s.ambient, hurt: s.hurt, death: s.death, baby_idle: s.baby_ambient, ..v }
         },
         ..base

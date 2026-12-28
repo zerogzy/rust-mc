@@ -42,7 +42,7 @@ pub use sim::vitals::{Food, food};
 pub use sim::mob::types::{
     Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
-    DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules,
+    DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules,
 };
 /// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
 pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
@@ -175,7 +175,10 @@ pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
 pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
-pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};
+pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
+/// `EntitySpawnReason`、`Difficulty`（vanilla-extra-mobs design.md D4）
+pub use sim::hooks::Why as EntitySpawnReason;
+pub use sim::gamerules::Difficulty;
 pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // passable-foliage-mod：按标签去掉实体碰撞、实体在方块里的回调（`Registrar::no_collision_blocks`，design.md D1、D2）

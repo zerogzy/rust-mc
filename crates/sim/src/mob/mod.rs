@@ -59,7 +59,7 @@ pub const fn is_player(id: u32) -> bool {
 /// 动物的活动半径最多几个区块。
 const RANGE: i32 = 8;
 /// 倒下多少刻以后去掉（`LivingEntity.tickDeath`）。
-const GONE: u8 = 20;
+pub(crate) const GONE: u8 = 20;
 /// 野生动物少于这么多就在远处慢慢补。
 const FEW: usize = 24;
 
@@ -627,6 +627,8 @@ pub struct Mobs {
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
+    /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
+    pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
     sniffed: u64,
     /// 全部定住（截图检查用）。
@@ -672,6 +674,7 @@ impl Mobs {
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
+            inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
             players: Vec::new(),
@@ -914,6 +917,7 @@ impl Mobs {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
+        self.class_hurt(v, i, cause, by);
         if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
         }
@@ -1230,6 +1234,7 @@ impl Mobs {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
         let radius = (world.radius.min(RANGE) * 16) as f64;
+        self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
@@ -1462,6 +1467,7 @@ impl Mobs {
         if damage > 0.0 {
             self.damage_post(v, m, cause, original, damage);
         }
+        self.class_hurt_taken(v, m, cause, 0);
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
@@ -1472,7 +1478,7 @@ impl Mobs {
             self.crowd(m, ride.is_some());
         }
         m.tick_spur();
-        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.vel.x == 0.0 && m.vel.z == 0.0;
+        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none()) && m.vel.x == 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
             return;
         }
@@ -1480,6 +1486,7 @@ impl Mobs {
         let speed = m.move_speed();
         let mut push = 0.0f64;
         let mut dir = DVec3::ZERO;
+        let strafe = m.ext.as_mut().and_then(|e| e.strafe.take());
         if let Some([side, forward, jump]) = ride {
             let a = m.yaw.to_radians() as f64;
             let f = DVec3::new(-a.sin(), 0.0, a.cos());
@@ -1498,6 +1505,11 @@ impl Mobs {
                 }
                 self.out.cry(m.pos, "entity.horse.jump", 0.4, 1.0);
             }
+        } else if let Some([side, forward]) = strafe.filter(|_| m.alive()) {
+            // MoveControl.strafe：四分之一速度，输入就是给的那两个数
+            let a = m.yaw.to_radians() as f64;
+            dir = DVec3::new(-a.sin(), 0.0, a.cos()) * forward as f64 + DVec3::new(a.cos(), 0.0, a.sin()) * side as f64;
+            push = 0.25 * (speed * m.effect_speed()) as f64 * 0.98;
         } else if let Some(goal) = m.goal.filter(|_| m.alive()) {
             let mut to = goal;
             while let Some(&p) = m.path.last() {
@@ -1520,7 +1532,10 @@ impl Mobs {
                 // 缓慢 II：移动速度 −30%
                 let s = (speed * m.pace * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
-                if m.has(flag::BUMP) && (m.on_ground || m.wet) {
+                if m.has(flag::BUMP) && climbs_walls(m.kind) {
+                    // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
+                    m.set(flag::CLIMB, true);
+                } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
                     } else if m.on_ground {
@@ -1598,6 +1613,11 @@ impl Mobs {
             if m.fall > m.safe_fall() {
                 let d = m.fall;
                 self.fall_damage(w.0, m, d, m.kind.spec().fall);
+            }
+            if m.fall > 0.0
+                && let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.cause_fall_damage)
+            {
+                f(m, m.fall);
             }
             m.fall = 0.0;
         } else if mv.y < 0.0 {
@@ -1926,6 +1946,11 @@ fn world_of(env: &Env) -> crate::hooks::World {
 }
 
 /// 面前是不是树干。
+/// 会爬墙的模组类型（`EntityClass::on_climbable`）。
+fn climbs_walls(k: Kind) -> bool {
+    types::get(k).is_some_and(|t| t.builder.class.on_climbable)
+}
+
 fn trunk(w: &Land<impl View>, m: &Mob) -> bool {
     let a = m.yaw.to_radians() as f64;
     let p = (m.pos + DVec3::new(-a.sin() * 0.6, 0.2, a.cos() * 0.6)).floor().as_ivec3();

@@ -14,10 +14,12 @@
 //!
 //! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 8 起）。
 
-use super::ai::{GoalBehaviour, GoalCtx, WalkTarget};
+use super::ai::{EntityRef, GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
+use super::Mob;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
-pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, DropChances};
+use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
 
@@ -169,6 +171,14 @@ pub enum Goal {
     LookAtPlayer { distance: f32 },
     /// `RandomLookAroundGoal`。
     RandomLookAround,
+    /// `WaterAvoidingRandomStrollGoal(speedModifier)`。
+    WaterAvoidingRandomStroll { speed: f64 },
+    /// `RestrictSunGoal`。
+    RestrictSun,
+    /// `FleeSunGoal(speedModifier)`。
+    FleeSun { speed: f64 },
+    /// `LeapAtTargetGoal(yd)`。
+    LeapAtTarget { yd: f64 },
     /// `MeleeAttackGoal(speedModifier, followingTargetEvenIfNotSeen)`。
     MeleeAttack { speed: f64, follow_even_if_not_seen: bool },
     /// `NearestAttackableTargetGoal(targetType, mustSee)`，登记到目标选择器。
@@ -196,6 +206,10 @@ impl Goal {
             Goal::RandomStroll { .. } => "RandomStrollGoal",
             Goal::LookAtPlayer { .. } => "LookAtPlayerGoal",
             Goal::RandomLookAround => "RandomLookAroundGoal",
+            Goal::WaterAvoidingRandomStroll { .. } => "WaterAvoidingRandomStrollGoal",
+            Goal::RestrictSun => "RestrictSunGoal",
+            Goal::FleeSun { .. } => "FleeSunGoal",
+            Goal::LeapAtTarget { .. } => "LeapAtTargetGoal",
             Goal::MeleeAttack { .. } => "MeleeAttackGoal",
             Goal::NearestAttackableTarget { .. } => "NearestAttackableTargetGoal",
             Goal::HurtByTarget { .. } => "HurtByTargetGoal",
@@ -252,6 +266,22 @@ pub struct EntityClass {
     pub can_be_baby: bool,
     /// 重写的 `finalizeSpawn`：自然生成、刷怪蛋、`/summon` 放下以后调一次（vanilla-extra-mobs design.md D5）。
     pub finalize_spawn: Option<fn(&mut SpawnFinish)>,
+    /// 重写的 `tick`：每刻在想之前调，活着才调（design.md D13）。
+    pub tick: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `hurtServer`：受了伤以后调，参数是原因和谁打的。
+    pub hurt_server: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 重写的 `doHurtTarget`；里面用 `GoalCtx::super_do_hurt_target` 打那一下。
+    pub do_hurt_target: Option<fn(&mut GoalCtx, EntityRef) -> bool>,
+    /// 重写的 `causeFallDamage`：落地以后调，参数是掉了多高。
+    pub cause_fall_damage: Option<fn(&mut Mob, f32)>,
+    /// 重写的 `thunderHit`：被雷劈了调。
+    pub thunder_hit: Option<fn(&mut Mob)>,
+    /// 重写的 `canBeAffected`：这种药水效果上不上得了身。
+    pub can_be_affected: Option<fn(Effect) -> bool>,
+    /// 重写的 `onClimbable`：撞着墙就往上爬（`Spider`）。
+    pub on_climbable: bool,
+    /// `getStepSound`：脚步声的全名，空的是没有。
+    pub step_sound: &'static str,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -298,11 +328,59 @@ impl EntityClass {
             baby_size: None,
             can_be_baby: true,
             finalize_spawn: None,
+            tick: None,
+            hurt_server: None,
+            do_hurt_target: None,
+            cause_fall_damage: None,
+            thunder_hit: None,
+            can_be_affected: None,
+            on_climbable: false,
+            step_sound: "",
         }
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
     pub fn finalize_spawn(mut self, f: fn(&mut SpawnFinish)) -> Self {
         self.finalize_spawn = Some(f);
+        self
+    }
+    /// 重写 `tick`。
+    pub fn tick(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.tick = Some(f);
+        self
+    }
+    /// 重写 `hurtServer`，在真的受了伤以后。
+    pub fn hurt_server(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
+        self.hurt_server = Some(f);
+        self
+    }
+    /// 重写 `doHurtTarget`。
+    pub fn do_hurt_target(mut self, f: fn(&mut GoalCtx, EntityRef) -> bool) -> Self {
+        self.do_hurt_target = Some(f);
+        self
+    }
+    /// 重写 `causeFallDamage`，在算完摔伤以后。
+    pub fn cause_fall_damage(mut self, f: fn(&mut Mob, f32)) -> Self {
+        self.cause_fall_damage = Some(f);
+        self
+    }
+    /// 重写 `thunderHit`。
+    pub fn thunder_hit(mut self, f: fn(&mut Mob)) -> Self {
+        self.thunder_hit = Some(f);
+        self
+    }
+    /// 重写 `canBeAffected`。
+    pub fn can_be_affected(mut self, f: fn(Effect) -> bool) -> Self {
+        self.can_be_affected = Some(f);
+        self
+    }
+    /// 撞着墙就往上爬。
+    pub fn climbs_walls(mut self) -> Self {
+        self.on_climbable = true;
+        self
+    }
+    /// `getStepSound`
+    pub fn step_sound(mut self, name: &'static str) -> Self {
+        self.step_sound = name;
         self
     }
     /// 幼体的宽、高、眼高（`EntityDimensions.scalable(width, height).withEyeHeight(eye_height)`）。

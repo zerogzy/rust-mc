@@ -7,12 +7,13 @@
 
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
-use super::{Kind, Land, Mob, Mobs, flag, is_player, monster};
+use super::{Env, Kind, Land, Mob, Mobs, flag, is_player, monster};
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
 use crate::level::{Event, View};
-use crate::vitals::Cause;
+use crate::effect::MobEffectInstance;
+use crate::vitals::{Cause, Effect};
 use glam::{DVec3, IVec3};
 use std::any::Any;
 use std::collections::HashSet;
@@ -118,6 +119,44 @@ impl SpawnFinish<'_> {
         self.mobs.triangle(mode, deviation)
     }
 
+    /// 加一个效果（`addEffect`），`duration` 是 -1 的不会完。
+    pub fn add_effect(&mut self, effect: Effect, duration: i32, amplifier: u8) {
+        self.mob.effects.retain(|x| x.effect != effect);
+        self.mob.effects.push(MobEffectInstance::new(effect, duration, amplifier));
+    }
+
+    /// 往 `slot` 放一件原版物品，注册表里没有的不放。
+    pub fn equip(&mut self, slot: EquipmentSlot, item: &str) {
+        if let Some(s) = Stack::named(item, 1) {
+            self.mob.set_item_slot(slot, Some(s));
+        }
+    }
+
+    /// `Mob.populateDefaultEquipmentSlots`：按区域难度穿盔甲。
+    pub fn populate_default_equipment_slots(&mut self) {
+        if self.random_float() >= 0.15 * self.difficulty.special_multiplier() {
+            return;
+        }
+        let mut kind = self.random_int(3) as usize;
+        for _ in 0..3 {
+            if self.random_float() < 0.1087 {
+                kind += 1;
+            }
+        }
+        let partial = if self.difficulty.difficulty() == Difficulty::Hard { 0.1 } else { 0.25 };
+        let material = ["leather", "copper", "golden", "chainmail", "iron", "diamond"][kind];
+        // EQUIPMENT_POPULATION_ORDER
+        let order = [(EquipmentSlot::Head, "helmet"), (EquipmentSlot::Chest, "chestplate"), (EquipmentSlot::Legs, "leggings"), (EquipmentSlot::Feet, "boots")];
+        for (k, (slot, piece)) in order.into_iter().enumerate() {
+            if k > 0 && self.random_float() < partial {
+                break;
+            }
+            if self.mob.item_by_slot(slot).is_none() {
+                self.equip(slot, &format!("{material}_{piece}"));
+            }
+        }
+    }
+
     /// 加一个随存档的修饰符，同一个 id 的换掉（`addOrReplacePermanentModifier`）。
     pub fn add_permanent_modifier(&mut self, a: Attribute, id: &str, amount: f64, operation: ModifierOperation) {
         self.mob.add_modifier(a, AttributeModifier { id: Identifier::parse(id).expect("修饰符的 id 写错了"), amount, operation }, true);
@@ -130,12 +169,13 @@ impl Mobs {
         mode + deviation * (self.f() as f64 - self.f() as f64)
     }
 
-    /// `ServerLevel.getCurrentDifficultyAt`。区块有人待过多久按 0 算（debt.md）。
-    pub(super) fn difficulty_instance(&self) -> DifficultyInstance {
+    /// `ServerLevel.getCurrentDifficultyAt`（design.md D11）。
+    pub fn difficulty_at(&self, pos: DVec3) -> DifficultyInstance {
         // `DimensionType.MOON_BRIGHTNESS_PER_PHASE`
         const MOON: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
         let clock = self.hs.world.clock;
-        DifficultyInstance::new(self.world.difficulty, clock, 0, MOON[clock.div_euclid(24_000).rem_euclid(8) as usize])
+        let local = self.inhabited.get(&(pos.x.floor() as i32 >> 4, pos.z.floor() as i32 >> 4)).copied().unwrap_or(0);
+        DifficultyInstance::new(self.world.difficulty, clock, local as i64, MOON[clock.div_euclid(24_000).rem_euclid(8) as usize])
     }
 
     /// 编号是 `id` 的刚放下来（`finalizeSpawn`）：实体类登记了的才调，公共的那一段（`Mob.finalizeSpawn`）也只给它们做。
@@ -143,13 +183,49 @@ impl Mobs {
         let Some(i) = self.find(id) else { return };
         let Some(f) = types::get(self.list[i].kind).and_then(|t| t.builder.class.finalize_spawn) else { return };
         let mut m = self.take_shell(i);
-        let difficulty = self.difficulty_instance();
+        let difficulty = self.difficulty_at(m.pos);
         let bonus = self.triangle(0.0, 0.114_850_000_000_000_01);
         m.set(flag::LEFT_HANDED, self.f() < 0.05);
         let mut c = SpawnFinish { mobs: self, mob: &mut m, difficulty, reason, group };
         c.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
         f(&mut c);
         self.list[i] = m;
+    }
+
+    /// 第 `i` 只被雷劈了：实体类重写的 `thunderHit`。伤害另外算。
+    pub fn thunder_hit(&mut self, i: usize) {
+        let m = &mut self.list[i];
+        if let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.thunder_hit) {
+            f(m);
+        }
+    }
+
+    /// 离玩家不到 128 格的已加载区块各记一刻（`LevelChunk.incrementInhabitedTime`，design.md D11）。
+    pub(super) fn inhabit(&mut self, v: &impl View, players: &[Env]) {
+        for p in players {
+            let c = [p.pos.x, p.pos.z].map(|x| (x.floor() as i32) >> 4);
+            for x in c[0] - 8..=c[0] + 8 {
+                for z in c[1] - 8..=c[1] + 8 {
+                    // 几个玩家都够得着的只记一次
+                    let first = players.iter().find(|p| super::natural::close(p, (x, z))).is_some_and(|q| q.who == p.who);
+                    if first && v.loaded(x, z) {
+                        *self.inhabited.entry((x, z)).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// 在 `p` 放一只（`SpawnPlacements.isSpawnPositionOk`、`checkSpawnRules`，没有碰着东西，`apart` 格以内没有玩家），调过 `finalizeSpawn`。
+    pub(super) fn try_spawn(&mut self, v: &impl View, kind: Kind, p: IVec3, reason: Why, apart: f64, players: &[Env]) -> Option<u32> {
+        let at = p.as_dvec3();
+        let near = players.iter().any(|e| e.seen && e.pos.distance_squared(at) < apart * apart);
+        if !v.loaded(p.x >> 4, p.z >> 4) || !self.position_ok(v, kind, p) || !self.rules_ok(v, kind, p, players) || near || !self.unobstructed(v, kind, at) || !self.fits(v, kind, at) {
+            return None;
+        }
+        let id = self.spawn(kind, at, false, false);
+        self.finalize_spawn(id, reason, &mut None);
+        Some(id)
     }
 
     // ---------------- 走远消失 ----------------
@@ -254,8 +330,9 @@ impl Mobs {
         if !credit {
             return;
         }
-        for s in m.gear().into_iter().flatten() {
-            if self.f() >= 0.085 {
+        let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
+        for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+            if self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;
@@ -313,6 +390,17 @@ impl EquipmentSlot {
     }
 }
 
+/// 每一格死了掉出来的机会（`DropChances`），按 [`EquipmentSlot::ALL`]。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropChances(pub [f32; 6]);
+
+impl Default for DropChances {
+    /// `DEFAULT_EQUIPMENT_DROP_CHANCE`
+    fn default() -> Self {
+        Self([0.085; 6])
+    }
+}
+
 /// 六格，按 [`EquipmentSlot::ALL`]。
 pub type Gear = [Slot; 6];
 
@@ -330,6 +418,31 @@ impl Mob {
     pub fn set_item_slot(&mut self, s: EquipmentSlot, item: Slot) {
         if item.is_some() || self.ext.is_some() {
             self.ext_mut().gear[s as usize] = item;
+        }
+    }
+
+    /// `setDropChance`：这一格的东西死了掉出来的机会；0 = 不掉。
+    pub fn set_drop_chance(&mut self, s: EquipmentSlot, chance: f32) {
+        self.ext_mut().drop_chances.0[s as usize] = chance;
+    }
+
+    /// `getDropChances`，按 [`EquipmentSlot::ALL`]。
+    pub fn drop_chances(&self) -> DropChances {
+        self.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances)
+    }
+
+    /// 穿着的、主手拿着的给属性 `a` 加多少（`ItemAttributeModifiers`，都是 `add_value`）。
+    pub(super) fn gear_bonus(&self, a: Attribute) -> f64 {
+        let Some(e) = self.ext.as_ref().filter(|e| e.gear.iter().any(Option::is_some)) else { return 0.0 };
+        if a == Attribute::AttackDamage {
+            return e.gear[0].map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
+        }
+        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2]?.id).filter(|p| p.slot == k));
+        match a {
+            Attribute::Armor => worn.map(|p| p.defense as f64).sum(),
+            Attribute::ArmorToughness => worn.map(|p| p.toughness as f64).sum(),
+            Attribute::KnockbackResistance => worn.map(|p| p.knockback_resistance as f64).sum(),
+            _ => 0.0,
         }
     }
 

@@ -119,6 +119,8 @@ pub struct Ext {
     pub(crate) attrs: Attrs,
     /// 手里、身上的东西，按 `EquipmentSlot::ALL`（vanilla-extra-mobs design.md D8）。
     pub(super) gear: super::monster::Gear,
+    /// 死了每格掉出来的机会（`DropChances`）。
+    pub(super) drop_chances: super::monster::DropChances,
     // ----下面的不进存档，进世界时清空 ----
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
@@ -130,6 +132,12 @@ pub struct Ext {
     pub(super) last_hurt_by: Option<(ai::EntityRef, u32)>,
     /// 最近一次受伤的原因和第几刻（`lastDamageSource`、`lastDamageStamp`）。
     pub(super) last_damage: Option<(Cause, u32)>,
+    /// 手里的东西用了几刻（`getTicksUsingItem`）。
+    pub(super) using: u32,
+    /// 这一刻往哪挪：左右、前后（`MoveControl.strafe`）。
+    pub(super) strafe: Option<[f32; 2]>,
+    /// 走路躲着太阳（`GroundPathNavigation.setAvoidSun`）。
+    pub(super) avoid_sun: bool,
     /// 要看的点和还看几刻（`LookControl`）。
     pub(super) look: Option<(DVec3, u8)>,
     /// 副本：服务端发来的附件（id、内容）。
@@ -144,6 +152,10 @@ impl Clone for Ext {
             attachments: self.attachments.clone(),
             attrs: self.attrs.clone(),
             gear: self.gear,
+            drop_chances: self.drop_chances,
+            using: self.using,
+            strafe: self.strafe,
+            avoid_sun: self.avoid_sun,
             brain: None,
             tick_count: self.tick_count,
             no_action: self.no_action,

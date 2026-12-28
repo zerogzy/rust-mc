@@ -334,3 +334,28 @@ fn arrow_falls_when_the_block_goes() {
     let s = shot(&g, id).unwrap();
     assert!(s.pos.y < at.y - 1.0, "{} → {}", at.y, s.pos.y);
 }
+
+// monsters / 区域难度 / 待得越久越难
+#[test]
+fn local_difficulty_grows_with_time_spent() {
+    let (mut g, _rules) = game();
+    g.lv.difficulty = Difficulty::Normal;
+    // 第 68 天是新月（68 % 8 = 4），累计 1632000 刻，过了 1512000
+    g.lv.clock = 68 * 24_000;
+    g.mob_ticks(1);
+    let [near, far] = [DVec3::new(8.0, 64.0, 8.0), DVec3::new(808.0, 64.0, 8.0)];
+    g.mobs.inhabited.insert((0, 0), 3_600_000);
+    let at = |p: DVec3| g.mobs.difficulty_at(p).effective_difficulty();
+    assert_eq!((at(near), at(far)), (3.5, 2.0));
+}
+
+// monsters / 区域难度 / 只记玩家附近的
+#[test]
+fn time_spent_counts_near_players_only() {
+    let (mut g, _rules) = game();
+    g.mob_ticks(100);
+    assert_eq!(g.mobs.inhabited.get(&(0, 0)), Some(&100));
+    assert_eq!(g.mobs.inhabited.get(&(20, 0)), None);
+    // 区块中心离玩家不到 128 格：玩家在 0.5，第 7 块的中心在 120，第 8 块在 136
+    assert_eq!((g.mobs.inhabited.contains_key(&(7, 0)), g.mobs.inhabited.contains_key(&(8, 0))), (true, false));
+}

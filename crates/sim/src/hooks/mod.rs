@@ -1249,6 +1249,10 @@ pub enum Why {
     Egg,
     /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
     Summoned,
+    /// 挨打的僵尸叫来的（`REINFORCEMENT`）。
+    Reinforcement,
+    /// 骑着、被骑着一起来的（`JOCKEY`）。
+    Jockey,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

@@ -407,8 +407,17 @@ impl GoalCtx<'_> {
         self.entity(e).is_some_and(|v| self.m.bbox().inflate(DVec3::new(reach, 0.0, reach)).intersects(&v.bbox))
     }
 
-    /// `doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
+    /// `doHurtTarget`：实体类重写了的走它的，没有的见 [`Self::super_do_hurt_target`]。挥一下手。
     pub fn do_hurt_target(&mut self, e: EntityRef) -> bool {
+        self.m.cooldown = 6;
+        match types::get(self.m.kind).and_then(|t| t.builder.class.do_hurt_target) {
+            Some(f) => f(self, e),
+            None => self.super_do_hurt_target(e),
+        }
+    }
+
+    /// `Mob.doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
+    pub fn super_do_hurt_target(&mut self, e: EntityRef) -> bool {
         let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
         match e {
             EntityRef::Human(id) => {
@@ -468,7 +477,7 @@ impl GoalCtx<'_> {
     }
 
     /// 这一格当落脚点有多好：实体类登记的，没登记照 `Animal`。
-    fn walk_target_value(&self, pos: IVec3) -> f32 {
+    pub fn walk_target_value(&self, pos: IVec3) -> f32 {
         let t = WalkTarget { pos, kind: self.m.kind, view: self.w.0, night: self.env.night() };
         match types::get(self.m.kind).and_then(|t| t.builder.class.walk_target_value) {
             Some(f) => f(&t),

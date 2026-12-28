@@ -1,6 +1,7 @@
 //! 内置的 Goal（openspec 变更 mod-entity-ai，design.md D4），逐个照原版 26.3 `world/entity/ai/goal/` 和
 //! `ai/goal/target/` 下的同名类，数值都是那边的。
 
+use super::hunt::{FleeSun, LeapAtTarget, RestrictSun, WaterAvoidingRandomStroll};
 use super::{Act, EntityRef, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
 use crate::mob::Env;
 use crate::mob::types::{Attribute, Goal, PanicWhen};
@@ -22,12 +23,12 @@ pub fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
         Goal::RandomStroll { speed } => Box::new(RandomStroll { speed: speed as f64, to: DVec3::ZERO }),
         Goal::LookAtPlayer { distance } => Box::new(LookAtPlayer { distance: distance as f64, time: 0, who: None }),
         Goal::RandomLookAround => Box::new(RandomLookAround { angle: 0.0, time: 0 }),
-        Goal::MeleeAttack { speed, follow_even_if_not_seen } => {
-            Box::new(MeleeAttack { speed, follow: follow_even_if_not_seen, recalc: 0, attack: 0, pathed: None, checked: None })
-        }
-        Goal::NearestAttackableTarget { target, must_see } => {
-            Box::new(NearestAttackableTarget { what: TargetType::named(target), base: TargetGoal::new(must_see), found: None })
-        }
+        Goal::MeleeAttack { speed, follow_even_if_not_seen } => Box::new(MeleeAttackGoal::new(speed, follow_even_if_not_seen)),
+        Goal::WaterAvoidingRandomStroll { speed } => Box::new(WaterAvoidingRandomStroll { speed, to: DVec3::ZERO }),
+        Goal::RestrictSun => Box::new(RestrictSun),
+        Goal::FleeSun { speed } => Box::new(FleeSun { speed, to: DVec3::ZERO }),
+        Goal::LeapAtTarget { yd } => Box::new(LeapAtTarget { yd, to: DVec3::ZERO }),
+        Goal::NearestAttackableTarget { target, must_see } => Box::new(NearestAttackableTargetGoal::new(target, must_see)),
         Goal::HurtByTarget { ignore, alert_others } => {
             Box::new(HurtByTarget { ignore: ignore.iter().map(|n| TargetType::named(n)).collect(), alert_others, stamp: None, base: TargetGoal::new(true) })
         }
@@ -371,7 +372,7 @@ impl GoalBehaviour for RandomLookAround {
 }
 
 /// `MeleeAttackGoal`
-struct MeleeAttack {
+pub struct MeleeAttackGoal {
     speed: f64,
     /// `followingTargetEvenIfNotSeen`
     follow: bool,
@@ -384,7 +385,18 @@ struct MeleeAttack {
     checked: Option<u32>,
 }
 
-impl GoalBehaviour for MeleeAttack {
+impl MeleeAttackGoal {
+    pub fn new(speed: f64, following_target_even_if_not_seen: bool) -> Self {
+        Self { speed, follow: following_target_even_if_not_seen, recalc: 0, attack: 0, pathed: None, checked: None }
+    }
+
+    /// `getTicksUntilNextAttack`
+    pub fn ticks_until_next_attack(&self) -> i32 {
+        self.attack
+    }
+}
+
+impl GoalBehaviour for MeleeAttackGoal {
     fn flags(&self) -> Flags {
         Flags::MOVE | Flags::LOOK
     }
@@ -491,13 +503,20 @@ impl TargetGoal {
 }
 
 /// `NearestAttackableTargetGoal`，间隔 10。
-struct NearestAttackableTarget {
+pub struct NearestAttackableTargetGoal {
     what: TargetType,
     base: TargetGoal,
     found: Option<EntityRef>,
 }
 
-impl GoalBehaviour for NearestAttackableTarget {
+impl NearestAttackableTargetGoal {
+    /// `target` 是实体类型的全名。
+    pub fn new(target: &str, must_see: bool) -> Self {
+        Self { what: TargetType::named(target), base: TargetGoal::new(must_see), found: None }
+    }
+}
+
+impl GoalBehaviour for NearestAttackableTargetGoal {
     fn flags(&self) -> Flags {
         Flags::TARGET
     }

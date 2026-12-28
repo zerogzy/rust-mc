@@ -344,6 +344,7 @@ impl Game {
                     }
                 }
                 E::Zap { body } if body >= n && body - n < self.mobs.list.len() => {
+                    self.mobs.thunder_hit(body - n);
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
                 E::Crush { body, damage } | E::Burst { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {

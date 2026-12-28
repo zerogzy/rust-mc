@@ -54,7 +54,7 @@ struct Group {
 }
 
 /// 离玩家够近、能生成的区块（`ChunkMap.playerIsCloseEnoughForSpawning`）：区块中心的水平距离不到 128 格。
-fn close(p: &Env, c: (i32, i32)) -> bool {
+pub(super) fn close(p: &Env, c: (i32, i32)) -> bool {
     p.flat2(DVec3::new((c.0 * 16 + 8) as f64, 0.0, (c.1 * 16 + 8) as f64)) < 16384.0
 }
 
@@ -259,7 +259,7 @@ impl Mobs {
     }
 
     /// `SpawnPlacements.isSpawnPositionOk`。
-    fn position_ok(&self, v: &impl View, kind: Kind, p: IVec3) -> bool {
+    pub(super) fn position_ok(&self, v: &impl View, kind: Kind, p: IVec3) -> bool {
         let at = |d: i32| v.block(p + IVec3::Y * d);
         match placement_type(kind) {
             SpawnPlacementType::NoRestrictions => true,
@@ -271,7 +271,7 @@ impl Mobs {
     }
 
     /// `SpawnPlacements.checkSpawnRules`。
-    fn rules_ok(&self, v: &impl View, kind: Kind, p: IVec3, players: &[Env]) -> bool {
+    pub(super) fn rules_ok(&self, v: &impl View, kind: Kind, p: IVec3, players: &[Env]) -> bool {
         if monster(kind) && !self.world.spawns_monsters() {
             return false;
         }
@@ -310,13 +310,13 @@ impl Mobs {
     }
 
     /// `level.noCollision(type.getSpawnAABB(…))`。
-    fn fits(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
+    pub(super) fn fits(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
         let [w, h] = kind.spec().size;
         collide::no_collision(&Land(v), &Aabb::at_feet(at, w, h), Ctx::default())
     }
 
     /// `Mob.checkSpawnObstruction`：身子里没有水和岩浆，也没有挨着别的活物。
-    fn unobstructed(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
+    pub(super) fn unobstructed(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
         let [w, h] = kind.spec().size;
         let b = Aabb::at_feet(at, w, h);
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
