@@ -413,7 +413,11 @@ impl Local {
             self.payloads(game);
         }
         deliver(&mut self.connection, to);
-        to.entities.settle(false);
+        if self.remote {
+            to.entities.settle_apart();
+        } else {
+            to.entities.settle(false);
+        }
         self.objects(false, game, to);
     }
 

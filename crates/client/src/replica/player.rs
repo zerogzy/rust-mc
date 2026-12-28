@@ -1,7 +1,7 @@
 //! 别的玩家的副本（openspec 变更 player-sync）。照 `RemotePlayer`：位置和状态由包来，动作自己照位置算。
 //! 画法拿到的仍是 [`Player`] 和 [`Inventory`]，画面用不到的字段是默认值。
 
-use super::entity::Body;
+use super::entity::{Beat, Body};
 use super::items::Items as Stacks;
 use crate::hand::Swing;
 use game::inventory::Inventory;
@@ -92,11 +92,12 @@ impl People {
         Ok(())
     }
 
-    /// 一批包收完。`ticked` = 走完了一刻。
-    pub(super) fn settle(&mut self, ticked: bool) {
+    /// 一批包收完。`beat` 见 [`Beat`]。
+    pub(super) fn settle(&mut self, beat: Beat) {
+        let ticked = beat == Beat::Tick;
         for p in &mut self.list {
             let b = &mut p.body;
-            b.settle(ticked);
+            b.settle(beat);
             // 头总是朝着看的方向（`Player::tick` 末尾）
             let turn = [b.turn[0], b.turn[0], b.turn[2]];
             if std::mem::take(&mut b.fresh) {
