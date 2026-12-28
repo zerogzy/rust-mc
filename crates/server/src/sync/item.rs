@@ -23,6 +23,8 @@ pub const MOTION: u8 = 3;
 
 /// [`Class::Shot`] 里哪一种（`add_entity` 的 `ty`）。
 pub const SHOT: u32 = 0;
+/// 箭：带着朝向。
+pub const ARROW: u32 = 1;
 /// 蛋和土块的状态只有速度。
 pub const SHOT_MOTION: u8 = 0;
 
@@ -142,7 +144,11 @@ impl Seen {
         let id = wire(Class::Shot, s.id);
         let (m, flies) = (s.motion(), near.flight().map(|f| f.shot(s)));
         let (at, told, stamp) = self.shots.entry(id).or_insert_with(|| {
-            let _ = to.send(add(id, SHOT, s.pos.to_array(), s.item as i32));
+            let mut p = add(id, SHOT, s.pos.to_array(), s.item as i32);
+            if let Some(a) = &s.arrow {
+                (p.ty, p.y_rot, p.x_rot) = (ARROW, a.y_rot, a.x_rot);
+            }
+            let _ = to.send(p);
             if flies.is_some() {
                 let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![flight::put(SHOT_MOTION, &m)] });
             }

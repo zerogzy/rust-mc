@@ -53,6 +53,7 @@ fn causes_panic(c: Cause) -> bool {
             | Cause::Firework
             | Cause::Magic
             | Cause::Mob(_)
+            | Cause::Arrow(_)
             | Cause::PlayerAttack
     )
 }

@@ -8,6 +8,7 @@ use super::nbt::{Compound, Tag};
 use super::attribute_nbt;
 use super::{ALL_SLOTS, ARMOR_SLOT, Commands, Host, MAIN_SLOTS, OFFHAND_SLOT};
 use crate::effect::MobEffectInstance;
+use crate::mob::monster::EquipmentSlot;
 use crate::mob::{Kind, flag};
 use crate::player::GameMode;
 use crate::vitals::Effect;
@@ -191,8 +192,14 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("InLove".to_string(), Tag::Int(m.love as i32)),
                 ("PersistenceRequired".to_string(), byte(m.has(flag::KEEP))),
                 ("CanPickUpLoot".to_string(), Tag::Byte(0)),
-                ("LeftHanded".to_string(), Tag::Byte(0)),
+                ("LeftHanded".to_string(), byte(m.has(flag::LEFT_HANDED))),
+                ("Fire".to_string(), Tag::Short(m.fire)),
             ]);
+            let gear = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), Tag::Compound(super::item_nbt::write(&m.item_by_slot(s)?)))));
+            let gear: Compound = gear.collect();
+            if !gear.is_empty() {
+                c.insert("equipment".into(), Tag::Compound(gear));
+            }
             if !m.effects.is_empty() {
                 c.insert("active_effects".into(), effects_tag(&m.effects));
             }
@@ -282,6 +289,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let (health, hurt, death) = (num(take("Health")), num(take("HurtTime")), num(take("DeathTime")));
             let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
             let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
+            let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(bool_of));
+            let equipment = take("equipment");
+            let worn = |s: EquipmentSlot| super::item_nbt::read(equipment.as_ref()?.as_compound()?.get(s.name())?.as_compound()?);
+            let gear = EquipmentSlot::ALL.map(worn);
             let effects = take("active_effects").map(|t| effects_from(&t));
             let attributes = take("attributes");
             let owner = match take("Owner") {
@@ -320,6 +331,11 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 m.love = love.unwrap_or(0.0).clamp(0.0, u16::MAX as f64) as u16;
                 if let Some(v) = keep {
                     m.set(flag::KEEP, v);
+                }
+                m.fire = fire.unwrap_or(0.0).clamp(0.0, i16::MAX as f64) as i16;
+                m.set(flag::LEFT_HANDED, left.unwrap_or(false));
+                for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear) {
+                    m.set_item_slot(s, item);
                 }
                 if m.kind.pet() {
                     m.set(flag::SIT, sit.unwrap_or(false));
@@ -465,7 +481,8 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
                 let p = pos.floor().as_ivec3();
                 id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
                 if let Some(i) = mobs.find(id) {
-                    mobs.list[i].set(flag::KEEP, true);
+                    // 原版召唤的不标 `PersistenceRequired`：怪物照样走远消失
+                    mobs.list[i].set(flag::KEEP, !crate::mob::monster(kind));
                 }
             });
             EntityId::Mob(id)
@@ -482,9 +499,16 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
         cmds.uuids.insert(id, u);
     }
     // 召唤的位置盖过 NBT 里的 Pos，朝向用 NBT 里的；生物没写的键留着刚生出来的样子
+    let plain = nbt.is_empty();
     let mut nbt = nbt.clone();
     nbt.insert("Pos".into(), doubles(pos));
     load(cmds, host, id, &nbt);
+    // 没写 NBT 的才 `finalizeSpawn`
+    if let EntityId::Mob(n) = id
+        && plain
+    {
+        host.with_mobs(&mut |mobs, _| mobs.finalize_spawn(n, crate::hooks::Why::Summoned, &mut None));
+    }
     Ok(Some(id))
 }
 

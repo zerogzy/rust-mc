@@ -42,6 +42,7 @@ pub use sim::vitals::{Food, food};
 pub use sim::mob::types::{
     Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
+    DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules,
 };
 /// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
 pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};

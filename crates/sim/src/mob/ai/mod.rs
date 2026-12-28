@@ -127,7 +127,13 @@ impl Mob {
 impl Mobs {
     /// 模组类型的一刻（`Mob.serverAiStep`）：目标选择器、行为选择器、转头。`m` 是拿出来单独算的那只，活着才调。
     pub(super) fn ai_step(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
+        // 怪物的小的不会长大（`Monster` 不是 `AgeableMob`）
+        let age = m.age;
         self.mature(m, 1);
+        if super::monster(m.kind) {
+            m.age = age;
+            self.monster_step(w, m);
+        }
         self.ambient(m, 1, d2);
         let Some(class) = types::get(m.kind).map(|t| &t.builder.class) else { return };
         let (id, near) = (m.id, self.players.iter().any(|p| p.seen && p.pos.distance_squared(m.pos) < 32.0 * 32.0));

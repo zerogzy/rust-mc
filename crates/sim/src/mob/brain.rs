@@ -273,7 +273,7 @@ impl Mobs {
 
     /// 看得见 p 吗。
     pub(super) fn sees(&self, w: &Land<impl View>, m: &Mob, p: DVec3) -> bool {
-        collide::raycast(w, m.pos + DVec3::Y * m.height() * 0.85, p).is_none()
+        collide::raycast(w, m.eye(), p).is_none()
     }
 
     /// 去 p：直着能走就直走，不行且 must 时才找路。
@@ -343,7 +343,7 @@ impl Mobs {
             }
         }
         m.look_left = m.look_left.saturating_sub(step as u8);
-        let eye = m.pos + DVec3::Y * m.height() * 0.85;
+        let eye = m.eye();
         let (yaw, pitch) = match m.gaze {
             1 if env.seen => facing(env.eye - eye),
             2 if m.goal.is_none() => (m.look, 0.0),

@@ -1,0 +1,402 @@
+// 照抄原版 26.3 net/minecraft/world/entity/monster/Monster.java 的 checkMonsterSpawnRules、isDarkEnoughToSpawn、updateNoActionTime，
+// net/minecraft/world/entity/Mob.java 的 checkDespawn、finalizeSpawn、burnUndead、isSunBurnTick、dropCustomDeathLoot，
+// net/minecraft/world/entity/Entity.java 的 baseTick（着火那几段）、igniteForTicks，net/minecraft/world/DifficultyInstance.java
+// 改动：写成 `Mobs`、`Mob` 的方法；区块有人待过多久引擎没有记，按 0 算（openspec 变更 vanilla-extra-mobs design.md D5）
+
+//! 怪物用的框架：暗处生成、放下来时的随机、走远消失、着火和日晒、手里的东西（openspec 变更 vanilla-extra-mobs，design.md D4～D8）。
+
+use super::attributes::{AttributeModifier, ModifierOperation};
+use super::types::{self, Attribute, SpawnCtx};
+use super::{Kind, Land, Mob, Mobs, flag, is_player, monster};
+use crate::gamerules::Difficulty;
+use crate::hooks::Why;
+use crate::item::{Slot, Stack};
+use crate::level::{Event, View};
+use crate::vitals::Cause;
+use glam::{DVec3, IVec3};
+use std::any::Any;
+use std::collections::HashSet;
+use std::sync::OnceLock;
+use world::Identifier;
+
+// ---------------- 生成 ----------------
+
+/// `Monster.checkMonsterSpawnRules`：够暗才行。和平难度、规则 `spawn_monsters` 引擎先看过了，脚下能不能站由放置类型管。
+pub fn check_monster_spawn_rules(c: &SpawnCtx) -> bool {
+    is_dark_enough_to_spawn(c)
+}
+
+/// `Monster.isDarkEnoughToSpawn`，数值是主世界的（`monster_spawn_block_light_limit` 0，`monster_spawn_light_level` 0 到 7 均匀）。
+fn is_dark_enough_to_spawn(c: &SpawnCtx) -> bool {
+    if c.sky_light as i32 > c.random_int(32) || c.block_light > 0 {
+        return false;
+    }
+    let dark = if c.thundering { 10 } else { c.sky_darken };
+    c.sky_light.saturating_sub(dark).max(c.block_light) as i32 <= c.random_int(8)
+}
+
+/// 一格有多亮，`l` = 亮度等级（`LevelReader.getLightLevelDependentMagicValue`，环境光 0 的维度）。
+pub(super) fn brightness(l: u8) -> f32 {
+    let l = l as f32 / 15.0;
+    l / (4.0 - 3.0 * l)
+}
+
+/// 区域难度（`DifficultyInstance`）。
+#[derive(Clone, Copy, Debug)]
+pub struct DifficultyInstance {
+    base: Difficulty,
+    effective: f32,
+}
+
+impl DifficultyInstance {
+    /// `total` = 世界的时刻，`local` = 这个区块有人待过几刻，`moon` = 月亮多亮（0..1）。
+    pub fn new(base: Difficulty, total: i64, local: i64, moon: f32) -> Self {
+        let effective = if base == Difficulty::Peaceful {
+            0.0
+        } else {
+            let global = ((total as f32 - 72_000.0) / 1_440_000.0).clamp(0.0, 1.0) * 0.25;
+            let mut near = (local as f32 / 3_600_000.0).clamp(0.0, 1.0) * if base == Difficulty::Hard { 1.0 } else { 0.75 };
+            near += (moon * 0.25).clamp(0.0, global);
+            if base == Difficulty::Easy {
+                near *= 0.5;
+            }
+            base.id() as f32 * (0.75 + global + near)
+        };
+        Self { base, effective }
+    }
+
+    /// `getDifficulty`
+    pub fn difficulty(&self) -> Difficulty {
+        self.base
+    }
+
+    /// `getEffectiveDifficulty`
+    pub fn effective_difficulty(&self) -> f32 {
+        self.effective
+    }
+
+    /// `getSpecialMultiplier`：0..1。
+    pub fn special_multiplier(&self) -> f32 {
+        ((self.effective - 2.0) / 2.0).clamp(0.0, 1.0)
+    }
+}
+
+/// 一群里各只共用的（`SpawnGroupData`）：第一只放进去，后面的读。
+pub type GroupData = Option<Box<dyn Any + Send>>;
+
+/// 刚放下一只时给实体类的（`Mob.finalizeSpawn` 的参数）。
+pub struct SpawnFinish<'a> {
+    mobs: &'a mut Mobs,
+    mob: &'a mut Mob,
+    pub difficulty: DifficultyInstance,
+    /// `EntitySpawnReason`
+    pub reason: Why,
+    pub group: &'a mut GroupData,
+}
+
+impl SpawnFinish<'_> {
+    pub fn mob(&self) -> &Mob {
+        self.mob
+    }
+
+    pub fn mob_mut(&mut self) -> &mut Mob {
+        self.mob
+    }
+
+    /// `random.nextFloat()`
+    pub fn random_float(&mut self) -> f32 {
+        self.mobs.f()
+    }
+
+    /// `random.nextInt(n)`
+    pub fn random_int(&mut self, n: i32) -> i32 {
+        self.mobs.n(n.max(1) as u32) as i32
+    }
+
+    /// `random.triangle(mode, deviation)`
+    pub fn triangle(&mut self, mode: f64, deviation: f64) -> f64 {
+        self.mobs.triangle(mode, deviation)
+    }
+
+    /// 加一个随存档的修饰符，同一个 id 的换掉（`addOrReplacePermanentModifier`）。
+    pub fn add_permanent_modifier(&mut self, a: Attribute, id: &str, amount: f64, operation: ModifierOperation) {
+        self.mob.add_modifier(a, AttributeModifier { id: Identifier::parse(id).expect("修饰符的 id 写错了"), amount, operation }, true);
+    }
+}
+
+impl Mobs {
+    /// `random.triangle(mode, deviation)`
+    pub(super) fn triangle(&mut self, mode: f64, deviation: f64) -> f64 {
+        mode + deviation * (self.f() as f64 - self.f() as f64)
+    }
+
+    /// `ServerLevel.getCurrentDifficultyAt`。区块有人待过多久按 0 算（debt.md）。
+    pub(super) fn difficulty_instance(&self) -> DifficultyInstance {
+        // `DimensionType.MOON_BRIGHTNESS_PER_PHASE`
+        const MOON: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
+        let clock = self.hs.world.clock;
+        DifficultyInstance::new(self.world.difficulty, clock, 0, MOON[clock.div_euclid(24_000).rem_euclid(8) as usize])
+    }
+
+    /// 编号是 `id` 的刚放下来（`finalizeSpawn`）：实体类登记了的才调，公共的那一段（`Mob.finalizeSpawn`）也只给它们做。
+    pub fn finalize_spawn(&mut self, id: u32, reason: Why, group: &mut GroupData) {
+        let Some(i) = self.find(id) else { return };
+        let Some(f) = types::get(self.list[i].kind).and_then(|t| t.builder.class.finalize_spawn) else { return };
+        let mut m = self.take_shell(i);
+        let difficulty = self.difficulty_instance();
+        let bonus = self.triangle(0.0, 0.114_850_000_000_000_01);
+        m.set(flag::LEFT_HANDED, self.f() < 0.05);
+        let mut c = SpawnFinish { mobs: self, mob: &mut m, difficulty, reason, group };
+        c.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
+        f(&mut c);
+        self.list[i] = m;
+    }
+
+    // ---------------- 走远消失 ----------------
+
+    /// `Mob.checkDespawn`：怪物离最近的玩家超过 128 格当刻消失；超过 32 格、600 刻没动静以后每刻八百分之一。返回 true = 没了。
+    /// 事件处理器要留着的（`KEEP`）不消失。
+    pub(super) fn check_despawn(&mut self, i: usize) -> bool {
+        let m = &self.list[i];
+        if !m.alive() || m.has(flag::KEEP) || !monster(m.kind) {
+            return false;
+        }
+        let d2 = self.reach2(m.pos);
+        let far = types::MobCategory::Monster.despawn_distance();
+        if d2 > far * far {
+            return true;
+        }
+        d2 > 32.0 * 32.0 && m.ext.as_ref().is_some_and(|e| e.no_action > 600) && self.n(800) == 0
+    }
+
+    // ---------------- 着火 ----------------
+
+    /// 身子在水里，或者淋着雨（`Entity.isInWaterOrRain`）。
+    pub(super) fn wet_or_rained(&self, w: &Land<impl View>, m: &Mob) -> bool {
+        // 站着不动的隔几刻才看一次水（`walk`），这里自己量
+        if m.wet || super::depth(w, m) > 0.0 {
+            return true;
+        }
+        if !self.hs.world.rain {
+            return false;
+        }
+        // isInRain：脚那一格，或者头顶那一格
+        let (x, z) = (m.pos.x.floor() as i32, m.pos.z.floor() as i32);
+        let (roof, c) = (w.0.roof(x, z), w.0.climate(x, z));
+        [m.pos.y, m.pos.y + m.height()].iter().any(|y| {
+            let y = y.floor() as i32;
+            roof <= y && c.rain && !c.cold(y)
+        })
+    }
+
+    /// `Entity.baseTick` 里着火的几段：碰着火和岩浆点着，每 20 刻烧一点，进水、淋雨灭掉。`m` 是拿出来单独算的那只，活着才调。
+    pub(super) fn burn(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if m.fire <= 0 {
+            return;
+        }
+        if m.fire_immune() {
+            m.fire = 0;
+            return;
+        }
+        let lava = world::blocks::reg().state(w.0.block(m.cell())).lava();
+        if m.fire % 20 == 0 && !lava {
+            self.wound(w.0, m, Cause::OnFire, 1.0);
+        }
+        m.fire -= 1;
+        if self.wet_or_rained(w, m) {
+            m.fire = 0;
+            let pitch = 1.6 + (self.f() - self.f()) * 0.4;
+            self.out.cry(m.pos, "entity.generic.extinguish_fire", 0.7, pitch);
+        }
+    }
+
+    /// 怪物每刻多做的（`Monster.aiStep`）：亮处算没动静；怕晒的白天着火。
+    pub(super) fn monster_step(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        let eye = m.eye();
+        let br = self.magic_light(w.0, eye);
+        // updateNoActionTime
+        if br > 0.5 {
+            m.ext_mut().no_action += 2;
+        }
+        if burns_in_daylight(m.kind) && self.sun_burns(w, m, br, eye) {
+            match m.item_by_slot(EquipmentSlot::Head) {
+                None => m.ignite(160),
+                Some(s) => {
+                    // 帽子替它挡着，自己慢慢磨坏
+                    let worn = self.n(2) as u16;
+                    m.set_item_slot(EquipmentSlot::Head, s.wear(worn));
+                }
+            }
+        }
+    }
+
+    /// `getLightLevelDependentMagicValue`：眼睛那一格现在多亮。
+    pub(super) fn magic_light(&self, v: &(impl View + ?Sized), at: DVec3) -> f32 {
+        let [sky, block] = v.light(at.floor().as_ivec3());
+        brightness(sky.saturating_sub(self.sky_darken()).max(block))
+    }
+
+    /// `Mob.isSunBurnTick`。
+    fn sun_burns(&mut self, w: &Land<impl View>, m: &Mob, br: f32, eye: DVec3) -> bool {
+        // 环境属性 `gameplay/monsters_burn`：官方 jar 的 timeline/day.json，12542 起不烧，23460 起又烧
+        let day = self.hs.world.clock.rem_euclid(24_000);
+        if (12_542..23_460).contains(&day) || br <= 0.5 {
+            return false;
+        }
+        self.f() * 30.0 < (br - 0.4) * 2.0 && !self.wet_or_rained(w, m) && !m.in_powder_snow(w) && can_see_sky(w.0, eye.floor().as_ivec3())
+    }
+
+    // ---------------- 掉手里的东西 ----------------
+
+    /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%。
+    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
+        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        if !credit {
+            return;
+        }
+        for s in m.gear().into_iter().flatten() {
+            if self.f() >= 0.085 {
+                continue;
+            }
+            let max = s.durability() as u32;
+            let damage = if max > 0 {
+                let k = 1 + self.n(max.saturating_sub(3).max(1));
+                (max - self.n(k)) as u16
+            } else {
+                s.damage
+            };
+            self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack: Stack { damage, ..s } });
+        }
+    }
+}
+
+/// `Level.canSeeSky(pos)`：天空光是满的。
+pub(super) fn can_see_sky(v: &(impl View + ?Sized), p: IVec3) -> bool {
+    v.light(p)[0] >= 15
+}
+
+/// 在不在实体类型标签 `burn_in_daylight` 里（26.3 的那几种，写死的）。
+fn burns_in_daylight(k: Kind) -> bool {
+    static KINDS: OnceLock<HashSet<Kind>> = OnceLock::new();
+    KINDS
+        .get_or_init(|| {
+            // 26.3 data/minecraft/tags/entity_type/burn_in_daylight.json
+            let own = ["skeleton", "stray", "wither_skeleton", "bogged", "zombie", "zombie_horse", "zombie_villager", "drowned", "zombie_nautilus", "phantom"];
+            own.iter().filter_map(|n| Kind::named(&format!("minecraft:{n}"))).collect()
+        })
+        .contains(&k)
+}
+
+// ---------------- 手里、身上的东西 ----------------
+
+/// `EquipmentSlot`；次序照 `EquipmentSlot.VALUES`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EquipmentSlot {
+    MainHand,
+    OffHand,
+    Feet,
+    Legs,
+    Chest,
+    Head,
+}
+
+impl EquipmentSlot {
+    pub const ALL: [Self; 6] = [Self::MainHand, Self::OffHand, Self::Feet, Self::Legs, Self::Chest, Self::Head];
+
+    /// 存档里的键（`getSerializedName`）。
+    pub fn name(self) -> &'static str {
+        ["mainhand", "offhand", "feet", "legs", "chest", "head"][self as usize]
+    }
+
+    pub fn named(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|x| x.name() == s)
+    }
+}
+
+/// 六格，按 [`EquipmentSlot::ALL`]。
+pub type Gear = [Slot; 6];
+
+impl Mob {
+    pub fn gear(&self) -> Gear {
+        self.ext.as_ref().map_or([None; 6], |e| e.gear)
+    }
+
+    /// `getItemBySlot`
+    pub fn item_by_slot(&self, s: EquipmentSlot) -> Slot {
+        self.ext.as_ref().and_then(|e| e.gear[s as usize])
+    }
+
+    /// `setItemSlot`
+    pub fn set_item_slot(&mut self, s: EquipmentSlot, item: Slot) {
+        if item.is_some() || self.ext.is_some() {
+            self.ext_mut().gear[s as usize] = item;
+        }
+    }
+
+    /// `isHolding`：两只手里有没有这种物品（注册表里的名字）。
+    pub fn is_holding(&self, name: &str) -> bool {
+        self.gear()[..2].iter().flatten().any(|s| s.name() == name)
+    }
+
+    /// `EntityType.fireImmune`
+    pub fn fire_immune(&self) -> bool {
+        types::get(self.kind).is_some_and(|t| t.builder.fire_immune)
+    }
+
+    /// `isOnFire`
+    pub fn on_fire(&self) -> bool {
+        self.fire > 0 && !self.fire_immune()
+    }
+
+    /// `igniteForTicks`：烧得更久才改。
+    pub fn ignite(&mut self, ticks: i16) {
+        self.fire = self.fire.max(ticks);
+    }
+
+    /// 眼睛有多高（`getEyeHeight`）：登记了的照登记的，没有的是身高的 0.85。
+    pub fn eye_height(&self) -> f64 {
+        let Some(t) = types::get(self.kind) else { return self.height() * 0.85 };
+        let grown = t.builder.eye_height.map(|h| h as f64);
+        let own = if self.baby() { t.builder.class.baby_eye_height.map(|h| h as f64).or(grown.map(|h| h * self.scale())) } else { grown };
+        own.unwrap_or_else(|| self.height() * 0.85)
+    }
+
+    /// `getEyePosition`
+    pub fn eye(&self) -> DVec3 {
+        self.pos + DVec3::Y * self.eye_height()
+    }
+
+    fn in_powder_snow(&self, w: &Land<impl View>) -> bool {
+        world::blocks::reg().block(w.0.block(self.cell())).name == "powder_snow"
+    }
+
+    /// 走 Goal 的模组类型换成小的、大的（`setBaby`）：怪物不会长大，一直是这样。
+    pub fn set_baby(&mut self, baby: bool) {
+        self.age = if baby { -24_000 } else { 0 };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `DifficultyInstance` 的几个点，手算的。
+    #[test]
+    fn difficulty_instance() {
+        let d = |b, total, local, moon| DifficultyInstance::new(b, total, local, moon).effective_difficulty();
+        assert_eq!(d(Difficulty::Peaceful, 0, 0, 1.0), 0.0);
+        assert_eq!(d(Difficulty::Normal, 0, 0, 1.0), 1.5, "头三天月亮不算");
+        // 过了 72000 + 1440000 刻：0.75 + 0.25 + min(月 × 0.25, 0.25)
+        assert_eq!(d(Difficulty::Normal, 1_512_000, 0, 1.0), 2.5);
+        assert_eq!(d(Difficulty::Hard, 1_512_000, 3_600_000, 1.0), 6.75);
+        assert_eq!(d(Difficulty::Easy, 1_512_000, 0, 1.0), 1.125);
+        let s = |b, total| DifficultyInstance::new(b, total, 0, 0.0).special_multiplier();
+        assert_eq!((s(Difficulty::Normal, 1_512_000), s(Difficulty::Hard, 1_512_000)), (0.0, 0.5));
+    }
+
+    #[test]
+    fn brightness_curve() {
+        assert_eq!((brightness(0), brightness(15)), (0.0, 1.0));
+        assert!((brightness(11) - 0.407_407).abs() < 1e-5 && (brightness(12) - 0.5).abs() < 1e-6, "{} {}", brightness(11), brightness(12));
+    }
+}

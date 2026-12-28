@@ -366,6 +366,14 @@ fn clip(w: &impl Blocks, from: DVec3, d: DVec3, shape: impl Fn(IVec3, BlockId) -
     }
 }
 
+/// 箭这些飞着的打方块（ClipContext.Block.COLLIDER：有碰撞箱的都挡，玻璃也挡），返回命中点。
+pub fn raycast_collider(w: &impl Blocks, from: DVec3, to: DVec3) -> Option<DVec3> {
+    if (to - from).length_squared() < 1e-18 {
+        return None;
+    }
+    clip(w, from, to - from, |_, id| [solid_boxes(id), &[]]).map(|h| h.point)
+}
+
 /// 第三人称相机用的遮挡射线（ClipContext.Block.VISUAL：玻璃不挡），返回命中点。
 pub fn raycast(w: &impl Blocks, from: DVec3, to: DVec3) -> Option<DVec3> {
     if (to - from).length_squared() < 1e-18 {

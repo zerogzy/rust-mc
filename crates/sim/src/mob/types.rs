@@ -17,6 +17,7 @@
 use super::ai::{GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
 
@@ -135,9 +136,8 @@ impl MobView<'_> {
     pub fn is_baby(&self) -> bool {
         self.mob.baby()
     }
-    /// 引擎的生物不会着火，永远是 false（design.md Non-Goals 11）。
     pub fn is_on_fire(&self) -> bool {
-        false
+        self.mob.on_fire()
     }
     pub fn health(&self) -> f32 {
         self.mob.health
@@ -246,6 +246,12 @@ pub struct EntityClass {
     pub walk_target_value: Option<fn(&WalkTarget) -> f32>,
     /// 走引擎自带的动物行为，不跑 Goal（better-animals-plus-mod design.md D1）。
     pub wild: Option<Wild>,
+    /// 幼体的宽、高直接写死的（`BABY_DIMENSIONS = EntityDimensions.scalable(…)`），盖过 `baby_scale`。
+    pub baby_size: Option<[f32; 2]>,
+    /// 能有小的（`setBaby` 起作用）；没有的，刷怪蛋点在同类身上什么也不生。
+    pub can_be_baby: bool,
+    /// 重写的 `finalizeSpawn`：自然生成、刷怪蛋、`/summon` 放下以后调一次（vanilla-extra-mobs design.md D5）。
+    pub finalize_spawn: Option<fn(&mut SpawnFinish)>,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -289,7 +295,25 @@ impl EntityClass {
             ai_step: None,
             walk_target_value: None,
             wild: None,
+            baby_size: None,
+            can_be_baby: true,
+            finalize_spawn: None,
         }
+    }
+    /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
+    pub fn finalize_spawn(mut self, f: fn(&mut SpawnFinish)) -> Self {
+        self.finalize_spawn = Some(f);
+        self
+    }
+    /// 幼体的宽、高、眼高（`EntityDimensions.scalable(width, height).withEyeHeight(eye_height)`）。
+    pub fn baby_sized(mut self, width: f32, height: f32, eye_height: f32) -> Self {
+        (self.baby_size, self.baby_eye_height) = (Some([width, height]), Some(eye_height));
+        self
+    }
+    /// 没有小的。
+    pub fn never_baby(mut self) -> Self {
+        self.can_be_baby = false;
+        self
     }
     /// 用引擎自带的那套动物行为（狼、狐狸、猫用的）：怕人、打猎、成群还手、认主人、骑，都由 `w` 里的数值定。登记的 Goal 不跑。
     pub fn wild(mut self, w: Wild) -> Self {
@@ -521,14 +545,42 @@ pub struct SpawnCtx<'a> {
     pub kind: Kind,
     /// 要站的那一格。
     pub pos: glam::IVec3,
+    /// 这一格的天空光、方块光。
+    pub sky_light: u8,
+    pub block_light: u8,
+    /// 天黑了多少（`Level.getSkyDarken`）。
+    pub sky_darken: u8,
+    pub thundering: bool,
     pub(crate) view: &'a dyn crate::level::View,
+    /// 规则自己的随机数，和引擎的分开：规则掷不掷、掷几次不影响别的生物。
+    rng: std::cell::Cell<u64>,
 }
 
 impl<'a> SpawnCtx<'a> {
     /// 这一格的生成位置规则看到的东西：脚下的方块和这一格的亮度从 `view` 取，当成白天。
     pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
-        let [sky, block] = view.light(pos);
-        Self { below: view.block(pos - glam::IVec3::Y), light: sky.max(block), night: false, kind, pos, view }
+        let [sky_light, block_light] = view.light(pos);
+        let below = view.block(pos - glam::IVec3::Y);
+        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, view, rng: 1.into() }.seeded(0)
+    }
+
+    /// 换上随机数的种子（再和位置混在一起）。
+    pub(crate) fn seeded(self, seed: u64) -> Self {
+        let p = self.pos;
+        let mut h = seed ^ (p.x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (p.y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (p.z as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+        h = (h ^ h >> 31).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+        self.rng.set((h ^ h >> 32) | 1);
+        self
+    }
+
+    /// `random.nextInt(n)`：0..n。
+    pub fn random_int(&self, n: i32) -> i32 {
+        let mut x = self.rng.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng.set(x);
+        ((x >> 33) % n.max(1) as u64) as i32
     }
 
     /// 读一格方块（`LevelReader.getBlockState`）。

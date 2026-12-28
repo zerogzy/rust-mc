@@ -117,7 +117,9 @@ pub struct Ext {
     pub(super) attachments: Attachments,
     /// 改过的属性。
     pub(crate) attrs: Attrs,
-    // ---- 下面的不进存档，进世界时清空 ----
+    /// 手里、身上的东西，按 `EquipmentSlot::ALL`（vanilla-extra-mobs design.md D8）。
+    pub(super) gear: super::monster::Gear,
+    // ----下面的不进存档，进世界时清空 ----
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
     /// 进世界以后过了几刻（`Entity.tickCount`）。
@@ -141,6 +143,7 @@ impl Clone for Ext {
             fields: self.fields.as_ref().map(|f| (**f).clone_box()),
             attachments: self.attachments.clone(),
             attrs: self.attrs.clone(),
+            gear: self.gear,
             brain: None,
             tick_count: self.tick_count,
             no_action: self.no_action,
@@ -188,6 +191,7 @@ impl Mob {
             return;
         }
         self.init_fields();
+        self.set(super::flag::AGGRESSIVE | super::flag::USING_ITEM, false);
         let e = self.ext_mut();
         (e.brain, e.tick_count, e.no_action, e.last_hurt_by, e.last_damage, e.look) = (None, 0, 0, None, None, None);
     }

@@ -49,6 +49,8 @@ struct Group {
     /// 第一只的花色。
     first: Option<u8>,
     snowy: bool,
+    /// 实体类的 `finalizeSpawn` 放的。
+    data: types::GroupData,
 }
 
 /// 离玩家够近、能生成的区块（`ChunkMap.playerIsCloseEnoughForSpawning`）：区块中心的水平距离不到 128 格。
@@ -140,6 +142,11 @@ impl Mobs {
     /// 换一份名单用（测试里拿自己的修改器建的）。
     pub fn use_biome_spawns(&mut self, s: Arc<BiomeSpawns>) {
         self.nature.spawns = Some(s);
+    }
+
+    /// 天黑了多少（`Level.getSkyDarken`）。
+    pub(super) fn sky_darken(&self) -> u8 {
+        self.nature.dark
     }
 
     /// 天黑了多少，`Level::brief_mobs` 每刻抄来。
@@ -273,8 +280,10 @@ impl Mobs {
         let tag = |t: &str| reg().tag(below, t);
         match types::get(kind) {
             Some(t) => t.placement.is_none_or(|rule| {
-                let night = players.first().is_some_and(|e| e.night());
-                rule(&types::SpawnCtx { below, light: sky.max(block), night, kind, pos: p, view: v })
+                let mut c = types::SpawnCtx::new(kind, p, v).seeded(self.rng);
+                c.sky_darken = self.nature.dark;
+                (c.night, c.thundering) = players.first().map_or((false, false), |e| (e.night(), e.thunder));
+                rule(&c)
             }),
             None => {
                 tag(match kind {
@@ -325,8 +334,8 @@ impl Mobs {
             // 除了一群里的第一只，每只 5%；狐狸从第三只起都是小的
             group.size > 0 && self.f() <= 0.05 || kind == Kind::Fox && group.size >= 2
         } else {
-            // 模组类型照引擎原来的（`spawn_group`）
-            group.size > 0 && self.f() < if kind.spec().rears { 0.6 } else { 0.1 }
+            // 模组类型照引擎原来的（`spawn_group`）；自己写了 `finalizeSpawn` 的由它定
+            !super::finalizes(kind) && group.size > 0 && self.f() < if kind.spec().rears { 0.6 } else { 0.1 }
         };
         let near = super::nearest(players, at, |_| true).map(who_of);
         let mut ev = crate::hooks::MobSpawn { kind, pos: at, baby, why: crate::hooks::Why::Natural, health: kind.spec().hp, keep: false, near, cancel: false };
@@ -336,13 +345,14 @@ impl Mobs {
         }
         let hooked = self.hs.hooks.has::<crate::hooks::MobSpawn>();
         let id = self.spawn(kind, at, baby, group.snowy);
+        self.finalize_spawn(id, crate::hooks::Why::Natural, &mut group.data);
         if let Some(k) = self.find(id) {
             let m = &mut self.list[k];
-            if hooked {
+            if hooked && ev.health != kind.spec().hp {
                 m.health = ev.health;
-                if ev.keep {
-                    m.set(flag::KEEP, true);
-                }
+            }
+            if hooked && ev.keep {
+                m.set(flag::KEEP, true);
             }
             if kind.spec().alike {
                 m.variant = *group.first.get_or_insert(m.variant);

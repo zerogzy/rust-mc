@@ -109,17 +109,18 @@ impl Mobs {
         };
         self.hs.world = world_of(env);
         let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: true, near: None, cancel: false };
+        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::monster(kind), near: None, cancel: false };
         self.fire::<MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return;
         }
         let id = self.spawn(kind, pos, false, false);
+        self.finalize_spawn(id, Why::Summoned, &mut None);
         let hooked = self.hs.hooks.has::<MobSpawn>();
         if let Some(i) = self.find(id) {
             let m = &mut self.list[i];
             m.set(flag::KEEP, ev.keep);
-            if hooked {
+            if hooked && ev.health != kind.spec().hp {
                 m.health = ev.health;
             }
             // Mob.playAmbientSound

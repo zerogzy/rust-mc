@@ -23,7 +23,7 @@ pub struct Motion {
     pub pos: DVec3,
     pub vel: DVec3,
     pub on_ground: bool,
-    /// 掉落物走过几刻、TNT 的引线、瓶子飞了几刻。
+    /// 掉落物走过几刻、TNT 的引线、瓶子飞了几刻、箭扎没扎着。
     pub count: i32,
 }
 
@@ -55,10 +55,11 @@ impl Fly for ItemEntity {
 
 impl Fly for Shot {
     fn motion(&self) -> Motion {
-        Motion { pos: self.pos, vel: self.vel, on_ground: false, count: 0 }
+        Motion { pos: self.pos, vel: self.vel, on_ground: false, count: self.arrow.is_some_and(|a| a.in_ground) as i32 }
     }
     fn set_motion(&mut self, m: Motion) {
         (self.pos, self.vel) = (m.pos, m.vel);
+        self.stick(m.count != 0);
     }
     fn ghost(&self) -> Self {
         *self

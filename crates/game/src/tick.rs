@@ -240,16 +240,27 @@ impl Game {
                 g.answer(w);
             });
         }
+        // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
+        let poison = self.lv.difficulty.bee_poison();
         for (kind, damage, from, who) in out.hits {
-            let p = if who == self.id { Some(&mut self.player) } else { self.others.iter_mut().find(|o| o.id == who).map(|o| &mut o.player) };
-            let Some(p) = p else { continue };
+            let Some(p) = self.body_of_mut(who) else { continue };
             if p.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
-                // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
-                let poison = self.lv.difficulty.bee_poison();
                 if kind == sim::mob::Kind::Bee && poison > 0 {
                     p.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 knock_back(p, from, 0.4);
+            }
+        }
+        for (cause, damage, from, who) in out.shot {
+            if let Some(p) = self.body_of_mut(who)
+                && p.hurt_in(&crate::access::Sight(&*w), cause, damage)
+            {
+                knock_back(p, from, 0.4);
+            }
+        }
+        for (who, ticks) in out.ignite {
+            if let Some(p) = self.body_of_mut(who) {
+                p.ignite(ticks);
             }
         }
         let pushed = |who: u32| out.push.iter().filter(|p| p.0 == who).map(|p| p.1).sum::<DVec3>().clamp_length_max(0.2);
@@ -345,11 +356,12 @@ impl Game {
                     };
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, damage, cause, 0, None, 0.0);
                 }
-                E::Explode { pos, power, .. } => {
+                E::Explode { pos, power, ref seen, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
-                            let k = 1.0 - d;
+                            // 后面躲着的少受伤（`ServerExplosion.getSeenPercent`）；这一刻刚生出来、还没量过的当成全露着
+                            let k = (1.0 - d) * seen.get(n + i).copied().unwrap_or(1.0) as f64;
                             let push = k * (1.0 - self.mobs.list[i].attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE));
                             self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), push);
                         }

@@ -172,9 +172,9 @@ impl<'a> WalkTarget<'a> {
     }
 }
 
-/// `Entity.getEyePosition`（引擎里生物的眼高是身高的 0.85）。
+/// `Entity.getEyePosition`
 pub(super) fn eye_of(m: &Mob) -> DVec3 {
-    m.pos + DVec3::Y * m.height() * 0.85
+    m.eye()
 }
 
 /// Goal 每个方法拿到的上下文：这只生物，加上它看得见的世界。

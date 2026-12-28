@@ -276,6 +276,8 @@ pub struct Game {
     pub prey: bool,
     /// 生物打中玩家的记录：(谁, 伤害, 从哪打来的)，[`Self::mob_ticks`] 每刻取走 `mobs.out.hits` 记进来，也照样让玩家受伤。
     pub struck: Vec<(Kind, f32, DVec3)>,
+    /// 射中玩家的记录：(原因, 伤害, 从哪打来的)，同 [`Self::struck`]。
+    pub shot: Vec<(sim::vitals::Cause, f32, DVec3)>,
 }
 
 impl Game {
@@ -303,7 +305,7 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new() }
+        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() }
     }
 
     /// 事件里的玩家。
@@ -389,6 +391,13 @@ impl Game {
             for hit in std::mem::take(&mut self.mobs.out.hits) {
                 self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
                 self.struck.push((hit.0, hit.1, hit.2));
+            }
+            for (cause, damage, from, _) in std::mem::take(&mut self.mobs.out.shot) {
+                self.hurt_player(cause, damage);
+                self.shot.push((cause, damage, from));
+            }
+            for (_, ticks) in std::mem::take(&mut self.mobs.out.ignite) {
+                self.player.ignite(ticks);
             }
         }
     }

@@ -23,6 +23,7 @@ use ::game::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
+use sim::mob::monster::EquipmentSlot;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
 use std::collections::{HashMap, HashSet};
@@ -766,6 +767,16 @@ struct MobData {
     /// 改过的属性基础值。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bases: Vec<(String, f64)>,
+    /// 还要烧几刻（原版的 `Fire`）。
+    #[serde(default, skip_serializing_if = "not_burning")]
+    fire: i16,
+    /// 手里、身上的东西：(哪一格, 东西)（原版的 `equipment`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    equipment: Vec<(String, Item)>,
+}
+
+fn not_burning(fire: &i16) -> bool {
+    *fire <= 0
 }
 
 impl PlayerData {
@@ -987,7 +998,8 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
         let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases } = m.save_ext();
-        MobData { attachments, mod_data, modifiers, bases, effects, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
+        MobData { fire: m.fire, equipment, attachments, mod_data, modifiers, bases, effects, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1014,6 +1026,12 @@ impl MobData {
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
             m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone() }, hooks);
+            m.fire = d.fire;
+            for (slot, item) in &d.equipment {
+                if let Some(s) = EquipmentSlot::named(slot) {
+                    m.set_item_slot(s, unpack(&Some(item.clone())));
+                }
+            }
             Some(m)
         }
     }
@@ -1761,6 +1779,24 @@ mod tests {
         copy_sample("save-unknown", &root, "u");
         assert_eq!(region_names(&root, "u").len(), 3);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // monsters / 着火 / 存档读回；monsters / 手里的东西 / 存档读回
+    #[test]
+    fn mob_fire_and_gear_round_trip() {
+        use sim::mob::Kind;
+        let mut mobs = sim::mob::Mobs::new(1);
+        let id = mobs.spawn(Kind::Cow, glam::DVec3::new(0.5, 64.0, 0.5), false, false);
+        let plain = serde_json::to_value(MobData::of(mobs.get(id).unwrap())).unwrap();
+        assert!(plain.get("fire").is_none() && plain.get("equipment").is_none(), "平常的不写：{plain}");
+        let m = mobs.get_mut(id).unwrap();
+        m.ignite(100);
+        m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("iron_sword", 1));
+        let text = serde_json::to_string(&MobData::of(m)).unwrap();
+        let back = MobData::back(&serde_json::from_str(&text).unwrap(), mobs.hooks()).unwrap();
+        assert_eq!(back.fire, 100);
+        assert_eq!(back.item_by_slot(EquipmentSlot::MainHand).map(|s| s.name()), Some("iron_sword"));
+        assert_eq!(back.item_by_slot(EquipmentSlot::OffHand), None);
     }
 
     #[test]
