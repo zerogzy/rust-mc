@@ -678,6 +678,37 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         0
     }
 
+    /// 是不是信号源（`isSignalSource`）。注册时每个状态调一次，写进状态表。
+    fn is_signal_source(&self, s: &StateView) -> bool {
+        let _ = s;
+        false
+    }
+
+    /// 往外给多强的弱信号，0..=15（`getSignal`）。`direction` 照原版：从问的那一格指向这一格。只在 [`Self::is_signal_source`] 为真时调。
+    fn get_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        let _ = (c, state, pos, direction);
+        0
+    }
+
+    /// 强信号（`getDirectSignal`），方向同 [`Self::get_signal`]。
+    fn get_direct_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        let _ = (c, state, pos, direction);
+        0
+    }
+
+    /// 从 `side` 那一面往外给的捆绑红石，16 位各是一种颜色（照 CC: Tweaked 的 `BundledRedstoneProvider.getBundledRedstoneOutput`；
+    /// 原版没有）。
+    fn get_bundled_signal(&self, c: &crate::capability::ComparatorCtx, state: BlockId, pos: IVec3, side: usize) -> u16 {
+        let _ = (c, state, pos, side);
+        0
+    }
+
+    /// 创造模式中键拿到什么（`getCloneItemStack`）；`entity` 是这一格的方块实体。None = 方块自己的物品，什么都不带。
+    fn get_clone_item_stack(&self, state: BlockId, entity: Option<&crate::level::BlockEntity>) -> Slot {
+        let _ = (state, entity);
+        None
+    }
+
     /// 轮廓（选中框，`getShape`）。默认是整格。注册时每个状态调一次。
     fn shape(&self, s: &StateView) -> Vec<Box6> {
         let _ = s;

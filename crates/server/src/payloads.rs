@@ -2,7 +2,6 @@
 //! 登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
 
 use crate::stack;
-use crate::sync::cc::ScreenDown;
 use crate::sync::inventory::MAX_EXTRA;
 use game::menu::{UiAct, UiOut};
 use protocol::codec::of;
@@ -50,16 +49,8 @@ impl CustomPacketPayload for HiddenPayload {
     const ID: &'static str = "rmc:extra_hidden";
 }
 
-/// CC 电脑的屏幕（openspec 变更 net-computers D2）。
-struct ScreenPayload(ScreenDown);
-
-impl CustomPacketPayload for ScreenPayload {
-    const ID: &'static str = "rmc:cc_screen";
-}
-
 /// 引擎自己发给客户端的，由客户端写进它的副本。
 pub enum Down {
-    Screen(ScreenDown),
     Out(Vec<UiOut>),
     Hidden(Vec<bool>),
 }
@@ -90,8 +81,7 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
     let done = NetworkRegistry::setup_client(
         |e| register(e, hooks),
         |e| {
-            let (hidden, screen) = (down.clone(), down.clone());
-            e.register(move |p: &ScreenPayload, ctx| screen(Down::Screen(p.0.clone()), ctx));
+            let hidden = down.clone();
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
             e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
@@ -112,7 +102,6 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
             Err(e) => ctx.disconnect(Component::translatable_with("disconnect.genericReason", [e.0])),
         })
         .play_to_client(of(write_out, read_out))
-        .play_to_client(of(|o, p: &ScreenPayload| p.0.write(o), |i| ScreenDown::read(i).map(ScreenPayload)))
         .play_to_client(of(
             |o, p: &HiddenPayload| {
                 o.write_var_int(p.0.len() as i32);
@@ -176,10 +165,6 @@ pub fn send_ui_from(connection: &ConnectionHandle, act: UiAct, lv: &Level) {
 
 pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
     let _ = connection.send_payloads_filtered(OutPayload(out));
-}
-
-pub(crate) fn send_screen(connection: &ConnectionHandle, screen: ScreenDown) {
-    let _ = connection.send_payloads_filtered(ScreenPayload(screen));
 }
 
 pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
@@ -272,7 +257,6 @@ mod tests {
     // net-screens / 界面动作由服务端结算（发过去的和点的一样）
     #[test]
     fn 界面的动作来回一样() {
-        use game::menu::cc::CcInput;
         use game::ui::Do;
         use glam::IVec3;
         use sim::tech::logic::Instr;
@@ -289,8 +273,6 @@ mod tests {
             UiAct::Projector { off: true, settings: Default::default() },
             UiAct::CreativeClear,
             UiAct::View { creative: false, worn: true },
-            UiAct::Cc { id: 3, input: CcInput::Paste(vec![1, 255]) },
-            UiAct::Cc { id: u32::MAX, input: CcInput::Drag { button: 2, x: -1, y: i32::MAX } },
             UiAct::ClosePage,
         ];
         for a in all {

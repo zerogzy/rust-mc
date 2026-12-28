@@ -225,3 +225,23 @@ fn key_duplicate_name() {
     let e = build_err(&[&SAME_KEY_A, &SAME_KEY_B]);
     assert!(e.contains("key.same"), "报错应当含 key.same，实际是：{e}");
 }
+
+// mod-sound-streams / 模组放自己的声音 / 接着放、停
+#[test]
+fn streams_keep_their_order() {
+    use modapi::client::actions::{ClientAction, ClientActions, StreamAt, StreamCmd};
+    let actions = ClientActions::default();
+    let at = StreamAt { pos: None, volume: 1.0, attenuation: 16.0 };
+    for s in [[0.1], [0.2]] {
+        actions.stream(StreamCmd::Samples { category: "record", key: 7, rate: 48_000, samples: s.to_vec(), at });
+    }
+    actions.stream(StreamCmd::Stop { key: 7 });
+    let got = actions.take();
+    assert!(
+        matches!(&got[..], [
+            ClientAction::Stream(StreamCmd::Samples { key: 7, samples: a, .. }),
+            ClientAction::Stream(StreamCmd::Samples { key: 7, samples: b, .. }),
+            ClientAction::Stream(StreamCmd::Stop { key: 7 })
+        ] if a[..] == [0.1] && b[..] == [0.2])
+    );
+}

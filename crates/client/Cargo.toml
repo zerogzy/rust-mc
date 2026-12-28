@@ -31,8 +31,6 @@ jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面
 modapi = { path = "../modapi" }
 modjar.workspace = true
-computer = { path = "../computer" }
-ab_glyph = "0.2"
 glam.workspace = true
 jobs.workspace = true
 profile.workspace = true

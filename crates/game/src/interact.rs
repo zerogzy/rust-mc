@@ -104,8 +104,6 @@ pub enum Event {
     Toolbox(Option<usize>),
     /// 拿着工程师手册右键：翻开（ManualItem.use）。
     Manual,
-    /// 打开口袋电脑（编号）。
-    Pocket(u32),
     /// 拿着勘测结果右键：看图（tag = 物品数据）。
     Survey(u32),
     /// 开投影仪界面（副手的？）。
@@ -1201,7 +1199,6 @@ impl Interact {
             let mut meal = None;
             let mut open_toolbox = false;
             let mut open_manual = false;
-            let mut open_pocket = false;
             let mut open_survey = None;
             let mut open_projector = false;
             // 模组物品的行为（mod-item-actions design.md D2）：问过没有，最后挥不挥手
@@ -1317,11 +1314,6 @@ impl Interact {
                     open_toolbox = true;
                     return Some(Did::Done);
                 }
-                // PocketComputerItem.use：开机、开界面
-                if s.name() == "system_pocket_computer" {
-                    open_pocket = true;
-                    return Some(Did::Done);
-                }
                 // ManualItem.use：翻开工程师手册
                 if s.name() == "manual" {
                     open_manual = true;
@@ -1407,11 +1399,6 @@ impl Interact {
             }
             if open_manual {
                 self.events.push(Event::Manual);
-                return;
-            }
-            if open_pocket && let Some(s) = inv.hand(off).as_mut() {
-                let id = lv.cc_pocket_use(s, p.pos);
-                self.events.push(Event::Pocket(id));
                 return;
             }
             if open_projector {
@@ -1510,9 +1497,13 @@ impl Interact {
         };
         let Some(id) = id else { return };
         if p.mode == GameMode::Creative {
-            // AbstractComputerBlock.getCloneItemStack：电脑带着编号和标签
+            // Block.getCloneItemStack：模组的方块可以带着方块实体里的东西
             let pos = self.thing.is_none().then(|| self.hit_block(w)).flatten().map(|h| h.pos);
-            inv.add_and_pick(pos.and_then(|q| lv.cc_clone(q, at(w, q))).unwrap_or(Stack::new(id, 1)));
+            let full = pos.and_then(|q| {
+                let state = at(w, q);
+                sim::behavior::of_state(state)?.get_clone_item_stack(state, lv.entities.get(&q))
+            });
+            inv.add_and_pick(full.unwrap_or(Stack::new(id, 1)));
         } else if let Some(i) = (0..36).find(|&i| inv.items[i].is_some_and(|s| s.id == id)) {
             if i < 9 {
                 inv.selected = i;

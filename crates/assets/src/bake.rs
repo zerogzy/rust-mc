@@ -1444,9 +1444,6 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
         if modded.contains(m) {
             let more = (2..16).map(|i| visual::TINT_MARK + i * 0x010001);
             [visual::MAIN_MARK, visual::ACCENT_MARK].into_iter().chain(more).map(|c| serde_json::json!({ "type": "constant", "value": c })).collect()
-        } else if m.starts_with("cc/item/pocket_computer_advanced_") {
-            // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
-            vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]
         } else {
             Vec::new()
         }

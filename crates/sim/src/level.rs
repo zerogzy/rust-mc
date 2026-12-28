@@ -623,12 +623,9 @@ pub struct Level {
     /// 物流管道往各箱子“在路上”的东西（TransporterManager.flowingStacks）：(编号, 东西, 进哪面)。不存档。
     pub mek_flow: std::collections::HashMap<IVec3, Vec<(u64, crate::item::Stack, usize)>>,
     pub mek_flow_uid: u64,
-    /// CC 电脑（第一次用到才开线程）；存电脑文件的目录（<世界>/computercraft，客户端填）。
-    pub cc: Option<Box<crate::tech::cc::Cc>>,
-    pub cc_dir: Option<std::path::PathBuf>,
-    /// 连着别人的服务器时，服务端发来的电脑屏幕（编号 → 样子）；这时没有 [`Self::cc`]。
-    pub cc_seen: std::collections::HashMap<u32, computer::Out>,
-    /// 不取余的 dayTime（CC 的 os.time / os.day、事件上下文的时刻和天数，客户端每刻填）。
+    /// 存档目录（`ServerLevel.getServer().getWorldPath(LevelResource.ROOT)`），模组在里面放自己的文件；不存档的世界和客户端没有。
+    pub save_dir: Option<std::path::PathBuf>,
+    /// 不取余的 dayTime（事件上下文的时刻和天数，客户端每刻填）。
     pub clock: i64,
     /// 时刻一刻走多少，停着是 0（`time pause`、`time rate`；命令引擎每刻写）。
     pub clock_rate: f64,
@@ -769,9 +766,7 @@ impl Level {
             attachments: Default::default(),
             client_side: false,
             res_none: Default::default(),
-            cc: None,
-            cc_seen: Default::default(),
-            cc_dir: None,
+            save_dir: None,
             clock: 6000,
             clock_rate: 1.0,
             hooks: crate::hooks::Hooks::shared_empty(),
@@ -1020,7 +1015,6 @@ impl Level {
         e.block_entities();
         e.tick_wires();
         e.tick_mek_nets();
-        e.cc_world_tick();
         e.move_pistons();
         e.tick_falling();
         e.tick_tnt();
@@ -1305,6 +1299,12 @@ impl Edits<'_> {
         }
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
+        }
+        if kind(id) == Kind::Mod
+            && crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_components)
+            && let Some(full) = crate::behavior::of_state(id).and_then(|b| b.get_clone_item_stack(id, self.lv.entities.get(&p)))
+        {
+            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
         }
         out
     }

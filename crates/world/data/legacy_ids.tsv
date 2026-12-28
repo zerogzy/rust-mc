@@ -410,7 +410,6 @@ b	hydrotreater	immersivepetroleum:hydrotreater
 b	derrick	immersivepetroleum:derrick
 b	oiltank	immersivepetroleum:oiltank
 b	solar_generator	mekanismgenerators:solar_generator
-b	system_computer	cc_system_devices:system_computer
 i	creosote_bucket	immersiveengineering:creosote_bucket
 i	plantoil_bucket	immersiveengineering:plantoil_bucket
 i	ethanol_bucket	immersiveengineering:ethanol_bucket
@@ -949,8 +948,6 @@ i	ultimate_mechanical_pipe	mekanism:ultimate_mechanical_pipe
 i	ultimate_logistical_transporter	mekanism:ultimate_logistical_transporter
 i	solar_panel	mekanismgenerators:solar_panel
 i	solar_generator	mekanismgenerators:solar_generator
-i	system_computer	cc_system_devices:system_computer
-i	system_pocket_computer	cc_system_devices:system_pocket_computer
 i	blueprint	immersiveengineering:blueprint
 i	fake_icon_birthday	immersiveengineering:fake_icon_birthday
 i	fake_icon_lucky	immersiveengineering:fake_icon_lucky

@@ -63,8 +63,6 @@ pub struct Controller {
     pub toolbox: Option<Option<usize>>,
     /// 要翻开工程师手册。
     pub manual: bool,
-    /// 要打开的口袋电脑（编号）。
-    pub pocket: Option<u32>,
     pub survey: Option<u32>,
     /// 要开投影仪界面（副手的？）。
     pub projector: Option<bool>,
@@ -201,7 +199,6 @@ impl Controller {
         }
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
-        self.replica.screens.shadow(&mut self.game);
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }
@@ -239,7 +236,6 @@ impl Controller {
             open: None,
             toolbox: None,
             manual: false,
-            pocket: None,
             survey: None,
             projector: None,
             mod_fov: 1.0,
@@ -620,9 +616,6 @@ impl Controller {
         if !t.ran {
             return;
         }
-        if let Some(looks) = t.looks.take() {
-            crate::home::cc::set_looks(looks);
-        }
         // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
         if let Some(ticks) = t.swing {
             self.hands.swing.start_for(ticks);
@@ -650,7 +643,6 @@ impl Controller {
                 crate::interact::Event::Open(m) => self.open = Some(m),
                 crate::interact::Event::Toolbox(w) => self.toolbox = Some(w),
                 crate::interact::Event::Manual => self.manual = true,
-                crate::interact::Event::Pocket(id) => self.pocket = Some(id),
                 crate::interact::Event::Survey(t) => self.survey = Some(t),
                 crate::interact::Event::Projector(off) => self.projector = Some(off),
                 crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
@@ -889,8 +881,9 @@ impl Controller {
             let own = |s| crate::modmodels::owns_hand(s, true);
             let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand);
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
-                let map = self.game.inv.selected_stack().filter(|s| matches!(s.name(), "filled_map" | "system_pocket_computer")).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { id: s.id, tag: s.tag, both: self.game.inv.offhand.is_none(), pocket: s.name() == "system_pocket_computer", lv: &self.game.lv, gui, maps, seen: &self.replica.maps });
+                let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
+                let map = self.game.inv.selected_stack().filter(|s| s.name() == "filled_map" || picture(s).is_some()).zip(gui);
+                let map = map.map(|(s, gui)| crate::hand::HeldMap { stack: s, both: self.game.inv.offhand.is_none(), picture: picture(&s), time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;

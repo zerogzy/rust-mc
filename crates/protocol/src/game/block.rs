@@ -141,17 +141,6 @@ game_packet! {
     }
 }
 
-game_packet! {
-    /// 打开 CC 电脑的终端（openspec 变更 net-computers D2）。
-    "rmc:open_cc" ClientboundOpenCc {
-        /// 口袋电脑没有方块，这里是 0。
-        pos: BlockPos = BLOCK_POS,
-        /// 第几台电脑。
-        id: u32 = VAR_U32,
-        pocket: bool = BOOL,
-    }
-}
-
 /// 告示牌一行最多多少个字符，照 `ServerboundSignUpdatePacket.MAX_STRING_LENGTH`。
 pub const MAX_SIGN_LINE: usize = 384;
 
@@ -186,7 +175,6 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundBlockChangedAck>(WORLD)
         .add::<ClientboundOpenSignEditor>(CHUNK)
         .add::<ClientboundOpenPage>(CHUNK)
-        .add::<ClientboundOpenCc>(CHUNK)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -207,7 +195,6 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundBlockChangedAck { sequence: 41 }),
         s2c(ClientboundOpenSignEditor { pos: [8, 64, 8], slot: SignTextSlot::Front }),
         s2c(ClientboundOpenPage { pos: [-8, 64, 8], page: PageKind::Config }),
-        s2c(ClientboundOpenCc { pos: [0; 3], id: 70_000, pocket: true }),
         c2s(ServerboundSignUpdate {
             pos: [8, 64, 8],
             lines: ["第一行".into(), String::new(), "x".repeat(MAX_SIGN_LINE), "end".into()],
