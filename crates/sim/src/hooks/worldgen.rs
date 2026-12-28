@@ -79,6 +79,11 @@ fn holders(v: &Value, tags: &Tags) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// 同 [`holders`]，写法不对、标签找不到的当作空的（建气候带名单时已经写过警告）。
+pub(crate) fn holder_ids(v: &Value, tags: &Tags) -> Vec<String> {
+    holders(v, tags).unwrap_or_default()
+}
+
 fn expand(s: &str, tags: &Tags, depth: u32, out: &mut Vec<String>) -> Result<(), String> {
     let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
     let Some(t) = s.strip_prefix('#') else {

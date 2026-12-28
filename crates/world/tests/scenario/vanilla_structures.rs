@@ -854,3 +854,51 @@ fn far_visited_columns_stay_plain() {
         assert!(got == want, "一格宽 {step} 格：({x}, {z}) 去过了，远景要和没有结构时一样：\n去过的 {got:?}（高 {}）\n没结构 {want:?}（高 {}）", got.height(), want.height());
     }
 }
+
+// biome-spawns / 结构换掉名单 / 数据包里的结构
+#[test]
+fn spawn_overrides_follow_the_references() {
+    use world::biome::{SpawnBox, SpawnEntry};
+    // 测试包的 `ws:box` 加上两条：creature 看逐片的，monster 看整个包围盒、不许生成
+    let t = temp("spawn-overrides");
+    copy_dir(&pack(), &t.0);
+    let file = t.0.join("data/ws/worldgen/structure/box.json");
+    let mut j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    j["spawn_overrides"] = json!({
+        "creature": { "bounding_box": "piece", "spawns": [{ "type": "minecraft:cat", "weight": 1, "count": 1 }] },
+        "monster": { "bounding_box": "full", "spawns": [] },
+    });
+    std::fs::write(&file, j.to_string()).unwrap();
+    let g = build(false, &[t.0.clone()]);
+
+    let s = pick("ws:box", |s| s.pieces.len() > 1);
+    let corners = |b: &BoundingBox| [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]];
+    let mine = |l: &[SpawnBox]| l.iter().find(|b| b.bounds == corners(&s.bounding_box)).cloned();
+    let touched = chunks_of(&s.bounding_box, 0);
+    for &(cx, cz) in &touched {
+        let b = mine(&g.spawn_boxes(cx, cz)).unwrap_or_else(|| panic!("区块 ({cx}, {cz}) 碰到了 {:?}，应当有它", s.bounding_box));
+        assert_eq!(b.pieces, s.pieces.iter().map(|p| corners(&p.bounding_box)).collect::<Vec<_>>());
+    }
+    for c in chunks_of(&s.bounding_box, 1).into_iter().filter(|c| !touched.contains(c)) {
+        assert_eq!(mine(&g.spawn_boxes(c.0, c.1)), None, "区块 {c:?} 没碰到它");
+    }
+
+    let b = mine(&g.spawn_boxes(s.chunk.x, s.chunk.z)).unwrap();
+    let cat = SpawnEntry { kind: "minecraft:cat".into(), weight: 1, count: [1, 1] };
+    let piece = corners(&s.pieces[0].bounding_box)[0];
+    assert_eq!((b.at(piece, "creature"), b.at(piece, "monster"), b.at(piece, "ambient")), (Some(&[cat][..]), Some(&[][..]), None));
+    // 包围盒往外扩了 12 格，它的角不在哪一片里
+    let corner = b.bounds[0];
+    assert_eq!((b.at(corner, "creature"), b.at(corner, "monster")), (None, Some(&[][..])));
+    let out = [corner[0] - 1, corner[1], corner[2]];
+    assert_eq!(b.at(out, "monster"), None);
+
+    // 装包以前就生成过的列里没有这个结构，也就不换名单
+    let mut past = Generated::default();
+    past.set_current(build(false, &[]).feature_set());
+    past.mark((s.chunk.x, s.chunk.z));
+    let old = build_past(&[t.0.clone()], &past);
+    assert_eq!(mine(&old.spawn_boxes(s.chunk.x, s.chunk.z)), None);
+    // 对照：没写 spawn_overrides 的包
+    assert!(BARE.spawn_boxes(s.chunk.x, s.chunk.z).is_empty());
+}

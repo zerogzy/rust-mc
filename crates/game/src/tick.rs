@@ -156,6 +156,7 @@ impl Game {
         self.mobs.run_level_cmds(&mut self.lv);
         self.mobs.run_effect_cmds(&crate::access::Sight(&*w), &env, &mut self.lv);
         self.mobs.watchers = self.watchers();
+        self.mobs.set_spawn_point(self.world_spawn);
         if self.mobs.has_exts() {
             let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack)).collect();
             self.mobs.survey(&self.lv, &items, &envs);
