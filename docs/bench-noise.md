@@ -1,6 +1,6 @@
 # 基准的波动
 
-同一份热路径代码按产品配置（release：thin LTO、codegen-units 16）编出的几个 exe 之间的差别。怎么量、怎么用见 `docs/review-and-testing.md`「性能怎么判定」。基准本身改了（场景、计时方法）或者换了机器，要重测、改这里的记录。
+同一份热路径代码按产品配置（release：codegen-units 16；2026-12-29 `mod-dll` 以前还有跨 crate 的 thin LTO，下面的数字是那时量的）编出的几个 exe 之间的差别。怎么量、怎么用见 `docs/review-and-testing.md`「性能怎么判定」。基准本身改了（场景、计时方法）或者换了机器，要重测、改这里的记录。
 
 机器：本机，20 个逻辑核，sim 基准钉 P 核（`/affinity FFF`，逻辑核 0～11）、高优先级跑。
 
