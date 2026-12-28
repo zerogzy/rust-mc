@@ -8,4 +8,4 @@
 - [x] 4 Carry On。场景测试（`crates/client/src/scenario_carryon_net.rs`）：「两个人都看见」「搬着东西重新进来」「搬着东西死了」
 - [x] 5 变异检查：去掉更新时的 `send_to_player`，「只发给自己」应失败
 - [x] 6 去掉 `beside.rs` 里 `GAPS` 的 Carry On 和 `docs/待办.md` 里对应的一条（那一行在 `server-thread-default` 上，和那条分支商量次序）
-- [ ] 7 自查写 `review.md`；合最新的 main；CI 两半通过；归档、报头、收尾说明
+- [x] 7 自查写 `review.md`；合最新的 main；CI 两半通过；归档、报头、收尾说明
