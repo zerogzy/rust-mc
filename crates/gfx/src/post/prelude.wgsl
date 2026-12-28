@@ -27,6 +27,7 @@ struct Frame {
     clouds: vec4<f32>,           // 原版的云：xy 相机在贴图上的哪一格（x、z），zw 在格内的位置 0..12
     cloud_opt: vec4<f32>,        // x 样式 0 关 1 流畅 2 高品质 y 距离（区块），视频设置和原版云的参数合起来的
     fog_in: vec4<f32>,           // xyz 眼睛所在的地方（空气、水、岩浆、细雪）的雾色，照原版 FogRenderer 全部算完的
+    water_fog: vec4<f32>,        // xy 头在水里时的雾从几格开始、几格全是雾（看群系和眼睛适应了多少）
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

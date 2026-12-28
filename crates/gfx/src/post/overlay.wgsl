@@ -80,8 +80,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             d = min(d, (floor(info.z) + 0.5) / up);
         }
         var fog = frame.fog_in.rgb;
-        var near = -8.0;
-        var far = 96.0 * max(0.25, info.y);
+        var near = frame.water_fog.x;
+        var far = frame.water_fog.y;
         if info.x > 2.5 {
             near = 0.0;
             far = 2.0;

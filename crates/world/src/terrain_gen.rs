@@ -183,6 +183,11 @@ impl Terrain {
         self.generator.biome(x, y, z)
     }
 
+    /// 见 [`ChunkGenerator::noise_biome`]。
+    pub fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<levelgen::BiomeKey> {
+        self.generator.noise_biome(qx, qy, qz)
+    }
+
     /// 见 [`ChunkGenerator::origin`]。
     pub fn origin(&self) -> Option<(i32, i32)> {
         self.generator.origin()

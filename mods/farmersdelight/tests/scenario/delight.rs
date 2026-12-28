@@ -389,12 +389,14 @@ fn 点只能看的格子() {
 /// mod-events / 模组自己做一批改动：里面调 `open_menu` 的，做完就打开。截图自测的 `farmersdelight:pot` 摆好厨锅、打开它。
 #[test]
 fn 一批改动里打开界面() {
-    let mut r = Rig::new();
+    let mut r = Rig::alone();
     let menu = sim::menu::MenuTypes::of(&r.g.lv.hooks).by_name("farmersdelight:cooking_pot").expect("登记过厨锅的菜单");
     let view = &mut UiTestView { mod_id: "farmersdelight", what: "pot", player: &modtest::client::FakePlayer::default() };
     ClientBus::of(&r.g.lv.hooks).fire::<UiTest>(view);
     assert_eq!(r.g.menu.menu, None);
     let p = r.g.player.pos.floor().as_ivec3() + IVec3::new(0, 1, 2);
+    // 别的测试同时在跑：它们那一局先走一刻，也不能取走这一局要的视图
+    Rig::new().run(1);
     r.run(1);
     assert_eq!(r.slot(p, 6), Some(("beef_stew", 3)), "前提：厨锅摆好了");
     let want = sim::uses::Menu::Mod(p, menu);

@@ -117,6 +117,11 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 四分之一格坐标的群系，不经过方块位置那一层随机偏移（`BiomeManager.getNoiseBiomeAtQuart`）；按气候带的世界没有。
+    fn noise_biome(&self, _qx: i32, _qy: i32, _qz: i32) -> Option<BiomeKey> {
+        None
+    }
+
     /// 从 (x0, z0) 起 nx×nz 个点、每点隔 step 格（4 的倍数）的地表群系，先 x 后 z；按气候带的世界没有。
     fn surface_biomes(&self, _x0: i32, _z0: i32, _step: i32, _nx: usize, _nz: usize) -> Option<Vec<BiomeKey>> {
         None

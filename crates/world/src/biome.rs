@@ -81,6 +81,59 @@ impl Spawns {
     }
 }
 
+/// 水下的雾（26.3 属性 `visual/water_fog_*`，`WaterFogEnvironment` 读的三个）。主世界的维度和时间线都没有写它们，
+/// 群系的修改器直接作用在默认值上。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterFog {
+    /// sRGB 数值。
+    pub color: [f32; 3],
+    /// 从几格开始有雾、几格全是雾。
+    pub start: f32,
+    pub end: f32,
+}
+
+impl WaterFog {
+    /// `EnvironmentAttributes` 里的默认值。
+    pub const DEFAULT: WaterFog = WaterFog { color: [5.0 / 255.0, 5.0 / 255.0, 51.0 / 255.0], start: -8.0, end: 96.0 };
+
+    /// 朝 `to` 走 `k`（`Mth.lerp`、`ARGB.srgbLerp`）。
+    pub fn lerp(self, to: WaterFog, k: f32) -> WaterFog {
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        WaterFog { color: std::array::from_fn(|i| mix(self.color[i], to.color[i])), start: mix(self.start, to.start), end: mix(self.end, to.end) }
+    }
+
+    fn parse(json: &Value) -> Result<Self, String> {
+        let a = &json["attributes"];
+        let color = match &a["minecraft:visual/water_fog_color"] {
+            Value::Null => Self::DEFAULT.color,
+            v => {
+                let c = color(v).ok_or_else(|| format!("水下雾色 {v} 不认识"))?;
+                [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0)
+            }
+        };
+        // 直接写值，或者 {"modifier", "argument"}（FloatModifier）
+        let float = |name: &str, base: f32| {
+            let v = &a[name];
+            let n = |v: &Value| v.as_f64().map(|n| n as f32);
+            match (v, v["modifier"].as_str()) {
+                (Value::Null, _) => Some(base),
+                (_, None) => n(v),
+                (_, Some("override")) => n(&v["argument"]),
+                (_, Some("add")) => n(&v["argument"]).map(|k| base + k),
+                (_, Some("subtract")) => n(&v["argument"]).map(|k| base - k),
+                (_, Some("multiply")) => n(&v["argument"]).map(|k| base * k),
+                _ => None,
+            }
+            .ok_or_else(|| format!("{name} 的写法 {v} 不认识"))
+        };
+        Ok(Self {
+            color,
+            start: float("minecraft:visual/water_fog_start_distance", Self::DEFAULT.start)?,
+            end: float("minecraft:visual/water_fog_end_distance", Self::DEFAULT.end)?.max(0.0),
+        })
+    }
+}
+
 /// 结构换掉名单的一条（26.3 `StructureSpawnOverride`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpawnOverride {
@@ -138,6 +191,7 @@ pub struct Biome {
     pub downfall: f32,
     pub precipitation: bool,
     pub water: u32,
+    pub water_fog: WaterFog,
     foliage: Option<u32>,
     grass: Option<u32>,
     modifier: GrassModifier,
@@ -174,7 +228,7 @@ fn color(v: &Value) -> Option<u32> {
 }
 
 impl Biome {
-    fn parse(json: &Value, climate: levelgen::Biome, spawns: Spawns) -> Option<Self> {
+    fn parse(json: &Value, climate: levelgen::Biome, spawns: Spawns, water_fog: WaterFog) -> Option<Self> {
         let f = &json["effects"];
         let modifier = match f["grass_color_modifier"].as_str() {
             None | Some("none") => GrassModifier::None,
@@ -187,6 +241,7 @@ impl Biome {
             downfall: json["downfall"].as_f64()? as f32,
             precipitation: json["has_precipitation"].as_bool()?,
             water: color(&f["water_color"])?,
+            water_fog,
             foliage: color(&f["foliage_color"]),
             grass: color(&f["grass_color"]),
             modifier,
@@ -240,7 +295,8 @@ impl Biomes {
             if let Some(id) = id(BIOMES) {
                 let climate = data.biome(&id).map_err(|e| e.0)?;
                 let spawns = Spawns::parse(&json).map_err(|e| format!("{name}：{e}"))?;
-                map.insert(BiomeKey::of(&id), Biome::parse(&json, climate, spawns).ok_or_else(|| format!("{name} 里有不认识的写法"))?);
+                let fog = WaterFog::parse(&json).map_err(|e| format!("{name}：{e}"))?;
+                map.insert(BiomeKey::of(&id), Biome::parse(&json, climate, spawns, fog).ok_or_else(|| format!("{name} 里有不认识的写法"))?);
             } else if let Some(id) = id(TAGS) {
                 let values = json["values"].as_array().into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v["id"].as_str()));
                 tags.insert(id, values.map(str::to_owned).collect());
@@ -262,7 +318,7 @@ impl Biomes {
         let mut map = HashMap::new();
         for (name, text) in biomes {
             let json: Value = serde_json::from_str(text).map_err(|e| format!("{name} 不是有效的 json：{e}"))?;
-            let b = Biome::parse(&json, data.biome(name).map_err(|e| e.0)?, Spawns::parse(&json)?);
+            let b = Biome::parse(&json, data.biome(name).map_err(|e| e.0)?, Spawns::parse(&json)?, WaterFog::parse(&json)?);
             map.insert(BiomeKey::of(&full(name)), b.ok_or_else(|| format!("{name} 里有不认识的写法"))?);
         }
         Ok(Self::with_tags(map, tags, 63))

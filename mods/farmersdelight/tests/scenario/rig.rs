@@ -85,7 +85,19 @@ pub struct Rig {
 
 impl Rig {
     pub fn new() -> Self {
-        let hooks = install().clone();
+        Self::with(install().clone())
+    }
+
+    /// 用自己的一份事件总线，不和同时跑的别的测试共用。模组把东西记在总线的回调里、等下一刻再取的
+    /// （`UiTest` 要的视图），共用时会被别的测试那一局先取走。
+    pub fn alone() -> Self {
+        install();
+        let rules = RulesDir::new();
+        let env = sim::hooks::Env { rules_dir: rules.path().to_path_buf() };
+        Self::with(Arc::new(sim::hooks::build(&[&farmersdelight::MOD], &env).unwrap_or_else(|e| panic!("应通过启动检查：{e}"))))
+    }
+
+    fn with(hooks: Arc<Hooks>) -> Self {
         let mut g = Game::new(DVec3::new(0.5, 64.0, -2.5), GameMode::Survival);
         g.lv.set_hooks(hooks.clone());
         g.mobs.set_hooks(hooks);
