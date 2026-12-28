@@ -11,6 +11,7 @@
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
+//! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
@@ -280,6 +281,36 @@ fn crowd() {
     }
 }
 
+/// 夜里的平地，四种怪物共 70 只（原版一个玩家时的上限）散在 8～40 格外追一个打不死的玩家，先走 100 刻再量 400 刻。
+fn monsters() {
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    println!("== monsters：70 只怪物，每刻平均 / 最慢一刻（µs）、剩几只 ==");
+    for i in 0..ROUNDS {
+        let rules = modtest::RulesDir::new();
+        let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
+        g.prey = true;
+        (g.lv.clock, g.lv.day) = (18_000, 18_000.0);
+        for k in 0..70 {
+            let kind = sim::mob::Kind::named(["minecraft:zombie", "minecraft:skeleton", "minecraft:spider", "minecraft:creeper"][k % 4]).expect("四种怪物");
+            let (a, d) = (k as f64 * 2.4, 8.0 + (k * 7 % 33) as f64);
+            g.mobs.spawn(kind, g.player.pos + DVec3::new(a.cos() * d, 0.0, a.sin() * d), false, false);
+        }
+        let mut tick = || {
+            let start = Instant::now();
+            g.mob_ticks(1);
+            let ns = start.elapsed().as_nanos() as f64;
+            // 伤害、爆炸不落到世界上：玩家不死，怪物数只少炸掉的
+            g.take_cmds();
+            g.lv.events.clear();
+            ns
+        };
+        (0..100).for_each(|_| drop(tick()));
+        let v: Vec<f64> = (0..400).map(|_| tick()).collect();
+        let (sum, worst) = v.iter().fold((0.0, 0f64), |(s, w), &x| (s + x, w.max(x)));
+        println!("{i}  {:>8.1} / {:>8.1}  {} 只", sum / 400.0 / 1000.0, worst / 1000.0, g.mobs.count());
+    }
+}
+
 /// 超平坦农田：y = 63 一格草方块一格耕地相间，耕地上种着小麦，下面是泥土。改过的格子记在表里。
 struct Field {
     map: Map<IVec3, BlockId>,
@@ -383,11 +414,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten]，不写就三种都跑（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters]，不写就都跑（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -397,11 +428,14 @@ fn main() {
         HOOKS.set(None).ok();
         return crowd();
     }
+    if case == "monsters" {
+        return monsters();
+    }
     let rules = match case.as_str() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

@@ -10,6 +10,8 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 incontrol = { path = "../../mods/incontrol" }
+modtest = { path = "../modtest" }
+vanilla_extra = { path = "../../mods/vanilla_extra" }
 
 # 只给 examples/chunk_wire.rs（发区块要多大、多久）用，不进产品
 [dev-dependencies]

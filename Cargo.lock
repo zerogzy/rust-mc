@@ -408,9 +408,11 @@ dependencies = [
  "incontrol",
  "levelgen",
  "lz4_flex",
+ "modtest",
  "protocol",
  "ruzstd",
  "sim",
+ "vanilla_extra",
  "world",
 ]
 
