@@ -15,6 +15,7 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 /// 血条的颜色：名字和写它的名字时用的字的颜色（`BossEvent.BossBarColor`）。次序也是贴图的次序。
@@ -149,18 +150,8 @@ pub struct Waypoint {
     pub style: String,
 }
 
-thread_local! {
-    static RANGED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// 这个线程一共算过几次生物的信号传多远（测试数它）。
-pub fn mob_ranges_computed() -> u64 {
-    RANGED.get()
-}
-
 /// 生物的信号传多远；0 是不发。
 fn mob_range(m: &Mob) -> f64 {
-    RANGED.set(RANGED.get() + 1);
     // 隐身把范围乘 0（`MobEffects.INVISIBILITY`）
     if m.invisible() { 0.0 } else { m.attribute_value(WAYPOINT_TRANSMIT_RANGE) }
 }
@@ -204,6 +195,7 @@ impl Commands {
         if !lv.game_rules.on(crate::gamerules::Rule::LOCATOR_BAR) {
             return Vec::new();
         }
+        self.ranged.fetch_add(mobs.list.len() as u64, Ordering::Relaxed);
         let sends = |m: &Mob| {
             let r = mob_range(m);
             (r > 0.0).then(|| {
@@ -212,6 +204,11 @@ impl Commands {
             })
         };
         mobs.list.iter().filter_map(sends).collect()
+    }
+
+    /// [`Self::beacons`] 一共看过几只生物（测试数它）。
+    pub fn beacons_checked(&self) -> u64 {
+        self.ranged.load(Ordering::Relaxed)
     }
 
     /// 玩家的定位栏上有哪些点（`WaypointTransmitter.doesSourceIgnoreReceiver`、`cloneAndAssignStyle`）；一个都没有时不画定位栏。

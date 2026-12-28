@@ -1145,7 +1145,6 @@ fn 进度提示只告诉本人() {
 fn locator_signals_are_worked_out_once_per_tick() {
     use sim::attribute::{WAYPOINT_RECEIVE_RANGE, WAYPOINT_TRANSMIT_RANGE};
     use sim::commands::EntityId;
-    use sim::commands::display::mob_ranges_computed;
 
     let dir = TempDir::new("gamemode=creative");
     let mut server = no_mobs(&dir);
@@ -1161,9 +1160,10 @@ fn locator_signals_are_worked_out_once_per_tick() {
     });
     // 一刻算了几次
     let count = |server: &mut DedicatedServer, clients: &mut [&mut Client]| {
-        let was = mob_ranges_computed();
+        let checked = |s: &DedicatedServer| s.game().cmd.engine.beacons_checked();
+        let was = checked(server);
         step(server, clients);
-        mob_ranges_computed() - was
+        checked(server) - was
     };
     steps(&mut server, &mut [&mut a, &mut b], 3);
     let two = count(&mut server, &mut [&mut a, &mut b]);
@@ -1181,7 +1181,8 @@ fn locator_signals_are_worked_out_once_per_tick() {
     on(&mut server, "Carol", |g| g.player.mode = GameMode::Spectator);
     on(&mut server, "Dave", |g| g.ride = Some(cow.0));
     on(&mut server, "Bob", |g| {
-        g.player.pos = cow.1 + DVec3::new(30.0, 0.0, 0.0);
+        // 别人都在出生点附近，落在哪是随机的：放到谁都够不着的地方
+        g.player.pos = cow.1 + DVec3::new(5000.0, 0.0, 0.0);
         assert_eq!(g.player.attribute_value(WAYPOINT_RECEIVE_RANGE), 20.0, "前提：{far:?}");
     });
     let ids: HashMap<u32, String> = server.game().people().map(|p| (p.id, p.me.name.clone())).collect();
