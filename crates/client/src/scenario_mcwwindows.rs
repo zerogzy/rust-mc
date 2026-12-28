@@ -6,7 +6,7 @@
 //!
 //! 约定：
 //! - 要装着窗户模组，测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先像游戏启动那样调 `hooks::load`
-//!   （`modlist::start(None, …)`，装游戏的全部模组），别的测试先碰了注册表也不影响子进程（design.md D13 的做法，
+//!   （照 jar 移植的 `modlist::PORTS` 都装上，它们默认不装），别的测试先碰了注册表也不影响子进程（design.md D13 的做法，
 //!   `testkit::with_test_mods` 装的是测试模组，这里换成游戏的模组列表）；规则目录用 `modtest::RulesDir`（`rmc-test-*`，用完删掉）；
 //! - "标题"是物品页的标题键经过语言表翻译后的文字：标题键取注册表里模组物品页的 `title`，翻译用 `Gui::tr`（英文，`en_us`）；
 //!   "翻到那一页"是在创造模式物品栏的全部页签（`Tab::all()`）里找到它，页里的东西用 `Tab::items()`；
@@ -29,7 +29,7 @@ fn with_game_mods(test: &str, body: impl FnOnce()) {
     let name = test.split_once("::").map_or(test, |(_, rest)| rest);
     if std::env::var(CHILD).as_deref() == Ok(name) {
         let rules = RulesDir::new();
-        crate::hooks::load(rules.path(), None).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
+        crate::hooks::load(rules.path(), Some(modlist::PORTS)).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
         body();
         return;
     }

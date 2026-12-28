@@ -1,10 +1,10 @@
 //! 模组生物的测试视图（openspec 变更 mod-entities，design.md D14，任务 10.3）：
 //!
-//! - `--ui-test entities:show`：一排按住不动的企鹅——成体站着、幼体站着、成体走到一半、幼体走到一半、成体头扭向一边、
+//! - `--mods waddles --ui-test entities:show`：一排按住不动的企鹅——成体站着、幼体站着、成体走到一半、幼体走到一半、成体头扭向一边、
 //!   成体正在倒下。配 `--out` 时第 60 刻截图（和别的测试视图一样）。
 //! - `--ui-test entities:animals`：牛猪羊鸡狼狐猫的成体、幼体各一排，前面一排是染色、剪毛吃草的羊，坐着、睡着、躺着的狼狐猫
 //!   （openspec 变更 vanilla-animal-models）。不带 `--mods` 时是原版的模型。
-//! - `--ui-test entities-play:<tab|egg|tempt|hit>`：走玩家真实的输入（`Act::Use`、`Act::Attack`），做完打印结果、截一张图。
+//! - `--mods waddles --ui-test entities-play:<tab|egg|tempt|hit>`：走玩家真实的输入（`Act::Use`、`Act::Attack`），做完打印结果、截一张图。
 //!   `tab` 打开创造物品栏的刷怪蛋页、鼠标停在企鹅蛋上；`egg` 创造模式拿蛋对着地面右键放一只；`tempt` 生存模式拿鳕鱼，
 //!   两只企鹅跟过来，各喂一条，等小企鹅出生；`hit` 生存模式拿铁剑打一下看它逃，再打死，看它倒下、地上没有掉落物。
 //!   配 `--out` 时截完退出，出过错（缺物品、没跟过来、没生出小的、打不死……）退出码是 1。

@@ -5,8 +5,8 @@
 //! 其余 ls-spooky-foods 场景在 `mods/ls_spooky_foods` 的测试里。
 //!
 //! 约定：
-//! - 要像游戏启动那样装全部模组（`modlist::ALL`），测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先调
-//!   `hooks::load(规则目录, None)`（`modlist::start(None, …)`），模组 jar 从 `paths::mods()`（`run/mods/`）读；
+//! - 要像游戏启动那样装照 jar 移植的全部模组，测试本体用 [`with_game_mods`] 在子进程里跑：子进程里最先调
+//!   `hooks::load(规则目录, Some(modlist::PORTS))`（照 jar 移植的都装上，它们默认不装），模组 jar 从 `paths::mods()`（`run/mods/`）读；
 //!   规则目录用 `modtest::RulesDir`（`rmc-test-*`，用完删掉）。写法照 `scenario_mcwwindows.rs`。
 //! - 吃东西走真实输入：按住使用键（`it.use_down = true`），每刻调 `Interact::tick`。写法照 `scenario_item_behavior.rs`
 //!   的 `Rig`，这里自己写一份。
@@ -64,7 +64,7 @@ fn with_game_mods(test: &str, body: impl FnOnce()) {
     let name = test.split_once("::").map_or(test, |(_, rest)| rest);
     if std::env::var(CHILD).as_deref() == Ok(name) {
         let rules = RulesDir::new();
-        crate::hooks::load(rules.path(), None).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
+        crate::hooks::load(rules.path(), Some(modlist::PORTS)).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
         body();
         return;
     }

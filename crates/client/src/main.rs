@@ -1175,7 +1175,7 @@ impl App {
                 self.fx.world.destroy_particles(glam::IVec3::new(p.x.floor() as i32 + 2, p.y.floor() as i32, p.z.floor() as i32 + 3), world::STONE);
             }
             match mode.as_str() {
-                // AppleSkin：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
+                // AppleSkin（带 --mods appleskin）：appleskin:hud、appleskin:tooltip（开物品栏，鼠标停在快捷栏第 2 格的面包上）
                 m if m.starts_with("appleskin:") => {
                     modclient::ui_test_appleskin(&mut self.camera.game.player, &mut self.camera.game.inv, m);
                     if m == "appleskin:tooltip" {
@@ -2614,7 +2614,7 @@ impl App {
         }
     }
 
-    /// `--ui-test windows`（openspec 变更 mod-registry 任务 13.1）：在 (-6..=6, 64..=65, 0) 摆一排窗户模组的方块（平开窗开关、
+    /// `--mods mcwwindows --ui-test windows`（openspec 变更 mod-registry 任务 13.1）：在 (-6..=6, 64..=65, 0) 摆一排窗户模组的方块（平开窗开关、
     /// 连体窗一行、竖排窗、百叶窗、窗帘、护窗板、哥特窗、箭孔、马赛克玻璃和玻璃板、单向玻璃），状态直接写好、不走放置。
     /// 相机用 `--start` 放（截图脚本放在 (0.5, 64, 6.5) 朝北）。窗户模组没装时少的那几格写一行说明。
     fn windows_scene(&mut self) {
@@ -2653,7 +2653,7 @@ impl App {
         self.streamer.set_blocks(&list);
     }
 
-    /// 窗户试玩（`--ui-test windows-play:<place|use|dig>`，mod-registry 13.5）：创造模式拿着窗户，走玩家真实的放置、右键、
+    /// 窗户试玩（`--mods mcwwindows --ui-test windows-play:<place|use|dig>`，mod-registry 13.5）：创造模式拿着窗户，走玩家真实的放置、右键、
     /// 挖掘（右键在同一次里按下松开 `Act::Use`、左键按住 `Act::Attack`），每一步前把玩家挪到那一格前面、对准。`place` 只放，
     /// `use` 放完再右键，`dig` 再换生存模式拿铁斧挖几个。做完打印这一带每格的方块和地上的掉落物，截一张图；配 `--out` 时
     /// 截完退出，出过错（缺物品、挖不掉、步骤名不认得）退出码是 1。
