@@ -175,13 +175,14 @@ impl Jars {
         self.jars.iter().find(|j| j.mod_id == id)
     }
 
-    /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）。`ns` 是 `minecraft`、
-    /// 或者没有这个模组的 jar 时是 None。
+    /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）；那里没有时，再到各模组自带的资源里找
+    /// （系统电脑带着 `assets/computercraft/` 下的模型和贴图）。`ns` 是 `minecraft` 时是 None。
     pub fn read(&self, ns: &str, name: &str) -> Option<Vec<u8>> {
         if ns == "minecraft" {
             return None;
         }
-        self.by_mod(ns)?.read(name)
+        let bundled = || self.jars.iter().filter(|j| matches!(j.source, Source::Bundled(_))).find_map(|j| j.read(name));
+        self.by_mod(ns).and_then(|j| j.read(name)).or_else(bundled)
     }
 
     /// 所有 jar 里 `data/<任意命名空间>/<dir>/` 下的 `.json` 文件，按 jar 的顺序、jar 里按名字排：
