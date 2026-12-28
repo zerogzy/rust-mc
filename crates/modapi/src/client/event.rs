@@ -275,11 +275,13 @@ impl ClientEvent for ScreenRenderPost {
 pub struct ScreenKey<'a> {
     pub screen: ScreenInfo<'a>,
     pub key: KeyInput,
+    /// 剪贴板里的字，只在按 Ctrl+V 时有。
+    pub clipboard: Option<&'a str>,
     cancelled: bool,
 }
 impl<'a> ScreenKey<'a> {
     pub fn new(screen: ScreenInfo<'a>, key: KeyInput) -> Self {
-        Self { screen, key, cancelled: false }
+        Self { screen, key, clipboard: None, cancelled: false }
     }
 }
 cancellable!(KeyPressedPre, ScreenKey);

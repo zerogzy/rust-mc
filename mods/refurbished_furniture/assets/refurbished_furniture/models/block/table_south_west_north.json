@@ -1,0 +1,1 @@
+{"elements":[{"from":[15,12,0],"to":[15,14,16],"faces":{"east":{"uv":[13.5,3.5,9.5,4],"texture":"#right"},"west":{"uv":[13.5,3.5,9.5,4],"texture":"#right"}}},{"from":[0,14,0],"to":[17,15.99,16],"faces":{"east":{"uv":[11.5,3,15.5,3.4975],"texture":"#right"},"up":{"uv":[1.0,8,5.25,12],"texture":"#right"},"down":{"uv":[1.0,8,5.25,12],"texture":"#right"}}}]}

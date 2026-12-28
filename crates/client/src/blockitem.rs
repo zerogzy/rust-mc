@@ -146,7 +146,7 @@ pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
 /// 模组按内容选的样子（规格 mod-item-models）。
 fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
     let look = look_of(s, worn)?;
-    let alt = |i: usize| visuals().alts.get(world::visual::modded_start() + i);
+    let alt = |i: usize| visuals().alts.get(world::visual::MODDED_START + i);
     let (first, more) = look.parts.split_first()?;
     let shown = look.shown.and_then(|(s, m)| {
         let p = paint_base(s.id, s.tag, At::Gui)?;

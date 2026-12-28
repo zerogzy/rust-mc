@@ -179,10 +179,7 @@ fn own() -> Vec<Show> {
         Show::Crash { wood: vec![(a, STONE)], leaves: vec![(a, STONE)] },
         Show::Trail { pos: a, vel: b },
         Show::Firework { pos: a, vel: b, tag: 0 },
-        Show::Flip { pos: at, i: 1 },
-        Show::Tap { pos: at },
         Show::Flushed { pos: a, stack: Stack::named("diamond", 2).expect("应有钻石") },
-        Show::Bounce { pos: a, high: true },
         Show::Ext(Fx::EndRod { pos: a, v: b }),
     ]
 }
@@ -218,7 +215,7 @@ fn 原版有的包用原版的() {
         assert!(!list.is_empty() && list.iter().all(Received::is::<ClientboundShow>), "{what} 收到的是 {list:?}");
         assert!(kinds.insert(all::<ClientboundShow>(&list)[0].kind), "{what} 的种类和别的重了");
     }
-    assert_eq!(kinds.len(), 9);
+    assert_eq!(kinds.len(), 6);
 }
 
 // ---------------- 只发给够近的玩家 ----------------

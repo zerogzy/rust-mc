@@ -6,6 +6,7 @@
 
 pub mod bc;
 pub mod fd;
+pub mod home;
 pub mod kc;
 pub mod kg;
 pub mod kt;

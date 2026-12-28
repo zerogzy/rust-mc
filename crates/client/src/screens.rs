@@ -355,7 +355,9 @@ impl Ui {
             }
             Input::Key { code, text, repeat } => {
                 let key = KeyInput { key: code, mods, repeat };
-                if bus.fire::<KeyPressedPre>(&mut ScreenKey::new(screen, key)) {
+                let mut ev = ScreenKey::new(screen, key);
+                ev.clipboard = self.clipboard.as_deref();
+                if bus.fire::<KeyPressedPre>(&mut ev) {
                     return true;
                 }
                 if modal && !self.key(bus, g, &key) {

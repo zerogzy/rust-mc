@@ -9,15 +9,15 @@ pub mod old;
 /// `old::` 开头的是还写在引擎里的（[`old`]）。
 pub static ALL: &[&ModDef] = &[
     &curios::MOD,
-    &old::REFURBISHED_FURNITURE, &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
+    &old::FARMERSDELIGHT, &old::CORN_DELIGHT, &old::KALEIDOSCOPE_COOKERY, &old::KALEIDOSCOPE_GRILLING, &old::KALEIDOSCOPE_TAVERN,
     &old::BUTCHERCRAFT, &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
     &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
-    &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD, &pointblank::MOD,
+    &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD, &pointblank::MOD, &refurbished_furniture::MOD,
 ];
 
 /// 默认不装、写进 `--mods` 才装的模组：从底层搬出来的，和照 jar 移植的（Carry On）；不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26、12-28 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["carryon", "real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank"];
+pub static OPTIONAL: &[&str] = &["carryon", "real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank", "refurbished_furniture"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {
@@ -38,6 +38,7 @@ pub fn resources(id: &str) -> Option<&'static [(&'static str, &'static [u8])]> {
         "effortless" => Some(effortless::RESOURCES),
         "warbornrenewed" => Some(warbornrenewed::RESOURCES),
         "pointblank" => Some(pointblank::RESOURCES),
+        "refurbished_furniture" => Some(refurbished_furniture::RESOURCES),
         "farmers_dislikes" => Some(farmers_dislikes::RESOURCES),
         "sophisticatedbackpacks" => Some(sophisticatedbackpacks::RESOURCES),
         _ => None,

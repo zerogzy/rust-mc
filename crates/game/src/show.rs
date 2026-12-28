@@ -65,12 +65,8 @@ pub enum Show {
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
     Firework { pos: DVec3, vel: DVec3, tag: u32 },
-    /// 平底锅、烤架上第几个翻面；水龙头开了一下；马桶冲走的东西。
-    Flip { pos: IVec3, i: u8 },
-    Tap { pos: IVec3 },
+    /// 被冲走的东西（`sim::level::Event::Swallow`）。
     Flushed { pos: DVec3, stack: Stack },
-    /// 蹦床：起跳的一大圈（high），落地弹起来的一小圈。
-    Bounce { pos: DVec3, high: bool },
     /// 玩家扩展要冒的粒子。
     Ext(sim::player::ext::ExtParticle),
 }
@@ -208,11 +204,8 @@ impl Game {
                 Lv::Trail { pos, vel } => out.push(Show::Trail { pos, vel }),
                 Lv::Firework { pos, vel, tag } => out.push(Show::Firework { pos, vel, tag }),
                 Lv::Burst { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Firework, damage)),
-                Lv::Slice { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Fan, damage)),
                 Lv::Flare { body, damage } => _ = hit(&mut crowd, body).map(|p| p.flare(w, damage)),
                 Lv::Harm { body, cause, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, cause, damage)),
-                Lv::Flip { pos, i } => out.push(Show::Flip { pos, i }),
-                Lv::Tap { pos } => out.push(Show::Tap { pos }),
                 Lv::Swallow { min, max } => {
                     let gone = drops.list.extract_if(.., |i| i.picked.is_none() && i.pos.cmpge(min).all() && i.pos.cmplt(max).all());
                     out.extend(gone.map(|i| Show::Flushed { pos: i.pos, stack: i.stack }));
@@ -222,9 +215,10 @@ impl Game {
             }
         }
         for (_, p) in crowd {
-            if let Some(high) = p.sprung.take() {
+            if let Some(particle) = p.sprung.take() {
                 let y = p.pos.y.min(p.old_pos.y).floor() + 0.82;
-                out.push(Show::Bounce { pos: p.old_pos.with_y(y), high });
+                let pos = p.old_pos.with_y(y);
+                out.push(Show::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos, count: 0, dist: DVec3::ZERO, speed: 1.0 }));
             }
             if p.vitals.bubbles {
                 let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);

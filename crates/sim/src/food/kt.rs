@@ -2154,7 +2154,7 @@ impl Edits<'_> {
     pub(crate) fn use_kt_deco(&mut self, p: IVec3, id: BlockId, u: &Use, h: &mut Hand) -> Did {
         let held = *h.held;
         let name = held.map_or("", |s| s.name());
-        let sit = |y: f64| Did::Sit { pos: p, at: p.as_dvec3() + DVec3::new(0.5, y, 0.5), yaw: Some(crate::furniture::yaw(facing_of(id))) };
+        let sit = |y: f64| Did::Sit { pos: p, at: p.as_dvec3() + DVec3::new(0.5, y, 0.5), yaw: Some(super::home::yaw(facing_of(id))) };
         match kind(id) {
             // SitEntity 0.5125 / 0.875 高，乘客再 +0.1−0.0625
             Kind::KtSofa if !(u.shift && held.is_some()) => sit(0.55),

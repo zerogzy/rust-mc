@@ -1128,6 +1128,8 @@ pub struct BlockDrops<'a> {
     pub drops: Vec<Stack>,
     /// 玩家挖掉的才有。
     pub actor: Option<&'a Actor<'a>>,
+    /// 这一格方块实体自己的数据（NeoForge `BlockDropsEvent.getBlockEntity`），没有的是空的。
+    pub block_entity: crate::block_entity::Extra,
 }
 
 /// 方块被移除以后。不能取消。

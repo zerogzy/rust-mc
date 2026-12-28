@@ -130,6 +130,32 @@ impl WorldGraphics for ModWorld<'_> {
         }
     }
 
+    fn face(&mut self, q: &modapi::client::baked::WorldQuad) {
+        let Mode::Layer = self.mode else { return };
+        let normal = (q.corners[1] - q.corners[0]).cross(q.corners[2] - q.corners[0]).normalize_or(glam::Vec3::Y).to_array();
+        let shade = if q.light.is_some() { 3 } else { 2 };
+        let info = match q.texture {
+            None => [4, 0, shade, 0],
+            Some(t) => {
+                let Some(&(layer, _)) = crate::entities::SPRITES.get().and_then(|s| s.get(t.0)) else { return };
+                let [kind, layer] = crate::blockitem::tex_info(layer);
+                // 超出一张图的要重复；大图的数组没有会重复的采样器
+                let repeat = q.uv.iter().flatten().any(|v| !(0.0..=1.0).contains(v));
+                [if repeat { 6 } else { kind }, layer, shade, 0]
+            }
+        };
+        let out = if q.translucent { &mut self.verts.glass } else { &mut self.verts.solid };
+        out.extend([0, 1, 2, 2, 3, 0].map(|i| gfx::EntityVertex { pos: q.corners[i].to_array(), uv: q.uv[i], normal, color: q.color, light: q.light.unwrap_or([1.0, 1.0]), info }));
+    }
+
+    fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
+        let Mode::Layer = self.mode else { return };
+        let Some(look) = world::visual::visuals().alts.get(world::visual::MODDED_START + m.0) else { return };
+        let from = self.verts.solid.len();
+        crate::blockitem::emit(self.verts, look, &pose, &Mat4::IDENTITY, light, false);
+        self.verts.solid[from..].iter_mut().for_each(|v| v.info[2] = 3);
+    }
+
     fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
         let Some(look) = crate::bones::modded(m) else { return };
         // 画的时候按骨头的下标取，少给的当没有这根

@@ -2,7 +2,7 @@
 
 use crate::item::{Slot, Stack};
 use crate::level::{Kind, Sign, kind};
-use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, is, num, on, tag, vec, with, withb};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, Use, base, cycle_num, face, facing_of, from_yaw, num, on, tag, vec, with, withb};
 use crate::redstone::{sound_set, swing_sound};
 use crate::rules::{can_harvest, rules};
 use glam::{DVec3, IVec3};
@@ -25,13 +25,8 @@ pub enum Menu {
     Anvil(IVec3),
     /// 告示牌（反面？）。
     Sign(IVec3, bool),
-    /// 家具模组的机器：发电机、炉灶、冷冻室、微波炉、回收桶、工作站、邮筒（看那格是什么）。
+    /// 老模组的机器（看那格是什么）。
     Device(IVec3),
-    Computer(IVec3),
-    /// 给新门垫画画；给新邮箱、门铃起名。
-    Paint(IVec3),
-    Name(IVec3),
-    /// 放在地上的精妙背包。
     /// 森罗酒馆的黑板、立牌：写字（存字的那格）。
     Text(IVec3),
     /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
@@ -45,7 +40,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -504,7 +499,7 @@ impl Edits<'_> {
                 _ => Did::Pass,
             },
             Kind::IeMultiblock => self.ie_mb_use(u, h).unwrap_or(Did::Pass),
-            _ => self.use_home(p, id, u, h),
+            _ => Did::Pass,
         }
     }
 
@@ -647,7 +642,7 @@ impl Edits<'_> {
             }
             return;
         }
-        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::furniture::has_entity(kind(id)) {
+        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::food::slots(kind(id)) > 0 {
             let be = self.entity(p);
             let was = be.viewers;
             be.viewers = if open { was + 1 } else { was.saturating_sub(1) };
@@ -1087,13 +1082,14 @@ impl Edits<'_> {
         // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
         let survival = !who.creative();
         let list = if survival && can_harvest(who.held, id) { self.drops(p, id, who.held) } else { Vec::new() };
+        let block_entity = self.extra_at(p);
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
         self.set_flags = keep;
         if survival {
             let mut list = list;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who) };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who), block_entity };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
@@ -1121,10 +1117,11 @@ impl Edits<'_> {
         let k = kind(id);
         if creative {
             self.quiet = Some(reg().state(id).block);
-            // 冰箱的上半截：连着冷冻室一起不掉
-            if is(id, "FridgeBlock") && !is(id, "FreezerBlock") {
-                self.quiet = Some(reg().state(self.get(p + vec(DOWN))).block);
-            }
+        }
+        if k == Kind::Mod
+            && let Some(b) = crate::behavior::of_state(id)
+        {
+            b.player_will_destroy(&mut crate::behavior::BlockCtx { e: self }, id, p, creative);
         }
         // 森罗酒馆 BarrelBlock.playerWillDestroy：拆一格整个桶都拆了
         if k == Kind::KtBarrel || k == Kind::KtChalk {
