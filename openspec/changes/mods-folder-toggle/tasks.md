@@ -4,9 +4,9 @@
 
 ## 1. 按目录挑模组
 
-- [ ] 1.1 `modjar` 认出一个 jar 里的几个模组，`modlist` 加 modId 对照，`modload::pick`、开关文件、少了依赖的报错，兼容桥跟着改。
-- [ ] 1.2 场景测试：`modload` 的 `mods_folder`（mod-loading 新增和修改的场景、compat-bridge「不带参数时用移植版」），`server` 的 `dedicated_server`「按目录装」。验证：`cargo test -p modjar -p modlist -p modload -p jvmbridge`，`cargo test -p server --test scenario -- dedicated_server::`。
-- [ ] 1.3 README、`docs/总纲/计划.md` 和代码注释里写"`--mods` 才装"的地方跟着改。
+- [x] 1.1 `modjar` 认出一个 jar 里的几个模组，`modlist` 加 modId 对照，`modload::pick`、开关文件、少了依赖的报错，兼容桥跟着改。
+- [x] 1.2 场景测试：`modload` 的 `mods_folder`（mod-loading 新增和修改的场景、compat-bridge「不带参数时用移植版」），`server` 的 `dedicated_server`「按目录装」。验证：`cargo test -p modjar -p modlist -p modload -p jvmbridge`，`cargo test -p server --test scenario -- dedicated_server::`。
+- [x] 1.3 README、`docs/总纲/计划.md` 和代码注释里写"`--mods` 才装"的地方跟着改。
 
 ## 2. 收尾
 
