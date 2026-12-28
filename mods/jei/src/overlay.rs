@@ -6,6 +6,7 @@ use crate::recipes::{self, table};
 use crate::search::{Name, Query};
 use crate::view::View;
 use crate::{Dir, sprite_size};
+use modapi::building::world::blocks::ITEM_BASE;
 use modapi::client::edit_box::EditBox;
 use modapi::client::key::KeyInput;
 use modapi::client::overlay::{ContainerOverlay, ContainerView, OverlayCtx, RecipeSource};
@@ -268,7 +269,8 @@ impl Jei {
             }
             let mut name = |&id: &BlockId| {
                 let mut tags = tags.remove(&id).unwrap_or_default();
-                if reg().as_block(id).is_some() {
+                // 放得下方块、但有自己编号的物品（米种出水稻）没有方块状态可查
+                if id < ITEM_BASE {
                     tags.extend(reg().tag_names(id));
                 }
                 let s = Stack::new(id, 1);

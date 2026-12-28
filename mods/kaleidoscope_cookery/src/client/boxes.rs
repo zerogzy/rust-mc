@@ -103,8 +103,8 @@ impl Boxes {
     pub fn draw(&self, g: &mut dyn WorldGraphics, root: Mat4, texture: WorldTexture, light: Light, moved: &dyn Fn(&str) -> Option<Move>) {
         let mut mats: Vec<Option<Mat4>> = Vec::with_capacity(self.parts.len());
         for p in &self.parts {
-            // 父部件都排在前面
-            let top = match self.parts.iter().position(|q| q.0 == p.1) {
+            // 父部件都排在前面；没写父部件的挂在根上（盔甲的那一块自己也没有名字，不能拿空名字去找）
+            let top = match self.parts.iter().position(|q| !p.1.is_empty() && q.0 == p.1) {
                 None => Some(root),
                 Some(i) => mats[i],
             };
@@ -157,6 +157,30 @@ impl Cube {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 数画了几个面。
+    #[derive(Default)]
+    struct Faces(usize);
+
+    impl WorldGraphics for Faces {
+        fn block(&mut self, _: modapi::BlockId, _: Mat4, _: Light) {}
+        fn item(&mut self, _: &modapi::Stack, _: modapi::client::render::ItemDisplayContext, _: Mat4, _: Light) {}
+        fn entity(&mut self, _: &modapi::Mob, _: Mat4) {}
+        fn face(&mut self, _: &WorldQuad) {
+            self.0 += 1;
+        }
+    }
+
+    /// 穿在身上的农夫装：每一块只有一个没有名字、没有父部件的部件，画得出六个面。
+    #[test]
+    fn 盔甲的每一块都画得出来() {
+        for l in [Limb::Body, Limb::RightArm, Limb::LeftArm, Limb::RightLeg, Limb::LeftLeg] {
+            let mut g = Faces::default();
+            let tex = WorldTexture("kaleidoscope_cookery:textures/models/armor/farmer_layer_1.png");
+            Boxes::limb(l, 1.0).draw(&mut g, Mat4::IDENTITY, tex, [1.0, 1.0], &|_| Some(Move::default()));
+            assert_eq!(g.0, 6);
+        }
+    }
 
     /// 茶壶盖一跳一跳是循环的，垃圾桶盖开一下停在原处；父部件排在子部件前面。
     #[test]

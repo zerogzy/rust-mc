@@ -701,6 +701,7 @@
     ("assets/kaleidoscope_cookery/models/block/oil_block.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/oil_block.json")),
     ("assets/kaleidoscope_cookery/models/block/oil_pot.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/oil_pot.json")),
     ("assets/kaleidoscope_cookery/models/block/oil_pot_with_oil.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/oil_pot_with_oil.json")),
+    ("assets/kaleidoscope_cookery/models/block/plate.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/plate.json")),
     ("assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_0.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_0.json")),
     ("assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_1.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_1.json")),
     ("assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_2.json", include_bytes!("../assets/kaleidoscope_cookery/models/block/plate/apple_platter/apple_platter_2.json")),

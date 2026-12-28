@@ -4,5 +4,6 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod bundled_refs;
 mod earth_mod_deps;
 mod mod_loading;

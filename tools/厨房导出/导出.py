@@ -120,7 +120,7 @@ SURFACES = {
 }
 # 物品按内容换的模型、方块实体画的模型
 PLAIN = {
-    KC: [f"item/{n}" for n in ("kitchen_shovel_has_oil", "recipe_item_has_recipe", "transmutation_lunch_bag_has_items", "stockpot_lid_using", "pot_has_oil", "steamer_has_items", "raw_dough_1", "raw_dough_2", "raw_dough_3", "raw_dough_4", "honey", "egg", "oil_in_millstone")]
+    KC: [f"item/{n}" for n in ("kitchen_shovel_has_oil", "recipe_item_has_recipe", "transmutation_lunch_bag_has_items", "stockpot_lid_using", "pot_has_oil", "steamer_has_items", "raw_dough_1", "raw_dough_2", "raw_dough_3", "raw_dough_4", "honey", "egg", "oil_in_millstone")] + ["block/plate"]  # 盘子只有烧烤的串盘用
         + [f"block/carpet/chair/{c}" for c in DYES] + [f"block/carpet/table/{c}_{p}" for c in DYES for p in ("single", "left", "middle", "right")],
     KG: [f"item/seasoning_states/pending_{k}" for k in range(1, 9)] + ["item/seasoning_special_states/remaining_0"] + [f"item/seasoning_special_states/remaining_{k}_variant_{v}" for k in range(1, 9) for v in range(8)] + [f"item/oil_pot_{o}" for o in ("canola", "secret_chili", "premium_chili")],
 }
