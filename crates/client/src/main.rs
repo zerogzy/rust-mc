@@ -2272,7 +2272,7 @@ impl App {
         let steps = fog::Steps {
             void: horizon.void_darkness(cam_pos.y),
             blind,
-            boss: 0.0,
+            boss: self.camera.replica.hud.darkening(pt),
             night: attrs[11][3].fract() / 0.99,
             water: attrs[11][1],
         };

@@ -90,6 +90,7 @@ impl Replica {
         self.objects.tick();
         self.inventory.tick();
         self.cracks.tick();
+        self.hud.tick(self.level.tick_rate.runs());
     }
 
     fn event(&mut self, e: ClientEvent) {
