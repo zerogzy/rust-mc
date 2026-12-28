@@ -8,7 +8,7 @@
 - [x] 1.2 场景测试：`account` 的 `launcher_account`，`client` 的 `scenario_launch_account`，覆盖两份规格的全部场景。标题画面的样子另在 3.2 看截图。验证：`cargo test -p account -p account_server`，`cargo test -p client`。
 - [x] 1.3 账号试玩视图去掉登录的几个，皮肤的几个改成用传来的账号。
 - [x] 1.4 README、`docs/总纲/计划.md` 和注释里写游戏内登录、`account.json` 的地方跟着改。
-- [ ] 1.5 对照原版 `Main`、`User`、`Minecraft.getGameProfile`、`authenticateServer` 逐个分支看一遍，记进 `review.md`。
+- [x] 1.5 对照原版 `Main`、`User`、`Minecraft.getGameProfile`、`authenticateServer` 逐个分支看一遍，记进 `review.md`。
 
 ## 2. 总验收加一轮账号
 
@@ -16,7 +16,7 @@
 
 ## 3. 收尾
 
-- [ ] 3.1 变异检查：账号参数不从剩下的里拿走、对局域网开放不带验证、`joiner` 不带令牌，各改坏一处，守着的测试要败。
+- [x] 3.1 变异检查：账号参数不从剩下的里拿走、对局域网开放不带验证、`joiner` 不带令牌，各改坏一处，守着的测试要败。
 - [ ] 3.2 端到端：release 客户端标题画面截图（离线、有账号各一张），右上角没有按钮；`account:skin`、`account:bag` 看皮肤；`net_acceptance` 全部走一遍。自己看图。
 - [ ] 3.3 合进最新的 main，全量测试：CI 那一半和本机那一半，在同一个提交上。
 - [ ] 3.4 参数的最后约定贴留言板；`review.md`；归档，合回 main。
