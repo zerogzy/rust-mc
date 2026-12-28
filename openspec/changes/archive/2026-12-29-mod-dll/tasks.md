@@ -17,6 +17,6 @@
 
 - [x] 3.1 变异检查，一次一处：不比引擎编号、不比连着的模组的编号、`--mods` 时也看目录、桥跑不了时不写模组文件名。守着的测试要败。
 - [x] 3.2 跑分写进 `bench.md`：v0.1.1（`b597095d1`）对本分支，都是 release。`bench_hooks`（波动见 `docs/bench-noise.md`）、客户端 `--bench`、`server_bench`（原定 `crowd_bench`，没跑）。慢过波动的先查，查不掉的问用户。
-- [ ] 3.3 全量测试：CI 那一半和本机那一半，在同一个提交上。
+- [x] 3.3 全量测试：CI 那一半和本机那一半，在同一个提交上（`989ca1f73`，CI 运行 52401091589，本机 434 条）。
 - [x] 3.4 端到端，release：客户端模组目录里放 `farmersdelight.dll` 加 `corn_delight.dll`、`trees.dll`、`mcwwindows.dll` 加它的 jar，放和不放各截一张；`ai-play:chase`；专用服务器放一个模组 dll 启动。自己看图。
-- [ ] 3.5 `review.md`、归档、合回 main。
+- [x] 3.5 `review.md`、归档、合回 main。
