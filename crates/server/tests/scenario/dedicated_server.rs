@@ -1057,6 +1057,150 @@ fn console_say_is_logged_as_chat() {
     assert_no_raw_keys(&log);
 }
 
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「函数里说的话进日志」：不是谁直接执行的，手边没有服务器也要记
+#[test]
+fn say_in_functions_is_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    // 启动以后才放：`load` 启动时也跑一次，那一次没记的会混进下面要看的几行里
+    write_pack(
+        &dir,
+        &[
+            ("data/minecraft/tags/function/load.json", r#"{"values":["t:load"]}"#),
+            ("data/t/function/load.mcfunction", "say 装好了\nschedule function t:later 2t\n"),
+            ("data/t/function/later.mcfunction", "say 过了两刻\n"),
+        ],
+    );
+    server.log_lines();
+    server.execute_console("reload");
+    wait(&mut server, &mut [&mut alice], "Alice 听到两句", |_, c| c[0].messages("chat.type.announcement").len() >= 2);
+    settle(&mut server, &mut [&mut alice], millis(200));
+    let log = server.log_lines();
+    let said: Vec<_> = said_in_log(&log).into_iter().filter(|l| l.starts_with("[Not Secure]")).collect();
+    assert_eq!(said, ["[Not Secure] [Server] 装好了", "[Not Secure] [Server] 过了两刻"], "{log:#?}");
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「函数里的进度和掷点进日志」
+/// （26.3 `PlayerAdvancements.award`、`RandomCommand.randomSample`；`tellraw` 只发给收的人，不记）
+#[test]
+fn advancements_and_rolls_in_functions_are_logged() {
+    let dir = TempDir::with("");
+    write_pack(
+        &dir,
+        &[
+            (
+                "data/t/advancement/a.json",
+                r#"{"display":{"icon":{"id":"minecraft:diamond"},"title":"头一个","description":"x","background":"minecraft:gui/x"},"criteria":{"x":{"trigger":"minecraft:impossible"}},"rewards":{"function":"t:reward"}}"#,
+            ),
+            ("data/t/function/reward.mcfunction", "say 领奖\n"),
+            ("data/t/function/all.mcfunction", "tellraw @a \"悄悄话\"\nrandom roll 1..2\nadvancement grant @a only t:a\n"),
+        ],
+    );
+    let mut server = dir.start();
+    let mut alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("schedule function t:all 2t");
+    wait(&mut server, &mut [&mut alice], "Alice 听到领奖和进度", |_, c| {
+        !c[0].messages("chat.type.announcement").is_empty() && !c[0].messages("chat.type.advancement.task").is_empty()
+    });
+    settle(&mut server, &mut [&mut alice], millis(200));
+    let log = server.log_lines();
+    let said = said_in_log(&log);
+    let times = |line: &str| said.iter().filter(|l| **l == line).count();
+    let rolls = times("System chat: Server 掷出了 1（1 到 2）") + times("System chat: Server 掷出了 2（1 到 2）");
+    let counts = (rolls, times("[Not Secure] [Alice] 领奖"), times("System chat: Alice 取得了进度 [头一个]"));
+    assert_eq!(counts, (1, 1, 1), "{log:#?}");
+    assert_eq!(said.len(), 3, "tellraw 不记：{log:#?}");
+}
+
+/// 在世界里放一个数据包，服务器启动或者 `reload` 时读。
+fn write_pack(dir: &TempDir, files: &[(&str, &str)]) {
+    let mcmeta = ("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#);
+    for (path, text) in files.iter().chain([&mcmeta]) {
+        let file = dir.path("world/datapacks/rmc-test").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「死亡消息进日志」（26.3 `ServerPlayer.die`）
+#[test]
+fn deaths_are_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    join(&mut server, &mut [&mut alice, &mut bob]);
+    server.log_lines();
+    server.execute_console("kill Alice");
+    wait(&mut server, &mut [&mut alice, &mut bob], "两人都看到 Alice 死了", |_, c| c.iter().all(|c| c.heard(KILLED, &["Alice"])));
+    let log = server.log_lines();
+    assert_eq!(said_in_log(&log), ["System chat: Alice被杀死了"], "几个人看到都只记一行：{log:#?}");
+
+    server.execute_console("gamerule show_death_messages false");
+    server.execute_console("kill Bob");
+    settle(&mut server, &mut [&mut alice, &mut bob], millis(300));
+    let log = server.log_lines();
+    assert!(!person_alive(&server, "Bob"), "前提：Bob 死了");
+    assert!(said_in_log(&log).is_empty(), "规则关着不说，也不记：{log:#?}");
+}
+
+const KILLED: &str = "death.attack.genericKill";
+
+fn person_alive(server: &DedicatedServer, name: &str) -> bool {
+    let g = server.game();
+    let id = g.ids().into_iter().find(|id| g.name_of(*id) == name).unwrap_or_else(|| panic!("{name} 不在"));
+    g.body_of(id).unwrap().alive()
+}
+
+/// 能力 dedicated-server / 需求「加入、离开和聊天」/ 场景「停服前的死亡消息也进日志」
+#[test]
+fn death_right_before_stopping_is_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let _alice = admitted(&mut server, Line::Quic, "Alice");
+    server.log_lines();
+    server.execute_console("kill Alice");
+    server.halt();
+    let log = server.log_lines();
+    let deaths = said_in_log(&log).into_iter().filter(|l| *l == "System chat: Alice被杀死了").count();
+    assert_eq!(deaths, 1, "{log:#?}");
+}
+
+/// 能力 player-state / 需求「死亡」/ 场景「队伍里的死亡消息」：不是说给所有人的，不进日志
+/// （26.3 `ServerPlayer.die`、`PlayerList.broadcastSystemToTeam`、`broadcastSystemToAllExceptTeam`）
+#[test]
+fn team_death_messages_reach_only_some_and_are_not_logged() {
+    let dir = TempDir::with("");
+    let mut server = dir.start();
+    let mut alice = Client::connect(&server, Line::Quic, "Alice");
+    let mut bob = Client::connect(&server, Line::Ws, "Bob");
+    let mut carol = Client::connect(&server, Line::Quic, "Carol");
+    join(&mut server, &mut [&mut alice, &mut bob, &mut carol]);
+    server.execute_console("team add r");
+    server.execute_console("team join r Alice");
+    server.execute_console("team join r Bob");
+    server.log_lines();
+    // 队伍的设置、谁死、Alice Bob Carol 各听到没有
+    for (sight, dead, heard) in [
+        ("hideForOtherTeams", "Alice", [false, true, false]),
+        ("hideForOwnTeam", "Bob", [false, false, true]),
+        ("never", "Carol", [false, false, false]),
+    ] {
+        server.execute_console(&format!("team modify r deathMessageVisibility {sight}"));
+        if dead == "Carol" {
+            server.execute_console("team join r Carol");
+        }
+        server.execute_console(&format!("kill {dead}"));
+        settle(&mut server, &mut [&mut alice, &mut bob, &mut carol], millis(300));
+        assert!(!person_alive(&server, dead), "前提：{dead} 死了");
+        assert_eq!([&alice, &bob, &carol].map(|c| c.heard(KILLED, &[dead])), heard, "{sight}");
+    }
+    let log = server.log_lines();
+    assert!(said_in_log(&log).is_empty(), "{log:#?}");
+}
+
 /// 能力 dedicated-server / 需求「加入、离开和聊天」：玩家的 `/me` 是聊天，没签名（26.3 `EmoteCommands`），人再多也只记一行
 #[test]
 fn emote_is_logged_as_chat() {

@@ -28,6 +28,7 @@ use protocol::{
     ServerConnectionListener, ServerData, ServerEvent, ServerHooks, ServerOptions, Uuid,
 };
 use sim::collide::Blocks;
+use sim::commands::team::Visibility;
 use sim::commands::{NameAndId, ServerHost};
 use sim::hooks::command::{ChatFormatting, Feedback, Text};
 use sim::hooks::{But, Hooks, PayloadTarget, PayloadValue};
@@ -113,6 +114,8 @@ pub struct Server {
     pub limits: Limits,
     /// 掉落物和飞着的，客户端会算成什么样。
     flight: Flight,
+    /// 走世界时说给所有人的话（函数里的 `say`、死亡消息），等专用服务器取去记日志。单人没有日志，不攒。
+    pub said: Vec<Text>,
 }
 
 /// 单人：都放行。
@@ -151,6 +154,7 @@ impl Server {
             broadcast: None,
             limits: Limits::default(),
             flight: Flight::default(),
+            said: Vec::new(),
         })
     }
 
@@ -431,6 +435,10 @@ impl Server {
     /// 权威一侧给各人攒着的话和标题发出去，在 [`Self::send`]、[`Self::send_changes`] 之前调。不在 `Game` 里的
     /// 听到的和房主一样。
     pub fn chat(&mut self, game: &mut Game) {
+        let said = std::mem::take(&mut game.cmd.log);
+        if !self.embedded {
+            self.said.extend(said);
+        }
         let mut lines = Vec::new();
         let mut titles = Vec::new();
         let mut hints = Vec::new();
@@ -652,12 +660,43 @@ impl Server {
     fn send_own(&mut self, game: &Game, ticked: bool) {
         let mut said = Vec::new();
         for p in &mut self.players {
-            if let Some(id) = p.id {
-                said.extend(p.seen.own.send(game, id, &p.connection, ticked));
+            if let Some(id) = p.id
+                && let Some(message) = p.seen.own.send(game, id, &p.connection, ticked)
+            {
+                said.push((id, message));
             }
         }
-        for message in said {
+        for (dead, message) in said {
+            self.say_death(game, dead, message);
+        }
+    }
+
+    /// 死亡消息说给谁看他的队伍的 `deathMessageVisibility`。只有说给所有人的进日志：另外几种原版走
+    /// `broadcastSystemToTeam`、`broadcastSystemToAllExceptTeam`，那两个不记。
+    fn say_death(&mut self, game: &Game, dead: u32, message: Component) {
+        let team_of = |id| game.cmd.engine.scoreboard.team_of(game.name_of(id));
+        let team = team_of(dead);
+        let shown = team.map_or(Visibility::Always, |(_, t)| t.death_message_visibility);
+        if shown == Visibility::Always {
+            if !self.embedded {
+                self.said.push(chat::text(&message));
+            }
             self.send_to_all(chat::system(message));
+            return;
+        }
+        let packet: AnyPacket = Arc::new(chat::system(message));
+        for p in &self.players {
+            let Some(id) = p.id else { continue };
+            let mate = team_of(id).map(|t| t.0) == team.map(|t| t.0);
+            let hears = match shown {
+                Visibility::Always => true,
+                Visibility::Never => false,
+                Visibility::HideForOtherTeams => mate && id != dead,
+                Visibility::HideForOwnTeam => !mate,
+            };
+            if hears {
+                let _ = p.connection.send_any(packet.clone());
+            }
         }
     }
 
