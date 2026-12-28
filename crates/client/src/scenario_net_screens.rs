@@ -11,7 +11,6 @@ use std::any::Any;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use ::game::guns::{bench, data::data, stack};
 use ::game::inventory::Inventory;
 use ::game::menu::{ContainerInput, SlotRef, UiAct, UiOut};
 use ::game::ui::Do;
@@ -358,9 +357,9 @@ fn 放下门垫和邮箱() {
     assert!(server.game().lv.home_at(AT).image.is_empty(), "开着的不是门垫");
 }
 
-// net-screens / 服务端打开页面（螺丝刀设置、武器打印机）
+// net-screens / 服务端打开页面（螺丝刀设置）
 #[test]
-fn 设置界面和打印机() {
+fn 设置界面() {
     let dir = TempDir::thick("");
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
@@ -369,9 +368,6 @@ fn 设置界面和打印机() {
     place(&mut server, NEXT, "connector_redstone", filled("connector_redstone", &[]));
     person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = st("screwdriver", 1));
     alice.open_page(&mut server, NEXT, Menu::Config(NEXT));
-    person(&mut server, "Alice", |g| g.inv.items[g.inv.selected] = None);
-    place(&mut server, AT, "printer", filled("printer", &[]));
-    alice.open_page(&mut server, AT, Menu::Print(AT));
 }
 
 // ---------------------------------------------------------------- 界面动作由服务端结算
@@ -483,77 +479,43 @@ fn 创造模式的鼠标() {
     }
 }
 
-/// 一把空枪，和一件装得上的配件。
-fn gun_and_part() -> (Stack, Stack) {
-    let gun = Stack::named("ak47", 1).expect("应有 ak47");
-    let host = stack::build(&gun);
-    let good = data().defs.iter().filter(|d| d.part.is_some()).map(|d| d.id).find(|&id| bench::takes(&host, id)).expect("前提：有装得上的");
-    (gun, Stack::new(good, 1))
-}
-
-/// 先用 `take` 把配件拿到鼠标上，同一刻点枪的工作台的配件格。来回很多次：两样走的不是一条通道的话，总有一次会反过来。
-fn part_after(props: &str, take: impl Fn(&mut Game, Stack) -> Action) {
+/// 先用 `take` 把东西拿到鼠标上，同一刻让它放回物品栏。来回很多次：两样走的不是一条通道的话，总有一次会反过来。
+fn back_after(props: &str, take: impl Fn(&mut Game, Stack) -> Action) {
     let dir = TempDir::thick(props);
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let (gun, part) = gun_and_part();
+    let gem = st("diamond", 3).expect("应有钻石");
     for i in 0..20 {
         let first = person(&mut server, "Alice", |g| {
-            (g.inv.items, g.inv.carried, g.inv.selected) = ([None; 36], None, 0);
-            g.inv.items[0] = Some(gun);
-            take(g, part)
+            (g.inv.items, g.inv.carried) = ([None; 36], None);
+            take(g, gem)
         });
-        alice.act([first, Action::Ui(UiAct::GunPart { path: "/".into(), at: None, shift: false })]);
+        alice.act([first, Action::Ui(UiAct::PutBack)]);
         alice.fence(&mut server);
-        let (held, carried) = person(&mut server, "Alice", |g| (g.inv.items[0].expect("手里有枪"), g.inv.carried));
-        let parts: Vec<_> = stack::build(&held).parts.iter().map(|p| p.id).collect();
-        assert!(parts.contains(&part.id), "第 {i} 次：配件装上了，鼠标上是 {carried:?}");
+        let (items, carried) = person(&mut server, "Alice", |g| (g.inv.items, g.inv.carried));
         assert_eq!(carried, None, "第 {i} 次：鼠标上空了");
+        assert_eq!(items.iter().flatten().collect::<Vec<_>>(), [&gem], "第 {i} 次：东西在物品栏里");
         alice.wait(&mut server, "甲那边也是", |_, g| {
             let inv = &g.c.replica.inventory.inv;
-            inv.carried.is_none() && inv.items[0].is_some_and(|s| stack::build(&s).parts.iter().any(|p| p.id == part.id))
+            inv.carried.is_none() && inv.items == items
         });
     }
 }
 
-// net-screens / 界面动作由服务端结算 / 按发出的先后（配件从背包里拿）
+// net-screens / 界面动作由服务端结算 / 按发出的先后（东西从背包里拿）
 #[test]
 fn 按发出的先后_点格子() {
-    part_after("gamemode=survival", |g, part| {
-        g.inv.items[9] = Some(part);
+    back_after("gamemode=survival", |g, gem| {
+        g.inv.items[9] = Some(gem);
         let slot = g.menu.slots.iter().position(|r| *r == SlotRef::Inv(9)).expect("自己的物品栏里有这一格");
         Action::ContainerClick { container_id: 0, slot_num: slot as i16, button_num: 0, input: ContainerInput::Pickup }
     });
 }
 
-// net-screens / 界面动作由服务端结算 / 按发出的先后（配件从创造模式的物品页拿）
+// net-screens / 界面动作由服务端结算 / 按发出的先后（东西从创造模式的物品页拿）
 #[test]
 fn 按发出的先后_创造模式() {
-    part_after("gamemode=creative", |_, part| Action::Ui(UiAct::CreativeCarried(Some(part))));
-}
-
-// net-screens / 界面动作由服务端结算（武器打印机）；不合规矩的动作不办（没打开就打印）
-#[test]
-fn 武器打印机() {
-    let dir = TempDir::thick("gamemode=survival");
-    let mut server = start(&dir);
-    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    place(&mut server, AT, "printer", filled("printer", &[]));
-    let recipe = data().prints.iter().position(|p| p.need.iter().all(|n| !n.0.starts_with('#') && n.1 <= 64)).expect("前提：有直接写材料名的配方");
-    let p = &data().prints[recipe];
-    let full = person(&mut server, "Alice", |g| {
-        // 第 0 格空着，右键时手里没有东西
-        p.need.iter().enumerate().for_each(|(i, n)| g.inv.items[9 + i] = st(&n.0, n.1 as u8));
-        g.inv.items
-    });
-    alice.ui(UiAct::GunPrint { pos: AT, recipe });
-    alice.fence(&mut server);
-    assert_eq!(person(&mut server, "Alice", |g| g.inv.items), full, "没打开打印机");
-    alice.open_page(&mut server, AT, Menu::Print(AT));
-    alice.ui(UiAct::GunPrint { pos: AT, recipe });
-    alice.fence(&mut server);
-    let left: Vec<_> = person(&mut server, "Alice", |g| g.inv.items.iter().flatten().map(|s| (s.id, s.count as u32)).collect());
-    assert_eq!(left, [(p.id, p.count)], "材料用光，只剩成品");
+    back_after("gamemode=creative", |_, gem| Action::Ui(UiAct::CreativeCarried(Some(gem))));
 }
 
 /// 单人时在同样的物品栏上做同一件事，得到什么。

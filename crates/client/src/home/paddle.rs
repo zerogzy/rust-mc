@@ -5,7 +5,7 @@ use super::computer::{PLAIN, button, scaled};
 use super::inside;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
-use crate::guns::ui::Out;
+use crate::page::Out;
 
 const W: f32 = 200.0;
 const H: f32 = 100.0;

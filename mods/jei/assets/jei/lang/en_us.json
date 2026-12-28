@@ -1,6 +1,5 @@
 {
 "jei.crafting":"Crafting","jei.stonecutting":"Stonecutting","jei.smelting":"Smelting","jei.smoking":"Smoking","jei.blasting":"Blasting","jei.campfire":"Campfire Cooking","jei.compost":"Composting","jei.smelting_fuel":"Smelting Fuel","jei.smoking_fuel":"Smoking Fuel","jei.blasting_fuel":"Blasting Fuel","jei.anvil":"Anvil",
-  "jei.printing": "Weapon Printer",
 "jei.seconds":"%ss","jei.count":"Smelts %s items","jei.chance":"Chance: %s%%",
 "jei.show":"Show Recipes","jei.show_all":"Click to show all recipes","jei.delete":"Click to delete.","jei.transfer":"Move Items","jei.shapeless":"Shapeless Recipe",
 "jei.missing":"Missing Items","jei.full":"Inventory is too full.","jei.too_large":"Recipe is too large to craft in the 2x2 player crafting grid.",

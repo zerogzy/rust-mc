@@ -24,7 +24,9 @@ mod farming;
 pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
 mod edit_step;
+mod mob_step;
 pub use edit_step::{EditCx, EditStep, PlayerItems};
+pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
@@ -576,6 +578,8 @@ pub struct Hooks {
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
     payload_queue: payload::Queue,
+    /// 世界每刻末尾的处理器（pointblank-mod）。
+    level_ticks: Vec<LevelTickHandler>,
     /// 自己记着每个玩家的模组（兼容桥）。
     riders: Option<std::sync::Arc<dyn Riders>>,
 }
@@ -1024,6 +1028,8 @@ pub enum Cmd {
     Overlay(command::Text),
     /// 模组拿着能写的世界和玩家的物品栏自己做一批（effortless-mod design.md D4），用 [`Cmd::edit`] 建。玩家命令。
     Edit(EditStep),
+    /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
+    EditMobs(MobStep),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。

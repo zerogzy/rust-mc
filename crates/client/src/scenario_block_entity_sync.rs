@@ -304,7 +304,7 @@ fn 源码里没有() {
         ($($f:literal),*) => { [$(($f, include_str!($f))),*] };
     }
     for (name, text) in sources![
-        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs", "guns/printer.rs",
+        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs",
         "home/draw.rs", "home/mod.rs", "home/wires.rs", "home/computer.rs", "home/iecfg.rs", "home/mif.rs", "home/text.rs", "home/page.rs"
     ] {
         for (i, line) in text.lines().enumerate() {

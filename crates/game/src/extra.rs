@@ -1,30 +1,15 @@
-//! 模组给玩家加的格子（[`sim::hooks::SlotType`]）里的东西怎么用：枪的拔出收起、鞘翅、背着的背包。
+//! 模组给玩家加的格子（[`sim::hooks::SlotType`]）里的东西怎么用：鞘翅、背着的背包。
 
 use crate::inventory::{Inventory, Slot, Stack};
 use sim::hooks::SlotTable;
 use world::BlockId;
 
-/// 枪还在引擎里，放得进饰品栏的收在 [`old`]。它搬成模组时换成
-/// `Registrar::slot_items`，这里的几行跟着删。
 pub const BACK: &str = "curios:back";
 pub const BELT: &str = "curios:belt";
 
-fn old(slot: &str, id: BlockId) -> bool {
-    match slot {
-        BACK => gun(id).is_some(),
-        BELT => gun(id) == Some(true),
-        _ => false,
-    }
-}
-
-/// 是枪的话能不能放腰带。
-pub fn gun(id: BlockId) -> Option<bool> {
-    crate::guns::data::gun_of(id).map(|g| g.dual || g.pistol)
-}
-
 /// 第 `k` 格放不放得进 `id`；没有这一格是假。
 pub fn fits(t: &SlotTable, k: usize, id: BlockId) -> bool {
-    t.fits(k, id) || t.slots().get(k).is_some_and(|s| old(s.id.as_str(), id))
+    t.fits(k, id)
 }
 
 pub fn elytra(s: &Stack) -> bool {
@@ -32,38 +17,6 @@ pub fn elytra(s: &Stack) -> bool {
 }
 
 impl Inventory {
-    /// 手里的能不能和第 k 格的枪对调：那格有枪，或者空着而手里的放得进去（背上是鞘翅就不行）。
-    pub fn can_draw(&self, k: usize) -> bool {
-        match self.extra.slots.get(k) {
-            Some(Some(s)) => gun(s.id).is_some(),
-            Some(None) => self.selected_stack().is_some_and(|s| fits(self.extra.table(), k, s.id)),
-            None => false,
-        }
-    }
-
-    /// 手里的和第 k 格的枪对调：拔出来 / 收回去。手里是别的东西就先找个空的快捷格，没有就把它塞回背包。
-    /// 返回 false = 没地方放。
-    pub fn draw(&mut self, k: usize) -> bool {
-        let held = self.items[self.selected];
-        let armed = held.is_some_and(|s| gun(s.id).is_some() && fits(self.extra.table(), k, s.id));
-        if armed || held.is_none() {
-            std::mem::swap(&mut self.items[self.selected], &mut self.extra.slots[k]);
-            return true;
-        }
-        if self.extra.slots[k].is_none() {
-            return true;
-        }
-        if let Some(n) = (0..9).map(|i| (self.selected + i) % 9).find(|&i| self.items[i].is_none()) {
-            self.selected = n;
-        } else if let Some(n) = (9..36).find(|&i| self.items[i].is_none()) {
-            self.items.swap(self.selected, n);
-        } else {
-            return false;
-        }
-        self.items[self.selected] = self.extra.slots[k].take();
-        true
-    }
-
     /// 飞的时候用的那副鞘翅：额外的格子优先，坏了就看胸口那格。
     pub fn wings(&mut self) -> Option<&mut Slot> {
         let good = |s: &Slot| s.is_some_and(|s| elytra(&s) && !s.broken());

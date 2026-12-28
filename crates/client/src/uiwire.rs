@@ -56,10 +56,8 @@ impl App {
         } else if self.camera.game.sleep.is_some() && self.in_world {
             one("minecraft:in_bed_chat")
         } else if let Some(p) = &g.page {
-            use crate::guns::ui::Page::*;
+            use crate::page::Page::*;
             one(match p {
-                Parts(_) => "rust_mc:gun_parts",
-                Print(_) => "rust_mc:gun_printer",
                 Home(_) => "rust_mc:home",
                 Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
@@ -204,6 +202,15 @@ impl App {
             }
             ClientAction::Sound { category, name, pos, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
                 Some(c) => self.fx.sounds.play(c, &name, pos.map(|p| p.as_vec3()), volume, pitch),
+                None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
+            },
+            ClientAction::HoldSound { category, name, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
+                Some(c) => {
+                    // 编号避开引擎自己的（蜜蜂那几个是小数字）
+                    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+                    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one(&name) | 1 << 63;
+                    self.fx.sounds.hold(key, c, &name, None, volume, pitch);
+                }
                 None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
             },
             ClientAction::Swing => self.camera.hands.swing.start(),

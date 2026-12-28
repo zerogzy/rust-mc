@@ -310,9 +310,10 @@ impl Hands {
                 if self.scoping && ::game::wear::is_spyglass(id) {
                     return;
                 }
-                if crate::guns::view::is_solid(id) {
-                    let at = to_world * m * crate::guns::view::display(id, "firstperson_righthand", false);
-                    verts.solids.push(crate::blockitem::Solid { id, tag: 0, at, light });
+                if crate::modmodels::is_solid(id) {
+                    let stack = sim::item::Stack::new(id, 1);
+                    let at = to_world * m * crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::FirstPersonRightHand);
+                    verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
                 let Some(look) = self.paint(id) else { return };

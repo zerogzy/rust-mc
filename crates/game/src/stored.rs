@@ -16,9 +16,6 @@ pub struct Item {
     /// 烟花的配方（编号每次开游戏都重排，所以存内容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firework: Option<FireworkData>,
-    /// 枪和配件的样子（装了什么、几发子弹）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub gun: String,
     /// 门垫上的画（每格一位十六进制）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mat: String,
@@ -43,8 +40,6 @@ pub struct FireworkData {
 pub enum TagKind {
     /// 烟花、火药星的配方（`sim::item::firework`）。
     Firework,
-    /// 枪和配件的样子（`crate::guns::stack`）。
-    Gun,
     /// 门垫上的画（`sim::furniture::mat_image`）。
     Mat,
     /// 科技物品带的数据（`sim::tech::item_data`）。
@@ -57,7 +52,6 @@ pub fn kind(s: &sim::item::Stack) -> TagKind {
     let name = s.name();
     match name {
         "firework_rocket" | "firework_star" => TagKind::Firework,
-        _ if crate::guns::data::def(s.id).is_some() => TagKind::Gun,
         _ if name.ends_with("door_mat") => TagKind::Mat,
         _ if sim::tech::has_data(name) => TagKind::Tech,
         _ => TagKind::Number,

@@ -1,0 +1,18 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "category": "misc",
+ "key": {
+  "I": "minecraft:iron_ingot",
+  "P": "minecraft:glass_pane",
+  "X": "pointblank:processor"
+ },
+ "pattern": [
+  "III",
+  "PPX",
+  "III"
+ ],
+ "result": {
+  "id": "pointblank:printer"
+ },
+ "show_notification": true
+}

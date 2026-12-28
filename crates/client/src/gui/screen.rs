@@ -1596,7 +1596,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Print(_) | Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
+            Menu::Device(_) | Menu::Computer(_) | Menu::Paint(_) | Menu::Name(_) | Menu::Text(_) | Menu::Config(_) | Menu::Cc(..) | Menu::Mod(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {
@@ -1918,7 +1918,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     crate::grilling::lines(gui, s, &mut lines);
     crate::tavern::lines(gui, s, &mut lines);
     crate::home::lines(gui, s, &mut lines);
-    crate::guns::ui::lines(gui, s, &mut lines);
     armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {

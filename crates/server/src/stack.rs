@@ -3,7 +3,6 @@
 //! `Stack` 的 `title`、`comps`、`tag` 大多是本进程表里的编号，另一个进程的同一个编号是别的东西，所以这里写内容，
 //! 收到以后登记进自己的表、换成自己的编号。照原版 `ItemStack.STREAM_CODEC`：只写和默认不一样的，内容都放在组件里。
 
-use game::guns::stack as gun;
 use game::stored::{TagKind, kind};
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
@@ -23,15 +22,12 @@ const MAX_SLOTS: usize = 1024;
 const MAX_TEXT: usize = 1 << 18;
 /// 烟花最多几颗星、一颗星最多几种颜色。
 const MAX_BURSTS: usize = 256;
-/// 枪的配件最多套几层。
-const MAX_PARTS: usize = 16;
 
 struct Names {
     damage: Identifier,
     title: Identifier,
     patch: Identifier,
     firework: Identifier,
-    gun: Identifier,
     door_mat: Identifier,
     tech: Identifier,
     tag: Identifier,
@@ -45,7 +41,6 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
         title: of("title"),
         patch: of("patch"),
         firework: of("firework"),
-        gun: of("gun"),
         door_mat: of("door_mat"),
         tech: of("tech"),
         tag: of("tag"),
@@ -159,7 +154,6 @@ pub fn plain(s: &Stack) -> ItemStack {
     }
     match kind(s) {
         TagKind::Firework => put(out_, n.firework, |o| write_firework(o, firework(s.tag))),
-        TagKind::Gun => put(out_, n.gun, |o| o.write_utf_max(&gun::write(&gun::build(s)), MAX_TEXT)),
         TagKind::Mat => put(out_, n.door_mat, |o| o.write_byte_array(&furniture::mat_image(s.tag))),
         TagKind::Tech => put(out_, n.tech, |o| o.write_utf_max(&data_text(s.tag), MAX_TEXT)),
         TagKind::Number => put(out_, n.tag, |o| number(o, s.tag)),
@@ -243,7 +237,6 @@ fn one(i: &ItemStack, mut extra: Option<Extra>) -> Result<Stack, CodecError> {
             x if x == n.title => s.title = title_id(r.read_str(MAX_TEXT)?),
             x if x == n.patch => s.comps = components::try_load(r.read_str(MAX_TEXT)?).ok_or_else(|| bad("组件补丁读不懂"))?,
             x if x == n.firework && kind == TagKind::Firework => s.tag = firework_id(&read_firework(r)?),
-            x if x == n.gun && kind == TagKind::Gun => s.tag = read_gun(r.read_str(MAX_TEXT)?, s.id)?,
             x if x == n.door_mat && kind == TagKind::Mat => {
                 let image = r.read_byte_array_max(furniture::MAT_W * furniture::MAT_H)?;
                 if image.len() != furniture::MAT_W * furniture::MAT_H || image.iter().any(|c| *c as usize >= furniture::MAT_COLORS.len()) {
@@ -267,25 +260,6 @@ fn one(i: &ItemStack, mut extra: Option<Extra>) -> Result<Stack, CodecError> {
         }
     }
     Ok(s)
-}
-
-/// 枪的写法是一层套一层的括号，读的时候也是一层层进去，先看套得深不深，免得把栈用完。
-fn read_gun(text: &str, id: world::BlockId) -> Result<u32, CodecError> {
-    let mut depth = 0usize;
-    for c in text.bytes() {
-        match c {
-            b'{' => depth += 1,
-            b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        if depth > MAX_PARTS {
-            return Err(bad("枪的配件套得太深"));
-        }
-    }
-    // `gun::read` 给存档用，不认识的配件悄悄扔掉；一件一个括号，再写一次少了就是扔了东西
-    let pieces = |s: &str| s.matches('{').count();
-    let b = gun::read(text).filter(|b| b.id == id && pieces(&gun::write(b)) == pieces(text)).ok_or_else(|| bad("枪的样子读不懂"))?;
-    Ok(gun::tag(&b))
 }
 
 fn read_firework(r: &mut ByteReader) -> Result<Firework, CodecError> {
@@ -327,8 +301,6 @@ mod tests {
 
     fn samples() -> Vec<Stack> {
         let star = Burst { shape: 2, colors: vec![0xFF0000, 0x00FF00], fade: vec![0xFF], trail: true, twinkle: false };
-        let mut rifle = named("ak47");
-        gun::change(&mut rifle, |b| b.load(17));
         let mut image = vec![0; furniture::MAT_W * furniture::MAT_H];
         image[5] = 7;
         vec![
@@ -336,7 +308,6 @@ mod tests {
             Stack { damage: 300, title: title_id("老伙计"), ..named("diamond_pickaxe") },
             Stack { comps: components::load("{\"minecraft:max_stack_size\":7}"), ..named("stick") },
             Stack { tag: firework_id(&Firework { flight: 3, bursts: vec![star; 2] }), ..named("firework_rocket") },
-            rifle,
             Stack { tag: sim::tech::data_tag(&ItemData::Joules(1234)), ..named("energy_tablet") },
             Stack { tag: 41, ..named("filled_map") },
         ]

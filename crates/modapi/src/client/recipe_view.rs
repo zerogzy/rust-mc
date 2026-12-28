@@ -3,7 +3,7 @@
 //! 只有数据：哪一格放什么、画哪些箭头和火。坐标是这一条左上角起的界面像素。
 
 use crate::BookRecipe;
-use crate::{BlockId, Stack};
+use crate::{BlockId, Hooks, Registrar, Stack};
 
 /// 一格的用途（照 `RecipeIngredientRole`）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,5 +103,29 @@ impl Entry {
     pub fn key(&self, uid: &str) -> String {
         let l: Vec<String> = self.slots.iter().filter(|s| s.role != Role::Show).map(|s| s.items.first().map_or(String::new(), |i| format!("{}*{}", i.name(), i.count))).collect();
         if self.nth > 0 { format!("{uid}/{}#{}", l.join(","), self.nth) } else { format!("{uid}/{}", l.join(",")) }
+    }
+}
+
+type MakeCategory = Box<dyn Fn() -> Category + Send + Sync>;
+
+/// 模组登记的分类，按登记的先后。
+#[derive(Default)]
+pub struct RecipeCategories(Vec<MakeCategory>);
+
+impl RecipeCategories {
+    pub fn all(hooks: &Hooks) -> Vec<Category> {
+        hooks.ext::<Self>().map_or(Vec::new(), |c| c.0.iter().map(|f| f()).collect())
+    }
+}
+
+/// 给 [`Registrar`] 加上登记的方法（照 JEI `IModPlugin.registerCategories`、`registerRecipes`、`registerRecipeCatalysts`）。
+pub trait RecipeViewRegistrar {
+    /// 注册表装好以后才调 `f`。
+    fn register_recipe_category(&mut self, f: impl Fn() -> Category + Send + Sync + 'static);
+}
+
+impl RecipeViewRegistrar for Registrar<'_> {
+    fn register_recipe_category(&mut self, f: impl Fn() -> Category + Send + Sync + 'static) {
+        self.ext::<RecipeCategories>().0.push(Box::new(f));
     }
 }

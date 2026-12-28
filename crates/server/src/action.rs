@@ -11,7 +11,7 @@ use game::ui::Do;
 use game::Game;
 use game::access::EditWorld;
 use game::interact::Event;
-use game::step::Round;
+use game::Round;
 use glam::{DVec3, IVec3};
 use protocol::game::block::{ClientboundOpenCc, ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, ServerboundSignUpdate, SignTextSlot};
 use protocol::game::inventory::*;
@@ -38,7 +38,7 @@ pub struct Upstream {
     pub state_id: Option<i32>,
 }
 
-/// 有对应的包的写成包；没有的（老界面的、枪的……）返回 None。
+/// 有对应的包的写成包；没有的（老界面的……）返回 None。
 pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
     let item = |s: &Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s, lv));
     let act = |action| -> AnyPacket { Arc::new(ServerboundPlayerAction { action, pos: [0; 3], direction: Direction::Down, sequence: 0 }) };
@@ -188,7 +188,6 @@ impl Page {
             Menu::Name(_) => page(PageKind::Name),
             Menu::Text(_) => page(PageKind::Text),
             Menu::Config(_) => page(PageKind::Config),
-            Menu::Print(_) => page(PageKind::Print),
             Menu::Computer(_) => page(PageKind::Computer),
             Menu::Cc(_, id) => Arc::new(ClientboundOpenCc { pos, id, pocket }),
             _ => return None,
@@ -226,15 +225,12 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
             Do::Toggle(_) => open_at(p) || now.is_some_and(|q| matches!(q.menu, Menu::Computer(c) if game.lv.devices(c).contains(&p))),
             _ => open_at(p),
         }),
-        UiAct::GunPrint { pos, .. } => page_at(*pos),
         UiAct::Sign { pos, back, .. } => {
             now.is_some_and(|q| q.menu == Menu::Sign(*pos, *back)) && !game.lv.entities.get(pos).and_then(|b| b.sign.as_ref()).is_some_and(|s| s.waxed)
         }
         UiAct::Cc { id, .. } => now.is_some_and(|q| matches!(q.menu, Menu::Cc(_, open) if open == *id)),
         // 只动自己身上的，和模式有关的 `Game` 自己查
         UiAct::ClosePage
-        | UiAct::GunPart { .. }
-        | UiAct::GunPartQuick { .. }
         | UiAct::Projector { .. }
         | UiAct::PutBack
         | UiAct::CreativeCarried(_)

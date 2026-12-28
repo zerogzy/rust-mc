@@ -476,8 +476,8 @@ impl Interact {
             }
             // 世界选项的
             Action::ChangeDifficulty { .. } | Action::LockDifficulty { .. } | Action::SetGameRules { .. } => {}
-            // 容器和界面的归 `menu`，枪的归 `guns`，[`crate::Game::act`] 先拿走了
-            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Gun(_) | Action::Ui(_) => {}
+            // 容器和界面的归 `menu`，[`crate::Game::act`] 先拿走了
+            Action::ContainerClick { .. } | Action::ContainerClose { .. } | Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } | Action::ContainerSlotStateChanged { .. } | Action::SetCreativeModeSlot { .. } | Action::Ui(_) => {}
             Action::PickItemFromEntity { entity } => {
                 if self.point(entity, DVec3::ZERO, lv, b) {
                     self.pick_block(p, inv, w, lv);
@@ -2245,13 +2245,6 @@ impl crate::Game {
     }
 
     fn act_in_world(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
-        match a {
-            Action::Gun(a) => {
-                self.gun_act(a, w);
-                return Outcome::default();
-            }
-            _ => {}
-        }
         if let Action::Attack { entity: Pointed::Player(id) } = a {
             return self.attack_player(id, w);
         }
@@ -2308,7 +2301,7 @@ impl crate::Game {
     fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
         use sim::vitals::Effect;
         let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
-        let hit = rivals.hurt(id, w, &self.lv, &mut self.mobs, self.player.pos, damage, knock);
+        let hit = rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, knock);
         if hit
             && self.player.vitals.has(Effect::Hinder)
             && let Some(o) = self.others.iter_mut().find(|o| o.id == id)

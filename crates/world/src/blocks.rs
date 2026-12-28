@@ -426,8 +426,6 @@ fn load() -> Registry {
     let (branch_base, logs) = crate::branch::append(&mut blocks, &mut states, &mut shapes);
     // 没装的老模组（crate::old）不进表
     let legacy = crate::legacy::load();
-    let on = crate::old::on;
-    crate::farm::append(&mut blocks, &mut states, &mut shapes, &tags);
     let furniture = crate::furniture::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let food = crate::food::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
@@ -440,16 +438,6 @@ fn load() -> Registry {
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
-    }
-    for &(name, max_stack, ..) in crate::guns::ITEMS.iter().filter(|_| on("pointblank")) {
-        tabs[10].push(items.len() as u16);
-        extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
-    }
-    for (name, max_stack, tab) in crate::farm::PLACED {
-        let Some(b) = blocks.iter().position(|b| b.name == name) else { continue };
-        tabs[tab].push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: Some(b as u16), id: blocks[b].base, wall: None, hanging: false, class: "BlockItem", max_stack, durability: 0, food: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
     }
     for p in furniture {
         tabs[crate::furniture::TAB].push(items.len() as u16);

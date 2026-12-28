@@ -137,7 +137,9 @@ impl RecipeSource for Source {
     }
 
     fn categories(&self) -> Vec<Category> {
-        old_mods()
+        let mut all = old_mods();
+        all.extend(modapi::client::recipe_view::RecipeCategories::all(&crate::hooks::shared()));
+        all
     }
 
     fn count(&self, stock: &[Slot]) -> HashMap<BlockId, u32> {
@@ -153,7 +155,7 @@ fn stacks(ids: &[BlockId]) -> Vec<Stack> {
     ids.iter().map(|&i| Stack::new(i, 1)).collect()
 }
 
-/// 遗留：家具模组和武器打印机的分类。这两个模组搬走时搬过去（old-mods-off）。
+/// 遗留：家具模组的分类。它搬走时搬过去（old-mods-off）。
 /// 家具的尺寸、位置照它的 JEI 插件，底图用它自己的。
 fn old_mods() -> Vec<Category> {
     const A: &str = "minecraft:textures/furniture/gui/jei.png";
@@ -168,7 +170,7 @@ fn old_mods() -> Vec<Category> {
     let mut out = Vec::new();
     let mut add = |uid: &'static str, icon: &str, w: f32, h: f32, stations: &[&str], list: Vec<Entry>| {
         if let Some(icon) = Stack::named(icon, 1) {
-            let title = if uid == "printing" { "jei.printing".into() } else { format!("furniture.jei_category.{uid}") };
+            let title = format!("furniture.jei_category.{uid}");
             out.push(Category { uid, title, icon, flame: false, w, h, stations: named(stations), list });
         }
     };
@@ -244,15 +246,5 @@ fn old_mods() -> Vec<Category> {
     });
     add("workbench_constructing", "workbench", 118.0, 64.0, &["workbench"], list.collect());
 
-    let print = |p: &crate::guns::data::Print| {
-        let slot = |x, y, role, items| RecipeSlot { x, y, role, big: role == Role::Out, bare: false, items };
-        let need = p.need.iter().enumerate().map(|(i, (n, c))| {
-            let items = crate::guns::ui::choices(n).into_iter().map(|s| Stack { count: *c as u8, ..s }).collect();
-            slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, items)
-        });
-        let out = slot(95.0, 10.0, Role::Out, vec![Stack { count: p.count as u8, ..Stack::new(p.id, 1) }]);
-        plain(need.chain([out]).collect(), vec![Part::Arrow(61.0, 10.0)])
-    };
-    add("printing", "printer", 116.0, 36.0, &["printer"], crate::guns::data::data().prints.iter().map(print).collect());
     out
 }

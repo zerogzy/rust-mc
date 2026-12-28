@@ -14,7 +14,7 @@ use crate::gui::atlas::Rect;
 use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::tooltip;
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::inventory::{Inventory, Stack};
 use ::game::menu::{Port, UiAct};
 

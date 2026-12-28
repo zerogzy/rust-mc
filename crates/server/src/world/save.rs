@@ -19,7 +19,6 @@ pub use ::game::stored::{FireworkData, Item};
 use ::game::stored::{TagKind, kind};
 pub use players::{PlayerFile, UuidText};
 use ::game::Drops;
-use ::game::guns;
 use ::game::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
@@ -155,15 +154,14 @@ pub fn pack(s: Slot) -> Option<Item> {
         let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
         let f = is(TagKind::Firework).then(|| sim::item::firework(s.tag));
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let gun = if is(TagKind::Gun) { guns::stack::write(&guns::stack::build(&s)) } else { String::new() };
         let mat: String = if is(TagKind::Mat) { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
         let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
-        let tag = if f.is_some() || !gun.is_empty() || !mat.is_empty() || !tech.is_empty() {
+        let tag = if f.is_some() || !mat.is_empty() || !tech.is_empty() {
             0
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, gun, mat, tech, components: sim::components::save(s.comps) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, mat, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -183,7 +181,7 @@ fn tag_of(i: &Item) -> u32 {
     if !i.mat.is_empty() {
         return sim::furniture::mat_id(&i.mat.chars().filter_map(|c| Some(c.to_digit(16)? as u8)).collect::<Vec<_>>());
     }
-    guns::stack::read(&i.gun).map_or(i.tag, |b| guns::stack::tag(&b))
+    i.tag
 }
 
 /// 存档里的方块名 → 编号：完整 id 或旧名字（按别名找，design.md D5）。认不得的写一条警告，返回 None。

@@ -3,7 +3,9 @@
 //! 模型、动画、贴图放在模组自己的资源里；骨头怎么摆由模组算（[`geo::Pose`]、[`geo::Anim`]），
 //! 画的时候交给 [`WorldGraphics::geo_model`](super::render::WorldGraphics::geo_model)。用到才读。
 
-pub use geo::{Anim, AnimSet, Bone, Model, Pose};
+pub use geo::{Anim, AnimSet, Bone, Cube, Model, Pose, Vertex};
+/// 动画控制器（GeckoLib `AnimationController`）：一个模型几个一起跑。
+pub use geo::{Controller, Event, Loop, Play, Rigged, Stage, State, Transition, What};
 
 use std::sync::{Arc, OnceLock};
 

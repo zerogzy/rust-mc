@@ -25,12 +25,6 @@ pub enum UiAct {
     Home(Do),
     /// 写好的告示牌（ServerboundSignUpdatePacket）。
     Sign { pos: IVec3, back: bool, lines: [String; 4] },
-    /// 枪的工作台：点了一格配件，`path` = 装在哪件东西上，`at` = 那格现在装着哪一类；手上有就装，没有就拆。
-    GunPart { path: String, at: Option<String>, shift: bool },
-    /// 枪的工作台：Shift 点背包第几格的配件，直接装上。
-    GunPartQuick { from: usize, path: String },
-    /// 打印机做好一样，第几个配方。
-    GunPrint { pos: IVec3, recipe: usize },
     /// 投影仪的设置（沉浸原油的 MessageProjectorSync）。
     Projector { off: bool, settings: sim::tech::projector::Settings },
     /// 手上拿着的放回物品栏，放不下的丢出去。
@@ -233,7 +227,6 @@ impl Game {
             Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. } => {
                 let k = self.inv.selected;
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
-                self.long_gun();
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}
@@ -256,9 +249,6 @@ impl Game {
             }
             UiAct::ClosePage => {}
             UiAct::Sign { pos, back, lines } => edit(w, &mut self.lv, |e| e.write_sign(pos, back, lines)),
-            UiAct::GunPart { path, at, shift } => self.gun_part(&path, at.as_deref(), shift),
-            UiAct::GunPartQuick { from, path } => self.gun_part_quick(from, &path),
-            UiAct::GunPrint { pos, recipe } => self.gun_print(pos, recipe, w),
             UiAct::Projector { off, settings } => self.set_projector(off, settings),
             UiAct::PutBack => {
                 if let Some(s) = self.inv.carried.take() {

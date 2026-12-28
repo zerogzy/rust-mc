@@ -23,9 +23,6 @@ pub enum Menu {
     Dispenser(IVec3),
     Crafter(IVec3),
     Anvil(IVec3),
-    /// 鸡笼。
-    /// 武器打印机。
-    Print(IVec3),
     /// 告示牌（反面？）。
     Sign(IVec3, bool),
     /// 家具模组的机器：发电机、炉灶、冷冻室、微波炉、回收桶、工作站、邮筒（看那格是什么）。
@@ -48,7 +45,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Print(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Computer(p) | Menu::Paint(p) | Menu::Name(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -357,7 +354,6 @@ impl Edits<'_> {
             Kind::Dispenser | Kind::Dropper => Did::Open(Menu::Dispenser(p)),
             Kind::Crafter => Did::Open(Menu::Crafter(p)),
             Kind::Anvil => Did::Open(Menu::Anvil(p)),
-            Kind::Printer if r.block(id).name == "printer" => Did::Open(Menu::Print(p)),
             Kind::Sign => self.use_sign(p, id, h),
             Kind::Bed => {
                 let f = facing_of(id);

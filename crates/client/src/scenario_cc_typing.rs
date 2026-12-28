@@ -13,7 +13,7 @@ use winit::keyboard::KeyCode;
 
 use crate::camera::Controller;
 use crate::gui::Gui;
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::home::cc::CcPage;
 use crate::interact::EditWorld;
 use crate::scenario_net_screens::filled;

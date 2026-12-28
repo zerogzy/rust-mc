@@ -28,7 +28,6 @@ use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use crate::predict::blocks::Confirmed;
 use ::game::Action;
-use ::game::guns::GunAct;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
@@ -375,7 +374,7 @@ impl Local {
         }
     }
 
-    /// 两刻之间开了枪：声音和弹道当场发过来，不等下一刻。
+    /// 两刻之间模组办了事（开枪）：声音和表现当场发过来，不等下一刻。
     pub fn effects(&mut self, game: &mut Game, w: &impl EditWorld, to: &mut Replica) {
         if !self.remote {
             self.server.effects(game, None, w);
@@ -402,16 +401,26 @@ impl Local {
         }
     }
 
-    /// 枪的一个动作：单人当场办，联机时报给服务器（`pointblank:gun_act`），打没打中由它说。
-    pub fn gun(&mut self, a: GunAct, game: &mut Game, w: &mut impl EditWorld) {
-        if !self.remote {
-            game.act(Action::Gun(a), w);
+    /// 模组登记成"收到就处理"的消息（pointblank-mod）：单人当场办完、结果当场送回来，联机时现在就发出去。
+    pub fn payloads_at_once(&mut self, game: &mut Game, w: &mut impl EditWorld, to: &mut Replica) {
+        // 同进程的服务端自己从队列里取
+        if self.remote && self.beside.is_some() {
             return;
         }
-        if let GunAct::Hold { aiming, busy } = a {
-            game.hold_gun(aiming, busy);
+        let list = game.lv.hooks.take_payloads_at_once();
+        if list.is_empty() {
+            return;
         }
-        server::payloads::send_gun(self.connection.handle(), a);
+        for (kind, value) in list {
+            if self.remote {
+                server::payloads::send(self.connection.handle(), &game.lv.hooks, kind, value);
+            } else {
+                let me = game.cmd.me.name.clone();
+                game.payload(kind, &value, &me, w);
+            }
+        }
+        self.effects(game, w, to);
+        self.sync(game, to);
     }
 
     /// 展示框、落沙、展示实体这些。联机时世界在服务器上，把收到的放进影子，画面和准星从那里读。

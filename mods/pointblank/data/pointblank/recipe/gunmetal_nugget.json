@@ -1,0 +1,12 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "category": "misc",
+ "ingredients": [
+  "pointblank:gunmetal_ingot"
+ ],
+ "result": {
+  "count": 9,
+  "id": "pointblank:gunmetal_nugget"
+ },
+ "show_notification": true
+}
