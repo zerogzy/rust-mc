@@ -8,27 +8,28 @@
 
 use glam::IVec3;
 use sim::gamerules::Rule;
-use sim::level::{Level, View};
+use sim::level::{Level, View, roll};
 use sim::place::Edits;
-use std::cell::Cell;
+use sim::sweep::column_dice;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use world::blocks::flag;
 use world::growing::Growing;
 use world::{AIR, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE, reg};
 
-type Change = ([i32; 3], BlockId);
+pub(super) type Change = ([i32; 3], BlockId);
 
-fn id(name: &str) -> BlockId {
+pub(super) fn id(name: &str) -> BlockId {
     modtest::install_test_mods();
     world::id_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
-fn height() -> LevelHeight {
+pub(super) fn height() -> LevelHeight {
     LevelHeight::new(-64, 384).unwrap()
 }
 
 /// 数字属性；没有这个属性是 None。
-fn number(id: BlockId, prop: &str) -> Option<i32> {
+pub(super) fn number(id: BlockId, prop: &str) -> Option<i32> {
     reg().get(id, prop)?.parse().ok()
 }
 
@@ -40,16 +41,16 @@ fn ticks(id: BlockId) -> bool {
 
 /// 按列存的世界。
 #[derive(Clone)]
-struct Land {
-    columns: HashMap<(i32, i32), Column>,
+pub(super) struct Land {
+    pub(super) columns: HashMap<(i32, i32), Column>,
     /// 每一列哪些格子会随机变化，给快的那一边。
-    cells: HashMap<(i32, i32), Growing>,
+    pub(super) cells: HashMap<(i32, i32), Growing>,
     /// 每一列哪些区段里有，测试自己逐格看出来的，给慢的那一边。
     masks: HashMap<(i32, i32), u128>,
 }
 
 impl Land {
-    fn new(columns: HashMap<(i32, i32), Column>) -> Land {
+    pub(super) fn new(columns: HashMap<(i32, i32), Column>) -> Land {
         let keys: Vec<(i32, i32)> = columns.keys().copied().collect();
         let mut land = Land { columns, cells: HashMap::new(), masks: HashMap::new() };
         keys.into_iter().for_each(|k| land.look(k));
@@ -66,11 +67,11 @@ impl Land {
         self.masks.insert(key, mask);
     }
 
-    fn get(&self, p: IVec3) -> BlockId {
+    pub(super) fn get(&self, p: IVec3) -> BlockId {
         self.columns.get(&(p.x >> 4, p.z >> 4)).map_or(AIR, |c| c.get((p.x & 15) as usize, p.y, (p.z & 15) as usize))
     }
 
-    fn apply(&mut self, list: &[Change]) {
+    pub(super) fn apply(&mut self, list: &[Change]) {
         let mut changed = BTreeSet::new();
         for &([x, y, z], id) in list {
             let key = (x >> 4, z >> 4);
@@ -83,7 +84,7 @@ impl Land {
     }
 
     /// 全部格子里符合条件的有几个。
-    fn count(&self, f: impl Fn(i32, BlockId) -> bool) -> usize {
+    pub(super) fn count(&self, f: impl Fn(i32, BlockId) -> bool) -> usize {
         let ys = || height().ys().flat_map(|y| (0..256usize).map(move |i| (i & 15, y, i >> 4)));
         self.columns.values().map(|c| ys().filter(|&(x, y, z)| f(y, c.get(x, y, z))).count()).sum()
     }
@@ -98,9 +99,9 @@ impl Land {
 #[derive(Default)]
 struct Asked {
     /// 给出过几次每格一位的那份。
-    given: Cell<usize>,
+    given: AtomicUsize,
     /// 查过几次方块。
-    blocks: Cell<usize>,
+    blocks: AtomicUsize,
 }
 
 /// 看世界的两种办法：`bits` 给每格一位的那份，否则只能一格一格问。
@@ -112,7 +113,7 @@ struct Seen<'a> {
 
 impl View for Seen<'_> {
     fn block(&self, p: IVec3) -> BlockId {
-        self.asked.blocks.set(self.asked.blocks.get() + 1);
+        self.asked.blocks.fetch_add(1, Relaxed);
         self.land.get(p)
     }
     /// 到处都亮：草能蔓延、庄稼能长、冰雪能化。
@@ -131,7 +132,7 @@ impl View for Seen<'_> {
     }
     fn growing_cells(&self, cx: i32, cz: i32) -> Option<&Growing> {
         let c = self.land.cells.get(&(cx, cz)).filter(|_| self.bits)?;
-        self.asked.given.set(self.asked.given.get() + 1);
+        self.asked.given.fetch_add(1, Relaxed);
         Some(c)
     }
 }
@@ -144,14 +145,14 @@ fn tick(land: &Land, bits: bool, lv: &mut Level, asked: &Asked) -> Vec<Change> {
     e.finish()
 }
 
-fn level(seed: u64, speed: i32) -> Level {
+pub(super) fn level(seed: u64, speed: i32) -> Level {
     let mut lv = Level::new(seed);
     assert!(lv.game_rules.set(Rule::RANDOM_TICK_SPEED, speed));
     lv
 }
 
 /// 四列（x、z 各 −16..16），从最低一段到最高一段放着各种会随机变化的方块，中间隔着没有的段。
-fn varied() -> Land {
+pub(super) fn varied() -> Land {
     let [leaves, wet, wheat, snow, ice, cactus, lava, planks] =
         ["oak_leaves[distance=7,persistent=false]", "farmland[moisture=7]", "wheat", "snow", "ice", "cactus", "lava", "oak_planks"].map(id);
     let mut columns = HashMap::new();
@@ -236,10 +237,10 @@ fn compare(seed: u64, speed: i32, times: usize) -> (Land, Land, usize) {
         a.apply(&bits);
         b.apply(&cells);
     }
-    assert_eq!(fast.given.get(), times * a.columns.len(), "每刻每个加载了的列只拿一次每格一位的那份");
-    assert_eq!(slow.given.get(), 0);
+    assert_eq!(fast.given.load(Relaxed), times * a.columns.len(), "每刻每个加载了的列只拿一次每格一位的那份");
+    assert_eq!(slow.given.load(Relaxed), 0);
     // 别的都一样，只有跳过的那些不用查方块
-    let (few, many) = (fast.blocks.get(), slow.blocks.get());
+    let (few, many) = (fast.blocks.load(Relaxed), slow.blocks.load(Relaxed));
     assert!(few < many, "种子 {seed}：先看一位的查了 {few} 次方块，一格一格问的查了 {many} 次，没有跳过");
     for (key, c) in &a.columns {
         for y in height().ys() {
@@ -311,11 +312,12 @@ fn cells_changed_in_this_tick_are_seen() {
     assert_eq!(land.masks[&(0, 0)], height().mask(BASE, BASE), "前提：只有这一段要挑");
 
     // 照同样的随机数自己走一遍
-    let mut dice = Level::new(SEED);
+    let mut after = Level::new(SEED);
+    let mut dice = column_dice(after.sweep_base(), (0, 0));
     let mut order: Vec<[i32; 3]> = Vec::new();
     let (mut again, mut fresh, mut stopped, mut skipped) = (0, 0, 0, 0);
     for _ in 0..SPEED {
-        let r = dice.random();
+        let r = roll(&mut dice);
         let p = [(r & 15) as i32, BASE + (r >> 4 & 15) as i32, (r >> 8 & 15) as i32];
         if p[1] == ICE {
             // 第一次化成水，以后再挑到什么也不做
@@ -346,16 +348,16 @@ fn cells_changed_in_this_tick_are_seen() {
     assert!(again > 1000 && fresh > 0, "前提：改过的甘蔗又被挑到 {again} 次，这一刻才长出来的被挑到 {fresh} 次");
     assert!(stopped > 1000, "前提：这一刻里化成水的又被挑到 {stopped} 次");
     let want: Vec<Change> = order.iter().map(|p| (*p, if p[1] == ICE { water } else { aged[model[p]] })).collect();
-    let next = dice.random();
+    let next = after.random();
 
     let blocks = [true, false].map(|bits| {
         let mut lv = level(SEED, SPEED);
         let asked = Asked::default();
         let got = tick(&land, bits, &mut lv, &asked);
-        assert_eq!(asked.given.get(), bits as usize);
+        assert_eq!(asked.given.load(Relaxed), bits as usize);
         assert_eq!(got, want, "先看一位 = {bits}");
         assert_eq!(lv.random(), next, "先看一位 = {bits}：用掉的随机数");
-        asked.blocks.get()
+        asked.blocks.load(Relaxed)
     });
     // 该跳过的一格不落地跳过了：两边只差这些格子各查一次方块
     assert_eq!(blocks[1] - blocks[0], skipped, "先看一位的查了 {} 次方块，一格一格问的查了 {} 次", blocks[0], blocks[1]);
@@ -418,13 +420,15 @@ fn several_players_follow_the_definition() {
     });
     let land = Land::new(columns.collect());
 
-    let mut dice = Level::new(SEED);
+    let mut after = Level::new(SEED);
+    let base = after.sweep_base();
     let (mut want, mut quiet): (Vec<Change>, usize) = (Vec::new(), 0);
     for &(x, z) in &order {
         let was = want.len();
+        let mut dice = column_dice(base, (x, z));
         for y in layers {
             for _ in 0..3 {
-                let r = dice.random() as i32;
+                let r = roll(&mut dice) as i32;
                 let p = [x * 16 + (r & 15), (y & !15) + (r >> 4 & 15), z * 16 + (r >> 8 & 15)];
                 if p[1] == y && !want.iter().any(|w| w.0 == p) {
                     want.push((p, water));
@@ -434,7 +438,7 @@ fn several_players_follow_the_definition() {
         quiet += (want.len() == was) as usize;
     }
     assert!(want.len() > 5 && quiet > 20, "前提：化了 {} 格，{quiet} 列一格也没挑中", want.len());
-    let next = dice.random();
+    let next = after.random();
 
     let at: Vec<IVec3> = centers.iter().map(|&(x, z)| IVec3::new(x * 16 + 5, 64, z * 16 + 9)).collect();
     for bits in [true, false] {

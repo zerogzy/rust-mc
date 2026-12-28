@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 glam.workspace = true
 world = { path = "../world" }
+jobs.workspace = true
 levelgen = { path = "../levelgen" }
 modjar = { path = "../modjar" }
 profile.workspace = true

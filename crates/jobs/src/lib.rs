@@ -49,6 +49,20 @@ pub struct Pools {
     pub background_threads: usize,
 }
 
+impl Pools {
+    /// `fast` 池里几条线程一起做，一条线程一次做 `batch` 个，结果照 `items` 的先后。调用的线程等到全部做完。
+    pub fn fast_map<T: Sync, R: Send>(&self, items: &[T], batch: usize, work: impl Fn(&[T]) -> R + Sync) -> Vec<R> {
+        use rayon::prelude::*;
+        self.fast.install(|| items.par_chunks(batch).map(&work).collect())
+    }
+}
+
+/// `fast` 池正好 `threads` 条线程、都不绑核的一套，给测试比"和线程数无关"用。
+pub fn pools_of(threads: usize) -> Pools {
+    let pool = |n| rayon::ThreadPoolBuilder::new().num_threads(n).build().expect("创建线程池失败");
+    Pools { fast: pool(threads), background: pool(1), fast_threads: threads, background_threads: 1 }
+}
+
 pub fn build_pools(topo: &Topology) -> Pools {
     let fast_threads = topo.performance.len().saturating_sub(2).max(1);
     let (background_threads, bg_ids) = if topo.efficiency.is_empty() {

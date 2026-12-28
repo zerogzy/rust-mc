@@ -4245,6 +4245,7 @@ dependencies = [
  "assets",
  "glam",
  "incontrol",
+ "jobs",
  "levelgen",
  "modapi",
  "modjar",

@@ -20,8 +20,8 @@ use world::blocks::{fluid, flag, opposite, reg};
 use world::climate::Climate;
 use world::{AIR, BlockId, LevelHeight};
 
-/// 世界里现在是什么。
-pub trait View {
+/// 世界里现在是什么。几条线程会同时读（一刻里的并行段，openspec 变更 parallel-tick D2）。
+pub trait View: Sync {
     fn block(&self, p: IVec3) -> BlockId;
     /// (天空光, 方块光)。
     fn light(&self, _p: IVec3) -> [u8; 2] {
@@ -83,7 +83,7 @@ pub trait View {
     }
 }
 
-impl<F: Fn(IVec3) -> BlockId> View for F {
+impl<F: Fn(IVec3) -> BlockId + Sync> View for F {
     fn block(&self, p: IVec3) -> BlockId {
         self(p)
     }
@@ -91,11 +91,17 @@ impl<F: Fn(IVec3) -> BlockId> View for F {
 
 /// [`Level::random`] 走一步。
 #[inline]
-pub(crate) fn roll(dice: &mut u64) -> u32 {
+pub fn roll(dice: &mut u64) -> u32 {
     *dice ^= *dice << 13;
     *dice ^= *dice >> 7;
     *dice ^= *dice << 17;
     (*dice >> 32) as u32
+}
+
+/// 照 [`roll`] 掷一个 0..n。
+#[inline]
+pub(crate) fn roll_int(dice: &mut u64, n: i32) -> i32 {
+    if n <= 1 { 0 } else { (roll(dice) as u64 * n as u64 >> 32) as i32 }
 }
 
 /// 方块按行为分的类。每种方块开机时算一次，运行时查表。
@@ -631,6 +637,8 @@ pub struct Level {
     pub clock_rate: f64,
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 看世界时分给几条线程（openspec 变更 parallel-tick）。None = 都在走刻的这条线程上，结果一样。
+    pub threads: Option<crate::sweep::Threads>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
     pub census: Vec<u32>,
     /// 处理器用的随机数，和 `rng` 分开（design.md D12；不存档）。
@@ -775,6 +783,7 @@ impl Level {
             clock_rate: 1.0,
             hooks: crate::hooks::Hooks::shared_empty(),
             census: Vec::new(),
+            threads: None,
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             later: Vec::new(),
@@ -855,7 +864,7 @@ impl Level {
         roll(&mut self.rng)
     }
 
-    /// 随机数现在的状态：先照它试着往下掷（[`roll`]），掷出来的用得上再记回来。
+    /// 随机数现在的状态：走一趟时每列换上自己的（[`crate::place::Edits::sweep`]），走完换回来。
     pub(crate) fn dice(&mut self) -> &mut u64 {
         &mut self.rng
     }
@@ -866,7 +875,7 @@ impl Level {
 
     /// 0..n。
     pub fn int(&mut self, n: i32) -> i32 {
-        if n <= 1 { 0 } else { (self.random() as u64 * n as u64 >> 32) as i32 }
+        roll_int(&mut self.rng, n)
     }
 
     /// 天黑了多少（Level.getSkyDarken）。
