@@ -215,7 +215,28 @@ game_packet! {
         rockets: i32 = VAR_INT,
         /// 躺在哪张床上（床头），照实体数据的 `SLEEPING_POS_ID`。
         bed: Option<BlockPos> = optional(BLOCK_POS),
+        /// 坐在哪把椅子上；原版的椅子是实体，走 `set_passengers`。骑着生物的不在这里。
+        seat: Option<PlayerSeat> = optional(player_seat()),
     }
+}
+
+/// 模组的座位。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerSeat {
+    /// 屁股在哪。
+    pub at: Vec3,
+    /// 脸朝哪，往两边转有限；None = 随便转。
+    pub yaw: Option<f32>,
+}
+
+fn player_seat() -> impl StreamCodec<Value = PlayerSeat> {
+    of(
+        |o, v: &PlayerSeat| {
+            VEC3.encode(o, &v.at)?;
+            optional(FLOAT).encode(o, &v.yaw)
+        },
+        |i| Ok(PlayerSeat { at: VEC3.decode(i)?, yaw: optional(FLOAT).decode(i)? }),
+    )
 }
 
 /// 身上的一种效果。
@@ -697,8 +718,10 @@ pub(super) fn samples() -> Vec<Sample> {
             walking_speed: 0.1,
         }),
         s2c(ClientboundSetHeldSlot { slot: 8 }),
-        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true, rockets: 2, bed: Some([-30_000_000, -64, 29_999_999]) }),
-        s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None }),
+        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true, rockets: 2, bed: Some([-30_000_000, -64, 29_999_999]), seat: None }),
+        s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None, seat: Some(PlayerSeat { at: [-0.5, 64.6, 1e7], yaw: Some(-90.0) }) }),
+        s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None, seat: Some(PlayerSeat { at: [0.5, -63.5, 0.5], yaw: None }) }),
+        s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None, seat: None }),
         s2c(ClientboundPlayerEffects {
             effects: vec![
                 PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true },

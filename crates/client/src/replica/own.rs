@@ -4,7 +4,8 @@
 //! 单人的 `Game::player` 就是权威的那一个，这里只取死亡、重生这些事件；连着别人的服务器时 `Game` 是影子，
 //! 收到的由 [`Own::apply`] 写进影子的 `player`，界面照旧读它。
 
-use glam::IVec3;
+use game::body::Seat;
+use glam::{DVec3, IVec3};
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
@@ -99,6 +100,13 @@ impl Own {
     /// 躺在哪张床上。
     pub fn bed(&self) -> Option<IVec3> {
         self.body.as_ref()?.bed.map(IVec3::from_array)
+    }
+
+    /// 坐在哪把椅子上。椅子还在不在、什么时候起来都由服务端看，这边只照着坐：哪一格、是不是实体用不着知道。
+    pub fn seat(&self) -> Option<Seat> {
+        let s = self.body.as_ref()?.seat.as_ref()?;
+        let at = DVec3::from_array(s.at);
+        Some(Seat { pos: at.floor().as_ivec3(), at, yaw: s.yaw, entity: None })
     }
 
     /// 滑翔时有几枚烟花推着。

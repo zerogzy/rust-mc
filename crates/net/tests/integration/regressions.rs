@@ -31,6 +31,45 @@ fn quic_rtt_is_there_at_once() {
     }
 }
 
+/// 握手的第一个包连丢两次，还能在默认的 3 秒时限里连上。原来第二次重发正好在 3 秒，丢包的线路上偶尔连不上。
+#[test]
+fn quic_connects_after_two_lost_flights() {
+    let l = listen(server_config());
+    let server = l.quic_addr().unwrap();
+    let line = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = line.local_addr().unwrap().port();
+    line.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = stop.clone();
+    let relay = std::thread::spawn(move || {
+        let (mut buf, mut client, mut last, mut flights) = (vec![0; 65536], None, None::<Instant>, 0);
+        while !done.load(std::sync::atomic::Ordering::Relaxed) {
+            let Ok((n, from)) = line.recv_from(&mut buf) else { continue };
+            if from == server {
+                let _ = line.send_to(&buf[..n], client.expect("客户端先发"));
+                continue;
+            }
+            client = Some(from);
+            // 隔了 100 毫秒以上的算又发了一次
+            if last.is_none_or(|t| t.elapsed() > Duration::from_millis(100)) {
+                flights += 1;
+            }
+            last = Some(Instant::now());
+            if flights > 2 {
+                let _ = line.send_to(&buf[..n], server);
+            }
+        }
+        flights
+    });
+    let c = client_config();
+    assert_eq!(c.quic_timeout, Duration::from_secs(3), "前提：默认的时限");
+    let client = connect_to(vec![target(Scheme::Quic, port)], c);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let flights = relay.join().unwrap();
+    assert!(client.is_ok(), "没连上，发了 {flights} 次");
+    assert!(flights > 2, "前提：前两次都丢了，发了 {flights} 次");
+}
+
 /// 要关的时候网断了：原因是自己给的，不是超时。空闲超时比关闭时限短才看得出来。
 #[test]
 fn closing_on_a_dead_line_is_local() {
