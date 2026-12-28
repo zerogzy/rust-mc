@@ -44,3 +44,5 @@ cc_system_devices = { path = "../../mods/cc_system_devices" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }
+modjar = { workspace = true }
+serde_json = { workspace = true }
