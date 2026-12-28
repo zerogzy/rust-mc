@@ -181,6 +181,13 @@ pub fn pick(dir: &Path, only: Option<&[&str]>) -> Result<(Jars, Vec<Choice>), St
             on.into_iter().map(From::Engine).chain(files).map(Choice::new).collect()
         }
     };
+    if only.is_some() {
+        // 按目录挑的，扫的时候已经比过；这里每个是单独找来的，可能一个在目录里、一个在可执行程序旁边
+        let files: Vec<&ModFile> = mods.iter().filter_map(|m: &Choice| if let From::File(f) = &m.from { Some(f) } else { None }).collect();
+        if let Some((f, id)) = files::mismatched(&files) {
+            return Err(format!("--mods 里的模组 {}：{} 和 {id} 的模组文件不是同一次编译出来的", f.id, f.path.display()));
+        }
+    }
     mods.sort_by(|a, b| (rank(&a.id), &a.id).cmp(&(rank(&b.id), &b.id)));
     mods.dedup_by(|a, b| a.id == b.id);
     for m in &mods {
@@ -206,7 +213,7 @@ fn find(dir: &Path, id: &str) -> Result<Choice, String> {
     if let Some(p) = linked(id) {
         return Ok(Choice::new(From::Linked(p)));
     }
-    if let Some(f) = files::scan(dir).into_iter().find(|f| f.id == id) {
+    if let Some(f) = files::list(dir).into_iter().find(|f| f.id == id) {
         return Ok(Choice::new(From::File(f)));
     }
     let beside = beside_exe(id);

@@ -36,8 +36,8 @@ pub fn read(path: &Path) -> Result<ModFile, String> {
     Ok(ModFile { path: path.to_owned(), id, deps: list("deps"), build: value("build").to_owned(), links })
 }
 
-/// 目录里全部能用的模组文件，按文件名。不能用的写一条警告，不算。
-pub fn scan(dir: &Path) -> Vec<ModFile> {
+/// 目录里给这份引擎编的模组文件，按文件名。别的写一条警告，不算。连着的模组文件对不对得上还没比（[`mismatched`]）。
+pub fn list(dir: &Path) -> Vec<ModFile> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXT))).collect();
     paths.sort();
@@ -51,20 +51,27 @@ pub fn scan(dir: &Path) -> Vec<ModFile> {
             Err(e) => skip(&p, &e),
         }
     }
-    drop_mismatched(&mut out);
     out
 }
 
-/// 去掉连着的模组文件不是同一次编译的。连着的不在这里时留着，由查依赖的去报错。
-pub fn drop_mismatched(files: &mut Vec<ModFile>) {
-    let builds: Vec<(String, String)> = files.iter().map(|f| (f.id.clone(), f.build.clone())).collect();
-    files.retain(|f| {
-        let bad = f.links.iter().find(|(id, want)| builds.iter().any(|(i, b)| i == id && b != want));
-        if let Some((id, _)) = bad {
-            skip(&f.path, &format!("它和 {id}.{EXT} 不是同一次编译出来的，两个都换成和游戏同一版的"));
-        }
-        bad.is_none()
-    });
+/// 目录里全部能用的模组文件，按文件名。不能用的写一条警告，不算。
+pub fn scan(dir: &Path) -> Vec<ModFile> {
+    let mut out = list(dir);
+    // 去掉一个以后再看，连着它的由查依赖的去报错
+    while let Some((f, id)) = mismatched(&out.iter().collect::<Vec<_>>()) {
+        skip(&f.path, &format!("它和 {id}.{EXT} 不是同一次编译出来的，两个都换成和游戏同一版的"));
+        let path = f.path.clone();
+        out.retain(|o| o.path != path);
+    }
+    out
+}
+
+/// `files` 里连着的模组文件不是同一次编译的：第一个这样的，和它连着的那个的 id。连着的不在这里时不算，由查依赖的去报错。
+pub fn mismatched<'a>(files: &[&'a ModFile]) -> Option<(&'a ModFile, &'a str)> {
+    files.iter().find_map(|f| {
+        let bad = f.links.iter().find(|(id, want)| files.iter().any(|o| o.id == *id && o.build != *want))?;
+        Some((*f, bad.0.as_str()))
+    })
 }
 
 fn skip(p: &Path, why: &str) {

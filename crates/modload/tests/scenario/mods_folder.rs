@@ -240,6 +240,18 @@ fn 不在列表里的模组文件也能点名() {
     assert!(e.contains("rmc_test_nowhere"), "{e}");
 }
 
+// mod-loading / 模组文件要和游戏同一次编译 / 连着的模组文件是别的版本的（带 `--mods` 时不启动）
+#[test]
+fn 点名的模组文件也要是同一次编译的() {
+    let t = Temp::new();
+    t.write("base.dll", &dll_of(ENGINE, "rmc_test_base", "", "new", ""));
+    t.write("top.dll", &dll_of(ENGINE, "rmc_test_top", "rmc_test_base", "1", "rmc_test_base:old"));
+    let e = refused(&t.0, Some(&["rmc_test_top", "rmc_test_base"]));
+    assert!(e.contains("rmc_test_top") && e.contains("rmc_test_base") && e.contains("同一次编译"), "{e}");
+    t.write("top.dll", &dll_of(ENGINE, "rmc_test_top", "rmc_test_base", "1", "rmc_test_base:new"));
+    assert_eq!(picked(&t.0, Some(&["rmc_test_top", "rmc_test_base"])), ["rmc_test_base", "rmc_test_top"]);
+}
+
 // ---------------- 少了依赖时写明补什么 ----------------
 
 // mod-loading / 少了依赖时写明补什么 / 目录里少一个
