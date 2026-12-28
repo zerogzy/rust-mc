@@ -9,6 +9,23 @@ use glam::{DVec3, IVec3};
 use sim::collide::BlockHit;
 use sim::mob::{Kind, flag};
 
+/// `--ui-test` 写的是不是这里的视图：`farm` 是空串，`farm:<什么>` 是冒号后面的。
+pub(crate) fn view(mode: &str) -> Option<&str> {
+    match mode.strip_prefix("farm")? {
+        "" => Some(""),
+        rest => rest.strip_prefix(':'),
+    }
+}
+
+#[test]
+fn only_its_own_views() {
+    assert_eq!((view("farm"), view("farm:cage")), (Some(""), Some("cage")));
+    // 别的模组的视图要落到「交给那个模组自己摆」那一支
+    for other in ["farmersdelight:scene", "farmersdelight:pot", "farmers_dislikes:x", "curio"] {
+        assert_eq!(view(other), None, "{other}");
+    }
+}
+
 impl crate::App {
     pub(crate) fn farm_scene(&mut self, what: &str) {
         let r = world::blocks::reg();

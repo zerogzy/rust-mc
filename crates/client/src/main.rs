@@ -1429,7 +1429,8 @@ impl App {
                     }
                 }
                 // 农夫琐事2（要带 --mods farmers_dislikes）：farm 方块、动物各摆一份，farm:cage 打开鸡笼。
-                m if m.starts_with("farm") => self.farm_scene(m.split_once(':').map_or("", |x| x.1)),
+                // 只认这两种写法：`farmersdelight:…` 是另一个模组自己的视图。
+                m if farm_play::view(m).is_some() => self.farm_scene(farm_play::view(m).unwrap_or_default()),
                 // 饰品栏：curio:gui、creative、hud、back（背枪挂枪）、wings、side。
                 m if m.starts_with("curio") => self.curio_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 脚前挖一个很深的坑，停在地面下 N 格看坑壁上的矿（ores:N，要配 --earth）。
