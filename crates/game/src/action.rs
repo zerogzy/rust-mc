@@ -56,8 +56,6 @@ pub enum Action {
     LockDifficulty { locked: bool },
     /// ServerboundSetGameRulePacket：没有 2 级权限时不理。
     SetGameRules { entries: Vec<(Rule, i32)> },
-    /// 枪（openspec 变更 game-mods D2）。原版没有，照 Point Blank 自己的包分。
-    Gun(crate::guns::GunAct),
     /// 还没有逐个设计包的老界面。
     Ui(UiAct),
 }

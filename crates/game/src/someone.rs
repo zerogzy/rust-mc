@@ -45,9 +45,7 @@ pub struct Someone {
     pub menu: crate::menu::Container,
     pub menu_id: i32,
     pub ui_out: Vec<crate::menu::UiOut>,
-    pub who: String,
     pub shows: Vec<crate::Show>,
-    pub arms: crate::guns::Arms,
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
@@ -71,7 +69,7 @@ impl Someone {
         Self {
             id: PLAYER,
             present: true,
-            player: Player::new(glam::DVec3::ZERO, mode),
+            player: Player::new(glam::DVec3::ZERO, mode).named(me.name.clone()),
             inv: Default::default(),
             spawned: false,
             settle: false,
@@ -93,9 +91,7 @@ impl Someone {
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
             ui_out: Vec::new(),
-            who: me.name.clone(),
             shows: Vec::new(),
-            arms: Default::default(),
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
@@ -140,9 +136,7 @@ impl Game {
             menu,
             menu_id,
             ui_out,
-            who,
             shows,
-            arms,
             gear,
             charge,
             client,
@@ -180,10 +174,7 @@ impl Game {
         swap(&mut self.menu, menu);
         swap(&mut self.menu_id, menu_id);
         swap(&mut self.ui_out, ui_out);
-        swap(&mut self.who, who);
         swap(&mut self.shows, shows);
-        swap(&mut self.arms, arms);
-        self.arms.keep_numbering(arms);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
@@ -222,6 +213,13 @@ impl Game {
             return self.present.then_some(&self.player);
         }
         self.others.iter().find(|o| o.present && o.id == id).map(|o| &o.player)
+    }
+
+    /// 在场的人身上附件变了的（编号，变了什么），取走。
+    pub fn take_attachment_changes(&mut self) -> Vec<(u32, sim::attach::Changes)> {
+        let me = self.present.then_some((self.id, &mut self.player));
+        let all = me.into_iter().chain(self.others.iter_mut().filter(|o| o.present).map(|o| (o.id, &mut o.player)));
+        all.map(|(id, p)| (id, p.attachments.take_changes())).filter(|(_, c)| !c.is_empty()).collect()
     }
 
     pub(crate) fn body_of_mut(&mut self, id: u32) -> Option<&mut Player> {

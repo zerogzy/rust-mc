@@ -55,7 +55,7 @@ pub trait RecipeSource {
     fn special(&self) -> Vec<(&'static BookRecipe, Vec<Stack>)>;
     /// 铁砧修东西：左边、右边能放的、结果。
     fn anvil(&self) -> Vec<(Stack, Vec<Stack>, Stack)>;
-    /// 现成的分类，排在最后。还在引擎里的老模组（家具、武器打印机）的在这里，它们搬走时改成自己登记。
+    /// 现成的分类，排在最后。还在引擎里的老模组（家具）的在前，后面是模组登记的（[`RecipeCategories`](super::recipe_view::RecipeCategories)）。
     fn categories(&self) -> Vec<Category>;
     /// 手上的东西各有几个；带附加数据、不能拿去合成的不算。
     fn count(&self, stock: &[Slot]) -> HashMap<BlockId, u32>;

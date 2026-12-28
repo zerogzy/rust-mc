@@ -62,24 +62,6 @@ impl Mobs {
             self.out.cry(pos, "entity.cow.milk", 1.0, 1.0);
             return Used::Trade("milk_bucket");
         }
-        // 屠宰工艺 ButcherKnifeItem：能剪的先剪，再一刀宰了，掉 butcher_knife/<动物> 那张表
-        if h == "butcher_knife"
-            && let Some(t) = crate::food::bc::knife_table(spec.name)
-        {
-            let m = &mut self.list[i];
-            if kind == Kind::Sheep && !baby && !m.has(flag::SHEARED) {
-                m.set(flag::SHEARED | flag::KEEP, true);
-                let wool = format!("{}_wool", DYES[m.color as usize & 15]);
-                self.out.cry(pos, "entity.sheep.shear", 1.0, 1.0);
-                let n = 1 + (r * 3.0) as u32;
-                self.out.drop(pos + DVec3::Y, &wool, n);
-            }
-            self.out.cry(pos, "entity.player.attack.sweep", 1.0, 1.0);
-            self.butcher = Some(t);
-            self.hurt(&get, i, 99999.0, env.who, None, 0.0);
-            self.butcher = None;
-            return Used::Done;
-        }
         let m = &mut self.list[i];
         let out = &mut self.out;
         match kind {

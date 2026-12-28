@@ -100,7 +100,7 @@ impl Cause {
             Cause::Magic => "magic",
             Cause::Wall => "flyIntoWall",
             Cause::Firework => "fireworks",
-            Cause::Fan => "ceiling_fan",
+            Cause::Fan => "refurbished_furniture.ceiling_fan",
             Cause::WallSlide => "parcool.wall_slide",
             Cause::Mob(_) => "mob",
             Cause::StoveBurn => "farmersdelight.stove",
@@ -268,16 +268,6 @@ pub enum Effect {
     ShriekAttack,
     /// 原版：缓慢（ADD_MULTIPLIED_TOTAL 每级 −15%）。
     Slowness,
-    /// 屠宰工艺：血污（BloodSplatteredEffect，身上往下滴血）。
-    BloodSplatter,
-    /// 屠宰工艺：恶臭（PungentReekEffect，吃不下东西，硬吃就反胃）。
-    PungentReek,
-    /// 屠宰工艺：血迹（BloodTrailEffect，脚下一路滴血）。
-    BloodTrail,
-    /// 屠宰工艺：手污（DirtyHandsEffect，吃完东西随机中毒 / 缓慢 / 饥饿）。
-    DirtyHands,
-    /// 屠宰工艺：嗜血（只有动物会得：怪物戴着它的头套时；游戏里没有怪物，不会出现）。
-    BloodLust,
     /// 原版：虚弱，近战每级 −4。
     Weakness,
     /// 原版：隐身，生物不画、不出现在定位栏上（玩家自己身上还照样画）。
@@ -288,7 +278,7 @@ pub enum Effect {
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 58] = [
+    pub const ALL: [(Effect, &'static str); 53] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -340,11 +330,6 @@ impl Effect {
         (Effect::Zenith, "zenith"),
         (Effect::ShriekAttack, "shriek_attack"),
         (Effect::Slowness, "slowness"),
-        (Effect::BloodSplatter, "blood_splatter"),
-        (Effect::PungentReek, "pungent_reek"),
-        (Effect::BloodTrail, "blood_trail"),
-        (Effect::DirtyHands, "dirty_hands"),
-        (Effect::BloodLust, "blood_lust"),
         (Effect::Weakness, "weakness"),
         (Effect::Invisibility, "invisibility"),
     ];
@@ -372,7 +357,6 @@ impl Effect {
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "grilling/",
             SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "tavern/",
-            BloodSplatter | PungentReek | BloodTrail | DirtyHands | BloodLust => "butcher/",
             _ => "",
         };
         format!("{ns}mob_effect/{}", self.name())
@@ -390,7 +374,6 @@ impl Effect {
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "kaleidoscope_grilling",
             SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "kaleidoscope_tavern",
-            BloodSplatter | PungentReek | BloodTrail | DirtyHands | BloodLust => "butchercraft",
             _ => "minecraft",
         };
         format!("effect.{ns}.{}", self.name())
@@ -411,11 +394,6 @@ impl Effect {
                 | Effect::MiningFatigue
                 | Effect::HeavyMetalPoisoning
                 | Effect::Slowness
-                | Effect::BloodSplatter
-                | Effect::PungentReek
-                | Effect::BloodTrail
-                | Effect::DirtyHands
-                | Effect::BloodLust
                 | Effect::Weakness
         )
     }
@@ -506,15 +484,6 @@ pub fn food(name: &str) -> Option<Food> {
         // 农夫乐事
         "milk_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(1, 0.2) },
         "fried_egg" => f(4, 0.4),
-        // 重制版家具
-        "bread_slice" => f(1, 0.2),
-        "toast" => f(1, 0.3),
-        "sweet_berry_jam_toast" | "glow_berry_jam_toast" => f(6, 0.6),
-        "cheese" => f(2, 0.6),
-        "cheese_sandwich" => f(6, 0.5),
-        "cheese_toastie" => f(6, 0.7),
-        "vegetable_pizza_slice" => f(5, 0.8),
-        "meatlovers_pizza_slice" => f(8, 0.8),
         "golden_apple" => Food { always: true, effects: &[(Effect::Regeneration, 100, 1, 1.0), (Effect::Absorption, 2400, 0, 1.0)], ..f(4, 1.2) },
         "poisonous_potato" => Food { effects: &[(Effect::Poison, 100, 0, 0.6)], ..f(2, 0.3) },
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },
@@ -931,7 +900,7 @@ impl Player {
     fn die(&mut self, cause: Cause) {
         // CombatTracker：摔得高（> 5 格）时说从哪掉下来的
         let key = if cause != Cause::Fall || self.fall_distance <= 5.0 {
-            format!("{}death.attack.{}", if cause == Cause::Fan { "furniture." } else { "" }, cause.id())
+            format!("death.attack.{}", cause.id())
         } else {
             format!("death.fell.accident.{}", self.climbed.unwrap_or("generic"))
         };
@@ -962,14 +931,13 @@ impl Player {
             "hay_block" | "honey_block" => (d, 0.2, Cause::Fall),
             // BalloonBlock.fallOn：摔距清零
             "slime_block" | "powder_snow" | "balloon" => (d, 0.0, Cause::Fall),
-            _ if b.is("TrampolineBlock") => (d, 0.0, Cause::Fall),
             // 沉浸工程 CushionBlock.fallOn：摔落距离清零
             _ if b.is("IeCushionBlock") => (d, 0.0, Cause::Fall),
             // 农夫乐事的安全网：不摔伤，弹起来
             _ if b.is("FdSafetyNetBlock") => (d, 0.0, Cause::Fall),
             _ if b.is("BedBlock") => (d * 0.5, 1.0, Cause::Fall),
             _ if spike => (d + 2.5, 2.0, Cause::Stalagmite),
-            _ => (d, 1.0, Cause::Fall),
+            _ => (d, crate::behavior::of_state(id).map_or(1.0, |b| b.fall_damage(id)), Cause::Fall),
         };
         let k = k * m as f64;
         if b.name == "honey_block" {

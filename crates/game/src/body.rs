@@ -302,7 +302,7 @@ impl Game {
         let previous_mode = self.player.previous_mode;
         let attrs = self.player.vitals.attrs.after_death();
         let xp = std::mem::take(&mut self.player.xp);
-        self.player = Player::new(at, self.player.mode);
+        self.player = Player::new(at, self.player.mode).named(std::mem::take(&mut self.player.name));
         self.player.previous_mode = previous_mode;
         self.player.attachments = keep;
         self.player.vitals.attrs = attrs;
@@ -357,7 +357,7 @@ impl Game {
         }
         use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let there = matches!(kind(get(s.pos)), Kind::Chair | Kind::Stool | Kind::Sofa | Kind::Toilet | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash);
+        let there = matches!(kind(get(s.pos)), Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash) || sim::behavior::of_state(get(s.pos)).is_some_and(|b| b.is_seat(get(s.pos)));
         if there && !shift && self.player.alive() && self.sleep.is_none() && self.ride.is_none() {
             return;
         }
@@ -367,7 +367,7 @@ impl Game {
         }
         let front = sim::place::from_yaw(s.yaw.unwrap_or(self.player.y_rot));
         let fits = |p: DVec3| sim::collide::no_collision(w, &sim::Aabb::at_feet(p, 0.6, 1.8), Default::default());
-        let out = sim::furniture::stand_up(&get, s.pos, front, &fits);
+        let out = sim::place::stand_up(&get, s.pos, front, &fits);
         self.player.pos = out.unwrap_or(s.pos.as_dvec3() + DVec3::new(0.5, 1.01, 0.5));
         self.player.old_pos = self.player.pos;
     }

@@ -34,7 +34,6 @@ PREFIX = {
 # 原模组 jar：(找 jar 的式样, 命名空间)。命名空间以 jar 里 neoforge.mods.toml 的第一个 modId 为准（下面会核对）。
 JARS = [
     (f"{MODDIR}/*refurbished_furniture-neoforge-1.21.1-*.jar", "refurbished_furniture"),
-    (f"{LIB}/pointblank/原始文件/pointblank-neoforge-1.21-*.jar", "pointblank"),
     (f"{LIB}/farmers_dislikes/原始文件/farmers_dislikes.jar", "farmers_dislikes"),
 ]
 

@@ -15,9 +15,7 @@ use world::blocks::reg;
 /// 喂狼用的骨头也会引它看过来。
 pub(super) fn tempting(m: &Mob, env: &Env) -> bool {
     env.seen
-        && (env.held.is_some_and(|h| m.kind.spec().food.contains(&h) || m.kind == Kind::Pig && h == "carrot_on_a_stick")
-            // 屠宰工艺 ClothingTemptGoal：穿着这种动物的头套，它就跟着走
-            || crate::food::bc::hood_for(m.kind.spec().name).is_some_and(|h| env.worn.contains(&Some(h))))
+        && env.held.is_some_and(|h| m.kind.spec().food.contains(&h) || m.kind == Kind::Pig && h == "carrot_on_a_stick")
 }
 
 impl Mobs {
@@ -441,22 +439,6 @@ impl Mobs {
                 if tame {
                     b_.owner = m.owner;
                     b_.health = kind.tame_hp();
-                }
-                if kind == Kind::Cow && m.kind == Kind::Cow && world::old::on("butchercraft") {
-                    // 屠宰工艺 breedEvent：小牛要 4 倍时间长大，爹妈 600 刻就能再配；两头的营养加起来 ≥ 2 生双胞胎
-                    let twin = self.list.last().unwrap().clone();
-                    self.list.last_mut().unwrap().age = -96000;
-                    self.list[j].age = 600;
-                    m.age = 600;
-                    let n = self.cow_care;
-                    if n + n >= 2.0 {
-                        self.cow_care = 0.9;
-                        let mut t = Mob { pos: m.pos, ..twin };
-                        t.age = -24000;
-                        self.add(t);
-                    } else {
-                        self.cow_care = n + n / 2.0;
-                    }
                 }
                 self.tell_exts(w.0, |x, h| x.born(h, m, j, child));
                 self.out.puff("heart", m, 7);

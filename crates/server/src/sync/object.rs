@@ -2,6 +2,7 @@
 //! （openspec 变更 world-objects-sync）。编号见 `sim::object`。
 
 use super::entity::{Class, Track, remove, wire};
+use super::flight::{self, Fly, Told};
 use super::interest::{self, Interest};
 use crate::stack;
 use game::Game;
@@ -21,9 +22,10 @@ use std::sync::Arc;
 use world::BlockId;
 use world::blocks::reg;
 
-/// 状态的两项：全部；倒下的树倒了多少（格子太多，只在出现时发一次）。
+/// 状态的几项：全部；倒下的树倒了多少（格子太多，只在出现时发一次）；速度和引线，有这一项的客户端自己走（`flight::put`）。
 pub const ALL: u8 = 0;
 pub const ANGLE: u8 = 1;
+pub const MOTION: u8 = 2;
 /// 一棵树最多多少格，读的时候防着乱写的数。
 const MAX_CELLS: usize = 1 << 17;
 
@@ -79,6 +81,11 @@ impl Thing {
             // 原版是方块实体，跟着区块走
             Thing::Moving(..) => interest::PLAYER,
         }
+    }
+
+    /// 是不是客户端自己走的。
+    fn flies(&self) -> bool {
+        matches!(self, Thing::Falling(_) | Thing::Tnt(_) | Thing::Thrown(_))
     }
 
     pub fn pos(&self) -> DVec3 {
@@ -215,6 +222,8 @@ pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
 struct Entry {
     at: Track,
     thing: Thing,
+    /// 客户端自己走的才有。
+    told: Option<Told>,
     stamp: u32,
 }
 
@@ -240,16 +249,27 @@ impl Seen {
             let id = wire(Class::Object, key);
             let pos = thing.pos();
             let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
+            // 让他自己走的：现在怎么动、对不对得上
+            let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
             let changed = match self.of.get_mut(&id) {
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
                     let v = value(ALL, thing.write(lv));
-                    self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, stamp });
-                    Some(v)
+                    let told = flies.map(|(m, kicks)| Told::new(&m, kicks));
+                    self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, told, stamp });
+                    let mut list = vec![v];
+                    list.extend(flies.map(|(m, ..)| flight::put(MOTION, &m)));
+                    list
                 }
                 Some(e) => {
                     e.stamp = stamp;
-                    e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
+                    if let (Some((m, kicks)), Some(told)) = (flies, &mut e.told) {
+                        told.follow(&mut e.at, id, &m, kicks, MOTION, to);
+                        // 引线、飞了几刻他自己数，数错了上面已经说了
+                        e.thing.set_motion(m);
+                    } else {
+                        e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
+                    }
                     let v = (!e.thing.same(&thing)).then(|| match &thing {
                         Thing::Timber(t) => {
                             let mut o = FriendlyByteBuf::new();
@@ -259,11 +279,11 @@ impl Seen {
                         t => value(ALL, t.write(lv)),
                     });
                     e.thing = thing;
-                    v
+                    v.into_iter().collect()
                 }
             };
-            if let Some(v) = changed {
-                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
+            if !changed.is_empty() {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
             }
         }
         remove(self.of.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);

@@ -148,6 +148,16 @@ impl Terrain {
         Ok(Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, generator))
     }
 
+    /// 见 [`ChunkGenerator::crowd`]。
+    pub fn crowd(&self, places: usize, radius: i32) {
+        self.generator.crowd(places, radius)
+    }
+
+    /// 见 [`ChunkGenerator::work`]。
+    pub fn work(&self) -> Vec<crate::generator::Work> {
+        self.generator.work()
+    }
+
     /// 从哪个预设建的。
     pub fn preset(&self) -> Identifier {
         self.preset

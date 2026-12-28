@@ -109,6 +109,10 @@ impl Gui {
 }
 
 impl GuiGraphics for ModGfx<'_> {
+    fn key_name(&mut self, key: &modapi::client::KeyMapping) -> String {
+        use crate::options::{Bind, bind_name};
+        bind_name(crate::modkeys::hid_key(key.bound_key()).map_or(Bind::None, Bind::Key), &|k| self.gui.tr(k))
+    }
     fn gui_width(&self) -> i32 {
         self.gui.size.0 as i32
     }

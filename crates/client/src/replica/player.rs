@@ -5,10 +5,10 @@ use super::entity::Body;
 use super::items::Items as Stacks;
 use crate::hand::Swing;
 use game::inventory::Inventory;
-use protocol::game::entity::{ClientboundAddEntity, DataValue};
+use protocol::game::entity::{ClientboundAddEntity, ClientboundSyncAttachments, DataValue};
 use protocol::{CodecError, Uuid};
 use server::sync::player::{Value, read, wear};
-use sim::hooks::{ExtraSlots, SlotTable};
+use sim::hooks::{Attachments, ExtraSlots, Hooks, SlotTable};
 use sim::player::shown::{Items, coast};
 use sim::player::{GameMode, Player};
 use std::sync::Arc;
@@ -29,11 +29,24 @@ pub struct People {
     list: Vec<Person>,
     /// 模组加的格子有哪些。
     pub slots: Arc<SlotTable>,
+    /// 这个客户端的事件总线，附件照它认。
+    pub hooks: Arc<Hooks>,
+}
+
+/// 收到的附件写进这个人（NeoForge `AttachmentSync.receiveSyncedDataAttachments`）。
+pub(super) fn attach(p: &mut Player, a: &ClientboundSyncAttachments, hooks: &Hooks) {
+    if a.fresh {
+        p.attachments = Attachments::new();
+    }
+    for one in &a.attachments {
+        p.attachments.receive(hooks, one.id, one.data.as_deref());
+    }
 }
 
 impl Default for People {
     fn default() -> Self {
-        Self { list: Vec::new(), slots: SlotTable::of(&crate::hooks::shared()) }
+        let hooks = crate::hooks::shared();
+        Self { list: Vec::new(), slots: SlotTable::of(&hooks), hooks }
     }
 }
 
@@ -58,6 +71,13 @@ impl People {
 
     pub(super) fn remove(&mut self, id: u32) {
         self.list.retain(|p| p.id != id);
+    }
+
+    pub(super) fn attach(&mut self, id: u32, a: &ClientboundSyncAttachments) {
+        let hooks = self.hooks.clone();
+        if let Some(p) = self.get(id) {
+            attach(&mut p.player, a, &hooks);
+        }
     }
 
     pub(super) fn data(&mut self, id: u32, v: &DataValue, stacks: &mut Stacks) -> Result<(), CodecError> {

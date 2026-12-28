@@ -17,6 +17,8 @@ pub trait Screen: Send {
     fn init(&mut self, cx: &mut ScreenCtx);
     /// 自己画的，在背景和控件上面（照先调 `super.extractRenderState` 再画自己的写法）。
     fn render(&mut self, _g: &mut dyn GuiGraphics, _mouse_x: i32, _mouse_y: i32, _partial_tick: f32) {}
+    /// 每帧画一次界面下面那层的立体模型（[`ModelLayer::Panel`](super::models::ModelLayer::Panel)）；`width`、`height` 是没取整的界面大小。
+    fn render_models(&mut self, _g: &mut dyn super::models::ModelCanvas, _width: f32, _height: f32) {}
     /// 每客户端刻一次。
     fn tick(&mut self) {}
     /// 控件没用掉的按键；返回用掉没有。

@@ -12,7 +12,6 @@ use super::server::{LevelCtx, LevelStep, NoServer, ServerView};
 use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
 use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
 use crate::commands::share::{SharedArg, SharedNode, SharedTree};
-use crate::item::Stack;
 use reader::Reader;
 
 /// `PermissionLevel`：0～4 级。

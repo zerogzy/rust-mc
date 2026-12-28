@@ -5,8 +5,6 @@ use glam::IVec3;
 use protocol::Received;
 use protocol::game::chunk::{ClientboundBlockEntities, ClientboundForgetLevelChunk, ClientboundLevelChanges};
 use server::sync::block_entity::{List, Reader};
-use sim::furniture::Home;
-use sim::furniture::power::Homes;
 use sim::level::{BlockEntity, Level};
 use std::sync::Arc;
 use world::BlockId;
@@ -149,11 +147,5 @@ impl BlockEntities {
                 }
             }
         }
-    }
-}
-
-impl Homes for BlockEntities {
-    fn home(&self, p: IVec3) -> Option<&Home> {
-        self.get(p)?.home.as_deref()
     }
 }

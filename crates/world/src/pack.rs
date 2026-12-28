@@ -1,4 +1,4 @@
-//! 模组方块文件的读法（家具、食物模组共用）：方块、状态、外形、物品、名字。
+//! 模组方块文件的读法（食物、科技模组共用）：方块、状态、外形、物品、名字。
 
 use crate::BlockId;
 use crate::blocks::{Block, Box6, In, Prop, Push, State, WATERLOGGED};
@@ -9,11 +9,11 @@ pub(crate) struct Placed {
     pub block: &'static str,
     pub max_stack: u8,
     pub durability: u16,
-    /// 创造栏第几页（家具的文件里没有，0）。
+    /// 创造栏第几页。
     pub tab: u8,
 }
 
-/// 读一份模组方块文件（tools\家具导出、tools\食物导出 写的），接在已有方块后面。返回 (名字表, 物品)。
+/// 读一份模组方块文件（tools\食物导出、tools\科技导出 写的），接在已有方块后面。返回 (名字表, 物品)。
 /// `more`：食物模组的文件，方块多随机偏移、引燃 / 烧毁几率，物品多创造栏页号。没装的老模组（[`crate::old`]）的跳过。
 pub(crate) fn append(
     data: &'static [u8],
@@ -82,13 +82,7 @@ pub(crate) fn append(
                 special: 0,
             });
         }
-        let sounds = match name {
-            "frying_pan" => ["furniture.block.frying_pan.break", "furniture.block.frying_pan.step", "furniture.block.frying_pan.place", "furniture.block.frying_pan.hit"],
-            "plate" => ["block.decorated_pot.break", "block.decorated_pot.step", "block.decorated_pot.place", "block.decorated_pot.hit"],
-            "television" | "computer" => ["block.lodestone.break", "block.lodestone.step", "block.lodestone.place", "block.lodestone.hit"],
-            _ => like.sounds,
-        };
-        let (volume, pitch) = if name == "frying_pan" { (1.0, 1.0) } else { (like.volume, like.pitch) };
+        let (sounds, volume, pitch) = (like.sounds, like.volume, like.pitch);
         if !keep {
             states.truncate(base as usize);
         }

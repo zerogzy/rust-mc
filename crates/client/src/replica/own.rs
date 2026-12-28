@@ -4,7 +4,8 @@
 //! 单人的 `Game::player` 就是权威的那一个，这里只取死亡、重生这些事件；连着别人的服务器时 `Game` 是影子，
 //! 收到的由 [`Own::apply`] 写进影子的 `player`，界面照旧读它。
 
-use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
+use glam::IVec3;
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
 use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
@@ -14,10 +15,14 @@ use server::sync::entity::{Class, wire};
 use server::sync::own::permission_of;
 use sim::attribute::{Attrs, numbered};
 use sim::effect::EffectFlags;
+use sim::hooks::Hooks;
 use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
+
+/// 服务器乱说也不多算；再多的早就到顶速了。
+const MAX_ROCKETS: i32 = 64;
 
 pub struct Own {
     /// 自己在服务端的 `Game` 里是几号；单人是 0 号位。
@@ -45,6 +50,7 @@ pub struct Own {
     flying: Option<bool>,
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
+    attachments: Vec<ClientboundSyncAttachments>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
 }
@@ -69,6 +75,7 @@ impl Default for Own {
             flying: None,
             hurt: None,
             motion: None,
+            attachments: Vec::new(),
             told_flying: false,
         }
     }
@@ -87,6 +94,16 @@ impl Own {
     /// 自己在服务端是几号。
     pub fn id(&self) -> u32 {
         self.me
+    }
+
+    /// 躺在哪张床上。
+    pub fn bed(&self) -> Option<IVec3> {
+        self.body.as_ref()?.bed.map(IVec3::from_array)
+    }
+
+    /// 滑翔时有几枚烟花推着。
+    pub fn rockets(&self) -> usize {
+        self.body.as_ref().map_or(0, |b| b.rockets.clamp(0, MAX_ROCKETS) as usize)
     }
 
     pub fn packet(&mut self, p: &Received) -> bool {
@@ -128,6 +145,11 @@ impl Own {
                 return false;
             }
             self.hurt = Some(h.yaw);
+        } else if let Some(a) = p.get::<ClientboundSyncAttachments>() {
+            if a.entity_id != wire(Class::Player, self.me) {
+                return false;
+            }
+            self.attachments.push(a.clone());
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
@@ -157,12 +179,14 @@ impl Own {
     }
 
     /// 影子走完一刻、收完包以后调一次：把服务端说的写进影子的玩家。位置和朝向不归这里。
-    pub fn apply(&mut self, p: &mut Player) {
+    /// `hooks` 是这边自己的，附件照它认。
+    pub fn apply(&mut self, p: &mut Player, hooks: &Hooks) {
         if std::mem::take(&mut self.new_body) {
             let mut new = Player::new(p.pos, p.mode);
             (new.y_rot, new.x_rot, new.previous_mode) = (p.y_rot, p.x_rot, p.previous_mode);
             *p = new;
         }
+        self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));
         if let Some(m) = self.mode.take() {
             p.set_mode(m);
         }

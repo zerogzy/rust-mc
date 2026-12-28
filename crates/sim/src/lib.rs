@@ -24,7 +24,6 @@ pub mod experience;
 pub mod firework;
 pub mod food;
 pub mod fluid;
-pub mod furniture;
 pub mod gamerules;
 pub mod grow;
 mod grower;

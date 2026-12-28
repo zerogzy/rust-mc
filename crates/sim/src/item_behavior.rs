@@ -13,7 +13,7 @@ use crate::level::Level;
 use crate::mob::Mob;
 use crate::player::{GameMode, Player};
 use crate::vitals::{Effect, Food};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
 
@@ -49,6 +49,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         InteractionResult::Pass
     }
 
+    /// 照 26.3 `Item.onUseTick`：按着用的时候每刻调一次；`left` 是还剩几刻。
+    fn on_use_tick(&self, stack: &Stack, p: &Player, lv: &mut Level, left: u32) {
+        let _ = (stack, p, lv, left);
+    }
+
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
     fn finish_using(&self, f: &mut FinishUse) -> Slot {
         f.consume();
@@ -70,6 +75,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 穿在身上（胸甲格、背上的饰品格）时把物品模型画在背后。默认不画。
     fn worn_on_back(&self) -> bool {
         false
+    }
+
+    /// 照 26.3 `BlockItem.updateCustomBlockEntityTag`：它放下来的方块在 `pos`，把物品上带的东西交给方块实体。默认不管。
+    fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
+        let _ = (c, pos, stack);
     }
 
     /// 方块实体连里面的东西整个复制了一份（`/clone`）：指着世界里某一份内容的，这里也复制一份。
@@ -199,6 +209,11 @@ pub fn registered_food(name: &str) -> Option<Food> {
         left: f.converts_to.and_then(|to| r.item_of(to)).map(|i| i.name),
         effects: &[],
     })
+}
+
+/// 用的时候手不动、没声音、没碎屑（`ItemProps::no_use_animation`）。
+pub fn still(item: BlockId) -> bool {
+    world::blocks::reg().item_of(item).and_then(|i| i.food).is_some_and(|f| f.still)
 }
 
 /// 吃完时调物品行为（D3 的第 3 步），返回交出的命令（还没执行）。没带行为时返回空，只多一次判空。

@@ -22,7 +22,7 @@ const SIGN: IVec3 = IVec3::new(3, 40, 3);
 const FIRE: IVec3 = IVec3::new(5, 40, 3);
 const MACHINE: IVec3 = IVec3::new(7, 40, 3);
 
-fn sign(text: &str) -> BlockEntity {
+pub(crate) fn sign(text: &str) -> BlockEntity {
     let mut s = Sign { color: [3, 0], glow: [true, false], ..Default::default() };
     s.text[0][1] = text.into();
     s.text[1][3] = "背面".into();
@@ -201,16 +201,16 @@ fn 后来的人() {
 #[test]
 fn 关着的容器() {
     let mut s = world();
-    let (chest, drawer) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
-    let block = id("acacia_drawer");
-    assert_eq!(kind(block), Kind::Drawer, "前提：是抽屉");
+    let (chest, crate_at) = (IVec3::new(9, 40, 3), IVec3::new(11, 40, 3));
+    let block = id("crate");
+    assert!(matches!(sim::tech::tk(block), sim::tech::Tk::Crate { .. }), "前提：是板条箱");
     let full = || BlockEntity { items: vec![Stack::named("diamond", 5); 9], loot: Some(("t:a".into(), 7)), viewers: 1, ..Default::default() };
     assert!(full().items[0].is_some(), "前提：有钻石");
     put(&mut s, chest, id("chest"), full());
-    put(&mut s, drawer, block, full());
+    put(&mut s, crate_at, block, full());
     join(&mut s);
     assert_eq!(held(&s, chest), None, "箱子不该发");
-    assert_eq!(held(&s, drawer), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "抽屉只该有几格");
+    assert_eq!(held(&s, crate_at), Some(&BlockEntity { items: vec![None; 9], ..Default::default() }), "板条箱只该有几格");
 }
 
 // block-entity-sync / 看不见的不发 / 模组的容器
@@ -304,8 +304,9 @@ fn 源码里没有() {
         ($($f:literal),*) => { [$(($f, include_str!($f))),*] };
     }
     for (name, text) in sources![
-        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs", "guns/printer.rs",
-        "home/draw.rs", "home/mod.rs", "home/wires.rs", "home/computer.rs", "home/iecfg.rs", "home/mif.rs", "home/text.rs", "home/page.rs"
+        "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs",
+        "home/draw.rs", "home/mod.rs", "home/iecfg.rs", "home/mif.rs", "home/text.rs", "home/page.rs",
+        "../../../mods/refurbished_furniture/src/client/draw.rs", "../../../mods/refurbished_furniture/src/client/wires.rs", "../../../mods/refurbished_furniture/src/client/computer.rs"
     ] {
         for (i, line) in text.lines().enumerate() {
             assert!(!line.contains("lv.entities") && !line.contains("lv.home_at") && !line.contains("lv.wired("), "{name}:{}：{line}", i + 1);

@@ -319,6 +319,7 @@ impl Game {
     /// 本地玩家是谁：命令里的名字和 UUID。
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();
+        self.player.name.clone_from(&me.name);
         self.cmd.me = me;
         self.name_people();
     }

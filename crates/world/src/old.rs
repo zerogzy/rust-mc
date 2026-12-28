@@ -11,14 +11,11 @@ use std::sync::OnceLock;
 
 /// 能选的老模组。搬走一个就从这里和 `modlist::old` 去掉一个。
 pub const ALL: &[&str] = &[
-    "pointblank",
-    "refurbished_furniture",
     "farmersdelight",
     "corn_delight",
     "kaleidoscope_cookery",
     "kaleidoscope_grilling",
     "kaleidoscope_tavern",
-    "butchercraft",
     "immersiveengineering",
     "immersivepetroleum",
     "mekanism",
@@ -27,7 +24,7 @@ pub const ALL: &[&str] = &[
 ];
 
 /// 几个食物模组共用一份数据和代码。
-pub const FOOD: &[&str] = &["farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern", "butchercraft"];
+pub const FOOD: &[&str] = &["farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern"];
 /// 几个科技模组也是。
 pub const TECH: &[&str] = &["immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators", "cc_system_devices"];
 

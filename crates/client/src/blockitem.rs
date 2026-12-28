@@ -9,7 +9,7 @@ use world::visual::{BIG, Display, ItemLook, Quad, qflag, visuals};
 pub struct Verts {
     pub solid: Vec<EntityVertex>,
     pub glass: Vec<EntityVertex>,
-    /// 有立体骨骼模型的东西（枪、配件、打印机）：什么、装了什么、摆在哪（已经含摆放）、光。
+    /// 模组当立体模型画的物品（mod-models）：摆在哪（已经含摆放）、光。
     pub solids: Vec<Solid>,
     /// 穿在身上的骨骼模型（WarBorn 护甲）：每根骨头的矩阵已经是画的坐标；不显示的骨头 show = false。
     pub geos: Vec<Geo>,
@@ -19,15 +19,14 @@ pub struct Verts {
 }
 
 pub struct Geo {
-    pub look: std::sync::Arc<crate::guns::look::Look>,
+    pub look: std::sync::Arc<crate::bones::Look>,
     pub mats: Vec<Mat4>,
     pub show: Vec<bool>,
     pub light: [f32; 2],
 }
 
 pub struct Solid {
-    pub id: world::BlockId,
-    pub tag: u32,
+    pub stack: sim::item::Stack,
     pub at: Mat4,
     pub light: [f32; 2],
 }
@@ -147,7 +146,7 @@ pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
 /// 模组按内容选的样子（规格 mod-item-models）。
 fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
     let look = look_of(s, worn)?;
-    let alt = |i: usize| visuals().alts.get(world::visual::modded_start() + i);
+    let alt = |i: usize| visuals().alts.get(world::visual::MODDED_START + i);
     let (first, more) = look.parts.split_first()?;
     let shown = look.shown.and_then(|(s, m)| {
         let p = paint_base(s.id, s.tag, At::Gui)?;

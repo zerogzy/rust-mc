@@ -130,7 +130,7 @@ game_packet! {
 
 wire_enum! {
     /// 不是容器的整页界面。
-    PageKind / PageKindCodec { Paint, Name, Text, Config, Print, Computer }
+    PageKind / PageKindCodec { Text, Config }
 }
 
 game_packet! {
@@ -206,7 +206,7 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundBlockEvent { pos: [1, -60, 3], b0: 1, b1: 255, block: 181 }),
         s2c(ClientboundBlockChangedAck { sequence: 41 }),
         s2c(ClientboundOpenSignEditor { pos: [8, 64, 8], slot: SignTextSlot::Front }),
-        s2c(ClientboundOpenPage { pos: [-8, 64, 8], page: PageKind::Print }),
+        s2c(ClientboundOpenPage { pos: [-8, 64, 8], page: PageKind::Config }),
         s2c(ClientboundOpenCc { pos: [0; 3], id: 70_000, pocket: true }),
         c2s(ServerboundSignUpdate {
             pos: [8, 64, 8],

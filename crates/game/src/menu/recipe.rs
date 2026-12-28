@@ -5,7 +5,6 @@ use sim::rules::{Ids, Recipe, rules};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use world::BlockId;
-use world::blocks::reg;
 
 /// 能当原料的：没用过、没起名、没装东西的（StackedContents.accountSimpleStack）。
 pub fn plain(s: &Stack) -> bool {

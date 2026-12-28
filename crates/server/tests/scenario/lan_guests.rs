@@ -352,9 +352,11 @@ impl Drop for Rig {
 #[test]
 fn 进来() {
     let mut r = Rig::new(GameMode::Creative);
+    r.g.lv.flat = true;
     let port = r.publish();
     // 收到 `login` 和脚下的区块在 `join` 里等
     let mut c = r.join(port);
+    assert!(c.login().unwrap().common_player_spawn_info.is_flat, "`login` 里说世界是超平坦");
     assert_eq!(r.g.ids().len(), 2, "世界里两个人");
     let id = r.guest();
     assert_ne!(id, PLAYER, "来客是另一个人，不是房主");
