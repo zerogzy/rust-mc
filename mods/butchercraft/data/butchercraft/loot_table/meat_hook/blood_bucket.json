@@ -1,0 +1,1 @@
+{"pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"butchercraft:blood_fluid_bucket"}],"rolls":1.0,"modifier":[{"type":"minecraft:set_count","add":false,"count":1.0}]}],"random_sequence":"butchercraft:meat_hook/blood_bucket"}

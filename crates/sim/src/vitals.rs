@@ -268,16 +268,6 @@ pub enum Effect {
     ShriekAttack,
     /// 原版：缓慢（ADD_MULTIPLIED_TOTAL 每级 −15%）。
     Slowness,
-    /// 屠宰工艺：血污（BloodSplatteredEffect，身上往下滴血）。
-    BloodSplatter,
-    /// 屠宰工艺：恶臭（PungentReekEffect，吃不下东西，硬吃就反胃）。
-    PungentReek,
-    /// 屠宰工艺：血迹（BloodTrailEffect，脚下一路滴血）。
-    BloodTrail,
-    /// 屠宰工艺：手污（DirtyHandsEffect，吃完东西随机中毒 / 缓慢 / 饥饿）。
-    DirtyHands,
-    /// 屠宰工艺：嗜血（只有动物会得：怪物戴着它的头套时；游戏里没有怪物，不会出现）。
-    BloodLust,
     /// 原版：虚弱，近战每级 −4。
     Weakness,
     /// 原版：隐身，生物不画、不出现在定位栏上（玩家自己身上还照样画）。
@@ -288,7 +278,7 @@ pub enum Effect {
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 58] = [
+    pub const ALL: [(Effect, &'static str); 53] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -340,11 +330,6 @@ impl Effect {
         (Effect::Zenith, "zenith"),
         (Effect::ShriekAttack, "shriek_attack"),
         (Effect::Slowness, "slowness"),
-        (Effect::BloodSplatter, "blood_splatter"),
-        (Effect::PungentReek, "pungent_reek"),
-        (Effect::BloodTrail, "blood_trail"),
-        (Effect::DirtyHands, "dirty_hands"),
-        (Effect::BloodLust, "blood_lust"),
         (Effect::Weakness, "weakness"),
         (Effect::Invisibility, "invisibility"),
     ];
@@ -372,7 +357,6 @@ impl Effect {
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "grilling/",
             SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "tavern/",
-            BloodSplatter | PungentReek | BloodTrail | DirtyHands | BloodLust => "butcher/",
             _ => "",
         };
         format!("{ns}mob_effect/{}", self.name())
@@ -390,7 +374,6 @@ impl Effect {
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "kaleidoscope_grilling",
             SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "kaleidoscope_tavern",
-            BloodSplatter | PungentReek | BloodTrail | DirtyHands | BloodLust => "butchercraft",
             _ => "minecraft",
         };
         format!("effect.{ns}.{}", self.name())
@@ -411,11 +394,6 @@ impl Effect {
                 | Effect::MiningFatigue
                 | Effect::HeavyMetalPoisoning
                 | Effect::Slowness
-                | Effect::BloodSplatter
-                | Effect::PungentReek
-                | Effect::BloodTrail
-                | Effect::DirtyHands
-                | Effect::BloodLust
                 | Effect::Weakness
         )
     }

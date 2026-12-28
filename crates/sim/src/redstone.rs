@@ -438,7 +438,6 @@ impl Edits<'_> {
             Kind::KtTap => self.kt_tap_signal(p, id),
             Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.kt_storage_signal(p, id),
             Kind::KtIncense => self.kt_incense_signal(p, id),
-            Kind::BcHook | Kind::BcBlock => self.bc_neighbor(p, id),
             Kind::Tripwire => self.wire_to_hooks(p),
             Kind::ConcretePowder if self.touches_water(p) => self.set(p, crate::level::concrete(id)),
             Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),

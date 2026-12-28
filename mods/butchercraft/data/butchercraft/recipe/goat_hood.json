@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","category":"equipment","key":{"H":"butchercraft:goat_head_item","L":"butchercraft:goat_hide","S":"#c:strings"},"pattern":[" H ","SLS"],"result":{"count":1,"id":"butchercraft:goat_hood"}}

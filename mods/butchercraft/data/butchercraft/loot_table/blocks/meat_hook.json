@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"butchercraft:meat_hook_item"}],"rolls":1.0,"condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:match_block","blocks":"butchercraft:meat_hook","state":{"dummy":"0"}}]}}],"random_sequence":"butchercraft:blocks/meat_hook"}

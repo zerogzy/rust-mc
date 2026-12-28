@@ -210,7 +210,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
         }
         let id = get(p);
         // 空的方块实体不用画；冷切火腿、石磨没装东西也要画模型
-        if !full && be.home.is_none() && be.items.iter().all(|s| s.is_none()) && !matches!(kind(id), Kind::KcBite9 | Kind::KcMill | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe) && !(matches!(kind(id), Kind::KgVat | Kind::KtTub) && be.data[0] > 0) && !matches!(kind(id), Kind::KtBarrel | Kind::KtSignature | Kind::KtShaker | Kind::KtStool | Kind::KtChalk | Kind::BcGrinder | Kind::BcHead | Kind::BcWallHead | Kind::IeMultiblock | Kind::Tech) {
+        if !full && be.home.is_none() && be.items.iter().all(|s| s.is_none()) && !matches!(kind(id), Kind::KcBite9 | Kind::KcMill | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe) && !(matches!(kind(id), Kind::KgVat | Kind::KtTub) && be.data[0] > 0) && !matches!(kind(id), Kind::KtBarrel | Kind::KtSignature | Kind::KtShaker | Kind::KtStool | Kind::KtChalk | Kind::IeMultiblock | Kind::Tech) {
             continue;
         }
         let base = place(p.as_dvec3());
@@ -375,84 +375,6 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 }
             }
             // MillstoneBlockEntityRender：石磨本体（盒子模型），有牲口拉着时磨盘跟着转、碾子滚
-            // 屠宰工艺 MeatHookRenderer / ButcherBlockRenderer：这一步的模型（挂着的肉、手里的工具），工具晃着；拿纸点过就只画肉
-            Kind::BcHook | Kind::BcBlock => {
-                let hook = kind(id) == Kind::BcHook;
-                let Some(s) = be.items[0] else { continue };
-                let Some(r) = sim::food::bc::butcher_recipe(hook, s.id) else { continue };
-                let step = &r.steps[(be.data[0] as usize).min(r.steps.len() - 1)];
-                let tools = be.data[2] == 0;
-                let lit = l(c + if hook { -DVec3::Y } else { DVec3::Y });
-                let time = (lv.time as f32 + pt) * 3.0;
-                let at = base * shift(0.5, if hook { -1.0 } else { 1.0 }, 0.5) * dir_rot(id) * Mat4::from_quat(bc_quat(-90.0, 0.0, 0.0)) * shift(-0.5, 0.0, -0.5);
-                for m in step.shown.iter().filter(|m| tools || m.block) {
-                    let [loc, rot, scale] = m.anim.map(|a| a.map(|f| f.at(time)));
-                    let off = |k: usize| m.anim[k].map(|f| f.offset);
-                    if m.block {
-                        let Some(look) = world::food::model_alt(&m.model).and_then(|a| visuals().alts.get(a)) else { continue };
-                        let t = at * Mat4::from_translation(Vec3::from(loc) / 16.0) * Mat4::from_quat(bc_quat(rot[0], rot[1], rot[2])) * Mat4::from_scale(Vec3::from(scale) + 1.0);
-                        blockitem::emit(out, look, &t, &Mat4::IDENTITY, lit, false);
-                    } else {
-                        let Some(look) = m.item.and_then(|i| visuals().item(i)) else { continue };
-                        let (lo, ro) = (off(0), off(1));
-                        let t = at
-                            * Mat4::from_translation(Vec3::from(lo) + Vec3::from(loc) / 16.0)
-                            * Mat4::from_quat(bc_quat(ro[0] + rot[0], ro[1] + rot[1], ro[2] + rot[2]))
-                            * Mat4::from_scale(Vec3::from(scale))
-                            * shift(-0.5, -0.5, -0.5);
-                        blockitem::emit(out, look, &t, &Mat4::IDENTITY, lit, false);
-                    }
-                }
-            }
-            // GrinderRenderer：摇把跟着摇了几下转，料、刀头、肠衣按 GROUND 摆
-            Kind::BcGrinder => {
-                let lit = l(c);
-                let (g, mg) = (be.data[0] as f32, be.data[1] as f32);
-                let r = if mg == 0.0 { 1.0 } else { 360.0 / (mg + 1.0) };
-                if let Some(look) = world::food::model_alt("butcher/meathook/grinder_handle").and_then(|a| visuals().alts.get(a)) {
-                    let t = base * shift(0.5, 0.23, 0.5) * dir_rot(id) * Mat4::from_quat(bc_quat(0.0, 0.0, 180.0)) * shift(0.0, 0.34, 0.0) * Mat4::from_quat(bc_quat(0.0, g * r, 0.0)) * shift(-0.5, 0.0, -0.05);
-                    blockitem::emit(out, look, &t, &Mat4::IDENTITY, lit, false);
-                }
-                let t = if mg == 0.0 { 1.0 } else { -0.3 / mg };
-                let at = base * shift(0.5, -1.0, 0.5) * dir_rot(id) * Mat4::from_quat(bc_quat(-90.0, 0.0, 0.0)) * shift(-0.5, 0.0, -0.5);
-                let put = [(0, [0.5, 1.5 + g * t, 0.175], [0.0, 90.0, 0.0], [1.0, 1.0, 1.0]), (1, [0.5, 1.22, 0.925], [90.0, 0.0, 0.0], [1.0; 3]), (2, [0.5, 1.11, 0.9 - g * t], [0.0, 90.0, 0.0], [1.0, 1.0, 2.1])];
-                for (k, pos, rot, sc) in put {
-                    let Some(look) = be.items.get(k).copied().flatten().and_then(|s| visuals().item(s.id)) else { continue };
-                    let m = at * Mat4::from_translation(Vec3::from(pos)) * Mat4::from_quat(bc_quat(rot[0], rot[1], rot[2])) * Mat4::from_scale(Vec3::from(sc)) * blockitem::display(&look.ground, false);
-                    blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false);
-                }
-            }
-            // SkullBlockRenderer：屠宰工艺的动物头（SkullModel，head 转 yRot）
-            Kind::BcHead | Kind::BcWallHead => {
-                let n = reg().block(id).name;
-                let ty = n.trim_end_matches("_wall").trim_end_matches("_head");
-                let model = match ty {
-                    "rabbit_skull" => "RabbitSkullHeadModel".to_string(),
-                    t if t.starts_with("rabbit_") => "RabbitHeadModel".to_string(),
-                    t => {
-                        let (animal, skull) = t.strip_suffix("_skull").map_or((t, false), |a| (a, true));
-                        let mut c = animal.chars();
-                        let cap = c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default();
-                        format!("{cap}{}HeadModel", if skull { "Skull" } else { "" })
-                    }
-                };
-                let (Some(m), Some(tex)) = (crate::boxes::model(&model), crate::boxes::texture(&format!("bc_head_{ty}"))) else { continue };
-                let (at, deg) = if kind(id) == Kind::BcWallHead {
-                    let (dx, dz) = match reg().get(id, "facing") {
-                        Some("north") => (0.0, -1.0),
-                        Some("east") => (1.0, 0.0),
-                        Some("west") => (-1.0, 0.0),
-                        _ => (0.0, 1.0),
-                    };
-                    // convertToSegment(facing.getOpposite())
-                    (shift(0.5 - dx * 0.25, 0.25, 0.5 - dz * 0.25), facing_deg(id) + 180.0)
-                } else {
-                    (shift(0.5, 0.0, 0.5), reg().get(id, "rotation").and_then(|r| r.parse::<f32>().ok()).unwrap_or(0.0) * 22.5)
-                };
-                let t = base * at * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
-                let yaw = deg.rem_euclid(360.0).to_radians();
-                m.emit(&mut out.solid, t, tex, l(c), &|p| (p == "head").then_some(Vec3::new(0.0, yaw, 0.0)), &|_| false);
-            }
             Kind::KcMill if reg().is(id, "part", "center") => {
                 let lit = l(c);
                 let deg = facing_deg(id);
@@ -1126,13 +1048,6 @@ fn dir_rot(id: BlockId) -> Mat4 {
         _ => 0.0,
     };
     Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2) * Mat4::from_rotation_z(z.to_radians())
-}
-
-/// 屠宰工艺 RenderUtil.createQuaternion（角度）。
-fn bc_quat(x: f32, y: f32, z: f32) -> glam::Quat {
-    let (x, y, z) = (x.to_radians() * 0.5, y.to_radians() * 0.5, z.to_radians() * 0.5);
-    let (f, g, h, i, j, k) = (x.sin(), x.cos(), y.sin(), y.cos(), z.sin(), z.cos());
-    glam::Quat::from_xyzw(f * i * k + g * h * j, g * h * k - f * i * j, f * h * k + g * i * j, g * i * k - f * h * j)
 }
 
 fn facing_deg(id: BlockId) -> f32 {

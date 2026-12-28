@@ -537,6 +537,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "butchercraft"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2450,6 +2467,7 @@ dependencies = [
  "betteranimalmodels",
  "betteranimalsplus",
  "betterdays",
+ "butchercraft",
  "carryon",
  "curios",
  "diorama",

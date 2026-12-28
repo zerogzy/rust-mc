@@ -1887,10 +1887,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         _ => {}
     }
-    // 屠宰工艺 ButcherKnifeItem / ToolTipItem.appendHoverText：深紫色一行
-    if let Some(k) = sim::food::bc::tooltip(s.id) {
-        lines.push((gui.tr(k), 0xFFAA_00AA));
-    }
     crate::grilling::lines(gui, s, &mut lines);
     crate::tavern::lines(gui, s, &mut lines);
     armor_lines(gui, s, &mut lines);

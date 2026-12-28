@@ -286,7 +286,6 @@ impl Game {
         t.jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
         t.sprinting = self.player.sprinting;
         self.tick_maps(&*w);
-        self.butcher_tick();
         self.own_events(w);
     }
 

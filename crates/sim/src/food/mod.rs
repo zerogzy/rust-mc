@@ -4,7 +4,6 @@
 //! 数据：food_rules.json 的 block_tags（模组方块标签，里面有原版方块），food_recipes.json（各台机器的配方，原料已换成咱们的物品名）。
 //! 农夫乐事（含玉米乐事）在 fd.rs，森罗物语在 kc.rs。
 
-pub mod bc;
 pub mod fd;
 pub mod home;
 pub mod kc;
@@ -146,7 +145,6 @@ pub(crate) fn is_food(k: Kind) -> bool {
             | Kind::KgPress | Kind::KgVat | Kind::KtDrink | Kind::KtBottle | Kind::KtGlass | Kind::KtBarrel | Kind::KtTub | Kind::KtTap | Kind::KtSignature | Kind::KtShaker
             | Kind::KtTrellis | Kind::KtVineTrellis | Kind::KtGrape | Kind::KtWildVine | Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar | Kind::KtBarCab | Kind::KtGlassHolder
             | Kind::KtSofa | Kind::KtStool | Kind::KtChalk | Kind::KtSandwich | Kind::KtLights | Kind::KtIncense
-            | Kind::BcHook | Kind::BcBlock | Kind::BcGrinder
     )
 }
 
@@ -158,8 +156,6 @@ pub(crate) fn slots(k: Kind) -> usize {
         Kind::FdBasket | Kind::FdCabinet => 27,
         Kind::FdSkillet | Kind::FdBoard => 1,
         Kind::KcPot => 10,
-        Kind::BcHook | Kind::BcBlock => 1,
-        Kind::BcGrinder => 3,
         Kind::KcStockpot => 11,
         Kind::KcSteamer => 8,
         Kind::KcMill => 5,
