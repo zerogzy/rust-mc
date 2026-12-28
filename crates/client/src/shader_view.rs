@@ -323,7 +323,7 @@ impl App {
 fn check_clouds(s: &gfx::Shot, clouds: impl FnOnce(Vec<[f32; 2]>) -> Result<Vec<Option<bool>>, String>) -> Vec<String> {
     let (w, h) = (s.width as usize, s.height as usize);
     let (mut seen, mut wrong) = ([0; 2], Vec::new());
-    let points: Vec<_> = (0..32).flat_map(|j| (0..64).map(move |i| ((i * 2 + 1) * w / 128, (j * 2 + 1) * h / 64))).collect();
+    let points: Vec<_> = (0..64).flat_map(|j| (0..128).map(move |i| ((i * 2 + 1) * w / 256, (j * 2 + 1) * h / 128))).collect();
     let at = points.iter().map(|&(x, y)| [(x as f32 + 0.5) / w as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / h as f32 * 2.0]).collect();
     let on = match clouds(at) {
         Ok(v) => v,
