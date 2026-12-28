@@ -68,7 +68,7 @@
 
 ### Requirement: 死亡
 
-玩家死的那一刻，服务端 SHALL 照 `ServerPlayer.die` 发 `player_combat_kill`。规则 `show_death_messages` 开着时带死亡消息，写玩家和凶手的名字，并在聊天栏说给所有人；关着时消息是空的，聊天栏不说。客户端 SHALL 在收到时关掉开着的界面，出死亡界面，写收到的那句话。
+玩家死的那一刻，服务端 SHALL 照 `ServerPlayer.die` 发 `player_combat_kill`。规则 `show_death_messages` 开着时带死亡消息，写玩家和凶手的名字，并在聊天栏说给所有人（他在队伍里时照队伍的 `deathMessageVisibility`）；关着时消息是空的，聊天栏不说。客户端 SHALL 在收到时关掉开着的界面，出死亡界面，写收到的那句话。
 
 #### Scenario: 被僵尸打死
 
@@ -79,6 +79,11 @@
 
 - **WHEN** 规则 `show_death_messages` 是 `false`，玩家淹死
 - **THEN** 有死亡界面，上面没有死因，聊天栏里没有新的一行
+
+#### Scenario: 队伍里的死亡消息
+
+- **WHEN** Alice、Bob 在一个队，Carol 不在；`deathMessageVisibility` 是 `hideForOtherTeams` 时 Alice 死了，改成 `hideForOwnTeam` 以后 Bob 死了，改成 `never`、Carol 也进队以后 Carol 死了
+- **THEN** 第一次只有 Bob 听到，第二次只有 Carol 听到，第三次谁也没听到
 
 #### Scenario: 进来时已经死了
 
