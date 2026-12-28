@@ -1,7 +1,7 @@
 //! 会随时间变的：作物生长、草蔓延、树叶凋落、铜生锈、火烧、冰雪融化；骨粉。全部照原版各方块类的 randomTick / performBonemeal。
 
 use crate::gamerules::Rule;
-use crate::level::{Kind, View, kind, roll, roll_int};
+use crate::level::{Kind, View, kind, roll, roll_float, roll_int};
 use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, base, ccw, cw, dir_named, face, facing_of, named, num, on, tag, vec, with, withb};
 use crate::rules::rules;
 use crate::sweep::Route;
@@ -35,6 +35,10 @@ fn picked(r: u32) -> [usize; 3] {
     [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize)
 }
 
+/// 海带、洞穴藤蔓挑中一次长一节的机会。
+const KELP_ODDS: f32 = 0.14;
+const CAVE_VINES_ODDS: f32 = 0.1;
+
 /// 随机刻只读世界就能说准的那些（[`Edits::sweep`] 看的那一步用）。
 struct Growth<'a> {
     world: &'a dyn View,
@@ -42,6 +46,8 @@ struct Growth<'a> {
     speed: i32,
     /// 天黑了多少。
     dark: u8,
+    /// 规则 `spread_vines`：关着时藤蔓连随机数都不掷。
+    vines: bool,
 }
 
 impl Growth<'_> {
@@ -69,17 +75,27 @@ impl Growth<'_> {
         true
     }
 
-    /// 挑中了也没事：四周长满了的草、不会掉的树叶，野外挑中的绝大多数是这两样。用掉的随机数和 [`Edits::random_tick`]
-    /// 一样多；最多往旁边看一格。别的一律说有事，交给 [`Edits::random_tick`]。
+    /// 挑中了也没事：四周长满了的草、不会掉的树叶、晒不化的雪和冰、这一次没轮到长的藤蔓这些，野外挑中的绝大多数是这几样。
+    /// 用掉的随机数和 [`Edits::random_tick`] 一样多；最多往旁边看一格。别的一律说有事，交给 [`Edits::random_tick`]。
     fn rests(&self, p: IVec3, dice: &mut u64) -> bool {
         let id = self.get(p);
-        let k = kind(id);
-        if !matches!(k, Kind::Grass | Kind::Leaves) || crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
+        if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
             return false;
         }
-        if k == Kind::Leaves {
-            return on(id, "persistent") || num(id, "distance") != 7;
+        match kind(id) {
+            Kind::Grass => self.grass_rests(p, dice),
+            Kind::Leaves => on(id, "persistent") || num(id, "distance") != 7,
+            Kind::Snow => self.world.light(p)[1] <= 11,
+            Kind::Ice => self.world.light(p)[1] as i32 <= 11 - reg().state(id).dampen as i32,
+            Kind::Vine => !self.vines || roll_int(dice, 4) != 0,
+            Kind::Kelp => num(id, "age") >= 25 || roll_float(dice) >= KELP_ODDS,
+            Kind::CaveVines => num(id, "age") >= 25 || roll_float(dice) >= CAVE_VINES_ODDS,
+            Kind::Bamboo => num(id, "stage") != 0 || roll_int(dice, 3) != 0,
+            _ => false,
         }
+    }
+
+    fn grass_rests(&self, p: IVec3, dice: &mut u64) -> bool {
         let get = |q: IVec3| self.get(q);
         if !grass_lives(&get, p) {
             return false;
@@ -126,7 +142,7 @@ impl Edits<'_> {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         let world = self.world;
-        let growth = Growth { world, height: self.height, speed, dark: self.lv.sky_darken() };
+        let growth = Growth { world, height: self.height, speed, dark: self.lv.sky_darken(), vines: self.lv.game_rules.on(Rule::SPREAD_VINES) };
         let look = |(x, z)| {
             let cells = world.growing_cells(x, z);
             (cells.map_or_else(|| world.growing(x, z), |g| g.mask) != 0).then_some(cells)
@@ -261,7 +277,7 @@ impl Edits<'_> {
             }
             Kind::Kelp | Kind::CaveVines => {
                 let d = if kind(id) == Kind::Kelp { UP } else { DOWN };
-                let odds = if d == UP { 0.14 } else { 0.1 };
+                let odds = if d == UP { KELP_ODDS } else { CAVE_VINES_ODDS };
                 if num(id, "age") < 25 && self.float() < odds {
                     self.grow_head(p, id, d);
                 }

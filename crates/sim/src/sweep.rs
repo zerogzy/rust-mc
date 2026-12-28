@@ -59,23 +59,29 @@ impl Route {
         self.centers.iter().position(|&c| self.covers(c, k))
     }
 
-    /// 全部要走的，按先后。
-    fn turns(&self) -> Vec<Turn> {
-        let side = 2 * self.radius + 1;
-        let mut out = Vec::with_capacity(self.centers.len() * (side * side).max(0) as usize + self.far.len());
-        for (n, &c) in self.centers.iter().enumerate() {
-            // 只有范围和他叠着的才要逐列比，人散开时一个都没有
-            let before: Vec<Column> = self.centers[..n].iter().copied().filter(|o| (o.0 - c.0).abs() <= self.radius * 2 && (o.1 - c.1).abs() <= self.radius * 2).collect();
-            for dz in -self.radius..=self.radius {
-                for dx in -self.radius..=self.radius {
-                    if !before.iter().any(|&o| self.covers(o, (c.0 + dx, c.1 + dz))) {
-                        out.push((n as u32, dz, dx));
-                    }
-                }
+    /// 全部要走的分成一行一行，按先后：一个中心的一行，或者一个强制加载的。
+    fn rows(&self) -> Vec<(u32, i32)> {
+        let lines = (0..self.centers.len() as u32).flat_map(|n| (-self.radius..=self.radius).map(move |dz| (n, dz)));
+        lines.chain((0..self.far.len()).map(|i| (self.centers.len() as u32, i as i32))).collect()
+    }
+
+    /// 一个中心的一行有几列。
+    fn width(&self) -> usize {
+        (2 * self.radius + 1).max(1) as usize
+    }
+
+    /// 一行里要走的，按先后。
+    fn row(&self, (n, dz): (u32, i32)) -> impl Iterator<Item = Turn> {
+        let (before, dx) = match self.centers.get(n as usize) {
+            Some(c) => {
+                let near = |o: &&Column| (o.0 - c.0).abs() <= self.radius * 2 && (o.1 - c.1 - dz).abs() <= self.radius;
+                // 只有够得着这一行的才要逐列比，人散开时一个都没有
+                let before: Vec<Column> = self.centers[..n as usize].iter().filter(near).copied().collect();
+                (before, -self.radius..=self.radius)
             }
-        }
-        out.extend((0..self.far.len()).map(|i| (self.centers.len() as u32, i as i32, 0)));
-        out
+            None => (Vec::new(), 0..=0),
+        };
+        dx.map(move |dx| (n, dz, dx)).filter(move |&t| !before.iter().any(|&o| self.covers(o, self.at(t))))
     }
 
     fn at(&self, (n, dz, dx): Turn) -> Column {
@@ -95,7 +101,7 @@ impl Route {
 
     #[cfg(test)]
     pub(crate) fn columns(&self) -> Vec<Column> {
-        self.turns().into_iter().map(|t| self.at(t)).collect()
+        self.rows().into_iter().flat_map(|r| self.row(r)).map(|t| self.at(t)).collect()
     }
 }
 
@@ -111,14 +117,16 @@ pub struct Threads {
     pub pools: Arc<jobs::Pools>,
     /// 一趟少于这么多列就在自己这条线程上看：分出去再等回来比看完还慢。
     pub alone: usize,
-    /// 一条线程一次看几列。
+    /// 一条线程一次看几行（[`Route::rows`]）。
     pub batch: usize,
+    /// 少于这么多人，发给他们的东西就在自己这条线程上比。
+    pub crowd: usize,
 }
 
 impl Threads {
     pub fn new(pools: Arc<jobs::Pools>) -> Threads {
-        // 一个人视距 10 是 441 列
-        Threads { pools, alone: 1024, batch: 256 }
+        // 一个人视距 10 是 441 列，一行 21 列
+        Threads { pools, alone: 1024, batch: 12, crowd: 8 }
     }
 }
 
@@ -147,12 +155,13 @@ impl Edits<'_> {
         mut act: impl FnMut(&mut Self, Column, T),
     ) {
         let base = self.lv.sweep_base();
-        let turns = route.turns();
-        let judge = |part: &[Turn], deep: bool| {
-            let mut out = Batch { found: Vec::with_capacity(part.len()), busy: Vec::new() };
-            for part in part.chunks(AHEAD) {
+        let rows = route.rows();
+        let judge = |part: &[(u32, i32)], deep: bool| {
+            let mut out = Batch { found: Vec::with_capacity(part.len() * route.width()), busy: Vec::new() };
+            let mut turns = part.iter().flat_map(|&r| route.row(r)).peekable();
+            while turns.peek().is_some() {
                 let from = out.found.len();
-                out.found.extend(part.iter().filter_map(|&t| Some((t, look(route.at(t))?))));
+                out.found.extend(turns.by_ref().take(AHEAD).filter_map(|t| Some((t, look(route.at(t))?))));
                 for (i, &(t, l)) in out.found.iter().enumerate().skip(from) {
                     let k = route.at(t);
                     if !idle(k, l, column_dice(base, k), deep) {
@@ -162,12 +171,14 @@ impl Edits<'_> {
             }
             out
         };
-        let batches: Vec<Batch<T>> = match &self.lv.threads {
-            Some(t) if turns.len() >= t.alone => t.pools.fast_map(&turns, t.batch, |part| judge(part, true)),
-            _ => vec![judge(&turns, false)],
+        let mut batches: Vec<Batch<T>> = match &self.lv.threads {
+            Some(t) if rows.len() * route.width() >= t.alone => t.pools.fast_map(&rows, t.batch, |part| judge(part, true)),
+            _ => vec![judge(&rows, false)],
         };
+        // 空的夹在中间，下面就不能按先后折半找
+        batches.retain(|b| !b.found.is_empty());
         let find = |t: Turn| -> Option<T> {
-            let b = batches.partition_point(|b| b.found.last().is_none_or(|l| l.0 < t));
+            let b = batches.partition_point(|b| b.found.last().is_some_and(|l| l.0 < t));
             let found = &batches.get(b)?.found;
             found.binary_search_by_key(&t, |f| f.0).ok().map(|i| found[i].1)
         };
@@ -245,7 +256,7 @@ mod tests {
         want.extend([(90, 90), (-80, 7)]);
         assert_eq!(route.columns(), want);
         // 由列找回先后
-        let turns = route.turns();
+        let turns: Vec<Turn> = route.rows().into_iter().flat_map(|r| route.row(r)).collect();
         assert!(turns.is_sorted(), "先后就是大小");
         assert_eq!(want.iter().map(|&k| route.turn(k).unwrap()).collect::<Vec<_>>(), turns);
         assert_eq!(route.turn((60, 60)), None);

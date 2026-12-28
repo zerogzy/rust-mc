@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 use std::time::Duration;
 use world::growing::Growing;
-use world::{AIR, BlockId, Column, DIRT, LevelHeight, reg};
+use world::{AIR, BlockId, Column, DIRT, LevelHeight, STONE, reg};
 
 /// 几条线程一起看的世界。
 struct Shared<'a> {
@@ -35,8 +35,9 @@ impl View for Shared<'_> {
     fn block(&self, p: IVec3) -> BlockId {
         self.land.get(p)
     }
-    fn light(&self, _p: IVec3) -> [u8; 2] {
-        [15, 14]
+    /// 天上都亮，方块光各处不同：有的冰雪化，有的不化。
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        [15, ((p.x * 7 + p.z * 3 + p.y) & 15) as u8]
     }
     fn loaded(&self, cx: i32, cz: i32) -> bool {
         self.land.columns.contains_key(&(cx, cz))
@@ -45,7 +46,7 @@ impl View for Shared<'_> {
         height()
     }
     fn growing(&self, cx: i32, cz: i32) -> u128 {
-        self.land.cells.get(&(cx, cz)).map_or(1, |g| g.mask)
+        self.land.cells.get(&(cx, cz)).map_or(0, |g| g.mask)
     }
     fn growing_cells(&self, cx: i32, cz: i32) -> Option<&Growing> {
         self.readers.lock().unwrap().insert(format!("{:?}", std::thread::current().id()));
@@ -59,7 +60,7 @@ impl View for Shared<'_> {
 
 /// 列再少也分出去，一次一列。
 fn threads(n: usize) -> Threads {
-    Threads { pools: Arc::new(jobs::pools_of(n)), alone: 0, batch: 1 }
+    Threads { pools: Arc::new(jobs::pools_of(n)), alone: 0, batch: 1, crowd: 0 }
 }
 
 /// 两个人的范围叠着，中间是 `land`。返回改动，和几条线程看过。
@@ -72,10 +73,38 @@ fn tick(land: &Land, jitter: u64, lv: &mut Level) -> (Vec<Change>, usize) {
     (list, readers)
 }
 
+/// 四列，都是挑中了多半也没事的：雪、冰、藤蔓、海带、洞穴藤蔓、竹子、树叶。
+fn quiet() -> Land {
+    let [snow, ice, vine, kelp, cave, bamboo, kept, fine] =
+        ["snow", "ice", "vine[north=true]", "kelp[age=20]", "cave_vines[age=20]", "bamboo", "oak_leaves[distance=7,persistent=true]", "oak_leaves[distance=3,persistent=false]"].map(id);
+    let column = |k| {
+        let mut c = Column::with_height(height());
+        for i in 0..256usize {
+            let (x, z) = (i & 15, i >> 4);
+            c.set(x, 0, z, STONE);
+            c.set(x, 1, z, snow);
+            c.set(x, 4, z, ice);
+            // 一格石头一格藤蔓，挨着的石头上能再长
+            c.set(x, 20, z, if z & 1 == 0 { STONE } else { vine });
+            c.set(x, 32, z, STONE);
+            c.set(x, 33, z, kelp);
+            (34..45).for_each(|y| c.set(x, y, z, id("water")));
+            c.set(x, 63, z, STONE);
+            c.set(x, 62, z, cave);
+            c.set(x, 64, z, DIRT);
+            c.set(x, 65, z, bamboo);
+            c.set(x, 90, z, if x & 1 == 0 { kept } else { fine });
+        }
+        (k, c)
+    };
+    Land::new([(-1, -1), (0, -1), (-1, 0), (0, 0)].map(column).into())
+}
+
 /// 每一刻的改动、事件，和最后的世界、随机数。
-fn run(threads: Option<Threads>, jitter: bool, speed: i32, times: usize) -> (Vec<(Vec<Change>, String)>, u32, usize) {
-    let mut land = varied();
+fn run(start: &Land, vines: bool, threads: Option<Threads>, jitter: bool, speed: i32, times: usize) -> (Vec<(Vec<Change>, String)>, u32, usize) {
+    let mut land = start.clone();
     let mut lv = level(5, speed);
+    assert!(lv.game_rules.set(Rule::SPREAD_VINES, vines as i32));
     lv.threads = threads;
     let mut most = 0;
     let log = (0..times)
@@ -99,18 +128,49 @@ fn same(name: &str, got: &[(Vec<Change>, String)], want: &[(Vec<Change>, String)
 // 一条线程时只跳过一格都没挑中的列，几条线程时还跳过"挑中了也没事"的，两边一样也说明没有跳错。
 #[test]
 fn any_number_of_threads_gives_the_same_world() {
-    for (speed, times) in [(3, 200), (300, 30)] {
-        let (want, next, _) = run(None, false, speed, times);
+    for (land, vines, speed, times) in [(varied(), true, 3, 200), (varied(), true, 300, 30), (quiet(), true, 40, 60), (quiet(), false, 40, 60)] {
+        let (want, next, _) = run(&land, vines, None, false, speed, times);
         assert!(want.iter().map(|w| w.0.len()).sum::<usize>() > 100, "前提：真的有东西在变");
         for n in [1, 2, 4, 15] {
             for jitter in [false, true] {
-                let (got, last, readers) = run(Some(threads(n)), jitter, speed, times);
-                let name = format!("每段 {speed} 格、{n} 条线程、打乱 {jitter}");
+                let (got, last, readers) = run(&land, vines, Some(threads(n)), jitter, speed, times);
+                let name = format!("每段 {speed} 格、藤蔓 {vines}、{n} 条线程、打乱 {jitter}");
                 same(&name, &got, &want);
                 assert_eq!(last, next, "{name}：用掉的随机数");
                 assert!(n == 1 || !jitter || readers > 1, "前提：{name} 真的分给了几条线程，只有 {readers} 条");
             }
         }
+    }
+}
+
+// 随机刻之前就改过的列（计划刻和随机刻是同一批改动）：有列的行和一列也没有的行隔着，改过的都要重新看到
+#[test]
+fn columns_edited_before_the_pass_are_looked_at_by_every_number_of_threads() {
+    let (ice, water) = (id("ice"), id("water"));
+    let at = [(-9, -9), (3, -6), (-2, -1), (0, 0), (8, 4), (-5, 9)];
+    let land = Land::new(at.into_iter().map(|k| {
+        let mut c = Column::with_height(height());
+        c.set(0, 0, 0, ice);
+        (k, c)
+    }).collect());
+    let run = |threads: Option<Threads>| {
+        let view = Shared::new(&land, 0);
+        let mut lv = level(5, 30);
+        lv.threads = threads;
+        let mut e = Edits::new(&view, &mut lv);
+        for (x, z) in at {
+            (0..4096).for_each(|i| e.put(IVec3::new(x * 16 + (i & 15), i >> 8, z * 16 + (i >> 4 & 15)), ice));
+        }
+        e.random_ticks(&[IVec3::new(0, 64, 0)], 9);
+        e.finish()
+    };
+    let want = run(None);
+    for (x, z) in at {
+        let melted = want.iter().filter(|c| c.1 == water && (c.0[0] >> 4, c.0[2] >> 4) == (x, z)).count();
+        assert!(melted > 0, "前提：({x}, {z}) 这一列里有冰化了");
+    }
+    for n in [1, 4, 15] {
+        assert!(run(Some(threads(n))) == want, "{n} 条线程");
     }
 }
 

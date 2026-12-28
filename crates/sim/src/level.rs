@@ -104,6 +104,12 @@ pub(crate) fn roll_int(dice: &mut u64, n: i32) -> i32 {
     if n <= 1 { 0 } else { (roll(dice) as u64 * n as u64 >> 32) as i32 }
 }
 
+/// 照 [`roll`] 掷一个 0..1。
+#[inline]
+pub(crate) fn roll_float(dice: &mut u64) -> f32 {
+    (roll(dice) >> 8) as f32 / (1u32 << 24) as f32
+}
+
 /// 方块按行为分的类。每种方块开机时算一次，运行时查表。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[rustfmt::skip]
@@ -870,7 +876,7 @@ impl Level {
     }
 
     pub fn float(&mut self) -> f32 {
-        (self.random() >> 8) as f32 / (1u32 << 24) as f32
+        roll_float(&mut self.rng)
     }
 
     /// 0..n。

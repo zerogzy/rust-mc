@@ -492,7 +492,7 @@ mod tests {
                     let mut lv = Level::new(3);
                     assert!(lv.game_rules.set(Rule::RANDOM_TICK_SPEED, speed) && lv.game_rules.set(Rule::MAX_SNOW_ACCUMULATION_HEIGHT, 4));
                     (lv.weather.rain, lv.weather.thunder) = (raining as u8 as f32, thunder as u8 as f32);
-                    lv.threads = threads.map(|n| crate::sweep::Threads { pools: std::sync::Arc::new(jobs::pools_of(n)), alone: 0, batch: 7 });
+                    lv.threads = threads.map(|n| crate::sweep::Threads { pools: std::sync::Arc::new(jobs::pools_of(n)), alone: 0, batch: 7, crowd: 0 });
                     let mut log: Vec<_> = Vec::new();
                     // 一列一刻劈一次的机会是十万分之一
                     for _ in 0..if thunder { 4000 } else { 300 } {
