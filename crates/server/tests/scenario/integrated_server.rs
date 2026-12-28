@@ -611,11 +611,12 @@ fn 提示() {
     r.wait("引擎的和模组的都到了", |r| ["block.minecraft.set_spawn", "rmc.test"].iter().all(|k| overlays(r).contains(&k.to_string())));
 
     // 手里的东西自己说的话
-    let at = facing(&r, "pot", Stack::named("stone", 1).unwrap());
+    r.with(|g, _| assert!(g.lv.game_rules.set(sim::gamerules::Rule::TNT_EXPLODES, 0)));
+    let at = facing(&r, "tnt", Stack::named("flint_and_steel", 1).unwrap());
     let location = [at[0] as f64 + 0.5, at[1] as f64 + 0.1, at[2] as f64];
     let hit_result = BlockHitResult { block_pos: at, direction: Direction::North, location, inside: false, world_border_hit: false };
     r.c.inner.send(ServerboundUseItemOn { hand: InteractionHand::MainHand, hit_result, sequence: 1 }).unwrap_or_else(|e| panic!("发不出去：{e:?}"));
-    r.wait("锅说要先点灶", |r| overlays(r).contains(&"tip.kaleidoscope_cookery.pot.need_lit_stove".to_string()));
+    r.wait("说这里不能点 TNT", |r| overlays(r).contains(&"block.minecraft.tnt.disabled".to_string()));
 }
 
 // integrated-server / 只有权威一侧知道的反馈 / 铲子用坏了

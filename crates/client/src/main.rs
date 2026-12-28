@@ -35,8 +35,6 @@ mod far;
 mod conveyor;
 mod pipe;
 mod coresample;
-mod grilling;
-mod kgrack;
 mod late;
 mod latency;
 mod painter;
@@ -1472,13 +1470,8 @@ impl App {
                 "cracks" => cracks_view::scene(self),
                 m if m.starts_with("things") => self.things_scene(m[6..].trim_start_matches(':')),
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
-                // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
-                m if m.starts_with("fooddeco") => self.food_deco_scene(m.split(':').nth(1).unwrap_or("")),
                 // 科技模组：一排方块 + 按零件表拼好的多方块（破碎机、焦炉、柴油发电机）；tech:<x,y,z,yaw,pitch>
                 m if m.starts_with("tech") => self.tech_scene(m.split_once(':').map_or("", |v| v.1)),
-                m if m.starts_with("foodkg") => self.food_kg_scene(m.rsplit(':').next().unwrap_or("")),
-                m if m.starts_with("foodkc") => self.food_kc_scene(m.rsplit(':').next().unwrap_or("")),
-                m if m.starts_with("food:") => self.food_scene(&m[5..]),
                 m if m.starts_with("texpacks") => self.packs_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 第三人称骑着往前走，旁边一群会动的：--mods 里有 Better Animals Plus 时骑驯鹿，没有就骑上了鞍的猪。
                 "ride" => {
@@ -1781,17 +1774,6 @@ impl App {
         {
             self.open_block(m);
         }
-        // foodkg:rackkey：按下厨具架的键，鼠标指着第二格
-        if self.camera.game.ticks == 40 && self.args.ui_test.as_deref() == Some("foodkg:rackkey") {
-            self.do_act(Act::KgRack);
-        }
-        if self.camera.game.ticks >= 40
-            && self.args.ui_test.as_deref() == Some("foodkg:rackkey")
-            && let Some(g) = self.gui.as_mut()
-        {
-            let (w, h) = (g.size.0.floor(), g.size.1.floor());
-            g.mouse = ((w / 2.0).floor() - 97.0 + 59.0 + 8.0, ((h / 2.0).floor() - 72.0).min(h - 198.0).max(0.0) + 29.0 + 8.0);
-        }
         let ticks_before = self.camera.game.ticks;
         self.camera.game.sim_radius = self.view.min(10);
         {
@@ -1832,7 +1814,6 @@ impl App {
                 packs.extend_from_slice(&lv[n..]);
             }
             g.time = self.camera.game.lv.time;
-            gui::NOW.store(g.time, std::sync::atomic::Ordering::Relaxed);
             self.camera.game.cmd.words = g.words();
         }
         self.chat_frame();
@@ -1863,7 +1844,7 @@ impl App {
                 } else if let Some(i) = t.find("%s").or_else(|| t.find("%d")) {
                     t.replace_range(i..i + 2, &v);
                 } else {
-                    // 没有占位的（森罗菜谱的“缺少：”）：物品 → “ 名字”，数 → “×数”
+                    // 没有占位的：物品 → “ 名字”，数 → “×数”
                     t += &match a {
                         sim::uses::Arg::Item(_) => format!(" {v}"),
                         sim::uses::Arg::Num(_) | sim::uses::Arg::Tenths(_) => format!("×{v}"),
@@ -1968,10 +1949,7 @@ impl App {
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
-                live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, self.camera.game.seat.map(|s| {
-                    let pl = &self.camera.game.player;
-                    (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
-                }), |x, y, z| st.light_at(x, y, z));
+                live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
@@ -2154,7 +2132,7 @@ impl App {
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
         let (glass_faces, glass_sections, glass_gen) = glass;
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
-        let (view, pt, day) = (WorldView(&self.streamer), self.camera.pt(), now_time.rem_euclid(24000.0));
+        let (view, pt) = (WorldView(&self.streamer), self.camera.pt());
         let st = &self.streamer;
         mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
@@ -2279,15 +2257,7 @@ impl App {
             let (w, h) = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
             let [x, y] = self.camera.crosshair(&WorldView(&self.streamer), cam_pos, &input.camera, aspect).unwrap_or([0.0; 2]);
             let px = |v: f32, n: u32| (v * n as f32 * 0.5).round().clamp(-2047.0, 2047.0) + 2048.0;
-            // 森罗烧烤 NumbCrosshairMixin：麻的时候准星绕着屏幕中心转圈（半径 24 个界面像素）
-            let (nx, ny) = if self.camera.game.player.vitals.has(sim::vitals::Effect::Numb) {
-                let a = START.elapsed().as_nanos() as f64 * 2.2e-9;
-                let k = 24.0 * self.gui.as_ref().map_or(1, |g| g.scale) as f64;
-                ((a.cos() * k).round() as f32, (a.sin() * k).round() as f32)
-            } else {
-                (0.0, 0.0)
-            };
-            attrs[5][3] = wide.unwrap_or((px(x, w) + nx).clamp(1.0, 4095.0) * 4096.0 + (px(-y, h) + ny).clamp(1.0, 4095.0));
+            attrs[5][3] = wide.unwrap_or(px(x, w).clamp(1.0, 4095.0) * 4096.0 + px(-y, h).clamp(1.0, 4095.0));
             // 头在什么里面：1 水 2 岩浆 3 细雪
             let view = WorldView(&self.streamer);
             let c = cam_pos.floor().as_ivec3();
@@ -2826,124 +2796,6 @@ impl App {
         grow("dark_oak_sapling", -16, 20, true, 4);
         grow("birch_sapling", 6, 20, false, 4);
         grow("acacia_sapling", 22, 8, false, 4);
-    }
-
-    fn food_scene(&mut self, what: &str) {
-        use glam::IVec3;
-        let mut it = what.split(':').map(|v| v.parse::<usize>().unwrap_or(0));
-        let (tab, from) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
-        let r = world::blocks::reg();
-        let list: Vec<u16> = r.tabs[world::food::FIRST_TAB + tab].iter().filter_map(|&i| r.items[i as usize].block).skip(from).take(18).collect();
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            for (k, b) in list.iter().enumerate() {
-                e.set(IVec3::new(-5 + (k % 6) as i32 * 2, 64, 2 + (k / 6) as i32 * 2), r.blocks[*b as usize].base);
-            }
-        });
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = false;
-        (c.game.player.y_rot, c.game.player.x_rot) = (0.0, 35.0);
-    }
-
-    /// 森罗厨房：炉灶上的炒锅、汤锅（下了料 / 炖好了）、油壶、搪瓷盆、桌上的菜。
-    /// 森罗烧烤：点着的烤架（三根牛肉串翻过两次）、三瓶调料、榨油机（四个油饼）、大缸（六桶菜籽油）、盘里三串、墙上的串谱；快捷栏放调料瓶、串盘。
-    fn food_kg_scene(&mut self, view: &str) {
-        use glam::IVec3;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        let mut tags = (0u32, 0u32, 0u32, 0u32);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            use sim::food::kg;
-            let g = IVec3::new(-3, 64, 3);
-            e.set(g, r.with(r.with(id("grill"), "lit", "true"), "facing", "north"));
-            for i in 0..3 {
-                e.entity(g).items.resize(3, None);
-                e.entity(g).items[i] = st("raw_beef_skewer", 1);
-            }
-            e.entity(g).data[0] = 1 | 2 << 8;
-            let spice: Vec<_> = ["green_chili_powder", "sichuan_pepper", "onion_powder", "redstone", "gunpowder"].iter().filter_map(|n| r.item(n)).collect();
-            let mk = |e: &mut sim::place::Edits, name: &str, n: usize, look: u8, uses: u8| {
-                let t = kg::put(e.lv, &kg::Rec { season: spice[..n].to_vec(), look, uses, ..Default::default() });
-                st(name, 1).map(|s| sim::item::Stack { tag: t, ..s })
-            };
-            let b = IVec3::new(-1, 64, 3);
-            e.set(b, r.with(r.with(id("seasoning_bottle"), "count", "3"), "facing", "north"));
-            e.entity(b).items = vec![mk(e, "empty_seasoning_bottle", 2, 0, 0), mk(e, "pending_seasoning", 4, 0, 0), mk(e, "special_seasoning", 5, 3, 6), None];
-            e.set(IVec3::new(1, 64, 3), r.with(r.with(r.with(id("oil_press"), "cake_count", "4"), "press_stage", "2"), "facing", "north"));
-            e.entity(IVec3::new(1, 64, 3)).data = [4, 6, 0, 0];
-            let v = IVec3::new(3, 64, 3);
-            e.set(v, id("big_vat"));
-            e.entity(v).data = [6000, 2, 0, 0];
-            let p = IVec3::new(5, 64, 3);
-            e.set(p, r.with(id("skewer_plate"), "facing", "south"));
-            e.entity(p).items = vec![st("grilled_beef_skewer", 1), st("grilled_lamb_skewer", 1), st("grilled_mushroom_skewer", 1), None, None];
-            e.set(IVec3::new(-5, 65, 4), id("stone"));
-            e.set(IVec3::new(-5, 65, 3), r.with(id("skewer_recipe"), "facing", "north"));
-            e.entity(IVec3::new(-5, 65, 3)).items = vec![st("skewer_recipe_book", 1).map(|s| sim::item::Stack { tag: kg::book_tag(&st("raw_beef_skewer", 1).unwrap()), ..s })];
-            tags.0 = mk(e, "special_seasoning", 5, 5, 10).map_or(0, |s| s.tag);
-            tags.1 = mk(e, "pending_seasoning", 3, 0, 0).map_or(0, |s| s.tag);
-            tags.2 = e.lv.pack(vec![st("grilled_beef_skewer", 1), st("grilled_fish_skewer", 1)]);
-            tags.3 = kg::oil_tag(40, 1);
-            // 高级厨具架：贴着石墙，三格调料、一格只剩过滤、三件厨具挂在钩子上
-            e.set(IVec3::new(7, 64, 4), id("stone"));
-            e.set(IVec3::new(7, 65, 4), id("stone"));
-            let k = IVec3::new(7, 65, 3);
-            e.set(k, r.with(id("advanced_rack"), "facing", "north"));
-            let oil = st("oil_pot", 1).map(|s| sim::item::Stack { tag: kg::oil_tag(120, 1), ..s });
-            let mut items = vec![oil, st("empty_seasoning_bottle", 2), mk(e, "special_seasoning", 4, 2, 3), None, None, st("iron_kitchen_knife", 1), st("kitchen_shovel", 1), st("flint_and_steel", 1), None];
-            items.resize(18, None);
-            items[9 + 3] = st("pending_seasoning", 1);
-            e.entity(k).items = items;
-            e.inventory_changed(k);
-            // 花椒树、树苗、红绿鱼腥草
-            for x in 10..16 {
-                for z in 3..9 {
-                    e.set(IVec3::new(x, 63, z), id("grass_block"));
-                }
-            }
-            e.pepper_tree(IVec3::new(12, 64, 6));
-            e.set(IVec3::new(14, 64, 4), id("pepper_sapling"));
-            e.set(IVec3::new(10, 63, 4), id("farmland"));
-            e.set(IVec3::new(11, 63, 4), id("farmland"));
-            e.set(IVec3::new(10, 64, 4), r.with(id("houttuynia_crop"), "age", "7"));
-            e.set(IVec3::new(11, 64, 4), r.with(r.with(id("houttuynia_crop"), "age", "7"), "red_variant", "true"));
-        });
-        let it = |n: &str, tag: u32| sim::item::Stack::named(n, 1).map(|s| sim::item::Stack { tag, ..s });
-        let inv = &mut self.camera.game.inv;
-        inv.items[0] = it("special_seasoning", tags.0);
-        inv.items[1] = it("pending_seasoning", tags.1);
-        inv.items[2] = it("skewer_plate", tags.2);
-        inv.items[3] = it("oil_pot", tags.3);
-        inv.items[4] = it("skewer_recipe_book", sim::food::kg::book_tag(&sim::item::Stack::named("raw_beef_skewer", 1).unwrap()));
-        inv.items[5] = it("raw_beef_skewer", 0);
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        c.game.player.pos = match view {
-            "low" => glam::DVec3::new(0.5, 65.0, 0.5),
-            "vat" => glam::DVec3::new(3.5, 65.4, 3.5),
-            "board" => glam::DVec3::new(-4.5, 64.5, 1.0),
-            "rack" | "rackui" | "rackkey" => glam::DVec3::new(7.5, 64.6, 1.2),
-            "plate" => glam::DVec3::new(5.5, 64.2, 1.9),
-            "pepper" => glam::DVec3::new(12.5, 65.8, 0.0),
-            _ => glam::DVec3::new(0.5, 66.5, 0.0),
-        };
-        c.game.player.old_pos = c.game.player.pos;
-        if view == "rackui" {
-            self.home_open = Some(sim::uses::Menu::Device(IVec3::new(7, 65, 3)));
-        }
-        (c.game.player.y_rot, c.game.player.x_rot) = match view {
-            "low" => (0.0, 20.0),
-            "vat" => (0.0, 89.0),
-            "board" => (0.0, 5.0),
-            "rack" | "rackui" | "rackkey" => (0.0, 12.0),
-            "plate" => (0.0, 45.0),
-            "pepper" => (0.0, 15.0),
-            _ => (0.0, 40.0),
-        };
     }
 
     fn tech_scene(&mut self, view: &str) {
@@ -3975,213 +3827,6 @@ impl App {
         }
     }
 
-    fn food_kc_scene(&mut self, view: &str) {
-        use glam::IVec3;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            let lit = r.with(r.with(id("cookery_stove"), "lit", "true"), "facing", "north");
-            for x in [-4, -2, 0] {
-                e.set(IVec3::new(x, 64, 3), lit);
-            }
-            let pot = IVec3::new(-4, 65, 3);
-            e.set(pot, r.with(r.with(id("pot"), "has_oil", "true"), "show_oil", "true"));
-            for (i, n) in ["beef", "carrot", "potato"].iter().enumerate() {
-                e.entity(pot).items[i] = st(n, 1);
-            }
-            let a = IVec3::new(-2, 65, 3);
-            e.set(a, id("stockpot"));
-            e.entity(a).items.resize(11, None);
-            e.entity(a).data = [1, 0, 0, 0];
-            for (i, n) in ["beef", "carrot", "potato", "cookery_tomato"].iter().enumerate() {
-                e.entity(a).items[i] = st(n, 1);
-            }
-            let b = IVec3::new(0, 65, 3);
-            e.set(b, id("stockpot"));
-            e.entity(b).items.resize(11, None);
-            e.entity(b).items[9] = st("beef_meatball_soup", 4);
-            e.entity(b).data = [3, 0, 3, 0];
-            e.entity(b).home().recipe = 1;
-            e.set(IVec3::new(2, 64, 3), r.with(id("oil_pot"), "has_oil", "true"));
-            e.set(IVec3::new(3, 64, 3), r.with(r.with(id("enamel_basin"), "has_lid", "false"), "oil_count", "12"));
-            e.set(IVec3::new(-4, 64, 6), r.with(id("dongpo_pork"), "facing", "north"));
-            e.set(IVec3::new(-2, 64, 6), r.with(r.with(id("suspicious_stir_fry"), "facing", "north"), "bites", "1"));
-            let ribs = r.with(id("braised_pork_ribs"), "facing", "north");
-            e.set(IVec3::new(1, 64, 6), r.with(ribs, "position", "1"));
-            e.set(IVec3::new(0, 64, 6), r.with(ribs, "position", "0"));
-            e.set(IVec3::new(3, 64, 6), r.with(id("four_joy_meatball_soup"), "facing", "north"));
-            e.set(IVec3::new(0, 66, -1), id("glass"));
-            e.set(IVec3::new(-1, 69, -5), id("glass"));
-            // 蒸笼两层、石磨（磨着小麦）、冷切火腿（吃过 3 口）：照玩家的做法放（九格要一起出现）
-            let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
-            let put = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
-                let u = sim::place::Use { pos: p - IVec3::Y, face: 2, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: false };
-                e.place(r.item(n).unwrap_or(world::STONE), u, &far);
-            };
-            let sm = IVec3::new(5, 64, 3);
-            put(e, "steamer", sm);
-            put(e, "steamer", sm + IVec3::Y);
-            put(e, "steamer", sm + IVec3::Y);
-            for (k, n) in ["dough", "beef", "cookery_rice", "cod"].iter().enumerate() {
-                if let Some(b) = e.lv.entities.get_mut(&sm) && b.items.len() > k {
-                    b.items[k] = st(n, 1);
-                }
-            }
-            let mc = IVec3::new(-7, 64, 7);
-            put(e, "millstone", mc);
-            if let Some(b) = e.lv.entities.get_mut(&mc) && !b.items.is_empty() {
-                b.items[0] = st("wheat", 6);
-            }
-            let hc = IVec3::new(6, 64, 7);
-            put(e, "cold_cut_ham_slices", hc);
-            let h = e.get(hc);
-            e.set(hc, r.with(h, "bites", "3"));
-        });
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        c.game.player.pos = match view {
-            "low" => glam::DVec3::new(-0.5, 65.0, -1.0),
-            "far" => glam::DVec3::new(-0.5, 70.0, -4.5),
-            _ => glam::DVec3::new(0.5, 67.0, -0.5),
-        };
-        c.game.player.old_pos = c.game.player.pos;
-        (c.game.player.y_rot, c.game.player.x_rot) = match view {
-            "low" => (0.0, 25.0),
-            "far" => (0.0, 42.0),
-            _ => (0.0, 50.0),
-        };
-    }
-
-    /// 森罗的装饰：辣椒串、蘑菇串、凳子、长凳、椅子（铺地毯）、桌子（铺地毯、摆东西）、八仙桌、盘子、竹筒饭、杯子、奶茶、灯笼、草垛、油块。
-    fn food_deco_scene(&mut self, view: &str) {
-        use glam::IVec3;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
-            // 朝南看（yaw 0）放：东西正面朝北对着镜头
-            let put = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
-                let u = sim::place::Use { pos: p - IVec3::Y, face: 2, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: false };
-                e.place(r.item(n).unwrap_or(world::STONE), u, &far);
-            };
-            e.set(IVec3::new(0, 66, -1), id("glass"));
-            e.set(IVec3::new(-1, 69, -5), id("glass"));
-            // 横梁挂辣椒串、蘑菇串（两节）
-            for x in 3..=6 {
-                e.set(IVec3::new(x, 67, 3), id("oak_planks"));
-            }
-            e.set(IVec3::new(3, 66, 3), id("chili_ristra"));
-            e.set(IVec3::new(3, 65, 3), id("chili_ristra"));
-            e.set(IVec3::new(5, 66, 3), r.with(id("strung_mushrooms"), "sheared", "true"));
-            put(e, "cook_stool_oak", IVec3::new(1, 64, 3));
-            for x in [-1, 0] {
-                put(e, "long_bench", IVec3::new(x, 64, 3));
-            }
-            let chair = IVec3::new(-2, 64, 3);
-            put(e, "chair_oak", chair);
-            e.set(chair, r.with(e.get(chair), "has_carpet", "true"));
-            e.entity(chair).items[0] = st("red_carpet", 1);
-            put(e, "chair_spruce", IVec3::new(-3, 64, 3));
-            // 两张桌子拼一起，铺蓝地毯，摆 1 样和 4 样
-            let (t1, t2) = (IVec3::new(-5, 64, 3), IVec3::new(-6, 64, 3));
-            put(e, "table_oak", t1);
-            put(e, "table_oak", t2);
-            for (t, things) in [(t1, &["apple"][..]), (t2, &["bread", "cookery_tomato", "carrot", "pumpkin"][..])] {
-                e.set(t, r.with(e.get(t), "has_carpet", "true"));
-                e.entity(t).items[4] = st("light_blue_carpet", 1);
-                for (i, n) in things.iter().enumerate() {
-                    e.entity(t).items[i] = st(n, 1);
-                }
-            }
-            put(e, "eight_immortals_table", IVec3::new(5, 64, 6));
-            for (x, n) in [(2, "baozi_plate"), (1, "berry_platter"), (0, "bamboo_tube_rice"), (-1, "empty_cup"), (-2, "barley_tea"), (-3, "clay_pot_milk_tea"), (-4, "red_lantern"), (-5, "straw_block"), (-6, "oil_block")] {
-                put(e, n, IVec3::new(x, 64, 6));
-            }
-            for _ in 0..2 {
-                put(e, "bamboo_tube_rice", IVec3::new(0, 64, 6));
-            }
-            let tea = IVec3::new(-2, 64, 6);
-            e.set(tea, r.with(r.with(e.get(tea), "cup_count", "3"), "tea_count", "2"));
-            // 后排：砧板（鳕鱼切了两刀）、竹筛、果篮、厨具架（挂在墙上）、烤肉架（通电在转）
-            let board = IVec3::new(2, 64, 9);
-            put(e, "chopping_board", board);
-            let ri = sim::food::recipes("kaleidoscope_cookery:chopping_board").iter().position(|x| x.raw["model_id"].as_str() == Some("kaleidoscope_cookery:cooked_cod"));
-            e.entity(board).items[0] = st("cooked_cod", 1);
-            e.entity(board).data[0] = 2;
-            e.entity(board).home().recipe = ri.map_or(0, |i| i as u16 + 1);
-            let tray = IVec3::new(0, 64, 9);
-            put(e, "bamboo_tray", tray);
-            for (i, (n, k)) in [("fresh_tea_leaves", 1), ("kelp", 20), ("cookery_rice", 64), ("dried_kelp", 3)].iter().enumerate() {
-                e.entity(tray).items[i] = st(n, *k);
-            }
-            let fruit = IVec3::new(-2, 64, 9);
-            put(e, "fruit_basket", fruit);
-            for (i, n) in ["apple", "carrot", "golden_apple", "potato", "beetroot", "melon_slice"].iter().enumerate() {
-                e.entity(fruit).items[i] = st(n, 1);
-            }
-            e.set(IVec3::new(-4, 65, 10), id("oak_planks"));
-            let racks = IVec3::new(-4, 65, 9);
-            e.set(racks, r.with(id("kitchenware_racks"), "facing", "north"));
-            e.entity(racks).items[0] = st("iron_sword", 1);
-            e.entity(racks).items[1] = st("iron_kitchen_knife", 1);
-            let spit = IVec3::new(-6, 64, 9);
-            put(e, "shawarma_spit", spit);
-            e.set(IVec3::new(-7, 64, 9), id("redstone_block"));
-            e.entity(spit).items = vec![st("beef", 8), st("cooked_beef", 8)];
-            e.entity(spit).data[0] = 600;
-            // 最后一排：茶壶（篝火上煮好了）、垃圾桶、茶旗（立着的两面 + 挂墙上的）、菜谱（地上 + 墙上）
-            e.set(IVec3::new(2, 64, 12), id("campfire"));
-            let pot = IVec3::new(2, 65, 12);
-            put(e, "teapot", pot);
-            let be = e.entity(pot);
-            be.items = vec![None, st("barley_tea", 12)];
-            be.data = [2, 1, 0, 1];
-            let can = IVec3::new(0, 64, 12);
-            put(e, "trash_can", can);
-            e.entity(can).items = vec![st("rotten_flesh", 3), st("dirt", 5), None];
-            put(e, "tea_banner", IVec3::new(-2, 64, 12));
-            put(e, "tea_banner", IVec3::new(-3, 64, 12));
-            e.entity(IVec3::new(-3, 64, 12)).data[..2].copy_from_slice(&[12, 1]);
-            e.set(IVec3::new(-5, 66, 13), id("oak_planks"));
-            let wb = IVec3::new(-5, 66, 12);
-            e.set(wb, r.with(r.with(id("tea_banner"), "face", "wall"), "facing", "north"));
-            e.entity(wb).data[..2].copy_from_slice(&[6, 3]);
-            let dish = sim::food::recipes("kaleidoscope_cookery:pot").iter().find_map(|x| x.out);
-            let tag = e.lv.pack(vec![dish, st("pot", 1), st("egg", 1), st("cookery_rice", 1)]);
-            let card = sim::item::Stack::named("recipe_item", 1).map(|s| sim::item::Stack { tag, ..s });
-            let rb = IVec3::new(-7, 64, 12);
-            put(e, "recipe_item", rb);
-            e.entity(rb).items = vec![card];
-            e.set(IVec3::new(-8, 65, 13), id("oak_planks"));
-            let rw = IVec3::new(-8, 65, 12);
-            e.set(rw, r.with(r.with(id("recipe_block"), "face", "wall"), "facing", "north"));
-            e.entity(rw).items = vec![card];
-        });
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        (c.game.player.pos, c.game.player.y_rot, c.game.player.x_rot) = match view {
-            "low" => (glam::DVec3::new(-0.5, 65.0, -1.0), 0.0, 15.0),
-            "back" => (glam::DVec3::new(-2.5, 65.5, 7.0), 0.0, 20.0),
-            "side" => (glam::DVec3::new(-2.5, 65.0, 11.5), 90.0, 0.0),
-            "side2" => (glam::DVec3::new(-8.0, 65.0, 11.5), 270.0, 0.0),
-            _ => (glam::DVec3::new(-0.5, 70.0, -4.5), 0.0, 38.0),
-        };
-        c.game.player.old_pos = c.game.player.pos;
-        // 戴草帽，从正面看自己
-        if view == "hat" {
-            c.game.inv.armor[3] = sim::item::Stack::named("straw_hat_flower", 1);
-            c.game.player.flying = false;
-            c.cycle_camera();
-            c.cycle_camera();
-        }
-    }
-
     fn packs_scene(&mut self, what: &str) {
         use glam::{DVec3, IVec3};
         use inventory::Stack;
@@ -4436,7 +4081,7 @@ impl App {
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
-                let level = modclient::ClientWorld { maps: &self.camera.replica.maps, home: self.camera.game.home(), now: self.camera.replica.level.clock.now() };
+                let level = modclient::ClientWorld { maps: &self.camera.replica.maps, home: self.camera.game.home(), now: self.camera.replica.level.clock.now(), time: self.camera.game.lv.time };
                 let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
@@ -5515,16 +5160,6 @@ impl App {
                     self.show_dialog(d);
                 }
             }
-            // RackKeyHandler.beginHold → /kgrack：8 格内最近的高级厨具架，打开它的快捷界面
-            Act::KgRack if playing && self.camera.game.player.mode != GameMode::Spectator => {
-                let Bind::Key(key) = self.options.bind(Act::KgRack) else { return };
-                let c = &mut self.camera;
-                let at = c.game.player.pos;
-                match Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).look(|e, _| e.rack_nearest(at)) {
-                    Some(p) => self.open_page(page::Page::Rack(Box::new(kgrack::Shortcut::new(p, key)))),
-                    None => (c.say, c.say_args) = (Some("message.kaleidoscope_grilling.rack_not_found"), Vec::new()),
-                }
-            }
             Act::Drop | Act::SwapHands if playing && self.camera.game.inv.hands.busy => {}
             Act::Drop if playing => {
                 // 丢出手上的：Ctrl 整组，否则 1 个；挥手。丢出事件（mod-interaction-events D7）在权威一侧
@@ -5743,14 +5378,6 @@ impl App {
     fn page_frame(&mut self, dt: f64) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let c = &mut self.camera;
-        let mut out = Vec::new();
-        if let page::Page::Rack(r) = &mut p {
-            let q = r.pos;
-            let here = sim::level::kind(sim::Blocks::block(&WorldView(&self.streamer), q.x, q.y, q.z)) == sim::level::Kind::KgRack;
-            if !r.frame(&c.game.inv, &c.game.lv, here && (q.as_dvec3() + 0.5).distance_squared(c.game.player.pos) <= 64.0, dt) {
-                out.push(page::Out::Close);
-            }
-        }
         if let page::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
             h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z));
@@ -5762,7 +5389,6 @@ impl App {
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
         }
-        self.page_out(out);
     }
 
     /// 界面要做的事。
@@ -5812,7 +5438,7 @@ impl App {
 
     /// 整页界面的输入。返回 true = 用掉了。
     fn page_input(&mut self, event: &WindowEvent) -> bool {
-        use page::{In, Page};
+        use page::In;
         let Some(g) = self.gui.as_mut() else { return false };
         let Some(mut page) = g.page.take() else { return false };
         let mut close = false;
@@ -5828,17 +5454,6 @@ impl App {
             WindowEvent::MouseWheel { delta, .. } => Some(In::Wheel(wheel(&self.options, delta) as f32)),
             WindowEvent::KeyboardInput { event: k, .. } => match k.physical_key {
                 PhysicalKey::Code(code) if k.state == ElementState::Pressed && k.logical_key != winit::keyboard::NamedKey::Process => {
-                    let acts = self.options.acts(Bind::Key(code));
-                    // 厨具架快捷界面：快捷栏的数字键直接拿那格
-                    if let Page::Rack(r) = &mut page
-                        && let Some(i) = acts.iter().find_map(|a| a.hotbar())
-                    {
-                        let mut out = Vec::new();
-                        r.hotbar(i, &mut out);
-                        g.page = Some(page);
-                        self.page_out(out);
-                        return true;
-                    }
                     close = code == KeyCode::Escape;
                     Some(if close { In::Move } else { In::Key(code, k.text.as_deref(), self.shift, self.ctrl) })
                 }
@@ -6522,10 +6137,6 @@ impl App {
                     _ => {}
                 }
                 let b = Bind::Key(code);
-                // 森罗烧烤：按着厨具架的键（Caps Lock）时，物品栏里点着合并热食（RackKeyHandler.capsHeld）
-                if self.options.bind(Act::KgRack) == b {
-                    kgrack::CAPS.store(down, std::sync::atomic::Ordering::Relaxed);
-                }
                 if down {
                     self.pressed.insert(b);
                 } else {

@@ -332,8 +332,6 @@ struct Inside {
     #[serde(skip_serializing_if = "String::is_empty")]
     title: String,
     /// 食物模组的方块里存的东西。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    home: Option<Box<sim::food::home::Home>>,
     /// 科技方块的电、各自的字段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tech: Option<Box<sim::tech::Tech>>,
@@ -368,7 +366,6 @@ impl Inside {
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
             title: sim::item::title_text(b.title).into(),
-            home: b.home.clone().filter(|h| **h != Default::default()),
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
             extra: b.extra.save(),
@@ -391,7 +388,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { home: self.home.clone(), items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -412,7 +409,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| **h != Default::default()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -557,9 +554,6 @@ pub struct PlayerData {
     /// 骑着的坐骑（`ServerPlayer.saveParentVehicle`）：有人骑着的只写在这里，不写进世界（openspec 变更 acceptance-ride）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     root_vehicle: Option<Box<MobData>>,
-    /// 高级厨具架的记忆（KaleidoscopeGrillingRackMemory）：快捷栏第几格 → 架子位置、第几格。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    rack: Vec<(usize, [i32; 3], u8)>,
     /// 模组的附件 `{ "<id>": <JSON> }`（design.md D7），只写注册时给了存档写法的；没有就不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attachments: Option<serde_json::Map<String, serde_json::Value>>,
@@ -797,7 +791,6 @@ impl PlayerData {
                 at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, &s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s), hidden }).collect()
             },
             loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
-            rack: inv.rack.iter().enumerate().filter_map(|(i, m)| m.map(|(p, k)| (i, p.to_array(), k))).collect(),
             // 要看世界里的生物，由 `PlayerData::of` 填
             root_vehicle: None,
             vitals: Some({
@@ -878,10 +871,6 @@ impl PlayerData {
             }
         }
         inv.selected = self.selected.min(8);
-        inv.rack = [None; 9];
-        for &(i, p, k) in self.rack.iter().filter(|r| r.0 < 9) {
-            inv.rack[i] = Some((glam::IVec3::from_array(p), k));
-        }
         let mut rest = Vec::new();
         for i in &self.loose {
             if let Some(s) = unpack(&Some(i.clone())) {

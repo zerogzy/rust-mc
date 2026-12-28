@@ -16,7 +16,6 @@ use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sim::block_entity::{Tag, fresh_extra_of, of_state};
-use sim::food::home::Home;
 use sim::item::{Slot, title_id, title_text};
 use sim::level::{BlockEntity, Kind, Level, Sign, kind};
 use sim::tech::{Tech, Tk, tk};
@@ -81,7 +80,7 @@ fn same(show: Show, b: &BlockEntity, sent: &BlockEntity) -> bool {
         b.viewers == 0 && now == sent.extra
     };
     let inside = items && (show == Show::Outside || b.extra == sent.extra || extra());
-    b.home == sent.home && inside && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech
+    inside && b.data == sent.data && b.total == sent.total && b.title == sent.title && b.sign == sent.sign && b.tech == sent.tech
 }
 
 struct Shown {
@@ -246,8 +245,6 @@ struct Plain {
     #[serde(skip_serializing_if = "Option::is_none")]
     sign: Option<([[String; 4]; 2], [u8; 2], [bool; 2], bool)>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    home: Option<Box<Home>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     tech: Option<Box<Tech>>,
     /// `tech` 里不存档、画面要看的：最近几刻的读数，通用机械这一刻收到的电和显示用的比例。
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -296,7 +293,6 @@ impl Wire {
             total: b.total,
             title: title_text(b.title).into(),
             sign: b.sign.as_ref().map(|s| (s.text.clone(), s.color, s.glow, s.waxed)),
-            home: b.home.clone(),
             hist: b.tech.as_ref().map_or_else(Vec::new, |t| t.hist.clone()),
             mek: b.tech.as_ref().and_then(|t| t.mek.as_ref()).map(|m| (m.received, m.scale)),
             tech: b.tech.clone(),
@@ -405,7 +401,6 @@ fn entity(wire: &Wire) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
         total: p.total,
         sign: p.sign.map(|(text, color, glow, waxed)| Box::new(Sign { text, color, glow, waxed })),
         title: title_id(&p.title),
-        home: p.home,
         tech: p.tech,
         extra,
         ..Default::default()

@@ -59,7 +59,6 @@ impl App {
             use crate::page::Page::*;
             one(match p {
                 Home(_) => "rust_mc:home",
-                Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
                 Survey(_) => "rust_mc:survey",
                 Projector(_) => "rust_mc:projector",

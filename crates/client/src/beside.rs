@@ -34,8 +34,6 @@ pub const GAPS: &[(&str, &str)] = &[
     ("refurbished_furniture", "接线点"),
     // 凳子、长椅、垃圾桶
     ("kaleidoscope_cookery", "坐姿"),
-    // 厨具架快捷键总说找不到
-    ("kaleidoscope_cookery", "厨具架"),
     // 酒馆的座位
     ("kaleidoscope_tavern", "坐姿"),
     // 工具箱、工程师手册、勘测结果右键打不开

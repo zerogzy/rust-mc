@@ -86,6 +86,7 @@ impl Game {
             rain: self.lv.weather.is_raining(),
             thunder: self.lv.weather.is_thundering(),
             clock: day.floor() as i64,
+            time: self.lv.time,
         }
     }
 
@@ -282,7 +283,6 @@ impl Game {
         self.schedule_tick(w);
         let day = self.time.now();
         self.mob_tick(w);
-        sim::food::kc::drive_mills(&mut self.mobs, &mut self.lv, &|q| w.block(q.x, q.y, q.z));
         use sim::level::{Body, Loose};
         for id in self.others.iter().filter(|o| o.present).map(|o| o.id).collect::<Vec<_>>() {
             self.as_player(id, |g| g.pockets());
@@ -651,7 +651,7 @@ impl Game {
             self.wake(w);
         }
         if let Some((at, d)) = self.player.landed.take() {
-            // 踩坏耕地；摔进森罗的垃圾桶就坐在里面
+            // 踩坏耕地；有的模组方块摔进去就坐在里面
             let sit = crate::access::edit(w, &mut self.lv, |e| e.fall_on(at, d));
             if let Some(sim::uses::Did::Sit { pos, at, yaw }) = sit
                 && self.seat.is_none()

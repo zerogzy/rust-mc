@@ -94,8 +94,6 @@ pub enum Kind {
     HoneyFall,
     HoneyLand,
     Nectar,
-    /// 森罗汤锅冒的泡（StockpotParticle：5 帧、全亮、按汤底染色）。
-    Stock,
     /// VibrationSignalParticle：从起点直线飞到终点（delta = 终点 - 起点），到了就没。
     Vibration,
     /// 沉浸原油 FluidSpill：整张液体静止贴图（layer = 贴图，uo/vo = U/V 范围），上升时穿方块。
@@ -143,19 +141,11 @@ pub static SPRITES: world::swap::Swap<std::collections::HashMap<String, (u32, [f
 
 /// 要烘焙进贴图数组的粒子贴图。
 pub fn sprite_names() -> Vec<String> {
-    let seq = |n: &str, k: u32| (0..k).map(|i| format!("{}/{n}_{i}", folder(n))).collect::<Vec<_>>();
+    let seq = |n: &str, k: u32| (0..k).map(|i| format!("particle/{n}_{i}")).collect::<Vec<_>>();
     let one = ["note", "glint", "glow", "bubble", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "flash", "vibration"].map(|n| format!("particle/{n}"));
     let poplar = ["red", "orange", "yellow"].iter().flat_map(|c| (1..5).map(move |i| format!("particle/{c}_poplar_{i}"))).collect();
     let leaves = [seq("leaf", 12), seq("cherry", 12), seq("pale_oak", 12), poplar].concat();
-    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), seq("stockpot", 5), (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
-}
-
-/// 这一串粒子贴图放在哪。
-fn folder(n: &str) -> &'static str {
-    match n {
-        "stockpot" => "cookery/particle",
-        _ => "particle",
-    }
+    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
 }
 
 /// 一串粒子贴图（ART 里每串占 16 格）。
@@ -181,22 +171,21 @@ enum Art {
     Crit,
     Spark,
     Flash,
-    Stock,
     Vibration,
 }
 
 /// 按编号查贴图：下雨时一帧上万颗粒子，不能每颗都拼名字。
 static ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     #[rustfmt::skip]
-    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "stockpot", "vibration"];
+    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "vibration"];
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
-    names.iter().flat_map(|n| (0..16).map(move |k| if k == 0 { find(format!("particle/{n}")).or_else(|| find(format!("{}/{n}_0", folder(n)))) } else { find(format!("{}/{n}_{k}", folder(n))) })).collect()
+    names.iter().flat_map(|n| (0..16).map(move |k| if k == 0 { find(format!("particle/{n}")).or_else(|| find(format!("particle/{n}_0"))) } else { find(format!("particle/{n}_{k}")) })).collect()
 });
 
 impl Kind {
     fn friction(self) -> f64 {
         match self {
-            Kind::Smoke | Kind::Glow | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Dust | Kind::Firefly | Kind::Stock => 0.96,
+            Kind::Smoke | Kind::Glow | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Dust | Kind::Firefly => 0.96,
             Kind::Lava => 0.999,
             Kind::Mote => 0.99,
             Kind::EndRod | Kind::Star => 0.91,
@@ -218,12 +207,12 @@ impl Kind {
         }
     }
     fn glows(self) -> bool {
-        matches!(self, Kind::Vibration | Kind::Note | Kind::Happy | Kind::Glow | Kind::Blast | Kind::EndRod | Kind::Firefly | Kind::Star | Kind::Flash | Kind::Stock)
+        matches!(self, Kind::Vibration | Kind::Note | Kind::Happy | Kind::Glow | Kind::Blast | Kind::EndRod | Kind::Firefly | Kind::Star | Kind::Flash)
             || matches!(self, Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::Lava | Kind::Fall(true) | Kind::Hang(true) | Kind::DripHang(true) | Kind::DripFall(true))
     }
     /// 不管碰撞（火苗贴着火把头，不能被挡住）。
     fn ghost(self) -> bool {
-        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under | Kind::Stock)
+        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under)
     }
 }
 
@@ -260,7 +249,6 @@ impl Particle {
             Kind::HoneyHang => (Art::DripHang, 0),
             Kind::HoneyFall | Kind::Nectar => (Art::DripFall, 0),
             Kind::HoneyLand => (Art::DripLand, 0),
-            Kind::Stock => (Art::Stock, at(5)),
             Kind::Vibration => (Art::Vibration, 0),
         };
         ART.get().get(name as usize * 16 + k).copied().flatten()
@@ -466,22 +454,6 @@ impl World {
                     let c = |o: f32| (((t + o) * std::f32::consts::TAU).sin() * 0.65 + 0.35).max(0.0);
                     Particle { kind: Kind::Note, pos, old: pos, delta: DVec3::new(0.0, 0.2, 0.0), lifetime: 6, size: 0.15, color: [c(0.0), c(1.0 / 3.0), c(2.0 / 3.0)], ..base }
                 }
-                // 森罗物语 CookingParticle：白色的 generic 烟，慢、活 50 刻
-                // 森罗汤锅的泡：按汤底 / 炖着 / 炖好染色（StockpotVisuals、ModSoupBases 的颜色）
-                n if n.starts_with("stock_") => {
-                    let c = match n {
-                        "stock_lava" => 0xFF_9838,
-                        "stock_milk" => 0xFF_F2D6,
-                        "stock_cooking" => 0xFF_EBC3,
-                        "stock_finished" => 0xF4_AA8B,
-                        "stock_rice" => 0xE9_E3DB,
-                        _ => 0x3F_76E4,
-                    };
-                    let rgb = [(c >> 16 & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c & 255) as f32 / 255.0];
-                    let g = DVec3::new(v.x * 0.05, 0.0, v.z * 0.05);
-                    Particle { kind: Kind::Stock, pos: pos + g, old: pos + g, delta: DVec3::ZERO, color: rgb, lifetime: 6 + (k * 4.0) as u32, size: 0.1 * (0.9 + k * 0.2), ..base }
-                }
-                "cooking" => Particle { color: [1.0; 3], delta: v * 0.002, lifetime: 50, size: base.size * 0.75, ..base },
                 "happy" | "composter" => Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
                 "wax_on" => Particle { kind: Kind::Glow, color: [0.91, 0.55, 0.08], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "wax_off" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], lifetime: 10 + (k * 10.0) as u32, ..base },
@@ -491,7 +463,7 @@ impl World {
                 "crit" => Particle { kind: Kind::Crit, delta: v * 0.4, gravity: 0.5, color: [0.6 + k * 0.3; 3], size: 0.075 + k * 0.05, lifetime: (6.0 / (k * 0.8 + 0.6)) as u32, ..base },
                 "bubble" => Particle { kind: Kind::Bubble, delta: v * 0.05, color: [1.0; 3], size: 0.02 + k * 0.06, ..base },
                 "spark" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], delta: v * 0.1, lifetime: 2 + (k * 3.0) as u32, ..base },
-                // EndRodParticle（森罗烧烤无敌挡伤害时冒的，speed 0.03）
+                // EndRodParticle（speed 0.03）
                 "end_rod" => new_spark(&mut self.rng, Kind::EndRod, pos + off, v * 0.03, [1.0; 3]),
                 // SpellParticle（effect）：没这套图，用白色的光点近似，往上飘
                 "effect" => Particle { kind: Kind::Glow, color: [1.0; 3], delta: DVec3::new(v.x * 0.1, 0.1 + k as f64 * 0.05, v.z * 0.1), lifetime: (8.0 / (k * 0.8 + 0.2)) as u32, ..base },

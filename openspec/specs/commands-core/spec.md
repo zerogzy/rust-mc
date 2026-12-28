@@ -244,7 +244,7 @@
 
 #### Scenario: 杀死玩家
 
-- **WHEN** 有饱腹护盾效果的玩家执行 `kill @s`
+- **WHEN** 生存模式的玩家执行 `kill @s`
 - **THEN** 玩家死了，死亡消息的键是 `death.attack.genericKill`
 
 #### Scenario: 时间

@@ -79,7 +79,7 @@ pub fn bounds(look: &ItemLook, m: &Mat4) -> (Vec3, Vec3) {
 
 /// 把物品按矩阵 m 画成实体顶点（法线 = normal_m × 法线，normal_m 由调用者给，用来把相机空间的法线转回世界朝向）。
 /// light = (天空, 方块) / 15，hand = 是否第一人称手。
-/// 按记号色换色画（森罗酒馆特调鸡尾酒的方块）。
+/// 按记号色换色画。
 pub fn emit_colored(out: &mut Verts, look: &ItemLook, m: &Mat4, light: [f32; 2], colors: [u32; 2]) {
     emit_quads(out, quads(look), m, &Mat4::IDENTITY, light, false, Some(colors));
 }
@@ -100,12 +100,10 @@ pub struct Paint {
     pub colors: Option<[u32; 2]>,
     /// 一起画的别的模型：(模型, 只画下面几成, 颜色)。
     pub fluids: Vec<(&'static ItemLook, f32, u32)>,
-    /// 贴在上面的另一件物品：(样子, 它的颜色, 在这个模型里摆在哪)。
-    pub shown: Option<(&'static ItemLook, Option<[u32; 2]>, Mat4)>,
-    /// 调料瓶每个 tintindex 的颜色（0xRRGGBB），SeasoningColorProvider。
+    /// 贴在上面的别的物品：(样子, 它的颜色, 在这个模型里摆在哪)。
+    pub shown: Vec<(&'static ItemLook, Option<[u32; 2]>, Mat4)>,
+    /// 模型里带记号的面，每个 tintindex 换成什么颜色（0xRRGGBB）。
     pub spice: Vec<u32>,
-    /// 跟着一起画的别的物品（串盘里的串）：(样子, 在这个模型里摆在哪)。
-    pub parts: Vec<(&'static ItemLook, Mat4)>,
     /// 按物品内容现拼的四边形（岩芯样本）：有就代替 look 的四边形。
     pub own: Vec<Quad>,
 }
@@ -148,52 +146,56 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
     let look = look_of(s, worn)?;
     let alt = |i: usize| visuals().alts.get(world::visual::MODDED_START + i);
     let (first, more) = look.parts.split_first()?;
-    let shown = look.shown.and_then(|(s, m)| {
-        let p = paint_base(s.id, s.tag, At::Gui)?;
-        Some((p.look, p.colors, m * display(&p.look.fixed, false)))
-    });
+    let shown = look
+        .shown
+        .iter()
+        .filter_map(|(s, m)| {
+            let p = modded(s, false).or_else(|| paint_base(s.id, s.tag, At::Gui))?;
+            Some((p.look, p.colors, *m * display(&p.look.fixed, false)))
+        })
+        .collect();
+    // 前两种颜色在 colors 里，记号对不上 spice 的头两格
+    let spice = if look.tints.is_empty() { Vec::new() } else { [0xFF_FFFF; 2].into_iter().chain(look.tints).collect() };
     let fluids = more.iter().filter_map(|p| Some((alt(p.model)?, p.fill, p.tints[0]))).collect();
-    Some(Paint { look: alt(first.model)?, colors: Some(first.tints), fluids, shown, spice: Vec::new(), parts: Vec::new(), own: Vec::new() })
+    Some(Paint { look: alt(first.model)?, colors: Some(first.tints), fluids, shown, spice, own: Vec::new() })
 }
 
 /// 模组给这一叠选的模型和颜色；没登记过是 None。
 pub fn look_of(s: &sim::item::Stack, worn: bool) -> Option<modapi::client::item_model::ItemLook> {
-    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn)
+    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using(s))
 }
 
 fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
     let v = visuals();
     let look = |id| if at == At::Gui { v.item(id) } else { v.item_at(id, at == At::Ground) };
     if let Some(a) = crate::gui::oily(sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }) {
-        return v.alts.get(a).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: crate::grilling::spice(id, tag), parts: Vec::new(), own: Vec::new() });
+        return v.alts.get(a).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     // ModelConveyor：按盖板拼传送带
     if sim::tech::conveyor::conv_named(sim::item::name(id)).is_some() {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: crate::conveyor::item_quads(id, tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(id, tag) });
     }
     // ModelCoresample：按样本里的矿种拼柱子
     if sim::item::name(id) == "coresample" {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: crate::coresample::quads(tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(tag) });
     }
     // IEItemColorHandler：条帘 tintindex 1 = COLOR
     if sim::item::name(id) == "strip_curtain" {
         let c = sim::tech::curtain::colour_of(tag);
-        return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() });
+        return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
-    // SkewerPlateItemRenderer：盘子 + 盘里的串
-    if sim::item::name(id) == "skewer_plate" && tag != 0 {
-        let items = sim::food::kg::plate_items(&crate::gui::PACKS.read().unwrap(), tag);
-        let parts = items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| {
-                let p = paint_base(s.id, s.tag, At::Gui)?;
-                Some((p.look, crate::grilling::plate_slot(items.len(), i, false)? * display(&p.look.fixed, false)))
-            })
-            .collect();
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts, own: Vec::new() });
+    look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() })
+}
+
+/// 把记号色换成给的颜色；没给颜色的层不染（-1 = 白）。
+pub fn marked(q: &Quad, spice: &[u32]) -> Quad {
+    let mut q = *q;
+    let i = (q.tint & 0xFF_FFFF).wrapping_sub(world::visual::TINT_MARK);
+    if i % 0x010001 == 0 && i / 0x010001 < 16 {
+        let c = spice.get(i as usize / 0x010001).copied().unwrap_or(0xFF_FFFF);
+        q.tint = (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16;
     }
-    look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() })
+    q
 }
 
 /// 按 Paint 画：换色、加上储罐里的液体（按几成从上往下切掉）。
@@ -201,8 +203,8 @@ pub fn emit_paint(out: &mut Verts, p: &Paint, m: &Mat4, normal_m: &Mat4, light: 
     if !p.own.is_empty() {
         emit_quads(out, p.own.iter(), m, normal_m, light, hand, None);
     } else if !p.spice.is_empty() {
-        let list: Vec<Quad> = quads(p.look).map(|q| crate::grilling::spice_quad(q, &p.spice)).collect();
-        emit_quads(out, list.iter(), m, normal_m, light, hand, None);
+        let list: Vec<Quad> = quads(p.look).map(|q| marked(q, &p.spice)).collect();
+        emit_quads(out, list.iter(), m, normal_m, light, hand, p.colors);
     } else {
         emit_quads(out, quads(p.look), m, normal_m, light, hand, p.colors);
     }
@@ -210,11 +212,8 @@ pub fn emit_paint(out: &mut Verts, p: &Paint, m: &Mat4, normal_m: &Mat4, light: 
         let cut: Vec<Quad> = quads(f).map(|q| fill(q, ratio, tint)).collect();
         emit_quads(out, cut.iter(), m, normal_m, light, hand, None);
     }
-    if let Some((look, colors, at)) = &p.shown {
+    for (look, colors, at) in &p.shown {
         emit_quads(out, quads(look), &(*m * *at), normal_m, light, hand, *colors);
-    }
-    for (look, at) in &p.parts {
-        emit_quads(out, quads(look), &(*m * *at), normal_m, light, hand, None);
     }
 }
 

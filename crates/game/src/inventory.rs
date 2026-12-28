@@ -21,15 +21,13 @@ pub struct Inventory {
     /// 手被模组占着没有（`Registrar::hands_busy`，carryon-logic design.md D5）：[`crate::bus::apply`] 执行完命令、每刻开头重算。
     /// 占着时快捷栏选中那格锁住、留空。不进存档。
     pub hands: sim::hooks::Hands,
-    /// 森罗烧烤高级厨具架：每个快捷栏格子上次从哪个架子的哪一格拿的。
-    pub rack: sim::food::kg::RackMem,
     /// 玩家死了以后物品栏已经掉出去了（[`crate::bus::settle_death`]）；重生时清掉。不进存档。
     pub death_dropped: bool,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], extra: Default::default(), hands: Default::default(), rack: [None; 9], death_dropped: false }
+        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], extra: Default::default(), hands: Default::default(), death_dropped: false }
     }
 }
 

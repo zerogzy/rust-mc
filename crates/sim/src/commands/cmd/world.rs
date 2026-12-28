@@ -202,8 +202,6 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 // genericKill 不看无敌时间，也不看是什么模式
                 let mode = std::mem::replace(&mut p.mode, GameMode::Survival);
                 p.vitals.cooldown = 0;
-                // 森罗的重金属会顶住一次
-                p.vitals.effects.retain(|e| e.0 != Effect::HeavyMetal);
                 p.hurt(cause, f32::MAX);
                 p.mode = mode;
             }

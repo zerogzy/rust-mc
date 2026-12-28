@@ -87,7 +87,7 @@ pub struct Hand<'a> {
     /// 坐着（坐着能吃盘子里的东西）；吃掉的那个。
     pub seated: bool,
     pub meal: Option<Stack>,
-    /// 主背包 36 格（森罗菜谱一键下料从这里扣；None = 拿不到）。
+    /// 主背包 36 格（None = 拿不到）。现在没有方块用它。
     pub bag: Option<[Slot; 36]>,
     /// 潜行着（isSecondaryUseActive）。
     pub shift: bool,
@@ -182,9 +182,6 @@ impl Edits<'_> {
     fn use_inner(&mut self, u: &Use, h: &mut Hand) -> Did {
         let p = u.pos;
         let id = self.get(p);
-        if let Some(d) = self.use_kc_crop(p, id, h) {
-            return d;
-        }
         if crate::behavior::overridden(id, crate::behavior::over::USE_ITEM_ON | crate::behavior::over::USE_WITHOUT_ITEM) {
             return self.mod_use(u, h, id);
         }
@@ -402,16 +399,6 @@ impl Edits<'_> {
                 self.set(p, with(id, "age", "1"));
                 Did::Done
             }
-            // PepperLeavesBlock.useWithoutItem：挂着花椒就摘 1~2 个（手里拿什么都行，物品自己没用上才轮到这里）
-            Kind::Leaves if on(id, "has_pepper") => {
-                if let Some(s) = Stack::named("sichuan_pepper", 1 + self.int(2) as u8) {
-                    self.pop(p, s);
-                }
-                self.set(p, withb(id, "has_pepper", false));
-                let pitch = 0.8 + self.float() * 0.4;
-                self.lv.sound(p, "block.sweet_berry_bush.pick_berries", 1.0, pitch);
-                Did::Done
-            }
             Kind::CaveVines | Kind::CaveVinesBody if on(id, "berries") => {
                 if let Some(s) = Stack::named("glow_berries", 1) {
                     self.pop(p, s);
@@ -461,7 +448,6 @@ impl Edits<'_> {
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
-            k if crate::food::is_food(k) => self.use_food(p, id, u, h),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
             // CircuitTableMenu.instruction 只在界面里：每回打开都是空的
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CircuitTable => {
@@ -637,16 +623,6 @@ impl Edits<'_> {
             if let (Menu::Chest(..) | Menu::Mod(..), Some(t)) = (m, crate::block_entity::of_state(id)) {
                 self.mod_view(p, t, open);
             }
-            return;
-        }
-        if matches!(m, Menu::Chest(..) | Menu::Device(_)) && crate::food::slots(kind(id)) > 0 {
-            let be = self.entity(p);
-            let was = be.viewers;
-            be.viewers = if open { was + 1 } else { was.saturating_sub(1) };
-            if (was > 0) != (be.viewers > 0) && reg().get(id, "open").is_some() {
-                self.home_door(p, id, open);
-            }
-            self.flush();
             return;
         }
         let (p, b) = match *m {
@@ -864,17 +840,6 @@ impl Edits<'_> {
             return self.oil_can_use(u, h);
         }
         match held {
-            "recipe_item" if self.use_recipe_item(p, id, h) => return true,
-            "sickle" => return self.kc_sickle(p, h),
-            "transmutation_lunch_bag" if kind(id) == Kind::KcFruit => return self.lunch_on_basket(p, h),
-            // 森罗烧烤 OilResidueItem：一次顶两次骨粉
-            "oil_residue" => {
-                let ok = self.bone_meal(p, u.face) | self.bone_meal(p, u.face);
-                if ok {
-                    h.spend();
-                }
-                return ok;
-            }
             "bone_meal" => {
                 let ok = self.bone_meal(p, u.face);
                 if ok {

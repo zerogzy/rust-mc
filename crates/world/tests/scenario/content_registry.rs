@@ -104,14 +104,14 @@ fn block_id_of(name: &str) -> String {
 // content-registry / 老模块的内容挂回原模组 / 被加过前缀的旧名字
 #[test]
 fn 被加过前缀的旧名字() {
-    assert_eq!(item_id_of("cookery_tomato"), "kaleidoscope_cookery:tomato");
+    assert_eq!(item_id_of("ie_lantern"), "immersiveengineering:lantern");
     assert_eq!(block_id_of("ie_workbench"), "immersiveengineering:workbench");
 }
 
 // content-registry / 老模块的内容挂回原模组 / 没加前缀的旧名字
 #[test]
 fn 没加前缀的旧名字() {
-    assert_eq!(item_id_of("stockpot"), "kaleidoscope_cookery:stockpot");
+    assert_eq!(item_id_of("crusher"), "immersiveengineering:crusher");
 }
 
 // content-registry / 老模块的内容挂回原模组 / 旧名字一个不少

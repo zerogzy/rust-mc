@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
 
-mod legacy;
 mod interaction;
 mod farming;
 pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
@@ -116,7 +115,7 @@ pub struct Registrar<'e> {
     /// 生成器类型和世界预设，自带的在前（vanilla-terrain design.md D4，见 `generator.rs`）。
     generators: world::generator::Registry,
     /// 去掉实体碰撞的方块：(模组 id, 标签, 实体在里面时的回调)（见 `inside.rs`）。
-    no_collision: Vec<(&'static str, String, crate::entity_inside::EntityInsideFn)>,
+    no_collision: Vec<crate::entity_inside::Entry>,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -380,8 +379,6 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         no_collision: Vec::new(),
     };
     world::blocks::during_init(|| {
-        // 框架内的遗留处理器排在所有模组前面（模组位置 -1）
-        legacy::register(&mut r);
         for (i, m) in mods.iter().enumerate() {
             (r.module, r.seq, r.mod_id) = (i as i32, 0, m.id);
             (m.init)(&mut r);
@@ -825,6 +822,8 @@ pub struct World {
     pub clock: i64,
     pub rain: bool,
     pub thunder: bool,
+    /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
+    pub time: u64,
 }
 
 /// 处理器能用的东西：只读的世界、时间天气、生物数量、随机数，以及交命令的地方。
@@ -897,6 +896,11 @@ impl<'w> Ctx<'w> {
     /// 这一格能不能看见天空。
     pub fn sees_sky(&self, p: IVec3) -> bool {
         p.y >= self.view.roof(p.x, p.z)
+    }
+
+    /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
+    pub fn game_time(&self) -> u64 {
+        self.world.time
     }
 
     /// 一天里的时刻 0..=23999。
@@ -974,6 +978,8 @@ pub enum Cmd {
     Give(Stack),
     /// 扣玩家血（魔法伤害）。
     Damage(f32),
+    /// 按这种伤害受一次伤（`Entity.hurt(source, amount)`），无敌时间照算。
+    Hurt { cause: crate::vitals::Cause, amount: f32 },
     /// 让玩家着火几秒（取较长的）。
     Fire(i32),
     /// 药水效果：(效果, 刻, 等级（从 0 数）)。
@@ -1044,6 +1050,8 @@ pub enum Cmd {
     OpenMenu { menu: server::VanillaMenu, title: Option<command::Text> },
     /// 照 `LivingEntity.setHealth`：夹在 0 和生命上限之间。
     SetHealth(f32),
+    /// 照 `FoodData.setSaturation`：夹在 0 和饥饿值之间。
+    SetSaturation(f32),
     /// 照 `FoodData.eat(int, float)`：加饥饿值，再按系数加饱和度。
     Eat { food: i32, saturation: f32 },
     /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
@@ -1209,7 +1217,8 @@ pub struct UseItemOn<'a> {
     pub cancel: bool,
 }
 
-/// 玩家拿着物品、准星没指着方块时右键。能取消：这件物品这次不用。
+/// 玩家拿着物品右键，轮到物品自己用（NeoForge `PlayerInteractEvent.RightClickItem`）。能取消：这件物品这次不用。
+/// 准星没指着方块时一次右键触发一次；指着方块时，方块和物品的 `use_on` 都没理会才触发，每只拿着东西的手各一次。
 pub struct UseItem<'a> {
     /// 副手。
     pub off: bool,

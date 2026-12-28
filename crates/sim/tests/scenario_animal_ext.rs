@@ -108,6 +108,7 @@ fn player() -> Env {
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     }
 }
 

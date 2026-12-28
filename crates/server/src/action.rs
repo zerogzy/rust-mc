@@ -214,11 +214,7 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
     let open_at = |p: IVec3| page_at(p) || game.menu.menu.is_some_and(|m| m.pos() == p) && near_block(&game.player, p, OPEN_SLACK);
     let ok = match &act {
         // 方块对不对得上、编号越没越界由 `Game` 查（`game::ui::fits`）
-        UiAct::Home(d) => d.pos().is_some_and(|p| match d {
-            // 高级厨具架的快捷界面不用打开架子
-            Do::RackSwap(..) | Do::RackDeposit(_) => near_block(&game.player, p, OPEN_SLACK),
-            _ => open_at(p),
-        }),
+        UiAct::Home(d) => d.pos().is_some_and(open_at),
         UiAct::Sign { pos, back, .. } => {
             now.is_some_and(|q| q.menu == Menu::Sign(*pos, *back)) && !game.lv.entities.get(pos).and_then(|b| b.sign.as_ref()).is_some_and(|s| s.waxed)
         }
@@ -232,8 +228,7 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         | UiAct::View { .. }
         | UiAct::Hidden(_)
         | UiAct::Choose(_)
-        | UiAct::Fuel { .. }
-        | UiAct::HotMerge(_) => true,
+        | UiAct::Fuel { .. } => true,
     };
     if !ok {
         return;

@@ -193,8 +193,6 @@ pub struct Player {
     pub riding: bool,
     /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
     pub elytra: bool,
-    /// 上回被花椒叶扎的时刻（tick_count + 1；0 = 没扎过）。
-    pub sting: u32,
     /// 模组给的飞行、无敌（`Cmd::SetAbilities`）；不存档，重生后没有。
     pub wings: bool,
     pub god: bool,
@@ -326,7 +324,6 @@ impl Player {
             sprung: None,
             riding: false,
             elytra: false,
-            sting: 0,
             wings: false,
             god: false,
             speed_modifiers: Vec::new(),
@@ -569,13 +566,11 @@ impl Player {
     }
 
     /// 自己这一格的系数是 1 就看脚下那格（getBlockSpeedFactor / getBlockJumpFactor）。
-    /// getBlockSpeedFactor；冻土行者（森罗厨房 LivingEntityMixin）踩着雪和冰：1.1 + (1 − 摩擦) × 0.5。
+    /// getBlockSpeedFactor；身上的模组效果能替它说了算（`MobEffect::block_speed_factor`）。
     fn speed_factor(&self, w: &impl Blocks) -> f32 {
-        if self.vitals.has(crate::vitals::Effect::TundraStrider) {
-            let b = reg().block(self.block_on(w, 0.500_001));
-            if matches!(b.name, "snow" | "snow_block" | "powder_snow" | "packed_ice" | "ice" | "frosted_ice" | "blue_ice") {
-                return 1.1 + (1.0 - b.friction).max(0.0) * 0.5;
-            }
+        let own = crate::effect::behaviours(&self.vitals).find_map(|b| b.block_speed_factor(&|| self.block_on(w, 0.500_001)));
+        if let Some(k) = own {
+            return k;
         }
         let k = self.block_factor(w, |b| b.speed);
         // LivingEntity.getBlockSpeedFactor：lerp(movement_efficiency, k, 1)
@@ -645,10 +640,12 @@ impl Player {
         for y in lo.y..=hi.y {
             for z in lo.z..=hi.z {
                 for x in lo.x..=hi.x {
-                    out = match reg().block(w.block(x, y, z)).name {
+                    let id = w.block(x, y, z);
+                    out = match reg().block(id).name {
                         "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
-                        "sweet_berry_bush" | "pepper_leaves" => Some(DVec3::new(0.8, 0.75, 0.8)),
+                        "sweet_berry_bush" => Some(DVec3::new(0.8, 0.75, 0.8)),
                         "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
+                        _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(out),
                         _ => out,
                     };
                 }
@@ -870,12 +867,9 @@ impl Player {
             && (self.keys.shift || !self.can_fit(w, Pose::Standing));
 
         // input.tick()
-        // 森罗厨房 FlatulenceEvent：有“胀气”时按下潜行往上蹿 0.75，冒云、放屁声
-        if keys.shift && !was_shift && self.vitals.has(crate::vitals::Effect::Flatulence) {
-            self.delta.y += 0.75;
-            self.puffs.push(("cloud", self.pos + DVec3::new(0.0, 0.25, 0.0), DVec3::splat(0.25), 10));
-            let k = self.vitals.rand();
-            self.sound("cookery.entity.fart", 1.0, 0.8 + k * 0.4, 0.0);
+        if keys.shift && !was_shift && !self.vitals.effects.is_empty() {
+            let own: Vec<_> = crate::effect::behaviours(&self.vitals).collect();
+            own.into_iter().for_each(|b| b.on_shift_pressed(self));
         }
         self.keys = keys;
         self.with_ext((), |e, p| e.input(p));

@@ -1,7 +1,7 @@
 //! 界面发来的动作怎么办，和界面手里的口子（openspec 变更 menu-actions D2、D3、D5）。
 
 use super::cc::CcInput;
-use super::{Container, Fx, HERE, SlotRef};
+use super::{Container, Fx, HERE};
 use crate::access::{Any, EditWorld, Sight, edit};
 use crate::action::{Action, Outcome, PlayerAct};
 use crate::inventory::{Inventory, Slot};
@@ -42,8 +42,6 @@ pub enum UiAct {
     Choose(BlockId),
     /// JEI 的 “+”：往炉子里添燃料。
     Fuel { item: BlockId, max: bool },
-    /// 按着 Caps Lock 把手上的热食并到这一格上（HotFoodMerge）。
-    HotMerge(i16),
     /// 对编号是 `id` 的 CC 电脑做的。
     Cc { id: u32, input: CcInput },
     /// 整页的界面关了。只有联机时发，服务端记着的那一页跟着清掉。
@@ -267,11 +265,6 @@ impl Game {
             }
             UiAct::Choose(id) => self.menu_do(w, |c, _, _| c.chosen = Some(id)),
             UiAct::Fuel { item, max } => self.menu_do(w, |c, inv, _| c.add_fuel(inv, item, max)),
-            UiAct::HotMerge(k) => self.menu_do(w, |c, inv, lv| {
-                if let Some(&r @ (SlotRef::Inv(_) | SlotRef::Box(_))) = c.slots.get(k as usize) {
-                    c.hot_merge(inv, lv, r);
-                }
-            }),
             _ => {}
         }
     }
@@ -281,9 +274,7 @@ impl Game {
             return;
         }
         let (inv, at) = (&mut self.inv, self.player.pos);
-        let mut say = None;
-        edit(w, &mut self.lv, |e| crate::ui::home_do(d, e, inv, at, &mut say));
-        self.ui_out.extend(say.map(UiOut::Say));
+        edit(w, &mut self.lv, |e| crate::ui::home_do(d, e, inv, at));
     }
 
     /// 照现在的样子抄一份，动一动，把变了的格子写回去，再办要办的事。

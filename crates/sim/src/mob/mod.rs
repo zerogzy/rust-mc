@@ -104,8 +104,6 @@ pub enum Act {
 
 #[derive(Clone, Debug, Default)]
 pub struct Mob {
-    /// 缓慢 II 还剩几刻（森罗“阻碍”打的）。
-    pub slow: u16,
     /// 发光还剩几刻（森罗酒馆“洞察”照的）。
     pub glow: u16,
     pub id: u32,
@@ -192,9 +190,6 @@ pub struct Mob {
     pub bee: bee::Bee,
     /// 被赶着去哪。
     pub order: Option<(DVec3, f32)>,
-    /// 拴在哪个石磨上拉磨（中心那格），转到多少度（森罗 MillstoneBlockEntity 的 bindEntity）。
-    pub mill: Option<glam::IVec3>,
-    pub mill_rot: f32,
     /// 身上的状态效果（mod-effects-particles design.md D5），随存档。
     pub effects: Vec<crate::effect::MobEffectInstance>,
     /// 模组加的数据：字段、附件、属性修饰符、Goal 的运行状态（mod-entity-ai design.md D5）。没有时是 None。
@@ -401,6 +396,8 @@ pub struct Env {
     pub thunder: bool,
     /// 累计的时刻（不取余的 dayTime；事件上下文用）。
     pub clock: i64,
+    /// 世界一共走了多少刻（`getGameTime`；事件上下文用）。
+    pub time: u64,
 }
 
 impl Env {
@@ -995,22 +992,6 @@ impl Mobs {
         }
         let from = self.out.events.len();
         self.loot_table(m, by);
-        let held = self.player(by).and_then(|p| p.held).and_then(|n| Stack::named(n, 1));
-        // 森罗烧烤 KnifeDropHandler：拿厨刀宰的鸡多 1~2 个鸡翅、牛多 1~2 份生牛杂（没有抢夺；没有鱿鱼）
-        if is_player(by)
-            && held.is_some_and(|s| crate::food::itag(s.id, "kaleidoscope_cookery:kitchen_knife"))
-        {
-            let pos = m.pos + DVec3::Y * 0.3;
-            let n = match m.kind {
-                Kind::Chicken => "chicken_wing",
-                Kind::Cow => "raw_cow_offal",
-                _ => "",
-            };
-            if !n.is_empty() {
-                let k = 1 + self.between(0, 1);
-                self.out.drop(pos, n, k);
-            }
-        }
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1278,7 +1259,6 @@ impl Mobs {
         m.still = false;
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
-        m.slow = m.slow.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);
         m.cooldown = m.cooldown.saturating_sub(1);
         m.chew = m.chew.saturating_sub(1);
@@ -1487,7 +1467,7 @@ impl Mobs {
                 dir = DVec3::new(-a.sin(), 0.0, a.cos());
                 // Mob.setSpeed 同时设了速度和输入，所以是平方
                 // 缓慢 II：移动速度 −30%
-                let s = (speed * m.pace * if m.slow > 0 { 0.7 } else { 1.0 } * m.effect_speed()) as f64;
+                let s = (speed * m.pace * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind.spec().climbs && trunk(w, m) {
@@ -1874,7 +1854,7 @@ fn who_of(env: &Env) -> crate::hooks::Who {
 }
 
 fn world_of(env: &Env) -> crate::hooks::World {
-    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder }
+    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time }
 }
 
 /// 面前是不是树干。

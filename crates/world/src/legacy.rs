@@ -68,12 +68,12 @@ mod tests {
     }
 
     /// 物品版的 `non_vanilla_blocks_have_mod_ids`：原版物品排在前面，老模块的从
-    /// 森罗厨房的炉灶开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
+    /// 锇矿开始；从那里往后没有 minecraft 命名空间的，完整 id 不重复。以后老模块加了物品却没重新
     /// 生成 legacy_ids.tsv，`ident` 会悄悄给出 `minecraft:<旧名字>`，这里会失败。
     #[test]
     fn non_vanilla_items_have_mod_ids() {
         let r = reg();
-        let first = r.items.iter().position(|i| i.ident.as_str() == "kaleidoscope_cookery:stove").expect("没有 kaleidoscope_cookery:stove");
+        let first = r.items.iter().position(|i| i.ident.as_str() == "mekanism:osmium_ore").expect("没有 mekanism:osmium_ore");
         let bad: Vec<_> = r.items[first..].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).map(|i| i.name).collect();
         assert!(bad.is_empty(), "老模块的物品没在 legacy_ids.tsv 里：{bad:?}");
         assert!(r.items[..first].iter().filter(|i| i.ident.namespace() == crate::id::MINECRAFT).all(|i| i.ident.path() == i.name));
@@ -104,9 +104,9 @@ mod tests {
         let r = reg();
         assert_eq!(r.default_of("minecraft:ie_workbench"), r.default_of("immersiveengineering:workbench"));
         assert!(r.default_of("immersiveengineering:workbench").is_some());
-        let egg = r.item("kaleidoscope_cookery:fried_egg");
-        assert!(egg.is_some());
-        assert_eq!(r.item("cookery_fried_egg"), egg);
+        let lantern = r.item("immersiveengineering:lantern");
+        assert!(lantern.is_some());
+        assert_eq!(r.item("ie_lantern"), lantern);
         assert_eq!(r.item("immersiveengineering:nugget_copper"), r.item("minecraft:copper_nugget"));
         assert!(r.item("copper_nugget").is_some());
     }

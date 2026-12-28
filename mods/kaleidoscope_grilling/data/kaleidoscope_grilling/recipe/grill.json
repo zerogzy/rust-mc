@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","category":"misc","pattern":["III","BCB","I I"],"key":{"I":"#c:ingots/iron","B":"#c:bricks/normal","C":"#minecraft:coals"},"result":{"id":"kaleidoscope_grilling:grill","count":1}}

@@ -93,11 +93,10 @@ pub fn rules() -> &'static Rules {
 fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
     // 老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
-    use world::old::{FOOD, TECH, any};
-    let files: [(&[&str], &str); 3] = [
+    use world::old::{TECH, any};
+    let files: [(&[&str], &str); 2] = [
         // 后来补的原版配方（指南针、时钟、烟花……）
         (&["minecraft"], include_str!("../data/mob_rules.json")),
-        (FOOD, include_str!("../data/food_rules.json")),
         (TECH, include_str!("../data/tech_rules.json")),
     ];
     for (ids, more) in files {
@@ -400,16 +399,6 @@ fn fit(need: &[Ids], used: &mut [bool], items: &[Stack]) -> bool {
 /// 已填地图的编号带上这一位：放大一级，拿到手以后才真的建新地图（Level::settle_map）。
 pub const ZOOM: u32 = 1 << 31;
 
-/// 结果跟着原料变的：烟花、烟火之星、复制地图、放大地图。
-/// 荧石、火焰弹、头颅这些没搬：闪烁用荧光墨囊，大球用木炭，星形用金粒，喷发用羽毛，拖尾还是钻石。
-/// SkewerRecipeCraftingRecipe.matches：正好两样，一张空白菜谱 + 一串能记的串。
-fn skewer_book(items: &[Stack]) -> Option<Stack> {
-    let [a, b] = items else { return None };
-    let (paper, s) = if a.name() == "recipe_item" { (a, b) } else { (b, a) };
-    let ok = crate::food::kg::is_raw(s.id) || s.name() == "ordinary_skewer" || s.name() == "secret_skewer" && s.tag != 0;
-    (paper.name() == "recipe_item" && paper.tag == 0 && ok).then_some(*s)
-}
-
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     // 模组物品自己的特殊配方
     if let Some(s) = items.iter().find_map(|s| crate::item_behavior::of(s.id)?.craft_special(grid, w)) {
@@ -418,16 +407,6 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     // 沉浸工程 RGBColourationRecipe（curtain_colour）：条帘 + 染料
     if w >= 2 && items.iter().any(|s| s.name() == "strip_curtain") {
         return crate::tech::curtain::craft(items);
-    }
-    // 森罗烧烤 SkewerRecipeCraftingRecipe：空白菜谱 + 一串生串（诅咒串、秘制串）= 记着它的串谱（串留在格子里）
-    if let Some(s) = skewer_book(items) {
-        return Stack::named("skewer_recipe_book", 1).map(|b| Stack { tag: crate::food::kg::book_tag(&s), ..b });
-    }
-    // 森罗烧烤 ClearSeasoningCraftingRecipe：单放一瓶调料（待摇匀、特制、加过料的空瓶）倒干净，得一个空瓶
-    if let [b] = items
-        && (matches!(b.name(), "pending_seasoning" | "special_seasoning") || b.name() == "empty_seasoning_bottle" && b.tag != 0)
-    {
-        return Stack::named("empty_seasoning_bottle", 1);
     }
     use crate::item::{Burst, Firework, firework, firework_dye, firework_id};
     let count = |n: &str| items.iter().filter(|s| s.name() == n).count();
@@ -684,16 +663,17 @@ impl Rules {
     pub fn consume(&self, grid: &mut [Slot]) -> Vec<Stack> {
         let mut spill = Vec::new();
         let items: Vec<Stack> = grid.iter().flatten().copied().collect();
-        let keep = skewer_book(&items).map(|s| s.id);
-        for s in grid.iter_mut() {
+        let own = items.iter().find_map(|s| crate::item_behavior::of(s.id)?.remaining_items(grid));
+        for (i, s) in grid.iter_mut().enumerate() {
             let Some(g) = *s else { continue };
-            // getRemainingItems：记进串谱的串原样留下
-            if Some(g.id) == keep {
-                continue;
-            }
             *s = g.with(g.count - 1);
-            if let Some(r) = self.remainder(g.id) {
-                if s.is_none() { *s = Some(r) } else { spill.push(r) }
+            let left = own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).copied().flatten());
+            if let Some(r) = left {
+                match s {
+                    None => *s = Some(r),
+                    Some(x) if x.same(&r) && x.count as u16 + r.count as u16 <= crate::item::max_stack(x.id) as u16 => x.count += r.count,
+                    Some(_) => spill.push(r),
+                }
             }
         }
         spill
@@ -809,7 +789,6 @@ mod tests {
         assert!(r.cut(id("stone")).len() > 3);
         assert_eq!(r.rust("copper_block"), Some("exposed_copper"));
         assert_eq!(r.wax("copper_block"), Some("waxed_copper_block"));
-        assert_eq!(r.fuel(id("oil")), 1600);
     }
 
     #[test]

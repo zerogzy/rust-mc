@@ -678,9 +678,6 @@ fn 旁观和死了() {
 fn every(p: IVec3) -> Vec<Do> {
     let instr = Instr { op: u8::MAX, out: u8::MAX, ins: vec![u8::MAX; 8] };
     let mut v = vec![
-        Do::RackDeposit(p),
-        Do::RackForget(p, usize::MAX),
-        Do::RackSwap(p, usize::MAX),
         Do::IeRs(p, u32::MAX, Some((usize::MAX, i32::MAX))),
         Do::IeMif(p, usize::MAX, Some(i32::MAX)),
         Do::IeMif(p, usize::MAX, None),
@@ -707,33 +704,30 @@ fn every(p: IVec3) -> Vec<Do> {
     v.extend([GuiAct::Redstone(true), GuiAct::Side(Trans::Heat, usize::MAX, u8::MAX), GuiAct::Batch(Some(Trans::Heat), u8::MAX), GuiAct::Batch(None, u8::MAX), GuiAct::Eject(Trans::Heat), GuiAct::EditMode(true)].map(|a| Do::Mek(p, a)));
     // 多了一种就编译不过，提醒把它加进上面
     let number = |d: &Do| match d {
-        Do::RackDeposit(..) => 0,
-        Do::RackForget(..) => 1,
-        Do::RackSwap(..) => 2,
-        Do::IeRs(..) => 3,
-        Do::IeMif(..) => 4,
-        Do::IeMifInput(..) => 5,
-        Do::IeBoard(..) => 6,
-        Do::IeMixer(..) => 7,
-        Do::IeArcDistribute(..) => 8,
-        Do::IeAssembler(..) => 9,
-        Do::IeBlueprint(..) => 10,
-        Do::IeCircuit(..) => 11,
-        Do::IeAutoWorkbench(..) => 12,
-        Do::IeRadioFreq(..) => 13,
-        Do::IeSorterCfg(..) => 14,
-        Do::IeSorterTag(..) => 15,
-        Do::IeFluidFilter(..) => 16,
-        Do::IeBatcherMode(..) => 17,
-        Do::IeBatcherColor(..) => 18,
-        Do::IeRadioSave(..) => 19,
-        Do::DerrickGrid(..) => 20,
-        Do::Mek(..) => 21,
+        Do::IeRs(..) => 0,
+        Do::IeMif(..) => 1,
+        Do::IeMifInput(..) => 2,
+        Do::IeBoard(..) => 3,
+        Do::IeMixer(..) => 4,
+        Do::IeArcDistribute(..) => 5,
+        Do::IeAssembler(..) => 6,
+        Do::IeBlueprint(..) => 7,
+        Do::IeCircuit(..) => 8,
+        Do::IeAutoWorkbench(..) => 9,
+        Do::IeRadioFreq(..) => 10,
+        Do::IeSorterCfg(..) => 11,
+        Do::IeSorterTag(..) => 12,
+        Do::IeFluidFilter(..) => 13,
+        Do::IeBatcherMode(..) => 14,
+        Do::IeBatcherColor(..) => 15,
+        Do::IeRadioSave(..) => 16,
+        Do::DerrickGrid(..) => 17,
+        Do::Mek(..) => 18,
         // 只在本地画，从不发（design.md D2）
         Do::IeVibrate(..) => panic!("不该在列表里"),
     };
     let kinds: std::collections::BTreeSet<_> = v.iter().map(number).collect();
-    assert!(kinds.into_iter().eq(0..22), "每一种都要有");
+    assert!(kinds.into_iter().eq(0..19), "每一种都要有");
     v
 }
 
@@ -941,37 +935,30 @@ fn 读不出来的断开() {
 
 // ---------------------------------------------------------------- 结果发回界面
 
-/// 森罗的高级厨具架。
-const RACK: &str = "advanced_rack";
-
-/// 背包里没有架子收得下的东西时按「回收」，单人时界面收到什么。
-fn single_deposit() -> Vec<UiOut> {
-    let (mut g, mut w) = (Game::new(ALICE, GameMode::Survival), Flat::default());
-    let id = world::id_of(RACK).unwrap();
-    w.0.insert(AT.to_array(), id);
-    g.lv.restore(AT, kind(id), filled(RACK, &[]));
-    g.act(Action::Ui(UiAct::Home(Do::RackDeposit(AT))), &mut w);
-    g.ui_out
+/// 自己的物品栏里照配方摆木板：身上没有原木。
+fn no_logs() -> Action {
+    let planks = sim::rules::rules().book.iter().find(|r| r.cook == 0 && sim::item::name(r.out.id) == "oak_planks" && r.key.len() == 1).expect("有木板的配方");
+    Action::PlaceRecipe { container_id: 0, recipe: ::game::menu::recipe::id_of(planks).unwrap(), use_max_items: false }
 }
 
-// net-screens / 结果发回界面 / 没有东西可收
+// net-screens / 结果只发给点的人 / 原料不够的配方
 #[test]
-fn 没有东西可收() {
+fn 原料不够的配方() {
     let dir = TempDir::thick("gamemode=survival");
     let mut server = start(&dir);
     let (mut alice, mut bob) = two(&mut server);
-    place(&mut server, AT, RACK, filled(RACK, &[]));
-    alice.open_box(&mut server, Menu::Device(AT));
-    let send = UiAct::Home(Do::RackDeposit(AT));
-    let single = single_deposit();
-    assert_eq!(single, [UiOut::Say("message.kaleidoscope_grilling.rack_nothing_to_deposit")], "前提：单人时的结果");
-    alice.ui(send.clone());
+    let single = {
+        let (mut g, mut w) = (Game::new(ALICE, GameMode::Survival), Flat::default());
+        g.act(no_logs(), &mut w);
+        g.ui_out
+    };
+    assert!(matches!(single[..], [UiOut::Ghost(_)]), "前提：单人时的结果是一个红色虚影：{single:?}");
+    alice.act([no_logs()]);
     alice.wait(&mut server, "结果到了", |_, g| !g.outs.is_empty());
     alice.fence(&mut server);
     assert_eq!(alice.outs, single, "甲的界面和单人时一样，只有一次");
     // 乙自己也按一次：在它之前没有收到别的
-    bob.open_box(&mut server, Menu::Device(AT));
-    bob.ui(send);
+    bob.act([no_logs()]);
     bob.wait(&mut server, "乙自己的结果到了", |_, g| !g.outs.is_empty());
     bob.fence(&mut server);
     assert_eq!(bob.outs, single, "乙只收到自己的");

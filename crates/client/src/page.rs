@@ -23,9 +23,6 @@ pub enum Out {
 pub enum Page {
     /// 家具的（起名、画门垫、电脑）。
     Home(Box<HomePage>),
-    /// 精妙背包的界面（要 Level，输入 / 每帧 / 画 / 关在 main.rs 里单独转给它）。
-    /// 森罗烧烤高级厨具架的快捷界面（按住 Caps Lock）。
-    Rack(Box<crate::kgrack::Shortcut>),
     /// 沉浸工程的工程师手册。
     Manual(Box<crate::manual::Manual>),
     /// 沉浸原油的勘测图。
@@ -51,7 +48,6 @@ impl Page {
     pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         match self {
             Page::Home(p) => p.input(g, e, paste, out),
-            Page::Rack(r) => r.input(g, e, out),
             Page::Manual(m) => m.input(g, e, paste, out),
             Page::Survey(_) => {}
             Page::Projector(p) => p.input(g, port, e, paste, out),
@@ -60,7 +56,7 @@ impl Page {
 
     pub fn typing(&self) -> Option<[f32; 4]> {
         match self {
-            Page::Home(_) | Page::Rack(_) | Page::Survey(_) => None,
+            Page::Home(_) | Page::Survey(_) => None,
             Page::Manual(m) => m.typing(),
             Page::Projector(p) => p.typing(),
         }
@@ -74,7 +70,6 @@ impl Page {
     pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas, inv: &Inventory) {
         match self {
             Page::Home(p) => p.draw(g, cv),
-            Page::Rack(r) => r.draw(g, cv),
             Page::Manual(m) => m.draw(g, cv, inv),
             Page::Survey(p) => p.draw(g, cv),
             Page::Projector(p) => p.draw(g, cv),

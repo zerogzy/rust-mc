@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 /// 整个文件都算界面的。
-const FILES: [&str; 4] = ["gui", "home", "kgrack.rs", "projector.rs"];
+const FILES: [&str; 3] = ["gui", "home", "projector.rs"];
 /// `main.rs` 里处理界面输入和按键的函数。
 const FNS: [&str; 23] = [
     "key_ui", "key_act", "hotbar", "do_act", "open_inventory", "open_block", "open_page", "open_toolbox", "open_manual", "close_page", "page_frame", "page_out", "home_do", "home_local", "page_input", "check_screen",
