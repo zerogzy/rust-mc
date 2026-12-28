@@ -27,10 +27,14 @@ struct Bench {
 impl Bench {
     /// 480×270 的生存物品栏，装着 `mods`。
     fn new(mods: &[&modapi::ModDef]) -> Self {
+        Self::with(modapi::build(mods, &modapi::Env::default()).expect("模组应通过启动检查").into())
+    }
+
+    fn with(hooks: std::sync::Arc<sim::hooks::Hooks>) -> Self {
         let mut g = Gui::new(None, None, "zh_cn");
         g.size = (480.0, 270.0);
         let mut game = Game::new(glam::DVec3::ZERO, GameMode::Survival);
-        game.lv.hooks = std::sync::Arc::new(modapi::build(mods, &modapi::Env::default()).expect("模组应通过启动检查"));
+        game.lv.hooks = hooks;
         game.inv.items[0] = Stack::named("oak_planks", 9);
         let sc = Screen::open(false, Tab::Inventory, g.size, &[[false; 2]; 4]);
         game.menu = sc.c.clone();
@@ -143,6 +147,21 @@ fn nothing_without_the_mod() {
     b.at.ctrl = true;
     assert!(!b.send(In::Down(0)) && !b.key(9) && !b.covered());
     assert!(crate::gui::overlay::field(ClientContent::of(&b.game.lv.hooks)).is_none());
+}
+
+// jei / 物品列表和搜索：放得下方块、但有自己编号的物品（米和野生稻都种出水稻）也列得出来
+#[test]
+fn lists_a_second_item_of_a_block() {
+    let mods = modlist::selected(Some(&["jei", "kaleidoscope_cookery"])).expect("模组名单里有");
+    crate::testkit::with_mods(concat!(module_path!(), "::lists_a_second_item_of_a_block"), &mods, || {
+        let r = world::reg();
+        assert!(r.items.iter().any(|i| i.block.is_some() && i.id >= world::blocks::ITEM_BASE), "前提：有这样的物品");
+        let mut b = Bench::with(crate::hooks::shared());
+        b.at.ctrl = true;
+        assert!(b.key(9), "Ctrl+F 进搜索框");
+        b.at.ctrl = false;
+        assert!(b.send(In::Text("kaleidoscope_cookery")));
+    });
 }
 
 // jei / 配方查看里有什么 / 每条配方都列出来
