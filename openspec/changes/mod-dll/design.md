@@ -27,7 +27,7 @@ dll 装进来就不卸载，装卸都要重启游戏。
 
 可执行程序连着动态库时，rustc 1.100 的 thin LTO 会丢掉动态库里静态数据的 `dllimport`，链接不过；dylib 自己做 LTO 要不稳定的 `-Zdylib-lto`。release 改成 cargo 默认的（只在 crate 里面做）。
 
-量下来丢掉 LTO 影响不大，慢的是动态库的边界：泛型的热循环（`Mobs::tick`、`collide::collect`）编在可执行程序里，里面调的小函数在 `engine.dll` 里，没法内联。给这些小函数写 `#[inline]`。数字见 `bench.md`。
+量下来丢掉 LTO 影响不大，慢的是动态库的边界：泛型的热循环（`Mobs::tick`、`collide::collect`）编在可执行程序里，里面调的小函数在 `engine.dll` 里，没法内联。给这些小函数写 `#[inline]`。注册表按名字查的八张表也换成 `fast::Map`，补回挖方块慢的那一点。数字见 `bench.md`。
 
 ## D5 测试
 

@@ -31,3 +31,29 @@
 ## 自己看出来的
 
 - `--mods` 点名的两个 dll 可以一个来自模组目录、一个来自可执行文件旁边，原来没有比它们是不是同一次编译的，会把对不上的装进来。补了检查和测试。
+- `jar_carryon`、`jar_mousetweaks` 照游戏的路启动，却没有把模组静态连上，本机那一半全量测试时败了 5 条。补了 `modlist::link()`，断言没动。搜过 `modload::load`、`pick`、`start` 的全部调用处，要用移植版的测试只有这两处漏了。
+
+## 变异检查
+
+一次一处，用 Edit 改，查完还原。
+
+| 去掉的 | 败的测试 |
+|---|---|
+| 比引擎编号 | 1 条 |
+| 比连着的模组的编号 | 2 条 |
+| 桥跑不了时写模组文件名 | 1 条 |
+| 给了 `--mods` 就不看目录 | 1 条 |
+
+## 端到端
+
+CI 编的 release（`ecfd95819`），图自己看过。
+
+- 客户端：`farmersdelight.dll` 加 `corn_delight.dll`，创造栏的标签页放了就有、不放就没有；`mcwwindows.dll` 加它的 jar 有标签页，只有 jar 时没有，日志写着缺 `mcwwindows.dll`；`trees.dll` 放和不放，树叶明显不同；只放 `corn_delight.dll` 启动失败，写着缺 `farmersdelight.dll`。
+- `ai-play:chase` 带 `--mods waddles,rmc_test_ai` 跑完，没有错误。
+- 专用服务器：放了 `betteranimalsplus.dll` 能召唤它的鹿，没放就不认。
+
+## 没做的、没查清的
+
+- 跑分用 `server_bench` 代替了任务里写的 `crowd_bench`：最多量到 10 个人，更多人没量。
+- 装着规则时挖方块有两种速度，原因没查到，用户 2026-12-29 接受。
+- 服务器 1 个人时一刻多约 8 微秒，原因没查（`bench.md`）。
