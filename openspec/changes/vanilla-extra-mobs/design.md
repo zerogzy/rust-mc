@@ -87,6 +87,14 @@ id 是 `vanilla_extra`，加进 `modlist::NO_JAR`，照现行规则放 `vanilla_
 
 `EntityClass` 照原版能重写的方法加：`tick`、`hurt_server`、`cause_fall_damage`、`thunder_hit`、`do_hurt_target`、`can_be_affected`、`on_climbable`（撞墙就爬）、`step_sound`。
 
+### D14 官方 jar 的合成
+
+和 D3 一样：规则表建好时，对每样注册到 `minecraft` 的模组物品读 `data/minecraft/recipe/<同名>.json`，走模组 jar 的同一个解析。没有官方 jar 时合成不了，写一条警告。不同名的（铁、金的盔甲烧成粒）不读。
+
+### D15 画法
+
+怪物走模组生物的渲染器（`EntityRenderer`），补三处：`white_overlay_progress`（照 `getWhiteOverlayProgress`，苦力怕发白，着色器里红白共用一个数，正的红、负的白）；`submit_custom`（不是整张模型再画一遍的层：手里的东西、带电的光圈，用世界画图接口画）；`CubeDeformation` 三个方向各给一个数（幼体的盔甲）。盔甲在怪物身上当外加的层，在人身上走 `register_worn_layer`。箭走 `ThrownRenderers`，上下文多一个朝向。火苗由引擎给所有着火的生物画（`FlameFeatureRenderer`）。
+
 ## Risks
 
 - 怪物让生物数多到 70 只上下，寻路预算是所有生物共用的。量 `bench_hooks` 的自然生成一项，再量一次带怪物的 `mob_tick`，数字写进 `bench.md`。
