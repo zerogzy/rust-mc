@@ -201,11 +201,19 @@ fn arrive(server: &mut DedicatedServer, name: &str) -> Client {
     c
 }
 
+/// 回最后一次传送的执，等到服务器收下。回执走可靠通道，位置走不可靠通道，先后不保证：紧跟着报的位置可能先到，
+/// 当成传送以前的扔掉。真的客户端每刻都报，下一刻就补上了；这里只报一次，扔了就再也等不到。
+#[track_caller]
+fn accept(server: &mut DedicatedServer, c: &mut Client) {
+    c.accept();
+    wait(server, c, "服务器收到传送的回执", |s, c| on(s, &c.name, |g| g.walks.as_ref().is_some_and(|w| w.receipted())));
+}
+
 /// 进来一个人，回了执，服务器认他报的了。返回他站的地方。
 #[track_caller]
 fn enter(server: &mut DedicatedServer, name: &str) -> (Client, DVec3) {
     let mut c = arrive(server, name);
-    c.accept();
+    accept(server, &mut c);
     let home = at(server, &c);
     let near = home + DVec3::X * 0.25;
     c.walk(near, true);
@@ -296,7 +304,7 @@ fn 被传送就告诉他() {
     assert_ne!(alice.teleports[0].id, alice.teleports[1].id, "每次传送的编号不同，才分得清回执是哪次的");
 
     // 回执以后接着走
-    alice.accept();
+    accept(&mut server, &mut alice);
     let next = target + DVec3::new(0.2, -0.1, 0.0);
     alice.walk(next, false);
     wait(&mut server, &mut alice, "传送以后采用他报的位置", |s, c| at(s, c) == next);
@@ -330,7 +338,7 @@ fn 传送以前报的不算() {
     stays(&mut server, &mut alice, "回的是上一次传送的执，却采用了旧位置");
 
     // 回了执才算，说明上面不是因为包没到
-    alice.accept();
+    accept(&mut server, &mut alice);
     let next = target + DVec3::Z * 0.3;
     alice.walk(next, false);
     wait(&mut server, &mut alice, "回执以后采用他报的位置", |s, c| {
@@ -357,7 +365,7 @@ fn 摔十格掉七点血() {
     on(&mut server, "Alice", |g| g.teleport(up.x, Some(up.y), up.z));
     wait(&mut server, &mut alice, "传送到半空", |_, c| c.teleports.len() == 2);
     assert_told(&mut server, &alice);
-    alice.accept();
+    accept(&mut server, &mut alice);
     // 一次落不到底：落差要攒起来
     for y in [-52.0, -55.0, -58.0] {
         let pos = up.with_y(y);
