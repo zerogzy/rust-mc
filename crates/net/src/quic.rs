@@ -39,12 +39,16 @@ const BATCH: usize = 64 * 1024;
 const DATAGRAM_BUFFER: usize = 8 * 1024;
 /// 套接字的内核缓冲。全部连接共用一个套接字，系统默认的 64 KiB 在人多时会溢出丢包。
 const SOCKET_BUFFER: usize = 4 << 20;
+/// 还没量到往返时间时当它是多少，握手的包丢了多久重发由它定：约 0.3、0.9、2.1 秒各发一次。默认的 333 毫秒是 1、3 秒，
+/// 连丢两次就超过每个地址 3 秒的时限。
+const INITIAL_RTT: Duration = Duration::from_millis(100);
 
 fn transport(l: &Limits) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
     let idle = l.idle_timeout.clamp(Duration::from_millis(100), Duration::from_secs(3600));
     t.max_idle_timeout(Some(idle.try_into().expect("一小时以内装得下")));
     t.keep_alive_interval(Some(idle / 3));
+    t.initial_rtt(INITIAL_RTT);
     t.max_concurrent_uni_streams((Channel::UNRELIABLE_INDEX as u32).into());
     t.max_concurrent_bidi_streams(1u32.into());
     t.datagram_send_buffer_size(DATAGRAM_BUFFER);

@@ -14,7 +14,15 @@ use crate::uses::{Did, Hand, Menu};
 
 pub const SLOTS: usize = 23;
 /// 手上拿着的工具箱开的界面：东西临时放在这个“位置”的方块实体里，关界面时拿掉（ToolboxMenu.makeFromItem）。
-pub const HAND: IVec3 = IVec3::new(i32::MIN, i32::MIN + 1, i32::MIN);
+/// 一人一个（`who` = 玩家的实体编号），几个人同时开着才不会串。
+pub fn hand(who: u32) -> IVec3 {
+    IVec3::new(i32::MIN, i32::MIN + 1, who as i32)
+}
+
+/// 是不是 [`hand`]。
+pub fn in_hand(p: IVec3) -> bool {
+    (p.x, p.y) == (i32::MIN, i32::MIN + 1)
+}
 
 /// ToolboxHandler.isFood：有食物属性，或者在 toolbox/food 标签里。
 pub fn is_food(s: &Stack) -> bool {

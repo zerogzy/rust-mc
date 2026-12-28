@@ -145,6 +145,14 @@ pub fn opened(game: &mut Game, w: &mut impl EditWorld, round: &Round) -> Vec<(u3
         for e in &t.events {
             let menu = match e {
                 Event::Open(menu) => menu,
+                // 沉浸工程的工具箱：拿在手上开，没有方块
+                Event::Toolbox(slot) => {
+                    game.as_player(*id, |g| {
+                        leave(g, w);
+                        g.open_toolbox(*slot, w);
+                    });
+                    continue;
+                }
                 _ => continue,
             };
             all.push((*id, *menu));

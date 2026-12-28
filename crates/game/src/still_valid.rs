@@ -11,12 +11,15 @@ use sim::uses::Menu;
 pub const REACH: f64 = 8.0;
 
 impl Game {
-    /// 开着的方块容器现在还开得住吗。自己的物品栏、指令开的随身界面、手上的工具箱一直算能。
+    /// 开着的方块容器现在还开得住吗。自己的物品栏、指令开的随身界面一直算能，手上的工具箱要还在手上。
     pub fn menu_fits(&mut self, w: &mut impl EditWorld) -> bool {
         let Some(m) = self.menu.menu else { return true };
         let p = m.pos();
-        if p == HERE || p == sim::tech::toolbox::HAND {
+        if p == HERE {
             return true;
+        }
+        if sim::tech::toolbox::in_hand(p) {
+            return self.toolbox_there();
         }
         let id = w.block(p.x, p.y, p.z);
         let k = kind(id);
