@@ -683,6 +683,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "modapi",
+ "modlist",
  "modload",
  "modtest",
  "serde",
@@ -2843,6 +2844,7 @@ name = "mousetweaks"
 version = "0.1.0"
 dependencies = [
  "modapi",
+ "modlist",
  "modload",
  "modtest",
  "world",

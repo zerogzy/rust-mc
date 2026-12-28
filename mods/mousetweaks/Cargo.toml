@@ -13,3 +13,4 @@ modtest = { path = "../../crates/modtest" }
 world = { path = "../../crates/world" }
 # jar_mousetweaks 照游戏启动的路装真实 jar
 modload = { path = "../../crates/modload" }
+modlist = { path = "../../crates/modlist" }
