@@ -409,7 +409,7 @@ impl LevelData {
             .entities
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
-            .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
+            .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
             .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
