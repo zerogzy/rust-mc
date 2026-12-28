@@ -106,6 +106,12 @@ pub fn water_end(fog: WaterFog, vision: f32) -> f32 {
     fog.end * vision.max(0.25)
 }
 
+/// 交给光影包的 `fogStart`、`fogEnd`：头在水里是水的，失明时还是失明的（`FogRenderer.FOG_ENVIRONMENTS` 里失明在水前面）。
+/// `air` 是空气里的，失明已经算在里面。
+pub fn pack_distance(at: In, blind: bool, air: [f32; 2], water: [f32; 2]) -> [f32; 2] {
+    if at == In::Water && !blind { water } else { air }
+}
+
 /// 空气里的底色。`a` = 环境属性（排列见 prelude.wgsl 的 Frame.env，天气已经算进去，失明还没有），
 /// `view` = 视距（区块），`forward_x` = 镜头朝向的 x 分量。
 pub fn air(a: &[[f32; 4]; 12], view: i32, forward_x: f32) -> Rgb {
@@ -319,6 +325,26 @@ mod tests {
     fn 水里看不清时雾近() {
         let swamp = WaterFog { end: 81.6, ..WaterFog::DEFAULT };
         near([0.0, 0.5, 1.0].map(|v| water_end(swamp, v)), [20.4, 40.8, 81.6]);
+    }
+
+    /// 水里的底色是给进来的那个（群系混出来的），别处不看它。
+    #[test]
+    fn 水里的底色看群系() {
+        let swamp = [0.137255, 0.137255, 0.090196];
+        assert_eq!(In::Water.color(AIR, swamp), swamp);
+        for at in [In::Air, In::Lava, In::Snow] {
+            assert_eq!(at.color(AIR, swamp), at.color(AIR, WATER));
+        }
+    }
+
+    #[test]
+    fn 光影包的雾多远() {
+        let (air, water) = ([0.0, 1024.0], [-8.0, 81.6]);
+        assert_eq!(pack_distance(In::Water, false, air, water), water);
+        assert_eq!(pack_distance(In::Water, true, air, water), air);
+        for at in [In::Air, In::Lava, In::Snow] {
+            assert_eq!(pack_distance(at, false, air, water), air);
+        }
     }
 
     /// 血条在提亮以前：先各乘各的，再提到最亮的是 1。

@@ -2330,9 +2330,8 @@ impl App {
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
         let height = self.streamer.height();
-        // 头在水里是水的雾，失明时还是失明的（FogRenderer.FOG_ENVIRONMENTS 的先后）
         let blind = self.camera.game.player.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Blindness);
-        let [fog_start, fog_end] = if fog::In::of(a[11][0]) == fog::In::Water && !blind { env.water_fog } else { [a[9][0], a[9][1]] };
+        let [fog_start, fog_end] = fog::pack_distance(fog::In::of(a[11][0]), blind, [a[9][0], a[9][1]], env.water_fog);
         let mut s = gfx::pack::Scene {
             camera: pos,
             eye,
