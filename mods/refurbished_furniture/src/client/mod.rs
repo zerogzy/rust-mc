@@ -84,6 +84,8 @@ pub struct App {
     /// 截图自测：第几次每帧开始、过几秒对着面前的东西按右键、点开电脑里的第几个程序。
     since: Option<Instant>,
     press: bool,
+    /// 截图自测：手里换到快捷栏第几格（拿着哪格归客户端管，服务端改了会被盖掉）。
+    slot: Option<usize>,
     pub program: Option<usize>,
 }
 
@@ -110,6 +112,7 @@ impl Shared {
             aimed: None,
             since: None,
             press: false,
+            slot: None,
             program: None,
         };
         Self { app: Arc::new(Mutex::new(app)), inbox: Arc::default(), screens: r.screens(), rig: SharedRig::default() }
@@ -167,6 +170,9 @@ impl Shared {
             let seen = Seen::around(&*ev.level, c.as_dvec3() + CENTER);
             a.devices = seen.devices(c).into_iter().filter_map(|p| device(&*ev.level, p)).collect();
         }
+        if let Some(slot) = a.slot.take() {
+            ev.level.select_slot(slot);
+        }
         // 截图自测：东西摆好、同步过来以后按一下右键
         if a.press && a.since.is_some_and(|t| t.elapsed().as_secs_f64() > 3.0) {
             a.press = false;
@@ -188,6 +194,8 @@ impl Shared {
                 let mut a = me.lock();
                 a.since = Some(Instant::now());
                 a.press = ev.what.starts_with("use=");
+                a.slot = Some(crate::views::slot(ev.what));
+                crate::views::ON.store(true, std::sync::atomic::Ordering::Relaxed);
                 a.program = ev.what.strip_prefix("computer=").and_then(|n| n.parse().ok());
                 ask.send_to_server(Ask::Test(ev.what.to_owned()));
             }

@@ -134,18 +134,22 @@ impl WorldGraphics for ModWorld<'_> {
         let Mode::Layer = self.mode else { return };
         let normal = (q.corners[1] - q.corners[0]).cross(q.corners[2] - q.corners[0]).normalize_or(glam::Vec3::Y).to_array();
         let shade = if q.light.is_some() { 3 } else { 2 };
+        let mut uv = q.uv;
         let info = match q.texture {
             None => [4, 0, shade, 0],
             Some(t) => {
-                let Some(&(layer, _)) = crate::entities::SPRITES.get().and_then(|s| s.get(t.0)) else { return };
+                let Some(&(layer, size)) = crate::entities::SPRITES.get().and_then(|s| s.get(t.0)) else { return };
                 let [kind, layer] = crate::blockitem::tex_info(layer);
                 // 超出一张图的要重复；大图的数组没有会重复的采样器
                 let repeat = q.uv.iter().flatten().any(|v| !(0.0..=1.0).contains(v));
+                if !repeat {
+                    uv = in_layer(uv, size);
+                }
                 [if repeat { 6 } else { kind }, layer, shade, 0]
             }
         };
         let out = if q.translucent { &mut self.verts.glass } else { &mut self.verts.solid };
-        out.extend([0, 1, 2, 2, 3, 0].map(|i| gfx::EntityVertex { pos: q.corners[i].to_array(), uv: q.uv[i], normal, color: q.color, light: q.light.unwrap_or([1.0, 1.0]), info }));
+        out.extend([0, 1, 2, 2, 3, 0].map(|i| gfx::EntityVertex { pos: q.corners[i].to_array(), uv: uv[i], normal, color: q.color, light: q.light.unwrap_or([1.0, 1.0]), info }));
     }
 
     fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
@@ -183,9 +187,28 @@ impl WorldGraphics for ModWorld<'_> {
     }
 }
 
+/// 一张图里的坐标换成它那一层里的：`size` 是图占这一层的几分之几（32×32 的图放在 64×64 的层里是一半）。
+fn in_layer(uv: [[f32; 2]; 4], size: [f32; 2]) -> [[f32; 2]; 4] {
+    uv.map(|[u, v]| [u * size[0], v * size[1]])
+}
+
 /// 从玩家现算渲染状态（design.md D6，照 26.3 `HumanoidMobRenderer.extractHumanoidRenderState`）：
 /// `is_crouching` 是姿势为潜行（`Entity.isCrouching`），`is_visually_swimming` 是姿势为趴着（原版 `Pose.SWIMMING`，
 /// `Entity.isVisuallySwimming`），`is_fall_flying` 是在滑翔，`swim_amount` 是这一帧的游泳过渡。
 pub fn render_state<'a>(p: &Player, pt: f32, player: &'a dyn LocalPlayer) -> HumanoidRenderState<'a> {
     HumanoidRenderState { is_crouching: p.is_crouching_pose(), is_fall_flying: p.gliding > 0, is_visually_swimming: p.is_crawling_pose(), swim_amount: p.swim_amount_at(pt), player }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 图比一层小时，一张图仍然是 0 到 1：不换算的话 32×32 的贴图会放大一倍取样，取到别的部件上。
+    #[test]
+    fn 小图按占的那一块取() {
+        let whole = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        assert_eq!(in_layer(whole, [1.0, 1.0]), whole);
+        assert_eq!(in_layer(whole, [1.0, 0.5]), [[0.0, 0.0], [0.0, 0.5], [1.0, 0.5], [1.0, 0.0]]);
+        assert_eq!(in_layer([[0.25, 0.5]; 4], [0.5, 0.5]), [[0.125, 0.25]; 4]);
+    }
 }

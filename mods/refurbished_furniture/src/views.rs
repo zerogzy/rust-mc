@@ -5,11 +5,15 @@
 
 use modapi::{Cmd, DVec3, EditCx, IVec3, Payload, Stack, reg};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use crate::home::*;
 use crate::net::{Page, Tell};
 use crate::table::MATS;
 use crate::{bench, power, water};
+
+/// 这个进程是带着 `--ui-test` 开的：服务端只认自己这边的截图自测，不听别的客户端说摆就摆。
+pub static ON: AtomicBool = AtomicBool::new(false);
 
 const NEAR: [&str; 19] = [
     "oak_chair", "yellow_sofa", "red_stool", "oak_drawer", "birch_storage_cabinet", "oak_crate", "oak_storage_jar", "workbench", "oak_mail_box", "post_box", "red_trampoline",
@@ -34,7 +38,15 @@ fn st(n: &str, k: u8) -> Option<Stack> {
     Stack::named(&format!("{NS}{n}"), k).or_else(|| Stack::named(n, k))
 }
 
+/// 手里拿快捷栏第几格的：`wires` 拿扳手。
+pub fn slot(what: &str) -> usize {
+    if what == "wires" { 0 } else { 8 }
+}
+
 pub fn stage(what: &str, cx: &mut EditCx, tell: &Payload<Tell>) {
+    if !ON.load(Relaxed) {
+        return;
+    }
     let o = cx.player.pos.floor().as_ivec3();
     let mut at: HashMap<&'static str, IVec3> = HashMap::new();
     let mut put = |cx: &mut EditCx, x: i32, y: i32, z: i32, n: &'static str, props: &[(&str, &str)]| {
@@ -43,6 +55,14 @@ pub fn stage(what: &str, cx: &mut EditCx, tell: &Payload<Tell>) {
         cx.edits.set(p, id);
         at.insert(n, p);
     };
+    // 铲平铺上石头，天然地形和树不挡着
+    let floor = reg().default_of("smooth_stone").unwrap_or(modapi::AIR);
+    for (x, z) in (-10..11).flat_map(|x| (1..14).map(move |z| (x, z))) {
+        cx.edits.set(o + IVec3::new(x, -1, z), floor);
+        for y in 0..7 {
+            cx.edits.set(o + IVec3::new(x, y, z), modapi::AIR);
+        }
+    }
     let wall = reg().default_of("white_concrete").unwrap_or(modapi::AIR);
     for (x, y) in (-10..11).flat_map(|x| (0..4).map(move |y| (x, y))) {
         cx.edits.set(o + IVec3::new(x, y, 13), wall);
@@ -102,7 +122,7 @@ pub fn stage(what: &str, cx: &mut EditCx, tell: &Payload<Tell>) {
         st("raw_meatlovers_pizza", 1),
     ];
     cx.items.slots[..9].copy_from_slice(&hand);
-    cx.items.selected = if what == "wires" { 0 } else { 8 };
+    cx.items.selected = slot(what);
     let page = match what.split('=').next().unwrap_or_default() {
         "computer" => Some((Page::Computer, at["computer"])),
         "mat" => Some((Page::Mat, at["door_mat"])),
