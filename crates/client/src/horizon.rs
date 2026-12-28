@@ -2,10 +2,8 @@
 //!
 //! - `ClientLevel.ClientLevelData.{getHorizonHeight, voidDarknessOnsetRange}`：地平线多高、虚空变暗从多高开始，
 //!   超平坦的世界和别的不一样。
-//! - `FogRenderer.computeFogColor`：相机靠近世界最低处时雾色变黑（[`Horizon::void_darkness`]）。
+//! - `FogRenderer.computeFogColor`：相机靠近世界最低处时雾色变黑（[`Horizon::void_darkness`]），接下去的几步在 [`crate::fog`]。
 //! - `SkyRenderer.shouldRenderDarkDisc`：眼睛低于地平线时盖上黑色的盘（[`Horizon::dark_disc`]）。
-//!
-//! 光影包拿到的雾色也是变暗以后的（[`pack_colors`]）。
 //!
 //! 光照贴图（`LightmapRenderStateExtractor`）不看世界高度。
 
@@ -47,50 +45,9 @@ impl Horizon {
     }
 }
 
-/// 交给光影包的天空色、雾色（`skyColor`、`fogColor`），照 Iris 26.4 分支：
-///
-/// - `fogColor` 取 `FogRenderer.setupFog` 的返回值（`MixinFogRenderer`），已经照世界最低处变暗；岩浆、细雪里不变暗。
-/// - `skyColor` 直接取环境属性（`CommonUniforms.getSkyColor`），不变暗。
-pub fn pack_colors(env: &gfx::Environment) -> ([f32; 3], [f32; 3]) {
-    let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
-    // attrs[11][0]：头在什么里面，2 岩浆、3 细雪
-    let dark = if env.attrs[11][0] >= 2.0 { 0.0 } else { env.void_darkness };
-    let bright = (1.0 - dark) * (1.0 - dark);
-    (rgb(env.attrs[0]), rgb(env.attrs[1]).map(|c| c * bright))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 光影包拿到的颜色：雾色照原版变暗（亮度是没变暗部分的平方），天空色不变；岩浆、细雪里雾色也不变。
-    #[test]
-    fn 光影包的雾色跟着虚空变暗() {
-        let (sky, fog) = ([0.5, 0.625, 1.0], [0.75, 0.875, 1.0]);
-        let colors = |h: Horizon, y: f64, eye_in: f32| {
-            let mut env = gfx::Environment { void_darkness: h.void_darkness(y), ..Default::default() };
-            // 第四个数放的是别的东西（雨、雷），不能混进颜色
-            env.attrs[0] = [sky[0], sky[1], sky[2], 0.25];
-            env.attrs[1] = [fog[0], fog[1], fog[2], 0.25];
-            env.attrs[11][0] = eye_in;
-            pack_colors(&env)
-        };
-        let (air, water, lava, snow) = (0.0, 1.0, 2.0, 3.0);
-        for (h, y, eye_in, bright) in [
-            (NORMAL, 100.0, air, 1.0),
-            (NORMAL, -32.0, air, 1.0),
-            (NORMAL, -48.0, air, 0.25),
-            (NORMAL, -48.0, water, 0.25),
-            (NORMAL, -48.0, lava, 1.0),
-            (NORMAL, -48.0, snow, 1.0),
-            (NORMAL, -64.0, air, 0.0),
-            // 超平坦只有最底下一格才暗
-            (FLAT, -58.38, air, 1.0),
-            (FLAT, -63.5, air, 0.25),
-        ] {
-            assert_eq!(colors(h, y, eye_in), (sky, fog.map(|c| c * bright)), "{h:?} 相机在 {y}，头在 {eye_in} 里");
-        }
-    }
 
     const NORMAL: Horizon = Horizon { min_y: -64, flat: false };
     const FLAT: Horizon = Horizon { min_y: -64, flat: true };

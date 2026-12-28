@@ -5,14 +5,14 @@ struct Frame {
     view_proj: mat4x4<f32>,      // 世界（相对相机）→ 裁剪
     inv_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>, // 上一帧的，已换算成相对这一帧相机位置
-    cam_pos: vec4<f32>,          // xyz 相机世界坐标, w 靠近世界最低处时雾色变暗多少 0..1（原版 FogRenderer 的 darkness）
+    cam_pos: vec4<f32>,          // xyz 相机世界坐标
     sun_dir: vec4<f32>,          // xyz 太阳方向（指向太阳）, w 1 = 眼睛低于地平线，要画原版的暗盘
     moon_dir: vec4<f32>,
     resolution: vec4<f32>,       // 宽, 高, 1/宽, 1/高
     time: vec4<f32>,             // x 实际秒数, y 一天中的时间 0..1（0 = 日出）, z 世界时间（刻）, w 帧序号
     misc: vec4<f32>,             // x 这一帧经过的秒数, y 投影矩阵 [1][1]（= 1/tan(竖直视野/2)）, z 宽高比, w 近平面距离
     // 原版环境属性（data/minecraft/timeline/day.json 按当前时间求值，颜色是 0..1 的 sRGB 数值）：
-    // [0] 天空色  [1] 雾色  [2] 云色(rgba)  [3] 天空光颜色  [4] 环境光颜色  [5] 方块光色调
+    // [0] 天空色  [1] 空气里的雾色（照原版 FogRenderer 全部算完的）  [2] 云色(rgba)  [3] 天空光颜色  [4] 环境光颜色  [5] 方块光色调
     // [6] 日出日落色(rgba)  [7] x 天空光系数 y 星星亮度 z 云高度 w 方块光系数（含闪烁）
     // [8] x 太阳角 y 月亮角 z 星空角（度） w 月相 0..7  [9] x 雾起点 y 雾终点 z 天空雾终点 w 云雾终点（格）
     // [10] x 渲染距离（格） y 亮度选项 z 远景最远距离（格） w 眼睛处的天空光  [11] 系统用
@@ -26,6 +26,7 @@ struct Frame {
     lines: array<vec4<f32>, 192>, // 选中框的棱，每条两个端点：x, y（像素）, z 深度
     clouds: vec4<f32>,           // 原版的云：xy 相机在贴图上的哪一格（x、z），zw 在格内的位置 0..12
     cloud_opt: vec4<f32>,        // x 样式 0 关 1 流畅 2 高品质 y 距离（区块），视频设置和原版云的参数合起来的
+    fog_in: vec4<f32>,           // xyz 眼睛所在的地方（空气、水、岩浆、细雪）的雾色，照原版 FogRenderer 全部算完的
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
