@@ -140,3 +140,8 @@
 
 - **WHEN** 四种各一只，苦力怕带电，僵尸是小的，存了再读
 - **THEN** 逐项一样
+
+#### Scenario: 用命令摆出来
+
+- **WHEN** 用 `/summon` 放一只写着 `powered`、`ExplosionRadius` 的苦力怕，和一只写着 `IsBaby` 的僵尸，再用 `/data merge` 去掉 `powered`
+- **THEN** 苦力怕先带电后不带电，爆炸半径一直是写的那个数；僵尸是小的，跑得比大的快一半
