@@ -7,6 +7,8 @@
 //! 渲染线程和世界逻辑线程各占一个大核，所以 fast 池比大核逻辑线程数少 2。
 
 use serde::Serialize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Topology {
@@ -43,6 +45,8 @@ pub fn pin_current_thread(topo: &Topology, ids: &[u32]) {
 }
 
 pub struct Pools {
+    /// 走刻的线程等着要结果的活专用。不和 `fast` 共用：那里先来先做，前面排着编码区块、重算光照，要等十几毫秒才轮到。
+    tick: rayon::ThreadPool,
     pub fast: rayon::ThreadPool,
     pub background: rayon::ThreadPool,
     pub fast_threads: usize,
@@ -50,23 +54,42 @@ pub struct Pools {
 }
 
 impl Pools {
-    /// `fast` 池里几条线程一起做，一条线程一次做 `batch` 个，结果照 `items` 的先后。调用的线程等到全部做完。
-    pub fn fast_map<T: Sync, R: Send>(&self, items: &[T], batch: usize, work: impl Fn(&[T]) -> R + Sync) -> Vec<R> {
-        use rayon::prelude::*;
-        self.fast.install(|| items.par_chunks(batch).map(&work).collect())
+    /// `0..n` 每个做一次 `work`：`tick` 池的线程和调用的线程一起，谁有空谁拿下一个。全做完才返回。
+    fn share(&self, n: usize, work: impl Fn(usize) + Sync) {
+        let next = AtomicUsize::new(0);
+        let go = || {
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+                work(i);
+            }
+        };
+        self.tick.in_place_scope(|s| {
+            (1..n.min(self.fast_threads + 1)).for_each(|_| s.spawn(|_| go()));
+            go();
+        });
     }
 
-    /// `fast` 池里几条线程一起做，每个 `item` 做一次。调用的线程等到全部做完。
-    pub fn fast_each<T: Send>(&self, items: &mut [T], work: impl Fn(&mut T) + Sync) {
-        use rayon::prelude::*;
-        self.fast.install(|| items.par_iter_mut().for_each(&work));
+    /// 几条线程一起做，一次做 `batch` 个，结果照 `items` 的先后。
+    pub fn tick_map<T: Sync, R: Send>(&self, items: &[T], batch: usize, work: impl Fn(&[T]) -> R + Sync) -> Vec<R> {
+        let out: Vec<Mutex<Option<R>>> = items.chunks(batch).map(|_| Mutex::new(None)).collect();
+        self.share(out.len(), |i| *out[i].lock().expect("每个只做一次") = Some(work(&items[i * batch..items.len().min((i + 1) * batch)])));
+        out.into_iter().map(|r| r.into_inner().ok().flatten().expect("都做完了")).collect()
+    }
+
+    /// 几条线程一起做，每个 `item` 做一次。
+    pub fn tick_each<T: Send>(&self, items: &mut [T], work: impl Fn(&mut T) + Sync) {
+        let items: Vec<Mutex<&mut T>> = items.iter_mut().map(Mutex::new).collect();
+        self.share(items.len(), |i| work(&mut items[i].lock().expect("每个只做一次")));
     }
 }
 
-/// `fast` 池正好 `threads` 条线程、都不绑核的一套，给测试比"和线程数无关"用。
+/// `tick`、`fast` 池各正好 `threads` 条线程、都不绑核的一套，给测试比"和线程数无关"用。
 pub fn pools_of(threads: usize) -> Pools {
     let pool = |n| rayon::ThreadPoolBuilder::new().num_threads(n).build().expect("创建线程池失败");
-    Pools { fast: pool(threads), background: pool(1), fast_threads: threads, background_threads: 1 }
+    Pools { tick: pool(threads), fast: pool(threads), background: pool(1), fast_threads: threads, background_threads: 1 }
 }
 
 pub fn build_pools(topo: &Topology) -> Pools {
@@ -93,7 +116,14 @@ pub fn build_pools(topo: &Topology) -> Pools {
         .build()
         .expect("创建 background 线程池失败");
 
-    Pools { fast, background, fast_threads, background_threads }
+    let t = topo.clone();
+    let tick = rayon::ThreadPoolBuilder::new()
+        .num_threads(fast_threads)
+        .thread_name(|i| format!("tick-{i}"))
+        .start_handler(move |_| pin_current_thread(&t, &t.performance))
+        .build()
+        .expect("创建 tick 线程池失败");
+    Pools { tick, fast, background, fast_threads, background_threads }
 }
 
 #[cfg(windows)]

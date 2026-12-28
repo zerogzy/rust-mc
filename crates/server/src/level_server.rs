@@ -652,7 +652,7 @@ impl Server {
             tasks.push(Task { seen: &mut p.seen, to: &p.connection, viewer, broadcast, mods });
         }
         match &game.lv.threads {
-            Some(t) if tasks.len() >= t.crowd => t.pools.fast_each(&mut tasks, |t| t.run(&scene, flight, ticked)),
+            Some(t) if tasks.len() >= t.crowd => t.pools.tick_each(&mut tasks, |t| t.run(&scene, flight, ticked)),
             _ => tasks.iter_mut().for_each(|t| t.run(&scene, flight, ticked)),
         }
     }

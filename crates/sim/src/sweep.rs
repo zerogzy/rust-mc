@@ -172,7 +172,7 @@ impl Edits<'_> {
             out
         };
         let mut batches: Vec<Batch<T>> = match &self.lv.threads {
-            Some(t) if rows.len() * route.width() >= t.alone => t.pools.fast_map(&rows, t.batch, |part| judge(part, true)),
+            Some(t) if rows.len() * route.width() >= t.alone => t.pools.tick_map(&rows, t.batch, |part| judge(part, true)),
             _ => vec![judge(&rows, false)],
         };
         // 空的夹在中间，下面就不能按先后折半找
