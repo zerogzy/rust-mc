@@ -94,7 +94,10 @@ fn broken_uuid_falls_back_to_the_name() {
 #[test]
 fn mistakes_stop_the_start_and_name_the_argument() {
     let long = "a".repeat(17);
-    let cases: [(&str, &[&str]); 9] = [
+    let cases: [(&str, &[&str]); 12] = [
+        ("--username", &["--accessToken", TOKEN, "--username", "小 明"]),
+        ("--username", &["--accessToken", TOKEN, "--username", "小\u{200b}明"]),
+        ("--username", &["--accessToken", TOKEN, "--username", "§c小明"]),
         ("--username", &["--accessToken", TOKEN, "--username"]),
         ("--uuid", &["--accessToken", TOKEN, "--uuid", "--fov", "90"]),
         ("--accessToken", &["--username", "Alice", "--accessToken", "--uuid", DASHED]),
@@ -236,12 +239,19 @@ fn launched_player_enters_as_account() {
     assert_plays_as(&mut c, &me, "Player");
 }
 
-/// account-auth / 单人游戏的身份：名字里有 ASCII 以外的字时照原版 `handleHello`，世界打不开，说原因
+/// account-auth / 单人游戏的身份 / 中文名字进世界；net-protocol / 登录 / 命令里的中文名字（不加引号，选择器里也一样，补全里有）
 #[test]
-fn name_of_other_scripts_is_refused_like_vanilla() {
-    let me = user(&["--username", "小明"]).start().game_profile();
-    let e = world().set_me(me).expect_err("原版不让这样的名字进世界");
-    assert!(e.contains("Invalid characters in username"), "{e}");
+fn chinese_name_plays_and_works_in_commands() {
+    for name in ["小明", "一二三四五六七八九十一二三四五六"] {
+        let me = user(&["--username", name]).start().game_profile();
+        assert_eq!(me, GameProfile::offline(name));
+        let mut c = world();
+        c.set_me(me.clone()).expect("中文名字应能进单人世界");
+        assert_plays_as(&mut c, &me, "小红");
+        // 加引号的写法照旧
+        check(&mut c, &format!("/execute if entity @a[name=\"{name}\"]"), "<commands.execute.conditional.pass_count:1>", WHITE);
+        check(&mut c, &format!("/tag \"{name}\" remove seen"), &format!("<commands.tag.remove.success.single:seen,{name}>"), WHITE);
+    }
 }
 
 /// account-auth / 单人游戏的身份 / 没登录进世界

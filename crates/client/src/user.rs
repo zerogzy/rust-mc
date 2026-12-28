@@ -14,8 +14,6 @@ const ACCESS_TOKEN: &str = "--accessToken";
 const YGGDRASIL_ROOT: &str = "--yggdrasilRoot";
 /// 启动器会给原版传、这里用不上的，连值一起收下不管。
 const UNUSED: [&str; 3] = ["--userType", "--xuid", "--clientId"];
-/// 协议里名字最长多少（`ByteBufCodecs.PLAYER_NAME`），按 UTF-16 算。
-const NAME_MAX: usize = 16;
 
 /// 启动器说这次玩的是谁。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,8 +75,8 @@ pub fn split(args: &[String]) -> Result<(LaunchUser, Vec<String>), String> {
     }
     let default = LaunchUser::default();
     let name = name.unwrap_or(default.name);
-    if !(1..=NAME_MAX).contains(&name.encode_utf16().count()) {
-        return Err(format!("{USERNAME} 的名字要有 1 到 {NAME_MAX} 个字"));
+    if !protocol::is_valid_player_name(&name) {
+        return Err(format!("{USERNAME} 的名字不能用：要有 1 到 16 个字，不能有空格、看不见的字符和 §"));
     }
     let id = id.and_then(|v| {
         let id = account::parse_uuid(&v);
