@@ -11,7 +11,7 @@ const TICKS_PER_CELL: f64 = 400.0;
 pub struct Clouds {
     /// 视频设置的「云」：0 关、1 流畅、2 高品质。
     pub mode: u32,
-    /// 视频设置的「云渲染距离」（区块）。
+    /// 视频设置的「云层距离」（区块）。
     pub range: u32,
     /// 世界的刻数，和不足一刻的部分。
     pub ticks: i64,
@@ -24,7 +24,7 @@ impl Default for Clouds {
     }
 }
 
-/// 「云渲染距离」最大多少，也是默认值。
+/// 「云层距离」最大多少，也是默认值。
 pub const MAX_RANGE: u32 = 128;
 
 impl Clouds {
