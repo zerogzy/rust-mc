@@ -8,3 +8,8 @@ jvmbridge = { path = "../jvmbridge" }
 modjar.workspace = true
 modlist = { path = "../modlist" }
 sim.workspace = true
+world.workspace = true
+
+[dev-dependencies]
+# 场景测试现场拼假 jar
+zip.workspace = true

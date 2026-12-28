@@ -1709,7 +1709,11 @@ fn program_starts_and_stops() {
 
 /// 能力 dedicated-server / 需求「挑自带的模组」：带着 `more` 起服务器程序，执行 `commands` 再停，返回退出码和说过的话。
 fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
-    let dir = TempDir::with("");
+    run_in(&TempDir::with(""), more, commands)
+}
+
+/// 同 [`run_with`]，目录另给。
+fn run_in(dir: &TempDir, more: &[&str], commands: &str) -> (Option<i32>, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_server"))
         .arg(&dir.0)
         .args(more)
@@ -1724,12 +1728,41 @@ fn run_with(more: &[&str], commands: &str) -> (Option<i32>, String) {
     (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
+/// 问它认不认识驯鹿（`betteranimalsplus`）。不认识这种生物时整条命令读不懂，后面的 say 不会执行。
+const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
+
+/// 读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过。
+fn known(said: &str) -> bool {
+    said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["))
+}
+
+/// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「按目录装」
+///
+/// 目录里没有时不认识，见下一个测试不带 `--mods` 的那次。
+#[test]
+fn mods_folder_picks_the_mods() {
+    let run = |name: &str, bytes: &[u8]| {
+        let dir = TempDir::with("");
+        std::fs::create_dir(dir.path("mods")).unwrap();
+        std::fs::write(dir.path("mods").join(name), bytes).unwrap();
+        run_in(&dir, &[], ASK)
+    };
+    let mut jar = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    jar.start_file("META-INF/neoforge.mods.toml", zip::write::SimpleFileOptions::default()).unwrap();
+    jar.write_all(b"[[mods]]\nmodId=\"betteranimalsplus\"\nversion=\"0.0.1\"\n").unwrap();
+    let jar = jar.finish().unwrap().into_inner();
+    let (by_jar, by_marker) = std::thread::scope(|s| {
+        let by_jar = s.spawn(|| run("rmc-test.jar", &jar));
+        let by_marker = run("betteranimalsplus.rmcmod", b"");
+        (by_jar.join().unwrap(), by_marker)
+    });
+    assert!(by_jar.0 == Some(0) && known(&by_jar.1), "放了 jar 还不认识：{by_jar:?}");
+    assert!(by_marker.0 == Some(0) && known(&by_marker.1), "放了开关文件还不认识：{by_marker:?}");
+}
+
 /// 能力 dedicated-server / 需求「挑自带的模组」 / 场景「装上默认不装的」
 #[test]
 fn mods_argument_adds_an_optional_mod() {
-    // 不认识这种生物时整条命令读不懂，后面的 say 不会执行。读不懂的那句会带着原来的命令，后面标着 `<--[`，不算说过
-    const ASK: &str = "execute unless entity @e[type=betteranimalsplus:reindeer] run say rmc-known";
-    let known = |said: &str| said.lines().any(|l| l.contains("rmc-known") && !l.contains("<--["));
     let (with, without) = std::thread::scope(|s| {
         let with = s.spawn(|| run_with(&["--mods", "betteranimalsplus"], ASK));
         let without = run_with(&[], ASK);

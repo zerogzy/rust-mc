@@ -1,5 +1,5 @@
 //! 专用服务器程序。用法：`server [目录] [--mods <id,id,…>]`，不给目录就用当前目录；配置、名单、世界都在那个目录里。
-//! `--mods` 和客户端的一样：只装列出来的这些自带模组。两边要装得一样。
+//! 装哪些模组看 `<目录>/mods` 里的 jar 和开关文件，和客户端一样（`modload::pick`）；给了 `--mods` 就只装它列的。两边要装得一样。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// 不给 `only` 时和客户端默认装的一样：两端的方块、物品要对得上。jar 在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
+/// 和客户端走同一个函数：两端的方块、物品要对得上。jar 和开关文件在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
 /// Java 从 `<目录>/run/` 找。
 fn mods(dir: &Path, only: Option<&[&str]>) -> Result<Arc<Hooks>, String> {
     let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };

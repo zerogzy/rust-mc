@@ -2613,6 +2613,8 @@ dependencies = [
  "modjar",
  "modlist",
  "sim",
+ "world",
+ "zip",
 ]
 
 [[package]]
