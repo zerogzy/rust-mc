@@ -188,6 +188,8 @@ pub struct Environment {
     pub fov_y: f32,
     /// 眼睛所在的地方（空气、水、岩浆、细雪）的雾色，照原版 `FogRenderer` 算完的，sRGB 数值。空气里的也在 `attrs[1]`。
     pub fog_color: [f32; 3],
+    /// 头在水里时的雾从几格开始、几格全是雾。
+    pub water_fog: [f32; 2],
     /// 画不画地平线下的暗盘。
     pub dark_disc: bool,
     /// 原版环境属性（时间线求值后），排列见 prelude.wgsl 的 Frame.env。
@@ -1010,7 +1012,7 @@ impl PostSystem {
         };
         self.prev_view_proj = Some((plain_view_proj, env.cam_pos));
 
-        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8 + 12];
+        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8 + 16];
         u[0..16].copy_from_slice(&view_proj.to_cols_array());
         u[16..32].copy_from_slice(&view_proj.inverse().to_cols_array());
         u[32..48].copy_from_slice(&prev.to_cols_array());
@@ -1066,6 +1068,7 @@ impl PostSystem {
         let (mode, range) = env.clouds.merge(self.cloud_param("mode").unwrap_or(2.0) as u32, self.cloud_param("range").unwrap_or(clouds::MAX_RANGE as f32));
         u[c + 4..c + 8].copy_from_slice(&[mode as f32, range, 0.0, 0.0]);
         u[c + 8..c + 11].copy_from_slice(&env.fog_color);
+        u[c + 12..c + 14].copy_from_slice(&env.water_fog);
         self.taa_valid = taa_on;
         let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), u.len() * 4) };
         self.frame_buf.write(frame as u64 * FRAME_UNIFORM, ub);

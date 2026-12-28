@@ -409,6 +409,29 @@ fn biome_colors() {
     assert_eq!(format!("#{:06x}", biome_data("minecraft:warm_ocean").water), "#43d5ee", "暖海的水");
 }
 
+/// 水下的雾（`WaterFogEnvironment` 读的三个属性）：数值在 `OverworldBiomes.java` 里，没写的群系是默认的。
+#[test]
+fn water_fog() {
+    use world::biome::WaterFog;
+    let own = [("swamp", 0x232317, 0.85), ("mangrove_swamp", 0x4d7a60, 0.85), ("warm_ocean", 0x041f33, 1.0), ("lukewarm_ocean", 0x041633, 1.0), ("deep_lukewarm_ocean", 0x041633, 1.0), ("cherry_grove", 0x5db7ef, 1.0), ("pale_garden", 0x556980, 1.0), ("dappled_forest", 0x375154, 1.0), ("sulfur_caves", 0x17543c, 1.0)];
+    for (name, color, far) in own {
+        let color = [16, 8, 0].map(|s| (color >> s & 255) as f32 / 255.0);
+        assert_eq!(biome_data(&format!("minecraft:{name}")).water_fog, WaterFog { color, start: -8.0, end: 96.0 * far }, "{name}");
+    }
+    let data = TERRAIN.biome_data().expect("原版世界要有群系数据");
+    let other: Vec<_> = data.keys().filter(|k| data.get(*k).unwrap().water_fog != WaterFog::DEFAULT).map(|k| k.name()).collect();
+    assert_eq!(other.len(), own.len(), "只有这些群系有自己的水下雾：{other:?}");
+}
+
+/// 四分之一格的群系不经过随机偏移，和直接用 `levelgen` 算的一样。
+#[test]
+fn quart_biomes() {
+    for i in 0..400 {
+        let q = [i * 37 - 7000, i % 90 - 16, 5000 - i * 23];
+        assert_eq!(TERRAIN.noise_biome(q[0], q[1], q[2]), Some(DIRECT.chunk_biomes(q[0] >> 2, q[2] >> 2).get(q[0], q[1], q[2])), "{q:?}");
+    }
+}
+
 /// vanilla-terrain / 群系的颜色 / 沼泽的草
 #[test]
 fn swamp_grass() {

@@ -679,6 +679,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         Some(self.noise.biome_with(x, y, z, |cx, cz| self.biomes_now(cx, cz)))
     }
 
+    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<BiomeKey> {
+        Some(self.biomes_now(qx >> 2, qz >> 2).get(qx, qy, qz))
+    }
+
     fn surface_biomes(&self, x0: i32, z0: i32, step: i32, nx: usize, nz: usize) -> Option<Vec<BiomeKey>> {
         let (x0, z0) = (x0 & !3, z0 & !3);
         let mut out = self.noise.surface_biomes(x0, z0, step, nx, nz);
