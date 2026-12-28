@@ -100,6 +100,13 @@ pub struct Scene {
     pub sea_level: i32,
     pub cloud_height: f32,
     pub cloud_time: f32,
+    /// 视频设置的「云」（0 关、1 流畅、2 高品质）和「云层距离」（区块）
+    pub cloud_mode: u32,
+    pub cloud_range: u32,
+    pub cloud_color: [f32; 4],
+    /// 世界的刻数，和不足一刻的部分
+    pub cloud_ticks: i64,
+    pub cloud_partial: f32,
     pub ambient_light: f32,
     pub has_skylight: bool,
     pub has_ceiling: bool,
@@ -171,6 +178,11 @@ impl Default for Scene {
             sea_level: 63,
             cloud_height: 192.0,
             cloud_time: 0.0,
+            cloud_mode: 0,
+            cloud_range: 0,
+            cloud_color: [1.0; 4],
+            cloud_ticks: 0,
+            cloud_partial: 0.0,
             ambient_light: 0.0,
             has_skylight: true,
             has_ceiling: false,
@@ -333,8 +345,8 @@ impl FrameValues {
         self.camera = s.camera;
 
         let aspect = s.screen[0] as f32 / s.screen[1].max(1) as f32;
-        // 原版的远裁剪面是视距的 4 倍
-        let projection = perspective(s.fov_y, aspect, 0.05, s.far.max(32.0) * 4.0);
+        // 原版的远裁剪面是视距的 4 倍，不近于云层距离（Camera.java 的 depthFar）
+        let projection = perspective(s.fov_y, aspect, 0.05, (s.far.max(32.0) * 4.0).max(s.cloud_range as f32 * 16.0));
         // DHCompatInternal.getFarPlane；近平面 Iris 向 Distant Horizons 要，这里自己定（shaderpack-distant 的 design.md D5）
         let dh_near = if s.dh_close { 1.0 } else { (s.far * 0.4).max(1.0) };
         let dh_far = (s.dh_far.max(s.far) + 512.0) * std::f32::consts::SQRT_2;
@@ -589,6 +601,11 @@ pub fn write_block(layout: &BlockLayout, get: &dyn Fn(&str) -> Option<Value>) ->
 
 /// 变换块的内容（[`crate::translate::transform_layout`]）。
 pub fn transform_block(view: Mat4, projection: Mat4, texture: Mat4, color: [f32; 4]) -> Vec<u8> {
+    transform_block_at(view, projection, texture, color, [0.0; 3])
+}
+
+/// `offset`：加在顶点位置上的 `ModelOffset`。
+pub fn transform_block_at(view: Mat4, projection: Mat4, texture: Mat4, color: [f32; 4], offset: [f32; 3]) -> Vec<u8> {
     let normal = view.inverse().transpose();
     let mut out = Vec::new();
     for m in [view, view.inverse(), projection, projection.inverse(), texture] {
@@ -597,7 +614,7 @@ pub fn transform_block(view: Mat4, projection: Mat4, texture: Mat4, color: [f32;
     for c in [normal.x_axis, normal.y_axis, normal.z_axis] {
         out.extend(Vec4::new(c.x, c.y, c.z, 0.0).to_array().iter().flat_map(|f| f.to_le_bytes()));
     }
-    out.extend(color.iter().chain(&[0.0; 4]).flat_map(|f| f.to_le_bytes()));
+    out.extend(color.iter().chain(&offset).chain(&[0.0]).flat_map(|f| f.to_le_bytes()));
     out
 }
 
@@ -629,6 +646,24 @@ mod tests {
         let layout = crate::translate::transform_layout();
         assert_eq!(transform_block(Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY, [1.0; 4]).len(), layout.size as usize);
         assert_eq!(layout.members.iter().find(|m| m.name == "ColorModulator").unwrap().offset, 368);
+        let at = layout.members.iter().find(|m| m.name == "ModelOffset").unwrap().offset as usize;
+        let block = transform_block_at(Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY, [1.0; 4], [2.0, 3.0, 4.0]);
+        assert_eq!(block[at..at + 12], [2f32, 3.0, 4.0].map(f32::to_le_bytes).concat());
+    }
+
+    /// shaderpack-clouds / 光影包里的云 / 远处的云不被切掉
+    #[test]
+    fn the_far_plane_reaches_the_clouds() {
+        for (range, want) in [(128, 2048.0), (2, 768.0)] {
+            let mut f = FrameValues::new(&PackDirectives::new(), CustomUniforms::default());
+            f.step(&Scene { far: 192.0, cloud_range: range, ..Default::default() });
+            let depth = |d: f32| {
+                let p = f.matrices().projection * Vec4::new(0.0, 0.0, -d, 1.0);
+                p.z / p.w
+            };
+            assert!((depth(want) - 1.0).abs() < 1e-5, "{range}: {}", depth(want));
+            assert!(depth(want * 0.9) < 1.0 && depth(want * 1.1) > 1.0, "{range}");
+        }
     }
 
     /// 影子从光那边看过去：光在阴影视图里朝 +z（朝着看的人）。

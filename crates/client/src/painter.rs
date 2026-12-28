@@ -382,6 +382,11 @@ impl Painter {
         self.call(|c| c.r.set_pack(source).map_err(|e| e.to_string()))?
     }
 
+    /// 截图视图用：屏幕上这些点（-1～1，y 朝上）看过去是不是云，见 `gfx::Renderer::pack_cloud_at`。
+    pub fn pack_clouds_at(&mut self, points: Vec<[f32; 2]>, margin: f32) -> Result<Vec<Option<bool>>, String> {
+        self.call(move |c| points.into_iter().map(|p| c.r.pack_cloud_at(p, margin)).collect())
+    }
+
     pub fn pack_builder(&mut self) -> Result<Builder, String> {
         self.call(|c| c.r.pack_builder())
     }

@@ -5,6 +5,7 @@
 
 mod atlas;
 mod build;
+mod clouds;
 mod entity;
 mod programs;
 mod shadow;
@@ -22,7 +23,7 @@ use shaderpack::directives::{Target, buffer_index};
 use shaderpack::pixels::Pixels;
 use shaderpack::plan::{Clear, FramePlan, Geometry, Pass, shadow_index};
 use shaderpack::translate::{ImageSource, SamplerBinding, SamplerKind, TranslatedCompute, TranslatedProgram};
-use shaderpack::values::{FrameValues, transform_block};
+use shaderpack::values::{FrameValues, transform_block, transform_block_at};
 use shaderpack::{Outcome, PackDirectives, ShaderProperties, TextureStage, Translated};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +40,8 @@ const SKY_TRANSFORM: u64 = 3;
 const HAND_TRANSFORM: u64 = 10;
 /// 远景：主画面的视图，远景的投影。
 const DH_TRANSFORM: u64 = 12;
+/// 云：主画面的视图和投影，带位置的偏移和云的颜色。
+const CLOUD_TRANSFORM: u64 = 13;
 /// 实体的描述符集最多几份：程序 × 贴图。
 const ENTITY_SETS: u32 = 1024;
 const GENERAL: vk::ImageLayout = vk::ImageLayout::GENERAL;
@@ -72,6 +75,8 @@ pub struct PackSource {
     pub ids: BlockIds,
     /// 太阳和月相的贴图（排法见 sky.rs）：尺寸、RGBA
     pub celestial: Option<([u32; 2], Vec<u8>)>,
+    /// 原版的云图 clouds.png：尺寸、RGBA
+    pub clouds: Option<([u32; 2], Vec<u8>)>,
     pub stars: Vec<sky::Quad>,
 }
 
@@ -149,6 +154,7 @@ pub struct PackRenderer {
     /// 顶点缓冲和按多远的视距做的
     sky: Option<(sky::Sky, Buffer, f32)>,
     celestial: Texture,
+    clouds: clouds::Clouds,
     entities: entity::Entities,
     /// 引擎的皮肤是 sRGB 格式，读出来是线性的；光影包要原来的数值，各抄一份
     skins: BTreeMap<entity::Skin, Image>,
@@ -301,6 +307,7 @@ impl PackRenderer {
             Some((size, px)) => Texture::new(gpu, 2, false, [size[0], size[1], 1], rgba, px)?,
             None => Texture::new(gpu, 2, false, [1, 1, 1], rgba, &[0; 4])?,
         };
+        let clouds = clouds::Clouds::new(source.clouds.take(), built.geometry.contains_key(&Geometry::Clouds));
         let light = Texture::new(gpu, 2, false, [16, 16, 1], rgba, &[255; 1024])?;
         // 内容传上去就不用留着了
         let custom = (source.textures.iter_mut())
@@ -367,6 +374,7 @@ impl PackRenderer {
             built,
             sky: None,
             celestial,
+            clouds,
             custom,
             entities,
             skins: BTreeMap::new(),
@@ -398,6 +406,11 @@ impl PackRenderer {
             fresh: true,
             source,
         })
+    }
+
+    /// 见 [`clouds::Clouds::covers`]。
+    pub fn cloud_at(&self, scene: &Scene, at: [f32; 2], margin: f32) -> Option<bool> {
+        self.clouds.covers(scene, at, margin)
     }
 
     pub fn name(&self) -> &str {
@@ -666,7 +679,7 @@ impl PackRenderer {
             "shadowtex0" | "shadowtex0HW" | "shadowtex0DH" | "watershadow" | "shadow" => shadow(0),
             "shadowtex1" | "shadowtex1HW" | "shadowtex1DH" => shadow(1),
             "noisetex" => (self.noise.view, GENERAL, Filter::LinearRepeat),
-            "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyBasic)) => (self.white.view, GENERAL, Filter::Nearest),
+            "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyBasic | Geometry::Clouds)) => (self.white.view, GENERAL, Filter::Nearest),
             "gtexture" | "tex" | "texture" if matches!(who, For::Geometry(Geometry::SkyTextured)) => (self.celestial.view, GENERAL, Filter::Nearest),
             "gtexture" | "tex" | "texture" => (self.atlas.view(), GENERAL, Filter::Atlas),
             "lightmap" => (self.light.view, GENERAL, Filter::Linear),
@@ -687,8 +700,9 @@ impl PackRenderer {
         if let Err(e) = self.entity_sets(gpu, cmd, terrain, others, &batches) {
             eprintln!("光影包：实体的贴图备不齐（{e}）");
         }
-        self.source.values.step(scene);
+        self.source.values.step(&Scene { cloud_time: self.clouds.time(scene), ..scene.clone() });
         self.upload(dev, cmd, frame, scene, input.hand_proj);
+        let clouds = self.clouds.prepare(gpu, cmd, frame, scene, self.source.properties.clouds);
         self.atlas.update(dev, cmd, terrain, &input.texture_updates);
         let Some(s) = &self.sized else { return };
         let plan = &self.source.plan;
@@ -829,6 +843,9 @@ impl PackRenderer {
             // 先后照 26.3 LevelRenderer.executeClassicTransparency
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &after);
             terrain.record_glass(dev, cmd, frame, input, Some(&terrain_part));
+            if let Some(at) = clouds {
+                self.draw_clouds(dev, cmd, frame, s, terrain, scene.cloud_color, at);
+            }
             self.draw_entities(dev, cmd, frame, s, terrain, &batches, &[Weather, HandWater]);
             transition(dev, cmd, &[(depth, DEPTH, DEPTH_WRITE, DEPTH_READ)]);
         }
@@ -988,6 +1005,24 @@ impl PackRenderer {
             }
             barrier(dev, cmd);
         }
+    }
+
+    /// `at`：[`clouds::Clouds::prepare`] 给的。深度图要已经是附件布局。
+    #[allow(clippy::too_many_arguments)]
+    fn draw_clouds(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, s: &Sized, terrain: &Terrain, color: [f32; 4], at: [f32; 3]) {
+        let g = Geometry::Clouds;
+        let Some(d) = self.built.geometry.get(&g) else { return };
+        let m = self.source.values.matrices();
+        let block = transform_block_at(m.view, m.projection, Mat4::IDENTITY, color, at);
+        self.transforms.write((frame as u64 * TRANSFORMS + CLOUD_TRANSFORM) * TRANSFORM_STRIDE, &block);
+        let flipped = self.source.plan.flips(g);
+        let views: Vec<_> = d.writes.iter().map(|n| s.color[n][flipped.contains(n) as usize].write()).collect();
+        self.begin(dev, cmd, &views, Some((terrain.depth_view(), None)), s.extent);
+        self.bind(dev, cmd, frame, &d.program, s.geometry_sets[&g], CLOUD_TRANSFORM, None);
+        self.push(dev, cmd, &d.program, [0; 2], d.alpha, 20, 0, 0);
+        self.clouds.draw(dev, cmd, terrain.index_buffer(), (self.quad.handle, CONSTANT_AT));
+        unsafe { dev.cmd_end_rendering(cmd) };
+        barrier(dev, cmd);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1220,6 +1255,7 @@ impl PackRenderer {
         self.store.destroy(gpu);
         self.custom.iter().flatten().for_each(|t| t.destroy(gpu));
         self.entities.destroy(gpu);
+        self.clouds.destroy(gpu);
         self.skins.values().for_each(|s| s.destroy(gpu));
         self.shadow.color.values().flatten().for_each(|c| c.destroy(gpu));
         self.shadow.depth.iter().for_each(|d| d.destroy(gpu));

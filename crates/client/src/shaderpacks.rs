@@ -121,10 +121,17 @@ fn finish(name: &str, source: &Source, pack: &Pack, geometry: bool, screen: [u32
         translated,
         textures,
         ids,
-        celestial: std::fs::read(crate::paths::shaders().join("vanilla").join("celestial.png")).ok().and_then(|b| assets::decode_png(&b).ok()).map(|i| ([i.width, i.height], i.pixels)),
+        celestial: vanilla("celestial.png"),
+        clouds: vanilla("clouds.png"),
         stars: crate::stars::generate().iter().map(star).collect(),
     };
     Ok((source, held))
+}
+
+/// 从官方 jar 里取出来的贴图：尺寸、RGBA。
+fn vanilla(file: &str) -> Option<([u32; 2], Vec<u8>)> {
+    let bytes = std::fs::read(crate::paths::shaders().join("vanilla").join(file)).ok()?;
+    assets::decode_png(&bytes).ok().map(|i| ([i.width, i.height], i.pixels))
 }
 
 /// 自定义贴图的内容。

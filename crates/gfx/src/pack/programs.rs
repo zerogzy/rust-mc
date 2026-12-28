@@ -1,7 +1,7 @@
 //! 一个光影包的全部管线。只碰设备，不碰队列和引擎的资源，可以在后台线程上建。
 
 use super::build::{self, CRUMBLING, Format, Program, R, Recipe, Vertices};
-use super::{ADD, FullPass, PackSource, TRANSLUCENT, compiled, entity, sky, stem};
+use super::{ADD, FullPass, PackSource, TRANSLUCENT, clouds, compiled, entity, sky, stem};
 use ash::vk;
 use shaderpack::BlendMode;
 use shaderpack::plan::Geometry;
@@ -183,14 +183,15 @@ fn recipes(source: &PackSource, layouts: [vk::DescriptorSetLayout; 3], most: ([u
     for (&g, path) in &plan.geometry {
         use Geometry::*;
         // 天空在后面；还没接的几何体不建管线
-        if matches!(g, SkyBasic | SkyTextured | Clouds | Basic) || g.is_shadow() && !plan.shadow {
+        if matches!(g, SkyBasic | SkyTextured | Basic) || g.is_shadow() && !plan.shadow {
             continue;
         }
         let pulled = matches!(g, TerrainSolid | TerrainCutout | Water | ShadowSolid | ShadowCutout | ShadowWater | DhTerrain | DhWater | DhShadow);
         let water = matches!(g, Water | ShadowWater | DhWater);
-        let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Weather | Line);
+        let blended = water || matches!(g, BlockTranslucent | EntitiesTranslucent | HandWater | ParticlesTranslucent | Clouds | Weather | Line);
         let program = compiled(&source.translated, path);
         let vertices = match &program.terrain {
+            _ if g == Clouds => Vertices::Buffer(clouds::STRIDE, &clouds::LAYOUT),
             _ if !pulled => Vertices::Buffer(entity::STRIDE, &entity::LAYOUT),
             Some(Ok(pull)) => Vertices::Pull(pull),
             _ => continue,
