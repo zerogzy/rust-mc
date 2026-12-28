@@ -51,6 +51,13 @@ impl Laps {
         self.0.push((name, spent.as_nanos() as u64));
     }
 
+    /// 从 `since` 到现在算一段，`since` 挪到现在：一串事一件接一件地记。
+    pub fn split(&mut self, name: &'static str, since: &mut std::time::Instant) {
+        let now = std::time::Instant::now();
+        self.push(name, now - *since);
+        *since = now;
+    }
+
     /// (哪一段, 多少纳秒)。
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
         self.0.iter().copied()

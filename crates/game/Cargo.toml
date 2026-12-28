@@ -10,6 +10,7 @@ serde_json.workspace = true
 glam.workspace = true
 world.workspace = true
 sim.workspace = true
+profile.workspace = true
 
 [dev-dependencies]
 # 场景测试 tests/scenario/vanilla_spawn.rs 用它的平地替身（earth-mod design.md D10）

@@ -371,9 +371,16 @@ impl Rig {
         (self.slowest, self.late) = (Duration::ZERO, 0);
         let before = self.mark();
         let start = Instant::now();
+        // 每刻走完各段用的纳秒加起来；走一刻里面的几层各记各的，"world" 那一段包着 `lv.laps`、`mobs.laps`
+        let mut laps: Vec<(&'static str, u64)> = Vec::new();
         for t in 0..seconds * 20 {
             each(self, t + 40);
             self.tick();
+            let g = self.server.game();
+            for (name, spent) in self.server.laps().iter().chain(g.laps.iter()).chain(g.mobs.laps.iter()).chain(g.lv.laps.iter()) {
+                let i = laps.iter().position(|l| l.0 == name).unwrap_or_else(|| (laps.push((name, 0)), laps.len() - 1).1);
+                laps[i].1 += spent;
+            }
         }
         let spent = start.elapsed().as_secs_f64();
         let (table, total) = self.since(&before, who.clone());
@@ -386,6 +393,12 @@ impl Rig {
             self.slowest.as_secs_f64() * 1e3,
             self.late
         );
+        let whole: u64 = self.server.laps().iter().map(|(n, _)| laps.iter().find(|l| l.0 == n).map_or(0, |l| l.1)).sum();
+        println!("一刻平均 {:.2} 毫秒，各段毫秒（50 微秒以下的不列）：\n\n| 段 | 平均 |\n|---|---|", whole as f64 / (seconds * 20) as f64 / 1e6);
+        for (name, ms) in laps.iter().map(|(n, ns)| (n, *ns as f64 / (seconds * 20) as f64 / 1e6)).filter(|l| l.1 >= 0.05) {
+            println!("| {name} | {ms:.2} |");
+        }
+        println!();
         report(&table, total, self.scheme, (who.len() as u32 * seconds) as f64, "每人每秒");
     }
 }
