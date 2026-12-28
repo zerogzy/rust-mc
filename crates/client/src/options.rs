@@ -204,6 +204,8 @@ pub enum Opt {
     FarView,
     LodLevels,
     Blur,
+    Clouds,
+    CloudRange,
     Volume(usize),
     SoundDevice,
     BuiltinShaders,
@@ -220,6 +222,17 @@ pub enum Opt {
     PanoramaSpeed,
     HideSplash,
     ModelPart(usize),
+}
+
+/// 云的样式，存的名字照原版 `CloudStatus`。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloudStatus {
+    #[serde(rename = "false")]
+    Off,
+    #[serde(rename = "fast")]
+    Fast,
+    #[serde(rename = "true")]
+    Fancy,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -252,6 +265,9 @@ pub struct Options {
     #[serde(rename = "far_levels")]
     pub lod_levels: u32,
     pub blur: i32,
+    pub clouds: CloudStatus,
+    /// 云画多远（区块），2–128。
+    pub cloud_range: i32,
     pub volumes: BTreeMap<String, f32>,
     pub sound_device: Option<String>,
     /// 内置光影（和体积云）；关着就是原版的样子。
@@ -312,6 +328,8 @@ impl Default for Options {
             far_view: false,
             lod_levels: 7,
             blur: 5,
+            clouds: CloudStatus::Fancy,
+            cloud_range: 128,
             volumes: BTreeMap::new(),
             sound_device: None,
             builtin_shaders: false,
@@ -414,6 +432,7 @@ impl Options {
         // 以前 0 是关，现在开关是 far_view
         o.lod_levels = if o.lod_levels == 0 { 7 } else { o.lod_levels.min(7) };
         o.blur = o.blur.clamp(0, 10);
+        o.cloud_range = o.cloud_range.clamp(2, 128);
         o.sprint_window = o.sprint_window.clamp(0, 10);
         Ok(o)
     }
@@ -509,6 +528,7 @@ impl Options {
             Opt::RenderDistance => int_to_slider(self.render_distance, 2, 32),
             Opt::LodLevels => int_to_slider(self.lod_levels as i32, 1, 7),
             Opt::Blur => int_to_slider(self.blur, 0, 10),
+            Opt::CloudRange => int_to_slider(self.cloud_range, 2, 128),
             Opt::Volume(i) => self.volume(i),
             Opt::SprintWindow => int_to_slider(self.sprint_window, 0, 10),
             Opt::FovEffect => self.fov_effect.max(0.0).sqrt(),
@@ -530,6 +550,7 @@ impl Options {
             Opt::RenderDistance => self.render_distance = slider_to_int(s, 2, 32),
             Opt::LodLevels => self.lod_levels = slider_to_int(s, 1, 7) as u32,
             Opt::Blur => self.blur = slider_to_int(s, 0, 10),
+            Opt::CloudRange => self.cloud_range = slider_to_int(s, 2, 128),
             Opt::Volume(i) => {
                 self.volumes.insert(SOUND_CATEGORIES[i].into(), s);
             }
@@ -550,6 +571,7 @@ impl Options {
             Opt::FramerateLimit => 1.0 / 26.0,
             Opt::RenderDistance => 1.0 / 31.0,
             Opt::LodLevels => 1.0 / 7.0,
+            Opt::CloudRange => 1.0 / 127.0,
             Opt::Blur | Opt::SprintWindow => 1.0 / 11.0,
             _ => 1.0 / (width - 8.0),
         };
@@ -566,6 +588,10 @@ impl Options {
         let step = |i: usize, n: usize| (i as i32 + dir).rem_euclid(n as i32) as usize;
         match o {
             Opt::GuiScale => self.gui_scale = step(self.gui_scale.min(max_scale) as usize, max_scale as usize + 1) as u32,
+            Opt::Clouds => {
+                let all = [CloudStatus::Off, CloudStatus::Fast, CloudStatus::Fancy];
+                self.clouds = all[step(self.clouds as usize, all.len())];
+            }
             Opt::MusicFrequency => self.music_frequency = step(self.music_frequency.min(2) as usize, 3) as u8,
             Opt::ShaderPack => {
                 let cur = self.shader_pack.as_ref().and_then(|d| devices.iter().position(|x| x == d)).map_or(0, |i| i + 1);
@@ -629,6 +655,8 @@ impl Options {
             }
             Opt::Blur if self.blur == 0 => value("options.accessibility.menu_background_blurriness", tr("options.off")),
             Opt::Blur => value("options.accessibility.menu_background_blurriness", self.blur.to_string()),
+            Opt::Clouds => value("options.renderClouds", tr(["options.off", "options.clouds.fast", "options.clouds.fancy"][self.clouds as usize])),
+            Opt::CloudRange => value("options.renderCloudsDistance", format(&tr("options.chunks"), &[&self.cloud_range.to_string()])),
             Opt::Volume(i) => percent_off(&format!("soundCategory.{}", SOUND_CATEGORIES[i]), self.volume(i)),
             Opt::SoundDevice => value("options.audioDevice", self.sound_device.clone().unwrap_or_else(|| tr("options.audioDevice.default"))),
             Opt::ShaderPack => value("光影包", self.shader_pack.clone().unwrap_or_else(|| tr("options.off"))),
@@ -753,6 +781,38 @@ mod tests {
             o.set_slider(Opt::RenderDistance, s);
             assert_eq!(o.render_distance, v);
         }
+    }
+
+    /// vanilla-clouds / 云的设置 / 默认值，和「存下来读回来」
+    #[test]
+    fn cloud_options_default_and_round_trip() {
+        let mut o = Options::parse("{}").unwrap();
+        assert_eq!((o.clouds, o.cloud_range), (CloudStatus::Fancy, 128));
+        for v in 2..=128 {
+            o.cloud_range = v;
+            let s = o.slider(Opt::CloudRange).unwrap();
+            o.set_slider(Opt::CloudRange, s);
+            assert_eq!(o.cloud_range, v);
+        }
+        (o.clouds, o.cloud_range) = (CloudStatus::Fast, 32);
+        let s = serde_json::to_string(&o).unwrap();
+        assert!(s.contains(r#""clouds":"fast""#), "{s}");
+        let o = Options::parse(&s).unwrap();
+        assert_eq!((o.clouds, o.cloud_range), (CloudStatus::Fast, 32));
+        assert_eq!(Options::parse(r#"{"cloud_range": 1}"#).unwrap().cloud_range, 2);
+        assert_eq!(Options::parse(r#"{"cloud_range": 500}"#).unwrap().cloud_range, 128);
+    }
+
+    /// vanilla-clouds / 云的设置 / 点一下换一档
+    #[test]
+    fn cloud_button_cycles_like_vanilla() {
+        let mut o = Options { clouds: CloudStatus::Off, ..Default::default() };
+        let seen = [0; 3].map(|_| {
+            o.cycle(Opt::Clouds, 1, 4, &[]);
+            o.clouds
+        });
+        assert_eq!(seen, [CloudStatus::Fast, CloudStatus::Fancy, CloudStatus::Off]);
+        assert_eq!(o.label(Opt::Clouds, &|k| k.into()), "options.generic_value");
     }
 
     /// 规格 far-view「远景默认关」：默认设置、旧设置。

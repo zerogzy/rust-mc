@@ -2289,6 +2289,10 @@ impl App {
             cam_pos: [cam_pos.x, cam_pos.y, cam_pos.z],
             fov_y: input.camera.fov_y,
             attrs,
+            clouds: {
+                let (ticks, partial) = self.camera.replica.level.cloud_time(self.camera.pt());
+                gfx::Clouds { mode: self.options.clouds as u32, range: self.options.cloud_range as u32, ticks, partial }
+            },
         };
         if self.renderer.as_ref().is_some_and(|r| r.pack_name().is_some()) {
             let scene = self.pack_scene(&input, &env);

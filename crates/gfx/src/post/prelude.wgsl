@@ -24,6 +24,8 @@ struct Frame {
     jitter: vec4<f32>,           // xy 这一帧画面抖动（uv） z 选中框棱数 w 选中框半线宽（像素）
     line_box: vec4<f32>,         // 选中框在屏幕上的范围（像素，左上右下）
     lines: array<vec4<f32>, 192>, // 选中框的棱，每条两个端点：x, y（像素）, z 深度
+    clouds: vec4<f32>,           // 原版的云：xy 相机在贴图上的哪一格（x、z），zw 在格内的位置 0..12
+    cloud_opt: vec4<f32>,        // x 样式 0 关 1 流畅 2 高品质 y 距离（区块），视频设置和原版云的参数合起来的
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

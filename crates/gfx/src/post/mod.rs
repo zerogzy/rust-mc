@@ -7,6 +7,7 @@
 //! - 一个模块里可以有多个计算入口，按名字决定什么时候跑、跑多大（见 `plan`）。
 
 pub mod chain;
+pub mod clouds;
 pub mod params;
 pub mod usertex;
 
@@ -45,6 +46,8 @@ pub const MAX_MODULES: usize = 32;
 const FRAME_UNIFORM: u64 = 4096;
 /// 选中框最多多少条棱。
 const MAX_LINES: usize = 96;
+/// 原版的云的贴图（tex2d_2）在 `user` 里第几个。
+const CLOUD_TEXTURE: usize = 4;
 /// 半透明物体用的两个系统模块，见 glass.rs。
 const GLASS_RESOLVE: &str = include_str!("glass_resolve.wgsl");
 const GLASS_OVER: &str = include_str!("glass_over.wgsl");
@@ -185,6 +188,7 @@ pub struct Environment {
     pub fov_y: f32,
     /// 原版环境属性（时间线求值后），排列见 prelude.wgsl 的 Frame.env。
     pub attrs: [[f32; 4]; 12],
+    pub clouds: clouds::Clouds,
 }
 
 struct Shared {
@@ -566,6 +570,16 @@ impl PostSystem {
                 _ => None,
             }
         })
+    }
+
+    /// 原版云那个模块的参数。
+    fn cloud_param(&self, id: &str) -> Option<f32> {
+        let m = self.modules.iter().find(|m| m.enabled && m.file == "vanilla_clouds.wgsl")?;
+        match m.values.get(m.header.params.iter().position(|p| p.id == id)?)? {
+            ParamValue::Float(f) => Some(*f),
+            ParamValue::Int(i) => Some(*i as f32),
+            _ => None,
+        }
     }
 
     /// `shaders/` 里能用的模块文件（加上自带的）。
@@ -992,7 +1006,7 @@ impl PostSystem {
         };
         self.prev_view_proj = Some((plain_view_proj, env.cam_pos));
 
-        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8];
+        let mut u = [0f32; 72 + 48 + 64 + 12 + 4 + MAX_LINES * 8 + 8];
         u[0..16].copy_from_slice(&view_proj.to_cols_array());
         u[16..32].copy_from_slice(&view_proj.inverse().to_cols_array());
         u[32..48].copy_from_slice(&prev.to_cols_array());
@@ -1041,6 +1055,12 @@ impl PostSystem {
         u[194] = n as f32;
         u[195] = half_w;
         u[196..200].copy_from_slice(&bounds);
+        // 原版的云：相机在哪一格，和视频设置合起来的样式、距离
+        let c = 200 + MAX_LINES * 8;
+        let [w, h, _] = self.user[CLOUD_TEXTURE].dims;
+        u[c..c + 4].copy_from_slice(&env.clouds.place(env.cam_pos, self.cloud_param("speed").unwrap_or(1.0), [w, h]));
+        let (mode, range) = env.clouds.merge(self.cloud_param("mode").unwrap_or(2.0) as u32, self.cloud_param("range").unwrap_or(clouds::MAX_RANGE as f32));
+        u[c + 4..c + 8].copy_from_slice(&[mode as f32, range, 0.0, 0.0]);
         self.taa_valid = taa_on;
         let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), u.len() * 4) };
         self.frame_buf.write(frame as u64 * FRAME_UNIFORM, ub);
