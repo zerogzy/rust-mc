@@ -47,6 +47,7 @@ impl DedicatedServer {
         let out = self.level.game.execute_console(line, &mut self.level.edit, &mut self.state);
         self.after_commands();
         self.server.chat(&mut self.level.game);
+        self.log_said();
         self.halt_if_asked();
         console_lines(&self.state.words, &out)
     }
@@ -58,7 +59,15 @@ impl DedicatedServer {
         let out = self.level.game.execute_rcon(line, &mut self.level.edit, &mut self.state);
         self.after_commands();
         self.server.chat(&mut self.level.game);
+        self.log_said();
         out.feedback.iter().map(|(Feedback::Success(t) | Feedback::Failure(t))| words::show(&self.state.words, t)).collect()
+    }
+
+    /// 走世界时说给所有人的话记进日志（`PlayerList.broadcastSystemMessage`、`broadcastChatMessage`）。命令直接执行时当场记过了。
+    pub(super) fn log_said(&mut self) {
+        for text in std::mem::take(&mut self.server.said) {
+            self.state.log(text);
+        }
     }
 
     /// 远程控制台和查询协议，每刻收发一次。

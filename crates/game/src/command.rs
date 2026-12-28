@@ -217,8 +217,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         for (id, _) in self.players() {
             self.send_to(id, text.clone());
         }
-        if let Some(s) = &mut self.server {
-            s.log(text);
+        match &mut self.server {
+            Some(s) => s.log(text),
+            None => self.g.cmd.log.push(text),
         }
     }
     fn player_limit(&self) -> i32 {

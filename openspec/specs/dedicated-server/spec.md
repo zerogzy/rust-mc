@@ -134,7 +134,7 @@
 
 ### Requirement: 加入、离开和聊天
 
-玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。说得太快的照 `server-limits` 的刷屏限制处理。
+玩家进出时服务器 SHALL 告诉其他人；聊天 SHALL 转给所有人。说得太快的照 `server-limits` 的刷屏限制处理。说给所有人的话 SHALL 在服务器的日志里各记一行，不管是玩家说的、控制台说的还是函数里说的：聊天、`/say`、`/me` 前面是 `[Not Secure]`，其余（进出、死亡、进度、`/random roll`）前面是 `System chat:`（照 `MinecraftServer.logChatMessage`、`sendSystemMessage`）。只说给一部分人的（`tellraw`、只给队友看的死亡消息）SHALL NOT 记。
 
 #### Scenario: 加入的广播
 
@@ -155,6 +155,26 @@
 
 - **WHEN** 服务器关了聊天的刷屏限制（`chat-spam-threshold-seconds=0`），经过 100 毫秒延迟、5% 丢包的中继，Alice 连发 20 句编了号的聊天
 - **THEN** Bob 按次序收到全部 20 句
+
+#### Scenario: 函数里说的话进日志
+
+- **WHEN** 数据包的 `#minecraft:load` 函数里 `say 装好了`，又排了两刻以后跑的函数 `say 过了两刻`，控制台执行 `reload`
+- **THEN** 日志里依次有 `[Not Secure] [Server] 装好了`、`[Not Secure] [Server] 过了两刻`，各一行
+
+#### Scenario: 死亡消息进日志
+
+- **WHEN** Alice、Bob 在线，Alice 死了；然后规则 `show_death_messages` 关掉，Bob 也死了
+- **THEN** 日志里有一行 `System chat:` 加 Alice 的死亡消息，没有 Bob 的
+
+#### Scenario: 停服前的死亡消息也进日志
+
+- **WHEN** 控制台执行 `kill Alice`，下一刻还没走就停服
+- **THEN** 日志里有一行 Alice 的死亡消息
+
+#### Scenario: 函数里的进度和掷点进日志
+
+- **WHEN** 排了一个函数，里面依次是 `tellraw @a "悄悄话"`、`random roll 1..2`、`advancement grant @a only t:a`，这个进度的奖励函数里 `say 领奖`，Alice 在线
+- **THEN** 日志里各有一行：`System chat:` 加掷点的结果、`[Not Secure] [Alice] 领奖`、`System chat:` 加 Alice 取得进度；没有悄悄话
 
 ### Requirement: 超时
 

@@ -863,8 +863,8 @@ impl Player {
         v.absorption -= soaked;
         left -= soaked;
         // 饱腹护盾（SatiatedShieldEvent，LivingDamageEvent.Pre）：饱食度 ≥ 4、身上没有饥饿，伤害全挡，
-        // 每挡 1 点扣 2 点消耗（凋零、魔法、窒息、冰冻、爆炸、闪电翻倍）
-        if left > 0.0 && cause != Cause::Void && v.has(Effect::SatiatedShield) && !v.has(Effect::Hunger) && v.food >= 4 {
+        // 每挡 1 点扣 2 点消耗（凋零、魔法、窒息、冰冻、爆炸、闪电翻倍）；`bypasses_invulnerability` 的不挡
+        if left > 0.0 && !cause.bypasses_invulnerability() &&v.has(Effect::SatiatedShield) && !v.has(Effect::Hunger) && v.food >= 4 {
             let weak = matches!(cause, Cause::Magic | Cause::InWall | Cause::Freeze | Cause::Explosion | Cause::Lightning | Cause::Firework);
             let cost = (left.min(64.0) * 2.0).round() * if weak { 2.0 } else { 1.0 };
             left = (left - 64.0).max(0.0);
