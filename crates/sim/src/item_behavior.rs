@@ -88,6 +88,12 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         false
     }
 
+    /// 照 26.3 `BlockItem.updatePlacementContext`：方块物品改放到哪。`hit` 是点到的地方，`at` 是本来要放的格子和朝向；
+    /// 返回 None 就不放，换了格子的，那一格要能换掉才放得下。
+    fn update_placement_context(&self, v: &crate::behavior::BlockView, hit: &Hit, sneaking: bool, at: (IVec3, usize)) -> Option<(IVec3, usize)> {
+        let _ = (v, hit, sneaking);
+        Some(at)
+    }
     /// 照 26.3 `BlockItem.updateCustomBlockEntityTag`：它放下来的方块在 `pos`，把物品上带的东西交给方块实体。默认不管。
     fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
         let _ = (c, pos, stack);

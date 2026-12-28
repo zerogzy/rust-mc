@@ -40,6 +40,8 @@ cargo test -p sim          # 测某个 crate
 | `mods\refurbished_furniture` | 重制版家具：桌椅柜子、厨房电器、接线供电、电视、电脑、工作台、邮箱；默认不装 | 进 |
 | `mods\butchercraft` | 屠宰工艺：肉钩、屠宰台、绞肉机、尸体和各种肉、动物头、衣服、屠宰刀；默认不装 | 进 |
 | `mods\kaleidoscope_tavern` | 森罗酒馆：酒桶、压榨桶、龙头、葡萄、酒和鸡尾酒、酒架、黑板和摆设；默认不装 | 进 |
+| `mods\farmersdelight` | 农夫乐事：炉灶、厨锅、平底锅、砧板、作物、沃土、绳子、橱柜、派和宴席、帆布告示牌；默认不装 | 进 |
+| `mods\corn_delight` | 玉米乐事：两截高的玉米、玉米做的菜；要装农夫乐事，默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

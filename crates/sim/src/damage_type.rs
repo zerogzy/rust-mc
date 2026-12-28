@@ -156,7 +156,7 @@ impl Cause {
 
     /// 抗火挡得掉。
     pub fn is_fire(self) -> bool {
-        matches!(self, Cause::InFire | Cause::OnFire | Cause::Lava | Cause::StoveBurn) || self.tagged("is_fire")
+        matches!(self, Cause::InFire | Cause::OnFire | Cause::Lava) || self.tagged("is_fire")
     }
 
     pub fn is_explosion(self) -> bool {

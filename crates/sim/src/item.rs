@@ -201,8 +201,19 @@ pub fn take(slot: &mut Slot, n: u8) -> Slot {
     s.with(k)
 }
 
+/// 模组物品自己带的（`ItemProps::attributes`）。模组的名字都带命名空间，别的不用查。
+pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
+    if !name.contains(':') {
+        return None;
+    }
+    reg().item(name).and_then(|id| reg().item_of(id)).and_then(|i| i.weapon)
+}
+
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
 pub fn weapon(name: &str) -> (f32, f32) {
+    if let Some(w) = own_weapon(name) {
+        return w;
+    }
     let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
     let k = match mat {
         "wooden" | "golden" => 0,

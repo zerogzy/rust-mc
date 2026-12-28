@@ -76,6 +76,10 @@ pub trait MobEffect: Send + Sync + 'static {
         let _ = (c, amplifier);
         true
     }
+    /// 身上有它时随时能吃东西（代替模组自己给 `Player.canEat` 写的 mixin）。
+    fn can_always_eat(&self) -> bool {
+        false
+    }
     /// 每次加都调，包括身上已经有的（照 `onEffectStarted`）。
     fn on_effect_started(&self, c: &mut EffectCtx, amplifier: u8) {
         let _ = (c, amplifier);
@@ -154,6 +158,7 @@ pub enum EffectTarget<'a> {
 pub(crate) enum Op {
     Hurt(f32),
     Heal(f32),
+    Exhaustion(f32),
 }
 
 /// 回调拿到的东西：目标（只读）、确定的随机数、扣血、加血、交出命令。
@@ -214,6 +219,11 @@ impl<'a> EffectCtx<'a> {
         self.ops.push(Op::Heal(amount));
     }
 
+    /// 玩家的饥饿消耗改成这么多（`FoodData.setExhaustion`）；生物没有。
+    pub fn set_exhaustion(&mut self, amount: f32) {
+        self.ops.push(Op::Exhaustion(amount));
+    }
+
     /// 交出一条命令。玩家命令总是给玩家的，目标是生物时也一样。
     pub fn cmd(&mut self, c: Cmd) {
         self.cmds.push(c);
@@ -270,6 +280,11 @@ pub(crate) fn install(h: &Hooks) -> Result<(), String> {
 /// 装好的模组效果，按编号。
 pub fn all() -> &'static [Arc<MobEffectType>] {
     TABLE.get().map_or(&[], |t| t)
+}
+
+/// 有这个效果时随时能吃（[`MobEffect::can_always_eat`]）。
+pub(crate) fn always_eats(e: Effect) -> bool {
+    matches!(e, Effect::Mod(n) if get(n).is_some_and(|t| t.behaviour.can_always_eat()))
 }
 
 /// 编号对应的类型；没装、编号不对时是 None。
@@ -413,6 +428,7 @@ impl Player {
                     self.hurt(Cause::Magic, d);
                 }
                 Op::Heal(d) => self.vitals.heal_by(d),
+                Op::Exhaustion(x) => self.vitals.exhaustion = x,
             }
         }
         self.fx_cmds.extend(cmds);

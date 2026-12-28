@@ -193,13 +193,10 @@ impl Edits<'_> {
             Kind::Crafter => be(p).map_or(0, |b| (0..9).filter(|&i| b.items[i].is_some() || b.data[0] >> i & 1 != 0).count() as u8),
             Kind::Shelf => be(p).map_or(0, |b| (0..3).map(|i| (b.items[i].is_some() as u8) << i).sum()),
             Kind::Statue => ["standing", "sitting", "running", "star"].iter().position(|q| reg().is(id, "copper_golem_pose", q)).unwrap_or(0) as u8 + 1,
-            Kind::FdFeast => num(id, "servings") as u8,
-            Kind::FdPie => 4 - num(id, "bites") as u8,
             // 油壶 256 份、搪瓷盆 32 份：有就至少 1
             Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 => (3u32.saturating_sub(num(id, "bites")) * 5) as u8,
             Kind::KcOilPot => be(p).map_or(0, |b| (b.data[0] as f64 / 256.0 * 14.0) as u8 + (b.data[0] > 0) as u8),
             Kind::KcBasin => (num(id, "oil_count") as f64 / 32.0 * 14.0) as u8 + (num(id, "oil_count") > 0) as u8,
-            Kind::FdCompost => 8 - num(id, "composting") as u8,
             Kind::KgRack => be(p).map_or(0, |b| fullness(b.items.iter().take(crate::food::kg::RACK))),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),

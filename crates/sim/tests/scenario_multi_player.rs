@@ -533,9 +533,9 @@ fn 拿刀的是另一个人() {
     setup();
     let rules = RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[&testai::MOD, &TEST_M, &DROPS_M], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).expect("事件总线建得起来"));
-    assert!(sim::food::knife(Some(stack("flint_knife", 1))), "前提：燧石刀算刀");
+    assert!(sim::food::itag(stack("iron_kitchen_knife", 1).id, "kaleidoscope_cookery:kitchen_knife"), "前提：铁厨刀算厨刀");
     for (ja, yi) in BOTH {
-        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("flint_knife"), ..person(yi, at(4.5, 2.5)) });
+        let (a, b) = (person(ja, at(-3.5, 0.5)), Env { held: Some("iron_kitchen_knife"), ..person(yi, at(4.5, 2.5)) });
         // 同一个种子，只有动手的人不同：(事件里的 near, 掉了什么)
         let kill = |by: u32| {
             DROPS.with(|l| l.borrow_mut().clear());
@@ -561,14 +561,11 @@ fn 拿刀的是另一个人() {
         assert_eq!(near_b, Some(b.pos), "乙打死的，near 应是乙的位置");
         assert_eq!(near_a, Some(a.pos), "甲打死的，near 应是甲的位置");
         assert!(drops_a.contains_key("beef"), "前提：牛有东西掉：{drops_a:?}");
-        // 现有的刀都同时算森罗的厨刀（KnifeDropHandler），拿刀宰牛另外多 1～2 份生牛杂：也只该算给拿刀的乙
+        // 拿厨刀宰牛多 1～2 份生牛杂（KnifeDropHandler）：只该算给拿刀的乙
         let offal = drops_b.remove("raw_cow_offal").unwrap_or(0);
         assert!((1..=2).contains(&offal) && !drops_a.contains_key("raw_cow_offal"), "生牛杂只该乙有 1～2 份：乙 {offal}，甲 {drops_a:?}");
-        // 去掉多的那一块皮以后应一模一样
-        let hide = drops_b.get_mut("leather").expect("乙打死的应有皮");
-        *hide -= 1;
-        drops_b.retain(|_, n| *n > 0);
-        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多一块皮");
+        // 去掉多的那几份以后应一模一样
+        assert_eq!(drops_b, drops_a, "乙打死的应只比甲打死的多生牛杂");
     }
 }
 

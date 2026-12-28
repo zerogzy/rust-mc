@@ -1,6 +1,6 @@
 import os
-# 食物农业 4 个模组 → 引擎用的文件。用法：python -I 导出.py
-# 模组：农夫乐事、玉米乐事、森罗物语（厨房 / 烧烤），1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
+# 食物农业 2 个模组 → 引擎用的文件。用法：python -I 导出.py
+# 模组：森罗物语（厨房 / 烧烤），1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
 # 方块形状、硬度、物品组件、创造栏来自 food_facts.json.gz（Dump\ 那个导出模组在 1.21.1 服务端跑出来的）。
 # 写出：
 # - world/data/food.bin：页签、方块、状态、外形、物品、名字（格式见 world/src/pack.rs）
@@ -8,8 +8,8 @@ import os
 # - sim/data/food_rules.json：工作台 / 熔炉 / 营火配方、掉落、标签（并进 rules）
 # - sim/data/food_items.json：能吃的东西（营养、饱和、效果、吃完剩什么）
 # - sim/data/food_recipes.json：各模组自己的配方（厨锅、砧板、炒锅……），做到哪台机器再用
-# 改名：和游戏里已有的同一样东西合并（煎蛋、牛奶瓶）；其余重名的加模组前缀（森罗厨房 cookery_ ……），显示名照原样。
-# 授权：农夫乐事 MIT；森罗物语美术 CC BY-NC-SA；其余待查。只自己用。
+# 改名：重名的加模组前缀（森罗厨房 cookery_ ……），显示名照原样。
+# 授权：森罗物语美术 CC BY-NC-SA；其余待查。只自己用。
 import glob, gzip, io, json, os, re, struct, sys, zipfile
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ENG = "../../crates"
@@ -20,11 +20,11 @@ VNAMES = set(VJAR.namelist())
 OLD = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/纯净版/1.21.1-client.jar")
 NEO = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/测试服/libraries/net/neoforged/neoforge/21.1.266-rewrite/neoforge-21.1.266-rewrite-universal.jar")
 # (命名空间, 资源前缀, 类名前缀)
-MODS = [("farmersdelight", "fd", "Fd"), ("corn_delight", "corn", "Cd"), ("kaleidoscope_cookery", "cookery", "Kc"),
+MODS = [("kaleidoscope_cookery", "cookery", "Kc"),
         ("kaleidoscope_grilling", "grilling", "Kg")]
 SHORT = {ns: s for ns, s, _ in MODS}
 CLS = {ns: c for ns, _, c in MODS}
-DIRS = {"farmersdelight": "farmersdelight", "corn_delight": "corn_delight", "kaleidoscope_cookery": "kaleidoscope_cookery",
+DIRS = {"kaleidoscope_cookery": "kaleidoscope_cookery",
         "kaleidoscope_grilling": "kaleidoscope_grilling"}
 JARS = {ns: zipfile.ZipFile(glob.glob(f"{LIB}/{d}/原始文件/*.jar")[0]) for ns, d in DIRS.items()}
 facts = json.load(gzip.open("food_facts.json.gz", "rt", encoding="utf-8"))
@@ -42,19 +42,17 @@ def jread(ns, path):
     return None
 
 # ---------------- 改名 ----------------
-MERGE = {"farmersdelight:fried_egg": "fried_egg", "kaleidoscope_cookery:fried_egg": "fried_egg", "farmersdelight:milk_bottle": "milk_bottle"}
 ids = [b["id"] for b in facts["blocks"]] + [i["id"] for i in facts["items"]]
 paths = {}
 for i in ids:
     ns, p = i.split(":"); paths.setdefault(p, set()).add(ns)
-# food_facts 里还有屠宰工艺、森罗酒馆（已经搬到 mods/，由 tools/屠宰导出、tools/酒馆导出 导出）：只用来认重名，别的模组的名字不变，东西一概不要
-GONE = ("butchercraft", "kaleidoscope_tavern")
+# food_facts 里还有屠宰工艺、森罗酒馆、农夫乐事、玉米乐事（已经搬到 mods/，由 tools/屠宰导出、tools/酒馆导出、tools/乐事导出 导出）：只用来认重名，别的模组的名字不变，东西一概不要
+GONE = ("butchercraft", "kaleidoscope_tavern", "farmersdelight", "corn_delight")
 for k in ("blocks", "items"): facts[k] = [x for x in facts[k] if x["id"].split(":")[0] not in GONE]
 NAME = {}
 for i in dict.fromkeys(ids):
     ns, p = i.split(":")
     if ns in GONE: continue
-    if i in MERGE: NAME[i] = MERGE[i]; continue
     clash = p in have or (len(paths[p]) > 1 and ns != "farmersdelight")
     NAME[i] = f"{SHORT[ns]}_{p}" if clash else p
 def our(rid):
@@ -64,7 +62,7 @@ def our(rid):
     return NAME.get(rid)
 dups = {}
 for k, v in NAME.items(): dups.setdefault(v, set()).add(k)
-bad = {v: ks for v, ks in dups.items() if len({x.split(":")[0] for x in ks}) > 1 and v not in MERGE.values()}
+bad = {v: ks for v, ks in dups.items() if len({x.split(":")[0] for x in ks}) > 1}
 assert not bad, bad
 print("改名：", {k: v for k, v in NAME.items() if v != k.split(":")[1]})
 
@@ -149,10 +147,8 @@ def inherited_elements(j):
         j = mod_json(j["parent"]) if "parent" in j else None
     return None
 done_models, missing = set(), set()
-TEX_FIX = {"farmersdelight:block/tray_top": "farmersdelight:block/tray", "farmersdelight:block/shepherds_pie_block_leftover": "farmersdelight:block/shepherds_pie_leftovers"}
 def texture(ref):
     if ref.startswith("#"): return ref
-    ref = TEX_FIX.get(ref, ref)
     t = res(ref, "textures")
     ns = ref.split(":", 1)[0] if ":" in ref else "minecraft"
     if t is None: missing.add(ref); return ref
@@ -210,68 +206,10 @@ def remap_state(s):
         return v
     return walk(s)
 
-# 帆布告示牌：原模组用方块实体画 1.21.1 的告示牌模型（entity/signs/canvas*.png，64×32）。26.3 的告示牌改成了方块模型
-# （template_*sign* + block/*_sign.png，32×32），这里把帆布贴图照 26.3 的排法搬成 32×32，模型、方块状态照抄橡木的。
-# 排法已对过：1.21.1 原版各木头的旧贴图这样搬过去和 26.3 的新贴图逐像素一样。
 from PIL import Image
-SIGN_MAP = [((0, 2, 24, 12), (2, 2), ""), ((0, 16, 24, 12), (28, 2), ""), ((0, 0, 24, 2), (2, 0), ""), ((0, 28, 24, 2), (26, 0), "v"), ((24, 2, 2, 12), (26, 2), ""), ((24, 16, 2, 12), (0, 2), ""),
-            ((28, 0, 2, 14), (2, 16), ""), ((28, 16, 2, 14), (6, 16), ""), ((30, 0, 2, 14), (4, 16), ""), ((30, 16, 2, 14), (0, 16), ""), ((28, 30, 2, 2), (4, 14), "v")]
-HANG_MAP = [((2, 16, 14, 10), (2, 14), ""), ((18, 16, 14, 10), (18, 14), ""), ((16, 16, 2, 10), (16, 14), ""), ((0, 16, 2, 10), (0, 14), ""), ((2, 14, 14, 2), (2, 12), ""), ((2, 26, 14, 2), (16, 12), "v"),
-            ((0, 0, 16, 4), (4, 0), ""), ((0, 4, 16, 2), (4, 4), ""), ((0, 7, 16, 2), (24, 4), ""), ((16, 4, 4, 2), (20, 4), ""), ((16, 7, 4, 2), (0, 4), ""), ((0, 9, 16, 4), (20, 0), "hv"),
-            ((22, 7, 3, 6), (0, 6), ""), ((28, 8, 3, 4), (6, 7), ""), ((20, 0, 12, 6), (14, 6), "")]
-def sign_tex(src, table):
-    im = Image.open(io.BytesIO(src)).convert("RGBA")
-    k = im.width // 64
-    out = Image.new("RGBA", (32 * k, 32 * k), (0, 0, 0, 0))
-    for (x, y, w, h), (sx, sy), f in table:
-        r = im.crop((sx * k, sy * k, (sx + w) * k, (sy + h) * k))
-        if "h" in f: r = r.transpose(Image.FLIP_LEFT_RIGHT)
-        if "v" in f: r = r.transpose(Image.FLIP_TOP_BOTTOM)
-        out.paste(r, (x * k, y * k))
-    b = io.BytesIO(); out.save(b, "PNG"); return b.getvalue()
-DYES = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"]
-SIGN_RE = re.compile(r"^(?:(" + "|".join(DYES) + r")_)?(wall_hanging_canvas_sign|hanging_canvas_sign|canvas_wall_sign|canvas_sign)$")
-SIGN_LIKE = {"canvas_sign": "oak_sign", "canvas_wall_sign": "oak_wall_sign", "hanging_canvas_sign": "oak_hanging_sign", "wall_hanging_canvas_sign": "oak_wall_hanging_sign"}
-def canvas_sign_state(p):
-    m = SIGN_RE.match(p)
-    if not m: return None
-    color, kind = m.groups()
-    hanging = "hanging" in kind
-    tex = f"fd/block/{'hanging_' if hanging else ''}canvas_sign{'_' + color if color else ''}"
-    if f"textures/{tex}.png" not in files:
-        src = jread("farmersdelight", f"assets/farmersdelight/textures/entity/signs/{'hanging/' if hanging else ''}canvas{'_' + color if color else ''}.png")
-        files[f"textures/{tex}.png"] = sign_tex(src, HANG_MAP if hanging else SIGN_MAP)
-        # 编辑界面的背景：吊牌原模组自带 gui/hanging_signs；立牌照 26.3 的 gui/signs（24×26：牌面 + 杆子正面）
-        gui = f"fd/gui/{'hanging_signs' if hanging else 'signs'}/canvas{'_' + color if color else ''}"
-        if hanging:
-            files[f"textures/{gui}.png"] = jread("farmersdelight", f"assets/farmersdelight/textures/gui/hanging_signs/canvas{'_' + color if color else ''}.png")
-        else:
-            im = Image.open(io.BytesIO(src)).convert("RGBA"); k = im.width // 64
-            g = Image.new("RGBA", (24 * k, 26 * k), (0, 0, 0, 0))
-            g.paste(im.crop((2 * k, 2 * k, 26 * k, 14 * k)), (0, 0)); g.paste(im.crop((2 * k, 16 * k, 4 * k, 30 * k)), (11 * k, 12 * k))
-            bb = io.BytesIO(); g.save(bb, "PNG"); files[f"textures/{gui}.png"] = bb.getvalue()
-    def walk(v):
-        if isinstance(v, dict):
-            out = {}
-            for k, x in v.items():
-                if k == "model" and isinstance(x, str):
-                    vm = js(VJAR.read(f"assets/minecraft/models/{x.split(':', 1)[1]}.json"))
-                    mine = f"fd/block/{p}__{x.rsplit('/', 1)[1].replace('oak_', '')}"
-                    files[f"models/{mine}.json"] = json.dumps({"parent": vm["parent"].split(":", 1)[1], "textures": {"all": tex, "particle": "block/spruce_planks"}}, separators=(",", ":")).encode()
-                    out[k] = mine
-                else:
-                    out[k] = walk(x)
-            return out
-        if isinstance(v, list): return [walk(x) for x in v]
-        return v
-    return walk(js(VJAR.read(f"assets/minecraft/blockstates/{SIGN_LIKE[kind]}.json")))
-
 blocks = facts["blocks"]
 for b in blocks:
     ns, p = b["id"].split(":")
-    if ns == "farmersdelight" and (cs := canvas_sign_state(p)) is not None:
-        files[f"blockstates/{NAME[b['id']]}.json"] = json.dumps(cs, separators=(",", ":")).encode()
-        continue
     s = jread(ns, f"assets/{ns}/blockstates/{p}.json")
     if s is None: print("没有方块状态：", b["id"]); continue
     files[f"blockstates/{NAME[b['id']]}.json"] = json.dumps(remap_state(js(s)), separators=(",", ":")).encode()
@@ -287,8 +225,6 @@ for rid in INVISIBLE:
         files[f"blockstates/{NAME[rid]}.json"] = json.dumps(blank(st), separators=(",", ":")).encode()
 no_item_model = []
 for i in facts["items"]:
-    # 合并过的名字：外观用农夫乐事的那份，厨房的同名物品不再写一遍
-    if i["id"] in MERGE and not i["id"].startswith("farmersdelight:"): continue
     ns, p = i["id"].split(":")
     raw = jread(ns, f"assets/{ns}/models/item/{p}.json")
     if raw is None: no_item_model.append(i["id"]); continue
@@ -458,11 +394,9 @@ def tag_sources(kind):
     add(VJAR, ""); add(NEO, "")
     for z in JARS.values(): add(z, "")
     if kind == "block":
-        # 1.21.1 的旧标签名 → 26.3 的；沃土耕地照 canSustainPlant 能种作物
+        # 1.21.1 的旧标签名 → 26.3 的
         for old, new in [("mushroom_grow_block", "overrides_mushroom_light_requirement"), ("bamboo_plantable_on", "supports_bamboo")]:
             raw.setdefault(new, []).extend(raw.get(old, []))
-        for t in ["supports_crops", "supports_vegetation"]:
-            raw.setdefault(t, []).append("farmersdelight:rich_soil_farmland")
     return raw
 def resolve(raw, known):
     out = {}
@@ -527,8 +461,7 @@ def cls_chain(classes, ns):
         short = short.split("$")[-1]
         # 1.21.1 → 26.3 改了名的原版类
         if c.startswith("net.minecraft."): short = {"BushBlock": "VegetationBlock", "FarmBlock": "FarmlandBlock"}.get(short, short)
-        # 前缀看类在哪个模组里（玉米乐事的方块继承农夫乐事的类）
-        own = "Fd" if c.startswith("vectorwing.farmersdelight.") else CLS.get(ns, "Md")
+        own = CLS.get(ns, "Md")
         out.append(short if c.startswith("net.minecraft.") else own + short)
     return ">".join(out)
 out = bytearray()
@@ -585,8 +518,7 @@ for b in blocks:
         x = byprops[tuple(sorted(st.items()))]; total += 1
         col, outl = clip(x["collision"]), x["outline"]
         full = len(outl) == 1 and all(all(map(all, g)) for _, _, g in faces(outl))
-        # 水稻（RiceBlock.getFluidState）永远泡在水里
-        wet = st.get("waterlogged") == "true" or b["id"] == "farmersdelight:rice"
+        wet = st.get("waterlogged") == "true"
         solid = full and x["occludes"]
         fl = F["BLOCKS_MOTION"] if col else 0
         if solid: fl |= sum(F[k] for k in ("CAN_OCCLUDE", "SOLID_RENDER", "COLLISION_FULL", "SHADE", "SUFFOCATING", "CONDUCTOR"))
@@ -678,7 +610,7 @@ for ns, z in JARS.items():
         elif t in ("minecraft:smelting", "minecraft:campfire_cooking"):
             a = ing(j["ingredient"], o)
             if a and o in all_items: rules["smelt" if t.endswith("smelting") else "campfire"].append([a, o, j.get("cookingtime", 200)] + book)
-        elif t.startswith(ns + ":") or t.startswith("farmersdelight:") or t.startswith("kaleidoscope_cookery:"):
+        elif t.startswith(ns + ":") or t.startswith("kaleidoscope_cookery:"):
             special.setdefault(t, []).append(j)
 print({k: len(v) for k, v in rules.items()}, "模组配方", {k: len(v) for k, v in special.items()})
 print("缺原料（配方没要）：", sorted(miss_ing)[:60], len(miss_ing))
@@ -776,19 +708,19 @@ for ns, z in JARS.items():
         for k in j.get("remove", []): dst.pop(our(k), None)
 fuel["oil"] = 1600  # OilItem.getBurnTime
 rules["fuel"], rules["compost"] = fuel, compost
-rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in facts["items"] if i.get("remainder") and i["id"] not in MERGE and our(i["remainder"]) in all_items}
+rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in facts["items"] if i.get("remainder") and our(i["remainder"]) in all_items}
 old_tags = set()
 for f in ("rules", "mob_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
-MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling")
+MODNS = ("farmersdelight", "kaleidoscope_cookery", "kaleidoscope_grilling")
 # 科技配方里也用、那边的文件里没带的
-needt |= {t: itags[t] for t in ("c:strings", "c:glass_panes")}
+needt |= {t: itags[t] for t in ("c:strings", "c:glass_panes", "c:rods/wooden", "c:crops/beetroot", *(f"c:dyes/{d}" for d in ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")))}
 rules["tags"] = {t: itags[t] for t in sorted(set(needt) | used_tags | {t for t in itags if t.split(":")[0] in MODNS}) if t in itags and itags[t] and t not in old_tags}
 rules["loot"] = loot
 # 森罗烧烤 StrippingHandler：斧头削花椒原木变去皮橡木原木（axis 照留）
 rules["axe"] = {"pepper_log": ["stripped_oak_log", "item.axe.strip"]}
 # 模组自己的方块标签（里面有原版方块，food.bin 只给新方块记了标签）：sim 里按名字查
-rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling") and l}
+rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in MODNS and l}
 json.dump(rules, open(ENG + "/sim/data/food_rules.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
 # 模组配方：原料（含标签）直接换成咱们的物品名列表，产物换成 [名字, 个数]；缺东西的整条不要
 ABILITY = {"knife_dig": "farmersdelight:tools/knives", "axe_strip": "axes", "axe_dig": "axes", "shovel_dig": "shovels", "pickaxe_dig": "pickaxes", "shears_dig": "c:tools/shear", "hoe_dig": "hoes", "sword_dig": "swords"}
@@ -850,7 +782,6 @@ for i in facts["items"]:
     f = c.get("minecraft:food")
     if not f: continue
     n = NAME[i["id"]]
-    if i["id"] in MERGE: continue
     left = f.get("using_converts_to", {}).get("id") if isinstance(f.get("using_converts_to"), dict) else None
     left = our(left) if left else (our(i["remainder"]) if i.get("remainder") else None)
     eff = [[e["effect"]["id"].split(":")[1], e["effect"].get("duration", 0), e["effect"].get("amplifier", 0), e.get("probability", 1.0)] for e in f.get("effects", [])]
@@ -881,7 +812,7 @@ sk = json.load(open(f"{LIB}/kaleidoscope_grilling/反编译源码/data/kaleidosc
 for e in sk["skewers"]:
     n = e["id"].split(":")[1]
     if n in foods and e.get("effect"):
-        foods[n][6] = [[e["effect"].split(":")[1], e["effect_seconds"] * 20, 0, 1.0]]
+        foods[n][6] = [[e["effect"] if e["effect"].split(":")[0] in GONE else e["effect"].split(":")[1], e["effect_seconds"] * 20, 0, 1.0]]
 # 烤串配方（SkewerRecipes）：[[生串, 烤好的, [[每格能穿的：物品名 或 #标签]...]]...]
 kg_sk = []
 for e in sk["skewers"]:

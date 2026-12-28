@@ -897,6 +897,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "corn_delight"
+version = "0.1.0"
+dependencies = [
+ "farmersdelight",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "cpal"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1409,6 +1425,23 @@ dependencies = [
  "modlist",
  "modtest",
  "serde",
+ "sim",
+ "world",
+]
+
+[[package]]
+name = "farmersdelight"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
  "sim",
  "world",
 ]
@@ -2488,10 +2521,12 @@ dependencies = [
  "betterdays",
  "butchercraft",
  "carryon",
+ "corn_delight",
  "curios",
  "diorama",
  "effortless",
  "farmers_dislikes",
+ "farmersdelight",
  "ftbessentials",
  "incontrol",
  "jei",
