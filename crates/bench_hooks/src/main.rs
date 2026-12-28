@@ -10,6 +10,7 @@
 //! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）。
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
+//! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
@@ -27,7 +28,8 @@ use std::sync::Arc;
 use std::time::Instant;
 use world::blocks::reg;
 use world::fast::Map;
-use world::{AIR, BlockId, STONE};
+use world::biome::Biomes;
+use world::{AIR, BiomeKey, BlockId, STONE};
 
 /// y < 64 是石头，改过的格子记在表里。
 #[derive(Default)]
@@ -178,6 +180,104 @@ fn spawn_round() -> f64 {
     ns
 }
 
+/// 有群系的草地（openspec 变更 vanilla-biome-spawns）：一个群系，名单照原版平原里引擎有的几种。
+struct Plains {
+    ground: Grass,
+    biomes: Arc<Biomes>,
+}
+
+impl View for Plains {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.ground.block(p)
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        self.ground.roof(x, z)
+    }
+    fn biome_at(&self, _p: IVec3) -> Option<BiomeKey> {
+        Some(BiomeKey::of("minecraft:plains"))
+    }
+    fn biome_data(&self) -> Option<&Arc<Biomes>> {
+        Some(&self.biomes)
+    }
+}
+
+const PLAINS: &str = r##"{"temperature": 0.8, "downfall": 0.4, "has_precipitation": true, "effects": {"water_color": "#3f76e4"}, "attributes": {
+    "minecraft:gameplay/natural_mob_spawns": {"spawn_costs": {}, "spawns_by_category": {"creature": [
+        {"type": "minecraft:sheep", "weight": 12, "count": 4}, {"type": "minecraft:pig", "weight": 10, "count": 4},
+        {"type": "minecraft:chicken", "weight": 10, "count": 4}, {"type": "minecraft:cow", "weight": 8, "count": 4}]}}}}"##;
+
+/// 100 个玩家站着不动（10 × 10，相隔 48 格），先跑 400 刻把动物放出来，再量 800 刻（轮到动物两次）。
+/// 返回每刻平均、最慢一刻、一只都没有时补动物的那一刻的纳秒数，和动物只数。
+fn crowd_round(v: &impl View) -> [f64; 4] {
+    let envs: Vec<Env> = (0..100)
+        .map(|i| {
+            let pos = DVec3::new((i % 10) as f64 * 48.0 + 0.5, 64.0, (i / 10) as f64 * 48.0 + 0.5);
+            Env {
+                who: sim::mob::PLAYER - i as u32,
+                pos,
+                eye: pos + DVec3::Y * 1.62,
+                bbox: Aabb::at_feet(pos, 0.6, 1.8),
+                seen: true,
+                prey: true,
+                sneaking: false,
+                held: None,
+                off: None,
+                worn: [None; 4],
+                aim: None,
+                day: 6000.0,
+                radius: 8,
+                rain: false,
+                thunder: false,
+                clock: 6000,
+            }
+        })
+        .collect();
+    let mut m = mobs();
+    for _ in 0..400 {
+        m.tick_all(v, &envs);
+        m.out = Default::default();
+    }
+    let (mut sum, mut worst) = (0.0, 0f64);
+    for _ in 0..800 {
+        let start = Instant::now();
+        m.tick_all(v, &envs);
+        let ns = start.elapsed().as_nanos() as f64;
+        m.out = Default::default();
+        (sum, worst) = (sum + ns, worst.max(ns));
+    }
+    let n = m.count();
+    // 上面的只数过了上限，补动物的那一遍没真跑：清空了再走到轮到它的那一刻，量这一刻
+    let mut refill: Vec<f64> = (0..5)
+        .map(|_| {
+            for _ in 0..399 {
+                m.tick_all(v, &envs);
+                m.out = Default::default();
+            }
+            m.list.clear();
+            let start = Instant::now();
+            m.tick_all(v, &envs);
+            let ns = start.elapsed().as_nanos() as f64;
+            m.out = Default::default();
+            ns
+        })
+        .collect();
+    refill.sort_by(f64::total_cmp);
+    [sum / 800.0, worst, refill[2], n as f64]
+}
+
+/// 同一片草地，没有群系（气候带）和有群系各量 5 轮，轮流来。
+fn crowd() {
+    let r = reg();
+    let grass = || Grass { grass: r.default_of("grass_block").unwrap(), dirt: r.default_of("dirt").unwrap() };
+    let plains = Plains { ground: grass(), biomes: Arc::new(Biomes::from_json(&[("minecraft:plains", PLAINS)], Default::default()).expect("假群系")) };
+    println!("== crowd：100 人站着，每刻平均 / 最慢一刻 / 补动物的一刻（µs）、动物只数 ==");
+    for i in 0..ROUNDS {
+        for (name, [mean, worst, refill, n]) in [("气候带", crowd_round(&grass())), ("群系", crowd_round(&plains))] {
+            println!("{i} {name}  {:>8.1} / {:>8.1} / {:>8.1}  {n} 只", mean / 1000.0, worst / 1000.0, refill / 1000.0);
+        }
+    }
+}
+
 /// 超平坦农田：y = 63 一格草方块一格耕地相间，耕地上种着小麦，下面是泥土。改过的格子记在表里。
 struct Field {
     map: Map<IVec3, BlockId>,
@@ -285,17 +385,21 @@ fn main() {
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten"] {
+        for c in ["none", "empty", "ten", "crowd"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
         return;
     };
+    if case == "crowd" {
+        HOOKS.set(None).ok();
+        return crowd();
+    }
     let rules = match case.as_str() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

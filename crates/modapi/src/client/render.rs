@@ -66,10 +66,18 @@ pub trait WorldGraphics {
     fn face(&mut self, _q: &super::baked::WorldQuad) {}
     /// 登记过的单独的模型，一个角在原点（照 `StandaloneModelKey` 取出来的 `BakedModel`）。默认不画。
     fn standalone(&mut self, _m: super::baked::StandaloneModel, _pose: Mat4, _light: Light) {}
+    /// 同 [`standalone`](Self::standalone)，`tintindex` 0、1 的面乘上 `tints`（0xRRGGBB）。默认不染色。
+    fn standalone_tinted(&mut self, m: super::baked::StandaloneModel, pose: Mat4, light: Light, _tints: [u32; 2]) {
+        self.standalone(m, pose, light);
+    }
     /// GeckoLib 模型：`bones[i]` 是第 i 根骨头的变换（单位是格，含父骨头的），`shown[i]` 是假的那根不画。默认不画。
     fn geo_model(&mut self, _m: &super::geo_model::GeoModel, _bones: &[Mat4], _shown: &[bool], _light: Light) {}
     /// 一行字，横着居中，全亮（照 `submitText`）；`pose` 把字的像素坐标（y 朝下）变到世界里。默认不画。
     fn text(&mut self, _s: &str, _pose: Mat4, _color: u32) {}
+    /// 同 [`text`](Self::text)，按 `light` 照亮（照 `Font.drawInBatch` 的 `packedLight`）。默认全亮。
+    fn text_lit(&mut self, s: &str, pose: Mat4, color: u32, _light: Light) {
+        self.text(s, pose, color);
+    }
     /// 一行字多宽（像素，照 `Font.width`）。默认 0。
     fn text_width(&mut self, _s: &str) -> i32 {
         0

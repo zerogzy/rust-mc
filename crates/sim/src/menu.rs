@@ -36,23 +36,30 @@ pub struct MenuSlot {
     pub may_place: Option<fn(&Stack) -> bool>,
     /// 每格最多几个（`Slot.getMaxStackSize`）；None = 按物品自己的上限。只对容器格子起作用。
     pub max: Option<u8>,
+    /// 拿不拿得走（`Slot.mayPickup`）；假的只能看。
+    pub may_pickup: bool,
 }
 
 impl MenuSlot {
     /// 容器第 `index` 格，画在 (x, y)。
     pub fn container(index: u8, x: i16, y: i16) -> Self {
-        Self { at: SlotAt::Container(index), x, y, may_place: None, max: None }
+        Self { at: SlotAt::Container(index), x, y, may_place: None, max: None, may_pickup: true }
     }
 
     /// 玩家物品栏第 `index` 格，画在 (x, y)。
     pub fn player(index: u8, x: i16, y: i16) -> Self {
-        Self { at: SlotAt::Player(index), x, y, may_place: None, max: None }
+        Self { at: SlotAt::Player(index), x, y, may_place: None, max: None, may_pickup: true }
     }
 
     /// 只收 `f` 说行的（`Slot.mayPlace`）。
     pub fn may_place(mut self, f: fn(&Stack) -> bool) -> Self {
         self.may_place = Some(f);
         self
+    }
+
+    /// 只能看：放不进去、拿不走（`mayPlace`、`mayPickup` 都是假的）。
+    pub fn display_only(self) -> Self {
+        Self { may_place: Some(|_| false), may_pickup: false, ..self }
     }
 
     /// 每格最多 `n` 个（`Slot.getMaxStackSize`）。

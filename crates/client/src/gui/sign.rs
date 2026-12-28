@@ -8,6 +8,9 @@ use winit::keyboard::KeyCode;
 use world::BlockId;
 use world::blocks::reg;
 
+/// 原版不发光的字调暗到几成。
+pub const DIM: f32 = 0.4;
+
 pub struct SignEdit {
     pub pos: IVec3,
     pub back: bool,
@@ -24,14 +27,15 @@ impl SignEdit {
     pub fn new(pos: IVec3, back: bool, block: BlockId, sign: Option<&sim::level::Sign>) -> Self {
         let n = reg().block(block).name;
         let hanging = n.contains("hanging");
-        let canvas = n.contains("canvas_sign");
-        // 背景图：原版 gui/(hanging_)signs/<木头>；农夫乐事帆布的 fd/gui/(hanging_)signs/canvas[_<颜色>]
-        let wood = if canvas {
-            let dye = ["_wall_hanging_canvas_sign", "_hanging_canvas_sign", "_canvas_wall_sign", "_canvas_sign"].iter().find_map(|e| n.strip_suffix(e));
-            format!("fd/gui/{}/canvas{}", if hanging { "hanging_signs" } else { "signs" }, dye.map_or(String::new(), |d| format!("_{d}")))
-        } else {
-            let w = ["_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign"].iter().find_map(|e| n.strip_suffix(e)).unwrap_or("oak");
-            format!("gui/{}/{w}", if hanging { "hanging_signs" } else { "signs" })
+        let style = sim::behavior::sign_style(block);
+        // 背景图：gui/(hanging_)signs/<木头>，模组的带命名空间
+        let dir = if hanging { "hanging_signs" } else { "signs" };
+        let wood = match style {
+            Some(s) => format!("{}:textures/gui/{dir}/{}.png", s.background.namespace(), s.background.path()),
+            None => {
+                let w = ["_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign"].iter().find_map(|e| n.strip_suffix(e)).unwrap_or("oak");
+                format!("gui/{dir}/{w}")
+            }
         };
         let i = back as usize;
         let text = sign.map(|s| s.text[i].clone()).unwrap_or_default();
@@ -43,7 +47,7 @@ impl SignEdit {
             hanging,
             wood,
             post: !n.contains("wall"),
-            color: sign.map_or(0xFF00_0000, |s| text_color(s, i, canvas).0),
+            color: sign.map_or(0xFF00_0000, |s| text_color(s, i, style.map_or(DIM, |s| s.dim)).0),
         }
     }
 
@@ -97,6 +101,10 @@ impl SignEdit {
         g.mouse.0 >= x && g.mouse.1 >= y && g.mouse.0 < x + w && g.mouse.1 < y + h
     }
 
+    fn background(&self, g: &mut Gui) -> Option<super::Rect> {
+        if self.wood.contains(':') { g.mod_texture(&self.wood) } else { g.tex(&self.wood) }
+    }
+
     pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas) {
         let (w, h) = g.size;
         cv.gradient(0.0, 0.0, w, h, 0xC010_1010, 0xD010_1010);
@@ -106,10 +114,10 @@ impl SignEdit {
         g.text(cv, &t, cx - (tw / 2.0).floor(), 40.0, 0xFFFF_FFFF, true);
         let (mid, step) = if self.hanging { (125.0, 9.0) } else { (90.0, 10.0) };
         if self.hanging {
-            if let Some(r) = g.tex(&self.wood) {
+            if let Some(r) = self.background(g) {
                 cv.blit(r, cx - 36.0, mid - 13.0 - 36.0, 72.0, 72.0);
             }
-        } else if let Some(r) = g.tex(&self.wood) {
+        } else if let Some(r) = self.background(g) {
             // 24×26：上面 12 行是牌子，下面是杆子（贴墙的没有）
             let (k, rows) = (62.5 / 16.0, if self.post { 26.0 } else { 12.0 });
             cv.blit_sub(r, cx - 12.0 * k, 66.0, 24.0 * k, rows * k, 0.0, 0.0, 24.0, rows, 0xFFFF_FFFF);
@@ -129,16 +137,16 @@ impl SignEdit {
 }
 
 /// 告示牌文字的颜色：(字, 发光时的描边)。AbstractSignRenderer.getDarkColor。
-/// canvas：帆布告示牌不发光的字按 0.6 调暗（原版 0.4）。
-pub fn text_color(s: &sim::level::Sign, side: usize, canvas: bool) -> (u32, Option<u32>) {
+/// `dim`：不发光的字调暗到几成。
+pub fn text_color(s: &sim::level::Sign, side: usize, dim: f32) -> (u32, Option<u32>) {
     const TEXT: [u32; 16] = [
         16777215, 16738335, 16711935, 10141901, 16776960, 12582656, 16738740, 8421504, 13882323, 65535, 10494192, 255, 9127187, 65280, 16711680, 0,
     ];
     let c = TEXT[s.color[side] as usize & 15];
-    let dim = |f: f64| [16, 8, 0].iter().fold(0xFF00_0000, |a, k| a | (((c >> k & 255) as f64 * f) as u32) << k);
-    let dark = dim(0.4);
+    let shade = |f: f64| [16, 8, 0].iter().fold(0xFF00_0000, |a, k| a | (((c >> k & 255) as f64 * f) as u32) << k);
+    let dark = shade(DIM as f64);
     if !s.glow[side] {
-        (if canvas { dim(0.6) } else { dark }, None)
+        (shade((dim * 100.0).round() as f64 / 100.0), None)
     } else {
         (0xFF00_0000 | c, Some(if c == 0 { 0xFFF0_EBCC } else { dark }))
     }

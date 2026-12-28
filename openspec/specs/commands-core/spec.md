@@ -242,6 +242,11 @@
 - **WHEN** 执行 `summon cow 3 64 3`、`kill @e[type=cow]`
 - **THEN** 多一头牛，在 (3.5, 64, 3.5)；然后它死了，返回 1
 
+#### Scenario: 杀死玩家
+
+- **WHEN** 有饱腹护盾效果的玩家执行 `kill @s`
+- **THEN** 玩家死了，死亡消息的键是 `death.attack.genericKill`
+
 #### Scenario: 时间
 
 - **WHEN** 时刻是 6000，执行 `time set 13000`、`time set noon`、`time add 1d`、`time query time`

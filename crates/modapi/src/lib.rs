@@ -20,7 +20,7 @@ pub use sim::hooks::{
     Actor, AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, LevelLoad, LevelSave, LevelUnload, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     build, build_all,
 };
-pub use sim::behavior::{BlockBehaviour, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
+pub use sim::behavior::{BlockBehaviour, SignStyle, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
 pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property, Push, SoundType, Support};
 
@@ -64,6 +64,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 pub use sim::hooks::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::{Mob, flag as mob_flag};
+pub use sim::damage_type::{By, DamageType, Scaling, Typed, intern as intern_damage_type};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
 pub use sim::hooks::{MobSnap, Payload};
@@ -79,6 +80,10 @@ pub use sim::hooks::{LevelTick, MobsCx};
 pub mod building {
     pub mod sim {
         pub use sim::Aabb;
+        /// 自己放、自己长的方块重写引擎的哪几样（`BlockBehaviour::overrides`），门的那一组声音和材质。
+        pub mod behavior {
+            pub use sim::behavior::{DoorSet, over};
+        }
         pub mod collide {
             pub use sim::collide::{pick_block, pick_fluid};
         }
@@ -113,7 +118,7 @@ pub mod building {
     pub mod world {
         pub use world::{AIR, BlockId, name_of};
         pub mod blocks {
-            pub use world::blocks::{flag, reg};
+            pub use world::blocks::{ITEM_BASE, flag, reg};
         }
         pub mod fast {
             pub use world::fast::{Map, Set};
@@ -161,7 +166,12 @@ pub use sim::hooks::config::{ConfigBuilder, ConfigEnum, ConfigNumber, ConfigSett
 /// 往日志里写一条警告（`Logger.warn`）。
 pub use world::log::warn;
 // mod-item-actions：物品的使用、吃完、提示文字，方块的旋转镜像（design.md D1、D5、D6、D8）
-pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse};
+pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse, ReleaseUse};
+// kaleidoscope-tavern-mod：扔出去的物品和喷溅、方块的 `animate_tick`、效果带的玩家属性
+pub use sim::behavior::Animate;
+pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
+/// 玩家的属性（效果的 [`MobEffectProps::attribute_modifier`]）；生物的是 [`Attribute`]。
+pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
 pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay};

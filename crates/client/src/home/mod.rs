@@ -11,7 +11,6 @@ pub mod mif;
 pub mod page;
 pub mod panel;
 pub mod refining;
-pub mod text;
 
 pub use game::ui::Do;
 

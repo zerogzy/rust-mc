@@ -1,19 +1,18 @@
-//! 食物农业六个模组（农夫乐事、玉米乐事、森罗物语厨房 / 烧烤 / 酒馆、屠宰工艺）的方块逻辑。
+//! 森罗物语厨房、烧烤的方块逻辑。
 //!
 //! 方块、物品、外观由 tools\食物导出\导出.py 写进 food.bin；这里只管“做什么”。
 //! 数据：food_rules.json 的 block_tags（模组方块标签，里面有原版方块），food_recipes.json（各台机器的配方，原料已换成咱们的物品名）。
-//! 农夫乐事（含玉米乐事）在 fd.rs，森罗物语在 kc.rs。
+//! 厨房在 kc.rs，烧烤在 kg.rs。
 
-pub mod fd;
 pub mod home;
 pub mod kc;
 pub mod kg;
-pub mod kt;
 
 use crate::item::{Slot, Stack};
-use crate::level::Kind;
-use crate::place::Edits;
+use crate::level::{Kind, kind};
+use crate::place::{Edits, Use, num};
 use crate::rules::rules;
+use crate::uses::{Did, Hand};
 use glam::IVec3;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -35,25 +34,20 @@ static BLOCK_TAGS: LazyLock<HashMap<String, HashSet<&'static str>>> = LazyLock::
         .unwrap_or_default()
 });
 
-/// 是这六个模组自己的类（类链第一节带模组前缀）。
+/// 是这两个模组自己的类（类链第一节带模组前缀）。
 pub fn modded(class: &str) -> bool {
     let b = class.as_bytes();
-    b.len() > 2 && ["Fd", "Cd", "Kc", "Kg", "Kt", "Bc"].iter().any(|m| class.starts_with(m)) && b[2].is_ascii_uppercase()
+    b.len() > 2 && ["Kc", "Kg"].iter().any(|m| class.starts_with(m)) && b[2].is_ascii_uppercase()
 }
 
-/// 方块在不在模组的方块标签里（farmersdelight:heat_sources……）。
+/// 方块在不在模组的方块标签里（kaleidoscope_cookery:rice_plantable……）；别的模组往里加的也算。
 pub fn btag(id: BlockId, t: &str) -> bool {
-    BLOCK_TAGS.get(t).is_some_and(|s| s.contains(reg().block(id).name))
+    BLOCK_TAGS.get(t).is_some_and(|s| s.contains(reg().block(id).name)) || reg().tag(id, t)
 }
 
 /// 物品在不在物品标签里。
 pub fn itag(item: BlockId, t: &str) -> bool {
     rules().tag(t).contains(&item)
-}
-
-/// 拿的是刀（farmersdelight:tools/knives）。
-pub fn knife(s: Slot) -> bool {
-    s.is_some_and(|s| itag(s.id, "farmersdelight:tools/knives"))
 }
 
 /// 一条模组配方。
@@ -65,7 +59,7 @@ pub struct Recipe {
     pub outs: Vec<(Stack, f32)>,
     /// 砧板：能用的工具。
     pub tools: Vec<BlockId>,
-    /// 厨锅：要盛在什么里。
+    /// 要盛在什么里。
     pub container: Option<BlockId>,
     pub raw: Value,
 }
@@ -112,7 +106,7 @@ static RECIPES: LazyLock<HashMap<String, Vec<Recipe>>> = LazyLock::new(|| {
     out
 });
 
-/// 某种配方（"farmersdelight:cooking"……）。
+/// 某种配方（"kaleidoscope_cookery:pot"……）。
 pub fn recipes(t: &str) -> &'static [Recipe] {
     RECIPES.get(t).map_or(&[], |v| v)
 }
@@ -139,22 +133,16 @@ pub fn matches(ins: &[Vec<BlockId>], have: &[BlockId]) -> bool {
 pub(crate) fn is_food(k: Kind) -> bool {
     matches!(
         k,
-        Kind::FdTomato | Kind::FdColony | Kind::FdRope | Kind::FdFeast | Kind::FdPie | Kind::FdStove | Kind::FdPot | Kind::FdSkillet | Kind::FdBoard | Kind::FdBasket | Kind::FdCabinet | Kind::KcPot | Kind::KcStove | Kind::KcOilPot | Kind::KcBasin | Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill
+        Kind::KcPot | Kind::KcStove | Kind::KcOilPot | Kind::KcBasin | Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill
             | Kind::KcRistra | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTable | Kind::KcPlate | Kind::KcStack | Kind::KcCup | Kind::KcTeacup | Kind::KcMilkTea
             | Kind::KcBoard | Kind::KcTray | Kind::KcFruit | Kind::KcRacks | Kind::KcSpit | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe | Kind::KgGrill | Kind::KgBottle | Kind::KgPlate | Kind::KgRecipe | Kind::KgRack
-            | Kind::KgPress | Kind::KgVat | Kind::KtDrink | Kind::KtBottle | Kind::KtGlass | Kind::KtBarrel | Kind::KtTub | Kind::KtTap | Kind::KtSignature | Kind::KtShaker
-            | Kind::KtTrellis | Kind::KtVineTrellis | Kind::KtGrape | Kind::KtWildVine | Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar | Kind::KtBarCab | Kind::KtGlassHolder
-            | Kind::KtSofa | Kind::KtStool | Kind::KtChalk | Kind::KtSandwich | Kind::KtLights | Kind::KtIncense
+            | Kind::KgPress | Kind::KgVat
     )
 }
 
 /// 有几格东西。
 pub(crate) fn slots(k: Kind) -> usize {
     match k {
-        Kind::FdPot => 9,
-        Kind::FdStove => 6,
-        Kind::FdBasket | Kind::FdCabinet => 27,
-        Kind::FdSkillet | Kind::FdBoard => 1,
         Kind::KcPot => 10,
         Kind::KcStockpot => 11,
         Kind::KcSteamer => 8,
@@ -176,38 +164,56 @@ pub(crate) fn slots(k: Kind) -> usize {
         Kind::KgRecipe => 1,
         // 九个仓位 + 每格的过滤
         Kind::KgRack => 2 * kg::RACK,
-        // 森罗酒馆：一块酒最多 4 瓶；酒桶 4 格原料 + 产物；压榨桶一格
-        Kind::KtDrink => 4,
-        Kind::KtSignature => 3,
-        Kind::KtShaker | Kind::KtGlassHolder => 4,
-        Kind::KtHolder => 1,
-        Kind::KtTilted => 3,
-        Kind::KtCircular => 6,
-        Kind::KtCellar => 9,
-        Kind::KtBarCab => 2,
-        Kind::KtBarrel => 5,
-        Kind::KtTub => 1,
         _ => 0,
     }
 }
 
 /// 每刻要动的。
 pub(crate) fn ticks(k: Kind) -> bool {
-    matches!(k, Kind::FdStove | Kind::FdPot | Kind::FdSkillet | Kind::FdBasket | Kind::KcPot | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill | Kind::KcTray | Kind::KcSpit | Kind::KcTeapot | Kind::KgGrill | Kind::KgPress | Kind::KtBarrel | Kind::KtTap)
+    matches!(k, Kind::KcPot | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill | Kind::KcTray | Kind::KcSpit | Kind::KcTeapot | Kind::KgGrill | Kind::KgPress)
 }
 
 impl Edits<'_> {
-    /// 食物模组的声音（键在 food_sounds.json 里：fd.block.……）。
+    /// 食物模组的声音（键在 food_sounds.json 里：cookery.block.……）。
     pub(crate) fn food_sound(&mut self, p: IVec3, name: &str, volume: f32, pitch: f32) {
         self.lv.sound(p, name.to_string(), volume, pitch);
     }
 
+    /// 右键食物模组的方块。
+    pub(crate) fn use_food(&mut self, p: IVec3, id: BlockId, u: &Use, h: &mut Hand) -> Did {
+        match kind(id) {
+            Kind::KcPot => self.use_kc_pot(p, id, h),
+            Kind::KcStove => self.use_kc_stove(p, id, h),
+            Kind::KcOilPot => self.use_kc_oil_pot(p, id, h),
+            Kind::KcBasin => self.use_kc_basin(p, id, h),
+            Kind::KcStockpot => self.use_kc_stockpot(p, id, h),
+            Kind::KcSteamer => self.use_kc_steamer(p, id, h),
+            Kind::KcMill => self.use_kc_mill(p, id, h),
+            Kind::KcBoard => self.use_kc_board(p, id, u, h),
+            Kind::KcTray => self.use_kc_tray(p, id, u, h),
+            Kind::KcFruit => self.use_kc_fruit(p, u, h),
+            Kind::KcRacks => self.use_kc_racks(p, id, u, h),
+            Kind::KcSpit => self.use_kc_spit(p, id, u, h),
+            Kind::KcTeapot => self.use_kc_teapot(p, u, h),
+            Kind::KcTrash => self.use_kc_trash(p, h),
+            Kind::KcBanner => self.use_kc_banner(p, h),
+            Kind::KcRecipe => self.use_kc_recipe(p, h),
+            Kind::KgGrill => self.use_kg_grill(p, id, h),
+            Kind::KgBottle => self.use_kg_bottle(p, id, h),
+            Kind::KgPress => self.use_kg_press(p, id, h),
+            Kind::KgVat => self.use_kg_vat(p, h),
+            Kind::KgPlate => self.use_kg_plate(p, h),
+            Kind::KgRecipe => self.use_kg_recipe(p, h),
+            // AdvancedRackBlock.useItemOn / useWithoutItem：拿什么都是打开设置界面
+            Kind::KgRack => Did::Open(crate::uses::Menu::Device(p)),
+            Kind::KcRistra | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTable | Kind::KcPlate | Kind::KcStack | Kind::KcCup | Kind::KcTeacup | Kind::KcMilkTea => self.use_kc_deco(p, id, u, h),
+            Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 => self.eat_kc_bite(p, id, h),
+            _ => Did::Pass,
+        }
+    }
+
     pub(crate) fn tick_food(&mut self, p: IVec3, id: BlockId, k: Kind) {
         match k {
-            Kind::FdStove => self.tick_fd_stove(p, id),
-            Kind::FdPot => self.tick_fd_pot(p),
-            Kind::FdSkillet => self.tick_fd_skillet(p, id),
-            Kind::FdBasket => self.tick_fd_basket(p, id),
             Kind::KcPot => self.tick_kc_pot(p, id),
             Kind::KcStockpot => self.tick_kc_stockpot(p, id),
             Kind::KcSteamer => self.tick_kc_steamer(p, id),
@@ -217,9 +223,20 @@ impl Edits<'_> {
             Kind::KcTeapot => self.tick_kc_teapot(p),
             Kind::KgGrill => self.tick_kg_grill(p, id),
             Kind::KgPress => self.tick_kg_press(p, id),
-            Kind::KtBarrel if reg().is(id, "layer", "floor") && crate::place::num(id, "index") == 4 => self.tick_kt_barrel(p),
-            Kind::KtTap => self.tick_kt_tap(p, id),
             _ => {}
         }
+    }
+}
+
+/// 战利品表以外的掉落。
+pub(crate) fn extra_drops(id: BlockId, tool: Slot, random: &mut dyn FnMut() -> f64, out: &mut Vec<Stack>) {
+    // EnamelBasinBlock.getDrops：盆里的油一起掉
+    if kind(id) == Kind::KcBasin && num(id, "oil_count") > 0 {
+        out.extend(Stack::named("oil", num(id, "oil_count") as u8));
+    }
+    kc::deco_drops(id, out);
+    // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
+    if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| itag(s.id, "c:tools/shear") || s.name() == "shears") && random() < 0.1 {
+        out.extend(Stack::named("seed", 1));
     }
 }

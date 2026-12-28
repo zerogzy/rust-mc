@@ -6,8 +6,10 @@
 //! - 回调只读目标，要扣血、加血、交命令都记在 [`EffectCtx`] 里，回调返回后由持有目标的一方执行
 //!   （玩家在本文件的 `impl Player`，生物在 `mob/effects.rs`）。
 
+use crate::attribute::Attribute;
 use crate::hooks::{Cmd, Hooks, Registrar};
 use crate::mob::Mob;
+use crate::mob::attributes::{AttributeModifier, ModifierOperation};
 use crate::particle::ParticleCmd;
 use crate::player::Player;
 use crate::vitals::{Cause, Effect};
@@ -24,18 +26,35 @@ pub enum MobEffectCategory {
 }
 
 /// 效果的固定数据（`MobEffect` 构造函数的参数）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MobEffectProps {
     pub category: MobEffectCategory,
     /// `0xRRGGBB`。
     pub color: u32,
     /// 身上冒的粒子；不写是 `minecraft:entity_effect` 加上面的颜色。
     pub particle: Option<Identifier>,
+    /// 有这个效果时玩家的属性加多少（`addAttributeModifier`），乘（等级 + 1）。
+    pub modifiers: [Option<AttributeModifierTemplate>; 4],
+}
+
+/// 照 26.3 `MobEffect.AttributeTemplate`。修饰符的 id 是 `<模组 id>:effect.<效果路径>`。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AttributeModifierTemplate {
+    pub attribute: Attribute,
+    pub amount: f64,
+    pub operation: ModifierOperation,
 }
 
 impl MobEffectProps {
     pub fn of(category: MobEffectCategory, color: u32) -> Self {
-        Self { category, color, particle: None }
+        Self { category, color, particle: None, modifiers: [None; 4] }
+    }
+
+    /// 照 26.3 `MobEffect.addAttributeModifier`，最多四条。只对玩家起作用。
+    pub fn attribute_modifier(mut self, attribute: Attribute, amount: f64, operation: ModifierOperation) -> Self {
+        let slot = self.modifiers.iter_mut().find(|m| m.is_none()).expect("一种效果最多四条属性修饰符");
+        *slot = Some(AttributeModifierTemplate { attribute, amount, operation });
+        self
     }
 
     /// 身上冒这种粒子（`MobEffect(category, color, particleOptions)`）。
@@ -56,6 +75,10 @@ pub trait MobEffect: Send + Sync + 'static {
     fn apply_effect_tick(&self, c: &mut EffectCtx, amplifier: u8) -> bool {
         let _ = (c, amplifier);
         true
+    }
+    /// 身上有它时随时能吃东西（代替模组自己给 `Player.canEat` 写的 mixin）。
+    fn can_always_eat(&self) -> bool {
+        false
     }
     /// 每次加都调，包括身上已经有的（照 `onEffectStarted`）。
     fn on_effect_started(&self, c: &mut EffectCtx, amplifier: u8) {
@@ -135,6 +158,7 @@ pub enum EffectTarget<'a> {
 pub(crate) enum Op {
     Hurt(f32),
     Heal(f32),
+    Exhaustion(f32),
 }
 
 /// 回调拿到的东西：目标（只读）、确定的随机数、扣血、加血、交出命令。
@@ -195,6 +219,11 @@ impl<'a> EffectCtx<'a> {
         self.ops.push(Op::Heal(amount));
     }
 
+    /// 玩家的饥饿消耗改成这么多（`FoodData.setExhaustion`）；生物没有。
+    pub fn set_exhaustion(&mut self, amount: f32) {
+        self.ops.push(Op::Exhaustion(amount));
+    }
+
     /// 交出一条命令。玩家命令总是给玩家的，目标是生物时也一样。
     pub fn cmd(&mut self, c: Cmd) {
         self.cmds.push(c);
@@ -251,6 +280,11 @@ pub(crate) fn install(h: &Hooks) -> Result<(), String> {
 /// 装好的模组效果，按编号。
 pub fn all() -> &'static [Arc<MobEffectType>] {
     TABLE.get().map_or(&[], |t| t)
+}
+
+/// 有这个效果时随时能吃（[`MobEffect::can_always_eat`]）。
+pub(crate) fn always_eats(e: Effect) -> bool {
+    matches!(e, Effect::Mod(n) if get(n).is_some_and(|t| t.behaviour.can_always_eat()))
 }
 
 /// 编号对应的类型；没装、编号不对时是 None。
@@ -352,12 +386,32 @@ impl Player {
             v.absorption = v.absorption.max(4.0 * (new.amplifier as f32 + 1.0));
         }
         if let Effect::Mod(n) = e {
+            self.effect_attributes();
             self.effect_call(n, |b, c| {
                 if fresh {
                     b.on_effect_added(c, new.amplifier);
                 }
                 b.on_effect_started(c, new.amplifier);
             });
+        }
+    }
+
+    /// 模组效果带的属性修饰符和身上的效果对上（`addAttributeModifiers`、`removeAttributeModifiers`）。
+    /// 去掉效果的地方有好几处，所以加效果时和每刻各对一次；没有哪种效果带修饰符时什么也不做。
+    pub(crate) fn effect_attributes(&mut self) {
+        for (n, t) in all().iter().enumerate() {
+            let Some(id) = t.props.modifiers[0].and_then(|_| Identifier::of(t.id.namespace(), &format!("effect.{}", t.id.path())).ok()) else { continue };
+            let amp = self.vitals.amp(Effect::Mod(n as u16));
+            for m in t.props.modifiers.iter().flatten() {
+                let want = amp.map(|a| m.amount * (a as f64 + 1.0));
+                if want == self.vitals.attrs.modifier(m.attribute, id).map(|x| x.amount) {
+                    continue;
+                }
+                match want {
+                    Some(amount) => self.add_attribute_modifier(m.attribute, AttributeModifier { id, amount, operation: m.operation }, false),
+                    None => _ = self.remove_attribute_modifier(m.attribute, id),
+                }
+            }
         }
     }
 
@@ -374,6 +428,7 @@ impl Player {
                     self.hurt(Cause::Magic, d);
                 }
                 Op::Heal(d) => self.vitals.heal_by(d),
+                Op::Exhaustion(x) => self.vitals.exhaustion = x,
             }
         }
         self.fx_cmds.extend(cmds);

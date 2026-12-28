@@ -9,12 +9,14 @@ pub mod ai;
 pub mod animal;
 pub mod attributes;
 pub mod bee;
+pub mod biome_spawns;
 mod brain;
 mod effects;
 pub mod ext;
 mod harm;
 pub mod kind;
 pub mod leash;
+mod natural;
 pub mod shown;
 mod path;
 pub mod ridden;
@@ -616,6 +618,8 @@ pub struct Mobs {
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
     hs: Box<HookState>,
+    /// 有群系的世界的自然生成。单独装箱，理由同 `hs`。
+    nature: Box<natural::Nature>,
 }
 
 pub(crate) const DYES: [&str; 16] =
@@ -657,6 +661,7 @@ impl Mobs {
                 snap: Vec::new(),
                 world: Default::default(),
             }),
+            nature: Default::default(),
         }
     }
 
@@ -990,17 +995,7 @@ impl Mobs {
         }
         let from = self.out.events.len();
         self.loot_table(m, by);
-        // 农夫乐事 scavenging_*：拿刀宰的牛多一块皮、鸡多一根毛、猪一半机会掉火腿
         let held = self.player(by).and_then(|p| p.held).and_then(|n| Stack::named(n, 1));
-        if is_player(by) && crate::food::knife(held) {
-            let pos = m.pos + DVec3::Y * 0.3;
-            match m.kind {
-                Kind::Cow => self.out.drop(pos, "leather", 1),
-                Kind::Chicken => self.out.drop(pos, "feather", 1),
-                Kind::Pig if self.f() < 0.5 => self.out.drop(pos, "ham", 1),
-                _ => {}
-            }
-        }
         // 森罗烧烤 KnifeDropHandler：拿厨刀宰的鸡多 1~2 个鸡翅、牛多 1~2 份生牛杂（没有抢夺；没有鱿鱼）
         if is_player(by)
             && held.is_some_and(|s| crate::food::itag(s.id, "kaleidoscope_cookery:kitchen_knife"))
@@ -1394,7 +1389,7 @@ impl Mobs {
     }
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
-    fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+    pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         if damage <= 0.0 || !m.alive() {
             return;
         }
@@ -1696,6 +1691,8 @@ impl Mobs {
         if self.tick % 100 == 1 {
             self.seen.retain(|&(x, z)| players.iter().map(at).any(|(px, pz)| (x - px).abs() <= r + 2 && (z - pz).abs() <= r + 2));
         }
+        // 有群系的世界照原版的名单和做法（vanilla-biome-spawns），没有的照气候带
+        let biomes = self.biome_spawns(v);
         for env in players {
             let (px, pz) = at(env);
             let mut left = 6;
@@ -1707,16 +1704,26 @@ impl Mobs {
                     }
                     self.seen.insert(c);
                     self.settle_nests(v, c);
+                    self.note_boxes(v, c);
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {
                         left -= 1;
-                        self.herd(v, c, env);
+                        match &biomes {
+                            Some(s) => self.spawn_original(v, c, s, players),
+                            None => self.herd(v, c, env),
+                        }
                     }
                 }
             }
         }
         if self.skip && self.tick == 200 {
             self.skip = false;
+        }
+        if let Some(s) = biomes {
+            if !self.skip && self.world.spawn {
+                self.spawn_natural(v, players, &s);
+            }
+            return;
         }
         // 一直待在一个地方：少了慢慢补，只在远处补。几个玩家时各数各周围的（LocalMobCapCalculator）
         if self.tick % 400 != 0 || self.skip || !self.world.spawn || r < 5 {

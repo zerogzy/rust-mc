@@ -156,18 +156,17 @@ fn 不认识的_id() {
     });
 }
 
-// mod-loading / 测试时只装一部分模组 / 从底层搬出来的默认不装
+// mod-loading / 测试时只装一部分模组 / 从底层搬出来的默认不装、照 jar 移植的默认不装
 #[test]
 fn 从底层搬出来的默认不装() {
     let ids = |only: Option<&[&str]>| modlist::selected(only).expect("选模组应成功").iter().map(|m| m.id).collect::<Vec<_>>();
     let default = ids(None);
-    assert!(default.contains(&"incontrol"), "默认的模组里应有 incontrol，有 {default:?}");
-    for id in ["carryon", "passablefoliage", "real_earth", "betterdays", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank", "refurbished_furniture", "butchercraft"] {
-        assert!(!default.contains(&id), "默认不应装 {id}，有 {default:?}");
-    }
+    // 不带 --mods 就是原版：以后加的模组忘了写进 OPTIONAL、PORTS，这里会失败
+    assert_eq!(default, [""; 0], "默认一个模组也不装");
     assert_eq!(ids(Some(&["passablefoliage"])), ["passablefoliage"], "--mods 写上它就应装上");
-    for id in modlist::OPTIONAL {
-        assert!(modlist::ALL.iter().any(|m| m.id == *id), "OPTIONAL 里的 {id} 不在模组列表里");
+    assert_eq!(ids(Some(modlist::PORTS)), modlist::PORTS, "移植的写进 --mods 就都装上");
+    for id in modlist::OPTIONAL.iter().chain(modlist::PORTS) {
+        assert!(modlist::ALL.iter().any(|m| m.id == *id), "默认不装的 {id} 不在模组列表里");
     }
 }
 
@@ -285,7 +284,7 @@ fn waddles_在模组列表里() {
     in_child("waddles_在模组列表里", || {
         let rules = RulesDir::new();
         let env = Env { rules_dir: rules.path().to_path_buf() };
-        modlist::start(None, &env).unwrap_or_else(|e| panic!("用游戏的模组列表应能启动：{e}"));
+        modlist::start(Some(&["waddles"]), &env).unwrap_or_else(|e| panic!("带 --mods waddles 应能启动：{e}"));
         let ids: Vec<&str> = modlist::ALL.iter().map(|m| m.id).collect();
         assert!(ids.contains(&"waddles"), "游戏的模组列表里应有 waddles，列表是 {ids:?}");
         assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "启动后按名字 waddles:adelie_penguin 应查得到生物种类");
@@ -303,12 +302,12 @@ fn waddles_jar_不在() {
         let rules = RulesDir::new();
         let mods_dir = RulesDir::new();
         let env = Env { rules_dir: rules.path().to_path_buf() };
-        let ids: Vec<&str> = modlist::selected(None).expect("游戏的模组列表").iter().map(|m| m.id).collect();
+        let ids: Vec<&str> = modlist::selected(Some(&["waddles"])).expect("列表里有 waddles").iter().map(|m| m.id).collect();
         let mut jars = modtest::modjar::Jars::scan(mods_dir.path()).unwrap_or_else(|e| panic!("扫空的模组目录不应出错：{e}"));
         assert!(jars.jars.is_empty(), "空的模组目录里不应扫出 jar");
         jars.check(&ids, &[]);
         modtest::modjar::install(jars).unwrap_or_else(|e| panic!("装 jar 表：{e}"));
-        let hooks = modlist::start(None, &env).unwrap_or_else(|e| panic!("没有 Waddles 的 jar 时用游戏的模组列表也应能启动：{e}"));
+        let hooks = modlist::start(Some(&["waddles"]), &env).unwrap_or_else(|e| panic!("没有 Waddles 的 jar 时带 --mods waddles 也应能启动：{e}"));
         modtest::modjar::get().warn_wanted(hooks.jar_resources());
         assert!(modapi::Kind::named("waddles:adelie_penguin").is_some(), "没有 jar 时 waddles:adelie_penguin 也应照样注册");
     });

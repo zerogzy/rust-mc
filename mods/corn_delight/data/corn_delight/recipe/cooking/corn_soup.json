@@ -1,0 +1,1 @@
+{"type":"farmersdelight:cooking","ingredients":["#c:crops/corn","#c:foods/leafy_green",["#c:foods/raw_chicken","#c:foods/raw_pork","#c:foods/raw_beef","minecraft:brown_mushroom"],"#c:drinks/milk"],"result":{"id":"corn_delight:corn_soup"},"recipe_book_tab":"meals","experience":0.35,"cookingtime":200}

@@ -305,12 +305,16 @@ pub struct ItemProps {
     pub craft_remainder: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
+    /// 堆肥的机会（`compostable`），百分之几，0 = 不能堆肥。
+    pub compost: u8,
     /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
     pub armor: Option<ArmorProps>,
     /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
     pub spyglass: bool,
     /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
     pub rarity: Rarity,
+    /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
+    pub weapon: Option<(f32, f32)>,
 }
 
 /// 照 26.3 `Rarity`。
@@ -383,7 +387,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None }
     }
 }
 
@@ -454,6 +458,12 @@ impl ItemProps {
         self
     }
 
+    /// 能堆肥，`chance` 是长一层的机会（NeoForge 数据表 `neoforge:compostables`）。
+    pub fn compostable(mut self, chance: f32) -> Self {
+        self.compost = (chance * 100.0).round() as u8;
+        self
+    }
+
     /// `ItemUseAnimation.SPYGLASS`：按住右键一直举着，走路变慢，第一人称不画手里的它；堆叠数变成 1。
     /// 拉近、镜框由模组自己做（`ComputeFov`、整屏效果）。
     pub fn spyglass(mut self) -> Self {
@@ -463,6 +473,13 @@ impl ItemProps {
 
     pub fn rarity(mut self, rarity: Rarity) -> Self {
         self.rarity = rarity;
+        self
+    }
+
+    /// `attributes`（26.3 `ItemAttributeModifiers` 里主手的两条 `ADD_VALUE`）：攻击伤害加 `damage`、攻击速度加 `speed`，加在空手的 1、4 上。
+    /// 打中一下磨损 1（`Weapon` 的 `itemDamagePerAttack`）。
+    pub fn attributes(mut self, damage: f32, speed: f32) -> Self {
+        self.weapon = Some((1.0 + damage, 4.0 + speed));
         self
     }
 
@@ -930,10 +947,20 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
+    }
+
+    /// 方块物品 `item` 贴墙时放的是 `wall`。
+    pub fn wall_of(&mut self, item: BlockId, wall: u16, hanging: bool) {
+        let r = &mut self.reg;
+        let Some(k) = r.item_index_of(item) else { return };
+        (r.items[k as usize].wall, r.items[k as usize].hanging) = (Some(wall), hanging);
+        if r.item_of[wall as usize] == u16::MAX {
+            r.item_of[wall as usize] = k as u16;
+        }
     }
 
     /// 登记别名 `from` → `to`，方块和物品两张表都登记，照 NeoForge `BaseMappedRegistry#addAlias`：

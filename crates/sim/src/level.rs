@@ -57,6 +57,18 @@ pub trait View {
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
     }
+    /// 这一格的群系（`LevelReader.getBiome`）。None = 这个世界按气候带，没有群系。
+    fn biome_at(&self, _p: IVec3) -> Option<world::BiomeKey> {
+        None
+    }
+    /// 这个世界的群系数据；没有群系的世界是 None。
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        None
+    }
+    /// 碰到这个区块、在自己的范围里换掉生成名单的结构。
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> &[world::biome::SpawnBox] {
+        &[]
+    }
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None
@@ -97,9 +109,8 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    // 农夫乐事
-    FdBudding, FdTomato, FdRice, FdColony, FdRichSoil, FdCompost, FdWild, FdWildRice, FdShrub, FdRope, FdNet, FdFeast, FdPie,
-    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder,
+    // 森罗物语
+    KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack,
     // 沉浸工程 / 沉浸原油：成形后的多方块
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
@@ -135,11 +146,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
         
-        ("FdBuddingBushBlock", FdBudding), ("FdTomatoBlock", FdTomato), ("FdRiceBlock", FdRice), ("FdMushroomColonyBlock", FdColony),
-        ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
-        ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
-        ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
-        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
+        ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -241,7 +248,7 @@ pub fn slot_count(id: BlockId) -> usize {
 
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
-    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::Tech)
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::Tech)
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
@@ -460,8 +467,8 @@ pub enum Event {
     Burst { body: usize, damage: f32 },
     /// 冲走这一块里的掉落物（家具模组的马桶）。
     Swallow { min: DVec3, max: DVec3 },
-    /// 扔出去的酒碎了（ThrownPotion.onHit）：效果按离多远打折；direct = 正砸在第几个 Body 身上。
-    Splash { pos: DVec3, stack: Stack, direct: Option<usize> },
+    /// 喷溅的药水碎了（[`Level::splash`]）：效果按离多远打折；direct = 正砸在哪个实体身上。
+    Splash { pos: DVec3, stack: Stack, effects: Vec<crate::thrown::SplashEffect>, direct: Option<u32> },
     /// 焚油烟囱烧到了第几个 Body（点着 15 刻 + 伤害）。
     Flare { body: usize, damage: f32 },
     /// 别的方块伤到了第几个 Body（聚变反应堆里面、激光……）。
@@ -552,7 +559,7 @@ pub struct Level {
     pub tnt: Vec<Tnt>,
     pub rockets: Vec<crate::firework::Rocket>,
     /// 扔出去的酒瓶、燃烧瓶。
-    pub thrown: Vec<crate::food::kt::Thrown>,
+    pub thrown: Vec<crate::thrown::Thrown>,
     /// 这一刻通了电的刀片刺网那一片（insertEnergy 的范围；客户端拿去电身子碰到的活物，用完清空）。
     pub razor_shocks: Vec<crate::collide::Aabb>,
     /// 这一刻吸东西的电磁铁（客户端拿去拉掉落物，用完清空）。
@@ -1148,8 +1155,7 @@ impl Edits<'_> {
                 let mut items = be.items;
                 // 森罗的炒锅打了什么都不掉；汤锅掉锅盖，料只在还没炖的时候掉（StockpotBlock.getDrops）
                 match kind(was) {
-                    // 森罗酒馆 BarrelBlock.getDrops：只掉酒桶，桶里的原料、酒都没了
-                    Kind::KcPot | Kind::KcTeapot | Kind::KtBarrel => items.clear(),
+                    Kind::KcPot | Kind::KcTeapot => items.clear(),
                     // 工程师工作台：蓝图能做的那些格子只是显示
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Desk => items.truncate(crate::tech::workbench::INPUTS),
                     // 电路台的产物格只是显示；逻辑单元的板记在掉的方块上
@@ -1348,25 +1354,6 @@ impl Edits<'_> {
             let tag = self.lv.entities.get(&p).map_or(0, |b| b.data[0] as u32 | (b.data[1] as u32) << 16);
             return Stack::named("big_vat", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
         }
-        // 森罗酒馆 DrinkBlock.getDrops：战利品表是空的，掉摆着的那几瓶（各带等级）；PressingTubBlock.getDrops：桶 + 里面的东西
-        if kind(id) == Kind::KtDrink {
-            return self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().flatten().collect();
-        }
-        // 森罗酒馆 人字梯、立牌、黑板、吊灯 getDrops：只有下面那格掉
-        if matches!(kind(id), Kind::KtLadder | Kind::KtSandwich | Kind::KtChalk) && reg().is(id, "half", "top") || kind(id) == Kind::KtLamp && reg().is(id, "half", "upper") {
-            return Vec::new();
-        }
-        // GrapeCropBlock.getDrops：没熟什么都不掉
-        if kind(id) == Kind::KtGrape && num(id, "age") < 5 {
-            return Vec::new();
-        }
-        // SignatureCocktailBlock / ShakerBlock.getDrops：连调出来的效果、颜色（三样料）/ 杯里的东西一起
-        if matches!(kind(id), Kind::KtSignature | Kind::KtShaker) {
-            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = self.lv.pack(items);
-            let n = if kind(id) == Kind::KtShaker { "shaker" } else { "signature_cocktail" };
-            return Stack::named(n, 1).map(|s| Stack { tag, ..s }).into_iter().collect();
-        }
         // SeasoningBottleBlock.playerWillDestroy：瓶子一个个掉出来（空了的调料瓶有底料就成了待摇匀的）
         if kind(id) == Kind::KgBottle {
             return self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().flatten().map(|s| crate::food::kg::bottle_pickup(self.lv, s)).collect();
@@ -1390,7 +1377,7 @@ impl Edits<'_> {
         let radius = self.blast;
         let lv = &mut *self.lv;
         let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
-        crate::food::fd::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
+        crate::food::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
         }
@@ -1991,12 +1978,13 @@ impl Edits<'_> {
     pub fn fall_on(&mut self, p: IVec3, distance: f64) -> Option<crate::uses::Did> {
         let id = self.get(p);
         let sit = self.kc_trash_fall(p, id, distance);
-        // 森罗酒馆 PressingTubBlock.fallOn：摔上去踩一下
-        if kind(id) == Kind::KtTub {
-            self.kt_tub_press(p, id, distance);
+        let own = crate::behavior::overridden(id, crate::behavior::over::FALL_ON);
+        if (own || kind(id) == Kind::Mod)
+            && let Some(b) = crate::behavior::of_state(id)
+        {
+            b.fall_on(&mut crate::behavior::BlockCtx { e: self }, id, p, distance);
         }
-        // 沃土耕地踩不坏（RichSoilFarmlandBlock.fallOn）
-        if kind(id) == Kind::Farmland && !named(id, "rich_soil_farmland") && (self.float() as f64) < distance - 0.5 {
+        if kind(id) == Kind::Farmland && !own && (self.float() as f64) < distance - 0.5 {
             self.set(p, world::DIRT);
         }
         // StrawBlocks.fallOn：草垛摔上去沙沙响，掉 3 格以上按高度可能摔散（不掉自己，给稻穗和稻种）

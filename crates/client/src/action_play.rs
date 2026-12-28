@@ -1,4 +1,4 @@
-//! 物品使用试玩（`--ui-test item-actions-play:<hammer|tooltip>`，openspec 变更 mod-item-actions 任务 7.1），东西都是窗户模组的。
+//! 物品使用试玩（`--mods mcwwindows --ui-test item-actions-play:<hammer|tooltip>`，openspec 变更 mod-item-actions 任务 7.1），东西都是窗户模组的。
 //! - `hammer`：创造模式放两扇不相邻的 `mcwwindows:oak_window`（连通窗），拿锤子走真实右键点右边那扇 3 次（每次换到下一种
 //!   样式），退远截图：左右两扇样式应不一样。
 //! - `tooltip`：打开物品栏，鼠标停在快捷栏第 2 格的锤子上截图：名字下面应有一行灰色提示。

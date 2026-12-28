@@ -142,7 +142,7 @@ impl Edits<'_> {
             return self.weather(p, id);
         }
         let up = p + vec(UP);
-        if self.fd_random_tick(p, id) {
+        if self.kc_random_tick(p, id) {
             return;
         }
         if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
@@ -332,7 +332,7 @@ impl Edits<'_> {
                 } else if m > 0 {
                     self.set(p, set_num(id, "moisture", m - 1));
                 } else if !tag(self.get(up), "maintains_farmland") {
-                    self.set(p, crate::food::fd::soil(id));
+                    self.set(p, world::DIRT);
                 }
             }
             Kind::Snow => {
@@ -410,7 +410,7 @@ impl Edits<'_> {
     // ---------------- 作物 ----------------
 
     /// CropBlock.getGrowthSpeed。
-    pub(crate) fn growth_speed(&self, p: IVec3, id: BlockId) -> f32 {
+    pub fn growth_speed(&self, p: IVec3, id: BlockId) -> f32 {
         let mut v = 1.0;
         let below = p + vec(DOWN);
         for x in -1..=1 {
@@ -1156,16 +1156,24 @@ impl Edits<'_> {
         let id = self.get(p);
         let b = r.block(id);
         let up = p + vec(UP);
-        if let Some(v) = self.fd_bone_meal(p, id) {
+        if let Some(v) = self.kc_bone_meal(p, id) {
             return v;
         }
         match kind(id) {
+            Kind::Mod => {
+                let Some(b) = crate::behavior::of_state(id) else { return false };
+                let ok = b.is_valid_bonemeal_target(&crate::behavior::BlockCtx { e: self }.view(), p, id);
+                if ok {
+                    b.perform_bonemeal(&mut crate::behavior::BlockCtx { e: self }, p, id);
+                }
+                ok
+            }
             Kind::Crop => {
                 if num(id, "age") >= max_age(id) {
                     return false;
                 }
                 let n = match b.name {
-                    "beetroots" | "rice_panicles" => (2 + self.int(4)) as u32 / 3,
+                    "beetroots" => (2 + self.int(4)) as u32 / 3,
                     "torchflower_crop" => 1,
                     _ => (2 + self.int(4)) as u32,
                 };

@@ -8,10 +8,11 @@
 use crate::behavior::{BlockCtx, Hit, InteractionResult};
 use crate::hooks::Cmd;
 use crate::item::{Slot, Stack};
-use crate::item_use::{FinishUse, HoverText, ItemUse};
+use crate::item_use::{FinishUse, HoverText, ItemUse, ReleaseUse};
 use crate::level::Level;
 use crate::mob::Mob;
 use crate::player::{GameMode, Player};
+use crate::thrown::ThrownHit;
 use crate::vitals::{Effect, Food};
 use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
@@ -54,6 +55,16 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         let _ = (stack, p, lv, left);
     }
 
+    /// 照 26.3 `Item.releaseUsing`：[`ItemUse::start_using`] 开始按住用的，松手或者用满了时调一次；中途换了手上的东西不调。
+    fn release_using(&self, r: &mut ReleaseUse) {
+        let _ = r;
+    }
+
+    /// 照 26.3 `ThrowableItemProjectile.onHit`：扔出去的它（[`Level::throw_item`]）砸到了东西，砸到方块的在方块自己的反应之后。
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        let _ = (c, hit);
+    }
+
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
     fn finish_using(&self, f: &mut FinishUse) -> Slot {
         f.consume();
@@ -77,6 +88,12 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         false
     }
 
+    /// 照 26.3 `BlockItem.updatePlacementContext`：方块物品改放到哪。`hit` 是点到的地方，`at` 是本来要放的格子和朝向；
+    /// 返回 None 就不放，换了格子的，那一格要能换掉才放得下。
+    fn update_placement_context(&self, v: &crate::behavior::BlockView, hit: &Hit, sneaking: bool, at: (IVec3, usize)) -> Option<(IVec3, usize)> {
+        let _ = (v, hit, sneaking);
+        Some(at)
+    }
     /// 照 26.3 `BlockItem.updateCustomBlockEntityTag`：它放下来的方块在 `pos`，把物品上带的东西交给方块实体。默认不管。
     fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
         let _ = (c, pos, stack);

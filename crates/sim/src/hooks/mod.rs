@@ -46,6 +46,7 @@ pub use trees::TreeRules;
 mod menus;
 mod generator;
 mod worldgen;
+pub(crate) use worldgen::holder_ids;
 /// 模组配置（mod-config-commands）。
 pub mod config;
 /// 模组指令（mod-config-commands）。
@@ -149,6 +150,18 @@ impl Registrar<'_> {
         }
         let Some(id) = self.own_id("物品", path) else { return ItemKey::NONE };
         self.add_item(id, &props, Some(block.default))
+    }
+
+    /// 立着和贴墙是两种方块的方块物品（`StandingAndWallBlockItem`；`hanging` 是吊着的那种，`HangingSignItem`）：放的时候按看的方向选。
+    pub fn standing_and_wall_block_item(&mut self, path: &str, block: BlockKey, wall: BlockKey, hanging: bool, props: ItemProps) -> ItemKey {
+        let key = self.block_item_named(path, block, props);
+        if key != ItemKey::NONE
+            && wall != BlockKey::NONE
+            && let Some(b) = &mut self.content
+        {
+            b.wall_of(key.item, wall.block, hanging);
+        }
+        key
     }
 
     /// 游戏的规则目录。
@@ -407,6 +420,8 @@ pub struct Built {
     pub entities: Vec<crate::mob::types::EntityType>,
     /// 群系修改器加了生成项以后的自然生成名单；没加是 None（mod-entities design.md D11）。
     pub spawns: Option<crate::mob::types::SpawnTable>,
+    /// 群系修改器本身，有群系的世界用（vanilla-biome-spawns design.md D1）。
+    pub spawn_modifiers: crate::mob::biome_spawns::SpawnModifiers,
     /// 按物品下标的行为，没带行为的是 None（mod-item-blockentity design.md D2）。
     pub item_behaviors: Vec<Option<Box<dyn crate::item_behavior::ItemBehaviour>>>,
     /// 模组的方块实体类型（mod-item-blockentity design.md D4）。
@@ -429,6 +444,7 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     let mut r = run(mods, env)?;
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
+    let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);
     let mut content = world::blocks::during_init(|| r.content.unwrap_or_else(Builder::vanilla));
     // 模组 jar 里的方块标签（design.md D9）：没有时不重建，标签就是原版和老模块的
     let tags: Vec<world::blocks::TagFile> = jars
@@ -463,8 +479,12 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     let block_entities = crate::block_entity::Table::build(&r.block_entities, &registry)?;
     let worldgen = worldgen::table(&r.feature_types, &registry, jars);
     let mut generators = r.generators;
-    generators.biome_tags = entity::read_tags(jars, "worldgen/biome").into_iter().collect();
-    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, item_behaviors, block_entities, worldgen, generators, entity_inside })
+    // NeoForge 自带的 `c:` 标签在前，模组的加在后面
+    generators.biome_tags = world::biome::neoforge_tags();
+    for (tag, values) in entity::read_tags(jars, "worldgen/biome") {
+        generators.biome_tags.entry(tag).or_default().extend(values);
+    }
+    Ok(Built { hooks: r.hooks, registry, behaviors, entities, spawns, spawn_modifiers,item_behaviors, block_entities, worldgen, generators, entity_inside })
 }
 
 impl Built {
@@ -483,6 +503,7 @@ impl Built {
         if let Some(s) = self.spawns {
             crate::mob::types::install_spawns(s)?;
         }
+        crate::mob::biome_spawns::install(self.spawn_modifiers)?;
         if let Some(t) = self.worldgen {
             world::worldgen::install(t)?;
         }
@@ -1027,6 +1048,11 @@ pub enum Cmd {
     Eat { food: i32, saturation: f32 },
     /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
     Consume(Stack),
+    /// 藏起来、现身：藏着时第三人称不画这个玩家，生物也找不到（`RenderPlayerEvent.Pre`、
+    /// `LivingChangeTargetEvent` 一起取消的效果）。玩家命令。
+    Hide(bool),
+    /// 照 `Player.causeFoodExhaustion`。玩家命令。
+    Exhaust(f32),
     /// 照 `Entity.clearFire`。
     ClearFire,
     /// 照 `LivingEntity.removeAllEffects`。

@@ -1,4 +1,4 @@
-//! 吃东西试玩（`--ui-test item-be-play:eat`，openspec 变更 mod-item-blockentity 任务 3.4，照 `windows-play` 的做法）：
+//! 吃东西试玩（`--mods ls_spooky_foods --ui-test item-be-play:eat`，openspec 变更 mod-item-blockentity 任务 3.4，照 `windows-play` 的做法）：
 //! 生存模式、饥饿值 6，手里拿着 `ls_spooky_foods:ashen_apple`，走玩家真实的输入（按住使用键 `Act::Use`）吃掉一个，
 //! 松开；等 40 刻后打印饥饿值、饱和、身上的效果，截一张图（看饥饿条涨了、右上角有抗火的效果图标）。
 //! 配 `--out` 时截完退出；出过错（没有物品、200 刻没吃完、吃完没有抗火）退出码是 1。

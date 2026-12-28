@@ -111,7 +111,7 @@ fn 被加过前缀的旧名字() {
 // content-registry / 老模块的内容挂回原模组 / 没加前缀的旧名字
 #[test]
 fn 没加前缀的旧名字() {
-    assert_eq!(item_id_of("tomato"), "farmersdelight:tomato");
+    assert_eq!(item_id_of("stockpot"), "kaleidoscope_cookery:stockpot");
 }
 
 // content-registry / 老模块的内容挂回原模组 / 旧名字一个不少

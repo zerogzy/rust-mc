@@ -325,6 +325,10 @@ pub trait LocalPlayer {
     fn is_scoping(&self) -> bool {
         false
     }
+    /// 正按住用着模组的东西（`ItemUse::start_using`）：是不是副手、用了几刻。别人的只知道是哪只手，刻数是 0。
+    fn using_item(&self) -> Option<(bool, u32)> {
+        None
+    }
     /// 是不是坐在这台机器前的人（照 `isLocalPlayer`）；画联机的别人时是假。
     fn is_local(&self) -> bool {
         true
@@ -941,6 +945,7 @@ pub mod particle;
 pub mod menu;
 /// 方块实体渲染器（mod-menus design.md D10）。
 pub mod block_entity;
+pub mod thrown;
 /// 客户端事件总线（mod-client-events design.md D2）。
 pub mod event;
 /// 模组自己的界面（mod-client-events design.md D5）。

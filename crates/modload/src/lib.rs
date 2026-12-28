@@ -2,7 +2,7 @@
 //! （openspec 变更 server-mods）。
 
 pub use jvmbridge::Options as Java;
-pub use modlist::{parse_mods, selected};
+pub use modlist::{PORTS, parse_mods, selected};
 use sim::hooks::{Env, Hooks, ModDef};
 use std::path::Path;
 

@@ -314,6 +314,7 @@ impl DedicatedServer {
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
         self.server.send_block_entities(&game.lv, &edit.store);
         self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.log_said();
 
         self.state.tick();
         self.state.log_list_warnings();
@@ -428,6 +429,10 @@ impl DedicatedServer {
         }
         // 最后存盘可以慢慢存（`ServerWatchdog.run` 只在 `isRunning` 时看）
         self.watchdog = None;
+        // 上一刻以后命令弄出来的死亡和话，原版当场就记了，不能等下一刻
+        self.server.chat(&mut self.level.game);
+        self.server.send(&mut self.level.game);
+        self.log_said();
         self.state.info("正在停止服务器".into());
         self.server.listener_mut().stop(Component::translatable("multiplayer.disconnect.server_shutdown"));
         self.receive();

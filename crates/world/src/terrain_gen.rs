@@ -218,6 +218,11 @@ impl Terrain {
         self.generator.structures(cx, cz)
     }
 
+    /// 碰到这一列、会换掉生成名单的结构（[`ChunkGenerator::spawn_boxes`]）。
+    pub fn spawn_boxes(&self, cx: i32, cz: i32) -> Vec<crate::biome::SpawnBox> {
+        self.generator.spawn_boxes(cx, cz)
+    }
+
     /// 现在启用的结构集；没有是空的。
     pub fn structure_sets(&self) -> crate::generated::Set {
         self.generator.structure_sets()

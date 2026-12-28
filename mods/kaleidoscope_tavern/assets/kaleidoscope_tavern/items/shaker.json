@@ -1,0 +1,1 @@
+{"model":{"type":"minecraft:select","property":"minecraft:display_context","cases":[{"when":"gui","model":{"type":"minecraft:model","model":"kaleidoscope_tavern:item/shaker__gui"}},{"when":"fixed","model":{"type":"minecraft:model","model":"kaleidoscope_tavern:item/shaker__fixed"}}],"fallback":{"type":"minecraft:model","model":"kaleidoscope_tavern:item/shaker"}}}

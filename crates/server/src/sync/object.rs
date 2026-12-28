@@ -10,11 +10,11 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
-use sim::food::kt::Thrown;
 use sim::item::Slot;
 use sim::level::{Falling, Level, Moving, Tnt};
 use sim::object::Ident;
 use sim::things::{Frame, Stand};
+use sim::thrown::Thrown;
 use sim::timber::Timber;
 use sim::weather::Bolt;
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ pub const ANGLE: u8 = 1;
 pub const MOTION: u8 = 2;
 /// 一棵树最多多少格，读的时候防着乱写的数。
 const MAX_CELLS: usize = 1 << 17;
+/// 扔出去的东西每刻最多加速多少。原版最大的是 0.07（附魔之瓶）。
+const MAX_GRAVITY: f64 = 10.0;
 
 /// 其中一个。次序就是 `add_entity` 的 `ty`。
 #[derive(Clone, Debug, PartialEq)]
@@ -141,6 +143,7 @@ impl Thing {
             }
             Thing::Thrown(t) => {
                 o.write_var_int(t.life as i32);
+                o.write_double(t.gravity);
                 slot(&mut o, &Some(t.item));
             }
             Thing::Bolt(b) => o.write_var_long(b.seed as i64),
@@ -192,8 +195,13 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         3 => Thing::Tnt(Tnt { pos, old, vel, fuse: i.read_var_int()?, barrel: i.read_bool()?, key }),
         4 => {
             let life = i.read_var_int()? as u32;
+            let gravity = i.read_double()?;
+            // 客户端拿它一刻一刻加；不是数的也过不去
+            if !(gravity.abs() <= MAX_GRAVITY) {
+                return Err(CodecError(format!("重力 {gravity} 不对")));
+            }
             let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("扔出去的是空的"))?;
-            Thing::Thrown(Thrown { pos, old, vel, item, life, by: 0, key })
+            Thing::Thrown(Thrown { pos, old, vel, item, gravity, life, by: 0, key })
         }
         5 => Thing::Bolt(Bolt::replica(pos, i.read_var_long()? as u64)),
         6 => {

@@ -1,0 +1,22 @@
+[package]
+name = "farmersdelight"
+version.workspace = true
+edition.workspace = true
+
+# 农夫乐事（Farmer's Delight）的移植（openspec 变更 farmersdelight-mod）。只依赖 modapi。
+# assets/、data/、tables/ 和 src/resources.in 由 tools/乐事导出/导出.py 从资源库写出来。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+world = { workspace = true }
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+modjar = { workspace = true }
+game = { path = "../../crates/game" }
+server = { path = "../../crates/server", default-features = false }
+modlist = { path = "../../crates/modlist" }

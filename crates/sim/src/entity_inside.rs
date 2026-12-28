@@ -31,6 +31,12 @@ pub trait InsideEntity {
     fn play_sound(&mut self, name: &'static str, volume: f32, pitch: f32);
     /// 按摔了 `distance` 格、伤害乘 `multiplier` 受一次摔伤（`LivingEntity.causeFallDamage`）。
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32);
+    /// 碰撞箱（`getBoundingBox`）。
+    fn bounding_box(&self) -> Aabb;
+    /// 小心地踩（`isSteppingCarefully`）：玩家潜行着；生物总不是。
+    fn is_stepping_carefully(&self) -> bool;
+    /// 受一次这种伤害（`Entity.hurt(source, amount)`）。
+    fn hurt(&mut self, cause: Cause, amount: f32);
 }
 
 /// 回调的参数。
@@ -134,6 +140,15 @@ impl<W: Blocks> InsideEntity for PlayerInside<'_, W> {
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32) {
         self.p.cause_fall_damage(self.w, distance as f64, multiplier as f64, Cause::Fall);
     }
+    fn bounding_box(&self) -> Aabb {
+        self.p.bbox()
+    }
+    fn is_stepping_carefully(&self) -> bool {
+        self.p.keys.shift
+    }
+    fn hurt(&mut self, cause: Cause, amount: f32) {
+        self.p.harm(self.w, cause, amount);
+    }
 }
 
 /// 生物，从 [`Mobs`] 里拿出来正在更新的那一只。
@@ -173,5 +188,14 @@ impl InsideEntity for MobInside<'_> {
     }
     fn cause_fall_damage(&mut self, distance: f32, multiplier: f32) {
         self.mobs.fall_damage(self.v, self.m, distance, multiplier);
+    }
+    fn bounding_box(&self) -> Aabb {
+        self.m.bbox()
+    }
+    fn is_stepping_carefully(&self) -> bool {
+        false
+    }
+    fn hurt(&mut self, cause: Cause, amount: f32) {
+        self.mobs.wound(self.v, self.m, cause, amount);
     }
 }

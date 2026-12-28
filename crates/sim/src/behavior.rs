@@ -102,6 +102,31 @@ impl BlockView<'_> {
         self.v.raining_at(p)
     }
 
+    /// 不算天黑的亮度（`getRawBrightness(pos, 0)`）。
+    pub fn raw_brightness(&self, p: IVec3) -> u8 {
+        self.v.raw_light(p)
+    }
+
+    /// 看得见天（`canSeeSky`）：天光是满的。
+    pub fn can_see_sky(&self, p: IVec3) -> bool {
+        self.v.world.light(p)[0] >= 15
+    }
+
+    /// 这一格的 `dir` 面撑不撑得住（`isFaceSturdy`）。
+    pub fn is_face_sturdy(&self, p: IVec3, dir: usize, support: world::blocks::Support) -> bool {
+        self.v.sturdy(p, dir, support)
+    }
+
+    /// 这个状态放在这一格站不站得住（`BlockState.canSurvive`）。
+    pub fn can_survive(&self, state: BlockId, p: IVec3) -> bool {
+        self.v.survives(state, p)
+    }
+
+    /// 世界最高那一格（`getMaxY`）。
+    pub fn max_y(&self) -> i32 {
+        self.v.height.max_y()
+    }
+
     /// 引擎里原版类的 `updateShape`（子类里的 `super.updateShape`，compat-bridge design.md D8）；`ModBlock` 原样返回 `state`。
     pub fn vanilla_update_shape(&self, state: BlockId, p: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         if crate::level::kind(state) == crate::level::Kind::Mod { state } else { self.v.vanilla_shape(state, p, dir, neighbor) }
@@ -122,6 +147,8 @@ pub mod over {
     pub const AFTER_REMOVAL: u32 = 128;
     pub const RANDOM_TICK: u32 = 256;
     pub const TICK: u32 = 512;
+    pub const CAN_SURVIVE: u32 = 1024;
+    pub const FALL_ON: u32 = 2048;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
@@ -133,8 +160,24 @@ pub struct DoorSet {
     pub by_hand: bool,
 }
 
-/// 按方块下标：类链是原版类（不是 `ModBlock`）的模组方块重写了哪些方法、开关用什么声音。别的方块是 0 和 None。
-static ENGINE: OnceLock<Vec<(u32, Option<DoorSet>)>> = OnceLock::new();
+/// 告示牌和原版不一样的地方（26.3 `AbstractSignRenderer`、`SignEditScreen` 的子类里改的）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SignStyle {
+    /// 写字界面的背景：`textures/gui/signs/<path>.png`，吊着的在 `gui/hanging_signs/` 里（`WoodType`）。
+    pub background: Identifier,
+    /// 不发光的字调暗到几成（`getDarkColor`，原版 0.4）。
+    pub dim: f32,
+    /// 吊着的字的大小（原版 0.0140625）。
+    pub hanging_scale: f32,
+    /// 立着、贴墙的字往下挪几像素。
+    pub drop: f32,
+    /// 新放下的字是什么颜色（染料编号，15 是黑的）：正面、背面。
+    pub color: [u8; 2],
+}
+
+/// 按方块下标：类链是原版类（不是 `ModBlock`）的模组方块重写了哪些方法、开关用什么声音、告示牌什么样。别的方块是 0 和 None。
+static ENGINE: OnceLock<Vec<Engine>> = OnceLock::new();
+type Engine = (u32, Option<DoorSet>, Option<SignStyle>);
 
 /// `state` 是类链为原版类的模组方块，而且重写了 `bits` 里的方法。`ModBlock` 不在这里（它们一律走 `Kind::Mod` 分支）。
 #[inline]
@@ -147,7 +190,12 @@ pub(crate) fn door_set(state: BlockId) -> Option<DoorSet> {
     if any() { engine(state)?.1 } else { None }
 }
 
-fn engine(state: BlockId) -> Option<&'static (u32, Option<DoorSet>)> {
+/// 模组的告示牌自己的样子；原版的是 None。
+pub fn sign_style(state: BlockId) -> Option<SignStyle> {
+    if any() { engine(state)?.2 } else { None }
+}
+
+fn engine(state: BlockId) -> Option<&'static Engine> {
     ENGINE.get()?.get(world::blocks::reg().state(state).block as usize)
 }
 
@@ -325,6 +373,17 @@ impl<'a> BlockCtx<'_, 'a> {
         self.e.drops(p, state, tool)
     }
 
+    /// 这一格是能换掉的（空气、草、水这些，`BlockState.canBeReplaced()`）。
+    pub fn can_be_replaced(&self, p: IVec3) -> bool {
+        let id = self.e.get(p);
+        id == world::AIR || world::blocks::reg().state(id).flag(world::blocks::flag::REPLACEABLE)
+    }
+
+    /// 在这一格点火：空地放火，蜡烛、营火、TNT 点着（`FlintAndSteelItem.useOn` 的那些）。点不着返回 false。
+    pub fn ignite(&mut self, p: IVec3) -> bool {
+        self.e.ignite(p)
+    }
+
     /// 拆掉一格（26.3 `Level.destroyBlock(pos, dropBlock)`）：碎裂的声音和碎屑，`drop` 时按空手掉东西。空气返回 false。
     pub fn destroy_block(&mut self, p: IVec3, drop: bool) -> bool {
         let id = self.e.get(p);
@@ -488,6 +547,12 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, pos, state);
     }
 
+    /// 放在这里站不站得住（`canSurvive`）：放方块时问，站不住放不下。邻居变了要不要拆由 [`update_shape`](Self::update_shape) 说了算，
+    /// 那里自己问 [`BlockView::can_survive`]。
+    fn can_survive(&self, c: &BlockView, state: BlockId, pos: IVec3) -> bool {
+        let _ = (c, state, pos);
+        true
+    }
     /// 邻居变了，这一格变成什么（`updateShape`）：`dir` 是邻居在哪边，`neighbor` 是邻居的新状态。返回空气就拆掉。
     fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         let _ = (c, pos, dir, neighbor);
@@ -512,6 +577,41 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     /// 这一格换成别的方块以后（`affectNeighborsAfterRemoval`），`state` 是原来的状态。
     fn affect_neighbors_after_removal(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
         let _ = (c, state, pos);
+    }
+
+    /// 玩家落在它上面（`fallOn`），`distance` 是落了多高。
+    fn fall_on(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, distance: f64) {
+        let _ = (c, state, pos, distance);
+    }
+
+    /// 踩在它上面的每一刻（`stepOn`），移动以后调；现在只有玩家。
+    fn step_on(&self, entity: &mut dyn crate::entity_inside::InsideEntity, state: BlockId, pos: IVec3) {
+        let _ = (entity, state, pos);
+    }
+    /// 被扔出去的物品砸到（`onProjectileHit`），在物品自己的 `on_projectile_hit` 之前。
+    fn on_projectile_hit(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: &crate::thrown::ThrownHit) {
+        let _ = (c, state, pos, hit);
+    }
+
+    /// 客户端在玩家附近随机抽到它时冒点粒子、出点声（`animateTick`）。[`animates`](Self::animates) 是真的才调。
+    fn animate_tick(&self, a: &mut Animate, state: BlockId, pos: IVec3) {
+        let _ = (a, state, pos);
+    }
+
+    /// 有没有 [`animate_tick`](Self::animate_tick)。
+    fn animates(&self) -> bool {
+        false
+    }
+
+    /// 能不能用骨粉催（`BonemealableBlock.isValidBonemealTarget`）。
+    fn is_valid_bonemeal_target(&self, view: &BlockView, pos: IVec3, state: BlockId) -> bool {
+        let _ = (view, pos, state);
+        false
+    }
+
+    /// 催一下（`BonemealableBlock.performBonemeal`），[`is_valid_bonemeal_target`](Self::is_valid_bonemeal_target) 是真的才调。
+    fn perform_bonemeal(&self, c: &mut BlockCtx, pos: IVec3, state: BlockId) {
+        let _ = (c, pos, state);
     }
 
     /// 随机刻（`randomTick`），注册时标了 `random_ticks` 才调。
@@ -577,6 +677,11 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         None
     }
 
+    /// 告示牌的背景、字的颜色和大小。None = 照原版。
+    fn sign_style(&self) -> Option<SignStyle> {
+        None
+    }
+
     /// 这个状态里的流体（`getFluidState`）。注册时每个状态调一次，写进状态表；之后流体的流动、拆掉后留下的水、
     /// 邻居变化时排的流体计划刻都走原版泡水方块的代码（design.md D6）。默认没有。
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
@@ -618,6 +723,35 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
         let _ = mirror;
         state
+    }
+}
+
+/// `animate_tick` 拿到的东西：客户端自己的随机数，要冒的粒子和要放的声音。
+pub struct Animate<'a> {
+    random: &'a mut dyn FnMut() -> f32,
+    pub particles: Vec<crate::particle::ParticleCmd>,
+    /// 声音、位置、音量、音高。
+    pub sounds: Vec<(Identifier, DVec3, f32, f32)>,
+}
+
+impl<'a> Animate<'a> {
+    pub fn new(random: &'a mut dyn FnMut() -> f32) -> Self {
+        Self { random, particles: Vec::new(), sounds: Vec::new() }
+    }
+
+    /// 随机小数 0..1。
+    pub fn random_float(&mut self) -> f32 {
+        (self.random)()
+    }
+
+    /// `Level.addParticle`：放一个，速度参数是 `vel`。
+    pub fn add_particle(&mut self, particle: Identifier, pos: DVec3, vel: DVec3) {
+        self.particles.push(crate::particle::ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos, count: 0, dist: vel, speed: 1.0 });
+    }
+
+    /// `Level.playLocalSound`。
+    pub fn play_local_sound(&mut self, sound: Identifier, pos: DVec3, volume: f32, pitch: f32) {
+        self.sounds.push((sound, pos, volume, pitch));
     }
 }
 
@@ -663,8 +797,8 @@ pub(crate) fn install(list: Vec<Option<Box<dyn BlockBehaviour>>>) -> Result<(), 
     let r = world::blocks::reg();
     if list.iter().zip(&r.blocks).any(|(b, d)| b.is_some() && !d.is("ModBlock")) {
         let table = list.iter().zip(&r.blocks).map(|(b, d)| match b {
-            Some(b) if !d.is("ModBlock") => (b.overrides(), b.door_set()),
-            _ => (0, None),
+            Some(b) if !d.is("ModBlock") => (b.overrides(), b.door_set(), b.sign_style()),
+            _ => (0, None, None),
         });
         let _ = ENGINE.set(table.collect());
     }
@@ -702,6 +836,15 @@ impl Edits<'_> {
             Some(b) => b.update_shape(&BlockView { v: &*self }, id, p, d, n),
             None => id,
         }
+    }
+
+    /// `Edits::survives` 的模组分支；没有重写的返回 None，接着走引擎里那个原版类的。
+    #[inline(never)]
+    pub(crate) fn mod_survives(&self, id: BlockId, p: IVec3) -> Option<bool> {
+        if crate::level::kind(id) != crate::level::Kind::Mod && !overridden(id, over::CAN_SURVIVE) {
+            return None;
+        }
+        Some(of_state(id)?.can_survive(&BlockView { v: self }, id, p))
     }
 
     /// 放置的模组分支（`BlockItem.getPlacementState` → `getStateForPlacement`）。`id` 是方块的默认状态。

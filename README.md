@@ -19,8 +19,8 @@ cargo test -p sim          # 测某个 crate
 | 目录 | 是什么 | 进不进 git |
 |---|---|---|
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
-| `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`、`mcwwindows`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
-| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读 | 进 |
+| `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；列表在 `crates\modlist`，全都默认不装，写进 `--mods` 才装，不带 `--mods` 启动就是原版 | 进 |
+| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modlist::PORTS`） | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装（`--mods` 里和 `trees` 一起写上才装，命令行 `--earth`、`--map-world` 也要带上） | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装（`--mods` 里写上才装），`real_earth` 要它一起装 | 进 |
@@ -39,6 +39,9 @@ cargo test -p sim          # 测某个 crate
 | `mods\pointblank` | Point Blank：61 把枪、配件、弹药、改枪界面、武器打印机；背上、腰上的格子要 `curios`；默认不装 | 进 |
 | `mods\refurbished_furniture` | 重制版家具：桌椅柜子、厨房电器、接线供电、电视、电脑、工作台、邮箱；默认不装 | 进 |
 | `mods\butchercraft` | 屠宰工艺：肉钩、屠宰台、绞肉机、尸体和各种肉、动物头、衣服、屠宰刀；默认不装 | 进 |
+| `mods\kaleidoscope_tavern` | 森罗酒馆：酒桶、压榨桶、龙头、葡萄、酒和鸡尾酒、酒架、黑板和摆设；默认不装 | 进 |
+| `mods\farmersdelight` | 农夫乐事：炉灶、厨锅、平底锅、砧板、作物、沃土、绳子、橱柜、派和宴席、帆布告示牌；默认不装 | 进 |
+| `mods\corn_delight` | 玉米乐事：两截高的玉米、玉米做的菜；要装农夫乐事，默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

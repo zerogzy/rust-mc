@@ -143,8 +143,8 @@ fn 动着的() {
     let sand = block("sand");
     s.lv().falling.push(sim::level::Falling { pos: at(3.5, 80.0), old: at(3.5, 80.0), vel: DVec3::ZERO, id: sand, time: 0, fall: 0.0, key: 0 });
     s.lv().tnt.push(sim::level::Tnt { pos: at(30.5, 70.0), old: at(30.5, 70.0), vel: DVec3::new(0.02, 0.2, 0.0), fuse: 30, barrel: false, key: 0 });
-    let bottle = Stack::named("molotov", 1).expect("前提：有燃烧瓶");
-    s.lv().throw_bottle(at(12.5, 75.0), DVec3::new(0.3, 0.4, 0.0), bottle, 0);
+    let bottle = Stack::named("glass_bottle", 1).expect("前提：有玻璃瓶");
+    s.lv().throw_item(at(12.5, 75.0), DVec3::new(0.3, 0.4, 0.0), bottle, 0.03, 0);
     s.lv().strike_as(IVec3::new(-20, 64, 6), true);
     let mut most = 0;
     for t in 0..80 {

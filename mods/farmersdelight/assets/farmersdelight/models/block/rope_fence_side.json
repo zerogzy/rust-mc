@@ -1,0 +1,1 @@
+{"parent":"block/block","textures":{"particle":"farmersdelight:block/rope_fence","all":"farmersdelight:block/rope_fence"},"elements":[{"from":[8,4,0],"to":[8,14,7],"faces":{"east":{"uv":[9,2,16,12],"texture":"#all"},"west":{"uv":[0,2,7,12],"texture":"#all"}}}]}

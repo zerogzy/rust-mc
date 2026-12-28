@@ -107,6 +107,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                     p.consume(s.name(), &f);
                 }
             }
+            Cmd::Hide(on) => p.hidden = on,
+            Cmd::Exhaust(n) => p.tire(n),
             Cmd::ClearFire => p.vitals.fire = p.vitals.fire.min(0),
             Cmd::RemoveAllEffects => {
                 let all: Vec<_> = p.vitals.effects.iter().map(|e| e.0).collect();

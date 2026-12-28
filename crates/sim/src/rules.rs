@@ -213,7 +213,8 @@ fn from_json(mut j: Value) -> Rules {
     let mut fuel: HashMap<BlockId, u16> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
     // 模组物品自己带的燃烧刻数（ItemProps::cooking_fuel，mod-item-actions design.md D6）
     fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i.fuel)));
-    let compost = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    let mut compost: HashMap<BlockId, u8> = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    compost.extend(r.items.iter().filter(|i| i.compost > 0).map(|i| (i.id, i.compost)));
     let loot = match j["loot"].take() {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
@@ -336,8 +337,6 @@ pub fn mine_speed(tool: Slot, id: BlockId) -> f32 {
         "sword" if r.tag(id, "sword_instantly_mines") => 1e9,
         "sword" if r.tag(id, "sword_efficient") => 1.5,
         "pickaxe" | "axe" | "shovel" | "hoe" if r.tag(id, &format!("mineable/{kind}")) => speed,
-        // 农夫乐事的刀（KnifeItem：minesAndDrops farmersdelight:mineable/knife）
-        "knife" if crate::food::btag(id, "farmersdelight:mineable/knife") => speed,
         _ => 1.0,
     }
 }
@@ -354,11 +353,6 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
         return n == "shears" || n.ends_with("_sword");
     }
     let Some((m, kind)) = n.split_once('_') else { return false };
-    if kind == "knife" {
-        if !crate::food::btag(id, "farmersdelight:mineable/knife") {
-            return false;
-        }
-    }
     let wrong = match m {
         "flint" => "incorrect_for_stone_tool",
         "wooden" => "incorrect_for_wooden_tool",
@@ -815,12 +809,7 @@ mod tests {
         assert!(r.cut(id("stone")).len() > 3);
         assert_eq!(r.rust("copper_block"), Some("exposed_copper"));
         assert_eq!(r.wax("copper_block"), Some("waxed_copper_block"));
-        // 食物模组：农夫乐事的卷心菜箱、牛肉饼（熔炉）、熟饭的碗留下
-        assert_eq!(out(3, &["cabbage"; 9]), Some(("cabbage_crate", 1)));
-        assert_eq!(r.smelt(id("minced_beef")).map(|x| crate::item::name(x.0)), Some("beef_patty"));
         assert_eq!(r.fuel(id("oil")), 1600);
-        let f = crate::vitals::food("hamburger").unwrap();
-        assert!(f.nutrition == 11 && (f.modifier * 22.0 - 17.6).abs() < 0.01);
     }
 
     #[test]

@@ -225,12 +225,16 @@ pub struct Item {
     pub craft_remainder: Option<BlockId>,
     /// 模组物品自己带的燃烧刻数（mod-item-actions design.md D6），0 = 不当燃料；原版和老模块的是 0（它们查 `rules.json`）。
     pub fuel: u16,
+    /// 放进堆肥桶有百分之几的机会长一层，0 = 不能堆肥。
+    pub compost: u8,
     /// 模组物品自己带的护甲数值（mod-armor）。
     pub armor: Option<ArmorProps>,
     /// 举着看的（望远镜）。
     pub spyglass: bool,
     /// 稀有度，名字的颜色。
     pub rarity: Rarity,
+    /// 模组物品自己带的攻击伤害、攻击速度（`ItemProps::attributes`）。
+    pub weapon: Option<(f32, f32)>,
 }
 
 #[derive(Clone)]
@@ -419,10 +423,11 @@ fn load() -> Registry {
                 durability: r.u16(),
                 food: None,
                 craft_remainder: None,
-                fuel: 0,
+                fuel: 0, compost: 0,
                 armor: None,
                 spyglass: false,
                 rarity: Rarity::Common,
+                weapon: None,
             }
         })
         .collect();
@@ -439,7 +444,7 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
     let mut own = vec![false; crate::food::own_tab_count()];
@@ -459,7 +464,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     // 没装的模组，页签里可能还剩几样借来的原版物品
     for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
@@ -477,7 +482,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {
@@ -489,17 +494,6 @@ fn load() -> Registry {
     for (i, it) in items.iter().enumerate() {
         for b in [it.block, it.wall].into_iter().flatten() {
             item_of[b as usize] = i as u16;
-        }
-    }
-    // 森罗酒馆 getCloneItemStack：葡萄藤（野的茎、三种葡萄藤架）中键拿葡萄藤，三种葡萄都拿普通葡萄
-    for (i, b) in blocks.iter().enumerate() {
-        let to = match b.name {
-            "wild_grapevine_plant" | "grapevine_trellis" | "ice_grapevine_trellis" | "gold_grapevine_trellis" => "grapevine",
-            "grape_crop" | "ice_grape_crop" | "gold_grape_crop" => "grape",
-            _ => continue,
-        };
-        if let Some(k) = items.iter().position(|i| i.name == to) {
-            item_of[i] = k as u16;
         }
     }
     for (branch, log) in logs {

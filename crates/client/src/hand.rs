@@ -95,10 +95,6 @@ pub struct Hands {
     pub scoping: bool,
     /// 森罗烧烤：右手正在摇调料瓶，摇了几刻（SeasoningFirstPersonAnimation）。
     pub shake: Option<u32>,
-    /// 森罗酒馆：摇雪克杯摇了几刻（ShakerExtensions.applyForgeHandTransform）。
-    pub shaker: Option<u32>,
-    /// 燃烧瓶蓄了几刻（UseAnim.SPEAR）。
-    pub spear: Option<u32>,
 }
 
 impl Hands {
@@ -250,34 +246,6 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg(-28.0 + arc * 42.0));
                     m *= Mat4::from_rotation_y(deg(180.0 + i * wave * 18.0));
                     m *= Mat4::from_rotation_z(deg(i * (22.0 + wave * 25.0)));
-                    let Some(look) = self.paint(id) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
-                // ItemInHandRenderer 的 SPEAR：举起来往后拉，蓄满 10 刻抖一抖
-                if let Some(used) = self.spear {
-                    m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52, -0.72));
-                    m *= Mat4::from_translation(Vec3::new(i * -0.5, 0.7, 0.1));
-                    m *= Mat4::from_rotation_x(deg(-55.0)) * Mat4::from_rotation_y(deg(i * 35.3)) * Mat4::from_rotation_z(deg(i * -9.785));
-                    let f8 = used as f32 + pt - 1.0;
-                    let f12 = (f8 / 10.0).min(1.0);
-                    if f12 > 0.1 {
-                        let f20 = ((f8 - 0.1) * 1.3).sin() * (f12 - 0.1);
-                        m *= Mat4::from_translation(Vec3::new(0.0, f20 * 0.004, 0.0));
-                    }
-                    m *= Mat4::from_translation(Vec3::new(0.0, 0.0, f12 * 0.2)) * Mat4::from_scale(Vec3::new(1.0, 1.0, 1.0 + f12 * 0.2));
-                    m *= Mat4::from_rotation_y(deg(-i * 45.0));
-                    let Some(look) = self.paint(id) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
-                // 森罗酒馆 ShakerExtensions.applyForgeHandTransform：顶替拿东西的摆法，上下晃
-                if let Some(used) = self.shaker {
-                    let o = ((used as f32 + pt) * 1.5).sin() * 0.25;
-                    m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - o * 0.6, -0.72));
-                    m *= Mat4::from_rotation_x(deg(15.0));
                     let Some(look) = self.paint(id) else { return };
                     m *= crate::blockitem::display(&look.first[0], false);
                     crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);

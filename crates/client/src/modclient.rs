@@ -109,6 +109,9 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn is_scoping(&self) -> bool {
         self.player.scoping != 0
     }
+    fn using_item(&self) -> Option<(bool, u32)> {
+        (self.player.holding != 0).then_some((self.player.holding == 2, self.player.held_for))
+    }
     fn is_local(&self) -> bool {
         !self.other
     }

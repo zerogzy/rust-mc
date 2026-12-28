@@ -73,6 +73,15 @@ impl<W: EditWorld> View for World<'_, W> {
     fn climate(&self, x: i32, z: i32) -> Climate {
         Sight(&*self.0).climate(x, z)
     }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }
@@ -217,8 +226,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         for (id, _) in self.players() {
             self.send_to(id, text.clone());
         }
-        if let Some(s) = &mut self.server {
-            s.log(text);
+        match &mut self.server {
+            Some(s) => s.log(text),
+            None => self.g.cmd.log.push(text),
         }
     }
     fn player_limit(&self) -> i32 {

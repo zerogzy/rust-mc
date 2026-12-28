@@ -583,7 +583,7 @@ fn strip_curtain_signal_and_colour() {
     s.lv.bodies.clear();
     s.tick(12);
     assert!(!lit(&s), "走了就灭");
-    let mut sd = Stack::named("screwdriver", 1);
+    let mut sd = Stack::named("ie_screwdriver", 1);
     let (ok, say) = s.click(&mut sd, p, 4, DVec3::new(0.5, 0.5, 1.0));
     assert!(ok && say == Some("chat.immersiveengineering.info.rsControl.strongSignal.true"), "{say:?}");
 }
@@ -607,7 +607,7 @@ fn electromagnet_pulls_when_powered() {
     s.lv.magnets.clear();
     s.tick(1);
     assert!(s.lv.magnets.is_empty(), "通红石就停");
-    let mut sd = Stack::named("screwdriver", 1);
+    let mut sd = Stack::named("ie_screwdriver", 1);
     let u = Use { pos: p, face: UP, point: p.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: true };
     let say = s.edit(|e| {
         let mut h = sim::uses::Hand { held: &mut sd, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 13.62, 3.5), give: vec![], hotbar: None, seated: false, meal: None, bag: None, shift: true, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };

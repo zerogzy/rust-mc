@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"farmersdelight:full_tatami_mat","condition":{"type":"minecraft:match_block","blocks":"farmersdelight:full_tatami_mat","state":{"part":"head"}}}],"rolls":1.0,"condition":{"type":"minecraft:survives_explosion"}}]}

@@ -8,11 +8,11 @@
 
 ### Requirement: 模组和物品注册
 
-模组列表里 SHALL 有 `ls_spooky_foods`，版本 `1.0.3`。它 SHALL 注册 14 个物品：`ashen_apple`、`creeper_cake`、`ender_egg`、`fireball_lollipop`、`frozen_rotten_flesh`、`magma_cookie`、`mud_bread`、`phantom_ghast_drink`、`rotten_apple`、`sculk_steak`、`skeleton_bone_broth`、`slimy_honeycomb`、`spider_eye_soup`、`spoiled_chicken_bowl`，名字都带 `ls_spooky_foods:` 前缀。物品的模型、贴图、名字 SHALL 从 `run/mods/` 里这个模组的 jar 读。创造模式物品栏 SHALL 有它的一页，标题翻译键 `item_group.ls_spooky_foods.spooky_foods`，物品顺序照 jar 里 `LsSpookyFoodsModTabs` 的先后。
+模组列表里 SHALL 有 `ls_spooky_foods`，默认不装，版本 `1.0.3`。它 SHALL 注册 14 个物品：`ashen_apple`、`creeper_cake`、`ender_egg`、`fireball_lollipop`、`frozen_rotten_flesh`、`magma_cookie`、`mud_bread`、`phantom_ghast_drink`、`rotten_apple`、`sculk_steak`、`skeleton_bone_broth`、`slimy_honeycomb`、`spider_eye_soup`、`spoiled_chicken_bowl`，名字都带 `ls_spooky_foods:` 前缀。物品的模型、贴图、名字 SHALL 从 `run/mods/` 里这个模组的 jar 读。创造模式物品栏 SHALL 有它的一页，标题翻译键 `item_group.ls_spooky_foods.spooky_foods`，物品顺序照 jar 里 `LsSpookyFoodsModTabs` 的先后。
 
 #### Scenario: 模组列表里有它
 
-- **WHEN** 用默认的模组列表启动
+- **WHEN** 带 `--mods ls_spooky_foods` 启动
 - **THEN** 模组列表里有 id 是 `ls_spooky_foods`、版本是 `1.0.3` 的一项
 
 #### Scenario: 14 个物品都查得到

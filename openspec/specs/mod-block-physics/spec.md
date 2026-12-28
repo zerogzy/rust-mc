@@ -69,3 +69,35 @@
 
 - **WHEN** 拆一块画过的门垫
 - **THEN** 模组从事件里读得到画，掉的门垫带着这张画
+
+### Requirement: 摔在方块上
+
+生物和玩家落在模组方块上时 SHALL 调它的 `fall_on`（照 26.3 `Block.fallOn`），参数里有落了多高。
+
+#### Scenario: 踩一下
+
+- **WHEN** 玩家从一格高落在这种方块上
+- **THEN** `fall_on` 调了一次，高度是落下来的高度
+
+### Requirement: 被扔出去的东西砸到
+
+扔出去的物品撞上模组方块时 SHALL 先调方块的 `on_projectile_hit`（照 26.3 `BlockBehaviour.onProjectileHit`），再调物品的。
+
+#### Scenario: 砸碎
+
+- **WHEN** 扔出去的物品砸到一种会碎的方块
+- **THEN** 方块按自己的规则碎了，物品自己的效果也发生了
+
+### Requirement: 模组方块的站位和踩踏
+
+模组方块 SHALL 能重写放在这里站不站得住（`canSurvive`），站不住 SHALL 放不下；SHALL 能在玩家踩着它的每一刻收到通知（`stepOn`），通知里能让玩家受自己登记的伤害类型的伤。没有重写的 SHALL 照它继承的原版类。
+
+#### Scenario: 站不住放不下
+
+- **WHEN** 模组方块说脚下只能是耕地，放在石头上，再放在耕地上
+- **THEN** 石头上放不下，耕地上放下了
+
+#### Scenario: 踩着受伤
+
+- **WHEN** 模组方块在 `stepOn` 里让踩着的人受 1 点伤，玩家站上去
+- **THEN** 玩家少了 1 点血

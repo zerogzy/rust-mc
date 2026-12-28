@@ -167,3 +167,20 @@ pub fn tint(a: &mut [[f32; 4]; 12], [rain, thunder]: [f32; 2], fog: f32) {
     a[9][0] -= 160.0 * fog;
     a[9][1] = (a[9][1] - 256.0 * fog).max(a[9][1].min(96.0));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// vanilla-clouds / 云的颜色 / 下雨打雷。原版 `WeatherAttributes`：雨 BlendToGray(0.24, 0.5)，雷 (0.095, 0.94)
+    #[test]
+    fn clouds_turn_gray_in_rain_and_thunder() {
+        for (levels, want) in [([0.0, 0.0], 1.0), ([1.0, 0.0], 0.62), ([1.0, 1.0], 0.1493)] {
+            let mut a = [[0.0; 4]; 12];
+            a[2] = [1.0, 1.0, 1.0, 0.8];
+            tint(&mut a, levels, 0.0);
+            assert!(a[2][..3].iter().all(|c| (c - want).abs() < 1e-3), "{levels:?} {:?}", a[2]);
+            assert_eq!(a[2][3], 0.8);
+        }
+    }
+}

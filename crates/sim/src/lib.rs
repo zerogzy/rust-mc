@@ -49,6 +49,7 @@ pub mod rules;
 pub mod tech;
 pub mod things;
 pub mod tickrate;
+pub mod thrown;
 pub mod timber;
 pub mod tree;
 pub mod turn;

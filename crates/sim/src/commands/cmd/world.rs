@@ -9,6 +9,7 @@ use crate::commands::nbt::Compound;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::err;
+use crate::damage_type::{By, Typed};
 use crate::hooks::command::Text;
 use crate::place::{Edits, UPDATE_ORDER, vec, with};
 use crate::player::GameMode;
@@ -190,6 +191,9 @@ fn do_summon(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
+    // `DamageSources.genericKill`：死亡消息是"被杀死了"，不是掉出世界。数据包把它写坏了也照样要死
+    let book = c.cmds.lib.book.clone();
+    let cause = book.loot.damage_type("minecraft:generic_kill", &book).map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
     for e in c.entities_or_self(s, a, "targets")? {
         tally.add(Who::Shown(c.name(e)), 1);
         match e {
@@ -200,7 +204,7 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 p.vitals.cooldown = 0;
                 // 森罗的重金属会顶住一次
                 p.vitals.effects.retain(|e| e.0 != Effect::HeavyMetal);
-                p.hurt(Cause::Void, f32::MAX);
+                p.hurt(cause, f32::MAX);
                 p.mode = mode;
             }
             EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| {
