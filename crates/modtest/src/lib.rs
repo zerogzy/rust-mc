@@ -60,7 +60,7 @@ use sim::level::{Event as Ev, Level, View};
 use sim::mob::{Kind, Mobs};
 use sim::place::{Edits, Use};
 use sim::player::{GameMode, Player};
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -178,7 +178,7 @@ pub fn install_test_mods_with(extra: &[&ModDef]) {
 /// 测试世界：y < 64 是石头，其余空气；改过的格子和光照记在表里。
 #[derive(Default)]
 pub struct Flat {
-    over: RefCell<HashMap<IVec3, BlockId>>,
+    over: RwLock<HashMap<IVec3, BlockId>>,
     light: HashMap<IVec3, [u8; 2]>,
     /// 哪些区段里有会随机刻的方块（[`View::growing`]，按列、按位）；[`Game::fill_section`] 填。
     grow: HashMap<(i32, i32), u128>,
@@ -188,7 +188,7 @@ pub struct Flat {
 
 impl Flat {
     pub fn set(&self, p: IVec3, b: BlockId) {
-        self.over.borrow_mut().insert(p, b);
+        self.over.write().unwrap().insert(p, b);
     }
 
     /// 改某一格的光照（天空光, 方块光）；没改过的是 (15, 0)。
@@ -197,13 +197,13 @@ impl Flat {
     }
 
     fn write(&self, l: Vec<([i32; 3], BlockId)>) {
-        self.over.borrow_mut().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
+        self.over.write().unwrap().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
     }
 }
 
 impl View for Flat {
     fn block(&self, p: IVec3) -> BlockId {
-        if let Some(&b) = self.over.borrow().get(&p) {
+        if let Some(&b) = self.over.read().unwrap().get(&p) {
             return b;
         }
         match p.y {
@@ -220,7 +220,7 @@ impl View for Flat {
         self.grow.get(&(cx, cz)).copied().unwrap_or(0)
     }
     fn roof(&self, x: i32, z: i32) -> i32 {
-        let over = self.over.borrow();
+        let over = self.over.read().unwrap();
         let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
         top.map_or(64, |t| t.max(64))
     }

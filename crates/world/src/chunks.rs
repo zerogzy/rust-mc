@@ -9,7 +9,7 @@ use crate::height::{cell, uncell};
 use crate::terrain_gen::Terrain;
 use crate::*;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -58,11 +58,11 @@ struct Col {
     /// 数据没下到，这时候再试。
     retry: Option<Instant>,
     /// 哪些格子会随机变化；改方块时跟着改，整列换了就重算。
-    growing: std::cell::OnceCell<Growing>,
+    growing: std::sync::OnceLock<Growing>,
     /// 每一格最上面那个挡东西的方块（或水面）上面一格的 y；改过方块就重算。
-    roof: std::cell::OnceCell<Box<[i16; 256]>>,
+    roof: std::sync::OnceLock<Box<[i16; 256]>>,
     /// 第几次改群系时查的（[`Terrain::biome_version`]），和查到的。
-    climate: std::cell::Cell<Option<(u32, crate::climate::Climate)>>,
+    climate: Mutex<Option<(u32, crate::climate::Climate)>>,
     /// 会换掉生成名单的结构，绝大多数列是空的。
     spawn_boxes: Vec<crate::biome::SpawnBox>,
 }
@@ -111,7 +111,8 @@ pub struct ChunkStore {
     gen_inflight: usize,
     gen_limit: usize,
     tx: Sender<Done>,
-    rx: Receiver<Done>,
+    /// 只为了整个能让几个线程一起读（一刻里的并行段，openspec 变更 parallel-tick D2）；收的只有一条线程，用 `get_mut` 不加锁。
+    rx: Mutex<Receiver<Done>>,
     pools: Arc<jobs::Pools>,
     /// 玩家改过的方块（列 → 列内下标 → 方块），列卸载后再生成时重新套上。存档也从这里存。
     edits: HashMap<(i32, i32), Arc<ColumnEdits>>,
@@ -249,7 +250,7 @@ impl ChunkStore {
             gen_inflight: 0,
             gen_limit: pools.background_threads * 12 + pools.fast_threads * 4,
             tx,
-            rx,
+            rx: Mutex::new(rx),
             pools,
             edits: HashMap::new(),
             open: Default::default(),
@@ -307,7 +308,7 @@ impl ChunkStore {
     /// 服务器说的这一列的气候；自己的地形算不出来。
     pub fn set_climate(&mut self, key: (i32, i32), climate: crate::climate::Climate) {
         if let Some(s) = self.cols.get(&key) {
-            s.climate.set(Some((self.terrain.biome_version(), climate)));
+            *s.climate.lock().expect("只是存一下") = Some((self.terrain.biome_version(), climate));
         }
     }
 
@@ -449,7 +450,7 @@ impl ChunkStore {
         }
 
         // 收结果（不阻塞）。
-        while let Ok(done) = self.rx.try_recv() {
+        while let Ok(done) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             match done {
                 Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
@@ -872,13 +873,13 @@ impl ChunkStore {
         match self.cols.get(&(cx, cz)) {
             Some(s) => {
                 let version = self.terrain.biome_version();
-                if let Some((v, c)) = s.climate.get()
+                if let Some((v, c)) = *s.climate.lock().expect("只是存一下")
                     && v == version
                 {
                     return c;
                 }
                 let c = self.terrain.climate(cx, cz);
-                s.climate.set(Some((version, c)));
+                *s.climate.lock().expect("只是存一下") = Some((version, c));
                 c
             }
             None => crate::climate::Climate::PLAINS,

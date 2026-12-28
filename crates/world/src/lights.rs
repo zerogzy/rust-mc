@@ -8,7 +8,7 @@ use crate::chunks::{Change, Columns};
 use crate::light::ColumnLight;
 use crate::mesh::Neighborhood;
 use crate::*;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// 光照窗口：以中心所在列为准，x、z 各取 [c-8, c+7]，共 16×16 列（和显卡上的环形 3D 贴图对应）。
@@ -61,7 +61,8 @@ pub struct Lights {
     inflight: usize,
     limit: usize,
     tx: Sender<(i32, i32, u64, ColumnLight)>,
-    rx: Receiver<(i32, i32, u64, ColumnLight)>,
+    /// 同 `ChunkStore` 的：收的只有一条线程。
+    rx: Mutex<Receiver<(i32, i32, u64, ColumnLight)>>,
     pools: Arc<jobs::Pools>,
     /// 算好的光照，按先后；网格那一半每帧取走。
     pub out: Vec<Lit>,
@@ -89,7 +90,7 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
+        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx: Mutex::new(rx), pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
     }
 
     /// 改过方块以后重算的还没都回来。
@@ -183,7 +184,7 @@ impl Lights {
         }
         // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
         let mut stale = Vec::new();
-        while let Ok((x, z, rev, light)) = self.rx.try_recv() {
+        while let Ok((x, z, rev, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
