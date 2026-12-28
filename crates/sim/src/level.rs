@@ -643,6 +643,8 @@ pub struct Level {
     /// 模组要传送玩家、要开菜单（`Cmd::Teleport`、`Cmd::OpenMenu`）：由拿着整局游戏的一方在执行完命令以后取走
     /// （ftb-essentials-mod design.md D2）。不存档。
     pub asks: Vec<crate::hooks::Cmd>,
+    /// `Cmd::Edit` 里模组要打开的界面（`BlockCtx::open_menu`、`open_container`），和 `asks` 一起取走。不存档。
+    pub open: Option<crate::uses::Menu>,
     /// 游戏规则（`gamerules.rs`，openspec 变更 commands-rules）。
     pub game_rules: crate::gamerules::GameRules,
     pub difficulty: crate::gamerules::Difficulty,
@@ -775,6 +777,7 @@ impl Level {
             mob_cmds: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),
+            open: None,
             game_rules: Default::default(),
             difficulty: Default::default(),
             difficulty_locked: false,
