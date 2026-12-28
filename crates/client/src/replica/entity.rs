@@ -341,6 +341,9 @@ impl Entities {
                 m.old = m.pos;
             }
             [m.yaw, m.head, m.pitch] = own.map_or(b.turn, |d| [d.yaw, d.head, b.turn[2]]);
+            if ticked {
+                m.hold_head();
+            }
             b.fresh = false;
         }
         // 骑着的跟着坐骑，不照自己收到的位置，两者插值才不错开
