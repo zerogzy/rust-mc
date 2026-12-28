@@ -170,6 +170,7 @@ impl Prepared {
             }
         }
         let mut lv = sim::level::Level::new(seed as u64);
+        lv.flat = terrain.stem().generator == world::generator::flat_id();
         // CC 电脑的硬盘、ids.json（<世界>/computercraft）；不存档的世界用临时目录
         if let Some(dir) = &cfg.dir {
             lv.cc_dir = Some(dir.join("computercraft"));

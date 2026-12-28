@@ -5,9 +5,10 @@ use super::{Screen, SlotRef};
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
+use crate::inventory::Inventory;
 use glam::IVec3;
 use modapi::client::GuiGraphics;
-use modapi::client::menu::{MenuPart, MenuScreen, MenuScreens, MenuView};
+use modapi::client::menu::{MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
 use sim::level::{BlockEntity, Level};
 use ::game::menu::Container;
 use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
@@ -116,6 +117,21 @@ impl Screen {
         }
     }
 
+    fn painter(&self) -> Option<&dyn MenuPainter> {
+        self.mod_menu.as_ref()?.look.painter.as_deref()
+    }
+
+    /// 自己画的界面里正在打字的输入框。
+    pub(super) fn mod_menu_typing(&self) -> Option<[f32; 4]> {
+        self.painter()?.typing().map(|r| r.map(|v| v as f32))
+    }
+
+    /// 输入法正在拼的字给自己画的界面。返回它在不在打字。
+    pub fn mod_menu_preedit(&self, t: &str) -> bool {
+        let p = self.painter().filter(|p| p.typing().is_some());
+        p.inspect(|p| p.preedit(t)).is_some()
+    }
+
     /// 自己画的界面关上了。
     pub(super) fn close_mod_menu(&self) {
         if let Some(p) = self.mod_menu.as_ref().and_then(|m| m.look.painter.as_ref()) {
@@ -124,10 +140,13 @@ impl Screen {
     }
 
     /// 画背景和两行标题（`AbstractContainerScreen.extractBackground`、`extractLabels`）；自己画的交给它。
-    pub(super) fn draw_mod_menu(&self, gui: &mut Gui, cv: &mut Canvas) {
+    pub(super) fn draw_mod_menu(&self, gui: &mut Gui, cv: &mut Canvas, inv: &Inventory) {
         let Some(m) = &self.mod_menu else { return };
         let look = &m.look;
         if let Some(p) = &look.painter {
+            if let (Some(b), Some(at)) = (&m.seen, self.mod_menu_at()) {
+                p.see(at, &MenuView { left: self.left as i32, top: self.top as i32, items: &b.items, extra: &b.extra }, &inv.items);
+            }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);
         }

@@ -1,6 +1,8 @@
 //! 时间、天气、刻速和边界的副本。照 `ClientClockManager`、`ClientLevel.setTimeFromServer`、`ClientPacketListener.handleGameEvent`。
 
+use glam::IVec3;
 use protocol::Received;
+use protocol::game::login::ClientboundSetDefaultSpawnPosition;
 use protocol::game::commands::{ClientboundTickingState, ClientboundTickingStep};
 use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, GameEventType};
 use server::sync::level::{OVERWORLD_CLOCK, join};
@@ -55,6 +57,8 @@ pub struct Level {
     pub tick_rate: TickRate,
     /// 不知道它怎么伤人：受伤由服务端算。
     pub border: Border,
+    /// 世界出生点，指南针指它。没有的世界不发。
+    pub spawn: Option<IVec3>,
 }
 
 /// 雨、雷的强度平常一刻只变 0.01；一下变了这么多就是跳过去的（刚进世界、测试视图），画面不从原来的强度过渡。
@@ -93,6 +97,10 @@ impl Level {
         }
         if let Some(t) = p.get::<ClientboundTickingStep>() {
             self.tick_rate.set_steps(t.tick_steps);
+            return true;
+        }
+        if let Some(s) = p.get::<ClientboundSetDefaultSpawnPosition>() {
+            self.spawn = Some(IVec3::from_array(s.respawn_data.global_pos.pos));
             return true;
         }
         if server::sync::border::read(p, &mut self.border) {

@@ -2,7 +2,7 @@
 //! `tschipp/carryon/common/carry/CarryOnData`（类型是 `CarryType`：方块、实体、玩家、没有）。
 //! 改动：原件一份数据里装着全部，这里把要存档的（搬着什么）和不存档的（按键、要不要放下）分成两个附件；搬玩家没有移植。
 
-use modapi::{AttachKey, AttachmentType, Attachments, BlockSnapshot, Cmd, Hands, Holder, MobSnap, Registrar};
+use modapi::{AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, BlockSnapshot, Cmd, Hands, Holder, MobSnap, Registrar, SyncHolder, SyncPlayer};
 use serde::{Deserialize, Serialize};
 
 /// 手上搬着什么。随存档。
@@ -17,6 +17,28 @@ pub enum Carry {
 impl Carry {
     pub fn is_none(&self) -> bool {
         matches!(self, Carry::None)
+    }
+}
+
+/// `tschipp/carryon/carry/CarryOnDataSyncHandler`。改动：只发搬着什么，写成存档的 JSON（方块、物品写名字，两边编号不同也认得）。
+struct CarrySync;
+
+impl AttachmentSyncHandler<Carry> for CarrySync {
+    /// 两个人都活着、都走过至少一刻。所以进来那一次不发，和原件一样：再按一下搬运键才看得见。
+    fn send_to_player(&self, holder: &SyncHolder, to: &SyncPlayer) -> bool {
+        let ready = |p: &SyncPlayer| p.player.alive() && p.tick_count > 0;
+        matches!(holder, SyncHolder::Player(p) if ready(p)) && ready(to)
+    }
+
+    fn write(&self, value: &Carry, _: bool, out: &mut Vec<u8>) {
+        match serde_json::to_vec(value) {
+            Ok(v) => out.extend(v),
+            Err(e) => eprintln!("carryon：搬着的东西写不出来，不发：{e}"),
+        }
+    }
+
+    fn read(&self, data: &[u8], _: Option<&Carry>) -> Option<Carry> {
+        serde_json::from_slice(data).ok()
     }
 }
 
@@ -41,7 +63,7 @@ pub struct Data {
 impl Data {
     pub fn register(r: &mut Registrar) -> Self {
         Self {
-            carry: r.attachment("carry", AttachmentType::builder(Carry::default).serialize().build()),
+            carry: r.attachment("carry", AttachmentType::builder(Carry::default).serialize().sync_with(CarrySync).build()),
             // 死后重来：速度修饰符重生后也没有了，按键在打开死亡界面时已经松开
             state: r.attachment("state", AttachmentType::builder(State::default).build()),
         }

@@ -127,7 +127,8 @@ fn extra_slots_round_trip() {
     static BEFORE: ModDef = ModDef { id: "rmc_test_before", deps: &[], init: |r| r.player_slots(SlotType::new("ring")) };
     let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
     let mut inv = crate::testkit::curios_inv();
-    inv.extra.slots[0] = Stack::named("ak47", 1);
+    inv.extra.slots[0] = Stack::named("elytra", 1);
+    assert!(inv.extra.slots[0].is_some(), "前提：第一格有东西");
     inv.extra.slots[3] = Stack::named("clock", 1);
     inv.extra.hidden[1] = true;
     inv.items[5] = Stack::named("stone", 2);

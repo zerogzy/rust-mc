@@ -49,15 +49,10 @@ fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light:
     let show = if p.player.mode == GameMode::Spectator { Show::Head } else { Show::All };
     let held = p.inv.selected_stack();
     let gear = crate::curio::Gear { look, other: true, ..p.inv.gear() };
-    let seen = crate::modclient::ClientPlayer::new(&p.player, &p.inv);
+    let seen = crate::modclient::ClientPlayer { other: true, ..crate::modclient::ClientPlayer::new(&p.player, &p.inv) };
     let mods = ModRender { content: modapi::client::render::RenderContent::of(&game.lv.hooks), player: &seen, layers: show == Show::All };
     let attack = if p.swing.active || p.swing.old > 0.0 { p.swing.get(eye.pt) } else { 0.0 };
-    let hands = build(out, &p.player, eye.pt, eye.pos, show, attack, held, None, gear, light, eye.yaw, true, &mods);
-    // 手里的枪：自己的由 `guns` 画，别人的在这里
-    if let Some(s) = held.filter(|h| show == Show::All && crate::guns::data::gun_of(h.id).is_some()) {
-        let (id, tag) = (s.id, s.tag);
-        out.solids.push(Solid { id, tag, at: hands[0] * crate::guns::view::display(id, "thirdperson_righthand", false), light });
-    }
+    build(out, &p.player, eye.pt, eye.pos, show, attack, held, gear, light, eye.yaw, true, &mods);
 }
 
 /// 要显示的名字：(名字, 字的下沿在哪, 不透明度)。镜头跟着的那个人的不显示（`shouldShowName`）。

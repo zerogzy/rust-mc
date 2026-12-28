@@ -8,7 +8,7 @@ use crate::game::Game;
 use crate::gui::Gui;
 use modapi::client::recipe_view::Place;
 use crate::gui::screen::{Action, Screen, SlotKey, SlotRef, Tab};
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::interact::{EditWorld, edit};
 use crate::testkit::Flat;
 use ::game::menu::{Port, UiAct};

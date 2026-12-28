@@ -51,6 +51,8 @@ pub struct BlockEntityType {
     pub pre_remove: Option<TickerFn>,
     /// 格子里的东西和自己的数据给看得到它的客户端（`BlockEntity.getUpdateTag`，原版默认是空的）。
     pub synced: bool,
+    /// 上面那份里不带格子里的东西（只给有几格）。
+    pub hide_items: bool,
 }
 
 /// 每刻回调（`BlockEntityTicker.tick`）：方块实体所在的格子、方块状态。
@@ -59,12 +61,18 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, synced: false, pre_remove: None }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, synced: false, hide_items: false, pre_remove: None }
     }
 
     /// 画面要用格子里的东西或者自己的数据：给看得到它的客户端。不加的只给有几格，改过的客户端也看不到里面。
     pub fn synced(mut self) -> Self {
         self.synced = true;
+        self
+    }
+
+    /// 同 [`Self::synced`]，只给自己的数据，格子里有什么不给（开着界面的人才看得到）。
+    pub fn synced_data(mut self) -> Self {
+        (self.synced, self.hide_items) = (true, true);
         self
     }
 
@@ -77,6 +85,12 @@ impl BlockEntityType {
     /// 带一份自己的数据 `T`，随存档。
     pub fn data<T: BlockEntityData + Default + Clone + PartialEq>(mut self) -> Self {
         self.data = Some(Extra::of::<T>);
+        self
+    }
+
+    /// 同 [`Self::data`]，刚建出来时是 `f` 给的那份（同一种数据，几种方块各有各的开头）。
+    pub fn data_from(mut self, f: fn() -> Extra) -> Self {
+        self.data = Some(f);
         self
     }
 

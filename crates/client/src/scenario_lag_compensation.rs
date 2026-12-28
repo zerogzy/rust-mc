@@ -199,7 +199,7 @@ fn 说的是以后() {
 
 // ---------------- 即时命中的枪同样倒回 ----------------
 
-// lag-compensation / 即时命中的枪同样倒回 / 打玩家不倒回
+// lag-compensation / 不倒回的 / 打玩家不倒回
 #[test]
 fn 打玩家不倒回() {
     let mut h = Hunt::new(Scheme::Quic, FAR);

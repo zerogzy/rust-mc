@@ -10,15 +10,15 @@ use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, dialog, walk};
+use crate::sync::{Seen, attachment, dialog, walk};
 use crate::sync::chunk::Chunks;
+use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
-use game::guns::shoot::Flying;
 use game::interact::Event;
 use game::show::Show;
-use game::{Action, Game, Round, Ticked};
+use game::{Action, Game, Out, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
@@ -96,8 +96,6 @@ pub struct Server {
     inbox: Vec<(ConnectionHandle, Incoming)>,
     /// 声音的音高这类只管好听的随机数，不动世界的。
     rng: Rng,
-    /// 告诉过客户端有东西在飞，没有了要再说一声。
-    flying: bool,
     /// 编好的区块，所有玩家共用。
     pub chunks: Chunks,
     /// 单人的服务端：房主和它在一个进程里，模组消息不编码。
@@ -113,6 +111,8 @@ pub struct Server {
     pub broadcast: Option<i32>,
     /// 刷屏、发包的上限（openspec 变更 server-limits），只有专用服务器设。
     pub limits: Limits,
+    /// 掉落物和飞着的，客户端会算成什么样。
+    flight: Flight,
 }
 
 /// 单人：都放行。
@@ -142,7 +142,6 @@ impl Server {
             players: Vec::new(),
             inbox: Vec::new(),
             rng: Rng::new(0x2545_F491_4F6C_DD1D),
-            flying: false,
             chunks: Chunks::default(),
             block_entities: BlockEntities::default(),
             embedded: false,
@@ -151,6 +150,7 @@ impl Server {
             guests: Default::default(),
             broadcast: None,
             limits: Limits::default(),
+            flight: Flight::default(),
         })
     }
 
@@ -331,12 +331,6 @@ impl Server {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
                             Got::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
-                            // 枪的时刻写在 `GunAct::Fire` 里，`accept` 的只管近战
-                            Got::Gun(act) => {
-                                if let Some(action) = play::accept(g, Action::Gun(act), 0.0, &*w) {
-                                    g.act(action, w);
-                                }
-                            }
                         });
                     }
                     continue;
@@ -385,7 +379,8 @@ impl Server {
                     // 不许飞的：下一次比出来不一样，发回去叫他落下来
                     game.as_player(who, |g| g.player.flying = on && g.player.may_fly());
                 }
-                (Request::Respawn | Request::Fly(_), None) => {}
+                (Request::GetUp, Some(who)) => _ = game.as_player(who, |g| g.wake(w)),
+                (Request::Respawn | Request::Fly(_) | Request::GetUp, None) => {}
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
@@ -443,8 +438,8 @@ impl Server {
             p.turn(game, |g| {
                 lines.append(&mut g.cmd.chat);
                 titles.append(&mut g.cmd.titles);
-                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
-                if !p.connection.is_memory_connection() {
+                // 和客户端共用一个 `Game` 的由它自己取（`Controller::take_out`）；开、关界面走容器的包
+                if self.apart || !p.connection.is_memory_connection() {
                     hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
                     hints.extend(g.hands_on.note.take());
                 }
@@ -472,39 +467,39 @@ impl Server {
     /// 声音、粒子和别的一次性表现发给够近的人，在 [`Self::send`] 之前调。`t` = 刚走完的一刻，两刻之间（开枪）没有。
     pub fn effects(&mut self, game: &mut Game, t: Option<&mut Ticked>, w: &impl Blocks) {
         let mut shows = std::mem::take(&mut game.shows);
-        let mut flying = Vec::new();
         if let Some(t) = t {
             self.hands(game, game.id, &t.events, w);
             for (id, t) in &t.others.people {
                 self.hands(game, *id, &t.events, w);
             }
-            shows.append(&mut t.guns);
             shows.append(&mut t.shows);
-            flying = std::mem::take(&mut t.missiles);
         }
-        // 只走世界的一刻不推进飞行物，`missiles` 也是空的，所以再看一眼是不是真没有了
-        let landed = game.arms.missiles.is_empty();
-        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
+        self.show(game, shows, &|p| w.block(p.x, p.y, p.z));
     }
 
-    /// 同 [`Self::effects`]，几个人一起走完的一刻：每个人的枪和飞行物都算上。只取走表现，别的留着给后面的人看。
+    /// 同 [`Self::effects`]，几个人一起走完的一刻。只取走表现，别的留着给后面的人看。
     pub fn effects_of(&mut self, game: &mut Game, round: &mut Round, w: &impl Blocks) {
         let mut shows = Vec::new();
-        let mut flying = Vec::new();
         for (id, t) in &mut round.people {
             self.hands(game, *id, &t.events, w);
-            shows.append(&mut t.guns);
-            flying.append(&mut t.missiles);
         }
         shows.append(&mut round.shows);
-        let landed = flying.is_empty();
-        self.show(game, shows, &flying, landed, &|p| w.block(p.x, p.y, p.z));
+        self.show(game, shows, &|p| w.block(p.x, p.y, p.z));
     }
 
     /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
     fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
         let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
-        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        // 和客户端共用一个 `Game` 的自己放了
+        let told = self.apart || !p.connection.is_memory_connection();
+        for e in events {
+            if let Event::Say(key, args) = e
+                && let Some(text) = chat::hint(&Out::Say(key, args.clone())).filter(|_| told)
+            {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&text), overlay: true });
+            }
+        }
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng, told)) else { return };
         for (out, all) in out {
             for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
                 if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {
@@ -514,8 +509,7 @@ impl Server {
         }
     }
 
-    fn show(&mut self, game: &mut Game, shows: Vec<Show>, flying: &[Flying], landed: bool, at: &dyn Fn(IVec3) -> BlockId) {
-        self.flying |= shows.iter().any(|s| matches!(s, Show::Launch(_)));
+    fn show(&mut self, game: &mut Game, shows: Vec<Show>, at: &dyn Fn(IVec3) -> BlockId) {
         // 不在 `Game` 里的听到的和房主一样
         let ears: Vec<_> = self.players.iter().map(|p| p.turn(game, |g| g.player.pos)).collect();
         for s in shows {
@@ -523,13 +517,6 @@ impl Server {
             for (p, _) in self.players.iter().zip(&ears).filter(|(_, ear)| ear.is_some_and(|e| out.reaches(e))) {
                 // 发不出去的已经断了，下一刻会收到他离开的事件
                 let _ = p.connection.send_any(out.packet.clone());
-            }
-        }
-        if !flying.is_empty() || self.flying && landed {
-            self.flying = !flying.is_empty();
-            let packet = effects::missiles(flying).packet;
-            for p in &self.players {
-                let _ = p.connection.send_any(packet.clone());
             }
         }
     }
@@ -559,6 +546,17 @@ impl Server {
                 let _ = to.send(chat::joined(new));
             }
         }
+    }
+
+    /// 一刻走完、[`Self::send`] 之前：照客户端的算法算一遍掉落物和飞着的东西该在哪，算对了的不用发
+    /// （openspec 变更 net-entity-pace）。`ran` = 这一刻世界动了没有。没调过的话动了就发。
+    pub fn foresee(&mut self, game: &mut Game, ran: bool, w: &impl Blocks) {
+        if self.players.iter().all(|p| p.connection.is_memory_connection()) {
+            self.flight = Flight::default();
+            return;
+        }
+        game.lv.name_objects();
+        self.flight.foresee(game, ran, w);
     }
 
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
@@ -597,7 +595,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, range, signals.as_ref());
+                seen.send(g, &p.connection, ticked, range, &self.flight, signals.as_ref());
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     if ticked {
@@ -615,6 +613,10 @@ impl Server {
             p.seen = seen;
         }
         self.send_own(game, ticked);
+        // 补跑的一刻只发给同进程的，等下一个整的一刻一起发
+        if !extra {
+            attachment::send(game, &mut self.players, self.embedded && !self.apart, ticked);
+        }
         self.send_payloads(game);
     }
 

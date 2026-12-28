@@ -31,7 +31,7 @@ pub trait RegisterPayloads<'e> {
 
 impl<'e> RegisterPayloads<'e> for Registrar<'e> {
     fn payloads<'r>(&'r mut self, version: &str) -> PayloadRegistrar<'r, 'e> {
-        PayloadRegistrar { r: self, version: version.trim().to_owned(), optional: false }
+        PayloadRegistrar { r: self, version: version.trim().to_owned(), optional: false, at_once: false }
     }
 }
 
@@ -40,6 +40,16 @@ pub struct PayloadRegistrar<'r, 'e> {
     r: &'r mut Registrar<'e>,
     version: String,
     optional: bool,
+    at_once: bool,
+}
+
+/// 处理器什么时候调（照 NeoForge `HandlerThread`）。引擎里都在游戏线程上，差别只是等不等。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandlerThread {
+    /// 下一个世界刻（默认）。
+    Main,
+    /// 收到就调。
+    Network,
 }
 
 type OnServer<T> = Box<dyn Fn(T, &Actor, &mut Ctx) + Send + Sync>;
@@ -54,6 +64,11 @@ impl<'r, 'e> PayloadRegistrar<'r, 'e> {
     /// 后面登记的，对端没有也能连。
     pub fn optional(self) -> Self {
         Self { optional: true, ..self }
+    }
+
+    /// 照 `PayloadRegistrar.executesOn`：后面登记的什么时候处理。单人时 `Network` 的在发出的那一帧里就处理完、送回来。
+    pub fn executes_on(self, thread: HandlerThread) -> Self {
+        Self { at_once: thread == HandlerThread::Network, ..self }
     }
 
     /// 客户端发给服务端：`handler(内容, 发消息的玩家, 上下文)`。
@@ -97,6 +112,7 @@ impl<'r, 'e> PayloadRegistrar<'r, 'e> {
             version: self.version.clone(),
             optional: self.optional,
             flow,
+            at_once: self.at_once,
             encode: Arc::new(move |v| {
                 let v = v.downcast_ref::<C::Value>().ok_or("内容的类型和登记的不一样")?;
                 let mut out = FriendlyByteBuf::new();

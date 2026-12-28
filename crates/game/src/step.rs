@@ -78,13 +78,9 @@ pub struct Ticked {
     pub picked: Vec<DVec3>,
     /// 这一刻起跳了。
     pub jumped: bool,
-    /// 走完身体那一步在疾跑（枪还没拦下来的时候）。
+    /// 走完身体那一步在疾跑。
     pub sprinting: bool,
-    /// 枪和飞行物的表现；刻速冻结时飞行物照样飞，所以不在 `shows` 里。
-    pub guns: Vec<Show>,
-    /// 飞着的榴弹、火箭、手雷现在的样子。
-    pub missiles: Vec<crate::guns::shoot::Flying>,
-    /// 单人的一刻里别人（局域网来客）各自的，枪和飞行物已经并到上面。
+    /// 单人的一刻里别人（局域网来客）各自的。
     pub others: Round,
 }
 
@@ -101,25 +97,19 @@ impl Budget {
 }
 
 impl Ticked {
-    /// 这一刻的声音、粒子和枪的表现都不要了：联机时照服务器发来的放。
+    /// 这一刻的声音、粒子都不要了：联机时照服务器发来的放。
     pub fn mute(&mut self) {
         self.shows.clear();
-        self.guns.clear();
-        self.missiles.clear();
     }
 }
 
 impl Game {
-    /// 走一刻，只有 0 号位的人有输入。返回他的；别人（局域网来客）的枪和飞行物的表现也并在里面。
+    /// 走一刻，只有 0 号位的人有输入。返回他的。
     pub fn tick<W: EditWorld>(&mut self, w: &mut W, host: &mut impl Host<W>) -> Ticked {
         let id = self.id;
         let r = self.tick_all(w, &mut [(id, host)]);
-        let (mine, mut others): (Vec<_>, Vec<_>) = r.people.into_iter().partition(|p| p.0 == id);
-        let mut mine = mine.into_iter().next().map(|p| p.1).unwrap_or_default();
-        for (_, t) in &mut others {
-            mine.guns.append(&mut t.guns);
-            mine.missiles.append(&mut t.missiles);
-        }
+        let (mine, others): (Vec<_>, Vec<_>) = r.people.into_iter().partition(|p| p.0 == id);
+        let mine = mine.into_iter().next().map(|p| p.1).unwrap_or_default();
         Ticked { shows: r.shows, ran: r.ran, others: Round { people: others, ran: r.ran, ..Default::default() }, ..mine }
     }
 
@@ -288,15 +278,14 @@ impl Game {
         self.own_events(w);
     }
 
-    /// 一个人的第三段，世界走完以后：身体、枪、地图。
+    /// 一个人的第三段，世界走完以后：身体、地图。
     fn body_part<W: EditWorld>(&mut self, w: &mut W, alive: bool, t: &mut Ticked) {
         let (keys, aim, opts) = (self.hands_on.keys, self.hands_on.aim, self.client.opts);
         let ground;
         (t.before, ground) = self.body_tick(w, keys, &opts, alive, aim);
         t.jumped = ground && !self.player.on_ground && self.player.delta.y > 0.0;
-        self.gun_tick(w, t);
+        t.sprinting = self.player.sprinting;
         self.tick_maps(&*w);
-        self.butcher_tick();
         self.own_events(w);
     }
 
@@ -316,7 +305,6 @@ impl Game {
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.check_menu(w);
-        self.long_gun();
         self.own_events(w);
     }
 
@@ -390,6 +378,7 @@ impl Game {
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
         let shift = self.hands_on.keys.shift;
         self.looks = self.world_tick(w, shift);
+        self.mod_level_tick(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
         t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子

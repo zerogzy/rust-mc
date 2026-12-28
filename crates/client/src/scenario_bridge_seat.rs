@@ -193,13 +193,12 @@ fn 别的实体没了照样坐着() {
     assert!(r.v.left.is_empty(), "没有人起来，不应告诉谁");
 }
 
-// compat-bridge-seats / 起来 / 正文：换到别的座位（家具）告诉原来的实体
+// compat-bridge-seats / 起来 / 正文：换到别的座位（厨凳）告诉原来的实体
 #[test]
-fn 换到家具上_告诉一次() {
+fn 换到厨凳上_告诉一次() {
     let mut r = Rig::seated();
     let pos = IVec3::new(2, 64, 0);
-    let stool = reg().default_of("red_stool").expect("应有红色凳子");
-    assert_eq!(sim::level::kind(stool), sim::level::Kind::Stool, "前提：是能坐的家具");
+    let stool = reg().default_of("cook_stool_oak").expect("应有橡木厨凳");
     r.w.apply(&[(pos.to_array(), stool)]);
     let at = pos.as_dvec3() + 0.5;
     (r.g.seat, r.g.ride) = (Some(Seat { pos, at, yaw: None, entity: None }), None);

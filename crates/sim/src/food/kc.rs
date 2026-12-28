@@ -1579,11 +1579,11 @@ impl Edits<'_> {
                 Did::Done
             }
             // 坐上去（SitEntity 0.4375 / 0.5 / 0.5125 高，乘客再 +0.1−0.0625）
-            Kind::KcStool if !u.shift => sit(0.475, crate::furniture::yaw(facing_of(id))),
+            Kind::KcStool if !u.shift => sit(0.475, super::home::yaw(facing_of(id))),
             Kind::KcBench if !u.shift => sit(0.5375, if reg().is(id, "axis", "x") { 0.0 } else { 270.0 }),
             Kind::KcChair => match carpet_color(name) {
                 Some(_) => self.lay_carpet(p, id, 0, 0.25, h),
-                None => sit(0.55, crate::furniture::yaw(facing_of(id))),
+                None => sit(0.55, super::home::yaw(facing_of(id))),
             },
             Kind::KcTable => {
                 if carpet_color(name).is_some() {
@@ -2073,7 +2073,7 @@ impl Edits<'_> {
         // hit 相对中心，转到 facing 反面朝南的坐标里看 x
         let back = opposite(facing_of(id));
         let d = u.point - (p.as_dvec3() + 0.5);
-        let yaw = (crate::furniture::yaw(back) as f64).to_radians();
+        let yaw = (super::home::yaw(back) as f64).to_radians();
         let x = d.x * yaw.cos() + d.z * yaw.sin();
         let slot = if x > 0.0 { 0 } else { 1 };
         let have = self.entity(p).items[slot];
@@ -2489,7 +2489,7 @@ impl Edits<'_> {
         }
         let time = self.lv.time;
         self.entity(p).data[2] = stamp(time);
-        let yaw = crate::furniture::yaw(facing_of(id));
+        let yaw = super::home::yaw(facing_of(id));
         Some(Did::Sit { pos: p, at: p.as_dvec3() + DVec3::new(0.5, 0.875, 0.5), yaw: Some(yaw) })
     }
 

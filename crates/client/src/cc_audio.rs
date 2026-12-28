@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
 use glam::DVec3;
+use server::integrated::Speakers;
 
 use crate::sound::Sounds;
 
@@ -57,8 +58,9 @@ impl CcAudio {
         *self = Self { next_key: self.next_key, ..Default::default() };
     }
 
-    pub fn frame(&mut self, sounds: &Sounds, lv: &sim::level::Level, listener: DVec3, dt: f32) {
-        let Some(cc) = lv.cc.as_ref() else { return };
+    /// `cc` = 世界里开着的电脑。
+    pub fn frame(&mut self, sounds: &Sounds, cc: Option<&Speakers>, listener: DVec3, dt: f32) {
+        let Some(cc) = cc else { return };
         let Some(a) = sounds.device() else { return };
         // 位置包每 5 刻一次
         self.tick_acc += dt;
@@ -67,14 +69,14 @@ impl CcAudio {
             self.tick_acc = 0.0;
         }
         let list: Vec<(u32, computer::Out)> = {
-            let s = cc.host.shared.lock().unwrap();
-            cc.alive.keys().filter_map(|id| s.computers.get(id).filter(|o| o.on && (!o.audio.is_empty() || !o.pcm.is_empty() || self.pcm.contains_key(id) || self.mp3.keys().any(|k| k.0 == *id))).map(|o| (*id, o.clone()))).collect()
+            let s = cc.shared.lock().unwrap();
+            cc.at.iter().map(|(id, _)| id).filter_map(|id| s.computers.get(id).filter(|o| o.on && (!o.audio.is_empty() || !o.pcm.is_empty() || self.pcm.contains_key(id) || self.mp3.keys().any(|k| k.0 == *id))).map(|o| (*id, o.clone()))).collect()
         };
         let mut live: Vec<(u32, String)> = Vec::new();
         for (id, o) in &list {
-            let Some(al) = cc.alive.get(id) else { continue };
+            let Some((_, at)) = cc.at.iter().find(|c| c.0 == *id) else { continue };
             // AudioApi.worldPosition：所在方块的中心
-            let at = al.at.floor() + 0.5;
+            let at = at.floor() + 0.5;
             let pos = Some(at.as_vec3());
             let (vol, range) = (o.audio_volume, o.audio_range);
             // validStart：范围 1..512、音量 0..1，不然客户端不放

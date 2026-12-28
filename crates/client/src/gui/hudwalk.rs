@@ -23,11 +23,7 @@ pub struct HudState<'a> {
     pub partial_tick: f32,
     /// 隐藏界面（F1）：事件照发，原版的层只画睡觉遮罩，旧方法插的层不调用（vanilla-parity-2 D2）。
     pub hidden: bool,
-    /// 开着枪的瞄准镜：和隐藏界面一样，只是相机叠加照画。
-    pub scoped: bool,
     pub first_person: bool,
-    /// 不画快捷栏和物品名（改枪界面开着）。
-    pub no_hotbar: bool,
     /// 不画聊天（有界面开着）。
     pub no_chat: bool,
     pub ticks: u64,
@@ -64,7 +60,7 @@ impl Gui {
         let mut rng = self.meters_rng();
         let player = ClientPlayer { level: s.level, ..ClientPlayer::new(p, s.inv) };
         let mut ctx = LayerCtx { partial_tick: pt, gui_ticks: self.meters_tick(), player: &player, left_height: 39, right_height: 39 };
-        let hidden = s.hidden || s.scoped;
+        let hidden = s.hidden;
         let mut crosshair = !hidden;
         for (id, layer) in content.full_layers() {
             // 隐藏时每一层照样发画之前、画之后（GuiLayerManager.renderInner），只是不画
@@ -85,24 +81,24 @@ impl Gui {
                 }
                 (_, SLEEP_OVERLAY) => self.sleep_overlay(cv, s.sleep),
                 _ if hidden => {}
-                (_, HOTBAR) if !spectator && !s.no_hotbar => self.hud_hotbar(cv, s.inv, pt),
+                (_, HOTBAR) if !spectator => self.hud_hotbar(cv, s.inv, pt),
                 (_, PLAYER_HEALTH) if mortal => ctx.left_height += self.meters_health(cv, p, &mut rng),
                 (_, FOOD_LEVEL) if mortal => {
                     self.meters_food(cv, p, &mut rng);
                     ctx.right_height += 10;
                 }
                 (_, AIR_LEVEL) if mortal => self.meters_back(cv, p, &mut rng, ctx.right_height as f32),
-                (_, CONTEXTUAL_INFO_BAR_BACKGROUND) if !s.no_hotbar => self.contextual_back(cv, p),
-                (_, EXPERIENCE_LEVEL) if !s.no_hotbar => self.experience_level(cv, p),
-                (_, CONTEXTUAL_INFO_BAR) if !s.no_hotbar => self.contextual_front(cv, p),
-                (_, BOSS_OVERLAY) if !s.no_hotbar => self.hud_boss_bars(cv),
-                (_, SELECTED_ITEM_NAME) if !spectator && !s.no_hotbar => self.hud_item_name(cv, s.inv, p.mode == GameMode::Creative),
+                (_, CONTEXTUAL_INFO_BAR_BACKGROUND) => self.contextual_back(cv, p),
+                (_, EXPERIENCE_LEVEL) => self.experience_level(cv, p),
+                (_, CONTEXTUAL_INFO_BAR) => self.contextual_front(cv, p),
+                (_, BOSS_OVERLAY) => self.hud_boss_bars(cv),
+                (_, SELECTED_ITEM_NAME) if !spectator => self.hud_item_name(cv, s.inv, p.mode == GameMode::Creative),
                 (_, EFFECTS) => {
                     self.meters_front(cv, p);
                 }
-                (_, SCOREBOARD_SIDEBAR) if !s.no_hotbar => self.hud_sidebar(cv),
-                (_, OVERLAY_MESSAGE) if !s.no_hotbar => self.hud_message(cv, pt),
-                (_, TITLE) if !s.no_hotbar => self.hud_titles(cv, pt),
+                (_, SCOREBOARD_SIDEBAR) => self.hud_sidebar(cv),
+                (_, OVERLAY_MESSAGE) => self.hud_message(cv, pt),
+                (_, TITLE) => self.hud_titles(cv, pt),
                 (_, CHAT) if !s.no_chat => {
                     let mut chat = std::mem::take(&mut self.chat);
                     chat.draw(self, cv, s.ticks, pt);

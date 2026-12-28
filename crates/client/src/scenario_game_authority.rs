@@ -787,7 +787,6 @@ fn 伤害动物不影响玩家() {
             Event::Zap { body },
             Event::Crush { body, damage: 3.0 },
             Event::Burst { body, damage: 3.0 },
-            Event::Slice { body, damage: 3.0 },
             Event::Flare { body, damage: 3.0 },
             Event::Push { body, delta: DVec3::new(0.5, 0.0, 0.0), launch: None },
         ]

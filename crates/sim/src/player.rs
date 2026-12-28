@@ -107,6 +107,8 @@ pub struct Player {
     pub attachments: crate::attach::Attachments,
     /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
     pub hidden: bool,
+    /// 玩家名（`getName`）；不知道是谁时是空的。
+    pub name: String,
     pub pos: DVec3,
     pub old_pos: DVec3,
     pub delta: DVec3,
@@ -185,8 +187,8 @@ pub struct Player {
     pub xp: crate::experience::Xp,
     /// 这一刻落地了：(踩着哪格, 落了多远)。
     pub landed: Option<(IVec3, f64)>,
-    /// 这一刻在蹦床上：true 起跳，false 落上去弹起来（冒气浪）。
-    pub sprung: Option<bool>,
+    /// 这一刻在会弹的方块上起跳、弹起来，脚下冒的粒子。
+    pub sprung: Option<world::Identifier>,
     /// 骑着动物、坐着。
     pub riding: bool,
     /// 身上穿着能用的鞘翅、身上连着几支烟花（外面每刻填）。
@@ -259,8 +261,15 @@ fn impulse(pos: bool, neg: bool) -> f32 {
 }
 
 impl Player {
+    /// 写上名字。
+    pub fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
     pub fn new(pos: DVec3, mode: GameMode) -> Self {
         Self {
+            name: String::new(),
             attachments: Default::default(),
             hidden: false,
             pos,
@@ -1069,18 +1078,23 @@ impl Player {
         dir * (len * to_square).min(1.0)
     }
 
+    /// 弹起来的声音和粒子。
+    fn spring(&mut self, s: &crate::behavior::Spring) {
+        self.sound(s.sound.0, s.sound.1, s.sound.2, s.sound.3);
+        self.sprung = s.particle;
+    }
+
     /// 原版 LivingEntity.jumpFromGround。
     pub fn jump_from_ground(&mut self, w: &impl Blocks) {
         if self.ask_ext(false, |e| e.cancel_jump()) {
             return;
         }
-        // 蹦床：站的这格或者脚下那格
-        let spring = [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find(|&id| crate::level::kind(id) == crate::level::Kind::Trampoline);
+        // 会弹的方块：站的这格或者脚下那格
+        let spring = crate::behavior::any().then(|| [self.in_block(w), self.block_on(w, 0.500_001)].into_iter().find_map(|id| crate::behavior::of_state(id)?.jump_factor(id))).flatten();
         let factor = match spring {
-            Some(id) => {
-                self.sound("furniture.block.trampoline.super_bounce", 1.0, 0.75, 0.1);
-                self.sprung = Some(true);
-                crate::furniture::spring_jump(id) as f32
+            Some(s) => {
+                self.spring(&s);
+                s.power as f32
             }
             None => self.block_factor(w, |b| b.jump),
         };
@@ -1321,7 +1335,7 @@ impl Player {
                     let pull = self.pull();
                     let under = self.block_on(w, 0.2f32 as f64);
                     let on = reg().block(under);
-                    let spring = below && -cur > pull && !self.keys.shift && crate::level::kind(under) == crate::level::Kind::Trampoline;
+                    let spring = (below && -cur > pull && !self.keys.shift).then(|| crate::behavior::of_state(under)?.bounce(under, fell)).flatten();
                     let bounce = if !below || -cur <= pull || self.keys.shift {
                         0.0
                     } else if on.is("SlimeBlock") {
@@ -1333,13 +1347,11 @@ impl Player {
                     } else {
                         0.0
                     };
-                    self.delta.y = if spring {
-                        // TrampolineBlock.applyPhysics
-                        self.delta.x *= 1.5;
-                        self.delta.z *= 1.5;
-                        self.sound("furniture.block.trampoline.bounce", 1.0, 0.9, 0.2);
-                        self.sprung = Some(false);
-                        crate::furniture::spring_bounce(under, fell)
+                    self.delta.y = if let Some(s) = spring {
+                        self.delta.x *= s.sideways;
+                        self.delta.z *= s.sideways;
+                        self.spring(&s);
+                        s.power
                     } else if bounce > 0.0 {
                         let part = movement.y / cur;
                         (part * pull - cur) * (1.0 + part * (0.98f32 as f64 - 1.0)) * bounce

@@ -3,7 +3,7 @@
 
 use super::types;
 use super::{Mob, ai};
-use crate::attach::{AnyKey, AttachData, AttachKey, Attachments};
+use crate::attach::{AnyKey, AttachData, AttachKey, Attachments, SyncHolder, SyncPlayer};
 use crate::attribute::{Attrs, SavedAttrs};
 use crate::vitals::Cause;
 use glam::DVec3;
@@ -227,8 +227,8 @@ impl Mob {
     }
 
     /// 模组要发给客户端的，写在 `out` 后面：先是实体类声明的字段，再是一个个要同步的附件（id、内容），各带长度。
-    /// 一样也没有时什么都不写。
-    pub fn mod_data(&self, out: &mut Vec<u8>) {
+    /// 一样也没有时什么都不写。`to` = 发给谁，处理器说不发给他的不写。
+    pub fn mod_data(&self, to: &SyncPlayer, out: &mut Vec<u8>) {
         let Some(e) = &self.ext else { return };
         let from = out.len();
         out.extend([0; 2]);
@@ -238,7 +238,7 @@ impl Mob {
         let n = (out.len() - from - 2).min(u16::MAX as usize);
         out.truncate(from + 2 + n);
         out[from..from + 2].copy_from_slice(&(n as u16).to_le_bytes());
-        e.attachments.synced(|id, v| {
+        e.attachments.sync_all(&SyncHolder::Mob(self), to, |id, v| {
             let id = id.to_string();
             // 太长的不发：都是几个数，长到这样是模组写错了
             if let (Ok(a), Ok(b)) = (u16::try_from(id.len()), u16::try_from(v.len())) {

@@ -5,7 +5,7 @@ use protocol::game::chat::{ClientboundPlayerInfoUpdate, ClientboundSystemChat, P
 use protocol::game::commands::{ClientboundCommandSuggestions, ClientboundCommands, CommandNode, CommandNodeStub, CommandSuggestion, ServerboundCommandSuggestion};
 use protocol::game::hud::{ClientboundClearTitles, ClientboundSetActionBarText, ClientboundSetSubtitleText, ClientboundSetTitleText, ClientboundSetTitlesAnimation};
 use protocol::game::login::{ClientCommandAction, ServerboundClientCommand};
-use protocol::game::player::ServerboundPlayerAbilities;
+use protocol::game::player::{PlayerCommandAction, ServerboundPlayerAbilities, ServerboundPlayerCommand};
 use game::Out;
 use protocol::{AnyPacket, Component, GameProfile, MAX_DEPTH, Received, Style};
 use sim::commands::Titled;
@@ -36,6 +36,8 @@ pub enum Request {
     Respawn,
     /// 自己开始飞、落下来。
     Fly(bool),
+    /// 床上点了起床。
+    GetUp,
 }
 
 impl Request {
@@ -49,6 +51,9 @@ impl Request {
             return (p.action == ClientCommandAction::PerformRespawn).then_some(Ok(Request::Respawn));
         } else if let Some(p) = packet.get::<ServerboundPlayerAbilities>() {
             return Some(Ok(Request::Fly(p.is_flying)));
+        } else if let Some(p) = packet.get::<ServerboundPlayerCommand>() {
+            // 别的几种归走路（`sync::walk`）
+            return (p.action == PlayerCommandAction::StopSleeping).then_some(Ok(Request::GetUp));
         } else {
             let p = packet.get::<ServerboundCommandSuggestion>()?;
             // 这个不查，同原版：它不会给别人看

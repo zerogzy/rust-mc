@@ -94,9 +94,6 @@ pub enum Kind {
     HoneyFall,
     HoneyLand,
     Nectar,
-    /// 锅里冒的热气；蹦床上的圈（平躺着），true = 大圈。
-    Steam,
-    Bounce(bool),
     /// 森罗汤锅冒的泡（StockpotParticle：5 帧、全亮、按汤底染色）。
     Stock,
     /// 森罗酒馆香薰：小的（IncenseParticle，几号香）、大的（0 松 1 银杏 2 猫薄荷 3 雪 4 蝴蝶 5 萤火 6 樱花）。
@@ -165,13 +162,12 @@ pub fn sprite_names() -> Vec<String> {
     let poplar = ["red", "orange", "yellow"].iter().flat_map(|c| (1..5).map(move |i| format!("particle/{c}_poplar_{i}"))).collect();
     let leaves = [seq("leaf", 12), seq("cherry", 12), seq("pale_oak", 12), poplar].concat();
     let incense = INCENSE.iter().map(|n| format!("tavern/particle/{n}")).collect();
-    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), seq("steam", 5), seq("bounce", 3), seq("super_bounce", 6), seq("stockpot", 5), incense, (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
+    [seq("generic", 8), seq("big_smoke", 12), seq("explosion", 16), one.into(), seq("splash", 4), seq("glitter", 8), leaves, seq("spark", 8), seq("stockpot", 5), incense, (0..7).map(|i| format!("ip/particle/flare_{i}")).collect()].concat()
 }
 
-/// 这一串粒子贴图放在哪（后三种是家具模组的）。
+/// 这一串粒子贴图放在哪。
 fn folder(n: &str) -> &'static str {
     match n {
-        "steam" | "bounce" | "super_bounce" => "furniture/particle",
         "stockpot" => "cookery/particle",
         _ => "particle",
     }
@@ -200,9 +196,6 @@ enum Art {
     Crit,
     Spark,
     Flash,
-    Steam,
-    Bounce,
-    SuperBounce,
     Stock,
     Vibration,
 }
@@ -210,7 +203,7 @@ enum Art {
 /// 按编号查贴图：下雨时一帧上万颗粒子，不能每颗都拼名字。
 static ART: PerLook<Vec<Option<(u32, [f32; 2])>>> = PerLook::new(|| {
     #[rustfmt::skip]
-    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "steam", "bounce", "super_bounce", "stockpot", "vibration"];
+    let names = ["generic", "big_smoke", "explosion", "splash", "glitter", "bubble", "note", "glint", "glow", "flame", "copper_fire_flame", "lava", "drip_hang", "drip_fall", "drip_land", "firefly", "heart", "critical_hit", "spark", "flash", "stockpot", "vibration"];
     let find = |n: String| SPRITES.get().and_then(|s| s.get(&n).copied());
     names.iter().flat_map(|n| (0..16).map(move |k| if k == 0 { find(format!("particle/{n}")).or_else(|| find(format!("{}/{n}_0", folder(n)))) } else { find(format!("{}/{n}_{k}", folder(n))) })).collect()
 });
@@ -245,7 +238,7 @@ impl Kind {
     }
     /// 不管碰撞（火苗贴着火把头，不能被挡住）。
     fn ghost(self) -> bool {
-        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under | Kind::Bounce(_) | Kind::Stock | Kind::Incense(_) | Kind::IncenseBig(2 | 4 | 5))
+        matches!(self, Kind::Vibration | Kind::Flame | Kind::SmallFlame | Kind::CopperFlame | Kind::EndRod | Kind::Mote | Kind::SporeAir | Kind::Under | Kind::Stock | Kind::Incense(_) | Kind::IncenseBig(2 | 4 | 5))
     }
 }
 
@@ -282,9 +275,6 @@ impl Particle {
             Kind::HoneyHang => (Art::DripHang, 0),
             Kind::HoneyFall | Kind::Nectar => (Art::DripFall, 0),
             Kind::HoneyLand => (Art::DripLand, 0),
-            Kind::Steam => (Art::Steam, 4 - at(5)),
-            Kind::Bounce(false) => (Art::Bounce, 2 - at(3)),
-            Kind::Bounce(true) => (Art::SuperBounce, 5 - at(6)),
             Kind::Stock => (Art::Stock, at(5)),
             Kind::Vibration => (Art::Vibration, 0),
             // 蝴蝶：每 5 刻换一帧翅膀
@@ -1034,8 +1024,6 @@ fn new_spark(r: &mut Rng, kind: Kind, pos: DVec3, v: DVec3, color: [f32; 3]) -> 
         }
         Kind::SporeAir => (p.delta, p.size, p.lifetime) = (DVec3::new(d.x * 0.1, -0.04, d.z * 0.1), quad * (r.f() * 0.6 + 0.6), 500 + (r.f() * 500.0) as u32),
         Kind::Under => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, quad * (r.f() * 0.6 + 0.2), life(r, 16.0)),
-        Kind::Steam => (p.delta, p.lifetime, p.bb_half) = (d.with_y(v.y), 30, 0.03),
-        Kind::Bounce(big) => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, if big { 0.75 } else { 0.55 }, if big { 6 } else { 3 }),
         Kind::Smoke => p.size = quad * 0.75,
         Kind::Star => (p.delta, p.size, p.lifetime, p.gravity, p.fade) = (v, quad * 0.75, 48 + (r.f() * 12.0) as u32, 0.1, color),
         Kind::Flash => (p.delta, p.size, p.lifetime) = (DVec3::ZERO, 7.1 * 0.5, 4),
@@ -1105,9 +1093,8 @@ impl World {
             };
             let (sin, cos) = (p.roll + p.spin * pt).sin_cos();
             let size = p.size_at(pt);
-            let face = if matches!(p.kind, Kind::Bounce(_)) { glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { cam_q };
-            let corner = |nx: f32, ny: f32| center + face * Vec3::new(nx * cos - ny * sin, nx * sin + ny * cos, 0.0) * size;
-            let n = (face * Vec3::Z).to_array();
+            let corner = |nx: f32, ny: f32| center + cam_q * Vec3::new(nx * cos - ny * sin, nx * sin + ny * cos, 0.0) * size;
+            let n = (cam_q * Vec3::Z).to_array();
             let flash = p.kind == Kind::Flash;
             let fade = if flash { Some((0.6 - (p.age as f32 + pt - 1.0) * 0.125).clamp(0.0, 1.0)) } else { p.alpha() };
             let col = [p.color[0], p.color[1], p.color[2], fade.unwrap_or(1.0)];
@@ -1125,13 +1112,13 @@ impl World {
 /// 一个掉落物的样子（ItemEntityRenderer.render）：origin = 实体所在位置（可以带缩放，物流管道里的东西按 0.75 画）。
 pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, spin: f32, l: [f32; 2]) {
     use glam::Mat4;
-    if crate::guns::view::is_solid(stack.id) {
-        let ground = crate::guns::view::display(stack.id, "ground", false);
+    if crate::modmodels::is_solid(stack.id) {
+        let ground = crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::Ground);
         let at = origin * Mat4::from_translation(Vec3::Y * (bob + 0.25 * ground.y_axis.length())) * Mat4::from_rotation_y(spin);
         let mut r = Rng::new(stack.id as u64 * 2_654_435_761 + 1);
         for k in 0..rendered_amount(stack.count) {
             let o = if k > 0 { Vec3::new(r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0) * 0.15 } else { Vec3::ZERO };
-            out.solids.push(blockitem::Solid { id: stack.id, tag: stack.tag, at: at * Mat4::from_translation(o) * ground, light: l });
+            out.solids.push(blockitem::Solid { stack, at: at * Mat4::from_translation(o) * ground, light: l });
         }
         return;
     }

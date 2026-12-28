@@ -52,8 +52,6 @@ pub enum Act {
     Chat,
     Command,
     SwapHands,
-    DrawBack,
-    DrawBelt,
     Drop,
     Hotbar1,
     Hotbar2,
@@ -69,12 +67,6 @@ pub enum Act {
     Occlusion,
     FreezeCull,
     ProjectorFlip,
-    Reload,
-    FireMode,
-    Inspect,
-    Attachments,
-    ScopeSwitch,
-    Interact,
     // 森罗烧烤
     KgRack,
 }
@@ -92,7 +84,6 @@ const MISC: &str = "key.category.minecraft.misc";
 const PLAY: &str = "key.category.minecraft.gameplay";
 const INV: &str = "key.category.minecraft.inventory";
 const DEBUG: &str = "key.category.minecraft.debug";
-const GUNS: &str = "枪械";
 const TALK: &str = "key.category.minecraft.multiplayer";
 
 const fn eff(act: Act, name: &'static str, category: &'static str, default: Bind) -> KeyDef {
@@ -128,8 +119,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Command, "key.command", TALK, KeyCode::Slash),
     k(Act::SwapHands, "key.swapOffhand", INV, KeyCode::KeyF),
     k(Act::Drop, "key.drop", INV, KeyCode::KeyQ),
-    k(Act::DrawBack, "拔出/收起背上的枪", INV, KeyCode::KeyH),
-    k(Act::DrawBelt, "拔出/收起腰上的枪", INV, KeyCode::KeyN),
     k(Act::Hotbar1, "key.hotbar.1", INV, KeyCode::Digit1),
     k(Act::Hotbar2, "key.hotbar.2", INV, KeyCode::Digit2),
     k(Act::Hotbar3, "key.hotbar.3", INV, KeyCode::Digit3),
@@ -144,12 +133,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::GameMode, "key.debug.switchGameMode", DEBUG, KeyCode::F4),
     k(Act::Occlusion, "开关遮挡剔除", DEBUG, KeyCode::F8),
     k(Act::FreezeCull, "冻结剔除相机", DEBUG, KeyCode::F9),
-    k(Act::Reload, "换弹", GUNS, KeyCode::KeyR),
-    k(Act::FireMode, "切换射击模式", GUNS, KeyCode::KeyB),
-    k(Act::Inspect, "检视", GUNS, KeyCode::KeyI),
-    k(Act::Attachments, "装配件", GUNS, KeyCode::KeyY),
-    k(Act::ScopeSwitch, "切换瞄具（瞄准时）", GUNS, KeyCode::KeyV),
-    k(Act::Interact, "拿着枪时对方块用东西", GUNS, KeyCode::KeyG),
     // RackKeyHandler.KEY：GLFW 280 = Caps Lock
     eff(Act::KgRack, "key.kaleidoscope_grilling.rack_swap", "key.categories.kaleidoscope_grilling", Bind::Key(KeyCode::CapsLock)),
 ];
@@ -162,12 +145,9 @@ pub fn keys() -> impl Iterator<Item = &'static KeyDef> {
 impl Act {
     /// 是哪个老模组的按键；原版的和本项目自己的是 None。
     fn owner(self) -> Option<&'static str> {
-        let category = self.def().category;
         Some(match self {
-            Act::DrawBack | Act::DrawBelt => "pointblank",
             Act::ProjectorFlip => "immersivepetroleum",
             Act::KgRack => "kaleidoscope_grilling",
-            _ if category == GUNS => "pointblank",
             _ => return None,
         })
     }
@@ -787,14 +767,13 @@ mod tests {
     #[test]
     fn keys_of_missing_mods_do_nothing() {
         let o = Options::default();
-        let (r, h) = (Bind::Key(KeyCode::KeyR), Bind::Key(KeyCode::KeyH));
-        assert_eq!(o.acts(r), [Act::Reload], "对照：都装着时 R 是换弹");
-        assert_eq!(o.acts(h), [Act::DrawBack]);
+        let caps = Bind::Key(KeyCode::CapsLock);
+        assert_eq!(o.acts(caps), [Act::KgRack], "对照：都装着时大写锁定是换架子");
         crate::testkit::in_child(concat!(module_path!(), "::keys_of_missing_mods_do_nothing"), || {
             world::old::choose(&[]).unwrap();
-            assert_eq!((o.acts(r), o.acts(h)), (vec![], vec![]));
+            assert_eq!(o.acts(caps), []);
             assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
-            assert!(keys().all(|k| k.category != GUNS && k.act != Act::DrawBack), "设置里也不列");
+            assert!(keys().all(|k| k.act != Act::KgRack), "设置里也不列");
         });
     }
 

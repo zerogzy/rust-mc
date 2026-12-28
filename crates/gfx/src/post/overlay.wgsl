@@ -91,8 +91,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             near = 0.25;
             far = 1.0;
         } else {
-            // FogRenderer：适应以后把水的颜色提亮到最亮的分量为 1
-            fog = mix(fog, fog / 0.2, info.y) * max(fract(info.z), 0.1);
+            // FogRenderer：靠近世界最低处先变暗，适应以后再把水的颜色提亮到最亮的分量为 1（全黑的不提）
+            let bright = (1.0 - frame.cam_pos.w) * (1.0 - frame.cam_pos.w);
+            fog = mix(fog * bright, select(vec3(0.0), fog / 0.2, bright > 0.0), info.y) * max(fract(info.z), 0.1);
         }
         if depth < 0.9 {
             c = mix(c, fog, clamp((d - near) / (far - near), 0.0, 1.0));

@@ -9,6 +9,7 @@ use crate::buf::CodecError;
 use crate::codec::{StreamCodec, of};
 use crate::info::{PacketChannel, PacketSpec, ProtocolInfoBuilder};
 use crate::uuid::Uuid;
+use world::id::Identifier;
 
 const ENTITY: PacketSpec = PacketSpec::on(PacketChannel::Entity);
 /// 移动、朝向、速度：丢了下一个会盖掉它。
@@ -354,6 +355,39 @@ game_packet! {
     }
 }
 
+/// 一种附件：名字，写出来的；None = 去掉了。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SyncedAttachment {
+    pub id: Identifier,
+    pub data: Option<Bytes>,
+}
+
+fn synced_attachment() -> impl StreamCodec<Value = SyncedAttachment> {
+    let data = std::sync::Arc::new(optional(DATA));
+    let read = data.clone();
+    of(
+        move |o, v: &SyncedAttachment| {
+            o.write_identifier(v.id)?;
+            data.encode(o, &v.data)
+        },
+        move |i| Ok(SyncedAttachment { id: i.read_identifier()?, data: read.decode(i)? }),
+    )
+}
+
+/// 一个包最多带几种附件。
+pub const MAX_ATTACHMENTS: usize = 1024;
+
+game_packet! {
+    /// 模组挂在玩家身上的数据附件。照 NeoForge `SyncAttachmentsPayload`，目标只有实体，类型写名字。
+    "neoforge:sync_attachments" ClientboundSyncAttachments {
+        entity_id: i32 = VAR_INT,
+        /// 换了一副身体（重生）：先把旧的全丢掉。
+        fresh: bool = BOOL,
+        attachments: Vec<SyncedAttachment> = list_max(synced_attachment(), MAX_ATTACHMENTS),
+    }
+    size(p) { 8 + p.attachments.iter().map(|a| 64 + a.data.as_ref().map_or(0, |d| d.len())).sum::<usize>() }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundAddEntity>(ENTITY)
         .add::<ClientboundMobTick>(ENTITY)
@@ -376,6 +410,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundTakeItemEntity>(ENTITY)
         .add::<ClientboundUpdateMobEffect>(ENTITY)
         .add::<ClientboundRemoveMobEffect>(ENTITY)
+        .add::<ClientboundSyncAttachments>(ENTITY)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -399,6 +434,14 @@ pub(super) fn samples() -> Vec<Sample> {
         }),
         s2c(ClientboundRemoveEntities { entity_ids: vec![1, -1, i32::MAX, i32::MIN] }),
         s2c(ClientboundRemoveEntities { entity_ids: vec![] }),
+        s2c(ClientboundSyncAttachments {
+            entity_id: 3,
+            fresh: true,
+            attachments: vec![
+                SyncedAttachment { id: Identifier::parse("rmc_test:a").unwrap(), data: Some(vec![0, 255, 7].into()) },
+                SyncedAttachment { id: Identifier::parse("rmc_test:b").unwrap(), data: None },
+            ],
+        }),
         s2c(ClientboundMobTick { tick: u32::MAX }),
         s2c(ClientboundMoveEntityPos { entity_id: 9, delta: [-7.99, 0.000244140625, 8.0], on_ground: true }),
         s2c(ClientboundMoveEntityPosRot {

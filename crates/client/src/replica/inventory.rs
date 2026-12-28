@@ -77,12 +77,8 @@ impl Items {
             self.pages.push(Menu::Sign(p.pos.into(), p.slot == SignTextSlot::Back));
         } else if let Some(p) = p.get::<ClientboundOpenPage>() {
             let of = match p.page {
-                PageKind::Paint => Menu::Paint,
-                PageKind::Name => Menu::Name,
                 PageKind::Text => Menu::Text,
                 PageKind::Config => Menu::Config,
-                PageKind::Print => Menu::Print,
-                PageKind::Computer => Menu::Computer,
             };
             self.pages.push(of(p.pos.into()));
         } else if let Some(p) = p.get::<ClientboundOpenCc>() {

@@ -390,6 +390,7 @@ fn earth_saves_have_no_generator() {
     let mut g = Rig::new("generator-none");
     g.create(&new_world(preset, earth.clone()));
     assert_eq!(g.preset(), preset, "前提：打开的是选的预设");
+    assert!(!g.opened().camera.game.lv.flat, "不是超平坦，天空和雾照普通世界的地平线算");
     g.close();
     let v = g.saved();
     assert!(v.get("generator").is_none(), "{preset} 的存档里不该有 generator：{}", v["generator"]);
@@ -410,6 +411,7 @@ fn flat_saves_keep_their_layers() {
 
     g.reopen();
     assert_eq!(g.preset(), "minecraft:flat", "再打开的预设");
+    assert!(g.opened().camera.game.lv.flat, "是超平坦，天空和雾照世界最低处算");
     assert_eq!(g.height(), (-64, 384), "再打开的最低高度和总高");
     g.load((0, 0), &[(0, 0)]);
     for (y, name) in [(-64, "minecraft:bedrock"), (-61, "minecraft:grass_block"), (-60, "minecraft:air")] {

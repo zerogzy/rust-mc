@@ -289,7 +289,10 @@ impl Multiplayer {
         match &mut self.link {
             Link::Connecting(c, step) => match c.poll() {
                 Progress::Going(s) => *step = s,
-                Progress::Joined(s) => self.link = Link::Joined(s),
+                Progress::Joined(mut s) => {
+                    s.replica.entities.people.hooks = self.mods.clone();
+                    self.link = Link::Joined(s);
+                }
                 Progress::Failed(f) => self.link = Link::Failed(f),
             },
             Link::Joined(s) => {

@@ -17,10 +17,10 @@
 //! 「现在重新导出的」里事件和处理器用的来自 `sim::hooks`；注册内容的来自 `sim::hooks`、`sim::behavior`、`world::blocks`；后面这些来自 `sim` 和 `world`。
 
 pub use sim::hooks::{
-    Actor, AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, LevelLoad, LevelSave, LevelUnload, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
+    Actor, AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, LevelLoad, LevelSave, LevelUnload, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     build, build_all,
 };
-pub use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
+pub use sim::behavior::{BlockBehaviour, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
 pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property, Push, SoundType, Support};
 
@@ -73,6 +73,7 @@ pub use sim::hooks::{BlockSnapshot, Hands};
 pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
 // effortless-mod：模组自己做一批改动（design.md D4）
 pub use sim::hooks::{EditCx, PlayerItems};
+pub use sim::hooks::{LevelTick, MobsCx};
 /// 在 [`Cmd::Edit`]、每刻事件的预演里照玩家的样子选点、放、挖、用方块用得着的（effortless-mod design.md D4）：
 /// 模块的分法照引擎里的，用的时候 `use modapi::building::{sim, world}`。
 pub mod building {
@@ -82,10 +83,10 @@ pub mod building {
             pub use sim::collide::{pick_block, pick_fluid};
         }
         pub mod item {
-            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, weapon};
+            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
         }
         pub mod level {
-            pub use sim::level::Event;
+            pub use sim::level::{Event, slot_count};
         }
         pub mod place {
             pub use sim::place::{Edits, Use, dir_of};
@@ -119,12 +120,26 @@ pub mod building {
         }
     }
 }
+/// 自己算命中用得着的（pointblank-mod）：射线、碰撞箱、生物、能写的世界。用在 [`Cmd::EditMobs`]、每刻末尾的 [`LevelTick`] 里。
+pub mod combat {
+    pub use sim::Aabb;
+    pub use sim::collide::{BlockHit, Blocks, cast};
+    pub use sim::fluid::{fluid_of, height as fluid_height};
+    pub use sim::hooks::Players;
+    pub use sim::mob::{Mobs, is_player};
+    pub use sim::place::Edits;
+}
 /// 地图物品的图（`MapItemSavedData`）。
 pub use sim::level::BlockEntity;
 /// 这个状态带不带方块实体（`BlockState.hasBlockEntity`）。
 pub use sim::level::has_entity_at as has_block_entity;
-/// 引擎里自带的家具一件占两格的（浴缸、冰箱），整格拿走会剩下一半。家具搬成模组以后删。
-pub use sim::furniture::shape::many as is_multi_block;
+/// 方向的编号和算法（`Direction`）：0..6 是东、西、上、下、南、北。
+pub mod dir {
+    pub use sim::place::{DOWN, E, N, S, UP, W, ccw, cw, dir_named, dir_of, facing_of, from_yaw, vec};
+    pub use world::blocks::{DIR_NAMES, opposite};
+    /// 按 `facing`、`axis`、四面的属性顺时针转几个 90°，方块自己的 `rotate` 用得着时调它。
+    pub use world::turn::rotate_state as turn_state;
+}
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
 pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
 pub use sim::hooks::ExplosionInteraction;
@@ -132,7 +147,7 @@ pub use sim::particle::{ParticleCmd, ParticleType};
 // mod-menus：菜单类型（design.md D1）
 pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
-pub use sim::block_entity::{BlockEntityData, Tag, TickerFn};
+pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;

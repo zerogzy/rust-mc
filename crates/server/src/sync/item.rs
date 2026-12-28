@@ -1,6 +1,7 @@
 //! 掉落物、飞着的东西（蛋、土块）。照 `ServerEntity`、`ItemEntity`（openspec 变更 entity-sync D5）。
 
 use super::entity::{Class, Track, remove, wire};
+use super::flight::{self, Fly, Told};
 use super::interest::{self, Interest};
 use crate::stack;
 use game::Game;
@@ -13,13 +14,17 @@ use sim::level::Level;
 use sim::mob::{PLAYER, Shot};
 use std::collections::HashMap;
 
-/// 掉落物的几项状态：是什么；出现了多少刻（上下浮动、转圈用）；这一刻没走（停着、还没加载）。
+/// 掉落物的几项状态：是什么；出现了多少刻（上下浮动、转圈用）；这一刻没走（停着、还没加载）；速度，有这一项的客户端自己走
+/// （`flight::put`）。
 pub const STACK: u8 = 0;
 pub const AGE: u8 = 1;
 pub const HALTED: u8 = 2;
+pub const MOTION: u8 = 3;
 
 /// [`Class::Shot`] 里哪一种（`add_entity` 的 `ty`）。
 pub const SHOT: u32 = 0;
+/// 蛋和土块的状态只有速度。
+pub const SHOT_MOTION: u8 = 0;
 
 pub(super) fn put_stack(s: &Stack, lv: &Level) -> DataValue {
     DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
@@ -44,6 +49,7 @@ pub fn read_int(v: &DataValue) -> Result<u32, CodecError> {
 
 struct Entry {
     at: Track,
+    told: Told,
     stack: Stack,
     /// 他那边数到几了。
     age: u32,
@@ -58,7 +64,7 @@ struct Entry {
 #[derive(Default)]
 pub struct Seen {
     drops: HashMap<i32, Entry>,
-    shots: HashMap<i32, (Track, u32)>,
+    shots: HashMap<i32, (Track, Told, u32)>,
     stamp: u32,
 }
 
@@ -68,36 +74,41 @@ impl Seen {
             e.age += !e.halted as u32;
             e.at.since += 1;
         }
-        self.shots.values_mut().for_each(|(at, _)| at.since += 1);
+        self.shots.values_mut().for_each(|(at, ..)| at.since += 1);
     }
 
     pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for d in game.drops.list.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
-            self.item(d, &game.lv, to, ticked);
+            self.item(d, &game.lv, to, ticked, near);
         }
         for s in game.mobs.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
-            self.shot(s, to);
+            self.shot(s, to, near);
         }
         let mut gone: Vec<i32> = self.drops.extract_if(|_, e| e.stamp != stamp).filter(|(_, e)| !e.taken).map(|(id, _)| id).collect();
-        gone.extend(self.shots.extract_if(|_, e| e.1 != stamp).map(|(id, _)| id));
+        gone.extend(self.shots.extract_if(|_, e| e.2 != stamp).map(|(id, _)| id));
         remove(gone, to);
     }
 
-    fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool) {
+    fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         let id = wire(Class::Drop, d.id);
         let mut changed = Vec::new();
+        let (m, flies) = (d.motion(), near.flight().map(|f| f.drop(d)));
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
             changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
-            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
+            changed.extend(flies.map(|_| flight::put(MOTION, &m)));
+            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
         e.stamp = self.stamp;
         if e.taken {
             return;
         }
-        e.at.follow(id, d.pos, [0.0; 2], d.on_ground, interest::EACH, to);
+        match flies {
+            Some(kicks) => e.told.follow(&mut e.at, id, &m, kicks, MOTION, to),
+            None => _ = e.at.follow(id, d.pos, [0.0; 2], d.on_ground, interest::EACH, to),
+        }
         if d.picked.is_some() {
             e.taken = true;
             if !changed.is_empty() {
@@ -127,14 +138,21 @@ impl Seen {
         }
     }
 
-    fn shot(&mut self, s: &Shot, to: &ConnectionHandle) {
+    fn shot(&mut self, s: &Shot, to: &ConnectionHandle, near: &Interest) {
         let id = wire(Class::Shot, s.id);
-        let e = self.shots.entry(id).or_insert_with(|| {
+        let (m, flies) = (s.motion(), near.flight().map(|f| f.shot(s)));
+        let (at, told, stamp) = self.shots.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, SHOT, s.pos.to_array(), s.item as i32));
-            (Track::new(s.pos, [0.0; 2], false), 0)
+            if flies.is_some() {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![flight::put(SHOT_MOTION, &m)] });
+            }
+            (Track::new(s.pos, [0.0; 2], false), Told::new(&m, flies.flatten()), 0)
         });
-        e.0.follow(id, s.pos, [0.0; 2], false, interest::EACH, to);
-        e.1 = self.stamp;
+        match flies {
+            Some(kicks) => told.follow(at, id, &m, kicks, SHOT_MOTION, to),
+            None => _ = at.follow(id, s.pos, [0.0; 2], false, interest::EACH, to),
+        }
+        *stamp = self.stamp;
     }
 }
 

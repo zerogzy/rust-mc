@@ -9,7 +9,7 @@ use winit::keyboard::KeyCode;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::{stack_lines, tooltip};
-use crate::guns::ui::Out;
+use crate::page::Out;
 use crate::home::Do;
 use crate::inventory::{Inventory, Slot, Stack};
 
@@ -101,8 +101,8 @@ impl Shortcut {
         }
     }
 
-    pub fn input(&mut self, g: &Gui, e: crate::guns::ui::In, out: &mut Vec<Out>) {
-        use crate::guns::ui::In;
+    pub fn input(&mut self, g: &Gui, e: crate::page::In, out: &mut Vec<Out>) {
+        use crate::page::In;
         self.hover(g);
         match e {
             In::Down(0, _) => {

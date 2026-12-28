@@ -51,7 +51,7 @@ impl Packs {
     }
 
     /// `vanilla` 包启用时的官方 jar。
-    pub(super) fn jar(&self) -> Option<&Path> {
+    pub fn jar(&self) -> Option<&Path> {
         self.jar.as_deref().filter(|_| self.is_enabled(VANILLA))
     }
 

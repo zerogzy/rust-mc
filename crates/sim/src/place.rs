@@ -228,6 +228,19 @@ impl View for Edits<'_> {
     }
 }
 
+/// 从座位上下来站哪：前、右、左、后，哪边有地方站就去哪。
+pub fn stand_up(get: &dyn Fn(IVec3) -> BlockId, seat: IVec3, f: usize, fits: &dyn Fn(DVec3) -> bool) -> Option<DVec3> {
+    for d in [f, cw(f), ccw(f), opposite(f)] {
+        let q = seat + vec(d);
+        let floor = reg().collision(get(q)).iter().map(|b| b[4]).fold(0.0f32, f32::max) as f64;
+        let v = q.as_dvec3() + DVec3::new(0.5, floor, 0.5);
+        if floor < 1.0 && fits(v) {
+            return Some(v + DVec3::Y * 0.01);
+        }
+    }
+    None
+}
+
 pub(crate) fn is(id: BlockId, class: &str) -> bool {
     reg().block(id).is(class)
 }
@@ -822,9 +835,6 @@ impl<'a> Edits<'a> {
     // ---------------- 站不站得住（canSurvive） ----------------
 
     pub fn survives(&self, id: BlockId, p: IVec3) -> bool {
-        if crate::furniture::shape::form(id) != crate::furniture::shape::Form::None {
-            return self.home_survives(id, p);
-        }
         let r = reg();
         let b = r.block(id);
         let below = p + vec(DOWN);
@@ -1003,9 +1013,6 @@ impl<'a> Edits<'a> {
 
     /// 原版和老模块的 [`Self::update_shape`]；模组子类的 `super.updateShape` 也走这里。
     pub(crate) fn vanilla_shape(&self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if let Some(s) = self.home_shape(id, p, d, n) {
-            return s;
-        }
         if let Some(s) = self.fd_shape(id, p, d, n) {
             return s;
         }
@@ -1235,9 +1242,6 @@ impl<'a> Edits<'a> {
         // 放在水源里：能含水的就含水
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
-        if let Some(s) = self.home_placement(id, c) {
-            return s;
-        }
         if let Some(s) = self.fd_placement(id, c) {
             return s;
         }
@@ -1271,7 +1275,7 @@ impl<'a> Edits<'a> {
                     face(id, front)
                 }
                 "AbstractFurnaceBlock" | "CarvedPumpkinBlock" | "ChiseledBookShelfBlock" | "CopperGolemStatueBlock" | "DiodeBlock" | "EnderChestBlock" | "GlazedTerracottaBlock"
-                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" | "PrinterBlock" | "WorkstationBlock" => face(id, back),
+                | "ShelfBlock" | "StonecutterBlock" | "VaultBlock" | "BeehiveBlock" => face(id, back),
                 "SkullBlock" => with(id, "rotation", segment(c.u.yaw)),
                 "WallSkullBlock" => {
                     let d = look.iter().copied().find(|&d| horizontal(d) && !self.replaceable(self.get(p + vec(d)), c))?;
@@ -1673,8 +1677,6 @@ impl<'a> Edits<'a> {
             self.post_placed(p, state);
         } else if crate::level::kind(state) == crate::level::Kind::Mod {
             self.mod_placed_by(p);
-        } else {
-            self.home_rest(p, state);
         }
         // 原版类的子类重写了 setPlacedBy：原版那一份（门的上半……）上面已经做了，再调它的
         if crate::behavior::overridden(state, crate::behavior::over::PLACED_BY) {
@@ -2103,9 +2105,6 @@ mod tests {
                         for q in [[1, y, 0], [0, y - 1, 1]] {
                             s.0.insert(IVec3::from(q), water);
                         }
-                    }
-                    if name == "frying_pan" {
-                        s.0.insert(IVec3::new(0, y, 0), r.default_of("light_stove").unwrap());
                     }
                     if ["lily_pad", "frogspawn"].contains(&name) {
                         s.0.insert(IVec3::new(0, y, 0), water);
