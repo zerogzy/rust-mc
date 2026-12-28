@@ -10,6 +10,8 @@
 - [x] 1.4 README、`docs/总纲/计划.md` 和注释里写游戏内登录、`account.json` 的地方跟着改。
 - [x] 1.5 对照原版 `Main`、`User`、`Minecraft.getGameProfile`、`authenticateServer` 逐个分支看一遍，记进 `review.md`。
 
+- [x] 1.6 名字可以有中文（design.md D5）：`protocol`、命令读名字的地方、账号服务器的默认规则和网页文字。场景测试在 `protocol_session`、`scenario_launch_account`、账号服务器的 `players.rs`；总验收的 `account` 一轮里一个人叫小明。验证：`protocol`、`account_server`、`sim`、`game`、`client`、`server` 的测试。
+
 ## 2. 总验收加一轮账号
 
 - [ ] 2.1 `net_acceptance account`：专用服务器带着账号服务器，用参数起真的客户端，核对名字和 UUID、令牌失效的和没有账号的进不来。验证：release 跑这一轮，不对的 0 处。
