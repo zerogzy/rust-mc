@@ -355,7 +355,7 @@ impl Edits<'_> {
         self.mb_prepare(m, k);
         let held = h.held.map(|s| s.name()).unwrap_or("");
         // RedstoneControl.click
-        if held == "screwdriver" && k.rs_ports().contains(&here) {
+        if held == "ie_screwdriver" && k.rs_ports().contains(&here) {
             let t = self.tech(m);
             t.v[7] ^= 1;
             let inv = t.v[7] != 0;

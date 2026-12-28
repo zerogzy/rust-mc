@@ -305,8 +305,9 @@ fn 源码里没有() {
     }
     for (name, text) in sources![
         "live.rs", "ambient.rs", "ieanim.rs", "iedyn.rs", "mekdyn.rs", "ieoverlay.rs", "modblockentity.rs", "mobs.rs",
-        "home/draw.rs", "home/mod.rs", "home/iecfg.rs", "home/mif.rs", "home/text.rs", "home/page.rs",
-        "../../../mods/refurbished_furniture/src/client/draw.rs", "../../../mods/refurbished_furniture/src/client/wires.rs", "../../../mods/refurbished_furniture/src/client/computer.rs"
+        "home/draw.rs", "home/mod.rs", "home/iecfg.rs", "home/mif.rs", "home/page.rs",
+        "../../../mods/refurbished_furniture/src/client/draw.rs", "../../../mods/refurbished_furniture/src/client/wires.rs", "../../../mods/refurbished_furniture/src/client/computer.rs",
+        "../../../mods/kaleidoscope_tavern/src/client/draw.rs"
     ] {
         for (i, line) in text.lines().enumerate() {
             assert!(!line.contains("lv.entities") && !line.contains("lv.home_at") && !line.contains("lv.wired("), "{name}:{}：{line}", i + 1);

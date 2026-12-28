@@ -213,7 +213,8 @@ fn from_json(mut j: Value) -> Rules {
     let mut fuel: HashMap<BlockId, u16> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
     // 模组物品自己带的燃烧刻数（ItemProps::cooking_fuel，mod-item-actions design.md D6）
     fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i.fuel)));
-    let compost = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    let mut compost: HashMap<BlockId, u8> = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
+    compost.extend(r.items.iter().filter(|i| i.compost > 0).map(|i| (i.id, i.compost)));
     let loot = match j["loot"].take() {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),

@@ -28,21 +28,17 @@ pub fn block_hand(out: &mut Verts, id: BlockId, m: Mat4, to_world: &Mat4, light:
     }
 }
 
-/// 森罗酒馆扔出去的瓶子：燃烧瓶是缩一半、边飞边翻的方块（ThrownMolotovRenderer）；酒是朝着相机的物品（ThrownItemRenderer）。
+/// 扔出去的物品：朝着相机（ThrownItemRenderer）；模组登记过的自己画。
 pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    let own = modapi::client::thrown::ThrownRenderers::of(&lv.hooks);
     for t in &lv.thrown {
         let pos = t.old.lerp(t.pos, pt as f64);
         let (s, b) = light(pos.x.floor() as i32, pos.y.floor() as i32, pos.z.floor() as i32);
         let lit = [s as f32 / 15.0, b as f32 / 15.0];
         let at = Mat4::from_translation((pos - cam).as_vec3());
-        if t.molotov() {
-            let r = (t.life as f32 + pt) * 20.0;
-            let m = at
-                * Mat4::from_scale(Vec3::splat(0.5))
-                * Mat4::from_rotation_y(r.to_radians())
-                * Mat4::from_rotation_x((r * 0.7).to_radians())
-                * Mat4::from_translation(Vec3::splat(-0.5));
-            block(out, t.item.id, IVec3::ZERO, m, lit, 0.0);
+        if let Some(f) = own.and_then(|o| o.get(t.item.name())) {
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item, age: t.life as f32 + pt, pose: at, light: lit };
+            f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos: cam }, &ctx);
             continue;
         }
         let Some(look) = blockitem::paint_stack(&t.item, false, blockitem::At::Ground) else { continue };
@@ -126,72 +122,6 @@ fn text(out: &mut Verts, gui: &mut Gui, s: &Sign, side: usize, m: Mat4, step: f3
     }
 }
 
-/// 森罗酒馆 TextBlockEntityRender.doTextRender：按宽度折行、按对齐放，染料色压暗 0.6；发光的用原色，黑字或 16 格内描边、全亮。
-/// m 已经缩放好（字的一个像素）。bold = 立牌的粗体（多描一遍往右 1 像素，每个字宽 +1）。
-fn board_text(out: &mut Verts, gui: &mut Gui, s: &Sign, m: Mat4, max_w: f32, max_lines: usize, line_h: f32, bold: bool, light: [f32; 2], near: bool) {
-    let (text, align) = sim::food::kt::text_of(s);
-    if text.trim().is_empty() {
-        return;
-    }
-    const TEXT: [u32; 16] = [16777215, 16738335, 16711935, 10141901, 16776960, 12582656, 16738740, 8421504, 13882323, 65535, 10494192, 255, 9127187, 65280, 16711680, 0];
-    let c = TEXT[s.color[0] as usize & 15];
-    let glow = s.glow[0];
-    let dark = if c == 0 && glow { 0xFFF0_EBCC } else { [16, 8, 0].iter().fold(0xFF00_0000, |a, k| a | (((c >> k & 255) as f64 * 0.6) as u32) << k) };
-    let (color, outline, light) = if glow { (0xFF00_0000 | c, (c == 0 || near).then_some(dark), [1.0, 1.0]) } else { (dark, None, light) };
-    let width = |g: &mut Gui, t: &str| g.text_width(t) + if bold { t.chars().count() as f32 } else { 0.0 };
-    // Font.split：回车分段，超宽按词（没有空格就按字）折
-    let mut lines = Vec::new();
-    for para in text.split('\n') {
-        let mut line = String::new();
-        for ch in para.chars() {
-            line.push(ch);
-            if width(gui, &line) > max_w && line.chars().count() > 1 {
-                let cut = match line.rfind(' ') {
-                    Some(i) if i > 0 && ch != ' ' => i + 1,
-                    _ => line.len() - ch.len_utf8(),
-                };
-                let rest = line[cut..].to_string();
-                line.truncate(cut);
-                lines.push(std::mem::replace(&mut line, rest));
-            }
-        }
-        lines.push(line);
-    }
-    let normal = m.transform_vector3(Vec3::Z).normalize_or_zero().to_array();
-    for (i, line) in lines.iter().take(max_lines).enumerate() {
-        let w = width(gui, line);
-        let x = match align {
-            0 => -max_w / 2.0,
-            2 => max_w / 2.0 - w,
-            _ => -w / 2.0,
-        };
-        let y = i as f32 * line_h - 19.0;
-        let mut cv = canvas::Canvas::new(1.0, gui.atlas.white);
-        let mut lift = Vec::new();
-        if let Some(o) = outline {
-            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-                gui.text(&mut cv, line, x + dx as f32, y + dy as f32, o, false);
-            }
-        }
-        lift.resize(cv.verts.len(), 0.0f32);
-        gui.text(&mut cv, line, x, y, color, false);
-        if bold {
-            gui.text(&mut cv, line, x + 1.0, y, color, false);
-        }
-        lift.resize(cv.verts.len(), 0.3);
-        for (v, z) in cv.verts.iter().zip(lift) {
-            out.solid.push(gfx::EntityVertex {
-                pos: m.transform_point3(Vec3::new(v.pos[0], v.pos[1], z)).to_array(),
-                uv: [v.uv[0] / gfx::ATLAS[0] as f32, v.uv[1] / gfx::ATLAS[1] as f32],
-                normal,
-                color: v.color,
-                light,
-                info: [3, 0, 2, 0],
-            });
-        }
-    }
-}
-
 /// `seen` = 副本里的方块实体；别的（下落的方块、活塞、时间）还从 `lv` 读。
 pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lids::Lids, flushed: &[crate::flushed::Flushed], gui: &mut Gui, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, seat: Option<(IVec3, f32)>, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     let l = |p: DVec3| {
@@ -210,7 +140,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
         }
         let id = get(p);
         // 空的方块实体不用画；冷切火腿、石磨没装东西也要画模型
-        if !full && be.home.is_none() && be.items.iter().all(|s| s.is_none()) && !matches!(kind(id), Kind::KcBite9 | Kind::KcMill | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe) && !(matches!(kind(id), Kind::KgVat | Kind::KtTub) && be.data[0] > 0) && !matches!(kind(id), Kind::KtBarrel | Kind::KtSignature | Kind::KtShaker | Kind::KtStool | Kind::KtChalk | Kind::IeMultiblock | Kind::Tech) {
+        if !full && be.home.is_none() && be.items.iter().all(|s| s.is_none()) && !matches!(kind(id), Kind::KcBite9 | Kind::KcMill | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe) && !(kind(id) == Kind::KgVat && be.data[0] > 0) && !matches!(kind(id), Kind::IeMultiblock | Kind::Tech) {
             continue;
         }
         let base = place(p.as_dvec3());
@@ -589,210 +519,6 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 };
                 let lit = if t == 4 { [1.0, 1.0] } else { l(c) };
                 blockitem::emit_tinted(out, look, &(base * shift(0.0, y, 0.0)), lit, tint);
-            }
-            // 森罗酒馆 BarrelBlockEntityRender：本体（开盖 / 合盖），开着才看得见液面和漂着的料
-            Kind::KtBarrel if reg().is(id, "layer", "floor") && reg().is(id, "index", "4") => {
-                let lit = l(c);
-                let v = sim::food::kt::barrel_of(be.data, be.total);
-                let f2d = match reg().get(id, "facing") {
-                    Some("west") => 1.0,
-                    Some("north") => 2.0,
-                    Some("east") => 3.0,
-                    _ => 0.0,
-                };
-                if let (Some(m), Some(t)) = (crate::boxes::model("BarrelModel"), crate::boxes::texture("kt_barrel")) {
-                    let at = base * shift(0.5, 1.5, 0.5) * Mat4::from_rotation_z(-180f32.to_radians()) * turn(-(180.0 - f2d * 90.0));
-                    let hide = |n: &str| if v.open { n == "close" } else { n == "open" };
-                    m.emit(&mut out.solid, at, t, lit, &|_| None, &hide);
-                }
-                if !v.open {
-                    continue;
-                }
-                if v.fluid > 0
-                    && let Some(look) = sim::food::kt::fluid_model(v.kind, 16).and_then(|n| world::food::model_alt(&n)).and_then(|a| visuals().alts.get(a))
-                {
-                    let y = 2.0 + v.fluid as f32 / 4000.0 * 0.65;
-                    blockitem::emit_tinted(out, look, &(base * shift(0.0, y, 0.0)), lit, if v.kind == 1 { 0x3F76E4 } else { 0xFF_FFFF });
-                }
-                let time = lv.time as f32 + pt;
-                let seed = block_long(p);
-                let mut g = 0i32;
-                for (index, s) in be.items.iter().take(4).enumerate() {
-                    let Some(s) = s else { continue };
-                    let Some(look) = blockitem::paint(s.id, s.tag, false) else { continue };
-                    let index = index as i32;
-                    for _ in 0..s.count / 2 + 1 {
-                        let x = stable_random(seed, g, index + 1) * 0.4;
-                        let z = stable_random(seed, g, index + 2) * 0.4;
-                        let y = (g / 4) as f32 * 0.025 + stable_random(seed, g, index + 3) * 0.05 + (time / 10.0 + g as f32).sin() * 0.02;
-                        let (yr, zr) = (stable_random(seed, g, index + 4) * 5.0, stable_random(seed, g, index + 5) * 360.0);
-                        let m = base
-                            * shift(0.5 + x, 2.7 + y, 0.5 + z)
-                            * Mat4::from_scale(Vec3::splat(0.5))
-                            * Mat4::from_rotation_x(-90f32.to_radians())
-                            * turn(-yr)
-                            * Mat4::from_rotation_z(-zr.to_radians())
-                            * blockitem::display(&look.fixed, false);
-                        blockitem::emit_paint(out, &look, &m, &Mat4::IDENTITY, lit, false);
-                        g += 1;
-                    }
-                }
-            }
-            // 森罗酒馆 BarStoolBlockEntityRender：凳面跟着坐在上面的人的身体转，没人就照朝向
-            Kind::KtStool => {
-                let color = reg().block(id).name.strip_suffix("_bar_stool").unwrap_or("white");
-                let (Some(m), Some(t)) = (crate::boxes::model("BarStoolBodyModel"), crate::boxes::texture(&format!("kt_bar_stool_{color}"))) else { continue };
-                let rot = match seat {
-                    Some((q, yaw)) if q == p => yaw,
-                    _ => facing_deg(id),
-                };
-                let at = base * shift(0.5, 1.5, 0.5) * Mat4::from_rotation_z(-180f32.to_radians()) * Mat4::from_rotation_y(-(180.0 - rot).to_radians());
-                m.emit(&mut out.solid, at, t, l(c), &|_| None, &|_| false);
-            }
-            // 森罗酒馆 ChalkboardBlockEntityRender：小的 1×2 / 大的 3×2 盒子模型，字贴在板面上
-            Kind::KtChalk => {
-                let large = reg().is(id, "position", "middle");
-                let (model, tex) = if large { ("LargeChalkboardModel", "kt_large_chalkboard") } else { ("SmallChalkboardModel", "kt_small_chalkboard") };
-                let f2d = facing_deg(id) / 90.0;
-                if let (Some(m), Some(t)) = (crate::boxes::model(model), crate::boxes::texture(tex)) {
-                    let at = base * shift(0.5, 1.5, 0.5) * Mat4::from_rotation_z(-180f32.to_radians()) * Mat4::from_rotation_y(-(180.0 - f2d * 90.0).to_radians());
-                    m.emit(&mut out.solid, at, t, l(c), &|_| None, &|_| false);
-                }
-                let Some(s) = &be.sign else { continue };
-                if far > 48.0 * 48.0 {
-                    continue;
-                }
-                let (x, z) = match reg().get(id, "facing") {
-                    Some("east") => (0.08, 0.5),
-                    Some("west") => (0.92, 0.5),
-                    Some("south") => (0.5, 0.08),
-                    _ => (0.5, 0.92),
-                };
-                let k = 0.012;
-                let m = base * shift(x, 1.535, z) * Mat4::from_rotation_y(-(f2d * 90.0).to_radians()) * Mat4::from_scale(Vec3::new(k, -k, k));
-                board_text(out, gui, s, m, if large { 232.0 } else { 63.0 }, 11, 12.0, false, l(c), far < 256.0);
-            }
-            // 森罗酒馆 SandwichBlockEntityRender：立牌本身是方块模型，这里只画字（粗体，顺着板面斜 22.5°）
-            Kind::KtSandwich => {
-                let Some(s) = &be.sign else { continue };
-                if far > 48.0 * 48.0 {
-                    continue;
-                }
-                let angle = reg().get(id, "rotation").and_then(|r| r.parse::<f32>().ok()).unwrap_or(0.0) * 22.5 + 180.0;
-                let r = angle.to_radians();
-                let (xo, zo) = (-r.sin() * 0.06, r.cos() * 0.06);
-                let tilt = Mat4::from_axis_angle(Vec3::new(-r.cos(), 0.0, -r.sin()), 22.5f32.to_radians());
-                let k = 0.01;
-                let m = base * shift(0.5 + xo, 1.06, 0.5 + zo) * tilt * Mat4::from_rotation_y(-angle.to_radians()) * Mat4::from_scale(Vec3::new(k, -k, k));
-                board_text(out, gui, s, m, 55.0, 8, 10.0, true, l(c), far < 256.0);
-            }
-            // 森罗酒馆 SignatureCocktailColor.Block：方块本身不画，这里按调出来的颜色画（照方块状态转朝向）
-            Kind::KtSignature => {
-                let Some(look) = world::food::model_alt("tavern/block/mixology/signature_cocktail").and_then(|a| visuals().alts.get(a)) else { continue };
-                let packs = crate::gui::PACKS.read().unwrap();
-                let col = if be.items.iter().any(|s| s.is_some()) { sim::food::kt::signature(&be.items).1 } else { sim::food::kt::signature_color(&packs, 0) };
-                let y = match reg().get(id, "facing") {
-                    Some("east") => 90.0,
-                    Some("south") => 180.0,
-                    Some("west") => 270.0,
-                    _ => 0.0,
-                };
-                let m = base * shift(0.5, 0.0, 0.5) * turn(-y) * shift(-0.5, 0.0, -0.5);
-                blockitem::emit_colored(out, look, &m, l(c), [col, col]);
-            }
-            // 森罗酒馆 ShakerBlockEntityRender：盒子模型，放料时晃一下（ShakerAnimation.PUT，开始的刻记在 data 0/1）
-            Kind::KtShaker => {
-                let (Some(m), Some(t)) = (crate::boxes::model("ShakerModel"), crate::boxes::texture("kt_shaker")) else { continue };
-                let mut pose = crate::boxes::Pose::default();
-                if be.data[1] & 0x8000 != 0 {
-                    let start = be.data[0] as u64 | ((be.data[1] & 0x7FFF) as u64) << 16;
-                    let secs = (lv.time.saturating_sub(start) as f32 + pt) / 20.0;
-                    if let Some(a) = crate::boxes::anim("ShakerAnimation.PUT") {
-                        a.apply(secs, &mut pose);
-                    }
-                }
-                let at = base * shift(0.5, 1.5, 0.5) * Mat4::from_rotation_z(-180f32.to_radians()) * turn(-180.0);
-                m.emit_moved(&mut out.solid, at, t, l(c), &|_| None, &pose, &|_| false);
-            }
-            // 森罗酒馆 PressingTubBlockEntityRender：四个角摆开、多的往上叠；歪着的桶里东西也跟着歪；液面按装了几成
-            // 森罗酒馆 StorageBlockEntityRender 一家：摆着的酒按方块默认样子画（renderSingleBlock）
-            Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar | Kind::KtBarCab | Kind::KtGlassHolder => {
-                let lit = l(c);
-                let angle = 180.0 - facing_deg(id);
-                let rot = base * shift(0.5, 0.0, 0.5) * turn(angle) * shift(-0.5, 0.0, -0.5);
-                let stack = |x: f32, y: f32, z: f32, k: f32, yr: f32, xr: f32| rot * shift(x, y, z) * turn(yr) * Mat4::from_rotation_x(xr.to_radians()) * Mat4::from_scale(Vec3::splat(k)) * shift(-0.5, 0.0, -0.5);
-                for (i, s) in be.items.iter().enumerate() {
-                    let Some(s) = s else { continue };
-                    if s.id >= world::blocks::ITEM_BASE {
-                        continue;
-                    }
-                    let m = match kind(id) {
-                        Kind::KtHolder => stack(0.5, 0.125, 0.75, 0.95, 0.0, -45.0),
-                        Kind::KtTilted => rot * Mat4::from_scale(Vec3::splat(0.9)) * shift(0.425 - 0.375 * i as f32, 0.3125, 0.02 + (i as f32 - 1.0) * 0.005) * Mat4::from_rotation_x(22.5f32.to_radians()),
-                        Kind::KtCircular => {
-                            let (x, z, yr) = [(0.5, 0.125, 0.0), (0.875, 0.3125, 22.5), (0.875, 0.6875, -22.5), (0.5, 0.875, 180.0), (0.125, 0.6875, 157.5), (0.125, 0.3125, -157.5)][i.min(5)];
-                            stack(x, 0.125, z, 0.82, yr, 0.0)
-                        }
-                        Kind::KtCellar => stack(0.825 - (i % 3) as f32 * 0.325, 0.78 - (i / 3) as f32 * 0.29, 0.875, 1.0, 0.0, -90.0),
-                        // BarCabinetBlockEntityRender：异形瓶只画左边那瓶、居中
-                        Kind::KtBarCab => {
-                            let z_axis = matches!(reg().get(id, "facing"), Some("north" | "south"));
-                            let x = if be.data[0] != 0 { 0.0 } else if (i == 0) == z_axis { 0.25 } else { -0.25 };
-                            if be.data[0] != 0 && i != 0 {
-                                continue;
-                            }
-                            base * shift(0.5, 0.0, 0.5) * turn(angle) * shift(x, 0.0625, 0.0) * Mat4::from_scale(Vec3::splat(0.9)) * shift(-0.5, 0.0, -0.5)
-                        }
-                        // GlasswareHolderBlockEntityRender：不随朝向转，倒挂
-                        _ => base * shift(-0.25 + 0.5 * (i % 2) as f32, 0.76, 0.75 + 0.5 * (i / 2) as f32) * Mat4::from_rotation_x(-180f32.to_radians()),
-                    };
-                    block(out, s.id, p, m, lit, 0.0);
-                }
-            }
-            Kind::KtTub => {
-                let lit = l(c);
-                if let Some(s) = be.items.first().copied().flatten()
-                    && let Some(look) = blockitem::paint(s.id, s.tag, false)
-                {
-                    let seed = block_long(p);
-                    let mut m0 = base;
-                    if reg().is(id, "tilt", "true") {
-                        let f2d = match reg().get(id, "facing") {
-                            Some("west") => 1.0,
-                            Some("north") => 2.0,
-                            Some("east") => 3.0,
-                            _ => 0.0,
-                        };
-                        m0 = m0 * shift(0.5, 0.0, 0.5) * turn(-(180.0 - f2d * 90.0)) * shift(-0.5, 0.0, -0.5);
-                        m0 = if matches!(reg().get(id, "facing"), Some("east" | "west")) {
-                            m0 * Mat4::from_rotation_x(45f32.to_radians()) * shift(0.0, 0.5, -0.5)
-                        } else {
-                            m0 * Mat4::from_rotation_x(-45f32.to_radians()) * shift(0.0, -0.25, 0.25)
-                        };
-                    }
-                    let n = s.count as i32;
-                    for i in 0..n {
-                        let x = if (i % 4) % 2 == 0 { -0.15 } else { 0.15 + stable_random(seed, i, 1) * 0.0625 };
-                        let z = if (i % 4) / 2 == 0 { -0.15 } else { 0.15 + stable_random(seed, i, 2) * 0.0625 };
-                        let y = (i / 4) as f32 * 0.03125 + stable_random(seed, i, 3) * 0.05;
-                        let (yr, zr) = (stable_random(seed, i, 4) * n as f32 / 10.0, stable_random(seed, i, 5) * 360.0);
-                        let m = m0
-                            * shift(0.5 + x, 0.2 + y, 0.5 + z)
-                            * Mat4::from_scale(Vec3::splat(0.5))
-                            * Mat4::from_rotation_x(-90f32.to_radians())
-                            * turn(-yr)
-                            * Mat4::from_rotation_z(-zr.to_radians())
-                            * blockitem::display(&look.fixed, false);
-                        blockitem::emit_paint(out, &look, &m, &Mat4::IDENTITY, lit, false);
-                    }
-                }
-                let [amount, t, ..] = be.data;
-                if amount > 0
-                    && let Some(look) = sim::food::kt::fluid_model(t, 12).and_then(|n| world::food::model_alt(&n)).and_then(|a| visuals().alts.get(a))
-                {
-                    let y = 0.125 + amount as f32 / 1000.0 * 0.25;
-                    blockitem::emit_tinted(out, look, &(base * shift(0.0, y, 0.0)), lit, if t == 1 { 0x3F76E4 } else { 0xFF_FFFF });
-                }
             }
             // AdvancedRackRenderer：后 4 格的厨具挂在三个钩子上
             Kind::KgRack => {

@@ -12,7 +12,7 @@ pub fn scene(c: &mut Controller) {
     let st = |n: &str| Stack::named(n, 1);
     let looks = [
         ("Alice", "iron_sword", [None, None, None, None]),
-        ("Bob", "oak_log", [None, None, st("string_lights_white"), st("straw_hat")]),
+        ("Bob", "oak_log", [None, None, st("iron_chestplate"), st("straw_hat")]),
         ("Carol", "poppy", [None, None, st("elytra"), None]),
         ("Dave", "torch", [None, None, None, None]),
         ("Erin", "bread", [None, None, None, None]),

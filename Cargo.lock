@@ -2137,6 +2137,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kaleidoscope_tavern"
+version = "0.1.0"
+dependencies = [
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modlist",
+ "modtest",
+ "serde",
+ "serde_json",
+ "server",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2478,6 +2495,7 @@ dependencies = [
  "ftbessentials",
  "incontrol",
  "jei",
+ "kaleidoscope_tavern",
  "ls_spooky_foods",
  "mcwfurnitures",
  "mcwwindows",

@@ -175,11 +175,6 @@ fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
     if sim::item::name(id) == "coresample" {
         return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: crate::coresample::quads(tag) });
     }
-    // 森罗酒馆 SignatureCocktailColor.Item：layer1 染成调出来的颜色
-    if sim::item::name(id) == "signature_cocktail" {
-        let c = sim::food::kt::signature_color(&crate::gui::PACKS.read().unwrap(), tag);
-        return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: None, spice: Vec::new(), parts: Vec::new(), own: Vec::new() });
-    }
     // IEItemColorHandler：条帘 tintindex 1 = COLOR
     if sim::item::name(id) == "strip_curtain" {
         let c = sim::tech::curtain::colour_of(tag);

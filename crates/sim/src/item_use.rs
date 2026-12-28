@@ -20,6 +20,7 @@ pub struct ItemUse<'a> {
     sneaking: bool,
     transform: Option<Slot>,
     eat: bool,
+    hold: Option<u32>,
     broken: bool,
     cmds: Vec<Cmd>,
 }
@@ -27,7 +28,7 @@ pub struct ItemUse<'a> {
 impl<'a> ItemUse<'a> {
     /// 测试和派发函数用。
     pub fn new(player: &'a Player, stack: Slot, offhand: bool, sneaking: bool) -> Self {
-        Self { player, stack, offhand, sneaking, transform: None, eat: false, broken: false, cmds: Vec::new() }
+        Self { player, stack, offhand, sneaking, transform: None, eat: false, hold: None, broken: false, cmds: Vec::new() }
     }
 
     /// 使用物品的玩家。
@@ -110,10 +111,80 @@ impl<'a> ItemUse<'a> {
         InteractionResult::Consume
     }
 
+    /// `Player.startUsingItem`：开始按住用，最多 `ticks` 刻（`getUseDuration`）。每刻调 `on_use_tick`，松手或者用满了调
+    /// `release_using`。返回 `Consume`。
+    pub fn start_using(&mut self, ticks: u32) -> InteractionResult {
+        self.hold = Some(ticks.max(1));
+        InteractionResult::Consume
+    }
+
     /// 交出一条命令，和事件处理器交出的走同一条执行路径。
     pub fn cmd(&mut self, c: Cmd) {
         self.cmds.push(c);
     }
+}
+
+/// `release_using` 被调用时拿到的东西。
+pub struct ReleaseUse<'a> {
+    player: &'a Player,
+    /// 玩家的实体编号。
+    who: u32,
+    pub lv: &'a mut Level,
+    stack: Slot,
+    /// 用了几刻。
+    used: u32,
+    cmds: Vec<Cmd>,
+}
+
+impl ReleaseUse<'_> {
+    pub fn player(&self) -> &Player {
+        self.player
+    }
+
+    /// 玩家的实体编号（扔东西时写在 `by` 里）。
+    pub fn player_id(&self) -> u32 {
+        self.who
+    }
+
+    pub fn creative(&self) -> bool {
+        self.player.mode == GameMode::Creative
+    }
+
+    /// 用了几刻（`getUseDuration` 减去原版参数里的 `remainingTime`）。
+    pub fn used(&self) -> u32 {
+        self.used
+    }
+
+    /// 手上这一叠现在的样子。
+    pub fn stack(&self) -> Slot {
+        self.stack
+    }
+
+    pub fn set_stack(&mut self, s: Slot) {
+        self.stack = s;
+    }
+
+    /// `ItemStack.consume`：减 n 个，创造模式不减。
+    pub fn consume(&mut self, n: u8) {
+        if !self.creative() {
+            self.stack = self.stack.and_then(|s| s.with(s.count.saturating_sub(n)));
+        }
+    }
+
+    /// 交出一条命令。
+    pub fn cmd(&mut self, c: Cmd) {
+        self.cmds.push(c);
+    }
+}
+
+/// 松手（26.3 `ItemStack.releaseUsing`）：返回手上变成什么；命令放进 `lv.events`。
+pub fn release(player: &Player, who: u32, lv: &mut Level, held: Stack, used: u32) -> Slot {
+    let Some(b) = item_behavior::of(held.id) else { return Some(held) };
+    let mut r = ReleaseUse { player, who, lv, stack: Some(held), used, cmds: Vec::new() };
+    b.release_using(&mut r);
+    let (stack, cmds) = (r.stack, r.cmds);
+    lv.events.extend(cmds.into_iter().map(Event::Cmd));
+    stack
 }
 
 /// 派发函数的结果，client 照它收尾。
@@ -124,6 +195,8 @@ pub struct Used {
     pub open: Option<crate::uses::Menu>,
     /// 开始吃手上的东西。
     pub eat: bool,
+    /// 开始按住用，最多这么多刻。
+    pub hold: Option<u32>,
 }
 
 impl Edits<'_> {
@@ -174,7 +247,7 @@ impl Edits<'_> {
             self.lv.sound_at(x.player.pos, "entity.item.break", 0.8, pitch);
         }
         self.lv.events.extend(x.cmds.into_iter().map(Event::Cmd));
-        Used { result, open, eat: x.eat && done }
+        Used { result, open, eat: x.eat && done, hold: x.hold.filter(|_| done) }
     }
 }
 

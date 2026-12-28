@@ -1122,7 +1122,7 @@ fn extract_conveyor_pulls() {
     let n = |s: &Sim| s.lv.events.iter().filter(|e| matches!(e, sim::level::Event::Throw { .. })).count();
     assert!(n(&s) >= 2, "抽了 {}", n(&s));
     assert_eq!(chest_count(&s, p - IVec3::X), 20 - n(&s) as u32);
-    let mut sd = Stack::named("screwdriver", 1);
+    let mut sd = Stack::named("ie_screwdriver", 1);
     click_with(&mut s, p, &mut sd, false);
     assert_eq!(s.lv.entities[&p].tech.as_ref().unwrap().v[5], 1);
     click_with(&mut s, p, &mut sd, false);
@@ -1983,7 +1983,7 @@ fn flarestack_burns() {
     assert_eq!(got, (0, 250));
     s.tick(5);
     assert_eq!(s.lv.entities[&p].tech.as_ref().unwrap().tanks[0].amount, 250, "没信号不烧");
-    let mut sd = Stack::named("screwdriver", 1);
+    let mut sd = Stack::named("ie_screwdriver", 1);
     let u = Use { pos: p, face: 4, point: p.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     s.edit(|e| {
         let mut h = sim::uses::Hand { held: &mut sd, creative: false, hungry: true, ate: None, eye: DVec3::ZERO, give: vec![], hotbar: None, seated: false, meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };

@@ -280,7 +280,7 @@ mod tests {
         let p = IVec3::new(-30_000_000, -64, 7);
         let all = [
             UiAct::Home(Do::RackDeposit(p)),
-            UiAct::Home(Do::Text(p, "给\"你\"\n§a".into(), 2)),
+            UiAct::Home(Do::IeSorterTag(p, 2, "给\"你\"\n§a".into())),
             UiAct::Home(Do::IeRs(p, 70_000, Some((3, -1)))),
             UiAct::Home(Do::IeCircuit(p, Some(Instr { op: 1, out: 2, ins: vec![3, 4] }), String::new())),
             UiAct::Home(Do::DerrickGrid(p, vec![(-1, 2), (24, 3)])),

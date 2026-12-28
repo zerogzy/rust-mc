@@ -1443,9 +1443,6 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
     let marks = |m: &String| {
         if modded.contains(m) {
             [visual::MAIN_MARK, visual::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
-        } else if m == "tavern/block/mixology/signature_cocktail" {
-            // 森罗酒馆特调鸡尾酒：tintindex 0 烘成记号色，画的时候换成调出来的颜色
-            vec![serde_json::json!({ "type": "constant", "value": visual::MAIN_MARK })]
         } else if m.starts_with("cc/item/pocket_computer_advanced_") {
             // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
             vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]

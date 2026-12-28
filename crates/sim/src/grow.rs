@@ -1108,6 +1108,14 @@ impl Edits<'_> {
             return v;
         }
         match kind(id) {
+            Kind::Mod => {
+                let Some(b) = crate::behavior::of_state(id) else { return false };
+                let ok = b.is_valid_bonemeal_target(&crate::behavior::BlockCtx { e: self }.view(), p, id);
+                if ok {
+                    b.perform_bonemeal(&mut crate::behavior::BlockCtx { e: self }, p, id);
+                }
+                ok
+            }
             Kind::Crop => {
                 if num(id, "age") >= max_age(id) {
                     return false;

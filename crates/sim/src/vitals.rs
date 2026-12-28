@@ -242,30 +242,6 @@ pub enum Effect {
     Invincible,
     /// 原版：不祥之兆（游戏里没有村庄袭击，只挂着）。
     BadOmen,
-    /// 森罗酒馆：微醺（镜头左右晃）。
-    SlightlyTipsy,
-    /// 森罗酒馆：高跟鞋，能迈上 +0.5 格。
-    HighHeels,
-    /// 森罗酒馆：草丛潜行，蹲在草丛 / 熟了的庄稼里别的生物看不见。
-    GrassStealth,
-    /// 森罗酒馆：洞察，每 50 刻让周围的生物发光。
-    Vision,
-    /// 森罗酒馆：血腥玛丽，打死生物回它上限的 1/3。
-    BloodyMary,
-    /// 森罗酒馆：炽热，疾跑撞碎前面的一些方块。
-    ArdentHeat,
-    /// 森罗酒馆：长臂，够得着的距离 +3。
-    LongReach,
-    /// 森罗酒馆：盗墓者，打中会缴械（游戏里没有拿武器的怪，不起作用）。
-    TombRaider,
-    /// 森罗酒馆：经验吸取（游戏里没有经验，不起作用）。
-    XpDrain,
-    /// 森罗酒馆：颠倒，周围的生物倒过来（立刻生效）。
-    UpsideDown,
-    /// 森罗酒馆：天顶，在地下就传送到地面（立刻生效）。
-    Zenith,
-    /// 森罗酒馆：尖啸，朝看的方向放一道音波（立刻生效）。
-    ShriekAttack,
     /// 原版：缓慢（ADD_MULTIPLIED_TOTAL 每级 −15%）。
     Slowness,
     /// 原版：虚弱，近战每级 −4。
@@ -278,7 +254,7 @@ pub enum Effect {
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 53] = [
+    pub const ALL: [(Effect, &'static str); 41] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -317,18 +293,6 @@ impl Effect {
         (Effect::DragonBlood, "dragon_blood"),
         (Effect::Invincible, "invincible"),
         (Effect::BadOmen, "bad_omen"),
-        (Effect::SlightlyTipsy, "slightly_tipsy"),
-        (Effect::HighHeels, "high_heels"),
-        (Effect::GrassStealth, "grass_stealth"),
-        (Effect::Vision, "vision"),
-        (Effect::BloodyMary, "bloody_mary"),
-        (Effect::ArdentHeat, "ardent_heat"),
-        (Effect::LongReach, "long_reach"),
-        (Effect::TombRaider, "tomb_raider"),
-        (Effect::XpDrain, "xp_drain"),
-        (Effect::UpsideDown, "upside_down"),
-        (Effect::Zenith, "zenith"),
-        (Effect::ShriekAttack, "shriek_attack"),
         (Effect::Slowness, "slowness"),
         (Effect::Weakness, "weakness"),
         (Effect::Invisibility, "invisibility"),
@@ -356,7 +320,6 @@ impl Effect {
             Nourishment | Comfort => "fd/",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "grilling/",
-            SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "tavern/",
             _ => "",
         };
         format!("{ns}mob_effect/{}", self.name())
@@ -373,7 +336,6 @@ impl Effect {
             Nourishment | Comfort => "farmersdelight",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "kaleidoscope_grilling",
-            SlightlyTipsy | HighHeels | GrassStealth | Vision | BloodyMary | ArdentHeat | LongReach | TombRaider | XpDrain | UpsideDown | Zenith | ShriekAttack => "kaleidoscope_tavern",
             _ => "minecraft",
         };
         format!("effect.{ns}.{}", self.name())
@@ -1175,10 +1137,6 @@ impl Player {
                 Effect::Warmth if left % 20 == 0 && hurt && self.near_heat(w) => self.vitals.heal(1.0),
                 // VigorEffect：疾跑时饥饿消耗清零
                 Effect::Vigor if self.sprinting => self.vitals.exhaustion = 0.0,
-                // ArdentHeatEffect：到时间给饥饿 30 秒
-                Effect::ArdentHeat if left <= 1 => self.affect(Effect::Hunger, 600, 0),
-                // GrassStealthEffect：每 10 刻，蹲在草丛里消耗一点饥饿（别的生物丢目标在客户端）
-                Effect::GrassStealth if left % 10 == 0 && self.hidden_in_grass(w) => self.tire(0.1),
                 Effect::Mod(n) => keep = self.tick_mod_effect(n, left, amp),
                 _ => {}
             }
@@ -1186,13 +1144,9 @@ impl Player {
                 x.1 = if keep { x.1 - 1 } else { 0 };
             }
         }
-        self.hidden = self.vitals.has(Effect::GrassStealth) && self.hidden_in_grass(w);
-        // EffectEvent.onPlayerTick：炽热时饿空了（饥饿 0、饱和 ≈ 0）就去掉，换成饥饿
-        if self.vitals.has(Effect::ArdentHeat) && self.vitals.food <= 0 && self.vitals.saturation <= 0.01 {
-            self.vitals.effects.retain(|x| x.0 != Effect::ArdentHeat);
-            self.affect(Effect::Hunger, 600, 0);
-        }
         // 黄心掉光了效果就没了，效果到时间黄心也没了
+        self.vitals.effects.retain(|x| x.1 > 0);
+        self.effect_attributes();
         let v = &mut self.vitals;
         let spent = v.absorption <= 0.0;
         v.effects.retain(|x| x.1 > 0 && !(spent && x.0 == Effect::Absorption));
@@ -1207,12 +1161,6 @@ impl Player {
         }
         v.dragon = bonus;
         v.health = v.health.min(v.max_health());
-    }
-
-    /// 森罗酒馆 GrassStealthEffect：蹲着，脚下或头上那格是草丛 / 熟了的庄稼。
-    pub fn hidden_in_grass(&self, w: &impl Blocks) -> bool {
-        let p = self.pos.floor().as_ivec3();
-        self.keys.shift && [p, p + glam::IVec3::Y].iter().any(|q| crate::food::kt::stealth_plant(w.block(q.x, q.y, q.z)))
     }
 
     /// 温暖效果的热源（kaleidoscope_cookery:warmth_heat_source_blocks + 有 lit=true 的方块）。

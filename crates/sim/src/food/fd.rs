@@ -79,11 +79,6 @@ impl Edits<'_> {
             }
             "FdFeastBlock" | "FdPieBlock" => self.sturdy(p + vec(DOWN), UP, Support::Rigid),
             "FdCuttingBoardBlock" => self.sturdy(p + vec(DOWN), UP, Support::Rigid) || self.center(p + vec(DOWN), UP),
-            // GrapeCropBlock.canSurvive：上面得是长满的葡萄藤架
-            "KtGrapeCropBlock" => {
-                let up = self.get(p + vec(UP));
-                kind(up) == Kind::KtVineTrellis && num(up, "age") >= 3
-            }
             _ => return self.kc_survives(c, id, p),
         })
     }
@@ -707,16 +702,6 @@ impl Edits<'_> {
             Kind::KgPress => self.use_kg_press(p, id, h),
             Kind::KgVat => self.use_kg_vat(p, h),
             Kind::KgPlate => self.use_kg_plate(p, h),
-            Kind::KtDrink | Kind::KtBottle | Kind::KtGlass | Kind::KtSignature => self.use_kt_bottle(p, id, h),
-            Kind::KtShaker => self.use_kt_shaker(p, id, h),
-            Kind::KtBarrel => self.use_kt_barrel(p, id, h),
-            Kind::KtTub => self.use_kt_tub(p, h),
-            Kind::KtTap => self.use_kt_tap(p, id, h),
-            Kind::KtTrellis | Kind::KtVineTrellis | Kind::KtGrape | Kind::KtWildVine => self.use_kt_plant(p, id, h),
-            Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.use_kt_storage(p, id, u, h),
-            Kind::KtBarCab => self.use_kt_bar_cabinet(p, id, u, h),
-            Kind::KtGlassHolder => self.use_kt_glass_holder(p, u, h),
-            Kind::KtSofa | Kind::KtStool | Kind::KtChalk | Kind::KtSandwich | Kind::KtLights | Kind::KtIncense => self.use_kt_deco(p, id, &u, h),
             Kind::KgRecipe => self.use_kg_recipe(p, h),
             // AdvancedRackBlock.useItemOn / useWithoutItem：拿什么都是打开设置界面
             Kind::KgRack => Did::Open(crate::uses::Menu::Device(p)),

@@ -276,19 +276,6 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
             2 => (left_arm.x_rot, left_arm.y_rot) = (up, head.y_rot + 0.261_799_4),
             _ => {}
         }
-        // ArmPose.THROW_SPEAR：燃烧瓶举过头
-        match p.throwing {
-            1 => (right_arm.x_rot, right_arm.y_rot) = (swing.0 * 0.5 - pi, 0.0),
-            2 => (left_arm.x_rot, left_arm.y_rot) = (swing.1 * 0.5 - pi, 0.0),
-            _ => {}
-        }
-        // 森罗酒馆 ShakerAnimation.SHAKING：摇雪克杯，手举过头来回晃
-        let rot = (age * 1.5).sin() * 0.25;
-        match p.shaking {
-            1 => (right_arm.x_rot, right_arm.z_rot) = (1.375 * pi - pi * rot, -pi * 0.05),
-            2 => (left_arm.x_rot, left_arm.z_rot) = (1.375 * pi + pi * rot, pi * 0.05),
-            _ => {}
-        }
         // HumanoidModel.setupAttackAnimation（右手 WHACK）：在走路摆臂之后、潜行之前。
         if attack > 0.0 {
             body.y_rot = (attack.sqrt() * pi * 2.0).sin() * 0.2;

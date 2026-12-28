@@ -184,7 +184,6 @@ impl Page {
         let page = |page| -> AnyPacket { Arc::new(ClientboundOpenPage { pos, page }) };
         let packet = match menu {
             Menu::Sign(_, back) => Arc::new(ClientboundOpenSignEditor { pos, slot: if back { SignTextSlot::Back } else { SignTextSlot::Front } }),
-            Menu::Text(_) => page(PageKind::Text),
             Menu::Config(_) => page(PageKind::Config),
             Menu::Cc(_, id) => Arc::new(ClientboundOpenCc { pos, id, pocket }),
             _ => return None,
