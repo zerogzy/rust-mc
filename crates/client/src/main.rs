@@ -279,6 +279,10 @@ mod scenario_interest_management;
 #[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
+mod scenario_player_attachments;
+#[cfg(test)]
+mod scenario_carryon_net;
+#[cfg(test)]
 mod scenario_net_commands;
 #[cfg(test)]
 mod scenario_net_block_effects;

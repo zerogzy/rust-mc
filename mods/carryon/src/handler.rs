@@ -131,8 +131,11 @@ fn put_entity(ctx: &mut Ctx, m: &Mob, at: DVec3, on: u32) {
     ctx.cmd(Cmd::AddMob { mob: MobSnap(Arc::new(m)), pos: at });
 }
 
-/// `CommonEvents#onPlayerTick`、死的时候：该放下的放在旁边；减速跟着搬着的东西走。
+/// `CommonEvents#onServerTick`、死的时候：该放下的放在旁边；减速跟着搬着的东西走。只在服务端做。
 fn tick(who: &Actor, ctx: &mut Ctx, d: Data, r: &Rules) {
+    if ctx.is_client_side() {
+        return;
+    }
     let old = ctx.data(Holder::Player, d.state);
     let mut now = old;
     let mut carry = ctx.data(Holder::Player, d.carry);

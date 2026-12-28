@@ -3,6 +3,7 @@
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。`App` 要窗口，这里照它的次序自己走。服务端那一半在
 //! `crates/server/tests/scenario/integrated_server.rs`。
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game::access::EditWorld;
@@ -33,8 +34,13 @@ struct Single {
 
 impl Single {
     fn open(dir: &TempDir) -> Single {
+        Single::with(dir, WorldSetup::plain(), Default::default())
+    }
+
+    fn with(dir: &TempDir, setup: WorldSetup, client: Arc<protocol::NetworkRegistry>) -> Single {
+        let hooks = setup.hooks.clone();
         let opening = Opening {
-            setup: WorldSetup::plain(),
+            setup,
             saves: Some(dir.0.clone()),
             dir_name: "World".into(),
             new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, preset: "minecraft:flat".into(), settings: None },
@@ -46,7 +52,7 @@ impl Single {
             sim_radius: VIEW,
             far: 0,
             me: protocol::GameProfile::offline("Alice"),
-            client: Default::default(),
+            client,
             lan: None,
         };
         let Started { server, mut connection, extras, terrain, .. } = IntegratedServer::start(opening).unwrap_or_else(|e| panic!("开不了：{e}"));
@@ -54,6 +60,9 @@ impl Single {
         wait_login(&server, &mut connection, &mut replica).unwrap();
         // 占位的位置和模式都和服务端的不同，要由它改过来
         let mut c = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Survival);
+        // 照 `session::shadow`
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
         c.join(connection, replica);
         c.local.beside = Some(Beside::new(server, extras));
         let st = Streamer::beside(terrain.clone(), VIEW, POOLS.clone());
@@ -383,6 +392,54 @@ fn 默认装的模组没有缺口() {
     let mods: Vec<&str> = modlist::selected(None).unwrap().iter().map(|m| m.id).collect();
     let bad: Vec<_> = crate::beside::GAPS.iter().filter(|g| mods.contains(&g.0)).collect();
     assert!(crate::Args::default().beside(&mods), "默认装着有缺口的 {bad:?}，平常玩就还在走老路");
+}
+
+// carryon / 别人看得见搬着的东西 / 单人的服务端在自己的线程上
+#[test]
+fn 装着搬运模组() {
+    crate::testkit::with_mods(concat!(module_path!(), "::装着搬运模组"), &[&carryon::MOD], || {
+        assert!(crate::Args::default().beside(&["carryon"]), "装着它也走新路");
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let client = server::payloads::client_registry(&hooks, crate::replica::down).unwrap();
+        let dir = TempDir::new();
+        let mut s = Single::with(&dir, WorldSetup { hooks: hooks.clone(), ..WorldSetup::plain() }, client);
+        let at = (s.c.game.player.pos + DVec3::Z * 2.0).floor().as_ivec3();
+        s.put(at.to_array(), "chest");
+        s.beside().post(move |g, _| {
+            g.inv.items = [None; 36];
+            let mut items = vec![None; 27];
+            items[0] = sim::item::Stack::named("diamond", 3);
+            g.lv.restore(at, sim::level::Kind::Chest, sim::level::BlockEntity { items, ..Default::default() });
+        });
+        let chest = id("chest");
+        s.wait("看见箱子，手空着", |s| s.st.block(at.x, at.y, at.z) == Some(chest) && s.c.game.inv.items.iter().all(|i| i.is_none()));
+
+        let content = modapi::client::ClientContent::of(&hooks);
+        let key = content.keys().iter().find(|k| k.name() == carryon::client::CARRY_KEY).expect("登记过");
+        key.press();
+        s.c.act(Act::Sneak, true);
+        s.wait("服务端知道搬运键按着", |s| {
+            let pressed = |g: &mut game::Game| {
+                let k = g.lv.hooks.attachment::<carryon::State>("carryon:state").unwrap();
+                g.player.keys.shift && g.player.attachments.get(k).is_some_and(|s| s.key_pressed)
+            };
+            s.beside().on_server(move |g, _| pressed(g)) == Some(true)
+        });
+        (s.c.game.player.y_rot, s.c.game.player.x_rot) = (0.0, 30.0);
+        s.frame();
+        s.c.act(Act::Use, true);
+        s.frame();
+        s.c.act(Act::Use, false);
+        s.wait("手里的影子知道搬着箱子，手占着", |s| {
+            let g = &s.c.game;
+            let held = crate::testkit::carried(&g.player, &g.lv.hooks);
+            g.inv.hands.busy && matches!(held, Some(carryon::Carry::Block(b)) if world::blocks::reg().block(b.state).name == "chest")
+        });
+        s.wait("箱子离开了地面", |s| s.st.block(at.x, at.y, at.z) == Some(world::AIR));
+        key.release();
+        s.c.act(Act::Sneak, false);
+    });
 }
 
 // integrated-server / 平常的一帧不进服务端线程 / 源码里没有

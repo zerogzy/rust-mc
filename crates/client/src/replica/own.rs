@@ -5,7 +5,7 @@
 //! 收到的由 [`Own::apply`] 写进影子的 `player`，界面照旧读它。
 
 use glam::IVec3;
-use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
+use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
 use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
@@ -15,6 +15,7 @@ use server::sync::entity::{Class, wire};
 use server::sync::own::permission_of;
 use sim::attribute::{Attrs, numbered};
 use sim::effect::EffectFlags;
+use sim::hooks::Hooks;
 use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
@@ -49,6 +50,7 @@ pub struct Own {
     flying: Option<bool>,
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
+    attachments: Vec<ClientboundSyncAttachments>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
 }
@@ -73,6 +75,7 @@ impl Default for Own {
             flying: None,
             hurt: None,
             motion: None,
+            attachments: Vec::new(),
             told_flying: false,
         }
     }
@@ -142,6 +145,11 @@ impl Own {
                 return false;
             }
             self.hurt = Some(h.yaw);
+        } else if let Some(a) = p.get::<ClientboundSyncAttachments>() {
+            if a.entity_id != wire(Class::Player, self.me) {
+                return false;
+            }
+            self.attachments.push(a.clone());
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
@@ -171,12 +179,14 @@ impl Own {
     }
 
     /// 影子走完一刻、收完包以后调一次：把服务端说的写进影子的玩家。位置和朝向不归这里。
-    pub fn apply(&mut self, p: &mut Player) {
+    /// `hooks` 是这边自己的，附件照它认。
+    pub fn apply(&mut self, p: &mut Player, hooks: &Hooks) {
         if std::mem::take(&mut self.new_body) {
             let mut new = Player::new(p.pos, p.mode);
             (new.y_rot, new.x_rot, new.previous_mode) = (p.y_rot, p.x_rot, p.previous_mode);
             *p = new;
         }
+        self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));
         if let Some(m) = self.mode.take() {
             p.set_mode(m);
         }

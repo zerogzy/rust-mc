@@ -2,6 +2,7 @@
 //! 接一类：在这里加一个文件、[`Seen`] 加一个字段；客户端的那一半在 `client/src/replica/`。
 
 pub mod advancement;
+pub mod attachment;
 pub mod block_entity;
 pub mod border;
 pub mod camera;
@@ -54,6 +55,10 @@ pub struct Seen {
     pub chunk: chunk::Seen,
     /// 不在 [`Self::send`] 里发：死亡消息还要说给所有人，见 `Server::send_own`。
     pub own: own::Seen,
+    /// 进来或者重生以后走过几刻（`Entity.tickCount`），附件要发给谁看它。见 `sync::attachment`。
+    pub age: u32,
+    /// 他自己身上的附件给过全部了。
+    pub greeted: bool,
 }
 
 impl Seen {
@@ -75,7 +80,7 @@ impl Seen {
         let near = interest::Interest::new(broadcast, game.player.pos, &self.chunk, flight);
         self.level.send(game, to, ticked);
         self.commands.send(game, to);
-        self.entity.send(game, to, ticked, &near);
+        self.entity.send(game, to, ticked, &near, self.age);
         self.item.send(game, to, ticked, &near);
         self.object.send(game, to, &near);
         self.display.send(game, to, &near);

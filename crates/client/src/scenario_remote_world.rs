@@ -166,7 +166,7 @@ impl Remote {
     }
 
     #[track_caller]
-    fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
+    pub(crate) fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
