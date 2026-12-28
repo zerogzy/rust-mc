@@ -1,0 +1,25 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+
+# engine.dll：引擎里带全局状态的 crate（sim、world、modapi……）装在这一个动态库里，全进程只有一份，客户端、服务器和各模组的 dll 都连它
+# （openspec 变更 mod-dll，design.md D1）。
+#
+# 不是工作区成员（根 Cargo.toml 的 exclude）：cargo 只给「不是这次点名要编的包」的 dylib 加 -C prefer-dynamic。成员在
+# --workspace 时会把标准库静态装进来，连它的程序就有两份标准库，rustc 报错。
+
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+modapi = { path = "../modapi" }
+sim = { path = "../sim" }
+world = { path = "../world" }
+# 几个模组都用的第三方库也装在这里，不然每个模组各带一份（rayon 会各有一个线程池）
+glam = { version = "0.30", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1.12"

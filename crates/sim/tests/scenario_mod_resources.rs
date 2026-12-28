@@ -31,7 +31,7 @@ use world::{AIR, BlockId};
 /// 装上带窗户模组和测试模组 `rmc_test_a` 的全局注册表（一个测试二进制只装一次）。
 fn setup() {
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
-    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&modtest::mcwwindows::MOD, &modtest::TEST_A])) {
+    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&mcwwindows::MOD, &modtest::TEST_A])) {
         panic!("装不上带窗户模组和 rmc_test_a 的注册表：{e}");
     }
 }

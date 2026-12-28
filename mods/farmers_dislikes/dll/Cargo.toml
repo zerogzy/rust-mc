@@ -1,0 +1,17 @@
+[package]
+name = "farmers_dislikes_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `farmers_dislikes` 做成 farmers_dislikes.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "farmers_dislikes"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "farmers_dislikes", path = ".." }

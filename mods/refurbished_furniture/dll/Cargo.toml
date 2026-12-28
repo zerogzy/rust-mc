@@ -1,0 +1,17 @@
+[package]
+name = "refurbished_furniture_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `refurbished_furniture` 做成 refurbished_furniture.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "refurbished_furniture"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "refurbished_furniture", path = ".." }

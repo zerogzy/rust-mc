@@ -47,7 +47,7 @@ fn with_windows() -> &'static Registry {
     static R: OnceLock<Registry> = OnceLock::new();
     R.get_or_init(|| {
         let mut b = Builder::vanilla();
-        for d in modtest::mcwwindows::table::BLOCKS.iter() {
+        for d in ::mcwwindows::table::BLOCKS.iter() {
             let name = format!("mcwwindows:{}", d.name);
             b.block(id(&name), &BlockProps::of(), &mut |_| Shapes { outline: vec![FULL], collision: vec![FULL], occlusion: vec![FULL] })
                 .unwrap_or_else(|e| panic!("注册 {name} 失败：{e}"));
