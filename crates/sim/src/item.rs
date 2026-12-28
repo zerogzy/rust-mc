@@ -147,6 +147,11 @@ impl Stack {
         crate::components::durability(self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
+    /// 掉过耐久（`ItemStack.isDamaged`）：没有耐久的物品不算，有的模组拿 `damage` 记别的东西（酒的等级）。
+    pub fn damaged(&self) -> bool {
+        self.damage > 0 && self.durability() > 0
+    }
+
     /// 鞘翅坏了：不消失，但飞不起来，要拿皮革修。
     pub fn broken(&self) -> bool {
         self.damage > 0 && self.damage + 1 >= self.durability() && self.name() == "elytra"
