@@ -207,8 +207,8 @@ const PLAINS: &str = r##"{"temperature": 0.8, "downfall": 0.4, "has_precipitatio
         {"type": "minecraft:chicken", "weight": 10, "count": 4}, {"type": "minecraft:cow", "weight": 8, "count": 4}]}}}}"##;
 
 /// 100 个玩家站着不动（10 × 10，相隔 48 格），先跑 400 刻把动物放出来，再量 800 刻（轮到动物两次）。
-/// 返回 (每刻平均, 最慢一刻) 的纳秒数和动物只数。
-fn crowd_round(v: &impl View) -> (f64, f64, usize) {
+/// 返回每刻平均、最慢一刻、一只都没有时补动物的那一刻的纳秒数，和动物只数。
+fn crowd_round(v: &impl View) -> [f64; 4] {
     let envs: Vec<Env> = (0..100)
         .map(|i| {
             let pos = DVec3::new((i % 10) as f64 * 48.0 + 0.5, 64.0, (i / 10) as f64 * 48.0 + 0.5);
@@ -245,7 +245,24 @@ fn crowd_round(v: &impl View) -> (f64, f64, usize) {
         m.out = Default::default();
         (sum, worst) = (sum + ns, worst.max(ns));
     }
-    (sum / 800.0, worst, m.count())
+    let n = m.count();
+    // 上面的只数过了上限，补动物的那一遍没真跑：清空了再走到轮到它的那一刻，量这一刻
+    let mut refill: Vec<f64> = (0..5)
+        .map(|_| {
+            for _ in 0..399 {
+                m.tick_all(v, &envs);
+                m.out = Default::default();
+            }
+            m.list.clear();
+            let start = Instant::now();
+            m.tick_all(v, &envs);
+            let ns = start.elapsed().as_nanos() as f64;
+            m.out = Default::default();
+            ns
+        })
+        .collect();
+    refill.sort_by(f64::total_cmp);
+    [sum / 800.0, worst, refill[2], n as f64]
 }
 
 /// 同一片草地，没有群系（气候带）和有群系各量 5 轮，轮流来。
@@ -253,10 +270,10 @@ fn crowd() {
     let r = reg();
     let grass = || Grass { grass: r.default_of("grass_block").unwrap(), dirt: r.default_of("dirt").unwrap() };
     let plains = Plains { ground: grass(), biomes: Arc::new(Biomes::from_json(&[("minecraft:plains", PLAINS)], Default::default()).expect("假群系")) };
-    println!("== crowd：100 人站着，每刻平均 / 最慢一刻（µs）、动物只数 ==");
+    println!("== crowd：100 人站着，每刻平均 / 最慢一刻 / 补动物的一刻（µs）、动物只数 ==");
     for i in 0..ROUNDS {
-        for (name, (mean, worst, n)) in [("气候带", crowd_round(&grass())), ("群系", crowd_round(&plains))] {
-            println!("{i} {name}  {:>8.1} / {:>8.1}  {n} 只", mean / 1000.0, worst / 1000.0);
+        for (name, [mean, worst, refill, n]) in [("气候带", crowd_round(&grass())), ("群系", crowd_round(&plains))] {
+            println!("{i} {name}  {:>8.1} / {:>8.1} / {:>8.1}  {n} 只", mean / 1000.0, worst / 1000.0, refill / 1000.0);
         }
     }
 }
