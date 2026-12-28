@@ -39,6 +39,7 @@ kaleidoscope_cookery = { path = "../../mods/kaleidoscope_cookery" }
 kaleidoscope_grilling = { path = "../../mods/kaleidoscope_grilling" }
 farmersdelight = { path = "../../mods/farmersdelight" }
 corn_delight = { path = "../../mods/corn_delight" }
+physics_structures = { path = "../../mods/physics_structures" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

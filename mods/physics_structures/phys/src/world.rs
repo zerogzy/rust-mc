@@ -546,7 +546,8 @@ impl World {
         let (island_of, mut islands, taken) = build_islands(&mut self.pairs, &mut self.touch, &self.hot, &self.cold, &self.clear, &self.pinned, &mut self.pair_stats);
         let cache = &self.cache;
         let one = |((h, c), (t, (p, (clear, isl)))): ((&mut Hot, &Option<Box<Cold>>), (&mut Touch, (&bool, (&bool, &u32))))| -> u32 {
-            if *isl != u32::MAX || *p {
+            // 拆掉的物体空着的位子也在这张表里，没有方块
+            if !h.alive || *isl != u32::MAX || *p {
                 0
             } else if *clear {
                 solver::step_free(h, g, DT, t);
@@ -1029,6 +1030,18 @@ mod tests {
         assert_eq!(w.hot(id).unwrap().state, State::Asleep);
         w.apply_force(id, DVec3::X, DVec3::ZERO);
         assert_eq!(w.hot(id).unwrap().state, State::Awake);
+    }
+
+    /// 拆掉一个以后接着走：空出来的位子不算，别的照样掉。
+    #[test]
+    fn steps_go_on_after_a_removal() {
+        let mut w = World::new();
+        let (a, b) = (w.add(rod(1), DVec3::ZERO, DQuat::IDENTITY).unwrap(), w.add(rod(1), DVec3::X * 50.0, DQuat::IDENTITY).unwrap());
+        w.step();
+        assert!(w.remove(a));
+        let y = w.hot(b).unwrap().pos.y;
+        w.step();
+        assert!(w.hot(b).unwrap().pos.y < y, "剩下的还在掉");
     }
 
     #[test]

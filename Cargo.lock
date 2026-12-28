@@ -719,7 +719,6 @@ dependencies = [
  "modload",
  "modtest",
  "net",
- "phys",
  "png 0.17.16",
  "pointblank",
  "profile",
@@ -2576,6 +2575,7 @@ dependencies = [
  "mousetweaks",
  "parcool",
  "passablefoliage",
+ "physics_structures",
  "pointblank",
  "polymorph",
  "real_earth",
@@ -3336,6 +3336,17 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "world",
+]
+
+[[package]]
+name = "physics_structures"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "modapi",
+ "modlist",
+ "phys",
  "world",
 ]
 
