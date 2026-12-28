@@ -462,6 +462,10 @@ struct Args {
     /// 跑分时送假的鼠标位移，量输入延迟（`latency.rs`）。
     test_mouse: bool,
     ui_test: Option<String>,
+    /// `--shot-at <第几刻>`：`--ui-test … --out` 在第几刻截图，不写是 60。
+    shot_at: Option<u64>,
+    /// `--perspective <0|1|2>`：截图自测一开始是第一人称、第三人称背面、第三人称正面。
+    perspective: u32,
     /// 没有存档时用真实地球：纬度,经度。
     earth: Option<(f64, f64)>,
     /// `--world-preset <id>`：不读存档、也不是新建时用这个世界预设（如 `minecraft:normal`）。
@@ -517,8 +521,16 @@ fn mods_arg() -> Option<String> {
     None
 }
 
+/// 截图自测参数后面的数；没写、不是数、超过 `most` 就退出：照默认值截出来的图会被当成要的那张。
+fn number(arg: &str, v: Option<String>, most: u64) -> u64 {
+    v.as_deref().and_then(|s| s.parse().ok()).filter(|n| *n <= most).unwrap_or_else(|| {
+        eprintln!("{arg} 后面要写一个数：{}", v.unwrap_or_default());
+        std::process::exit(2)
+    })
+}
+
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -540,6 +552,8 @@ fn parse_args() -> Args {
             "--test-edit" => a.test_edit = true,
             "--test-mouse" => a.test_mouse = true,
             "--ui-test" => a.ui_test = it.next(),
+            "--shot-at" => a.shot_at = Some(number(&arg, it.next(), u64::MAX)),
+            "--perspective" => a.perspective = number(&arg, it.next(), 2) as u32,
             "--time" => a.time = it.next().and_then(|s| s.parse().ok()),
             "--preset" => a.preset = it.next(),
             "--world" => a.world = it.next(),
@@ -1615,6 +1629,9 @@ impl App {
                         let g = &mut self.camera.game;
                         g.player.set_mode(GameMode::Survival);
                         modclient::ui_test(&g.player, &g.inv, &g.lv, &mode);
+                        for _ in 0..self.args.perspective {
+                            self.camera.cycle_camera();
+                        }
                     }
                 },
             }
@@ -1655,7 +1672,7 @@ impl App {
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.modkey_shot()).or(self.roofs_shot()) { t } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = self.args.shot_at.or(shader_view::shot_after(self.args.ui_test.as_deref())).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.modkey_shot()).or(self.roofs_shot()) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
