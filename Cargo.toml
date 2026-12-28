@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "mods/*", "mods/real_earth/earth", "mods/physics_structures/phys", "mods/cc_system_devices/computer"]
+members = ["crates/*", "mods/*", "mods/*/dll", "crates/modtest/ai_dll", "mods/real_earth/earth", "mods/physics_structures/phys", "mods/cc_system_devices/computer"]
+# 见 crates/engine/Cargo.toml
+exclude = ["crates/engine"]
 
 [workspace.package]
 version = "0.1.0"
@@ -40,5 +42,7 @@ opt-level = 3
 debug = false
 
 [profile.release]
-lto = "thin"
+# 只在每个 crate 里面做（cargo 的默认）：可执行程序连着 engine.dll，跨 crate 的 thin LTO 会丢掉动态库里静态数据的 dllimport，
+# 链接不过（openspec 变更 mod-dll，design.md D4）。跨 crate 的热路径小函数要写 #[inline]。
+lto = false
 debug = "line-tables-only"

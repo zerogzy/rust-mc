@@ -40,28 +40,33 @@ impl Bounds {
     }
 
     /// `isWithinBounds(x, z)`
+    #[inline]
     pub fn has(&self, x: f64, z: f64) -> bool {
         self.within(x, z, 0.0)
     }
 
     /// `isWithinBounds(BlockPos)`
+    #[inline]
     pub fn has_block(&self, p: IVec3) -> bool {
         self.has(p.x as f64, p.z as f64)
     }
 
     /// `isWithinBounds(ChunkPos)`：整个区块都在里面。
+    #[inline]
     pub fn has_column(&self, cx: i32, cz: i32) -> bool {
         let (x, z) = (cx as f64 * 16.0, cz as f64 * 16.0);
         self.has(x, z) && self.has(x + 15.0, z + 15.0)
     }
 
     /// `isWithinBounds(AABB)`
+    #[inline]
     pub fn has_box(&self, b: &Aabb) -> bool {
         const E: f64 = 1.0E-5_f32 as f64;
         self.has(b.min.x, b.min.z) && self.has(b.max.x - E, b.max.z - E)
     }
 
     /// `getDistanceToBorder`：到最近的边还有多远，在外面是负的。
+    #[inline]
     pub fn distance(&self, x: f64, z: f64) -> f64 {
         (x - self.min_x).min(self.max_x - x).min(z - self.min_z).min(self.max_z - z)
     }
@@ -76,6 +81,7 @@ impl Bounds {
 
     /// 脚在 `pos`、身体是 `body` 的东西要不要被边界挡（`isInsideCloseToBorder`）；要就把墙放进 `out`（`getCollisionShape`：
     /// 取整后的方框外面全是墙）。
+    #[inline]
     pub fn walls(&self, pos: DVec3, body: &Aabb, out: &mut Vec<Aabb>) {
         let wide = (body.max.x - body.min.x).abs().max((body.max.z - body.min.z).abs()).max(1.0);
         if self.distance(pos.x, pos.z) >= wide * 2.0 || !self.within(pos.x, pos.z, wide) {
