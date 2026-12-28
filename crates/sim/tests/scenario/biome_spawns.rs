@@ -12,7 +12,7 @@ use sim::mob::biome_spawns::{BiomeSpawns, SpawnModifiers};
 use sim::mob::types::{self, MobCategory};
 use sim::mob::{Env, Kind, Mobs};
 use std::sync::Arc;
-use world::biome::{Biomes, Tags, neoforge_tags};
+use world::biome::{Biomes, SpawnBox, SpawnEntry, SpawnOverride, Tags, neoforge_tags};
 use world::climate::Climate;
 use world::{AIR, BiomeKey, BlockId, LevelHeight};
 
@@ -179,6 +179,26 @@ fn same_seed_same_animals() {
     assert_eq!(first, run(7), "之前放过别的区块，这几个区块放出来的也一样");
 }
 
+// biome-spawns / 按所在的群系生成 / 走开再回来（夜里回来也一样：雪地上没有草方块，要看亮度）
+#[test]
+fn night_does_not_change_the_first_animals() {
+    testgen::install();
+    let b = biomes(&[("minecraft:foxes", biome(&[("minecraft:fox", 1, 4)], 0.5))], Tags::new());
+    let s = spawns(&b);
+    let w = World { biomes: b, of: |_| "minecraft:foxes", ground: |_, _| "snow_block" };
+    let run = |dark: u8| {
+        let mut m = Mobs::new(SEED);
+        m.set_sky_darken(dark);
+        for i in 0..36 {
+            m.spawn_original(&w, (i % 6, i / 6), &s, &[above()]);
+        }
+        m.list.iter().map(|a| (a.kind, a.pos.to_array(), a.age)).collect::<Vec<_>>()
+    };
+    let day = run(0);
+    assert!(day.len() > 10, "{}", day.len());
+    assert_eq!(day, run(11));
+}
+
 // biome-spawns / 按所在的群系生成 / 动物的上限
 #[test]
 fn creature_cap_holds() {
@@ -218,6 +238,87 @@ fn nothing_within_24_blocks() {
     };
     assert_eq!(run(22), 0);
     assert!(run(100) > 0, "对照：草地大过 24 格时会生成");
+}
+
+/// 整片都是一个大结构（逐片的盒子是 x ≥ 0 那一半）的世界，别的照转。
+struct Inside<W>(W, Vec<SpawnBox>);
+
+impl<W: View> View for Inside<W> {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.0.block(p)
+    }
+    fn height(&self) -> LevelHeight {
+        self.0.height()
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        self.0.roof(x, z)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        self.0.climate(x, z)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&Arc<Biomes>> {
+        self.0.biome_data()
+    }
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> &[SpawnBox] {
+        &self.1
+    }
+}
+
+/// 只有羊的世界，套上换掉 `category` 名单的结构，走 24000 刻；每 400 刻清一次，免得到了上限。
+fn in_structure(category: &str, full: bool, spawns: Vec<SpawnEntry>, land: String) -> Vec<(Kind, f64)> {
+    testgen::install();
+    let b = biomes(&[(SHEEP, land)], Tags::new());
+    let s = self::spawns(&b);
+    let half = 1000;
+    let o = SpawnOverride { category: category.into(), full, spawns };
+    let one = SpawnBox { overrides: Arc::from([o]), bounds: [[-half; 3], [half; 3]], pieces: vec![[[0, -half, -half], [half; 3]]] };
+    let w = Inside(World { biomes: b, of: |_| SHEEP, ground: grass }, vec![one]);
+    let mut m = Mobs::new(SEED);
+    m.use_biome_spawns(s);
+    let (env, mut born) = (above(), Vec::new());
+    for _ in 0..60 {
+        m.list.clear();
+        for _ in 0..400 {
+            m.tick(&w, &env);
+        }
+        born.extend(m.list.iter().map(|a| (a.kind, a.pos.x)));
+    }
+    born
+}
+
+fn sheep_land() -> String {
+    biome(&[("minecraft:sheep", 1, 4)], 0.0)
+}
+
+fn one_pig() -> Vec<SpawnEntry> {
+    vec![SpawnEntry { kind: "minecraft:pig".into(), weight: 1, count: [1, 1] }]
+}
+
+// biome-spawns / 结构换掉名单 / 逐片的
+#[test]
+fn structure_pieces_replace_the_list() {
+    let born = in_structure("creature", false, one_pig(), sheep_land());
+    let count = |k: Kind, right: bool| born.iter().filter(|b| b.0 == k && (b.1 >= 0.0) == right).count();
+    assert!(count(Kind::Pig, true) > 0 && count(Kind::Sheep, false) > 0, "{born:?}");
+    assert_eq!((count(Kind::Pig, false), count(Kind::Sheep, true)), (0, 0));
+}
+
+// biome-spawns / 结构换掉名单 / 空的名单不许生成
+#[test]
+fn empty_structure_list_forbids_spawning() {
+    assert_eq!(in_structure("creature", true, Vec::new(), sheep_land()), []);
+    // 对照：空的是别的分类，羊照样生成
+    assert!(!in_structure("monster", true, Vec::new(), sheep_land()).is_empty());
+}
+
+// biome-spawns / 结构换掉名单 / 群系里没有的分类
+#[test]
+fn structure_adds_a_category_no_biome_uses() {
+    let born = in_structure("ambient", true, one_pig(), biome(&[], 0.0));
+    assert!(born.iter().any(|b| b.0 == Kind::Pig), "{born:?}");
 }
 
 fn modified(b: &Arc<Biomes>, p: Pack) -> BiomeSpawns {

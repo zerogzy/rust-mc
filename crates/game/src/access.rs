@@ -30,6 +30,10 @@ pub trait EditWorld: Blocks {
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         None
     }
+
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> &[world::biome::SpawnBox] {
+        &[]
+    }
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None
     }
@@ -103,6 +107,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         self.0.biome_data()
     }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }
@@ -162,6 +169,9 @@ impl EditWorld for Any<'_> {
     }
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         self.0.biome_data()
+    }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
     }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)

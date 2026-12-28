@@ -7396,6 +7396,10 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.biome_data()
     }
 
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
+
     fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }

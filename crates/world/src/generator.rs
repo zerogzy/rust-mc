@@ -146,6 +146,11 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 碰到这一列、在自己的范围里换掉群系生成名单的结构（openspec 变更 vanilla-biome-spawns，design.md D7）。
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> Vec<crate::biome::SpawnBox> {
+        Vec::new()
+    }
+
     /// 现在启用的结构集（记进 `generated.json`）。
     fn structure_sets(&self) -> Set {
         Vec::new()

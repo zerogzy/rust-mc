@@ -61,11 +61,13 @@ struct Col {
     roof: std::cell::OnceCell<Box<[i16; 256]>>,
     /// 第几次改群系时查的（[`Terrain::biome_version`]），和查到的。
     climate: std::cell::Cell<Option<(u32, crate::climate::Climate)>>,
+    /// 会换掉生成名单的结构，绝大多数列是空的。
+    spawn_boxes: Vec<crate::biome::SpawnBox>,
 }
 
 enum Done {
-    /// 生成好的一列；第一次生成的还带着它里面的结构。
-    Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>),
+    /// 生成好的一列；第一次生成的还带着它里面的结构；最后是会换掉生成名单的结构。
+    Gen(i32, i32, Option<Arc<Column>>, Option<crate::generator::Baked>, Vec<crate::biome::SpawnBox>),
     /// 远处改过的列：地表变化。
     Tops(i32, i32, Option<Vec<(i32, i32, i32, BlockId)>>),
     /// 接收方比完了一列：哪一列，第几次，全部改动。
@@ -214,7 +216,9 @@ fn unearth(t: &Terrain, col: &mut Arc<Column>, (cx, cz): (i32, i32), which: u128
 fn generate(t: &Terrain, key: (i32, i32), open: u128, first: bool) -> Done {
     let col = t.column(key.0, key.1, open);
     let baked = if first && col.is_some() { t.structures(key.0, key.1) } else { None };
-    Done::Gen(key.0, key.1, col, baked)
+    // 在后台算好：起点没在缓存里时要算一片，不能让走刻的线程等
+    let boxes = if col.is_some() { t.spawn_boxes(key.0, key.1) } else { Vec::new() };
+    Done::Gen(key.0, key.1, col, baked, boxes)
 }
 
 impl Columns for ChunkStore {
@@ -429,7 +433,7 @@ impl ChunkStore {
         // 收结果（不阻塞）。
         while let Ok(done) = self.rx.try_recv() {
             match done {
-                Done::Gen(x, z, col, baked) => {
+                Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
                     // 第一次生成的列：结构造成的差别并进改动（openspec 变更 terrain-structures，design.md D1）
                     if col.is_some()
@@ -446,6 +450,7 @@ impl ChunkStore {
                             continue;
                         };
                         self.generated.mark((x, z));
+                        s.spawn_boxes = boxes;
                         // 生成的时候旁边又挖开了
                         if let Some(&m) = self.open.get(&(x, z)) {
                             unearth(&self.terrain, &mut col, (x, z), m);
@@ -709,7 +714,7 @@ impl ChunkStore {
             return None;
         }
         let first =self.generated.index_of(key).is_none();
-        let Done::Gen(_, _, col, baked) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
+        let Done::Gen(_, _, col, baked, _) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {
             let (x, y, z) = uncell(k);
@@ -777,6 +782,11 @@ impl ChunkStore {
 
     pub fn biome_data(&self) -> Option<&Arc<crate::biome::Biomes>> {
         self.terrain.biome_data()
+    }
+
+    /// 碰到这一列、会换掉生成名单的结构；没加载的列是空的。
+    pub fn spawn_boxes(&self, cx: i32, cz: i32) -> &[crate::biome::SpawnBox] {
+        self.cols.get(&(cx, cz)).map_or(&[], |s| &s.spawn_boxes)
     }
 
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。

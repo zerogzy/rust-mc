@@ -1732,6 +1732,7 @@ impl Mobs {
                     }
                     self.seen.insert(c);
                     self.settle_nests(v, c);
+                    self.note_boxes(v, c);
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {
                         left -= 1;

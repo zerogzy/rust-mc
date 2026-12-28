@@ -45,6 +45,30 @@
 - **WHEN** 只有玩家 24 格以内有草方块，别处是水，走 40000 刻
 - **THEN** 自然生成没有放一只
 
+### Requirement: 结构换掉名单
+
+结构文件写了 `spawn_overrides` 的，在它的范围里每刻的自然生成 SHALL 用它给那个分类写的名单代替群系的；`bounding_box` 是 `piece` 时范围是逐片的包围盒，是 `full` 时是整个结构的包围盒；名单是空的就不许生成。没写的分类、区块生成时放的动物 SHALL 照旧用群系的名单。
+
+#### Scenario: 逐片的
+
+- **WHEN** 只有羊的群系里有一个结构，`creature` 写的是 `piece`、只有猪，它的片占着 x ≥ 0 那一半，走 24000 刻
+- **THEN** x ≥ 0 只生出猪，x < 0 只生出羊，两边都不是零
+
+#### Scenario: 空的名单不许生成
+
+- **WHEN** 只有羊的群系整个在一个结构的包围盒里，`creature` 写的是 `full`、空的名单，走 24000 刻
+- **THEN** 一只也没有
+
+#### Scenario: 群系里没有的分类
+
+- **WHEN** 群系的名单全是空的，结构给 `ambient` 写了猪，走 24000 刻
+- **THEN** 生出了猪
+
+#### Scenario: 数据包里的结构
+
+- **WHEN** 数据包的一个拼图式结构写了 `spawn_overrides`
+- **THEN** 它的包围盒碰到的每个区块都查得到它，盒子和起点的片一样，没碰到的区块查不到；装包之前就生成过的列查不到
+
 ### Requirement: 群系修改器按真正的群系
 
 有群系的世界里，`neoforge:add_spawns`、`neoforge:remove_spawns` 和模组登记的修改器类型 SHALL 按群系名和群系标签生效；标签 SHALL 包括官方 jar、模组 jar 和 NeoForge 自带的 `c:` 标签。先做完全部添加，再做删除。
@@ -52,7 +76,7 @@
 #### Scenario: 企鹅只在下雪的群系
 
 - **WHEN** 修改器包含 `#c:is_snowy`，排除 `#c:is_forest`、`#c:is_mountain`、`#c:is_nether`
-- **THEN** `minecraft:snowy_plains`、`minecraft:ice_spikes`、`minecraft:snowy_beach` 的 `creature` 名单末尾有企鹅，`minecraft:plains`、`minecraft:taiga`、`minecraft:jagged_peaks` 没有
+- **THEN** `minecraft:snowy_plains`、`minecraft:ice_spikes`、`minecraft:snowy_beach`、`minecraft:snowy_taiga` 的 `creature` 名单末尾有企鹅，`minecraft:plains`、`minecraft:taiga`、`minecraft:jagged_peaks` 没有
 
 #### Scenario: 删掉一种
 

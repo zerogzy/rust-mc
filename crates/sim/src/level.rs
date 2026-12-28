@@ -64,6 +64,10 @@ pub trait View {
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         None
     }
+    /// 碰到这个区块、在自己的范围里换掉生成名单的结构。
+    fn spawn_boxes(&self, _cx: i32, _cz: i32) -> &[world::biome::SpawnBox] {
+        &[]
+    }
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None

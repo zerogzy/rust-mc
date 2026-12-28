@@ -5,7 +5,7 @@
 
 //! 有群系的世界的自然生成（openspec 变更 vanilla-biome-spawns，design.md D4、D5）。
 
-use super::biome_spawns::{BiomeSpawns, Entry, category};
+use super::biome_spawns::{BiomeSpawns, Entry, Lists, category, find_entity};
 use super::kind::Kind;
 use super::types::{self, Heightmap, MobCategory, SpawnPlacementType};
 use super::{Env, Land, Mobs, flag, monster, who_of};
@@ -14,6 +14,7 @@ use crate::level::View;
 use crate::place::conductor;
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 use world::BlockId;
@@ -30,6 +31,8 @@ const UP: usize = 2;
 #[derive(Default)]
 pub(super) struct Nature {
     spawns: Option<Arc<BiomeSpawns>>,
+    /// 去过的区块里，结构的名单用到了哪些分类（[`Mobs::note_boxes`]）。
+    boxed: [bool; MobCategory::ALL.len()],
     /// 各个玩家在哪个区块，和按它数出来的可生成区块数。
     around: Vec<(i32, i32)>,
     chunks: usize,
@@ -55,6 +58,15 @@ fn close(p: &Env, c: (i32, i32)) -> bool {
 
 fn chunk(pos: DVec3) -> (i32, i32) {
     ((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4)
+}
+
+/// 这一格这个分类的名单（`ChunkGenerator.getMobsAt`）：在写了这个分类的结构里用结构的，空的就是不许生成；不然用群系的。
+fn mobs_at<'a>(v: &impl View, lists: &'a Lists, cat: MobCategory, p: IVec3) -> Cow<'a, [Entry]> {
+    let boxes = v.spawn_boxes(p.x >> 4, p.z >> 4);
+    match boxes.iter().find_map(|b| b.at(p.to_array(), cat.name())) {
+        Some(l) => Cow::Owned(l.iter().map(|e| Entry::new(e, types::all())).collect()),
+        None => Cow::Borrowed(lists.of(cat)),
+    }
 }
 
 /// 按权重抽一项（`WeightedList.getRandom`）。
@@ -131,13 +143,24 @@ impl Mobs {
     }
 
     /// 天黑了多少，`Level::brief_mobs` 每刻抄来。
-    pub(crate) fn set_sky_darken(&mut self, dark: u8) {
+    pub fn set_sky_darken(&mut self, dark: u8) {
         self.nature.dark = dark;
     }
 
     /// 世界出生点（`LevelData.getRespawnData`），拿着整局游戏的一方每刻写。
     pub fn set_spawn_point(&mut self, p: Option<IVec3>) {
         self.nature.spawn_point = p;
+    }
+
+    /// 一个区块刚进范围：记下它里面的结构用到了哪些分类。群系里谁都不用的分类平时整个跳过，结构用到了就得试。
+    pub(super) fn note_boxes(&mut self, v: &impl View, c: (i32, i32)) {
+        for o in v.spawn_boxes(c.0, c.1).iter().flat_map(|b| b.overrides.iter()) {
+            if let Some(cat) = MobCategory::named(&o.category)
+                && o.spawns.iter().any(|e| e.weight > 0 && find_entity(types::all(), &e.kind).is_some())
+            {
+                self.nature.boxed[cat as usize] = true;
+            }
+        }
     }
 
     /// 一个区块第一次有的动物（`NaturalSpawner.spawnMobsForChunkGeneration`）。种子和区块定了，放出来的就一样。
@@ -199,7 +222,8 @@ impl Mobs {
             return None;
         }
         let _ = r.next_float(); // 朝向
-        Some(self.wants(v, kind, q) && self.unobstructed(v, kind, at) && self.born(v, s, kind, at, group, players))
+        // 生成区块时不管现在几点（`WorldGenRegion.getSkyDarken` 是 0）
+        Some(self.wants(v, kind, q, 0) && self.unobstructed(v, kind, at) && self.born(v, s, kind, at, group, players))
     }
 
     /// 类型登记的高度图上最高的一格的上面（`getHeight(SpawnPlacements.getHeightmapType(type), x, z)`）。
@@ -263,11 +287,11 @@ impl Mobs {
     }
 
     /// `PathfinderMob.checkSpawnRules`：`getWalkTargetValue` 不小于 0。动物在草方块上总是行，别处看现在多亮；怪物反过来；
-    /// 别的分类是 0。
-    fn wants(&self, v: &impl View, kind: Kind, p: IVec3) -> bool {
+    /// 别的分类是 0。`dark` 是天黑了多少。
+    fn wants(&self, v: &impl View, kind: Kind, p: IVec3, dark: u8) -> bool {
         let below = v.block(p - IVec3::Y);
         let [sky, block] = v.light(p);
-        let now = sky.saturating_sub(self.nature.dark).max(block) as f32 / 15.0;
+        let now = sky.saturating_sub(dark).max(block) as f32 / 15.0;
         let bright = now / (4.0 - 3.0 * now) - 0.5;
         match category(kind) {
             MobCategory::Creature => reg().block(below).name == "grass_block" || bright >= 0.0,
@@ -342,7 +366,7 @@ impl Mobs {
         let persistent = self.tick % 400 == 0;
         let mut cats: Vec<MobCategory> = MobCategory::ALL
             .into_iter()
-            .filter(|&c| c != MobCategory::Misc && s.used(c))
+            .filter(|&c| c != MobCategory::Misc && (s.used(c) || self.nature.boxed[c as usize]))
             .filter(|&c| (c != MobCategory::Monster || self.world.spawns_monsters()) && (persistent || c != MobCategory::Creature))
             .collect();
         if cats.is_empty() {
@@ -432,13 +456,14 @@ impl Mobs {
                 }
                 let Some(biome) = v.biome_at(p) else { return };
                 let Some(lists) = s.get(biome) else { break };
+                let list = mobs_at(v, lists, cat, p);
                 let mob = match kind {
                     Some(k) => k,
                     None => {
                         if cat == MobCategory::WaterAmbient && s.biomes.is(biome, "#reduce_water_ambient_spawns") && self.f() < 0.98 {
                             break;
                         }
-                        let Some(e) = pick(lists.of(cat), |n| self.n(n)) else { break };
+                        let Some(e) = pick(&list, |n| self.n(n)) else { break };
                         max = self.between(e.count[0], e.count[1]);
                         // 引擎没有的：这一群不放
                         let Some(k) = e.kind else { break };
@@ -449,7 +474,7 @@ impl Mobs {
                 // isValidSpawnPostitionForType
                 let despawn = cat.despawn_distance();
                 let far_ok = types::get(mob).is_some_and(|t| t.builder.can_spawn_far_from_player);
-                if !far_ok && far2 > despawn * despawn || !lists.of(cat).iter().any(|e| e.kind == Some(mob)) {
+                if !far_ok && far2 > despawn * despawn || !list.iter().any(|e| e.kind == Some(mob)) {
                     continue;
                 }
                 if !self.position_ok(v, mob, p) || !self.rules_ok(v, mob, p, players) || !self.fits(v, mob, at) {
@@ -463,7 +488,7 @@ impl Mobs {
                         continue;
                     }
                 }
-                if !self.wants(v, mob, p) || !self.unobstructed(v, mob, at) || !self.born(v, s, mob, at, &mut group, players) {
+                if !self.wants(v, mob, p, self.nature.dark) || !self.unobstructed(v, mob, at) || !self.born(v, s, mob, at, &mut group, players) {
                     continue;
                 }
                 charges.extend(cost.filter(|c| c.0 != 0.0).map(|c| (p, c.0)));

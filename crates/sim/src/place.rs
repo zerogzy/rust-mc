@@ -229,6 +229,9 @@ impl View for Edits<'_> {
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         self.world.biome_data()
     }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.world.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.world.is_biome(p, name)
     }

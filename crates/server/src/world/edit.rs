@@ -155,6 +155,10 @@ impl EditWorld for StoreEdit {
         self.store.biome_data()
     }
 
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.store.spawn_boxes(cx, cz)
+    }
+
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.store.is_biome(p, name)
     }

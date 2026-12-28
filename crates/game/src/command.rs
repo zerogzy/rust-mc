@@ -79,6 +79,9 @@ impl<W: EditWorld> View for World<'_, W> {
     fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
         self.0.biome_data()
     }
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> &[world::biome::SpawnBox] {
+        self.0.spawn_boxes(cx, cz)
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }

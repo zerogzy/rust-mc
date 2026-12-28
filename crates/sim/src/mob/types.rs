@@ -41,8 +41,11 @@ impl MobCategory {
 
     /// 群系名单里写的名字（`getSerializedName`）。
     pub fn named(name: &str) -> Option<Self> {
-        let names = ["monster", "creature", "ambient", "axolotls", "underground_water_creature", "water_creature", "water_ambient", "misc"];
-        names.iter().position(|n| *n == name).map(|i| Self::ALL[i])
+        Self::ALL.into_iter().find(|c| c.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        ["monster", "creature", "ambient", "axolotls", "underground_water_creature", "water_creature", "water_ambient", "misc"][self as usize]
     }
 
     /// `getMaxInstancesPerChunk`。

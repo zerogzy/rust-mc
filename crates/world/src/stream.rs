@@ -281,6 +281,10 @@ impl Streamer {
         self.store.biome_data()
     }
 
+    pub fn spawn_boxes(&self, cx: i32, cz: i32) -> &[crate::biome::SpawnBox] {
+        self.store.spawn_boxes(cx, cz)
+    }
+
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         self.store.is_biome(p, name)

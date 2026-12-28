@@ -486,6 +486,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         self.structures.as_ref()?.baked(self, cx, cz)
     }
 
+    fn spawn_boxes(&self, cx: i32, cz: i32) -> Vec<crate::biome::SpawnBox> {
+        self.structures.as_ref().map(|s| s.spawn_boxes(self, cx, cz)).unwrap_or_default()
+    }
+
     fn structure_sets(&self) -> crate::generated::Set {
         self.structures.as_ref().map(|s| s.sets().to_vec()).unwrap_or_default()
     }

@@ -55,6 +55,33 @@ pub const GENERATION_STEPS: [&str; 11] = [
     "top_layer_modification",
 ];
 
+/// 在结构的范围里换掉群系的生成名单（26.3 `StructureSpawnOverride`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructureSpawnOverride {
+    /// 生物分类的名字（`MobCategory.getSerializedName`）。
+    pub category: String,
+    /// `bounding_box`：true 是整个结构的包围盒（`full`），false 是逐片的（`piece`）。
+    pub full: bool,
+    /// 名单原样，空的就是不许生成。
+    pub spawns: Vec<Value>,
+}
+
+impl StructureSpawnOverride {
+    fn parse_all(v: &Value) -> R<Vec<Self>> {
+        let map = v.as_object().ok_or("spawn_overrides 不是对象")?;
+        let one = |(category, o): (&String, &Value)| {
+            let full = match text(field(o, "bounding_box")?)? {
+                "full" => true,
+                "piece" => false,
+                b => return Err(format!("spawn_overrides 的 bounding_box 没有 {b}")),
+            };
+            let spawns = field(o, "spawns")?.as_array().ok_or("spawn_overrides 的 spawns 不是列表")?.clone();
+            Ok(Self { category: category.clone(), full, spawns })
+        };
+        map.iter().map(one).collect()
+    }
+}
+
 #[derive(Debug)]
 pub struct JigsawStructure {
     /// 结构的 id；[`generate_jigsaw`] 临时造的那个是空的。
@@ -63,6 +90,7 @@ pub struct JigsawStructure {
     /// 在哪个生成阶段放进世界（`Structure.StructureSettings.step`），[`GENERATION_STEPS`] 的下标，0～10。
     pub step: u8,
     pub terrain_adaptation: TerrainAdjustment,
+    pub spawn_overrides: Vec<StructureSpawnOverride>,
     /// 起始池是第几个池；起始池有名字时先按名字过一遍别名。
     pub(crate) start_pool: usize,
     pub(crate) start_pool_name: Option<String>,
@@ -114,6 +142,7 @@ impl JigsawStructure {
             biomes: loader.tags.biome_set(field(v, "biomes")?)?,
             step,
             terrain_adaptation,
+            spawn_overrides: opt(v, "spawn_overrides").map_or(Ok(Vec::new()), StructureSpawnOverride::parse_all)?,
             start_pool: 0,
             start_pool_name: None,
             start_jigsaw_name: opt(v, "start_jigsaw_name").map(id).transpose()?,
@@ -180,6 +209,7 @@ pub fn generate_jigsaw(data: &StructureData, terrain: &dyn Terrain, seed: i64, p
         // 这个临时的结构不进注册表，用不到
         step: 0,
         terrain_adaptation: TerrainAdjustment::None,
+        spawn_overrides: Vec::new(),
         start_pool: *data.pool_index.get(&pool)?,
         start_pool_name: Some(pool),
         start_jigsaw_name: Some(target),

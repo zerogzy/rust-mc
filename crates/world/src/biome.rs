@@ -81,8 +81,36 @@ impl Spawns {
     }
 }
 
+/// 结构换掉名单的一条（26.3 `StructureSpawnOverride`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpawnOverride {
+    /// 分类的名字。
+    pub category: String,
+    /// true 看整个结构的包围盒，false 看逐片的。
+    pub full: bool,
+    /// 空的就是不许生成。
+    pub spawns: Vec<SpawnEntry>,
+}
+
+/// 一个碰到这个区块、会换掉名单的结构。两头都含。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpawnBox {
+    pub overrides: std::sync::Arc<[SpawnOverride]>,
+    pub bounds: [[i32; 3]; 2],
+    pub pieces: Vec<[[i32; 3]; 2]>,
+}
+
+impl SpawnBox {
+    /// 这一格、这个分类被它换成了什么（`ChunkGenerator.getMobsAt` 里的一个结构）。
+    pub fn at(&self, p: [i32; 3], category: &str) -> Option<&[SpawnEntry]> {
+        let o = self.overrides.iter().find(|o| o.category == category)?;
+        let inside = |b: &[[i32; 3]; 2]| (0..3).all(|i| b[0][i] <= p[i] && p[i] <= b[1][i]);
+        (if o.full { inside(&self.bounds) } else { self.pieces.iter().any(inside) }).then_some(&o.spawns)
+    }
+}
+
 impl SpawnEntry {
-    fn parse(v: &Value) -> Result<Self, String> {
+    pub(crate) fn parse(v: &Value) -> Result<Self, String> {
         let kind = full(v["type"].as_str().ok_or("生成项没有 type")?);
         let int = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
         let c = &v["count"];

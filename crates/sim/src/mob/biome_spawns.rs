@@ -10,7 +10,7 @@ use super::types::{self, Band, BiomeLookup, BiomeModifierFn, EntityKey, EntityTy
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use world::biome::Biomes;
+use world::biome::{Biomes, SpawnEntry};
 use world::{BiomeKey, Identifier};
 
 /// 名单里的一项。
@@ -23,6 +23,12 @@ pub struct Entry {
     pub weight: u32,
     /// 一群最少、最多几只。
     pub count: [u32; 2],
+}
+
+impl Entry {
+    pub(super) fn new(e: &SpawnEntry, types: &[EntityType]) -> Self {
+        Self { id: e.kind.clone(), kind: find_entity(types, &e.kind).map(|k| k.kind), weight: e.weight, count: e.count }
+    }
 }
 
 /// 一个群系的名单。
@@ -131,7 +137,7 @@ impl BiomeSpawns {
                     world::log::warn(format!("群系 {} 的生成名单里有不认识的分类 {c}，跳过", key.name()));
                     continue;
                 };
-                lists.by[c as usize] = list.iter().map(|e| Entry { id: e.kind.clone(), kind: kind(&e.kind), weight: e.weight, count: e.count }).collect();
+                lists.by[c as usize] = list.iter().map(|e| Entry::new(e, types)).collect();
             }
             lists.costs = raw.costs.iter().filter_map(|c| Some((kind(&c.0)?, c.1, c.2))).collect();
             map.insert(key, lists);
