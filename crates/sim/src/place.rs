@@ -396,6 +396,11 @@ impl<'a> Edits<'a> {
         Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None }
     }
 
+    /// 取走模组要打开的界面（`BlockCtx::open_menu`、`open_container`）。
+    pub fn take_open(&mut self) -> Option<crate::uses::Menu> {
+        self.open_menu.take()
+    }
+
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
     pub fn run(&mut self, cmds: Vec<crate::hooks::Cmd>) {
         self.exec(cmds, 1);

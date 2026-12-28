@@ -9,6 +9,7 @@ use glam::{DVec3, IVec3};
 use game::menu::{ContainerInput, SlotRef};
 use game::{Action, Pointed};
 use modapi::Effect;
+use modapi::client::event::{ClientBus, UiTest, UiTestView};
 use sim::collide::BlockHit;
 use sim::mob::Kind;
 use world::{AIR, BlockId, reg};
@@ -383,4 +384,22 @@ fn 点只能看的格子() {
         assert_eq!(r.slot(p, 6), Some(("tomato_sauce", 2)));
         assert!(r.g.inv.carried.is_none() && r.g.inv.items.iter().all(Option::is_none), "不该拿到手");
     }
+}
+
+/// mod-events / 模组自己做一批改动：里面调 `open_menu` 的，做完就打开。截图自测的 `farmersdelight:pot` 摆好厨锅、打开它。
+#[test]
+fn 一批改动里打开界面() {
+    let mut r = Rig::new();
+    let menu = sim::menu::MenuTypes::of(&r.g.lv.hooks).by_name("farmersdelight:cooking_pot").expect("登记过厨锅的菜单");
+    let view = &mut UiTestView { mod_id: "farmersdelight", what: "pot", player: &modtest::client::FakePlayer::default() };
+    ClientBus::of(&r.g.lv.hooks).fire::<UiTest>(view);
+    assert_eq!(r.g.menu.menu, None);
+    let p = r.g.player.pos.floor().as_ivec3() + IVec3::new(0, 1, 2);
+    r.run(1);
+    assert_eq!(r.slot(p, 6), Some(("beef_stew", 3)), "前提：厨锅摆好了");
+    let want = sim::uses::Menu::Mod(p, menu);
+    assert_eq!(r.g.menu.menu, Some(want));
+    assert!(r.g.out.iter().any(|o| matches!(o, game::Out::Open { menu, .. } if *menu == want)), "应通知界面打开");
+    r.run(5);
+    assert_eq!(r.g.menu.menu, Some(want), "开着不动就一直开着");
 }

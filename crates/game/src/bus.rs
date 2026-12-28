@@ -142,11 +142,13 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::Edit(step) => {
                 let mut items = items_of(inv);
-                let next = edit(w, lv, |edits| {
+                let (next, open) = edit(w, lv, |edits| {
                     let mut cx = EditCx { edits, player: p, items: &mut items, cmds: Vec::new() };
                     step.run(&mut cx);
-                    cx.cmds
+                    let next = cx.cmds;
+                    (next, edits.take_open())
                 });
+                lv.open = open.or(lv.open);
                 put_items(inv, items);
                 apply(next, p, inv, w, lv, note);
             }

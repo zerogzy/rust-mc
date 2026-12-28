@@ -149,6 +149,12 @@ impl Game {
 
     /// 落实模组要的传送和菜单（`Level::asks`）。
     pub(crate) fn answer(&mut self, w: &mut impl EditWorld) {
+        if let Some(menu) = self.lv.open.take() {
+            let p = menu.pos();
+            let state = w.block(p.x, p.y, p.z);
+            self.open_menu(menu, state, w);
+            self.out.push(Out::Open { menu, state, label: None });
+        }
         for c in std::mem::take(&mut self.lv.asks) {
             match c {
                 Cmd::Teleport { pos, rot } => {
