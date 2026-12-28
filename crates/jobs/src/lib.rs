@@ -55,6 +55,12 @@ impl Pools {
         use rayon::prelude::*;
         self.fast.install(|| items.par_chunks(batch).map(&work).collect())
     }
+
+    /// `fast` 池里几条线程一起做，每个 `item` 做一次。调用的线程等到全部做完。
+    pub fn fast_each<T: Send>(&self, items: &mut [T], work: impl Fn(&mut T) + Sync) {
+        use rayon::prelude::*;
+        self.fast.install(|| items.par_iter_mut().for_each(&work));
+    }
 }
 
 /// `fast` 池正好 `threads` 条线程、都不绑核的一套，给测试比"和线程数无关"用。
