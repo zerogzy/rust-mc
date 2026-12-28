@@ -60,6 +60,47 @@ mod lang_key_tests {
     }
 }
 
+/// 耐久条（`GuiGraphics.itemBar`、`Item.isBarVisible`）：有耐久、掉过耐久的才画。
+fn item_bar(cv: &mut Canvas, s: &Stack, x: f32, y: f32) {
+    if !s.damaged() {
+        return;
+    }
+    let left = 1.0 - s.damage as f32 / s.durability() as f32;
+    let w = (left * 13.0).round();
+    // hsv(left / 3, 1, 1)：绿 → 黄 → 红
+    let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
+    cv.fill(x + 2.0, y + 13.0, x + 15.0, y + 15.0, 0xFF00_0000);
+    cv.fill(x + 2.0, y + 13.0, x + 2.0 + w, y + 14.0, 0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8);
+}
+
+#[cfg(test)]
+mod item_bar_tests {
+    use super::*;
+
+    fn worn(name: &str, damage: u16) -> Stack {
+        Stack { damage, ..Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")) }
+    }
+
+    fn drawn(s: &Stack) -> usize {
+        let mut cv = Canvas::new(1.0, Rect::default());
+        item_bar(&mut cv, s, 0.0, 0.0);
+        cv.verts.len()
+    }
+
+    /// 没有耐久的物品带着 `damage`（酒的等级就记在那里）：不画条，提示里也没有耐久那一行。
+    #[test]
+    fn only_items_with_durability() {
+        assert_eq!((worn("stone", 6).durability(), worn("iron_pickaxe", 0).durability()), (0, 250), "前提：一个没有耐久，一个有");
+        assert_eq!(drawn(&worn("stone", 6)), 0);
+        assert_eq!(drawn(&worn("iron_pickaxe", 0)), 0, "没掉过耐久");
+        assert!(drawn(&worn("iron_pickaxe", 6)) > 0);
+        let gui = Gui::new(None, None, "zh_cn");
+        let lines = |s: Stack| screen::stack_lines(&gui, &s).len();
+        assert_eq!(lines(worn("stone", 6)), lines(worn("stone", 0)));
+        assert_eq!(lines(worn("iron_pickaxe", 6)), lines(worn("iron_pickaxe", 0)) + 1);
+    }
+}
+
 pub struct Gui {
     pub atlas: Atlas,
     pub font: font::Font,
@@ -516,15 +557,7 @@ impl Gui {
         for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
             f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
         }
-        // 耐久条（GuiGraphics.itemBar）
-        if s.damage > 0 {
-            let left = 1.0 - s.damage as f32 / s.durability().max(1) as f32;
-            let w = (left * 13.0).round();
-            // hsv(left / 3, 1, 1)：绿 → 黄 → 红
-            let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
-            cv.fill(x + 2.0, y + 13.0, x + 15.0, y + 15.0, 0xFF00_0000);
-            cv.fill(x + 2.0, y + 13.0, x + 2.0 + w, y + 14.0, 0xFF00_0000 | ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8);
-        }
+        item_bar(cv, &s, x, y);
         self.count(cv, s.count, x, y, 0xFFFF_FFFF);
     }
 

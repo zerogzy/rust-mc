@@ -1727,7 +1727,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
     let k =if s.name() == "graphite_electrode" { 2 } else { 1 };
-    if s.damage > 0 {
+    if s.damaged() {
         let t = gui.tr("item.durability").replacen("%s", &((s.durability() - s.damage) as u32 * k).to_string(), 1).replacen("%s", &(s.durability() as u32 * k).to_string(), 1);
         lines.push((t, 0xFFFF_FFFF));
     }
