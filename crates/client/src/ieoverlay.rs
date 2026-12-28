@@ -26,6 +26,13 @@ pub struct Volt {
     pub redstone: Option<Result<u8, Vec<(usize, u8)>>>,
 }
 
+impl Volt {
+    /// 指着 `p` 的读数。联机时影子里没有方块实体，用收来的那份。
+    pub fn read(w: &mut impl crate::interact::EditWorld, lv: &mut sim::level::Level, seen: &BlockEntities, p: IVec3) -> Volt {
+        seen.lend(p, lv, |lv| crate::interact::edit(w, lv, |e| Volt { energy: Some(e.fe_stored(p)), redstone: e.voltmeter_redstone(p) }))
+    }
+}
+
 fn dye_name(g: &Gui, c: usize) -> String {
     g.tr(&format!("color.minecraft.{}", sim::uses::DYES[c.min(15)]))
 }

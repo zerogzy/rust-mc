@@ -274,7 +274,7 @@ impl Container {
         }
         if let Some(m) = self.menu.filter(|m| m.pos() != HERE) {
             // 界面开着的那个方块（手上工具箱的界面 = 工具箱方块）
-            let block = if m.pos() == sim::tech::toolbox::HAND { self.state } else { e.get(m.pos()) };
+            let block = if sim::tech::toolbox::in_hand(m.pos()) { self.state } else { e.get(m.pos()) };
             if let Menu::Device(p) = m {
                 let back = self.device.as_ref().is_some_and(|d| d.backside);
                 self.device = Some(Device::read(e, p, self.state, back));
