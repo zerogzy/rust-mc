@@ -656,6 +656,8 @@ enum BenchPhase {
 
 struct App {
     args: Args,
+    /// 玩的是谁。界面建好就归界面管（`Gui::user`）；命令行直接开的世界比界面早，那时用这个。
+    user: account::User,
     options: Options,
     /// 基准、自测、屏幕外运行：不读写设置和存档、不限帧、不自动暂停。
     automated: bool,
@@ -4741,9 +4743,13 @@ impl App {
 
     /// 本地玩家的档案，开世界时用：等自己的皮肤查完，别人进来才看得见。
     pub(crate) fn me(&mut self) -> protocol::GameProfile {
+        self.user().game_profile()
+    }
+
+    fn user(&mut self) -> &mut account::User {
         match &mut self.gui {
-            Some(g) => g.user.game_profile(),
-            None => account::User::offline(self.args.user.id, &self.args.user.name).profile().clone(),
+            Some(g) => &mut g.user,
+            None => &mut self.user,
         }
     }
 
@@ -4751,7 +4757,7 @@ impl App {
     pub(crate) fn lan_options(&mut self) -> server::LanOptions {
         let mut o = server::LanOptions::new(self.me(), self.world_name.clone());
         o.mods = hooks::shared();
-        o.verifier = self.gui.as_ref().and_then(|g| user::verifier(&g.user));
+        o.verifier = user::verifier(self.user());
         if self.automated {
             // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
             (o.ip, o.announce) = (std::net::Ipv4Addr::LOCALHOST.into(), (std::net::Ipv4Addr::LOCALHOST, 9).into());
@@ -5983,7 +5989,7 @@ impl App {
             let jar = jar_path.as_deref().and_then(|p| assets::Jar::open(p).ok());
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
-            g.user = self.args.user.start();
+            g.user = std::mem::replace(&mut self.user, user::LaunchUser::default().start());
             let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
             if !self.automated {
                 mp.listen_lan = Some(Box::new(server::lan_ping::Detector::multicast));
@@ -5992,7 +5998,7 @@ impl App {
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
-                let mut m = Menu::title(&mut g, &self.options, true);
+                let mut m = Menu::title(&mut g, &self.options, !self.automated); // 自动截图不等淡入，不然按钮还没显出来
                 // 截图检查用：直接停在某一页
                 if let Some(p) = self.args.ui_test.as_deref().and_then(Page::parse).filter(|&p| p != Page::Title) {
                     m.open(p, &g, &self.options);
@@ -6681,7 +6687,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         std::process::exit(1);
     }
     // 模组的命令行工具
-    let tool =modframe::run_cli(&words, || {
+    let tool = modframe::run_cli(&words, || {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
     });
@@ -6739,6 +6745,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     let bench = args.bench.is_some();
     let seed = args.seed;
     let mut app = App {
+        user: args.user.start(),
         args,
         options,
         automated,

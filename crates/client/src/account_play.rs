@@ -106,7 +106,7 @@ impl App {
         let mut p = AccountPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, _server: None, errors: 0 };
         let ready = if VIEWS.contains(&what) { sign_in() } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
         match ready {
-            Ok((user, server)) => (self.args.user, p._server) = (user, Some(server)),
+            Ok((user, server)) => (self.user, p._server) = (user.start(), Some(server)),
             Err(e) => {
                 eprintln!("账号试玩：{e}");
                 (p.what, p.errors) = (String::new(), 1);
