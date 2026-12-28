@@ -29,8 +29,6 @@ pub enum Menu {
     Device(IVec3),
     /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
     Config(IVec3),
-    /// CC 电脑（那格、电脑编号）。
-    Cc(IVec3, u32),
     /// 模组注册的菜单（mod-menus design.md D2）。
     Mod(IVec3, crate::menu::MenuKey),
 }
@@ -38,7 +36,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -469,14 +467,6 @@ impl Edits<'_> {
             // IInteractionObjectIE：分拣器开界面
             Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Sorter | crate::tech::Tk::FluidSorter | crate::tech::Tk::Batcher) => Did::Open(Menu::Device(p)),
             Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => self.mek_use(u, h),
-            // AbstractComputerBlock.useWithoutItem：潜行不开
-            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Computer => {
-                if h.shift {
-                    Did::Pass
-                } else {
-                    Did::Open(Menu::Cc(p, self.cc_use(p)))
-                }
-            }
             Kind::Tech => match self.ie_use(u, h) {
                 Some(true) => Did::Done,
                 _ => Did::Pass,
@@ -1084,9 +1074,7 @@ impl Edits<'_> {
                 self.destroy(q, b, tool, !creative);
             }
         }
-        let full = creative && k == Kind::Shulker && self.lv.entities.get(&p).is_some_and(|b| b.items.iter().any(|s| s.is_some()))
-            // 电脑的战利品表：有名字或有编号时创造模式也掉（AbstractComputerBlock.playerWillDestroy）
-            || creative && crate::tech::tk(id) == crate::tech::Tk::Computer && self.lv.entities.get(&p).is_some_and(|b| b.title != 0 || b.tech.as_ref().is_some_and(|t| t.v[0] > 0));
+        let full = creative && k == Kind::Shulker && self.lv.entities.get(&p).is_some_and(|b| b.items.iter().any(|s| s.is_some()));
         let harvest = !creative && can_harvest(tool, id);
         if self.get(p) != AIR {
             if k == Kind::TurtleEgg && num(id, "eggs") > 1 {

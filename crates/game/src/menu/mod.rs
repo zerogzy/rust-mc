@@ -5,7 +5,6 @@
 //! 界面（`client` 的 `gui/screen.rs`）拿着一份副本用来画、用来判断能不能放，改东西只能发动作。
 
 mod act;
-pub mod cc;
 pub mod device;
 pub mod recipe;
 

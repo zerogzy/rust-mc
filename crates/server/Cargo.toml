@@ -19,7 +19,6 @@ account = { path = "../account" }
 # 只有程序用：装模组、官方 jar 和语言文件在哪。库不认识具体模组
 assets.workspace = true
 modload = { path = "../modload" }
-computer = { path = "../computer" }
 game ={ path = "../game" }
 levelgen = { path = "../levelgen" }
 net = { path = "../net" }

@@ -1,14 +1,18 @@
-//! 拿在手上的 CC 口袋电脑（PocketItemRenderer + ItemMapLikeRenderer，加 cc_sable_control 的 PocketItemRendererMixin 中文叠加）。
-//! 原版每帧用四边形画边框、底边、灯、终端；这里在 CPU 上拼成一张图放进界面图集（终端变了才重拼），手上画一块。
+//! 拿在手上的口袋电脑（`PocketItemRenderer`，加 cc_sable_control 的 `PocketItemRendererMixin` 中文叠加）。
+//! 原版每帧用四边形画边框、底边、灯、终端；这里在 CPU 上拼成一张图，终端变了才重拼，引擎照地图的拿法画出来
+//! （[`MapLikeItem`]）。
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::OnceLock;
 
-use glam::{Mat4, Vec3};
-
-use crate::gui::Gui;
-use crate::gui::atlas::Rect;
 use computer::term::{Term, colour_of, decode_pair};
+use modapi::client::map_like::{MapLikeItem, MapPicture};
+use modapi::client::texture::NativeImage;
+use modapi::{Mat4, Stack, Vec3};
+
+use super::App;
+use crate::host::item_state;
 
 const BORDER: i32 = 12;
 const MARGIN: i32 = 2;
@@ -52,7 +56,7 @@ impl Img {
 
     /// 贴图的一块（u, v, uw, vh 纹素）画到 (x, y)，乘上颜色。
     #[allow(clippy::too_many_arguments)]
-    fn blit(&mut self, t: &assets::Rgba, x: i32, y: i32, u: i32, v: i32, uw: i32, vh: i32, tint: u32) {
+    fn blit(&mut self, t: &NativeImage, x: i32, y: i32, u: i32, v: i32, uw: i32, vh: i32, tint: u32) {
         let m = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255];
         for j in 0..vh {
             for i in 0..uw {
@@ -73,7 +77,7 @@ impl Img {
 
     /// 平铺（SpriteRenderer.blitTiled）：把 (u, v, uw, vh) 铺满 (x, y, w, h)。
     #[allow(clippy::too_many_arguments)]
-    fn tiled(&mut self, t: &assets::Rgba, x: i32, y: i32, w: i32, h: i32, u: i32, v: i32, uw: i32, vh: i32) {
+    fn tiled(&mut self, t: &NativeImage, x: i32, y: i32, w: i32, h: i32, u: i32, v: i32, uw: i32, vh: i32) {
         let mut yy = 0;
         while yy < h {
             let hh = vh.min(h - yy);
@@ -88,18 +92,11 @@ impl Img {
     }
 }
 
-struct Tex {
-    font: assets::Rgba,
-    border: assets::Rgba,
-    bottom: assets::Rgba,
+pub struct Tex {
+    font: NativeImage,
+    border: NativeImage,
+    bottom: NativeImage,
 }
-
-struct Slot {
-    rect: Rect,
-    key: (u32, u64, bool),
-}
-
-static STATE: Mutex<(Option<Tex>, Option<Slot>)> = Mutex::new((None, None));
 
 fn rgb(term: &Term, i: u8) -> u32 {
     term.render_colour(i)
@@ -185,7 +182,7 @@ fn paint(t: &Tex, out: Option<&computer::Out>, blink: bool) -> Img {
 /// 用平滑字体把一串字画进 12×9 的格子（drawSmoothGlyph）。
 fn glyph_text(img: &mut Img, s: &str, cx: i32, cy: i32, col: u32) {
     use ab_glyph::{Font, ScaleFont};
-    let f = crate::home::cc::font();
+    let f = super::font::font();
     let px = ab_glyph::PxScale::from(9.0 * K as f32);
     let sf = f.as_scaled(px);
     let ids: Vec<_> = s.chars().map(|c| f.glyph_id(c)).collect();
@@ -206,52 +203,45 @@ fn glyph_text(img: &mut Img, s: &str, cx: i32, cy: i32, col: u32) {
     }
 }
 
-fn quad(out: &mut Vec<gfx::EntityVertex>, p: [Vec3; 4], uv: [[f32; 2]; 4], n: Vec3, light: [f32; 2]) {
-    for i in [0, 1, 2, 2, 3, 0] {
-        out.push(gfx::EntityVertex { pos: p[i].to_array(), uv: uv[i], normal: n.to_array(), color: [1.0; 4], light, info: [3, 0, 2, 1] });
+/// 手上那台。
+pub struct PocketPicture {
+    pub app: App,
+    pub tex: OnceLock<Tex>,
+}
+
+impl PocketPicture {
+    /// 屏幕，光标这时画不画。
+    fn now(&self, s: &Stack, time: u64) -> (Option<std::sync::Arc<computer::Out>>, bool) {
+        let o = item_state(s).0.and_then(|id| self.app.screen(id));
+        let cursor = (time / 8) % 2 == 0 && o.as_ref().is_some_and(|o| o.term.cursor_visible());
+        (o, cursor)
     }
 }
 
-/// renderItem：m = ItemMapLikeRenderer 摆好的手上位置。
-pub fn in_hand(out: &mut Vec<gfx::EntityVertex>, gui: &mut Gui, lv: &sim::level::Level, tag: u32, m: Mat4, to_world: &Mat4) {
-    let id = match sim::tech::item_data(tag) {
-        Some(sim::tech::ItemData::Computer { id, .. }) => Some(*id),
-        _ => None,
-    };
-    let o = id.and_then(|i| lv.cc_out(i));
-    let blink = (lv.time / 8) % 2 == 0;
-    let mut st = STATE.lock().unwrap();
-    if st.0.is_none() {
-        let (Some(font), Some(border), Some(bottom)) = (gui.texture_pixels("cc/gui/term_font"), gui.texture_pixels("cc/gui/border_advanced"), gui.texture_pixels("cc/gui/pocket_bottom_advanced")) else { return };
-        st.0 = Some(Tex { font, border, bottom });
+impl MapLikeItem for PocketPicture {
+    fn picture(&self, s: &Stack, time: u64) -> Option<MapPicture> {
+        let (o, cursor) = self.now(s, time);
+        let mut h = DefaultHasher::new();
+        (item_state(s).0, o.as_ref().map(|o| (o.version, o.on)), cursor).hash(&mut h);
+        let (tw, th) = o.as_ref().map_or(computer::Kind::Pocket.size(), |o| (o.term.w, o.term.h));
+        let (w, h2) = ((tw * 6) as f32 + 4.0, (th * 9) as f32 + 4.0);
+        let b = BORDER as f32;
+        let k = 0.75 / (w + b * 2.0).max(h2 + b * 2.0 + LIGHT_HEIGHT as f32);
+        let pose = Mat4::from_rotation_y(std::f32::consts::PI)
+            * Mat4::from_rotation_z(std::f32::consts::PI)
+            * Mat4::from_scale(Vec3::splat(0.5))
+            * Mat4::from_scale(Vec3::new(k, k, -1.0))
+            * Mat4::from_translation(Vec3::new(-0.5 * w, -0.5 * h2, 0.0));
+        Some(MapPicture { version: h.finish(), pose, rect: [-b, -b, w + b, h2 + 20.0] })
     }
-    let key = (id.unwrap_or(u32::MAX), o.as_ref().map_or(0, |o| o.version), blink && o.as_ref().is_some_and(|o| o.term.cursor_visible()));
-    let (tw, th) = o.as_ref().map_or(computer::Kind::Pocket.size(), |o| (o.term.w, o.term.h));
-    let (w, h) = ((tw * 6) as f32 + 4.0, (th * 9) as f32 + 4.0);
-    let (iw, ih) = ((w as i32 + BORDER * 2) * K, (h as i32 + BORDER + 20) * K);
-    let need = st.1.as_ref().is_none_or(|s| s.key != key || s.rect.w as i32 != iw || s.rect.h as i32 != ih);
-    if need {
-        let img = paint(st.0.as_ref().unwrap(), o.as_ref(), key.2);
-        let rect = match st.1.as_ref() {
-            Some(s) if s.rect.w as i32 == iw && s.rect.h as i32 == ih => {
-                gui.atlas.update(s.rect, img.px);
-                s.rect
-            }
-            _ => gui.atlas.add_raw(iw as u32, ih as u32, img.px),
-        };
-        if rect.w == 0 {
-            return;
+
+    fn paint(&self, s: &Stack, time: u64, read: &dyn Fn(&str) -> Option<NativeImage>) -> Option<NativeImage> {
+        if self.tex.get().is_none() {
+            let one = |n: &str| read(&format!("computercraft:textures/gui/{n}.png"));
+            let _ = self.tex.set(Tex { font: one("term_font")?, border: one("border_advanced")?, bottom: one("pocket_bottom_advanced")? });
         }
-        st.1 = Some(Slot { rect, key });
+        let (o, cursor) = self.now(s, time);
+        let img = paint(self.tex.get()?, o.as_deref(), cursor);
+        Some(NativeImage { width: img.w as u32, height: img.h as u32, pixels: img.px })
     }
-    let r = st.1.as_ref().unwrap().rect;
-    let n = to_world.transform_vector3(m.transform_vector3(Vec3::NEG_Z)).normalize_or_zero();
-    let s = 0.75 / (w + BORDER as f32 * 2.0).max(h + BORDER as f32 * 2.0 + LIGHT_HEIGHT as f32);
-    let m = m * Mat4::from_rotation_y(std::f32::consts::PI) * Mat4::from_rotation_z(std::f32::consts::PI) * Mat4::from_scale(Vec3::splat(0.5)) * Mat4::from_scale(Vec3::new(s, s, -1.0)) * Mat4::from_translation(Vec3::new(-0.5 * w, -0.5 * h, 0.0));
-    let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, y, 0.0));
-    let (x0, y0, x1, y1) = (-(BORDER as f32), -(BORDER as f32), w + BORDER as f32, h + 20.0);
-    let [k, kv] = gfx::ATLAS.map(|n| 1.0 / n as f32);
-    let (u0, v0, u1, v1) = (r.x as f32 * k, r.y as f32 * kv, (r.x + r.w) as f32 * k, (r.y + r.h) as f32 * kv);
-    // 终端是满亮度画的（FULL_BRIGHT_LIGHTMAP）
-    quad(out, [at(x0, y1), at(x1, y1), at(x1, y0), at(x0, y0)], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], n, [1.0, 1.0]);
 }

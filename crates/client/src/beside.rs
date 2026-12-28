@@ -11,7 +11,7 @@ use ::game::Game;
 use ::game::access::Any;
 use glam::DVec3;
 use protocol::ClientConnection;
-use server::integrated::{Extras, Opening, Speakers, Started};
+use server::integrated::{Extras, Opening, Started};
 use server::world::StoreEdit;
 use server::world::session::Place;
 use server::{IntegratedServer, Lan, WorldSetup};
@@ -54,13 +54,11 @@ pub struct Beside {
     server: IntegratedServer,
     extras: Receiver<Extras>,
     paused: bool,
-    /// 世界里开着的电脑，放它们的声音用。
-    pub speakers: Option<Speakers>,
 }
 
 impl Beside {
     pub fn new(server: IntegratedServer, extras: Receiver<Extras>) -> Beside {
-        Beside { server, extras, paused: false, speakers: None }
+        Beside { server, extras, paused: false }
     }
 
     /// 要不要停；变了才说。对局域网开放着的由服务端自己决定不停。
@@ -254,9 +252,6 @@ impl App {
             }
             if let Some(net) = e.wires {
                 self.camera.game.lv.wirenet = net;
-            }
-            if let Some(b) = self.camera.local.beside.as_mut().filter(|_| e.speakers.is_some()) {
-                b.speakers = e.speakers;
             }
         }
     }

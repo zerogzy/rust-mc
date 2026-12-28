@@ -1,6 +1,5 @@
 //! 还写在引擎里的老模组的界面：机器面板（panel.rs，沉浸工程的在 ie.rs、通用机械的在 mek.rs），整页的（page.rs）。
 
-pub mod cc;
 pub mod circuit;
 pub mod derrick;
 pub mod draw;

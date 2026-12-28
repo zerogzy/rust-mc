@@ -1,6 +1,5 @@
 //! 界面发来的动作怎么办，和界面手里的口子（openspec 变更 menu-actions D2、D3、D5）。
 
-use super::cc::CcInput;
 use super::{Container, Fx, HERE};
 use crate::access::{Any, EditWorld, Sight, edit};
 use crate::action::{Action, Outcome, PlayerAct};
@@ -42,8 +41,6 @@ pub enum UiAct {
     Choose(BlockId),
     /// JEI 的 “+”：往炉子里添燃料。
     Fuel { item: BlockId, max: bool },
-    /// 对编号是 `id` 的 CC 电脑做的。
-    Cc { id: u32, input: CcInput },
     /// 整页的界面关了。只有联机时发，服务端记着的那一页跟着清掉。
     ClosePage,
 }
@@ -235,13 +232,6 @@ impl Game {
             UiAct::Home(d) => {
                 self.home_do(d, w);
                 self.menu_do(w, |_, _, _| {});
-            }
-            UiAct::Cc { id, input } => {
-                if let Some(cc) = self.lv.cc.as_ref()
-                    && let Some(a) = cc.alive.get(&id)
-                {
-                    input.run(&cc.host, id, a.kind);
-                }
             }
             UiAct::ClosePage => {}
             UiAct::Sign { pos, back, lines } => edit(w, &mut self.lv, |e| e.write_sign(pos, back, lines)),

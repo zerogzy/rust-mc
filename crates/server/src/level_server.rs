@@ -610,7 +610,6 @@ impl Server {
                     }
                     // 共用一个 `Game` 的界面自己从里面取
                     if apart || !p.connection.is_memory_connection() {
-                        seen.cc.send(g, p.page.as_ref(), &p.connection);
                         if !g.ui_out.is_empty() {
                             payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
                         }
@@ -753,7 +752,7 @@ impl Server {
     pub fn open_pages(&mut self, game: &Game, opened: Vec<(u32, Menu)>, at: impl Fn(IVec3) -> BlockId) {
         for p in &mut self.players {
             let who = p.page.and(p.id).and_then(|id| game.people().find(|q| q.id == id));
-            p.page = p.page.filter(|q| who.as_ref().is_some_and(|b| q.valid(b.player, b.inv, &at)));
+            p.page = p.page.filter(|q| who.as_ref().is_some_and(|b| q.valid(b.player, &at)));
         }
         for (id, menu) in opened {
             // 别人正在写的告示牌打不开（`SignBlock.otherPlayerIsEditingSign`）

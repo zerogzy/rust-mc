@@ -5,15 +5,14 @@ use crate::stack;
 use crate::sync::entity::{Class, unwire, wire};
 use crate::sync::inventory::{Seen, write_menu};
 use game::action::{Action, PlayerAct, Pointed};
-use game::inventory::{Inventory, Slot};
-use game::menu::{ContainerInput as Input, HERE, UiAct};
-use game::ui::Do;
+use game::inventory::Slot;
+use game::menu::{ContainerInput as Input, UiAct};
 use game::Game;
 use game::access::EditWorld;
 use game::interact::Event;
 use game::Round;
 use glam::{DVec3, IVec3};
-use protocol::game::block::{ClientboundOpenCc, ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, ServerboundSignUpdate, SignTextSlot};
+use protocol::game::block::{ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, ServerboundSignUpdate, SignTextSlot};
 use protocol::game::inventory::*;
 use protocol::game::misc::ServerboundContainerSlotStateChanged;
 use protocol::game::player::*;
@@ -146,14 +145,9 @@ pub fn opened(game: &mut Game, w: &mut impl EditWorld, round: &Round) -> Vec<(u3
         for e in &t.events {
             let menu = match e {
                 Event::Open(menu) => menu,
-                Event::Pocket(cc) => &Menu::Cc(HERE, *cc),
                 _ => continue,
             };
             all.push((*id, *menu));
-            if matches!(menu, Menu::Cc(..)) {
-                game.as_player(*id, |g| leave(g, w));
-                continue;
-            }
             let p = menu.pos();
             let state = w.block(p.x, p.y, p.z);
             if write_menu(menu, state, &[]).is_some() {
@@ -178,38 +172,32 @@ pub struct Page {
 impl Page {
     /// 打开它的包；容器和还没有包的（精妙背包）返回 None。`at` = 那一格是什么方块。
     pub fn open(menu: Menu, at: impl Fn(IVec3) -> BlockId) -> Option<(Page, AnyPacket)> {
-        // 口袋电脑没有方块
-        let pocket = menu.pos() == HERE;
-        let pos = if pocket { [0; 3] } else { menu.pos().to_array() };
+        let pos = menu.pos().to_array();
         let page = |page| -> AnyPacket { Arc::new(ClientboundOpenPage { pos, page }) };
         let packet = match menu {
             Menu::Sign(_, back) => Arc::new(ClientboundOpenSignEditor { pos, slot: if back { SignTextSlot::Back } else { SignTextSlot::Front } }),
             Menu::Config(_) => page(PageKind::Config),
-            Menu::Cc(_, id) => Arc::new(ClientboundOpenCc { pos, id, pocket }),
             _ => return None,
         };
-        let block = if pocket { "" } else { reg().block(at(menu.pos())).name };
+        let block = reg().block(at(menu.pos())).name;
         Some((Page { menu, block }, packet))
     }
 
-    /// 还开着：没死，没走远，那一格还是那种方块；口袋电脑要还拿在手上（`PocketHolder.isValid`）。
-    pub fn valid(&self, p: &Player, inv: &Inventory, at: impl Fn(IVec3) -> BlockId) -> bool {
-        let there = match self.menu {
-            Menu::Cc(HERE, id) => crate::sync::cc::held(inv).any(|h| h == id),
-            m => near_block(p, m.pos(), OPEN_SLACK) && reg().block(at(m.pos())).name == self.block,
-        };
-        p.alive() && there
+    /// 还开着：没死，没走远，那一格还是那种方块。
+    pub fn valid(&self, p: &Player, at: impl Fn(IVec3) -> BlockId) -> bool {
+        let pos = self.menu.pos();
+        p.alive() && near_block(p, pos, OPEN_SLACK) && reg().block(at(pos)).name == self.block
     }
 }
 
-/// 界面的动作（openspec 变更 net-screens D3、net-computers），轮到这个人时办。不合规矩的不理：界面刚被关掉时，晚到的一下是正常的。
+/// 界面的动作（openspec 变更 net-screens D3），轮到这个人时办。不合规矩的不理：界面刚被关掉时，晚到的一下是正常的。
 pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Option<Page>, seen: &mut Seen) {
     seen.touch();
     if game.player.mode == GameMode::Spectator || !game.player.alive() {
         return;
     }
     let at = |p: IVec3| w.block(p.x, p.y, p.z);
-    let now = page.filter(|q| q.valid(&game.player, &game.inv, at));
+    let now = page.filter(|q| q.valid(&game.player, at));
     let page_at = |p: IVec3| now.is_some_and(|q| q.menu.pos() == p);
     let open_at = |p: IVec3| page_at(p) || game.menu.menu.is_some_and(|m| m.pos() == p) && near_block(&game.player, p, OPEN_SLACK);
     let ok = match &act {
@@ -218,7 +206,6 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         UiAct::Sign { pos, back, .. } => {
             now.is_some_and(|q| q.menu == Menu::Sign(*pos, *back)) && !game.lv.entities.get(pos).and_then(|b| b.sign.as_ref()).is_some_and(|s| s.waxed)
         }
-        UiAct::Cc { id, .. } => now.is_some_and(|q| matches!(q.menu, Menu::Cc(_, open) if open == *id)),
         // 只动自己身上的，和模式有关的 `Game` 自己查
         UiAct::ClosePage
         | UiAct::Projector { .. }

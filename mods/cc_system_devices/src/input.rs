@@ -1,4 +1,4 @@
-//! CC 电脑的界面能对电脑做的事（openspec 变更 net-computers D2）：照 CC:Tweaked 的 `KeyEventServerMessage`、
+//! 电脑的界面能对电脑做的事（openspec 变更 net-computers D2）：照 CC:Tweaked 的 `KeyEventServerMessage`、
 //! `MouseEventServerMessage`、`PasteEventComputerMessage`、`ComputerActionServerMessage`。
 
 use computer::{Host, Kind, Val};

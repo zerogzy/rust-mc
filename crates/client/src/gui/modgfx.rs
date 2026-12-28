@@ -65,10 +65,7 @@ impl Gui {
         } else if let Some(r) = self.sprites.get(id) {
             *r
         } else {
-            let read = |id: &str| -> Option<NativeImage> {
-                let (ns, path) = id.split_once(':')?;
-                self.mod_image(ns, path).map(|img| NativeImage { width: img.width, height: img.height, pixels: img.pixels })
-            };
+            let read = |id: &str| self.read_image(id);
             // 模组自己算的先问（照 TextureManager：登记过的先用），没有再读文件
             let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
             let made = hooks.ext::<DynamicTextures>().and_then(|t| t.get(ns)).and_then(|f| f(path, &read)).or_else(|| read(id));
@@ -80,6 +77,12 @@ impl Gui {
             world::log::warn(format!("找不到模组要画的贴图 {id}，不画"));
         }
         r
+    }
+
+    /// 按完整 id（`<命名空间>:textures/….png`）读模组的贴图，给模组自己拼图用。
+    pub(crate) fn read_image(&self, id: &str) -> Option<NativeImage> {
+        let (ns, path) = id.split_once(':')?;
+        self.mod_image(ns, path).map(|img| NativeImage { width: img.width, height: img.height, pixels: img.pixels })
     }
 
     /// 模组 `ns` 的贴图：先问资源包，再读模组 jar。

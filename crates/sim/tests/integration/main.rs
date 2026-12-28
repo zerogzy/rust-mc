@@ -3,7 +3,6 @@
 //! 要测试模组的放 `integration_mods/`：注册表一个进程只能装一次，这里的测试先取用了，那边就装不上。
 
 mod machines;
-mod tech_cc;
 mod tech_machine;
 mod tech_mek;
 mod tech_multiblock;

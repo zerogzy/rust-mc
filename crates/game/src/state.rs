@@ -107,8 +107,6 @@ pub struct Game {
     pub gear: crate::gear::Gear,
     /// 骑着的时候空格按了几刻。
     pub charge: u32,
-    /// 身上的口袋电脑现在的样子（见 [`Game::world_tick`]），等 [`crate::Ticked`] 取走。
-    pub looks: Option<Vec<(u32, u8)>>,
     /// 单独给了他哪一级命令权限（`ops.json`）；None = 看 `allow_commands`。
     pub op: Option<sim::hooks::command::PermissionLevel>,
     /// 客户端报上来的设置（`ServerboundClientInformationPacket`）。
@@ -165,7 +163,6 @@ impl Game {
             past: Default::default(),
             gear: Default::default(),
             charge: 0,
-            looks: None,
             op: None,
             client: Default::default(),
             walks: None,

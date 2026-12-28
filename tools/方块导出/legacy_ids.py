@@ -27,7 +27,6 @@ LIB = "C:/Users/12953/Documents/CraftSim/资源库"
 PREFIX = {
     "farmersdelight": "fd", "corn_delight": "corn", "kaleidoscope_cookery": "cookery", "kaleidoscope_grilling": "grilling",
     "immersiveengineering": "ie", "immersivepetroleum": "ip", "mekanism": "mek", "mekanismgenerators": "mekgen",
-    "computercraft": "cc", "cc_system_devices": "ccs",
 }
 
 # 原模组 jar：(找 jar 的式样, 命名空间)。命名空间以 jar 里 neoforge.mods.toml 的第一个 modId 为准（下面会核对）。
@@ -48,9 +47,6 @@ for w in ("oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "mangrove", 
 # 为农夫琐事补的：原 jar 里没有（用户已定挂在 farmers_dislikes 下）
 for n in ("water_bottle", "partial_milk_bucket_1", "partial_milk_bucket_2", "partial_water_bucket_1", "partial_water_bucket_2"):
     manual("i", n, f"farmers_dislikes:{n}", "为农夫琐事补的物品，原 jar 里没有，挂在 farmers_dislikes 下（design.md D5，用户已定）")
-# 科技导出时照 cc_sable_control 克隆出来的两样（tools/科技导出/导出.py 的 _sys_b、_sys_i），facts 里没有
-for n in ("system_computer", "system_pocket_computer"):
-    manual("bi" if n == "system_computer" else "i", n, f"cc_system_devices:{n}", "科技导出时照 cc_sable_control 的 cc_system_devices 克隆的，facts 里没有（tools/科技导出/导出.py）")
 
 # ---------------- 读 ----------------
 
@@ -98,7 +94,7 @@ def from_facts(path, keep_block=lambda b: True, keep_item=lambda i, blocks: True
 
 # 科技导出没要的（照抄 tools/科技导出/导出.py 的 NO_ITEM、ITEM_ONLY_NO、MEK_KEEP、unwanted_block 和物品的筛法）：
 # 不筛的话，沉浸工程和通用机械的同名路径（crusher、ingot_lead……）、沉浸原油和森罗酒馆的 molotov 会对上两个
-TECH = ("immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators", "computercraft", "cc_system_devices")
+TECH = ("immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators")
 NO_ITEM = re.compile(r"^immersiveengineering:(gunpart_\w+|sword_steel|armor_(steel|faraday)_\w+|revolver|speedloader|chemthrower|railgun|bullet_(?!buckshot)\w+|empty_casing|shield|"
                      r"toolupgrade_(revolver|railgun|chemthrower|shield|powerpack|skyhook)_\w+|earmuffs|powerpack|skyhook|turret_(gun|chem)|shader\w*|shader_bag\w*|banner_pattern_\w+)$"
                      r"|^mekanism:(mekasuit_\w+|meka_tool|atomic_disassembler|flamethrower|electric_bow|module_\w+|modification_station|jetpack\w*|free_runners\w*|scuba_\w+|hdpe_elytra)$"

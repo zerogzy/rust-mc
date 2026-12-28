@@ -47,6 +47,8 @@ pub struct BlockEntityType {
     pub container: bool,
     /// 挖掉时掉的方块物品带着自定义名字（战利品表里 `copy_components` 带 `custom_name`）。
     pub copies_name: bool,
+    /// 挖掉时掉的方块物品就是中键拿到的那样（战利品表里 `copy_components` 的 `source` 是 `block_entity`）。
+    pub copies_components: bool,
     /// 拆掉之前（26.3 `BlockEntity.preRemoveSideEffects`）：这一格已经是新方块，方块实体还在。
     pub pre_remove: Option<TickerFn>,
     /// 格子里的东西和自己的数据给看得到它的客户端（`BlockEntity.getUpdateTag`，原版默认是空的）。
@@ -61,7 +63,7 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, synced: false, hide_items: false, pre_remove: None }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None }
     }
 
     /// 画面要用格子里的东西或者自己的数据：给看得到它的客户端。不加的只给有几格，改过的客户端也看不到里面。
@@ -109,6 +111,12 @@ impl BlockEntityType {
     /// 掉落的方块物品带着自定义名字。
     pub fn copies_name(mut self) -> Self {
         self.copies_name = true;
+        self
+    }
+
+    /// 掉落的方块物品照 [`crate::behavior::BlockBehaviour::get_clone_item_stack`] 带组件。
+    pub fn copies_components(mut self) -> Self {
+        self.copies_components = true;
         self
     }
 

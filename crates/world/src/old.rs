@@ -15,11 +15,10 @@ pub const ALL: &[&str] = &[
     "immersivepetroleum",
     "mekanism",
     "mekanismgenerators",
-    "cc_system_devices",
 ];
 
 /// 几个科技模组共用一份数据和代码。
-pub const TECH: &[&str] = &["immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators", "cc_system_devices"];
+pub const TECH: &[&str] = &["immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators"];
 
 static ON: OnceLock<HashSet<&'static str>> = OnceLock::new();
 

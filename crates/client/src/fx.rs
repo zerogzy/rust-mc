@@ -22,8 +22,8 @@ pub struct Fx {
     pub flushed: Vec<crate::flushed::Flushed>,
     /// 沉浸工程电线的形状缓存。
     pub iewire: crate::iewire::Cache,
-    /// 电脑放的 mp3 和扬声器的流。
-    pub cc_audio: crate::cc_audio::CcAudio,
+    /// 模组自己放的声音（mp3、样本流）。
+    pub streams: crate::streams::Streams,
     /// 自己的脚步声。
     steps: Steps,
     /// 收到的挖掘中的碎屑：哪一格、哪一面、有没有敲击声。要看那一格是什么方块，等 [`Fx::breaking`] 放。
@@ -36,7 +36,7 @@ fn center(p: IVec3) -> Vec3 {
 
 impl Fx {
     pub fn new(sounds: Sounds) -> Self {
-        Self { world: World::new(), sounds, lids: Default::default(), flushed: Vec::new(), iewire: Default::default(), cc_audio: Default::default(), steps: Steps::default(), digs: Vec::new() }
+        Self { world: World::new(), sounds, lids: Default::default(), flushed: Vec::new(), iewire: Default::default(), streams: Default::default(), steps: Steps::default(), digs: Vec::new() }
     }
 
     /// 换世界：清掉实体和没放完的音效。
@@ -46,7 +46,7 @@ impl Fx {
         self.flushed.clear();
         self.steps = Steps::default();
         self.digs.clear();
-        self.cc_audio.reset(&self.sounds);
+        self.streams.reset(&self.sounds);
         self.sounds.stop_voices();
     }
 

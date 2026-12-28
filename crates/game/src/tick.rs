@@ -132,21 +132,6 @@ impl Game {
         }
     }
 
-    /// 身上的口袋电脑走一刻（PocketComputerItem.inventoryTick），样子记进 `looks`。
-    fn pockets(&mut self) {
-        let mut looks = Vec::new();
-        for s in self.inv.items.iter_mut().chain(self.inv.armor.iter_mut()).chain([&mut self.inv.offhand]).flatten() {
-            if s.name() == "system_pocket_computer" {
-                self.lv.cc_pocket(s, self.player.pos);
-                if let (Some(id), _) = sim::tech::cc::item_state(s) {
-                    let (on, blink) = self.lv.cc_pocket_state(s);
-                    looks.push((id, if blink { 2 } else { on as u8 }));
-                }
-            }
-        }
-        self.looks = (!looks.is_empty() || self.lv.cc.is_some()).then_some(looks);
-    }
-
     /// 动物走一刻，把它们做的事接过来。
     fn mob_tick(&mut self, w: &mut impl EditWorld) {
         let (env, envs) = (self.mob_env(), self.mob_envs());
@@ -277,16 +262,12 @@ impl Game {
     }
 
     /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。
-    /// 返回身上的口袋电脑现在的样子（编号 → 1 开着、2 光标在闪；没有电脑是 None）。
-    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool) -> Option<Vec<(u32, u8)>> {
+    pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool) {
         self.lv.begin_tick();
         self.schedule_tick(w);
         let day = self.time.now();
         self.mob_tick(w);
         use sim::level::{Body, Loose};
-        for id in self.others.iter().filter(|o| o.present).map(|o| o.id).collect::<Vec<_>>() {
-            self.as_player(id, |g| g.pockets());
-        }
         let lv = &mut self.lv;
         lv.day = day.rem_euclid(24000.0);
         lv.clock = day.floor() as i64;
@@ -304,12 +285,9 @@ impl Game {
         let items = &mut self.drops.list;
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
-        self.pockets();
-        let looks = self.looks.take();
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let list = lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
-        crate::cc_jobs::run(lv, &self.player, &self.cmd.me.name, &self.mobs);
         if !list.is_empty() {
             w.apply(&list);
         }
@@ -389,7 +367,6 @@ impl Game {
         }
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
-        looks
     }
 
     /// 淋着雨没有。

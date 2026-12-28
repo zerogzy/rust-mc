@@ -14,4 +14,3 @@ pub static IMMERSIVEENGINEERING: ModDef = old("immersiveengineering", &[]);
 pub static IMMERSIVEPETROLEUM: ModDef = old("immersivepetroleum", &["immersiveengineering"]);
 pub static MEKANISM: ModDef = old("mekanism", &[]);
 pub static MEKANISMGENERATORS: ModDef = old("mekanismgenerators", &["mekanism"]);
-pub static CC_SYSTEM_DEVICES: ModDef = old("cc_system_devices", &[]);

@@ -127,6 +127,8 @@ pub fn mark_sprite(ty: u32, framed: bool) -> Option<&'static str> {
 pub struct Maps {
     pool: Vec<(u32, u32, u64, Rect)>,
     clock: u64,
+    /// 模组给的、拿在手上的那张画：物品、第几版、在哪。
+    picture: Option<(world::BlockId, u64, Rect)>,
 }
 
 /// 同时最多留几张。
@@ -159,8 +161,39 @@ impl Maps {
         Some(s.3)
     }
 
+    /// 模组给的、拿法和地图一样的画面（[`modapi::client::map_like`]）：版本变了才重画，满亮度。
+    #[allow(clippy::too_many_arguments)]
+    pub fn picture(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, item: &dyn modapi::client::map_like::MapLikeItem, stack: &sim::item::Stack, time: u64, m: Mat4, to_world: &Mat4) {
+        let Some(p) = item.picture(stack, time) else { return };
+        if self.picture.is_none_or(|(id, version, _)| (id, version) != (stack.id, p.version)) {
+            let Some(img) = item.paint(stack, time, &|id| gui.read_image(id)) else { return };
+            let r = match self.picture {
+                Some((.., r)) if (r.w, r.h) == (img.width, img.height) => {
+                    gui.atlas.update(r, img.pixels);
+                    r
+                }
+                _ => gui.atlas.add_raw(img.width, img.height, img.pixels),
+            };
+            if r.w == 0 {
+                return;
+            }
+            self.picture = Some((stack.id, p.version, r));
+        }
+        let Some((.., r)) = self.picture else { return };
+        let normal = to_world.transform_vector3(m.transform_vector3(Vec3::NEG_Z)).normalize_or_zero();
+        let m = m * p.pose;
+        let [x0, y0, x1, y1] = p.rect;
+        let [k, kv] = gfx::ATLAS.map(|n| 1.0 / n as f32);
+        let (u0, v0, u1, v1) = (r.x as f32 * k, r.y as f32 * kv, (r.x + r.w) as f32 * k, (r.y + r.h) as f32 * kv);
+        let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, y, 0.0));
+        quad(out, [at(x0, y1), at(x1, y1), at(x1, y0), at(x0, y0)], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], normal, [1.0, 1.0], [1.0; 4], [3, 0, 2, 1]);
+    }
+
     /// 换世界：编号又从头来了。
     pub fn forget(&mut self) {
+        if let Some(p) = &mut self.picture {
+            p.0 = world::AIR;
+        }
         for s in &mut self.pool {
             (s.0, s.2) = (u32::MAX, 0);
         }
