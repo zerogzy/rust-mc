@@ -307,7 +307,7 @@ fn packs_choose_what_is_drawn_after_deferred() {
         for g in [Line, DamagedBlock, Entities, Block, TerrainSolid, TerrainCutout, Hand] {
             assert!(!p.late.contains(&g), "{g:?}");
         }
-        assert!([Water, HandWater, Weather].iter().all(|g| p.late.contains(g)));
+        assert!([Water, HandWater, Clouds, Weather].iter().all(|g| p.late.contains(g)));
         [EntitiesTranslucent, BlockTranslucent, Particles, ParticlesTranslucent].map(|g| p.late.contains(&g))
     };
     // 依次是：半透明的实体、半透明的方块实体、粒子、半透明的粒子
