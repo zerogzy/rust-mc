@@ -24,7 +24,7 @@ START = ["0.5", "64", "6.5", "180", "8"]
 
 
 def shoot(mode, png, log):
-    cmd = [EXE, "--offscreen", "--ui-test", mode, "--no-minimap", "--time", "6000", "--size", f"{W}x{H}", "--fov", "70",
+    cmd = [EXE, "--mods", "mcwwindows", "--offscreen", "--ui-test", mode, "--no-minimap", "--time", "6000", "--size", f"{W}x{H}", "--fov", "70",
            "--start", *START, "--preset", "上次", "--out", png]
     with open(log, "w", encoding="utf-8") as f:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)

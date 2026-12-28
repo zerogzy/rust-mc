@@ -19,8 +19,8 @@ cargo test -p sim          # 测某个 crate
 | 目录 | 是什么 | 进不进 git |
 |---|---|---|
 | `Cargo.toml`、`crates\` | **全部代码**：Cargo 工作区，`crates\` 下是各个模块（见下表） | 进 |
-| `mods\` | 按统一接口写的模组：每个模组一个 crate（现在有 `incontrol`、`mcwwindows`），只依赖 `modapi`，测试用 `modtest`；装哪些在 `crates\modlist` | 进 |
-| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读 | 进 |
+| `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；列表在 `crates\modlist`，全都默认不装，写进 `--mods` 才装，不带 `--mods` 启动就是原版 | 进 |
+| `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modlist::PORTS`） | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装（`--mods` 里和 `trees` 一起写上才装，命令行 `--earth`、`--map-world` 也要带上） | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装（`--mods` 里写上才装），`real_earth` 要它一起装 | 进 |

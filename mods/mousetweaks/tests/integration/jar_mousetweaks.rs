@@ -3,7 +3,7 @@
 //!
 //! 只在本机跑（`tools/ci/test.ps1` 的本机清单）。jar 只读，找不到时直接失败，不跳过；找的地方见 [`jar_path`]。
 //!
-//! - [`boot`] 走游戏启动的那条路（`modload::load`，默认的模组列表）。模组目录是系统临时目录里的 `rmc-test-*`，只放这一个 jar：
+//! - [`boot`] 走游戏启动的那条路（`modload::load`，带着 `--mods mousetweaks`，它默认不装）。模组目录是系统临时目录里的 `rmc-test-*`，只放这一个 jar：
 //!   直接扫找到它的那个目录，会连别的 jar 一起装，还可能启动 JVM。全局的 jar 表和注册表一个进程只能装一次，所以几条测试共用。
 //! - 这个 jar 没有 `assets/`，也就没有语言文件：设置界面的文字、配置文件的键都写死在类里。所以 design.md D7 的「语言文件读得到」
 //!   在这里换成：移植版显示的文字、写出的键，都是 jar 里那两个类的字符串常量。
@@ -37,7 +37,7 @@ struct Boot {
     log: Vec<String>,
 }
 
-/// 模组目录里只有 [`JAR`]，按默认的模组列表启动；一个进程只做一次。
+/// 模组目录里只有 [`JAR`]，装上 `mousetweaks` 启动；一个进程只做一次。
 fn boot() -> &'static Boot {
     static DONE: OnceLock<Result<Boot, String>> = OnceLock::new();
     let jar = jar_path();
@@ -46,7 +46,7 @@ fn boot() -> &'static Boot {
         let (mods, rules) = (RulesDir::new(), RulesDir::new());
         std::fs::copy(&jar, mods.path().join(JAR)).map_err(|e| format!("复制 {} 失败：{e}", jar.display()))?;
         let log = world::log::Capture::start();
-        let hooks = modload::load(mods.path(), rules.path(), None, &modload::Java::default(), &[]).map_err(|e| format!("启动失败：{e}"))?;
+        let hooks = modload::load(mods.path(), rules.path(), Some(&["mousetweaks"]), &modload::Java::default(), &[]).map_err(|e| format!("启动失败：{e}"))?;
         Ok(Boot { hooks, log: log.lines() })
     });
     r.as_ref().unwrap_or_else(|e| panic!("{e}"))

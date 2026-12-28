@@ -39,7 +39,7 @@ fn with_game_mods(test: &str, body: impl FnOnce()) {
     let name = test.split_once("::").map_or(test, |(_, rest)| rest);
     if std::env::var(CHILD).as_deref() == Ok(name) {
         let rules = RulesDir::new();
-        crate::hooks::load(rules.path(), None).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
+        crate::hooks::load(rules.path(), Some(modlist::PORTS)).unwrap_or_else(|e| panic!("装不上游戏的模组：{e}"));
         for id in ["mcwwindows", "mcwfurnitures"] {
             assert!(modjar::get().by_mod(id).is_some(), "缺模组 {id} 的 jar：要放到 {}（jar 不随程序分发）", crate::paths::mods().display());
         }
