@@ -1780,7 +1780,8 @@ impl App {
         }
         let slept = self.camera.game.sleep.is_some();
         self.admit();
-        self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        let world_dt = if self.commands_hold() { 0.0 } else { dt as f64 };
+        self.camera.frame(world_dt, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
         self.deliver_chunks();
         for (p, hide) in self.fx.lids.changes.drain(..) {

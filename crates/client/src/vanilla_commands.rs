@@ -47,6 +47,12 @@ impl crate::App {
         }
     }
 
+    /// 命令视图等地形装完才开始走刻。边装边走时，每刻只给已经装好的区块放动物，哪一刻放了哪些看机器快慢，
+    /// 随机数跟着错开：羊走到别处，跟着它看的镜头也就换了方向（装完用 148 毫秒和 150 毫秒拍出来是两张图）。
+    pub(crate) fn commands_hold(&self) -> bool {
+        self.load_done.is_none() && self.commands_shot().is_some()
+    }
+
     /// 同 [`Self::commands_show`]，搭完以后附到猪身上（函数 `demo:watch`）。
     pub(crate) fn commands_spectate(&mut self) {
         self.commands_show();
