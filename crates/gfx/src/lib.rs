@@ -443,6 +443,11 @@ impl Renderer {
         self.pack.as_ref().map(|p| p.name())
     }
 
+    /// 截图视图用：屏幕上这一点（-1～1，y 朝上）看过去是不是云，见 [`pack::PackRenderer::cloud_at`]。
+    pub fn pack_cloud_at(&self, at: [f32; 2], margin: f32) -> Option<bool> {
+        self.pack.as_ref()?.cloud_at(&self.pack_scene, at, margin)
+    }
+
     /// 光影包这一帧要知道的；没选包时不用给。
     pub fn set_pack_scene(&mut self, scene: pack::Scene) {
         self.pack_scene = scene;
