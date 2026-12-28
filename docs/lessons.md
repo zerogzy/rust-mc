@@ -868,3 +868,9 @@
 - 现象："试 30 次总有一次掉"的测试每次都新建一局，结果全掉或全不掉。
 - 原因：测试台的随机数种子是固定的，新建一局就从头开始。
 - 做法：要碰概率的测试在同一局里重复；数掉落物时跳过已经被捡走、还留几刻的那些（`picked`）。
+
+## 2026-12-28 变异检查用 PowerShell 脚本改文件，写进了主工作区
+
+- 现象：「画面：雾色照原版补齐」做变异检查时，在 PowerShell 里先 `Set-Location` 到自己的 worktree，再用 `[IO.File]::ReadAllText('crates\world\src\vanilla.rs')` 读、`WriteAllText` 写回改过的内容，`finally` 里再写回原文。结果在只读的主工作区 `C:\Users\12953\Desktop\rust-mc` 建出两个空文件 `crates/world/src/vanilla.rs`、`biome.rs`（19:01 建、19:17 发现后删掉）。worktree 里什么都没改，测试照样过，看着像一处"没被抓到的变异"。
+- 原因：`Set-Location` 只改 PowerShell 自己的当前位置，.NET 的 `[IO.File]` 按进程的工作目录解析相对路径，而进程一直停在会话启动的主工作区。主工作区里没有这两个文件，读失败了，脚本没有停，`WriteAllText` 拿空内容把文件建了出来；要是那里有这两个文件，就会读出并改写主工作区里的那份。
+- 做法：变异检查照上面的要点用 Edit 改，先 `git diff` 确认生效再跑测试，不写脚本改文件。实在要在脚本里读写文件，一律用绝对路径，开头写 `$ErrorActionPreference='Stop'`，读失败或替换前后一样就退出，不往下写。
