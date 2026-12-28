@@ -23,8 +23,7 @@ mod boxes;
 mod shaderpacks;
 mod skins;
 mod sub_levels;
-mod cc_hand;
-mod cc_audio;
+mod streams;
 mod bplines;
 mod ieanim;
 mod ieoverlay;
@@ -328,10 +327,6 @@ mod scenario_pointblank;
 #[cfg(test)]
 mod scenario_net_screens;
 #[cfg(test)]
-mod scenario_net_computers;
-#[cfg(test)]
-mod scenario_cc_typing;
-#[cfg(test)]
 mod scenario_net_id_tables;
 mod modeswitch;
 mod modkey_play;
@@ -404,6 +399,8 @@ mod cracks_view;
 mod camctl;
 #[cfg(test)]
 mod scenario_mod_client_frame;
+#[cfg(test)]
+mod scenario_mod_map_like;
 #[cfg(test)]
 mod scenario_camera_controller;
 #[cfg(test)]
@@ -1875,11 +1872,6 @@ impl App {
         if std::mem::take(&mut self.camera.manual) {
             self.open_manual();
         }
-        // 联机时开哪台由服务端说
-        let remote = self.camera.remote();
-        if let Some(id) = self.camera.pocket.take().filter(|_| !remote) {
-            self.open_block(sim::uses::Menu::Cc(::game::menu::HERE, id));
-        }
         if let Some(off) = self.camera.projector.take()
             && let Some(s) = *self.camera.game.inv.hand(off)
         {
@@ -1986,9 +1978,7 @@ impl App {
             });
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
-            let local = self.camera.game.lv.cc.as_ref().filter(|_| !self.camera.remote()).map(|cc| server::integrated::Speakers::of(cc));
-            let speakers = self.camera.local.beside.as_ref().map_or(local.as_ref(), |b| b.speakers.as_ref());
-            self.fx.cc_audio.frame(&self.fx.sounds, speakers, cam_pos, dt);
+            self.fx.streams.frame(&self.fx.sounds);
         }
         // 画面用的时刻；太阳、月亮方向在画之前算（光影模块可以让轨迹倾斜；阴影贴图要用）。
         let now_time = self.camera.replica.level.clock.view(self.camera.pt());
@@ -2820,7 +2810,6 @@ impl App {
             let row = [
                 "connector_lv", "capacitor_lv", "cagelamp", "conveyor_basic", "sheetmetal_steel", "storage_steel", "metal_barrel", "treated_wood_horizontal",
                 "osmium_ore", "solar_generator", "ultimate_energy_cube", "ultimate_universal_cable", "ultimate_mechanical_pipe", "ultimate_fluid_tank",
-                "system_computer",
             ];
             for (k, n) in row.iter().enumerate() {
                 let Some(id) = r.default_of(n) else {
@@ -3777,51 +3766,6 @@ impl App {
                 self.open_block(sim::uses::Menu::Config(IVec3::new(x, Y, -1)));
             }
         }
-        // CC：cc = 开系统电脑的界面，ccpocket = 开口袋电脑的界面，cchand = 拿着开着的口袋电脑。开机先跑一段带中文的 startup
-        let startup = "term.setTextColor(colors.yellow) print(os.version()) term.setTextColor(colors.white)\nuterm.print(\"你好，世界！系统电脑\")\nterm.blit(\"colours\", \"0123456\", \"fedcba9\") print()\n";
-        let next = |lv: &mut sim::level::Level| {
-            let cc = lv.cc();
-            let d = cc.dir().join("computer");
-            let n = (0..).find(|i| !d.join(i.to_string()).exists()).unwrap_or(0);
-            let _ = std::fs::create_dir_all(d.join(n.to_string()));
-            let _ = std::fs::write(d.join(n.to_string()).join("startup.lua"), startup);
-        };
-        if view.split(',').any(|v| v == "ccaudio") {
-            let p = IVec3::new(5, Y, 2);
-            let cc = self.camera.game.lv.cc();
-            let d = cc.dir().join("computer");
-            let n = (0..).find(|i| !d.join(i.to_string()).exists()).unwrap_or(0);
-            let _ = std::fs::create_dir_all(d.join(n.to_string()));
-            let _ = std::fs::write(d.join(n.to_string()).join("startup.lua"), "local s = {} for i = 1, 48000 do s[i] = math.floor(math.sin(i / 48000 * 2 * math.pi * 440) * 100) end print(speaker.playAudio(s, 1)) print(audio.play('t.mp3'))\n");
-            if let Ok(m) = std::env::var("CC_TEST_MP3") {
-                let _ = std::fs::copy(m, d.join(n.to_string()).join("t.mp3"));
-            }
-            let mut id = 0;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| id = e.cc_use(p));
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            self.open_block(sim::uses::Menu::Cc(p, id));
-        }
-        if view.split(',').any(|v| v == "cc") {
-            let p = IVec3::new(5, Y, 2);
-            next(&mut self.camera.game.lv);
-            let mut id = 0;
-            interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| id = e.cc_use(p));
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            self.open_block(sim::uses::Menu::Cc(p, id));
-        }
-        if view.split(',').any(|v| v == "ccpocket" || v == "cchand") {
-            next(&mut self.camera.game.lv);
-            let sel = self.camera.game.inv.selected;
-            self.camera.game.inv.items[sel] = sim::item::Stack::named("system_pocket_computer", 1);
-            self.camera.game.inv.offhand = None;
-            let at = self.camera.game.player.pos;
-            if let Some(s) = self.camera.game.inv.items[sel].as_mut() {
-                let id = self.camera.game.lv.cc_pocket_use(s, at);
-                if view.split(',').any(|v| v == "ccpocket") {
-                    self.camera.pocket = Some(id);
-                }
-            }
-        }
     }
 
     fn packs_scene(&mut self, what: &str) {
@@ -4021,7 +3965,7 @@ impl App {
         let modal = self.ui.modal();
         let mut scene = self.in_world.then(|| self.world_frame(el, now, dt));
         self.post_effects();
-        self.page_frame(dt as f64);
+        self.page_frame();
         if let (Some((input, _)), Some(g), Some(r)) = (scene.as_mut(), self.gui.as_mut(), self.renderer.as_ref()) {
             // 模组界面里立体的东西
             let (w, h) = r.extent();
@@ -5274,13 +5218,6 @@ impl App {
         {
             use home::page::HomePage;
             let page = match m {
-                sim::uses::Menu::Cc(p, cid) => {
-                    let game = &self.camera.game;
-                    // 口袋电脑没有方块，界面跟着人
-                    let pocket = p == ::game::menu::HERE;
-                    let p = if pocket { game.player.pos.floor().as_ivec3() } else { p };
-                    Some(HomePage::Cc(Box::new(home::cc::CcPage::new(p, cid, pocket, game.lv.cc_out(cid)))))
-                }
                 sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.replica.block_entities))),
                 sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.replica.block_entities))),
                 _ => None,
@@ -5339,12 +5276,6 @@ impl App {
     fn close_page(&mut self) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         p.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)));
-        if let page::Page::Home(h) = &mut p
-            && let home::page::HomePage::Cc(c) = &mut **h
-        {
-            c.release();
-            cc_send(c, &mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod));
-        }
         if self.camera.remote() && matches!(p, page::Page::Home(_)) {
             self.key_ui(UiAct::ClosePage);
         }
@@ -5356,16 +5287,12 @@ impl App {
         self.hold_pressed();
     }
 
-    fn page_frame(&mut self, dt: f64) {
+    fn page_frame(&mut self) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let c = &mut self.camera;
         if let page::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
             h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z));
-            if let home::page::HomePage::Cc(q) = &mut **h {
-                q.frame(c.game.lv.cc_out(q.id), dt);
-                cc_send(q, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
-            }
         }
         if let Some(g) = self.gui.as_mut() {
             g.page = Some(p);
@@ -5459,20 +5386,9 @@ impl App {
         e.is_some()
     }
 
-    /// 不走容器的界面（口袋电脑、工作站页、告示牌）：方块拆了、走远了就关掉。
+    /// 不走容器的界面（工作站页、告示牌）：方块拆了、走远了就关掉。
     fn check_screen(&mut self) {
         let Some(g) = self.gui.as_ref() else { return };
-        // 口袋电脑：拿着的那台换了就关（PocketHolder.isValid）
-        if let Some(page::Page::Home(h)) = &g.page
-            && let home::page::HomePage::Cc(c) = &**h
-            && c.pocket
-        {
-            let held = [self.camera.game.inv.items[self.camera.game.inv.selected], self.camera.game.inv.offhand];
-            if !held.iter().flatten().any(|s| s.name() == "system_pocket_computer" && sim::tech::cc::item_state(s).0 == Some(c.id)) {
-                self.close_page();
-            }
-            return;
-        }
         if let Some(page::Page::Home(h)) = &g.page {
             let p = h.pos();
             let fits = h.fits(sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
@@ -6505,14 +6421,6 @@ fn vanilla_attrs(ticks: f64, render_distance_blocks: f32, reach: f32) -> [[f32; 
 fn celestial_dir(angle_deg: f32) -> [f32; 3] {
     let a = angle_deg.to_radians();
     [-a.sin(), a.cos(), 0.0]
-}
-
-/// CC 电脑的界面这一帧做的事交出去。
-fn cc_send(c: &mut home::cc::CcPage, game: &mut game::Game, w: &mut dyn interact::EditWorld) {
-    let mut port = Port::new(game, w);
-    for input in std::mem::take(&mut c.sent) {
-        port.ui(UiAct::Cc { id: c.id, input });
-    }
 }
 
 /// 本地玩家的档案：登录了是账号的角色，没登录是离线的。

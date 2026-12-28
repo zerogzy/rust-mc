@@ -218,6 +218,7 @@ impl App {
                 let eye = p.pos + glam::DVec3::Y * p.eye_height_target() as f64;
                 self.fx.world.put_particles(&c, eye);
             }
+            ClientAction::Stream(s) => self.fx.streams.run(s, &self.fx.sounds),
             ClientAction::Swing => self.camera.hands.swing.start(),
         }
     }

@@ -634,8 +634,6 @@ impl Edits<'_> {
                 }
             }
             // AttributeStateFacing.getStateForPlacement（PLAYER_LOCATION）：仰俯 65 度以上朝上 / 下，不然面朝玩家
-            // ComputerBlock.getStateForPlacement：面朝玩家
-            Tk::Computer => opposite(from_yaw(u.yaw)),
             Tk::Mek(_) if reg().get(id, "facing").is_some() => {
                 let six = reg().block(id).props.iter().any(|pr| pr.name == "facing" && pr.values.iter().any(|v| *v == "up"));
                 let pitch = u.pitch.round();
@@ -784,9 +782,6 @@ impl Edits<'_> {
         if let Tk::Mek(_) = tk(state) {
             return self.mek_placed(p, item);
         }
-        if tk(state) == Tk::Computer {
-            return self.cc_placed(p, item);
-        }
         if let Tk::Crate { .. } = tk(state) {
             return self.crate_placed(p, item);
         }
@@ -895,7 +890,6 @@ impl Edits<'_> {
     pub(crate) fn ie_drop(&mut self, p: IVec3, id: BlockId) -> Option<Vec<Stack>> {
         match tk(id) {
             Tk::Mek(_) => self.mek_drop(p, id),
-            Tk::Computer => self.cc_drop(p, id),
             Tk::Crate { .. } => self.crate_drop(p, id),
             Tk::Conveyor(_) => self.conveyor_drop(p, id),
             Tk::Barrel { .. } => self.barrel_drop(p, id),
@@ -1119,7 +1113,6 @@ impl Edits<'_> {
             }
             Tk::MachineInterface => super::mif::signal(id, self.tech_ref(p).map_or(0, |t| t.v[3]), d),
             Tk::StripCurtain => self.curtain_signal(p, id, d, strong),
-            Tk::Computer => self.cc_signal(p, id, d),
             // ConnectorRedstoneBlockEntity.getWeakRSOutput / getStrongRSOutput
             Tk::Rs(Rs::Conn | Rs::Probe) if rs_output(id) => {
                 let f = facing_of(id);
@@ -1192,7 +1185,6 @@ impl Edits<'_> {
             Tk::GasGen => self.gasgen_tick(p),
             Tk::Flare => return self.flare_tick(p, id),
             Tk::Mek(k) => return self.mek_tick(p, id, k),
-            Tk::Computer => self.cc_tick(p, id),
             Tk::None => return false,
             _ => return false,
         }
@@ -1732,7 +1724,7 @@ impl Edits<'_> {
                     }
                 }
                 Tk::Rs(Rs::Bundled) => {
-                    // 给贴着的 CC 电脑读的（ComputerCraftCompatModule：getValue(color) > 0 的位）
+                    // 给贴着的方块读的（[`Edits::bundled_signal`]，照 ComputerCraftCompatModule：getValue(color) > 0 的位）
                     self.tech(q).v[6] = (0..16).filter(|&i| total[i] > 0).fold(0, |b, i| b | 1 << i);
                     // getValuesExcluding(自己)
                     let mut others = [0u8; 16];
@@ -1805,7 +1797,7 @@ impl Edits<'_> {
     }
 
     /// 捆绑接线器贴着的东西送进网的（RedstoneBundleConnection.updateInput + EXTRA_SOURCES）：
-    /// 逻辑单元、物品分批器、机器接口、无线电塔、CC 电脑做到时接上。
+    /// 逻辑单元、物品分批器、机器接口、无线电塔、给捆绑红石的模组方块。
     fn bundle_input(&mut self, p: IVec3, id: BlockId) -> Option<[u8; 16]> {
         let f = facing_of(id);
         if tk(self.get(p + vec(f))) == Tk::Batcher {
@@ -1817,8 +1809,10 @@ impl Edits<'_> {
         if tk(self.get(p + vec(f))) == Tk::MachineInterface {
             return Some(self.mif_bundle(p + vec(f)));
         }
-        if tk(self.get(p + vec(f))) == Tk::Computer {
-            return self.cc_bundle_source(p + vec(f), opposite(f));
+        // 贴着会给捆绑红石的模组方块（ComputerCraftCompatModule）
+        if crate::level::kind(self.get(p + vec(f))) == crate::level::Kind::Mod {
+            let bits = self.bundled_signal(p + vec(f), opposite(f));
+            return (bits != 0).then(|| std::array::from_fn(|c| 15 * (bits >> c & 1) as u8));
         }
         self.radio_bundle_input(p + vec(f), opposite(f))
     }

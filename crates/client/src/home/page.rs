@@ -1,4 +1,4 @@
-//! 老模组的整页界面：沉浸工程的设置、CC 电脑。
+//! 老模组的整页界面：沉浸工程的设置。
 
 use glam::IVec3;
 use world::BlockId;
@@ -11,7 +11,6 @@ use crate::replica::block_entity::BlockEntities;
 pub enum HomePage {
     IeRs(super::iecfg::RsConfig),
     IeMif(super::mif::MifGui),
-    Cc(Box<super::cc::CcPage>),
 }
 
 impl HomePage {
@@ -19,7 +18,6 @@ impl HomePage {
         match self {
             HomePage::IeRs(r) => r.pos,
             HomePage::IeMif(m) => m.pos,
-            HomePage::Cc(c) => c.pos,
         }
     }
 
@@ -28,15 +26,13 @@ impl HomePage {
         match self {
             HomePage::IeRs(_) => super::iecfg::RsConfig::fits(id),
             HomePage::IeMif(_) => super::mif::MifGui::fits(id),
-            HomePage::Cc(c) => c.pocket || sim::tech::tk(id) == sim::tech::Tk::Computer,
         }
     }
 
-    pub fn input(&mut self, g: &Gui, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    pub fn input(&mut self, g: &Gui, e: In, out: &mut Vec<Out>) {
         match self {
             HomePage::IeRs(r) => r.input(g, e, out),
             HomePage::IeMif(m) => m.input(g, e, out),
-            HomePage::Cc(c) => c.input(g, e, paste, out),
         }
     }
 
@@ -44,8 +40,6 @@ impl HomePage {
         match self {
             HomePage::IeRs(r) => r.frame(seen, get),
             HomePage::IeMif(m) => m.frame(seen),
-            // CC 电脑的屏幕在 `Level` 里，见 `App::page_frame`
-            _ => {}
         }
     }
 
@@ -55,7 +49,6 @@ impl HomePage {
         match self {
             HomePage::IeRs(r) => r.draw(g, cv),
             HomePage::IeMif(m) => m.draw(g, cv),
-            HomePage::Cc(c) => c.draw(g, cv),
         }
     }
 }

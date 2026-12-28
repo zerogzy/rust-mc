@@ -47,7 +47,7 @@ pub enum In<'a> {
 impl Page {
     pub fn input(&mut self, g: &mut Gui, port: &mut Port, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
         match self {
-            Page::Home(p) => p.input(g, e, paste, out),
+            Page::Home(p) => p.input(g, e, out),
             Page::Manual(m) => m.input(g, e, paste, out),
             Page::Survey(_) => {}
             Page::Projector(p) => p.input(g, port, e, paste, out),

@@ -105,6 +105,7 @@ impl Edits<'_> {
             Kind::RedstoneBlock => 15,
             Kind::TrappedChest => self.lv.entities.get(&p).map_or(0, |b| b.viewers.min(15)),
             Kind::Tech => self.ie_signal(p, id, d, false),
+            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => crate::behavior::of_state(id).map_or(0, |b| b.get_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15)),
             _ => 0,
         }
     }
@@ -117,6 +118,9 @@ impl Edits<'_> {
             Kind::Hook | Kind::Rod => facing_of(id) == d,
             Kind::Plate | Kind::Weighted | Kind::DetectorRail | Kind::TrappedChest | Kind::Sculk | Kind::Calibrated => d == UP,
             Kind::Tech => return self.ie_signal(p, id, d, true),
+            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => {
+                return crate::behavior::of_state(id).map_or(0, |b| b.get_direct_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15));
+            }
             _ => false,
         };
         if yes { self.weak(id, p, d) } else { 0 }
@@ -133,6 +137,33 @@ impl Edits<'_> {
             return (0..6).map(|k| self.strong(self.get(p + vec(k)), p + vec(k), k)).fold(s, u8::max);
         }
         s
+    }
+
+    /// 从 `q` 那一格的 `d` 方向来的信号，红石线按它的强度算（照 CC: Tweaked 的 `RedstoneUtil.getRedstoneInput`）；`d` 从问的那格指向 `q`。
+    pub fn signal_from(&self, q: IVec3, d: usize) -> u8 {
+        let v = self.emitted(q, d);
+        let id = self.get(q);
+        if v < 15 && kind(id) == Kind::Wire { v.max(num(id, "power") as u8) } else { v }
+    }
+
+    /// `q` 那一格从 `side` 那面给的捆绑红石：模组方块，和沉浸工程的捆绑接线器（网上各频道有信号的位）。
+    pub fn bundled_signal(&self, q: IVec3, side: usize) -> u16 {
+        let id = self.get(q);
+        match kind(id) {
+            Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_bundled_signal(&crate::capability::ComparatorCtx { e: self }, id, q, side)),
+            Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Rs(crate::tech::Rs::Bundled) => self.tech_ref(q).map_or(0, |t| t.v[6] as u16),
+            _ => 0,
+        }
+    }
+
+    /// `p` 朝 `d` 那面给的信号变了：旁边那格和它的四周重算，贴着的捆绑接线器也重算。
+    pub fn output_changed(&mut self, p: IVec3, d: usize) {
+        let q = p + vec(d);
+        self.lv.mark(q);
+        for k in 0..6 {
+            self.lv.mark(q + vec(k));
+        }
+        self.rs_refresh(q);
     }
 
     /// 电压表读红石（MessageRequestRedstoneUpdate.buildData）：不是信号源 = None 且读贴着它的强信号（getDirectSignalTo，原版不显示）；

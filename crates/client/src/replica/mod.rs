@@ -2,7 +2,6 @@
 //! （openspec 变更 embedded-server D3）。一类一个文件，文件名和 `protocol::game` 的一样；服务端的那一半在 `server/src/sync/`。
 
 pub mod block_entity;
-pub mod cc;
 pub mod chat;
 pub mod chunk;
 pub mod commands;
@@ -27,7 +26,6 @@ pub mod waypoint;
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use crate::predict::blocks::Confirmed;
-use ::game::Action;
 use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
@@ -74,8 +72,6 @@ pub struct Replica {
     pub transfer: Option<(String, u16)>,
     /// 别的类收到物品时交给它读。
     pub items: items::Items,
-    /// CC 电脑的屏幕。单人没有人发。
-    pub screens: cc::Screens,
     pub own: own::Own,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
@@ -211,7 +207,6 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
         Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
-        Down::Screen(s) => to.screens.0.push(s),
     }
 }
 

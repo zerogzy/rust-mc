@@ -491,8 +491,6 @@ ie/dyn/windmill_sail6
 ie/dyn/windmill_sail7
 ie/dyn/windmill_sail8
 ie/dyn/watermill
-cc/item/pocket_computer_advanced_on
-cc/item/pocket_computer_advanced_blinking
 ie/dyn/crusher_barrel_left
 ie/dyn/crusher_barrel_right
 ie/dyn/sawmill_blade

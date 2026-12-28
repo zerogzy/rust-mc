@@ -171,10 +171,7 @@ impl Prepared {
         }
         let mut lv = sim::level::Level::new(seed as u64);
         lv.flat = terrain.stem().generator == world::generator::flat_id();
-        // CC 电脑的硬盘、ids.json（<世界>/computercraft）；不存档的世界用临时目录
-        if let Some(dir) = &cfg.dir {
-            lv.cc_dir = Some(dir.join("computercraft"));
-        }
+        lv.save_dir = cfg.dir.clone();
         // 树苗要长的树；先在后台读好，免得第一棵长的时候卡半秒
         lv.plants = std::sync::Arc::new(world::vanilla::Plants::new(cfg.jar.clone()));
         let plants = lv.plants.clone();

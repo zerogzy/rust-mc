@@ -189,6 +189,7 @@ pub struct RenderContent {
     setup_anim: Vec<SetupAnimHandler>,
     animation: AnimationSlot,
     pub(super) worn: Vec<super::worn::WornLayer>,
+    pub(super) map_like: Vec<(crate::ItemKey, Box<dyn super::map_like::MapLikeItem>)>,
 }
 
 impl RenderContent {

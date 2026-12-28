@@ -16,7 +16,30 @@ pub enum ClientAction {
     Swing,
     /// 一直响着的声音，每刻报一次，不报就停；没有 `pos` 的不分远近。
     HoldSound { category: &'static str, name: String, pos: Option<crate::DVec3>, volume: f32, pitch: f32 },
+    /// 模组自己放的声音。
+    Stream(StreamCmd),
     Particle { id: Identifier, pos: crate::DVec3, vel: crate::DVec3 },
+}
+
+/// 模组自己放的声音在哪、多大（照 `AbstractTickableSoundInstance` 的那几样）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StreamAt {
+    /// 没有的不分远近。
+    pub pos: Option<crate::DVec3>,
+    pub volume: f32,
+    /// 多远就听不见（格，线性衰减）。
+    pub attenuation: f32,
+}
+
+/// 模组自己放的声音（照 `SoundEngine.play` 配上自己的 `AudioStream`）。`key` 是模组起的编号，同编号的是同一个。
+#[derive(Clone, Debug, PartialEq)]
+pub enum StreamCmd {
+    /// 放一段 mp3，在后台解码，解好就响。
+    Mp3 { category: &'static str, key: u64, bytes: std::sync::Arc<Vec<u8>>, looping: bool, at: StreamAt },
+    /// 往后面接样本（单声道，-1 到 1）；没在放就从头起。
+    Samples { category: &'static str, key: u64, rate: u32, samples: Vec<f32>, at: StreamAt },
+    Move { key: u64, at: StreamAt },
+    Stop { key: u64 },
 }
 
 /// 句柄，[`ClientActionsRegistrar::client_actions`] 给的。克隆出来的是同一个队列。
@@ -47,6 +70,11 @@ impl ClientActions {
     /// 同 [`hold_sound`](Self::hold_sound)，响在 `pos`；同一个名字、不同的地方各响各的。
     pub fn hold_sound_at(&self, category: &'static str, name: impl Into<String>, pos: crate::DVec3, volume: f32, pitch: f32) {
         self.push(ClientAction::HoldSound { category, name: name.into(), pos: Some(pos), volume, pitch });
+    }
+
+    /// 放、挪、停模组自己的声音，见 [`StreamCmd`]。换世界时全停。
+    pub fn stream(&self, c: StreamCmd) {
+        self.push(ClientAction::Stream(c));
     }
 
     /// 冒一个粒子，只有自己看得见（照 `Level.addParticle`）；`vel` 是给它的速度参数。

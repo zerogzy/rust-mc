@@ -71,8 +71,6 @@ pub struct Gui {
     server_icons: HashMap<u64, Option<Rect>>,
     /// 选择界面里各个资源包的图标。
     pack_icons: HashMap<String, Rect>,
-    /// CC 平滑字体画好的字（字、GUI 缩放）。
-    pub cc_glyphs: HashMap<(char, u32), Option<crate::home::cc::Glyph>>,
     lang: Arc<HashMap<String, String>>,
     /// Hud.toolHighlightTimer 和上一刻手上的物品。
     tool_timer: i32,
@@ -173,7 +171,6 @@ impl Gui {
             sprites: HashMap::new(),
             server_icons: HashMap::new(),
             pack_icons: HashMap::new(),
-            cc_glyphs: HashMap::new(),
             lang: Default::default(),
             max_scale: 0,
             tool_timer: 0,
@@ -695,12 +692,6 @@ pub fn oily(s: Stack) -> Option<usize> {
     match s.name() {
         // 通用机械：编过的合成公式
         "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
-        // CC 口袋电脑：开着 / 光标在闪（computercraft:state）
-        "system_pocket_computer" => match crate::home::cc::pocket_look(&s) {
-            1 => world::tech::model_alt("cc/item/pocket_computer_advanced_on"),
-            2 => world::tech::model_alt("cc/item/pocket_computer_advanced_blinking"),
-            _ => None,
-        },
         _ => None,
     }
 }

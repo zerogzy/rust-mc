@@ -5,8 +5,8 @@ use super::items::Items as Stacks;
 use crate::game::Game;
 use crate::inventory::{Inventory, Slot};
 use ::game::Action;
-use ::game::menu::{Container, HERE, SlotRef, UiAct, UiOut};
-use protocol::game::block::{ClientboundOpenCc, ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, SignTextSlot};
+use ::game::menu::{Container, SlotRef, UiAct, UiOut};
+use protocol::game::block::{ClientboundOpenPage, ClientboundOpenSignEditor, PageKind, SignTextSlot};
 use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
@@ -78,8 +78,6 @@ impl Items {
         } else if let Some(p) = p.get::<ClientboundOpenPage>() {
             let PageKind::Config = p.page;
             self.pages.push(Menu::Config(p.pos.into()));
-        } else if let Some(p) = p.get::<ClientboundOpenCc>() {
-            self.pages.push(Menu::Cc(if p.pocket { HERE } else { p.pos.into() }, p.id));
         } else if p.get::<ClientboundContainerClose>().is_some() {
             // 照原版不看编号
             self.close();

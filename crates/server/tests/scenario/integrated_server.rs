@@ -23,7 +23,7 @@ use protocol::game::level::ClientboundSound;
 use protocol::game::player::{ClientboundPlayerPosition, PlayerActionAction, ServerboundPlayerAction, ServerboundUseItemOn};
 use protocol::game::types::{BlockHitResult, Direction, InteractionHand, ItemStack, SoundHolder};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
-use server::integrated::{Extras, Opening, Speakers, Started};
+use server::integrated::{Extras, Opening, Started};
 use server::world::session::{Create, Place};
 use server::world::{StoreEdit, save};
 use server::{IntegratedServer, Lan, LanOptions, WorldSetup};
@@ -168,7 +168,6 @@ struct Rig {
     payloads: Vec<(usize, i32)>,
     /// 递过来的每一张电线网里有几根。
     wires: Vec<usize>,
-    speakers: Option<Speakers>,
     _ears: UdpSocket,
     dir: TempDir,
 }
@@ -208,7 +207,7 @@ impl Rig {
     fn open_with(dir: TempDir, setup: WorldSetup) -> Rig {
         let ears = UdpSocket::bind((HOME, 0)).unwrap();
         let Started { server, connection, extras, .. } = IntegratedServer::start(Opening { setup, ..opening(&dir, &ears) }).unwrap_or_else(|e| panic!("开不了：{e}"));
-        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), speakers: None, _ears: ears, dir };
+        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), _ears: ears, dir };
         r.with(|g, _| g.lv.difficulty = Difficulty::Peaceful);
         r.wait("房主进到世界里", |r| r.c.has::<ClientboundLogin>() && r.c.has::<ClientboundPlayerPosition>() && r.with(|g, w| g.ready(&*w) && w.lit()));
         r
@@ -241,7 +240,6 @@ impl Rig {
             }
             self.tops.extend(e.tops);
             self.edits.extend(e.edits);
-            self.speakers = e.speakers.or(self.speakers.take());
             self.wires.extend(e.wires.map(|n| n.iter().count()));
             self.payloads.extend(e.payloads.iter().map(|(kind, v)| (*kind, *v.downcast_ref::<i32>().unwrap())));
         }
@@ -600,7 +598,7 @@ fn facing(r: &Rig, name: &'static str, held: Stack) -> [i32; 3] {
     at
 }
 
-// integrated-server / 只有权威一侧知道的反馈 / 快捷栏上方的提示
+// integrated-server / 服务端说给本人的反馈 / 快捷栏上方的提示
 #[test]
 fn 提示() {
     let mut r = Rig::new();
@@ -619,7 +617,7 @@ fn 提示() {
     r.wait("说这里不能点 TNT", |r| overlays(r).contains(&"block.minecraft.tnt.disabled".to_string()));
 }
 
-// integrated-server / 只有权威一侧知道的反馈 / 铲子用坏了
+// integrated-server / 服务端说给本人的反馈 / 铲子用坏了
 #[test]
 fn 用坏的声音() {
     let mut r = Rig::new();
@@ -638,17 +636,6 @@ fn 用坏的声音() {
         r.c.packets.iter().filter_map(|p| p.get::<ClientboundSound>()).any(|s| matches!(&s.sound, SoundHolder::Direct { location, .. } if location.as_str().ends_with("entity.item.break")))
     });
     assert_eq!(r.with(|g, _| g.inv.items[0]), None, "前提：坏掉了");
-}
-
-// integrated-server / 只有权威一侧知道的反馈 / 电脑的声音
-#[test]
-fn 电脑的声音() {
-    let mut r = Rig::new();
-    let at = DVec3::new(3.5, 70.0, 4.5);
-    let id = r.with(move |g, _| g.lv.cc_pocket_use(&mut Stack::named("system_pocket_computer", 1).unwrap(), at));
-    r.wait("说了电脑在哪", |r| r.speakers.as_ref().is_some_and(|s| s.at == [(id, at)]));
-    let shared = r.speakers.as_ref().unwrap().shared.clone();
-    r.wait("拿到的就是那台电脑的", |_| shared.lock().unwrap().computers.contains_key(&id));
 }
 
 // integrated-server / 服务端出错不带走客户端 / 一刻里 panic

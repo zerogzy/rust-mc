@@ -50,7 +50,6 @@ pub struct Someone {
     pub charge: u32,
     pub client: crate::step::Client,
     pub walks: Option<crate::walk::Walk>,
-    pub looks: Option<Vec<(u32, u8)>>,
     pub op: Option<PermissionLevel>,
     /// 命令里的名字和 UUID，聊天栏、标题（`Game::cmd` 里的那几样）。
     pub me: sim::commands::Me,
@@ -96,7 +95,6 @@ impl Someone {
             charge: 0,
             client: Default::default(),
             walks: None,
-            looks: None,
             op: None,
             me,
             chat: Vec::new(),
@@ -141,7 +139,6 @@ impl Game {
             charge,
             client,
             walks,
-            looks,
             op,
             me,
             chat,
@@ -179,7 +176,6 @@ impl Game {
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);
         swap(&mut self.walks, walks);
-        swap(&mut self.looks, looks);
         swap(&mut self.op, op);
         swap(&mut self.cmd.me, me);
         self.cmd.engine.me = self.cmd.me.clone();

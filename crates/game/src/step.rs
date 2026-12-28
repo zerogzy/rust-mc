@@ -66,12 +66,10 @@ pub struct Ticked {
     pub events: Vec<Event>,
     /// 世界里发生的事要怎么表现（声音、粒子）。
     pub shows: Vec<Show>,
-    /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`looks`、`picked` 都是空的。
+    /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`picked` 都是空的。
     pub ran: bool,
     /// 处理器交出了挥手的命令。
     pub swing: Option<u32>,
-    /// 身上的口袋电脑的样子（见 [`Game::world_tick`]）。
-    pub looks: Option<Vec<(u32, u8)>>,
     /// 身体那一步之前在哪。
     pub before: DVec3,
     /// 这一刻捡起来的掉落物在哪。
@@ -156,7 +154,6 @@ impl Game {
         }
         for (id, alive, t) in &mut people {
             self.as_player(*id, |g| {
-                t.looks = g.looks.take();
                 if ran {
                     g.rain_on(&*w);
                 }
@@ -353,7 +350,6 @@ impl Game {
         self.command_tick(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.world_part(w, &mut t);
-        t.looks = self.looks.take();
         self.drops.drift(&*w, &self.lv.border.bounds());
         for id in self.ids() {
             let picked = self.as_player(id, |g| {
@@ -377,7 +373,7 @@ impl Game {
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
         let shift = self.hands_on.keys.shift;
-        self.looks = self.world_tick(w, shift);
+        self.world_tick(w, shift);
         self.mod_level_tick(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
         t.swing = crate::bus::swing(&self.lv);

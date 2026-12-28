@@ -207,7 +207,7 @@ impl Hands {
         };
         match self.shown {
             None => arm(out, &reach(m), 1.0, &to_world, light, &self.look),
-            Some(id) if let Some(h) = map.filter(|h| h.id == id) => {
+            Some(id) if let Some(h) = map.filter(|h| h.stack.id == id) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
                 if h.both {
@@ -229,10 +229,9 @@ impl Hands {
                     m *= Mat4::from_translation(Vec3::new(-0.5 * xs, 0.4 * (s * pi * 2.0).sin() - 0.3 * xs, -0.3 * zs));
                     m *= Mat4::from_rotation_x(deg(xs * -45.0)) * Mat4::from_rotation_y(deg(xs * -30.0));
                 }
-                if h.pocket {
-                    crate::cc_hand::in_hand(out, h.gui, h.lv, h.tag, m, &to_world);
-                } else {
-                    h.maps.in_hand(out, h.gui, h.seen, h.tag, m, &to_world, light);
+                match h.picture {
+                    Some(p) => h.maps.picture(out, h.gui, p, &h.stack, h.time, m, &to_world),
+                    None => h.maps.in_hand(out, h.gui, h.seen, h.stack.tag, m, &to_world, light),
                 }
             }
             Some(id) => {
@@ -277,15 +276,14 @@ impl Hands {
     }
 }
 
-/// 手里拿着的地图，画它要用的东西。
+/// 手里拿着的地图（或者模组的、拿法一样的东西），画它要用的。
 pub struct HeldMap<'a> {
-    pub id: BlockId,
-    pub tag: u32,
+    pub stack: sim::item::Stack,
     /// 副手空着：两只手捧着。
     pub both: bool,
-    /// CC 口袋电脑（ItemMapLikeRenderer，拿法和地图一样）。
-    pub pocket: bool,
-    pub lv: &'a sim::level::Level,
+    /// 画面由模组给（[`modapi::client::map_like`]）。
+    pub picture: Option<&'a dyn modapi::client::map_like::MapLikeItem>,
+    pub time: u64,
     pub gui: &'a mut crate::gui::Gui,
     pub maps: &'a mut crate::things::Maps,
     pub seen: &'a crate::replica::maps::Pictures,

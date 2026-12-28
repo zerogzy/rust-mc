@@ -661,6 +661,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc_system_devices"
+version = "0.1.0"
+dependencies = [
+ "ab_glyph",
+ "computer",
+ "game",
+ "glam",
+ "modapi",
+ "modjar",
+ "modtest",
+ "serde",
+ "serde_json",
+ "sim",
+ "world",
+]
+
+[[package]]
 name = "cesu8"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -693,13 +710,11 @@ dependencies = [
 name = "client"
 version = "0.1.0"
 dependencies = [
- "ab_glyph",
  "account",
  "assets",
  "audio",
  "base64 0.22.1",
  "carryon",
- "computer",
  "curios",
  "diorama",
  "effortless",
@@ -1603,7 +1618,6 @@ dependencies = [
 name = "game"
 version = "0.1.0"
 dependencies = [
- "computer",
  "glam",
  "real_earth",
  "serde",
@@ -2555,6 +2569,7 @@ dependencies = [
  "betterdays",
  "butchercraft",
  "carryon",
+ "cc_system_devices",
  "corn_delight",
  "curios",
  "diorama",
@@ -4136,7 +4151,6 @@ dependencies = [
  "account",
  "account_server",
  "assets",
- "computer",
  "game",
  "glam",
  "jobs",
@@ -4224,7 +4238,6 @@ name = "sim"
 version = "0.1.0"
 dependencies = [
  "assets",
- "computer",
  "glam",
  "incontrol",
  "levelgen",

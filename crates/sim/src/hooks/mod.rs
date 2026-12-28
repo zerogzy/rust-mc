@@ -183,6 +183,7 @@ impl Registrar<'_> {
         match b.block_with(id, &props, state) {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
+                b.flag_states(default, world::blocks::flag::SIGNAL_SOURCE, &mut |s| behavior.is_signal_source(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
