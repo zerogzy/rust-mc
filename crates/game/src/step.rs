@@ -269,8 +269,9 @@ impl Game {
                 crate::bus::fire::<EquipmentChange>(&mut self.lv, w, &mut EquipmentChange { actor: &who, slot, from, to, age });
             }
         }
+        // 联机时按一下潜行就松开的，两个包会挤在一刻里；要在 `steer_tick` 之前看，它会清掉
+        let shift = self.hands_on.keys.shift || self.walks.as_ref().is_some_and(|w| w.off);
         self.steer_tick(w);
-        let shift = self.hands_on.keys.shift;
         self.sit_tick(&*w, shift);
         self.own_events(w);
     }

@@ -351,7 +351,8 @@ impl Game {
 
     /// 坐着：潜行、椅子没了就起来，站到前面或者旁边。
     pub fn sit_tick(&mut self, w: &impl EditWorld, shift: bool) {
-        let Some(s) = self.seat else { return };
+        // 影子等服务器说起来，和骑着生物一样
+        let Some(s) = self.seat.filter(|_| self.hands_on.outbox.is_none()) else { return };
         if s.entity.is_some() {
             return self.vehicle_sit(s, shift);
         }

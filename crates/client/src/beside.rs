@@ -28,14 +28,6 @@ const LOGIN: Duration = Duration::from_secs(60);
 /// 联机时还缺功能的模组：（编号，缺什么）。装着其中任何一个，单人就还在同一条线程上走，谁都不丢功能。
 /// 补好一条就删一条；一个模组的几条都删了，装着它也走新路。细节在 `docs/待办.md`「模组联机时缺的」。
 pub const GAPS: &[(&str, &str)] = &[
-    // 椅子、沙发、马桶坐上去没有坐姿，人还能走
-    ("refurbished_furniture", "坐姿"),
-    // 扳手指着接线点不高亮，也没有连线预览
-    ("refurbished_furniture", "接线点"),
-    // 凳子、长椅、垃圾桶
-    ("kaleidoscope_cookery", "坐姿"),
-    // 酒馆的座位
-    ("kaleidoscope_tavern", "坐姿"),
     // 工具箱、工程师手册、勘测结果右键打不开
     ("immersiveengineering", "随身界面"),
     // 电压表没有读数
