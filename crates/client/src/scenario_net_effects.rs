@@ -140,7 +140,7 @@ fn 挖掉一个方块当刻拿到() {
 }
 
 /// 一共几种表现。加了新的一种，下面的 [`kind`] 编译不过，补上以后这里和 [`every`] 也要补。
-const KINDS: usize = 17;
+const KINDS: usize = 14;
 
 fn kind(s: &Show) -> usize {
     match s {
@@ -156,11 +156,8 @@ fn kind(s: &Show) -> usize {
         Show::Crash { .. } => 9,
         Show::Trail { .. } => 10,
         Show::Firework { .. } => 11,
-        Show::Flip { .. } => 12,
-        Show::Tap { .. } => 13,
-        Show::Flushed { .. } => 14,
-        Show::Bounce { .. } => 15,
-        Show::Ext(_) => 16,
+        Show::Flushed { .. } => 12,
+        Show::Ext(_) => 13,
     }
 }
 
@@ -199,11 +196,7 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Crash { wood: vec![(a, STONE), (b, STONE)], leaves: vec![(b, STONE)] },
         Show::Trail { pos: a, vel: b },
         Show::Firework { pos: a, vel: b, tag: firework },
-        Show::Flip { pos: at, i: 3 },
-        Show::Tap { pos: at },
         Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title, comps, id: diamond } },
-        Show::Bounce { pos: a, high: true },
-        Show::Bounce { pos: a, high: false },
         Show::Ext(Fx::Dust { pos: a, v: b, id: STONE, at }),
         Show::Ext(Fx::EndRod { pos: a, v: b }),
         Show::Ext(Fx::Destroy(at, STONE)),
@@ -413,7 +406,7 @@ fn 坏的包丢掉后面的照放() {
     s.frame();
     s.frame();
     assert_eq!(s.c.local.server.players.len(), 1, "不断开");
-    let list = s.show(vec![Show::Tap { pos: IVec3::new(1, 64, 1) }]);
-    assert!(matches!(list[..], [Show::Tap { .. }]), "{list:?}");
+    let list = s.show(vec![Show::Survey { pos: IVec3::new(1, 64, 1) }]);
+    assert!(matches!(list[..], [Show::Survey { .. }]), "{list:?}");
     s.known();
 }

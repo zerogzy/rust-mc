@@ -190,11 +190,8 @@ const SURVEY: u32 = 0;
 const CRASH: u32 = 1;
 const TRAIL: u32 = 2;
 const FIREWORK: u32 = 3;
-const FLIP: u32 = 4;
-const TAP: u32 = 5;
-const FLUSHED: u32 = 6;
-const BOUNCE: u32 = 7;
-const PARKOUR: u32 = 8;
+const FLUSHED: u32 = 4;
+const PARKOUR: u32 = 5;
 
 fn own(kind: u32, data: FriendlyByteBuf, near: Option<(DVec3, f64)>) -> Out {
     Out { packet: Arc::new(ClientboundShow { kind, data: data.into_vec().into() }), near }
@@ -229,24 +226,10 @@ fn write_own(show: Show) -> Out {
             put_stack(&mut o, &Stack { tag, ..rocket() });
             (FIREWORK, Some(pos))
         }
-        Show::Flip { pos, i } => {
-            put_block_pos(&mut o, pos);
-            o.write_byte(i);
-            (FLIP, Some(pos.as_dvec3()))
-        }
-        Show::Tap { pos } => {
-            put_block_pos(&mut o, pos);
-            (TAP, Some(pos.as_dvec3()))
-        }
         Show::Flushed { pos, stack } => {
             put_vec(&mut o, pos);
             put_stack(&mut o, &stack);
             (FLUSHED, Some(pos))
-        }
-        Show::Bounce { pos, high } => {
-            put_vec(&mut o, pos);
-            o.write_bool(high);
-            (BOUNCE, Some(pos))
         }
         Show::Ext(f) => {
             let at = match f {
@@ -288,15 +271,6 @@ fn put_block_pos(o: &mut FriendlyByteBuf, p: IVec3) {
     p.to_array().map(|n| o.write_int(n));
 }
 
-fn put_names<S: AsRef<str>>(o: &mut FriendlyByteBuf, names: impl IntoIterator<Item = S, IntoIter: ExactSizeIterator>) {
-    let names = names.into_iter();
-    o.write_var_int(names.len() as i32);
-    for n in names {
-        // 数据里的名字都很短，超了 32767 字节才会写不进去
-        let _ = o.write_utf(n.as_ref());
-    }
-}
-
 fn rocket() -> Stack {
     Stack::named("firework_rocket", 1).expect("有烟花火箭")
 }
@@ -335,11 +309,6 @@ fn get_vec(i: &mut ByteReader) -> Result<DVec3, CodecError> {
 
 fn get_block_pos(i: &mut ByteReader) -> Result<IVec3, CodecError> {
     Ok(IVec3::new(i.read_int()?, i.read_int()?, i.read_int()?))
-}
-
-fn get_names<'a>(i: &mut ByteReader<'a>) -> Result<Vec<&'a str>, CodecError> {
-    let n = i.read_count_max(64)?;
-    (0..n).map(|_| i.read_str(32767)).collect()
 }
 
 /// 一个包是不是表现，是的话读回来。
@@ -438,10 +407,7 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Show, CodecError> {
             }
             Show::Firework { pos, vel, tag: s.tag }
         }
-        FLIP => Show::Flip { pos: get_block_pos(i)?, i: i.read_byte()? },
-        TAP => Show::Tap { pos: get_block_pos(i)? },
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
-        BOUNCE => Show::Bounce { pos: get_vec(i)?, high: i.read_bool()? },
         PARKOUR => Show::Ext(match i.read_byte()? {
             0 => Fx::Dust { pos: get_vec(i)?, v: get_vec(i)?, id: block_id(i.read_var_int()?)?, at: get_block_pos(i)? },
             1 => Fx::EndRod { pos: get_vec(i)?, v: get_vec(i)? },
@@ -480,10 +446,7 @@ mod tests {
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
             Show::Firework { pos: a, vel: b, tag: firework },
-            Show::Flip { pos: at, i: 3 },
-            Show::Tap { pos: at },
             Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
-            Show::Bounce { pos: a, high: true },
             Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
             Show::Ext(Fx::EndRod { pos: a, v: b }),
             Show::Ext(Fx::Destroy(at, id)),

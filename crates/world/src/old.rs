@@ -11,7 +11,6 @@ use std::sync::OnceLock;
 
 /// 能选的老模组。搬走一个就从这里和 `modlist::old` 去掉一个。
 pub const ALL: &[&str] = &[
-    "refurbished_furniture",
     "farmersdelight",
     "corn_delight",
     "kaleidoscope_cookery",

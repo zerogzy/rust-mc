@@ -322,5 +322,5 @@ impl Seen {
 
 /// 容器自己起的名字；没起的发空的，客户端照方块的名字写。
 fn title(c: &Container) -> Component {
-    Component::literal(if c.title != 0 { title_text(c.title).to_owned() } else { c.label.clone() })
+    Component::literal(if c.title != 0 { title_text(c.title).to_owned() } else { String::new() })
 }

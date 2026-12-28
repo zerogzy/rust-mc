@@ -193,7 +193,7 @@ fn board_text(out: &mut Verts, gui: &mut Gui, s: &Sign, m: Mat4, max_w: f32, max
 }
 
 /// `seen` = 副本里的方块实体；别的（下落的方块、活塞、时间）还从 `lv` 读。
-pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lids::Lids, home: &crate::home::Rig, gui: &mut Gui, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, seat: Option<(IVec3, f32)>, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lids::Lids, flushed: &[crate::flushed::Flushed], gui: &mut Gui, get: impl Fn(IVec3) -> BlockId, cam: DVec3, pt: f32, seat: Option<(IVec3, f32)>, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     let l = |p: DVec3| {
         let (s, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         [s as f32 / 15.0, b as f32 / 15.0]
@@ -1053,11 +1053,10 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                     blockitem::emit(out, look, &at, &Mat4::IDENTITY, lit, false);
                 }
             }
-            _ if be.home.is_some() => crate::home::draw::emit(out, seen, home, p, id, be, base, l(c), pt),
             _ => {}
         }
     }
-    crate::home::draw::flushed(out, home, cam, pt, l);
+    crate::flushed::emit(out, flushed, cam, pt, l);
     for (&p, lid) in &lids.map {
         let id = get(p);
         block_with(out, id, p, place(p.as_dvec3()), l(p.as_dvec3() + 0.5), 0.0, lid.turn(id, pt));

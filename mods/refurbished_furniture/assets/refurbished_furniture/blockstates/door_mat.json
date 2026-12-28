@@ -1,0 +1,1 @@
+{"variants":{"facing=east":{"model":"refurbished_furniture:block/door_mat","y":90},"facing=north":{"model":"refurbished_furniture:block/door_mat"},"facing=south":{"model":"refurbished_furniture:block/door_mat","y":180},"facing=west":{"model":"refurbished_furniture:block/door_mat","y":270}}}

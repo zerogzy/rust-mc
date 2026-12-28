@@ -4,7 +4,7 @@ use super::cc::CcInput;
 use super::{Container, Fx, HERE, SlotRef};
 use crate::access::{Any, EditWorld, Sight, edit};
 use crate::action::{Action, Outcome, PlayerAct};
-use crate::inventory::{Inventory, Slot, Stack};
+use crate::inventory::{Inventory, Slot};
 use crate::ui::Do;
 use crate::{Game, bus};
 use glam::{DVec3, IVec3};
@@ -59,8 +59,6 @@ pub enum UiOut {
     Ghost(u32),
     /// 快捷栏上方的提示。
     Say(&'static str),
-    /// 寄包裹成没成。
-    Mail(Result<(), &'static str>),
     /// 挥一下手。
     Swing,
 }
@@ -282,13 +280,9 @@ impl Game {
         if !d.pos().is_some_and(|p| crate::ui::fits(&d, w.block(p.x, p.y, p.z))) {
             return;
         }
-        let mail = matches!(d, Do::Mail(..));
-        let (inv, at, who) = (&mut self.inv, self.player.pos, &self.who);
+        let (inv, at) = (&mut self.inv, self.player.pos);
         let mut say = None;
-        let r = edit(w, &mut self.lv, |e| crate::ui::home_do(d, e, inv, at, who, &mut say));
-        if mail {
-            self.ui_out.push(UiOut::Mail(r));
-        }
+        edit(w, &mut self.lv, |e| crate::ui::home_do(d, e, inv, at, &mut say));
         self.ui_out.extend(say.map(UiOut::Say));
     }
 

@@ -45,7 +45,6 @@ pub struct Someone {
     pub menu: crate::menu::Container,
     pub menu_id: i32,
     pub ui_out: Vec<crate::menu::UiOut>,
-    pub who: String,
     pub shows: Vec<crate::Show>,
     pub gear: crate::gear::Gear,
     pub charge: u32,
@@ -70,7 +69,7 @@ impl Someone {
         Self {
             id: PLAYER,
             present: true,
-            player: Player::new(glam::DVec3::ZERO, mode),
+            player: Player::new(glam::DVec3::ZERO, mode).named(me.name.clone()),
             inv: Default::default(),
             spawned: false,
             settle: false,
@@ -92,7 +91,6 @@ impl Someone {
             menu: crate::menu::Container::own(false, &sim::hooks::SlotTable::empty()),
             menu_id: 0,
             ui_out: Vec::new(),
-            who: me.name.clone(),
             shows: Vec::new(),
             gear: Default::default(),
             charge: 0,
@@ -138,7 +136,6 @@ impl Game {
             menu,
             menu_id,
             ui_out,
-            who,
             shows,
             gear,
             charge,
@@ -177,7 +174,6 @@ impl Game {
         swap(&mut self.menu, menu);
         swap(&mut self.menu_id, menu_id);
         swap(&mut self.ui_out, ui_out);
-        swap(&mut self.who, who);
         swap(&mut self.shows, shows);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);

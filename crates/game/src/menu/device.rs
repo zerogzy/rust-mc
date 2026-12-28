@@ -52,8 +52,8 @@ fn boxes(r: impl IntoIterator<Item = usize>) -> Vec<SlotRef> {
 }
 
 impl Device {
-    /// 照 `pos` 这台机器现在的样子读一份。`items` = 玩家的物品栏（工作站算材料要）。
-    pub fn read(e: &Edits, pos: IVec3, id: BlockId, items: &[Slot], backside: bool) -> Self {
+    /// 照 `pos` 这台机器现在的样子读一份。
+    pub fn read(e: &Edits, pos: IVec3, id: BlockId, backside: bool) -> Self {
         use sim::tech::{Tk, tk};
         let has_ie = kind(id) == Kind::IeMultiblock
             || sim::tech::crates::is_crate(id)
@@ -92,7 +92,6 @@ impl Device {
             (_, Some(Mb::Workbench)) => d.bp = at(0).as_ref().and_then(wb::category).map_or(0, |c| wb::recipes(c).len()),
             (_, Some(_)) => {}
             _ => match d.kind {
-                Kind::Workbench => d.out = e.bench_result(pos, items),
                 Kind::FdPot => d.vessel = e.lv.home_at(pos).vessel.clone(),
                 Kind::KgRack => {
                     d.rack = own.to_vec();
@@ -115,10 +114,6 @@ impl Device {
         }
         let Some(mb) = self.mb else {
             return match self.kind {
-                Kind::Generator => boxes(0..1),
-                Kind::Stove | Kind::PostBox => boxes(0..6),
-                Kind::Recycle => boxes(0..3),
-                Kind::Workbench => [boxes(0..12), vec![SlotRef::Result]].concat(),
                 // CookingPotMenu：六格原料、盛好的饭、容器、出口
                 Kind::FdPot => boxes(0..9),
                 Kind::KgRack => boxes(0..sim::food::kg::RACK),
@@ -170,10 +165,6 @@ impl Device {
         }
         let Some(mb) = self.mb else {
             return match self.kind {
-                Kind::Generator => rules().fuel(id) > 0,
-                Kind::Freezer | Kind::Microwave => k == 0,
-                Kind::Stove => k < 3,
-                Kind::PostBox => Some(id) != world::blocks::reg().item("package"),
                 Kind::FdPot => k < 6 || k == 7,
                 Kind::KgRack => sim::food::kg::rack_may(&self.rack, k, id),
                 _ => true,
@@ -275,17 +266,10 @@ impl Device {
             let first = self.slots.iter().position(|r| matches!(r, SlotRef::Box(k) if !self.ghost(*k) && self.may_place(*k, id)))?;
             return Some((first, self.slots.len()));
         }
-        let way = match self.kind {
-            Kind::Generator => return (rules().fuel(id) > 0).then_some((0, 1)),
-            Kind::Freezer => "freeze",
-            Kind::Microwave => "microwave",
-            Kind::Stove => return rules().bake("oven", id).map(|_| (0, 3)),
-            Kind::Recycle => return Some((0, 3)),
-            Kind::Workbench => return Some((0, 12)),
-            Kind::FdPot => return Some(if sim::item::name(id) == self.vessel { (7, 8) } else { (0, 6) }),
-            Kind::KgRack => return Some((0, sim::food::kg::RACK)),
-            _ => return self.may_place(0, id).then_some((0, 6)),
-        };
-        rules().bake(way, id).map(|_| (0, 1))
+        match self.kind {
+            Kind::FdPot => Some(if sim::item::name(id) == self.vessel { (7, 8) } else { (0, 6) }),
+            Kind::KgRack => Some((0, sim::food::kg::RACK)),
+            _ => self.may_place(0, id).then_some((0, 6)),
+        }
     }
 }

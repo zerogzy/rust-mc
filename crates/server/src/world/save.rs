@@ -154,14 +154,13 @@ pub fn pack(s: Slot) -> Option<Item> {
         let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
         let f = is(TagKind::Firework).then(|| sim::item::firework(s.tag));
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let mat: String = if is(TagKind::Mat) { sim::furniture::mat_image(s.tag).iter().map(|c| format!("{c:x}")).collect() } else { String::new() };
         let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
-        let tag = if f.is_some() || !mat.is_empty() || !tech.is_empty() {
+        let tag = if f.is_some() || !tech.is_empty() {
             0
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, mat, tech, components: sim::components::save(s.comps) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, tech, components: sim::components::save(s.comps) }
     })
 }
 
@@ -177,9 +176,6 @@ fn tag_of(i: &Item) -> u32 {
     }
     if let Some(f) = &i.firework {
         return firework_tag(f);
-    }
-    if !i.mat.is_empty() {
-        return sim::furniture::mat_id(&i.mat.chars().filter_map(|c| Some(c.to_digit(16)? as u8)).collect::<Vec<_>>());
     }
     i.tag
 }
@@ -335,11 +331,9 @@ struct Inside {
     sign: Option<SignData>,
     #[serde(skip_serializing_if = "String::is_empty")]
     title: String,
-    /// 家具里存的东西；还没塞进邮箱的包裹。
+    /// 食物模组的方块里存的东西。
     #[serde(skip_serializing_if = "Option::is_none")]
-    home: Option<Box<sim::furniture::Home>>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    queue: Vec<Option<Item>>,
+    home: Option<Box<sim::food::home::Home>>,
     /// 科技方块的电、各自的字段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tech: Option<Box<sim::tech::Tech>>,
@@ -374,8 +368,7 @@ impl Inside {
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
             title: sim::item::title_text(b.title).into(),
-            home: b.home.clone().filter(|h| h.worth()),
-            queue: b.home.as_ref().map_or_else(Vec::new, |h| h.queue.iter().map(|&s| pack(Some(s))).collect()),
+            home: b.home.clone().filter(|h| **h != Default::default()),
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
             extra: b.extra.save(),
@@ -394,15 +387,11 @@ impl Inside {
         };
         items.resize(n, None);
         let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
-        let home = self.home.clone().map(|mut h| {
-            h.queue = self.queue.iter().filter_map(unpack).collect();
-            h
-        });
         let mut extra = sim::block_entity::fresh_extra(id);
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { home, items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { home: self.home.clone(), items, data: self.data, total: self.total, sign, viewers: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -423,7 +412,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| **p != sim::tech::toolbox::HAND)
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| h.worth()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.home.as_ref().is_some_and(|h| **h != Default::default()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);

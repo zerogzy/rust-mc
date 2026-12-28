@@ -623,7 +623,7 @@ impl Controller {
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         let seen = &self.replica.block_entities;
-        fx.home.tick(seen, |p| w.block(p.x, p.y, p.z), eye, &mut fx.world, &mut fx.sounds);
+        crate::flushed::tick(&mut fx.flushed);
         crate::ambient::tick(&*w, &self.game.lv, seen, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
         crate::ieanim::tick(&self.game.lv, seen, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }

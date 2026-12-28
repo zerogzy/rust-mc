@@ -27,11 +27,11 @@ impl Rgba {
     }
 }
 
-/// 叠在 jar 上的文件：家具模组的外观和声音（tools/家具导出/导出.py）、精妙背包的外观和文字（tools/背包导出/导出.py）。
+/// 叠在 jar 上的文件：食物、科技模组的外观和声音（tools/食物导出、tools/科技导出）。
 /// 排在前面的先放，后放的同名文件盖掉前面的。只放模组的内容，不放替换原版外观的材质包（那些当资源包装）。
 static EXTRA: std::sync::LazyLock<std::collections::HashMap<&'static str, &'static [u8]>> = std::sync::LazyLock::new(|| {
     let mut all = std::collections::HashMap::new();
-    for mut d in [include_bytes!("../data/furniture.bin") as &'static [u8], include_bytes!("../data/food.bin"), include_bytes!("../data/tech.bin")] {
+    for mut d in [include_bytes!("../data/food.bin") as &'static [u8], include_bytes!("../data/tech.bin")] {
         let mut take = |n: usize| {
             let (a, b) = d.split_at(n);
             d = b;

@@ -36,7 +36,7 @@ fn model_and_colors_come_from_the_stack() {
     with_mods(concat!(module_path!(), "::model_and_colors_come_from_the_stack"), &[&LOOK], || {
         world::visual::set_modded(Lamp.models());
         let mut v = world::visual::fallback();
-        let start = world::visual::modded_start();
+        let start = world::visual::MODDED_START;
         v.alts.resize_with(start + 2, Default::default);
         world::visual::set(v);
         let lamp = |tag| Stack { tag, ..Stack::named("rmc_test_look:lamp", 1).unwrap() };

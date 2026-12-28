@@ -13,7 +13,7 @@ use crate::level::Level;
 use crate::mob::Mob;
 use crate::player::{GameMode, Player};
 use crate::vitals::{Effect, Food};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
 
@@ -70,6 +70,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 穿在身上（胸甲格、背上的饰品格）时把物品模型画在背后。默认不画。
     fn worn_on_back(&self) -> bool {
         false
+    }
+
+    /// 照 26.3 `BlockItem.updateCustomBlockEntityTag`：它放下来的方块在 `pos`，把物品上带的东西交给方块实体。默认不管。
+    fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
+        let _ = (c, pos, stack);
     }
 
     /// 方块实体连里面的东西整个复制了一份（`/clone`）：指着世界里某一份内容的，这里也复制一份。

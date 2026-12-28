@@ -275,6 +275,10 @@ pub trait ParticleProvider: Send + Sync + 'static {
     fn tick(&self, p: &mut SpriteParticle, t: &mut ParticleTick) {
         p.tick(t.level);
     }
+    /// 平躺着，不朝着相机（照 `SingleQuadParticle.getFacingCameraMode` 换掉的）。默认朝着相机。
+    fn lies_flat(&self) -> bool {
+        false
+    }
     /// 画多大（`getQuadSize`）；`a` 是这一帧在两刻之间的位置。
     fn quad_size(&self, p: &SpriteParticle, a: f32) -> f32 {
         let _ = a;

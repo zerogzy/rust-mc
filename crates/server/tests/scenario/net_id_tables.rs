@@ -14,7 +14,7 @@ use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, t
 use sim::level::Level;
 use sim::tech::mek::{Mek, storage::Carried};
 use sim::tech::{ItemData, data_tag, item_data};
-use sim::{components, furniture};
+use sim::components;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -45,19 +45,15 @@ fn star() -> Firework {
     Firework { flight: 1, bursts: vec![Burst { shape: 4, colors: vec![0xABCDEF], fade: vec![0x010203, 0x040506], trail: false, twinkle: true }] }
 }
 
-/// 起过名字、画过画的门垫：编号有两个，都是运行时登记的。
-fn mat() -> Stack {
-    Stack { tag: furniture::mat_id(&mat_image()), title: title_id("老伙计"), ..named("door_mat") }
+/// 起过名字的烟火之星：编号有两个，都是运行时登记的。
+fn token() -> Stack {
+    Stack { tag: firework_id(&star()), title: title_id("老伙计"), ..named("firework_star") }
 }
 
-/// 是 [`mat`] 那张，只看内容，不看编号。
-fn check_mat(s: &Stack) {
-    assert_eq!((s.name(), s.count, title_text(s.title)), ("door_mat", 1, "老伙计"));
-    assert_eq!(furniture::mat_image(s.tag), mat_image());
-}
-
-fn mat_image() -> Vec<u8> {
-    (0..furniture::MAT_W * furniture::MAT_H).map(|i| (i % furniture::MAT_COLORS.len()) as u8).collect()
+/// 是 [`token`] 那颗，只看内容，不看编号。
+fn check_token(s: &Stack) {
+    assert_eq!((s.name(), s.count, title_text(s.title)), ("firework_star", 1, "老伙计"));
+    assert_eq!(firework(s.tag), &star());
 }
 
 /// 每一种附加内容各一件，和它写成的组件。
@@ -65,8 +61,7 @@ fn specials() -> Vec<(Stack, Vec<&'static str>)> {
     vec![
         (Stack { tag: firework_id(&rocket()), count: 5, ..named("firework_rocket") }, vec!["firework"]),
         (Stack { tag: firework_id(&star()), ..named("firework_star") }, vec!["firework"]),
-        (mat(), vec!["title", "door_mat"]),
-        (Stack { tag: furniture::mat_id(&mat_image()), ..named("door_mat") }, vec!["door_mat"]),
+        (token(), vec!["title", "firework"]),
         (Stack { tag: data_tag(&ItemData::Joules(1234)), ..named("energy_tablet") }, vec!["tech"]),
         (Stack { comps: components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#), ..named("stick") }, vec!["patch"]),
         (Stack { damage: 300, title: title_id("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
@@ -125,7 +120,7 @@ fn component_names(i: &ItemStack) -> Vec<&'static str> {
 
 /// 子进程从这个环境变量拿包的字节（十六进制）。有它就是在子进程里。
 const CHILD: &str = "RMC_TEST_NET_ID_TABLES";
-/// 父进程里门垫、名字、烟花的编号。
+/// 父进程里星、名字、烟花的编号。
 const CHILD_IDS: &str = "RMC_TEST_NET_ID_TABLES_IDS";
 /// 子进程全部查完以后印出来，后面是三个编号。
 const DONE: &str = "RMC-CHILD-DONE:";
@@ -136,46 +131,40 @@ fn 两个进程的表不一样() {
     if let Ok(hex) = std::env::var(CHILD) {
         let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("十六进制")).collect();
         let r = &mut ByteReader::new(&data);
-        // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那张门垫
+        // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那颗星
         let theirs: Vec<u32> = std::env::var(CHILD_IDS).expect("父进程的编号").split_whitespace().map(|n| n.parse().expect("编号")).collect();
         let past = |want: u32, make: &dyn Fn(u32) -> u32| assert!((1..=want + 1).any(|n| make(n) > want), "编号错不开");
-        past(theirs[0], &|n| {
-            // 开头几格写成 n，每张都不一样
-            let mut image = vec![0; furniture::MAT_W * furniture::MAT_H];
-            image.iter_mut().zip(n.to_le_bytes().into_iter().flat_map(|b| [b & 7, b >> 3 & 7, b >> 6])).for_each(|(p, v)| *p = v);
-            furniture::mat_id(&image)
-        });
         past(theirs[1], &|n| title_id(&format!("别的名字 {n}")));
-        past(theirs[2], &|n| firework_id(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }));
+        past(theirs[0].max(theirs[2]), &|n| firework_id(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }));
         let mut next = || read(&decode(r)).expect("子进程应读得出来").stack.expect("不是空的");
-        let (mat, fire) = (next(), next());
-        check_mat(&mat);
+        let (token, fire) = (next(), next());
+        check_token(&token);
         assert_eq!((fire.name(), fire.count, firework(fire.tag)), ("firework_rocket", 5, &rocket()));
-        println!("{DONE} {} {} {}", mat.tag, mat.title, fire.tag);
+        println!("{DONE} {} {} {}", token.tag, token.title, fire.tag);
         return;
     }
 
-    let mat = mat();
-    check_mat(&mat);
+    let token = token();
+    check_token(&token);
     let fire = Stack { tag: firework_id(&rocket()), count: 5, ..named("firework_rocket") };
     let lv = Level::new(1);
-    let data = [bytes(&write(&mat, &lv)), bytes(&write(&fire, &lv))].concat();
+    let data = [bytes(&write(&token, &lv)), bytes(&write(&fire, &lv))].concat();
     let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
 
     let module = module_path!().split_once("::").expect("在模块里").1;
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
-        .env(CHILD_IDS, format!("{} {} {}", mat.tag, mat.title, fire.tag))
+        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title, fire.tag))
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "子进程失败了：\n{stdout}\n{stderr}");
     let (_, rest) = stdout.split_once(DONE).unwrap_or_else(|| panic!("子进程没有真的跑：\n{stdout}\n{stderr}"));
     let theirs: Vec<u32> = rest.lines().next().unwrap_or_default().split_whitespace().map(|n| n.parse().expect("编号")).collect();
-    let ours = [mat.tag, mat.title, fire.tag];
+    let ours = [token.tag, token.title, fire.tag];
     assert_eq!(theirs.len(), 3, "{rest}");
-    for (what, (a, b)) in ["门垫", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
+    for (what, (a, b)) in ["星", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
         assert_ne!(a, b, "前提：{what} 在两个进程里的编号不一样，否则这个测试什么也没测到");
     }
 }
@@ -191,11 +180,10 @@ fn 每一种内容都到() {
         assert!(r.inside.is_empty(), "{} 没有别的内容：{r:?}", s.name());
         got.push(r.stack.expect("不是空的"));
     }
-    let [fire, burst, drawn, mat, tablet, stick, pickaxe, map]: [Stack; 8] = got.try_into().expect("八件");
+    let [fire, burst, titled, tablet, stick, pickaxe, map]: [Stack; 7] = got.try_into().expect("七件");
     assert_eq!((fire.name(), fire.count, firework(fire.tag)), ("firework_rocket", 5, &rocket()));
     assert_eq!((burst.name(), firework(burst.tag)), ("firework_star", &star()));
-    check_mat(&drawn);
-    assert_eq!((mat.name(), furniture::mat_image(mat.tag)), ("door_mat", mat_image()));
+    check_token(&titled);
     assert_eq!((tablet.name(), item_data(tablet.tag)), ("energy_tablet", Some(&ItemData::Joules(1234))));
     assert_eq!((stick.name(), stick.max()), ("stick", 7));
     assert!(matches!(components::patch(stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(stick.comps));
@@ -256,15 +244,15 @@ fn 潜影盒带着里面的东西() {
     let mut slots: Vec<Slot> = vec![None; 27];
     slots[0] = Some(Stack { count: 64, ..named("stone") });
     slots[13] = Some(Stack { count: 3, ..named("diamond") });
-    slots[26] = Some(mat());
+    slots[26] = Some(token());
     let tag = lv.pack(slots.clone());
     assert_eq!(tag, 2, "前提：前面还有一份别的");
     let r = sent(&Stack { tag, ..named("shulker_box") }, &lv);
     let [(n, items)] = r.inside.as_slice() else { panic!("要正好一份：{:?}", r.inside) };
     assert_eq!((*n, items), (tag, &slots));
     let list: Vec<_> = items.iter().flatten().map(|s| (s.name(), s.count)).collect();
-    assert_eq!(list, [("stone", 64), ("diamond", 3), ("door_mat", 1)]);
-    check_mat(&items[26].expect("门垫"));
+    assert_eq!(list, [("stone", 64), ("diamond", 3), ("firework_star", 1)]);
+    check_token(&items[26].expect("星"));
 }
 
 // net-id-tables / 装着东西的物品带着内容：通用机械的方块物品，包号在科技数据里（design.md D2）
@@ -335,7 +323,7 @@ fn every_component() -> Vec<ItemStack> {
     let mut all: Vec<ItemStack> = specials().iter().map(|(s, _)| write(s, &lv)).collect();
     all.push(write(&Stack { tag, ..named("shulker_box") }, &lv));
     let have: BTreeSet<&str> = all.iter().flat_map(component_names).collect();
-    let want = ["damage", "title", "patch", "firework", "door_mat", "tech", "tag", "inside"];
+    let want = ["damage", "title", "patch", "firework", "tech", "tag", "inside"];
     assert_eq!(have, BTreeSet::from(want), "前提：每一种组件都有");
     for i in &all {
         read(i).unwrap_or_else(|e| panic!("前提：没改过的读得出来：{i:?} {e:?}"));
@@ -409,15 +397,15 @@ fn 组件放错了物品() {
     let mut tried = BTreeSet::new();
     for good in every_component() {
         for (name, data) in &good.components {
-            if ["firework", "door_mat", "tech"].contains(&name.path()) {
+            if ["firework", "tech"].contains(&name.path()) {
                 tried.insert(name.path());
                 assert!(read_with("stone", name.path(), data.clone()).is_err(), "石头带着 {name}");
             }
         }
     }
-    assert_eq!(tried.len(), 3, "前提：三种都试了");
+    assert_eq!(tried.len(), 2, "前提：两种都试了");
     // 这几种的 `tag` 是进程内的编号，不许直接写数字
-    for item in ["firework_rocket", "door_mat", "energy_tablet"] {
+    for item in ["firework_rocket", "energy_tablet"] {
         assert!(read_with(item, "tag", raw(|o| o.write_var_int(1))).is_err(), "{item} 带着编号");
     }
 }
@@ -439,11 +427,6 @@ fn 读不懂的内容() {
     assert!(shape(4).is_ok(), "前提：第 4 种烟花有");
     assert!(shape(5).is_err(), "没有第 5 种烟花");
 
-    let mat = |image: Vec<u8>| read_with("door_mat", "door_mat", raw(|o| o.write_byte_array(&image).expect("写得下")));
-    let size = furniture::MAT_W * furniture::MAT_H;
-    assert!(mat(vec![15; size]).is_ok(), "前提：第 15 种颜色有");
-    assert!(mat(vec![16; size]).is_err(), "没有第 16 种颜色");
-    assert!(mat(vec![1; size - 1]).is_err(), "画小了");
 
     for t in ["", "{", r#"{"NoSuchData":1}"#, r#"{"Joules":"x"}"#] {
         assert!(read_with("energy_tablet", "tech", text(t)).is_err(), "{t}");

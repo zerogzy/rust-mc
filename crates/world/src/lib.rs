@@ -13,7 +13,6 @@ pub mod climate;
 pub mod extra;
 pub mod fast;
 pub mod flat;
-pub mod furniture;
 pub mod generated;
 pub mod generator;
 pub mod height;

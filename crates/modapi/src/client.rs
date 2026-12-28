@@ -975,6 +975,7 @@ pub mod foliage;
 pub mod frame;
 
 pub mod actions;
+pub mod baked;
 pub mod geometry;
 pub mod geo_model;
 pub mod models;
