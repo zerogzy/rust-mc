@@ -20,7 +20,7 @@ use crate::sound::Sounds;
 #[rustfmt::skip]
 enum A {
     None, Torch, WallTorch, RedTorch, RedWallTorch, Candle, Fire, Campfire, Furnace, EnderChest, EndRod, Firefly, Spore, Sponge,
-    Mycelium, Leaves, RedOre, Wire, Repeater, Lever, Sand, Gravel, DeadBush, DryGrass, HangingMoss, Eyeblossom, Dripstone, Sculk, Rod, Hive, FdStove, KcStove, KgGrill, KtMystery, KtIncense,
+    Mycelium, Leaves, RedOre, Wire, Repeater, Lever, Sand, Gravel, DeadBush, DryGrass, HangingMoss, Eyeblossom, Dripstone, Sculk, Rod, Hive, FdStove, KcStove, KgGrill, Mod,
 }
 
 static TABLE: LazyLock<Vec<A>> = LazyLock::new(|| {
@@ -33,9 +33,19 @@ static TABLE: LazyLock<Vec<A>> = LazyLock::new(|| {
         ("LeavesBlock", Leaves), ("RedStoneOreBlock", RedOre), ("RedstoneWireBlock", Wire), ("RepeaterBlock", Repeater), ("LeverBlock", Lever),
         ("SandBlock", Sand), ("FallingBlock", Gravel), ("ShortDryGrassBlock", DryGrass), ("TallDryGrassBlock", DryGrass), ("DryVegetationBlock", DeadBush),
         ("HangingMossBlock", HangingMoss), ("EyeblossomBlock", Eyeblossom), ("PointedDripstoneBlock", Dripstone), ("SculkSensorBlock", Sculk), ("LightningRodBlock", Rod),
-        ("BeehiveBlock", Hive), ("FdStoveBlock", FdStove), ("KcStoveBlock", KcStove), ("KgGrillBlock", KgGrill), ("KtMysteryCocktailBlock", KtMystery), ("KtIncenseBlock", KtIncense),
+        ("BeehiveBlock", Hive), ("FdStoveBlock", FdStove), ("KcStoveBlock", KcStove), ("KgGrillBlock", KgGrill),
     ];
-    reg().blocks.iter().map(|b| b.class.split('>').find_map(|c| t.iter().find(|t| t.0 == c)).map_or(None, |t| t.1)).collect()
+    reg()
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            if sim::behavior::of(i as u16).is_some_and(|b| b.animates()) {
+                return Mod;
+            }
+            b.class.split('>').find_map(|c| t.iter().find(|t| t.0 == c)).map_or(None, |t| t.1)
+        })
+        .collect()
 });
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
@@ -65,6 +75,22 @@ impl<W: EditWorld> Ctx<'_, W> {
 
     fn sound(&mut self, cat: usize, name: &str, p: DVec3, volume: f32, pitch: f32) {
         self.snd.play(cat, name, Some(p.as_vec3()), volume, pitch);
+    }
+
+    /// 模组方块的 `animate_tick`。
+    fn modded(&mut self, p: IVec3, id: BlockId) {
+        let Some(b) = sim::behavior::of_state(id) else { return };
+        let mut random = || self.r.f();
+        let mut a = sim::behavior::Animate::new(&mut random);
+        b.animate_tick(&mut a, id, p);
+        let (particles, sounds) = (a.particles, a.sounds);
+        let eye = p.as_dvec3();
+        for c in &particles {
+            self.out.put_particles(c, eye);
+        }
+        for (name, at, volume, pitch) in sounds {
+            self.sound(SND_BLOCK, name.as_str(), at, volume, pitch);
+        }
     }
 
     /// 抽到的一格。dark = 天黑了多少。
@@ -191,15 +217,7 @@ impl<W: EditWorld> Ctx<'_, W> {
                     self.out.spark(Kind::Flame, at, DVec3::new(0.0, 0.01, 0.0), [1.0; 3]);
                 }
             }
-            // 森罗酒馆 MysteryCocktailBlock.animateTick：每刻一颗 effect 粒子，往随便哪边飞
-            A::KtIncense => self.out.incense(r.block(id).name, mid, r.is(id, "open", "true")),
-            A::KtMystery => {
-                let sg = |r: &mut Self| if r.r.f() < 0.5 { 1.0 } else { -1.0 };
-                let (a, s1) = (self.r.d() / 5.0, sg(self));
-                let (y, c, s2) = (self.r.d() / 5.0, self.r.d() / 5.0, sg(self));
-                let at = mid + DVec3::new(a * s1, y, c * s2);
-                self.out.puff("effect", at, DVec3::ZERO, 1);
-            }
+            A::Mod => self.modded(p, id),
             A::EnderChest => {
                 for _ in 0..3 {
                     let (fx, fz) = (if self.r.f() < 0.5 { -1.0 } else { 1.0 }, if self.r.f() < 0.5 { -1.0 } else { 1.0 });

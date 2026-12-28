@@ -13,8 +13,6 @@ use world::blocks::reg;
 /// 界面上点了什么，要对世界做的事。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Do {
-    /// 森罗酒馆黑板、立牌：写的字、对齐（0 左 1 中 2 右）。
-    Text(IVec3, String, u8),
     /// 森罗烧烤高级厨具架：回收按钮；忘掉空格子的过滤。
     RackDeposit(IVec3),
     RackForget(IVec3, usize),
@@ -61,7 +59,7 @@ impl Do {
     pub fn pos(&self) -> Option<IVec3> {
         use Do::*;
         Some(match *self {
-            Text(p, ..) | RackDeposit(p) | RackForget(p, _) | RackSwap(p, _) => p,
+            RackDeposit(p) | RackForget(p, _) | RackSwap(p, _) => p,
             IeRs(p, ..) | IeMif(p, ..) | IeMifInput(p, _) | IeBoard(p, ..) | IeMixer(p, _) | IeArcDistribute(p) | IeAssembler(p, _) => p,
             IeBlueprint(p, ..) | IeCircuit(p, ..) | IeAutoWorkbench(p, _) | IeRadioFreq(p, _) | IeRadioSave(p, _) => p,
             IeSorterCfg(p, ..) | IeSorterTag(p, ..) | IeFluidFilter(p, ..) | IeBatcherMode(p, _) | IeBatcherColor(p, ..) => p,
@@ -81,7 +79,6 @@ const MAX_PICK: usize = 1024;
 pub fn fits(d: &Do, id: BlockId) -> bool {
     let k = kind(id);
     match d {
-        Do::Text(..) => matches!(k, Kind::KtChalk | Kind::KtSandwich),
         Do::RackDeposit(_) => k == Kind::KgRack,
         Do::RackForget(_, i) | Do::RackSwap(_, i) => k == Kind::KgRack && *i < sim::food::kg::RACK,
         Do::IeRs(_, to, _) => matches!(tk(id), Tk::Rs(_)) && (*to as usize) < reg().states.len(),
@@ -125,7 +122,6 @@ pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3, say: &mut O
                 *say = Some("message.kaleidoscope_grilling.rack_swap_failed");
             }
         }
-        Do::Text(p, s, a) => e.write_text(p, &s, a, at),
         Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
         Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
         Do::IeMifInput(p, c) => e.mif_input_color(p, c),

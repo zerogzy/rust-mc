@@ -120,10 +120,6 @@ pub enum Event {
 const DOUGH: u32 = 72000;
 /// 森罗烧烤摇调料瓶（PendingSeasoningItem.getUseDuration = 80，不吃不喝）。
 pub const SHAKE: u32 = 80;
-/// 森罗酒馆雪克杯：按着摇（ShakerItem.getUseDuration 72000；跟拉面团分开记）。
-pub const SHAKER: u32 = 71_999;
-/// MolotovBlockItem：按住蓄力（72000 刻里减），松手时够 10 刻就扔。
-pub const MOLOTOV: u32 = 71_998;
 
 /// 正在吃的东西（LivingEntity.useItem / useItemRemaining）。
 #[derive(Clone, Copy, Debug)]
@@ -134,13 +130,21 @@ pub struct Eating {
     food: Food,
     /// 森罗烧烤的串（MultiBiteSkewerItem）：一口一口咬，够 25 刻松手也算吃完。
     pub skewer: bool,
+    /// 按住用到松手（`ItemUse::start_using`）：不是在吃。
+    pub hold: bool,
+}
+
+/// 模组物品的行为说开始按住用，最多 `ticks` 刻。
+fn hold_mod(s: Option<Stack>, off: bool, ticks: u32) -> Option<Eating> {
+    let food = Food { nutrition: 0, modifier: 0.0, always: true, ticks, drink: false, left: None, effects: &[] };
+    Some(Eating { off, id: s?.id, left: ticks, food, skewer: false, hold: true })
 }
 
 /// 模组物品的行为说开始吃：按它的食物属性吃多久。
 fn eat_mod(s: Option<Stack>, off: bool) -> Option<Eating> {
     let s = s?;
     let f = food(s.name())?;
-    Some(Eating { off, id: s.id, left: f.ticks, food: f, skewer: false })
+    Some(Eating { off, id: s.id, left: f.ticks, food: f, skewer: false, hold: false })
 }
 
 impl Eating {
@@ -150,7 +154,7 @@ impl Eating {
 
     /// 用的时候手不动、不出声（`ItemProps::no_use_animation`）。
     pub fn still(&self) -> bool {
-        sim::item_behavior::still(self.id)
+        self.hold || sim::item_behavior::still(self.id)
     }
 }
 
@@ -198,9 +202,6 @@ pub struct Interact {
     /// 一共挥过几次手、最近一次挥几刻：别的玩家的画面照它挥（openspec 变更 player-sync）。
     pub swings: (u32, u32),
     pub eating: Option<Eating>,
-    /// 森罗酒馆：喝下去还没在世界里做的瞬间效果；炽热撞了几下（没穿甲时每 5 下扣 1 血）。
-    tavern: Vec<sim::food::kt::Instant>,
-    ardent: u32,
     /// 举着望远镜（哪只手：true = 副手）。
     pub scoping: Option<bool>,
     /// 这一刻挖方块花掉的体力。
@@ -265,8 +266,6 @@ impl Default for Interact {
             events: Vec::new(),
             swings: (0, 0),
             eating: None,
-            tavern: Vec::new(),
-            ardent: 0,
             scoping: None,
             tired: 0.0,
             use_down: false,
@@ -496,7 +495,6 @@ impl Interact {
             (self.strength_item, self.strength) = (held, 0);
         }
         self.eat(p, inv, w, lv, b.env.who);
-        self.tavern_effects(p, inv, w, lv, b);
         // 森罗烧烤 HotFoodExpiryHandler：每秒把凉了的菜的“热”去掉（好和凉的叠在一起）
         if lv.time % 20 == 0 {
             for s in inv.items.iter_mut().chain(std::iter::once(&mut inv.offhand)).flatten() {
@@ -510,8 +508,8 @@ impl Interact {
             self.scoping = None;
         }
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
-        p.shaking = self.eating.filter(|e| e.total() == SHAKER).map_or(0, |e| if e.off { 2 } else { 1 });
-        p.throwing = self.eating.filter(|e| e.total() == MOLOTOV).map_or(0, |e| if e.off { 2 } else { 1 });
+        p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
+        p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
             p.vitals.using = true;
@@ -596,55 +594,22 @@ impl Interact {
             }
             return;
         }
-        // ShakerItem.onUseTick / releaseUsing：每 10 刻哗啦一声，超过 110 刻自己松手；松手时按摇了多久定摇出什么
-        if e.food.ticks == SHAKER && inv.hand(e.off).is_some_and(|s| s.id == e.id && s.name() == "shaker") {
-            let used = SHAKER - e.left;
-            if self.use_down && used <= 110 {
-                if e.left % 10 == 0 {
-                    let (v, pitch) = (p.vitals.rand() * 0.2 + 0.75, p.vitals.rand() * 0.2 + 0.8);
-                    p.sound("tavern.item.shaker.shaking", v, pitch, 0.0);
+        // 模组物品按住用：松手、用满了时交给行为；换了手上的东西就算了
+        if e.hold {
+            let Some(held) = inv.hand(e.off).filter(|s| s.id == e.id) else {
+                self.stop_eating(p);
+                return;
+            };
+            if self.use_down && e.left > 0 {
+                if let Some(b) = sim::item_behavior::of(e.id) {
+                    b.on_use_tick(&held, p, lv, e.left);
                 }
                 e.left -= 1;
                 self.eating = Some(e);
                 return;
             }
             self.stop_eating(p);
-            let s = inv.hand(e.off).unwrap();
-            let mut items = sim::food::kt::shaker_items(&lv.packs, s.tag);
-            if let Some(out) = sim::food::kt::shake_result(&items, used) {
-                items[sim::food::kt::SHAKER_SLOTS] = Some(out);
-                let tag = lv.pack(items);
-                *inv.hand(e.off) = Some(Stack { tag, ..s });
-            }
-            if used >= 19 {
-                p.sound("tavern.item.shaker.end", 1.0, 1.0, 0.0);
-            }
-            return;
-        }
-        // MolotovBlockItem.releaseUsing：够 10 刻就照着看的方向扔出去（0.8，误差 1，带上人自己的速度）
-        if e.food.ticks == MOLOTOV && inv.hand(e.off).is_some_and(|s| s.id == e.id && s.name() == "molotov") {
-            if self.use_down {
-                e.left -= 1;
-                self.eating = Some(e);
-                return;
-            }
-            self.stop_eating(p);
-            if MOLOTOV - e.left < 10 {
-                return;
-            }
-            let s = inv.hand(e.off).unwrap();
-            let look = p.look_vector().as_dvec3().normalize_or_zero();
-            let mut tri = || (p.vitals.rand() - p.vitals.rand()) as f64 * 0.017_227_5;
-            let dir = look + DVec3::new(tri(), tri(), tri());
-            let mut vel = dir * 0.8;
-            vel += DVec3::new(p.delta.x, if p.on_ground { 0.0 } else { p.delta.y }, p.delta.z);
-            let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64 - 0.1, 0.0);
-            lv.throw_bottle(eye, vel, s, who);
-            let pitch = 0.4 / (p.vitals.rand() * 0.4 + 0.8);
-            p.sound("entity.snowball.throw", 0.5, pitch, 0.0);
-            if p.mode != GameMode::Creative {
-                *inv.hand(e.off) = s.with(s.count - 1);
-            }
+            *inv.hand(e.off) = sim::item_use::release(p, who, lv, held, e.total() - e.left);
             return;
         }
         // PendingSeasoningItem.finishUsingItem：摇够 80 刻变成特制调料（中途松手就算了）
@@ -734,7 +699,7 @@ impl Interact {
             let mut items = sim::food::kg::plate_items(&lv.packs, held.tag);
             let Some((i, f)) = plate_pick(lv, held.tag) else { return };
             let s = items.remove(i);
-            self.tavern.extend(eat_effects(p, inv, w, lv, &s, &f));
+            eat_effects(p, inv, w, lv, &s, &f);
             if let Some(r) = f.left.and_then(|n| Stack::named(n, 1))
                 && inv.add(r, false) > 0
             {
@@ -746,8 +711,7 @@ impl Interact {
         }
         // 带行为的模组物品：finishUsingItem 能在默认结算前后做事、跳过它、换掉返回的物品（mod-item-actions design.md D5）
         if sim::item_behavior::of(held.id).is_some() {
-            let tavern = &mut self.tavern;
-            let (out, mut cmds) = sim::item_use::finish(p, lv, held, &mut |p, lv, s| tavern.extend(eat_effects(p, inv, w, lv, s, &e.food)));
+            let (out, mut cmds) = sim::item_use::finish(p, lv, held, &mut |p, lv, s| eat_effects(p, inv, w, lv, s, &e.food));
             let left = e.food.left.and_then(|n| Stack::named(n, 1));
             let (hand, extra) = sim::item_use::remainder(held.count, out, left, p.mode == GameMode::Creative);
             *inv.hand(e.off) = hand;
@@ -762,7 +726,7 @@ impl Interact {
             *inv.hand(e.off) = crate::bus::use_item_finish(lv, &*w, p, inv, held, hand);
             return;
         }
-        self.tavern.extend(eat_effects(p, inv, w, lv, &held, &e.food));
+        eat_effects(p, inv, w, lv, &held, &e.food);
         if p.mode != GameMode::Creative {
             // UseRemainder：碗、瓶子、桶
             inv.take(e.off, 1);
@@ -781,106 +745,6 @@ impl Interact {
 
     fn hit_block(&self, w: &impl EditWorld) -> Option<BlockHit> {
         self.hit.filter(|h| at(w, h.pos) != AIR)
-    }
-
-    /// 森罗酒馆要动世界的效果：喝下去的瞬间效果（尖啸、颠倒、天顶），每刻的炽热、洞察、草丛潜行。
-    fn tavern_effects(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts) {
-        use sim::food::kt::Instant;
-        use sim::vitals::Effect;
-        for i in std::mem::take(&mut self.tavern) {
-            match i {
-                // ShriekAttackEffect：伤害 = 自己血量 × 1.2，打看的方向 32 格内离视线 1 + 半宽以内的，往前上推一下
-                Instant::Shriek => {
-                    let (eye, look, _) = ray(p, 1.0, 1.0, self.look);
-                    let dmg = p.vitals.health * 1.2;
-                    p.sound("entity.warden.sonic_boom", 1.0, 1.0, 0.0);
-                    let flat = DVec3::new(look.x, 0.0, look.z);
-                    let flat = if flat.length_squared() < 0.001 { DVec3::ZERO } else { flat.normalize() };
-                    for k in 0..b.mobs.list.len() {
-                        let m = &b.mobs.list[k];
-                        if !m.alive() || Some(m.id) == b.ride {
-                            continue;
-                        }
-                        let c = m.pos + DVec3::Y * (m.height() / 2.0);
-                        let dot = (c - eye).dot(look);
-                        if !(0.0..=32.0).contains(&dot) || (eye + look * dot).distance(c) > 1.0 + m.width() / 2.0 {
-                            continue;
-                        }
-                        if b.mobs.hurt(&Sight(&*w), k, dmg, b.env.who, None, 0.0) {
-                            b.mobs.list[k].vel += DVec3::new(flat.x * 0.63, 0.28, flat.z * 0.63);
-                        }
-                    }
-                    for n in 1..=16 {
-                        p.puffs.push(("sonic_boom", eye + look * (2.0 * n as f64), DVec3::ZERO, 1));
-                    }
-                }
-                // UpsideDownEffect：16 格内的生物都叫 Grumm（倒过来）
-                Instant::UpsideDown => {
-                    let area = p.bbox().inflate(DVec3::splat(16.0));
-                    for m in b.mobs.list.iter_mut().filter(|m| m.alive() && m.bbox().intersects(&area)) {
-                        m.flags |= sim::mob::flag::GRUMM;
-                    }
-                }
-                Instant::Zenith => sim::food::kt::zenith(p, w),
-            }
-        }
-        // VisionEffect：每 50 刻，6 × min(等级 + 1, 3) 格内的生物发光 3 秒；有新亮的响一声
-        if let Some(&(_, left, amp)) = p.vitals.effects.iter().find(|e| e.0 == Effect::Vision)
-            && left % 50 == 0
-        {
-            let area = p.bbox().inflate(DVec3::splat(6.0 * (amp as f64 + 1.0).min(3.0)));
-            let mut fresh = false;
-            for m in b.mobs.list.iter_mut().filter(|m| m.alive() && m.bbox().intersects(&area)) {
-                fresh |= m.glow == 0;
-                m.glow = 60;
-            }
-            if fresh {
-                p.sound("tavern.effect.vision", 1.0, 1.0, 0.0);
-            }
-        }
-        // GrassStealthEffect / ChangeTargetEvent：蹲在草丛里，盯着自己的都放手
-        if p.hidden {
-            let area = p.bbox().inflate(DVec3::splat(32.0));
-            for m in b.mobs.list.iter_mut().filter(|m| m.target == b.env.who && m.bbox().intersects(&area)) {
-                m.target = 0;
-            }
-        }
-        // ArdentHeatEffect：疾跑时撞碎面前 3×3 的石头（ardent_heat_breakable，掉东西），饿 1.2；随便磨一件护甲 1 点，没穿甲每 5 下扣 1 血
-        if p.vitals.has(Effect::ArdentHeat) && p.sprinting {
-            let f = sim::place::from_yaw(p.y_rot);
-            let c = p.pos.floor().as_ivec3() + sim::place::vec(f);
-            let side = sim::place::vec(sim::place::cw(f));
-            let mut broke = false;
-            for dy in 0..=2 {
-                for d in -1..=1 {
-                    let q = c + IVec3::Y * dy + side * d;
-                    let id = at(w, q);
-                    if id != AIR && sim::food::btag(id, "kaleidoscope_tavern:ardent_heat_breakable") {
-                        edit(w, lv, |e| e.destroy(q, id, None, true));
-                        broke = true;
-                    }
-                }
-            }
-            if broke {
-                p.tire(1.2);
-                let worn: Vec<usize> = (0..4).filter(|&k| inv.armor[k].is_some()).collect();
-                if worn.is_empty() {
-                    self.ardent += 1;
-                    if self.ardent >= 5 {
-                        p.hurt_in(&Sight(&*w), sim::vitals::Cause::Wall, 1.0);
-                        self.ardent -= 5;
-                    }
-                } else {
-                    let k = worn[(p.vitals.rand() * worn.len() as f32) as usize % worn.len()];
-                    if let Some(a) = inv.armor[k].filter(|a| a.durability() > 0) {
-                        inv.armor[k] = a.wear(1);
-                        if inv.armor[k].is_none() {
-                            self.events.push(Event::Sound("entity.item.break"));
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /// 右键展示框、盔甲架、绳结。
@@ -931,13 +795,6 @@ impl Interact {
         // 森罗厨房 HinderEvent：有“阻碍”时打中的给缓慢 II 5 秒
         if p.vitals.has(sim::vitals::Effect::Hinder) {
             b.mobs.list[i].slow = 100;
-        }
-        // 森罗酒馆 EffectEvent.onLivingDeath：有“血腥玛丽”时打死的回它血量上限的 1/3（取整）
-        if !b.mobs.list[i].alive() && p.vitals.has(sim::vitals::Effect::BloodyMary) {
-            let n = (b.mobs.list[i].max_hp() / 3.0).floor();
-            if n > 0.0 {
-                p.vitals.heal_by(n);
-            }
         }
         // 森罗厨房 VitalityEvent：有“活力”时打死成年动物（AgeableMob，这里看能不能喂），原地冒出一只同种的幼崽
         let m = &b.mobs.list[i];
@@ -1556,22 +1413,6 @@ impl Interact {
                         hand.spend();
                         return Some(Did::Done);
                     }
-                    // 森罗酒馆 VanillaBottlePlaceEvent：潜行拿水瓶、蜂蜜瓶点方块，摆一个酒馆的瓶子
-                    if shift
-                        && let Some(s) = *hand.held
-                        && let Some(b) = match s.name() {
-                            sim::item::WATER_BOTTLE => reg().default_of("tavern_water_bottle"),
-                            "honey_bottle" => reg().default_of("tavern_honey_bottle"),
-                            _ => None,
-                        }
-                    {
-                        placed = e.place_as(b, u, &who);
-                        if let Some((pos, _)) = placed {
-                            e.lv.sound(pos, "block.glass.place", 1.0, 1.0);
-                            hand.spend();
-                            return Some(Did::Done);
-                        }
-                    }
                     // ToolboxItem.useOn：潜行放成工具箱方块（东西带进去）
                     if shift
                         && let Some(s) = *hand.held
@@ -1587,6 +1428,8 @@ impl Interact {
                         (modded, swing) = (true, x.result != InteractionResult::Consume);
                         if x.eat {
                             meal = eat_mod(*hand.held, off);
+                        } else if let Some(t) = x.hold {
+                            meal = hold_mod(*hand.held, off, t);
                         }
                         match x.result {
                             InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, Did::Open)),
@@ -1622,9 +1465,7 @@ impl Interact {
                         // TeacupItem.useOn：茶杯也是不潜行不放下（直接喝）
                         let cup = reg().default_of(s.name()).is_some_and(|b| sim::level::kind(b) == sim::level::Kind::KcTeacup);
                         // PendingSeasoningItem.useOn：待摇匀的调料也是潜行才放下（不然就是摇）
-                        // 森罗酒馆 DrinkBlockItem / CocktailBlockItem.useOn：不潜行就是喝
-                        let drink = reg().default_of(s.name()).is_some_and(|b| sim::level::kind(b) == sim::level::Kind::KtDrink || reg().block(b).is("KtCocktailBlock"));
-                        let teapot = (s.name() == "teapot" || cup || drink || s.name() == "pending_seasoning") && !shift;
+                        let teapot = (s.name() == "teapot" || cup || s.name() == "pending_seasoning") && !shift;
                         if (powder || reg().as_block(item).is_some()) && !matches!(s.name(), "lily_pad" | "frogspawn") && !teapot {
                             placed = e.place_as(item, u, &who);
                             if let Some((pos, _)) = placed {
@@ -1686,6 +1527,8 @@ impl Interact {
                     (modded, swing) = (true, x.result != InteractionResult::Consume);
                     if x.eat {
                         meal = eat_mod(*hand.held, off);
+                    } else if let Some(t) = x.hold {
+                        meal = hold_mod(*hand.held, off, t);
                     }
                     if !x.result.consumes_action() {
                         return Some(Did::Pass);
@@ -1786,7 +1629,7 @@ impl Interact {
                 // SkewerPlateItem.use：盘里有串就吃 16 刻（吃营养最高的那串）
                 if s.name() == "skewer_plate" && !shift {
                     let Some((_, f)) = plate_pick(e.lv, s.tag) else { return Some(Did::Pass) };
-                    meal = Some(Eating { off, id: s.id, left: 16, food: Food { ticks: 16, always: true, ..f }, skewer: false });
+                    meal = Some(Eating { off, id: s.id, left: 16, food: Food { ticks: 16, always: true, ..f }, skewer: false, hold: false });
                     return Some(Did::Done);
                 }
                 // 森罗烧烤 MultiBiteSkewerItem.use：串不饿也能吃，按吃法定时长（三口的随机两种节奏）；秘制串要穿满 3 块，营养按料算
@@ -1798,13 +1641,13 @@ impl Interact {
                         return Some(Did::Pass);
                     }
                     let f = if secret { kg::secret_food(e.lv, &s).0 } else { f };
-                    meal = Some(Eating { off, id: s.id, left: ticks, food: Food { ticks, always: true, ..f }, skewer: true });
+                    meal = Some(Eating { off, id: s.id, left: ticks, food: Food { ticks, always: true, ..f }, skewer: true, hold: false });
                     let n = ["one", "two", "three", "four"][bites.len().clamp(1, 4) - 1];
                     e.lv.sound(at_feet, format!("grilling.{n}_skewer_eat"), 1.0, 1.0);
                     return Some(Did::Done);
                 }
                 if let Some(f) = food(s.name()).filter(|f| p.can_eat(f.always)) {
-                    meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, skewer: false });
+                    meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, skewer: false, hold: false });
                     return Some(Did::Done);
                 }
                 // RawDoughItem.use：一直按着拉面（72000 刻，松手时够 30 刻就变面条）
@@ -1813,40 +1656,19 @@ impl Interact {
                     let items = sim::food::kc::lunch_items(&e.lv.packs, s.tag);
                     let Some(first) = items.iter().flatten().find_map(|t| food(t.name())) else { return Some(Did::Pass) };
                     let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: 32, drink: first.drink, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: 32, food: f, skewer: false });
+                    meal = Some(Eating { off, id: s.id, left: 32, food: f, skewer: false, hold: false });
                     return Some(Did::Done);
                 }
                 // PendingSeasoningItem.use：摇 4 秒，开始时沙沙一声
                 if s.name() == "pending_seasoning" {
                     let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: SHAKE, drink: false, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: SHAKE, food: f, skewer: false });
+                    meal = Some(Eating { off, id: s.id, left: SHAKE, food: f, skewer: false, hold: false });
                     e.lv.sound(at_feet, "grilling.shake_seasoning", 0.8, 1.0);
-                    return Some(Did::Done);
-                }
-                // MolotovBlockItem.use：按住蓄力，像举三叉戟
-                if s.name() == "molotov" {
-                    let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: MOLOTOV, drink: false, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: MOLOTOV, food: f, skewer: false });
-                    return Some(Did::Done);
-                }
-                // ShakerItem.use：三格都装了、还没摇过才能摇
-                if s.name() == "shaker" {
-                    let items = sim::food::kt::shaker_items(&e.lv.packs, s.tag);
-                    let n = items[..sim::food::kt::SHAKER_SLOTS].iter().flatten().count();
-                    if items[sim::food::kt::SHAKER_SLOTS].is_some() || n == 0 {
-                        return Some(Did::Pass);
-                    }
-                    if n < sim::food::kt::SHAKER_SLOTS {
-                        hand.say = Some(("message.kaleidoscope_tavern.shaker.amount_too_low", vec![]));
-                        return Some(Did::Pass);
-                    }
-                    let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: SHAKER, drink: false, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: SHAKER, food: f, skewer: false });
                     return Some(Did::Done);
                 }
                 if s.name() == "raw_dough" {
                     let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: DOUGH, drink: false, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: DOUGH, food: f, skewer: false });
+                    meal = Some(Eating { off, id: s.id, left: DOUGH, food: f, skewer: false, hold: false });
                     return Some(Did::Done);
                 }
                 let source = match s.name() {
@@ -2038,14 +1860,8 @@ fn plate_pick(lv: &Level, tag: u32) -> Option<(usize, Food)> {
 }
 
 /// 吃下去以后的事：热食、调料、秘制串的料、金串、诅咒串、紫颂果。
-fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, held: &Stack, f: &Food) -> Vec<sim::food::kt::Instant> {
+fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, held: &Stack, f: &Food) {
     let held = *held;
-    // 森罗酒馆：酒、鸡尾酒、果汁桶（不给饱食，效果按酿造等级）
-    let tavern = if matches!(f.left, Some("empty_bottle" | "empty_glassware")) || f.left == Some("bucket") && sim::food::kt::bucket_fluid(held.name()) > 2 {
-        sim::food::kt::drink(p, &held, &lv.packs)
-    } else {
-        Vec::new()
-    };
     {
         // 森罗烧烤 HotFoodHandler：热的吃下去效果时间翻倍、饱和多给，再加调料的效果
         use sim::food::kg;
@@ -2091,7 +1907,6 @@ fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut
             p.teleport_randomly(w);
         }
     }
-    tavern
 }
 
 impl crate::Game {

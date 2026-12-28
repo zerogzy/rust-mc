@@ -36,7 +36,6 @@ mod conveyor;
 mod pipe;
 mod coresample;
 mod grilling;
-mod tavern;
 mod kgrack;
 mod late;
 mod latency;
@@ -1446,7 +1445,6 @@ impl App {
                 m if m.starts_with("fooddeco") => self.food_deco_scene(m.split(':').nth(1).unwrap_or("")),
                 // 科技模组：一排方块 + 按零件表拼好的多方块（破碎机、焦炉、柴油发电机）；tech:<x,y,z,yaw,pitch>
                 m if m.starts_with("tech") => self.tech_scene(m.split_once(':').map_or("", |v| v.1)),
-                m if m.starts_with("foodkt") => self.food_kt_scene(m.split_once(':').map_or("", |v| v.1)),
                 m if m.starts_with("foodkg") => self.food_kg_scene(m.rsplit(':').next().unwrap_or("")),
                 m if m.starts_with("foodkc") => self.food_kc_scene(m.rsplit(':').next().unwrap_or("")),
                 m if m.starts_with("foodbe") => self.food_be_scene(m.ends_with(":low")),
@@ -1941,7 +1939,7 @@ impl App {
                     let pl = &self.camera.game.player;
                     (s.pos, pl.y_body_rot_o + (pl.y_body_rot - pl.y_body_rot_o) * pt)
                 }), |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
@@ -2951,148 +2949,6 @@ impl App {
             "pepper" => (0.0, 15.0),
             _ => (0.0, 40.0),
         };
-    }
-
-    /// 森罗酒馆：开着的酒桶（3 桶葡萄汁、葡萄和糖漂着）、合着的酒桶、压榨桶（半桶葡萄汁、六串葡萄）、地上两瓶酒、一杯鸡尾酒、龙头。
-    fn food_kt_scene(&mut self, view: &str) {
-        use glam::IVec3;
-        let mut tags = 0u32;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            let barrel = |e: &mut sim::place::Edits, o: IVec3, open: bool| {
-                let b = r.with(id("tavern_barrel"), "facing", "north");
-                for y in 0..3 {
-                    for row in 0..3 {
-                        for col in 0..3 {
-                            let s = r.with(r.with(b, "layer", ["floor", "wall", "ceiling"][y as usize]), "index", &(row * 3 + col).to_string());
-                            e.set(o + IVec3::new(col - 1, y, row - 1), s);
-                        }
-                    }
-                }
-                let be = e.entity(o);
-                be.data = [3000, 3, !open as u16, 0];
-                be.items = vec![st("grape", 8), st("sugar", 2), None, None, None];
-            };
-            barrel(e, IVec3::new(-3, 64, 4), true);
-            barrel(e, IVec3::new(3, 64, 4), false);
-            let t = IVec3::new(0, 64, 2);
-            e.set(t, r.with(id("pressing_tub"), "facing", "north"));
-            e.entity(t).items = vec![st("grape", 6)];
-            e.entity(t).data = [500, 3, 0, 0];
-            let d = IVec3::new(-1, 64, 1);
-            e.set(d, r.with(r.with(id("wine"), "facing", "south"), "count", "3"));
-            e.entity(d).items = vec![st("wine", 1), st("wine", 1).map(|s| sim::item::Stack { damage: 4, ..s }), st("wine", 1), None];
-            e.set(IVec3::new(1, 64, 1), r.with(id("mojito"), "facing", "south"));
-            e.set(IVec3::new(2, 64, 1), r.with(id("tavern_water_bottle"), "facing", "south"));
-            e.set(IVec3::new(3, 65, 2), r.with(id("tap"), "facing", "north"));
-            // 雪克杯（两样料）、特调鸡尾酒（红 + 黄 + 蓝的料）、迷之鸡尾酒
-            let k = IVec3::new(-1, 64, 0);
-            e.set(k, id("shaker"));
-            e.entity(k).items = vec![st("mojito", 1), st("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s }), None, None];
-            let g = IVec3::new(1, 64, 0);
-            e.set(g, r.with(id("signature_cocktail"), "facing", "south"));
-            e.entity(g).items = vec![st("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s }), st("rum", 1).map(|s| sim::item::Stack { damage: 6, ..s }), st("vodka", 1).map(|s| sim::item::Stack { damage: 6, ..s })];
-            e.set(IVec3::new(0, 64, 0), r.with(id("mystery_cocktail"), "facing", "south"));
-            // 葡萄：一根葡萄藤架爬上去往东横着走，下面挂熟的、没熟的葡萄；西边一根冰葡萄、一段打了蜡的空藤架；再往西树叶下挂野葡萄藤
-            let vine = |n: &str, t: &str, age: u8| r.with(r.with(id(n), "type", t), "age", &age.to_string());
-            for y in 64..66 {
-                e.set(IVec3::new(-6, y, 0), vine("grapevine_trellis", "single", 3));
-            }
-            e.set(IVec3::new(-6, 66, 0), vine("grapevine_trellis", "cross_east_west", 3));
-            e.set(IVec3::new(-5, 66, 0), vine("grapevine_trellis", "east_west", 3));
-            e.set(IVec3::new(-4, 66, 0), vine("grapevine_trellis", "east_west", 3));
-            e.set(IVec3::new(-3, 66, 0), r.with(id("trellis"), "type", "east_west"));
-            e.set(IVec3::new(-5, 65, 0), r.with(id("grape_crop"), "age", "5"));
-            e.set(IVec3::new(-4, 65, 0), r.with(id("grape_crop"), "age", "2"));
-            e.set(IVec3::new(-8, 64, 0), vine("ice_grapevine_trellis", "single", 1));
-            e.set(IVec3::new(-8, 65, 0), r.with(r.with(id("trellis"), "type", "single"), "waxed", "true"));
-            e.set(IVec3::new(-10, 67, 0), r.with(id("oak_leaves"), "persistent", "true"));
-            e.set(IVec3::new(-10, 66, 0), id("wild_grapevine_plant"));
-            e.set(IVec3::new(-10, 65, 0), id("wild_grapevine_plant"));
-            e.set(IVec3::new(-10, 64, 0), id("wild_grapevine"));
-            // 装饰：照玩家的做法放（两格高的、黑板拼大块都要走放置逻辑），人朝南放 → 朝北
-            let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
-            let put = |e: &mut sim::place::Edits, n: &str, p: IVec3, shift: bool| {
-                let u = sim::place::Use { pos: p - IVec3::Y, face: 2, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift };
-                e.place(r.item(n).unwrap_or(world::STONE), u, &far);
-            };
-            for x in [-6, -5, -4] {
-                put(e, "chalkboard", IVec3::new(x, 64, 8), false);
-            }
-            put(e, "chalkboard", IVec3::new(-2, 64, 8), true);
-            e.write_text(IVec3::new(-5, 64, 8), "今日特饮\n葡萄酒 ×3\n莫吉托 ×1", 1, glam::DVec3::new(-5.0, 64.0, 6.0));
-            e.write_text(IVec3::new(-2, 64, 8), "Happy Hour 5-7pm", 0, glam::DVec3::new(-2.0, 64.0, 6.0));
-            put(e, "sunflower_sandwich_board", IVec3::new(0, 64, 8), false);
-            e.write_text(IVec3::new(0, 64, 8), "WELCOME", 1, glam::DVec3::new(0.0, 64.0, 6.0));
-            put(e, "red_bar_stool", IVec3::new(2, 64, 8), false);
-            put(e, "blue_bar_stool", IVec3::new(3, 64, 8), false);
-            put(e, "white_sofa", IVec3::new(5, 64, 8), false);
-            put(e, "white_sofa", IVec3::new(6, 64, 8), false);
-            put(e, "stepladder", IVec3::new(8, 64, 8), false);
-            put(e, "table", IVec3::new(10, 64, 8), false);
-            put(e, "table", IVec3::new(11, 64, 8), false);
-            put(e, "bar_counter", IVec3::new(13, 64, 8), false);
-            put(e, "bar_counter", IVec3::new(14, 64, 8), false);
-            e.set(IVec3::new(0, 68, 6), id("stone"));
-            // 吊灯：点石头的底面挂上去
-            let u = sim::place::Use { pos: IVec3::new(0, 68, 6), face: 3, point: glam::DVec3::new(0.5, 68.0, 6.5), inside: false, yaw: 0.0, pitch: -30.0, shift: false };
-            e.place(r.item("yellow_pendant_lamp").unwrap_or(world::STONE), u, &far);
-            for x in [4, 7] {
-                e.set(IVec3::new(x, 65, 9), id("stone"));
-            }
-            let side = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
-                let u = sim::place::Use { pos: p + IVec3::Z, face: 5, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64 + 0.5, p.z as f64 + 1.0), inside: false, yaw: 0.0, pitch: 0.0, shift: false };
-                e.place(r.item(n).unwrap_or(world::STONE), u, &far);
-            };
-            side(e, "string_lights_red", IVec3::new(4, 65, 8));
-            side(e, "ysbb_painting", IVec3::new(7, 65, 8));
-            put(e, "sakura_incense", IVec3::new(-8, 64, 8), false);
-            let inc = IVec3::new(-8, 64, 8);
-            let s = e.get(inc);
-            e.set(inc, r.with(s, "open", "true"));
-            // 酒架：瓶托（一瓶）、斜架、圆架、地窖柜、吧台柜、杯架
-            put(e, "holder", IVec3::new(-6, 64, 11), false);
-            put(e, "tilted_rack", IVec3::new(-4, 64, 11), false);
-            put(e, "circular_rack", IVec3::new(-2, 64, 11), false);
-            put(e, "cellar_cabinet", IVec3::new(0, 64, 11), false);
-            put(e, "bar_cabinet", IVec3::new(2, 64, 11), false);
-            put(e, "glassware_holder", IVec3::new(4, 64, 11), false);
-            for (p, n) in [((-6, 11), 1), ((-4, 11), 3), ((-2, 11), 6), ((0, 11), 9), ((2, 11), 2), ((4, 11), 4)] {
-                let q = IVec3::new(p.0, 64, p.1);
-                let b = if p.0 == 4 { "empty_glassware" } else if p.0 == 2 { "rum" } else { "wine" };
-                let k = e.entity(q).items.len().min(n);
-                for i in 0..k {
-                    e.entity(q).items[i] = st(b, 1);
-                }
-            }
-            tags = e.lv.pack(vec![st("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s }), st("rum", 1).map(|s| sim::item::Stack { damage: 6, ..s }), st("vodka", 1).map(|s| sim::item::Stack { damage: 6, ..s }), st("signature_cocktail", 1)]);
-        });
-        let inv = &mut self.camera.game.inv;
-        inv.items[3] = sim::item::Stack::named("shaker", 1).map(|s| sim::item::Stack { tag: tags, ..s });
-        inv.items[4] = sim::item::Stack::named("signature_cocktail", 1).map(|s| sim::item::Stack { tag: tags, ..s });
-        inv.items[0] = sim::item::Stack::named("wine", 1).map(|s| sim::item::Stack { damage: 5, ..s });
-        inv.items[1] = sim::item::Stack::named("mojito", 1);
-        inv.items[2] = sim::item::Stack::named("grape_bucket", 1);
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        // 视角可以直接写 x,y,z,偏航,俯仰
-        // 写字界面：打开大黑板的
-        if view == "text" {
-            self.home_open = Some(sim::uses::Menu::Text(IVec3::new(-5, 64, 8)));
-        }
-        let v: Vec<f64> = view.split(',').filter_map(|t| t.parse().ok()).collect();
-        let v = if v.len() == 5 { v } else if view == "text" { vec![-4.5, 64.0, 6.5, 0.0, 10.0] } else { vec![0.0, 66.0, -3.0, 0.0, 25.0] };
-        // 测试时会落地：脚下垫一块玻璃
-        let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, id("glass")));
-        let c = &mut self.camera;
-        c.game.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
-        c.game.player.old_pos = c.game.player.pos;
-        (c.game.player.y_rot, c.game.player.x_rot) = (v[3] as f32, v[4] as f32);
     }
 
     fn tech_scene(&mut self, view: &str) {
@@ -4630,13 +4486,8 @@ impl App {
                         g.draw_hud_layers(&mut cv, &me, content, self.camera.pt(), self.hide_gui);
                     }
                     if !spectator && g.screen.is_none() && g.page.is_none() {
-                        let i = &self.camera.game.hands_on;
                         let aimed = self.camera.frame_hit(&WorldView(&self.streamer)).map(|h| h.pos);
                         iewire::hud(g, &mut cv, self.camera.game.inv.selected_stack(), aimed, p.pos);
-                        let shaking = i.eating.filter(|e| e.total() == interact::SHAKER).map(|e| (e.total() - e.left) as f32 + self.camera.pt());
-                        let view = WorldView(&self.streamer);
-                        let cup = aimed.filter(|q| sim::level::kind(sim::Blocks::block(&view, q.x, q.y, q.z)) == sim::level::Kind::KtShaker).and_then(|q| self.camera.replica.block_entities.get(q)).map(|b| b.items.as_slice());
-                        tavern::hud(g, &mut cv, shaking, cup);
                         // 沉浸工程：指着方块的说明（锤子 / 螺丝刀 / 装液体的东西……）、电压表读数
                         if let Some(h) = self.camera.frame_hit(&WorldView(&self.streamer)) {
                             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
@@ -5840,10 +5691,6 @@ impl App {
                 }
                 sim::uses::Menu::Config(p) if home::mif::MifGui::fits(id) => Some(HomePage::IeMif(home::mif::MifGui::new(p, &self.camera.replica.block_entities))),
                 sim::uses::Menu::Config(p) => Some(HomePage::IeRs(home::iecfg::RsConfig::new(p, id, &self.camera.replica.block_entities))),
-                sim::uses::Menu::Text(p) => {
-                    let w = WorldView(&self.streamer);
-                    Some(HomePage::Text(home::text::TextPage::new(p, &self.camera.replica.block_entities, &|q| sim::Blocks::block(&w, q.x, q.y, q.z))))
-                }
                 _ => None,
             };
             if let Some(page) = page {

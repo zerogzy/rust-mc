@@ -140,7 +140,8 @@ impl Game {
                     out.push(Show::Survey { pos });
                 }
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
-                Lv::Splash { pos, stack, direct } => {
+                Lv::Splash { pos, stack, effects, direct } => {
+                    let direct = direct.and_then(index);
                     out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: stack.id });
                     for (i, p) in &mut crowd {
                         let direct = direct.is_some() && *i == direct;
@@ -148,7 +149,7 @@ impl Game {
                         let near = d.x.abs() <= 4.3 && d.z.abs() <= 4.3 && d.y <= 2.0 && d.y >= -3.8;
                         if direct || near && d.length_squared() < 16.0 {
                             let scale = if direct { 1.0 } else { 1.0 - d.length() / 4.0 };
-                            sim::food::kt::splash(p, &stack, scale);
+                            sim::thrown::splash(p, &effects, scale);
                         }
                     }
                 }

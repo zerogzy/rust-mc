@@ -329,23 +329,6 @@ fn 打开告示牌时字已经到了() {
     }
 }
 
-// net-screens / 服务端打开页面 / 右键黑板
-#[test]
-fn 右键黑板() {
-    let dir = TempDir::thick("");
-    let mut server = start(&dir);
-    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    let top = AT + IVec3::Y;
-    place(&mut server, AT, "chalkboard[half=bottom,position=single,facing=north]", filled("chalkboard", &[]));
-    place(&mut server, top, "chalkboard[half=top,position=single,facing=north]", filled("chalkboard", &[]));
-    alice.open_page(&mut server, AT, Menu::Text(AT));
-    // 点上半块，写的还是下半块存的字
-    alice.open_page(&mut server, top, Menu::Text(AT));
-    alice.ui(UiAct::Home(Do::Text(AT, "今日特饮".into(), 1)));
-    alice.wait(&mut server, "写上了", |s, _| entity(s, AT).sign.is_some_and(|t| t.text[0][0] == "今日特饮"));
-    assert_eq!(entity(&server, AT).sign.unwrap().text[0][1], "1", "对齐方式");
-}
-
 // net-screens / 服务端打开页面（刚放下的告示牌）
 #[test]
 fn 放下告示牌() {
@@ -695,7 +678,6 @@ fn 旁观和死了() {
 fn every(p: IVec3) -> Vec<Do> {
     let instr = Instr { op: u8::MAX, out: u8::MAX, ins: vec![u8::MAX; 8] };
     let mut v = vec![
-        Do::Text(p, "字".into(), u8::MAX),
         Do::RackDeposit(p),
         Do::RackForget(p, usize::MAX),
         Do::RackSwap(p, usize::MAX),
@@ -725,34 +707,33 @@ fn every(p: IVec3) -> Vec<Do> {
     v.extend([GuiAct::Redstone(true), GuiAct::Side(Trans::Heat, usize::MAX, u8::MAX), GuiAct::Batch(Some(Trans::Heat), u8::MAX), GuiAct::Batch(None, u8::MAX), GuiAct::Eject(Trans::Heat), GuiAct::EditMode(true)].map(|a| Do::Mek(p, a)));
     // 多了一种就编译不过，提醒把它加进上面
     let number = |d: &Do| match d {
-        Do::Text(..) => 0,
-        Do::RackDeposit(..) => 1,
-        Do::RackForget(..) => 2,
-        Do::RackSwap(..) => 3,
-        Do::IeRs(..) => 4,
-        Do::IeMif(..) => 5,
-        Do::IeMifInput(..) => 6,
-        Do::IeBoard(..) => 7,
-        Do::IeMixer(..) => 8,
-        Do::IeArcDistribute(..) => 9,
-        Do::IeAssembler(..) => 10,
-        Do::IeBlueprint(..) => 11,
-        Do::IeCircuit(..) => 12,
-        Do::IeAutoWorkbench(..) => 13,
-        Do::IeRadioFreq(..) => 14,
-        Do::IeSorterCfg(..) => 15,
-        Do::IeSorterTag(..) => 16,
-        Do::IeFluidFilter(..) => 17,
-        Do::IeBatcherMode(..) => 18,
-        Do::IeBatcherColor(..) => 19,
-        Do::IeRadioSave(..) => 20,
-        Do::DerrickGrid(..) => 21,
-        Do::Mek(..) => 22,
+        Do::RackDeposit(..) => 0,
+        Do::RackForget(..) => 1,
+        Do::RackSwap(..) => 2,
+        Do::IeRs(..) => 3,
+        Do::IeMif(..) => 4,
+        Do::IeMifInput(..) => 5,
+        Do::IeBoard(..) => 6,
+        Do::IeMixer(..) => 7,
+        Do::IeArcDistribute(..) => 8,
+        Do::IeAssembler(..) => 9,
+        Do::IeBlueprint(..) => 10,
+        Do::IeCircuit(..) => 11,
+        Do::IeAutoWorkbench(..) => 12,
+        Do::IeRadioFreq(..) => 13,
+        Do::IeSorterCfg(..) => 14,
+        Do::IeSorterTag(..) => 15,
+        Do::IeFluidFilter(..) => 16,
+        Do::IeBatcherMode(..) => 17,
+        Do::IeBatcherColor(..) => 18,
+        Do::IeRadioSave(..) => 19,
+        Do::DerrickGrid(..) => 20,
+        Do::Mek(..) => 21,
         // 只在本地画，从不发（design.md D2）
         Do::IeVibrate(..) => panic!("不该在列表里"),
     };
     let kinds: std::collections::BTreeSet<_> = v.iter().map(number).collect();
-    assert!(kinds.into_iter().eq(0..23), "每一种都要有");
+    assert!(kinds.into_iter().eq(0..22), "每一种都要有");
     v
 }
 
@@ -906,7 +887,7 @@ impl Raw {
 }
 
 fn naming(name: String) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({ "Home": Do::Text(AT, name, 0) })).unwrap()
+    serde_json::to_vec(&serde_json::json!({ "Home": Do::IeSorterTag(AT, 0, name) })).unwrap()
 }
 
 /// 发这几个字节：只有发的人断开，另一个人照样玩。

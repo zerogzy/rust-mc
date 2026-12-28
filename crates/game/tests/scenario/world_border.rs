@@ -360,24 +360,24 @@ fn projectile_hits_border_before_block_outside() {
     assert!((p.x - 10.0).abs() < 1e-3, "应碎在边界上，碎在 {p}");
 }
 
-/// design.md D2：扔出去的瓶子在边界上就碎了，砸不到外面的酒瓶
+/// design.md D2：扔出去的瓶子在边界上就碎了，砸不到外面的气球
 #[test]
 fn thrown_bottle_does_not_break_block_outside() {
-    let bottle = reg().default_of("empty_bottle").expect("前提：有空酒瓶方块");
+    let balloon = reg().default_of("balloon").expect("前提：有一砸就破的气球");
     let survives = |border: bool| {
         let (mut g, mut w) = game();
         if border {
             run(&mut g, &mut w, "worldborder set 20");
         }
-        w.apply(&[([11, 69, 3], STONE), ([11, 70, 3], bottle)]);
-        // 一刻飞 2 格：9.6 → 11.6，从瓶子中间穿过
-        g.lv.throw_bottle(DVec3::new(9.6, 70.2, 3.5), DVec3::X * 2.0, stack("molotov", 1), 0);
+        w.apply(&[([11, 69, 3], STONE), ([11, 70, 3], balloon)]);
+        // 一刻飞 2 格：9.6 → 11.6，从气球中间穿过
+        g.lv.throw_item(DVec3::new(9.6, 70.2, 3.5), DVec3::X * 2.0, stack("glass_bottle", 1), 0.03, 0);
         g.world_tick(&mut w, false);
         assert!(g.lv.thrown.is_empty(), "这一刻就该碎");
-        w.block(11, 70, 3) == bottle
+        w.block(11, 70, 3) == balloon
     };
     assert!(!survives(false), "前提：没有边界时砸得碎");
-    assert!(survives(true), "边界外的酒瓶不该碎");
+    assert!(survives(true), "边界外的气球不该破");
 }
 
 // ---------------- 边界外受伤 ----------------

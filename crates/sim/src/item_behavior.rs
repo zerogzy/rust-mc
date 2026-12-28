@@ -8,10 +8,11 @@
 use crate::behavior::{BlockCtx, Hit, InteractionResult};
 use crate::hooks::Cmd;
 use crate::item::{Slot, Stack};
-use crate::item_use::{FinishUse, HoverText, ItemUse};
+use crate::item_use::{FinishUse, HoverText, ItemUse, ReleaseUse};
 use crate::level::Level;
 use crate::mob::Mob;
 use crate::player::{GameMode, Player};
+use crate::thrown::ThrownHit;
 use crate::vitals::{Effect, Food};
 use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
@@ -52,6 +53,16 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 照 26.3 `Item.onUseTick`：按着用的时候每刻调一次；`left` 是还剩几刻。
     fn on_use_tick(&self, stack: &Stack, p: &Player, lv: &mut Level, left: u32) {
         let _ = (stack, p, lv, left);
+    }
+
+    /// 照 26.3 `Item.releaseUsing`：[`ItemUse::start_using`] 开始按住用的，松手或者用满了时调一次；中途换了手上的东西不调。
+    fn release_using(&self, r: &mut ReleaseUse) {
+        let _ = r;
+    }
+
+    /// 照 26.3 `ThrowableItemProjectile.onHit`：扔出去的它（[`Level::throw_item`]）砸到了东西，砸到方块的在方块自己的反应之后。
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        let _ = (c, hit);
     }
 
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。

@@ -27,8 +27,6 @@ pub enum Menu {
     Sign(IVec3, bool),
     /// 老模组的机器（看那格是什么）。
     Device(IVec3),
-    /// 森罗酒馆的黑板、立牌：写字（存字的那格）。
-    Text(IVec3),
     /// 沉浸工程用螺丝刀开的设置界面（红石接线器、红石探针）。
     Config(IVec3),
     /// CC 电脑（那格、电脑编号）。
@@ -40,7 +38,7 @@ pub enum Menu {
 impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Text(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Cc(p, _) | Menu::Mod(p, _) => p,
         }
     }
 }
@@ -842,10 +840,6 @@ impl Edits<'_> {
         let name = reg().block(id).name;
         let held = h.name();
         let above = self.get(p + vec(UP));
-        // 森罗酒馆 DrinkBlockItem.tryIncreaseCount：点同一种酒，没摆满就加一瓶
-        if kind(id) == Kind::KtDrink && self.kt_add_drink(p, id, h) {
-            return true;
-        }
         // HammerItem.onItemUseFirst：工程师锤先试成形多方块
         if held == "hammer" && (self.post_hammer(u) || self.catwalk_hammer(u) || self.ie_hammer(u) || self.ie_hammer_use(u, h)) {
             return true;
@@ -877,7 +871,6 @@ impl Edits<'_> {
             return self.oil_can_use(u, h);
         }
         match held {
-            "shaker" if name == "empty_glassware" && self.kt_pour(p, id, h) => return true,
             "recipe_item" if self.use_recipe_item(p, id, h) => return true,
             "sickle" => return self.kc_sickle(p, h),
             "transmutation_lunch_bag" if kind(id) == Kind::KcFruit => return self.lunch_on_basket(p, h),
@@ -1122,13 +1115,6 @@ impl Edits<'_> {
             && let Some(b) = crate::behavior::of_state(id)
         {
             b.player_will_destroy(&mut crate::behavior::BlockCtx { e: self }, id, p, creative);
-        }
-        // 森罗酒馆 BarrelBlock.playerWillDestroy：拆一格整个桶都拆了
-        if k == Kind::KtBarrel || k == Kind::KtChalk {
-            if k == Kind::KtBarrel { self.kt_barrel_remove(p, id, !creative) } else { self.kt_chalk_remove(p, id, !creative) }
-            self.flush();
-            self.quiet = None;
-            return;
         }
         // 剪刀剪绊线：先解除再拆
         if k == Kind::Tripwire && tool.is_some_and(|t| t.name() == "shears") {

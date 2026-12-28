@@ -8,7 +8,6 @@ pub mod fd;
 pub mod home;
 pub mod kc;
 pub mod kg;
-pub mod kt;
 
 use crate::item::{Slot, Stack};
 use crate::level::Kind;
@@ -38,7 +37,7 @@ static BLOCK_TAGS: LazyLock<HashMap<String, HashSet<&'static str>>> = LazyLock::
 /// 是这六个模组自己的类（类链第一节带模组前缀）。
 pub fn modded(class: &str) -> bool {
     let b = class.as_bytes();
-    b.len() > 2 && ["Fd", "Cd", "Kc", "Kg", "Kt", "Bc"].iter().any(|m| class.starts_with(m)) && b[2].is_ascii_uppercase()
+    b.len() > 2 && ["Fd", "Cd", "Kc", "Kg"].iter().any(|m| class.starts_with(m)) && b[2].is_ascii_uppercase()
 }
 
 /// 方块在不在模组的方块标签里（farmersdelight:heat_sources……）。
@@ -142,9 +141,7 @@ pub(crate) fn is_food(k: Kind) -> bool {
         Kind::FdTomato | Kind::FdColony | Kind::FdRope | Kind::FdFeast | Kind::FdPie | Kind::FdStove | Kind::FdPot | Kind::FdSkillet | Kind::FdBoard | Kind::FdBasket | Kind::FdCabinet | Kind::KcPot | Kind::KcStove | Kind::KcOilPot | Kind::KcBasin | Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill
             | Kind::KcRistra | Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTable | Kind::KcPlate | Kind::KcStack | Kind::KcCup | Kind::KcTeacup | Kind::KcMilkTea
             | Kind::KcBoard | Kind::KcTray | Kind::KcFruit | Kind::KcRacks | Kind::KcSpit | Kind::KcTeapot | Kind::KcTrash | Kind::KcBanner | Kind::KcRecipe | Kind::KgGrill | Kind::KgBottle | Kind::KgPlate | Kind::KgRecipe | Kind::KgRack
-            | Kind::KgPress | Kind::KgVat | Kind::KtDrink | Kind::KtBottle | Kind::KtGlass | Kind::KtBarrel | Kind::KtTub | Kind::KtTap | Kind::KtSignature | Kind::KtShaker
-            | Kind::KtTrellis | Kind::KtVineTrellis | Kind::KtGrape | Kind::KtWildVine | Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar | Kind::KtBarCab | Kind::KtGlassHolder
-            | Kind::KtSofa | Kind::KtStool | Kind::KtChalk | Kind::KtSandwich | Kind::KtLights | Kind::KtIncense
+            | Kind::KgPress | Kind::KgVat
     )
 }
 
@@ -176,24 +173,13 @@ pub(crate) fn slots(k: Kind) -> usize {
         Kind::KgRecipe => 1,
         // 九个仓位 + 每格的过滤
         Kind::KgRack => 2 * kg::RACK,
-        // 森罗酒馆：一块酒最多 4 瓶；酒桶 4 格原料 + 产物；压榨桶一格
-        Kind::KtDrink => 4,
-        Kind::KtSignature => 3,
-        Kind::KtShaker | Kind::KtGlassHolder => 4,
-        Kind::KtHolder => 1,
-        Kind::KtTilted => 3,
-        Kind::KtCircular => 6,
-        Kind::KtCellar => 9,
-        Kind::KtBarCab => 2,
-        Kind::KtBarrel => 5,
-        Kind::KtTub => 1,
         _ => 0,
     }
 }
 
 /// 每刻要动的。
 pub(crate) fn ticks(k: Kind) -> bool {
-    matches!(k, Kind::FdStove | Kind::FdPot | Kind::FdSkillet | Kind::FdBasket | Kind::KcPot | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill | Kind::KcTray | Kind::KcSpit | Kind::KcTeapot | Kind::KgGrill | Kind::KgPress | Kind::KtBarrel | Kind::KtTap)
+    matches!(k, Kind::FdStove | Kind::FdPot | Kind::FdSkillet | Kind::FdBasket | Kind::KcPot | Kind::KcStockpot | Kind::KcSteamer | Kind::KcMill | Kind::KcTray | Kind::KcSpit | Kind::KcTeapot | Kind::KgGrill | Kind::KgPress)
 }
 
 impl Edits<'_> {
@@ -217,8 +203,6 @@ impl Edits<'_> {
             Kind::KcTeapot => self.tick_kc_teapot(p),
             Kind::KgGrill => self.tick_kg_grill(p, id),
             Kind::KgPress => self.tick_kg_press(p, id),
-            Kind::KtBarrel if reg().is(id, "layer", "floor") && crate::place::num(id, "index") == 4 => self.tick_kt_barrel(p),
-            Kind::KtTap => self.tick_kt_tap(p, id),
             _ => {}
         }
     }

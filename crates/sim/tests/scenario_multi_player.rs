@@ -13,12 +13,16 @@ use glam::{DVec3, IVec3};
 use modtest::testai::{self, STALKER};
 use modtest::{Flat, RulesDir, block, stack, testwild};
 use sim::Aabb;
+use sim::behavior::BlockCtx;
 use sim::hooks::{MobDrops, ModDef, Prio, Registrar};
+use sim::item_behavior::ItemBehaviour;
 use sim::level::{Body, Event, Level, View};
 use sim::mob::ai::EntityRef;
 use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, Goal, MobCategory};
 use sim::mob::{Env, Kind, Mob, Mobs, Out, PLAYER, Tie, Used, flag, is_player, player_id};
 use sim::place::Edits;
+use sim::thrown::ThrownHit;
+use world::blocks::ItemProps;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -27,7 +31,7 @@ use world::{AIR, BlockId, STONE};
 
 // ---------------- 测试模组 ----------------
 
-/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪。
+/// 只带跟食物 Goal 的生物 `rmc_test_m:follower`，吃小麦；会主动打人的野狼，挨了打还手的野猪；一砸就溅开的瓶子。
 static TEST_M: ModDef = ModDef { id: "rmc_test_m", deps: &[], init: init_m };
 const FOLLOWER: &str = "rmc_test_m:follower";
 const WOLF: &str = "rmc_test_m:wolf";
@@ -39,6 +43,16 @@ fn init_m(r: &mut Registrar) {
     r.entity_attributes(key, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
     testwild::wolf(r);
     testwild::boar(r);
+    r.item_with("bottle", ItemProps::of(), Bottle);
+}
+
+/// 砸到东西就溅开，说出正砸在谁身上。
+struct Bottle;
+
+impl ItemBehaviour for Bottle {
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        c.edits().lv.splash(hit.pos, hit.item, Vec::new(), hit.entity);
+    }
 }
 
 /// 记下生物掉落事件的种类和 `near` 在哪。
@@ -745,16 +759,16 @@ fn 第二个人的烟花() {
     }
 }
 
-/// 扔一瓶（不是燃烧瓶），一直走到碎：(第几刻碎的, 正砸在谁身上)。
+/// 扔一瓶，一直走到碎：(第几刻碎的, 正砸在谁身上)。
 fn throw(who: &[Body], pos: DVec3, vel: DVec3, by: u32) -> (u32, Option<u32>) {
     let (mut f, mut lv) = (Field::default(), Level::new(47));
     lv.bodies = who.to_vec();
-    lv.throw_bottle(pos, vel, stack("glass_bottle", 1), by);
+    lv.throw_item(pos, vel, stack("rmc_test_m:bottle", 1), 0.05, by);
     for t in 1..=60 {
         f.tick(&mut lv, &[IVec3::new(0, 64, 0)], 1);
         for e in std::mem::take(&mut lv.events) {
             if let Event::Splash { direct, .. } = e {
-                return (t, direct.map(|i| lv.bodies[i].id));
+                return (t, direct);
             }
         }
     }

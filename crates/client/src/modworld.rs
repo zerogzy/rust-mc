@@ -156,6 +156,14 @@ impl WorldGraphics for ModWorld<'_> {
         self.verts.solid[from..].iter_mut().for_each(|v| v.info[2] = 3);
     }
 
+    fn standalone_tinted(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light, tints: [u32; 2]) {
+        let Mode::Layer = self.mode else { return };
+        let Some(look) = world::visual::visuals().alts.get(world::visual::MODDED_START + m.0) else { return };
+        let (a, b) = (self.verts.solid.len(), self.verts.glass.len());
+        crate::blockitem::emit_colored(self.verts, look, &pose, light, tints);
+        self.verts.solid[a..].iter_mut().chain(&mut self.verts.glass[b..]).for_each(|v| v.info[2] = 3);
+    }
+
     fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
         let Some(look) = crate::bones::modded(m) else { return };
         // 画的时候按骨头的下标取，少给的当没有这根

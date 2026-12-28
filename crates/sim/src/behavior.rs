@@ -325,6 +325,17 @@ impl<'a> BlockCtx<'_, 'a> {
         self.e.drops(p, state, tool)
     }
 
+    /// 这一格是能换掉的（空气、草、水这些，`BlockState.canBeReplaced()`）。
+    pub fn can_be_replaced(&self, p: IVec3) -> bool {
+        let id = self.e.get(p);
+        id == world::AIR || world::blocks::reg().state(id).flag(world::blocks::flag::REPLACEABLE)
+    }
+
+    /// 在这一格点火：空地放火，蜡烛、营火、TNT 点着（`FlintAndSteelItem.useOn` 的那些）。点不着返回 false。
+    pub fn ignite(&mut self, p: IVec3) -> bool {
+        self.e.ignite(p)
+    }
+
     /// 拆掉一格（26.3 `Level.destroyBlock(pos, dropBlock)`）：碎裂的声音和碎屑，`drop` 时按空手掉东西。空气返回 false。
     pub fn destroy_block(&mut self, p: IVec3, drop: bool) -> bool {
         let id = self.e.get(p);
@@ -514,6 +525,37 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos);
     }
 
+    /// 玩家落在它上面（`fallOn`），`distance` 是落了多高。
+    fn fall_on(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, distance: f64) {
+        let _ = (c, state, pos, distance);
+    }
+
+    /// 被扔出去的物品砸到（`onProjectileHit`），在物品自己的 `on_projectile_hit` 之前。
+    fn on_projectile_hit(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: &crate::thrown::ThrownHit) {
+        let _ = (c, state, pos, hit);
+    }
+
+    /// 客户端在玩家附近随机抽到它时冒点粒子、出点声（`animateTick`）。[`animates`](Self::animates) 是真的才调。
+    fn animate_tick(&self, a: &mut Animate, state: BlockId, pos: IVec3) {
+        let _ = (a, state, pos);
+    }
+
+    /// 有没有 [`animate_tick`](Self::animate_tick)。
+    fn animates(&self) -> bool {
+        false
+    }
+
+    /// 能不能用骨粉催（`BonemealableBlock.isValidBonemealTarget`）。
+    fn is_valid_bonemeal_target(&self, view: &BlockView, pos: IVec3, state: BlockId) -> bool {
+        let _ = (view, pos, state);
+        false
+    }
+
+    /// 催一下（`BonemealableBlock.performBonemeal`），[`is_valid_bonemeal_target`](Self::is_valid_bonemeal_target) 是真的才调。
+    fn perform_bonemeal(&self, c: &mut BlockCtx, pos: IVec3, state: BlockId) {
+        let _ = (c, pos, state);
+    }
+
     /// 随机刻（`randomTick`），注册时标了 `random_ticks` 才调。
     fn random_tick(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
         let _ = (c, state, pos);
@@ -618,6 +660,35 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn mirror(&self, state: BlockId, mirror: Mirror) -> BlockId {
         let _ = mirror;
         state
+    }
+}
+
+/// `animate_tick` 拿到的东西：客户端自己的随机数，要冒的粒子和要放的声音。
+pub struct Animate<'a> {
+    random: &'a mut dyn FnMut() -> f32,
+    pub particles: Vec<crate::particle::ParticleCmd>,
+    /// 声音、位置、音量、音高。
+    pub sounds: Vec<(Identifier, DVec3, f32, f32)>,
+}
+
+impl<'a> Animate<'a> {
+    pub fn new(random: &'a mut dyn FnMut() -> f32) -> Self {
+        Self { random, particles: Vec::new(), sounds: Vec::new() }
+    }
+
+    /// 随机小数 0..1。
+    pub fn random_float(&mut self) -> f32 {
+        (self.random)()
+    }
+
+    /// `Level.addParticle`：放一个，速度参数是 `vel`。
+    pub fn add_particle(&mut self, particle: Identifier, pos: DVec3, vel: DVec3) {
+        self.particles.push(crate::particle::ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos, count: 0, dist: vel, speed: 1.0 });
+    }
+
+    /// `Level.playLocalSound`。
+    pub fn play_local_sound(&mut self, sound: Identifier, pos: DVec3, volume: f32, pitch: f32) {
+        self.sounds.push((sound, pos, volume, pitch));
     }
 }
 

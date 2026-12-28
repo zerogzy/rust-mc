@@ -179,8 +179,6 @@ pub struct Edits<'a> {
     pub(crate) blast: Option<f32>,
     /// 创造模式拆两格的方块：另一半不掉东西。
     pub quiet: Option<u16>,
-    /// 放方块的人在潜行（森罗酒馆黑板潜行放不拼大块）。
-    pub placer_shift: bool,
     /// 放方块时那一下（探照灯放下时看朝向）。
     pub placer_use: Option<Use>,
     /// 正在拆多方块（拆的时候换掉别的格子不再连锁）。
@@ -374,8 +372,6 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
     if b.is("GrowingPlantBlock") {
         Some(if b.name.starts_with("kelp") {
             ("kelp", "kelp_plant", UP)
-        } else if b.name.starts_with("wild_grapevine") {
-            ("wild_grapevine", "wild_grapevine_plant", DOWN)
         } else {
             ("cave_vines", "cave_vines_plant", DOWN)
         })
@@ -386,7 +382,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_shift: false, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -935,8 +931,7 @@ impl<'a> Edits<'a> {
                     if head == "kelp" && (tag(a, "cannot_support_kelp") || !self.water_at(p)) {
                         return false;
                     }
-                    // 野葡萄藤（WildGrapevineBlock.canAttachTo）：树叶下面也挂得住
-                    named(a, head) || named(a, body) || self.sturdy(q, g, Support::Full) || head == "wild_grapevine" && tag(a, "leaves")
+                    named(a, head) || named(a, body) || self.sturdy(q, g, Support::Full)
                 }
                 "HangingMossBlock" => self.attach(p, UP) || r.same_block(self.get(p + vec(UP)), id),
                 "HangingRootsBlock" => self.sturdy(p + vec(UP), DOWN, Support::Full),
@@ -1547,7 +1542,6 @@ impl<'a> Edits<'a> {
         if self.lv.hooks.has::<crate::hooks::PlaceBlock>() {
             return self.place_hooked(p, state, u, who);
         }
-        self.placer_shift = u.shift;
         self.placer_use = Some(u);
         let r = self.put_placed(p, state);
         self.placer_use = None;
@@ -1593,7 +1587,6 @@ impl<'a> Edits<'a> {
             for &(q, was, _) in snap {
                 self.put(q, was);
             }
-            self.placer_shift = u.shift;
             self.placer_use = Some(u);
             let r = self.put_placed(p, now);
             self.placer_use = None;
@@ -1611,7 +1604,6 @@ impl<'a> Edits<'a> {
     /// BlockItem.useOn：把手里的方块放下去。`player` = 玩家碰撞箱。成功返回 (位置, 状态)。
     pub fn place(&mut self, item: BlockId, u: Use, player: &Aabb) -> Option<(IVec3, BlockId)> {
         let (p, state) = self.plan(item, u, player)?;
-        self.placer_shift = u.shift;
         self.placer_use = Some(u);
         let r = self.put_placed(p, state);
         self.placer_use = None;
@@ -1650,10 +1642,6 @@ impl<'a> Edits<'a> {
             }
         } else if b.is("KcShawarmaSpitBlock") {
             self.set(p + vec(UP), with(state, "half", "upper"));
-        } else if b.is("KtBarrelBlock") {
-            self.kt_barrel_placed(p, state);
-        } else if b.is("KtStepladderBlock") || b.is("KtSandwichBoardBlock") || b.is("KtPendantLampBlock") || b.is("KtChalkboardBlock") || b.is("KtBarStoolBlock") {
-            self.kt_deco_placed(p, state);
         } else if b.is("KcEightImmortalsTableBlock") {
             self.place_eight(p, state);
         } else if b.is("KcRiceCropBlock") {

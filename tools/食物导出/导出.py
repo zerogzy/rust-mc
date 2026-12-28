@@ -1,6 +1,6 @@
 import os
-# 食物农业 5 个模组 → 引擎用的文件。用法：python -I 导出.py
-# 模组：农夫乐事、玉米乐事、森罗物语（厨房 / 烧烤 / 酒馆），1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
+# 食物农业 4 个模组 → 引擎用的文件。用法：python -I 导出.py
+# 模组：农夫乐事、玉米乐事、森罗物语（厨房 / 烧烤），1.21.1 NeoForge jar 在 资源库\<名字>\原始文件\。
 # 方块形状、硬度、物品组件、创造栏来自 food_facts.json.gz（Dump\ 那个导出模组在 1.21.1 服务端跑出来的）。
 # 写出：
 # - world/data/food.bin：页签、方块、状态、外形、物品、名字（格式见 world/src/pack.rs）
@@ -21,11 +21,11 @@ OLD = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/纯净版/1
 NEO = zipfile.ZipFile("C:/Users/12953/Desktop/MC-1.21.1-底层改写/测试服/libraries/net/neoforged/neoforge/21.1.266-rewrite/neoforge-21.1.266-rewrite-universal.jar")
 # (命名空间, 资源前缀, 类名前缀)
 MODS = [("farmersdelight", "fd", "Fd"), ("corn_delight", "corn", "Cd"), ("kaleidoscope_cookery", "cookery", "Kc"),
-        ("kaleidoscope_grilling", "grilling", "Kg"), ("kaleidoscope_tavern", "tavern", "Kt")]
+        ("kaleidoscope_grilling", "grilling", "Kg")]
 SHORT = {ns: s for ns, s, _ in MODS}
 CLS = {ns: c for ns, _, c in MODS}
 DIRS = {"farmersdelight": "farmersdelight", "corn_delight": "corn_delight", "kaleidoscope_cookery": "kaleidoscope_cookery",
-        "kaleidoscope_grilling": "kaleidoscope_grilling", "kaleidoscope_tavern": "kaleidoscope_tavern"}
+        "kaleidoscope_grilling": "kaleidoscope_grilling"}
 JARS = {ns: zipfile.ZipFile(glob.glob(f"{LIB}/{d}/原始文件/*.jar")[0]) for ns, d in DIRS.items()}
 facts = json.load(gzip.open("food_facts.json.gz", "rt", encoding="utf-8"))
 have_lines = [l.split() for l in open("现有名字.txt", encoding="utf-8")]
@@ -47,12 +47,13 @@ ids = [b["id"] for b in facts["blocks"]] + [i["id"] for i in facts["items"]]
 paths = {}
 for i in ids:
     ns, p = i.split(":"); paths.setdefault(p, set()).add(ns)
-# food_facts 里还有屠宰工艺（已经搬到 mods/butchercraft，由 tools/屠宰导出 导出）：只用来认重名，别的模组的名字不变，东西一概不要
-for k in ("blocks", "items"): facts[k] = [x for x in facts[k] if not x["id"].startswith("butchercraft:")]
+# food_facts 里还有屠宰工艺、森罗酒馆（已经搬到 mods/，由 tools/屠宰导出、tools/酒馆导出 导出）：只用来认重名，别的模组的名字不变，东西一概不要
+GONE = ("butchercraft", "kaleidoscope_tavern")
+for k in ("blocks", "items"): facts[k] = [x for x in facts[k] if x["id"].split(":")[0] not in GONE]
 NAME = {}
 for i in dict.fromkeys(ids):
     ns, p = i.split(":")
-    if ns == "butchercraft": continue
+    if ns in GONE: continue
     if i in MERGE: NAME[i] = MERGE[i]; continue
     clash = p in have or (len(paths[p]) > 1 and ns != "farmersdelight")
     NAME[i] = f"{SHORT[ns]}_{p}" if clash else p
@@ -274,8 +275,8 @@ for b in blocks:
     s = jread(ns, f"assets/{ns}/blockstates/{p}.json")
     if s is None: print("没有方块状态：", b["id"]); continue
     files[f"blockstates/{NAME[b['id']]}.json"] = json.dumps(remap_state(js(s)), separators=(",", ":")).encode()
-# RenderShape.INVISIBLE 的方块（调料瓶、酒桶、黑板）：方块本身不画，全靠方块实体渲染
-INVISIBLE = ["kaleidoscope_grilling:seasoning_bottle", "kaleidoscope_tavern:barrel", "kaleidoscope_tavern:chalkboard", "kaleidoscope_tavern:signature_cocktail"]
+# RenderShape.INVISIBLE 的方块（调料瓶）：方块本身不画，全靠方块实体渲染
+INVISIBLE = ["kaleidoscope_grilling:seasoning_bottle"]
 for rid in INVISIBLE:
     if rid in NAME:
         st = js(files[f"blockstates/{NAME[rid]}.json"])
@@ -317,13 +318,9 @@ print("没有物品模型（要单独画的）：", no_item_model)
 # 串盘（SkewerPlateItemRenderer）：builtin/entity，画的是 skewer_plate_base（森罗的盘子）+ 盘里的串；这里拼成一个带盘子的模型，串画的时候加
 _sp = js(jread("kaleidoscope_grilling", "assets/kaleidoscope_grilling/models/item/skewer_plate.json"))
 files["models/grilling/item/skewer_plate__full.json"] = json.dumps({"parent": model("kaleidoscope_grilling:item/skewer_plate_base"), "gui_light": _sp.get("gui_light", "front"), "display": _sp["display"]}, separators=(",", ":")).encode()
-# SignatureCocktailColor.Item：layer1 染成调出来的颜色（先烘成记号色，画的时候换）
-files[f"items/{NAME['kaleidoscope_tavern:signature_cocktail']}.json"] = json.dumps({"model": {"type": "model", "model": model("kaleidoscope_tavern:item/signature_cocktail"), "tints": [{"type": "constant", "value": -1}, {"type": "constant", "value": 0x01FE01}]}}).encode()
 files[f"items/{NAME['kaleidoscope_grilling:skewer_plate']}.json"] = json.dumps({"model": {"type": "model", "model": "grilling/item/skewer_plate__full"}}).encode()
 # 引擎里单独画的模型（world/src/food.rs 的 models() 按 world/data/food_models.txt 的顺序挂到 alts 后面）
 EXTRA = []
-# SignatureCocktailColor.Block：方块不画，方块实体渲染时用这个模型按颜色画（tintindex 0 烘成记号色）
-EXTRA.append(model("kaleidoscope_tavern:block/mixology/signature_cocktail"))
 def plane(name, tex, tint=False, uv=(0, 0, 10, 10)):
     face = {"uv": list(uv), "texture": "#t"}
     if tint: face["tintindex"] = 0
@@ -391,20 +388,6 @@ for n, t in [("water", "minecraft:block/water_still"), ("lava", "minecraft:block
 # 盒子模型用的整张贴图（取它的层和 UV 范围）
 for t in ["millstone", "cold_cut_ham_slices", "teapot", "trash_can"]:
     plane("tex_" + t, texture(f"kaleidoscope_cookery:block/{t}"), uv=(0, 0, 16, 16))
-# 森罗酒馆：酒桶、黑板、吧台凳（盒子模型的整张贴图）
-for t in ["entity/brew/barrel", "entity/deco/large_chalkboard", "entity/deco/small_chalkboard"] + [f"entity/deco/bar_stool/{c}" for c in ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"]]:
-    plane("tex_kt_" + t.split("/", 2)[-1].replace("/", "_"), texture(f"kaleidoscope_tavern:{t}"), uv=(0, 0, 16, 16))
-# ShakerBlockEntityRender：雪克杯的盒子模型贴图
-plane("tex_kt_shaker", texture("kaleidoscope_tavern:block/mixology/shaker"), uv=(0, 0, 16, 16))
-# RenderUtils.renderSurface：酒桶（16 宽）、压榨桶（12 宽）里的液面；贴图取左上角 size/16，水要染色
-KT_FLUIDS = {"water": "minecraft:block/water_still", "lava": "minecraft:block/lava_still"} | {f: f"kaleidoscope_tavern:block/{f}_still" for f in ["grape_juice", "ice_grape_juice", "gold_grape_juice", "green_grape_juice", "sweet_berries_juice", "glow_berries_juice"]}
-for f, t in KT_FLUIDS.items():
-    for size in (16, 12):
-        m = (16 - size) // 2
-        face = {"uv": [0, 0, size, size], "texture": "#t"}
-        if f == "water": face["tintindex"] = 0
-        files[f"models/kc/extra/kt_fluid{size}_{f}.json"] = json.dumps({"textures": {"t": texture(t), "particle": texture(t)}, "elements": [{"from": [m, 0, m], "to": [16 - m, 0, 16 - m], "faces": {"up": face}}]}).encode()
-        EXTRA.append(f"kc/extra/kt_fluid{size}_{f}")
 # 草帽（models/armor/straw_hat*.png，戴在头上的 StrawHatModel）
 for t in ["straw_hat", "straw_hat_flower"]:
     plane("tex_" + t, texture(f"kaleidoscope_cookery:models/armor/{t}"), uv=(0, 0, 16, 16))
@@ -552,7 +535,7 @@ def w(f, *a): out.extend(struct.pack("<" + f, *a))
 def s(t): t = t.encode(); w("H", len(t)); out.extend(t)
 
 # 页签
-tabs = [t for t in facts["tabs"] if not t["id"].startswith("butchercraft:")]
+tabs = [t for t in facts["tabs"] if t["id"].split(":")[0] not in GONE]
 w("B", len(tabs))
 for t in tabs:
     key = t.get("title", t["id"])
@@ -796,7 +779,7 @@ rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in facts["items"] if
 old_tags = set()
 for f in ("rules", "mob_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
-MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern")
+MODNS = ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling")
 # 科技配方里也用、那边的文件里没带的
 needt |= {t: itags[t] for t in ("c:strings", "c:glass_panes")}
 rules["tags"] = {t: itags[t] for t in sorted(set(needt) | used_tags | {t for t in itags if t.split(":")[0] in MODNS}) if t in itags and itags[t] and t not in old_tags}
@@ -804,7 +787,7 @@ rules["loot"] = loot
 # 森罗烧烤 StrippingHandler：斧头削花椒原木变去皮橡木原木（axis 照留）
 rules["axe"] = {"pepper_log": ["stripped_oak_log", "item.axe.strip"]}
 # 模组自己的方块标签（里面有原版方块，food.bin 只给新方块记了标签）：sim 里按名字查
-rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling", "kaleidoscope_tavern") and l}
+rules["block_tags"] = {t: l for t, l in sorted(btags_all.items()) if t.split(":")[0] in ("farmersdelight", "corn_delight", "kaleidoscope_cookery", "kaleidoscope_grilling") and l}
 json.dump(rules, open(ENG + "/sim/data/food_rules.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
 # 模组配方：原料（含标签）直接换成咱们的物品名列表，产物换成 [名字, 个数]；缺东西的整条不要
 ABILITY = {"knife_dig": "farmersdelight:tools/knives", "axe_strip": "axes", "axe_dig": "axes", "shovel_dig": "shovels", "pickaxe_dig": "pickaxes", "shears_dig": "c:tools/shear", "hoe_dig": "hoes", "sword_dig": "swords"}
@@ -908,20 +891,6 @@ json.dump(kg_sk, open(ENG + "/sim/data/kg_skewers.json", "w", encoding="utf8"), 
 print("烤串配方", len(kg_sk), [x for x in kg_sk if any("?" in s for s in x[2])])
 print("烤串效果", {k: foods[k][6] for k in foods if k.startswith("grilled_")})
 print("茶", {k: foods[k][6] for k in foods if foods[k][4] == "empty_cup"})
-# 森罗酒馆：酒（DrinkBlockItem，喝完剩空酒瓶）、鸡尾酒（CocktailBlockItem，剩空杯）、果汁桶（JuiceBucketItem，剩桶）都是喝 32 刻，
-# 不给饱食；效果在 datamap/drink_effect/<名字>.json，按酿造等级（1..6）各一组 → sim/data/kt_drinks.json
-KT_SRC = f"{LIB}/kaleidoscope_tavern/反编译源码"
-kt_drinks = {}
-for f in sorted(glob.glob(f"{KT_SRC}/data/kaleidoscope_tavern/datamap/drink_effect/*.json")):
-    j = json.load(open(f, encoding="utf8"))
-    kt_drinks[our(j["item"])] = [[[e["effect"].split(":")[1], e["duration"], e.get("amplifier", 0), e.get("probability", 1.0)] for e in lvl] for lvl in j["effects"]]
-json.dump(kt_drinks, open(ENG + "/sim/data/kt_drinks.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
-for i in facts["items"]:
-    if not i["id"].startswith("kaleidoscope_tavern:"): continue
-    cls = [c.split(".")[-1] for c in i["classes"]]
-    left = "empty_bottle" if "DrinkBlockItem" in cls else "empty_glassware" if "CocktailBlockItem" in cls else "bucket" if "JuiceBucketItem" in cls else None
-    if left: foods[NAME[i["id"]]] = [0, 0.0, True, 32, left, True, []]
-print("酒馆的酒", len(kt_drinks), sorted(n for n in foods if foods[n][4] in ("empty_bottle", "empty_glassware")))
 json.dump(foods, open(ENG + "/sim/data/food_items.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
 print("能吃的", len(foods))
 
@@ -983,7 +952,7 @@ def java_boxes(src):
         out[os.path.basename(path)[:-5]] = {"tex": [int(m[2]), int(m[3])], "parts": parts}
     return out
 BOXES = {}
-for d in ["kaleidoscope_cookery", "kaleidoscope_tavern"]:
+for d in ["kaleidoscope_cookery"]:
     BOXES.update(java_boxes(f"{LIB}/{d}/反编译源码"))
 json.dump(BOXES, open(ENG + "/client/data/food_boxes.json", "w", encoding="utf8"), separators=(",", ":"))
 print("盒子模型", {k: sum(len(p[4]) for p in v["parts"]) for k, v in BOXES.items()})
@@ -1012,7 +981,7 @@ def java_anims(src):
             out[f"{cls}.{d[1]}"] = {"len": float(d[2]), "loop": ".looping()" in d[3], "ch": chans}
     return out
 ANIMS = {}
-for d in ["kaleidoscope_cookery", "kaleidoscope_tavern", "kaleidoscope_grilling"]:
+for d in ["kaleidoscope_cookery", "kaleidoscope_grilling"]:
     ANIMS.update(java_anims(f"{LIB}/{d}/反编译源码"))
 json.dump(ANIMS, open(ENG + "/client/data/food_anims.json", "w", encoding="utf8"), separators=(",", ":"))
 print("关键帧动画", {k: len(v["ch"]) for k, v in ANIMS.items()})

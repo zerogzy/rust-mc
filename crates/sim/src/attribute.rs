@@ -360,24 +360,21 @@ impl Player {
             _ if a == ATTACK_SPEED => v.weapon.1 as f64 - 4.0,
             _ if a == BLOCK_INTERACTION_RANGE => return self.block_range(),
             _ if a == ENTITY_INTERACTION_RANGE => return self.entity_range(),
-            _ if a == STEP_HEIGHT && v.has(Effect::HighHeels) => 0.5,
             _ if a == MAX_ABSORPTION => v.absorption_bonus(),
             _ => 0.0,
         };
         v.attrs.value(a, player_base(a), add, 1.0)
     }
 
-    /// 够得着多远的方块：4.5，创造模式多 0.5；森罗酒馆 LongReachEffect 多 3。
+    /// 够得着多远的方块：4.5，创造模式多 0.5。
     pub fn block_range(&self) -> f64 {
-        let long = if self.vitals.has(Effect::LongReach) { 3.0 } else { 0.0 };
-        let add = if self.mode == crate::player::GameMode::Creative { 0.5 + long } else { long };
+        let add = if self.mode == crate::player::GameMode::Creative { 0.5 } else { 0.0 };
         self.vitals.attribute(BLOCK_INTERACTION_RANGE, add, 1.0).unwrap_or(4.5 + add)
     }
 
-    /// 够得着多远的实体：3，创造模式多 2；LongReachEffect 多 3。
+    /// 够得着多远的实体：3，创造模式多 2。
     pub fn entity_range(&self) -> f64 {
-        let long = if self.vitals.has(Effect::LongReach) { 3.0 } else { 0.0 };
-        let add = if self.mode == crate::player::GameMode::Creative { 2.0 + long } else { long };
+        let add = if self.mode == crate::player::GameMode::Creative { 2.0 } else { 0.0 };
         self.vitals.attribute(ENTITY_INTERACTION_RANGE, add, 1.0).unwrap_or(3.0 + add)
     }
 

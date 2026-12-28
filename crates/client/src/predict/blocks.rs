@@ -142,7 +142,7 @@ impl Predictor {
     fn begin(&mut self, p: &mut Player, inv: &Inventory, w: &mut Chunks, b: &mut Beasts) -> bool {
         let (mut me, mut inv) = (p.clone(), self.overlay(inv));
         let busy = self.hands.begin(&mut me, &mut inv, w, &mut self.scratch, b);
-        (p.scoping, p.shaking, p.throwing) = (me.scoping, me.shaking, me.throwing);
+        (p.scoping, p.holding, p.held_for) = (me.scoping, me.holding, me.held_for);
         p.vitals.using = self.hands.eating.is_some() || self.hands.scoping.is_some();
         self.discard();
         busy

@@ -1,0 +1,1 @@
+{"textures":{"t":"kaleidoscope_tavern:block/green_grape_juice_still","particle":"kaleidoscope_tavern:block/green_grape_juice_still"},"elements":[{"from":[2,0,2],"to":[14,0,14],"faces":{"up":{"uv":[0,0,12,12],"texture":"#t"}}}]}

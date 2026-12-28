@@ -130,7 +130,7 @@ game_packet! {
 
 wire_enum! {
     /// 不是容器的整页界面。
-    PageKind / PageKindCodec { Text, Config }
+    PageKind / PageKindCodec { Config }
 }
 
 game_packet! {

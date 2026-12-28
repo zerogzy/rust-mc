@@ -664,9 +664,7 @@ impl Controller {
         fx.breaking(&*w);
         let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
         self.hands.shake = shaking.map(|e| e.total() - e.left);
-        self.hands.shaker = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKER).map(|e| e.total() - e.left);
-        self.hands.spear = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::MOLOTOV).map(|e| e.total() - e.left);
-        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still() && shaking.is_none() && self.hands.shaker.is_none() && self.hands.spear.is_none()).map(|e| (e.left, e.total()));
+        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still() && shaking.is_none()).map(|e| (e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack());
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
@@ -699,20 +697,10 @@ impl Controller {
         ((self.game.player.pos.x.floor() as i32) >> 4, (self.game.player.pos.z.floor() as i32) >> 4)
     }
 
-    /// 森罗酒馆 CameraAnglesEvent：微醺时镜头左右歪（三条正弦叠起来），度。
-    fn tipsy(&self) -> f32 {
-        let p = &self.game.player;
-        if !p.vitals.has(sim::vitals::Effect::SlightlyTipsy) {
-            return 0.0;
-        }
-        let t = p.tick_count as f64 + self.pt as f64;
-        ((t / 19.0).sin() * 0.6 + (t / 13.0).cos() * 0.3 + (t / 9.0).sin() * 0.1) as f32
-    }
-
-    /// 镜头在朝向 `[偏航, 俯仰]` 之外另加的 (偏航, 俯仰, 侧倾)，度：微醺、模组的第一人称镜头动作（如 ParCool 的翻滚、挂杠）、
+    /// 镜头在朝向 `[偏航, 俯仰]` 之外另加的 (偏航, 俯仰, 侧倾)，度：模组的第一人称镜头动作（如 ParCool 的翻滚、挂杠）、
     /// 模组改镜头角度的事件（[`ComputeCameraAngles`]）。
     fn sway(&self, first: bool, [y_rot, x_rot]: [f32; 2]) -> [f32; 3] {
-        let (mut pitch, mut roll) = (x_rot, self.tipsy());
+        let (mut pitch, mut roll) = (x_rot, 0.0);
         let moves = RenderContent::of(&self.game.lv.hooks).animation().filter(|_| first && self.game.sleep.is_none());
         if let Some((x, r)) = moves.map(|a| a.camera(&self.game.player, self.pt, x_rot)) {
             (pitch, roll) = (x, roll + r);

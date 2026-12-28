@@ -9,11 +9,11 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
-use sim::food::kt::Thrown;
 use sim::item::Slot;
 use sim::level::{Falling, Level, Moving, Tnt};
 use sim::object::Ident;
 use sim::things::{Frame, Stand};
+use sim::thrown::Thrown;
 use sim::timber::Timber;
 use sim::weather::Bolt;
 use std::collections::HashMap;
@@ -186,7 +186,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         4 => {
             let life = i.read_var_int()? as u32;
             let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("扔出去的是空的"))?;
-            Thing::Thrown(Thrown { pos, old, vel, item, life, by: 0, key })
+            Thing::Thrown(Thrown { pos, old, vel, item, gravity: 0.0, life, by: 0, key })
         }
         5 => Thing::Bolt(Bolt::replica(pos, i.read_var_long()? as u64)),
         6 => {

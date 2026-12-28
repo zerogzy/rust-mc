@@ -1,17 +1,117 @@
-//! 森罗酒馆黑板、立牌的写字界面（TextScreen）：多行输入框（原版 MultiLineEditBox）、取消 / 完成、左中右对齐。
+//! 黑板、立牌的写字界面（TextScreen）：多行输入框（原版 MultiLineEditBox）、取消 / 完成、左中右对齐。
+//! [`TextScreen`] 把它接到引擎的界面接口上：输入先排着，画的时候才有字宽可量，那时处理。
 
+use modapi::IVec3;
+use modapi::client::key::{KeyInput, Mods};
+use modapi::client::screen::{Screen, ScreenCtx, Screens};
+use modapi::client::{GuiGraphics, MOUSE_LEFT};
 use std::time::Instant;
 
-use glam::IVec3;
-use sim::level::{Kind, kind};
-use winit::keyboard::KeyCode;
+use super::ui::{Canvas, Gui, In, Out, Pen};
+use super::{Shared, inside};
+use crate::decor::Board;
+use crate::net::Ask;
 
-use super::Do;
-use super::inside;
-use crate::gui::Gui;
-use crate::gui::canvas::Canvas;
-use crate::page::{In, Out};
-use crate::replica::block_entity::BlockEntities;
+/// 键码（USB HID 用法码，照 26.3 `InputConstants`）。
+mod keys {
+    pub const A: i32 = 4;
+    pub const C: i32 = 6;
+    pub const V: i32 = 25;
+    pub const X: i32 = 27;
+    pub const ENTER: i32 = 40;
+    pub const ESCAPE: i32 = 41;
+    pub const BACKSPACE: i32 = 42;
+    pub const HOME: i32 = 74;
+    pub const DELETE: i32 = 76;
+    pub const END: i32 = 77;
+    pub const RIGHT: i32 = 79;
+    pub const LEFT: i32 = 80;
+    pub const DOWN: i32 = 81;
+    pub const UP: i32 = 82;
+    pub const NUMPAD_ENTER: i32 = 88;
+}
+
+pub struct TextScreen {
+    app: Shared,
+    screens: Screens,
+    page: TextPage,
+    queue: Vec<((f32, f32), In)>,
+    at: (f32, f32),
+    mods: Mods,
+}
+
+impl TextScreen {
+    pub fn new(app: Shared, at: IVec3, b: &Board, max: usize) -> Self {
+        let screens = app.screens.clone();
+        Self { app, screens, page: TextPage::new(at, b, max), queue: Vec::new(), at: (0.0, 0.0), mods: Mods::default() }
+    }
+
+    fn push(&mut self, e: In) -> bool {
+        self.queue.push((self.at, e));
+        true
+    }
+}
+
+impl Screen for TextScreen {
+    fn id(&self) -> &str {
+        "kaleidoscope_tavern:text"
+    }
+    fn init(&mut self, _: &mut ScreenCtx) {}
+    fn is_pause_screen(&self) -> bool {
+        false
+    }
+    fn draws_background(&self) -> bool {
+        true
+    }
+    fn render(&mut self, g: &mut dyn GuiGraphics, mx: i32, my: i32, _: f32) {
+        let mut out = Vec::new();
+        let pen = Pen::new(g);
+        let (mut gui, mut cv) = pen.split(self.at);
+        for (at, e) in std::mem::take(&mut self.queue) {
+            gui.mouse = at;
+            self.page.input(&gui, e, &mut out);
+        }
+        gui.mouse = (mx as f32, my as f32);
+        self.page.draw(&gui, &mut cv);
+        for o in out {
+            match o {
+                Out::Click => self.screens.play_down_sound(),
+                Out::Copy(s) => self.screens.set_clipboard(s),
+                Out::Ask(a) => self.app.ask(a),
+                Out::Close => self.screens.close(),
+            }
+        }
+    }
+    fn key_pressed(&mut self, k: &KeyInput, cx: &mut ScreenCtx) -> bool {
+        self.mods = k.mods;
+        if k.key == keys::ESCAPE {
+            return false;
+        }
+        let paste = if k.mods.ctrl && k.key == keys::V { (cx.clipboard)() } else { None };
+        self.push(In::Key(*k, paste))
+    }
+    fn key_released(&mut self, k: &KeyInput) -> bool {
+        self.mods = k.mods;
+        true
+    }
+    fn char_typed(&mut self, ch: char) -> bool {
+        self.push(In::Text(ch.into()))
+    }
+    fn preedit(&mut self, text: &str) {
+        self.push(In::Preedit(text.into()));
+    }
+    fn text_field(&self) -> Option<[i32; 4]> {
+        Some(self.page.field.map(|v| v as i32))
+    }
+    fn mouse_clicked(&mut self, x: f64, y: f64, b: i32) -> bool {
+        self.at = (x as f32, y as f32);
+        b == MOUSE_LEFT && self.push(In::Down(self.mods.shift))
+    }
+    fn mouse_scrolled(&mut self, x: f64, y: f64, dy: f64) -> bool {
+        self.at = (x as f32, y as f32);
+        self.push(In::Wheel(dy as f32))
+    }
+}
 
 const BOX_W: f32 = 256.0;
 const BOX_H: f32 = 120.0;
@@ -19,8 +119,8 @@ const BOX_H: f32 = 120.0;
 const PAD: f32 = 4.0;
 const LINE: f32 = 9.0;
 
-pub struct TextPage {
-    pub pos: IVec3,
+struct TextPage {
+    pos: IVec3,
     text: Vec<char>,
     cursor: usize,
     anchor: usize,
@@ -34,19 +134,13 @@ pub struct TextPage {
     scroll: f32,
     /// 上次画的时候每一行：从第几个字到第几个字、每个字左边的 x（相对字的左边）。
     rows: Vec<(usize, usize, Vec<f32>)>,
-    pub field: [f32; 4],
+    field: [f32; 4],
 }
 
 impl TextPage {
-    pub fn new(pos: IVec3, seen: &BlockEntities, get: &dyn Fn(IVec3) -> world::BlockId) -> Self {
-        let (text, align) = seen.get(pos).and_then(|b| b.sign.as_ref()).map(|s| sim::food::kt::text_of(s)).unwrap_or(("", 1));
-        let text: Vec<char> = text.chars().collect();
-        let max = sim::food::kt::text_max(get(pos));
-        Self { pos, cursor: text.len(), anchor: text.len(), text, max, align, focused: false, focused_at: Instant::now(), preedit: String::new(), scroll: 0.0, rows: Vec::new(), field: [0.0; 4] }
-    }
-
-    pub fn fits(id: world::BlockId) -> bool {
-        matches!(kind(id), Kind::KtChalk | Kind::KtSandwich)
+    fn new(pos: IVec3, b: &Board, max: usize) -> Self {
+        let text: Vec<char> = b.text.chars().collect();
+        Self { pos, cursor: text.len(), anchor: text.len(), text, max, align: b.align, focused: false, focused_at: Instant::now(), preedit: String::new(), scroll: 0.0, rows: Vec::new(), field: [0.0; 4] }
     }
 
     /// 输入框、取消、完成、左、中、右（TextScreen.init 的位置）。
@@ -97,12 +191,12 @@ impl TextPage {
     }
 
     fn done(&self, out: &mut Vec<Out>) {
-        out.extend([Out::Home(Do::Text(self.pos, self.text.iter().collect(), self.align)), Out::Close]);
+        out.extend([Out::Ask(Ask::Write { pos: self.pos.to_array(), text: self.text.iter().collect(), align: self.align }), Out::Close]);
     }
 
-    pub fn input(&mut self, g: &Gui, e: In, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    fn input(&mut self, g: &Gui, e: In, out: &mut Vec<Out>) {
         match e {
-            In::Down(0, shift) => {
+            In::Down(shift) => {
                 let at = [g.mouse.0, g.mouse.1];
                 let [f, no, yes, l, c, r] = Self::parts(g);
                 self.focused = inside(f, at);
@@ -111,74 +205,71 @@ impl TextPage {
                     let i = self.at_x(row, at[0] - f[0] - PAD);
                     self.move_to(i, shift);
                 } else if inside(no, at) {
-                    out.extend([Out::Sound("ui.button.click"), Out::Close]);
+                    out.extend([Out::Click, Out::Close]);
                 } else if inside(yes, at) {
-                    out.push(Out::Sound("ui.button.click"));
+                    out.push(Out::Click);
                     self.done(out);
                 } else if let Some(k) = [l, c, r].iter().position(|b| inside(*b, at)).filter(|&k| k as u8 != self.align) {
-                    out.push(Out::Sound("ui.button.click"));
+                    out.push(Out::Click);
                     self.align = k as u8;
                 }
             }
             In::Wheel(d) => self.scroll = (self.scroll - d * LINE * 2.0).max(0.0),
-            In::Key(code, text, shift, ctrl) if self.focused => self.key(code, text, shift, ctrl, paste, out),
-            In::Commit(s) if self.focused => self.insert(s),
-            In::Preedit(s) if self.focused => self.preedit = s.into(),
+            In::Key(k, paste) if self.focused => self.key(&k, paste, out),
+            In::Text(s) if self.focused => self.insert(&s),
+            In::Preedit(s) if self.focused => self.preedit = s,
             _ => {}
         }
     }
 
-    fn key(&mut self, code: KeyCode, text: Option<&str>, shift: bool, ctrl: bool, paste: &mut dyn FnMut() -> Option<String>, out: &mut Vec<Out>) {
+    fn key(&mut self, k: &KeyInput, paste: Option<String>, out: &mut Vec<Out>) {
+        let (code, shift, ctrl) = (k.key, k.mods.shift, k.mods.ctrl);
         let (a, b) = self.selection();
         match code {
-            KeyCode::KeyA if ctrl => {
+            keys::A if ctrl => {
                 self.move_to(self.text.len(), false);
                 self.anchor = 0;
             }
-            KeyCode::KeyC | KeyCode::KeyX if ctrl => {
+            keys::C | keys::X if ctrl => {
                 out.push(Out::Copy(self.text[a..b].iter().collect()));
-                if code == KeyCode::KeyX {
+                if code == keys::X {
                     self.insert("");
                 }
             }
-            KeyCode::KeyV if ctrl => {
-                if let Some(s) = paste() {
+            keys::V if ctrl => {
+                if let Some(s) = paste {
                     self.insert(&s);
                 }
             }
-            KeyCode::Enter | KeyCode::NumpadEnter => self.insert("\n"),
-            KeyCode::ArrowLeft => self.move_to(if a != b && !shift { a } else { self.cursor.saturating_sub(1) }, shift),
-            KeyCode::ArrowRight => self.move_to(if a != b && !shift { b } else { self.cursor + 1 }, shift),
-            KeyCode::ArrowUp | KeyCode::ArrowDown => {
+            keys::ENTER | keys::NUMPAD_ENTER => self.insert("\n"),
+            keys::LEFT => self.move_to(if a != b && !shift { a } else { self.cursor.saturating_sub(1) }, shift),
+            keys::RIGHT => self.move_to(if a != b && !shift { b } else { self.cursor + 1 }, shift),
+            keys::UP | keys::DOWN => {
                 let row = self.row_of(self.cursor);
-                let to = if code == KeyCode::ArrowUp { row.checked_sub(1) } else { Some(row + 1).filter(|r| *r < self.rows.len()) };
-                let i = to.map_or(if code == KeyCode::ArrowUp { 0 } else { self.text.len() }, |r| self.at_x(r, self.x_of(self.cursor)));
+                let to = if code == keys::UP { row.checked_sub(1) } else { Some(row + 1).filter(|r| *r < self.rows.len()) };
+                let i = to.map_or(if code == keys::UP { 0 } else { self.text.len() }, |r| self.at_x(r, self.x_of(self.cursor)));
                 self.move_to(i, shift);
             }
-            KeyCode::Home => {
+            keys::HOME => {
                 let i = if ctrl { 0 } else { self.rows.get(self.row_of(self.cursor)).map_or(0, |r| r.0) };
                 self.move_to(i, shift);
             }
-            KeyCode::End => {
+            keys::END => {
                 let i = if ctrl { self.text.len() } else { self.rows.get(self.row_of(self.cursor)).map_or(self.text.len(), |r| r.1) };
                 self.move_to(i, shift);
             }
-            KeyCode::Backspace | KeyCode::Delete => {
+            keys::BACKSPACE | keys::DELETE => {
                 if a == b {
-                    self.anchor = if code == KeyCode::Backspace { self.cursor.saturating_sub(1) } else { (self.cursor + 1).min(self.text.len()) };
+                    self.anchor = if code == keys::BACKSPACE { self.cursor.saturating_sub(1) } else { (self.cursor + 1).min(self.text.len()) };
                 }
                 self.insert("");
             }
-            _ => {
-                if let Some(t) = text.filter(|t| !ctrl && t.chars().any(|c| !c.is_control())) {
-                    self.insert(t);
-                }
-            }
+            _ => {}
         }
     }
 
     /// 按框宽分行（原版 MultilineTextField：回车换行，太长按词折，折行吃掉行首空格）。
-    fn layout(&mut self, g: &mut Gui, width: f32) {
+    fn layout(&mut self, g: &Gui, width: f32) {
         self.rows.clear();
         let mut start = 0;
         let n = self.text.len();
@@ -216,7 +307,7 @@ impl TextPage {
         }
     }
 
-    pub fn draw(&mut self, g: &mut Gui, cv: &mut Canvas) {
+    fn draw(&mut self, g: &Gui, cv: &mut Canvas) {
         let [f, no, yes, l, c, r] = Self::parts(g);
         self.field = f;
         let [x, y, w, h] = f;
@@ -236,7 +327,7 @@ impl TextPage {
                 g.text(cv, s, tx, y + PAD + i as f32 * LINE, 0xCCE0_E0E0, false);
             }
         } else {
-            let old = cv.clip(x + 1.0, y + 1.0, x + w - 1.0, y + h - 1.0);
+            cv.clip(x + 1.0, y + 1.0, x + w - 1.0, y + h - 1.0);
             let (sa, sb) = self.selection();
             let blink = self.focused && (self.focused_at.elapsed().as_millis() / 300).is_multiple_of(2);
             for (i, (a, b, xs)) in self.rows.clone().iter().enumerate() {
@@ -267,27 +358,18 @@ impl TextPage {
                     }
                 }
             }
-            cv.unclip(old);
+            cv.unclip();
         }
         // 字数（gui.multiLineEditBox.character_limit）
         let count = format!("{}/{}", self.text.len(), self.max);
         let cw = g.text_width(&count);
         g.text(cv, &count, x + w - cw, y + h + 4.0, 0xFFA0_A0A0, true);
         let (cancel, done) = (g.tr("gui.cancel"), g.tr("gui.done"));
-        g.button(cv, &cancel, no);
-        g.button(cv, &done, yes);
+        g.button(cv, &cancel, no, true);
+        g.button(cv, &done, yes, true);
         for (k, b) in [l, c, r].into_iter().enumerate() {
             let label = g.tr(&format!("gui.kaleidoscope_tavern.text.edit.text_alignment.{}", ["left", "center", "right"][k]));
-            if k as u8 == self.align {
-                let [bx, by, bw, bh] = b;
-                if let Some(s) = g.sprite("widget/button_disabled") {
-                    cv.nine_slice(s, bx, by, bw, bh, [3.0; 4], 0xFFFF_FFFF, false);
-                }
-                let tw = g.text_width(&label);
-                g.text(cv, &label, bx + ((bw - tw) / 2.0).floor(), by + 6.0, 0xFFA0_A0A0, true);
-            } else {
-                g.button(cv, &label, b);
-            }
+            g.button(cv, &label, b, k as u8 != self.align);
         }
     }
 }
