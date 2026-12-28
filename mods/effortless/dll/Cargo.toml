@@ -1,0 +1,17 @@
+[package]
+name = "effortless_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `effortless` 做成 effortless.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "effortless"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "effortless", path = ".." }

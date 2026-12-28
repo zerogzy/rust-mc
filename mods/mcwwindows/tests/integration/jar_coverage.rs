@@ -107,7 +107,7 @@ fn every_jar_file_parses() {
     // ---- 标签：装全局的模组 jar 表和注册表，建表时合并 jar 的方块标签 ----
     let log = Capture::start();
     modjar::install(jars).unwrap_or_else(|e| panic!("装不上模组 jar 表：{e}"));
-    modtest::install_mods(&[&modtest::mcwwindows::MOD]).unwrap_or_else(|e| panic!("装不上带窗户模组的注册表：{e}"));
+    modtest::install_mods(&[&mcwwindows::MOD]).unwrap_or_else(|e| panic!("装不上带窗户模组的注册表：{e}"));
     bad.extend(log.lines().into_iter().map(|l| format!("建注册表（标签）：{l}")));
     drop(log);
     let jars = modjar::get();

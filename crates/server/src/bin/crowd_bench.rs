@@ -9,6 +9,9 @@
 //! 各种包的"消息字节"是压缩以后、装进帧以前的；帧头是 QUIC 实际收到的 UDP 负载、WebSocket 帧的内容减去它们。
 //! 每个网络包再加 IP 和 UDP、TCP 头：QUIC 的报文个数是真的，WebSocket 的 TCP 段数是估的（[`SEGMENT`]）。
 
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）
+use engine as _;
+
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::process::ExitCode;

@@ -17,6 +17,10 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 extern crate game;
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）。测试不连，模组静态连在测试程序里
+#[cfg(not(test))]
+use engine as _;
+
 mod border;
 mod bones;
 mod boxes;
@@ -503,8 +507,12 @@ impl Args {
     /// `--test-walk`、`--test-edit`、`--fly` 直接改手里的 `Game` 和方块，不写就还在同一条线程上；
     /// 装着的模组 `mods` 里有联机时还缺功能的（[`beside::GAPS`]）也是。
     fn beside(&self, mods: &[&str]) -> bool {
+        self.beside_with(beside::GAPS, mods)
+    }
+
+    fn beside_with(&self, gaps: &[(&str, &str)], mods: &[&str]) -> bool {
         let old = self.ui_test.is_some() || self.test_walk || self.test_edit || self.fly.is_some();
-        self.server_thread.unwrap_or(!old && !beside::has_gap(mods))
+        self.server_thread.unwrap_or(!old && !beside::has_gap(gaps, mods))
     }
 }
 
@@ -1780,7 +1788,8 @@ impl App {
         }
         let slept = self.camera.game.sleep.is_some();
         self.admit();
-        self.camera.frame(dt as f64, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
+        let world_dt = if self.commands_hold() { 0.0 } else { dt as f64 };
+        self.camera.frame(world_dt, &mut WorldEdit(&mut self.streamer, &self.lod), &mut self.fx);
         // 这几刻里改的方块马上要读得到：放下告示牌当帧就打开它的界面
         self.deliver_chunks();
         for (p, hide) in self.fx.lids.changes.drain(..) {
@@ -4108,7 +4117,7 @@ impl App {
                             let lines = ieoverlay::block_lines(g, &self.camera.replica.block_entities, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
                             ieoverlay::draw(g, &mut cv, &lines);
                             if held.is_some_and(|s| s.name() == "voltmeter") {
-                                let v = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| ieoverlay::Volt { energy: Some(e.fe_stored(h.pos)), redstone: e.voltmeter_redstone(h.pos) });
+                                let v = ieoverlay::Volt::read(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, &self.camera.replica.block_entities, h.pos);
                                 let lines = ieoverlay::volt_lines(g, &v);
                                 ieoverlay::draw(g, &mut cv, &lines);
                             }
@@ -6653,9 +6662,9 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
     // 目录要在读模组之前定下来
     paths::init()?;
-    // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
+    // 模组（modload）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
-    let only: Option<Vec<&str>> = match only.as_deref().map(modlist::parse_mods).transpose() {
+    let only: Option<Vec<&str>> = match only.as_deref().map(modload::parse_mods).transpose() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("模组加载失败：{e}");
@@ -6921,7 +6930,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
 
 #[cfg(test)]
 mod mods_arg_tests {
-    use modlist::parse_mods;
+    use modload::parse_mods;
 
     #[test]
     fn empty_list_is_an_error() {

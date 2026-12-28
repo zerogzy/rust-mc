@@ -83,6 +83,21 @@ impl BlockEntities {
         self.shown = Some(shown);
     }
 
+    /// 拿 `at` 附近的方块实体去算点什么：影子 `Level` 里没有的先放进去，算完拿走。
+    pub fn lend<R>(&self, at: IVec3, lv: &mut Level, f: impl FnOnce(&mut Level) -> R) -> R {
+        // 多方块的数记在主方块上，最大的一边 18 格
+        const REACH: i32 = 24;
+        let near = self.iter().filter(|(p, _)| (*p - at).abs().max_element() <= REACH && !lv.entities.contains_key(p));
+        let near: Vec<_> = near.map(|(p, b)| (p, b.clone())).collect();
+        let lent: Vec<IVec3> = near.iter().map(|b| b.0).collect();
+        lv.entities.extend(near);
+        let r = f(lv);
+        for p in lent {
+            lv.entities.remove(&p);
+        }
+        r
+    }
+
     /// 只看不拿：列没了，那一列的方块实体跟着没。
     pub fn columns(&mut self, p: &Received) {
         if let Some(f) = p.get::<ClientboundForgetLevelChunk>() {

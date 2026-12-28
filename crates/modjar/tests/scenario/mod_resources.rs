@@ -218,7 +218,7 @@ fn duplicate_mod_id_fails() {
 fn missing_windows_jar_warns() {
     // 模组列表里有 mcwwindows：它在 init 里声明了从 jar 读资源、对照版本 2.4.3
     let rules = modtest::RulesDir::new();
-    let hooks = modtest::sim::hooks::build(&[&modtest::mcwwindows::MOD], &modtest::sim::hooks::Env { rules_dir: rules.path().to_path_buf() })
+    let hooks = modtest::sim::hooks::build(&[&mcwwindows::MOD], &modtest::sim::hooks::Env { rules_dir: rules.path().to_path_buf() })
         .unwrap_or_else(|e| panic!("只装窗户模组应启动成功，结果报错：{e}"));
     let wanted = hooks.jar_resources().to_vec();
     assert!(wanted.contains(&("mcwwindows", "2.4.3")), "窗户模组应声明从 jar 读资源、对照版本 2.4.3，实际 {wanted:?}");

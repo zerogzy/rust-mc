@@ -3,6 +3,9 @@
 //!
 //! "线上"是传输层实际收到的字节（UDP 负载，含确认和加密）；各种包的字节是压缩以前的内容。
 
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）
+use engine as _;
+
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::Arc;

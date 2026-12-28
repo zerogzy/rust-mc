@@ -547,7 +547,7 @@ impl IeGui {
             cv.blit_sub(bg, l, t - 17.0, w, h + 17.0, 0.0, 0.0, w, h + 17.0, WHITE);
             let title = if self.title != 0 {
                 sim::item::title_text(self.title).to_string()
-            } else if self.pos == sim::tech::toolbox::HAND {
+            } else if sim::tech::toolbox::in_hand(self.pos) {
                 sim::item::Stack::named("toolbox", 1).map_or_else(String::new, |s| g.item_name(s.id))
             } else {
                 g.tr("item.immersiveengineering.toolbox.name")

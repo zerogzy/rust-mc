@@ -1,0 +1,17 @@
+[package]
+name = "ls_spooky_foods_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `ls_spooky_foods` 做成 ls_spooky_foods.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "ls_spooky_foods"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "ls_spooky_foods", path = ".." }

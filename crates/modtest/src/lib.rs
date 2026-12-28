@@ -11,7 +11,6 @@
 /// 测试里要直接用 sim 的类型（`View`、`Kind`、`Event` 这些）时从这里拿：模组的 dev-dependency 只有 modtest。
 pub use sim;
 pub use modjar;
-pub use mcwwindows;
 
 /// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
 pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";

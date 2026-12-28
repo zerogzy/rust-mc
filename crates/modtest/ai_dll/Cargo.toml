@@ -1,0 +1,21 @@
+[package]
+name = "rmc_test_ai_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../engine/shell.rs"
+
+# 生物试玩视图（`--mods waddles,rmc_test_ai --ui-test ai-play:*`）用的测试模组：`modtest::testai` 的四种生物，外观借 Waddles 企鹅的。
+# 做成模组文件是因为游戏里不编进模组的代码（openspec 变更 mod-dll，design.md D6）。
+
+[lib]
+name = "rmc_test_ai"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../engine" }
+modtest = { path = ".." }
+waddles_code = { package = "waddles", path = "../../../mods/waddles" }
+# 它用到的代码从 waddles.dll 里来，不另带一份
+waddles_dll = { path = "../../../mods/waddles/dll" }

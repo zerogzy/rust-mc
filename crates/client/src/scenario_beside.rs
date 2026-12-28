@@ -378,10 +378,16 @@ fn 默认() {
 #[test]
 fn 有缺口的模组() {
     let args = crate::Args::default;
-    for (id, what) in crate::beside::GAPS {
+    for (id, _) in crate::beside::GAPS {
         assert!(modlist::ALL.iter().any(|m| m.id == *id), "没有编号是 {id} 的模组，写错了就等于没拦");
-        assert!(!args().beside(&["appleskin", id]), "{id} 还缺{what}");
-        assert!(crate::Args { server_thread: Some(true), ..args() }.beside(&[id]), "写了的照写的");
+    }
+    // 清单现在是空的，拿一条假的看它拦不拦
+    for gaps in [crate::beside::GAPS, &[("jei", "例子")]] {
+        for (id, what) in gaps {
+            assert!(!args().beside_with(gaps, &["appleskin", id]), "{id} 还缺{what}");
+            assert!(crate::Args { server_thread: Some(true), ..args() }.beside_with(gaps, &[id]), "写了的照写的");
+        }
+        assert!(args().beside_with(gaps, &["appleskin"]), "没装着的不管");
     }
 }
 

@@ -61,6 +61,7 @@ impl Default for Ctx {
 }
 
 /// 某个位置上的一个碰撞箱，世界坐标。
+#[inline]
 fn place(b: &Box6, x: i32, y: i32, z: i32, o: [f32; 3]) -> Aabb {
     let p = DVec3::new(x as f64, y as f64, z as f64);
     let v = |i: usize| DVec3::new((b[i] + o[0]) as f64, (b[i + 1] + o[1]) as f64, (b[i + 2] + o[2]) as f64);
@@ -76,21 +77,25 @@ pub struct Aabb {
 pub const EPS: f64 = 1.0e-7;
 
 impl Aabb {
+    #[inline]
     pub fn new(min: DVec3, max: DVec3) -> Self {
         Self { min: min.min(max), max: min.max(max) }
     }
 
     /// 以脚底中心为原点、宽 w、高 h 的盒子（原版 EntityDimensions.makeBoundingBox）。
+    #[inline]
     pub fn at_feet(pos: DVec3, width: f64, height: f64) -> Self {
         let r = width / 2.0;
         Self { min: DVec3::new(pos.x - r, pos.y, pos.z - r), max: DVec3::new(pos.x + r, pos.y + height, pos.z + r) }
     }
 
+    #[inline]
     pub fn offset(&self, d: DVec3) -> Self {
         Self { min: self.min + d, max: self.max + d }
     }
 
     /// 原版 AABB.expandTowards：只往移动方向那一侧扩。
+    #[inline]
     pub fn expand_towards(&self, d: DVec3) -> Self {
         let mut a = *self;
         for i in 0..3 {
@@ -103,18 +108,22 @@ impl Aabb {
         a
     }
 
+    #[inline]
     pub fn inflate(&self, d: DVec3) -> Self {
         Self { min: self.min - d, max: self.max + d }
     }
 
+    #[inline]
     pub fn deflate(&self, v: f64) -> Self {
         self.inflate(DVec3::splat(-v))
     }
 
+    #[inline]
     pub fn intersects(&self, o: &Aabb) -> bool {
         self.min.x < o.max.x && self.max.x > o.min.x && self.min.y < o.max.y && self.max.y > o.min.y && self.min.z < o.max.z && self.max.z > o.min.z
     }
 
+    #[inline]
     pub fn center(&self) -> DVec3 {
         (self.min + self.max) * 0.5
     }

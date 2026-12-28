@@ -3,6 +3,9 @@
 //! - `server_bench [每项几次，默认 10]`：从连上到进游戏多久、一刻多久。
 //! - `server_bench tick [几刻，默认 2000]`：四种场面里一刻的各段各花多久（openspec 变更 parallel-tick 1.2）。
 
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）
+use engine as _;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;

@@ -25,8 +25,9 @@ sim.workspace = true
 game = { path = "../game" }
 # 内嵌的服务端和连它的协议（embedded-server）
 server = { path = "../server", default-features = false }
-modlist = { path = "../modlist" }
 modload = { path = "../modload" }
+# 引擎的动态库，main.rs 里连它（openspec 变更 mod-dll，design.md D1）；测试不连，照旧全部静态
+engine = { path = "../engine" }
 jvmbridge = { path = "../jvmbridge" }
 # 模组的客户端扩展点接口（mod-client-ui D1）：client 实现其中的画图接口、玩家数据、容器界面
 modapi = { path = "../modapi" }
@@ -58,7 +59,11 @@ windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_UI_
 [dev-dependencies]
 # 测试用的假账号服务器
 account = { path = "../account", features = ["fake-server"] }
-# 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里只经 modlist 装它
+# 窗户的方块表（tests 里照它查每种方块）
+mcwwindows = { path = "../../mods/mcwwindows" }
+# 全部模组静态连在一起：测试里不装模组文件（openspec 变更 mod-dll，design.md D5）
+modlist = { path = "../modlist" }
+# 真实地球的平地替身（openspec 变更 earth-mod，design.md D10）；游戏里装它的 dll
 real_earth = { path = "../../mods/real_earth" }
 # 配方查看界面里列了什么（openspec 变更 jei-mod）
 jei = { path = "../../mods/jei" }
@@ -72,8 +77,13 @@ effortless = { path = "../../mods/effortless" }
 farmers_dislikes = { path = "../../mods/farmers_dislikes" }
 # 连着服务器时打开背包（openspec 变更 server-thread-default）
 sophisticatedbackpacks = { path = "../../mods/sophisticatedbackpacks" }
+# 联机时的座位、扳手连线、扬声器（`scenario_mod_gaps`）；游戏里只经 modlist 装它们
+refurbished_furniture = { path = "../../mods/refurbished_furniture" }
+kaleidoscope_cookery = { path = "../../mods/kaleidoscope_cookery" }
+kaleidoscope_tavern = { path = "../../mods/kaleidoscope_tavern" }
+cc_system_devices = { path = "../../mods/cc_system_devices" }
 # 枪走整帧、联机时开枪（openspec 变更 pointblank-mod）
 pointblank = { path = "../../mods/pointblank" }
-# 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里只经 modlist 装它
+# 联机时地图取颜色有多细（openspec 变更 remote-sketch）；游戏里装它的 dll
 diorama = { path = "../../mods/diorama" }
 server = { path = "../server", default-features = false, features = ["testkit"] }
