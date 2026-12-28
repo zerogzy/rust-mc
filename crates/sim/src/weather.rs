@@ -177,6 +177,10 @@ impl Edits<'_> {
         }
         let below = top + vec(DOWN);
         let c = self.world.climate(at.x, at.z);
+        // 不冷又没下雨，下面哪一样都做不成，不用去读方块
+        if !c.cold(below.y) && !(self.lv.weather.is_raining() && c.rain) {
+            return;
+        }
         let id = self.get(below);
         // Biome.shouldFreeze：水边先冻
         if c.cold(below.y) && kind(id) == Kind::Liquid && reg().state(id).fluid_amount() == 8 && self.water_at(below) && num(id, "level") == 0 {
@@ -363,5 +367,46 @@ impl Level {
     pub fn strike_as(&mut self, p: IVec3, visual: bool) {
         let (seed, flashes) = (self.random() as u64, self.int(3) + 1);
         self.bolts.push(Bolt { pos: p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), seed, life: 2, flashes, visual });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::{Level, View};
+    use std::cell::Cell;
+    use world::climate::Climate;
+
+    /// 平地，数查过几次方块。
+    struct Counted(Climate, Cell<usize>);
+
+    impl View for Counted {
+        fn block(&self, p: IVec3) -> BlockId {
+            self.1.set(self.1.get() + 1);
+            if p.y < 64 { world::STONE } else { AIR }
+        }
+        fn roof(&self, _x: i32, _z: i32) -> i32 {
+            64
+        }
+        fn climate(&self, _x: i32, _z: i32) -> Climate {
+            self.0
+        }
+    }
+
+    // crowd-tick：晴天又不冷的地方积不了雪、结不了冰，一格都不用读；冷的地方照旧要看是不是水
+    #[test]
+    fn dry_warm_columns_read_nothing() {
+        let reads = |c: Climate| {
+            let w = Counted(c, Cell::new(0));
+            let mut lv = Level::new(3);
+            (0..20).for_each(|_| {
+                let mut e = Edits::new(&w, &mut lv);
+                e.precipitation(&[IVec3::ZERO], 8);
+                assert!(e.finish().is_empty());
+            });
+            w.1.get()
+        };
+        assert_eq!(reads(Climate::PLAINS), 0);
+        assert!(reads(Climate { temp: 0.0, ..Climate::PLAINS }) > 0);
     }
 }

@@ -29,11 +29,39 @@ pub(crate) fn max_age(id: BlockId) -> u32 {
 
 /// 几个中心（格子）周围 `radius` 个区块的并集，每个区块一次：先走第一个中心的方块范围，再走第二个里没走过的。
 pub(crate) fn columns(centers: &[IVec3], radius: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
-    let near = move |c: IVec3, x: i32, z: i32| ((c.x >> 4) - x).abs() <= radius && ((c.z >> 4) - z).abs() <= radius;
+    let column = |c: &IVec3| (c.x >> 4, c.z >> 4);
+    let within = |a: (i32, i32), b: (i32, i32), r: i32| (a.0 - b.0).abs() <= r && (a.1 - b.1).abs() <= r;
     centers.iter().enumerate().flat_map(move |(n, c)| {
-        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| ((c.x >> 4) + dx, (c.z >> 4) + dz)));
-        square.filter(move |&(x, z)| !centers[..n].iter().any(|&o| near(o, x, z)))
+        let c = column(c);
+        // 只有范围和他叠着的才要逐列比，人散开时一个都没有
+        let before: Vec<(i32, i32)> = centers[..n].iter().map(column).filter(|&o| within(o, c, radius * 2)).collect();
+        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| (c.0 + dx, c.1 + dz)));
+        square.filter(move |&k| !before.iter().any(|&o| within(o, k, radius)))
     })
+}
+
+/// 随机刻一次先查好几列。哈希表一次一次等内存，几十次一起查就不用排队。
+const AHEAD: usize = 64;
+
+/// 掷出来的数挑中区段里的哪一格。
+#[inline]
+fn picked(r: u32) -> [usize; 3] {
+    [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize)
+}
+
+/// 从 `dice` 起把一列要挑的格子全掷一遍：一格会变的都没中，返回掷完的随机数状态；中了一格就是 None。
+fn misses(g: &world::growing::Growing, speed: i32, mut dice: u64) -> Option<u64> {
+    let mut hit = false;
+    for (_, c) in g.sections() {
+        for _ in 0..speed {
+            let [x, y, z] = picked(crate::level::roll(&mut dice));
+            hit |= world::growing::has(c, world::idx(x, y, z));
+        }
+        if hit {
+            return None;
+        }
+    }
+    Some(dice)
 }
 
 impl Edits<'_> {
@@ -51,36 +79,60 @@ impl Edits<'_> {
     pub fn random_ticks(&mut self, centers: &[IVec3], radius: i32) {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for (x, z) in columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
-            let world = self.world;
+        let world = self.world;
+        let mut walk = columns(centers, radius).chain(self.far_forceloads(centers, radius)).filter_map(|(x, z)| {
             let cells = world.growing_cells(x, z);
             let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
-            if mask == 0 || !world.loaded(x, z) {
-                continue;
+            (mask != 0 && world.loaded(x, z)).then_some((x, z, mask, cells))
+        });
+        let mut next = Vec::with_capacity(AHEAD);
+        // 这批里改过格子的列，和 `touched` 看到第几个了
+        let (mut edited, mut seen) = (world::fast::Set::default(), 0);
+        loop {
+            next.clear();
+            next.extend(walk.by_ref().take(AHEAD));
+            if next.is_empty() {
+                break;
             }
-            let mut cells = cells.map(|g| g.sections());
-            for i in 0..self.height.sections() {
-                if mask >> i & 1 == 0 {
+            for &(x, z, mask, cells) in &next {
+                edited.extend(self.touched()[seen..].iter().map(|p| (p.x >> 4, p.z >> 4)));
+                seen = self.touched().len();
+                // 绝大多数列一格都挑不中：先照现在的随机数把这一列的全掷一遍，都没中就算数
+                if let Some(g) = cells.filter(|_| !edited.contains(&(x, z)))
+                    && let Some(dice) = misses(g, speed, *self.lv.dice())
+                {
+                    *self.lv.dice() = dice;
                     continue;
                 }
-                let cells = cells.as_mut().and_then(|c| c.next()).map(|(_, c)| c);
-                let sy = self.height.section_y(i);
-                for _ in 0..speed {
-                    let r = self.lv.random();
-                    let at = [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize);
-                    let p = IVec3::new(x * 16 + at[0] as i32, sy * 16 + at[1] as i32, z * 16 + at[2] as i32);
-                    // 绝大多数挑到的不会变，看一位就跳过；这一刻里刚改过的那份位图还不知道
-                    if cells.is_some_and(|c| !world::growing::has(c, world::idx(at[0], at[1], at[2])) && self.edited(p).is_none()) {
-                        continue;
-                    }
-                    let id = self.get(p);
-                    if reg().state(id).flag(flag::RANDOM_TICK) {
-                        self.random_tick(p, id);
-                    }
-                }
+                self.tick_column((x, z), mask, cells, speed);
             }
         }
         self.flush();
+    }
+
+    /// 一列里每段挑 `speed` 格。
+    fn tick_column(&mut self, (x, z): (i32, i32), mask: u128, cells: Option<&world::growing::Growing>, speed: i32) {
+        let mut cells = cells.map(|g| g.sections());
+        for i in 0..self.height.sections() {
+            if mask >> i & 1 == 0 {
+                continue;
+            }
+            let cells = cells.as_mut().and_then(|c| c.next()).map(|(_, c)| c);
+            let sy = self.height.section_y(i);
+            for _ in 0..speed {
+                let r = self.lv.random();
+                let at = picked(r);
+                let p = IVec3::new(x * 16 + at[0] as i32, sy * 16 + at[1] as i32, z * 16 + at[2] as i32);
+                // 绝大多数挑到的不会变，看一位就跳过；这一刻里刚改过的那份位图还不知道
+                if cells.is_some_and(|c| !world::growing::has(c, world::idx(at[0], at[1], at[2])) && self.edited(p).is_none()) {
+                    continue;
+                }
+                let id = self.get(p);
+                if reg().state(id).flag(flag::RANDOM_TICK) {
+                    self.random_tick(p, id);
+                }
+            }
+        }
     }
 
     pub fn random_tick(&mut self, p: IVec3, id: BlockId) {
@@ -1493,4 +1545,30 @@ impl Edits<'_> {
 /// 这个区段里有没有会随机变化的方块（给 View::growing 用）。
 pub fn grows(ids: &[BlockId]) -> bool {
     ids.iter().any(|&id| id != AIR && reg().state(id).flag(flag::RANDOM_TICK))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // crowd-tick / 随机刻的先后不变：几个人的范围叠着、只挨着、离得远，走的列和先后都照定义
+    #[test]
+    fn columns_follow_the_definition() {
+        let radius = 3;
+        let at = |x: i32, z: i32| IVec3::new(x * 16 + 5, 64, z * 16 + 9);
+        // 叠着、同一列、刚好叠一列（隔 6）、刚好不叠（隔 7）、远处、负的
+        let centers = [at(0, 0), at(2, -1), at(2, -1), at(-6, 0), at(0, 7), at(500, -300), at(-3, -4)];
+        let mut want: Vec<(i32, i32)> = Vec::new();
+        for c in &centers {
+            for dz in -radius..=radius {
+                for dx in -radius..=radius {
+                    let k = ((c.x >> 4) + dx, (c.z >> 4) + dz);
+                    if !want.contains(&k) {
+                        want.push(k);
+                    }
+                }
+            }
+        }
+        assert_eq!(columns(&centers, radius).collect::<Vec<_>>(), want);
+    }
 }

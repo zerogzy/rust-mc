@@ -360,3 +360,30 @@ fn cells_changed_in_this_tick_are_seen() {
     // 该跳过的一格不落地跳过了：两边只差这些格子各查一次方块
     assert_eq!(blocks[1] - blocks[0], skipped, "先看一位的查了 {} 次方块，一格一格问的查了 {} 次", blocks[0], blocks[1]);
 }
+
+// ---------------- 随机刻之前就改过的列 ----------------
+
+// crowd-tick / 随机刻的先后不变：计划刻和随机刻是同一批改动，计划刻刚放下的，随机刻要看得到。
+// 列里原来只有一格会变，照原来的样子看几乎每次都挑不中。
+#[test]
+fn columns_edited_before_the_pass_are_looked_at() {
+    let (ice, water) = (id("ice"), id("water"));
+    let mut c = Column::with_height(height());
+    c.set(0, 0, 0, ice);
+    let land = Land::new(HashMap::from([((0, 0), c)]));
+    assert_eq!(land.masks[&(0, 0)], height().mask(0, 0), "前提：只有这一段要挑");
+    let run = |bits: bool| {
+        let (mut lv, asked) = (level(5, 3), Asked::default());
+        let view = Seen { land: &land, bits, asked: &asked };
+        let mut e = Edits::new(&view, &mut lv);
+        // 整段都换成冰
+        (0..4096).for_each(|i| e.put(IVec3::new(i & 15, i >> 8, i >> 4 & 15), ice));
+        e.random_ticks(&[IVec3::new(0, 64, 0)], 0);
+        let list = e.finish();
+        (list, lv.random())
+    };
+    let (fast, slow) = (run(true), run(false));
+    let melted = slow.0.iter().filter(|c| c.1 == water).count();
+    assert!((1..=3).contains(&melted), "前提：挑到的 3 格冰化了，化了 {melted} 格");
+    assert!(fast == slow, "先看一位的没看到这一批里改过的格子");
+}

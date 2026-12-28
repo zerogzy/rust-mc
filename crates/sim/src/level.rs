@@ -76,6 +76,15 @@ impl<F: Fn(IVec3) -> BlockId> View for F {
     }
 }
 
+/// [`Level::random`] 走一步。
+#[inline]
+pub(crate) fn roll(dice: &mut u64) -> u32 {
+    *dice ^= *dice << 13;
+    *dice ^= *dice >> 7;
+    *dice ^= *dice << 17;
+    (*dice >> 32) as u32
+}
+
 /// 方块按行为分的类。每种方块开机时算一次，运行时查表。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[rustfmt::skip]
@@ -788,10 +797,12 @@ impl Level {
     }
 
     pub fn random(&mut self) -> u32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 7;
-        self.rng ^= self.rng << 17;
-        (self.rng >> 32) as u32
+        roll(&mut self.rng)
+    }
+
+    /// 随机数现在的状态：先照它试着往下掷（[`roll`]），掷出来的用得上再记回来。
+    pub(crate) fn dice(&mut self) -> &mut u64 {
+        &mut self.rng
     }
 
     pub fn float(&mut self) -> f32 {
