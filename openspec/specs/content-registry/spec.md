@@ -135,8 +135,8 @@
 
 #### Scenario: 没加前缀的旧名字
 
-- **WHEN** 查物品 `tomato`
-- **THEN** 查到的 id 是 `farmersdelight:tomato`
+- **WHEN** 查物品 `stockpot`
+- **THEN** 查到的 id 是 `kaleidoscope_cookery:stockpot`
 
 #### Scenario: 旧名字一个不少
 
@@ -183,7 +183,7 @@
 #### Scenario: 读版本 2 的样本存档
 
 - **WHEN** 读测试数据里的版本 2 样本存档（见 design.md）
-- **THEN** 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格，和改动之前的程序读到的一样
+- **THEN** 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格，和改动之前的程序读到的一样；其中属于没装的模组的物品（样本里是农夫乐事的番茄）照「认不得的名字」读成空的
 
 #### Scenario: 旧存档再保存
 

@@ -44,8 +44,6 @@ pub enum Cause {
     WallSlide,
     /// 被动物打的。
     Mob(crate::mob::Kind),
-    /// 踩在点着的农夫乐事炉灶上（farmersdelight:stove_burn）。
-    StoveBurn,
     /// 碰到沉浸工程带电的裸线（immersiveengineering:wire_shock）。
     WireShock,
     /// 掉进沉浸工程的粉碎机（immersiveengineering:crushed）。
@@ -103,7 +101,6 @@ impl Cause {
             Cause::Fan => "refurbished_furniture.ceiling_fan",
             Cause::WallSlide => "parcool.wall_slide",
             Cause::Mob(_) => "mob",
-            Cause::StoveBurn => "farmersdelight.stove",
             Cause::WireShock => "ieWireShock",
             Cause::Crushed => "ieCrushed",
             Cause::Sawmill => "ieSawmill",
@@ -144,7 +141,6 @@ impl Cause {
             Cause::WallSlide => "parcool:wall_slide",
             Cause::Mob(crate::mob::Kind::Bee) => "minecraft:sting",
             Cause::Mob(_) => "minecraft:mob_attack",
-            Cause::StoveBurn => "farmersdelight:stove_burn",
             Cause::WireShock => "immersiveengineering:wire_shock",
             Cause::Crushed => "immersiveengineering:crushed",
             Cause::Sawmill => "immersiveengineering:sawmill",
@@ -162,7 +158,7 @@ impl Cause {
 
     fn exhaustion(self) -> f32 {
         match self {
-            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::StoveBurn | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
+            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
             Cause::Typed(t) => t.ty.exhaustion,
             _ => 0.0,
         }
@@ -170,7 +166,7 @@ impl Cause {
 
     fn sound(self) -> &'static str {
         match self {
-            Cause::Lava | Cause::InFire | Cause::OnFire | Cause::StoveBurn | Cause::HotFloor => "entity.player.hurt_on_fire",
+            Cause::Lava | Cause::InFire | Cause::OnFire | Cause::HotFloor => "entity.player.hurt_on_fire",
             Cause::Drown => "entity.player.hurt_drown",
             Cause::BerryBush => "entity.player.hurt_sweet_berry_bush",
             Cause::Freeze => "entity.player.hurt_freeze",
@@ -200,10 +196,6 @@ pub enum Effect {
     MiningFatigue,
     Resistance,
     SlowFalling,
-    /// 农夫乐事：不掉饥饿（要用饱和回血时让开）。
-    Nourishment,
-    /// 农夫乐事：没饱和时每 4 秒回 1 血。
-    Comfort,
     /// 森罗厨房：附近有火（点着的方块、火、岩浆、岩浆块）每秒回 1 血。
     Warmth,
     /// 森罗厨房：饱食度 ≥ 4 时伤害全挡，改扣饥饿。
@@ -254,7 +246,7 @@ pub enum Effect {
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 41] = [
+    pub const ALL: [(Effect, &'static str); 39] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -272,8 +264,6 @@ impl Effect {
         (Effect::MiningFatigue, "mining_fatigue"),
         (Effect::Resistance, "resistance"),
         (Effect::SlowFalling, "slow_falling"),
-        (Effect::Nourishment, "nourishment"),
-        (Effect::Comfort, "comfort"),
         (Effect::Warmth, "warmth"),
         (Effect::SatiatedShield, "satiated_shield"),
         (Effect::Flatulence, "flatulence"),
@@ -317,7 +307,6 @@ impl Effect {
             return crate::effect::get(n).map_or(String::new(), |t| format!("{}:mob_effect/{}", t.id.namespace(), t.id.path()));
         }
         let ns = match self {
-            Nourishment | Comfort => "fd/",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "grilling/",
             _ => "",
@@ -333,7 +322,6 @@ impl Effect {
             return crate::effect::get(n).map_or(String::new(), |t| format!("effect.{}.{}", t.id.namespace(), t.id.path().replace('/', ".")));
         }
         let ns = match self {
-            Nourishment | Comfort => "farmersdelight",
             Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
             Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "kaleidoscope_grilling",
             _ => "minecraft",
@@ -443,9 +431,6 @@ pub fn food(name: &str) -> Option<Food> {
         "honey_bottle" => Food { left: Some("glass_bottle"), always: true, ticks: 40, drink: true, ..f(6, 0.1) },
         // 原版 Consumables.MILK_BUCKET：不顶饿，一口喝完还个空桶
         "milk_bucket" => Food { left: Some("bucket"), always: true, drink: true, ..f(0, 0.0) },
-        // 农夫乐事
-        "milk_bottle" => Food { left: Some("glass_bottle"), always: true, drink: true, ..f(1, 0.2) },
-        "fried_egg" => f(4, 0.4),
         "golden_apple" => Food { always: true, effects: &[(Effect::Regeneration, 100, 1, 1.0), (Effect::Absorption, 2400, 0, 1.0)], ..f(4, 1.2) },
         "poisonous_potato" => Food { effects: &[(Effect::Poison, 100, 0, 0.6)], ..f(2, 0.3) },
         "rotten_flesh" => Food { effects: &[(Effect::Hunger, 600, 0, 0.8)], ..f(4, 0.1) },
@@ -668,8 +653,7 @@ impl Player {
 
     /// Player.canEat。
     pub fn can_eat(&self, always: bool) -> bool {
-        // 农夫乐事 NourishmentAlwaysEatMixin：有滋养随时能吃
-        always || !self.mortal() || self.vitals.food < 20 || self.vitals.has(Effect::Nourishment)
+        always || !self.mortal() || self.vitals.food < 20 || self.vitals.effects.iter().any(|x| crate::effect::always_eats(x.0))
     }
 
     /// Player.causeFoodExhaustion。
@@ -895,8 +879,6 @@ impl Player {
             "slime_block" | "powder_snow" | "balloon" => (d, 0.0, Cause::Fall),
             // 沉浸工程 CushionBlock.fallOn：摔落距离清零
             _ if b.is("IeCushionBlock") => (d, 0.0, Cause::Fall),
-            // 农夫乐事的安全网：不摔伤，弹起来
-            _ if b.is("FdSafetyNetBlock") => (d, 0.0, Cause::Fall),
             _ if b.is("BedBlock") => (d * 0.5, 1.0, Cause::Fall),
             _ if spike => (d + 2.5, 2.0, Cause::Stalagmite),
             _ => (d, crate::behavior::of_state(id).map_or(1.0, |b| b.fall_damage(id)), Cause::Fall),
@@ -1129,10 +1111,6 @@ impl Player {
                     self.harm(w, Cause::Magic, 1.0);
                 }
                 Effect::Hunger => self.tire(0.005 * (amp as f32 + 1.0)),
-                // NourishmentEffect：要拿饱和回血的时候让开
-                Effect::Nourishment if !(hurt && v.saturation > 0.0) => self.vitals.exhaustion = 0.0,
-                // ComfortEffect：每 80 刻，有再生或还有饱和就不管
-                Effect::Comfort if left % 80 == 0 && !v.has(Effect::Regeneration) && v.saturation <= 0.0 && hurt => self.vitals.heal(1.0),
                 // WarmthEffect：每 20 刻，周围 5×3×5 有点着的方块或火、岩浆、岩浆块
                 Effect::Warmth if left % 20 == 0 && hurt && self.near_heat(w) => self.vitals.heal(1.0),
                 // VigorEffect：疾跑时饥饿消耗清零

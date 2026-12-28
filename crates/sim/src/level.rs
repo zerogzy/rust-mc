@@ -100,9 +100,8 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    // 农夫乐事
-    FdBudding, FdTomato, FdRice, FdColony, FdRichSoil, FdCompost, FdWild, FdWildRice, FdShrub, FdRope, FdNet, FdFeast, FdPie,
-    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack,
+    // 森罗物语
+    KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack,
     // 沉浸工程 / 沉浸原油：成形后的多方块
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
@@ -138,11 +137,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
         
-        ("FdBuddingBushBlock", FdBudding), ("FdTomatoBlock", FdTomato), ("FdRiceBlock", FdRice), ("FdMushroomColonyBlock", FdColony),
-        ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
-        ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
-        ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
-        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
+        ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -1368,7 +1363,7 @@ impl Edits<'_> {
         let radius = self.blast;
         let lv = &mut *self.lv;
         let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
-        crate::food::fd::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
+        crate::food::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
         }
@@ -1967,13 +1962,13 @@ impl Edits<'_> {
     pub fn fall_on(&mut self, p: IVec3, distance: f64) -> Option<crate::uses::Did> {
         let id = self.get(p);
         let sit = self.kc_trash_fall(p, id, distance);
-        if kind(id) == Kind::Mod
+        let own = crate::behavior::overridden(id, crate::behavior::over::FALL_ON);
+        if (own || kind(id) == Kind::Mod)
             && let Some(b) = crate::behavior::of_state(id)
         {
             b.fall_on(&mut crate::behavior::BlockCtx { e: self }, id, p, distance);
         }
-        // 沃土耕地踩不坏（RichSoilFarmlandBlock.fallOn）
-        if kind(id) == Kind::Farmland && !named(id, "rich_soil_farmland") && (self.float() as f64) < distance - 0.5 {
+        if kind(id) == Kind::Farmland && !own && (self.float() as f64) < distance - 0.5 {
             self.set(p, world::DIRT);
         }
         // StrawBlocks.fallOn：草垛摔上去沙沙响，掉 3 格以上按高度可能摔散（不掉自己，给稻穗和稻种）

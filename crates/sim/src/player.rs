@@ -1342,8 +1342,6 @@ impl Player {
                         1.0
                     } else if on.is("BedBlock") {
                         0.75
-                    } else if on.is("FdSafetyNetBlock") {
-                        0.6
                     } else {
                         0.0
                     };
@@ -1360,7 +1358,7 @@ impl Player {
                     };
                 }
             }
-            self.step_on_stove(w);
+            self.step_on(w);
             // SlimeBlock.stepOn：在粘液块上走得慢
             if self.on_ground && !self.keys.shift && self.delta.y.abs() < 0.1 && reg().block(self.block_on(w, 0.2f32 as f64)).is("SlimeBlock") {
                 let k = 0.4 + self.delta.y.abs() * 0.2;
@@ -1385,18 +1383,15 @@ impl Player {
         self.walk_dist += dx.hypot(dz) * 0.6;
     }
 
-    /// AbstractStoveBlock.stepOn：点着的炉灶，脚碰到灶面中间 10×10 就烫 1 点（潜行不烫）
-    fn step_on_stove(&mut self, w: &impl Blocks) {
-        if self.on_ground && !self.keys.shift {
-            let on = (self.pos - DVec3::Y * 0.2).floor();
-            let id = w.block(on.x as i32, on.y as i32, on.z as i32);
-            if crate::level::kind(id) == crate::level::Kind::FdStove && reg().is(id, "lit", "true") {
-                let b = self.bbox();
-                let (lo, hi) = (on + DVec3::new(3.0 / 16.0, 1.0, 3.0 / 16.0), on + DVec3::new(13.0 / 16.0, 1.0 + 1.0 / 16.0, 13.0 / 16.0));
-                if b.min.x < hi.x && b.max.x > lo.x && b.min.y < hi.y && b.max.y > lo.y && b.min.z < hi.z && b.max.z > lo.z {
-                    self.harm(w, crate::vitals::Cause::StoveBurn, 1.0);
-                }
-            }
+    /// 踩着模组方块（`Entity.move` 里的 `Block.stepOn`）。
+    fn step_on(&mut self, w: &impl Blocks) {
+        if !self.on_ground || !crate::behavior::any() {
+            return;
+        }
+        let on = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
+        let id = w.block(on.x, on.y, on.z);
+        if let Some(b) = crate::behavior::of_state(id) {
+            b.step_on(&mut crate::entity_inside::PlayerInside { p: self, w }, id, on);
         }
     }
 

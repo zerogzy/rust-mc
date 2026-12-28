@@ -152,6 +152,18 @@ impl Registrar<'_> {
         self.add_item(id, &props, Some(block.default))
     }
 
+    /// 立着和贴墙是两种方块的方块物品（`StandingAndWallBlockItem`；`hanging` 是吊着的那种，`HangingSignItem`）：放的时候按看的方向选。
+    pub fn standing_and_wall_block_item(&mut self, path: &str, block: BlockKey, wall: BlockKey, hanging: bool, props: ItemProps) -> ItemKey {
+        let key = self.block_item_named(path, block, props);
+        if key != ItemKey::NONE
+            && wall != BlockKey::NONE
+            && let Some(b) = &mut self.content
+        {
+            b.wall_of(key.item, wall.block, hanging);
+        }
+        key
+    }
+
     /// 游戏的规则目录。
     pub fn rules_dir(&self) -> &Path {
         &self.env.rules_dir

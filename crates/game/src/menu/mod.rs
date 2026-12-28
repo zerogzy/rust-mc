@@ -462,9 +462,9 @@ impl Container {
         }
     }
 
-    /// 只能看不能拿的格子（厨锅里盛好的饭：CookingPotMealSlot.mayPickup）。
+    /// 只能看不能拿的格子（`Slot.mayPickup`）。
     pub fn locked(&self, r: SlotRef) -> bool {
-        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || r == SlotRef::Box(6) && self.device.as_ref().is_some_and(|d| d.kind == Kind::FdPot) || self.ghost(r)
+        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || self.ghost(r)
     }
 
     /// 幽灵格（IESlot.ItemHandlerGhost，装配机的配方格）：只记样子，拿不走。

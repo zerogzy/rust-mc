@@ -2753,8 +2753,6 @@ i carrot_on_a_stick
 i bee_spawn_egg
 i mature_compost
 i truffle
-i fried_egg
-i milk_bottle
 i water_bottle
 i sugar_syrup
 i partial_milk_bucket_1

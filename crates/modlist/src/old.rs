@@ -10,8 +10,6 @@ const fn old(id: &'static str, deps: &'static [&'static str]) -> ModDef {
     ModDef { id, deps, init }
 }
 
-pub static FARMERSDELIGHT: ModDef = old("farmersdelight", &[]);
-pub static CORN_DELIGHT: ModDef = old("corn_delight", &["farmersdelight"]);
 pub static KALEIDOSCOPE_COOKERY: ModDef = old("kaleidoscope_cookery", &[]);
 pub static KALEIDOSCOPE_GRILLING: ModDef = old("kaleidoscope_grilling", &["kaleidoscope_cookery"]);
 pub static IMMERSIVEENGINEERING: ModDef = old("immersiveengineering", &[]);

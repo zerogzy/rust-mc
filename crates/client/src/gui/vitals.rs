@@ -199,7 +199,7 @@ impl Gui {
         }
     }
 
-    /// 后段：老模块的叠加（农夫乐事）、氧气。`right_height` 是右边一摞已经多高（`Hud.rightHeight`），氧气画在它上面。
+    /// 后段：氧气。`right_height` 是右边一摞已经多高（`Hud.rightHeight`），氧气画在它上面。
     pub(super) fn meters_back(&mut self, cv: &mut Canvas, p: &Player, rng: &mut Rng, right_height: f32) {
         let v = &p.vitals;
         let cx = (self.size.0 / 2.0).floor();
@@ -207,45 +207,6 @@ impl Gui {
         let tick = self.meters.tick;
         let now = v.health.ceil() as i32;
         let jump = if v.has(Effect::Regeneration) { (tick % 25) as i32 } else { -1 };
-        // 农夫乐事 HUDOverlays：滋养时饥饿条镀金（要拿饱和回血时换一种），舒适时心上扫过一道光
-        let hurt = v.health < v.max_health();
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Nourishment)) {
-            let k = r.w as f32 / 256.0;
-            let heal = if hurt && v.saturation > 0.0 { 18.0 } else { 0.0 };
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for j in 0..10 {
-                let (x, mut y) = (right - j as f32 * 8.0 - 9.0, base);
-                if v.saturation <= 0.0 && tick % (v.food as u32 * 3 + 1) == 0 {
-                    y += (jig.f() * 3.0).floor() - 1.0;
-                }
-                cv.blit_sub(r, x, y, 9.0, 9.0, 0.0, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                let bar = v.food as f32 / 2.0 - j as f32;
-                let u = if bar >= 1.0 { 18.0 } else if bar >= 0.5 { 9.0 } else { continue };
-                cv.blit_sub(r, x, y, 9.0, 9.0, (u + heal) * k, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-            }
-        }
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Comfort) && v.saturation <= 0.0 && hurt && !v.has(Effect::Regeneration)) {
-            let k = r.w as f32 / 256.0;
-            let sheen = tick % 50;
-            let frame = sheen % 2;
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for i in 0..10u32 {
-                let (x, mut y) = (left + i as f32 * 8.0, base);
-                if now <= 4 {
-                    y += (jig.f() * 2.0).floor();
-                }
-                if i as i32 == jump {
-                    y -= 2.0;
-                }
-                if i == sheen / 2 {
-                    let w = [5.0, 9.0][frame as usize];
-                    cv.blit_sub(r, x, y, w, 9.0, 0.0, 9.0 * k, w * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-                if i + 1 == sheen / 2 && frame == 0 {
-                    cv.blit_sub(r, x + 5.0, y, 4.0, 9.0, 5.0 * k, 9.0 * k, 4.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-            }
-        }
         let air_y = self.size.1 - right_height;
         // 氧气
         let a = v.air.clamp(0, MAX_AIR);
@@ -375,45 +336,6 @@ impl Gui {
                 std::cmp::Ordering::Less => part(self, "full"),
                 std::cmp::Ordering::Equal => part(self, "half"),
                 _ => {}
-            }
-        }
-        // 农夫乐事 HUDOverlays：滋养时饥饿条镀金（要拿饱和回血时换一种），舒适时心上扫过一道光
-        let hurt = v.health < v.max_health();
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Nourishment)) {
-            let k = r.w as f32 / 256.0;
-            let heal = if hurt && v.saturation > 0.0 { 18.0 } else { 0.0 };
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for j in 0..10 {
-                let (x, mut y) = (right - j as f32 * 8.0 - 9.0, base);
-                if v.saturation <= 0.0 && tick % (v.food as u32 * 3 + 1) == 0 {
-                    y += (jig.f() * 3.0).floor() - 1.0;
-                }
-                cv.blit_sub(r, x, y, 9.0, 9.0, 0.0, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                let bar = v.food as f32 / 2.0 - j as f32;
-                let u = if bar >= 1.0 { 18.0 } else if bar >= 0.5 { 9.0 } else { continue };
-                cv.blit_sub(r, x, y, 9.0, 9.0, (u + heal) * k, 0.0, 9.0 * k, 9.0 * k, 0xFFFF_FFFF);
-            }
-        }
-        if let Some(r) = self.tex("fd/gui/fd_icons").filter(|_| v.has(Effect::Comfort) && v.saturation <= 0.0 && hurt && !v.has(Effect::Regeneration)) {
-            let k = r.w as f32 / 256.0;
-            let sheen = tick % 50;
-            let frame = sheen % 2;
-            let mut jig = Rng::new(tick as u64 * 312_871);
-            for i in 0..10u32 {
-                let (x, mut y) = (left + i as f32 * 8.0, base);
-                if now <= 4 {
-                    y += (jig.f() * 2.0).floor();
-                }
-                if i as i32 == jump {
-                    y -= 2.0;
-                }
-                if i == sheen / 2 {
-                    let w = [5.0, 9.0][frame as usize];
-                    cv.blit_sub(r, x, y, w, 9.0, 0.0, 9.0 * k, w * k, 9.0 * k, 0xFFFF_FFFF);
-                }
-                if i + 1 == sheen / 2 && frame == 0 {
-                    cv.blit_sub(r, x + 5.0, y, 4.0, 9.0, 5.0 * k, 9.0 * k, 4.0 * k, 9.0 * k, 0xFFFF_FFFF);
-                }
             }
         }
         let air_y = self.size.1 - right_height;

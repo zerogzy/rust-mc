@@ -227,7 +227,7 @@ fn 写进去读回来一样() {
     inv.items[1] = Some(stack("minecraft:stone", 64, 0));
     inv.items[2] = Some(stack("minecraft:iron_pickaxe", 1, 7));
     inv.items[3] = Some(stack("immersiveengineering:workbench", 2, 0));
-    inv.items[35] = Some(stack("farmersdelight:tomato", 10, 0));
+    inv.items[35] = Some(stack("kaleidoscope_grilling:grill", 10, 0));
     inv.armor[0] = Some(stack("farmer_boots", 1, 0)); // 原版没有盔甲，借农夫靴（旧名字经别名查）
     inv.offhand = Some(stack("minecraft:oak_log", 16, 0));
 
@@ -297,9 +297,11 @@ fn expect_slots(list: &serde_json::Value, n: usize) -> Vec<Slot> {
 
 // content-registry / 旧存档能读 / 读版本 2 的样本存档
 /// 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格
-/// （以及下落方块），和改动之前的程序读到的（expect.json）一样。
+/// （以及下落方块），和改动之前的程序读到的（expect.json）一样；第 4 格的番茄是农夫乐事的，
+/// 这个测试不装它，照「认不得的名字」读成空的，日志里有警告。
 #[test]
 fn 读版本2的样本存档() {
+    let log = world::log::Capture::start();
     let root = Root::new("cr-v2");
     copy_sample("save-v2", &root.0, "w");
     let r = load(&root.0, "w");
@@ -319,7 +321,11 @@ fn 读版本2的样本存档() {
         assert_eq!(*items, expect_slots(&be["items"], items.len()), "{p:?} 方块实体里的物品不对");
     }
 
-    assert_eq!(r.inv.items.to_vec(), expect_slots(&e["player_items"], r.inv.items.len()), "玩家物品栏不对");
+    assert!(reg().item("farmersdelight:tomato").is_none(), "前提：这个测试不装农夫乐事");
+    let (gone, kept): (Vec<_>, Vec<_>) = e["player_items"].as_array().unwrap().iter().cloned().partition(|i| i["id"] == "tomato");
+    assert_eq!(gone.iter().map(|i| i["slot"].clone()).collect::<Vec<_>>(), [4], "前提：样本里农夫乐事的番茄只在第 4 格");
+    assert_eq!(r.inv.items.to_vec(), expect_slots(&kept.into(), r.inv.items.len()), "玩家物品栏不对");
+    assert!(log.has("tomato"), "日志里应该有一条含 tomato 的警告：{:?}", log.lines());
 
     let want: Vec<([f64; 3], BlockId)> = e["falling"]
         .as_array()

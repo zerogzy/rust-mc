@@ -237,7 +237,7 @@ fn smelt_no_effect_unchanged() {
 // ---------------- 草帽割草 ----------------
 
 /// 草帽多掉的三样。矮草、高草原版都不掉这三样，所以掉出来的就是多掉的。
-const CROPS: [&str; 3] = ["canola_seeds", "sweet_potato", "onion"];
+const CROPS: [&str; 3] = ["canola_seeds", "sweet_potato", "grilling_onion"];
 
 /// 头盔格戴着 `hat`（None 是没戴）的玩家。
 fn wearing<'a>(pl: &'a Player, hat: Option<&str>) -> Actor<'a> {

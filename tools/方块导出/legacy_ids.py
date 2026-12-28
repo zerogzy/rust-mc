@@ -48,9 +48,6 @@ for w in ("oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "mangrove", 
 # 为农夫琐事补的：原 jar 里没有（用户已定挂在 farmers_dislikes 下）
 for n in ("water_bottle", "partial_milk_bucket_1", "partial_milk_bucket_2", "partial_water_bucket_1", "partial_water_bucket_2"):
     manual("i", n, f"farmers_dislikes:{n}", "为农夫琐事补的物品，原 jar 里没有，挂在 farmers_dislikes 下（design.md D5，用户已定）")
-# 合并过的：农夫乐事、森罗厨房、农夫琐事都有煎蛋，农夫乐事、农夫琐事都有牛奶瓶
-manual("bi", "fried_egg", "farmersdelight:fried_egg", "合并过的名字归农夫乐事；森罗厨房的同名 id 登记成别名（design.md D5）")
-manual("i", "milk_bottle", "farmersdelight:milk_bottle", "合并过的名字归农夫乐事（design.md D5）")
 # 科技导出时照 cc_sable_control 克隆出来的两样（tools/科技导出/导出.py 的 _sys_b、_sys_i），facts 里没有
 for n in ("system_computer", "system_pocket_computer"):
     manual("bi" if n == "system_computer" else "i", n, f"cc_system_devices:{n}", "科技导出时照 cc_sable_control 的 cc_system_devices 克隆的，facts 里没有（tools/科技导出/导出.py）")
