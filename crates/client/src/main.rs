@@ -366,6 +366,7 @@ mod glass;
 mod outline;
 mod hand;
 mod flushed;
+mod fog;
 mod live;
 mod display_entities;
 mod lids;
@@ -2003,14 +2004,14 @@ impl App {
             attrs[3][3] = if c.rain && !c.cold(cam_pos.y as i32) { w.wet } else { 0.0 };
             attrs[4][3] = (w.flash > 0) as u8 as f32;
         }
-        // 失明（BlindnessFogEnvironment）：雾拉到 5 格，最后一秒慢慢散；雾和天变黑（getModifiedDarkness）
-        if let Some(&(_, left, _)) = self.camera.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Blindness) {
+        let foggy = fog::air(&attrs, self.view, camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z).x);
+        // 失明（BlindnessFogEnvironment）：雾拉到 5 格，最后一秒慢慢散；天变黑。雾色的变暗在 fog.rs
+        let blind = self.camera.game.player.vitals.effects.iter().find(|e| e.0 == sim::vitals::Effect::Blindness).map(|e| e.1);
+        if let Some(left) = blind {
             let d = attrs[9][1] + ((left as f32 / 20.0).min(1.0)) * (5.0 - attrs[9][1]);
             attrs[9] = [d * 0.25, d, d * 0.8, d * 0.8];
             let dark = if left <= 19 { left as f32 / 20.0 } else { 1.0 };
-            for c in [0, 1] {
-                (0..3).for_each(|i| attrs[c][i] *= 1.0 - dark);
-            }
+            (0..3).for_each(|i| attrs[0][i] *= 1.0 - dark);
         }
         attrs[10][1] = self.options.gamma;
         attrs[10][3] = eye_light[0];
@@ -2267,8 +2268,19 @@ impl App {
         let horizon = horizon::Horizon::new(self.streamer.height(), self.camera.replica.flat(), self.camera.game.lv.flat);
         let me = &self.camera.game.player;
         let my_eye = me.pos_at(pt as f64).y + me.eye_height_at(pt) as f64;
+        let at = fog::In::of(attrs[11][0]);
+        let steps = fog::Steps {
+            void: horizon.void_darkness(cam_pos.y),
+            blind,
+            boss: 0.0,
+            night: attrs[11][3].fract() / 0.99,
+            water: attrs[11][1],
+        };
+        // 原版的光照和天空模块画的是空气里的雾，水、岩浆、细雪里的由叠加层盖上去：头在水里时空气里的不提亮
+        let open = if at == fog::In::Water { fog::Steps { night: 0.0, ..steps } } else { steps };
+        attrs[1][..3].copy_from_slice(&open.apply(foggy, fog::In::Air));
         let env = gfx::Environment {
-            void_darkness: horizon.void_darkness(cam_pos.y),
+            fog_color: steps.apply(at.color(foggy), at),
             dark_disc: horizon.dark_disc(my_eye, me.eye_water),
             sun_dir: sun,
             moon_dir: moon,
@@ -2307,7 +2319,6 @@ impl App {
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
         let height = self.streamer.height();
-        let (sky_color, fog_color) = horizon::pack_colors(env);
         let mut s = gfx::pack::Scene {
             camera: pos,
             eye,
@@ -2325,8 +2336,8 @@ impl App {
             world_day: env.world_ticks.div_euclid(24000.0) as i32,
             rain: levels[0],
             thunder: levels[1],
-            sky_color,
-            fog_color,
+            sky_color: [a[0][0], a[0][1], a[0][2]],
+            fog_color: env.fog_color,
             fog_start: a[9][0],
             fog_end: a[9][1],
             eye_light: light(eye),

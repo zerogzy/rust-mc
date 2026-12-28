@@ -45,26 +45,7 @@ fn vanilla_fog(mode: i32, scale: f32) -> VFog {
     f.rd_start = rd - span;
     f.rd_end = rd;
     f.sky_end = min(view_blocks, frame.env[9].z);
-    var c = frame.env[1].rgb;
-    let rd_chunks = view_blocks / 16.0;
-    if rd_chunks >= 4.0 {
-        let sun_angle = radians(frame.env[8].x);
-        let sun_x = select(1.0, -1.0, sin(sun_angle) > 0.0);
-        let fwd = view_dir(vec2(0.5));
-        let look = fwd.x * sun_x;
-        let sr = frame.env[6];
-        if look > 0.0 && sr.a > 0.0 {
-            c = mix(c, sr.rgb, look * sr.a);
-        }
-    }
-    let sky_fog_end = min(frame.env[9].z / 16.0, rd_chunks);
-    let k = 1.0 - pow(0.25 + 0.75 * clamp(sky_fog_end / 32.0, 0.0, 1.0), 0.25);
-    c = mix(c, frame.env[0].rgb * (vec3(1.0) - frame.env[0].w * vec3(0.5, 0.5, 0.4)) * (1.0 - frame.env[1].w * 0.5), k);
-    let dark = frame.cam_pos.w;
-    if dark > 0.0 {
-        c *= (1.0 - dark) * (1.0 - dark);
-    }
-    f.color = c;
+    f.color = frame.env[1].rgb; // 客户端照 AtmosphericFogEnvironment、FogRenderer 算好的（client 的 fog.rs）
     return f;
 }
 

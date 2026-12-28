@@ -79,21 +79,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if up > 0.0 {
             d = min(d, (floor(info.z) + 0.5) / up);
         }
-        var fog = vec3(0.02, 0.02, 0.2);
+        var fog = frame.fog_in.rgb;
         var near = -8.0;
         var far = 96.0 * max(0.25, info.y);
         if info.x > 2.5 {
-            fog = vec3(0.6235, 0.7333, 0.7843);
             near = 0.0;
             far = 2.0;
         } else if info.x > 1.5 {
-            fog = vec3(0.6, 0.1, 0.0);
             near = 0.25;
             far = 1.0;
         } else {
-            // FogRenderer：靠近世界最低处先变暗，适应以后再把水的颜色提亮到最亮的分量为 1（全黑的不提）
-            let bright = (1.0 - frame.cam_pos.w) * (1.0 - frame.cam_pos.w);
-            fog = mix(fog * bright, select(vec3(0.0), fog / 0.2, bright > 0.0), info.y) * max(fract(info.z), 0.1);
+            fog *= max(fract(info.z), 0.1);
         }
         if depth < 0.9 {
             c = mix(c, fog, clamp((d - near) / (far - near), 0.0, 1.0));
