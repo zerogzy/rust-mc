@@ -11,23 +11,25 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use game::Game;
 use game::access::EditWorld;
+use game::{Game, Out};
 use glam::{DVec3, IVec3};
 use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::chat::ClientboundSystemChat;
 use protocol::game::chunk::{ClientboundChunkBatchFinished, ClientboundLevelGenerator, ServerboundChunkBatchReceived};
 use protocol::game::inventory::{ClientboundContainerSetContent, ClientboundSetCursorItem, ContainerInput, ServerboundContainerClick};
 use protocol::game::login::ClientboundLogin;
-use protocol::game::player::ClientboundPlayerPosition;
-use protocol::game::types::ItemStack;
+use protocol::game::level::ClientboundSound;
+use protocol::game::player::{ClientboundPlayerPosition, PlayerActionAction, ServerboundPlayerAction, ServerboundUseItemOn};
+use protocol::game::types::{BlockHitResult, Direction, InteractionHand, ItemStack, SoundHolder};
 use protocol::{ClientConnection, ClientEvent, ClientOptions, GameProfile, HANDSHAKE_VERSION, Protocols, Received};
-use server::integrated::{Extras, Opening, Started};
+use server::integrated::{Extras, Opening, Speakers, Started};
 use server::world::session::{Create, Place};
 use server::world::{StoreEdit, save};
 use server::{IntegratedServer, Lan, LanOptions, WorldSetup};
 use sim::Blocks;
 use sim::gamerules::Difficulty;
+use sim::hooks::command::Text;
 use sim::hooks::{Env, ModDef, Payload, PayloadFlow, PayloadType, Registrar, build};
 use sim::item::Stack;
 use sim::level::{BlockEntity, kind, slot_count};
@@ -166,6 +168,7 @@ struct Rig {
     payloads: Vec<(usize, i32)>,
     /// 递过来的每一张电线网里有几根。
     wires: Vec<usize>,
+    speakers: Option<Speakers>,
     _ears: UdpSocket,
     dir: TempDir,
 }
@@ -205,7 +208,7 @@ impl Rig {
     fn open_with(dir: TempDir, setup: WorldSetup) -> Rig {
         let ears = UdpSocket::bind((HOME, 0)).unwrap();
         let Started { server, connection, extras, .. } = IntegratedServer::start(Opening { setup, ..opening(&dir, &ears) }).unwrap_or_else(|e| panic!("开不了：{e}"));
-        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), _ears: ears, dir };
+        let mut r = Rig { s: server, c: Client::new(connection), extras, lights: HashMap::new(), tops: Vec::new(), edits: HashMap::new(), payloads: Vec::new(), wires: Vec::new(), speakers: None, _ears: ears, dir };
         r.with(|g, _| g.lv.difficulty = Difficulty::Peaceful);
         r.wait("房主进到世界里", |r| r.c.has::<ClientboundLogin>() && r.c.has::<ClientboundPlayerPosition>() && r.with(|g, w| g.ready(&*w) && w.lit()));
         r
@@ -238,6 +241,7 @@ impl Rig {
             }
             self.tops.extend(e.tops);
             self.edits.extend(e.edits);
+            self.speakers = e.speakers.or(self.speakers.take());
             self.wires.extend(e.wires.map(|n| n.iter().count()));
             self.payloads.extend(e.payloads.iter().map(|(kind, v)| (*kind, *v.downcast_ref::<i32>().unwrap())));
         }
@@ -348,6 +352,7 @@ fn 开不了() {
 }
 
 // integrated-server / 两刻之间办包 / 点格子
+// net-inventory / 点击由服务端结算 / 在自己的线程上不等下一刻
 #[test]
 fn 点格子() {
     let mut r = Rig::new();
@@ -575,6 +580,74 @@ fn 模组的消息() {
     r.with(|_, _| PING.get().unwrap().send_to_all_players(8));
     r.wait("递给客户端", |r| !r.payloads.is_empty());
     assert_eq!(r.payloads, [(0, 8)]);
+}
+
+/// 快捷栏上方收到过的话。
+fn overlays(r: &Rig) -> Vec<String> {
+    r.c.packets.iter().filter_map(|p| p.get::<ClientboundSystemChat>()).filter(|c| c.overlay).filter_map(|c| c.content.key().map(String::from)).collect()
+}
+
+/// 站在 (0, 66, 0)，前面 (0, 66, 2) 放一个方块，手里拿着 `held`。
+fn facing(r: &Rig, name: &'static str, held: Stack) -> [i32; 3] {
+    let at = [0, 66, 2];
+    r.put(at, name);
+    r.put([0, 65, 0], "stone");
+    r.with(move |g, _| {
+        g.player.mode = GameMode::Survival;
+        g.place(DVec3::new(0.5, 66.0, 0.5), 0.0, 0.0);
+        (g.inv.selected, g.inv.items[0]) = (0, Some(held));
+    });
+    at
+}
+
+// integrated-server / 只有权威一侧知道的反馈 / 快捷栏上方的提示
+#[test]
+fn 提示() {
+    let mut r = Rig::new();
+    r.with(|g, _| {
+        g.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
+        g.hands_on.note = Some(Text::translatable("rmc.test", &[]));
+    });
+    r.wait("引擎的和模组的都到了", |r| ["block.minecraft.set_spawn", "rmc.test"].iter().all(|k| overlays(r).contains(&k.to_string())));
+
+    // 手里的东西自己说的话
+    let at = facing(&r, "pot", Stack::named("stone", 1).unwrap());
+    let location = [at[0] as f64 + 0.5, at[1] as f64 + 0.1, at[2] as f64];
+    let hit_result = BlockHitResult { block_pos: at, direction: Direction::North, location, inside: false, world_border_hit: false };
+    r.c.inner.send(ServerboundUseItemOn { hand: InteractionHand::MainHand, hit_result, sequence: 1 }).unwrap_or_else(|e| panic!("发不出去：{e:?}"));
+    r.wait("锅说要先点灶", |r| overlays(r).contains(&"tip.kaleidoscope_cookery.pot.need_lit_stove".to_string()));
+}
+
+// integrated-server / 只有权威一侧知道的反馈 / 铲子用坏了
+#[test]
+fn 用坏的声音() {
+    let mut r = Rig::new();
+    let shovel = Stack::named("wooden_shovel", 1).unwrap();
+    let at = facing(&r, "dirt", Stack { damage: shovel.durability() - 1, ..shovel });
+    let dig = |r: &mut Rig, action| {
+        let packet = ServerboundPlayerAction { action, pos: at, direction: Direction::North, sequence: 1 };
+        r.c.inner.send(packet).unwrap_or_else(|e| panic!("发不出去：{e:?}"));
+    };
+    dig(&mut r, PlayerActionAction::StartDestroyBlock);
+    r.s.wake();
+    let from = r.clock().0;
+    r.wait("够挖一格土了", |r| r.clock().0 > from + 20);
+    dig(&mut r, PlayerActionAction::StopDestroyBlock);
+    r.wait("听到铲子坏了", |r| {
+        r.c.packets.iter().filter_map(|p| p.get::<ClientboundSound>()).any(|s| matches!(&s.sound, SoundHolder::Direct { location, .. } if location.as_str().ends_with("entity.item.break")))
+    });
+    assert_eq!(r.with(|g, _| g.inv.items[0]), None, "前提：坏掉了");
+}
+
+// integrated-server / 只有权威一侧知道的反馈 / 电脑的声音
+#[test]
+fn 电脑的声音() {
+    let mut r = Rig::new();
+    let at = DVec3::new(3.5, 70.0, 4.5);
+    let id = r.with(move |g, _| g.lv.cc_pocket_use(&mut Stack::named("system_pocket_computer", 1).unwrap(), at));
+    r.wait("说了电脑在哪", |r| r.speakers.as_ref().is_some_and(|s| s.at == [(id, at)]));
+    let shared = r.speakers.as_ref().unwrap().shared.clone();
+    r.wait("拿到的就是那台电脑的", |_| shared.lock().unwrap().computers.contains_key(&id));
 }
 
 // integrated-server / 服务端出错不带走客户端 / 一刻里 panic

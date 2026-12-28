@@ -112,6 +112,25 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
     Ok(Opened { save, seed, name, bare, terrain, streamer, lod, camera, recipe })
 }
 
+/// 世界在服务端那边时，这边占位的：平地、空的，不读写存档，也不读数据包（命令、战利品、对话框都归服务端，读一遍要半秒到一秒多）。
+/// 地形和区块由调用的人换上。
+pub fn shadow(view: i32, pools: &Arc<jobs::Pools>, options: &Options, hooks: Arc<sim::hooks::Hooks>) -> Opened {
+    let terrain = Arc::new(world::terrain_gen::Terrain::flat());
+    let mut streamer = Streamer::new(terrain.clone(), view, pools.clone());
+    let lod = LodStreamer::new(terrain.clone(), ((view - 1) * 16) as f32, 0, pools.clone());
+    let mut camera = Controller::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Creative);
+    camera.apply_options(options);
+    let g = &mut camera.game;
+    g.lv = sim::level::Level::new(0);
+    g.lv.set_hooks(hooks.clone());
+    g.mobs = sim::mob::Mobs::new(0);
+    g.mobs.set_hooks(hooks);
+    g.cmd.debug_dir = Some(crate::paths::debug());
+    g.cmd.local_time = Some(save::local_time);
+    half::fire_load(g, &mut crate::WorldEdit(&mut streamer, &lod));
+    Opened { save: None, seed: 0, name: String::new(), bare: Vec::new(), terrain, streamer, lod, camera, recipe: None }
+}
+
 /// 新世界的地形建不建得出来。在建存档目录之前问，免得留下空的世界。
 pub fn check_new(n: &NewWorld) -> Result<(), String> {
     half::check_new(&create(n), crate::paths::jar().as_deref())

@@ -28,6 +28,7 @@ use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use crate::predict::blocks::Confirmed;
 use ::game::Action;
+use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ClientboundRespawn, ServerboundClientCommand};
@@ -37,6 +38,7 @@ use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadCon
 use server::Server;
 use server::payloads::Down;
 use sim::commands::EntityId;
+use sim::firework::Rocket;
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
@@ -354,6 +356,20 @@ impl Local {
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
         game.lv.border.clone_from(&to.level.border);
+        // 动画照刻数走，环境音、水下的明暗、能不能睡看天色
+        let day = to.level.clock.now();
+        (game.lv.time, game.lv.clock, game.lv.day) = (to.level.game_time.max(0) as u64, day.floor() as i64, day.rem_euclid(24000.0));
+        game.lv.weather.clone_from(&to.level.weather); // 权威的那一份在服务器上，影子照抄
+        game.world_spawn = to.level.spawn;
+        // 躺下、起来由服务器说；躺了多久自己数（`Game::sleep_tick`），黑屏照它画
+        let bed = to.own.bed();
+        if game.sleep.map(|s| s.0) != bed {
+            game.sleep = bed.map(|head| (head, 0));
+        }
+        // 推力数连在自己身上的烟花（`Game::body_tick`），影子里只有这几枚
+        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 0, rider: game.id, angled: false };
+        game.lv.rockets.clear();
+        game.lv.rockets.resize(to.own.rockets(), rocket);
         if let Some(p) = to.own.report(&game.player) {
             let _ = self.connection.send(p);
         }
