@@ -132,7 +132,7 @@ impl Mobs {
     pub(super) fn biome_spawns(&mut self, v: &impl View) -> Option<Arc<BiomeSpawns>> {
         let data = v.biome_data()?;
         if self.nature.spawns.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.biomes, data)) {
-            self.nature.spawns = Some(BiomeSpawns::installed(data));
+            self.nature.spawns = Some(Arc::new(BiomeSpawns::installed(data)));
         }
         self.nature.spawns.clone()
     }

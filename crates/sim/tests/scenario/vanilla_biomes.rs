@@ -420,3 +420,68 @@ fn every_biome_has_a_band() {
         assert_eq!(Band::of(&t.climate(cx, cz), BAND_Y), want, "{name} 区块 ({cx}, {cz}) 的气候带");
     }
 }
+
+/// 真的生成出来的一片地：没生成的列当作没加载，光照当作露天。
+struct Patch<'a> {
+    t: &'a Terrain,
+    cols: std::collections::HashMap<Chunk, Arc<world::Column>>,
+}
+
+impl View for Patch<'_> {
+    fn block(&self, p: IVec3) -> BlockId {
+        self.cols.get(&(p.x >> 4, p.z >> 4)).map_or(AIR, |c| if self.height().ys().contains(&p.y) { c.get((p.x & 15) as usize, p.y, (p.z & 15) as usize) } else { AIR })
+    }
+    fn height(&self) -> LevelHeight {
+        self.t.height()
+    }
+    fn loaded(&self, cx: i32, cz: i32) -> bool {
+        self.cols.contains_key(&(cx, cz))
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        let r = world::blocks::reg();
+        let blocks = |id: BlockId| r.state(id).flag(world::blocks::flag::BLOCKS_MOTION) || r.state(id).fluid != 0;
+        self.height().ys().rev().find(|&y| blocks(self.block(IVec3::new(x, y, z)))).map_or(self.height().min_y(), |y| y + 1)
+    }
+    fn climate(&self, x: i32, z: i32) -> Climate {
+        self.t.climate(x >> 4, z >> 4)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.t.biome(p.x, p.y, p.z)
+    }
+    fn biome_data(&self) -> Option<&Arc<world::biome::Biomes>> {
+        self.t.biome_data()
+    }
+}
+
+// biome-spawns / 按所在的群系生成 / 真的原版地形
+#[test]
+fn real_terrain_gets_the_biomes_own_animals() {
+    use sim::mob::types::MobCategory;
+    let t = terrain(None);
+    let s = sim::mob::biome_spawns::BiomeSpawns::installed(t.biome_data().unwrap());
+    // 种子 12345 里这个群系占得很满的两处，各 16×16 个区块。水面多的地方本来就放不下几只
+    for (name, x0, z0) in [("minecraft:plains", -1024, 2560), ("minecraft:forest", 128, -1408)] {
+        let share = (0..81).filter(|i| t.biome(x0 + (i % 9 - 4) * 32, 100, z0 + (i / 9 - 4) * 32) == Some(world::BiomeKey::of(name))).count();
+        assert!(share >= 54, "前提：({x0}, {z0}) 周围多半是 {name}，81 个点里只有 {share} 个");
+        let (cx, cz) = ((x0 >> 4) - 8, (z0 >> 4) - 8);
+        let chunks: Vec<Chunk> = (0..256).map(|i| (cx + i % 16, cz + i / 16)).collect();
+        let cols = chunks.iter().map(|&c| (c, t.column(c.0, c.1, 0).expect("生成一列"))).collect();
+        let v = Patch { t: &t, cols };
+        let mut m = Mobs::new(SEED as u64);
+        let mut n = 0;
+        for &c in &chunks {
+            m.spawn_original(&v, c, &s, &[]);
+            // 名单看的是区块西北角、最高处的群系
+            let corner = v.biome_at(IVec3::new(c.0 * 16, v.height().end() - 1, c.1 * 16)).unwrap();
+            let list = s.get(corner).unwrap().of(MobCategory::Creature);
+            for a in &m.list[n..] {
+                assert!(list.iter().any(|e| e.kind == Some(a.kind)), "{:?} 在 {}，那个区块是 {}", a.kind, a.pos, corner.name());
+                let below = v.block(a.pos.floor().as_ivec3() - IVec3::Y);
+                assert!(["animals_spawnable_on", "wolves_spawnable_on", "foxes_spawnable_on"].iter().any(|tag| world::blocks::reg().tag(below, tag)), "{:?} 站在 {}", a.kind, world::blocks::reg().block(below).name);
+            }
+            n = m.list.len();
+        }
+        println!("{name}（{x0}, {z0}）256 个区块：{n} 只");
+        assert!(n >= 10, "{name} 周围只有 {n} 只");
+    }
+}

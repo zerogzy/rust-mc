@@ -6,7 +6,7 @@
 
 `world::biome::Biome` 多存一份 `spawns`：属性 `minecraft:gameplay/natural_mob_spawns`（直接写值，或者 `{"argument", "modifier": "overlay"}`；维度没有写这个属性，叠在空的上面就是它自己）和 `minecraft:gameplay/creature_world_gen_spawn_probability`（默认 0.1）。这一层只存名字和数字，不认识实体类型。
 
-`sim::mob::biome_spawns::BiomeSpawns` 由它、群系修改器和实体类型表建成，第一次在这种世界里走一刻时建，按 `Arc<Biomes>` 记住，一个进程一份。修改器先全部 ADD 再全部 REMOVE；`add_spawns` 按类型自己的分类加到末尾。
+`sim::mob::biome_spawns::BiomeSpawns` 由它、群系修改器和实体类型表建成，第一次在这种世界里走一刻时建，`Mobs` 按 `Arc<Biomes>` 记着，一个世界一份。修改器先全部 ADD 再全部 REMOVE；`add_spawns` 按类型自己的分类加到末尾。
 
 ## D2 引擎没有的生物
 

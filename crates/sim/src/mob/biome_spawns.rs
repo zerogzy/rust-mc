@@ -9,7 +9,7 @@ use super::kind::Kind;
 use super::types::{self, Band, BiomeLookup, BiomeModifierFn, EntityKey, EntityType, MobCategory, SpawnerData};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use world::biome::{Biomes, SpawnEntry};
 use world::{BiomeKey, Identifier};
 
@@ -112,17 +112,10 @@ impl BiomeLookup for RealBiome<'_> {
 }
 
 impl BiomeSpawns {
-    /// 用装上的修改器和实体类型建；同一份群系数据只建一次。
-    pub fn installed(biomes: &Arc<Biomes>) -> Arc<Self> {
-        static LAST: Mutex<Option<Arc<BiomeSpawns>>> = Mutex::new(None);
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(s) = last.as_ref().filter(|s| Arc::ptr_eq(&s.biomes, biomes)) {
-            return s.clone();
-        }
+    /// 用装上的修改器和实体类型建。每个世界进来时建一次，`Mobs` 自己留着。
+    pub fn installed(biomes: &Arc<Biomes>) -> Self {
         let none = SpawnModifiers::default();
-        let s = Arc::new(Self::build(biomes, MODIFIERS.get().unwrap_or(&none), types::all()));
-        *last = Some(s.clone());
-        s
+        Self::build(biomes, MODIFIERS.get().unwrap_or(&none), types::all())
     }
 
     pub fn build(biomes: &Arc<Biomes>, modifiers: &SpawnModifiers, types: &[EntityType]) -> Self {
